@@ -44,7 +44,7 @@ struct ComposerView: View {
     @State private var holdFocusUntil = Date.distantPast
     @AppStorage(ComposerPrefs.keepKeyboardKey) private var keepKeyboardAfterSend = false
     /// What was just sent, for a keyboard that puts it back (see `primaryAction`).
-    @State private var justSent: (text: String, at: Date)?
+    @State private var justSent: SentEcho?
 
     // Voice (see HoldToTalk.swift)
     @State private var dictation = Dictation()
@@ -489,11 +489,15 @@ struct ComposerView: View {
             if ended { holdCardHeight = 0 }
         }
         .onChange(of: text) { _, new in
-            if let sent = justSent, Date().timeIntervalSince(sent.at) < 1.5, !new.isEmpty,
-               new.trimmingCharacters(in: .whitespacesAndNewlines) == sent.text {
-                justSent = nil
-                text = ""
-                return
+            if let sent = justSent {
+                switch sent.judge(new) {
+                case .ignore: break
+                case .drop:
+                    justSent = nil
+                    text = ""
+                    return
+                case .disarm: justSent = nil
+                }
             }
             textChanged(new)
             // Text being edited is the old message, not the draft.
@@ -532,6 +536,8 @@ struct ComposerView: View {
             // Entering edit mode moves the message into the field.
             if let editing {
                 let (plain, refs) = ComposerReferences.unmaterialize(editing.text)
+                // The words put here on purpose are not a keyboard's echo.
+                justSent = nil
                 tokens = refs
                 text = plain
                 focused = true
@@ -541,6 +547,7 @@ struct ComposerView: View {
             // An unsent message's Edit: its words (and files) back in the field.
             guard let refill else { return }
             let (plain, refs) = ComposerReferences.unmaterialize(refill.text)
+            justSent = nil
             if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 tokens = refs
                 text = plain
@@ -787,6 +794,7 @@ struct ComposerView: View {
         if attachments.isEmpty, let kept = Self.keptAttachments[MacScope.key(draftKey, model.mac)] { attachments = kept }
         guard let saved = ComposerDrafts.load(draftKey, mac: model.mac) else { return }
         let (plain, refs) = ComposerReferences.unmaterialize(saved)
+        justSent = nil
         tokens = refs
         text = plain
     }
@@ -832,7 +840,7 @@ struct ComposerView: View {
         // marked; clearing the binding alone left them in the field, and the
         // keyboard committed them back once the message had gone.
         TextComposition.endComposition()
-        justSent = (text.trimmingCharacters(in: .whitespacesAndNewlines), Date())
+        justSent = SentEcho(text: text.trimmingCharacters(in: .whitespacesAndNewlines), at: Date())
         ComposerHistory.alma.add(text, box: model.threadId)
         text = ""
         // Typing undo recorded against the sent text must not outlive it
@@ -841,8 +849,16 @@ struct ComposerView: View {
         TextComposition.dropUndo()
         tokens = []
         attachments = []
-        // Sending an edit leaves the unsent draft where it was.
-        if wasEditing { restoreDraft() }
+        // Sending an edit leaves the unsent draft where it was. Anything
+        // else is the draft going out: it leaves the disk here, not only
+        // in `onChange(of: text)`, so a composer rebuilt before that runs
+        // can never restore (`onAppear`) words that were sent.
+        if wasEditing {
+            restoreDraft()
+        } else if let draftKey {
+            ComposerDrafts.save(draftKey, "", mac: model.mac)
+            Self.keptAttachments[MacScope.key(draftKey, model.mac)] = nil
+        }
         Haptics.impact(.light)
         let spoken = spoken || heldWords
         heldWords = false

@@ -447,7 +447,7 @@ final class ThreadModel {
             refreshRetry?.cancel()
             saveCache()
             if firstLoad { restoreOutbox(snapshot: snapshot) }
-            await settleUnacked(snapshot: snapshot)
+            await settleUnacked(snapshot: snapshot, requestedAt: requestedAt)
         } catch {
             // A newer load took over; its answer is the one that counts.
             if Task.isCancelled || error is CancellationError {
@@ -591,14 +591,15 @@ final class ThreadModel {
         let model = thread?.model ?? app.selectedModel
         let effort = app.models.first(where: { $0.id == model })?.reasoning == true ? (thread?.reasoningEffort ?? app.reasoningEffort) : nil
         do {
-            try await socket.generate(.init(threadId: threadId, model: model, text: text, files: sent, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort, steer: steer, replyTo: replyTo, voice: voice))
+            let session = try await socket.generate(.init(threadId: threadId, model: model, text: text, files: sent, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort, steer: steer, replyTo: replyTo, voice: voice))
             Log.chat.info("send: \(steer ? "steer_generation" : "generate_response") sent after \(Date().timeIntervalSince(t0).secs)")
             // Written is not delivered: a frame put on a tunnel that dies
             // a moment later reaches nobody. The send stays pending until
             // the Mac echoes it back (message_added with our optimistic id)
             // or a resync proves it landed; otherwise it is sent again.
             if let optimisticId {
-                unacked[optimisticId] = PendingSend(optimisticId: optimisticId, text: text, files: sent, attempt: attempt, replyTo: replyTo, voice: voice)
+                unacked[optimisticId] = PendingSend(optimisticId: optimisticId, text: text, files: sent, attempt: attempt, replyTo: replyTo, voice: voice,
+                                                    sentOn: SentOn(socket: ObjectIdentifier(socket), session: session, at: Date()))
                 watchAck(optimisticId)
             }
         } catch {
@@ -616,6 +617,16 @@ final class ThreadModel {
         var attempt = 0
         var replyTo: ReplyTo?
         var voice: VoiceNote?
+        /// Where and when its frame was written (unacknowledged sends).
+        var sentOn: SentOn?
+        /// Snapshots taken since that still lacked it, the link up throughout.
+        var checks = 0
+    }
+
+    private struct SentOn {
+        let socket: ObjectIdentifier
+        let session: Int
+        let at: Date
     }
 
     /// Upload a recording; the clip as the Mac names it. Its bytes are
@@ -710,12 +721,12 @@ final class ThreadModel {
 
     /// If the echo has not arrived after a healthy interval, ask the Mac
     /// directly; the fetch either proves the row exists or resends.
-    private func watchAck(_ optimisticId: String) {
+    private func watchAck(_ optimisticId: String, after: TimeInterval = SendSettle.watch) {
         ackWatches[optimisticId]?.cancel()
         ackWatches[optimisticId] = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(15))
+            try? await Task.sleep(for: .seconds(after))
             guard !Task.isCancelled, let self, self.unacked[optimisticId] != nil else { return }
-            Log.chat.error("send \(optimisticId) unacknowledged after 15s; verifying")
+            Log.chat.error("send \(optimisticId) unacknowledged after \(after.secs); verifying")
             await self.fetch()
         }
     }
@@ -742,9 +753,16 @@ final class ThreadModel {
         }
     }
 
-    /// After a snapshot: every pending send the Mac does not have is sent
-    /// again (its bubble moves to the end, as a fresh send would).
-    private func settleUnacked(snapshot: [ChatMessage]) async {
+    /// After a snapshot: a pending send the Mac does not have is sent again
+    /// (its bubble moves to the end, as a fresh send would) only when the
+    /// snapshot proves it lost (`SendSettle`). A snapshot requested before
+    /// the Mac could have stored it proves nothing, nor does one while the
+    /// link the frame went out on is still up. Resending on those sent one
+    /// message twice right after the app came back to the foreground: the
+    /// resync the reconnect started was answered without the row the Mac
+    /// was still storing, and the copy reached the Mac 2 s after the first
+    /// (Discord: pseudoyu).
+    private func settleUnacked(snapshot: [ChatMessage], requestedAt: Date) async {
         guard !unacked.isEmpty else { return }
         let landed = Set(snapshot.compactMap(\.metadata.optimisticId))
         let ids = Array(unacked.keys)
@@ -754,6 +772,27 @@ final class ThreadModel {
                 acknowledge(id)
                 continue
             }
+            var linkUp = false
+            if let on = p.sentOn, let socket, ObjectIdentifier(socket) == on.socket {
+                linkUp = await socket.carries(on.session)
+            }
+            switch SendSettle.decide(writtenAt: p.sentOn?.at ?? .distantPast, requestedAt: requestedAt, now: Date(), linkUp: linkUp, checks: p.checks) {
+            case .keep:
+                continue
+            case .recheck(let after):
+                if linkUp { unacked[id]?.checks += 1 }
+                Log.chat.info("send \(id) not in a snapshot \(linkUp ? "its link outlived" : "too early to prove it lost"); checking again in \(after.secs)")
+                watchAck(id, after: after)
+                continue
+            case .stopWatching:
+                Log.chat.info("send \(id) went out on a link that stayed up; waiting for its echo")
+                ackWatches.removeValue(forKey: id)?.cancel()
+                continue
+            case .resend:
+                break
+            }
+            // The snapshot may have waited on a slow link while the echo came.
+            guard unacked[id] != nil else { continue }
             unacked[id] = nil
             ackWatches.removeValue(forKey: id)?.cancel()
             guard p.attempt < Self.maxAutoResends else {

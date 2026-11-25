@@ -354,6 +354,7 @@ final class AppModel {
         let socket = ThreadSocket(backend: b)
         self.socket = socket
         status = .connecting
+        listFetches = ListFetches()
         connectionGeneration &+= 1
         eventTask = Task { [weak self] in
             let events = await socket.events()
@@ -452,7 +453,22 @@ final class AppModel {
         return threadModels.values.filter { seen.insert(ObjectIdentifier($0)).inserted }
     }
 
+    /// Replaced with each connection, so a fetch stuck on the old link is
+    /// never waited on.
+    @ObservationIgnored private var listFetches = ListFetches<ListFetch>()
+
     private func bootstrap() async {
+        await listFetches.run(.bootstrap) { [weak self] k in await self?.fetchList(k) }
+    }
+
+    private func fetchList(_ kind: ListFetch) async {
+        switch kind {
+        case .bootstrap: await bootstrapNow()
+        case .refresh: await refreshThreadsNow()
+        }
+    }
+
+    private func bootstrapNow() async {
         guard let api else { return }
         do {
             async let s = api.settings()
@@ -600,6 +616,10 @@ final class AppModel {
     }
 
     func refreshThreads() async {
+        await listFetches.run(.refresh) { [weak self] k in await self?.fetchList(k) }
+    }
+
+    private func refreshThreadsNow() async {
         guard let api else { return }
         async let w = api.workspaces()
         async let s = api.settings()

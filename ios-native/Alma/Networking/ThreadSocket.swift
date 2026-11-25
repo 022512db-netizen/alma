@@ -37,6 +37,10 @@ actor ThreadSocket {
     private var stopped = false
     private var subscribers: [UUID: AsyncStream<ThreadEvent>.Continuation] = [:]
     private(set) var isConnected = false
+    /// Counts the sockets dialed: a frame is known by the one it went out
+    /// on (`generate` returns it), and `carries` says whether that one is
+    /// still up.
+    private var session = 0
     private var waiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
 
     init(backend: any Backend) { self.backend = backend }
@@ -121,6 +125,7 @@ actor ThreadSocket {
                 Log.socket.info("threads socket dialing")
                 let s = try await backend.socket(path: "/ws/threads")
                 socket = s
+                session &+= 1
                 setConnected(true)
                 Log.socket.info("threads socket connected")
                 let opened = ContinuousClock.now
@@ -146,7 +151,13 @@ actor ThreadSocket {
         }
     }
 
-    private func send(_ type: String, _ data: JSONValue) async throws {
+    /// Whether the socket a frame went out on (`generate`'s session) is
+    /// still the one up: a frame written on a link that never dropped
+    /// reached the Mac, however long its echo takes.
+    func carries(_ session: Int) -> Bool { socket != nil && self.session == session }
+
+    @discardableResult
+    private func send(_ type: String, _ data: JSONValue) async throws -> Int {
         if socket == nil {
             Log.socket.info("send \(type): no socket, waiting for reconnect")
             let t0 = Date()
@@ -158,7 +169,9 @@ actor ThreadSocket {
             throw RelayError.notConnected
         }
         let frame: JSONValue = ["type": .string(type), "data": data]
+        let on = session
         try await socket.send(text: frame.text)
+        return on
     }
 
     struct GenerateRequest: Sendable {
@@ -184,7 +197,9 @@ actor ThreadSocket {
         var voice: VoiceNote?
     }
 
-    func generate(_ r: GenerateRequest) async throws {
+    /// Returns the session the frame went out on (see `carries`).
+    @discardableResult
+    func generate(_ r: GenerateRequest) async throws -> Int {
         var data: [String: JSONValue] = ["threadId": .string(r.threadId), "tools": ["__auto__"], "enabledMCPServerIds": []]
         if let m = r.model { data["model"] = .string(m) }
         if let text = r.text {
@@ -205,7 +220,7 @@ actor ThreadSocket {
         if let voice = r.voice { meta["voice"] = voice.json }
         data["userMessageMetadata"] = .object(meta)
         data["fromQuickChat"] = false
-        try await send(r.steer ? "steer_generation" : "generate_response", .object(data))
+        return try await send(r.steer ? "steer_generation" : "generate_response", .object(data))
     }
 
     func stopGeneration(threadId: String) async throws {

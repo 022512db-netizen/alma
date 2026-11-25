@@ -50,6 +50,10 @@ class ThreadSocket(private val backend: Backend) {
     private val bus = Broadcaster<ThreadEvent>()
     @Volatile var isConnected = false
         private set
+    /** Counts the sockets dialed: a frame is known by the one it went out
+     *  on ([generate] returns it), and [carries] says whether that one is
+     *  still up. */
+    @Volatile private var session = 0L
     private val waiters = mutableListOf<CompletableDeferred<Boolean>>()
 
     fun events(): Flow<ThreadEvent> = bus.stream()
@@ -105,6 +109,7 @@ class ThreadSocket(private val backend: Backend) {
                 Log.socket.info("threads socket dialing")
                 val s = backend.socket("/ws/threads")
                 socket = s
+                session += 1
                 setConnected(true)
                 Log.socket.info("threads socket connected")
                 val opened = android.os.SystemClock.elapsedRealtime()
@@ -133,7 +138,12 @@ class ThreadSocket(private val backend: Backend) {
         }
     }
 
-    private suspend fun send(type: String, data: JsonValue) = withContext(actor) {
+    /** Whether the socket a frame went out on ([generate]'s session) is
+     *  still the one up: a frame written on a link that never dropped
+     *  reached the Mac, however long its echo takes. */
+    suspend fun carries(session: Long): Boolean = withContext(actor) { socket != null && this@ThreadSocket.session == session }
+
+    private suspend fun send(type: String, data: JsonValue): Long = withContext(actor) {
         if (socket == null) {
             Log.socket.info("send $type: no socket, waiting for reconnect")
             val t0 = System.currentTimeMillis()
@@ -144,7 +154,9 @@ class ThreadSocket(private val backend: Backend) {
             Log.socket.error("send $type with no socket")
             throw RelayError.NotConnected()
         }
+        val on = session
         s.send(JsonValue.of("type" to type, "data" to data).text)
+        on
     }
 
     data class GenerateRequest(
@@ -168,7 +180,8 @@ class ThreadSocket(private val backend: Backend) {
         val regenerate: Boolean = false,
     )
 
-    suspend fun generate(r: GenerateRequest) {
+    /** Returns the session the frame went out on (see [carries]). */
+    suspend fun generate(r: GenerateRequest): Long {
         val data = linkedMapOf<String, JsonValue>(
             "threadId" to JsonValue.Str(r.threadId),
             "tools" to JsonValue.wrap(listOf("__auto__")),
@@ -190,8 +203,8 @@ class ThreadSocket(private val backend: Backend) {
         r.voice?.let { meta["voice"] = it.json }
         data["userMessageMetadata"] = JsonValue.Obj(meta)
         data["fromQuickChat"] = JsonValue.Bool(false)
-        send(if (r.steer) "steer_generation" else "generate_response", JsonValue.Obj(data))
+        return send(if (r.steer) "steer_generation" else "generate_response", JsonValue.Obj(data))
     }
 
-    suspend fun stopGeneration(threadId: String) = send("stop_generation", JsonValue.of("threadId" to threadId))
+    suspend fun stopGeneration(threadId: String) { send("stop_generation", JsonValue.of("threadId" to threadId)) }
 }

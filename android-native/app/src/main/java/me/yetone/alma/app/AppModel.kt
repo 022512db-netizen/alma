@@ -72,6 +72,9 @@ class AppModel {
 
     /** Main-thread scope: every state write happens here, like @MainActor. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /** One thread-list fetch at a time (ListFetches); replaced with each
+     *  connection, so a fetch stuck on the old link is never waited on. */
+    private var listFetches = ListFetches<ListFetch>(scope)
 
     var pairing by mutableStateOf<Pairing?>(null); private set
     var pairings by mutableStateOf<List<Pairing>>(emptyList()); private set
@@ -388,6 +391,7 @@ class AppModel {
         val socket = ThreadSocket(b)
         this.socket = socket
         status = ConnectionStatus.Connecting
+        listFetches = ListFetches(scope)
         connectionGeneration += 1
         eventJob = scope.launch {
             val events = socket.events()
@@ -471,7 +475,14 @@ class AppModel {
 
     private fun openThreadModels(): List<ThreadModel> = threadModels.values.distinct()
 
-    private suspend fun bootstrap() {
+    private suspend fun bootstrap() = listFetches.run(ListFetch.Bootstrap) { fetchList(it) }
+
+    private suspend fun fetchList(kind: ListFetch) = when (kind) {
+        ListFetch.Bootstrap -> bootstrapNow()
+        ListFetch.Refresh -> refreshThreadsNow()
+    }
+
+    private suspend fun bootstrapNow() {
         val api = api ?: return
         try {
             val s = scope.async { api.settings() }
@@ -681,7 +692,9 @@ class AppModel {
         pairings = PairingStore.loadAll()
     }
 
-    suspend fun refreshThreads() {
+    suspend fun refreshThreads() = listFetches.run(ListFetch.Refresh) { fetchList(it) }
+
+    private suspend fun refreshThreadsNow() {
         val api = api ?: return
         val w = scope.async { runCatching { api.workspaces() }.getOrNull() }
         val s = scope.async { runCatching { api.settings() }.getOrNull() }

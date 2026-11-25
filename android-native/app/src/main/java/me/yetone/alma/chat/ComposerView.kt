@@ -222,7 +222,7 @@ fun ComposerView(model: ThreadModel) {
     val focusRequester = remember { FocusRequester() }
     // What was just sent, for an input method that commits its composing
     // words back once the field was cleared (see `primaryAction`).
-    var justSent by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    var justSent by remember { mutableStateOf<SentEcho?>(null) }
 
     // `/` and `@` (see ComposerPickers.kt)
     var trigger by remember { mutableStateOf<ComposerTrigger?>(null) }
@@ -491,6 +491,7 @@ fun ComposerView(model: ThreadModel) {
         if (attachments.isEmpty()) KeptAttachments.byThread[KeptAttachments.key(model.pairingId, key)]?.let { attachments = it }
         val saved = ComposerDrafts.load(model.pairingId, key) ?: return
         val (plain, refs) = ComposerReferences.unmaterialize(saved)
+        justSent = null
         tokens = refs
         text = plain
     }
@@ -523,14 +524,22 @@ fun ComposerView(model: ThreadModel) {
         // A voice input method (Doubao) can still hold its words as
         // composing text; clearing the field alone let it commit them back
         // once the message had gone.
-        justSent = text.trim() to android.os.SystemClock.uptimeMillis()
+        justSent = SentEcho(text.trim(), android.os.SystemClock.uptimeMillis())
         text = ""
         tokens = emptyList()
         attachments = emptyList()
-        // Sending an edit leaves the unsent draft where it was.
-        if (wasEditing) restoreDraft()
+        // Sending an edit leaves the unsent draft where it was. Anything
+        // else is the draft going out: it leaves the disk here, not only in
+        // the LaunchedEffect on `text`, so a composer rebuilt before that
+        // runs can never restore words that were sent.
+        if (wasEditing) {
+            restoreDraft()
+        } else if (draftKey != null) {
+            ComposerDrafts.save(model.pairingId, draftKey, "")
+            KeptAttachments.byThread.remove(KeptAttachments.key(model.pairingId, draftKey))
+        }
         Haptics.impact(Haptics.Impact.Light)
-        ComposerHistory.alma.add(model.threadId, justSent?.first.orEmpty()) // a swipe up brings it back (as typed, @labels and all)
+        ComposerHistory.alma.add(model.threadId, justSent?.text.orEmpty()) // a swipe up brings it back (as typed, @labels and all)
         val reply = model.takeReply()
         // Said out loud (letting go, or an Edit of what was said): her
         // answer is read out when the turn ends. Typed: only her speaker reads.
@@ -936,6 +945,8 @@ fun ComposerView(model: ThreadModel) {
         // Entering edit mode moves the message into the field.
         if (editing != null) {
             val (plain, refs) = ComposerReferences.unmaterialize(editing.text)
+            // The words put here on purpose are not a keyboard's echo.
+            justSent = null
             tokens = refs
             text = plain
             runCatching { focusRequester.requestFocus() }
@@ -949,6 +960,7 @@ fun ComposerView(model: ThreadModel) {
         if (refill == lastRefill) return@LaunchedEffect
         lastRefill = refill
         val (plain, refs) = ComposerReferences.unmaterialize(refill.text)
+        justSent = null
         if (text.isBlank()) {
             tokens = refs
             text = plain
@@ -1106,6 +1118,7 @@ fun ComposerView(model: ThreadModel) {
                         if (hold != null || model.editing != null) return@historySwipe
                         val s = ComposerHistory.alma.step(model.threadId, older = up, text = text) ?: return@historySwipe
                         Haptics.selection()
+                        justSent = null
                         text = s
                     },
                 contentAlignment = Alignment.CenterStart,
@@ -1125,14 +1138,16 @@ fun ComposerView(model: ThreadModel) {
                     onValueChange = { v ->
                         field = v
                         val new = v.text
-                        val sent = justSent
-                        if (sent != null && android.os.SystemClock.uptimeMillis() - sent.second < 1500 &&
-                            new.isNotEmpty() && new.trim() == sent.first
-                        ) {
-                            justSent = null
-                            text = ""
-                        } else {
-                            text = new
+                        when (justSent?.judge(new, android.os.SystemClock.uptimeMillis())) {
+                            SentEcho.Verdict.Drop -> {
+                                justSent = null
+                                text = ""
+                            }
+                            SentEcho.Verdict.Disarm -> {
+                                justSent = null
+                                text = new
+                            }
+                            else -> text = new
                         }
                     },
                     modifier = Modifier.fillMaxWidth().alpha(if (hold == null) 1f else 0f).focusRequester(focusRequester).onFocusChanged {

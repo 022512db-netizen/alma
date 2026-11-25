@@ -27,3 +27,32 @@ enum ComposerDrafts {
         d.set(all, forKey: key)
     }
 }
+
+/// What was just sent, against a keyboard that puts it back in the field
+/// once it has been cleared (a voice keyboard holding its words as marked
+/// text commits them again). The guard was armed for 1.5 s only, and a
+/// commit that lands later, as it can while the app is busy back from the
+/// background, would have left a sent message in the field (Discord:
+/// pseudoyu saw one stay; not reproduced). It now stays armed until the
+/// first edit after the send, for at most `window`.
+struct SentEcho {
+    let text: String
+    let at: Date
+
+    static let window: TimeInterval = 30
+
+    enum Verdict: Equatable {
+        /// The field going empty (the send itself): stay armed.
+        case ignore
+        /// The sent words came back whole: clear the field.
+        case drop
+        /// Anything else is the reader typing: stop watching.
+        case disarm
+    }
+
+    func judge(_ new: String, now: Date = Date()) -> Verdict {
+        if new.isEmpty { return .ignore }
+        guard now.timeIntervalSince(at) < Self.window else { return .disarm }
+        return new.trimmingCharacters(in: .whitespacesAndNewlines) == text ? .drop : .disarm
+    }
+}

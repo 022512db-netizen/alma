@@ -439,7 +439,7 @@ class ThreadModel private constructor(
             stale = false
             saveCache()
             if (firstLoad) restoreOutbox(snapshot)
-            settleUnacked(snapshot)
+            settleUnacked(snapshot, requestedAt)
         } catch (e: CancellationException) {
             Log.chat.info("fetch $threadId cancelled after ${secs(requestedAt)}")
             throw e
@@ -506,7 +506,13 @@ class ThreadModel private constructor(
 
     // Sending
 
-    private data class PendingSend(val optimisticId: String, val text: String, val files: List<FileAttachment>, val attempt: Int = 0, val replyTo: ReplyTo? = null, val voice: VoiceSend? = null)
+    /** [sentOn]: where and when its frame was written (unacknowledged
+     *  sends); [checks]: snapshots since that lacked it, the link up throughout. */
+    private data class PendingSend(
+        val optimisticId: String, val text: String, val files: List<FileAttachment>, val attempt: Int = 0,
+        val replyTo: ReplyTo? = null, val voice: VoiceSend? = null, val sentOn: SentOn? = null, val checks: Int = 0,
+    )
+    private class SentOn(val socket: ThreadSocket, val session: Long, val atMs: Long)
     private var pendingSend: PendingSend? = null
     private val unacked = HashMap<String, PendingSend>()
     private val ackWatches = HashMap<String, Job>()
@@ -580,10 +586,10 @@ class ThreadModel private constructor(
         val model = thread?.model ?: app.selectedModel
         val effort = if (app.models.firstOrNull { it.id == model }?.reasoning == true) thread?.reasoningEffort ?: app.reasoningEffort else null
         try {
-            socket.generate(ThreadSocket.GenerateRequest(threadId, model, text, sent, optimisticId, null, replacing, effort, steer, replyTo, voice?.server))
+            val session = socket.generate(ThreadSocket.GenerateRequest(threadId, model, text, sent, optimisticId, null, replacing, effort, steer, replyTo, voice?.server))
             Log.chat.info("send: ${if (steer) "steer_generation" else "generate_response"} sent after ${secs(t0)}${if (voice?.server != null) " with voice" else ""}")
             if (optimisticId != null) {
-                unacked[optimisticId] = PendingSend(optimisticId, text, sent, attempt, replyTo, voice)
+                unacked[optimisticId] = PendingSend(optimisticId, text, sent, attempt, replyTo, voice, SentOn(socket, session, System.currentTimeMillis()))
                 watchAck(optimisticId)
             }
         } catch (e: CancellationException) {
@@ -675,12 +681,12 @@ class ThreadModel private constructor(
         Log.chat.info("send acknowledged $optimisticId")
     }
 
-    private fun watchAck(optimisticId: String) {
+    private fun watchAck(optimisticId: String, afterMs: Long = SendSettle.WATCH_MS) {
         ackWatches[optimisticId]?.cancel()
         ackWatches[optimisticId] = app.scope.launch {
-            delay(15_000)
+            delay(afterMs)
             if (unacked[optimisticId] == null) return@launch
-            Log.chat.error("send $optimisticId unacknowledged after 15s; verifying")
+            Log.chat.error("send $optimisticId unacknowledged after ${afterMs}ms; verifying")
             fetch()
         }
     }
@@ -704,12 +710,40 @@ class ThreadModel private constructor(
         }
     }
 
-    private suspend fun settleUnacked(snapshot: List<ChatMessage>) {
+    /** After a snapshot: a pending send the Mac does not have is sent again
+     *  only when the snapshot proves it lost ([SendSettle]). A snapshot
+     *  requested before the Mac could have stored it proves nothing, nor
+     *  does one while the link the frame went out on is still up. Resending
+     *  on those sent one message twice right after the app came back to the
+     *  foreground: the resync the reconnect started was answered without
+     *  the row the Mac was still storing, and the copy reached the Mac 2 s
+     *  after the first (Discord: pseudoyu). */
+    private suspend fun settleUnacked(snapshot: List<ChatMessage>, requestedAt: Instant) {
         if (unacked.isEmpty()) return
         val landed = snapshot.mapNotNull { it.metadata.optimisticId }.toSet()
         for (id in unacked.keys.toList()) {
             val p = unacked[id] ?: continue
             if (id in landed || messages.none { it.id == id && it.isOptimistic }) { acknowledge(id); continue }
+            val on = p.sentOn
+            val socket = liveSocket
+            val linkUp = on != null && socket != null && socket === on.socket && socket.carries(on.session)
+            when (val d = SendSettle.decide(on?.atMs ?: 0L, requestedAt.toEpochMilli(), System.currentTimeMillis(), linkUp, p.checks)) {
+                SendSettle.Keep -> continue
+                is SendSettle.Recheck -> {
+                    if (linkUp) unacked[id]?.let { unacked[id] = it.copy(checks = it.checks + 1) }
+                    Log.chat.info("send $id not in a snapshot (${if (linkUp) "its link outlived it" else "too early to prove it lost"}); checking again in ${d.afterMs}ms")
+                    watchAck(id, d.afterMs)
+                    continue
+                }
+                SendSettle.StopWatching -> {
+                    Log.chat.info("send $id went out on a link that stayed up; waiting for its echo")
+                    ackWatches.remove(id)?.cancel()
+                    continue
+                }
+                SendSettle.Resend -> {}
+            }
+            // The echo may have come while the link was asked.
+            if (unacked[id] == null) continue
             unacked.remove(id)
             ackWatches.remove(id)?.cancel()
             if (p.attempt >= MAX_AUTO_RESENDS) {
