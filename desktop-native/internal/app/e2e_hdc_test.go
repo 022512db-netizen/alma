@@ -154,6 +154,9 @@ var hdcE2ESnapshot func(string) string
 // socket says the host has archived chats (hds_archive.go).
 var hdcFakeArchive string
 
+// hdcFakeMutes is the fake herdr's answer to GET /api/herdr/mutes.
+var hdcFakeMutes = `{"workspaces":[],"tabs":[]}`
+
 // hdcFakeSidebar serves what the herdr sidebar reads: the fixture's
 // snapshot, live.
 func hdcFakeSidebar(t *testing.T) func(*http.ServeMux) {
@@ -178,7 +181,7 @@ func hdcFakeSidebar(t *testing.T) func(*http.ServeMux) {
 			case strings.HasSuffix(r.URL.Path, "/info"):
 				w.Write([]byte(`{"online":true}`))
 			case strings.HasSuffix(r.URL.Path, "/mutes"):
-				w.Write([]byte(`{"workspaces":[],"tabs":[]}`))
+				w.Write([]byte(hdcFakeMutes))
 			case strings.HasSuffix(r.URL.Path, "/prs"):
 				w.Write([]byte(hdcFakePRs))
 			case strings.HasSuffix(r.URL.Path, "/pr/merge"):

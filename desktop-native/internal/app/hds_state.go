@@ -58,6 +58,11 @@ type hdsDrag struct {
 }
 
 type hdsState struct {
+	// accW is the width of the rows' trailing column this frame — the
+	// widest time, spinner or dot among them — so the marks before it (the
+	// muted bell, a PR badge) stand in one column instead of following each
+	// row's "2m", "8h" or dot. A "Needs input" row is wider and runs past it.
+	accW     float32
 	reg      *herdr.Registry
 	notifier *herdr.Notifier
 	gate     herdr.AlertGate

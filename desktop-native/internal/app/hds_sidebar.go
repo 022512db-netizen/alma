@@ -902,6 +902,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	a.hds.folding = false
 	now := c.Now()
+	a.hds.accW = hdsAccWidth(c, append(append([]herdr.Conversation{}, pinned...), list...), now.UnixMilli())
 	if q := a.hdsSearching(); q != "" {
 		all := herdr.Conversations(snap, &act, pid)
 		var pins []herdr.Conversation
@@ -1363,7 +1364,7 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 		}
 		if muted {
 			line(ui.Row(c.Key("mute-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {
-				ui.Icon(c, hdsIBellOff).Size(12, 12).Shrink(0).TextColor(p.Foreground.Alpha(0.3))
+				ui.Icon(c, hdsIBellOff).Size(12, 12).Shrink(0).TextColor(p.Foreground.Alpha(0.3)).Label(i18n.T("herdr.sidebar.mutedMark", "Muted"))
 			})
 		}
 		acc := "time"
@@ -1371,7 +1372,7 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 		case herdr.StatusBlocked, herdr.StatusWorking, herdr.StatusDone:
 			acc = string(status)
 		}
-		box := ui.Row(c.Key("acc-" + acc)).Shrink(0).AlignItems(ui.Center).Transition(hdsPop(.8))
+		box := ui.Row(c.Key("acc-" + acc)).Shrink(0).AlignItems(ui.Center).Justify(ui.End).MinWidth(a.hds.accW).Transition(hdsPop(.8))
 		line(box)
 		box.Children(func() {
 			switch acc {
@@ -1414,6 +1415,26 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 		a.hdsOpenCtx(m)
 	}
 	return b
+}
+
+// hdsAccWidth is the trailing column's width for rows: the widest of what
+// each shows there, a "Needs input" aside.
+func hdsAccWidth(c *ui.Context, rows []herdr.Conversation, now int64) float32 {
+	w := float32(0)
+	for _, cv := range rows {
+		switch hdsRowStatus(cv) {
+		case herdr.StatusBlocked:
+		case herdr.StatusWorking, herdr.StatusDone:
+			w = max(w, 12)
+		default:
+			if cv.Time != 0 {
+				tw, _ := c.MeasureText(0, ui.Span{Text: hdsShortTime(cv.Time, now), Size: 11.5})
+				// Tabular digits run a little wider than the measured ones.
+				w = max(w, tw+1)
+			}
+		}
+	}
+	return float32(int(w + .999))
 }
 
 // ---- context menus ----
