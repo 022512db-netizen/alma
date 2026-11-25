@@ -18737,6 +18737,60 @@ the goldens are byte-identical in go, go-proxy and claim).
       snapshot with ENOENT, the test's gate waited out 30 s and the tool
       model's 30 s abort sent the reading to the grammar. Node and Go now
       start over when snapshots/ is gone (13 ENOENT per mode before, 0 after).
+    - Follow-up test (f73f81fe9): TestGiveUpMessageMatchesNode pins the
+      give-up text and details for errors without a provider message (own,
+      chained, wrapped, empty -> "Generation failed", a secret-looking
+      message), against testdata/giveup_message_fixture.json from its
+      .gen.ts. The contract give-ups all carry a provider message, so the
+      message+"!" sabotage only shows here (7 of 8 cases fail).
+  - (d) handoff (2026-11-25; no code yet). Goal: a tool-free turn runs
+    entirely in Go while the lazy child is idle, and the entry takes
+    sourced sends, so TestCtG21FeishuLazy and TestCtG21DiscordLazy pass
+    with ALMA_CT_G21_NO_TURN_WAKE=1 (0 wakes). Measure with
+    `G7E_ENV=ALMA_CT_G21_NO_TURN_WAKE=1 sh server-go/scripts/.g7e-lazy.sh`
+    (untracked helper); today each test logs 1 wake.
+    - The wake: threads/localhub.go onLocalMessage hands generate_response
+      to Node (attach() -> Demand("ws /ws/threads generate_response")).
+      Instead, while Node is idle and the turn is eligible (no plugin, no
+      plugin message hook, a model Go can build), enter it in Go
+      (threads.OnEntry / entry claim) and run it with the pieces below.
+      Anything else (a tool call, an ineligible turn) still demands Node.
+    - Step 1, compose: Node's prepareTurnRequestInSession builds the
+      turn_run TurnPrepareResponse. Go already builds every body (prompt,
+      skills, tools catalog/keys, channel, project, refs, history,
+      borrowed nowMs/activityRecorder/ephemeralContext, analyses, the
+      request build R2-R7). The envelope is still Node's: TurnID,
+      MessageStorageID/UIMessageID, provider/model fields, Tools (catalog
+      keys -> FillBuiltinTools), ProviderOptions, ThinkingDisabled, Retry
+      and the rest of nodebridge.TurnPrepareResponse. Add a Go compose that
+      fills the whole struct for a send Go entered. Shadow it field by
+      field against Node's turn_run first ("[GoCompose] mismatch
+      <field>", kill ALMA_NODE_GEN_COMPOSE=1, OWNER/REGISTRY imply it),
+      then use it alone while Node is idle.
+    - Step 2, a local Bridge: for a Go-run turn, turns.Bridge (runner.go)
+      still calls Node: TurnRow (row ops first/stream/touch/stopped/end;
+      Node's pushedCall 'row'), TurnSteering, TurnFinish and end-state
+      ((c) part 1 built the finish answer in Go), TurnValidate,
+      TurnTrace, TurnAbort, the retry ops ((c) part 2), plus the optional
+      bridges: imagePersister, finalizeBridge, endStater, retrier,
+      toolContextOpener, and the tool ones (Bash/PTC/Task/ACP/
+      pluginFetcher). Give the idle path a Bridge that answers the
+      non-tool calls in Go (the shadowed Go answers become the answers).
+      A tool call demands Node; tools execute in Node for now.
+    - Step 3, broadcasts: turns.Broadcaster goes through Node. While idle,
+      use nodebridge.Client.IdleSync / threads.Service.Broadcast (part 6
+      increment 2), plus the turn-end side effects that
+      applyThreadSyncSideEffects runs.
+    - Step 4, the turn's tail without Node: title/schedule, turn snapshot
+      (threadshttp/snapshot.go is Go's), rearview, memory extraction,
+      search reindex (Runner.RowReindex), and the bots' reply delivery
+      (feishubridge and discordbridge are Go's).
+    - Step 5, sourced sends: the entry's "not a send Go entered" reasons
+      include source; Feishu/Discord sends must be claimed with their
+      source facts (TurnEnteredFacts.Source, already carried).
+    - Gates as before: wide set in all modes (DISAGREES 0, VanishGuard 0,
+      mismatches 0, Node goldens twice identical), lazy with and without
+      ALMA_CT_G21_NO_TURN_WAKE=1, and a sabotage per step.
   - (d) The native blocks (bash, ptc, task setup, remote), decided one by
     one: see the bash note in part 5.
   - The lazy contract (0 wakes for a mockllm turn) waits on (a) to (c).
