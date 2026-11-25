@@ -4,6 +4,7 @@
 
 package me.yetone.alma.agents
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -21,6 +22,18 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import androidx.compose.foundation.horizontalScroll
@@ -1046,6 +1059,7 @@ private val inset = 10.dp
  *  transcript. `focusInput` puts the cursor in the command field on arrival:
  *  set when the user switched here from the chat to type, not when the pane
  *  opens on its screen and the keyboard would only hide it. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AgentScreenView(
     agents: AgentsModel,
@@ -1058,19 +1072,33 @@ fun AgentScreenView(
     val fontSize = AgentScreenPrefs.fontSize
     var pinchBase by remember { mutableStateOf<Double?>(null) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
+    /** What the keyboard typed since the last key: the hidden field's text.
+     *  It goes into the pane as it is typed, so the agent's own input box
+     *  shows it, with the agent's completions, as on the Mac. */
     var line by remember { mutableStateOf("") }
-    /** The part of `line` already typed into the pane: a slash command goes
-     *  in as it is typed, so the agent's own list of commands shows on screen. */
+    /** The part of `line` already typed into the pane. */
     var mirrored by remember { mutableStateOf("") }
     /** Keys go one call after another, in the order typed (a Mutex is FIFO). */
     val typing = remember { Mutex() }
-    var showKeys by remember { mutableStateOf(true) }
-    var lineFocused by remember { mutableStateOf(false) }
+    /** A catch-up of `line` is waiting its turn; more typing joins it. */
+    var pumpQueued by remember { mutableStateOf(false) }
+    /** Bumped by every key: a catch-up queued before it is the key's now. */
+    var epoch by remember { mutableIntStateOf(0) }
+    /** What the input method is composing; it goes in once picked. */
+    var preedit by remember { mutableStateOf("") }
+    /** The hidden field's value: a zero-width space, then `line`. Backspace
+     *  on nothing deletes the space, which is how it is heard at all. */
+    var keyField by remember { mutableStateOf(TextFieldValue(KEY_SENTINEL, TextRange(1))) }
+    var keyboardUp by remember { mutableStateOf(false) }
     /** ⌃ armed on the key strip: the next character typed (or strip key)
      *  goes over as a Ctrl chord. */
     var ctrlArmed by remember { mutableStateOf(false) }
+    /** ⌃ stays held for every key until tapped off (a double tap on it). */
+    var ctrlLocked by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
@@ -1112,37 +1140,134 @@ fun AgentScreenView(
         if (rest.isNotEmpty()) runCatching { agents.sendText(pane, rest) }
     }
 
-    /** Keeps the pane's input in step with a slash command being typed;
-     *  anything else waits for Send. */
-    fun mirror(now: String) {
-        val target = if (now.startsWith("/")) now else ""
-        if (target == mirrored) return
-        val from = mirrored
-        mirrored = target
-        type { retype(from, target) }
-    }
-
-    /** Strip keys and Ctrl chords, straight to the pane. */
-    fun sendKeys(keys: List<String>) {
-        // A key picks from the command list or edits what was typed there:
-        // the pane's input is its own from now on.
-        if (mirrored.isNotEmpty()) {
-            mirrored = ""
-            line = ""
-        }
-        type { agents.sendKeys(pane, keys) }
-    }
-
-    fun send() {
-        val typed = line
-        val already = mirrored
-        mirrored = ""
-        line = ""
-        Haptics.impact(Haptics.Impact.Light)
+    /** Brings the pane's input up to `line`. Typing faster than the link
+     *  answers joins the one catch-up waiting, which sends the difference
+     *  in one call when its turn comes. */
+    fun mirror() {
+        if (pumpQueued) return
+        pumpQueued = true
+        val queuedAt = epoch
         type {
-            if (already.isNotEmpty()) retype(already, typed)
-            else if (typed.isNotEmpty()) runCatching { agents.sendText(pane, typed) }
-            runCatching { agents.sendKeys(pane, listOf("enter")) }
+            // A key came in between: it took what was typed before it.
+            if (queuedAt != epoch) return@type
+            pumpQueued = false
+            val from = mirrored
+            val to = line
+            if (from == to) return@type
+            mirrored = to
+            retype(from, to)
+        }
+    }
+
+    /** Empties the hidden field: what was typed is the pane's now. */
+    fun resetField() {
+        line = ""
+        keyField = TextFieldValue(KEY_SENTINEL, TextRange(1))
+    }
+
+    /** A key, from the strip or a hardware keyboard: what was typed before
+     *  it goes first. The pane's input is its own from then on (the key may
+     *  pick from the agent's list or move its cursor), so the next typing
+     *  starts afresh. */
+    fun press(keys: List<String>) {
+        val from = mirrored
+        val to = line
+        epoch++
+        pumpQueued = false
+        mirrored = ""
+        resetField()
+        // What was sent is answered on the live screen.
+        if ("enter" in keys) feed.dropHistory()
+        type {
+            retype(from, to)
+            agents.sendKeys(pane, keys)
+        }
+    }
+
+    /** The phone's clipboard, typed into the pane as it is. */
+    fun paste(text: String) {
+        val from = mirrored
+        val to = line
+        epoch++
+        pumpQueued = false
+        mirrored = ""
+        resetField()
+        type {
+            retype(from, to)
+            agents.sendText(pane, text)
+        }
+    }
+
+    fun showKeyboard() {
+        runCatching { focus.requestFocus() }
+        keyboard?.show()
+    }
+
+    // The keys ride on the keyboard and go with it; a hardware keyboard
+    // (no keyboard on screen) has them, so the screen keeps the room.
+    val stripShown = keyboardUp && WindowInsets.isImeVisible
+    val currentStripShown by rememberUpdatedState(stripShown)
+
+    fun hideKeyboard() {
+        keyboard?.hide()
+        focusManager.clearFocus()
+    }
+
+    /** A symbol key on the strip: typed like any character, so Backspace
+     *  takes it back the same way. */
+    fun typeSymbol(text: String) {
+        if (ctrlArmed || ctrlLocked) {
+            if (!ctrlLocked) ctrlArmed = false
+            ControlKey.herdrKey(text)?.let { press(listOf(it)); return }
+        }
+        line += text
+        keyField = TextFieldValue(KEY_SENTINEL + line, TextRange(1 + line.length))
+        mirror()
+    }
+
+    /** The hidden field changed: typing, an IME composing, or Backspace
+     *  over the sentinel. */
+    fun fieldChanged(now: TextFieldValue) {
+        if (!now.text.startsWith(KEY_SENTINEL)) {
+            // Backspace with nothing typed: the pane's.
+            keyField = TextFieldValue(KEY_SENTINEL + now.text, TextRange(1 + now.text.length))
+            press(listOf("backspace"))
+            return
+        }
+        val typed = now.text.substring(1)
+        val composing = now.composition?.takeIf { !it.collapsed }
+        if (composing != null) {
+            val text = now.text.substring(composing.min, composing.max).removePrefix(KEY_SENTINEL)
+            // Gboard composes Latin words too, underlined until a space: those
+            // letters are typed as they come. Only a composition that is not
+            // yet its characters (pinyin, kana) waits to be picked.
+            if (text.any { it.code > 0x7e || it.code < 0x20 }) {
+                keyField = now
+                preedit = text
+                return
+            }
+        }
+        preedit = ""
+        val ch = if (ctrlArmed || ctrlLocked) ControlKey.typedCharacter(line, typed) else null
+        if (ch != null) {
+            // The character was the chord's: it never reaches the field.
+            if (!ctrlLocked) ctrlArmed = false
+            Haptics.impact(Haptics.Impact.Light)
+            val key = ControlKey.herdrKey(ch)
+            if (key != null) press(listOf(key))
+            else {
+                line += ch
+                keyField = TextFieldValue(KEY_SENTINEL + line, TextRange(1 + line.length))
+                mirror()
+            }
+            return
+        }
+        // The caret stays at the end, past what the pane already has (left
+        // where it is mid-word, or the keyboard loses the word it composes).
+        keyField = if (composing != null) now else now.copy(selection = TextRange(now.text.length))
+        if (typed != line) {
+            line = typed
+            mirror()
         }
     }
 
@@ -1151,7 +1276,7 @@ fun AgentScreenView(
         // After the switch's transition: focus asked for mid-transition is dropped.
         if (!focusInput) return@LaunchedEffect
         delay(350)
-        runCatching { focus.requestFocus() }
+        showKeyboard()
     }
 
     Column(modifier.fillMaxSize().background(Theme.Surface.background)) {
@@ -1182,15 +1307,12 @@ fun AgentScreenView(
                     }
                 }
             }
-            // The keyboard goes with a drag or a tap on the screen
-            // (`.scrollDismissesKeyboard(.interactively)` + a tap).
-            LaunchedEffect(vScroll.isScrollInProgress, hScroll.isScrollInProgress) {
-                if (vScroll.isScrollInProgress || hScroll.isScrollInProgress) focusManager.clearFocus()
-            }
             Box(
                 Modifier.fillMaxSize()
                     .onSizeChanged { viewport = it }
-                    .pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } }
+                    // Reading back up keeps the keyboard; a tap brings it up or
+                    // puts it away, as in a terminal app.
+                    .pointerInput(Unit) { detectTapGestures { if (currentStripShown) hideKeyboard() else showKeyboard() } }
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
@@ -1247,92 +1369,94 @@ fun AgentScreenView(
                     Modifier.floatingChrome(CircleShape).padding(horizontal = 14.dp, vertical = 7.dp),
                 )
             }
-        }
-        // `.safeAreaInset(edge: .bottom)`: the key strip and the command line.
-        Column(
-            Modifier.fillMaxWidth().iosBottomSafeArea().imePadding().padding(top = 8.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            AnimatedVisibility(showKeys, enter = floatUpEnter(), exit = floatUpExit()) {
-                AgentKeyStrip(
-                    ctrlArmed = ctrlArmed,
-                    onCtrlArmedChange = { ctrlArmed = it },
-                    onArm = { runCatching { focus.requestFocus() } },
-                ) { keys -> sendKeys(keys) }
-            }
-            Row(
-                Modifier.padding(horizontal = Theme.Spacing.gutter),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            // With the keyboard away the screen runs to the bottom; only a
+            // button to bring it back floats over the corner.
+            androidx.compose.animation.AnimatedVisibility(
+                !stripShown,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = Theme.Spacing.gutter, bottom = 8.dp),
+                enter = scaleIn(Motion.snappy(), initialScale = 0.9f) + fadeIn(Motion.snappy()),
+                exit = scaleOut(Motion.snappy(), targetScale = 0.9f) + fadeOut(Motion.snappy()),
             ) {
                 Box(
-                    Modifier.size(36.dp)
-                        .floatingChrome(CircleShape, tint = if (showKeys) Theme.accent else null)
+                    Modifier.size(44.dp)
+                        .floatingChrome(CircleShape)
                         .pressable {
                             Haptics.selection()
-                            showKeys = !showKeys
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Sym(
-                        "command",
-                        IosFont.body.medium,
-                        if (showKeys) Theme.Palette.primaryForeground else Theme.Text.primary,
-                    )
-                }
-                val textColor = Theme.Text.primary
-                BasicTextField(
-                    line,
-                    { now ->
-                        val ch = if (ctrlArmed) ControlKey.typedCharacter(line, now) else null
-                        if (ch != null) {
-                            // The character was the chord's: it never
-                            // reaches the field.
-                            ctrlArmed = false
-                            Haptics.impact(Haptics.Impact.Light)
-                            val key = ControlKey.herdrKey(ch)
-                            if (key != null) sendKeys(listOf(key))
-                            else type { agents.sendText(pane, ch) }
-                        } else {
-                            line = now
-                            mirror(now)
+                            showKeyboard()
                         }
-                    },
-                    Modifier.weight(1f).heightIn(min = 36.dp)
-                        .floatingChrome(RoundedCornerShape(Theme.Radius.composer))
+                        .semantics { contentDescription = "Show keyboard" },
+                    contentAlignment = Alignment.Center,
+                ) { Sym("keyboard", IosFont.body.medium, Theme.Text.primary) }
+            }
+        }
+        // `.safeAreaInset(edge: .bottom)`: the key strip, riding the keyboard.
+        Column(
+            Modifier.fillMaxWidth().iosBottomSafeArea().imePadding()
+                .then(if (stripShown || preedit.isNotEmpty()) Modifier.padding(top = 8.dp, bottom = 8.dp) else Modifier),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (preedit.isNotEmpty()) {
+                T(
+                    preedit,
+                    IosFont.body.monospaced,
+                    Theme.Text.primary,
+                    Modifier.padding(horizontal = Theme.Spacing.gutter)
+                        .floatingChrome(CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
+                    maxLines = 1,
+                )
+            }
+            Box {
+                // The keyboard's way into the pane, out of sight: what is
+                // typed shows where the agent draws it, on its own screen.
+                BasicTextField(
+                    keyField,
+                    ::fieldChanged,
+                    Modifier.size(1.dp).alpha(0f)
                         .focusRequester(focus)
-                        .onFocusChanged { lineFocused = it.isFocused },
-                    textStyle = IosFont.body.monospaced.copy(color = textColor),
-                    cursorBrush = SolidColor(Theme.accent),
+                        .onFocusChanged { keyboardUp = it.isFocused }
+                        .onPreviewKeyEvent { e ->
+                            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            val name = when {
+                                e.key == Key.Escape -> "esc"
+                                e.key == Key.Tab -> if (e.isShiftPressed) "shift+tab" else "tab"
+                                e.key == Key.DirectionUp -> "up"
+                                e.key == Key.DirectionDown -> "down"
+                                e.key == Key.DirectionLeft -> "left"
+                                e.key == Key.DirectionRight -> "right"
+                                e.key == Key.Enter || e.key == Key.NumPadEnter -> if (preedit.isEmpty()) "enter" else null
+                                e.isCtrlPressed -> e.nativeKeyEvent.getUnicodeChar(0).takeIf { it > 0 }
+                                    ?.let { ControlKey.herdrKey(it.toChar().toString()) }
+                                else -> null
+                            } ?: return@onPreviewKeyEvent false
+                            press(listOf(name))
+                            true
+                        },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { send() }),
-                    decorationBox = { inner ->
-                        Box(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
-                            if (line.isEmpty()) T("Type a command", IosFont.body.monospaced, Sys.tertiaryLabel, maxLines = 1)
-                            inner()
-                        }
-                    },
+                    keyboardActions = KeyboardActions(onSend = { press(listOf("enter")) }),
                 )
-                // Puts the keyboard away: a third-party keyboard may have no key for it.
-                AnimatedVisibility(
-                    lineFocused,
-                    enter = scaleIn(Motion.snappy(), initialScale = 0.6f) + fadeIn(Motion.snappy()),
-                    exit = scaleOut(Motion.snappy(), targetScale = 0.6f) + fadeOut(Motion.snappy()),
-                ) {
-                    Box(
-                        Modifier.size(36.dp).floatingChrome(CircleShape).pressable { focusManager.clearFocus() },
-                        contentAlignment = Alignment.Center,
-                    ) { Sym("keyboard.chevron.compact.down", IosFont.body.medium, Theme.Text.primary) }
+                // Up is the keyboard on screen: Back puts it away and leaves
+                // the field focused, and the strip goes with it.
+                if (stripShown) {
+                    AgentKeyStrip(
+                        ctrlArmed = ctrlArmed,
+                        onCtrlArmedChange = { ctrlArmed = it },
+                        ctrlLocked = ctrlLocked,
+                        onCtrlLockedChange = { ctrlLocked = it },
+                        keyboardUp = true,
+                        onKeyboard = ::hideKeyboard,
+                        onArm = { showKeyboard() },
+                        onPaste = { clipboard.getText()?.text?.takeIf { it.isNotEmpty() }?.let(::paste) },
+                        onText = ::typeSymbol,
+                    ) { keys -> press(keys) }
                 }
-                Box(
-                    Modifier.size(36.dp).floatingChrome(CircleShape, tint = Theme.accent).pressable { send() },
-                    contentAlignment = Alignment.Center,
-                ) { Sym("return", IosFont.body.bold, Theme.Palette.primaryForeground) }
             }
         }
     }
 }
+
+/** Leads the hidden field, so Backspace with nothing typed still edits it. */
+private const val KEY_SENTINEL = "\u200B"
 
 /** Keys a terminal agent needs that a phone keyboard lacks. */
 @Composable
@@ -1341,56 +1465,124 @@ fun AgentKeyStrip(
      *  in the field, which the screen intercepts). */
     ctrlArmed: Boolean,
     onCtrlArmedChange: (Boolean) -> Unit,
+    /** ⌃ held for every key until tapped off: a second tap right after the
+     *  first locks it, as on a terminal app's bar. */
+    ctrlLocked: Boolean = false,
+    onCtrlLockedChange: (Boolean) -> Unit = {},
     /** ⌃ was just armed: the screen puts the caret where the next
      *  character will be typed. */
+    /** The keyboard is up; the key at the front puts it away or brings it up. */
+    keyboardUp: Boolean = false,
+    onKeyboard: () -> Unit = {},
     onArm: () -> Unit = {},
+    /** The phone's clipboard, from the paste key at the end. */
+    onPaste: () -> Unit = {},
+    /** A symbol key: typed as text. */
+    onText: (String) -> Unit = {},
     send: (List<String>) -> Unit,
 ) {
+    // Symbols a shell needs that the phone keyboard keeps a layer or a long
+    // press away (` is a common tmux prefix).
+    val symbols = listOf("~", "/", "|", "-", "_", "`")
+    var lastCtrlTap by remember { mutableLongStateOf(0L) }
+    val held = ctrlArmed || ctrlLocked
     val keys = listOf(
-        // ` alone: a common tmux prefix, and the phone keyboard hides it
-        // behind a long press.
-        "esc" to listOf("esc"), "`" to listOf("`"), "⌃C" to listOf("ctrl+c"), "⇧⇥" to listOf("shift+tab"), "⇥" to listOf("tab"),
+        "esc" to listOf("esc"), "⌃C" to listOf("ctrl+c"), "⇧⇥" to listOf("shift+tab"), "⇥" to listOf("tab"),
         "↑" to listOf("up"), "↓" to listOf("down"), "←" to listOf("left"), "→" to listOf("right"), "⏎" to listOf("enter"), "⌫" to listOf("backspace"),
     )
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Pinned, outside the keys that scroll: always where the thumb left it.
+    Box(
+        Modifier.padding(start = Theme.Spacing.gutter, end = 6.dp)
+            .floatingChrome(CircleShape)
+            .pressable {
+                Haptics.selection()
+                onKeyboard()
+            }
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .widthIn(min = 22.dp)
+            .semantics { contentDescription = if (keyboardUp) "Hide keyboard" else "Show keyboard" },
+        contentAlignment = Alignment.Center,
+    ) { Sym(if (keyboardUp) "keyboard.chevron.compact.down" else "keyboard", IosFont.footnote.medium, Theme.Text.primary) }
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-            .padding(horizontal = Theme.Spacing.gutter, vertical = 2.dp),
+        Modifier.weight(1f).horizontalScroll(rememberScrollState())
+            .padding(end = Theme.Spacing.gutter),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
-            Modifier.floatingChrome(CircleShape, tint = if (ctrlArmed) Theme.accent else null)
+            Modifier.floatingChrome(CircleShape, tint = if (held) Theme.accent else null)
                 .pressable {
                     Haptics.selection()
-                    onCtrlArmedChange(!ctrlArmed)
-                    if (!ctrlArmed) onArm()
+                    val now = SystemClock.uptimeMillis()
+                    when {
+                        ctrlLocked -> { onCtrlLockedChange(false); onCtrlArmedChange(false) }
+                        // A quick second tap holds it; a slow one lets go.
+                        ctrlArmed -> if (now - lastCtrlTap < 350) onCtrlLockedChange(true) else onCtrlArmedChange(false)
+                        else -> { onCtrlArmedChange(true); onArm() }
+                    }
+                    lastCtrlTap = now
                 }
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .widthIn(min = 22.dp)
                 .semantics {
                     contentDescription = "Control"
-                    stateDescription = if (ctrlArmed) "On" else "Off"
+                    stateDescription = if (ctrlLocked) "Locked" else if (ctrlArmed) "On" else "Off"
                 },
             contentAlignment = Alignment.Center,
         ) {
-            T("⌃", IosFont.footnote.monospaced.semibold, if (ctrlArmed) Theme.Palette.primaryForeground else Theme.Text.primary)
+            T("⌃", IosFont.footnote.monospaced.semibold, if (held) Theme.Palette.primaryForeground else Theme.Text.primary)
+            // Held: a bar under the glyph, as a caps-lock light.
+            if (ctrlLocked) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).offset(y = 5.dp)
+                        .size(width = 10.dp, height = 2.dp)
+                        .background(Theme.Palette.primaryForeground, CircleShape),
+                )
+            }
         }
         keys.forEach { (label, k) ->
             Box(
                 Modifier.floatingChrome(CircleShape)
                     .pressable {
                         Haptics.impact(Haptics.Impact.Light)
-                        val sent = if (ctrlArmed) k.map(ControlKey::withCtrl) else k
-                        onCtrlArmedChange(false)
+                        val sent = if (held) k.map(ControlKey::withCtrl) else k
+                        if (!ctrlLocked) onCtrlArmedChange(false)
                         send(sent)
                     }
                     .padding(horizontal = 12.dp, vertical = 8.dp)
                     .widthIn(min = 22.dp)
-                    .semantics { contentDescription = if (label == "`") "Backtick" else label },
+                    .semantics { contentDescription = label },
                 contentAlignment = Alignment.Center,
             ) { T(label, IosFont.footnote.monospaced.medium, Theme.Text.primary) }
         }
+        symbols.forEach { symbol ->
+            Box(
+                Modifier.floatingChrome(CircleShape)
+                    .pressable {
+                        Haptics.impact(Haptics.Impact.Light)
+                        onText(symbol)
+                    }
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .widthIn(min = 22.dp)
+                    .semantics { contentDescription = if (symbol == "`") "Backtick" else symbol },
+                contentAlignment = Alignment.Center,
+            ) { T(symbol, IosFont.footnote.monospaced.medium, Theme.Text.primary) }
+        }
+        Box(
+            Modifier.floatingChrome(CircleShape, tint = Theme.accent)
+                .pressable {
+                    Haptics.impact(Haptics.Impact.Light)
+                    onPaste()
+                }
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .widthIn(min = 22.dp)
+                .semantics { contentDescription = "Paste" },
+            contentAlignment = Alignment.Center,
+        ) { Sym("doc.on.clipboard", IosFont.footnote.medium, Theme.Palette.primaryForeground) }
     }
-    // Hidden with the strip: nothing left to show it is held.
+    }
+    // Gone with the page: nothing left to show it is held.
     val currentChange by rememberUpdatedState(onCtrlArmedChange)
-    DisposableEffect(Unit) { onDispose { currentChange(false) } }
+    val currentLock by rememberUpdatedState(onCtrlLockedChange)
+    DisposableEffect(Unit) { onDispose { currentChange(false); currentLock(false) } }
 }

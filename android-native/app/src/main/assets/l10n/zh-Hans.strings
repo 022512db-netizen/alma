@@ -507,6 +507,7 @@
 "Show Sidebar" = "显示侧边栏";
 "Show all · %lld more" = "显示全部 · 还有 %lld 个";
 "Show chat" = "显示对话";
+"Show keyboard" = "显示键盘";
 "Show keys" = "显示按键";
 "Show recent only" = "只显示最近的";
 "Show rendered" = "显示渲染效果";

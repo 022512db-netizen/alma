@@ -1,6 +1,7 @@
 // What an agent pane shows on the Mac: its terminal screen with colors,
 // and the numbered choices of a prompt waiting for an answer.
 
+import GameController
 import SwiftUI
 
 /// Turns terminal output with SGR escapes into styled text. Other escape
@@ -1093,17 +1094,34 @@ struct AgentScreenView: View {
     @State private var feed = AgentScreenFeed()
     @State private var pinchBase: Double?
     @State private var viewport: CGSize = .zero
+    /// What the keyboard typed since the last key: the hidden field's text.
+    /// It goes into the pane as it is typed, so the agent's own input box
+    /// shows it, with the agent's completions, as on the Mac.
     @State private var line = ""
-    /// The part of `line` already typed into the pane: a slash command goes
-    /// in as it is typed, so the agent's own list of commands shows on screen.
+    /// The part of `line` already typed into the pane.
     @State private var mirrored = ""
     /// Keys go one call after another, in the order typed.
     @State private var typing: Task<Void, Never>?
-    @State private var showKeys = true
+    /// A catch-up of `line` is waiting its turn; more typing joins it.
+    @State private var pumpQueued = false
+    /// Bumped by every key: a catch-up queued before it is the key's now.
+    @State private var epoch = 0
+    /// What the input method is composing (pinyin before its characters are
+    /// picked). It goes in once picked; meanwhile it shows over the keys.
+    @State private var preedit = ""
     /// ⌃ armed on the key strip: the next character typed (or strip key)
     /// goes over as a Ctrl chord.
     @State private var ctrlArmed = false
-    @FocusState private var lineFocused: Bool
+    /// ⌃ stays held for every key until tapped off (a double tap on it).
+    @State private var ctrlLocked = false
+    /// The keyboard is up, typing into the pane.
+    @State private var keyboardUp = false
+    /// A hardware keyboard is attached: it has the strip's keys, so the
+    /// strip stays away and the screen keeps the room.
+    @State private var hardwareKeyboard = GCKeyboard.coalesced != nil
+    /// The phone's own keyboard is on screen (a simulator, or an iPad set
+    /// to show it, may report a hardware keyboard and show this one too).
+    @State private var softKeyboard = false
 
     private static let inset: CGFloat = 10
 
@@ -1148,10 +1166,10 @@ struct AgentScreenView: View {
                 .frame(minWidth: viewport.width, alignment: .leading)
             }
             .defaultScrollAnchor(.bottomLeading)
-            // The keyboard goes with a drag or a tap on the screen: a
-            // third-party keyboard on an iPad has no key to put it away.
-            .scrollDismissesKeyboard(.interactively)
-            .onTapGesture { lineFocused = false }
+            // Reading back up while typing keeps the keyboard. A tap on the
+            // screen brings it up or puts it away, as in a terminal app.
+            .scrollDismissesKeyboard(.never)
+            .onTapGesture { keyboardUp.toggle() }
             .onChange(of: feed.lineCount) { _, _ in
                 if feed.history == nil { proxy.scrollTo("end", anchor: .bottomLeading) }
             }
@@ -1227,81 +1245,72 @@ struct AgentScreenView: View {
                 .accessibilityLabel("Screen width")
             }
         }
+        // The keys ride on the keyboard and go with it: with it away, the
+        // screen runs to the bottom edge and only a button to bring it
+        // back floats over the corner.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 8) {
-                if showKeys {
-                    AgentKeyStrip(ctrlArmed: $ctrlArmed, onArm: { lineFocused = true }) { keys in
-                        sendKeys(keys)
+            if !preedit.isEmpty || stripShown {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !preedit.isEmpty {
+                        Text(preedit)
+                            .font(.body.monospaced())
+                            .foregroundStyle(Theme.Text.primary)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .floatingChrome(Capsule(), interactive: false)
+                            .padding(.horizontal, Theme.Spacing.gutter)
+                            .accessibilityHidden(true)
                     }
-                        .transition(.floatUp)
+                    if stripShown {
+                        AgentKeyStrip(ctrlArmed: $ctrlArmed, ctrlLocked: $ctrlLocked, keyboardUp: $keyboardUp,
+                                      onArm: { keyboardUp = true }, onPaste: paste, onText: typeSymbol) { keys in press(keys) }
+                            .transition(.opacity)
+                    }
                 }
-                HStack(alignment: .bottom, spacing: 8) {
-                    Button {
-                        Haptics.selection()
-                        withAnimation(Motion.settle) { showKeys.toggle() }
-                    } label: {
-                        Image(systemName: "command")
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(showKeys ? Theme.Palette.primaryForeground : Theme.Text.primary)
-                            .frame(width: 26, height: 26)
-                    }
-                    .glassButton(.circle, tint: showKeys ? Theme.accent : nil)
-                    .accessibilityLabel(showKeys ? "Hide keys" : "Show keys")
-                    TextField("Type a command", text: $line)
-                        .font(.body.monospaced())
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.send)
-                        .onSubmit(send)
-                        .onChange(of: line) { old, now in
-                            if ctrlArmed, let ch = ControlKey.typedCharacter(from: old, to: now) {
-                                // The character was the chord's: it leaves the
-                                // field (restoring it lands here again, as a
-                                // deletion, which is not taken).
-                                line = old
-                                ctrlArmed = false
-                                Haptics.impact(.light)
-                                if let key = ControlKey.herdrKey(for: ch) {
-                                    sendKeys([key])
-                                } else {
-                                    type { try? await agents.sendText(pane, String(ch)) }
-                                }
-                                return
-                            }
-                            mirror(now)
-                        }
-                        .focused($lineFocused)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .frame(minHeight: 36)
-                        .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
-                    if lineFocused {
-                        Button {
-                            lineFocused = false
-                        } label: {
-                            Image(systemName: "keyboard.chevron.compact.down")
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(Theme.Text.primary)
-                                .frame(width: 26, height: 26)
-                        }
-                        .glassButton(.circle)
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
-                        .accessibilityLabel("Hide keyboard")
-                    }
-                    Button(action: send) {
-                        Image(systemName: "return")
-                            .font(.body.weight(.bold))
-                            .foregroundStyle(Theme.Palette.primaryForeground)
-                            .frame(width: 26, height: 26)
-                    }
-                    .glassButton(.circle, tint: Theme.accent)
-                    .accessibilityLabel("Send")
-                }
-                .padding(.horizontal, Theme.Spacing.gutter)
-                .animation(Motion.snappy, value: lineFocused)
+                .padding(.bottom, 8)
+                .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
             }
-            .padding(.bottom, 8)
-            .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if !keyboardUp {
+                Button {
+                    Haptics.selection()
+                    keyboardUp = true
+                } label: {
+                    Image(systemName: "keyboard")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(Theme.Text.primary)
+                        .frame(width: 44, height: 44)
+                        // Not the touch-tracking glass: it can take a
+                        // tap for itself and leave the button unpressed.
+                        .floatingChrome(Circle(), interactive: false)
+                }
+                .buttonStyle(.pressable)
+                .padding(.trailing, Theme.Spacing.gutter)
+                .padding(.bottom, 8)
+                .accessibilityLabel("Show keyboard")
+                .transition(.scale(scale: 0.9).combined(with: .opacity))
+            }
+        }
+        .animation(Motion.snappy, value: keyboardUp)
+        .background {
+            PaneKeyField(text: $line, focused: $keyboardUp, ctrlArmed: ctrlArmed || ctrlLocked,
+                         onText: mirror, onPreedit: { preedit = $0 }, onKeys: press, onControl: control)
+                .frame(width: 1, height: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            // A hardware keyboard leaves only a slim bar, or nothing, on screen.
+            softKeyboard = end.height > 120 && end.minY < UIScreen.main.bounds.height
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in softKeyboard = false }
+        .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in hardwareKeyboard = true }
+        .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidDisconnect)) { _ in
+            hardwareKeyboard = GCKeyboard.coalesced != nil
         }
         .task(id: pane.id) { await feed.run(agents, paneID: pane.id) }
         .task {
@@ -1309,37 +1318,65 @@ struct AgentScreenView: View {
             // is dropped.
             guard focusInput else { return }
             try? await Task.sleep(for: .milliseconds(350))
-            lineFocused = true
+            keyboardUp = true
         }
     }
 
-    private func send() {
-        // What was sent is answered on the live screen.
-        feed.dropHistory()
-        let typed = line
-        let already = mirrored
+    /// The strip is up with the phone's keyboard; a hardware keyboard has
+    /// its keys.
+    private var stripShown: Bool { keyboardUp && (!hardwareKeyboard || softKeyboard) }
+
+    /// A symbol key on the strip: typed like any character, so Backspace
+    /// takes it back the same way.
+    private func typeSymbol(_ text: String) {
+        if ctrlArmed || ctrlLocked, text.count == 1, let ch = text.first {
+            control(ch)
+            return
+        }
+        line += text
+        mirror()
+    }
+
+    /// A key, from the strip or a hardware keyboard: what was typed before
+    /// it goes first. The pane's input is its own from then on (the key
+    /// may pick from the agent's list or move its cursor), so the next
+    /// typing starts afresh.
+    private func press(_ keys: [String]) {
+        let from = mirrored, to = line
+        epoch += 1
+        pumpQueued = false
         mirrored = ""
         line = ""
-        Haptics.impact(.light)
+        // What was sent is answered on the live screen.
+        if keys.contains("enter") { feed.dropHistory() }
         type {
-            if !already.isEmpty {
-                await retype(from: already, to: typed)
-            } else if !typed.isEmpty {
-                try? await agents.sendText(pane, typed)
-            }
-            try? await agents.sendKeys(pane, ["enter"])
+            await retype(from: from, to: to)
+            try? await agents.sendKeys(pane, keys)
         }
     }
 
-    /// Strip keys and Ctrl chords, straight to the pane.
-    private func sendKeys(_ keys: [String]) {
-        // A key picks from the command list or edits what was typed there:
-        // the pane's input is its own from now on.
-        if !mirrored.isEmpty {
-            mirrored = ""
-            line = ""
+    /// A character typed while ⌃ was armed.
+    private func control(_ ch: Character) {
+        if !ctrlLocked { ctrlArmed = false }
+        if let key = ControlKey.herdrKey(for: ch) {
+            press([key])
+        } else {
+            line.append(ch)
+            mirror()
         }
-        type { try? await agents.sendKeys(pane, keys) }
+    }
+
+    /// The phone's clipboard, typed into the pane as it is.
+    private func paste(_ text: String) {
+        let from = mirrored, to = line
+        epoch += 1
+        pumpQueued = false
+        mirrored = ""
+        line = ""
+        type {
+            await retype(from: from, to: to)
+            try? await agents.sendText(pane, text)
+        }
     }
 
     /// Runs `work` after everything typed before it has landed.
@@ -1351,14 +1388,22 @@ struct AgentScreenView: View {
         }
     }
 
-    /// Keeps the pane's input in step with a slash command being typed;
-    /// anything else waits for Send.
-    private func mirror(_ now: String) {
-        let target = now.hasPrefix("/") ? now : ""
-        guard target != mirrored else { return }
-        let from = mirrored
-        mirrored = target
-        type { await retype(from: from, to: target) }
+    /// Brings the pane's input up to `line`. Typing faster than the link
+    /// answers joins the one catch-up waiting, which sends the difference
+    /// in one call when its turn comes.
+    private func mirror() {
+        guard !pumpQueued else { return }
+        pumpQueued = true
+        let queuedAt = epoch
+        type {
+            // A key came in between: it took what was typed before it.
+            guard queuedAt == epoch else { return }
+            pumpQueued = false
+            let from = mirrored, to = line
+            guard from != to else { return }
+            mirrored = to
+            await retype(from: from, to: to)
+        }
     }
 
     /// Backspaces over what differs from `old`, then types the rest of `new`.
@@ -1371,20 +1416,176 @@ struct AgentScreenView: View {
     }
 }
 
+/// The keyboard's way into the pane: a field kept out of sight, so what is
+/// typed shows where the agent draws it, on its own screen, and nowhere
+/// else. Return, Backspace on nothing and a hardware keyboard's Esc, Tab,
+/// arrows and Ctrl chords are keys for the pane. While the input method
+/// composes, nothing goes: the composition is handed up to show.
+struct PaneKeyField: UIViewRepresentable {
+    @Binding var text: String
+    @Binding var focused: Bool
+    var ctrlArmed = false
+    let onText: () -> Void
+    let onPreedit: (String) -> Void
+    let onKeys: ([String]) -> Void
+    let onControl: (Character) -> Void
+
+    func makeUIView(context: Context) -> Field {
+        let field = Field()
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.spellCheckingType = .no
+        field.smartQuotesType = .no
+        field.smartDashesType = .no
+        field.smartInsertDeleteType = .no
+        field.returnKeyType = .default
+        field.enablesReturnKeyAutomatically = false
+        field.textColor = .clear
+        field.tintColor = .clear
+        field.alpha = 0.02
+        // No shortcut bar over an iPad's keyboard: nothing in it edits a pane.
+        field.inputAssistantItem.leadingBarButtonGroups = []
+        field.inputAssistantItem.trailingBarButtonGroups = []
+        field.accessibilityIdentifier = "agentScreen.keys"
+        field.delegate = context.coordinator
+        field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+        return field
+    }
+
+    func updateUIView(_ field: Field, context: Context) {
+        context.coordinator.parent = self
+        field.onKeys = onKeys
+        // Never while composing: that would throw the IME's candidate away.
+        if field.markedTextRange == nil, field.text != text {
+            field.text = text
+            field.undoManager?.removeAllActions()
+        }
+        if focused != field.isFirstResponder {
+            let want = focused
+            DispatchQueue.main.async {
+                guard want != field.isFirstResponder else { return }
+                if want { field.becomeFirstResponder() } else { field.resignFirstResponder() }
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    final class Field: UITextField {
+        var onKeys: (([String]) -> Void)?
+
+        override func deleteBackward() {
+            if (text ?? "").isEmpty, markedTextRange == nil { onKeys?(["backspace"]) } else { super.deleteBackward() }
+        }
+
+        /// The caret stays at the end: a tap or the space bar's trackpad
+        /// moving it would edit a part of the line the pane already has.
+        override func closestPosition(to point: CGPoint) -> UITextPosition? { endOfDocument }
+
+        override var keyCommands: [UIKeyCommand]? {
+            var commands = [
+                key(UIKeyCommand.inputEscape, [], "esc"),
+                key("\t", [], "tab"),
+                key("\t", .shift, "shift+tab"),
+                key(UIKeyCommand.inputUpArrow, [], "up"),
+                key(UIKeyCommand.inputDownArrow, [], "down"),
+                key(UIKeyCommand.inputLeftArrow, [], "left"),
+                key(UIKeyCommand.inputRightArrow, [], "right"),
+            ]
+            for ch in "abcdefghijklmnopqrstuvwxyz[]\\/" {
+                if let chord = ControlKey.herdrKey(for: ch) { commands.append(key(String(ch), .control, chord)) }
+            }
+            return commands
+        }
+
+        private func key(_ input: String, _ flags: UIKeyModifierFlags, _ name: String) -> UIKeyCommand {
+            let c = UIKeyCommand(title: "", action: #selector(hardwareKey(_:)), input: input,
+                                 modifierFlags: flags, propertyList: name)
+            c.wantsPriorityOverSystemBehavior = true
+            return c
+        }
+
+        @objc private func hardwareKey(_ command: UIKeyCommand) {
+            guard markedTextRange == nil, let name = command.propertyList as? String else { return }
+            onKeys?([name])
+        }
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: PaneKeyField
+
+        init(parent: PaneKeyField) { self.parent = parent }
+
+        @objc func changed(_ field: UITextField) {
+            if let marked = field.markedTextRange {
+                parent.onPreedit(field.text(in: marked) ?? "")
+                return
+            }
+            parent.onPreedit("")
+            let t = field.text ?? ""
+            guard parent.text != t else { return }
+            parent.text = t
+            parent.onText()
+        }
+
+        func textField(_ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool {
+            // One keystroke while ⌃ is armed is the chord's (not a paste, and
+            // not while the IME is composing).
+            if parent.ctrlArmed, field.markedTextRange == nil, string.count == 1, let ch = string.first {
+                parent.onControl(ch)
+                return false
+            }
+            return true
+        }
+
+        func textFieldShouldReturn(_ field: UITextField) -> Bool {
+            // Return while composing picks the candidate; it is not Enter.
+            guard field.markedTextRange == nil else { return true }
+            changed(field)
+            parent.onKeys(["enter"])
+            return false
+        }
+
+        func textFieldDidBeginEditing(_ field: UITextField) {
+            if !parent.focused { parent.focused = true }
+        }
+
+        func textFieldDidEndEditing(_ field: UITextField) {
+            parent.onPreedit("")
+            if parent.focused { parent.focused = false }
+        }
+    }
+}
+
 /// Keys a terminal agent needs that a phone keyboard lacks.
 struct AgentKeyStrip: View {
     /// ⌃ is held for the next key (a strip key here, or a character typed
     /// in the field, which the screen intercepts).
     @Binding var ctrlArmed: Bool
+    /// ⌃ held for every key until tapped off: a second tap right after the
+    /// first locks it, as on a terminal app's bar.
+    @Binding var ctrlLocked: Bool
+    /// The keyboard is up; the key at the front puts it away or brings it up.
+    @Binding var keyboardUp: Bool
     /// ⌃ was just armed: the screen puts the caret where the next
     /// character will be typed.
     var onArm: () -> Void = {}
+    /// The phone's clipboard, from the paste key at the end.
+    var onPaste: (String) -> Void = { _ in }
+    /// A symbol key: typed as text.
+    var onText: (String) -> Void = { _ in }
     let send: ([String]) -> Void
+
+    @State private var lastCtrlTap = Date.distantPast
+
+    /// Symbols a shell needs that the phone keyboard keeps a layer or a long
+    /// press away (and smart punctuation may curl).
+    private static let symbols = ["~", "/", "|", "-", "_", "`"]
 
     private static let keys: [(label: String, keys: [String])] = [
         // ` alone: a common tmux prefix, and the phone keyboard hides it
         // behind a long press (and smart punctuation may curl it).
-        ("esc", ["esc"]), ("`", ["`"]), ("⌃C", ["ctrl+c"]), ("⇧⇥", ["shift+tab"]), ("⇥", ["tab"]),
+        ("esc", ["esc"]), ("⌃C", ["ctrl+c"]), ("⇧⇥", ["shift+tab"]), ("⇥", ["tab"]),
         ("↑", ["up"]), ("↓", ["down"]), ("←", ["left"]), ("→", ["right"]), ("⏎", ["enter"]), ("⌫", ["backspace"]),
     ]
 
@@ -1397,32 +1598,96 @@ struct AgentKeyStrip: View {
     static let slopAcross: CGFloat = 3
 
     var body: some View {
+        HStack(spacing: 0) {
+            // Pinned, outside the keys that scroll: always where the thumb
+            // left it.
+            Button {
+                Haptics.selection()
+                keyboardUp.toggle()
+            } label: {
+                Image(systemName: keyboardUp ? "keyboard.chevron.compact.down" : "keyboard")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Theme.Text.primary)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(minWidth: 22, minHeight: 18)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .floatingChrome(Capsule())
+                    .keyHitSlop()
+            }
+            .buttonStyle(.pressable)
+            .padding(.leading, Theme.Spacing.gutter - Self.slopAcross)
+            .accessibilityLabel(keyboardUp ? "Hide keyboard" : "Show keyboard")
+            keys
+        }
+        // The keys' slop reaches past the strip's old edge; the scroll view
+        // keeps it (a touch outside a UIScrollView never reaches its keys),
+        // and the layout takes back what the strip took before.
+        .padding(.vertical, 2 - Self.slopDown)
+        // Gone with the page: nothing left to show it is held.
+        .onDisappear { ctrlArmed = false; ctrlLocked = false }
+    }
+
+    private var keys: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
                 Button {
+                    let now = Date()
+                    // The second tap of the double-tap that just locked it.
+                    if ctrlLocked, now.timeIntervalSince(lastCtrlTap) < 0.35 { return }
                     Haptics.selection()
-                    ctrlArmed.toggle()
-                    if ctrlArmed { onArm() }
+                    if ctrlLocked {
+                        ctrlLocked = false
+                        ctrlArmed = false
+                    } else if ctrlArmed {
+                        // A quick second tap holds it; a slow one lets go.
+                        if now.timeIntervalSince(lastCtrlTap) < 0.35 { ctrlLocked = true } else { ctrlArmed = false }
+                    } else {
+                        ctrlArmed = true
+                        onArm()
+                    }
+                    lastCtrlTap = now
                 } label: {
                     Text("⌃")
                         .font(.footnote.monospaced().weight(.semibold))
-                        .foregroundStyle(ctrlArmed ? Theme.Palette.primaryForeground : Theme.Text.primary)
+                        .foregroundStyle(ctrlArmed || ctrlLocked ? Theme.Palette.primaryForeground : Theme.Text.primary)
                         .frame(minWidth: 22)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .floatingChrome(Capsule(), tint: ctrlArmed ? Theme.accent : nil)
+                        // Not the touch-tracking glass: it takes the
+                        // quick second tap of a double-tap for itself, and
+                        // ⌃ would never lock.
+                        .floatingChrome(Capsule(), tint: ctrlArmed || ctrlLocked ? Theme.accent : nil, interactive: false)
+                        // Held: a bar under the glyph, as a caps-lock light.
+                        .overlay(alignment: .bottom) {
+                            if ctrlLocked {
+                                Capsule().fill(Theme.Palette.primaryForeground)
+                                    .frame(width: 10, height: 2)
+                                    .padding(.bottom, 5)
+                            }
+                        }
                         .keyHitSlop()
                 }
                 .buttonStyle(.pressable)
+                // In the scroll view a quick second tap may never reach the
+                // button; a double-tap is still a double-tap.
+                .simultaneousGesture(TapGesture(count: 2).onEnded {
+                    guard !ctrlLocked else { return }
+                    Haptics.selection()
+                    ctrlArmed = true
+                    ctrlLocked = true
+                    lastCtrlTap = Date()
+                })
                 .accessibilityLabel("Control")
-                .accessibilityValue(ctrlArmed ? "On" : "Off")
-                .accessibilityHint("Sends the next key or typed letter with Control held")
-                .accessibilityAddTraits(ctrlArmed ? .isSelected : [])
+                .accessibilityValue(ctrlLocked ? "Locked" : ctrlArmed ? "On" : "Off")
+                .accessibilityHint("Sends the next key or typed letter with Control held; double-tap to keep it held")
+                .accessibilityAddTraits(ctrlArmed || ctrlLocked ? .isSelected : [])
                 ForEach(Self.keys, id: \.label) { key in
                     Button {
                         Haptics.impact(.light)
-                        let keys = ctrlArmed ? key.keys.map(ControlKey.withCtrl(key:)) : key.keys
-                        ctrlArmed = false
+                        let held = ctrlArmed || ctrlLocked
+                        let keys = held ? key.keys.map(ControlKey.withCtrl(key:)) : key.keys
+                        if !ctrlLocked { ctrlArmed = false }
                         send(keys)
                     } label: {
                         Text(key.label)
@@ -1435,18 +1700,40 @@ struct AgentKeyStrip: View {
                             .keyHitSlop()
                     }
                     .buttonStyle(.pressable)
-                    .accessibilityLabel(key.label == "`" ? String(localized: "Backtick") : key.label)
+                    .accessibilityLabel(key.label)
                 }
+                ForEach(Self.symbols, id: \.self) { symbol in
+                    Button {
+                        Haptics.impact(.light)
+                        onText(symbol)
+                    } label: {
+                        Text(symbol)
+                            .font(.footnote.monospaced().weight(.medium))
+                            .foregroundStyle(Theme.Text.primary)
+                            .frame(minWidth: 22)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .floatingChrome(Capsule())
+                            .keyHitSlop()
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityLabel(symbol == "`" ? String(localized: "Backtick") : symbol)
+                }
+                // The system's paste button: it reads the clipboard without
+                // asking each time.
+                PasteButton(payloadType: String.self) { strings in
+                    guard let text = strings.first, !text.isEmpty else { return }
+                    Task { @MainActor in onPaste(text) }
+                }
+                .labelStyle(.iconOnly)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .tint(Theme.accent)
+                .padding(.horizontal, Self.slopAcross)
             }
-            .padding(.horizontal, Theme.Spacing.gutter - Self.slopAcross)
+            .padding(.trailing, Theme.Spacing.gutter - Self.slopAcross)
         }
-        // The keys' slop reaches past the strip's old edge; the scroll view
-        // keeps it (a touch outside a UIScrollView never reaches its keys),
-        // and the layout takes back what the strip took before.
-        .padding(.vertical, 2 - Self.slopDown)
-        .scrollClipDisabled()
-        // Hidden with the strip: nothing left to show it is held.
-        .onDisappear { ctrlArmed = false }
+        // Clipped: keys scrolled left go under the keyboard key, not over it.
     }
 }
 

@@ -375,6 +375,8 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     private var pins: [String] = []
     /// Folders made from the phone (POST /api/fs/mkdir), by parent.
     private var madeFolders: [String: [String]] = [:]
+    /// Each pane's echo of what the phone typed: lines sent, then the input.
+    private var typed: [String: (sent: [String], input: String)] = [:]
     private let lock = NSLock()
 
     var displayName: String { "Mac mini" }
@@ -471,7 +473,27 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         } else if path.hasPrefix("/api/herdr/rpc") {
             let method = body.flatMap { JSONValue.parse($0) }?["method"]?.string
             let params = body.flatMap { JSONValue.parse($0) }?["params"]
-            let screen = params?["pane_id"]?.string == "p9" ? DevHerdrFixture.agyScreen : params?["pane_id"]?.string == "p1" ? (trust ? DevHerdrFixture.trustScreen : edit ? DevHerdrFixture.editScreen : DevHerdrFixture.screen) : ""
+            let paneID = params?["pane_id"]?.string ?? ""
+            var screen = paneID == "p9" ? DevHerdrFixture.agyScreen : paneID == "p1" ? (trust ? DevHerdrFixture.trustScreen : edit ? DevHerdrFixture.editScreen : DevHerdrFixture.screen) : ""
+            // What the phone typed, echoed as a shell would: a line per
+            // Enter, then the input line ("❯ "), so a UI test reads it back.
+            let echo = lock.withLock { () -> (sent: [String], input: String) in
+                var e = typed[paneID] ?? ([], "")
+                if method == "pane.send_text" { e.input += params?["text"]?.string ?? "" }
+                for key in method == "pane.send_keys" ? params?["keys"]?.array ?? [] : [] {
+                    switch key.string {
+                    case "backspace": if !e.input.isEmpty { e.input.removeLast() }
+                    case "enter": e.sent.append(e.input); e.input = ""
+                    case let k?: e.sent.append("<\(k)>")
+                    default: break
+                    }
+                }
+                typed[paneID] = e
+                return e
+            }
+            if !echo.sent.isEmpty || !echo.input.isEmpty {
+                screen += (screen.isEmpty ? "" : "\n") + (echo.sent.map { "sent: " + $0 } + ["❯ " + echo.input]).joined(separator: "\n")
+            }
             json = method == "pane.read" ? ["result": ["read": ["text": .string(screen)]]] : ["result": .null]
         } else {
             return HTTPResponse(status: 404, headers: [:], body: Data())

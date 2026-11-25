@@ -507,6 +507,8 @@
 "Show Sidebar" = "显示侧边栏";
 "Show all · %lld more" = "显示全部 · 还有 %lld 个";
 "Show chat" = "显示对话";
+"Show keyboard" = "显示键盘";
+"Sends the next key or typed letter with Control held; double-tap to keep it held" = "按住 Control 发送下一个按键或字母；连按两下保持按住";
 "Show keys" = "显示按键";
 "Show recent only" = "只显示最近的";
 "Show rendered" = "显示渲染效果";
