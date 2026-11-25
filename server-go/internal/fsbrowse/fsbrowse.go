@@ -35,9 +35,10 @@ const Group = "fs"
 
 const limit = 2000
 
-// Register adds the route.
+// Register adds the routes.
 func Register(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/fs/browse", Group, false, browse)
+	r.Handle(http.MethodPost, "/api/fs/mkdir", Group, true, mkdir) // mkdir.go
 }
 
 // collator compares at ICU's base strength. Numeric ordering is done by
