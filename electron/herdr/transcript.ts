@@ -146,7 +146,8 @@ export class HerdrTranscript {
             const buf = readAt(fd, offset, size - offset);
             const i = buf.lastIndexOf(NEWLINE);
             if (i < 0) return { items: [], offset };
-            const complete = buf.subarray(0, i + 1);
+            let complete = buf.subarray(0, i + 1);
+            if (this.format === 'agy') complete = complete.subarray(0, this.agyWaitFull(complete, offset));
             return { items: this.parse(complete, tools, offset), offset: offset + complete.length };
         } finally {
             fs.closeSync(fd);
@@ -310,6 +311,33 @@ export class HerdrTranscript {
         };
     }
 
+    /**
+     * How much of `buf` (new lines from `offset`) to read now: up to a step
+     * cut short whose whole copy agy hasn't written to transcript_full.jsonl
+     * yet, for a few seconds, so the stream doesn't send the cut reply for good.
+     */
+    private agyWaitFull(buf: Buffer, offset: number): number {
+        if (!fs.existsSync(agyFullPath(this.path))) return buf.length;
+        for (let pos = 0; pos < buf.length;) {
+            let nl = buf.indexOf(NEWLINE, pos);
+            if (nl < 0) nl = buf.length;
+            const e = agyLineTruncated(buf.subarray(pos, nl));
+            if (e && !agyFullStep(this.path, e)) {
+                const key = `${this.path}\0${offset + pos}`;
+                const since = agyFullWaits.get(key) ?? Date.now();
+                if (Date.now() - since >= AGY_FULL_WAIT_MS) {
+                    agyFullWaits.delete(key);
+                } else {
+                    agyFullWaits.set(key, since);
+                    if (agyFullWaits.size > 64) agyFullWaits.delete(agyFullWaits.keys().next().value as string);
+                    return pos;
+                }
+            }
+            pos = nl + 1;
+        }
+        return buf.length;
+    }
+
     /** The agy file's step indexes, read once and then as it grows. */
     private agyScan(): AgyBranches {
         let b = agyIndexes.get(this.path);
@@ -352,7 +380,7 @@ export class HerdrTranscript {
     parse(buf: Buffer, tools: Map<string, HerdrChatItem> | null, base = -1): HerdrChatItem[] {
         if (this.format === 'pi') return this.parsePi(buf, tools);
         if (this.format === 'codex') return this.parseCodex(buf, tools);
-        if (this.format === 'agy') return parseAgy(buf, tools, base >= 0 ? this.agyCut(base) : undefined);
+        if (this.format === 'agy') return parseAgy(buf, tools, base >= 0 ? this.agyCut(base) : undefined, e => agyFullStep(this.path, e));
         const out: HerdrChatItem[] = [];
         const local = new Map<string, HerdrChatItem>();
         const emitted = new Set<string>();
@@ -1517,6 +1545,8 @@ interface AgyStep {
     thinking?: string;
     error?: string;
     tool_calls?: { name?: string; args?: Record<string, unknown> }[];
+    /** The fields this compact line cut short; transcript_full.jsonl has the step whole. */
+    truncated_fields?: unknown;
 }
 
 /**
@@ -1530,8 +1560,19 @@ interface AgyStep {
  * gets none). SYSTEM_MESSAGE steps (background-task
  * notices meant for the model) and CHECKPOINT steps (the compaction
  * summary) are not shown as talk.
+ *
+ * transcript.jsonl is agy's compact copy: a step with a long field (a long
+ * reply, a big tool result) is cut short there and names the field in
+ * `truncated_fields`, and the same step is whole in transcript_full.jsonl
+ * next to it. `full` finds it there; a long reply showed only its first part
+ * without it (Discord: xiaochoupi).
  */
-export function parseAgy(buf: Buffer, tools: Map<string, HerdrChatItem> | null, cut?: (at: number, step: number) => boolean): HerdrChatItem[] {
+export function parseAgy(
+    buf: Buffer,
+    tools: Map<string, HerdrChatItem> | null,
+    cut?: (at: number, step: number) => boolean,
+    full?: (e: AgyStep) => AgyStep | null
+): HerdrChatItem[] {
     const out: HerdrChatItem[] = [];
     const local = new Map<string, HerdrChatItem>();
     // The calls of the last response an earlier read saw, still waiting.
@@ -1570,6 +1611,7 @@ export function parseAgy(buf: Buffer, tools: Map<string, HerdrChatItem> | null, 
             continue;
         }
         if (!e || typeof e !== 'object' || typeof e.step_index !== 'number') continue;
+        if (full && agyTruncated(e)) e = full(e) ?? e;
         const id = `agy:${e.step_index}`;
         const time = e.created_at || undefined;
         switch (e.type) {
@@ -1635,6 +1677,111 @@ interface AgyBranches {
 const agyIndexes = new Map<string, AgyBranches>();
 /** Rewinds agy's index told of that the transcript doesn't show yet: steps from `step` on are gone, while the file is still `size` long. */
 const agyCeilings = new Map<string, { size: number; step: number }>();
+
+/** Whether agy cut a field of this compact step short. */
+function agyTruncated(e: AgyStep): boolean {
+    const f = e.truncated_fields;
+    if (Array.isArray(f)) return f.length > 0;
+    if (f && typeof f === 'object') return Object.keys(f).length > 0;
+    return !!f;
+}
+
+/** A compact line that names truncated fields, as a cheap test before parsing it. */
+function agyLineTruncated(line: Buffer): AgyStep | null {
+    if (line.indexOf('"truncated_fields"') < 0) return null;
+    try {
+        const e = JSON.parse(line.toString('utf8')) as AgyStep;
+        return e && typeof e === 'object' && typeof e.step_index === 'number' && agyTruncated(e) ? e : null;
+    } catch {
+        return null;
+    }
+}
+
+/** agy's untruncated copy of the compact transcript at `transcript`. */
+export function agyFullPath(transcript: string): string {
+    return path.join(path.dirname(transcript), 'transcript_full.jsonl');
+}
+
+/** Where each step's line is in a transcript_full.jsonl, read once and then as it grows. */
+interface AgyFullIndex {
+    scanned: number;
+    lines: Map<string, { at: number; end: number }>;
+}
+const agyFullIndexes = new Map<string, AgyFullIndex>();
+/** How long a stream holds back a cut-short step for its whole copy. */
+const AGY_FULL_WAIT_MS = 5_000;
+/** Since when a stream has held back the step at file + offset. */
+const agyFullWaits = new Map<string, number>();
+
+/** A step as both files name it: its index, type and when it was made (a step redone after a rewind is made again). */
+function agyStepKey(step: number, type: string | undefined, at: string | undefined): string {
+    return `${step}|${type ?? ''}|${at ?? ''}`;
+}
+
+/** The top-level step_index, type and created_at agy writes before a step's content. */
+function agyLineKey(line: Buffer): string | null {
+    const head = line.subarray(0, 512).toString('latin1');
+    const step = /"step_index"\s*:\s*(\d+)/.exec(head);
+    if (step) {
+        const type = /"type"\s*:\s*"([A-Z_]*)"/.exec(head)?.[1];
+        const at = /"created_at"\s*:\s*"([^"\\]*)"/.exec(head)?.[1];
+        if (type) return agyStepKey(Number(step[1]), type, at);
+    }
+    try {
+        const e = JSON.parse(line.toString('utf8')) as AgyStep;
+        return typeof e?.step_index === 'number' ? agyStepKey(e.step_index, e.type, e.created_at) : null;
+    } catch {
+        return null;
+    }
+}
+
+function agyFullIndex(file: string, fd: number): AgyFullIndex {
+    let x = agyFullIndexes.get(file);
+    const size = fs.fstatSync(fd).size;
+    if (!x || size < x.scanned) x = { scanned: 0, lines: new Map() };
+    const end = completeLinesEnd(fd, size);
+    let pos = x.scanned;
+    while (pos < end) {
+        let buf = readAt(fd, pos, Math.min(8 * MB, end - pos));
+        if (buf.lastIndexOf(NEWLINE) < 0) buf = readAt(fd, pos, end - pos); // one line longer than the chunk
+        let p = 0;
+        for (;;) {
+            const nl = buf.indexOf(NEWLINE, p);
+            if (nl < 0) break;
+            const key = agyLineKey(buf.subarray(p, nl));
+            // A later line for the same step (agy wrote it again) wins.
+            if (key) x.lines.set(key, { at: pos + p, end: pos + nl });
+            p = nl + 1;
+        }
+        if (p === 0) break;
+        pos += p;
+    }
+    x.scanned = pos;
+    agyFullIndexes.set(file, x);
+    return x;
+}
+
+/** The step whole, from the transcript_full.jsonl beside the compact `transcript`, or null when it isn't there (yet). */
+export function agyFullStep(transcript: string, e: AgyStep): AgyStep | null {
+    if (typeof e.step_index !== 'number') return null;
+    const file = agyFullPath(transcript);
+    let fd: number;
+    try {
+        fd = fs.openSync(file, 'r');
+    } catch {
+        return null;
+    }
+    try {
+        const hit = agyFullIndex(file, fd).lines.get(agyStepKey(e.step_index, e.type, e.created_at));
+        if (!hit) return null;
+        const f = JSON.parse(readAt(fd, hit.at, hit.end - hit.at).toString('utf8')) as AgyStep;
+        return f && typeof f === 'object' && f.step_index === e.step_index ? f : null;
+    } catch {
+        return null;
+    } finally {
+        fs.closeSync(fd);
+    }
+}
 
 /** A step line's `step_index` (agy writes it first), or -1. */
 function agyStepOf(line: Buffer): number {

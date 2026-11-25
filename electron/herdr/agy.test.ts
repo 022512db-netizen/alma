@@ -128,6 +128,53 @@ describe('agy transcripts', () => {
         expect(items.filter(i => i.tool).every(i => !i.tool!.done)).toBe(true);
     });
 
+    describe('a step agy cut short in its compact transcript (Discord: xiaochoupi)', () => {
+        const report = '# 财务报告\n\n' + Array.from({ length: 40 }, (_, i) => `| 项目 ${i} | ${i * 100} | ${i}% |`).join('\n');
+        const cutReport = report.slice(0, 200) + '\n<truncated 9000 bytes>';
+        const longPlan = (content: string, truncated = false) =>
+            step(1, 'PLANNER_RESPONSE', { content, ...(truncated ? { truncated_fields: ['content'] } : {}) });
+        const longResult = (content: string, truncated = false) => step(3, 'GENERIC', { content, ...(truncated ? { truncated_fields: ['content'] } : {}) });
+        const call = step(2, 'PLANNER_RESPONSE', { tool_calls: [{ name: 'run_command', args: { CommandLine: q('cat big'), toolAction: q('Reading') } }] });
+        const writeFull = (dir: string, ...lines: string[]) =>
+            fs.writeFileSync(path.join(dir, 'transcript_full.jsonl'), lines.map(l => l + '\n').join(''));
+
+        it('reads the step whole from transcript_full.jsonl', () => {
+            const dir = tmp();
+            const t = write(dir, USER, longPlan(cutReport, true), call, longResult('head\n<truncated 5 bytes>', true));
+            writeFull(dir, USER, longPlan(report), call, longResult('head and the rest'));
+            const items = t.readBefore(-1, 100).items;
+            expect(items.find(i => i.kind === 'assistant')!.text).toBe(report.trim());
+            expect(items.find(i => i.kind === 'tool')!.tool!.result).toBe('head and the rest');
+        });
+
+        it('keeps the compact text when there is no whole copy', () => {
+            const t = write(tmp(), USER, longPlan(cutReport, true));
+            expect(t.readBefore(-1, 100).items.find(i => i.kind === 'assistant')!.text).toBe(cutReport);
+        });
+
+        it('takes the whole copy of the step on the branch, after a rewind redid it', () => {
+            const dir = tmp();
+            const old = step(1, 'PLANNER_RESPONSE', { content: 'old answer', created_at: '2026-11-12T00:59:00Z' });
+            const t = write(dir, USER, longPlan(cutReport, true));
+            writeFull(dir, USER, old, longPlan(report));
+            expect(t.readBefore(-1, 100).items.find(i => i.kind === 'assistant')!.text).toBe(report.trim());
+        });
+
+        it('holds the live stream back until the whole copy is written', () => {
+            const dir = tmp();
+            const t = write(dir, USER);
+            writeFull(dir, USER);
+            const tools = new Map<string, HerdrChatItem>();
+            const first = t.readFrom(0, tools);
+            fs.appendFileSync(t.path, longPlan(cutReport, true) + '\n');
+            const held = t.readFrom(first.offset, tools);
+            expect(held).toEqual({ items: [], offset: first.offset });
+            fs.appendFileSync(path.join(dir, 'transcript_full.jsonl'), longPlan(report) + '\n');
+            const next = t.readFrom(held.offset, tools);
+            expect(next.items.map(i => i.text)).toEqual([report.trim()]);
+        });
+    });
+
     describe('a rewound conversation (Discord: OLIVERRRR)', () => {
         const user = (i: number, text: string) => step(i, 'USER_INPUT', { content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>` });
         const plan = (i: number, text: string, calls = 0) =>
