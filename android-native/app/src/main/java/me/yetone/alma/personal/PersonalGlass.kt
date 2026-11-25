@@ -39,6 +39,7 @@ import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import me.yetone.alma.design.LocalHaze
+import me.yetone.alma.design.hasSource
 import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.pressable
@@ -89,8 +90,14 @@ fun Modifier.personalGlass(shape: Shape, weight: GlassWeight = GlassWeight.Regul
         .tintedShadow(shape, Theme.Personal.shadow, if (weight == GlassWeight.Regular) 15.dp else 10.dp, if (weight == GlassWeight.Regular) 10.dp else 6.dp)
         .tintedShadow(shape, Theme.Personal.shadowNear, 1.dp, 1.dp)
     val clipped = shadowed.clip(shape)
-    val filled = if (haze != null) {
+    val filled = if (haze != null && haze.hasSource) {
         clipped.hazeEffect(haze, HazeStyle(backgroundColor = page, tints = listOf(HazeTint(tint)), blurRadius = 24.dp, noiseFactor = 0f))
+    } else if (haze != null) {
+        // Rows scroll under it but stay out of the blur (a chat holding a
+        // widget): Haze would draw nothing, so the composer was clear and
+        // the reply read through what was typed. The material over the
+        // page itself, which hides them.
+        clipped.background(page).background(tint)
     } else {
         // Nothing to blur: the material over the solid page.
         clipped.background(page.copy(alpha = 0.35f)).background(tint)

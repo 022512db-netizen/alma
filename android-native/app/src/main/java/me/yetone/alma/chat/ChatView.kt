@@ -233,7 +233,9 @@ fun ChatView(
     // RenderThread) and takes the app down as the chat opens (Discord:
     // SeanLiu, WebView 157, Android 17). A chat holding one keeps the bars
     // unblurred; decided from the same messages the rows are, so no frame
-    // ever draws a widget into the blur.
+    // ever draws a widget into the blur. Its glass then covers what scrolls
+    // under it instead (HazeState.hasSource): with no source Haze drew
+    // nothing, and the reply read through the composer (Discord: flyingcrp).
     val holdsWidget = remember(messages) { messages.any { m -> m.parts.any { it.widgetHTML != null } } }
     val personalChat = LocalPersonalChat.current
     val stamps = remember(messages, personalChat) { if (personalChat) PersonalStamp.stamped(messages.filterNot { it.isNoOutputNotice || it.isHiddenRepeat }) else emptySet() }

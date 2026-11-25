@@ -133,6 +133,15 @@ fun ProvideGlass(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalHaze provides state, content = content)
 }
 
+/**
+ * Whether [this] page has anything registered to blur. Haze draws nothing
+ * at all for a state with no source, not even its tint or background, so
+ * glass over it was clear and the rows under it read through the field (a
+ * chat holding a widget keeps its list out of the blur, see ChatView).
+ * Read in composition: it follows sources as they come and go.
+ */
+val HazeState.hasSource: Boolean get() = areas.isNotEmpty()
+
 /** Content that floating chrome may blur. */
 fun Modifier.glassSource(): Modifier = composed {
     val s = LocalHaze.current
@@ -199,6 +208,9 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
     // Dark: over the #282C34 page it reads (42,47,57) with a 1pt bluish rim.
     // In content: base * 0.62 + page * 0.38 = (30,33,38) over (40,44,52).
     val toolbar = LocalToolbarGlass.current
+    // A page whose content scrolls under this glass but stays out of the
+    // blur: the glass covers it outright.
+    val unsourced = state != null && !state.hasSource
     // Toolbar glass is denser: over chat text iOS lifts only ~3 levels
     // (45,50,60), where a 0.62 tint let the blurred text through (53,59,69).
     // Light content glass (the agents chips) reads 253 on iOS, toolbar glass 255.
@@ -209,7 +221,7 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
     val clipped = this.softShadow(shape, if (dark) 0f else 0.095f, 37.dp, 12.dp).clip(shape)
     when {
         tint != null && tint.alpha >= 0.99f -> clipped.background(tint)
-        state != null -> clipped.hazeEffect(
+        state != null && !unsourced -> clipped.hazeEffect(
             state,
             HazeStyle(
                 // Where nothing was drawn behind (a chip inside the scrolling
@@ -228,7 +240,7 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
         )
         // No blur source: the colour the blurred page would have given.
         else -> clipped.background(
-            tint ?: if (!dark) base.copy(alpha = 0.94f)
+            tint ?: if (!dark) base.copy(alpha = if (unsourced) 1f else 0.94f)
             else if (base == Color(0xFF181A1D)) Color(0xFF1E2126) else Color(0xFF2A2F39),
         )
     }.then(
