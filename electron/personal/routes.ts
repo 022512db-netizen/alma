@@ -7,6 +7,7 @@ import type { Application, Response } from 'express';
 import type { PersonalAgent, RunKind } from './personalAgent';
 import { PersonalError } from './personalAgent';
 import { appendAttachmentPaths, type SavedAttachment } from '../services/turnAttachments';
+import { blockedHerdrRows, buildToday, enrichToday, isLive, parseTodayRange, type TodayMessage } from './today';
 
 /** A herdr chat the personal agent follows (electron/herdr/watch.ts FollowedHerdrChat). */
 export interface PersonalHerdrChat {
@@ -20,7 +21,9 @@ export function registerPersonalRoutes(
     /** The herdr chats it follows, listed beside its runs: work handed to herdr shows while it runs, not only once reported. */
     herdrChats: () => PersonalHerdrChat[] = () => [],
     /** The files the user sent in the dispatching turn, saved on this Mac; their paths go into the task. */
-    turnAttachments?: (threadId: string, messageId?: string) => Promise<SavedAttachment[]>
+    turnAttachments?: (threadId: string, messageId?: string) => Promise<SavedAttachment[]>,
+    /** The main conversation's messages created in [from, to) (ISO), for /api/personal/today. */
+    todayMessages?: (threadId: string, from: string, to: string) => TodayMessage[]
 ): void {
     const fail = (res: Response, err: unknown) => {
         if (err instanceof PersonalError) return res.status(err.status).json({ error: err.message });
@@ -96,6 +99,52 @@ export function registerPersonalRoutes(
             const run = need().getRun(req.params.id);
             if (!run) throw new PersonalError(404, 'No such run');
             res.json(run);
+        } catch (err) {
+            fail(res, err);
+        }
+    });
+
+    // A day's output, one row a run (today.ts).
+    app.get('/api/personal/today', (req, res) => {
+        try {
+            const tz = typeof req.query.tz === 'string' && req.query.tz !== '' ? Number(req.query.tz) : undefined;
+            const rg = parseTodayRange(
+                typeof req.query.date === 'string' ? req.query.date : undefined,
+                Number(req.query.days) || 1,
+                tz !== undefined && Number.isFinite(tz) && Math.abs(tz) <= 14 * 60 ? Math.trunc(tz) : undefined
+            );
+            if (!rg) throw new PersonalError(400, 'date must be YYYY-MM-DD');
+            const a = need();
+            const result = buildToday(a.listRuns(500), a.pendingApprovals(), rg);
+            if (isLive(rg)) {
+                try {
+                    result.attention.push(...blockedHerdrRows(herdrChats() as any));
+                    result.attention.sort((x, y) => (Date.parse(y.at) || 0) - (Date.parse(x.at) || 0));
+                } catch {
+                    /* herdr down */
+                }
+            }
+            const main = a.settings().threadId || '';
+            if (main && todayMessages) {
+                const hour = 3600_000;
+                const msgs = todayMessages(main, new Date(rg.from.getTime() - hour).toISOString(), new Date(rg.to.getTime() + hour).toISOString());
+                enrichToday(msgs, main, result);
+            }
+            const days = Math.min(31, Math.max(1, Math.floor(Number(req.query.days) || 1)));
+            const last = new Date(rg.to.getTime() - 1);
+            const offset = tz !== undefined && Number.isFinite(tz) ? tz : -last.getTimezoneOffset();
+            const date = new Date(last.getTime() + offset * 60_000).toISOString().slice(0, 10);
+            res.json({
+                date,
+                days,
+                from: rg.from.toISOString(),
+                to: rg.to.toISOString(),
+                ...(main ? { threadId: main } : {}),
+                running: result.running,
+                attention: result.attention,
+                items: result.items,
+                quiet: result.quiet,
+            });
         } catch (err) {
             fail(res, err);
         }

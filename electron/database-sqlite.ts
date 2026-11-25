@@ -4886,6 +4886,20 @@ export class DatabaseService {
     }
 
     // Chat Messages CRUD
+    /** A thread's messages created in [from, to) (ISO strings), oldest first: /api/personal/today. */
+    getMessagesCreatedBetween(threadId: string, from: string, to: string): ChatMessage[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db
+            .select()
+            .from(chatMessages)
+            .where(and(eq(chatMessages.threadId, threadId), sql`${chatMessages.createdAt} >= ${from}`, sql`${chatMessages.createdAt} < ${to}`))
+            .orderBy(asc(chatMessages.createdAt))
+            .limit(5000)
+            .all();
+    }
+
     getMessagesByThreadId(threadId: string): ChatMessage[] {
         if (!this.db) {
             throw new Error('Database not initialized');

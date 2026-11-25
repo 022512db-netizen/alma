@@ -414,7 +414,7 @@ func (s *Server) lazyIdleRoute(r *http.Request, group string) bool {
 	case personal.Group:
 		switch path {
 		case "/api/personal", "/api/personal/approvals":
-		case "/api/personal/runs":
+		case "/api/personal/runs", "/api/personal/today":
 			if !s.idleFor("PERSONALRUNS") {
 				return false
 			}

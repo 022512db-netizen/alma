@@ -604,6 +604,7 @@ import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent, ty
 import { GoPersonalAgent, personalHostOp, type PersonalAgentApi } from './personal/goBridge';
 import { ackReactions } from '../src/lib/messageReactions';
 import { registerPersonalRoutes } from './personal/routes';
+import { todayMessageOf } from './personal/today';
 import { latestUserText, pickReplyTarget, repeatedReply } from './personal/replyTarget';
 import { finalReplyText } from './personal/policy';
 import { mobileRelayLogFile, relayLog, setMobileRelayLogDir } from './mobile-relay-log';
@@ -9247,7 +9248,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         });
         if (!GO_PERSONAL_URL) {
             const agent = () => (this.personalAgent instanceof PersonalAgent ? this.personalAgent : null);
-            registerPersonalRoutes(this.app, agent, followedHerdrChats, (threadId, messageId) => this.recordTurnAttachments(threadId, messageId));
+            registerPersonalRoutes(
+                this.app,
+                agent,
+                followedHerdrChats,
+                (threadId, messageId) => this.recordTurnAttachments(threadId, messageId),
+                (threadId, from, to) => databaseService.getMessagesCreatedBetween(threadId, from, to).map(todayMessageOf)
+            );
             // Routing Mac notifications needs Full Disk Access; this opens that pane.
             this.app.post('/api/personal/notifications/open-access', async (_req, res) => {
                 try {

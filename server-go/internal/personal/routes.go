@@ -73,6 +73,7 @@ func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodPut, "/api/personal/settings", Group, true, s.updateSettings)
 	r.Handle(http.MethodGet, "/api/personal/runs", Group, false, s.runs)
 	r.Handle(http.MethodGet, "/api/personal/runs/:id", Group, false, s.run)
+	r.Handle(http.MethodGet, "/api/personal/today", Group, false, s.today)
 	r.Handle(http.MethodGet, "/api/personal/approvals", Group, false, s.approvals)
 	r.Handle(http.MethodPost, "/api/personal/approvals/:id", Group, true, s.decide)
 	r.Handle(http.MethodPost, "/api/personal/dispatch", Group, true, s.dispatch)
@@ -251,6 +252,70 @@ func (s *Service) runs(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	o.Set("herdrChats", chats)
 	httpx.JSON(w, r, 200, o)
 	return nil
+}
+
+// today is GET /api/personal/today (today.go): a day's output, one row a run.
+func (s *Service) today(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return httpx.ErrDefer
+	}
+	date, _ := query(q, "date")
+	days := 1
+	if n := numberQuery(q, "days"); n == n && n >= 1 {
+		days = int(n)
+	}
+	var tz *int
+	if v, ok := query(q, "tz"); ok && v != "" {
+		if n := jsonx.StringToNumber(v); n == n && n >= -14*60 && n <= 14*60 {
+			m := int(n)
+			tz = &m
+		}
+	}
+	a, err := s.reader()
+	if err != nil {
+		return fail(w, r, err)
+	}
+	rg, ok := ParseTodayRange(date, days, tz, a.now())
+	if !ok {
+		return fail(w, r, perr(400, "date must be YYYY-MM-DD"))
+	}
+	res, mainID := a.TodayRows(rg)
+	host := a.host
+	if host == nil && s.Node != nil && s.agent() == nil {
+		host = s.Node // the idle agent (G22), as runs
+	}
+	if rg.Live() && host != nil {
+		if c, err := host.HerdrChats(r.Context()); err == nil {
+			res.Attention = append(res.Attention, BlockedHerdrRows(c)...)
+			sortNewest(res.Attention)
+		}
+	}
+	if s.Node != nil && s.Node.DB != nil {
+		EnrichToday(r.Context(), s.Node.DB(), mainID, rg, res)
+	}
+	o := jsonx.NewObject()
+	o.Set("date", rg.To.AddDate(0, 0, -1).Format("2006-01-02"))
+	o.Set("days", float64(days))
+	o.Set("from", isoOf(rg.From))
+	o.Set("to", isoOf(rg.To))
+	if mainID != "" {
+		o.Set("threadId", mainID)
+	}
+	o.Set("running", float64(res.Running))
+	o.Set("attention", rowsJSON(res.Attention))
+	o.Set("items", rowsJSON(res.Items))
+	o.Set("quiet", rowsJSON(res.Quiet))
+	httpx.JSON(w, r, 200, o)
+	return nil
+}
+
+func rowsJSON(l []*jsonx.Object) []any {
+	out := make([]any, len(l))
+	for i, o := range l {
+		out[i] = o
+	}
+	return out
 }
 
 func (s *Service) run(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
