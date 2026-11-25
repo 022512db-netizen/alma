@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -211,7 +212,16 @@ func TestSettingsSidebarGroups(t *testing.T) {
 
 	sh := newSettingsHarness(t, "general", 2400)
 	sh.frames(20)
-	order := []string{"Text-to-Speech", "AI", "Providers", "Scheduled Tasks", "Computer", "Computer Use", "Connect", "Channels", "Code", "Projects", "Git", "Network", "About"}
+	firstComputer := "Computer Use" // macOS-only (settingsMacOnlyTabs)
+	if runtime.GOOS != "darwin" {
+		firstComputer = "Activity Recorder"
+		for _, gone := range []string{"Computer Use", "Appshots"} {
+			if sh.tt.HasText(gone) {
+				t.Errorf("%q in the sidebar off macOS", gone)
+			}
+		}
+	}
+	order := []string{"Text-to-Speech", "AI", "Providers", "Scheduled Tasks", "Computer", firstComputer, "Connect", "Channels", "Code", "Projects", "Git", "Network", "About"}
 	prev := float32(-1)
 	for _, s := range order {
 		r, ok := sh.tt.Find(s)
