@@ -359,6 +359,18 @@ export interface ComputerUseActionLogEntry {
     errorCode: string | null;
 }
 
+/**
+ * The platform a mobile_push_devices row is sent through. The column is what
+ * the phone registered with; a row marked 'ios' (the column default) whose
+ * token can only be an FCM token is an Android phone, so it still goes
+ * through FCM — an APNs token is lowercase hex, an FCM token never is.
+ */
+export function storedPushPlatform(platform: string, token: string): 'ios' | 'android' {
+    if (platform === 'android') return 'android';
+    if (!/^[0-9a-f]{64,200}$/.test(token) && /^[A-Za-z0-9_:-]{100,4096}$/.test(token)) return 'android';
+    return 'ios';
+}
+
 export class DatabaseService {
     private sqlite: Database.Database | null = null;
     private db: ReturnType<typeof drizzle> | null = null;
@@ -3652,7 +3664,7 @@ export class DatabaseService {
         }>;
         return rows.map(r => ({
             token: r.token,
-            platform: 'ios',
+            platform: storedPushPlatform(r.platform, r.token),
             environment: r.environment === 'development' ? 'development' : 'production',
             deviceId: r.device_id,
             deviceName: r.device_name,

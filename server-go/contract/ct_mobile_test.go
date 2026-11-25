@@ -65,6 +65,18 @@ func TestCtMobilePushDevices(t *testing.T) {
 	fcm := "ct_" + strings.Repeat("A1-:", 30) + tok[:10]
 	t.Cleanup(func() { c.del("/api/mobile/push-devices/" + fcm) })
 	c.post("/api/mobile/push-devices", map[string]any{"token": fcm, "platform": "android"}).Want(200)
+	listed := false
+	for _, d := range c.get("/api/mobile/push-devices").Want(200).Obj()["devices"].([]any) {
+		if dig(d, "token") == fcm[:8] {
+			listed = true
+			if dig(d, "platform") != "android" {
+				t.Fatalf("android device listed as %v", dig(d, "platform"))
+			}
+		}
+	}
+	if !listed {
+		t.Fatalf("android device not listed")
+	}
 
 	// route: DELETE /api/mobile/push-devices/:token
 	assertShape(t, "unregister", c.del("/api/mobile/push-devices/"+tok).Want(200).Obj(), obj{"ok": true, "removed": true})

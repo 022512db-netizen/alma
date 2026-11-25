@@ -137,10 +137,10 @@ func TestRegister(t *testing.T) {
 		t.Fatalf("android row %q %q %v", plat, ver, err)
 	}
 
-	// GET: token cut to 8, platform always 'ios', in createdAt order.
+	// GET: token cut to 8, the row's platform, in createdAt order.
 	f.want(t, "GET", post, "", 200, `{"devices":[`+
 		`{"token":"cccccccc","platform":"ios","environment":"production","deviceId":"phone-0001","deviceName":"My iPhone","appVersion":null,"createdAt":"2026-09-21T10:00:00.000Z","updatedAt":"2026-09-22T00:00:00.000Z"},`+
-		`{"token":"cXyZ12_-","platform":"ios","environment":"production","deviceId":null,"deviceName":null,"appVersion":"`+strings.Repeat("x", 39)+`…","createdAt":"2026-09-22T00:00:00.000Z","updatedAt":"2026-09-22T00:00:00.000Z"}],"pushCapable":true}`)
+		`{"token":"cXyZ12_-","platform":"android","environment":"production","deviceId":null,"deviceName":null,"appVersion":"`+strings.Repeat("x", 39)+`…","createdAt":"2026-09-22T00:00:00.000Z","updatedAt":"2026-09-22T00:00:00.000Z"}],"pushCapable":true}`)
 
 	// Revoked (by Node): the device id and the token key.
 	if _, err := f.db.Exec(`INSERT INTO mobile_revoked_devices VALUES ('device:phone-0002', NULL, 'x'), ('token:` + tokA + `', NULL, 'x')`); err != nil {
@@ -154,6 +154,28 @@ func TestRegister(t *testing.T) {
 	f.want(t, "DELETE", post+"/"+tokC, "", 200, `{"ok":true,"removed":false}`)
 	f.want(t, "DELETE", post+"/junk", "", 200, `{"ok":true,"removed":false}`)
 	f.want(t, "DELETE", post+"/"+fcm, "", 200, `{"ok":true,"removed":true}`)
+}
+
+// An Android phone's row was listed (and sent through APNs) as 'ios' —
+// Discord fengweilin. A row whose column says 'ios' but whose token can
+// only be FCM is Android too.
+func TestStoredPlatform(t *testing.T) {
+	f := setup(t)
+	if _, err := f.db.Exec(`INSERT INTO mobile_push_devices (token, platform, device_name, created_at, updated_at) VALUES (?, 'android', 'A', 'x', 'x'), (?, 'ios', 'B', 'y', 'y'), (?, 'ios', 'C', 'z', 'z')`,
+		fcm, fcm+"Z", tokA); err != nil {
+		t.Fatal(err)
+	}
+	all, err := devices(context.Background(), f.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range all {
+		got = append(got, *d.deviceName+"="+d.platform)
+	}
+	if strings.Join(got, ",") != "A=android,B=android,C=ios" {
+		t.Fatalf("platforms %v", got)
+	}
 }
 
 func TestClamp(t *testing.T) {

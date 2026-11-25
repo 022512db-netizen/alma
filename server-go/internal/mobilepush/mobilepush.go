@@ -130,7 +130,7 @@ type querier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
-// devices is listMobilePushDevices (platform is always 'ios' there).
+// devices is listMobilePushDevices.
 func devices(ctx context.Context, q querier) ([]device, error) {
 	rows, err := q.QueryContext(ctx, `SELECT token, platform, environment, device_id, device_name, app_version, created_at, updated_at FROM mobile_push_devices ORDER BY created_at`)
 	if err != nil {
@@ -159,9 +159,21 @@ func devices(ctx context.Context, q querier) ([]device, error) {
 		if p[2] != nil && *p[2] == "development" {
 			env = "development"
 		}
-		out = append(out, device{token: *p[0], platform: "ios", environment: env, deviceID: p[3], deviceName: p[4], appVersion: p[5], createdAt: *p[6], updatedAt: *p[7]})
+		out = append(out, device{token: *p[0], platform: storedPlatform(p[1], *p[0]), environment: env, deviceID: p[3], deviceName: p[4], appVersion: p[5], createdAt: *p[6], updatedAt: *p[7]})
 	}
 	return out, rows.Err()
+}
+
+// storedPlatform is storedPushPlatform: the row's platform column, except
+// that a row marked 'ios' whose token can only be an FCM token is Android.
+func storedPlatform(platform *string, token string) string {
+	if platform != nil && *platform == "android" {
+		return "android"
+	}
+	if !apnsRe.MatchString(token) && fcmToken(token) {
+		return "android"
+	}
+	return "ios"
 }
 
 func strOrNull(p *string) any {

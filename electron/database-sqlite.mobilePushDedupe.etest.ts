@@ -44,4 +44,20 @@ describe('mobile_push_devices migration', () => {
         db.addRevokedMobileDevice('device:x', 'iPhone');
         expect(db.listRevokedMobileDevices()).toEqual(['device:x']);
     });
+
+    // Discord fengweilin: an Android phone was listed, and pushed through
+    // APNs, as 'ios' because the reader dropped the platform column.
+    it('reads back each row\'s platform, and an FCM-only token as android', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-push-platform-etest-'));
+        const db = new DatabaseService();
+        (db as unknown as { dbPath: string }).dbPath = path.join(dir, 'test.db');
+        await db.initialize();
+        const fcm = 'cXyZ12_-:APA91b' + 'Ab9'.repeat(45);
+        const base = { environment: 'production' as const, deviceId: null, deviceName: null, appVersion: null };
+        db.upsertMobilePushDevice({ ...base, token: fcm, platform: 'android', createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' });
+        db.upsertMobilePushDevice({ ...base, token: 'a'.repeat(64), platform: 'ios', createdAt: '2026-11-02T00:00:00.000Z', updatedAt: '2026-11-02T00:00:00.000Z' });
+        // A row stored as 'ios' (the column default) with an FCM token.
+        db.upsertMobilePushDevice({ ...base, token: fcm + 'Z', platform: 'ios', createdAt: '2026-11-03T00:00:00.000Z', updatedAt: '2026-11-03T00:00:00.000Z' });
+        expect(db.listMobilePushDevices().map(r => r.platform)).toEqual(['android', 'ios', 'android']);
+    });
 });
