@@ -145,6 +145,17 @@ export function hasNativeHost(): boolean {
     return host !== null;
 }
 
+/**
+ * Whether the native app's host is registered within ms. The Go server
+ * starts this server on demand (the phone's /ws/screen among the first
+ * requests) and hands it the host only once it is up.
+ */
+export async function waitForNativeHost(ms: number): Promise<boolean> {
+    const until = Date.now() + ms;
+    while (!host && Date.now() < until) await new Promise(r => setTimeout(r, 100));
+    return host !== null;
+}
+
 /** An error from the native app's screen routes; code 'locked' for the lock screen. */
 export class NativeScreenError extends Error {
     constructor(

@@ -19,7 +19,10 @@ import (
 // way), SendInput drives the pointer and the keys. The app is per-monitor
 // DPI aware, so monitor rects and SendInput's coordinates are physical
 // pixels.
-const slwSupported = true
+const (
+	slwSupported      = true
+	slwInputSupported = true
+)
 
 var (
 	slwUser32 = syscall.NewLazyDLL("user32.dll")

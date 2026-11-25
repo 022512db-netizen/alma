@@ -3,6 +3,7 @@ package app
 // The phone's view of a Windows computer (/ws/screen): what the macOS
 // helper and screen-linux.ts do there, done by this app, which runs in the
 // signed-in session the server's sidecar has no desktop of its own in.
+// Linux X11 has /screen/shot alone (sl_x11screen.go).
 // electron/screen-windows.ts reaches it through the capture host:
 //
 //	POST /screen/shot {displayId?, maxWidth, quality, cursor} -> image/jpeg
@@ -96,6 +97,9 @@ func slwRoutes(mux *http.ServeMux) {
 		w.Header().Set("X-Height", strconv.Itoa(height))
 		_, _ = w.Write(jpg)
 	})
+	if !slwInputSupported {
+		return // Linux: screen-linux.ts drives input with xdotool, and has no windows to pick
+	}
 	mux.HandleFunc("POST /screen/input", func(w http.ResponseWriter, r *http.Request) {
 		var args slwInputArgs
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&args); err != nil {

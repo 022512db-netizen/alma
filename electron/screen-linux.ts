@@ -4,7 +4,8 @@
  * would.
  *
  *   X11:              desktopCapturer thumbnails (Chromium's own X11 grab)
- *                     and xdotool.
+ *                     and xdotool; headless, the native app's grab
+ *                     (desktop-native sl_x11screen.go) and xdotool.
  *   wlroots Wayland:  grim (wlr-screencopy), wtype (virtual keyboard) and
  *   (Sway, Hyprland…) our own virtual pointer (wayland-pointer.ts).
  *
@@ -18,6 +19,7 @@ import type { RemoteInputArgs } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
 import { buttonCode, playPointer } from './screen-click';
 import { openPortalScreen, type PortalOptions } from './screen-portal';
+import { nativeScreenShot, waitForNativeHost } from './window-capture-native-host';
 import { connectVirtualPointer, type VirtualPointer } from './wayland-pointer';
 
 /** Wheel pixels per xdotool wheel click. */
@@ -363,7 +365,21 @@ export async function openLinuxScreen(opts: PortalOptions = {}): Promise<LinuxSc
         }
     }
     if (!process.env.DISPLAY) return { problem: 'Screen streaming on Linux needs an X11 or Wayland display' };
-    return { shot: shotLinuxDisplay, input: createLinuxInput(), displays: linuxDisplays, close: () => undefined };
+    const input = createLinuxInput();
+    if (process.env.ALMA_HEADLESS === '1') {
+        // The native app's sidecar: the shim's desktopCapturer makes no
+        // pictures, so the app (in this X session) grabs the display
+        // (desktop-native sl_x11screen.go), drawing the pointer only when asked.
+        if (!(await waitForNativeHost(5_000))) return { problem: 'Open the Alma app on this computer to stream and control its screen' };
+        return {
+            shot: ({ maxWidth, quality, displayId, cursor }) => nativeScreenShot({ maxWidth, quality, displayId, cursor: cursor !== false }),
+            input,
+            displays: linuxDisplays,
+            close: () => undefined,
+            honorsCursor: true,
+        };
+    }
+    return { shot: shotLinuxDisplay, input, displays: linuxDisplays, close: () => undefined };
 }
 
 function display(displayId?: number) {
