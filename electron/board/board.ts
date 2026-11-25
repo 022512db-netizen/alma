@@ -163,6 +163,10 @@ export function taskText(card: Pick<Card, 'title' | 'body'>): string {
  */
 export const BOARD_CONTEXT_MARKER = '\n\n---\n[Board context]';
 const COLUMN_NAMES: Record<Column, string> = { todo: 'To do', doing: 'In progress', review: 'Review', done: 'Done' };
+/** "In progress (doing), column 2 of 4 (To do → In progress → Review → Done)": a column by name and by place. */
+export function columnPlace(column: Column): string {
+    return `${COLUMN_NAMES[column]} (${column}), column ${COLUMNS.indexOf(column) + 1} of ${COLUMNS.length} (${COLUMNS.map(c => COLUMN_NAMES[c]).join(' → ')})`;
+}
 const SIBLINGS_MAX = 15;
 
 /**
@@ -180,7 +184,8 @@ export function cardPrompt(
     const q = (s: string) => `"${s.replace(/\s+/g, ' ').trim()}"`;
     const lines = [
         'Added by Alma; the task is everything above the line.',
-        `You are the chat of card ${card.id} ${q(card.title)} on the board ${q(board.name)} (${board.id}), in the column ${COLUMN_NAMES[column]} (${column}).`,
+        `You are the chat of card ${card.id} ${q(card.title)} on the board ${q(board.name)} (${board.id}); when this chat started, the card stood in ${columnPlace(column)}.`,
+        `The card moves while you work — Alma moves it to Review when this chat stops, and the user moves cards too — so when asked where it is now, run \`alma board card\` first and answer from that.`,
     ];
     const workspace = run.workspace ?? card.workspace ?? board.workspace;
     const cwd = run.cwd ?? card.cwd ?? board.cwd;
@@ -212,7 +217,7 @@ export function cardPrompt(
 /** A follow-up for a card's live chat: the note, then one line of board context under the same marker. */
 export function sendText(card: Pick<Card, 'id' | 'title'>, board: Pick<Board, 'id' | 'name'> | undefined, note: string): string {
     const on = board ? ` on the board "${board.name}" (${board.id})` : '';
-    return `${note}${BOARD_CONTEXT_MARKER} Card ${card.id} "${card.title}"${on} is back In progress. \`alma board card ${card.id}\` shows it; \`alma board move ${card.id} review\` when done.`;
+    return `${note}${BOARD_CONTEXT_MARKER} Card ${card.id} "${card.title}"${on} is back in ${columnPlace('doing')}. \`alma board card ${card.id}\` shows where it is now; \`alma board move ${card.id} review\` when done.`;
 }
 
 export interface BoardServiceOptions {

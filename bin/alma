@@ -5434,7 +5434,7 @@ Environment:
             const c = o.card;
             const b = o.board;
             if (b) console.log(`Board: ${boardLine(b)}`);
-            console.log(`Card:  ${c.id} "${c.title}" — ${COL[c.column]} (${c.column})${c.needsYou ? ', its chat waits on the user' : ''}`);
+            console.log(`Card:  ${c.id} "${c.title}" — ${COL[c.column]} (${c.column}), column ${['todo', 'doing', 'review', 'done'].indexOf(c.column) + 1} of 4${c.needsYou ? ', its chat waits on the user' : ''}`);
             const eff = k => c[k] ?? (b ? b[k] : undefined);
             const place = [eff('workspace') && `workspace ${eff('workspace')}`, eff('cwd') && `folder ${eff('cwd')}`, eff('agent') && `agent ${eff('agent')}`].filter(Boolean);
             if (place.length) console.log(`Runs:  ${place.join(', ')}`);

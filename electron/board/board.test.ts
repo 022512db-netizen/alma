@@ -124,7 +124,7 @@ describe('BoardService', () => {
         expect(error).toBeUndefined();
         expect(herdr.started[0]).toMatchObject({ workspace: 'alma', agent: 'codex', title: 'Fix login' });
         expect(userPart(herdr.started[0].text)).toBe('Fix login\n\nMake it 30s.');
-        expect(herdr.started[0].text).toContain(`card ${card.id} "Fix login" on the board "Alma" (${b.id}), in the column In progress`);
+        expect(herdr.started[0].text).toContain(`card ${card.id} "Fix login" on the board "Alma" (${b.id}); when this chat started, the card stood in In progress`);
         // The personal agent following it is told the task, not the chat's board context.
         expect(herdr.started[0].followTask ?? '').not.toContain('[Board context]');
         expect(herdr.started[0].thread_id).toBeUndefined();
@@ -247,7 +247,7 @@ describe('BoardService', () => {
         await svc.sendCard(card.id, { text: 'Also handle empty input.' });
         expect(herdr.started.at(-1)).toMatchObject({ pane: 'w1:p1' });
         expect(userPart(herdr.started.at(-1).text)).toBe('Also handle empty input.');
-        expect(herdr.started.at(-1).text).toContain(`${BOARD_CONTEXT_MARKER} Card ${card.id} "T" on the board "Alma" (${b.id}) is back In progress`);
+        expect(herdr.started.at(-1).text).toContain(`${BOARD_CONTEXT_MARKER} Card ${card.id} "T" on the board "Alma" (${b.id}) is back in In progress (doing), column 2 of 4`);
         expect(svc.card(card.id).column).toBe('doing');
         herdr.panes.splice(0, 1);
         await svc.sendCard(card.id, { text: 'And docs.' });
@@ -341,7 +341,9 @@ describe('a card chat knows its board', () => {
         for (const want of [
             `card ${card.id} "测试一下这个卡片"`,
             `the board "Naive AI" (${b.id})`,
-            'in the column In progress (doing)',
+            'stood in In progress (doing), column 2 of 4 (To do → In progress → Review → Done)',
+            // It moves (to Review when the chat stops): asked where it is, the chat looks first.
+            'when asked where it is now, run `alma board card` first',
             'workspace naive-ai, folder /code/naive, agent claude',
             `To do: ${waiting.id} "Write the docs"`,
             `In progress: ${busy.id} "Port the API"`,
