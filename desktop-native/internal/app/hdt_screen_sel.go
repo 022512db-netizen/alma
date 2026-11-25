@@ -296,6 +296,7 @@ func (st *hdtScreenState) barDrag(y float32) {
 // scrolled marks a scroll the user made, which shows the bar.
 func (st *hdtScreenState) scrolled() {
 	st.pinned = st.maxY-st.scrollY < hdtPinSlack
+	st.historyAtEnd = st.history != nil && st.pinned // n3b: the user took the history to its bottom
 	// ScreenView's onScroll loads the history at the top by any route
 	// (the bar's drag and paging too); hdtScreen picks it up.
 	st.topReached = st.scrollY <= 0 && st.maxY > 0

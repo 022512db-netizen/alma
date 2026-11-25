@@ -114,14 +114,57 @@ func (a *App) n3bTerminalText(c *ui.Context, p *theme.Palette, text string) {
 
 // MARK: - The cursor
 
-// n3bMarked is the screen with the cursor's cell marked: on the live screen
-// only (history has scrolled it out of place), when it shows and is on it.
+// n3bMarked is the screen with the cursor's cell marked, when it shows and
+// is on it: on the live screen, and on history whose last lines are the
+// live screen as it is now (the history read is the screen with lines
+// above it). History that ends otherwise has the cursor out of place, and
+// goes without it. Without this, a view scrolled into history and back to
+// its bottom looked like the live screen with the cursor gone (Discord:
+// smithereens).
 func n3bMarked(shown string, live bool, fs herdr.ScreenState) string {
 	cur := fs.Cursor
-	if !live || cur == nil || !cur.Visible || (fs.Rows > 0 && cur.Row >= fs.Rows) {
+	if cur == nil || !cur.Visible || (fs.Rows > 0 && cur.Row >= fs.Rows) {
 		return shown
 	}
-	return herdr.WithCursor(shown, cur.Row, cur.Col)
+	if live {
+		return herdr.WithCursor(shown, cur.Row, cur.Col)
+	}
+	off, ok := n3bScreenAt(shown, fs.Text)
+	if !ok {
+		return shown
+	}
+	return herdr.WithCursor(shown, off+cur.Row, cur.Col)
+}
+
+// n3bScreenAt is the line of history the screen's first line is on, when
+// the history's last lines are the screen's, as text (colors aside).
+func n3bScreenAt(history, screen string) (int, bool) {
+	if screen == "" {
+		return 0, false
+	}
+	hl, sl := strings.Split(history, "\n"), strings.Split(screen, "\n")
+	off := len(hl) - len(sl)
+	if off < 0 {
+		return 0, false
+	}
+	plain := func(s string) string { return strings.TrimRight(herdr.StripAnsi(s), " ") }
+	for i, l := range sl {
+		if plain(hl[off+i]) != plain(l) {
+			return 0, false
+		}
+	}
+	return off, true
+}
+
+// n3bHistoryFollows is the view in history going back to the live screen
+// once the user scrolled it to its bottom and the screen changed since the
+// history was read: what is at the bottom is the live screen, as a scroll
+// past the end makes it. (A history read on a screen that fits lands at
+// the bottom by itself; that is no scroll to the end.)
+func (st *hdtScreenState) n3bHistoryFollows(fs herdr.ScreenState) {
+	if st.history != nil && st.historyAtEnd && st.pinned && !st.loadingHistory && fs.Version != st.historyVer {
+		st.history = nil
+	}
 }
 
 // n3bScreenX is a screen's cursor blink and upload state.

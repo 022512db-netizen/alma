@@ -280,8 +280,10 @@ type hdtScreenState struct {
 	seen    uint64
 
 	history        *string
-	historyLines   int  // the lines the history's read asked for
-	historyFull    bool // it came back with all of them: there may be more
+	historyLines   int    // the lines the history's read asked for
+	historyFull    bool   // it came back with all of them: there may be more
+	historyVer     uint64 // the screen's Version as the history's read began
+	historyAtEnd   bool   // the user scrolled the history to its bottom since
 	loadingHistory bool
 	keepFromBottom float32 // < 0: none
 	pinned         bool
@@ -456,6 +458,7 @@ func (a *App) hdtLoadHistory(st *hdtScreenState) {
 	}
 	st.loadingHistory = true
 	b, id, shown := st.backend, st.paneID, st.rawLines
+	ver := st.feed.State().Version
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		text, ok, full := b.ReadHistory(ctx, id, shown, lines)
@@ -471,7 +474,7 @@ func (a *App) hdtLoadHistory(st *hdtScreenState) {
 			}
 			st.keepFromBottom = st.contentH - st.scrollY
 			st.history = &text
-			st.historyLines, st.historyFull = lines, full
+			st.historyLines, st.historyFull, st.historyVer, st.historyAtEnd = lines, full, ver, false
 		})
 	}()
 }
@@ -491,6 +494,7 @@ func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 		a.hdtLoadHistory(st)
 	}
 	fs := st.feed.State()
+	st.n3bHistoryFollows(fs) // the bottom of the view is the live screen
 	ui.Box(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		g := ui.Box(c).Grow(1).Fill().MinHeight(0).Focusable().FocusRing(false).Cursor(ui.CursorText).
 			Label(i18n.T("herdr.screen.terminalInput", "Terminal input"))
