@@ -210,6 +210,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 	ps.firstID = first
 	sig := m2HdcSigOf(items) // m2: pin in the frame the content grows (m2_hdc_pin.go)
+	sig.sending = len(st.Sending)
 	// p2: origin's ResizeObserver watches the scroller's own box, not its
 	// content, so a card opened in place (the steps line, a tool's body)
 	// does not pull the view to the end; only new items (m2Sig) and the
@@ -329,12 +330,12 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 							}
 						}
 					}
-					if phase.Kind == "loading" && len(items) == 0 {
+					if phase.Kind == "loading" && len(items) == 0 && len(st.Sending) == 0 {
 						ui.Row(c.Key("hdc-loading")).Justify(ui.Center).Padding(52, 0, 0, 0).Children(func() {
 							hdcSpin(c, 16.25, p.MutedForeground)
 						})
 					}
-					if (unavailable != "" || phase.Kind == "failed") && len(items) == 0 {
+					if (unavailable != "" || phase.Kind == "failed") && len(items) == 0 && len(st.Sending) == 0 {
 						msg := unavailable
 						if msg == "" {
 							msg = phase.Message
@@ -363,6 +364,16 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 					}
 					if wEnd == len(all) {
 						hdcFailureRow(c, p, ps.failure) // hdc_failure.go
+						// What's sent from here and not in the transcript
+						// yet, dimmed (herdr/chat_sending.go).
+						for i := range st.Sending {
+							it := &st.Sending[i]
+							hdcRise(c, "sending:"+it.ID, 10, 320*time.Millisecond, true, func() {
+								ui.Column(c.Key("dim")).FillWidth().Opacity(.6).Children(func() {
+									a.hdcUserBubble(c, p, ps, it)
+								})
+							})
+						}
 						a.hdcQueuedStack(c, p, ps, st.Queued)
 					}
 				})

@@ -39,6 +39,11 @@ type ChatState struct {
 	// Generation is bumped when the history starts over (another session):
 	// the view drops its anchors rather than replay.
 	Generation int
+	// Sending: messages sent from here that neither the transcript nor
+	// the queue shows yet, as user items, oldest first. A new chat's
+	// first message shows at once, though the agent has written no
+	// transcript (chat_sending.go).
+	Sending []ChatItem
 }
 
 // ChatStore follows one pane's conversation.
@@ -233,18 +238,22 @@ func (s *ChatStore) loadLatest(ctx context.Context) {
 			// Another session is another file: following it from the old
 			// file's offset replayed its history at the bottom of the chat.
 			st.Items = s.indexed(page.Items)
+			s.saidLocked(st)
 			s.startIndex = page.Start
 			s.end = page.End
 			s.generation++
 			s.mustReplace = false
 		} else {
 			before := len(st.Items)
+			arrived := s.newUserTexts(page.Items)
 			st.Items = s.upserted(st.Items, page.Items)
+			s.arrivedLocked(st, arrived)
 			if len(st.Items) != before {
 				st.AppendCount++
 			}
 			s.end = max(s.end, page.End)
 		}
+		s.arrivedLocked(st, newQueuedTexts(st.Queued, queued))
 		st.Queued = queued
 		st.Settings = settings
 		st.Home = home
@@ -289,13 +298,18 @@ func (s *ChatStore) follow(ctx context.Context) bool {
 					s.end = int(end)
 				}
 				if len(fresh) > 0 {
+					arrived := s.newUserTexts(fresh)
 					st.Items = s.upserted(st.Items, fresh)
+					s.arrivedLocked(st, arrived)
 					st.AppendCount++
 				}
 			})
 		case "queued":
 			q := ParseQueued(j["queued"])
-			s.set(func(st *ChatState) { st.Queued = q })
+			s.set(func(st *ChatState) {
+				s.arrivedLocked(st, newQueuedTexts(st.Queued, q))
+				st.Queued = q
+			})
 		case "settings":
 			st2 := ParseAgentSettings(j["settings"])
 			s.set(func(st *ChatState) { st.Settings = st2 })

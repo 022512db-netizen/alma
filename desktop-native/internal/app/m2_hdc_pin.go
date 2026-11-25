@@ -14,6 +14,7 @@ type m2HdcSig struct {
 	text, summary, images    int
 	result, resultImages     int
 	hasResult, done, hasTool bool
+	sending                  int // messages shown as sent (herdr/chat_sending.go)
 }
 
 func m2HdcSigOf(items []herdr.ChatItem) m2HdcSig {

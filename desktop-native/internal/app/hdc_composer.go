@@ -239,8 +239,9 @@ func (a *App) hdcPaste(ps *hdcPaneSt, d *hdcDraft, text string) bool {
 	return true
 }
 
-// hdcSend is send: the message goes to the agent; on success the box
-// empties and the chat hears of it.
+// hdcSend is send: the message shows in the chat and the box empties at
+// once; on success the chat hears of it, on failure the message leaves
+// the chat and goes back in the box.
 func (a *App) hdcSend(ps *hdcPaneSt, d *hdcDraft, message string, onSent func(string)) {
 	ps.newID = "" // read: you answer it (hdc_newline.go)
 	if message == "" || d.sending {
@@ -250,6 +251,16 @@ func (a *App) hdcSend(ps *hdcPaneSt, d *hdcDraft, message string, onSent func(st
 	interrupt := d.interrupt
 	d.interrupt = false
 	b, pane := ps.sel.Backend, ps.sel.Pane.ID
+	// Shown the moment it's sent (chat_sending.go), even in a new chat
+	// whose agent has written no transcript yet. A slash command isn't:
+	// it shows as its echo or on the terminal (onSent).
+	store, pending := a.hdcSt().store, ""
+	if store != nil && store.Backend == b && store.PaneID == pane && !strings.HasPrefix(strings.TrimSpace(message), "/") {
+		pending = store.Send(message)
+		ps.following = true
+	}
+	text, atts := d.text, d.atts
+	d.text, d.atts, d.caret = "", nil, 0
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		if interrupt {
@@ -263,9 +274,17 @@ func (a *App) hdcSend(ps *hdcPaneSt, d *hdcDraft, message string, onSent func(st
 			d.sending = false
 			if err != nil {
 				d.err = err.Error()
+				if pending != "" {
+					store.Unsend(pending)
+				}
+				if d.text == "" && len(d.atts) == 0 {
+					d.text, d.atts, d.caret = text, atts, utf8.RuneCountInString(text)
+				}
 				return
 			}
-			d.text, d.atts, d.caret = "", nil, 0
+			if pending != "" {
+				store.Sent(pending)
+			}
 			onSent(message)
 		})
 	}()
