@@ -192,9 +192,11 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 	// n1: 93e4024b a pending steer is not the live tail
 	tail := n1LiveTailIndex(msgs, generating)
 	a.ltLoadEarlier(c, ts, msgs) // lt_window.go: the top reached pages back
+	split := cvSplitTreeOf(a.cvs.trees, a.current) != nil
 	list = ui.List(c, &ts.list, len(msgs), func(i int) {
 		last := i == tail
 		row := ui.Column(c).Padding(a.qwQcRowPad(0, 39, 6.5, 19.5)) // qw_qc_compact.go
+		a.sbHoldRow(row, split)                                     // sidebar_layer.go: no re-wrap while the sidebar moves
 		if i == jumpRow {
 			a.czJumpSeen(ts, list, row)
 		}

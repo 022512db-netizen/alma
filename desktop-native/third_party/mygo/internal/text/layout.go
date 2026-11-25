@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unsafe"
 
@@ -381,6 +382,9 @@ type System struct {
 	oldest, newest *cached
 	layoutBytes    int
 	frame          uint64
+	// now is when the last frame ended, in Unix nanoseconds: the time a
+	// layout used in this frame is stamped with.
+	now int64
 	// made counts the layouts made (LayoutsMade), and gen the times the
 	// system forgot its layouts (Generation).
 	made, gen uint64
@@ -436,6 +440,7 @@ type cached struct {
 	layout     Layout
 	line       [1]Line
 	used       uint64
+	usedAt     int64 // the System's now when it was used last
 	bytes      int
 	prev, next *cached
 }
@@ -446,6 +451,7 @@ func newSystem() *System {
 	return &System{
 		fonts:     map[Style]*Font{},
 		layouts:   map[Params]*cached{},
+		now:       time.Now().UnixNano(),
 		marks:     map[markKey]float32{},
 		glyphs:    map[glyphKey]*atlasEntry{},
 		places:    map[placeKey]placement{},
@@ -671,6 +677,7 @@ func (s *System) Preload() {
 func (s *System) EndFrame() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.now = time.Now().UnixNano()
 	for k, f := range s.recent {
 		// Windows take turns: a mask drawn again within a few frames is
 		// probably drawn by every frame of its window.
@@ -697,7 +704,12 @@ func (s *System) EndFrame() {
 	for s.oldest != nil && s.overLayoutBudget(0) {
 		s.removeLayout(s.oldest)
 	}
-	for s.oldest != nil && s.frame-s.oldest.used > 240 {
+	// A page left for another one, as the main pane of a window whose
+	// sidebar switches what it shows, is likely to come back: what it laid
+	// out stays for a while, however many frames an animation on the
+	// other page drew in the meantime. Laying a long conversation out
+	// again took seconds on Linux (Discord: tangcuyu, herdr back to Alma).
+	for s.oldest != nil && s.frame-s.oldest.used > 240 && s.now-s.oldest.usedAt > int64(idleLayoutTime) {
 		s.removeLayout(s.oldest)
 	}
 }
@@ -746,6 +758,13 @@ const (
 	maxLayoutBytes      = 8 << 20
 	maxLargeLayoutBytes = maxLiveLayoutBytes / 2
 	maxLayouts          = 4096
+	// keptLayoutBytes is the budget of layouts no recent frame used: a
+	// page shown again (a conversation after the agents' page, a
+	// settings tab) finds its text laid out still.
+	keptLayoutBytes = 32 << 20
+	// idleLayoutTime is how long, at least, a layout no frame used is
+	// kept within that budget.
+	idleLayoutTime = 60 * time.Second
 )
 
 // roomBesideLive tells whether n more bytes fit within the live budget by
@@ -769,7 +788,7 @@ func (s *System) roomBesideLive(n int) bool {
 // while all windows are idle.
 func (s *System) overLayoutBudget(n int) bool {
 	return s.layoutBytes+n > maxLiveLayoutBytes ||
-		s.layoutBytes+n > maxLayoutBytes && s.oldest != nil && s.frame-s.oldest.used >= liveLayoutFrames
+		s.layoutBytes+n > keptLayoutBytes && s.oldest != nil && s.frame-s.oldest.used >= liveLayoutFrames
 }
 
 func layoutBytes(c *cached) int {
@@ -805,7 +824,7 @@ func (s *System) unlinkLayout(c *cached) {
 }
 
 func (s *System) useLayout(c *cached) {
-	c.used = s.frame
+	c.used, c.usedAt = s.frame, s.now
 	if s.newest == c {
 		return
 	}

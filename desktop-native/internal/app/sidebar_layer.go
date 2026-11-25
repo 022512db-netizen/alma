@@ -40,6 +40,9 @@ type sbFrameVals struct {
 	mainLeft float32 // the main pane's margin-left (0 ↔ width+10)
 	layerW   float32 // the persistent layer's width (0 ↔ width)
 	clusterX float32 // the toggle button's x
+	// mainTarget is where mainLeft goes, and restMainLeft where it was
+	// at rest last: sbHoldRow holds chat rows at their width to come.
+	mainTarget, restMainLeft float32
 }
 
 // sbClusterRest is the toggle's x at rest: width-78 open, after the
@@ -75,6 +78,9 @@ func (a *App) sbLayer(c *ui.Context, p *theme.Palette) {
 		mainT, layerT, opT = w3Num(w+10, w), w, 1 // w3: flush under retro themes
 	}
 	s.fv.mainLeft = anim(sbMainKey{}, mainT, sbMainDur)
+	if s.fv.mainTarget = mainT; s.fv.mainLeft == mainT {
+		s.fv.restMainLeft = mainT
+	}
 	s.fv.layerW = anim(sbLayerKey{}, layerT, sbLayerDur)
 	op := anim(sbOpKey{}, opT, sbMainDur)
 	s.fv.clusterX = anim(sbClusterKey{}, a.sbClusterRest(open), sbLayerDur)
@@ -90,6 +96,30 @@ func (a *App) sbLayer(c *ui.Context, p *theme.Palette) {
 }
 
 type sbClusterKey struct{}
+
+type sbRowKey struct{}
+
+// sbHoldRow keeps a chat row at the width it will have once the sidebar
+// has opened or closed, for the whole motion: its text is laid out once,
+// as the motion starts, and the pane slides over it. Wrapping every
+// message again at each frame's width made the motion stutter where text
+// layout is slow, as on Linux (Discord: tangcuyu). A row is held only if
+// it was laid out at rest, and not in a split, whose panes share the
+// change.
+func (a *App) sbHoldRow(row ui.Element, split bool) {
+	fv := &a.sb.fv
+	restW := ui.Local(row, sbRowKey{}, func() float32 { return 0 })
+	if restW == nil {
+		return
+	}
+	if fv.mainLeft == fv.mainTarget {
+		*restW = row.LayoutBounds().W
+		return
+	}
+	if w := *restW + fv.restMainLeft - fv.mainTarget; *restW > 0 && !split && w > 0 {
+		row.Width(w)
+	}
+}
 
 // sbTopBarStart is the main top bar's leading padding: back sits 91 right
 // of the toggle, whatever the margin under it.
