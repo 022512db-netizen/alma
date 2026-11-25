@@ -110,6 +110,9 @@ class AppModel {
 
     /** When the tunnel last moved from the relay onto the local network. */
     var movedToLocal by mutableStateOf<Instant?>(null)
+    /** When a tapped herdr alert turned out to be about a chat closed since;
+     *  the root says so where the reader is. */
+    var herdrChatClosedAt by mutableStateOf<Instant?>(null)
     var connectionGeneration by mutableIntStateOf(0); private set
 
     var settings by mutableStateOf(AppSettings.from(null)); private set
@@ -939,6 +942,34 @@ class AppModel {
         requestedPush = push
         requestedThreadId = threadId
         landOnAnswerThreadId = threadId
+    }
+
+    /** A tapped herdr alert: its chat opens, unless herdr has closed it
+     *  since, as when Alma's turn ran `alma herdr close` on the chat it had
+     *  finished, along with the workspace it opened. The page then said only
+     *  "Pane closed" (Discord: Lifesign); a note says so where the reader is
+     *  instead. [delivered]: when the alert went up, ms; null from one
+     *  posted by an older build. */
+    fun openAgentAlert(paneID: String, threadId: String, mac: String?, delivered: Long?) {
+        val agents = agents
+        if (delivered == null || (mac != null && pairing?.pushKey != mac) || agents == null || agents.snapshot.pane(paneID) != null) {
+            open(threadId, mac)
+            return
+        }
+        scope.launch {
+            // A phone woken by the tap redials: herdr's snapshot comes within
+            // a moment, and only one sent after the alert can say it's gone.
+            val deadline = System.currentTimeMillis() + 1500
+            while (agents.snapshot.pane(paneID) == null && (agents.snapshotAt ?: Long.MIN_VALUE) < delivered && System.currentTimeMillis() < deadline) {
+                delay(100)
+            }
+            if (this@AppModel.agents === agents && agents.chatClosed(paneID, delivered)) {
+                Log.app.info("notification tapped → herdr chat $paneID, closed")
+                herdrChatClosedAt = Instant.now()
+            } else {
+                open(threadId, mac)
+            }
+        }
     }
 
     // Questions

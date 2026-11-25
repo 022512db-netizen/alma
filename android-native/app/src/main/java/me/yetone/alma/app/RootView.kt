@@ -27,6 +27,9 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.delay
@@ -61,6 +64,7 @@ fun RootView(app: AppModel) {
             Box(Modifier.fillMaxWidth().statusBarsPadding(), contentAlignment = Alignment.TopCenter) {
                 ReconnectingNote(app, TopChrome.placement())
                 LocalRouteNote(app)
+                HerdrClosedNote(app)
                 UpdateNote()
                 me.yetone.alma.settings.DesktopUpdateNote(app, noteEnter, noteExit)
             }
@@ -243,6 +247,38 @@ private fun LocalRouteNote(app: AppModel) {
                 T("On your local Wi-Fi", IosFont.subheadline.semibold, Theme.Text.primary)
                 T("Straight to your computer. Faster and smoother.", IosFont.caption, Sys.secondaryLabel)
             }
+        }
+    }
+}
+
+/**
+ * A tapped herdr alert whose chat has closed since (AppModel.openAgentAlert):
+ * said where the reader is, instead of opening a page that only says so.
+ */
+@Composable
+private fun HerdrClosedNote(app: AppModel) {
+    var shown by remember { mutableStateOf<Instant?>(null) }
+    val closed = app.herdrChatClosedAt
+    LaunchedEffect(closed) {
+        val at = closed ?: return@LaunchedEffect
+        shown = at
+        Haptics.selection()
+        delay(2400)
+        if (shown == at) shown = null
+    }
+    AnimatedVisibility(shown != null, enter = noteEnter, exit = noteExit) {
+        Row(
+            Modifier
+                .padding(top = 6.dp)
+                .floatingChrome(CircleShape)
+                .clickable(remember { MutableInteractionSource() }, null) { shown = null }
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Sym("rectangle.slash", IosFont.subheadline, Theme.Text.primary)
+            T("herdr chat closed", IosFont.subheadline.semibold, Theme.Text.primary, maxLines = 1)
         }
     }
 }

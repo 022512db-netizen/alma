@@ -58,11 +58,14 @@ data class PushInfo(
     val kind: String,
     /** Which paired Mac sent it (`Pairing.pushKey`); absent from older Macs. */
     val mac: String?,
+    /** When the notification went up, ms (`notification.date`). */
+    val at: Long? = null,
 ) {
     fun into(intent: Intent): Intent = intent.apply {
         putExtra(EXTRA_THREAD, threadId)
         putExtra(EXTRA_KIND, kind)
         if (mac != null) putExtra(EXTRA_MAC, mac)
+        if (at != null) putExtra(EXTRA_AT, at)
     }
 
     companion object {
@@ -70,10 +73,12 @@ data class PushInfo(
         private const val EXTRA_THREAD = "alma.threadId"
         private const val EXTRA_KIND = "alma.kind"
         private const val EXTRA_MAC = "alma.mac"
+        private const val EXTRA_AT = "alma.at"
 
         fun from(intent: Intent?): PushInfo? {
             val threadId = intent?.getStringExtra(EXTRA_THREAD)?.takeIf { it.isNotEmpty() } ?: return null
-            return PushInfo(threadId, intent.getStringExtra(EXTRA_KIND) ?: "reply", intent.getStringExtra(EXTRA_MAC))
+            val at = intent.getLongExtra(EXTRA_AT, -1L).takeIf { it > 0 }
+            return PushInfo(threadId, intent.getStringExtra(EXTRA_KIND) ?: "reply", intent.getStringExtra(EXTRA_MAC), at)
         }
     }
 }
@@ -276,7 +281,9 @@ object PushCenter {
     fun handleTap(app: AppModel, intent: Intent?): Boolean {
         val info = PushInfo.from(intent) ?: return false
         Log.app.info("notification tapped → thread ${info.threadId}")
-        app.open(info.threadId, info.mac)
+        val pane = info.threadId.removePrefix(me.yetone.alma.agents.AgentRoute.PANE_PREFIX)
+        if (info.kind == "agent" && pane != info.threadId) app.openAgentAlert(pane, info.threadId, info.mac, info.at)
+        else app.open(info.threadId, info.mac)
         // Consumed: a recreated activity must not open it again.
         intent?.removeExtra("alma.threadId")
         return true

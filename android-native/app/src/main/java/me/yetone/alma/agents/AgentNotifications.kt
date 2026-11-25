@@ -163,7 +163,7 @@ object AgentNotifications {
         if (!PushCenter.status.isOn) return
         ensureChannel()
         val nid = id(paneId)
-        val tap = PushInfo(AgentRoute.pane(paneId), "agent", mac).into(
+        val tap = PushInfo(AgentRoute.pane(paneId), "agent", mac, System.currentTimeMillis()).into(
             Intent(context, MainActivity::class.java)
                 .setAction(PushInfo.ACTION_OPEN)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

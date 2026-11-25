@@ -331,10 +331,19 @@ final class AgentsModel {
             snapshotSeq = seq
             take(raw)
         case "herdr":
+            let wasOnline = herdrOnline
             herdrOnline = j["online"]?.bool ?? true
             herdrOfflineReason = herdrOnline ? nil : j["reason"]?.string
             herdrSetup = herdrOnline ? nil : HerdrSetup(j["setup"])
-            if !herdrOnline { snapshot = .empty; live = true }
+            if !herdrOnline {
+                snapshot = .empty
+                live = true
+            } else if !wasOnline, snapshot.panes.isEmpty, snapshot.workspaces.isEmpty {
+                // Back from offline: the blank held is offline's, not this
+                // herdr's (its snapshot comes next). Live on it read every
+                // chat as closed and every pin as gone for that moment.
+                live = false
+            }
         case "pins":
             takePins(j)
         case "archived":
@@ -358,6 +367,7 @@ final class AgentsModel {
             cache?.save(snapshot: raw)
         }
         live = true
+        snapshotAt = .now
         forgetUnfinishedReads()
         clearSettledNotifications()
         followRestarts()
@@ -366,6 +376,32 @@ final class AgentsModel {
 
     /// The snapshot came from the Mac, not the disk cache.
     private(set) var live = false
+    /// When the Mac's herdr last sent its snapshot (whole or a delta).
+    @ObservationIgnored private(set) var snapshotAt: Date?
+
+    /// herdr is up, its snapshot is its own, and it doesn't list this chat:
+    /// the chat was closed. A herdr with no panes at all counts too —
+    /// `alma herdr close` shuts the workspace it opened along with its last
+    /// chat, and when that was the only one the chat card stayed "New chat"
+    /// and opened "Pane closed" (Discord: Lifesign).
+    func chatGone(_ paneID: String) -> Bool {
+        Self.chatGone(connected: connected, live: live, herdrOnline: herdrOnline, listed: snapshot.pane(paneID) != nil)
+    }
+
+    nonisolated static func chatGone(connected: Bool, live: Bool, herdrOnline: Bool, listed: Bool) -> Bool {
+        connected && live && herdrOnline && !listed
+    }
+
+    /// A chat an alert delivered at `delivered` is about is gone, by a
+    /// snapshot sent after it. An older one can be a dead link's: a chat
+    /// started while the phone slept isn't in it yet.
+    func chatClosed(_ paneID: String, since delivered: Date) -> Bool {
+        Self.chatClosed(gone: chatGone(paneID), snapshotAt: snapshotAt, delivered: delivered)
+    }
+
+    nonisolated static func chatClosed(gone: Bool, snapshotAt: Date?, delivered: Date) -> Bool {
+        gone && (snapshotAt ?? .distantPast) >= delivered
+    }
 
     /// Panes that needed the user at the last snapshot.
     private var waiting: Set<String>?

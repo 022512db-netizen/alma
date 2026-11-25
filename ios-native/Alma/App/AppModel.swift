@@ -66,6 +66,9 @@ final class AppModel {
     /// When the tunnel last moved from the relay onto the local network;
     /// the root shows a short note.
     var movedToLocal: Date?
+    /// When a tapped herdr alert turned out to be about a chat closed
+    /// since; the root says so where the reader is.
+    var herdrChatClosedAt: Date?
     /// Bumped each time a backend is stood up. A chat page on screen
     /// re-attaches and reloads on the change, so a page opened across a
     /// re-pair never keeps a spinner or an empty list from the old link.
@@ -985,6 +988,33 @@ final class AppModel {
         requestedPush = push
         requestedThreadId = threadId
         landOnAnswerThreadId = threadId
+    }
+
+    /// A tapped herdr alert: its chat opens, unless herdr has closed it
+    /// since, as when Alma's turn ran `alma herdr close` on the chat it had
+    /// finished, along with the workspace it opened. The page then said
+    /// only "Pane closed" (Discord: Lifesign); a note says so where the
+    /// reader is instead.
+    func openAgentAlert(paneID: String, threadId: String, mac: String?, delivered: Date) {
+        guard mac == nil || pairing?.pushKey == mac, let agents, agents.snapshot.pane(paneID) == nil else {
+            open(threadId: threadId, mac: mac)
+            return
+        }
+        Task { [weak self] in
+            // A phone woken by the tap redials: herdr's snapshot comes within
+            // a moment, and only one sent after the alert can say it's gone.
+            let deadline = ContinuousClock.now + .milliseconds(1500)
+            while agents.snapshot.pane(paneID) == nil, (agents.snapshotAt ?? .distantPast) < delivered, ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard let self else { return }
+            if self.agents === agents, agents.chatClosed(paneID, since: delivered) {
+                Log.app.info("notification tapped → herdr chat \(paneID), closed")
+                self.herdrChatClosedAt = .now
+            } else {
+                self.open(threadId: threadId, mac: mac)
+            }
+        }
     }
 
     /// The Mac pushed "reply finished" for this thread. The socket that

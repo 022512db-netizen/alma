@@ -65,6 +65,7 @@ struct RootView: View {
                 ReconnectingNote()
                 LocalRouteNote()
                 DesktopUpdateNote()
+                HerdrClosedNote()
             }
         }
         // An iPhone Duo folding or opening moves the window between a
@@ -444,6 +445,42 @@ enum TopChrome {
     static let noteTop: CGFloat = 130
     /// Kept from either side of the safe area.
     static let noteSideMargin: CGFloat = 16
+}
+
+/// A tapped herdr alert whose chat has closed since (AppModel.openAgentAlert):
+/// said where the reader is, instead of opening a page that only says so.
+private struct HerdrClosedNote: View {
+    @AppEnvironment private var app
+    @State private var shown: Date?
+
+    var body: some View {
+        ZStack {
+            if shown != nil {
+                Label("herdr chat closed", systemImage: "rectangle.slash")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.Text.primary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .floatingChrome(Capsule(), interactive: false)
+                    .padding(.top, 6)
+                    .onTapGesture { withAnimation(Motion.snappy) { shown = nil } }
+                    .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.9, anchor: .top)))
+                    .accessibilityElement(children: .combine)
+            }
+        }
+        .animation(.spring(response: 0.45, dampingFraction: 0.78), value: shown)
+        .onChange(of: app.herdrChatClosedAt) { _, at in
+            guard let at else { return }
+            shown = at
+            Haptics.selection()
+            UIAccessibility.post(notification: .announcement, argument: String(localized: "herdr chat closed"))
+            Task {
+                try? await Task.sleep(for: .seconds(2.4))
+                if shown == at { shown = nil }
+            }
+        }
+    }
 }
 
 /// A short note when the link to the Mac leaves the relay for the local

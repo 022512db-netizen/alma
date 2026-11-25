@@ -84,8 +84,9 @@ fun PersonalHerdrCard(made: HerdrChatMade) {
     val app = LocalApp.current ?: return
     val agents = app.agents
     val pane = agents?.snapshot?.pane(made.paneID)
-    // herdr is answering and the chat isn't in it: its tab was closed.
-    val gone = agents != null && agents.connected && agents.herdrOnline && pane == null && agents.snapshot.panes.isNotEmpty()
+    // herdr is answering and the chat isn't in it: its tab was closed, even
+    // when it was herdr's last (AgentsModel.chatGone).
+    val gone = agents?.chatGone(made.paneID) == true
     val status = pane?.agentStatus ?: AgentStatus.Unknown
     val kindLabel = if (gone) "Herdr · Closed" else if (made.reused) "Herdr · Continued" else "Herdr · New chat"
     // What the chat is on: its latest turn once named, else its title,

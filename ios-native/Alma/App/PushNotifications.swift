@@ -173,7 +173,11 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
             if tapped, let info {
                 MainActor.assumeIsolated {
                     Log.app.info("notification tapped → thread \(info.threadId)")
-                    AppDelegate.app?.open(threadId: info.threadId, mac: info.mac, replyFinishedAt: info.kind == "reply" ? delivered : nil)
+                    if let pane = info.paneId {
+                        AppDelegate.app?.openAgentAlert(paneID: pane, threadId: info.threadId, mac: info.mac, delivered: delivered)
+                    } else {
+                        AppDelegate.app?.open(threadId: info.threadId, mac: info.mac, replyFinishedAt: info.kind == "reply" ? delivered : nil)
+                    }
                 }
             }
             completionHandler()

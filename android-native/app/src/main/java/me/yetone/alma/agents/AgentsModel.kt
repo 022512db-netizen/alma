@@ -137,9 +137,25 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         }
     }
 
-    /** The snapshot came from the Mac, not the disk cache. */
-    var live = false
+    /** The snapshot came from the Mac, not the disk cache. State, so a card
+     *  reading [chatGone] turns over when herdr's own snapshot comes, even
+     *  one equal to the blank held. */
+    var live by mutableStateOf(false); private set
+    /** When the Mac's herdr last sent its snapshot (whole or a delta), ms. */
+    var snapshotAt: Long? = null
         private set
+
+    /** herdr is up, its snapshot is its own, and it doesn't list this chat:
+     *  the chat was closed. A herdr with no panes at all counts too — `alma
+     *  herdr close` shuts the workspace it opened along with its last chat,
+     *  and when that was the only one the chat card stayed "New chat" and
+     *  opened "Pane closed" (Discord: Lifesign). */
+    fun chatGone(paneID: String): Boolean = chatGone(connected, live, herdrOnline, snapshot.pane(paneID) != null)
+
+    /** A chat an alert delivered at [delivered] is about is gone, by a
+     *  snapshot sent after it. An older one can be a dead link's: a chat
+     *  started while the phone slept isn't in it yet. */
+    fun chatClosed(paneID: String, delivered: Long): Boolean = chatClosed(chatGone(paneID), snapshotAt, delivered)
 
     /** Panes that needed the user at the last snapshot. */
     private var waiting: Set<String>? = null
@@ -425,12 +441,18 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
                 take(raw)
             }
             "herdr" -> {
+                val wasOnline = herdrOnline
                 herdrOnline = j["online"]?.bool ?: true
                 herdrOfflineReason = if (herdrOnline) null else j["reason"]?.string
                 herdrSetup = if (herdrOnline) null else HerdrSetup.from(j["setup"])
                 if (!herdrOnline) {
                     snapshot = HerdrSnapshot.empty
                     live = true
+                } else if (backOnlineBlank(wasOnline, snapshot)) {
+                    // Back from offline: the blank held is offline's, not
+                    // this herdr's (its snapshot comes next). Live on it read
+                    // every chat as closed for that moment.
+                    live = false
                 }
             }
             // Another phone or computer pinned or unpinned a chat.
@@ -453,6 +475,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             cache?.save(raw)
         }
         live = true
+        snapshotAt = System.currentTimeMillis()
         forgetUnfinishedReads()
         clearSettledNotifications()
         AgentNotifications.sync(this)
@@ -918,6 +941,18 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     companion object {
         /** How long a dropped socket may redial before the page says so. */
         const val DROP_GRACE_MS = 5_000L
+
+        /** See [AgentsModel.chatGone]. */
+        internal fun chatGone(connected: Boolean, live: Boolean, herdrOnline: Boolean, listed: Boolean): Boolean =
+            connected && live && herdrOnline && !listed
+
+        /** See [AgentsModel.chatClosed]. */
+        internal fun chatClosed(gone: Boolean, snapshotAt: Long?, delivered: Long): Boolean =
+            gone && (snapshotAt ?: Long.MIN_VALUE) >= delivered
+
+        /** herdr is back from offline and what is held is offline's blank. */
+        internal fun backOnlineBlank(wasOnline: Boolean, held: HerdrSnapshot): Boolean =
+            !wasOnline && held.panes.isEmpty() && held.workspaces.isEmpty()
         fun fixCIPrompt(pr: HerdrPR): String =
             "The CI checks are failing on PR #${pr.number}. Find the failed run with `gh pr checks ${pr.number}` and read its log with `gh run view <run-id> --log-failed`, fix what broke, then commit and push to this branch."
 

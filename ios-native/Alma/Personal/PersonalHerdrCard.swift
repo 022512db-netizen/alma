@@ -63,11 +63,9 @@ struct PersonalHerdrCard: View {
     let made: HerdrChatMade
 
     private var pane: HerdrPane? { app.agents?.snapshot.pane(made.paneID) }
-    /// herdr is answering and the chat isn't in it: its tab was closed.
-    private var gone: Bool {
-        guard let agents = app.agents, agents.connected, agents.herdrOnline else { return false }
-        return pane == nil && !agents.snapshot.panes.isEmpty
-    }
+    /// herdr is answering and the chat isn't in it: its tab was closed,
+    /// even when it was herdr's last (AgentsModel.chatGone).
+    private var gone: Bool { app.agents?.chatGone(made.paneID) ?? false }
 
     var body: some View {
         HerdrCardFace(made: made, pane: pane, gone: gone) {
