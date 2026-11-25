@@ -579,6 +579,40 @@ private fun ScreenKeyboardButton(live: ScreenLiveModel, typing: Boolean, composi
 private const val TYPING_SENTINEL = "\u200B"
 private fun freshTyping() = TextFieldValue(TYPING_SENTINEL, TextRange(TYPING_SENTINEL.length))
 
+/** How long the field keeps what was typed after the last keystroke before
+ *  it goes back to the placeholder. */
+private const val TYPING_IDLE_MS = 1_500L
+
+/** What turns the text already typed on the computer into the field's text
+ *  now, at the end of the line: Backspaces back to where they part, then
+ *  the rest. Counted in characters as seen (an emoji is one Backspace). */
+object TypingDiff {
+    data class Edit(val erase: Int, val type: String)
+
+    fun of(old: String, new: String): Edit {
+        if (old == new) return Edit(0, "")
+        val o = graphemes(old)
+        val n = graphemes(new)
+        val same = o.zip(n).takeWhile { it.first == it.second }.size
+        return Edit(o.size - same, n.drop(same).joinToString(""))
+    }
+
+    private fun graphemes(s: String): List<String> {
+        if (s.isEmpty()) return emptyList()
+        val it = java.text.BreakIterator.getCharacterInstance()
+        it.setText(s)
+        val out = ArrayList<String>()
+        var start = it.first()
+        var end = it.next()
+        while (end != java.text.BreakIterator.DONE) {
+            out.add(s.substring(start, end))
+            start = end
+            end = it.next()
+        }
+        return out
+    }
+}
+
 /**
  * The keyboard's way onto the computer: each character goes over as it is
  * typed, with nothing to send. Only text an input method is still composing
@@ -601,35 +635,67 @@ fun LiveTypingField(
     onComposing: (String) -> Unit = {},
 ) {
     var value by remember { mutableStateOf(freshTyping()) }
+    /** The field's text (after the placeholder) the computer has already. */
+    var sent by remember { mutableStateOf("") }
     val style = IosFont.subheadline
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     var hasFocus by remember { mutableStateOf(false) }
 
+    /** Back to the placeholder, with nothing typed. Only between keystrokes
+     *  (idle, Return, a hardware key): setting the field's text restarts the
+     *  keyboard's connection, and what it sends meanwhile is dropped. */
+    fun reset() {
+        value = freshTyping()
+        sent = ""
+    }
+
     /** Whatever the field holds once nothing is being composed has been
-     *  typed: it goes over, and the field is back to the placeholder. */
+     *  typed: what changed goes over, and the field keeps its text until
+     *  typing pauses. Put back to the placeholder after every change, the
+     *  field restarted the keyboard's connection on each keystroke, and
+     *  keys typed quickly while it came back never reached the computer
+     *  (Discord: tangcuyu). */
     fun flush(next: TextFieldValue) {
         val typed = next.text.replace(TYPING_SENTINEL, "")
-        if (next.composition != null) {
-            value = next
-            onComposing(typed)
+        val composition = next.composition
+        if (!next.text.startsWith(TYPING_SENTINEL)) {
+            // The placeholder itself went: what changed, then a Backspace.
+            TypingDiff.of(sent, typed).let { e ->
+                repeat(e.erase) { onKey("Backspace") }
+                if (e.type.isNotEmpty()) onType(e.type)
+            }
+            onKey("Backspace")
+            onComposing("")
+            reset()
+            return
+        }
+        value = next
+        if (composition != null) {
+            val from = composition.min.coerceIn(0, next.text.length)
+            val to = composition.max.coerceIn(from, next.text.length)
+            onComposing(next.text.substring(from, to).replace(TYPING_SENTINEL, ""))
             return
         }
         onComposing("")
-        value = freshTyping()
-        if (typed.isEmpty()) {
-            // The placeholder itself went: that was a Backspace.
-            if (!next.text.contains(TYPING_SENTINEL)) onKey("Backspace")
-        } else {
-            onType(typed)
-        }
+        val e = TypingDiff.of(sent, typed)
+        repeat(e.erase) { onKey("Backspace") }
+        if (e.type.isNotEmpty()) onType(e.type)
+        sent = typed
+    }
+
+    // Typing paused: the field lets go of what it holds.
+    LaunchedEffect(value) {
+        if (value.composition != null || value.text == TYPING_SENTINEL) return@LaunchedEffect
+        delay(TYPING_IDLE_MS)
+        if (value.composition == null) reset()
     }
 
     if (focused != null) {
         LaunchedEffect(focused) {
             if (focused) {
-                value = freshTyping()
+                reset()
                 runCatching { requester.requestFocus() }
                 keyboard?.show()
             } else if (hasFocus) {
@@ -674,15 +740,19 @@ fun LiveTypingField(
             // repeats), except while an input method is composing on the
             // phone, and except paste, which carries the phone's clipboard.
             val pasteChord = e.key == Key.V && (e.isCtrlPressed || e.isMetaPressed) && onPaste != null
+            // What the field holds is on the computer already.
             val nothingTyped = value.text.replace(TYPING_SENTINEL, "").isEmpty()
-            if (live != null && value.composition == null && !pasteChord && nothingTyped &&
-                forwardHardwareKey(e, live)) return@onPreviewKeyEvent true
+            if (live != null && value.composition == null && !pasteChord && forwardHardwareKey(e, live)) {
+                if (!nothingTyped) reset()
+                return@onPreviewKeyEvent true
+            }
             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             when {
                 e.key == Key.Backspace && nothingTyped && value.composition == null -> { onKey("Backspace"); true }
                 (e.key == Key.Enter || e.key == Key.NumPadEnter) && value.composition == null -> {
                     flush(value)
                     onKey("Enter")
+                    reset()
                     true
                 }
                 e.key == Key.V && (e.isCtrlPressed || e.isMetaPressed) && onPaste != null -> onPaste()
@@ -700,6 +770,7 @@ fun LiveTypingField(
         keyboardActions = KeyboardActions(onAny = {
             flush(value)
             onKey("Enter")
+            reset()
         }),
         decorationBox = { inner ->
             Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
