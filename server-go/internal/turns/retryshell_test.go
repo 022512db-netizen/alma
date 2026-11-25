@@ -103,3 +103,44 @@ func TestSurrogateCutMatchesNode(t *testing.T) {
 		t.Fatalf("%d fixtures, want 5", n)
 	}
 }
+
+// TestGiveUpMessageMatchesNode: the retry give-up's error text and details
+// for errors whose details.message is not a provider's (the error's own
+// message, a chained one, the fallback), against
+// testdata/giveup_message_fixture.json, which its .gen.ts makes from
+// electron/generation-error.ts and goRetryHost giveUp's expression. The
+// contract give-ups all carry a provider message, so this is the branch's
+// only check.
+func TestGiveUpMessageMatchesNode(t *testing.T) {
+	raw, err := os.ReadFile("testdata/giveup_message_fixture.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fx map[string]struct {
+		Input          json.RawMessage
+		Error, Details string
+	}
+	if err := json.Unmarshal(raw, &fx); err != nil {
+		t.Fatal(err)
+	}
+	if len(fx) != 8 {
+		t.Fatalf("%d fixtures, want 8", len(fx))
+	}
+	p := &nodebridge.TurnPrepareResponse{ThreadID: "t1", GoEntered: &nodebridge.TurnEnteredFacts{Model: "p:m"}}
+	for k, c := range fx {
+		var e nodebridge.TurnError
+		if err := json.Unmarshal(c.Input, &e); err != nil {
+			t.Fatalf("%s: %v", k, err)
+		}
+		o, why := giveUpPayload(p, &e, nodebridge.RetryRetryable, 3)
+		if o == nil {
+			t.Fatalf("%s: not built (%s)", k, why)
+		}
+		if got, _ := o.Val("error").(string); got != c.Error {
+			t.Errorf("%s: error %q, want %q", k, got, c.Error)
+		}
+		if got := jsonx.MarshalString(o.Val("details")); got != c.Details {
+			t.Errorf("%s: details\n got  %s\n want %s", k, got, c.Details)
+		}
+	}
+}

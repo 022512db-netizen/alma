@@ -1,0 +1,77 @@
+{
+ "plain": {
+  "input": {
+   "message": "connect ECONNREFUSED 127.0.0.1:443",
+   "statusCode": 503
+  },
+  "error": "Generation failed after 3 retries: connect ECONNREFUSED 127.0.0.1:443",
+  "details": "{\"message\":\"connect ECONNREFUSED 127.0.0.1:443\",\"statusCode\":503}"
+ },
+ "retryable": {
+  "input": {
+   "message": "Service Unavailable",
+   "statusCode": 503,
+   "isRetryable": true
+  },
+  "error": "Generation failed after 3 retries: Service Unavailable",
+  "details": "{\"message\":\"Service Unavailable\",\"statusCode\":503,\"retryable\":true}"
+ },
+ "htmlBody": {
+  "input": {
+   "message": "Bad Gateway",
+   "statusCode": 502,
+   "responseBody": "<html><body>502 Bad Gateway</body></html>"
+  },
+  "error": "Generation failed after 3 retries: Bad Gateway",
+  "details": "{\"message\":\"Bad Gateway\",\"statusCode\":502,\"responseBody\":\"<html><body>502 Bad Gateway</body></html>\"}"
+ },
+ "retryError": {
+  "input": {
+   "message": "Failed after 3 attempts. Last error: Too Many Requests",
+   "lastError": {
+    "message": "Too Many Requests",
+    "statusCode": 429,
+    "isRetryable": true
+   }
+  },
+  "error": "Generation failed after 3 retries: Failed after 3 attempts. Last error: Too Many Requests",
+  "details": "{\"message\":\"Failed after 3 attempts. Last error: Too Many Requests\",\"statusCode\":429,\"retryable\":true}"
+ },
+ "causeChain": {
+  "input": {
+   "message": "fetch failed",
+   "cause": {
+    "message": "getaddrinfo ENOTFOUND api.example.invalid"
+   }
+  },
+  "error": "Generation failed after 3 retries: fetch failed",
+  "details": "{\"message\":\"fetch failed\"}"
+ },
+ "originalError": {
+  "input": {
+   "message": "wrapped by the retry",
+   "originalError": {
+    "message": "socket hang up",
+    "statusCode": 500
+   }
+  },
+  "error": "Generation failed after 3 retries: wrapped by the retry",
+  "details": "{\"message\":\"socket hang up\",\"statusCode\":500}"
+ },
+ "emptyMessage": {
+  "input": {
+   "message": "",
+   "statusCode": 500
+  },
+  "error": "Generation failed after 3 retries: ",
+  "details": "{\"message\":\"Generation failed\",\"statusCode\":500}"
+ },
+ "secret": {
+  "input": {
+   "message": "Unauthorized: key sk-abcdefghijklmnopqrstuvwxyz0123 rejected",
+   "statusCode": 401
+  },
+  "error": "Generation failed after 3 retries: Unauthorized: key sk-abcdefghijklmnopqrstuvwxyz0123 rejected",
+  "details": "{\"message\":\"Unauthorized: key sk-abcdefghijklmnopqrstuvwxyz0123 rejected\",\"statusCode\":401}"
+ }
+}
