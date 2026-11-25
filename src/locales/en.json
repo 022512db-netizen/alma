@@ -7,6 +7,24 @@
             "approve": "Approve",
             "deny": "Decline",
             "details": "Details"
+        },
+        "today": {
+            "tab": "Today",
+            "chat": "Chat",
+            "today": "Today",
+            "yesterday": "Yesterday",
+            "earlier": "Earlier",
+            "needsYou": "Needs you",
+            "pending": "Needs your OK",
+            "waiting": "Waiting",
+            "blocked": "Needs input",
+            "failed": "Failed",
+            "quiet": "{{count}} more with nothing to report",
+            "emptyToday": "Nothing yet today",
+            "emptyYesterday": "Nothing yesterday",
+            "emptyEarlier": "Nothing in these days",
+            "loadFailed": "Couldn't load",
+            "retry": "Retry"
         }
     },
     "timeClues": {

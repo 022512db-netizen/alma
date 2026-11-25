@@ -7,6 +7,24 @@
             "approve": "許可",
             "deny": "断る",
             "details": "詳細"
+        },
+        "today": {
+            "tab": "今日",
+            "chat": "チャット",
+            "today": "今日",
+            "yesterday": "昨日",
+            "earlier": "それ以前",
+            "needsYou": "あなたの対応待ち",
+            "pending": "許可待ち",
+            "waiting": "待機中",
+            "blocked": "入力待ち",
+            "failed": "失敗",
+            "quiet": "ほか {{count}} 件は報告なし",
+            "emptyToday": "今日はまだ何もありません",
+            "emptyYesterday": "昨日は何もありませんでした",
+            "emptyEarlier": "この数日は何もありませんでした",
+            "loadFailed": "読み込めませんでした",
+            "retry": "再試行"
         }
     },
     "timeClues": {

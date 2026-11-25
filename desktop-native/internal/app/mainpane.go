@@ -66,6 +66,10 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 			}()
 		}
 		a.cvSplitHost(c, p, func(ts *threadState) { // chatview_split.go
+			if a.tdShowing(ts.id) { // td_today.go: Today in the messages' and the composer's place
+				a.tdPage(c, p)
+				return
+			}
 			a.chat(c, p, ts)
 			a.cgRevealFade(c, ui.Column(c).Shrink(0).Padding(0, 9.1, 9.75, 9.75), cgRevInput).Children(func() { // cg_reveal.go; p1: pb-3 is 9.75 (was 9.8)
 				a.a1GenErrorBanner(c, p, ts) // a1_main.go: first in the composer column, as in Chat.tsx
@@ -131,6 +135,7 @@ func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
 		a.chatLoading(c, p, ts)
 		return
 	}
+	a.tdJumpTick(c, ts)                           // td_today.go: a Today row's message
 	msgs := a.y2VisibleMsgs(ts, ts.data.Messages) // y2_retry.go: retryingMessageId
 	generating := a.generating[ts.id]
 	a.fa7RetroListGap(c, ts) // fa7_retro.go

@@ -216,6 +216,8 @@ type App struct {
 	tk tkState // Task tool and composer gaps (tk_*.go)
 
 	mp mpState // motion parity (mp_*.go)
+
+	td tdState // Alma's conversation: Today (td_today.go)
 }
 
 // New creates the app state.

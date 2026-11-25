@@ -86,7 +86,13 @@ func (a *App) ltLoadEarlier(c *ui.Context, ts *threadState, msgs []api.Message) 
 		c.After(wait)
 		return
 	}
-	anchor := msgs[0].ID
+	a.ltFetchEarlier(ts, msgs[0].ID)
+}
+
+// ltFetchEarlier asks for the page before anchor (the first message held):
+// the top of the list reached, or a jump to a message further back
+// (td_today.go).
+func (a *App) ltFetchEarlier(ts *threadState, anchor string) {
 	id, cl := ts.id, a.client
 	ts.lt.loading = true
 	go func() {

@@ -89,6 +89,7 @@ func (a *App) d6OnEvent(ev api.Event) {
 	}
 	a.sb.pers.stale = true     // the sidebar's card: a new main thread (sidebar_personal.go)
 	a.sb.pers.pastStale = true // and the ones before it (d6_persona.go)
+	a.tdInvalidate()           // Today (td_today.go)
 	if st, ok := a.sw.pages["personal"].(*d6State); ok {
 		st.ovStale, st.runsStal = true, true
 	}

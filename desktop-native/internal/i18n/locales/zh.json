@@ -7,6 +7,24 @@
             "approve": "同意",
             "deny": "拒绝",
             "details": "详情"
+        },
+        "today": {
+            "tab": "今日",
+            "chat": "对话",
+            "today": "今天",
+            "yesterday": "昨天",
+            "earlier": "更早",
+            "needsYou": "需要你处理",
+            "pending": "待你确认",
+            "waiting": "等待中",
+            "blocked": "等你回复",
+            "failed": "失败",
+            "quiet": "还有 {{count}} 条无内容",
+            "emptyToday": "今天还没有产出",
+            "emptyYesterday": "昨天没有产出",
+            "emptyEarlier": "这几天没有产出",
+            "loadFailed": "没能加载",
+            "retry": "重试"
         }
     },
     "timeClues": {

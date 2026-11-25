@@ -43,7 +43,9 @@ type (
 // fade in over 200ms. Build it first in the strip, so it paints under.
 func (a *App) cvTitleShadow(c *ui.Context, p *theme.Palette) {
 	on := false
-	if a.current != "" {
+	if a.tdShowing(a.current) {
+		on = a.td.scroll[a.td.seg].Y > 10 // td_today.go
+	} else if a.current != "" {
 		if ts := a.states[a.current]; ts != nil && ts.data != nil && len(ts.data.Messages) > 0 {
 			on = ts.list.Offset() > 10
 		}
@@ -192,6 +194,10 @@ func (a *App) cvTitleCenter(c *ui.Context, p *theme.Palette) {
 						a.gwcRedact(tt, p.Foreground, gwcCenter)
 					})
 				}
+			}
+			if a.tdPersonal() { // td_today.go: Alma's conversation has Chat | Today there
+				a.tdSwitch(c, p)
+				return
 			}
 			a.cvMeta(c, p, t != nil && t.IsIncognito, ts)
 		})
