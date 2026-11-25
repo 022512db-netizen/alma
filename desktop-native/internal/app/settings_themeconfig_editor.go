@@ -782,6 +782,8 @@ func tcSelect(c *ui.Context, p *theme.Palette, st *selectState, value, placehold
 		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	if width > 0 {
 		trig.Width(width)
+	} else if width < 0 {
+		trig.FillWidth() // w-full (the board form's place)
 	}
 	if p.Dark {
 		bg := p.Input.Alpha(0.3)
@@ -798,7 +800,10 @@ func tcSelect(c *ui.Context, p *theme.Palette, st *selectState, value, placehold
 		fg = p.MutedForeground
 	}
 	trig.Children(func() {
-		ui.Text(c, cur).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
+		t := ui.Text(c, cur).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
+		if width < 0 {
+			t.Shrink(1).MinWidth(0)
+		}
 		ui.Icon(c, siTcChevronDown).Size(13, 13).TextColor(p.MutedForeground).Opacity(0.5)
 	})
 	if trig.Clicked() {

@@ -90,6 +90,7 @@ type bdForm struct {
 	adv                      bool // Advanced unfolded
 	busy                     bool
 	err                      string
+	placeSel                 selectState // the place Select (bd_page.go)
 }
 
 type bdState struct {

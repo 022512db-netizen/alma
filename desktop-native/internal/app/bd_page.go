@@ -538,7 +538,7 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 		}
 		g3Textarea(c.Key("bd-add-body"), p, &f.body, i18n.T("board.cardBody", "Details"), 6)
 		a.bdAdvanced(c, p, "bd-add-adv", &f.adv, func() {
-			a.bdPlaceField(c, p, "bd-add-place", &f.place, false)
+			a.bdPlaceField(c, p, "bd-add-place", f, true)
 			bdAgentChips(c, p, "bd-add-agent", &f.agent)
 		})
 		if f.err != "" {
@@ -594,19 +594,84 @@ func bdFieldLabel(c *ui.Context, p *theme.Palette, s string) {
 	g4Text(c, s, textXs, 13, 500, p.Foreground)
 }
 
-// bdPlaceField is "Workspace or folder": a herdr workspace's name, or a
-// folder; with browse, a Choose… button picks the folder.
-func (a *App) bdPlaceField(c *ui.Context, p *theme.Palette, key string, v *string, browse bool) {
+// bdPlaceField is "Workspace or folder": a Select of the herdr workspaces
+// on the board's computer, then the folders its chats run in, then (on
+// this computer) Choose folder…. A card's empty value is the board's place.
+func (a *App) bdPlaceField(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool) {
+	const pick = "\x01pick"
+	st := a.bdSt()
+	var snap herdr.Snapshot
+	if a.hds.reg != nil {
+		if s := a.hds.reg.Store(st.host); s != nil {
+			snap = s.State().Snapshot
+		}
+	}
+	items := bdPlaceItems(snap, f.place, card)
+	if st.host == herdr.LocalHostID {
+		items = append(items, tcSelItem{value: pick, label: i18n.T("board.placePick", "Choose folder…"), mt: 3.25})
+	}
+	ph := i18n.T("board.placePh", "Choose a workspace")
 	ui.Column(c.Key(key)).FillWidth().Gap(4.875).Children(func() {
 		bdFieldLabel(c, p, i18n.T("board.place", "Workspace or folder"))
-		ui.Row(c).FillWidth().Gap(6.5).AlignItems(ui.Center).Children(func() {
-			in := g3Input(c.Key("in"), p, v, i18n.T("board.placeHint", "alma or ~/code/app"))
-			in.Grow(1).MinWidth(0)
-			if browse && g4Btn(c.Key("pick"), p, g4B{v: g4Outline, icon: bdIFolder, iconSize: 12, label: i18n.T("herdr.newWorkspace.browse", "Choose…")}).Clicked() {
-				a.bdPickFolder(v)
-			}
-		})
+		v, ok := tcSelect(c.Key("sel"), p, &f.placeSel, f.place, ph, -1, items)
+		if !ok {
+			return
+		}
+		f.placeSel.open = false
+		if v == pick {
+			a.bdPickFolder(&f.place)
+			return
+		}
+		f.place = v
 	})
+}
+
+// bdPlaceItems lists the places: (for a card) the board's, the
+// workspaces by name, then the folders chats run in, busiest first.
+// A value set elsewhere (the CLI, a closed workspace) stays listed.
+func bdPlaceItems(snap herdr.Snapshot, cur string, card bool) []tcSelItem {
+	var items []tcSelItem
+	if card {
+		items = append(items, tcSelItem{value: "", label: i18n.T("board.placeBoard", "Same as the board")})
+	}
+	seen := map[string]bool{}
+	var ws []tcSelItem
+	for _, w := range snap.Workspaces {
+		if w.Label == "" || seen[w.Label] {
+			continue
+		}
+		seen[w.Label] = true
+		ws = append(ws, tcSelItem{value: w.Label, label: w.Label})
+	}
+	var dirs []tcSelItem
+	for _, d := range hdsRecentFolders(snap) {
+		seen[d] = true
+		dirs = append(dirs, tcSelItem{value: d, label: herdr.ShortCwd(d)})
+	}
+	if cur = strings.TrimSpace(cur); cur != "" && !seen[cur] {
+		if w, d := bdPlace(cur); w != "" {
+			ws = append([]tcSelItem{{value: w, label: w}}, ws...)
+		} else {
+			dirs = append([]tcSelItem{{value: d, label: herdr.ShortCwd(d)}}, dirs...)
+		}
+	}
+	if len(ws) > 0 {
+		items = append(items, tcSelItem{header: true, label: i18n.T("board.placeWorkspaces", "Workspaces"), mt: bdHeadGap(items)})
+		items = append(items, ws...)
+	}
+	if len(dirs) > 0 {
+		items = append(items, tcSelItem{header: true, label: i18n.T("board.placeFolders", "Folders"), mt: bdHeadGap(items)})
+		items = append(items, dirs...)
+	}
+	return items
+}
+
+// bdHeadGap is a group label's top margin: none at the top of the list.
+func bdHeadGap(items []tcSelItem) float32 {
+	if len(items) == 0 {
+		return 0
+	}
+	return 3.25
 }
 
 // bdPickFolder opens the native folder picker for v.

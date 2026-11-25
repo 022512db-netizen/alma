@@ -183,7 +183,7 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 					save()
 				}
 			})
-			a.bdPlaceField(c, p, "bd-place", &f.place, true)
+			a.bdPlaceField(c, p, "bd-place", f, false)
 			a.bdAdvanced(c, p, "bd-adv", &f.adv, func() {
 				bdAgentChips(c, p, "bd-agent", &f.agent)
 				was := 0
@@ -432,7 +432,7 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 				}
 			}
 			a.bdAdvanced(c, p, "bd-det-adv", &f.adv, func() {
-				a.bdPlaceField(c, p, "bd-det-place", &f.place, false)
+				a.bdPlaceField(c, p, "bd-det-place", f, true)
 				bdAgentChips(c, p, "bd-det-agent", &f.agent)
 			})
 		})

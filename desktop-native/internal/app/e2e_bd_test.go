@@ -361,10 +361,40 @@ func bdE2E(t *testing.T, dark bool) {
 	typeIn("Alma 0.5")
 	e.idle(300 * time.Millisecond)
 	shot(t, tt, name("2-new-board"))
+	// The place is a Select of the computer's workspaces and folders.
+	ws := a.hdsSelected().State.Snapshot.Workspaces[0].Label
+	click("Choose a workspace")
+	if !a.bdSt().form.placeSel.open {
+		t.Fatal("the place Select did not open")
+	}
+	if !tt.HasText("Choose folder…") {
+		t.Fatal("no Choose folder… in the place Select")
+	}
+	away()
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, name("2b-place"))
+	var item *ui.Rect
+	trig, _ := tt.Find("Choose a workspace")
+	for _, r := range tt.FindAll(ws) {
+		if r.Y > trig.Y && r.X >= trig.X-1 { // the list under the trigger, not the sidebar's
+			item = &r
+			break
+		}
+	}
+	if item == nil {
+		t.Fatalf("workspace %q not listed in the place Select", ws)
+	}
+	tt.ClickAt(item.X+item.W/2, item.Y+item.H/2)
+	e.idle(350 * time.Millisecond)
+	if got := a.bdSt().form.place; got != ws {
+		t.Fatalf("place = %q, want %q", got, ws)
+	}
 	click("Create board")
 	fetched("board created", func() bool { return len(a.bdSt().boards) == 1 && a.bdSt().boardID != "" && a.bdSt().cardsFor == a.bdSt().boardID })
 	if b := fb.board("Alma 0.5"); b == nil {
 		t.Fatal("the server has no board Alma 0.5")
+	} else if b.Workspace != ws {
+		t.Fatalf("board workspace = %q, want %q", b.Workspace, ws)
 	}
 
 	// Cards: Enter adds and keeps the composer open for the next.
