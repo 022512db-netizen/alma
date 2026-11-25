@@ -166,6 +166,26 @@ struct PersonalHomeView: View {
             default: break
             }
         }
+        // ALMA_DEV_PERSONAL_FILL=N: N made-up exchanges in the conversation,
+        // with no pairing, to look the header over with rows scrolling under it.
+        .task(id: threadId) {
+            guard let n = Int(ProcessInfo.processInfo.environment["ALMA_DEV_PERSONAL_FILL"] ?? "") else { return }
+            guard let threadId else { return threadId = PersonalThread.draftId(for: app.pairing?.id) }
+            let rows: [JSONValue] = (0..<n).flatMap { i -> [JSONValue] in
+                let at = Date().addingTimeInterval(-Double(n - i) * 300)
+                let iso = JSONValue.string(ISO8601DateFormatter().string(from: at))
+                return [
+                    ["id": .string("pu\(i)"), "threadId": .string(threadId), "createdAt": iso, "message": ["role": "user", "parts": [
+                        ["type": "text", "text": .string(i % 2 == 0 ? "Can you check why the build is slow today?" : "Move my 3pm call to tomorrow morning")],
+                    ]]],
+                    ["id": .string("pa\(i)"), "threadId": .string(threadId), "createdAt": iso, "message": ["role": "assistant", "parts": [
+                        ["type": "text", "text": .string(String(repeating: "Done. The cache was cold after the toolchain update, so the first build compiled everything again; the next one takes a minute. ", count: 1 + i % 3))],
+                    ]]],
+                ]
+            }
+            PersonalThread.model(app, threadId).devSeed(thread: ChatThread(["id": .string(threadId), "title": "Alma"])!,
+                                                        messages: rows.compactMap(ChatMessage.init), generating: false)
+        }
         #endif
     }
 
@@ -278,8 +298,12 @@ struct PersonalHomeView: View {
     /// portrait, so the header (and the blur under it) leaves the rows room.
     static let badge: CGFloat = 72
 
+    /// One compact block: the side buttons on her face's centre line, the
+    /// switch pinned to the bottom of her disc rather than hanging a gap
+    /// under it, so the header is her face plus the switch and nothing
+    /// else (106pt, from 124).
     private var header: some View {
-        ZStack(alignment: .top) {
+        ZStack(alignment: Alignment(horizontal: .center, vertical: .personalFace)) {
             HStack(spacing: 8) {
                 if let onSearch {
                     SearchButton(action: onSearch)
@@ -309,9 +333,10 @@ struct PersonalHomeView: View {
                 }
             }
             // Level with her face.
-            .padding(.top, (Self.badge - 44) / 2)
-            // She is the top of the page; the switch hangs under her.
-            VStack(spacing: 8) {
+            .alignmentGuide(.personalFace) { $0[VerticalAlignment.center] }
+            // She is the top of the page; the switch sits on the bottom of
+            // her disc (over its last few points, clear of her face).
+            VStack(spacing: -Self.switchTuck) {
                 let model = threadId.map { PersonalThread.model(app, $0) }
                 MascotBadge(model: model, size: Self.badge)
                     .overlay(alignment: .topLeading) {
@@ -320,13 +345,27 @@ struct PersonalHomeView: View {
                             .frame(width: 0, height: 0, alignment: .bottomLeading)
                             .offset(x: Self.badge * 0.8, y: Self.badge * 0.2)
                     }
+                    .alignmentGuide(.personalFace) { $0[VerticalAlignment.center] }
                 if !rail { PersonalTabSwitch(tab: $tab) }
             }
         }
         .padding(.horizontal, Theme.Spacing.gutter)
         .padding(.top, 2)
-        .padding(.bottom, 4)
+        .padding(.bottom, 2)
     }
+}
+
+/// How far the switch overlaps the bottom of her disc.
+private extension PersonalHomeView {
+    static let switchTuck: CGFloat = 4
+}
+
+private extension VerticalAlignment {
+    /// The header's centre line: her face's centre, which the side buttons share.
+    enum PersonalFace: AlignmentID {
+        static func defaultValue(in d: ViewDimensions) -> CGFloat { d[VerticalAlignment.center] }
+    }
+    static let personalFace = VerticalAlignment(PersonalFace.self)
 }
 
 /// Chat | Routines: one frosted capsule, the current page a raised chip.
@@ -339,7 +378,7 @@ private struct PersonalTabSwitch: View {
             item(.chat, "Chat")
             item(.routines, "Routines")
         }
-        .padding(3)
+        .padding(2)
         .personalGlass(Capsule())
     }
 
@@ -353,7 +392,7 @@ private struct PersonalTabSwitch: View {
                 .font(.system(size: 14, weight: tab == t ? .semibold : .medium))
                 .foregroundStyle(tab == t ? Theme.Personal.ink : Theme.Personal.muted)
                 .padding(.horizontal, 14)
-                .frame(height: 32)
+                .frame(height: 30)
                 .background {
                     if tab == t {
                         Capsule().fill(Theme.Personal.chip)

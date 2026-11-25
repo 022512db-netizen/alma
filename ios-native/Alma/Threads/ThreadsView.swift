@@ -726,6 +726,8 @@ struct ThreadsView: View {
             #if DEBUG
             // Headless screenshot runs: open a thread straight away.
             if path.isEmpty, let id = ProcessInfo.processInfo.environment["ALMA_DEV_OPEN_THREAD"], !id.isEmpty { app.requestedThreadId = id }
+            // ALMA_DEV_PERSONAL_FILL: Alma's conversation on show, beside the list too.
+            if ProcessInfo.processInfo.environment["ALMA_DEV_PERSONAL_FILL"] != nil { openPersonal() }
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "settings" || ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "addmac" { showSettings = true }
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "projectorder" { reordering = true }
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "newproject" { creatingProject = true }

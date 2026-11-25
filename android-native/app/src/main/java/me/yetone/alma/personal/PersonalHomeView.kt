@@ -104,8 +104,11 @@ object PersonalThread {
  */
 val PersonalBadgeSize = 72.dp
 
-/** Header: 2 top + the 72dp face + 8 + the 38dp Chat | Routines switch + 4 bottom. */
-val PersonalHeaderHeight = 124.dp
+/** Header: 2 top + the 72dp face, less the 4dp tuck + the 34dp Chat | Routines switch + 2 bottom. */
+val PersonalHeaderHeight = 106.dp
+
+/** How far the Chat | Routines switch overlaps the bottom of her disc. */
+private val PersonalSwitchTuck = 4.dp
 
 /**
  * [onSearch] is null beside the list (a tablet, a book-open foldable): the
@@ -319,7 +322,7 @@ private fun Starting(failed: String?, retry: () -> Unit) {
 }
 
 @Composable
-private fun PersonalHeader(
+internal fun PersonalHeader(
     app: AppModel,
     tab: PersonalTab,
     threadId: String?,
@@ -332,7 +335,7 @@ private fun PersonalHeader(
 ) {
     Box(
         Modifier.fillMaxWidth().height(PersonalHeaderHeight)
-            .padding(horizontal = Theme.Spacing.gutter).padding(top = 2.dp, bottom = 4.dp),
+            .padding(horizontal = Theme.Spacing.gutter).padding(top = 2.dp, bottom = 2.dp),
     ) {
         // Level with her face.
         Row(Modifier.fillMaxWidth().padding(top = (PersonalBadgeSize - 44.dp) / 2), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -348,11 +351,13 @@ private fun PersonalHeader(
             PersonalRunsButton(app, runs, onRuns)
             GlassCircleButton("person", "About you", action = onMemory)
         }
-        // She is the top of the page; the switch hangs under her.
+        // She is the top of the page; the switch sits on the bottom of her
+        // disc (over its last few points, clear of her face), so the header
+        // is her face plus the switch and nothing else (106dp, from 124).
         Column(
             Modifier.align(Alignment.TopCenter),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(-PersonalSwitchTuck),
         ) {
             val model = threadId?.let { PersonalThread.model(app, it) }
             Box {
@@ -389,11 +394,11 @@ private fun PersonalTabSwitch(tab: PersonalTab, setTab: (PersonalTab) -> Unit) {
     val b = bounds[tab]
     val x by animateFloatAsState(b?.first ?: 0f, Motion.snappy(), label = "tab-chip-x")
     val w by animateFloatAsState(b?.second ?: 0f, Motion.snappy(), label = "tab-chip-w")
-    Box(Modifier.personalGlass(CircleShape).padding(3.dp)) {
+    Box(Modifier.personalGlass(CircleShape).padding(2.dp)) {
         if (b != null) {
             Box(
                 Modifier.offset { IntOffset(x.roundToInt(), 0) }
-                    .width(with(density) { w.toDp() }).height(32.dp)
+                    .width(with(density) { w.toDp() }).height(30.dp)
                     .personalChip(CircleShape),
             )
         }
@@ -401,7 +406,7 @@ private fun PersonalTabSwitch(tab: PersonalTab, setTab: (PersonalTab) -> Unit) {
             for ((t, title) in listOf(PersonalTab.Chat to "Chat", PersonalTab.Routines to "Routines")) {
                 val on = tab == t
                 Box(
-                    Modifier.height(32.dp)
+                    Modifier.height(30.dp)
                         .onPlaced { c -> bounds[t] = c.positionInParent().x to c.size.width.toFloat() }
                         .clip(CircleShape)
                         .pressable(scale = 1f, dim = 1f) {
