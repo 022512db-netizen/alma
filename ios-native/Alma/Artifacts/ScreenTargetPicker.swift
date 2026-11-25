@@ -21,6 +21,7 @@ struct ScreenTargetButton: View {
     var body: some View {
         Button {
             Haptics.selection()
+            Log.view.info("screen: Control pressed (\(floating ? "full screen" : "page"))")
             action()
         } label: {
             HStack(spacing: 6) {
@@ -107,8 +108,14 @@ struct ScreenTargetPicker: View {
         // The picker holds the session too: on iPad the view under the sheet
         // can disappear while it is up, and the socket must stay open for
         // the window list and for the choice.
-        .onAppear { live.retain(); live.requestWindows() }
-        .onDisappear { live.release() }
+        .onAppear {
+            Log.view.info("screen: Control picker shown")
+            live.retain(); live.requestWindows()
+        }
+        .onDisappear {
+            Log.view.info("screen: Control picker gone")
+            live.release()
+        }
     }
 
     private func section<Content: View>(_ title: LocalizedStringKey, busy: Bool = false,

@@ -12,20 +12,28 @@ final class ScreenControlFingerUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
     override func tearDown() { XCUIDevice.shared.orientation = .portrait }
 
-    private func launch() -> XCUIApplication {
+    /// paged: the Computer page comes up as the chats list shows it (a
+    /// sheet), and full screen is opened by its button, as on a phone; not
+    /// the page at the root with full screen opened by a flag.
+    private func launch(paged: Bool = false, churn: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment = [
             "ALMA_DEV_SCREEN_MOUSE": "touch", "ALMA_DEV_NO_SAFE_MODE": "1",
-            "ALMA_DEV_SCREEN_FULL": "1", "ALMA_DEV_SCREEN_WINDOWS": "window",
-            "ALMA_DEV_SCREEN_VIDEO": "live",
+            "ALMA_DEV_SCREEN_WINDOWS": "window", "ALMA_DEV_SCREEN_VIDEO": "live",
         ]
+        if paged {
+            app.launchEnvironment["ALMA_DEV_SCREEN_PAGED"] = "1"
+        } else {
+            app.launchEnvironment["ALMA_DEV_SCREEN_FULL"] = "1"
+        }
+        if churn { app.launchEnvironment["ALMA_DEV_SCREEN_CHURN"] = "1" }
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                                 "-screen.touchHintSeen", "YES", "-screen.mouseHintSeen", "YES"]
         app.launch()
         XCTAssertTrue(app.otherElements["screen.stage"].firstMatch.waitForExistence(timeout: 30), "no stage")
         sleep(2)
         let full = app.buttons["Full screen"].firstMatch
-        if !app.buttons["Turn sideways"].firstMatch.exists, full.exists { full.tap(); sleep(2) }
+        if !app.buttons["Turn sideways"].firstMatch.exists, full.exists { finger(app, "Full screen", "opening full screen"); sleep(1) }
         XCTAssertTrue(app.buttons["Turn sideways"].firstMatch.waitForExistence(timeout: 10), "not full screen")
         return app
     }
@@ -79,5 +87,36 @@ final class ScreenControlFingerUITests: XCTestCase {
         XCTAssertGreaterThan(f.width, f.height, "Turn sideways did not answer a finger")
         controlOpens(app, "sideways")
         finger(app, "Turn upright", "turning upright by finger")
+    }
+
+    /// As a phone gets there: the chats list's Computer sheet, its Full
+    /// screen button, then Control upright and sideways (Discord: jym, on
+    /// 202611251644: "全屏的时候「控制」还是打不开").
+    func testControlByFingerPagedUpright() {
+        let app = launch(paged: true)
+        controlOpens(app, "paged upright")
+    }
+
+    func testControlByFingerPagedSideways() {
+        let app = launch(paged: true)
+        finger(app, "Turn sideways", "turning sideways by finger (paged)")
+        let f = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(f.width, f.height, "Turn sideways did not answer a finger (paged)")
+        controlOpens(app, "paged sideways")
+    }
+
+    /// The view under the page redraws all the time, as an agent's pane
+    /// does while its agent writes (where the Computer page is opened from).
+    func testControlByFingerPagedChurnUpright() {
+        let app = launch(paged: true, churn: true)
+        controlOpens(app, "paged, churning, upright")
+    }
+
+    func testControlByFingerPagedChurnSideways() {
+        let app = launch(paged: true, churn: true)
+        finger(app, "Turn sideways", "turning sideways by finger (paged, churning)")
+        let f = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(f.width, f.height, "Turn sideways did not answer a finger (paged, churning)")
+        controlOpens(app, "paged, churning, sideways")
     }
 }

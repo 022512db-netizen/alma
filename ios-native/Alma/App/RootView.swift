@@ -140,12 +140,16 @@ private struct DevComputerSurface: View {
     @State private var live: ScreenLiveModel?
     @State private var paged: ScreenLiveModel?
     @State private var narrowed = false
+    /// ALMA_DEV_SCREEN_CHURN=1: the view under the page redraws ten times a
+    /// second, as an agent's pane does while its agent writes.
+    @State private var churn = 0
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         ZStack {
             Theme.Surface.background.ignoresSafeArea()
             if let live, !DevFlags.screenPaged { ComputerSheet(live: live) {} }
+            Text(verbatim: "\(churn)").opacity(0.01)
         }
         // ALMA_DEV_SCREEN_PAGED=1: presented as the chats list presents it.
         .pageSheet(item: $paged) { (m: ScreenLiveModel) in
@@ -158,6 +162,14 @@ private struct DevComputerSurface: View {
         .onAppear {
             if live == nil { live = ScreenLiveModel(app: app) }
             if DevFlags.screenPaged { paged = live }
+            if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_CHURN"] == "1" {
+                Task { @MainActor in
+                    while true {
+                        try? await Task.sleep(for: .milliseconds(100))
+                        churn += 1
+                    }
+                }
+            }
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_PAGED"] == "narrow" {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(2500))

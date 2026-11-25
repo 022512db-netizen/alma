@@ -182,6 +182,11 @@ struct ScreenFullView: View {
         .sheet(isPresented: $pickingTarget) {
             ScreenTargetPicker(live: live)
         }
+        // Control by a thumb has worked in every simulator run and still not
+        // on a phone (Discord: jym): the connection log says how far it got.
+        .onChange(of: pickingTarget) { _, on in
+            Log.view.info("screen page: Control \(on ? "asked to open" : "closed") (sideways \(OrientationLock.isSideways))")
+        }
         .statusBarHidden(landscape)
         .preferredColorScheme(.dark)
         .onAppear {
