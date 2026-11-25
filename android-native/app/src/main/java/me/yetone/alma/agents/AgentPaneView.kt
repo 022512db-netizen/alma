@@ -901,6 +901,7 @@ private fun AgentTranscript(
 
     val groups = remember(model.items) { AgentChatGroup.grouping(model.items) }
     val ends = remember(model.items, working) { AgentTurnEnd.ends(model.items, working) }
+    val held = remember(model.items, working) { AgentChatGroup.held(model.items, working) }
     val lastIndex = maxOf(0, groups.size + model.sending.size - 1 + (if (model.hasOlder) 1 else 0))
 
     /** Pins the end, then again without animation while rows that just
@@ -1200,7 +1201,7 @@ private fun AgentTranscript(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     CompositionLocalProvider(LocalTextMarker provides marker) {
-                        Box(Modifier.rowFlash(flashedRow != null && group.items.any { it.id == flashedRow })) { AgentChatGroupView(group) }
+                        Box(Modifier.rowFlash(flashedRow != null && group.items.any { it.id == flashedRow })) { AgentChatGroupView(group, held = group.isSteps && group.id in held) }
                     }
                     ends[group.id]?.let { AgentTurnFooter(it) }
                     RestartLine(restart, group)

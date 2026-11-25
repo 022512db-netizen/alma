@@ -941,7 +941,9 @@ private struct AgentChatView: View {
 
     private var transcript: some View {
         let split = min(model.olderCount, model.items.count)
-        let ends = AgentTurnEnd.ends(Array(model.items), working: showsWorking || pane.agentStatus == .blocked)
+        let working = showsWorking || pane.agentStatus == .blocked
+        let ends = AgentTurnEnd.ends(Array(model.items), working: working)
+        let held = AgentChatGroup.held(Array(model.items), working: working)
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -954,7 +956,7 @@ private struct AgentChatView: View {
                             .padding(.vertical, 6)
                         }
                         ForEach(AgentChatGroup.grouping(model.items[..<split])) { group in
-                            row(group)
+                            row(group, held: held)
                             if let end = ends[group.id] { AgentTurnFooter(end: end) }
                             restartLine(after: group)
                         }
@@ -962,7 +964,7 @@ private struct AgentChatView: View {
                     // Tool calls and thinking between two messages fold into one line.
                     VStack(alignment: .leading, spacing: 14) {
                         ForEach(AgentChatGroup.grouping(model.items[split...])) { group in
-                            row(group)
+                            row(group, held: held)
                             if let end = ends[group.id] { AgentTurnFooter(end: end) }
                             restartLine(after: group)
                         }
@@ -1100,8 +1102,8 @@ private struct AgentChatView: View {
         }
     }
 
-    private func row(_ group: AgentChatGroup) -> some View {
-        AgentChatGroupView(group: group)
+    private func row(_ group: AgentChatGroup, held: Set<String>) -> some View {
+        AgentChatGroupView(group: group, held: group.isSteps && held.contains(group.id))
             .environment(\.citeMark, markedRow == group.id ? citeMark : nil)
             .environment(\.agentFindMark, findMark(group.id))
             .background { ReplyFlash(on: flashedRow == group.id).padding(.horizontal, -10) }

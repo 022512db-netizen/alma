@@ -91,11 +91,30 @@ class AgentChatGroup(val items: List<HerdrChatItem>, val run: Int = 1) {
             val runs = CommandRuns.of(out.flatten())
             return out.map { AgentChatGroup(it, runs[it[0].id] ?: 1) }
         }
+
+        /** The steps groups (by id) of the turn still going: they keep their
+         *  latest steps in view until the turn ends, not just while a call
+         *  runs. Folding as each call finished and unfolding as the next one
+         *  started grew and shrank the end of the chat every few seconds —
+         *  with Codex, whose every call sits between two messages, the whole
+         *  conversation bounced up and down while it worked. */
+        fun held(items: List<HerdrChatItem>, working: Boolean): Set<String> {
+            if (!working) return emptySet()
+            val start = items.indexOfLast { it.kind == HerdrChatItem.Kind.User && !it.queued }
+            val out = HashSet<String>()
+            var prevStep = false
+            for (i in (start + 1) until items.size) {
+                val step = items[i].isStep
+                if (step && !prevStep) out.add(items[i].id)
+                prevStep = step
+            }
+            return out
+        }
     }
 }
 
 @Composable
-fun AgentChatGroupView(group: AgentChatGroup) {
+fun AgentChatGroupView(group: AgentChatGroup, held: Boolean = false) {
     if (!group.isSteps) {
         AgentChatItemView(group.items[0], group.run)
         return
@@ -103,11 +122,11 @@ fun AgentChatGroupView(group: AgentChatGroup) {
     // What its calls sent with `alma send` shows under the group, folded or not.
     val sent = remember(group.items) { group.items.flatMap { HerdrSent.files(it.tool) }.distinct() }
     if (sent.isEmpty()) {
-        AgentStepsGroup(group.items)
+        AgentStepsGroup(group.items, held)
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        AgentStepsGroup(group.items)
+        AgentStepsGroup(group.items, held)
         AgentSentFiles(sent)
     }
 }
@@ -123,7 +142,7 @@ private fun Chevron(open: Boolean, tint: Color) {
  *  commands, edited 2 files"); open, it shows each call as before. The
  *  desktop's StepsGroup. */
 @Composable
-private fun AgentStepsGroup(items: List<HerdrChatItem>) {
+private fun AgentStepsGroup(items: List<HerdrChatItem>, held: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     val tools = items.mapNotNull { it.tool }
     if (tools.isEmpty()) {
@@ -135,8 +154,8 @@ private fun AgentStepsGroup(items: List<HerdrChatItem>) {
     val running = tools.firstOrNull { !it.done }
     val images = tools.flatMap { it.resultImages }
     // Live: the steps stay in view while they run, the last few under the
-    // count so far, and fold to the line once done.
-    val live = running != null
+    // count so far, and fold to the line once the turn is done.
+    val live = running != null || held
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             Modifier.clickable(remember { MutableInteractionSource() }, null) { open = !open },

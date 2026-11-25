@@ -37,14 +37,33 @@ struct AgentChatGroup: Identifiable {
         }
         return out
     }
+
+    /// The steps groups (by id) of the turn still going: they keep their
+    /// latest steps in view until the turn ends, not just while a call runs.
+    /// Folding as each call finished and unfolding as the next one started
+    /// grew and shrank the end of the chat every few seconds — with Codex,
+    /// whose every call sits between two messages, the whole conversation
+    /// bounced up and down while it worked.
+    static func held(_ items: [HerdrChatItem], working: Bool) -> Set<String> {
+        guard working else { return [] }
+        let start = items.lastIndex { $0.kind == .user && !$0.queued } ?? -1
+        var out: Set<String> = []
+        var prevStep = false
+        for item in items[(start + 1)...] {
+            if item.isStep, !prevStep { out.insert(item.id) }
+            prevStep = item.isStep
+        }
+        return out
+    }
 }
 
 struct AgentChatGroupView: View {
     let group: AgentChatGroup
+    var held = false
 
     var body: some View {
         if group.isSteps {
-            AgentStepsGroup(items: group.items)
+            AgentStepsGroup(items: group.items, held: held)
         } else {
             AgentChatItemView(item: group.items[0])
         }
@@ -56,6 +75,7 @@ struct AgentChatGroupView: View {
 /// desktop's StepsGroup.
 private struct AgentStepsGroup: View {
     let items: [HerdrChatItem]
+    var held = false
     @State private var open = false
 
     private var tools: [HerdrToolCall] { items.compactMap(\.tool) }
@@ -70,8 +90,9 @@ private struct AgentStepsGroup: View {
             let running = tools.first { !$0.done }
             let images = tools.flatMap(\.resultImages)
             // Live: the steps stay in view while they run, the last few
-            // under the count so far, and fold to the line once done.
-            let live = running != nil
+            // under the count so far, and fold to the line once the turn
+            // is done.
+            let live = running != nil || held
             VStack(alignment: .leading, spacing: 8) {
                 Button {
                     withAnimation(Motion.snappy) { open.toggle() }
