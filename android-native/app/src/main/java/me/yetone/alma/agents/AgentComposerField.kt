@@ -28,6 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -61,6 +62,10 @@ fun AgentComposerField(
      *  `onControl`, not into the field. */
     ctrlArmed: Boolean = false,
     onControl: (String) -> Unit = {},
+    /** Esc on a hardware keyboard; true when it was used. */
+    onEscape: (() -> Boolean)? = null,
+    /** The cursor left the field (a tap outside put the keyboard away). */
+    onFocusLost: (() -> Unit)? = null,
     onPasteImages: (List<Bitmap>) -> Unit,
 ) {
     val context = LocalContext.current
@@ -69,6 +74,9 @@ fun AgentComposerField(
     val currentOnChange by rememberUpdatedState(onTextChange)
     val currentOnPaste by rememberUpdatedState(onPasteImages)
     val currentOnReturn by rememberUpdatedState(onReturn)
+    val currentOnEscape by rememberUpdatedState(onEscape)
+    val currentOnFocusLost by rememberUpdatedState(onFocusLost)
+    var hadFocus by remember { mutableStateOf(false) }
     var lastFocusRequest by remember { mutableIntStateOf(focusRequest) }
     val currentCtrlArmed by rememberUpdatedState(ctrlArmed)
     val currentOnControl by rememberUpdatedState(onControl)
@@ -126,7 +134,16 @@ fun AgentComposerField(
         state = state,
         inputTransformation = ctrlChord,
         modifier = modifier.fillMaxWidth().focusRequester(focus).contentReceiver(receiver)
+            .onFocusChanged {
+                if (hadFocus && !it.isFocused) currentOnFocusLost?.invoke()
+                hadFocus = it.isFocused
+            }
             .onPreviewKeyEvent { e ->
+                if (e.key == Key.Escape) {
+                    val escape = currentOnEscape ?: return@onPreviewKeyEvent false
+                    // Both halves of the press go to whoever took the Down.
+                    return@onPreviewKeyEvent if (e.type == KeyEventType.KeyDown) escape() else false
+                }
                 val send = currentOnReturn
                 if (send == null || (e.key != Key.Enter && e.key != Key.NumPadEnter) || e.isShiftPressed) return@onPreviewKeyEvent false
                 // The on-screen keyboard's Return (often sent as an Enter key

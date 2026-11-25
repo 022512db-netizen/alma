@@ -9,6 +9,7 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -1835,6 +1836,7 @@ private fun AgentPromptBanner(
 private val sendScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main.immediate)
 
 /** Text and photos for the agent. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AgentComposer(
     agents: AgentsModel,
@@ -1868,6 +1870,18 @@ private fun AgentComposer(
     var draftFocus by remember { mutableIntStateOf(0) }
     /** The agent's slash commands, read once "/" is typed. */
     var commands by remember(pane.id) { mutableStateOf<List<AgentCommand>?>(null) }
+    // The reader closed the list (Esc, a tap outside, Back): it stays
+    // closed until the "/" is deleted and typed again. As on iOS.
+    var slashClosed by remember { mutableStateOf(false) }
+    LaunchedEffect(text) { if (slashClosed && AgentCommand.slashQuery(text) == null) slashClosed = false }
+    val slash = if (slashClosed) null else AgentCommand.slashQuery(text)
+    val imeUp = WindowInsets.isImeVisible
+    var imeWasUp by remember { mutableStateOf(imeUp) }
+    LaunchedEffect(imeUp) {
+        if (imeWasUp && !imeUp && slash != null) slashClosed = true
+        imeWasUp = imeUp
+    }
+    BackHandler(enabled = slash != null) { slashClosed = true }
     // What was typed and attached here before, back as it was left.
     LaunchedEffect(pane.id) {
         val draft = AgentComposerDrafts.load(agents.pairingId, pane.id)
@@ -2123,7 +2137,6 @@ private fun AgentComposer(
             if (suggestion != null) last = suggestion
             SuggestionChip(last, sending, onEdit = { text = last; draftFocus += 1 }, onSend = { send(last) })
         }
-        val slash = AgentCommand.slashQuery(text)
         AnimatedVisibility(slash != null, enter = floatUpEnter(), exit = floatUpExit()) {
             var last by remember { mutableStateOf("") }
             if (slash != null) last = slash
@@ -2282,6 +2295,13 @@ private fun AgentComposer(
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 focusRequest = focusRequest + draftFocus,
                 onReturn = { if (canSend) submit() },
+                onEscape = {
+                    if (slash != null) {
+                        slashClosed = true
+                        true
+                    } else false
+                },
+                onFocusLost = { if (slash != null) slashClosed = true },
             ) { images ->
                 for (image in images.take(6)) scope.launch { attach(image) }
             }

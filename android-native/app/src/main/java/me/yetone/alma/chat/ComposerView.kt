@@ -21,6 +21,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.webkit.MimeTypeMap
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -60,6 +61,9 @@ import androidx.compose.ui.text.font.FontWeight
 import me.yetone.alma.personal.personalGlass
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -194,6 +198,7 @@ private object KeptAttachments {
 
 private enum class HoldPhase { Recording, Sending }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ComposerView(model: ThreadModel) {
     val app: AppModel = LocalApp.current ?: return
@@ -224,6 +229,9 @@ fun ComposerView(model: ThreadModel) {
     // Start offset of an `@` run the reader closed or completed: it stays
     // closed until a new `@` begins.
     var dismissedAtStart by remember { mutableStateOf<Int?>(null) }
+    // Start offset of the `/` whose list the reader closed (Esc, a tap
+    // outside, Back): it stays closed until a fresh `/` (ComposerTrigger.open).
+    var dismissedSlashStart by remember { mutableStateOf<Int?>(null) }
     var tokens by remember { mutableStateOf<List<ComposerReferenceToken>>(emptyList()) }
     var skills by remember { mutableStateOf<List<SkillInfo>?>(null) }
     var prompts by remember { mutableStateOf<List<PromptInfo>?>(null) }
@@ -739,7 +747,9 @@ fun ComposerView(model: ThreadModel) {
             return
         }
         tokens = ComposerReferences.prune(tokens, new)
-        var next = ComposerTrigger.detect(new)
+        val (opened, closedSlash) = ComposerTrigger.open(new, dismissedSlashStart)
+        dismissedSlashStart = closedSlash
+        var next = opened
         if (next is ComposerTrigger.At && next.start == dismissedAtStart) next = null
         // An `@` run that begins with a picked reference's label is that
         // reference (plus whatever follows it), not a new search — so text
@@ -762,6 +772,19 @@ fun ComposerView(model: ThreadModel) {
                 if (results.isNotEmpty()) results = emptyList()
             }
         }
+    }
+
+    // Esc, a tap outside or Back: the open list goes, and stays gone while
+    // the same `/` or `@` is typed after.
+    fun closeTrigger() {
+        when (val t = trigger) {
+            is ComposerTrigger.Slash -> dismissedSlashStart = t.start
+            is ComposerTrigger.At -> dismissedAtStart = t.start
+            null -> return
+        }
+        trigger = null
+        searchTask?.cancel()
+        searching = false
     }
 
     // Replace the run the trigger covers (from its `/` or `@` to the end).
@@ -860,6 +883,17 @@ fun ComposerView(model: ThreadModel) {
     }
 
     // MARK: effects
+
+    // The keyboard put away (Back, its own hide key) takes the `/` or `@`
+    // list with it, as on iOS; Back with the keyboard already down closes
+    // the list before it leaves the page.
+    val imeUp = WindowInsets.isImeVisible
+    var imeWasUp by remember { mutableStateOf(imeUp) }
+    LaunchedEffect(imeUp) {
+        if (imeWasUp && !imeUp) closeTrigger()
+        imeWasUp = imeUp
+    }
+    BackHandler(enabled = trigger != null) { closeTrigger() }
 
     var lastSeenText by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(text) {
@@ -1101,7 +1135,12 @@ fun ComposerView(model: ThreadModel) {
                             text = new
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().alpha(if (hold == null) 1f else 0f).focusRequester(focusRequester).onFocusChanged { focused = it.isFocused }
+                    modifier = Modifier.fillMaxWidth().alpha(if (hold == null) 1f else 0f).focusRequester(focusRequester).onFocusChanged {
+                        // A tap in the conversation clears the focus; the
+                        // `/` or `@` list goes with it.
+                        if (focused && !it.isFocused) closeTrigger()
+                        focused = it.isFocused
+                    }
                         // Return on a hardware keyboard sends, as on a Mac;
                         // Shift-Return breaks the line (f1763f84). The on-screen
                         // keyboard's Return breaks the line too: many input
@@ -1109,6 +1148,10 @@ fun ComposerView(model: ThreadModel) {
                         // physical keyboard's Enter is taken here.
                         .onPreviewKeyEvent { e ->
                             val k = e.key
+                            if (k == Key.Escape && trigger != null) {
+                                if (e.type == KeyEventType.KeyDown) closeTrigger()
+                                return@onPreviewKeyEvent true
+                            }
                             if (k == Key.Escape && model.replying != null && model.editing == null) {
                                 if (e.type == KeyEventType.KeyDown) cancelReply()
                                 return@onPreviewKeyEvent true

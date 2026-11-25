@@ -88,6 +88,22 @@ sealed class ComposerTrigger {
             if (run.contains("  ")) return null
             return At(run, atIndex)
         }
+
+        /**
+         * The trigger to show for `text`, given the `/` the reader closed (Esc,
+         * a tap outside, Back), and what to remember as closed from now on. A
+         * closed `/` stays closed while it begins the word being typed; it
+         * opens again only for a fresh `/` — the old one deleted, or a new
+         * word. Read from the text alone, the list came back on the next
+         * letter and went away only once the `/` was deleted (Discord:
+         * flyingcrp). As on iOS.
+         */
+        fun open(text: String, closedSlash: Int?): Pair<ComposerTrigger?, Int?> {
+            val found = detect(text)
+            if (found !is Slash) return found to null
+            if (found.start == closedSlash) return null to closedSlash
+            return found to null
+        }
     }
 }
 
