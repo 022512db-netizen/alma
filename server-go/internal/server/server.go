@@ -1220,7 +1220,9 @@ func New(cfg Config) *Server {
 	copilotSvc.Register(r)
 	channels.Register(r, s.DB)
 	(&chatsend.Service{DB: s.DB, Send: s.Bridge.ChatSend, NodeUp: func() bool { return s.Child.Addr() != "" }, Weixin: s.chatSendWeixin, Feishu: s.chatSendFeishu, Discord: s.chatSendDiscord}).Register(r) // B93
-	(&voicesend.Service{DB: s.DB, Pending: s.pendingSendVoice, NodeUp: func() bool { return s.Child.Addr() != "" }}).Register(r) // B97
+	// G23: an idle lazy Node holds no send_voice callback (it runs no turn), so
+	// its op would answer {}; kill switch ALMA_NODE_GEN_LAZY_VOICESEND=1.
+	(&voicesend.Service{DB: s.DB, Pending: s.pendingSendVoice, NodeUp: func() bool { return s.Child.Addr() != "" || s.idleFor("VOICESEND") }}).Register(r) // B97
 	// B95: the /api/feishu/* (lark-cli) and /api/weixin/* (QR login) routes;
 	// Node keeps the live bots (feishu-bridge.ts, weixin-bridge.ts).
 	nodeUp := func() bool { return s.Child.Addr() != "" }
@@ -2432,6 +2434,9 @@ func (s *Server) pendingSendVoice(ctx context.Context, text string) (*jsonx.Obje
 		if out, handled := s.TelegramBrain.PendingSendVoice(ctx, text); handled {
 			return out, nil
 		}
+	}
+	if s.idleFor("VOICESEND") {
+		return jsonx.NewObject(), nil
 	}
 	return s.Bridge.PendingSendVoice(ctx, text)
 }
