@@ -42,6 +42,23 @@ final class ScreenTurnButtonUITests: XCTestCase {
         return f.width > f.height
     }
 
+    /// Sideways, with no status bar above it, the close button keeps clear
+    /// of the screen's rounded corner (it sat 6 points from the top edge).
+    func testSidewaysCloseClearsCorner() throws {
+        let app = launch()
+        tap(app, "Turn sideways", "turning sideways")
+        XCTAssertTrue(isSideways(app))
+        let close = app.buttons["Close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        let f = close.frame, w = app.windows.firstMatch.frame
+        if let dir = ProcessInfo.processInfo.environment["DESIGN_SHOTS_DIR"] {
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("screen-sideways.png"))
+        }
+        XCTAssertGreaterThanOrEqual(f.minY - w.minY, 10, "close \(f) too near the top of \(w)")
+        XCTAssertGreaterThanOrEqual(f.minX - w.minX, 20, "close \(f) too near the side of \(w)")
+    }
+
     /// Turned by the button, then back by it, a few times.
     func testTurnButtonBothWays() { turnBothWays(launch()) }
     /// The same over live video (the Metal surface), as a real link draws it.

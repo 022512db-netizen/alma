@@ -108,6 +108,8 @@ struct ScreenFullView: View {
     @State private var settled = false
     /// Where the floating keyboard bar starts (global); nil when it is not up.
     @State private var barTop: CGFloat?
+    /// The top safe inset where the top bar sits; 0 sideways on a phone.
+    @State private var barTopInset: CGFloat = 1
 
     private var landscape: Bool { vertical == .compact }
     private var posture: Bool { hostFolded ?? laptopPosture }
@@ -652,8 +654,13 @@ struct ScreenFullView: View {
                 }
             }
         }
-        .padding(.horizontal, Theme.Spacing.gutter)
-        .padding(.vertical, 6)
+        // With nothing above it (sideways, the status bar hidden), the bar
+        // met the screen's top edge 6 points down and the end buttons sat in
+        // its rounded corners: inset them as the corner curves away.
+        .padding(.horizontal, barTopInset == 0 ? 24 : Theme.Spacing.gutter)
+        .padding(.top, barTopInset == 0 ? 12 : 6)
+        .padding(.bottom, 6)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { barTopInset = $0 }
     }
 
     @ViewBuilder private var bottomBar: some View {
