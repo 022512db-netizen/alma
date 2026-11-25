@@ -30,8 +30,13 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 	a.tcBgPaint(pane, p)                                    // tc_bg.go: the theme's background image
 	a.cgRevealFade(c, pane, cgRevContent).Children(func() { // cg_reveal.go
 		defer a.swipeHandle(c, p, pane) // two-finger back/forward (ux11_swipe.go)
+		// The socket dropped: Reconnecting… (ux4_conn.go). Built after
+		// everything else: coming and going, it never moves the
+		// conversation and the composer to other places in the pane, which
+		// built them afresh and lost what was being typed (Discord:
+		// tangcuyu, over the relay).
+		defer a.ux4ConnBanner(c, p)
 		a.topBar(c, p)
-		a.ux4ConnBanner(c, p) // the socket dropped: Reconnecting… (ux4_conn.go)
 		if a.backendErr != "" {
 			ui.Column(c).Grow(1).Gap(8).Padding(32).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 				ui.Text(c, i18n.T("chat.serverDidNotStart", "The Alma server didn't start")).FontWeight(600).FontSize(textBody)
