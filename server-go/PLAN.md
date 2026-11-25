@@ -18870,6 +18870,85 @@ the goldens are byte-identical in go, go-proxy and claim).
         nativeTools (goNativeBashConfig: shell, shellArgs, cliDir, env,
         scratchDir, rtk, chatId); initialActiveTools for tools picked by
         hand needs gateChosenTools (turn-tool-gate.ts) in Go.
+    - (d) step 1, part 3 (2026-11-25): composed now: initialActiveTools
+      for tools picked by hand (turntools.GateChosenTools, turn-tool-gate.ts'
+      gateChosenTools), run_script in the tools catalog
+      (turntools.RunScriptDef, its wire golden in
+      builtin_tool_tokens.json "runScriptWire"), turnVisionInput
+      (turnVisionInputs: caps "vision", opencode-go left to Node), and
+      hasSummaryModel / compactSummaryInGo (server/turnprompt_frame.go
+      turnSummaryInputs: prepare's summary-model resolution for a database
+      provider; a plugin or ACP summary provider, an unknown type, azure
+      without a baseURL stay Node's).
+      - The channel guide was "not composed" in lazy runs: TodayCluePrompt
+        deferred on a fresh database Node never read, because the chips
+        receipt (time_clue_repairs 'chips') was missing. refs now runs
+        repairChipClues itself (timeClues.ts repairChipClues: one
+        transaction, every chip-bearing message's clues rebuilt offline
+        with the grammar, orphan seen rows dropped, the receipt written);
+        a message Go cannot read still defers to Node, with nothing
+        written. TestRepairChipClues.
+  - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
+    With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
+    Go's hub took while Node was idle got none of Node's broadcasts after
+    a wake by an HTTP route or a bridge call (reference_snippet_created,
+    message_added, thread_brief_config_changed, goal_updated, …; also
+    /ws/memory's message_added). Cause: the request reached the woken
+    Node before the channel's upstream had connected, and Node adds the
+    upstream to its broadcast set only on connection, so the broadcast
+    went to an empty set (postmortem/011's family: the client never saw
+    the row until a reload). Fix: wshub.Channel.AwaitHandover waits (30 s
+    bound, once) for an upstream that never connected while the channel
+    has clients; Server.awaitHandovers runs it for /ws/threads (local
+    hub), /ws/memory, /ws/skills, /ws/mcp-resources, /ws/settings and
+    /ws/providers in the proxy's wait (nodeWait) and in nodeAddr. A
+    threads-rt call made while idle starts Node first, so it goes on the
+    bridge socket (F7) as with Node up. Also: a frame Node's handler
+    throws on (not JSON, null, stop_generation with no data) now goes to
+    Node for its error reply to the sender, instead of being dropped
+    (TestWsThreadsErrorReplyGoesOnlyToTheSender); the pre-send decision
+    made in the runner logs "[compactdecide] turn-start compaction
+    decided in Go" as the HTTP one does (TestC7TurnStartCompactDecide);
+    a refs effect Go's idle hub served logs "[GoHub] refs effect served
+    by Go's hub (Node idle): <type>", which lifecycleF6Check accepts
+    (TestPlanLifecycle, 0 wakes). Tests that fail before:
+    TestAwaitHandover (wshub), TestLocalHubHandoverWaitsForTheBridge,
+    TestLocalHubThrowingFrameGetsNodesErrorReply (threads).
+    Not covered: /ws/debug-sse (G23 takes its clients while idle) dials
+    its own upstream outside wshub, so a wake can drop the first debug
+    lines; no thread state rides it.
+    Numbers (mac2, Node base 5c2ffdd54): the wide set green in all 7 modes
+    (go1/go2/go3/kill/owner/claim 100/100, go-proxy 99+1 skip), DISAGREES
+    0, vanish 0, compose/body/tools/skills mismatches 0, Node goldens
+    identical twice; G21's lazy reds (16, TestCtGenB31Goal and the two
+    turn-side ones included) pass with 1 wake each, TestPlanLifecycle 0;
+    sabotage (no awaitHandovers) turns TestCtRefsSnippets and
+    TestThreadBriefsConfig red.
+  - TestCtTaskEventPush's intermittent red (2026-11-25): Go's runner runs a
+    Task in the stream's producer (ai.StreamText executes tools at the model
+    call's end) while the loop that writes the assistant row reads behind
+    it, so subagent_message_added could reach Node before the parent's
+    message_added assistant. A 300 ms delay before the first row turns it
+    red every time (scripts/.tev-cause.sh, untracked). The Task now waits
+    for the row (turn.awaitFirstRow: the row, the loop's end, a stop, or
+    10 s); with the delay it passes 3/3, without the wait it fails 2/2.
+    TestAwaitFirstRow.
+  - For steps 2/4 (from G21, 0a7647346): Node's turn reads the thread
+    with getThreadWithMessages right after the user row (server.ts "Step
+    2: Read messages from database for generation"), and that read writes
+    the one-time activePath migration (_activePathRebuilt: true,
+    skipUpdatedAt, not broadcast) and the chronology refresh. A turn Go
+    runs with Node idle must write the same at the same point, or a
+    brand-new thread lacks _activePathRebuilt and every later Go read
+    (threadshttp readThread "path not rebuilt", the refs providers)
+    defers and wakes Node. threadshttp.RepairForRead covers only the
+    empty thread (migrateEmptyPath) and the chronology; the thread at turn
+    start already has the user row, so Go needs the tree walk itself
+    (database-sqlite.ts getThreadWithMessages: roots by slot, one root
+    slot or no rebuild, active version per slot, write on the one-time
+    migration or a strict extension). Test: a Go-owned turn on a new
+    thread, then GET /api/threads/:id and a refs thread read answer in Go
+    (0 wakes), metadata equal to Node's golden.
   - (d) The native blocks (bash, ptc, task setup, remote), decided one by
     one: see the bash note in part 5.
   - The lazy contract (0 wakes for a mockllm turn) waits on (a) to (c).
