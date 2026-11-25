@@ -311,12 +311,33 @@ class ThreadModel private constructor(
         loadJob = app.scope.launch { fetch() }
     }
 
+    /** The page, the link or the app came back and the chat is not loaded
+     *  yet. A load already on its way is kept: starting it over threw away
+     *  the half-read page each time, and on a slow relay the link coming
+     *  back, the app resuming and the page re-attaching restarted the same
+     *  first load two or three times in a row, so it never finished and
+     *  the page spun (Discord: tangcuyu). */
+    fun ensureLoaded() {
+        when (LoadPolicy.onAsk(loadJob?.isActive == true)) {
+            LoadPolicy.Action.Start -> load()
+            else -> Log.chat.info("fetch $threadId: one already on its way; keeping it")
+        }
+    }
+
     /** A loaded chat catching up. One already on its way is not thrown
      *  away and started over (a flapping link did that for every open chat
      *  on every reconnect, each time paying for a half-read page): one more
-     *  follows it instead. */
+     *  follows it instead. A first load on its way is kept too, with no
+     *  second one after it (see [LoadPolicy.onResync]). */
     fun resync() {
-        if (!loaded || loadJob?.isActive != true) return load()
+        when (LoadPolicy.onResync(loaded, loadJob?.isActive == true)) {
+            LoadPolicy.Action.Start -> return load()
+            LoadPolicy.Action.Keep -> {
+                Log.chat.info("fetch $threadId: first load already on its way; keeping it")
+                return
+            }
+            LoadPolicy.Action.FollowUp -> Unit
+        }
         if (resyncQueued) return
         resyncQueued = true
         val running = loadJob
@@ -410,7 +431,7 @@ class ThreadModel private constructor(
                 }
             }
             healCompaction()
-            Log.chat.info("fetch $threadId ok: snapshot=${snapshot.size} merged=${r.messages.size} wasLoaded=$loaded title=${t.title} ${secs(requestedAt)}")
+            Log.chat.info("fetch $threadId ok: snapshot=${snapshot.size} merged=${r.messages.size} wasLoaded=$loaded title=${t.title} ${page.bytes / 1024}KB ${secs(requestedAt)}")
             val firstLoad = !loaded
             loaded = true
             fromCache = false

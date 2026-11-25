@@ -613,7 +613,7 @@ fun ChatView(
         // A new link while this page is up: own the registry slot again so
         // events reach it, and fetch what the old link never delivered.
         app.attach(model)
-        if (model.needsLoad) model.load()
+        if (model.needsLoad) model.ensureLoaded()
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, model) {

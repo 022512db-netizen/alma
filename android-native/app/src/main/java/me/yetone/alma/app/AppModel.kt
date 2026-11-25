@@ -454,7 +454,7 @@ class AppModel {
         scope.launch {
             if (b is RelayBackend) b.tunnel.checkAlive() else { s?.kick(); q?.kick() }
             bootstrap()
-            for (m in openThreadModels()) if (m.needsLoad) m.load()
+            for (m in openThreadModels()) if (m.needsLoad) m.ensureLoaded()
         }
     }
 

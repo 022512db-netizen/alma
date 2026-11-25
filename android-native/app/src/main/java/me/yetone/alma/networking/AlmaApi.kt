@@ -165,7 +165,7 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
      *  over whole, through the relay, before it showed. `offset` is the
      *  path index of the first message (null from a Mac too old to window:
      *  then the messages are the whole path). */
-    data class ThreadPage(val thread: ChatThread, val messages: List<ChatMessage>, val offset: Int?, val total: Int?)
+    data class ThreadPage(val thread: ChatThread, val messages: List<ChatMessage>, val offset: Int?, val total: Int?, val bytes: Int = 0)
 
     suspend fun threadPage(id: String, tail: Int = 0, before: String? = null, limit: Int = 200): ThreadPage {
         val q = if (before != null) query("before" to before, "limit" to limit.toString()) else query("tail" to (if (tail > 0) tail.toString() else null))
@@ -173,7 +173,7 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         val json = r.json
         val t = ChatThread.from(json) ?: throw ApiError(r.status, "Bad thread payload")
         val messages = json?.get("messages")?.array.orEmpty().mapNotNull { ChatMessage.from(it) }
-        return ThreadPage(t, messages, json?.get("messagesOffset")?.int, json?.get("messagesTotal")?.int)
+        return ThreadPage(t, messages, json?.get("messagesOffset")?.int, json?.get("messagesTotal")?.int, r.body.size)
     }
 
     /** Whether the thread is there, without fetching all of it. */
