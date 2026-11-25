@@ -204,5 +204,26 @@ class ThreadLedger {
             for (i in list.indices) if (ordered[i].id != list[i].id) return ordered
             return list
         }
+
+        /**
+         * A live row just added at the end of [list]: moved up to where the
+         * active path puts it if it is older than rows already shown (an
+         * update to an earlier message that reached the socket before its
+         * row did), else left where it came, as on iOS. The rows already
+         * shown never move: re-sorting the whole list by the path sent every
+         * row the path does not list yet (a reply streaming in, a message
+         * being sent) below each later arrival, so results that tasks sent
+         * back one after another read out of order until a reload (X: Xezn_w).
+         */
+        fun placedByPath(list: List<ChatMessage>, path: List<String>): List<ChatMessage> {
+            if (path.isEmpty() || list.size < 2) return list
+            val last = list.last()
+            val r = path.indexOf(last.id)
+            if (r < 0) return list
+            val rank = HashMap<String, Int>(path.size * 2)
+            path.forEachIndexed { i, id -> rank.putIfAbsent(id, i) }
+            val at = (0 until list.size - 1).firstOrNull { (rank[list[it].id] ?: -1) > r } ?: return list
+            return list.toMutableList().apply { add(at, removeAt(size - 1)) }
+        }
     }
 }

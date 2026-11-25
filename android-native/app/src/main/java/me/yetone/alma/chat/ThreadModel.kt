@@ -497,11 +497,11 @@ class ThreadModel private constructor(
 
     private fun mergeLive(m: ChatMessage) {
         val list = messages.toMutableList()
-        val known = list.any { it.id == m.id }
+        val before = list.size
         ledger.merge(m, list)
-        // A row new to the list goes where the active path puts it, not
-        // simply at the end.
-        messages = if (known || !pathKnown) list else ThreadLedger.orderedByPath(list, activePath)
+        // A row new to the list comes at the end, as on iOS, unless the
+        // active path puts it before rows already shown; those never move.
+        messages = if (list.size != before + 1 || !pathKnown) list else ThreadLedger.placedByPath(list, activePath)
     }
 
     // Sending
