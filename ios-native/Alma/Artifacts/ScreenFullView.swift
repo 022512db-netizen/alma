@@ -52,7 +52,7 @@ struct ScreenFullView: View {
     /// with the device and has room either way, so no rotate button.
     @Environment(\.horizontalSizeClass) private var horizontal
     @State private var zoom = PageZoom()
-    /// nil = the default for the orientation (see `showsKeys`).
+    /// nil = the default, shut (see `showsKeys`).
     @State private var keysShown: Bool?
     /// Tap the status pill: codec, frame rate and path instead of just the rate.
     @State private var linkDetail = false
@@ -113,7 +113,9 @@ struct ScreenFullView: View {
     private var posture: Bool { hostFolded ?? laptopPosture }
     /// The laptop layout: the screen above the hinge, keys and trackpad below.
     private var laptop: Bool { laptopChoice ?? posture }
-    private var showsKeys: Bool { keysShown ?? !landscape }
+    /// Shut until asked for, every way up: the picture is the page, and
+    /// the keys stood across the bottom of an iPad's screen unasked.
+    private var showsKeys: Bool { keysShown ?? false }
     private var aspect: CGFloat { ScreenStage.aspect(of: live) }
 
     var body: some View {

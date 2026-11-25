@@ -57,8 +57,9 @@ final class ScreenControlFingerUITests: XCTestCase {
     func testControlByFingerUpright() {
         let app = launch()
         controlOpens(app, "upright")
-        finger(app, "Hide keys", "hiding the keys by finger upright")
-        XCTAssertTrue(app.buttons["Show keys"].firstMatch.waitForExistence(timeout: 5), "Hide keys did not answer a finger")
+        // The keys start shut, every way up.
+        finger(app, "Show keys", "showing the keys by finger upright")
+        XCTAssertTrue(app.buttons["Hide keys"].firstMatch.waitForExistence(timeout: 5), "Show keys did not answer a finger")
     }
 
     func testControlByFingerSideways() {
