@@ -422,13 +422,17 @@ type pathJob struct {
 // A path's mask is a bitmap in the mask atlas, which is at most
 // scene.MaxAtlasSize pixels a side, keeps a pixel of padding beside each
 // bitmap and holds the glyphs of text too. A path whose mask would be
-// wider or taller than pathMaskMax device pixels, the largest the atlas
-// holds, draws as tiles of its mask, pathTile pixels a side (pathTiles):
-// 512 with the padding, eight to a row of the largest atlas. They are
+// wider or taller than pathMaskMax device pixels draws as tiles of its
+// mask, pathTile pixels a side (pathTiles): 128 with the padding, and
+// only those that show and that the path reaches. One mask may not take a
+// large share of the atlas: a diagram's frames and long edges, a few
+// thousand pixels a side each, as whole masks took more room than the
+// largest atlas has, and the glyphs of every window were forgotten each
+// frame; a thin line's tiles hold little else than the line. They are
 // variables so that tests can tile small paths.
 var (
-	pathMaskMax = scene.MaxAtlasSize - 1
-	pathTile    = 511
+	pathMaskMax = 511
+	pathTile    = 127
 )
 
 // pathSpanMax is the largest width and height of a path's mask, in device

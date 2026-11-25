@@ -214,6 +214,28 @@ func (s *System) makeRoom(color bool, want int, size image.Point, grow bool) {
 	for (need*2 > a.W*a.H || size.X > a.W || size.Y > a.H) && a.Grow() {
 	}
 	pos, ok := a.Repack(rects)
+	if !ok && !color {
+		// What the frame draws does not fit: keep its glyphs, which every
+		// window's text draws, and let shapes go, which the frame draws
+		// again as room allows, rather than forget everything and leave
+		// the text out of every frame after.
+		var glyphs []*atlasEntry
+		var grects []image.Rectangle
+		masks := map[*atlasEntry]bool{}
+		for _, e := range s.masks {
+			masks[e] = true
+		}
+		for i, e := range keep {
+			if !masks[e] {
+				glyphs = append(glyphs, e)
+				grects = append(grects, rects[i])
+			}
+		}
+		if pos, ok = a.Repack(grects); ok {
+			clear(s.masks)
+			keep = glyphs
+		}
+	}
 	if !ok {
 		a.Reset()
 		for k, e := range s.glyphs {
