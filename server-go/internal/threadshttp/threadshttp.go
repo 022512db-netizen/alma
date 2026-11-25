@@ -126,6 +126,11 @@ type Service struct {
 	// Goals (go-bridge(goal)) runs a goal's end-of-turn evaluation; nil =
 	// it stays in Node.
 	Goals *Goals
+	// ActivateIdle (G23, g23activate.go) reports an idle Node child with no
+	// enabled plugin: a thread's activation is Go's then. nil = Node's.
+	ActivateIdle func(ctx context.Context) bool
+
+	active activeState
 }
 
 var threadsTable = &dbrow.Table{Name: "chat_threads", Cols: []dbrow.Col{

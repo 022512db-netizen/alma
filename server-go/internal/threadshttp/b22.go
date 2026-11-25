@@ -1143,6 +1143,12 @@ func (s *Service) activate(w http.ResponseWriter, r *http.Request, body []byte, 
 		httpx.Error(w, r, 404, "Thread not found")
 		return nil
 	}
+	if s.activateInGo(r.Context(), id) {
+		ok := jsonx.NewObject()
+		ok.Set("success", true)
+		httpx.JSON(w, r, 200, ok)
+		return nil
+	}
 	out, err := s.threadsRT(r.Context(), "activate", "threadId", id)
 	if err != nil || out.Val("found") != true {
 		return httpx.ErrDefer

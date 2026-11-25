@@ -19388,6 +19388,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         this.activateThreadEffects(threadId, thread);
                         return res.json({ found: true });
                     }
+                    // G23: the thread Go activated while this child was idle
+                    // (no enabled plugin then, so the hook reached nobody):
+                    // the active thread alone, without the hook.
+                    case 'set-active':
+                        pluginManager.setActiveThreadId(threadId || null);
+                        return res.json({ ok: true });
                     case 'rollback-files': {
                         // Checked and acted on in one step: a turn that is
                         // running keeps the whole rollback in Node.

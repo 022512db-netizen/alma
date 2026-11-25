@@ -245,6 +245,7 @@ type Server struct {
 
 	// go-bridge(compactpersist): threadshttp.CompactPersistPath
 	compactPersist *threadshttp.Service
+	activator      *threadshttp.Service // G23: the thread activated while Node was idle
 
 	dbMu sync.Mutex
 	db   *sql.DB
@@ -414,6 +415,9 @@ func New(cfg Config) *Server {
 		}
 		if s.Capture != nil {
 			go s.Capture.Resync() // G23: a capture host registered while Node was idle
+		}
+		if s.activator != nil {
+			go s.activator.ResyncActive(context.Background()) // G23: a thread activated while Node was idle
 		}
 	}
 	if startup.InGo() && cfg.DataDir != "" { // G18c: resetStuckGenerations' handoff to Node
@@ -721,6 +725,10 @@ func New(cfg Config) *Server {
 	threadlabels.Register(r, s.DB, s.settingsChannel())
 	ths := &threadshttp.Service{DB: s.DB, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT, Tasks: s.agentTasks,
 		DataDir: s.cfg.DataDir, PublicPort: s.cfg.PublicPort, Production: childEnvValue(s.cfg.Child.Env, "NODE_ENV") == "production"}
+	if s.lazy() {
+		ths.ActivateIdle = s.pluginsIdle // G23
+		s.activator = ths
+	}
 	if gen := s.Threads.Gen(); gen != nil {
 		ths.Busy = s.Threads.Busy
 		ths.BusyIDs = s.Threads.BusyIDs       // B29: batch delete
