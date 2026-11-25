@@ -50,6 +50,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -853,6 +855,11 @@ private fun MenuPanel(items: List<MenuItem>, width: Dp, onDismiss: () -> Unit, h
             .background(if (dark) Color(0xFF25282C) else Color(0xFFF9F9F9).copy(alpha = 0.98f))
             .then(if (dark) Modifier.border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(26.dp)) else Modifier)
             .animateContentSize(iosSpring(0.3, 0.9))
+            // Taller than the room it is given (a message's reactions and
+            // ten actions on a phone, more so with the preview above), the
+            // panel scrolls: the items under the fold were out of reach
+            // (Discord: flyingcrp).
+            .verticalScroll(rememberScrollState())
             .padding(top = 9.dp, bottom = 11.dp),
     ) {
         androidx.compose.animation.AnimatedContent(
@@ -962,23 +969,30 @@ fun IosContextMenu(
                         .clickable(remember { MutableInteractionSource() }, null) { onDismiss() },
                 )
                 Box(Modifier.clip(previewShape).background(previewBackground).padding(horizontal = expand)) { preview() }
-                // Always a node, so the layout below has its three children
-                // on the first frame too, before the panel has appeared.
-                Box {
-                    AnimatedVisibility(
-                        shown,
-                        enter = fadeIn(tween(120)) + scaleIn(iosSpring(0.35, 0.8), initialScale = 0.6f, transformOrigin = TransformOrigin(if (menuCentered) 0.5f else 0f, 0f)),
-                        exit = fadeOut(tween(100)),
-                    ) { MenuPanel(items, width, onDismiss, menuHeader) }
-                }
+                // Always laid out at its full size, so the layout below
+                // splits the room between preview and menu on the first
+                // frame too; only its look animates in.
+                val menuAlpha by animateFloatAsState(if (shown) 1f else 0f, tween(120), label = "context-menu-alpha")
+                val menuScale by animateFloatAsState(if (shown) 1f else 0.6f, iosSpring(0.35, 0.8), label = "context-menu-scale")
+                Box(
+                    Modifier.graphicsLayer {
+                        alpha = menuAlpha; scaleX = menuScale; scaleY = menuScale
+                        transformOrigin = TransformOrigin(if (menuCentered) 0.5f else 0f, 0f)
+                    },
+                ) { MenuPanel(items, width, onDismiss, menuHeader) }
             },
         ) { measurables, c ->
             val W = c.maxWidth; val H = c.maxHeight
             val gap = 16.dp.roundToPx(); val inset0 = inset.roundToPx()
             val scrim = measurables[0].measure(androidx.compose.ui.unit.Constraints.fixed(W, H))
+            // The room between the bars. The menu takes what it needs of it
+            // but leaves the preview [minPreview]; past that it scrolls.
+            val room = (H - bottomLimit - topLimit).coerceAtLeast(0)
+            val minPreview = 96.dp.roundToPx()
             if (ownSize) {
-                val pv = measurables[1].measure(androidx.compose.ui.unit.Constraints(maxWidth = W - 2 * inset0, maxHeight = H))
-                val menu = measurables[2].measure(androidx.compose.ui.unit.Constraints(maxWidth = W, maxHeight = H))
+                val menu = measurables[2].measure(androidx.compose.ui.unit.Constraints(maxWidth = W, maxHeight = contextMenuHeightCap(room, gap, minPreview)))
+                // A long message's preview gives way to the menu (it cuts off with a fade).
+                val pv = measurables[1].measure(androidx.compose.ui.unit.Constraints(maxWidth = W - 2 * inset0, maxHeight = (room - gap - menu.height).coerceAtLeast(minOf(minPreview, room))))
                 val px = if (previewEnd) W - inset0 - pv.width else inset0
                 var top = (b.top.roundToInt() + previewTop.roundToPx()).coerceAtLeast(topLimit)
                 val over = top + pv.height + gap + menu.height - (H - bottomLimit)
@@ -1001,7 +1015,7 @@ fun IosContextMenu(
             val scale = if (bw >= W - 1) ((bw - 2 * inset0).toFloat() / bw).coerceIn(0.5f, 1f) else 1f
             val ins = if (scale < 1f) inset0 else 0
             val pv = measurables[1].measure(androidx.compose.ui.unit.Constraints.fixed(bw, bh))
-            val menu = measurables[2].measure(androidx.compose.ui.unit.Constraints(maxWidth = W, maxHeight = H))
+            val menu = measurables[2].measure(androidx.compose.ui.unit.Constraints(maxWidth = W, maxHeight = contextMenuHeightCap(room, gap, (bh * scale).roundToInt())))
             val vh = (bh * scale).roundToInt()
             val px = b.left.roundToInt() + ins
             var top = b.top.roundToInt() + (bh - vh) / 2 // the card's visible top
@@ -1016,6 +1030,12 @@ fun IosContextMenu(
         }
     }
 }
+
+/** The most a context menu's panel may take of [room] (the window less its
+ *  bars): all of it but the [gap] and a [minPreview] of the lifted source,
+ *  and never under half the room. Past that the panel scrolls. */
+internal fun contextMenuHeightCap(room: Int, gap: Int, minPreview: Int): Int =
+    maxOf(room - gap - minPreview, room / 2, 0)
 
 @Composable
 private fun MenuRow(item: MenuItem, color: Color, bold: Boolean = false, leading: Boolean = true, checksOnly: Boolean = false, trailing: String? = null, onClick: () -> Unit) {
