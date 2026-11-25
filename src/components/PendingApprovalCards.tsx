@@ -175,7 +175,9 @@ export const PendingApprovalCards = memo(function PendingApprovalCards({ threadI
         return threadApprovals.filter(approval => {
             const toolCallId = getApprovalToolCallId(approval);
             if (!toolCallId) return true; // No toolCallId — always show
-            return !existingToolCallIds.has(toolCallId);
+            // Same matching as the inline card (raw id, then canonical), so one
+            // approval is never drawn both inline and here.
+            return !existingToolCallIds.has(toolCallId) && !existingToolCallIds.has(canonicalizeToolCallId(toolCallId));
         });
     }, [pendingByThread, threadId, existingToolCallIds]);
 

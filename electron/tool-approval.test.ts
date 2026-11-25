@@ -114,3 +114,33 @@ describe('approvalWithoutAsking', () => {
         expect(approvalWithoutAsking(input)).toMatchObject({ approved: true, action: 'allow_once' });
     });
 });
+
+describe('Always Allow on one of several waiting cards', () => {
+    const ptc = (threadId: string, toolCallId: string) =>
+        requestToolApproval({ source: 'ptc', title: 'Allow run_script (programmatic tool calling)?', message: 'code', threadId, metadata: { toolCallId } });
+    it('settles the parallel siblings it covers, not just the card it was pressed on', async () => {
+        cleanup.push(subscribeToolApprovals(() => {}));
+        const first = ptc('parallel-thread', 'call_a');
+        const second = ptc('parallel-thread', 'call_b');
+        const elsewhere = ptc('other-thread', 'call_c');
+        expect(getPendingToolApprovals()).toHaveLength(3);
+        const [pendingFirst] = getPendingToolApprovals();
+        expect(respondToToolApproval(pendingFirst.requestId, { action: 'allow_always' })).toBe(true);
+        expect(await first).toMatchObject({ approved: true, action: 'allow_always' });
+        expect(await second).toMatchObject({ approved: true, action: 'allow_always' });
+        // Another thread's grant is its own: that card still waits.
+        expect(getPendingToolApprovals().map(r => r.metadata?.toolCallId)).toEqual(['call_c']);
+        respondToToolApproval(getPendingToolApprovals()[0].requestId, false);
+        expect(await elsewhere).toMatchObject({ approved: false });
+    });
+    it('Allow once leaves the sibling asking', async () => {
+        cleanup.push(subscribeToolApprovals(() => {}));
+        const first = ptc('once-thread', 'call_a');
+        const second = ptc('once-thread', 'call_b');
+        respondToToolApproval(getPendingToolApprovals()[0].requestId, { action: 'allow_once' });
+        expect(await first).toMatchObject({ approved: true, action: 'allow_once' });
+        expect(getPendingToolApprovals()).toHaveLength(1);
+        respondToToolApproval(getPendingToolApprovals()[0].requestId, false);
+        expect(await second).toMatchObject({ approved: false });
+    });
+});

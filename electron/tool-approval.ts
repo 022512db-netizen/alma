@@ -354,6 +354,18 @@ function respondToRequest(requestId: string, response: ToolApprovalDialogRespons
         action,
         denyReason,
     });
+
+    // "Always Allow" covers every request the granted keys cover — including
+    // ones already waiting. A model that issues parallel calls (GPT-5.x sends
+    // parallel_tool_calls) raises one card per call at once; without this, the
+    // user's "Always Allow" on the first card left its sibling still asking.
+    if (action === 'allow_always' && active.allowPolicyKeys.length > 0) {
+        const granted = new Set(active.allowPolicyKeys);
+        for (const [siblingId, sibling] of Array.from(activeRequests.entries())) {
+            if (!sibling.allowPolicyKeys.some(key => granted.has(key))) continue;
+            finalizeRequest(siblingId, { approved: true, reason: 'approved', action: 'allow_always' });
+        }
+    }
     return true;
 }
 

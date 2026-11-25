@@ -203,6 +203,48 @@ func TestGrants(t *testing.T) {
 	}
 }
 
+// Parallel run_script calls raise one card each at once; Always Allow on
+// one settles the others its grant covers, and only those.
+func TestGrantSettlesWaitingSiblings(t *testing.T) {
+	ask_(t)
+	d := &Dispatcher{}
+	rec, _ := listen(d)
+	ptc := func(thread, call string) string {
+		return `{"source":"ptc","title":"Allow run_script (programmatic tool calling)?","message":"code","threadId":"` + thread + `","metadata":{"toolCallId":"` + call + `"}}`
+	}
+	first := ask(t, d, context.Background(), ptc("p1", "call_a"))
+	firstID := shown(t, rec)
+	second := ask(t, d, context.Background(), ptc("p1", "call_b"))
+	shown(t, rec)
+	elsewhere := ask(t, d, context.Background(), ptc("p2", "call_c"))
+	elsewhereID := shown(t, rec)
+	d.Respond(firstID, obj(t, `{"action":"allow_always"}`))
+	for _, ch := range []chan Decision{first, second} {
+		if got := wait(t, ch); !got.Approved || got.Action != "allow_always" || got.Reason != "approved" {
+			t.Fatalf("sibling %+v", got)
+		}
+	}
+	if p := d.Pending(); len(p) != 1 || p[0].(*jsonx.Object).Val("requestId") != elsewhereID {
+		t.Fatalf("pending %v", p)
+	}
+	d.Respond(elsewhereID, false)
+	if got := wait(t, elsewhere); got.Approved {
+		t.Fatalf("other thread granted %+v", got)
+	}
+	// Allow once settles only its own card.
+	a := ask(t, d, context.Background(), ptc("p3", "call_d"))
+	aID := shown(t, rec)
+	b := ask(t, d, context.Background(), ptc("p3", "call_e"))
+	bID := shown(t, rec)
+	d.Respond(aID, obj(t, `{"action":"allow_once"}`))
+	wait(t, a)
+	if p := d.Pending(); len(p) != 1 {
+		t.Fatalf("allow once settled %d", 1-len(p))
+	}
+	d.Respond(bID, false)
+	wait(t, b)
+}
+
 func TestTimeoutAbortNoWindow(t *testing.T) {
 	ask_(t)
 	d := &Dispatcher{}

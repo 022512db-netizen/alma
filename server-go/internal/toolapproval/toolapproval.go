@@ -553,7 +553,8 @@ func (d *Dispatcher) Respond(requestID string, response any) bool {
 	if action == "deny_with_reason" {
 		out.DenyReason = reason
 	}
-	return d.settle(requestID, out, func(e *entry) {
+	var siblings []string
+	ok := d.settle(requestID, out, func(e *entry) {
 		if action != "allow_always" {
 			return
 		}
@@ -563,7 +564,21 @@ func (d *Dispatcher) Respond(requestID string, response any) bool {
 		for _, k := range e.keys {
 			d.grants[k] = true
 		}
+		// "Always Allow" covers the requests already waiting under a granted
+		// key too: parallel tool calls raise one card each at once.
+		for id, other := range d.pending {
+			for _, k := range other.keys {
+				if d.grants[k] {
+					siblings = append(siblings, id)
+					break
+				}
+			}
+		}
 	})
+	for _, id := range siblings {
+		d.finalize(id, Decision{Approved: true, Reason: "approved", Action: "allow_always"})
+	}
+	return ok
 }
 
 // Pending is getPendingToolApprovals, oldest first.
