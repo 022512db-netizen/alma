@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// Send in a conversation leaves the app answering: the field takes the
 /// next words and the page still scrolls (Discord: Ian — after Send the
@@ -40,7 +41,14 @@ final class ComposerSendResponsiveUITests: XCTestCase {
             sleep(2)
             // In Alma's chat the first Send puts the on-screen keyboard away
             // (the step that froze 27.0), so the hang check below covers it.
-            if dismisses, round == 0 { XCTAssertFalse(app.keyboards.firstMatch.exists, "the keyboard stayed up after Send") }
+            // Never on iOS 27.0, where that froze the app (Discord: Ian).
+            if dismisses, round == 0 {
+                if UIDevice.current.systemVersion.hasPrefix("27.0") {
+                    XCTAssertTrue(app.keyboards.firstMatch.exists, "iOS 27.0 put the keyboard away after Send")
+                } else {
+                    XCTAssertFalse(app.keyboards.firstMatch.exists, "the keyboard stayed up after Send")
+                }
+            }
             // A main thread that hangs fails here: XCUITest cannot get a
             // snapshot of an app that does not answer.
             input(app).tap()

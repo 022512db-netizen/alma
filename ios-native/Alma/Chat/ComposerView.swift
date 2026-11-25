@@ -859,7 +859,8 @@ struct ComposerView: View {
         // the keyboard away safely: the same UIKit resign, outside any
         // SwiftUI update. So it is that, a beat later, once the send has
         // laid out; `focused` follows from UIKit's end of editing.
-        if ComposerPrefs.dismissesKeyboard(keep: keepKeyboardAfterSend, byKey: byKey, hardwareKeyboard: GCKeyboard.coalesced != nil) {
+        if ComposerPrefs.dismissesKeyboard(keep: keepKeyboardAfterSend, byKey: byKey, hardwareKeyboard: GCKeyboard.coalesced != nil,
+                                           system: ProcessInfo.processInfo.operatingSystemVersion) {
             holdFocusUntil = .distantPast
             DispatchQueue.main.asyncAfter(deadline: .now() + ComposerPrefs.dismissDelay) {
                 // A Return or a tap since may have asked to keep typing.
@@ -1552,7 +1553,21 @@ enum ComposerPrefs {
     /// update and layout, so the two never share a pass (see `primaryAction`).
     static let dismissDelay: TimeInterval = 0.05
 
-    static func dismissesKeyboard(keep: Bool, byKey: Bool, hardwareKeyboard: Bool) -> Bool {
-        !keep && !byKey && !hardwareKeyboard
+    static func dismissesKeyboard(keep: Bool, byKey: Bool, hardwareKeyboard: Bool,
+                                  system: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) -> Bool {
+        sendCanDismiss(system) && !keep && !byKey && !hardwareKeyboard
+    }
+
+    /// Whether this system may put the keyboard away after a send at all.
+    /// Not on iOS 27.0: there it froze the whole app on every send with the
+    /// on-screen keyboard up, the caret still blinking (Discord: Ian, an
+    /// iPhone on 27.0; his iPad, typed on a hardware keyboard, never put
+    /// one away and was fine). Every build from the one that added this
+    /// (202611231612) hung, whether the keyboard went down by a FocusState
+    /// write in the send's own update or by UIKit's resign a beat later,
+    /// and every one before it was fine; the keyboard simply stays up
+    /// there, as it did then.
+    static func sendCanDismiss(_ v: OperatingSystemVersion) -> Bool {
+        !(v.majorVersion == 27 && v.minorVersion == 0)
     }
 }

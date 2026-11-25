@@ -180,8 +180,11 @@ struct SettingsView: View {
                 }
                 Section {
                     DisclosureGroup("Advanced", isExpanded: $showsAdvanced) {
-                        Toggle("Keep keyboard after sending", isOn: $keepKeyboardAfterSend)
-                            .tint(Theme.accent)
+                        // iOS 27.0 always keeps it (see ComposerPrefs.sendCanDismiss).
+                        if ComposerPrefs.sendCanDismiss(ProcessInfo.processInfo.operatingSystemVersion) {
+                            Toggle("Keep keyboard after sending", isOn: $keepKeyboardAfterSend)
+                                .tint(Theme.accent)
+                        }
                         Toggle(isOn: $screenNaturalScroll) {
                             Text("Natural scrolling")
                             Text("Remote screen in mouse mode")

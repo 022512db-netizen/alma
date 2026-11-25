@@ -168,6 +168,7 @@ struct ThreadsView: View {
         } primaryAction: {
             newChat(in: nil)
         }
+        .accessibilityIdentifier("threadsNewChat")
         .disabled(!app.status.isOnline)
     }
 
