@@ -54,6 +54,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/discord"
 	"github.com/yetone/alma/server-go/internal/discordbridge"
 	"github.com/yetone/alma/server-go/internal/email"
+	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/feishu"
 	"github.com/yetone/alma/server-go/internal/feishubridge"
@@ -259,6 +260,10 @@ type Server struct {
 
 	// early: G18d, Go serves without waiting for Node (ready.go).
 	early atomic.Bool
+	// activityOwed (G23): an idle answer stood in for a route that runs
+	// ensureActivityServices() in Node (GET /api/activity-recorder/config),
+	// so Node's store exists from then on; later state reads ensure it.
+	activityOwed atomic.Bool
 	// lazyResets counts the generations the startup steps reset, which
 	// Node's resume pass picks up (G19: a reason to start Node at boot).
 	lazyResets int
@@ -1672,6 +1677,15 @@ func (s *Server) runStartupSteps(ctx context.Context) {
 	}
 	if len(res.Left) > 0 {
 		log.Printf("[alma-server] startup steps: %s left to Node", strings.Join(res.Left, ", "))
+	}
+	// G23: Node's initializeDefaultWorkspace (after its startup steps); a
+	// lazy Node may never run it. The row comes before anything the user
+	// makes, as in Node. The insert is conditional, so Node's own run
+	// finds it. Kill switch ALMA_NODE_GEN_DEFAULT_WS=1 (chanops).
+	if s.cfg.DataDir != "" && chanops.DefaultWorkspaceInGo() {
+		if _, err := chanops.DefaultWorkspace(ctx, db, s.cfg.DataDir); err != nil {
+			log.Printf("[alma-server] default workspace: %v", err)
+		}
 	}
 }
 

@@ -58,8 +58,13 @@ func (s *Server) idleFor(group string) bool { return lazyIdleOn(group) && s.node
 
 // activityState is nodebridge.ActivityState; idle and without ensure,
 // go-misc-bridge's answer with no activity services:
-// {ensureError: null, store: false, recorder: null}.
+// {ensureError: null, store: false, recorder: null}. After an idle answer
+// that Node's route would have run ensureActivityServices() for
+// (activityOwed), Node's store exists, so the read ensures it (G23).
 func (s *Server) activityState(ctx context.Context, ensure bool) (nodebridge.ActivityState, error) {
+	if s.activityOwed.Load() {
+		ensure = true
+	}
 	if !ensure && s.idleFor("ACTIVITY") {
 		return nodebridge.ActivityState{}, nil
 	}

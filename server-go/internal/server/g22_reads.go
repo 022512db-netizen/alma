@@ -47,6 +47,7 @@ func (s *Server) activityConfigIdle(ctx context.Context) (*jsonx.Object, bool) {
 			return nil, false // Node's config is the section's
 		}
 	}
+	s.activityOwed.Store(true) // Node's GET /config runs ensureActivityServices()
 	return activity.DefaultConfig(home), true
 }
 

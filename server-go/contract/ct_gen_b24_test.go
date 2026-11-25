@@ -368,7 +368,9 @@ func TestCtGenB24DeleteDuringGoTurn(t *testing.T) {
 	c.get("/api/threads/" + esc(tid)).Want(404)
 	if l := b24Log(t); len(l) >= from {
 		after := l[from:]
-		if strings.Count(l, "Node server started") != starts {
+		// A lazy Node (G19) may start for the first time during the test:
+		// that is a start, not a restart.
+		if n := strings.Count(l, "Node server started"); n != starts && !(starts == 0 && n == 1) {
 			t.Fatal("Node restarted after the delete")
 		}
 		// The stopped turn's last row write fails on the missing thread and is
