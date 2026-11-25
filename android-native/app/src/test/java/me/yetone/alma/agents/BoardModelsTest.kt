@@ -13,6 +13,24 @@ class BoardModelsTest {
         JsonValue.of("id" to id, "boardId" to "b1", "title" to id, "column" to column, "order" to order, *more),
     )!!
 
+    /** What Alma adds under a card's task splits off at the marker; a
+     *  message without it stays whole. */
+    @Test fun splitsBoardContext() {
+        val task = "Fix the archive.\n\n---\nA rule the person typed stays."
+        val context = " Added by Alma; the task is everything above the line.\nYou are the chat of card c4 \"Fix\" on the board \"Alma\" (b1), in the column In progress (doing)."
+        val (said, ctx) = BoardContext.split(task + "\n\n---\n[Board context]" + context)
+        assertEquals(task, said)
+        assertEquals(context.trim(), ctx)
+        // A follow-up from `alma board send`: the note, then one line.
+        val send = BoardContext.split("Also run the UI tests.\n\n---\n[Board context] Card c4 \"Fix\" is back In progress.")
+        assertEquals("Also run the UI tests.", send.first)
+        assertEquals("Card c4 \"Fix\" is back In progress.", send.second)
+        for (plain in listOf("Just a message", "Talk about [Board context] here", "a\n---\n[Board context] b", "")) {
+            assertEquals(plain, BoardContext.split(plain).first)
+            assertNull(BoardContext.split(plain).second)
+        }
+    }
+
     @Test fun parsesBoard() {
         val b = Board.from(
             JsonValue.of(

@@ -164,6 +164,27 @@ extension Optional where Wrapped == String {
     }
 }
 
+/// What the Mac's Alma adds under a card's task when it starts the card's
+/// chat or sends it more work: which board and column the chat is on, the
+/// cards beside it and the `alma board` commands. The agent reads it; the
+/// person sees their own words, the rest folded under the bubble.
+enum BoardContext {
+    static let marker = "\n\n---\n[Board context]"
+
+    /// The text before the marker, and what follows it (nil when there's none).
+    static func split(_ text: String) -> (text: String, context: String?) {
+        guard let r = text.range(of: marker) else { return (text, nil) }
+        let context = text[r.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+        return (String(text[..<r.lowerBound]), context.isEmpty ? nil : context)
+    }
+}
+
+/// A chat started from a card: the card and its board.
+struct PaneBoard: Hashable, Sendable {
+    let card: BoardCard
+    let board: Board
+}
+
 /// The Mac's answer when a board call fails: `{ error: { code, message } }`.
 struct BoardError: Error, LocalizedError, Sendable {
     let status: Int
@@ -245,6 +266,19 @@ struct BoardAPI: Sendable {
     func send(_ id: String, text: String) async throws -> (BoardCard?, String?) {
         let j = try await call("POST", "/api/boards/cards/\(Self.id(id))/send", ["text": .string(text)])
         return (j["card"].flatMap(BoardCard.init), Self.message(j["error"]))
+    }
+
+    /// The card whose chat is this pane, and its board; nil when the pane
+    /// isn't a card's, or the Mac's Alma predates the lookup.
+    func byPane(_ pane: String) async throws -> PaneBoard? {
+        let j: JSONValue
+        do {
+            j = try await call("GET", "/api/boards/by-pane/\(Self.id(pane))")
+        } catch let e as BoardError where e.status == 404 {
+            return nil
+        }
+        guard let card = j["card"].flatMap(BoardCard.init), let board = j["board"].flatMap(Board.init) else { return nil }
+        return PaneBoard(card: card, board: board)
     }
 
     private static func message(_ e: JSONValue?) -> String? {

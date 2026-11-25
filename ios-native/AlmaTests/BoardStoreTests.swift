@@ -48,6 +48,42 @@ final class BoardStoreTests: XCTestCase {
         XCTAssertEqual(state("gone"), .closed)
     }
 
+    /// What Alma adds under a card's task splits off at the marker, and a
+    /// message without it stays whole.
+    func testBoardContextSplit() {
+        let task = "Fix the archive.\n\n---\nA rule the person typed stays."
+        let context = " Added by Alma; the task is everything above the line.\nYou are the chat of card c4 \"Fix\" on the board \"Alma\" (b1), in the column In progress (doing)."
+        let split = BoardContext.split(task + "\n\n---\n[Board context]" + context)
+        XCTAssertEqual(split.text, task)
+        XCTAssertEqual(split.context, context.trimmingCharacters(in: .whitespaces))
+        XCTAssertTrue(split.context?.contains("(b1)") == true)
+        // A follow-up from `alma board send`: the note, then one line.
+        let send = BoardContext.split("Also run the UI tests.\n\n---\n[Board context] Card c4 \"Fix\" is back In progress.")
+        XCTAssertEqual(send.text, "Also run the UI tests.")
+        XCTAssertEqual(send.context, "Card c4 \"Fix\" is back In progress.")
+        // No marker, or the words without its blank line and rule: untouched.
+        for plain in ["Just a message", "Talk about [Board context] here", "a\n---\n[Board context] b", ""] {
+            XCTAssertEqual(BoardContext.split(plain).text, plain)
+            XCTAssertNil(BoardContext.split(plain).context)
+        }
+    }
+
+    func testByPane() async throws {
+        let mac = Scripted()
+        mac.routes["GET /api/boards/by-pane/p1"] = (200, ["card": Self.card("c1", "doing", status: "working"), "board": Self.board])
+        mac.routes["GET /api/boards/by-pane/p9"] = (200, ["card": .null, "board": .null])
+        let api = AlmaAPI(backend: mac)
+        let store = BoardStore()
+        await store.lookUp(pane: "p1", api: api)
+        XCTAssertEqual(store.panes["p1"]?.board.name, "Alma")
+        XCTAssertEqual(store.panes["p1"]?.card.column, .doing)
+        await store.lookUp(pane: "p9", api: api)
+        XCTAssertNil(store.panes["p9"])
+        // An older Mac has no lookup (404): no board, no error.
+        let old = try await BoardAPI(backend: Scripted()).byPane("p1")
+        XCTAssertNil(old)
+    }
+
     func testOldMacHasNoBoards() async {
         let store = BoardStore()
         await store.refreshList(api: AlmaAPI(backend: Scripted()))

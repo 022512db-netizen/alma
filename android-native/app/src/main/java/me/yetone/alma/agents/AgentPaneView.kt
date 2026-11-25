@@ -166,6 +166,11 @@ fun AgentPaneView(paneID: String) {
     val agents = app.agents
     val live = agents?.snapshot?.pane(paneID)
     LaunchedEffect(live) { if (live != null) lastPane = live }
+    // A chat a card started: its title menu opens the board.
+    LaunchedEffect(app.connectionGeneration, app.boards.revision, paneID) {
+        app.api?.let { app.boards.lookUp(it, paneID) }
+    }
+    val cardBoard = app.boards.panes[paneID]
 
     fun held(agents: AgentsModel): HerdrPane? = if (agents.connected && agents.herdrOnline) null else lastPane
 
@@ -238,12 +243,18 @@ fun AgentPaneView(paneID: String) {
                     // Amp's capsule: the name, and under it the agent's
                     // state, its workspace and its mark, as marked tokens.
                     Box {
+                        val titleItems = buildList {
+                            // A card's chat leads back to its board.
+                            if (cardBoard != null) addAll(boardMenuItems(cardBoard) { openBoard(nav, it) })
+                            if (cardBoard != null && pane.canRestart) add(MenuItem.Divider)
+                            if (pane.canRestart) addAll(restartMenuItems(agents, pane))
+                        }
                         TitleCapsule(
                             agents.snapshot.name(pane), 200.dp,
-                            if (pane.canRestart) Modifier.pressable { titleMenu = true } else Modifier,
+                            if (titleItems.isNotEmpty()) Modifier.pressable { titleMenu = true } else Modifier,
                             // Restarting is here too, for an agent that is
                             // idle but stuck (an MCP server gone, a stale config).
-                            chevron = pane.canRestart,
+                            chevron = titleItems.isNotEmpty(),
                         ) {
                             if (!agents.connected) {
                                 TitleToken("Reconnecting…") { Spinner(SpinnerSize.mini, Sys.secondaryLabel) }
@@ -254,7 +265,7 @@ fun AgentPaneView(paneID: String) {
                             }
                         }
                         IosMenu(
-                            titleMenu, { titleMenu = false }, restartMenuItems(agents, pane),
+                            titleMenu, { titleMenu = false }, titleItems,
                             // Over the title, iOS's width, as a title menu opens there.
                             offset = DpOffset(0.dp, 1.dp), alignment = Alignment.TopCenter,
                         )
@@ -369,6 +380,22 @@ enum class AgentPaneMode { Chat, Screen }
 
 /** "Restart" and "Restart & Continue": quit the agent and open the same
  *  session again, the second sending 继续 once it's back. */
+/** The board a card's chat came from, with the card's column under it. */
+internal fun boardMenuItems(card: PaneBoard, open: (String) -> Unit): List<MenuItem> = listOf(
+    MenuItem(card.board.name, "checklist", subtitle = card.card.column.title) {
+        Haptics.selection()
+        open(card.board.id)
+    },
+)
+
+/** Back to the board when the chat was opened from it; otherwise over the chat. */
+private fun openBoard(nav: NavPath?, boardId: String) {
+    nav ?: return
+    val page = AgentRoute.board(boardId)
+    val at = nav.ids.lastIndexOf(page)
+    if (at >= 0) nav.set(nav.ids.take(at + 1)) else nav.push(page)
+}
+
 private fun restartMenuItems(agents: AgentsModel, pane: HerdrPane): List<MenuItem> {
     val busy = agents.restarts[pane.id]?.running == true
     return listOf(

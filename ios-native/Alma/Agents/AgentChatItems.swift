@@ -256,7 +256,10 @@ private struct UserBubble: View {
             VStack(alignment: .trailing, spacing: 6) {
                 ForEach(item.images, id: \.url) { RemoteImage(url: HerdrMedia.url(for: $0.url), maxHeight: 220) }
                 ForEach(HerdrMedia.imagePaths(in: item.text ?? ""), id: \.self) { RemoteImage(url: HerdrMedia.url(for: $0), maxHeight: 220) }
-                if let text = item.text, !text.isEmpty {
+                // What Alma added under a card's task folds under the bubble.
+                let (said, boardContext) = BoardContext.split(item.text ?? "")
+                if !said.isEmpty {
+                    let text = said
                     // A quote on top reads as its card, the rest below it.
                     let cite = cites[item.id]
                     let rest = cite == nil ? text : HerdrQuote.split(text)?.rest ?? text
@@ -278,12 +281,52 @@ private struct UserBubble: View {
                         }
                         .sheet(isPresented: $selecting) { SelectTextSheet(text: text) }
                 }
+                if let boardContext { BoardContextFold(context: boardContext) }
                 if item.queued {
                     Label("Sent while working", systemImage: "text.line.first.and.arrowtriangle.forward")
                         .font(.caption2)
                         .foregroundStyle(Theme.Text.tertiary)
                         .accessibilityLabel("Sent while the agent was working")
                 }
+            }
+        }
+    }
+}
+
+/// The board context Alma put under a card's task: folded to one quiet
+/// line under the bubble, the whole of it a tap away.
+private struct BoardContextFold: View {
+    let context: String
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            Button {
+                withAnimation(Motion.snappy) { open.toggle() }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "rectangle.split.3x1")
+                    Text("Board context")
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .font(.caption2)
+                .foregroundStyle(Theme.Text.tertiary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(open ? Text("Shown") : Text("Hidden"))
+            if open {
+                Text(context)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(Theme.Text.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
             }
         }
     }

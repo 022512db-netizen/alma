@@ -130,3 +130,4 @@
 "Couldn't save the card" = "无法存储这张卡片";
 "Couldn't delete the card" = "无法删除这张卡片";
 "Couldn't load the board" = "无法加载看板";
+"Board context" = "看板上下文";

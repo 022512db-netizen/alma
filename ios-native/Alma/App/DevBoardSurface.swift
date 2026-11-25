@@ -10,6 +10,8 @@ import SwiftUI
 /// ALMA_DEV_BOARD_EMPTY=1: the Mac has no boards yet.
 /// ALMA_DEV_BOARD_OLD=1: the Mac's Alma predates boards (404).
 /// ALMA_DEV_BOARD_HOME=1: starts on the agents list instead of the board.
+/// ALMA_DEV_BOARD_PANE=<pane>: starts on that chat; p1's ask carries the
+/// board context Alma adds to a card's task.
 struct DevBoardSurface: View {
     @AppEnvironment private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -59,6 +61,8 @@ struct DevBoardSurface: View {
             app.devUseAgents(AgentsModel(backend: backend), snapshot: nil)
             app.devListen(backend)
             if env["ALMA_DEV_BOARD_HOME"] != "1" { path = [AgentRoute.boards] }
+            // ALMA_DEV_BOARD_PANE=p1: opens that card's chat instead.
+            if let pane = env["ALMA_DEV_BOARD_PANE"] { path = [AgentRoute.pane(pane)] }
         }
     }
 }
@@ -195,6 +199,7 @@ final class FakeBoardBackend: Backend, @unchecked Sendable {
         case 0: shape = ""
         case 1: id = p[0]; shape = ":b"
         case 2 where p[0] == "cards": id = p[1]; shape = "cards/:c"
+        case 2 where p[0] == "by-pane": id = p[1]; shape = "by-pane/:p"
         case 2: id = p[0]; shape = ":b/" + p[1]
         case 3 where p[0] == "cards": id = p[1]; shape = "cards/:c/" + p[2]
         default: shape = "?"
@@ -211,6 +216,11 @@ final class FakeBoardBackend: Backend, @unchecked Sendable {
                 boards.append(b)
                 changed = .some(nil)
                 return ok(["board": boardView(b)])
+            case "GET by-pane/:p":
+                // The card whose chat is that pane, and its board; nulls for any other pane.
+                guard let c = cards.first(where: { $0["chat"]?["paneId"]?.string == id }),
+                      let b = boards.first(where: { $0["id"] == c["boardId"] }) else { return ok(["card": .null, "board": .null]) }
+                return ok(["card": view(c), "board": boardView(b)])
             case "GET cards/:c":
                 guard let c = cards.first(where: { $0["id"]?.string == id }) else { return error(404, "not_found", "No card \(id)") }
                 return ok(["card": view(c)])

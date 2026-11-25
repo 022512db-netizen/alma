@@ -18,6 +18,11 @@ final class BoardStore {
     private(set) var cards: [BoardCard] = []
     /// Why the open board couldn't be fetched, while it can't.
     private(set) var loadError: String?
+    /// Each herdr pane started from a card: the card and its board, as last
+    /// looked up (a pane known not to be a card's is absent).
+    private(set) var panes: [String: PaneBoard] = [:]
+    /// Bumped on every `board_changed`, so an open chat looks its card up again.
+    private(set) var revision = 0
 
     @ObservationIgnored private var openID: String?
     @ObservationIgnored private var refetch: Task<Void, Never>?
@@ -35,6 +40,7 @@ final class BoardStore {
         cards = []
         loadError = nil
         openID = nil
+        panes = [:]
     }
 
     func cards(in column: BoardColumn) -> [BoardCard] { cards.filter { $0.column == column } }
@@ -87,8 +93,18 @@ final class BoardStore {
         }
     }
 
+    /// Which card's chat the pane is, if any. A failed lookup keeps what was known.
+    func lookUp(pane: String, api: AlmaAPI?) async {
+        guard let api else { return }
+        do {
+            let found = try await BoardAPI(backend: api.backend).byPane(pane)
+            if panes[pane] != found { panes[pane] = found }
+        } catch {}
+    }
+
     /// The Mac says a board changed (nil: the list), or the link came back.
     func changed(boardId: String?, api: AlmaAPI?) {
+        revision &+= 1
         guard available == true || boardId == nil else { return }
         refetch?.cancel()
         refetch = Task { [weak self] in

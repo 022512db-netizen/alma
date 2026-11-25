@@ -151,6 +151,26 @@ enum DevHerdrFixture {
     ? for shortcuts                       auto · Gemini 3.8 Flash · high
     """
 
+    /// p1's first ask. Under ALMA_DEV_BOARD_PANE it was a card's task, and
+    /// carries what the Mac's Alma adds under it (board.ts cardPrompt).
+    static var cardAsk: String {
+        let ask = "The archive fails on CI since the deployment target went to 17. Find out why and fix it."
+        guard ProcessInfo.processInfo.environment["ALMA_DEV_BOARD_PANE"] != nil else { return ask }
+        return ask + BoardContext.marker + """
+         Added by Alma; the task is everything above the line.
+        You are the chat of card c4 "Fix the iOS archive" on the board "Alma" (b_alma), in the column In progress (doing).
+        It runs in: workspace alma, agent claude.
+        Other open cards on this board:
+        - To do: c1 "Add a dark variant of the app icon"; c2 "Speed up thread search on big histories"; c3 "Japanese strings for the boards page"
+        - In progress: c5 "Deflake the menu test"
+        - Review: c6 "Group the settings by use"
+        The board, through the `alma board` CLI (run it in your shell; if `alma` is not found, `~/.local/bin/alma`):
+        - `alma board card c4` — this card: its board, column, chat and history (`alma board card` alone works from this chat too)
+        - `alma board show b_alma` — the whole board
+        - `alma board move c4 review` — when your work is done, move this card to Review (Alma also does it when this chat stops)
+        """
+    }
+
     /// The chat of the agent asking to run a command.
     static var chat: JSONValue {
         [
@@ -163,7 +183,7 @@ enum DevHerdrFixture {
                     ["old_string": "@available(iOS 16, *)\nstruct LegacyAnchor: View {\n    var body: some View { EmptyView() }\n}\n", "new_string": ""],
                 ]]]],
                 ["id": "c0r", "kind": "assistant", "time": iso(780), "text": "Raised the deployment target to 17 in `project.yml` and dropped the iOS 16 availability checks it made dead."],
-                ["id": "c1", "kind": "user", "time": iso(300), "text": "The archive fails on CI since the deployment target went to 17. Find out why and fix it."],
+                ["id": "c1", "kind": "user", "time": iso(300), "text": .string(cardAsk)],
                 ["id": "c2", "kind": "tool", "time": iso(280), "tool": ["id": "k1", "name": "Bash", "done": true, "input": ["command": "gh run view --log-failed | tail -40", "description": "Read the failed run"], "result": "ld: framework 'SQLite' not found for architecture arm64"]],
                 ["id": "c3", "kind": "tool", "time": iso(260), "tool": ["id": "k2", "name": "Read", "done": true, "input": ["file_path": "/Users/me/alma/ios-native/project.yml"], "result": "…"]],
                 ["id": "c4", "kind": "assistant", "time": iso(240), "text": "The vendored SQLite framework only has an iOS 15 slice, so the linker skips it once the target is 17. I'll delete the old build and rebuild it for every slice."],

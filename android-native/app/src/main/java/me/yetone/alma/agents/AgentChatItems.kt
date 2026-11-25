@@ -306,8 +306,9 @@ private fun UserBubble(item: HerdrChatItem) {
         Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item.images.forEach { key(it.url) { RemoteImage(HerdrMedia.url(it.url), 220.dp) } }
             HerdrMedia.imagePaths(item.text ?: "").forEach { key(it) { RemoteImage(HerdrMedia.url(it), 220.dp) } }
-            val text = item.text
-            if (!text.isNullOrEmpty()) {
+            // What Alma added under a card's task folds under the bubble.
+            val (text, boardContext) = BoardContext.split(item.text ?: "")
+            if (text.isNotEmpty()) {
                 var menu by remember { mutableStateOf(false) }
                 val anchor = rememberContextMenuAnchor()
                 var selecting by remember { mutableStateOf(false) }
@@ -335,6 +336,7 @@ private fun UserBubble(item: HerdrChatItem) {
                 }
                 if (selecting) SelectTextSheet(text) { selecting = false }
             }
+            if (boardContext != null) BoardContextFold(boardContext)
             if (item.queued) {
                 Row(
                     Modifier.semantics(mergeDescendants = true) { contentDescription = "Sent while the agent was working" },
@@ -344,6 +346,48 @@ private fun UserBubble(item: HerdrChatItem) {
                     Sym("text.line.first.and.arrowtriangle.forward", IosFont.caption2, Theme.Text.tertiary)
                     T("Sent while working", IosFont.caption2, Theme.Text.tertiary)
                 }
+            }
+        }
+    }
+}
+
+/** The board context Alma put under a card's task: folded to one quiet
+ *  line under the bubble, the whole of it a tap away. */
+@Composable
+internal fun BoardContextFold(context: String, initiallyOpen: Boolean = false) {
+    var open by remember { mutableStateOf(initiallyOpen) }
+    val angle by animateFloatAsState(if (open) 180f else 0f, Motion.snappy(), label = "board-context-chevron")
+    Column(
+        Modifier.animateContentSize(Motion.settleSize),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            Modifier.clip(CircleShape)
+                .clickable(remember { MutableInteractionSource() }, null) { open = !open }
+                .semantics(mergeDescendants = true) { contentDescription = if (open) "Board context, shown" else "Board context, hidden" }
+                .padding(horizontal = 2.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Sym("checklist", IosFont.caption2, Theme.Text.tertiary)
+            T("Board context", IosFont.caption2, Theme.Text.tertiary, maxLines = 1)
+            Sym("chevron.down", sysFont(8, androidx.compose.ui.text.font.FontWeight.Bold), Theme.Text.tertiary, Modifier.rotate(angle))
+        }
+        AnimatedVisibility(
+            open,
+            enter = fadeIn(Motion.snappy()) + androidx.compose.animation.scaleIn(Motion.snappy(), 0.96f, TransformOrigin(1f, 0f)),
+            exit = fadeOut(Motion.snappy()) + scaleOut(Motion.snappy(), 0.96f, TransformOrigin(1f, 0f)),
+        ) {
+            SelectionContainer {
+                // The Mac's words as sent, not looked up in the UI language.
+                androidx.compose.material3.Text(
+                    context,
+                    Modifier.fillMaxWidth()
+                        .background(Theme.Text.primary.copy(alpha = 0.05f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    color = Theme.Text.secondary, style = IosFont.footnote,
+                )
             }
         }
     }

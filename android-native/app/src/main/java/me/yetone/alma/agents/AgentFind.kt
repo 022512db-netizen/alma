@@ -157,7 +157,10 @@ object AgentFind {
         val text = item.text?.takeIf { it.isNotEmpty() } ?: return null
         return when (item.kind) {
             // A quote on top shows as its card; the bubble is the rest.
-            HerdrChatItem.Kind.User -> if (cites[item.id] == null) text else HerdrQuote.split(text)?.second ?: text
+            // Board context folds away under the bubble: not searched.
+            HerdrChatItem.Kind.User -> BoardContext.split(text).first.let { said ->
+                if (cites[item.id] == null) said else HerdrQuote.split(said)?.second ?: said
+            }
             HerdrChatItem.Kind.Assistant -> HerdrQuote.shown(text)
             else -> null
         }

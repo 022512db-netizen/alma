@@ -49,6 +49,10 @@ struct AgentPaneView: View {
                 // Open on screen, a finished agent has been read.
                 app.agents?.markRead(paneID)
             }
+            // A chat a card started: its title menu opens the board.
+            .task(id: "\(app.connectionGeneration)|\(app.boards.revision)|\(paneID)") {
+                await app.boards.lookUp(pane: paneID, api: app.api)
+            }
     }
 
     @ViewBuilder
@@ -305,11 +309,14 @@ extension AgentPaneView {
     /// wider than the room between them.
     @ViewBuilder
     private func principal(_ agents: AgentsModel, _ pane: HerdrPane) -> some View {
-        if pane.canRestart {
+        let card = app.boards.panes[pane.id]
+        if pane.canRestart || card != nil {
             // Restarting is here too, for an agent that is idle
-            // but stuck (an MCP server gone, a stale config).
+            // but stuck (an MCP server gone, a stale config). A card's
+            // chat leads back to its board.
             Menu {
-                RestartMenuItems(agents: agents, pane: pane)
+                if let card { BoardMenuItem(card: card) }
+                if pane.canRestart { RestartMenuItems(agents: agents, pane: pane) }
             } label: {
                 title(agents, pane, menu: true)
             }
@@ -366,6 +373,26 @@ private struct RailTitleStrip: ViewModifier {
     }
 }
 
+
+/// The board a card's chat came from, with the card's column under it.
+private struct BoardMenuItem: View {
+    let card: PaneBoard
+    @AppEnvironment private var app
+
+    var body: some View {
+        Section {
+            Button {
+                Haptics.selection()
+                UserDefaults.standard.set(card.board.id, forKey: MacScope.active("boards.open"))
+                app.requestedPush = true
+                app.requestedThreadId = AgentRoute.boards
+            } label: {
+                Label(card.board.name, systemImage: "rectangle.split.3x1")
+                Text(card.card.column.title)
+            }
+        }
+    }
+}
 
 /// "Restart" and "Restart & Continue": quit the agent and open the same
 /// session again, the second sending 继续 once it's back.

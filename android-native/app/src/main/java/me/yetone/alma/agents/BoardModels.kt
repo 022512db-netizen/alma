@@ -5,6 +5,7 @@
 package me.yetone.alma.agents
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -165,6 +166,27 @@ data class BoardDetail(val board: Board, val cards: List<BoardCard>) {
     }
 }
 
+/**
+ * What the computer's Alma adds under a card's task when it starts the
+ * card's chat or sends it more work: the board and column, the cards beside
+ * it and the `alma board` commands. The agent reads it; the person sees their
+ * own words, the rest folded under the bubble.
+ */
+object BoardContext {
+    const val MARKER = "\n\n---\n[Board context]"
+
+    /** The text before the marker, and what follows it (null when there's none). */
+    fun split(text: String): Pair<String, String?> {
+        val at = text.indexOf(MARKER)
+        if (at < 0) return text to null
+        val context = text.substring(at + MARKER.length).trim()
+        return text.substring(0, at) to context.ifEmpty { null }
+    }
+}
+
+/** A chat started from a card: the card and its board. */
+data class PaneBoard(val card: BoardCard, val board: Board)
+
 /** A card the computer saved, and why it could not start it, if it couldn't
  *  (the card is back in To do then). */
 data class CardResult(val card: BoardCard, val error: String?)
@@ -231,6 +253,20 @@ suspend fun AlmaApi.runCard(id: String): CardResult =
 suspend fun AlmaApi.sendCard(id: String, text: String): CardResult =
     cardResult(boardCheck(json("POST", "/api/boards/cards/${enc(id)}/send", JsonValue.of("text" to text))))
 
+/** The card whose chat is [pane], and its board; null when the pane isn't a
+ *  card's, or the computer's Alma predates the lookup (404). */
+suspend fun AlmaApi.boardByPane(pane: String): PaneBoard? {
+    val j = try {
+        boardCheck(backend.get("/api/boards/by-pane/${enc(pane)}"))
+    } catch (e: ApiError) {
+        if (e.status == 404) return null
+        throw e
+    }
+    val card = BoardCard.from(j["card"]) ?: return null
+    val board = Board.from(j["board"]) ?: return null
+    return PaneBoard(card, board)
+}
+
 // MARK: - Store
 
 /**
@@ -245,6 +281,11 @@ class BoardStore(private val scope: CoroutineScope) {
     val details = mutableStateMapOf<String, BoardDetail>()
     /** Bumped per board on each `board_changed`; screens refetch on it. */
     val revisions = mutableStateMapOf<String, Int>()
+    /** Each herdr pane started from a card: the card and its board, as last
+     *  looked up (a pane known not to be a card's is absent). */
+    val panes = mutableStateMapOf<String, PaneBoard>()
+    /** Bumped on every `board_changed`, so an open chat looks its card up again. */
+    var revision by mutableIntStateOf(0); private set
     private var listJob: Job? = null
 
     fun revision(id: String): Int = revisions[id] ?: 0
@@ -270,8 +311,21 @@ class BoardStore(private val scope: CoroutineScope) {
 
     /** `board_changed`: a null id means the list changed. */
     fun changed(boardId: String?, api: AlmaApi?) {
+        revision++
         if (boardId != null) revisions[boardId] = revision(boardId) + 1
         refresh(api, 150)
+    }
+
+    /** Which card's chat [pane] is, if any. A failed lookup keeps what was known. */
+    suspend fun lookUp(api: AlmaApi, pane: String) {
+        val found = try {
+            api.boardByPane(pane)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            return
+        }
+        if (found == null) panes.remove(pane) else if (panes[pane] != found) panes[pane] = found
     }
 
     suspend fun load(api: AlmaApi, id: String): BoardDetail {
@@ -301,5 +355,6 @@ class BoardStore(private val scope: CoroutineScope) {
         supported = null
         details.clear()
         revisions.clear()
+        panes.clear()
     }
 }
