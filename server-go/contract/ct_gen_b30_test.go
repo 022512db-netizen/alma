@@ -161,6 +161,26 @@ func b30Notice(t *testing.T, r *b23Rec, db *sql.DB, what, tid, text string) stri
 	return id
 }
 
+// b30IndexedIdle waits, in TURNS mode, for Node's half of notice row id
+// (threads-rt notice-added: index, then message_added) and reports whether Go
+// ran it itself because the lazy Node child was idle (G23, noticeAdded) —
+// then no threads-rt call was made. Otherwise Node's [GoNotice] line must be
+// there; in the other modes neither line may be.
+func b30IndexedIdle(t *testing.T, from int, tid, id string) bool {
+	t.Helper()
+	idle := "[gen-b30] thread " + tid + ": row " + id + " indexed and broadcast in Go (Node idle)"
+	node := "[GoNotice] thread " + tid + ": row " + id + " indexed and broadcast"
+	if !b24HasLog(t) || !b24Turns() {
+		b27Lines(t, from, 1, node)
+		b27Lines(t, from, 1, idle)
+		return false
+	}
+	eventually(t, 15*time.Second, node+" (or Go's, Node idle)", func() bool {
+		return b27Count(t, from, node)+b27Count(t, from, idle) >= 1
+	})
+	return b27Count(t, from, idle) > 0
+}
+
 func b30Null(v sql.NullString) string {
 	if !v.Valid {
 		return "null"
@@ -188,9 +208,10 @@ func TestCtGenB30Notice(t *testing.T) {
 	// route: POST /api/threads/:threadId/notify
 	first := b30Notice(t, r, db, "notice on an empty thread", tid, "ct-b30 first notice")
 	b27Lines(t, from, 1, "[gen-b30] notify thread "+tid+": Go wrote row "+first)
-	b27Lines(t, from, 1, "[GoNotice] thread "+tid+": row "+first+" indexed and broadcast")
-	// Lifecycle endgame F7: the notice-added call came on the bridge socket.
-	lifecycleF7Check(t, from, "notice-added")
+	if !b30IndexedIdle(t, from, tid, first) {
+		// Lifecycle endgame F7: the notice-added call came on the bridge socket.
+		lifecycleF7Check(t, from, "notice-added")
+	}
 
 	llm.On(tfStream("ct-b30-notice-turn"), mockllm.Reply{Text: "turn reply"})
 	// route: WS /ws/threads
@@ -202,7 +223,7 @@ func TestCtGenB30Notice(t *testing.T) {
 	text := "　  ct-b30 «notice» <b>&amp;</b> a b \"q\" \\ ✓ 😀 \t\n "
 	second := b30Notice(t, r, db, "notice after a turn", tid, text)
 	b27Lines(t, from, 1, "[gen-b30] notify thread "+tid+": Go wrote row "+second)
-	b27Lines(t, from, 1, "[GoNotice] thread "+tid+": row "+second+" indexed and broadcast")
+	b30IndexedIdle(t, from, tid, second)
 	if b24HasLog(t) {
 		if k := b27Count(t, from, "[GoBusy] notify thread "+tid); b24Turns() && k > 0 {
 			t.Errorf("thread %s: Node wrote a notice in TURNS mode", tid)
