@@ -701,6 +701,12 @@ func (a *App) hdsNewTab(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind) {
 				a.pushToast(toastError, i18n.T("herdr.newTab.failed", "Couldn't open a new tab: {{error}}", "error", err.Error()), "")
 				return
 			}
+			// Open it now, not once the snapshot lists it: herdr has the
+			// pane, and its screen reads by id.
+			if id != "" && st.State().Snapshot.FindPane(id) == nil {
+				s.fresh, s.freshHost, s.freshUntil = herdr.Pane{ID: id, WorkspaceID: ws.ID, Cwd: cwd, Agent: string(agent), Scrollback: -1}, host, time.Now().Add(hdsFreshFor)
+				time.AfterFunc(hdsFreshFor, func() { a.update(func() {}) }) // to "Pane closed" if it never shows
+			}
 			a.hdsOpenPane(host, id)
 		})
 	}()

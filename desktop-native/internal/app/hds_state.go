@@ -137,13 +137,18 @@ type hdsState struct {
 	browse                 hdsBrowse // hds_folder_browse.go
 
 	// The page.
-	followed  string
-	held      *herdr.Pane // the pane as last seen (lastPane)
-	heldHost  string
-	shownPane string // the pane the main area shows now
-	seen      string // pane+status last marked seen
-	routeWas  map[string]herdr.Route
-	autoOpen  string
+	followed string
+	held     *herdr.Pane // the pane as last seen (lastPane)
+	heldHost string
+	// A tab just opened from the sidebar, shown before the snapshot lists
+	// it (hdsFresh).
+	fresh      herdr.Pane
+	freshHost  string
+	freshUntil time.Time
+	shownPane  string // the pane the main area shows now
+	seen       string // pane+status last marked seen
+	routeWas   map[string]herdr.Route
+	autoOpen   string
 
 	// The PRs agents' folders are on, per host (hds_prs.go).
 	prs map[string]*hdsPRHost
@@ -283,6 +288,8 @@ func (a *App) hdsSelected() hdsSel {
 				s.Pane = p
 			} else if a.hds.held != nil && a.hds.held.ID == a.hds.shownPane && a.hds.heldHost == s.Host.ID {
 				s.Pane = a.hds.held
+			} else if f := a.hdsFresh(s.Host.ID, a.hds.shownPane); f != nil {
+				s.Pane = f
 			}
 		}
 	}
@@ -295,6 +302,22 @@ func (a *App) hdsMarkSeen(hostID, paneID string) {
 		return
 	}
 	a.hds.reg.Activity(hostID).MarkSeen(paneID)
+}
+
+// hdsFreshFor is how long a new tab shows without the snapshot listing it
+// before it counts as closed.
+const hdsFreshFor = 10 * time.Second
+
+// hdsFresh is the tab just opened on host when it is paneID and the
+// snapshot has yet to list it, else nil: herdr answered tab.create with the
+// pane, which can take the hub's next read (up to its poll) to show up, and
+// the page that was open stayed up meanwhile (Discord: smithereens).
+func (a *App) hdsFresh(hostID, paneID string) *herdr.Pane {
+	s := &a.hds
+	if paneID == "" || s.fresh.ID != paneID || s.freshHost != hostID || !time.Now().Before(s.freshUntil) {
+		return nil
+	}
+	return &s.fresh
 }
 
 // hdsOpenPane shows a pane of the selected computer.

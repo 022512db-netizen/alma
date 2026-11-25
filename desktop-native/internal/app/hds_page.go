@@ -73,10 +73,16 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 	if live != nil && sel.Host != nil {
 		cp := *live
 		s.held, s.heldHost = &cp, sel.Host.ID
+		if s.fresh.ID == live.ID {
+			s.fresh = herdr.Pane{} // listed now
+		}
 	}
 	pane := live
 	if pane == nil && sel.Store != nil && !(sel.State.Connected && sel.State.HerdrOnline) && s.held != nil && s.held.ID == paneID {
 		pane = s.held
+	}
+	if pane == nil && sel.Store != nil && sel.Host != nil {
+		pane = a.hdsFresh(sel.Host.ID, paneID)
 	}
 	if pane != nil {
 		s.shownPane = pane.ID

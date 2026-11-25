@@ -726,8 +726,10 @@ func (s *Store) failRestart(id, msg string) {
 // ---- tabs and workspaces ----
 
 // NewAgentTab opens a tab in ws and starts agent in it (a bare shell when
-// agent is ""); returns its pane once the snapshot shows it ("" when herdr
-// named none).
+// agent is ""); returns its pane ("" when herdr named none) as soon as
+// herdr names it: the snapshot lists it a moment later, a poll later when
+// the hub's read missed it, and waiting for that kept the page the person
+// was on up for seconds (Discord: smithereens).
 func (s *Store) NewAgentTab(ctx context.Context, ws Workspace, cwd string, agent AgentKind) (string, error) {
 	params := map[string]any{"workspace_id": ws.ID, "focus": false}
 	if cwd != "" {
@@ -744,7 +746,6 @@ func (s *Store) NewAgentTab(ctx context.Context, ws Workspace, cwd string, agent
 	if agent != "" {
 		go s.startAgent(agent, paneID)
 	}
-	s.waitForPane(ctx, paneID)
 	return paneID, nil
 }
 

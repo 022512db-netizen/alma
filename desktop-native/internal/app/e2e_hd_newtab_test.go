@@ -1,0 +1,317 @@
+//go:build e2e
+
+package app
+
+// New tab → Terminal from the herdr sidebar, at a fake herdr host: the new
+// shell opens on its screen, with the keys and the terminal's cursor
+// (Discord: smithereens — a new terminal showed no cursor, and an agent's
+// page stayed up for seconds before it).
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+)
+
+type hdNewTabHost struct {
+	mu     sync.Mutex
+	shell  bool // the new tab's pane is in the snapshot
+	conns  map[*websocket.Conn]bool
+	method []string
+	delay  time.Duration // until the hub's snapshot shows the new tab
+	wide   bool          // the new shell at herdr-core's 200×120, with a right prompt
+}
+
+func (h *hdNewTabHost) snapshot() map[string]any {
+	s := hdsFixture("done")
+	for _, p := range s["panes"].([]any) {
+		p.(map[string]any)["agent_session"].(map[string]any)["kind"] = "id"
+	}
+	if h.shell {
+		s["tabs"] = append(s["tabs"].([]any), map[string]any{"tab_id": "t9", "workspace_id": "w1", "number": 4, "label": ""})
+		s["panes"] = append(s["panes"].([]any), map[string]any{"pane_id": "p9", "tab_id": "t9", "workspace_id": "w1",
+			"cwd": "/Users/me/code/alma", "agent": nil, "agent_status": "unknown", "terminal_title_stripped": "zsh"})
+		s["workspaces"].([]any)[0].(map[string]any)["tab_count"] = 4
+	}
+	return s
+}
+
+func hdNewTabFake(t *testing.T, h *hdNewTabHost) string {
+	t.Helper()
+	h.conns = map[*websocket.Conn]bool{}
+	js := func(w http.ResponseWriter, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	cursor := map[string]any{"row": 0, "col": 2, "visible": true}
+	cols, rows := 90, 30
+	if h.wide {
+		cursor["col"], cols, rows = 16, 200, 120
+	}
+	screen := func(id string) string {
+		if id == "p9" {
+			if h.wide {
+				return "me@mac ~ %" + strings.Repeat(" ", 182) + "12:34:56"
+			}
+			return "$ "
+		}
+		return "\x1b[1;32m❯\x1b[0m claude\r\n working on " + id
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/herdr/", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/info"):
+			js(w, map[string]any{"online": true})
+		case strings.HasSuffix(r.URL.Path, "/mutes"):
+			js(w, map[string]any{"workspaces": []any{}, "tabs": []any{}})
+		case strings.HasSuffix(r.URL.Path, "/commands"):
+			js(w, map[string]any{"commands": []any{}})
+		case strings.HasSuffix(r.URL.Path, "/rpc"):
+			var body struct {
+				Method string         `json:"method"`
+				Params map[string]any `json:"params"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			h.mu.Lock()
+			h.method = append(h.method, body.Method)
+			h.mu.Unlock()
+			id, _ := body.Params["pane_id"].(string)
+			switch body.Method {
+			case "tab.create":
+				h.mu.Lock()
+				h.shell = true
+				snap := h.snapshot()
+				conns := make([]*websocket.Conn, 0, len(h.conns))
+				for c := range h.conns {
+					conns = append(conns, c)
+				}
+				h.mu.Unlock()
+				js(w, map[string]any{"result": map[string]any{"tab": map[string]any{"workspace_id": "w1"}, "root_pane": map[string]any{"pane_id": "p9"}}})
+				// The hub's next snapshot, a moment after.
+				go func() {
+					time.Sleep(h.delay)
+					b, _ := json.Marshal(map[string]any{"type": "snapshot", "snapshot": snap})
+					for _, c := range conns {
+						_ = c.Write(context.Background(), websocket.MessageText, b)
+					}
+				}()
+			case "pane.read":
+				js(w, map[string]any{"result": map[string]any{"read": map[string]any{"text": screen(id), "cursor": cursor}}})
+			case "pane.layout":
+				js(w, map[string]any{"result": map[string]any{"layout": map[string]any{"panes": []any{
+					map[string]any{"pane_id": id, "rect": map[string]any{"width": cols, "height": rows}}}}}})
+			default:
+				js(w, map[string]any{"result": map[string]any{}})
+			}
+		case strings.HasSuffix(r.URL.Path, "/chat"):
+			id := r.URL.Query().Get("pane")
+			if id == "p9" {
+				js(w, map[string]any{"error": map[string]any{"code": "no_session"}})
+				return
+			}
+			js(w, map[string]any{"page": map[string]any{"start": 0, "end": 1, "items": []any{map[string]any{
+				"id": "a-" + id, "kind": "assistant", "text": "Chat of " + id + ".", "images": []any{}, "queued": false,
+				"time": time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)}}}})
+		default:
+			js(w, map[string]any{})
+		}
+	})
+	idle := func(c *websocket.Conn, r *http.Request) {
+		for {
+			if _, _, err := c.Read(r.Context()); err != nil {
+				return
+			}
+		}
+	}
+	mux.HandleFunc("/ws/herdr", func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		h.mu.Lock()
+		h.conns[c] = true
+		snap := h.snapshot()
+		h.mu.Unlock()
+		defer func() { h.mu.Lock(); delete(h.conns, c); h.mu.Unlock() }()
+		for _, m := range []map[string]any{{"type": "herdr", "online": true}, {"type": "snapshot", "snapshot": snap}} {
+			b, _ := json.Marshal(m)
+			_ = c.Write(r.Context(), websocket.MessageText, b)
+		}
+		idle(c, r)
+	})
+	mux.HandleFunc("/ws/herdr/chat", func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		idle(c, r)
+	})
+	mux.HandleFunc("/ws/herdr/screen", func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		id := r.URL.Query().Get("pane")
+		b, _ := json.Marshal(map[string]any{"type": "screen", "seq": 1, "cols": cols, "rows": rows, "read": map[string]any{"text": screen(id)}, "cursor": cursor})
+		_ = c.Write(r.Context(), websocket.MessageText, b)
+		idle(c, r)
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: mux}
+	go srv.Serve(ln)
+	t.Cleanup(func() { srv.Close() })
+	return "http://" + ln.Addr().String()
+}
+
+func TestE2EHdNewTabTerminal(t *testing.T) {
+	t.Run("from a chat", func(t *testing.T) { hdNewTabRun(t, nil) })
+	t.Run("from a chat being typed in", func(t *testing.T) {
+		hdNewTabRun(t, func(t *testing.T, e *artE2E) {
+			e.tt.Type("half a thought")
+			e.idle(200 * time.Millisecond)
+			if a, _ := e.tt.TextInputActive(); !a {
+				t.Fatalf("the composer did not take the typing")
+			}
+		})
+	})
+	t.Run("wide shell", func(t *testing.T) { hdNewTabRunWith(t, &hdNewTabHost{delay: 100 * time.Millisecond, wide: true}, nil) })
+	t.Run("snapshot at 2.5s", func(t *testing.T) { hdNewTabRunAt(t, 2500*time.Millisecond, nil) })
+	t.Run("snapshot at 5s", func(t *testing.T) { hdNewTabRunAt(t, 5*time.Second, nil) })
+	t.Run("from a terminal", func(t *testing.T) {
+		hdNewTabRun(t, func(t *testing.T, e *artE2E) {
+			e.a.update(func() {
+				s := e.a.hdcSt()
+				s.panes[s.key].mode = "screen"
+			})
+			e.idle(time.Second)
+			e.wait(t, "p3's terminal focused", func() bool {
+				st := e.a.hdt().screens[herdr.LocalHostID+"|p3"]
+				return st != nil && st.focused
+			})
+		})
+	})
+}
+
+func hdNewTabRun(t *testing.T, before func(*testing.T, *artE2E)) {
+	hdNewTabRunWith(t, &hdNewTabHost{delay: 100 * time.Millisecond}, before)
+}
+
+func hdNewTabRunAt(t *testing.T, delay time.Duration, before func(*testing.T, *artE2E)) {
+	hdNewTabRunWith(t, &hdNewTabHost{delay: delay}, before)
+}
+
+func hdNewTabRunWith(t *testing.T, h *hdNewTabHost, before func(*testing.T, *artE2E)) {
+	delay := h.delay
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	fake := hdNewTabFake(t, h)
+	p := &pump{ch: make(chan func(), 4096)}
+	a := New()
+	a.post = p.post
+	view := func(c *ui.Context) {
+		pl := a.palette(c)
+		a.w3Begin(pl, nil)
+		cgDocRoot(ui.Box(c).Fill().Background(pl.Background)).Children(func() {
+			ui.Column(c.Key("hdnt-main")).Fill().Padding(39, 0, 0, 266).Children(func() { a.hdsPage(c, pl) })
+			a.hdsSidebar(c, pl, 1)
+		})
+	}
+	a.sbInit()
+	a.hdsConnect(fake)
+	tt := ui.NewTester(view, 1280, 820)
+	tt.SetScale(2)
+	t.Cleanup(a.Close)
+	e := &artE2E{a: a, tt: tt, p: p}
+	e.wait(t, "herdr live", func() bool {
+		sel := a.hdsSelected()
+		return sel.Store != nil && sel.State.Live && len(sel.State.Snapshot.Panes) == 5
+	})
+	// An agent's chat open, as before the new tab.
+	a.hdsOpenPane(herdr.LocalHostID, "p3")
+	e.wait(t, "p3's chat", func() bool { return tt.HasText("Chat of p3.") })
+	e.idle(600 * time.Millisecond)
+	if before != nil {
+		before(t, e)
+	}
+
+	if err := tt.Click("New tab"); err != nil {
+		t.Fatalf("%v; texts: %s", err, strings.Join(tt.Texts(), " | "))
+	}
+	e.idle(300 * time.Millisecond)
+	// The menu's Terminal, not the pane header's Chat | Terminal.
+	picked := false
+	for _, r := range tt.FindAll("Terminal") {
+		if r.X < 266 {
+			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			picked = true
+			break
+		}
+	}
+	if !picked {
+		t.Fatalf("no Terminal in the new-tab menu; texts: %s", strings.Join(tt.Texts(), " | "))
+	}
+	// Until the terminal is up, and then on past the hub's snapshot: the
+	// stand-in pane must hand over to the listed one without a blink.
+	clicked := time.Now()
+	var log []string
+	last, ready, closed := "", time.Duration(-1), false
+	deadline := time.Now().Add(delay + 2*time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case fn := <-p.ch:
+			fn()
+		case <-time.After(8 * time.Millisecond):
+			tt.Advance(16 * time.Millisecond)
+		}
+		st := a.hdt().screens[herdr.LocalHostID+"|p9"]
+		on := a.cvRoute() == herdr.PaneRoute(herdr.LocalHostID, "p9") && st != nil && st.focused && st.n3b.curRow != nil
+		if on && ready < 0 {
+			ready = time.Since(clicked)
+		}
+		if tt.HasText("Pane closed") {
+			closed = true
+		}
+		now := fmt.Sprintf("route=%s p9 up=%v p3 chat=%v closed=%v", a.cvRoute(), on, tt.HasText("Chat of p3."), tt.HasText("Pane closed"))
+		if now != last {
+			log = append(log, fmt.Sprintf("%5dms %s", time.Since(clicked).Milliseconds(), now))
+			last = now
+		}
+	}
+	if t.Failed() || ready < 0 || ready > time.Second || closed {
+		t.Logf("after Terminal:\n%s", strings.Join(log, "\n"))
+	}
+	shot(t, tt, "hdnt-"+strings.NewReplacer("/", "-", " ", "-").Replace(t.Name()))
+	if ready < 0 || ready > time.Second {
+		t.Errorf("the new terminal was up %v after the click; the page before stayed meanwhile", ready)
+	}
+	if closed {
+		t.Errorf("the new tab showed Pane closed before the snapshot listed it")
+	}
+	st := a.hdt().screens[herdr.LocalHostID+"|p9"]
+	if a.cvRoute() != herdr.PaneRoute(herdr.LocalHostID, "p9") {
+		t.Fatalf("route %q, want p9's", a.cvRoute())
+	}
+	if st == nil || !st.focused {
+		t.Errorf("the new terminal does not have the keys")
+	}
+	if st == nil || st.n3b.curRow == nil {
+		t.Errorf("the new terminal draws no cursor")
+	}
+}
