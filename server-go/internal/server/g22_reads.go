@@ -65,25 +65,38 @@ func (s *Server) teamRead(ctx context.Context, what string, args map[string]stri
 	return s.Bridge.TeamRead(ctx, what, args)
 }
 
-func (s *Server) teamReadIdle(ctx context.Context, what string) (*jsonx.Object, bool) {
-	if !teamIdleReads[what] || !s.idleFor("TEAM") {
-		return nil, false
+// teamNone reports, while Node is idle, a server hosting no team and a
+// member of none (with the db and stored settings it read).
+func (s *Server) teamNone(ctx context.Context) (*sql.DB, *jsonx.Object, bool) {
+	if !s.idleFor("TEAM") {
+		return nil, nil, false
 	}
 	db := s.DB()
 	if db == nil {
-		return nil, false
+		return nil, nil, false
 	}
 	var one int
 	if err := db.QueryRowContext(ctx, "SELECT 1 FROM team_membership WHERE id = 1").Scan(&one); err != sql.ErrNoRows {
-		return nil, false // a member, or a table Go cannot read
+		return nil, nil, false // a member, or a table Go cannot read
 	}
 	st, err := s.Settings.Stored(ctx)
 	if err != nil {
-		return nil, false
+		return nil, nil, false
 	}
 	team, _ := jsonx.AsObject(field(st, "team"))
 	if host, _ := jsonx.AsObject(field(team, "host")); field(host, "enabled") == true {
-		return nil, false // a woken Node hosts
+		return nil, nil, false // a woken Node hosts
+	}
+	return db, st, true
+}
+
+func (s *Server) teamReadIdle(ctx context.Context, what string) (*jsonx.Object, bool) {
+	if !teamIdleReads[what] {
+		return nil, false
+	}
+	db, st, ok := s.teamNone(ctx)
+	if !ok {
+		return nil, false
 	}
 	o := jsonx.NewObject()
 	o.Set("hosting", false)
@@ -94,6 +107,66 @@ func (s *Server) teamReadIdle(ctx context.Context, what string) (*jsonx.Object, 
 	if what == "status" {
 		return s.teamStatusIdle(ctx, db, st, o)
 	}
+	return o, true
+}
+
+// teamWrite runs a writeTeamForGo op, answering while Node is idle the ops
+// that, hosting nothing and a member of nothing, throw before any state is
+// touched (G23):
+//   - policy: 409 "Only the organizer sets the policy";
+//   - invite, archive: 409 "Enable hosting first";
+//   - draft, and submit with no gallery file to inline: TeamClient.request's
+//     409 "Not a member of any team";
+//   - draft-clear: a fresh TeamCore holds no draft, so {value: null}.
+//
+// The rest (me, join, leave, enable, the channel and member writes) change
+// settings, rows or the client, and are Node's.
+func (s *Server) teamWrite(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error) {
+	if o, ok := s.teamWriteIdle(ctx, body); ok {
+		return o, nil
+	}
+	return s.Bridge.TeamWrite(ctx, body)
+}
+
+func (s *Server) teamWriteIdle(ctx context.Context, body *jsonx.Object) (*jsonx.Object, bool) {
+	op, _ := body.Val("op").(string)
+	msg := ""
+	switch op {
+	case "policy":
+		msg = "Only the organizer sets the policy"
+	case "invite", "archive":
+		msg = "Enable hosting first"
+	case "draft":
+		msg = "Not a member of any team"
+	case "submit":
+		// The gallery images are read before the request throws.
+		b, _ := jsonx.AsObject(body.Val("body"))
+		if files, ok := field(b, "files").([]any); ok {
+			for _, f := range files {
+				if fo, ok := jsonx.AsObject(f); ok {
+					if _, isStr := fo.Val("url").(string); isStr {
+						return nil, false
+					}
+				}
+			}
+		}
+		msg = "Not a member of any team"
+	case "draft-clear":
+	default:
+		return nil, false
+	}
+	if _, _, ok := s.teamNone(ctx); !ok {
+		return nil, false
+	}
+	o := jsonx.NewObject()
+	if msg == "" {
+		o.Set("value", nil)
+		return o, true
+	}
+	e := jsonx.NewObject()
+	e.Set("status", float64(409))
+	e.Set("message", msg)
+	o.Set("error", e)
 	return o, true
 }
 

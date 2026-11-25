@@ -986,7 +986,7 @@ func New(cfg Config) *Server {
 		s.RelayOAuth = mobilerelay.NewOAuth(cfg.PublicPort)
 		teamSignIn = func() *jsonx.Object { return s.RelayOAuth.Begin(true) }
 	}
-	team.Register(r, s.teamRead, s.Bridge.TeamWrite, teamSignIn) // G22: s.teamRead answers idle
+	team.Register(r, s.teamRead, s.teamWrite, teamSignIn) // G22/G23: idle reads and writes
 	if r.Enabled(teamhost.Group) {
 		// B18: the member listener's sockets and the team relay tunnel run
 		// here; Node keeps the team tables and the turn work.

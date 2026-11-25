@@ -1,0 +1,18 @@
+policy: 409 {"error":"Only the organizer sets the policy"}
+policy bad mode: 409 {"error":"Only the organizer sets the policy"}
+policy no body: 409 {"error":"Only the organizer sets the policy"}
+invite: 409 {"error":"Enable hosting first"}
+invite no body: 409 {"error":"Enable hosting first"}
+archive: 409 {"error":"Enable hosting first"}
+archive bad: 409 {"error":"Enable hosting first"}
+draft: 409 {"error":"Not a member of any team"}
+draft empty text: 409 {"error":"Not a member of any team"}
+draft no thread: 400 {"error":"threadId required"}
+draft clear: 200 {"draft":null}
+draft read: 200 {"draft":null}
+submit: 409 {"error":"Not a member of any team"}
+submit no body: 409 {"error":"Not a member of any team"}
+submit files: 409 {"error":"Not a member of any team"}
+submit odd files: 409 {"error":"Not a member of any team"}
+submit files object: 409 {"error":"Not a member of any team"}
+submit url file: 409 {"error":"Not a member of any team"}
