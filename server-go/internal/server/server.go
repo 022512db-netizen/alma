@@ -89,6 +89,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/modelcaps"
 	"github.com/yetone/alma/server-go/internal/mood"
 	"github.com/yetone/alma/server-go/internal/msgindex"
+	"github.com/yetone/alma/server-go/internal/nativepower"
 	"github.com/yetone/alma/server-go/internal/nettunnel"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/nodechild"
@@ -243,6 +244,8 @@ type Server struct {
 	goals      *threadshttp.Service // go-bridge(goal): threadshttp.GoalNodePath
 	imageGen   *threadshttp.Service // go-bridge(imagegen): threadshttp.ImageGenPath
 	memories   *memories.Service    // the turns' memory retrieval too (memories.RetrievalPath)
+
+	NativePower *nativepower.Service // G23: the power feed kept while Node was idle
 
 	// go-bridge(compactpersist): threadshttp.CompactPersistPath
 	compactPersist *threadshttp.Service
@@ -416,6 +419,9 @@ func New(cfg Config) *Server {
 		}
 		if s.Capture != nil {
 			go s.Capture.Resync() // G23: a capture host registered while Node was idle
+		}
+		if s.NativePower != nil {
+			go s.NativePower.Resync() // G23: the power feed Go kept while Node was idle
 		}
 		if s.activator != nil {
 			go s.activator.ResyncActive(context.Background()) // G23: a thread activated while Node was idle
@@ -1162,6 +1168,12 @@ func New(cfg Config) *Server {
 	(&updatehost.Service{Idle: s.idleUpdateInfo, FromPhone: func(r *http.Request) bool { return mobilerelay.FromPhone(r, s.Secret) }}).Register(r)
 	s.Capture = &capturehost.Service{Node: s.Bridge.CaptureHost, NodeUp: func() bool { return s.Child.Addr() != "" }} // B98, G23
 	s.Capture.Register(r)
+	s.NativePower = &nativepower.Service{ // G23
+		Idle:      func() bool { return s.idleFor("NATIVEPOWER") },
+		WaitReady: func(ctx context.Context) error { return s.Child.WaitReady(ctx) },
+		Forward:   func(ctx context.Context, body []byte) error { return s.Bridge.NativePower(ctx, body) },
+	}
+	s.NativePower.Register(r)
 	(&iabstate.Service{Settings: s.Settings.Stored}).Register(r)   // B98
 	s.Skills = &skills.Service{DB: s.DB, Bridge: skillsEnvBridge{Bridge: s.Bridge, s: s}}
 	if s.SmallWS.Owned() {

@@ -1,0 +1,252 @@
+// Package nativepower answers POST /api/native-power (electron/server.ts,
+// powerMonitor.nativeUpdate in electron/headless/electron-shim.ts) while
+// the lazy Node child is idle (G23). The native desktop app posts its power
+// feed there every few seconds: idle time, window focus, the displays,
+// Screen Recording and Accessibility, and lock / unlock / suspend / resume
+// as they happen. Proxied, the first post started Node at every launch.
+//
+// While Node is idle Go checks each update as nativeUpdate does (the same
+// 400s, fields before a bad one kept) and keeps the latest state; a power
+// event has no handler to run, as no Node service is up. When Node starts
+// it is handed that state in one update (the idle time grown since, and
+// lock-screen when the screen is still locked) before any later post
+// reaches it. With Node up every post is Node's.
+package nativepower
+
+import (
+	"context"
+	"log"
+	"math"
+	"net"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
+)
+
+// Group is the route group's kill-switch name.
+const Group = "native-power"
+
+// Path is the route.
+const Path = "/api/native-power"
+
+var powerEvents = map[string]bool{"suspend": true, "resume": true, "lock-screen": true, "unlock-screen": true, "shutdown": true}
+
+// Service keeps the feed while Node is idle.
+type Service struct {
+	// Idle reports a lazy Node child that is not up (nil: never).
+	Idle func() bool
+	// WaitReady waits for the Node child.
+	WaitReady func(ctx context.Context) error
+	// Forward posts one update to Node's route.
+	Forward func(ctx context.Context, body []byte) error
+	// Now is time.Now (tests set it).
+	Now func() time.Time
+
+	mu            sync.Mutex
+	owed          bool
+	displays      any
+	screenAccess  *bool
+	accessibility *bool
+	idleSeconds   float64
+	idleAt        time.Time
+	hasIdle       bool
+	focused       *bool
+	locked        bool
+}
+
+// Register adds the route.
+func (s *Service) Register(r *router.Registry) {
+	r.Handle(http.MethodPost, Path, Group, true, s.post)
+}
+
+func (s *Service) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+func isLoopback(remoteAddr string) bool {
+	h, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		return false
+	}
+	return h == "127.0.0.1" || h == "::1" || h == "::ffff:127.0.0.1"
+}
+
+func (s *Service) post(w http.ResponseWriter, r *http.Request, b []byte, over bool) error {
+	if !isLoopback(r.RemoteAddr) {
+		httpx.Error(w, r, http.StatusForbidden, "loopback only")
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Idle == nil || !s.Idle() {
+		if s.owed && s.WaitReady != nil {
+			// What Go kept goes first; then this post, through the proxy.
+			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+			if s.WaitReady(ctx) == nil {
+				s.flushLocked(ctx)
+			}
+			cancel()
+		}
+		return httpx.ErrDefer
+	}
+	in := jsonx.NewObject()
+	if len(b) > 0 || over || r.Header.Get("Content-Encoding") != "" {
+		o, ok := httpx.JSONBody(r, b, over)
+		if !ok {
+			return httpx.ErrDefer
+		}
+		in = o
+	}
+	if msg := s.applyLocked(in); msg != "" {
+		httpx.Error(w, r, http.StatusBadRequest, msg)
+		return nil
+	}
+	o := jsonx.NewRecord(1)
+	o.Set("success", true)
+	httpx.JSON(w, r, http.StatusOK, o)
+	return nil
+}
+
+// applyLocked is nativeUpdate: "" or its error, the fields before it kept.
+func (s *Service) applyLocked(in *jsonx.Object) string {
+	if v, ok := in.Get("displays"); ok {
+		if !validDisplays(v) {
+			return "displays must be a non-empty list of {id, bounds}"
+		}
+		s.displays, s.owed = v, true
+	}
+	if v, ok := in.Get("screenAccess"); ok {
+		t := v == true
+		s.screenAccess, s.owed = &t, true
+	}
+	if v, ok := in.Get("accessibility"); ok {
+		t := v == true
+		s.accessibility, s.owed = &t, true
+	}
+	if v, ok := in.Get("idleSeconds"); ok {
+		f, isNum := v.(float64)
+		if !isNum || math.IsInf(f, 0) || math.IsNaN(f) || f < 0 {
+			return "idleSeconds must be a number >= 0"
+		}
+		s.idleSeconds, s.idleAt, s.hasIdle, s.owed = f, s.now(), true, true
+	}
+	if v, ok := in.Get("focused"); ok {
+		t := v == true
+		s.focused, s.owed = &t, true
+	}
+	if v, ok := in.Get("event"); ok {
+		e, isStr := v.(string)
+		if !isStr || !powerEvents[e] {
+			return "unknown event"
+		}
+		switch e {
+		case "lock-screen":
+			s.locked, s.owed = true, true
+		case "unlock-screen":
+			s.locked = false
+		}
+	}
+	return ""
+}
+
+// validDisplays is shimDisplays(v) !== null.
+func validDisplays(v any) bool {
+	a, ok := v.([]any)
+	if !ok || len(a) == 0 {
+		return false
+	}
+	for _, d := range a {
+		o, ok := jsonx.AsObject(d)
+		if !ok {
+			return false
+		}
+		if _, ok := o.Val("id").(float64); !ok {
+			return false
+		}
+		if !validRect(o.Val("bounds")) {
+			return false
+		}
+	}
+	return true
+}
+
+// validRect is shimRect(v) !== null.
+func validRect(v any) bool {
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		return false
+	}
+	for _, k := range []string{"x", "y", "width", "height"} {
+		f, ok := o.Val(k).(float64)
+		if !ok || math.IsInf(f, 0) || math.IsNaN(f) {
+			return false
+		}
+	}
+	return true
+}
+
+// Update is the one update that hands Node the state kept (nil: none).
+func (s *Service) Update() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.updateLocked()
+}
+
+func (s *Service) updateLocked() []byte {
+	if !s.owed {
+		return nil
+	}
+	o := jsonx.NewObject()
+	if s.displays != nil {
+		o.Set("displays", s.displays)
+	}
+	if s.screenAccess != nil {
+		o.Set("screenAccess", *s.screenAccess)
+	}
+	if s.accessibility != nil {
+		o.Set("accessibility", *s.accessibility)
+	}
+	if s.hasIdle {
+		o.Set("idleSeconds", s.idleSeconds+s.now().Sub(s.idleAt).Seconds())
+	}
+	if s.focused != nil {
+		o.Set("focused", *s.focused)
+	}
+	if s.locked {
+		o.Set("event", "lock-screen")
+	}
+	if o.Len() == 0 {
+		return nil
+	}
+	return jsonx.Marshal(o)
+}
+
+func (s *Service) flushLocked(ctx context.Context) {
+	body := s.updateLocked()
+	s.owed, s.displays, s.screenAccess, s.accessibility = false, nil, nil, nil
+	s.hasIdle, s.focused, s.locked = false, nil, false
+	if body == nil || s.Forward == nil {
+		return
+	}
+	if err := s.Forward(ctx, body); err != nil {
+		log.Printf("[nativepower] handing the power feed to Node failed: %v", err)
+		return
+	}
+	log.Printf("[nativepower] power feed kept while Node was idle handed to Node")
+}
+
+// Resync hands a Node child that just became ready the state kept.
+func (s *Service) Resync() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.flushLocked(ctx)
+}
