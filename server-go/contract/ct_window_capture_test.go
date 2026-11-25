@@ -111,6 +111,13 @@ func TestWindowCaptureViaNativeHost(t *testing.T) {
 	token := uniq("ct-capture-token")
 	t.Cleanup(func() { ctDropCaptureHost(t, c) })
 
+	// G23: in lazy go mode the host is registered and used with Node idle.
+	wakes := func() int {
+		b, _ := os.ReadFile(os.Getenv("ALMA_CT_SERVER_LOG"))
+		return strings.Count(string(b), "[GoLazy] wake")
+	}
+	woke := wakes()
+
 	// route: POST /api/window-capture/native-host
 	// A trailing slash is trimmed; a new host is sent the keep-awake blockers.
 	reg := c.post("/api/window-capture/native-host", map[string]any{"url": h.srv.URL + "/", "token": token}).Want(200).Obj()
@@ -173,4 +180,9 @@ func TestWindowCaptureViaNativeHost(t *testing.T) {
 	// A failing host stays registered (only an unreachable one is dropped).
 	h.set(200, want)
 	c.post("/api/window-capture", map[string]any{"output": filepath.Join(t.TempDir(), "again.png")}).Want(200)
+	if os.Getenv("ALMA_GO_LAZY_NODE") == "1" && os.Getenv("ALMA_CT_SERVER") == "go" {
+		if w := wakes(); w != woke {
+			t.Errorf("lazy: %d Node wake(s) for the capture host", w-woke)
+		}
+	}
 }

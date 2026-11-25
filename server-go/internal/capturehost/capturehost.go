@@ -9,6 +9,12 @@
 // registration Go accepts is handed to Node's registry too
 // (/__alma_go/capture-host), and a host Go drops is dropped there.
 //
+// G23: a registration while the lazy Node child is not up (NodeUp false)
+// stays in Go: mirroring it would start Node at every launch of the native
+// app. Go posts the keep-awake blockers on a change as Node would (a Node
+// that is not running holds none), and Resync hands the host to Node each
+// time a child becomes ready.
+//
 // As in updatehost, a registration whose URL Go does not parse exactly as
 // WHATWG URL does (anything but http://127.0.0.1, http://[::1] or
 // http://localhost with an optional port and plain path), or a body Go does
@@ -23,6 +29,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -60,6 +67,8 @@ type Service struct {
 	// Node mirrors a registration into Node's registry (op "set") or drops
 	// it there ("drop"); an error leaves the group to Node.
 	Node func(ctx context.Context, op, url, token string) error
+	// NodeUp reports a running Node child; nil means always up.
+	NodeUp func() bool
 	// Client reaches the native app (nil: direct, no proxy).
 	Client *http.Client
 	// Now and TempDir are new Date() and os.tmpdir() (tests set them).
@@ -126,6 +135,16 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request, body []byte, 
 		return httpx.ErrDefer
 	}
 	next := &host{url: strings.TrimRight(u, "/"), token: tok}
+	if !s.nodeUp() {
+		if s.host == nil || *s.host != *next {
+			go s.postKeepAwake(next)
+		}
+		s.host = next
+		out := jsonx.NewObject()
+		out.Set("success", true)
+		httpx.JSON(w, r, 200, out)
+		return nil
+	}
 	// Node keeps the raw url (its own replace(/\/+$/, '')), posts keep-awake
 	// on a change and lists capture sources from it.
 	if err := s.Node(r.Context(), "set", u, tok); err != nil {
@@ -333,6 +352,41 @@ func (s *Service) capture(w http.ResponseWriter, r *http.Request, body []byte, o
 }
 
 // drop forgets h here and in Node (if host === h) host = null.
+func (s *Service) nodeUp() bool { return s.NodeUp == nil || s.NodeUp() }
+
+// postKeepAwake is postKeepAwake() with no blockers started: what an
+// earlier server started is not held any longer. Errors are dropped.
+func (s *Service) postKeepAwake(h *host) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.url+"/keep-awake", strings.NewReader(`{"blockers":{}}`))
+	if err != nil {
+		return
+	}
+	req.Header.Set(TokenHeader, h.token)
+	req.Header.Set("Content-Type", "application/json")
+	if res, err := s.client().Do(req); err == nil {
+		_, _ = io.Copy(io.Discard, res.Body)
+		res.Body.Close()
+	}
+}
+
+// Resync gives a Node child that just became ready the host Go holds (one
+// registered while Node was not up, or one a restarted child lost). A
+// failure leaves the host to Go; the next ready child gets it.
+func (s *Service) Resync() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.nodeOwned || s.host == nil || s.Node == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.Node(ctx, "set", s.host.url, s.host.token); err != nil {
+		log.Printf("[capturehost] handing the host to Node: %v", err)
+	}
+}
+
 func (s *Service) drop(h *host) {
 	s.mu.Lock()
 	mine := s.host == h
@@ -340,7 +394,7 @@ func (s *Service) drop(h *host) {
 		s.host = nil
 	}
 	s.mu.Unlock()
-	if mine && s.Node != nil {
+	if mine && s.Node != nil && s.nodeUp() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = s.Node(ctx, "drop", h.url, h.token)

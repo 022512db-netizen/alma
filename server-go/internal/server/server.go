@@ -196,6 +196,7 @@ type Server struct {
 	Heartbeat  *heartbeat.Service       // nil while Node runs its own heartbeat timer
 	Email      *email.Manager           // nil while Node runs the IMAP runners
 	Terminal   *terminal.Manager        // nil while Node owns the terminal sessions
+	Capture    *capturehost.Service     // G23: handed to each ready Node child
 	ClaudeSub  *claudesub.Service       // nil while Node owns the Claude subscription tokens
 	Copilot    *copilot.Service         // nil while Node owns the Copilot accounts
 	ACP        *acphost.Host            // nil while Node owns the ACP agents (B102)
@@ -410,6 +411,9 @@ func New(cfg Config) *Server {
 		}
 		if s.Terminal != nil {
 			go s.Terminal.Resync() // G22: sessions opened while Node was idle
+		}
+		if s.Capture != nil {
+			go s.Capture.Resync() // G23: a capture host registered while Node was idle
 		}
 	}
 	if startup.InGo() && cfg.DataDir != "" { // G18c: resetStuckGenerations' handoff to Node
@@ -1146,7 +1150,8 @@ func New(cfg Config) *Server {
 	// G22: status while Node is idle. A phone's restart is told by the Go
 	// relay's proof, or the bridge secret Node's LAN-direct responder sends.
 	(&updatehost.Service{Idle: s.idleUpdateInfo, FromPhone: func(r *http.Request) bool { return mobilerelay.FromPhone(r, s.Secret) }}).Register(r)
-	(&capturehost.Service{Node: s.Bridge.CaptureHost}).Register(r) // B98
+	s.Capture = &capturehost.Service{Node: s.Bridge.CaptureHost, NodeUp: func() bool { return s.Child.Addr() != "" }} // B98, G23
+	s.Capture.Register(r)
 	(&iabstate.Service{Settings: s.Settings.Stored}).Register(r)   // B98
 	s.Skills = &skills.Service{DB: s.DB, Bridge: skillsEnvBridge{Bridge: s.Bridge, s: s}}
 	if s.SmallWS.Owned() {

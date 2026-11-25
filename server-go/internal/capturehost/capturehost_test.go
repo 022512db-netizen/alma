@@ -196,3 +196,88 @@ func esc(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b[1 : len(b)-1])
 }
+
+// G23: with Node not up, a registration stays in Go: no mirror, the
+// keep-awake post on a change only, the capture served, a dead host dropped
+// without Node; Resync hands the host over once Node is up.
+func TestIdleRegistration(t *testing.T) {
+	reg, s, f, srv := rig(t)
+	up := false
+	s.NodeUp = func() bool { return up }
+	posts := func() []string {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		var out []string
+		for _, b := range f.bodies {
+			if strings.HasPrefix(b, "/keep-awake ") {
+				out = append(out, b)
+			}
+		}
+		return out
+	}
+	waitPosts := func(n int) {
+		t.Helper()
+		for i := 0; i < 200 && len(posts()) < n; i++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if got := posts(); len(got) != n {
+			t.Fatalf("keep-awake posts %v, want %d", got, n)
+		}
+	}
+	s.Resync() // no host: nothing to hand over
+	want(t, reg, "/api/window-capture/native-host", `{"url":"`+srv.URL+`/","token":"`+tok+`"}`, 200, `{"success":true}`)
+	waitPosts(1)
+	if got := posts()[0]; got != "/keep-awake "+tok+` {"blockers":{}}` {
+		t.Fatal(got)
+	}
+	// The same host again: no change, no post.
+	want(t, reg, "/api/window-capture/native-host", `{"url":"`+srv.URL+`","token":"`+tok+`"}`, 200, `{"success":true}`)
+	time.Sleep(50 * time.Millisecond)
+	waitPosts(1)
+	// Another token is a change.
+	tok2 := tok + "-2"
+	want(t, reg, "/api/window-capture/native-host", `{"url":"`+srv.URL+`","token":"`+tok2+`"}`, 200, `{"success":true}`)
+	waitPosts(2)
+	if len(f.node) != 0 {
+		t.Fatalf("Node was asked while not up: %v", f.node)
+	}
+	want(t, reg, "/api/window-capture", `{"output":"rel.png"}`, 200,
+		`{"path":"`+esc(filepath.Join(s.TempDir(), "Alma 2026-03-04 at 05.06.07.png"))+`","bytes":7}`)
+
+	// Node comes up: Resync gives it the host, once per ready child.
+	up = true
+	s.Resync()
+	if strings.Join(f.node, "|") != "set "+srv.URL+" "+tok2 {
+		t.Fatal(f.node)
+	}
+	// While up, registrations mirror as before.
+	want(t, reg, "/api/window-capture/native-host", `{"url":"`+srv.URL+`","token":"`+tok+`"}`, 200, `{"success":true}`)
+	if f.node[len(f.node)-1] != "set "+srv.URL+" "+tok {
+		t.Fatal(f.node)
+	}
+	waitPosts(2) // Node posts its own keep-awake; Go does not
+
+	// Node gone again, the host dead: dropped in Go only.
+	up = false
+	f.node = nil
+	srv.Close()
+	want(t, reg, "/api/window-capture", `{}`, 500, `{"error":"Alma main window is not available"}`)
+	if len(f.node) != 0 {
+		t.Fatalf("drop reached Node: %v", f.node)
+	}
+	up = true
+	s.Resync()
+	if len(f.node) != 0 {
+		t.Fatalf("Resync with no host: %v", f.node)
+	}
+
+	// A Resync that fails keeps the host in Go.
+	reg2, s2, f2, srv2 := rig(t)
+	s2.NodeUp = func() bool { return false }
+	want(t, reg2, "/api/window-capture/native-host", `{"url":"`+srv2.URL+`","token":"`+tok+`"}`, 200, `{"success":true}`)
+	s2.Node = func(context.Context, string, string, string) error { return errors.New("down") }
+	s2.Resync()
+	want(t, reg2, "/api/window-capture", `{"output":"x.png"}`, 200,
+		`{"path":"`+esc(filepath.Join(s2.TempDir(), "Alma 2026-03-04 at 05.06.07.png"))+`","bytes":7}`)
+	_ = f2
+}
