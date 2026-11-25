@@ -16,8 +16,9 @@ import { desktopCapturer, screen } from 'electron';
 import { execFile } from 'node:child_process';
 import type { RemoteInputArgs } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
+import { buttonCode, playPointer } from './screen-click';
 import { openPortalScreen, type PortalOptions } from './screen-portal';
-import { BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, connectVirtualPointer, type VirtualPointer } from './wayland-pointer';
+import { connectVirtualPointer, type VirtualPointer } from './wayland-pointer';
 
 /** Wheel pixels per xdotool wheel click. */
 const WHEEL_STEP_PX = 40;
@@ -553,7 +554,6 @@ function waylandScreen(first: VirtualPointer): LinuxScreen {
         p.move(d.bounds.x - l.x + fx * d.bounds.width, d.bounds.y - l.y + fy * d.bounds.height, l.width, l.height);
         return p;
     };
-    const code = (b?: string) => (b === 'right' ? BTN_RIGHT : b === 'middle' ? BTN_MIDDLE : BTN_LEFT);
     const ensureAwake = createDisplayWaker({
         outputs: compositorOutputs,
         wake: wakeOutputs,
@@ -578,13 +578,6 @@ function waylandScreen(first: VirtualPointer): LinuxScreen {
             buffer: true,
             timeoutMs: GRIM_TIMEOUT_MS,
         });
-    const click = async (p: VirtualPointer, c: number, times = 1) => {
-        for (let n = 0; n < times; n++) {
-            if (n) await new Promise(r => setTimeout(r, 30));
-            p.button(c, true);
-            p.button(c, false);
-        }
-    };
 
     return {
         async shot({ maxWidth, quality, displayId }) {
@@ -608,21 +601,12 @@ function waylandScreen(first: VirtualPointer): LinuxScreen {
             switch (args.kind) {
                 case 'pointer': {
                     const p = await moveTo(args.x, args.y, args.display_id);
-                    switch (args.action) {
-                        case 'down':
-                            return p.button(code(args.button), true);
-                        case 'up':
-                            return p.button(code(args.button), false);
-                        case 'click':
-                            return click(p, code(args.button));
-                        case 'double':
-                            return click(p, BTN_LEFT, 2);
-                        case 'right':
-                            return click(p, BTN_RIGHT);
-                        case 'middle':
-                            return click(p, BTN_MIDDLE);
-                    }
-                    return;
+                    // Paced like a hand (screen-click.ts), as the portal's input is.
+                    return playPointer(args.action, buttonCode(args.button), {
+                        move: () => undefined,
+                        button: (c, pressed) => p.button(c, pressed),
+                        wait: ms => new Promise(r => setTimeout(r, ms)),
+                    });
                 }
                 case 'scroll': {
                     const p = await moveTo(args.x, args.y, args.display_id);

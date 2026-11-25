@@ -14,12 +14,10 @@ import path from 'node:path';
 import portalSource from './screen-portal.py?raw';
 import type { RemoteInputArgs } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
+import { buttonCode, playPointer } from './screen-click';
 import { xdotoolKey } from './screen-linux';
 import { encodeJpeg } from './workers/jpegEncoderClient';
 
-const BTN_LEFT = 0x110;
-const BTN_RIGHT = 0x111;
-const BTN_MIDDLE = 0x112;
 const FIRST_FRAME_WAIT_MS = 5_000;
 /** The helper answers a shot at once; past this it is stuck. */
 const SHOT_REPLY_MS = 5_000;
@@ -318,24 +316,13 @@ export function openPortalScreen(opts: PortalOptions = {}): Promise<PortalScreen
             async input(args) {
                 if (failure) throw failure;
                 switch (args.kind) {
-                    case 'pointer': {
-                        send({ cmd: 'motion', x: args.x, y: args.y });
-                        const button = args.button === 'right' ? BTN_RIGHT : args.button === 'middle' ? BTN_MIDDLE : BTN_LEFT;
-                        const press = (b: number) => {
-                            send({ cmd: 'button', button: b, state: 1 });
-                            send({ cmd: 'button', button: b, state: 0 });
-                        };
-                        if (args.action === 'down') send({ cmd: 'button', button, state: 1 });
-                        else if (args.action === 'up') send({ cmd: 'button', button, state: 0 });
-                        else if (args.action === 'click') press(button);
-                        else if (args.action === 'double') {
-                            press(BTN_LEFT);
-                            await new Promise(r => setTimeout(r, 30));
-                            press(BTN_LEFT);
-                        } else if (args.action === 'right') press(BTN_RIGHT);
-                        else if (args.action === 'middle') press(BTN_MIDDLE);
-                        return;
-                    }
+                    case 'pointer':
+                        // Paced like a hand (screen-click.ts): sent all at once, KWin's Wayland apps lose the click.
+                        return playPointer(args.action, buttonCode(args.button), {
+                            move: () => send({ cmd: 'motion', x: args.x, y: args.y }),
+                            button: (b, pressed) => send({ cmd: 'button', button: b, state: pressed ? 1 : 0 }),
+                            wait: ms => new Promise(r => setTimeout(r, ms)),
+                        });
                     case 'scroll':
                         send({ cmd: 'motion', x: args.x, y: args.y });
                         // Natural direction in, wheel direction out: positive dy shows what is above.
