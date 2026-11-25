@@ -20,6 +20,10 @@ func remoteLaunchNow(t *testing.T, c *ctClient) map[string]any {
 
 func TestCtRemoteLaunch(t *testing.T) {
 	c := newClient(t)
+	// patchRemoteLaunch writes into the stored settings row, which a fresh
+	// server has only after a settings save: save an empty patch so the
+	// test passes alone, not only after another test saved settings.
+	c.put("/api/settings", map[string]any{}).Want(200)
 	before := remoteLaunchNow(t, c)
 	t.Cleanup(func() {
 		restore := map[string]any{"lastHostId": before["lastHostId"]}

@@ -210,6 +210,9 @@ if [ "${CT_GEN_MIRROR_DEBUG:-}" = 1 ]; then export ALMA_GEN_MIRROR_DEBUG=1; fi
 # fails the same way in both servers instead of starting Node's LibreOffice
 # download (an external host): TestCtMediaB32.
 export ALMA_PRESENTATION_RENDERER_PATH=$sandbox/no-renderer
+# G23: Node writes its route table here (electron/route-table.ts) for
+# TestCtNodeRouteTable.
+export ALMA_NODE_ROUTE_TABLE=$sandbox/node-routes.json
 # B33: the bun both servers resolve is $sandbox/bun/bun, missing until
 # TestCtBunB33 writes a fake one (no machine bun runs); a gh that
 # TestCtWorkspacesGitHubB33 writes to $sandbox/ghbin comes first on PATH

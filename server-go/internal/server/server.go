@@ -2216,12 +2216,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.Handler.ServeHTTP(w, r)
 			return
 		}
+		if s.nodeUnknownSocket(w, r) { // G23: no Node handler takes it
+			return
+		}
 		proxy.Trace("ws", r)
 		s.Proxy.ServeHTTP(w, r)
 		return
 	}
 	rt := s.Registry.Lookup(r)
 	if rt == nil {
+		if s.nodeUnknownRoute(w, r) { // G23: no Node route takes it
+			return
+		}
 		proxy.Trace("unmatched", r)
 		s.Proxy.ServeHTTP(w, r)
 		return

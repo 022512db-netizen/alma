@@ -621,6 +621,7 @@ import { pluginHooks } from './plugins/hooks';
 import { cloudSyncService } from './cloud-sync/cloudSyncService';
 import { executeStatusBarCommand, setStatusBarCommandExecutor, statusBarManager } from './plugins/statusBarManager';
 import { executeCommand, getAllCommands, hasCommand, respondPluginUIRequest } from './plugins/context';
+import { recordRouteTable, writeRouteTable } from './route-table';
 import { attachPluginUIHostSocket, cancelPluginUIProgress, PLUGIN_UI_HOST_PATH, PLUGIN_UI_HOST_VERSION } from './plugins/uiHost';
 import { providerRegistry } from './plugins/providerRegistry';
 import { noTeamModelNotice, pickAutomatedTurnModel } from './automated-turn-model';
@@ -4467,6 +4468,7 @@ export class APIServer {
     constructor(port: number = 23001) {
         this.port = port;
         this.app = express();
+        recordRouteTable(this.app); // ALMA_NODE_ROUTE_TABLE only (route-table.ts)
         const userDataPath = app?.getPath ? app.getPath('userData') : process.cwd();
         this.galleryCacheDir = path.join(userDataPath, 'gallery_cache');
         this.attachmentsDir = path.join(userDataPath, 'attachments');
@@ -9626,6 +9628,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         });
 
         // 404 catch-all for unmatched routes (must be last)
+        writeRouteTable(); // what the catch-all leaves to the routes above
         this.app.use('/api/{*path}', (req, res) => {
             console.log(`[404] Unmatched route: ${req.method} ${req.originalUrl}`);
             res.status(404).json({ error: 'Route not found', path: req.originalUrl });
