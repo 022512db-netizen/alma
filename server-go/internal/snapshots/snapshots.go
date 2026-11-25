@@ -161,7 +161,17 @@ func (s *Service) Create(message string) (*Snapshot, error) {
 
 func (s *Service) initialize() error {
 	if s.initialized {
-		return nil
+		// The Service outlives its workspace: a deleted thread's workspace
+		// goes to the trash and the next thread of that title gets the same
+		// path. Writing into the missing snapshots/ failed every snapshot
+		// there, so start over on the new folder (as Node does).
+		if _, err := os.Stat(s.snaps); err == nil {
+			return nil
+		}
+		s.initialized = false
+		s.current = nil
+		s.mtime = map[string]int64{}
+		s.indexStamp = stamp{}
 	}
 	if err := os.MkdirAll(s.objects, 0o755); err != nil {
 		return err

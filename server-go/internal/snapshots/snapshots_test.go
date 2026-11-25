@@ -179,3 +179,29 @@ func TestCreateTooLargeAndShared(t *testing.T) {
 		}
 	}
 }
+
+// TestCreateAfterWorkspaceTrashed: a deleted thread's workspace goes to the
+// trash and a new thread of the same title gets the same path; the Service
+// Get keeps for that root snapshots it again from scratch.
+func TestCreateAfterWorkspaceTrashed(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "ok-8")
+	write(t, root, "a.txt", "hello")
+	s := Get(root)
+	if _, err := s.Create("first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "b.txt", "new")
+	snap, err := s.Create("again")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.Added != 1 || snap.Deleted != 0 || snap.ParentID != nil {
+		t.Fatalf("after the trash: %+v", snap)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".alma-snapshots/snapshots", snap.ID+".json")); err != nil {
+		t.Fatal(err)
+	}
+}

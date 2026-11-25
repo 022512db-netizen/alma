@@ -149,7 +149,20 @@ export class SnapshotService {
     // ========================================================================
 
     async initialize(): Promise<void> {
-        if (this.initialized) return;
+        if (this.initialized) {
+            // This instance outlives its workspace: a deleted thread's workspace
+            // goes to the trash and the next thread of that title gets the same
+            // path. Writing into the missing snapshots/ failed every snapshot
+            // there (ENOENT), so start over on the new folder.
+            try {
+                await fs.access(this.snapshotsDir);
+                return;
+            } catch {
+                this.initialized = false;
+                this.currentIndex = null;
+                this.mtimeCache.clear();
+            }
+        }
 
         // Create directory structure
         await fs.mkdir(this.objectsDir, { recursive: true });

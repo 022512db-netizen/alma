@@ -50,3 +50,32 @@ describe('SnapshotService ignorePatterns', () => {
         expect(files.some(f => f.startsWith('node_modules'))).toBe(false);
     });
 });
+
+// A deleted thread's workspace goes to the trash and a new thread of the same
+// title gets the same path; getSnapshotService's instance for that root
+// snapshots it again from scratch instead of failing with ENOENT.
+describe('SnapshotService after its workspace was trashed', () => {
+    let parent: string;
+
+    beforeEach(async () => {
+        parent = await fs.mkdtemp(path.join(os.tmpdir(), 'alma-snap-trash-'));
+    });
+    afterEach(async () => {
+        await fs.rm(parent, { recursive: true, force: true });
+    });
+
+    it('starts over on the new folder at the same path', async () => {
+        const root = path.join(parent, 'ok-8');
+        await fs.mkdir(root, { recursive: true });
+        await fs.writeFile(path.join(root, 'a.txt'), 'hello');
+        const service = new SnapshotService(root);
+        await service.createSnapshot('first');
+        await fs.rm(root, { recursive: true, force: true });
+        await fs.mkdir(root, { recursive: true });
+        await fs.writeFile(path.join(root, 'b.txt'), 'new');
+        const snap = await service.createSnapshot('again');
+        expect(Object.keys(snap.index)).toEqual(['b.txt']);
+        expect(snap.parentId).toBeNull();
+        await fs.access(path.join(root, '.alma-snapshots', 'snapshots', `${snap.id}.json`));
+    });
+});
