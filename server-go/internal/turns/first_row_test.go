@@ -1,9 +1,11 @@
 package turns
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -52,4 +54,36 @@ func TestFirstRowCarriesFirstChunk(t *testing.T) {
 	if first := string(b.rows[0].Message); !strings.Contains(first, `"text":"Hel"`) {
 		t.Fatalf("first row = %s, want the first chunk", first)
 	}
+}
+
+// TestAwaitFirstRow: a Task tool's events wait for the parent's assistant
+// row (TestCtTaskEventPush's order: message_added assistant before
+// subagent_message_added), and a turn without the gate does not wait.
+func TestAwaitFirstRow(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	tr := &turn{ctx: ctx, p: &nodebridge.TurnPrepareResponse{}, firstRow: make(chan struct{})}
+	done := make(chan struct{})
+	go func() { tr.awaitFirstRow(context.Background()); close(done) }()
+	select {
+	case <-done:
+		t.Fatal("awaitFirstRow returned before the row was written")
+	case <-time.After(100 * time.Millisecond):
+	}
+	tr.firstRowDone()
+	tr.firstRowDone() // the loop's end closes it again: no panic
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("awaitFirstRow still waiting after the row was written")
+	}
+
+	// The tool's own ctx ends the wait (a stopped turn).
+	tr2 := &turn{ctx: ctx, p: &nodebridge.TurnPrepareResponse{}, firstRow: make(chan struct{})}
+	tctx, tcancel := context.WithCancel(context.Background())
+	tcancel()
+	tr2.awaitFirstRow(tctx)
+
+	// No gate (a subagent's own turn): no wait.
+	(&turn{ctx: ctx}).awaitFirstRow(context.Background())
 }

@@ -76,6 +76,7 @@ func (t *turn) runTaskRec(ctx context.Context, tb TaskBridge, rb TaskRunBridge, 
 	if ctx.Err() != nil && rec != nil {
 		return &nodebridge.TurnTaskResponse{Aborted: true, Error: "Generation stopped"}, true, nil
 	}
+	t.awaitFirstRow(ctx)
 	setup, setupEv := t.localTaskSetup(ctx, rec, taskID, toolCallID, fields)
 	var run *taskRun
 	base := context.WithoutCancel(ctx)

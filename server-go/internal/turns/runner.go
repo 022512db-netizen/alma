@@ -572,7 +572,8 @@ func (r *Runner) Run(raw json.RawMessage) {
 	t := &turn{r: r, p: &p, ctx: ctx, cancel: cancel, storageID: p.MessageStorageID, uiMessageID: p.UIMessageID, thinkingDisabled: p.ThinkingDisabled,
 		modelOutputs: map[string]*provider.ToolResultOutput{}, approvals: map[string]*jsjson.Object{},
 		toolStartTS: map[string]float64{}, toolStart: map[string]time.Time{}, toolDur: map[string]float64{},
-		reasonStart: map[int]float64{}, reasonDur: map[int]float64{}, preTailSystemPrompt: preTailSystemPrompt}
+		reasonStart: map[int]float64{}, reasonDur: map[int]float64{}, preTailSystemPrompt: preTailSystemPrompt,
+		firstRow: make(chan struct{})}
 	r.mu.Lock()
 	if r.turns == nil {
 		r.turns = map[string]*turn{}
@@ -749,6 +750,13 @@ type turn struct {
 	approvals       map[string]*jsjson.Object
 	captured        any
 	latestStepInput []ai.ModelMessage
+
+	// firstRow is closed once the assistant row is written (or the stream
+	// loop ended without one): a subagent's events wait for it, so Node's
+	// message_added for the assistant goes out before the subagent's
+	// (task_run.go). nil (a subagent's own turn, tests): no wait.
+	firstRow     chan struct{}
+	firstRowOnce sync.Once
 
 	// lifecycle slice C (finwindow.go): the finalize window, open from
 	// finalizeGo until /turn/finish returned; a stop that came first claims
@@ -1376,6 +1384,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			}
 			t.r.fence()
 			resp, err := t.row(nodebridge.RowFirst, body, ended)
+			t.firstRowDone()
 			if err != nil {
 				iterCancel()
 				t.stopTimer()
@@ -1491,6 +1500,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			}
 		}
 		firstWaiting, firstEnded = nil, false
+		t.firstRowDone()
 		wd.stop()
 		t.stopTimer()
 
@@ -2897,4 +2907,36 @@ func stampGenerationRequested(p *nodebridge.TurnPrepareResponse, now time.Time) 
 	p.FinalizeWindow = &w
 	p.GenerationRequestedAtMs = ms
 	p.GoClock = true
+}
+
+// firstRowDone opens the subagent events' wait (firstRow).
+func (t *turn) firstRowDone() {
+	if t.firstRow != nil {
+		t.firstRowOnce.Do(func() { close(t.firstRow) })
+	}
+}
+
+// firstRowWait bounds awaitFirstRow: the row comes from the loop's own
+// snapshots, so this is only a guard against a stream that never yields
+// one; past it the events go out unordered rather than the tool stalling.
+const firstRowWait = 10 * time.Second
+
+// awaitFirstRow waits until the assistant row is written, the turn's
+// stream loop ended, ctx is done, or firstRowWait passed. Tools run in the stream's producer
+// (ai.StreamText executes them at the model call's end) while the loop
+// that writes the first row reads behind it, so without the wait a Task
+// tool's first pushed event could reach Node before the row did.
+func (t *turn) awaitFirstRow(ctx context.Context) {
+	if t.firstRow == nil {
+		return
+	}
+	timer := time.NewTimer(firstRowWait)
+	defer timer.Stop()
+	select {
+	case <-t.firstRow:
+	case <-ctx.Done():
+	case <-t.ctx.Done():
+	case <-timer.C:
+		log.Printf("[turns] turn %s: the assistant row was not written in %s; the Task's events go out first", t.p.TurnID, firstRowWait)
+	}
 }
