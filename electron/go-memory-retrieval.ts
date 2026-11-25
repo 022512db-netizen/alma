@@ -27,6 +27,10 @@ export interface MemoryRetrievalProgress {
     stage: 'retrieving' | 'ready';
     message: string;
     retrievedMemories?: UsedMemory[];
+    /** No embedding provider resolves: the app shows a setup hint (X: Xezn_w). */
+    noEmbeddingModel?: boolean;
+    /** Why the retrieval failed (the embedding call's error), for the app. */
+    error?: string;
 }
 
 export interface GoMemoryRetrievalRequest {
@@ -66,6 +70,8 @@ export async function retrieveMemoriesInGo(
         if (ev.type === 'progress') {
             const p: MemoryRetrievalProgress = { stage: ev.stage, message: ev.message };
             if (Array.isArray(ev.retrievedMemories)) p.retrievedMemories = ev.retrievedMemories;
+            if (ev.noEmbeddingModel === true) p.noEmbeddingModel = true;
+            if (typeof ev.error === 'string') p.error = ev.error;
             onProgress?.(p);
             return undefined;
         }

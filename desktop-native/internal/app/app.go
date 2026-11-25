@@ -71,6 +71,8 @@ type App struct {
 	n3a    n3aState      // replies, reactions, herdr chat cards (n3a_state.go)
 	y2     y2State       // typing indicator: compaction result, analysis stages (y2_origin.go)
 
+	memNote memNotice // why memory found nothing (memory_notice.go)
+
 	backendErr string
 	connected  bool
 

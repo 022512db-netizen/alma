@@ -130,10 +130,11 @@ func TestRetrieve(t *testing.T) {
 		t.Fatalf("no user: %s", l[1])
 	}
 
-	// A failed embedding: Node's "Memory retrieval failed".
+	// A failed embedding: Node's "Memory retrieval failed", with the reason
+	// the app shows (X: Xezn_w).
 	e.settings(t, `{"memory":{"queryRewriting":false}}`)
 	l = e.run(t, `{"message":"boom","threadId":"t1"}`)
-	if len(l) != 3 || l[1] != `{"type":"progress","stage":"ready","message":"Memory retrieval failed","retrievedMemories":[]}` || l[2] != emptyResult {
+	if len(l) != 3 || l[1] != `{"type":"progress","stage":"ready","message":"Memory retrieval failed","retrievedMemories":[],"error":"kaboom"}` || l[2] != emptyResult {
 		t.Fatalf("failed: %v", l)
 	}
 	// An unusual vector, or a fractional limit: Node's.
@@ -145,11 +146,18 @@ func TestRetrieve(t *testing.T) {
 	if l := e.run(t, `{"message":"x","threadId":"t1"}`); len(l) != 1 || !strings.HasPrefix(l[0], `{"type":"fallback"`) {
 		t.Fatalf("fraction: %v", l)
 	}
-	// No embedding provider: nothing.
+	// No embedding provider: no memories, and a note the app turns into a
+	// setup hint instead of memory silently doing nothing (X: Xezn_w).
 	e.settings(t, `{}`)
 	e.f.noProvider = true
-	if l := e.run(t, `{"message":"x","threadId":"t1"}`); len(l) != 1 || l[0] != emptyResult {
+	if l := e.run(t, `{"message":"x","threadId":"t1"}`); len(l) != 2 ||
+		l[0] != `{"type":"progress","stage":"ready","message":"No embedding model","retrievedMemories":[],"noEmbeddingModel":true}` || l[1] != emptyResult {
 		t.Fatalf("no provider: %v", l)
+	}
+	// Memory off: no note.
+	e.settings(t, `{"memory":{"enabled":false}}`)
+	if l := e.run(t, `{"message":"x","threadId":"t1"}`); len(l) != 1 || l[0] != emptyResult {
+		t.Fatalf("no provider, memory off: %v", l)
 	}
 }
 

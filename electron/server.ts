@@ -429,7 +429,7 @@ import { createAutoWorktreeInGo, useGoWorktree } from './go-worktree';
 import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image-gen';
 import { gateSkillTool, searchableBuiltins } from './turn-skill-gate';
 import { goSkillAnalysisOn, useGoSkillAnalysis } from './go-skill-analysis';
-import { goMemoryRetrievalOn, retrieveMemoriesInGo, useGoMemoryRetrieval } from './go-memory-retrieval';
+import { goMemoryRetrievalOn, retrieveMemoriesInGo, useGoMemoryRetrieval, type MemoryRetrievalProgress } from './go-memory-retrieval';
 import { analyzeToolsForMessage, toolPicksOrFallback, type ToolAnalysisProgress, type ToolAnalysisResult, type ContextMessage, type AnalyzableToolKey } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, type SkillAnalysisResult, skillsToSkillInfo } from './skill-analysis';
 import { shouldEnablePresentationSkill } from './presentation-routing';
@@ -24059,7 +24059,7 @@ English only. Match the storage format. No quotes around output.`,
     private async retrieveMemoriesForContext(
         userMessage: string,
         threadId: string,
-        onProgress?: (progress: { stage: 'retrieving' | 'ready'; message: string; retrievedMemories?: Array<{ id: string; content: string }> }) => void,
+        onProgress?: (progress: MemoryRetrievalProgress) => void,
         userId?: string,
         toolModelOverride?: string
     ): Promise<{ context: string; usedMemories: Array<{ id: string; content: string }> }> {
@@ -24088,6 +24088,8 @@ English only. Match the storage format. No quotes around output.`,
         const embeddingProvider = this.getEmbeddingProvider();
         if (!embeddingProvider) {
             console.log('No embedding provider available for memory retrieval');
+            // Said, not just logged: the app shows a setup hint (X: Xezn_w).
+            onProgress?.({ stage: 'ready', message: 'No embedding model', retrievedMemories: [], noEmbeddingModel: true });
             return { context: '', usedMemories: [] };
         }
 
@@ -24121,8 +24123,13 @@ English only. Match the storage format. No quotes around output.`,
             }
         } catch (error) {
             console.error('Error retrieving memories:', error);
-            // On error, broadcast ready with empty array
-            onProgress?.({ stage: 'ready', message: 'Memory retrieval failed', retrievedMemories: [] });
+            // On error, broadcast ready with empty array, and why (the app shows it)
+            onProgress?.({
+                stage: 'ready',
+                message: 'Memory retrieval failed',
+                retrievedMemories: [],
+                error: error instanceof Error ? error.message : String(error),
+            });
         }
 
         return { context: '', usedMemories: [] };
@@ -26334,6 +26341,8 @@ ${memoryList}`;
                         stage: progress.stage,
                         message: progress.message,
                         retrievedMemories: progress.retrievedMemories,
+                        ...(progress.noEmbeddingModel ? { noEmbeddingModel: true } : {}),
+                        ...(progress.error ? { error: progress.error } : {}),
                     });
                 },
                 memUserId,

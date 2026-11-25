@@ -164,6 +164,9 @@ func (a *App) y2OnEvent(ev api.Event) {
 			a.y2SetInfo(&y2CompactionInfo{count: d.CompactedMessageCount, saved: d.OriginalTokens - d.CompactedTokens})
 		}
 	case "tool_analysis_progress", "skill_analysis_progress", "memory_retrieval_progress":
+		if ev.Type == "memory_retrieval_progress" {
+			a.memRetrievalNotice(ev.Data)
+		}
 		var d struct {
 			Stage   string `json:"stage"`
 			Message string `json:"message"`

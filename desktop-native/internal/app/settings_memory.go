@@ -355,6 +355,7 @@ func (a *App) memSelectEmbedding(st *memState, value string) {
 // memSaveEmbedding is saveEmbeddingModel: set it locally and PUT the
 // settings right away to learn whether a rebuild is needed.
 func (a *App) memSaveEmbedding(st *memState, value string) {
+	a.memNoticeClear()
 	s := &a.sw
 	if value == "" {
 		s.set("memory.embeddingModel", "") // a2: saveEmbeddingModel stores an empty string
@@ -597,6 +598,9 @@ func (a *App) memEmbedPanels(c *ui.Context, p *theme.Palette, st *memState) {
 		}
 	}
 
+	if title, detail := a.memNoticeText(); title != "" {
+		failPanel(title, detail, false)
+	}
 	if d := st.download; d != nil {
 		switch d.Status {
 		case "downloading":

@@ -53,6 +53,25 @@ describe('go-memory-retrieval', () => {
         }
     });
 
+    it('passes on why memory found nothing: no embedding model, or the embedding error (X: Xezn_w)', async () => {
+        const empty = { context: '', usedMemories: [] };
+        const go = await fakeGo([
+            { type: 'progress', stage: 'ready', message: 'No embedding model', retrievedMemories: [], noEmbeddingModel: true },
+            { type: 'progress', stage: 'ready', message: 'Memory retrieval failed', retrievedMemories: [], error: 'model not found' },
+            { type: 'result', result: empty },
+        ]);
+        const stages: unknown[] = [];
+        try {
+            expect(await retrieveMemoriesInGo(req, p => stages.push(p))).toEqual(empty);
+            expect(stages).toEqual([
+                { stage: 'ready', message: 'No embedding model', retrievedMemories: [], noEmbeddingModel: true },
+                { stage: 'ready', message: 'Memory retrieval failed', retrievedMemories: [], error: 'model not found' },
+            ]);
+        } finally {
+            await go.close();
+        }
+    });
+
     it('hands a fallback back', async () => {
         const go = await fakeGo([{ type: 'fallback', reason: 'defer' }]);
         try {

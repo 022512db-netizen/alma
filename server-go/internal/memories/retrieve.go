@@ -8,7 +8,8 @@ package memories
 //
 // Wire: POST RetrievalPath answers NDJSON events, in order:
 //
-//	{"type":"progress","stage":"retrieving"|"ready","message":…,"retrievedMemories"?:[…]}
+//	{"type":"progress","stage":"retrieving"|"ready","message":…,"retrievedMemories"?:[…],
+//	 "noEmbeddingModel"?:true,"error"?:…}
 //	{"type":"result","result":{"context":…,"usedMemories":[{id,content}]}}
 //	{"type":"fallback","reason":…}   (Go cannot run it: Node does)
 //
@@ -133,7 +134,7 @@ func memSetting(db *sql.DB, key string, def any) any {
 }
 
 // retrieve runs retrieveMemoriesForContext; errDefer leaves it to Node.
-func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress func(stage, message string, used []Memory)) (retrieval, error) {
+func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress func(stage, message string, used []Memory, note ...any)) (retrieval, error) {
 	none := retrieval{used: []Memory{}}
 	if s.Rewrite == nil {
 		return none, errDefer
@@ -162,6 +163,9 @@ func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress fu
 	}
 	if probe.NoProvider {
 		log.Printf("No embedding provider available for memory retrieval")
+		// Said, not just logged: the app shows a setup hint (X: Xezn_w — a
+		// gateway with no embedding model left memory silently off).
+		progress("ready", "No embedding model", []Memory{}, "noEmbeddingModel", true)
 		return none, nil
 	}
 	opts, ok := parseSearchOpts(obj(
@@ -174,8 +178,8 @@ func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress fu
 	if req.UserID != "" {
 		opts.userIDs = linkedUserIDs(req.UserID)
 	}
-	failed := func() (retrieval, error) {
-		progress("ready", "Memory retrieval failed", []Memory{})
+	failed := func(reason string) (retrieval, error) {
+		progress("ready", "Memory retrieval failed", []Memory{}, "error", reason)
 		return none, nil
 	}
 
@@ -194,7 +198,7 @@ func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress fu
 	}
 	if emb.Failed {
 		log.Printf("Error retrieving memories: %s", emb.Details)
-		return failed()
+		return failed(emb.Text)
 	}
 	vec, ok := queryVector(emb.JSON)
 	if !ok || len(vec) != emb.Dims {
@@ -214,7 +218,7 @@ func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress fu
 	})
 	if mismatch != nil {
 		log.Printf("Error retrieving memories: %v", mismatch)
-		return failed()
+		return failed(mismatch.Error())
 	}
 	if err != nil {
 		return none, errDefer
@@ -319,10 +323,13 @@ func (s *Service) RunRetrieval(ctx context.Context, raw []byte, emit func(*jsonx
 		emit(obj("type", "fallback", "reason", "bad request"))
 		return
 	}
-	progress := func(stage, message string, used []Memory) {
+	progress := func(stage, message string, used []Memory, note ...any) {
 		o := obj("type", "progress", "stage", stage, "message", message)
 		if used != nil {
 			o.Set("retrievedMemories", memoriesJSON(used))
+		}
+		for i := 0; i+1 < len(note); i += 2 {
+			o.Set(note[i].(string), note[i+1])
 		}
 		emit(o)
 	}
