@@ -7,6 +7,7 @@
 
 package me.yetone.alma.artifacts
 
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
@@ -845,6 +846,18 @@ fun ScreenStage(
                 onDispose { lifecycle.removeObserver(o) }
             }
 
+            // Touch-mode taps still showing where they landed.
+            val tapMarks = remember { androidx.compose.runtime.mutableStateListOf<ScreenTapMark>() }
+            val markScope = androidx.compose.runtime.rememberCoroutineScope()
+            val mark: (Offset, Boolean) -> Unit = { at, secondary ->
+                val m = ScreenTapMark(at, secondary)
+                tapMarks.add(m)
+                markScope.launch {
+                    kotlinx.coroutines.delay(ScreenTapMark.LIFE_MS + 50)
+                    tapMarks.remove(m)
+                }
+            }
+
             // Top-leading, never centred: the layers are as big as the
             // magnified page, and centring them in the box would hide half
             // the overflow above the top with no way to drag it down.
@@ -882,10 +895,14 @@ fun ScreenStage(
                         when (event) {
                             is PageTouchSurface.Event.Tap -> {
                                 Haptics.impact(Haptics.Impact.Light)
+                                mark(event.at, false)
                                 live.click(event.at)
                             }
                             // The hold already buzzed as it armed.
-                            is PageTouchSurface.Event.LongPress -> live.rightClick(event.at)
+                            is PageTouchSurface.Event.LongPress -> {
+                                mark(event.at, true)
+                                live.rightClick(event.at)
+                            }
                             is PageTouchSurface.Event.Scroll -> live.scroll(event.at, event.by)
                             is PageTouchSurface.Event.SelectStart -> live.selectStart(event.at)
                             is PageTouchSurface.Event.SelectMove -> live.selectMove(event.at)
@@ -900,6 +917,9 @@ fun ScreenStage(
                     // its origin is the box's, so finger and picture agree.
                     modifier = Modifier.size(viewport.width.dp, viewport.height.dp),
                 )
+                if (tapMarks.isNotEmpty() && live.displaySize.width > 0) {
+                    ScreenTapMarks(tapMarks.toList(), fit.width / live.displaySize.width * zoom.scale, zoom.offset)
+                }
             }
         }
     } else {
