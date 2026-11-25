@@ -1,7 +1,7 @@
 // Home: one long-lived conversation with Alma, opened first. Over it
 // float, with no bar under them: Alma herself at the top (her face and
 // name, the way a chat shows who you are talking to) with the Chat |
-// Routines switch hanging under her, search on the left (every other chat
+// Today | Routines switch hanging under her, search on the left (every other chat
 // and project) and "About you" (what Alma remembers) on the right.
 // Port of Personal/PersonalHomeView.swift.
 
@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
@@ -55,7 +56,17 @@ object PersonalRoute {
     fun isPersonalPage(id: String) = id == THREADS || id == MEMORY || id == HOME
 }
 
-enum class PersonalTab { Chat, Routines }
+enum class PersonalTab {
+    Chat, Today, Routines;
+
+    /** "Today" is also the span "今天" under it; the tab is "今日". */
+    val title: String
+        get() = when (this) {
+            Chat -> "Chat"
+            Today -> if (me.yetone.alma.support.L10n.chinese) me.yetone.alma.support.L10n.tr("Today (tab)") else "Today"
+            Routines -> "Routines"
+        }
+}
 
 /** Which thread is "the" conversation, per paired computer. */
 object PersonalThread {
@@ -129,6 +140,8 @@ fun PersonalHomeView(
     var failed by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val runs = remember { PersonalRunsModel() }
+    // Kept above the tabs, so coming back to Today shows the last answer at once.
+    val today = remember { TodayModel() }
     var showRuns by remember { mutableStateOf(false) }
     // A state change from the computer (a run started, waits or ended) or
     // coming back online reloads the list behind the header's entry.
@@ -233,6 +246,7 @@ fun PersonalHomeView(
     LaunchedEffect(Unit) {
         when (DevFlags.env("ALMA_DEV_SCREEN")) {
             "routines", "routine", "rules" -> setTab(PersonalTab.Routines)
+            "today" -> setTab(PersonalTab.Today)
             "memory" -> onMemory()
             "runs" -> showRuns = true
             "chats" -> onSearch?.invoke()
@@ -247,6 +261,29 @@ fun PersonalHomeView(
     // blur out progressively toward the screen's top edge (iOS's soft
     // scroll edge, as Muse does), while Alma and the switch stay sharp.
     val headerHeight = PersonalHeaderHeight
+
+    /**
+     * A Today row's tap: the message it was reported in, in the
+     * conversation (paging back until it is there, then scrolled to and lit
+     * up); else the herdr chat or the run's own conversation, over the page.
+     */
+    fun openToday(r: TodayRow) {
+        val msg = r.messageId
+        val thread = r.threadId
+        val home = liveId
+        when {
+            msg != null && thread != null && (thread == home || thread == threadId) -> {
+                setTab(PersonalTab.Chat)
+                scope.launch { revealMessage(PersonalThread.model(app, threadId ?: return@launch), msg) }
+            }
+            msg != null && thread != null -> {
+                app.open(thread, push = true)
+                scope.launch { revealMessage(app.threadModel(thread), msg) }
+            }
+            r.herdrPaneId != null -> app.open(me.yetone.alma.agents.AgentRoute.pane(r.herdrPaneId), push = true)
+            r.runThreadId != null -> app.open(r.runThreadId, push = true)
+        }
+    }
     val slot: @Composable () -> Unit = { Spacer(Modifier.fillMaxWidth().height(headerHeight)) }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
@@ -264,6 +301,8 @@ fun PersonalHomeView(
                         } else {
                             Starting(failed) { scope.launch { resolve() } }
                         }
+                    PersonalTab.Today ->
+                        TodayView(app, today, top = statusTop + headerHeight, open = ::openToday)
                     PersonalTab.Routines ->
                         RoutinesView(top = statusTop + headerHeight) { setTab(PersonalTab.Chat) }
                 }
@@ -385,7 +424,28 @@ private fun SearchButton(app: AppModel, onSearch: () -> Unit) {
     GlassCircleButton("bubble.left.and.bubble.right", "Chats and search", badge = app.agents?.anyBlocked == true, action = onSearch)
 }
 
-/** Chat | Routines: one frosted capsule, the current page a raised chip. */
+/**
+ * Brings [messageId] into [model]'s list (an earlier page at a time, up to
+ * fifteen) once the conversation has loaded, then asks the chat to scroll
+ * to it and light it up.
+ */
+internal suspend fun revealMessage(model: ThreadModel, messageId: String) {
+    snapshotFlow { model.loaded }.first { it }
+    var pages = 0
+    while (!model.isListed(messageId) && model.earlierCount > 0 && pages < 15) {
+        if (model.loadEarlier() == 0 && !model.isListed(messageId)) {
+            // Busy with another page: give it a moment rather than give up.
+            kotlinx.coroutines.delay(150)
+        }
+        pages++
+    }
+    if (!model.isListed(messageId)) return
+    // The chat is laid out again after the tab's fade; jump once it is there.
+    kotlinx.coroutines.delay(250)
+    model.jump(messageId)
+}
+
+/** Chat | Today | Routines: one frosted capsule, the current page a raised chip. */
 @Composable
 private fun PersonalTabSwitch(tab: PersonalTab, setTab: (PersonalTab) -> Unit) {
     val density = LocalDensity.current
@@ -403,7 +463,8 @@ private fun PersonalTabSwitch(tab: PersonalTab, setTab: (PersonalTab) -> Unit) {
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            for ((t, title) in listOf(PersonalTab.Chat to "Chat", PersonalTab.Routines to "Routines")) {
+            for (t in PersonalTab.entries) {
+                val title = t.title
                 val on = tab == t
                 Box(
                     Modifier.height(30.dp)

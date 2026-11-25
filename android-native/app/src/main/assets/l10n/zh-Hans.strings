@@ -1124,3 +1124,11 @@
 "Couldn't create the folder" = "无法新建文件夹";
 "Update Alma on your computer to make folders from here." = "请先更新电脑上的 Alma，才能在这里新建文件夹。";
 "Picture stalled" = "画面卡住了";
+
+/* Personal → Today (PersonalToday.kt, TodayView.kt). */
+"Today (tab)" = "今日";
+"Yesterday" = "昨天";
+"Nothing yet today" = "今天还没有产出";
+"Nothing yesterday" = "昨天没有产出";
+"Nothing in these days" = "这几天没有产出";
+"%d more with nothing to report" = "还有 %d 条无内容";
