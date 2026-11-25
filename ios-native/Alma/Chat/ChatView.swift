@@ -111,6 +111,8 @@ struct ChatView: View {
     /// indicator's (every current iPhone has one), so the composer's bar
     /// is not resized just after the conversation opens at its end.
     @State private var outerBottomInset: CGFloat = 34
+    /// iOS 27.0: the keyboard is up, by its show/hide notices.
+    @State private var keyboardShown = false
     /// Whether this visit already asked `ReadMarks` about an unread reply.
     @State private var landingChecked = false
     @Environment(\.scenePhase) private var scenePhase
@@ -475,9 +477,33 @@ struct ChatView: View {
     /// on the safe area itself, as Messages' field does, rather than 8pt
     /// above it; on the keyboard, or a screen with no indicator, it keeps
     /// its 8pt.
+    ///
+    /// iOS 27.0 decides from the keyboard's show/hide notices and the
+    /// window's own inset instead. There the measured inset fed back: as
+    /// the keyboard went down it passed 50, the gap went 8 → 0, the band
+    /// got 8pt shorter, the keyboard's overlap 8pt longer, the inset back
+    /// over 50, the gap back to 8 — and when Back (or Send) held the
+    /// keyboard part way down, SwiftUI laid the page out for ever (Discord:
+    /// Ian, Back with the keyboard up froze the app).
     private var composerBottomGap: CGFloat {
         let keyboard = DevFlags.keyboardInset > 0 || devKeyboard > 0
+        if Self.gapFromKeyboardNotices {
+            let home = Self.windowBottomInset
+            return !keyboard && !keyboardShown && home > 0 && home < 50 ? 0 : 8
+        }
         return !keyboard && outerBottomInset > 0 && outerBottomInset < 50 ? 0 : 8
+    }
+
+    static let gapFromKeyboardNotices = gapFromKeyboardNotices(ProcessInfo.processInfo.operatingSystemVersion)
+    static func gapFromKeyboardNotices(_ v: OperatingSystemVersion) -> Bool {
+        v.majorVersion == 27 && v.minorVersion == 0
+    }
+
+    /// The key window's bottom safe area: the home indicator, never the keyboard.
+    private static var windowBottomInset: CGFloat {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.lazy.compactMap(\.keyWindow).first ?? scenes.first?.windows.first
+        return window?.safeAreaInsets.bottom ?? 0
     }
 
     /// Back to the end of the conversation, floating just above the composer.
@@ -1007,6 +1033,12 @@ struct ChatView: View {
             if DevFlags.keyboardInset > 0 || devKeyboard > 0 { Color.clear.frame(height: max(DevFlags.keyboardInset, devKeyboard)) }
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { outerBottomInset = $0 }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            if Self.gapFromKeyboardNotices { keyboardShown = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            if Self.gapFromKeyboardNotices { keyboardShown = false }
+        }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .almaDevComposerFocus)) { note in
             guard DevFlags.fakeKeyboard > 0 else { return }
