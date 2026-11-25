@@ -21,8 +21,9 @@ final class BoardContextUITests: XCTestCase {
         app.launchEnvironment = ["ALMA_DEV_SCREEN": "board", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_BOARD_PANE": "p1"]
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-appearance", appearance]
         app.launch()
-        let bar = app.navigationBars["Rebuild the vendored SQLite"]
-        XCTAssertTrue(bar.waitForExistence(timeout: 30), "the card's chat didn't open")
+        // The chat is titled after its card, in the title chip.
+        let title = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Fix the iOS archive'")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 30), "the card's chat didn't open")
 
         // The task shows; the context is one folded line under it.
         let ask = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'The archive fails on CI'")).firstMatch
@@ -47,7 +48,7 @@ final class BoardContextUITests: XCTestCase {
         sleep(1)
 
         // The title menu leads to the board.
-        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.47, dy: 0.3)).tap()
+        title.tap()
         let board = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Alma'")).firstMatch
         XCTAssertTrue(board.waitForExistence(timeout: 5), "the title menu has no board")
         sleep(1)
