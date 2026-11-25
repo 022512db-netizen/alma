@@ -109,6 +109,55 @@ final class ScreenOneCursorUITests: XCTestCase {
                              "the pointer stayed at \(before) after a slide at \(at) beside \(s)")
     }
 
+    /// The Computer page held sideways on a screen that keeps something
+    /// down its sides (an opened-out iPhone Duo keeps its status bar on the
+    /// right — stood in for on an iPad by ALMA_DEV_SCREEN_SIDE_BAR — and a
+    /// phone its camera): the picture sits in the middle of the screen,
+    /// clear of them, and every margin beside it, under them too, is
+    /// trackpad — a slide moves the pointer, a tap clicks. The strip under
+    /// the Duo's bar was dead (yetone, 2026-11-25).
+    func testTrackpadUnderTheSideBars() {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        let app = launch(pad ? ["ALMA_DEV_SCREEN_SIDE_BAR": "70"] : [:])
+        guard let stage = frontStage(app) else { return }
+        save("side-bars-page")
+        XCTAssertTrue(app.images.matching(identifier: "screen.cursorShape").firstMatch.waitForExistence(timeout: 10), "no pointer")
+        sleep(1)
+        let s = stage.frame, w = app.windows.firstMatch.frame
+        var before = pointers(app, on: stage).first?.frame ?? .zero
+        XCTAssertNotEqual(before, .zero, "no pointer on the picture \(s) in \(w)")
+        XCTAssertEqual(s.midX, w.midX, accuracy: 2, "the picture \(s) is not in the middle of \(w)")
+        if pad {
+            XCTAssertGreaterThanOrEqual(w.maxX - s.maxX, 69, "the picture \(s) runs under the bar in \(w)")
+        }
+        let origin = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+        func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { origin.withOffset(CGVector(dx: x - w.minX, dy: y - w.minY)) }
+        let clicks = app.staticTexts["screen.debugClicks"]
+        XCTAssertTrue(clicks.waitForExistence(timeout: 5), "no click count")
+        var clicked = 0
+        // Each side's strip by the screen's edge (under the bar, the
+        // camera), then the picture itself, as before.
+        for (name, x) in [("right-edge", w.maxX - 30), ("left-edge", w.minX + 30), ("picture", s.midX - s.width / 4)] {
+            XCTAssertEqual(s.contains(CGPoint(x: x, y: s.midY)), name == "picture", "\(name) at \(x) vs the picture \(s)")
+            let start = at(x, s.midY)
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: name == "left-edge" ? 60 : -60, dy: -40)))
+            sleep(1)
+            save("side-bars-slide-\(name)")
+            let after = pointers(app, on: stage).first?.frame ?? before
+            XCTAssertGreaterThan(hypot(after.midX - before.midX, after.midY - before.midY), 10,
+                                 "\(name): the pointer stayed at \(before) after a slide at x \(x) (picture \(s), window \(w))")
+            before = after
+            at(x, s.midY).tap()
+            clicked += 1
+            sleep(1)
+            XCTAssertEqual(clicks.label, "clicks \(clicked)", "\(name): a tap at x \(x) did not click")
+            let still = pointers(app, on: stage).first?.frame ?? .zero
+            XCTAssertEqual(still.midX, before.midX, accuracy: 1, "\(name): a trackpad tap moved the pointer")
+        }
+    }
+
     func testMouseModeShowsOnePointer() {
         let app = launch(["ALMA_DEV_SCREEN_FULL": "1"])
         guard let stage = frontStage(app) else { return }

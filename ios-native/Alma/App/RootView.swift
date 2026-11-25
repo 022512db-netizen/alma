@@ -144,12 +144,18 @@ private struct DevComputerSurface: View {
     /// second, as an agent's pane does while its agent writes.
     @State private var churn = 0
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// ALMA_DEV_SCREEN_SIDE_BAR=<points>: a bar kept on the screen's right
+    /// side, as an opened-out iPhone Duo held sideways keeps its status bar.
+    private static let sideBar = CGFloat(Double(ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_SIDE_BAR"] ?? "") ?? 0)
 
     var body: some View {
         ZStack {
             Theme.Surface.background.ignoresSafeArea()
             if let live, !DevFlags.screenPaged { ComputerSheet(live: live) {} }
             Text(verbatim: "\(churn)").opacity(0.01)
+            Text(verbatim: "clicks \(live?.debugClicks ?? 0)").opacity(0.01)
+                .accessibilityIdentifier("screen.debugClicks")
+                .allowsHitTesting(false)
         }
         // ALMA_DEV_SCREEN_PAGED=1: presented as the chats list presents it.
         .pageSheet(item: $paged) { (m: ScreenLiveModel) in
@@ -162,6 +168,14 @@ private struct DevComputerSurface: View {
         .onAppear {
             if live == nil { live = ScreenLiveModel(app: app) }
             if DevFlags.screenPaged { paged = live }
+            if Self.sideBar > 0 {
+                // As the system keeps a bar: the window's safe area, below SwiftUI.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(200))
+                    let root = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
+                    root?.additionalSafeAreaInsets.right = Self.sideBar
+                }
+            }
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_CHURN"] == "1" {
                 Task { @MainActor in
                     while true {

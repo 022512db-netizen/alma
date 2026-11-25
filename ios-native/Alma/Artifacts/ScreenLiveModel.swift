@@ -805,10 +805,14 @@ final class ScreenLiveModel: Identifiable {
         rtcState = "connected"
     }
 
+    /// Clicks sent, for a UI test to read (the Computer page's stand-in).
+    private(set) var debugClicks = 0
+
     /// ALMA_DEV_SCREEN_TAP_RED=1: a tap turns the stand-in Mac's picture
     /// red, sent as a few frames and then nothing, as a still Mac does
     /// after a click.
     private func debugTapped() {
+        debugClicks += 1
         guard ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_TAP_RED"] == "1", let send = debugVideoSend,
               debugVideoSize.width >= 2 else { return }
         let size = debugVideoSize

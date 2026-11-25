@@ -30,7 +30,8 @@ struct ScreenLiveView: View {
     @State private var linkDetail = false
     /// The phone folded like a laptop, for the full page too.
     @State private var folded = false
-    /// The stage's room (global), to tell the full page where the picture is.
+    /// The stage's room (global, its sides' safe area left out), to tell
+    /// the full page where the picture is.
     @State private var stageRoom: CGRect = .zero
     /// The full page, opened by the fold, shows the picture: this one would
     /// show through behind it while the page's black fades in.
@@ -285,9 +286,17 @@ struct ScreenLiveView: View {
     }
 
     private var stage: some View {
-        ScreenStage(live: live, zoom: $zoom)
+        ScreenStage(live: live, zoom: $zoom, clearOfSides: true)
             .opacity(stageHidden ? 0 : 1)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { stageRoom = $0 }
+            // Edge to edge: a side the status bar or the camera keeps
+            // (an opened-out Duo held sideways, a phone's notch) is
+            // trackpad too, and the picture sits in the middle of the
+            // screen, not of what the bars leave.
+            .ignoresSafeArea(.container, edges: .horizontal)
+            .onGeometryChange(for: CGRect.self) { g in
+                let side = ScreenStage.side(g.safeAreaInsets)
+                return g.frame(in: .global).insetBy(dx: side, dy: 0)
+            } action: { stageRoom = $0 }
             .background { HardwareKeyCatcher(live: live).frame(width: 1, height: 1) }
             .onAppear { seedZoom() }
     }
@@ -948,6 +957,10 @@ struct ScreenStage: View {
     /// (global): the picture is drawn under it, and laid out to show
     /// whole above it when it can.
     var underTop: CGFloat? = nil
+    /// The stage reaches under the side bars (the status bar, the camera):
+    /// the picture stays clear of them, as far from both edges, and the
+    /// margins beside it, under the bars too, are trackpad.
+    var clearOfSides = false
     @Environment(\.displayScale) private var displayScale
     /// The room as it was before the keyboard came up: only its width, or
     /// a taller room, replaces it.
@@ -999,8 +1012,12 @@ struct ScreenStage: View {
             // Laying it out in the shorter room shrank the 1× picture and
             // moved it, a zoom along with it.
             GeometryReader { room in
-                let open = Self.open(room.size, maxY: room.frame(in: .global).maxY, underTop: underTop)
-                let g = Self.layout(aspect, room: open, steady: followsRoom ? room.size : steady, scale: zoom.scale)
+                let side = clearOfSides ? Self.side(room.safeAreaInsets) : 0
+                // What the picture is laid out in: the room less a side
+                // bar's width off both sides, so it stays in the middle.
+                let inner = CGSize(width: max(0, room.size.width - 2 * side), height: room.size.height)
+                let open = Self.open(inner, maxY: room.frame(in: .global).maxY, underTop: underTop)
+                let g = Self.layout(aspect, room: open, steady: followsRoom ? inner : steady, scale: zoom.scale)
                 let fit = g.fit
                 let viewport = g.viewport
                 ZStack(alignment: .topLeading) {
@@ -1043,20 +1060,21 @@ struct ScreenStage: View {
                 .clipped()
                 // A trackpad's moves are its own, not where the finger is:
                 // the black beside or below the picture slides the pointer
-                // too, as the picture does (it was dead there).
+                // too, as the picture does (it was dead there), up to the
+                // screen's edges (`clearOfSides`).
                 .background {
                     if live.mouseMode {
                         PageTouchSurface(size: fit, pageSize: live.displaySize, zoom: $zoom, viewport: viewport, covered: 0, longPress: true,
                                          pointer: { live.cursor }, tapDrag: true, mouse: true, onEvent: handle)
                     }
                 }
-                .onChange(of: room.size, initial: true) { [open] _, size in
+                .onChange(of: inner, initial: true) { [open, side] _, size in
                     let turned = steady != .zero && size.width != steady.width
                     if turned { live.screenResized() }
                     if followsRoom || steady.width != size.width || size.height > steady.height { steady = size }
                     let shown = CGSize(width: size.width, height: min(size.height, open.height))
                     let l = Self.layout(aspect, room: shown, steady: followsRoom ? size : steady, scale: zoom.scale)
-                    Log.view.info("screen stage: room \(VideoLog.text(size)) steady \(VideoLog.text(steady)) picture \(VideoLog.text(CGSize(width: Self.whole(l.fit.width * zoom.scale, displayScale), height: Self.whole(l.fit.height * zoom.scale, displayScale)))) top \(String(format: "%.1f", l.top)) lift \(String(format: "%.1f", l.lift)) covered \(String(format: "%.1f", l.covered)) zoom \(String(format: "%.2f", zoom.scale))\(followsRoom ? " follows" : "")\(shown.height < size.height ? " open \(Int(shown.height))" : "")")
+                    Log.view.info("screen stage: room \(VideoLog.text(size))\(side > 0 ? " sides \(Int(side))" : "") steady \(VideoLog.text(steady)) picture \(VideoLog.text(CGSize(width: Self.whole(l.fit.width * zoom.scale, displayScale), height: Self.whole(l.fit.height * zoom.scale, displayScale)))) top \(String(format: "%.1f", l.top)) lift \(String(format: "%.1f", l.lift)) covered \(String(format: "%.1f", l.covered)) zoom \(String(format: "%.2f", zoom.scale))\(followsRoom ? " follows" : "")\(shown.height < size.height ? " open \(Int(shown.height))" : "")")
                     // The room changed shape (the phone turned): a zoom
                     // measured in the old one no longer lines up.
                     if turned, zoom.scale != 1 { zoom = PageZoom(); return }
@@ -1085,6 +1103,12 @@ struct ScreenStage: View {
                 .background(Color.black)
                 .transaction { $0.animation = nil }
         }
+    }
+
+    /// How far in from each side the picture keeps, clear of a side's
+    /// safe area: the wider one, so it stays in the middle.
+    nonisolated static func side(_ insets: EdgeInsets) -> CGFloat {
+        max(0, insets.leading, insets.trailing)
     }
 
     /// The part of a room `size` (its bottom at `maxY`, global) above a
