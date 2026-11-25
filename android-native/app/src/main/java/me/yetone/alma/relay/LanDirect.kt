@@ -10,10 +10,9 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -21,8 +20,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.Platform
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import java.net.InetSocketAddress
+import java.net.SocketTimeoutException
 import java.net.URI
+import java.net.UnknownHostException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /** Which road the tunnel is on. */
@@ -90,11 +97,18 @@ data class NetworkSnapshot(
      *  reachable through it, while [network] may be the Wi-Fi under it. The
      *  LAN hosts are tried through it too when the Wi-Fi road fails. */
     val vpn: Network? = null,
+    /** [network] is a Wi-Fi or Ethernet that is up but not the default
+     *  network: Android put the phone's traffic on cellular (the Wi-Fi
+     *  "has no internet" to its check, which in mainland China often just
+     *  means Google's check URL is unreachable, or "switch to mobile data"
+     *  judged it slow). The LAN is still there; iOS keeps using it. */
+    val besideDefault: Boolean = false,
 ) {
     override fun equals(other: Any?): Boolean =
-        other is NetworkSnapshot && other.local == local && other.key == key && other.tunnelOnly == tunnelOnly
+        other is NetworkSnapshot && other.local == local && other.key == key && other.tunnelOnly == tunnelOnly && other.besideDefault == besideDefault
     override fun hashCode(): Int = (key.hashCode() * 31 + local.hashCode()) * 31 + tunnelOnly.hashCode()
-    override fun toString(): String = "${if (local) "local" else "not local"}${if (tunnelOnly) " (VPN on cellular)" else ""} [$key]"
+    override fun toString(): String =
+        "${if (local) "local" else "not local"}${if (tunnelOnly) " (VPN on cellular)" else ""}${if (besideDefault) " (Wi-Fi beside a cellular default)" else ""} [$key]"
 
     companion object {
         val offline = NetworkSnapshot(false, "offline", null)
@@ -154,8 +168,25 @@ class NetworkWatch {
         }
     }
 
+    /** Wi-Fi and Ethernet coming and going while they aren't the default
+     *  network (see [NetworkSnapshot.besideDefault]). */
+    private val lanCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(n: Network) = synchronized(this@NetworkWatch) { publish() }
+        override fun onCapabilitiesChanged(n: Network, c: NetworkCapabilities) = synchronized(this@NetworkWatch) { publish() }
+        override fun onLinkPropertiesChanged(n: Network, lp: LinkProperties) = synchronized(this@NetworkWatch) { publish() }
+        override fun onLost(n: Network) = synchronized(this@NetworkWatch) { publish() }
+    }
+
     init {
         runCatching { cm.registerDefaultNetworkCallback(callback) }
+        runCatching {
+            val request = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(request, lanCallback)
+        }
     }
 
     private fun publish() {
@@ -167,6 +198,12 @@ class NetworkWatch {
         // LanProbe.lanRoads), for one that keeps apps off the Wi-Fi.
         if (lan != null && s.local) s = NetworkSnapshot(true, s.key, lan, vpn = network)
         else if (s.tunnelOnly) s = s.copy(vpn = network)
+        else if (!s.local) lanBesideDefault()?.let { n ->
+            // Cellular is the default, but the Wi-Fi is still up: the probe
+            // and the direct socket go out on it, bound to it.
+            val beside = NetworkSnapshot.of(n, cm.getNetworkCapabilities(n), cm.getLinkProperties(n))
+            if (beside.local) s = beside.copy(besideDefault = true)
+        }
         val changed = current != s || current?.network != s.network || current?.vpn != s.vpn
         current = s
         if (changed) handler?.invoke(s)
@@ -175,6 +212,16 @@ class NetworkWatch {
     /** The Wi-Fi or Ethernet network up under a VPN that is the default network. */
     private fun lanUnderVpn(): Network? {
         if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true) return null
+        return anyLan()
+    }
+
+    /** A Wi-Fi or Ethernet network up while something else (cellular) is the default. */
+    private fun lanBesideDefault(): Network? {
+        if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return null
+        return anyLan()?.takeIf { it != network }
+    }
+
+    private fun anyLan(): Network? {
         @Suppress("DEPRECATION")
         return runCatching {
             cm.allNetworks.firstOrNull { n ->
@@ -198,12 +245,18 @@ class NetworkWatch {
         return current
     }
 
-    fun close() = runCatching { cm.unregisterNetworkCallback(callback) }
+    fun close() {
+        runCatching { cm.unregisterNetworkCallback(callback) }
+        runCatching { cm.unregisterNetworkCallback(lanCallback) }
+    }
 }
 
 object LanProbe {
     /** Where the direct road goes: the host that answered, and the network to reach it on. */
-    data class Reach(val host: String, val network: Network, val tailnet: Boolean = false)
+    data class Reach(val host: String, val network: Network, val tailnet: Boolean = false, val address: String? = null) {
+        /** What the direct socket dials: [address] when [host] is a name. */
+        val dialHost: String get() = address ?: host
+    }
 
     /**
      * The networks the LAN [LanCandidates.hosts] are tried on, in order: the
@@ -222,56 +275,115 @@ object LanProbe {
 
     /** The first of [roads] on which [probe] finds a host, in order: a later
      *  road is tried only when every earlier one found none. */
-    suspend fun <N> firstOnRoads(roads: List<N>, probe: suspend (N) -> String?): Pair<String, N>? {
+    suspend fun <N, A> firstOnRoads(roads: List<N>, probe: suspend (N) -> A?): Pair<A, N>? {
         for (n in roads) probe(n)?.let { return it to n }
         return null
     }
 
     /** The LAN [LanCandidates.hosts] first, over [lanRoads]; when none
      *  answers, the tailnet addresses through the VPN. `lanOnly` leaves the
-     *  tailnet out (it was slower than the relay a moment ago). */
-    suspend fun reach(c: LanCandidates, net: NetworkSnapshot, timeoutMs: Long, lanOnly: Boolean = false): Reach? {
-        firstOnRoads(lanRoads(net.network, net.vpn)) { n -> firstReachable(c, n, timeoutMs) }
-            ?.let { (host, n) -> return Reach(host, n) }
+     *  tailnet out (it was slower than the relay a moment ago). Why each
+     *  candidate failed goes into [failures] ("host: reason"), for the log. */
+    suspend fun reach(
+        c: LanCandidates,
+        net: NetworkSnapshot,
+        timeoutMs: Long,
+        lanOnly: Boolean = false,
+        failures: MutableList<String>? = null,
+    ): Reach? {
+        val roads = lanRoads(net.network, net.vpn)
+        firstOnRoads(roads) { n ->
+            val p = firstReachable(c, n, timeoutMs)
+            if (p.answer == null) failures?.addAll(p.describe(if (roads.size > 1 && n == net.vpn) "via the VPN" else null))
+            p.answer
+        }?.let { (a, n) -> return Reach(a.host, n, address = a.address) }
         if (lanOnly) return null
         val vpn = net.vpn ?: return null
         if (c.tailnet.isEmpty()) return null
-        return firstReachable(c.copy(hosts = c.tailnet), vpn, timeoutMs)?.let { Reach(it, vpn, tailnet = true) }
+        val p = firstReachable(c.copy(hosts = c.tailnet), vpn, timeoutMs)
+        if (p.answer == null) failures?.addAll(p.describe("tailnet"))
+        return p.answer?.let { Reach(it.host, vpn, tailnet = true, address = it.address) }
+    }
+
+    /** The host that answered, and the address it answered on (a `.local`
+     *  name is dialled by that address: resolved again off the network it
+     *  was found on, it may not resolve at all). */
+    data class Answer(val host: String, val address: String?)
+
+    /** One probe round: who answered, and why each of the others didn't. */
+    data class Probed<A>(val answer: A?, val failures: Map<String, String>) {
+        fun describe(road: String?): List<String> =
+            failures.map { (h, why) -> if (road == null) "$h: $why" else "$h ($road): $why" }
     }
 
     /** The first candidate host that accepts a TCP connection within `timeoutMs`,
      *  all tried at once, over the local network only (never cellular). */
-    suspend fun firstReachable(c: LanCandidates, network: Network?, timeoutMs: Long): String? {
-        if (network == null) return null
-        val winner = CompletableDeferred<String?>()
-        return withTimeoutOrNull(timeoutMs) {
-            coroutineScope {
-                val jobs = c.hosts.map { host ->
-                    launch(Dispatchers.IO) {
-                        if (reachable(host, c.port, network, timeoutMs)) winner.complete(host)
-                    }
+    suspend fun firstReachable(c: LanCandidates, network: Network?, timeoutMs: Long): Probed<Answer> {
+        if (network == null) return Probed(null, c.hosts.associateWith { "no local network to try it on" })
+        return firstAnswering(c.hosts, timeoutMs) { host -> reachable(host, c.port, network, timeoutMs) }
+    }
+
+    /**
+     * Runs [probe] on every host at once; the first to return [Outcome.Ok]
+     * wins, as soon as it does. The others are left to finish on their own:
+     * a blocking connect or a `.local` lookup can't be interrupted, and
+     * waiting for them (a `coroutineScope` joins its children) let one dead
+     * address, or a `.local` name the phone's resolver sat on, outlast the
+     * timeout and throw away the address that had answered in 20ms. The
+     * phone then took the relay while iOS, on the same Wi-Fi, went direct.
+     */
+    suspend fun <A> firstAnswering(hosts: List<String>, timeoutMs: Long, probe: suspend (String) -> Outcome<A>): Probed<A> {
+        if (hosts.isEmpty()) return Probed(null, emptyMap())
+        val failures = ConcurrentHashMap<String, String>()
+        val winner = CompletableDeferred<A?>()
+        val left = AtomicInteger(hosts.size)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        for (host in hosts) {
+            scope.launch {
+                val o = try {
+                    probe(host)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    Outcome.Failed(describe(e, timeoutMs))
                 }
-                launch {
-                    jobs.forEach { it.join() }
-                    winner.complete(null)
+                when (o) {
+                    is Outcome.Ok -> winner.complete(o.value)
+                    is Outcome.Failed -> failures[host] = o.why
                 }
-                val r = winner.await()
-                coroutineContext.cancelChildren()
-                r
+                if (left.decrementAndGet() == 0) winner.complete(null)
             }
+        }
+        val answer = withTimeoutOrNull(timeoutMs) { winner.await() }
+        scope.cancel()
+        val why = LinkedHashMap<String, String>()
+        if (answer == null) for (h in hosts) why[h] = failures[h] ?: "no answer in ${timeoutMs}ms"
+        return Probed(answer, why)
+    }
+
+    sealed class Outcome<out A> {
+        class Ok<A>(val value: A) : Outcome<A>()
+        class Failed(val why: String) : Outcome<Nothing>()
+    }
+
+    /** A probe failure in a few words: the errno when there is one. */
+    fun describe(e: Throwable, timeoutMs: Long): String = when (e) {
+        is SocketTimeoutException -> "no answer in ${timeoutMs}ms"
+        is UnknownHostException -> "name not resolved"
+        is SecurityException -> "not allowed (${e.message ?: "SecurityException"})"
+        else -> {
+            val m = e.message.orEmpty()
+            val errno = Regex("""\b(E[A-Z]{3,})\b""").find(m)?.groupValues?.get(1)
+            errno ?: m.ifEmpty { e.javaClass.simpleName }
         }
     }
 
-    private suspend fun reachable(host: String, port: Int, network: Network, timeoutMs: Long): Boolean = withContext(Dispatchers.IO) {
-        try {
-            network.socketFactory.createSocket().use { s ->
-                val addr = network.getAllByName(host).firstOrNull() ?: return@withContext false
-                s.connect(InetSocketAddress(addr, port), timeoutMs.toInt())
-                true
-            }
-        } catch (_: Throwable) {
-            false
+    private suspend fun reachable(host: String, port: Int, network: Network, timeoutMs: Long): Outcome<Answer> = withContext(Dispatchers.IO) {
+        val addr = network.getAllByName(host).firstOrNull() ?: return@withContext Outcome.Failed("name not resolved")
+        network.socketFactory.createSocket().use { s ->
+            s.connect(InetSocketAddress(addr, port), timeoutMs.toInt())
         }
+        Outcome.Ok(Answer(host, addr.hostAddress?.takeIf { it != host }))
     }
 }
 

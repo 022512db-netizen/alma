@@ -44,4 +44,16 @@ class NetworkSnapshotTest {
         assertNotEquals(tunnel, NetworkSnapshot.offline)
         assertFalse(NetworkSnapshot.offline.local)
     }
+
+    @Test fun wifiBesideACellularDefaultIsItsOwnLocalNetwork() {
+        // Android made cellular the default (the Wi-Fi "has no internet" to
+        // its check): the Wi-Fi's own snapshot, marked, is what the probe uses.
+        val wifi = NetworkSnapshot.make(null, usesLan = true, usesVpn = false, lanUnderVpn = false, iface = "wlan0", gateways = listOf("192.168.31.1"))
+        val beside = wifi.copy(besideDefault = true)
+        assertTrue(beside.local)
+        assertFalse(beside.tunnelOnly)
+        assertNotEquals(wifi, beside)
+        assertEquals(RelayTunnel.LAN_PROBE_TIMEOUT, RelayTunnel.probeTimeout(beside))
+        assertEquals("local (Wi-Fi beside a cellular default) [wlan0,gw,192.168.31.1]", beside.toString())
+    }
 }

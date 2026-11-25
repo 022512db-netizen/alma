@@ -437,7 +437,10 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             Log.relay.info("route: relay (relay only, set in Settings)")
             return null
         }
-        val candidates = LanCandidateStore.load(code) ?: return null
+        val candidates = LanCandidateStore.load(code) ?: run {
+            Log.relay.info("route: relay (no LAN addresses from the Mac yet; direct is checked once ready)")
+            return null
+        }
         val net = network.current(300)
         if (net == null || !net.local) {
             Log.relay.info("route: relay (not on Wi-Fi/Ethernet or a VPN)")
@@ -457,15 +460,16 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             return null
         }
         val started = now()
-        val reach = LanProbe.reach(candidates, net, probeTimeout(net), lanOnly = tailnetLeftOut(net))
+        val why = mutableListOf<String>()
+        val reach = LanProbe.reach(candidates, net, probeTimeout(net), lanOnly = tailnetLeftOut(net), failures = why)
         if (reach == null) {
-            Log.relay.info("route: relay (Mac not reachable on the LAN: ${(candidates.hosts + candidates.tailnet).joinToString(", ")}:${candidates.port})")
+            Log.relay.info("route: relay (Mac not reachable on the LAN, port ${candidates.port}, on $net: ${why.joinToString("; ")})")
             noteLanFailure(net)
             return null
         }
         val host = reach.host
         if (epoch != myEpoch) return null
-        val url = candidates.url(host) ?: return null
+        val url = candidates.url(reach.dialHost) ?: return null
         return try {
             val l = dial(url, TunnelRoute.Direct, handshakeTimeout(net), net.copy(network = reach.network)).also { it.tailnet = reach.tailnet }
             lanFailures.remove(net.key)
@@ -475,7 +479,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 l.ws.cancel()
                 return null
             }
-            Log.relay.info("route: direct via $host:${candidates.port} in ${now() - started}ms (rtt ${l.rttMs}ms${if (reach.tailnet) ", tailnet" else ""})")
+            Log.relay.info("route: direct via $host${if (reach.address != null) " (${reach.address})" else ""}:${candidates.port}${if (net.besideDefault) " on the Wi-Fi beside cellular" else ""} in ${now() - started}ms (rtt ${l.rttMs}ms${if (reach.tailnet) ", tailnet" else ""})")
             l
         } catch (e: Throwable) {
             if (epoch != myEpoch) return null
@@ -799,6 +803,9 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         }
     }
 
+    /** The last direct check's failure, so a repeat goes to logcat only. */
+    private var lastProbeFailure: String? = null
+
     private suspend fun tryDirect(trigger: String) {
         if (state != TunnelState.Ready || route != TunnelRoute.Relay || tryingDirect || !RoutePreference.current.allowsDirect) return
         val net = network.current ?: return
@@ -813,15 +820,21 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         tryingDirect = true
         try {
             val myEpoch = epoch
-            val reach = LanProbe.reach(candidates, net, probeTimeout(net), lanOnly = tailnetLeftOut(net))
+            val why = mutableListOf<String>()
+            val reach = LanProbe.reach(candidates, net, probeTimeout(net), lanOnly = tailnetLeftOut(net), failures = why)
             if (reach == null) {
-                Log.relay.debug("direct check ($trigger): Mac not reachable on the LAN")
+                // In the exported log once per distinct answer: the check
+                // runs every minute, and the same reasons each time say nothing new.
+                val line = "direct check ($trigger): Mac not reachable on the LAN, port ${candidates.port}, on $net: ${why.joinToString("; ")}"
+                val gist = "$net ${why.joinToString("; ")}"
+                if (gist != lastProbeFailure) Log.relay.info(line) else Log.relay.debug(line)
+                lastProbeFailure = gist
                 noteLanFailure(net)
                 return
             }
             val host = reach.host
             if (epoch != myEpoch) return
-            val url = candidates.url(host) ?: return
+            val url = candidates.url(reach.dialHost) ?: return
             val l = try {
                 dial(url, TunnelRoute.Direct, handshakeTimeout(net), net.copy(network = reach.network)).also { it.tailnet = reach.tailnet }
             } catch (e: Throwable) {
