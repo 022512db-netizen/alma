@@ -253,6 +253,12 @@ struct AgentsHomeView: View {
         #if DEBUG
         // A search already typed, for a simulator run: ALMA_DEV_HERDR_SEARCH=<query>.
         .onAppear { if let q = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SEARCH"], query.isEmpty { query = q } }
+        // ALMA_DEV_HERDR_NEWWS=1|browse: the New Workspace sheet opens (walking the Mac's folders).
+        .task {
+            guard ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_NEWWS"] != nil else { return }
+            try? await Task.sleep(for: .seconds(1))
+            creatingWorkspace = true
+        }
         .task {
             guard !DevFlags.simulator.isEmpty else { return }
             try? await Task.sleep(for: .seconds(2))
@@ -1445,8 +1451,8 @@ private struct StartingRow: View {
     }
 }
 
-/// A new herdr workspace: a name, a folder on the Mac, and whether Claude
-/// starts in it right away.
+/// A new herdr workspace: a folder on the Mac (picked by walking its folders,
+/// or from the recent ones), a name, and whether Claude starts in it right away.
 private struct NewWorkspaceSheet: View {
     let agents: AgentsModel
     let folders: [String]
@@ -1459,21 +1465,39 @@ private struct NewWorkspaceSheet: View {
     @State private var agent: AgentKind? = .claude
     @State private var creating = false
     @State private var error: String?
-    @FocusState private var nameFocused: Bool
+    /// The folders being walked on the computer; the first is where the walk began.
+    @State private var browse: [String] = {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_NEWWS"] == "browse" { return ["~"] }
+        #endif
+        return []
+    }()
+    @State private var detent: PresentationDetent = .medium
+    @AppStorage("newProject.showHidden") private var showHidden = false
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $browse) {
             Form {
                 Section {
+                    Button {
+                        Haptics.selection()
+                        browse = [folder.isEmpty ? "~" : folder]
+                    } label: {
+                        HStack(spacing: 12) {
+                            Text("Folder").foregroundStyle(Theme.Text.primary)
+                            Spacer(minLength: 8)
+                            Text(folder.isEmpty ? String(localized: "Home") : Self.short(folder))
+                                .font(.body.monospaced())
+                                .foregroundStyle(Theme.Text.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.head)
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Theme.Text.tertiary)
+                        }
+                    }
                     TextField("Name", text: $name, prompt: Text(defaultName.isEmpty ? String(localized: "Name") : defaultName))
-                        .focused($nameFocused)
                         .submitLabel(.done)
-                    TextField("Folder", text: $folder, prompt: Text("~/projects/app"))
-                        .font(.body.monospaced())
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                } footer: {
-                    Text("A folder on your computer. Leave it empty for your home folder.")
                 }
                 if !folders.isEmpty {
                     Section("Recent Folders") {
@@ -1518,10 +1542,34 @@ private struct NewWorkspaceSheet: View {
                     }
                 }
             }
+            .navigationDestination(for: String.self) { p in
+                ComputerFolderPage(
+                    path: p, isRoot: p == browse.first, showHidden: $showHidden, busy: false,
+                    onUp: { listing in
+                        guard let parent = listing.parent, !browse.isEmpty else { return }
+                        Haptics.selection()
+                        browse[0] = parent
+                    },
+                    onHome: {
+                        Haptics.selection()
+                        browse = ["~"]
+                    },
+                    onPick: { p in
+                        Haptics.selection()
+                        folder = p
+                        browse = []
+                    }
+                )
+                .id(p)
+            }
             .interactiveDismissDisabled(creating)
-            .onAppear { nameFocused = true }
         }
-        .presentationDetents([.medium, .large])
+        .tint(Theme.accent)
+        // Walking folders wants the room; the form itself fits half the screen.
+        .onChange(of: browse.isEmpty) { _, empty in
+            if !empty { detent = .large }
+        }
+        .presentationDetents([.medium, .large], selection: $detent)
     }
 
     /// The folder's last component, the name herdr would show anyway.

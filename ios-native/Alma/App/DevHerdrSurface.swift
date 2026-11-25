@@ -7,6 +7,7 @@ import SwiftUI
 /// last time's. ALMA_DEV_HERDR_OPEN=<pane>: opens that agent's page.
 /// ALMA_DEV_HERDR_LATER=<tab>: that chat is put off until tomorrow 9:00.
 /// ALMA_DEV_HERDR_SEARCH=<query>: the list opens with that search typed.
+/// ALMA_DEV_HERDR_NEWWS=1|browse: New Workspace opens (walking the folders).
 /// ALMA_DEV_HERDR_SENT=1: p3's agent has sent files with `alma send`.
 /// ALMA_DEV_HERDR_REPLY=1: a reply comes in live 2.5s after a chat opens.
 /// ALMA_DEV_HERDR_CODEX=1: p4's calls have all finished and a note follows.
@@ -379,6 +380,21 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 }
                 return pins.map(JSONValue.string)
             })]
+        } else if path.hasPrefix("/api/fs/browse") {
+            // The Mac's folders, for the New Workspace folder walk.
+            let q = URLComponents(string: path)?.queryItems?.first { $0.name == "path" }?.value
+            let home = "/Users/me"
+            let dir = q == nil || q == "~" ? home : (q!.hasPrefix("~/") ? home + q!.dropFirst(1) : q!)
+            let tree: [String: [String]] = [
+                "/": ["Applications", "Library", "System", "Users"],
+                "/Users": ["me", "Shared"],
+                home: ["Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures", "workspace"],
+                home + "/workspace": ["projects", "scratch"],
+                home + "/workspace/projects": ["alma", "avante.nvim", "Eragon_s", "magpie", "website"],
+            ]
+            let parent = (dir as NSString).deletingLastPathComponent
+            json = ["path": .string(dir), "parent": dir == "/" ? .null : .string(parent), "home": .string(home), "truncated": false,
+                    "entries": .array((tree[dir] ?? []).map { ["name": .string($0), "path": .string(dir == "/" ? "/" + $0 : dir + "/" + $0)] })]
         } else if path.hasPrefix("/api/herdr/prs") {
             json = ["prs": DevHerdrFixture.prs]
         } else if path.hasPrefix("/api/herdr/pr/merge") {

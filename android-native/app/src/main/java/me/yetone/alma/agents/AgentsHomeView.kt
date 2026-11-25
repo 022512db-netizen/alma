@@ -1223,10 +1223,11 @@ internal fun folders(snapshot: HerdrSnapshot): List<String> {
 
 internal val homePrefix = Regex("^/Users/[^/]+")
 
-/** A new herdr workspace: a name, a folder on the Mac, and whether Claude
- *  starts in it right away. */
+/** A new herdr workspace: a folder on the Mac (picked by walking its
+ *  folders, or from the recent ones), a name, and whether Claude starts in
+ *  it right away. */
 @Composable
-private fun NewWorkspaceSheet(
+internal fun NewWorkspaceSheet(
     agents: AgentsModel,
     folders: List<String>,
     onDismiss: () -> Unit,
@@ -1239,8 +1240,9 @@ private fun NewWorkspaceSheet(
     var agent by remember { mutableStateOf<AgentKind?>(AgentKind.Claude) }
     var creating by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val nameFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { nameFocus.requestFocus() } }
+    val app = LocalApp.current
+    // Walking the computer's folders: ALMA_DEV_HERDR_NEWWS=browse opens it for a headless run.
+    var browsing by remember { mutableStateOf(me.yetone.alma.support.DevFlags.env("ALMA_DEV_HERDR_NEWWS") == "browse") }
 
     /** The folder's last component, the name herdr would show anyway. */
     val defaultName = folder.trim().let { if (it.isEmpty()) "" else lastPathComponent(it) }
@@ -1280,12 +1282,21 @@ private fun NewWorkspaceSheet(
             },
         )
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp).iosBottomSafeArea().imePadding()) {
-            IosSection(footer = "A folder on your computer. Leave it empty for your home folder.") {
-                IosRow {
-                    FormField(name, { name = it }, defaultName.ifEmpty { "Name" }, Modifier.focusRequester(nameFocus), ImeAction.Done)
+            IosSection {
+                IosRow(onClick = { Haptics.selection(); browsing = true }) {
+                    T("Folder", IosFont.body, Theme.Text.primary)
+                    Spacer(Modifier.width(8.dp))
+                    T(
+                        if (folder.isEmpty()) "Home" else folder.replace(homePrefix, "~"),
+                        IosFont.body.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), Sys.secondaryLabel,
+                        Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.StartEllipsis,
+                        align = androidx.compose.ui.text.style.TextAlign.End,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    DisclosureChevron()
                 }
                 IosRow(separator = false) {
-                    FormField(folder, { folder = it }, "~/projects/app", monospaced = true)
+                    FormField(name, { name = it }, defaultName.ifEmpty { "Name" }, imeAction = ImeAction.Done)
                 }
             }
             if (folders.isNotEmpty()) {
@@ -1336,6 +1347,9 @@ private fun NewWorkspaceSheet(
                 }
             }
         }
+    }
+    if (browsing && app != null) {
+        me.yetone.alma.threads.ComputerFolderSheet(app, folder.ifEmpty { null }, onDismiss = { browsing = false }) { folder = it }
     }
 }
 

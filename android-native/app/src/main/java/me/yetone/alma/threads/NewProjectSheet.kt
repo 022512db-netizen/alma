@@ -2,6 +2,8 @@
 // /api/fs/browse, folders only) starting at its home folder, and make the
 // one on screen a project (POST /api/workspaces). A folder that already is
 // a project just opens it. Port of Threads/NewProjectSheet.swift (e5e1b359).
+// The same folder walk picks a new agent workspace's folder
+// (ComputerFolderSheet; Threads/ComputerFolderPage.swift on iOS).
 
 package me.yetone.alma.threads
 
@@ -85,6 +87,9 @@ fun NewProjectSheet(app: AppModel, onDismiss: () -> Unit, onCreated: (Workspace)
         onHome = ::goHome,
         onPick = ::create,
         onCancel = { if (!creating) dismiss() },
+        // An existing project goes through the same call: the server hands it back.
+        pickTitle = { p -> if (app.projectWorkspaces.any { it.path == p }) "Open Project" else "Use This Folder" },
+        mark = { p -> if (app.projectWorkspaces.any { it.path == p }) "Project" else null },
     )
 
     IosSheet(onDismiss = { if (!creating) onDismiss() }, state = sheet, background = Theme.Surface.grouped, grabber = false) {
@@ -116,7 +121,57 @@ private class FolderOptions(
     val onHome: () -> Unit,
     val onPick: (String) -> Unit,
     val onCancel: () -> Unit,
+    /** The pick button's title for the folder on screen. */
+    val pickTitle: (String) -> String = { "Use This Folder" },
+    /** A folder set apart in the list, with its tag. */
+    val mark: (String) -> String? = { null },
 )
+
+/** A folder on the computer, picked by walking its folders from [start]
+ *  (null: home) — for a new agent workspace, instead of typing a path. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ComputerFolderSheet(app: AppModel, start: String?, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    fun dismiss(then: () -> Unit = {}) {
+        scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss(); then() }
+    }
+    var root by remember { mutableStateOf(start) }
+    val path = rememberNavPath()
+    var showHidden by remember { mutableStateOf(Defaults.bool(SHOW_HIDDEN_KEY)) }
+    val options = FolderOptions(
+        showHidden = showHidden,
+        setShowHidden = { showHidden = it; Defaults.set(SHOW_HIDDEN_KEY, it) },
+        creating = false,
+        onUp = { l ->
+            l.parent?.let { parent ->
+                Haptics.selection()
+                if (path.isEmpty) root = parent else path.pop()
+            }
+        },
+        onHome = {
+            Haptics.selection()
+            path.set(emptyList())
+            root = null
+        },
+        onPick = { p ->
+            Haptics.selection()
+            dismiss { onPick(p) }
+        },
+        onCancel = { dismiss() },
+    )
+    IosSheet(onDismiss = onDismiss, state = sheet, background = Theme.Surface.grouped, grabber = false) {
+        Box(Modifier.fillMaxSize()) {
+            NavStack(
+                path,
+                background = Theme.Surface.grouped,
+                root = { key(root ?: "~") { FolderPage(app, root, isRoot = true, options) } },
+                page = { p -> FolderPage(app, p, isRoot = false, options) },
+            )
+        }
+    }
+}
 
 /** Shown as on the computer's own terminal: home as `~`. */
 private fun display(p: String, home: String): String = when {
@@ -158,8 +213,6 @@ private fun FolderPage(app: AppModel, path: String?, isRoot: Boolean, o: FolderO
         l.path == l.home -> "Home"
         else -> lastComponent(l.path).ifEmpty { l.path }
     }
-    // The project this folder already is, if any.
-    val existing = l?.let { cur -> app.projectWorkspaces.firstOrNull { it.path == cur.path } }
 
     Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
         Column(Modifier.fillMaxSize()) {
@@ -191,7 +244,7 @@ private fun FolderPage(app: AppModel, path: String?, isRoot: Boolean, o: FolderO
                                     separatorInset = 16.dp + 22.dp + 12.dp,
                                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
                                 ) {
-                                    FolderRow(e.name, app.projectWorkspaces.any { it.path == e.path })
+                                    FolderRow(e.name, o.mark(e.path))
                                     Spacer(Modifier.width(12.dp))
                                     DisclosureChevron()
                                 }
@@ -215,10 +268,9 @@ private fun FolderPage(app: AppModel, path: String?, isRoot: Boolean, o: FolderO
                     Modifier.fillMaxWidth().background(Theme.Surface.grouped).navigationBarsPadding()
                         .padding(horizontal = Theme.Spacing.gutter).padding(top = 8.dp, bottom = 8.dp),
                 ) {
-                    // An existing project goes through the same call: the server hands it back.
                     ProminentButton(Modifier.fillMaxWidth(), radius = 25.dp, height = 50.dp, enabled = !o.creating, onClick = { o.onPick(l.path) }) {
                         if (o.creating) Spinner(SpinnerSize.small, androidx.compose.ui.graphics.Color.White)
-                        else T(if (existing == null) "Use This Folder" else "Open Project", IosFont.body.semibold)
+                        else T(o.pickTitle(l.path), IosFont.body.semibold)
                     }
                 }
             }
@@ -245,12 +297,12 @@ private fun FolderPage(app: AppModel, path: String?, isRoot: Boolean, o: FolderO
 }
 
 @Composable
-private fun RowScope.FolderRow(name: String, isProject: Boolean) {
+private fun RowScope.FolderRow(name: String, tag: String?) {
     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) {
-            Sym(if (isProject) "folder.fill" else "folder", 15.dp, if (isProject) Theme.accent else Theme.Text.secondary)
+            Sym(if (tag != null) "folder.fill" else "folder", 15.dp, if (tag != null) Theme.accent else Theme.Text.secondary)
         }
         T(name, IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
-        if (isProject) T("Project", IosFont.caption, Theme.Text.secondary)
+        if (tag != null) T(tag, IosFont.caption, Theme.Text.secondary)
     }
 }

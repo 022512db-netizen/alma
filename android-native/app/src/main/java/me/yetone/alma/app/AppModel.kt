@@ -360,6 +360,12 @@ class AppModel {
 
     // Connection
 
+    /** Tests: talk to [b] as the paired computer, with no pairing or socket. */
+    @androidx.annotation.VisibleForTesting
+    internal fun useBackendForTesting(b: Backend) {
+        api = AlmaApi(b)
+    }
+
     fun connect() {
         val pairing = pairing ?: return
         if (backend != null) return
