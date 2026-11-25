@@ -56,8 +56,6 @@ struct ScreenFullView: View {
     @AppStorage("screen.keysShown") private var keysShown = false
     /// Tap the status pill: codec, frame rate and path instead of just the rate.
     @State private var linkDetail = false
-    /// The desktop-or-window picker is up.
-    @State private var pickingTarget = false
     /// The device is half folded with its hinge across (iPhone Duo on the
     /// table like a laptop).
     @State private var laptopPosture = false
@@ -179,14 +177,9 @@ struct ScreenFullView: View {
         .animation(Motion.snappy, value: live.mouseHintShown)
         .onChange(of: live.hasPicture, initial: true) { _, has in if has { live.offerHint() } }
         .animation(Motion.snappy, value: live.dictation.state != .idle)
-        .sheet(isPresented: $pickingTarget) {
-            ScreenTargetPicker(live: live)
-        }
-        // Control by a thumb has worked in every simulator run and still not
-        // on a phone (Discord: jym): the connection log says how far it got.
-        .onChange(of: pickingTarget) { _, on in
-            Log.view.info("screen page: Control \(on ? "asked to open" : "closed") (sideways \(OrientationLock.isSideways))")
-        }
+        // The Control picker, drawn over the page (see ScreenTargetPanel),
+        // above both bars.
+        .overlay { ScreenTargetPanel(live: live, host: .fullScreen) }
         .statusBarHidden(landscape)
         .preferredColorScheme(.dark)
         .onAppear {
@@ -227,7 +220,7 @@ struct ScreenFullView: View {
         .onDisappear {
             live.release()
             OrientationLock.screenPagesShown -= 1
-            Log.view.info("screen page: disappeared (picking \(pickingTarget))")
+            Log.view.info("screen page: disappeared")
             // Fallback for a dismissal that did not come through close():
             // pinned sideways by the rotate button, the chat beneath must
             // turn upright too, or it stays on its side under a phone whose
@@ -235,11 +228,8 @@ struct ScreenFullView: View {
             // close() asks before the cover goes, and that ask can be lost
             // to the dismissal: ask again once it is gone, whenever the
             // window is still sideways while the phone is not held so.
-            // Not for a page only covered for a moment: the Control picker
-            // over it, or a disappear that a re-render follows with an
-            // appear. Restoring then turned the page upright under the
-            // picker, which never got to open (Discord: jym).
-            guard !pickingTarget else { return }
+            // Not for a disappear that a re-render follows with an appear:
+            // the half-second wait and the count of pages shown see to it.
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(500))
                 guard OrientationLock.screenPagesShown <= 0 else { return }
@@ -542,6 +532,7 @@ struct ScreenFullView: View {
         let pinned = OrientationLock.mask == .landscape
         OrientationLock.allow(OrientationLock.base)
         if pinned { OrientationLock.request(.portrait) }
+        if live.targetPickerOn == .fullScreen { live.closeTargetPicker() }
         onClose()
     }
 
@@ -607,7 +598,7 @@ struct ScreenFullView: View {
             Spacer(minLength: 0)
 
             if live.windowsSupported {
-                ScreenTargetButton(live: live, floating: true) { pickingTarget = true }
+                ScreenTargetButton(live: live, floating: true) { live.openTargetPicker(on: .fullScreen) }
                     .layoutPriority(1)
             } else if live.displays.count > 1 {
                 ScreenDisplayMenu(live: live, side: 30)

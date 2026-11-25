@@ -25,8 +25,6 @@ struct ScreenLiveView: View {
     @State private var handStart: Double?
     /// Tap the status line: codec, frame rate and path instead of just the rate.
     @State private var linkDetail = false
-    /// The desktop-or-window picker is up.
-    @State private var pickingTarget = false
     /// The phone folded like a laptop, for the full page too.
     @State private var folded = false
     /// The stage's room (global), to tell the full page where the picture is.
@@ -59,6 +57,13 @@ struct ScreenLiveView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if live.bound { ScreenKeyboardBar(live: live) }
+        }
+        // The Control picker, drawn here over the page (see ScreenTargetPanel).
+        .overlay { ScreenTargetPanel(live: live, host: .page) }
+        // The full page gone by any way (its close, the fold undone): a
+        // picker left up on it must not come back with the next one.
+        .onChange(of: fullScreen) { _, on in
+            if !on, live.targetPickerOn == .fullScreen { live.closeTargetPicker() }
         }
         // Captured here, in the body: read only inside the cover, the first
         // presentation would get them as they were before the fold set them.
@@ -101,9 +106,6 @@ struct ScreenLiveView: View {
             guard p > 0.04, !fullScreen, !reduceMotion, live.hasPicture else { return }
             openByFold(hand: p)
         }
-        .sheet(isPresented: $pickingTarget) {
-            ScreenTargetPicker(live: live)
-        }
         .onAppear {
             live.retain()
             #if DEBUG
@@ -116,7 +118,7 @@ struct ScreenLiveView: View {
                         live.debugReceive(["type": "status", "bound": true, "width": 1512, "height": 982,
                                            "windows": true, "windowClosed": true])
                     } else if mode != "window" {
-                        pickingTarget = true
+                        live.openTargetPicker(on: .page)
                     }
                 }
             } else if DevFlags.screenMouse != "", !live.bound {
@@ -172,7 +174,7 @@ struct ScreenLiveView: View {
             Spacer(minLength: 0)
             if live.windowsSupported {
                 // Its name before the status words: those can give way.
-                ScreenTargetButton(live: live) { pickingTarget = true }
+                ScreenTargetButton(live: live) { live.openTargetPicker(on: .page) }
                     .layoutPriority(1)
             } else if live.displays.count > 1 {
                 ScreenDisplayMenu(live: live)

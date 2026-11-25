@@ -55,10 +55,15 @@ final class ScreenControlFingerUITests: XCTestCase {
     private func controlOpens(_ app: XCUIApplication, _ how: String) {
         for round in 0..<2 {
             finger(app, "Control", "Control by finger \(how) (round \(round))")
-            let done = app.buttons["Done"].firstMatch
-            XCTAssertTrue(done.waitForExistence(timeout: 5), "Control did not open by finger \(how) (round \(round))")
-            done.tap()
-            sleep(2)
+            let picker = app.descendants(matching: .any)["screen.control.picker"].firstMatch
+            XCTAssertTrue(picker.waitForExistence(timeout: 5), "Control did not open by finger \(how) (round \(round))")
+            // On a phone it opened and was gone a moment later, again and
+            // again (Discord: jym): it has to stay.
+            sleep(3)
+            XCTAssertTrue(picker.exists, "Control shut by itself \(how) (round \(round))")
+            picker.buttons["Done"].firstMatch.tap()
+            XCTAssertTrue(picker.waitForNonExistence(timeout: 3), "Done did not close Control \(how) (round \(round))")
+            sleep(1)
         }
     }
 

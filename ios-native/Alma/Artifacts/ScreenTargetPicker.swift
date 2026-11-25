@@ -1,6 +1,6 @@
 // What the phone controls on the computer: the whole desktop (one of its
 // displays), or a single app's window. The status line carries a small
-// pill naming the current target; tapping it opens a sheet with the
+// pill naming the current target; tapping it opens a panel with the
 // displays as rows and the Mac's windows as a grid of snapshots, front
 // to back. Only for a Mac that offers window targets (`windows` in its
 // status); an older one keeps the plain display menu.
@@ -72,16 +72,59 @@ struct ScreenTargetButton: View {
     }
 }
 
-// MARK: - Picker sheet
+// MARK: - Picker panel
+
+/// The picker over the page: a dimmed page and a panel up from the bottom,
+/// drawn in the page's own tree. Not a `.sheet`: presented, it hung off the
+/// chats list's page sheet (or cover) and the full-screen cover, and any of
+/// those being rebuilt or flipping size class took the picker away a moment
+/// after it opened, with no motion, however often it was pressed (Discord:
+/// jym; postmortem 350). Shown while `live.targetPickerOn` is this page.
+struct ScreenTargetPanel: View {
+    let live: ScreenLiveModel
+    let host: ScreenPickerHost
+
+    private var shown: Bool { live.targetPickerOn == host }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geo in
+            let height = min(max(geo.size.height * 0.62, 320), geo.size.height - 24)
+            ZStack(alignment: .bottom) {
+                if shown {
+                    Color.black.opacity(0.4)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture { live.closeTargetPicker() }
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                    ScreenTargetPicker(live: live, height: height)
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        }
+        .allowsHitTesting(shown)
+        // In from the bottom with a strong ease-out; out faster.
+        .animation(shown
+                   ? .timingCurve(0.23, 1, 0.32, 1, duration: 0.3)
+                   : .timingCurve(0.23, 1, 0.32, 1, duration: 0.2),
+                   value: shown)
+    }
+}
 
 struct ScreenTargetPicker: View {
     let live: ScreenLiveModel
+    let height: CGFloat
 
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// The panel pulled down by its top, this far.
+    @State private var pull: CGFloat = 0
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            header
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     section("Entire Screen") { screens }
@@ -93,29 +136,66 @@ struct ScreenTargetPicker: View {
                 .readableColumn()
             }
             .refreshable { await live.refreshWindows() }
-            .background(Theme.Surface.background)
-            .navigationTitle("Control")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height, alignment: .top)
+        .background {
+            UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
+                .fill(Theme.Surface.background)
+                .ignoresSafeArea(edges: .bottom)
+                .shadow(color: .black.opacity(0.25), radius: 20, y: -2)
+        }
+        .offset(y: pull)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { live.closeTargetPicker() }
+        .accessibilityIdentifier("screen.control.picker")
+    }
+
+    /// The grabber, the title and Done; pulled down, the panel follows the
+    /// finger and goes past a point (or flicked).
+    private var header: some View {
+        VStack(spacing: 0) {
+            Capsule()
+                .fill(Theme.Text.tertiary.opacity(0.6))
+                .frame(width: 36, height: 5)
+                .padding(.top, 6)
+            ZStack {
+                Text("Control")
+                    .font(.headline)
+                    .foregroundStyle(Theme.Text.primary)
+                    .accessibilityAddTraits(.isHeader)
+                HStack {
+                    Spacer()
+                    Button("Done") { live.closeTargetPicker() }
+                        .font(.body.weight(.semibold))
+                        .buttonStyle(.pressable)
+                        .foregroundStyle(Theme.Text.primary)
+                        .padding(.horizontal, 14)
+                        .frame(height: 34)
+                        .background(Theme.Surface.composer, in: Capsule())
                 }
+                .padding(.horizontal, 16)
             }
+            .frame(height: 48)
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Theme.Surface.background)
-        // The picker holds the session too: on iPad the view under the sheet
-        // can disappear while it is up, and the socket must stay open for
-        // the window list and for the choice.
-        .onAppear {
-            Log.view.info("screen: Control picker shown")
-            live.retain(); live.requestWindows()
-        }
-        .onDisappear {
-            Log.view.info("screen: Control picker gone")
-            live.release()
-        }
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 4)
+                .onChanged { pull = max(0, $0.translation.height) }
+                .onEnded { v in
+                    if v.translation.height > 110 || v.predictedEndTranslation.height > 260 {
+                        live.closeTargetPicker()
+                        // Gone with the panel's own exit from where it was let go.
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(250))
+                            pull = 0
+                        }
+                    } else {
+                        withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.25)) { pull = 0 }
+                    }
+                }
+        )
     }
 
     private func section<Content: View>(_ title: LocalizedStringKey, busy: Bool = false,
@@ -225,11 +305,11 @@ struct ScreenTargetPicker: View {
         }
     }
 
-    /// Tap: a tick, the sheet goes, and the picture switches under it.
+    /// Tap: a tick, the panel goes, and the picture switches under it.
     private func pick(_ choose: () -> Void) {
         Haptics.selection()
         choose()
-        dismiss()
+        live.closeTargetPicker()
     }
 }
 

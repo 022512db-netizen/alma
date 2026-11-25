@@ -117,6 +117,11 @@ struct ScreenWindowChoice: Identifiable, Equatable, Sendable {
     }
 }
 
+/// The page a Control picker is drawn on.
+enum ScreenPickerHost: Sendable {
+    case page, fullScreen
+}
+
 @MainActor @Observable
 final class ScreenLiveModel: Identifiable {
     private unowned let app: AppModel
@@ -312,7 +317,7 @@ final class ScreenLiveModel: Identifiable {
         // picture uninvited.
         let fromPhone = json["after"]?.string != nil
         if editable {
-            guard fromPhone, !keyboardShown, !locked, !dictation.isActive,
+            guard fromPhone, !keyboardShown, !locked, !dictation.isActive, targetPickerOn == nil,
                   GCKeyboard.coalesced == nil, // a hardware keyboard types already
                   Self.roomForKeyboard
             else { return }
@@ -544,6 +549,33 @@ final class ScreenLiveModel: Identifiable {
         if let w = currentWindow, w.id == id { return (w.app, w.title) }
         if let c = windowChoices.first(where: { $0.id == id }) { return (c.app, c.title) }
         return (String(localized: "Window"), "")
+    }
+
+    /// The Control picker is up. Kept here, not in a view's @State, and
+    /// drawn as a panel inside the page rather than presented as a sheet:
+    /// a sheet hangs off a chain of UIKit presentations (the chats list's
+    /// page sheet or cover, the full-screen cover, the picker), and any
+    /// rebuild or size-class flip along it tore the picker down a moment
+    /// after it came up, again and again (Discord: jym; postmortem 350).
+    /// A panel in the page's own tree has nothing above it to take it away.
+    /// Which page it is up on: the Screen page and the full-screen page
+    /// over it share this model, and each draws its own panel. Never closed
+    /// by a page's onDisappear, which a re-render fires too.
+    private(set) var targetPickerOn: ScreenPickerHost?
+
+    func openTargetPicker(on host: ScreenPickerHost) {
+        guard targetPickerOn != host else { return }
+        Log.view.info("screen: Control picker shown (\(host))")
+        targetPickerOn = host
+        // The picker covers the keys; the phone's keyboard goes with them.
+        keyboardShown = false
+        requestWindows()
+    }
+
+    func closeTargetPicker() {
+        guard let host = targetPickerOn else { return }
+        Log.view.info("screen: Control picker gone (\(host))")
+        targetPickerOn = nil
     }
 
     /// Ask the Mac for its windows; the answer arrives as `windows`.
