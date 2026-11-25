@@ -214,8 +214,22 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         return ChatThread.from(r.json) ?: throw ApiError(r.status, "Bad thread payload")
     }
 
+    /** Moves the chat to Recently Deleted (a computer too old to keep one deletes it for good). */
     suspend fun deleteThread(id: String) {
         check(backend.delete("/api/threads/$id"))
+    }
+
+    /** Recently Deleted, newest deleted first. A 404 is a computer too old to keep one. */
+    suspend fun trashedThreads(): List<me.yetone.alma.threads.TrashedThread> =
+        me.yetone.alma.threads.TrashedThread.list(check(backend.get("/api/trash/threads")).json)
+
+    /** Back on the list: the chat as GET /api/threads lists it. 409 when one with its id is there already. */
+    suspend fun restoreThread(id: String): ChatThread? =
+        ChatThread.from(check(backend.post("/api/trash/threads/${encode(id)}/restore", JsonValue.Obj(emptyMap()))).json?.get("thread"))
+
+    /** Out of Recently Deleted for good. */
+    suspend fun purgeThread(id: String) {
+        check(backend.delete("/api/trash/threads/${encode(id)}"))
     }
 
     /** Remove one message (the Mac broadcasts `message_deleted`). */

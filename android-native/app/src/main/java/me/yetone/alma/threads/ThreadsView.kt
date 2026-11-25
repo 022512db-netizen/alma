@@ -515,6 +515,11 @@ fun ThreadsView(app: AppModel) {
                                     if (wide) path.set(listOf(BackgroundSessions.ROUTE)) else path.push(BackgroundSessions.ROUTE)
                                 }
                             }
+                            if (app.threadsLoaded && !searching) {
+                                trashEntry(showsGroups, gapAbove = backgroundCount > 0) {
+                                    if (wide) path.set(listOf(RecentlyDeleted.ROUTE)) else path.push(RecentlyDeleted.ROUTE)
+                                }
+                            }
                         }
                         if (personalEntryShown && !searching) {
                             AlmaFigure(almaSlot, personalId?.let { app.threadModel(it) }) {
@@ -650,6 +655,7 @@ fun ThreadsView(app: AppModel) {
         }
         else if (id == me.yetone.alma.personal.PersonalRoute.MEMORY) androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.app.LocalApp provides app) { me.yetone.alma.personal.MemoryView() }
         else if (id == BackgroundSessions.ROUTE) BackgroundSessionsView(app, actions)
+        else if (id == RecentlyDeleted.ROUTE) RecentlyDeletedView(app)
         else if (AgentRoute.isAgentPage(id)) AgentRoute.Page(app, id)
         else ChatView(app, app.threadModel(id))
     }
@@ -813,36 +819,45 @@ private fun PersonalEntryRow(
     }
 }
 
+/** The background sessions, one tap away. */
+private fun LazyListScope.sessionsEntry(inCard: Boolean, count: Int, open: () -> Unit) =
+    footEntry("sessions-entry", BackgroundSessions.ROUTE, "Background sessions", "clock.arrow.circlepath", inCard, count, gapAbove = false, open)
+
+/** Under everything: deleted chats, kept on the computer for 30 days. */
+private fun LazyListScope.trashEntry(inCard: Boolean, gapAbove: Boolean, open: () -> Unit) =
+    footEntry("trash-entry", RecentlyDeleted.ROUTE, "Recently Deleted", "trash", inCard, null, gapAbove, open)
+
 /**
- * The list's last row: the background sessions, one tap away. Quiet on
- * purpose: secondary text, a count, a chevron.
+ * A row at the foot of the list that opens a page of chats kept apart.
+ * Quiet on purpose: secondary text, a count when there is one, a chevron.
  */
-private fun LazyListScope.sessionsEntry(inCard: Boolean, count: Int, open: () -> Unit) {
-    val route = BackgroundSessions.ROUTE
-    item(key = "sessions-entry") {
+private fun LazyListScope.footEntry(key: String, route: String, title: String, symbol: String, inCard: Boolean, count: Int?, gapAbove: Boolean, open: () -> Unit) {
+    item(key = key) {
         val sidebar = LocalInSidebar.current
         val selected = LocalSidebarSelection.current == route
+        val label = me.yetone.alma.support.L10n.tr(title)
+        val a11y = if (count == null) label else label + ", " + me.yetone.alma.support.L10n.tr("$count chats")
         val row: @Composable (Modifier) -> Unit = { m ->
             Row(
-                m.fillMaxWidth().semantics { contentDescription = "Background sessions, $count chats" },
+                m.fillMaxWidth().semantics { contentDescription = a11y },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Box(Modifier.width(iconColumn), contentAlignment = Alignment.Center) {
-                    Sym("clock.arrow.circlepath", IosFont.subheadline.medium, Theme.Text.secondary)
+                    Sym(symbol, IosFont.subheadline.medium, Theme.Text.secondary)
                 }
                 Box(Modifier.weight(1f)) {
-                    T("Background sessions", IosFont.subheadline.medium, Theme.Text.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    T(title, IosFont.subheadline.medium, Theme.Text.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.width(8.dp))
-                T(java.text.NumberFormat.getIntegerInstance().format(count), IosFont.subheadline.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary)
+                if (count != null) T(java.text.NumberFormat.getIntegerInstance().format(count), IosFont.subheadline.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary)
                 Sym("chevron.right", IosFont.caption.semibold, Theme.Text.tertiary)
             }
         }
         if (inCard) {
             // A card of its own under the projects, like a Section of one row.
             Box(
-                Modifier.padding(horizontal = gutter).fillMaxWidth().clip(RoundedCornerShape(26.dp))
+                Modifier.padding(top = if (gapAbove) cardGap else 0.dp).padding(horizontal = gutter).fillMaxWidth().clip(RoundedCornerShape(26.dp))
                     .background(if (selected) Theme.Surface.composer else Theme.Surface.card)
                     .pressableRow(onClick = open).padding(horizontal = gutter),
             ) { row(Modifier.padding(vertical = 12.dp)) }

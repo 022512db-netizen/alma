@@ -350,6 +350,8 @@ class AppModel {
         workspaces = emptyList()
         threadLabels = emptyList()
         threadsLoaded = false
+        trash = null
+        trashUnsupported = false
         models = emptyList()
         generatingIds = emptySet()
         newReplies.reset()
@@ -868,6 +870,62 @@ class AppModel {
         threadModels.remove(id)
         warm.removeIf { it.threadId == id }
         runCatching { api.deleteThread(id) }
+        deletedTick++
+    }
+
+    // Recently Deleted: a deleted chat waits 30 days on the computer.
+
+    /** Null until read. */
+    var trash by mutableStateOf<List<me.yetone.alma.threads.TrashedThread>?>(null); private set
+    /** The computer's Alma predates Recently Deleted (a 404). */
+    var trashUnsupported by mutableStateOf(false); private set
+    /** Bumped when a chat is deleted here or on the computer: Recently
+     *  Deleted, if open, reads its list again. */
+    var deletedTick by mutableStateOf(0); private set
+
+    /** Reads it again; throws so the page can say why it couldn't. */
+    suspend fun loadTrash() {
+        val api = api ?: throw me.yetone.alma.networking.ApiError(0, "Not connected to the computer.")
+        val pairingId = pairing?.id
+        val list = try {
+            api.trashedThreads()
+        } catch (e: me.yetone.alma.networking.ApiError) {
+            if (e.status != 404) throw e
+            null
+        }
+        if (pairingId != pairing?.id) return
+        trashUnsupported = list == null
+        trash = list.orEmpty()
+    }
+
+    /** Out of Recently Deleted and back on the list at once: the computer
+     *  broadcasts `thread_created` too, and both land on the same row,
+     *  so a socket that is redialing still shows it. */
+    suspend fun restoreThread(id: String) {
+        val api = api ?: throw me.yetone.alma.networking.ApiError(0, "Not connected to the computer.")
+        val pairingId = pairing?.id
+        val t = api.restoreThread(id)
+        if (pairingId != pairing?.id) return
+        trash = trash?.filter { it.id != id }
+        if (t != null) upsert(t) else refreshThreads()
+    }
+
+    /** Deleted for good. Gone already (purged elsewhere, or its 30 days
+     *  ran out) counts as done. */
+    suspend fun purgeThread(id: String) {
+        val api = api ?: throw me.yetone.alma.networking.ApiError(0, "Not connected to the computer.")
+        val pairingId = pairing?.id
+        try {
+            api.purgeThread(id)
+        } catch (e: me.yetone.alma.networking.ApiError) {
+            if (e.status != 404) throw e
+        }
+        if (pairingId == pairing?.id) trash = trash?.filter { it.id != id }
+    }
+
+    /** Tests and screenshots: Recently Deleted with no computer behind it. */
+    fun devSeedTrash(list: List<me.yetone.alma.threads.TrashedThread>) {
+        trash = list
     }
 
     suspend fun renameThread(id: String, title: String) {
@@ -1077,13 +1135,18 @@ class AppModel {
             "thread_created", "thread_updated" -> {
                 val t = ChatThread.from(e.data)
                 if (t != null && !(e.type == "thread_created" && e.data["metadata"]?.get("teamChannel") != null)) upsert(t)
+                // Restored on another device: out of Recently Deleted.
+                if (t != null && e.type == "thread_created" && trash?.any { it.id == t.id } == true) trash = trash?.filter { it.id != t.id }
             }
             "thread_workspace_set" -> {
                 val id = e.data["id"]?.string
                 val ws = e.data["workspaceId"]?.string
                 if (id != null && !ws.isNullOrEmpty()) patchThread(id) { it.copy(workspaceId = ws) }
             }
-            "thread_deleted" -> e.data["id"]?.string?.let { id -> threads = threads.filter { it.id != id }; threadModels.remove(id); warm.removeIf { it.threadId == id } }
+            "thread_deleted" -> e.data["id"]?.string?.let { id ->
+                threads = threads.filter { it.id != id }; threadModels.remove(id); warm.removeIf { it.threadId == id }
+                deletedTick++
+            }
             "title_generated" -> {
                 val id = e.data["id"]?.string
                 val title = e.data["title"]?.string
