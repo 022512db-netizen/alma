@@ -250,6 +250,7 @@ type Server struct {
 	// go-bridge(compactpersist): threadshttp.CompactPersistPath
 	compactPersist *threadshttp.Service
 	activator      *threadshttp.Service // G23: the thread activated while Node was idle
+	trash          *threadshttp.Service // G23: Recently Deleted's 30-day sweep
 
 	dbMu sync.Mutex
 	db   *sql.DB
@@ -732,6 +733,14 @@ func New(cfg Config) *Server {
 	threadlabels.Register(r, s.DB, s.settingsChannel())
 	ths := &threadshttp.Service{DB: s.DB, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT, Tasks: s.agentTasks,
 		DataDir: s.cfg.DataDir, PublicPort: s.cfg.PublicPort, Production: childEnvValue(s.cfg.Child.Env, "NODE_ENV") == "production"}
+	s.trash = ths
+	ths.TrashIndex = &threadshttp.TrashIndex{Text: msgindex.Text, Tokenize: msgindex.Tokenize,
+		FTS: func(ctx context.Context, db *sql.DB, id, tid, text string) error {
+			return msgindex.WriteFTS(ctx, db, id, tid, text)
+		},
+		Links: func(ctx context.Context, db *sql.DB, id, tid string, role any, text string, now time.Time) error {
+			return msgindex.ReferenceLinks(ctx, db, id, tid, role, text, now)
+		}}
 	if s.lazy() {
 		ths.ActivateIdle = s.pluginsIdle // G23
 		s.activator = ths
@@ -1806,6 +1815,9 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	if s.Registry.Enabled(usage.MigrationGroup) {
 		go s.UsageMig.Run(ctx, s.goReady)
+	}
+	if s.trash != nil && s.lazy() && s.Registry.Enabled(threadshttp.TrashGroup) {
+		go s.trash.RunTrashSweep(ctx, s.goReady, s.nodeIdle) // G23: the 30-day sweep while Node is idle
 	}
 	if s.Registry.Enabled(memories.Group) && s.MemSleep != nil {
 		go s.MemSleep.RunScheduler(ctx, s.goReady)

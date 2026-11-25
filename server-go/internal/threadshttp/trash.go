@@ -3,7 +3,7 @@ package threadshttp
 // Recently Deleted (thread_trash): a thread Go deletes is first copied,
 // rows as stored, into thread_trash in the same transaction — Node's
 // databaseService.deleteThread → snapshotThreadToTrash. Listing, restoring
-// and purging the entries stay Node's routes (/api/trash/threads…, proxied).
+// and purging the entries are trash_routes.go.
 // A trashed chat keeps its folder: deleteThreadRows hands back no
 // workspace, so neither Go nor Node's `deleted` half trashes it until the
 // entry is purged.

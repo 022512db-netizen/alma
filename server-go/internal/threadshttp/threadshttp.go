@@ -117,6 +117,9 @@ type Service struct {
 	// user row is saved by Node.
 	PersistImages func(stored []byte) ([]byte, bool)
 	Reindex       func(ctx context.Context, db *sql.DB, id string) (bool, error)
+	// TrashIndex (G23, trash_routes.go) rebuilds a restored chat's FTS
+	// entries and reference links; nil = Node restores.
+	TrashIndex *TrashIndex
 	// Slugs (turn begin S1) generates a first turn's session-workspace
 	// slug; nil = Node does.
 	Slugs *toolgen.Service
@@ -208,6 +211,7 @@ func Register(r *router.Registry, s *Service) {
 	registerB97(r, s)
 	registerB99(r, s)
 	registerTitle(r, s)
+	registerTrash(r, s) // G23: Recently Deleted
 }
 
 func (s *Service) db() (*sql.DB, error) {

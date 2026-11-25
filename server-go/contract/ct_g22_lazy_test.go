@@ -81,6 +81,16 @@ func TestCtG22LazySurface(t *testing.T) {
 			c.del("/api/threads/" + esc(str(o["id"])))
 		}},
 		{"DELETE thread with its chat folder", func() { ctG22DeleteChatFolder(t, c, model) }},
+		// G23: Recently Deleted.
+		get("/api/trash/threads"),
+		{"trash: restore, then purge", func() {
+			o := ctThread(t, c, map[string]any{"model": model})
+			id := esc(str(o["id"]))
+			c.del("/api/threads/" + id).Want(204)
+			c.post("/api/trash/threads/"+id+"/restore", nil).Want(200)
+			c.del("/api/threads/" + id).Want(204)
+			c.del("/api/trash/threads/" + id).Want(204)
+		}},
 		// Skills and plugins.
 		get("/api/skills"), get("/api/skills-path"),
 		get("/api/plugins"), get("/api/plugins-path"), get("/api/plugins/updates"),

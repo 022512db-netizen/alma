@@ -17,12 +17,17 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 )
 
 // ErrUnsupported: this platform has no Go trash.
 var ErrUnsupported = errors.New("trash: not supported on this platform")
+
+// Supported is whether Item can move anything here (else every call is
+// ErrUnsupported), for a caller that must choose before it writes.
+const Supported = runtime.GOOS == "darwin" || runtime.GOOS == "linux"
 
 // Home is the home folder (tests set it).
 var Home = os.UserHomeDir

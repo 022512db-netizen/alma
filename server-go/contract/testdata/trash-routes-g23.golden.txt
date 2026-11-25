@@ -1,0 +1,23 @@
+seeded list: {"deletedAt":"2026-03-01T10:11:12.345Z","expiresAt":"2026-03-31T10:11:12.345Z","id":"ct-g23tr-a","messageCount":1,"title":"Trash \u003cct-g23tr-a\u003e \u0026 co"} | {"deletedAt":"2026-02-15T00:00:00.000Z","expiresAt":"2026-03-17T00:00:00.000Z","id":"ct-g23tr-b","messageCount":1,"title":"Trash \u003cct-g23tr-b\u003e \u0026 co"} | {"deletedAt":"2026-01-15T00:00:00.000Z","expiresAt":"2026-02-14T00:00:00.000Z","id":"ct-g23tr-d","messageCount":1,"title":"Trash \u003cct-g23tr-d\u003e \u0026 co"} | {"deletedAt":"2025-12-31T23:59:59.999Z","expiresAt":"2026-01-30T23:59:59.999Z","id":"ct-g23tr-c","messageCount":1,"title":"Trash \u003cct-g23tr-c\u003e \u0026 co"}
+restore a -> 200 {"thread":{"id":"ct-g23tr-a","title":"Trash <ct-g23tr-a> & co","model":"p:m","tools":null,"toolsCompactView":null,"promptAppId":null,"workspaceId":"ct-g23tr-ws","artifactWorkspaceId":null,"isGenerating":false,"isFavorited":true,"isFavoritePinned":false,"favoritePinnedOrder":null,"sidebarPinSlot":null,"isIncognito":false,"enableArtifacts":false,"parentThreadId":null,"reasoningEffort":"high","fastMode":null,"skillIds":null,"metadata":{"a":1},"createdAt":"2026-02-01T00:00:00.000Z","updatedAt":"2026-02-01T00:00:00.000Z"}}
+  restore a broadcast {"type":"thread_created","data":{"id":"ct-g23tr-a","title":"Trash <ct-g23tr-a> & co","model":"p:m","tools":null,"toolsCompactView":null,"promptAppId":null,"workspaceId":"ct-g23tr-ws","artifactWorkspaceId":null,"isGenerating":false,"isFavorited":true,"isFavoritePinned":false,"favoritePinnedOrder":null,"sidebarPinSlot":null,"isIncognito":false,"enableArtifacts":false,"parentThreadId":null,"reasoningEffort":"high","fastMode":null,"skillIds":null,"metadata":{"a":1},"createdAt":"2026-02-01T00:00:00.000Z","updatedAt":"2026-02-01T00:00:00.000Z"}}
+  thread id="ct-g23tr-a" title="Trash \u003cct-g23tr-a\u003e \u0026 co" model="p:m" is_generating=false reasoning_effort="high" metadata="{\"a\":1}" workspace_id="ct-g23tr-ws" artifact_workspace_id=null prompt_app_id=null is_favorited=1:int created_at="2026-02-01T00:00:00.000Z" updated_at="2026-02-01T00:00:00.000Z"
+  message id="ct-g23tr-a-m1" thread_id="ct-g23tr-a" parent_id=null depth=0:int message="{\"id\":\"ct-g23tr-a-m1\",\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"see @[Notes](alma://thread/ct-g23tr-ref) and 你好\"}]}" timestamp="2026-02-01T00:00:00.000Z" metadata="{}"
+  message id="ct-g23tr-a-m2" thread_id="ct-g23tr-a" parent_id="ct-g23tr-a-m1" depth=0:int message="{\"id\":\"ct-g23tr-a-m2\",\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"text\":\"an answer\"}]}" timestamp="2026-02-01T00:00:00.000Z" metadata="{}"
+  fts message_id="ct-g23tr-a-m1" thread_id="ct-g23tr-a" content="see @[Notes](alma://thread/ct-g23tr-ref) and  你好"
+  fts message_id="ct-g23tr-a-m2" thread_id="ct-g23tr-a" content="an answer"
+  link from_uri="alma://thread/ct-g23tr-a" to_uri="alma://thread/ct-g23tr-pinned" to_kind="thread" label="Pinned" message_id=null slot_id=null role=null source="manual"
+  link from_uri="alma://thread/ct-g23tr-a/message/ct-g23tr-a-m1" to_uri="alma://thread/ct-g23tr-ref" to_kind="thread" label="Notes" message_id="ct-g23tr-a-m1" slot_id="ct-g23tr-a-m1" role="user" source="message"
+  turn_context message_id="ct-g23tr-a-m1" memory="mem" dynamic="{\"k\":[1,true,null]}" created_at="2026-02-01T00:00:00.000Z"
+  snippet id="ct-g23tr-snip-ct-g23tr-a" message_id="ct-g23tr-a-m2" text="an answer"
+  usage id="ct-g23tr-u-ct-g23tr-a" input_tokens=10:int output_tokens=2.5:real total_tokens=12:int
+restore a again -> 404 {"error":"Deleted thread not found"}
+restore b (live) -> 409 {"error":"A thread with this id already exists"}
+  thread id="ct-g23tr-b" title="live b" model=null is_generating=false reasoning_effort="medium" metadata="{}" workspace_id=null artifact_workspace_id=null prompt_app_id=null is_favorited=0:int created_at="2026-02-01T00:00:00.000Z" updated_at="2026-02-01T00:00:00.000Z"
+  trash thread_id="ct-g23tr-b" title="Trash \u003cct-g23tr-b\u003e \u0026 co"
+restore missing -> 404 {"error":"Deleted thread not found"}
+purge c -> 204 
+purge c again -> 404 {"error":"Deleted thread not found"}
+purge d -> 204 
+purge d: folder trashed, workspace row gone
+after list: {"deletedAt":"2026-02-15T00:00:00.000Z","expiresAt":"2026-03-17T00:00:00.000Z","id":"ct-g23tr-b","messageCount":1,"title":"Trash \u003cct-g23tr-b\u003e \u0026 co"}
