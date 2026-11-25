@@ -191,6 +191,34 @@ private fun FolderPage(app: AppModel, path: String?, isRoot: Boolean, o: FolderO
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("") }
+    var making by remember { mutableStateOf(false) }
+    var makeError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    // Makes the folder named in the alert here, then steps into it: a new
+    // folder is made to be picked.
+    fun makeFolder() {
+        val name = newName.trim()
+        val api = app.api
+        val here = listing?.path
+        if (api == null || here == null || name.isEmpty() || making) return
+        making = true
+        scope.launch {
+            try {
+                val made = api.createFolder(here, name)
+                Haptics.selection()
+                reload++
+                nav?.push(made)
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                makeError = me.yetone.alma.support.ErrorText.of(e, "Something went wrong.")
+            } finally {
+                making = false
+            }
+        }
+    }
 
     LaunchedEffect(o.showHidden, reload) {
         val api = app.api
@@ -284,7 +312,13 @@ private fun FolderPage(app: AppModel, path: String?, isRoot: Boolean, o: FolderO
             },
             trailing = {
                 Box {
-                    NavCircleButton("ellipsis", "Options") { menu = true }
+                    NavButtonGroup {
+                        NavGroupIcon("folder.badge.plus", enabled = l != null && !l.drives && !making, contentDescription = "New Folder") {
+                            newName = ""
+                            naming = true
+                        }
+                        NavGroupIcon("ellipsis", contentDescription = "Options") { menu = true }
+                    }
                     IosMenu(menu, { menu = false }, buildList {
                         if (isRoot && l?.parent != null) add(MenuItem("Enclosing Folder", "arrow.up") { o.onUp(l) })
                         add(MenuItem("Home", icon = threadMenuIcon("house")) { o.onHome() })
@@ -292,6 +326,25 @@ private fun FolderPage(app: AppModel, path: String?, isRoot: Boolean, o: FolderO
                     }, alignment = Alignment.TopEnd) // over the button, as iOS 26 opens it
                 }
             },
+        )
+    }
+    if (naming) {
+        IosAlert(
+            title = "New Folder",
+            buttons = listOf(
+                AlertButton("Cancel", AlertButton.Role.Cancel),
+                AlertButton("Create") { makeFolder() },
+            ),
+            onDismiss = { naming = false },
+            field = AlertField("Name", newName, { newName = it }, autocap = false),
+        )
+    }
+    makeError?.let { msg ->
+        IosAlert(
+            title = "Couldn't create the folder",
+            message = msg,
+            buttons = listOf(AlertButton("OK", AlertButton.Role.Cancel)),
+            onDismiss = { makeError = null },
         )
     }
 }

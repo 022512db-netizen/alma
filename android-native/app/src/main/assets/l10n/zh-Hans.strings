@@ -1119,3 +1119,6 @@
 "On your computer" = "在你的电脑上";
 "Restart" = "重启";
 "Computer restarting to update" = "电脑正在重启以完成更新";
+"New Folder" = "新建文件夹";
+"Couldn't create the folder" = "无法新建文件夹";
+"Update Alma on your computer to make folders from here." = "请先更新电脑上的 Alma，才能在这里新建文件夹。";

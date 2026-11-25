@@ -50,7 +50,8 @@ struct NewProjectSheet: View {
             path: path, isRoot: isRoot, showHidden: $showHidden, busy: creating,
             pickTitle: { p in isProject(p) ? "Open Project" : "Use This Folder" },
             mark: { p in isProject(p) ? "Project" : nil },
-            onUp: goUp, onHome: goHome, onPick: create
+            onUp: goUp, onHome: goHome, onPick: create,
+            onOpen: { stack.append($0) }
         )
     }
 

@@ -373,6 +373,8 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     init(reachable: Bool) { self.reachable = reachable }
     /// The Mac's pinned chats.
     private var pins: [String] = []
+    /// Folders made from the phone (POST /api/fs/mkdir), by parent.
+    private var madeFolders: [String: [String]] = [:]
     private let lock = NSLock()
 
     var displayName: String { "Mac mini" }
@@ -405,6 +407,14 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 }
                 return pins.map(JSONValue.string)
             })]
+        } else if path.hasPrefix("/api/fs/mkdir") {
+            let req = body.flatMap { JSONValue.parse($0) }
+            let parent = req?["parent"]?.string ?? "/Users/me", name = (req?["name"]?.string ?? "").trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty, !name.contains("/") else {
+                return HTTPResponse(status: 400, headers: ["content-type": "application/json"], body: (["error": "Not a valid folder name", "code": "EINVAL"] as JSONValue).encoded())
+            }
+            lock.withLock { madeFolders[parent, default: []].append(name) }
+            json = ["path": .string(parent + "/" + name)]
         } else if path.hasPrefix("/api/fs/browse") {
             // The Mac's folders, for the New Workspace folder walk.
             let q = URLComponents(string: path)?.queryItems?.first { $0.name == "path" }?.value
@@ -418,8 +428,9 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 home + "/workspace/projects": ["alma", "avante.nvim", "Eragon_s", "magpie", "website"],
             ]
             let parent = (dir as NSString).deletingLastPathComponent
+            let made = lock.withLock { madeFolders[dir] ?? [] }
             json = ["path": .string(dir), "parent": dir == "/" ? .null : .string(parent), "home": .string(home), "truncated": false,
-                    "entries": .array((tree[dir] ?? []).map { ["name": .string($0), "path": .string(dir == "/" ? "/" + $0 : dir + "/" + $0)] })]
+                    "entries": .array(((tree[dir] ?? []) + made).sorted { $0.localizedStandardCompare($1) == .orderedAscending }.map { ["name": .string($0), "path": .string(dir == "/" ? "/" + $0 : dir + "/" + $0)] })]
         } else if path.hasPrefix("/api/herdr/prs") {
             json = ["prs": DevHerdrFixture.prs]
         } else if path.hasPrefix("/api/herdr/pr/merge") {

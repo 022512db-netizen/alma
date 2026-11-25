@@ -289,6 +289,7 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | GET | `/api/files-abs` | files-abs | electron/server.ts:8706 | TestFilesAbs |
 | GET | `/api/files-abs-binary` | files-abs-binary | electron/server.ts:8707 | TestFilesAbs |
 | GET | `/api/fs/browse` | fs | electron/server.ts:8661 | TestFsBrowse |
+| POST | `/api/fs/mkdir` | fs | electron/server.ts:8684 |  |
 | USE | `/api/gallery/cache` | gallery | electron/server.ts:5521 | TestAttachmentsImageUpload, TestCtImageGenGolden, TestCtMediaB32 |
 | DELETE | `/api/gallery/images` | gallery | electron/server.ts:8443 | TestGalleryRemove |
 | GET | `/api/gallery/images` | gallery | electron/server.ts:8441 | TestGalleryImagesList |

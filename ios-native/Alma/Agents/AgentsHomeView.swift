@@ -1558,7 +1558,8 @@ private struct NewWorkspaceSheet: View {
                         Haptics.selection()
                         folder = p
                         browse = []
-                    }
+                    },
+                    onOpen: { browse.append($0) }
                 )
                 .id(p)
             }

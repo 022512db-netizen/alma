@@ -46,4 +46,39 @@ final class HerdrNewWorkspaceFolderUITests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 5), "no name field defaulting to alma")
         shot("newws-picked")
     }
+
+    /// A folder that is not there yet is made from the walk: New Folder,
+    /// a name, Create, and the walk steps into it, ready to pick.
+    func testNewFolderFromWalk() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_HERDR_NEWWS": "1"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+
+        let folderRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Folder'")).firstMatch
+        XCTAssertTrue(folderRow.waitForExistence(timeout: 30), "New Workspace didn't open")
+        folderRow.tap()
+        let workspace = app.buttons.matching(NSPredicate(format: "label == 'workspace'")).firstMatch
+        XCTAssertTrue(workspace.waitForExistence(timeout: 10))
+        workspace.tap()
+
+        let newFolder = app.buttons["New Folder"].firstMatch
+        XCTAssertTrue(newFolder.waitForExistence(timeout: 10), "no New Folder button")
+        newFolder.tap()
+        let field = app.textFields["Name"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "no name field")
+        field.typeText("fresh-idea")
+        shot("newfolder-alert")
+        app.alerts.buttons["Create"].firstMatch.tap()
+
+        // Stepped into it: its title, and nothing inside.
+        XCTAssertTrue(app.staticTexts["fresh-idea"].firstMatch.waitForExistence(timeout: 10) || app.navigationBars["fresh-idea"].waitForExistence(timeout: 1), "didn't step into the new folder")
+        let use = app.buttons["Use This Folder"]
+        XCTAssertTrue(use.waitForExistence(timeout: 10))
+        shot("newfolder-inside")
+        use.tap()
+        let deadline = Date.now.addingTimeInterval(5)
+        while !folderRow.label.contains("~/workspace/fresh-idea"), Date.now < deadline { usleep(200_000) }
+        XCTAssertTrue(folderRow.label.contains("~/workspace/fresh-idea"), "folder row: \(folderRow.label)")
+    }
 }

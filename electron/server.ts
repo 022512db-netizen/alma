@@ -255,7 +255,7 @@ import { nativeKindOnPlatform, nativeToolsOff } from './tools/nativeTool';
 import { runWithWorkspaceAsync, runWithWorkspace, enterWorkspace, setHashlineEnabled, isHashlineEnabled, setWorkspaceHostLookup, getWorkspaceHostId, getWorkspaceRoot, DEFAULT_WORKSPACE_ROOT } from './tools/utils';
 import { presentationIconOrderIsCodeUnitOrder } from './presentations/iconCatalog';
 import * as remoteHostService from './remote/remoteHostService';
-import { browseLocalDirectory, LocalBrowseError, THIS_PC } from './localDirectoryBrowse';
+import { browseLocalDirectory, createLocalDirectory, LocalBrowseError, THIS_PC } from './localDirectoryBrowse';
 import { listSshConfigHosts } from './remote/sshConfig';
 import { getRemoteDaemon, disposeRemoteDaemon } from './remote/daemonManager';
 import { getSnapshotService } from './snapshotService';
@@ -8681,6 +8681,7 @@ export class APIServer {
         this.app.get('/api/remote-hosts/:id/browse', this.browseRemoteHost.bind(this));
         // This computer's folders (directories only), for the phone's new-project picker.
         this.app.get('/api/fs/browse', this.browseLocalFolders.bind(this));
+        this.app.post('/api/fs/mkdir', this.createLocalFolder.bind(this));
 
         // Installed apps, for picking one's icon as a project icon
         this.app.get('/api/system/installed-apps', async (_req, res) => {
@@ -35431,6 +35432,19 @@ ${memoryList}`;
             const targetPath = typeof req.query.path === 'string' ? req.query.path : undefined;
             res.json(await remoteHostService.browseDirectory(id, targetPath));
         } catch (error) {
+            res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    }
+
+    private async createLocalFolder(req: express.Request, res: express.Response) {
+        try {
+            const parent = typeof req.body?.parent === 'string' ? req.body.parent : undefined;
+            const name = typeof req.body?.name === 'string' ? req.body.name : '';
+            res.status(201).json(await createLocalDirectory(parent, name));
+        } catch (error) {
+            if (error instanceof LocalBrowseError) {
+                return res.status(error.status).json({ error: error.message, code: error.code });
+            }
             res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
         }
     }

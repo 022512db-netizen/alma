@@ -196,6 +196,7 @@
 {"method":"GET","path":"/api/files-abs"},
 {"method":"GET","path":"/api/files-abs-binary"},
 {"method":"GET","path":"/api/fs/browse"},
+{"method":"POST","path":"/api/fs/mkdir"},
 {"method":"USE","path":"/api/gallery/cache"},
 {"method":"DELETE","path":"/api/gallery/images"},
 {"method":"GET","path":"/api/gallery/images"},

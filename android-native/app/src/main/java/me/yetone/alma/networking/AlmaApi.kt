@@ -159,6 +159,15 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         return FolderListing.from(check(r).json) ?: throw ApiError(r.status, "Bad folder listing")
     }
 
+    /** A new empty folder [name] inside [parent] on the computer (POST
+     *  /api/fs/mkdir); its path comes back. */
+    suspend fun createFolder(parent: String, name: String): String {
+        val r = backend.post("/api/fs/mkdir", JsonValue.of("parent" to parent, "name" to name))
+        // A Mac on an older Alma has no such route.
+        if (r.status == 404 && r.json?.get("code")?.string == null) throw ApiError(404, "Update Alma on your computer to make folders from here.")
+        return check(r).json?.get("path")?.string ?: throw ApiError(r.status, "Bad folder payload")
+    }
+
     /** Make a folder on the computer a project. A folder that already is
      *  one comes back as that project (the server answers 409 with it). */
     suspend fun createProject(path: String, name: String): Workspace {

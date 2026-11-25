@@ -154,6 +154,16 @@ final class AlmaAPI: Sendable {
         return listing
     }
 
+    /// A new empty folder `name` inside `parent` on the computer (POST
+    /// /api/fs/mkdir); its path comes back.
+    func createFolder(in parent: String, name: String) async throws -> String {
+        let r = try await backend.post("/api/fs/mkdir", json: .object(["parent": .string(parent), "name": .string(name)]))
+        // A Mac on an older Alma has no such route.
+        if r.status == 404, r.json?["code"]?.string == nil { throw APIError(status: 404, message: String(localized: "Update Alma on your computer to make folders from here.")) }
+        guard let path = try check(r).json?["path"]?.string else { throw APIError(status: r.status, message: "Bad folder payload") }
+        return path
+    }
+
     /// Make a folder on the computer a project. A folder that already is
     /// one comes back as that project (the server answers 409 with it).
     func createProject(path: String, name: String) async throws -> Workspace {

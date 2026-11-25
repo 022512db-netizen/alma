@@ -154,3 +154,39 @@ export async function browseLocalDirectory(target: string | undefined, options: 
         truncated: names.length > limit,
     };
 }
+
+/**
+ * A new, empty folder `name` inside `parent` (a phone picking a folder for a
+ * new workspace may want one that does not exist yet). One level only: the
+ * name may not hold a separator, and the parent must already be there.
+ * Served as POST /api/fs/mkdir (see server.ts).
+ */
+export async function createLocalDirectory(
+    parent: string | undefined,
+    name: string,
+    options: { homeDir?: string; platform?: NodeJS.Platform } = {}
+): Promise<{ path: string }> {
+    const home = options.homeDir ?? os.homedir();
+    const platform = options.platform ?? process.platform;
+    const trimmed = (name ?? '').trim();
+    if (!trimmed) throw new LocalBrowseError(400, 'A folder name is required.', 'EINVAL');
+    const bad = platform === 'win32' ? /[\\/:*?"<>|\0]/ : /[/\0]/;
+    if (trimmed === '.' || trimmed === '..' || bad.test(trimmed) || Buffer.byteLength(trimmed) > 255) {
+        throw new LocalBrowseError(400, `Not a valid folder name: ${trimmed}`, 'EINVAL');
+    }
+    if (parent === THIS_PC) throw new LocalBrowseError(400, 'Choose a drive or a folder in it.', 'EINVAL');
+    const dir = resolveBrowsePath(parent, home);
+    const target = path.join(dir, trimmed);
+    try {
+        const st = await fs.promises.stat(dir);
+        if (!st.isDirectory()) throw new LocalBrowseError(400, `Not a folder: ${dir}`, 'ENOTDIR');
+        await fs.promises.mkdir(target);
+    } catch (err) {
+        if (err instanceof LocalBrowseError) throw err;
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (code === 'EEXIST') throw new LocalBrowseError(409, `Already exists: ${trimmed}`, code);
+        if (code === 'EACCES' || code === 'EPERM') throw new LocalBrowseError(403, `No permission to create a folder in: ${dir}`, code);
+        throw errorFor(err, dir);
+    }
+    return { path: target };
+}

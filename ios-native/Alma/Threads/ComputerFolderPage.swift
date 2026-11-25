@@ -22,9 +22,15 @@ struct ComputerFolderPage: View {
     var onUp: (FolderListing) -> Void
     var onHome: () -> Void
     var onPick: (String) -> Void
+    /// Steps into a folder (one just made): the host pushes it.
+    var onOpen: (String) -> Void = { _ in }
 
     @State private var listing: FolderListing?
     @State private var error: String?
+    @State private var naming = false
+    @State private var newName = ""
+    @State private var making = false
+    @State private var makeError: String?
 
     /// Shown as on the computer's own terminal: home as `~`.
     private func display(_ p: String, home: String) -> String {
@@ -87,6 +93,16 @@ struct ComputerFolderPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
+                Button {
+                    newName = ""
+                    naming = true
+                } label: {
+                    Image(systemName: "folder.badge.plus")
+                }
+                .accessibilityLabel("New Folder")
+                .disabled(listing == nil || listing?.drives == true || making)
+            }
+            ToolbarItem(placement: .primaryAction) {
                 Menu {
                     if isRoot, let listing, listing.parent != nil {
                         Button { onUp(listing) } label: { Label("Enclosing Folder", systemImage: "arrow.up") }
@@ -125,6 +141,36 @@ struct ComputerFolderPage: View {
             }
         }
         .task(id: showHidden) { await load() }
+        .alert("New Folder", isPresented: $naming) {
+            TextField("Name", text: $newName)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Cancel", role: .cancel) {}
+            Button("Create") { Task { await makeFolder() } }
+                .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+        .alert("Couldn't create the folder", isPresented: Binding(get: { makeError != nil }, set: { if !$0 { makeError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(makeError ?? "")
+        }
+    }
+
+    /// Makes the folder named in the alert here, then steps into it: a new
+    /// folder is made to be picked.
+    private func makeFolder() async {
+        let name = newName.trimmingCharacters(in: .whitespaces)
+        guard let api = app.api, let here = listing?.path, !name.isEmpty, !making else { return }
+        making = true
+        defer { making = false }
+        do {
+            let made = try await api.createFolder(in: here, name: name)
+            Haptics.selection()
+            await load()
+            onOpen(made)
+        } catch {
+            makeError = error.localizedDescription
+        }
     }
 
     private func load() async {

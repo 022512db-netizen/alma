@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { browseLocalDirectory, listWindowsDrives, LocalBrowseError, resolveBrowsePath, THIS_PC } from './localDirectoryBrowse';
+import { browseLocalDirectory, createLocalDirectory, listWindowsDrives, LocalBrowseError, resolveBrowsePath, THIS_PC } from './localDirectoryBrowse';
 
 describe('browseLocalDirectory', () => {
     let home: string;
@@ -94,5 +94,36 @@ describe('browseLocalDirectory', () => {
         expect(pc.drives).toBe(true);
         expect(pc.entries.map(e => e.path)).toContain(systemRoot.toUpperCase());
         expect(await listWindowsDrives()).toContain(systemRoot.toUpperCase());
+    });
+});
+
+describe('createLocalDirectory', () => {
+    let home: string;
+
+    beforeAll(() => {
+        home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'alma-mkdir-')));
+        fs.mkdirSync(path.join(home, 'taken'));
+        fs.writeFileSync(path.join(home, 'file.txt'), 'x');
+    });
+
+    afterAll(() => {
+        fs.rmSync(home, { recursive: true, force: true });
+    });
+
+    it('makes a folder in the parent, home by default', async () => {
+        expect(await createLocalDirectory(undefined, ' fresh ', { homeDir: home })).toEqual({ path: path.join(home, 'fresh') });
+        expect(fs.statSync(path.join(home, 'fresh')).isDirectory()).toBe(true);
+        expect(await createLocalDirectory('~/fresh', '新项目', { homeDir: home })).toEqual({ path: path.join(home, 'fresh', '新项目') });
+    });
+
+    it('refuses bad names, existing folders, missing parents and files', async () => {
+        for (const name of ['', '  ', '.', '..', 'a/b', 'x\0y']) {
+            await expect(createLocalDirectory(home, name, { homeDir: home })).rejects.toMatchObject({ status: 400 });
+        }
+        await expect(createLocalDirectory(home, 'a:b', { homeDir: home, platform: 'win32' })).rejects.toMatchObject({ status: 400 });
+        await expect(createLocalDirectory(home, 'taken', { homeDir: home })).rejects.toMatchObject({ status: 409 });
+        await expect(createLocalDirectory(path.join(home, 'nope'), 'x', { homeDir: home })).rejects.toMatchObject({ status: 404 });
+        await expect(createLocalDirectory(path.join(home, 'file.txt'), 'x', { homeDir: home })).rejects.toBeInstanceOf(LocalBrowseError);
+        await expect(createLocalDirectory(THIS_PC, 'x', { homeDir: home })).rejects.toMatchObject({ status: 400 });
     });
 });
