@@ -318,8 +318,10 @@ Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 `
 
 // The AppImage helper: wait for the app to exit, move the new AppImage to
-// its place (the old one is still mounted by nothing then), remove an old
-// file of another name, relaunch outside the old AppImage's environment.
+// its place, remove an old file of another name, relaunch outside the old
+// AppImage's environment. The old image's runtime unmounts once no process
+// holds its keepalive pipe; KeepInheritedFDs keeps that pipe out of this
+// helper and of the Alma it relaunches (sl1_inherited_fds_linux.go).
 const k2AppImageHelper = `#!/bin/sh
 pid="$1"; target="$2"; new="$3"; work="$4"; dest="$5"
 cd / || exit 1

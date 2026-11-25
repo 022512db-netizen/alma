@@ -14,10 +14,16 @@ import (
 	"time"
 )
 
+// sl1Role is set on Linux (sl1_appimage_e2e_linux_test.go).
+var sl1Role func() int
+
 // TestMain lets the test binary stand in for the running app (K2_SLEEP)
 // and for an NSIS installer (K2_FAKE_INSTALLER: it writes VERSION into its
 // /D= folder, as the real installer puts the new version there).
 func TestMain(m *testing.M) {
+	if sl1Role != nil && os.Getenv("SL1_ROLE") != "" {
+		os.Exit(sl1Role()) // sl1_appimage_e2e_linux_test.go: the app inside a real AppImage
+	}
 	if os.Getenv("K2_SLEEP") != "" {
 		time.Sleep(30 * time.Second)
 		os.Exit(0)

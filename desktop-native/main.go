@@ -13,10 +13,12 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/app"
+	"github.com/yetone/alma/desktop-native/internal/nupdate"
 	"github.com/yetone/alma/desktop-native/internal/sidecar"
 )
 
 func main() {
+	nupdate.KeepInheritedFDs() // nupdate/sl1_inherited_fds_linux.go: an AppImage runtime's keepalive pipe stays out of every child
 	if exe, err := os.Executable(); err == nil {
 		// z1_runasnode.go: Electron-era helpers (computer-use MCP) run
 		// Alma as Node; they must not start a second app.
