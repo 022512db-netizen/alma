@@ -498,7 +498,7 @@ import {
     type TurnToolKeysRequest,
 } from './turn-tool-keys';
 import { normalizeToolSchemas } from './turn-tools-schema';
-import { GoTurnBridge, goClaimAgrees, goTurnHermesBlocker, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRetryHost, type GoRowRequest, type GoSteerFold, type GoSteeringTake, type GoStreamSettings, type GoToolShellRequest, type GoTurnHost, type GoTurnSettle } from './go-turn-bridge';
+import { GoTurnBridge, adoptGoPayload, goClaimAgrees, goTurnHermesBlocker, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRetryHost, type GoRowRequest, type GoSteerFold, type GoSteeringTake, type GoStreamSettings, type GoToolShellRequest, type GoTurnHost, type GoTurnSettle } from './go-turn-bridge';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
 import type {
     AdoptedTurn,
@@ -30785,7 +30785,7 @@ ${memoryList}`;
                     errorMessage: this.formatGenerationError(error).slice(0, 2000),
                 });
             },
-            giveUp: (turn, error, kind, streak) => {
+            giveUp: (turn, error, kind, streak, goError) => {
                 const { threadId, model, opts } = turn;
                 const message = error instanceof Error ? error.message : String(error);
                 const isTimeout = message === 'STREAM_INACTIVITY_TIMEOUT';
@@ -30794,28 +30794,45 @@ ${memoryList}`;
                 databaseService.updateThread(threadId, { isGenerating: false });
                 this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
                 if (kind === 'empty') {
-                    this.broadcastThreadSync('generation_error', {
-                        threadId,
-                        model,
-                        error: 'LLM returned empty response after multiple retries. Please try again.',
-                        source: opts?.source,
-                        cronRunId: opts?.userMessageMetadata?.cronRunId,
-                        cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
-                    });
+                    // G7 (c) part 2: Go's build goes out when it agrees.
+                    this.broadcastThreadSync(
+                        'generation_error',
+                        adoptGoPayload(
+                            threadId,
+                            'giveup generation_error',
+                            {
+                                threadId,
+                                model,
+                                error: 'LLM returned empty response after multiple retries. Please try again.',
+                                source: opts?.source,
+                                cronRunId: opts?.userMessageMetadata?.cronRunId,
+                                cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
+                            },
+                            goError
+                        )
+                    );
                     this.persistGenerationFailureNoticeForAutomatedTurn(threadId, opts?.source, 'The model returned an empty response after multiple retries.');
                     return;
                 }
-                this.broadcastThreadSync('generation_error', {
-                    threadId,
-                    model,
-                    error: isTimeout
-                        ? `Stream timed out after ${streak} attempts: ${describeStreamTimeout(error)}. The AI provider may be slow or experiencing issues; the idle timeout is adjustable in Settings → Network.`
-                        : `Generation failed after ${streak} retries: ${message}`,
-                    ...(isTimeout ? {} : { details: toPublicGenerationError((error as any).originalError ?? error) }),
-                    source: opts?.source,
-                    cronRunId: opts?.userMessageMetadata?.cronRunId,
-                    cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
-                });
+                this.broadcastThreadSync(
+                    'generation_error',
+                    adoptGoPayload(
+                        threadId,
+                        'giveup generation_error',
+                        {
+                            threadId,
+                            model,
+                            error: isTimeout
+                                ? `Stream timed out after ${streak} attempts: ${describeStreamTimeout(error)}. The AI provider may be slow or experiencing issues; the idle timeout is adjustable in Settings → Network.`
+                                : `Generation failed after ${streak} retries: ${message}`,
+                            ...(isTimeout ? {} : { details: toPublicGenerationError((error as any).originalError ?? error) }),
+                            source: opts?.source,
+                            cronRunId: opts?.userMessageMetadata?.cronRunId,
+                            cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
+                        },
+                        goError
+                    )
+                );
                 this.persistGenerationFailureNoticeForAutomatedTurn(threadId, opts?.source, message);
             },
             resetController: (turn, gid) => {

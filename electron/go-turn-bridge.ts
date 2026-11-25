@@ -698,7 +698,7 @@ export interface GoRetryHost {
     /** finalizeOpenOpsForThread for the attempt that threw. */
     finalizeOpenOps(turn: TurnContext, error: unknown): void;
     /** The give-up: the cleanup, thread_generating false, generation_error, the automated turn's notice. */
-    giveUp(turn: TurnContext, error: unknown, kind: 'empty' | 'retryable', streak: number): void;
+    giveUp(turn: TurnContext, error: unknown, kind: 'empty' | 'retryable', streak: number, goError?: Record<string, unknown>): void;
     /**
      * The controller reset before a backoff; resolves with Go's ack of its set
      * (genSetAcked 'retry'). gid (lifecycle endgame F1): the generation Go
@@ -707,6 +707,31 @@ export interface GoRetryHost {
     resetController(turn: TurnContext, gid?: number): Promise<boolean>;
     /** After the backoff: false = stopped or superseded during it (logged). */
     holdsAfterBackoff(turn: TurnContext): boolean;
+}
+
+/**
+ * G7 (c) part 2 (server-go turns/retryshell.go): Go's build of a payload
+ * Node sends, compared with Node's own; Go's goes out when they agree. A
+ * resetAt in `details` reads each side's clock: within 5 s is the same.
+ */
+export function adoptGoPayload(threadId: string, part: string, node: Record<string, unknown>, go: Record<string, unknown> | undefined): Record<string, unknown> {
+    if (!go) return node;
+    const nodeJson = JSON.stringify(node);
+    let cmp: Record<string, unknown> = go;
+    const gd = isRecord(go.details) ? go.details : undefined;
+    const nd = isRecord(node.details) ? node.details : undefined;
+    if (gd && nd && typeof gd.resetAt === 'string' && typeof nd.resetAt === 'string' && Math.abs(Date.parse(gd.resetAt) - Date.parse(nd.resetAt)) <= 5000) {
+        cmp = { ...go, details: { ...gd, resetAt: nd.resetAt } };
+    }
+    const goJson = JSON.stringify(cmp);
+    if (goJson === nodeJson) {
+        console.log(`[GoRetry] thread ${threadId}: ${part} agrees with Go`);
+        return go;
+    }
+    let i = 0;
+    while (i < nodeJson.length && i < goJson.length && nodeJson[i] === goJson[i]) i++;
+    console.warn(`[GoRetry] mismatch ${part}, thread ${threadId}: at ${i}: go ${JSON.stringify(goJson.slice(i, i + 80))}, node ${JSON.stringify(nodeJson.slice(i, i + 80))}`);
+    return node;
 }
 
 /** Lifecycle slice D1: the retry counts Go sends (Go's names). */
@@ -2735,7 +2760,8 @@ export class GoTurnBridge {
         switch (body.op) {
             case 'giveup':
                 this.endRetry(rec);
-                if (host.holds(turn)) host.giveUp(turn, rec.error, rec.kind, state.attempt);
+                // G7 (c) part 2: Go's generation_error, sent when it agrees with Node's.
+                if (host.holds(turn)) host.giveUp(turn, rec.error, rec.kind, state.attempt, isRecord(body.generationError) ? body.generationError : undefined);
                 this.host.settleTurnEnd(turn);
                 return { status: 200, body: { ok: true } };
             case 'reset':

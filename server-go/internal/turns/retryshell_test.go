@@ -1,0 +1,105 @@
+package turns
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+)
+
+func TestClassifyRetry(t *testing.T) {
+	now := time.UnixMilli(1_800_000_000_000)
+	cases := []struct {
+		name string
+		e    *nodebridge.TurnError
+		kind string
+		typ  string
+		ra   string
+	}{
+		{"empty", &nodebridge.TurnError{Message: "LLM_EMPTY_STREAM"}, nodebridge.RetryEmpty, "", "null"},
+		{"timeout", &nodebridge.TurnError{Message: "STREAM_INACTIVITY_TIMEOUT", Name: "StreamInactivityTimeoutError"}, nodebridge.RetryRetryable, "stream inactivity timeout", "null"},
+		{"429 retry-after", &nodebridge.TurnError{Message: "Too Many Requests", StatusCode: 429, ResponseHeaders: map[string]string{"retry-after": "7"}}, nodebridge.RetryRetryable, "retryable error (Too Many Requests)", "7000"},
+		{"401 fatal", &nodebridge.TurnError{Message: "Unauthorized 500", StatusCode: 401}, "", "", "null"},
+		{"usage limit", &nodebridge.TurnError{Message: "429 usage limit reached"}, "", "", "null"},
+		{"refused", &nodebridge.TurnError{Message: "fetch failed", Cause: &nodebridge.TurnError{Message: "x", Code: "ECONNREFUSED"}}, "", "", "null"},
+		{"terminated", &nodebridge.TurnError{Message: "oops", Cause: &nodebridge.TurnError{Message: "other side closed"}}, nodebridge.RetryRetryable, "retryable error (oops)", "null"},
+		{"plain 400", &nodebridge.TurnError{Message: "bad request", StatusCode: 400}, "", "", "null"},
+		{"original's header", &nodebridge.TurnError{Message: "503 Service Unavailable", OriginalError: &nodebridge.TurnError{Message: "y", ResponseHeaders: map[string]string{"Retry-After": "1.5"}}}, nodebridge.RetryRetryable, "retryable error (503 Service Unavailable)", "1500"},
+	}
+	for _, c := range cases {
+		b := classifyRetry(c.e, now)
+		if b.Kind != c.kind || b.ErrorType != c.typ || msPtr(b.RetryAfterMs) != c.ra {
+			t.Errorf("%s: got %q %q %s", c.name, b.Kind, b.ErrorType, msPtr(b.RetryAfterMs))
+		}
+	}
+}
+
+func TestPublicGenerationError(t *testing.T) {
+	now := time.UnixMilli(1_800_000_000_000)
+	retry := true
+	e := &nodebridge.TurnError{Message: "Bad Gateway", StatusCode: 502, IsRetryable: &retry,
+		ResponseBody:    ` {"error":{"message":"upstream died","type":"server_error","code":"bad_gateway"},"api_key":"sk-1"} `,
+		ResponseHeaders: map[string]string{"retry-after": "3"}}
+	got := jsonx.MarshalString(publicGenerationError(e, now))
+	want := `{"message":"upstream died","statusCode":502,"type":"server_error","code":"bad_gateway","retryable":true,"responseBody":"{\"error\":{\"message\":\"upstream died\",\"type\":\"server_error\",\"code\":\"bad_gateway\"},\"api_key\":\"[REDACTED]\"}","resetAt":"2027-01-15T08:00:03.000Z"}`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	got = jsonx.MarshalString(publicGenerationError(&nodebridge.TurnError{Message: "read ECONNRESET", Code: "ECONNRESET"}, now))
+	if want := `{"message":"read ECONNRESET","code":"ECONNRESET"}`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if d, ok := parseDurationMs("1m30.5s"); !ok || d != 90500 {
+		t.Errorf("parseDurationMs: %v %v", d, ok)
+	}
+	if w, ok := usageLimitResetFromText("try again before 18:00 UTC+8", float64(now.UnixMilli())); !ok || w != "2027-01-15T10:00:00.000Z" {
+		t.Errorf("usageLimitResetFromText: %q %v", w, ok)
+	}
+}
+
+// TestSurrogateCutMatchesNode pins the .slice cuts against Node's output
+// (testdata/surrogate_cut_fixture.json, from toPublicGenerationError and the
+// classify errorType): a cut inside a surrogate pair keeps the high
+// surrogate, which JSON.stringify writes "\udXXX".
+func TestSurrogateCutMatchesNode(t *testing.T) {
+	raw, err := os.ReadFile("testdata/surrogate_cut_fixture.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fx map[string]struct {
+		Body, Details, Message, ErrorType string
+	}
+	if err := json.Unmarshal(raw, &fx); err != nil {
+		t.Fatal(err)
+	}
+	now := time.UnixMilli(1_800_000_000_000)
+	n := 0
+	for k, c := range fx {
+		switch {
+		case strings.HasPrefix(k, "details."):
+			got := jsonx.MarshalString(publicGenerationError(&nodebridge.TurnError{Message: "Bad Gateway", StatusCode: 502, ResponseBody: c.Body}, now))
+			if got != c.Details {
+				t.Errorf("%s:\n got  %s\n want %s", k, got[len(got)-80:], c.Details[len(c.Details)-80:])
+			}
+		case strings.HasPrefix(k, "errorType."):
+			var want string // as Go reads Node's finish answer
+			if err := json.Unmarshal([]byte(c.ErrorType), &want); err != nil {
+				t.Fatal(err)
+			}
+			got := classifyRetry(&nodebridge.TurnError{Message: c.Message, StatusCode: 503}, now).ErrorType
+			if got != want {
+				t.Errorf("%s: got %q, want %q", k, got, want)
+			}
+		default:
+			t.Fatalf("unknown fixture %s", k)
+		}
+		n++
+	}
+	if n != 5 {
+		t.Fatalf("%d fixtures, want 5", n)
+	}
+}

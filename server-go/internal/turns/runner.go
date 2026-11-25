@@ -216,6 +216,10 @@ type Runner struct {
 
 	mu    sync.Mutex
 	turns map[string]*turn
+	// retryFacts (G7 (c) part 2) is, by thread, the entered send's facts
+	// a retry attempt goes on with: the send's turn_prompt was the first
+	// attempt's, so a later attempt's prepare has none of its own.
+	retryFacts sync.Map
 }
 
 // New returns a runner on Node's bridge.
@@ -551,6 +555,9 @@ func (r *Runner) Run(raw json.RawMessage) {
 		// go-bridge(turntoolcatalog), request build R6: Gemini's AttemptCompletion.
 		err = applyAttemptCompletionInGo(&p)
 	}
+	if f, ok := r.retryFacts.LoadAndDelete(p.ThreadID); ok && err == nil && p.Retry != nil && p.GoEntered == nil {
+		p.GoEntered = f.(*nodebridge.TurnEnteredFacts)
+	}
 	if err != nil || p.TurnID == "" {
 		log.Printf("[turns] bad turn_run: %v", err)
 		if p.TurnID != "" {
@@ -584,7 +591,7 @@ func (r *Runner) Run(raw json.RawMessage) {
 			// Lifecycle slice D1: the retry the finish handed Go, after the
 			// turn ended (its registry entry is Node's for the backoff).
 			if t.retryNext != nil {
-				r.runRetry(p.ThreadID, t.retryState, t.retryNext, r.retryPush(&p))
+				r.runRetry(&p, t.retryState, t.retryNext, r.retryPush(&p), t.giveUpErr)
 			}
 		}()
 		t.run()
@@ -779,6 +786,9 @@ type turn struct {
 	// this attempt started with; retryNext the retry the finish handed Go.
 	retryState nodebridge.TurnRetryState
 	retryNext  *nodebridge.TurnFinishResponse
+	// G7 (c) part 2 (retryshell.go): the error of a retry whose branch Go
+	// agreed with, for the give-up's generation_error.
+	giveUpErr *nodebridge.TurnError
 	// lastSent is turn.lastSentModelMessages (the thinking-binding
 	// rejection retry reads it).
 	lastSent     []ai.ModelMessage
@@ -994,8 +1004,12 @@ func (t *turn) run() {
 		log.Printf("[turns] go turn %s: finish failed: %v", p.TurnID, err)
 	case resp.Adopted:
 		log.Printf("[turns] go turn %s finished: Node's retry shell adopted it", p.TurnID)
+		if req.RetryByGo {
+			t.checkRetryBranch(terr, resp)
+		}
 	case resp.Retry != "" && resp.RetryID != "":
 		log.Printf("[turns] go turn %s finished: Go retries it (%s)", p.TurnID, resp.Retry)
+		t.checkRetryBranch(terr, resp)
 		t.retryNext = resp
 	case terr != nil:
 		log.Printf("[turns] go turn %s finished with error: %s", p.TurnID, terr.Message)

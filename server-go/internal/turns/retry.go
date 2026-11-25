@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -95,7 +96,11 @@ type genReserver interface {
 // runRetry runs the retry the finish handed Go (fr.Retry), after the failed
 // turn ended (its registry entry is Node's again, as when Node's shell runs
 // the backoff). st is the turn's counts before this failure.
-func (r *Runner) runRetry(threadID string, st nodebridge.TurnRetryState, fr *nodebridge.TurnFinishResponse, push bool) {
+//
+// G7 (c) part 2: gerr is the failed attempt's error when Go agreed with
+// Node's branch for it; the giveup step carries Go's generation_error.
+func (r *Runner) runRetry(p *nodebridge.TurnPrepareResponse, st nodebridge.TurnRetryState, fr *nodebridge.TurnFinishResponse, push bool, gerr *nodebridge.TurnError) {
+	threadID := p.ThreadID
 	rt, ok := r.Bridge.(retrier)
 	if !ok && !push {
 		log.Printf("[turns] thread %s: retry %s without the bridge's /turn/retry", threadID, fr.RetryID)
@@ -106,6 +111,13 @@ func (r *Runner) runRetry(threadID string, st nodebridge.TurnRetryState, fr *nod
 		defer cancel()
 		s := st
 		req := nodebridge.TurnRetryRequest{RetryID: fr.RetryID, Op: op, RetryState: &s}
+		if op == nodebridge.RetryOpGiveUp && gerr != nil && retryShellInGo() {
+			if o, why := giveUpPayload(p, gerr, fr.Retry, s.Attempt); o != nil {
+				req.GenerationError = jsonx.Marshal(o)
+			} else {
+				log.Printf("[GoRetry] thread %s: giveup generation_error not built in Go (%s)", threadID, why)
+			}
+		}
 		// Lifecycle endgame F1: the reset's controller is for a generation Go minted.
 		if g, ok := r.Starter.(genReserver); ok && op == nodebridge.RetryOpReset {
 			req.Gid = g.ReserveGeneration(threadID)
@@ -156,6 +168,13 @@ func (r *Runner) runRetry(threadID string, st nodebridge.TurnRetryState, fr *nod
 	}
 	timer := time.NewTimer(wait)
 	<-timer.C
+	// The next attempt's facts are this one's (none when Go did not enter
+	// the send: a stale chain's must not carry over).
+	if p.GoEntered != nil {
+		r.retryFacts.Store(threadID, p.GoEntered)
+	} else {
+		r.retryFacts.Delete(threadID)
+	}
 	resp, ok := call(nodebridge.RetryOpAttempt)
 	switch {
 	case !ok:

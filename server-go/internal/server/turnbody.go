@@ -149,6 +149,7 @@ func (s *Server) turnPromptBodies(threadID string, in *jsonx.Object) {
 	}
 	if id, _ := in.Val("prepareId").(string); id != "" {
 		facts := e.Facts
+		facts.Model = e.Model
 		s.prepReqs.Update(id, func(q *turnprep.Request) { q.Entered = &facts })
 	}
 	s.openDB()

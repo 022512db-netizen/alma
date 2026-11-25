@@ -18708,7 +18708,35 @@ the goldens are byte-identical in go, go-proxy and claim).
       without Node, and the entry takes sourced sends (Feishu), so
       TestCtG21FeishuLazy with ALMA_CT_G21_NO_TURN_WAKE=1 passes with 0
       wakes.
-  - (c) part 2: the retry shell and settle in Go.
+  - (c) part 2: the retry shell and settle in Go (2026-11-25, Node
+    d9bb7193e; origin/main 1a8335376 when pushed, no drift in the mirrored
+    files). Kill switch ALMA_NODE_GEN_RETRY_SHELL=1 (implied by
+    ALMA_NODE_GEN_OWNER / ALMA_NODE_GEN_REGISTRY).
+    - Go: turns/retryshell.go (classifyRetry = Node's retry branch:
+      isRetryable, stream termination, fatal provider errors, Retry-After
+      within 5 s, the "retryable error (<80 UTF-16 units>)" errorType) and
+      turns/publicerror.go (toPublicGenerationError: redaction, usage-limit
+      resetAt, the 2000-unit responseBody). Cuts are JavaScript's: a cut
+      mid-pair keeps the lone high surrogate and the wire carries it as
+      \udXXX, as Node's JSON.stringify broadcast does (fixture
+      turns/testdata/surrogate_cut_fixture.json, made by its .gen.ts from
+      electron/generation-error.ts).
+    - Shadow: the retry branch, the give-up generation_error
+      (go-turn-bridge adoptGoPayload: Go's when equal, resetAt within 5 s)
+      and the settle follow-up model are compared; a mismatch logs
+      "[GoRetry] mismatch <part>" and keeps Node's. Retry attempts carry the
+      entered send's facts (Runner.retryFacts) so their give-up compares.
+    - Wide (7 modes): 100/100 (go-proxy 99 + 1 skip), DISAGREES 0, vanish 0,
+      retry mismatches 0; per Go mode 13 retry + 2 give-up + 4-6 settle
+      agreements; Node goldens twice identical and unchanged. Lazy G21: 1
+      wake each (the turn's generate_response, (d)'s). Sabotage (message+"!"
+      and errorType renamed, remote copy): see the commit report.
+    - TestCtTurnTimeClues' failures in the wide set were a product bug,
+      fixed separately: a cached SnapshotService outlived its trashed
+      workspace, so a new thread at the same path (ok-8) failed every
+      snapshot with ENOENT, the test's gate waited out 30 s and the tool
+      model's 30 s abort sent the reading to the grammar. Node and Go now
+      start over when snapshots/ is gone (13 ENOENT per mode before, 0 after).
   - (d) The native blocks (bash, ptc, task setup, remote), decided one by
     one: see the bash note in part 5.
   - The lazy contract (0 wakes for a mockllm turn) waits on (a) to (c).

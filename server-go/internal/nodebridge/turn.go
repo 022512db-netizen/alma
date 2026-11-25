@@ -975,6 +975,10 @@ type TurnRetryRequest struct {
 	// Gid (lifecycle endgame F1) is the generation Go reserved for the
 	// reset's new controller (op reset only; 0 = Node mints it).
 	Gid uint64 `json:"gid,omitempty"`
+	// GenerationError (G7 (c) part 2, op giveup): Go's build of the
+	// give-up's generation_error; Node broadcasts it when it agrees with
+	// its own (none: Node's).
+	GenerationError json.RawMessage `json:"generationError,omitempty"`
 }
 
 // TurnRetryResponse: Stopped = the turn was stopped or superseded, the
@@ -1082,6 +1086,9 @@ type TurnFinishResponse struct {
 // cronAttemptId, each as the frame had it (Has*: present, so JSON.stringify
 // writes it, a null included).
 type TurnEnteredFacts struct {
+	// Model is the frame's data.model (G7 (c) part 2: the turn's model
+	// string, as Node's TurnContext holds it).
+	Model                                     string
 	Source, CronRunID, CronAttemptID          any
 	HasSource, HasCronRunID, HasCronAttemptID bool
 }

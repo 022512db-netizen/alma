@@ -118,12 +118,22 @@ func (t *turn) settled(s *nodebridge.TurnSettle, resp *nodebridge.TurnEndStateRe
 	if resp.FollowUpModel == "" {
 		return
 	}
+	model := resp.FollowUpModel
+	// G7 (c) part 2 (retryshell.go): the follow-up's model is the turn's.
+	if retryShellInGo() && t.p.GoEntered != nil {
+		if mine := modelString(t.p); mine == model {
+			log.Printf("[GoRetry] thread %s: settle follow-up model agrees with Go", threadID)
+			model = mine
+		} else {
+			log.Printf("[GoRetry] mismatch settle follow-up model, thread %s: go %q, node %q", threadID, mine, model)
+		}
+	}
 	claim, ok := t.r.Starter.ClaimIdle(threadID)
 	if !ok {
 		log.Printf("[Steering] thread %s: busy at the follow-up turn; the generation holding it has the steers in its history", threadID)
 		return
 	}
-	if !t.r.Starter.SendClaimed(threadID, claim, settleClientID, followUpFrame(threadID, resp.FollowUpModel)) {
+	if !t.r.Starter.SendClaimed(threadID, claim, settleClientID, followUpFrame(threadID, model)) {
 		log.Printf("[Steering] thread %s: follow-up turn not sent from Go", threadID)
 		return
 	}
