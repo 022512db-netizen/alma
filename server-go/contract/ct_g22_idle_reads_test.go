@@ -20,8 +20,8 @@ import (
 // of a server in no team, the plugin reads with no plugin installed, the
 // tools list, and the cron, heartbeat and personal reads of services Node
 // starts at boot (no job, the heartbeat off, no personal state), the team
-// status of a server neither hosting nor joined, herdr's info and setup with
-// no herdr on the machine, the speech model status and the reference
+// status of a server neither hosting nor joined, herdr's info and setup (and
+// POST /api/herdr/close's offline answer) with no herdr on the machine, the speech model status and the reference
 // search (skills, MCP servers, memories, the host's time zone and the
 // thread hits the message FTS tops up). Each answer must be Node's, byte for byte, once a route only
 // Node serves woke it. Run alone on a fresh lazy server the first
@@ -111,6 +111,9 @@ func TestCtG22IdleReads(t *testing.T) {
 			t.Fatalf("%s: %d %s, want %s", p, first[p].Status, got, want)
 		}
 	}
+	// G23: `alma herdr close` on that machine, the hub's offline answer.
+	closeBody := map[string]any{"pane": "g22-pane"}
+	closed := c.post("/api/herdr/close", closeBody)
 	agents := c.get("/api/agents")
 	if log := os.Getenv("ALMA_CT_SERVER_LOG"); fresh && log != "" {
 		g21NoNode(t, log, "idle reads")
@@ -121,6 +124,9 @@ func TestCtG22IdleReads(t *testing.T) {
 		if first[p].Status != second.Status || string(first[p].Body) != string(second.Body) {
 			t.Fatalf("%s: idle %d %s, Node's %d %s", p, first[p].Status, first[p].Body, second.Status, second.Body)
 		}
+	}
+	if again := c.post("/api/herdr/close", closeBody); closed.Status != again.Status || string(closed.Body) != string(again.Body) {
+		t.Fatalf("herdr close: idle %d %s, Node's %d %s", closed.Status, closed.Body, again.Status, again.Body)
 	}
 	if !fresh {
 		return // /api/agents lists live tasks: an earlier test's may settle between the reads
@@ -180,7 +186,18 @@ func ctG22SettledTasks(t *testing.T) {
 }
 
 // ctG22WakeNode starts a lazy Node child (and waits for it): a route no
-// Go handler knows goes to Node through the proxy, which wakes it.
+// Go handler knows goes to Node through the proxy, which wakes it. It
+// carries a body: a plain request to a path no Node route takes is the
+// catch-all's 404, which an idle server answers itself (G23). On a lazy
+// server, a missing wake fails the test, as every comparison after it would
+// set Go against Go (the first wake is logged, and Node stays up).
 func ctG22WakeNode(c *ctClient) {
-	c.get("/api/ct-g22-wake-node")
+	c.t.Helper()
+	c.post("/api/ct-g22-wake-node", map[string]any{"wake": true})
+	log := os.Getenv("ALMA_CT_SERVER_LOG")
+	if os.Getenv("ALMA_GO_LAZY_NODE") == "1" && os.Getenv("ALMA_CT_SERVER") == "go" && log != "" {
+		if b, _ := os.ReadFile(log); !strings.Contains(string(b), "[GoLazy] wake") {
+			c.t.Fatalf("ctG22WakeNode: Node is not up")
+		}
+	}
 }

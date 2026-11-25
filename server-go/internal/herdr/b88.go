@@ -364,6 +364,7 @@ func (s *Service) registerB88(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/herdr/follow", Group, true, s.follow)
 	r.Handle(http.MethodPost, "/api/herdr/answer", Group, true, s.answer)
 	r.Handle(http.MethodPost, "/api/herdr/restart-agent", Group, true, s.restartAgentRoute)
+	r.Handle(http.MethodPost, "/api/herdr/close", Group, true, s.closeChat)
 }
 
 // info is GET /api/herdr/info.
