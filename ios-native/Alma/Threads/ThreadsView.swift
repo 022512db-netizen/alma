@@ -562,6 +562,7 @@ struct ThreadsView: View {
                     }
                 }
                 .toolbar { duoLeading }
+                .toolbar { emptyPageTools }
                 .navigationDestination(for: String.self) { page($0) }
             }
         }
@@ -600,6 +601,46 @@ struct ThreadsView: View {
     private func duoBack() {
         guard let controller = DuoHomeController.current else { return closePage() }
         controller.closePage { closePage() }
+    }
+
+    /// A narrow list keeps Settings, the devices and the computer in its
+    /// gear menu; with no chat open the page beside it stood empty, so they
+    /// move out here, a tap each, and the list keeps just its sidebar button.
+    /// Only beside the list (its sheets hang off it), and only in the chats.
+    private var toolsBeside: Bool {
+        narrowBar && path.isEmpty && !inAgents && (Self.folds ? duo.sidebarShown : columns != .detailOnly)
+    }
+
+    @ToolbarContentBuilder
+    private var emptyPageTools: some ToolbarContent {
+        if toolsBeside {
+            // The computer by name: a second monitor glyph beside the
+            // display button read as one icon twice.
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    MacSwitcherItems { addingMac = true }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(app.switcherTitle ?? String(localized: "Devices")).lineLimit(1)
+                        Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+                    }
+                    .padding(.horizontal, 6)
+                }
+            }
+            if #available(iOS 26.0, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    Haptics.selection()
+                    desktop = ScreenLiveModel(app: app)
+                } label: {
+                    Image(systemName: "display")
+                }
+                .accessibilityLabel("Control Computer")
+                .disabled(!app.status.isOnline)
+                Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
+                    .accessibilityLabel("Settings")
+            }
+        }
     }
 
     /// On a Duo the page's way back to the list, or the sidebar button.
@@ -715,7 +756,9 @@ struct ThreadsView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if narrowBar {
+            // With no chat open the gear menu's tools are on the empty page
+            // (emptyPageTools), and the split view's own sidebar button stays.
+            if narrowBar, !toolsBeside {
                 // Settings, the computer and hiding the list share one
                 // menu, the sidebar button steps out (below), so the Agents
                 // and new-chat buttons keep their place in the bar: at 260
@@ -745,7 +788,7 @@ struct ThreadsView: View {
                     }
                     .accessibilityLabel("Settings")
                 }
-            } else if rail {
+            } else if rail, !narrowBar {
                 // With the bar stood up along the right edge, a leading
                 // button stays alone up top while the rest go down the
                 // side: all of them go to the side. The computer goes
@@ -764,14 +807,14 @@ struct ThreadsView: View {
                     .accessibilityLabel("Control Computer")
                     .disabled(!app.status.isOnline)
                 }
-            } else if split {
+            } else if split, !narrowBar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
                 }
                 ToolbarItem(placement: .topBarLeading) { desktopButton }
                 // The sidebar's bar has no title to open it from.
                 ToolbarItem(placement: .topBarLeading) { deviceMenu }
-            } else {
+            } else if !split {
                 // A phone: one circle a side of the title, so it sits in
                 // the middle. Settings and the computer in one capsule on
                 // the left, beside the back button, pushed the title off
@@ -847,7 +890,7 @@ struct ThreadsView: View {
         // The toggle steps out only while the list is on show, its place
         // taken by the gear menu's Hide Sidebar. Hidden, the list's menu
         // is gone with it, and the toggle is the only way back.
-        .toolbar(removing: narrowBar && columns != .detailOnly ? .sidebarToggle : nil)
+        .toolbar(removing: narrowBar && columns != .detailOnly && !toolsBeside ? .sidebarToggle : nil)
         .background(RailProbe(rail: $rail))
         .topBand {
             // Chrome above the list: the layout switch, and while
