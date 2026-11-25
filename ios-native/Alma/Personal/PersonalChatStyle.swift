@@ -15,11 +15,13 @@ extension EnvironmentValues {
 struct PersonalStamp: View {
     let date: Date
 
-    /// A stamp opens the conversation and any turn after a quiet half hour.
+    /// A stamp opens the conversation and any message after a quiet half
+    /// hour; the messages in between share it. Only messages that draw
+    /// something count: a stamp over an empty row reads as a stray time.
     static func stamped(_ messages: some Collection<ChatMessage>) -> Set<String> {
         var out: Set<String> = []
         var last: Date?
-        for m in messages where m.role != .system && !m.metadata.isCompactionSummary && !m.isNoOutputNotice && !m.isHiddenRepeat {
+        for m in messages where !m.metadata.isCompactionSummary && !m.isNoOutputNotice && !m.isHiddenRepeat && !m.isBlankInPersonalChat {
             if last.map({ m.createdAt.timeIntervalSince($0) > 30 * 60 }) ?? true { out.insert(m.id) }
             last = m.createdAt
         }

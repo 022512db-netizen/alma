@@ -170,8 +170,13 @@ object HerdrSent {
 
     /** The file under its own name in the app's cache, where the
      *  FileProvider hands it to other apps (xml/workspace_file_paths). */
-    suspend fun download(context: Context, backend: Backend, pane: String, path: String): File {
-        val (head, body) = backend.stream("GET", url(pane, path))
+    suspend fun download(context: Context, backend: Backend, pane: String, path: String): File =
+        downloadFrom(context, backend, url(pane, path), path)
+
+    /** A file the computer serves at `route` (a herdr send, or a file a
+     *  reply hands over in metadata.endResources), saved as [download]. */
+    suspend fun downloadFrom(context: Context, backend: Backend, route: String, path: String): File {
+        val (head, body) = backend.stream("GET", route)
         if (head.status !in 200..299) {
             val text = runCatching { body.readAll() }.getOrNull()
             throw AgentError(failure(head.status, text?.let { JsonValue.parse(it) }?.get("error")?.string))
@@ -240,19 +245,19 @@ fun AgentSentFiles(files: List<String>) {
                 images.forEach { key(it) { RemoteImage(HerdrSent.url(pane, it), 200.dp) } }
             }
         }
-        others.forEach { key(it) { AgentSentFileCard(pane, it) } }
+        others.forEach { key(it) { SentFileCard(HerdrSent.url(pane, it), it) } }
     }
 }
 
-/** One sent file: a tap fetches it from the computer and opens it. */
+/** One sent file: a tap fetches it from the computer (`route`) and opens it. */
 @Composable
-private fun AgentSentFileCard(pane: String, path: String) {
+fun SentFileCard(route: String, path: String, title: String? = null, about: String? = null) {
     val app = LocalApp.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var busy by remember(path) { mutableStateOf(false) }
-    var error by remember(path) { mutableStateOf<String?>(null) }
-    val name = HerdrSent.name(path)
+    var busy by remember(route) { mutableStateOf(false) }
+    var error by remember(route) { mutableStateOf<String?>(null) }
+    val name = title ?: HerdrSent.name(path)
     FileChip(
         name, "",
         Modifier.semantics { contentDescription = name }.pressable(enabled = !busy) {
@@ -266,7 +271,7 @@ private fun AgentSentFileCard(pane: String, path: String) {
             error = null
             scope.launch {
                 try {
-                    HerdrSent.open(context, HerdrSent.download(context, backend, pane, path))
+                    HerdrSent.open(context, HerdrSent.downloadFrom(context, backend, route, path))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
@@ -276,7 +281,7 @@ private fun AgentSentFileCard(pane: String, path: String) {
                 busy = false
             }
         },
-        detail = error,
+        detail = error ?: about,
         busy = busy,
     )
 }

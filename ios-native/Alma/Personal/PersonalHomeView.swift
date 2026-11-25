@@ -169,8 +169,39 @@ struct PersonalHomeView: View {
         // ALMA_DEV_PERSONAL_FILL=N: N made-up exchanges in the conversation,
         // with no pairing, to look the header over with rows scrolling under it.
         .task(id: threadId) {
-            guard let n = Int(ProcessInfo.processInfo.environment["ALMA_DEV_PERSONAL_FILL"] ?? "") else { return }
+            let fill = ProcessInfo.processInfo.environment["ALMA_DEV_PERSONAL_FILL"] ?? ""
+            guard fill == "run" || Int(fill) != nil else { return }
             guard let threadId else { return threadId = PersonalThread.draftId(for: app.pairing?.id) }
+            if fill == "run" {
+                // ALMA_DEV_PERSONAL_FILL=run: a herdr chat's report, the
+                // files it sent and a few quick lines, then one after a
+                // quiet hour: one time stamp per run of messages.
+                func row(_ id: String, _ minutesAgo: Double, _ role: String, _ text: String?, _ meta: JSONValue = [:]) -> ChatMessage? {
+                    let iso = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-minutesAgo * 60))
+                    let parts: [JSONValue] = text.map { [["type": "text", "text": .string($0)]] } ?? []
+                    return ChatMessage(["id": .string(id), "threadId": .string(threadId), "createdAt": .string(iso), "metadata": meta,
+                                        "message": ["role": .string(role), "parts": .array(parts)]])
+                }
+                func file(_ name: String, _ about: String) -> JSONValue {
+                    ["endResources": [["type": "file", "path": .string("/Users/me/hunch/screenshots/\(name)"), "title": .string(name), "description": .string(about)]]]
+                }
+                let herdr: JSONValue = ["personal": ["type": "message", "runId": "r1", "kind": "dispatch", "status": "done", "title": "herdr · hunch"]]
+                let rows = [
+                    row("r0", 75, "user", "Re-record the three Hunch clips in the new teal"),
+                    row("r1", 74, "assistant", "On it: handed to the hunch chat."),
+                    row("r2", 9, "assistant", "Hunch is done: the three clips are re-recorded in the teal theme, 32.8/34.8/42.2 s, all in screenshots/.", herdr),
+                    row("r3", 8.6, "assistant", nil, file("01-guess.mp4", "01 Guessing")),
+                    row("r4", 8.5, "assistant", nil, file("02-scan-menu.mp4", "02 Menu translated in place")),
+                    row("r5", 8.5, "assistant", nil, file("03-progress.mp4", "03 Words and progress")),
+                    row("r6", 7, "user", "Nice. Push it"),
+                    row("r7", 6.5, "assistant", "Pushed."),
+                    row("r8", 6, "user", "And the dark stats?"),
+                    row("r9", 5.5, "assistant", "Still close in dark mode; theme-dark-stats.png shows it."),
+                ].compactMap { $0 }
+                PersonalThread.model(app, threadId).devSeed(thread: ChatThread(["id": .string(threadId), "title": "Alma"])!, messages: rows, generating: false)
+                return
+            }
+            let n = Int(fill) ?? 0
             let rows: [JSONValue] = (0..<n).flatMap { i -> [JSONValue] in
                 let at = Date().addingTimeInterval(-Double(n - i) * 300)
                 let iso = JSONValue.string(ISO8601DateFormatter().string(from: at))

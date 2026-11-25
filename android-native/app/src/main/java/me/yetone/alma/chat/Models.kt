@@ -330,6 +330,27 @@ data class ChatMessage(
     val isHiddenRepeat: Boolean
         get() = role == MessageRole.Assistant && !metadata.raw["personalDuplicateOf"]?.string.isNullOrEmpty()
 
+    /** The files and pages a reply hands over (`metadata.endResources`:
+     *  `alma send file` from a chat, a turn's deliverables), shown as cards
+     *  under it, as on the desktop (ChatMessageEndResources.tsx). */
+    val endResources: List<EndResource> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (role != MessageRole.Assistant) return@lazy emptyList()
+        val seen = HashSet<String>()
+        metadata.raw["endResources"]?.array.orEmpty().mapNotNull(EndResource::from).filter { seen.add(it.target) }
+    }
+
+    /** Draws nothing in the personal conversation, so takes no time stamp
+     *  and doesn't move the clock the next stamp is read from: the Mac's
+     *  reminders to her, and a reply with no words, steps or files in it. */
+    val isBlankInPersonalChat: Boolean
+        get() = when (role) {
+            MessageRole.System -> true
+            MessageRole.User -> metadata.raw["personalNudge"]?.bool == true
+            MessageRole.Assistant ->
+                parts.all { it.kind == PartKind.StepStart || (it.kind == PartKind.Text && it.text.isBlank()) } &&
+                    endResources.isEmpty() && metadata.voice == null && metadata.raw["personal"] == null && metadata.reactions.isEmpty()
+        }
+
     fun reindexParts() = copy(parts = parts.mapIndexed { i, p -> p.copy(index = i) })
 
     companion object {

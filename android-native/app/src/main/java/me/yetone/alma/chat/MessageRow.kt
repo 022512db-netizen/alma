@@ -918,14 +918,16 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             if (notice != null && notice.hasBar && !notice.isRoutineReply && !streaming) {
                 PersonalNoticeBar(notice)
             }
+            if (!streaming) EndResourceCards(message.endResources, if (personal) Modifier.padding(start = 4.dp) else Modifier)
             if (!streaming) ReactionChips(message)
             // When she replied, under the reply, as the desktop shows it at
-            // the end of the message's toolbar. A routine's reply carries its own.
-            if (!streaming && !message.isOptimistic && !(notice?.isRoutineReply ?: false)) {
-                me.yetone.alma.personal.ReplyTimeLabel(
-                    message.createdAt,
-                    Modifier.padding(start = if (personal) 4.dp else 0.dp).offset(y = (-4).dp),
-                )
+            // the end of the message's toolbar. A routine's reply carries its
+            // own. Not in the personal conversation: there, as in a
+            // messenger, one centered stamp opens each run of messages
+            // (PersonalStamp), and a time under every reply stacked up when
+            // she sent several in a row.
+            if (!personal && !streaming && !message.isOptimistic && !(notice?.isRoutineReply ?: false)) {
+                me.yetone.alma.personal.ReplyTimeLabel(message.createdAt, Modifier.offset(y = (-4).dp))
             }
             if ((message.metadata.versionCount ?: 1) > 1) {
                 VersionPager(message, locked = generating, modifier = Modifier.offset(x = (-8).dp))

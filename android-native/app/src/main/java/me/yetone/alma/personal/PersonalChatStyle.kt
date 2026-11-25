@@ -79,12 +79,14 @@ val LocalPersonalChat = staticCompositionLocalOf { false }
 
 /** "Today 07:30" between turns that are far apart. */
 object PersonalStamp {
-    /** A stamp opens the conversation and any turn after a quiet half hour. */
+    /** A stamp opens the conversation and any message after a quiet half
+     *  hour; the messages in between share it. Only messages that draw
+     *  something count: a stamp over an empty row reads as a stray time. */
     fun stamped(messages: List<ChatMessage>): Set<String> {
         val out = HashSet<String>()
         var last: Instant? = null
         for (m in messages) {
-            if (m.role == MessageRole.System || m.metadata.isCompactionSummary) continue
+            if (m.metadata.isCompactionSummary || m.isNoOutputNotice || m.isHiddenRepeat || m.isBlankInPersonalChat) continue
             val prev = last
             if (prev == null || m.createdAt.epochSecond - prev.epochSecond > 30 * 60) out.add(m.id)
             last = m.createdAt

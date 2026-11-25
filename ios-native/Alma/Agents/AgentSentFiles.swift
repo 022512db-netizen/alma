@@ -134,7 +134,13 @@ enum HerdrSent {
 
     /// Fetches a sent file, or says why it can't be had in a line.
     static func fetch(_ backend: any Backend, pane: String, path: String) async throws -> Data {
-        let r = try await backend.get(url(pane: pane, path: path))
+        try await fetch(backend, route: url(pane: pane, path: path))
+    }
+
+    /// Fetches a file the Mac serves at `route` (a herdr send, or a file a
+    /// reply hands over in metadata.endResources), or says why it can't.
+    static func fetch(_ backend: any Backend, route: String) async throws -> Data {
+        let r = try await backend.get(route)
         if r.isOK { return r.body }
         switch r.status {
         case 404 where r.json?["error"]?.string == "Route not found":
@@ -172,7 +178,7 @@ struct AgentSentFiles: View {
                     if FileKind.isImage(HerdrSent.name(path)) {
                         RemoteImage(url: HerdrSent.url(pane: paneID, path: path))
                     } else {
-                        AgentSentFileCard(pane: paneID, path: path)
+                        SentFileCard(name: HerdrSent.name(path), route: HerdrSent.url(pane: paneID, path: path))
                     }
                 }
             }
@@ -181,22 +187,21 @@ struct AgentSentFiles: View {
     }
 }
 
-/// A sent file's card: a tap brings it over and opens it in the file
-/// preview, or the share sheet for what the phone can't show itself.
-private struct AgentSentFileCard: View {
-    let pane: String
-    let path: String
+/// A sent file's card: a tap brings it over from `route` and opens it in
+/// the file preview, or the share sheet for what the phone can't show itself.
+struct SentFileCard: View {
+    let name: String
+    let route: String
+    var detail: String? = nil
     @Environment(AppModel.self) private var app: AppModel?
     @State private var loading = false
     @State private var preview: SentFileSource?
     @State private var shared: ExportedFiles?
     @State private var failure: String?
 
-    private var name: String { HerdrSent.name(path) }
-
     var body: some View {
         Button(action: open) {
-            FileChip(name: name, mediaType: "", loading: loading)
+            FileChip(name: name, mediaType: "", loading: loading, detail: detail)
         }
         .buttonStyle(.pressable)
         .disabled(loading)
@@ -229,7 +234,7 @@ private struct AgentSentFileCard: View {
         Task {
             defer { loading = false }
             do {
-                let data = try await HerdrSent.fetch(backend, pane: pane, path: path)
+                let data = try await HerdrSent.fetch(backend, route: route)
                 let source = SentFileSource(name: name, data: data)
                 if source.previewable {
                     preview = source

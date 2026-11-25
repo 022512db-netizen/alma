@@ -50,6 +50,28 @@ struct MessageRow: View, Equatable {
 }
 
 extension ChatMessage {
+    /// The files and pages a reply hands over (`metadata.endResources`:
+    /// `alma send file` from a chat, a turn's deliverables), shown as cards
+    /// under it, as on the desktop (ChatMessageEndResources.tsx).
+    var endResources: [EndResource] {
+        guard role == .assistant else { return [] }
+        var seen = Set<String>()
+        return (metadata.raw["endResources"]?.array ?? []).compactMap(EndResource.init).filter { seen.insert($0.id).inserted }
+    }
+
+    /// Draws nothing in the personal conversation, so takes no time stamp
+    /// and doesn't move the clock the next stamp is read from: the Mac's
+    /// reminders to her, and a reply with no words, steps or files in it.
+    var isBlankInPersonalChat: Bool {
+        switch role {
+        case .system: return true
+        case .user: return metadata.raw["personalNudge"]?.bool == true
+        case .assistant:
+            return parts.allSatisfy { $0.kind == .stepStart || ($0.kind == .text && $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
+                && endResources.isEmpty && metadata.voice == nil && metadata.raw["personal"] == nil && metadata.reactions.isEmpty
+        }
+    }
+
     /// Posted in one piece by the personal agent, not streamed by a turn.
     var isPostedWhole: Bool { role == .assistant && metadata.raw["personal"] != nil }
 
@@ -599,17 +621,20 @@ struct FileChip: View {
     let name: String
     let mediaType: String
     var loading = false
+    /// The line under the name; the file's kind when there's none.
+    var detail: String? = nil
+    var symbol: String? = nil
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: FileKind.of(name: name, isDirectory: false).symbol)
+            Image(systemName: symbol ?? FileKind.of(name: name, isDirectory: false).symbol)
                 .font(.body)
                 .foregroundStyle(Theme.accent)
                 .opacity(loading ? 0 : 1)
                 .overlay { if loading { ProgressView().controlSize(.small) } }
             VStack(alignment: .leading, spacing: 1) {
                 Text(name).font(.subheadline.weight(.medium)).lineLimit(1).truncationMode(.middle)
-                Text(Self.kindLabel(name: name, mediaType: mediaType)).font(.caption2).foregroundStyle(.secondary)
+                Text(detail ?? Self.kindLabel(name: name, mediaType: mediaType)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
         }
         .padding(.horizontal, 12)
@@ -705,13 +730,19 @@ private struct AssistantRow: View {
             } else {
                 workLogBody(groups)
             }
+            if !streaming {
+                EndResourceCards(resources: message.endResources)
+                    .padding(.leading, personal ? 4 : 0)
+            }
             ReactionChips(message: message, alignment: .leading)
             // When she replied, under the reply, as the desktop shows it at
             // the end of the message's toolbar. A routine's reply carries
-            // its own time.
-            if !streaming, !message.isOptimistic, !(notice?.isRoutineReply ?? false) {
+            // its own time. Not in the personal conversation: there, as in a
+            // messenger, one centered stamp opens each run of messages
+            // (PersonalStamp), and a time under every reply stacked up when
+            // she sent several in a row.
+            if !personal, !streaming, !message.isOptimistic, !(notice?.isRoutineReply ?? false) {
                 ReplyTime(date: message.createdAt)
-                    .padding(.leading, personal ? 4 : 0)
                     .padding(.top, -4)
             }
         }
