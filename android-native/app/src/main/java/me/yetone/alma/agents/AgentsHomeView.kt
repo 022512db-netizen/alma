@@ -144,6 +144,15 @@ fun AgentsHomeView(workspaceID: String? = null) {
 
     /** The chosen workspace while it still exists. */
     fun current(s: HerdrSnapshot): HerdrWorkspace? = s.workspaces.firstOrNull { it.id == (workspaceID ?: selected) }
+    // One workspace's archived count needs the list itself, read again
+    // whenever the computer's total changes.
+    val archivedTotal = app.agents?.archivedCount ?: 0
+    val spaceShown = workspaceID ?: selected.ifEmpty { null }
+    LaunchedEffect(spaceShown != null, archivedTotal) {
+        val model = app.agents ?: return@LaunchedEffect
+        if (spaceShown == null || archivedTotal <= 0 || model.archive?.chats?.size == archivedTotal) return@LaunchedEffect
+        runCatching { model.loadArchive() }
+    }
     fun shown(s: HerdrSnapshot): List<HerdrWorkspace> = current(s)?.let { listOf(it) } ?: s.workspaces(spaceSort)
 
     // Questions first, then agents that quit: a finished agent waits in
@@ -701,13 +710,16 @@ fun AgentsHomeView(workspaceID: String? = null) {
             }
         }
 
-        // The chats archived to free the computer, at the very bottom.
-        val archived = agents?.archivedCount ?: 0
-        if (!editing && workspaceID == null && archived > 0) {
+        // The chats archived to free the computer, at the very bottom: with
+        // one workspace showing, only that workspace's.
+        val space = current(snapshot)
+        val archived = if (space == null) agents?.archivedCount ?: 0
+        else agents?.archive?.chats?.count { it.isIn(space, snapshot) } ?: 0
+        if (!editing && archived > 0) {
             item("archived") {
                 Column(Modifier.animateItem()) {
                     IosRow(
-                        onClick = { nav?.push(AgentRoute.ARCHIVED) },
+                        onClick = { nav?.push(AgentRoute.archived(space?.id)) },
                         separator = false, contentPadding = PaddingValues(horizontal = HomeMargin, vertical = 10.dp),
                     ) {
                         ListLinkRow("Archived", "archivebox", archived)

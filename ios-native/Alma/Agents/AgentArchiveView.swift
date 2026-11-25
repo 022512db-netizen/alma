@@ -33,6 +33,8 @@ struct HerdrArchive: Equatable {
 struct HerdrArchivedChat: Identifiable, Equatable {
     let id: String
     let archivedAt: Date
+    /// The herdr workspace it was in, and that workspace's label.
+    let workspaceID: String
     let workspace: String
     let tab: String
     let title: String
@@ -42,6 +44,7 @@ struct HerdrArchivedChat: Identifiable, Equatable {
         guard let id = j["id"]?.string else { return nil }
         self.id = id
         archivedAt = Date(timeIntervalSince1970: (j["archived_at"]?.double ?? 0) / 1000)
+        workspaceID = j["workspace_id"]?.string ?? ""
         workspace = j["workspace"]?.string ?? ""
         tab = j["tab"]?.string ?? ""
         title = j["title"]?.string ?? ""
@@ -55,6 +58,14 @@ struct HerdrArchivedChat: Identifiable, Equatable {
         return AgentKind(rawValue: agent)?.title ?? agent
     }
 
+    /// Whether it was in `ws`: by id, or by label when herdr no longer has
+    /// that id.
+    func isIn(_ ws: HerdrWorkspace, of snapshot: HerdrSnapshot) -> Bool {
+        if !workspaceID.isEmpty, workspaceID == ws.id { return true }
+        return !workspace.isEmpty && workspace == ws.label
+            && (workspaceID.isEmpty || !snapshot.workspaces.contains { $0.id == workspaceID })
+    }
+
     /// The agents whose sessions open again, and so can be archived.
     static func canArchive(_ agent: String?) -> Bool {
         ["claude", "codex", "pi", "omp"].contains(agent ?? "")
@@ -65,6 +76,9 @@ struct HerdrArchivedChat: Identifiable, Equatable {
 /// whether idle chats are archived by themselves, and the rarer knobs
 /// under Advanced.
 struct ArchivedChatsView: View {
+    /// Only this workspace's chats; nil is every workspace's, each under
+    /// its own heading.
+    var workspaceID: String? = nil
     @AppEnvironment private var app
     @State private var reopening: String?
     @State private var failure: (title: String, message: String)?
@@ -77,13 +91,18 @@ struct ArchivedChatsView: View {
     var body: some View {
         let agents = app.agents
         let archive = agents?.archive
+        let snapshot = agents?.snapshot ?? .empty
+        let space = workspaceID.flatMap { id in snapshot.workspaces.first { $0.id == id } }
+        let groups = archive.map { Self.groups($0.chats, in: space, snapshot: snapshot) } ?? []
         List {
-            Section {
-                if let archive {
-                    if archive.chats.isEmpty {
-                        Text("No archived chats").foregroundStyle(.secondary)
-                    }
-                    ForEach(archive.chats) { chat in
+            if archive == nil {
+                Section { ProgressView().frame(maxWidth: .infinity) }
+            } else if groups.isEmpty {
+                Section { Text("No archived chats").foregroundStyle(.secondary) }
+            }
+            ForEach(groups, id: \.key) { group in
+                Section {
+                    ForEach(group.chats) { chat in
                         Button { reopen(chat) } label: {
                             ArchivedChatRow(chat: chat, reopening: reopening == chat.id)
                                 .contentShape(Rectangle())
@@ -103,8 +122,8 @@ struct ArchivedChatsView: View {
                             Button("Forget", systemImage: "trash", role: .destructive) { forget(chat) }
                         }
                     }
-                } else {
-                    ProgressView().frame(maxWidth: .infinity)
+                } header: {
+                    if space == nil { Text(group.label) }
                 }
             }
             if let settings = archive?.settings {
@@ -133,7 +152,7 @@ struct ArchivedChatsView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.Surface.background.ignoresSafeArea())
         .animation(Motion.snappy, value: archive)
-        .navigationTitle("Archived")
+        .navigationTitle(space?.label ?? String(localized: "Archived"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await agents?.loadArchive() }
         .refreshable { await agents?.loadArchive() }
@@ -153,6 +172,37 @@ struct ArchivedChatsView: View {
         } message: {
             Text(failure?.message ?? "")
         }
+    }
+
+    struct Group {
+        var key: String
+        var label: String
+        var chats: [HerdrArchivedChat]
+    }
+
+    /// The list as it shows: only `space`'s chats when it is set, else every
+    /// chat under its workspace, in the Mac's workspace order (workspaces
+    /// herdr no longer has last), newest first within each.
+    static func groups(_ chats: [HerdrArchivedChat], in space: HerdrWorkspace?, snapshot: HerdrSnapshot) -> [Group] {
+        if let space {
+            let mine = chats.filter { $0.isIn(space, of: snapshot) }
+            return mine.isEmpty ? [] : [Group(key: "id:" + space.id, label: space.label, chats: mine)]
+        }
+        var out = snapshot.workspaces.map { Group(key: "id:" + $0.id, label: $0.label, chats: []) }
+        var at = Dictionary(uniqueKeysWithValues: out.enumerated().map { ($1.key, $0) })
+        for chat in chats {
+            var key = "id:" + chat.workspaceID
+            if chat.workspaceID.isEmpty || at[key] == nil { key = "label:" + chat.workspace }
+            if at[key] == nil {
+                at[key] = out.count
+                out.append(Group(key: key, label: chat.workspace.isEmpty ? String(localized: "Other") : chat.workspace, chats: []))
+            }
+            out[at[key]!].chats.append(chat)
+        }
+        // The Mac's workspaces in its order, then the ones it no longer has by name.
+        let known = snapshot.workspaces.count
+        let gone = out[known...].sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+        return (Array(out[..<known]) + gone).filter { !$0.chats.isEmpty }
     }
 
     private func reopen(_ chat: HerdrArchivedChat) {
@@ -215,7 +265,8 @@ private struct ArchivedChatRow: View {
                     .lineLimit(1)
                 HStack(spacing: 4) {
                     AgentGlyph(agent: chat.agent)
-                    Text([chat.workspace, chat.archivedAt.formatted(.relative(presentation: .named))].filter { !$0.isEmpty }.joined(separator: " · "))
+                    // The workspace is the section's heading, or the page's.
+                    Text(chat.archivedAt.formatted(.relative(presentation: .named)))
                         .lineLimit(1)
                 }
                 .font(.footnote)

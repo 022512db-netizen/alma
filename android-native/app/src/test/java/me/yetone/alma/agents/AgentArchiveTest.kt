@@ -94,4 +94,19 @@ class AgentArchiveTest {
         assertEquals("plain", archiveError(JsonValue.parse("""{"error":"plain"}""")))
         assertNull(archiveError(JsonValue.parse("""{"chat":{"id":"x"}}""")))
     }
+
+    @Test fun groupsByWorkspace() {
+        val chats = HerdrArchive.from(JsonValue.parse(answer))!!.chats
+        val snap = HerdrSnapshot(workspaces = listOf(HerdrWorkspace("w2", "site", 1), HerdrWorkspace("w1", "alma", 3)))
+        // Every workspace: each under its own heading, in the computer's order.
+        assertEquals(listOf("site" to listOf("new"), "alma" to listOf("old")),
+            archiveGroups(chats, null, snap).map { it.label to it.chats.map { c -> c.id } })
+        // One workspace: only its chats.
+        assertEquals(listOf("old"), archiveGroups(chats, snap.workspaces[1], snap).single().chats.map { it.id })
+        // A workspace herdr no longer has: by its label, after the others.
+        val gone = HerdrSnapshot(workspaces = listOf(HerdrWorkspace("w7", "alma", 0)))
+        assertEquals(listOf("alma" to listOf("old"), "site" to listOf("new")),
+            archiveGroups(chats, null, gone).map { it.label to it.chats.map { c -> c.id } })
+        assertEquals(listOf("old"), archiveGroups(chats, gone.workspaces[0], gone).single().chats.map { it.id })
+    }
 }

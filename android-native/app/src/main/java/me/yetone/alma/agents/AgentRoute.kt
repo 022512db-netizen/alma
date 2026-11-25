@@ -17,15 +17,19 @@ object AgentRoute {
     const val ALL_AGENTS = "herdr-agents"
     const val BOARDS = "herdr-boards"
     const val ARCHIVED = "herdr-archived"
+    /** One workspace's archived chats. */
+    const val ARCHIVED_PREFIX = "herdr-archived:"
     const val BOARD_PREFIX = "herdr-board:"
 
     fun pane(id: String): String = PANE_PREFIX + id
     fun tab(id: String): String = TAB_PREFIX + id
     fun workspace(id: String): String = WS_PREFIX + id
     fun board(id: String): String = BOARD_PREFIX + id
+    fun archived(workspace: String?): String = workspace?.let { ARCHIVED_PREFIX + it } ?: ARCHIVED
+    fun isArchived(id: String): Boolean = id == ARCHIVED || id.startsWith(ARCHIVED_PREFIX)
 
     fun isAgentPage(id: String): Boolean =
-        id == HOME || id == SPACES || id == ALL_AGENTS || id == BOARDS || id == ARCHIVED || id.startsWith(BOARD_PREFIX) ||
+        id == HOME || id == SPACES || id == ALL_AGENTS || id == BOARDS || isArchived(id) || id.startsWith(BOARD_PREFIX) ||
             id.startsWith(PANE_PREFIX) || id.startsWith(TAB_PREFIX) || id.startsWith(WS_PREFIX)
 
     @Composable
@@ -38,6 +42,7 @@ object AgentRoute {
                     id == ALL_AGENTS -> AllAgentsView()
                     id == BOARDS -> BoardsView()
                     id == ARCHIVED -> ArchivedChatsView()
+                    id.startsWith(ARCHIVED_PREFIX) -> ArchivedChatsView(workspaceID = id.removePrefix(ARCHIVED_PREFIX))
                     id.startsWith(BOARD_PREFIX) -> BoardView(boardId = id.removePrefix(BOARD_PREFIX))
                     id.startsWith(WS_PREFIX) -> AgentsHomeView(workspaceID = id.removePrefix(WS_PREFIX))
                     id.startsWith(PANE_PREFIX) -> {

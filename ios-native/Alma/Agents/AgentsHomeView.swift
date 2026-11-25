@@ -17,13 +17,16 @@ enum AgentRoute {
     static let boards = "herdr-boards"
     /// The chats closed to free the Mac, kept to open again.
     static let archived = "herdr-archived"
+    /// One workspace's archived chats.
+    static let archivedPrefix = "herdr-archived:"
 
     static func pane(_ id: String) -> String { panePrefix + id }
     static func tab(_ id: String) -> String { tabPrefix + id }
     static func workspace(_ id: String) -> String { workspacePrefix + id }
+    static func archived(in workspace: String?) -> String { workspace.map { archivedPrefix + $0 } ?? archived }
 
     static func isAgentPage(_ id: String) -> Bool {
-        id == home || id == spaces || id == allAgents || id == boards || id == archived || [panePrefix, tabPrefix, workspacePrefix].contains { id.hasPrefix($0) }
+        id == home || id == spaces || id == allAgents || id == boards || id == archived || [panePrefix, tabPrefix, workspacePrefix, archivedPrefix].contains { id.hasPrefix($0) }
     }
 
     @MainActor @ViewBuilder
@@ -38,6 +41,8 @@ enum AgentRoute {
             BoardsView()
         } else if id == archived {
             ArchivedChatsView()
+        } else if id.hasPrefix(archivedPrefix) {
+            ArchivedChatsView(workspaceID: String(id.dropFirst(archivedPrefix.count))).id(id)
         } else if id.hasPrefix(workspacePrefix) {
             AgentsHomeView(workspaceID: String(id.dropFirst(workspacePrefix.count))).id(id)
         } else if id.hasPrefix(panePrefix) {
@@ -517,20 +522,33 @@ struct AgentsHomeView: View {
     }
 
     /// The chats the Mac archived, one row at the very bottom that opens
-    /// them. The section stays when there are none, as the others do.
+    /// them: with one workspace showing, only that workspace's. The section
+    /// stays when there are none, as the others do.
     @ViewBuilder
     private var archivedSection: some View {
-        let count = workspaceID == nil && !editMode.isEditing ? app.agents?.archivedCount ?? 0 : 0
+        let agents = app.agents
+        let space = current(agents?.snapshot ?? .empty)
+        let total = agents?.archivedCount ?? 0
+        let count = editMode.isEditing ? 0 : space.map { ws in
+            agents?.archive?.chats.filter { $0.isIn(ws, of: agents?.snapshot ?? .empty) }.count ?? 0
+        } ?? total
+        let route = AgentRoute.archived(in: space?.id)
         Section {
             if count > 0 {
-                pick(AgentRoute.archived) {
+                pick(route) {
                     ListLinkRow(title: String(localized: "Archived"), systemImage: "archivebox", count: count)
                         .padding(.horizontal, rowInset)
                 }
-                .listRowBackground(rowBackground(AgentRoute.archived))
+                .listRowBackground(rowBackground(route))
             }
         }
         .listSectionSeparator(.hidden)
+        // One workspace's count needs the list itself, read again whenever
+        // the Mac's total changes.
+        .task(id: space == nil ? -1 : total) {
+            guard space != nil, total > 0, agents?.archive?.chats.count != total else { return }
+            await agents?.loadArchive()
+        }
     }
 
     /// Closes the tab on the Mac and keeps its agent's session to open

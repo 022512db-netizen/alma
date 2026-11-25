@@ -26,7 +26,7 @@ import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
 
 @Composable
-fun ArchivedChatsView() {
+fun ArchivedChatsView(workspaceID: String? = null) {
     val app = LocalApp.current ?: return
     val nav = LocalNav.current
     val agents = app.agents
@@ -87,7 +87,7 @@ fun ArchivedChatsView() {
                 if (pane != null && nav != null) {
                     // The chat takes this page's place: Back goes to the list it is in now.
                     val ids = nav.ids
-                    if (ids.lastOrNull() == AgentRoute.ARCHIVED) nav.set(ids.dropLast(1) + AgentRoute.pane(pane)) else nav.push(AgentRoute.pane(pane))
+                    if (ids.lastOrNull()?.let(AgentRoute::isArchived) == true) nav.set(ids.dropLast(1) + AgentRoute.pane(pane)) else nav.push(AgentRoute.pane(pane))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -114,8 +114,10 @@ fun ArchivedChatsView() {
     }
 
     val archive = agents?.archive
+    val snapshot = agents?.snapshot ?: HerdrSnapshot.empty
+    val space = workspaceID?.let { id -> snapshot.workspaces.firstOrNull { it.id == id } }
     AgentListPage(
-        title = "Archived",
+        title = space?.label ?: "Archived",
         onRefresh = { scope.launch { load() } },
         overlay = {
             if (archive == null) {
@@ -147,9 +149,24 @@ fun ArchivedChatsView() {
                 IdleRow(settings) { change(idleHours = it) }
             }
         }
-        val chats = archive.chats
-        chats.forEachIndexed { i, chat ->
-            item("chat-" + chat.id) {
+        val groups = archiveGroups(archive.chats, space, snapshot)
+        if (groups.isEmpty()) {
+            item("none") {
+                IosSection { IosRow(separator = false) { T("No archived chats", IosFont.body, Sys.secondaryLabel) } }
+            }
+        }
+        // Each workspace's chats under its heading; one workspace's page
+        // has it in the title.
+        for (group in groups) {
+            if (space == null) {
+                item("head-" + group.key) {
+                    // A workspace's name is the user's: drawn as is, not translated.
+                    Raw(group.label, IosFont.headline, Theme.Text.primary, Modifier.animateItem().padding(start = 32.dp, end = 32.dp, bottom = 10.5.dp, top = 8.5.dp))
+                }
+            }
+            val chats = group.chats
+            chats.forEachIndexed { i, chat ->
+                item("chat-" + chat.id) {
                 val first = i == 0
                 val last = i == chats.lastIndex
                 val shape = RoundedCornerShape(
@@ -160,6 +177,7 @@ fun ArchivedChatsView() {
                     Box(Modifier.fillMaxWidth().clip(shape)) {
                         ArchivedRow(chat, separator = !last, busy = reopening == chat.id, reopen = { reopen(chat) }, forget = { forget(chat) })
                     }
+                }
                 }
             }
         }
@@ -204,7 +222,8 @@ private fun RowScope.ArchivedLines(chat: ArchivedChat, busy: Boolean) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             AgentGlyph(chat.agent, Sys.secondaryLabel)
             val time = me.yetone.alma.threads.relative(chat.archivedAt)
-            Raw(if (chat.workspace.isEmpty()) time else "${chat.workspace} · $time", IosFont.footnote, Sys.secondaryLabel)
+            // The workspace is the heading above it, or the page's title.
+            Raw(time, IosFont.footnote, Sys.secondaryLabel)
         }
     }
     if (busy) {
@@ -261,5 +280,5 @@ private fun StepperHalf(symbol: String, label: String, enabled: Boolean, tap: ()
 
 /** User text, drawn as is: never looked up in the UI language's table. */
 @Composable
-private fun Raw(text: String, style: TextStyle, color: Color) =
-    Text(text, color = color, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun Raw(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) =
+    Text(text, modifier, color = color, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)

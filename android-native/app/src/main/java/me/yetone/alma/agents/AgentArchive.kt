@@ -71,6 +71,14 @@ data class ArchivedChat(
             return AgentKind.entries.firstOrNull { it.raw == agent }?.title ?: agent
         }
 
+    /** Whether it was in `ws`: by id, or by label when herdr no longer has
+     *  that id. */
+    fun isIn(ws: HerdrWorkspace, snapshot: HerdrSnapshot): Boolean {
+        if (workspaceID.isNotEmpty() && workspaceID == ws.id) return true
+        return workspace.isNotEmpty() && workspace == ws.label &&
+            (workspaceID.isEmpty() || snapshot.workspaces.none { it.id == workspaceID })
+    }
+
     companion object {
         private val GENERIC_TAB = Regex("(?i)^(\\d+|tab \\d+)$")
 
@@ -120,4 +128,33 @@ data class HerdrArchive(val settings: ArchiveSettings, val chats: List<ArchivedC
 internal fun archiveError(j: JsonValue?): String? {
     val e = j?.get("error") ?: return null
     return e.string ?: e["message"]?.string ?: e["code"]?.string ?: "herdr error"
+}
+
+/** Archived chats under one heading: a workspace's. */
+data class ArchiveGroup(val key: String, val label: String, val chats: List<ArchivedChat>)
+
+/**
+ * The list as it shows: only `space`'s chats when it is set, else every chat
+ * under its workspace, in the computer's workspace order (workspaces herdr
+ * no longer has last), newest first within each.
+ */
+fun archiveGroups(chats: List<ArchivedChat>, space: HerdrWorkspace?, snapshot: HerdrSnapshot): List<ArchiveGroup> {
+    if (space != null) {
+        val mine = chats.filter { it.isIn(space, snapshot) }
+        return if (mine.isEmpty()) emptyList() else listOf(ArchiveGroup("id:" + space.id, space.label, mine))
+    }
+    val labels = LinkedHashMap<String, String>()
+    snapshot.workspaces.forEach { labels["id:" + it.id] = it.label }
+    val by = HashMap<String, MutableList<ArchivedChat>>()
+    for (chat in chats) {
+        var key = "id:" + chat.workspaceID
+        if (chat.workspaceID.isEmpty() || key !in labels) key = "label:" + chat.workspace
+        if (key !in labels) labels[key] = chat.workspace.ifEmpty { me.yetone.alma.support.L10n.tr("Other") }
+        by.getOrPut(key) { mutableListOf() } += chat
+    }
+    // The computer's workspaces in its order, then the ones it no longer has by name.
+    val known = snapshot.workspaces.size
+    val keys = labels.keys.toList()
+    val ordered = keys.take(known) + keys.drop(known).sortedBy { labels[it]!!.lowercase() }
+    return ordered.mapNotNull { key -> by[key]?.let { ArchiveGroup(key, labels[key]!!, it) } }
 }
