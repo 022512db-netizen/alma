@@ -490,7 +490,9 @@ func (s *Service) runRecipes(threadID string) {
 	defer cancel()
 	var fresh []readyRecipe
 	err := errDefer
-	if db := s.db(); db != nil {
+	if db := s.db(); db != nil && threadshttp.RepairForRead(ctx, db, threadID) == nil {
+		// computeThreadSignals' getThreadWithMessages writes its repairs
+		// first; one Go cannot make leaves the whole run to Node.
 		err = threadshttp.WriteTx(ctx, db, func(tx *sql.Tx) error {
 			var err error
 			if fresh, _, _, err = evaluateRecipes(tx, threadID); err != nil {
@@ -570,6 +572,9 @@ func (s *Service) getRecipes(w http.ResponseWriter, r *http.Request, _ []byte, _
 	db := s.db()
 	if db == nil {
 		return errDefer
+	}
+	if err := threadshttp.RepairForRead(r.Context(), db, threadID); err != nil {
+		return errDefer // a repair only Node's read makes
 	}
 	tx, err := db.BeginTx(r.Context(), nil)
 	if err != nil {

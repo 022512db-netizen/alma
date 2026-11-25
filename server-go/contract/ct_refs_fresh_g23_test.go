@@ -11,15 +11,15 @@ import (
 	"testing"
 )
 
-// TestCtRefsFreshThreadG23 pins GET /api/refs/resolve and GET
-// /api/refs/context on threads nobody has opened, byte for byte against
-// Node (recorded in node mode, CT_UPDATE_GOLDEN=1): a thread just created
-// (metadata {}, as a channel or cron thread is when someone links it) and a
-// thread whose stored chronology is older than its messages. Node's
-// getThreadWithMessages writes the activePath migration and the chronology
-// refresh before it answers; the stored metadata after the walk is pinned
-// too, and neither write may touch updated_at. In lazy go mode the walk
-// wakes no Node (G23).
+// TestCtRefsFreshThreadG23 pins GET /api/refs/resolve, GET
+// /api/refs/context and GET /api/refs/recipes on threads nobody has opened,
+// byte for byte against Node (recorded in node mode, CT_UPDATE_GOLDEN=1):
+// threads just created (metadata {}, as a channel or cron thread is when
+// someone links it) and threads whose stored chronology is older than
+// their messages. Node's getThreadWithMessages writes the activePath
+// migration and the chronology refresh before it answers; the stored
+// metadata after the walk is pinned too, and neither write may touch
+// updated_at. In lazy go mode the walk wakes no Node (G23).
 //
 //	CT_UPDATE_GOLDEN=1 CT_RUN=TestCtRefsFreshThreadG23 sh scripts/contract.sh node
 func TestCtRefsFreshThreadG23(t *testing.T) {
@@ -42,27 +42,42 @@ func TestCtRefsFreshThreadG23(t *testing.T) {
 	f2id := str(fresh2["id"])
 	n.add(f2id, "<fresh2>")
 	n.add(str(fresh2["title"]), "<fresh2 title>")
-	stale := ctThread(t, c, nil)
-	sid := str(stale["id"])
-	n.add(sid, "<stale>")
-	n.add(str(stale["title"]), "<stale title>")
-
-	m1, m2 := u+"-m1", u+"-m2"
-	t.Cleanup(func() { ctExec(t, db, `DELETE FROM chat_messages WHERE id IN (?, ?)`, m1, m2) })
-	msg := func(id, parent, created, role, text string) {
-		body, _ := json.Marshal(map[string]any{"id": id, "role": role, "parts": []any{map[string]any{"type": "text", "text": text}}})
-		var p any
-		if parent != "" {
-			p = parent
+	fresh3 := ctThread(t, c, nil)
+	f3id := str(fresh3["id"])
+	n.add(f3id, "<fresh3>")
+	n.add(str(fresh3["title"]), "<fresh3 title>")
+	var mids []string
+	t.Cleanup(func() {
+		for _, id := range mids {
+			ctExec(t, db, `DELETE FROM chat_messages WHERE id = ?`, id)
 		}
-		ctExec(t, db, `INSERT INTO chat_messages (id, thread_id, parent_id, slot_id, depth, message, timestamp, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)`,
-			id, sid, p, id, string(body), created, created, created)
+	})
+	// staleThread: rebuilt once, but the chronology stored is from before
+	// its messages (a turn wrote after the last read).
+	staleThread := func(label string) string {
+		th := ctThread(t, c, nil)
+		id := str(th["id"])
+		n.add(id, "<"+label+">")
+		n.add(str(th["title"]), "<"+label+" title>")
+		m1, m2 := u+"-"+label+"-m1", u+"-"+label+"-m2"
+		mids = append(mids, m1, m2)
+		msg := func(mid, parent, created, role, text string) {
+			body, _ := json.Marshal(map[string]any{"id": mid, "role": role, "parts": []any{map[string]any{"type": "text", "text": text}}})
+			var p any
+			if parent != "" {
+				p = parent
+			}
+			ctExec(t, db, `INSERT INTO chat_messages (id, thread_id, parent_id, slot_id, depth, message, timestamp, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+				mid, id, p, mid, string(body), created, created, created)
+		}
+		msg(m1, "", "2001-05-01T08:30:00.000Z", "user", "a question from a channel 中文 😀")
+		msg(m2, m1, "2001-05-01T08:31:00.000Z", "assistant", "the reply, written after the last read")
+		ctExec(t, db, `UPDATE chat_threads SET metadata = json_set(coalesce(metadata, '{}'), '$.activePath', json_array(?, ?), '$._activePathRebuilt', json('true'),
+			'$.chronology', json_object('coverage', 'active-path')) WHERE id = ?`, m1, m2, id)
+		return id
 	}
-	msg(m1, "", "2001-05-01T08:30:00.000Z", "user", "a question from a channel 中文 😀")
-	msg(m2, m1, "2001-05-01T08:31:00.000Z", "assistant", "the reply, written after the last read")
-	// Rebuilt once, but the chronology stored is from before these messages.
-	ctExec(t, db, `UPDATE chat_threads SET metadata = json_set(coalesce(metadata, '{}'), '$.activePath', json_array(?, ?), '$._activePathRebuilt', json('true'),
-		'$.chronology', json_object('coverage', 'active-path')) WHERE id = ?`, m1, m2, sid)
+	sid := staleThread("stale")
+	s2id := staleThread("stale2")
 
 	updated := func(id string) string {
 		var s string
@@ -71,7 +86,11 @@ func TestCtRefsFreshThreadG23(t *testing.T) {
 		}
 		return s
 	}
-	before := map[string]string{fid: updated(fid), f2id: updated(f2id), sid: updated(sid)}
+	ids := []string{fid, f2id, f3id, sid, s2id}
+	before := map[string]string{}
+	for _, id := range ids {
+		before[id] = updated(id)
+	}
 
 	var lines []string
 	ms := regexp.MustCompile(`"updatedAt":\d{12,}`)
@@ -85,12 +104,14 @@ func TestCtRefsFreshThreadG23(t *testing.T) {
 	add("resolve stale", c.post("/api/refs/resolve", map[string]any{"uri": "alma://thread/" + sid}))
 	add("resolve many", c.post("/api/refs/resolve", map[string]any{"uris": []any{"alma://thread/" + f2id, "alma://thread/" + sid}}))
 	add("context stale", c.get("/api/refs/context?threadId="+esc(sid)))
+	add("recipes fresh3", c.get("/api/refs/recipes?threadId="+esc(f3id)))
+	add("recipes stale2", c.get("/api/refs/recipes?threadId="+esc(s2id)))
 	if os.Getenv("ALMA_GO_LAZY_NODE") == "1" && os.Getenv("ALMA_CT_SERVER") == "go" {
 		if w := wakes(); w != woke {
 			t.Errorf("lazy: %d Node wake(s) during the walk", w-woke)
 		}
 	}
-	for _, id := range []string{fid, f2id, sid} {
+	for _, id := range ids {
 		var meta string
 		if err := db.QueryRow(`SELECT metadata FROM chat_threads WHERE id = ?`, id).Scan(&meta); err != nil {
 			t.Fatalf("metadata %s: %v", id, err)
