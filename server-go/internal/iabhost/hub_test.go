@@ -451,7 +451,8 @@ func TestB98NavigateNoHost(t *testing.T) {
 			t.Errorf("%s %s: %v %d %s", c.path, c.body, err, w.Code, w.Body.String())
 		}
 	}
-	if _, err := routetest.Do(t, r.reg, "GET", "/api/iab/navigate", ""); !errors.Is(err, httpx.ErrDefer) {
-		t.Error("GET navigate: Node's", err)
+	// G23: no route takes GET navigate; the /api catch-all's 404.
+	if w, err := routetest.Do(t, r.reg, "GET", "/api/iab/navigate", ""); err != nil || w.Code != 404 || strings.TrimSpace(w.Body.String()) != `{"error":"Route not found","path":"/api/iab/navigate"}` {
+		t.Errorf("GET navigate: %v %d %s", err, w.Code, w.Body.String())
 	}
 }

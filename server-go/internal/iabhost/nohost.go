@@ -3,6 +3,8 @@ package iabhost
 import (
 	"io"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/yetone/alma/server-go/internal/browserenv"
 	"github.com/yetone/alma/server-go/internal/httpx"
@@ -45,7 +47,10 @@ func noBrowser(ws any) string {
 func (h *Hub) noHost(op string, w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		if op != "status" {
-			return httpx.ErrDefer
+			if r.Method == http.MethodHead {
+				return httpx.ErrDefer
+			}
+			return notFound(w, r, nil, false)
 		}
 		n, _ := io.ReadFull(r.Body, make([]byte, 1))
 		if n > 0 || r.ContentLength > 0 {
@@ -56,8 +61,8 @@ func (h *Hub) noHost(op string, w http.ResponseWriter, r *http.Request, body []b
 		httpx.JSON(w, r, 200, out)
 		return nil
 	}
-	if r.Method != http.MethodPost {
-		return httpx.ErrDefer
+	if r.Method != http.MethodPost || op == "status" {
+		return notFound(w, r, body, over)
 	}
 	req := jsonx.NewObject()
 	if len(body) > 0 || over {
@@ -149,5 +154,38 @@ func (h *Hub) navigateNoHost(w http.ResponseWriter, r *http.Request, req *jsonx.
 	out := jsonx.NewObject()
 	out.Set("error", noBrowser(req.Val("workspace")))
 	httpx.JSON(w, r, 500, out)
+	return nil
+}
+
+// notFound is the /api catch-all's 404 for a method no /api/iab route takes
+// for op (GET of anything but status; POST status; PUT, DELETE, PATCH), as
+// Node gives it with no host connected (G23). A GET carrying a body, a body
+// express.json may read otherwise, or a path Express would read as another
+// (case, encoding, a trailing slash) stays Node's.
+func notFound(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	switch r.Method {
+	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch:
+	default:
+		return httpx.ErrDefer
+	}
+	p := rawPath(r.RequestURI)
+	op, ok := strings.CutPrefix(p, "/api/iab/")
+	if !ok || !slices.Contains(HostOps, op) {
+		return httpx.ErrDefer
+	}
+	if r.Method == http.MethodGet {
+		n, _ := io.ReadFull(r.Body, make([]byte, 1))
+		if n > 0 || r.ContentLength > 0 {
+			return httpx.ErrDefer
+		}
+	} else if len(body) > 0 || over {
+		if _, ok := httpx.JSONBody(r, body, over); !ok {
+			return httpx.ErrDefer
+		}
+	}
+	out := jsonx.NewObject()
+	out.Set("error", "Route not found")
+	out.Set("path", r.RequestURI) // req.originalUrl
+	httpx.JSON(w, r, http.StatusNotFound, out)
 	return nil
 }

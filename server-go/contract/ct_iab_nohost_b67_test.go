@@ -3,6 +3,7 @@
 package contract
 
 import (
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,6 +24,23 @@ func TestCtIabNoHostB67(t *testing.T) {
 	add := func(name string, r *ctResp) {
 		lines = append(lines, name+": "+strconv.Itoa(r.Status)+" "+strings.TrimSpace(string(r.Body)))
 	}
+	// G23: the 404s are Go's while Node is idle; every method, a query, a
+	// body, and a lazy server wakes no Node for them. They run first (the
+	// golden keeps them last): the paths below that stay Node's wake it.
+	woke := iabWakes()
+	add("status post body", c.post("/api/iab/status", map[string]any{"workspace": "w"}))
+	add("navigate get query", c.get("/api/iab/navigate?url=x&y=%20"))
+	add("screenshot delete", c.do("DELETE", "/api/iab/screenshot", nil))
+	add("cua patch", c.do("PATCH", "/api/iab/cua", map[string]any{"action": "click"}))
+	add("dialog put", c.put("/api/iab/dialog", map[string]any{"action": "stop"}))
+	add("export-gsuite get", c.get("/api/iab/export-gsuite"))
+	if os.Getenv("ALMA_GO_LAZY_NODE") == "1" && os.Getenv("ALMA_CT_SERVER") == "go" {
+		if w := iabWakes(); w != woke {
+			t.Errorf("lazy: %d Node wake(s) for the 404s", w-woke)
+		}
+	}
+	late := lines
+	lines = nil
 	ops := []string{"info", "reload", "back", "forward", "screenshot", "cdp", "dom-click", "dom-type",
 		"click", "type", "eval", "scroll", "read-dom", "read", "viewport", "locator", "upload", "download",
 		"download-media", "export", "export-gsuite", "get-visible-dom"}
@@ -53,7 +71,13 @@ func TestCtIabNoHostB67(t *testing.T) {
 	add("status post", c.post("/api/iab/status", nil))
 	add("info get", c.get("/api/iab/info"))
 	add("info put", c.put("/api/iab/info", map[string]any{}))
+	lines = append(lines, late...)
 	goldenCompare(t, "iab_nohost_b67.golden", lines)
 }
 
 func jsonish(v any) string { return jsonStr(v) }
+
+func iabWakes() int {
+	b, _ := os.ReadFile(os.Getenv("ALMA_CT_SERVER_LOG"))
+	return strings.Count(string(b), "[GoLazy] wake")
+}

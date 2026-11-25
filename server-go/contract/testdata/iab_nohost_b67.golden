@@ -89,3 +89,9 @@ trailing slash: 500 {"error":"No in-app browser is open. Open the artifact Previ
 status post: 404 {"error":"Route not found","path":"/api/iab/status"}
 info get: 404 {"error":"Route not found","path":"/api/iab/info"}
 info put: 404 {"error":"Route not found","path":"/api/iab/info"}
+status post body: 404 {"error":"Route not found","path":"/api/iab/status"}
+navigate get query: 404 {"error":"Route not found","path":"/api/iab/navigate?url=x&y=%20"}
+screenshot delete: 404 {"error":"Route not found","path":"/api/iab/screenshot"}
+cua patch: 404 {"error":"Route not found","path":"/api/iab/cua"}
+dialog put: 404 {"error":"Route not found","path":"/api/iab/dialog"}
+export-gsuite get: 404 {"error":"Route not found","path":"/api/iab/export-gsuite"}
