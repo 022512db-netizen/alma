@@ -1,0 +1,37 @@
+missing text 400 {"error":"threadId and text are required"}
+blank 400 {"error":"Snippet text is empty"}
+long 400 {"error":"Snippet text too long (max 20000 chars)"}
+long emoji 400 {"error":"Snippet text too long (max 20000 chars)"}
+crlf fits 200 {"uri":"alma://snippet/<id4>","id":"<id4>","row":{"id":"<id4>","thread_id":"<tid>","message_id":null,"slot_id":null,"text":"<a×9999>\n<b×10000>","text_hash":"<sha1>","title":null,"created_at":"<ts>"}}
+title long 400 {"error":"Snippet name too long (max 80 chars)"}
+plain 200 {"uri":"alma://snippet/<id5>","id":"<id5>","row":{"id":"<id5>","thread_id":"<tid>","message_id":null,"slot_id":null,"text":"hello\nworld","text_hash":"<sha1>","title":"My title","created_at":"<ts>"}}
+empty title 200 {"uri":"alma://snippet/<id6>","id":"<id6>","row":{"id":"<id6>","thread_id":"<tid>","message_id":null,"slot_id":null,"text":"e","text_hash":"<sha1>","title":null,"created_at":"<ts>"}}
+blank title 200 {"uri":"alma://snippet/<id7>","id":"<id7>","row":{"id":"<id7>","thread_id":"<t2>","message_id":null,"slot_id":null,"text":"b","text_hash":"<sha1>","title":null,"created_at":"<ts>"}}
+slot msg 200 {"uri":"alma://snippet/<id8>","id":"<id8>","row":{"id":"<id8>","thread_id":"<tid>","message_id":"<u>-m1","slot_id":"<u>-slot1","text":"s1","text_hash":"<sha1>","title":null,"created_at":"<ts>"}}
+slotless msg 200 {"uri":"alma://snippet/<id9>","id":"<id9>","row":{"id":"<id9>","thread_id":"<tid>","message_id":"<u>-m2","slot_id":"<u>-m2","text":"s2","text_hash":"<sha1>","title":null,"created_at":"<ts>"}}
+unknown msg 200 {"uri":"alma://snippet/<id10>","id":"<id10>","row":{"id":"<id10>","thread_id":"<tid>","message_id":"<u>-nope","slot_id":null,"text":"s3","text_hash":"<sha1>","title":null,"created_at":"<ts>"}}
+empty msg 200 {"uri":"alma://snippet/<id11>","id":"<id11>","row":{"id":"<id11>","thread_id":"<tid>","message_id":"","slot_id":null,"text":"s4","text_hash":"<sha1>","title":null,"created_at":"<ts>"}}
+refs 200 {"uri":"alma://snippet/<id12>","id":"<id12>","row":{"id":"<id12>","thread_id":"<tid>","message_id":null,"slot_id":null,"text":"see @[Other 中](alma://thread/<t2>) and @[again](ALMA://thread/<t2>) and @[here](alma://thread/<tid>/message/<u>-m1)","text_hash":"<sha1>","title":null,"created_at":"<ts>"}}
+no thread row 200 {"uri":"alma://snippet/<id13>","id":"<id13>","row":{"id":"<id13>","thread_id":"<u>-ghost","message_id":null,"slot_id":null,"text":"ghost","text_hash":"<sha1>","title":null,"created_at":"<ts>"}}
+promote text 200 {"uri":"alma://snippet/<id14>","label":"Kept label","scratch":{"id":"scr-<u>-text","uri":"alma://scratch/scr-<u>-text","kind":"text","label":"Kept label","payload":{"text":"  a kept passage\r\nline two  "},"threadId":"<tid>","workspaceId":null,"createdAt":"<ts>","expiresAt":"<ts>","expiredAt":null,"promotedUri":"alma://snippet/<id14>","citedAt":null}}
+promote text again 200 {"uri":"alma://snippet/<id14>","label":"Kept label","scratch":{"id":"scr-<u>-text","uri":"alma://scratch/scr-<u>-text","kind":"text","label":"Kept label","payload":{"text":"  a kept passage\r\nline two  "},"threadId":"<tid>","workspaceId":null,"createdAt":"<ts>","expiresAt":"<ts>","expiredAt":null,"promotedUri":"alma://snippet/<id14>","citedAt":null}}
+promote web 200 {"uri":"alma://snippet/<id15>","label":"Web page","scratch":{"id":"scr-<u>-web","uri":"alma://scratch/scr-<u>-web","kind":"web","label":"Web page","payload":{"text":"para","title":"Example 页","url":"https://example.com/a"},"threadId":null,"workspaceId":null,"createdAt":"<ts>","expiresAt":"<ts>","expiredAt":null,"promotedUri":"alma://snippet/<id15>","citedAt":null}}
+promote bare 200 {"uri":"alma://snippet/<id16>","label":"Bare page","scratch":{"id":"scr-<u>-bare","uri":"alma://scratch/scr-<u>-bare","kind":"web","label":"Bare page","payload":{"url":"https://example.com/b"},"threadId":"","workspaceId":null,"createdAt":"<ts>","expiresAt":"<ts>","expiredAt":null,"promotedUri":"alma://snippet/<id16>","citedAt":null}}
+promote lost 400 {"error":"Open a conversation first: a kept passage becomes a snippet of that conversation"}
+promote empty 400 {"error":"Nothing to keep: the reference has no text"}
+promote named 400 {"error":"Snippet name too long (max 80 chars)"}
+row <id4> thread=<tid> msg=<nil> slot=<nil> text="<a×9999>\n<b×10000>" hash=sha1(text) title=<nil>
+row <id5> thread=<tid> msg=<nil> slot=<nil> text="hello\nworld" hash=sha1(text) title=My title
+row <id6> thread=<tid> msg=<nil> slot=<nil> text="e" hash=sha1(text) title=<nil>
+row <id7> thread=<t2> msg=<nil> slot=<nil> text="b" hash=sha1(text) title=<nil>
+row <id8> thread=<tid> msg=<u>-m1 slot=<u>-slot1 text="s1" hash=sha1(text) title=<nil>
+row <id9> thread=<tid> msg=<u>-m2 slot=<u>-m2 text="s2" hash=sha1(text) title=<nil>
+row <id10> thread=<tid> msg=<u>-nope slot=<nil> text="s3" hash=sha1(text) title=<nil>
+row <id11> thread=<tid> msg= slot=<nil> text="s4" hash=sha1(text) title=<nil>
+row <id12> thread=<tid> msg=<nil> slot=<nil> text="see @[Other 中](alma://thread/<t2>) and @[again](ALMA://thread/<t2>) and @[here](alma://thread/<tid>/message/<u>-m1)" hash=sha1(text) title=<nil>
+  link alma://thread/<t2> | thread | Other 中 | <tid> | <null> | <null> | body | body
+  link alma://thread/<tid>/message/<u>-m1 | message | here | <tid> | <null> | <null> | body | body
+row <id13> thread=<u>-ghost msg=<nil> slot=<nil> text="ghost" hash=sha1(text) title=<nil>
+row <id14> thread=<tid> msg=<nil> slot=<nil> text="a kept passage\nline two" hash=sha1(text) title=Kept label
+row <id15> thread=<tid> msg=<nil> slot=<nil> text="Source: Example 页 — https://example.com/a\n\npara" hash=sha1(text) title=Web page
+row <id16> thread=<t2> msg=<nil> slot=<nil> text="Source: https://example.com/b" hash=sha1(text) title=Bare page

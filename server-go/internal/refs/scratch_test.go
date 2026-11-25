@@ -307,8 +307,10 @@ func TestScratchDeleteAndPromote(t *testing.T) {
 		t.Fatalf("file promote: %s", got)
 	}
 	text := e.create(t, `{"kind":"text","payload":{"text":"keep me"}}`)
-	if _, _, err := call(t, e.g, "POST", "/api/refs/scratch/"+text.Val("id").(string)+"/promote", ""); !errors.Is(err, httpx.ErrDefer) {
-		t.Fatalf("text promote: %v", err)
+	// G23: text promotes here (the contract pins the snippet); with no thread
+	// on the row or in the body it is Node's 400.
+	if code, got, err := call(t, e.g, "POST", "/api/refs/scratch/"+text.Val("id").(string)+"/promote", ""); err != nil || code != 400 || got != `{"error":"Open a conversation first: a kept passage becomes a snippet of that conversation"}` {
+		t.Fatalf("text promote: %v %d %s", err, code, got)
 	}
 	noCopy := e.create(t, `{"kind":"media","payload":{"url":"relative/x.mp3"}}`)
 	if code, got, _ := call(t, e.g, "POST", "/api/refs/scratch/"+noCopy.Val("id").(string)+"/promote", ""); code != 400 || got != `{"error":"No stored copy to keep — add it again from its file"}` {

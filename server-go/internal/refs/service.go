@@ -97,7 +97,7 @@ func (s *Service) Register(r *router.Registry) {
 	h(http.MethodGet, "/api/refs/recent", false, s.recent)
 	h(http.MethodGet, "/api/refs/snippets", false, s.listSnippets)
 	h(http.MethodPost, "/api/refs/translate", true, s.translate)
-	h(http.MethodPost, "/api/refs/snippets", true, s.requireBody("threadId and text are required", "threadId", "text"))
+	h(http.MethodPost, "/api/refs/snippets", true, s.createSnippet)
 	h(http.MethodPost, "/api/refs/snippets/from-turns", true, s.fromTurns)
 	h(http.MethodPatch, "/api/refs/snippets/:id", true, s.renameSnippet)
 	h(http.MethodGet, "/api/refs/recipes", false, s.getRecipes)
@@ -191,24 +191,6 @@ func hasSurrogateEscape(body []byte) bool {
 		}
 	}
 	return false
-}
-
-// requireBody answers the `if (!body.a || !body.b) 400` check of a route
-// whose work stays in Node.
-func (s *Service) requireBody(msg string, keys ...string) router.Handler {
-	return func(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
-		b, ok := httpx.JSONBody(r, body, over)
-		if !ok {
-			return errDefer
-		}
-		for _, k := range keys {
-			if !jsonx.Truthy(b.Val(k)) {
-				httpx.Error(w, r, 400, msg)
-				return nil
-			}
-		}
-		return errDefer
-	}
 }
 
 // db returns the database when every table exists, else nil (defer).

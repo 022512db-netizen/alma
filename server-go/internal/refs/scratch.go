@@ -958,8 +958,9 @@ func (s *Service) deleteScratch(w http.ResponseWriter, r *http.Request, _ []byte
 	return nil
 }
 
-// POST /api/refs/scratch/:id/promote: file and image/media here; a text or
-// web reference becomes a snippet, which Node creates.
+// POST /api/refs/scratch/:id/promote: a file keeps its file URI, a stored
+// image/media copy keeps its own, and a text or web reference becomes a
+// snippet of its thread (or the body's) — createSnippetReference here too.
 func (s *Service) promoteScratch(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	var bodyThread any // str(req.body?.threadId)
 	if len(body) > 0 || over {
@@ -1017,8 +1018,64 @@ func (s *Service) promoteScratch(w http.ResponseWriter, r *http.Request, body []
 			patch.Set("promoted_uri", selfURI)
 			patch.Set("expires_at", nil) // a kept copy is the object itself
 			promoted = selfURI
+		case "text", "web":
+			thread, _ := ref.Val("threadId").(string)
+			if thread == "" {
+				thread, _ = bodyThread.(string)
+			}
+			if thread == "" {
+				httpx.Error(w, r, 400, "Open a conversation first: a kept passage becomes a snippet of that conversation")
+				return nil
+			}
+			pick := func(k string) (string, bool) { // a template literal's ${…}
+				switch v := payloadField(payload, k).(type) {
+				case nil:
+					return "", true
+				case string:
+					return v, true
+				}
+				return "", false
+			}
+			u, uok := pick("url")
+			t, tok := pick("title")
+			txt, xok := pick("text")
+			if !uok || !tok || !xok {
+				return errDefer
+			}
+			source := ""
+			if u != "" {
+				if t != "" {
+					source = "Source: " + t + " — " + u + "\n\n"
+				} else {
+					source = "Source: " + u + "\n\n"
+				}
+			}
+			if jsonx.TrimJS(source+txt) == "" {
+				httpx.Error(w, r, 400, "Nothing to keep: the reference has no text")
+				return nil
+			}
+			text, msg := snippetText(source + txt)
+			if msg != "" {
+				httpx.Error(w, r, 400, msg)
+				return nil
+			}
+			title, msg := normalizeSnippetTitle(label)
+			if msg != "" {
+				httpx.Error(w, r, 400, msg)
+				return nil
+			}
+			sdb := s.db("reference_snippets", "reference_links")
+			if sdb == nil {
+				return errDefer
+			}
+			su, _, _, _ := insertSnippet(r.Context(), sdb, thread, nil, nil, text, title)
+			if su == "" {
+				return errDefer
+			}
+			patch.Set("promoted_uri", su)
+			promoted = su
 		default:
-			return errDefer // text/web: Node's createSnippetReference
+			return errDefer
 		}
 		updated, err := updateScratchRow(r.Context(), db, id, patch)
 		if err != nil || updated == nil {
