@@ -38,6 +38,7 @@ import { pendingComposerSendAtom, pendingReferenceInsertAtom } from '@/atoms/ref
 import { ReferencePicker } from '@/components/references/ReferencePicker';
 import { SCRATCH_REFERENCE_LIMIT, allocateTokenLabel, tokensInDraft, type ComposerReferenceToken, type ReferenceCandidate } from '@/lib/references/core';
 import { findReferenceTriggerRun, insertReferenceShorthand } from '@/lib/references/composer';
+import { findSlashTrigger, openSlashTrigger } from '@/lib/composerSlash';
 
 const DEFAULT_ACCEPT =
     'image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv,.tex,.bib,.log,.xml,.yaml,.yml,.toml,.ini,.html,.css,.js,.jsx,.ts,.tsx,.py,.rb,.go,.rs,.java,.c,.cc,.cpp,.h,.hpp,.sh,.zsh,.sql,.ipynb,.rtf';
@@ -258,6 +259,9 @@ function ChatComposerInner({
     // ── Slash-command picker (owned by the composer; see SlashPickerConfig) ──
     const [slashPickerOpen, setSlashPickerOpen] = useState(false);
     const [slashSearchValue, setSlashSearchValue] = useState('');
+    // The "/" whose picker the reader closed (Esc, a click outside): it stays
+    // closed until that "/" is gone (see openSlashTrigger).
+    const slashClosedAtRef = useRef<number | null>(null);
     const [refPickerOpen, setRefPickerOpen] = useState(false);
     // A bare `@` opens the rail's `@` page so it is already there to receive the
     // first attachment. It stays empty until one arrives: the picker is for
@@ -344,15 +348,16 @@ function ChatComposerInner({
             }
             if (!slashPicker) return;
             // Trigger when "/" is at start or after whitespace and any candidates exist
-            const match = value.match(/(?:^|\s)\/(\S*)$/);
+            const { trigger, closedAt } = openSlashTrigger(value, slashClosedAtRef.current);
+            slashClosedAtRef.current = closedAt;
             const hasCandidates =
                 prompts.length > 0 ||
                 pluginCommands.length > 0 ||
                 enabledSkills.length > 0 ||
                 (slashPicker.acpCommands?.length ?? 0) > 0 ||
                 (slashPicker.builtInCommands?.length ?? 0) > 0;
-            if (match && hasCandidates) {
-                setSlashSearchValue(match[1] || '');
+            if (trigger && hasCandidates) {
+                setSlashSearchValue(trigger.query);
                 setSlashPickerOpen(true);
             } else {
                 setSlashPickerOpen(false);
@@ -530,6 +535,25 @@ function ChatComposerInner({
         if (!draft.trim() && slashPicker?.onSubmitContent) slashPicker.onSubmitContent(text);
         else onInputChange(`${draft.trimEnd()}${draft.trim() ? '\n' : ''}${text}`);
     }, [pendingComposerSend, referencePicker, setPendingComposerSend, slashPicker, onInputChange]);
+
+    // The draft can change without a keystroke (sent, cleared, restored by the
+    // page): a picker whose "/" is gone closes with it. Sending "/foo" that
+    // matched nothing used to leave the list over an empty field.
+    useEffect(() => {
+        if (findSlashTrigger(input)) return;
+        slashClosedAtRef.current = null;
+        setSlashPickerOpen(false);
+        setSlashSearchValue('');
+    }, [input]);
+
+    // Closed without a pick: remember which "/" so typing on doesn't reopen it.
+    const handleSlashOpenChange = useCallback(
+        (open: boolean) => {
+            if (!open) slashClosedAtRef.current = findSlashTrigger(input)?.start ?? null;
+            setSlashPickerOpen(open);
+        },
+        [input]
+    );
 
     const handleSlashSelect = useCallback(
         (result: PickerSelectResult) => {
@@ -835,7 +859,7 @@ function ChatComposerInner({
                 {slashPicker && (
                     <PromptsPicker
                         open={slashPickerOpen}
-                        onOpenChange={setSlashPickerOpen}
+                        onOpenChange={handleSlashOpenChange}
                         onSelect={handleSlashSelect}
                         searchValue={slashSearchValue}
                         acpCommands={slashPicker.acpCommands}

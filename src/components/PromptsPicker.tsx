@@ -184,14 +184,25 @@ export function PromptsPicker({
         [onSelect, onOpenChange]
     );
 
+    const nothingToShow =
+        prompts.length === 0 && acpCommands.length === 0 && pluginCommands.length === 0 && builtInCommands.length === 0 && skills.length === 0;
+
     // Handle keyboard navigation
     useEffect(() => {
-        if (!open || filteredItems.length === 0) return;
+        if (!open || nothingToShow) return;
 
         const handleKeyDown = (e: KeyboardEvent) => {
             // IME-safe: don't hijack the Enter/arrows that drive an active
             // input-method composition (see ReferencePicker for the rationale).
             if (e.isComposing || e.keyCode === 229) return;
+            // Esc closes the list even when nothing matches ("No prompts").
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                onOpenChange(false);
+                return;
+            }
+            if (filteredItems.length === 0) return;
             // Ctrl+N or ArrowDown: move down
             if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n')) {
                 e.preventDefault();
@@ -215,11 +226,6 @@ export function PromptsPicker({
                         handleSelect(filteredItems[selectedIndex]);
                     }
                     break;
-                case 'Escape':
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onOpenChange(false);
-                    break;
                 case 'Tab':
                     e.preventDefault();
                     e.stopPropagation();
@@ -235,10 +241,10 @@ export function PromptsPicker({
         // Use capture phase to intercept events before textarea
         document.addEventListener('keydown', handleKeyDown, true);
         return () => document.removeEventListener('keydown', handleKeyDown, true);
-    }, [open, onOpenChange, filteredItems, selectedIndex, handleSelect]);
+    }, [open, nothingToShow, onOpenChange, filteredItems, selectedIndex, handleSelect]);
 
     // Don't render if there are no items to show
-    if (prompts.length === 0 && acpCommands.length === 0 && pluginCommands.length === 0 && builtInCommands.length === 0 && skills.length === 0) {
+    if (nothingToShow) {
         return null;
     }
 

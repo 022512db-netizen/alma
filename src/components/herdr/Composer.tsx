@@ -138,7 +138,8 @@ export const Composer = forwardRef<
     const field = useRef<HTMLTextAreaElement>(null);
     const picker = useRef<HTMLInputElement>(null);
     // "/" lists the agent's commands while the message is just a command name;
-    // Esc closes the list until the text changes.
+    // Esc or a click outside closes the list until the "/" is deleted and typed
+    // again — typing on after it must not bring it back.
     const query = attachments.length ? null : slashQuery(text);
     const commands = useSlashCommands(store, pane, query !== null);
     const matches = useMemo(() => (query === null ? NO_COMMANDS : matchSlashCommands(commands, query)), [commands, query]);
@@ -147,8 +148,11 @@ export const Composer = forwardRef<
         () => matches.map(c => ({ name: c.name, description: c.description, input: c.hint ? { hint: c.hint.replace(/^<(.*)>$/, '$1') } : null })),
         [matches]
     );
-    const [closedAt, setClosedAt] = useState<string | null>(null);
-    const commandsOpen = matches.length > 0 && closedAt !== text;
+    const [closed, setClosed] = useState(false);
+    useEffect(() => {
+        if (query === null) setClosed(false);
+    }, [query]);
+    const commandsOpen = matches.length > 0 && !closed;
     const pickedCommand = (result: PickerSelectResult) => {
         if (result.type !== 'acp-command') return;
         setText(`/${result.command.name} `);
@@ -331,7 +335,7 @@ export const Composer = forwardRef<
             >
                 <PromptsPicker
                     open={commandsOpen}
-                    onOpenChange={open => !open && setClosedAt(text)}
+                    onOpenChange={open => !open && setClosed(true)}
                     onSelect={pickedCommand}
                     searchValue=""
                     includePrompts={false}
