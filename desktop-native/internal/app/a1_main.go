@@ -38,6 +38,7 @@ type a1State struct {
 	suggAt      time.Time
 	suggLoading bool
 	suggSeq     int
+	suggLang    string  // the UI language sugg was asked in
 	suggH       float32 // the row's measured height, pt-6 included
 
 	menuW float32 // the message menu's measured width
@@ -129,19 +130,32 @@ func a1CountLabels(mem, tools, skills int) []string {
 
 const a1SuggDedupe = 5 * time.Minute
 
-// a1SuggFetch is useActivitySuggestions: one request per five minutes,
-// no retry on error.
+// a1SuggDue reports whether the suggestions are due a fetch in lang, the
+// UI language: one request per five minutes, at once when the language
+// changed — pills in the old language are dropped and a request still out
+// for it is ignored, since the server writes them in the language asked.
+func (s *a1State) a1SuggDue(lang string, now time.Time) bool {
+	if lang != s.suggLang && (!s.suggAt.IsZero() || s.suggLoading) {
+		s.sugg, s.suggAt, s.suggLoading = nil, time.Time{}, false
+		s.suggSeq++
+	}
+	return !s.suggLoading && (s.suggAt.IsZero() || now.Sub(s.suggAt) >= a1SuggDedupe)
+}
+
+// a1SuggFetch is useActivitySuggestions: one request per five minutes (per
+// UI language), no retry on error.
 func (a *App) a1SuggFetch() {
 	s := a.a1()
 	cl := a.client
-	if cl == nil || s.suggLoading || (!s.suggAt.IsZero() && time.Since(s.suggAt) < a1SuggDedupe) {
+	lang := czLang()
+	if cl == nil || !s.a1SuggDue(lang, time.Now()) {
 		return
 	}
-	s.suggLoading, s.suggAt = true, time.Now()
+	s.suggLoading, s.suggAt, s.suggLang = true, time.Now(), lang
 	s.suggSeq++
 	seq := s.suggSeq
 	go func() {
-		list, err := cl.A1ActivitySuggestions(a.ctx, false)
+		list, err := cl.A1ActivitySuggestions(a.ctx, false, lang)
 		a.update(func() {
 			if s.suggSeq != seq {
 				return

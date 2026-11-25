@@ -1,17 +1,17 @@
 package activity
 
 // The model instructions of the suggestions and analyzer ports (B87b),
-// verbatim from server.ts getActivitySuggestions and activityAnalyzer.ts
-// processSession.
+// verbatim from activitySuggestionsPrompt.ts buildSuggestionsSystemPrompt
+// and activityAnalyzer.ts processSession.
 
-const suggestionsSystem = `You generate short, actionable chat-prompt suggestions for a desktop AI assistant's new-chat screen.
+const suggestionsSystemTmpl = `You generate short, actionable chat-prompt suggestions for a desktop AI assistant's new-chat screen.
 Each suggestion is a single thing the user might want the assistant to do RIGHT NOW, inferred from their recent on-screen activity.
 
 Rules:
 - Output ONLY a JSON array of 4 to 5 strings. No prose, no markdown fence.
 - Each string is the prompt the user would send — written from the user's first-person perspective, imperative voice ("Continue …", "Help me …", "Summarize …", "Draft …"). Do NOT describe the suggestion in third person.
 - Keep each under ~60 characters. Concrete and specific — reference the actual project, file, PR, topic, or task from the activity log when possible.
-- Match the dominant language of the activity content (e.g. if the activity is in Chinese, output Chinese suggestions).
+%s
 - Suggestions must be diverse: avoid 4 variations of the same task. Mix continuation, summarization, follow-up, and writing tasks where appropriate.
 - Never invent a PR number, person, version, or URL that isn't in the activity log.
 - If the activity is too sparse or ambiguous to ground a suggestion, return [].`

@@ -394,6 +394,52 @@ func TestSuggestions(t *testing.T) {
 	}
 }
 
+// The suggestions are written in the UI language — the client's ?lang=,
+// else general.language — and a language change is a cache miss
+// (Discord: chasezhang.).
+func TestSuggestionsLanguage(t *testing.T) {
+	f := setupModel(t, "p1:m1")
+	f.exec(t, `INSERT INTO activity_sessions (id, started_at, analysis_status, analysis_title, created_at, updated_at)
+		VALUES ('s-a', ?, 'analyzed', 'Lark Note domain models in notes.py', 1, 1)`, f.now.UnixMilli()-1000)
+	f.llm.SetDefault(mockllm.Reply{Text: `["a","b","c","d"]`})
+	get := func(q string) { f.get(t, "/api/activity-recorder/suggestions"+q, 200) }
+	last := func() string { p := f.prompts(); return p[len(p)-1] }
+
+	get("")
+	if p := last(); !strings.Contains(p, "Match the dominant language") || strings.Contains(p, "Write every suggestion in") {
+		t.Fatal("no language should follow the activity:", p)
+	}
+	f.exec(t, `UPDATE app_settings SET settings_data = ? WHERE id = 'default'`, `{"toolModel":{"model":"p1:m1"},"general":{"language":"zh"}}`)
+	get("")
+	if n := len(f.prompts()); n != 2 || !strings.Contains(last(), "Write every suggestion in Simplified Chinese") || strings.Contains(last(), "dominant language") {
+		t.Fatal("general.language zh:", n, last())
+	}
+	get("")
+	if n := len(f.prompts()); n != 2 {
+		t.Fatal("same language should be cached:", n)
+	}
+	get("?lang=zh-TW")
+	if n := len(f.prompts()); n != 3 || !strings.Contains(last(), "Write every suggestion in Traditional Chinese") {
+		t.Fatal("?lang wins over the setting:", n, last())
+	}
+	get("?lang=zh_Hant_TW")
+	if n := len(f.prompts()); n != 3 {
+		t.Fatal("zh_Hant_TW is the cached zh-TW:", n)
+	}
+	get("?lang=en")
+	if n := len(f.prompts()); n != 4 || !strings.Contains(last(), "Write every suggestion in English") {
+		t.Fatal(n, last())
+	}
+	for tag, want := range map[string]string{"zh": "Simplified Chinese", "zh_Hant_HK": "Traditional Chinese", "ja-JP": "Japanese", "ko": "Korean", "en-US": "English", "auto": "", "": "", "zhx": ""} {
+		if got := suggestionLanguageName(tag); got != want {
+			t.Errorf("%q: %q, want %q", tag, got, want)
+		}
+	}
+	if suggestionLanguageName(5) != "" {
+		t.Error("non-string")
+	}
+}
+
 func TestReportNarrative(t *testing.T) {
 	f := setupModel(t, "p1:m1")
 	day := time.Date(2026, 11, 3, 10, 0, 0, 0, time.Local).UnixMilli()

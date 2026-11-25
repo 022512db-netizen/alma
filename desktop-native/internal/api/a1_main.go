@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"net/url"
 )
 
 // A1BacklinkCounts is referencesApiClient.backlinkCounts: how many
@@ -22,11 +23,19 @@ func (c *Client) A1BacklinkCounts(ctx context.Context, uris []string) (map[strin
 }
 
 // A1ActivitySuggestions is activityRecorderApi.getSuggestions: the new-chat
-// hero's suggestion pills (force regenerates them).
-func (c *Client) A1ActivitySuggestions(ctx context.Context, force bool) ([]string, error) {
+// hero's suggestion pills (force regenerates them), written in lang, the
+// UI language.
+func (c *Client) A1ActivitySuggestions(ctx context.Context, force bool, lang string) ([]string, error) {
 	path := "/api/activity-recorder/suggestions"
+	q := url.Values{}
 	if force {
-		path += "?force=1"
+		q.Set("force", "1")
+	}
+	if lang != "" {
+		q.Set("lang", lang)
+	}
+	if len(q) > 0 {
+		path += "?" + q.Encode()
 	}
 	var out struct {
 		Suggestions []string `json:"suggestions"`

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
 
 // B87b: GET /api/activity-recorder/suggestions — the new-chat hero's
@@ -36,7 +38,8 @@ func (s *Service) suggestions(w http.ResponseWriter, r *http.Request, _ []byte, 
 	if v, _ := q.get("force"); v == "1" || v == "true" {
 		force = true
 	}
-	list, err := s.getSuggestions(r.Context(), force)
+	lang, _ := q.get("lang")
+	list, err := s.getSuggestions(r.Context(), force, lang)
 	if err != nil {
 		return err
 	}
@@ -50,7 +53,7 @@ func (s *Service) suggestions(w http.ResponseWriter, r *http.Request, _ []byte, 
 	return nil
 }
 
-func (s *Service) getSuggestions(ctx context.Context, force bool) ([]string, error) {
+func (s *Service) getSuggestions(ctx context.Context, force bool, lang string) ([]string, error) {
 	if s == nil || s.State == nil {
 		return nil, errDefer
 	}
@@ -73,11 +76,20 @@ func (s *Service) getSuggestions(ctx context.Context, force bool) ([]string, err
 	if !ok {
 		return nil, nil
 	}
+	languageName := suggestionLanguageName(lang)
+	if languageName == "" {
+		general, err := toolmodel.Setting(db, "general", "language")
+		if err != nil {
+			return nil, errDefer
+		}
+		languageName = suggestionLanguageName(general)
+	}
+	key := suggestionsCacheKey(model, languageName)
 	now := float64(s.now().UnixMilli())
 	c := &s.sugg
 	if !force {
 		c.mu.Lock()
-		hit := c.set && c.modelKey == model && c.expiresAt > now
+		hit := c.set && c.modelKey == key && c.expiresAt > now
 		cached := c.suggestions
 		c.mu.Unlock()
 		if hit {
@@ -89,7 +101,7 @@ func (s *Service) getSuggestions(ctx context.Context, force bool) ([]string, err
 		return nil, err
 	}
 	prompt := "Recent activity (most recent first):\n\n" + strings.Join(lines, "\n") + "\n\nReturn a JSON array of 4-5 suggestion strings."
-	text, ok, err := s.toolText(ctx, providerID, modelID, suggestionsSystem, prompt)
+	text, ok, err := s.toolText(ctx, providerID, modelID, suggestionsSystem(languageName), prompt)
 	if errors.Is(err, errDefer) {
 		return nil, err
 	}
@@ -104,9 +116,55 @@ func (s *Service) getSuggestions(ctx context.Context, force bool) ([]string, err
 		return nil, nil
 	}
 	c.mu.Lock()
-	c.set, c.suggestions, c.expiresAt, c.modelKey = true, list, now+suggestTTL, model
+	c.set, c.suggestions, c.expiresAt, c.modelKey = true, list, now+suggestTTL, key
 	c.mu.Unlock()
 	return list, nil
+}
+
+// suggestionLanguageName is activitySuggestionsPrompt.ts
+// suggestionLanguageName: the model-facing name of a UI language tag (the
+// client's ?lang=, else general.language); "" when unknown, and then the
+// suggestions follow the activity log's language.
+func suggestionLanguageName(tag any) string {
+	str, ok := tag.(string)
+	if !ok {
+		return ""
+	}
+	l := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(str)), "_", "-")
+	is := func(p string) bool { return l == p || strings.HasPrefix(l, p+"-") }
+	switch {
+	case is("zh"):
+		for _, p := range []string{"zh-hant", "zh-tw", "zh-hk", "zh-mo"} {
+			if strings.HasPrefix(l, p) {
+				return "Traditional Chinese"
+			}
+		}
+		return "Simplified Chinese"
+	case is("ja"):
+		return "Japanese"
+	case is("ko"):
+		return "Korean"
+	case is("en"):
+		return "English"
+	}
+	return ""
+}
+
+// suggestionsSystem is buildSuggestionsSystemPrompt.
+func suggestionsSystem(languageName string) string {
+	rule := "- Match the dominant language of the activity content (e.g. if the activity is in Chinese, output Chinese suggestions)."
+	if languageName != "" {
+		rule = "- Write every suggestion in " + languageName + ", whatever language the activity log is in. Keep project names, file names, identifiers and code verbatim."
+	}
+	return fmt.Sprintf(suggestionsSystemTmpl, rule)
+}
+
+// suggestionsCacheKey is suggestionsCacheKey: a language change regenerates.
+func suggestionsCacheKey(model, languageName string) string {
+	if languageName == "" {
+		return model
+	}
+	return model + "\n" + languageName
 }
 
 // parseSuggestions is the try block after generateText: ok is false where

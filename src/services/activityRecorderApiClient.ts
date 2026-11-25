@@ -193,8 +193,12 @@ class ActivityRecorderAPIClient {
     }
 
     // Suggestions for the new-chat hero
-    getSuggestions(force = false): Promise<{ suggestions: string[] }> {
-        const suffix = force ? '?force=1' : '';
+    // lang is the UI language: the suggestions are written in it.
+    getSuggestions(force = false, lang?: string): Promise<{ suggestions: string[] }> {
+        const params = new URLSearchParams();
+        if (force) params.set('force', '1');
+        if (lang) params.set('lang', lang);
+        const suffix = params.toString() ? `?${params}` : '';
         return this.request('GET', `/api/activity-recorder/suggestions${suffix}`);
     }
 

@@ -714,6 +714,7 @@ import { getModelPricing, getModelPricingSync } from './model-capabilities';
 import { generateApiSpec } from './api-spec-generator';
 import { handleHandoffQuestionRequest } from './handoffQuestionEndpoint';
 import { keepServerOwnedRemoteLaunch, patchRemoteLaunchJson, type RemoteLaunchSettings } from './remoteLaunch';
+import { buildSuggestionsSystemPrompt, resolveSuggestionLanguage, suggestionsCacheKey } from './activitySuggestionsPrompt';
 import { buildCommitMessageInstructions, commitMessageLanguageFromSettingsJson } from './commitMessagePrompt';
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
 import { HANDOFF_QUESTION_PATH, HANDOFF_QUESTION_WS_PATH } from '../src/lib/handoffQuestions';
@@ -9556,7 +9557,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         this.app.get('/api/activity-recorder/suggestions', async (req, res) => {
             try {
                 const force = req.query.force === '1' || req.query.force === 'true';
-                const suggestions = await this.getActivitySuggestions({ force });
+                const lang = typeof req.query.lang === 'string' ? req.query.lang : undefined;
+                const suggestions = await this.getActivitySuggestions({ force, lang });
                 res.json({ suggestions });
             } catch (err: unknown) {
                 res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
@@ -40594,9 +40596,10 @@ ${result.logs}
 
     /**
      * Generate short actionable suggestions for the new-chat hero based on
-     * recently analyzed activity sessions. Cached for 10 minutes per tool model.
+     * recently analyzed activity sessions, in the UI language (`lang`, else
+     * general.language). Cached for 10 minutes per tool model and language.
      */
-    private async getActivitySuggestions(opts: { force?: boolean } = {}): Promise<string[]> {
+    private async getActivitySuggestions(opts: { force?: boolean; lang?: string } = {}): Promise<string[]> {
         try {
             this.ensureActivityServices();
         } catch {
@@ -40610,7 +40613,13 @@ ${result.logs}
         const parsed = parseModelString(toolModel.model);
         if (!parsed) return [];
 
-        const cacheKey = toolModel.model;
+        let languageName = '';
+        try {
+            languageName = resolveSuggestionLanguage(opts.lang, databaseService.getSettings()?.settingsData);
+        } catch {
+            languageName = resolveSuggestionLanguage(opts.lang, undefined);
+        }
+        const cacheKey = suggestionsCacheKey(toolModel.model, languageName);
         const ttlMs = 10 * 60 * 1000;
         const now = Date.now();
         if (
@@ -40645,17 +40654,7 @@ ${result.logs}
         const ai = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
         if (!ai) return [];
 
-        const systemPrompt = `You generate short, actionable chat-prompt suggestions for a desktop AI assistant's new-chat screen.
-Each suggestion is a single thing the user might want the assistant to do RIGHT NOW, inferred from their recent on-screen activity.
-
-Rules:
-- Output ONLY a JSON array of 4 to 5 strings. No prose, no markdown fence.
-- Each string is the prompt the user would send — written from the user's first-person perspective, imperative voice ("Continue …", "Help me …", "Summarize …", "Draft …"). Do NOT describe the suggestion in third person.
-- Keep each under ~60 characters. Concrete and specific — reference the actual project, file, PR, topic, or task from the activity log when possible.
-- Match the dominant language of the activity content (e.g. if the activity is in Chinese, output Chinese suggestions).
-- Suggestions must be diverse: avoid 4 variations of the same task. Mix continuation, summarization, follow-up, and writing tasks where appropriate.
-- Never invent a PR number, person, version, or URL that isn't in the activity log.
-- If the activity is too sparse or ambiguous to ground a suggestion, return [].`;
+        const systemPrompt = buildSuggestionsSystemPrompt(languageName);
 
         const userPrompt = `Recent activity (most recent first):
 

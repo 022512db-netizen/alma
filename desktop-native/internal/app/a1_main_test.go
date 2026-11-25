@@ -3,6 +3,7 @@ package app
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
@@ -105,4 +106,33 @@ func TestA1MenuClampX(t *testing.T) {
 		t.Fatalf("in-bounds moved: %v", got)
 	}
 	delete(a1States, a)
+}
+
+// A UI language change refetches the hero's suggestions at once, in the new
+// language, instead of keeping the old language's pills for five minutes.
+func TestA1SuggDueLanguage(t *testing.T) {
+	s := &a1State{}
+	t0 := time.Now()
+	if !s.a1SuggDue("zh", t0) {
+		t.Fatal("first fetch")
+	}
+	s.suggLoading, s.suggAt, s.suggLang, s.suggSeq = true, t0, "zh", 1
+	if s.a1SuggDue("zh", t0) {
+		t.Fatal("in flight")
+	}
+	s.suggLoading, s.sugg = false, []string{"继续"}
+	if s.a1SuggDue("zh", t0.Add(time.Minute)) {
+		t.Fatal("deduped within five minutes")
+	}
+	if !s.a1SuggDue("zh", t0.Add(a1SuggDedupe)) {
+		t.Fatal("due after five minutes")
+	}
+	if !s.a1SuggDue("en", t0.Add(time.Minute)) || s.sugg != nil || s.suggSeq != 2 {
+		t.Fatalf("language change: %+v", s)
+	}
+	// A request still out in the old language is dropped too.
+	s.suggLoading, s.suggAt, s.suggLang = true, t0, "en"
+	if !s.a1SuggDue("ja", t0) || s.suggLoading || s.suggSeq != 3 {
+		t.Fatalf("in flight, language change: %+v", s)
+	}
 }
