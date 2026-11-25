@@ -220,6 +220,13 @@ func TestCtTurnPromptBody(t *testing.T) {
 	if got := b27Count(t, 0, "[GoPrepare] mismatch"); got != 0 {
 		t.Errorf("mode %s: %d [GoPrepare] mismatch line(s)", ctServer(), got)
 	}
+	// G7 (d) step 1: Go's composed turn_run agrees with Node's key by key.
+	if g7PrepareInGo() && os.Getenv("ALMA_NODE_GEN_COMPOSE") != "1" {
+		b27Lines(t, 0, 1, "[GoCompose] thread "+tid+": ")
+	}
+	if got := b27Count(t, 0, "[GoCompose] mismatch"); got != 0 {
+		t.Errorf("mode %s: %d [GoCompose] mismatch line(s)", ctServer(), got)
+	}
 }
 
 // g7ToolsInGo: Go prices a turn's tool definitions (G7 step 2).

@@ -77,6 +77,15 @@ func (s *Server) turnCompactInputs(ctx context.Context, db *sql.DB, providerID, 
 		return c
 	}
 	c.Window = &w
+	if caps != nil {
+		switch v := caps.Val("maxOutputTokens").(type) {
+		case nil:
+		case float64:
+			c.OutputLimit = &v
+		default:
+			c.OutputWhy = "a max output that is not a number"
+		}
+	}
 	return c
 }
 

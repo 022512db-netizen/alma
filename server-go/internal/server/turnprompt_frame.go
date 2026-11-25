@@ -304,6 +304,8 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 	if res != nil {
 		thread = res.Thread
 	}
+	// G7 (d) step 1: the provider options request.
+	provOpts, provOptsWhy := s.turnProviderOptsInputs(ctx, db, threadID, str("providerId"), str("modelId"), h, thread, provider, providerWhy, compact)
 	presend, presendWhy := s.turnPresendInputs(ctx, db, threadID, str("model"), thread, compact)         // G7 step 4.2h
 	modelWire := s.turnModelWireInputs(ctx, db, str("model"), h, thread)                                 // G7 4.3 step 3 parts 2-3
 	savedUser := s.turnSavedUser(threadID, h.Val("userMessage"), str("retryOfMessageId"), str("source")) // part 3
@@ -323,6 +325,7 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 		q.RetryOf = str("retryOfMessageId")
 		q.MaxOut, q.MaxOutWhy = maxOut, maxOutWhy
 		q.Attempt, q.AttemptWhy = attempt, attemptWhy
+		q.ProvOpts, q.ProvOptsWhy = provOpts, provOptsWhy
 		q.Presend, q.PresendWhy = presend, presendWhy
 		q.RetryKnown = true
 		q.Source = str("source")
@@ -641,6 +644,12 @@ func (s *Server) turnToolsRequest(id string, in, out *jsonx.Object) {
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.Tools, q.ToolsWhy = names, why
 		q.Keys, q.Auto, q.KeysWhy = keys, auto, keysWhy // G7 step 4.2c
+		// G7 (d) step 1: a hand-picked list goes through gateChosenTools
+		// after the keys (turn-tool-set.ts), which Go does not run yet.
+		q.ActiveTools, q.ActiveToolsWhy = turnprep.ActiveToolsAnswer(out.Val("keys")), ""
+		if keys, ok := in.Val("toolKeys").([]any); ok && !slices.Contains(keys, any("__auto__")) {
+			q.ActiveToolsWhy = "tools picked by hand (gateChosenTools) are Node's"
+		}
 	})
 }
 

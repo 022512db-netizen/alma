@@ -67,6 +67,15 @@ type Request struct {
 	Keys        []string
 	Auto        bool
 	KeysWhy     string
+	// ProvOpts is prepareTurnRequest's turnProviderOptionsRequest for a
+	// database provider (G7 (d) step 1), or ProvOptsWhy.
+	ProvOpts    *jsonx.Object
+	ProvOptsWhy string
+	// ActiveTools is the keys answer's initialActiveTools (nil: unset),
+	// known when KeysWhy is "" (G7 (d) step 1). ActiveToolsWhy says why
+	// Go leaves the list to Node (tools picked by hand: gateChosenTools).
+	ActiveTools    []string
+	ActiveToolsWhy string
 	// Compact is autoCompactSettings and contextWindow (compact.go, 4.2d).
 	Compact *Compact
 	// RetryOf is the turn's retryOfMessageId; Insert its insertOptions,

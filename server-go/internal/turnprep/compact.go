@@ -121,6 +121,12 @@ type Compact struct {
 	SettingsWhy string
 	Window      *float64
 	WindowWhy   string
+	// OutputLimit (G7 (d) step 1) is the capabilities' maxOutputTokens
+	// prepare keeps as autoCompactMaxOutputTokens (compactOutputLimit):
+	// nil with auto-compact off or a model with none. Known when WindowWhy
+	// and OutputWhy are "".
+	OutputLimit *float64
+	OutputWhy   string
 }
 
 func checkAutoCompact(q *Request, p *nodebridge.TurnPrepareResponse) []Outcome {

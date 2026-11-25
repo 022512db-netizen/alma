@@ -813,6 +813,10 @@ func New(cfg Config) *Server {
 						q.Workspace = turnWorkspace(ctx, s.DB(), p.ThreadID)
 						cancel()
 					}
+					if turnprep.ComposeEnabled() { // G7 (d) step 1: Go's whole turn_run, shadowed
+						node, _ := json.Marshal(p)
+						turnprep.CheckCompose(q, p.ThreadID, node)
+					}
 					turnprep.Check(q, p)
 				}
 			}

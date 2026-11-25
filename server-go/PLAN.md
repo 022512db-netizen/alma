@@ -18791,29 +18791,69 @@ the goldens are byte-identical in go, go-proxy and claim).
     - Gates as before: wide set in all modes (DISAGREES 0, VanishGuard 0,
       mismatches 0, Node goldens twice identical), lazy with and without
       ALMA_CT_G21_NO_TURN_WAKE=1, and a sabotage per step.
-    - Step 1 state (2026-11-25, not pushed: mac1 was held all day by
-      another session's Android emulator at load 31-38, so nothing new has
-      run there). The work sits uncommitted in the lifecycle worktree
-      (~/.cache/alma-native/wt/lifecycle); a copy of the diff is in
-      ~/.cache/alma-native/g7d-step1.patch with the new files. Files:
-      turnprep/compose.go + compose_test.go (new), turnprep/compact.go
-      (Compact.OutputLimit/OutputWhy), turnprep/request.go (ProvOpts,
-      ActiveTools), turnprep/selections.go (ActiveToolsAnswer),
-      server/turnprep_provopts.go (new), server/turnprep_compact.go,
-      server/turnprompt_frame.go, server/server.go (the CheckCompose hook
-      before turnprep.Check), contract/ct_r7b_prompt_test.go (one
-      "[GoCompose] thread" line per turn, 0 mismatches). Run
-      server-go/scripts/.g7d1-all.sh (untracked: unit, wide set in 7
-      modes, compose counts, lazy) when mac1 has room.
-      - Measured before the flag composers (lazy Feishu): 41 keys agree,
-        0 mismatches, 24 not composed. Untested since: composeFlags
-        (compactOutputLimit, uiMessagesForCompaction, compactionArchive,
-        isAcpProvider, promptCacheInGo/thoughtSignaturesInGo/
-        systemWithCache, aiModelInGo + useWireSafeBinaryCompactionEstimate,
-        the runner's maxOutputTokens hole; env read from Node's child env),
-        composeProviderOptions (the whole turnProviderOptionsRequest for a
-        database provider; ProviderOptsGoExact) and initialActiveTools
-        (the keys answer's; a "gemini" model id stays Node's).
+    - (d) step 1, part 1: the compose shadow (2026-11-25, Node c4a1dd06a;
+      no prepare, turn-tool-* or go-turn-bridge change since 6d31a5a30).
+      Kill switch ALMA_NODE_GEN_COMPOSE=1 (implied by ALMA_NODE_GEN_OWNER /
+      ALMA_NODE_GEN_REGISTRY, and off with ALMA_NODE_GEN_PREPARE).
+      - turnprep/compose.go: Compose(q) fills a TurnPrepareResponse from
+        Go's build of the send alone (lifecycle, begin stream ids, model
+        wire, selections, stream settings, mcpDirect, compaction settings,
+        insert options, head, the gated max-out/tail/attempt/contexts
+        requests, and tools + nativeTools when every tool is a catalog
+        built-in and BuildNative borrows no block). CheckCompose compares it
+        key by key with Node's turn_run in Runner.Prepare (server.go, before
+        turnprep.Check): "[GoCompose] mismatch <key>", "not composed <key>
+        (<why>)", and a per-turn summary. Clocks (generationRequestedAtMs)
+        and the goPrepare handshake are never compared; a gated key Node
+        leaves out (it kept the part) is not compared.
+      - TestCtTurnPromptBody wants one summary line per turn and no
+        "[GoCompose] mismatch" line in every Go mode.
+      - Before the flag composers the lazy Feishu turn had 41 keys
+        agree, 24 not composed; with them 53 agree, 15 not composed.
+      - Also composed now (composeFlags, composeProviderOptions,
+        initialActiveTools): compactOutputLimit (caps.maxOutputTokens, read
+        with the window), uiMessagesForCompaction (Go's history messages),
+        compactionArchive, isAcpProvider, promptCacheInGo /
+        thoughtSignaturesInGo / systemWithCache ([]), aiModelInGo
+        (GoTurnProviderType) and useWireSafeBinaryCompactionEstimate, the
+        maxOutputTokens hole when the runner owns it (all from Node's child
+        env, q.Native.Getenv), providerOptionsInGo (the whole
+        turnProviderOptionsRequest for a database provider:
+        server/turnprep_provopts.go; ProviderOptsGoExact is
+        turnProviderOptionsGoExact), and initialActiveTools (the keys
+        answer's; a "gemini" model id leaves it Node's: AttemptCompletion;
+        so do tools picked by hand, which gateChosenTools cuts after the
+        keys: no ToolSearch, only the picked/always-on/skill/artifact tools.
+        The first mac2 run caught it: 34 mismatches per Go mode, Node's list
+        without ToolSearch).
+    - Validated on mac2 (mac1 was held by another session's emulator):
+      vet (also -tags contract), -race threads/turnprep/nodebridge/server/
+      turns, full turns/server, vitest (threadStateLedger, go-turn-bridge,
+      go-prepare) 56, tsc 148. Wide set: go x3 / kill / claim 100/100
+      (go3 99/100: TestCtTaskEventPush, the known order flake of the
+      assistant's message_added against a subagent's; 3/3 green on rerun
+      there), go-proxy 99+1 skip, owner 100/100; DISAGREES 0, VanishGuard
+      0, head/step/body/skills/tools/borrowed mismatches 0; GoCompose
+      376-377 turn summaries per Go mode, 0 mismatches (none in go-proxy,
+      owner). Node goldens twice, identical and unchanged, each with one
+      red that is not this step's: TestCtMobileRelayLink wants "hosts,port"
+      for e2e lan but mac2 has a Tailscale address, and since 6266344f3
+      Node adds "tailnet" (Go's mobilerelay LAN reply has no tailnet yet:
+      a parity gap of its own; the golden passes on a machine with no
+      100.64/10 address). Gold 1 also had a connection reset on
+      TestCtTerminalThreadDeleteKills' first POST (Node-only run; the
+      shared DefaultTransport pool against Node's 5 s keepAliveTimeout;
+      gold 2 green). Lazy Feishu/Discord pass, 1 wake each (the turn's
+      generate_response, as before step 4), GoCompose 53 keys agree,
+      15 not composed, 0 mismatches. Sabotage (mac2 copy: Go's
+      compactionArchive.enabled flipped): 4 "[GoCompose] mismatch
+      compactionArchive", TestCtTurnPromptBody red.
+    - Not composed yet, per Go-mode turn (go1): thinkingLedger,
+      providerOptions, modelMessages, hasSummaryModel, finalizeWindow,
+      compactOverhead, historyInGo, compactSummaryInGo, presendInGo (all
+      ~375, no Go builder), tools/nativeTools (run_script or an MCP tool
+      in the catalog, or tools picked by hand), turnVisionInput (279),
+      retry (102), and the plugin/ACP/refs/quick-chat cases.
       - Next composers: turnVisionInput (s.turnCaps "vision"; not for
         opencode-go, whose effectiveProviderType differs; Node's
         imageRejectingModels is in-memory, so the idle path needs Go to
@@ -18828,7 +18868,8 @@ the goldens are byte-identical in go, go-proxy and claim).
         presendInGo, compactOverhead, finalizeWindow (selections only),
         systemPrompt/turnContexts with a channel guide, and tools/
         nativeTools (goNativeBashConfig: shell, shellArgs, cliDir, env,
-        scratchDir, rtk, chatId).
+        scratchDir, rtk, chatId); initialActiveTools for tools picked by
+        hand needs gateChosenTools (turn-tool-gate.ts) in Go.
   - (d) The native blocks (bash, ptc, task setup, remote), decided one by
     one: see the bash note in part 5.
   - The lazy contract (0 wakes for a mockllm turn) waits on (a) to (c).

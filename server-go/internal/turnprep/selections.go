@@ -91,6 +91,20 @@ func KeysAnswer(v, toolKeys any) (keys []string, auto bool, why string) {
 	return keys, auto, ""
 }
 
+// ActiveToolsAnswer is the keys answer's initialActiveTools (nil: unset).
+func ActiveToolsAnswer(v any) []string {
+	sec, _ := jsonx.AsObject(v)
+	if sec == nil {
+		return nil
+	}
+	res, _ := jsonx.AsObject(sec.Val("result"))
+	if res == nil {
+		return nil
+	}
+	l, _ := stringList(res.Val("initialActiveTools"))
+	return l
+}
+
 func stringList(v any) ([]string, bool) {
 	switch l := v.(type) {
 	case []string:
