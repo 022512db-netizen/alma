@@ -18791,6 +18791,44 @@ the goldens are byte-identical in go, go-proxy and claim).
     - Gates as before: wide set in all modes (DISAGREES 0, VanishGuard 0,
       mismatches 0, Node goldens twice identical), lazy with and without
       ALMA_CT_G21_NO_TURN_WAKE=1, and a sabotage per step.
+    - Step 1 state (2026-11-25, not pushed: mac1 was held all day by
+      another session's Android emulator at load 31-38, so nothing new has
+      run there). The work sits uncommitted in the lifecycle worktree
+      (~/.cache/alma-native/wt/lifecycle); a copy of the diff is in
+      ~/.cache/alma-native/g7d-step1.patch with the new files. Files:
+      turnprep/compose.go + compose_test.go (new), turnprep/compact.go
+      (Compact.OutputLimit/OutputWhy), turnprep/request.go (ProvOpts,
+      ActiveTools), turnprep/selections.go (ActiveToolsAnswer),
+      server/turnprep_provopts.go (new), server/turnprep_compact.go,
+      server/turnprompt_frame.go, server/server.go (the CheckCompose hook
+      before turnprep.Check), contract/ct_r7b_prompt_test.go (one
+      "[GoCompose] thread" line per turn, 0 mismatches). Run
+      server-go/scripts/.g7d1-all.sh (untracked: unit, wide set in 7
+      modes, compose counts, lazy) when mac1 has room.
+      - Measured before the flag composers (lazy Feishu): 41 keys agree,
+        0 mismatches, 24 not composed. Untested since: composeFlags
+        (compactOutputLimit, uiMessagesForCompaction, compactionArchive,
+        isAcpProvider, promptCacheInGo/thoughtSignaturesInGo/
+        systemWithCache, aiModelInGo + useWireSafeBinaryCompactionEstimate,
+        the runner's maxOutputTokens hole; env read from Node's child env),
+        composeProviderOptions (the whole turnProviderOptionsRequest for a
+        database provider; ProviderOptsGoExact) and initialActiveTools
+        (the keys answer's; a "gemini" model id stays Node's).
+      - Next composers: turnVisionInput (s.turnCaps "vision"; not for
+        opencode-go, whose effectiveProviderType differs; Node's
+        imageRejectingModels is in-memory, so the idle path needs Go to
+        keep that set from the runner's image rejection), then historyInGo
+        ({messages, readTools, visionInput, galleryCacheDir =
+        <userData>/gallery_cache}; gate = HISTORY/PROVIDER_OPTIONS/
+        CONTEXTS/PROMPT_CACHE envs and q.Tail.Activity off; readTools needs
+        which catalog tools carry toModelOutput: Read -> readTools;
+        browser*, ChromeRelay, Screenshot and every MCP tool -> Node's
+        wire is null, i.e. historyInGo absent) with modelMessages [] when
+        it is set; then thinkingLedger, hasSummaryModel/compactSummaryInGo,
+        presendInGo, compactOverhead, finalizeWindow (selections only),
+        systemPrompt/turnContexts with a channel guide, and tools/
+        nativeTools (goNativeBashConfig: shell, shellArgs, cliDir, env,
+        scratchDir, rtk, chatId).
   - (d) The native blocks (bash, ptc, task setup, remote), decided one by
     one: see the bash note in part 5.
   - The lazy contract (0 wakes for a mockllm turn) waits on (a) to (c).
