@@ -8,6 +8,8 @@
  * (onProgress's stages), then `result`, or `fallback` when Go cannot run it.
  */
 
+import { currentLlmSession, withSessionHeader } from './llm-session';
+
 let goServer: { base: string; secret: string } | null = null;
 
 export function useGoMemoryRetrieval(base: string, secret: string): void {
@@ -57,7 +59,8 @@ export async function retrieveMemoriesInGo(
     if (!server) return null;
     const res = await fetch(server.base + '/__alma_go/memory-retrieval', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
+        // The turn's chat names Go's model call as x-session-id (Magpie groups by it).
+        headers: withSessionHeader({ 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret }, currentLlmSession()),
         body: JSON.stringify(req),
     });
     if (!res.ok || !res.body) throw new Error(`Go bridge memory-retrieval: HTTP ${res.status}`);

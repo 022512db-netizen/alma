@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/llmsession"
 )
 
 // The turn-end extractor of electron/crystal/extractor.ts (B21).
@@ -121,7 +122,8 @@ func (s *Service) Schedule(threadID string) {
 		s.emu.Lock()
 		delete(s.pending, threadID)
 		s.emu.Unlock()
-		if err := s.extractForThread(context.Background(), threadID); err != nil {
+		// The extractor's model calls name the chat as x-session-id.
+		if err := s.extractForThread(llmsession.With(context.Background(), threadID), threadID); err != nil {
 			s.logf("[Crystal] extraction failed: %v", err)
 		}
 	})

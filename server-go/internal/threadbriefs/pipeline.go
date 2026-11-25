@@ -32,6 +32,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/llmsession"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/router"
 )
@@ -416,6 +417,8 @@ func collectMaterial(rows []nodebridge.BriefRow) *material {
 func num(v any) float64 { f, _ := v.(float64); return f }
 
 func (s *Service) runBriefJob(ctx context.Context, threadID string, manual bool) error {
+	// The brief's model call names its chat as x-session-id.
+	ctx = llmsession.With(ctx, threadID)
 	p := s.Brief
 	db, err := s.db()
 	if err != nil {

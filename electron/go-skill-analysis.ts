@@ -8,6 +8,7 @@
  * (onProgress's stages), then `result`, or `fallback` when Go cannot run it.
  */
 import type { ContextMessage, SkillAnalysisProgress, SkillAnalysisResult, SkillInfo } from './skill-analysis';
+import { currentLlmSession, withSessionHeader } from './llm-session';
 
 let goServer: { base: string; secret: string } | null = null;
 
@@ -38,7 +39,8 @@ export async function runSkillAnalysisInGo(
     if (!server) return null;
     const res = await fetch(server.base + '/__alma_go/skill-analysis', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
+        // The turn's chat names Go's model call as x-session-id (Magpie groups by it).
+        headers: withSessionHeader({ 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret }, currentLlmSession()),
         body: JSON.stringify(req),
     });
     if (!res.ok || !res.body) throw new Error(`Go bridge skill-analysis: HTTP ${res.status}`);

@@ -42,6 +42,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/ai/providerutils"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/llmsession"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/turns"
 )
@@ -655,17 +656,10 @@ func (s *Service) WithUsageTracking(m provider.LanguageModel, purpose, model str
 
 // withUsageTracking writes one aux_usage_records row per call
 // (usage-tracking.ts).
-// sessionKey carries the chat a background call belongs to (llm-session's
-// runInLlmSession).
-type sessionKey struct{}
-
 // WithSession is runInLlmSession: every tool-model call made with the
-// returned context names threadID as its x-session-id.
+// returned context names threadID as its x-session-id (llmsession.With).
 func WithSession(ctx context.Context, threadID string) context.Context {
-	if threadID == "" {
-		return ctx
-	}
-	return context.WithValue(ctx, sessionKey{}, threadID)
+	return llmsession.With(ctx, threadID)
 }
 
 // sessionHeader is usage-tracking's makeTransformParams: the call's headers
@@ -677,7 +671,7 @@ func sessionHeader(ctx context.Context, headers map[string]string, threadID *str
 		session = *threadID
 	}
 	if session == "" {
-		session, _ = ctx.Value(sessionKey{}).(string)
+		session = llmsession.From(ctx)
 	}
 	if session == "" {
 		return headers

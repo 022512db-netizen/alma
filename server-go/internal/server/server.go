@@ -77,6 +77,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/iabstate"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/llmproxy"
+	"github.com/yetone/alma/server-go/internal/llmsession"
 	"github.com/yetone/alma/server-go/internal/localembed"
 	"github.com/yetone/alma/server-go/internal/mcpclient"
 	"github.com/yetone/alma/server-go/internal/mcpmarketplace"
@@ -1845,6 +1846,12 @@ var internalPrefix = regexp.MustCompile(`(?i)^/+__alma_go(/|$)`)
 
 // ServeHTTP routes one request.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// A Node bridge call made for a chat names it as x-session-id: the model
+	// calls Go makes for it (skill / tool analysis, memory retrieval) name the
+	// same chat, as Node's runInLlmSession does (llm-session.ts).
+	if id := r.Header.Get("X-Session-Id"); id != "" && strings.HasPrefix(r.URL.Path, "/__alma_go/") && s.fromNode(r) {
+		r = r.WithContext(llmsession.With(r.Context(), id))
+	}
 	if r.Method == http.MethodPost && r.URL.Path == nodebridge.SyncBroadcastPath && s.fromNode(r) {
 		nodebridge.ServeSyncBroadcast(w, r, s.syncBroadcast)
 		return

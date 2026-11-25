@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/llmsession"
 )
 
 // The crystal extractor's questions to Node (POST /__alma_go/crystal,
@@ -82,6 +83,9 @@ func (c *Client) CrystalSmallText(ctx context.Context, system, prompt string) (s
 	body.Set("op", "small-text")
 	body.Set("system", system)
 	body.Set("prompt", prompt)
+	if id := llmsession.From(ctx); id != "" {
+		body.Set("threadId", id) // Node runs the call in this chat's llm-session (goCallSession)
+	}
 	o, err := c.crystal(ctx, 45*time.Second, body)
 	if err != nil {
 		return "", false, err

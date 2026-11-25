@@ -31,6 +31,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/llmsession"
 )
 
 // ErrTimeCluesNode: Node reads this message (nothing was written).
@@ -862,6 +863,8 @@ func IndexMessageTimeClues(ctx context.Context, db *sql.DB, small SmallTextFunc,
 		if incognito != 0 {
 			return TimeClueResult{}, nil
 		}
+		// The reading's model call names the message's chat as x-session-id.
+		ctx := llmsession.With(ctx, row.threadID)
 		text, ok := uiMessageText(row.message)
 		if !ok {
 			return TimeClueResult{}, ErrTimeCluesNode
