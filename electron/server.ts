@@ -373,6 +373,7 @@ import {
     sliceBeforeRetriedMessage,
     turnMayMarkGenerating,
 } from './retryResume';
+import { createReasoningLoopGuard } from './reasoningLoop';
 import { OVERFLOW_DIR, OVERFLOW_ENABLED, spillOverflow } from './tools/overflowStore'; // go-bridge(turns) B7: OVERFLOW_ENABLED
 import { cleanToolResult, getToolResultSafetyMode } from './tools/toolResultCleaner'; // go-bridge(turns) B7
 import {
@@ -30035,6 +30036,7 @@ ${memoryList}`;
             let _streamPerfLogCounter = 0;
 
             let lastStreamedParts: UIMessage['parts'] | undefined;
+            const reasoningLoopGuard = createReasoningLoopGuard();
             for await (const uiMessage of timeoutWrappedStream) {
                 lastStreamedParts = uiMessage.parts;
                 const _loopStartTs = performance.now();
@@ -30046,6 +30048,18 @@ ${memoryList}`;
                     emitSSEDebug(`LOOP_EXIT iter=${streamLoopIterationCount} reason=aborted`, 'delta');
                     console.log(`Generation aborted for thread: ${threadId}, breaking out of stream loop`);
                     break;
+                }
+
+                // A reasoning part that repeats one passage verbatim is a loop (Gemini, X: Xezn_w):
+                // stop it and fail the turn with a clear message instead of thinking to the limit.
+                const reasoningLoop = reasoningLoopGuard.check(uiMessage.parts as Array<{ type?: string; state?: string; text?: string }>);
+                if (reasoningLoop) {
+                    console.warn(`[Stream] thread ${threadId}: reasoning loops (one passage repeated); stopping the stream`);
+                    // As the inactivity watchdog does: abort the request (the controller stays registered,
+                    // so the retry loop does not read it as a user stop), then fail with the reason.
+                    streamAbortReasonRef.current = 'reasoning_loop';
+                    turn.abortController.abort();
+                    throw reasoningLoop;
                 }
 
                 // === FAST PATH: Broadcast delta to frontend FIRST ===

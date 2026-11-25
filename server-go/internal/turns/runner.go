@@ -1396,6 +1396,8 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			tr.init(stored)
 			return false, nil
 		}
+		var loops loopGuard
+		var loopErr *nodebridge.TurnError
 		for msg := range snapshots {
 			iterations++
 			if t.isAborted() || wd.hasFired() {
@@ -1403,6 +1405,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			}
 			parts := msg.Parts
 			lastRaw = parts
+			if loopErr = loops.check(parts); loopErr != nil {
+				log.Printf("[turns] turn %s: reasoning loops (one passage repeated); stopping the stream", p.TurnID)
+				iterCancel()
+				break
+			}
 			if acpHost != nil {
 				wd.setInTool(toolPausedExcept(parts, func(id string) bool { return acpHost.Denied(p.ThreadID, id) }))
 			} else {
@@ -1490,6 +1497,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		if fired, e := wd.result(); fired {
 			iterCancel()
 			return nil, e
+		}
+		if loopErr != nil && !t.isAborted() {
+			return nil, loopErr
 		}
 		aborted := t.isAborted()
 		if !aborted {
