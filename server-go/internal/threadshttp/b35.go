@@ -116,7 +116,9 @@ func (s *Service) clearInactive(w http.ResponseWriter, r *http.Request, body []b
 	}
 	out := clearInactiveOK{Deleted: []string{}}
 	for _, id := range candidates {
-		if s.deleteOne(ctx, db, id) {
+		// A sweep of inactive Telegram sessions, not Recently Deleted
+		// (Node's deleteThreadCore(id, { permanent: true })).
+		if s.deleteOne(ctx, db, id, true) {
 			if _, err := db.ExecContext(ctx, `DELETE FROM channel_mappings WHERE thread_id = ?`, id); err != nil {
 				// Node's throw: the catch's 500, after the deletes so far.
 				httpx.Error(w, r, http.StatusInternalServerError, "Failed to clear inactive Telegram sessions: "+err.Error())

@@ -116,7 +116,7 @@ func (s *Service) batchDeleteGo(w http.ResponseWriter, r *http.Request, in *json
 	}
 	out := batchDeleteOK{Deleted: []string{}, Skipped: []string{}}
 	for _, id := range ids {
-		if s.deleteOne(ctx, db, id) {
+		if s.deleteOne(ctx, db, id, false) {
 			out.Deleted = append(out.Deleted, id)
 		} else {
 			out.Skipped = append(out.Skipped, id)
@@ -127,8 +127,9 @@ func (s *Service) batchDeleteGo(w http.ResponseWriter, r *http.Request, in *json
 	return true
 }
 
-// deleteOne is one thread of the loop: true = deleted.
-func (s *Service) deleteOne(ctx context.Context, db *sql.DB, id string) bool {
+// deleteOne is one thread of the loop: true = deleted. permanent skips
+// Recently Deleted (the Telegram sweep's deletes).
+func (s *Service) deleteOne(ctx context.Context, db *sql.DB, id string, permanent bool) bool {
 	end, ok := s.BeginWrite(id)
 	if !ok {
 		log.Printf("[gen-b31] batch delete thread %s: busy in Go (skipped)", id)
@@ -137,7 +138,7 @@ func (s *Service) deleteOne(ctx context.Context, db *sql.DB, id string) bool {
 	// The gate stays open until Node's half answered: a send claimed
 	// meanwhile waits for the delete and its broadcast.
 	defer end()
-	outcome, workspaceID := deleteThreadRows(ctx, db, id, false)
+	outcome, workspaceID := deleteThreadRows(ctx, db, id, permanent)
 	switch outcome {
 	case "deleted":
 		log.Printf("[gen-b31] batch delete thread %s: Go deleted", id)
@@ -148,7 +149,7 @@ func (s *Service) deleteOne(ctx context.Context, db *sql.DB, id string) bool {
 		return false
 	}
 	log.Printf("[gen-b31] batch delete thread %s: %s, Node deletes", id, outcome)
-	res, err := s.threadsRT(ctx, "delete-one", "threadId", id)
+	res, err := s.threadsRT(ctx, "delete-one", "threadId", id, "permanent", permanent)
 	if err != nil {
 		log.Printf("[gen-b31] batch delete thread %s: Node's delete did not answer: %v", id, err)
 		return false

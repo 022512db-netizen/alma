@@ -52,7 +52,9 @@ func ctG22DeleteChatFolder(t *testing.T, c *ctClient, model string) {
 	th := ctThread(t, c, extra)
 	extra["workspaceId"] = pid
 	th2 := ctThread(t, c, extra)
-	c.del("/api/threads/" + esc(str(th["id"]))).Want(204)
+	// A plain DELETE now keeps the folder while the chat waits in Recently
+	// Deleted (e8b0ddc6a); ?permanent=1 is the delete that takes it.
+	c.del("/api/threads/" + esc(str(th["id"])) + "?permanent=1").Want(204)
 	c.del("/api/threads/" + esc(str(th2["id"]))).Want(204)
 
 	rows := func() map[string]bool {

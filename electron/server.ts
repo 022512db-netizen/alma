@@ -19680,7 +19680,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     // while Go holds nothing, or its transaction failed).
                     case 'delete-one': {
                         if (this.goDecidedBusy('batch delete', threadId, false)) return res.json({ result: 'skipped' });
-                        return res.json({ result: this.deleteThreadCore(threadId) ? 'deleted' : 'skipped' });
+                        // permanent: the Telegram sweep's delete, which skips Recently Deleted.
+                        return res.json({ result: this.deleteThreadCore(threadId, { permanent: b.permanent === true }) ? 'deleted' : 'skipped' });
                     }
                     // B47: Go updated a user-participation row's metadata
                     // (updateMessageMetadata's post-write indexer).

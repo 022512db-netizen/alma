@@ -1,0 +1,24 @@
+delete -> 204 
+delete ?permanent=1 -> 204 
+batch -> 200 {"deletedCount":1,"deleted":["ct-g23-trash-batch"],"skipped":[]}
+telegram clear -> 200 {"deletedCount":1,"deleted":["ct-g23-trash-tg"]}
+deleted: ct-g23-trash-plain threads 0 messages 0 trashed 1
+deleted: ct-g23-trash-perm threads 0 messages 0 trashed 0
+deleted: ct-g23-trash-batch threads 0 messages 0 trashed 1
+deleted: ct-g23-trash-tg threads 0 messages 0 trashed 0
+  row ct-g23-trash-batch title "Trash <ct-g23-trash-batch> & co" workspace false false count 1
+  payload {"version":1,"tables":{"chat_threads":[{"id":"ct-g23-trash-batch","title":"Trash <ct-g23-trash-batch> & co","model":null,"is_generating":0,"reasoning_effort":"medium","metadata":"{\"a\":1}","created_at":"2026-02-01T00:00:00.000Z","updated_at":"2026-02-01T00:00:00.000Z","fast_mode":null,"prompt_app_id":null,"tools":null,"is_favorited":0,"is_incognito":0,"is_favorite_pinned":0,"favorite_pinned_order":null,"sidebar_pin_slot":null,"enable_artifacts":0,"workspace_id":null,"artifact_workspace_id":null,"skill_ids":null,"tools_compact_view":null,"parent_thread_id":null}],"chat_messages":[{"id":"ct-g23-trash-batch-m1","thread_id":"ct-g23-trash-batch","parent_id":null,"slot_id":null,"depth":0,"message":"{\"id\":\"ct-g23-trash-batch-m1\",\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"hi <b>\"}]}","timestamp":"2026-02-01T00:00:00.000Z","metadata":"{}","created_at":"2026-02-01T00:00:00.000Z","updated_at":"2026-02-01T00:00:00.000Z","parent_tool_call_id":null},{"id":"ct-g23-trash-batch-m2","thread_id":"ct-g23-trash-batch","parent_id":"ct-g23-trash-batch-m1","slot_id":null,"depth":1,"message":"{\"id\":\"ct-g23-trash-batch-m2\",\"role\":\"assistant\",\"parts\":[]}","timestamp":"2026-02-01T00:00:00.000Z","metadata":"{}","created_at":"2026-02-01T00:00:00.000Z","updated_at":"2026-02-01T00:00:00.000Z","parent_tool_call_id":"call-1"}],"turn_contexts":[],"reference_links":[],"reference_snippets":[],"usage_records":[]}}
+  row ct-g23-trash-plain title "Trash <ct-g23-trash-plain> & co" workspace false false count 1
+  payload {"version":1,"tables":{"chat_threads":[{"id":"ct-g23-trash-plain","title":"Trash <ct-g23-trash-plain> & co","model":null,"is_generating":0,"reasoning_effort":"medium","metadata":"{\"a\":1}","created_at":"2026-02-01T00:00:00.000Z","updated_at":"2026-02-01T00:00:00.000Z","fast_mode":null,"prompt_app_id":null,"tools":null,"is_favorited":0,"is_incognito":0,"is_favorite_pinned":0,"favorite_pinned_order":null,"sidebar_pin_slot":null,"enable_artifacts":0,"workspace_id":null,"artifact_workspace_id":null,"skill_ids":null,"tools_compact_view":null,"parent_thread_id":null}],"chat_messages":[{"id":"ct-g23-trash-plain-m1","thread_id":"ct-g23-trash-plain","parent_id":null,"slot_id":null,"depth":0,"message":"{\"id\":\"ct-g23-trash-plain-m1\",\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"hi <b>\"}]}","timestamp":"2026-02-01T00:00:00.000Z","metadata":"{}","created_at":"2026-02-01T00:00:00.000Z","updated_at":"2026-02-01T00:00:00.000Z","parent_tool_call_id":null},{"id":"ct-g23-trash-plain-m2","thread_id":"ct-g23-trash-plain","parent_id":"ct-g23-trash-plain-m1","slot_id":null,"depth":1,"message":"{\"id\":\"ct-g23-trash-plain-m2\",\"role\":\"assistant\",\"parts\":[]}","timestamp":"2026-02-01T00:00:00.000Z","metadata":"{}","created_at":"2026-02-01T00:00:00.000Z","updated_at":"2026-02-01T00:00:00.000Z","parent_tool_call_id":"call-1"}],"turn_contexts":[],"reference_links":[],"reference_snippets":[],"usage_records":[]}}
+deleted list: ct-g23-trash-batch Trash <ct-g23-trash-batch> & co 1 720h0m0s | ct-g23-trash-plain Trash <ct-g23-trash-plain> & co 1 720h0m0s
+restore -> 200 {"thread":{"id":"ct-g23-trash-plain","title":"Trash <ct-g23-trash-plain> & co","model":null,"tools":null,"toolsCompactView":null,"promptAppId":null,"workspaceId":null,"artifactWorkspaceId":null,"isGenerating":false,"isFavorited":false,"isFavoritePinned":false,"favoritePinnedOrder":null,"sidebarPinSlot":null,"isIncognito":false,"enableArtifacts":false,"parentThreadId":null,"reasoningEffort":"medium","fastMode":null,"skillIds":null,"metadata":{"a":1},"createdAt":"2026-02-01T00:00:00.000Z","updatedAt":"2026-02-01T00:00:00.000Z"}}
+restore again -> 404 {"error":"Deleted thread not found"}
+restore permanent -> 404 {"error":"Deleted thread not found"}
+purge -> 204 
+purge again -> 404 {"error":"Deleted thread not found"}
+purge sweep -> 404 {"error":"Deleted thread not found"}
+restored: ct-g23-trash-plain threads 1 messages 2 trashed 0
+restored: ct-g23-trash-perm threads 0 messages 0 trashed 0
+restored: ct-g23-trash-batch threads 0 messages 0 trashed 0
+restored: ct-g23-trash-tg threads 0 messages 0 trashed 0
+restored list: 
