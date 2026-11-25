@@ -6054,6 +6054,8 @@
         "deleteCardDesc": "Its chat stays open.",
         "lastReply": "Last reply",
         "openChat": "Open chat",
+        "openBoard": "Open board {{name}}",
+        "context": "Board context",
         "start": "Start",
         "accept": "Accept",
         "sendBack": "Send back",

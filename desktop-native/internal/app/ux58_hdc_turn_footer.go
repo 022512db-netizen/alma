@@ -138,6 +138,6 @@ func (a *App) ux58UserActs(c *ui.Context, p *theme.Palette, it *herdr.ChatItem, 
 	toolbarFade(row, hovered || a.ux21Copied(c, key))
 	row.Children(func() {
 		ux58Time(c, p, it.Time)
-		a.ux58Copy(c, p, key, hdcDisplayQueued(it.Text))
+		a.ux58Copy(c, p, key, hdcUserText(it.Text))
 	})
 }

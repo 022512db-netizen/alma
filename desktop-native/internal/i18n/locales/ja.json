@@ -5913,6 +5913,8 @@
         "deleteCardDesc": "チャットは残ります。",
         "lastReply": "最後の返信",
         "openChat": "チャットを開く",
+        "openBoard": "ボード {{name}} を開く",
+        "context": "ボードのコンテキスト",
         "start": "開始",
         "accept": "承認",
         "sendBack": "差し戻す",

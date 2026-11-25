@@ -138,10 +138,12 @@ func hdcStatusLabel(status string) string {
 func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPaneSt, restart *hdcRestart, chatCapable bool, current string) {
 	pane := sel.Pane
 	// h-12 pr-[18px] pl-[22px] gap-3. The title is leading-5 (16.25; m2).
+	a.hdcBoardEffect(ps) // bd_chatlink.go
 	ui.Row(c.Key("hdc-head")).Height(39).Shrink(0).AlignItems(ui.Center).Gap(9.75).PaddingStart(22).PaddingEnd(18).Children(func() {
+		onBoard := a.hdcBoardCrumb(c, p, sel, ps) // a card's chat: its board, in the workspace's place
 		title := func() {
 			ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(6.5).Children(func() {
-				if pane.WorkspaceLabel != "" {
+				if pane.WorkspaceLabel != "" && !onBoard {
 					ui.Text(c, pane.WorkspaceLabel).FontSize(13).LineHeight(16.25 / 13).TextColor(p.MutedForeground).Shrink(0).SingleLine()
 					ui.Text(c, "/").FontSize(12).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
 				}

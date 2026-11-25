@@ -439,7 +439,21 @@ func (a *App) bdCardTile(c *ui.Context, p *theme.Palette, cd *bdCard) {
 				ui.Text(c, i18n.T("board.needsYou", "Needs you")).FontSize(textXs).LineHeight(lhXs).FontWeight(600).TextColor(hdsOrange500).NoWrap()
 			})
 		}
-		ui.Text(c, cd.Title).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(3).Ellipsis("…")
+		if ch := cd.Chat; ch != nil && ch.PaneID != "" && ch.Status != "gone" {
+			// A card at work opens its chat in one click; the card itself, its details.
+			ui.Row(c).Gap(4.875).AlignItems(ui.Start).Children(func() {
+				ui.Text(c, cd.Title).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(3).Ellipsis("…")
+				g := ghostIcon{w: 22, radius: 6, icon: 12, fg: p.MutedForeground, hoverFg: p.Foreground}
+				ob := g.build(c.Key("bd-card-chat"), p, bdIChat, i18n.T("board.openChat", "Open chat"))
+				ob.Margin(-2.5, -5, -2.5, 0)
+				if ob.Clicked() {
+					st.detail = ""
+					a.hdsOpenPane(st.host, ch.PaneID) // on the computer the board lives on
+				}
+			})
+		} else {
+			ui.Text(c, cd.Title).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(3).Ellipsis("…")
+		}
 		if cd.Error != "" {
 			ui.Row(c).Gap(4.875).AlignItems(ui.Start).Children(func() {
 				ui.Icon(c, bdIAlert).Size(11, 11).Margin(1.5, 0, 0, 0).Shrink(0).TextColor(p.Destructive)

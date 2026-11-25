@@ -298,7 +298,8 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 		}
 		if it.Text != "" {
 			md := a.hdcMarkdown(p)
-			shown := hdcDisplayQueued(it.Text)
+			// bd_chatlink.go: what Alma added to a card's message folds away.
+			shown, boardCtx := bdSplitContext(hdcDisplayQueued(it.Text))
 			quote, rest, cited := hdcCiteSplit(shown) // hdc_cite.go: a quote it opens with is a cite
 			if !cited {
 				rest = shown
@@ -318,6 +319,12 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 				defer a.findMD(&md.user, it.ID, "u")() // hdc_find.go
 				markdown.View(c, hdcLinkedMarkdown(rest), &md.user)
 			})
+			if shown == "" && !cited {
+				bubble.Hidden(true)
+			}
+			if boardCtx != "" {
+				a.hdcBoardContext(c, p, ps, it, boardCtx)
+			}
 		}
 		if it.Queued {
 			ui.Row(c.Key("queued")).Gap(3.25).AlignItems(ui.Center).Children(func() {

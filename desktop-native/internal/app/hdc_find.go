@@ -24,7 +24,7 @@ func hdcFindKey(ps *hdcPaneSt) string { return "hdc:" + ps.key }
 func hdcFindText(it *herdr.ChatItem) string {
 	switch it.Kind {
 	case herdr.KindUser:
-		return hdcDisplayQueued(it.Text)
+		return hdcUserText(it.Text)
 	case herdr.KindAssistant:
 		return it.Text
 	}

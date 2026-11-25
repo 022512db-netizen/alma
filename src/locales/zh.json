@@ -6029,6 +6029,8 @@
         "deleteCardDesc": "它的对话会保留。",
         "lastReply": "最后回复",
         "openChat": "打开对话",
+        "openBoard": "打开看板 {{name}}",
+        "context": "看板上下文",
         "start": "开始",
         "accept": "验收通过",
         "sendBack": "退回",
