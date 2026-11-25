@@ -832,7 +832,7 @@ func New(cfg Config) *Server {
 	}
 	threadshttp.Register(r, ths)
 	threadshttp.RegisterPromptAppExecute(r, ths) // B96
-	people.Register(r, s.Bridge.TeamRead, func(ctx context.Context, u string) ([]byte, bool) {
+	people.Register(r, s.teamRead, func(ctx context.Context, u string) ([]byte, bool) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		if err != nil {
 			return nil, false

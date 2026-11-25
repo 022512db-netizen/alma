@@ -5,6 +5,8 @@ package contract
 import (
 	"bytes"
 	"encoding/base64"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -137,13 +139,20 @@ func TestCtPeopleFromTeamValidation(t *testing.T) {
 	}
 	assertShape(t, "400", r.Obj(), obj{"error": "memberId required"})
 	// Not hosting and not a member: 409. (Team tests that host cover the
-	// success path in ct_team_test.go.)
+	// success path in ct_team_test.go.) A lazy server with no team answers
+	// it without starting Node (G23).
+	logf := os.Getenv("ALMA_CT_SERVER_LOG")
+	wakes := func() int { b, _ := os.ReadFile(logf); return strings.Count(string(b), "[GoLazy] wake") }
+	woke := wakes()
 	if st := c.get("/api/team/status").Want(200).Obj(); st["mode"] == "none" {
 		r = c.post("/api/people/from-team", map[string]any{"memberId": "organizer"})
 		if r.Status != 409 {
 			t.Fatalf("from-team outside a team: %d, want 409; %s", r.Status, r.Body)
 		}
 		assertShape(t, "409", r.Obj(), obj{"error": "Not in a team"})
+	}
+	if os.Getenv("ALMA_GO_LAZY_NODE") == "1" && os.Getenv("ALMA_CT_SERVER") == "go" && logf != "" && woke == 0 && wakes() != 0 {
+		t.Errorf("lazy: from-team outside a team woke Node")
 	}
 }
 
