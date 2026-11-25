@@ -366,7 +366,13 @@ import { getEffectiveToolModel, getMemoryToolModel, getSkillToolModel } from './
 import { effectiveContextWindow, isContextWindowError, parseRejectedTokens, recordAcceptance, recordRejection, recordReportedContextWindow } from './contextLimits';
 import { buildEffectiveMessages, planCompactionMarks } from './compaction-view';
 import { memoryAnchorsFromMessages } from './memory-chronology';
-import { regenerateRetryTarget, retryNamesTrailingUserMessage, retryPromptAfterFailedAttempt, sliceBeforeRetriedMessage } from './retryResume';
+import {
+    regenerateRetryTarget,
+    retryNamesTrailingUserMessage,
+    retryPromptAfterFailedAttempt,
+    sliceBeforeRetriedMessage,
+    turnMayMarkGenerating,
+} from './retryResume';
 import { OVERFLOW_DIR, OVERFLOW_ENABLED, spillOverflow } from './tools/overflowStore'; // go-bridge(turns) B7: OVERFLOW_ENABLED
 import { cleanToolResult, getToolResultSafetyMode } from './tools/toolResultCleaner'; // go-bridge(turns) B7
 import {
@@ -27279,7 +27285,16 @@ ${memoryList}`;
         // Set thread as generating and update the model (skip model persist for ephemeral switches like image gen)
         // (request build R7a: after the pre-send compaction's broadcasts — Go's
         // runner writes it when the compaction is Go's.)
+        // A turn stopped or superseded during the awaits above no longer owns the
+        // thread: its write would put the old model back over the new turn's (X: Xezn_w).
         const markGenerating = () => {
+            const stillOwned = turnMayMarkGenerating(turn.abortController.signal, () =>
+                this.threadTakenOverByAnotherGeneration(threadId, turn.abortController, 'mark generating')
+            );
+            if (!stillOwned) {
+                console.log(`[Generation] thread ${threadId}: turn stopped or superseded during prepare; not marking it generating with ${model}`);
+                return;
+            }
             databaseService.updateThread(threadId, { isGenerating: true, ...(opts?.ephemeralModel ? {} : { model }) });
             this.broadcastThreadSync('thread_generating', {
                 id: threadId,

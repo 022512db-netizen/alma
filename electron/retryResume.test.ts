@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { UIMessage } from 'ai';
-import { messagesToFoldInOnRetry, regenerateRetryTarget, retryNamesTrailingUserMessage, retryPromptAfterFailedAttempt, sliceBeforeRetriedMessage } from './retryResume';
+import {
+    messagesToFoldInOnRetry,
+    regenerateRetryTarget,
+    retryNamesTrailingUserMessage,
+    retryPromptAfterFailedAttempt,
+    sliceBeforeRetriedMessage,
+    turnMayMarkGenerating,
+} from './retryResume';
 
 const msg = (id: string, role: UIMessage['role'], parts: UIMessage['parts'] = [{ type: 'text', text: id }]): UIMessage => ({ id, role, parts }) as UIMessage;
 
@@ -151,5 +158,28 @@ describe('retryNamesTrailingUserMessage', () => {
         expect(retryNamesTrailingUserMessage({ id: 'u1', message: { role: 'user' } }, ['u1', 'a1'])).toBe(false);
         expect(retryNamesTrailingUserMessage(undefined, ['u1'])).toBe(false);
         expect(retryNamesTrailingUserMessage({ id: 'u1', message: { role: 'user' } }, [])).toBe(false);
+    });
+});
+
+describe('turnMayMarkGenerating', () => {
+    it('lets a live turn that still owns the thread mark it generating', () => {
+        expect(turnMayMarkGenerating(new AbortController().signal, () => false)).toBe(true);
+    });
+
+    it('keeps a stopped turn from writing its model back after its prepare (X: Xezn_w)', () => {
+        const c = new AbortController();
+        c.abort();
+        let asked = false;
+        expect(
+            turnMayMarkGenerating(c.signal, () => {
+                asked = true;
+                return false;
+            })
+        ).toBe(false);
+        expect(asked).toBe(false);
+    });
+
+    it('keeps a turn a resend with another model took over from writing its model back', () => {
+        expect(turnMayMarkGenerating(new AbortController().signal, () => true)).toBe(false);
     });
 });

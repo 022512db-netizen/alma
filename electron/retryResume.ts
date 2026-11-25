@@ -155,3 +155,17 @@ export function regenerateRetryTarget(opts: {
     if (opts.retryOfMessageId || opts.replaceMessageId) return null;
     return opts.inflightMessageStorageId || null;
 }
+
+/**
+ * Whether a turn's late `isGenerating: true` + model write may still go out.
+ * prepareTurnRequest writes it again after its awaits (pre-send compaction,
+ * history conversion, image preprocessing), which can take many seconds. A
+ * turn that was stopped, or superseded by a resend with another model, in that
+ * time no longer owns the thread: its write put the thread's model back to the
+ * one it was started with, over the turn that replaced it, and turned a stopped
+ * composer back into a spinner (X: Xezn_w). `takenOver` is only asked when the
+ * turn was not aborted. Go's runner has the same guard (presendGenerating).
+ */
+export function turnMayMarkGenerating(signal: AbortSignal, takenOver: () => boolean): boolean {
+    return !signal.aborted && !takenOver();
+}
