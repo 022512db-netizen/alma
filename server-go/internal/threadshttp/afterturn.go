@@ -15,7 +15,6 @@ package threadshttp
 import (
 	"context"
 	"database/sql"
-	"log"
 
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -105,9 +104,7 @@ func (s *Service) updateMessageMetadata(ctx context.Context, id string, build fu
 		return false, nil
 	}
 	if user {
-		if _, err := s.threadsRT(ctx, "time-clues", "messageId", id); err != nil {
-			log.Printf("[after-turn] time clues for %s: Node did not answer: %v", id, err)
-		}
+		s.timeClues(ctx, id, "after-turn") // G23: g23rt.go
 	}
 	if broadcast {
 		s.broadcast(ctx, "message_updated", out)

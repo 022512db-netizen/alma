@@ -1241,6 +1241,22 @@ func New(cfg Config) *Server {
 			return res.Object(), false
 		}
 	}
+	if os.Getenv("ALMA_NODE_GEN_TIME_CLUES") != "1" { // G23: a reaction's or after-turn's time clues while Node is idle
+		ths.IdleTimeClues = func(ctx context.Context, id string) bool {
+			db := s.DB()
+			if db == nil {
+				return false
+			}
+			res, err := refs.IndexMessageTimeClues(ctx, db, crReads.smallText, id)
+			if err != nil {
+				log.Printf("[TimeClues] message %s: read by Node (%v)", id, err)
+				return false
+			}
+			log.Printf("[TimeClues] message %s: read in Go while Node is idle (%s, %d)", id, res.Parser, res.Count)
+			return true
+		}
+	}
+	ths.IdleGauge = s.idleGauge // G23: g23_gauge.go
 	s.Crystal.Register(r)
 	emailSvc := &email.Service{DB: s.DB, SyncRunners: s.Bridge.EmailSyncRunners, ThreadSync: s.Bridge.ThreadSync}
 	if r.Enabled(email.Group) {

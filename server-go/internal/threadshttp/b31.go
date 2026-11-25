@@ -340,7 +340,10 @@ func (s *Service) goalSetGo(w http.ResponseWriter, r *http.Request, threadID str
 		model = s.goalOpeningModel(ctx, db, threadID, in)
 	}
 	started := false
-	res, err := s.threadsRT(ctx, "goal-written", "threadId", threadID, "goal", next, "body", in, "created", kind == "create", "goStarts", model != "")
+	res, err := jsonx.NewObject(), error(nil)
+	if !s.goalWrittenIdle(ctx, db, threadID, next, in, kind == "create", model != "") { // G23: g23rt.go
+		res, err = s.threadsRT(ctx, "goal-written", "threadId", threadID, "goal", next, "body", in, "created", kind == "create", "goStarts", model != "")
+	}
 	if err != nil {
 		log.Printf("[gen-b31] goal thread %s: Node's half did not answer: %v", threadID, err)
 	} else {

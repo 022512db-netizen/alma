@@ -8,11 +8,15 @@ package threadshttp
 // fixed overhead and wire ratio (Node's memory first) and the host time
 // zone come from one threads-rt op, `context-gauge`.
 //
-// Node keeps a read readThread defers, a part or field JavaScript would
-// coerce or throw on, a time zone Go cannot read as ICU does, a reply
+// A read whose only write is getThreadWithMessages' chronology refresh is
+// written in Go, as GET /api/threads/:id does (without its broadcast).
+// Node keeps any other read readThread defers, a part or field JavaScript
+// would coerce or throw on, a time zone Go cannot read as ICU does, a reply
 // excerpt replyExcerpt would still clean, and a usage that is not numbers.
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -634,10 +638,24 @@ func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte,
 	id := router.Param(r, "threadId")
 	live := s.GoOwned != nil && s.GoOwned(id)
 	var t *jsonx.Object
-	if err := readTx(r.Context(), db, func(tx dbtx) error {
+	stale := false
+	err = readTx(r.Context(), db, func(tx dbtx) error {
 		t, err = readThread(tx, id, live)
+		var sc *staleChronology
+		stale = errors.As(err, &sc) && ChronologyRefreshEnabled()
 		return err
-	}); err != nil {
+	})
+	if err != nil && stale {
+		// getActivePathMessages is getThreadWithMessages, whose chronology
+		// refresh writes (updateThread, skipUpdatedAt). Only the GET route
+		// broadcasts it, so the row it returns is not sent here.
+		err = writeTx(r.Context(), db, func(tx *sql.Tx) error {
+			var rerr error
+			t, _, rerr = refreshThreadChronology(tx, id, func() (*jsonx.Object, error) { return readThread(tx, id, live) })
+			return rerr
+		})
+	}
+	if err != nil {
 		return err
 	}
 	if t == nil {
@@ -670,9 +688,14 @@ func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte,
 	if err != nil {
 		return err
 	}
-	gauge, err := s.threadsRT(r.Context(), "context-gauge", "threadId", id, "providerId", providerID, "modelId", modelID)
-	if err != nil || gauge == nil {
-		return errDefer
+	var gauge *jsonx.Object
+	if s.IdleGauge != nil {
+		gauge = s.IdleGauge(r.Context(), id, providerID, modelID) // G23: Node idle
+	}
+	if gauge == nil {
+		if gauge, err = s.threadsRT(r.Context(), "context-gauge", "threadId", id, "providerId", providerID, "modelId", modelID); err != nil || gauge == nil {
+			return errDefer
+		}
 	}
 	window, ok1 := gauge.Val("contextWindow").(float64)
 	overhead, ok2 := gauge.Val("fixedOverhead").(float64)

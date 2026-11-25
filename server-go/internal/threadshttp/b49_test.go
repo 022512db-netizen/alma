@@ -220,6 +220,31 @@ func TestB49ContextUsage(t *testing.T) {
 	exec(t, db, `UPDATE chat_messages SET metadata = NULL WHERE id = 'u'`)
 	get(p+"?model=a:b", 200)
 	isDefer(t, reg, "GET", p+"?model=a:b&model=c:d", "")
+
+	// A stale stored chronology: getThreadWithMessages' refresh, written in
+	// Go with skipUpdatedAt (G23: a lazy launch's gauge no longer wakes Node).
+	stale := `UPDATE chat_threads SET metadata = json_set(metadata, '$.chronology', json('{"coverage":"stale"}')) WHERE id = 't'`
+	readMeta := func() (cov, updated string) {
+		t.Helper()
+		if err := db.QueryRow(`SELECT coalesce(json_extract(metadata, '$.chronology.coverage'), ''), updated_at FROM chat_threads WHERE id = 't'`).Scan(&cov, &updated); err != nil {
+			t.Fatal(err)
+		}
+		return cov, updated
+	}
+	exec(t, db, stale)
+	_, before := readMeta()
+	if got := get(p+"?model=a:b", 200); !strings.Contains(got, `"threadId":"t"`) {
+		t.Fatalf("stale chronology: %s", got)
+	}
+	if cov, after := readMeta(); cov != "active-path" || after != before {
+		t.Fatalf("refresh: coverage %q, updated_at %s -> %s", cov, before, after)
+	}
+	exec(t, db, stale)
+	t.Setenv("ALMA_NODE_GEN_THREAD_REFRESH", "1")
+	isDefer(t, reg, "GET", p+"?model=a:b", "")
+	if cov, _ := readMeta(); cov != "stale" {
+		t.Fatalf("kill switch wrote: %q", cov)
+	}
 	svc.Node = nil
 	isDefer(t, reg, "GET", p+"?model=a:b", "")
 }

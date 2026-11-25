@@ -217,6 +217,9 @@ func (s *Service) loopWritten(ctx context.Context, threadID string, loop *jsonx.
 	if loop != nil {
 		l = loop
 	}
+	if s.loopWrittenIdle(ctx, threadID, l, written, start) { // G23: g23rt.go
+		return
+	}
 	if _, err := s.threadsRT(ctx, "loop-written", "threadId", threadID, "loop", l, "written", written, "start", start); err != nil {
 		log.Printf("[threads-b45] loop thread %s: Node's scheduler did not answer: %v", threadID, err)
 	}

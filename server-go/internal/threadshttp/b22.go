@@ -760,7 +760,14 @@ func ChronologyRefreshEnabled() bool {
 // write). Any other write the read needs (a second stale field, image
 // parts, the artifact workspace repair) rolls the whole read back to Node.
 func refreshChronology(tx *sql.Tx, id string, live bool) (*jsonx.Object, *jsonx.Object, error) {
-	_, err := readGetThread(tx, id, live)
+	return refreshThreadChronology(tx, id, func() (*jsonx.Object, error) { return readGetThread(tx, id, live) })
+}
+
+// refreshThreadChronology is refreshChronology with the read given: GET
+// /api/threads/:id's (readGetThread) or getThreadWithMessages' own
+// (readThread, the context gauge's).
+func refreshThreadChronology(tx *sql.Tx, id string, read func() (*jsonx.Object, error)) (*jsonx.Object, *jsonx.Object, error) {
+	_, err := read()
 	var sc *staleChronology
 	if !errors.As(err, &sc) {
 		if err == nil {
@@ -776,7 +783,7 @@ func refreshChronology(tx *sql.Tx, id string, live bool) (*jsonx.Object, *jsonx.
 	if err != nil {
 		return nil, nil, err
 	}
-	t, err := readGetThread(tx, id, live)
+	t, err := read()
 	if err != nil || t == nil {
 		if err == nil {
 			err = deferWhy("thread gone during the refresh")

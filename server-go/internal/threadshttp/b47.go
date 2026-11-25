@@ -217,9 +217,7 @@ func (s *Service) setReaction(w http.ResponseWriter, r *http.Request, body []byt
 	}
 	log.Printf("[threads-b47] reaction %s on %s in Go", op, id)
 	if user {
-		if _, err := s.threadsRT(ctx, "time-clues", "messageId", id); err != nil {
-			log.Printf("[threads-b47] time clues for %s: Node did not answer: %v", id, err)
-		}
+		s.timeClues(ctx, id, "threads-b47") // G23: g23rt.go
 	}
 	s.broadcast(ctx, "message_updated", out)
 	httpx.JSON(w, r, http.StatusOK, out)

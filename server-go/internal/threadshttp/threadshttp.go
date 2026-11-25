@@ -120,6 +120,12 @@ type Service struct {
 	// TrashIndex (G23, trash_routes.go) rebuilds a restored chat's FTS
 	// entries and reference links; nil = Node restores.
 	TrashIndex *TrashIndex
+	// IdleTimeClues (G23, g23rt.go) reads a message's time clues in Go
+	// while Node is idle; false = Node reads it. nil = always Node.
+	IdleTimeClues func(ctx context.Context, id string) bool
+	// IdleGauge (G23) is threads-rt context-gauge answered in Go while
+	// Node is idle; nil = Node's.
+	IdleGauge func(ctx context.Context, threadID, providerID, modelID string) *jsonx.Object
 	// Slugs (turn begin S1) generates a first turn's session-workspace
 	// slug; nil = Node does.
 	Slugs *toolgen.Service
