@@ -18,13 +18,31 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 
-export const LIBREOFFICE_VERSION = '26.2.6';
-const RELEASE_ROOT = `https://download.documentfoundation.org/libreoffice/stable/${LIBREOFFICE_VERSION}`;
+export const LIBREOFFICE_VERSION = '26.2.7';
+/**
+ * The release candidate that became LIBREOFFICE_VERSION. The archive names
+ * files by it (old/26.2.7.3/…/LibreOffice_26.2.7.3_…) and keeps them for good,
+ * while /stable/ drops a version as soon as the next point release lands —
+ * which is how a pinned 26.2.6 turned every first-time download into a 404.
+ */
+export const LIBREOFFICE_BUILD = '26.2.7.3';
+const STABLE_ROOT = `https://download.documentfoundation.org/libreoffice/stable/${LIBREOFFICE_VERSION}`;
+const ARCHIVE_ROOT = `https://downloadarchive.documentfoundation.org/libreoffice/old/${LIBREOFFICE_BUILD}`;
+
+/**
+ * The same bytes from the mirrored /stable/ tree (fast, nearby mirror) and
+ * from the permanent archive (one host, never removed). Checksums are of
+ * those bytes, so either source is verified the same way.
+ */
+function releaseUrls(dir: string, file: (version: string) => string): string[] {
+    return [`${STABLE_ROOT}/${dir}/${file(LIBREOFFICE_VERSION)}`, `${ARCHIVE_ROOT}/${dir}/${file(LIBREOFFICE_BUILD)}`];
+}
 
 export interface PresentationRendererArtifact {
     platform: NodeJS.Platform;
     arch: NodeJS.Architecture;
-    url: string;
+    /** Tried in order; a source that is gone moves on to the next. */
+    urls: readonly string[];
     sha256: string;
     archiveName: string;
     executablePath: string;
@@ -35,8 +53,8 @@ export const PRESENTATION_RENDERER_ARTIFACTS: readonly PresentationRendererArtif
     {
         platform: 'darwin',
         arch: 'arm64',
-        url: `${RELEASE_ROOT}/mac/aarch64/LibreOffice_${LIBREOFFICE_VERSION}_MacOS_aarch64.dmg`,
-        sha256: '94bb3248df074c225490a8a6d1d9dc87c7d6783dbb7a8e9f0d0c3d94348552af',
+        urls: releaseUrls('mac/aarch64', v => `LibreOffice_${v}_MacOS_aarch64.dmg`),
+        sha256: '58601808ae2b919c82dc7c4d6a26389de0e167f344ca48e5b6c9189218eb95ae',
         archiveName: 'LibreOffice.dmg',
         executablePath: 'LibreOffice.app/Contents/MacOS/soffice',
         archiveType: 'dmg',
@@ -44,8 +62,8 @@ export const PRESENTATION_RENDERER_ARTIFACTS: readonly PresentationRendererArtif
     {
         platform: 'darwin',
         arch: 'x64',
-        url: `${RELEASE_ROOT}/mac/x86_64/LibreOffice_${LIBREOFFICE_VERSION}_MacOS_x86-64.dmg`,
-        sha256: '135b8a95b8133396d54bf8e726dbc0066145efa0d785963fc3d4592acbfcfe5b',
+        urls: releaseUrls('mac/x86_64', v => `LibreOffice_${v}_MacOS_x86-64.dmg`),
+        sha256: '26a830205c617cc624b2a83783ef46434a4d6c337c3a873f79c43012171f83de',
         archiveName: 'LibreOffice.dmg',
         executablePath: 'LibreOffice.app/Contents/MacOS/soffice',
         archiveType: 'dmg',
@@ -53,8 +71,8 @@ export const PRESENTATION_RENDERER_ARTIFACTS: readonly PresentationRendererArtif
     {
         platform: 'win32',
         arch: 'x64',
-        url: `${RELEASE_ROOT}/win/x86_64/LibreOffice_${LIBREOFFICE_VERSION}_Win_x86-64.msi`,
-        sha256: 'f9877032fd908beb9c0ddf06df4af5c2e85f419c42e14876c4cce5aae5fb2660',
+        urls: releaseUrls('win/x86_64', v => `LibreOffice_${v}_Win_x86-64.msi`),
+        sha256: '480fecf759fc6393bd614fbf43753eb95a8198fc1a065d41b727e3b664cd1e59',
         archiveName: 'LibreOffice.msi',
         executablePath: 'program/soffice.exe',
         archiveType: 'msi',
@@ -62,8 +80,8 @@ export const PRESENTATION_RENDERER_ARTIFACTS: readonly PresentationRendererArtif
     {
         platform: 'linux',
         arch: 'x64',
-        url: `${RELEASE_ROOT}/deb/x86_64/LibreOffice_${LIBREOFFICE_VERSION}_Linux_x86-64_deb.tar.gz`,
-        sha256: 'fd0e8f8f2408dd2e5b90286e60f3f97cf566ba441cd48cfc5bcc68067303e0bc',
+        urls: releaseUrls('deb/x86_64', v => `LibreOffice_${v}_Linux_x86-64_deb.tar.gz`),
+        sha256: '8cd04a88396a9230264ff784ec89cc090cbfd0960c192483ba2b80fa53939416',
         archiveName: 'LibreOffice.tar.gz',
         executablePath: 'program/soffice',
         archiveType: 'deb.tar.gz',
@@ -117,29 +135,85 @@ export function installedRendererCandidates(
     return rendererExecutableCandidates(path.join(installRoot, rendererPlatformDirName(platform, arch)), platform);
 }
 
+function listDir(dir: string): string[] {
+    try {
+        return fs.readdirSync(dir).sort().reverse();
+    } catch {
+        return [];
+    }
+}
+
+/** `soffice` (and Linux's `libreoffice`) on PATH. */
+export function pathRendererCandidates(platform: NodeJS.Platform = process.platform, env: Record<string, string | undefined> = process.env): string[] {
+    const pathValue = platform === 'win32' ? (env.Path ?? env.PATH ?? '') : (env.PATH ?? '');
+    const delimiter = platform === 'win32' ? ';' : ':';
+    const join = platform === 'win32' ? path.win32.join : path.posix.join;
+    const names = platform === 'win32' ? ['soffice.exe'] : platform === 'darwin' ? ['soffice'] : ['soffice', 'libreoffice'];
+    const dirs = pathValue
+        .split(delimiter)
+        .map(dir => dir.trim().replace(/^"(.*)"$/, '$1'))
+        .filter(Boolean);
+    return dirs.flatMap(dir => names.map(name => join(dir, name)));
+}
+
 /**
  * A LibreOffice the user already has. Checked before downloading 400MB — a
  * machine that can already open a .pptx does not need Alma's copy. The pinned
  * download stays the fallback so a machine without one still works.
+ *
+ * The fixed locations come first because an app started from Finder, the
+ * Start menu or a desktop launcher has a bare PATH. Flatpak's LibreOffice is
+ * left out on purpose: its /tmp is private to the sandbox, so the profile and
+ * output directories Alma hands it would not be the ones it writes.
  */
 export function systemRendererCandidates(platform: NodeJS.Platform = process.platform, env: Record<string, string | undefined> = process.env): string[] {
+    const candidates: string[] = [];
     if (platform === 'darwin') {
         const home = env.HOME ?? '';
-        return [
+        candidates.push(
             '/Applications/LibreOffice.app/Contents/MacOS/soffice',
             ...(home ? [path.join(home, 'Applications', 'LibreOffice.app', 'Contents', 'MacOS', 'soffice')] : []),
-        ];
-    }
-    if (platform === 'win32') {
-        const programFiles = env.ProgramFiles ?? 'C:\\Program Files';
-        const programFilesX86 = env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)';
+            // A renamed or side-by-side copy (LibreOffice Still, LibreOffice 25.8.app…).
+            ...listDir('/Applications')
+                .filter(name => /^LibreOffice.*\.app$/i.test(name) && name !== 'LibreOffice.app')
+                .map(name => path.join('/Applications', name, 'Contents', 'MacOS', 'soffice')),
+            '/opt/homebrew/bin/soffice',
+            '/usr/local/bin/soffice'
+        );
+    } else if (platform === 'win32') {
+        const roots = [
+            env.ProgramFiles ?? 'C:\\Program Files',
+            env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)',
+            env.ProgramW6432,
+            env.LOCALAPPDATA ? path.win32.join(env.LOCALAPPDATA, 'Programs') : undefined,
+        ].filter((root, index, all): root is string => Boolean(root) && all.indexOf(root) === index);
         // Explicitly win32 joins: these are Windows paths whatever host builds them.
-        return [
-            path.win32.join(programFiles, 'LibreOffice', 'program', 'soffice.exe'),
-            path.win32.join(programFilesX86, 'LibreOffice', 'program', 'soffice.exe'),
-        ];
+        for (const root of roots) {
+            candidates.push(path.win32.join(root, 'LibreOffice', 'program', 'soffice.exe'));
+            for (const name of listDir(root)) {
+                if (/^LibreOffice./i.test(name)) candidates.push(path.win32.join(root, name, 'program', 'soffice.exe'));
+            }
+        }
+        if (env.USERPROFILE) {
+            candidates.push(path.win32.join(env.USERPROFILE, 'scoop', 'apps', 'libreoffice', 'current', 'LibreOffice', 'program', 'soffice.exe'));
+        }
+    } else {
+        candidates.push(
+            '/usr/bin/soffice',
+            '/usr/bin/libreoffice',
+            '/usr/local/bin/soffice',
+            '/usr/lib/libreoffice/program/soffice',
+            '/usr/lib64/libreoffice/program/soffice',
+            '/opt/libreoffice/program/soffice',
+            // The Document Foundation's own packages: /opt/libreoffice26.2/…
+            ...listDir('/opt')
+                .filter(name => /^libreoffice./i.test(name))
+                .map(name => path.posix.join('/opt', name, 'program', 'soffice')),
+            '/snap/bin/libreoffice'
+        );
     }
-    return ['/usr/bin/soffice', '/usr/lib/libreoffice/program/soffice', '/opt/libreoffice/program/soffice', '/snap/bin/libreoffice'];
+    candidates.push(...pathRendererCandidates(platform, env));
+    return candidates.filter((candidate, index) => candidates.indexOf(candidate) === index);
 }
 
 interface RunOptions {

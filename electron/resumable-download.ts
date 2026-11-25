@@ -24,6 +24,22 @@ export interface ResumableDownloadOptions {
     onWarn?: (message: string) => void;
 }
 
+/** The server answered, and the answer was "no" — retrying will not change it. */
+export class DownloadHttpError extends Error {
+    constructor(
+        readonly status: number,
+        readonly url: string
+    ) {
+        super(`HTTP ${status} fetching ${url}`);
+        this.name = 'DownloadHttpError';
+    }
+
+    /** 404/410/403…: the file is gone or refused. 408 and 429 are worth waiting out. */
+    get permanent(): boolean {
+        return this.status >= 400 && this.status < 500 && this.status !== 408 && this.status !== 429;
+    }
+}
+
 function downloadAttempt(
     url: string,
     partPath: string,
@@ -55,7 +71,7 @@ function downloadAttempt(
             }
             if (status !== 200 && status !== 206) {
                 response.resume();
-                reject(new Error(`HTTP ${status} fetching ${url}`));
+                reject(new DownloadHttpError(status, url));
                 return;
             }
             const append = status === 206 && offset > 0;
@@ -134,6 +150,9 @@ export async function resumableDownload(url: string, dest: string, opts: Resumab
             renameSync(partPath, dest);
             return;
         } catch (err) {
+            // A missing file stays missing: fail now so a caller with another
+            // source can move on, instead of backing off for a minute first.
+            if (err instanceof DownloadHttpError && err.permanent) throw err;
             const after = partFileSize(partPath);
             if (after > before) {
                 stalled = 0; // made progress — reset the budget

@@ -8,6 +8,7 @@ import {
     msiAdministrativeInstallArgs,
     presentationRendererArtifact,
     rendererVersionStamp,
+    pathRendererCandidates,
     systemRendererCandidates,
 } from './rendererArtifacts';
 
@@ -78,6 +79,23 @@ describe('renderer locations', () => {
         expect(systemRendererCandidates('darwin', { HOME: '/Users/me' })).toContain('/Applications/LibreOffice.app/Contents/MacOS/soffice');
         expect(systemRendererCandidates('win32', { ProgramFiles: 'D:\\Apps' })).toContain('D:\\Apps\\LibreOffice\\program\\soffice.exe');
         expect(systemRendererCandidates('linux', {})).toContain('/usr/bin/soffice');
+        expect(systemRendererCandidates('linux', {})).toContain('/usr/lib64/libreoffice/program/soffice');
+        expect(systemRendererCandidates('darwin', {})).toContain('/opt/homebrew/bin/soffice');
+        expect(systemRendererCandidates('win32', { USERPROFILE: 'C:\\Users\\ada' })).toContain(
+            'C:\\Users\\ada\\scoop\\apps\\libreoffice\\current\\LibreOffice\\program\\soffice.exe'
+        );
+    });
+
+    it('finds soffice on PATH after the fixed locations', () => {
+        const linux = systemRendererCandidates('linux', { PATH: '/home/ada/bin:/usr/bin' });
+        expect(linux).toContain('/home/ada/bin/soffice');
+        expect(linux).toContain('/home/ada/bin/libreoffice');
+        expect(linux.indexOf('/usr/bin/soffice')).toBeLessThan(linux.indexOf('/home/ada/bin/soffice'));
+        expect(linux.filter(candidate => candidate === '/usr/bin/soffice')).toHaveLength(1);
+        expect(pathRendererCandidates('win32', { Path: 'C:\\Tools;"D:\\Libre Office\\program"' })).toEqual([
+            'C:\\Tools\\soffice.exe',
+            'D:\\Libre Office\\program\\soffice.exe',
+        ]);
     });
 });
 

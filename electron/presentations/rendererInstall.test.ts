@@ -9,9 +9,11 @@ vi.mock('electron', () => ({ app: { getPath: () => userDataDir } }));
 vi.mock('../network', () => ({ getProxyNodeAgent: () => undefined }));
 
 const downloads: string[] = [];
+const goneUrls = new Set<string>();
 vi.mock('../resumable-download', () => ({
     resumableDownload: async (url: string, dest: string) => {
         downloads.push(url);
+        if (goneUrls.has(url)) throw new Error(`HTTP 404 fetching ${url}`);
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         fs.writeFileSync(dest, 'archive');
     },
@@ -58,6 +60,7 @@ function stageExecutable(file: string): string {
 
 beforeEach(() => {
     downloads.length = 0;
+    goneUrls.clear();
     extractions.length = 0;
     delete process.env.ALMA_PRESENTATION_RENDERER_PATH;
     fs.rmSync(presentationRendererInstallRoot(), { recursive: true, force: true });
@@ -107,27 +110,43 @@ describe('resolvePresentationRenderer', () => {
         await expect(resolvePresentationRenderer(scratchRoot(), undefined, { install: false })).rejects.toThrow('renderer is unavailable');
         // The caller (the PPTX preview route) is not made to wait, but the
         // download does start, so the next attempt can succeed.
-        expect(downloads).toEqual([artifact.url]);
+        expect(downloads).toEqual([artifact.urls[0]]);
     });
 
     it('downloads on demand when nothing is available, and reuses the result afterwards', async () => {
         const resources = scratchRoot();
         const expected = path.join(presentationRendererInstallRoot(), rendererPlatformDirName(artifact.platform, artifact.arch), artifact.executablePath);
         await expect(resolvePresentationRenderer(resources)).resolves.toBe(expected);
-        expect(downloads).toEqual([artifact.url]);
+        expect(downloads).toEqual([artifact.urls[0]]);
         expect(extractions).toHaveLength(1);
         // The archive is not left behind next to the extracted tree.
         expect(fs.existsSync(path.join(presentationRendererInstallRoot(), '.download', artifact.archiveName))).toBe(false);
         expect(fs.readdirSync(presentationRendererInstallRoot()).some(entry => entry.startsWith('.staging-'))).toBe(false);
 
         await expect(resolvePresentationRenderer(resources)).resolves.toBe(expected);
-        expect(downloads).toEqual([artifact.url]);
+        expect(downloads).toEqual([artifact.urls[0]]);
+    });
+
+    it('moves on to the archive when the mirrored release is gone', async () => {
+        goneUrls.add(artifact.urls[0]);
+        const expected = path.join(presentationRendererInstallRoot(), rendererPlatformDirName(artifact.platform, artifact.arch), artifact.executablePath);
+        await expect(resolvePresentationRenderer(scratchRoot())).resolves.toBe(expected);
+        expect(downloads).toEqual([artifact.urls[0], artifact.urls[1]]);
+    });
+
+    it('says the download failed, and that an installed LibreOffice works, once every source is gone', async () => {
+        for (const url of artifact.urls) goneUrls.add(url);
+        await expect(resolvePresentationRenderer(scratchRoot())).rejects.toThrow('Could not download LibreOffice');
+        await expect(resolvePresentationRenderer(scratchRoot(), undefined, { install: false })).rejects.toThrow(
+            /renderer is unavailable: downloading LibreOffice failed .*HTTP 404.*libreoffice\.org/
+        );
+        await ensurePresentationRendererInstalled().catch(() => undefined);
     });
 
     it('shares one install between concurrent callers', async () => {
         const resources = scratchRoot();
         const [first, second] = await Promise.all([resolvePresentationRenderer(resources), ensurePresentationRendererInstalled()]);
         expect(first).toBe(second);
-        expect(downloads).toEqual([artifact.url]);
+        expect(downloads).toEqual([artifact.urls[0]]);
     });
 });

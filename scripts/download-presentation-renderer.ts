@@ -51,16 +51,28 @@ export async function stagePresentationRenderer(
     try {
         console.log(`Downloading LibreOffice ${LIBREOFFICE_VERSION} for ${artifact.platform}-${artifact.arch}...`);
         let lastLoggedAt = 0;
-        await resumableDownload(artifact.url, archivePath, {
-            onWarn: message => console.warn(message),
-            onProgress: (transferred, total) => {
-                const now = Date.now();
-                if (now - lastLoggedAt < 3_000) return;
-                lastLoggedAt = now;
-                const percent = total ? ((transferred / total) * 100).toFixed(0) : '?';
-                console.log(`  ${percent}% (${(transferred / 1_000_000).toFixed(0)}MB)`);
-            },
-        });
+        // The first source that still has the release; /stable/ drops it at
+        // the next point release, the archive keeps it.
+        let downloaded = false;
+        for (const url of artifact.urls) {
+            try {
+                await resumableDownload(url, archivePath, {
+                    onWarn: message => console.warn(message),
+                    onProgress: (transferred, total) => {
+                        const now = Date.now();
+                        if (now - lastLoggedAt < 3_000) return;
+                        lastLoggedAt = now;
+                        const percent = total ? ((transferred / total) * 100).toFixed(0) : '?';
+                        console.log(`  ${percent}% (${(transferred / 1_000_000).toFixed(0)}MB)`);
+                    },
+                });
+                downloaded = true;
+                break;
+            } catch (error) {
+                console.warn(`  ${url}: ${error instanceof Error ? error.message : String(error)}`);
+            }
+        }
+        if (!downloaded) throw new Error(`LibreOffice ${LIBREOFFICE_VERSION} could not be downloaded from any source`);
         const actualHash = await fileSha256(archivePath);
         if (actualHash !== artifact.sha256) {
             throw new Error(`Presentation renderer checksum mismatch: expected ${artifact.sha256}, received ${actualHash}`);

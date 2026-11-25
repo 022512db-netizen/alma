@@ -83,6 +83,65 @@ function resolutionCandidates(resourcesPath: string, developmentRoot?: string): 
     ];
 }
 
+/**
+ * Fetch the archive from the first source that has it. A source that is gone
+ * (the mirrored /stable/ tree drops a version at the next point release) fails
+ * fast and the next one is tried; the checksum is the same for all of them.
+ */
+async function downloadVerifiedArchive(artifact: PresentationRendererArtifact, archivePath: string): Promise<void> {
+    const failures: string[] = [];
+    for (const url of artifact.urls) {
+        try {
+            await downloadFrom(url, artifact, archivePath);
+            return;
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            failures.push(message);
+            // A partial file is kept: every source serves the same bytes, the
+            // next one resumes it, and the checksum catches any mismatch.
+            console.warn(`${LOG_PREFIX} ${url} failed: ${message}`);
+        }
+    }
+    throw new Error(`Could not download LibreOffice ${LIBREOFFICE_VERSION}: ${failures.join('; ')}`);
+}
+
+async function downloadFrom(url: string, artifact: PresentationRendererArtifact, archivePath: string): Promise<void> {
+    for (let attempt = 1; ; attempt += 1) {
+        state = { status: 'downloading', percent: 0, transferred: 0, total: 0, version: LIBREOFFICE_VERSION };
+        console.log(`${LOG_PREFIX} downloading LibreOffice ${LIBREOFFICE_VERSION} for ${artifact.platform}-${artifact.arch} from ${url}`);
+        let lastLoggedAt = 0;
+        await resumableDownload(url, archivePath, {
+            agent: getProxyNodeAgent,
+            onWarn: message => console.warn(`${LOG_PREFIX} ${message}`),
+            onProgress: (transferred, total) => {
+                state = {
+                    ...state,
+                    status: 'downloading',
+                    transferred,
+                    total: total ?? state.total,
+                    percent: total ? (transferred / total) * 100 : 0,
+                };
+                const now = Date.now();
+                if (now - lastLoggedAt < PROGRESS_LOG_INTERVAL_MS) return;
+                lastLoggedAt = now;
+                console.log(`${LOG_PREFIX} ${state.percent.toFixed(0)}% (${megabytes(transferred)}${total ? ` / ${megabytes(total)}` : ''})`);
+            },
+        });
+
+        const actualHash = await fileSha256(archivePath);
+        if (actualHash === artifact.sha256) return;
+        // A resumed `.part` can be stitched from two different origin
+        // responses; throwing away the archive and starting clean is the
+        // only honest recovery, but only once — a persistent mismatch is
+        // a changed release, not a transfer glitch.
+        fs.rmSync(archivePath, { force: true });
+        if (attempt >= 2) {
+            throw new Error(`Presentation renderer checksum mismatch: expected ${artifact.sha256}, received ${actualHash}`);
+        }
+        console.warn(`${LOG_PREFIX} checksum mismatch (${actualHash}); re-downloading from scratch`);
+    }
+}
+
 async function performInstall(artifact: PresentationRendererArtifact): Promise<string> {
     const root = presentationRendererInstallRoot();
     const platformDir = path.join(root, rendererPlatformDirName(artifact.platform, artifact.arch));
@@ -100,40 +159,7 @@ async function performInstall(artifact: PresentationRendererArtifact): Promise<s
     fs.mkdirSync(workDir, { recursive: true });
 
     try {
-        for (let attempt = 1; ; attempt += 1) {
-            state = { status: 'downloading', percent: 0, transferred: 0, total: 0, version: LIBREOFFICE_VERSION };
-            console.log(`${LOG_PREFIX} downloading LibreOffice ${LIBREOFFICE_VERSION} for ${artifact.platform}-${artifact.arch}`);
-            let lastLoggedAt = 0;
-            await resumableDownload(artifact.url, archivePath, {
-                agent: getProxyNodeAgent,
-                onWarn: message => console.warn(`${LOG_PREFIX} ${message}`),
-                onProgress: (transferred, total) => {
-                    state = {
-                        ...state,
-                        status: 'downloading',
-                        transferred,
-                        total: total ?? state.total,
-                        percent: total ? (transferred / total) * 100 : 0,
-                    };
-                    const now = Date.now();
-                    if (now - lastLoggedAt < PROGRESS_LOG_INTERVAL_MS) return;
-                    lastLoggedAt = now;
-                    console.log(`${LOG_PREFIX} ${state.percent.toFixed(0)}% (${megabytes(transferred)}${total ? ` / ${megabytes(total)}` : ''})`);
-                },
-            });
-
-            const actualHash = await fileSha256(archivePath);
-            if (actualHash === artifact.sha256) break;
-            // A resumed `.part` can be stitched from two different origin
-            // responses; throwing away the archive and starting clean is the
-            // only honest recovery, but only once — a persistent mismatch is
-            // a changed release, not a transfer glitch.
-            fs.rmSync(archivePath, { force: true });
-            if (attempt >= 2) {
-                throw new Error(`Presentation renderer checksum mismatch: expected ${artifact.sha256}, received ${actualHash}`);
-            }
-            console.warn(`${LOG_PREFIX} checksum mismatch (${actualHash}); re-downloading from scratch`);
-        }
+        await downloadVerifiedArchive(artifact, archivePath);
 
         state = { ...state, status: 'extracting', percent: 100 };
         console.log(`${LOG_PREFIX} extracting the runtime`);
@@ -212,9 +238,17 @@ export async function resolvePresentationRenderer(
                 `The presentation renderer is unavailable while LibreOffice ${LIBREOFFICE_VERSION} downloads (${current.percent.toFixed(0)}%). Try again once it finishes.`
             );
         }
+        // A download that already failed is retried, but the user is told it
+        // failed — and that installing LibreOffice themselves works too.
+        const failed = current.status === 'failed' ? current.error : undefined;
         startPresentationRendererInstall();
+        if (failed) {
+            throw new Error(
+                `The presentation renderer is unavailable: downloading LibreOffice failed (${failed}). Alma is trying again; installing LibreOffice from https://www.libreoffice.org/download/ also works — Alma finds it automatically.`
+            );
+        }
         throw new Error(
-            `The presentation renderer is unavailable. Alma started downloading LibreOffice ${LIBREOFFICE_VERSION} (about 400MB, one time); try again once it finishes.`
+            `The presentation renderer is unavailable. Alma started downloading LibreOffice ${LIBREOFFICE_VERSION} (about 400MB, one time); try again once it finishes. An installed LibreOffice is used automatically instead.`
         );
     }
 
