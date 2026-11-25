@@ -200,7 +200,7 @@ func (a *App) bpPipPoll(seq int) {
 	case "browser":
 		a.c4PipFollow(it) // c4_pip.go: the agent's tab, the thread title
 		v := it.tab.view
-		if v == nil || it.ws.find(it.tab.id) == nil {
+		if v == nil || !bpPipCapturable(it.tab) || it.ws.find(it.tab.id) == nil {
 			if it.ws.find(it.tab.id) == nil {
 				a.bzPipComplete(it.id) // bz_pip.go: the tab is gone
 			}
@@ -306,6 +306,14 @@ func (a *App) bpPipMerge(st *api.BpPipState) (dirty bool) {
 	a.bpPipShow()
 	return true
 }
+
+// bpPipCapturable reports whether t's page gives the mirror a frame. A web
+// view whose first page has not committed yet (still connecting, or a
+// server that never answers) snapshots as a solid white page, and the
+// panel showed a blank white window for as long as the load took (Discord:
+// Lifesign); Electron's screencast sends nothing until the page paints, and
+// the panel keeps "Waiting for the page…" (or the last frame) meanwhile.
+func bpPipCapturable(t *bpTab) bool { return t != nil && t.view != nil && t.painted }
 
 // bpPipView draws the panel.
 func (a *App) bpPipView(c *ui.Context) {

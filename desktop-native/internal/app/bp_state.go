@@ -46,6 +46,7 @@ type bpTab struct {
 	loadSeq  int
 	loaded   string // the URL last handed to LoadURL
 	failed   string // the URL whose load failed, while its error page shows (bp_loaderr.go)
+	painted  bool   // a navigation of view committed: until then WebKit snapshots it solid white (bp_pip.go)
 	netErr   string // a remote chat's tab couldn't reach its computer (rc_net.go)
 }
 
@@ -564,7 +565,7 @@ func (a *App) bpEnsureView(w *bpWs, t *bpTab) {
 				v.Destroy()
 				return
 			}
-			t.view, t.viewEnv = v, env
+			t.view, t.viewEnv, t.painted = v, env, false
 			x3ProxyAuth(v.Page()) // x3_webproxy.go: setupProxyAuth
 			a.bpWire(w, t)
 			a.bpLoad(t, u)
@@ -592,7 +593,8 @@ func (a *App) bpLoad(t *bpTab, u string) {
 
 // bpWire subscribes the tab to its page's events.
 func (a *App) bpWire(w *bpWs, t *bpTab) {
-	pg := t.view.Page()
+	v := t.view
+	pg := v.Page()
 	refresh := func() {
 		v := t.view
 		if v == nil || v.IsDestroyed() {
@@ -621,6 +623,11 @@ func (a *App) bpWire(w *bpWs, t *bpTab) {
 			a.update(func() { t.loading = true })
 		}),
 		pg.OnDidNavigate(func(u string) {
+			a.update(func() {
+				if t.view == v {
+					t.painted = true
+				}
+			})
 			if u != "" && u != "about:blank" {
 				a.update(func() { t.failed = "" })
 			}
@@ -670,7 +677,7 @@ func (a *App) bpDropView(t *bpTab) {
 		v := t.view
 		go v.Destroy()
 	}
-	t.view, t.loaded, t.loading = nil, "", false
+	t.view, t.loaded, t.loading, t.painted = nil, "", false, false
 }
 
 // bpNavigate sends the tab to u.
