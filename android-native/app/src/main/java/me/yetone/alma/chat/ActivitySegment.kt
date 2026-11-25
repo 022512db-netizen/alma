@@ -240,7 +240,7 @@ fun ActivitySegment(parts: List<Part>, live: Boolean, holdOpen: Boolean, message
                                     ActivityLabel(verb, rest, emphasis = 0.85f)
                                 }
                                 val text = ReasoningText.joined(phase.parts.map { it.text })
-                                if (text.isNotEmpty()) T(text, IosFont.subheadline, Theme.Text.secondary)
+                                if (text.isNotEmpty()) ReasoningBody(text, Theme.Text.secondary)
                             }
                         } else {
                             Column {

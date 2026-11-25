@@ -314,10 +314,13 @@ fun ChatView(
     // still fits under the hold, the pin is the last user message's own top
     // edge; otherwise the end. A reader who has moved the page since the
     // send has picked a place; from then on a follow keeps the end.
+    fun pinIndex(): Int {
+        val toBubble = holdTail && pinToBubble && holdHeight > 0 && model.messages.any { it.role == MessageRole.User }
+        return if (toBubble) tailIndex else bottomIndex
+    }
     fun pin(animated: Boolean = false) {
         scope.launch {
-            val toBubble = holdTail && pinToBubble && holdHeight > 0 && model.messages.any { it.role == MessageRole.User }
-            val index = if (toBubble) tailIndex else bottomIndex
+            val index = pinIndex()
             if (animated) listState.animateScrollToItem(index) else listState.scrollToItem(index)
         }
     }
@@ -463,10 +466,8 @@ fun ChatView(
         }
     }
 
-    OnChange(model.streamTick) { _, _ ->
-        // Never under a finger: a pin mid-drag fights the reader.
-        if (follow && !dragging) pin()
-    }
+    // Never under a finger: a pin mid-drag fights the reader.
+    PinOnTick(model.streamTick, listState, { follow && !dragging }, ::pinIndex)
 
     // Re-runs the landing once the page has a loaded conversation.
     val landingKey = "${app.landOnAnswerThreadId == model.threadId}-${model.loaded}-${messages.isEmpty()}"
@@ -1100,5 +1101,23 @@ private class WorkspaceUriHandler(
         } else {
             runCatching { system.openUri(uri) }
         }
+    }
+}
+
+/**
+ * Keeps [state] on [index] in the same frame that [tick] changes. Through an
+ * effect and a launched scrollToItem the list first measured the longer
+ * streamed text from the old offset, so the newest line went under the
+ * composer for a frame and then snapped back: with a fast stream (DeepSeek's
+ * thinking) the last line looked stuck and the page shook (Discord:
+ * tangcuyu). requestScrollToItem is applied by the very next measure.
+ */
+@Composable
+internal fun PinOnTick(tick: Int, state: LazyListState, enabled: () -> Boolean, index: () -> Int) {
+    val seen = remember { intArrayOf(tick) }
+    SideEffect {
+        if (seen[0] == tick) return@SideEffect
+        seen[0] = tick
+        if (enabled()) state.requestScrollToItem(index())
     }
 }
