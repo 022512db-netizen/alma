@@ -88,6 +88,9 @@ func Register(r *router.Registry, cfg Config) *Hubs {
 	}
 	h := &Hubs{Memory: ch("memory"), Skills: ch("skills"), MCP: ch("mcp-resources"), owned: true}
 	h.Debug = &Debug{Upstream: func() string { return "ws://" + cfg.Addr() + "/ws/debug-sse" }, WaitReady: cfg.WaitReady}
+	if os.Getenv("ALMA_NODE_GEN_LAZY_DEBUGSSE") != "1" {
+		h.Debug.Idle = cfg.Idle
+	}
 	h.Debug.ch = &wshub.Channel{
 		Name:          "debug-sse",
 		Admit:         cfg.Admit,
@@ -145,6 +148,13 @@ func (h *Hubs) MCPEvent(typ string, data any) {
 type Debug struct {
 	Upstream  func() string
 	WaitReady func(ctx context.Context) error
+	// Idle (G19/G23): no Node child yet. A client is taken at once, as
+	// Node's endpoint takes it: an idle Node has no line to send, and the
+	// upstream is dialed once the child is up (WaitReady is passive, so
+	// the panel never starts Node). Kill switch
+	// ALMA_NODE_GEN_LAZY_DEBUGSSE=1: the client waits for the upstream,
+	// up to upstreamWait, as before.
+	Idle func() bool
 
 	ch     *wshub.Channel
 	ctx    context.Context // the server's, set by Run
@@ -173,6 +183,9 @@ func (d *Debug) open(c *wshub.Client) error {
 	}
 	ready := d.ready
 	d.mu.Unlock()
+	if d.Idle != nil && d.Idle() {
+		return nil
+	}
 	// Like the other channels, the client is in once the upstream is, so a
 	// line Node sends after the open reaches it.
 	t := time.NewTimer(upstreamWait)

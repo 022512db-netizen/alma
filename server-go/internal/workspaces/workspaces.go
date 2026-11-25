@@ -532,13 +532,17 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	if len(conds) > 0 {
 		where = " WHERE " + strings.Join(conds, " AND ")
 	}
-	list, err := queryAll(ctx, db, where+` ORDER BY "created_at" DESC`)
-	if err != nil {
-		return err
-	}
+	// The default row is made before the list is read: Node's startup
+	// initializeDefaultWorkspace has made it by the time its route lists,
+	// and a lazy Node never ran that, so a fresh database's first list
+	// would leave the default out (G23).
 	def, err := s.defaultWorkspace(ctx, db)
 	if err != nil || def == nil {
 		return errDefer
+	}
+	list, err := queryAll(ctx, db, where+` ORDER BY "created_at" DESC`)
+	if err != nil {
+		return err
 	}
 	out := make([]any, 0, len(list))
 	for _, ws := range list {

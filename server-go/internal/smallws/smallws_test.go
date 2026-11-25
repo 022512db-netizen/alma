@@ -192,3 +192,70 @@ func TestDebugUpstreamWhileClients(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// TestDebugIdleTakesClient: while Node is idle a client is in at once and
+// no upstream is dialed; once the child is up the upstream connects and
+// Node's lines reach the client. With the kill switch the open waits.
+func TestDebugIdleTakesClient(t *testing.T) {
+	for _, kill := range []bool{false, true} {
+		name := "idle"
+		if kill {
+			name = "kill switch"
+		}
+		t.Run(name, func(t *testing.T) {
+			if kill {
+				t.Setenv("ALMA_NODE_GEN_LAZY_DEBUGSSE", "1")
+			}
+			f := newFakeNode(t)
+			var idle atomic.Bool
+			idle.Store(true)
+			up := make(chan struct{})
+			h := Register(router.New(""), Config{
+				Addr: func() string { return strings.TrimPrefix(f.srv.URL, "http://") },
+				WaitReady: func(ctx context.Context) error {
+					select {
+					case <-up:
+						return nil
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				},
+				Idle: idle.Load,
+			})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			h.Run(ctx)
+			path := "/ws/debug-sse"
+			srv := httptest.NewServer(h.Debug.ch)
+			t.Cleanup(srv.Close)
+			dctx, dcancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer dcancel()
+			c, _, err := websocket.Dial(dctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+			if kill {
+				if err == nil {
+					c.CloseNow()
+					t.Fatal("kill switch: the open did not wait for the upstream")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("idle open: %v", err)
+			}
+			t.Cleanup(func() { c.CloseNow() })
+			time.Sleep(100 * time.Millisecond)
+			if n := f.opens[path].Load(); n != 0 {
+				t.Fatalf("upstream dialed while idle: %d", n)
+			}
+			idle.Store(false)
+			close(up)
+			waitN(t, "open upstreams", f.open[path], 1)
+			f.send(t, path, `{"line":"l1","source":"api"}`)
+			rctx, rcancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer rcancel()
+			_, b, err := c.Read(rctx)
+			if err != nil || string(b) != `{"line":"l1","source":"api"}` {
+				t.Fatalf("after the wake: %q %v", b, err)
+			}
+		})
+	}
+}
