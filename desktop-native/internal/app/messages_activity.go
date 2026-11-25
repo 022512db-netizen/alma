@@ -844,11 +844,11 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 							verb, rest := msgPhaseLabelHeld(m, ph, false, secsFor(ph), a.msgHeld)
 							ui.Column(c.Key(i)).Gap(3.25).Children(func() {
 								a.msgLabel(c, p, verb, rest, p.Foreground.Alpha(.85), false)
-								a.msgPhaseBody(c, p, m, key, st, ph, i)
+								a.msgPhaseBody(c, p, m, key, st, ph, i, false)
 							})
 							continue
 						}
-						a.msgPhaseTimeline(c, p, m, key, st, ph, i)
+						a.msgPhaseTimeline(c, p, m, key, st, ph, i, live && i == last)
 					}
 				})
 				return
@@ -862,7 +862,7 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 					verb, rest := msgPhaseLabelHeld(m, ph, false, secsFor(ph), a.msgHeld)
 					a.msgLabel(c, p, verb, rest, p.Foreground.Alpha(.85), false)
 				}
-				a.msgPhaseBody(c, p, m, key, st, ph, openIdx)
+				a.msgPhaseBody(c, p, m, key, st, ph, openIdx, live && openIdx == last)
 			})
 		})
 		a.w5ActOrb(c, p, m, key, live, liveActive) // w5_activity.go: the gap row
@@ -889,7 +889,7 @@ func (a *App) msgLabel(c *ui.Context, p *theme.Palette, verb, rest string, fg ui
 // column of the rail's gap, kept unbuilt as one while the phase is
 // settled and far from the window (msg_toolcull.go), so a turn of 155
 // calls scrolled past costs a few elements, not one per call.
-func (a *App) msgPhaseTimeline(c *ui.Context, p *theme.Palette, m *api.Message, segKey string, st *msgSegState, ph *msgPhase, phaseIdx int) {
+func (a *App) msgPhaseTimeline(c *ui.Context, p *theme.Palette, m *api.Message, segKey string, st *msgSegState, ph *msgPhase, phaseIdx int, live bool) {
 	tools, settled := 0, true
 	for _, i := range ph.items {
 		pt := &m.Message.Parts[i]
@@ -900,18 +900,23 @@ func (a *App) msgPhaseTimeline(c *ui.Context, p *theme.Palette, m *api.Message, 
 		settled = settled && (pt.State == "output-available" || pt.State == "output-error") && a.msgApprovalFor(pt.ToolCallID) == nil
 	}
 	if ph.kind == "thinking" || tools == 0 {
-		a.msgPhaseBody(c, p, m, segKey, st, ph, phaseIdx)
+		a.msgPhaseBody(c, p, m, segKey, st, ph, phaseIdx, live)
 		return
 	}
 	w := ui.Column(c.Key(fmt.Sprint("ph", phaseIdx))).Gap(6.5)
 	if a.msgRowCulled(c, w, fmt.Sprintf("%s-ph-%d", segKey, phaseIdx), settled) {
 		return
 	}
-	w.Children(func() { a.msgPhaseBody(c, p, m, segKey, st, ph, phaseIdx) })
+	w.Children(func() { a.msgPhaseBody(c, p, m, segKey, st, ph, phaseIdx, live) })
 }
 
 // msgPhaseBody is renderPhaseBody: the thinking text, or a row per tool.
-func (a *App) msgPhaseBody(c *ui.Context, p *theme.Palette, m *api.Message, segKey string, st *msgSegState, ph *msgPhase, phaseIdx int) {
+// live is the phase the turn is on now: thinking still coming in streams
+// as the reply does (markdown.Stream), so that half-written syntax ("\n-"
+// read as a heading's underline, "*" as a list item, "**" shown bare)
+// doesn't redraw the block at another height on every delta, which made
+// it shake (Discord: tangcuyu).
+func (a *App) msgPhaseBody(c *ui.Context, p *theme.Palette, m *api.Message, segKey string, st *msgSegState, ph *msgPhase, phaseIdx int, live bool) {
 	s := a.msgMarkdown(p)
 	if ph.kind == "thinking" {
 		var parts []string
@@ -931,7 +936,14 @@ func (a *App) msgPhaseBody(c *ui.Context, p *theme.Palette, m *api.Message, segK
 		if a.msgRowCulled(c, body, fmt.Sprintf("%s-think-%d", segKey, phaseIdx), done) { // msg_toolcull.go
 			return
 		}
-		body.Children(func() { markdown.View(c, a.mzThinkText(m, phaseIdx, strings.Join(parts, "\n\n")), &s.think) }) // mz_src.go
+		body.Children(func() {
+			src := a.mzThinkText(m, phaseIdx, strings.Join(parts, "\n\n")) // mz_src.go
+			if live && !done {
+				markdown.Stream(c, src, &s.think)
+			} else {
+				markdown.View(c, src, &s.think)
+			}
+		})
 		return
 	}
 	for _, i := range ph.items {
