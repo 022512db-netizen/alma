@@ -734,7 +734,14 @@ func (r *clueRow) sourceHash(text string) string {
 	return sha256Hex(jsonx.Marshal([]any{text, r.createdAt, r.zoneRaw()}))
 }
 
-func readClueRow(ctx context.Context, db *sql.DB, id string) (*clueRow, error) {
+// clueQuerier is a *sql.DB or the *sql.Tx of the chip repair.
+type clueQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func readClueRow(ctx context.Context, db clueQuerier, id string) (*clueRow, error) {
 	var r clueRow
 	var msg string
 	var meta sql.NullString
@@ -922,6 +929,96 @@ func IndexMessageTimeClues(ctx context.Context, db *sql.DB, small SmallTextFunc,
 	return TimeClueResult{}, ErrTimeCluesNode
 }
 
+// indexOffline is indexMessageTimeCluesOffline (the grammar, at once) on
+// the repair's transaction.
+func indexOffline(ctx context.Context, tx clueQuerier, messageID string) error {
+	row, err := readClueRow(ctx, tx, messageID)
+	if err != nil || row == nil {
+		return err
+	}
+	if yes, ok := row.isUserParticipation(); !ok {
+		return ErrTimeCluesNode
+	} else if !yes {
+		return nil
+	}
+	var incognito int64
+	switch err := tx.QueryRowContext(ctx, `SELECT is_incognito FROM chat_threads WHERE id = ?`, row.threadID).Scan(&incognito); {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return ErrTimeCluesNode
+	}
+	if incognito != 0 {
+		return nil
+	}
+	text, ok := uiMessageText(row.message)
+	if !ok {
+		return ErrTimeCluesNode
+	}
+	zoneName, err := clueZone(row.zoneRaw())
+	if err != nil {
+		return err
+	}
+	anchor, err := clueAnchor(row.createdAt)
+	if err != nil {
+		return err
+	}
+	clues, _, err := extractTimeClues(text, anchor, true, zoneName)
+	if err != nil {
+		return err
+	}
+	return writeMessageCluesTx(ctx, tx, row, clues, "grammar", row.sourceHash(text))
+}
+
+// repairChipClues is timeClues.ts repairChipClues: every message whose clues
+// quote a chip is read again through the grammar, once, in one transaction
+// that ends with the receipt. false: nothing was written (a message Go
+// cannot read offline, or a database error), Node repairs on its first read.
+func repairChipClues(ctx context.Context, db *sql.DB) bool {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false
+	}
+	defer tx.Rollback()
+	var one int
+	switch err := tx.QueryRowContext(ctx, `SELECT 1 FROM time_clue_repairs WHERE name='chips'`).Scan(&one); {
+	case err == nil:
+		return true // repaired meanwhile (Node, or another read)
+	case !errors.Is(err, sql.ErrNoRows):
+		return false
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT message_id FROM message_time_clues WHERE clue LIKE '%](alma://%'`)
+	if err != nil {
+		return false
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return false
+		}
+		ids = append(ids, id)
+	}
+	if rows.Close() != nil || rows.Err() != nil {
+		return false
+	}
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM message_time_clues WHERE message_id=?`, id); err != nil {
+			return false
+		}
+		if err := indexOffline(ctx, tx, id); err != nil {
+			return false
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM time_clue_seen WHERE clue_id NOT IN (SELECT id FROM message_time_clues)`); err != nil {
+		return false
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO time_clue_repairs(name) VALUES('chips')`); err != nil {
+		return false
+	}
+	return tx.Commit() == nil
+}
+
 func clueCount(ctx context.Context, db *sql.DB, id string) (int, error) {
 	var n int
 	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) AS count FROM message_time_clues WHERE message_id=?`, id).Scan(&n); err != nil {
@@ -938,6 +1035,15 @@ func writeMessageClues(ctx context.Context, db *sql.DB, row *clueRow, clues []*t
 		return err
 	}
 	defer tx.Rollback()
+	if err := writeMessageCluesTx(ctx, tx, row, clues, parser, hash); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// writeMessageCluesTx is writeMessageClues's transaction body (a savepoint
+// in Node when the chip repair's transaction holds it).
+func writeMessageCluesTx(ctx context.Context, tx clueQuerier, row *clueRow, clues []*timeClue, parser, hash string) error {
 	ids := make([]string, len(clues))
 	keep := map[string]bool{}
 	for i, c := range clues {
@@ -974,8 +1080,6 @@ func writeMessageClues(ctx context.Context, db *sql.DB, row *clueRow, clues []*t
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO time_clue_index_state(message_id,source_hash,parser) VALUES(?,?,?)`, row.id, hash, parser); err != nil {
-		return err
-	}
-	return tx.Commit()
+	_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO time_clue_index_state(message_id,source_hash,parser) VALUES(?,?,?)`, row.id, hash, parser)
+	return err
 }

@@ -12,11 +12,12 @@ package refs
 // defer to Node: a time zone outside the IANA areas (Intl also takes
 // offsets and case variants), dates outside 1970-2037 (LMT and far-future
 // rules, where ICU and the zoneinfo files may differ), a schedule that is
-// not a plain ISO date-time, a malformed jobs.json entry or clue row, and
-// the one-time chip repair that readTimeClues runs before its first read.
+// not a plain ISO date-time, a malformed jobs.json entry or clue row, and a
+// chip repair (run before the first read) over a message Go cannot read.
 
 import (
 	"database/sql"
+	"errors"
 	"math"
 	"net/http"
 	"os"
@@ -311,10 +312,15 @@ func clueObject(raw string) (*jsonx.Object, bool) {
 // readClues is readTimeClues.
 func (s *Service) readClues(r *http.Request, db *sql.DB, rng *dateRange, threadID string, offset int64) (*jsonx.Object, bool) {
 	ctx := r.Context()
-	// repairChipClues re-reads old rows through the offline grammar once;
-	// until its receipt is there, Node does the first read.
+	// repairChipClues re-reads old rows through the offline grammar once,
+	// before the first read (Go's where it can; else Node's first read).
 	var one int
-	if err := db.QueryRowContext(ctx, `SELECT 1 FROM time_clue_repairs WHERE name='chips'`).Scan(&one); err != nil {
+	switch err := db.QueryRowContext(ctx, `SELECT 1 FROM time_clue_repairs WHERE name='chips'`).Scan(&one); {
+	case errors.Is(err, sql.ErrNoRows):
+		if !repairChipClues(ctx, db) {
+			return nil, false
+		}
+	case err != nil:
 		return nil, false
 	}
 	day := todayOr(s.now(), rng)

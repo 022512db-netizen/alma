@@ -198,11 +198,119 @@ func TestTimeCluesDefers(t *testing.T) {
 	if code, got, err := do("GET", p, ""); err != nil || code != 200 || !strings.Contains(got, `"scheduled":[]`) {
 		t.Fatalf("no jobs.json: %d %s %v", code, got, err)
 	}
+	// Before the chips repair: no chip rows, so Go repairs (the receipt).
 	if _, err := s.DB().Exec(`DELETE FROM time_clue_repairs`); err != nil {
 		t.Fatal(err)
 	}
+	if code, _, err := do("GET", p, ""); err != nil || code != 200 {
+		t.Fatalf("before the chips repair: %d %v", code, err)
+	}
+	var n int
+	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM time_clue_repairs WHERE name='chips'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("receipt: %d %v", n, err)
+	}
+	// A chip row on a message Go cannot read (this table has no message
+	// column) leaves the repair, and the read, to Node.
+	for _, q := range []string{
+		`DELETE FROM time_clue_repairs`,
+		`INSERT INTO message_time_clues VALUES ('c4','m1','t1','2031-07-03','{"expression":"[Jul 3](alma://date/2031-07-03)"}',NULL,0)`,
+	} {
+		if _, err := s.DB().Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, _, err := do("GET", p, ""); !errors.Is(err, httpx.ErrDefer) {
-		t.Fatalf("before the chips repair: %v", err)
+		t.Fatalf("chip row Go cannot read: %v", err)
+	}
+	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM time_clue_repairs`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("receipt written: %d %v", n, err)
+	}
+	if err := s.DB().QueryRow(`SELECT COUNT(*) FROM message_time_clues WHERE id='c4'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("chip row lost: %d %v", n, err)
+	}
+}
+
+// TestRepairChipClues: a message whose clues quote a chip is read again
+// through the grammar; receipts go with the clues that went, and the
+// repair's receipt is written once.
+func TestRepairChipClues(t *testing.T) {
+	_, _, db := testService(t)
+	for _, q := range []string{
+		`CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT NOT NULL, is_incognito INTEGER NOT NULL DEFAULT 0, metadata TEXT)`,
+		`CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, slot_id TEXT, created_at TEXT NOT NULL, message TEXT NOT NULL, metadata TEXT, parent_tool_call_id TEXT)`,
+		`CREATE TABLE message_time_clues (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, thread_id TEXT NOT NULL, date TEXT, clue TEXT NOT NULL, end_date TEXT, ignored INTEGER NOT NULL DEFAULT 0)`,
+		`CREATE TABLE time_clue_seen (day TEXT NOT NULL, clue_id TEXT NOT NULL, PRIMARY KEY(day, clue_id))`,
+		`CREATE TABLE time_clue_index_state (message_id TEXT PRIMARY KEY, source_hash TEXT NOT NULL, parser TEXT NOT NULL)`,
+		`CREATE TABLE time_clue_repairs (name TEXT PRIMARY KEY)`,
+		`INSERT INTO chat_threads VALUES ('t1','Plan',0,NULL),('t2','Secret',1,NULL)`,
+		`INSERT INTO chat_messages VALUES
+			('m1','t1',NULL,'2031-07-02T04:00:00.000Z','{"id":"m1","role":"user","parts":[{"type":"text","text":"出差 2031-07-03 至 2031-07-05"}]}','{"sentAtTimeZone":"Asia/Shanghai"}',NULL),
+			('m2','t2',NULL,'2031-07-02T04:00:00.000Z','{"id":"m2","role":"user","parts":[{"type":"text","text":"后天"}]}',NULL,NULL),
+			('m3','t1',NULL,'2031-07-02T04:00:00.000Z','{"id":"m3","role":"user","parts":[{"type":"text","text":"后天"}]}',NULL,NULL)`,
+		`INSERT INTO message_time_clues VALUES
+			('old1','m1','t1','2031-07-03','{"expression":"[Jul 3](alma://date/2031-07-03)"}',NULL,0),
+			('old2','m1','t1','2031-07-03','{"expression":"Jul 3"}',NULL,0),
+			('old3','m2','t2','2031-07-04','{"expression":"[x](alma://date/2031-07-04)"}',NULL,0),
+			('keep','m3','t1','2031-07-04','{"expression":"后天"}',NULL,0)`,
+		`INSERT INTO time_clue_seen VALUES ('2031-07-02','old1'),('2031-07-02','keep')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := t.Context()
+	if !repairChipClues(ctx, db) {
+		t.Fatal("repair deferred")
+	}
+	rows, err := db.Query(`SELECT message_id, clue FROM message_time_clues ORDER BY message_id, date, clue`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for rows.Next() {
+		var m, c string
+		if err := rows.Scan(&m, &c); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, m+" "+c)
+	}
+	rows.Close()
+	want := []string{
+		`m1 {"expression":"2031-07-03 至 2031-07-05","date":"2031-07-03","endDate":"2031-07-05","time":null,"offset":3,"quote":"出差 2031-07-03 至 2031-07-05"}`,
+		`m3 {"expression":"后天"}`, // no chip: untouched
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("clues:\n%s", strings.Join(got, "\n"))
+	}
+	var seen, receipts, states int
+	db.QueryRow(`SELECT COUNT(*) FROM time_clue_seen WHERE clue_id='keep'`).Scan(&seen)
+	db.QueryRow(`SELECT COUNT(*) FROM time_clue_repairs WHERE name='chips'`).Scan(&receipts)
+	db.QueryRow(`SELECT COUNT(*) FROM time_clue_index_state WHERE message_id='m1' AND parser='grammar'`).Scan(&states)
+	if n := 0; db.QueryRow(`SELECT COUNT(*) FROM time_clue_seen`).Scan(&n) != nil || n != 1 || seen != 1 || receipts != 1 || states != 1 {
+		t.Fatalf("seen %d (keep %d), receipts %d, states %d", n, seen, receipts, states)
+	}
+	// Done once: a second run sees the receipt.
+	if !repairChipClues(ctx, db) {
+		t.Fatal("second run")
+	}
+	// An anchor that is not an ISO instant is Node's: nothing is written.
+	for _, q := range []string{
+		`DELETE FROM time_clue_repairs`,
+		`UPDATE chat_messages SET created_at='2031-07-02 04:00:00' WHERE id='m3'`,
+		`UPDATE message_time_clues SET clue='{"expression":"[d](alma://date/2031-07-04)"}' WHERE id='keep'`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if repairChipClues(ctx, db) {
+		t.Fatal("non-ISO anchor: want Node")
+	}
+	db.QueryRow(`SELECT COUNT(*) FROM time_clue_repairs`).Scan(&receipts)
+	var kept int
+	db.QueryRow(`SELECT COUNT(*) FROM message_time_clues WHERE id='keep'`).Scan(&kept)
+	if receipts != 0 || kept != 1 {
+		t.Fatalf("rolled back: receipts %d, keep %d", receipts, kept)
 	}
 }
 
@@ -230,10 +338,11 @@ func TestTodayCluePrompt(t *testing.T) {
 			t.Errorf("%q %v: want Node", c.zone, c.at)
 		}
 	}
+	// Before the chips repair, Go repairs (no chip rows here).
 	if _, err := s.DB().Exec(`DELETE FROM time_clue_repairs`); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := s.TodayCluePrompt(r, "UTC", now); ok {
-		t.Fatal("before the chips repair: want Node")
+	if got2, ok := s.TodayCluePrompt(r, "UTC", now); !ok || got2 != want {
+		t.Fatalf("before the chips repair: %v %q", ok, got2)
 	}
 }
