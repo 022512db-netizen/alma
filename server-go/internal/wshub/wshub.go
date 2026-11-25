@@ -19,6 +19,7 @@ import (
 	"log"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -154,6 +155,9 @@ type Channel struct {
 	connected chan struct{}    // closed while the upstream is connected
 	up        bool
 	upConn    *websocket.Conn
+	// everUp: the upstream has connected once; handoverDown: AwaitHandover
+	// gave up once.
+	everUp, handoverDown atomic.Bool
 }
 
 func (ch *Channel) init() {
@@ -221,6 +225,30 @@ func (ch *Channel) Clients() int {
 	ch.mu.Lock()
 	defer ch.mu.Unlock()
 	return len(ch.clients)
+}
+
+// handoverWait bounds AwaitHandover: an upstream that does not connect in
+// that time is down, and the caller goes on as it would without clients.
+const handoverWait = 30 * time.Second
+
+// AwaitHandover is for a caller about to reach a just-woken Node (G19: the
+// proxy, a bridge call). A client this channel took while Node was idle
+// (Idle) gets Node's broadcasts only through the upstream, and Node adds
+// the upstream to its broadcast set when it connects: a request Node
+// handled before that would broadcast to none of those clients. It waits
+// until the upstream has connected once. No upstream, no client, or the
+// upstream up once: no wait; an upstream that did not connect in
+// handoverWait is not waited for again.
+func (ch *Channel) AwaitHandover(ctx context.Context) {
+	if ch == nil || ch.Upstream == nil || ch.everUp.Load() || ch.handoverDown.Load() || ch.Clients() == 0 {
+		return
+	}
+	wctx, cancel := context.WithTimeout(ctx, handoverWait)
+	defer cancel()
+	if err := ch.WaitUpstream(wctx); err != nil && ctx.Err() == nil {
+		ch.handoverDown.Store(true)
+		log.Printf("[wshub] %s: handover: the upstream did not connect in %s: %v", ch.Name, handoverWait, err)
+	}
 }
 
 // WaitUpstream blocks until the upstream is connected (or ctx ends).
@@ -385,6 +413,7 @@ func (ch *Channel) RunUpstream(ctx context.Context) {
 		}
 		backoff = 100 * time.Millisecond
 		conn.SetReadLimit(-1)
+		ch.everUp.Store(true)
 		if ch.OnUpstreamUp != nil {
 			ch.OnUpstreamUp()
 		}

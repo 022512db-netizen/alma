@@ -167,8 +167,10 @@ func lifecycleF6Check(t *testing.T, from int, typ string) {
 		return
 	}
 	needle := "refs effect pushed by Go: " + typ
+	// G7 part 6: with the lazy child idle, Go's own hub served it.
+	idle := "refs effect served by Go's hub (Node idle): " + typ
 	if lifecycleF6InGo() {
-		eventually(t, 10*time.Second, needle, func() bool { return b27Count(t, from, needle) >= 1 })
+		eventually(t, 10*time.Second, needle, func() bool { return b27Count(t, from, needle)+b27Count(t, from, idle) >= 1 })
 	} else if k := b27Count(t, from, "refs effect pushed by Go"); k != 0 {
 		t.Errorf("%d pushed refs effect line(s) with F6 off", k)
 	}

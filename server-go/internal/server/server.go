@@ -437,7 +437,7 @@ func New(cfg Config) *Server {
 	s.nodeScript = cfg.Child.Script
 	cfg.Child.Lazy = lazyOn() // G19: Node starts on demand
 	s.Child = nodechild.New(cfg.Child)
-	s.Proxy = proxy.New(s.Child.Addr, s.waitReady)
+	s.Proxy = proxy.New(s.Child.Addr, s.nodeWait)
 	s.Bridge = nodebridge.New(s.nodeAddr, s.Secret)
 	// G1: Go reads the enabled-plugin set itself (disk + database); with
 	// no enabled plugin that may register a provider, the plugin provider
@@ -1745,6 +1745,41 @@ func (s *Server) runStartupSteps(ctx context.Context) {
 // waitReady waits for the Node child and the database.
 func (s *Server) waitReady(ctx context.Context) error {
 	return s.Child.WaitReady(ctx)
+}
+
+// nodeWait is waitReady for a request about to reach Node (the proxy, a
+// bridge call), then awaitHandovers.
+func (s *Server) nodeWait(ctx context.Context) error {
+	if err := s.waitReady(ctx); err != nil {
+		return err
+	}
+	s.awaitHandovers(ctx)
+	return nil
+}
+
+// awaitHandovers (G19 + G7 part 6): after a lazy wake, a WebSocket client
+// Go took while Node was idle (/ws/threads in Go's local hub, /ws/memory,
+// /ws/skills, /ws/mcp-resources, /ws/settings and /ws/providers when they
+// have a Node upstream) gets Node's broadcasts only once the channel's
+// upstream has connected; a request reaching Node first waits for those
+// (wshub.Channel.AwaitHandover), or what Node broadcasts for it
+// (thread_created, message_added, …) reaches none of them.
+func (s *Server) awaitHandovers(ctx context.Context) {
+	if !s.lazy() {
+		return
+	}
+	if s.Threads != nil {
+		s.Threads.AwaitHandover(ctx)
+	}
+	if s.SmallWS.Owned() {
+		s.SmallWS.Memory.AwaitHandover(ctx)
+		s.SmallWS.Skills.AwaitHandover(ctx)
+		s.SmallWS.MCP.AwaitHandover(ctx)
+	}
+	s.SettingsW.AwaitHandover(ctx)
+	if s.Providers != nil {
+		s.Providers.Channel.AwaitHandover(ctx)
+	}
 }
 
 // Run starts the child and the WebSocket upstreams; it returns when ctx

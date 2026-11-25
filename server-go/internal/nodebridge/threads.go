@@ -90,6 +90,13 @@ func (c *Client) rtPush(ctx context.Context, body *jsonx.Object) (*jsonx.Object,
 	if c.RTPush == nil || !RTPushInGo() {
 		return nil, false, nil
 	}
+	if c.idle() && c.Addr != nil {
+		// G19: the call starts Node either way. Addr waits for it and,
+		// while WebSocket clients Go took alone are connected, for the
+		// threads bridge too: the call then goes on the socket, in order
+		// with Go's other frames, as it would with Node up.
+		_ = c.Addr()
+	}
 	o, err := c.RTPush(ctx, body)
 	if errors.Is(err, ErrNotPushed) {
 		return nil, false, nil

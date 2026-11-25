@@ -3,6 +3,7 @@ package nodebridge
 import (
 	"context"
 	"errors"
+	"log"
 	"os"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -27,6 +28,9 @@ func (c *Client) RefsEffect(ctx context.Context, invalidate *string, typ string,
 		// opening that socket starts Node).
 		if typ != "" && c.IdleSync != nil {
 			c.IdleSync(typ, data)
+			// Node's "[GoBridge] refs effect pushed by Go: <type>", for the
+			// same effect Go's hub served (lifecycleF6Check).
+			log.Printf("[GoHub] refs effect served by Go's hub (Node idle): %s", typ)
 		}
 		return nil
 	}

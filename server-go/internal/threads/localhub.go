@@ -22,8 +22,10 @@ package threads
 //     Node is idle: no plugin is enabled (G19's boot), the personal agent,
 //     team, cron and channel bots are not running (each starts Node), and
 //     the turn-end fan-out follows a turn, which still starts Node.
-//   - a frame Node ignores (not generate_response / steer_generation /
-//     stop_generation, or not JSON): nothing.
+//   - a frame Node ignores (JSON whose type is not generate_response /
+//     steer_generation / stop_generation): nothing. One Node's handler
+//     throws on (not JSON, null, a stop with no data) is answered by Node
+//     (its error reply to the sender): Node is asked for, as for a send.
 //   - stop_generation with no generation: Node's reset path (G6a's
 //     serveIdleStop, without the fence: there is no Node to hold the
 //     thread); with expectedCronGeneration, nothing (no cron generation).
@@ -40,6 +42,7 @@ package threads
 // needs Node.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log"
@@ -200,15 +203,15 @@ func (s *Service) onLocalMessage(st *clientState, id string, msg []byte) bool {
 		return true
 	}
 	var f localFrame
-	if json.Unmarshal(msg, &f) != nil || f.Type != "generate_response" && f.Type != "steer_generation" && f.Type != "stop_generation" {
+	// A frame Node's handler throws on (not JSON, null, a data that is
+	// not an object, a stop with no data: JSON.parse or the destructuring
+	// throws) gets Node's error reply, to its sender: Node answers it.
+	throws := json.Unmarshal(msg, &f) != nil || string(bytes.TrimSpace(msg)) == "null"
+	if !throws && f.Type != "generate_response" && f.Type != "steer_generation" && f.Type != "stop_generation" {
 		st.amu.Unlock()
 		return true // Node's handler does nothing with it
 	}
-	if f.Type == "stop_generation" && s.local() {
-		if f.Data == nil {
-			st.amu.Unlock()
-			return true // destructuring undefined throws; caught, nothing sent
-		}
+	if !throws && f.Type == "stop_generation" && f.Data != nil && s.local() {
 		if jsonx.Truthy(f.Data.ExpectedCronGeneration) {
 			st.amu.Unlock()
 			return true // matchesCronGenerationStop(expected, undefined): no generation to stop
@@ -223,10 +226,14 @@ func (s *Service) onLocalMessage(st *clientState, id string, msg []byte) bool {
 			return true
 		}
 	}
+	why := f.Type
+	if throws {
+		why = "error reply"
+	}
 	st.attaching = true
 	st.aq = append(st.aq, msg)
 	st.amu.Unlock()
-	go s.attach(st, id, f.Type)
+	go s.attach(st, id, why)
 	return true
 }
 
@@ -295,4 +302,17 @@ func (s *Service) resetStop(ctx context.Context, threadID string) bool {
 	}
 	log.Printf("[genctl] thread %s: stop with no generation served in Go (reset broadcast)", threadID)
 	return true
+}
+
+// AwaitHandover is wshub.Channel.AwaitHandover for /ws/threads, for a
+// caller about to reach a woken Node (the proxy, a bridge call): while
+// clients Go's hub opened alone wait for the bridge, whatever Node
+// broadcasts for that request would reach Node's sockets before the bridge
+// is one of them, and those clients would never get it (thread_created,
+// message_added, reference_snippet_created, …). No local hub: no wait.
+func (s *Service) AwaitHandover(ctx context.Context) {
+	if s == nil || s.LocalHub == nil {
+		return
+	}
+	s.Channel.AwaitHandover(ctx)
 }

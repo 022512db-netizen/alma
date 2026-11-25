@@ -66,6 +66,13 @@ func (s *Server) nodeAddr() string {
 		_ = s.Child.WaitReady(ctx)
 		cancel()
 	}
+	if s.lazy() {
+		// What Node broadcasts for this call reaches the WebSocket clients
+		// Go took while Node was idle only once their upstreams are up.
+		ctx, cancel := context.WithTimeout(context.Background(), nodeReadyTimeout)
+		s.awaitHandovers(ctx)
+		cancel()
+	}
 	return s.Child.Addr()
 }
 

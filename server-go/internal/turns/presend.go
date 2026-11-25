@@ -131,6 +131,8 @@ func (t *turn) presendInGo(raw json.RawMessage) error {
 	if err != nil {
 		return errPresendNode
 	}
+	// The same line as ServeCompactDecide's (C7's count of Go decisions).
+	log.Printf("[compactdecide] turn-start compaction decided in Go: %v", d.ShouldCompact)
 	threadID := p.ThreadID
 	var plan *uiPlanRun
 	if d.ShouldCompact {
