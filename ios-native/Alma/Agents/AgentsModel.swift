@@ -48,8 +48,35 @@ final class AgentsModel {
     /// installed or started from here. nil from an older Alma.
     private(set) var herdrSetup: HerdrSetup?
     private(set) var snapshot = HerdrSnapshot.empty
-    /// The socket is open and has said hello.
+    /// The socket is open and has said hello — or was, less than
+    /// `dropGrace` ago and is redialling. The Mac's own relay link drops now
+    /// and then, the relay closes the phone's sockets with it, and the whole
+    /// round trip back takes a few seconds; the page used to say
+    /// "Reconnecting…" and lock its composer for each one.
     private(set) var connected = false
+    static let dropGrace: Duration = .seconds(5)
+    private var dropTimer: Task<Void, Never>?
+    /// The backoff wait between dials; `redialNow()` cuts it short.
+    private var backoff: Task<Void, Never>?
+
+    /// The tunnel is back or moved: dial now instead of after the backoff.
+    func redialNow() { backoff?.cancel() }
+
+    private func linkUp() {
+        dropTimer?.cancel()
+        dropTimer = nil
+        connected = true
+    }
+
+    private func linkDown() {
+        guard connected, dropTimer == nil else { return }
+        dropTimer = Task { [weak self] in
+            try? await Task.sleep(for: Self.dropGrace)
+            guard let self, !Task.isCancelled else { return }
+            self.dropTimer = nil
+            self.connected = false
+        }
+    }
     /// Workspaces whose agents don't buzz the phone; nil when the Mac's
     /// Alma can't mute.
     private(set) var muted: Set<String>?
@@ -179,6 +206,8 @@ final class AgentsModel {
     func stop() {
         loop?.cancel()
         loop = nil
+        dropTimer?.cancel()
+        dropTimer = nil
         prLoop?.cancel()
         prLoop = nil
         let s = socket
@@ -240,7 +269,7 @@ final class AgentsModel {
                     guard case .text(let text) = m, let json = JSONValue.parse(text) else { continue }
                     delay = 1
                     heard = true
-                    connected = true
+                    linkUp()
                     if !apply(json) {
                         // Out of step: a new socket starts with a whole snapshot.
                         await s.close()
@@ -252,6 +281,7 @@ final class AgentsModel {
             }
             guard !Task.isCancelled else { return }
             if heard {
+                linkDown()
                 redialNow = true
                 try? await Task.sleep(for: .milliseconds(200))
                 continue
@@ -261,8 +291,11 @@ final class AgentsModel {
                 try? await Task.sleep(for: .milliseconds(300))
                 continue
             }
-            connected = false
-            try? await Task.sleep(for: .seconds(delay))
+            linkDown()
+            let wait = Task { _ = try? await Task.sleep(for: .seconds(delay)) }
+            backoff = wait
+            await wait.value
+            backoff = nil
             delay = min(delay * 2, 8)
         }
     }

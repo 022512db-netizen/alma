@@ -47,6 +47,7 @@ final class AppModel {
             if route == .direct, lastRoute == .relay { movedToLocal = .now }
             lastRoute = route
             for fn in redialers.values { fn() }
+            agents?.redialNow()
         }
     }
     /// Live sockets that redial the moment the tunnel comes back or moves
@@ -210,6 +211,9 @@ final class AppModel {
     static let resumeDropWindow: Duration = .seconds(10)
     /// How long an expected drop gets to come back before it is reported.
     static let expectedDropHold: Duration = .seconds(6)
+    /// Any other drop: the Mac reconnecting to the relay, a phone network
+    /// hiccup. Long enough for one to come back.
+    static let dropHold: Duration = .seconds(5)
     /// When the threads socket last dropped, for the "back after" log line.
     @ObservationIgnored private var linkDownAt: ContinuousClock.Instant?
     @ObservationIgnored private var bootstrapRetry: Task<Void, Never>?
@@ -1066,7 +1070,11 @@ final class AppModel {
                 } else if let r = resumedAt, ContinuousClock.now - r < Self.resumeDropWindow {
                     holdBanner("just back in the foreground", for: Self.expectedDropHold)
                 } else {
-                    status = .offline(String(localized: "Reconnecting…"))
+                    // The Mac's own link to the relay drops now and then and
+                    // is back in about 2.5 s, and the relay closes every phone
+                    // socket when it does; the full redial takes a few seconds
+                    // more. Each one used to flash "Connection lost".
+                    holdBanner("link dropped", for: Self.dropHold)
                 }
             }
         case "generating_snapshot":

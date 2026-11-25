@@ -127,7 +127,21 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
 
     suspend fun models(): List<ModelInfo> = check(backend.get("/api/models")).json?.get("data")?.array.orEmpty().mapNotNull { ModelInfo.from(it) }
 
-    suspend fun threads(): List<ChatThread> = check(backend.get("/api/threads")).json?.array.orEmpty().mapNotNull { ChatThread.from(it) }
+    /** The whole list is megabytes on a long history, and it is read again
+     *  on every reconnect and return to the app: through the relay on a
+     *  phone network that was seconds of "Reconnecting". The last list is
+     *  kept with its ETag, and a list that hasn't changed comes back as an
+     *  empty 304. */
+    suspend fun threads(): List<ChatThread> {
+        val held = threadList
+        val r = backend.request("GET", "/api/threads", held?.let { mapOf("If-None-Match" to it.first) } ?: emptyMap())
+        if (r.status == 304 && held != null) return held.second
+        val threads = check(r).json?.array.orEmpty().mapNotNull { ChatThread.from(it) }
+        val etag = r.headers.entries.firstOrNull { it.key.equals("etag", true) }?.value
+        threadList = etag?.let { it to threads }
+        return threads
+    }
+    @Volatile private var threadList: Pair<String, List<ChatThread>>? = null
 
     /** The GTD sidebar's thread labels, in their order. */
     suspend fun threadLabels(): List<me.yetone.alma.chat.ThreadLabel> =

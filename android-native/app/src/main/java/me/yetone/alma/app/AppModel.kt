@@ -65,6 +65,9 @@ class AppModel {
         const val RESUME_DROP_WINDOW_MS = 10_000L
         /** How long an expected drop gets to come back before it is reported. */
         const val EXPECTED_DROP_HOLD_MS = 6_000L
+        /** Any other drop: the Mac reconnecting to the relay, a phone
+         *  network hiccup. Long enough for one to come back. */
+        const val DROP_HOLD_MS = 5_000L
     }
 
     /** Main-thread scope: every state write happens here, like @MainActor. */
@@ -98,6 +101,8 @@ class AppModel {
         if (r == null) return
         if (r == TunnelRoute.Direct && lastRoute == TunnelRoute.Relay) movedToLocal = Instant.now()
         lastRoute = r
+        // The tunnel is back or moved: herdr dials now, not after its backoff.
+        agents?.redialNow()
     }
 
     /** When the tunnel last moved from the relay onto the local network. */
@@ -1000,7 +1005,11 @@ class AppModel {
                     } else if (resumed != null && now - resumed < RESUME_DROP_WINDOW_MS) {
                         holdBanner("just back in the foreground", EXPECTED_DROP_HOLD_MS)
                     } else {
-                        status = ConnectionStatus.Offline("Reconnecting…")
+                        // The Mac's own link to the relay drops now and then and
+                        // is back in about 2.5 s, and the relay closes every phone
+                        // socket when it does; the full redial takes a few seconds
+                        // more. Each one used to flash "Connection lost".
+                        holdBanner("link dropped", DROP_HOLD_MS)
                     }
                 }
             }

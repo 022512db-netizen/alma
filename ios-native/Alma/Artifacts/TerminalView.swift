@@ -587,8 +587,11 @@ private struct TerminalHost: UIViewRepresentable {
                     self.socket = nil
                     if Task.isCancelled || self.ended { return }
                     attempt += 1
-                    state.note = String(localized: "Reconnecting…")
-                    try? await Task.sleep(for: .seconds(min(8, Double(attempt))))
+                    // The relay drops the phone's sockets each time the Mac's
+                    // own link to it blips, and they are back in seconds: the
+                    // first quick redials go unannounced.
+                    if attempt > 2 { state.note = String(localized: "Reconnecting…") }
+                    try? await Task.sleep(for: attempt == 1 ? .milliseconds(300) : .seconds(min(8, Double(attempt))))
                 }
             }
         }

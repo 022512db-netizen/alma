@@ -2,6 +2,7 @@
 // the /ws/threads socket (see ThreadSocket).
 
 import Foundation
+import os
 
 struct AppSettings: Sendable, Equatable {
     var defaultModel: String?
@@ -114,10 +115,21 @@ final class AlmaAPI: Sendable {
         return (r.json?["data"]?.array ?? []).compactMap(ModelInfo.init)
     }
 
+    /// The whole list is megabytes on a long history, and it is read again
+    /// on every reconnect and return to the app: through the relay on a
+    /// phone network that was seconds of "Reconnecting". The last list is
+    /// kept with its ETag, and a list that hasn't changed comes back as an
+    /// empty 304.
     func threads() async throws -> [ChatThread] {
-        let r = try check(await backend.get("/api/threads"))
-        return (r.json?.array ?? []).compactMap(ChatThread.init)
+        let held = threadList.withLock { $0 }
+        let r = try await backend.request("GET", "/api/threads", headers: held.map { ["If-None-Match": $0.etag] } ?? [:], body: nil)
+        if r.status == 304, let held { return held.threads }
+        let threads = (try check(r).json?.array ?? []).compactMap(ChatThread.init)
+        let etag = r.headers.first { $0.key.caseInsensitiveCompare("etag") == .orderedSame }?.value
+        threadList.withLock { $0 = etag.map { (etag: $0, threads: threads) } }
+        return threads
     }
+    private let threadList = OSAllocatedUnfairLock<(etag: String, threads: [ChatThread])?>(initialState: nil)
 
     /// Worktrees are included so threads in them can be folded into their
     /// root project (the desktop sidebar does the same).

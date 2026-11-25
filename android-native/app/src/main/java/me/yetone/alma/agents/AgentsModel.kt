@@ -154,8 +154,33 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         AgentNotifications.remove(snapshot.panes.map { it.id }.toSet() - now)
     }
     var snapshot by mutableStateOf(HerdrSnapshot.empty); private set
-    /** The socket is open and has said hello. */
+    /** The socket is open and has said hello — or was, less than
+     *  [DROP_GRACE_MS] ago and is redialling. The Mac's own relay link drops
+     *  now and then, the relay closes the phone's sockets with it, and the
+     *  whole round trip back takes a few seconds; the page used to say
+     *  "Reconnecting…" and lock its composer for each one. */
     var connected by mutableStateOf(false); private set
+    private var dropTimer: Job? = null
+    /** The backoff wait between dials; [redialNow] cuts it short. */
+    @Volatile private var backoff: Job? = null
+
+    /** The tunnel is back or moved: dial now instead of after the backoff. */
+    fun redialNow() { backoff?.cancel() }
+
+    private fun linkUp() {
+        dropTimer?.cancel()
+        dropTimer = null
+        connected = true
+    }
+
+    private fun linkDown() {
+        if (!connected || dropTimer != null) return
+        dropTimer = scope.launch {
+            delay(DROP_GRACE_MS)
+            dropTimer = null
+            connected = false
+        }
+    }
 
     val anyBlocked: Boolean get() = snapshot.anyBlocked
 
@@ -273,6 +298,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     fun stop() {
         loop?.cancel()
         loop = null
+        dropTimer?.cancel()
+        dropTimer = null
         prLoop?.cancel()
         prLoop = null
         val s = socket
@@ -337,7 +364,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
                         val json = JsonValue.parse(text) ?: continue
                         wait = 1.0
                         heard = true
-                        connected = true
+                        linkUp()
                         if (!apply(json)) {
                             // Out of step: a new socket starts with a whole snapshot.
                             s.close()
@@ -353,6 +380,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             }
             if (!coroutineContext.isActive) return
             if (heard) {
+                linkDown()
                 redialNow = true
                 delay(200)
                 continue
@@ -362,8 +390,11 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
                 delay(300)
                 continue
             }
-            connected = false
-            delay((wait * 1000).toLong())
+            linkDown()
+            val pause = scope.launch { delay((wait * 1000).toLong()) }
+            backoff = pause
+            pause.join()
+            backoff = null
             wait = minOf(wait * 2, 8.0)
         }
     }
@@ -802,6 +833,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     }
 
     companion object {
+        /** How long a dropped socket may redial before the page says so. */
+        const val DROP_GRACE_MS = 5_000L
         fun fixCIPrompt(pr: HerdrPR): String =
             "The CI checks are failing on PR #${pr.number}. Find the failed run with `gh pr checks ${pr.number}` and read its log with `gh run view <run-id> --log-failed`, fix what broke, then commit and push to this branch."
 

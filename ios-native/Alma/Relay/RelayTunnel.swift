@@ -131,7 +131,9 @@ actor RelayTunnel {
     static let stallProbeAfter: Duration = .seconds(10)
     static let probeTimeout: Duration = .seconds(8)
     /// Waits between attempts to open the tunnel (see `connect`).
-    static let dialRetryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(3)]
+    /// Densest at first: a Mac whose relay link dropped is back in about
+    /// 2.5 s, and a phone that waited 1 + 2 s found it only at 3 s.
+    static let dialRetryDelays: [Duration] = [.milliseconds(500), .milliseconds(700), .seconds(1), .seconds(1), .seconds(2), .seconds(3)]
     static let relayHandshakeTimeout: Duration = .seconds(20)
     /// A relay handshake still pending after this gets a second connection
     /// alongside it, and the first to finish wins. On cellular (worse

@@ -406,7 +406,7 @@ private struct ReconnectingNote: View {
                 let since = downSince ?? .now
                 downSince = since
                 // A restart the phone asked for is announced at once.
-                let wait = app.desktopRestarting != nil ? 0 : 2 - Date().timeIntervalSince(since)
+                let wait = app.desktopRestarting != nil ? 0 : 3 - Date().timeIntervalSince(since)
                 if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
                 if !Task.isCancelled { shown = true }
             } else {

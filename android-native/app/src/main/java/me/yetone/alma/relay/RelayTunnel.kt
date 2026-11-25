@@ -219,7 +219,9 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         fun headTimeout(bodyBytes: Int): Long = HEAD_TIMEOUT + (bodyBytes / SLOW_UPLINK_BYTES_PER_SECOND) * 1000L
         const val STALL_PROBE_AFTER = 10_000L
         const val PROBE_TIMEOUT = 8_000L
-        val DIAL_RETRY_DELAYS = longArrayOf(1_000, 2_000, 3_000)
+        /** Densest at first: a Mac whose relay link dropped is back in
+         *  about 2.5 s, and a phone that waited 1 + 2 s found it only at 3 s. */
+        val DIAL_RETRY_DELAYS = longArrayOf(500, 700, 1_000, 1_000, 2_000, 3_000)
         const val RELAY_HANDSHAKE_TIMEOUT = 20_000L
         /** A relay handshake still pending after this gets a second
          *  connection alongside it, and the first to finish wins. On cellular

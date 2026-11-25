@@ -629,8 +629,11 @@ private class TerminalCoordinator(private val scope: CoroutineScope) {
                 socket = null
                 if (!isActive || ended) return@launch
                 attempt += 1
-                state.note = "Reconnecting…"
-                delay(min(8, attempt) * 1000L)
+                // The relay drops the phone's sockets each time the Mac's
+                // own link to it blips, and they are back in seconds: the
+                // first quick redials go unannounced.
+                if (attempt > 2) state.note = "Reconnecting…"
+                delay(if (attempt == 1) 300L else min(8, attempt) * 1000L)
             }
         }
     }

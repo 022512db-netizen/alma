@@ -171,7 +171,7 @@ private fun ReconnectingNote(app: AppModel, place: TopChrome.Placement?) {
             val since = downSince ?: System.currentTimeMillis()
             downSince = since
             // A restart the phone asked for is announced at once.
-            val wait = if (app.desktopRestarting != null) 0 else 2000 - (System.currentTimeMillis() - since)
+            val wait = if (app.desktopRestarting != null) 0 else 3000 - (System.currentTimeMillis() - since)
             if (wait > 0) delay(wait)
             shown = true
         } else {
