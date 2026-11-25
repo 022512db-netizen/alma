@@ -169,6 +169,10 @@ actor ThreadSocket {
         var optimisticId: String?
         var retryOfMessageId: String?
         var replaceMessageId: String?
+        /// Reply again to the user message the thread ends on (desktop's
+        /// "retry from the conversation end"): no message is replaced, and a
+        /// turn still running there is superseded instead of doubled.
+        var regenerate = false
         var reasoningEffort: String?
         /// Fold the message into the running turn (mid-turn steering) instead
         /// of starting one. The Mac falls back to a normal turn if the thread
@@ -192,6 +196,7 @@ actor ThreadSocket {
         }
         data["retryOfMessageId"] = r.retryOfMessageId.map(JSONValue.string) ?? .null
         data["replaceMessageId"] = r.replaceMessageId.map(JSONValue.string) ?? .null
+        if r.regenerate { data["regenerate"] = true }
         if let e = r.reasoningEffort { data["reasoningEffort"] = .string(e) }
         var meta: [String: JSONValue] = ["sentAtTimeZone": .string(TimeZone.current.identifier)]
         if let o = r.optimisticId, r.replaceMessageId == nil { meta["optimisticId"] = .string(o) }

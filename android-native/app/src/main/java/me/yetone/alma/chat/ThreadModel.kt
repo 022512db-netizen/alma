@@ -780,7 +780,26 @@ class ThreadModel private constructor(
             return
         }
         if (draftId != null && thread == null) { ensureCreated(); return }
-        messages.lastOrNull { it.role == MessageRole.Assistant && !it.isOptimistic }?.let { retry(it.id) }
+        val last = messages.lastOrNull { !it.isOptimistic && (it.role == MessageRole.User || it.role == MessageRole.Assistant) }
+        // A turn that failed before writing its reply leaves the thread on
+        // the user's message. Retrying "the last assistant" then retried the
+        // reply before it: the computer cut the history back to that older
+        // turn (DeepSeek refused it, "reasoning_text … must be passed back"),
+        // and a success would have replaced that reply and taken the user's
+        // message off the path. Reply to the user's message instead.
+        when (last?.role) {
+            MessageRole.User -> regenerateFromEnd()
+            MessageRole.Assistant -> last?.let { retry(it.id) }
+            else -> {}
+        }
+    }
+
+    /** A new reply to the user message the thread ends on. */
+    suspend fun regenerateFromEnd() {
+        val socket = liveSocket ?: return
+        isGenerating = true
+        lastError = null
+        runCatching { socket.generate(ThreadSocket.GenerateRequest(threadId, thread?.model ?: app.selectedModel, null, regenerate = true)) }
     }
 
     // Versions

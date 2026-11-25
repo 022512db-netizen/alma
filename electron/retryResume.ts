@@ -116,6 +116,23 @@ export function retryPromptAfterFailedAttempt(
 }
 
 /**
+ * Whether a retry names the user message the thread ends on.
+ *
+ * A turn that fails before writing its reply leaves the active path on the
+ * user's message, and older clients' Retry named that message (desktop) or
+ * the reply before it. Taken as a retry, a user target cut the question out
+ * of the prompt and put the new reply in its slot. It is a regenerate from
+ * the end: the question stays and is answered again.
+ */
+export function retryNamesTrailingUserMessage(
+    target: { id: string; message?: { role?: string } | null } | null | undefined,
+    activePath: readonly string[]
+): boolean {
+    if (!target || target.message?.role !== 'user') return false;
+    return activePath.length > 0 && activePath[activePath.length - 1] === target.id;
+}
+
+/**
  * Which row a "regenerate from the end of the conversation" should replace.
  *
  * That request names no message (the thread ends on the user's turn), so it

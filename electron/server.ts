@@ -366,7 +366,7 @@ import { getEffectiveToolModel, getMemoryToolModel, getSkillToolModel } from './
 import { effectiveContextWindow, isContextWindowError, parseRejectedTokens, recordAcceptance, recordRejection, recordReportedContextWindow } from './contextLimits';
 import { buildEffectiveMessages, planCompactionMarks } from './compaction-view';
 import { memoryAnchorsFromMessages } from './memory-chronology';
-import { regenerateRetryTarget, retryPromptAfterFailedAttempt, sliceBeforeRetriedMessage } from './retryResume';
+import { regenerateRetryTarget, retryNamesTrailingUserMessage, retryPromptAfterFailedAttempt, sliceBeforeRetriedMessage } from './retryResume';
 import { OVERFLOW_DIR, OVERFLOW_ENABLED, spillOverflow } from './tools/overflowStore'; // go-bridge(turns) B7: OVERFLOW_ENABLED
 import { cleanToolResult, getToolResultSafetyMode } from './tools/toolResultCleaner'; // go-bridge(turns) B7
 import {
@@ -20495,9 +20495,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 const {
                     threadId,
                     userMessage,
-                    retryOfMessageId,
                     replaceMessageId,
-                    regenerate,
                     tools,
                     reasoningEffort,
                     fastMode,
@@ -20509,6 +20507,22 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     fromQuickChat,
                     hummingbirdContext,
                 } = payload.data;
+                let { retryOfMessageId, regenerate } = payload.data;
+                // A Retry naming the user message the thread ends on (its turn
+                // failed before replying) answers that message again; as a retry
+                // it would cut the question out and put the reply in its place.
+                if (typeof retryOfMessageId === 'string' && retryOfMessageId && !userMessage && !replaceMessageId) {
+                    const target = databaseService.getMessageById(retryOfMessageId);
+                    if (target && target.threadId === threadId && target.message?.role === 'user') {
+                        const meta = (databaseService.getThreadById(threadId)?.metadata || {}) as { activePath?: unknown };
+                        const activePath = Array.isArray(meta.activePath) ? (meta.activePath as string[]) : [];
+                        if (retryNamesTrailingUserMessage(target, activePath)) {
+                            console.log(`[WS] Retry of trailing user message ${retryOfMessageId} → regenerate from the end`);
+                            retryOfMessageId = null;
+                            regenerate = true;
+                        }
+                    }
+                }
                 // A reply's target arrives from any client (desktop, iOS over the
                 // relay): store only a well-formed, bounded replyTo.
                 const userMessageMetadata = withNormalizedVoice(

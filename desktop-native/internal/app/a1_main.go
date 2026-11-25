@@ -498,9 +498,8 @@ func (a *App) a1GenErrorBanner(c *ui.Context, p *theme.Palette, ts *threadState)
 		// provider's settings, where the key is fixed.
 		if !a.generating[ts.id] && ts.data != nil && len(ts.data.Messages) > 0 {
 			if a.a1ErrAction(c, p, "retry", i18n.T("chat.retryTurn", "Retry")) {
-				last := &ts.data.Messages[len(ts.data.Messages)-1] // as its row's Regenerate
 				ts.lastError, ts.lastErrKey = "", ""
-				a.regenerate(ts.id, last.ID)
+				a.retryFailedTurn(ts)
 			}
 		}
 		if prov := ts.lastErrKey; prov != "" {

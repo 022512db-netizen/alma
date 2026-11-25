@@ -165,7 +165,22 @@ func (a *App) ux33Retry(ts *threadState) {
 	if ts.data == nil || len(ts.data.Messages) == 0 {
 		return
 	}
-	last := &ts.data.Messages[len(ts.data.Messages)-1]
 	ts.lastError, ts.lastErrKey = "", ""
+	a.retryFailedTurn(ts)
+}
+
+// retryFailedTurn runs the failed turn again. A turn that failed before
+// writing its reply leaves the thread on the user's message: that message is
+// answered again (regenerate from the end). Naming it as the retried message
+// cut it out of the history and put the reply in its place.
+func (a *App) retryFailedTurn(ts *threadState) {
+	if ts.data == nil || len(ts.data.Messages) == 0 {
+		return
+	}
+	last := &ts.data.Messages[len(ts.data.Messages)-1]
+	if last.Role() == "user" {
+		a.msgRegenerateEnd(ts.id)
+		return
+	}
 	a.regenerate(ts.id, last.ID)
 }

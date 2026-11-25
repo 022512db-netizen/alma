@@ -162,6 +162,10 @@ class ThreadSocket(private val backend: Backend) {
         val replyTo: me.yetone.alma.chat.ReplyTo? = null,
         /** The voice message's uploaded audio (`userMessageMetadata.voice`). */
         val voice: me.yetone.alma.chat.VoiceNote? = null,
+        /** Reply again to the user message the thread ends on (desktop's
+         *  "retry from the conversation end"): nothing is replaced, and a turn
+         *  still running there is superseded instead of doubled. */
+        val regenerate: Boolean = false,
     )
 
     suspend fun generate(r: GenerateRequest) {
@@ -178,6 +182,7 @@ class ThreadSocket(private val backend: Backend) {
         } else JsonValue.Null
         data["retryOfMessageId"] = r.retryOfMessageId?.let { JsonValue.Str(it) } ?: JsonValue.Null
         data["replaceMessageId"] = r.replaceMessageId?.let { JsonValue.Str(it) } ?: JsonValue.Null
+        if (r.regenerate) data["regenerate"] = JsonValue.Bool(true)
         r.reasoningEffort?.let { data["reasoningEffort"] = JsonValue.Str(it) }
         val meta = linkedMapOf<String, JsonValue>("sentAtTimeZone" to JsonValue.Str(TimeZone.getDefault().id))
         if (r.optimisticId != null && r.replaceMessageId == null) meta["optimisticId"] = JsonValue.Str(r.optimisticId)

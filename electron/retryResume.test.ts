@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UIMessage } from 'ai';
-import { messagesToFoldInOnRetry, regenerateRetryTarget, retryPromptAfterFailedAttempt, sliceBeforeRetriedMessage } from './retryResume';
+import { messagesToFoldInOnRetry, regenerateRetryTarget, retryNamesTrailingUserMessage, retryPromptAfterFailedAttempt, sliceBeforeRetriedMessage } from './retryResume';
 
 const msg = (id: string, role: UIMessage['role'], parts: UIMessage['parts'] = [{ type: 'text', text: id }]): UIMessage => ({ id, role, parts }) as UIMessage;
 
@@ -139,5 +139,17 @@ describe('retryPromptAfterFailedAttempt', () => {
         );
         expect(out.rebased).toBe(true);
         expect(out.messages[1]).toBe(sliced);
+    });
+});
+
+describe('retryNamesTrailingUserMessage', () => {
+    it('is a regenerate when the retry names the user message the path ends on', () => {
+        expect(retryNamesTrailingUserMessage({ id: 'u2', message: { role: 'user' } }, ['u1', 'a1', 'u2'])).toBe(true);
+    });
+    it('stays a retry for an assistant row or an answered user message', () => {
+        expect(retryNamesTrailingUserMessage({ id: 'a1', message: { role: 'assistant' } }, ['u1', 'a1'])).toBe(false);
+        expect(retryNamesTrailingUserMessage({ id: 'u1', message: { role: 'user' } }, ['u1', 'a1'])).toBe(false);
+        expect(retryNamesTrailingUserMessage(undefined, ['u1'])).toBe(false);
+        expect(retryNamesTrailingUserMessage({ id: 'u1', message: { role: 'user' } }, [])).toBe(false);
     });
 });

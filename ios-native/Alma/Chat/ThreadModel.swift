@@ -833,7 +833,26 @@ final class ThreadModel {
             return
         }
         if draftId != nil, thread == nil { _ = await ensureCreated(); return }
-        if let last = messages.last(where: { $0.role == .assistant && !$0.isOptimistic }) { await retry(assistantMessageId: last.id) }
+        let settled = messages.filter { !$0.isOptimistic && ($0.role == .user || $0.role == .assistant) }
+        // A turn that failed before writing its reply leaves the thread on
+        // the user's message. Retrying "the last assistant" then retried the
+        // reply before it: the Mac cut the history back to that older turn
+        // (DeepSeek refused it, "reasoning_text … must be passed back"), and
+        // a success would have replaced that reply and taken the user's
+        // message off the path. Reply to the user's message instead.
+        if settled.last?.role == .user {
+            await regenerateFromEnd()
+        } else if let last = settled.last {
+            await retry(assistantMessageId: last.id)
+        }
+    }
+
+    /// A new reply to the user message the thread ends on.
+    func regenerateFromEnd() async {
+        guard let socket = self.socket else { return }
+        isGenerating = true
+        lastError = nil
+        try? await socket.generate(.init(threadId: threadId, model: thread?.model ?? app.selectedModel, text: nil, regenerate: true))
     }
 
     // MARK: Versions
