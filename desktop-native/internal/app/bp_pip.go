@@ -8,7 +8,10 @@ package app
 // item switcher fade in on hover only.
 
 import (
+	"bytes"
 	"encoding/base64"
+	"image"
+	_ "image/png" // CapturePage's frames
 	"time"
 
 	"github.com/egoist/mygo"
@@ -212,7 +215,9 @@ func (a *App) bpPipPoll(seq int) {
 			png, err := v.CapturePage()
 			var img ui.ImageSource
 			if err == nil && len(png) > 0 {
-				img, _ = ui.DecodeImage(png)
+				if m, _, derr := image.Decode(bytes.NewReader(png)); derr == nil && !bpPipBlankFrame(m) {
+					img = ui.NewBitmap(m)
+				}
 			}
 			done(img, nil)
 		}()
@@ -314,6 +319,51 @@ func (a *App) bpPipMerge(st *api.BpPipState) (dirty bool) {
 // Lifesign); Electron's screencast sends nothing until the page paints, and
 // the panel keeps "Waiting for the page…" (or the last frame) meanwhile.
 func bpPipCapturable(t *bpTab) bool { return t != nil && t.view != nil && t.painted }
+
+// bpPipBlankFrame reports whether a captured frame is one flat colour: a
+// page that has committed but not painted yet, or a view WebKit is not
+// rendering, snapshots solid white, and as the panel's first frame that
+// was a blank white window over the desktop (Discord: Lifesign). Such a
+// frame is no frame: the panel keeps the last one, or "Waiting for the
+// page…". A page with anything on it differs within its first rows, so
+// only a blank one is read to the end.
+func bpPipBlankFrame(m image.Image) bool {
+	b := m.Bounds()
+	if b.Empty() {
+		return true
+	}
+	switch p := m.(type) {
+	case *image.NRGBA:
+		return bpPipFlatPix(p.Pix, p.Stride, b.Dx(), b.Dy())
+	case *image.RGBA:
+		return bpPipFlatPix(p.Pix, p.Stride, b.Dx(), b.Dy())
+	}
+	r0, g0, b0, a0 := m.At(b.Min.X, b.Min.Y).RGBA()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if r, g, bb, a := m.At(x, y).RGBA(); r != r0 || g != g0 || bb != b0 || a != a0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// bpPipFlatPix is bpPipBlankFrame over 4-byte pixels.
+func bpPipFlatPix(pix []byte, stride, w, h int) bool {
+	if len(pix) < 4 {
+		return true
+	}
+	for y := 0; y < h; y++ {
+		row := pix[y*stride : y*stride+w*4]
+		for i := 0; i < len(row); i += 4 {
+			if row[i] != pix[0] || row[i+1] != pix[1] || row[i+2] != pix[2] || row[i+3] != pix[3] {
+				return false
+			}
+		}
+	}
+	return true
+}
 
 // bpPipView draws the panel.
 func (a *App) bpPipView(c *ui.Context) {
