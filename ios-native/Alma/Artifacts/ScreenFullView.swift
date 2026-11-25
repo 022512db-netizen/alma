@@ -537,6 +537,11 @@ struct ScreenFullView: View {
 
     // MARK: - Top bar
 
+    /// Every button here wears still glass (`interactive: false`) and gives
+    /// its own press. Interactive glass tracks the finger by itself, beside
+    /// the button: on an iPhone a thumb's tap pressed the glass and never
+    /// reached the button, so Control would not open full screen, upright or
+    /// sideways, while the Screen tab's (no glass) always did (Discord: jym).
     private var topBar: some View {
         HStack(spacing: 8) {
             Button(action: close) {
@@ -545,9 +550,9 @@ struct ScreenFullView: View {
                     .frame(width: 30, height: 30)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .foregroundStyle(Theme.Text.primary)
-            .floatingChrome(Circle())
+            .floatingChrome(Circle(), interactive: false)
             .accessibilityLabel("Close")
 
             Spacer(minLength: 0)
@@ -596,7 +601,7 @@ struct ScreenFullView: View {
                     .layoutPriority(1)
             } else if live.displays.count > 1 {
                 ScreenDisplayMenu(live: live, side: 30)
-                    .floatingChrome(Circle())
+                    .floatingChrome(Circle(), interactive: false)
             }
 
             if horizontal != .regular, !laptop {
@@ -606,9 +611,9 @@ struct ScreenFullView: View {
                         .frame(width: 30, height: 30)
                         .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .foregroundStyle(Theme.Text.primary)
-            .floatingChrome(Circle())
+            .floatingChrome(Circle(), interactive: false)
             .accessibilityLabel(landscape ? "Turn upright" : "Turn sideways")
             }
 
@@ -617,7 +622,7 @@ struct ScreenFullView: View {
             }
 
             ScreenMicButton(live: live, prominent: true)
-                .floatingChrome(Circle())
+                .floatingChrome(Circle(), interactive: false)
 
             Button {
                 Haptics.selection()
@@ -632,9 +637,9 @@ struct ScreenFullView: View {
                     .frame(width: 30, height: 30)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .foregroundStyle(Theme.Text.primary)
-            .floatingChrome(Circle())
+            .floatingChrome(Circle(), interactive: false)
             .disabled(!live.bound && !laptop)
             .accessibilityLabel(showsKeys || laptop ? "Hide keys" : "Show keys")
             // Long press: the laptop layout by hand (an iPad, a Duo held flat).
@@ -662,7 +667,7 @@ struct ScreenFullView: View {
         } else if live.bound, live.dictation.state != .idle {
             // Keys hidden (landscape): the words float over the picture.
             DictationPill(dictation: live.dictation, onSend: { live.type($0) }, prominent: true)
-                .floatingChrome(Capsule())
+                .floatingChrome(Capsule(), interactive: false)
                 .padding(.horizontal, Theme.Spacing.gutter)
                 .padding(.bottom, 8)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))

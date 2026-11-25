@@ -150,7 +150,7 @@ struct ScreenMouseModeButton: View {
                 .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(.plain)
-        .floatingChrome(Circle(), when: floating)
+        .floatingChrome(Circle(), interactive: false, when: floating)
         // Long press: the gestures of the mode in use, any time.
         .contextMenu {
             Button {

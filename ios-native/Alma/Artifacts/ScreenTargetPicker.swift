@@ -44,7 +44,7 @@ struct ScreenTargetButton: View {
             .animation(Motion.snappy, value: label)
         }
         .buttonStyle(.pressable)
-        .floatingChrome(Capsule(), when: floating)
+        .floatingChrome(Capsule(), interactive: false, when: floating)
         .accessibilityLabel("Control")
         .accessibilityValue(label)
         .accessibilityHint("Choose the whole desktop or one window")

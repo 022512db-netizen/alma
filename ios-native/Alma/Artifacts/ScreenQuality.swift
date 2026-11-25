@@ -97,7 +97,7 @@ struct ScreenQualityMenu: View {
         }
         .menuOrder(.fixed)
         .buttonStyle(.plain)
-        .floatingChrome(Circle(), when: floating)
+        .floatingChrome(Circle(), interactive: false, when: floating)
         .accessibilityLabel("Quality")
         .accessibilityValue(Text(live.quality.title))
     }

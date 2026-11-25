@@ -380,7 +380,7 @@ struct ScreenUnlockCard: View {
             .tint(Theme.accent)
         }
         .padding(16)
-        .floatingChrome(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .floatingChrome(RoundedRectangle(cornerRadius: 18, style: .continuous), interactive: false)
         .frame(maxWidth: 440)
         .padding(.horizontal, Theme.Spacing.gutter)
         .padding(.bottom, 12)
