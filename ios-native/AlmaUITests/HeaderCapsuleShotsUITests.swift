@@ -8,6 +8,7 @@ import XCTest
 /// is its label, not the glass drawn around it.
 final class HeaderCapsuleShotsUITests: XCTestCase {
     override func setUp() { continueAfterFailure = true }
+    override func tearDown() { XCUIDevice.shared.orientation = .portrait }
 
     private var dir: String? { ProcessInfo.processInfo.environment["DESIGN_SHOTS_DIR"] }
     private var suffix: String { ProcessInfo.processInfo.environment["DESIGN_SHOTS_SUFFIX"] ?? "" }
@@ -68,5 +69,34 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
         capsule(app).tap()
         sleep(1)
         shot("herdr-menu")
+    }
+
+    /// The bar stood up along the right edge (iPhone Duo), stood in for by
+    /// a phone turned sideways: the title is alone in the top strip, and
+    /// its glass must keep its rounded top and bottom there, at the top of
+    /// the conversation and at its foot.
+    func testHerdrHeaderRail() throws {
+        try XCTSkipIf(dir == nil, "DESIGN_SHOTS_DIR not set")
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_HERDR_OPEN": "p1",
+                                 "ALMA_DEV_RAIL": "1"]
+        // The Duo's title strip clips the slot (~33pt); the simulator's
+        // doesn't, so DESIGN_BAR_CLIP stands it in (and _NOFIT shows the
+        // glass as it was, unfitted).
+        let env = ProcessInfo.processInfo.environment
+        if let clip = env["DESIGN_BAR_CLIP"], !clip.isEmpty { app.launchEnvironment["ALMA_DEV_BAR_CLIP"] = clip }
+        if env["DESIGN_BAR_CLIP_NOFIT"]?.isEmpty == false { app.launchEnvironment["ALMA_DEV_BAR_CLIP_NOFIT"] = "1" }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launch()
+        sleep(5)
+        note("rail: capsule \(capsule(app).frame) window \(app.windows.firstMatch.frame)")
+        shot("herdr-rail-rest")
+        let list = app.scrollViews.firstMatch.exists ? app.scrollViews.firstMatch : app.collectionViews.firstMatch
+        list.swipeDown(velocity: .fast); list.swipeDown(velocity: .fast)
+        sleep(2)
+        shot("herdr-rail-top")
+        list.swipeUp(velocity: .fast); list.swipeUp(velocity: .fast); list.swipeUp(velocity: .fast)
+        sleep(2)
+        shot("herdr-rail-bottom")
     }
 }
