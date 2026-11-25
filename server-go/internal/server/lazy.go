@@ -451,6 +451,9 @@ func (s *Server) lazyRoute(ctx context.Context, group string) error {
 	if started == nil || started() {
 		return nil
 	}
+	if group == cron.Group && s.cronSelfStartIdle() { // g23_cron.go
+		return nil
+	}
 	s.need("route " + group)
 	for !started() {
 		select {
