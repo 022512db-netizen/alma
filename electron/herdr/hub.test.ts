@@ -26,6 +26,37 @@ const pane = (status: string, agent: string | null = 'claude') => ({
 afterEach(() => vi.useRealTimers());
 
 describe('HerdrHub', () => {
+    it('reads again right after a refresh that a kick came during (a new tab showed up only at the next poll)', async () => {
+        vi.useFakeTimers();
+        // The first read is slow and began before the tab was opened; the
+        // kick for it lands while that read is out.
+        let calls = 0;
+        const client = {
+            socket: __filename,
+            sockets: () => [__filename],
+            snapshot: vi.fn(async () => {
+                calls++;
+                if (calls === 1) {
+                    await new Promise(r => setTimeout(r, 500));
+                    return pane('idle');
+                }
+                return { panes: [...pane('idle').panes, { pane_id: 'w1:p9', tab_id: 'w1:t9', workspace_id: 'w1', agent: null, agent_status: 'unknown' }] };
+            }),
+            subscribe: vi.fn(() => () => {}),
+        } as unknown as HerdrClient;
+        const hub = new HerdrHub(client);
+        const got: HerdrHubMessage[] = [];
+        hub.join(m => got.push(m));
+        hub.start();
+        await vi.advanceTimersByTimeAsync(100);
+        hub.kick(); // tab.create came back
+        await vi.advanceTimersByTimeAsync(600);
+        hub.stop();
+        const last = got.filter(m => m.type === 'snapshot').pop() as { snapshot: { panes: { pane_id: string }[] } } | undefined;
+        // Before: the kick was dropped, and the tab waited for the 2 s poll.
+        expect(last?.snapshot.panes.map(p => p.pane_id)).toContain('w1:p9');
+    });
+
     it('reports agents changing status, but not the first snapshot', async () => {
         vi.useFakeTimers();
         const hub = new HerdrHub(fakeClient([pane('working'), pane('working'), pane('blocked'), pane('blocked', null)]));

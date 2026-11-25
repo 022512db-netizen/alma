@@ -108,6 +108,8 @@ export class HerdrHub {
     private events = new EventStream();
     private coreEvents = new EventStream();
     private refreshing = false;
+    /** A kick came while a refresh was out: its read may predate the change, so read again after it. */
+    private kickedMidRefresh = false;
     private stopped = true;
     private setup: (() => HerdrSetupState | undefined) | null = null;
 
@@ -136,7 +138,8 @@ export class HerdrHub {
         if (this.stopped || this.debounceTimer) return;
         this.debounceTimer = setTimeout(() => {
             this.debounceTimer = null;
-            void this.refresh();
+            if (this.refreshing) this.kickedMidRefresh = true;
+            else void this.refresh();
         }, DEBOUNCE_MS);
     }
 
@@ -210,6 +213,12 @@ export class HerdrHub {
             this.schedulePoll(POLL_MS);
         } finally {
             this.refreshing = false;
+            // Without this a kick landing mid-read (tab.create's, say) was
+            // lost, and what it was for waited for the next poll.
+            if (this.kickedMidRefresh) {
+                this.kickedMidRefresh = false;
+                this.kick();
+            }
         }
     }
 
