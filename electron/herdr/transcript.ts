@@ -620,8 +620,10 @@ export class HerdrTranscript {
                             if (img) images.push(img);
                         }
                     }
-                    item.tool.result = truncate(texts.join('\n'), 6000) || undefined;
+                    item.tool.result = truncate(piResultText(item.tool.name, texts.join('\n'), m.details), 6000) || undefined;
                     item.tool.result_images = images.length ? images : undefined;
+                    const input = piResultInput(item.tool.name, item.tool.input, m.details);
+                    if (input) item.tool.input = trimInput(input);
                     item.tool.is_error = m.isError || undefined;
                     item.tool.done = true;
                     break;
@@ -1533,6 +1535,8 @@ interface PiMessage {
     exitCode?: number;
     cancelled?: boolean;
     display?: boolean;
+    /** omp: what the tool did, past its text (an edit's old and new text, the todo list). */
+    details?: Record<string, unknown>;
 }
 
 interface AgyStep {
@@ -1896,10 +1900,18 @@ export function piTool(name: string, args: Record<string, unknown>): { name: str
         case 'bash':
             return { name: 'Bash', input: { command: a.command, timeout: a.timeout } };
         case 'read':
+            // omp's read also takes a URL.
+            if (typeof a.path === 'string' && /^https?:\/\//i.test(a.path)) return { name: 'WebFetch', input: { url: a.path } };
             return { name: 'Read', input: { file_path: a.path, offset: a.offset, limit: a.limit } };
         case 'write':
             return { name: 'Write', input: { file_path: a.path, content: a.content } };
         case 'edit': {
+            // omp's hashline edit: a script headed by `[path#HASH]`; the text
+            // it changed arrives with the result (piResultInput).
+            if (typeof a.input === 'string' && !a.path && !a.edits) {
+                const file = HASHLINE_HEAD.exec(a.input)?.[1];
+                return { name: 'Edit', input: { file_path: file, old_string: '', new_string: '' } };
+            }
             const edits = Array.isArray(a.edits) ? a.edits.map(edit) : [edit(a)];
             return edits.length === 1
                 ? { name: 'Edit', input: { file_path: a.path, ...edits[0] } }
@@ -1909,9 +1921,60 @@ export function piTool(name: string, args: Record<string, unknown>): { name: str
             return { name: 'Grep', input: { pattern: a.pattern, path: a.path, glob: a.glob } };
         case 'find':
             return { name: 'Glob', input: { pattern: a.pattern, path: a.path } };
+        case 'glob':
+            // omp's glob puts the pattern in `path`.
+            return { name: 'Glob', input: { pattern: a.pattern ?? a.path, path: a.pattern ? a.path : undefined } };
+        case 'todo': {
+            // omp's todo sends changes (`init` with items, `done` with a task);
+            // the list as it stands arrives with the result (piResultInput).
+            const items = Array.isArray(a.items) ? a.items.filter((x): x is string => typeof x === 'string') : [];
+            return { name: 'TodoWrite', input: { todos: items.map(content => ({ content, status: 'pending' })) } };
+        }
+        case 'web_search':
+            return { name: 'WebSearch', input: { query: a.query } };
         default:
             return { name, input: a };
     }
+}
+
+const HASHLINE_HEAD = /^\[([^\]\n]+?)#[0-9A-Za-z]+\]/;
+
+/**
+ * A tool's input completed from its result's details, which omp gives:
+ * a hashline edit's old and new text, and the todo list after the change.
+ * Null when there is nothing to add.
+ */
+export function piResultInput(name: string, input: Record<string, unknown> | undefined, details: unknown): Record<string, unknown> | null {
+    if (!details || typeof details !== 'object') return null;
+    const d = details as Record<string, unknown>;
+    if (name === 'Edit' && typeof d.oldText === 'string' && typeof d.newText === 'string' && !input?.old_string && !input?.new_string) {
+        return { ...input, file_path: (typeof d.path === 'string' && d.path) || input?.file_path, old_string: d.oldText, new_string: d.newText };
+    }
+    if (name === 'TodoWrite' && Array.isArray(d.phases)) {
+        const todos: { content: string; status: string }[] = [];
+        for (const ph of d.phases as { tasks?: unknown }[]) {
+            if (!Array.isArray(ph?.tasks)) continue;
+            for (const t of ph.tasks as { content?: unknown; status?: unknown }[]) {
+                if (typeof t?.content !== 'string') continue;
+                const status = t.status === 'completed' || t.status === 'in_progress' ? t.status : 'pending';
+                todos.push({ content: t.content, status });
+            }
+        }
+        return { ...input, todos };
+    }
+    return null;
+}
+
+/**
+ * A tool's result text as the phone shows it: omp's file read heads the
+ * text with `[path#HASH]` and numbers each line `N:`, for the model's
+ * edits; its details carry the text as the user sees it.
+ */
+export function piResultText(name: string, text: string, details: unknown): string {
+    const d = details && typeof details === 'object' ? (details as Record<string, unknown>) : null;
+    const shown = d?.displayContent as { text?: unknown } | undefined;
+    if (name === 'Read' && d?.rowPrefixes && typeof shown?.text === 'string') return shown.text;
+    return text;
 }
 
 interface CodexContent {

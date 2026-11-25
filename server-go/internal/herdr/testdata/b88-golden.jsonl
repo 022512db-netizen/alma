@@ -181,3 +181,5 @@
 {"name":"find/deepest ~/Developer/blog","out":"wd"}
 {"name":"find/deepest ~/notes","out":null}
 {"name":"find/deepest /Users/me/","out":"wh"}
+{"name":"flags/omp/1","out":{"kept":["--model","opus","--approval-mode","yolo","--auto-approve"],"resume":["--model","opus","--approval-mode","yolo","--auto-approve","--resume","/Users/me/.omp/agent/sessions/-proj/s.jsonl"]}}
+{"name":"flags/omp/2","out":{"kept":["--thinking=high","--no-lsp"],"resume":["--thinking=high","--no-lsp","--resume","/s2.jsonl"]}}

@@ -38,19 +38,21 @@ import java.util.UUID
  *  Codex keep their commands out of the session, and most open a picker
  *  on the terminal. A message that starts with a path isn't one. */
 fun HerdrPane.commandShowsOnScreen(message: String): Boolean {
-    if (agent != "pi" && agent != "codex") return false
+    if (agent != "pi" && agent != "omp" && agent != "codex") return false
     return Regex("""^/[A-Za-z][\w:.\-]*(\s|$)""").containsMatchIn(message.trimStart())
 }
 
 /** Whether the computer can quit the agent and open its session again. */
 val HerdrPane.canRestart: Boolean get() = hasChat && agent != null
 
-/** The agent's name in a sentence ("Restart Claude"). */
+/** The agent's name in a sentence ("Restart Claude"). omp's session
+ *  comes as pi's, but it's still omp. */
 val HerdrPane.agentName: String
-    get() = when (val a = sessionAgent ?: agent) {
+    get() = when (val a = if (agent == "omp") agent else sessionAgent ?: agent) {
         "claude" -> "Claude"
         "codex" -> "Codex"
         "pi" -> "pi"
+        "omp" -> "omp"
         "amp" -> "Amp"
         null -> "the agent"
         else -> capitalized(a)

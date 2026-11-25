@@ -143,15 +143,16 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// Whether the pane opens as a chat: one with a session, or a new one
     /// whose agent keeps chats. Codex names its session only with the
     /// first message, so its new tab starts with an empty chat to write in.
+    /// omp (oh-my-pi) keeps pi's session files, and the Mac reads it as pi.
     var opensInChat: Bool {
-        hasChat || agent == "claude" || agent == "codex" || agent == "pi" || agent == "agy"
+        hasChat || agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy"
     }
 
     /// Whether a message is a slash command the chat can't follow: pi,
     /// Codex and agy keep their commands out of the session, and most open a
     /// picker on the terminal. A message that starts with a path isn't one.
     func commandShowsOnScreen(_ message: String) -> Bool {
-        guard agent == "pi" || agent == "codex" || agent == "agy" else { return false }
+        guard agent == "pi" || agent == "omp" || agent == "codex" || agent == "agy" else { return false }
         let m = message.drop { $0.isWhitespace }
         return m.firstMatch(of: /^\/[A-Za-z][\w:.\-]*(\s|$)/) != nil
     }
@@ -160,12 +161,14 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// has no resume the Mac can run).
     var canRestart: Bool { hasChat && agent != nil && agent != "agy" }
 
-    /// The agent's name in a sentence ("Restart Claude").
+    /// The agent's name in a sentence ("Restart Claude"). omp's session
+    /// comes as pi's, but it's still omp.
     var agentName: String {
-        switch sessionAgent ?? agent {
+        switch agent == "omp" ? agent : sessionAgent ?? agent {
         case "claude": "Claude"
         case "codex": "Codex"
         case "pi": "pi"
+        case "omp": "omp"
         case "agy": "Antigravity"
         case "amp": "Amp"
         case let other?: other.capitalized
@@ -179,7 +182,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         guard let title else { return false }
         switch agent {
         case "claude": return title == "Claude Code"
-        case "pi": return title == "π" || title.hasPrefix("π - ")
+        case "pi", "omp": return title == "π" || title.hasPrefix("π - ")
         default: return false
         }
     }
@@ -190,7 +193,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     var topicTitle: String? {
         guard let title else { return nil }
         let t = String(title.drop { !$0.isLetter && !$0.isNumber && $0 != "π" }).trimmingCharacters(in: .whitespaces)
-        if t.isEmpty || t.range(of: #"^(?i)(claude( code)?|codex|pi|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$"#, options: .regularExpression) != nil {
+        if t.isEmpty || t.range(of: #"^(?i)(claude( code)?|codex|pi|omp|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\.*|.*\.exe( .*)?)$"#, options: .regularExpression) != nil {
             return nil
         }
         return t
@@ -714,6 +717,8 @@ enum AgentKind: String, CaseIterable, Identifiable {
     case claude
     case codex
     case pi
+    /// oh-my-pi: pi's fork, whose sessions are pi's, so it opens as a chat.
+    case omp
     /// Sourcegraph's Amp: shown as its terminal, Alma reads no transcript of it.
     case amp
     /// Antigravity's CLI: shown as its terminal, Alma reads no transcript of it.
@@ -726,6 +731,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
         case .claude: "Claude Code"
         case .codex: "Codex"
         case .pi: "pi"
+        case .omp: "omp"
         case .amp: "Amp"
         case .agy: "Antigravity"
         }
@@ -736,7 +742,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
         switch self {
         case .claude: "AgentClaude"
         case .codex: "AgentCodex"
-        case .pi: "AgentPi"
+        case .pi, .omp: "AgentPi"
         case .amp: "AgentAmp"
         case .agy: "AgentAgy"
         }

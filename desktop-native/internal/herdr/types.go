@@ -214,7 +214,7 @@ func AgentHasChat(agent string) bool {
 // PaneCanRestart is whether the computer can quit the agent and reopen it
 // (agy has no resume Alma can run).
 func PaneCanRestart(p Pane) bool {
-	return PaneHasChat(p) && p.Agent != "" && p.Agent != "agy" && p.Agent != "omp"
+	return PaneHasChat(p) && p.Agent != "" && p.Agent != "agy"
 }
 
 func capitalize(s string) string {
@@ -229,7 +229,8 @@ func capitalize(s string) string {
 // PaneAgentName is the agent's name in a sentence ("Restart Claude").
 func PaneAgentName(p Pane) string {
 	a := p.SessionAgent
-	if a == "" {
+	// omp's session goes out as pi's.
+	if a == "" || p.Agent == "omp" {
 		a = p.Agent
 	}
 	switch a {

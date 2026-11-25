@@ -41,9 +41,10 @@ func (p ChatPane) OpensAsChat() bool {
 	return p.HasChat() || (p.SessionID == "" && AgentHasChat(p.Agent))
 }
 
-// CanRestart is paneCanRestart. agy has no resume Alma can run.
+// CanRestart is paneCanRestart. agy has no resume Alma can run; omp's
+// session reopens with `omp --resume <file>`.
 func (p ChatPane) CanRestart() bool {
-	return p.HasChat() && p.Agent != "" && p.Agent != "agy" && p.Agent != "omp"
+	return p.HasChat() && p.Agent != "" && p.Agent != "agy"
 }
 
 func chatCapitalize(s string) string {
@@ -58,7 +59,8 @@ func chatCapitalize(s string) string {
 // AgentName is paneAgentName: the agent's name in a sentence.
 func (p ChatPane) AgentName() string {
 	a := p.SessionAgent
-	if a == "" {
+	// omp's session goes out as pi's.
+	if a == "" || p.Agent == "omp" {
 		a = p.Agent
 	}
 	switch a {
@@ -111,7 +113,7 @@ var (
 
 // CommandShowsOnScreen is commandShowsOnScreen.
 func (p ChatPane) CommandShowsOnScreen(message string) bool {
-	return (p.Agent == "pi" || p.Agent == "codex" || p.Agent == "agy") && reShowsOnScreen.MatchString(strings.TrimLeftFunc(message, unicode.IsSpace))
+	return (p.Agent == "pi" || p.Agent == "omp" || p.Agent == "codex" || p.Agent == "agy") && reShowsOnScreen.MatchString(strings.TrimLeftFunc(message, unicode.IsSpace))
 }
 
 // ClaudeLocalCommand is claudeLocalCommand; "" when it isn't one.

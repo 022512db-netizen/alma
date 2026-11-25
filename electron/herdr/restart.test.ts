@@ -40,11 +40,28 @@ describe('resumeArgs', () => {
         expect(resumeArgs('claude', ['--verbose'], 'id1')).toEqual(['--verbose', '--resume', 'id1']);
         expect(resumeArgs('codex', [], 'id2')).toEqual(['resume', 'id2']);
         expect(resumeArgs('pi', [], '/s.jsonl')).toEqual(['--session', '/s.jsonl']);
+        expect(resumeArgs('omp', [], '/s.jsonl')).toEqual(['--resume', '/s.jsonl']);
+    });
+});
+
+describe('omp', () => {
+    it('keeps its flags from under bun, without the session or a prompt', () => {
+        expect(
+            keptFlags('omp', ['bun', '/Users/me/.bun/bin/omp', '--model', 'opus', '--auto-approve', '--resume=abc', '--restore', '/s.jsonl', '-c', 'fix it'])
+        ).toEqual(['--model', 'opus', '--auto-approve']);
+    });
+
+    it('reopens an omp session, also when it went out as pi', async () => {
+        const { deps, calls } = fakePane({ agent: 'omp', sessionAgent: 'pi', session: '/s.jsonl', argv: ['bun', '/x/omp', '--thinking', 'high'] });
+        await restartAgent(deps, 'p1');
+        expect(calls.find(c => c.method === 'agent.start')?.params).toMatchObject({ kind: 'omp', args: ['--thinking', 'high', '--resume', '/s.jsonl'] });
     });
 });
 
 /** A pane whose agent quits after `quitAfter` key presses (Infinity: only a signal kills it). */
-function fakePane(opts: { agent?: string; session?: string; quitAfter?: number; dieOn?: NodeJS.Signals; cwd?: string } = {}) {
+function fakePane(
+    opts: { agent?: string; sessionAgent?: string; session?: string; argv?: string[]; quitAfter?: number; dieOn?: NodeJS.Signals; cwd?: string } = {}
+) {
     const calls: { method: string; params: any }[] = [];
     const kills: [number, NodeJS.Signals][] = [];
     let alive = true;
@@ -59,7 +76,8 @@ function fakePane(opts: { agent?: string; session?: string; quitAfter?: number; 
                         pane: {
                             pane_id: 'p1',
                             agent: alive ? (opts.agent ?? 'claude') : undefined,
-                            agent_session: opts.session === '' ? null : { agent: opts.agent ?? 'claude', kind: 'id', value: opts.session ?? 's1' },
+                            agent_session:
+                                opts.session === '' ? null : { agent: opts.sessionAgent ?? opts.agent ?? 'claude', kind: 'id', value: opts.session ?? 's1' },
                             foreground_cwd: alive ? '/proj' : shellCwd,
                         },
                     };
@@ -68,7 +86,7 @@ function fakePane(opts: { agent?: string; session?: string; quitAfter?: number; 
                         process_info: {
                             shell_pid: 10,
                             foreground_process_group_id: alive ? 20 : 10,
-                            foreground_processes: alive ? [{ pid: 20, argv: ['claude', '--verbose', 'hello'], cwd: '/proj' }] : [],
+                            foreground_processes: alive ? [{ pid: 20, argv: opts.argv ?? ['claude', '--verbose', 'hello'], cwd: '/proj' }] : [],
                         },
                     };
                 case 'pane.send_keys':

@@ -3476,5 +3476,37 @@
   },
   "query": "/Users/me/",
   "home": "/Users/me"
+ },
+ {
+  "name": "flags/omp/1",
+  "op": "keptFlags",
+  "agent": "omp",
+  "argv": [
+   "bun",
+   "/Users/me/.bun/bin/omp",
+   "--model",
+   "opus",
+   "--approval-mode",
+   "yolo",
+   "--auto-approve",
+   "--resume=abc",
+   "--continue",
+   "fix the bug"
+  ],
+  "session": "/Users/me/.omp/agent/sessions/-proj/s.jsonl"
+ },
+ {
+  "name": "flags/omp/2",
+  "op": "keptFlags",
+  "agent": "omp",
+  "argv": [
+   "omp",
+   "--restore",
+   "/s.jsonl",
+   "--thinking=high",
+   "--no-lsp",
+   "go"
+  ],
+  "session": "/s2.jsonl"
  }
 ]

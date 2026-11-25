@@ -4,7 +4,7 @@ import "testing"
 
 // omp (oh-my-pi) can be started from the new-tab menu; it keeps pi's
 // session files, so the server labels its session as pi's and it opens as
-// a chat, without a restart Alma can't run (X: @fafayy99).
+// a chat; the computer reopens it with `omp --resume <file>` (X: @fafayy99).
 func TestOmpOpensAsAChat(t *testing.T) {
 	found := false
 	for _, k := range AgentKinds {
@@ -22,12 +22,15 @@ func TestOmpOpensAsAChat(t *testing.T) {
 	if !PaneHasChat(named) {
 		t.Error("an omp pane with its session has no chat")
 	}
-	if PaneCanRestart(named) {
-		t.Error("an omp pane offers a restart Alma can't do")
+	if !PaneCanRestart(named) {
+		t.Error("an omp pane offers no restart")
+	}
+	if got := PaneAgentName(named); got != "omp" {
+		t.Errorf("PaneAgentName(omp with pi's session) = %q", got)
 	}
 	cp := ChatPane{Agent: "omp", SessionAgent: "pi", SessionKind: "path", SessionID: named.SessionID}
-	if !cp.HasChat() || cp.CanRestart() {
-		t.Errorf("ChatPane: HasChat=%v CanRestart=%v", cp.HasChat(), cp.CanRestart())
+	if !cp.HasChat() || !cp.CanRestart() || cp.AgentName() != "omp" || !cp.CommandShowsOnScreen("/model") {
+		t.Errorf("ChatPane: HasChat=%v CanRestart=%v AgentName=%q", cp.HasChat(), cp.CanRestart(), cp.AgentName())
 	}
 	if got := PaneAgentName(Pane{Agent: "omp"}); got != "omp" {
 		t.Errorf("PaneAgentName = %q", got)

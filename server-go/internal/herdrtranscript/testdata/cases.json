@@ -663,6 +663,26 @@
    "op": "settings",
    "file": "codex-settings-compact.jsonl",
    "format": "codex"
+  },
+  {
+   "name": "omp/from-0",
+   "op": "from",
+   "file": "omp.jsonl",
+   "format": "pi",
+   "offset": 0
+  },
+  {
+   "name": "omp/follow",
+   "op": "follow",
+   "file": "omp.jsonl",
+   "format": "pi",
+   "cuts": [5427, 15131]
+  },
+  {
+   "name": "omp/settings",
+   "op": "settings",
+   "file": "omp.jsonl",
+   "format": "pi"
   }
  ]
 }

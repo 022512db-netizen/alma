@@ -40,7 +40,7 @@ function taskOf(agent: string, title: string): string {
     const t = title.trim();
     if (!t) return '';
     if (agent === 'claude' && t === 'Claude Code') return '';
-    if (agent === 'pi' && (t === 'π' || t.startsWith('π - '))) return '';
+    if ((agent === 'pi' || agent === 'omp') && (t === 'π' || t.startsWith('π - '))) return '';
     if (agent === 'codex' && t.toLowerCase() === 'codex') return '';
     return t;
 }

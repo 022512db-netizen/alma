@@ -1,6 +1,7 @@
 package herdrtranscript
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -298,10 +299,23 @@ func PiTool(name string, args any) (string, any) {
 	case "bash":
 		return "Bash", obj("command", g("command"), "timeout", g("timeout"))
 	case "read":
+		// omp's read also takes a URL.
+		if path, ok := g("path").(string); ok && reHTTPURL.MatchString(path) {
+			return "WebFetch", obj("url", path)
+		}
 		return "Read", obj("file_path", g("path"), "offset", g("offset"), "limit", g("limit"))
 	case "write":
 		return "Write", obj("file_path", g("path"), "content", g("content"))
 	case "edit":
+		// omp's hashline edit: a script headed by `[path#HASH]`; the text it
+		// changed arrives with the result (piResultInput).
+		if script, ok := get(a, "input").(string); ok && !truthy(get(a, "path")) && !truthy(get(a, "edits")) {
+			var file any = undef
+			if m := reHashlineHead.FindStringSubmatch(script); m != nil {
+				file = m[1]
+			}
+			return "Edit", obj("file_path", file, "old_string", "", "new_string", "")
+		}
 		var edits []any
 		if list, ok := g("edits").([]any); ok {
 			for _, e := range list {
@@ -322,8 +336,108 @@ func PiTool(name string, args any) (string, any) {
 		return "Grep", obj("pattern", g("pattern"), "path", g("path"), "glob", g("glob"))
 	case "find":
 		return "Glob", obj("pattern", g("pattern"), "path", g("path"))
+	case "glob":
+		// omp's glob puts the pattern in `path`.
+		var path any = undef
+		if truthy(get(a, "pattern")) {
+			path = g("path")
+		}
+		return "Glob", obj("pattern", orDefault(g("pattern"), g("path")), "path", path)
+	case "todo":
+		// omp's todo sends changes; the list as it stands arrives with the
+		// result (piResultInput).
+		todos := []any{}
+		if items, ok := g("items").([]any); ok {
+			for _, x := range items {
+				if c, ok := x.(string); ok {
+					todos = append(todos, obj("content", c, "status", "pending"))
+				}
+			}
+		}
+		return "TodoWrite", obj("todos", todos)
+	case "web_search":
+		return "WebSearch", obj("query", g("query"))
 	}
 	return name, a
+}
+
+var (
+	reHTTPURL      = regexp.MustCompile(`(?i)^https?://`)
+	reHashlineHead = regexp.MustCompile(`^\[([^\]\n]+?)#[0-9A-Za-z]+\]`)
+)
+
+// piResultInput is piResultInput: a tool's input completed from its
+// result's details, which omp gives (a hashline edit's old and new text,
+// the todo list after the change). Nil when there is nothing to add.
+func piResultInput(name string, input any, details any) any {
+	if !truthy(details) || !isObj(details) {
+		return nil
+	}
+	in, _ := input.(*jsonx.Object)
+	// piTool's Edit input opens with these three keys, so the spread's
+	// order is theirs, then the rest.
+	rest := func(out *jsonx.Object) *jsonx.Object {
+		if in != nil {
+			for _, k := range in.Keys() {
+				if !out.Has(k) {
+					out.Set(k, in.Val(k))
+				}
+			}
+		}
+		return out
+	}
+	oldText, okOld := get(details, "oldText").(string)
+	newText, okNew := get(details, "newText").(string)
+	if name == "Edit" && okOld && okNew && !truthy(get(in, "old_string")) && !truthy(get(in, "new_string")) {
+		var file any = undef
+		if p, ok := get(details, "path").(string); ok && p != "" {
+			file = p
+		} else if in != nil && in.Has("file_path") {
+			file = in.Val("file_path")
+		}
+		return rest(obj("file_path", file, "old_string", oldText, "new_string", newText))
+	}
+	if phases, ok := get(details, "phases").([]any); ok && name == "TodoWrite" {
+		todos := []any{}
+		for _, ph := range phases {
+			tasks, ok := get(ph, "tasks").([]any)
+			if !ok {
+				continue
+			}
+			for _, t := range tasks {
+				c, ok := get(t, "content").(string)
+				if !ok {
+					continue
+				}
+				status := "pending"
+				if st, _ := get(t, "status").(string); st == "completed" || st == "in_progress" {
+					status = st
+				}
+				todos = append(todos, obj("content", c, "status", status))
+			}
+		}
+		out := jsonx.NewObject()
+		if in != nil {
+			for _, k := range in.Keys() {
+				out.Set(k, in.Val(k))
+			}
+		}
+		out.Set("todos", todos)
+		return out
+	}
+	return nil
+}
+
+// piResultText is piResultText: omp's file read heads its text with
+// `[path#HASH]` and numbers each line for the model; its details carry the
+// text as the user sees it.
+func piResultText(name, text string, details any) string {
+	if name == "Read" && truthy(get(details, "rowPrefixes")) {
+		if shown, ok := get(get(details, "displayContent"), "text").(string); ok {
+			return shown
+		}
+	}
+	return text
 }
 
 // CodexTool is codexTool: a Codex call as the Claude Code tool it matches.

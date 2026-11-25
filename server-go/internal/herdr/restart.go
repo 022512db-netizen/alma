@@ -39,6 +39,23 @@ var restartFlags = map[string]flagTable{
 		dropBool:  []string{"-c", "--continue", "--no-session"},
 		dropValue: []string{"--session", "--session-id", "--fork"},
 	},
+	"omp": {
+		value: []string{
+			"--model", "--smol", "--slow", "--plan", "--prewalk-into", "--plan-yolo-into", "--provider", "--api-key", "--system-prompt",
+			"--system-prompt-template", "--append-system-prompt", "--profile", "--cwd", "--mode", "--config", "--add-dir", "--session-dir",
+			"--models", "--tools", "--thinking", "--service-tier", "--hook", "-e", "--extension", "--skills", "--spinner-interval", "--max-fps",
+			"--motion", "--max-time", "--warn-cost", "--max-cost", "--approval-mode",
+		},
+		variadic: []string{},
+		boolean: []string{
+			"--prewalk", "--no-prewalk", "--plan-yolo", "--allow-home", "--no-tools", "--no-judge", "--no-spotlight", "--offline", "--no-lsp",
+			"--no-pty", "--hide-thinking", "--advisor", "--external-thinking", "--no-extensions", "--no-skills", "--no-rules",
+			"--no-context-files", "--no-title", "--no-ui", "--auto-approve",
+		},
+		// --goal starts a fresh session and refuses an explicit resume.
+		dropBool:  []string{"-c", "--continue", "--no-session", "-p", "--print", "--from-claude", "--from-codex"},
+		dropValue: []string{"--restore", "--goal", "--export", "--alias"},
+	},
 }
 
 func isResumable(agent string) bool { _, ok := restartFlags[agent]; return ok }
@@ -319,6 +336,10 @@ func (h *hubSession) restartAgent(paneID, thenPrompt string) (string, error) {
 	}
 	agentPtr := pane.sessionAgent
 	if agentPtr == nil {
+		agentPtr = pane.agent
+	}
+	// omp's session file goes out as pi's (ompSessionAsPi); omp opens it.
+	if pane.agent != nil && *pane.agent == "omp" {
 		agentPtr = pane.agent
 	}
 	if agentPtr == nil || !isResumable(*agentPtr) {

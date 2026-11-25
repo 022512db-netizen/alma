@@ -6,10 +6,10 @@
  */
 import { HerdrRpcError } from './client';
 
-export type ResumableAgent = 'claude' | 'codex' | 'pi';
+export type ResumableAgent = 'claude' | 'codex' | 'pi' | 'omp';
 
 export function isResumable(agent: string | null | undefined): agent is ResumableAgent {
-    return agent === 'claude' || agent === 'codex' || agent === 'pi';
+    return agent === 'claude' || agent === 'codex' || agent === 'pi' || agent === 'omp';
 }
 
 interface FlagTable {
@@ -48,6 +48,68 @@ const FLAGS: Record<ResumableAgent, FlagTable> = {
         bool: ['--no-tools', '--no-extensions', '--offline', '--verbose'],
         dropBool: ['-c', '--continue', '--no-session'],
         dropValue: ['--session', '--session-id', '--fork'],
+    },
+    omp: {
+        value: [
+            '--model',
+            '--smol',
+            '--slow',
+            '--plan',
+            '--prewalk-into',
+            '--plan-yolo-into',
+            '--provider',
+            '--api-key',
+            '--system-prompt',
+            '--system-prompt-template',
+            '--append-system-prompt',
+            '--profile',
+            '--cwd',
+            '--mode',
+            '--config',
+            '--add-dir',
+            '--session-dir',
+            '--models',
+            '--tools',
+            '--thinking',
+            '--service-tier',
+            '--hook',
+            '-e',
+            '--extension',
+            '--skills',
+            '--spinner-interval',
+            '--max-fps',
+            '--motion',
+            '--max-time',
+            '--warn-cost',
+            '--max-cost',
+            '--approval-mode',
+        ],
+        variadic: [],
+        bool: [
+            '--prewalk',
+            '--no-prewalk',
+            '--plan-yolo',
+            '--allow-home',
+            '--no-tools',
+            '--no-judge',
+            '--no-spotlight',
+            '--offline',
+            '--no-lsp',
+            '--no-pty',
+            '--hide-thinking',
+            '--advisor',
+            '--external-thinking',
+            '--no-extensions',
+            '--no-skills',
+            '--no-rules',
+            '--no-context-files',
+            '--no-title',
+            '--no-ui',
+            '--auto-approve',
+        ],
+        // --goal starts a fresh session and refuses an explicit resume.
+        dropBool: ['-c', '--continue', '--no-session', '-p', '--print', '--from-claude', '--from-codex'],
+        dropValue: ['--restore', '--goal', '--export', '--alias'],
     },
 };
 
@@ -99,6 +161,8 @@ export function keptFlags(agent: ResumableAgent, argv: string[]): string[] {
 export function resumeArgs(agent: ResumableAgent, flags: string[], session: string): string[] {
     if (agent === 'codex') return [...flags, 'resume', session];
     if (agent === 'pi') return [...flags, '--session', session];
+    // omp's --resume takes the session file as well as an id.
+    if (agent === 'omp') return [...flags, '--resume', session];
     return [...flags, '--resume', session];
 }
 
@@ -142,7 +206,8 @@ export async function restartAgent(deps: RestartDeps, paneId: string, thenPrompt
     const log = deps.log ?? (() => {});
     const pane = ((await deps.call('pane.get', { pane_id: paneId })) as { pane?: PaneInfo })?.pane;
     if (!pane) throw new HerdrRpcError('pane_not_found', 'no such pane');
-    const agent = pane.agent_session?.agent ?? pane.agent ?? undefined;
+    // omp's session file goes out as pi's (ompSessionAsPi); omp opens it.
+    const agent = pane.agent === 'omp' ? 'omp' : (pane.agent_session?.agent ?? pane.agent ?? undefined);
     const session = pane.agent_session?.value;
     if (!isResumable(agent)) throw new HerdrRpcError('unsupported_agent', `${agent ?? 'this agent'} can't be restarted from here`);
     if (!session) throw new HerdrRpcError('no_agent_session', 'the agent has no session to open again');
@@ -219,7 +284,7 @@ async function processInfo(deps: RestartDeps, paneId: string): Promise<ProcessIn
     return ((await deps.call('pane.process_info', { pane_id: paneId })) as { process_info?: ProcessInfo })?.process_info;
 }
 
-/** Esc, then Ctrl-C twice (how Claude, Codex and pi all quit); killed if it won't. */
+/** Esc, then Ctrl-C twice (how Claude, Codex, pi and omp all quit); killed if it won't. */
 async function quit(deps: RestartDeps, paneId: string, group: number, shell: number | undefined): Promise<void> {
     const gone = async () => {
         const p = await processInfo(deps, paneId).catch(() => undefined);

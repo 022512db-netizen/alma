@@ -25,7 +25,7 @@ import { HerdrCoreSetup } from './core-setup';
 import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models';
 import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport } from './claude-session';
 import { CodexSessionFinder } from './codex-session';
-import { isPiAgent, ompSessionAsPi, PiSessionFinder, piSessionReport } from './pi-session';
+import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piSessionReport } from './pi-session';
 import { AgySessions, agyIndexEntry, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath } from './files';
 import { macDisplayName } from '../mobile-identity';
@@ -477,9 +477,13 @@ class HerdrService {
             const agy = found && (found.sure || !(pane as unknown as PaneSession).agent_session?.value) ? found.id : undefined;
             // omp's chat opens as pi's (see ompSessionAsPi).
             const omp = agy ? null : ompSessionAsPi((pane as unknown as PaneSession).agent_session);
+            // omp's terminal title as pi's, which the clients read (ompTitle).
+            const raw = pane as { terminal_title_stripped?: string | null; cwd?: string | null; foreground_cwd?: string | null };
+            const ompName = pane.agent === 'omp' ? ompTitle(raw.terminal_title_stripped, raw.foreground_cwd || raw.cwd) : null;
             const title = this.paneTurns.get(id, agy ?? (pane as unknown as PaneSession).agent_session?.value);
-            if (!title && !asks && !kind && !agy && !omp) return undefined;
+            if (!title && !asks && !kind && !agy && !omp && ompName === null) return undefined;
             return {
+                ...(ompName !== null && ompName !== raw.terminal_title_stripped ? { terminal_title_stripped: ompName } : {}),
                 ...(title ? { turn_title: title } : {}),
                 ...(asks ? { agent_status: 'blocked' } : {}),
                 ...(kind ? { blocked_kind: kind } : {}),

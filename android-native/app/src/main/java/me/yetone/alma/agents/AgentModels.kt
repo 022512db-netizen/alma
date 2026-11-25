@@ -110,9 +110,10 @@ data class HerdrPane(
 
     /** Whether the pane opens as a chat: one with a session, or a new one
      *  whose agent keeps chats. Codex names its session only with the
-     *  first message, so its new tab starts with an empty chat to write in. */
+     *  first message, so its new tab starts with an empty chat to write in.
+     *  omp (oh-my-pi) keeps pi's session files, and the computer reads it as pi. */
     val opensInChat: Boolean
-        get() = hasChat || agent == "claude" || agent == "codex" || agent == "pi"
+        get() = hasChat || agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp"
 
     /** Whether the terminal title only names the agent ("Claude Code",
      *  pi's "π - folder"), which a row's agent mark already says. */
@@ -121,7 +122,7 @@ data class HerdrPane(
             val title = title ?: return false
             return when (agent) {
                 "claude" -> title == "Claude Code"
-                "pi" -> title == "π" || title.startsWith("π - ")
+                "pi", "omp" -> title == "π" || title.startsWith("π - ")
                 else -> false
             }
         }
@@ -661,7 +662,10 @@ object ClaudeSuggestion {
 
 /** An agent the phone can start in a new tab; the raw value is its command. */
 enum class AgentKind(val raw: String) {
-    Claude("claude"), Codex("codex"), Pi("pi"), Amp("amp");
+    Claude("claude"), Codex("codex"), Pi("pi"),
+    /** oh-my-pi: pi's fork, whose sessions are pi's, so it opens as a chat. */
+    Omp("omp"),
+    Amp("amp");
 
     val id: String get() = raw
 
@@ -670,6 +674,7 @@ enum class AgentKind(val raw: String) {
             Claude -> "Claude Code"
             Codex -> "Codex"
             Pi -> "pi"
+            Omp -> "omp"
             Amp -> "Amp"
         }
 
@@ -678,7 +683,7 @@ enum class AgentKind(val raw: String) {
         get() = when (this) {
             Claude -> "AgentClaude"
             Codex -> "AgentCodex"
-            Pi -> "AgentPi"
+            Pi, Omp -> "AgentPi"
             Amp -> "AgentAmp"
         }
 
@@ -687,7 +692,7 @@ enum class AgentKind(val raw: String) {
         get() = when (this) {
             Claude -> me.yetone.alma.R.drawable.agent_claude
             Codex -> me.yetone.alma.R.drawable.agent_codex
-            Pi -> me.yetone.alma.R.drawable.agent_pi
+            Pi, Omp -> me.yetone.alma.R.drawable.agent_pi
             Amp -> me.yetone.alma.R.drawable.agent_amp
         }
 
@@ -698,7 +703,7 @@ enum class AgentKind(val raw: String) {
         get() = when (this) {
             Claude -> me.yetone.alma.R.drawable.agent_claude_menu
             Codex -> me.yetone.alma.R.drawable.agent_codex_menu
-            Pi -> me.yetone.alma.R.drawable.agent_pi_menu
+            Pi, Omp -> me.yetone.alma.R.drawable.agent_pi_menu
             Amp -> me.yetone.alma.R.drawable.agent_amp_menu
         }
 
@@ -737,4 +742,4 @@ enum class AgentSort(val raw: String) {
 }
 
 private val GENERIC_LABEL = Regex("(?i)^(\\d+|tab \\d+)$")
-private val GENERIC_TITLE = Regex("(?i)^(claude( code)?|codex|pi|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\\\.*|.*\\.exe( .*)?)$")
+private val GENERIC_TITLE = Regex("(?i)^(claude( code)?|codex|pi|omp|π( - .*)?|zsh|bash|fish|sh|pwsh|powershell|cmd|~.*|/.*|[a-z]:\\\\.*|.*\\.exe( .*)?)$")

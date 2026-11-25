@@ -602,6 +602,20 @@ final class HerdrPaneChatTests: XCTestCase {
         XCTAssertEqual(named?.canRestart, false)
         XCTAssertEqual(named?.agentName, "Antigravity")
     }
+
+    /// omp (oh-my-pi) is in the new-tab menu and opens on its chat: the Mac
+    /// gives its session out as pi's, restarts it with `omp --resume`, and
+    /// still calls it omp.
+    func testOmpOpensChat() {
+        XCTAssertTrue(AgentKind.allCases.contains(.omp))
+        XCTAssertEqual(AgentKind.omp.image, "AgentPi")
+        XCTAssertEqual(pane(#","agent":"omp""#)?.opensInChat, true)
+        let named = pane(#","agent":"omp","agent_session":{"agent":"pi","kind":"path","value":"/Users/u/.omp/agent/sessions/x.jsonl"}"#)
+        XCTAssertEqual(named?.hasChat, true)
+        XCTAssertEqual(named?.canRestart, true)
+        XCTAssertEqual(named?.agentName, "omp")
+        XCTAssertEqual(named?.commandShowsOnScreen("/model"), true)
+    }
 }
 
 /// agy prints a refused turn only on its screen; the chat reads it there.

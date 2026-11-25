@@ -44,6 +44,26 @@ export function ompSessionAsPi<S extends { agent?: string | null; value?: string
     return s?.agent === 'omp' && s.value ? { ...s, agent: 'pi' } : null;
 }
 
+/**
+ * An omp pane's terminal title in pi's words, which every client already
+ * reads: omp writes `π <state> label` (`>` idle, a spinner frame while it
+ * works, `!` when it waits on the person, `π: label` with the state off),
+ * the label being the session's name, else the folder's. A folder (or no
+ * label) only names the agent, as pi's `π - folder` does; a session name is
+ * the topic. A TSP terminal's plain `omp` names only the agent too. Null
+ * when the title is none of these.
+ */
+export function ompTitle(title: string | null | undefined, cwd?: string | null): string | null {
+    const t = (title ?? '').trim();
+    if (t === 'omp') return 'π';
+    const m = /^π(?::\s+(.+)|\s+\S(?:\s+(.+))?|:?)$/u.exec(t);
+    if (!m) return null;
+    const label = (m[1] ?? m[2] ?? '').trim();
+    if (!label) return 'π';
+    const folder = cwd ? path.basename(cwd.replace(/[\\/]+$/, '')) : '';
+    return label === folder ? `π - ${label}` : label;
+}
+
 function piSessionDir(home: string, cwd: string, agent: PiAgent = 'pi'): string {
     if (agent === 'omp') return path.join(home, '.omp', 'agent', 'sessions', ompSessionDirName(real(cwd), real(home), real(os.tmpdir())));
     return path.join(home, '.pi', 'agent', 'sessions', piSessionDirName(cwd));

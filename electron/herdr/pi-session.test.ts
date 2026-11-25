@@ -7,6 +7,7 @@ import {
     PiSessionFinder,
     ompSessionAsPi,
     ompSessionDirName,
+    ompTitle,
     piArgvSession,
     piResumes,
     piScreenShowsNewSession,
@@ -191,5 +192,19 @@ describe("omp's (oh-my-pi's) session folders, named as its session-paths.ts name
         } finally {
             fs.rmSync(home, { recursive: true, force: true });
         }
+    });
+});
+
+describe("omp's terminal title in pi's words", () => {
+    it('reads a folder as only the agent and a session name as the topic', () => {
+        expect(ompTitle('π > alma', '/Users/me/alma')).toBe('π - alma');
+        expect(ompTitle('π ⠋ alma', '/Users/me/alma/')).toBe('π - alma');
+        expect(ompTitle('π ! Fix the login bug', '/Users/me/alma')).toBe('Fix the login bug');
+        expect(ompTitle('π: Fix it', '/x')).toBe('Fix it');
+        expect(ompTitle('π >', '/x')).toBe('π');
+        expect(ompTitle('π', '/x')).toBe('π');
+        expect(ompTitle('omp', '/x')).toBe('π');
+        expect(ompTitle('Fix it · #12', '/x')).toBeNull();
+        expect(ompTitle('zsh', '/x')).toBeNull();
     });
 });

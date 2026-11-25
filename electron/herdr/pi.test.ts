@@ -87,6 +87,73 @@ describe('pi sessions', () => {
         expect(piTool('mcp', { q: 1 })).toEqual({ name: 'mcp', input: { q: 1 } });
     });
 
+    it("draws omp's tools as Claude Code's, completed from their results", () => {
+        expect(piTool('glob', { path: '*.py' })).toEqual({ name: 'Glob', input: { pattern: '*.py', path: undefined } });
+        expect(piTool('read', { path: 'https://example.com' })).toEqual({ name: 'WebFetch', input: { url: 'https://example.com' } });
+        expect(piTool('web_search', { query: 'q' })).toEqual({ name: 'WebSearch', input: { query: 'q' } });
+        expect(piTool('edit', { input: '[src/a.txt#7F3A]\nPUT 2.=2:\n+two' })).toEqual({
+            name: 'Edit',
+            input: { file_path: 'src/a.txt', old_string: '', new_string: '' },
+        });
+        const t = writeSession(
+            msg('a1', {
+                role: 'assistant',
+                content: [
+                    { type: 'toolCall', id: 'c1', name: 'edit', arguments: { input: '[a.txt#7F3A]\nPUT 2.=2:\n+two' } },
+                    { type: 'toolCall', id: 'c2', name: 'todo', arguments: { op: 'init', items: ['one', 'two'] } },
+                    { type: 'toolCall', id: 'c3', name: 'read', arguments: { path: 'a.txt' } },
+                ],
+            }),
+            msg('r1', {
+                role: 'toolResult',
+                toolCallId: 'c1',
+                toolName: 'edit',
+                content: [{ type: 'text', text: '[a.txt#396C]\n1:one\n2:two' }],
+                details: { path: '/w/a.txt', oldText: 'one\nline\n', newText: 'one\ntwo\n', diff: '' },
+            }),
+            msg('r2', {
+                role: 'toolResult',
+                toolCallId: 'c2',
+                toolName: 'todo',
+                content: [{ type: 'text', text: 'Remaining items (2)' }],
+                details: {
+                    phases: [
+                        {
+                            name: 'Tasks',
+                            tasks: [
+                                { content: 'one', status: 'in_progress' },
+                                { content: 'two', status: 'abandoned' },
+                            ],
+                        },
+                    ],
+                },
+            }),
+            msg('r3', {
+                role: 'toolResult',
+                toolCallId: 'c3',
+                toolName: 'read',
+                content: [{ type: 'text', text: '[a.txt#396C]\n1:one\n2:two' }],
+                details: { rowPrefixes: true, displayContent: { text: 'one\ntwo', startLine: 1 } },
+            })
+        );
+        const tools = t.readFrom(0, new Map()).items.map(i => i.tool);
+        expect(tools[0]).toMatchObject({
+            name: 'Edit',
+            summary: 'a.txt',
+            input: { file_path: '/w/a.txt', old_string: 'one\nline\n', new_string: 'one\ntwo\n' },
+        });
+        expect(tools[1]).toMatchObject({
+            name: 'TodoWrite',
+            input: {
+                todos: [
+                    { content: 'one', status: 'in_progress' },
+                    { content: 'two', status: 'pending' },
+                ],
+            },
+        });
+        expect(tools[2]).toMatchObject({ name: 'Read', result: 'one\ntwo', done: true });
+    });
+
     it('finds the session file by path or by ID, only under pi sessions', () => {
         const home = tmp();
         const dir = path.join(home, '.pi', 'agent', 'sessions', '--Users-me-proj--');
