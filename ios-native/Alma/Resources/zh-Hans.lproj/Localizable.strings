@@ -1260,3 +1260,12 @@
 "Couldn't forget the chat" = "无法忘记对话";
 "Couldn't change the setting" = "无法更改设置";
 "Couldn't archive the chat" = "无法归档对话";
+
+/* Personal page: the Today tab (TodayView.swift). The tab is 今日; its first segment, the day, is "Today" = 今天. */
+"Today (tab)" = "今日";
+"Yesterday" = "昨天";
+"Needs you" = "需要你处理";
+"Nothing yet today" = "今天还没有产出";
+"Nothing yesterday" = "昨天没有产出";
+"Nothing in these days" = "这几天没有产出";
+"%lld more with nothing to report" = "还有 %lld 条无内容";

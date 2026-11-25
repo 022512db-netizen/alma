@@ -19,7 +19,12 @@ enum PersonalRoute {
     static func isPersonalPage(_ id: String) -> Bool { id == threads || id == memory || id == home || id == sessions }
 }
 
-enum PersonalTab: Hashable { case chat, routines }
+enum PersonalTab: Hashable {
+    case chat, today, routines
+
+    /// "Today" the page, 今日; the day itself ("Today", 今天) is another word.
+    static var todayTitle: String { String(localized: "Today (tab)", defaultValue: "Today") }
+}
 
 /// Which thread is "the" conversation, per paired Mac.
 enum PersonalThread {
@@ -90,6 +95,7 @@ struct PersonalHomeView: View {
     @State private var failed: String?
     @State private var runs = PersonalRunsModel()
     @State private var showRuns = false
+    @State private var today = PersonalTodayModel()
 
     var body: some View {
         ZStack {
@@ -105,6 +111,9 @@ struct PersonalHomeView: View {
                 } else {
                     starting
                 }
+            case .today:
+                TodayView(model: today, open: openToday)
+                    .transition(.opacity)
             case .routines:
                 RoutinesView { withAnimation(Motion.snappy) { tab = .chat } }
                     .transition(.opacity)
@@ -117,6 +126,7 @@ struct PersonalHomeView: View {
                 // One group, one pane of glass down the rail.
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     railButton(.chat, "Chat", symbol: "bubble.left.and.bubble.right")
+                    railButton(.today, LocalizedStringKey(PersonalTab.todayTitle), symbol: "sun.max")
                     railButton(.routines, "Routines", symbol: "alarm")
                     runsButton
                     Button(action: onMemory) { Image(systemName: "person") }
@@ -160,11 +170,13 @@ struct PersonalHomeView: View {
         .task {
             switch ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] {
             case "routines", "routine", "rules": tab = .routines
+            case "today": tab = .today
             case "memory": onMemory()
             case "runs": showRuns = true
             case "chats": onSearch?()
             default: break
             }
+            if let seed = ProcessInfo.processInfo.environment["ALMA_DEV_TODAY"] { today.devSeed(Self.devToday(seed)) }
         }
         // ALMA_DEV_PERSONAL_FILL=N: N made-up exchanges in the conversation,
         // with no pairing, to look the header over with rows scrolling under it.
@@ -310,6 +322,35 @@ struct PersonalHomeView: View {
         threadId = PersonalThread.draftId(for: pairing)
     }
 
+    /// A Today row opens what the run left: its message in the conversation
+    /// (paged in if it is days back), else the herdr chat or the run's own
+    /// thread, over this page.
+    private func openToday(_ row: PersonalTodayRow) {
+        Haptics.selection()
+        let main = threadId
+        if let messageId = row.messageId, let main, row.threadId == nil || row.threadId == liveId || row.threadId == main {
+            withAnimation(Motion.snappy) { tab = .chat }
+            Task {
+                // The conversation lays out (and settles at its end) first.
+                try? await Task.sleep(for: .milliseconds(450))
+                if await PersonalThread.model(app, main).reveal(messageId) { return }
+                openElsewhere(row)
+            }
+            return
+        }
+        openElsewhere(row)
+    }
+
+    private func openElsewhere(_ row: PersonalTodayRow) {
+        if let pane = row.herdrPaneId {
+            app.open(threadId: AgentRoute.pane(pane), push: true)
+        } else if let id = row.runThreadId, id != threadId {
+            app.open(threadId: id, push: true)
+        } else {
+            Haptics.notify(.warning)
+        }
+    }
+
     private var runsButton: some View {
         PersonalRunsButton(runs: runs, show: $showRuns)
     }
@@ -399,7 +440,7 @@ private extension VerticalAlignment {
     static let personalFace = VerticalAlignment(PersonalFace.self)
 }
 
-/// Chat | Routines: one frosted capsule, the current page a raised chip.
+/// Chat | Today | Routines: one frosted capsule, the current page a raised chip.
 private struct PersonalTabSwitch: View {
     @Binding var tab: PersonalTab
     @Namespace private var chip
@@ -407,6 +448,7 @@ private struct PersonalTabSwitch: View {
     var body: some View {
         HStack(spacing: 2) {
             item(.chat, "Chat")
+            item(.today, LocalizedStringKey(PersonalTab.todayTitle))
             item(.routines, "Routines")
         }
         .padding(2)
@@ -514,3 +556,35 @@ private struct SearchButton: View {
         GlassCircleButton(symbol: "bubble.left.and.bubble.right", label: "Chats and search", badge: app.agents?.snapshot.anyBlocked == true, action: action)
     }
 }
+
+#if DEBUG
+extension PersonalHomeView {
+    /// ALMA_DEV_TODAY=output|empty|needs: the Today page with made-up runs.
+    static func devToday(_ kind: String) -> PersonalToday {
+        func ago(_ m: Double) -> JSONValue { .string(ISO8601DateFormatter().string(from: Date().addingTimeInterval(-m * 60))) }
+        func row(_ id: String, _ kind: String, _ title: String, _ status: String, _ summary: String, _ m: Double, files: [String] = []) -> JSONValue {
+            ["id": .string(id), "kind": .string(kind), "title": .string(title), "status": .string(status), "summary": .string(summary), "at": ago(m),
+             "messageId": .string("m-" + id),
+             "files": .array(files.map { ["path": .string("/Users/me/hunch/screenshots/" + $0), "title": .string($0)] })]
+        }
+        let items: [JSONValue] = [
+            row("h", "dispatch", "herdr · hunch", "done", "Hunch is done: the three clips are re-recorded in the teal theme, 32.8/34.8/42.2 s, all in screenshots/.", 9,
+                files: ["01-guess.mp4", "02-scan-menu.mp4", "03-progress.mp4", "04-stats.png"]),
+            row("b", "routine", "Morning brief", "done", "Three PRs wait for review; the 10:30 design sync moved to 11:00 and the Tokyo flight is on time.", 190),
+            row("e", "inbound", "Mail · Stripe", "done", "Payout of $1,240.18 arrives Thursday; nothing to do.", 260),
+            row("d", "dispatch", "Clean up Downloads", "done", "Moved 214 files into Archive/2026-11 and deleted 3.1 GB of installers.", 400),
+        ]
+        let quiet: [JSONValue] = (0..<5).map { row("q\($0)", "routine", "Inbox check", "done", "HEARTBEAT_OK", 30 + Double($0) * 60) }
+        let attention: [JSONValue] = [
+            ["id": "approval:a1", "kind": "approval", "title": "Book the Kyoto hotel", "status": "pending", "summary": "Pay ¥48,200 to Hotel Kanra for Dec 12–14 (2 nights)", "at": ago(4), "messageId": "m-a1"],
+            row("f", "dispatch", "Deploy alma.now", "failed", "wrangler: Authentication error [code: 10000] — the API token expired", 35),
+            ["id": "herdr:p1", "kind": "herdr", "title": "herdr · alma", "status": "blocked", "summary": "Claude asks: run the migration on the production database?", "at": ago(52), "herdrPaneId": "p1"],
+        ]
+        switch kind {
+        case "empty": return PersonalToday(["running": 0, "attention": [], "items": [], "quiet": .array(Array(quiet.prefix(3)))])
+        case "needs": return PersonalToday(["running": 1, "attention": .array(attention), "items": .array(Array(items.prefix(2))), "quiet": .array(Array(quiet.prefix(2)))])
+        default: return PersonalToday(["running": 0, "attention": [], "items": .array(items), "quiet": .array(quiet)])
+        }
+    }
+}
+#endif

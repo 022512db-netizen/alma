@@ -957,6 +957,27 @@ final class ThreadModel {
     /// is inert: compacted away, on another branch, or not loaded).
     func isListed(_ messageId: String) -> Bool { messages.contains { $0.id == messageId } }
 
+    /// An older message brought into the list a page at a time (at most
+    /// `pages`), then gone to: the Today page's rows open the message a run
+    /// left in the conversation, which may be days back. False when it
+    /// isn't there (another branch, compacted away, too far back).
+    @discardableResult
+    func reveal(_ messageId: String, pages: Int = 15) async -> Bool {
+        for _ in 0..<50 where !loaded { try? await Task.sleep(for: .milliseconds(100)) }
+        var left = pages
+        while !isListed(messageId), earlierCount > 0, left > 0 {
+            left -= 1
+            if loadingEarlier {
+                try? await Task.sleep(for: .milliseconds(150))
+                continue
+            }
+            await loadEarlier()
+        }
+        guard isListed(messageId) else { return false }
+        jump(to: messageId)
+        return true
+    }
+
     func jump(to messageId: String, cite: Cite? = nil) {
         guard isListed(messageId) else { return }
         jumpRequest = JumpRequest(messageId: messageId, token: (jumpRequest?.token ?? 0) &+ 1, cite: cite)

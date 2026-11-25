@@ -193,6 +193,8 @@ struct SentFileCard: View {
     let name: String
     let route: String
     var detail: String? = nil
+    /// A one-line capsule (the Today page's rows) instead of the card.
+    var compact = false
     @Environment(AppModel.self) private var app: AppModel?
     @State private var loading = false
     @State private var preview: SentFileSource?
@@ -201,7 +203,25 @@ struct SentFileCard: View {
 
     var body: some View {
         Button(action: open) {
-            FileChip(name: name, mediaType: "", loading: loading, detail: detail)
+            if compact {
+                HStack(spacing: 5) {
+                    Image(systemName: FileKind.of(name: name, isDirectory: false).symbol)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.accent)
+                        .opacity(loading ? 0 : 1)
+                        .overlay { if loading { ProgressView().controlSize(.mini) } }
+                    Text(name)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.Personal.ink)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 9)
+                .frame(maxWidth: 150)
+                .frame(height: 28)
+                .background(Theme.Personal.well, in: Capsule())
+            } else {
+                FileChip(name: name, mediaType: "", loading: loading, detail: detail)
+            }
         }
         .buttonStyle(.pressable)
         .disabled(loading)
