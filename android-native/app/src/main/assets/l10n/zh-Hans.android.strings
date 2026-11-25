@@ -131,3 +131,19 @@
 "Couldn't delete the card" = "无法删除这张卡片";
 "Couldn't load the board" = "无法加载看板";
 "Board context" = "看板上下文";
+
+/* Agents → Archived: idle chats the computer closed, kept to open again */
+"Archive" = "归档";
+"Archive idle chats automatically" = "自动归档闲置对话";
+"Tabs per workspace" = "每个工作区的标签页";
+"Idle for" = "闲置时长";
+"1 hour" = "1 小时";
+"Reopen" = "重新打开";
+"Fewer" = "减少";
+"Couldn't load archived chats" = "无法加载已归档的对话";
+"Couldn't reopen the chat" = "无法重新打开对话";
+"Couldn't forget the chat" = "无法忘记对话";
+"Couldn't archive the chat" = "无法归档对话";
+"Couldn't change the setting" = "无法更改设置";
+"Update Alma on your computer to archive chats." = "更新电脑上的 Alma 后才能归档对话。";
+"Lost touch with the computer." = "与电脑失去了联系。";

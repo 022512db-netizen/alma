@@ -16,6 +16,7 @@ object AgentRoute {
     const val SPACES = "herdr-spaces"
     const val ALL_AGENTS = "herdr-agents"
     const val BOARDS = "herdr-boards"
+    const val ARCHIVED = "herdr-archived"
     const val BOARD_PREFIX = "herdr-board:"
 
     fun pane(id: String): String = PANE_PREFIX + id
@@ -24,7 +25,7 @@ object AgentRoute {
     fun board(id: String): String = BOARD_PREFIX + id
 
     fun isAgentPage(id: String): Boolean =
-        id == HOME || id == SPACES || id == ALL_AGENTS || id == BOARDS || id.startsWith(BOARD_PREFIX) ||
+        id == HOME || id == SPACES || id == ALL_AGENTS || id == BOARDS || id == ARCHIVED || id.startsWith(BOARD_PREFIX) ||
             id.startsWith(PANE_PREFIX) || id.startsWith(TAB_PREFIX) || id.startsWith(WS_PREFIX)
 
     @Composable
@@ -36,6 +37,7 @@ object AgentRoute {
                     id == SPACES -> SpacesView()
                     id == ALL_AGENTS -> AllAgentsView()
                     id == BOARDS -> BoardsView()
+                    id == ARCHIVED -> ArchivedChatsView()
                     id.startsWith(BOARD_PREFIX) -> BoardView(boardId = id.removePrefix(BOARD_PREFIX))
                     id.startsWith(WS_PREFIX) -> AgentsHomeView(workspaceID = id.removePrefix(WS_PREFIX))
                     id.startsWith(PANE_PREFIX) -> {

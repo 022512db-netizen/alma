@@ -89,6 +89,14 @@ final class AgentsModel {
     /// The pull request each pane's folder is on, by pane id. Empty from an
     /// older Alma, or a computer without `gh`.
     private(set) var prs: [String: HerdrPR] = [:]
+    /// How many chats the Mac has archived (closed to free it, kept to
+    /// open again); nil when its Alma doesn't archive (an older one).
+    private(set) var archivedCount: Int?
+    /// The archived chats and how archiving goes, read while the
+    /// Archived page is open; nil until then.
+    private(set) var archive: HerdrArchive?
+    /// The Archived page is on screen: a change on the Mac reads it again.
+    @ObservationIgnored var archiveShown = 0
 
     let backend: any Backend
     private var loop: Task<Void, Never>?
@@ -329,6 +337,10 @@ final class AgentsModel {
             if !herdrOnline { snapshot = .empty; live = true }
         case "pins":
             takePins(j)
+        case "archived":
+            let count = j["count"]?.int ?? 0
+            if count != archivedCount { archivedCount = count }
+            if archiveShown > 0 { Task { await loadArchive() } }
         default:
             // Status changes reach the phone as push notifications.
             break
@@ -763,6 +775,84 @@ final class AgentsModel {
             await loadPins()
             throw error
         }
+    }
+
+    // MARK: Archived chats
+
+    /// Reads the archived chats and the settings.
+    func loadArchive() async {
+        guard let r = try? await backend.get("/api/herdr/archive"), r.isOK,
+              let list = HerdrArchive(r.json) else { return }
+        archive = list
+        archivedCount = list.chats.count
+    }
+
+    /// Changes how idle chats are archived. Shows at once; read again when
+    /// the Mac refuses.
+    func setArchiveSettings(enabled: Bool? = nil, maxTabs: Int? = nil, idleHours: Double? = nil) async throws {
+        var body: [String: JSONValue] = [:]
+        if let enabled { body["enabled"] = .bool(enabled); archive?.settings.enabled = enabled }
+        if let maxTabs { body["max_tabs"] = .number(Double(maxTabs)); archive?.settings.maxTabs = maxTabs }
+        if let idleHours { body["idle_hours"] = .number(idleHours); archive?.settings.idleHours = idleHours }
+        do {
+            let r = try await backend.put("/api/herdr/archive/settings", json: .object(body))
+            guard r.isOK, let settings = HerdrArchive.Settings(r.json?["settings"]) else {
+                throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status)."))
+            }
+            archive?.settings = settings
+        } catch {
+            await loadArchive()
+            throw error
+        }
+    }
+
+    /// Closes the pane's tab on the Mac, kept to open again later.
+    /// The count comes over /ws/herdr.
+    func archiveChat(_ pane: HerdrPane) async throws {
+        let r = try await backend.post("/api/herdr/archive", json: ["pane": .string(pane.id)])
+        try Self.archiveError(r)
+    }
+
+    /// Opens an archived chat again, in a new tab of its workspace, and
+    /// returns its pane once the snapshot shows it (nil if not yet).
+    func reopen(_ chat: HerdrArchivedChat) async throws -> String? {
+        let r = try await backend.post("/api/herdr/archive/reopen", json: ["id": .string(chat.id)])
+        try Self.archiveError(r)
+        dropArchived(chat.id)
+        guard let paneID = r.json?["pane_id"]?.string else { return nil }
+        for _ in 0..<60 where snapshot.pane(paneID) == nil {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        return snapshot.pane(paneID) == nil ? nil : paneID
+    }
+
+    /// Forgets an archived chat; its session stays on the Mac.
+    /// It leaves the list at once; a refusal reads the list again.
+    func forget(_ chat: HerdrArchivedChat) async throws {
+        dropArchived(chat.id)
+        let id = chat.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? chat.id
+        do {
+            let r = try await backend.delete("/api/herdr/archive/\(id)")
+            guard r.isOK else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
+        } catch {
+            await loadArchive()
+            throw error
+        }
+    }
+
+    private func dropArchived(_ id: String) {
+        guard archive?.chats.contains(where: { $0.id == id }) == true else { return }
+        archive?.chats.removeAll { $0.id == id }
+        archivedCount = archive?.chats.count
+    }
+
+    /// The Mac answers a refused archive call with `{error}`, with 200 when
+    /// it's the chat, not the request, that can't be.
+    private static func archiveError(_ r: HTTPResponse) throws {
+        if let e = r.json?["error"] {
+            throw AgentError(message: e["message"]?.string ?? e["code"]?.string ?? String(localized: "The computer answered with HTTP \(r.status)."))
+        }
+        guard r.isOK else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
     }
 
     func rename(_ tab: HerdrTab, to label: String) async throws {

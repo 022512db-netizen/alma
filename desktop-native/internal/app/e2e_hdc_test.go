@@ -150,6 +150,10 @@ func hdcFakeHerdr(t *testing.T, fx *hdcFixture, more ...func(*http.ServeMux)) *h
 // hdcE2ESnapshot, when set, edits the snapshot the sidebar is served.
 var hdcE2ESnapshot func(string) string
 
+// hdcFakeArchive is what /api/herdr/archive answers; set, the events
+// socket says the host has archived chats (hds_archive.go).
+var hdcFakeArchive string
+
 // hdcFakeSidebar serves what the herdr sidebar reads: the fixture's
 // snapshot, live.
 func hdcFakeSidebar(t *testing.T) func(*http.ServeMux) {
@@ -179,6 +183,8 @@ func hdcFakeSidebar(t *testing.T) func(*http.ServeMux) {
 				w.Write([]byte(hdcFakePRs))
 			case strings.HasSuffix(r.URL.Path, "/pr/merge"):
 				w.Write([]byte(`{"ok":true}`))
+			case strings.HasSuffix(r.URL.Path, "/archive") && hdcFakeArchive != "":
+				w.Write([]byte(hdcFakeArchive))
 			default:
 				w.Write([]byte(`{}`))
 			}
@@ -192,6 +198,9 @@ func hdcFakeSidebar(t *testing.T) func(*http.ServeMux) {
 			ctx := r.Context()
 			_ = c.Write(ctx, websocket.MessageText, []byte(`{"type":"herdr","online":true}`))
 			_ = c.Write(ctx, websocket.MessageText, []byte(`{"type":"snapshot","snapshot":`+string(raw.Snapshot)+`}`))
+			if hdcFakeArchive != "" {
+				_ = c.Write(ctx, websocket.MessageText, []byte(`{"type":"archived","count":3}`))
+			}
 			for {
 				if _, _, err := c.Read(ctx); err != nil {
 					return

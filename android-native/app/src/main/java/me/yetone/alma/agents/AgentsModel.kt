@@ -435,6 +435,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             }
             // Another phone or computer pinned or unpinned a chat.
             "pins" -> j["tabs"]?.array?.let { takePins(it) }
+            // How many chats are archived, on connect and whenever the list changes.
+            "archived" -> j["count"]?.int?.let { takeArchivedCount(it) }
             // Status changes reach the phone as push notifications.
             else -> {}
         }
@@ -757,6 +759,87 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             val r = try { backend.put("/api/herdr/pins", body) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
             val list = r?.takeIf { it.isOK }?.json?.get("tabs")?.array
             if (list != null) takePins(list) else loadPins(prune = false)
+        }
+    }
+
+    // Archived chats
+
+    /** How many chats the computer keeps archived; null from an Alma that
+     *  doesn't archive them. */
+    var archivedCount by mutableStateOf<Int?>(null); private set
+    /** The archived chats and when they are archived, once the archived
+     *  page has asked. */
+    var archive by mutableStateOf<HerdrArchive?>(null); private set
+    /** The archived page is on screen: a change on the computer reloads it. */
+    var archiveShown = false
+
+    private fun takeArchivedCount(n: Int) {
+        archivedCount = n
+        if (archiveShown) scope.launch { runCatching { loadArchive() } }
+    }
+
+    /** Reads the list and the settings again. */
+    suspend fun loadArchive() {
+        val r = backend.get("/api/herdr/archive")
+        val next = HerdrArchive.from(r.json)
+        if (!r.isOK || next == null) {
+            if (r.status == 404 || (r.isOK && next == null)) throw AgentError("Update Alma on your computer to archive chats.")
+            throw AgentError(archiveError(r.json) ?: "The computer answered with HTTP ${r.status}.")
+        }
+        archive = next
+        archivedCount = next.chats.size
+    }
+
+    /** Changes when chats are archived. It shows at once; a failure reads
+     *  the computer's again. */
+    suspend fun setArchiveSettings(enabled: Boolean? = null, maxTabs: Int? = null, idleHours: Double? = null) {
+        val now = archive ?: return
+        val body = mutableListOf<Pair<String, Any?>>()
+        var next = now.settings
+        if (enabled != null) { body += "enabled" to enabled; next = next.copy(enabled = enabled) }
+        if (maxTabs != null) { body += "max_tabs" to maxTabs.toDouble(); next = next.copy(maxTabs = maxTabs) }
+        if (idleHours != null) { body += "idle_hours" to idleHours; next = next.copy(idleHours = idleHours) }
+        archive = now.copy(settings = next)
+        val r = try { backend.put("/api/herdr/archive/settings", JsonValue.of(*body.toTypedArray())) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        val taken = ArchiveSettings.from(r?.takeIf { it.isOK }?.json?.get("settings"))
+        if (taken != null) {
+            archive = archive?.copy(settings = taken)
+        } else {
+            runCatching { loadArchive() }
+            throw AgentError(archiveError(r?.json) ?: if (r == null) "Lost touch with the computer." else "The computer answered with HTTP ${r.status}.")
+        }
+    }
+
+    /** Closes the chat's tab on the computer, kept to open again later. */
+    suspend fun archiveChat(pane: HerdrPane) {
+        val r = backend.post("/api/herdr/archive", JsonValue.of("pane" to pane.id))
+        if (r.status == 404 && r.json?.get("error") == null) throw AgentError("Update Alma on your computer to archive chats.")
+        archiveError(r.json)?.let { throw AgentError(it) }
+        if (!r.isOK) throw AgentError("The computer answered with HTTP ${r.status}.")
+    }
+
+    /** Opens an archived chat again, in a new tab of its workspace. Returns
+     *  its pane once the snapshot shows it (or after a few seconds). */
+    suspend fun reopen(chat: ArchivedChat): String? {
+        val r = backend.post("/api/herdr/archive/reopen", JsonValue.of("id" to chat.id))
+        archiveError(r.json)?.let { throw AgentError(it) }
+        if (!r.isOK) throw AgentError("The computer answered with HTTP ${r.status}.")
+        archive = archive?.let { a -> a.copy(chats = a.chats.filter { it.id != chat.id }) }
+        val paneID = r.json?.get("pane_id")?.string ?: return null
+        for (i in 0 until 40) {
+            if (snapshot.pane(paneID) != null) break
+            delay(100)
+        }
+        return paneID
+    }
+
+    /** Takes a chat off the list; its session stays on the computer. */
+    suspend fun forget(chat: ArchivedChat) {
+        archive = archive?.let { a -> a.copy(chats = a.chats.filter { it.id != chat.id }) }
+        val r = try { backend.delete("/api/herdr/archive/" + queryEncode(chat.id)) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        if (r?.isOK != true) {
+            runCatching { loadArchive() }
+            throw AgentError(archiveError(r?.json) ?: if (r == null) "Lost touch with the computer." else "The computer answered with HTTP ${r.status}.")
         }
     }
 

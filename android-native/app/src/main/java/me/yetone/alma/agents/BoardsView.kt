@@ -1152,7 +1152,7 @@ private const val AutoRunCount = 5
 
 /** A collapsed "Advanced" row that opens onto the rarely changed fields. */
 @Composable
-private fun AdvancedSection(open: Boolean, toggle: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun AdvancedSection(open: Boolean, toggle: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val turn by animateFloatAsState(if (open) 90f else 0f, tween(200, easing = Motion.move), label = "chevron")
     IosSection {
         IosRow(onClick = toggle, separator = open) {

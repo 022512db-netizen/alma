@@ -582,6 +582,12 @@ func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 			}
 		}
 		hdsPopSep(c, p)
+		if sel.State.CanArchive && sel.Store != nil {
+			if hdsPopItem(c, p, "archived", artGIArchive, i18n.T("herdr.archive.menu", "Archived chats…"), p.Foreground, false).Clicked() && s.moreMenu {
+				s.moreMenu = false
+				a.hdsOpenArchive(sel)
+			}
+		}
 		group := i18n.T("herdr.sidebar.groupByWorkspace", "Group by workspace")
 		if s.byWorkspace {
 			group = i18n.T("herdr.sidebar.groupByStatus", "Group by status")
@@ -743,6 +749,7 @@ func (a *App) hdsNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		in.Children(func() {
 			a.bdEntry(c, p, sel)
 			a.hdsList(c, p, sel)
+			a.hdsArchivedRow(c, p, sel)
 		})
 		if s.barIn {
 			s.barBottom -= in.LayoutBounds().Y // in the list's content
@@ -1400,6 +1407,9 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			if pr, pane, ok := a.hdsPRFor(sel, t.ID); ok {
 				m.pr, m.prPane = &pr, &pane
 			}
+			if sel.State.CanArchive {
+				m.archive = hdsArchivablePane(sel.State.Snapshot, t.ID)
+			}
 		}
 		a.hdsOpenCtx(m)
 	}
@@ -1490,6 +1500,12 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			}
 			a.hdsPRMenuItems(c, p, sel, m, open)
 			menuSeparator(c, p)
+			if m.archive != "" && sel.Host != nil {
+				if sbMenuItem(c, p, "archive", artGIArchive, p.Foreground, i18n.T("herdr.menu.archive", "Archive"), p.Foreground, nil).Clicked() && open {
+					s.ctxMenu = nil
+					a.hdsArchivePane(sel, m.archive)
+				}
+			}
 			if sbMenuItem(c, p, "close", hdsIX, p.Destructive, closeL, p.Destructive, nil).Margin(0).Clicked() && open {
 				s.ctxMenu = nil
 				a.hdsAsk(pend("close"))

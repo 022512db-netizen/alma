@@ -121,6 +121,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
     /** Now, a minute at most behind: a chat put off comes back on time. */
     var clock by remember { mutableStateOf(java.time.Instant.now()) }
     var merging by remember { mutableStateOf<PRTarget?>(null) }
+    var archiveError by remember { mutableStateOf<String?>(null) }
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     val laterUntil = remember(laterRaw) { laterParse(laterRaw) }
     fun setLaterUntil(map: Map<String, java.time.Instant>) {
@@ -195,6 +196,21 @@ fun AgentsHomeView(workspaceID: String? = null) {
         Haptics.selection()
         val key = model.markHandled(pane) ?: return
         toast = UndoNote(L10n.tr("Marked as handled")) { model.unmarkHandled(key) }
+    }
+
+    /** Closes the chat's tab on the computer, kept under Archived to open again. */
+    fun archive(pane: HerdrPane) {
+        val model = app.agents ?: return
+        Haptics.selection()
+        scope.launch {
+            try {
+                model.archiveChat(pane)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                archiveError = me.yetone.alma.support.ErrorText.of(e, e.toString())
+            }
+        }
     }
 
     /** What the row says beside the chat, finer than herdr's status. */
@@ -529,6 +545,8 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 close = { closing = tab },
                 mute = muteItem(agents, tab, scope),
                 pin = pinItem(agents, tab),
+                // On a computer whose Alma archives, for an agent whose session opens again.
+                archive = if (agents?.archivedCount == null) null else HerdrArchive.archivablePane(snapshot, tab)?.let { p -> { archive(p) } },
                 // What you do with a chat that wants you: deal with it, or not yet.
                 leading = if (later[tab.id] != null) {
                     listOf(SwipeAction("Back to List", "arrow.uturn.backward", Sys.indigo) { setLater(tab, null) })
@@ -682,6 +700,24 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 }
             }
         }
+
+        // The chats archived to free the computer, at the very bottom.
+        val archived = agents?.archivedCount ?: 0
+        if (!editing && workspaceID == null && archived > 0) {
+            item("archived") {
+                Column(Modifier.animateItem()) {
+                    IosRow(
+                        onClick = { nav?.push(AgentRoute.ARCHIVED) },
+                        separator = false, contentPadding = PaddingValues(horizontal = HomeMargin, vertical = 10.dp),
+                    ) {
+                        ListLinkRow("Archived", "archivebox", archived)
+                        Spacer(Modifier.width(8.dp))
+                        Disclosure()
+                    }
+                    Spacer(Modifier.height(18.dp))
+                }
+            }
+        }
     }
 
     if (creatingWorkspace && agents != null) {
@@ -699,6 +735,9 @@ fun AgentsHomeView(workspaceID: String? = null) {
     }
     TabDialogs(agents, renaming, { renaming = it }, newLabel, { newLabel = it }, closing, { closing = it }, startError, { startError = it })
     PRMergeDialog(agents, merging) { merging = it }
+    archiveError?.let { e ->
+        IosAlert("Couldn't archive the chat", e, listOf(AlertButton("OK", AlertButton.Role.Cancel)), onDismiss = { archiveError = null })
+    }
     snoozing?.let { tab ->
         // `confirmationDialog("Later")`, its title hidden: just the times.
         IosConfirmationDialog(
@@ -728,6 +767,8 @@ internal fun TabListRow(
     close: () -> Unit,
     mute: MenuItem?,
     pin: MenuItem?,
+    /** Archives the chat; null where it can't be. */
+    archive: (() -> Unit)? = null,
     leading: List<SwipeAction>,
     prItems: List<MenuItem>,
 ) {
@@ -738,6 +779,7 @@ internal fun TabListRow(
             leading = leading,
             trailing = listOfNotNull(
                 SwipeAction("Close", "xmark", Sys.red, close),
+                archive?.let { SwipeAction("Archive", "archivebox", Sys.indigo, it) },
                 pin?.let { SwipeAction(it.title, it.symbol ?: "pin", Sys.orange, it.action) },
             ),
         ) {
@@ -762,7 +804,10 @@ internal fun TabListRow(
                 MenuItem("Rename", "pencil", action = rename),
                 mute,
             ) + (if (prItems.isEmpty()) emptyList() else listOf(MenuItem.Divider) + prItems + MenuItem.Divider) +
-                MenuItem("Close Tab", "xmark", destructive = true, action = close),
+                listOfNotNull(
+                    archive?.let { MenuItem("Archive", "archivebox", action = it) },
+                    MenuItem("Close Tab", "xmark", destructive = true, action = close),
+                ),
             anchor, previewBackground = Theme.Surface.background,
         ) {
             Row(Modifier.fillMaxSize().padding(horizontal = HomeMargin), verticalAlignment = Alignment.CenterVertically) {

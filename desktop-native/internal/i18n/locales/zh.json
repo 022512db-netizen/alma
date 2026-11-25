@@ -5651,7 +5651,21 @@
             "status": "按状态",
             "name": "按名称"
         },
+        "archive": {
+            "title": "已归档的对话",
+            "menu": "已归档的对话…",
+            "auto": "自动归档闲置的对话",
+            "advanced": "高级",
+            "maxTabs": "每个工作区保留的标签页",
+            "idleHours": "闲置多少小时后归档",
+            "empty": "没有已归档的对话",
+            "reopen": "重新打开",
+            "forget": "从列表中移除",
+            "failed": "无法归档：{{error}}",
+            "reopenFailed": "无法重新打开：{{error}}"
+        },
         "menu": {
+            "archive": "归档",
             "renameWorkspace": "重命名工作区…",
             "muteWorkspace": "静音通知",
             "unmuteWorkspace": "取消静音",

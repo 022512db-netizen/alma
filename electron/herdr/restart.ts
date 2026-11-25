@@ -28,9 +28,33 @@ interface FlagTable {
 
 const FLAGS: Record<ResumableAgent, FlagTable> = {
     claude: {
-        value: ['--model', '--permission-mode', '--settings', '--agent', '--agents', '--append-system-prompt', '--system-prompt', '--fallback-model', '--setting-sources', '--plugin-dir', '--output-format', '--input-format', '--max-turns', '--name'],
+        value: [
+            '--model',
+            '--permission-mode',
+            '--settings',
+            '--agent',
+            '--agents',
+            '--append-system-prompt',
+            '--system-prompt',
+            '--fallback-model',
+            '--setting-sources',
+            '--plugin-dir',
+            '--output-format',
+            '--input-format',
+            '--max-turns',
+            '--name',
+        ],
         variadic: ['--add-dir', '--mcp-config', '--allowedTools', '--allowed-tools', '--disallowedTools', '--disallowed-tools', '--betas', '--tools'],
-        bool: ['--dangerously-skip-permissions', '--allow-dangerously-skip-permissions', '--verbose', '--ide', '--chrome', '--no-chrome', '--strict-mcp-config', '--debug'],
+        bool: [
+            '--dangerously-skip-permissions',
+            '--allow-dangerously-skip-permissions',
+            '--verbose',
+            '--ide',
+            '--chrome',
+            '--no-chrome',
+            '--strict-mcp-config',
+            '--debug',
+        ],
         dropBool: ['-c', '--continue', '--fork-session', '-p', '--print'],
         dropValue: ['--session-id'],
     },
@@ -43,7 +67,21 @@ const FLAGS: Record<ResumableAgent, FlagTable> = {
         dropSub: ['resume', 'fork'],
     },
     pi: {
-        value: ['--provider', '--model', '--api-key', '--system-prompt', '--append-system-prompt', '--thinking', '--session-dir', '--mode', '-n', '--name', '--tools', '--extension', '-e'],
+        value: [
+            '--provider',
+            '--model',
+            '--api-key',
+            '--system-prompt',
+            '--append-system-prompt',
+            '--thinking',
+            '--session-dir',
+            '--mode',
+            '-n',
+            '--name',
+            '--tools',
+            '--extension',
+            '-e',
+        ],
         variadic: ['--models'],
         bool: ['--no-tools', '--no-extensions', '--offline', '--verbose'],
         dropBool: ['-c', '--continue', '--no-session'],
@@ -278,6 +316,17 @@ export async function restartAgent(deps: RestartDeps, paneId: string, thenPrompt
     }
     const after = ((await deps.call('pane.get', { pane_id: paneId })) as { pane?: PaneInfo })?.pane;
     return { session_id: after?.agent_session?.value ?? session };
+}
+
+/**
+ * The flags and folder the agent in a pane was started with, to open its
+ * session again somewhere else (an archived chat, archive.ts).
+ */
+export async function launchOf(call: RestartDeps['call'], paneId: string, agent: ResumableAgent): Promise<{ flags: string[]; cwd: string | null }> {
+    const proc = await processInfo({ call } as RestartDeps, paneId).catch(() => undefined);
+    const group = proc?.foreground_process_group_id;
+    const leader = proc?.foreground_processes?.find(p => p.pid === group);
+    return { flags: keptFlags(agent, leader?.argv ?? []), cwd: leader?.cwd || null };
 }
 
 async function processInfo(deps: RestartDeps, paneId: string): Promise<ProcessInfo | undefined> {

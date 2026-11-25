@@ -12,6 +12,7 @@ import SwiftUI
 /// ALMA_DEV_HERDR_MERMAID=1: p3's reply holds a mermaid flowchart.
 /// ALMA_DEV_HERDR_REPLY=1: a reply comes in live 2.5s after a chat opens.
 /// ALMA_DEV_HERDR_CODEX=1: p4's calls have all finished and a note follows.
+/// ALMA_DEV_HERDR_ARCHIVED=open: the Archived page opens; =0: none archived.
 struct DevHerdrSurface: View {
     @AppEnvironment private var app
     @State private var path: [String] = []
@@ -35,6 +36,7 @@ struct DevHerdrSurface: View {
             let backend = FakeHerdrBackend(reachable: env["ALMA_DEV_HERDR_LINK"] != "reconnecting")
             app.useBackendForTesting(backend)
             app.devUseAgents(AgentsModel(backend: backend), snapshot: env["ALMA_DEV_HERDR_LINK"] == "reconnecting" ? DevHerdrFixture.snapshot : nil)
+            if env["ALMA_DEV_HERDR_ARCHIVED"] == "open" { path = [AgentRoute.archived] }
             if let pane = env["ALMA_DEV_HERDR_OPEN"] {
                 // ALMA_DEV_HERDR_OPEN_AFTER: push it a few seconds in, as a
                 // tap would, to record the push.
@@ -111,6 +113,21 @@ enum DevHerdrFixture {
             "panes": .array(panes),
         ]
     }()
+
+    /// Chats the Mac archived: two idle ones it closed, one closed by hand.
+    static var archived: [JSONValue] {
+        func chat(_ id: String, _ hoursAgo: Double, _ reason: String, _ ws: String, _ label: String, _ tab: String, _ title: String, _ agent: String) -> JSONValue {
+            ["id": .string(id), "archived_at": .number((Date.now.timeIntervalSince1970 - hoursAgo * 3600) * 1000), "reason": .string(reason),
+             "workspace_id": .string(ws), "workspace": .string(label), "folder": .string("/Users/me/" + label), "tab": .string(tab),
+             "title": .string(title), "agent": .string(agent), "session": .string("s-" + id), "cwd": .string("/Users/me/" + label),
+             "args": [], "last_active_at": .number((Date.now.timeIntervalSince1970 - (hoursAgo + 4) * 3600) * 1000)]
+        }
+        return [
+            chat("a1", 0.4, "auto", "w1", "alma", "Sidebar polish", "Tighten the sidebar row spacing", "claude"),
+            chat("a2", 5, "manual", "w2", "magpie", "Relay metrics", "Chart the relay's reconnects", "codex"),
+            chat("a3", 26, "auto", "w1", "alma", "", "", "pi"),
+        ]
+    }
 
     /// The PR each pane's folder is on, one in every state the badge shows.
     static let prs: JSONValue = {
@@ -393,6 +410,11 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     init(reachable: Bool) { self.reachable = reachable }
     /// The Mac's pinned chats.
     private var pins: [String] = []
+    /// The Mac's archived chats, newest first, and how it archives.
+    private var archived: [JSONValue] = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ARCHIVED"] == "0" ? [] : DevHerdrFixture.archived
+    private var archiveSettings: [String: JSONValue] = ["enabled": true, "max_tabs": 6, "idle_hours": 3]
+    /// The herdr events socket, told when the archive changes.
+    private weak var events: FakeSocket?
     /// Folders made from the phone (POST /api/fs/mkdir), by parent.
     private var madeFolders: [String: [String]] = [:]
     /// Each pane's echo of what the phone typed: lines sent, then the input.
@@ -429,6 +451,8 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 }
                 return pins.map(JSONValue.string)
             })]
+        } else if path.hasPrefix("/api/herdr/archive") {
+            json = archiveRoute(method, path, body: body.flatMap { JSONValue.parse($0) })
         } else if path.hasPrefix("/api/fs/mkdir") {
             let req = body.flatMap { JSONValue.parse($0) }
             let parent = req?["parent"]?.string ?? "/Users/me", name = (req?["name"]?.string ?? "").trimmingCharacters(in: .whitespaces)
@@ -537,7 +561,62 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             return FakeSocket(first: nil, later: String(decoding: reply.encoded(), as: UTF8.self))
         }
         let hello: JSONValue = ["type": "snapshot", "seq": 1, "snapshot": DevHerdrFixture.snapshot]
-        return FakeSocket(first: String(decoding: hello.encoded(), as: UTF8.self))
+        let socket = FakeSocket(first: String(decoding: hello.encoded(), as: UTF8.self))
+        lock.withLock { events = socket }
+        socket.push(archivedEvent())
+        return socket
+    }
+
+    private func archivedEvent() -> String {
+        let count = lock.withLock { archived.count }
+        return String(decoding: (["type": "archived", "count": .number(Double(count))] as JSONValue).encoded(), as: UTF8.self)
+    }
+
+    /// /api/herdr/archive and its routes, as electron/herdr/index.ts answers them.
+    private func archiveRoute(_ method: String, _ path: String, body: JSONValue?) -> JSONValue {
+        var changed = false
+        let out: JSONValue = lock.withLock {
+            if path.hasPrefix("/api/herdr/archive/settings") {
+                for key in ["enabled", "max_tabs", "idle_hours"] { if let v = body?[key] { archiveSettings[key] = v } }
+                return ["settings": .object(archiveSettings)]
+            }
+            if path.hasPrefix("/api/herdr/archive/reopen") {
+                let id = body?["id"]?.string
+                guard let i = archived.firstIndex(where: { $0["id"]?.string == id }) else {
+                    return ["error": ["code": "not_found", "message": "no such archived chat"]]
+                }
+                let chat = archived.remove(at: i)
+                changed = true
+                return ["ok": true, "id": chat["id"] ?? .null, "pane_id": "p-reopened", "tab_id": "t-reopened",
+                        "workspace_id": chat["workspace_id"] ?? .null, "workspace": chat["workspace"] ?? .null]
+            }
+            if method == "DELETE" {
+                let id = String(path.dropFirst("/api/herdr/archive/".count)).removingPercentEncoding
+                let before = archived.count
+                archived.removeAll { $0["id"]?.string == id }
+                changed = archived.count != before
+                return ["ok": .bool(changed)]
+            }
+            if method == "POST" {
+                let paneID = body?["pane"]?.string
+                guard let pane = DevHerdrFixture.snapshot["panes"]?.array?.first(where: { $0["pane_id"]?.string == paneID }),
+                      let agent = pane["agent"]?.string else {
+                    return ["error": ["code": "unsupported_agent", "message": "a shell can't be opened again later, so it can't be archived"]]
+                }
+                let tab = DevHerdrFixture.snapshot["tabs"]?.array?.first { $0["tab_id"] == pane["tab_id"] }
+                let ws = DevHerdrFixture.snapshot["workspaces"]?.array?.first { $0["workspace_id"] == pane["workspace_id"] }
+                let chat: JSONValue = ["id": .string("a-\(UUID().uuidString.prefix(8))"), "archived_at": .number(Date.now.timeIntervalSince1970 * 1000),
+                                       "reason": "manual", "workspace_id": pane["workspace_id"] ?? .null, "workspace": ws?["label"] ?? "",
+                                       "tab": tab?["label"] ?? "", "title": pane["turn_title"] ?? "", "agent": .string(agent),
+                                       "session": .string("s-" + (paneID ?? "")), "cwd": pane["cwd"] ?? .null, "args": []]
+                archived.insert(chat, at: 0)
+                changed = true
+                return ["chat": chat]
+            }
+            return ["settings": .object(archiveSettings), "chats": .array(archived)]
+        }
+        if changed, let events = lock.withLock({ events }) { events.push(archivedEvent()) }
+        return out
     }
 
     func shutdown() async {}
@@ -559,6 +638,9 @@ private final class FakeSocket: BackendSocket, @unchecked Sendable {
             }
         }
     }
+
+    /// Says something more, as the Mac does when its state changes.
+    func push(_ text: String) { cont.yield(.text(text)) }
 
     func send(text: String) async throws {}
     func close() async { cont.finish() }

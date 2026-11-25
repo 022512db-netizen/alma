@@ -5667,7 +5667,21 @@
             "status": "By status",
             "name": "By name"
         },
+        "archive": {
+            "title": "Archived chats",
+            "menu": "Archived chats…",
+            "auto": "Archive idle chats automatically",
+            "advanced": "Advanced",
+            "maxTabs": "Tabs kept per workspace",
+            "idleHours": "Hours idle before archiving",
+            "empty": "No archived chats",
+            "reopen": "Reopen",
+            "forget": "Remove from list",
+            "failed": "Couldn't archive it: {{error}}",
+            "reopenFailed": "Couldn't open it again: {{error}}"
+        },
         "menu": {
+            "archive": "Archive",
             "renameWorkspace": "Rename workspace…",
             "muteWorkspace": "Mute notifications",
             "unmuteWorkspace": "Unmute notifications",

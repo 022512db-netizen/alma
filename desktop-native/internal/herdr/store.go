@@ -217,8 +217,8 @@ type State struct {
 	OfflineReason string
 	// Setup is where setting up Herdr Core on the host stands while herdr
 	// is offline; zero when the host's Alma doesn't say (an older one).
-	Setup Setup
-	Snapshot      Snapshot
+	Setup    Setup
+	Snapshot Snapshot
 	// Seq changes whenever Snapshot does (the TS compares identities).
 	Seq uint64
 	// Connected: the socket is open and has said something.
@@ -233,6 +233,10 @@ type State struct {
 	// them (an older one), and the app keeps its own.
 	Pins     []string
 	Restarts map[string]Restart
+	// Archived is how many chats the host's Alma archived (archive.go);
+	// CanArchive is false against an older one, which can't.
+	Archived   int
+	CanArchive bool
 }
 
 // How /api/herdr/info is retried while the host can't be reached; vars so
@@ -512,6 +516,9 @@ func (s *Store) apply(j map[string]any) {
 		})
 	case "pins":
 		s.takePins(j)
+	case "archived":
+		n, _ := jnum(j, "count")
+		s.update(func(st *State) { st.CanArchive, st.Archived = true, n })
 	default:
 		// Status changes reach the user through the snapshot.
 		if !s.State().Connected {

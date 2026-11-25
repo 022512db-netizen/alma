@@ -1248,3 +1248,15 @@
 "Shown" = "已展开";
 "Hidden" = "已收起";
 "Picture stalled" = "画面卡住了";
+
+/* Archived herdr chats: tabs the computer closed to free itself, kept to open again (AgentArchiveView.swift, AgentsHomeView.swift). */
+"Archive" = "归档";
+"Reopen" = "重新打开";
+"No archived chats" = "没有已归档的对话";
+"Archive idle chats automatically" = "自动归档闲置对话";
+"Tabs per workspace" = "每个工作区的标签页";
+"Idle for" = "闲置超过";
+"Couldn't open the chat again" = "无法重新打开对话";
+"Couldn't forget the chat" = "无法忘记对话";
+"Couldn't change the setting" = "无法更改设置";
+"Couldn't archive the chat" = "无法归档对话";

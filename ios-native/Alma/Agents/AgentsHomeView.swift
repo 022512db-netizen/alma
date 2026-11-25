@@ -15,13 +15,15 @@ enum AgentRoute {
     static let workspacePrefix = "herdr-ws:"
     /// The kanban boards whose cards run in herdr chats (docs/board.md).
     static let boards = "herdr-boards"
+    /// The chats closed to free the Mac, kept to open again.
+    static let archived = "herdr-archived"
 
     static func pane(_ id: String) -> String { panePrefix + id }
     static func tab(_ id: String) -> String { tabPrefix + id }
     static func workspace(_ id: String) -> String { workspacePrefix + id }
 
     static func isAgentPage(_ id: String) -> Bool {
-        id == home || id == spaces || id == allAgents || id == boards || [panePrefix, tabPrefix, workspacePrefix].contains { id.hasPrefix($0) }
+        id == home || id == spaces || id == allAgents || id == boards || id == archived || [panePrefix, tabPrefix, workspacePrefix].contains { id.hasPrefix($0) }
     }
 
     @MainActor @ViewBuilder
@@ -34,6 +36,8 @@ enum AgentRoute {
             AllAgentsView()
         } else if id == boards {
             BoardsView()
+        } else if id == archived {
+            ArchivedChatsView()
         } else if id.hasPrefix(workspacePrefix) {
             AgentsHomeView(workspaceID: String(id.dropFirst(workspacePrefix.count))).id(id)
         } else if id.hasPrefix(panePrefix) {
@@ -76,6 +80,7 @@ struct AgentsHomeView: View {
     /// The workspace a new Claude tab is starting in.
     @State private var starting: String?
     @State private var startError: String?
+    @State private var archiveError: String?
     /// The one workspace shown, or empty for all of them; per paired
     /// computer, whose herdr names its workspaces w1, w2… like any other.
     @AppStorage(MacScope.active("agents.workspace")) private var selected = ""
@@ -296,6 +301,11 @@ struct AgentsHomeView: View {
         }
         .modifier(TabDialogs(agents: agents, renaming: $renaming, closing: $closing, startError: $startError))
         .modifier(PRMergeDialog(agents: agents, merging: $merging))
+        .alert("Couldn't archive the chat", isPresented: Binding(get: { archiveError != nil }, set: { if !$0 { archiveError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(archiveError ?? "")
+        }
         .confirmationDialog("Later", isPresented: Binding { snoozing != nil } set: { if !$0 { snoozing = nil } }, presenting: snoozing) { tab in
             ForEach(LaterChoice.all(from: .now), id: \.date) { choice in
                 Button(choice.title) { setLater(tab, choice.date) }
@@ -401,6 +411,7 @@ struct AgentsHomeView: View {
                 attentionSections(snapshot, urgent: urgent)
             }
             laterSection(snapshot)
+            archivedSection
         }
     }
 
@@ -503,6 +514,42 @@ struct AgentsHomeView: View {
             }
         }
         .listSectionSeparator(.hidden)
+    }
+
+    /// The chats the Mac archived, one row at the very bottom that opens
+    /// them. The section stays when there are none, as the others do.
+    @ViewBuilder
+    private var archivedSection: some View {
+        let count = workspaceID == nil && !editMode.isEditing ? app.agents?.archivedCount ?? 0 : 0
+        Section {
+            if count > 0 {
+                pick(AgentRoute.archived) {
+                    ListLinkRow(title: String(localized: "Archived"), systemImage: "archivebox", count: count)
+                        .padding(.horizontal, rowInset)
+                }
+                .listRowBackground(rowBackground(AgentRoute.archived))
+            }
+        }
+        .listSectionSeparator(.hidden)
+    }
+
+    /// Closes the tab on the Mac and keeps its agent's session to open
+    /// again; for agents whose sessions open again, on a Mac that archives.
+    @ViewBuilder
+    private func archiveButton(_ tab: HerdrTab, snapshot: HerdrSnapshot) -> some View {
+        let panes = snapshot.panes(in: tab)
+        if let agents = app.agents, agents.archivedCount != nil,
+           let lead = panes.first(where: { $0.agent != nil }), HerdrArchivedChat.canArchive(lead.agent) {
+            Button("Archive", systemImage: "archivebox") {
+                Haptics.selection()
+                Task {
+                    do { try await agents.archiveChat(lead) } catch {
+                        Haptics.notify(.error)
+                        archiveError = error.localizedDescription
+                    }
+                }
+            }
+        }
     }
 
     /// What the row says beside the chat, finer than herdr's status.
@@ -725,6 +772,7 @@ struct AgentsHomeView: View {
                 Button("Close", systemImage: "xmark") { closing = tab }
                     .tint(.red)
                 pinButton(tab).tint(.orange)
+                archiveButton(tab, snapshot: snapshot).tint(.purple)
             }
             // What you do with a chat that wants you: deal with it, or not yet.
             .swipeActions(edge: .leading) {
@@ -745,6 +793,7 @@ struct AgentsHomeView: View {
                 Button("Rename", systemImage: "pencil") { renaming = tab }
                 muteButton(tab)
                 if let pr, let agents = app.agents { PRMenuItems(target: pr, agents: agents, merging: $merging) }
+                archiveButton(tab, snapshot: snapshot)
                 Button("Close Tab", systemImage: "xmark", role: .destructive) { closing = tab }
             }
     }

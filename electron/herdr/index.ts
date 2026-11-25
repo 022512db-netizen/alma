@@ -34,15 +34,16 @@ import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
 import { HerdrMutes, type HerdrMuteList } from './mutes';
 import { HerdrPins } from './pins';
+import { HerdrArchive, pickArchivable, resumableAgentOf, type ArchivedChat, type ArchivePane, type ArchiveSettings } from './archive';
 import { HerdrPRs } from './prs';
-import { restartAgent, type RestartResult } from './restart';
+import { isResumable, launchOf, resumeArgs, restartAgent, type RestartResult } from './restart';
 import { alertText, type AlertSnapshot } from './alert-text';
 import { latestTurn, PaneTurnTitles, TurnTitles, type TurnSummarizer } from './turn-title';
 import { permissionPrompt } from './prompt';
 import { HerdrScreenStream } from './screen';
 import { launchUrl, openableUrl, openUrlHere } from './open-url';
 import { forgetOpened, markOpened, readOpened } from './opened';
-import { listWorkspaces, sendTask, taskLine, type TaskAgent, type TaskResult } from './task';
+import { findWorkspace, listWorkspaces, sendTask, taskLine, type TaskAgent, type TaskResult } from './task';
 import { installManagedSkill, installSendSkill } from './send-skill';
 import { SWARM_SKILL, SWARM_SKILL_NAME } from '../swarm/skill';
 import {
@@ -389,6 +390,15 @@ class HerdrService {
     readonly images: HerdrImageStore;
     readonly mutes: HerdrMutes;
     readonly pins: HerdrPins;
+    /** Chats closed to free the computer, kept to open again (archive.ts). */
+    readonly archive: HerdrArchive;
+    /** When each pane's chat was last used in this run: a turn, a look, a keystroke. */
+    private lastUsed = new Map<string, number>();
+    /** Chat and screen streams open on each pane: someone has it in view. */
+    private viewers = new Map<string, number>();
+    /** Panes being archived: the snapshot still shows them until the tab is gone. */
+    private closing = new Set<string>();
+    private sweeping = false;
     readonly activity: HerdrLiveActivity;
     private codexSessions = new CodexSessionFinder();
     private claudeSessions = new ClaudeSessionFinder({
@@ -451,6 +461,10 @@ class HerdrService {
         this.turnTitles = options.summarizeTurn ? new TurnTitles(options.summarizeTurn, undefined, path.join(options.dataDir, 'turn-titles.json')) : null;
         this.mutes = new HerdrMutes(path.join(options.dataDir, 'muted-workspaces.json'));
         this.pins = new HerdrPins(path.join(options.dataDir, 'pinned-tabs.json'));
+        this.archive = new HerdrArchive(path.join(options.dataDir, 'archived-tabs.json'));
+        // Idle chats in a crowded workspace are archived (archive.ts); never
+        // under a test's named herdr session.
+        if (!session && process.env.ALMA_HERDR_AUTOARCHIVE !== '0') setInterval(() => void this.sweepArchive(), 2 * 60_000).unref();
         this.watches = new HerdrTaskWatches(options.onTaskStopped ? path.join(options.dataDir, 'task-watches.json') : null, Date.now, () =>
             this.followedChanged()
         );
@@ -492,8 +506,12 @@ class HerdrService {
             };
         });
         this.hub.join(message => {
-            if (message.type === 'status') this.statusChanged(message.change);
+            if (message.type === 'status') {
+                this.used(message.change.pane_id);
+                this.statusChanged(message.change);
+            }
             if (message.type === 'snapshot') {
+                this.noteUse(message.snapshot);
                 this.nameNewPanes(message.snapshot);
                 this.activity.update(message.snapshot);
                 this.nameCodexSessions(message.snapshot);
@@ -1007,6 +1025,154 @@ class HerdrService {
         return this.remoteAddress(paneId) ? null : this.cwdOf(paneId);
     }
 
+    /** Someone used the chat in a pane: typed into it, answered it, opened it. */
+    used(paneId: unknown): void {
+        if (typeof paneId === 'string' && paneId) this.lastUsed.set(paneId, Date.now());
+    }
+
+    /** A chat or screen stream opened on a pane; call what it returns when it closes. */
+    viewing(paneId: string): () => void {
+        this.used(paneId);
+        this.viewers.set(paneId, (this.viewers.get(paneId) ?? 0) + 1);
+        let open = true;
+        return () => {
+            if (!open) return;
+            open = false;
+            this.used(paneId);
+            const n = (this.viewers.get(paneId) ?? 1) - 1;
+            if (n > 0) this.viewers.set(paneId, n);
+            else this.viewers.delete(paneId);
+        };
+    }
+
+    /**
+     * A new snapshot: chats working, waiting on the person, in focus or in
+     * view are in use now. A session open again (resumed by hand) leaves the
+     * archive.
+     */
+    private noteUse(snapshot: unknown): void {
+        const panes = (snapshot as { panes?: ArchivePane[] } | null)?.panes ?? [];
+        const now = Date.now();
+        const ids = new Set<string>();
+        const open: { agent: string; session: string }[] = [];
+        for (const p of panes) {
+            ids.add(p.pane_id);
+            if (p.agent_status === 'working' || p.agent_status === 'blocked' || p.focused || this.viewers.has(p.pane_id)) this.lastUsed.set(p.pane_id, now);
+            const agent = resumableAgentOf(p);
+            if (agent && p.agent_session?.value && !this.closing.has(p.pane_id)) open.push({ agent, session: p.agent_session.value });
+        }
+        for (const id of this.lastUsed.keys()) if (!ids.has(id)) this.lastUsed.delete(id);
+        if (this.archive.forgetSessions(open)) this.archiveChanged();
+    }
+
+    /** Tells every client how many chats are archived. */
+    archiveChanged(): void {
+        this.hub.notify({ type: 'archived', count: this.archive.count() });
+    }
+
+    /**
+     * When a pane's chat was last used: this run's own record, or the last
+     * write to its session file, whichever is later. Null when the session
+     * file can't be found: then nobody could open it again either.
+     */
+    private lastActive(p: ArchivePane): number | null {
+        const found = this.transcriptFor(p.pane_id);
+        if ('error' in found) return null;
+        try {
+            return Math.max(this.lastUsed.get(p.pane_id) ?? 0, fs.statSync(found.transcript.path).mtimeMs);
+        } catch {
+            return null;
+        }
+    }
+
+    /**
+     * Archives the idle chats of every workspace over the tab limit
+     * (pickArchivable). Pinned and followed chats, ones on another computer
+     * and ones someone has open stay. Returns how many were archived.
+     */
+    async sweepArchive(): Promise<number> {
+        const prefs = this.archive.settings();
+        if (!prefs.enabled || this.sweeping || !this.hub.isOnline()) return 0;
+        this.sweeping = true;
+        try {
+            const pinned = new Set(this.pins.list());
+            const picks = pickArchivable(this.hub.currentSnapshot(), {
+                maxTabs: prefs.max_tabs,
+                idleMs: prefs.idle_hours * 3_600_000,
+                now: Date.now(),
+                perSweep: 5,
+                lastActive: p => this.lastActive(p),
+                keep: p =>
+                    pinned.has(p.tab_id) ||
+                    !!this.watches.get(p.pane_id) ||
+                    !!this.remoteAddress(p.pane_id) ||
+                    this.viewers.has(p.pane_id) ||
+                    this.closing.has(p.pane_id),
+            });
+            let n = 0;
+            for (const c of picks) {
+                try {
+                    await this.archivePane(c.pane.pane_id, 'auto', c.lastActive);
+                    n++;
+                } catch (err) {
+                    console.warn(`[herdr] archive ${c.pane.pane_id}:`, err instanceof Error ? err.message : err);
+                }
+            }
+            if (n) console.log(`[herdr] archived ${n} idle chat${n === 1 ? '' : 's'}`);
+            return n;
+        } finally {
+            this.sweeping = false;
+        }
+    }
+
+    /**
+     * Closes a chat's tab and keeps what opens it again: its agent, session,
+     * flags and folder. An automatic archive leaves a chat that started a
+     * turn in the meantime alone.
+     */
+    async archivePane(paneId: string, reason: 'auto' | 'manual', lastActive?: number | null): Promise<ArchivedChat> {
+        const p = this.paneSession(paneId) as (PaneSession & ArchivePane & { turn_title?: string | null; terminal_title_stripped?: string | null }) | null;
+        if (!p) throw new HerdrRpcError('not_found', `no herdr chat ${paneId}`);
+        const agent = resumableAgentOf(p);
+        const session = p.agent_session?.value;
+        if (!agent || !isResumable(agent))
+            throw new HerdrRpcError('unsupported_agent', `${p.agent ?? 'a shell'} can't be opened again later, so it can't be archived`);
+        if (!session) throw new HerdrRpcError('no_agent_session', 'the agent has no session to open again');
+        if (this.remoteAddress(paneId)) throw new HerdrRpcError('unsupported', 'chats on another computer stay open');
+        if (reason === 'auto' && (p.agent_status === 'working' || p.agent_status === 'blocked')) throw new HerdrRpcError('busy', 'the chat is in use');
+        const snap = this.hub.currentSnapshot();
+        const ws = listWorkspaces(snap).find(w => w.workspace_id === p.workspace_id);
+        const tab = ((snap as { tabs?: { tab_id: string; label?: string | null }[] } | null)?.tabs ?? []).find(t => t.tab_id === p.tab_id);
+        const launch = await launchOf((m, q, t) => this.call(m, q, t), paneId, agent);
+        this.closing.add(paneId);
+        const entry = this.archive.add({
+            archived_at: Date.now(),
+            reason,
+            workspace_id: p.workspace_id,
+            workspace: ws?.label ?? '',
+            folder: ws?.folder ?? null,
+            tab: tab?.label ?? '',
+            title: p.turn_title || p.terminal_title_stripped || '',
+            agent,
+            session,
+            cwd: launch.cwd || p.foreground_cwd || p.cwd || null,
+            args: launch.flags,
+            last_active_at: lastActive ?? this.lastActive(p),
+        });
+        try {
+            await this.call('tab.close', { tab_id: p.tab_id });
+        } catch (err) {
+            this.archive.remove(entry.id);
+            throw err;
+        } finally {
+            setTimeout(() => this.closing.delete(paneId), 30_000).unref();
+        }
+        this.lastUsed.delete(paneId);
+        this.hub.kick();
+        this.archiveChanged();
+        return entry;
+    }
+
     private paneSession(paneId: string): PaneSession | null {
         const snap = this.hub.currentSnapshot() as { panes?: PaneSession[] } | null;
         return snap?.panes?.find(p => p.pane_id === paneId) ?? null;
@@ -1207,7 +1373,11 @@ async function herdrPhoneCall(svc: HerdrService, method: string, params: unknown
             after: () => {
                 if (!/\.(read|get|list)$/.test(method)) svc.hub.kick();
                 // Typed into a pane someone is watching: show the echo now, not at the next tick.
-                if (INPUT_METHODS.has(method)) nudgeScreens((params as { pane_id?: unknown } | null | undefined)?.pane_id);
+                if (INPUT_METHODS.has(method)) {
+                    const pane = (params as { pane_id?: unknown } | null | undefined)?.pane_id;
+                    svc.used(pane);
+                    nudgeScreens(pane);
+                }
             },
         };
     } catch (err) {
@@ -1477,6 +1647,87 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (!svc.setup) return res.status(400).json({ error: { code: 'unsupported', message: 'not available in this session' } });
         const ok = await svc.ensureOnline();
         res.status(ok ? 200 : 502).json({ online: svc.hub.isOnline(), ...svc.setup.state() });
+    });
+
+    // Archived chats (archive.ts): tabs closed to free the computer, kept
+    // to open again. The count goes out on /ws/herdr as `archived`.
+    const herdrError = (res: Response, err: unknown) => {
+        const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
+        res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
+    };
+    app.get('/api/herdr/archive', (_req: Request, res: Response) => {
+        res.json({ settings: svc.archive.settings(), chats: svc.archive.list() });
+    });
+
+    app.put('/api/herdr/archive/settings', (req: Request, res: Response) => {
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        const change: Partial<ArchiveSettings> = {};
+        if (typeof b.enabled === 'boolean') change.enabled = b.enabled;
+        if (typeof b.max_tabs === 'number') change.max_tabs = b.max_tabs;
+        if (typeof b.idle_hours === 'number') change.idle_hours = b.idle_hours;
+        res.json({ settings: svc.archive.setSettings(change) });
+        void svc.sweepArchive();
+    });
+
+    // Archives a chat by hand: {pane}.
+    app.post('/api/herdr/archive', async (req: Request, res: Response) => {
+        const pane = typeof req.body?.pane === 'string' ? req.body.pane.trim() : '';
+        if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane}' } });
+        if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
+        try {
+            res.json({ chat: await svc.archivePane(pane, 'manual') });
+        } catch (err) {
+            herdrError(res, err);
+        }
+    });
+
+    // Opens an archived chat again: its session, in a new tab of its
+    // workspace (opened again for its folder when it is gone): {id}.
+    app.post('/api/herdr/archive/reopen', async (req: Request, res: Response) => {
+        const id = typeof req.body?.id === 'string' ? req.body.id : '';
+        const chat = id ? svc.archive.get(id) : undefined;
+        if (!chat) return res.status(404).json({ error: { code: 'not_found', message: 'no such archived chat' } });
+        if (!isResumable(chat.agent)) return res.json({ error: { code: 'unsupported_agent', message: `${chat.agent} can't be opened again` } });
+        if (!(await svc.ensureOnline()))
+            return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
+        try {
+            const all = listWorkspaces(svc.hub.currentSnapshot());
+            const where = chat.cwd || chat.folder || undefined;
+            const ws = all.find(w => w.workspace_id === chat.workspace_id) ?? (where ? findWorkspace(all, where) : undefined);
+            const result = await sendTask(
+                {
+                    call: (m, p, t) => svc.call(m, p, t),
+                    snapshot: () => svc.hub.currentSnapshot(),
+                    sleep: ms =>
+                        new Promise(r => {
+                            svc.hub.kick();
+                            setTimeout(r, ms);
+                        }),
+                    opened: wid => markOpened(openedFile, wid),
+                },
+                {
+                    text: '',
+                    workspace: ws?.workspace_id ?? (chat.workspace || undefined),
+                    cwd: where,
+                    agent: chat.agent as TaskAgent,
+                    title: chat.tab || undefined,
+                    args: resumeArgs(chat.agent, chat.args, chat.session),
+                }
+            );
+            svc.archive.remove(chat.id);
+            svc.archiveChanged();
+            svc.used(result.pane_id);
+            res.json({ ok: true, id: chat.id, pane_id: result.pane_id, tab_id: result.tab_id, workspace_id: result.workspace_id, workspace: result.workspace });
+        } catch (err) {
+            herdrError(res, err);
+        }
+    });
+
+    // Forgets an archived chat (its session stays on disk).
+    app.delete('/api/herdr/archive/:id', (req: Request, res: Response) => {
+        const removed = svc.archive.remove(String(req.params.id));
+        if (removed) svc.archiveChanged();
+        res.json({ ok: removed });
     });
 
     // Workspaces and tabs whose agents don't buzz the phone.
@@ -2088,6 +2339,7 @@ function serveEvents(svc: HerdrService, ws: WebSocket, phone: boolean, deltas: b
     const { initial, leave } = svc.hub.join(send);
     initial.forEach(send);
     send({ type: 'pins', tabs: svc.pins.list() });
+    send({ type: 'archived', count: svc.archive.count() });
     svc.hub.kick();
     const stopPing = keepAlive(ws);
     ws.on('close', () => {
@@ -2122,6 +2374,8 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
         return;
     }
     const { transcript, sessionId } = found;
+    // Open on a client: not idle, so not archived (archive.ts).
+    ws.on('close', svc.viewing(pane));
     let offset = Math.max(0, Number.parseInt(url.searchParams.get('from') ?? '0', 10) || 0);
     // An offset past the end is another file's (a client still holding the
     // session it was in before). Reading this one from the top would push its
@@ -2329,6 +2583,7 @@ function serveScreenStream(svc: HerdrService, ws: WebSocket, url: URL): void {
         }
     );
     stream.start();
+    ws.on('close', svc.viewing(pane));
     const streams = screenStreams.get(pane) ?? new Set<HerdrScreenStream>();
     streams.add(stream);
     screenStreams.set(pane, streams);

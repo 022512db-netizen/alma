@@ -44,6 +44,8 @@ type hdsCtxMenu struct {
 	// The PR the tab's folder is on (hds_prs.go), nil when none.
 	pr     *hdsPR
 	prPane *herdr.Pane
+	// archive is the tab's pane when its chat can be archived (hds_archive.go).
+	archive string
 }
 
 // hdsDrag is a row dragged within its space (SpaceRows).
@@ -134,7 +136,8 @@ type hdsState struct {
 	newWsBusy              bool
 	newWsErr               string
 	newWsStore             *herdr.Store
-	browse                 hdsBrowse // hds_folder_browse.go
+	browse                 hdsBrowse  // hds_folder_browse.go
+	arch                   hdsArchive // hds_archive.go
 
 	// The page.
 	followed string
