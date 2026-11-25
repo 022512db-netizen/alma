@@ -21,7 +21,12 @@ Each started card runs in its **own herdr chat** (see the `herdr` skill), opened
 ```bash
 alma board                                   # every board: counts per column, where it runs
 alma board show "<board>"                    # its cards by column, with each chat's pane, status and last reply
+alma board card <card>                       # one card in full: board, column, chat, history (no id inside a card's chat: that card)
 ```
+
+### Inside a card's chat
+
+If you are the chat a card started, your first message ends in a `[Board context]` block: your card and board ids, your column, the board's other open cards and these commands. `alma board card` (no id) shows your card again. When your work is done, `alma board move <your card> review` (Alma also moves it when you stop); split off a sub-task with `alma board add <board> "<title>" --body "…"`; leave Done to the user.
 
 ## Making a board and its cards
 

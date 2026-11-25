@@ -3,7 +3,10 @@ import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardHerdrHost } from '../herdr';
-import { BoardError, BoardService, DEFAULT_PARALLEL, SETTLE_MS, taskText } from './board';
+import { BOARD_CONTEXT_MARKER, BoardError, BoardService, DEFAULT_PARALLEL, SETTLE_MS, cardPrompt, taskText } from './board';
+
+/** The task the person wrote: what a chat's text says before Alma's board context. */
+const userPart = (text: string) => text.split(BOARD_CONTEXT_MARKER)[0];
 
 interface Pane {
     pane_id: string;
@@ -119,7 +122,11 @@ describe('BoardService', () => {
         const card = (await svc.addCard(b.id, { title: 'Fix login', body: 'Make it 30s.' })).card;
         const { card: moved, error } = await svc.updateCard(card.id, { column: 'doing' });
         expect(error).toBeUndefined();
-        expect(herdr.started[0]).toMatchObject({ text: 'Fix login\n\nMake it 30s.', workspace: 'alma', agent: 'codex', title: 'Fix login' });
+        expect(herdr.started[0]).toMatchObject({ workspace: 'alma', agent: 'codex', title: 'Fix login' });
+        expect(userPart(herdr.started[0].text)).toBe('Fix login\n\nMake it 30s.');
+        expect(herdr.started[0].text).toContain(`card ${card.id} "Fix login" on the board "Alma" (${b.id}), in the column In progress`);
+        // The personal agent following it is told the task, not the chat's board context.
+        expect(herdr.started[0].followTask ?? '').not.toContain('[Board context]');
         expect(herdr.started[0].thread_id).toBeUndefined();
         expect(moved.column).toBe('doing');
         expect(moved.chat).toMatchObject({ paneId: 'w1:p1', workspace: 'alma', status: 'working' });
@@ -238,13 +245,16 @@ describe('BoardService', () => {
         await vi.advanceTimersByTimeAsync(SETTLE_MS + 10);
         expect(svc.card(card.id).column).toBe('review');
         await svc.sendCard(card.id, { text: 'Also handle empty input.' });
-        expect(herdr.started.at(-1)).toMatchObject({ text: 'Also handle empty input.', pane: 'w1:p1' });
+        expect(herdr.started.at(-1)).toMatchObject({ pane: 'w1:p1' });
+        expect(userPart(herdr.started.at(-1).text)).toBe('Also handle empty input.');
+        expect(herdr.started.at(-1).text).toContain(`${BOARD_CONTEXT_MARKER} Card ${card.id} "T" on the board "Alma" (${b.id}) is back In progress`);
         expect(svc.card(card.id).column).toBe('doing');
         herdr.panes.splice(0, 1);
         await svc.sendCard(card.id, { text: 'And docs.' });
         const got = svc.card(card.id);
         expect(got.chat!.paneId).toBe('w1:p2');
-        expect(herdr.started.at(-1).text).toBe('T\n\nAnd docs.');
+        expect(userPart(herdr.started.at(-1).text)).toBe('T\n\nAnd docs.');
+        expect(herdr.started.at(-1).text).toContain(`alma board move ${card.id} review`);
     });
 
     it('a followed board hands its chats to the main conversation; a CLI caller’s own thread wins', async () => {
@@ -295,6 +305,96 @@ describe('BoardService', () => {
         svc.sweep();
         svc.sweep();
         expect(svc.card(card.id).column).toBe('doing');
+    });
+});
+
+describe('a card chat knows its board', () => {
+    let herdr: ReturnType<typeof fakeHerdr>;
+    let svc: BoardService;
+    beforeEach(() => {
+        vi.useFakeTimers();
+        herdr = fakeHerdr();
+        svc = new BoardService({ file: null, herdr: () => herdr.host, changed: () => {} });
+        svc.start();
+    });
+    afterEach(() => {
+        svc.stop();
+        vi.useRealTimers();
+    });
+
+    it('its first message carries the board, its column, the cards beside it, where it runs and the commands', async () => {
+        const b = svc.createBoard({ name: 'Naive AI', workspace: 'naive-ai', cwd: '/code/naive', agent: 'claude', parallel: 0 });
+        const waiting = (await svc.addCard(b.id, { title: 'Write the docs' })).card;
+        const busy = (await svc.addCard(b.id, { title: 'Port the API', column: 'doing' })).card;
+        const review = (await svc.addCard(b.id, { title: 'Fix the login' })).card;
+        await svc.updateCard(review.id, { column: 'review' });
+        const done = (await svc.addCard(b.id, { title: 'Old thing' })).card;
+        await svc.updateCard(done.id, { column: 'done' });
+        const card = (await svc.addCard(b.id, { title: '测试一下这个卡片', body: '看看能不能跑起来' })).card;
+        await svc.runCard(card.id, {});
+        const text: string = herdr.started.at(-1).text;
+        const [task, context] = text.split(BOARD_CONTEXT_MARKER);
+        // The person's task first, untouched; the context apart under the marker.
+        expect(task).toBe('测试一下这个卡片\n\n看看能不能跑起来');
+        expect(context).toBeTruthy();
+        expect(text.indexOf('\n\n---\n[Board context]')).toBe(task.length);
+        for (const want of [
+            `card ${card.id} "测试一下这个卡片"`,
+            `the board "Naive AI" (${b.id})`,
+            'in the column In progress (doing)',
+            'workspace naive-ai, folder /code/naive, agent claude',
+            `To do: ${waiting.id} "Write the docs"`,
+            `In progress: ${busy.id} "Port the API"`,
+            `Review: ${review.id} "Fix the login"`,
+            `alma board card ${card.id}`,
+            `alma board show ${b.id}`,
+            `alma board move ${card.id} review`,
+            `alma board add ${b.id} "<title>"`,
+        ])
+            expect(context).toContain(want);
+        // Done cards and the card itself are not "other open cards".
+        expect(context).not.toContain(done.id);
+        expect(context.split(card.id).length - 1).toBe(3);
+    });
+
+    it('a card in a free chat (--pane) is not told the board’s place', () => {
+        const text = cardPrompt(
+            { id: 'c_1', title: 'T', body: '' },
+            { id: 'b_1', name: 'B', workspace: 'alma', parallel: 0 },
+            [{ id: 'c_1', title: 'T', column: 'todo' }],
+            'doing',
+            {}
+        );
+        expect(text).toContain('It runs in: workspace alma.');
+        expect(text).toContain('No other open cards on this board.');
+        expect(text).not.toContain('auto-run is on');
+        const many = Array.from({ length: 20 }, (_, i) => ({ id: `c_${i + 2}`, title: `Card ${i}`, column: 'todo' as const }));
+        expect(cardPrompt({ id: 'c_1', title: 'T', body: '' }, { id: 'b_1', name: 'B', parallel: 5 }, many, 'doing')).toContain('… 5 more');
+    });
+
+    it('a card keeps its history, and its chat finds it by pane', async () => {
+        const b = svc.createBoard({ name: 'B', workspace: 'alma', parallel: 0 });
+        const card = (await svc.addCard(b.id, { title: 'T' })).card;
+        await svc.updateCard(card.id, { column: 'doing' });
+        herdr.status('w1:p1', 'done');
+        await vi.advanceTimersByTimeAsync(SETTLE_MS + 10);
+        await svc.sendCard(card.id, { text: 'More, please.' });
+        const got = svc.cardWithBoard(card.id);
+        expect(got.board).toMatchObject({ id: b.id, name: 'B' });
+        expect(got.card.history!.map(e => `${e.event}${e.to ? `:${e.to}` : ''}`)).toEqual(['created:todo', 'moved:doing', 'started', 'moved:review', 'sent', 'moved:doing']);
+        expect(got.card.history!.find(e => e.event === 'started')).toMatchObject({ paneId: 'w1:p1' });
+        expect(got.card.history!.find(e => e.event === 'sent')).toMatchObject({ note: 'More, please.' });
+        // The board's list leaves history out; one card has it.
+        expect(svc.get(b.id).cards[0]).not.toHaveProperty('history');
+        expect(svc.byPane('w1:p1')).toMatchObject({ card: { id: card.id }, board: { id: b.id } });
+        expect(svc.byPane('w9:p9')).toEqual({ card: null, board: null });
+    });
+
+    it('a start that fails is in the history', async () => {
+        const b = svc.createBoard({ name: 'B', workspace: 'alma', parallel: 0 });
+        herdr.failWith('herdr exploded');
+        const card = (await svc.addCard(b.id, { title: 'T', column: 'doing' })).card;
+        expect(svc.card(card.id).history!.at(-1)).toMatchObject({ event: 'error', note: 'herdr exploded' });
     });
 });
 

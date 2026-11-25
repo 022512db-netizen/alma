@@ -36,7 +36,9 @@ export function registerBoardRoutes(app: Application, boards: BoardService): voi
     });
     route('post', '/api/boards/cards/:cardId/run', req => boards.runCard(req.params.cardId, body(req), from(req)));
     route('post', '/api/boards/cards/:cardId/send', req => boards.sendCard(req.params.cardId, body(req), from(req)));
-    route('get', '/api/boards/cards/:cardId', req => ({ card: boards.card(req.params.cardId) }));
+    route('get', '/api/boards/cards/:cardId', req => boards.cardWithBoard(req.params.cardId));
+    // The card a herdr chat works on (its pane id): `{ card: null, board: null }` for a chat no card started.
+    route('get', '/api/boards/by-pane/:paneId', req => boards.byPane(req.params.paneId));
 
     route('get', '/api/boards', () => ({ boards: boards.list() }));
     route('post', '/api/boards', req => ({ board: boards.createBoard(body(req)) }));

@@ -37,6 +37,7 @@
 {"method":"GET","path":"/api/boards/:boardId"},
 {"method":"PATCH","path":"/api/boards/:boardId"},
 {"method":"POST","path":"/api/boards/:boardId/cards"},
+{"method":"GET","path":"/api/boards/by-pane/:paneId"},
 {"method":"DELETE","path":"/api/boards/cards/:cardId"},
 {"method":"GET","path":"/api/boards/cards/:cardId"},
 {"method":"PATCH","path":"/api/boards/cards/:cardId"},

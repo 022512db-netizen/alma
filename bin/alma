@@ -766,6 +766,7 @@ Usage:
   alma board                           Boards: coding tasks as cards, each run in its own herdr chat (counts per column)
   alma board new <name> [--workspace W|--cwd D] [--agent A] [--parallel N] [--follow]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand)
   alma board show <board>              Its cards by column: To do, In progress, Review, Done
+  alma board card [<card>]             One card in full: its board, column, chat, history (no id: the card this herdr chat works on)
   alma board add <board> <title> [--body B] [--run]   Add a card to To do (--run: start it now)
   alma board move <card> <todo|doing|review|done> [--index N]   Move a card; into doing starts its chat
   alma board run <card> [--pane P]     Start a card now (a new chat, or continue free chat P)
@@ -5417,6 +5418,49 @@ Environment:
             }
             return;
         }
+        if (sub === 'card') {
+            // A card in full. With no id, inside a herdr chat: the card this chat works on.
+            const q = rest.join(' ').trim();
+            const pane = process.env.HERDR_PANE_ID;
+            if (!q && !pane) {
+                console.error('Usage: alma board card <card>   (or, inside a card\'s herdr chat, alma board card)');
+                process.exit(1);
+            }
+            const o = q ? await call('GET', `/api/boards/cards/${enc(q)}`) : await call('GET', `/api/boards/by-pane/${enc(pane)}`);
+            if (!o.card) {
+                console.log(`This chat (herdr pane ${pane}) works on no board card. \`alma board\` lists the boards.`);
+                return;
+            }
+            const c = o.card;
+            const b = o.board;
+            if (b) console.log(`Board: ${boardLine(b)}`);
+            console.log(`Card:  ${c.id} "${c.title}" — ${COL[c.column]} (${c.column})${c.needsYou ? ', its chat waits on the user' : ''}`);
+            const eff = k => c[k] ?? (b ? b[k] : undefined);
+            const place = [eff('workspace') && `workspace ${eff('workspace')}`, eff('cwd') && `folder ${eff('cwd')}`, eff('agent') && `agent ${eff('agent')}`].filter(Boolean);
+            if (place.length) console.log(`Runs:  ${place.join(', ')}`);
+            if (c.chat) console.log(`Chat:  ${chatLine(c).trim()}${pane && c.chat.paneId === pane ? '  (this chat)' : ''}`);
+            else console.log('Chat:  not started');
+            if (c.error) console.log(`Error: ${c.error}`);
+            console.log(`\nTask:\n${c.body && c.body.trim() ? `${c.title}\n\n${c.body.trim()}` : c.title}`);
+            if (c.lastReply) console.log(`\nLast reply:\n${c.lastReply}`);
+            if (Array.isArray(c.history) && c.history.length) {
+                console.log('\nHistory:');
+                for (const e of c.history) {
+                    const move = e.from || e.to ? ` ${e.from ? `${COL[e.from]} → ` : ''}${e.to ? COL[e.to] : ''}` : '';
+                    console.log(`  ${e.at.replace('T', ' ').slice(0, 19)}  ${e.event}${move}${e.paneId ? ` [${e.paneId}]` : ''}${e.note ? ` — ${e.note}` : ''}`);
+                }
+            }
+            if (b) {
+                const { cards } = await call('GET', `/api/boards/${enc(b.id)}`);
+                const others = cards.filter(x => x.id !== c.id && x.column !== 'done');
+                if (others.length) {
+                    console.log('\nOther open cards on this board:');
+                    for (const col of ['todo', 'doing', 'review']) for (const x of others.filter(y => y.column === col)) console.log(`  ${COL[col].padEnd(11)} ${x.id}  ${x.title}${chatLine(x)}`);
+                }
+            }
+            console.log(`\nMove it: alma board move ${c.id} review   ·   split off a sub-task: alma board add ${c.boardId} "<title>" --body "…"`);
+            return;
+        }
         if (sub === 'add') {
             const body = flag('--body');
             const run = has('--run');
@@ -5513,7 +5557,7 @@ Environment:
             console.log(`✅ Deleted the board "${q}" and its cards (their herdr chats stay open)`);
             return;
         }
-        console.error(`Unknown: alma board ${sub}. Try: alma board | new | show | add | move | run | send | edit | rm | set | delete`);
+        console.error(`Unknown: alma board ${sub}. Try: alma board | new | show | card | add | move | run | send | edit | rm | set | delete`);
         process.exit(1);
     }
 

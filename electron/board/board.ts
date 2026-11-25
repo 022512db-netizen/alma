@@ -44,6 +44,19 @@ export interface CardChat {
     agent: string;
 }
 
+/** One thing that happened to a card: `alma board card` shows them, so its chat can find its way back. */
+export interface CardEvent {
+    at: string;
+    /** created | moved | started | sent | error */
+    event: string;
+    from?: Column;
+    to?: Column;
+    /** The chat it started in (started). */
+    paneId?: string;
+    /** What was sent, the error, or why it moved (clipped). */
+    note?: string;
+}
+
 export interface Card {
     id: string;
     boardId: string;
@@ -61,6 +74,8 @@ export interface Card {
     updatedAt: string;
     startedAt?: string;
     finishedAt?: string;
+    /** Newest last, at most HISTORY_MAX; only `card()` hands it out. */
+    history?: CardEvent[];
 }
 
 /** A card as clients get it: its chat's live status, and whether it waits on the person. */
@@ -90,6 +105,7 @@ const GONE_TICKS = 2;
 const TICK_MS = 10_000;
 const REPLY_MAX = 1_500;
 const TITLE_MAX = 200;
+const HISTORY_MAX = 40;
 
 interface SnapPane {
     pane_id: string;
@@ -135,10 +151,68 @@ function setOptional<T extends object>(o: T, key: keyof T, v: string | null | un
     else (o as Record<keyof T, unknown>)[key] = v;
 }
 
-/** What a card's chat is told: the card itself. */
+/** The card itself, as the person wrote it. */
 export function taskText(card: Pick<Card, 'title' | 'body'>): string {
     const body = card.body.trim();
     return body ? `${card.title.trim()}\n\n${body}` : card.title.trim();
+}
+
+/**
+ * Where a card's chat stands: it opens the block Alma adds under the person's task.
+ * Clients show the text before it as the message and fold the block away.
+ */
+export const BOARD_CONTEXT_MARKER = '\n\n---\n[Board context]';
+const COLUMN_NAMES: Record<Column, string> = { todo: 'To do', doing: 'In progress', review: 'Review', done: 'Done' };
+const SIBLINGS_MAX = 15;
+
+/**
+ * What a card's chat is told: the card as the person wrote it, then — apart, under BOARD_CONTEXT_MARKER —
+ * which board and column it is on, the cards beside it, where it runs and the `alma board` commands it may use.
+ * `cards` is the board's cards (this one included); `column` is where the card stands once its chat starts.
+ */
+export function cardPrompt(
+    card: Pick<Card, 'id' | 'title' | 'body' | 'workspace' | 'cwd' | 'agent'>,
+    board: Pick<Board, 'id' | 'name' | 'workspace' | 'cwd' | 'agent' | 'parallel'>,
+    cards: Pick<Card, 'id' | 'title' | 'column'>[],
+    column: Column,
+    run: { workspace?: string; cwd?: string; agent?: string } = {}
+): string {
+    const q = (s: string) => `"${s.replace(/\s+/g, ' ').trim()}"`;
+    const lines = [
+        'Added by Alma; the task is everything above the line.',
+        `You are the chat of card ${card.id} ${q(card.title)} on the board ${q(board.name)} (${board.id}), in the column ${COLUMN_NAMES[column]} (${column}).`,
+    ];
+    const workspace = run.workspace ?? card.workspace ?? board.workspace;
+    const cwd = run.cwd ?? card.cwd ?? board.cwd;
+    const agent = run.agent ?? card.agent ?? board.agent;
+    const where = [workspace && `workspace ${workspace}`, cwd && `folder ${cwd}`, agent && `agent ${agent}`].filter(Boolean);
+    if (where.length) lines.push(`It runs in: ${where.join(', ')}.`);
+    const others = cards.filter(c => c.id !== card.id && c.column !== 'done');
+    if (others.length) {
+        lines.push('Other open cards on this board:');
+        for (const col of ['todo', 'doing', 'review'] as const) {
+            const these = others.filter(c => c.column === col);
+            if (!these.length) continue;
+            const shown = these.slice(0, SIBLINGS_MAX).map(c => `${c.id} ${q(clip(c.title, 80))}`);
+            if (these.length > shown.length) shown.push(`… ${these.length - shown.length} more`);
+            lines.push(`- ${COLUMN_NAMES[col]}: ${shown.join('; ')}`);
+        }
+    } else lines.push('No other open cards on this board.');
+    lines.push(
+        'The board, through the `alma board` CLI (run it in your shell; if `alma` is not found, `~/.local/bin/alma`):',
+        `- \`alma board card ${card.id}\` — this card: its board, column, chat and history (\`alma board card\` alone works from this chat too)`,
+        `- \`alma board show ${board.id}\` — the whole board`,
+        `- \`alma board move ${card.id} review\` — when your work is done, move this card to Review (Alma also does it when this chat stops)`,
+        `- \`alma board add ${board.id} "<title>" --body "<what to do, and what done means>"\` — split off a sub-task as its own card${board.parallel > 0 ? ' (auto-run is on: it may start at once in a chat of its own)' : ''}`,
+        '- `alma board edit <card> --body "…"`, `alma board send <card> "<more work>"` — other cards; leave Done to the user.'
+    );
+    return `${taskText(card)}${BOARD_CONTEXT_MARKER} ${lines.join('\n')}`;
+}
+
+/** A follow-up for a card's live chat: the note, then one line of board context under the same marker. */
+export function sendText(card: Pick<Card, 'id' | 'title'>, board: Pick<Board, 'id' | 'name'> | undefined, note: string): string {
+    const on = board ? ` on the board "${board.name}" (${board.id})` : '';
+    return `${note}${BOARD_CONTEXT_MARKER} Card ${card.id} "${card.title}"${on} is back In progress. \`alma board card ${card.id}\` shows it; \`alma board move ${card.id} review\` when done.`;
 }
 
 export interface BoardServiceOptions {
@@ -204,11 +278,34 @@ export class BoardService {
     get(idOrName: string): { board: BoardView; cards: CardView[] } {
         const board = this.findBoard(idOrName);
         const panes = this.panes();
-        return { board: this.boardView(board, panes), cards: this.cardsOf(board.id).map(c => this.cardView(c, panes)) };
+        return {
+            board: this.boardView(board, panes),
+            cards: this.cardsOf(board.id).map(c => {
+                const { history: _history, ...v } = this.cardView(c, panes);
+                return v;
+            }),
+        };
     }
 
     card(id: string): CardView {
         return this.cardView(this.findCard(id), this.panes());
+    }
+
+    /** A card with its board: what `alma board card` shows. */
+    cardWithBoard(id: string): { card: CardView; board: BoardView } {
+        const card = this.findCard(id);
+        const panes = this.panes();
+        const board = this.boards.find(b => b.id === card.boardId)!;
+        return { card: this.cardView(card, panes), board: this.boardView(board, panes) };
+    }
+
+    /** The card whose chat is herdr pane `paneId` (the latest started, when a pane ran several), with its board; nulls when none. */
+    byPane(paneId: string): { card: CardView | null; board: BoardView | null } {
+        const id = paneId.trim();
+        const card = this.cards
+            .filter(c => c.chat?.paneId === id)
+            .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''))[0];
+        return card ? this.cardWithBoard(card.id) : { card: null, board: null };
     }
 
     findBoard(idOrName: string): Board {
@@ -338,6 +435,7 @@ export class BoardService {
         setOptional(card, 'workspace', optional(input.workspace, 'workspace'));
         setOptional(card, 'cwd', optional(input.cwd, 'cwd'));
         setOptional(card, 'agent', agentOf(input.agent));
+        this.log(card, { event: 'created', to: card.column });
         this.cards.push(card);
         this.save();
         this.options.changed(board.id);
@@ -414,7 +512,8 @@ export class BoardService {
             const error = await this.startCard(card, {}, from);
             return { card: this.card(card.id), ...(error ? { error } : {}) };
         }
-        await host.start({ text: note, pane: card.chat.paneId, thread_id: this.followThread(card, from) }, this.followTask(card, note));
+        await host.start({ text: sendText(card, this.boards.find(b => b.id === card.boardId), note), pane: card.chat.paneId, thread_id: this.followThread(card, from) }, this.followTask(card, note));
+        this.log(card, { event: 'sent', note });
         this.place(card, 'doing');
         delete card.error;
         delete card.finishedAt;
@@ -452,6 +551,7 @@ export class BoardService {
         const host = this.options.herdr();
         const fail = (message: string) => {
             card.error = message;
+            this.log(card, { event: 'error', note: message });
             if (card.column === 'doing') this.place(card, 'todo', 0);
             card.updatedAt = nowIso();
             this.save();
@@ -467,13 +567,17 @@ export class BoardService {
             await host.ensureOnline();
             if (!host.online()) return fail('herdr is not running');
             const task = taskText(card);
+            const agent = card.agent ?? board?.agent;
+            const prompt = board
+                ? cardPrompt(card, board, this.cardsOf(board.id), 'doing', opts.pane ? {} : { workspace, cwd, agent })
+                : task;
             const result = await host.start(
                 {
-                    text: task,
+                    text: prompt,
                     pane: opts.pane,
                     workspace: opts.pane ? undefined : workspace,
                     cwd: opts.pane ? undefined : cwd,
-                    agent: card.agent ?? board?.agent,
+                    agent,
                     title: clip(card.title, 60),
                     thread_id: this.followThread(card, from),
                 },
@@ -481,6 +585,7 @@ export class BoardService {
             );
             card.chat = { paneId: result.pane_id, workspaceId: result.workspace_id, workspace: result.workspace, agent: result.agent };
             if (card.column !== 'doing') this.place(card, 'doing');
+            this.log(card, { event: 'started', paneId: result.pane_id, note: `${result.agent} in ${result.workspace}` });
             delete card.error;
             delete card.lastReply;
             delete card.finishedAt;
@@ -617,6 +722,12 @@ export class BoardService {
         for (const id of [...this.seen.keys()]) if (!sig.has(id)) this.seen.delete(id);
     }
 
+    private log(card: Card, e: Omit<CardEvent, 'at'>): void {
+        const h = (card.history ??= []);
+        h.push({ at: nowIso(), ...e, ...(e.note ? { note: clip(e.note.replace(/\s+/g, ' ').trim(), 200) } : {}) });
+        if (h.length > HISTORY_MAX) h.splice(0, h.length - HISTORY_MAX);
+    }
+
     // ── Order ──────────────────────────────────────────────────────
 
     /** Puts a card at `index` of `column` (the bottom when moved there without one) and renumbers both columns. */
@@ -627,7 +738,10 @@ export class BoardService {
         others.splice(at, 0, card);
         card.column = column;
         others.forEach((c, i) => (c.order = i));
-        if (from !== column) this.renumber(card.boardId, from);
+        if (from !== column) {
+            this.renumber(card.boardId, from);
+            this.log(card, { event: 'moved', from, to: column });
+        }
     }
 
     private renumber(boardId: string, column: Column): void {

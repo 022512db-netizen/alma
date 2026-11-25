@@ -22,6 +22,14 @@ Rules the server applies (clients never do these themselves):
   chat is opened in the card's (else the board's) workspace/folder with the
   card's title and body as the task. If that fails the card goes back to
   `todo` with `error` set.
+- **The chat knows its board.** Under the task, after
+  `\n\n---\n[Board context]` (`BOARD_CONTEXT_MARKER`), the first message
+  says which card and board it is (ids and names), its column, the board's
+  other open cards (To do / In progress / Review, ids and titles), where it
+  runs, and the `alma board` commands it may use (`card`, `show`,
+  `move <card> review`, `add` for sub-tasks). A `send` to the live chat gets
+  one line of the same context under the marker. Clients show the text before
+  the marker as the message and fold the rest away.
 - The card's chat starts working → the card moves to `doing` (from `review`).
 - The chat stops (a finished turn, held 4 s) → the card moves to `review`,
   with `lastReply` (the chat's final words, clipped).
@@ -43,7 +51,8 @@ All bodies are JSON. Errors: `{ "error": { "code", "message" } }` (HTTP 400/404,
 GET    /api/boards                      → { boards: Board[] }          (each with counts)
 POST   /api/boards                      { name, workspace?, cwd?, agent?, parallel?, follow? } → { board }
 GET    /api/boards/:boardId             → { board: Board, cards: Card[] }   (cards in column, then order; :boardId = id or name)
-GET    /api/boards/cards/:cardId        → { card }
+GET    /api/boards/cards/:cardId        → { card, board }               (card with its history)
+GET    /api/boards/by-pane/:paneId      → { card, board }               (the card herdr pane :paneId works on; both null when none)
 PATCH  /api/boards/:boardId             { name?, workspace?, cwd?, agent?, parallel?, follow? } → { board }
 DELETE /api/boards/:boardId             → { ok: true }                 (its cards too; chats are left alone)
 
@@ -102,7 +111,11 @@ the column changes, unchanged otherwise. A PATCH that moves a card into
   `gone` when the pane no longer exists. `chat.title` is the pane's current
   turn title when known.
 - Opening the card's chat = opening herdr pane `chat.paneId` the way the app
-  already opens a herdr chat.
+  already opens a herdr chat. From a herdr chat back to its card's board:
+  `GET /api/boards/by-pane/:paneId`.
+- `history` (only from `GET /api/boards/cards/:cardId` and `by-pane`, never in
+  a board's card list): up to 40 events, oldest first,
+  `{ at, event: created|moved|started|sent|error, from?, to?, paneId?, note? }`.
 
 ## Live updates
 
@@ -125,6 +138,8 @@ Phones already talk to one computer at a time: they show that computer's.
 alma board                                   boards, with counts
 alma board new "<name>" [--workspace W | --cwd DIR] [--agent A] [--parallel N (default 5)] [--follow]
 alma board show <board>                      its cards by column (board = id or name)
+alma board card [<card>]                     one card in full: board, column, chat, history, other open cards
+                                             (no id, inside a herdr chat: the card that chat works on)
 alma board add <board> "<title>" [--body "…"] [--run]
 alma board move <card> <todo|doing|review|done> [--index N]
 alma board run <card> [--pane P]             start it now
