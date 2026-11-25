@@ -1213,9 +1213,18 @@ fun IosSheet(
 
 /** iOS's regular horizontal size class: a window 600dp wide or more (a
  *  tablet, an open foldable), the width the chats list splits at. Read
- *  from the configuration, which follows the window as a foldable opens. */
+ *  from the configuration, which follows the window as a foldable opens.
+ *  Not the width alone: a phone held sideways is 600dp wide and more, and
+ *  turning it swapped the chats list for the split view and the Computer
+ *  sheet for a cover, building their pages anew, so the full-screen
+ *  computer screen closed as the phone turned and its rotate button
+ *  turned it back upright (Discord: fengweilin). A phone stays compact
+ *  either way, as an iPhone does. */
 @Composable
-fun isRegularWidth(): Boolean = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+fun isRegularWidth(): Boolean {
+    val c = androidx.compose.ui.platform.LocalConfiguration.current
+    return c.screenWidthDp >= 600 && c.smallestScreenWidthDp >= 600
+}
 
 /** A full-screen cover: slides up over everything, back closes it.
  *  [darkTop]/[darkBottom]: the cover is black under that system bar (a
