@@ -9,6 +9,7 @@ import SwiftUI
 /// ALMA_DEV_HERDR_SEARCH=<query>: the list opens with that search typed.
 /// ALMA_DEV_HERDR_SENT=1: p3's agent has sent files with `alma send`.
 /// ALMA_DEV_HERDR_REPLY=1: a reply comes in live 2.5s after a chat opens.
+/// ALMA_DEV_HERDR_CODEX=1: p4's calls have all finished and a note follows.
 struct DevHerdrSurface: View {
     @AppEnvironment private var app
     @State private var path: [String] = []
@@ -201,6 +202,12 @@ enum DevHerdrFixture {
                 ["id": "w9", "kind": "tool", "time": iso(90), "tool": ["id": "a6", "name": "Grep", "done": true, "input": ["pattern": "waitForExistence"], "result": "…"]],
                 ["id": "w10", "kind": "tool", "time": iso(40), "tool": ["id": "a7", "name": "Edit", "done": false, "input": ["file_path": "/Users/me/alma/ios-native/AlmaUITests/MenuUITests.swift", "old_string": "app.buttons[\"Settings\"].tap()", "new_string": "XCTAssertTrue(app.buttons[\"Settings\"].waitForExistence(timeout: 2))\napp.buttons[\"Settings\"].tap()"]]],
         ]
+        // Codex between calls (ALMA_DEV_HERDR_CODEX=1): every call has
+        // finished and a note follows; the turn's steps keep their tail.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CODEX"] == "1" {
+            items[items.count - 1] = ["id": "w10", "kind": "tool", "time": iso(40), "tool": ["id": "a7", "name": "Edit", "done": true, "input": ["file_path": "/Users/me/alma/ios-native/AlmaUITests/MenuUITests.swift", "old_string": "app.buttons[\"Settings\"].tap()", "new_string": "XCTAssertTrue(app.buttons[\"Settings\"].waitForExistence(timeout: 2))\napp.buttons[\"Settings\"].tap()"]]]
+            items.append(["id": "w13", "kind": "assistant", "time": iso(20), "text": "Waiting for the button before tapping it; running the test again."])
+        }
         // A finished subagent among the live steps: ALMA_DEV_HERDR_SUBAGENT_CARD=1.
         // 20 s in, four more steps push it out of the live tail.
         if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SUBAGENT_CARD"] == "1" {
