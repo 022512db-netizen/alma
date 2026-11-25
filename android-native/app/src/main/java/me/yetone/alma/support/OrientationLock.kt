@@ -59,10 +59,17 @@ object OrientationLock {
      */
     fun configurationChanged(a: Activity) = apply(a, allowed(a))
 
-    /** What the mask allows, honouring the phone's rotation lock the way iOS does. */
-    private fun userOrientation(m: Mask): Int = when (m) {
+    /**
+     * What the mask allows, honouring the phone's rotation lock the way iOS
+     * does. A landscape-only mask is not the lock's to overrule: iOS turns
+     * an interface that has no portrait sideways with the lock on, so it is
+     * SENSOR_LANDSCAPE (either side, by the sensor, lock or not), never
+     * USER_LANDSCAPE, which under the lock some phones (HyperOS, One UI)
+     * answer with the locked portrait, and AOSP with the other side.
+     */
+    internal fun userOrientation(m: Mask): Int = when (m) {
         Mask.Portrait -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        Mask.Landscape -> ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
+        Mask.Landscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         Mask.LandscapeLeft -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         Mask.LandscapeRight -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
         Mask.AllButUpsideDown -> ActivityInfo.SCREEN_ORIENTATION_USER
@@ -70,7 +77,7 @@ object OrientationLock {
     }
 
     /** A turn forced whatever the rotation lock says. */
-    private fun forcedOrientation(m: Mask): Int = when (m) {
+    internal fun forcedOrientation(m: Mask): Int = when (m) {
         Mask.Portrait -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         Mask.Landscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         Mask.LandscapeLeft -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
@@ -94,6 +101,22 @@ object OrientationLock {
         val a = activity?.get() ?: return
         apply(a, allowed(a))
     }
+
+    /**
+     * The rotate button: narrow to [m] and turn toward [toward] in one
+     * answer. Two answers in a row (the mask's, then the turn's) made the
+     * window turn one way and then the other, and the mask's answer at the
+     * next configuration change took the turn back.
+     */
+    fun pin(m: Mask, toward: Mask) {
+        mask = m
+        val a = activity?.get() ?: return
+        if (isTablet(a)) apply(a, allowed(a)) else apply(a, forcedOrientation(toward))
+    }
+
+    /** A window that turns with the device by itself (a tablet, a foldable): no rotate button. */
+    val turnsFreely: Boolean
+        get() = activity?.get()?.let { isTablet(it) } ?: false
 
     /** What the window shows right now, read from the activity rather than a size a view may still hold. */
     val isSideways: Boolean

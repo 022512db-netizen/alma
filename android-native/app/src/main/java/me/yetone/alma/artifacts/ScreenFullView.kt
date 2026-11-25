@@ -94,9 +94,11 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
      *  upper half and the keys on the lower one, like a laptop. */
     val tabletop = me.yetone.alma.support.LocalFold.current?.takeIf { it.tabletop }
     val showsKeys = keysShown ?: (!landscape || tabletop != null)
-    /** Regular width (a tablet, an open foldable): the window turns with
-     *  the device and has room either way, so no rotate button. */
-    val regular = me.yetone.alma.design.isRegularWidth()
+    /** A tablet or a foldable: the window turns with the device and has
+     *  room either way, so no rotate button. Not the width: a phone held
+     *  sideways is 600dp wide and more, and lost the button that turns it
+     *  back (iOS asks the size class, compact on a phone either way). */
+    val regular = LocalConfiguration.current.smallestScreenWidthDp >= 600 || OrientationLock.turnsFreely
     val windowHeight = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
     val density = androidx.compose.ui.platform.LocalDensity.current
     val dictating = live.dictation.state != Dictation.State.Idle
@@ -113,7 +115,7 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
     LaunchedEffect(Unit) {
         if (DevFlags.screenLandscape) {
             delay(1200)
-            OrientationLock.request(OrientationLock.Mask.LandscapeRight)
+            OrientationLock.pin(OrientationLock.Mask.Landscape, OrientationLock.Mask.LandscapeRight)
         }
     }
     LaunchedEffect(Unit) {
@@ -142,11 +144,9 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
     fun turn() {
         Haptics.selection()
         if (OrientationLock.isSideways) {
-            OrientationLock.allow(OrientationLock.Mask.AllButUpsideDown)
-            OrientationLock.request(OrientationLock.Mask.Portrait)
+            OrientationLock.pin(OrientationLock.Mask.AllButUpsideDown, OrientationLock.Mask.Portrait)
         } else {
-            OrientationLock.allow(OrientationLock.Mask.Landscape)
-            OrientationLock.request(OrientationLock.Mask.LandscapeRight)
+            OrientationLock.pin(OrientationLock.Mask.Landscape, OrientationLock.Mask.LandscapeRight)
         }
     }
 
@@ -171,28 +171,33 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
         ) {
             ChromeCircle("xmark", "Close") { close() }
 
-            Spacer(Modifier.weight(1f))
-
-            Row(
-                Modifier.widthIn(max = 520.dp).height(30.dp).floatingChrome(CircleShape, tint = OverBlackGlass).padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(if (live.bound) Theme.accent else Theme.Text.tertiary))
-                Box(Modifier.weight(1f, fill = false)) {
-                    ScreenStatusText(live, linkDetail, { linkDetail = !linkDetail }, primaryOnNotice = false)
-                }
-                if (zoom.scale > 1) {
-                    Box(
-                        Modifier.clickable(remember { MutableInteractionSource() }, null) {
-                            Haptics.selection()
-                            zoom = PageZoom()
-                        },
-                    ) { T("1×", IosFont.footnote.medium, Theme.Text.primary) }
+            // The status takes the room the buttons leave, centred in it,
+            // and gives way first: measured before the buttons after it, a
+            // long status (an error, the link detail) took the whole row
+            // upright and squeezed the buttons on its right out of sight.
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Row(
+                    Modifier.widthIn(max = 520.dp).height(30.dp).floatingChrome(CircleShape, tint = OverBlackGlass).padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(if (live.bound) Theme.accent else Theme.Text.tertiary))
+                    // Whole or not at all, as on iOS: upright, the bar's
+                    // buttons may leave it a few letters, and "Co…" says
+                    // nothing the dot doesn't.
+                    WholeOrNothing(Modifier.weight(1f, fill = false)) {
+                        ScreenStatusText(live, linkDetail, { linkDetail = !linkDetail }, primaryOnNotice = false)
+                    }
+                    if (zoom.scale > 1) {
+                        Box(
+                            Modifier.clickable(remember { MutableInteractionSource() }, null) {
+                                Haptics.selection()
+                                zoom = PageZoom()
+                            },
+                        ) { T("1×", IosFont.footnote.medium, Theme.Text.primary) }
+                    }
                 }
             }
-
-            Spacer(Modifier.weight(1f))
 
             if (live.windowsSupported) {
                 ScreenTargetPill(
@@ -279,6 +284,25 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
         }
     }
     if (picking) ScreenTargetSheet(live) { picking = false }
+}
+
+/** [content] at its own width if that fits, else nothing (`ViewThatFits`
+ *  between it and an empty view). */
+@Composable
+private fun WholeOrNothing(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(content, modifier) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, maxWidth = androidx.compose.ui.unit.Constraints.Infinity)
+        val placeables = measurables.map { it.measure(loose) }
+        val w = placeables.maxOfOrNull { it.width } ?: 0
+        val h = placeables.maxOfOrNull { it.height } ?: 0
+        if (w > constraints.maxWidth) {
+            layout(0, h.coerceIn(constraints.minHeight, constraints.maxHeight)) {}
+        } else {
+            layout(w.coerceAtLeast(constraints.minWidth), h.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+                placeables.forEach { it.place(0, 0) }
+            }
+        }
+    }
 }
 
 /** Glass over the page's black backdrop: neutral (19,19,19) on iOS 26,
