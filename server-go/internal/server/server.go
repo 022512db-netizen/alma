@@ -952,6 +952,7 @@ func New(cfg Config) *Server {
 		HTTP: func() *http.Client { return providers.GlobalClient(s.DB) }}).Register(r)
 	wss := &workspaces.Service{DB: s.DB, Bridge: s.Bridge, DataDir: s.cfg.DataDir, AdmitWS: s.admitWS, Proxy: s.Proxy,
 		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}}}
+	wss.Resolve = s.Refs.Resolve // G23: the card names its resume pointers
 	wss.Register(r)
 	s.Workspaces = wss
 	s.turnTools = &turnkeys.Service{DB: s.DB, Settings: s.Settings.Stored, Agents: s.Settings.ManagedAgents,

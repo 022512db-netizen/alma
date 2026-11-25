@@ -69,6 +69,10 @@ type Service struct {
 	// Proxy is Node, for the /ws/workspace/:id connections Go leaves to it
 	// (G9b); nil leaves the whole socket to Node.
 	Proxy http.Handler
+	// Resolve is resolveReference(uri, {full}) for the kinds Go resolves
+	// (turnrefs.Resolve; found=false for a non-reference). The project
+	// card names its raw resume pointers with it; nil leaves those to Node.
+	Resolve func(ctx context.Context, uri string, full bool) (*jsonx.Object, bool, error)
 }
 
 var errDefer = httpx.ErrDefer

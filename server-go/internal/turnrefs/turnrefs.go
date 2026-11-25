@@ -14,6 +14,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -39,6 +40,14 @@ const (
 )
 
 var errNode = errors.New("turnrefs: node")
+
+// nodeWhy is errNode carrying the reason (for the callers' logs).
+func nodeWhy(err error) error {
+	if errors.Is(err, errNode) {
+		return err
+	}
+	return fmt.Errorf("%w: %v", errNode, err)
+}
 
 // ChildEnv adds the bridge URL to the Node child's environment;
 // ALMA_NODE_TURN_REFS=1 keeps the block in Node.
@@ -220,7 +229,7 @@ func (r *resolver) resolve(uri, kind string) (card, error) {
 		return card{}, errNode
 	}
 	if err != nil {
-		return card{}, errNode
+		return card{}, nodeWhy(err)
 	}
 	if c == nil {
 		return card{uri: uri, kind: kind, title: id, summary: missingText}, nil
@@ -943,7 +952,7 @@ func Resolve(ctx context.Context, db *sql.DB, raw string, full bool) (out *jsonx
 		// first (the message and snippet providers only read).
 		_, segs := refs.URISegments(uri)
 		if err := threadshttp.RepairForRead(ctx, db, segs[0]); err != nil {
-			return nil, false, errNode
+			return nil, false, nodeWhy(err)
 		}
 	}
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -954,7 +963,7 @@ func Resolve(ctx context.Context, db *sql.DB, raw string, full bool) (out *jsonx
 	r := &resolver{ctx: ctx, tx: tx, full: full}
 	c, err := r.resolve(uri, kind)
 	if err != nil {
-		return nil, false, errNode
+		return nil, false, err
 	}
 	if c.obj == nil { // the provider's null
 		c.obj = cardObj(&c, c.title)

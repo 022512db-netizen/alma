@@ -8,13 +8,16 @@ package workspaces
 // updateWorkspace (the column plus updatedAt) and the workspace_updated
 // broadcast.
 //
-// Node keeps: a card whose resume pointers need naming
-// (nameResumePointers resolves a raw label through the reference
-// providers, which run in Node), a body or stored value holding a lone
-// surrogate, a text cut that would split a surrogate pair, a stored column
-// that is not text, a body that is not a JSON object.
+// G23: nameResumePointers runs here too for the thread, message and snippet
+// kinds Go resolves (Service.Resolve, turnrefs.Resolve).
+//
+// Node keeps: a raw-labelled pointer of another kind (its provider runs in
+// Node), a body or stored value holding a lone surrogate, a text cut that
+// would split a surrogate pair, a stored column that is not text, a body
+// that is not a JSON object.
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"regexp"
@@ -124,19 +127,51 @@ func cleanResume(v any) ([]any, error) {
 	return out, nil
 }
 
-// named is nameResumePointers where it changes nothing: a pointer whose
-// label is raw (isRawResumeLabel) is resolved by Node's reference
-// providers, so the request defers.
-func named(pointers []any) ([]any, error) {
-	for _, v := range pointers {
+// rawLabel is isRawResumeLabel: no name given, or the URI (or a pasted
+// `@kind/id`) standing in for one.
+func rawLabel(uri, label string) bool {
+	label = jsonx.TrimJS(label)
+	return label == "" || label == uri || strings.HasPrefix(label, "alma://") || label == strings.Replace(uri, "alma://", "@", 1) && strings.HasPrefix(uri, "alma://")
+}
+
+// named is nameResumePointers: a pointer with a raw label takes the
+// resolved title (cleanText, 200) of an object that exists; anything else
+// keeps its label. Node's catch, which keeps the label on a throw, is not
+// followed: a resolve Go cannot make defers.
+func (s *Service) named(ctx context.Context, pointers []any) ([]any, error) {
+	out := make([]any, len(pointers))
+	for i, v := range pointers {
 		p := v.(*jsonx.Object)
+		out[i] = p
 		uri, _ := p.Val("uri").(string)
-		label := jsonx.TrimJS(p.Val("label").(string))
-		if label == "" || label == uri || strings.HasPrefix(label, "alma://") || label == "@"+strings.TrimPrefix(uri, "alma://") && strings.HasPrefix(uri, "alma://") {
+		label, _ := p.Val("label").(string)
+		if !rawLabel(uri, label) {
+			continue
+		}
+		if s.Resolve == nil {
 			return nil, errNaming
 		}
+		c, found, err := s.Resolve(ctx, uri, false)
+		if err != nil {
+			log.Printf("[workspaces] project card: naming %s is Node's (%v)", uri, err)
+			return nil, errNaming
+		}
+		if !found || c.Val("exists") != true {
+			continue
+		}
+		title, err := cleanText(c.Val("title"), 200)
+		if err != nil {
+			log.Printf("[workspaces] project card: the title of %s is Node's (%v)", uri, err)
+			return nil, err
+		}
+		if title == "" {
+			continue
+		}
+		q := p.Clone()
+		q.Set("label", title)
+		out[i] = q
 	}
-	return pointers, nil
+	return out, nil
 }
 
 // storedJSON reads a project_card / project_config column the way
@@ -362,14 +397,20 @@ func (s *Service) getCard(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 	}
 	var outCard any
 	if card != nil {
-		if _, err := named(card.Val("resume").([]any)); err != nil {
+		res, err := s.named(r.Context(), card.Val("resume").([]any))
+		if err != nil {
 			return err
 		}
+		card.Set("resume", res)
 		if pr, ok := jsonx.AsObject(card.Val("proposal")); ok {
 			if list, ok := pr.Val("resume").([]any); ok {
-				if _, err := named(list); err != nil {
+				list, err := s.named(r.Context(), list)
+				if err != nil {
 					return err
 				}
+				pr = pr.Clone()
+				pr.Set("resume", list)
+				card.Set("proposal", pr)
 			}
 		}
 		outCard = dropUndef(card)
@@ -413,7 +454,7 @@ func (s *Service) putCard(w http.ResponseWriter, r *http.Request, raw []byte, ov
 	if err != nil {
 		return err
 	}
-	if _, err := named(res); err != nil {
+	if res, err = s.named(r.Context(), res); err != nil {
 		return err
 	}
 	card.Set("resume", res)
@@ -454,7 +495,7 @@ func (s *Service) proposeCard(w http.ResponseWriter, r *http.Request, raw []byte
 		if err != nil {
 			return err
 		}
-		if _, err := named(res); err != nil {
+		if res, err = s.named(r.Context(), res); err != nil {
 			return err
 		}
 		pr.Set("resume", res)
@@ -514,7 +555,7 @@ func (s *Service) resolveProposal(w http.ResponseWriter, r *http.Request, raw []
 			}
 			return existing.Val(k)
 		}
-		res, err := named(pick("resume").([]any))
+		res, err := s.named(r.Context(), pick("resume").([]any))
 		if err != nil {
 			return err
 		}
