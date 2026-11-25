@@ -327,7 +327,7 @@ func (s *Service) persistBufferToCache(buf []byte, mediaType string) (string, er
 }
 
 // appendRow writes a new assistant row on the active path (parent = its
-// tail, depth 0, slot = id) and has Node index and broadcast it. done=false:
+// tail, depth 0, slot = id) and has it indexed and broadcast (noticeAdded). done=false:
 // nothing was written.
 func (s *Service) appendRow(ctx context.Context, threadID string, parts []any, metadata *jsonx.Object, label string) (id string, done bool) {
 	db, err := s.db()
@@ -358,9 +358,7 @@ func (s *Service) appendRow(ctx context.Context, threadID string, parts []any, m
 		return "", false
 	}
 	log.Printf("[threads-b97] %s thread %s: Go wrote row %s", label, threadID, id)
-	if _, err := s.threadsRT(ctx, "notice-added", "threadId", threadID, "messageId", id); err != nil {
-		log.Printf("[threads-b97] %s thread %s: Node's index and broadcast of %s did not answer: %v", label, threadID, id, err)
-	}
+	s.noticeAdded(ctx, db, threadID, id, "threads-b97 "+label)
 	return id, true
 }
 

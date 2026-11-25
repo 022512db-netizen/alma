@@ -1,0 +1,7 @@
+notify 1: {"ok":true,"messageId":"<row1>"}
+  message_added {"createdAt":"<ts>","depth":0,"id":"<row1>","message":{"id":"<ui1>","metadata":{"threadNotice":true},"parts":[{"text":"ct-g23 idle notice ✓ 😀 «q» \u003cb\u003e\u0026amp;\u003c/b\u003e","type":"text"}],"role":"assistant"},"metadata":{"depth":0,"slotId":"<row1>","versionCount":1,"versionIndex":0},"parentId":null,"parentToolCallId":null,"slotId":"<row1>","threadId":"<tid>","timestamp":"<ts>","updatedAt":"<ts>"}
+  fts 1 ct-g23 idle notice ✓ 😀 «q» <b>&amp;</b>
+notify 2: {"ok":true,"messageId":"<row2>"}
+  message_added {"createdAt":"<ts>","depth":0,"id":"<row2>","message":{"id":"<ui2>","metadata":{"noContext":true,"threadNotice":true},"parts":[{"text":"second\n\tnotice","type":"text"}],"role":"assistant"},"metadata":{"depth":0,"slotId":"<row2>","versionCount":1,"versionIndex":0},"parentId":"<row1>","parentToolCallId":null,"slotId":"<row2>","threadId":"<tid>","timestamp":"<ts>","updatedAt":"<ts>"}
+  fts 1 second
+	notice

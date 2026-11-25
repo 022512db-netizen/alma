@@ -246,9 +246,7 @@ func (s *Service) writeNotice(ctx context.Context, w http.ResponseWriter, r *htt
 		return false, err
 	}
 	log.Printf("[gen-b30] notify thread %s: Go wrote row %s", threadID, id)
-	if _, err := s.threadsRT(ctx, "notice-added", "threadId", threadID, "messageId", id); err != nil {
-		log.Printf("[gen-b30] notify thread %s: Node's index and broadcast of %s did not answer: %v", threadID, id, err)
-	}
+	s.noticeAdded(ctx, db, threadID, id, "gen-b30")
 	httpx.JSON(w, r, http.StatusOK, noticeOK{OK: true, MessageID: id})
 	return true, nil
 }

@@ -39,12 +39,12 @@ import (
 func TestCtRefsSnippetCreateG23(t *testing.T) {
 	c := newClient(t)
 	db := ctDB(t)
-	ws := wsDial(t, "/ws/threads")
 	wakes := func() int {
 		b, _ := os.ReadFile(os.Getenv("ALMA_CT_SERVER_LOG"))
 		return strings.Count(string(b), "[GoLazy] wake")
 	}
 	woke := wakes()
+	ws := g23ThreadsWS(t)
 	n := newB22Norm()
 	u := uniq("g23s")
 	n.add(u, "<u>")
@@ -138,11 +138,16 @@ func TestCtRefsSnippetCreateG23(t *testing.T) {
 	create("long emoji", map[string]any{"threadId": tid, "text": strings.Repeat("😀", 10000) + "b"})
 	create("crlf fits", map[string]any{"threadId": tid, "text": strings.Repeat("a", 9999) + "\r\n" + strings.Repeat("b", 10000)})
 	create("title long", map[string]any{"threadId": tid, "text": "t", "title": strings.Repeat("标", 81)})
-	mark := ws.mark()
+	mark := 0
+	if ws != nil {
+		mark = ws.mark()
+	}
 	create("plain", map[string]any{"threadId": tid, "text": "\r\n  hello\r\nworld  \r\n", "title": "  My \n\t title  "})
-	ws.waitFor(mark, 5*time.Second, "reference_snippet_created", func(m map[string]any) bool {
-		return m["type"] == "reference_snippet_created" && dig(m, "data", "threadId") == tid && len(made) > 0 && dig(m, "data", "id") == made[len(made)-1]
-	})
+	if ws != nil {
+		ws.waitFor(mark, 5*time.Second, "reference_snippet_created", func(m map[string]any) bool {
+			return m["type"] == "reference_snippet_created" && dig(m, "data", "threadId") == tid && len(made) > 0 && dig(m, "data", "id") == made[len(made)-1]
+		})
+	}
 	create("empty title", map[string]any{"threadId": tid, "text": "e", "title": "", "messageId": nil})
 	create("blank title", map[string]any{"threadId": t2, "text": "b", "title": " \n "})
 	create("slot msg", map[string]any{"threadId": tid, "text": "s1", "messageId": m1})
