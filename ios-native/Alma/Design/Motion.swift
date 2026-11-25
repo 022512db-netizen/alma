@@ -389,10 +389,12 @@ private struct BottomBand<Band: View>: ViewModifier {
 /// the rows; and a material faded to 60% left the rows sharp — a mask
 /// crossfades a material, it doesn't thin its blur; then a weak blur
 /// (9pt) under a flat veil smeared the rows into a sharp-plus-ghost
-/// double image just above the bars. Now the blur is strong (22pt) and
-/// reaches it within 80pt, and the veil rises with it, so a row
-/// dissolves on its way down instead of doubling. The blur starts at the
-/// band's top edge, never above it: the message text above stays sharp.
+/// double image just above the bars; a strong blur (22pt) reached within
+/// 80pt under a 0.42 veil cut a line in half where it met the band. Now
+/// the blur is 16pt over a long 150pt ramp under a light 0.28 veil
+/// (chosen from device shots, 2026-11-25), so a row dissolves gradually
+/// on its way down. The blur starts at the band's top edge, never above
+/// it: the message text above stays sharp.
 private struct BottomGlassFade: View {
     static let page = Theme.Surface.background
     /// Past the band's bottom edge, a fixed overhang as well as
@@ -408,11 +410,11 @@ private struct BottomGlassFade: View {
         /// last lines of the last message (28 blurred them on a device).
         var lead: CGFloat = 0
         /// From that start, the points it takes to reach full strength.
-        var ramp: CGFloat = 80
+        var ramp: CGFloat = 150
         /// Full strength, in points.
-        var radius: CGFloat = 22
+        var radius: CGFloat = 16
         /// The page's colour over the band at its thickest.
-        var veil: Double = 0.42
+        var veil: Double = 0.28
     }
 
     static let look: Look = {
