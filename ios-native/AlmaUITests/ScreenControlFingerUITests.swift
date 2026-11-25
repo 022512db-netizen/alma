@@ -15,7 +15,7 @@ final class ScreenControlFingerUITests: XCTestCase {
     /// paged: the Computer page comes up as the chats list shows it (a
     /// sheet), and full screen is opened by its button, as on a phone; not
     /// the page at the root with full screen opened by a flag.
-    private func launch(paged: Bool = false, churn: Bool = false) -> XCUIApplication {
+    private func launch(paged: Bool = false, churn: Bool = false, remount: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment = [
             "ALMA_DEV_SCREEN_MOUSE": "touch", "ALMA_DEV_NO_SAFE_MODE": "1",
@@ -27,6 +27,7 @@ final class ScreenControlFingerUITests: XCTestCase {
             app.launchEnvironment["ALMA_DEV_SCREEN_FULL"] = "1"
         }
         if churn { app.launchEnvironment["ALMA_DEV_SCREEN_CHURN"] = "1" }
+        if remount { app.launchEnvironment["ALMA_DEV_SCREEN_REMOUNT"] = "1" }
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                                 "-screen.touchHintSeen", "YES", "-screen.mouseHintSeen", "YES"]
         app.launch()
@@ -123,5 +124,21 @@ final class ScreenControlFingerUITests: XCTestCase {
         let f = app.windows.firstMatch.frame
         XCTAssertGreaterThan(f.width, f.height, "Turn sideways did not answer a finger (paged, churning)")
         controlOpens(app, "paged, churning, sideways")
+    }
+
+    /// The full page is taken down and put back right after each Control
+    /// tap, as jym's connection log shows on his phone ("disappeared" then
+    /// "appeared" 18 ms later): Control has to stay up through it.
+    func testControlByFingerPagedRemountUpright() {
+        let app = launch(paged: true, remount: true)
+        controlOpens(app, "paged, re-mounted, upright")
+    }
+
+    func testControlByFingerPagedRemountSideways() {
+        let app = launch(paged: true, remount: true)
+        finger(app, "Turn sideways", "turning sideways by finger (paged, re-mounted)")
+        let f = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(f.width, f.height, "Turn sideways did not answer a finger (paged, re-mounted)")
+        controlOpens(app, "paged, re-mounted, sideways")
     }
 }

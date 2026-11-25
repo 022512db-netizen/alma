@@ -18,6 +18,9 @@ struct ScreenLiveView: View {
     @State private var zoom = PageZoom()
     /// The same screen filling the phone, free to turn with it.
     @State private var fullScreen = false
+    /// Dev only (ALMA_DEV_SCREEN_REMOUNT): bumped to put up a fresh full
+    /// page, as jym's phone did around each Control tap.
+    @State private var devRemount = 0
     /// Folding the phone into the laptop opened the full page: it came up
     /// from this picture, with no motion of its own.
     @State private var fullByFold = false
@@ -86,7 +89,19 @@ struct ScreenLiveView: View {
                 }
             }
             .presentationBackground(fullByFold ? .clear : .black)
+            .id(devRemount)
         }
+        #if DEBUG
+        // jym's log: the full page went and came back 18 ms after each
+        // Control tap. Do the same here, so a test sees Control survive it.
+        .onChange(of: live.targetPickerOn) {
+            guard ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_REMOUNT"] == "1" else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(15))
+                devRemount += 1
+            }
+        }
+        #endif
         // A Duo folded like a laptop becomes one from here too, not only
         // from the full page: the picture goes up out of this one into the
         // lid (see ScreenFullView), no cover sliding up over it. Unfolded,
