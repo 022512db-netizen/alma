@@ -14,6 +14,10 @@ struct AgentComposerField: UIViewRepresentable {
     var focusRequest = 0
     /// Return on a hardware keyboard; Shift-Return still breaks the line.
     var onReturn: (() -> Void)? = nil
+    /// Esc on a hardware keyboard; true when it was used.
+    var onEscape: (() -> Bool)? = nil
+    /// The cursor left the field (a tap outside put the keyboard away).
+    var onEndEditing: (() -> Void)? = nil
     var onPasteImages: ([UIImage]) -> Void
 
     func makeUIView(context: Context) -> PastingTextView {
@@ -38,6 +42,7 @@ struct AgentComposerField: UIViewRepresentable {
         view.smartInsertDeleteType = .no
         view.inlinePredictionType = .no
         view.onPasteImages = onPasteImages
+        view.onEscape = onEscape
         view.placeholder.text = placeholder
         view.text = text
         return view
@@ -46,6 +51,7 @@ struct AgentComposerField: UIViewRepresentable {
     func updateUIView(_ view: PastingTextView, context: Context) {
         context.coordinator.parent = self
         view.onPasteImages = onPasteImages
+        view.onEscape = onEscape
         if context.coordinator.focusRequest != focusRequest {
             context.coordinator.focusRequest = focusRequest
             DispatchQueue.main.async { view.becomeFirstResponder() }
@@ -93,6 +99,10 @@ struct AgentComposerField: UIViewRepresentable {
             return false
         }
 
+        func textViewDidEndEditing(_ view: UITextView) {
+            parent.onEndEditing?()
+        }
+
         func textViewDidChange(_ view: UITextView) {
             parent.text = view.text
             (view as? PastingTextView)?.updatePlaceholder()
@@ -103,6 +113,7 @@ struct AgentComposerField: UIViewRepresentable {
 
 final class PastingTextView: UITextView {
     var onPasteImages: (([UIImage]) -> Void)?
+    var onEscape: (() -> Bool)?
     let placeholder = UILabel()
     /// A bare Return is down on a hardware keyboard, with no word being
     /// composed: the newline it is about to type is a send instead. While
@@ -110,6 +121,7 @@ final class PastingTextView: UITextView {
     var hardwareReturn = false
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if markedTextRange == nil, presses.contains(where: { $0.key?.keyCode == .keyboardEscape }), onEscape?() == true { return }
         if let key = presses.first(where: { $0.key?.keyCode == .keyboardReturnOrEnter })?.key {
             hardwareReturn = key.modifierFlags.isDisjoint(with: [.shift, .alternate, .control, .command]) && markedTextRange == nil
         }

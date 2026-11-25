@@ -43,6 +43,19 @@ enum ComposerTrigger: Equatable {
         guard !query.contains("  ") else { return nil }
         return .at(query: query, start: atIndex)
     }
+
+    /// The trigger to show for `text`, given the `/` the reader closed (Esc,
+    /// a tap outside), and what to remember as closed from now on. A closed
+    /// `/` stays closed while it begins the word being typed; it opens again
+    /// only for a fresh `/` — the old one deleted, or a new word. Read from
+    /// the text alone, the list came back on the next letter and went away
+    /// only once the `/` was deleted (Discord: flyingcrp).
+    static func open(in text: String, closedSlash: Int?) -> (trigger: ComposerTrigger?, closedSlash: Int?) {
+        let found = detect(in: text)
+        guard case .slash(_, let start) = found else { return (found, nil) }
+        if start == closedSlash { return (nil, closedSlash) }
+        return (found, nil)
+    }
 }
 
 // MARK: - Mention tokens
@@ -168,6 +181,9 @@ private struct PickerPanel<Content: View>: View {
 
     var body: some View {
         content
+            // Scrolling the list keeps the keyboard up: putting it away
+            // closes the panel.
+            .scrollDismissesKeyboard(.never)
             .frame(maxWidth: .infinity)
             .frame(maxHeight: maxHeight)
             // Ideal height = content height, so one row makes a one-row panel;

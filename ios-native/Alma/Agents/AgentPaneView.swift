@@ -2064,6 +2064,9 @@ private struct AgentComposer: View {
     @State private var typedModel = ""
     /// The agent's slash commands, read once "/" is typed.
     @State private var commands: [AgentCommand]?
+    /// The reader closed the list (Esc, a tap outside): it stays closed
+    /// until the "/" is deleted and typed again.
+    @State private var slashClosed = false
 
     struct Attachment: Identifiable {
         let id = UUID()
@@ -2076,8 +2079,8 @@ private struct AgentComposer: View {
 
     /// What follows a leading "/" while the command name is being typed.
     private var slashQuery: String? {
-        guard text.hasPrefix("/"), !text.contains(where: \.isWhitespace) else { return nil }
-        return String(text.dropFirst())
+        guard !slashClosed else { return nil }
+        return AgentCommand.slashQuery(text)
     }
 
     /// An empty composer offers the microphone where Send would be.
@@ -2179,7 +2182,13 @@ private struct AgentComposer: View {
                     .transition(.opacity)
                 } else {
                     AgentComposerField(text: $text, placeholder: placeholder, focusRequest: focusRequest + draftFocus,
-                                       onReturn: { if canSend { submit() } }) { images in
+                                       onReturn: { if canSend { submit() } },
+                                       onEscape: {
+                                           guard slashQuery != nil else { return false }
+                                           slashClosed = true
+                                           return true
+                                       },
+                                       onEndEditing: { if slashQuery != nil { slashClosed = true } }) { images in
                         for image in images.prefix(6) { Task { await attach(image) } }
                     }
                         .padding(.horizontal, 14)
@@ -2274,6 +2283,7 @@ private struct AgentComposer: View {
         }
         .onChange(of: text) { old, now in
             AgentComposerDrafts.saveText(pane.id, now, mac: mac)
+            if slashClosed, AgentCommand.slashQuery(now) == nil { slashClosed = false }
         }
         .onDisappear {
             dictation.cancel()
@@ -2726,6 +2736,12 @@ struct AgentCommand: Identifiable, Equatable {
         }
     }
 
+    /// What follows a leading "/" while the command name is being typed.
+    static func slashQuery(_ text: String) -> String? {
+        guard text.hasPrefix("/"), !text.contains(where: \.isWhitespace) else { return nil }
+        return String(text.dropFirst())
+    }
+
     /// Names starting with what was typed first, then names containing it.
     static func matching(_ query: String, in all: [AgentCommand]) -> [AgentCommand] {
         let q = query.lowercased()
@@ -2768,6 +2784,9 @@ private struct SlashCommandList: View {
                 .padding(.vertical, 4)
             }
             .scrollBounceBehavior(.basedOnSize)
+            // Scrolling the list keeps the keyboard up: putting it away
+            // closes the list.
+            .scrollDismissesKeyboard(.never)
             .frame(maxHeight: 240)
             .fixedSize(horizontal: false, vertical: true)
             .floatingChrome(RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false)

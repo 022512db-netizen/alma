@@ -76,6 +76,9 @@ struct ComposerView: View {
     /// Start offset of an `@` run the reader closed or completed: it stays
     /// closed until a new `@` begins.
     @State private var dismissedAtStart: Int?
+    /// Start offset of the `/` whose list the reader closed (Esc, a tap
+    /// outside): it stays closed until a fresh `/` (ComposerTrigger.open).
+    @State private var dismissedSlashStart: Int?
     @State private var tokens: [ComposerReferenceToken] = []
     @State private var skills: [SkillInfo]?
     @State private var prompts: [PromptInfo]?
@@ -250,6 +253,10 @@ struct ComposerView: View {
                         // and the cursor were gone.
                         // Esc on a hardware keyboard drops the reply, as on the Mac.
                         .onKeyPress(.escape) {
+                            if trigger != nil {
+                                closeTrigger()
+                                return .handled
+                            }
                             guard model.replying != nil, model.editing == nil else { return .ignored }
                             cancelReply()
                             return .handled
@@ -471,6 +478,11 @@ struct ComposerView: View {
         }
         .onChange(of: text.isEmpty) { _, empty in
             if empty { heldWords = false }
+        }
+        // A tap in the conversation (or a swipe down) puts the keyboard
+        // away; the `/` or `@` list goes with it.
+        .onChange(of: focused) { _, now in
+            if !now { closeTrigger() }
         }
         .onChange(of: hold == nil) { _, ended in
             // The next hold grows from the field again, not from this one's height.
@@ -1101,7 +1113,9 @@ struct ComposerView: View {
             return
         }
         tokens = ComposerReferences.prune(tokens, in: new)
-        var next = ComposerTrigger.detect(in: new)
+        let opened = ComposerTrigger.open(in: new, closedSlash: dismissedSlashStart)
+        dismissedSlashStart = opened.closedSlash
+        var next = opened.trigger
         if case .at(_, let start) = next, start == dismissedAtStart { next = nil }
         // An `@` run that begins with a picked reference's label is that
         // reference (plus whatever follows it), not a new search — so text
@@ -1120,6 +1134,19 @@ struct ComposerView: View {
             searching = false
             if !results.isEmpty { results = [] }
         }
+    }
+
+    /// Esc or a tap outside: the open list goes, and stays gone while the
+    /// same `/` or `@` is typed after.
+    private func closeTrigger() {
+        switch trigger {
+        case .slash(_, let start): dismissedSlashStart = start
+        case .at(_, let start): dismissedAtStart = start
+        case nil: return
+        }
+        trigger = nil
+        searchTask?.cancel()
+        searching = false
     }
 
     /// Replace the run the trigger covers (from its `/` or `@` to the end).
