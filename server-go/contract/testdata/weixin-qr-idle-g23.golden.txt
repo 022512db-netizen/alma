@@ -1,0 +1,8 @@
+qrcode 200 {"qrcode":"<png>","expired":false,"loggedIn":false}
+qrcode again 200 {"qrcode":"<png>","expired":false,"loggedIn":false}
+credentials {\n  "bot_token": "ct-g23-token",\n  "base_url": "http://127.0.0.1:9",\n  "bot_id": "g23@im.bot",\n  "user_id": "g23@im.wechat"\n}
+status in loggedIn=true
+qrcode in 200 {"qrcode":null,"expired":false,"loggedIn":true}
+logout 200 {"ok":true}
+credentials gone=true
+status out loggedIn=false

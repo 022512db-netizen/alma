@@ -1289,6 +1289,9 @@ func New(cfg Config) *Server {
 	wx := &weixin.Service{DataDir: s.cfg.DataDir, Node: s.Bridge.Weixin, NodeUp: nodeUp}
 	if s.WeixinBrain != nil && s.WeixinBrain.BotInGo() {
 		wx.Bot = s.WeixinBrain
+		// Kill switch ALMA_NODE_GEN_LAZY_WEIXINQR=1.
+		wx.Idle = func() bool { return s.idleFor("WEIXINQR") }
+		wx.Wake = s.needWait("weixin start")
 	}
 	wx.Register(r)
 	ptcstats.Register(r)

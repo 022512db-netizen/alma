@@ -244,3 +244,91 @@ func TestEncodeURIComponent(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+type fakeBot struct {
+	mu       sync.Mutex
+	calls    []string
+	loggedIn bool
+}
+
+func (b *fakeBot) log(c string) { b.mu.Lock(); b.calls = append(b.calls, c); b.mu.Unlock() }
+func (b *fakeBot) list() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return strings.Join(b.calls, ",")
+}
+func (b *fakeBot) Prepare() bool {
+	b.log("prepare")
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.loggedIn
+}
+func (b *fakeBot) Adopt() {
+	b.log("adopt")
+	b.mu.Lock()
+	b.loggedIn = true
+	b.mu.Unlock()
+}
+func (b *fakeBot) Logout() bool          { b.log("logout"); return true }
+func (b *fakeBot) Status() *jsonx.Object { return jsonx.NewObject() }
+
+// With the bot in Go and the lazy Node idle, the QR answers without Node;
+// the confirmed scan wakes Node for 'start', and logout is the bot's.
+func TestLoginIdle(t *testing.T) {
+	f := &ilink{
+		qrs:      []string{`{"ret":0,"qrcode":"tok","qrcode_img_content":"https://liteapp.weixin.qq.com/q/one"}`},
+		statuses: []string{`{"status":"wait"}`, `{"status":"confirmed","bot_token":"bt","ilink_bot_id":"b@im.bot","ilink_user_id":"u@im.wechat"}`},
+	}
+	reg, s, n := setup(t, f)
+	bot := &fakeBot{}
+	var mu sync.Mutex
+	up, woke := false, 0
+	s.Bot = bot
+	s.NodeUp = func() bool { mu.Lock(); defer mu.Unlock(); return up }
+	s.Idle = func() bool { mu.Lock(); defer mu.Unlock(); return !up && woke == 0 }
+	s.Wake = func(context.Context) error {
+		mu.Lock()
+		defer mu.Unlock()
+		woke++
+		up = true
+		return nil
+	}
+	o := routetest.Obj(t, reg, "GET", "/api/weixin/qrcode", "", 200)
+	if q, _ := o.Val("qrcode").(string); !strings.HasPrefix(q, "data:image/png;base64,") || o.Val("loggedIn") != false {
+		t.Fatalf("qrcode %.60s", jsonx.MarshalString(o))
+	}
+	if n.opList() != "" {
+		t.Fatalf("idle qrcode reached Node: %s", n.opList())
+	}
+	waitFor(t, func() bool { return strings.Contains(bot.list(), "adopt") })
+	mu.Lock()
+	w := woke
+	mu.Unlock()
+	if w != 1 || n.opList() != "start" || bot.list() != "prepare,adopt" {
+		t.Fatalf("woke %d ops %q bot %q", w, n.opList(), bot.list())
+	}
+	// Node up now: the ops are Node's again, the answers the bot's.
+	if o := routetest.Obj(t, reg, "GET", "/api/weixin/qrcode", "", 200); jsonx.MarshalString(o) != `{"qrcode":null,"expired":false,"loggedIn":true}` {
+		t.Fatalf("logged in %s", jsonx.MarshalString(o))
+	}
+	if n.opList() != "start,prepare" {
+		t.Fatalf("ops %s", n.opList())
+	}
+	// Idle again (a fresh child): logout is the bot's, files removed.
+	mu.Lock()
+	up, woke = false, 0
+	mu.Unlock()
+	creds := filepath.Join(s.DataDir, "weixin-state", "credentials.json")
+	routetest.Obj(t, reg, "POST", "/api/weixin/logout", "", 200)
+	if _, err := os.Stat(creds); !os.IsNotExist(err) {
+		t.Fatal("credentials survived an idle logout")
+	}
+	if !strings.HasSuffix(bot.list(), ",logout") || n.opList() != "start,prepare" {
+		t.Fatalf("logout bot %q ops %q", bot.list(), n.opList())
+	}
+	// No Wake (not lazy) and Node down: qrcode is Node's, as before.
+	s.Wake = nil
+	if _, err := routetest.Do(t, reg, "GET", "/api/weixin/qrcode", ""); err != httpx.ErrDefer {
+		t.Fatalf("err %v", err)
+	}
+}

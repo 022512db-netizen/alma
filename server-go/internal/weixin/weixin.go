@@ -60,6 +60,12 @@ type Service struct {
 	// ops still run (they make Node's bridge object), but the bot's login
 	// state is answered here.
 	Bot Bot
+	// Wake asks for the lazy Node child and waits for it (nil: no lazy
+	// child). With the bot here, an idle Node is needed only once a scan is
+	// confirmed: 'start' connects Node's bridge to the brain.
+	Wake func(ctx context.Context) error
+	// Idle reports a lazy Node child not asked for yet.
+	Idle func() bool
 
 	mu         sync.Mutex
 	inProgress bool
@@ -363,6 +369,14 @@ func (s *Service) wait(gen int) {
 		failures = 0
 		if status == "confirmed" {
 			log.Printf("[WeixinBridge] Login confirmed, starting bot")
+			if !s.up() && s.Wake != nil {
+				ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+				err := s.Wake(ctx)
+				cancel()
+				if err != nil {
+					log.Printf("[WeixinBot] waitForLoginAndStart error: %v", err)
+				}
+			}
 			if _, err := s.op(context.Background(), "start"); err != nil {
 				log.Printf("[WeixinBot] waitForLoginAndStart error: %v", err)
 			} else if s.Bot != nil {
@@ -379,14 +393,21 @@ func (s *Service) wait(gen int) {
 }
 
 func (s *Service) qrcode(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	prep, err := s.op(r.Context(), "prepare")
-	if err != nil {
-		return httpx.ErrDefer
-	}
 	o := jsonx.NewObject()
-	loggedIn := prep.Val("loggedIn") == true
-	if s.Bot != nil {
+	var loggedIn bool
+	if s.Bot != nil && s.Idle != nil && s.Idle() && s.Wake != nil {
+		// The bot is Go's and Node idle: Node's 'prepare' would only make
+		// its bridge object, which 'start' makes (after the wake) anyway.
 		loggedIn = s.Bot.Prepare()
+	} else {
+		prep, err := s.op(r.Context(), "prepare")
+		if err != nil {
+			return httpx.ErrDefer
+		}
+		loggedIn = prep.Val("loggedIn") == true
+		if s.Bot != nil {
+			loggedIn = s.Bot.Prepare()
+		}
 	}
 	if loggedIn {
 		o.Set("qrcode", nil)
@@ -428,19 +449,26 @@ func (s *Service) qrcode(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 func (s *Service) logout(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	o := jsonx.NewObject()
 	o.Set("ok", true)
-	if !s.up() {
+	var hadBot bool
+	switch {
+	case s.up():
+		ans, err := s.op(r.Context(), "logout")
+		if err != nil {
+			httpx.Error(w, r, http.StatusInternalServerError, err.Error())
+			return nil
+		}
+		hadBot = ans.Val("bot") == true
+		if s.Bot != nil {
+			hadBot = s.Bot.Logout()
+		}
+	case s.Bot != nil:
+		// Node idle with the bot here: Node's bridge has no bot of its own
+		// (getBotForGo is null), so the answer is the Go bot's, as above.
+		hadBot = s.Bot.Logout()
+	default:
 		// No Node, no bridge: Node's logout is a no-op then.
 		httpx.JSON(w, r, http.StatusOK, o)
 		return nil
-	}
-	ans, err := s.op(r.Context(), "logout")
-	if err != nil {
-		httpx.Error(w, r, http.StatusInternalServerError, err.Error())
-		return nil
-	}
-	hadBot := ans.Val("bot") == true
-	if s.Bot != nil {
-		hadBot = s.Bot.Logout()
 	}
 	if hadBot {
 		_ = os.Remove(filepath.Join(s.stateDir(), "credentials.json"))
