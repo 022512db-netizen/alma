@@ -62,6 +62,12 @@ type Service struct {
 	Rearview      func(ctx context.Context, limit float64) ([]*jsonx.Object, error)
 	HasPlan       func(dir string) (found, ok bool) // plan.HasPlanRoot
 
+	// G23: link, backlinks, context and resolve (thread, message and snippet) in Go while the lazy Node child is
+	// idle (nil or false: Node's). Kill switch ALMA_NODE_GEN_LAZY_REFSLINK=1.
+	LinksIdle func() bool
+	Context   func(ctx context.Context, threadID string) (text string, found bool, err error) // turnrefs.ThreadContext
+	Resolve   func(ctx context.Context, uri string, full bool) (*jsonx.Object, bool, error)   // turnrefs.Resolve
+
 	scratchMu sync.Mutex // one scratch write at a time, as on Node's event loop
 }
 
@@ -80,11 +86,11 @@ func (s *Service) Register(r *router.Registry) {
 	h(http.MethodPost, "/api/refs/time-clues/ignore", true, s.ignoreTimeClue)
 	h(http.MethodGet, "/api/refs/date-calendar", false, s.dateCalendar) // B44
 	h(http.MethodPost, "/api/refs/time-index", true, s.timeIndex)
-	h(http.MethodGet, "/api/refs/kinds", false, s.kinds)   // B44
-	h(http.MethodGet, "/api/refs/search", false, s.search) // B84
-	h(http.MethodGet, "/api/refs/resolve", true, s.resolve)
+	h(http.MethodGet, "/api/refs/kinds", false, s.kinds)    // B44
+	h(http.MethodGet, "/api/refs/search", false, s.search)  // B84
+	h(http.MethodGet, "/api/refs/resolve", true, s.resolve) // G23: thread, message, snippet
 	h(http.MethodPost, "/api/refs/resolve", true, s.resolve)
-	h(http.MethodGet, "/api/refs/backlinks", false, requireQuery("uri", "uri is required"))
+	h(http.MethodGet, "/api/refs/backlinks", false, s.backlinks)
 	h(http.MethodGet, "/api/refs/outlinks", false, s.outlinks)
 	h(http.MethodGet, "/api/refs/graph", false, requireQuery("uri", "uri is required"))
 	h(http.MethodPost, "/api/refs/backlink-counts", true, s.backlinkCounts)
@@ -99,9 +105,9 @@ func (s *Service) Register(r *router.Registry) {
 	h(http.MethodDelete, "/api/refs/snippets/:id", false, s.deleteSnippet)
 	h(http.MethodPost, "/api/refs/open", true, s.open)
 	h(http.MethodGet, "/api/refs/related", false, requireQuery("uri", "uri is required"))
-	h(http.MethodPost, "/api/refs/link", true, s.requireBody("fromUri and toUri are required", "fromUri", "toUri"))
+	h(http.MethodPost, "/api/refs/link", true, s.link)
 	h(http.MethodPost, "/api/refs/unlink", true, s.unlink)
-	h(http.MethodGet, "/api/refs/context", false, requireQuery("threadId", "threadId is required"))
+	h(http.MethodGet, "/api/refs/context", false, s.refContext)
 	h(http.MethodPost, "/api/refs/reindex", true, s.reindex) // B44
 }
 
@@ -288,6 +294,9 @@ func sqlValue(v any) (any, error) {
 // effect runs Node's follow-up of a Go write; a failure is logged (the row
 // is already committed, as in Node, whose broadcast cannot fail the write).
 func (s *Service) effect(invalidate *string, typ string, data any) error {
+	if s.Effect != nil {
+		return s.Effect(invalidate, typ, data)
+	}
 	if s.Bridge == nil {
 		return errors.New("refs: no Node bridge")
 	}

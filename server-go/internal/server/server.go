@@ -919,7 +919,22 @@ func New(cfg Config) *Server {
 		// started (a lazy server's Node never sent start).
 		return userConfigDir("cron")
 	}, SearchRuntime: s.refsSearchRuntime, Agents: s.Settings.ManagedAgentProfiles, // B84; G22: refsSearchRuntime
-		Tasks: s.agentTasks, HasPlan: plan.HasPlanRoot}
+		Tasks: s.agentTasks, HasPlan: plan.HasPlanRoot,
+		LinksIdle: func() bool { return s.idleFor("REFSLINK") }, // G23
+		Context: func(ctx context.Context, threadID string) (string, bool, error) {
+			db := s.DB()
+			if db == nil {
+				return "", false, httpx.ErrDefer
+			}
+			return turnrefs.ThreadContext(ctx, db, threadID)
+		},
+		Resolve: func(ctx context.Context, uri string, full bool) (*jsonx.Object, bool, error) {
+			db := s.DB()
+			if db == nil {
+				return nil, false, httpx.ErrDefer
+			}
+			return turnrefs.Resolve(ctx, db, uri, full)
+		}}
 	s.Refs.Register(r)
 	s.Archive = &archiver.Service{DB: s.DB, Dir: s.archiveDir} // B54
 	s.Archive.Register(r)

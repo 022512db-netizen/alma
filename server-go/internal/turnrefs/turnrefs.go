@@ -19,6 +19,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -128,6 +129,7 @@ type card struct {
 	title, subtitle string
 	summary         string
 	actions         []string
+	obj             *jsonx.Object // the whole ResolvedReference (GET /api/refs/resolve)
 }
 
 func clip(s string, max int) (string, error) {
@@ -179,8 +181,9 @@ func usageRules() string {
 
 // resolver reads cards in one read transaction.
 type resolver struct {
-	ctx context.Context
-	tx  *sql.Tx
+	ctx  context.Context
+	tx   *sql.Tx
+	full bool // the resolve route's full=1 (a block never asks for it)
 }
 
 // str is a text column as Node templates it; errNode for anything else.
@@ -348,14 +351,14 @@ func (r *resolver) threadTitle(id, fallback string) (string, error) {
 }
 
 func (r *resolver) snippet(uri, id string) (*card, error) {
-	rows, err := r.tx.QueryContext(r.ctx, `SELECT thread_id, slot_id, text, title FROM reference_snippets WHERE id = ?`, id)
+	rows, err := r.tx.QueryContext(r.ctx, `SELECT thread_id, slot_id, text, title, message_id, created_at, id, text_hash FROM reference_snippets WHERE id = ?`, id)
 	if err != nil {
 		return nil, err
 	}
-	var vals [4]any
+	var vals [8]any
 	found := false
 	for rows.Next() {
-		if err := rows.Scan(&vals[0], &vals[1], &vals[2], &vals[3]); err != nil {
+		if err := rows.Scan(&vals[0], &vals[1], &vals[2], &vals[3], &vals[4], &vals[5], &vals[6], &vals[7]); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -413,7 +416,32 @@ func (r *resolver) snippet(uri, id string) (*card, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &card{uri: uri, kind: "snippet", exists: true, title: title, subtitle: sub, summary: sum}, nil
+	c := &card{uri: uri, kind: "snippet", exists: true, title: title, subtitle: sub, summary: sum}
+	created, err := str(vals[5])
+	if err != nil {
+		return nil, err
+	}
+	updated, ok := dateParse(created)
+	if !ok {
+		return nil, errNode
+	}
+	o := cardObj(c, id)
+	if r.full || utf16Len(text) <= summaryMax {
+		o.Set("body", text)
+	}
+	o.Set("payload", obj("threadId", vals[0], "messageId", vals[4], "slotId", vals[1], "textHash", vals[7], "sourceDrift", drift, "createdAt", vals[5]))
+	if jsonx.Truthy(vals[4]) {
+		mid, err := str(vals[4])
+		if err != nil {
+			return nil, err
+		}
+		o.Set("nav", obj("route", "/chat/"+threadID+"#msg-"+mid, "threadId", threadID, "messageId", mid))
+	} else {
+		o.Set("nav", obj("route", "/chat/"+threadID, "threadId", threadID))
+	}
+	setUpdated(o, updated)
+	c.obj = o
+	return c, nil
 }
 
 func (r *resolver) message(uri, id string) (*card, error) {
@@ -446,9 +474,39 @@ func (r *resolver) message(uri, id string) (*card, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &card{uri: uri, kind: "message", exists: true, title: title,
+	c := &card{uri: uri, kind: "message", exists: true, title: title,
 		subtitle: rl + ` in "` + tt + `"`, summary: sum,
-		actions: []string{"alma ref resolve " + uri + " --full  # full text"}}, nil
+		actions: []string{"alma ref resolve " + uri + " --full  # full text"}}
+	if r.full {
+		return nil, errNode // renderMessage
+	}
+	mid, err := str(m.Val("id"))
+	if err != nil {
+		return nil, err
+	}
+	stamp := m.Val("updatedAt")
+	if stamp == nil {
+		stamp = m.Val("createdAt")
+	}
+	ss, err := str(stamp)
+	if err != nil {
+		return nil, err
+	}
+	updated, ok := dateParse(ss)
+	if !ok {
+		return nil, errNode
+	}
+	msg, _ := jsonx.AsObject(m.Val("message"))
+	o := cardObj(c, id)
+	o.Set("payload", obj("threadId", threadID, "slotId", slot, "messageId", mid, "role", msg.Val("role"),
+		"createdAt", m.Val("createdAt"), "isLatestVersion", mid == slot || m.Val("slotId") == slot))
+	o.Set("actions", strSlice(c.actions))
+	route := "/chat/" + threadID + "#msg-" + mid
+	o.Set("nav", obj("route", route, "threadId", threadID, "messageId", mid))
+	o.Set("surfaceActions", []any{obj("labelKey", "goToMessage", "surface", "route", "params", obj("route", route))})
+	setUpdated(o, updated)
+	c.obj = o
+	return c, nil
 }
 
 func (r *resolver) hostLabel(ws *jsonx.Object) (string, error) {
@@ -475,6 +533,9 @@ func (r *resolver) hostLabel(ws *jsonx.Object) (string, error) {
 }
 
 func (r *resolver) thread(uri, id string) (*card, error) {
+	if r.full {
+		return nil, errNode // renderTranscript
+	}
 	t, err := threadshttp.ThreadRow(r.tx, id)
 	if err != nil || t == nil {
 		return nil, err
@@ -512,7 +573,8 @@ func (r *resolver) thread(uri, id string) (*card, error) {
 		return nil, err
 	}
 	parts := []string{itoa(len(messages)) + " messages (" + itoa(users) + " from the user), last active " + updated + "."}
-	for _, q := range []struct {
+	quotes := [2]any{}
+	for i, q := range []struct {
 		m    *jsonx.Object
 		head string
 	}{{first, "Opens with: "}, {last, "Latest assistant reply: "}} {
@@ -528,7 +590,9 @@ func (r *resolver) thread(uri, id string) (*card, error) {
 			return nil, err
 		}
 		parts = append(parts, q.head+`"`+ex+`"`)
+		quotes[i] = ex
 	}
+	wsOut := [2]any{}
 	wsID := t.Val("artifactWorkspaceId")
 	if !jsonx.Truthy(wsID) {
 		wsID = t.Val("workspaceId")
@@ -552,6 +616,7 @@ func (r *resolver) thread(uri, id string) (*card, error) {
 				return nil, err
 			}
 			parts = append(parts, "Workspace: "+p+" ("+h+")")
+			wsOut = [2]any{ws.Val("id"), ws.Val("path")}
 		}
 	}
 	title, err := orStr(t.Val("title"), "")
@@ -562,9 +627,35 @@ func (r *resolver) thread(uri, id string) (*card, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &card{uri: uri, kind: "thread", exists: true, title: title, subtitle: model,
+	c := &card{uri: uri, kind: "thread", exists: true, title: title, subtitle: model,
 		summary: strings.Join(parts, " "),
-		actions: []string{"alma thread messages " + id, "alma ref resolve " + uri + " --full  # full transcript"}}, nil
+		actions: []string{"alma thread messages " + id, "alma ref resolve " + uri + " --full  # full transcript"}}
+	stamp, ok := dateParse(updated)
+	if !ok {
+		return nil, errNode
+	}
+	payload := jsonx.NewObject()
+	payload.Set("title", t.Val("title"))
+	payload.Set("model", t.Val("model"))
+	payload.Set("messageCount", float64(len(messages)))
+	payload.Set("workspaceId", wsOut[0])
+	payload.Set("workspacePath", wsOut[1])
+	payload.Set("updatedAt", t.Val("updatedAt"))
+	payload.Set("opening", quotes[0])
+	payload.Set("latest", quotes[1])
+	route := "/chat/" + id
+	o := cardObj(c, id)
+	o.Set("title", t.Val("title"))
+	if model == "" {
+		o.Delete("subtitle") // thread.model || undefined
+	}
+	o.Set("payload", payload)
+	o.Set("actions", strSlice(c.actions))
+	o.Set("nav", obj("route", route, "threadId", id))
+	o.Set("surfaceActions", []any{obj("labelKey", "goToThread", "surface", "route", "params", obj("route", route))})
+	setUpdated(o, stamp)
+	c.obj = o
+	return c, nil
 }
 
 func itoa(n int) string {
@@ -739,4 +830,128 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	out := jsonx.NewObject()
 	out.Set("result", text)
 	w.Write(jsonx.Marshal(out))
+}
+
+// ThreadContext is GET /api/refs/context's work: the block for the thread's
+// stored messages and its workspace pins. found=false: no such thread;
+// errNode where Node's read would repair the thread or differ.
+func ThreadContext(ctx context.Context, db *sql.DB, threadID string) (text string, found bool, err error) {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return "", false, errNode
+	}
+	full, err := threadshttp.ReadThread(tx, threadID)
+	tx.Rollback() //nolint:errcheck
+	if err != nil {
+		return "", false, errNode
+	}
+	if full == nil {
+		return "", false, nil
+	}
+	list, _ := full.Val("messages").([]any)
+	messages := make([]any, 0, len(list))
+	for _, v := range list {
+		m, ok := v.(*jsonx.Object)
+		if !ok {
+			return "", false, errNode
+		}
+		messages = append(messages, m.Val("message"))
+	}
+	text, err = Build(ctx, db, threadID, messages)
+	if err != nil {
+		return "", false, errNode
+	}
+	return text, true, nil
+}
+
+// cardObj starts a ResolvedReference with the card's head fields.
+func cardObj(c *card, id string) *jsonx.Object {
+	o := jsonx.NewObject()
+	o.Set("uri", c.uri)
+	o.Set("kind", c.kind)
+	o.Set("id", id)
+	o.Set("exists", c.exists)
+	o.Set("title", c.title)
+	o.Set("subtitle", c.subtitle)
+	o.Set("summary", c.summary)
+	return o
+}
+
+func obj(kv ...any) *jsonx.Object {
+	o := jsonx.NewObject()
+	for i := 0; i+1 < len(kv); i += 2 {
+		o.Set(kv[i].(string), kv[i+1])
+	}
+	return o
+}
+
+func strSlice(a []string) []any {
+	out := make([]any, len(a))
+	for i, s := range a {
+		out[i] = s
+	}
+	return out
+}
+
+func utf16Len(s string) int {
+	n := 0
+	for _, c := range s {
+		n++
+		if c > 0xFFFF {
+			n++
+		}
+	}
+	return n
+}
+
+// dateParse is Date.parse for the ISO stamps the database holds (ms since
+// the epoch); ok=false for any other text, whose parse is Node's.
+func dateParse(s string) (float64, bool) {
+	t, err := time.Parse("2006-01-02T15:04:05.000Z", s)
+	if err != nil {
+		return 0, false
+	}
+	return float64(t.UnixMilli()), true
+}
+
+// setUpdated is `updatedAt: Date.parse(x) || undefined`.
+func setUpdated(o *jsonx.Object, ms float64) {
+	if ms != 0 {
+		o.Set("updatedAt", ms)
+	}
+}
+
+// Resolve is resolveReference(uri, {full}) for the kinds Go resolves (one
+// read transaction, no cache: Node's 3 s cache is empty while Node is
+// down). found=false: not a reference URI. errNode for any other kind,
+// and wherever Node's provider would differ.
+func Resolve(ctx context.Context, db *sql.DB, raw string, full bool) (out *jsonx.Object, found bool, err error) {
+	uri, kind, ok := refs.ParseURI(raw)
+	if !ok {
+		return nil, false, nil
+	}
+	switch kind {
+	case "thread", "message", "snippet":
+	default:
+		return nil, false, errNode
+	}
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, false, errNode
+	}
+	defer tx.Rollback() //nolint:errcheck
+	r := &resolver{ctx: ctx, tx: tx, full: full}
+	c, err := r.resolve(uri, kind)
+	if err != nil {
+		return nil, false, errNode
+	}
+	if c.obj == nil { // the provider's null
+		c.obj = cardObj(&c, c.title)
+		c.obj.Delete("subtitle")
+	}
+	b := jsonx.Marshal(c.obj)
+	if !utf8.Valid(b) || loneSurrogate.Match(b) {
+		return nil, false, errNode
+	}
+	return c.obj, true, nil
 }

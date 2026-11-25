@@ -88,8 +88,10 @@ func (s *Service) resolve(w http.ResponseWriter, r *http.Request, body []byte, o
 	} else if b, ok = httpx.JSONBody(r, body, over); !ok {
 		return errDefer
 	}
-	if _, many := b.Val("uris").([]any); many {
-		return errDefer
+	fq, _ := qstr(v, "full")
+	full := fq == "1" || fq == "true" || b.Val("full") == true
+	if many, ok := b.Val("uris").([]any); ok {
+		return s.resolveMany(w, r, many, full)
 	}
 	var single any
 	if q, has := qstr(v, "uri"); has {
@@ -109,7 +111,47 @@ func (s *Service) resolve(w http.ResponseWriter, r *http.Request, body []byte, o
 		httpx.Error(w, r, 400, "Not a reference URI: "+u)
 		return nil
 	}
-	return errDefer
+	if s.Resolve == nil || !s.linksIdle() {
+		return errDefer
+	}
+	res, _, err := s.Resolve(r.Context(), u, full)
+	if err != nil {
+		return errDefer
+	}
+	httpx.JSON(w, r, 200, res)
+	return nil
+}
+
+// resolveMany is resolveReferences(uris.slice(0, 64)): each distinct entry,
+// unparseable ones dropped.
+func (s *Service) resolveMany(w http.ResponseWriter, r *http.Request, many []any, full bool) error {
+	if s.Resolve == nil || !s.linksIdle() {
+		return errDefer
+	}
+	if len(many) > 64 {
+		many = many[:64]
+	}
+	seen := map[string]bool{}
+	results := []any{}
+	for _, e := range many {
+		u, ok := e.(string)
+		if !ok {
+			return errDefer // parseReferenceUri of a non-string
+		}
+		if seen[u] {
+			continue
+		}
+		seen[u] = true
+		res, found, err := s.Resolve(r.Context(), u, full)
+		if err != nil {
+			return errDefer
+		}
+		if found {
+			results = append(results, res)
+		}
+	}
+	httpx.JSON(w, r, 200, obj("results", results))
+	return nil
 }
 
 // GET /api/refs/outlinks
