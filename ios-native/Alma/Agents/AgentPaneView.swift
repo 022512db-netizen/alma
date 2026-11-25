@@ -655,7 +655,9 @@ private struct AgentChatView: View {
                 // stays (folded away), so its draft, its photos on their way up
                 // and the banner's state are all there when the bar closes.
                 .frame(height: finding ? 0 : nil, alignment: .top)
-                .clipped()
+                // Clipped only while folded: a pressed glass pill swells past
+                // the band's top edge, and a plain clip cut its top off.
+                .clipShape(Rectangle().inset(by: finding ? 0 : -60))
                 .opacity(finding ? 0 : 1)
                 .allowsHitTesting(!finding)
                 .accessibilityHidden(finding)
