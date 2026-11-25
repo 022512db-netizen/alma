@@ -283,7 +283,11 @@ struct MarkdownText: View, Equatable {
                 let live = streaming && block.id == blocks.count - 1
                 switch block.kind {
                 case .code:
-                    CodeBlockView(source: block.text, streaming: live)
+                    if !live, CodeBlockView.language(of: block.text) == "mermaid" {
+                        MermaidBlockView(source: block.text)
+                    } else {
+                        CodeBlockView(source: block.text, streaming: live)
+                    }
                 case .math:
                     MathBlockView(latex: block.text)
                 case .alert(let kind):

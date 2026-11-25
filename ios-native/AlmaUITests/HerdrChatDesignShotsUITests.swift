@@ -62,6 +62,37 @@ final class HerdrChatDesignShotsUITests: XCTestCase {
         app.terminate()
     }
 
+    /// A reply's mermaid fence draws as its diagram, and opens full screen.
+    func testMermaidShots() throws {
+        try XCTSkipIf(dir == nil, "no DESIGN_SHOTS_DIR")
+        let app = open(true, ["ALMA_DEV_HERDR_OPEN": "p3", "ALMA_DEV_HERDR_MERMAID": "1"], wait: "画一下架构图")
+        sleep(3)
+        shot("11-mermaid")
+        let diagram = app.buttons["Diagram"].firstMatch
+        XCTAssertTrue(diagram.waitForExistence(timeout: 10))
+        diagram.tap()
+        sleep(3)
+        shot("12-mermaid-full")
+        app.terminate()
+    }
+
+    /// The glass under the composer in a few looks (ALMA_DEV_GLASS
+    /// "radius,lead,ramp,veil"), the transcript scrolled so lines pass
+    /// under it, to compare on a device-sized screen.
+    func testGlassLooks() throws {
+        try XCTSkipIf(dir == nil, "no DESIGN_SHOTS_DIR")
+        let looks = ProcessInfo.processInfo.environment["GLASS_LOOKS"] ?? "now=22,0,80,0.42"
+        for entry in looks.split(separator: ";") {
+            let kv = entry.split(separator: "=", maxSplits: 1).map(String.init)
+            let app = open(true, ["ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_HERDR_LONG": "1", "ALMA_DEV_HERDR_SUBAGENT_CARD": "1", "ALMA_DEV_GLASS": kv[1]], wait: "Find why it flakes and fix it.")
+            let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 70)))
+            sleep(2)
+            shot("glass-\(kv[0])")
+            app.terminate()
+        }
+    }
+
     func testShots() throws {
         try XCTSkipIf(dir == nil, "no DESIGN_SHOTS_DIR")
         for after in [true] {

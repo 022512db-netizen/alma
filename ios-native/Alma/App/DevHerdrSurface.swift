@@ -9,6 +9,7 @@ import SwiftUI
 /// ALMA_DEV_HERDR_SEARCH=<query>: the list opens with that search typed.
 /// ALMA_DEV_HERDR_NEWWS=1|browse: New Workspace opens (walking the folders).
 /// ALMA_DEV_HERDR_SENT=1: p3's agent has sent files with `alma send`.
+/// ALMA_DEV_HERDR_MERMAID=1: p3's reply holds a mermaid flowchart.
 /// ALMA_DEV_HERDR_REPLY=1: a reply comes in live 2.5s after a chat opens.
 /// ALMA_DEV_HERDR_CODEX=1: p4's calls have all finished and a note follows.
 struct DevHerdrSurface: View {
@@ -227,6 +228,19 @@ enum DevHerdrFixture {
         return ["start": 0, "end": 4000, "items": .array(items)]
     }
 
+    /// A finished chat (p3, ALMA_DEV_HERDR_MERMAID=1) whose reply draws a
+    /// flowchart with CJK labels.
+    static var mermaidChat: JSONValue {
+        let md = "架构如下：\n\n```mermaid\nflowchart TB\n  C[下游客户端] --> G[nv-model-gateway<br/>无状态数据面]\n  G --> DC[data-center<br/>控制面]\n  G --> R[(调度 Redis)]\n  DC --> PG[(PostgreSQL)]\n  DC --> R\n  subgraph 日志\n    K[CKafka] --> CLS[CLS 实时检索]\n  end\n  G -.-> K\n```\n\n网关只读投影，控制面唯一写方。"
+        return [
+            "start": 0, "end": 4000,
+            "items": [
+                ["id": "g1", "kind": "user", "time": iso(300), "text": "画一下架构图"],
+                ["id": "g2", "kind": "assistant", "time": iso(240), "text": .string(md)],
+            ],
+        ]
+    }
+
     /// A finished chat (p3, ALMA_DEV_HERDR_SENT=1) whose agent sent the
     /// user files with `alma send`: one gone since, then a PDF and a picture.
     static var sentChat: JSONValue {
@@ -409,7 +423,8 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             let pane = URLComponents(string: path)?.queryItems?.first { $0.name == "pane" }?.value ?? "p1"
             let cite = pane == "p3" && ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CITE"] == "1"
             let sent = pane == "p3" && ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SENT"] == "1"
-            let page = pane == "p9" ? DevHerdrFixture.agyChat : pane == "p4" ? DevHerdrFixture.workingChat : cite ? DevHerdrFixture.citeChat : sent ? DevHerdrFixture.sentChat : edit ? DevHerdrFixture.editChat : DevHerdrFixture.chat
+            let mermaid = pane == "p3" && ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_MERMAID"] == "1"
+            let page = mermaid ? DevHerdrFixture.mermaidChat : pane == "p9" ? DevHerdrFixture.agyChat : pane == "p4" ? DevHerdrFixture.workingChat : cite ? DevHerdrFixture.citeChat : sent ? DevHerdrFixture.sentChat : edit ? DevHerdrFixture.editChat : DevHerdrFixture.chat
             var out: [String: JSONValue] = ["page": page, "session_id": .string("s-" + pane)]
             if pane == "p4", ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_QUEUED"] == "1" {
                 out["queued"] = [["id": "q1", "text": "Then run the whole UI suite once."]]

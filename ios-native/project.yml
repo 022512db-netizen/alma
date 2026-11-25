@@ -62,6 +62,11 @@ targets:
       - path: Mascot
         type: folder
         buildPhase: resources
+      # mermaid.js and the page that draws a ```mermaid fence
+      # (Markdown/MermaidBlockView), copied as one folder.
+      - path: Mermaid
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: AlmaWidgets
       - target: AlmaShare
