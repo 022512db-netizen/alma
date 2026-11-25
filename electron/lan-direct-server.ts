@@ -295,6 +295,7 @@ async function detectFirewall(port: number, declinedPath?: string): Promise<LanF
 export class LanDirectServer {
     private code: string;
     private localPort: number;
+    private phoneProof: string | undefined;
     private server: http.Server | null = null;
     private wss: WebSocketServer | null = null;
     private pingTimer: ReturnType<typeof setInterval> | null = null;
@@ -307,8 +308,9 @@ export class LanDirectServer {
     /** Where a declined tailnet rule upgrade is remembered (upgradeStaleWindowsRule). */
     private firewallDeclinedPath: string | undefined;
 
-    constructor(opts: { code: string; localPort: number; firewallDeclinedPath?: string }) {
+    constructor(opts: { code: string; localPort: number; firewallDeclinedPath?: string; phoneProof?: string }) {
         this.code = opts.code;
+        this.phoneProof = opts.phoneProof;
         this.localPort = opts.localPort;
         this.firewallDeclinedPath = opts.firewallDeclinedPath;
     }
@@ -454,6 +456,7 @@ export class LanDirectServer {
         const responder = new RelayE2EResponder({
             code: this.code,
             localPort: this.localPort,
+            phoneProof: this.phoneProof,
             lan: () => this.candidates(),
             send: data => {
                 if (ws.readyState !== WebSocket.OPEN) return;

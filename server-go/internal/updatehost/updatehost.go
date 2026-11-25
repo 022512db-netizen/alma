@@ -43,6 +43,9 @@ const Group = "update"
 // TokenHeader carries the token to the native app.
 const TokenHeader = "X-Alma-Update-Token"
 
+// SourceHeader tells the native app who asked for an install ("phone").
+const SourceHeader = "X-Alma-Update-Source"
+
 var timeouts = map[string]time.Duration{
 	"status":   10 * time.Second,
 	"check":    90 * time.Second,
@@ -63,6 +66,13 @@ type Service struct {
 	// (HeadlessAppInfo). ok=false (Node not idle, the version unknown)
 	// defers as before.
 	Idle func() (*jsonx.Object, bool)
+
+	// FromPhone reports whether a request came through a paired phone's
+	// tunnel (mobilerelay.FromPhone). An install it asked for goes to the
+	// native app with SourceHeader: phone, which restarts without asking
+	// at the desktop: the phone asked its user, and nobody may be at the
+	// computer. Nil: nothing is a phone's.
+	FromPhone func(r *http.Request) bool
 
 	mu        sync.Mutex
 	host      *host
@@ -154,7 +164,11 @@ func (s *Service) forward(op string) router.Handler {
 		if nodeOwned || h == nil {
 			return s.noHost(w, r, op, nodeOwned)
 		}
-		status, v, err := s.call(r.Context(), h, op)
+		source := ""
+		if op == "install" && s.FromPhone != nil && s.FromPhone(r) {
+			source = "phone"
+		}
+		status, v, err := s.call(r.Context(), h, op, source)
 		if err != nil {
 			if r.Context().Err() != nil {
 				return nil // the caller left; Node's answer would go nowhere too
@@ -184,7 +198,7 @@ func (s *Service) forward(op string) router.Handler {
 	}
 }
 
-func (s *Service) call(ctx context.Context, h *host, op string) (int, any, error) {
+func (s *Service) call(ctx context.Context, h *host, op, source string) (int, any, error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, timeouts[op], context.DeadlineExceeded)
 	defer cancel()
 	method := http.MethodPost
@@ -196,6 +210,9 @@ func (s *Service) call(ctx context.Context, h *host, op string) (int, any, error
 		return 0, nil, err
 	}
 	req.Header.Set(TokenHeader, h.token)
+	if source != "" {
+		req.Header.Set(SourceHeader, source)
+	}
 	res, err := s.client().Do(req)
 	if err != nil {
 		return 0, nil, err

@@ -39449,6 +39449,8 @@ ${result.logs}
             code,
             localPort: this.port,
             firewallDeclinedPath: path.join(userDataPath, 'lan-firewall-tailnet-declined'),
+            // The Go server in front takes its bridge secret as a phone's proof.
+            phoneProof: GO_BRIDGE_SECRET || undefined,
         });
         this.lanDirect = lanDirect;
         lanDirect.start().catch(error => {

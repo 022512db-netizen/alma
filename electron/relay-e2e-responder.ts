@@ -92,6 +92,7 @@ export class RelayE2EResponder {
     private drain: () => Promise<void>;
     private hold: (socket: WebSocket) => void;
     private lan: (() => { port: number; hosts: string[] } | null) | undefined;
+    private phoneProof: string | undefined;
 
     constructor(opts: {
         code: string;
@@ -106,8 +107,15 @@ export class RelayE2EResponder {
         lan?: () => { port: number; hosts: string[] } | null;
         /** The code was replaced: only tell the phone so (see PAIRING_REPLACED), never serve it. */
         retired?: boolean;
+        /**
+         * Sent as x-alma-phone-proof on every request: the Go server's bridge
+         * secret, so it knows a paired phone asked (a restart to update needs
+         * no click at the desktop then). Unset: the header is dropped.
+         */
+        phoneProof?: string;
     }) {
         this.localPort = opts.localPort;
+        this.phoneProof = opts.phoneProof || undefined;
         this.drain = opts.drain ?? (() => Promise.resolve());
         this.hold = opts.hold ?? (() => {});
         this.lan = opts.lan;
@@ -299,10 +307,11 @@ export class RelayE2EResponder {
             const headers: Record<string, string> = {};
             for (const [key, value] of Object.entries(req.headers || {})) {
                 const k = key.toLowerCase();
-                if (k === 'host' || k === 'connection' || k === 'content-length' || k === 'accept-encoding') continue;
+                if (k === 'host' || k === 'connection' || k === 'content-length' || k === 'accept-encoding' || k === 'x-alma-phone-proof') continue;
                 if (typeof value === 'string') headers[k] = value;
             }
             headers['accept-encoding'] = 'identity';
+            if (this.phoneProof) headers['x-alma-phone-proof'] = this.phoneProof;
 
             const owner = handoffOwner(req.path);
             const inProcess = !owner && (req.path === HANDOFF_APPROVAL_PATH || req.path === HANDOFF_QUESTION_PATH);

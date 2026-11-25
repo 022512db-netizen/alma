@@ -34,6 +34,10 @@ import (
 
 const k2UpdUnsupported = "Auto-update is only available for distribution builds."
 
+// k2UpdSourceHeader is set by the server (server-go/internal/updatehost) on
+// a forwarded install a paired phone asked for: "phone".
+const k2UpdSourceHeader = "X-Alma-Update-Source"
+
 // Seams for k2_update_host_test.go.
 var (
 	k2UpdCheck    = pkgCheck
@@ -130,7 +134,22 @@ func (a *App) k2UpdServe(h *k2UpdHost) error {
 	mux.HandleFunc("POST /install", func(w http.ResponseWriter, r *http.Request) {
 		// The local POST /api/update/install is reachable by agents and
 		// scripts: nothing restarts Alma in the background without the
-		// user's yes, unless an install is under way already.
+		// user's yes, unless an install is under way already. A tap on a
+		// paired phone is that yes: the server says so (k2UpdSourceHeader)
+		// only for requests its phone tunnels carried, and the phone asks
+		// before it sends one.
+		if r.Header.Get(k2UpdSourceHeader) == "phone" {
+			ready, _ := k2UpdOnUI(r.Context(), a, func() bool { return aboutUpd.status == "update-downloaded" })
+			if !ready {
+				k2UpdJSON(w, map[string]any{"status": "not-ready"})
+				return
+			}
+			log.Printf("update host: quitAndInstall from a paired phone")
+			lcNoteQuit("update-install:phone", nil)
+			k2UpdJSON(w, map[string]any{"status": "installing"})
+			time.AfterFunc(time.Second, func() { a.update(a.k2UpdInstall) })
+			return
+		}
 		if !k2UpdConfirm(a, "api") {
 			log.Printf("update host: quitAndInstall from api declined by the user")
 			k2UpdJSON(w, map[string]any{"status": "declined"})

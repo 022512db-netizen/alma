@@ -44,6 +44,35 @@ data class AppSettings(
 
 class ApiError(val status: Int, message: String) : Exception(message)
 
+/** The computer's own Alma update (GET /api/update/status). Port of Settings/DesktopUpdate.swift. */
+data class DesktopUpdate(
+    /** The version the computer runs. */
+    val current: String?,
+    /** idle, checking, update-available, downloading, update-downloaded, unsupported, error. */
+    val status: String,
+    /** The version found or downloaded. */
+    val version: String?,
+    val percent: Double?,
+) {
+    val ready get() = status == "update-downloaded"
+    val available get() = status == "update-available"
+    val downloading get() = status == "downloading"
+    /** Worth a dot on the Settings button. */
+    val needsAttention get() = ready || available
+
+    companion object {
+        fun from(json: JsonValue?): DesktopUpdate {
+            val s = json?.get("autoUpdateStatus")
+            return DesktopUpdate(
+                current = json?.get("version")?.string,
+                status = s?.get("status")?.string ?: "idle",
+                version = s?.get("version")?.string,
+                percent = s?.get("percent")?.double,
+            )
+        }
+    }
+}
+
 data class SubagentRow(val toolCallId: String, val taskId: String?, val message: ChatMessage)
 
 /**
@@ -79,6 +108,20 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
     }
 
     suspend fun macName(): String? = check(backend.get("/api/health")).json?.get("name")?.string?.trim()?.ifEmpty { null }
+
+    /** The computer's own Alma update: what it runs, and what its updater has. */
+    suspend fun desktopUpdate(): DesktopUpdate = DesktopUpdate.from(check(backend.get("/api/update/status")).json)
+
+    /** Starts the computer's download; answers when it is done, so callers fire it and follow the status. */
+    suspend fun downloadDesktopUpdate() { check(backend.post("/api/update/download", JsonValue.Obj(emptyMap()))) }
+
+    /**
+     * Restarts the computer's Alma into the downloaded update: "installing"
+     * when it goes ahead, "not-ready" with nothing downloaded; anything else
+     * (an older Alma) means it asked at the computer instead.
+     */
+    suspend fun installDesktopUpdate(): String =
+        backend.post("/api/update/install", JsonValue.Obj(emptyMap())).json?.get("status")?.string ?: "error"
 
     suspend fun settings(): AppSettings = AppSettings.from(check(backend.get("/api/settings")).json)
 

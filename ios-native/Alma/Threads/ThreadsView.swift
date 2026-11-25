@@ -740,7 +740,7 @@ struct ThreadsView: View {
                             Label("Hide Sidebar", systemImage: "sidebar.left")
                         }
                     } label: {
-                        Image(systemName: "gearshape")
+                        Image(systemName: "gearshape").desktopUpdateDot()
                     }
                     .accessibilityLabel("Settings")
                 }
@@ -753,7 +753,7 @@ struct ThreadsView: View {
                 // No device button: the title up top is the switcher, and
                 // a "desktopcomputer" over a "display" read as one icon twice.
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                    Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
                     Button {
                         Haptics.selection()
                         desktop = ScreenLiveModel(app: app)
@@ -765,7 +765,7 @@ struct ThreadsView: View {
                 }
             } else if split {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                    Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
                 }
                 ToolbarItem(placement: .topBarLeading) { desktopButton }
                 // The sidebar's bar has no title to open it from.
@@ -777,7 +777,7 @@ struct ThreadsView: View {
                 // centre, and the road glyph showed on the screen icon
                 // and again beside the title.
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                    Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
                         .accessibilityLabel("Settings")
                 }
                 ToolbarItem(placement: .topBarTrailing) {

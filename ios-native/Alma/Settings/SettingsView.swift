@@ -106,6 +106,7 @@ struct SettingsView: View {
                         LabeledContent("Host", value: p.link.host)
                         LabeledContent("Encryption", value: p.link.e2e ? String(localized: "End-to-end") : String(localized: "Transport only"))
                         LabeledContent("Paired", value: p.pairedAt.formatted(date: .abbreviated, time: .shortened))
+                        DesktopUpdateRows()
                         Button("Forget This Device", role: .destructive) { forgetting = p }
                             .foregroundStyle(.red)
                     }
@@ -239,7 +240,9 @@ struct SettingsView: View {
             #if DEBUG
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "addmac" { adding = true }
             #endif
+            async let update: Void = app.refreshDesktopUpdate()
             await app.refreshNotificationStatus()
+            await update
         }
         // The sheet is its own presentation: it has to state the scheme
         // itself to follow the switch it hosts.

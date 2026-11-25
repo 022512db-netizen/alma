@@ -1109,7 +1109,9 @@ func New(cfg Config) *Server {
 	ghstatus.Register(r)
 	s.Poppy = &poppy.Service{DataDir: s.cfg.DataDir, DB: s.DB}
 	s.Poppy.Register(r)
-	(&updatehost.Service{Idle: s.idleUpdateInfo}).Register(r) // G22: status while Node is idle
+	// G22: status while Node is idle. A phone's restart is told by the Go
+	// relay's proof, or the bridge secret Node's LAN-direct responder sends.
+	(&updatehost.Service{Idle: s.idleUpdateInfo, FromPhone: func(r *http.Request) bool { return mobilerelay.FromPhone(r, s.Secret) }}).Register(r)
 	(&capturehost.Service{Node: s.Bridge.CaptureHost}).Register(r) // B98
 	(&iabstate.Service{Settings: s.Settings.Stored}).Register(r)   // B98
 	s.Skills = &skills.Service{DB: s.DB, Bridge: skillsEnvBridge{Bridge: s.Bridge, s: s}}

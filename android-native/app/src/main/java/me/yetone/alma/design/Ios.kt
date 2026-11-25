@@ -575,7 +575,7 @@ fun NavTitle(text: String) = T(text, IosFont.headline, Sys.label, maxLines = 1)
 
 /** A toolbar button on iOS 26: a 44pt glass circle holding a 17pt symbol. */
 @Composable
-fun NavCircleButton(symbol: String, contentDescription: String? = null, tint: Color = Theme.Text.primary, enabled: Boolean = true, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+fun NavCircleButton(symbol: String, contentDescription: String? = null, tint: Color = Theme.Text.primary, enabled: Boolean = true, onLongClick: (() -> Unit)? = null, badge: Color? = null, onClick: () -> Unit) {
     Box(
         Modifier.size(44.dp).floatingChrome(CircleShape).pressable(enabled, onLongClick = onLongClick) { onClick() },
         contentAlignment = Alignment.Center,
@@ -583,7 +583,10 @@ fun NavCircleButton(symbol: String, contentDescription: String? = null, tint: Co
         // Over glass iOS lifts the label: the dark back chevron reads
         // (241,244,249) where body text is (220,223,228).
         val ink = if (!enabled) Sys.tertiaryLabel else if (LocalDark.current && tint == Theme.Text.primary) Color(0xFFF1F4F9) else tint
-        Sym(if (symbol == "chevron.left") "chevron.left.toolbar" else symbol, toolbarSymbolSize(symbol), ink, contentDescription = contentDescription)
+        Box {
+            Sym(if (symbol == "chevron.left") "chevron.left.toolbar" else symbol, toolbarSymbolSize(symbol), ink, contentDescription = contentDescription)
+            if (badge != null) Box(Modifier.align(Alignment.TopEnd).offset(3.dp, (-2).dp).size(7.dp).clip(CircleShape).background(badge))
+        }
     }
 }
 

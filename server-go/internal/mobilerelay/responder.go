@@ -38,8 +38,10 @@ type ResponderConfig struct {
 	Code      string
 	LocalAddr string
 	Host      Host
-	Retired   bool
-	Send      func(data []byte, text bool)
+	// Phone: requests carry PhoneProofHeader (ClientConfig.Phone).
+	Phone   bool
+	Retired bool
+	Send    func(data []byte, text bool)
 	// Drain returns once the relay socket has room.
 	Drain func(ctx context.Context)
 	// Hold returns once a tunneled socket may be read again (the tunnel's
@@ -341,6 +343,7 @@ func (r *Responder) openHTTPRequestLocked(req *jsonx.Object) func() {
 				return
 			}
 			hreq.Header = headers
+			markPhone(hreq.Header, r.cfg.Phone)
 			resp, err := localHTTP.Do(hreq)
 			if err != nil {
 				herr(fetchFailed)

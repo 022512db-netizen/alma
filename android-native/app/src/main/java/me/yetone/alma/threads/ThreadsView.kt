@@ -552,6 +552,8 @@ fun ThreadsView(app: AppModel) {
                 // groups' glyphs tighter, or the two groups overlap.
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val tight = sidebar && maxWidth < 312.dp
+                // The computer has an Alma update: a dot on Settings, where it is.
+                val updateDot = if (app.desktopUpdate?.needsAttention == true && app.desktopRestarting == null) Theme.accent else null
                 NavBar(
                     // A sidebar's bar has no room for the title beside its buttons.
                     title = if (sidebar) null else ({ ComputerTitle(app, if (personalHome) "Chats" else "Alma") }),
@@ -577,7 +579,7 @@ fun ThreadsView(app: AppModel) {
                         if (sidebar) {
                             // iOS: a 110pt capsule, the gear's centre 24.5pt in and the screen's 26.3pt from the end.
                             NavButtonGroup(spacing = if (tight) 0.dp else 8.4.dp) {
-                                NavGroupIcon("gearshape", contentDescription = "Settings", width = if (tight) 40.dp else 49.dp) { showSettings = true }
+                                NavGroupIcon("gearshape", contentDescription = "Settings", badge = updateDot, width = if (tight) 40.dp else 49.dp) { showSettings = true }
                                 ToolbarButton(width = if (tight) 40.dp else 52.6.dp, enabled = app.status.isOnline, contentDescription = "Control Computer", onClick = {
                                     Haptics.selection()
                                     desktop = ScreenLiveModel(app)
@@ -586,7 +588,7 @@ fun ThreadsView(app: AppModel) {
                                 }
                             }
                         } else {
-                            NavCircleButton("gearshape", "Settings") { showSettings = true }
+                            NavCircleButton("gearshape", "Settings", badge = updateDot) { showSettings = true }
                         }
                     },
                     trailing = {

@@ -112,6 +112,13 @@ final class AppModel {
     /// tunnel, a LAN pairing has no road to a locked phone. Nil until the
     /// Mac has been asked.
     private(set) var pushCapable: Bool?
+    /// The computer's own Alma update, as its updater reports it (nil
+    /// until asked, or from an Alma that doesn't say).
+    private(set) var desktopUpdate: DesktopUpdate?
+    /// Set while the computer restarts into an update this phone asked
+    /// for: the connection note says so instead of "Connection lost".
+    private(set) var desktopRestarting: DesktopRestart?
+    @ObservationIgnored private var desktopUpdatePoll: Task<Void, Never>?
     /// The conversation on screen right now; its own notifications stay
     /// silent while the reader is looking at it. Compared by `threadId`,
     /// which follows a draft into its adopted server id.
@@ -294,6 +301,10 @@ final class AppModel {
     /// Everything that belongs to the Mac being left.
     private func resetMacState() {
         pushCapable = nil
+        desktopUpdate = nil
+        desktopRestarting = nil
+        desktopUpdatePoll?.cancel()
+        desktopUpdatePoll = nil
         threads = []
         unseenReplies = [:]
         workspaces = []
@@ -464,6 +475,7 @@ final class AppModel {
             status = .online
             bootstrapRetryDelay = 2
             learnMacName(api)
+            Task { await self.refreshDesktopUpdate() }
             // This Mac is reachable: tell it where to push, and ask the
             // reader once, now that there is something worth hearing about.
             await refreshNotificationStatus()
@@ -481,6 +493,77 @@ final class AppModel {
             } else {
                 status = .offline(error.localizedDescription)
             }
+        }
+    }
+
+    // MARK: The computer's Alma update
+
+    /// Asks the computer what its updater has (on every connect and resume).
+    func refreshDesktopUpdate() async {
+        guard let api, let u = try? await api.desktopUpdate(), self.api === api else { return }
+        desktopUpdate = u
+        // Back on a different version: the restart is over.
+        if let r = desktopRestarting, u.current != r.from { desktopRestarting = nil }
+        if u.downloading { followDesktopDownload() }
+    }
+
+    /// Starts the computer's download and follows it to the end.
+    func downloadDesktopUpdate() {
+        guard let api, var u = desktopUpdate, !u.downloading else { return }
+        u.status = "downloading"
+        u.percent = 0
+        desktopUpdate = u
+        Task {
+            try? await api.downloadDesktopUpdate()
+            await self.refreshDesktopUpdate()
+        }
+        followDesktopDownload()
+    }
+
+    private func followDesktopDownload() {
+        guard desktopUpdatePoll == nil else { return }
+        desktopUpdatePoll = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1.5))
+                guard let self, !Task.isCancelled, let api = self.api else { return }
+                if let u = try? await api.desktopUpdate(), self.api === api, !Task.isCancelled { self.desktopUpdate = u }
+                if self.desktopUpdate?.downloading != true { break }
+            }
+            self?.desktopUpdatePoll = nil
+        }
+    }
+
+    enum DesktopInstall: Equatable {
+        /// The computer is restarting into the update.
+        case restarting
+        /// Its Alma asked at the computer instead (an older Alma).
+        case askedOnComputer
+        case failed(String)
+    }
+
+    /// Restarts the computer's Alma into the downloaded update.
+    func installDesktopUpdate() async -> DesktopInstall {
+        guard let api, let u = desktopUpdate, u.ready else { return .failed(String(localized: "No update is ready on the computer.")) }
+        do {
+            switch try await api.installDesktopUpdate() {
+            case "installing":
+                let restart = DesktopRestart(from: u.current, at: .now)
+                desktopRestarting = restart
+                // Never stuck on "Restarting": a computer that doesn't come
+                // back is the plain connection note's to report.
+                Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(180))
+                    if self?.desktopRestarting == restart { self?.desktopRestarting = nil }
+                }
+                return .restarting
+            case "not-ready":
+                await refreshDesktopUpdate()
+                return .failed(String(localized: "The update isn't downloaded on the computer yet."))
+            default:
+                return .askedOnComputer
+            }
+        } catch {
+            return .failed(error.localizedDescription)
         }
     }
 

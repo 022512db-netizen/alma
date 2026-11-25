@@ -16,7 +16,7 @@ import (
 //     while an update waits starts its download now;
 //   - announceReadyToRestart: a download nobody asked for says once, in
 //     the notification center, that a restart finishes the update; a
-//     click brings a window forward;
+//     click brings a window forward with the Software Update dialog open;
 //   - announceSilentInstall (Windows): the silent install leaves no window
 //     for seconds, so a toast says Alma is updating, 400ms before it quits;
 //   - the About page's restart dialog opens only while the page is shown
@@ -100,6 +100,11 @@ func (a *App) a2AnnounceReady(version string) {
 			if a.win != nil {
 				a.win.Show()
 				a.win.Focus()
+				// The click asked about the update: the Software Update
+				// dialog answers it, whichever view the window is on.
+				if aboutUpd.status == "update-downloaded" {
+					a.cvOpenUpdater()
+				}
 			}
 		})
 	}, func(string) {})

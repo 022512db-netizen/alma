@@ -62,6 +62,7 @@ fun RootView(app: AppModel) {
                 ReconnectingNote(app, TopChrome.placement())
                 LocalRouteNote(app)
                 UpdateNote()
+                me.yetone.alma.settings.DesktopUpdateNote(app, noteEnter, noteExit)
             }
         }
         // A shortcut with no Mac to talk to: say so rather than open on
@@ -169,7 +170,8 @@ private fun ReconnectingNote(app: AppModel, place: TopChrome.Placement?) {
         if (down) {
             val since = downSince ?: System.currentTimeMillis()
             downSince = since
-            val wait = 2000 - (System.currentTimeMillis() - since)
+            // A restart the phone asked for is announced at once.
+            val wait = if (app.desktopRestarting != null) 0 else 2000 - (System.currentTimeMillis() - since)
             if (wait > 0) delay(wait)
             shown = true
         } else {
@@ -192,7 +194,9 @@ private fun ReconnectingNote(app: AppModel, place: TopChrome.Placement?) {
         ) {
             Spinner(SpinnerSize.mini)
             val secondary = Sys.secondaryLabel
-            androidx.compose.material3.Text(
+            // A restart this phone asked for: expected, not lost.
+            if (app.desktopRestarting != null) T("Computer restarting to update", IosFont.footnote.semibold, Theme.Text.primary, maxLines = 1)
+            else androidx.compose.material3.Text(
                 buildAnnotatedString {
                     withStyle(SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) {
                         append(me.yetone.alma.support.L10n.tr(if (connecting) "Connecting…" else "Connection lost"))

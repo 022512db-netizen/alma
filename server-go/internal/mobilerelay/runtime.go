@@ -128,6 +128,7 @@ func (rt *Runtime) Apply(config *jsonx.Object) {
 		DeviceName:      str("deviceName"),
 		LocalAddr:       rt.cfg.LocalAddr,
 		Host:            rt.host,
+		Phone:           true, // the paired phones' relay
 		Log:             &rt.log,
 	}
 	if rt.cfg.RelayHTTP != nil {

@@ -64,6 +64,7 @@ struct RootView: View {
             ZStack(alignment: .top) {
                 ReconnectingNote()
                 LocalRouteNote()
+                DesktopUpdateNote()
             }
         }
         // An iPhone Duo folding or opening moves the window between a
@@ -350,11 +351,17 @@ private struct ReconnectingNote: View {
                 // One short line: it may stay a while.
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.mini)
-                    Text(app.status == .connecting ? "Connecting…" : "Connection lost")
-                        .font(.footnote.weight(.semibold))
-                    + Text(app.status == .connecting ? "" : " · Reconnecting")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    if app.desktopRestarting != nil {
+                        // A restart this phone asked for: expected, not lost.
+                        Text("Computer restarting to update")
+                            .font(.footnote.weight(.semibold))
+                    } else {
+                        Text(app.status == .connecting ? "Connecting…" : "Connection lost")
+                            .font(.footnote.weight(.semibold))
+                        + Text(app.status == .connecting ? "" : " · Reconnecting")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
@@ -386,7 +393,8 @@ private struct ReconnectingNote: View {
             if down {
                 let since = downSince ?? .now
                 downSince = since
-                let wait = 2 - Date().timeIntervalSince(since)
+                // A restart the phone asked for is announced at once.
+                let wait = app.desktopRestarting != nil ? 0 : 2 - Date().timeIntervalSince(since)
                 if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
                 if !Task.isCancelled { shown = true }
             } else {

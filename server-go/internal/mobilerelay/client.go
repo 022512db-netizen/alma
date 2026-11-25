@@ -104,6 +104,9 @@ type ClientConfig struct {
 	// LocalAddr is 127.0.0.1:<port> of the local server.
 	LocalAddr string
 	Host      Host
+	// Phone: the tunnels are a paired phone's (the mobile relay, not the
+	// team host's), so their requests carry PhoneProofHeader.
+	Phone bool
 	// RelayHTTP dials the relay (the network settings' proxy).
 	RelayHTTP     *http.Client
 	OnStateChange func()
@@ -989,6 +992,7 @@ func (c *Client) openE2EResponderLocked(id string) {
 		Code:      c.cfg.ConnectCode,
 		LocalAddr: c.cfg.LocalAddr,
 		Host:      c.cfg.Host,
+		Phone:     c.cfg.Phone,
 		Retired:   c.cfg.Retired,
 		Send:      func(data []byte, text bool) { c.sendSocketMessage(id, data, text) },
 		Drain: func(ctx context.Context) {
@@ -1065,6 +1069,7 @@ func (c *Client) openHTTPRequestLocked(req *jsonx.Object) func() {
 			return
 		}
 		hreq.Header = headers
+		markPhone(hreq.Header, c.cfg.Phone)
 		resp, err := localHTTP.Do(hreq)
 		if err != nil {
 			herr(fetchFailed)

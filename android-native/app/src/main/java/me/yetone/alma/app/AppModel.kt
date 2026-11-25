@@ -25,6 +25,8 @@ import me.yetone.alma.chat.Workspace
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.networking.AppSettings
 import me.yetone.alma.networking.Backend
+import me.yetone.alma.networking.DesktopUpdate
+import me.yetone.alma.settings.DesktopRestart
 import me.yetone.alma.networking.DirectBackend
 import me.yetone.alma.networking.PendingQuestion
 import me.yetone.alma.networking.QuestionAnswer
@@ -166,6 +168,12 @@ class AppModel {
      * raised locally from the live sockets while the process lives.
      */
     var pushCapable by mutableStateOf<Boolean?>(null); private set
+
+    /** The computer's own Alma update, as its updater reports it (null until asked). */
+    var desktopUpdate by mutableStateOf<DesktopUpdate?>(null); private set
+    /** Set while the computer restarts into an update this phone asked for. */
+    var desktopRestarting by mutableStateOf<DesktopRestart?>(null); private set
+    private var desktopUpdatePoll: Job? = null
 
     /** The FCM registration token, kept across launches like iOS keeps its APNs token. */
     var pushToken by mutableStateOf<String?>(Defaults.string("push.fcmToken")); private set
@@ -339,6 +347,10 @@ class AppModel {
         landOnAnswerThreadId = null
         visibleThread = null
         pushCapable = null
+        desktopUpdate = null
+        desktopRestarting = null
+        desktopUpdatePoll?.cancel()
+        desktopUpdatePoll = null
         movedToLocal = null
         status = ConnectionStatus.Unpaired
     }
@@ -468,6 +480,7 @@ class AppModel {
             // them (ThreadModel.restoreOutbox).
             for (id in SendOutbox.heldThreadIds(pairing?.id)) if (threadModels[id] == null) threadModel(id)
             learnMacName(api)
+            scope.launch { refreshDesktopUpdate() }
             // This Mac is reachable: tell it where to push.
             registerPushDevice()
             AlmaMessagingService.fetchToken { t -> scope.launch { didReceivePushToken(t) } }
@@ -493,6 +506,87 @@ class AppModel {
             } else {
                 status = ConnectionStatus.Offline(me.yetone.alma.support.ErrorText.of(e, "Couldn't connect"))
             }
+        }
+    }
+
+    // The computer's Alma update
+
+    /** Asks the computer what its updater has (on every connect and resume). */
+    suspend fun refreshDesktopUpdate() {
+        val api = api ?: return
+        val u = runCatching { api.desktopUpdate() }.getOrNull() ?: return
+        if (this.api !== api) return
+        desktopUpdate = u
+        // Back on a different version: the restart is over.
+        desktopRestarting?.let { if (u.current != it.from) desktopRestarting = null }
+        if (u.downloading) followDesktopDownload()
+    }
+
+    /** Starts the computer's download and follows it to the end. */
+    fun downloadDesktopUpdate() {
+        val api = api ?: return
+        val u = desktopUpdate ?: return
+        if (u.downloading) return
+        desktopUpdate = u.copy(status = "downloading", percent = 0.0)
+        scope.launch {
+            runCatching { api.downloadDesktopUpdate() }
+            refreshDesktopUpdate()
+        }
+        followDesktopDownload()
+    }
+
+    private fun followDesktopDownload() {
+        if (desktopUpdatePoll != null) return
+        desktopUpdatePoll = scope.launch {
+            try {
+                while (isActive) {
+                    delay(1500)
+                    val api = api ?: break
+                    val u = runCatching { api.desktopUpdate() }.getOrNull()
+                    if (u != null && this@AppModel.api === api) desktopUpdate = u
+                    if (desktopUpdate?.downloading != true) break
+                }
+            } finally {
+                desktopUpdatePoll = null
+            }
+        }
+    }
+
+    sealed class DesktopInstall {
+        /** The computer is restarting into the update. */
+        data object Restarting : DesktopInstall()
+        /** Its Alma asked at the computer instead (an older Alma). */
+        data object AskedOnComputer : DesktopInstall()
+        data class Failed(val message: String) : DesktopInstall()
+    }
+
+    /** Restarts the computer's Alma into the downloaded update. */
+    suspend fun installDesktopUpdate(): DesktopInstall {
+        val api = api
+        val u = desktopUpdate
+        if (api == null || u == null || !u.ready) return DesktopInstall.Failed("No update is ready on the computer.")
+        return try {
+            when (api.installDesktopUpdate()) {
+                "installing" -> {
+                    val restart = DesktopRestart(u.current, Instant.now())
+                    desktopRestarting = restart
+                    // Never stuck on "Restarting": a computer that doesn't
+                    // come back is the plain connection note's to report.
+                    scope.launch {
+                        delay(180_000)
+                        if (desktopRestarting == restart) desktopRestarting = null
+                    }
+                    DesktopInstall.Restarting
+                }
+                "not-ready" -> {
+                    refreshDesktopUpdate()
+                    DesktopInstall.Failed("The update isn't downloaded on the computer yet.")
+                }
+                else -> DesktopInstall.AskedOnComputer
+            }
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            DesktopInstall.Failed(me.yetone.alma.support.ErrorText.of(e, "Couldn't restart"))
         }
     }
 

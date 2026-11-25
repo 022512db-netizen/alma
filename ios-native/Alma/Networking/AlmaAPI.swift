@@ -85,6 +85,26 @@ final class AlmaAPI: Sendable {
         return name?.isEmpty == false ? name : nil
     }
 
+    /// The computer's own Alma update (GET /api/update/status): what it
+    /// runs, and what its updater has found or downloaded.
+    func desktopUpdate() async throws -> DesktopUpdate {
+        DesktopUpdate(try check(await backend.get("/api/update/status")).json)
+    }
+
+    /// Starts the computer's download. The request answers only when the
+    /// download is done, so callers fire it and follow /api/update/status.
+    func downloadDesktopUpdate() async throws {
+        _ = try check(await backend.post("/api/update/download", json: .object([:])))
+    }
+
+    /// Restarts the computer's Alma into the downloaded update. "installing"
+    /// when it goes ahead; "not-ready" with nothing downloaded; anything
+    /// else (an older Alma) means it asked at the computer instead.
+    func installDesktopUpdate() async throws -> String {
+        let r = try await backend.post("/api/update/install", json: .object([:]))
+        return r.json?["status"]?.string ?? "error"
+    }
+
     func settings() async throws -> AppSettings {
         AppSettings(try check(await backend.get("/api/settings")).json)
     }

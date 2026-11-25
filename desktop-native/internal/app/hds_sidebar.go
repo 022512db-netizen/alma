@@ -160,6 +160,9 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 			a.hdsSearchField(c, p) // hds_search.go
 			a.hdsNav(c, p, sel)
 		}
+		if !collapsed {
+			a.hdsUpdateFooter(c, p, sel.Reg == nil)
+		}
 		a.sbResizeHandle(c, p)
 	})
 	if sel.Reg != nil {
@@ -167,6 +170,23 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 		a.hdsCtxMenuView(c, p, sel)
 		a.hdsDialogs(c, p, sel)
 	}
+}
+
+// hdsUpdateFooter is the chat sidebar's Update Badge at the foot of the
+// herdr side, so a waiting update is in sight (and a click from the
+// Software Update dialog) without going back to Alma's chats. It takes no
+// room while there is none. spacer pushes it down when nothing above grows.
+func (a *App) hdsUpdateFooter(c *ui.Context, p *theme.Palette, spacer bool) {
+	if show, _ := a.cvUpdateBadge(); !show {
+		return
+	}
+	if spacer {
+		ui.Box(c).Grow(1)
+	}
+	ui.Row(c.Key("hds-update")).Shrink(0).Padding(6.5, 9.7, 6.5, 9.7).AlignItems(ui.Center).
+		Transition(ui.ElementTransition{Duration: hdsEnter, Ease: hdsEaseOut,
+			Enter: &ui.Motion{Opacity: 0, Y: 4, Animation: &hdsEnterAnim}, Exit: &ui.Motion{Opacity: 0, Animation: &hdsLeaveAnim}}).
+		Children(func() { a.cvUpdateBadgeButton(c, p) })
 }
 
 // hdsActivePane is the pane the route shows on the selected host.

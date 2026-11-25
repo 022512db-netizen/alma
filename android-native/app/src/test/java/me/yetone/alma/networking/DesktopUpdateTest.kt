@@ -1,0 +1,41 @@
+package me.yetone.alma.networking
+
+import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.L10n
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** The computer's Alma update as /api/update/status reports it. */
+class DesktopUpdateTest {
+    @Test fun readsTheComputersUpdate() {
+        val u = DesktopUpdate.from(JsonValue.parse("""{"name":"Alma","version":"0.4.1","autoUpdateStatus":{"status":"update-downloaded","version":"0.4.2"}}"""))
+        assertEquals("0.4.1", u.current)
+        assertEquals("0.4.2", u.version)
+        assertTrue(u.ready)
+        assertTrue(u.needsAttention)
+    }
+
+    @Test fun downloadingCarriesItsPercent() {
+        val u = DesktopUpdate.from(JsonValue.parse("""{"version":"0.4.1","autoUpdateStatus":{"status":"downloading","version":"0.4.2","percent":42.5}}"""))
+        assertTrue(u.downloading)
+        assertEquals(42.5, u.percent!!, 0.0)
+        assertFalse(u.needsAttention)
+    }
+
+    @Test fun anOlderServerSaysNothing() {
+        val u = DesktopUpdate.from(JsonValue.parse("""{"version":"0.4.1"}"""))
+        assertEquals("idle", u.status)
+        assertFalse(u.needsAttention)
+    }
+
+    @Test fun theNoteIsTranslated() {
+        val t = L10n.Table().apply {
+            for (f in listOf("zh-Hans.strings", "zh-Hans.android.strings")) load(File("src/main/assets/l10n/$f").readText())
+        }
+        assertEquals("Alma 0.4.2 已就绪", t.lookup("Alma 0.4.2 is ready"))
+        assertEquals("重启电脑上的 Alma 以完成更新？", t.lookup("Restart Alma on the computer to update?"))
+    }
+}

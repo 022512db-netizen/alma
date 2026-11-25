@@ -71,6 +71,7 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
     val path = rememberNavPath()
 
     LaunchedEffect(Unit) { app.refreshNotificationStatus() }
+    LaunchedEffect(Unit) { app.refreshDesktopUpdate() }
     // Dev: open straight onto Settings → Voice Input.
     LaunchedEffect(Unit) {
         when (DevFlags.env("ALMA_DEV_SCREEN")) {
@@ -202,6 +203,7 @@ private fun SettingsRoot(
                     Labeled("Host", current.link.host)
                     Labeled("Encryption", if (current.link.e2e) "End-to-end" else "Transport only")
                     Labeled("Paired", dateTime(current.pairedAt))
+                    DesktopUpdateRows(app)
                     IosRow(onClick = { forget(current) }, separator = false) {
                         T("Forget This Device", IosFont.body, Sys.red)
                     }
