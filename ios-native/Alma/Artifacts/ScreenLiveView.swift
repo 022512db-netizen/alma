@@ -992,34 +992,7 @@ struct ScreenStage: View {
                                height: Self.whole(fit.height * zoom.scale, displayScale))
                         .offset(x: zoom.offset.width, y: zoom.offset.height)
                     PageTouchSurface(size: fit, pageSize: live.displaySize, zoom: $zoom, viewport: viewport, covered: g.covered, longPress: true,
-                                     pointer: live.mouseMode ? { live.cursor } : nil, tapDrag: true, mouse: true) { event in
-                        switch event {
-                        case .tap(let p):
-                            Haptics.impact(.light)
-                            mark(p)
-                            live.click(at: p)
-                        case .longPress(let p):
-                            // The hold already buzzed as it armed.
-                            mark(p, secondary: true)
-                            live.rightClick(at: p)
-                        case .secondaryTap(let p):
-                            Haptics.impact(.medium)
-                            mark(p, secondary: true)
-                            live.rightClick(at: p)
-                        case .scroll(let at, let by):
-                            live.scroll(at: at, by: by)
-                        case .move(let p):
-                            live.move(to: p)
-                        case .holdArmed:
-                            Haptics.impact(.medium)
-                        case .press(let p):
-                            live.pointerDown(at: p)
-                        case .release(let p):
-                            live.pointerUp(at: p)
-                        case .selectStart(let p):
-                            live.pointerDown(at: p, fresh: true)
-                        }
-                    }
+                                     pointer: live.mouseMode ? { live.cursor } : nil, tapDrag: true, mouse: true, onEvent: handle)
                     // The touch view covers the box, not the magnified page:
                     // its origin is the box's, so finger and picture agree.
                     .frame(width: viewport.width, height: viewport.height)
@@ -1050,6 +1023,15 @@ struct ScreenStage: View {
                 .offset(y: -g.lift)
                 .frame(width: room.size.width, height: room.size.height, alignment: .top)
                 .clipped()
+                // A trackpad's moves are its own, not where the finger is:
+                // the black beside or below the picture slides the pointer
+                // too, as the picture does (it was dead there).
+                .background {
+                    if live.mouseMode {
+                        PageTouchSurface(size: fit, pageSize: live.displaySize, zoom: $zoom, viewport: viewport, covered: 0, longPress: true,
+                                         pointer: { live.cursor }, tapDrag: true, mouse: true, onEvent: handle)
+                    }
+                }
                 .onChange(of: room.size, initial: true) { [open] _, size in
                     let turned = steady != .zero && size.width != steady.width
                     if turned { live.screenResized() }
@@ -1129,6 +1111,36 @@ struct ScreenStage: View {
     private static func logKeyboard(_ what: String, _ note: Notification, _ live: ScreenLiveModel) {
         let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
         Log.view.info("screen keyboard \(what): frame \(Int(end.minX)),\(Int(end.minY)) \(Int(end.width))×\(Int(end.height)) shown=\(live.keyboardShown) auto=\(live.keyboardIsAuto)")
+    }
+
+    /// What a touch on the stage does to the computer.
+    private func handle(_ event: PageTouchSurface.Event) {
+        switch event {
+        case .tap(let p):
+            Haptics.impact(.light)
+            mark(p)
+            live.click(at: p)
+        case .longPress(let p):
+            // The hold already buzzed as it armed.
+            mark(p, secondary: true)
+            live.rightClick(at: p)
+        case .secondaryTap(let p):
+            Haptics.impact(.medium)
+            mark(p, secondary: true)
+            live.rightClick(at: p)
+        case .scroll(let at, let by):
+            live.scroll(at: at, by: by)
+        case .move(let p):
+            live.move(to: p)
+        case .holdArmed:
+            Haptics.impact(.medium)
+        case .press(let p):
+            live.pointerDown(at: p)
+        case .release(let p):
+            live.pointerUp(at: p)
+        case .selectStart(let p):
+            live.pointerDown(at: p, fresh: true)
+        }
     }
 
     /// A length in whole pixels. The picture's box is placed at a fraction

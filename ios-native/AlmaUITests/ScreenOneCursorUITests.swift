@@ -83,6 +83,32 @@ final class ScreenOneCursorUITests: XCTestCase {
         return f
     }
 
+    /// The black beside or below the picture is trackpad too: a finger
+    /// sliding there moves the pointer (it was dead outside the picture).
+    func testTrackpadBesideThePicture() {
+        let app = launch(["ALMA_DEV_SCREEN_FULL": "1"])
+        guard let stage = frontStage(app) else { return }
+        let before = onePointer(app, on: stage)
+        let s = stage.frame, w = app.windows.firstMatch.frame
+        // The widest black margin beside the picture, at its middle.
+        let right = w.maxX - s.maxX, left = s.minX - w.minX
+        let at: CGPoint
+        if max(right, left) >= 60 {
+            at = CGPoint(x: right >= left ? s.maxX + right / 2 : s.minX - left / 2, y: s.midY)
+        } else {
+            at = CGPoint(x: s.midX, y: s.maxY + 30)
+        }
+        XCTAssertFalse(s.contains(at), "no margin beside the picture \(s) in \(w)")
+        let origin = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+        let start = origin.withOffset(CGVector(dx: at.x - w.minX, dy: at.y - w.minY))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -60, dy: -40)))
+        sleep(1)
+        save("trackpad-beside")
+        let after = pointers(app, on: stage).first?.frame ?? before
+        XCTAssertGreaterThan(hypot(after.midX - before.midX, after.midY - before.midY), 10,
+                             "the pointer stayed at \(before) after a slide at \(at) beside \(s)")
+    }
+
     func testMouseModeShowsOnePointer() {
         let app = launch(["ALMA_DEV_SCREEN_FULL": "1"])
         guard let stage = frontStage(app) else { return }
