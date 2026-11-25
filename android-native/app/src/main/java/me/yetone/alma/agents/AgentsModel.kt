@@ -820,7 +820,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
 
         /** herdr's answer to a prompt for an agent it started but never saw
          *  become ready. */
-        fun notReady(e: AgentError): Boolean = e.message.contains("is not an active named agent")
+        fun notReady(e: AgentError): Boolean =
+            e.message.contains("is not an active named agent") || e.message.contains("unknown variant")
 
         /** herdr's answer to `agent.start` in a pane whose shell isn't at its
          *  prompt yet. */

@@ -78,6 +78,14 @@ describe('prompt', () => {
         expect(calls[2].params).toEqual({ pane_id: 'p1', keys: ['enter'] });
     });
 
+    it('pastes the message when herdr is older than agent.prompt (before 0.7.5)', async () => {
+        const { store, calls } = storeAnswering(method =>
+            method === 'agent.prompt' ? new Error('invalid request: unknown variant `agent.prompt`, expected one of `ping`') : null
+        );
+        await store.prompt({ id: 'p1' } as Parameters<AgentsStore['prompt']>[0], 'hi');
+        expect(methods(calls)).toEqual(['agent.prompt', 'pane.send_text', 'pane.send_keys']);
+    });
+
     it('still reports other errors', async () => {
         const { store, calls } = storeAnswering(method => (method === 'agent.prompt' ? new Error('pane p1 not found') : null));
         await expect(store.prompt({ id: 'p1' } as Parameters<AgentsStore['prompt']>[0], 'hi')).rejects.toThrow('pane p1 not found');

@@ -418,6 +418,13 @@ func (h *hubSession) restartAgent(paneID, thenPrompt string) (string, error) {
 				break
 			}
 			e, js := err.(*hubError)
+			if js && strings.Contains(e.message, "unknown variant") {
+				// A herdr before 0.7.5 has no agent.prompt: type it in and press Enter.
+				if err := h.paste(paneID, thenPrompt); err != nil {
+					return "", err
+				}
+				break
+			}
 			if !js || !e.isCode("agent_not_ready") || waited >= settleMS {
 				return "", err
 			}

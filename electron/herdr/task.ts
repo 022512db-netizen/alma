@@ -234,8 +234,10 @@ async function prompt(deps: TaskDeps, target: string, pane: string, text: string
                 await deps.sleep(500);
                 continue;
             }
-            // An agent herdr didn't start itself, or one it never saw become ready.
-            if (notReady || /not an active named agent/.test(message)) return paste(deps, pane, text);
+            // An agent herdr didn't start itself, one it never saw become ready,
+            // or a herdr before 0.7.5, which has no agent.prompt ("invalid
+            // request: unknown variant `agent.prompt`").
+            if (notReady || /not an active named agent|unknown variant/.test(message)) return paste(deps, pane, text);
             if (err instanceof HerdrRpcError && err.code === 'agent_blocked') {
                 throw new HerdrRpcError('agent_blocked', 'that chat is waiting on the user; answer it first, or open a new chat');
             }

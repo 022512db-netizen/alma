@@ -69,9 +69,13 @@ export function lacksMethod(e: unknown): boolean {
     return m.includes('unknown variant') || m.includes('not available from the phone');
 }
 
-/** herdr's answer to a prompt for an agent it started but never saw become ready. */
+/**
+ * herdr's answer to a prompt for an agent it started but never saw become
+ * ready, or a herdr before 0.7.5's, which has no agent.prompt ("invalid
+ * request: unknown variant `agent.prompt`"): either way the text is pasted.
+ */
 export function promptNotReady(e: unknown): boolean {
-    return e instanceof Error && e.message.includes('is not an active named agent');
+    return e instanceof Error && (e.message.includes('is not an active named agent') || e.message.includes('unknown variant'));
 }
 
 /** herdr's answer to `agent.start` in a pane whose shell isn't at its prompt yet. */

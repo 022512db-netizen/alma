@@ -150,7 +150,7 @@ func (b *ChatBackend) RPC(ctx context.Context, method string, params map[string]
 func (b *ChatBackend) Prompt(ctx context.Context, paneID, text string) error {
 	_, err := b.RPC(ctx, "agent.prompt", map[string]any{"target": paneID, "text": text})
 	var ae *ChatAgentError
-	if err == nil || !errors.As(err, &ae) || !strings.Contains(ae.Msg, "is not an active named agent") {
+	if err == nil || !errors.As(err, &ae) || !PromptNotReady(ae) {
 		return err
 	}
 	if _, err := b.RPC(ctx, "pane.send_text", map[string]any{"pane_id": paneID, "text": "\x1b[200~" + text + "\x1b[201~"}); err != nil {

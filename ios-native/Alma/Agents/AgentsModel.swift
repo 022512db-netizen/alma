@@ -366,9 +366,10 @@ final class AgentsModel {
     }
 
     /// herdr's answer to a prompt for an agent it started but never saw
-    /// become ready.
+    /// become ready, or a herdr before 0.7.5's, which has no agent.prompt
+    /// ("invalid request: unknown variant `agent.prompt`").
     nonisolated static func notReady(_ e: AgentError) -> Bool {
-        e.message.contains("is not an active named agent")
+        e.message.contains("is not an active named agent") || e.message.contains("unknown variant")
     }
 
     func sendKeys(_ pane: HerdrPane, _ keys: [String]) async throws {

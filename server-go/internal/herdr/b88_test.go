@@ -340,6 +340,30 @@ func TestB88Task(t *testing.T) {
 	wantDefer(t, reg, "POST", "/api/herdr/task", `{"pane":"p1","text":"go"}`)
 }
 
+// A herdr before 0.7.5 has no agent.prompt ("unknown variant"): the task
+// is pasted in and Enter pressed, as for an agent herdr never saw ready.
+func TestB88TaskOldHerdrPastes(t *testing.T) {
+	f := newHub()
+	f.snap = testSnap()
+	f.calls["agent.prompt"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		return nil, rpcE("invalid_request", "invalid request: unknown variant `agent.prompt`, expected one of `ping`, `agent.send`")
+	}
+	var texts, keys []string
+	f.calls["pane.send_text"] = func(p *jsonx.Object) (any, *jsonx.Object) {
+		texts = append(texts, p.Val("text").(string))
+		return nil, nil
+	}
+	f.calls["pane.send_keys"] = func(p *jsonx.Object) (any, *jsonx.Object) { keys = append(keys, js(p.Val("keys"))); return nil, nil }
+	reg, _ := hubReg(f)
+	got := routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"pane":"p1","text":"go"}`, 200)
+	if got.Val("error") != nil {
+		t.Fatal(js(got))
+	}
+	if strings.Join(texts, "|") != "\x1b[200~go\x1b[201~" || strings.Join(keys, " ") != `["enter"]` {
+		t.Fatalf("texts %q keys %v", texts, keys)
+	}
+}
+
 func TestB88Restart(t *testing.T) {
 	f := newHub()
 	reg, _ := hubReg(f)

@@ -171,6 +171,15 @@ describe('sendTask', () => {
         expect(calls[1].params.text).toBe('\u001b[200~go\u001b[201~');
     });
 
+    it('pastes the task when herdr is older than agent.prompt (before 0.7.5)', async () => {
+        const { deps, calls } = fakeDeps({
+            promptError: new HerdrRpcError('invalid_request', 'invalid request: unknown variant `agent.prompt`, expected one of `ping`, `agent.send`'),
+        });
+        await sendTask(deps, { text: 'go', pane: 'w2:p1' });
+        expect(calls.map(c => c.method)).toEqual(['agent.prompt', 'pane.send_text', 'pane.send_keys']);
+        expect(calls[1].params.text).toBe('\u001b[200~go\u001b[201~');
+    });
+
     it('reports a new agent stuck on its trust screen as blocked, and types nothing into it', async () => {
         const screen = ['Is this a project you created or one you trust?', '❯ 1. Yes, I trust this folder', '  2. No, exit'].join('\n');
         const { deps, calls } = fakeDeps({ notReadyTimes: 1_000, screen });

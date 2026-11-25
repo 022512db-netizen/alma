@@ -199,6 +199,13 @@ export async function restartAgent(deps: RestartDeps, paneId: string, thenPrompt
                 await deps.call('agent.prompt', { target: start.name, text: thenPrompt });
                 break;
             } catch (err) {
+                // A herdr before 0.7.5 has no agent.prompt: type it in and press Enter.
+                if (/unknown variant/.test(err instanceof Error ? err.message : String(err))) {
+                    await deps.call('pane.send_text', { pane_id: paneId, text: `\u001b[200~${thenPrompt}\u001b[201~` });
+                    await deps.sleep(150);
+                    await deps.call('pane.send_keys', { pane_id: paneId, keys: ['enter'] });
+                    break;
+                }
                 if (!(err instanceof HerdrRpcError && err.code === 'agent_not_ready') || waited >= SETTLE_MS) throw err;
                 await deps.sleep(500);
             }

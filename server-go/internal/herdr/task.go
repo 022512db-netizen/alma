@@ -440,7 +440,10 @@ func taskLine(r *taskResult) string {
 
 var (
 	notAvailableShell = regexp.MustCompile(`not an available shell`)
-	notActiveAgent    = regexp.MustCompile(`not an active named agent`)
+	// notActiveAgent: an agent herdr never saw ready, or a herdr before
+	// 0.7.5, which has no agent.prompt ("invalid request: unknown variant
+	// `agent.prompt`"); either way the task is pasted in.
+	notActiveAgent = regexp.MustCompile(`not an active named agent|unknown variant`)
 )
 
 const promptSettleMS = 60_000
