@@ -709,7 +709,7 @@ func (e *pangoEngine) shape(text []rune, style Style, spans []Span, width float3
 					sr.glyphs[j] = Glyph{
 						Font: f, ID: g.glyph,
 						X: float32(x+g.xOffset) / pangoScale, Y: float32(g.yOffset) / pangoScale,
-						Advance: float32(g.width) / pangoScale,
+						Advance: float32(g.width) / pangoScale, Offset: float32(g.xOffset) / pangoScale,
 						Cluster: cluster, RTL: item.level&1 != 0,
 					}
 					x += g.width

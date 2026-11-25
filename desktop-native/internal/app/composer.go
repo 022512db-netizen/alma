@@ -215,7 +215,11 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 							return true
 						}
 						if s, at, ok := a.cmpTokenDelete(k.Text(), st, k.Key == ui.KeyBackspace); ok {
+							// The draft too: the next frame binds the box to it,
+							// and without it the chip came back while the caret
+							// went to where it began (composer_skillchip_test.go).
 							k.SetText(s)
+							a.draft[key] = s
 							a.cmp.caret, a.cmp.caretKey = at, key
 							a.update(func() {})
 							return true

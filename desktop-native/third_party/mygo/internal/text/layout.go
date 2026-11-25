@@ -338,6 +338,10 @@ type Glyph struct {
 	// baseline. Advance moves the pen independently of those offsets.
 	X, Y    float32
 	Advance float32
+	// Offset is how far a shaping offset moved X right of the pen, where
+	// the engine tells it apart (Pango, whose letter spacing puts half of
+	// itself there); the glyph's caret edges are at the pen.
+	Offset float32
 	// Cluster is the first rune of the glyph's cluster, Runes how many
 	// runes the cluster holds; glyphs of the ellipsis have Runes 0.
 	Cluster, Runes int
@@ -346,6 +350,10 @@ type Glyph struct {
 	// draws no glyph: what shows there is the caller's.
 	Object bool
 }
+
+// pen is where the pen stood at the glyph: its caret edge, before it in
+// left-to-right text.
+func (g *Glyph) pen() float32 { return g.X - g.Offset }
 
 // System lays out text and rasterizes glyphs with the system's own text
 // engine. Use Shared.

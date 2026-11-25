@@ -25,11 +25,11 @@ func (line *Line) lineCarets() []float32 {
 	var clusters []cluster
 	for g := 0; g < len(line.Glyphs); {
 		first := line.Glyphs[g]
-		c := cluster{first.X, first.X + first.Advance, first.Cluster, first.Runes, first.RTL}
+		c := cluster{first.pen(), first.pen() + first.Advance, first.Cluster, first.Runes, first.RTL}
 		g++
 		for g < len(line.Glyphs) && line.Glyphs[g].Cluster == first.Cluster && line.Glyphs[g].Runes == first.Runes {
-			c.x0 = min(c.x0, line.Glyphs[g].X)
-			c.x1 = max(c.x1, line.Glyphs[g].X+line.Glyphs[g].Advance)
+			c.x0 = min(c.x0, line.Glyphs[g].pen())
+			c.x1 = max(c.x1, line.Glyphs[g].pen()+line.Glyphs[g].Advance)
 			g++
 		}
 		if c.runes > 0 {
@@ -169,10 +169,10 @@ func (l *Layout) AppendSelection(dst []Rect, start, end int, on bool) []Rect {
 		pieces := buf[:0]
 		for i := 0; i < len(line.Glyphs); {
 			first := line.Glyphs[i]
-			x0, x1 := first.X, first.X+first.Advance
+			x0, x1 := first.pen(), first.pen()+first.Advance
 			i++
 			for i < len(line.Glyphs) && line.Glyphs[i].Cluster == first.Cluster && line.Glyphs[i].Runes == first.Runes {
-				x0, x1 = min(x0, line.Glyphs[i].X), max(x1, line.Glyphs[i].X+line.Glyphs[i].Advance)
+				x0, x1 = min(x0, line.Glyphs[i].pen()), max(x1, line.Glyphs[i].pen()+line.Glyphs[i].Advance)
 				i++
 			}
 			a, z := max(start, first.Cluster), min(end, first.Cluster+first.Runes)

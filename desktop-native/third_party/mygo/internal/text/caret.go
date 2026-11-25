@@ -43,11 +43,11 @@ func (l *Layout) visualStops(li int) []caretStop {
 	line.upstream = slices.Clone(line.lineCarets())
 	for i := 0; i < len(line.Glyphs); {
 		g := line.Glyphs[i]
-		x0, x1 := g.X, g.X+g.Advance
+		x0, x1 := g.pen(), g.pen()+g.Advance
 		i++
 		for i < len(line.Glyphs) && line.Glyphs[i].Cluster == g.Cluster && line.Glyphs[i].Runes == g.Runes {
-			x0 = min(x0, line.Glyphs[i].X)
-			x1 = max(x1, line.Glyphs[i].X+line.Glyphs[i].Advance)
+			x0 = min(x0, line.Glyphs[i].pen())
+			x1 = max(x1, line.Glyphs[i].pen()+line.Glyphs[i].Advance)
 			i++
 		}
 		if g.Runes <= 0 {
