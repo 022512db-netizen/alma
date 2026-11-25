@@ -87,7 +87,8 @@ data class NetworkSnapshot(
     val network: Network?,
     val tunnelOnly: Boolean = false,
     /** The VPN when one is the default network: Tailscale's tailnet is only
-     *  reachable through it, while [network] may be the Wi-Fi under it. */
+     *  reachable through it, while [network] may be the Wi-Fi under it. The
+     *  LAN hosts are tried through it too when the Wi-Fi road fails. */
     val vpn: Network? = null,
 ) {
     override fun equals(other: Any?): Boolean =
@@ -161,8 +162,9 @@ class NetworkWatch {
         val lan = lanUnderVpn()
         var s = NetworkSnapshot.of(network, caps, props, lan != null)
         // Under a VPN the probe and the direct socket go out on the Wi-Fi
-        // itself, as iOS's requiredInterfaceType does: through the VPN a
-        // proxy app sends 192.168.x.x to its server, or nowhere.
+        // itself first: through the VPN a proxy app may send 192.168.x.x to
+        // its server, or nowhere. The VPN is the second road (see
+        // LanProbe.lanRoads), for one that keeps apps off the Wi-Fi.
         if (lan != null && s.local) s = NetworkSnapshot(true, s.key, lan, vpn = network)
         else if (s.tunnelOnly) s = s.copy(vpn = network)
         val changed = current != s || current?.network != s.network || current?.vpn != s.vpn
@@ -203,11 +205,34 @@ object LanProbe {
     /** Where the direct road goes: the host that answered, and the network to reach it on. */
     data class Reach(val host: String, val network: Network, val tailnet: Boolean = false)
 
-    /** The LAN [LanCandidates.hosts] first, over [NetworkSnapshot.network];
-     *  when none answers, the tailnet addresses through the VPN. `lanOnly`
-     *  leaves the tailnet out (it was slower than the relay a moment ago). */
+    /**
+     * The networks the LAN [LanCandidates.hosts] are tried on, in order: the
+     * Wi-Fi under a VPN first, then the VPN itself. A VPN that doesn't allow
+     * bypassing it (FlClash, Clash Meta and others, unless set otherwise)
+     * lets no app socket onto the Wi-Fi below: binding one fails with EPERM,
+     * and Android destroys the ones already bound when the VPN comes up. Set
+     * to leave private addresses out of the tunnel, that VPN still sends
+     * 192.168.x.x straight onto the LAN, the way the phone's browser
+     * reaches the computer; tried only on Wi-Fi alone, the phone settled
+     * on the relay at home (Discord: flyingcrp, Xiaomi + FlClash). A proxy
+     * that answers TCP for any address only wins the probe here; the
+     * handshake, which the pairing code authenticates, turns it away.
+     */
+    fun <N> lanRoads(network: N?, vpn: N?): List<N> = listOfNotNull(network, vpn?.takeIf { it != network })
+
+    /** The first of [roads] on which [probe] finds a host, in order: a later
+     *  road is tried only when every earlier one found none. */
+    suspend fun <N> firstOnRoads(roads: List<N>, probe: suspend (N) -> String?): Pair<String, N>? {
+        for (n in roads) probe(n)?.let { return it to n }
+        return null
+    }
+
+    /** The LAN [LanCandidates.hosts] first, over [lanRoads]; when none
+     *  answers, the tailnet addresses through the VPN. `lanOnly` leaves the
+     *  tailnet out (it was slower than the relay a moment ago). */
     suspend fun reach(c: LanCandidates, net: NetworkSnapshot, timeoutMs: Long, lanOnly: Boolean = false): Reach? {
-        net.network?.let { n -> firstReachable(c, n, timeoutMs)?.let { return Reach(it, n) } }
+        firstOnRoads(lanRoads(net.network, net.vpn)) { n -> firstReachable(c, n, timeoutMs) }
+            ?.let { (host, n) -> return Reach(host, n) }
         if (lanOnly) return null
         val vpn = net.vpn ?: return null
         if (c.tailnet.isEmpty()) return null

@@ -929,8 +929,10 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     private fun watchNetwork() {
         if (watchingNetwork) return
         watchingNetwork = true
-        lastNetwork = network.current
+        // The handler first: a change landing between the two would
+        // otherwise go unseen, and the next one read as "unknown → …".
         network.onChange { snap -> scope.launch { networkChanged(snap) } }
+        lastNetwork = network.current
         RoutePreference.onChange(preferenceListener)
     }
 
