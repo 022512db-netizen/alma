@@ -30,6 +30,23 @@ func TestCtTrashRoutesG23(t *testing.T) {
 	ws := wsDial(t, "/ws/threads")
 	fresh := os.Getenv("ALMA_GO_LAZY_NODE") == "1" && os.Getenv("ALMA_CT_LAZY_FRESH") == "1" && os.Getenv("ALMA_GO_TURN_BEGIN") == "1"
 	logPath := os.Getenv("ALMA_CT_SERVER_LOG")
+	// A route handed to Node (ALMA_NODE_TRASH_<step>=1) wakes a lazy Node,
+	// and Node's start-up sweep (purgeExpiredThreadTrash, a post-listen
+	// step) drops every entry deleted over 30 days ago: all the seeded ones,
+	// and the restore below finds none. Such a run wakes Node before seeding
+	// — after /ws/threads opened, so its client still crosses the handover —
+	// and lets the sweep run first.
+	handed := false
+	for _, step := range []string{"LIST", "RESTORE", "PURGE"} {
+		handed = handed || os.Getenv("ALMA_NODE_TRASH_"+step) == "1"
+	}
+	if handed && os.Getenv("ALMA_GO_LAZY_NODE") == "1" && os.Getenv("ALMA_CT_SERVER") == "go" && logPath != "" {
+		ctG22WakeNode(c)
+		ctEventually(t, "Node's post-listen steps (the trash sweep) ran", func() bool {
+			b, _ := os.ReadFile(logPath)
+			return strings.Contains(string(b), "[Startup] post-listen steps done")
+		})
+	}
 	home := ctSandboxHome(t, c)
 	const at = "2026-02-01T00:00:00.000Z"
 	clean := func() {
@@ -182,7 +199,7 @@ func TestCtTrashRoutesG23(t *testing.T) {
 	}
 	rec.line("purge d: folder trashed, workspace row gone")
 	list("after")
-	if fresh && logPath != "" {
+	if fresh && !handed && logPath != "" {
 		g21NoNode(t, logPath, "trash routes")
 	}
 	goldenCompare(t, "trash-routes-g23.golden.txt", rec.lines)
