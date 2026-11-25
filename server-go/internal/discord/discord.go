@@ -91,6 +91,11 @@ type Config struct {
 	// Route calls Node's /__alma_go/discord-route (nodebridge.DiscordRoute):
 	// the /api/discord/* routes' cache reads and writes (nil: they defer).
 	Route RouteFunc
+	// NodeNoBridge (G23): Node makes no DiscordBridge (the bot is Go's,
+	// G21b), so its op 'state' would answer {inactive:true}; while this
+	// holds (Node idle) and Go's bot is not running, the routes answer
+	// that without asking, or waking, Node (nil: always ask).
+	NodeNoBridge func() bool
 	// Now is Date.now() for the send dedup (nil: the clock).
 	Now func() float64
 }

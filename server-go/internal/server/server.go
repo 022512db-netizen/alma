@@ -1098,6 +1098,11 @@ func New(cfg Config) *Server {
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		}
 	}
+	// G23: with the bot Go's, Node never has a DiscordBridge to report;
+	// while it is idle Go says so itself.
+	if discordBotInGo(r) {
+		dcCfg.NodeNoBridge = func() bool { return s.idleFor("DISCORDSTATE") }
+	}
 	s.Discord = discord.New(dcCfg)
 	// B91: the /api/discord/* routes run here; Node keeps discord.js's caches.
 	s.Discord.Register(r)

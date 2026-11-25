@@ -192,6 +192,14 @@ func (rt *Runtime) begin(w http.ResponseWriter, r *http.Request, route string, f
 // state is begin without the HTTP answer: inactive when Node has no
 // DiscordBridge (this.discordBridge is null).
 func (rt *Runtime) state(ctx context.Context, route string, fields map[string]any) (c *routeCall, inactive bool, err error) {
+	if rt.owned.Load() == nil && rt.cfg.NodeNoBridge != nil && rt.cfg.NodeNoBridge() {
+		// G23: Node's answer is {inactive:true} (no DiscordBridge there).
+		if route != "servers" {
+			return nil, true, nil
+		}
+		st := nodeState{Inactive: true, NoBot: true}
+		return &routeCall{rt: rt, ctx: context.WithoutCancel(ctx), st: &st, route: route}, false, nil
+	}
 	if rt.owned.Load() == nil && providers.SystemProxy(ctx, rt.cfg.DB, "discord.com") {
 		return nil, false, errDefer // Chromium's proxy: Node's client sends
 	}
