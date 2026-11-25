@@ -402,6 +402,8 @@ struct ThreadsView: View {
             MemoryView()
         } else if id == PersonalRoute.sessions {
             BackgroundSessionsView()
+        } else if id == PersonalRoute.trash {
+            RecentlyDeletedView()
         } else if AgentRoute.isAgentPage(id) {
             AgentRoute.page(for: id)
         } else {
@@ -1064,6 +1066,9 @@ struct ThreadsView: View {
         if !searching {
             laterSection
         }
+        if app.threadsLoaded, !searching {
+            trashEntry
+        }
     }
 
     // MARK: GTD
@@ -1356,33 +1361,51 @@ extension ThreadsView {
     /// on purpose: secondary text, a count, a chevron.
     @ViewBuilder
     fileprivate func sessionsEntry(count: Int) -> some View {
+        footerEntry(PersonalRoute.sessions, title: "Background sessions", systemImage: "clock.arrow.circlepath", count: count,
+                    hint: "Chats Alma started for background tasks")
+    }
+
+    /// Under everything: deleted chats, kept on the Mac for 30 days.
+    fileprivate var trashEntry: some View {
+        footerEntry(PersonalRoute.trash, title: "Recently Deleted", systemImage: "trash", count: nil, hint: nil)
+    }
+
+    /// A quiet row at the foot of the list that opens a page of its own.
+    @ViewBuilder
+    private func footerEntry(_ id: String, title: LocalizedStringKey, systemImage: String, count: Int?, hint: LocalizedStringKey?) -> some View {
         let inCard = showsGroups
-        let row = rowLink(PersonalRoute.sessions) {
+        let row = rowLink(id) {
             HStack(spacing: 10) {
-                Image(systemName: "clock.arrow.circlepath")
+                Image(systemName: systemImage)
                     .font(.subheadline.weight(.medium))
                     .frame(width: GroupHeader.iconColumn)
-                Text("Background sessions")
+                Text(title)
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                Text(count, format: .number)
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(Theme.Text.tertiary)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.Text.tertiary)
+                if let count {
+                    Text(count, format: .number)
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(Theme.Text.tertiary)
+                }
+                // On a phone the row is a NavigationLink, which draws its
+                // own chevron; a second one here would sit beside it.
+                if usesSplit {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.Text.tertiary)
+                }
             }
             .foregroundStyle(Theme.Text.secondary)
             .padding(.vertical, inCard ? 12 : 10)
         }
-        .accessibilityLabel("Background sessions")
-        .accessibilityValue(Text("\(count) chats"))
-        .accessibilityHint("Chats Alma started for background tasks")
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(count.map { Text("\($0) chats") } ?? Text(verbatim: ""))
+        .accessibilityHint(hint.map { Text($0) } ?? Text(verbatim: ""))
         .listRowInsets(inCard ? Self.rowInsets : pageChatInsets)
         .listRowSeparator(inCard || duoSidebar(false) ? .hidden : .automatic, edges: .top)
         .listRowSeparator(.hidden, edges: .bottom)
-        .listRowBackground(inCard ? AnyView(path.first == PersonalRoute.sessions ? Theme.Surface.composer : Theme.Surface.card) : duoSidebar(false) ? AnyView(duoRowBackground(PersonalRoute.sessions)) : split ? nil : AnyView(Color.clear))
+        .listRowBackground(inCard ? AnyView(path.first == id ? Theme.Surface.composer : Theme.Surface.card) : duoSidebar(false) ? AnyView(duoRowBackground(id)) : split ? nil : AnyView(Color.clear))
         if inCard { Section { row } } else { row }
     }
 

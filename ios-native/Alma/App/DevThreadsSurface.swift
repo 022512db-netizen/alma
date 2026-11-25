@@ -4,7 +4,9 @@ import SwiftUI
 /// The chat list with no pairing (ALMA_DEV_SCREEN=threads): a fixed set of
 /// chats. ALMA_DEV_THREADS_DESIGN=after: the proposal (Later, undo, the
 /// system's bottom search bar). ALMA_DEV_THREADS_LATER=<id>: that chat is
-/// put off until tomorrow 9:00.
+/// put off until tomorrow 9:00. ALMA_DEV_THREADS_TRASH=1|empty|old: a
+/// stand-in Mac behind the list that keeps Recently Deleted (three chats,
+/// none, or an Alma too old for it), opened on that page.
 struct DevThreadsSurface: View {
     @AppEnvironment private var app
     @State private var ready = false
@@ -32,8 +34,29 @@ struct DevThreadsSurface: View {
             // ALMA_DEV_THREADS_UNSEEN="c4,c6": replies that ended while those were closed.
             let unseen = (ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_UNSEEN"] ?? "").split(separator: ",").enumerated()
             app.devSeedUnseen(Dictionary(uniqueKeysWithValues: unseen.map { (String($1), Date().addingTimeInterval(-Double($0 + 1) * 240)) }))
+            if let trash = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_TRASH"] {
+                app.useBackendForTesting(FakeTrashBackend(entries: trash == "empty" || trash == "old" ? [] : Self.deleted, known: Self.threads, old: trash == "old"))
+                Task {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    app.requestedThreadId = PersonalRoute.trash
+                }
+            }
             ready = true
         }
+    }
+
+    /// Recently Deleted's fixture: (thread, days since it was deleted).
+    private static var deleted: [(JSONValue, Double)] {
+        func t(_ id: String, _ title: String, _ ws: String?) -> JSONValue {
+            var o: [String: JSONValue] = ["id": .string(id), "title": .string(title), "updatedAt": iso(60 * 24 * 40), "createdAt": iso(60 * 24 * 41)]
+            if let ws { o["workspaceId"] = .string(ws) }
+            return .object(o)
+        }
+        return [
+            (t("d1", "Draft the onboarding email", "w2"), 0.02),
+            (t("d2", "Why the relay drops on hotel Wi-Fi", "w1"), 3.4),
+            (t("d3", "Gift ideas for Mom", nil), 29.3),
+        ]
     }
 
     private static func iso(_ minutesAgo: Double) -> JSONValue {
@@ -74,5 +97,77 @@ struct DevThreadsSurface: View {
             t("c9", "Tax receipts for October", nil, 60 * 74, labels: ["l2"]),
         ]
     }
+}
+
+/// Recently Deleted on a stand-in Mac: deleting a chat moves it there, and
+/// it comes back out or goes for good as the real routes answer.
+final class FakeTrashBackend: Backend, @unchecked Sendable {
+    private let old: Bool
+    /// The list's chats, to put in Recently Deleted as they were.
+    private let known: [JSONValue]
+    private let lock = NSLock()
+    /// Newest deleted first.
+    private var trash: [(thread: JSONValue, deletedAt: Date)]
+
+    var displayName: String { "Mac mini" }
+    var isEncrypted: Bool { true }
+
+    init(entries: [(JSONValue, Double)], known: [JSONValue], old: Bool) {
+        self.old = old
+        self.known = known
+        trash = entries.map { ($0.0, Date().addingTimeInterval(-$0.1 * 86_400)) }
+    }
+
+    private static func ok(_ json: JSONValue? = nil) -> HTTPResponse {
+        HTTPResponse(status: json == nil ? 204 : 200, headers: [:], body: json?.encoded() ?? Data())
+    }
+
+    private static func error(_ status: Int, _ message: String) -> HTTPResponse {
+        HTTPResponse(status: status, headers: [:], body: JSONValue.object(["error": .string(message)]).encoded())
+    }
+
+    func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
+        try await Task.sleep(for: .milliseconds(250))
+        let parts = path.split(separator: "?")[0].split(separator: "/").map(String.init)
+        let route = parts.joined(separator: "/")
+        let id = parts.count > 3 ? parts[3] : (parts.count == 3 ? parts[2] : "")
+        return lock.withLock {
+            let iso = ISO8601DateFormatter()
+            let at = trash.firstIndex { $0.thread["id"]?.string == id }
+            if old, route.hasPrefix("api/trash") { return Self.error(404, "Not found") }
+            switch (method, route) {
+            case ("GET", "api/trash/threads"):
+                return Self.ok(.object(["threads": .array(trash.map { e in
+                    .object(["id": e.thread["id"] ?? .null, "title": e.thread["title"] ?? .null,
+                             "deletedAt": .string(iso.string(from: e.deletedAt)),
+                             "expiresAt": .string(iso.string(from: e.deletedAt.addingTimeInterval(DeletedThread.keptFor))),
+                             "messageCount": 12])
+                })]))
+            case ("POST", "api/trash/threads/\(id)/restore"):
+                guard let at else { return Self.error(404, "Not in Recently Deleted") }
+                return Self.ok(.object(["thread": trash.remove(at: at).thread]))
+            case ("DELETE", "api/trash/threads/\(id)"):
+                guard let at else { return Self.error(404, "Not in Recently Deleted") }
+                trash.remove(at: at)
+                return Self.ok()
+            case ("DELETE", "api/threads/\(id)"):
+                if !old, let t = known.first(where: { $0["id"]?.string == id }) {
+                    if let at { trash.remove(at: at) }
+                    trash.insert((t, .now), at: 0)
+                }
+                return Self.ok()
+            default:
+                return Self.error(404, "Not found")
+            }
+        }
+    }
+
+    func stream(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> (RelayResponseHead, AsyncThrowingStream<Data, Error>) {
+        throw URLError(.unsupportedURL)
+    }
+
+    func socket(path: String) async throws -> any BackendSocket { throw URLError(.unsupportedURL) }
+
+    func shutdown() async {}
 }
 #endif

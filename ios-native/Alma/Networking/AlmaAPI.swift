@@ -216,6 +216,30 @@ final class AlmaAPI: Sendable {
         _ = try check(await backend.delete("/api/threads/\(id)"))
     }
 
+    // MARK: Recently Deleted
+
+    /// The chats in Recently Deleted, newest deleted first; nil from a Mac
+    /// whose Alma predates it (it deletes for good).
+    func deletedThreads() async throws -> [DeletedThread]? {
+        let r = try await backend.get("/api/trash/threads")
+        if r.status == 404 { return nil }
+        let ok = try check(r)
+        guard let list = ok.json?["threads"]?.array else { return nil }
+        return list.compactMap(DeletedThread.init)
+    }
+
+    /// Back on the list: the chat as the Mac lists it.
+    func restoreThread(_ id: String) async throws -> ChatThread {
+        let r = try check(await backend.post("/api/trash/threads/\(id)/restore", json: .object([:])))
+        guard let t = r.json?["thread"].flatMap(ChatThread.init) else { throw APIError(status: r.status, message: "Bad thread payload") }
+        return t
+    }
+
+    /// Gone for good, before its 30 days are up.
+    func purgeThread(_ id: String) async throws {
+        _ = try check(await backend.delete("/api/trash/threads/\(id)"))
+    }
+
     /// Remove one message (the Mac broadcasts `message_deleted`).
     func deleteMessage(_ id: String) async throws {
         _ = try check(await backend.delete("/api/messages/\(id)"))

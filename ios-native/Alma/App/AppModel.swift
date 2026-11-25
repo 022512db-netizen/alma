@@ -814,11 +814,25 @@ final class AppModel {
         return ws
     }
 
+    /// Bumped when a chat is deleted here or on the Mac: Recently Deleted,
+    /// if open, reads its list again.
+    private(set) var deletedTick = 0
+
     func deleteThread(_ id: String) async {
         guard let api else { return }
         threads.removeAll { $0.id == id }
         threadModels[id] = nil
         try? await api.deleteThread(id)
+        deletedTick &+= 1
+    }
+
+    /// Out of Recently Deleted and back on the list. The Mac broadcasts
+    /// `thread_created` too; both land on the same row, whichever comes
+    /// first, so a socket that is redialing still shows it.
+    func restoreThread(_ id: String) async throws {
+        guard let api else { throw APIError(status: 0, message: String(localized: "Not connected to the computer.")) }
+        let t = try await api.restoreThread(id)
+        upsert(t)
     }
 
     /// Name a chat. Applied here at once so the list and the open chat
@@ -1153,6 +1167,7 @@ final class AppModel {
                let i = threads.firstIndex(where: { $0.id == id }) { threads[i].workspaceId = ws }
         case "thread_deleted":
             if let id = e.data["id"]?.string { threads.removeAll { $0.id == id }; threadModels[id] = nil }
+            deletedTick &+= 1
         case "title_generated":
             if let id = e.data["id"]?.string, let title = e.data["title"]?.string,
                let i = threads.firstIndex(where: { $0.id == id }) { threads[i].title = title }
