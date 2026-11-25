@@ -368,7 +368,7 @@ func (a *App) w6DiffView(c *ui.Context, p *theme.Palette, key, old, nw, path str
 	}
 	st.seenN = n
 
-	red, green := ui.Hex("#ef4444").Alpha(.15), ui.Hex("#22c55e").Alpha(.15)
+	red, green := ui.Hex("#ef4444").Alpha(.1), ui.Hex("#22c55e").Alpha(.1)
 	adv := w6DiffAdvance()
 	digits := 1
 	for _, l := range st.lines {

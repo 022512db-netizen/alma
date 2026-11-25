@@ -1036,11 +1036,13 @@ func (a *App) msgToolRow(c *ui.Context, p *theme.Palette, r msgRowLabel, open bo
 	return b
 }
 
+// msgRed and msgGreen: the diff counts and lines. Softer than Tailwind's
+// red-400/green-400, which glared on a dark chat.
 func msgRed(p *theme.Palette) ui.Color {
 	if p.Dark {
-		return ui.Hex("#ff6467")
+		return ui.Hex("#e08484")
 	}
-	return ui.Hex("#e7000b")
+	return ui.Hex("#c24a45")
 }
 
 func msgEmerald(p *theme.Palette) ui.Color {
@@ -1052,9 +1054,9 @@ func msgEmerald(p *theme.Palette) ui.Color {
 
 func msgGreen(p *theme.Palette) ui.Color {
 	if p.Dark {
-		return ui.Hex("#05df72")
+		return ui.Hex("#6cbf8e")
 	}
-	return ui.Hex("#00a63e")
+	return ui.Hex("#2f8a57")
 }
 
 // ---- CollapseRegion ----
