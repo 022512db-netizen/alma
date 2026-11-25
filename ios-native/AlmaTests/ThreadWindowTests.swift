@@ -58,16 +58,17 @@ final class ThreadWindowTests: XCTestCase {
         let model = app.threadModel(for: tid)
         for _ in 0..<100 where !model.loaded { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertTrue(model.loaded)
-        XCTAssertEqual(model.messages.count, ThreadModel.tailPage)
-        XCTAssertEqual(model.messages.first?.id, "\(tid)--m700")
-        XCTAssertEqual(model.earlierCount, 700)
+        let tail = ThreadModel.tailPage, page = ThreadModel.earlierPage
+        XCTAssertEqual(model.messages.count, tail)
+        XCTAssertEqual(model.messages.first?.id, "\(tid)--m\(1000 - tail)")
+        XCTAssertEqual(model.earlierCount, 1000 - tail)
 
         let added = await model.loadEarlier()
-        XCTAssertEqual(added, ThreadModel.earlierPage)
-        XCTAssertEqual(model.messages.count, 500)
-        XCTAssertEqual(model.messages.first?.id, "\(tid)--m500")
-        XCTAssertEqual(model.prependedCount, 200)
-        XCTAssertEqual(model.earlierCount, 500)
+        XCTAssertEqual(added, page)
+        XCTAssertEqual(model.messages.count, tail + page)
+        XCTAssertEqual(model.messages.first?.id, "\(tid)--m\(1000 - tail - page)")
+        XCTAssertEqual(model.prependedCount, page)
+        XCTAssertEqual(model.earlierCount, 1000 - tail - page)
 
         // A tail fetch (a reconnect) keeps every earlier row held.
         let held = model.messages.map(\.id)
@@ -76,6 +77,6 @@ final class ThreadWindowTests: XCTestCase {
         for _ in 0..<100 where backend.gets.count == gets { try await Task.sleep(for: .milliseconds(50)) }
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(model.messages.map(\.id), held)
-        XCTAssertEqual(model.earlierCount, 500)
+        XCTAssertEqual(model.earlierCount, 1000 - tail - page)
     }
 }

@@ -362,7 +362,7 @@ fun ThreadsView(app: AppModel) {
                     // the spinner. Search floats along the bottom (60a7e7e2).
                     Spacer(Modifier.height(5.5.dp))
                     if (sidebar) ComputerRow(app, Modifier.padding(horizontal = gutter))
-                    if (app.threadsLoaded && app.threads.isNotEmpty()) {
+                    if (app.threads.isNotEmpty()) {
                         SegmentedPicker(
                             ThreadsLayout.entries, layout, { it.label },
                             { layout = it; Haptics.selection(); Defaults.set("threads.layout", it.key) },
@@ -413,7 +413,7 @@ fun ThreadsView(app: AppModel) {
                             }
                             if (app.threadsLoaded && replies.isNotEmpty()) newRepliesSection(replies, showsGroups, actions)
                             when {
-                                !app.threadsLoaded -> items(6) { ThreadRowSkeleton() }
+                                !app.threadsLoaded && app.threads.isEmpty() -> items(6) { ThreadRowSkeleton() }
                                 filtered.isEmpty() -> item {
                                     ContentUnavailable(
                                         if (query.isEmpty()) "No chats yet" else "No results",

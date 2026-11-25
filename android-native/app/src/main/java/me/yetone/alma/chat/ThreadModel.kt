@@ -58,6 +58,8 @@ class ThreadModel private constructor(
     val pairingId: String? = app.pairing?.id
     private val liveApi get() = app.apiFor(pairingId)
     private val liveSocket get() = app.socketFor(pairingId)
+    /** This computer's chats as the phone last saw them. */
+    private val cache = ThreadCache.forPairing(pairingId)
 
     var threadId by mutableStateOf(threadId); private set
     var thread by mutableStateOf<ChatThread?>(null); private set
@@ -105,6 +107,10 @@ class ThreadModel private constructor(
         if (server.isNotEmpty()) pathKnown = true
     }
     private var loadJob: Job? = null
+    /** The page opened on the copy kept on disk ([ThreadCache]) and is
+     *  still waiting for the computer's answer, which settles it. */
+    var fromCache by mutableStateOf(false); private set
+    private var cacheSave: Job? = null
     private var creation: CompletableDeferred<Boolean>? = null
 
     constructor(threadId: String, app: AppModel) : this(threadId, null, null, app) {
@@ -114,15 +120,26 @@ class ThreadModel private constructor(
             // Orders live rows that land before the first fetch does.
             takeServerPath(it.activePath)
         }
-        Log.chat.info("model init $threadId seeded=${thread != null} api=${liveApi != null}")
+        // What this phone last saw, on screen at once; the fetch below
+        // settles it against the computer through the ledger (a cached row
+        // has no live write, so the snapshot replaces or drops it).
+        cache?.conversation(threadId)?.takeIf { it.messages.isNotEmpty() }?.let { cached ->
+            if (thread == null) thread = cached.thread
+            messages = cached.messages
+            takeServerPath(cached.thread.activePath)
+            fromCache = true
+        }
+        Log.chat.info("model init $threadId seeded=${thread != null} cached=${messages.size} api=${liveApi != null}")
         load()
     }
 
     companion object {
         /** A phone screen shows a handful of rows: the first page need not
-         *  be megabytes of tool output (300 was ~2 MB on a busy chat). */
-        const val TAIL_PAGE = 100
-        const val EARLIER_PAGE = 200
+         *  be megabytes of tool output (300 was ~2 MB on a busy chat, and
+         *  100 still kept a long chat spinning over the relay before its
+         *  latest reply showed). Scrolling up pages the rest in. */
+        const val TAIL_PAGE = 40
+        const val EARLIER_PAGE = 100
         /** A refetch of a loaded chat: the rows before it are held. */
         const val RESYNC_TAIL = 40
         /** A refetch for a delta gap: only the streamed reply is needed. */
@@ -396,8 +413,10 @@ class ThreadModel private constructor(
             Log.chat.info("fetch $threadId ok: snapshot=${snapshot.size} merged=${r.messages.size} wasLoaded=$loaded title=${t.title} ${secs(requestedAt)}")
             val firstLoad = !loaded
             loaded = true
+            fromCache = false
             loadError = null
             stale = false
+            saveCache()
             if (firstLoad) restoreOutbox(snapshot)
             settleUnacked(snapshot)
         } catch (e: CancellationException) {
@@ -405,6 +424,14 @@ class ThreadModel private constructor(
             throw e
         } catch (e: Throwable) {
             Log.chat.error("fetch $threadId failed: ${e.message}")
+            if (e is ApiError && e.status == 404) {
+                // Gone on the computer: so is the copy.
+                cache?.remove(threadId)
+                if (fromCache) {
+                    fromCache = false
+                    messages = emptyList()
+                }
+            }
             // A first load caught by a dropped tunnel (the phone just woke,
             // the network moved) asks again once the tunnel has redialed,
             // instead of leaving "Couldn't load" until Retry is tapped.
@@ -886,6 +913,7 @@ class ThreadModel private constructor(
                 if (!on && reason != "reset") {
                     for (id in accumulators.keys.toList()) finalizeStreaming(id)
                     turnEndTick += 1
+                    scheduleCacheSave()
                 }
             }
             "message_added" -> {
@@ -952,6 +980,7 @@ class ThreadModel private constructor(
                 ledger.addTombstone(id)
                 messages = messages.filter { it.id != id }
                 accumulators.remove(id)
+                scheduleCacheSave()
             }
             "message_rollback" -> {
                 if (e.data["mode"]?.string == "files-and-messages") {
@@ -978,6 +1007,7 @@ class ThreadModel private constructor(
             "generation_completed" -> {
                 e.data["assistantMessageId"]?.string?.let { finalizeStreaming(it) }
                 turnEndTick += 1
+                scheduleCacheSave()
             }
             "title_generated" -> e.data["title"]?.string?.let { thread = thread?.copy(title = it) }
             "context_compaction_started" -> updateCompaction(Compaction.Running)
@@ -990,6 +1020,25 @@ class ThreadModel private constructor(
                     updateCompaction(Compaction.Nothing)
                 }
             }
+        }
+    }
+
+    // Cache
+
+    /** Only a page that has the computer's answer writes the copy: a
+     *  cached page writing itself back would keep a stale copy alive. */
+    private fun saveCache() {
+        val t = thread ?: return
+        if (!loaded) return
+        cache?.save(t, messages)
+    }
+
+    /** After a turn, once the last rows have settled. */
+    private fun scheduleCacheSave() {
+        cacheSave?.cancel()
+        cacheSave = app.scope.launch {
+            delay(1000)
+            saveCache()
         }
     }
 

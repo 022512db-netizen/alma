@@ -87,7 +87,11 @@ final class ThreadModel {
     /// Rows put above the first one held since the page opened, so marks
     /// kept as indices (ChatView's floor and tail) can move with them.
     private(set) var prependedCount = 0
-    static let tailPage = 300
+    /// ChatView draws the last `historyPage` (60) rows before the newest
+    /// exchange anyway: a first page of 300 (~2 MB on a busy chat) kept a
+    /// chat the phone had not cached yet spinning over the relay for rows
+    /// nobody had scrolled to.
+    static let tailPage = 60
     static let earlierPage = 200
 
     private var ledger = ThreadLedger()

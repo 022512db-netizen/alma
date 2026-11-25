@@ -113,6 +113,8 @@ class AppModel {
     /** The computer's boards (docs/board.md). */
     val boards = me.yetone.alma.agents.BoardStore(scope)
     var threadsLoaded by mutableStateOf(false); private set
+    /** This computer's chats as the phone last saw them (see ThreadCache). */
+    private val threadCache: me.yetone.alma.chat.ThreadCache? get() = me.yetone.alma.chat.ThreadCache.forPairing(pairing?.id)
     var workspaces by mutableStateOf<List<Workspace>>(emptyList()); private set
     /** The GTD layout's labels (GET /api/thread-labels). */
     var threadLabels by mutableStateOf<List<me.yetone.alma.chat.ThreadLabel>>(emptyList()); private set
@@ -318,6 +320,7 @@ class AppModel {
         PairingStore.remove(id)
         PairingScoped.forget(id)
         me.yetone.alma.agents.AgentCache.forPairing(id)?.clear()
+        me.yetone.alma.chat.ThreadCache.forPairing(id)?.clear()
         pairings = PairingStore.loadAll()
         if (!isActive) return
         val next = pairings.firstOrNull()
@@ -386,6 +389,13 @@ class AppModel {
             val events = qs.events()
             launch { qs.start() }
             events.collect { if (isActive) handleQuestion(it) }
+        }
+        // The list as it was last time, until the computer's own answer.
+        if (!threadsLoaded && threads.isEmpty()) {
+            threadCache?.list()?.let { cached ->
+                threads = cached.threads.sortedByDescending { it.updatedAt }
+                if (workspaces.isEmpty()) workspaces = cached.workspaces
+            }
         }
         val agents = AgentsModel(b, scope, me.yetone.alma.agents.AgentCache.forPairing(pairing.id), pairing.id)
         this.agents = agents
@@ -469,6 +479,7 @@ class AppModel {
             this.workspaces = w.await() ?: this.workspaces
             this.threadLabels = l.await() ?: this.threadLabels
             threadsLoaded = true
+            threadCache?.save(this.threads, this.workspaces)
             newReplies.load()
             if (selectedModel == null || models.none { it.id == selectedModel }) {
                 updateSelectedModel(settings.defaultModel ?: models.firstOrNull()?.id)
@@ -655,6 +666,7 @@ class AppModel {
         PairingStore.remove(old.id)
         DeviceIdentity.forget(old.link)
         me.yetone.alma.agents.AgentCache.forPairing(old.id)?.clear()
+        me.yetone.alma.chat.ThreadCache.forPairing(old.id)?.clear()
         pairings = PairingStore.loadAll()
     }
 
@@ -663,8 +675,10 @@ class AppModel {
         val w = scope.async { runCatching { api.workspaces() }.getOrNull() }
         val s = scope.async { runCatching { api.settings() }.getOrNull() }
         val l = scope.async { runCatching { api.threadLabels() }.getOrNull() }
-        runCatching { api.threads() }.getOrNull()?.let { threads = it.sortedByDescending { t -> t.updatedAt } }
+        val t = runCatching { api.threads() }.getOrNull()
+        t?.let { threads = it.sortedByDescending { t -> t.updatedAt } }
         w.await()?.let { workspaces = it }
+        if (t != null) threadCache?.save(threads, workspaces)
         s.await()?.let { settings = it }
         l.await()?.let { threadLabels = it }
     }
