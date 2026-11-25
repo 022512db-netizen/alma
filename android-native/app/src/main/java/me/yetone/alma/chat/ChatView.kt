@@ -1099,7 +1099,7 @@ private class WorkspaceUriHandler(
     private val system: androidx.compose.ui.platform.UriHandler,
 ) : androidx.compose.ui.platform.UriHandler {
     override fun openUri(uri: String) {
-        if (ws.workspaceId != null && ws.openLink(uri)) {
+        if (ws.workspaceId != null && runCatching { ws.openLink(uri) }.getOrDefault(false)) {
             Haptics.selection()
         } else {
             runCatching { system.openUri(uri) }

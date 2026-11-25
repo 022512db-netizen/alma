@@ -107,7 +107,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val fold = me.yetone.alma.support.rememberFold(this)
-            CompositionLocalProvider(LocalDark provides dark, LocalReduceMotion provides reduce, me.yetone.alma.support.LocalFold provides fold) {
+            // A tapped link never takes the app down (support/SafeUriHandler.kt).
+            val uris = remember { me.yetone.alma.support.SafeUriHandler(this) }
+            CompositionLocalProvider(
+                LocalDark provides dark, LocalReduceMotion provides reduce, me.yetone.alma.support.LocalFold provides fold,
+                androidx.compose.ui.platform.LocalUriHandler provides uris,
+            ) {
                 MaterialTheme(colorScheme = scheme, typography = typography) {
                     // A tap dims what was tapped, as on iOS, instead of
                     // MaterialTheme's ripple flashing over the hit area.
@@ -155,7 +160,8 @@ class MainActivity : ComponentActivity() {
         PairingLink.parse(data)?.let { app.pendingPairingLink = it; return }
         // A tapped `alma://thread/<id>` link in a message (a personal notice's run).
         if (data.startsWith("alma://thread/")) {
-            val id = data.removePrefix("alma://thread/").substringBefore('?').substringBefore('#')
+            // `alma://thread/<id>/message/<msg-id>` names a message in it.
+            val id = data.removePrefix("alma://thread/").substringBefore('?').substringBefore('#').substringBefore('/')
             if (id.isNotEmpty() && id != "new") app.requestedThreadId = id
         }
     }
