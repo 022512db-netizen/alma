@@ -35,6 +35,11 @@ type rmtFake struct {
 	conns    []*websocket.Conn
 	old      bool // answers /api/herdr/info like an Alma before herdr
 	lanDelay time.Duration
+	// helloDelay holds the handshake back, as a far road does.
+	helloDelay time.Duration
+	// silent: the socket opens and the host never answers, as through a
+	// relay that still holds a sleeping host's registration.
+	silent bool
 }
 
 // kill drops every tunnel to the host, as a restart or a dead network does.
@@ -72,8 +77,17 @@ func (f *rmtFake) serve(w http.ResponseWriter, r *http.Request) {
 	f.conns = append(f.conns, conn)
 	retired := f.retired
 	old := f.old
+	silent, helloDelay := f.silent, f.helloDelay
 	f.mu.Unlock()
 	ctx := context.Background()
+	if silent {
+		for {
+			if _, _, err := conn.Read(ctx); err != nil {
+				return
+			}
+		}
+	}
+	time.Sleep(helloDelay)
 	sess, err := rmtRespond(ctx, conn, f.code, retired)
 	if err != nil {
 		conn.Close(websocket.StatusPolicyViolation, "handshake")
@@ -200,6 +214,8 @@ func rmtShorten(t *testing.T) {
 		rmtLanHandshake, rmtRelayHandshake = 2*time.Second, 3*time.Second
 		rmtBusyWait, rmtSettleWait, rmtNetworkPoll = 20*time.Millisecond, 20*time.Millisecond, 50*time.Millisecond
 		rmtRelayRetry = []time.Duration{10 * time.Millisecond}
+		rmtHostHello = 500 * time.Millisecond
+		infoRetryFirst, infoRetryMax = 50*time.Millisecond, 200*time.Millisecond
 	})
 }
 

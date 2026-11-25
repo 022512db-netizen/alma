@@ -70,8 +70,11 @@ type Remote interface {
 
 const (
 	selectedKey = "alma.herdr.host"
-	healFirst   = 60 * time.Second
-	healMax     = 5 * time.Minute
+	// A computer that was asleep is redialled within a minute of waking:
+	// five minutes apart (Discord: pseudoyu) left it away long after it
+	// was back.
+	healFirst = 30 * time.Second
+	healMax   = 60 * time.Second
 )
 
 type healEntry struct {

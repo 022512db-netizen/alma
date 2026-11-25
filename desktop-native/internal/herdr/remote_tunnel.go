@@ -256,6 +256,20 @@ var (
 	// On the tailnet road, when to time the relay against it.
 	rmtRelayCheckFirst = 15 * time.Second
 	rmtRelayCheck      = 300 * time.Second
+	// Through the relay, how long the host gets to answer the handshake
+	// once the relay has opened the socket (RemoteHostSilentError).
+	rmtHostHello = 10 * time.Second
+	// With no recent relay round trip on this network, the relay is dialled
+	// beside the tailnet road and the faster one is taken; once the tailnet
+	// is up, the relay gets this much longer to answer.
+	rmtRelayRaceWait = 3 * time.Second
+	// On the tailnet road, a heartbeat (a few hundred bytes) answered this
+	// late means the road can't keep up with what the tunnel carries.
+	rmtTailnetLate = 5 * time.Second
+	// A road left for a faster one keeps the requests already on it until
+	// they finish, at most this long, and is then closed.
+	rmtDrainMax  = 30 * time.Second
+	rmtDrainPoll = 200 * time.Millisecond
 )
 
 // rmtSwitchBackMargin: the tailnet must be this much slower than the relay
@@ -517,16 +531,23 @@ func (t *RemoteTunnel) current(epoch int) bool {
 }
 
 func (t *RemoteTunnel) dial(epoch int) error {
-	direct, tailnet := t.dialDirect(epoch)
+	road := t.dialDirect(epoch)
 	if !t.current(epoch) {
-		if direct != nil {
-			direct.Close()
+		if road.c != nil {
+			road.c.Close()
 		}
 		return errors.New("Disconnected")
 	}
-	if direct != nil {
-		t.install(direct, "direct", tailnet)
+	if road.c != nil {
+		t.install(road.c, road.route, road.tailnet)
 		return nil
+	}
+	if road.relayErr != nil && road.relayErr.Error() == RemoteHostSilentError {
+		// The relay raced beside the tailnet reached the relay, and the host
+		// did not answer there either.
+		t.log("route: none (the host answers neither on the tailnet nor through the relay)")
+		t.setStatus(TunnelError, "", RemoteHostSilentError, false)
+		return road.relayErr
 	}
 	if r := t.routes(); r.NoRelay && !r.NoDirect() {
 		msg := RemoteRelayOffError
@@ -623,29 +644,87 @@ func (t *RemoteTunnel) slowerThanRelay(c *RemoteClient, key, host string) bool {
 	return true
 }
 
-func (t *RemoteTunnel) dialDirect(epoch int) (*RemoteClient, bool) {
+// rmtRoad is what dialDirect found: a client and its road, or none; with
+// relayErr when a relay raced beside the tailnet failed.
+type rmtRoad struct {
+	c        *RemoteClient
+	route    Route
+	tailnet  bool
+	relayErr error
+}
+
+type rmtRaced struct {
+	c   *RemoteClient
+	err error
+}
+
+// raceRelay dials the relay once, beside a tailnet handshake.
+func (t *RemoteTunnel) raceRelay() chan rmtRaced {
+	ch := make(chan rmtRaced, 1)
+	go func() {
+		c, err := t.dialClient("", rmtRelayHandshake)
+		ch <- rmtRaced{c, err}
+	}()
+	return ch
+}
+
+// raced is the raced relay's result within wait; nil (and a nil error)
+// when it is still dialling, and then its round trip is kept for this
+// network once it answers, and the client closed.
+func (t *RemoteTunnel) raced(ch chan rmtRaced, wait time.Duration, key string) (*RemoteClient, error) {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case r := <-ch:
+		if r.c != nil {
+			t.noteRelayRTT(key, r.c.RTT())
+		}
+		return r.c, r.err
+	case <-timer.C:
+		go func() {
+			if r := <-ch; r.c != nil {
+				t.noteRelayRTT(key, r.c.RTT())
+				r.c.Close()
+			}
+		}()
+		return nil, nil
+	}
+}
+
+func (t *RemoteTunnel) noteRelayRTT(key string, rtt time.Duration) {
+	t.mu.Lock()
+	t.relayRTTs[key] = rmtRTTSample{rtt, time.Now()}
+	t.mu.Unlock()
+}
+
+// dialDirect is the direct road when one answers. A tailnet road is
+// measured against the relay: with no recent relay round trip on this
+// network, the relay is dialled beside it (Discord: pseudoyu — after every
+// restart the tailnet was taken blind, though the relay was faster), and
+// the road that comes back is the faster one, the relay included.
+func (t *RemoteTunnel) dialDirect(epoch int) rmtRoad {
 	cands := t.deps.LoadCandidates()
 	if cands == nil {
-		return nil, false
+		return rmtRoad{}
 	}
 	r := t.routes()
 	if r.NoDirect() {
 		t.log("route: relay (direct roads switched off)")
-		return nil, false
+		return rmtRoad{}
 	}
 	nw := t.deps.Network()
 	// With the relay off there is nothing to fall back on: every direct
 	// road is tried, on any network, however recently it failed.
 	if !nw.Local && !r.NoRelay {
 		t.log("route: relay (not on a local network)")
-		return nil, false
+		return rmtRoad{}
 	}
 	t.mu.Lock()
 	failed, ok := t.lanFailures[nw.Key]
 	t.mu.Unlock()
 	if ok && time.Since(failed) < rmtLanFailureMemory && !r.NoRelay {
 		t.log("route: relay (direct failed on this network recently)")
-		return nil, false
+		return rmtRoad{}
 	}
 	probe := t.probeCands(*cands, nw.Key)
 	if r.NoRelay {
@@ -654,7 +733,7 @@ func (t *RemoteTunnel) dialDirect(epoch int) (*RemoteClient, bool) {
 	probe = r.allow(probe)
 	if len(probe.Hosts) == 0 && len(probe.Tailnet) == 0 {
 		t.log("route: relay (no direct address left on)")
-		return nil, false
+		return rmtRoad{}
 	}
 	host := t.deps.Probe(probe, rmtLanProbe)
 	if host == "" {
@@ -665,30 +744,52 @@ func (t *RemoteTunnel) dialDirect(epoch int) (*RemoteClient, bool) {
 		t.log("route: " + road + " (host not reachable on the LAN: " + strings.Join(append(append([]string(nil), cands.Hosts...), cands.Tailnet...), ", ") + ":" + strconv.Itoa(cands.Port) + ")")
 		t.failedHere(nw.Key)
 		t.explain(probe, r.NoRelay)
-		return nil, false
+		return rmtRoad{}
 	}
 	t.mu.Lock()
 	t.lanDenied = false
 	t.mu.Unlock()
 	if !t.current(epoch) {
-		return nil, false
+		return rmtRoad{}
+	}
+	tailnet := rmtIsTailnet(*cands, host)
+	var race chan rmtRaced
+	if tailnet && !r.NoRelay && t.relayRTT(nw.Key) == 0 {
+		race = t.raceRelay()
 	}
 	c, err := t.dialClient(RemoteLanURL(host, cands.Port), rmtLanHandshake)
 	if err != nil {
 		t.log("route: relay (direct handshake with " + host + " failed: " + err.Error() + ")")
 		t.failedHere(nw.Key)
-		return nil, false
+		if race == nil {
+			return rmtRoad{}
+		}
+		rc, rerr := t.raced(race, rmtRelayHandshake, nw.Key)
+		if rc != nil {
+			t.log("route: relay (raced beside the tailnet)")
+			return rmtRoad{c: rc, route: "relay"}
+		}
+		return rmtRoad{relayErr: rerr}
 	}
 	t.mu.Lock()
 	delete(t.lanFailures, nw.Key)
 	t.mu.Unlock()
-	tailnet := rmtIsTailnet(*cands, host)
-	if tailnet && !r.NoRelay && t.slowerThanRelay(c, nw.Key, host) {
+	if race != nil {
+		rc, _ := t.raced(race, rmtRelayRaceWait, nw.Key)
+		if rc != nil && t.slowerThanRelay(c, nw.Key, host) {
+			c.Close()
+			t.log("route: relay (rtt " + rc.RTT().Round(time.Millisecond).String() + ")")
+			return rmtRoad{c: rc, route: "relay"}
+		}
+		if rc != nil {
+			rc.Close()
+		}
+	} else if tailnet && !r.NoRelay && t.slowerThanRelay(c, nw.Key, host) {
 		c.Close()
-		return nil, false
+		return rmtRoad{}
 	}
 	t.log("route: direct via " + host + ":" + strconv.Itoa(cands.Port) + " (rtt " + c.RTT().Round(time.Millisecond).String() + ")")
-	return c, tailnet
+	return rmtRoad{c: c, route: "direct", tailnet: tailnet}
 }
 
 // explain logs why no direct address answered (deps.Why). With the relay
@@ -735,7 +836,12 @@ func (t *RemoteTunnel) dialRelay(epoch int) (*RemoteClient, error) {
 			t.setStatus(TunnelError, "", msg, true)
 			return nil, err
 		}
-		if attempt >= len(rmtRelayRetry) {
+		// A host that doesn't answer the relay's socket is asleep or off
+		// its network while the relay still holds its registration; the
+		// same wait again only delays the error (Discord: pseudoyu: four
+		// 20s waits in a row). The next use, or the registry's heal, dials
+		// again.
+		if attempt >= len(rmtRelayRetry) || msg == RemoteHostSilentError {
 			t.setStatus(TunnelError, "", msg, false)
 			return nil, err
 		}
@@ -823,9 +929,9 @@ func (t *RemoteTunnel) startTimers(epoch int) {
 			case <-upgrade.C:
 				go t.tryDirect(epoch, "periodic")
 			case <-relayFirst.C:
-				go t.tryRelay(epoch)
+				go t.tryRelay(epoch, 0)
 			case <-relayCheck.C:
-				go t.tryRelay(epoch)
+				go t.tryRelay(epoch, 0)
 			}
 		}
 	}()
@@ -858,7 +964,12 @@ func (t *RemoteTunnel) heartbeat(epoch int, timeout time.Duration) {
 	}
 	started := time.Now()
 	if t.refreshCandidates(c, timeout) {
-		t.noteDirectRTT(epoch, time.Since(started))
+		took := time.Since(started)
+		t.noteDirectRTT(epoch, took)
+		if took >= rmtTailnetLate && t.tailnetRoad(epoch) {
+			t.log("heartbeat: the tailnet answered in " + took.Round(time.Millisecond).String() + "; timing the relay")
+			t.tryRelay(epoch, took)
+		}
 		return
 	}
 	if t.live(epoch) != c {
@@ -867,8 +978,16 @@ func (t *RemoteTunnel) heartbeat(epoch int, timeout time.Duration) {
 	// The answer can sit behind a long reply on the same tunnel (a big
 	// thread's update to a slow, far link): while the host's frames keep
 	// arriving it is alive, and closing would only make every request on
-	// the tunnel fail while it redials.
+	// the tunnel fail while it redials. On the tailnet that is also the
+	// road failing to keep up (Discord: pseudoyu: late answers for minutes
+	// over a far tailnet while the relay was fast), so the relay is timed
+	// now rather than at the next five-minute check.
 	if c.HeardSince(started) {
+		if t.tailnetRoad(epoch) {
+			t.log("heartbeat: answer late on the tailnet; timing the relay")
+			t.tryRelay(epoch, time.Since(started))
+			return
+		}
 		t.log("heartbeat: answer late, but the host is still sending; keeping the tunnel")
 		return
 	}
@@ -902,6 +1021,13 @@ func (t *RemoteTunnel) refreshCandidates(c *RemoteClient, timeout time.Duration)
 	return true
 }
 
+// tailnetRoad: the live tunnel is on the tailnet and the relay may be used.
+func (t *RemoteTunnel) tailnetRoad(epoch int) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return epoch == t.epoch && t.route == "direct" && t.onTailnet && !t.routes().NoRelay
+}
+
 func (t *RemoteTunnel) onRelay(epoch int) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -913,7 +1039,15 @@ func (t *RemoteTunnel) afterReady(epoch int) {
 	if c == nil {
 		return
 	}
-	t.refreshCandidates(c, rmtHeartbeatTimeout)
+	started := time.Now()
+	ok := t.refreshCandidates(c, rmtHeartbeatTimeout)
+	if took := time.Since(started); t.tailnetRoad(epoch) && (took >= rmtTailnetLate || !ok && c.HeardSince(started)) {
+		// The first request on a new tailnet tunnel is its first health
+		// check: a late one times the relay now.
+		t.log("route: the tailnet's first answer took " + took.Round(time.Millisecond).String() + "; timing the relay")
+		t.tryRelay(epoch, took)
+		return
+	}
 	if !t.onRelay(epoch) {
 		return
 	}
@@ -1023,15 +1157,20 @@ func (t *RemoteTunnel) noteDirectRTT(epoch int, d time.Duration) {
 
 // tryRelay times the relay beside a tailnet link and moves onto it when it
 // is clearly faster (rmtRelayClearlyFaster): Tailscale far from home often
-// runs through DERP. Same care as tryDirect: built first, switched to only
-// while nothing is in flight.
-func (t *RemoteTunnel) tryRelay(epoch int) {
+// runs through DERP. The relay is built first; the switch then takes new
+// requests and the sockets onto it at once, and lets the tailnet finish
+// what is in flight (retire). measured is a late answer seen on the
+// tailnet just now; 0 compares the best of its recent round trips.
+func (t *RemoteTunnel) tryRelay(epoch int, measured time.Duration) {
 	t.mu.Lock()
 	if epoch != t.epoch || t.route != "direct" || !t.onTailnet || t.tryingDirect || t.client == nil || len(t.directRTTs) == 0 || t.routes().NoRelay {
 		t.mu.Unlock()
 		return
 	}
 	direct := slices.Min(t.directRTTs)
+	if measured > 0 {
+		direct = measured
+	}
 	t.tryingDirect = true
 	t.mu.Unlock()
 	defer func() {
@@ -1054,25 +1193,37 @@ func (t *RemoteTunnel) tryRelay(epoch int) {
 	}
 	t.mu.Lock()
 	t.tailnetSlow[nw.Key] = time.Now()
-	busy := epoch != t.epoch || t.route != "direct" || t.client == nil || t.client.InFlight() > 0
+	gone := epoch != t.epoch || t.route != "direct" || t.client == nil
 	var old *RemoteClient
-	if !busy {
+	if !gone {
 		t.switchingTill = time.Now().Add(rmtRouteSwitch)
 		old = t.client
 		t.client = nil
 		t.epoch++
 	}
 	t.mu.Unlock()
-	if busy {
-		t.log("relay check: the relay is faster, but the tunnel got busy; staying on the tailnet")
+	if gone {
 		relay.Close()
 		return
 	}
 	t.log("route: tailnet → relay (tailnet " + direct.Round(time.Millisecond).String() + ", relay " + relay.RTT().Round(time.Millisecond).String() + ")")
-	if old != nil {
-		old.Close()
-	}
 	t.install(relay, "relay", false)
+	go rmtRetire(old)
+}
+
+// rmtRetire lets a road just left finish the requests still on it (a busy
+// tunnel no longer holds the switch back: Discord: pseudoyu) and closes
+// it; its sockets move over at once.
+func rmtRetire(old *RemoteClient) {
+	if old == nil {
+		return
+	}
+	old.DropSockets("Route switched")
+	deadline := time.Now().Add(rmtDrainMax)
+	for old.InFlight() > 0 && time.Now().Before(deadline) {
+		time.Sleep(rmtDrainPoll)
+	}
+	old.Close()
 }
 
 func (t *RemoteTunnel) watchNetwork() {

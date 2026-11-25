@@ -19,6 +19,11 @@ import (
 	"github.com/coder/websocket"
 )
 
+// RemoteHostSilentError: the relay opened the socket but the host never
+// answered the handshake — asleep, or off its network, before the relay
+// noticed it gone.
+const RemoteHostSilentError = "The computer didn't answer through the relay; it may be asleep or offline"
+
 // The client's states (E2EClientState).
 const (
 	RemoteConnecting = "connecting"
@@ -36,7 +41,13 @@ type RemoteClientOptions struct {
 	// one: the host's LAN listener (ws://host:port/__alma_e2e__).
 	DirectURL      string
 	ConnectTimeout time.Duration
-	OnState        func(state, err string)
+	// HelloTimeout, when set, is how long the host gets to answer the
+	// handshake once the socket is open. Through the relay a silent host
+	// is one the relay still holds a registration for while it sleeps or
+	// lost its network: waiting out the whole ConnectTimeout for it only
+	// makes the failure slower (Discord: pseudoyu).
+	HelloTimeout time.Duration
+	OnState      func(state, err string)
 	// HTTPClient dials the socket (proxies); nil is the default.
 	HTTPClient *http.Client
 }
@@ -168,10 +179,19 @@ func (c *RemoteClient) dial(epoch int) {
 		return
 	}
 	conn.SetReadLimit(256 << 20)
-	sess, err := rmtInitiate(ctx, conn, c.opt.Code)
+	hctx, hcancel := ctx, context.CancelFunc(func() {})
+	if c.opt.HelloTimeout > 0 {
+		hctx, hcancel = context.WithTimeout(ctx, c.opt.HelloTimeout)
+	}
+	sess, err := rmtInitiate(hctx, conn, c.opt.Code)
+	timedOut := hctx.Err() != nil
+	silent := timedOut && ctx.Err() == nil
+	hcancel()
 	if err != nil {
 		msg := err.Error()
-		if ctx.Err() != nil {
+		if silent && c.opt.DirectURL == "" {
+			msg = RemoteHostSilentError
+		} else if timedOut {
 			msg = "Encrypted relay connection timed out"
 		} else if websocket.CloseStatus(err) != -1 || errors.Is(err, io.EOF) {
 			msg = "Relay tunnel closed"
@@ -263,6 +283,19 @@ func (c *RemoteClient) drop(reason string) {
 	for _, call := range calls {
 		call.fail(errors.New(reason))
 	}
+	for _, s := range socks {
+		s.closedBy(1006, reason)
+	}
+}
+
+// DropSockets closes every socket on the tunnel, as if it had dropped, and
+// leaves the requests to finish: a route switch moves the sockets onto the
+// new road at once (their owners redial) while what is in flight drains.
+func (c *RemoteClient) DropSockets(reason string) {
+	c.mu.Lock()
+	socks := c.socks
+	c.socks = map[string]*RemoteSocket{}
+	c.mu.Unlock()
 	for _, s := range socks {
 		s.closedBy(1006, reason)
 	}

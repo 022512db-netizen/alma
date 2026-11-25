@@ -235,6 +235,13 @@ type State struct {
 	Restarts map[string]Restart
 }
 
+// How /api/herdr/info is retried while the host can't be reached; vars so
+// tests can shorten them.
+var (
+	infoRetryFirst = 3 * time.Second
+	infoRetryMax   = 30 * time.Second
+)
+
 const (
 	startAttempts = 60
 	startRetry    = 500 * time.Millisecond
@@ -359,10 +366,16 @@ func sleepCtx(ctx context.Context, d time.Duration) {
 
 func (s *Store) run(ctx context.Context) {
 	// An older Alma answers unknown routes with its web app, not JSON.
+	// A 5xx is no answer from the host's Alma at all: the remote proxy's
+	// host_unreachable while the computer sleeps. Taking it for "too old"
+	// stopped the store until the registry's heal, minutes later (Discord:
+	// pseudoyu), so it is retried like a failed request.
+	retry := infoRetryFirst
 	for s.State().Available == AvailUnknown && ctx.Err() == nil {
 		r, err := s.Backend.Get(ctx, "/api/herdr/info")
-		if err != nil {
-			sleepCtx(ctx, 3*time.Second)
+		if err != nil || r.Status >= 500 {
+			sleepCtx(ctx, retry)
+			retry = min(retry*2, infoRetryMax)
 			continue
 		}
 		_, isBool := jobj(r.JSON)["online"].(bool)

@@ -171,7 +171,9 @@ func TestRemoteTailnetOnlyDialsDirect(t *testing.T) {
 			return ""
 		},
 		MakeClient: func(directURL string, timeout time.Duration, onState func(state, err string)) *RemoteClient {
-			if directURL != RemoteLanURL("100.101.7.3", 23019) {
+			// "" is the relay, raced beside the tailnet while its round
+			// trip on this network is unknown.
+			if directURL != RemoteLanURL("100.101.7.3", 23019) && directURL != "" {
 				t.Errorf("dialled %q", directURL)
 			}
 			// Nothing listens: the handshake fails, which is enough to see
@@ -184,8 +186,8 @@ func TestRemoteTailnetOnlyDialsDirect(t *testing.T) {
 	defer tun.Close()
 	var logs []string
 	tun.deps.Log = func(s string) { logs = append(logs, s) }
-	if c, _ := tun.dialDirect(tun.epoch); c != nil {
-		c.Close()
+	if road := tun.dialDirect(tun.epoch); road.c != nil {
+		road.c.Close()
 	}
 	joined := strings.Join(logs, "\n")
 	if strings.Contains(joined, "not on a local network") || strings.Contains(joined, "not reachable on the LAN") {

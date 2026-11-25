@@ -416,7 +416,11 @@ func (m *RemoteHosts) newClient(origin, code, directURL string, timeout time.Dur
 		}
 		hc = &http.Client{Transport: tr}
 	}
-	return NewRemoteClient(RemoteClientOptions{ServerURL: origin, Code: code, DirectURL: directURL, ConnectTimeout: timeout, OnState: onState, HTTPClient: hc})
+	opt := RemoteClientOptions{ServerURL: origin, Code: code, DirectURL: directURL, ConnectTimeout: timeout, OnState: onState, HTTPClient: hc}
+	if directURL == "" {
+		opt.HelloTimeout = rmtHostHello
+	}
+	return NewRemoteClient(opt)
 }
 
 // lanLearn is how long DirectURL's background lookup of a host's LAN
