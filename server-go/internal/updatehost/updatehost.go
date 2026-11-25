@@ -22,6 +22,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"regexp"
@@ -232,16 +233,40 @@ func (s *Service) call(ctx context.Context, h *host, op, source string) (int, an
 }
 
 // noHost is the routes' fallback with no native host: Node's auto-updater,
-// or for status while Node is idle, its answer from here.
+// or while Node is idle, its answer from here — status (G22), and check
+// and download where auto-update is unsupported (G23): Node's
+// checkForUpdatesManually and downloadUpdate return before touching the
+// updater then. A supported updater's check or download, and install (a
+// native dialog), are Node's.
 func (s *Service) noHost(w http.ResponseWriter, r *http.Request, op string, nodeOwned bool) error {
-	if op == "status" && !nodeOwned && s.Idle != nil {
-		if v, ok := s.Idle(); ok {
-			httpx.JSON(w, r, 200, v)
-			return nil
+	if nodeOwned || s.Idle == nil || op == "install" {
+		return httpx.ErrDefer
+	}
+	v, ok := s.Idle()
+	switch {
+	case !ok:
+	case op == "status":
+		httpx.JSON(w, r, 200, v)
+		return nil
+	case v.Val("autoUpdateSupported") == false:
+		out := jsonx.NewObject()
+		if op == "check" {
+			out.Set("status", "unsupported")
+			out.Set("message", unsupportedMessage)
+		} else {
+			out.Set("success", false)
+			out.Set("error", unsupportedMessage)
 		}
+		if _, seen := idleLogged.LoadOrStore(op, true); !seen {
+			log.Printf("[update-g23] %s with no host answered in Go (Node idle, auto-update unsupported)", op)
+		}
+		httpx.JSON(w, r, 200, out)
+		return nil
 	}
 	return httpx.ErrDefer
 }
+
+var idleLogged sync.Map
 
 // unsupportedMessage is auto-updater.ts UNSUPPORTED_MESSAGE.
 const unsupportedMessage = "Auto-update is only available for distribution builds."
