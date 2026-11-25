@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -175,7 +176,7 @@ func (a *App) spStart(key string) {
 		// request-microphone-permission.
 		switch spMicAccess() {
 		case "denied", "restricted":
-			a.spFail(gen, i18n.T("speech.microphoneDenied", "Microphone access denied. Please enable in System Settings > Privacy & Security > Microphone."))
+			a.spFail(gen, spMicDeniedText())
 			spOpenMicSettings()
 			return
 		case "granted":
@@ -223,7 +224,7 @@ func (a *App) spStart(key string) {
 		if err != nil {
 			msg := err.Error()
 			if spMicDenied(err) {
-				msg = i18n.T("speech.microphoneDenied", "Microphone access denied. Please enable in System Settings > Privacy & Security > Microphone.")
+				msg = spMicDeniedText()
 			}
 			a.spFail(gen, msg)
 			return
@@ -432,4 +433,15 @@ func (a *App) spTooltip(c *ui.Context, p *theme.Palette, anchor ui.Element, key 
 			ui.Text(c, text).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground).NoWrap()
 		})
 	})
+}
+
+// spMicDeniedText names where this OS lets the microphone back in.
+func spMicDeniedText() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return i18n.T("speech.microphoneDenied", "Microphone access denied. Please enable in System Settings > Privacy & Security > Microphone.")
+	case "windows":
+		return i18n.T("speech.microphoneDeniedWindows", "Microphone access denied. Please enable in Settings > Privacy & security > Microphone.")
+	}
+	return i18n.T("speech.microphoneDeniedOther", "Microphone access denied. Please allow microphone access in your system settings.")
 }

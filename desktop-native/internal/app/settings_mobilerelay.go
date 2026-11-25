@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -381,7 +382,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 							p.MutedForeground).Shrink(1).MinWidth(0)
 						icon, spin := busyIcon(siMobileRelayRefreshCw)
 						if g5Button(c.Key("mr-reconnect"), p, g5Btn{v: g5Outline, sm: true, icon: icon, iconGap: 4.875, spin: spin, disabled: st.busy},
-							T("settings.mobileRelay.reconnect", "Use this Mac")).Shrink(0).Clicked() {
+							mobileRelayThisMacT("settings.mobileRelay.reconnect", "Use this Mac", "settings.mobileRelay.reconnectComputer", "Use this computer")).Shrink(0).Clicked() {
 							a.mobileRelayPost(st, "reconnect", nil, nil)
 						}
 					})
@@ -397,8 +398,10 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 						ui.Icon(c, siMobileRelayShieldCheck).Size(18, 18).TextColor(p.MutedForeground).Shrink(0).Margin(1.625, 0, 0, 0)
 						ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
 							medium(T("settings.mobileRelay.e2eTitle", "End-to-end encryption"))
-							xs(T("settings.mobileRelay.e2eDescription",
-								"Encrypt all traffic between your phone and this Mac so the relay server only ever sees ciphertext. Changing this re-pairs your phone."),
+							xs(mobileRelayThisMacT("settings.mobileRelay.e2eDescription",
+								"Encrypt all traffic between your phone and this Mac so the relay server only ever sees ciphertext. Changing this re-pairs your phone.",
+								"settings.mobileRelay.e2eDescriptionComputer",
+								"Encrypt all traffic between your phone and this computer so the relay server only ever sees ciphertext. Changing this re-pairs your phone."),
 								p.MutedForeground).Margin(3.25, 0, 0, 0)
 						})
 					})
@@ -578,4 +581,13 @@ func mobileRelayI64(v *int64) int64 {
 		return 0
 	}
 	return *v
+}
+
+// mobileRelayThisMacT is the text that says "this Mac" on macOS and "this
+// computer" elsewhere.
+func mobileRelayThisMacT(macKey, macFallback, key, fallback string) string {
+	if runtime.GOOS == "darwin" {
+		return i18n.T(macKey, macFallback)
+	}
+	return i18n.T(key, fallback)
 }

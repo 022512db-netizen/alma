@@ -56,14 +56,14 @@ func (a *App) settingsNavList(c *ui.Context, p *theme.Palette) {
 			ui.Box(c.Key(gi)).Height(9.75)
 		}
 		for _, id := range g.ids {
-			if t, ok := settingsTabByID(id); ok {
+			if t, ok := settingsTabByID(id); ok && settingsTabShown(id) {
 				listed[id] = true
 				a.settingsNavRow(c, p, t)
 			}
 		}
 	}
 	for _, t := range settingsTabs { // a section added later still shows
-		if !listed[t.id] {
+		if !listed[t.id] && settingsTabShown(t.id) {
 			a.settingsNavRow(c, p, t)
 		}
 	}
@@ -106,7 +106,7 @@ var settingsExtra = []struct {
 	{"general", "settings-general-herdr-notifications", "herdr.notify.setting", "Notify when an agent asks or finishes", "herdr notification agent notifications", ""},
 	{"general", "settings-general-keep-awake", "settings.general.keepAwake", "Keep the computer awake while agents work", "keep awake sleep prevent caffeinate power laptop idle", ""},
 	{"general", "settings-general-notification-sound", "herdr.notify.sound", "Notification sound", "notification sound chime", ""},
-	{"general", "settings-general-screen-context", "settings.generalUi.injectScreenContext", "Inject live screen context", "quick chat screen context ocr", ""},
+	{"general", "settings-general-screen-context", "settings.generalUi.injectScreenContext", "Inject live screen context", "quick chat screen context ocr", "darwin"},
 	{"general", "settings-general-ambient-mode", "settings.generalUi.ambientMode", "Start in ambient (click-through) mode", "quick chat ambient click-through", ""},
 	{"general", "settings-general-title-instructions", "settings.toolModel.titleInstructions", "Title instructions", "thread title naming prompt", ""},
 	{"general", "settings-general-plugin-badge", "settings.plugins.sidebarBadge", "Show plugin update badge in the sidebar", "plugin update badge sidebar 插件 更新 プラグイン", ""},
@@ -181,6 +181,9 @@ func deepAnchor(it paletteDeepItem) string {
 func (a *App) settingsIndex() []settingsHit {
 	var out []settingsHit
 	add := func(h settingsHit, kw ...string) {
+		if !settingsTabShown(h.tab) {
+			return
+		}
 		pageName := ""
 		if t, ok := settingsTabByID(h.tab); ok {
 			pageName = t.name()

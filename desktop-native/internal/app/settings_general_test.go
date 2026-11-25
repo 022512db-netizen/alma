@@ -26,7 +26,7 @@ var generalSearchCases = []struct{ query, anchor, goos string }{
 	{"quit", "settings-general-confirm-quit", "darwin"},
 	{"shell", "settings-general-windows-shell", "windows"},
 	{"hide quick chat", "settings-general-quick-chat", ""},
-	{"screen context", "settings-general-screen-context", ""},
+	{"screen context", "settings-general-screen-context", "darwin"},
 	{"ambient", "settings-general-ambient-mode", ""},
 	{"title instructions", "settings-general-title-instructions", ""},
 	{"auto-approve", "settings-general-permissions", ""},

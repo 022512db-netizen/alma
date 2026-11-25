@@ -958,6 +958,9 @@ func (a *App) gwcSave() {
 				}
 				it := a.pushToast(toastSuccess, i18n.T("capture.saved", "Saved"), "")
 				it.action = i18n.T("capture.reveal", "Show in Finder")
+				if runtime.GOOS != "darwin" {
+					it.action = artRevealLabel()
+				}
 				it.onAction = func() { mygo.Shell.ShowItemInFolder(path) }
 				a.gwcClose()
 			})

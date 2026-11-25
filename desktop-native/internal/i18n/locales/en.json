@@ -1648,6 +1648,7 @@
             "status": "Status",
             "replaced": "Another Alma desktop signed in with this pairing and is now serving your phone. This one stays disconnected so the two don’t keep replacing each other.",
             "reconnect": "Use this Mac",
+            "reconnectComputer": "Use this computer",
             "phones": {
                 "none": "No phone has connected yet — scan the code below with your phone.",
                 "unnamed": "Your phone",
@@ -1678,6 +1679,7 @@
             "secretHint": "This link grants full access to this Alma. Share it only with your own devices; regenerate it to revoke access.",
             "e2eTitle": "End-to-end encryption",
             "e2eDescription": "Encrypt all traffic between your phone and this Mac so the relay server only ever sees ciphertext. Changing this re-pairs your phone.",
+            "e2eDescriptionComputer": "Encrypt all traffic between your phone and this computer so the relay server only ever sees ciphertext. Changing this re-pairs your phone.",
             "pairDescriptionE2E": "Scan with your phone camera to open Alma and connect over an encrypted channel. The QR code carries the secret key, so show it only to your own phone.",
             "accountToken": "Alma account token",
             "tokenSaved": "Saved",
@@ -2511,6 +2513,7 @@
             "recording": "recording",
             "screenLocked": "screen locked",
             "desc": "Takes screenshots and reads them with on-device OCR, so Chat can answer “what was I just doing?”. Screenshots stay on this computer; each session’s text, window titles and URLs go to the Tool Model to be summarized into memory.",
+            "descNoOcr": "Takes screenshots and notes the window in front, so Chat can answer “what was I just doing?”. Screenshots stay on this computer; each session’s window titles and URLs go to the Tool Model to be summarized into memory.",
             "statSessions": "Sessions",
             "statSnapshots": "Snapshots",
             "statCurrentSession": "Current session",
@@ -2548,6 +2551,8 @@
             "ocrEveryNHint": "1 = every snapshot, 5 = 1 in 5. Lower DB load for long sessions.",
             "sensitiveAppsSection": "Sensitive apps (never captured)",
             "sensitiveAppsHint": "One bundle ID per line. Captures are suppressed when any of these is frontmost.",
+            "sensitiveAppsHintWindows": "One process name per line. Captures are suppressed when any of these is frontmost.",
+            "sensitiveAppsHintLinux": "One window title per line. Captures are suppressed when any of these is frontmost.",
             "addApp": "Add App…",
             "ocrRedactLabel": "Redaction rules",
             "ocrRedactHint": "One regular expression per line. Matching text is replaced with [REDACTED] before it is saved.",
@@ -3269,6 +3274,8 @@
         "noAudioData": "No audio data captured",
         "transcribeTimeout": "Transcription took too long and was stopped",
         "microphoneDenied": "Microphone access denied. Please enable in System Settings > Privacy & Security > Microphone.",
+        "microphoneDeniedWindows": "Microphone access denied. Please enable in Settings > Privacy & security > Microphone.",
+        "microphoneDeniedOther": "Microphone access denied. Please allow microphone access in your system settings.",
         "microphonePermissionRequired": "Microphone permission is required for voice input."
     },
     "titlebar": {

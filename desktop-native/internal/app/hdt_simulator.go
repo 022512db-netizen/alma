@@ -207,6 +207,24 @@ func hdtSaveScreenshot(img image.Image, name string) (string, error) {
 	return file, nil
 }
 
+// hdtSimLocalKey reads a key press as the shortcuts' Mac keys: off macOS
+// Ctrl stands for ⌘ and Alt for ⌃, as the labels say (hdtSimKeys).
+func hdtSimLocalKey(goos string, k herdr.KeyPress) herdr.KeyPress {
+	if goos == "darwin" {
+		return k
+	}
+	k.Meta, k.Ctrl, k.Alt = k.Ctrl, k.Alt, false
+	return k
+}
+
+// hdtSimKeys is a label's shortcut as this computer types it.
+func hdtSimKeys(s string) string {
+	if runtime.GOOS == "darwin" {
+		return s
+	}
+	return pcKeyGlyphs(s, "Alt")
+}
+
 // hdtSimShortcut is the device's shortcut for a key press, as Simulator.app
 // and Android Studio have them; "" for none.
 func hdtSimShortcut(k herdr.KeyPress, android bool) string {
@@ -479,11 +497,12 @@ func (a *App) hdtSimSurface(c *ui.Context, p *theme.Palette, st *hdtSimState, fw
 				return false
 			}
 			k := hdtDOMKey(ev)
-			if what := hdtSimShortcut(k, st.android); what != "" {
+			sk := hdtSimLocalKey(runtime.GOOS, k)
+			if what := hdtSimShortcut(sk, st.android); what != "" {
 				a.hdtSimAct(st, what, name)
 				return true
 			}
-			if k.Meta && !k.Shift && k.Code == "KeyV" {
+			if sk.Meta && !sk.Shift && k.Code == "KeyV" {
 				st.pasteReq = true
 				return true
 			}
@@ -552,19 +571,19 @@ func (a *App) hdtHardwareMenu(c *ui.Context, p *theme.Palette, st *hdtSimState, 
 	}
 	var items []hdtSimItem
 	if st.android {
-		items = append(items, hdtSimItem{"switcher", hdtIconLayoutGrid, i18n.T("herdr.simulator.recents", "Recents"), "⌘O", false})
+		items = append(items, hdtSimItem{"switcher", hdtIconLayoutGrid, i18n.T("herdr.simulator.recents", "Recents"), hdtSimKeys("⌘O"), false})
 	}
 	lock := i18n.T("herdr.simulator.lock", "Lock")
 	if st.android {
 		lock = i18n.T("herdr.simulator.power", "Power")
 	}
 	items = append(items,
-		hdtSimItem{"lock", hdtIconLock, lock, "⌘L", false},
-		hdtSimItem{"volumeUp", hdtIconVolume2, i18n.T("herdr.simulator.volumeUp", "Volume Up"), "⌃⌘↑", true},
-		hdtSimItem{"volumeDown", hdtIconVolume1, i18n.T("herdr.simulator.volumeDown", "Volume Down"), "⌃⌘↓", true},
+		hdtSimItem{"lock", hdtIconLock, lock, hdtSimKeys("⌘L"), false},
+		hdtSimItem{"volumeUp", hdtIconVolume2, i18n.T("herdr.simulator.volumeUp", "Volume Up"), hdtSimKeys("⌃⌘↑"), true},
+		hdtSimItem{"volumeDown", hdtIconVolume1, i18n.T("herdr.simulator.volumeDown", "Volume Down"), hdtSimKeys("⌃⌘↓"), true},
 	)
 	if !st.android {
-		items = append(items, hdtSimItem{"shake", hdtIconVibrate, i18n.T("herdr.simulator.shake", "Shake"), "⌃⌘Z", false})
+		items = append(items, hdtSimItem{"shake", hdtIconVibrate, i18n.T("herdr.simulator.shake", "Shake"), hdtSimKeys("⌃⌘Z"), false})
 	}
 	hdtPopover(c, p, trig, &st.hwOpen, &st.hwPres, 169, 3.25, true, func(panel ui.Element) {
 		ui.Column(c).FillWidth().Children(func() {
@@ -856,12 +875,12 @@ func (a *App) hdtSimBar(c *ui.Context, p *theme.Palette, st *hdtSimState, name s
 		}
 	}
 	if st.android {
-		btn(hdtIconArrowLeft, i18n.T("herdr.simulator.back", "Back (⌘⌫)"), "back")
+		btn(hdtIconArrowLeft, hdtSimKeys(i18n.T("herdr.simulator.back", "Back (⌘⌫)")), "back")
 		btn(hdtIconCircle, i18n.T("herdr.simulator.homeAndroid", "Home"), "home")
 	} else {
-		btn(hdtIconCircle, i18n.T("herdr.simulator.home", "Home (⌘⇧H)"), "home")
+		btn(hdtIconCircle, hdtSimKeys(i18n.T("herdr.simulator.home", "Home (⌘⇧H)")), "home")
 	}
-	btn(hdtIconCamera, i18n.T("herdr.simulator.screenshot", "Screenshot (⌘S)"), "screenshot")
-	btn(hdtIconRotateCcw, i18n.T("herdr.simulator.rotate", "Rotate (⌘← ⌘→)"), "rotateLeft")
+	btn(hdtIconCamera, hdtSimKeys(i18n.T("herdr.simulator.screenshot", "Screenshot (⌘S)")), "screenshot")
+	btn(hdtIconRotateCcw, hdtSimKeys(i18n.T("herdr.simulator.rotate", "Rotate (⌘← ⌘→)")), "rotateLeft")
 	a.hdtHardwareMenu(c, p, st, name, fg, hoverFg, hoverBg)
 }

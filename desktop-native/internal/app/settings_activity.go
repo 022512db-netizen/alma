@@ -6,6 +6,7 @@ import (
 	"log"
 	"math"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -467,7 +468,7 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 							activityPill(c, p, false, T("settings.activityRecorder.screenLocked", "screen locked"))
 						}
 					})
-					ui.Text(c, T("settings.activityRecorder.desc", "")).FontSize(textSm).LineHeight(lhSm).TextColor(muted).Margin(3.25, 0, 0, 0)
+					ui.Text(c, activityDesc(runtime.GOOS)).FontSize(textSm).LineHeight(lhSm).TextColor(muted).Margin(3.25, 0, 0, 0)
 				})
 				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Shrink(0).Children(func() {
 					if st.toggling {
@@ -584,72 +585,76 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 			})
 		})
 
-		// OCR + input monitor.
-		sCard(c, p, func() {
-			activityH4(c, fg, siActivity17FileText, T("settings.activityRecorder.ocrInputSection", "OCR & Input"))
-			if v, ok := activitySwitchRow(c.Key("ocr"), p, T("settings.activityRecorder.runOcrLabel", ""), T("settings.activityRecorder.runOcrHint", ""), activityBool(cfg, "enableOcr", true), !enabled); ok {
-				a.activityUpdate(map[string]any{"enableOcr": v})
-			}
-			if v, ok := activitySwitchRow(c.Key("input"), p, T("settings.activityRecorder.inputMonitorLabel", ""), T("settings.activityRecorder.inputMonitorHint", ""), activityBool(cfg, "enableInputMonitor", true), !enabled); ok {
-				a.activityUpdate(map[string]any{"enableInputMonitor": v})
-			}
-			grid := ui.Row(c.Key("ocr-grid")).Gap(9.75).AlignItems(ui.Start).Margin(13, 0, 0, 0)
-			col := (grid.LayoutBounds().W - 2*9.75) / 3
-			grid.Children(func() {
-				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					activityFieldLabel(c, p, T("settings.activityRecorder.ocrLanguagesLabel", ""))
-					langs := strings.Join(activityList(cfg, "ocrLanguages"), ", ")
-					if !st.langsFocus {
-						st.langs = langs
-					}
-					in := g3ShellInput(c.Key("langs"), p, &st.langs, "en-US, zh-Hans, zh-Hant, ja").Disabled(!enabled)
-					st.langsFocus = in.Focused()
-					if in.Changed() {
-						a.activityUpdate(map[string]any{"ocrLanguages": activitySplit(st.langs, activityComma)})
-					}
-				})
-				every := ui.Column(c.Key("every")).Shrink(0)
-				if col > 0 {
-					every.Width(col)
-				} else {
-					every.Grow(0.5).Basis(0)
+		// OCR + input monitor: the Swift Vision OCR and input monitor are
+		// macOS-only, and the redaction rules apply to OCR text, so the
+		// card has nothing to set elsewhere (activityRecorderService).
+		if runtime.GOOS == "darwin" {
+			sCard(c, p, func() {
+				activityH4(c, fg, siActivity17FileText, T("settings.activityRecorder.ocrInputSection", "OCR & Input"))
+				if v, ok := activitySwitchRow(c.Key("ocr"), p, T("settings.activityRecorder.runOcrLabel", ""), T("settings.activityRecorder.runOcrHint", ""), activityBool(cfg, "enableOcr", true), !enabled); ok {
+					a.activityUpdate(map[string]any{"enableOcr": v})
 				}
-				every.Children(func() {
-					if n, ok := a.activityNumberField(c, p, st, "ocrEveryN", T("settings.activityRecorder.ocrEveryNLabel", ""), T("settings.activityRecorder.ocrEveryNHint", ""), activityNum(cfg, "ocrEveryN", 3), 1, 20, !enabled); ok {
-						a.activityUpdate(map[string]any{"ocrEveryN": math.Max(1, math.Round(n))})
+				if v, ok := activitySwitchRow(c.Key("input"), p, T("settings.activityRecorder.inputMonitorLabel", ""), T("settings.activityRecorder.inputMonitorHint", ""), activityBool(cfg, "enableInputMonitor", true), !enabled); ok {
+					a.activityUpdate(map[string]any{"enableInputMonitor": v})
+				}
+				grid := ui.Row(c.Key("ocr-grid")).Gap(9.75).AlignItems(ui.Start).Margin(13, 0, 0, 0)
+				col := (grid.LayoutBounds().W - 2*9.75) / 3
+				grid.Children(func() {
+					ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+						activityFieldLabel(c, p, T("settings.activityRecorder.ocrLanguagesLabel", ""))
+						langs := strings.Join(activityList(cfg, "ocrLanguages"), ", ")
+						if !st.langsFocus {
+							st.langs = langs
+						}
+						in := g3ShellInput(c.Key("langs"), p, &st.langs, "en-US, zh-Hans, zh-Hant, ja").Disabled(!enabled)
+						st.langsFocus = in.Focused()
+						if in.Changed() {
+							a.activityUpdate(map[string]any{"ocrLanguages": activitySplit(st.langs, activityComma)})
+						}
+					})
+					every := ui.Column(c.Key("every")).Shrink(0)
+					if col > 0 {
+						every.Width(col)
+					} else {
+						every.Grow(0.5).Basis(0)
 					}
+					every.Children(func() {
+						if n, ok := a.activityNumberField(c, p, st, "ocrEveryN", T("settings.activityRecorder.ocrEveryNLabel", ""), T("settings.activityRecorder.ocrEveryNHint", ""), activityNum(cfg, "ocrEveryN", 3), 1, 20, !enabled); ok {
+							a.activityUpdate(map[string]any{"ocrEveryN": math.Max(1, math.Round(n))})
+						}
+					})
+				})
+				// The user's own redaction rules, on top of the built-in keys /
+				// tokens / cards (piiRedactor.ts): one regex per line.
+				ui.Column(c.Key("redact")).Margin(13, 0, 0, 0).Children(func() {
+					activityFieldLabel(c, p, T("settings.activityRecorder.ocrRedactLabel", "Redaction rules"))
+					rules := strings.Join(activityList(cfg, "ocrRedactRules"), "\n")
+					if !st.rulesFocus {
+						st.rules = rules
+					}
+					ta := x2TaGrip(c.Key("rules"), p, 52, func() ui.Element {
+						return ui.TextAreaBase(c, &st.rules).Lines(1, 1000).MinHeight(52).Padding(6.5, 9.75)
+					}) // x2_textarea.go
+					g3Field(ta, p, "1[3-9]\\d{9}\n\\d{17}[\\dXx]").Radius(swCardRadius).Font(theme.FontMono).Disabled(!enabled)
+					st.rulesFocus = ta.Focused()
+					if ta.Changed() {
+						a.activityUpdate(map[string]any{"ocrRedactRules": activitySplit(st.rules, activityNewline)})
+					}
+					sDesc(c, p, T("settings.activityRecorder.ocrRedactHint", "One regular expression per line. Matching text is replaced with [REDACTED] before it is saved."), 0).Margin(3.25, 0, 0, 0)
 				})
 			})
-			// The user's own redaction rules, on top of the built-in keys /
-			// tokens / cards (piiRedactor.ts): one regex per line.
-			ui.Column(c.Key("redact")).Margin(13, 0, 0, 0).Children(func() {
-				activityFieldLabel(c, p, T("settings.activityRecorder.ocrRedactLabel", "Redaction rules"))
-				rules := strings.Join(activityList(cfg, "ocrRedactRules"), "\n")
-				if !st.rulesFocus {
-					st.rules = rules
-				}
-				ta := x2TaGrip(c.Key("rules"), p, 52, func() ui.Element {
-					return ui.TextAreaBase(c, &st.rules).Lines(1, 1000).MinHeight(52).Padding(6.5, 9.75)
-				}) // x2_textarea.go
-				g3Field(ta, p, "1[3-9]\\d{9}\n\\d{17}[\\dXx]").Radius(swCardRadius).Font(theme.FontMono).Disabled(!enabled)
-				st.rulesFocus = ta.Focused()
-				if ta.Changed() {
-					a.activityUpdate(map[string]any{"ocrRedactRules": activitySplit(st.rules, activityNewline)})
-				}
-				sDesc(c, p, T("settings.activityRecorder.ocrRedactHint", "One regular expression per line. Matching text is replaced with [REDACTED] before it is saved."), 0).Margin(3.25, 0, 0, 0)
-			})
-		})
+		}
 
 		// Privacy: sensitive apps.
 		sCard(c, p, func() {
 			activityH4(c, fg, siActivity17ShieldAlert, T("settings.activityRecorder.sensitiveAppsSection", "Sensitive apps (never captured)"))
-			sDesc(c, p, T("settings.activityRecorder.sensitiveAppsHint", ""), 0).Margin(3.25, 0, 0, 0)
+			sDesc(c, p, activitySensitiveAppsHint(runtime.GOOS), 0).Margin(3.25, 0, 0, 0)
 			apps := strings.Join(activityList(cfg, "sensitiveApps"), "\n")
 			if !st.appsFocus {
 				st.apps = apps
 			}
 			ta := x2TaGrip(c.Key("apps"), p, 52, func() ui.Element { return ui.TextAreaBase(c, &st.apps).Lines(1, 1000).MinHeight(52).Padding(6.5, 9.75) }) // x2_textarea.go
-			g3Field(ta, p, "com.apple.keychainaccess\ncom.apple.Passwords\ncom.bitwarden.desktop").Radius(swCardRadius).
+			g3Field(ta, p, activitySensitiveAppsPlaceholder(runtime.GOOS)).Radius(swCardRadius).
 				Font(theme.FontMono).Margin(6.5, 0, 0, 0).Disabled(!enabled)
 			// Apps dragged from Finder land here as their bundle IDs.
 			if enabled {
@@ -664,11 +669,13 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 			if ta.Changed() {
 				a.activityUpdate(map[string]any{"sensitiveApps": activitySplit(st.apps, activityNewline)})
 			}
-			ui.Row(c.Key("apps-add")).Margin(6.5, 0, 0, 0).Children(func() {
-				if g3SmallIconButton(c, p, false, siPromptsPlus, 13, T("settings.activityRecorder.addApp", "Add App…"), !enabled).Clicked() {
-					a.activityPickApps(st)
-				}
-			})
+			if runtime.GOOS == "darwin" { // it reads a .app's bundle ID
+				ui.Row(c.Key("apps-add")).Margin(6.5, 0, 0, 0).Children(func() {
+					if g3SmallIconButton(c, p, false, siPromptsPlus, 13, T("settings.activityRecorder.addApp", "Add App…"), !enabled).Clicked() {
+						a.activityPickApps(st)
+					}
+				})
+			}
 		})
 
 		// Storage quota.
@@ -1010,4 +1017,32 @@ func activitySessionText(c *ui.Context, p *theme.Palette, s api.ActivitySession,
 	} else if s.AnalysisDescription != nil && *s.AnalysisDescription != "" {
 		ui.Text(c, *s.AnalysisDescription).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(0.8)).MaxLines(2).Margin(1.625, 0, 0, 0)
 	}
+}
+
+// activitySensitiveAppsHint says what a sensitive-apps line is matched
+// against: the bundle ID on macOS, the foreground process's name on
+// Windows and the active window's title on Linux (pollFrontmostWindow).
+func activitySensitiveAppsHint(goos string) string {
+	switch goos {
+	case "darwin":
+		return i18n.T("settings.activityRecorder.sensitiveAppsHint", "")
+	case "windows":
+		return i18n.T("settings.activityRecorder.sensitiveAppsHintWindows", "One process name per line. Captures are suppressed when any of these is frontmost.")
+	}
+	return i18n.T("settings.activityRecorder.sensitiveAppsHintLinux", "One window title per line. Captures are suppressed when any of these is frontmost.")
+}
+
+func activitySensitiveAppsPlaceholder(goos string) string {
+	if goos == "darwin" {
+		return "com.apple.keychainaccess\ncom.apple.Passwords\ncom.bitwarden.desktop"
+	}
+	return "KeePassXC\n1Password\nBitwarden"
+}
+
+// activityDesc is the recorder's intro; OCR runs on macOS only.
+func activityDesc(goos string) string {
+	if goos == "darwin" {
+		return i18n.T("settings.activityRecorder.desc", "")
+	}
+	return i18n.T("settings.activityRecorder.descNoOcr", "Takes screenshots and notes the window in front, so Chat can answer “what was I just doing?”. Screenshots stay on this computer; each session’s window titles and URLs go to the Tool Model to be summarized into memory.")
 }

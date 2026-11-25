@@ -4,6 +4,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -31,6 +32,9 @@ func fakeApp(t *testing.T, dir, name, id string) string {
 // its bundle ID; one already there and a file that is not an app add
 // nothing.
 func TestSettingsActivityDropApp(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("bundle IDs and .app drops are macOS's; elsewhere the list is process names or window titles")
+	}
 	sh := newSettingsHarness(t, "activity", 2400)
 	sh.frames(30)
 	sh.a.activityUpdate(map[string]any{"enabled": true})

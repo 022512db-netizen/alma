@@ -459,9 +459,9 @@ func (a *App) psInput(c *ui.Context, p *theme.Palette, ms []psMatch) {
 			return true
 		})
 		ui.Row(c).Gap(1.625).Shrink(0).Padding(1.625).Radius(radiusMd).Border(1, p.Border).Background(p.Muted.Alpha(0.3)).Children(func() {
-			psOption(c.Key("ps-case"), p, "Aa", i18n.T("projectSearch.matchCase", "Match case")+"  ⌥C", &s.caseSens, false)
-			psOption(c.Key("ps-word"), p, "ab", i18n.T("projectSearch.wholeWord", "Match whole word")+"  ⌥W", &s.word, true)
-			psOption(c.Key("ps-regex"), p, ".*", i18n.T("projectSearch.regex", "Use regular expression")+"  ⌥R", &s.regex, false)
+			psOption(c.Key("ps-case"), p, "Aa", i18n.T("projectSearch.matchCase", "Match case")+"  "+offMacKeys("⌥C"), &s.caseSens, false)
+			psOption(c.Key("ps-word"), p, "ab", i18n.T("projectSearch.wholeWord", "Match whole word")+"  "+offMacKeys("⌥W"), &s.word, true)
+			psOption(c.Key("ps-regex"), p, ".*", i18n.T("projectSearch.regex", "Use regular expression")+"  "+offMacKeys("⌥R"), &s.regex, false)
 		})
 	})
 }

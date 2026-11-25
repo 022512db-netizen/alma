@@ -1448,6 +1448,7 @@
                 "enable": "启用快捷回复建议",
                 "enableDesc": "在 AI 回复后显示建议的快捷回复，帮助继续对话"
             },
+            "showNewChatSuggestions": "新对话显示推荐提示词",
             "openLinksInApp": "在内置浏览器打开链接",
             "openLinksInAppDesc": "回复中的链接在侧栏内置浏览器打开，核验证据不用离开 Alma。Cmd/Ctrl+点击 始终使用系统浏览器。",
             "browserAutoPip": "AI 操作浏览器时弹出画中画",
@@ -1645,6 +1646,7 @@
             "status": "状态",
             "replaced": "另一台 Alma 桌面端用同一配对登录了中继，现在由它为手机服务。这一台保持断开，避免两台互相顶替。",
             "reconnect": "改用这台",
+            "reconnectComputer": "改用这台",
             "phones": {
                 "none": "还没有手机连接过 — 用手机扫描下方二维码。",
                 "unnamed": "你的手机",
@@ -1675,6 +1677,7 @@
             "secretHint": "此链接拥有这台 Alma 的完全控制权，仅与自己的设备分享；重新生成即可吊销旧链接。",
             "e2eTitle": "端到端加密",
             "e2eDescription": "加密手机与这台电脑之间的全部流量，中继服务器只能看到密文。修改此项需要重新配对手机。",
+            "e2eDescriptionComputer": "加密手机与这台电脑之间的全部流量，中继服务器只能看到密文。修改此项需要重新配对手机。",
             "pairDescriptionE2E": "用手机相机扫码即可打开 Alma 并通过加密通道连接。二维码包含密钥，只展示给自己的手机。",
             "accountToken": "Alma 账号令牌",
             "tokenSaved": "已保存",
@@ -2508,6 +2511,7 @@
             "recording": "录制中",
             "screenLocked": "屏幕已锁定",
             "desc": "截屏并在本机 OCR 识别，让 Chat 能回答“我刚才在干什么”。截图不会离开本机；每段会话的文字、窗口标题和网址会发给工具模型，总结后写入记忆。",
+            "descNoOcr": "截屏并记下前台窗口，让 Chat 能回答“我刚才在干什么”。截图不会离开本机；每段会话的窗口标题和网址会发给工具模型，总结后写入记忆。",
             "statSessions": "会话数",
             "statSnapshots": "快照数",
             "statCurrentSession": "当前会话",
@@ -2545,6 +2549,8 @@
             "ocrEveryNHint": "1 = 每张都识别，5 = 每 5 张识别 1 张。长会话可降低数据库负载。",
             "sensitiveAppsSection": "敏感应用（永不采集）",
             "sensitiveAppsHint": "每行一个 bundle ID。这些应用在前台时不采集。",
+            "sensitiveAppsHintWindows": "每行一个进程名。这些应用在前台时不采集。",
+            "sensitiveAppsHintLinux": "每行一个窗口标题。这些窗口在前台时不采集。",
             "addApp": "添加应用…",
             "ocrRedactLabel": "脱敏规则",
             "ocrRedactHint": "每行一条正则表达式，匹配到的文字在保存前替换成 [REDACTED]。",
@@ -3266,6 +3272,8 @@
         "noAudioData": "未捕获到音频数据",
         "transcribeTimeout": "转写耗时过长，已停止",
         "microphoneDenied": "麦克风访问被拒绝，请在 系统设置 > 隐私与安全性 > 麦克风 中启用。",
+        "microphoneDeniedWindows": "麦克风访问被拒绝，请在 设置 > 隐私和安全性 > 麦克风 中启用。",
+        "microphoneDeniedOther": "麦克风访问被拒绝，请在系统设置中允许访问麦克风。",
         "microphonePermissionRequired": "语音输入需要麦克风权限。"
     },
     "titlebar": {

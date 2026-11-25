@@ -493,6 +493,9 @@ func (a *App) SettingsView(c *ui.Context) {
 			s.tab = "general"
 		}
 	}
+	if !settingsTabShown(s.tab) { // a macOS-only section asked for elsewhere
+		s.tab = "general"
+	}
 	if c.Shortcut(0, ui.KeyEscape) && !s.anySelectOpen() && !a.w7PlSettingsModalOpen() {
 		if s.search != "" && !w3On() {
 			s.search = "" // Esc ends a search before it closes the window

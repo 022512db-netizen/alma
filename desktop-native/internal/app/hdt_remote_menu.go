@@ -7,6 +7,7 @@ package app
 
 import (
 	"fmt"
+	"runtime"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -155,8 +156,10 @@ func (a *App) hdtRemoteMenuButton(c *ui.Context, p *theme.Palette, pane *hdtPane
 					st.focusReq = true
 				}
 			}
-			m.Separator()
-			m.Item(i18n.T("herdr.remoteScreen.substitutes", "⌥Tab sends ⌘Tab, ⌃⌘Space sends ⌘Space")).Disabled(true)
+			if runtime.GOOS == "darwin" { // Windows keeps Alt+Tab to itself
+				m.Separator()
+				m.Item(i18n.T("herdr.remoteScreen.substitutes", "⌥Tab sends ⌘Tab, ⌃⌘Space sends ⌘Space")).Disabled(true)
+			}
 		})
 		m.Separator()
 		if m.Item(i18n.T("herdr.remoteScreen.stats", "Show Stats")).Checked(st.stats.on).Chosen() {

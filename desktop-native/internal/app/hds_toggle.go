@@ -102,7 +102,7 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 		if a.hdsTrackOn() {
 			group.Background(p.Foreground.Alpha(0.045)).InsetShadow(0, 0, 0, 1, p.Foreground.Alpha(0.04))
 		}
-		szTitleTip(c, p, group, i18n.T("herdr.toggle.shortcut", "Switch sidebar (⌘⇧A)")) // z6: title=, the system tooltip
+		szTitleTip(c, p, group, offMacKeys(i18n.T("herdr.toggle.shortcut", "Switch sidebar (⌘⇧A)"))) // z6: title=, the system tooltip
 		gw := group.LayoutBounds().W
 		group.Children(func() {
 			// The segments sit over the thumb: absolute children paint

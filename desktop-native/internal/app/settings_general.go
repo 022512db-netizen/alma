@@ -169,8 +169,10 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			s.toggleRow(c, p, "settings-general-hide-tray-icon", "general.hideTrayIcon",
 				T(key, "Hide tray icon"), "", mac && s.on("general.hideDockIcon"))
 			quick := T("settings.quickChat.title", "Quick Chat")
-			s.toggleRow(c, p, "settings-general-screen-context", "general.quickChatInjectScreenContext",
-				T("settings.generalUi.injectScreenContext", "Inject live screen context"), quick, false)
+			if mac { // the focused-window probe and capture are macOS-only
+				s.toggleRow(c, p, "settings-general-screen-context", "general.quickChatInjectScreenContext",
+					T("settings.generalUi.injectScreenContext", "Inject live screen context"), quick, false)
+			}
 			s.toggleRow(c, p, "settings-general-ambient-mode", "general.quickChatClickThroughDefault",
 				T("settings.generalUi.ambientMode", "Start in ambient (click-through) mode"), quick, false)
 			a.ux25TitleInstructions(c, p) // ux25_titleprompt.go

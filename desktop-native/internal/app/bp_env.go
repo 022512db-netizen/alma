@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -286,6 +287,10 @@ func (a *App) bpOutlineText(c *ui.Context, p *theme.Palette, label string) ui.El
 func (a *App) bpCookieButton(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab) {
 	b := a.bpS()
 	label := i18n.T("artifactsUi.reuseBrowserLoginTitle", "Reuse a browser login (import cookies from Chrome, Edge, Brave…)")
+	cookies := runtime.GOOS == "darwin" // cookie import is macOS-only (bp_cookies_other.go)
+	if !cookies {
+		label = i18n.T("artifactsUi.envSectionTitle", "Environments")
+	}
 	btn := ui.ButtonBase(c.Key("bp-cookies")).Size(19.5, 19.5).Shrink(0).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).
 		Label(label).Tooltip(label)
 	if b.cookieOpen {
@@ -297,7 +302,7 @@ func (a *App) bpCookieButton(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab)
 	btn.Children(func() { ui.Icon(c, bpIKeyRound).Size(11.375, 11.375).TextColor(p.Foreground) })
 	if btn.Clicked() {
 		b.cookieOpen = !b.cookieOpen
-		if b.cookieOpen {
+		if b.cookieOpen && cookies {
 			a.bpLoadProfiles()
 		}
 	}
@@ -313,6 +318,9 @@ func (a *App) bpCookieButton(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab)
 			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
 		panel.Children(func() {
 			a.bpEnvSection(c, p, w, t)
+			if !cookies {
+				return
+			}
 			ui.Column(c).FillWidth().Padding(8.125, 9.75).Gap(1.625).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Text(c, i18n.T("artifactsUi.reuseBrowserLogin", "Reuse a browser login")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Foreground)
 				ui.Text(c, i18n.T("artifactsUi.reuseBrowserLoginDesc", "Import cookies from a browser profile so this preview is already signed in. macOS may ask for Keychain access.")).
