@@ -91,8 +91,18 @@ const PROCESS_SLACK_MS = 1_000;
 const PROCESS_TTL_MS = 5_000;
 /** How long one walk of every day folder is reused. */
 const WRITTEN_TTL_MS = 30_000;
-/** How much later than the pane's thread another must have been written for the pane to have moved to it. */
+/** How much later than a folder-mate's thread another must have been written for that pane to be its writer. */
 const FOLLOW_MS = 2_000;
+/**
+ * How much later than the pane's thread another must have been written for
+ * the pane to have moved to it. A pane that moved leaves its old thread
+ * quiet; two threads both being written are two Codexes at work. With 2s,
+ * a Codex outside herdr (or a thread no pane claimed) in the folder, written
+ * alongside the pane's own, renamed the pane to it and back on every walk
+ * of the day folders, and the phone's chat jumped between the two
+ * conversations while Codex worked (Discord: tangcuyu).
+ */
+const MOVE_MS = 30_000;
 
 /**
  * Where the finder reads Codex's rollouts: this computer's disk, or what a
@@ -464,7 +474,7 @@ export class CodexSessionFinder {
                     !claimed.has(r.id) &&
                     !known?.get(r.id)?.archived &&
                     !known?.get(r.id)?.side &&
-                    (r.written ?? 0) > last + FOLLOW_MS
+                    (r.written ?? 0) > last + MOVE_MS
             )
             .sort((a, b) => (b.written ?? 0) - (a.written ?? 0))[0];
         if (!r) return null;
@@ -497,7 +507,16 @@ export class CodexSessionFinder {
         // started, whenever that chat began.
         const onSide = known?.side ?? all.find(r => r.id === current)?.side ?? false;
         const began = onSide ? since - 1 : (known?.created ?? list.find(r => r.id === current)?.started ?? since);
-        return list.filter(r => r.id !== current && r.started > began && !claimed.has(r.id)).sort((a, b) => b.started - a.started)[0] ?? null;
+        // `/new` leaves the thread it was on quiet. One written after another
+        // thread began is still the pane's: that thread is a Codex outside
+        // herdr in the same folder, and taking it flipped the pane's chat
+        // between the two conversations while both worked (Discord: tangcuyu).
+        const lastWrite = onSide ? 0 : (all.find(r => r.id === current)?.written ?? (current ? this.written(since, this.now()).find(r => r.id === current)?.written : 0) ?? 0);
+        return (
+            list
+                .filter(r => r.id !== current && r.started > began && r.started + FOLLOW_MS >= lastWrite && !claimed.has(r.id))
+                .sort((a, b) => b.started - a.started)[0] ?? null
+        );
     }
 
     /** The Codex processes running now, looked at no more often than PROCESS_TTL_MS. */
@@ -559,7 +578,7 @@ export class CodexSessionFinder {
                 const st = f.stat(file);
                 if (!st || st.mtimeMs < since) continue;
                 const meta = this.meta(file);
-                if (meta?.tui && meta.started >= since) out.push(meta);
+                if (meta?.tui && meta.started >= since) out.push({ ...meta, written: st.mtimeMs });
             }
         }
         return out;

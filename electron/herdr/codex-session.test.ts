@@ -428,6 +428,29 @@ describe('CodexSessionFinder', () => {
         expect(finder.find([pane('resumed', 'working')])).toEqual([{ paneId: 't1', sessionId: 'named' }]);
     });
 
+    it('keeps a pane on its thread while another Codex in the folder writes its own (Discord: tangcuyu)', () => {
+        // A Codex no herdr pane claims (a plain terminal's) works in the same
+        // folder: both threads are written a few seconds apart, look after look.
+        const dir = home();
+        const mine = rollout(dir, 'mine', '/p', NOW - 3_600_000);
+        const outside = rollout(dir, 'outside', '/p', NOW - 1_800_000);
+        let t = NOW;
+        const finder = new CodexSessionFinder(
+            dir,
+            () => t,
+            () => [{ paneId: 't1', started: NOW - 3_700_000 }],
+            () => null
+        );
+        const pane = (session: string) => [{ ...codex('t1', '/p', session), agent_status: 'working' }];
+        for (let i = 0; i < 6; i++) {
+            t = NOW + i * 31_000;
+            const [a, b] = i % 2 ? [mine, outside] : [outside, mine];
+            fs.utimesSync(a, new Date(t - 6_000), new Date(t - 6_000));
+            fs.utimesSync(b, new Date(t - 1_000), new Date(t - 1_000));
+            expect(finder.find(pane('mine'))).toEqual([]);
+        }
+    });
+
     it('follows the working pane of two in one folder to the thread it resumed (Codex 0.165+, alma-releases#286)', () => {
         const dir = home();
         const a = rollout(dir, 'a-thread', '/p', NOW - 3_600_000);
