@@ -34,7 +34,6 @@ import android.content.Intent
 import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.Spanned
-import android.text.method.LinkMovementMethod
 import android.text.style.AbsoluteSizeSpan
 import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
@@ -123,8 +122,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.core.content.res.ResourcesCompat
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -1470,13 +1467,10 @@ private fun SelectableText(text: String, modifier: Modifier, onSelection: (Quote
     val link = Theme.accent.toArgb()
     val currentSelection by rememberUpdatedState(onSelection)
     val currentQuote by rememberUpdatedState(onQuote)
-    // The TextView scrolls inside a NestedScrollView of its own: wrapped in
-    // Compose's verticalScroll, the selectable view took every touch, so
-    // the sheet could not be scrolled at all while copying (Discord:
-    // flyingcrp). A native scroll parent takes a vertical drag from the
-    // text and still lets the selection handles and drag-select work; the
-    // interop connection hands its overscroll to the sheet.
-    val nested = rememberNestedScrollInteropConnection()
+    // The TextView scrolls itself (SelectableScrollText): wrapped in
+    // Compose's verticalScroll it took every touch and never scrolled, and
+    // inside a NestedScrollView a selection could not be dragged past what
+    // showed (Discord: flyingcrp, twice).
     AndroidView(
         factory = { ctx ->
             fun TextView.selected(): QuotedSelection {
@@ -1486,7 +1480,7 @@ private fun SelectableText(text: String, modifier: Modifier, onSelection: (Quote
                 val s = this.text.subSequence(minOf(a, b), maxOf(a, b)).toString().trim()
                 return if (s.isEmpty()) QuotedSelection() else QuotedSelection(s, minOf(a, b), maxOf(a, b))
             }
-            val textView = object : TextView(ctx) {
+            val textView = object : SelectableScrollText(ctx) {
                 override fun onSelectionChanged(selStart: Int, selEnd: Int) {
                     super.onSelectionChanged(selStart, selEnd)
                     currentSelection(selected())
@@ -1515,30 +1509,11 @@ private fun SelectableText(text: String, modifier: Modifier, onSelection: (Quote
                 setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), (32 * d).toInt())
                 setLineSpacing(3 * d, 1f)
                 autoLinkMask = 0
-                movementMethod = LinkMovementMethod.getInstance()
+                movementMethod = KeepSelection
             }
-            // The sheet's drag-to-dismiss sits above this view, and Compose
-            // hands a drag to an ancestor (cancelling the view) unless the
-            // view claims it: the text never scrolled, only the sheet
-            // twitched. Claim every touch that lands on scrollable text; a
-            // pull down at the top still reaches the sheet through nested
-            // scrolling.
-            object : androidx.core.widget.NestedScrollView(ctx) {
-                override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
-                    if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN && (canScrollVertically(1) || canScrollVertically(-1))) {
-                        parent?.requestDisallowInterceptTouchEvent(true)
-                    }
-                    return super.dispatchTouchEvent(ev)
-                }
-            }.apply {
-                isFillViewport = true
-                isVerticalScrollBarEnabled = true
-                isNestedScrollingEnabled = true
-                addView(textView, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
-            }
+            textView
         },
-        update = { scroller ->
-            val view = scroller.getChildAt(0) as TextView
+        update = { view ->
             view.setTextColor(label)
             view.setLinkTextColor(link)
             if (view.tag != text) {
@@ -1548,7 +1523,7 @@ private fun SelectableText(text: String, modifier: Modifier, onSelection: (Quote
                 view.setText(styled, TextView.BufferType.SPANNABLE)
             }
         },
-        modifier = modifier.nestedScroll(nested),
+        modifier = modifier,
     )
 }
 

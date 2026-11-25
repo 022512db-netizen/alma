@@ -11,7 +11,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.geometry.Offset
-import androidx.core.widget.NestedScrollView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import me.yetone.alma.design.MenuItem
@@ -26,8 +25,8 @@ import org.junit.runner.RunWith
 class SelectAndMenuScrollTest {
     @get:Rule val rule = createComposeRule()
 
-    private fun scrollers(v: View, out: MutableList<NestedScrollView> = mutableListOf()): List<NestedScrollView> {
-        if (v is NestedScrollView) out.add(v)
+    private fun scrollers(v: View, out: MutableList<SelectableScrollText> = mutableListOf()): List<SelectableScrollText> {
+        if (v is SelectableScrollText) out.add(v)
         if (v is ViewGroup) for (i in 0 until v.childCount) scrollers(v.getChildAt(i), out)
         return out
     }
@@ -48,7 +47,7 @@ class SelectAndMenuScrollTest {
     @Test fun selectTextScrollsUnderTheFinger() {
         val text = (1..120).joinToString("\n") { "Line $it of a long answer, long enough to scroll." }
         rule.setContent { SelectTextSheet(text) {} }
-        var scroller: NestedScrollView? = null
+        var scroller: SelectableScrollText? = null
         // The sheet is a window of its own: look through every window.
         rule.waitUntil(10_000) {
             scroller = findScroller()
@@ -64,7 +63,7 @@ class SelectAndMenuScrollTest {
         drag(x, y0, y1)
         rule.waitForIdle()
         val scrolled = rule.runOnIdle { s.scrollY }
-        val info = rule.runOnIdle { "h=${s.height} child=${s.getChildAt(0).height} loc=${loc.toList()} canScroll=${s.canScrollVertically(1)} win=${s.rootView.javaClass.name}" }
+        val info = rule.runOnIdle { "h=${s.height} layout=${s.layout?.height} loc=${loc.toList()} canScroll=${s.canScrollVertically(1)} win=${s.rootView.javaClass.name}" }
         assertTrue("the text scrolled (scrollY=$scrolled) $info", scrolled > 0)
     }
 
@@ -73,7 +72,7 @@ class SelectAndMenuScrollTest {
         val text = (1..120).joinToString("\n") { "Line $it of a long answer, long enough to scroll." }
         var dismissed = false
         rule.setContent { SelectTextSheet(text) { dismissed = true } }
-        var scroller: NestedScrollView? = null
+        var scroller: SelectableScrollText? = null
         rule.waitUntil(10_000) { scroller = findScroller(); scroller != null }
         Thread.sleep(800)
         val s = scroller!!
@@ -83,8 +82,8 @@ class SelectAndMenuScrollTest {
         rule.waitUntil(5_000) { dismissed }
     }
 
-    private fun findScroller(): NestedScrollView? {
-        var found: NestedScrollView? = null
+    private fun findScroller(): SelectableScrollText? {
+        var found: SelectableScrollText? = null
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             @Suppress("UNCHECKED_CAST")
             val views = runCatching {
