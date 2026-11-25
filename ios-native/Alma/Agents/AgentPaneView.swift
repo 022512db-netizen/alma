@@ -568,9 +568,11 @@ private struct AgentChatView: View {
     var body: some View {
         Group {
             switch model.phase {
-            case .loading where model.items.isEmpty:
+            case .loading where model.items.isEmpty && model.sending.isEmpty:
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .unavailable(let code):
+            // A new chat's first message shows the moment it's sent, before
+            // the agent has written a transcript.
+            case .unavailable(let code) where model.sending.isEmpty:
                 ContentUnavailableView {
                     Label("No conversation yet", systemImage: "bubble.left.and.text.bubble.right")
                 } description: {
@@ -589,7 +591,7 @@ private struct AgentChatView: View {
                     }
                 }
                 .dismissesKeyboard()
-            case .failed(let message) where model.items.isEmpty:
+            case .failed(let message) where model.items.isEmpty && model.sending.isEmpty:
                 ContentUnavailableView("Couldn't load the chat", systemImage: "wifi.exclamationmark", description: Text(message))
                     .dismissesKeyboard()
             default:
@@ -2248,6 +2250,18 @@ private struct AgentComposer: View {
             let draft = AgentComposerDrafts.load(pane.id, mac: mac)
             if text.isEmpty { text = draft.text }
             if attachments.isEmpty { attachments = draft.attachments }
+            #if DEBUG
+            // ALMA_DEV_AUTOSEND: a message sent without a tap, once a run
+            // (the page can be built more than once).
+            if !DevFlags.autoSendText.isEmpty, !Self.autoSent {
+                Self.autoSent = true
+                Task {
+                    try? await Task.sleep(for: .seconds(3))
+                    text = DevFlags.autoSendText
+                    submit()
+                }
+            }
+            #endif
         }
         .onChange(of: restoredPrompt) { _, prompt in
             guard let prompt else { return }
@@ -2423,6 +2437,10 @@ private struct AgentComposer: View {
         attachments.removeAll { $0.id == id }
         AgentComposerDrafts.patch(pane.id, mac: mac) { $0.removeAll { $0.id == id } }
     }
+
+    #if DEBUG
+    @MainActor private static var autoSent = false
+    #endif
 
     private func submit() {
         // A path with a space in it is quoted, so it stays one path.

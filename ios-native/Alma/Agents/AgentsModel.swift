@@ -963,6 +963,15 @@ final class AgentChatModel {
                 if code != "read_failed" {
                     mustReplace = true
                     session = nil
+                    // The next session's first message shows on its own,
+                    // not under the last session's talk.
+                    if !items.isEmpty {
+                        replace(with: [])
+                        olderCount = 0
+                        start = 0
+                        end = 0
+                        generation += 1
+                    }
                 }
                 phase = .unavailable(code)
                 return

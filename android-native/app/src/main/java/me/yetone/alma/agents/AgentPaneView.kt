@@ -703,9 +703,11 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
         val top = navBarHeight()
         val insetDp = with(density) { insetHeight.toDp() }
         when {
-            phase is AgentChatModel.Phase.Loading && model.items.isEmpty() ->
+            phase is AgentChatModel.Phase.Loading && model.items.isEmpty() && model.sending.isEmpty() ->
                 Box(Modifier.fillMaxSize().padding(top = top, bottom = insetDp), contentAlignment = Alignment.Center) { Spinner() }
-            phase is AgentChatModel.Phase.Unavailable ->
+            // A new chat's first message shows the moment it's sent, before
+            // the agent has written a transcript.
+            phase is AgentChatModel.Phase.Unavailable && model.sending.isEmpty() ->
                 Box(Modifier.fillMaxSize().padding(top = top, bottom = insetDp), contentAlignment = Alignment.Center) {
                     ContentUnavailable(
                         "No conversation yet",
@@ -727,7 +729,7 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
                         },
                     )
                 }
-            phase is AgentChatModel.Phase.Failed && model.items.isEmpty() ->
+            phase is AgentChatModel.Phase.Failed && model.items.isEmpty() && model.sending.isEmpty() ->
                 Box(Modifier.fillMaxSize().padding(top = top, bottom = insetDp), contentAlignment = Alignment.Center) {
                     ContentUnavailable("Couldn't load the chat", "wifi.exclamationmark", phase.message)
                 }

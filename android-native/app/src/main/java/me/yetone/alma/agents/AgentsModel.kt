@@ -978,6 +978,15 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 if (code != "read_failed") {
                     mustReplace = true
                     session = null
+                    // The next session's first message shows on its own,
+                    // not under the last session's talk.
+                    if (items.isNotEmpty()) {
+                        replace(emptyList())
+                        olderCount = 0
+                        start = 0L
+                        end = 0L
+                        generation += 1
+                    }
                 }
                 phase = Phase.Unavailable(code)
                 return
