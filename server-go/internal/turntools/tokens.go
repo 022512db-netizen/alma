@@ -17,6 +17,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 //go:embed builtin_tool_tokens.json
@@ -105,4 +106,88 @@ func defJSON(d *Def) ([]byte, error) {
 		c.Description = nil
 	}
 	return json.Marshal(&c)
+}
+
+// RunScriptWire is run_script's prepare-wire entry as Node records it
+// (G7 (d) step 1, turn-tool-tokens.golden.test.ts runScriptWire): its input
+// schema, the description for a sample sibling list, and the sandbox's
+// preamble (ptcPrepare).
+type RunScriptWire struct {
+	InputSchema json.RawMessage `json:"inputSchema"`
+	Siblings    []string        `json:"siblings"`
+	Description string          `json:"description"`
+	Preamble    string          `json:"preamble"`
+}
+
+// PTCPreamble is ptcPrepare's preamble as recorded ("" when not).
+func PTCPreamble() string {
+	if runScriptWire == nil {
+		return ""
+	}
+	return runScriptWire.Preamble
+}
+
+var runScriptWire = mustLoadRunScriptWire(builtinTokensJSON)
+
+func mustLoadRunScriptWire(b []byte) *RunScriptWire {
+	var raw struct {
+		Wire *RunScriptWire `json:"runScriptWire"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		panic(fmt.Errorf("turntools: builtin_tool_tokens.json: %w", err))
+	}
+	return raw.Wire
+}
+
+// runScriptDenylist is ptcExecutorTool.ts PTC_TOOL_DENYLIST.
+var runScriptDenylist = map[string]bool{"run_script": true, "ToolSearch": true, "widgetReadme": true, "widgetRenderer": true,
+	"pieChart": true, "barChart": true, "Task": true, "AttemptCompletion": true}
+
+const runScriptCallable = "\nCallable tools: "
+
+// RunScriptDef is run_script's wire entry over the tools it closes over
+// (createPtcExecutorTool's siblingTools, in their order): the recorded
+// schema, and buildDescription's text — the recorded one with its
+// "Callable tools:" line built for these siblings. False when nothing is
+// recorded or the record is not of that shape.
+func RunScriptDef(siblings []string) (*Def, bool) {
+	w := runScriptWire
+	if w == nil || len(w.InputSchema) == 0 {
+		return nil, false
+	}
+	var compact bytes.Buffer
+	if json.Compact(&compact, w.InputSchema) != nil || Digest(compact.Bytes()) != runScriptFrame.Digest {
+		return nil, false
+	}
+	desc, ok := runScriptDescription(w.Description, siblings)
+	if !ok {
+		return nil, false
+	}
+	return &Def{Name: "run_script", Type: "function", Description: &desc, InputSchema: append(json.RawMessage(nil), compact.Bytes()...)}, true
+}
+
+// runScriptDescription is buildDescription(siblings), its fixed text taken
+// from recorded (whose callable line follows the sample siblings).
+func runScriptDescription(recorded string, siblings []string) (string, bool) {
+	head, rest, ok := strings.Cut(recorded, runScriptCallable)
+	if !ok {
+		return "", false
+	}
+	_, tail, ok := strings.Cut(rest, "\n")
+	if !ok {
+		return "", false
+	}
+	names := make([]string, 0, len(siblings))
+	for _, n := range siblings {
+		if !runScriptDenylist[n] {
+			names = append(names, n)
+		}
+	}
+	preview := names
+	more := ""
+	if len(names) > 60 {
+		preview = names[:60]
+		more = fmt.Sprintf(", …(+%d more — use await listTools())", len(names)-60)
+	}
+	return head + runScriptCallable + strings.Join(preview, ", ") + more + "\n" + tail, true
 }

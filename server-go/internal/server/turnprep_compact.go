@@ -186,6 +186,37 @@ func (s *Server) turnInsertOptions(threadID, retryOf string) (*jsonx.Object, str
 // type (opencode-go's model format, kimi-coding-plan's anthropic) and
 // mergedModelCapabilities' maxOutputTokens.
 func (s *Server) turnMaxOutInputs(ctx context.Context, db *sql.DB, providerID, modelID string) (*jsonx.Object, string) {
+	m, why := s.turnMergedCaps(ctx, db, providerID, modelID)
+	if why != "" {
+		return nil, why
+	}
+	var caps *float64
+	if m.caps != nil {
+		switch v := m.caps.Val("maxOutputTokens").(type) {
+		case nil:
+		case float64:
+			caps = &v
+		default:
+			return nil, "a maxOutputTokens that is not a number"
+		}
+	}
+	return turnprep.MaxOutRequest(modelID, m.pt, m.effective, m.overrideSet, caps), ""
+}
+
+// mergedCaps is prepareTurnRequest's mergedModelCapabilities for a
+// database provider, with the types it was read under.
+type mergedCaps struct {
+	caps          *jsonx.Object
+	pt, effective string // the row's type; effectiveProviderType
+	overrideSet   bool   // the user's overrides set maxOutputTokens
+}
+
+// turnMergedCaps is getModelCapabilitiesWithOverrides(modelId,
+// effectiveProviderType || provider.type, {userCapabilities:
+// capabilityOverrides, autoCapabilities: the stored capabilities}) for a
+// database provider (opencode-go's model format, kimi-coding-plan's
+// anthropic), or why not.
+func (s *Server) turnMergedCaps(ctx context.Context, db *sql.DB, providerID, modelID string) (*mergedCaps, string) {
 	switch {
 	case modelID == "":
 		return nil, "no modelId"
@@ -244,15 +275,31 @@ func (s *Server) turnMaxOutInputs(ctx context.Context, db *sql.DB, providerID, m
 	if err != nil || len(res) != 1 {
 		return nil, "capabilities: " + errString(err)
 	}
-	var caps *float64
-	if c, ok := jsonx.AsObject(res[0]); ok {
-		switch v := c.Val("maxOutputTokens").(type) {
-		case nil:
-		case float64:
-			caps = &v
-		default:
-			return nil, "a maxOutputTokens that is not a number"
-		}
+	m := &mergedCaps{pt: pt, effective: effective, overrideSet: overrideSet}
+	m.caps, _ = jsonx.AsObject(res[0])
+	return m, ""
+}
+
+// turnVisionInputs (G7 (d) step 1) is prepareTurnRequest's turnVisionInput
+// before imageRejectingModels: mergedModelCapabilities.vision (nil:
+// undefined), or why Go cannot read it.
+func (s *Server) turnVisionInputs(ctx context.Context, db *sql.DB, providerID, modelID string) (*bool, string) {
+	m, why := s.turnMergedCaps(ctx, db, providerID, modelID)
+	if why != "" {
+		return nil, why
 	}
-	return turnprep.MaxOutRequest(modelID, pt, effective, overrideSet, caps), ""
+	if m.caps == nil {
+		return nil, ""
+	}
+	switch v := m.caps.Val("vision").(type) {
+	case nil:
+		if m.caps.Has("vision") {
+			return nil, "a vision capability of null"
+		}
+		return nil, ""
+	case bool:
+		return &v, ""
+	default:
+		return nil, "a vision capability that is not a boolean"
+	}
 }

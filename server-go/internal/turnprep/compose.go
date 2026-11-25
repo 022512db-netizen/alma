@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -93,6 +94,8 @@ func Compose(q *Request) *Composed {
 	composeSelections(q, c)
 	composeStream(q, c)
 	composeCompaction(q, c)
+	composeVision(q, c)
+	composeSummary(q, c)
 	composeHead(q, c)
 	composeGated2(q, c)
 	composeTools(q, c)
@@ -194,10 +197,36 @@ func composeModelWire(q *Request, c *Composed) {
 
 func composeSelections(q *Request, c *Composed) {
 	p := c.P
-	if q.KeysWhy != "" || q.Keys == nil {
+	// Tools picked by hand: gateChosenTools after the keys (turn-tool-set.ts)
+	// narrows the active list and the effective keys to its catalog.
+	chosenWhy := ""
+	var gated, gatedActive []string
+	if g := q.Chosen; g != nil {
+		switch {
+		case q.Provider == nil:
+			chosenWhy = orWhy(q.ProviderWhy, "no provider (an ACP turn skips gateChosenTools)")
+		case q.Provider.Val("type") == "acp":
+			chosenWhy = "an ACP turn's tool keys are Node's"
+		case q.Artifacts == nil:
+			chosenWhy = "no thread row (gateChosenTools' artifacts)"
+		case q.ActiveTools != nil:
+			gated, gatedActive = turntools.GateChosenTools(g.Catalog, q.ActiveTools, g.ToolKeys, g.SkillRequired, *q.Artifacts)
+		}
+	}
+	switch {
+	case q.KeysWhy != "" || q.Keys == nil:
 		c.not(orWhy(q.KeysWhy, "no turn_tools"), "effectiveToolKeys")
-	} else {
-		p.EffectiveToolKeys = append([]string{}, q.Keys...)
+	case q.ActiveToolsWhy != "":
+		c.not(q.ActiveToolsWhy, "effectiveToolKeys")
+	case chosenWhy != "":
+		c.not(chosenWhy, "effectiveToolKeys")
+	default:
+		p.EffectiveToolKeys = []string{}
+		for _, k := range q.Keys {
+			if gated == nil || slices.Contains(gated, k) { // no initialActiveTools: no gate
+				p.EffectiveToolKeys = append(p.EffectiveToolKeys, k)
+			}
+		}
 		c.own("effectiveToolKeys")
 	}
 	switch {
@@ -205,6 +234,8 @@ func composeSelections(q *Request, c *Composed) {
 		c.not(orWhy(q.KeysWhy, "no turn_tools"), "initialActiveTools")
 	case q.ActiveToolsWhy != "":
 		c.not(q.ActiveToolsWhy, "initialActiveTools")
+	case chosenWhy != "":
+		c.not(chosenWhy, "initialActiveTools")
 	case q.ActiveTools == nil:
 		c.not("the PM-011 guard is Node's", "initialActiveTools")
 	case q.Attempt == nil:
@@ -213,6 +244,9 @@ func composeSelections(q *Request, c *Composed) {
 		c.not("a Gemini text model's AttemptCompletion is Node's", "initialActiveTools")
 	default:
 		l := append([]string{}, q.ActiveTools...)
+		if q.Chosen != nil {
+			l = gatedActive
+		}
 		p.InitialActiveTools = &l
 		c.own("initialActiveTools")
 	}
@@ -259,6 +293,42 @@ func composeStream(q *Request, c *Composed) {
 		m := *q.MCPDirect
 		p.MCPDirect = &m
 		c.own("mcpDirect")
+	}
+}
+
+// composeVision is prepareTurnRequest's turnVisionInput: the model's
+// merged vision capability. Node's imageRejectingModels (a model that
+// refused images this session reads false) is filled by its image retry,
+// which Go does not run yet: Go's turns never record one.
+// composeSummary is hasSummaryModel (!!summaryAiModel) and
+// compactSummaryInGo (go-turn-bridge.ts: the summary model is the turn's own
+// database-provider model, and the turn is neither ACP nor a plugin's, which
+// a database summary provider that is not "acp" already rules out).
+func composeSummary(q *Request, c *Composed) {
+	switch {
+	case !q.SummaryRead:
+		c.not("no history section", "hasSummaryModel", "compactSummaryInGo")
+	case q.SummaryWhy != "":
+		c.not(q.SummaryWhy, "hasSummaryModel", "compactSummaryInGo")
+	default:
+		c.P.HasSummaryModel = q.SummaryHas
+		c.P.CompactSummaryInGo = q.SummaryHas && q.SummaryIsTurn
+		c.own("hasSummaryModel", "compactSummaryInGo")
+	}
+}
+
+func composeVision(q *Request, c *Composed) {
+	switch {
+	case !q.VisionRead:
+		c.not("no history section", "turnVisionInput")
+	case q.VisionWhy != "":
+		c.not(q.VisionWhy, "turnVisionInput")
+	default:
+		if q.Vision != nil {
+			v := *q.Vision
+			c.P.TurnVisionInput = &v
+		}
+		c.own("turnVisionInput")
 	}
 }
 
@@ -332,8 +402,9 @@ func composeGated2(q *Request, c *Composed) {
 }
 
 // composeTools is the tool list as Node's toolSchemas sends it for a turn
-// whose tools are all catalog built-ins (each by its catalog key), with the
-// native tags over Go's nativeTools config.
+// whose tools are all catalog built-ins (each by its catalog key) and
+// run_script (its recorded wire entry), with the native tags over Go's
+// nativeTools config.
 func composeTools(q *Request, c *Composed) {
 	p := c.P
 	switch {
@@ -346,10 +417,20 @@ func composeTools(q *Request, c *Composed) {
 	}
 	hashline := q.Native != nil && q.Native.Hashline
 	tools := make([]nodebridge.TurnTool, 0, len(q.Tools))
-	for _, n := range q.Tools {
+	for i, n := range q.Tools {
 		key := n
 		if n == "Edit" && hashline {
 			key = turntools.HashlineEditKey
+		}
+		if n == "run_script" {
+			// injectPtcExecutor's tool, over the tools before it (its siblings).
+			d, ok := turntools.RunScriptDef(q.Tools[:i])
+			if !ok {
+				c.not("run_script is not as recorded", "tools", "nativeTools")
+				return
+			}
+			tools = append(tools, nodebridge.TurnTool{Name: n, Type: d.Type, Description: *d.Description, InputSchema: d.InputSchema})
+			continue
 		}
 		if _, ok := turntools.Builtin(key); !ok {
 			c.not(n+" is not a catalog built-in", "tools", "nativeTools")

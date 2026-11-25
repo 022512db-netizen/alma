@@ -73,9 +73,15 @@ type Request struct {
 	ProvOptsWhy string
 	// ActiveTools is the keys answer's initialActiveTools (nil: unset),
 	// known when KeysWhy is "" (G7 (d) step 1). ActiveToolsWhy says why
-	// Go leaves the list to Node (tools picked by hand: gateChosenTools).
+	// Go leaves it and the keys to Node (tools picked by hand whose
+	// gateChosenTools inputs Go could not read).
 	ActiveTools    []string
 	ActiveToolsWhy string
+	// Chosen is gateChosenTools' inputs for tools picked by hand (nil:
+	// not picked); Artifacts is the thread row's enableArtifacts (nil: no
+	// row read).
+	Chosen    *ChosenGate
+	Artifacts *bool
 	// Compact is autoCompactSettings and contextWindow (compact.go, 4.2d).
 	Compact *Compact
 	// RetryOf is the turn's retryOfMessageId; Insert its insertOptions,
@@ -86,6 +92,17 @@ type Request struct {
 	// MaxOut is maxOutputTokensInGo (maxout.go, 4.2f).
 	MaxOut    *jsonx.Object
 	MaxOutWhy string
+	// Vision is mergedModelCapabilities.vision (nil: undefined), read with
+	// the history section (VisionRead) unless VisionWhy says why not.
+	Vision     *bool
+	VisionWhy  string
+	VisionRead bool
+	// SummaryHas is prepare's summaryAiModel resolved (hasSummaryModel) and
+	// SummaryIsTurn its summaryIsTurnModel (compactSummaryInGo), read with
+	// the history section (SummaryRead) unless SummaryWhy says why not.
+	SummaryHas, SummaryIsTurn bool
+	SummaryWhy                string
+	SummaryRead               bool
 	// G7 step 4.2g (contexts.go): the composed head (or HeadWhy), the
 	// prompt answer's fileMemoryContext, the memory answer's context, and
 	// the AttemptCompletion request (or AttemptWhy).
@@ -398,4 +415,11 @@ func checkProvider(q *Request, p *nodebridge.TurnPrepareResponse) Outcome {
 	}
 	p.ProviderOptionsInGo = json.RawMessage(jsonx.Marshal(req))
 	return o
+}
+
+// ChosenGate is what gateChosenTools reads (turn-tool-set.ts): the catalog
+// Node's turn holds (Go's names less ToolSearch and a gated Skill), the
+// picked keys and the turn's skills' tools.
+type ChosenGate struct {
+	Catalog, ToolKeys, SkillRequired []string
 }

@@ -2,6 +2,7 @@ package turnprep
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -158,10 +159,38 @@ func TestG7dComposeFlags(t *testing.T) {
 	if c := Compose(q); !c.Owned["initialActiveTools"] || c.P.InitialActiveTools == nil || (*c.P.InitialActiveTools)[0] != "Bash" {
 		t.Fatalf("initialActiveTools: %q", c.Not["initialActiveTools"])
 	}
-	// A hand-picked list is cut by gateChosenTools after the keys: Node's.
+	// A hand-picked list is cut by gateChosenTools after the keys.
+	q.Keys, q.ActiveTools = []string{"Bash", "WebFetch"}, []string{"Bash", "WebFetch", "ToolSearch"}
+	q.Chosen = &ChosenGate{Catalog: []string{"Bash", "BashOutput", "WebFetch", "Read"}, ToolKeys: []string{"Bash"}, SkillRequired: []string{}}
+	if c := Compose(q); c.Owned["initialActiveTools"] || c.Not["initialActiveTools"] == "" {
+		t.Fatalf("chosen, no provider: owned %v", c.Owned["initialActiveTools"])
+	}
+	q.Provider = jsonx.NewObject()
+	q.Provider.Set("type", "openai")
+	if c := Compose(q); c.Owned["initialActiveTools"] || !strings.Contains(c.Not["initialActiveTools"], "artifacts") {
+		t.Fatalf("chosen, no row: not %q", c.Not["initialActiveTools"])
+	}
+	art := true
+	q.Artifacts = &art
+	c = Compose(q)
+	if !c.Owned["initialActiveTools"] || !reflect.DeepEqual(*c.P.InitialActiveTools, []string{"Bash", "Read", "BashOutput"}) {
+		t.Fatalf("chosen: %v (%q)", c.P.InitialActiveTools, c.Not["initialActiveTools"])
+	}
+	if !c.Owned["effectiveToolKeys"] || !reflect.DeepEqual(c.P.EffectiveToolKeys, []string{"Bash"}) {
+		t.Fatalf("chosen keys: %v (%q)", c.P.EffectiveToolKeys, c.Not["effectiveToolKeys"])
+	}
+	q.Provider.Set("type", "acp")
+	if c := Compose(q); c.Owned["initialActiveTools"] || c.Owned["effectiveToolKeys"] {
+		t.Fatalf("acp: owned")
+	}
+	// Inputs Go could not read leave both to Node.
+	q.Provider.Set("type", "openai")
 	q.ActiveToolsWhy = "picked"
 	if c := Compose(q); c.Owned["initialActiveTools"] || c.Not["initialActiveTools"] != "picked" {
 		t.Fatalf("picked: owned %v, not %q", c.Owned["initialActiveTools"], c.Not["initialActiveTools"])
+	}
+	if c := Compose(q); c.Owned["effectiveToolKeys"] {
+		t.Fatalf("picked: keys owned")
 	}
 }
 
@@ -205,5 +234,58 @@ func TestG7dComposeProviderOptions(t *testing.T) {
 	env["ALMA_GO_TURN_PROVIDER_OPTIONS_IN_RUNNER"] = ""
 	if c := run(); c.Owned["providerOptionsInGo"] {
 		t.Fatal("the gate is off")
+	}
+}
+
+// TestComposeVision: turnVisionInput is the capability read with the
+// history, absent when undefined, and Node's while Go could not read it.
+func TestComposeVision(t *testing.T) {
+	c := &Composed{P: &nodebridge.TurnPrepareResponse{}, Owned: map[string]bool{}, Not: map[string]string{}}
+	composeVision(&Request{}, c)
+	if c.Owned["turnVisionInput"] || c.Not["turnVisionInput"] != "no history section" {
+		t.Fatalf("unread: %+v", c)
+	}
+	c = &Composed{P: &nodebridge.TurnPrepareResponse{}, Owned: map[string]bool{}, Not: map[string]string{}}
+	composeVision(&Request{VisionRead: true, VisionWhy: "no provider row (a plugin or built-in provider)"}, c)
+	if c.Owned["turnVisionInput"] {
+		t.Fatal("a why owned the key")
+	}
+	f := false
+	c = &Composed{P: &nodebridge.TurnPrepareResponse{}, Owned: map[string]bool{}, Not: map[string]string{}}
+	composeVision(&Request{VisionRead: true, Vision: &f}, c)
+	if !c.Owned["turnVisionInput"] || c.P.TurnVisionInput == nil || *c.P.TurnVisionInput {
+		t.Fatalf("false: %+v", c.P.TurnVisionInput)
+	}
+	c = &Composed{P: &nodebridge.TurnPrepareResponse{}, Owned: map[string]bool{}, Not: map[string]string{}}
+	composeVision(&Request{VisionRead: true}, c)
+	if !c.Owned["turnVisionInput"] || c.P.TurnVisionInput != nil {
+		t.Fatalf("undefined: %+v", c.P.TurnVisionInput)
+	}
+}
+
+func TestComposeSummary(t *testing.T) {
+	for _, c := range []struct {
+		q         Request
+		owned     bool
+		has, inGo bool
+		why       string
+	}{
+		{Request{}, false, false, false, "no history section"},
+		{Request{SummaryRead: true, SummaryWhy: "plugin summary provider"}, false, false, false, "plugin summary provider"},
+		{Request{SummaryRead: true}, true, false, false, ""},
+		{Request{SummaryRead: true, SummaryHas: true}, true, true, false, ""},
+		{Request{SummaryRead: true, SummaryHas: true, SummaryIsTurn: true}, true, true, true, ""},
+		{Request{SummaryRead: true, SummaryIsTurn: true}, true, false, false, ""},
+	} {
+		got := &Composed{P: &nodebridge.TurnPrepareResponse{}, Owned: map[string]bool{}, Not: map[string]string{}}
+		composeSummary(&c.q, got)
+		for _, k := range []string{"hasSummaryModel", "compactSummaryInGo"} {
+			if got.Owned[k] != c.owned || got.Not[k] != c.why {
+				t.Errorf("%+v %s: owned %v why %q", c.q, k, got.Owned[k], got.Not[k])
+			}
+		}
+		if got.P.HasSummaryModel != c.has || got.P.CompactSummaryInGo != c.inGo {
+			t.Errorf("%+v: has %v inGo %v", c.q, got.P.HasSummaryModel, got.P.CompactSummaryInGo)
+		}
 	}
 }

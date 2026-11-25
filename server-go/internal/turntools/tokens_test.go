@@ -3,6 +3,7 @@ package turntools
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -88,5 +89,32 @@ func TestRunScriptTokens(t *testing.T) {
 		if _, ok := RunScriptTokens([]byte(s)); ok {
 			t.Fatalf("%q priced as recorded", s)
 		}
+	}
+}
+
+// TestRunScriptDef: Go's buildDescription gives Node's text for the
+// recorded siblings (past the 60-name preview, with the denylist), and the
+// schema is the one priced.
+func TestRunScriptDef(t *testing.T) {
+	w := runScriptWire
+	if w == nil || len(w.Siblings) < 61 {
+		t.Fatalf("no runScriptWire sample: %+v", w)
+	}
+	d, ok := RunScriptDef(w.Siblings)
+	if !ok {
+		t.Fatal("RunScriptDef: not as recorded")
+	}
+	if *d.Description != w.Description {
+		t.Fatalf("description differs from Node's:\n%s\n---\n%s", *d.Description, w.Description)
+	}
+	if _, ok := RunScriptTokens(d.InputSchema); !ok || d.Type != "function" || d.Name != "run_script" {
+		t.Fatalf("def %+v not priced as recorded", d)
+	}
+	if !strings.HasPrefix(PTCPreamble(), "// ===== Alma PTC preamble (injected) =====\n") {
+		t.Fatalf("preamble: %q", PTCPreamble())
+	}
+	d, _ = RunScriptDef([]string{"Read", "Task", "Bash"})
+	if !strings.Contains(*d.Description, "\nCallable tools: Read, Bash\n") || strings.Contains(*d.Description, "more —") {
+		t.Fatalf("short list: %s", *d.Description)
 	}
 }

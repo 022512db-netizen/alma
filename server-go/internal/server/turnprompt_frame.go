@@ -299,6 +299,7 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 	native, nativeWhy := s.turnNativeInputs(ctx, db, threadID, str("modelId"), h)
 	compact := s.turnCompactInputs(ctx, db, str("providerId"), str("modelId"))             // G7 step 4.2d
 	maxOut, maxOutWhy := s.turnMaxOutInputs(ctx, db, str("providerId"), str("modelId"))    // G7 step 4.2f
+	vision, visionWhy := s.turnVisionInputs(ctx, db, str("providerId"), str("modelId"))    // G7 (d) step 1
 	attempt, attemptWhy := s.turnAttemptInputs(ctx, db, str("providerId"), str("modelId")) // G7 step 4.2g
 	var thread *jsonx.Object
 	if res != nil {
@@ -306,7 +307,8 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 	}
 	// G7 (d) step 1: the provider options request.
 	provOpts, provOptsWhy := s.turnProviderOptsInputs(ctx, db, threadID, str("providerId"), str("modelId"), h, thread, provider, providerWhy, compact)
-	presend, presendWhy := s.turnPresendInputs(ctx, db, threadID, str("model"), thread, compact)         // G7 step 4.2h
+	presend, presendWhy := s.turnPresendInputs(ctx, db, threadID, str("model"), thread, compact) // G7 step 4.2h
+	sumHas, sumTurn, sumWhy := turnSummaryInputs(ctx, db, str("model"), str("providerId"), str("modelId"), compact)
 	modelWire := s.turnModelWireInputs(ctx, db, str("model"), h, thread)                                 // G7 4.3 step 3 parts 2-3
 	savedUser := s.turnSavedUser(threadID, h.Val("userMessage"), str("retryOfMessageId"), str("source")) // part 3
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
@@ -324,8 +326,14 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 		q.Compact = compact
 		q.RetryOf = str("retryOfMessageId")
 		q.MaxOut, q.MaxOutWhy = maxOut, maxOutWhy
+		q.Vision, q.VisionWhy, q.VisionRead = vision, visionWhy, true
+		q.SummaryHas, q.SummaryIsTurn, q.SummaryWhy, q.SummaryRead = sumHas, sumTurn, sumWhy, true
 		q.Attempt, q.AttemptWhy = attempt, attemptWhy
 		q.ProvOpts, q.ProvOptsWhy = provOpts, provOptsWhy
+		if thread != nil {
+			a := jsonx.Truthy(thread.Val("enableArtifacts")) // gateChosenTools' artifacts
+			q.Artifacts = &a
+		}
 		q.Presend, q.PresendWhy = presend, presendWhy
 		q.RetryKnown = true
 		q.Source = str("source")
@@ -514,6 +522,73 @@ func (s *Server) turnPresendInputs(ctx context.Context, db *sql.DB, threadID, mo
 	return in, ""
 }
 
+// summaryModelTypes are the provider types getAIModel builds a model for
+// without a throw or a side effect (acp spawns its agent; azure without a
+// base URL throws).
+var summaryModelTypes = map[string]bool{
+	"openai": true, "anthropic": true, "google": true, "aihubmix": true, "openrouter": true,
+	"deepseek": true, "moonshot": true, "volcengine": true, "copilot": true,
+	"claude-subscription": true, "azure": true, "zai-coding-plan": true, "kimi-coding-plan": true,
+	"opencode-go": true, "cloudflare-ai-gateway": true, "ollama": true, "custom": true,
+}
+
+// turnSummaryInputs (G7 (d) step 1) is prepare's summary model
+// (generateChatResponse's "Pre-initialize summary model"): whether
+// summaryAiModel resolves, and whether it is the turn's own model
+// (summaryIsTurnModel). A why where Node's answer is not Go's to know: a
+// plugin provider (its authentication and model are Node's), a type
+// getAIModel would throw on or spawn an agent for.
+func turnSummaryInputs(ctx context.Context, db *sql.DB, model, providerID, modelID string, compact *turnprep.Compact) (has, isTurn bool, why string) {
+	switch {
+	case compact == nil:
+		return false, false, "no compaction inputs"
+	case compact.SettingsWhy != "":
+		return false, false, compact.SettingsWhy
+	case !jsonx.Truthy(compact.Settings.Val("enabled")):
+		return false, false, ""
+	case compact.WindowWhy != "":
+		return false, false, compact.WindowWhy
+	case compact.Window == nil || !(*compact.Window > 0):
+		return false, false, ""
+	}
+	sm := model
+	switch v := compact.Settings.Val("summaryModel").(type) {
+	case string:
+		if v != "" {
+			sm = v
+		}
+	case nil:
+	default:
+		if jsonx.Truthy(v) {
+			return false, false, "a summary model that is not a string"
+		}
+	}
+	pid, mid, ok := embeddings.ParseModelString(sm)
+	if !ok {
+		return false, false, ""
+	}
+	if strings.HasPrefix(pid, "plugin:") {
+		return false, false, "plugin summary provider"
+	}
+	row, err := providers.ByID(ctx, db, pid)
+	if err != nil {
+		return false, false, "summary provider row: " + err.Error()
+	}
+	if row == nil || !jsonx.Truthy(row.Val("enabled")) {
+		return false, false, ""
+	}
+	pt, _ := row.Val("type").(string)
+	switch {
+	case pt == "acp":
+		return false, false, "an ACP summary provider"
+	case !summaryModelTypes[pt]:
+		return false, false, "summary provider type " + strconv.Quote(pt)
+	case pt == "azure" && !jsonx.Truthy(row.Val("baseURL")):
+		return false, false, "an azure summary provider without a base URL"
+	}
+	return true, pid == providerID && mid == modelID, ""
+}
+
 // presendSummaryInputs is goPresendSpec's summary block: the summary model
 // (autoCompactSettings.summaryModel || model) on its database provider.
 func presendSummaryInputs(ctx context.Context, db *sql.DB, model string, compact *turnprep.Compact) (*jsonx.Object, string) {
@@ -645,10 +720,10 @@ func (s *Server) turnToolsRequest(id string, in, out *jsonx.Object) {
 		q.Tools, q.ToolsWhy = names, why
 		q.Keys, q.Auto, q.KeysWhy = keys, auto, keysWhy // G7 step 4.2c
 		// G7 (d) step 1: a hand-picked list goes through gateChosenTools
-		// after the keys (turn-tool-set.ts), which Go does not run yet.
-		q.ActiveTools, q.ActiveToolsWhy = turnprep.ActiveToolsAnswer(out.Val("keys")), ""
+		// after the keys (turn-tool-set.ts); Compose runs it.
+		q.ActiveTools, q.ActiveToolsWhy, q.Chosen = turnprep.ActiveToolsAnswer(out.Val("keys")), "", nil
 		if keys, ok := in.Val("toolKeys").([]any); ok && !slices.Contains(keys, any("__auto__")) {
-			q.ActiveToolsWhy = "tools picked by hand (gateChosenTools) are Node's"
+			q.Chosen, q.ActiveToolsWhy = chosenGateInputs(in, res, keys)
 		}
 	})
 }
@@ -715,4 +790,45 @@ func (s *Server) turnSkillNames(ctx context.Context) func(id string) string {
 		}
 	}
 	return func(id string) string { return names[id] }
+}
+
+// chosenGateInputs (G7 (d) step 1) is what gateChosenTools reads for tools
+// picked by hand: Node's catalog is Go's names less ToolSearch
+// (turnCatalogForChosen) and a gated Skill (gateSkillTool), the keys
+// section's skillRequiredTools.
+func chosenGateInputs(in, res *jsonx.Object, keys []any) (*turnprep.ChosenGate, string) {
+	if res == nil {
+		return nil, "no catalog"
+	}
+	ks, _ := jsonx.AsObject(in.Val("keys"))
+	if ks == nil {
+		return nil, "no keys section"
+	}
+	g := &turnprep.ChosenGate{Catalog: []string{}, ToolKeys: []string{}, SkillRequired: []string{}}
+	all, _ := res.Val("tools").([]string)
+	for _, n := range all {
+		if n == "ToolSearch" || (n == "Skill" && in.Val("dropSkill") == true) {
+			continue
+		}
+		g.Catalog = append(g.Catalog, n)
+	}
+	for _, k := range keys {
+		s, ok := k.(string)
+		if !ok {
+			return nil, "a toolKeys entry is not a string"
+		}
+		g.ToolKeys = append(g.ToolKeys, s)
+	}
+	req, ok := ks.Val("skillRequiredTools").([]any)
+	if !ok {
+		return nil, "no skillRequiredTools"
+	}
+	for _, k := range req {
+		s, ok := k.(string)
+		if !ok {
+			return nil, "a skillRequiredTools entry is not a string"
+		}
+		g.SkillRequired = append(g.SkillRequired, s)
+	}
+	return g, ""
 }

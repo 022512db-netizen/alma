@@ -561,14 +561,12 @@ func (s *Service) ptcEnabled(ctx context.Context) (bool, error) {
 }
 
 // Always-on tools (electron/tools/activeToolSet.ts).
+// They live in turntools (with gateChosenTools), which turnprep reads too.
 var (
-	AlwaysActive         = []string{"ToolSearch", "AskUserQuestion", "widgetReadme", "widgetRenderer", "pieChart", "barChart"}
-	HeadlessAlwaysActive = []string{"ToolSearch"}
-	PTCActive            = []string{"run_script", "Task", "TaskOutput"}
-	companions           = []struct {
-		parent string
-		with   []string
-	}{{"Bash", []string{"BashOutput", "KillShell"}}, {"Task", []string{"TaskOutput"}}}
+	AlwaysActive         = turntools.AlwaysActive
+	HeadlessAlwaysActive = turntools.HeadlessAlwaysActive
+	PTCActive            = turntools.PTCActive
+	companions           = turntools.Companions
 )
 
 // BuildInitialActiveTools is buildInitialActiveTools.
@@ -592,10 +590,10 @@ func BuildInitialActiveTools(effective []string, available map[string]bool, ptc,
 		}
 	}
 	for _, c := range companions {
-		if !set.has[c.parent] {
+		if !set.has[c.Parent] {
 			continue
 		}
-		for _, k := range c.with {
+		for _, k := range c.With {
 			if available[k] {
 				set.add(k)
 			}
@@ -734,8 +732,8 @@ func (s *Service) filterBoundary(ctx context.Context, threadID string, names []s
 			toolAllow[t] = true
 		}
 		for _, c := range boundaryCompanions {
-			if toolAllow[c.parent] {
-				for _, k := range c.with {
+			if toolAllow[c.Parent] {
+				for _, k := range c.With {
 					toolAllow[k] = true
 				}
 			}

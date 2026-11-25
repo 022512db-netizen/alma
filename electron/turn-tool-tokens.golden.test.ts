@@ -30,7 +30,7 @@ import { builtInEditTools, builtInTools } from './tools/builtInTools';
 import { normalizeToolSchemas } from './turn-tools-schema';
 import { catalogDigest, HASHLINE_EDIT_KEY } from './turn-tools';
 import { toolSchemas, compactOverheadForWire } from './go-turn-bridge';
-import { createPtcExecutorTool } from './tools/ptcExecutorTool';
+import { createPtcExecutorTool, ptcPrepare } from './tools/ptcExecutorTool';
 import { countCjkChars } from './token-counter';
 
 const TABLE = path.join(__dirname, '..', 'server-go', 'internal', 'turntools', 'builtin_tool_tokens.json');
@@ -69,6 +69,31 @@ async function runScriptFrame(siblings: Record<string, unknown>): Promise<{ dige
     return { digest: catalogDigest(entry.inputSchema as Record<string, unknown>), units: units - desc.length, cjk: cjk - countCjkChars(desc) };
 }
 
+/**
+ * G7 (d) step 1: run_script's wire entry, so a Go-composed turn sends it
+ * without Node: the input schema as the prepare wire has it, and the
+ * description for a sibling list that crosses the 60-name preview and the
+ * denylist (Go builds it from the turn's catalog and must match), and
+ * the sandbox preamble.
+ */
+const RUN_SCRIPT_SIBLINGS = [
+    'run_script',
+    'Task',
+    'ToolSearch',
+    ...Array.from({ length: 62 }, (_, i) => `tool${i}`),
+    '读取文件',
+    'q"\\',
+];
+async function runScriptWire(): Promise<{ inputSchema: unknown; siblings: string[]; description: string; preamble: string }> {
+    const tool = createPtcExecutorTool(Object.fromEntries(RUN_SCRIPT_SIBLINGS.map(n => [n, {}]))) as any;
+    const [entry] = await toolSchemas({ run_script: tool });
+    expect(Object.keys(entry).sort()).toEqual(['description', 'inputSchema', 'name', 'type']);
+    expect(entry.type).toBe('function');
+    // The sandbox's preamble (ptcPrepare), which the turn's runScript block carries.
+    const { preamble } = ptcPrepare({ siblingTools: {}, apiBaseUrl: '', almaBin: '' });
+    return { inputSchema: entry.inputSchema, siblings: RUN_SCRIPT_SIBLINGS, description: entry.description as string, preamble };
+}
+
 describe('built-in tool token table', () => {
     it('prices run_script as a frame plus its description', async () => {
         const a = await runScriptFrame({});
@@ -76,7 +101,7 @@ describe('built-in tool token table', () => {
     });
 
     it('matches builtin_tool_tokens.json', async () => {
-        const got = JSON.stringify({ tools: await liveTable(), runScript: await runScriptFrame({}) }, null, 2) + '\n';
+        const got = JSON.stringify({ tools: await liveTable(), runScript: await runScriptFrame({}), runScriptWire: await runScriptWire() }, null, 2) + '\n';
         if (process.env.TOOL_TOKENS_GOLDEN_UPDATE === '1') fs.writeFileSync(TABLE, got);
         expect(got).toBe(fs.readFileSync(TABLE, 'utf8'));
     });
