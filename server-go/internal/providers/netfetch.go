@@ -174,6 +174,13 @@ func normalizeNetwork(raw any, present bool) netSettings {
 // loadNetSettings is loadSettingsFromStore. Read per request: Node caches
 // it for 5s but drops the cache on every settings write, so a fresh read
 // is what a request right after a write sees there too.
+// ProxyPortInvalid is the proxy-port check of the completions and turn
+// providerBlocker: `proxy.enabled && proxy.host && !Number.isInteger(proxy.port)`.
+func ProxyPortInvalid(ctx context.Context, db *sql.DB) bool {
+	p := loadNetSettings(ctx, db).Proxy
+	return p.Enabled && p.Host != "" && p.Port == -1
+}
+
 func loadNetSettings(ctx context.Context, db *sql.DB) netSettings {
 	var raw string
 	err := db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw)

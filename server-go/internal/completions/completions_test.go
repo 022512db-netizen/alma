@@ -256,3 +256,32 @@ func TestConcurrent(t *testing.T) {
 		t.Fatalf("models built %d", built.Load())
 	}
 }
+
+// G23: an idle answer skips Node's prepare; ok=false asks it.
+func TestIdlePrepare(t *testing.T) {
+	b := &fakeBridge{answer: &nodebridge.CompletionsPrepareResponse{Kind: "node", Reason: "validation"}}
+	llm := mockllm.New()
+	t.Cleanup(llm.Close)
+	llm.SetDefault(mockllm.Reply{Text: "idle"})
+	idle := true
+	s := &Service{Bridge: b, Now: func() time.Time { return time.UnixMilli(1700000000123) },
+		IdlePrepare: func(_ context.Context, body []byte) (*nodebridge.CompletionsPrepareResponse, bool) {
+			if string(body) != reqBody {
+				t.Errorf("idle prepare got %s", body)
+			}
+			return goAnswer(false), idle
+		},
+		Model: func(pid, mid string, prov *nodebridge.TurnProvider, persist func(string, string) string) (provider.LanguageModel, error) {
+			return openaicompat.New(openaicompat.Settings{Name: "p", BaseURL: llm.URL + "/v1", APIKey: "k"}).ChatModel(mid), nil
+		}}
+	reg := router.New("")
+	Register(reg, s)
+	v := routetest.Obj(t, reg, "POST", "/api/chat/completions", reqBody, 200)
+	if got := string(mustMarshal(v)); !strings.Contains(got, `"content":"idle"`) || len(b.bodies) != 0 {
+		t.Fatalf("idle: %s, Node asked %d times", got, len(b.bodies))
+	}
+	idle = false
+	if _, err := routetest.Do(t, reg, "POST", "/api/chat/completions", reqBody); !errors.Is(err, httpx.ErrDefer) || len(b.bodies) != 1 {
+		t.Fatalf("not idle: err %v, Node asked %d times", err, len(b.bodies))
+	}
+}

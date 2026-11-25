@@ -715,7 +715,7 @@ func New(cfg Config) *Server {
 	cr.Fetch = providers.LLMFetch(providers.LLMFetchOptions{DB: s.DB, DataDir: s.cfg.DataDir,
 		Debug:              func(line string) { cth.SSEDebug([]string{line}) },
 		ResolveSystemProxy: s.Bridge.ResolveProxy})
-	completions.Register(r, &completions.Service{Bridge: s.Bridge, Model: cr.CompletionModel})
+	completions.Register(r, &completions.Service{Bridge: s.Bridge, Model: cr.CompletionModel, IdlePrepare: s.idleCompletionsPrepare}) // G23: g23_completions.go
 	threads.Register(r, s.Threads)
 	// Lifecycle endgame F6: refs effects ride the bridge socket while it is up.
 	if r.Enabled(threads.Group) {

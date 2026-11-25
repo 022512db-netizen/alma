@@ -50,6 +50,9 @@ type Service struct {
 	Now func() time.Time
 	// Internal is passed to the AI SDK calls (tests).
 	Internal ai.Internal
+	// IdlePrepare answers for Node's prepare while the lazy Node child is
+	// idle (G23); ok=false asks Node.
+	IdlePrepare func(ctx context.Context, body []byte) (prep *nodebridge.CompletionsPrepareResponse, ok bool)
 }
 
 // Register adds the route.
@@ -75,9 +78,17 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request, body []byte, ov
 	if _, ok := httpx.JSONBody(r, body, over); !ok {
 		return httpx.ErrDefer
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), bridgeTimeout)
-	prep, err := s.Bridge.CompletionsPrepare(ctx, json.RawMessage(body))
-	cancel()
+	var prep *nodebridge.CompletionsPrepareResponse
+	var err error
+	idle := false
+	if s.IdlePrepare != nil {
+		prep, idle = s.IdlePrepare(r.Context(), body)
+	}
+	if !idle {
+		ctx, cancel := context.WithTimeout(r.Context(), bridgeTimeout)
+		prep, err = s.Bridge.CompletionsPrepare(ctx, json.RawMessage(body))
+		cancel()
+	}
 	if err != nil || prep == nil || prep.Kind != "go" {
 		if err != nil {
 			log.Printf("[completions] prepare failed, Node serves the request: %v", err)
