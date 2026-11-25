@@ -73,3 +73,46 @@ func TestN3aCardHostRemoteChatWithoutRegistry(t *testing.T) {
 		t.Fatalf("n3aCardHost = %q, %v; want mbp, nil", host, st)
 	}
 }
+
+// A chat whose pane a live herdr no longer lists is closed, even when that
+// herdr lists no panes at all: `alma herdr close` shut the workspace the
+// turn had opened with its last chat, and the card still said "New herdr
+// chat" and opened an empty Agents side (Discord: Lifesign).
+func TestN3aChatGone(t *testing.T) {
+	pane := &herdr.Pane{ID: "w1:p1"}
+	cases := []struct {
+		name string
+		st   *herdr.State
+		pane *herdr.Pane
+		want bool
+	}{
+		{"no state yet", nil, nil, false},
+		{"listed", &herdr.State{Live: true, HerdrOnline: true, Snapshot: herdr.Snapshot{Panes: []herdr.Pane{*pane}}}, pane, false},
+		{"others listed", &herdr.State{Live: true, HerdrOnline: true, Snapshot: herdr.Snapshot{Panes: []herdr.Pane{{ID: "w2:p1"}}}}, nil, true},
+		{"herdr empty", &herdr.State{Live: true, HerdrOnline: true}, nil, true},
+		{"not live yet", &herdr.State{HerdrOnline: true}, nil, false},
+		{"herdr offline", &herdr.State{Live: true}, nil, false},
+	}
+	for _, tc := range cases {
+		if got := n3aChatGone(tc.st, tc.pane); got != tc.want {
+			t.Errorf("%s: n3aChatGone = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// An alert's click says the chat closed only on a herdr that is up and
+// doesn't list the pane; before the computer has answered it opens as ever.
+func TestHdsAlertGoneWaitsForHerdr(t *testing.T) {
+	a := &App{}
+	path := herdr.PaneRoute(herdr.LocalHostID, "w1:p1")
+	if a.hdsAlertGone(path) {
+		t.Fatal("no registry: gone")
+	}
+	a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
+	if a.hdsAlertGone(path) {
+		t.Fatal("herdr not answered yet: gone")
+	}
+	if a.hdsAlertGone("/agents") {
+		t.Fatal("no pane in the path: gone")
+	}
+}

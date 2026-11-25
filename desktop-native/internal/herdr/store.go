@@ -505,6 +505,12 @@ func (s *Store) apply(j map[string]any) {
 		}
 		s.update(func(st *State) {
 			st.Connected = true
+			if online && !st.HerdrOnline && len(st.Snapshot.Workspaces) == 0 && len(st.Snapshot.Panes) == 0 {
+				// Back from offline: the blank held is offline's, not this
+				// herdr's (its snapshot comes next). Live on it read every
+				// chat as closed and every pin as gone for that moment.
+				st.Live = false
+			}
 			st.HerdrOnline = online
 			st.OfflineReason = reason
 			st.Setup = setup

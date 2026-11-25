@@ -50,3 +50,35 @@ func TestInstallAndStartCore(t *testing.T) {
 		t.Fatalf("paths = %v", paths)
 	}
 }
+
+// herdr back from offline: the blank snapshot held is offline's until its
+// own comes, so nothing reads it as a herdr with no chats.
+func TestHerdrBackOnlineWaitsForSnapshot(t *testing.T) {
+	s := NewStore(BackendFor(LocalHostID, "http://127.0.0.1:1", ""))
+	s.apply(map[string]any{"type": "herdr", "online": true})
+	s.apply(map[string]any{"type": "snapshot", "snapshot": map[string]any{
+		"workspaces": []any{map[string]any{"workspace_id": "w1", "label": "alma"}},
+		"tabs":       []any{map[string]any{"tab_id": "w1:t1", "workspace_id": "w1"}},
+		"panes":      []any{map[string]any{"pane_id": "w1:p1", "workspace_id": "w1", "tab_id": "w1:t1"}},
+	}})
+	if st := s.State(); !st.Live || len(st.Snapshot.Panes) != 1 {
+		t.Fatalf("first snapshot: live %v, panes %d", st.Live, len(st.Snapshot.Panes))
+	}
+	s.apply(map[string]any{"type": "herdr", "online": false})
+	if st := s.State(); !st.Live || len(st.Snapshot.Panes) != 0 {
+		t.Fatalf("offline: live %v, panes %d", st.Live, len(st.Snapshot.Panes))
+	}
+	s.apply(map[string]any{"type": "herdr", "online": true})
+	if st := s.State(); st.Live {
+		t.Fatal("back online before its snapshot: the offline blank is live")
+	}
+	s.apply(map[string]any{"type": "snapshot", "snapshot": map[string]any{}})
+	if st := s.State(); !st.Live || !st.HerdrOnline {
+		t.Fatalf("its snapshot: live %v, online %v", st.Live, st.HerdrOnline)
+	}
+	// Online again while online (a setup change): the snapshot held stays live.
+	s.apply(map[string]any{"type": "herdr", "online": true})
+	if !s.State().Live {
+		t.Fatal("a repeated online message made the snapshot not live")
+	}
+}

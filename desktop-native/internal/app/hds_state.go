@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // hdsPrefs keeps the renderer's localStorage keys (alma.herdr.*) in the
@@ -198,7 +199,13 @@ func (a *App) hdsAlert(al herdr.Alert) {
 		if a.win != nil {
 			a.win.Focus()
 		}
-		a.update(func() { a.navigate(path) })
+		a.update(func() {
+			if a.hdsAlertGone(path) {
+				a.showToast(i18n.T("chat.herdrChat.closed", "herdr chat, closed"))
+				return
+			}
+			a.navigate(path)
+		})
 	}}
 	if al.StatusLabel != "" {
 		n.Status = &n1NtStatus{Label: al.StatusLabel, Tone: al.Tone}
@@ -207,6 +214,19 @@ func (a *App) hdsAlert(al herdr.Alert) {
 		return
 	}
 	a.qwNtNotify(n)
+}
+
+// hdsAlertGone: the agent an alert opens has closed since, as when Alma's
+// turn ran `alma herdr close` on the chat it had finished, along with the
+// workspace it opened; the click then landed on "Pane closed" beside "No
+// workspaces" (Discord: Lifesign). It says so instead, where the user is.
+func (a *App) hdsAlertGone(path string) bool {
+	host, pane, ok := herdr.AgentsRoute(path)
+	if !ok || a.hds.reg == nil {
+		return false
+	}
+	st := a.hds.reg.Store(host).State()
+	return n3aChatGone(&st, st.Snapshot.FindPane(pane))
 }
 
 // hdsBadge is app.setBadgeCount for herdr's agents that need you.

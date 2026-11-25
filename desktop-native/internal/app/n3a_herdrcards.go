@@ -209,17 +209,26 @@ func n3aHoldsChat(snap herdr.Snapshot, ch n3aHerdrChat) bool {
 	return false
 }
 
+// n3aChatGone: the computer's herdr is up and its live snapshot doesn't
+// list the chat's pane, so the card says the chat is closed and opens
+// nothing. A herdr with no panes at all counts too: `alma herdr close`
+// shuts the workspace it opened along with its last chat, and when that
+// was the only one the card stayed "New herdr chat" and opened an empty
+// Agents side (Discord: Lifesign).
+func n3aChatGone(st *herdr.State, pane *herdr.Pane) bool {
+	return st != nil && st.Live && st.HerdrOnline && pane == nil
+}
+
 func (a *App) n3aHerdrCard(c *ui.Context, p *theme.Palette, ch n3aHerdrChat, host string, st *herdr.State) {
 	var pane *herdr.Pane
-	gone := false
 	if st != nil {
 		for i := range st.Snapshot.Panes {
 			if st.Snapshot.Panes[i].ID == ch.paneID {
 				pane = &st.Snapshot.Panes[i]
 			}
 		}
-		gone = st.Live && st.HerdrOnline && len(st.Snapshot.Panes) > 0 && pane == nil
 	}
+	gone := n3aChatGone(st, pane)
 	status := herdr.AgentStatus("unknown")
 	agent := ch.agent
 	title := ""
