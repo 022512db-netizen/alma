@@ -33,7 +33,7 @@
  *                  {type:'windows', windows:[{id, pid, app, bundleId?, title, width, height, displayId,
  *                  focused?, icon?, thumb?, thumbWidth?, thumbHeight?}], error?}   // reply to {type:'windows'}
  *                  {type:'frame', data, width, height, seq}   // with ack=1 the viewer answers
- *                  {type:'frame_ack', seq} once it has drawn it; only the newest frames go out while
+ *                  {type:'frame_ack', frame: seq} once it has drawn it; only the newest frames go out while
  *                  older ones are on their way (screen-frame-flow.ts)
  *                  {type:'pulse', mode, seq, frames?, captureAgeMs?}   // every second: the Mac is alive;
  *                  seq: JPEG frames sent; frames: video frames sent (mode 'video'). A viewer whose
@@ -56,7 +56,7 @@
  *                  {type:'text', text} | {type:'key', key}
  *                  {type:'unlock', password} | {type:'lock'}
  *                  {type:'windows'}                   // the window picker's list (icons + snapshots)
- *                  {type:'frame_ack', seq}            // with ack=1: frame seq is drawn
+ *                  {type:'frame_ack', frame}          // with ack=1: frame `frame` (its seq) is drawn
  *                  {type:'viewer_stats', mode, fps, frames, freezes, worstFreezeMs, frozenMs?}   // every few
  *                  seconds: what the viewer drew; freezes counts stills of 2 s and more (GET /api/screen-live/diag)
  *                  {type:'rtc_start', relayOnly?, audio?, view?, quality?, codecs?} | {type:'rtc_answer', sdp} | {type:'rtc_ice', candidate} | {type:'rtc_stop'}
@@ -1025,7 +1025,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     const handleViewer = (msg: Record<string, unknown>) => {
         switch (msg.type) {
             case 'frame_ack': {
-                const freeze = flow.ack(num(msg.seq));
+                // `frame` (the phones); `seq` from the first builds that sent it.
+                const freeze = flow.ack(num(msg.frame ?? msg.seq));
                 if (freeze) {
                     console.warn(`[screen-live] picture froze ${freeze.gapMs}ms (${mode()})`);
                     noteDiag(`picture froze ${freeze.gapMs}ms (${mode()})`, diagId);

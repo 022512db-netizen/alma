@@ -10,7 +10,8 @@
  * taken, behind a backlog of older ones nobody would see (postmortem 351).
  *
  * A viewer that connects with `ack=1` (as /ws/chrome's) acks each frame it
- * has drawn ({type:'frame_ack', seq}):
+ * has drawn ({type:'frame_ack', frame: seq}; not `seq`, which an older
+ * computer would take for the numbering of the phone's input):
  *   - at most FLOW_MAX_IN_FLIGHT frames, FLOW_MAX_IN_FLIGHT_BYTES between
  *     them, are on their way: the pump skips a capture rather than queue it,
  *     so the next frame sent is always the newest;

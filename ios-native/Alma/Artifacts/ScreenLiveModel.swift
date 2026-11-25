@@ -1441,7 +1441,9 @@ final class ScreenLiveModel: Identifiable {
                 if displaySize == .zero { displaySize = image.size }
                 if let seq {
                     // Drawn: the computer may send the next one.
-                    sendOnSocket(["type": "frame_ack", "seq": .number(Double(seq))])
+                    // `frame`, not `seq`: an older computer reads any seq as the
+                    // numbering of the input and would drop moves behind it.
+                    sendOnSocket(["type": "frame_ack", "frame": .number(Double(seq))])
                     // Only the stills carry the picture while no video shows.
                     if !rtcActive { freeze.drew(seq: seq, now: Date()) }
                 }

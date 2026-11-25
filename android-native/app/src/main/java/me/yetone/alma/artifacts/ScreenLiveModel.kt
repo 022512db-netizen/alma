@@ -1001,7 +1001,9 @@ class ScreenLiveModel(private val app: AppModel) {
                 if (displaySize == Size.Zero) displaySize = Size(image.width.toFloat(), image.height.toFloat())
                 if (seq != null) {
                     // Drawn: the computer may send the next one.
-                    sendOnSocket(JsonValue.of("type" to "frame_ack", "seq" to seq))
+                    // `frame`, not `seq`: an older computer reads any seq as the
+                    // numbering of the input and would drop moves behind it.
+                    sendOnSocket(JsonValue.of("type" to "frame_ack", "frame" to seq))
                     // Only the stills carry the picture while no video shows.
                     if (!rtcActive) freeze.drew(seq, android.os.SystemClock.elapsedRealtime())
                 }
