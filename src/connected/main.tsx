@@ -10,6 +10,7 @@ import { pickHostFolder } from './hostFolderPicker';
 import { installConnectedApprovalBridge } from './approvalBridge';
 import { apiClient } from '@/services/apiClient';
 import { installConnectedQuestionBridge } from './questionBridge';
+import { installConnectionNotice } from './connectionNotice';
 
 async function boot() {
     const initialHash = window.location.hash;
@@ -25,6 +26,8 @@ async function boot() {
     installConnectedWindowBridges();
     setSessionE2EConfig(pairing.relayOrigin, pairing.code, directUrl);
     installE2EBridge();
+    // Never a blank window while the tunnel is down: say so, and offer a retry.
+    installConnectionNotice();
     installConnectedApprovalBridge(apiClient, E2E_SENTINEL_BASE);
     installConnectedQuestionBridge(apiClient, E2E_SENTINEL_BASE);
     installRendererFetchTimeoutGuard();
