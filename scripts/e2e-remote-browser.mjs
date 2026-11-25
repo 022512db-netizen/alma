@@ -14,7 +14,7 @@
 // Needs Playwright's Chromium (NODE_PATH with playwright). Exits non-zero
 // on the first thing that does not happen.
 
-import { mkdtempSync, cpSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
@@ -68,6 +68,10 @@ const { token } = await json('/api/chrome-relay/token');
 if (!token) fail('no relay token');
 const ext = mkdtempSync(path.join(tmpdir(), 'alma-relay-'));
 cpSync(path.resolve('electron/chrome-extension'), ext, { recursive: true });
+// Its default port is the app's own: on a machine already running an Alma
+// there, its auto-config would take the extension over to that one.
+const bg = path.join(ext, 'background.js');
+writeFileSync(bg, readFileSync(bg, 'utf8').replace('port: 23001,', `port: ${port},`));
 
 const profile = mkdtempSync(path.join(tmpdir(), 'alma-chrome-'));
 const ctx = await chromium.launchPersistentContext(profile, {
@@ -84,7 +88,13 @@ try {
         // settings); changing them there makes it reconnect.
         const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'));
         await sw.evaluate(([relayPort, authToken]) => chrome.storage.local.set({ relayPort, authToken }), [port, token]);
-        await waitFor('relay connected', async () => (await json('/api/chrome-relay/status')).connected);
+        // It may connect once on its defaults and again on these: wait until
+        // the connection holds.
+        let held = 0;
+        await waitFor('relay connected', async () => {
+            held = (await json('/api/chrome-relay/status')).connected ? held + 1 : 0;
+            return held >= 5;
+        });
         step('Chrome Relay connected');
         if (process.env.RB_HOLD_CMD) {
             // Not spawnSync: Playwright, in this process, answers Chrome for
@@ -104,9 +114,16 @@ try {
         step(`open-url opened Chrome tab ${tabId}`);
 
         const msgs = [];
-        const ws = new WebSocket(`${base.replace('http', 'ws')}/ws/chrome?tab=${tabId}`);
-        ws.on('message', d => msgs.push(JSON.parse(String(d))));
+        // As the phones connect: each frame is acknowledged on arrival, and
+        // the next is sent only then.
+        const ws = new WebSocket(`${base.replace('http', 'ws')}/ws/chrome?ack=1&tab=${tabId}`);
         const send = m => ws.send(JSON.stringify(m));
+        ws.on('message', d => {
+            const m = JSON.parse(String(d));
+            m.at = Date.now();
+            msgs.push(m);
+            if (m.type === 'frame' && m.seq > 0) send({ type: 'frame_ack', seq: m.seq });
+        });
         await new Promise((r, j) => (ws.once('open', r), ws.once('error', j)));
 
         const status = await waitFor('status bound', () => msgs.find(m => m.type === 'status'));
@@ -156,8 +173,12 @@ try {
         const before = await tabPage.evaluate(() => scrollY);
         const framesBefore = msgs.filter(m => m.type === 'frame').length;
         const burstAt = Date.now();
-        for (let i = 0; i < 60; i++) {
-            send({ type: 'scroll', x: 100, y: 300 + i, dx: 0, dy: 10 });
+        // Numbered, as the phones number them: the frames say which of them
+        // they show, so the phone can move the page ahead of them.
+        const sentAt = new Map();
+        for (let i = 1; i <= 60; i++) {
+            sentAt.set(i, Date.now());
+            send({ type: 'scroll', x: 100, y: 300 + i, dx: 0, dy: 10, id: i });
             await new Promise(r => setTimeout(r, 8));
         }
         await waitFor(
@@ -167,6 +188,41 @@ try {
         );
         await waitFor('a frame after the swipe', () => msgs.filter(m => m.type === 'frame').length > framesBefore, 3000);
         step(`a 60-move swipe scrolled 600px in ${Date.now() - burstAt}ms and a new frame followed`);
+
+        // The last frame shows all of it, at the page's own scroll offset;
+        // the tags only ever go forward; and each scroll is shown promptly.
+        const shown = await waitFor(
+            'a frame (or scrolled) showing the whole swipe',
+            () => msgs.find(m => (m.type === 'frame' && m.scrolled === 60) || (m.type === 'scrolled' && m.id === 60)),
+            3000
+        );
+        const y = await tabPage.evaluate(() => scrollY);
+        const lastFrame = [...msgs].reverse().find(m => m.type === 'frame' && typeof m.sy === 'number');
+        if (!lastFrame || Math.abs(lastFrame.sy - y) > 1) fail(`frame sy ${lastFrame?.sy} vs page scrollY ${y}`);
+        let prev = 0;
+        const lag = [];
+        for (const m of msgs) {
+            const id = m.type === 'frame' ? m.scrolled : m.type === 'scrolled' ? m.id : undefined;
+            if (typeof id !== 'number' || m.at < burstAt) continue;
+            if (id < prev) fail(`scrolled went back: ${prev} → ${id}`);
+            for (let k = prev + 1; k <= id; k++) lag.push(m.at - sentAt.get(k));
+            prev = id;
+        }
+        lag.sort((a, b) => a - b);
+        // How far the page scrolls, read again once the scrolls settle.
+        const maxY = await tabPage.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+        const extent = await waitFor(
+            `extent ${maxY}`,
+            () => {
+                const e = [...msgs].reverse().find(m => m.type === 'extent');
+                return e && Math.abs(e.maxY - maxY) <= 2 && e;
+            },
+            3000
+        );
+        step(
+            `frames name the scrolls they show (${shown.type} for #60, sy ${lastFrame.sy} = scrollY); ` +
+                `shown after p50 ${lag[lag.length >> 1]}ms, max ${lag[lag.length - 1]}ms; extent ${extent.maxY}`
+        );
 
         if (shot) {
             const last = [...msgs].reverse().find(m => m.type === 'frame');

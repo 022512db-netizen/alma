@@ -45,10 +45,29 @@ import org.webrtc.VideoTrack
 
 class BrowserLiveModel(private val app: AppModel) {
     /** The most recent frame, ready to draw. */
-    var frame: ImageBitmap? by mutableStateOf(null)
+    var frame: ImageBitmap?
+        get() = frameState
+        private set(v) {
+            frameState = v
+            if (hasFrame != (v != null)) hasFrame = v != null
+        }
+    private var frameState: ImageBitmap? by mutableStateOf(null)
+
+    /** Whether there is a frame: what views that only need to know read
+     *  (`frame` changes many times a second, and every reader recomposes). */
+    var hasFrame by mutableStateOf(false)
         private set
     /** CSS-pixel size of the page viewport the frame covers. */
     var frameSize: Size by mutableStateOf(Size.Zero)
+        private set
+
+    /** The page moved under the finger before the computer's frame shows it
+     *  (`offset`, read by the view's draw, never by composition). */
+    val pageScroll = BrowserPageScroll()
+
+    /** The frame's top and bottom row colours (ARGB): what shows where the
+     *  page has been moved past the frame's edge. */
+    var frameEdges: Pair<Int, Int>? = null
         private set
     var url: String by mutableStateOf("")
         private set
@@ -96,7 +115,8 @@ class BrowserLiveModel(private val app: AppModel) {
     private var holders = 0
     private var releaseTimer: Job? = null
     private var decoding = false
-    private var pendingFrame: Pair<ByteArray, Size>? = null
+    private class PendingFrame(val data: ByteArray, val size: Size, val scrolled: Int?, val sy: Float?)
+    private var pendingFrame: PendingFrame? = null
     private var scrollRemainder = Offset.Zero
 
     val host: String
@@ -146,6 +166,7 @@ class BrowserLiveModel(private val app: AppModel) {
         disconnect()
         connectedFor = path
         lastError = null
+        pageScroll.reset()
         socketLoop = app.scope.launch {
             // The Mac restarting (or the relay hiccupping) drops the socket;
             // while the tab is open, keep coming back so the page reappears
@@ -156,6 +177,7 @@ class BrowserLiveModel(private val app: AppModel) {
                     val s = backend.socket(path)
                     socket = s
                     connected = true
+                    pageScroll.reset()
                     lastError = null
                     attempt = 0
                     sendViewSize()
@@ -229,12 +251,20 @@ class BrowserLiveModel(private val app: AppModel) {
                 val b64 = json["data"]?.string ?: return
                 val data = try { Base64.decode(b64, Base64.DEFAULT) } catch (_: Throwable) { return }
                 val size = Size((json["width"]?.double ?: 0.0).toFloat(), (json["height"]?.double ?: 0.0).toFloat())
+                // Asked for (`ack=1`): the computer sends the next frame once
+                // this one is here, so frames never pile up in the relay.
+                if (connectedFor?.startsWith("/ws/chrome") == true) {
+                    val seq = json["seq"]?.double ?: 0.0
+                    if (seq > 0) sendOnSocket(JsonValue.of("type" to "frame_ack", "seq" to seq))
+                }
                 if (!bound) {
                     bound = true
                     requestRTC()
                 }
-                enqueue(data, size)
+                enqueue(PendingFrame(data, size, json["scrolled"]?.double?.toInt(), json["sy"]?.double?.toFloat()))
             }
+            "scrolled" -> json["id"]?.double?.let { pageScroll.scrolled(it.toInt()) }
+            "extent" -> json["maxY"]?.double?.let { pageScroll.extent(it.toFloat()) }
             "tabs" -> {
                 tabs = (json["tabs"]?.array ?: emptyList()).mapNotNull { BrowserTabInfo.from(it) }
                 val previousActive = activeTabId
@@ -250,7 +280,7 @@ class BrowserLiveModel(private val app: AppModel) {
             }
             "viewport" -> {
                 val size = Size((json["width"]?.double ?: 0.0).toFloat(), (json["height"]?.double ?: 0.0).toFloat())
-                if (size.width > 0 && size.height > 0) frameSize = size
+                if (size.width > 0 && size.height > 0 && size != frameSize) frameSize = size
             }
             "rtc_offer" -> {
                 val sdp = json["sdp"]?.string ?: return
@@ -323,8 +353,8 @@ class BrowserLiveModel(private val app: AppModel) {
         if (had) sendOnSocket(JsonValue.of("type" to "rtc_stop"))
     }
 
-    private fun enqueue(data: ByteArray, size: Size) {
-        pendingFrame = data to size
+    private fun enqueue(f: PendingFrame) {
+        pendingFrame = f
         if (decoding) return
         decoding = true
         app.scope.launch { drainFrames() }
@@ -332,14 +362,21 @@ class BrowserLiveModel(private val app: AppModel) {
 
     private suspend fun drainFrames() {
         while (true) {
-            val (data, size) = pendingFrame ?: break
+            val f = pendingFrame ?: break
             pendingFrame = null
-            val image = withContext(Dispatchers.Default) {
-                try { BitmapFactory.decodeByteArray(data, 0, data.size)?.also { it.prepareToDraw() } } catch (_: Throwable) { null }
+            val decoded = withContext(Dispatchers.Default) {
+                try {
+                    BitmapFactory.decodeByteArray(f.data, 0, f.data.size)?.let { it.prepareToDraw(); it to edgesOf(it) }
+                } catch (_: Throwable) { null }
             }
-            if (image != null) {
+            if (decoded != null) {
+                val (image, edges) = decoded
+                if (edges != null) frameEdges = edges
                 frame = image.asImageBitmap()
-                frameSize = if (size.width > 0 && size.height > 0) size else Size(image.width.toFloat(), image.height.toFloat())
+                val size = if (f.size.width > 0 && f.size.height > 0) f.size else Size(image.width.toFloat(), image.height.toFloat())
+                if (size != frameSize) frameSize = size
+                pageScroll.viewHeight = size.height
+                pageScroll.frameShown(f.scrolled, f.sy)
             }
         }
         decoding = false
@@ -393,7 +430,10 @@ class BrowserLiveModel(private val app: AppModel) {
         val dy = truncate(scrollRemainder.y)
         if (dx == 0f && dy == 0f) return
         scrollRemainder -= Offset(dx, dy)
-        send(JsonValue.of("type" to "scroll", "x" to Math.rint(at.x.toDouble()), "y" to Math.rint(at.y.toDouble()), "dx" to dx.toDouble(), "dy" to dy.toDouble()))
+        // Numbered, so the page can move here before the computer's frame
+        // shows it (the computer says which of them each frame shows).
+        val id = pageScroll.send(dy)
+        send(JsonValue.of("type" to "scroll", "x" to Math.rint(at.x.toDouble()), "y" to Math.rint(at.y.toDouble()), "dx" to dx.toDouble(), "dy" to dy.toDouble(), "id" to id.toDouble()))
     }
 
     fun type(text: String) {
@@ -467,4 +507,20 @@ data class BrowserTabInfo(
             )
         }
     }
+}
+
+/** The average colour of a bitmap's top and bottom rows (ARGB): the page's
+ *  background where it runs past the frame. Off the main thread. */
+private fun edgesOf(b: android.graphics.Bitmap): Pair<Int, Int>? {
+    if (b.width <= 0 || b.height <= 2) return null
+    fun row(y: Int): Int {
+        val n = minOf(b.width, 32)
+        var r = 0L; var g = 0L; var bl = 0L
+        for (i in 0 until n) {
+            val c = b.getPixel(i * b.width / n, y)
+            r += (c shr 16) and 0xff; g += (c shr 8) and 0xff; bl += c and 0xff
+        }
+        return (0xff shl 24) or ((r / n).toInt() shl 16) or ((g / n).toInt() shl 8) or (bl / n).toInt()
+    }
+    return row(1) to row(b.height - 2)
 }

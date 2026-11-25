@@ -96,7 +96,7 @@ describe('attachChromeLiveSocket', () => {
         relay.emit('Page.screencastFrame', { data: 'BBB', sessionId: 4, metadata: { deviceWidth: 1280, deviceHeight: 720 } }, 8);
         await flush();
         expect(ws.of('viewport')).toEqual([{ type: 'viewport', width: 1280, height: 720 }]);
-        expect(ws.of('frame')).toEqual([{ type: 'frame', data: 'AAA', width: 1280, height: 720, seq: 1 }]);
+        expect(ws.of('frame')).toEqual([{ type: 'frame', data: 'AAA', width: 1280, height: 720, seq: 1, scrolled: 0 }]);
         expect(relay.sent.filter(s => s.method === 'Page.screencastFrameAck')).toEqual([
             { tab: 7, method: 'Page.screencastFrameAck', params: { sessionId: 3 } },
         ]);
@@ -309,6 +309,49 @@ describe('attachChromeLiveSocket', () => {
         expect(wheels.length).toBeLessThanOrEqual(6);
         // The last one is at the finger's last place.
         expect(wheels.at(-1)?.params.y).toBe(79);
+    });
+
+    it('tells a viewer that numbers its scrolls which of them each frame shows', async () => {
+        const relay = fakeRelay();
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, 7, relay);
+        await flush();
+        const frame = (data: string, sy: number) =>
+            relay.emit(
+                'Page.screencastFrame',
+                { data, sessionId: 1, metadata: { deviceWidth: 390, deviceHeight: 700, scrollOffsetY: sy, pageScaleFactor: 1 } },
+                7
+            );
+        frame('F0', 0);
+        await vi.advanceTimersByTimeAsync(100);
+        ws.input({ type: 'scroll', x: 10, y: 10, dx: 0, dy: 30, id: 1 });
+        ws.input({ type: 'scroll', x: 10, y: 10, dx: 0, dy: 20, id: 2 });
+        await vi.advanceTimersByTimeAsync(5);
+        frame('F1', 50);
+        await vi.advanceTimersByTimeAsync(100);
+        const frames = ws.of('frame');
+        expect(frames.map(f => [f.data, f.scrolled, f.sy])).toEqual([
+            ['F0', 0, 0],
+            ['F1', 2, 50],
+        ]);
+        // At the page's end the wheel moves nothing and nothing paints: said without a frame.
+        ws.input({ type: 'scroll', x: 10, y: 10, dx: 0, dy: 40, id: 3 });
+        await vi.advanceTimersByTimeAsync(200);
+        expect(ws.of('scrolled').at(-1)?.id).toBe(3);
+        expect(ws.of('frame')).toHaveLength(2);
+    });
+
+    it('says how far the page scrolls', async () => {
+        const relay = fakeRelay();
+        const plain = relay.sendCDP;
+        relay.sendCDP = async (tab, method, params = {}) => {
+            if (method === 'Page.getLayoutMetrics') return { cssVisualViewport: { clientHeight: 700, scale: 1, pageY: 0 }, cssContentSize: { height: 3000 } };
+            return plain(tab, method, params);
+        };
+        const ws = new FakeSocket();
+        attachChromeLiveSocket(ws as never, 7, relay);
+        await flush();
+        expect(ws.of('extent').at(-1)?.maxY).toBe(2300);
     });
 
     it('keeps the order of a scroll and the tap after it', async () => {

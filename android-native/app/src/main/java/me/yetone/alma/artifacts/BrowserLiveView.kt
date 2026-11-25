@@ -48,6 +48,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -282,9 +285,28 @@ private fun BrowserContent(path: String, chrome: Boolean, live: BrowserLiveModel
                 "Enter an address above to open it in Alma's browser on your computer, or wait for Alma to browse.",
             )
         }
-        live.frame != null || live.videoTrack != null -> BrowserPage(live, zoom, onZoom)
+        live.hasFrame || live.videoTrack != null -> BrowserPage(live, zoom, onZoom)
         else -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) { Spinner() }
     }
+}
+
+/** The last JPEG, moved up by what the computer has not shown of the
+ *  finger's scroll yet; where it is moved past its edge, the page's own
+ *  top or bottom colour shows. */
+private fun DrawScope.drawFrame(live: BrowserLiveModel) {
+    val img = live.frame ?: return
+    val fs = live.frameSize
+    val k = if (fs.width > 0) size.width / fs.width else 1f
+    val dy = (live.pageScroll.offset * k).roundToInt()
+    live.frameEdges?.let { (top, bottom) ->
+        if (dy > 0) drawRect(Color(bottom)) else if (dy < 0) drawRect(Color(top))
+    }
+    drawImage(
+        img,
+        dstOffset = IntOffset(0, -dy),
+        dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+        filterQuality = FilterQuality.Low,
+    )
 }
 
 /** The page: the WebRTC video once it has drawn a frame, the last JPEG
@@ -295,9 +317,7 @@ private fun BrowserContent(path: String, chrome: Boolean, live: BrowserLiveModel
  *  and the box clips them. */
 @Composable
 private fun BrowserPage(live: BrowserLiveModel, zoom: PageZoom, onZoom: (PageZoom) -> Unit) {
-    val frame = live.frame
-    val aspect = if (live.frameSize.width > 0 && live.frameSize.height > 0) live.frameSize.width / live.frameSize.height
-    else frame?.let { it.width.toFloat() / maxOf(it.height, 1) } ?: (4f / 3f)
+    val aspect = if (live.frameSize.width > 0 && live.frameSize.height > 0) live.frameSize.width / live.frameSize.height else 4f / 3f
     BoxWithConstraints(
         Modifier.fillMaxWidth().aspectRatio(aspect).clipToBounds().background(Theme.Surface.background),
     ) {
@@ -315,8 +335,10 @@ private fun BrowserPage(live: BrowserLiveModel, zoom: PageZoom, onZoom: (PageZoo
         ) {
             // The layers a zoom scales: the JPEG and the video, both filling
             // the frame they are given (the frame already has the page's aspect).
-            if (frame != null && !live.rtcActive) {
-                Image(frame, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+            // Drawn, not composed: a new frame and the page moving under the
+            // finger (`pageScroll.offset`) only redraw this layer.
+            if (!live.rtcActive) {
+                Box(Modifier.fillMaxSize().drawBehind { drawFrame(live) })
             }
             live.videoTrack?.let { track ->
                 RTCVideoSurface(track, { live.videoReady = true }, Modifier.fillMaxSize().alpha(if (live.rtcActive) 1f else 0f))

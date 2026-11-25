@@ -21,10 +21,21 @@ import WebRTC
 final class BrowserLiveModel {
     private unowned let app: AppModel
 
-    /// The most recent frame, ready to draw.
+    /// The most recent frame, ready to draw. The Browser tab draws it
+    /// through `canvas` instead of reading it (it changes many times a
+    /// second); `hasFrame` is what views that only need to know watch.
     private(set) var frame: UIImage?
+    private(set) var hasFrame = false
     /// CSS-pixel size of the page viewport the frame covers.
     private(set) var frameSize: CGSize = .zero
+    /// The page moving under the finger ahead of the computer's frames
+    /// (the Remote Browser; see BrowserPageScroll).
+    @ObservationIgnored let pageScroll = BrowserPageScroll()
+    /// The Browser tab's picture of the page, set while it is on screen.
+    @ObservationIgnored weak var canvas: BrowserFrameCanvas? {
+        didSet { canvas?.show(frame, size: frameSize, edges: frameEdges) }
+    }
+    @ObservationIgnored private var frameEdges: (top: UIColor, bottom: UIColor)?
     private(set) var url: String = ""
     private(set) var title: String = ""
     private(set) var loading = false
@@ -61,10 +72,22 @@ final class BrowserLiveModel {
     @ObservationIgnored private var holders = 0
     @ObservationIgnored private var releaseTimer: Task<Void, Never>?
     @ObservationIgnored private var decoding = false
-    @ObservationIgnored private var pendingFrame: (Data, CGSize)?
+    @ObservationIgnored private var pendingFrame: PendingFrame?
+    private struct PendingFrame {
+        let data: Data
+        let size: CGSize
+        let scrolled: Int?
+        let sy: CGFloat?
+    }
     @ObservationIgnored private var scrollRemainder = CGVector(dx: 0, dy: 0)
 
-    init(app: AppModel) { self.app = app }
+    init(app: AppModel) {
+        self.app = app
+        pageScroll.onChange = { [weak self] in
+            guard let self else { return }
+            canvas?.move(to: pageScroll.offset)
+        }
+    }
 
     var host: String {
         guard let u = URL(string: url), let h = u.host else { return url }
@@ -111,6 +134,7 @@ final class BrowserLiveModel {
         disconnect()
         connectedFor = path
         lastError = nil
+        pageScroll.reset()
         socketLoop = Task { [weak self] in
             // The Mac restarting (or the relay hiccupping) drops the socket;
             // while the tab is open, keep coming back so the page reappears
@@ -121,6 +145,7 @@ final class BrowserLiveModel {
                 do {
                     let s = try await backend.socket(path: path)
                     socket = s
+                    pageScroll.reset()
                     connected = true
                     lastError = nil
                     attempt = 0
@@ -173,8 +198,7 @@ final class BrowserLiveModel {
                 ctx.cgContext.strokePath()
             }
         }
-        frame = image
-        frameSize = size
+        setFrame(image, size: size)
     }
     #else
     private func seedFakeFrame() {}
@@ -188,7 +212,7 @@ final class BrowserLiveModel {
             if let t = json["title"]?.string { title = t }
             loading = json["loading"]?.bool ?? false
             if let e = json["error"]?.string { lastError = e }
-            if !bound { frame = nil; frameSize = .zero }
+            if !bound { setFrame(nil, size: .zero) }
             if bound { requestRTC() }
             if bound, frame == nil, DevFlags.browserFakeFrame { seedFakeFrame() }
         case "page":
@@ -196,13 +220,19 @@ final class BrowserLiveModel {
             if let t = json["title"]?.string { title = t }
             loading = json["loading"]?.bool ?? false
         case "frame":
+            // Taken in: the next one can come (ack=1; an older computer ignores it).
+            if connectedFor?.hasPrefix("/ws/chrome") == true, let seq = json["seq"]?.double, seq > 0 { sendOnSocket(["type": "frame_ack", "seq": .number(seq)]) }
             guard let b64 = json["data"]?.string, let data = Data(base64Encoded: b64) else { return }
             let size = CGSize(width: json["width"]?.double ?? 0, height: json["height"]?.double ?? 0)
             if !bound {
                 bound = true
                 requestRTC()
             }
-            enqueue(data, size: size)
+            enqueue(PendingFrame(data: data, size: size, scrolled: json["scrolled"]?.double.map { Int($0) }, sy: json["sy"]?.double.map { CGFloat($0) }))
+        case "scrolled":
+            if let id = json["id"]?.double { pageScroll.scrolled(Int(id)) }
+        case "extent":
+            if let m = json["maxY"]?.double { pageScroll.extent(maxY: CGFloat(m)) }
         case "tabs":
             tabs = (json["tabs"]?.array ?? []).compactMap(BrowserTabInfo.init)
             let previousActive = activeTabId
@@ -216,7 +246,7 @@ final class BrowserLiveModel {
             }
         case "viewport":
             let size = CGSize(width: json["width"]?.double ?? 0, height: json["height"]?.double ?? 0)
-            if size.width > 0, size.height > 0 { frameSize = size }
+            if size.width > 0, size.height > 0, size != frameSize { frameSize = size }
         case "rtc_offer":
             guard let sdp = json["sdp"]?.string, let rtc else { return }
             rtc.accept(offer: sdp, iceServers: json["iceServers"], relayOnly: DevFlags.rtcRelayOnly)
@@ -296,26 +326,40 @@ final class BrowserLiveModel {
     }
 
 
-    private func enqueue(_ data: Data, size: CGSize) {
-        pendingFrame = (data, size)
+    private func enqueue(_ f: PendingFrame) {
+        // The newest replaces one waiting: it shows at least the scrolls that one did.
+        pendingFrame = f
         guard !decoding else { return }
         decoding = true
         Task { await drainFrames() }
     }
 
     private func drainFrames() async {
-        while let (data, size) = pendingFrame {
+        while let f = pendingFrame {
             pendingFrame = nil
-            let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            let data = f.data
+            let decoded = await Task.detached(priority: .userInitiated) { () -> (UIImage, (top: UIColor, bottom: UIColor)?)? in
                 guard let img = UIImage(data: data) else { return nil }
-                return img.preparingForDisplay() ?? img
+                let ready = img.preparingForDisplay() ?? img
+                return (ready, FrameEdges.of(ready))
             }.value
-            if let image {
-                frame = image
-                frameSize = size.width > 0 && size.height > 0 ? size : image.size
+            if let (image, edges) = decoded {
+                frameEdges = edges
+                setFrame(image, size: f.size.width > 0 && f.size.height > 0 ? f.size : image.size)
+                pageScroll.frameShown(scrolled: f.scrolled, sy: f.sy)
             }
         }
         decoding = false
+    }
+
+    /// The frame on screen: to the canvas directly, and to observers only
+    /// when what they watch changed.
+    private func setFrame(_ image: UIImage?, size: CGSize) {
+        frame = image
+        if hasFrame != (image != nil) { hasFrame = image != nil }
+        if frameSize != size { frameSize = size }
+        pageScroll.viewHeight = size.height
+        canvas?.show(image, size: size, edges: frameEdges)
     }
 
     // MARK: - Input (page coordinates in CSS pixels)
@@ -368,7 +412,10 @@ final class BrowserLiveModel {
         guard dx != 0 || dy != 0 else { return }
         scrollRemainder.dx -= dx
         scrollRemainder.dy -= dy
-        send(["type": "scroll", "x": .number(p.x.rounded()), "y": .number(p.y.rounded()), "dx": .number(dx), "dy": .number(dy)])
+        // Numbered, so the page can move here before the computer's frame
+        // shows it (the computer says which of them each frame shows).
+        let id = pageScroll.send(dy: dy)
+        send(["type": "scroll", "x": .number(p.x.rounded()), "y": .number(p.y.rounded()), "dx": .number(dx), "dy": .number(dy), "id": .number(Double(id))])
     }
 
     func type(_ text: String) {

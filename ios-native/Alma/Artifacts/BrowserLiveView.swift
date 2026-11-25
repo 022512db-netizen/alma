@@ -176,7 +176,7 @@ struct BrowserLiveView: View {
     // MARK: - Page
 
     @ViewBuilder private var content: some View {
-        if !live.connected, let err = live.lastError, live.frame == nil {
+        if !live.connected, let err = live.lastError, !live.hasFrame {
             ContentUnavailableView {
                 Label("Couldn't reach the computer", systemImage: "wifi.exclamationmark")
             } description: { Text(err) } actions: {
@@ -203,7 +203,7 @@ struct BrowserLiveView: View {
             } description: {
                 Text("Enter an address above to open it in Alma's browser on your computer, or wait for Alma to browse.")
             }
-        } else if live.frame != nil || live.videoTrack != nil {
+        } else if live.hasFrame || live.videoTrack != nil {
             ScrollView([.vertical], showsIndicators: false) {
                 page
             }
@@ -222,7 +222,7 @@ struct BrowserLiveView: View {
     @ViewBuilder private var page: some View {
         let aspect = live.frameSize.width > 0 && live.frameSize.height > 0
             ? live.frameSize.width / live.frameSize.height
-            : (live.frame.map { $0.size.width / max($0.size.height, 1) } ?? 4 / 3)
+            : 4 / 3
         Color.clear
             .aspectRatio(aspect, contentMode: .fit)
             .frame(maxWidth: .infinity)
@@ -253,12 +253,13 @@ struct BrowserLiveView: View {
     }
 
     /// The layers a zoom scales: the JPEG and the video, both filling the
-    /// frame they are given (the frame already has the page's aspect).
+    /// frame they are given (the frame already has the page's aspect). The
+    /// JPEG is drawn by the model straight into a layer, frame after frame,
+    /// and moved under the finger ahead of them (BrowserPageScroll).
     @ViewBuilder private var pageLayers: some View {
         ZStack {
-            if let frame = live.frame, !live.rtcActive {
-                Image(uiImage: frame)
-                    .resizable()
+            if live.hasFrame, !live.rtcActive {
+                BrowserFrameSurface(live: live)
             }
             if let track = live.videoTrack {
                 RTCVideoSurface(track: track) { live.videoReady = true }
@@ -312,6 +313,26 @@ struct BrowserLiveView: View {
         guard !text.isEmpty else { return }
         Haptics.impact(.light)
         live.type(text)
+    }
+}
+
+/// The JPEG frames, drawn and moved by the model without a SwiftUI pass each.
+private struct BrowserFrameSurface: UIViewRepresentable {
+    let live: BrowserLiveModel
+
+    func makeUIView(context: Context) -> BrowserFrameCanvas {
+        let v = BrowserFrameCanvas(frame: .zero)
+        live.canvas = v
+        v.move(to: live.pageScroll.offset)
+        return v
+    }
+
+    func updateUIView(_ v: BrowserFrameCanvas, context: Context) {
+        if live.canvas !== v { live.canvas = v }
+    }
+
+    static func dismantleUIView(_ v: BrowserFrameCanvas, coordinator: ()) {
+        // The model's canvas is weak; nothing to undo.
     }
 }
 

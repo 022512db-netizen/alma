@@ -15,13 +15,15 @@
  * CSS pixels of that viewport.
  *   mac -> viewer : {type:'status', bound, url?, title?, loading?, error?}
  *                   {type:'page', url, title, loading}
- *                   {type:'frame', data, width, height, seq}
+ *                   {type:'frame', data, width, height, seq, scrolled, sy?}
+ *                   {type:'scrolled', id}       // scrolls shown without a new frame
+ *                   {type:'extent', maxY}       // how far the page scrolls (DIP)
  *                   {type:'viewport', width, height}
  *                   {type:'tabs', tabs:[{id, url, title, loading, pinned, agent}], activeId}
  *                   {type:'error', message}
  *                   {type:'rtc', state:'unavailable'}   // JPEG only for now
  *                   {type:'audio', data, rate, channels, codec}  // with audio=1
- *   viewer -> mac : tap, double_tap, scroll, text, key, navigate, back,
+ *   viewer -> mac : tap, double_tap, scroll{x, y, dx, dy, id?}, text, key, navigate, back,
  *                   forward, reload, tab{action:view|close|new},
  *                   frame_ack{seq}, view_size{width, height, scale}
  *
@@ -40,6 +42,10 @@
  * them): the page shows seconds late, and the next tab opened waits behind
  * the last one's frames before its first message arrives.
  *
+ * Scrolling: a viewer that numbers its scrolls (`id`, rising) moves the
+ * page under the finger itself and lets the frames catch up; each frame
+ * says the last of those scrolls it shows (chrome-live-scroll.ts).
+ *
  * Sound: a viewer that connects with `audio=1` also gets what the tab plays
  * (chrome-live-audio.ts), in chunks of about 85ms, none while it is silent.
  *
@@ -51,6 +57,7 @@ import type { WebSocket } from 'ws';
 import { resolveTypedAddress } from './iab-live';
 import { keyInfo } from './tools/iabManager';
 import { AUDIO_CHANNELS, AUDIO_CODEC, AUDIO_RATE, subscribeAudio } from './chrome-live-audio';
+import { ScrollLedger } from './chrome-live-scroll';
 
 /** What this needs of chromeRelayManager (a fake in tests). */
 export interface ChromeRelay {
@@ -70,9 +77,20 @@ export interface ChromeFrame {
     data: string;
     width: number;
     height: number;
+    /** The page's scroll offset (CSS px) and page scale when the frame was painted, if known. */
+    sy?: number;
+    scale?: number;
 }
 
-const MIN_FRAME_INTERVAL_MS = 66;
+/** A frame for one viewer: the last of its scrolls the frame shows. */
+interface ViewerFrame extends ChromeFrame {
+    scrolled: number;
+}
+
+/** 25 a second at most: the phone moves the page under the finger itself,
+ *  the frames only have to catch up (and the ack window keeps a slow road
+ *  from filling up). */
+const MIN_FRAME_INTERVAL_MS = 40;
 const MAX_BUFFERED_BYTES = 1_500_000;
 /** How often the strip and the page's title are re-read from Chrome. */
 const POLL_MS = 1_500;
@@ -205,7 +223,13 @@ function subscribeCast(relay: ChromeRelay, tabId: number, onFrame: (f: ChromeFra
             if (from !== tabId || !p) return;
             relay.sendCDP(tabId, 'Page.screencastFrameAck', { sessionId: p.sessionId }).catch(() => {});
             const m = p.metadata || {};
-            const frame = { data: String(p.data || ''), width: Math.round(m.deviceWidth || 0), height: Math.round(m.deviceHeight || 0) };
+            const frame: ChromeFrame = {
+                data: String(p.data || ''),
+                width: Math.round(m.deviceWidth || 0),
+                height: Math.round(m.deviceHeight || 0),
+                sy: typeof m.scrollOffsetY === 'number' ? m.scrollOffsetY : undefined,
+                scale: typeof m.pageScaleFactor === 'number' ? m.pageScaleFactor : undefined,
+            };
             if (!frame.data || frame.width <= 0 || frame.height <= 0) return;
             c.last = frame;
             for (const s of c.subscribers) s(frame);
@@ -257,7 +281,9 @@ async function stillFrame(relay: ChromeRelay, tabId: number): Promise<ChromeFram
         const width = Math.round(vp?.clientWidth || 0);
         const height = Math.round(vp?.clientHeight || 0);
         if (!shot?.data || width <= 0 || height <= 0) return null;
-        return { data: shot.data, width, height };
+        const sy = typeof vp?.pageY === 'number' ? vp.pageY : undefined;
+        const scale = typeof vp?.scale === 'number' ? vp.scale : undefined;
+        return { data: shot.data, width, height, sy, scale };
     } catch {
         return null;
     }
@@ -270,7 +296,7 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
     let viewportW = 0;
     let viewportH = 0;
     let lastSentAt = 0;
-    let pending: ChromeFrame | null = null;
+    let pending: ViewerFrame | null = null;
     let flushTimer: NodeJS.Timeout | null = null;
     let unsubscribe: (() => void) | null = null;
     let unsubscribeAudio: (() => void) | null = null;
@@ -296,7 +322,7 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
         }
     };
 
-    const sendFrame = (frame: ChromeFrame) => {
+    const sendFrame = (frame: ViewerFrame) => {
         if (closed) return;
         if (frame.width !== viewportW || frame.height !== viewportH) {
             viewportW = frame.width;
@@ -327,7 +353,8 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
             unacked.push({ seq, bytes: frame.data.length });
             unackedBytes += frame.data.length;
         }
-        send({ type: 'frame', data: frame.data, width: frame.width, height: frame.height, seq });
+        const sy = frame.sy !== undefined && frame.scale ? Math.round(frame.sy * frame.scale * 100) / 100 : undefined;
+        send({ type: 'frame', data: frame.data, width: frame.width, height: frame.height, seq, scrolled: frame.scrolled, ...(sy !== undefined ? { sy } : {}) });
     };
     const onAck = (acked: number) => {
         let freed = false;
@@ -347,7 +374,7 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
         flushTimer = null;
         if (pending) sendFrame(pending);
     };
-    const onFrame = (frame: ChromeFrame) => {
+    const onFrame = (frame: ViewerFrame) => {
         const wait = MIN_FRAME_INTERVAL_MS - (Date.now() - lastSentAt);
         if (wait <= 0 && !flushTimer) {
             sendFrame(frame);
@@ -355,6 +382,60 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
         }
         pending = frame;
         if (!flushTimer) flushTimer = setTimeout(flush, Math.max(wait, 10));
+    };
+
+    // The viewer's scrolls, and which of them each frame shows (chrome-live-scroll.ts).
+    const scrolls = new ScrollLedger();
+    let taggedW = 0;
+    let taggedH = 0;
+    let idleTimer: NodeJS.Timeout | null = null;
+    const tag = (f: ChromeFrame): ViewerFrame => {
+        // A new page size: offsets before it are no measure of the ones after.
+        if (f.width !== taggedW || f.height !== taggedH) {
+            if (taggedW) scrolls.reset();
+            taggedW = f.width;
+            taggedH = f.height;
+        }
+        return { ...f, scrolled: scrolls.onFrame(f.sy, f.scale, Date.now()) };
+    };
+    /** Scrolls the page took without painting anything new (its end, an inner
+     *  scroller that has not painted yet) are shown as they are, frame or not. */
+    const watchIdle = () => {
+        if (idleTimer) return;
+        const at = scrolls.nextIdleAt();
+        if (at === null) return;
+        idleTimer = setTimeout(
+            () => {
+                idleTimer = null;
+                if (closed) return;
+                if (scrolls.idle(Date.now())) send({ type: 'scrolled', id: scrolls.applied });
+                watchIdle();
+            },
+            Math.max(at - Date.now(), 0) + 5
+        );
+    };
+    /** How far the page can scroll (DIP), for the viewer to stop at its ends. */
+    let extentY = -1;
+    const readExtent = async () => {
+        if (!unsubscribe) return;
+        const id = tabId;
+        const m = await relay.sendCDP(id, 'Page.getLayoutMetrics', {}).catch(() => null);
+        const vp = m?.cssVisualViewport;
+        const content = m?.cssContentSize;
+        if (closed || id !== tabId || !vp || !content) return;
+        const maxY = Math.max(0, Math.round((Number(content.height) - Number(vp.clientHeight)) * Number(vp.scale || 1)));
+        if (!Number.isFinite(maxY) || maxY === extentY) return;
+        extentY = maxY;
+        send({ type: 'extent', maxY });
+    };
+    let extentTimer: NodeJS.Timeout | null = null;
+    /** Read again once a scroll has settled: a page that loads more as it is scrolled grows. */
+    const readExtentSoon = () => {
+        if (extentTimer) clearTimeout(extentTimer);
+        extentTimer = setTimeout(() => {
+            extentTimer = null;
+            void readExtent();
+        }, 300);
     };
 
     // Small and late is no use: dropped, not queued, when the road is full.
@@ -438,6 +519,12 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
         tabId = id;
         viewportW = viewportH = 0;
         pending = null;
+        extentY = -1;
+        if (scrolls.applied || scrolls.nextIdleAt() !== null) {
+            scrolls.reset();
+            send({ type: 'scrolled', id: scrolls.applied });
+        }
+        taggedW = taggedH = 0;
         // The last tab's frames still on their way are acknowledged as they arrive; none are waited for.
         unacked.length = 0;
         unackedBytes = 0;
@@ -460,12 +547,13 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
             id,
             f => {
                 lastCastAt = Date.now();
-                onFrame(f);
+                onFrame(tag(f));
             },
             fail
         );
         if (opts.audio) unsubscribeAudio = subscribeAudio(relay, id, onAudio);
         send({ type: 'status', bound: true, ...page });
+        void readExtent();
     };
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -490,7 +578,7 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
             if (!alive && unsubscribe) {
                 unbind();
                 send({ type: 'status', bound: false, error: 'The tab was closed' });
-            }
+            } else void readExtent();
         });
     }, POLL_MS);
 
@@ -522,7 +610,7 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
                 .then(() => stillFrame(relay, id));
             void Promise.race([shot, new Promise<null>(r => setTimeout(() => r(null), INPUT_STALL_MS))])
                 .then(f => {
-                    if (f && !closed && tabId === id && lastCastAt < since) onFrame(f);
+                    if (f && !closed && tabId === id && lastCastAt < since) onFrame(tag(f));
                 })
                 .finally(() => {
                     repainting = false;
@@ -638,6 +726,8 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
     /** The scroll last queued, while it still waits its turn: the next
      *  scroll adds to it rather than queueing behind it. */
     let waitingScroll: Record<string, unknown> | null = null;
+    /** The ledger entry of each scroll a numbering viewer sent, by the message that carries it. */
+    const entryOf = new WeakMap<Record<string, unknown>, ReturnType<ScrollLedger['add']>>();
     /** Input the page has not answered in this long is let go of: the
      *  next tap or scroll must not wait for it forever. */
     const settled = (p: Promise<unknown>, input: boolean) =>
@@ -659,14 +749,19 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
             // scrolling seconds after the finger stopped (with taps
             // waiting behind them). The ones that arrive while one waits
             // are added to it: one wheel event for all of them.
+            const id = num(msg.id);
             if (waitingScroll) {
                 waitingScroll.dx = num(waitingScroll.dx) + num(msg.dx);
                 waitingScroll.dy = num(waitingScroll.dy) + num(msg.dy);
                 waitingScroll.x = msg.x;
                 waitingScroll.y = msg.y;
+                const e = entryOf.get(waitingScroll);
+                if (e && id > 0) scrolls.merge(e, id, num(msg.dy));
+                else if (id > 0) entryOf.set(waitingScroll, scrolls.add(id, num(msg.dy)));
                 return;
             }
             waitingScroll = { ...msg };
+            if (id > 0) entryOf.set(waitingScroll, scrolls.add(id, num(msg.dy)));
         } else {
             waitingScroll = null;
         }
@@ -677,7 +772,14 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
         queue = queue
             .then(() => {
                 if (own === waitingScroll) waitingScroll = null;
+                const entry = entryOf.get(own);
+                if (entry) scrolls.sent(entry);
                 return settled(handle(own), input).finally(() => {
+                    if (entry) {
+                        scrolls.done(entry, Date.now());
+                        watchIdle();
+                        readExtentSoon();
+                    }
                     if (input) repaintAfterInput();
                 });
             })
@@ -689,6 +791,8 @@ export function attachChromeLiveSocket(ws: WebSocket, firstTab: number, relay: C
         clearInterval(poll);
         if (flushTimer) clearTimeout(flushTimer);
         if (repaintTimer) clearTimeout(repaintTimer);
+        if (idleTimer) clearTimeout(idleTimer);
+        if (extentTimer) clearTimeout(extentTimer);
         relay.offCDPEvent('Page.frameNavigated', onNavigated);
         relay.offCDPEvent('Page.loadEventFired', onLoaded);
         relay.offCDPEvent('Page.navigatedWithinDocument', onLoaded);

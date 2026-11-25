@@ -469,7 +469,7 @@ private struct RemoteBrowserPage: View {
     var body: some View {
         Group {
             if let live {
-                BrowserLiveView(live: live, path: "/ws/chrome?tab=\(tab)", chrome: true)
+                BrowserLiveView(live: live, path: "/ws/chrome?ack=1&tab=\(tab)", chrome: true)
             } else {
                 Theme.Surface.grouped
             }
