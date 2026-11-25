@@ -3,8 +3,10 @@ package turns
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
@@ -17,7 +19,8 @@ import (
 // usage (that is ai-model.ts's, for utility calls), so neither does Go.
 
 // withSSE sanitizes event streams and reports transport activity: every
-// non-empty line is activity; a data line holding non-object JSON becomes a
+// non-empty line that is not a keepalive (isKeepaliveSSELine) is activity; a
+// data line holding non-object JSON becomes a
 // comment, and a chat.completion.chunk without choices gets "choices": [].
 //
 // debug (optional) is the SSE debug stream: while it is active, every
@@ -91,7 +94,10 @@ func (s *sseFix) lineBuffered() bool {
 func fixSSELine(line []byte, onActivity func()) []byte {
 	content := bytes.TrimRight(line, "\r\n")
 	ending := line[len(content):]
-	if len(bytes.TrimSpace(content)) > 0 && onActivity != nil {
+	// A gateway's keepalive is not data: Magpie sends one every few seconds
+	// while its upstream is quiet, so counting it kept a turn whose upstream
+	// had hung "thinking" until the user restarted Alma (network.ts 0140dcd95).
+	if len(bytes.TrimSpace(content)) > 0 && onActivity != nil && !isKeepaliveSSELine(content) {
 		onActivity()
 	}
 	if !bytes.HasPrefix(content, []byte("data:")) {
@@ -119,6 +125,39 @@ func fixSSELine(line []byte, onActivity func()) []byte {
 		return append(out, ending...)
 	}
 	return line
+}
+
+// keepaliveSSETypes are network.ts KEEPALIVE_SSE_TYPES: event types that only
+// say the connection is open, never that the model produced anything.
+var keepaliveSSETypes = map[string]bool{"ping": true, "keepalive": true, "keep-alive": true, "heartbeat": true, "response.created": true, "response.in_progress": true}
+
+var keepaliveTypeRe = regexp.MustCompile(`"type"\s*:\s*"(?:ping|keepalive|keep-alive|heartbeat|response\.created|response\.in_progress)"`)
+
+// isKeepaliveSSELine is network.ts isKeepaliveSSELine: a comment
+// (`: keepalive`), or the event:/data: line of a ping (Anthropic's ping, the
+// Responses API's repeated response.in_progress).
+func isKeepaliveSSELine(line []byte) bool {
+	switch {
+	case bytes.HasPrefix(line, []byte(":")):
+		return true
+	case bytes.HasPrefix(line, []byte("event:")):
+		return keepaliveSSETypes[strings.TrimSpace(string(line[len("event:"):]))]
+	case !bytes.HasPrefix(line, []byte("data:")):
+		return false
+	}
+	data := bytes.TrimSpace(line[len("data:"):])
+	// Every Responses delta has a "type": parse only lines that name a keepalive one.
+	if !bytes.HasPrefix(data, []byte("{")) || !keepaliveTypeRe.Match(data) {
+		return false
+	}
+	var v struct {
+		Type any `json:"type"`
+	}
+	if json.Unmarshal(data, &v) != nil {
+		return false
+	}
+	t, ok := v.Type.(string)
+	return ok && keepaliveSSETypes[t]
 }
 
 // SSESanitizer is openaiNetworkFetch's event-stream fix with no activity

@@ -134,8 +134,44 @@ func TestFixSSELine(t *testing.T) {
 			t.Errorf("fix(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if activity != 5 {
-		t.Fatalf("activity = %d, want 5 (every non-empty line)", activity)
+	if activity != 4 {
+		t.Fatalf("activity = %d, want 4 (every non-empty line but the keepalive)", activity)
+	}
+}
+
+// network.ts isKeepaliveSSELine's cases.
+func TestIsKeepaliveSSELine(t *testing.T) {
+	cases := map[string]bool{
+		": keepalive":                 true,
+		"event: ping":                 true,
+		`data: {"type":"ping"}`:       true,
+		"event: response.in_progress": true,
+		`data: {"type":"response.in_progress","response":{"id":"r","status":"in_progress","output":[{"type":"message"}]}}`: true,
+		`data: {"type":"response.output_text.delta","delta":"hi"}`:                                                         false,
+		"event: response.reasoning_summary_text.delta":                                                                     false,
+		`data: {"choices":[{"delta":{"content":"\"type\":\"ping\""}}]}`:                                                    false,
+		"data: [DONE]": false,
+	}
+	for in, want := range cases {
+		if got := isKeepaliveSSELine([]byte(in)); got != want {
+			t.Errorf("isKeepaliveSSELine(%q) = %v, want %v", in, got, want)
+		}
+	}
+	// A stream of only keepalives (an upstream hung behind Magpie) wakes no watchdog.
+	body := "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{}}\n\n" +
+		strings.Repeat(": keepalive\n\n", 3) +
+		strings.Repeat("event: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"response\":{}}\n\n", 3)
+	base := func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+	}
+	calls := 0
+	resp, err := withSSE(base, func() { calls++ }, nil)(&http.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.ReadAll(resp.Body)
+	if calls != 0 {
+		t.Fatalf("activity = %d, want 0", calls)
 	}
 }
 

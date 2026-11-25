@@ -488,6 +488,30 @@ func TestRunInactivityTimeout(t *testing.T) {
 	}
 }
 
+// A gateway that keeps the connection open with keepalives while its upstream
+// hangs (Magpie: ": keepalive" every few seconds, codex behind it silent) is
+// not activity: the watchdog fires on the stream tier and the turn can retry,
+// instead of "thinking" until Alma is restarted (Discord: tangcuyu).
+func TestRunInactivityTimeoutThroughKeepalives(t *testing.T) {
+	l := &llm{script: []func(http.ResponseWriter, http.Flusher){func(w http.ResponseWriter, f http.Flusher) {
+		io.WriteString(w, chunk(`{"role":"assistant","content":"x"}`, ""))
+		f.Flush()
+		for i := 0; i < 60; i++ {
+			pings := []string{": keepalive\n\n", "event: ping\ndata: {\"type\":\"ping\"}\n\n"}
+			if _, err := io.WriteString(w, pings[i%2]); err != nil {
+				return
+			}
+			f.Flush()
+			time.Sleep(50 * time.Millisecond)
+		}
+	}}}
+	b, th := newFakeBridge(), &fakeThreads{}
+	_, fin := startTurn(t, l, b, th, func(p map[string]any) { p["streamTimeoutMs"] = 300 })
+	if fin.Error == nil || fin.Error.Name != "StreamInactivityTimeoutError" || fin.Error.ThresholdMs == nil || *fin.Error.ThresholdMs != 300 {
+		t.Fatalf("finish = %+v", fin.Error)
+	}
+}
+
 // The 4 h cap aborts the turn in Node first (its tools stop, the trace is
 // finalized as max_generation_time), then in Go.
 func TestRunMaxGenerationTime(t *testing.T) {
