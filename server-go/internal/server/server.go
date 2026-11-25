@@ -1176,6 +1176,7 @@ func New(cfg Config) *Server {
 	s.NativePower.Register(r)
 	(&iabstate.Service{Settings: s.Settings.Stored}).Register(r)   // B98
 	s.Skills = &skills.Service{DB: s.DB, Bridge: skillsEnvBridge{Bridge: s.Bridge, s: s}}
+	s.Skills.Idle, s.Skills.IndexSkillBody = s.skillsIdle, s.indexSkillBody // G23: g23_skills.go
 	if s.SmallWS.Owned() {
 		s.Skills.Broadcast = s.SmallWS.SkillsEvent
 	}

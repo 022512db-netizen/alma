@@ -65,6 +65,13 @@ type Service struct {
 	// Broadcast, when set, sends a /ws/skills event from Go (G9); nil:
 	// Node broadcasts it as part of the effect.
 	Broadcast func(typ string, data any)
+	// Idle and IndexSkillBody (G23): while the lazy Node child is idle, a
+	// write's reference-index half (the deleted skill's
+	// indexBodyReferences, reindexSkillBodies after a refresh) is done
+	// here, leaving Node only the cache patches it does without (it loads
+	// its skills when it starts). nil: Node does it.
+	Idle           func() bool
+	IndexSkillBody func(ctx context.Context, name, body string)
 
 	mu         sync.Mutex
 	order      []string // ids in Map insertion order
@@ -321,6 +328,44 @@ func (s *Service) refresh(w http.ResponseWriter, r *http.Request, raw []byte, ov
 	return nil
 }
 
+// idleIndex (G23) does e's reference-index half while Node is idle and
+// takes it out of e: unindex is indexBodyReferences(skill URI, empty) (a
+// string name, as Node's check), refresh is reindexSkillBodies over the
+// skills just loaded (getAllSkills; each body, empty for none). A skill whose
+// name or body Node would read its own way leaves the refresh to Node.
+func (s *Service) idleIndex(ctx context.Context, e *jsonx.Object) {
+	if s.Idle == nil || s.IndexSkillBody == nil || !s.Idle() {
+		return
+	}
+	if v, has := e.Get("unindex"); has {
+		if name, ok := v.(string); ok && name != "" {
+			s.IndexSkillBody(ctx, name, "")
+		}
+		e.Delete("unindex")
+	}
+	if _, has := e.Get("refresh"); !has {
+		return
+	}
+	s.mu.Lock()
+	list := s.sorted()
+	s.mu.Unlock()
+	names := make([]string, 0, len(list))
+	bodies := make([]string, 0, len(list))
+	for _, sk := range list {
+		name, ok := sk.Val("name").(string)
+		c := sk.Val("content")
+		body, isStr := c.(string)
+		if !ok || !isStr && jsonx.Truthy(c) {
+			return
+		}
+		names, bodies = append(names, name), append(bodies, body)
+	}
+	for i, name := range names {
+		s.IndexSkillBody(ctx, name, bodies[i])
+	}
+	e.Delete("refresh")
+}
+
 func event(typ string, data any) *jsonx.Object {
 	o := jsonx.NewObject()
 	o.Set("type", typ)
@@ -338,6 +383,7 @@ func (s *Service) effect(e *jsonx.Object) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	s.idleIndex(ctx, e)
 	if err := s.Bridge.SkillsEffect(ctx, e); err != nil {
 		log.Printf("[skills] Node bridge: %v", err)
 	}

@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -466,5 +467,35 @@ func TestScanDirGroups(t *testing.T) {
 	want := []string{"grouped-two", "grouped-one", "top"} // pstack/deeper sorts before pstack/grouped-one
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("scanDir = %v, want %v", got, want)
+	}
+}
+
+// G23: while Node is idle the effect's index half is done here and taken
+// out of what reaches Node; not idle, it all goes to Node.
+func TestIdleIndex(t *testing.T) {
+	e := setup(t)
+	idle := true
+	var got []string
+	e.svc.Idle = func() bool { return idle }
+	e.svc.IndexSkillBody = func(_ context.Context, name, body string) { got = append(got, name+"="+body) }
+	write(t, e.personal(), "b", md("b", "B", "", "bee"))
+	a := write(t, e.personal(), "a", md("a", "A", "", "ay"))
+	refresh(t, e, `{}`)
+	if s := e.br.last(t); s != `{"broadcast":{"type":"skills_refreshed","data":`+string(jsonx.Marshal(metaList(e.svc.sorted())))+`}}` {
+		t.Fatalf("refresh effect %s", s)
+	}
+	sort.Strings(got) // getAllSkills' order
+	if strings.Join(got, ",") != "a=ay,b=bee" {
+		t.Fatalf("indexed %v", got)
+	}
+	got = nil
+	routetest.Want(t, e.reg, "DELETE", "/api/skills/"+skillID(a), "", 204)
+	if s := e.br.last(t); s != `{"remove":"`+skillID(a)+`","invalidate":true,"broadcast":{"type":"skill_deleted","data":{"id":"`+skillID(a)+`"}}}` || strings.Join(got, ",") != "a=" {
+		t.Fatalf("delete effect %s, indexed %v", s, got)
+	}
+	idle, got = false, nil
+	refresh(t, e, `{}`)
+	if s := e.br.last(t); !strings.HasPrefix(s, `{"refresh":{},`) || got != nil {
+		t.Fatalf("not idle: %s, indexed %v", s, got)
 	}
 }

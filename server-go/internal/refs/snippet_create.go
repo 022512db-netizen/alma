@@ -59,10 +59,17 @@ func insertSnippet(ctx context.Context, db *sql.DB, threadID string, messageID, 
 	return uri, id, list[0].(*jsonx.Object), nil
 }
 
+// IndexBody (G23) is indexBodyReferences(uri, text) with no threadId, for
+// a skill's body.
+func IndexBody(ctx context.Context, db *sql.DB, uri, text string) {
+	indexSnippetBody(ctx, db, uri, text, nil)
+}
+
 // indexSnippetBody is indexBodyReferences(uri, text, {threadId}): without a
 // reference the body-sourced edges go; otherwise they are replaced by the
-// distinct references in order, each with its first label.
-func indexSnippetBody(ctx context.Context, db *sql.DB, uri, text, threadID string) {
+// distinct references in order, each with its first label. threadID is a
+// string or nil (NULL).
+func indexSnippetBody(ctx context.Context, db *sql.DB, uri, text string, threadID any) {
 	if !strings.Contains(text, "](alma://") {
 		_, _ = db.ExecContext(ctx, `DELETE FROM reference_links WHERE from_uri = ? AND source = 'body'`, uri)
 		return

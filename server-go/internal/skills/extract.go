@@ -78,6 +78,7 @@ func (s *Service) Reload(ctx context.Context) error {
 	e.Set("refresh", jsonx.NewObject())
 	c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	s.idleIndex(c, e)
 	if err := s.Bridge.SkillsEffect(c, e); err != nil {
 		log.Printf("[skills] Node bridge: %v", err)
 	}
