@@ -15,34 +15,57 @@ func ThreadRow(tx *sql.Tx, id string) (*jsonx.Object, error) {
 }
 
 // RepairForRead is the writes databaseService.getThreadWithMessages(id)
-// makes before it answers, where Go makes them as Node does: a settled
-// thread with no messages gets the one-time activePath migration
-// (migrateEmptyPath), and a thread whose only stale field is its
-// chronology gets the refresh (refreshChronology; kill switch
-// ALMA_NODE_GEN_THREAD_REFRESH=1). Neither is broadcast: only GET
-// /api/threads/:id sends thread_updated, and Node's other callers (the
-// refs providers) do not. Any other repair is left for ReadThread to defer;
-// a missing thread is no error.
+// makes before it answers, where Go makes them as Node does: the one-time
+// activePath migration — a settled thread with no messages
+// (migrateEmptyPath), or one with messages and an activePath array
+// (migrateTreePath, the tree walk; kill switch ALMA_NODE_GEN_PATH_MIGRATE=1)
+// — then, when the chronology is the only stale field, the refresh
+// (refreshChronology; kill switch ALMA_NODE_GEN_THREAD_REFRESH=1). Neither
+// is broadcast: only GET /api/threads/:id sends thread_updated, and Node's
+// other callers (the refs providers) do not. Any other repair is left for
+// ReadThread to defer; a missing thread is no error.
 func RepairForRead(ctx context.Context, db *sql.DB, id string) error {
-	var migrate, stale bool
+	return repairForRead(ctx, db, id, false)
+}
+
+func repairForRead(ctx context.Context, db *sql.DB, id string, live bool) error {
+	var empty, tree bool
 	if err := readTx(ctx, db, func(tx dbtx) error {
 		m, err := emptyPathMigrates(tx, id)
 		if err != nil || m {
-			migrate = m
+			empty = m
 			return err
 		}
-		_, err = readThread(tx, id)
+		_, _, tree, err = treePathMigration(tx, id, live)
+		return err
+	}); err != nil {
+		return err
+	}
+	switch {
+	case empty:
+		return writeTx(ctx, db, func(tx *sql.Tx) error { _, err := migrateEmptyPath(tx, id); return err })
+	case tree:
+		// The migration and its chronology refresh, in one transaction; a
+		// read Go does not make whole leaves both to Node.
+		err := writeTx(ctx, db, func(tx *sql.Tx) error { _, err := migrateTreeRead(tx, id, live); return err })
+		if err == nil {
+			pathMigrated(id)
+		} else if errors.Is(err, errDefer) {
+			return nil
+		}
+		return err
+	}
+	var stale bool
+	if err := readTx(ctx, db, func(tx dbtx) error {
+		_, err := readThread(tx, id, live)
 		var sc *staleChronology
 		stale = errors.As(err, &sc)
 		return nil
 	}); err != nil {
 		return err
 	}
-	switch {
-	case migrate:
-		return writeTx(ctx, db, func(tx *sql.Tx) error { _, err := migrateEmptyPath(tx, id); return err })
-	case stale && ChronologyRefreshEnabled():
-		return writeTx(ctx, db, func(tx *sql.Tx) error { _, _, err := refreshChronology(tx, id, false); return err })
+	if stale && ChronologyRefreshEnabled() {
+		return writeTx(ctx, db, func(tx *sql.Tx) error { _, _, err := refreshChronology(tx, id, live); return err })
 	}
 	return nil
 }

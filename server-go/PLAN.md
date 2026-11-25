@@ -18949,6 +18949,43 @@ the goldens are byte-identical in go, go-proxy and claim).
     migration or a strict extension). Test: a Go-owned turn on a new
     thread, then GET /api/threads/:id and a refs thread read answer in Go
     (0 wakes), metadata equal to Node's golden.
+    Done (the read side): threadshttp/pathmigrate.go ports the one-time
+    migration for a thread with messages and an activePath array
+    (walkPath, factored out of auditExtends; {...metadata, activePath,
+    _activePathRebuilt: true}, skipUpdatedAt). GET /api/threads/:id and
+    RepairForRead (so the refs providers) write it. The migration and the
+    chronology refresh after it are one SQLite transaction
+    (migrateTreeRead): a read that needs any other write (an image part,
+    the refresh behind its kill switch) rolls both back and is Node's.
+    GET broadcasts thread_updated only when the chronology changed, as
+    Node's does; RepairForRead never broadcasts. A generating thread is
+    left to Node unless a Go turn owns it.
+    MigratePathForTurn(ctx, db, id) is the call a Go-owned turn makes
+    right after its user row (step 4 wires it in; Node's turn still
+    reads first today, so nothing is missing now). Deferred to Node: no
+    activePath array (Node's timestamp fallback writes first), a
+    createdAt that is not toISOString() output, a parent cycle, and
+    (through the rollback) a row whose parent is missing, which Node's
+    read re-parents. Kill switch ALMA_NODE_GEN_PATH_MIGRATE=1
+    (OWNER/REGISTRY imply it).
+    Contract: TestCtThreadsPathMigrateG7, a golden Node records (twice),
+    seeds 26 unmigrated threads — retried slots (both, old, none on the
+    path, a truncated path), edited user slots, branches (distinct slots
+    under one parent), orphan rows (missing parents), an empty-string
+    parent, tool children, legacy multi-root rows, a retried root,
+    createdAt ties in both row orders, empty slot ids, a healed
+    _activePathRebuilt:false, ghost ids — and checks each GET, the stored
+    metadata and updatedAt bytes, a second GET, the broadcasts, and a
+    re-migration with a current chronology (no broadcast). The go modes
+    must log one committed Go migration per thread except the four Node
+    keeps (a loose createdAt, no activePath, two with missing parents).
+    TestCtThreadsB22's "get first" is also Go's write in the go modes,
+    Node's in kill/owner. Unit:
+    TestPathMigrateTreeWalk (path kept, a two-version path walked to the
+    latest, an unreliable tree keeps the path, Node's generating thread
+    untouched while MigratePathForTurn writes it, both kill switches, a
+    loose createdAt, migration plus refresh in one transaction and both
+    rolled back when the read is Node's).
   - (d) The native blocks (bash, ptc, task setup, remote), decided one by
     one: see the bash note in part 5.
   - The lazy contract (0 wakes for a mockllm turn) waits on (a) to (c).

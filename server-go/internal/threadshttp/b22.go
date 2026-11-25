@@ -117,6 +117,24 @@ func latestFirst(pool []lightRow) lightRow {
 // auditExtends is getThreadWithMessages' tree walk: true when the settled
 // audit would replace activePath with a strict extension of it (a write).
 func auditExtends(all []lightRow, path []string) (bool, error) {
+	rebuilt, reliable, err := walkPath(all, path)
+	if err != nil || !reliable || len(rebuilt) <= len(path) {
+		return false, err
+	}
+	for i, id := range path {
+		if rebuilt[i] != id {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// walkPath is getThreadWithMessages' tree walk from the root, picking at
+// each slot the version on path (else the latest). reliable is
+// treeIsReliable: the top-level rows have exactly one root slot; when it is
+// false Node keeps the path as it is. A parent cycle defers (Node's walk
+// never ends).
+func walkPath(all []lightRow, path []string) (rebuilt []string, reliable bool, err error) {
 	var top []lightRow
 	for _, m := range all {
 		if m.parentTool == "" {
@@ -130,7 +148,7 @@ func auditExtends(all []lightRow, path []string) (bool, error) {
 		}
 	}
 	if len(rootSlots) != 1 {
-		return false, nil
+		return nil, false, nil
 	}
 	inPath := map[string]bool{}
 	for _, id := range path {
@@ -147,7 +165,6 @@ func auditExtends(all []lightRow, path []string) (bool, error) {
 		}
 		childrenOf[k] = append(childrenOf[k], m)
 	}
-	var rebuilt []string
 	cur := null
 	for {
 		children := childrenOf[cur]
@@ -155,7 +172,7 @@ func auditExtends(all []lightRow, path []string) (bool, error) {
 			break
 		}
 		if len(rebuilt) > len(top) {
-			return false, errDefer // a parent cycle: Node's walk never ends
+			return nil, false, errDefer // a parent cycle: Node's walk never ends
 		}
 		var order []string
 		bySlot := map[string][]lightRow{}
@@ -204,15 +221,7 @@ func auditExtends(all []lightRow, path []string) (bool, error) {
 		rebuilt = append(rebuilt, pick.id)
 		cur = pick.id
 	}
-	if len(rebuilt) <= len(path) {
-		return false, nil
-	}
-	for i, id := range path {
-		if rebuilt[i] != id {
-			return false, nil
-		}
-	}
-	return true, nil
+	return rebuilt, true, nil
 }
 
 // surrogateCols finds a stored \uD8xx-\uDFxx escape in the message or
@@ -558,8 +567,14 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	id := router.Param(r, "id")
 	live := s.GoOwned != nil && s.GoOwned(id)
 	win := parseThreadWindow(r.URL.Query())
-	var migrate bool
-	if err := readTx(r.Context(), db, func(tx dbtx) (err error) { migrate, err = emptyPathMigrates(tx, id); return err }); err != nil {
+	var migrate, tree bool
+	if err := readTx(r.Context(), db, func(tx dbtx) (err error) {
+		if migrate, err = emptyPathMigrates(tx, id); err != nil || migrate {
+			return err
+		}
+		_, _, tree, err = treePathMigration(tx, id, live)
+		return err
+	}); err != nil {
 		return err
 	}
 	if migrate {
@@ -570,6 +585,20 @@ func (s *Service) getThread(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		if synced != nil && s.ThreadSync != nil {
 			// getThread: the chronology the read stored differs from the one
 			// before it.
+			if err := s.ThreadSync(r.Context(), "thread_updated", synced); err != nil {
+				log.Printf("[threads-http] thread %s: thread_updated: %v", id, err)
+			}
+		}
+	} else if tree {
+		// A thread with messages but no _activePathRebuilt: the one-time
+		// migration and the chronology refresh after it, in one transaction.
+		var synced *jsonx.Object
+		if err := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) { synced, err = migrateTreeRead(tx, id, live); return err }); err != nil {
+			logDefer(id, err)
+			return err
+		}
+		pathMigrated(id)
+		if synced != nil && s.ThreadSync != nil {
 			if err := s.ThreadSync(r.Context(), "thread_updated", synced); err != nil {
 				log.Printf("[threads-http] thread %s: thread_updated: %v", id, err)
 			}

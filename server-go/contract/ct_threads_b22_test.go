@@ -131,8 +131,9 @@ func TestCtThreadsB22(t *testing.T) {
 	t2Inject(t, c, tid, "assistant", t2Text("ct b22 second answer"))
 
 	// route: GET /api/threads/:id
-	// The first read migrates the path (Node in every mode); the second is
-	// a settled read.
+	// The first read migrates the path (Go's migrateTreePath in the go
+	// modes, Node with ALMA_NODE_GEN_PATH_MIGRATE/OWNER); the second is a
+	// settled read.
 	mark := ws.mark()
 	first := c.get(src).Want(200)
 	n.learn(first.Obj())

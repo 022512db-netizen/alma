@@ -97,7 +97,6 @@ func TestB22GetThread(t *testing.T) {
 
 	// Every case where Node's read would write (or throw) is Node's.
 	for name, mutate := range map[string]string{
-		"no rebuilt flag":   `UPDATE chat_threads SET metadata = '{"activePath":["u","a"],"chronology":` + chron0 + `}'`,
 		"generating":        `UPDATE chat_threads SET is_generating = 1`,
 		"dangling":          `UPDATE chat_threads SET metadata = '{"activePath":["u","a","gone"],"_activePathRebuilt":true,"chronology":` + chron0 + `}'`,
 		"audit extends":     `INSERT INTO chat_messages (id, thread_id, parent_id, slot_id, message, timestamp, created_at, updated_at) VALUES ('f', 't', 'a', 'f', '{"role":"user","parts":[]}', '` + t2 + `', '` + t2 + `', '` + t2 + `')`,

@@ -1,0 +1,159 @@
+package threadshttp
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"log"
+	"os"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// PathMigrateEnabled: the one-time activePath migration of a thread that
+// has messages (getThreadWithMessages' tree walk, then {...metadata,
+// activePath, _activePathRebuilt: true}) is written in Go. Kill switch
+// ALMA_NODE_GEN_PATH_MIGRATE=1 (OWNER / REGISTRY imply it): such a read
+// defers to Node, as before. The empty-thread migration (migrateEmptyPath)
+// is not behind it.
+func PathMigrateEnabled() bool {
+	return os.Getenv("ALMA_NODE_GEN_PATH_MIGRATE") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1" &&
+		os.Getenv("ALMA_NODE_GEN_REGISTRY") != "1"
+}
+
+// treePathMigration is the one-time migration getThreadWithMessages writes
+// for a thread with message rows whose metadata has an activePath array
+// but no _activePathRebuilt: the tree walk's path when the tree is reliable
+// and the walk differs, else the stored one. ok=false leaves the thread to
+// readThread (it defers to Node): no such migration, a thread being
+// generated (unless live: a Go turn owns it), or anything this port does
+// not reproduce (a metadata without an activePath array takes Node's
+// timestamp fallback first; a createdAt that is not toISOString() output).
+func treePathMigration(tx dbtx, id string, live bool) (meta *jsonx.Object, path []any, ok bool, err error) {
+	if !PathMigrateEnabled() {
+		return nil, nil, false, nil
+	}
+	t, err := threadsTable.One(tx, `WHERE "id" = ?`, id)
+	if err != nil || t == nil {
+		return nil, nil, false, err
+	}
+	if jsonx.Truthy(t.Val("isGenerating")) && !live {
+		return nil, nil, false, nil
+	}
+	if ok, err := rawMetadataOK(tx, id); err != nil || !ok {
+		return nil, nil, false, err
+	}
+	meta, isObj := jsonx.AsObject(t.Val("metadata"))
+	if !isObj || jsonx.Truthy(meta.Val("_activePathRebuilt")) {
+		return nil, nil, false, nil
+	}
+	raw, isArr := meta.Val("activePath").([]any)
+	if !isArr {
+		return nil, nil, false, nil
+	}
+	stored := make([]string, len(raw))
+	for i, v := range raw {
+		s, isStr := v.(string)
+		if !isStr {
+			return nil, nil, false, nil
+		}
+		stored[i] = s
+	}
+	all, err := lightRows(tx, id)
+	if err != nil || len(all) == 0 {
+		// errDefer (an unusual createdAt) leaves it to Node; no rows is
+		// migrateEmptyPath's.
+		return nil, nil, false, nil
+	}
+	final := stored
+	rebuilt, reliable, err := walkPath(all, stored)
+	if err != nil {
+		return nil, nil, false, nil
+	}
+	if reliable && !sameIDs(rebuilt, stored) {
+		final = rebuilt
+	}
+	path = make([]any, len(final))
+	for i, s := range final {
+		path[i] = s
+	}
+	return meta, path, true, nil
+}
+
+func sameIDs(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// migrateTreePath writes treePathMigration's result as Node's
+// updateThread(id, {metadata: {...metadata, activePath,
+// _activePathRebuilt: true}}, {skipUpdatedAt: true}) does. Node's read
+// goes on to the chronology refresh, which readThread then reports as
+// stale. migrated is false when there was nothing to write.
+func migrateTreePath(tx *sql.Tx, id string, live bool) (migrated bool, err error) {
+	meta, path, ok, err := treePathMigration(tx, id, live)
+	if err != nil || !ok {
+		return false, err
+	}
+	next := meta.Clone()
+	next.Set("activePath", path)
+	next.Set("_activePathRebuilt", true)
+	upd := jsonx.NewObject()
+	upd.Set("metadata", next)
+	if _, err := updateRow(tx, id, upd, true); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// migrateTreeRead is getThreadWithMessages' writes for a thread the
+// one-time tree migration applies to, in one transaction as Node's read
+// makes them: the migration, then the chronology refresh when the
+// conversation's chronology differs from the stored one. synced is the row
+// getThread broadcasts as thread_updated (only when the chronology changed,
+// as Node's GET). Any other write the read needs, or a refresh behind its
+// kill switch, returns errDefer and rolls the migration back with it, so
+// Node's read makes both.
+func migrateTreeRead(tx *sql.Tx, id string, live bool) (synced *jsonx.Object, err error) {
+	ok, err := migrateTreePath(tx, id, live)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, deferWhy("path migration changed before the write")
+	}
+	_, err = readThread(tx, id, live)
+	var sc *staleChronology
+	switch {
+	case err == nil:
+		return nil, nil
+	case errors.As(err, &sc) && ChronologyRefreshEnabled():
+		_, synced, err = refreshChronology(tx, id, live)
+		return synced, err
+	default:
+		return nil, err
+	}
+}
+
+// pathMigrated logs a migrateTreeRead whose transaction committed (a read
+// that rolled back is Node's, and is not logged).
+func pathMigrated(id string) {
+	log.Printf("[threads-http] thread %s: activePath migration in Go", id)
+}
+
+// MigratePathForTurn is the activePath migration a turn's start makes
+// (Node's turn reads getThreadWithMessages after the user row): a Go-owned
+// turn on a thread without _activePathRebuilt calls it so the thread is
+// left as Node's turn would leave it, and later reads (GET, the refs
+// providers) answer in Go. The chronology refresh follows as in
+// RepairForRead.
+func MigratePathForTurn(ctx context.Context, db *sql.DB, id string) error {
+	return repairForRead(ctx, db, id, true)
+}
