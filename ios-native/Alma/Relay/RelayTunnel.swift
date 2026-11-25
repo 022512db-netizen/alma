@@ -81,8 +81,8 @@ actor RelayTunnel {
     private var session: URLSession?
     private var receiveLoop: Task<Void, Never>?
     private var heartbeat: Task<Void, Never>?
-    /// The dial in progress, cancelled by a teardown.
-    private var dialing: Task<Link, Error>?
+    /// The dials in progress (the connect races two), cancelled by a teardown.
+    private var dialing: [UUID: Task<Link, Error>] = [:]
     private var epoch = 0
     /// When the last big frame was handed to the socket.
     private var lastBulkSend: ContinuousClock.Instant?
@@ -178,6 +178,8 @@ actor RelayTunnel {
     /// A tailnet road found slower than the relay is left out of the direct
     /// checks on that network for this long.
     static let tailnetSlowMemory: Duration = .seconds(300)
+    /// How long a direct link gets to answer a ping when the app comes back.
+    static let directResumePingTimeout: Duration = .milliseconds(1500)
     /// A relay round trip older than this no longer speaks for the relay.
     static let relayRTTMaxAge: Duration = .seconds(900)
     /// On the tailnet road, when to time the relay against it.
@@ -357,11 +359,17 @@ actor RelayTunnel {
 
     // MARK: Connect
 
-    /// Straight to the Mac when it is on this network and answers, else the
-    /// relay. The direct attempt costs at most a TCP probe (`lanProbeTimeout`)
-    /// plus a short handshake, and is skipped outright off Wi-Fi/Ethernet
-    /// (a VPN on cellular checks direct only after the relay is up),
-    /// without cached candidates, or where it failed a moment ago.
+    /// The relay and the direct road are dialed at once and the first link
+    /// to finish its handshake is used; the other dial is cancelled. A
+    /// direct road that answers takes the tunnel; one that is slow or dead
+    /// never holds up the relay. (They used to run in turn: every connect
+    /// paid for the direct try first, and after the Mac restarted the
+    /// phone sat on it while the relay was the road that would answer.)
+    /// The direct road is left out off Wi-Fi/Ethernet (a VPN on cellular
+    /// checks direct only after the relay is up), without cached
+    /// candidates, where it failed a moment ago, and on a network where the
+    /// relay was the road last time (`RouteMemory`); `tryDirect` still
+    /// looks for the Mac once the relay is ready.
     func connect() async throws {
         switch state {
         case .ready: return
@@ -370,27 +378,105 @@ actor RelayTunnel {
         }
         if pairingReplaced { throw RelayError.pairingReplaced }
         epoch += 1
-        Log.relay.info("tunnel dialing (epoch \(self.epoch))")
         let myEpoch = epoch
         setState(.connecting)
         watchNetwork()
+        let started = ContinuousClock.now
+        let net = await network.current(waitingUpTo: .milliseconds(300))
+        let plan = directPlan(net)
+        Log.relay.info("tunnel dialing (epoch \(myEpoch)) on \(net?.description ?? "no network"): \(plan.note)")
 
-        if let link = await dialDirect(epoch: myEpoch) {
-            guard epoch == myEpoch else {
-                link.cancel()
-                throw RelayError.closed("Client disconnected")
+        var log: [String] = []
+        let winner: Link
+        do {
+            winner = try await withThrowingTaskGroup(of: RaceResult.self) { group in
+                if let direct = plan.direct, let net {
+                    group.addTask { .direct(await self.dialDirect(epoch: myEpoch, net: net, plan: direct)) }
+                }
+                group.addTask {
+                    do { return .relay(.success(try await self.dialRelay(epoch: myEpoch))) } catch { return .relay(.failure(error)) }
+                }
+                var directOpen = plan.direct != nil
+                var relayFailure: Error?
+                var won: Link?
+                while won == nil, let result = try await group.next() {
+                    let took = ContinuousClock.now - started
+                    switch result {
+                    case .direct(let link?):
+                        log.append("direct \(link.host ?? "?") ok in \(took.ms)")
+                        won = link
+                    case .direct(nil):
+                        log.append("direct failed in \(took.ms)")
+                        directOpen = false
+                        if let relayFailure { throw relayFailure }
+                    case .relay(.success(let link)):
+                        log.append("relay ok in \(took.ms)")
+                        won = link
+                    case .relay(.failure(let error)):
+                        log.append("relay failed in \(took.ms)")
+                        relayFailure = error
+                        if !directOpen { throw error }
+                    }
+                }
+                group.cancelAll()
+                // The loser may have finished in the same instant: close it.
+                while let late = try? await group.next() {
+                    switch late {
+                    case .direct(let link?): link.cancel(); log.append("direct also ok (closed)")
+                    case .relay(.success(let link)): link.cancel(); log.append("relay also ok (closed)")
+                    case .direct(nil): log.append("direct cancelled")
+                    case .relay(.failure): log.append("relay cancelled")
+                    }
+                }
+                guard let won else { throw relayFailure ?? RelayDialFailure.cancelled }
+                return won
             }
-            install(link)
-            return
+        } catch {
+            Log.relay.info("connect (epoch \(myEpoch)): no road after \((ContinuousClock.now - started).ms) — \(log.joined(separator: ", "))")
+            guard epoch == myEpoch else { throw RelayError.closed("Client disconnected") }
+            throw relayFailed(error)
         }
-        guard epoch == myEpoch else { throw RelayError.closed("Client disconnected") }
-        let link = try await dialRelay(epoch: myEpoch)
         // A teardown that raced the dial's last step loses to the teardown.
         guard epoch == myEpoch else {
-            link.cancel()
+            winner.cancel()
             throw RelayError.closed("Client disconnected")
         }
-        install(link)
+        Log.relay.info("connect (epoch \(myEpoch)): \(winner.route.rawValue) in \((ContinuousClock.now - started).ms) — \(log.joined(separator: ", "))")
+        install(winner)
+    }
+
+    private enum RaceResult: Sendable {
+        case direct(Link?)
+        case relay(Result<Link, Error>)
+    }
+
+    /// Whether this connect races a direct dial, and why (for the log).
+    private struct DirectPlan {
+        struct Dial { let candidates: LanCandidates; let remembered: String? }
+        let direct: Dial?
+        let note: String
+    }
+
+    private func directPlan(_ net: NetworkSnapshot?) -> DirectPlan {
+        guard RoutePreference.current.allowsDirect else { return DirectPlan(direct: nil, note: "relay only (set in Settings)") }
+        guard let candidates = LanCandidateStore.load(code: code) else { return DirectPlan(direct: nil, note: "relay (the Mac's addresses aren't known yet)") }
+        guard let net, net.local else {
+            return DirectPlan(direct: nil, note: "relay (not on Wi-Fi/Ethernet or a VPN\(candidates.tailnet.isEmpty ? "" : "; the tailnet is checked once ready"))")
+        }
+        if let failed = lanFailures[net.key], ContinuousClock.now - failed < Self.lanFailureMemory {
+            return DirectPlan(direct: nil, note: "relay (direct failed on this network \((ContinuousClock.now - failed).ms) ago)")
+        }
+        // A VPN on cellular rarely reaches the Mac, and a proxy app answers
+        // TCP for any address, so a direct try there could hold a connect
+        // for seconds. The relay first; `tryDirect` moves over once ready.
+        if net.tunnelOnly { return DirectPlan(direct: nil, note: "relay first (VPN on cellular; direct is checked once ready)") }
+        let last = RouteMemory.last(code: code, network: net.key)
+        if let last, last.route == .relay {
+            return DirectPlan(direct: nil, note: "relay (the road last time on this network, \(last.age); direct is checked once ready)")
+        }
+        let remembered = last?.host.flatMap { h in candidates.allHosts.contains(h) ? h : nil }
+        let order = remembered.map { "direct via \($0) (last time on this network)" } ?? "direct probe \(candidates.allHosts.joined(separator: ", ")):\(candidates.port)"
+        return DirectPlan(direct: .init(candidates: candidates, remembered: remembered), note: "racing \(order) against the relay")
     }
 
     private var relayURL: URL? {
@@ -408,84 +494,95 @@ actor RelayTunnel {
     /// giving up. Surfaced raw, a refused upgrade reads as iOS's "There was
     /// a bad response from the server." and says nothing.
     private func dialRelay(epoch myEpoch: Int) async throws -> Link {
-        guard let url = relayURL else {
-            fail("Invalid pairing")
-            throw RelayError.invalidPairing
-        }
+        guard let url = relayURL else { throw RelayDialFailure.invalidPairing }
         relayDialEpoch = myEpoch
         var attempt = 0
         while true {
             do {
                 return try await dial(url, route: .relay, timeout: Self.relayHandshakeTimeout)
             } catch DialError.unreachable(let status, let error) {
-                guard epoch == myEpoch else { throw RelayError.closed("Client disconnected") }
+                guard epoch == myEpoch, !Task.isCancelled else { throw RelayDialFailure.cancelled }
                 if attempt < Self.dialRetryDelays.count {
                     Log.relay.info("tunnel dial failed (status \(status.map(String.init) ?? "none")): \(error.localizedDescription); retrying")
                     try? await Task.sleep(for: Self.dialRetryDelays[attempt])
                     attempt += 1
-                    guard epoch == myEpoch else { throw RelayError.closed("Client disconnected") }
+                    guard epoch == myEpoch, !Task.isCancelled else { throw RelayDialFailure.cancelled }
                     continue
                 }
-                let reason = Self.dialFailureReason(status: status, error: error)
-                lanFailures.removeAll()
-                fail(reason)
-                throw RelayError.closed(reason)
+                throw RelayDialFailure.down(Self.dialFailureReason(status: status, error: error))
             } catch DialError.replaced {
-                guard epoch == myEpoch else { throw RelayError.closed("Client disconnected") }
-                pairingReplaced = true
-                fail(RelayError.pairingReplaced.localizedDescription)
-                throw RelayError.pairingReplaced
+                guard epoch == myEpoch else { throw RelayDialFailure.cancelled }
+                throw RelayDialFailure.replaced
             } catch DialError.failed(let reason) {
-                guard epoch == myEpoch else { throw RelayError.closed("Client disconnected") }
-                // Both roads are down, so the direct failure that sent this
-                // dial to the relay proves nothing any more (often the Mac
-                // was restarting). Remembering it kept the phone on a dead
-                // relay for minutes while the Mac sat on the same Wi-Fi; only
-                // a relaunch, which forgets it, got through.
-                lanFailures.removeAll()
-                fail(reason)
-                throw RelayError.closed(reason)
+                guard epoch == myEpoch else { throw RelayDialFailure.cancelled }
+                throw RelayDialFailure.down(reason)
             } catch {
-                // Cancelled by a teardown, which already settled the waiters.
-                throw RelayError.closed("Client disconnected")
+                // Cancelled: by a teardown, or the direct road won the race.
+                throw RelayDialFailure.cancelled
             }
         }
     }
 
-    /// One attempt at the direct road, or nil to take the relay. Never throws:
-    /// anything wrong here just means "not now".
-    private func dialDirect(epoch myEpoch: Int) async -> Link? {
-        guard RoutePreference.current.allowsDirect else {
-            Log.relay.info("route: relay (relay only, set in Settings)")
-            return nil
+    /// Why the relay dial gave up, settled by `connect` once the direct
+    /// road has had its say too.
+    private enum RelayDialFailure: Error {
+        case invalidPairing
+        case replaced
+        case down(String)
+        case cancelled
+    }
+
+    /// Both roads failed: the relay's failure is the one the app hears.
+    private func relayFailed(_ failure: Error) -> Error {
+        switch failure as? RelayDialFailure {
+        case .invalidPairing?:
+            fail("Invalid pairing")
+            return RelayError.invalidPairing
+        case .replaced?:
+            pairingReplaced = true
+            fail(RelayError.pairingReplaced.localizedDescription)
+            return RelayError.pairingReplaced
+        case .down(let reason)?:
+            // Both roads are down, so the direct failure that sent this
+            // dial to the relay proves nothing any more (often the Mac
+            // was restarting). Remembering it kept the phone on a dead
+            // relay for minutes while the Mac sat on the same Wi-Fi; only
+            // a relaunch, which forgets it, got through.
+            lanFailures.removeAll()
+            fail(reason)
+            return RelayError.closed(reason)
+        case .cancelled?, nil:
+            // Cancelled by a teardown, which already settled the waiters.
+            return RelayError.closed("Client disconnected")
         }
-        guard let candidates = LanCandidateStore.load(code: code) else { return nil }
-        guard let net = await network.current(waitingUpTo: .milliseconds(300)), net.local else {
-            Log.relay.info("route: relay (not on Wi-Fi/Ethernet or a VPN\(candidates.tailnet.isEmpty ? "" : "; the tailnet is checked once ready"))")
-            return nil
-        }
-        if let failed = lanFailures[net.key], ContinuousClock.now - failed < Self.lanFailureMemory {
-            Log.relay.info("route: relay (direct failed on this network recently)")
-            return nil
-        }
-        // A VPN on cellular rarely reaches the Mac, and a proxy app answers
-        // TCP for any address, so a direct try there could hold a connect
-        // for seconds. The relay first; `tryDirect` moves over once ready.
-        if net.tunnelOnly {
-            Log.relay.info("route: relay first (VPN on cellular; direct is checked once ready)")
-            return nil
-        }
+    }
+
+    /// The direct side of the connect's race, or nil to leave it to the
+    /// relay. Never throws: anything wrong here just means "not now".
+    /// The address that worked last time on this network is dialed at
+    /// once, without probing the others first.
+    private func dialDirect(epoch myEpoch: Int, net: NetworkSnapshot, plan: DirectPlan.Dial) async -> Link? {
+        let candidates = plan.candidates
         let started = ContinuousClock.now
-        guard let reach = await LanProbe.reach(candidates, timeout: Self.probeTimeout(net), overCellular: net.tunnelOnly, lanOnly: tailnetLeftOut(net)) else {
-            Log.relay.info("route: relay (Mac not reachable on the LAN: \(candidates.allHosts.joined(separator: ", ")):\(candidates.port))")
-            noteLanFailure(net)
-            return nil
+        let reach: LanReach
+        if let host = plan.remembered {
+            reach = LanReach(host: host, tailnet: candidates.tailnet.contains(host))
+            if reach.tailnet, tailnetLeftOut(net) { return nil }
+        } else {
+            guard let found = await LanProbe.reach(candidates, timeout: Self.probeTimeout(net), overCellular: net.tunnelOnly, lanOnly: tailnetLeftOut(net)) else {
+                guard !Task.isCancelled else { return nil }
+                Log.relay.info("route: Mac not reachable on the LAN (\(candidates.allHosts.joined(separator: ", ")):\(candidates.port)), probed in \((ContinuousClock.now - started).ms)")
+                noteLanFailure(net)
+                return nil
+            }
+            reach = found
         }
         let host = reach.host
-        guard epoch == myEpoch, let url = candidates.url(host: host) else { return nil }
+        guard epoch == myEpoch, !Task.isCancelled, let url = candidates.url(host: host) else { return nil }
         do {
             var link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net), overCellular: net.tunnelOnly)
             link.tailnet = reach.tailnet
+            link.host = host
             lanFailures[net.key] = nil
             if reach.tailnet, !RouteChoice.preferTailnet(tailnetRTT: link.rtt, relayRTT: relayRTT(net)) {
                 Log.relay.info("route: relay (tailnet \(host) answers in \(link.rtt), the relay in \(self.relayRTT(net).map(String.init(describing:)) ?? "?"))")
@@ -496,8 +593,9 @@ actor RelayTunnel {
             Log.relay.info("route: direct via \(host):\(candidates.port) in \(ContinuousClock.now - started) (rtt \(link.rtt)\(reach.tailnet ? ", tailnet" : ""))")
             return link
         } catch {
-            guard epoch == myEpoch else { return nil }
-            Log.relay.info("route: relay (direct handshake with \(host) failed: \(Self.describe(error)))")
+            guard epoch == myEpoch, !Task.isCancelled else { return nil }
+            Log.relay.info("route: direct handshake with \(host) failed after \((ContinuousClock.now - started).ms): \(Self.describe(error))")
+            if plan.remembered == host { RouteMemory.forget(code: code, network: net.key) }
             noteLanFailure(net)
             if reach.tailnet { benchTailnet(net, lived: nil) }
             return nil
@@ -564,6 +662,7 @@ actor RelayTunnel {
         if let since = installedAt, flapped, let net = network.current {
             Log.relay.info("route: direct link died \(ContinuousClock.now - since) after its handshake; relay on this network for now")
             noteLanFailure(net)
+            RouteMemory.forget(code: code, network: net.key)
         }
         if route == .direct, onTailnet, flapped || unresponsive, !routeSwitch.active,
            let since = installedAt, let net = network.current {
@@ -574,8 +673,8 @@ actor RelayTunnel {
 
     private func teardown(reason: String) {
         epoch += 1
-        dialing?.cancel()
-        dialing = nil
+        dialing.values.forEach { $0.cancel() }
+        dialing = [:]
         receiveLoop?.cancel()
         receiveLoop = nil
         heartbeat?.cancel()
@@ -635,6 +734,8 @@ actor RelayTunnel {
         let rtt: Duration
         /// Dialled to the Mac's tailnet address.
         var tailnet = false
+        /// The Mac's address it was dialled to (direct only).
+        var host: String?
 
         func cancel() {
             task.cancel(with: .normalClosure, reason: nil)
@@ -683,9 +784,15 @@ actor RelayTunnel {
                 throw DialError.failed(route == .relay ? String(localized: "Encrypted relay connection timed out") : String(localized: "Direct connection timed out"))
             }
         }
-        dialing = attempt
-        defer { if dialing == attempt { dialing = nil } }
-        return try await attempt.value
+        let id = UUID()
+        dialing[id] = attempt
+        defer { dialing[id] = nil }
+        // The connect's race cancels the losing road's dial.
+        return try await withTaskCancellationHandler {
+            try await attempt.value
+        } onCancel: {
+            attempt.cancel()
+        }
     }
 
     private nonisolated static func handshake(url: URL, code: String, route: TunnelRoute, timeout: Duration, overCellular: Bool) async throws -> Link {
@@ -823,6 +930,9 @@ actor RelayTunnel {
         onTailnet = link.route == .direct && link.tailnet
         directRTTs = link.route == .direct ? [link.rtt] : []
         if link.route == .relay, let net = network.current { relayRTTs[net.key] = (link.rtt, .now) }
+        if let net = network.current, net.online {
+            RouteMemory.remember(code: code, network: net.key, route: link.route, host: link.host)
+        }
         let task = link.task
         let closed = link.route == .relay ? String(localized: "Relay tunnel closed") : String(localized: "Direct connection closed")
         receiveLoop = Task { [weak self] in
@@ -918,6 +1028,7 @@ actor RelayTunnel {
         var link: Link
         do {
             link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net), overCellular: plan.overCellular)
+            link.host = host
         } catch {
             guard epoch == myEpoch else { return }
             Log.relay.info("direct check (\(trigger)): handshake with \(host) failed: \(Self.describe(error))")
@@ -1168,14 +1279,21 @@ actor RelayTunnel {
         }
         let myEpoch = epoch
         let pinged = ContinuousClock.now
-        let alive = await Self.ping(task, timeout: .seconds(5))
+        // A direct socket answers from the Mac itself within milliseconds
+        // or not at all (the Mac restarted, the phone left its Wi-Fi). Its
+        // Wi-Fi glyph stays up while this runs, so the old 5 s + 6 s showed
+        // a dead road as connected for up to 11 s after every update.
+        let direct = route == .direct
+        let alive = await Self.ping(task, timeout: direct ? Self.directResumePingTimeout : .seconds(5))
         guard epoch == myEpoch else { return }
         if !alive && !isBusy(since: pinged) {
-            fail("Relay tunnel unresponsive after resume")
+            Log.relay.info("resume: the \(self.route?.rawValue ?? "?") link did not answer in \((ContinuousClock.now - pinged).ms)")
+            fail(direct ? "Direct connection unresponsive after resume" : "Relay tunnel unresponsive after resume")
             return
         }
-        // The edge answered; make sure the Mac still does too.
-        if !uploading, !(await reachesMac(timeout: .seconds(6))) {
+        // The edge answered; make sure the Mac still does too (a direct
+        // link's answer already came from the Mac).
+        if !direct, !uploading, !(await reachesMac(timeout: .seconds(6))) {
             guard epoch == myEpoch else { return }
             fail(String(localized: "The computer stopped answering through the relay"))
             return

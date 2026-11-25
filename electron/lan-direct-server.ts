@@ -12,6 +12,7 @@ import http from 'http';
 import os from 'os';
 import type { Duplex } from 'stream';
 import WebSocket, { WebSocketServer } from 'ws';
+import { relayLog } from './mobile-relay-log';
 import { RelayE2EResponder } from './relay-e2e-responder';
 
 export const LAN_DIRECT_PREFERRED_PORT = 23019;
@@ -343,7 +344,8 @@ export class LanDirectServer {
                 socket.destroy();
                 return;
             }
-            wss.handleUpgrade(req, socket, head, ws => this.onConnection(ws));
+            const from = req.socket.remoteAddress ?? '?';
+            wss.handleUpgrade(req, socket, head, ws => this.onConnection(ws, from));
         });
         this.server = server;
         this.wss = wss;
@@ -365,6 +367,7 @@ export class LanDirectServer {
         }
         const address = server.address();
         this.listeningPort = address && typeof address === 'object' ? address.port : null;
+        relayLog('log', `LAN direct listening on tcp/${this.listeningPort} (${[...lanHosts(), ...tailnetHosts()].join(', ') || 'no LAN address'})`);
 
         this.pingTimer = setInterval(() => {
             for (const ws of wss.clients) {
@@ -444,12 +447,17 @@ export class LanDirectServer {
         });
     }
 
-    private onConnection(ws: WebSocket): void {
+    private onConnection(ws: WebSocket, from: string): void {
         // wss.clients already includes this socket.
         if ((this.wss?.clients.size ?? 0) > MAX_CONNECTIONS) {
             ws.close(CLOSE_TRY_AGAIN_LATER, 'Too many connections');
             return;
         }
+        // Each phone that comes the direct road, and how long it stayed: the
+        // phone's own log has its side, this one says whether it got here.
+        const openedAt = Date.now();
+        relayLog('log', `LAN direct: phone connected from ${from}`);
+        ws.on('close', (code: number) => relayLog('log', `LAN direct: phone ${from} left after ${Math.round((Date.now() - openedAt) / 1000)}s (code ${code})`));
         this.alive.add(ws);
         ws.on('pong', () => this.alive.add(ws));
 

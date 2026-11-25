@@ -137,6 +137,78 @@ enum LanCandidateStore {
     }
 }
 
+/// The road that last connected on each network, kept across launches:
+/// after the Mac restarts (an update) or the app comes back, a connect on
+/// the same network dials the Mac's address that worked there without
+/// probing every candidate first, or goes straight to the relay where the
+/// relay was the road. Keyed per pairing; a network is its `NetworkSnapshot.key`.
+enum RouteMemory {
+    struct Entry: Codable, Equatable {
+        let route: String
+        let host: String?
+        let at: Date
+    }
+
+    struct Last {
+        let route: TunnelRoute
+        let host: String?
+        let at: Date
+        var age: String {
+            let s = Int(Date().timeIntervalSince(at))
+            return s < 120 ? "\(s)s ago" : s < 7200 ? "\(s / 60)m ago" : "\(s / 3600)h ago"
+        }
+    }
+
+    /// Older than this, a network's road is probed afresh.
+    static let maxAge: TimeInterval = 7 * 24 * 3600
+    /// Networks kept per pairing (the newest).
+    static let maxNetworks = 16
+
+    private static func key(code: String) -> String {
+        let token = RelayCrypto.routingToken(code: code)
+        let digest = SHA256.hash(data: Data(token.utf8))
+        return "relay.route." + digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func load(code: String) -> [String: Entry] {
+        guard let data = UserDefaults.standard.data(forKey: key(code: code)) else { return [:] }
+        return (try? JSONDecoder().decode([String: Entry].self, from: data)) ?? [:]
+    }
+
+    private static func store(_ all: [String: Entry], code: String) {
+        let kept = all.sorted { $0.value.at > $1.value.at }.prefix(maxNetworks)
+        if let data = try? JSONEncoder().encode(Dictionary(uniqueKeysWithValues: kept.map { ($0.key, $0.value) })) {
+            UserDefaults.standard.set(data, forKey: key(code: code))
+        }
+    }
+
+    static func last(code: String, network: String, now: Date = Date()) -> Last? {
+        guard let e = load(code: code)[network], now.timeIntervalSince(e.at) < maxAge,
+              let route = TunnelRoute(rawValue: e.route) else { return nil }
+        return Last(route: route, host: e.host, at: e.at)
+    }
+
+    static func remember(code: String, network: String, route: TunnelRoute, host: String?, now: Date = Date()) {
+        var all = load(code: code)
+        all[network] = Entry(route: route.rawValue, host: route == .direct ? host : nil, at: now)
+        store(all, code: code)
+    }
+
+    static func forget(code: String, network: String) {
+        var all = load(code: code)
+        guard all.removeValue(forKey: network) != nil else { return }
+        store(all, code: code)
+    }
+}
+
+extension Duration {
+    /// Whole milliseconds, for the connection log ("412ms").
+    var ms: String {
+        let c = components
+        return "\(c.seconds * 1000 + c.attoseconds / 1_000_000_000_000_000)ms"
+    }
+}
+
 /// The phone's current network, as far as LAN-direct cares.
 struct NetworkSnapshot: Sendable, Equatable, CustomStringConvertible {
     /// The Mac may be reachable directly: the path runs over Wi-Fi or wired

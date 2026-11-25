@@ -77,6 +77,72 @@ object LanCandidateStore {
 }
 
 /**
+ * The road that last connected on each network, kept across launches: after
+ * the Mac restarts (an update) or the app comes back, a connect on the same
+ * network dials the Mac's address that worked there without probing every
+ * candidate first, or goes straight to the relay where the relay was the
+ * road. Keyed per pairing; a network is its [NetworkSnapshot.key].
+ */
+object RouteMemory {
+    class Last(val route: TunnelRoute, val host: String?, val address: String?, val tailnet: Boolean, val viaVpn: Boolean, val at: Long) {
+        val age: String
+            get() {
+                val s = (System.currentTimeMillis() - at) / 1000
+                return if (s < 120) "${s}s ago" else if (s < 7200) "${s / 60}m ago" else "${s / 3600}h ago"
+            }
+    }
+
+    /** Older than this, a network's road is probed afresh. */
+    const val MAX_AGE = 7 * 24 * 3600 * 1000L
+    /** Networks kept per pairing (the newest). */
+    const val MAX_NETWORKS = 16
+
+    private fun key(code: String): String {
+        val digest = RelayCrypto.sha256(RelayCrypto.routingToken(code).toByteArray())
+        return "relay.route." + digest.take(8).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun load(code: String): Map<String, JsonValue> = Defaults.json(key(code))?.obj ?: emptyMap()
+
+    private fun store(all: Map<String, JsonValue>, code: String) {
+        val kept = all.entries.sortedByDescending { it.value["at"]?.long ?: 0L }.take(MAX_NETWORKS)
+        Defaults.setJson(key(code), JsonValue.wrap(kept.associate { it.key to it.value }))
+    }
+
+    fun last(code: String, network: String, now: Long = System.currentTimeMillis()): Last? {
+        val e = load(code)[network] ?: return null
+        val at = e["at"]?.long ?: return null
+        if (now - at >= MAX_AGE) return null
+        val route = when (e["route"]?.string) {
+            "direct" -> TunnelRoute.Direct
+            "relay" -> TunnelRoute.Relay
+            else -> return null
+        }
+        return Last(route, e["host"]?.string, e["address"]?.string, e["tailnet"]?.bool == true, e["vpn"]?.bool == true, at)
+    }
+
+    fun remember(code: String, network: String, route: TunnelRoute, host: String?, address: String?, tailnet: Boolean, viaVpn: Boolean, now: Long = System.currentTimeMillis()) {
+        val all = load(code).toMutableMap()
+        val direct = route == TunnelRoute.Direct
+        all[network] = JsonValue.of(
+            "route" to if (direct) "direct" else "relay",
+            "host" to host?.takeIf { direct },
+            "address" to address?.takeIf { direct },
+            "tailnet" to (direct && tailnet),
+            "vpn" to (direct && viaVpn),
+            "at" to now,
+        )
+        store(all, code)
+    }
+
+    fun forget(code: String, network: String) {
+        val all = load(code).toMutableMap()
+        if (all.remove(network) == null) return
+        store(all, code)
+    }
+}
+
+/**
  * The phone's current network, as far as LAN-direct cares.
  *
  * [local]: the Mac may be reachable directly: the default network runs over

@@ -33259,6 +33259,17 @@ ${memoryList}`;
                 // microtask (and IPC 'server-ready') fires without delay.
                 resolve(this.port);
 
+                // The phones' roads (the relay link, LAN direct) open now,
+                // not as a late step below: the steps wait out the launch's
+                // busy event loop between them, and as step 18 the relay came
+                // up 20–33 s after every restart — after each update the phone
+                // could reach this computer by no road at all for that long.
+                // The device name first: the relay registers under it.
+                withDiagnosticOperation('startup', 'startup.deviceName', () => this.applyDeviceNameFromSettings());
+                const relayStartedAt = Date.now();
+                withDiagnosticOperation('startup', 'startup.mobileRelay', () => this.syncMobileRelayFromSettings());
+                relayLog('log', `startup: relay link and LAN direct started ${Math.round(process.uptime() * 1000)}ms after launch (sync took ${Date.now() - relayStartedAt}ms)`);
+
                 // Post-listen startup, one named step per macrotask: the event
                 // loop runs between steps (IPC, the first renderer requests), a
                 // slow step is logged by name, and a stall that lands inside one
@@ -33407,20 +33418,6 @@ ${memoryList}`;
                         'weixin',
                         () => {
                             this.initializeWeixinBot();
-                        },
-                    ],
-                    // The user's "Device name", before anything advertises this computer.
-                    [
-                        'deviceName',
-                        () => {
-                            this.applyDeviceNameFromSettings();
-                        },
-                    ],
-                    // Start mobile relay client if enabled
-                    [
-                        'mobileRelay',
-                        () => {
-                            this.syncMobileRelayFromSettings();
                         },
                     ],
                     // Team host / membership, if configured. Routes are

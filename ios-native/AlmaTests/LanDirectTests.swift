@@ -124,4 +124,49 @@ final class LanDirectTests: XCTestCase {
         let home = await LanProbe.reach(LanCandidates(port: port, hosts: ["localhost"], tailnet: ["127.0.0.1"]), timeout: .milliseconds(400))
         XCTAssertEqual(home, LanReach(host: "localhost", tailnet: false))
     }
+
+    // MARK: RouteMemory
+
+    func testRouteMemoryKeepsTheLastRoadPerNetwork() {
+        let code = "route-memory-test-\(UUID().uuidString)"
+        let home = "wifi:en0 gw 192.168.1.1", cafe = "wifi:en0 gw 10.0.0.1"
+        XCTAssertNil(RouteMemory.last(code: code, network: home))
+        RouteMemory.remember(code: code, network: home, route: .direct, host: "192.168.1.5")
+        RouteMemory.remember(code: code, network: cafe, route: .relay, host: "ignored")
+        XCTAssertEqual(RouteMemory.last(code: code, network: home)?.route, .direct)
+        XCTAssertEqual(RouteMemory.last(code: code, network: home)?.host, "192.168.1.5")
+        XCTAssertEqual(RouteMemory.last(code: code, network: cafe)?.route, .relay)
+        XCTAssertNil(RouteMemory.last(code: code, network: cafe)?.host, "a relay entry keeps no host")
+        // Another pairing never sees this one's roads.
+        XCTAssertNil(RouteMemory.last(code: code + "-other", network: home))
+        RouteMemory.forget(code: code, network: home)
+        XCTAssertNil(RouteMemory.last(code: code, network: home))
+        XCTAssertNotNil(RouteMemory.last(code: code, network: cafe))
+        RouteMemory.forget(code: code, network: cafe)
+    }
+
+    func testRouteMemoryExpires() {
+        let code = "route-memory-test-\(UUID().uuidString)"
+        let then = Date(timeIntervalSinceNow: -RouteMemory.maxAge - 60)
+        RouteMemory.remember(code: code, network: "n", route: .direct, host: "10.0.0.2", now: then)
+        XCTAssertNil(RouteMemory.last(code: code, network: "n"))
+        XCTAssertNotNil(RouteMemory.last(code: code, network: "n", now: then))
+        RouteMemory.forget(code: code, network: "n")
+    }
+
+    func testRouteMemoryKeepsTheNewestNetworks() {
+        let code = "route-memory-test-\(UUID().uuidString)"
+        let base = Date()
+        for i in 0..<(RouteMemory.maxNetworks + 4) {
+            RouteMemory.remember(code: code, network: "n\(i)", route: .relay, host: nil, now: base.addingTimeInterval(Double(i)))
+        }
+        XCTAssertNil(RouteMemory.last(code: code, network: "n0", now: base))
+        XCTAssertNotNil(RouteMemory.last(code: code, network: "n\(RouteMemory.maxNetworks + 3)", now: base))
+        for i in 0..<(RouteMemory.maxNetworks + 4) { RouteMemory.forget(code: code, network: "n\(i)") }
+    }
+
+    func testDurationMillisecondsForTheLog() {
+        XCTAssertEqual(Duration.milliseconds(1500).ms, "1500ms")
+        XCTAssertEqual(Duration.seconds(2).ms, "2000ms")
+    }
 }
