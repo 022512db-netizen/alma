@@ -202,6 +202,9 @@ type RemoteTunnelDeps struct {
 	// Routes are the roads the user left on (Settings → Network); nil
 	// keeps all three.
 	Routes func() RemoteRoutes
+	// Why, when set, says how each direct address failed once none
+	// answered (RemoteProbeDiagnose); the log carries it.
+	Why func(c RemoteLan, timeout time.Duration) RemoteProbeWhy
 }
 
 // RemoteRoutes are the roads to a remote computer switched off in
@@ -321,6 +324,9 @@ type RemoteTunnel struct {
 	nlisten       int
 	lastUsed      time.Time
 	openSockets   int
+	// lanDenied: the last direct checks found macOS keeping Alma off the
+	// local network (RemoteProbeWhy.LocalNetworkDenied).
+	lanDenied bool
 }
 
 // NewRemoteTunnel returns an idle tunnel.
@@ -523,9 +529,15 @@ func (t *RemoteTunnel) dial(epoch int) error {
 		return nil
 	}
 	if r := t.routes(); r.NoRelay && !r.NoDirect() {
+		msg := RemoteRelayOffError
+		t.mu.Lock()
+		if t.lanDenied {
+			msg = RemoteLocalNetworkError
+		}
+		t.mu.Unlock()
 		t.log("route: none (the relay is switched off)")
-		t.setStatus(TunnelError, "", RemoteRelayOffError, false)
-		return errors.New(RemoteRelayOffError)
+		t.setStatus(TunnelError, "", msg, false)
+		return errors.New(msg)
 	}
 	relay, err := t.dialRelay(epoch)
 	if err != nil {
@@ -646,10 +658,18 @@ func (t *RemoteTunnel) dialDirect(epoch int) (*RemoteClient, bool) {
 	}
 	host := t.deps.Probe(probe, rmtLanProbe)
 	if host == "" {
-		t.log("route: relay (host not reachable on the LAN: " + strings.Join(append(append([]string(nil), cands.Hosts...), cands.Tailnet...), ", ") + ":" + strconv.Itoa(cands.Port) + ")")
+		road := "relay"
+		if r.NoRelay {
+			road = "none"
+		}
+		t.log("route: " + road + " (host not reachable on the LAN: " + strings.Join(append(append([]string(nil), cands.Hosts...), cands.Tailnet...), ", ") + ":" + strconv.Itoa(cands.Port) + ")")
 		t.failedHere(nw.Key)
+		t.explain(probe, r.NoRelay)
 		return nil, false
 	}
+	t.mu.Lock()
+	t.lanDenied = false
+	t.mu.Unlock()
 	if !t.current(epoch) {
 		return nil, false
 	}
@@ -669,6 +689,32 @@ func (t *RemoteTunnel) dialDirect(epoch int) (*RemoteClient, bool) {
 	}
 	t.log("route: direct via " + host + ":" + strconv.Itoa(cands.Port) + " (rtt " + c.RTT().Round(time.Millisecond).String() + ")")
 	return c, tailnet
+}
+
+// explain logs why no direct address answered (deps.Why). With the relay
+// off the tunnel fails on it, so it waits for the answer, which may name
+// macOS's Local Network privacy as the cause; otherwise the relay goes
+// ahead and the reasons follow in the log.
+func (t *RemoteTunnel) explain(probe RemoteLan, wait bool) {
+	if t.deps.Why == nil {
+		return
+	}
+	run := func() {
+		w := t.deps.Why(probe, rmtLanProbe)
+		t.mu.Lock()
+		t.lanDenied = w.LocalNetworkDenied
+		t.mu.Unlock()
+		line := "route: direct checks: " + w.String()
+		if w.LocalNetworkDenied {
+			line += " (macOS Local Network privacy is keeping Alma off the LAN: System Settings → Privacy & Security → Local Network)"
+		}
+		t.log(line)
+	}
+	if wait {
+		run()
+	} else {
+		go run()
+	}
 }
 
 func (t *RemoteTunnel) dialRelay(epoch int) (*RemoteClient, error) {

@@ -74,6 +74,9 @@ type RemoteHostsConfig struct {
 	// Network and Probe default to the real ones (tests replace them).
 	Network func() RemoteNetwork
 	Probe   func(c RemoteLan, timeout time.Duration) string
+	// Why says how each direct address failed (RemoteProbeDiagnose with
+	// the real Probe; tests leave it nil).
+	Why func(c RemoteLan, timeout time.Duration) RemoteProbeWhy
 	// Proxy picks the relay socket's proxy (RemoteProxyFunc: the app's
 	// network.proxy); nil keeps the environment's.
 	Proxy func(*http.Request) (*url.URL, error)
@@ -113,6 +116,9 @@ func NewRemoteHosts(cfg RemoteHostsConfig) *RemoteHosts {
 	}
 	if cfg.Probe == nil {
 		cfg.Probe = RemoteFirstReachable
+		if cfg.Why == nil {
+			cfg.Why = RemoteProbeDiagnose
+		}
 	}
 	return &RemoteHosts{cfg: cfg, token: rmtB64(b), tunnels: map[string]*RemoteTunnel{}}
 }
@@ -385,6 +391,7 @@ func (m *RemoteHosts) makeTunnel(link, label string) (*RemoteTunnel, error) {
 		},
 		Log:    func(msg string) { m.writeLog("[herdr-remote " + label + "] " + msg) },
 		Routes: m.cfg.Routes,
+		Why:    m.cfg.Why,
 	})
 	t.candKey = key
 	return t, nil
@@ -428,24 +435,34 @@ var lanLearn = 20 * time.Second
 // there are none, or none answers, they are learned over the relay in the
 // background, so the next window goes direct.
 func (m *RemoteHosts) DirectURL(origin, code string) string {
+	u, _ := m.DirectRoad(origin, code)
+	return u
+}
+
+// DirectRoad is DirectURL, with an error when there is no road at all: no
+// direct address answers and the relay is switched off in Settings →
+// Network. The window then says so instead of going through the relay
+// anyway, slowly, against the setting (Discord: jym).
+func (m *RemoteHosts) DirectRoad(origin, code string) (string, error) {
 	if code == "" {
-		return ""
+		return "", nil
 	}
 	var r RemoteRoutes
 	if m.cfg.Routes != nil {
 		r = m.cfg.Routes()
 	}
 	if r.NoDirect() {
-		return ""
+		return "", nil
 	}
 	nw := m.cfg.Network()
 	if !nw.Local && !r.NoRelay {
-		return ""
+		return "", nil
 	}
 	key := RemoteCandidateKey(code)
 	m.lanMu.Lock()
 	cands := RemoteParseLan(m.readLan()[key])
 	m.lanMu.Unlock()
+	denied := false
 	if cands != nil {
 		probe := r.allow(*cands)
 		if !r.NoRelay && m.tailnetSlow(key, nw.Key) {
@@ -458,20 +475,55 @@ func (m *RemoteHosts) DirectURL(origin, code string) string {
 					road = "tailnet"
 				}
 				m.writeLog("[handoff] direct via " + road + " " + host + ":" + strconv.Itoa(cands.Port))
-				return RemoteLanURL(host, cands.Port)
+				return RemoteLanURL(host, cands.Port), nil
 			}
+			denied = m.explainHandoff(probe, r.NoRelay)
 		}
-		m.writeLog("[handoff] relay (no direct address answers)")
+		if r.NoRelay {
+			m.writeLog("[handoff] none (no direct address answers, the relay is switched off)")
+		} else {
+			m.writeLog("[handoff] relay (no direct address answers)")
+		}
 	}
 	if r.NoRelay {
-		return ""
+		if denied {
+			return "", errors.New(RemoteLocalNetworkError)
+		}
+		return "", errors.New(RemoteRelayOffError)
 	}
 	m.learning.Add(1)
 	go func() {
 		defer m.learning.Done()
 		m.learnLan(origin, code, key)
 	}()
-	return ""
+	return "", nil
+}
+
+// explainHandoff logs how each direct address failed (cfg.Why), waiting
+// for it when the relay is off; true when macOS's Local Network privacy is
+// the cause.
+func (m *RemoteHosts) explainHandoff(probe RemoteLan, wait bool) bool {
+	if m.cfg.Why == nil {
+		return false
+	}
+	run := func() bool {
+		w := m.cfg.Why(probe, rmtLanProbe)
+		line := "[handoff] direct checks: " + w.String()
+		if w.LocalNetworkDenied {
+			line += " (macOS Local Network privacy is keeping Alma off the LAN)"
+		}
+		m.writeLog(line)
+		return w.LocalNetworkDenied
+	}
+	if wait {
+		return run()
+	}
+	m.learning.Add(1)
+	go func() {
+		defer m.learning.Done()
+		run()
+	}()
+	return false
 }
 
 // tailnetSlow: a herdr tunnel to the pairing's host found its tailnet road
