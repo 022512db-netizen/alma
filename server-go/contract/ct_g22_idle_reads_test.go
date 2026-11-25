@@ -91,6 +91,7 @@ func TestCtG22IdleReads(t *testing.T) {
 		"/api/team/status", "/api/herdr/info", "/api/herdr/setup", "/api/tts/speech/model-status",
 		"/api/refs/search?q=g22", "/api/refs/search?q=", "/api/refs/search?q=today&kinds=date",
 		"/api/personal/runs",
+		"/api/personal/past", "/api/personal/runs/g23-none", // G23
 	}
 	first := map[string]*ctResp{}
 	for _, p := range paths {

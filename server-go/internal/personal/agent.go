@@ -306,15 +306,17 @@ func (a *Agent) SetMainThread(ctx context.Context, threadID string) error {
 // ones are left out.
 func (a *Agent) PastMainThreads(ctx context.Context) ([]any, error) {
 	a.mu.Lock()
-	host, err := a.need()
-	if err != nil {
-		a.mu.Unlock()
-		return nil, err
-	}
 	main := a.settingsLocked().ThreadID
 	past := append([]*jsonx.Object(nil), a.st.pastMain...)
+	host, err := a.need()
 	a.mu.Unlock()
 	out := []any{}
+	if len(past) == 0 {
+		return out, nil // G23: the idle agent (no host) has none to look up
+	}
+	if err != nil {
+		return nil, err
+	}
 	for i := len(past) - 1; i >= 0; i-- {
 		id := sv(past[i], "threadId")
 		if id == main {

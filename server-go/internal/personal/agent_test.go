@@ -357,3 +357,21 @@ func TestPastMainThreads(t *testing.T) {
 		t.Fatal(code, body)
 	}
 }
+
+// G23: a lazy server's idle agent (no state, no host) answers the past
+// main threads and a run by id as Node's fresh agent would.
+func TestIdleAgentPastAndRun(t *testing.T) {
+	s := &Service{Idle: func() *Agent { return New(t.TempDir(), nil) }}
+	if code, body := serve(t, s, "GET", "/api/personal/past", ""); code != 200 || body != `{"threads":[]}` {
+		t.Fatal(code, body)
+	}
+	if code, body := serve(t, s, "GET", "/api/personal/runs/r1", ""); code != 404 || body != `{"error":"No such run"}` {
+		t.Fatal(code, body)
+	}
+	// An agent with past threads still needs its host to name them.
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "state.json"), []byte(`{"pastMain":[{"threadId":"x","until":"2026-01-01T00:00:00.000Z"}]}`), 0o644)
+	if _, err := New(dir, nil).PastMainThreads(context.Background()); err == nil {
+		t.Fatal("past threads looked up without a host")
+	}
+}

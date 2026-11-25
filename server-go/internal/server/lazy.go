@@ -419,7 +419,12 @@ func (s *Server) lazyIdleRoute(r *http.Request, group string) bool {
 				return false
 			}
 		default:
-			return false
+			// G23: the past main threads and a run by id, of the empty
+			// agent. Kill switch ALMA_NODE_GEN_LAZY_PERSONALREADS=1.
+			id, isRun := strings.CutPrefix(path, "/api/personal/runs/")
+			if path != "/api/personal/past" && (!isRun || id == "" || strings.Contains(id, "/")) || !s.idleFor("PERSONALREADS") {
+				return false
+			}
 		}
 		return s.personalIdle() != nil
 	}

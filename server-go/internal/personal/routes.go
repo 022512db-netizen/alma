@@ -148,7 +148,7 @@ func (s *Service) setMain(w http.ResponseWriter, r *http.Request, b []byte, over
 // past is GET /api/personal/past: the conversations that were the main
 // one before.
 func (s *Service) past(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	a, err := s.need()
+	a, err := s.reader() // G23: the idle agent's, none
 	var threads []any
 	if err == nil {
 		threads, err = a.PastMainThreads(r.Context())
@@ -319,7 +319,7 @@ func rowsJSON(l []*jsonx.Object) []any {
 }
 
 func (s *Service) run(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	a, err := s.need()
+	a, err := s.reader() // G23: the idle agent has no run
 	if err != nil {
 		return fail(w, r, err)
 	}
