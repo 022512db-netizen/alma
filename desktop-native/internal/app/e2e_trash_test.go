@@ -225,3 +225,82 @@ func TestE2ETrash(t *testing.T) {
 		t.Fatalf("pending deletes left: %d", len(a.ux7.groups))
 	}
 }
+
+// TestE2ETrashReal runs Recently Deleted against the server's own routes
+// (no stand-in): a deleted chat is listed with its 30 days, Restore puts
+// it back on the server and in the sidebar, Delete Now removes it for good.
+// E2E_SERVER=go sends the DELETE through server-go's delete.
+func TestE2ETrashReal(t *testing.T) {
+	base := os.Getenv("ALMA_E2E_URL")
+	if base == "" {
+		t.Skip("ALMA_E2E_URL not set")
+	}
+	p := &pump{ch: make(chan func(), 4096)}
+	a := New()
+	a.post = p.post
+	tt := ui.NewTester(a.View, 1280, 820)
+	tt.SetScale(2)
+	a.Connect(base)
+	defer a.Close()
+	p.until(t, "connect", 20*time.Second, tt, func() bool { return a.connected && a.threadsReady })
+	const title = "Packing list for Hokkaido"
+	th, err := a.client.CreateThread(a.ctx, map[string]any{"title": title})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.client.DeleteThread(a.ctx, th.ID); err != nil {
+		t.Fatal(err)
+	}
+	listed := func() []api.TrashedThread {
+		ts, err := a.client.TrashedThreads(a.ctx)
+		if err != nil {
+			t.Fatalf("list: %v", err)
+		}
+		return ts
+	}
+	if ts := listed(); !slices.ContainsFunc(ts, func(x api.TrashedThread) bool {
+		return x.ID == th.ID && x.Title == title && x.DaysLeft(time.Now()) == 30
+	}) {
+		t.Fatalf("not in Recently Deleted: %+v", ts)
+	}
+	in := func(id string) bool {
+		return slices.ContainsFunc(a.threads, func(x api.Thread) bool { return x.ID == id })
+	}
+	p.until(t, "gone from sidebar", 10*time.Second, tt, func() bool { return !in(th.ID) })
+
+	a.palRun("action:recently-deleted", "")
+	p.until(t, "list", 10*time.Second, tt, func() bool { return a.trash.loaded && tt.HasText(title) && tt.HasText("30 days left") })
+	r := tt.FindAll("Restore")
+	if len(r) == 0 {
+		t.Fatalf("no Restore in %q", tt.Texts())
+	}
+	tt.ClickAt(r[0].X+r[0].W/2, r[0].Y+r[0].H/2)
+	mine := func(ts []api.TrashedThread) bool {
+		return slices.ContainsFunc(ts, func(x api.TrashedThread) bool { return x.ID == th.ID })
+	}
+	// Newest first: the Restore on top is this chat's (another test may have left entries).
+	p.until(t, "restored", 10*time.Second, tt, func() bool { return in(th.ID) && !mine(a.trash.list) })
+	if got, err := a.client.Thread(a.ctx, th.ID); err != nil || got.Title != title {
+		t.Fatalf("restored thread: %v %+v", err, got)
+	}
+	if ts := listed(); mine(ts) {
+		t.Fatalf("still listed: %+v", ts)
+	}
+
+	// Delete it again, then Delete Now: nothing left on the server.
+	if err := a.client.DeleteThread(a.ctx, th.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.client.PurgeTrashedThread(a.ctx, th.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ts := listed(); mine(ts) {
+		t.Fatalf("purged but listed: %+v", ts)
+	}
+	if _, err := a.client.Thread(a.ctx, th.ID); err == nil {
+		t.Fatal("purged thread still served")
+	}
+	if _, err := a.client.RestoreThread(a.ctx, th.ID); err == nil {
+		t.Fatal("restored a purged thread")
+	}
+}
