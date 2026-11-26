@@ -135,6 +135,13 @@ type surface struct {
 	caret    platform.RectF
 	input    platform.TextInputState
 
+	// touch follows the fingers on the surface (surface_touch.go);
+	// touchPassed are those left to DefWindowProc, over a web view, and
+	// tapping tells that a tap of theirs presses as the mouse.
+	touch       platform.TouchGesture
+	touchPassed []uint32
+	tapping     bool
+
 	// keyTaken tells that the content took the key down, whose
 	// WM_SYSCHAR then opens no menu.
 	keyTaken bool
@@ -657,7 +664,13 @@ func (s *surface) pointer(kind platform.SurfaceEventKind, lp uintptr, button int
 		ms, _, _ := procGetDoubleClickTime.Call()
 		at, _, _ := procGetMessageTime.Call()
 		w, h := systemMetric(smCxDoubleClk, s.hwnd), systemMetric(smCyDoubleClk, s.hwnd)
-		clicks = s.clicks.Press(button, float64(x), float64(y), uint32(at), platform.DoubleClick{Time: time.Duration(ms) * time.Millisecond, DX: float64(w) / 2, DY: float64(h) / 2})
+		dc := platform.DoubleClick{Time: time.Duration(ms) * time.Millisecond, DX: float64(w) / 2, DY: float64(h) / 2}
+		if s.tapping {
+			// Taps land further apart than clicks.
+			slop := platform.TouchSlop * float64(s.dpi()) / 96
+			dc.DX, dc.DY = max(dc.DX, slop), max(dc.DY, slop)
+		}
+		clicks = s.clicks.Press(button, float64(x), float64(y), uint32(at), dc)
 	}
 	s.send(platform.SurfaceEvent{Kind: kind, X: s.toDIP(int32(x)), Y: s.toDIP(int32(y)), Button: button, Clicks: clicks, Mods: mods()})
 }
@@ -669,7 +682,13 @@ func (s *surface) message(hwnd uintptr, m uint32, wp, lp uintptr) (uintptr, bool
 		if s.forwardMouse(m, wp, lp) {
 			return 0, true // the web view under the pointer takes it
 		}
+	case wmPointerDown, wmPointerUpdate, wmPointerUp, wmPointerCaptureChanged:
+		return s.touchMessage(hwnd, m, wp, lp)
 	case wmTimer:
+		if wp == timerTouchCoast {
+			s.touchCoast(hwnd)
+			return 0, true
+		}
 		if wp == timerUncloak {
 			s.uncloak()
 			return 0, true
