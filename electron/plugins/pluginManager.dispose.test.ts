@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', () => ({
+vi.mock('../headless/electron-shim', () => ({
     app: { getPath: () => '/tmp/alma-plugin-manager-test', getVersion: () => '0.0.0-test', on: vi.fn() },
     ipcMain: { handle: vi.fn(), on: vi.fn() },
     BrowserWindow: { getAllWindows: () => [] },

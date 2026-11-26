@@ -8,7 +8,7 @@
  * Windows: Start Menu shortcuts. Elsewhere, and in the headless server (no
  * desktop to pick from), the list is unsupported.
  */
-import { app, nativeImage, shell } from 'electron';
+import { app, nativeImage, shell } from './headless/electron-shim';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

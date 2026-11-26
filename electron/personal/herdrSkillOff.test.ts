@@ -8,7 +8,7 @@ const home = await vi.hoisted(async () => {
     const nodePath = await import('path');
     return nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'alma-herdr-skill-off-'));
 });
-vi.mock('electron', () => ({ app: { getPath: () => home, getAppPath: () => home, isPackaged: false } }));
+vi.mock('../headless/electron-shim', () => ({ app: { getPath: () => home, getAppPath: () => home, isPackaged: false } }));
 
 import { skillsManager, type SkillDBState } from '../skills/skillsManager';
 import { PersonalAgent, type PersonalHost } from './personalAgent';

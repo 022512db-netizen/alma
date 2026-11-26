@@ -12,7 +12,6 @@
  * (`<workspaceId>#tab:<tabId>`), ref-counted here across sockets.
  */
 
-import { getMainWindow } from './main-window-ref';
 import { iabManager, viewerKey } from './tools/iabManager';
 
 export interface IabTabSnapshotTab {
@@ -91,11 +90,8 @@ export function onIabTabsChanged(cb: (workspaceId: string) => void): () => void 
 }
 
 /** Main → renderer: a phone asked for a tab change; the renderer's tab store applies it. */
-export function sendIabTabCommand(workspaceId: string, command: IabTabCommand): boolean {
-    const win = getMainWindow();
-    if (!win || win.isDestroyed()) return false;
-    win.webContents.send('iab:tab-command', { workspaceId, ...command });
-    return true;
+export function sendIabTabCommand(_workspaceId: string, _command: IabTabCommand): boolean {
+    return false;
 }
 
 /**

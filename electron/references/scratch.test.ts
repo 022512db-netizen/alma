@@ -4,7 +4,7 @@ import type { ScratchReferenceRow } from '../database-sqlite';
 const rows = new Map<string, ScratchReferenceRow>();
 const cited = new Set<string>();
 
-vi.mock('electron', () => ({ app: { getPath: () => '/tmp/alma-scratch-test' } }));
+vi.mock('../headless/electron-shim', () => ({ app: { getPath: () => '/tmp/alma-scratch-test' } }));
 vi.mock('../database-sqlite', () => ({
     databaseService: {
         getScratchReference: (id: string) => rows.get(id),

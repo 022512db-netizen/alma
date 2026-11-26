@@ -1,5 +1,5 @@
 import process from 'node:process';
-import { app } from 'electron';
+import { app } from '../headless/electron-shim';
 
 import { __webSearchInternal } from './webSearch';
 

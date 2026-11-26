@@ -6,7 +6,7 @@ vi.mock('./database-sqlite', () => ({ databaseService: {} }));
 vi.mock('./tool-model', () => ({ getMemoryToolModel: vi.fn() }));
 vi.mock('./ai-model', () => ({ getAIModelByProviderId: vi.fn() }));
 vi.mock('./tools/recall', () => ({ getEmbeddingProvider: vi.fn() }));
-vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => process.cwd() } }));
+vi.mock('./headless/electron-shim', () => ({ app: { isPackaged: false, getAppPath: () => process.cwd() } }));
 
 import { MemorySleepService } from './memory-sleep-service';
 

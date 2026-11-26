@@ -13,7 +13,7 @@
  *                     asks at the computer once.
  */
 
-import { desktopCapturer, screen } from 'electron';
+import { desktopCapturer, screen } from './headless/electron-shim';
 import { execFile } from 'node:child_process';
 import type { RemoteInputArgs } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';

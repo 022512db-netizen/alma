@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', () => ({ BrowserWindow: class {} }));
+vi.mock('./headless/electron-shim', () => ({ BrowserWindow: class {} }));
 
 import { EventEmitter } from 'node:events';
 import type { WebSocket } from 'ws';

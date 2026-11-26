@@ -3,7 +3,7 @@ import { tool, zodSchema, type ToolSet } from 'ai';
 import { z } from 'zod';
 import * as fs from 'fs';
 import * as path from 'path';
-import { app } from 'electron';
+import { app } from './headless/electron-shim';
 import { EventEmitter } from 'events';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';

@@ -8,7 +8,7 @@ const { display, getSources } = vi.hoisted(() => ({
     display: { id: 0, label: '', bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1 },
     getSources: vi.fn(async (_opts: unknown) => [] as unknown[]),
 }));
-vi.mock('electron', () => ({
+vi.mock('./headless/electron-shim', () => ({
     app: {},
     nativeImage: {},
     desktopCapturer: { getSources },

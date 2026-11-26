@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { asSchema, safeValidateTypes } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
-vi.mock('electron', async () => await import('../headless/electron-shim'));
 
 import { askUserQuestionTool } from './askUserQuestion';
 import { attemptCompletionTool } from './attemptCompletion';

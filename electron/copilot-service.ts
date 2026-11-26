@@ -1,4 +1,4 @@
-import { app, net, safeStorage } from 'electron';
+import { app, net, safeStorage } from './headless/electron-shim';
 import fs from 'fs';
 import path from 'path';
 import { authEndpoint, type GoBridgePost } from './auth-endpoint';

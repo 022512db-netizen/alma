@@ -25,7 +25,7 @@
  */
 
 import { execFile, spawn, ChildProcess } from 'child_process';
-import { desktopCapturer, nativeImage, powerMonitor, screen as electronScreen } from 'electron';
+import { desktopCapturer, nativeImage, powerMonitor, screen as electronScreen } from '../headless/electron-shim';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';

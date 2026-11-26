@@ -12,7 +12,7 @@
  * - Handles OAuth callback via local HTTP server
  */
 
-import { shell, safeStorage, BrowserWindow } from 'electron';
+import { shell, safeStorage, BrowserWindow } from './headless/electron-shim';
 import crypto from 'crypto';
 import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { OAuthClientMetadata, OAuthTokens, OAuthClientInformationMixed } from '@modelcontextprotocol/sdk/shared/auth.js';

@@ -14,7 +14,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { app } from 'electron';
+import { app } from '../headless/electron-shim';
 import { spawn } from 'child_process';
 import { pluginHooks, type HookName, type HookHandler } from '../plugins/hooks';
 import type { Disposable } from '../plugins/types';

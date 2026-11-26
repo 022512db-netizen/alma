@@ -16,7 +16,7 @@ import path from 'path';
 import os from 'os';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', () => ({
+vi.mock('./headless/electron-shim', () => ({
     app: { getPath: () => os.tmpdir(), getAppPath: () => process.cwd(), isPackaged: false, getVersion: () => '0.0.0', on: () => {} },
     safeStorage: { isEncryptionAvailable: () => false },
     shell: {},

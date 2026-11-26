@@ -1,5 +1,5 @@
 import { tool, zodSchema } from 'ai';
-import { BrowserWindow, session, type WebContents } from 'electron';
+import { BrowserWindow, session, type WebContents } from '../headless/electron-shim';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { z } from 'zod';

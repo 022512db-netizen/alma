@@ -9,7 +9,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import { app } from 'electron';
+import { app } from './headless/electron-shim';
 
 const execFileAsync = promisify(execFile);
 

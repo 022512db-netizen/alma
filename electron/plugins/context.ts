@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as http from 'http';
-import { app, BrowserWindow, ipcMain, safeStorage, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, safeStorage, shell } from '../headless/electron-shim';
 import { z } from 'zod';
 import type { Disposable, PluginInfo, PluginPermission } from './types';
 import type { ToolResultSafetyMode } from '../tools/toolResultCleaner';
@@ -10,7 +10,6 @@ import { themeManager, type PluginTheme, type PluginThemeColors, type PluginThem
 import { statusBarManager } from './statusBarManager';
 import { providerRegistry } from './providerRegistry';
 import { isRemoteSignInHost, offerCallback, offerLink } from './remoteSignIn';
-import { getMainWindow } from '../main-window-ref';
 import { addPluginUIHelloProvider, sendToPluginUIHost, setPluginUIProgressCanceller, setPluginUIResponder, type PluginUIFrame } from './uiHost';
 
 // ============================================================================
@@ -40,9 +39,6 @@ function isPrimaryPluginUIWindow(window: BrowserWindow): boolean {
 function getPluginUITargetWindow(): BrowserWindow | null {
     const focused = BrowserWindow.getFocusedWindow();
     if (focused && isPrimaryPluginUIWindow(focused)) return focused;
-
-    const main = getMainWindow();
-    if (main && !main.isDestroyed()) return main;
 
     return BrowserWindow.getAllWindows().find(isPrimaryPluginUIWindow) ?? null;
 }

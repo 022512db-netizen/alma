@@ -21,7 +21,7 @@ import { resolveHostIdForPath } from '../remote/remoteHostService';
 import * as planWeave from '../plan-weave';
 import { parseProjectCard, parseProjectConfig } from '../projectCard';
 import os from 'os';
-import { app } from 'electron';
+import { app } from '../headless/electron-shim';
 import { readFileSync } from 'fs';
 import { parseArtifacts, getDisplayLanguage } from '../../src/lib/artifactParser';
 import { getTask, listTasks } from '../tools/taskManager';

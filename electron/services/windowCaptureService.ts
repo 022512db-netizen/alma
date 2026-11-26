@@ -1,11 +1,12 @@
-import { app, clipboard, dialog, ipcMain, nativeImage, screen } from 'electron';
+import { app, clipboard, dialog, ipcMain, nativeImage, screen } from '../headless/electron-shim';
 import { promises as fsp } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { getMainWindow } from '../main-window-ref';
+import type { BrowserWindow } from '../headless/electron-shim';
+const getMainWindow = (): BrowserWindow | null => null;
 
 const execFileAsync = promisify(execFile);
 

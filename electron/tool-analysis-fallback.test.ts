@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', async () => await import('./headless/electron-shim'));
 
 const { toolPicksOrFallback, AUTO_TOOL_FALLBACK } = await import('./tool-analysis');
 

@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain } from 'electron';
+import { BrowserWindow, ipcMain } from '../headless/electron-shim';
 import type { Disposable } from './types';
 import { addPluginUIHelloProvider, sendToPluginUIHost } from './uiHost';
 

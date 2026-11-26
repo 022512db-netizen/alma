@@ -14,7 +14,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { BoundedSeenSet } from './inbound-dedupe';
 import { RecentTextStore, idsOf, parseWeixinJson, quoteContext } from './weixin-ref';
-import { app } from 'electron';
+import { app } from '../headless/electron-shim';
 import { authEndpoint } from '../auth-endpoint';
 
 const execFileAsync = promisify(execFile);

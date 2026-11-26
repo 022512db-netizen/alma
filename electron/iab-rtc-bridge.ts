@@ -36,7 +36,7 @@
  * every new session goes to it. Electron never attaches one.
  */
 
-import { BrowserWindow } from 'electron';
+import { BrowserWindow } from './headless/electron-shim';
 import { randomBytes } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import type { IabFrame } from './tools/iabManager';

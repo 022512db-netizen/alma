@@ -1,4 +1,4 @@
-import { app, BrowserWindow, session, type WebContents } from 'electron';
+import { app, BrowserWindow, session, type WebContents } from '../headless/electron-shim';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { applyProxyToSession, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
@@ -8,7 +8,6 @@ import { iabManager } from './iabManager';
 import { iabNativeHost } from '../iab-native-host';
 import { htmlToMarkdown } from './htmlToMarkdown';
 import { MAIN_CONTENT_HTML_SCRIPT, NativeIabBrowser, NATIVE_BROWSER_FALLBACK_HINT, READ_DOM_SCRIPT, usesNativeIabBrowser } from './nativeIabBrowser';
-import { getMainWindow } from '../main-window-ref';
 import { databaseService } from '../database-sqlite';
 
 const _require = createRequire(import.meta.url);
@@ -326,40 +325,8 @@ class BrowserManager {
      * thread without a workspace, or a tab that could not be opened — and the
      * caller then uses a hidden window instead of failing the call.
      */
-    private async navigateInSidebar(url: string): Promise<{ url: string; title: string } | null> {
-        if (process.env.ALMA_HEADLESS === '1') return null;
-        const mainWindow = getMainWindow();
-        if (!mainWindow || mainWindow.isDestroyed()) return null;
-        const workspaceId = currentWorkspaceId();
-        if (!workspaceId) return null;
-        try {
-            await iabManager.navigate(workspaceId, url, currentThread());
-        } catch (e) {
-            if (!isAbortedLoad(e) || !iabManager.hasLiveTarget(workspaceId)) {
-                console.warn('[BrowserOpen] sidebar browser unavailable, using hidden window:', e instanceof Error ? e.message : e);
-                return null;
-            }
-        }
-        const target: BrowserTarget = { kind: 'sidebar', workspaceId };
-        const first = this.liveWebContents(target);
-        if (!first) return null;
-        let wc: WebContents = first;
-        const key = this.currentKey();
-        const previous = this.targets.get(key);
-        if (previous?.kind === 'hidden' && !previous.win.isDestroyed()) previous.win.destroy();
-        this.targets.set(key, target);
-        // The tab can still be handed to another host after the load (the
-        // renderer moves a background-parked tab into the sidebar); its page
-        // reloads there, so settle on the replacement instead of reading a
-        // destroyed WebContents ("Object has been destroyed").
-        for (let attempt = 0; ; attempt++) {
-            const wcId = wc.id; // unreadable once destroyed
-            await waitForPageLoad(wc);
-            if (!wc.isDestroyed()) return { url: wc.getURL(), title: pageTitle(wc) };
-            const next: { wc: WebContents } | null = attempt < 2 ? await iabManager.waitForReplacement(workspaceId, wcId) : null;
-            if (!next || next.wc.isDestroyed()) throw new Error('The browser tab was closed while the page was loading. Use BrowserOpen again.');
-            wc = next.wc;
-        }
+    private async navigateInSidebar(_url: string): Promise<{ url: string; title: string } | null> {
+        return null;
     }
 
     async navigate(url: string): Promise<{ url: string; title: string }> {

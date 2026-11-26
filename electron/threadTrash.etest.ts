@@ -3,15 +3,15 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type { UIMessage } from 'ai';
+import { app } from './headless/electron-shim';
 import { DatabaseService, THREAD_TRASH_RETENTION_DAYS } from './database-sqlite';
-
 /**
  * Recently Deleted (thread_trash): deleteThread keeps a copy of the chat for
  * 30 days, restoreTrashedThread puts it back as it was, a permanent delete and
  * the purge leave nothing behind.
  *
- * Runs against the REAL DatabaseService on the Electron better-sqlite3 binding
- * (see vitest.electron.config.ts).
+ * Runs against the REAL DatabaseService on the Node better-sqlite3 binding
+ * (see vitest.native.config.ts).
  */
 
 const uiMsg = (id: string, role: 'user' | 'assistant', text: string): UIMessage => ({ id, role, parts: [{ type: 'text', text }] }) as UIMessage;
@@ -116,8 +116,8 @@ describe('thread trash', () => {
     });
 
     it('keeps a trashed chat’s own folder until it is purged', () => {
-        // A temporary (incognito-style) chat folder under userData/workspaces (cwd under the electron stub).
-        const ws = db.createWorkspace({ name: 'tmp', path: path.join(process.cwd(), 'workspaces', 'trash-etest'), isTemporary: true, showInList: false });
+        // A temporary (incognito-style) chat folder under userData/workspaces.
+        const ws = db.createWorkspace({ name: 'tmp', path: path.join(app.getPath('userData'), 'workspaces', 'trash-etest'), isTemporary: true, showInList: false });
         const t = db.createThread('temp chat', undefined, ws.id);
         db.deleteThread(t.id);
         expect(db.orphanedChatWorkspace(ws.id)).toBeNull();

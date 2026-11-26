@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
         message: { role: 'assistant', parts: [{ type: 'text', text: 'Reminder delivered' }] },
     })),
 }));
-vi.mock('electron', () => ({ app: { isPackaged: false } }));
+vi.mock('../headless/electron-shim', () => ({ app: { isPackaged: false } }));
 vi.mock('fs', () => ({
     mkdirSync: vi.fn(),
     existsSync: (p: string) => mocks.files.has(p),

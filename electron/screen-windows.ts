@@ -6,7 +6,7 @@
  * reached through the capture host it registers (window-capture-native-host.ts).
  */
 
-import { screen } from 'electron';
+import { screen } from './headless/electron-shim';
 import type { LinuxScreen, ScreenDisplay } from './screen-linux';
 import {
     hasNativeHost,

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-rearview-'));
-vi.mock('electron', () => ({ app: { getPath: () => dir }, Notification: { isSupported: () => false } }));
+vi.mock('./headless/electron-shim', () => ({ app: { getPath: () => dir }, Notification: { isSupported: () => false } }));
 
 import express from 'express';
 import { rearview, registerRearviewGoBridge } from './rearview';

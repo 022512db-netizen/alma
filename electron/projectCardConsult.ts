@@ -20,7 +20,7 @@
 import type { Application, Request, Response } from 'express';
 import * as fs from 'fs';
 import * as path from 'path';
-import { app as electronApp } from 'electron';
+import { app as electronApp } from './headless/electron-shim';
 import { databaseService } from './database-sqlite';
 import { getEffectiveToolModel } from './tool-model';
 import { parseModelString } from './model-utils';

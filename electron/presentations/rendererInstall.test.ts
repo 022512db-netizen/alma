@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 
 const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-renderer-install-'));
 
-vi.mock('electron', () => ({ app: { getPath: () => userDataDir } }));
+vi.mock('../headless/electron-shim', () => ({ app: { getPath: () => userDataDir } }));
 vi.mock('../network', () => ({ getProxyNodeAgent: () => undefined }));
 
 const downloads: string[] = [];

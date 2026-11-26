@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', () => ({ clipboard: { readText: () => '', writeText: () => undefined, has: () => false } }));
+vi.mock('./headless/electron-shim', () => ({ clipboard: { readText: () => '', writeText: () => undefined, has: () => false } }));
 
 import { clipboardTool, readClipboardText, writeClipboardText } from './system-clipboard';
 

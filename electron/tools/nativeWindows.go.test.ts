@@ -4,7 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { safeValidateTypes } from '@ai-sdk/provider-utils';
-vi.mock('electron', async () => await import('../headless/electron-shim'));
 
 import { readTool } from './read';
 import { writeTool } from './write';

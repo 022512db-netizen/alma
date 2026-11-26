@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
     getAllEmailAccounts: vi.fn(() => [{ id: 'acc', enabled: true }]),
 }));
 
-vi.mock('electron', () => ({ app: { getPath: () => '/tmp/alma-test', getLocale: () => 'en-US' } }));
+vi.mock('../headless/electron-shim', () => ({ app: { getPath: () => '/tmp/alma-test', getLocale: () => 'en-US' } }));
 vi.mock('nodemailer', () => ({ default: {} }));
 vi.mock('imapflow', () => ({
     ImapFlow: class {
@@ -15,8 +15,6 @@ vi.mock('imapflow', () => ({
     },
 }));
 vi.mock('../database-sqlite', () => ({ databaseService: { getAllEmailAccounts: mocks.getAllEmailAccounts } }));
-vi.mock('../notifications-manager', () => ({ hasNotificationsManager: () => false, getNotificationsManager: vi.fn() }));
-vi.mock('../main-window-ref', () => ({ openSettingsTab: vi.fn() }));
 
 import { emailChannelManager, parseMailForGo } from './email-manager';
 

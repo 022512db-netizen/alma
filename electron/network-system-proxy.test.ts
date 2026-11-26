@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const resolveProxy = vi.fn<(url: string) => Promise<string>>();
-vi.mock('electron', () => ({ app: { getPath: () => '/tmp', isReady: () => true }, session: { defaultSession: { resolveProxy: (url: string) => resolveProxy(url) } } }));
+vi.mock('./headless/electron-shim', () => ({ app: { getPath: () => '/tmp', isReady: () => true }, session: { defaultSession: { resolveProxy: (url: string) => resolveProxy(url) } } }));
 vi.mock('./database-sqlite', () => ({ databaseService: { getSettings: () => null } }));
 
 const { resolveSystemProxyFor } = await import('./network');

@@ -12,7 +12,7 @@
  *   - `user-question-dialog-respond`   renderer → main (submit / decline / cancel)
  *   - `user-question-dialog-resolved`  main → renderer (dismiss on all windows)
  */
-import { BrowserWindow, ipcMain } from 'electron';
+import { BrowserWindow, ipcMain } from './headless/electron-shim';
 import { channelMappingService } from './channels/channel-mapping';
 import { databaseService } from './database-sqlite';
 import type { AskUserQuestionAnswer, AskUserQuestionItem, AskUserQuestionSource } from './acp-ask-user-question';

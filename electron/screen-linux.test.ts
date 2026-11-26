@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', () => ({ app: {}, desktopCapturer: {}, nativeImage: {}, screen: {} }));
+vi.mock('./headless/electron-shim', () => ({ app: {}, desktopCapturer: {}, nativeImage: {}, screen: {} }));
 
 const { jpegSize, matchOutputs, parseHyprMonitors, parseSwayOutputs, wtypeKey, xdotoolKey } = await import('./screen-linux');
 

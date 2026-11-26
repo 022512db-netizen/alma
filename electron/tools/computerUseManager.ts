@@ -1,4 +1,4 @@
-import { app, systemPreferences } from 'electron';
+import { app, systemPreferences } from '../headless/electron-shim';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createConnection } from 'node:net';
 import { existsSync, mkdirSync } from 'node:fs';

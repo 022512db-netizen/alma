@@ -5,7 +5,7 @@
  * without pulling in the real Sentry Electron SDK.
  */
 
-export function init(_options?: any): void {}
+export function init(_options?: { beforeSend?: (event: any, hint?: any) => any; [key: string]: unknown }): void {}
 export function captureException(_error: any, _hint?: any): string {
     return '';
 }

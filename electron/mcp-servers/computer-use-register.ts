@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { app } from 'electron';
+import { app } from '../headless/electron-shim';
 
 /**
  * Ensure the bundled computer-use MCP server is registered in

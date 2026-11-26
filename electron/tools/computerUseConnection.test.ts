@@ -171,7 +171,7 @@ describe('computerUseManager over the shared connection', () => {
 
     it('after one request times out, the next screenshot succeeds on the same connection', async () => {
         const userData = mkdtempSync(path.join(dir, 'ud-'));
-        vi.doMock('electron', () => ({
+        vi.doMock('../headless/electron-shim', () => ({
             app: { isReady: () => true, getPath: () => userData, getAppPath: () => userData, on: () => undefined },
             systemPreferences: { getMediaAccessStatus: () => 'not-determined', isTrustedAccessibilityClient: () => false },
         }));
@@ -205,7 +205,7 @@ describe('computerUseManager over the shared connection', () => {
         } finally {
             m.conn?.close();
             await daemon.close();
-            vi.doUnmock('electron');
+            vi.doUnmock('../headless/electron-shim');
         }
     });
 });

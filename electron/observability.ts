@@ -1,5 +1,5 @@
-import * as Sentry from '@sentry/electron/main';
-import { app } from 'electron';
+import * as Sentry from './headless/sentry-shim';
+import { app } from './headless/electron-shim';
 
 // Initialize Sentry for main process
 export function initSentry() {

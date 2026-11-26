@@ -1,4 +1,4 @@
-import { app, session } from 'electron';
+import { app, session } from './headless/electron-shim';
 import { databaseService } from './database-sqlite';
 import { Agent, ProxyAgent, buildConnector, Dispatcher, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 import * as dns from 'dns';

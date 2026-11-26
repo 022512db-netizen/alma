@@ -3,7 +3,7 @@ import express from 'express';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./database-sqlite', () => ({ databaseService: {} }));
-vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => process.cwd() } }));
+vi.mock('./headless/electron-shim', () => ({ app: { isPackaged: false, getAppPath: () => process.cwd() } }));
 
 import { registerB37GoBridge } from './go-b37-bridge';
 import { chromeRelayManager } from './tools/chromeRelayManager';

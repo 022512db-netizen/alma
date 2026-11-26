@@ -51,11 +51,10 @@ jobs:
         run: pnpm exec vitest run
 
   native:
-    # Native-runtime suite (vitest.electron.config.ts, *.etest.ts): runs vitest
-    # with Electron itself as the Node runtime so tests exercise the REAL
-    # better-sqlite3 binding (Electron ABI) — e.g. the rule-9 replaceAtSlot
-    # atomicity tests, which plain-Node vitest cannot load (ABI mismatch).
-    name: Native-runtime tests (Electron ABI)
+    # Native-runtime suite (vitest.native.config.ts, *.etest.ts): runs vitest
+    # under plain Node 22 so tests exercise the REAL better-sqlite3 native
+    # binding (e.g. rule-9 replaceAtSlot atomicity tests).
+    name: Native-runtime tests
     runs-on: macos-15
     timeout-minutes: 25
     steps:
@@ -74,23 +73,8 @@ jobs:
       - name: Apply dependency patches
         run: node scripts/patch-ai-clone.mjs
 
-      - name: Fetch Electron binary
-        # --ignore-scripts skipped electron's postinstall, which is what
-        # downloads the runtime binary test:native uses as its Node runtime.
-        # GitHub's release downloads fail in bursts of 504s: retry for minutes.
-        run: |
-          for i in 1 2 3 4 5 6 7 8; do
-            node node_modules/electron/install.js && exit 0
-            echo "Electron download failed (attempt $i/8), retrying..."
-            sleep $((i * 15))
-          done
-          exit 1
-
-      - name: Build better-sqlite3 against Electron's ABI
-        # Only the one native module this suite needs. The full postinstall
-        # rebuild also covers node-pty and alma-notifications — the latter
-        # builds only against a local Electron checkout and would fail here.
-        run: pnpm exec electron-rebuild -f -o better-sqlite3
+      - name: Build better-sqlite3 for Node
+        run: npm rebuild better-sqlite3
 
       - name: Run native-runtime tests
         run: pnpm test:native

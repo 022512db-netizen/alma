@@ -9,7 +9,7 @@
  * has LibreOffice installed never downloads anything at all.
  */
 
-import { app } from 'electron';
+import { app } from '../headless/electron-shim';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';

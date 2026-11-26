@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { app } from 'electron';
+import { app } from './headless/electron-shim';
 
 /**
  * Why Bun cannot run on this machine, or null when it can.

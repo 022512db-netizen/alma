@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', () => ({ app: { getPath: () => '/tmp' }, session: {} }));
+vi.mock('./headless/electron-shim', () => ({ app: { getPath: () => '/tmp' }, session: {} }));
 vi.mock('./database-sqlite', () => ({ databaseService: { getSettings: () => null } }));
 
 const { describeTimeoutSource, normalizeStoredNetworkTimeouts } = await import('./network');

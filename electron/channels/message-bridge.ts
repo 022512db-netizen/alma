@@ -10,7 +10,7 @@ import { WebSocket } from 'ws';
 import fs, { appendFileSync } from 'fs';
 import os from 'os';
 import path from 'path';
-import { BrowserWindow, ipcMain } from 'electron';
+import { BrowserWindow, ipcMain } from '../headless/electron-shim';
 import { TelegramBot, type TelegramExternalMessage, type TelegramSettings } from './telegram-bot';
 import { whisperService } from '../whisper-service';
 

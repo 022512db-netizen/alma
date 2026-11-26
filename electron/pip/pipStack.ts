@@ -29,11 +29,10 @@
  *    out (Codex's `PIPStackItemCompletionEffect`) before leaving the stack.
  */
 
-import { BrowserWindow, screen, app } from 'electron';
+import { BrowserWindow, screen, app } from '../headless/electron-shim';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { pipStackHtml } from './pipStackHtml';
-import { getMainWindow, bringMainWindowForward, focusMainWindowAndNavigateToThread } from '../main-window-ref';
 
 export type PipItemKind = 'browser' | 'computer';
 
@@ -157,8 +156,7 @@ function saveBounds(): void {
 
 /** The Alma main window the panel belongs to. */
 function mainWindowForPip(): BrowserWindow | null {
-    const main = getMainWindow();
-    return main && !main.isDestroyed() ? main : findMainWindow();
+    return findMainWindow();
 }
 
 /**
@@ -255,12 +253,7 @@ const CLOSE_ITEM_SENTINEL = 'https://alma.pip.local/close-item/';
  * other window" was often one of those, so expand appeared to do nothing.
  */
 function focusMainWindow(): void {
-    const item = activeItemId ? items.get(activeItemId) : undefined;
-    const main = getMainWindow();
-    if (!main || main.isDestroyed()) return;
-    if (!(item?.threadId && focusMainWindowAndNavigateToThread(item.threadId))) bringMainWindowForward(main);
-    // A browser mirror expands into that thread's sidebar browser.
-    if (item?.kind === 'browser' && item.workspace) main.webContents.send('iab:reveal-browser', { workspaceId: item.workspace });
+    // Native desktop (MyGo) manages focus natively via bp_pip.go.
 }
 
 function ensureWindow(): BrowserWindow {

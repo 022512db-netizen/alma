@@ -29,7 +29,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
-import { app, session } from 'electron';
+import { app, session } from '../headless/electron-shim';
 import Database from 'better-sqlite3';
 
 const execFileAsync = promisify(execFile);

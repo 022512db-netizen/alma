@@ -18,7 +18,7 @@ import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { nativeImage } from 'electron';
+import { nativeImage } from '../headless/electron-shim';
 import type { ActivityStore, StorageTier } from './activityStore';
 
 export interface RecompressTarget {

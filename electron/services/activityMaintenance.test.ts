@@ -4,7 +4,6 @@ import * as os from 'os';
 import * as path from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', async () => await import('../headless/electron-shim'));
 vi.mock('../memory-service', () => ({ memoryService: { isReady: () => false } }));
 vi.mock('../local-embedding-service', () => ({ localEmbeddingService: {} }));
 vi.mock('../tool-model', () => ({ getEffectiveToolModel: vi.fn(async () => ({ model: '' })) }));

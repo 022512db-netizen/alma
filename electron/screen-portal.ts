@@ -6,7 +6,7 @@
  * without asking.
  */
 
-import { app, nativeImage } from 'electron';
+import { app, nativeImage } from './headless/electron-shim';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

@@ -1,4 +1,4 @@
-import { app } from 'electron';
+import { app } from '../headless/electron-shim';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { access, mkdtemp, readFile, rm, stat } from 'node:fs/promises';

@@ -1,35 +1,128 @@
-/// <reference types="@electron-forge/plugin-vite/forge-vite-env" />
+// Ambient runtime types shared by the headless server and the Web UI / connected.html renderer.
+// Replaces the retired Electron `electron-env.d.ts` without pulling in `electron` package types.
 
-// Vite raw imports (used to embed the remote daemon source as a string)
+// Vite raw imports (used to embed daemon / asset source as strings)
 declare module '*?raw' {
     const content: string;
     export default content;
 }
 
 declare namespace NodeJS {
+    interface Process {
+        resourcesPath?: string;
+    }
     interface ProcessEnv {
-        /**
-         * The built directory structure
-         *
-         * ```tree
-         * ├─┬ .vite
-         * │ ├─┬ build
-         * │ │ ├── main.js
-         * │ │ └── preload.js
-         * │ └─┬ renderer
-         * │   └─┬ main_window
-         * │     └── index.html
-         * ```
-         */
         APP_ROOT: string;
-        /** /dist/ or /public/ */
         VITE_PUBLIC: string;
     }
 }
 
-// Used in Renderer process, expose in `preload.ts`
+declare namespace Electron {
+    interface IpcRendererEvent {
+        senderId?: number;
+    }
+    interface Rectangle {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+    }
+    interface ProxyConfig {
+        mode?: string;
+        pacScript?: string;
+        proxyRules?: string;
+        proxyBypassRules?: string;
+    }
+    type Session = import('./electron-shim').Session;
+    type WebContents = import('./electron-shim').WebContents;
+    type BrowserWindow = import('./electron-shim').BrowserWindow;
+    type NativeImage = {
+        isEmpty(): boolean;
+        toPNG(): Buffer;
+        toJPEG(quality: number): Buffer;
+        toDataURL(): string;
+        getSize(): { width: number; height: number };
+        resize(options: { width?: number; height?: number; quality?: string }): NativeImage;
+    };
+}
+
+interface LegacyIpcRendererLike {
+    on(channel: string, listener: (event: Electron.IpcRendererEvent, ...args: any[]) => void): unknown;
+    off(channel: string, listener: (event: Electron.IpcRendererEvent, ...args: any[]) => void): unknown;
+    once(channel: string, listener: (event: Electron.IpcRendererEvent, ...args: any[]) => void): unknown;
+    removeListener(channel: string, listener: (event: Electron.IpcRendererEvent, ...args: any[]) => void): unknown;
+    send(channel: string, ...args: unknown[]): void;
+    invoke(channel: string, ...args: unknown[]): Promise<any>;
+}
+
+interface LegacySavedRemoteHost {
+    id: string;
+    label: string;
+    relayHost: string;
+    savedAt: string;
+    lastOpenedAt: string | null;
+}
+
+interface LegacyHerdrDesktopAlert {
+    key: string;
+    title: string;
+    subtitle?: string;
+    body: string;
+    status?: { label: string; tone?: 'attention' | 'done' };
+    cta: string;
+    path: string;
+}
+
+type LegacyPermissionKey = 'accessibility' | 'screen_recording';
+
+interface LegacyPermissionItem {
+    key: LegacyPermissionKey;
+    label: string;
+    description: string;
+    granted: boolean;
+    actionable: boolean;
+    actionLabel?: string;
+    required: boolean;
+}
+
+interface LegacyPlatformPermissions {
+    platform: NodeJS.Platform;
+    supported: boolean;
+    items: LegacyPermissionItem[];
+}
+
+type LegacyPlaywrightInstallStatus = {
+    installed: boolean;
+    installing: boolean;
+    error?: string;
+    progress?: string;
+};
+
+interface LegacyPluginThemeApplyEvent {
+    themeId: string;
+    themeName: string;
+    type: 'dark' | 'light';
+    cssVariables: Record<string, string>;
+}
+
+interface LegacyStatusBarItemState {
+    id: string;
+    pluginId: string;
+    text: string;
+    tooltip?: string;
+    command?: string;
+    alignment: 'left' | 'right';
+    priority: number;
+    visible: boolean;
+}
+
+interface LegacyPluginStatusBarUpdateEvent {
+    items: LegacyStatusBarItemState[];
+}
+
+// Legacy host bridge shape optionally present on Window in Web UI / connected.html / Capacitor shells.
 interface Window {
-    ipcRenderer: import('electron').IpcRenderer;
+    ipcRenderer: LegacyIpcRendererLike;
     windowControls: {
         minimize: () => Promise<void>;
         maximize: () => Promise<boolean>;
@@ -38,9 +131,7 @@ interface Window {
         isMaximized: () => Promise<boolean>;
         isFullScreen: () => Promise<boolean>;
         isFocused: () => Promise<boolean>;
-        /** Grow the window (never past the screen) to at least this width; false when nothing changed. */
         ensureWidth: (requiredWidth: number) => Promise<boolean>;
-        /** Undo the last ensureWidth if the window is still exactly as it left it. */
         restoreAutoWidth: () => Promise<boolean>;
         setTrafficLightsVisible: (visible: boolean) => Promise<void>;
         getTrafficLightsMode: () => Promise<'overlay' | 'dom'>;
@@ -67,7 +158,7 @@ interface Window {
     almaRemoteHandoff: {
         open: (pairingLink: string, options?: { remember?: boolean; label?: string }) => Promise<void>;
         canRemember: () => Promise<boolean>;
-        listSaved: () => Promise<import('./remoteHandoffHosts').SavedRemoteHost[]>;
+        listSaved: () => Promise<LegacySavedRemoteHost[]>;
         openSaved: (id: string) => Promise<void>;
         forget: (id: string) => Promise<void>;
     };
@@ -78,15 +169,15 @@ interface Window {
         relaunch: () => Promise<void>;
     };
     almaHerdrRemote: {
-        info: () => Promise<{ token: string; canRemember: boolean; hosts: import('./remoteHandoffHosts').SavedRemoteHost[] }>;
-        add: (pairingLink: string, label?: string) => Promise<import('./remoteHandoffHosts').SavedRemoteHost>;
+        info: () => Promise<{ token: string; canRemember: boolean; hosts: LegacySavedRemoteHost[] }>;
+        add: (pairingLink: string, label?: string) => Promise<LegacySavedRemoteHost>;
         rename: (id: string, label: string) => Promise<void>;
         forget: (id: string) => Promise<void>;
         connect: (id: string) => Promise<void>;
-        status: (id: string) => Promise<import('./herdr-remote/tunnel').HostTunnelStatus>;
+        status: (id: string) => Promise<import('../herdr-remote/tunnel').HostTunnelStatus>;
         reconnect: (id: string) => Promise<void>;
-        onStatus: (callback: (event: { id: string; status: import('./herdr-remote/tunnel').HostTunnelStatus }) => void) => () => void;
-        alert: (alert: import('./herdr/desktop-alerts').HerdrDesktopAlert) => void;
+        onStatus: (callback: (event: { id: string; status: import('../herdr-remote/tunnel').HostTunnelStatus }) => void) => () => void;
+        alert: (alert: LegacyHerdrDesktopAlert) => void;
         badge: (count: number) => void;
     };
     almaDeepLink: {
@@ -179,10 +270,10 @@ interface Window {
         onNeedsAccessibilityPermission: (callback: () => void) => () => void;
     };
     permissions: {
-        getAll: () => Promise<import('./services/platformPermissions').PlatformPermissions>;
-        request: (key: import('./services/platformPermissions').PermissionKey) => Promise<import('./services/platformPermissions').PlatformPermissions>;
-        openSettings: (key: import('./services/platformPermissions').PermissionKey) => Promise<void>;
-        onStatusChanged: (callback: (perms: import('./services/platformPermissions').PlatformPermissions) => void) => () => void;
+        getAll: () => Promise<LegacyPlatformPermissions>;
+        request: (key: LegacyPermissionKey) => Promise<LegacyPlatformPermissions>;
+        openSettings: (key: LegacyPermissionKey) => Promise<void>;
+        onStatusChanged: (callback: (perms: LegacyPlatformPermissions) => void) => () => void;
     };
     accessibility: {
         getStatus: () => Promise<'granted' | 'denied' | 'unsupported'>;
@@ -269,12 +360,12 @@ interface Window {
         ) => () => void;
     };
     almaApp: {
-        getInfo: () => Promise<import('../src/types/auto-update').AppInfo>;
-        checkForUpdates: () => Promise<import('../src/types/auto-update').ManualUpdateResult>;
-        getUpdateInfo: () => Promise<import('../src/types/auto-update').UpdateInfoPayload | null>;
+        getInfo: () => Promise<import('../../src/types/auto-update').AppInfo>;
+        checkForUpdates: () => Promise<import('../../src/types/auto-update').ManualUpdateResult>;
+        getUpdateInfo: () => Promise<import('../../src/types/auto-update').UpdateInfoPayload | null>;
         downloadUpdate: () => Promise<{ success: boolean; error?: string }>;
         quitAndInstall: () => Promise<void>;
-        onAutoUpdateStatus: (callback: (payload: import('../src/types/auto-update').AutoUpdateStatusPayload) => void) => () => void;
+        onAutoUpdateStatus: (callback: (payload: import('../../src/types/auto-update').AutoUpdateStatusPayload) => void) => () => void;
         setAutoStart: (enabled: boolean) => Promise<boolean>;
         getAutoStart: () => Promise<boolean>;
         setDockVisibility: (visible: boolean) => Promise<boolean>;
@@ -282,32 +373,28 @@ interface Window {
         setAppIcon: (iconKey: string) => Promise<boolean>;
     };
     playwright: {
-        getStatus: () => Promise<import('./preload').PlaywrightInstallStatus>;
+        getStatus: () => Promise<LegacyPlaywrightInstallStatus>;
         install: () => Promise<{ success: boolean; error?: string }>;
-        onStatusChange: (callback: (status: import('./preload').PlaywrightInstallStatus) => void) => () => void;
+        onStatusChange: (callback: (status: LegacyPlaywrightInstallStatus) => void) => () => void;
     };
     pluginTheme: {
-        onApply: (callback: (event: import('./preload').PluginThemeApplyEvent) => void) => () => void;
+        onApply: (callback: (event: LegacyPluginThemeApplyEvent) => void) => () => void;
         onClear: (callback: () => void) => () => void;
     };
     pluginStatusBar: {
-        onUpdate: (callback: (event: import('./preload').PluginStatusBarUpdateEvent) => void) => () => void;
-        getState: () => Promise<import('./preload').PluginStatusBarUpdateEvent>;
+        onUpdate: (callback: (event: LegacyPluginStatusBarUpdateEvent) => void) => () => void;
+        getState: () => Promise<LegacyPluginStatusBarUpdateEvent>;
         executeCommand: (pluginId: string, command: string) => Promise<void>;
     };
-    /** Present only inside the iOS Capacitor build. The desktop renderer leaves this `undefined`. */
+    /** Present only inside the iOS Capacitor build. */
     almaIOSConfig?: {
         getApiBaseURL: () => Promise<string | null>;
         setApiBaseURL: (url: string | null) => Promise<void>;
         getBackendMode: () => Promise<'local' | 'remote'>;
         setBackendMode: (mode: 'local' | 'remote') => Promise<void>;
-        /** True when `link` is an alma://connect pairing link (what the Mac's QR encodes). */
         isPairingLink: (link: string) => boolean;
-        /** Persist a pairing link, switch to remote mode and reload. */
         applyPairingLink: (link: string) => Promise<'applied' | 'cancelled' | 'invalid'>;
-        /** The Mac this phone is paired with (host + whether the link is end-to-end encrypted), or null. */
         getPairingInfo?: () => Promise<{ host: string; e2e: boolean } | null>;
-        /** Drop the stored pairing, return to phone-only mode and reload. */
         forgetPairing?: () => Promise<void>;
     };
     /** iOS-only: Camera / Photo Library access via Capacitor. */

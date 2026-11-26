@@ -2,7 +2,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', () => ({ app: {}, desktopCapturer: {}, nativeImage: {}, screen: { getAllDisplays: () => [], getPrimaryDisplay: () => undefined } }));
+vi.mock('./headless/electron-shim', () => ({ app: {}, desktopCapturer: {}, nativeImage: {}, screen: { getAllDisplays: () => [], getPrimaryDisplay: () => undefined } }));
 
 const { registerCaptureNativeHost, dropCaptureNativeHost, nativeScreenWindows, nativeScreenShotWindow, nativeScreenFocusWindow, NativeScreenError } =
     await import('./window-capture-native-host');

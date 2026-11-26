@@ -3,7 +3,6 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-vi.mock('electron', async () => await import('../headless/electron-shim'));
 
 import { hashlineEditTool } from './edit';
 import { computeLineHash, formatLineTag } from './hashline';

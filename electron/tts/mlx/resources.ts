@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { app } from 'electron';
+import { app } from '../../headless/electron-shim';
 
 /** Folder holding mlx_tts_worker.py, requirements and voices (bundled as resources/tts/mlx). */
 export function mlxResourceDir(): string | null {

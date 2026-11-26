@@ -66,6 +66,9 @@ export const app = {
     getVersion(): string {
         return process.env.ALMA_VERSION || '0.0.0-headless';
     },
+    getLocale(): string {
+        return Intl.DateTimeFormat().resolvedOptions().locale || 'en-US';
+    },
     isPackaged: false,
     isReady(): boolean {
         return true;
@@ -106,25 +109,38 @@ class BrowserWindowShim {
     id = 0;
     // Nothing loads in a headless window: a caller that reads the page gets
     // an empty one, and a script a clear error rather than "not a function".
-    webContents = {
-        send(_channel: string, ..._args: any[]) {},
-        on(_event: string, _handler: (...args: any[]) => void) { return this; },
-        once(_event: string, _handler: (...args: any[]) => void) { return this; },
-        removeListener(_event: string, _handler: (...args: any[]) => void) { return this; },
+    webContents: WebContents = {
+        id: 0,
+        debugger: {
+            attach() {},
+            detach() {},
+            isAttached() { return false; },
+            sendCommand: async () => ({}),
+            on() { return this; },
+            off() { return this; },
+            removeListener() { return this; },
+        },
+        send(_channel: string, ..._args: unknown[]) {},
+        on(_event: string, _handler: (...args: unknown[]) => void) { return this; },
+        once(_event: string, _handler: (...args: unknown[]) => void) { return this; },
+        removeListener(_event: string, _handler: (...args: unknown[]) => void) { return this; },
         getTitle() { return ''; },
         getURL() { return ''; },
+        loadURL: async () => {},
+        reload() {},
+        goBack() {},
+        goForward() {},
+        canGoBack() { return false; },
+        canGoForward() { return false; },
+        capturePage: async () => nativeImage.createEmpty(),
+        sendInputEvent() {},
         isDestroyed() { return true; },
         isLoading() { return false; },
+        stop() {},
         executeJavaScript(_code: string) {
             return Promise.reject(new Error('No web page can run in the headless server.'));
         },
-        session: {
-            webRequest: {
-                onBeforeSendHeaders(_filter: any, _handler: any) {},
-                onHeadersReceived(_filter: any, _handler: any) {},
-            },
-            setProxy: async () => {},
-        },
+        session: session.defaultSession,
     };
 
     constructor(_opts?: any) {
@@ -155,13 +171,29 @@ class BrowserWindowShim {
     setTitle(_t: string) {}
     getTitle() { return ''; }
     getBounds() { return { x: 0, y: 0, width: 0, height: 0 }; }
-    setBounds(_b: any) {}
+    getContentBounds() { return { x: 0, y: 0, width: 0, height: 0 }; }
+    setBounds(_b: unknown) {}
+    setVisibleOnAllWorkspaces(_visible: boolean, _opts?: unknown) {}
+    setAlwaysOnTop(_flag: boolean, _level?: string) {}
+    isMinimized() { return false; }
+    restore() {}
+    showInactive() {}
+    getMediaSourceId() { return ''; }
+    setIgnoreMouseEvents(_ignore: boolean, _opts?: unknown) {}
+    setResizable(_resizable: boolean) {}
+    setMinimumSize(_w: number, _h: number) {}
+    center() {}
+    moveTop() {}
+    focus() {}
+    setOpacity(_opacity: number) {}
     on(_event: string, _handler: (...args: any[]) => void) { return this; }
+    off(_event: string, _handler: (...args: any[]) => void) { return this; }
     once(_event: string, _handler: (...args: any[]) => void) { return this; }
     removeListener(_event: string, _handler: (...args: any[]) => void) { return this; }
 }
 
-export const BrowserWindow = BrowserWindowShim as any;
+export type BrowserWindow = BrowserWindowShim;
+export const BrowserWindow = BrowserWindowShim as unknown as typeof BrowserWindowShim;
 
 // ---------------------------------------------------------------------------
 // ipcMain
@@ -613,3 +645,37 @@ export class Notification {
         return this;
     }
 }
+
+// Minimal structural types replacing `import type { Debugger, Session, WebContents } from 'electron'`
+export type Debugger = {
+    attach(protocolVersion?: string): void;
+    detach(): void;
+    isAttached(): boolean;
+    sendCommand(method: string, commandParams?: Record<string, unknown>): Promise<unknown>;
+    on(event: string, listener: (...args: unknown[]) => void): Debugger;
+    off?(event: string, listener: (...args: unknown[]) => void): Debugger;
+    removeListener(event: string, listener: (...args: unknown[]) => void): Debugger;
+};
+export type Session = typeof session.defaultSession & Record<string, unknown>;
+export type WebContents = {
+    id: number;
+    debugger: Debugger;
+    session: Session;
+    isDestroyed(): boolean;
+    send(channel: string, ...args: unknown[]): void;
+    executeJavaScript(code: string, userGesture?: boolean): Promise<unknown>;
+    getURL(): string;
+    getTitle(): string;
+    loadURL(url: string, options?: unknown): Promise<void>;
+    reload(): void;
+    goBack(): void;
+    goForward(): void;
+    canGoBack(): boolean;
+    canGoForward(): boolean;
+    capturePage(rect?: unknown): Promise<unknown>;
+    sendInputEvent(event: unknown): void;
+    on(event: string, listener: (...args: unknown[]) => void): WebContents;
+    once(event: string, listener: (...args: unknown[]) => void): WebContents;
+    removeListener(event: string, listener: (...args: unknown[]) => void): WebContents;
+    [key: string]: unknown;
+};

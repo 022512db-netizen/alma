@@ -1,4 +1,4 @@
-import { app } from 'electron';
+import { app } from '../headless/electron-shim';
 import { WebSocket } from 'ws';
 import { createRequire } from 'node:module';
 import { readFileSync, existsSync, mkdirSync, copyFileSync, writeFileSync, readdirSync } from 'node:fs';

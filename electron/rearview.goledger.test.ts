@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 // forwards its chain marks in call order and asks Go before it reads.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-rearview-go-'));
 const notified: string[] = [];
-vi.mock('electron', () => ({
+vi.mock('./headless/electron-shim', () => ({
     app: { getPath: () => dir },
     Notification: class {
         static isSupported() {

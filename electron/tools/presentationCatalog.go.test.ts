@@ -3,7 +3,6 @@ import path from 'node:path';
 import { icons as lucideIcons } from '@iconify-json/lucide';
 import { asSchema, safeValidateTypes } from '@ai-sdk/provider-utils';
 import { describe, expect, it, vi } from 'vitest';
-vi.mock('electron', async () => await import('../headless/electron-shim'));
 
 import { PRESENTATION_DESIGNS } from '../presentations/designCatalog';
 import { PRESENTATION_LAYOUTS } from '../presentations/layoutCatalog';

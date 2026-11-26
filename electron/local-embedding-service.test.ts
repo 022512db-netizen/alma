@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', () => ({
+vi.mock('./headless/electron-shim', () => ({
     app: { getPath: () => '/tmp/alma-embed-test' },
 }));
 

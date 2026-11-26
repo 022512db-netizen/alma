@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ windows: vi.fn(), handle: vi.fn() }));
-vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: mocks.windows }, ipcMain: { handle: mocks.handle } }));
+vi.mock('./headless/electron-shim', () => ({ BrowserWindow: { getAllWindows: mocks.windows }, ipcMain: { handle: mocks.handle } }));
 vi.mock('./database-sqlite', () => ({ databaseService: { getThreadById: () => null } }));
 vi.mock('./channels/channel-mapping', () => ({ channelMappingService: { getAnyMappingByThreadId: () => null } }));
 import {

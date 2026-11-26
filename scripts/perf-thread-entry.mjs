@@ -217,10 +217,6 @@ async function startTunnel() {
         packages: 'external',
         outfile,
         logLevel: 'error',
-        alias: {
-            electron: path.join(root, 'electron/headless/electron-shim.ts'),
-            '@sentry/electron/main': path.join(root, 'electron/headless/sentry-shim.ts'),
-        },
         banner: { js: "import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);" },
     });
     const { LanDirectServer } = await import(outfile);

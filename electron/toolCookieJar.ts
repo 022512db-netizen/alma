@@ -11,7 +11,7 @@
  * Cookies use the cookie-editor.com shape main.ts exports. The jar is
  * persisted to <userData>/tool-cookies.json (0600).
  */
-import { app } from 'electron';
+import { app } from './headless/electron-shim';
 import type { Express, Request } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';

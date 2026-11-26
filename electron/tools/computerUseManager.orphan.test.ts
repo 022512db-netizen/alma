@@ -19,7 +19,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', async () => await import('../headless/electron-shim'));
 
 // The daemon is macOS-only; the manager checks process.platform per call.
 const realPlatform = process.platform;
@@ -151,7 +150,7 @@ describe.skipIf(realPlatform === 'win32')('computer-use daemon left by an earlie
 
     it('replaces a daemon that lacks the grants the app holds', async () => {
         orphan = await startOrphan(sock, { screen_recording: false, accessibility: false });
-        const { powerMonitor } = (await import('electron')) as unknown as {
+        const { powerMonitor } = (await import('../headless/electron-shim')) as unknown as {
             powerMonitor: { nativeUpdate(u: object): string | null };
         };
         // The native app's power feed: Alma holds both grants.
@@ -166,7 +165,7 @@ describe.skipIf(realPlatform === 'win32')('computer-use daemon left by an earlie
 
     it('keeps a daemon that holds every grant the app holds', async () => {
         orphan = await startOrphan(sock, { screen_recording: true, accessibility: true });
-        const { powerMonitor } = (await import('electron')) as unknown as {
+        const { powerMonitor } = (await import('../headless/electron-shim')) as unknown as {
             powerMonitor: { nativeUpdate(u: object): string | null };
         };
         powerMonitor.nativeUpdate({ screenAccess: true, accessibility: true });

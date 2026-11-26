@@ -49,12 +49,6 @@ const result = await esbuild.build({
         ].join('\n'),
     },
 
-    // Replace electron and sentry with our headless shims
-    alias: {
-        electron: path.join(root, 'electron/headless/electron-shim.ts'),
-        '@sentry/electron/main': path.join(root, 'electron/headless/sentry-shim.ts'),
-    },
-
     // Native modules and heavy optional deps must stay external —
     // they're loaded from node_modules at runtime
     external: [
@@ -88,10 +82,6 @@ const result = await esbuild.build({
         // esbuild itself (used by server for skill bundling)
         'esbuild',
         'esbuild-wasm',
-
-        // Electron-specific packages (will never be available in headless)
-        'electron-updater',
-        'electron-liquid-glass',
     ],
 
     plugins: [

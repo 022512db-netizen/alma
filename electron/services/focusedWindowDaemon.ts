@@ -22,7 +22,7 @@
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
 import { randomUUID } from 'crypto';
-import { app } from 'electron';
+import { app } from '../headless/electron-shim';
 
 const RESPONSE_SENTINEL = '<<LB>>';
 const REQUEST_SENTINEL = '<<LB>>';

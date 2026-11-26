@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-toolcookies-'));
-vi.mock('electron', () => ({ app: { getPath: () => dir } }));
+vi.mock('./headless/electron-shim', () => ({ app: { getPath: () => dir } }));
 
 import express from 'express';
 import { registerToolCookieGoBridge, toolCookieJar } from './toolCookieJar';

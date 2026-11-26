@@ -10,7 +10,7 @@
  * asynchronously so a poll never stalls the server.
  */
 
-import { clipboard } from 'electron';
+import { clipboard } from './headless/electron-shim';
 import { spawn } from 'node:child_process';
 
 const TOOL_TIMEOUT_MS = 3000;

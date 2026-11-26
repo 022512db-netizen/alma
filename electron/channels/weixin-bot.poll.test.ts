@@ -3,7 +3,7 @@ import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Keep cursor/credential state out of the user's app data.
-vi.mock('electron', () => ({ app: { getPath: () => path.join(os.tmpdir(), 'alma-weixin-poll-test') } }));
+vi.mock('../headless/electron-shim', () => ({ app: { getPath: () => path.join(os.tmpdir(), 'alma-weixin-poll-test') } }));
 
 import { WeixinBot } from './weixin-bot';
 

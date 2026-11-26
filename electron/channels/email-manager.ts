@@ -14,13 +14,11 @@
  */
 import path from 'path';
 import fs from 'fs';
-import { app } from 'electron';
+import { app } from '../headless/electron-shim';
 import { ImapFlow } from 'imapflow';
 import { simpleParser, type AddressObject } from 'mailparser';
 import nodemailer from 'nodemailer';
 import { databaseService, type EmailAccount, type InboxItem } from '../database-sqlite';
-import { getNotificationsManager, hasNotificationsManager } from '../notifications-manager';
-import { openSettingsTab } from '../main-window-ref';
 
 export interface InboxAttachment {
     filename: string;
@@ -312,17 +310,6 @@ export function newMailNotificationCopy(locale: string, accountName: string, mai
     return { title: accountName, message, cta };
 }
 
-function uiLocale(): string {
-    try {
-        const raw = databaseService.getSettings();
-        const language = raw ? (JSON.parse(raw.settingsData)?.general?.language as string | undefined) : undefined;
-        if (language) return language;
-    } catch {
-        // Unreadable settings: fall back to the OS locale below.
-    }
-    return app.getLocale();
-}
-
 /**
  * The fields storeMessage reads from simpleParser, as JSON for the Go server
  * (go-bridge(email), server-go/PLAN.md "B15"): it parses the mail its own
@@ -354,18 +341,8 @@ export async function parseMailForGo(source: Buffer): Promise<Record<string, unk
 }
 
 /** Tell the user new mail is waiting: a mailbox left to Alma is otherwise silent until someone opens Settings. */
-export function notifyNewMail(account: Pick<EmailAccount, 'name'>, mails: NewMail[]): void {
-    // Headless has no notifications panel; the web UI and phone see the inbox_item_new broadcast.
-    if (!hasNotificationsManager()) return;
-    try {
-        getNotificationsManager().notify({
-            ...newMailNotificationCopy(uiLocale(), account.name, mails),
-            onClick: () => openSettingsTab('channels#email'),
-        });
-    } catch (err) {
-        // The mail is already stored; a failed toast must not fail the ingest.
-        console.warn('[Email] new-mail notification failed', err);
-    }
+export function notifyNewMail(_account: Pick<EmailAccount, 'name'>, _mails: NewMail[]): void {
+    // Desktop native (MyGo) & mobile clients receive new mail via the inbox_mail_batch / inbox_item_new broadcast.
 }
 
 /** POST an op to the Go server's email bridge (`/__alma_go/email-node`). */

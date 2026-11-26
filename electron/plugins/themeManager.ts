@@ -7,7 +7,7 @@
  * - Synchronization with the settings system
  */
 
-import { BrowserWindow } from 'electron';
+import { BrowserWindow } from '../headless/electron-shim';
 
 // ============================================================================
 // Theme Types

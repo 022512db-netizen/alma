@@ -68,7 +68,7 @@ import { CopyableCode } from '@/components/settings/CopyableCode';
 import { GithubCopilotSettings } from './GithubCopilotSettings';
 import { ClaudeSubscriptionSettings } from './ClaudeSubscriptionSettings';
 import { Checkbox } from '@/components/ui/checkbox';
-import * as Sentry from '@sentry/electron/renderer';
+import * as Sentry from '@/lib/sentryShim';
 import { AIHUBMIX_OPENAI_BASE_URL } from '@/lib/aihubmix';
 
 /**

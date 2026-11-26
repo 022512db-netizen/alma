@@ -5,10 +5,6 @@ export default defineConfig({
     resolve: {
         alias: {
             '@': path.resolve(__dirname, 'src'),
-            // The real `electron` entrypoint throws when the app binary is
-            // absent (CI installs with --ignore-scripts). See the stub for
-            // details; vi.mock('electron', factory) still overrides this.
-            electron: path.resolve(__dirname, 'test/stubs/electron-stub.cjs'),
         },
     },
     test: {

@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 
 // Mock Electron's app module before importing mcp-client
-vi.mock('electron', () => ({
+vi.mock('./headless/electron-shim', () => ({
     app: {
         getPath: vi.fn(() => '/tmp/test-home'),
     },

@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-vi.mock('electron', async () => await import('../headless/electron-shim'));
 
 // The Go turn runs Bash, BashOutput and KillShell itself on Windows when Node's
 // shell is Git Bash (server-go/internal/turns/native_bash_windows.go). This

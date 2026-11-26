@@ -19,7 +19,7 @@ import { and, eq, desc, sql } from 'drizzle-orm';
 import { normalizeMemoryContent } from './memory-sleep-helpers';
 import { MEMORY_TIME_RULES, memoryTemporalContext, temporalDuplicateIdentity } from './memory-chronology';
 import { networkFetch } from './network';
-import { app } from 'electron';
+import { app } from './headless/electron-shim';
 import path from 'node:path';
 import { arch, platform } from 'node:process';
 import { statSync } from 'node:fs';

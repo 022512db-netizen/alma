@@ -1,4 +1,4 @@
-import { app, safeStorage, shell } from 'electron';
+import { app, safeStorage, shell } from './headless/electron-shim';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';

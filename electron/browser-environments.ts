@@ -4,7 +4,7 @@
  * session behind each, keeping proxy settings applied to all of them, and
  * wiping an environment's data when it is deleted.
  */
-import { session } from 'electron';
+import { session } from './headless/electron-shim';
 import { databaseService } from './database-sqlite';
 import { applyProxyToSession, onNetworkSettingsChanged } from './network';
 import {

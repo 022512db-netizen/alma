@@ -26,7 +26,7 @@ import { spawn, execFile } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { systemPreferences } from 'electron';
+import { systemPreferences } from '../headless/electron-shim';
 import { pickParser, type AXTree } from './focusedWindowParsers';
 import { initFocusedWindowDaemon, getFocusedWindowDaemon } from './focusedWindowDaemon';
 import { getBrowserAppleScript, helperEnv } from './browserAppleScript';

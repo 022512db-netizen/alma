@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', () => ({ app: { getPath: () => path.join(os.tmpdir(), 'alma-weixin-ref-test') } }));
+vi.mock('../headless/electron-shim', () => ({ app: { getPath: () => path.join(os.tmpdir(), 'alma-weixin-ref-test') } }));
 
 import { WeixinBot } from './weixin-bot';
 import { RecentTextStore, parseWeixinJson, quoteContext } from './weixin-ref';

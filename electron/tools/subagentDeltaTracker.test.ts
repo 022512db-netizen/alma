@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 // agentExecutor pulls in Electron at import time; the tracker itself is pure.
-vi.mock('electron', () => ({
+vi.mock('../headless/electron-shim', () => ({
     app: { getPath: () => '/tmp', isPackaged: false, isReady: () => true, on: vi.fn() },
     BrowserWindow: { getAllWindows: () => [] },
     ipcMain: { handle: vi.fn(), on: vi.fn() },

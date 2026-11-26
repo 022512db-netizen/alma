@@ -5,7 +5,7 @@ import path from 'node:path';
 import { parseDateRangeId } from '../../src/lib/references/dateRange';
 
 const fixture = vi.hoisted(() => ({ root: '', output: '', exitError: false, args: [] as string[], outputPath: '', calls: 0 }));
-vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => fixture.root } }));
+vi.mock('../headless/electron-shim', () => ({ app: { isPackaged: false, getAppPath: () => fixture.root } }));
 vi.mock('node:child_process', () => ({
     execFile: (_file: string, args: string[], _options: unknown, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
         fixture.calls++;

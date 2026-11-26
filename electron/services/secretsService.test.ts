@@ -6,7 +6,7 @@ type Row = { name: string; encryptedValue: string; note: string | null; env: num
 const h = vi.hoisted(() => ({ rows: new Map<string, Row>(), ss: null as SafeStorageLike | null }));
 
 // The shim's keychainSafeStorage, made by load() for each "launch".
-vi.mock('electron', () => ({
+vi.mock('../headless/electron-shim', () => ({
     safeStorage: { isEncryptionAvailable: () => false, encryptString: () => Buffer.alloc(0), decryptString: () => '' },
     keychainSafeStorage: {
         isEncryptionAvailable: () => h.ss!.isEncryptionAvailable(),

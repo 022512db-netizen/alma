@@ -4,7 +4,7 @@
  * largest first, then /favicon.ico, then Google's favicon service. The result
  * is a data URL so the project keeps the icon without the network.
  */
-import { nativeImage } from 'electron';
+import { nativeImage } from './headless/electron-shim';
 
 /** Stored icons are this many pixels square, like app icons (installed-apps.ts). */
 const ICON_PX = 64;

@@ -41,7 +41,7 @@
  */
 
 import type { WebSocket } from 'ws';
-import type { WebContents } from 'electron';
+import type { WebContents } from './headless/electron-shim';
 import { iabManager, type IabFrame } from './tools/iabManager';
 import { databaseService } from './database-sqlite';
 import { iabRtcBridge, type RtcIceServer, type RtcSession } from './iab-rtc-bridge';

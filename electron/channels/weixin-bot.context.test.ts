@@ -7,7 +7,7 @@ import * as path from 'path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-weixin-context-test-'));
-vi.mock('electron', () => ({ app: { getPath: () => dataDir } }));
+vi.mock('../headless/electron-shim', () => ({ app: { getPath: () => dataDir } }));
 
 import { CONTEXT_TOKENS_FILE, WeixinBot, weixinSendError } from './weixin-bot';
 

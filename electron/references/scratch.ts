@@ -23,7 +23,7 @@
 import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
-import { app } from 'electron';
+import { app } from '../headless/electron-shim';
 import { databaseService, type ScratchReferenceRow } from '../database-sqlite';
 import {
     SCRATCH_REFERENCE_REMIND_BEFORE_MS,

@@ -68,7 +68,7 @@
  *                  Neither given: the old fixed limits (2560 box, 30 fps, 12 Mbit/s).
  */
 
-import { desktopCapturer, powerSaveBlocker, screen, systemPreferences } from 'electron';
+import { desktopCapturer, powerSaveBlocker, screen, systemPreferences } from './headless/electron-shim';
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';

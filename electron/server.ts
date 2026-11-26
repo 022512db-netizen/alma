@@ -35,12 +35,9 @@ import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { threadsJsonChunks } from './dataExportStream';
 import { chatFolderTargetError, moveChatFolder, SESSION_SCAFFOLD } from './chat-folder-project';
-import { app, BrowserWindow, powerMonitor } from 'electron';
+import { app, BrowserWindow, powerMonitor } from './headless/electron-shim';
 import { registerToolCookieGoBridge, toolCookieJar } from './toolCookieJar';
-import { getNotificationsManager, hasNotificationsManager } from './notifications-manager';
-import { focusMainWindowAndNavigateToThread } from './main-window-ref';
 import { captureComposedViaRenderer, defaultCaptureFileName, type HeadlessCaptureOptions } from './services/windowCaptureService';
-import { getAppInfo, checkForUpdatesManually, downloadUpdate, onAutoDownloadSettingChanged, confirmAndQuitAndInstall } from './auto-updater';
 import { forwardToUpdateNativeHost, isLoopbackAddress, registerUpdateNativeHost } from './update-native-host';
 import { captureViaNativeHost, registerCaptureNativeHost } from './window-capture-native-host';
 import { resolveUvPath, resolvePythonPath, hasSystemPython, ensurePython, ensureVenv, hasVenvDeps } from './tts-python';
@@ -1392,19 +1389,6 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
         if (!getPersonalAgent()?.ownsNotification(threadId)) firePhoneReplyNotification(threadId, title, preview);
 
         if (focusedOnThread) return;
-        // Headless has no renderer, so no notifications manager -- and that is a
-        // supported way to run, not a fault. Leave quietly instead of throwing.
-        if (!hasNotificationsManager()) return;
-
-        const notificationId = getNotificationsManager().notify({
-            title,
-            message: preview,
-            cta: 'Open conversation',
-            onClick: () => focusMainWindowAndNavigateToThread(threadId),
-            onPresented: () => console.info('[ReplyNotification] presented', { threadId }),
-        });
-        // Source IDs only: never log the reply text or focused-window URL.
-        console.info('[ReplyNotification] queued', { threadId, notificationId, focusedAlmaWindow: Boolean(focused) });
     } catch (err) {
         console.warn('[notifications] fireBackgroundReplyNotification failed', err);
     }
@@ -7092,39 +7076,29 @@ export class APIServer {
         this.app.get('/api/update/status', async (_req, res) => {
             const fwd = await forwardToUpdateNativeHost('status');
             if (fwd) return res.status(fwd.status).json(fwd.body);
-            res.json(getAppInfo());
+            res.json({
+                name: 'Alma',
+                version: app.getVersion(),
+                platform: process.platform,
+                arch: process.arch,
+                status: 'idle',
+                autoDownload: false,
+            });
         });
         this.app.post('/api/update/check', async (_req, res) => {
             const fwd = await forwardToUpdateNativeHost('check');
             if (fwd) return res.status(fwd.status).json(fwd.body);
-            try {
-                const result = await checkForUpdatesManually();
-                res.json(result);
-            } catch (error: any) {
-                res.status(500).json({ status: 'error', message: error.message });
-            }
+            res.json({ status: 'unavailable', message: 'Native updater host not connected' });
         });
         this.app.post('/api/update/download', async (_req, res) => {
             const fwd = await forwardToUpdateNativeHost('download');
             if (fwd) return res.status(fwd.status).json(fwd.body);
-            try {
-                const result = await downloadUpdate();
-                res.json(result);
-            } catch (error: any) {
-                res.status(500).json({ success: false, error: error.message });
-            }
+            res.json({ success: false, error: 'Native updater host not connected' });
         });
-        // Not a user click: any local process can POST here, so the restart
-        // waits for the user's confirmation in a native dialog.
         this.app.post('/api/update/install', async (_req, res) => {
             const fwd = await forwardToUpdateNativeHost('install');
             if (fwd) return res.status(fwd.status).json(fwd.body);
-            try {
-                const confirmed = await confirmAndQuitAndInstall('api');
-                res.json({ status: confirmed ? 'installing' : 'declined' });
-            } catch (error) {
-                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
-            }
+            res.json({ status: 'declined' });
         });
 
         // Pin/unpin message
@@ -9408,7 +9382,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             try {
                 if (process.platform === 'darwin') {
                     // Lazy import so non-darwin builds don't blow up
-                    const { systemPreferences, shell } = await import('electron');
+                    const { systemPreferences, shell } = await import('./headless/electron-shim');
                     const screen = systemPreferences.getMediaAccessStatus('screen');
                     const accessibility = systemPreferences.isTrustedAccessibilityClient(false);
                     res.json({
@@ -9435,7 +9409,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             try {
                 const which = String(req.query.which ?? 'screen');
                 if (process.platform === 'darwin') {
-                    const { shell } = await import('electron');
+                    const { shell } = await import('./headless/electron-shim');
                     const urls: Record<string, string> = {
                         screen: 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture',
                         accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
@@ -15514,7 +15488,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         if (!workspace) return;
         try {
             if (fs.existsSync(workspace.path)) {
-                const { shell } = await import('electron');
+                const { shell } = await import('./headless/electron-shim');
                 await shell.trashItem(workspace.path);
             }
             databaseService.deleteWorkspace(workspace.id);
@@ -17645,8 +17619,6 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         } catch {
             /* keep current preference */
         }
-        // Turning on auto-download with an update already waiting starts it now.
-        onAutoDownloadSettingChanged();
 
         // References: managed-agent profile prompts are reference-bearing
         // bodies — rebuild their outgoing edges whenever agents change.
@@ -18917,7 +18889,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 this.activityEmbedder?.stop();
             },
             permissions: async () => {
-                const { systemPreferences } = await import('electron');
+                const { systemPreferences } = await import('./headless/electron-shim');
                 return {
                     screen: systemPreferences.getMediaAccessStatus('screen'),
                     accessibility: systemPreferences.isTrustedAccessibilityClient(false),
@@ -19886,8 +19858,6 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         } catch {
             /* keep current preference */
         }
-        // Turning on auto-download with an update already waiting starts it now.
-        onAutoDownloadSettingChanged();
     }
 
     private async updateSettings(req: express.Request, res: express.Response) {
@@ -25780,7 +25750,7 @@ ${memoryList}`;
                     // permission flow.
                     if (capturedEmpty && permissionDenied) {
                         try {
-                            const allWindows = (await import('electron')).BrowserWindow.getAllWindows();
+                            const allWindows = (await import('./headless/electron-shim')).BrowserWindow.getAllWindows();
                             for (const w of allWindows) {
                                 if (w.isDestroyed()) continue;
                                 const url = w.webContents.getURL?.() ?? '';
@@ -40299,7 +40269,7 @@ ${result.logs}
 
     // ── Personal agent ──────────────────────────────────────
     private async openFullDiskAccessPane(): Promise<void> {
-        const { shell } = await import('electron');
+        const { shell } = await import('./headless/electron-shim');
         await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles');
     }
 

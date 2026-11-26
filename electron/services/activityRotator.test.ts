@@ -4,7 +4,6 @@ import * as path from 'path';
 import jpegJs from 'jpeg-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', async () => await import('../headless/electron-shim'));
 
 const { ActivityRotator, DEFAULT_ROTATOR_CONFIG, fitWithin, nativeImageRecompressor, sipsRecompressor } = await import('./activityRotator');
 

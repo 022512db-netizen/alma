@@ -2,7 +2,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
-import { app } from 'electron';
+import { app } from './headless/electron-shim';
 
 // Types for @fugood/whisper.node
 interface WhisperContext {

@@ -34,7 +34,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import type { ModelCapabilities } from '@/types/api';
 import type { ChangeEvent, ComponentProps, ErrorInfo, HTMLAttributes, KeyboardEventHandler, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { Children, Component, forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import * as Sentry from '@sentry/electron/renderer';
+import * as Sentry from '@/lib/sentryShim';
 import { apiClient } from '@/services';
 import type { ComposerReferenceToken } from '@/lib/references/core';
 import { referenceTokenAtCaret, segmentComposerOverlay } from '@/lib/references/composer';

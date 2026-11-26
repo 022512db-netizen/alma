@@ -21,7 +21,7 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { app, Notification } from 'electron';
+import { app, Notification } from './headless/electron-shim';
 import type { Express, Request } from 'express';
 
 export type RearviewMark = '✓' | '!' | '?';

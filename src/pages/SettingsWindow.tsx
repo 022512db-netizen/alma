@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import i18n from '@/lib/i18n';
-import * as Sentry from '@sentry/electron/renderer';
+import * as Sentry from '@/lib/sentryShim';
 import { Button } from '@/components/ui/button';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { usePlatformContext } from '@/contexts/usePlatformContext';

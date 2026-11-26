@@ -19,7 +19,7 @@
  * - Evidence flows one way only, by hand: fixed exporters produce previews
  *   the user prunes and confirms. Nothing is attached silently.
  */
-import { app } from 'electron';
+import { app } from '../headless/electron-shim';
 import supportPack from './pack.md?raw';
 import { streamText, type LanguageModel, type ModelMessage } from 'ai';
 import { databaseService } from '../database-sqlite';

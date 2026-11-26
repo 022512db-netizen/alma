@@ -21,14 +21,13 @@ import {
     type WebContents,
     type Debugger,
     session,
-} from 'electron';
+} from '../headless/electron-shim';
 import { withOperationTimeout } from './operationTimeout';
 import { IAB_CDP_TIMEOUT_MS, sendDebuggerCommandWithTimeout } from './debuggerCommand';
 import fs from 'fs';
 import path from 'path';
 import { environmentOfSession, resolveBrowserEnvironment } from '../browser-environments';
 import { DEFAULT_BROWSER_ENV_ID, partitionForEnv } from '../../src/lib/browserEnvironments';
-import { getMainWindow } from '../main-window-ref';
 import { showPreviewPip } from '../preview-pip';
 import { isBrowserPanelVisible } from '../browser-panel-state';
 import { databaseService } from '../database-sqlite';
@@ -451,21 +450,8 @@ export class IabManager {
      * currently bound, so "bound" here means a *different* guest showed up.
      * Returns true once bound.
      */
-    async requestAgentTab(workspaceId: string | undefined, url: string, replacing?: number, threadId?: string, envId?: string): Promise<boolean> {
-        const win = getMainWindow();
-        if (!win || win.isDestroyed()) return false;
-        // The thread lets the renderer recognize the thread on screen even while
-        // its sidebar is still binding the (just provisioned) workspace.
-        win.webContents.send('iab:open-tab', { workspaceId: workspaceId ?? null, url, threadId: threadId ?? null, envId: envId ?? null });
-        // The tab binds on the page's dom-ready (a webview has no webContents id
-        // before it), so a slow first load delays the bind. Too short a wait sends
-        // the agent to the hidden window while its sidebar tab keeps loading.
-        const deadline = Date.now() + 15000;
-        while (Date.now() < deadline) {
-            await new Promise(r => setTimeout(r, 150));
-            const t = this.liveTarget(workspaceId);
-            if (t && t.webContentsId !== replacing) return true;
-        }
+    async requestAgentTab(_workspaceId: string | undefined, _url: string, _replacing?: number, _threadId?: string, _envId?: string): Promise<boolean> {
+        // Native desktop (MyGo) handles sidebar browser tabs via /ws/iab-host (iabNativeHost).
         return false;
     }
 

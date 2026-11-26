@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebSocket } from 'ws';
 
 const mocks = vi.hoisted(() => ({ sqlite: vi.fn(), thread: vi.fn(), mappings: vi.fn(), create: vi.fn(), remap: vi.fn(), addMessage: vi.fn() }));
-vi.mock('electron', () => ({ BrowserWindow: class {}, ipcMain: {} }));
+vi.mock('../headless/electron-shim', () => ({ BrowserWindow: class {}, ipcMain: {} }));
 vi.mock('fs', () => ({ default: {}, appendFileSync: vi.fn() }));
 vi.mock('./telegram-bot', () => ({ TelegramBot: class {} }));
 vi.mock('../whisper-service', () => ({ whisperService: {} }));

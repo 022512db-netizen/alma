@@ -1,4 +1,4 @@
-import { app } from 'electron';
+import { app } from './headless/electron-shim';
 import fs from 'node:fs';
 import path from 'node:path';
 

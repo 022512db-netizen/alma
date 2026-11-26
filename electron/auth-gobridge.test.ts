@@ -7,7 +7,7 @@ const netFetch = vi.fn(async () => {
     throw new Error('network must not be used while the Go server owns the store');
 });
 
-vi.mock('electron', () => ({
+vi.mock('./headless/electron-shim', () => ({
     app: { getPath: () => dataDir },
     safeStorage: { isEncryptionAvailable: () => false },
     shell: { openExternal: vi.fn() },

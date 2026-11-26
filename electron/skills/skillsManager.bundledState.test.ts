@@ -7,7 +7,7 @@ const home = await vi.hoisted(async () => {
     const nodePath = await import('path');
     return nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'alma-skill-bundled-state-'));
 });
-vi.mock('electron', () => ({ app: { getPath: () => home, getAppPath: () => home, isPackaged: false } }));
+vi.mock('../headless/electron-shim', () => ({ app: { getPath: () => home, getAppPath: () => home, isPackaged: false } }));
 
 import { skillsManager, type SkillDBState } from './skillsManager';
 

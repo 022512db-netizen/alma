@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain } from 'electron';
+import { BrowserWindow, ipcMain } from './headless/electron-shim';
 import { channelMappingService } from './channels/channel-mapping';
 import { databaseService } from './database-sqlite';
 

@@ -6,7 +6,7 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
-import { app } from 'electron';
+import { app } from './headless/electron-shim';
 import { createRequire } from 'module';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { eq, desc, asc, isNull, isNotNull, inArray, and, or, sql, getTableColumns } from 'drizzle-orm';

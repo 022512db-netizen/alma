@@ -11,7 +11,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as readline from 'readline';
 import { spawn, ChildProcessWithoutNullStreams } from 'child_process';
-import { app } from 'electron';
+import { app } from '../../headless/electron-shim';
 import { resolveBunPath } from '../../bunPath';
 
 export interface SynthResult {

@@ -12,7 +12,7 @@
  *  - Anything a command prints is redacted before it reaches the model or
  *    the UI (`redactSecretValues`) — `echo $TOKEN` shows a placeholder.
  */
-import * as electron from 'electron';
+import * as electron from '../headless/electron-shim';
 import type { SafeStorageLike } from '../headless/safe-storage';
 import { databaseService } from '../database-sqlite';
 
