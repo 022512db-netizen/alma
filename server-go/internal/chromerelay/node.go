@@ -58,7 +58,10 @@ func (h *Hub) ServeNode(w http.ResponseWriter, r *http.Request) {
 			setDef(out, "result", res)
 		}
 	case "state":
+		// Node's chromeRelayManager pulls this when it starts (useGoServer):
+		// how a Node woken after a change Go did not push (G23) learns it.
 		out = h.State()
+		h.cfg.Logf("[ChromeRelay] Node's mirror pulled the state: seq %v, connected %v", out.Val("seq"), out.Val("connected"))
 	case "token":
 		out.Set("token", h.Token(r.Context()))
 	case "close-phones":

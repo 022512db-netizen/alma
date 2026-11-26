@@ -1448,7 +1448,7 @@ func New(cfg Config) *Server {
 	if r.Enabled(chromerelay.Group) {
 		s.Chrome = chromerelay.New(chromerelay.Config{
 			Settings:        s.Settings,
-			PushState:       s.Bridge.ChromeRelayState,
+			PushState:       s.chromePushState, // G23: not to an idle Node
 			ExtensionSource: s.chromeExtensionSource, // G22: Go's path while Node is idle
 			Markdown:        &chromerelay.Markdown{Convert: s.Bridge.ChromeRelayMarkdown, Readability: s.Bridge.ChromeRelayReadability},
 			PublicPort:      cfg.PublicPort,
