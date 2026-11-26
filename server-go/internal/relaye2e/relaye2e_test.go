@@ -140,6 +140,9 @@ type pipe struct {
 	wire               []string // what the relay would see
 	queue              []func()
 	pumping            bool
+	// dropSealed loses the next sealed frames from the responder, as a
+	// relay link that drops and resumes may.
+	dropSealed int
 }
 
 // deliver queues a message and drains the queue unless a drain is already
@@ -172,7 +175,14 @@ func newPipe(code, respCode string, iniOpt, respOpt Options) *pipe {
 	respOpt.Send = func(d []byte, text bool) {
 		p.mu.Lock()
 		p.wire = append(p.wire, string(d))
+		lost := !text && p.dropSealed > 0
+		if lost {
+			p.dropSealed--
+		}
 		p.mu.Unlock()
+		if lost {
+			return
+		}
 		p.deliver(func() { p.ini.OnMessage(d, text) })
 	}
 	iniOpt.OnFrame = func(f *jsonx.Object) { p.iniFrames = append(p.iniFrames, f) }
@@ -260,5 +270,35 @@ func TestSessionJSONFrames(t *testing.T) {
 	p.resp.OnMessage([]byte("again"), false)
 	if len(p.rErr) != 1 {
 		t.Fatalf("errors: %v", p.rErr)
+	}
+}
+
+func TestSessionStrictOrder(t *testing.T) {
+	p := newPipe(vCode, vCode, Options{StrictOrder: true}, Options{StrictOrder: true})
+	_ = p.ini.Start()
+	if !p.ini.UsesStrictOrder() || !p.resp.UsesStrictOrder() || !strings.HasSuffix(p.wire[1], `,"bin":1,"so":1}`) {
+		t.Fatalf("negotiation: %s", p.wire[1])
+	}
+	p.resp.SendFrame(obj("t", "wmsg", "id", "1", "s", "a"))
+	p.dropSealed = 1
+	p.resp.SendFrame(obj("t", "wmsg", "id", "1", "s", "lost"))
+	p.resp.SendFrame(obj("t", "wmsg", "id", "1", "s", "c"))
+	if len(p.iniFrames) != 1 || len(p.iniErr) != 1 || p.iniErr[0] != "E2E frame out of order (expected #1, got #2)" {
+		t.Fatalf("a lost frame must fail the session: frames=%d errs=%v", len(p.iniFrames), p.iniErr)
+	}
+
+	// Without it on both sides, the loss goes unnoticed, as before.
+	for _, o := range [][2]Options{{{}, {}}, {{StrictOrder: true}, {}}, {{}, {StrictOrder: true}}} {
+		q := newPipe(vCode, vCode, o[0], o[1])
+		_ = q.ini.Start()
+		if q.ini.UsesStrictOrder() || q.resp.UsesStrictOrder() || strings.Contains(q.wire[1], `"so"`) {
+			t.Fatalf("strict order agreed with %v: %s", o, q.wire[1])
+		}
+		q.dropSealed = 1
+		q.resp.SendFrame(obj("t", "wmsg", "id", "1", "s", "lost"))
+		q.resp.SendFrame(obj("t", "wmsg", "id", "1", "s", "b"))
+		if len(q.iniFrames) != 1 || len(q.iniErr) != 0 {
+			t.Fatalf("frames=%d errs=%v", len(q.iniFrames), q.iniErr)
+		}
 	}
 }

@@ -28,6 +28,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -133,6 +134,8 @@ func DeriveSessionKeys(p DeriveParams) (*SessionKeys, error) {
 type AeadStream struct {
 	aead    cipher.AEAD
 	counter uint64
+	// next is the counter OpenInOrder expects.
+	next uint64
 }
 
 // NewAeadStream keys one direction.
@@ -158,6 +161,23 @@ func (s *AeadStream) Seal(plain []byte) []byte {
 
 // ErrFrameTooShort mirrors the TS error text.
 var ErrFrameTooShort = errors.New("E2E frame too short")
+
+// OpenInOrder is Open that also requires the frames numbered 0, 1, 2… with
+// none missing: a frame lost on the way fails the next one.
+func (s *AeadStream) OpenInOrder(frame []byte) ([]byte, error) {
+	if len(frame) < 12 {
+		return nil, ErrFrameTooShort
+	}
+	if got := binary.BigEndian.Uint64(frame[4:12]); got != s.next {
+		return nil, fmt.Errorf("E2E frame out of order (expected #%d, got #%d)", s.next, got)
+	}
+	pt, err := s.Open(frame)
+	if err != nil {
+		return nil, err
+	}
+	s.next++
+	return pt, nil
+}
 
 // Open decrypts one frame (the nonce comes with it).
 func (s *AeadStream) Open(frame []byte) ([]byte, error) {

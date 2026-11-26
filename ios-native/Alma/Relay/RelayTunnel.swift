@@ -291,6 +291,9 @@ actor RelayTunnel {
     private var streamedBodies = false
     /// The Mac paces response bodies by our acknowledgements (`rw: 1`).
     private var responseWindow = false
+    /// The Mac agreed to strict order (`so: 1`): frames must arrive numbered
+    /// with none missing, and its `sync` gets our `synced`.
+    private var strictOrder = false
     private var responseAcks = ResponseAcks()
 
     // Multiplexing
@@ -712,6 +715,7 @@ actor RelayTunnel {
         binaryFrames = false
         streamedBodies = false
         responseWindow = false
+        strictOrder = false
         responseAcks = ResponseAcks()
         uploads = [:]
         let uploading = uploadWaiters
@@ -753,6 +757,7 @@ actor RelayTunnel {
         let binary: Bool
         let streamedBodies: Bool
         let responseWindow: Bool
+        let strictOrder: Bool
         /// From sending our hello to the Mac's: one round trip to the Mac.
         let rtt: Duration
         /// Dialled to the Mac's tailnet address.
@@ -854,6 +859,7 @@ actor RelayTunnel {
                     InnerFrame.binaryField: 1,
                     InnerFrame.streamedBodiesField: 1,
                     InnerFrame.responseWindowField: 1,
+                    InnerFrame.strictOrderField: 1,
                 ]
                 do {
                     try await task.send(.string(json(hi)))
@@ -906,8 +912,9 @@ actor RelayTunnel {
                         let binary = (obj[InnerFrame.binaryField] as? Int) == 1
                         let streamed = (obj[InnerFrame.streamedBodiesField] as? Int) == 1
                         let windowed = (obj[InnerFrame.responseWindowField] as? Int) == 1
+                        let strict = (obj[InnerFrame.strictOrderField] as? Int) == 1
                         return Link(task: task, session: session, route: route, send: AeadStream(key: k.c2s), recv: AeadStream(key: k.s2c),
-                                    binary: binary, streamedBodies: streamed, responseWindow: windowed, rtt: rtt)
+                                    binary: binary, streamedBodies: streamed, responseWindow: windowed, strictOrder: strict, rtt: rtt)
                     case "err":
                         if obj["message"] as? String == "pairing-replaced",
                            let proof = (obj["proof"] as? String).flatMap(Base64URL.decode),
@@ -950,6 +957,7 @@ actor RelayTunnel {
         binaryFrames = link.binary
         streamedBodies = link.streamedBodies
         responseWindow = link.responseWindow
+        strictOrder = link.strictOrder
         responseAcks = ResponseAcks()
         lastProgress = .now
         installedAt = .now
@@ -1301,7 +1309,7 @@ actor RelayTunnel {
         case .data(let data):
             guard var stream = recvStream else { return } // stray data before ready
             do {
-                let plaintext = try stream.open(data)
+                let plaintext = try strictOrder ? stream.openInOrder(data) : stream.open(data)
                 recvStream = stream
                 dispatch(try InnerFrame.decode(plaintext))
             } catch {
@@ -1503,6 +1511,13 @@ actor RelayTunnel {
     }
 
     private func dispatch(_ frame: [String: Any]) {
+        if frame["t"] as? String == "sync" {
+            // The Mac's relay link dropped and came back with this tunnel
+            // kept: answering proves nothing from us was lost (strict order
+            // on its side), as `sync` arriving in order proved it here.
+            Task { [weak self] in try? await self?.sendFrame(["t": "synced"]) }
+            return
+        }
         guard let t = frame["t"] as? String, let id = frame["id"].map({ String(describing: $0) }) else { return }
         switch t {
         case "hres":

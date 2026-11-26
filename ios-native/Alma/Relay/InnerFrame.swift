@@ -24,6 +24,13 @@ enum InnerFrame {
     /// acknowledge the `hchunk` bytes we take in with `hrack {n}`, and the
     /// Mac keeps only a window of response body unacknowledged. See frames.ts.
     static let responseWindowField = "rw"
+    /// Handshake `hi` field that offers / accepts strict order: each side
+    /// checks that sealed frames arrive numbered 0, 1, 2… with none missing.
+    /// The Mac then keeps our tunnel across a drop of its own relay link
+    /// (alma-relay 1.5.0 resume) and sends `sync`, which we answer with
+    /// `synced`; a frame lost meanwhile fails the tunnel instead of going
+    /// unnoticed.
+    static let strictOrderField = "so"
     private static let marker: UInt8 = 0x00
 
     static func encode(_ frame: [String: Any], binary: Bool) -> Data {

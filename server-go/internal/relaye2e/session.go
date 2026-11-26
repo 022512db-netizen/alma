@@ -42,6 +42,8 @@ type Options struct {
 	// StreamedBodies / ResponseWindow: the caller speaks them.
 	StreamedBodies bool
 	ResponseWindow bool
+	// StrictOrder: offer/accept StrictOrderField.
+	StrictOrder bool
 	// Retired (responder): answer every hi with a signed PairingReplaced.
 	Retired bool
 }
@@ -73,6 +75,7 @@ type Session struct {
 	bin      bool
 	streamed bool
 	windowed bool
+	strict   bool
 }
 
 // NewSession makes a session; an initiator then calls Start.
@@ -107,6 +110,9 @@ func (s *Session) Start() error {
 	if s.o.ResponseWindow {
 		hi.Set(ResponseWindowField, 1.0)
 	}
+	if s.o.StrictOrder {
+		hi.Set(StrictOrderField, 1.0)
+	}
 	s.mu.Unlock()
 	s.o.Send(jsonx.Marshal(hi), true)
 	return nil
@@ -123,6 +129,9 @@ func (s *Session) UsesStreamedBodies() bool { s.mu.Lock(); defer s.mu.Unlock(); 
 
 // UsesResponseWindow: both peers offered the response window.
 func (s *Session) UsesResponseWindow() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.windowed }
+
+// UsesStrictOrder: both peers offered StrictOrderField.
+func (s *Session) UsesStrictOrder() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.strict }
 
 // SendFrame queues (before the handshake) or seals and sends an inner frame.
 func (s *Session) SendFrame(frame *jsonx.Object) {
@@ -167,12 +176,16 @@ func (s *Session) OnMessage(data []byte, text bool) {
 		s.onHandshake(msg)
 		return
 	}
-	recv := s.recvS
+	recv, strict := s.recvS, s.strict
 	s.mu.Unlock()
 	if recv == nil {
 		return // stray data before ready
 	}
-	plain, err := recv.Open(data)
+	open := recv.Open
+	if strict {
+		open = recv.OpenInOrder
+	}
+	plain, err := open(data)
 	if err != nil {
 		s.fail(err.Error())
 		return
@@ -233,6 +246,7 @@ func (s *Session) onHandshake(msg *jsonx.Object) {
 		s.bin = s.offerBinary() && msg.Val(BinaryFramesField) == 1.0
 		s.streamed = s.o.StreamedBodies && msg.Val(StreamedBodiesField) == 1.0
 		s.windowed = s.o.ResponseWindow && msg.Val(ResponseWindowField) == 1.0
+		s.strict = s.o.StrictOrder && msg.Val(StrictOrderField) == 1.0
 		s.eph, s.keys, s.state = k, keys, stAwaitOk
 		hi := jsonx.NewObject()
 		hi.Set("t", "hi")
@@ -247,6 +261,9 @@ func (s *Session) onHandshake(msg *jsonx.Object) {
 		}
 		if s.windowed {
 			hi.Set(ResponseWindowField, 1.0)
+		}
+		if s.strict {
+			hi.Set(StrictOrderField, 1.0)
 		}
 		s.mu.Unlock()
 		s.o.Send(jsonx.Marshal(hi), true)
@@ -283,6 +300,7 @@ func (s *Session) onHandshake(msg *jsonx.Object) {
 		s.bin = s.offerBinary() && msg.Val(BinaryFramesField) == 1.0
 		s.streamed = s.o.StreamedBodies && msg.Val(StreamedBodiesField) == 1.0
 		s.windowed = s.o.ResponseWindow && msg.Val(ResponseWindowField) == 1.0
+		s.strict = s.o.StrictOrder && msg.Val(StrictOrderField) == 1.0
 		s.keys = keys
 		s.mu.Unlock()
 		s.o.Send(jsonx.Marshal(ok), true)

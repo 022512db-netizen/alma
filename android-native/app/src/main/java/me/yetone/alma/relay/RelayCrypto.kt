@@ -155,6 +155,8 @@ object RelayCrypto {
 class AeadStream(key: ByteArray) {
     private val key = SecretKeySpec(key, "AES")
     private var counter: Long = 0
+    /** The counter [openInOrder] expects next. */
+    private var next: Long = 0
 
     fun seal(plaintext: ByteArray): ByteArray {
         val nonce = ByteArray(12)
@@ -177,6 +179,18 @@ class AeadStream(key: ByteArray) {
         } catch (t: Throwable) {
             throw RelayError.Crypto("E2E frame failed authentication")
         }
+    }
+
+    /** [open] that also requires the frames numbered 0, 1, 2… with none
+     *  missing: a frame lost on the way fails the next one. */
+    fun openInOrder(frame: ByteArray): ByteArray {
+        if (frame.size < 12 + 16) throw RelayError.Crypto("E2E frame too short")
+        var got = 0L
+        for (i in 4 until 12) got = (got shl 8) or (frame[i].toLong() and 0xff)
+        if (got != next) throw RelayError.Crypto("E2E frame out of order (expected #$next, got #$got)")
+        val plaintext = open(frame)
+        next += 1
+        return plaintext
     }
 }
 

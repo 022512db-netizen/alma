@@ -99,6 +99,8 @@ enum RelayCrypto {
 struct AeadStream: Sendable {
     private let key: SymmetricKey
     private var counter: UInt64 = 0
+    /// The counter `openInOrder` expects next.
+    private var next: UInt64 = 0
 
     init(key: SymmetricKey) { self.key = key }
 
@@ -116,6 +118,17 @@ struct AeadStream: Sendable {
         guard frame.count >= 12 + 16 else { throw RelayError.crypto("E2E frame too short") }
         let box = try AES.GCM.SealedBox(combined: frame)
         return try AES.GCM.open(box, using: key)
+    }
+
+    /// `open` that also requires the frames numbered 0, 1, 2… with none
+    /// missing: a frame lost on the way fails the next one.
+    mutating func openInOrder(_ frame: Data) throws -> Data {
+        guard frame.count >= 12 + 16 else { throw RelayError.crypto("E2E frame too short") }
+        let got = frame[frame.startIndex + 4 ..< frame.startIndex + 12].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+        guard got == next else { throw RelayError.crypto("E2E frame out of order (expected #\(next), got #\(got))") }
+        let plaintext = try open(frame)
+        next += 1
+        return plaintext
     }
 }
 

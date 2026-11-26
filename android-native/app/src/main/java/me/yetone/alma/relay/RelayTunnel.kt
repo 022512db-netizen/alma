@@ -182,6 +182,9 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     private var recvStream: AeadStream? = null
     /** The Mac paces response bodies by our acknowledgements (`rw: 1`). */
     private var responseWindow = false
+    /** The Mac agreed to strict order (`so: 1`): frames must arrive numbered
+     *  with none missing, and its `sync` gets our `synced`. */
+    private var strictOrder = false
     private var responseAcks = ResponseAcks()
     /** Closed for good (its backend was shut down on a computer switch):
      *  work that still holds this tunnel must not dial the old computer again. */
@@ -317,6 +320,12 @@ class RelayTunnel(private val origin: URI, private val code: String) {
          *  we acknowledge the `hchunk` bytes we take in with `hrack {n}`, and
          *  the Mac keeps only a window of response body unacknowledged. */
         const val RESPONSE_WINDOW_FIELD = "rw"
+        /** Handshake `hi` field that offers / accepts strict order: sealed
+         *  frames must arrive numbered 0, 1, 2… with none missing. The Mac
+         *  then keeps our tunnel across a drop of its own relay link
+         *  (alma-relay 1.5.0 resume) and sends `sync`, which we answer with
+         *  `synced`; a frame lost meanwhile fails the tunnel. */
+        const val STRICT_ORDER_FIELD = "so"
     }
 
     // MARK: State
@@ -713,6 +722,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         sendStream = null
         recvStream = null
         responseWindow = false
+        strictOrder = false
         responseAcks = ResponseAcks()
         val waiters = readyWaiters.toList()
         readyWaiters.clear()
@@ -740,7 +750,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     // MARK: Dial
 
     /** `rttMs`: from sending our hello to the Mac's, one round trip to the Mac. */
-    private class Link(val ws: WsLink, val route: TunnelRoute, val send: AeadStream, val recv: AeadStream, val responseWindow: Boolean, val rttMs: Long) {
+    private class Link(val ws: WsLink, val route: TunnelRoute, val send: AeadStream, val recv: AeadStream, val responseWindow: Boolean, val strictOrder: Boolean, val rttMs: Long) {
         /** Dialled to the Mac's tailnet address. */
         var tailnet = false
         /** The network a direct link's socket is bound to. */
@@ -809,7 +819,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 val myPub = RelayCrypto.rawPublicKey(kp)
                 val myNonce = RelayCrypto.randomNonce16()
                 // `rw`: offer the response window (see ResponseAcks).
-                val hi = JsonValue.of("t" to "hi", "epk" to Base64URL.encode(myPub), "n" to Base64URL.encode(myNonce), RESPONSE_WINDOW_FIELD to 1)
+                val hi = JsonValue.of("t" to "hi", "epk" to Base64URL.encode(myPub), "n" to Base64URL.encode(myNonce), RESPONSE_WINDOW_FIELD to 1, STRICT_ORDER_FIELD to 1)
                 if (!ws.sendText(hi.text)) throw DialError.Unreachable(null, Exception("send failed"))
                 val helloSent = now()
                 while (true) {
@@ -844,7 +854,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                             }
                             // An older Mac ignores the offer and doesn't echo it: no window.
                             val windowed = obj[RESPONSE_WINDOW_FIELD]?.int == 1
-                            return@withTimeout Link(ws, route, AeadStream(k.c2s), AeadStream(k.s2c), windowed, rtt).also {
+                            val strict = obj[STRICT_ORDER_FIELD]?.int == 1
+                            return@withTimeout Link(ws, route, AeadStream(k.c2s), AeadStream(k.s2c), windowed, strict, rtt).also {
                                 if (route == TunnelRoute.Direct) it.network = net?.network
                             }
                         }
@@ -873,6 +884,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         sendStream = l.send
         recvStream = l.recv
         responseWindow = l.responseWindow
+        strictOrder = l.strictOrder
         responseAcks = ResponseAcks()
         lastProgress = now()
         installedAt = now()
@@ -1196,7 +1208,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             is WsIn.Binary -> {
                 val stream = recvStream ?: return
                 try {
-                    val plaintext = stream.open(m.data)
+                    val plaintext = if (strictOrder) stream.openInOrder(m.data) else stream.open(m.data)
                     JsonValue.parse(plaintext)?.let { if (it is JsonValue.Obj) dispatch(it) }
                 } catch (e: Throwable) {
                     fail("E2E session failed: ${e.message}", LinkDropCause.Handshake)
@@ -1348,6 +1360,13 @@ class RelayTunnel(private val origin: URI, private val code: String) {
 
     private fun dispatch(frame: JsonValue) {
         val t = frame["t"]?.string ?: return
+        if (t == "sync") {
+            // The Mac's relay link dropped and came back with this tunnel
+            // kept: answering proves nothing from us was lost (strict order
+            // on its side), as `sync` arriving in order proved it here.
+            runCatching { sendEncodedLocked(JsonValue.of("t" to "synced").encoded()) }
+            return
+        }
         val idv = frame["id"] ?: return
         val id = idv.string ?: idv.long?.toString() ?: return
         when (t) {

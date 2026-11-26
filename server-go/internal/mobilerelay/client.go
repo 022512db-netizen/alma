@@ -52,6 +52,13 @@ const (
 	// e2eBackpressureLimit: E2E body chunks wait until this little is
 	// buffered, so other responses' frames slip between.
 	e2eBackpressureLimit = 256 * 1024
+	// parkedLegMax is how much a parked phone tunnel may queue while the
+	// relay link is down; past it that tunnel ends, alone.
+	parkedLegMax = 8 * 1024 * 1024
+	// brokenTunnelClose closes one phone's tunnel whose E2E session failed
+	// after its handshake (a frame lost, no answer to `sync`): that phone
+	// redials, the others carry on.
+	brokenTunnelClose = 4409
 )
 
 // Binary frame kinds: [kind u8][idLen u8][id][payload].
@@ -70,16 +77,38 @@ type timing struct {
 	dialStuck                  time.Duration
 	watchdog                   time.Duration
 	drainPoll                  time.Duration
+	// parkFor is how long phone tunnels wait, parked, for the relay link to
+	// come back: alma-relay keeps the phones' sockets RESUME_GRACE_S (30 s)
+	// after the link dropped, so a later `resume` finds nothing anyway.
+	parkFor time.Duration
+	// parkedReconnectMax caps the reconnect backoff while tunnels are
+	// parked, so a link that comes back within parkFor is found in time.
+	parkedReconnectMax time.Duration
 }
 
+// The heartbeat and the backoff follow what this Mac's relay log measured
+// over 2026-11-05..26 (440 link drops, 1006 each) and a ping probe to
+// relay.alma.now (pong p50 167 ms, p99 482 ms, max 633 ms):
+//   - 394 drops were the socket breaking under us; the next dial registered
+//     in 2.5 s at the median, 93% within 5 s, 99.5% within 30 s.
+//   - 46 were our heartbeat: the relay went silent, and half the redials
+//     registered within 8.4 s. A silent link is a dead one, not a slow pong
+//     (15x the slowest pong seen), so it is found after 10-20 s instead of
+//     15-30 s, which leaves the redial time inside the relay's 30 s resume
+//     grace.
+//   - While phone tunnels are parked the backoff stops at 4 s (1, 2, 4, 4…),
+//     instead of 1, 2, 4, 8, 16, 30 s that slept past the grace.
 var defaultTiming = timing{
 	reconnectMin:    time.Second,
 	reconnectMax:    30 * time.Second,
-	heartbeat:       15 * time.Second,
+	heartbeat:       10 * time.Second,
 	registerTimeout: 20 * time.Second,
 	dialStuck:       (20 + 30 + 15) * time.Second,
 	watchdog:        15 * time.Second,
 	drainPoll:       50 * time.Millisecond,
+	parkFor:         30 * time.Second,
+	// Seven redials fit in the 30 s grace.
+	parkedReconnectMax: 4 * time.Second,
 }
 
 // Host is what the tunnels answer from Node's memory: the LAN-direct
@@ -209,6 +238,26 @@ type Client struct {
 	tunnelOpened map[string]time.Time
 	bodies       map[string]*streamedBody
 	traffic      *trafficMeter
+	// parked holds the E2E tunnels that outlive a relay link that dropped
+	// (strict-order ones only): what they send meanwhile is queued, and the
+	// next `register` asks the relay (>= 1.5.0) to resume them. One phone's
+	// tunnel ends alone (brokenTunnelClose) instead of every phone's with
+	// the link.
+	parked    map[string]*parkedLeg
+	parkTimer *time.Timer
+}
+
+// parkedLeg is one phone's E2E tunnel while the relay link is down.
+type parkedLeg struct {
+	r      *Responder
+	opened time.Time
+	queue  []parkedMsg
+	bytes  int
+}
+
+type parkedMsg struct {
+	data []byte
+	text bool
 }
 
 // NewClient returns a stopped client.
@@ -222,6 +271,7 @@ func newClient(cfg ClientConfig, t timing) *Client {
 		streamWindow: math.Inf(1), unacked: map[string]float64{}, creditWake: map[string]chan struct{}{},
 		httpAborts: map[string]*inflight{}, localSockets: map[string]*localSocket{},
 		responders: map[string]*Responder{}, bodies: map[string]*streamedBody{}, tunnelOpened: map[string]time.Time{},
+		parked: map[string]*parkedLeg{},
 	}
 	c.traffic = newTrafficMeter(c.log)
 	return c
@@ -330,6 +380,7 @@ func (c *Client) reconnectLocked() {
 		c.conn = nil
 		c.dropConn(rc, websocket.StatusNormalClosure, "Reconnecting")
 	}
+	c.parkLocked()
 	c.teardownLocked()
 	c.connectedAt = nil
 	c.connectLocked()
@@ -351,6 +402,7 @@ func (c *Client) Stop() {
 		c.reconnectTimer = nil
 	}
 	c.teardownLocked()
+	c.endParkedLocked("relay stopped")
 	if rc := c.conn; rc != nil {
 		c.conn = nil
 		c.dropConn(rc, websocket.StatusNormalClosure, "Relay disabled")
@@ -470,12 +522,29 @@ func (c *Client) run(rc *relayConn, target, tokenHash string) {
 		reg.Set("key", c.cfg.RegistrationKey)
 	}
 	reg.Set("proto", float64(relayProtocol))
+	if c.cfg.E2E {
+		// alma-relay >= 1.5.0 keeps these phones' sockets; an older one
+		// drops them all, and `registered` then names none.
+		c.mu.Lock()
+		resume := make([]any, 0, len(c.parked))
+		for id := range c.parked {
+			resume = append(resume, id)
+		}
+		c.mu.Unlock()
+		reg.Set("resume", resume)
+	}
 	rc.out.enqueue(websocket.MessageText, jsonx.Marshal(reg))
 
 	for {
 		typ, data, err := ws.Read(rc.ctx)
 		if err != nil {
 			code, reason := closeOf(err)
+			if code == 1006 && reason == "" && rc.ctx.Err() == nil {
+				// No close frame: say what the socket saw (EOF, a reset,
+				// a timeout), so a log tells a dead path from a relay that
+				// hung up.
+				reason = err.Error()
+			}
 			c.onClose(rc, code, reason)
 			return
 		}
@@ -495,13 +564,13 @@ func (c *Client) run(rc *relayConn, target, tokenHash string) {
 }
 
 // backedUpMissedBeats is how many heartbeats a relay may leave unanswered
-// while our own sends are stuck before we give up on it: 6 x 15 s is past the
+// while our own sends are stuck before we give up on it: 9 x 10 s is past the
 // relay's 60 s stall cut-off. A relay that stops reading this socket because a
 // phone is slow can't answer pings either; dropping it after one beat redials,
 // every herdr viewer resends its screens, the relay pushes back again, and
 // the phones show "Reconnecting" in a loop (electron/mobile-relay-client.ts,
 // #486).
-const backedUpMissedBeats = 6
+const backedUpMissedBeats = 9
 
 func (c *Client) startHeartbeatLocked(rc *relayConn) {
 	rc.missed.Store(-1)
@@ -582,6 +651,7 @@ func (c *Client) onClose(rc *relayConn, code int, reason string) {
 // onReplacedLocked: another desktop registered this pairing; stand down.
 func (c *Client) onReplacedLocked() {
 	c.teardownLocked()
+	c.endParkedLocked("pairing taken over")
 	c.connectedAt = nil
 	if c.stopped {
 		c.setStateLocked("stopped")
@@ -593,6 +663,9 @@ func (c *Client) onReplacedLocked() {
 }
 
 func (c *Client) onDisconnectLocked(errMsg *string) {
+	if !c.stopped {
+		c.parkLocked()
+	}
 	c.teardownLocked()
 	c.connectedAt = nil
 	if errMsg != nil {
@@ -606,8 +679,12 @@ func (c *Client) onDisconnectLocked(errMsg *string) {
 	if c.state != "error" {
 		c.setStateLocked("connecting")
 	}
+	delay := c.reconnectDelay
+	if len(c.parked) > 0 && c.t.parkedReconnectMax > 0 {
+		delay = min(delay, c.t.parkedReconnectMax)
+	}
 	var tm *time.Timer
-	tm = time.AfterFunc(c.reconnectDelay, func() {
+	tm = time.AfterFunc(delay, func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if c.reconnectTimer != tm {
@@ -647,6 +724,90 @@ func (c *Client) teardownLocked() {
 	}
 }
 
+// ---- resume ------------------------------------------------------------------
+
+// parkLocked moves the phone tunnels that may outlive the relay link to
+// c.parked, before teardownLocked ends the rest.
+func (c *Client) parkLocked() {
+	if !c.cfg.E2E {
+		return
+	}
+	n := 0
+	for id, r := range c.responders {
+		if !r.Resumable() {
+			continue
+		}
+		c.parked[id] = &parkedLeg{r: r, opened: c.tunnelOpened[id]}
+		delete(c.responders, id)
+		delete(c.tunnelOpened, id)
+		n++
+	}
+	if n == 0 {
+		return
+	}
+	c.log("log", fmt.Sprintf("relay: %d phone tunnel(s) wait for the relay link to come back", n))
+	if c.parkTimer != nil {
+		c.parkTimer.Stop()
+	}
+	var tm *time.Timer
+	tm = time.AfterFunc(c.t.parkFor, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.parkTimer == tm {
+			c.parkTimer = nil
+			c.endParkedLocked(fmt.Sprintf("the relay link stayed down %s", c.t.parkFor))
+		}
+	})
+	c.parkTimer = tm
+}
+
+// endParkedLocked ends every parked tunnel.
+func (c *Client) endParkedLocked(why string) {
+	if c.parkTimer != nil {
+		c.parkTimer.Stop()
+		c.parkTimer = nil
+	}
+	if len(c.parked) == 0 {
+		return
+	}
+	c.log("warn", fmt.Sprintf("relay: %d parked phone tunnel(s) end (%s)", len(c.parked), why))
+	for id, leg := range c.parked {
+		delete(c.parked, id)
+		c.wakeLocked(id)
+		go leg.r.Destroy()
+	}
+}
+
+// resumeLocked takes `registered`'s `resumed` ids: those tunnels carry on
+// over the new link (what they queued first, in order), the other parked
+// ones end. It returns the resumed tunnels, to Resync once unlocked.
+func (c *Client) resumeLocked(v any) []*Responder {
+	ids, _ := v.([]any)
+	var out []*Responder
+	for _, x := range ids {
+		id, _ := x.(string)
+		leg := c.parked[id]
+		if leg == nil {
+			continue
+		}
+		delete(c.parked, id)
+		c.responders[id] = leg.r
+		c.tunnelOpened[id] = leg.opened
+		c.unacked[id] = 0
+		for _, m := range leg.queue {
+			c.sendSocketMessageLocked(id, m.data, m.text)
+		}
+		c.wakeLocked(id)
+		out = append(out, leg.r)
+	}
+	ended := len(c.parked)
+	if len(out) > 0 || ended > 0 {
+		c.log("log", fmt.Sprintf("relay: %d phone tunnel(s) resumed, %d ended; %d open", len(out), ended, len(c.responders)))
+	}
+	c.endParkedLocked("the relay did not keep them")
+	return out
+}
+
 // ---- protocol 3 credit ---------------------------------------------------------
 
 // spendLocked: n payload bytes went out on stream id.
@@ -658,7 +819,9 @@ func (c *Client) spendLocked(id string, n int) {
 }
 
 // hasCreditLocked is whether stream id may send more (always below 3).
-func (c *Client) hasCreditLocked(id string) bool { return c.unacked[id] < c.streamWindow }
+func (c *Client) hasCreditLocked(id string) bool {
+	return c.parked[id] == nil && c.unacked[id] < c.streamWindow
+}
 
 func (c *Client) wakeLocked(id string) {
 	if ch := c.creditWake[id]; ch != nil {
@@ -669,21 +832,31 @@ func (c *Client) wakeLocked(id string) {
 
 // waitForCredit returns once stream id may send more, the stream or the
 // connection is gone, or ctx ends.
+// A parked stream waits on until it is resumed or ended.
 func (c *Client) waitForCredit(ctx context.Context, id string) {
-	c.mu.Lock()
-	if c.hasCreditLocked(id) {
+	for {
+		c.mu.Lock()
+		if c.hasCreditLocked(id) {
+			c.mu.Unlock()
+			return
+		}
+		ch := c.creditWake[id]
+		if ch == nil {
+			ch = make(chan struct{})
+			c.creditWake[id] = ch
+		}
 		c.mu.Unlock()
-		return
-	}
-	ch := c.creditWake[id]
-	if ch == nil {
-		ch = make(chan struct{})
-		c.creditWake[id] = ch
-	}
-	c.mu.Unlock()
-	select {
-	case <-ch:
-	case <-ctx.Done():
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return
+		}
+		c.mu.Lock()
+		parked := c.parked[id] != nil
+		c.mu.Unlock()
+		if !parked {
+			return
+		}
 	}
 }
 
@@ -760,6 +933,28 @@ func (c *Client) sendHTTPChunkLocked(id any, b []byte) {
 func (c *Client) sendSocketMessage(id string, data []byte, text bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if leg := c.parked[id]; leg != nil {
+		leg.queue = append(leg.queue, parkedMsg{append([]byte(nil), data...), text})
+		leg.bytes += len(data)
+		if leg.bytes > parkedLegMax {
+			delete(c.parked, id)
+			c.wakeLocked(id)
+			c.log("warn", fmt.Sprintf("relay: parked phone tunnel %s queued over %d bytes; ending it", shortID(id), parkedLegMax))
+			go leg.r.Destroy()
+		}
+		return
+	}
+	if len(data) > relayMaxMessage-1024 {
+		// The relay would close the whole link (1009), every phone with it.
+		if r := c.responders[id]; r != nil {
+			go r.fail(fmt.Sprintf("a %d-byte frame is over the relay's limit", len(data)))
+		}
+		return
+	}
+	c.sendSocketMessageLocked(id, data, text)
+}
+
+func (c *Client) sendSocketMessageLocked(id string, data []byte, text bool) {
 	if text {
 		c.spendLocked(id, len(jsonx.DecodeUTF8(data)))
 	} else {
@@ -869,7 +1064,11 @@ func (c *Client) handleFrame(frame *jsonx.Object) {
 		c.setStateLocked("connected")
 		c.reconnectDelay = c.t.reconnectMin
 		c.log("log", "Connected to relay server")
+		resumed := c.resumeLocked(frame.Val("resumed"))
 		c.mu.Unlock()
+		for _, r := range resumed {
+			r.Resync()
+		}
 	case "ack":
 		c.mu.Lock()
 		c.onAckLocked(jsField(frame, "id"), jsonx.ToNumber(frame.Val("n")))
@@ -1015,6 +1214,23 @@ func (c *Client) openE2EResponderLocked(id string) {
 		// A tunneled socket is not read while the tunnel's stream is out of credit.
 		Hold:    func(ctx context.Context) { c.waitForCredit(ctx, id) },
 		OnError: func(msg string) { c.log("error", "E2E tunnel error:", msg) },
+		OnBroken: func(msg string) {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			mine := c.responders[id]
+			if mine == nil {
+				if c.parked[id] != nil {
+					delete(c.parked, id)
+					c.wakeLocked(id)
+				}
+				return
+			}
+			delete(c.responders, id)
+			delete(c.tunnelOpened, id)
+			c.forgetStreamLocked(id)
+			c.log("warn", fmt.Sprintf("relay: phone tunnel %s broke (%s); closing it alone, %d open", shortID(id), msg, len(c.responders)))
+			c.sendLocked(frameOf("t", "wclose", "id", id, "code", float64(brokenTunnelClose), "reason", "E2E tunnel out of sync; reconnect"))
+		},
 		Traffic: c.traffic,
 	})
 	c.responders[id] = r

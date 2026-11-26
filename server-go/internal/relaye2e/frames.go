@@ -13,6 +13,11 @@ const (
 	BinaryFramesField   = "bin" // binary inner frames
 	StreamedBodiesField = "sb"  // streamed request bodies (hbody/hreqend/hack)
 	ResponseWindowField = "rw"  // the initiator acknowledges hchunk bytes (hrack)
+	// StrictOrderField: each side checks that sealed frames arrive numbered
+	// 0, 1, 2…, so a frame lost on the way (a relay link that dropped and
+	// resumed) fails the tunnel instead of going unnoticed. The desktop
+	// resumes only such tunnels, and the phone answers its `sync`.
+	StrictOrderField = "so"
 )
 
 const marker = 0x00

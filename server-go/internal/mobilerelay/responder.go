@@ -8,10 +8,12 @@ package mobilerelay
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -31,7 +33,19 @@ const (
 	HandoffQuestionPath   = "/api/handoff/user-questions"
 	HandoffApprovalWSPath = "/ws/handoff/tool-approvals"
 	HandoffQuestionWSPath = "/ws/handoff/user-questions"
+
+	// relayMaxMessage is the largest WebSocket message the hosted relay (a
+	// Cloudflare Durable Object) takes; a bigger one closes the whole agent
+	// socket with 1009, and every phone with it (2026-11-26 08:50).
+	relayMaxMessage = 32 * 1024 * 1024
+	// tunnelMaxMessage is the largest tunneled socket message: what is left
+	// of relayMaxMessage after the sealing and both frame headers.
+	tunnelMaxMessage = relayMaxMessage - 64*1024
 )
+
+// syncTimeout is how long a resumed tunnel waits for the phone's answer to
+// `sync` before it counts the phone as gone (tests shorten it).
+var syncTimeout = 20 * time.Second
 
 // ResponderConfig configures a Responder.
 type ResponderConfig struct {
@@ -48,6 +62,10 @@ type ResponderConfig struct {
 	// stream has credit); called after each of its messages went out.
 	Hold    func(ctx context.Context)
 	OnError func(message string)
+	// OnBroken: the tunnel failed after its handshake (a lost frame, a
+	// phone that did not answer `sync`); the caller closes its socket, so
+	// that phone alone redials.
+	OnBroken func(message string)
 	// Traffic sums what goes to the phone per stream (nil: not counted).
 	Traffic *trafficMeter
 }
@@ -66,6 +84,10 @@ type Responder struct {
 	windowChanged  chan struct{}
 	destroyedCtx   context.Context
 	destroyedClose context.CancelFunc
+	ready          bool
+	// syncing is the `sync` a resumed tunnel waits on: any frame from the
+	// phone stops it, since strict order has then checked everything before.
+	syncing *time.Timer
 }
 
 // NewResponder makes a responder waiting for the phone's hi.
@@ -82,17 +104,67 @@ func NewResponder(cfg ResponderConfig) *Responder {
 		Send:           cfg.Send,
 		StreamedBodies: true,
 		ResponseWindow: true,
+		StrictOrder:    true,
 		Retired:        cfg.Retired,
-		OnReady:        func() {},
-		OnFrame:        r.onInnerFrame,
-		OnError: func(msg string) {
-			if cfg.OnError != nil {
-				cfg.OnError(msg)
-			}
-			r.Destroy()
+		OnReady: func() {
+			r.mu.Lock()
+			r.ready = true
+			r.mu.Unlock()
 		},
+		OnFrame: r.onInnerFrame,
+		OnError: r.fail,
 	})
 	return r
+}
+
+func (r *Responder) fail(msg string) {
+	if r.cfg.OnError != nil {
+		r.cfg.OnError(msg)
+	}
+	r.mu.Lock()
+	broken := r.ready && !r.destroyed
+	r.mu.Unlock()
+	r.Destroy()
+	if broken && r.cfg.OnBroken != nil {
+		r.cfg.OnBroken(msg)
+	}
+}
+
+// Resumable: the tunnel may outlive its relay link. Only a strict-order
+// tunnel is: a frame lost with the old link then fails it instead of
+// going unnoticed.
+func (r *Responder) Resumable() bool {
+	r.mu.Lock()
+	ok := r.ready && !r.destroyed
+	r.mu.Unlock()
+	return ok && r.session.UsesStrictOrder()
+}
+
+// Resync runs after the tunnel moved to a new relay link: `sync` proves to
+// the phone that nothing it should have got was lost (strict order), and
+// its answer proves the same here. No answer within syncTimeout fails the
+// tunnel.
+func (r *Responder) Resync() {
+	r.mu.Lock()
+	if r.destroyed {
+		r.mu.Unlock()
+		return
+	}
+	if r.syncing != nil {
+		r.syncing.Stop()
+	}
+	var tm *time.Timer
+	tm = time.AfterFunc(syncTimeout, func() {
+		r.mu.Lock()
+		late := r.syncing == tm
+		r.mu.Unlock()
+		if late {
+			r.fail("The phone did not answer after the relay link came back")
+		}
+	})
+	r.syncing = tm
+	r.mu.Unlock()
+	r.send(frameOf("t", "sync"))
 }
 
 // OnMessage is a message from the phone on the bridged socket.
@@ -106,6 +178,10 @@ func (r *Responder) Destroy() {
 		return
 	}
 	r.destroyed = true
+	if r.syncing != nil {
+		r.syncing.Stop()
+		r.syncing = nil
+	}
 	for _, f := range r.httpAborts {
 		f.cancel()
 	}
@@ -162,6 +238,12 @@ func (r *Responder) send(frame *jsonx.Object) {
 func (r *Responder) onInnerFrame(frame *jsonx.Object) {
 	t, _ := frame.Val("t").(string)
 	id := jsField(frame, "id")
+	r.mu.Lock()
+	if r.syncing != nil {
+		r.syncing.Stop()
+		r.syncing = nil
+	}
+	r.mu.Unlock()
 	switch t {
 	case "hreq":
 		r.mu.Lock()
@@ -471,6 +553,24 @@ func (r *Responder) openSocket(id, path string) {
 				s.end()
 				return
 			}
+			if limit := r.maxMessage(); len(data) > limit {
+				// Too big for the relay: close this socket alone, before it
+				// takes the relay link and every phone down with it.
+				r.mu.Lock()
+				mine := r.localSockets[id] == s
+				if mine {
+					delete(r.localSockets, id)
+				}
+				r.mu.Unlock()
+				s.close()
+				if mine && r.cfg.OnError != nil {
+					r.cfg.OnError(fmt.Sprintf("%s sent %d bytes in one message, over the relay's %d; closing that socket", path, len(data), limit))
+				}
+				if mine {
+					r.send(frameOf("t", "wclose", "id", id, "code", float64(websocket.StatusMessageTooBig), "reason", "Message too big for the relay"))
+				}
+				return
+			}
 			if typ == websocket.MessageText {
 				r.send(frameOf("t", "wmsg", "id", id, "s", jsonx.DecodeUTF8(data)))
 			} else {
@@ -482,4 +582,13 @@ func (r *Responder) openSocket(id, path string) {
 			}
 		}
 	}()
+}
+
+// maxMessage is the largest message a tunneled socket may pass on: JSON
+// inner frames carry bytes as base64, 4 for every 3.
+func (r *Responder) maxMessage() int {
+	if r.session.UsesBinaryFrames() {
+		return tunnelMaxMessage
+	}
+	return tunnelMaxMessage / 4 * 3
 }
