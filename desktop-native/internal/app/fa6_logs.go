@@ -21,7 +21,15 @@ import (
 // error left no trace. Fa6Logs gives both a file in userData/logs and the
 // runtime's fatal errors userData/main-crash.log.
 
-const fa6LogMax = 5 << 20 // origin's MAIN_CRASH_LOG_MAX_BYTES
+// fa6LogMax is the size a log is rotated at, and fa6LogKeep how many
+// rotated files (path.1, the newest, to path.N) stay beside it: at most
+// 10 MB × 10 = 100 MB. One rotated 5 MB file held a few hours of
+// native.log with the server's output in it, so a morning's problem was
+// gone by the evening (Discord: pseudoyu).
+var (
+	fa6LogMax  int64 = 10 << 20
+	fa6LogKeep       = 9
+)
 
 // fa6UserData is Electron's userData, which the server's data shares.
 func fa6UserData() string {
@@ -31,21 +39,44 @@ func fa6UserData() string {
 	return x3ElectronUserData()
 }
 
-// fa6Rotate moves path to path.1 when it is larger than fa6LogMax.
+// fa6Rotate rotates path when it is larger than fa6LogMax; a smaller one is
+// appended to, so a start (an update relaunches several times a day) never
+// pushes history out.
 func fa6Rotate(path string) {
 	if st, err := os.Stat(path); err == nil && st.Size() > fa6LogMax {
-		_ = os.Rename(path, path+".1")
+		fa6Shift(path)
 	}
 }
 
+// fa6Shift moves path.1 … path.N-1 one up (path.N goes), copies path to
+// path.1 and empties path. Copy and truncate, not rename: the server writes
+// to path by its own O_APPEND descriptor (Fa6LogOutput), which a rename
+// would carry off into path.1, and it may outlive this app (Attach); after
+// the truncate its next line lands at the new end of path.
+func fa6Shift(path string) {
+	_ = os.Remove(path + "." + strconv.Itoa(fa6LogKeep))
+	for i := fa6LogKeep - 1; i >= 1; i-- {
+		_ = os.Rename(path+"."+strconv.Itoa(i), path+"."+strconv.Itoa(i+1))
+	}
+	if src, err := os.Open(path); err == nil {
+		if dst, err := os.OpenFile(path+".1", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600); err == nil {
+			_, _ = io.Copy(dst, src)
+			_ = dst.Close()
+		}
+		_ = src.Close()
+	}
+	// Emptied even when the copy failed (a full disk): a bounded log is
+	// worth more than the lines.
+	_ = os.Truncate(path, 0)
+}
+
 // fa6LogFile is an append-only file rotated at fa6LogMax, written to by the
-// log package and the server's output; console is written too, and its
-// errors (no console) are ignored.
+// log package and, by its own descriptor, the server's output; console is
+// written too, and its errors (no console) are ignored.
 type fa6LogFile struct {
 	mu      sync.Mutex
 	path    string
 	f       *os.File
-	n       int64
 	console io.Writer
 }
 
@@ -58,18 +89,12 @@ func (w *fa6LogFile) Write(p []byte) (int, error) {
 	if w.f == nil {
 		return len(p), nil
 	}
-	if w.n+int64(len(p)) > fa6LogMax {
-		w.f.Close()
-		_ = os.Rename(w.path, w.path+".1")
-		f, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-		if err != nil {
-			w.f = nil
-			return len(p), nil
-		}
-		w.f, w.n = f, 0
+	// The file's own size, not a count of this writer's bytes: the server's
+	// output goes into the same file.
+	if st, err := w.f.Stat(); err == nil && st.Size()+int64(len(p)) > fa6LogMax {
+		fa6Shift(w.path)
 	}
-	n, _ := w.f.Write(p)
-	w.n += int64(n)
+	_, _ = w.f.Write(p)
 	return len(p), nil
 }
 
@@ -136,9 +161,6 @@ func Fa6Logs() {
 		return
 	}
 	w := &fa6LogFile{path: path, f: f, console: os.Stderr}
-	if st, err := f.Stat(); err == nil {
-		w.n = st.Size()
-	}
 	fa6Log = w
 	log.SetOutput(w)
 }
