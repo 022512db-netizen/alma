@@ -20,13 +20,13 @@ import { ChatTextIndex, findInMessages, type ChatContentHit } from './content-se
 import { HerdrCoreClient, herdrCoreSocketCandidates, type HerdrCoreHold } from './core-client';
 import { fromCoreId, isCoreId } from './core-snapshot';
 import { machineOf } from './core-machine';
-import { claudeTurn, tailLines, waitsOnPerson } from './core-status';
+import { claudeTurn, piTurn, piTurnRuns, tailLines, waitsOnPerson, type Turn } from './core-status';
 import { HerdrCoreSource, isCoreCall } from './core-source';
 import { HerdrCoreSetup } from './core-setup';
 import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models';
 import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport } from './claude-session';
 import { CodexSessionFinder, type CodexSessionMiss } from './codex-session';
-import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piSessionReport } from './pi-session';
+import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piSessionReport, heldPiSession, parseLsofFiles } from './pi-session';
 import { AgySessions, agyConversations, agyIndexEntry, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath, withTypedFolder } from './files';
 import { macDisplayName } from '../mobile-identity';
@@ -383,6 +383,35 @@ interface PaneSession {
     agent_session?: { agent?: string; kind?: string; value?: string } | null;
 }
 
+/** The files these processes hold open, by pid: lsof, or /proc on Linux. */
+async function openFilesOf(pids: number[]): Promise<Map<number, string[]>> {
+    if (process.platform === 'linux') {
+        const out = new Map<number, string[]>();
+        for (const pid of pids) {
+            try {
+                const dir = `/proc/${pid}/fd`;
+                out.set(
+                    pid,
+                    fs.readdirSync(dir).flatMap(fd => {
+                        try {
+                            return [fs.readlinkSync(path.join(dir, fd))];
+                        } catch {
+                            return [];
+                        }
+                    })
+                );
+            } catch {
+                /* gone */
+            }
+        }
+        return out;
+    }
+    const text = await new Promise<string>(resolve =>
+        execFile('lsof', ['-nP', '-Fpn', '-p', pids.join(',')], { maxBuffer: 16 * 1024 * 1024, timeout: 5_000 }, (_err, stdout) => resolve(stdout ?? ''))
+    );
+    return parseLsofFiles(text);
+}
+
 class HerdrService {
     readonly client: HerdrClient;
     /** herdr-core, which the new Herdr.app runs on; its IDs start with `hc:`. */
@@ -501,12 +530,19 @@ class HerdrService {
             // A sleeping chat shows its agent and session as they were.
             const zz = this.sleep.overlay(id, rawPane as { agent?: string | null });
             if (zz.woke) this.sleep.remove(id);
-            const pane: Record<string, unknown> & { agent?: string | null } = zz.overlay ? { ...rawPane, ...zz.overlay } : rawPane;
+            let pane: Record<string, unknown> & { agent?: string | null } = zz.overlay ? { ...rawPane, ...zz.overlay } : rawPane;
+            // The session a pi or omp holds open, where herdr was told another (heldPiSession).
+            const held = isPiAgent(pane.agent) ? this.heldPi.get(id) : undefined;
+            const heldSession =
+                held && held.id !== (pane as unknown as PaneSession).agent_session?.value ? { source: 'alma:held', agent: pane.agent!, kind: 'id', value: held.id } : null;
+            if (heldSession) pane = { ...pane, agent_session: heldSession };
             const p = pane as unknown as PaneSession & { agent_status?: string | null };
             const claudeAsks = this.asksPerson(p);
             // pi says it is working while its approval ("→ Yes / No") is up.
             const piAsks = this.piAsksOnScreen(id, p);
             const asks = (claudeAsks || piAsks) && p.agent_status !== 'blocked';
+            // herdr may have dropped pi's or omp's own "working" (see piTurnRuns).
+            const runs = !asks && this.piRunsByTranscript(id, p);
             // What a blocked agent waits for: an answer to its question, or
             // leave to go on. herdr-core panes say so in their snapshot.
             const kind = !isCoreId(id) && (asks || p.agent_status === 'blocked') ? (claudeAsks ? 'ask' : 'approve') : undefined;
@@ -523,13 +559,15 @@ class HerdrService {
             const ompName = pane.agent === 'omp' ? ompTitle(raw.terminal_title_stripped, raw.foreground_cwd || raw.cwd) : null;
             const title = this.paneTurns.get(id, agy ?? (pane as unknown as PaneSession).agent_session?.value);
             const active = this.lastActiveMinute(id);
-            if (!title && !asks && !kind && !agy && !omp && ompName === null && !zz.overlay && active === undefined) return undefined;
+            if (!title && !asks && !runs && !heldSession && !kind && !agy && !omp && ompName === null && !zz.overlay && active === undefined) return undefined;
             return {
                 ...(zz.overlay ?? {}),
+                ...(heldSession ? { agent_session: heldSession } : {}),
                 ...(active !== undefined ? { last_active: active } : {}),
                 ...(ompName !== null && ompName !== raw.terminal_title_stripped ? { terminal_title_stripped: ompName } : {}),
                 ...(title ? { turn_title: title } : {}),
                 ...(asks ? { agent_status: 'blocked' } : {}),
+                ...(runs ? { agent_status: 'working' } : {}),
                 ...(kind ? { blocked_kind: kind } : {}),
                 ...(agy ? { agent_session: { agent: 'agy', kind: 'id', value: agy } } : {}),
                 ...(omp ? { agent_session: omp } : {}),
@@ -547,6 +585,7 @@ class HerdrService {
                 this.nameCodexSessions(message.snapshot);
                 this.nameClaudeSessions(message.snapshot);
                 this.namePiSessions(message.snapshot);
+                void this.checkHeldPi(message.snapshot);
                 this.agy.panes(
                     ((message.snapshot as { panes?: PaneSession[] } | null)?.panes ?? [])
                         .filter(p => p.agent === 'agy' && !this.remoteAddress(p.pane_id))
@@ -1021,6 +1060,100 @@ class HerdrService {
         return seen?.asks ?? false;
     }
 
+    /** The session file each local pi or omp pane's agent holds open (heldPiSession). */
+    private readonly heldPi = new Map<string, { id: string; file: string }>();
+    private heldPiAt = 0;
+    private heldPiBusy = false;
+
+    /**
+     * Looks, at most every 10 s, at which session file each local pi and
+     * omp pane's agent holds open, and sends the snapshot again when one
+     * differs from what was known.
+     */
+    private async checkHeldPi(snapshot: unknown): Promise<void> {
+        if (process.platform === 'win32' || this.heldPiBusy || Date.now() - this.heldPiAt < 10_000) return;
+        this.heldPiBusy = true;
+        this.heldPiAt = Date.now();
+        try {
+            const panes = ((snapshot as { panes?: PaneSession[] } | null)?.panes ?? []).filter(p => isPiAgent(p.agent) && !this.remoteAddress(p.pane_id));
+            const pids = new Map<string, number[]>();
+            for (const p of panes) {
+                const info = (await this.callDirect('pane.process_info', { pane_id: p.pane_id }, 2_000).catch(() => null)) as {
+                    process_info?: { foreground_processes?: { pid?: unknown }[] };
+                } | null;
+                const fg = (info?.process_info?.foreground_processes ?? []).map(f => Number(f.pid)).filter(n => Number.isInteger(n) && n > 0);
+                if (fg.length) pids.set(p.pane_id, fg);
+            }
+            const all = [...new Set([...pids.values()].flat())];
+            const open = all.length ? await openFilesOf(all) : new Map<number, string[]>();
+            let changed = false;
+            const seen = new Set<string>();
+            for (const [paneId, fg] of pids) {
+                const found = heldPiSession(fg.flatMap(pid => open.get(pid) ?? []));
+                if (!found) continue;
+                seen.add(paneId);
+                if (this.heldPi.get(paneId)?.id !== found.id) {
+                    this.heldPi.set(paneId, found);
+                    changed = true;
+                }
+            }
+            for (const id of [...this.heldPi.keys()]) {
+                if (!seen.has(id)) {
+                    this.heldPi.delete(id);
+                    changed = true;
+                }
+            }
+            if (changed) this.hub.redecorate();
+        } finally {
+            this.heldPiBusy = false;
+        }
+    }
+
+    /** pi and omp panes' transcripts as last read, for piRunsByTranscript. */
+    private readonly piTurns = new Map<string, { session: string; file: string | null; at: number; mtime: number; size: number; turn: Turn | null; again?: boolean }>();
+
+    /**
+     * Whether a pi or omp pane herdr calls idle or done is in the middle of
+     * a turn by its transcript (core-status piTurnRuns). While it is, the
+     * snapshot is looked at again every few seconds, so the end shows.
+     */
+    private piRunsByTranscript(id: string, p: PaneSession & { agent_status?: string | null }): boolean {
+        const s = p.agent_session;
+        if (isCoreId(id) || this.remoteAddress(id) || !isPiAgent(p.agent) || !s?.value || !s.kind || (p.agent_status && p.agent_status !== 'idle' && p.agent_status !== 'done')) {
+            this.piTurns.delete(id);
+            return false;
+        }
+        const now = Date.now();
+        let e = this.piTurns.get(id);
+        if (!e || e.session !== s.value || (!e.file && now - e.at > 30_000)) {
+            e = { session: s.value, file: findPiTranscript(s.kind, s.value), at: now, mtime: 0, size: -1, turn: null };
+            this.piTurns.set(id, e);
+        }
+        if (!e.file) return false;
+        let st: fs.Stats;
+        try {
+            st = fs.statSync(e.file);
+        } catch {
+            e.file = null;
+            return false;
+        }
+        if (st.mtimeMs !== e.mtime || st.size !== e.size) {
+            e.mtime = st.mtimeMs;
+            e.size = st.size;
+            e.turn = piTurn(tailLines(e.file));
+        }
+        const runs = piTurnRuns(e.turn, e.mtime, now);
+        if (runs && !e.again) {
+            e.again = true;
+            const entry = e;
+            setTimeout(() => {
+                entry.again = false;
+                this.hub.redecorate();
+            }, 3_000).unref?.();
+        }
+        return runs;
+    }
+
     /**
      * Whether a Claude Code pane waits on an AskUserQuestion still unanswered
      * in its transcript. herdr calls such a turn done (the question is a
@@ -1404,6 +1537,8 @@ class HerdrService {
         const shown = this.paneSession(paneId) as (PaneSession & ArchivePane & { terminal_title_stripped?: string | null }) | null;
         if (!shown) throw new HerdrRpcError('not_found', `no herdr chat ${paneId}`);
         if (shown.agent_status === 'working' || shown.agent_status === 'blocked') throw new HerdrRpcError('busy', 'the chat is in use');
+        // herdr has another session than the one the agent holds: resumed, it would open the wrong one.
+        if ((shown.agent_session as { source?: string } | null | undefined)?.source === 'alma:held') throw new HerdrRpcError('busy', "herdr has the agent's session wrong");
         const left = await this.backgroundOf(paneId);
         if (left.length) throw new HerdrRpcError('busy', `the agent still runs ${left.map(p => p.command.slice(0, 60)).join('; ')}`);
         const deps = this.directDeps();

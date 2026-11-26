@@ -140,6 +140,19 @@ export function piTurn(lines: string[]): Turn | null {
     return null;
 }
 
+/**
+ * Whether a pi or omp turn the transcript leaves open still runs, for a
+ * pane herdr calls idle: herdr can drop the agent's own reports (omp after
+ * a resume or a /new kept showing idle through a whole turn). A turn the
+ * transcript leaves open is taken as running while it is written to, or
+ * for longer while a tool it called hasn't answered; an agent that died
+ * mid-turn leaves the pane without one, and that is not asked here.
+ */
+export function piTurnRuns(turn: Turn | null, writtenAt: number, now: number): boolean {
+    if (!turn || turn.state !== 'working') return false;
+    return now - writtenAt < (turn.toolPending ? 30 * 60_000 : 3 * 60_000);
+}
+
 export const TURN_READERS: Record<string, (lines: string[]) => Turn | null> = { claude: claudeTurn, codex: codexTurn, pi: piTurn, omp: piTurn };
 
 /** The last whole lines of a file, from its final `bytes`. */

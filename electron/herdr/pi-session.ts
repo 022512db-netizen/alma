@@ -305,3 +305,40 @@ export function piScreenShowsNewSession(text: string): boolean {
     // A composer drawn some other way: only it and the footer below.
     return between <= 6;
 }
+
+/**
+ * The session a running pi or omp is in, from the files it holds open: the
+ * one session file directly in a folder of its sessions root
+ * (`~/.pi/agent/sessions/<folder>/<time>_<id>.jsonl`, the same under
+ * ~/.omp). Its subagents' files sit a level deeper, beside it, and don't
+ * count. herdr can be told a pane's session by another pi that pane started
+ * (an omp the agent ran to try something inherits the pane's HERDR_PANE_ID,
+ * says it began a session there, and herdr then drops the real agent's
+ * reports as another session's); the file the agent holds is the truth.
+ */
+export function heldPiSession(files: readonly string[], home = os.homedir()): { id: string; file: string } | null {
+    const roots = [path.join(home, '.pi', 'agent', 'sessions'), path.join(home, '.omp', 'agent', 'sessions')];
+    for (const file of files) {
+        if (!file.endsWith('.jsonl')) continue;
+        const root = roots.find(r => file.startsWith(r + path.sep));
+        if (!root) continue;
+        const rest = file.slice(root.length + 1).split(path.sep);
+        if (rest.length !== 2) continue;
+        const m = /_([0-9a-f-]{8,})\.jsonl$/i.exec(rest[1]);
+        if (m) return { id: m[1], file };
+    }
+    return null;
+}
+
+/** `lsof -nP -Fpn` output: each process's open files by pid. */
+export function parseLsofFiles(out: string): Map<number, string[]> {
+    const files = new Map<number, string[]>();
+    let pid = 0;
+    for (const line of out.split('\n')) {
+        if (line.startsWith('p')) {
+            pid = Number(line.slice(1));
+            if (!files.has(pid)) files.set(pid, []);
+        } else if (line.startsWith('n') && pid) files.get(pid)!.push(line.slice(1));
+    }
+    return files;
+}

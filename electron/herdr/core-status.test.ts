@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { claudeTurn, codexTurn, piTurn, showsChoice, tailLines, waitsOnPerson } from './core-status';
+import { claudeTurn, codexTurn, piTurn, piTurnRuns, showsChoice, tailLines, waitsOnPerson } from './core-status';
 
 const j = (...lines: object[]) => lines.map(l => JSON.stringify(l));
 const assistant = (stop_reason: string | null, ...content: object[]) => ({ type: 'assistant', message: { role: 'assistant', stop_reason, content } });
@@ -242,5 +242,29 @@ describe('showsChoice', () => {
         expect(showsChoice([' Working... (escape to interrupt)', rule, '> ', rule, '~/work/app', '0.0%/1.0M'].join('\n'))).toBe(false);
         // A lone cursor row with the keys under it is no choice.
         expect(showsChoice(' → Yes\n\n enter select · esc cancel\n')).toBe(false);
+    });
+});
+
+describe('piTurnRuns', () => {
+    const now = 10_000_000;
+    it('an open turn runs while written to', () => {
+        expect(piTurnRuns({ state: 'working', toolPending: false }, now - 60_000, now)).toBe(true);
+        expect(piTurnRuns({ state: 'working', toolPending: false }, now - 4 * 60_000, now)).toBe(false);
+    });
+    it('a tool that has not answered runs longer', () => {
+        expect(piTurnRuns({ state: 'working', toolPending: true }, now - 20 * 60_000, now)).toBe(true);
+        expect(piTurnRuns({ state: 'working', toolPending: true }, now - 31 * 60_000, now)).toBe(false);
+    });
+    it('a finished turn or none does not', () => {
+        expect(piTurnRuns({ state: 'done', toolPending: false }, now, now)).toBe(false);
+        expect(piTurnRuns(null, now, now)).toBe(false);
+    });
+    it('reads an omp turn mid-tool as running', () => {
+        const lines = [
+            JSON.stringify({ type: 'message', message: { role: 'user' } }),
+            JSON.stringify({ type: 'message', message: { role: 'assistant', stopReason: 'toolUse' } }),
+            JSON.stringify({ type: 'custom', customType: 'tool_execution_start' }),
+        ];
+        expect(piTurnRuns(piTurn(lines), now - 5_000, now)).toBe(true);
     });
 });

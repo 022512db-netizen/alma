@@ -4,6 +4,8 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { chatSessionLeft } from './index';
 import {
+    heldPiSession,
+    parseLsofFiles,
     PiSessionFinder,
     ompSessionAsPi,
     ompSessionDirName,
@@ -206,5 +208,25 @@ describe("omp's terminal title in pi's words", () => {
         expect(ompTitle('omp', '/x')).toBe('π');
         expect(ompTitle('Fix it · #12', '/x')).toBeNull();
         expect(ompTitle('zsh', '/x')).toBeNull();
+    });
+});
+
+describe('heldPiSession', () => {
+    const home = '/h';
+    it('takes the session file the agent holds, not a subagent beside it', () => {
+        const files = [
+            '/h/.omp/agent/sessions/-x/2026-11-25T09-06-08-901Z_01a211f4-8b85-720d-abe3-3fe191c93f32/sub_01a2aaaa-0000-0000-0000-000000000000.jsonl',
+            '/dev/ttys004',
+            '/h/.omp/agent/sessions/-x/2026-11-25T09-06-08-901Z_01a211f4-8b85-720d-abe3-3fe191c93f32.jsonl',
+        ];
+        expect(heldPiSession(files, home)).toEqual({ id: '01a211f4-8b85-720d-abe3-3fe191c93f32', file: files[2] });
+    });
+    it('none outside the sessions roots', () => {
+        expect(heldPiSession(['/tmp/x/2026_01a211f4-8b85-720d-abe3-3fe191c93f32.jsonl'], home)).toBeNull();
+    });
+    it('reads lsof -Fpn', () => {
+        const m = parseLsofFiles('p70079\nfcwd\nn/Users/y\nf23\nn/h/.omp/a.jsonl\np80\nn/dev/null\n');
+        expect(m.get(70079)).toEqual(['/Users/y', '/h/.omp/a.jsonl']);
+        expect(m.get(80)).toEqual(['/dev/null']);
     });
 });
