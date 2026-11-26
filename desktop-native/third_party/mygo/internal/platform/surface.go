@@ -318,6 +318,26 @@ var EditCommands = map[string]bool{
 	"delete": true, "selectAll": true,
 }
 
+// ScrollPhase is where a scroll event stands in a touchpad gesture, as
+// macOS reports it with an NSEvent's phase and momentumPhase (alma patch:
+// scroll latching). ScrollPhaseNone is a platform that doesn't say, and a
+// mouse wheel.
+type ScrollPhase uint8
+
+const (
+	ScrollPhaseNone ScrollPhase = iota
+	// ScrollPhaseBegan: the fingers touch down, or begin to move.
+	ScrollPhaseBegan
+	// ScrollPhaseChanged: they move, or rest on the touchpad.
+	ScrollPhaseChanged
+	// ScrollPhaseEnded: they lift, or the system cancels the gesture.
+	ScrollPhaseEnded
+	// ScrollPhaseMomentum: the gesture coasts on after the fingers lift.
+	ScrollPhaseMomentum
+	// ScrollPhaseMomentumEnded: the coasting stops.
+	ScrollPhaseMomentumEnded
+)
+
 // SurfaceEvent is input on a Surface, or a change of it.
 type SurfaceEvent struct {
 	Kind SurfaceEventKind
@@ -332,6 +352,9 @@ type SurfaceEvent struct {
 	DX, DY   float64
 	Precise  bool
 	Momentum bool
+	// Phase is where a PointerScroll stands in a touchpad gesture, where
+	// the platform reports it (alma patch: scroll latching).
+	Phase ScrollPhase
 	// Scale is PointerZoom's.
 	Scale float64
 	Key   Key

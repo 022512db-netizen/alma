@@ -602,12 +602,35 @@ func scrollWheel(s *surface, ev id) {
 	x, y := s.location(ev)
 	dx, dy := msgFloat(ev, sel("scrollingDeltaX")), msgFloat(ev, sel("scrollingDeltaY"))
 	precise := sendBool(ev, "hasPreciseScrollingDeltas")
-	momentum := sendInt(ev, "momentumPhase") != 0
+	momentumPhase := sendInt(ev, "momentumPhase")
+	momentum := momentumPhase != 0
 	if !precise {
 		// A mouse wheel scrolls by lines: 40 DIPs, as in browsers.
 		dx, dy = dx*40, dy*40
 	}
-	s.send(platform.SurfaceEvent{Kind: platform.PointerScroll, X: x, Y: y, DX: -dx, DY: -dy, Precise: precise, Momentum: momentum, Mods: eventMods(ev)})
+	phase := scrollPhase(sendInt(ev, "phase"), momentumPhase)
+	s.send(platform.SurfaceEvent{Kind: platform.PointerScroll, X: x, Y: y, DX: -dx, DY: -dy, Precise: precise, Momentum: momentum, Phase: phase, Mods: eventMods(ev)})
+}
+
+// scrollPhase reads an NSEvent's phase and momentumPhase (NSEventPhase:
+// began 1, stationary 2, changed 4, ended 8, cancelled 16, may begin 32)
+// as where the event stands in its gesture (alma patch: scroll latching).
+// Fingers touching down (may begin) begin a gesture too: they stop the
+// coasting of the last one, as NSScrollView has it.
+func scrollPhase(phase, momentum int) platform.ScrollPhase {
+	switch {
+	case momentum&(8|16) != 0:
+		return platform.ScrollPhaseMomentumEnded
+	case momentum != 0:
+		return platform.ScrollPhaseMomentum
+	case phase&(1|32) != 0:
+		return platform.ScrollPhaseBegan
+	case phase&(2|4) != 0:
+		return platform.ScrollPhaseChanged
+	case phase&(8|16) != 0:
+		return platform.ScrollPhaseEnded
+	}
+	return platform.ScrollPhaseNone
 }
 
 func eventMods(ev id) platform.Modifiers {

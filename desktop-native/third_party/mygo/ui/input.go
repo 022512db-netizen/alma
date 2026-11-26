@@ -76,7 +76,7 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 			// hover where it was (rehover).
 			rt.pointerMove(x, y)
 		}
-		rt.scroll(float32(ev.DX), float32(ev.DY), Modifiers(ev.Mods), ev.Precise, ev.Momentum)
+		rt.scroll(float32(ev.DX), float32(ev.DY), Modifiers(ev.Mods), ev.Precise, ev.Momentum, ev.Phase)
 	case platform.PointerZoom:
 		rt.pointerMove(x, y)
 		rt.zoom(float32(ev.Scale), Modifiers(ev.Mods))
@@ -525,11 +525,27 @@ func (rt *engine) pointerUp(button, clicks int) {
 // scrolls of its own and comes under the resting pointer while the
 // conversation moves doesn't take the rest of the swipe, stopping the
 // conversation under the fingers.
+//
+// Where the platform reports a touchpad gesture's phases (macOS), the
+// gesture holds to its element from the fingers touching down to the end
+// of its momentum wherever the pointer goes meanwhile, as NSScrollView
+// latches it: the coasting of a swipe through the conversation doesn't
+// go on in the sidebar the pointer moves over. Elsewhere a gesture holds
+// only while the pointer rests.
 type scrollLatch struct {
 	id   uint64
 	at   time.Time
 	x, y float32
+	// phased marks a gesture whose phases the platform reports, begun
+	// and not yet done coasting.
+	phased bool
 }
+
+// scrollGestureStale is how long a phased gesture's events may pause and
+// still hold to its element: fingers resting on the touchpad send
+// nothing, and a busy main thread takes the momentum's events late. A
+// gesture whose end went missing (the window lost them) holds no longer.
+const scrollGestureStale = time.Second
 
 // scrollLatchGap is how long after the last scroll event the next one
 // still belongs to the same gesture: a touchpad and its momentum send one
@@ -547,11 +563,41 @@ func (rt *engine) scrolling(now time.Time) bool {
 // the last one, which an element took.
 func (rt *engine) latched(now time.Time) bool { return rt.latch.id != 0 && rt.scrolling(now) }
 
-func (rt *engine) scroll(dx, dy float32, mods Modifiers, precise, momentum bool) {
+// holds reports whether a scroll event of phase now goes on with a
+// phased gesture an element took, wherever the pointer is, and starts or
+// ends the phased gesture as phase does.
+func (l *scrollLatch) holds(phase platform.ScrollPhase, now time.Time) bool {
+	switch phase {
+	case platform.ScrollPhaseNone:
+		l.phased = false
+		return false
+	case platform.ScrollPhaseBegan:
+		l.id, l.phased = 0, true // a new gesture: what takes it latches it
+		return false
+	}
+	if !l.phased {
+		// Its beginning went elsewhere: from here on it is one, whatever
+		// takes it first latching it.
+		l.id, l.phased = 0, true
+		return false
+	}
+	return l.id != 0 && !l.at.IsZero() && now.Sub(l.at) < scrollGestureStale
+}
+
+func (rt *engine) scroll(dx, dy float32, mods Modifiers, precise, momentum bool, phase platform.ScrollPhase) {
 	chain := rt.appendHitChain(rt.chain[:0], rt.pointerX, rt.pointerY)
 	rt.chain = chain[:0]
 	now := rt.now()
-	if rt.latched(now) {
+	switch {
+	case rt.latch.holds(phase, now):
+		// A phased gesture goes on: only the element that took it, and
+		// the ones around it, take the rest of it, however far the
+		// pointer has moved from it. Gone, it takes nothing.
+		chain = rt.latchChain(chain)
+	case rt.latch.phased && phase != platform.ScrollPhaseBegan:
+		// The gesture went stale: what takes it now latches it.
+		rt.latch.id = 0
+	case rt.latched(now):
 		// The gesture goes on: what is inside the element that took it,
 		// moved under the pointer since, doesn't take it.
 		for i, id := range chain {
@@ -560,10 +606,14 @@ func (rt *engine) scroll(dx, dy float32, mods Modifiers, precise, momentum bool)
 				break
 			}
 		}
-	} else {
+	default:
 		rt.latch.id = 0 // a new gesture: what takes it latches it
 	}
 	rt.latch.at, rt.latch.x, rt.latch.y = now, rt.pointerX, rt.pointerY
+	if phase == platform.ScrollPhaseMomentumEnded {
+		// The coasting stops: the gesture is done.
+		rt.latch.phased = false
+	}
 	// From the innermost element out, the first handling its input to
 	// take it: one whose handler leaves it passes it on, as it would
 	// without the handler, to the handlers around it, as an editor
@@ -629,6 +679,39 @@ func (rt *engine) scroll(dx, dy float32, mods Modifiers, precise, momentum bool)
 			return
 		}
 	}
+	if rt.latch.phased && rt.latch.id == 0 && (dx != 0 || dy != 0) {
+		// Nothing moved, a list at its end: the phased gesture holds to
+		// the scroll container it began over all the same, as
+		// NSScrollView holds one that rubber-bands, and the rest of it
+		// moves nothing the pointer passes over.
+		for _, id := range chain {
+			if s := rt.states[id]; s != nil && s.flags&(flagScrollX|flagScrollY) != 0 {
+				rt.latch.id = id
+				break
+			}
+		}
+	}
+}
+
+// latchChain returns the element a phased gesture latched and the ones
+// around it, innermost first, as a hit chain lists them, reusing chain:
+// the part of chain from the latched element out where the pointer is
+// still over it, its ancestors where it moved away, and nothing where the
+// element is gone.
+func (rt *engine) latchChain(chain []uint64) []uint64 {
+	for i, id := range chain {
+		if id == rt.latch.id {
+			return chain[i:]
+		}
+	}
+	chain = chain[:0]
+	for s := rt.states[rt.latch.id]; s != nil; s = rt.states[s.parent] {
+		chain = append(chain, s.id)
+		if s.parent == 0 {
+			break
+		}
+	}
+	return chain
 }
 
 // canScrollX reports whether container s can move sideways by dx, a
