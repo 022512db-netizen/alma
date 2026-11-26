@@ -1,13 +1,13 @@
 // capsule-rim-video.swift — judges a simulator recording of
 // HeaderCapsuleShotsUITests' menu tests: the title capsule must keep its rim
-// (a bright line at the glass's top and bottom edge) at rest and in every
-// frame it holds still after its menu closes.
+// (a bright line at the glass's top and bottom edge) in every frame, from
+// rest through each open and close of its menu to the end.
 //
 //   swiftc -O capsule-rim-video.swift -o judge
 //   judge <video.mp4> <test-log> <recording-start-epoch> [<png-dir>]
 //
 // The test log carries the test's RIMMARK lines: the screen's size and the
-// capsule's button frame in points, and when it rested, opened and closed
+// capsule's frame in points, and when it rested, opened and closed
 // the menu (each line ends in the Mac's epoch). Run by
 // capsule-rim-check.sh. XCUITest can't sample a 1s transient itself: a screenshot takes
 // about a second, and every tap waits for the app to go idle. The recording
@@ -126,7 +126,7 @@ func at(_ t: Double) -> Int {
 
 // MARK: the rim
 
-/// One edge, read from 6pt outside the button's edge to 7pt inside it.
+/// One edge, read from 6pt outside the capsule's edge to 7pt inside it.
 /// The rim is the brightest row in the first 9pt: brighter by 10 than the
 /// glass 4–8px further in and by 6 than 2px further out. A glass cut flat
 /// at a clip shows no such line (its body runs up to the cut), and a shadow
@@ -147,68 +147,46 @@ func judge(_ f: Frame, _ m: Int) -> [String] {
     [edge(f.rows[m], topSide: true), edge(f.rows[m], topSide: false)].filter { !$0.ok }.map(\.why)
 }
 
-func motion(_ t: Double, _ m: Int) -> Double {
-    let a = frames[at(t - 0.1)].rows[m], b = frames[at(t)].rows[m], c = frames[at(t + 0.1)].rows[m]
-    let edges = Array(0..<(9 * S)) + Array((a.count - 9 * S)..<a.count)
-    return edges.map { max(abs(a[$0] - b[$0]), abs(c[$0] - b[$0])) }.max()!
-}
-
-/// The rows around both edges match those 100ms before and after (within
-/// 5 of 255; the close's morph moves them by 8 and more): the capsule holds
-/// still, not mid-morph.
-func still(_ t: Double, _ m: Int) -> Bool {
-    let a = frames[at(t - 0.1)].rows[m], b = frames[at(t)].rows[m], c = frames[at(t + 0.1)].rows[m]
-    let edges = Array(0..<(9 * S)) + Array((a.count - 9 * S)..<a.count)
-    return edges.allSatisfy { abs(a[$0] - b[$0]) < 5 && abs(c[$0] - b[$0]) < 5 }
-}
-
 let step = 1.0 / 60
-let last = min(end ?? .infinity, frames.last!.t)
+guard let finish = end, finish <= frames.last!.t + 0.05 else { fail("no RIMMARK end, or the recording stops before it") }
+let last = finish
 
-// Rest: every sample from the rest mark until just before the first open.
+// Pick the way a landscape recording is turned by the rest before the
+// first open (the capsule at rest shows its rim either way it is read).
 let restEnd = opens[0] - 0.3
 guard restEnd - rest >= 0.5 else { fail("rest window too short (\(restEnd - rest)s)") }
 let restTimes = Array(stride(from: rest, to: restEnd, by: step))
 let m = maps.indices.max { a, b in
     restTimes.filter { judge(frames[at($0)], a).isEmpty }.count < restTimes.filter { judge(frames[at($0)], b).isEmpty }.count
 }!
+
+// Every sample from the rest mark to the end: at rest, pressed, while the
+// menu comes up, stands open, goes, and after. Nothing is excused — the
+// capsule is never the label of a system menu, so nothing ever cuts it.
 var failures: [(t: Double, what: String)] = []
 var report: [String] = []
-let restBad = restTimes.compactMap { t -> (Double, String)? in
-    let why = judge(frames[at(t)], m); return why.isEmpty ? nil : (t, "rest +\(String(format: "%.2f", t - rest))s: " + why.joined(separator: "; "))
+var stretches: [(String, Double, Double)] = [("rest", rest, opens[0])]
+for (i, o) in opens.enumerated() {
+    let c = closes.first { $0 > o } ?? last
+    let next = opens.first { $0 > c } ?? last
+    stretches.append(("open \(i + 1)", o, c))
+    stretches.append(("close \(i + 1)", c, next))
 }
-failures += restBad.map { (t: $0.0, what: $0.1) }
-report.append("rest: \(restTimes.count - restBad.count)/\(restTimes.count) samples keep the rim (\(String(format: "%.1f", restEnd - rest))s, \(maps[m].0))")
-
-// After each close: wait for the close's motion, then every sample in which
-// the capsule holds still must keep the rim, at least 1s of them.
-for (i, c) in closes.enumerated() {
-    let stop = min(c + 4.0, last, opens.first { $0 > c }.map { $0 - 0.3 } ?? .infinity)
-    let times = Array(stride(from: c, to: stop, by: step))
-    guard let moved = times.firstIndex(where: { $0 < c + 3.0 && !still($0, m) }) else {
-        failures.append((c, "close \(i + 1): no motion within 3s of the close tap — the menu didn't close?"))
-        continue
-    }
-    var checked = 0
-    if ProcessInfo.processInfo.environment["RIM_DEBUG"] != nil {
-        for t in times[moved...] {
-            let f = frames[at(t)]
-            print(String(format: "dbg +%.2f f=%.3f still=%@ d=%.1f ", t - c, f.t, still(t, m) ? "y" : "n", motion(t, m)) + (judge(f, m).isEmpty ? "ok" : judge(f, m).joined(separator: "; ")))
-        }
-    }
-    for t in times[moved...] where still(t, m) {
-        checked += 1
+for (what, from, to) in stretches where to > from {
+    let times = Array(stride(from: from, to: min(to, last), by: step))
+    var bad = 0
+    for t in times {
         let why = judge(frames[at(t)], m)
-        if !why.isEmpty { failures.append((t, "close \(i + 1) +\(String(format: "%.2f", t - c))s: " + why.joined(separator: "; "))) }
+        guard !why.isEmpty else { continue }
+        bad += 1
+        failures.append((t, "\(what) +\(String(format: "%.2f", t - from))s: " + why.joined(separator: "; ")))
     }
-    let seconds = Double(checked) * step
-    report.append("close \(i + 1): motion at +\(String(format: "%.2f", times[moved] - c))s, \(checked) still samples (\(String(format: "%.1f", seconds))s) checked")
-    if seconds < 1.0 { failures.append((c, "close \(i + 1): only \(String(format: "%.1f", seconds))s of still capsule after the close — too little to judge")) }
+    report.append("\(what): \(times.count - bad)/\(times.count) samples keep the rim (\(String(format: "%.1f", to - from))s, \(maps[m].0))")
 }
 
 report.forEach { print("RIM " + $0) }
 if failures.isEmpty {
-    print("RIM PASS: \(frames.count) frames, the rim held at rest and after every close")
+    print("RIM PASS: \(frames.count) frames, the rim held in every sample from rest to end")
     exit(0)
 }
 // Print the first few failures per stretch, and save their frames.

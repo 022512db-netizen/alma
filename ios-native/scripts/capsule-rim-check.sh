@@ -1,9 +1,10 @@
 #!/bin/bash
 # Records the simulator while HeaderCapsuleShotsUITests' menu tests open and
 # close the herdr title capsule's menu, then judges every frame of the
-# recording with capsule-rim-video.swift: the glass's rim must hold at rest
-# and in every still frame after each close (the cut lasted about a second,
-# too short for XCUITest's own screenshots).
+# recording with capsule-rim-video.swift: the glass's rim must hold in every
+# frame, at rest, pressed, while the menu opens, stands open and closes, and
+# after (a cut can last well under a second, too short for XCUITest's own
+# screenshots).
 #
 #   cd ios-native && scripts/capsule-rim-check.sh   (runs xcodegen when the
 #   project is missing)
@@ -35,7 +36,7 @@ swiftc -O scripts/capsule-rim-video.swift -o "$OUT/judge" || exit 2
 [ -f Alma.xcodeproj/project.pbxproj ] || xcodegen generate >/dev/null || { echo "xcodegen generate failed"; exit 2; }
 
 dest="platform=iOS Simulator,id=$udid"
-common=(-project Alma.xcodeproj -scheme AlmaUITests -destination "$dest" -derivedDataPath "$OUT/dd" -skipPackagePluginValidation)
+common=(-project Alma.xcodeproj -scheme AlmaUITests -destination "$dest" -derivedDataPath "$OUT/dd" -skipPackagePluginValidation -skipMacroValidation)
 echo "building…"
 xcodebuild build-for-testing "${common[@]}" >"$OUT/build.log" 2>&1 \
   || { tail -40 "$OUT/build.log"; echo "build failed ($OUT/build.log)"; exit 2; }

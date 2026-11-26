@@ -31,6 +31,8 @@ struct AgentPaneView: View {
     @State private var files: AgentFilesModel?
     /// Bumped to open the chat's find bar.
     @State private var findRequest = 0
+    /// The title capsule's menu is up.
+    @State private var titleMenu = false
     @State private var merging: PRTarget?
     /// The pane as last seen. While the link is down, or herdr on the Mac
     /// restarts, the page keeps showing it instead of going blank.
@@ -314,13 +316,23 @@ extension AgentPaneView {
             // Restarting is here too, for an agent that is idle
             // but stuck (an MCP server gone, a stale config). A card's
             // chat leads back to its board.
-            Menu {
-                if let card { BoardMenuItem(card: card) }
-                if pane.canRestart { RestartMenuItems(agents: agents, pane: pane) }
+            //
+            // A button that opens a glass menu of our own, not a SwiftUI
+            // Menu: a Menu's label lives in a UIKit button the bar holds at
+            // 36pt, and the 44pt capsule was either cut flat by it around
+            // every open and close or squeezed into it as a 32pt bar.
+            Button {
+                titleMenu = true
             } label: {
                 title(agents, pane, menu: true)
             }
-            .foregroundStyle(Theme.Text.primary)
+            .buttonStyle(PressableStyle(scale: 0.97, dim: 1))
+            .glassMenu(isPresented: $titleMenu) {
+                if let card { BoardMenuItem(card: card) }
+                if card != nil && pane.canRestart { GlassMenuDivider() }
+                if pane.canRestart { RestartMenuItems(agents: agents, pane: pane) }
+            }
+            .accessibilityIdentifier("agentTitleMenu")
         } else {
             title(agents, pane, menu: false)
         }
@@ -380,16 +392,12 @@ private struct BoardMenuItem: View {
     @AppEnvironment private var app
 
     var body: some View {
-        Section {
-            Button {
-                Haptics.selection()
-                UserDefaults.standard.set(card.board.id, forKey: MacScope.active("boards.open"))
-                app.requestedPush = true
-                app.requestedThreadId = AgentRoute.boards
-            } label: {
-                Label(card.board.name, systemImage: "rectangle.split.3x1")
-                Text(card.card.column.title)
-            }
+        GlassMenuButton(title: Text(card.board.name), subtitle: Text(card.card.column.title),
+                        systemImage: "rectangle.split.3x1") {
+            Haptics.selection()
+            UserDefaults.standard.set(card.board.id, forKey: MacScope.active("boards.open"))
+            app.requestedPush = true
+            app.requestedThreadId = AgentRoute.boards
         }
     }
 }
@@ -402,20 +410,16 @@ private struct RestartMenuItems: View {
 
     var body: some View {
         let busy = agents.restarts[pane.id]?.running == true
-        Section {
-            Button {
+        Group {
+            GlassMenuButton(title: Text("Restart \(pane.agentName)"), subtitle: Text("Quit and open the same session"),
+                            systemImage: "arrow.clockwise") {
                 Haptics.impact(.medium)
                 agents.restartAgent(pane)
-            } label: {
-                Label("Restart \(pane.agentName)", systemImage: "arrow.clockwise")
-                Text("Quit and open the same session")
             }
-            Button {
+            GlassMenuButton(title: Text("Restart & Continue"), subtitle: Text("Then send “继续”"),
+                            systemImage: "arrow.clockwise.circle") {
                 Haptics.impact(.medium)
                 agents.restartAgent(pane, thenPrompt: "继续")
-            } label: {
-                Label("Restart & Continue", systemImage: "arrow.clockwise.circle")
-                Text("Then send “继续”")
             }
         }
         .disabled(busy)

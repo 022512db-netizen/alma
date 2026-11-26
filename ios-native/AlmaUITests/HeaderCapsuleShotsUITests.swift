@@ -260,18 +260,20 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
         }
     }
 
-    /// Opening the capsule's menu and closing it keeps the glass's rim, top
-    /// and bottom, the whole way. From the press until about a second after
-    /// the menu closes, the system shows the capsule through the menu's
-    /// button (36pt, the bar's), bottom-aligned in it and clipped to the
-    /// capsule's frame: 44pt glass came back cut flat for that second each
-    /// time. So the glass must sit inside the button, with its rim.
+    /// The capsule's menu, opened and put away three times: the capsule is
+    /// 44pt, as tall as the circle buttons either side, and its glass keeps
+    /// its rim, top and bottom, the whole way — pressed, while the menu
+    /// comes up, stands open, goes and after.
     ///
-    /// Here: the rim at rest and well after the menu closed, from
-    /// screenshots. The second after each close is too short for those (a
-    /// screenshot takes about a second, and every tap waits for the app to
-    /// go idle), so the test prints RIMMARK lines (the button's frame, when
-    /// it rested, opened and closed the menu) and
+    /// It was the label of a SwiftUI Menu, whose button the bar holds at
+    /// 36pt: around every open and close the system showed the 44pt glass
+    /// through that button, cut flat, and fitting the glass into it made a
+    /// squat 32pt bar. Now it is a button with a glass menu of our own.
+    ///
+    /// Here: the heights, and the rim at rest, open and after, from
+    /// screenshots. A screenshot takes about a second and every tap waits
+    /// for the app to go idle, so the test also prints RIMMARK lines (the
+    /// capsule's frame, when it rested, opened and closed the menu) and
     /// `scripts/capsule-rim-check.sh` records the simulator meanwhile and
     /// judges every frame of the recording. Runs without DESIGN_SHOTS_DIR.
     func testHerdrHeaderMenuKeepsRim() throws { try menuKeepsRim(rail: false) }
@@ -279,48 +281,79 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
 
     private func menuKeepsRim(rail: Bool) throws {
         let name = rail ? "menu-rail" : "menu"
-        let report = NSTemporaryDirectory() + "capsule-\(UUID().uuidString).txt"
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-appearance", "dark"]
-        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_HERDR_OPEN": "p1",
-                                 "ALMA_DEV_CAPSULE_REPORT": report]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_HERDR_OPEN": "p1"]
         if rail { app.launchEnvironment["ALMA_DEV_RAIL"] = "1" }
         XCUIDevice.shared.orientation = rail ? .landscapeLeft : .portrait
         app.launch()
         defer { app.terminate() }
         sleep(5)
         let cap = capsule(app)
-        // The bar's button around the label: its accessibility frame.
-        let button = cap.frame
+        let frame = cap.frame
         let screen = app.windows.firstMatch.frame.size
-        note("\(name): button \(button)")
-        // Builds that report the capsule's own frame: it must be the button's.
-        if let edges = CapsuleReport(path: report) {
-            note("\(name): frame \(edges.frame) button \(edges.button.map { "\($0)" } ?? "none")")
-            if let b = edges.button {
-                XCTAssertEqual(edges.frame.top, b.top, accuracy: 0.5, "\(name): the capsule's frame isn't its menu button's")
-                XCTAssertEqual(edges.frame.bottom, b.bottom, accuracy: 0.5, "\(name): the capsule's frame isn't its menu button's")
-            }
-        }
+        note("\(name): capsule \(frame)")
+        // The capsule's frame is its glass: 44pt, never the 32pt bar.
+        XCTAssertEqual(frame.height, 44, accuracy: 0.5, "\(name): the capsule is \(frame.height)pt, not 44")
+        assertHeights(app, capsule: frame, circle: rail ? nil : app.navigationBars.firstMatch.buttons.element(boundBy: 0).frame, name)
+
         mark("screen \(screen.width) \(screen.height)")
-        mark("cap \(button.minX) \(button.minY) \(button.maxX) \(button.maxY)")
+        mark("cap \(frame.minX) \(frame.minY) \(frame.maxX) \(frame.maxY)")
         mark("rest")
         sleep(2)
-        assertRim(app, button: button, "\(name)-rest")
+        assertRim(app, button: frame, "\(name)-rest")
 
+        let restart = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Restart'")).firstMatch
         for i in 0..<3 {
             mark("open")
             cap.tap()
-            sleep(1)
-            if i == 0 { shot("\(name)-open") }
+            XCTAssertTrue(restart.waitForExistence(timeout: 3), "\(name): the menu didn't open")
+            // Under the capsule, never over it.
+            XCTAssertGreaterThanOrEqual(restart.frame.minY, frame.maxY, "\(name): the menu covers the capsule")
+            if i == 0 {
+                sleep(1)
+                assertRim(app, button: frame, "\(name)-open")
+            }
             mark("close")
             // Away from the menu (it hangs under the capsule): only closes it.
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92)).tap()
-            // Through the close's morph and the second the cut showed in.
-            sleep(4)
+            XCTAssertTrue(restart.waitForNonExistence(timeout: 3), "\(name): the menu didn't close")
+            sleep(2)
         }
         mark("end")
-        assertRim(app, button: button, "\(name)-after")
+        assertRim(app, button: frame, "\(name)-after")
+        XCTAssertEqual(capsule(app).frame.height, 44, accuracy: 0.5, "\(name): the capsule came back another height")
+    }
+
+    /// The glass's height read off the pixels, rim to rim (the brightest
+    /// row 13–30pt above the middle and below it, where the type and the
+    /// marks are not), for the capsule and, beside it, the back button's
+    /// circle: the capsule's must be 44pt and the circle's.
+    private func assertHeights(_ app: XCUIApplication, capsule: CGRect, circle: CGRect?, _ name: String) {
+        let shot = XCUIScreen.main.screenshot()
+        guard let px = Pixels(shot.image, points: app.windows.firstMatch.frame.size) else {
+            return XCTFail("\(name): no pixels")
+        }
+        let glass = glassSpan(px, midX: capsule.midX, half: capsule.width / 4, midY: capsule.midY)
+        note("\(name): capsule glass \(glass)pt")
+        XCTAssertEqual(glass, 44, accuracy: 1.5, "\(name): the capsule's glass is \(glass)pt, not 44")
+        if let circle {
+            let round = glassSpan(px, midX: circle.midX, half: 3, midY: circle.midY)
+            note("\(name): circle glass \(round)pt")
+            XCTAssertEqual(glass, round, accuracy: 1, "\(name): the capsule (\(glass)pt) isn't as tall as the circle beside it (\(round)pt)")
+        }
+    }
+
+    private func glassSpan(_ px: Pixels, midX: CGFloat, half: CGFloat, midY: CGFloat) -> CGFloat {
+        let s = px.scale
+        let xs = Array(Int(((midX - half) * s).rounded())...Int(((midX + half) * s).rounded()))
+        func row(_ y: Int) -> Double { xs.map { px.luma($0, y) }.reduce(0, +) / Double(max(1, xs.count)) }
+        func brightest(_ from: CGFloat, _ to: CGFloat) -> Int {
+            let ys = Array(Int((from * s).rounded())..<Int((to * s).rounded()))
+            return ys.max { row($0) < row($1) } ?? 0
+        }
+        let top = brightest(midY - 30, midY - 13), bottom = brightest(midY + 13, midY + 30)
+        return CGFloat(bottom - top + 1) / s
     }
 
     /// A line for capsule-rim-video.swift: `RIMMARK <what> <args> <epoch>`
@@ -334,7 +367,7 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
         }
     }
 
-    /// The glass's rim at the top and bottom of the menu button (window
+    /// The glass's rim at the top and bottom of the capsule (window
     /// points): each edge read across the capsule's middle half, from 6pt
     /// outside the button to 7pt inside. The rim is the brightest row in
     /// the first 9pt and must stand 10 above the glass 4–8px further in and
@@ -415,27 +448,6 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
             let body = profile.dropFirst(first + 2).prefix(6).max() ?? 0
             XCTAssertGreaterThan(profile[first], body + 1, "\(line) — no rim highlight at the glass edge")
         }
-    }
-}
-
-/// What the capsule's probe wrote (ALMA_DEV_CAPSULE_REPORT): the top and
-/// bottom, in window points, of the capsule's frame and of the button whose
-/// menu it opens.
-private struct CapsuleReport {
-    let frame: (top: CGFloat, bottom: CGFloat)
-    let button: (top: CGFloat, bottom: CGFloat)?
-
-    init?(path: String) {
-        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
-        var lines: [String: (top: CGFloat, bottom: CGFloat)] = [:]
-        for line in text.split(separator: "\n") {
-            let parts = line.split(separator: " ")
-            guard parts.count == 3, let a = Double(parts[1]), let b = Double(parts[2]) else { continue }
-            lines[String(parts[0])] = (CGFloat(a), CGFloat(b))
-        }
-        guard let frame = lines["frame"] else { return nil }
-        self.frame = frame
-        button = lines["button"]
     }
 }
 
