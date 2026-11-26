@@ -44,6 +44,7 @@ func main() {
 	launchSettings := app.Gd1Prefetch() // gd1_launch.go: the remembered launch target, read before any window
 
 	mygo.App.WhenReady(func() {
+		app.N1ProbeWindowRadius() // n1_wincorners.go: the system's corners on macOS 26+
 		opts := mygo.WindowOptions{
 			Title:                "Alma",
 			Width:                1200,

@@ -7,18 +7,42 @@ import (
 )
 
 // The macOS main window's traffic lights, as origin's WindowControls.tsx
-// draws them in overlay mode: the balls are the window's own (w-3, 9.75
-// at the 13px rem, mr-2 apart, in Layout.tsx's `fixed top-1 left-2 h-12
-// px-3` strip), and AppKit's buttons sit on them nearly transparent
-// (mygo SetTrafficLightFrames), keeping the clicks, the zoom button's
-// tiling menu and the accessibility.
+// draws them in overlay mode: the balls are the window's own, and AppKit's
+// buttons sit on them nearly transparent (mygo SetTrafficLightFrames),
+// keeping the clicks, the zoom button's tiling menu and the accessibility.
+//
+// Before macOS 26 they are WindowControls.tsx's: w-3 (9.75 at the 13px
+// rem), mr-2 apart, in Layout.tsx's `fixed top-1 left-2 h-12 px-3` strip.
+// From macOS 26 they are the system's size: AppKit's buttons are 14
+// across, 23 apart (Discord: suspen), here centred in the same strip and
+// as far from the left as from the top, as AppKit sets them in a corner.
+type tlGeom struct {
+	ball, gap, left, top float64
+	icon                 [3]float32 // the hover glyphs: x, minus, maximize
+}
+
+// tlStripTop and tlStripH are the strip: top-1, h-12.
 const (
-	tlBall = 9.75                 // w-3
-	tlGap  = 6.5                  // mr-2
-	tlLeft = 6.5 + 9.75           // left-2 + px-3
-	tlTop  = 3.25 + (39-tlBall)/2 // top-1, centred in h-12
-	tlW    = 3*tlBall + 2*tlGap   // the strip
+	tlStripTop = 3.25
+	tlStripH   = 39.0
 )
+
+var (
+	tlClassic = tlGeom{ball: 9.75, gap: 6.5, left: 6.5 + 9.75, top: tlStripTop + (tlStripH-9.75)/2, icon: [3]float32{8, 8, 6}}
+	tlTahoe   = tlGeom{ball: 14, gap: 9, left: tlStripTop + (tlStripH-14)/2, top: tlStripTop + (tlStripH-14)/2, icon: [3]float32{11.5, 11.5, 8.5}}
+)
+
+// tlGeometry is the balls' geometry on this macOS.
+func tlGeometry() tlGeom {
+	if m := n1MacMajor(); m == 0 || m >= 26 {
+		return tlTahoe
+	}
+	return tlClassic
+}
+
+// w is the strip's width; end where it ends.
+func (g tlGeom) w() float64   { return 3*g.ball + 2*g.gap }
+func (g tlGeom) end() float64 { return g.left + g.w() }
 
 var (
 	tlMinus     = lucide(`<path d="M5 12h14"/>`)
@@ -44,7 +68,7 @@ var (
 
 // tlFrames are the buttons' frames over the balls at zoom z, in window
 // points from the content's top-left.
-func tlFrames(z float32) []mygo.TrafficLightFrame {
+func tlFrames(g tlGeom, z float32) []mygo.TrafficLightFrame {
 	s := float64(z)
 	if s <= 0 {
 		s = 1
@@ -52,10 +76,10 @@ func tlFrames(z float32) []mygo.TrafficLightFrame {
 	fr := make([]mygo.TrafficLightFrame, 3)
 	for i := range fr {
 		fr[i] = mygo.TrafficLightFrame{
-			X:      (tlLeft + float64(i)*(tlBall+tlGap)) * s,
-			Y:      tlTop * s,
-			Width:  tlBall * s,
-			Height: tlBall * s,
+			X:      (g.left + float64(i)*(g.ball+g.gap)) * s,
+			Y:      g.top * s,
+			Width:  g.ball * s,
+			Height: g.ball * s,
 		}
 	}
 	return fr
@@ -67,12 +91,14 @@ func (a *App) tlBalls(c *ui.Context, p *theme.Palette) {
 	if a.win == nil || a.win.IsFullScreen() {
 		return // AppKit hides its own in full screen
 	}
+	g := tlGeometry()
 	if z := c.Zoom(); tlPlaced != a.win || tlPlacedZoom != z {
 		tlPlaced, tlPlacedZoom = a.win, z
-		a.win.SetTrafficLightFrames(tlFrames(z))
+		a.win.SetTrafficLightFrames(tlFrames(g, z))
 	}
 	focused := c.WindowFocused()
-	strip := ui.Row(c.Key("tlBalls")).Absolute().Left(tlLeft).Top(tlTop).Size(tlW, tlBall).Gap(tlGap)
+	ball := float32(g.ball)
+	strip := ui.Row(c.Key("tlBalls")).Absolute().Left(float32(g.left)).Top(float32(g.top)).Size(float32(g.w()), ball).Gap(float32(g.gap))
 	a.cgRevealFade(c, strip, cgRevButtons) // cg_reveal.go
 	hover := strip.Hovered()
 	strip.Children(func() {
@@ -84,13 +110,10 @@ func (a *App) tlBalls(c *ui.Context, p *theme.Palette) {
 					bg = tlHover[i]
 				}
 			}
-			ball := ui.Box(c).Size(tlBall, tlBall).Radius(tlBall / 2).Background(bg).Justify(ui.Center).AlignItems(ui.Center)
+			b := ui.Box(c).Size(ball, ball).Radius(ball / 2).Background(bg).Justify(ui.Center).AlignItems(ui.Center)
 			if hover {
-				sz := float32(8)
-				if i == 2 {
-					sz = 6
-				}
-				ball.Children(func() {
+				sz := g.icon[i]
+				b.Children(func() {
 					ui.Icon(c, icon).Size(sz, sz).TextColor(fg)
 				})
 			}

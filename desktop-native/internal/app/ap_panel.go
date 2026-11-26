@@ -397,8 +397,9 @@ func (a *App) apHeader(c *ui.Context, p *theme.Palette, s *apState, art *apArtif
 	row.Children(func() {
 		ui.Row(c).Gap(9.75).AlignItems(ui.Center).Grow(1).Shrink(1).MinWidth(52).Clip().Children(func() {
 			if full && mac {
-				// The system's traffic lights sit here (WindowControls pl-2).
-				ui.Box(c).Width(58.5).Height(13).Shrink(0)
+				// The traffic lights sit here (WindowControls pl-2): 58.5,
+				// further on macOS 26 where they are larger (tl_balls.go).
+				ui.Box(c).Width(float32(tlGeometry().end())).Height(13).Shrink(0)
 			}
 			title := i18n.T("artifact.panel.title", "Artifact")
 			if art != nil && art.title != "" {

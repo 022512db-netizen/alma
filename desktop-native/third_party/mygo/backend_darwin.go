@@ -18,3 +18,5 @@ func linkNowPlaying() { darwin.LinkNowPlaying() }
 func linkMenuIcons() { darwin.LinkMenuIcons() }
 
 func linkContextMenus() { darwin.LinkContextMenus() }
+
+func toolbarWindowCornerRadius() float64 { return darwin.ToolbarWindowCornerRadius() }

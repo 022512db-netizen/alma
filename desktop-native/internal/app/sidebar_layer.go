@@ -52,7 +52,9 @@ func (a *App) sbClusterRest(open bool) float32 {
 		return a.sb.width - 78
 	}
 	if runtime.GOOS == "darwin" {
-		return 82
+		// As far past the traffic lights as from WindowControls.tsx's,
+		// which ended at 58.5: macOS 26's larger ones end further right.
+		return 82 + float32(tlGeometry().end()-tlClassic.end())
 	}
 	return 16
 }
