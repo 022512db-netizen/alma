@@ -126,9 +126,7 @@ struct ChatView: View {
             // Amp's header: the name in a glass capsule, and under it the
             // project, the model and the pin as marked tokens.
             TitleCapsule(title: ChatThread.displayTitle(model.title),
-                         // Leave room for the back button and the trailing
-                         // items so the capsule stays centred and truncates.
-                         maxWidth: paneWidth > 0 ? max(140, paneWidth - 176) : 240) {
+                         maxWidth: Self.titleRoom(paneWidth: paneWidth, trailing: trailingButtons)) {
                 if let thread = model.thread, let project = ThreadGrouping.project(for: thread, in: app.workspaces) {
                     TitleToken(project.name, systemImage: "folder.fill")
                 }
@@ -150,6 +148,27 @@ struct ChatView: View {
             Button { showModelPicker = true } label: { Label("Change Model", systemImage: "cpu") }
         }
     }
+
+    /// The circle buttons on the bar's trailing side: the workspace's, and
+    /// the subagents' once the chat has delegated.
+    private var trailingButtons: Int { (showsWorkspaceButton ? 1 : 0) + (model.hasSubagentCalls ? 1 : 0) }
+
+    /// How wide the title capsule may be. It sits centred, so it gets twice
+    /// the room left on the busier side: the back button on one, the
+    /// trailing glass on the other — `trailingSide` with one circle in it,
+    /// `trailingCircle` more for each one after (measured on an iPhone 17
+    /// Pro Max: two circles' glass is 118pt, 20pt in from the edge). A room
+    /// that counted one circle ran the capsule under the second once the
+    /// chat had subagents (Been, iPhone 17 Pro Max: "然后就会叠在一起了").
+    static func titleRoom(paneWidth: CGFloat, trailing: Int) -> CGFloat {
+        guard paneWidth > 0 else { return 240 }
+        let side = trailingSide + CGFloat(max(0, trailing - 1)) * trailingCircle
+        return max(120, paneWidth - side * 2)
+    }
+    /// Kept for the back button, or for one trailing circle and the gap.
+    static let trailingSide: CGFloat = 88
+    /// Each trailing circle after the first, in the shared glass.
+    static let trailingCircle: CGFloat = 60
 
     /// A message said out loud gets its reply read out, once the turn is
     /// over and her last words have landed (VoiceOut).
@@ -1089,7 +1108,7 @@ struct ChatView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 // Only once the chat has delegated: most never do.
-                if !model.subagentCalls.isEmpty {
+                if model.hasSubagentCalls {
                     Button {
                         Haptics.selection()
                         showSubagents = true

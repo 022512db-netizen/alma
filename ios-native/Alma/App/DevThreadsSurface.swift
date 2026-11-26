@@ -45,8 +45,20 @@ struct DevThreadsSurface: View {
             // ALMA_DEV_THREADS_OPEN=<id>: that chat open beside the list,
             // a conversation long enough to pass under the composer's band.
             if let id = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_OPEN"],
-               let thread = Self.threads.compactMap(ChatThread.init).first(where: { $0.id == id }) {
-                app.threadModel(for: id).devSeed(thread: thread, messages: Self.conversation(id), generating: false)
+               var thread = Self.threads.compactMap(ChatThread.init).first(where: { $0.id == id }) {
+                // ALMA_DEV_THREADS_TITLE: that chat under another title (a
+                // long one); ALMA_DEV_THREADS_SUBAGENT=1: it has delegated.
+                let env = ProcessInfo.processInfo.environment
+                if let title = env["ALMA_DEV_THREADS_TITLE"], !title.isEmpty { thread.title = title }
+                var rows = Self.conversation(id)
+                let task: JSONValue = ["id": "sub", "threadId": .string(id), "createdAt": Self.iso(1),
+                    "message": ["role": "assistant", "parts": [
+                        ["type": "tool-Task", "toolCallId": "t1", "state": "output-available",
+                         "input": ["description": "Run AlmaTests", "subagent_type": "general-purpose", "prompt": "Run the unit tests."],
+                         "output": "All passed."],
+                    ]]]
+                if env["ALMA_DEV_THREADS_SUBAGENT"] == "1", let task = ChatMessage(task) { rows.append(task) }
+                app.threadModel(for: id).devSeed(thread: thread, messages: rows, generating: false)
                 Task {
                     try? await Task.sleep(for: .milliseconds(300))
                     app.requestedThreadId = id

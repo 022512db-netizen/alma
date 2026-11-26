@@ -57,6 +57,32 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
         shot("chat-held")
     }
 
+    /// A long title in a chat that has delegated, pushed over the list (a
+    /// back button on the left, the capsule centred): the bar's trailing
+    /// glass holds two circles (Subagents, Workspace), and the capsule must
+    /// end short of it, not run under it (Been, iPhone 17 Pro Max). Runs
+    /// without DESIGN_SHOTS_DIR.
+    func testChatHeaderLongTitleClearsSubagents() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_THREADS_OPEN": "c2",
+                                 "ALMA_DEV_THREADS_SUBAGENT": "1",
+                                 "ALMA_DEV_THREADS_TITLE": "魔兽永恒术士转职建议以及天赋和装备的完整搭配方案"]
+        app.launch()
+        sleep(4)
+        let bar = app.navigationBars.firstMatch
+        let subagents = bar.buttons.matching(NSPredicate(format: "label IN {'Subagents', '子 Agent'}")).firstMatch
+        XCTAssertTrue(subagents.waitForExistence(timeout: 15))
+        let cap = capsule(app)
+        let back = bar.buttons.element(boundBy: 0)
+        note("long-title: capsule \(cap.frame) back \(back.frame) subagents \(subagents.frame) window \(app.windows.firstMatch.frame)")
+        shot("chat-long-title")
+        // The button's frame is its symbol; the trailing glass starts ~4pt
+        // left of it.
+        XCTAssertLessThanOrEqual(cap.frame.maxX, subagents.frame.minX - 8, "title capsule runs under the trailing glass")
+        XCTAssertGreaterThan(cap.frame.minX, back.frame.maxX, "title capsule runs under the back button")
+    }
+
     func testHerdrHeader() throws {
         try XCTSkipIf(dir == nil, "DESIGN_SHOTS_DIR not set")
         let app = XCUIApplication()

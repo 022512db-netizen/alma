@@ -1032,6 +1032,12 @@ final class ThreadModel {
         return nil
     }
 
+    /// Whether this chat has started any subagent (cheaper than
+    /// `subagentCalls`, for a check made on every render).
+    var hasSubagentCalls: Bool {
+        messages.contains { m in m.parts.contains(where: SubagentCall.isSubagent) }
+    }
+
     /// The Task / Agent calls that started this chat's subagents, oldest first.
     var subagentCalls: [Part] {
         messages.flatMap { m in m.parts.filter(SubagentCall.isSubagent).map { $0.withThread(m.threadId) } }
