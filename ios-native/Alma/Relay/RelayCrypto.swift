@@ -146,6 +146,9 @@ enum RelayError: Error, LocalizedError, Sendable {
     case crypto(String)
     case peer(String)
     case closed(String)
+    /// The tunnel went away before the request was handed to it: nothing
+    /// of it reached the Mac, so it is safe to send again.
+    case unsent(String)
     case upstream(String)
     /// The Mac replaced this pairing code; only pairing again helps.
     case pairingReplaced
@@ -156,7 +159,7 @@ enum RelayError: Error, LocalizedError, Sendable {
         case .notConnected: return String(localized: "Not connected to your computer.")
         case .timeout: return String(localized: "Encrypted relay connection timed out.")
         case .pairingReplaced: return String(localized: "This computer's pairing code was changed. Pair again.")
-        case .handshake(let m), .crypto(let m), .peer(let m), .closed(let m), .upstream(let m): return m
+        case .handshake(let m), .crypto(let m), .peer(let m), .closed(let m), .unsent(let m), .upstream(let m): return m
         }
     }
 }

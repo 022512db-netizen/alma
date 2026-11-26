@@ -307,6 +307,9 @@ actor RelayTunnel {
     private struct HTTPCall {
         var head: CheckedContinuation<RelayResponseHead, Error>?
         let body: AsyncThrowingStream<Data, Error>.Continuation
+        /// The `hreq` frame was handed to the socket: from here the Mac
+        /// may have it, and a teardown leaves its fate unknown.
+        var wrote = false
     }
 
     init(origin: URL, code: String) {
@@ -702,10 +705,15 @@ actor RelayTunnel {
         let waiters = readyWaiters
         readyWaiters = []
         waiters.forEach { $0.resume(throwing: RelayError.closed(reason)) }
-        Log.relay.info("tunnel teardown: \(reason); dropping \(self.httpCalls.count) requests, \(self.pendingOpens.count) pending opens, \(self.sockets.count) sockets")
+        let wrote = httpCalls.values.filter(\.wrote).count
+        Log.relay.info("tunnel teardown: \(reason); dropping \(self.httpCalls.count) requests (\(wrote) already sent, \(self.httpCalls.count - wrote) not yet), \(self.pendingOpens.count) pending opens, \(self.sockets.count) sockets")
+        // A request whose frame never went out is `unsent` (the caller may
+        // send it again); one that did may have reached the Mac, and only
+        // a caller holding an idempotency key can safely send it again.
         for (_, call) in httpCalls {
-            call.head?.resume(throwing: RelayError.closed(reason))
-            call.body.finish(throwing: RelayError.closed(reason))
+            let error = call.wrote ? RelayError.closed(reason) : RelayError.unsent(reason)
+            call.head?.resume(throwing: error)
+            call.body.finish(throwing: error)
         }
         httpCalls = [:]
         for (_, c) in pendingOpens { c.resume(throwing: RelayError.closed(reason)) }
@@ -1525,7 +1533,7 @@ actor RelayTunnel {
                 // `streamed` is a var: the tasks take its value, not the variable.
                 Task { [weak self, streamed] in
                     do {
-                        try await self?.sendEncoded(encoded)
+                        try await self?.sendRequestFrame(id, encoded)
                         if let streamed { try await self?.upload(id, streamed) }
                     } catch {
                         await self?.failCall(id, error)
@@ -1567,6 +1575,23 @@ actor RelayTunnel {
         }
         guard httpCalls[id] != nil else { return }
         try await sendFrame(["t": "hreqend", "id": id])
+    }
+
+    /// The `hreq` frame. Not sent (no ready link) is `unsent`; from the
+    /// moment it is handed to the socket the Mac may have it, whatever the
+    /// write then reports, and a teardown in the meantime says `closed`.
+    private func sendRequestFrame(_ id: String, _ plaintext: Data) async throws {
+        guard case .ready = state, sendStream != nil, task != nil else {
+            throw RelayError.unsent(String(localized: "Not connected to your computer."))
+        }
+        httpCalls[id]?.wrote = true
+        do {
+            try await sendEncoded(plaintext)
+        } catch let e as RelayError {
+            throw e
+        } catch {
+            throw RelayError.closed(Self.describe(error))
+        }
     }
 
     /// The call is over: an upload waiting on its window stops.

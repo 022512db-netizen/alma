@@ -2134,6 +2134,9 @@ private struct AgentComposer: View {
     @State private var attachments: [Attachment] = []
     @State private var sending = false
     @State private var error: String?
+    /// A quiet word after a send whose link dropped under it: delivered, or
+    /// possibly delivered. Never in red, and the field stays empty.
+    @State private var notice: String?
     /// The field's width while it shares the row with the buttons.
     @State private var compactFieldWidth: CGFloat = 0
     @State private var dictation = Dictation()
@@ -2211,6 +2214,13 @@ private struct AgentComposer: View {
             if let error {
                 Text(error).font(.caption).foregroundStyle(Theme.Text.destructive)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.Spacing.gutter)
+            } else if let notice {
+                Text(notice).font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.Spacing.gutter)
+                    .task(id: notice) {
+                        try? await Task.sleep(for: .seconds(4))
+                        if self.notice == notice { self.notice = nil }
+                    }
             }
             if !attachments.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -2323,6 +2333,7 @@ private struct AgentComposer: View {
         .animation(Motion.snappy, value: slashQuery == nil)
         .animation(Motion.snappy, value: attachments.map(\.id))
         .animation(Motion.snappy, value: error)
+        .animation(Motion.snappy, value: notice)
         .photosPicker(isPresented: $choosingPhotos, selection: $picks, maxSelectionCount: 6, matching: .any(of: [.images, .videos]))
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
@@ -2615,16 +2626,24 @@ private struct AgentComposer: View {
     private func pick(_ command: String) {
         Haptics.selection()
         error = nil
+        notice = nil
         let shown = chat?.send(command)
         onSent(command)
         Task {
+            let outcome: HerdrSendOutcome
             do {
-                try await agents.prompt(pane, command)
-                if let shown { chat?.sent(shown) }
+                outcome = .of(try await agents.prompt(pane, command))
             } catch {
+                outcome = .of(error)
+            }
+            switch outcome {
+            case .sent, .sentAfterDrop, .maybeSent:
+                if let shown { chat?.sent(shown) }
+                notice = outcome.notice
+            case .notSent(let reason):
                 if let shown { chat?.unsend(shown) }
                 Haptics.notify(.error)
-                self.error = error.localizedDescription
+                self.error = reason
             }
         }
     }
@@ -2637,12 +2656,15 @@ private struct AgentComposer: View {
     }
 
     /// Sent at once: the field clears and the message shows in the chat
-    /// before the Mac answers. Only a failure takes it back, into the
-    /// field again with the reason.
+    /// before the Mac answers. Only a send that surely never reached the
+    /// Mac takes it back, into the field again with the reason; one the
+    /// Mac may have (the link dropped after it went out) stays sent, so it
+    /// is never sent, and run, twice.
     private func send(_ message: String, quoted: AgentQuote? = nil) {
         guard !message.isEmpty, !sending else { return }
         sending = true
         error = nil
+        notice = nil
         let typed = text
         let attached = attachments
         text = ""
@@ -2653,11 +2675,18 @@ private struct AgentComposer: View {
         onSent(message)
         Task {
             defer { sending = false }
+            let outcome: HerdrSendOutcome
             do {
-                try await agents.prompt(pane, message)
+                outcome = .of(try await agents.prompt(pane, message))
+            } catch {
+                outcome = .of(error)
+            }
+            switch outcome {
+            case .sent, .sentAfterDrop, .maybeSent:
                 if let shown { chat?.sent(shown) }
                 ComposerHistory.herdr.add(typed, box: pane.id)
-            } catch {
+                notice = outcome.notice
+            case .notSent(let reason):
                 if let shown { chat?.unsend(shown) }
                 // Whatever was typed since stays; the message comes back
                 // only into an empty field.
@@ -2667,7 +2696,7 @@ private struct AgentComposer: View {
                     if quote.wrappedValue == nil, let quoted { quote.wrappedValue = quoted }
                 }
                 Haptics.notify(.error)
-                self.error = error.localizedDescription
+                self.error = reason
             }
         }
     }

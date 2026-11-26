@@ -608,6 +608,7 @@ import { todayMessageOf } from './personal/today';
 import { latestUserText, pickReplyTarget, repeatedReply } from './personal/replyTarget';
 import { finalReplyText } from './personal/policy';
 import { mobileRelayLogFile, relayLog, setMobileRelayLogDir } from './mobile-relay-log';
+import { createIdempotencyMiddleware } from './idempotent-requests';
 import { GoMobileRelayLink } from './go-mobile-relay';
 import { GoTeamLink } from './go-team';
 import { normalizeReplyTo } from '../src/lib/messageReply';
@@ -5503,6 +5504,9 @@ export class APIServer {
             }
             next();
         });
+        // A phone's send retried after its tunnel dropped runs once (Go's
+        // front server does the same when it is in front).
+        this.app.use(createIdempotencyMiddleware());
         // Privacy-safe latency breadcrumbs for freeze reports. Only the static
         // API family/action and byte counts are retained — never ids, query
         // strings, URLs, request bodies, response bodies, or file names.

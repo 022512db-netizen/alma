@@ -1303,3 +1303,6 @@
 "Alma can't tell which %@ session this pane is in yet." = "Alma 还无法确定这个窗格是哪个 %@ 会话。";
 "Pane %@" = "窗格 %@";
 "Looked in %@" = "查找位置：%@";
+"Not sent; it's back in the field: %@" = "没发出去，已放回输入框：%@";
+"The connection dropped; the message was delivered." = "连接中断，消息已送达";
+"The connection dropped; the message may have reached the computer." = "连接中断，消息可能已送达，未放回输入框";

@@ -4,17 +4,23 @@
 
 package me.yetone.alma.networking
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import me.yetone.alma.relay.RelayError
 import me.yetone.alma.relay.RelayResponseHead
 import me.yetone.alma.relay.RelayTunnel
 import me.yetone.alma.relay.SocketMessage
 import me.yetone.alma.relay.TunnelBody
 import me.yetone.alma.relay.TunneledSocket
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.Log
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -31,7 +37,11 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-class HttpResponse(val status: Int, val headers: Map<String, String>, val body: ByteArray) {
+/**
+ * `interrupted`: the link dropped after the request went out and the
+ * answer came from sending it again (keyed, so the Mac ran it once).
+ */
+class HttpResponse(val status: Int, val headers: Map<String, String>, val body: ByteArray, val interrupted: Boolean = false) {
     val json: JsonValue? get() = JsonValue.parse(body)
     val isOK: Boolean get() = status in 200..299
 }
@@ -62,8 +72,90 @@ interface Backend {
 
     suspend fun get(path: String) = request("GET", path)
     suspend fun post(path: String, json: JsonValue) = request("POST", path, mapOf("content-type" to "application/json"), json.encoded())
+    /** A POST the Mac runs once however often it is sent (see [Idempotency]). */
+    suspend fun post(path: String, json: JsonValue, idempotencyKey: String) =
+        request("POST", path, mapOf("content-type" to "application/json", Idempotency.HEADER to idempotencyKey), json.encoded())
     suspend fun put(path: String, json: JsonValue) = request("PUT", path, mapOf("content-type" to "application/json"), json.encoded())
     suspend fun delete(path: String) = request("DELETE", path)
+}
+
+// MARK: - Idempotency
+
+/**
+ * A request that changes something on the Mac (a prompt to an agent) and
+ * may be sent twice: the first time, and again on the next link when the
+ * tunnel dropped (a relay blip, a switch between the relay and the direct
+ * road) after it went out but before its answer came back. The Mac runs one
+ * key once and answers its retries with the first answer
+ * (server-go/internal/idempotent, electron/idempotent-requests.ts).
+ */
+object Idempotency {
+    const val HEADER = "X-Alma-Idempotency-Key"
+    fun newKey(): String = java.util.UUID.randomUUID().toString()
+}
+
+/**
+ * A keyed request went out, the link dropped before its answer, and no new
+ * link came up in time to ask again: the Mac may well have it. Never read as
+ * "not sent": putting a prompt back to be sent again would run it twice.
+ */
+class DeliveryUnknown(val reason: String) : Exception("The connection dropped; the message may have reached the computer.")
+
+/**
+ * Runs [attempt] and, when the link drops under it, again on the next link.
+ * Unsent (the frame never left the phone) goes again whatever it is; Closed
+ * (it went out) goes again only when [keyed], and then a request that can't
+ * be asked about again within [windowMs] ends in [DeliveryUnknown].
+ * Port of RelayBackend.deliver (Backend.swift).
+ */
+suspend fun deliverAcrossDrops(
+    keyed: Boolean,
+    windowMs: Long,
+    backoffMs: Long = 250,
+    alive: () -> Boolean = { true },
+    log: (String) -> Unit = { Log.relay.info(it) },
+    connect: suspend () -> Unit,
+    attempt: suspend () -> HttpResponse,
+): HttpResponse {
+    val deadline = System.nanoTime() + windowMs * 1_000_000
+    var mayHaveArrived = false
+    var tries = 0
+    fun backoff() = minOf(backoffMs shl minOf(tries - 1, 3), 2_000L)
+    fun timeLeft(wait: Long) = System.nanoTime() + wait * 1_000_000 < deadline
+    while (true) {
+        tries += 1
+        currentCoroutineContext().ensureActive()
+        try {
+            connect()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!mayHaveArrived) throw e
+            val wait = backoff()
+            if (!alive() || !timeLeft(wait)) throw DeliveryUnknown(e.message ?: "")
+            delay(wait)
+            continue
+        }
+        val failure: RelayError = try {
+            val r = attempt()
+            if (tries > 1) log("request answered on try $tries${if (mayHaveArrived) " (sent again after the link dropped)" else ""}")
+            return if (mayHaveArrived) HttpResponse(r.status, r.headers, r.body, interrupted = true) else r
+        } catch (e: RelayError) {
+            e
+        }
+        val resend = when (failure) {
+            is RelayError.Unsent -> true
+            is RelayError.Closed -> { if (keyed) mayHaveArrived = true; keyed }
+            else -> false
+        }
+        val wait = backoff()
+        if (!resend || !alive() || !timeLeft(wait)) {
+            if (mayHaveArrived) throw DeliveryUnknown(failure.message ?: "")
+            throw failure
+        }
+        log("request cut off (${failure.message}); sending it again${if (keyed) " (keyed)" else ""}")
+        delay(wait)
+    }
 }
 
 // MARK: - Direct
@@ -210,8 +302,20 @@ class RelayBackend(origin: URI, code: String) : Backend {
 
     override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
         enter()
-        val (head, stream) = tunnel.request(method, path, headers, body)
-        return HttpResponse(head.status, head.headers, stream.readAll())
+        return deliverAcrossDrops(
+            keyed = headers.containsKey(Idempotency.HEADER),
+            windowMs = RESEND_WINDOW_MS,
+            alive = { !closed },
+            connect = { tunnel.connect() },
+        ) {
+            val (head, stream) = tunnel.request(method, path, headers, body)
+            HttpResponse(head.status, head.headers, stream.readAll())
+        }
+    }
+
+    companion object {
+        /** How long a request cut off by a dropped link keeps trying for a new one. */
+        const val RESEND_WINDOW_MS = 30_000L
     }
 
     override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?): Pair<RelayResponseHead, TunnelBody> {

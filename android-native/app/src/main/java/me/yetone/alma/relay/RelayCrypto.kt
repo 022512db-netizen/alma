@@ -206,6 +206,8 @@ sealed class RelayError(message: String) : Exception(message) {
     class Crypto(m: String) : RelayError(m)
     class Peer(m: String) : RelayError(m)
     class Closed(m: String) : RelayError(m)
+    /** The tunnel went away before the request was handed to it: nothing of it reached the Mac. */
+    class Unsent(m: String) : RelayError(m)
     class Upstream(m: String) : RelayError(m)
     /** The Mac replaced this pairing code; only pairing again helps. */
     class PairingReplaced : RelayError("This computer's pairing code was changed. Pair again.")

@@ -1133,3 +1133,6 @@
 "Nothing yesterday" = "昨天没有产出";
 "Nothing in these days" = "这几天没有产出";
 "%d more with nothing to report" = "还有 %d 条没有新内容";
+"Not sent; it's back in the field: %@" = "没发出去，已放回输入框：%@";
+"The connection dropped; the message was delivered." = "连接中断，消息已送达";
+"The connection dropped; the message may have reached the computer." = "连接中断，消息可能已送达，未放回输入框";

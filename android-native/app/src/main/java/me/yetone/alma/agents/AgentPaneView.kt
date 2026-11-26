@@ -1875,6 +1875,9 @@ private fun AgentComposer(
     val attachments = remember { mutableStateListOf<ComposerAttachment>() }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    /** A quiet word after a send whose link dropped under it: delivered, or
+     *  possibly delivered. Never in red, and the field stays empty. */
+    var notice by remember { mutableStateOf<String?>(null) }
     var attachMenu by remember { mutableStateOf(false) }
     var settingsMenu by remember { mutableStateOf(false) }
     var typingModel by remember { mutableStateOf(false) }
@@ -2062,6 +2065,7 @@ private fun AgentComposer(
         if (message.isEmpty() || sending) return
         sending = true
         error = null
+        notice = null
         val typed = text
         val attached = attachments.toList()
         text = ""
@@ -2073,23 +2077,32 @@ private fun AgentComposer(
         onSent(message)
         sendScope.launch {
             try {
-                agents.prompt(pane, message)
-                if (shown != null) chat?.sent(shown, sendScope)
-                // A swipe up on the field brings it back (as typed).
-                ComposerHistory.agents.add("${agents.pairingId.orEmpty()}/${pane.id}", typed)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                if (shown != null) chat?.unsend(shown)
-                // Whatever was typed since stays; the message comes back
-                // only into an empty field.
-                if (text.isEmpty() && attachments.isEmpty()) {
-                    text = typed.ifEmpty { message }
-                    attachments.addAll(attached)
-                    if (latestQuote == null && quoted != null) onQuote(quoted)
+                val outcome = try {
+                    HerdrSendOutcome.of(agents.prompt(pane, message))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    HerdrSendOutcome.of(e)
                 }
-                Haptics.notify(Haptics.Notify.Error)
-                error = me.yetone.alma.support.ErrorText.of(e, e.toString())
+                if (outcome is HerdrSendOutcome.NotSent) {
+                    if (shown != null) chat?.unsend(shown)
+                    // Whatever was typed since stays; the message comes back
+                    // only into an empty field.
+                    if (text.isEmpty() && attachments.isEmpty()) {
+                        text = typed.ifEmpty { message }
+                        attachments.addAll(attached)
+                        if (latestQuote == null && quoted != null) onQuote(quoted)
+                    }
+                    Haptics.notify(Haptics.Notify.Error)
+                    error = outcome.reason
+                } else {
+                    // Delivered, or may have been: it stays sent, so it is
+                    // never sent, and run, twice.
+                    if (shown != null) chat?.sent(shown, sendScope)
+                    // A swipe up on the field brings it back (as typed).
+                    ComposerHistory.agents.add("${agents.pairingId.orEmpty()}/${pane.id}", typed)
+                    notice = outcome.notice
+                }
             } finally {
                 sending = false
             }
@@ -2100,18 +2113,24 @@ private fun AgentComposer(
     fun pick(command: String) {
         Haptics.selection()
         error = null
+        notice = null
         val shown = chat?.send(command)
         onSent(command)
         sendScope.launch {
-            try {
-                agents.prompt(pane, command)
-                if (shown != null) chat?.sent(shown, sendScope)
+            val outcome = try {
+                HerdrSendOutcome.of(agents.prompt(pane, command))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
+                HerdrSendOutcome.of(e)
+            }
+            if (outcome is HerdrSendOutcome.NotSent) {
                 if (shown != null) chat?.unsend(shown)
                 Haptics.notify(Haptics.Notify.Error)
-                error = me.yetone.alma.support.ErrorText.of(e, e.toString())
+                error = outcome.reason
+            } else {
+                if (shown != null) chat?.sent(shown, sendScope)
+                notice = outcome.notice
             }
         }
     }
@@ -2160,8 +2179,16 @@ private fun AgentComposer(
                 text = "/${command.name} "
             }
         }
-        error?.let {
-            T(it, IosFont.caption, Theme.Text.destructive, Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter))
+        val shownError = error
+        val shownNotice = notice
+        if (shownError != null) {
+            T(shownError, IosFont.caption, Theme.Text.destructive, Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter))
+        } else if (shownNotice != null) {
+            T(shownNotice, IosFont.caption, Theme.Text.secondary, Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter))
+            LaunchedEffect(shownNotice) {
+                delay(4_000)
+                if (notice == shownNotice) notice = null
+            }
         }
         if (attachments.isNotEmpty()) {
             Row(

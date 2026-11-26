@@ -86,6 +86,10 @@ extension AppModel {
                     try await agents.reply(paneID: paneID, words)
                 }
                 return
+            } catch is DeliveryUnknown {
+                // It went out and the link dropped before the answer: the
+                // agent may have it, and a second go would run it twice.
+                return
             } catch {
                 if attempt == 0 { try? await Task.sleep(for: .seconds(1)); continue }
                 return Self.couldNotAnswer(info, (error as? AgentError)?.message ?? error.localizedDescription)

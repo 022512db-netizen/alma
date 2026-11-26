@@ -75,6 +75,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/iabhost"
 	"github.com/yetone/alma/server-go/internal/iabstate"
+	"github.com/yetone/alma/server-go/internal/idempotent"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/llmproxy"
 	"github.com/yetone/alma/server-go/internal/llmsession"
@@ -1959,8 +1960,17 @@ func (s *Server) Run(ctx context.Context) error {
 
 var internalPrefix = regexp.MustCompile(`(?i)^/+__alma_go(/|$)`)
 
-// ServeHTTP routes one request.
+// ServeHTTP routes one request. A keyed one (a phone's send, retried
+// after its tunnel dropped) runs once; its retries get the same answer.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if idempotent.Applies(r) && !internalPrefix.MatchString(r.URL.Path) {
+		idempotent.Default.Serve(w, r, http.HandlerFunc(s.serve))
+		return
+	}
+	s.serve(w, r)
+}
+
+func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	// A Node bridge call made for a chat names it as x-session-id: the model
 	// calls Go makes for it (skill / tool analysis, memory retrieval) name the
 	// same chat, as Node's runInLlmSession does (llm-session.ts).

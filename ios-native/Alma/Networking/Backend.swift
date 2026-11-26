@@ -8,6 +8,9 @@ struct HTTPResponse: Sendable {
     let status: Int
     let headers: [String: String]
     let body: Data
+    /// The link dropped after the request went out, and the answer came
+    /// from sending it again (keyed, so the Mac ran it once).
+    var interrupted = false
 
     var json: JSONValue? { JSONValue.parse(body) }
     var isOK: Bool { (200..<300).contains(status) }
@@ -33,10 +36,41 @@ extension Backend {
     func post(_ path: String, json: JSONValue) async throws -> HTTPResponse {
         try await request("POST", path, headers: ["content-type": "application/json"], body: json.encoded())
     }
+    /// A POST the Mac runs once however often it is sent: the tunnel sends
+    /// it again when its link drops before the answer (see `Idempotency`).
+    func post(_ path: String, json: JSONValue, idempotencyKey: String) async throws -> HTTPResponse {
+        try await request("POST", path, headers: ["content-type": "application/json", Idempotency.header: idempotencyKey], body: json.encoded())
+    }
     func put(_ path: String, json: JSONValue) async throws -> HTTPResponse {
         try await request("PUT", path, headers: ["content-type": "application/json"], body: json.encoded())
     }
     func delete(_ path: String) async throws -> HTTPResponse { try await request("DELETE", path, headers: [:], body: nil) }
+}
+
+// MARK: - Idempotency
+
+/// A request that changes something on the Mac (a prompt to an agent) and
+/// may be sent twice: the first time, and again on the next link when the
+/// tunnel dropped (a relay blip, a switch between the relay and the direct
+/// road) after it went out but before its answer came back. The Mac runs
+/// one key once and answers its retries with the first answer
+/// (server-go/internal/idempotent, electron/idempotent-requests.ts).
+enum Idempotency {
+    static let header = "X-Alma-Idempotency-Key"
+
+    static func newKey() -> String { UUID().uuidString }
+}
+
+/// A keyed request went out, the link dropped before its answer, and no
+/// new link came up in time to ask again: the Mac may well have it.
+/// Never read as "not sent": putting a prompt back for the user to send
+/// again would run it twice.
+struct DeliveryUnknown: LocalizedError, Sendable {
+    let reason: String
+
+    var errorDescription: String? {
+        String(localized: "The connection dropped; the message may have reached the computer.")
+    }
 }
 
 // MARK: - Direct
@@ -205,11 +239,95 @@ final class RelayBackend: Backend, @unchecked Sendable {
         host = origin.host ?? origin.absoluteString
     }
 
+    private let shutDown = Flag()
+
+    /// How long a request cut off by a dropped link keeps trying for a new
+    /// one before it gives up.
+    static let resendWindow: Duration = .seconds(30)
+
     func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
-        let (head, stream) = try await tunnel.request(method: method, path: path, headers: identity?.headers(headers) ?? headers, body: body)
-        let response = HTTPResponse(status: head.status, headers: head.headers, body: try await Self.readBody(stream))
+        let headers = identity?.headers(headers) ?? headers
+        let tunnel = tunnel
+        let shutDown = shutDown
+        let response = try await Self.deliver(
+            keyed: headers[Idempotency.header] != nil,
+            window: Self.resendWindow,
+            alive: { !shutDown.value },
+            connect: { try await tunnel.connect() }
+        ) {
+            let (head, stream) = try await tunnel.request(method: method, path: path, headers: headers, body: body)
+            return HTTPResponse(status: head.status, headers: head.headers, body: try await Self.readBody(stream))
+        }
         identity?.inspect(response)
         return response
+    }
+
+    /// Runs `attempt` and, when the link drops under it, again on the next
+    /// link. A request whose frame never left the phone (`unsent`) is sent
+    /// again whatever it is. One that went out and lost its link (`closed`)
+    /// is sent again only when keyed: the Mac then answers the retry with
+    /// the first run's result instead of running it twice. A keyed request
+    /// that may have arrived and cannot be asked about again in `window`
+    /// ends in `DeliveryUnknown`, never in a plain error that reads as
+    /// "not sent".
+    static func deliver(
+        keyed: Bool,
+        window: Duration,
+        backoff: Duration = .milliseconds(250),
+        alive: @Sendable () -> Bool = { true },
+        connect: () async throws -> Void,
+        attempt: () async throws -> HTTPResponse
+    ) async throws -> HTTPResponse {
+        let deadline = ContinuousClock.now + window
+        var mayHaveArrived = false
+        var tries = 0
+        while true {
+            tries += 1
+            do {
+                try await connect()
+            } catch {
+                // No link to ask on. One that may have reached the Mac keeps
+                // trying for a new link while the window lasts.
+                guard mayHaveArrived else { throw error }
+                let wait = min(backoff * (1 << min(tries - 1, 3)), .seconds(2))
+                guard alive(), !Task.isCancelled, ContinuousClock.now + wait < deadline else {
+                    throw DeliveryUnknown(reason: error.localizedDescription)
+                }
+                try? await Task.sleep(for: wait)
+                continue
+            }
+            let failure: RelayError
+            do {
+                var response = try await attempt()
+                response.interrupted = mayHaveArrived
+                if tries > 1 { Log.relay.info("request answered on try \(tries)\(mayHaveArrived ? " (sent again after the link dropped)" : "")") }
+                return response
+            } catch let e as RelayError {
+                failure = e
+            }
+            let resend: Bool
+            switch failure {
+            case .unsent: resend = true
+            case .closed:
+                resend = keyed
+                if keyed { mayHaveArrived = true }
+            default: resend = false
+            }
+            let wait = min(backoff * (1 << min(tries - 1, 3)), .seconds(2))
+            guard resend, alive(), !Task.isCancelled, ContinuousClock.now + wait < deadline else {
+                if mayHaveArrived { throw DeliveryUnknown(reason: failure.localizedDescription) }
+                throw failure
+            }
+            Log.relay.info("request cut off (\(failure.localizedDescription)); sending it again\(keyed ? " (keyed)" : "")")
+            try? await Task.sleep(for: wait)
+        }
+    }
+
+    final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored = false
+        var value: Bool { lock.lock(); defer { lock.unlock() }; return stored }
+        func set() { lock.lock(); stored = true; lock.unlock() }
     }
 
     /// The whole body, or CancellationError. A stream read by a cancelled
@@ -231,7 +349,10 @@ final class RelayBackend: Backend, @unchecked Sendable {
         try await tunnel.openSocket(path: path)
     }
 
-    func shutdown() async { await tunnel.close() }
+    func shutdown() async {
+        shutDown.set()
+        await tunnel.close()
+    }
 }
 
 extension TunneledSocket: BackendSocket {

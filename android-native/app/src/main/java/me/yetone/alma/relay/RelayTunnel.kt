@@ -190,7 +190,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     private val pendingOpens = mutableMapOf<String, CompletableDeferred<Unit>>()
     private var probing = false
 
-    private class HttpCall(var head: CompletableDeferred<RelayResponseHead>?, val body: Channel<ByteArray>)
+    /** `wrote`: the `hreq` frame went to the socket, so the Mac may have it. */
+    private class HttpCall(var head: CompletableDeferred<RelayResponseHead>?, val body: Channel<ByteArray>, var wrote: Boolean = false)
 
     companion object {
         const val HEARTBEAT_INTERVAL = 20_000L
@@ -702,10 +703,15 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         val waiters = readyWaiters.toList()
         readyWaiters.clear()
         waiters.forEach { it.completeExceptionally(RelayError.Closed(reason)) }
-        Log.relay.info("tunnel teardown: $reason; dropping ${httpCalls.size} requests, ${pendingOpens.size} pending opens, ${sockets.size} sockets")
+        val wrote = httpCalls.values.count { it.wrote }
+        Log.relay.info("tunnel teardown: $reason; dropping ${httpCalls.size} requests ($wrote already sent, ${httpCalls.size - wrote} not yet), ${pendingOpens.size} pending opens, ${sockets.size} sockets")
+        // One whose frame never went out is Unsent (safe to send again); one
+        // that did may have reached the Mac, and only a keyed caller may
+        // send it again (RelayBackend.deliver).
         for (call in httpCalls.values) {
-            call.head?.completeExceptionally(RelayError.Closed(reason))
-            call.body.close(RelayError.Closed(reason))
+            val error = if (call.wrote) RelayError.Closed(reason) else RelayError.Unsent(reason)
+            call.head?.completeExceptionally(error)
+            call.body.close(error)
         }
         httpCalls.clear()
         pendingOpens.values.forEach { it.completeExceptionally(RelayError.Closed(reason)) }
@@ -1387,8 +1393,9 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         httpCalls[id] = HttpCall(head, chunks)
         try {
             sendEncodedLocked(encoded)
+            httpCalls[id]?.wrote = true
         } catch (e: Throwable) {
-            failCall(id, e)
+            failCall(id, RelayError.Unsent(e.message ?: "Not connected"))
         }
         scope.launch {
             sleepAwake(STALL_PROBE_AFTER)

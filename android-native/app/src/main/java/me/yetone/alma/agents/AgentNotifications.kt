@@ -251,6 +251,10 @@ object AgentNotifications {
                     return@launch
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: me.yetone.alma.networking.DeliveryUnknown) {
+                    // It went out and the link dropped before the answer: the
+                    // agent may have it, and a second go would run it twice.
+                    return@launch
                 } catch (e: Throwable) {
                     if (attempt == 0) { delay(1_000); continue }
                     return@launch couldNotAnswer(paneID, mac, e.message ?: "Something went wrong.")

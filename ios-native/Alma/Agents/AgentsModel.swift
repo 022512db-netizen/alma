@@ -422,27 +422,60 @@ final class AgentsModel {
     /// Calls a herdr socket method on the Mac.
     @discardableResult
     func rpc(_ method: String, _ params: [String: JSONValue] = [:]) async throws -> JSONValue {
-        let r = try await backend.post("/api/herdr/rpc", json: ["method": .string(method), "params": .object(params)])
+        try await call(method, params, keyed: false).result
+    }
+
+    /// `keyed`: the call changes something (a prompt, a key press), so it
+    /// carries an idempotency key. A link that drops after it went out
+    /// then gets it sent again on the next one, and the Mac runs it once;
+    /// `interrupted` says that happened.
+    private func call(_ method: String, _ params: [String: JSONValue], keyed: Bool) async throws -> (result: JSONValue, interrupted: Bool) {
+        let body: JSONValue = ["method": .string(method), "params": .object(params)]
+        let r = keyed
+            ? try await backend.post("/api/herdr/rpc", json: body, idempotencyKey: Idempotency.newKey())
+            : try await backend.post("/api/herdr/rpc", json: body)
         let json = r.json
         if let e = json?["error"] { throw AgentError(message: e["message"]?.string ?? "herdr error") }
         guard r.isOK else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
-        return json?["result"] ?? .null
+        return (json?["result"] ?? .null, r.interrupted)
     }
 
-    func prompt(_ pane: HerdrPane, _ text: String) async throws {
+    /// A prompt the Mac took. `interrupted`: the link dropped under it and
+    /// the answer came from asking again (the Mac ran it once).
+    struct PromptReceipt: Equatable, Sendable {
+        var interrupted = false
+    }
+
+    @discardableResult
+    func prompt(_ pane: HerdrPane, _ text: String) async throws -> PromptReceipt {
         try await prompt(paneID: pane.id, text)
     }
 
-    func prompt(paneID: String, _ text: String) async throws {
+    /// Throws `DeliveryUnknown` when the Mac may have the prompt: the
+    /// caller must not hand it back to be sent again.
+    @discardableResult
+    func prompt(paneID: String, _ text: String) async throws -> PromptReceipt {
         do {
-            try await rpc("agent.prompt", ["target": .string(paneID), "text": .string(text)])
+            let r = try await call("agent.prompt", ["target": .string(paneID), "text": .string(text)], keyed: true)
+            return PromptReceipt(interrupted: r.interrupted)
         } catch let e as AgentError where Self.notReady(e) {
             // herdr never calls a pi it started with agent.start ready (its
             // hook owns the state, so the screen isn't checked), and turns
             // every prompt away. Paste it in and press Enter instead.
-            try await rpc("pane.send_text", ["pane_id": .string(paneID), "text": .string("\u{1b}[200~\(text)\u{1b}[201~")])
-            try await Task.sleep(for: .milliseconds(150))
-            try await rpc("pane.send_keys", ["pane_id": .string(paneID), "keys": ["enter"]])
+            let pasted = try await call("pane.send_text", ["pane_id": .string(paneID), "text": .string("\u{1b}[200~\(text)\u{1b}[201~")], keyed: true)
+            // The text is in the agent's box now: sent again from the
+            // phone's field it would go in twice.
+            do {
+                try await Task.sleep(for: .milliseconds(150))
+                let entered = try await call("pane.send_keys", ["pane_id": .string(paneID), "keys": ["enter"]], keyed: true)
+                return PromptReceipt(interrupted: pasted.interrupted || entered.interrupted)
+            } catch let e as CancellationError {
+                throw e
+            } catch let e as DeliveryUnknown {
+                throw e
+            } catch {
+                throw DeliveryUnknown(reason: error.localizedDescription)
+            }
         }
     }
 
@@ -454,7 +487,7 @@ final class AgentsModel {
     }
 
     func sendKeys(_ pane: HerdrPane, _ keys: [String]) async throws {
-        try await rpc("pane.send_keys", ["pane_id": .string(pane.id), "keys": .array(keys.map { .string($0) })])
+        _ = try await call("pane.send_keys", ["pane_id": .string(pane.id), "keys": .array(keys.map { .string($0) })], keyed: true)
     }
 
     /// Stops the agent's turn (Esc). Claude Code, stopped before it
@@ -489,7 +522,7 @@ final class AgentsModel {
     }
 
     func sendText(_ pane: HerdrPane, _ text: String) async throws {
-        try await rpc("pane.send_text", ["pane_id": .string(pane.id), "text": .string(text)])
+        _ = try await call("pane.send_text", ["pane_id": .string(pane.id), "text": .string(text)], keyed: true)
     }
 
     // MARK: Herdr Core
@@ -1376,6 +1409,36 @@ enum AgentNotifications {
         UNUserNotificationCenter.current().getDeliveredNotifications { notes in
             let ids = notes.filter { threads.contains($0.request.content.threadIdentifier) }.map(\.request.identifier)
             if !ids.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids) }
+        }
+    }
+}
+
+/// What a prompt's result means for the composer and the chat. Only a send
+/// that surely never reached the Mac goes back into the field: one that may
+/// have reached it, sent again by hand, would run twice.
+enum HerdrSendOutcome: Equatable {
+    case sent
+    /// The link dropped under it and asking again found the Mac had it.
+    case sentAfterDrop
+    /// The link dropped after it went out and no new one came in time.
+    case maybeSent
+    case notSent(String)
+
+    static func of(_ receipt: AgentsModel.PromptReceipt) -> Self {
+        receipt.interrupted ? .sentAfterDrop : .sent
+    }
+
+    static func of(_ error: Error) -> Self {
+        if error is DeliveryUnknown { return .maybeSent }
+        return .notSent(String(localized: "Not sent; it's back in the field: \(error.localizedDescription)"))
+    }
+
+    /// The quiet line under the field, for a send that went through a drop.
+    var notice: String? {
+        switch self {
+        case .sentAfterDrop: String(localized: "The connection dropped; the message was delivered.")
+        case .maybeSent: String(localized: "The connection dropped; the message may have reached the computer.")
+        case .sent, .notSent: nil
         }
     }
 }

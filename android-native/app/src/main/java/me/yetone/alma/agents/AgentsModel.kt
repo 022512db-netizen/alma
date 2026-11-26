@@ -21,6 +21,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.BackendSocket
+import me.yetone.alma.networking.DeliveryUnknown
+import me.yetone.alma.networking.Idempotency
 import me.yetone.alma.relay.SocketMessage
 import me.yetone.alma.support.JsonValue
 import kotlin.coroutines.coroutineContext
@@ -518,33 +520,57 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     // Actions
 
     /** Calls a herdr socket method on the Mac. */
-    suspend fun rpc(method: String, params: Map<String, Any?> = emptyMap()): JsonValue {
-        val r = backend.post("/api/herdr/rpc", JsonValue.of("method" to method, "params" to JsonValue.Obj(params.mapValues { JsonValue.wrap(it.value) })))
+    suspend fun rpc(method: String, params: Map<String, Any?> = emptyMap()): JsonValue = call(method, params, keyed = false).first
+
+    /** `keyed`: the call changes something (a prompt, a key press), so it
+     *  carries an idempotency key; a link that drops after it went out gets
+     *  it sent again on the next one, and the Mac runs it once. The second
+     *  value says that happened. */
+    private suspend fun call(method: String, params: Map<String, Any?>, keyed: Boolean): Pair<JsonValue, Boolean> {
+        val body = JsonValue.of("method" to method, "params" to JsonValue.Obj(params.mapValues { JsonValue.wrap(it.value) }))
+        val r = if (keyed) backend.post("/api/herdr/rpc", body, Idempotency.newKey()) else backend.post("/api/herdr/rpc", body)
         val json = r.json
         val e = json?.get("error")
         if (e != null) throw AgentError(e["message"]?.string ?: "herdr error")
         if (!r.isOK) throw AgentError("The computer answered with HTTP ${r.status}.")
-        return json?.get("result") ?: JsonValue.Null
+        return (json?.get("result") ?: JsonValue.Null) to r.interrupted
     }
+
+    /** A prompt the Mac took. `interrupted`: the link dropped under it and
+     *  the answer came from asking again (the Mac ran it once). */
+    data class PromptReceipt(val interrupted: Boolean = false)
 
     suspend fun prompt(pane: HerdrPane, text: String) = prompt(pane.id, text)
 
-    suspend fun prompt(paneID: String, text: String) {
+    /** Throws [DeliveryUnknown] when the Mac may have the prompt: the
+     *  caller must not hand it back to be sent again. */
+    suspend fun prompt(paneID: String, text: String): PromptReceipt {
         try {
-            rpc("agent.prompt", mapOf("target" to paneID, "text" to text))
+            return PromptReceipt(call("agent.prompt", mapOf("target" to paneID, "text" to text), keyed = true).second)
         } catch (e: AgentError) {
             if (!notReady(e)) throw e
             // herdr never calls a pi it started with agent.start ready (its
             // hook owns the state, so the screen isn't checked), and turns
             // every prompt away. Paste it in and press Enter instead.
-            rpc("pane.send_text", mapOf("pane_id" to paneID, "text" to "\u001b[200~$text\u001b[201~"))
-            delay(150)
-            rpc("pane.send_keys", mapOf("pane_id" to paneID, "keys" to listOf("enter")))
+            val pasted = call("pane.send_text", mapOf("pane_id" to paneID, "text" to "\u001b[200~$text\u001b[201~"), keyed = true).second
+            // The text is in the agent's box now: sent again from the
+            // phone's field it would go in twice.
+            try {
+                delay(150)
+                val entered = call("pane.send_keys", mapOf("pane_id" to paneID, "keys" to listOf("enter")), keyed = true).second
+                return PromptReceipt(pasted || entered)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: DeliveryUnknown) {
+                throw e
+            } catch (e: Throwable) {
+                throw DeliveryUnknown(e.message ?: "")
+            }
         }
     }
 
     suspend fun sendKeys(pane: HerdrPane, keys: List<String>) {
-        rpc("pane.send_keys", mapOf("pane_id" to pane.id, "keys" to keys))
+        call("pane.send_keys", mapOf("pane_id" to pane.id, "keys" to keys), keyed = true)
     }
 
     /** Stops the agent's turn (Esc). Claude Code, stopped before it
@@ -581,7 +607,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     }
 
     suspend fun sendText(pane: HerdrPane, text: String) {
-        rpc("pane.send_text", mapOf("pane_id" to pane.id, "text" to text))
+        call("pane.send_text", mapOf("pane_id" to pane.id, "text" to text), keyed = true)
     }
 
     /** Text the pane shows now. `ansi` keeps colors. */
@@ -1368,5 +1394,34 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             list.add(item)
             if (item.kind == HerdrChatItem.Kind.User) arrived(item.text)
         }
+    }
+}
+
+/** What a prompt's result means for the composer and the chat. Only a send
+ *  that surely never reached the Mac goes back into the field: one that may
+ *  have reached it, sent again by hand, would run twice. Port of
+ *  HerdrSendOutcome (AgentsModel.swift). */
+sealed class HerdrSendOutcome {
+    data object Sent : HerdrSendOutcome()
+    /** The link dropped under it and asking again found the Mac had it. */
+    data object SentAfterDrop : HerdrSendOutcome()
+    /** The link dropped after it went out and no new one came in time. */
+    data object MaybeSent : HerdrSendOutcome()
+    data class NotSent(val reason: String) : HerdrSendOutcome()
+
+    val delivered: Boolean get() = this !is NotSent
+
+    /** The quiet line under the field, for a send that went through a drop. */
+    val notice: String? get() = when (this) {
+        SentAfterDrop -> "The connection dropped; the message was delivered."
+        MaybeSent -> "The connection dropped; the message may have reached the computer."
+        else -> null
+    }
+
+    companion object {
+        fun of(receipt: AgentsModel.PromptReceipt): HerdrSendOutcome = if (receipt.interrupted) SentAfterDrop else Sent
+        fun of(error: Throwable): HerdrSendOutcome =
+            if (error is DeliveryUnknown) MaybeSent
+            else NotSent("Not sent; it's back in the field: ${me.yetone.alma.support.ErrorText.of(error, error.toString())}")
     }
 }
