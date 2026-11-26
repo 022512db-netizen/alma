@@ -534,8 +534,7 @@ struct AgentsHomeView: View {
             if trayGone, hits == nil, !editMode.isEditing, let agents {
                 QueuePill(blocked: urgent.filter { later[$0.tabID] == nil }.count, done: doneUnread(agents, snapshot).count) {
                     Haptics.selection()
-                    needsYouFolded = false
-                    scrollTarget = Self.topRowID
+                    scrollTarget = pillTarget(agents, snapshot: snapshot, urgent: urgent)
                 }
                 .padding(.top, 6)
                 .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .top)))
@@ -708,6 +707,7 @@ struct AgentsHomeView: View {
                 ForEach(shown, id: \.tab.id) { row in
                     tabRow(row.tab, snapshot: snapshot, route: AgentRoute.pane(row.pane.id))
                         .foldingRow(folds, "needsYou")
+                        .id(Self.needsRowID(row.tab.id))
                 }
                 if rows.count > Self.trayRows {
                     Button {
@@ -770,7 +770,7 @@ struct AgentsHomeView: View {
         Section {
             if !pinnedFolded {
                 ForEach(tabs) { tab in
-                    tabRow(tab, snapshot: snapshot).foldingRow(folds, "pinned")
+                    tabRow(tab, snapshot: snapshot).foldingRow(folds, "pinned").id(Self.pinRowID(tab.id))
                     agentRows(tab, snapshot: snapshot).foldingRow(folds, "pinned")
                 }
             }
@@ -789,7 +789,7 @@ struct AgentsHomeView: View {
             Section {
                 let tabs = snapshot.tabs(in: ws, sortedBy: chatSort).filter { !pins.contains($0.id) }
                 ForEach(tabs) { tab in
-                    tabRow(tab, snapshot: snapshot)
+                    tabRow(tab, snapshot: snapshot).id(Self.rowID(tab.id))
                     // Reordering moves tabs: their further agents wait.
                     if !editMode.isEditing { agentRows(tab, snapshot: snapshot) }
                 }
@@ -840,6 +840,7 @@ struct AgentsHomeView: View {
                     tabRow(tab, snapshot: snapshot)
                         .opacity(route(for: tab, in: snapshot) == open ? 1 : 0.55)
                         .foldingRow(folds, "working")
+                        .id(Self.rowID(tab.id))
                     agentRows(tab, snapshot: snapshot, dimmed: true)
                         .foldingRow(folds, "working")
                 }
@@ -916,6 +917,37 @@ struct AgentsHomeView: View {
     static let trayRows = 3
     static let topRowID = "agents-top"
     static func rowID(_ tab: String) -> String { "agents-row-\(tab)" }
+    /// A chat is listed twice when it waits on you or is pinned: each place
+    /// has its own id.
+    static func needsRowID(_ tab: String) -> String { "agents-needs-\(tab)" }
+    static func pinRowID(_ tab: String) -> String { "agents-pin-\(tab)" }
+
+    /// Where the pill takes you: the first chat waiting on you, else the
+    /// newest finished one not yet read, its section unfolded. Not the top
+    /// of the list: a page of one space has nothing there to scroll to, and
+    /// finished chats sit further down (2026-11-27, iPad: a tap did nothing).
+    private func pillTarget(_ agents: AgentsModel, snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> String {
+        let later = later
+        let needs = AgentAttention.needsYou(snapshot, urgent: urgent)
+        // What waits on you, less what was put off: the pill counts only that.
+        if let row = needs.first(where: { later[$0.tab.id] == nil }) {
+            needsYouFolded = false
+            return Self.needsRowID(row.tab.id)
+        }
+        guard let pane = doneUnread(agents, snapshot).first, let tab = snapshot.tab(pane.tabID) else { return Self.topRowID }
+        if pinnedTabs(snapshot).contains(where: { $0.id == tab.id }) {
+            pinnedFolded = false
+            return Self.pinRowID(tab.id)
+        }
+        if !byWorkspace {
+            if AgentAttention.isWorking(tab, snapshot) {
+                workingFolded = false
+            } else if let section = timeSections([tab], snapshot: snapshot).keys.first {
+                foldBinding(section).wrappedValue = false
+            }
+        }
+        return Self.rowID(tab.id)
+    }
 
     /// About where Needs You ends: once scrolled past, the pill stands in.
     private func trayEnd(urgent: [HerdrPane]) -> CGFloat {

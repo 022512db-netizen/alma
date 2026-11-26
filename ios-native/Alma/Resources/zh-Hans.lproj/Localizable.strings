@@ -1315,6 +1315,4 @@
 "Jump by Time and Project" = "按时间和项目跳转";
 "%lld more" = "还有 %lld 个";
 "%@ · %@ · %lld chats" = "%1$@ · %2$@ · %3$lld 个对话";
-"Next: %@" = "下一个：%@";
-"Next Up" = "下一个";
 "%lld waiting on you, %lld finished" = "%1$lld 个等你处理，%2$lld 个已完成";

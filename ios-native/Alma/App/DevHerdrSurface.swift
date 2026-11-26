@@ -14,6 +14,7 @@ import SwiftUI
 /// ALMA_DEV_HERDR_CODEX=1: p4's calls have all finished and a note follows.
 /// ALMA_DEV_HERDR_ARCHIVED=open: the Archived page opens; =0: none archived.
 /// ALMA_DEV_HERDR_MANY=1: dozens of chats over two months, with times.
+/// ALMA_DEV_HERDR_ANSWERED=1: no chat waits on you; one old one finished.
 struct DevHerdrSurface: View {
     @AppEnvironment private var app
     @State private var path: [String] = []
@@ -46,6 +47,8 @@ struct DevHerdrSurface: View {
             app.useBackendForTesting(backend)
             app.devUseAgents(AgentsModel(backend: backend), snapshot: env["ALMA_DEV_HERDR_LINK"] == "reconnecting" ? DevHerdrFixture.snapshot : nil)
             if env["ALMA_DEV_HERDR_ARCHIVED"] == "open" { path = [AgentRoute.archived] }
+            // ALMA_DEV_HERDR_ROUTE=<route>: that page open, e.g. herdr-ws:w1 (one space's chats).
+            if let route = env["ALMA_DEV_HERDR_ROUTE"] { path = [route] }
             if let pane = env["ALMA_DEV_HERDR_OPEN"] {
                 // ALMA_DEV_HERDR_OPEN_AFTER: push it a few seconds in, as a
                 // tap would, to record the push.
@@ -129,6 +132,24 @@ enum DevHerdrFixture {
                 o["last_active"] = .number((Date.now.timeIntervalSince1970 - 5 * 60) * 1000)
                 return .object(o)
             }
+        }
+        // ALMA_DEV_HERDR_ANSWERED=1: nothing waits on you, and the one
+        // finished chat is a month old, far down the list.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ANSWERED"] == "1" {
+            func answered(_ v: JSONValue) -> JSONValue {
+                guard case .object(var o) = v else { return v }
+                let old = o["tab_id"] == "tL30"
+                if old {
+                    o["agent_status"] = "done"
+                    if o["pane_id"] != nil { o["turn_title"] = "Find the month-old crash" }
+                } else if o["agent_status"] == "blocked" || o["agent_status"] == "done" {
+                    o["agent_status"] = "idle"
+                    o["blocked_kind"] = nil
+                }
+                return .object(o)
+            }
+            tabs = tabs.map(answered)
+            panes = panes.map(answered)
         }
         if agy {
             tabs.append(tab("t9", "w2", 3, "Try Antigravity", "done"))

@@ -530,10 +530,6 @@ private struct AgentChatView: View {
     }
     /// What Claude Code offers to send next, read off its prompt line.
     @State private var suggestion: String?
-    /// Whether this chat was waiting on the user, or finished unread, when
-    /// opened: then, once dealt with, the next one in line is offered.
-    @State private var cameFromQueue = false
-    @AppStorage(MacScope.active("agents.later")) private var laterRaw = ""
     /// An error agy printed only in its terminal, after the last message sent.
     @State private var failure: ScreenFailure?
     /// The prompt a Stop gave back, on its way to the message field.
@@ -717,14 +713,6 @@ private struct AgentChatView: View {
                         .frame(height: 44)
                         .padding(.horizontal, Theme.Spacing.gutter)
                         .transition(.floatUp)
-                    } else if let next = nextUp, !finding {
-                        NextUpBar(title: agents.snapshot.tab(next.tabID).map { agents.snapshot.title(of: $0) } ?? agents.snapshot.name(of: next),
-                                  status: next.agentStatus) {
-                            Haptics.selection()
-                            app.requestedThreadId = AgentRoute.pane(next.id)
-                        }
-                        .padding(.horizontal, Theme.Spacing.gutter)
-                        .transition(.floatUp)
                     }
                     AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
                                   suggestion: pane.agentStatus == .working || pane.agentStatus == .blocked ? nil : suggestion,
@@ -739,7 +727,6 @@ private struct AgentChatView: View {
                 .animation(Motion.settle, value: restart?.phase)
                 .animation(Motion.settle, value: subagents.isEmpty)
                 .animation(Motion.settle, value: showsWorking)
-                .animation(Motion.settle, value: nextUp?.id)
                 .animation(Swarm.enter, value: swarm.snap == nil)
                 .onChange(of: subagents.isEmpty) { _, empty in if empty { subagentsShown = false } }
                 .pageSheet(item: $openSubagent) { AgentSubagentSheet(paneID: pane.id, tool: $0) }
@@ -817,9 +804,6 @@ private struct AgentChatView: View {
         }
         // The new process writes to the same session; read it promptly.
         .onChange(of: restart?.phase) { model.nudge() }
-        .onAppear {
-            if pane.agentStatus == .blocked || pane.agentStatus == .done { cameFromQueue = true }
-        }
         .onAppear { [model] in lightbox?.gallery = { model.items.flatMap { $0.imageURLs + $0.sentImageURLs(pane: model.paneID) } } }
         #if DEBUG
         .task {
@@ -3073,52 +3057,3 @@ private struct ComposerRowLayout: Layout {
     }
 }
 
-
-extension AgentChatView {
-    /// The next chat in line once this one is dealt with: what waits on
-    /// the user first, then finished chats not yet read, leaving out chats
-    /// put off until later. Only offered, never jumped to.
-    fileprivate var nextUp: HerdrPane? {
-        guard cameFromQueue, pane.agentStatus != .working, pane.agentStatus != .blocked, !asksPerson else { return nil }
-        let now = Date()
-        var later = Set<String>()
-        for line in laterRaw.split(separator: "\n") {
-            let parts = line.split(separator: "\t")
-            if parts.count == 2, let t = Double(parts[1]), Date(timeIntervalSince1970: t) > now { later.insert(String(parts[0])) }
-        }
-        return agents.queue.first { $0.tabID != pane.tabID && !later.contains($0.tabID) }
-    }
-}
-
-/// Above the composer once the chat that asked is answered (or the one that
-/// finished is read): the next in line, a tap or ⌥⌘↓ away.
-private struct NextUpBar: View {
-    let title: String
-    let status: AgentStatus
-    let open: () -> Void
-
-    var body: some View {
-        Button(action: open) {
-            HStack(spacing: 8) {
-                Text("Next Up")
-                    .foregroundStyle(Theme.Text.secondary)
-                AgentStatusDot(status: status)
-                Text(title)
-                    .foregroundStyle(Theme.Text.primary)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                Image(systemName: "arrow.down")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.Text.secondary)
-            }
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 14)
-            .frame(height: 40)
-            .floatingChrome(Capsule())
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .keyboardShortcut(.downArrow, modifiers: [.command, .option])
-        .accessibilityLabel(Text("Next: \(title)"))
-    }
-}
