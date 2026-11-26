@@ -370,6 +370,18 @@ const HERDR_CODING_LINES = [
     '- Every task you hand off is yours until it is over. A chat you put work in some other way (one that already had it, raw `herdr`) is not followed until you run `alma herdr follow --pane <pane> "<the task, and what done means>"`. Never say you are watching something ("我盯着") unless `alma herdr chats` shows it `[followed]`. When the user asks how things are going, check first (`alma herdr chats`, `alma personal runs`) and answer from what you see, not from memory.',
 ];
 
+/**
+ * Whether the main conversation and its runs hand coding work to herdr
+ * (PersonalHost.herdrAvailable, which Go's personal agent asks too): herdr
+ * answers here, and the user hasn't turned the herdr skill off in Settings →
+ * Skills. With the skill off the hand-off rules and the coding gate stayed
+ * on, so coding still went to a herdr chat (Discord: tangcuyu); now the work
+ * is done here, as when herdr isn't there.
+ */
+export function codingGoesToHerdr(herdrAnswers: () => boolean, herdrSkillOff: () => boolean): boolean {
+    return !herdrSkillOff() && herdrAnswers();
+}
+
 /** herdr doesn't answer on this Mac (not installed, deleted, not running): coding is done here. */
 const NO_HERDR_CODING_LINES = [
     "- Coding work: herdr (Alma's coding-agent workspaces) isn't available on this Mac, so don't send coding work there and don't ask the user to install or open it. When the user asks for coding work, do it yourself: here for something quick, or dispatched to a work thread for anything longer.",

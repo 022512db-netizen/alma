@@ -606,7 +606,7 @@ import { ackReactions } from '../src/lib/messageReactions';
 import { registerPersonalRoutes } from './personal/routes';
 import { todayMessageOf } from './personal/today';
 import { latestUserText, pickReplyTarget, repeatedReply } from './personal/replyTarget';
-import { finalReplyText } from './personal/policy';
+import { codingGoesToHerdr, finalReplyText } from './personal/policy';
 import { mobileRelayLogFile, relayLog, setMobileRelayLogDir } from './mobile-relay-log';
 import { LINK_DROPS_PATH, linkDropLines } from './link-drops';
 import { createIdempotencyMiddleware } from './idempotent-requests';
@@ -40314,7 +40314,8 @@ ${result.logs}
             }
         };
         const host: PersonalHost = {
-            herdrAvailable,
+            // Coding goes to herdr only while it answers and its skill is on.
+            herdrAvailable: () => codingGoesToHerdr(herdrAvailable, () => skillsManager.isTurnedOff('herdr')),
             threadExists: id => !!databaseService.getThreadById(id),
             threadMetadata: id => {
                 const t = databaseService.getThreadById(id);

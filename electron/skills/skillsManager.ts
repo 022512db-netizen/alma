@@ -719,6 +719,15 @@ class SkillsManager {
     }
 
     /**
+     * Whether the user turned the skill named `name` off in Settings → Skills.
+     * False for a skill that isn't loaded (yet): nothing says it is off.
+     */
+    isTurnedOff(name: string): boolean {
+        const skill = this.getSkillByName(name);
+        return !!skill && !skill.enabled;
+    }
+
+    /**
      * Update skill enabled state
      */
     async updateSkillEnabled(id: string, enabled: boolean): Promise<Skill | null> {
