@@ -678,6 +678,24 @@ describe('HerdrCoreSource', () => {
             await expect(source.call('agent.start', { pane_id: 'hc:t1', kind: 'claude' }, 2_000)).rejects.toThrow(/not an available shell/);
         });
 
+        it('names the processes of an agy under the shell, whose log says its conversation (Discord: sukkk)', async () => {
+            proc(800, 1, PS);
+            proc(801, 800, 'C:\\windows\\system32\\conhost.exe 0x4');
+            proc(802, 800, '"C:\\Users\\me\\AppData\\Local\\Programs\\agy\\agy.exe"');
+            proc(803, 802, '"C:\\Users\\me\\AppData\\Local\\Programs\\agy\\rg.exe" --files');
+            core.terminals.set('t4', shell('t4', 800));
+            source = make('win32');
+            await vi.waitFor(
+                async () => expect((await source.snapshot()).panes).toEqual(expect.arrayContaining([expect.objectContaining({ pane_id: 'hc:t4', agent: 'agy' })])),
+                { timeout: 2_000, interval: 50 }
+            );
+            const found = source.agentProcesses('agy');
+            expect([...found.keys()]).toEqual(['hc:t4']);
+            expect(found.get('hc:t4')!.map(p => p.pid).sort()).toEqual([800, 801, 802, 803]);
+            expect(found.get('hc:t4')!.find(p => p.pid === 802)!.start).toBe(now - 10_000);
+            expect(source.agentProcesses('codex').has('hc:t4')).toBe(false);
+        });
+
         it("doesn't give a new pi under the shell its folder's older session, and takes the one --session names (GitHub: alma-releases#568)", async () => {
             const sessions = path.join(dir, '.pi', 'agent', 'sessions', '--C--work-app--');
             fs.mkdirSync(sessions, { recursive: true });

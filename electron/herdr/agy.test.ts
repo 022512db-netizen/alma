@@ -1,10 +1,13 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     AgySessions,
     agyDataDirs,
+    agyLogConversation,
+    agyLogPid,
+    agyLookFromLogs,
     agyPaneOf,
     agyTime,
     findAgyTranscript,
@@ -424,6 +427,90 @@ describe('agy sessions', () => {
         await new Promise(r => setTimeout(r, 5));
         expect(s.get('p1')).toEqual({ id, sure: false });
         expect(s.get('p2')).toBeUndefined();
+        s.panes([]);
+    });
+});
+
+describe("agy's own log, where its process can't be asked (Windows; Discord: sukkk)", () => {
+    const A = '0a1b2c3d-0000-4000-8000-000000000001';
+    const B = '0a1b2c3d-0000-4000-8000-000000000002';
+    const C = '0a1b2c3d-0000-4000-8000-000000000003';
+    const head = (pid: number) => `I1126 19:45:39.700000       1 server.go:2581] Starting language server process with pid ${pid}\r\n`;
+    const streaming = (id: string) => `I1126 19:45:39.716999     252 conversation_manager.go:1282] Streaming conversation ${id}\r\n`;
+    const write = (root: string, name: string, text: string, born = Date.now()) => {
+        fs.mkdirSync(path.join(root, 'log'), { recursive: true });
+        const file = path.join(root, 'log', name);
+        fs.writeFileSync(file, text);
+        fs.utimesSync(file, born / 1000, born / 1000);
+        return file;
+    };
+
+    it('reads the pid from the first line, and the last conversation it went into', () => {
+        expect(agyLogPid(head(20864))).toBe(20864);
+        expect(agyLogPid('I1126 something else\n')).toBeNull();
+        const text = head(1) + 'I1126 common.go:496] Resuming conversation ' + A + '\n' + streaming(A) + streaming(B.toUpperCase());
+        expect(agyLogConversation(text)).toBe(B);
+        expect(agyLogConversation(head(1))).toBeNull();
+    });
+
+    it("names each pane's conversation by the log of a process in it, and follows /new and a resume", () => {
+        const root = tmp();
+        const file = write(root, 'cli-20261126_194539.log', head(802) + streaming(A));
+        write(root, 'cli-20261126_194000.log', head(902) + streaming(C));
+        write(root, 'cli-20261126_193000.log', head(5555) + streaming(B));
+        const panes = new Map([
+            ['hc:t1', [{ pid: 800, start: 0 }, { pid: 802, start: 0 }]],
+            ['hc:t2', [{ pid: 900, start: 0 }, { pid: 902, start: 0 }]],
+        ]);
+        let look = agyLookFromLogs(panes, [root]);
+        expect(look.conversations).toEqual(new Map([['hc:t1', A], ['hc:t2', C]]));
+        expect(look.panes).toEqual(new Set(['hc:t1', 'hc:t2']));
+        // `/new`, then a resume of the first: read on from where it was left.
+        fs.appendFileSync(file, 'I1126 a line\r\n' + streaming(B));
+        expect(agyLookFromLogs(panes, [root]).conversations.get('hc:t1')).toBe(B);
+        fs.appendFileSync(file, streaming(A).slice(0, 40));
+        expect(agyLookFromLogs(panes, [root]).conversations.get('hc:t1')).toBe(B);
+        fs.appendFileSync(file, streaming(A).slice(40));
+        look = agyLookFromLogs(panes, [root]);
+        expect(look.conversations.get('hc:t1')).toBe(A);
+    });
+
+    it("keeps a pane whose agy has no conversation yet from a guess, and skips an older process's log with the same pid", () => {
+        const root = tmp();
+        const start = Date.now() - 1_000;
+        write(root, 'cli-20261120_080000.log', head(700) + streaming(A), start - 3 * 86_400_000);
+        write(root, 'cli-20261126_194539.log', head(700), start + 200);
+        const look = agyLookFromLogs(new Map([['hc:t1', [{ pid: 700, start }]]]), [root]);
+        expect(look.panes).toEqual(new Set(['hc:t1']));
+        expect(look.conversations.size).toBe(0);
+        // Only the old one: not this process's.
+        const old = tmp();
+        write(old, 'cli-20261120_080000.log', head(700) + streaming(A), start - 3 * 86_400_000);
+        expect(agyLookFromLogs(new Map([['hc:t1', [{ pid: 700, start }]]]), [old]).panes.size).toBe(0);
+    });
+
+    it('takes the newest log of the pane, when agy was started again in it', () => {
+        const root = tmp();
+        const now = Date.now();
+        write(root, 'cli-a.log', head(802) + streaming(A), now - 60_000);
+        write(root, 'cli-b.log', head(803) + streaming(B), now - 1_000);
+        const look = agyLookFromLogs(new Map([['hc:t1', [{ pid: 802, start: 0 }, { pid: 803, start: 0 }]]]), [root]);
+        expect(look.conversations.get('hc:t1')).toBe(B);
+    });
+
+    it("lets AgySessions take the log's answer as sure, over a session hc shows", async () => {
+        const root = tmp();
+        write(root, 'cli-1.log', head(802) + streaming(A));
+        let changes = 0;
+        const s = new AgySessions(
+            () => changes++,
+            async () => agyLookFromLogs(new Map([['hc:t1', [{ pid: 802, start: 0 }]]]), [root]),
+            60_000,
+            () => []
+        );
+        s.panes([{ id: 'hc:t1', cwd: 'C:\\work', session: B }]);
+        await vi.waitFor(() => expect(s.get('hc:t1')).toEqual({ id: A, sure: true }));
+        expect(changes).toBe(1);
         s.panes([]);
     });
 });

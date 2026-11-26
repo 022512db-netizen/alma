@@ -25,9 +25,11 @@ const run = promisify(execFile);
  * The app data folder is ~/.gemini/antigravity-cli for the CLI, but agy
  * takes any ~/.gemini/<name> it was pointed at, and it runs under the names
  * herdr knows it by (agy, antigravity, antigravity-cli; Discord: Sergio).
- * Where a pane's process can't be read (Windows, or no process in the pane
- * names it), the newest conversation agy's index has for the pane's folder
- * since the pane started running agy stands in.
+ * Windows has no lsof and no other process's environment, so there the
+ * pane's agy is found among the processes herdr-core sees under its
+ * terminal, and its conversation in the log each agy process writes.
+ * Where no process names a pane, the newest conversation agy's index has
+ * for the pane's folder since the pane started running agy stands in.
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -145,9 +147,128 @@ function presenceLocks(roots: string[]): string[] {
         .map(l => l.file);
 }
 
-/** The running agy processes in herdr panes: pane → conversation. macOS and Linux; nothing elsewhere. */
-export async function agyConversations(): Promise<AgyLook> {
+/** A process in an agy pane: its pid, and when it started (ms, 0 when unknown). */
+export interface AgyProcess {
+    pid: number;
+    start: number;
+}
+
+/** The pid an agy log's first line names: `Starting language server process with pid 20864`. */
+export function agyLogPid(head: string): number | null {
+    const m = /Starting language server process with pid (\d+)/.exec(head);
+    return m ? Number(m[1]) : null;
+}
+
+/** The conversation an agy log last went into (a new one, a `/new`, a resume), if any. */
+export function agyLogConversation(text: string): string | null {
+    let last: string | null = null;
+    const re = /\] Streaming conversation ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/gi;
+    for (let m = re.exec(text); m; m = re.exec(text)) last = m[1].toLowerCase();
+    return last;
+}
+
+/** Each log read so far: whose it is, when it began, how far it was read and the conversation it was in. */
+const agyLogs = new Map<string, { pid: number; born: number; read: number; id: string | null; tail: string }>();
+
+/** Reads what was added to an agy log since the last look, and the conversation it names now. */
+function agyLogNow(file: string, log: { read: number; id: string | null; tail: string }): string | null {
+    let fd: number | null = null;
+    try {
+        fd = fs.openSync(file, 'r');
+        const buf = Buffer.alloc(256 * 1024);
+        for (;;) {
+            const n = fs.readSync(fd, buf, 0, buf.length, log.read);
+            if (n <= 0) break;
+            log.read += n;
+            // A line cut by the read is finished by the next one.
+            const text = log.tail + buf.subarray(0, n).toString('latin1');
+            const nl = text.lastIndexOf('\n');
+            log.id = agyLogConversation(text.slice(0, nl + 1)) ?? log.id;
+            log.tail = text.slice(nl + 1).slice(-4096);
+        }
+    } catch {
+        /* gone */
+    } finally {
+        if (fd !== null) fs.closeSync(fd);
+    }
+    return log.id;
+}
+
+/**
+ * Where no process can be asked which lock it holds (Windows), its log
+ * says the same: agy writes one per process under `<app data>/log/`, whose
+ * first line names its pid and which says `Streaming conversation <id>`
+ * each time it goes into a conversation. `panes` are the processes in each
+ * agy pane (the shell's and those under it): the newest log of one of them,
+ * begun after it started, is the pane's agy's.
+ */
+export function agyLookFromLogs(panes: Map<string, AgyProcess[]>, roots: string[]): AgyLook {
     const out: AgyLook = { conversations: new Map(), panes: new Set() };
+    const owner = new Map<number, { pane: string; start: number }>();
+    for (const [pane, procs] of panes) for (const p of procs) owner.set(p.pid, { pane, start: p.start });
+    if (owner.size === 0) return out;
+    const best = new Map<string, { file: string; born: number }>();
+    for (const root of roots) {
+        const dir = path.join(root, 'log');
+        let names: string[];
+        try {
+            names = fs.readdirSync(dir).filter(n => n.endsWith('.log'));
+        } catch {
+            continue;
+        }
+        for (const name of names) {
+            const file = path.join(dir, name);
+            let log = agyLogs.get(file);
+            if (!log) {
+                let head = '';
+                let born = 0;
+                try {
+                    const fd = fs.openSync(file, 'r');
+                    try {
+                        const buf = Buffer.alloc(1024);
+                        head = buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, 0)).toString('latin1');
+                        const st = fs.fstatSync(fd);
+                        // When it was begun; an open file's mtime may lag on Windows, but not precede it.
+                        born = st.birthtimeMs > 0 ? Math.min(st.birthtimeMs, st.mtimeMs) : st.mtimeMs;
+                    } finally {
+                        fs.closeSync(fd);
+                    }
+                } catch {
+                    continue;
+                }
+                const pid = agyLogPid(head);
+                // Not written yet: looked at again next time.
+                if (pid === null) {
+                    if (head.includes('\n')) agyLogs.set(file, { pid: -1, born, read: 0, id: null, tail: '' });
+                    continue;
+                }
+                log = { pid, born, read: 0, id: null, tail: '' };
+                agyLogs.set(file, log);
+            }
+            const who = owner.get(log.pid);
+            // A pid Windows gave again: the log is an earlier process's.
+            if (!who || (who.start && log.born < who.start - 60_000)) continue;
+            const had = best.get(who.pane);
+            if (!had || log.born > had.born) best.set(who.pane, { file, born: log.born });
+        }
+    }
+    for (const [pane, { file }] of best) {
+        out.panes.add(pane);
+        const id = agyLogNow(file, agyLogs.get(file)!);
+        if (id) out.conversations.set(pane, id);
+    }
+    if (agyLogs.size > 2000) agyLogs.clear();
+    return out;
+}
+
+/**
+ * The running agy processes in herdr panes: pane → conversation. macOS and
+ * Linux by the lock each holds; Windows by each one's log, given the
+ * processes in each agy pane.
+ */
+export async function agyConversations(processes?: () => Map<string, AgyProcess[]>): Promise<AgyLook> {
+    const out: AgyLook = { conversations: new Map(), panes: new Set() };
+    if (process.platform === 'win32') return processes ? agyLookFromLogs(processes(), agyDataDirs()) : out;
     if (process.platform !== 'darwin' && process.platform !== 'linux') return out;
     const stdout = async (cmd: string, args: string[]) => {
         try {

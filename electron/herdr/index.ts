@@ -26,7 +26,7 @@ import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models
 import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport } from './claude-session';
 import { CodexSessionFinder, type CodexSessionMiss } from './codex-session';
 import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piSessionReport } from './pi-session';
-import { AgySessions, agyIndexEntry, findAgyTranscript } from './agy-session';
+import { AgySessions, agyConversations, agyIndexEntry, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath, withTypedFolder } from './files';
 import { macDisplayName } from '../mobile-identity';
 import { listAgentCommands } from './commands';
@@ -425,7 +425,11 @@ class HerdrService {
     private piSessions = new PiSessionFinder();
     private namedPi = new Map<string, string>();
     /** Each agy pane's conversation, from the lock file its process holds (agy-session.ts). */
-    private readonly agy = new AgySessions(() => this.hub.redecorate());
+    // On Windows the pane's agy is found among the processes hc sees under its terminal.
+    private readonly agy = new AgySessions(
+        () => this.hub.redecorate(),
+        () => agyConversations(() => this.core?.agentProcesses('agy') ?? new Map())
+    );
     private phoneSeenFile: string;
     private phoneSeen: boolean;
     private readonly turnTitles: TurnTitles | null;

@@ -410,6 +410,8 @@ export class HerdrCoreSource {
     private machines = new Map<string, RemoteMachine>();
     /** Each terminal's agent pid, from the last snapshot. */
     private lastTerminals = new Map<string, number>();
+    /** This machine's terminals in the last snapshot. */
+    private localTerminals: CoreTerminal[] = [];
 
     /** Whether the core says it can do `name`; asked again each minute, as hc may be updated meanwhile. */
     private async hasFeature(name: string, timeoutMs: number): Promise<boolean> {
@@ -445,6 +447,7 @@ export class HerdrCoreSource {
         ]);
         const terminals = list?.terminals ?? [];
         this.lastTerminals = new Map(terminals.map(t => [t.address, t.foreground?.pid ?? t.pid ?? 0]));
+        this.localTerminals = terminals.filter(t => (t.state === 'live' || t.state === undefined) && !machineOf(t.address));
         await this.lookAtMachines(terminals);
         this.noticeTitles(terminals);
         this.dropLeftStatus(terminals);
@@ -689,6 +692,31 @@ export class HerdrCoreSource {
         if (known || !t.foreground?.pid || machineOf(t.address)) return known;
         if (isShell(t)) return this.shellHidesChildren ? (this.agentUnderShell(t)?.agent ?? null) : null;
         return this.claudesUnder(t).length ? 'claude' : null;
+    }
+
+    /**
+     * The processes in each of this machine's terminals running `agent`, by
+     * pane (`hc:<address>`): the terminal's foreground program and all under
+     * it, from the last process list, with when each started (0 if unknown).
+     */
+    agentProcesses(agent: string): Map<string, { pid: number; start: number }[]> {
+        const out = new Map<string, { pid: number; start: number }[]>();
+        for (const t of this.localTerminals) {
+            const root = t.foreground?.pid ?? t.pid;
+            if (!root || this.agentOf(t) !== agent) continue;
+            const procs = [{ pid: root, start: this.processes.get(root)?.start ?? 0 }];
+            let level = this.children.get(root) ?? [];
+            for (let depth = 0; level.length && depth < 32; depth++) {
+                const next: number[] = [];
+                for (const pid of level) {
+                    procs.push({ pid, start: this.processes.get(pid)?.start ?? 0 });
+                    next.push(...(this.children.get(pid) ?? []));
+                }
+                level = next;
+            }
+            out.set(coreId(t.address), procs);
+        }
+        return out;
     }
 
     /**
