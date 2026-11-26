@@ -34,6 +34,8 @@ type msgUIState struct {
 	derived  map[string]*msgDerived
 	failed   map[string]string // a row that panicked: the error boundary
 
+	cullAtEnd bool // the chat list building this row was at its end (msg_toolcull.go)
+
 	editThread, editID string // the user message the composer is editing
 
 	mdDollar bool // chat.singleDollarTextMath, as the Options were built

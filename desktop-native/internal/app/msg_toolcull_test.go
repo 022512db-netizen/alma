@@ -52,7 +52,7 @@ func TestToolCullKeepsLayout(t *testing.T) {
 	culled := func() int {
 		n := 0
 		for _, w := range msgCullW[a] {
-			if w > 0 {
+			if !w.built && w.w > 0 {
 				n++
 			}
 		}
@@ -94,8 +94,8 @@ func TestToolCullKeepsLayout(t *testing.T) {
 	tt.Frame()
 	tt.Advance(time.Second)
 	for k, w := range msgCullW[a] {
-		if w > 0 && w > 900 {
-			t.Fatalf("row %s kept a height measured %v wide in a 900 wide window", k, w)
+		if !w.built && w.w > 900 {
+			t.Fatalf("row %s kept a height measured %v wide in a 900 wide window", k, w.w)
 		}
 	}
 }
@@ -136,7 +136,7 @@ func TestTimelineCullBigTurn(t *testing.T) {
 		scroll(300, 150)
 		kinds = map[string]int{}
 		for k, w := range msgCullW[a] {
-			if w <= 0 {
+			if w.built || w.w <= 0 {
 				continue
 			}
 			switch {
