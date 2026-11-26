@@ -46,6 +46,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.contentDescription
@@ -937,6 +938,44 @@ class AgentScreenFeed {
         }
     }
 
+    /** The program scrolls itself: a full-screen agent (Claude Code) keeps
+     *  no lines above the screen for the phone to read back, and moves its
+     *  own transcript on the mouse wheel. A swipe goes to it as wheel turns
+     *  then, as a trackpad's would on the Mac. */
+    var wheel by mutableStateOf(false); private set
+    private val wheelOut = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+
+    /** Whether the pane's program scrolls itself, asked again every few
+     *  seconds while the screen is open: an agent may start, quit or leave
+     *  its full screen behind. */
+    suspend fun watchWheel(agents: AgentsModel, paneID: String) {
+        while (coroutineContext.isActive) {
+            val res = try { agents.rpc("pane.get", mapOf("pane_id" to paneID)) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            val p = res?.get("pane")
+            if (p != null) {
+                val agent = p["agent"]?.string ?: agents.snapshot.pane(paneID)?.agent
+                val above = p["scroll"]?.get("max_offset_from_bottom")?.double
+                val now = scrollsItself(agent, above)
+                if (now != wheel) wheel = now
+            }
+            delay(4000)
+        }
+    }
+
+    /** Turns of the wheel, landing in the transcript's part of the screen,
+     *  its upper third; up shows what came before. */
+    fun sendWheel(up: Boolean, turns: Int) {
+        if (turns <= 0) return
+        wheelOut.trySend(wheelReport(up, turns, (cols ?: 80) / 2, (rows ?: 24) / 3))
+    }
+
+    /** Sends the turns in the order swiped, a call at a time. */
+    suspend fun pumpWheel(agents: AgentsModel, paneID: String) {
+        for (text in wheelOut) {
+            try { agents.rpc("pane.send_text", mapOf("pane_id" to paneID, "text" to text)) } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
+        }
+    }
+
     /** Back at the bottom: the live screen again. */
     fun dropHistory() {
         history = null
@@ -945,6 +984,18 @@ class AgentScreenFeed {
     }
 
     companion object {
+        /** Agents that draw full-screen and take the wheel. A program that
+         *  doesn't ask for the mouse would get the turns as typed text, so
+         *  it takes being sure. */
+        val WHEEL_AGENTS = setOf("claude")
+
+        fun scrollsItself(agent: String?, linesAbove: Double?): Boolean =
+            agent != null && agent in WHEEL_AGENTS && linesAbove == 0.0
+
+        /** Turns of the wheel at a cell of the pane, as xterm SGR reports. */
+        fun wheelReport(up: Boolean, turns: Int, col: Int, row: Int): String =
+            "\u001B[<${if (up) 64 else 65};${max(1, col)};${max(1, row)}M".repeat(max(0, turns))
+
         const val HISTORY_LINES = 500
         const val HISTORY_MAX = 20000
         /** The lines the next read asks for after one of n, 0 at the most. */
@@ -1312,6 +1363,8 @@ fun AgentScreenView(
     }
 
     LaunchedEffect(pane.id) { feed.run(agents, pane.id) }
+    LaunchedEffect(pane.id) { feed.watchWheel(agents, pane.id) }
+    LaunchedEffect(pane.id) { feed.pumpWheel(agents, pane.id) }
     LaunchedEffect(Unit) {
         // After the switch's transition: focus asked for mid-transition is dropped.
         if (!focusInput) return@LaunchedEffect
@@ -1379,7 +1432,27 @@ fun AgentScreenView(
                             if (pinching) pinchBase = null
                         }
                     }
-                    .verticalScroll(vScroll)
+                    // A program that scrolls itself has nothing above its
+                    // screen to read back: the swipe turns its wheel instead.
+                    .pointerInput(feed.wheel, shownSize) {
+                        if (!feed.wheel) return@pointerInput
+                        // A turn per line and a half: what a notch moves
+                        // Claude Code's transcript, so the text keeps up.
+                        val step = (shownSize.toFloat() * 1.25f).sp.toPx() * 1.5f
+                        var moved = 0f
+                        var sent = 0f
+                        detectVerticalDragGestures(onDragStart = { moved = 0f; sent = 0f }) { change, dy ->
+                            change.consume()
+                            moved += dy
+                            val turns = ((moved - sent) / step).toInt()
+                            if (turns != 0) {
+                                sent += turns * step
+                                // A finger going down pulls in what came before.
+                                feed.sendWheel(up = turns > 0, turns = abs(turns))
+                            }
+                        }
+                    }
+                    .verticalScroll(vScroll, enabled = !feed.wheel || widthMode == TerminalWidthMode.Original)
                     .then(if (widthMode == TerminalWidthMode.Original) Modifier.horizontalScroll(hScroll) else Modifier),
             ) {
                 Column(

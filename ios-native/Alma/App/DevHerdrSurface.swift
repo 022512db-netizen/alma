@@ -451,6 +451,9 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     private var madeFolders: [String: [String]] = [:]
     /// Each pane's echo of what the phone typed: lines sent, then the input.
     private var typed: [String: (sent: [String], input: String)] = [:]
+    /// Wheel turns a pane got (ALMA_DEV_HERDR_FULLSCREEN=1: p1 scrolls
+    /// itself), shown on its screen as "wheel ↑n ↓m".
+    private var wheel: [String: (up: Int, down: Int)] = [:]
     private let lock = NSLock()
 
     var displayName: String { "Mac mini" }
@@ -559,7 +562,12 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             // Enter, then the input line ("❯ "), so a UI test reads it back.
             let echo = lock.withLock { () -> (sent: [String], input: String) in
                 var e = typed[paneID] ?? ([], "")
-                if method == "pane.send_text" { e.input += params?["text"]?.string ?? "" }
+                if method == "pane.send_text", let text = params?["text"]?.string, text.hasPrefix("\u{1B}[<6") {
+                    var w = wheel[paneID] ?? (0, 0)
+                    w.up += text.components(separatedBy: "\u{1B}[<64;").count - 1
+                    w.down += text.components(separatedBy: "\u{1B}[<65;").count - 1
+                    wheel[paneID] = w
+                } else if method == "pane.send_text" { e.input += params?["text"]?.string ?? "" }
                 for key in method == "pane.send_keys" ? params?["keys"]?.array ?? [] : [] {
                     switch key.string {
                     case "backspace": if !e.input.isEmpty { e.input.removeLast() }
@@ -581,7 +589,16 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                     cursor = ["row": .number(Double(row)), "col": .number(Double(2 + TerminalCells.width(of: echo.input))), "visible": true]
                 }
             }
-            json = method == "pane.read" ? ["result": ["read": ["text": .string(screen), "cursor": cursor]]] : ["result": .null]
+            if let w = lock.withLock({ wheel[paneID] }) {
+                screen += (screen.isEmpty ? "" : "\n") + "wheel ↑\(w.up) ↓\(w.down)"
+            }
+            if method == "pane.get" {
+                let fullscreen = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_FULLSCREEN"] == "1" && paneID == "p1"
+                json = ["result": ["pane": ["pane_id": .string(paneID), "agent": "claude",
+                                            "scroll": ["max_offset_from_bottom": .number(fullscreen ? 0 : 240), "offset_from_bottom": 0, "viewport_rows": 37]]]]
+            } else {
+                json = method == "pane.read" ? ["result": ["read": ["text": .string(screen), "cursor": cursor]]] : ["result": .null]
+            }
         } else {
             return HTTPResponse(status: 404, headers: [:], body: Data())
         }

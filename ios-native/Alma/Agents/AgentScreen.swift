@@ -941,6 +941,56 @@ final class AgentScreenFeed {
     /// reader is back at the live screen) and must not cover it.
     @ObservationIgnored private var historyEpoch = 0
 
+    /// The program scrolls itself: a full-screen agent (Claude Code) keeps
+    /// no lines above the screen for the phone to read back, and moves its
+    /// own transcript on the mouse wheel. A swipe goes to it as wheel turns
+    /// then, as a trackpad's would on the Mac.
+    private(set) var wheel = false
+    /// Agents that draw full-screen and take the wheel. A program that
+    /// doesn't ask for the mouse would get the turns as typed text, so it
+    /// takes being sure.
+    nonisolated static let wheelAgents: Set<String> = ["claude"]
+
+    nonisolated static func scrollsItself(agent: String?, scroll: JSONValue?) -> Bool {
+        guard let agent, wheelAgents.contains(agent), let above = scroll?["max_offset_from_bottom"]?.double else { return false }
+        return above == 0
+    }
+
+    /// Turns of the wheel at a cell of the pane, as an xterm SGR report;
+    /// up shows what came before.
+    nonisolated static func wheelReport(up: Bool, turns: Int, col: Int, row: Int) -> String {
+        String(repeating: "\u{1B}[<\(up ? 64 : 65);\(max(1, col));\(max(1, row))M", count: max(0, turns))
+    }
+
+    /// Whether the pane's program scrolls itself, asked again every few
+    /// seconds while the screen is open: an agent may start, quit or
+    /// leave its full screen behind.
+    func watchWheel(_ agents: AgentsModel, paneID: String) async {
+        while !Task.isCancelled {
+            if let res = try? await agents.rpc("pane.get", ["pane_id": .string(paneID)]) {
+                let pane = res["pane"]
+                let agent = pane?["agent"]?.string ?? agents.snapshot.pane(paneID)?.agent
+                let now = Self.scrollsItself(agent: agent, scroll: pane?["scroll"])
+                if now != wheel { wheel = now }
+            }
+            try? await Task.sleep(for: .seconds(4))
+        }
+    }
+
+    @ObservationIgnored private var wheelSends: Task<Void, Never>?
+
+    /// Sends the turns in the order swiped, a call at a time. They land in
+    /// the transcript's part of the screen, its upper third.
+    func sendWheel(_ agents: AgentsModel, paneID: String, up: Bool, turns: Int) {
+        guard turns > 0 else { return }
+        let text = Self.wheelReport(up: up, turns: turns, col: (cols ?? 80) / 2, row: (rows ?? 24) / 3)
+        let before = wheelSends
+        wheelSends = Task {
+            await before?.value
+            _ = try? await agents.rpc("pane.send_text", ["pane_id": .string(paneID), "text": .string(text)])
+        }
+    }
+
     static let historyFirst = 500
     static let historyMax = 20000
     /// The lines the next read asks for after one of n, 0 at the most.
@@ -1213,6 +1263,11 @@ struct AgentScreenView: View {
             // screen brings it up or puts it away, as in a terminal app.
             .scrollDismissesKeyboard(.never)
             .onTapGesture { keyboardUp.toggle() }
+            // A program that scrolls itself has nothing above its screen to
+            // read back: the swipe turns its wheel instead. Sideways still
+            // pans a screen kept at the pane's width.
+            .scrollDisabled(feed.wheel && widthMode != .original)
+            .simultaneousGesture(wheelDrag, including: feed.wheel ? .all : .subviews)
             .onChange(of: feed.lineCount) { _, _ in
                 if feed.history == nil { proxy.scrollTo("end", anchor: .bottomLeading) }
             }
@@ -1239,6 +1294,25 @@ struct AgentScreenView: View {
                     .onEnded { _ in pinchBase = nil }
             )
         }
+    }
+
+    /// How far the finger has gone in turns already sent.
+    @State private var wheelSent: CGFloat = 0
+
+    private var wheelDrag: some Gesture {
+        DragGesture(minimumDistance: 10)
+            .onChanged { v in
+                guard abs(v.translation.height) >= abs(v.translation.width) || wheelSent != 0 else { return }
+                // A turn per line and a half: what a notch moves Claude
+                // Code's transcript, so the text keeps up with the finger.
+                let step = TerminalFont.current.uiFont(size: shownSize).lineHeight * 1.5
+                let turns = Int((v.translation.height - wheelSent) / step)
+                guard turns != 0 else { return }
+                wheelSent += CGFloat(turns) * step
+                // A finger going down pulls in what came before.
+                feed.sendWheel(agents, paneID: pane.id, up: turns > 0, turns: abs(turns))
+            }
+            .onEnded { _ in wheelSent = 0 }
     }
 
     var body: some View {
@@ -1356,6 +1430,7 @@ struct AgentScreenView: View {
             hardwareKeyboard = GCKeyboard.coalesced != nil
         }
         .task(id: pane.id) { await feed.run(agents, paneID: pane.id) }
+        .task(id: pane.id) { await feed.watchWheel(agents, paneID: pane.id) }
         .task {
             // After the switch's transition: focus asked for mid-transition
             // is dropped.
