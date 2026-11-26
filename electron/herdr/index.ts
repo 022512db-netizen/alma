@@ -38,7 +38,7 @@ import { HerdrPins } from './pins';
 import { HerdrArchive, pickArchivable, resumableAgentOf, type ArchivedChat, type ArchivePane, type ArchiveSettings } from './archive';
 import { HerdrPRs } from './prs';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
-import { HerdrSleep, pickSleepable, wakeTarget } from './sleep';
+import { backgroundWork, HerdrSleep, parsePs, pickSleepable, sideFolderMtime, wakeTarget } from './sleep';
 import { alertText, type AlertSnapshot } from './alert-text';
 import { latestTurn, PaneTurnTitles, TurnTitles, type TurnSummarizer } from './turn-title';
 import { permissionPrompt } from './prompt';
@@ -1214,7 +1214,9 @@ class HerdrService {
         const found = this.transcriptFor(p.pane_id);
         if ('error' in found) return null;
         try {
-            return Math.max(this.lastUsed.get(p.pane_id) ?? 0, fs.statSync(found.transcript.path).mtimeMs);
+            const file = found.transcript.path;
+            // A subagent may still write beside the session after the main turn ended.
+            return Math.max(this.lastUsed.get(p.pane_id) ?? 0, fs.statSync(file).mtimeMs, sideFolderMtime(file));
         } catch {
             return null;
         }
@@ -1363,6 +1365,7 @@ class HerdrService {
                     await this.sleepPane(c.pane.pane_id);
                     n++;
                 } catch (err) {
+                    if (err instanceof HerdrRpcError && err.code === 'busy') continue;
                     console.warn(`[herdr] sleep ${c.pane.pane_id}:`, err instanceof Error ? err.message : err);
                 }
             }
@@ -1373,6 +1376,27 @@ class HerdrService {
         }
     }
 
+    /**
+     * What the pane's agent left running in the background (sleep.ts
+     * backgroundWork): a shell, a server, a subagent. Quitting it would
+     * end them, so the chat stays awake. Where the processes can't be
+     * listed (Windows) nothing is known to run.
+     */
+    private async backgroundOf(paneId: string): Promise<{ pid: number; command: string }[]> {
+        if (process.platform === 'win32') return [];
+        const info = (await this.callDirect('pane.process_info', { pane_id: paneId }, 3_000).catch(() => null)) as {
+            process_info?: { foreground_processes?: { pid?: unknown }[] };
+        } | null;
+        const fg = (info?.process_info?.foreground_processes ?? []).map(p => Number(p.pid)).filter(pid => Number.isInteger(pid) && pid > 0);
+        if (!fg.length) return [];
+        const out = await new Promise<string>(resolve =>
+            execFile('ps', ['-axo', 'pid=,ppid=,etime=,command='], { maxBuffer: 16 * 1024 * 1024, timeout: 5_000 }, (err, stdout) =>
+                resolve(err ? '' : stdout)
+            )
+        );
+        return backgroundWork(parsePs(out), fg);
+    }
+
     /** Quits a chat's agent and keeps its tab; the first input wakes it (wakePane). */
     async sleepPane(paneId: string): Promise<void> {
         if (this.sleep.has(paneId) || this.waking.has(paneId)) return;
@@ -1380,6 +1404,8 @@ class HerdrService {
         const shown = this.paneSession(paneId) as (PaneSession & ArchivePane & { terminal_title_stripped?: string | null }) | null;
         if (!shown) throw new HerdrRpcError('not_found', `no herdr chat ${paneId}`);
         if (shown.agent_status === 'working' || shown.agent_status === 'blocked') throw new HerdrRpcError('busy', 'the chat is in use');
+        const left = await this.backgroundOf(paneId);
+        if (left.length) throw new HerdrRpcError('busy', `the agent still runs ${left.map(p => p.command.slice(0, 60)).join('; ')}`);
         const deps = this.directDeps();
         const op = (async () => {
             await sleepAgent(deps, paneId, launch =>

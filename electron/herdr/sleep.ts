@@ -208,3 +208,117 @@ export function wakeTarget(method: string, params: unknown): string | null {
     if (typeof p.target === 'string') return p.target;
     return null;
 }
+
+/**
+ * The newest write in the folder an agent keeps beside its session file
+ * (`<session>.jsonl` → `<session>/`): Claude Code's and omp's subagents
+ * write their own transcripts there, and one can go on in the background
+ * after the main turn ended. 0 when there is none.
+ */
+export function sideFolderMtime(transcript: string, depth = 2): number {
+    const dir = transcript.replace(/\.jsonl$/, '');
+    if (dir === transcript) return 0;
+    let newest = 0;
+    const walk = (d: string, left: number) => {
+        let entries: fs.Dirent[];
+        try {
+            entries = fs.readdirSync(d, { withFileTypes: true });
+        } catch {
+            return;
+        }
+        for (const e of entries) {
+            const p = path.join(d, e.name);
+            if (e.isDirectory()) {
+                if (left > 0) walk(p, left - 1);
+                continue;
+            }
+            try {
+                newest = Math.max(newest, fs.statSync(p).mtimeMs);
+            } catch {
+                /* gone */
+            }
+        }
+    };
+    walk(dir, depth);
+    return newest;
+}
+
+export interface Proc {
+    pid: number;
+    ppid: number;
+    /** Seconds since it started. */
+    age: number;
+    command: string;
+}
+
+/** `[[dd-]hh:]mm:ss` (ps etime) in seconds. */
+function etimeSeconds(s: string): number {
+    const [days, rest] = s.includes('-') ? s.split('-') : ['0', s];
+    const parts = rest.split(':').map(Number);
+    while (parts.length < 3) parts.unshift(0);
+    const [h, m, sec] = parts;
+    return Number(days) * 86_400 + h * 3_600 + m * 60 + sec;
+}
+
+/** `ps -axo pid=,ppid=,etime=,command=` output. */
+export function parsePs(out: string): Proc[] {
+    const procs: Proc[] = [];
+    for (const line of out.split('\n')) {
+        const m = /^\s*(\d+)\s+(\d+)\s+([\d:-]+)\s+(.*)$/.exec(line);
+        if (!m) continue;
+        const age = etimeSeconds(m[3]);
+        if (!Number.isFinite(age)) continue;
+        procs.push({ pid: Number(m[1]), ppid: Number(m[2]), age, command: m[4] });
+    }
+    return procs;
+}
+
+/** Helpers an agent keeps for its whole run, which say nothing about work, nor does what they start. */
+const HELPER = /\bmcp\b|mcp[-_]server|[-_]mcp\b|language[-_]server|\blsp\b|caffeinate|statusline/i;
+/**
+ * Workers an agent starts as it needs them and keeps (omp's eval kernels,
+ * its shell, its daemon): not work themselves, but what runs under them is.
+ */
+const WORKER = /__omp_worker_(?!subagent)|ipykernel/;
+/** Always work: omp's own subagents. */
+const SUBAGENT = /__omp_worker_subagent/;
+
+/**
+ * What an agent left running after its turn: processes under it that it
+ * started later than its first half minute (helpers start with it) and
+ * that are not known helpers — a background shell, a dev server, a
+ * subagent of its own (`claude -p`, `codex exec`), a monitor. Quitting the
+ * agent would take them down with it, so such a chat stays awake.
+ */
+export function backgroundWork(procs: Proc[], foreground: number[], graceS = 30): Proc[] {
+    const byPid = new Map(procs.map(p => [p.pid, p]));
+    // The agent: the oldest of the pane's foreground processes; any other
+    // foreground one is work it runs right now.
+    const roots = foreground.map(pid => byPid.get(pid)).filter((p): p is Proc => !!p);
+    if (!roots.length) return [];
+    const agent = roots.reduce((a, b) => (b.age > a.age ? b : a));
+    const children = new Map<number, Proc[]>();
+    for (const p of procs) {
+        const list = children.get(p.ppid);
+        if (list) list.push(p);
+        else children.set(p.ppid, [p]);
+    }
+    const out: Proc[] = [];
+    const seen = new Set<number>([agent.pid]);
+    const visit = (pid: number, underHelper: boolean) => {
+        for (const c of children.get(pid) ?? []) {
+            if (seen.has(c.pid)) continue;
+            seen.add(c.pid);
+            if (SUBAGENT.test(c.command)) {
+                out.push(c);
+                visit(c.pid, true);
+                continue;
+            }
+            const helper = underHelper || HELPER.test(c.command) || c.age > agent.age - graceS;
+            if (!helper && !WORKER.test(c.command)) out.push(c);
+            visit(c.pid, helper);
+        }
+    };
+    visit(agent.pid, false);
+    return out;
+}
