@@ -5,7 +5,8 @@
 # and in every still frame after each close (the cut lasted about a second,
 # too short for XCUITest's own screenshots).
 #
-#   cd ios-native && xcodegen generate && scripts/capsule-rim-check.sh
+#   cd ios-native && scripts/capsule-rim-check.sh   (runs xcodegen when the
+#   project is missing)
 #
 # DEVELOPER_DIR, SIM (default "iPhone 17 Pro") and OUT (default
 # ./build/capsule-rim) may be set. Exit status 0 when both tests and the
@@ -30,6 +31,8 @@ xcrun simctl boot "$udid" 2>/dev/null; xcrun simctl bootstatus "$udid" -b >/dev/
 echo "simulator $SIM $udid"
 
 swiftc -O scripts/capsule-rim-video.swift -o "$OUT/judge" || exit 2
+# A copy of the tree may carry an empty Alma.xcodeproj: generate it then.
+[ -f Alma.xcodeproj/project.pbxproj ] || xcodegen generate >/dev/null || { echo "xcodegen generate failed"; exit 2; }
 
 dest="platform=iOS Simulator,id=$udid"
 common=(-project Alma.xcodeproj -scheme AlmaUITests -destination "$dest" -derivedDataPath "$OUT/dd" -skipPackagePluginValidation)
