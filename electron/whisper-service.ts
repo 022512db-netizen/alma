@@ -30,7 +30,7 @@ let initWhisper: InitWhisperFn | null = null;
  * on the main thread froze every window for as long as the load took.
  */
 function spawnWhisperWorker(): Worker {
-    // Emitted next to the bundled main entry (electron.vite.config.ts); the main bundle is ESM.
+    // Built beside the server bundle (scripts/server-workers.ts); the bundle is ESM.
     return new Worker(path.join(path.dirname(fileURLToPath(import.meta.url)), 'whisper.worker.js'));
 }
 

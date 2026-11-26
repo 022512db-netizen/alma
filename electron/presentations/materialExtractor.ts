@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import JSZip from 'jszip';
+import { loadPdfjs } from './pdfjs';
 
 export interface ExtractedPresentationImage {
     relationshipId: string;
@@ -201,7 +202,7 @@ async function extractArchiveImages(input: {
 }
 
 async function extractPdfUnits(source: Buffer): Promise<ExtractedPresentationSlide[]> {
-    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const { getDocument } = await loadPdfjs();
     const document = await getDocument({ data: new Uint8Array(source), isEvalSupported: false, useWorkerFetch: false }).promise;
     const slides: ExtractedPresentationSlide[] = [];
     try {

@@ -16,6 +16,7 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { asciiBundle } from '../electron/headless/ascii-bundle';
+import { SERVER_WORKERS } from './server-workers';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -137,37 +138,37 @@ if (result.errors.length > 0) {
 const outfile = path.join(root, 'bin/server.mjs');
 await fs.writeFile(outfile, asciiBundle(await fs.readFile(outfile, 'utf8'), outfile));
 
-// The off-thread message scans (server.ts scanMessagesOffThread) load this
-// next to the bundle; without it they fall back to the main thread.
-const worker = await esbuild.build({
-    entryPoints: [path.join(root, 'electron/workers/messageScan.worker.ts')],
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: 'node18',
-    outfile: path.join(root, 'bin/messageScan.worker.js'),
-    external: ['better-sqlite3'],
-});
-if (worker.errors.length > 0) {
-    console.error('Worker build failed');
-    process.exit(1);
+// Every worker the server starts from beside the bundle (scripts/server-workers.ts).
+// A missing one fails only when the server reaches it, with "Cannot find
+// module …/<name>.worker.js": presentations, local Whisper, or a quiet fallback
+// to the main thread for the message scans, local embeddings and JPEG frames.
+for (const worker of SERVER_WORKERS) {
+    const built = await esbuild.build({
+        entryPoints: [path.join(root, 'electron/workers', path.basename(worker.outfile, '.js') + '.ts')],
+        bundle: true,
+        platform: 'node',
+        format: 'esm',
+        target: 'node18',
+        outfile: path.join(root, worker.outfile),
+        // CJS deps bundled into ESM (pptxgenjs, jszip, xlsx, …) call require().
+        banner: {
+            js: [
+                'import { createRequire as __worker_createRequire } from "module";',
+                'import { fileURLToPath as __worker_fileURLToPath } from "url";',
+                'import { dirname as __worker_dirname } from "path";',
+                'const require = __worker_createRequire(import.meta.url);',
+                'var __filename = __worker_fileURLToPath(import.meta.url);',
+                'var __dirname = __worker_dirname(__filename);',
+            ].join('\n'),
+        },
+        external: worker.external,
+        minify: true,
+        logLevel: 'warning',
+    });
+    if (built.errors.length > 0) {
+        console.error(`${worker.outfile} build failed`);
+        process.exit(1);
+    }
 }
 
-// Local embedding models load and run here (local-embedding-service.ts);
-// without it they fell back to the server's main thread, where a model load
-// blocked every request and fp32 weights sat beside everything else.
-const embedWorker = await esbuild.build({
-    entryPoints: [path.join(root, 'electron/workers/embedding.worker.ts')],
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: 'node18',
-    outfile: path.join(root, 'bin/embedding.worker.js'),
-    external: ['@huggingface/transformers', 'onnxruntime-node', 'onnxruntime-common', 'sharp'],
-});
-if (embedWorker.errors.length > 0) {
-    console.error('Embedding worker build failed');
-    process.exit(1);
-}
-
-console.log('✅ Server bundled → bin/server.mjs, bin/messageScan.worker.js, bin/embedding.worker.js');
+console.log(`✅ Server bundled → bin/server.mjs, ${SERVER_WORKERS.map(w => w.outfile).join(', ')}`);

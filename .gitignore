@@ -64,7 +64,6 @@ __pycache__/
 # Build artifacts
 bin/tui.mjs
 bin/server.mjs
-bin/messageScan.worker.js
-bin/embedding.worker.js
+bin/*.worker.js
 bin/alma-computer-use-mcp.mjs
 .verify-shots/

@@ -184,10 +184,24 @@ func selfTestHandoffPage(exe string) (string, error) {
 
 var handoffAssetRe = regexp.MustCompile(`(?:src|href)="(\.?/?assets/[^"]+)"`)
 
+// selfTestWorkerBundles are the worker bundles the server starts from
+// beside lib/server.mjs (scripts/server-workers.ts; almapack's
+// stage_workers_test.go checks the two lists agree).
+var selfTestWorkerBundles = []string{
+	"messageScan.worker.js",
+	"embedding.worker.js",
+	"whisper.worker.js",
+	"jpegEncoder.worker.js",
+	"presentationCompiler.worker.js",
+	"presentationRenderer.worker.js",
+	"presentationMaterialExtractor.worker.js",
+}
+
 // selfTestServerWorkers: the worker bundles the server starts from beside
 // lib/server.mjs are there and parse as ESM under the bundled Node.
 // Without embedding.worker.js (0.4.956–0.4.1190) local embedding models
-// loaded on the server's main thread.
+// loaded on the server's main thread; without the presentation workers the
+// presentation tools and previews failed.
 func selfTestServerWorkers(ctx context.Context, bundle string) ([]string, error) {
 	node := filepath.Join(bundle, "runtime", "node")
 	if runtime.GOOS == "windows" {
@@ -195,7 +209,7 @@ func selfTestServerWorkers(ctx context.Context, bundle string) ([]string, error)
 	}
 	node = sidecar.Z1BundleNode(bundle, node)
 	var found []string
-	for _, name := range []string{"messageScan.worker.js", "embedding.worker.js"} {
+	for _, name := range selfTestWorkerBundles {
 		path := filepath.Join(bundle, "lib", name)
 		if _, err := os.Stat(path); err != nil {
 			return found, fmt.Errorf("the server's %s is not in the app: %w", name, err)

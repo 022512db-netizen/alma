@@ -10,7 +10,7 @@
  *     bin/alma-server      launcher (symlink it into PATH)
  *     go/alma-server       the Go server, in front of Node (server-go)
  *     runtime/node         Node.js
- *     lib/                 server.mjs, tui.mjs, node_modules/
+ *     lib/                 server.mjs, tui.mjs, *.worker.js, node_modules/
  *     resources/           laid out like Electron's Resources dir
  *     resources/web/       browser UI
  *
@@ -27,6 +27,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SERVER_WORKERS } from './server-workers';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -103,8 +104,7 @@ function copy(from: string, to: string) {
 
 const serverBundle = requireFile('bin/server.mjs', 'pnpm build:server');
 const tuiBundle = requireFile('bin/tui.mjs', 'pnpm build:tui');
-const scanWorker = requireFile('bin/messageScan.worker.js', 'pnpm build:server');
-const embedWorker = requireFile('bin/embedding.worker.js', 'pnpm build:server');
+const workers = SERVER_WORKERS.map(worker => requireFile(worker.outfile, 'pnpm build:server'));
 const webDist = requireFile('web/dist/index.html', 'pnpm build:web');
 const vendorTools = ['bun', 'uv', 'rtk', 'lark-cli'].map(tool => ({
     tool,
@@ -124,8 +124,7 @@ fs.chmodSync(path.join(stage, 'runtime', 'node'), 0o755);
 const lib = path.join(stage, 'lib');
 copy(serverBundle, path.join(lib, 'server.mjs'));
 copy(tuiBundle, path.join(lib, 'tui.mjs'));
-copy(scanWorker, path.join(lib, 'messageScan.worker.js'));
-copy(embedWorker, path.join(lib, 'embedding.worker.js'));
+for (const worker of workers) copy(worker, path.join(lib, path.basename(worker)));
 const dependencies = Object.fromEntries(RUNTIME_PACKAGES.map(pkg => [pkg, installedVersion(pkg)]));
 fs.writeFileSync(path.join(lib, 'package.json'), JSON.stringify({ name: 'alma-server-runtime', version, private: true, dependencies }, null, 2) + '\n');
 const npmCli = path.join(path.dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
@@ -168,6 +167,10 @@ execFileSync(
     { cwd: lib, stdio: 'inherit' }
 );
 execFileSync(path.join(stage, 'runtime', 'node'), ['-e', TRANSFORMERS_CHECK], { cwd: lib, stdio: 'inherit' });
+// The worker bundles beside server.mjs parse as ESM under that runtime.
+for (const worker of workers) {
+    execFileSync(path.join(stage, 'runtime', 'node'), ['--check', path.join(lib, path.basename(worker))], { cwd: lib, stdio: 'inherit' });
+}
 
 // Resources, laid out like the desktop app's Resources dir.
 const resources = path.join(stage, 'resources');

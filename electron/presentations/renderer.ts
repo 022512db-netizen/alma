@@ -12,7 +12,8 @@ import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import type { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { loadPdfjs } from './pdfjs';
 
 const DEFAULT_RENDER_TIMEOUT_MS = 120_000;
 const RESIDENT_RENDERER_STARTUP_MS = 1_000;
@@ -234,7 +235,8 @@ async function renderPdfToPng(input: {
     signal?: AbortSignal;
 }): Promise<string[]> {
     const startedAt = input.startedAt ?? Date.now();
-    const pdf = await getDocument({ data: input.pdfData, useSystemFonts: true }).promise;
+    const pdfjs = await loadPdfjs();
+    const pdf = await pdfjs.getDocument({ data: input.pdfData, useSystemFonts: true }).promise;
     const outputs: string[] = [];
     try {
         if (pdf.numPages !== input.slideIds.length) {

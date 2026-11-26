@@ -77,8 +77,8 @@ Alma.app/Contents/Resources/        (Windows/Linux: next to the executable)
     lib/server.mjs                  the repo's bin/server.mjs (pnpm build:server)
     lib/tui.mjs                     when the repo has it
     lib/*.worker.js                 the worker bundles build-server.ts writes beside server.mjs
-                                    (messageScan, embedding); packaging fails without them and
-                                    --self-test checks them
+                                    (scripts/server-workers.ts); packaging fails without them
+                                    and --self-test checks them
     lib/node_modules/               RUNTIME_PACKAGES + @fugood/whisper.node
     resources/                      bundled-skills, cli/alma, tts, chrome-extension,
                                     AppIcons, web, bun/ uv/ rtk/ lark-cli/ (fetched, -vendor)
@@ -441,7 +441,7 @@ them to the app:
 - creates a sandbox: a temporary dir, or `ALMA_SELFTEST_DATA_DIR`, with its own HOME, USERPROFILE, XDG and APPDATA dirs and its own data dir;
 - picks a free port and never attaches to an existing server;
 - starts the server and checks `GET /api/health`;
-- checks that the server's worker bundles (`lib/messageScan.worker.js`, `lib/embedding.worker.js`) are there and parse under the bundled Node;
+- checks that the server's worker bundles (`lib/*.worker.js`, as `scripts/server-workers.ts` lists them) are there and parse under the bundled Node;
 - loads `@fugood/whisper.node` from the bundle as the speech helper would;
 - prints a JSON report, also written to `ALMA_SELFTEST_REPORT`, which is how Windows gets it since `Alma.exe` is a GUI app;
 - exits 0 when everything passed.

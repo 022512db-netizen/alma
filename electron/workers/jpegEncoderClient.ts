@@ -23,10 +23,8 @@ let nextId = 1;
 const pending = new Map<number, Pending>();
 
 function workerPath(): string {
-    // The worker is emitted alongside the bundled main entry (see
-    // electron.vite.config.ts main.rollupOptions.input). The main bundle is ESM,
-    // so resolve relative to import.meta.url (→ out/main) rather than __dirname,
-    // which is undefined in ESM. Mirrors computerUseManager's path resolution.
+    // Built beside the server bundle (scripts/server-workers.ts). The bundle is
+    // ESM, so resolve relative to import.meta.url rather than __dirname.
     const dir = path.dirname(fileURLToPath(import.meta.url));
     return path.join(dir, 'jpegEncoder.worker.js');
 }

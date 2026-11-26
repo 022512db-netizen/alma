@@ -167,14 +167,22 @@ func (p *packer) runtimePackages() []string {
 }
 
 // defaultServerWorkers are the worker bundles scripts/build-server.ts
-// writes into bin/ beside server.mjs; serverWorkers reads that script when
-// present so the two stay one list.
-var defaultServerWorkers = []string{"messageScan.worker.js", "embedding.worker.js"}
+// writes into bin/ beside server.mjs; serverWorkers reads their list,
+// scripts/server-workers.ts, when present so the two stay one list.
+var defaultServerWorkers = []string{
+	"messageScan.worker.js",
+	"embedding.worker.js",
+	"whisper.worker.js",
+	"jpegEncoder.worker.js",
+	"presentationCompiler.worker.js",
+	"presentationRenderer.worker.js",
+	"presentationMaterialExtractor.worker.js",
+}
 
 var serverWorkerOutfile = regexp.MustCompile(`'bin/([A-Za-z0-9_.-]+\.worker\.js)'`)
 
 func (p *packer) serverWorkers() []string {
-	b, err := os.ReadFile(filepath.Join(p.repo, "scripts", "build-server.ts"))
+	b, err := os.ReadFile(filepath.Join(p.repo, "scripts", "server-workers.ts"))
 	if err != nil {
 		return defaultServerWorkers
 	}
@@ -208,7 +216,8 @@ func (p *packer) serverBuilt(mjs string) bool {
 // beside server.mjs. One left out sends its work to the server's main
 // thread, as every native build from 0.4.956 to 0.4.1190 did with local
 // embeddings ("[LocalEmbedding] Worker unavailable (Cannot find module
-// …/lib/embedding.worker.js)") and the message scans.
+// …/lib/embedding.worker.js)") and the message scans, or fails the feature
+// outright, as the presentation tools and local Whisper did.
 func (p *packer) stageServerWorkers(lib string) error {
 	for _, name := range p.serverWorkers() {
 		src := filepath.Join(filepath.Dir(p.x4ServerMJS()), name)
