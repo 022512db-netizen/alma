@@ -33,6 +33,20 @@ final class AgentAttentionTests: XCTestCase {
         XCTAssertEqual(split.settled.map(\.id), ["t3", "t4"])
     }
 
+    /// The Mac corrects an omp pane herdr calls idle; the tab's roll-up keeps herdr's word.
+    func testATabsStatusIsItsAgentPanes() {
+        let snap = HerdrSnapshot(.object([
+            "workspaces": .array([.object(["workspace_id": "w1", "label": "alma"])]),
+            "tabs": .array([.object(["tab_id": "t1", "workspace_id": "w1", "agent_status": "idle"]),
+                            .object(["tab_id": "t2", "workspace_id": "w1", "agent_status": "done"])]),
+            "panes": .array([.object(["pane_id": "p1", "workspace_id": "w1", "tab_id": "t1", "agent": "omp", "agent_status": "working"]),
+                             .object(["pane_id": "p2", "workspace_id": "w1", "tab_id": "t2"])]),
+        ]))
+        XCTAssertEqual(snap.status(of: snap.tabs[0]), .working)
+        XCTAssertEqual(snap.status(of: snap.tabs[1]), .done, "no agent pane: the tab's own word")
+        XCTAssertEqual(snap.tabs(in: snap.workspaces[0], sortedBy: .status).map(\.id), ["t2", "t1"])
+    }
+
     func testTheOpenTabStaysWhereItWasOpened() {
         let snap = Self.snapshot([("t2", "w1", "codex", "done"), ("t3", "w1", "claude", "working")])
         let split = AgentAttention.split(snap, workspaces: snap.workspaces, sort: .herdr, urgent: [], pin: (tab: "t2", working: true))

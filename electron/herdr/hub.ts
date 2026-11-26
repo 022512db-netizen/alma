@@ -32,6 +32,7 @@ interface SnapPane {
     workspace_id: string;
     agent?: string | null;
     agent_status?: string | null;
+    agent_session?: unknown;
     terminal_title_stripped?: string | null;
 }
 
@@ -90,6 +91,45 @@ const DEBOUNCE_MS = 80;
  * on it. Their workspaces are shown side by side; either one answering is
  * online.
  */
+/** Statuses by how much they need the person, most first. */
+const PRESSING = ['blocked', 'working', 'done', 'idle'];
+
+/**
+ * The snapshot with the decorated panes, and the rest made to agree with
+ * them: a tab's agent_status is herdr's roll-up of its panes, and the
+ * `agents` list repeats each agent pane's status and session. Where Alma
+ * corrected a pane (a turn its transcript shows still running, the session
+ * its agent really holds), those still had herdr's word, and a client that
+ * reads the tab's status (a phone's list of chats) showed the old one.
+ */
+export function rollUp(raw: Record<string, unknown>, panes: SnapPane[]): Record<string, unknown> {
+    const before = new Map((raw.panes as SnapPane[]).map(p => [p.pane_id, p]));
+    const changed = panes.filter(p => {
+        const was = before.get(p.pane_id);
+        return was !== p && !!was && (was.agent_status !== p.agent_status || JSON.stringify(was.agent_session) !== JSON.stringify(p.agent_session));
+    });
+    if (!changed.length) return { ...raw, panes };
+    const out: Record<string, unknown> = { ...raw, panes };
+    const tabsChanged = new Set(changed.filter(p => before.get(p.pane_id)!.agent_status !== p.agent_status).map(p => p.tab_id));
+    if (tabsChanged.size && Array.isArray(raw.tabs)) {
+        out.tabs = (raw.tabs as { tab_id?: string; agent_status?: string }[]).map(t => {
+            if (!t.tab_id || !tabsChanged.has(t.tab_id)) return t;
+            const statuses = panes.filter(p => p.tab_id === t.tab_id && p.agent).map(p => p.agent_status ?? '');
+            const top = PRESSING.find(s => statuses.includes(s));
+            return top && top !== t.agent_status ? { ...t, agent_status: top } : t;
+        });
+    }
+    if (Array.isArray(raw.agents)) {
+        const byPane = new Map(changed.map(p => [p.pane_id, p]));
+        out.agents = (raw.agents as { pane_id?: string }[]).map(a => {
+            const p = a.pane_id ? byPane.get(a.pane_id) : undefined;
+            if (!p) return a;
+            return { ...a, agent_status: p.agent_status, ...(p.agent_session ? { agent_session: p.agent_session } : {}) };
+        });
+    }
+    return out;
+}
+
 export class HerdrHub {
     private snapshotJson: string | null = null;
     private snapshot: unknown = null;
@@ -289,7 +329,7 @@ export class HerdrHub {
         });
         for (const id of this.exited.keys()) if (!ids.has(id)) this.exited.delete(id);
         this.agents = agents;
-        return { ...raw, panes };
+        return rollUp(raw, panes);
     }
 
     private setOnline(on: boolean, reason?: string): void {

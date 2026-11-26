@@ -1381,7 +1381,10 @@ private struct TabRow: View {
     var snippet: String?
     var query: String?
 
-    private var status: AgentStatus { read && tab.agentStatus == .done ? .idle : tab.agentStatus }
+    private var status: AgentStatus {
+        let s = snapshot.status(of: tab)
+        return read && s == .done ? .idle : s
+    }
     private var title: String { snapshot.title(of: tab) }
 
     var body: some View {

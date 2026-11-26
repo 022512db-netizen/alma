@@ -240,6 +240,12 @@ struct HerdrSnapshot: Equatable, Sendable {
     /// behind a tab that was moved, so it isn't used for sorting.
     func tabs(in workspace: HerdrWorkspace) -> [HerdrTab] { tabs.filter { $0.workspaceID == workspace.id } }
     func panes(in tab: HerdrTab) -> [HerdrPane] { panes.filter { $0.tabID == tab.id } }
+    /// A tab's status read from its agents' panes, as the desktop does:
+    /// the Mac corrects a pane (a turn its transcript shows still running)
+    /// where an older Mac leaves the tab's roll-up at herdr's word.
+    func status(of tab: HerdrTab) -> AgentStatus {
+        panes(in: tab).filter { $0.agent != nil }.map(\.agentStatus).min() ?? tab.agentStatus
+    }
     func pane(_ id: String) -> HerdrPane? { panes.first { $0.id == id } }
     func tab(_ id: String) -> HerdrTab? { tabs.first { $0.id == id } }
     func workspace(_ id: String) -> HerdrWorkspace? { workspaces.first { $0.id == id } }
@@ -815,7 +821,7 @@ extension HerdrSnapshot {
         let tabs = tabs(in: workspace)
         switch sort {
         case .herdr: return tabs
-        case .status: return tabs.stableSorted { $0.agentStatus < $1.agentStatus }
+        case .status: return tabs.stableSorted { status(of: $0) < status(of: $1) }
         case .name: return tabs.stableSorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
         }
     }

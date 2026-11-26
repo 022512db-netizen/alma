@@ -2,7 +2,7 @@ import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HerdrClient } from './client';
-import { HerdrHub, type HerdrHubMessage } from './hub';
+import { HerdrHub, type HerdrHubMessage, rollUp } from './hub';
 
 function fakeClient(snapshots: Record<string, unknown>[]): HerdrClient {
     let i = 0;
@@ -213,5 +213,47 @@ describe('HerdrHub', () => {
         hub.stop();
         expect(hub.whyOffline()).toBe('No herdr socket at ~/.config/herdr-missing/herdr.sock');
         expect(core.snapshot).not.toHaveBeenCalled();
+    });
+});
+
+describe('rollUp', () => {
+    const pane = (id: string, tab: string, status: string, session = 'a') => ({
+        pane_id: id,
+        tab_id: tab,
+        workspace_id: 'w',
+        agent: 'omp',
+        agent_status: status,
+        agent_session: { kind: 'id', value: session },
+    });
+    const raw = {
+        tabs: [
+            { tab_id: 't1', agent_status: 'idle' },
+            { tab_id: 't2', agent_status: 'done' },
+        ],
+        panes: [pane('p1', 't1', 'idle', 'nested'), pane('p2', 't2', 'done')],
+        agents: [
+            { pane_id: 'p1', agent_status: 'idle', agent_session: { kind: 'id', value: 'nested' } },
+            { pane_id: 'p2', agent_status: 'done' },
+        ],
+    };
+
+    it('a tab and its agent entry follow a pane Alma corrected', () => {
+        const panes = [pane('p1', 't1', 'working', 'real'), raw.panes[1]];
+        const out = rollUp(raw, panes) as typeof raw;
+        expect(out.tabs).toEqual([{ tab_id: 't1', agent_status: 'working' }, raw.tabs[1]]);
+        expect(out.agents[0]).toEqual({ pane_id: 'p1', agent_status: 'working', agent_session: { kind: 'id', value: 'real' } });
+        expect(out.agents[1]).toBe(raw.agents[1]);
+    });
+
+    it("the tab takes its most pressing pane's status", () => {
+        const two = { ...raw, panes: [pane('p1', 't1', 'idle'), pane('p3', 't1', 'blocked')] };
+        const out = rollUp(two, [pane('p1', 't1', 'working'), two.panes[1]]) as typeof raw;
+        expect(out.tabs[0].agent_status).toBe('blocked');
+    });
+
+    it('leaves the rest as herdr gave it when nothing was corrected', () => {
+        const out = rollUp(raw, raw.panes) as typeof raw;
+        expect(out.tabs).toBe(raw.tabs);
+        expect(out.agents).toBe(raw.agents);
     });
 });
