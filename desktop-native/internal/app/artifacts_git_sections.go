@@ -162,7 +162,7 @@ func (a *App) artGChanges(c *ui.Context, p *theme.Palette, s *artState) {
 	}
 	ui.Column(c.Key("art-git-changes")).FillWidth().Gap(9.75).MinWidth(0).Children(func() {
 		if len(g.Conflicted) > 0 {
-			a.artGSection(c.Key("conflicts"), p, s, i18n.T("artifactsUi.conflicts", "Conflicts"), len(g.Conflicted), &st.conflictClosed, nil, false, func() {
+			a.artGSection(c.Key("conflicts"), p, s, i18n.T("artifactsUi.conflicts", "Conflicts"), len(g.Conflicted), &st.conflictClosed, nil, "", func() {
 				for _, f := range g.Conflicted {
 					ui.Row(c.Key(f.Path)).FillWidth().Padding(3.25, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).
 						Background(artGOrange500.Alpha(0.1)).Children(func() {
@@ -173,46 +173,50 @@ func (a *App) artGChanges(c *ui.Context, p *theme.Palette, s *artState) {
 			})
 		}
 		if len(g.Staged) > 0 {
-			on := true
-			a.artGSection(c.Key("staged"), p, s, i18n.T("artifactsUi.stagedChanges", "Staged Changes"), len(g.Staged), &st.stagedClosed, &on, st.sectionBusy["unstage"], func() {
+			a.artGSection(c.Key("staged"), p, s, i18n.T("artifactsUi.stagedChanges", "Staged Changes"), len(g.Staged), &st.stagedClosed, g.Staged, "staged", func() {
 				for _, f := range g.Staged {
 					a.artGFileItem(c.Key("s:"+f.Path), p, s, f)
 				}
 			})
-			if !on {
-				a.artGAll(s, "unstage")
-			}
 		}
 		if len(g.Unstaged) > 0 {
-			on := false
-			a.artGSection(c.Key("unstaged"), p, s, i18n.T("artifactsUi.changes", "Changes"), len(g.Unstaged), &st.changesClosed, &on, st.sectionBusy["stage"], func() {
+			a.artGSection(c.Key("unstaged"), p, s, i18n.T("artifactsUi.changes", "Changes"), len(g.Unstaged), &st.changesClosed, g.Unstaged, "unstaged", func() {
 				for _, f := range g.Unstaged {
 					a.artGFileItem(c.Key("u:"+f.Path), p, s, f)
 				}
 			})
-			if on {
-				a.artGAll(s, "stage")
-			}
 		}
 	})
 }
 
-// artGAll stages or unstages every file.
-func (a *App) artGAll(s *artState, op string) {
+// artGSelectAll is a section's select-all checkbox clicked: with every
+// file checked it unstages them all; with none, it stages them all; with
+// some, it stages the rest of the section's files. key is the section's
+// busy flag.
+func (a *App) artGSelectAll(s *artState, key string, files []api.ArtGitChange) {
 	st := &s.gitp
-	if st.sectionBusy[op] {
+	if st.sectionBusy[key] {
 		return
 	}
-	st.sectionBusy[op] = true
+	var rest []string
+	for _, f := range files {
+		if !f.Staged {
+			rest = append(rest, f.Path)
+		}
+	}
+	st.sectionBusy[key] = true
 	a.artGGo(s, func(cl *api.Client, ws string) func() {
 		var err error
-		if op == "stage" {
-			err = cl.ArtGitStageAll(a.ctx, ws)
-		} else {
+		switch len(rest) {
+		case 0:
 			err = cl.ArtGitUnstageAll(a.ctx, ws)
+		case len(files):
+			err = cl.ArtGitStageAll(a.ctx, ws)
+		default:
+			err = cl.ArtGitStage(a.ctx, ws, rest)
 		}
 		return func() {
-			st.sectionBusy[op] = false
+			st.sectionBusy[key] = false
 			if err != nil {
 				a.showError(err.Error())
 			}
@@ -250,27 +254,37 @@ func artGSectionHeader(c *ui.Context, p *theme.Palette, title, count string, ico
 	})
 }
 
-// artGSection is CollapsibleSection: the header with its select-all
-// checkbox (when all is set) over the ml-1 rows. A click on the checkbox
-// flips *all.
-func (a *App) artGSection(c *ui.Context, p *theme.Palette, s *artState, title string, n int, closed *bool, all *bool, busy bool, rows func()) {
+// artGSection is CollapsibleSection: the header over the ml-1 rows. With
+// files, the header leads with their select-all checkbox, in the rows'
+// checkbox column: checked when every file is, a minus when some are.
+// Without, the same space keeps the section titles in one column.
+func (a *App) artGSection(c *ui.Context, p *theme.Palette, s *artState, title string, n int, closed *bool, files []api.ArtGitChange, key string, rows func()) {
 	ui.Column(c).FillWidth().Gap(3.25).MinWidth(0).Children(func() {
-		ui.Row(c).FillWidth().Gap(6.5).AlignItems(ui.Center).MinWidth(0).Children(func() {
-			if artGSectionHeader(c.Key("hdr"), p, title, " ("+itoa(n)+")", nil, !*closed, true).Clicked() {
-				*closed = !*closed
-			}
-			if all != nil {
-				if busy {
-					artGIcon(c, artGILoader2, 11.375, p.MutedForeground, true)
-				} else {
-					label := i18n.T("artifactsUi.selectAll", "Select all")
-					if *all {
-						label = i18n.T("artifactsUi.unselectAll", "Unselect all")
-					}
-					if artGCheckbox(c.Key("all"), p, *all, false, label) {
-						*all = !*all
+		// pl = the rows' ml-1 + px-2, gap-2 as theirs.
+		ui.Row(c).FillWidth().Padding(0, 0, 0, 9.75).Gap(6.5).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			switch {
+			case files == nil:
+				ui.Box(c).Size(11.375, 11.375).Shrink(0)
+			case s.gitp.sectionBusy[key]:
+				artGIcon(c, artGILoader2, 11.375, p.MutedForeground, true)
+			default:
+				on := 0
+				for _, f := range files {
+					if f.Staged {
+						on++
 					}
 				}
+				all, mixed := on == len(files), on > 0 && on < len(files)
+				label := i18n.T("artifactsUi.selectAllFiles", "Select all {{n}} files", "n", len(files))
+				if all {
+					label = i18n.T("artifactsUi.unselectAllFiles", "Unselect all {{n}} files", "n", len(files))
+				}
+				if artGCheckbox3(c.Key("all"), p, all, mixed, false, label) {
+					a.artGSelectAll(s, key, files)
+				}
+			}
+			if artGSectionHeader(c.Key("hdr"), p, title, " ("+itoa(n)+")", nil, !*closed, true).Clicked() {
+				*closed = !*closed
 			}
 		})
 		if !*closed {

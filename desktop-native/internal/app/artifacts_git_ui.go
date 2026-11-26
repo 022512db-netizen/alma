@@ -159,9 +159,23 @@ func artGIcon(c *ui.Context, icon *ui.SVG, size float32, fg ui.Color, spin bool)
 // border-foreground/50 (dark bg-input/30), checked bg-primary with its
 // check. It reports a click.
 func artGCheckbox(c *ui.Context, p *theme.Palette, on, disabled bool, label string) bool {
+	return artGCheckbox3(c, p, on, false, disabled, label)
+}
+
+// artGIMinus is Lucide's minus, the mark of a mixed checkbox.
+var artGIMinus = lucide(`<path d="M5 12h14"></path>`)
+
+// artGCheckbox3 is artGCheckbox that can be mixed, standing for a group
+// of which some are on: filled, with a minus for the check.
+func artGCheckbox3(c *ui.Context, p *theme.Palette, on, mixed, disabled bool, label string) bool {
 	b := ui.ButtonBase(c).Size(11.375, 11.375).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
-		Label(label).Disabled(disabled).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
-	if on {
+		Label(label).Disabled(disabled).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Role(ui.RoleCheckBox)
+	if mixed {
+		b.Mixed()
+	} else {
+		b.Checked(on)
+	}
+	if on || mixed {
 		b.Background(p.Primary).Border(1, p.Primary)
 	} else {
 		b.Border(1, p.Foreground.Alpha(0.5))
@@ -170,7 +184,10 @@ func artGCheckbox(c *ui.Context, p *theme.Palette, on, disabled bool, label stri
 		}
 	}
 	b.Children(func() {
-		if on {
+		switch {
+		case mixed:
+			ui.Icon(c, artGIMinus).Size(9.75, 9.75).TextColor(p.PrimaryForeground)
+		case on:
 			ui.Icon(c, artGICheck).Size(9.75, 9.75).TextColor(p.PrimaryForeground)
 		}
 	})
