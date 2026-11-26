@@ -208,4 +208,38 @@ final class BottomLineUITests: XCTestCase {
             app.terminate()
         }
     }
+
+    /// The same first tap with the transcript scrolled away from its end
+    /// (the scroll-to-end button showing), where the scroll view, not the
+    /// band, could take the composer's lowest points.
+    func testScrolledFirstTap() throws {
+        try XCTSkipIf(dir == nil, "no DESIGN_SHOTS_DIR")
+        reportName = "report-scrolled"
+        var taps: [String: Any] = [:]
+        for (i, d) in [1, 1, 3, 5, 12].enumerated() {
+            let app = launch(open: true)
+            let field = app.descendants(matching: .any).matching(identifier: "composerField").firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 30), "no composer")
+            sleep(3)
+            let w = app.windows.firstMatch.frame
+            let attach = app.buttons.matching(NSPredicate(format: "label IN {'Attach', '附件', '添加附件'}")).firstMatch
+            let bottom = max(field.frame.maxY, attach.exists ? attach.frame.maxY : 0) + 8
+            note("composerBarBottom", bottom)
+            // Drag the transcript down: it scrolls back from its end.
+            var toEnd = false
+            for _ in 0..<4 where !toEnd {
+                point(app, x: field.frame.midX, y: w.minY + 100).press(forDuration: 0.1, thenDragTo: point(app, x: field.frame.midX, y: field.frame.minY - 30), withVelocity: .slow, thenHoldForDuration: 0.3)
+                sleep(2)
+                toEnd = app.buttons.matching(NSPredicate(format: "label IN {'Scroll to bottom', '滚动到底部'}")).firstMatch.exists
+            }
+            if i == 0 { shot("8-scrolled") }
+            let y = bottom - CGFloat(d)
+            point(app, x: field.frame.midX, y: y).tap()
+            let up = app.keyboards.firstMatch.waitForExistence(timeout: 6)
+            taps["\(i) y=\(y)"] = ["keyboard": up, "toEndShown": toEnd]
+            note("taps", taps)
+            XCTAssertTrue(up, "scrolled: the composer at \(y) took no tap")
+            app.terminate()
+        }
+    }
 }
