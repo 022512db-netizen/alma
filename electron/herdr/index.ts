@@ -16,6 +16,7 @@ import path from 'path';
 import type { WebSocket } from 'ws';
 import { buildFileTreeShared, getFileContent } from '../fileWatcher';
 import { HerdrClient, HerdrRpcError, herdrSocketCandidates, herdrSocketPath } from './client';
+import { ChatTextIndex, findInMessages, type ChatContentHit } from './content-search';
 import { HerdrCoreClient, herdrCoreSocketCandidates, type HerdrCoreHold } from './core-client';
 import { fromCoreId, isCoreId } from './core-snapshot';
 import { machineOf } from './core-machine';
@@ -395,6 +396,10 @@ class HerdrService {
     readonly archive: HerdrArchive;
     /** When each pane's chat was last used in this run: a turn, a look, a keystroke. */
     private lastUsed = new Map<string, number>();
+    /** The words of each chat, for searchChats. */
+    private chatText = new ChatTextIndex();
+    /** Each pane's session file's last write, and when that was looked up (lastActiveMinute). */
+    private writtenAt = new Map<string, { at: number; checked: number; key: string }>();
     /** Chat and screen streams open on each pane: someone has it in view. */
     private viewers = new Map<string, number>();
     /** Panes being archived: the snapshot still shows them until the tab is gone. */
@@ -514,9 +519,11 @@ class HerdrService {
             const raw = pane as { terminal_title_stripped?: string | null; cwd?: string | null; foreground_cwd?: string | null };
             const ompName = pane.agent === 'omp' ? ompTitle(raw.terminal_title_stripped, raw.foreground_cwd || raw.cwd) : null;
             const title = this.paneTurns.get(id, agy ?? (pane as unknown as PaneSession).agent_session?.value);
-            if (!title && !asks && !kind && !agy && !omp && ompName === null && !zz.overlay) return undefined;
+            const active = this.lastActiveMinute(id);
+            if (!title && !asks && !kind && !agy && !omp && ompName === null && !zz.overlay && active === undefined) return undefined;
             return {
                 ...(zz.overlay ?? {}),
+                ...(active !== undefined ? { last_active: active } : {}),
                 ...(ompName !== null && ompName !== raw.terminal_title_stripped ? { terminal_title_stripped: ompName } : {}),
                 ...(title ? { turn_title: title } : {}),
                 ...(asks ? { agent_status: 'blocked' } : {}),
@@ -1110,7 +1117,65 @@ class HerdrService {
         }
         for (const id of this.lastUsed.keys()) if (!ids.has(id)) this.lastUsed.delete(id);
         if (panes.length) this.pruneSleep(ids);
+        for (const id of this.writtenAt.keys()) if (!ids.has(id)) this.writtenAt.delete(id);
         if (this.archive.forgetSessions(open)) this.archiveChanged();
+    }
+
+    /**
+     * When the chat in a pane last moved, for the lists that sort and group
+     * chats by time: someone used it, or its agent wrote to its session
+     * file. To the minute, so a working chat doesn't make every snapshot a
+     * new one; the session file is looked up at most once a minute.
+     */
+    private lastActiveMinute(paneId: string): number | undefined {
+        const now = Date.now();
+        const key = this.paneSession(paneId)?.agent_session?.value ?? '';
+        let w = this.writtenAt.get(paneId);
+        if (!w || w.key !== key || now - w.checked > 60_000) {
+            let at = 0;
+            const found = this.transcriptFor(paneId);
+            if (!('error' in found)) {
+                try {
+                    at = fs.statSync(found.transcript.path).mtimeMs;
+                } catch {
+                    // Gone since: no time from the file.
+                }
+            }
+            w = { at, checked: now, key };
+            this.writtenAt.set(paneId, w);
+        }
+        const t = Math.max(w.at, this.lastUsed.get(paneId) ?? 0);
+        return t > 0 ? Math.floor(t / 60_000) * 60_000 : undefined;
+    }
+
+    /**
+     * The chats on this machine whose words (the user's or the agent's)
+     * hold every word of the query, the newest match of each. Recent
+     * messages only: a session's last few hundred. Yields between chats,
+     * since the first search reads every session file.
+     */
+    async searchChats(query: string, limit = 60): Promise<ChatContentHit[]> {
+        const panes = ((this.hub.currentSnapshot() as { panes?: PaneSession[] } | null)?.panes ?? []).filter(p => p.agent && !this.remoteAddress(p.pane_id));
+        const hits: ChatContentHit[] = [];
+        const paths = new Set<string>();
+        for (const p of panes) {
+            const found = this.transcriptFor(p.pane_id);
+            if ('error' in found) continue;
+            let stat: fs.Stats;
+            try {
+                stat = fs.statSync(found.transcript.path);
+            } catch {
+                continue;
+            }
+            paths.add(found.transcript.path);
+            const messages = this.chatText.messages(found.transcript.path, stat.mtimeMs, stat.size, () => found.transcript.readBefore(-1, 300).items);
+            const snippet = findInMessages(messages, query);
+            if (snippet) hits.push({ pane: p.pane_id, snippet });
+            if (hits.length >= limit) break;
+            await new Promise(resolve => setImmediate(resolve));
+        }
+        if (hits.length < limit) this.chatText.keep(paths);
+        return hits;
     }
 
     /** Tells every client how many chats are archived. */
@@ -2238,6 +2303,17 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
             console.warn(`[herdr] restart ${pane} failed: ${e.code} ${e.message}`);
             res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
+        }
+    });
+
+    // The chats whose messages hold every word of `q` (searchChats).
+    app.get('/api/herdr/search', async (req: Request, res: Response) => {
+        const q = String(req.query.q ?? '').trim();
+        if (q.length < 2) return res.json({ hits: [] });
+        try {
+            res.json({ hits: await svc.searchChats(q.slice(0, 200)) });
+        } catch (err) {
+            res.json({ hits: [], error: { code: 'search_failed', message: err instanceof Error ? err.message : String(err) } });
         }
     });
 
