@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -26,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
@@ -69,10 +71,14 @@ func portArg(v any) (string, bool) {
 	return strconv.FormatFloat(f, 'f', -1, 64), true
 }
 
+// sshMux is whether runs share a ControlMaster connection: not on Windows,
+// whose OpenSSH has none.
+func sshMux() bool { return runtime.GOOS != "windows" }
+
 // buildSshArgs is buildSshArgs(host) for a non-tty run.
 func buildSshArgs(h host) []string {
 	args := []string{"-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", "-o", "StrictHostKeyChecking=accept-new", "-o", "BatchMode=yes"}
-	if runtime.GOOS != "windows" {
+	if sshMux() {
 		args = append(args, "-o", "ControlMaster=auto", "-o", "ControlPath="+filepath.Join(controlSocketDir(), "%C"), "-o", "ControlPersist="+strconv.Itoa(controlPersistSeconds))
 	}
 	if p, ok := portArg(h.port); ok {
@@ -135,22 +141,73 @@ type execResult struct {
 	code           int
 }
 
-// resetControlMaster is resetControlMaster(): `ssh -O exit` on the host's
-// socket, given 5s; nothing on Windows.
-func resetControlMaster(h host) {
-	if runtime.GOOS == "windows" {
-		return
-	}
-	args := []string{"-o", "ControlPath=" + filepath.Join(controlSocketDir(), "%C"), "-O", "exit"}
+// masterCtl is `ssh -O <op>` on the host's ControlMaster socket.
+func masterCtl(ctx context.Context, h host, op string) *exec.Cmd {
+	args := []string{"-o", "ControlPath=" + filepath.Join(controlSocketDir(), "%C"), "-O", op}
 	if p, ok := portArg(h.port); ok {
 		args = append(args, "-p", p)
 	}
+	return exec.CommandContext(ctx, sshBin(), append(args, h.target)...)
+}
+
+// resetControlMaster is resetControlMaster(): `ssh -O exit` on the host's
+// socket, given 5s; nothing on Windows.
+func resetControlMaster(h host) {
+	if !sshMux() {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, sshBin(), append(args, h.target)...)
-	if cmd.Run() == nil || ctx.Err() == nil {
+	if masterCtl(ctx, h, "exit").Run() == nil || ctx.Err() == nil {
 		fmt.Fprintf(os.Stderr, "[Remote] Reset ControlMaster for host %s\n", h.name)
 	}
+}
+
+// masterUp is masterUp(): whether the host has a signed-in ControlMaster
+// (`ssh -O check`, given 3s). The master opens its socket only once
+// sign-in is done, so a run that started without one is still signing in
+// while there is none.
+func masterUp(h host) bool {
+	if !sshMux() {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	return masterCtl(ctx, h, "check").Run() == nil
+}
+
+// signInGrace is the time a run that has to sign in first gets on top of
+// its own. Signing in can take a while, and once: approving the key in an
+// SSH agent (1Password, Secretive), touching a security key, a server that
+// looks the client's address up (UseDNS) before it answers. A run killed
+// in the middle takes the master-to-be with it, so a budget meant for the
+// command alone failed every time on such a host, never getting to the
+// connection the next runs would share (Discord: signalhill).
+var signInGrace = 25 * time.Second
+
+// sshCommandLine is how the user runs ssh to the host in a terminal.
+func sshCommandLine(h host) string {
+	if p, ok := portArg(h.port); ok {
+		return "ssh -p " + p + " " + h.target
+	}
+	return "ssh " + h.target
+}
+
+// sshTimeout is sshTimeout(): what a timed-out run says, by where it got
+// to: signing in (no master yet), connected (a master), or either (no
+// ControlMaster on Windows).
+func sshTimeout(h host, secs int, phase string) (mark, msg string) {
+	try := sshCommandLine(h)
+	switch phase {
+	case "sign-in":
+		return fmt.Sprintf("SSH sign-in timed out after %ds", secs),
+			fmt.Sprintf("Connecting to %s over SSH timed out after %ds: sign-in didn't finish. Run `%s` in a terminal to see what it waits for: approve the key in your SSH agent (1Password, Secretive), touch your security key, or set up key sign-in if it asks for a password. If it is only slow, the server is probably looking up your address; `UseDNS no` in its sshd_config fixes that.", h.name, secs, try)
+	case "command":
+		return fmt.Sprintf("SSH command timed out after %ds", secs),
+			fmt.Sprintf("SSH command on %s timed out after %ds: connected, but the command didn't finish. Alma has reset the connection, so try again. If it keeps happening, look for slow commands in the remote shell's startup files (~/.bashrc, ~/.zshenv, config.fish) or a slow network folder.", h.name, secs)
+	}
+	return fmt.Sprintf("SSH command timed out after %ds", secs),
+		fmt.Sprintf("SSH command on %s timed out after %ds. Run `%s` in a terminal: if it waits to sign in (a password, a key approval, a security key), set up key sign-in that needs no prompt; if it is only slow, try `UseDNS no` in the server's sshd_config and look for slow commands in the remote shell's startup files.", h.name, secs, try)
 }
 
 // execOnHost is execOnHost(): `sh -c '<script>'` on the host, killed after
@@ -166,7 +223,18 @@ func execOnHost(h host, script string, timeout time.Duration, st *marks) (execRe
 // execOnHostRaw is execOnHost with opts.stdin (nil: none) and the raw
 // stdout/stderr bytes.
 func execOnHostRaw(h host, script string, stdin []byte, timeout time.Duration, st *marks) (stdout, stderr []byte, code int, err error) {
-	args := append(buildSshArgs(h), h.target, "sh -c "+shq(script))
+	return runOnHost(h, "sh -c "+shq(script), stdin, timeout, st)
+}
+
+// runOnHost is runOnHost(): remote, as the host's own shell reads it. A run
+// with no signed-in connection to share gets signInGrace more.
+func runOnHost(h host, remote string, stdin []byte, timeout time.Duration, st *marks) (stdout, stderr []byte, code int, err error) {
+	signingIn := !masterUp(h)
+	budget := timeout
+	if signingIn {
+		budget += signInGrace
+	}
+	args := append(buildSshArgs(h), h.target, remote)
 	cmd := exec.Command(sshBin(), args...)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
@@ -181,13 +249,21 @@ func execOnHostRaw(h host, script string, stdin []byte, timeout time.Duration, s
 	}
 	done := make(chan struct{})
 	go func() { cmd.Wait(); close(done) }()
-	secs := int(math.Round(timeout.Seconds()))
+	secs := int(math.Round(budget.Seconds()))
 	select {
-	case <-time.After(timeout):
+	case <-time.After(budget):
+		phase := ""
+		if sshMux() {
+			phase = "command"
+			if signingIn && !masterUp(h) {
+				phase = "sign-in"
+			}
+		}
 		cmd.Process.Kill()
-		st.fail(fmt.Sprintf("SSH command timed out after %ds", secs))
+		mark, msg := sshTimeout(h, secs, phase)
+		st.fail(mark)
 		go resetControlMaster(h)
-		return nil, nil, 0, fmt.Errorf("SSH command on %s timed out after %ds", h.name, secs)
+		return nil, nil, 0, errors.New(msg)
 	case <-done:
 	}
 	code = cmd.ProcessState.ExitCode()
@@ -200,6 +276,35 @@ func execOnHostRaw(h host, script string, stdin []byte, timeout time.Duration, s
 		return nil, nil, 0, fmt.Errorf("SSH connection to %s failed: %s", h.name, classifySshError(msg))
 	}
 	return out.Bytes(), errb.Bytes(), code, nil
+}
+
+// psEncoded is s for PowerShell's -EncodedCommand: UTF-16LE, base64.
+func psEncoded(s string) string {
+	u := utf16.Encode([]rune(s))
+	b := make([]byte, 0, 2*len(u))
+	for _, c := range u {
+		b = append(b, byte(c), byte(c>>8))
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+// windowsProbe is windowsProbe: a command a Windows OpenSSH runs whether
+// its shell is cmd or PowerShell, printing __ALMA_WIN__.
+var windowsProbe = "powershell -NoProfile -NonInteractive -EncodedCommand " + psEncoded(`Write-Output __ALMA_WIN__`)
+
+// windowsHostError is windowsHostError(), for a host whose OpenSSH runs
+// commands in cmd or PowerShell: the sh scripts every remote-project
+// feature runs don't run there.
+func windowsHostError(h host) error {
+	return fmt.Errorf("%s is a Windows computer: SSH remote projects run sh scripts there, and its OpenSSH runs commands in cmd or PowerShell. To work on that PC, install Alma on it and pair it under Remote Access, or set OpenSSH's DefaultShell on it to Git Bash's bash.exe.", h.name)
+}
+
+// isWindowsHost is isWindowsHost(): asked after an sh script came back
+// without its markers (cmd and PowerShell don't run it).
+func isWindowsHost(h host) bool {
+	var st marks // a probe's failure is not the host's status
+	out, _, _, err := runOnHost(h, windowsProbe, nil, 15*time.Second, &st)
+	return err == nil && bytes.Contains(out, []byte("__ALMA_WIN__"))
 }
 
 // testConnection is testConnection(): the answer, the marks and the
@@ -229,6 +334,9 @@ func testConnection(h host, st *marks) (*jsonx.Object, *jsonx.Object) {
 		}
 	}
 	if ok == -1 {
+		if isWindowsHost(h) {
+			return failed(lat, windowsHostError(h).Error())
+		}
 		msg := jsonx.TrimJS(r.stderr)
 		if msg == "" {
 			msg = "Unexpected response from remote shell"
@@ -284,19 +392,29 @@ func posixDirname(p string) string {
 	return p[:end]
 }
 
+// browseScript is browseScript(): the folder's path, then its entries; a
+// marker, not only the exit status, says the folder isn't there.
+func browseScript(p string) string {
+	return "if " + remoteCdExpr(p) + " 2>/dev/null; then pwd; echo __ALMA_LS__; ls -1Ap 2>/dev/null; else echo __ALMA_NODIR__; exit 90; fi"
+}
+
 // browseDirectory is browseDirectory(): the answer or the error Node throws.
 func browseDirectory(h host, target string, st *marks) (*jsonx.Object, error) {
 	p := target
 	if p == "" {
 		p = "~"
 	}
-	script := remoteCdExpr(p) + " 2>/dev/null || exit 90; pwd; echo __ALMA_LS__; ls -1Ap 2>/dev/null"
-	r, err := execOnHost(h, script, 20*time.Second, st)
+	r, err := execOnHost(h, browseScript(p), 20*time.Second, st)
 	if err != nil {
 		return nil, err
 	}
-	if r.code == 90 {
+	if strings.Contains(r.stdout, "__ALMA_NODIR__") {
 		return nil, fmt.Errorf("Directory not found on remote host: %s", p)
+	}
+	if !strings.Contains(r.stdout, "__ALMA_LS__") && isWindowsHost(h) {
+		// cmd read the old `cd … || exit 90` as two commands and exited 90:
+		// "Directory not found on remote host: ~" (Discord: tangcuyu).
+		return nil, windowsHostError(h)
 	}
 	if r.code != 0 && !strings.Contains(r.stdout, "__ALMA_LS__") {
 		msg := jsonx.TrimJS(r.stderr)

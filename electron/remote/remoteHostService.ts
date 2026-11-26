@@ -81,13 +81,18 @@ export function sshBin(): string {
     return process.env.ALMA_SSH_BIN || 'ssh';
 }
 
+/** Whether runs share a ControlMaster connection: not on Windows, whose OpenSSH has none. */
+function sshMux(): boolean {
+    return process.platform !== 'win32';
+}
+
 export function buildSshArgs(host: RemoteHost, opts?: { forTty?: boolean }): string[] {
     const args: string[] = ['-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4', '-o', 'StrictHostKeyChecking=accept-new'];
     if (!opts?.forTty) {
         args.push('-o', 'BatchMode=yes');
     }
     // ControlMaster multiplexing: unsupported by Windows OpenSSH — skip there.
-    if (process.platform !== 'win32') {
+    if (sshMux()) {
         args.push('-o', 'ControlMaster=auto', '-o', `ControlPath=${path.join(controlSocketDir(), '%C')}`, '-o', `ControlPersist=${CONTROL_PERSIST_SECONDS}`);
     }
     if (host.port) args.push('-p', String(host.port));
@@ -142,29 +147,109 @@ export function resetControlMaster(hostId: string): Promise<void> {
 }
 
 /**
+ * Whether the host has a signed-in ControlMaster (`ssh -O check`, given 3s).
+ * The master opens its socket only once sign-in is done, so a run that
+ * started without one is still signing in while there is none.
+ */
+function masterUp(host: RemoteHost): Promise<boolean> {
+    if (!sshMux()) return Promise.resolve(false);
+    return new Promise(resolve => {
+        const args: string[] = ['-o', `ControlPath=${path.join(controlSocketDir(), '%C')}`, '-O', 'check'];
+        if (host.port) args.push('-p', String(host.port));
+        const child = spawn(sshBin(), [...args, host.sshTarget], { stdio: 'ignore', windowsHide: true });
+        const timer = setTimeout(() => {
+            child.kill('SIGKILL');
+            resolve(false);
+        }, 3_000);
+        child.on('close', code => {
+            clearTimeout(timer);
+            resolve(code === 0);
+        });
+        child.on('error', () => {
+            clearTimeout(timer);
+            resolve(false);
+        });
+    });
+}
+
+/**
+ * The time a run that has to sign in first gets on top of its own. Signing
+ * in can take a while, and once: approving the key in an SSH agent
+ * (1Password, Secretive), touching a security key, a server that looks the
+ * client's address up (UseDNS) before it answers. A run killed in the middle
+ * takes the master-to-be with it, so a budget meant for the command alone
+ * failed every time on such a host, never getting to the connection the next
+ * runs would share (Discord: signalhill).
+ */
+export const sshTimeouts = { signInGraceMs: 25_000 };
+
+function sshCommandLine(host: RemoteHost): string {
+    return host.port ? `ssh -p ${host.port} ${host.sshTarget}` : `ssh ${host.sshTarget}`;
+}
+
+/**
+ * What a timed-out run says, by where it got to: signing in (no master yet),
+ * connected (a master), or either (no ControlMaster on Windows).
+ */
+export function sshTimeout(host: RemoteHost, secs: number, phase: 'sign-in' | 'command' | ''): { mark: string; message: string } {
+    const tryIt = sshCommandLine(host);
+    if (phase === 'sign-in') {
+        return {
+            mark: `SSH sign-in timed out after ${secs}s`,
+            message: `Connecting to ${host.name} over SSH timed out after ${secs}s: sign-in didn't finish. Run \`${tryIt}\` in a terminal to see what it waits for: approve the key in your SSH agent (1Password, Secretive), touch your security key, or set up key sign-in if it asks for a password. If it is only slow, the server is probably looking up your address; \`UseDNS no\` in its sshd_config fixes that.`,
+        };
+    }
+    if (phase === 'command') {
+        return {
+            mark: `SSH command timed out after ${secs}s`,
+            message: `SSH command on ${host.name} timed out after ${secs}s: connected, but the command didn't finish. Alma has reset the connection, so try again. If it keeps happening, look for slow commands in the remote shell's startup files (~/.bashrc, ~/.zshenv, config.fish) or a slow network folder.`,
+        };
+    }
+    return {
+        mark: `SSH command timed out after ${secs}s`,
+        message: `SSH command on ${host.name} timed out after ${secs}s. Run \`${tryIt}\` in a terminal: if it waits to sign in (a password, a key approval, a security key), set up key sign-in that needs no prompt; if it is only slow, try \`UseDNS no\` in the server's sshd_config and look for slow commands in the remote shell's startup files.`,
+    };
+}
+
+/**
  * Run a POSIX shell script on the host and wait for it. The script is wrapped
  * in `sh -c '...'` so the user's login shell (fish, csh, …) never parses it.
  */
 export function execOnHost(hostId: string, script: string, opts?: { stdin?: Buffer | string; timeoutMs?: number }): Promise<HostExecResult> {
+    return runOnHost(hostId, `sh -c ${shq(script)}`, opts);
+}
+
+/**
+ * Run `remote` as the host's own shell reads it. A run with no signed-in
+ * connection to share gets sshTimeouts.signInGraceMs more.
+ */
+async function runOnHost(hostId: string, remote: string, opts?: { stdin?: Buffer | string; timeoutMs?: number; quiet?: boolean }): Promise<HostExecResult> {
     const host = getRemoteHost(hostId);
-    const args = [...buildSshArgs(host), host.sshTarget, `sh -c ${shq(script)}`];
-    const timeoutMs = opts?.timeoutMs ?? 30_000;
+    const args = [...buildSshArgs(host), host.sshTarget, remote];
+    const signingIn = !(await masterUp(host));
+    const timeoutMs = (opts?.timeoutMs ?? 30_000) + (signingIn ? sshTimeouts.signInGraceMs : 0);
+    // A probe's failure is not the host's status.
+    const mark = (partial: Omit<RemoteHostStatus, 'checkedAt'>) => {
+        if (!opts?.quiet) markStatus(hostId, partial);
+    };
 
     return new Promise((resolve, reject) => {
         const child = spawn(sshBin(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
         const stdout: Buffer[] = [];
         const stderr: Buffer[] = [];
         let settled = false;
-        const timer = setTimeout(() => {
+        const timer = setTimeout(async () => {
             if (settled) return;
             settled = true;
+            let phase: 'sign-in' | 'command' | '' = '';
+            if (sshMux()) phase = signingIn && !(await masterUp(host)) ? 'sign-in' : 'command';
             child.kill('SIGKILL');
-            markStatus(hostId, { state: 'error', error: `SSH command timed out after ${Math.round(timeoutMs / 1000)}s` });
-            // execOnHost runs only short transport-level scripts, so a timeout
-            // here is evidence of a wedged ControlMaster, not a slow command.
-            // Nuke the socket so the next attempt handshakes fresh.
+            const { mark: short, message } = sshTimeout(host, Math.round(timeoutMs / 1000), phase);
+            mark({ state: 'error', error: short });
+            // A master that is up and still didn't run the command may ride a
+            // dead connection: nuke the socket so the next attempt handshakes fresh.
             void resetControlMaster(hostId);
-            reject(new Error(`SSH command on ${host.name} timed out after ${Math.round(timeoutMs / 1000)}s`));
+            reject(new Error(message));
         }, timeoutMs);
 
         child.stdout.on('data', c => stdout.push(c));
@@ -187,7 +272,7 @@ export function execOnHost(hostId: string, script: string, opts?: { stdin?: Buff
             // 255 is ssh's own "connection failed" — everything else came from the remote command.
             if (exitCode === 255) {
                 const message = Buffer.concat(stderr).toString('utf8').trim() || 'SSH connection failed';
-                markStatus(hostId, { state: 'error', error: message });
+                mark({ state: 'error', error: message });
                 reject(new Error(`SSH connection to ${host.name} failed: ${classifySshError(message)}`));
                 return;
             }
@@ -263,6 +348,29 @@ export function applyGoHostReport(hostId: string, marks: Array<Omit<RemoteHostSt
     for (const mark of marks) markStatus(hostId, mark);
 }
 
+/** A command a Windows OpenSSH runs whether its shell is cmd or PowerShell, printing __ALMA_WIN__. */
+export const windowsProbe = `powershell -NoProfile -NonInteractive -EncodedCommand ${Buffer.from('Write-Output __ALMA_WIN__', 'utf16le').toString('base64')}`;
+
+/**
+ * For a host whose OpenSSH runs commands in cmd or PowerShell: the sh
+ * scripts every remote-project feature runs don't run there.
+ */
+function windowsHostError(host: RemoteHost): Error {
+    return new Error(
+        `${host.name} is a Windows computer: SSH remote projects run sh scripts there, and its OpenSSH runs commands in cmd or PowerShell. To work on that PC, install Alma on it and pair it under Remote Access, or set OpenSSH's DefaultShell on it to Git Bash's bash.exe.`
+    );
+}
+
+/** Asked after an sh script came back without its markers (cmd and PowerShell don't run it). */
+async function isWindowsHost(hostId: string): Promise<boolean> {
+    try {
+        const result = await runOnHost(hostId, windowsProbe, { timeoutMs: 15_000, quiet: true });
+        return result.stdout.includes('__ALMA_WIN__');
+    } catch {
+        return false;
+    }
+}
+
 export function getHostInfo(hostId: string): RemoteHostInfo | undefined {
     return hostInfoCache.get(hostId);
 }
@@ -278,7 +386,7 @@ export async function testConnection(hostId: string): Promise<{ ok: boolean; lat
         const lines = result.stdout.split('\n');
         const okIndex = lines.indexOf('__alma_ok__');
         if (okIndex === -1) {
-            const error = result.stderr.trim() || 'Unexpected response from remote shell';
+            const error = (await isWindowsHost(hostId)) ? windowsHostError(getRemoteHost(hostId)).message : result.stderr.trim() || 'Unexpected response from remote shell';
             markStatus(hostId, { state: 'error', error });
             return { ok: false, latencyMs, error };
         }
@@ -308,17 +416,25 @@ export interface RemoteBrowseResult {
     entries: RemoteDirEntry[];
 }
 
+/** The folder's path, then its entries; a marker, not only the exit status, says the folder isn't there. */
+export function browseScript(targetPath: string): string {
+    return `if ${remoteCdExpr(targetPath)} 2>/dev/null; then pwd; echo __ALMA_LS__; ls -1Ap 2>/dev/null; else echo __ALMA_NODIR__; exit 90; fi`;
+}
+
 /**
  * List a directory on the host for the remote folder picker. Deliberately
  * daemon-free (plain POSIX `ls`) so browsing works even before any runtime
  * check — picking a folder must never depend on node being installed.
  */
 export async function browseDirectory(hostId: string, targetPath?: string): Promise<RemoteBrowseResult> {
-    const cd = remoteCdExpr(targetPath || '~');
-    const script = `${cd} 2>/dev/null || exit 90; pwd; echo __ALMA_LS__; ls -1Ap 2>/dev/null`;
-    const result = await execOnHost(hostId, script, { timeoutMs: 20_000 });
-    if (result.exitCode === 90) {
+    const result = await execOnHost(hostId, browseScript(targetPath || '~'), { timeoutMs: 20_000 });
+    if (result.stdout.includes('__ALMA_NODIR__')) {
         throw new Error(`Directory not found on remote host: ${targetPath || '~'}`);
+    }
+    if (!result.stdout.includes('__ALMA_LS__') && (await isWindowsHost(hostId))) {
+        // cmd read the old `cd … || exit 90` as two commands and exited 90:
+        // "Directory not found on remote host: ~" (Discord: tangcuyu).
+        throw windowsHostError(getRemoteHost(hostId));
     }
     if (result.exitCode !== 0 && !result.stdout.includes('__ALMA_LS__')) {
         throw new Error(result.stderr.trim() || `Failed to list remote directory (exit ${result.exitCode})`);

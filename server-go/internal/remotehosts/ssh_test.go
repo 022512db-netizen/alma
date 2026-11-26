@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -89,6 +90,11 @@ func TestB57SSH(t *testing.T) {
 		t.Fatalf("ok report %s", r)
 	}
 	b, _ := os.ReadFile(logf)
+	// First the check for a signed-in connection to share, then the run.
+	if want := "-o ControlPath=" + filepath.Join(dir, "ud", "ssh-cm", "%C") + " -O check -p 2222 h-ok\n"; !strings.HasPrefix(string(b), want) {
+		t.Fatalf("check argv %s", b)
+	}
+	b = b[strings.IndexByte(string(b), '\n')+1:]
 	if want := "-o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ControlMaster=auto -o ControlPath=" +
 		filepath.Join(dir, "ud", "ssh-cm", "%C") + " -o ControlPersist=600 -p 2222 -i /k/id h-ok sh -c 'printf %s\\\\n "; !strings.HasPrefix(string(b), want) {
 		t.Fatalf("argv %s", b)
@@ -168,6 +174,116 @@ func TestB57Helpers(t *testing.T) {
 		t.Fatal(got)
 	}
 	if got := classifySshError("Host key verification failed."); !strings.HasSuffix(got, "update ~/.ssh/known_hosts.") {
+		t.Fatal(got)
+	}
+}
+
+// slowSSH plays the hosts the timeouts are about: a master is up while
+// $FAKE_SSH_MASTER exists; *-slow never answers, *-signin signs in after
+// 0.5s and then never answers, *-win is a Windows OpenSSH whose shell is
+// cmd.
+const slowSSH = `#!/bin/sh
+printf "%s\n" "$*" >> "$FAKE_SSH_LOG"
+case " $* " in
+*" -O check "*) [ -f "$FAKE_SSH_MASTER" ] && exit 0; exit 255 ;;
+*" -O exit "*) rm -f "$FAKE_SSH_MASTER"; exit 0 ;;
+esac
+tgt=; prev=
+for a; do tgt=$prev; prev=$a; done
+case "$tgt" in
+*-slow) exec sleep 5 ;;
+*-signin) sleep 0.5; : > "$FAKE_SSH_MASTER"; exec sleep 5 ;;
+*-win)
+	case "$prev" in powershell*) echo __ALMA_WIN__; exit 0 ;; esac
+	echo "'sh' is not recognized as an internal or external command," >&2; exit 1 ;;
+esac
+exit 1
+`
+
+// TestSSHTimeoutPhases: a run that has to sign in gets signInGrace more,
+// and a timeout says where it got to and what to do (Discord: signalhill);
+// a Windows host is named as one (Discord: tangcuyu).
+func TestSSHTimeoutPhases(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sh fake")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "ssh")
+	os.WriteFile(bin, []byte(slowSSH), 0o755)
+	logf, master := filepath.Join(dir, "log"), filepath.Join(dir, "master")
+	t.Setenv("ALMA_SSH_BIN", bin)
+	t.Setenv("FAKE_SSH_LOG", logf)
+	t.Setenv("FAKE_SSH_MASTER", master)
+	t.Setenv("ALMA_USER_DATA_DIR", filepath.Join(dir, "ud"))
+	defer func(g time.Duration) { signInGrace = g }(signInGrace)
+	signInGrace = 1500 * time.Millisecond
+	const timeout = 300 * time.Millisecond
+
+	run := func(h host) (time.Duration, string, marks) {
+		t.Helper()
+		var st marks
+		start := time.Now()
+		_, err := execOnHost(h, "true", timeout, &st)
+		if err == nil {
+			t.Fatalf("%s: no timeout", h.target)
+		}
+		return time.Since(start), err.Error(), st
+	}
+
+	// A timeout resets the connection: `ssh -O exit`, in the background.
+	waitReset := func() {
+		t.Helper()
+		for i := 0; i < 100; i++ {
+			if _, err := os.Stat(master); err != nil {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatal("the master was not reset")
+	}
+
+	// No master: still signing in when the longer budget runs out.
+	el, msg, st := run(host{name: "box", target: "u@h-slow", port: float64(2222)})
+	if el < timeout+signInGrace || !strings.Contains(msg, "Connecting to box over SSH timed out after 2s: sign-in didn't finish") ||
+		!strings.Contains(msg, "Run `ssh -p 2222 u@h-slow` in a terminal") || !strings.Contains(msg, "UseDNS no") {
+		t.Fatalf("sign-in: %v %s", el, msg)
+	}
+	if got := jsonx.MarshalString([]any(st)); got != `[{"state":"error","error":"SSH sign-in timed out after 2s"}]` {
+		t.Fatalf("sign-in mark %s", got)
+	}
+
+	// Signed in during the run, then the command hung: the command's fault.
+	if _, msg, _ := run(host{name: "box", target: "u@h-signin"}); !strings.Contains(msg, "connected, but the command didn't finish") {
+		t.Fatalf("signed in, then hung: %s", msg)
+	}
+	waitReset()
+
+	// A master already up: no grace, and the connection is reset.
+	os.WriteFile(master, nil, 0o644)
+	el, msg, _ = run(host{name: "box", target: "u@h-slow"})
+	if el >= timeout+signInGrace/2 || !strings.Contains(msg, "SSH command on box timed out after 0s: connected, but the command didn't finish. Alma has reset the connection") {
+		t.Fatalf("command: %v %s", el, msg)
+	}
+	waitReset()
+
+	// A Windows host: browse and test say so instead of "Directory not found".
+	win := host{name: "pc", target: "me@h-win"}
+	var st2 marks
+	if _, err := browseDirectory(win, "", &st2); err == nil || !strings.HasPrefix(err.Error(), "pc is a Windows computer: SSH remote projects run sh scripts there") {
+		t.Fatalf("windows browse: %v", err)
+	}
+	res, _ := testConnection(win, &st2)
+	if e, _ := res.Get("error"); !strings.Contains(e.(string), "pair it under Remote Access") {
+		t.Fatalf("windows test: %s", jsonx.MarshalString(res))
+	}
+	b, _ := os.ReadFile(logf)
+	if !strings.Contains(string(b), "me@h-win powershell -NoProfile -NonInteractive -EncodedCommand VwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIABfAF8AQQBMAE0AQQBfAFcASQBOAF8AXwA=") {
+		t.Fatalf("probe argv %s", b)
+	}
+}
+
+func TestBrowseScript(t *testing.T) {
+	if got := browseScript("~/a b"); got != `if cd "$HOME"/'a b' 2>/dev/null; then pwd; echo __ALMA_LS__; ls -1Ap 2>/dev/null; else echo __ALMA_NODIR__; exit 90; fi` {
 		t.Fatal(got)
 	}
 }
