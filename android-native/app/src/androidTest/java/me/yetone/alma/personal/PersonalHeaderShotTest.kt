@@ -32,8 +32,9 @@ import org.junit.runner.RunWith
 import java.io.File
 
 /** Alma's home header: the side buttons level with her face, the
- *  Chat | Routines switch on the bottom of her disc, all inside the
- *  header's height; light and dark. */
+ *  Chat | Today | Routines switch right under her disc and never over it
+ *  (it cut her circle off flat), all inside the header's height; light
+ *  and dark. */
 @RunWith(AndroidJUnit4::class)
 class PersonalHeaderShotTest {
     @get:Rule val rule = createComposeRule()
@@ -63,6 +64,8 @@ class PersonalHeaderShotTest {
             // Her disc starts 2dp down: its centre is 2 + 36.
             assertEquals(2f + PersonalBadgeSize.value / 2, about.center.y / px, 0.5f)
             assertTrue(routines.bottom <= header.bottom)
+            // The switch starts where her disc ends: her circle is whole.
+            assertTrue(routines.top / px >= header.top / px + 2f + PersonalBadgeSize.value - 0.5f)
             val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
             File(dir, "header-$scheme.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }

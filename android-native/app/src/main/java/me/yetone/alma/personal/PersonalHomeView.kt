@@ -115,11 +115,13 @@ object PersonalThread {
  */
 val PersonalBadgeSize = 72.dp
 
-/** Header: 2 top + the 72dp face, less the 4dp tuck + the 34dp Chat | Routines switch + 2 bottom. */
-val PersonalHeaderHeight = 106.dp
-
-/** How far the Chat | Routines switch overlaps the bottom of her disc. */
-private val PersonalSwitchTuck = 4.dp
+/**
+ * Header: 2 top + the 72dp face + the 34dp Chat | Today | Routines switch
+ * right under it. The switch used to tuck 4dp up over her disc, but here
+ * its glass cannot blur the face behind it (iOS's material does), so it
+ * cut the bottom of the circle off flat; she is shown whole now.
+ */
+val PersonalHeaderHeight = 108.dp
 
 /**
  * [onSearch] is null beside the list (a tablet, a book-open foldable): the
@@ -374,7 +376,7 @@ internal fun PersonalHeader(
 ) {
     Box(
         Modifier.fillMaxWidth().height(PersonalHeaderHeight)
-            .padding(horizontal = Theme.Spacing.gutter).padding(top = 2.dp, bottom = 2.dp),
+            .padding(horizontal = Theme.Spacing.gutter).padding(top = 2.dp),
     ) {
         // Level with her face.
         Row(Modifier.fillMaxWidth().padding(top = (PersonalBadgeSize - 44.dp) / 2), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -390,13 +392,12 @@ internal fun PersonalHeader(
             PersonalRunsButton(app, runs, onRuns)
             GlassCircleButton("person", "About you", action = onMemory)
         }
-        // She is the top of the page; the switch sits on the bottom of her
-        // disc (over its last few points, clear of her face), so the header
-        // is her face plus the switch and nothing else (106dp, from 124).
+        // She is the top of the page and the switch sits right under her
+        // disc, touching it but never over it, so the header is her face
+        // plus the switch and nothing else.
         Column(
             Modifier.align(Alignment.TopCenter),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(-PersonalSwitchTuck),
         ) {
             val model = threadId?.let { PersonalThread.model(app, it) }
             Box {
