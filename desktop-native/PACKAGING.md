@@ -37,7 +37,7 @@ build/.pack/<goos>-<goarch>/         the generated mygo project (mygo.json + res
 | `-feed-url` | `ALMA_UPDATE_URL` | `https://updates.alma.now/` |
 | `-out` | | `build/package` |
 | `-notes FILE` | | release notes (Markdown) for the feed |
-| `-rebuild-server` | | run `pnpm build:server` first (otherwise only when `bin/server.mjs` is missing) |
+| `-rebuild-server` | | run `pnpm build:server` first (otherwise only when `bin/server.mjs` or a worker bundle beside it is missing) |
 | `-dmg` | | also make a disk image (macOS) |
 | `-installer` | | also let mygo make its Windows installer (on by default for windows targets; `-installer=false` leaves it out) |
 | `-vendor` | `ALMA_VENDOR` | `fetch`: download bun, uv, rtk and lark-cli at origin's versions, SHA-256 checked, and build `bin/tui.mjs` / `bin/alma-computer-use-mcp.mjs` when missing; `repo`: the checkout's `vendor/` as it is; `none` |
@@ -76,6 +76,9 @@ Alma.app/Contents/Resources/        (Windows/Linux: next to the executable)
                                     link, when it starts the server (sidecar/z1_runtime.go)
     lib/server.mjs                  the repo's bin/server.mjs (pnpm build:server)
     lib/tui.mjs                     when the repo has it
+    lib/*.worker.js                 the worker bundles build-server.ts writes beside server.mjs
+                                    (messageScan, embedding); packaging fails without them and
+                                    --self-test checks them
     lib/node_modules/               RUNTIME_PACKAGES + @fugood/whisper.node
     resources/                      bundled-skills, cli/alma, tts, chrome-extension,
                                     AppIcons, web, bun/ uv/ rtk/ lark-cli/ (fetched, -vendor)
@@ -438,6 +441,7 @@ them to the app:
 - creates a sandbox: a temporary dir, or `ALMA_SELFTEST_DATA_DIR`, with its own HOME, USERPROFILE, XDG and APPDATA dirs and its own data dir;
 - picks a free port and never attaches to an existing server;
 - starts the server and checks `GET /api/health`;
+- checks that the server's worker bundles (`lib/messageScan.worker.js`, `lib/embedding.worker.js`) are there and parse under the bundled Node;
 - loads `@fugood/whisper.node` from the bundle as the speech helper would;
 - prints a JSON report, also written to `ALMA_SELFTEST_REPORT`, which is how Windows gets it since `Alma.exe` is a GUI app;
 - exits 0 when everything passed.

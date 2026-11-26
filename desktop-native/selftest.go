@@ -145,6 +145,11 @@ func selfTest(args []string) int {
 		if err != nil {
 			return fail(err)
 		}
+		sw, err := selfTestServerWorkers(ctx, sidecar.BundleDir(exe))
+		report["serverWorkers"] = sw
+		if err != nil {
+			return fail(err)
+		}
 		w, err := selfTestWhisper(ctx, sidecar.BundleDir(exe), env)
 		report["whisper"] = w
 		if err != nil {
@@ -178,6 +183,30 @@ func selfTestHandoffPage(exe string) (string, error) {
 }
 
 var handoffAssetRe = regexp.MustCompile(`(?:src|href)="(\.?/?assets/[^"]+)"`)
+
+// selfTestServerWorkers: the worker bundles the server starts from beside
+// lib/server.mjs are there and parse as ESM under the bundled Node.
+// Without embedding.worker.js (0.4.956–0.4.1190) local embedding models
+// loaded on the server's main thread.
+func selfTestServerWorkers(ctx context.Context, bundle string) ([]string, error) {
+	node := filepath.Join(bundle, "runtime", "node")
+	if runtime.GOOS == "windows" {
+		node += ".exe"
+	}
+	node = sidecar.Z1BundleNode(bundle, node)
+	var found []string
+	for _, name := range []string{"messageScan.worker.js", "embedding.worker.js"} {
+		path := filepath.Join(bundle, "lib", name)
+		if _, err := os.Stat(path); err != nil {
+			return found, fmt.Errorf("the server's %s is not in the app: %w", name, err)
+		}
+		if out, err := exec.CommandContext(ctx, node, "--check", path).CombinedOutput(); err != nil {
+			return found, fmt.Errorf("the server's %s does not parse under the bundled Node: %w: %s", name, err, tail(string(out), 5))
+		}
+		found = append(found, name)
+	}
+	return found, nil
+}
 
 // selfTestWhisper loads @fugood/whisper.node from the bundle the way speech
 // input's helper does (internal/app/speech_whisper.go: the bundled Node,

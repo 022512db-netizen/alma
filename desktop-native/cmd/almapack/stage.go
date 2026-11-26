@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -125,7 +126,7 @@ func (p *packer) ensureServer() error {
 		return err
 	}
 	mjs := filepath.Join(p.repo, "bin", "server.mjs")
-	if exists(mjs) && !p.rebuildServer {
+	if p.serverBuilt(mjs) && !p.rebuildServer {
 		return nil
 	}
 	if !exists(filepath.Join(p.repo, "scripts", "build-server.ts")) {
@@ -163,6 +164,62 @@ func (p *packer) runtimePackages() []string {
 		return defaultRuntimePackages
 	}
 	return pkgs
+}
+
+// defaultServerWorkers are the worker bundles scripts/build-server.ts
+// writes into bin/ beside server.mjs; serverWorkers reads that script when
+// present so the two stay one list.
+var defaultServerWorkers = []string{"messageScan.worker.js", "embedding.worker.js"}
+
+var serverWorkerOutfile = regexp.MustCompile(`'bin/([A-Za-z0-9_.-]+\.worker\.js)'`)
+
+func (p *packer) serverWorkers() []string {
+	b, err := os.ReadFile(filepath.Join(p.repo, "scripts", "build-server.ts"))
+	if err != nil {
+		return defaultServerWorkers
+	}
+	var names []string
+	for _, m := range serverWorkerOutfile.FindAllStringSubmatch(string(b), -1) {
+		if !slices.Contains(names, m[1]) {
+			names = append(names, m[1])
+		}
+	}
+	if len(names) == 0 {
+		return defaultServerWorkers
+	}
+	return names
+}
+
+// serverBuilt reports whether mjs and the worker bundles beside it are
+// there: a bin/ from before build-server.ts wrote a worker is built again.
+func (p *packer) serverBuilt(mjs string) bool {
+	if !exists(mjs) {
+		return false
+	}
+	for _, name := range p.serverWorkers() {
+		if !exists(filepath.Join(filepath.Dir(mjs), name)) {
+			return false
+		}
+	}
+	return true
+}
+
+// stageServerWorkers copies the worker bundles the server starts from
+// beside server.mjs. One left out sends its work to the server's main
+// thread, as every native build from 0.4.956 to 0.4.1190 did with local
+// embeddings ("[LocalEmbedding] Worker unavailable (Cannot find module
+// …/lib/embedding.worker.js)") and the message scans.
+func (p *packer) stageServerWorkers(lib string) error {
+	for _, name := range p.serverWorkers() {
+		src := filepath.Join(filepath.Dir(p.x4ServerMJS()), name)
+		if !exists(src) {
+			return fmt.Errorf("%s is missing: pnpm build:server writes it beside server.mjs (pass -rebuild-server)", src)
+		}
+		if err := copyFile(src, filepath.Join(lib, name), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // pkgVersion is the version of pkg the repo has installed, else the range
@@ -291,6 +348,9 @@ func (p *packer) stage() error {
 	if tui := filepath.Join(p.repo, "bin", "tui.mjs"); exists(tui) {
 		copyFile(tui, filepath.Join(lib, "tui.mjs"), 0o644)
 	}
+	if err := p.stageServerWorkers(lib); err != nil {
+		return err
+	}
 	manifest := p.repoDependencies()
 	deps := map[string]string{}
 	for _, pkg := range p.runtimePackages() {
@@ -348,7 +408,11 @@ func (p *packer) stage() error {
 	if err := command(lib, env, npmBin, npmArgs...); err != nil {
 		return err
 	}
-	os.Remove(filepath.Join(lib, "package.json"))
+	// The install manifest goes; what stays tells Node the worker bundles
+	// are ESM, as in the server package (scripts/build-server-package.ts).
+	if err := os.WriteFile(filepath.Join(lib, "package.json"), []byte("{ \"type\": \"module\" }\n"), 0o644); err != nil {
+		return err
+	}
 	pruneWhisperVariants(filepath.Join(lib, "node_modules"))
 	if err := p.whisperAddFast(filepath.Join(lib, "node_modules")); err != nil {
 		return err

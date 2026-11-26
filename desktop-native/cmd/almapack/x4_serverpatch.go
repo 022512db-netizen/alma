@@ -72,7 +72,7 @@ func (p *packer) x4PatchedServer() (bool, error) {
 		// Every patch is in the repo's own source now: build the repo's
 		// server as it is and only prove the bundle carries each one.
 		mjs := filepath.Join(p.repo, "bin", "server.mjs")
-		if !exists(mjs) || p.rebuildServer {
+		if !p.serverBuilt(mjs) || p.rebuildServer {
 			logf("pnpm build:server in %s", p.repo)
 			if err := command(p.repo, nil, "pnpm", "build:server"); err != nil {
 				return false, err
