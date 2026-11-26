@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -130,7 +131,9 @@ func (f *fakeHub) argsOf(key string) *jsonx.Object {
 
 func hubReg(f *fakeHub) (*router.Registry, *Service) {
 	reg := router.New("")
-	s := &Service{DataDir: "unused", Hub: f.hub}
+	// A folder of its own: a new chat with a task is written down (spawned.go).
+	dir, _ := os.MkdirTemp("", "herdr-b88-")
+	s := &Service{DataDir: dir, Hub: f.hub}
 	s.sleep = func(int) {}
 	s.randName = func() string { return "1a2b3c4d" }
 	s.kill = func(float64, string) {}

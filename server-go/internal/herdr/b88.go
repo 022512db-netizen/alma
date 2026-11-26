@@ -579,6 +579,11 @@ func (s *Service) task(w http.ResponseWriter, r *http.Request, body []byte, over
 	if err != nil {
 		return hubFailed(w, r, err)
 	}
+	// A chat opened for a task (not one opened empty, for the user) is
+	// Alma's own: its agent quits soon after the task is over (spawned.go).
+	if !result.reused && jsTrim(text) != "" {
+		s.markSpawned(result.pane)
+	}
 	stops, follower := false, ""
 	if jsTrim(text) != "" {
 		if stops, follower, err = h.follower(thread); err != nil {

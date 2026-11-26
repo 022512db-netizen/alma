@@ -168,6 +168,8 @@ export class HerdrSleep {
 
 export interface SleepPolicy {
     idleMs: number;
+    /** A pane's own idle time before it sleeps, in place of idleMs; null: it stays awake. */
+    idleMsOf?: (p: ArchivePane) => number | null;
     now: number;
     perSweep: number;
     lastActive: (p: ArchivePane) => number | null;
@@ -190,11 +192,53 @@ export function pickSleepable(snapshot: unknown, policy: SleepPolicy): { pane: A
         if (!p.agent || !resumableAgentOf(p) || !p.agent_session?.value) continue;
         if (p.agent_status === 'working' || p.agent_status === 'blocked') continue;
         if (policy.keep(p)) continue;
+        const idleMs = policy.idleMsOf ? policy.idleMsOf(p) : policy.idleMs;
+        if (idleMs === null) continue;
         const last = policy.lastActive(p);
-        if (last === null || policy.now - last < policy.idleMs) continue;
+        if (last === null || policy.now - last < idleMs) continue;
         out.push({ pane: p, lastActive: last });
     }
     return out.sort((a, b) => a.lastActive - b.lastActive).slice(0, policy.perSweep);
+}
+
+/**
+ * A chat the personal agent follows stays awake while its task moves (it
+ * worked or stopped within this long): the agent's next step lands at
+ * once. Past it the chat sleeps like any other; a follow that was never
+ * stopped no longer keeps an agent up for days.
+ */
+export const FOLLOWED_AWAKE_MS = 60 * 60_000;
+
+/** Whether a follow keeps its chat awake now (see FOLLOWED_AWAKE_MS). */
+export function followKeepsAwake(w: { startedAt: number; activeAt?: number } | undefined, now: number): boolean {
+    return !!w && now - (w.activeAt ?? w.startedAt) < FOLLOWED_AWAKE_MS;
+}
+
+export interface ReapRule {
+    /** Any chat's idle time before it sleeps; null: sleeping is off. */
+    sleepMs: number | null;
+    /** The idle time of a chat Alma opened for a task, once nobody follows it; null: off. */
+    reapMs: number | null;
+    /** Chats `alma herdr new` opened with a task (spawned-chats.json). */
+    spawned: Set<string>;
+    /** Whether the personal agent still follows the chat's task. */
+    followed: (paneId: string) => boolean;
+}
+
+/**
+ * How long a chat sits unused before its agent quits. A chat Alma opened
+ * for a task, and no longer follows (its task is over: `alma herdr follow
+ * --stop`, or it was never followed), goes after `reapMs`: nobody else
+ * was using that agent, and every coding agent holds hundreds of MB (a big
+ * task's Claude Code, GBs). Every other chat, the user's own and one whose
+ * task Alma still follows, waits the usual `sleepMs`. Either way the tab
+ * stays and the first message wakes the agent on its session.
+ */
+export function sleepLimit(paneId: string, rule: ReapRule): number | null {
+    if (rule.reapMs !== null && rule.spawned.has(paneId) && !rule.followed(paneId)) {
+        return rule.sleepMs === null ? rule.reapMs : Math.min(rule.reapMs, rule.sleepMs);
+    }
+    return rule.sleepMs;
 }
 
 /** Methods that type into a pane: a sleeping one wakes first. */

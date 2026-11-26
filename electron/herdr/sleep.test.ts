@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
 
-import { backgroundWork, HerdrSleep, parsePs, pickSleepable, sideFolderMtime, wakeTarget, type SleepingPane } from './sleep';
+import { backgroundWork, FOLLOWED_AWAKE_MS, followKeepsAwake, HerdrSleep, parsePs, pickSleepable, sideFolderMtime, sleepLimit, wakeTarget, type SleepingPane } from './sleep';
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-sleep-')), 'sleeping.json');
 
@@ -107,6 +107,55 @@ describe('pickSleepable', () => {
 
     it('skips a chat whose last use is unknown', () => {
         expect(pickSleepable({ panes: [pane('a')] }, policy({ lastActive: () => null }))).toEqual([]);
+    });
+
+    it('takes each chat by its own idle time, and leaves one with none awake', () => {
+        // 'a' idle 90 min, 'fresh' idle 10 min.
+        const snap = { panes: [pane('a'), pane('fresh'), pane('never')] };
+        const idleMsOf = (p: { pane_id: string }) => (p.pane_id === 'fresh' ? 5 * 60_000 : p.pane_id === 'never' ? null : 120 * 60_000);
+        expect(pickSleepable(snap, policy({ idleMsOf })).map(c => c.pane.pane_id)).toEqual(['fresh']);
+    });
+});
+
+// psiKENT: the Claude Code processes Alma started for tasks stayed up after
+// the tasks were done, 98 of them. A chat Alma opened for a task quits its
+// agent soon after the task is over; the user's own chats keep the usual wait.
+describe('sleepLimit', () => {
+    const rule = (over: Partial<Parameters<typeof sleepLimit>[1]> = {}) => ({
+        sleepMs: 30 * 60_000,
+        reapMs: 10 * 60_000,
+        spawned: new Set(['alma', 'followed']),
+        followed: (id: string) => id === 'followed',
+        ...over,
+    });
+
+    it("quits Alma's own chats sooner once nobody follows their task", () => {
+        expect(sleepLimit('alma', rule())).toBe(10 * 60_000);
+        // The task is still followed (not confirmed over): the usual wait.
+        expect(sleepLimit('followed', rule())).toBe(30 * 60_000);
+        // The user's own chat: never the shorter one.
+        expect(sleepLimit('mine', rule())).toBe(30 * 60_000);
+    });
+
+    it('never makes a chat wait longer than the usual sleep', () => {
+        expect(sleepLimit('alma', rule({ reapMs: 60 * 60_000 }))).toBe(30 * 60_000);
+    });
+
+    it('turns off on its own, and works with sleeping off', () => {
+        expect(sleepLimit('alma', rule({ reapMs: null }))).toBe(30 * 60_000);
+        expect(sleepLimit('alma', rule({ sleepMs: null }))).toBe(10 * 60_000);
+        expect(sleepLimit('mine', rule({ sleepMs: null }))).toBeNull();
+        expect(sleepLimit('followed', rule({ sleepMs: null }))).toBeNull();
+    });
+
+    it('a follow keeps its chat awake only while the task moves', () => {
+        const now = 10 * FOLLOWED_AWAKE_MS;
+        expect(followKeepsAwake(undefined, now)).toBe(false);
+        expect(followKeepsAwake({ startedAt: now - 1_000 }, now)).toBe(true);
+        expect(followKeepsAwake({ startedAt: 0, activeAt: now - FOLLOWED_AWAKE_MS + 1_000 }, now)).toBe(true);
+        // A follow never stopped, idle for hours, no longer holds the agent up.
+        expect(followKeepsAwake({ startedAt: 0, activeAt: now - FOLLOWED_AWAKE_MS }, now)).toBe(false);
+        expect(followKeepsAwake({ startedAt: now - 3 * FOLLOWED_AWAKE_MS }, now)).toBe(false);
     });
 });
 

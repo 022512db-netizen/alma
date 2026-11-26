@@ -47,9 +47,13 @@ export interface ArchiveSettings {
     sleep_enabled: boolean;
     /** How long a chat sits unused before its agent goes to sleep. */
     sleep_minutes: number;
+    /** Chats Alma opened for a task quit their agent sooner, once the task is over (sleep.ts sleepLimit). */
+    reap_enabled: boolean;
+    /** How long such a chat sits unused before its agent quits. */
+    reap_minutes: number;
 }
 
-export const DEFAULT_ARCHIVE_SETTINGS: ArchiveSettings = { enabled: true, max_tabs: 6, idle_hours: 3, sleep_enabled: true, sleep_minutes: 30 };
+export const DEFAULT_ARCHIVE_SETTINGS: ArchiveSettings = { enabled: true, max_tabs: 6, idle_hours: 3, sleep_enabled: true, sleep_minutes: 30, reap_enabled: true, reap_minutes: 10 };
 
 /** The most chats the list keeps; the oldest go first. */
 export const ARCHIVE_KEEP = 300;
@@ -137,6 +141,8 @@ export class HerdrArchive {
             idle_hours: num(v?.idle_hours, 0.25, 24 * 30, d.idle_hours),
             sleep_enabled: typeof v?.sleep_enabled === 'boolean' ? v.sleep_enabled : d.sleep_enabled,
             sleep_minutes: Math.round(num(v?.sleep_minutes, 5, 24 * 60, d.sleep_minutes)),
+            reap_enabled: typeof v?.reap_enabled === 'boolean' ? v.reap_enabled : d.reap_enabled,
+            reap_minutes: Math.round(num(v?.reap_minutes, 1, 24 * 60, d.reap_minutes)),
         };
     }
 

@@ -100,6 +100,8 @@ alma herdr close --pane w2:p31
 
 Closes the chat's tab. When `alma herdr new` opened the workspace itself (`--cwd` had none) and no other chat is left in it, the workspace closes too; a workspace the user already had stays open. Close only chats you opened for a task that is over, or that the user asked to close.
 
+You don't need to close chats to free memory. A chat `alma herdr new` opened with a task quits its agent by itself about 10 minutes after it last moved, once nobody follows it (you never did, or you ran `alma herdr follow --pane <pane> --stop`): the tab stays with its conversation, and the next `send` starts the agent again on the same session. So when a followed task is over, stop following it; don't leave a finished chat followed.
+
 ## A pane's terminal itself
 
 `send` hands a task to an agent. To run a command in a pane's terminal instead — a shell with no agent in it (`alma herdr chats` lists it as `none`), a dev server, a test run — type into it directly:

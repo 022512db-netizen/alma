@@ -38,13 +38,13 @@ import { HerdrPins } from './pins';
 import { HerdrArchive, pickArchivable, resumableAgentOf, type ArchivedChat, type ArchivePane, type ArchiveSettings } from './archive';
 import { HerdrPRs } from './prs';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
-import { backgroundWork, HerdrSleep, parsePs, pickSleepable, sideFolderMtime, wakeTarget } from './sleep';
+import { backgroundWork, followKeepsAwake, HerdrSleep, parsePs, pickSleepable, sideFolderMtime, sleepLimit, wakeTarget } from './sleep';
 import { alertText, type AlertSnapshot } from './alert-text';
 import { latestTurn, PaneTurnTitles, TurnTitles, type TurnSummarizer } from './turn-title';
 import { permissionPrompt } from './prompt';
 import { HerdrScreenStream, screenSizeRequest } from './screen';
 import { launchUrl, openableUrl, openUrlHere } from './open-url';
-import { forgetOpened, markOpened, readOpened } from './opened';
+import { forgetOpened, markOpened, pruneOpened, readOpened, SPAWNED_FILE, SPAWNED_MAX } from './opened';
 import { findWorkspace, listWorkspaces, sendTask, taskLine, type TaskAgent, type TaskResult } from './task';
 import { installManagedSkill, installSendSkill } from './send-skill';
 import { SWARM_SKILL, SWARM_SKILL_NAME } from '../swarm/skill';
@@ -445,6 +445,10 @@ class HerdrService {
     /** When a sleeping pane was last missing from the snapshot. */
     private sleepMissing = new Map<string, number>();
     private sleepSweeping = false;
+    /** Chats `alma herdr new` opened for a task (opened.ts; Go's task route adds to it too): their agents quit sooner once it is over. */
+    readonly spawnedFile: string;
+    /** When a spawned chat was last missing from the snapshot. */
+    private spawnedMissing = new Map<string, number>();
     readonly activity: HerdrLiveActivity;
     private codexSessions = new CodexSessionFinder();
     private claudeSessions = new ClaudeSessionFinder({
@@ -516,6 +520,7 @@ class HerdrService {
         // under a test's named herdr session.
         if (!session && process.env.ALMA_HERDR_AUTOARCHIVE !== '0') setInterval(() => void this.sweepArchive(), 2 * 60_000).unref();
         this.sleep = new HerdrSleep(session ? null : path.join(options.dataDir, 'sleeping.json'));
+        this.spawnedFile = path.join(options.dataDir, SPAWNED_FILE);
         if (!session && process.env.ALMA_HERDR_SLEEP !== '0') setInterval(() => void this.sweepSleep(), 60_000).unref();
         this.watches = new HerdrTaskWatches(options.onTaskStopped ? path.join(options.dataDir, 'task-watches.json') : null, Date.now, () =>
             this.followedChanged()
@@ -1464,22 +1469,33 @@ class HerdrService {
 
     /**
      * Puts the chats nobody has used for a while to sleep: their agents quit
-     * and their tabs stay (sleep.ts). Ones someone has open, a task follows
-     * or another computer runs stay awake. Returns how many went to sleep.
+     * and their tabs stay (sleep.ts). A chat Alma opened for a task goes
+     * soon after the task is over (sleepLimit); ones someone has open, a
+     * task follows that is still moving, or another computer runs stay
+     * awake. Returns how many went to sleep.
      */
     async sweepSleep(): Promise<number> {
         const prefs = this.archive.settings();
-        if (!prefs.sleep_enabled || this.sleepSweeping || !this.hub.isOnline()) return 0;
+        if ((!prefs.sleep_enabled && !prefs.reap_enabled) || this.sleepSweeping || !this.hub.isOnline()) return 0;
         this.sleepSweeping = true;
         try {
             await this.recheckAwaitingAnswer();
-            const picks = pickSleepable(this.hub.currentSnapshot(), {
-                idleMs: prefs.sleep_minutes * 60_000,
-                now: Date.now(),
+            const snapshot = this.hub.currentSnapshot();
+            const now = Date.now();
+            const rule = {
+                sleepMs: prefs.sleep_enabled ? prefs.sleep_minutes * 60_000 : null,
+                reapMs: prefs.reap_enabled ? prefs.reap_minutes * 60_000 : null,
+                spawned: new Set(this.spawnedChats(snapshot, now)),
+                followed: (id: string) => !!this.watches.get(id),
+            };
+            const picks = pickSleepable(snapshot, {
+                idleMs: rule.sleepMs ?? Infinity,
+                idleMsOf: p => sleepLimit(p.pane_id, rule),
+                now,
                 perSweep: 4,
                 lastActive: p => this.lastActive(p),
                 keep: p =>
-                    !!this.watches.get(p.pane_id) ||
+                    followKeepsAwake(this.watches.get(p.pane_id), now) ||
                     !!this.remoteAddress(p.pane_id) ||
                     this.viewers.has(p.pane_id) ||
                     this.closing.has(p.pane_id) ||
@@ -1506,6 +1522,34 @@ class HerdrService {
             return n;
         } finally {
             this.sleepSweeping = false;
+        }
+    }
+
+    /**
+     * The chats `alma herdr new` opened for a task that are still open.
+     * One gone from the snapshot for five minutes (its tab closed) is
+     * forgotten, so a pane id herdr hands out again later isn't taken for it.
+     */
+    private spawnedChats(snapshot: unknown, now: number): string[] {
+        const panes = (snapshot as { panes?: { pane_id: string }[] } | null)?.panes ?? [];
+        // No panes at all: herdr is starting or restarting, not every tab closed.
+        if (!panes.length) return readOpened(this.spawnedFile);
+        const ids = new Set(panes.map(p => p.pane_id));
+        for (const id of this.spawnedMissing.keys()) if (ids.has(id)) this.spawnedMissing.delete(id);
+        try {
+            return pruneOpened(this.spawnedFile, id => {
+                if (ids.has(id)) return false;
+                const since = this.spawnedMissing.get(id);
+                if (since === undefined) this.spawnedMissing.set(id, now);
+                else if (now - since > 5 * 60_000) {
+                    this.spawnedMissing.delete(id);
+                    return true;
+                }
+                return false;
+            });
+        } catch (err) {
+            console.warn('[herdr] spawned chats:', err instanceof Error ? err.message : err);
+            return readOpened(this.spawnedFile);
         }
     }
 
@@ -2145,6 +2189,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (typeof b.idle_hours === 'number') change.idle_hours = b.idle_hours;
         if (typeof b.sleep_enabled === 'boolean') change.sleep_enabled = b.sleep_enabled;
         if (typeof b.sleep_minutes === 'number') change.sleep_minutes = b.sleep_minutes;
+        if (typeof b.reap_enabled === 'boolean') change.reap_enabled = b.reap_enabled;
+        if (typeof b.reap_minutes === 'number') change.reap_minutes = b.reap_minutes;
         res.json({ settings: svc.archive.setSettings(change) });
         void svc.sweepArchive();
         void svc.sweepSleep();
@@ -2351,7 +2397,16 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         await svc.ensureOnline();
         if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
         try {
-            res.json(await startHerdrTask(svc, options, openedFile, b));
+            const r = await startHerdrTask(svc, options, openedFile, b);
+            // A chat opened for a task (not one opened empty, for the user) is Alma's own: its agent quits soon after the task is over.
+            if (!r.result.reused && typeof b.text === 'string' && b.text.trim()) {
+                try {
+                    markOpened(svc.spawnedFile, r.result.pane_id, SPAWNED_MAX);
+                } catch (err) {
+                    console.warn('[herdr] remember spawned chat:', err instanceof Error ? err.message : err);
+                }
+            }
+            res.json(r);
         } catch (err) {
             const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
             res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
