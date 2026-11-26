@@ -95,6 +95,9 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// The agent that left this pane mid-turn (crashed, killed), and when.
     var exitedAgent: String?
     var exitedAt: Double?
+    /// When the chat last moved: someone used it, or its agent wrote to its
+    /// session, to the minute. An older Mac doesn't say.
+    var lastActive: Date?
 
     init?(_ j: JSONValue) {
         guard let id = j["pane_id"]?.string, let ws = j["workspace_id"]?.string, let tab = j["tab_id"]?.string else { return nil }
@@ -112,6 +115,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         blockedKind = j["blocked_kind"]?.string
         exitedAgent = j["agent_exited"]?["agent"]?.string
         exitedAt = j["agent_exited"]?["at"]?.double
+        lastActive = j["last_active"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) }
     }
 
     /// Its agent quit mid-turn and nothing runs there now: someone should look.
@@ -257,6 +261,23 @@ struct HerdrSnapshot: Equatable, Sendable {
     }
 
     var anyBlocked: Bool { panes.contains { $0.agent != nil && $0.agentStatus == .blocked } }
+
+    /// When the tab's chat last moved: its latest pane's.
+    func lastActive(of tab: HerdrTab) -> Date? {
+        panes.lazy.filter { $0.tabID == tab.id }.compactMap(\.lastActive).max()
+    }
+
+    /// Whether the Mac says when chats last moved (an older one doesn't).
+    var knowsTimes: Bool { panes.contains { $0.lastActive != nil } }
+
+    /// The row's title: the tab's name when someone gave it one, else what
+    /// its lead agent's chat is about (`name(of:)`), else its number.
+    func title(of tab: HerdrTab) -> String {
+        if tab.isNamed { return tab.label }
+        let panes = panes(in: tab)
+        guard let lead = panes.first(where: { $0.agent != nil }) ?? panes.first else { return tab.displayName }
+        return name(of: lead)
+    }
 }
 
 // MARK: - Pull requests

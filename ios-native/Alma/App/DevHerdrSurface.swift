@@ -13,6 +13,7 @@ import SwiftUI
 /// ALMA_DEV_HERDR_REPLY=1: a reply comes in live 2.5s after a chat opens.
 /// ALMA_DEV_HERDR_CODEX=1: p4's calls have all finished and a note follows.
 /// ALMA_DEV_HERDR_ARCHIVED=open: the Archived page opens; =0: none archived.
+/// ALMA_DEV_HERDR_MANY=1: dozens of chats over two months, with times.
 struct DevHerdrSurface: View {
     @AppEnvironment private var app
     @State private var path: [String] = []
@@ -66,11 +67,12 @@ enum DevHerdrFixture {
         func tab(_ id: String, _ ws: String, _ n: Int, _ label: String, _ status: String) -> JSONValue {
             ["tab_id": .string(id), "workspace_id": .string(ws), "number": .number(Double(n)), "label": .string(label), "agent_status": .string(status)]
         }
-        func pane(_ id: String, _ tab: String, _ ws: String, _ agent: String, _ status: String, _ cwd: String, _ turn: String, kind: String? = nil) -> JSONValue {
+        func pane(_ id: String, _ tab: String, _ ws: String, _ agent: String, _ status: String, _ cwd: String, _ turn: String, kind: String? = nil, minutesAgo: Double? = nil) -> JSONValue {
             var p: [String: JSONValue] = ["pane_id": .string(id), "tab_id": .string(tab), "workspace_id": .string(ws), "agent": .string(agent),
                                           "agent_status": .string(status), "cwd": .string(cwd), "turn_title": .string(turn),
                                           "agent_session": ["agent": .string(agent), "kind": "id", "value": .string("s-" + id)]]
             if let kind { p["blocked_kind"] = .string(kind) }
+            if let minutesAgo { p["last_active"] = .number((Date.now.timeIntervalSince1970 - minutesAgo * 60) * 1000) }
             return .object(p)
         }
         // ALMA_DEV_HERDR_AGY=1: Antigravity refused the turn (p9); only
@@ -98,6 +100,28 @@ enum DevHerdrFixture {
             pane("p5", "t5", "w2", "codex", "working", "/Users/me/magpie", "Index the docs for search"),
             pane("p8", "t8", "w3", "claude", "idle", "/Users/me/website", "Rewrite the hero"),
         ]
+        // ALMA_DEV_HERDR_MANY=1: a Mac with dozens of chats, unnamed tabs
+        // (herdr's numbers), each saying when it last moved, over two months.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_MANY"] == "1" {
+            let topics = ["Fix the login redirect", "Speed up the sidebar", "Port the search to Go", "Why does CI hang", "Dark mode contrast",
+                          "Add PDF export", "Trim the bundle", "Retry on 429", "Clean up the logger", "Upgrade to Node 22", "Crash on resume",
+                          "Widget timeline", "Keyboard shortcuts", "Docs for the relay", "Localize the onboarding", "Tune the vector index",
+                          "Memory leak in the pager", "Split the settings page", "Read Aloud voices", "Thread export to Markdown"]
+            let spaces = [("w1", "/Users/me/alma"), ("w1", "/Users/me/alma"), ("w2", "/Users/me/magpie"), ("w3", "/Users/me/website")]
+            for i in 0..<44 {
+                let id = "L\(i)", (ws, cwd) = spaces[i % spaces.count]
+                // Denser near now: minutes today, then days, then weeks.
+                let minutes = Double(i * i) * 45 + 20
+                let status = i == 1 ? "done" : i == 3 ? "done" : "idle"
+                tabs.append(tab("t" + id, ws, 140 + i, "\(140 + i)", status))
+                panes.append(pane("p" + id, "t" + id, ws, i % 3 == 0 ? "codex" : "claude", status, cwd, topics[i % topics.count], minutesAgo: minutes))
+            }
+            panes = panes.map { p in
+                guard p["last_active"] == nil, case .object(var o) = p else { return p }
+                o["last_active"] = .number((Date.now.timeIntervalSince1970 - 5 * 60) * 1000)
+                return .object(o)
+            }
+        }
         if agy {
             tabs.append(tab("t9", "w2", 3, "Try Antigravity", "done"))
             panes.append(pane("p9", "t9", "w2", "agy", "done", "/Users/me/magpie", "测试一下"))
@@ -477,6 +501,10 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             let made = lock.withLock { madeFolders[dir] ?? [] }
             json = ["path": .string(dir), "parent": dir == "/" ? .null : .string(parent), "home": .string(home), "truncated": false,
                     "entries": .array(((tree[dir] ?? []) + made).sorted { $0.localizedStandardCompare($1) == .orderedAscending }.map { ["name": .string($0), "path": .string(dir == "/" ? "/" + $0 : dir + "/" + $0)] })]
+        } else if path.hasPrefix("/api/herdr/search") {
+            // What the chats said: one hit, in a chat whose name doesn't match.
+            let q = URLComponents(string: path)?.queryItems?.first { $0.name == "q" }?.value ?? ""
+            json = ["hits": .array(q.isEmpty ? [] : [["pane": "p6", "snippet": .string("…so the \(q) lands after the build step, and the notes list it under Fixes. I'll draft the rest once…")]])]
         } else if path.hasPrefix("/api/herdr/prs") {
             json = ["prs": DevHerdrFixture.prs]
         } else if path.hasPrefix("/api/herdr/pr/merge") {

@@ -96,6 +96,20 @@ struct AgentsHomeView: View {
     @AppStorage("agents.needsYouFolded") private var needsYouFolded = false
     @AppStorage("agents.workingFolded") private var workingFolded = false
     @AppStorage("agents.settledFolded") private var settledFolded = false
+    @AppStorage("agents.yesterdayFolded") private var yesterdayFolded = false
+    @AppStorage("agents.weekFolded") private var weekFolded = false
+    /// The oldest chats fold away until wanted.
+    @AppStorage("agents.earlierFolded") private var earlierFolded = true
+    /// Needs You shows its first few; the rest wait behind "N more".
+    @State private var needsYouAll = false
+    /// Needs You has scrolled out of sight: the pill at the top stands in.
+    @State private var trayGone = false
+    /// A row to bring into view (the scrubber's pick, the pill's tap).
+    @State private var scrollTarget: String?
+    /// Bumped by ⌘K or / to put the keyboard in the search field.
+    @State private var searchFocus = 0
+    /// What the chats' own words matched: pane → the words around it.
+    @State private var contentHits: [String: String] = [:]
     /// The chats pinned to the top, per computer, in the order they were
     /// pinned (tab ids, one per line): kept here only for a Mac whose Alma
     /// doesn't keep them (AgentsModel.pinned); a newer one takes them once.
@@ -143,26 +157,7 @@ struct AgentsHomeView: View {
         let later = later
         let urgent = mine.filter { later[$0.tabID] == nil }
         let hits = AgentSearch.terms(query).isEmpty ? nil : searchHits(snapshot, urgent: urgent)
-        Group {
-            if sidebarSelection != nil {
-                List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent, hits: hits) }
-                    .listStyle(.sidebar)
-                    // The sidebar's own margins are for a narrow column with
-                    // a window edge beside it; a whole phone screen with the
-                    // rail clearing the right edge needs only the page's.
-                    .contentMargins(.leading, rail ? 0 : nil, for: .scrollContent)
-                    // One space's chats have no header under the bar, and
-                    // the sidebar's gap between sections stood empty there.
-                    .listSectionSpacing(rail ? .compact : .default)
-                    .onScrolledPast(40) { headingGone = $0 }
-            } else {
-                // Rows straight on the page, no card behind them.
-                // Grouped, not plain: a plain list pins its headers, and
-                // the workspace bar would stick to the top.
-                List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent, hits: hits) }
-                    .listStyle(.grouped)
-            }
-        }
+        scrollingList(agents: agents, snapshot: snapshot, urgent: urgent, later: later, hits: hits)
         // A long press opens a row's menu, so dragging waits for Reorder.
         .environment(\.editMode, $editMode)
         .scrollContentBackground(.hidden)
@@ -288,7 +283,18 @@ struct AgentsHomeView: View {
             }
         }
         .refreshable { agents?.kick() }
-        .modifier(AgentListSearch(query: $query, sidebar: sidebarSelection != nil, openPage: sidebarSelection?.wrappedValue))
+        .modifier(AgentListSearch(query: $query, sidebar: sidebarSelection != nil, openPage: sidebarSelection?.wrappedValue, focusRequest: searchFocus))
+        // ⌘K or / from a hardware keyboard, as on the desktop.
+        .background { searchShortcuts }
+        // The chats' own words, asked of the computer once typing pauses.
+        .task(id: query) {
+            let q = query.trimmingCharacters(in: .whitespaces)
+            guard q.count >= 2, let agents else { contentHits = [:]; return }
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            let found = await agents.searchChats(q)
+            if !Task.isCancelled { contentHits = found }
+        }
         .overlay {
             if let hits, hits.isEmpty, !snapshot.workspaces.isEmpty {
                 ContentUnavailableView.search(text: query.trimmingCharacters(in: .whitespaces))
@@ -398,11 +404,12 @@ struct AgentsHomeView: View {
                 .padding(.bottom, 4)
             }
         }
+        .id(Self.topRowID)
         if let hits {
             // A search finds chats wherever they are: pinned, waiting on
             // you, put off until later. One section, no folds.
             Section {
-                ForEach(hits) { hit in tabRow(hit.tab, snapshot: snapshot, route: hit.route) }
+                ForEach(hits) { hit in tabRow(hit.tab, snapshot: snapshot, route: hit.route, snippet: hit.snippet) }
             }
             .listSectionSeparator(.hidden)
         } else {
@@ -426,6 +433,8 @@ struct AgentsHomeView: View {
         let tab: HerdrTab
         /// A chat waiting on you opens the pane that asked, as under Needs You.
         let route: String?
+        /// The words of the chat the query matched, when they did.
+        var snippet: String?
         var id: String { tab.id }
     }
 
@@ -450,11 +459,99 @@ struct AgentsHomeView: View {
         // Anything the sections above leave out is still found, last.
         order += spaces.flatMap { snapshot.tabs(in: $0, sortedBy: chatSort) }
         let agents = app.agents
-        return AgentSearch.filter(order.filter { ids.contains($0.workspaceID) }, query: query, in: snapshot) { agents?.pr(for: $0)?.pr }
-            .map { SearchHit(tab: $0, route: routes[$0.id]) }
+        let shownOrder = order.filter { ids.contains($0.workspaceID) }
+        // What the chats said, by tab: the pane that said it opens.
+        var said: [String: (pane: String, snippet: String)] = [:]
+        for (pane, snippet) in contentHits {
+            if let p = snapshot.pane(pane), said[p.tabID] == nil { said[p.tabID] = (pane, snippet) }
+        }
+        var out = AgentSearch.filter(shownOrder, query: query, in: snapshot) { agents?.pr(for: $0)?.pr }
+            .map { SearchHit(tab: $0, route: routes[$0.id], snippet: said[$0.id]?.snippet) }
+        // Then the chats found only by their words, in the list's order.
+        var seen = Set(out.map(\.tab.id))
+        for tab in shownOrder where said[tab.id] != nil && seen.insert(tab.id).inserted {
+            out.append(SearchHit(tab: tab, route: routes[tab.id] ?? said[tab.id].map { AgentRoute.pane($0.pane) }, snippet: said[tab.id]?.snippet))
+        }
+        return out
     }
 
     // MARK: Later
+
+    /// The list itself, with what floats over it: the queue pill once
+    /// Needs You scrolled away, and the time × project scrubber.
+    @ViewBuilder
+    private func scrollingList(agents: AgentsModel?, snapshot: HerdrSnapshot, urgent: [HerdrPane], later: [String: Date], hits: [SearchHit]?) -> some View {
+        ScrollViewReader { proxy in Group {
+            if sidebarSelection != nil {
+                List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent, hits: hits) }
+                    .listStyle(.sidebar)
+                    // The sidebar's own margins are for a narrow column with
+                    // a window edge beside it; a whole phone screen with the
+                    // rail clearing the right edge needs only the page's.
+                    .contentMargins(.leading, rail ? 0 : nil, for: .scrollContent)
+                    // One space's chats have no header under the bar, and
+                    // the sidebar's gap between sections stood empty there.
+                    .listSectionSpacing(rail ? .compact : .default)
+                    .onScrolledPast(40) { headingGone = $0 }
+            } else {
+                // Rows straight on the page, no card behind them.
+                // Grouped, not plain: a plain list pins its headers, and
+                // the workspace bar would stick to the top.
+                List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent, hits: hits) }
+                    .listStyle(.grouped)
+            }
+        }
+        .onScrolledPast(trayEnd(urgent: urgent)) { gone in
+            if gone != trayGone { withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2)) { trayGone = gone } }
+        }
+        #if DEBUG
+        // ALMA_DEV_HERDR_SCROLL=<tab>: the list scrolled to that chat (the pill shows).
+        .task {
+            guard let tab = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SCROLL"] else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            earlierFolded = false
+            scrollTarget = Self.rowID(tab)
+        }
+        #endif
+        .onChange(of: scrollTarget) { _, id in
+            guard let id else { return }
+            // After the update that unfolded or filtered the list has laid
+            // the row out.
+            Task {
+                try? await Task.sleep(for: .milliseconds(80))
+                withAnimation(.timingCurve(0.77, 0, 0.175, 1, duration: 0.3)) { proxy.scrollTo(id, anchor: .top) }
+                scrollTarget = nil
+            }
+        }
+        }
+        .overlay(alignment: .top) {
+            if trayGone, hits == nil, !editMode.isEditing, let agents {
+                QueuePill(blocked: urgent.filter { later[$0.tabID] == nil }.count, done: doneUnread(agents, snapshot).count) {
+                    Haptics.selection()
+                    needsYouFolded = false
+                    scrollTarget = Self.topRowID
+                }
+                .padding(.top, 6)
+                .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .top)))
+            }
+        }
+        .overlay {
+            if hits == nil, !byWorkspace, !editMode.isEditing, let grid = scrubGrid(snapshot, urgent: urgent) {
+                AgentScrubber(grid: grid) { tab, row, column in land(on: tab, row: row, column: column, snapshot: snapshot) }
+                    .coordinateSpace(.named("agentScrub"))
+            }
+        }
+    }
+
+    private var searchShortcuts: some View {
+        ZStack {
+            Button { searchFocus += 1 } label: { EmptyView() }.keyboardShortcut("k", modifiers: .command)
+            Button { searchFocus += 1 } label: { EmptyView() }.keyboardShortcut("/", modifiers: [])
+        }
+        .frame(width: 0, height: 0)
+        .opacity(0)
+        .accessibilityHidden(true)
+    }
 
     /// The chats put off until later, and until when; the ones whose time
     /// has come are back in the list.
@@ -594,11 +691,28 @@ struct AgentsHomeView: View {
     @ViewBuilder
     private func needsYouSection(_ snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> some View {
         let rows = AgentAttention.needsYou(snapshot, urgent: urgent)
+        let shown = needsYouAll ? rows : Array(rows.prefix(Self.trayRows))
         Section {
             if !needsYouFolded {
-                ForEach(rows, id: \.tab.id) { row in
+                ForEach(shown, id: \.tab.id) { row in
                     tabRow(row.tab, snapshot: snapshot, route: AgentRoute.pane(row.pane.id))
                         .foldingRow(folds, "needsYou")
+                }
+                if rows.count > Self.trayRows {
+                    Button {
+                        Haptics.selection()
+                        withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.25)) { needsYouAll.toggle() }
+                    } label: {
+                        Text(needsYouAll ? String(localized: "Show Fewer") : String(localized: "\(rows.count - Self.trayRows) more"))
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.Text.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, rowInset)
+                    .listRowBackground(Color.clear)
+                    .foldingRow(folds, "needsYou")
                 }
             }
         } header: {
@@ -731,19 +845,103 @@ struct AgentsHomeView: View {
             }
         }
         .listSectionSeparator(.hidden)
-        Section {
-            if !settledFolded {
-                ForEach(split.settled) { tab in
-                    tabRow(tab, snapshot: snapshot).foldingRow(folds, "settled")
-                    agentRows(tab, snapshot: snapshot).foldingRow(folds, "settled")
+        // By when each chat last moved, newest first, when the computer
+        // says; else one Settled section, as before. Four sections either
+        // way, each there even when empty: a section coming or going in
+        // the same update as a row moving crashed the list.
+        let timed = timeSections(split.settled, snapshot: snapshot)
+        ForEach(AgentTimeSection.allCases) { section in
+            let tabs = timed[section] ?? []
+            let key = Self.foldKey(section)
+            let folded = foldBinding(section)
+            Section {
+                if !folded.wrappedValue {
+                    ForEach(tabs) { tab in
+                        tabRow(tab, snapshot: snapshot, time: snapshot.knowsTimes).foldingRow(folds, key).id(Self.rowID(tab.id))
+                        agentRows(tab, snapshot: snapshot).foldingRow(folds, key)
+                    }
+                }
+            } header: {
+                if !tabs.isEmpty {
+                    FoldHeader(title: LocalizedStringKey(snapshot.knowsTimes ? section.title : String(localized: "Settled")), count: tabs.count, folded: folds.looksFolded(key, folded.wrappedValue)) {
+                        folds.toggle(key, folded: folded)
+                    }
                 }
             }
-        } header: {
-            if !split.settled.isEmpty {
-                foldHeader("Settled", key: "settled", count: split.settled.count, folded: $settledFolded)
-            }
+            .listSectionSeparator(.hidden)
         }
-        .listSectionSeparator(.hidden)
+    }
+
+    /// The settled chats by section: by time, newest first, when the
+    /// computer says when chats moved; else all in the first, in order.
+    private func timeSections(_ tabs: [HerdrTab], snapshot: HerdrSnapshot) -> [AgentTimeSection: [HerdrTab]] {
+        guard snapshot.knowsTimes else { return [.today: tabs] }
+        let dated = tabs.map { (tab: $0, at: snapshot.lastActive(of: $0)) }
+        let ordered = chatSort == .name ? dated : dated.sorted { ($0.at ?? .distantPast) > ($1.at ?? .distantPast) }
+        return Dictionary(grouping: ordered, by: { AgentTimeSection.of($0.at, now: clock) }).mapValues { $0.map(\.tab) }
+    }
+
+    private static func foldKey(_ section: AgentTimeSection) -> String {
+        switch section {
+        case .today: "settled"
+        case .yesterday: "yesterday"
+        case .week: "week"
+        case .earlier: "earlier"
+        }
+    }
+
+    private func foldBinding(_ section: AgentTimeSection) -> Binding<Bool> {
+        switch section {
+        case .today: $settledFolded
+        case .yesterday: $yesterdayFolded
+        case .week: $weekFolded
+        case .earlier: $earlierFolded
+        }
+    }
+
+    // MARK: Queue, pill and scrubber
+
+    /// How many rows Needs You shows before "N more".
+    static let trayRows = 3
+    static let topRowID = "agents-top"
+    static func rowID(_ tab: String) -> String { "agents-row-\(tab)" }
+
+    /// About where Needs You ends: once scrolled past, the pill stands in.
+    private func trayEnd(urgent: [HerdrPane]) -> CGFloat {
+        let rows = min(AgentAttention.needsYou(app.agents?.snapshot ?? .empty, urgent: urgent).count, needsYouAll ? 99 : Self.trayRows + 1)
+        return 120 + CGFloat(max(rows, 1)) * 62
+    }
+
+    /// Finished chats not yet read in the spaces shown, the queue's second half.
+    private func doneUnread(_ agents: AgentsModel, _ snapshot: HerdrSnapshot) -> [HerdrPane] {
+        let spaces = Set(shown(snapshot).map(\.id))
+        let later = later
+        return agents.doneUnread.filter { spaces.contains($0.workspaceID) && later[$0.tabID] == nil }
+    }
+
+    /// The scrubber's grid over the settled chats, when there are enough
+    /// to need it and the computer says when they moved.
+    private func scrubGrid(_ snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> AgentScrubGrid? {
+        guard snapshot.knowsTimes else { return nil }
+        let split = AgentAttention.split(snapshot, workspaces: snapshot.workspaces, sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(later.keys))
+        // One space's page: its own chats, with no project columns.
+        let tabs = workspaceID.map { id in split.settled.filter { $0.workspaceID == id } } ?? split.settled
+        guard tabs.count >= 12 else { return nil }
+        let items = tabs.map { AgentScrubGrid.Item(tabID: $0.id, workspaceID: $0.workspaceID, date: snapshot.lastActive(of: $0)) }
+        let grid = AgentScrubGrid(items: items, workspaces: workspaceID == nil ? snapshot.workspaces : [], maxColumns: sidebarSelection != nil ? 4 : 6, now: clock)
+        return grid.rows.count > 1 || grid.columns.count > 1 ? grid : nil
+    }
+
+    /// Where the scrubber let go: that project shown (or every one), the
+    /// section holding the chat unfolded, and the chat brought to the top.
+    private func land(on tab: String, row: AgentScrubGrid.Row, column: AgentScrubGrid.Column, snapshot: HerdrSnapshot) {
+        Haptics.impact(.light)
+        if workspaceID == nil, selected != (column.workspaceID ?? "") {
+            withAnimation(Motion.snappy) { selected = column.workspaceID ?? "" }
+        }
+        let section = AgentTimeSection.of(snapshot.tab(tab).flatMap { snapshot.lastActive(of: $0) }, now: clock)
+        foldBinding(section).wrappedValue = false
+        scrollTarget = Self.rowID(tab)
     }
 
     private func foldHeader(_ title: LocalizedStringKey, key: String, count: Int, folded: Binding<Bool>) -> some View {
@@ -777,11 +975,12 @@ struct AgentsHomeView: View {
         }
     }
 
-    private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot, route: String? = nil) -> some View {
+    private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot, route: String? = nil, snippet: String? = nil, time: Bool = false) -> some View {
         let route = route ?? self.route(for: tab, in: snapshot)
         let waiting = later[tab.id] == nil ? app.agents?.needsYou.first { $0.tabID == tab.id } : nil
         let pr = app.agents?.pr(for: tab).map { PRTarget(pr: $0.pr, pane: $0.pane) }
-        return pick(route) { TabRow(snapshot: snapshot, tab: tab, muted: app.agents?.mutedTabs?.contains(tab.id) == true, read: app.agents?.isReadDone(tab) == true, note: note(tab, snapshot: snapshot), pr: pr?.pr).padding(.horizontal, rowInset) }
+        let at = time ? snapshot.lastActive(of: tab).map { AgentTimeSection.rowTime($0, now: clock) } : nil
+        return pick(route) { TabRow(snapshot: snapshot, tab: tab, muted: app.agents?.mutedTabs?.contains(tab.id) == true, read: app.agents?.isReadDone(tab) == true, note: note(tab, snapshot: snapshot), pr: pr?.pr, time: at, snippet: snippet, query: snippet == nil ? nil : query).padding(.horizontal, rowInset) }
             .listRowBackground(rowBackground(route))
             // No destructive role: on a swipe that deletes the row at once,
             // before the alert is answered, and the list crashed when the
@@ -1164,8 +1363,15 @@ private struct TabRow: View {
     var read = false
     var note: RowNote?
     var pr: HerdrPR?
+    /// When the chat last moved, on the title's line.
+    var time: String?
+    /// The chat's own words a search matched, in place of the subtitle,
+    /// the query's words picked out.
+    var snippet: String?
+    var query: String?
 
     private var status: AgentStatus { read && tab.agentStatus == .done ? .idle : tab.agentStatus }
+    private var title: String { snapshot.title(of: tab) }
 
     var body: some View {
         let panes = snapshot.panes(in: tab)
@@ -1173,7 +1379,7 @@ private struct TabRow: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
-                    Text(tab.displayName)
+                    Text(title)
                         .foregroundStyle(Theme.Text.primary)
                         .lineLimit(1)
                     if muted {
@@ -1183,11 +1389,23 @@ private struct TabRow: View {
                             .accessibilityLabel("Muted")
                     }
                     if let pr { PRBadge(pr: pr).transition(.opacity) }
+                    if let time {
+                        Spacer(minLength: 6)
+                        Text(time)
+                            .font(.footnote)
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.Text.secondary)
+                            .layoutPriority(1)
+                    }
                 }
                 .animation(Motion.snappy, value: pr)
                 HStack(spacing: 4) {
                     AgentGlyph(agent: lead?.agent)
-                    Text(subtitle(lead, count: panes.count)).lineLimit(1)
+                    if let snippet {
+                        Text(Self.marked(snippet, query: query ?? "")).lineLimit(2)
+                    } else {
+                        Text(subtitle(lead, count: panes.count)).lineLimit(1)
+                    }
                 }
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -1205,14 +1423,30 @@ private struct TabRow: View {
 
     private func subtitle(_ pane: HerdrPane?, count: Int) -> String {
         var parts: [String] = []
-        if let turn = pane?.turnTitle, !turn.isEmpty, turn != tab.label {
+        // What the chat is about, unless the title already says it; then
+        // where it is.
+        if let turn = pane?.turnTitle, !turn.isEmpty, turn != tab.label, turn != title {
             parts.append(turn)
-        } else if let pane, let title = pane.title, !title.isEmpty, title != tab.label, !pane.titleIsAgentName {
-            parts.append(title)
+        } else if let pane, let t = pane.title, !t.isEmpty, t != tab.label, t != title, !pane.titleIsAgentName, pane.topicTitle != title {
+            parts.append(t)
         }
         if let cwd = pane?.shortCwd { parts.append(cwd) }
         if count > 1 { parts.append(String(localized: "\(count) panes")) }
         return parts.joined(separator: " · ")
+    }
+
+    /// The snippet with each word of the query in the text colour, bold.
+    static func marked(_ text: String, query: String) -> AttributedString {
+        var out = AttributedString(text)
+        for term in AgentSearch.terms(query) {
+            var from = out.startIndex
+            while from < out.endIndex, let r = out[from...].range(of: term, options: [.caseInsensitive, .diacriticInsensitive]) {
+                out[r].foregroundColor = Theme.Text.primary
+                out[r].inlinePresentationIntent = .stronglyEmphasized
+                from = r.upperBound
+            }
+        }
+        return out
     }
 }
 
@@ -1783,14 +2017,58 @@ private struct AgentListSearch: ViewModifier {
     @Binding var query: String
     var sidebar: Bool
     var openPage: String?
+    /// Bumped (⌘K, /) to put the keyboard in the field.
+    var focusRequest = 0
+    @FocusState private var focused: Bool
 
     func body(content: Content) -> some View {
         if !sidebar, #available(iOS 26.0, *) {
             content
                 .searchable(text: $query, prompt: Text("Search"))
+                .searchFocused($focused)
                 .toolbar { DefaultToolbarItem(kind: .search, placement: .bottomBar) }
+                .onChange(of: focusRequest) { _, _ in focused = true }
         } else {
-            content.modifier(ListSearch(query: $query, openPage: openPage))
+            content.modifier(ListSearch(query: $query, openPage: openPage, focusRequest: focusRequest))
+        }
+    }
+}
+
+/// Stands in at the top for Needs You once it scrolled away: how many wait
+/// on you, how many finished unread. A tap scrolls back up to them.
+private struct QueuePill: View {
+    let blocked: Int
+    let done: Int
+    let tap: () -> Void
+
+    var body: some View {
+        if blocked + done > 0 {
+            Button(action: tap) {
+                HStack(spacing: 10) {
+                    if blocked > 0 {
+                        HStack(spacing: 5) {
+                            AgentStatusDot(status: .blocked)
+                            Text(blocked, format: .number)
+                        }
+                    }
+                    if done > 0 {
+                        HStack(spacing: 5) {
+                            AgentStatusDot(status: .done)
+                            Text(done, format: .number)
+                        }
+                    }
+                    Image(systemName: "arrow.up").font(.caption.weight(.semibold)).foregroundStyle(Theme.Text.secondary)
+                }
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.Text.primary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .floatingChrome(Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("\(blocked) waiting on you, \(done) finished"))
         }
     }
 }
