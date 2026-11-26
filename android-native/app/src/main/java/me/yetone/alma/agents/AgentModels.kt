@@ -106,14 +106,14 @@ data class HerdrPane(
 
     /** Whether the pane can be shown as a chat rather than a screen. */
     val hasChat: Boolean
-        get() = ((sessionAgent == "claude" || sessionAgent == "codex") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != null)
+        get() = ((sessionAgent == "claude" || sessionAgent == "codex" || sessionAgent == "agy") && sessionKind == "id") || (sessionAgent == "pi" && sessionKind != null)
 
     /** Whether the pane opens as a chat: one with a session, or a new one
      *  whose agent keeps chats. Codex names its session only with the
      *  first message, so its new tab starts with an empty chat to write in.
      *  omp (oh-my-pi) keeps pi's session files, and the computer reads it as pi. */
     val opensInChat: Boolean
-        get() = hasChat || agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp"
+        get() = hasChat || agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" || agent == "agy"
 
     /** Whether the terminal title only names the agent ("Claude Code",
      *  pi's "π - folder"), which a row's agent mark already says. */
@@ -665,7 +665,11 @@ enum class AgentKind(val raw: String) {
     Claude("claude"), Codex("codex"), Pi("pi"),
     /** oh-my-pi: pi's fork, whose sessions are pi's, so it opens as a chat. */
     Omp("omp"),
-    Amp("amp");
+    /** Sourcegraph's Amp: shown as its terminal, Alma reads no transcript of it. */
+    Amp("amp"),
+    /** Antigravity's CLI: its chat is read from the transcript of the
+     *  conversation the computer finds by the lock agy holds. */
+    Agy("agy");
 
     val id: String get() = raw
 
@@ -676,6 +680,7 @@ enum class AgentKind(val raw: String) {
             Pi -> "pi"
             Omp -> "omp"
             Amp -> "Amp"
+            Agy -> "Antigravity"
         }
 
     /** The agent's monochrome mark (an SF-style symbol name AgentGlyph draws). */
@@ -685,6 +690,7 @@ enum class AgentKind(val raw: String) {
             Codex -> "AgentCodex"
             Pi, Omp -> "AgentPi"
             Amp -> "AgentAmp"
+            Agy -> "AgentAgy"
         }
 
     /** The template mark, tinted by whoever draws it. */
@@ -694,6 +700,7 @@ enum class AgentKind(val raw: String) {
             Codex -> me.yetone.alma.R.drawable.agent_codex
             Pi, Omp -> me.yetone.alma.R.drawable.agent_pi
             Amp -> me.yetone.alma.R.drawable.agent_amp
+            Agy -> me.yetone.alma.R.drawable.agent_agy
         }
 
     /** The agent's mark in its own colours, padded to an SF Symbol's size,
@@ -705,6 +712,7 @@ enum class AgentKind(val raw: String) {
             Codex -> me.yetone.alma.R.drawable.agent_codex_menu
             Pi, Omp -> me.yetone.alma.R.drawable.agent_pi_menu
             Amp -> me.yetone.alma.R.drawable.agent_amp_menu
+            Agy -> me.yetone.alma.R.drawable.agent_agy_menu
         }
 
     companion object {

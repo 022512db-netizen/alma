@@ -34,16 +34,17 @@ import java.util.UUID
 
 // MARK: - Pane
 
-/** Whether a message is a slash command the chat can't follow: pi and
- *  Codex keep their commands out of the session, and most open a picker
+/** Whether a message is a slash command the chat can't follow: pi, Codex
+ *  and agy keep their commands out of the session, and most open a picker
  *  on the terminal. A message that starts with a path isn't one. */
 fun HerdrPane.commandShowsOnScreen(message: String): Boolean {
-    if (agent != "pi" && agent != "omp" && agent != "codex") return false
+    if (agent != "pi" && agent != "omp" && agent != "codex" && agent != "agy") return false
     return Regex("""^/[A-Za-z][\w:.\-]*(\s|$)""").containsMatchIn(message.trimStart())
 }
 
-/** Whether the computer can quit the agent and open its session again. */
-val HerdrPane.canRestart: Boolean get() = hasChat && agent != null
+/** Whether the computer can quit the agent and open its session again (agy
+ *  has no resume the computer can run). */
+val HerdrPane.canRestart: Boolean get() = hasChat && agent != null && agent != "agy"
 
 /** The agent's name in a sentence ("Restart Claude"). omp's session
  *  comes as pi's, but it's still omp. */
@@ -54,6 +55,7 @@ val HerdrPane.agentName: String
         "pi" -> "pi"
         "omp" -> "omp"
         "amp" -> "Amp"
+        "agy" -> "Antigravity"
         null -> "the agent"
         else -> capitalized(a)
     }
