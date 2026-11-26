@@ -175,10 +175,11 @@ export function registerB94GoBridge(
             send.provider('provider_updated', {});
             return { plugins: plugins.map(pluginEntry), echo: plugins };
         },
+        // quiet (G23 prime): the list an idle Go host kept, and broadcast.
         'set-updates': a => {
             const updates = a.updates as PluginUpdateInfo[];
             host.setKnownUpdates(updates);
-            send.plugins('plugin_updates_available', updates);
+            if (a.quiet !== true) send.plugins('plugin_updates_available', updates);
             return {};
         },
         // A scheduled check Go could not vouch for.

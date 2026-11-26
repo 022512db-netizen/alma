@@ -51,6 +51,11 @@ func (s *Server) pluginsHostIdle(ctx context.Context, op string, args *jsonx.Obj
 	if !s.idleFor("PLUGINS") || plugins.SetKill() {
 		return nil, false
 	}
+	// G23 (g23_pluginhost.go): the boot scan's host, disabled plugins
+	// included; the rule below only while it holds no known update.
+	if o, ok, held := s.pluginHostIdle(ctx, op, args); ok || held {
+		return o, ok
+	}
 	dir, ok := pluginspath.Dir()
 	if !ok || !plugins.NoneOnDisk(dir) {
 		return nil, false

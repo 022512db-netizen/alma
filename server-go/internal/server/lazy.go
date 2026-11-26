@@ -184,6 +184,7 @@ func (s *Server) lazyBoot(ctx context.Context) {
 		return
 	}
 	log.Printf("[GoLazy] Node not started: serving in Go alone")
+	s.pluginHostBoot(ctx) // G23
 	s.selfStartSchedulers(ctx, db)
 	// 6c(b) group 3: Node's startup runs mcpClientManager.initialize()
 	// (goCall initialize); with no Node, Go starts its MCP servers itself,

@@ -179,4 +179,14 @@ describe('plugin host ops in go mode (B94)', () => {
         expect(known).toEqual(u);
         expect((await post({ op: 'check-updates' })).json).toEqual({ updates: [] });
     });
+
+    it('takes the list an idle Go host kept without broadcasting it again (quiet)', async () => {
+        const u = [{ pluginId: 'q', currentVersion: '1', latestVersion: '3', updateSource: 'u' }];
+        sent.length = 0;
+        await post({ op: 'set-updates', updates: u, quiet: true });
+        expect(known).toEqual(u);
+        expect(sent).toEqual([]);
+        await post({ op: 'set-updates', updates: [] });
+        expect(sent).toEqual([['plugins', 'plugin_updates_available']]);
+    });
 });

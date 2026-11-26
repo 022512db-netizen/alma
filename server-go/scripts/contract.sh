@@ -185,6 +185,16 @@ if [ "${CT_G22_SCHED:-}" = 1 ]; then
 	printf '%s' '[{"id":"ct-g22-sched","name":"ct g22 sched","scheduleType":"every","schedule":"12h","executionMode":"main","payload":{"agentTurn":"x"},"enabled":true,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z","lastRunAt":null,"lastRunResult":null,"runCount":0}]' >"$sandbox/.config/alma/cron/jobs.json"
 	sqlite3 "$sandbox/data/chat_threads.db" "CREATE TABLE IF NOT EXISTS app_settings (id TEXT PRIMARY KEY DEFAULT 'default', settings_data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); INSERT INTO app_settings VALUES ('default', '{\"heartbeat\":{\"enabled\":true,\"intervalMinutes\":2}}', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');"
 fi
+# G23: CT_G23_PLUGINS=1 seeds a disabled plugin before boot (its row, with an installUrl, and
+# a denied record of one of its two permissions; loadPlugins grants the
+# other), for TestCtPluginsDisabledIdleG23 (run alone).
+if [ "${CT_G23_PLUGINS:-}" = 1 ]; then
+	pd="$sandbox/.config/alma/plugins/ct-g23-off"
+	mkdir -p "$pd" "$sandbox/data"
+	printf '%s' '{"id":"ct-g23-off","name":"CT G23 Off","version":"1.2.3","description":"disabled at boot","author":{"name":"CT"},"main":"main.js","engines":{"alma":">=0.1.0"},"type":"tool","permissions":["settings:read","network:fetch"]}' >"$pd/manifest.json"
+	printf '%s' 'module.exports = { activate() {} };' >"$pd/main.js"
+	sqlite3 "$sandbox/data/chat_threads.db" "CREATE TABLE IF NOT EXISTS plugins (id TEXT PRIMARY KEY, name TEXT NOT NULL, version TEXT NOT NULL, description TEXT NOT NULL, author TEXT NOT NULL, icon TEXT, source TEXT NOT NULL, source_path TEXT NOT NULL, install_url TEXT, manifest TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, settings TEXT NOT NULL DEFAULT '{}', installed_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS plugin_permissions (id TEXT PRIMARY KEY, plugin_id TEXT NOT NULL REFERENCES plugins(id) ON DELETE CASCADE, permission TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', granted_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(plugin_id, permission)); INSERT INTO plugins VALUES ('ct-g23-off', 'CT G23 Off', '1.2.3', 'disabled at boot', 'CT', NULL, 'global', '$pd', 'https://github.com/ct/ct-g23-off', '{}', 0, '{\"k\":5}', '2001-02-03T04:05:06.000Z', '2001-02-03T04:05:07.000Z'); INSERT INTO plugin_permissions VALUES ('ct-g23-perm', 'ct-g23-off', 'settings:read', 'denied', NULL, '2001-02-03T04:05:06.000Z', '2001-02-03T04:05:06.000Z');"
+fi
 # The terminals run a fixed shell that reads no rc file of the machine's user.
 port=${CT_PORT:-23671}
 authport=${CT_AUTH_PORT:-$((port + 1))}

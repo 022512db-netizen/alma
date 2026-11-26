@@ -253,7 +253,7 @@ func Register(r *router.Registry, s *Service) {
 func (s *Service) getAll(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.loaded(r.Context())
+	st, err := s.loaded(ForRead(r.Context()))
 	if err != nil {
 		return err
 	}
@@ -272,7 +272,7 @@ func (s *Service) getOne(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.loaded(r.Context())
+	st, err := s.loaded(ForRead(r.Context()))
 	if err != nil {
 		return err
 	}
@@ -292,7 +292,7 @@ func (s *Service) getOne(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 func (s *Service) knownUpdates(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.state(r.Context())
+	st, err := s.state(ForRead(r.Context()))
 	if err != nil {
 		return err
 	}
@@ -313,7 +313,7 @@ func (s *Service) checkUpdates(w http.ResponseWriter, r *http.Request, _ []byte,
 	ctx := r.Context()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.loaded(ctx)
+	st, err := s.loaded(ForRead(ctx))
 	if err != nil {
 		return err
 	}
@@ -347,6 +347,11 @@ func (s *Service) target(r *http.Request) (*hostState, *runtime, string, error) 
 	}
 	id := router.Param(r, "id")
 	return st, st.byID[id], id, nil
+}
+
+// targetRead is target for a route that only reads (ForRead).
+func (s *Service) targetRead(r *http.Request) (*hostState, *runtime, string, error) {
+	return s.target(r.WithContext(ForRead(r.Context())))
 }
 
 func (s *Service) enable(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
@@ -438,7 +443,7 @@ func (s *Service) disable(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 func (s *Service) getSettings(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, rt, _, err := s.target(r)
+	st, rt, _, err := s.targetRead(r)
 	if err != nil {
 		return err
 	}
@@ -513,7 +518,7 @@ func (s *Service) putSettings(w http.ResponseWriter, r *http.Request, body []byt
 func (s *Service) getPermissions(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, rt, _, err := s.target(r)
+	st, rt, _, err := s.targetRead(r)
 	if err != nil {
 		return err
 	}

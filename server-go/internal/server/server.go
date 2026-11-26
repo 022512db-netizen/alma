@@ -276,6 +276,8 @@ type Server struct {
 	activityOwed atomic.Bool
 	// actRec (G23) is the recorder Go stands in for once built.
 	actRec recorderShadow
+	// plugHost (G23) is the plugin host Go stands in for while Node is idle.
+	plugHost pluginHostShadow
 	// lazyResets counts the generations the startup steps reset, which
 	// Node's resume pass picks up (G19: a reason to start Node at boot).
 	lazyResets int
@@ -414,7 +416,7 @@ func New(cfg Config) *Server {
 		cfg.Child.Env = memories.RetrievalChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	}
 	s.taskMirror = &tasks.Mirror{Dir: tasksStoreDir()}
-	cfg.Child.Prime = s.activityPrime // G23: services Go stood in for while Node was idle
+	cfg.Child.Prime = s.childPrime // G23: what Go stood in for while Node was idle
 	userReady := cfg.Child.OnReady
 	cfg.Child.OnReady = func(port int) {
 		s.openDB()
@@ -1881,7 +1883,7 @@ func (s *Server) Run(ctx context.Context) error {
 		go s.MemSleep.RunScheduler(ctx, s.goReady)
 	}
 	if s.Registry.Enabled(plugins.Group) && s.Plugins != nil {
-		go s.Plugins.Run(ctx, s.waitReady) // B94
+		go s.Plugins.Run(ctx, s.pluginsCheckReady) // B94
 	}
 	if s.DiscordBrain != nil && s.DiscordBrain.BotInGo() {
 		go func() { // G21b: the boot's initializeDiscordBot

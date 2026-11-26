@@ -249,7 +249,7 @@ func (s *Service) Run(ctx context.Context, ready func(context.Context) error) {
 func (s *Service) checkRound(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.state(ctx)
+	st, err := s.state(ForRead(ctx))
 	if err == nil && !st.initialized {
 		err = httpx.ErrDefer
 	}
