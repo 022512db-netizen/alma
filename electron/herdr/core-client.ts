@@ -117,7 +117,9 @@ const MAX_LINE = 64 * 1024 * 1024;
 
 /** A frame: channel (u32 LE), type, payload length (u32 LE), payload. */
 const FRAME_DATA = 0;
+const FRAME_CREDIT = 1;
 const FRAME_CLOSE = 2;
+const FRAME_RESIZE = 3;
 const HEADER = 9;
 /** What herdr-core writes right after an attach's redraw (its win32-input-mode report, `h` or `l`). */
 const PAINT_END = Buffer.from('\x1b[?9001');
@@ -400,4 +402,117 @@ export class HerdrCoreClient {
             conn.on('close', () => finish(stage === 'closing' ? null : new HerdrRpcError('herdr_unavailable', 'herdr-core closed the connection')));
         });
     }
+
+    /**
+     * Holds a terminal at a viewer's size: an attach that is not watch-only,
+     * so herdr-core sizes the terminal to `size` (the last active viewer sets
+     * it), and keeps it there while held. With no viewer at all a terminal is
+     * 200×120, taller than any view, and a full-screen program draws its
+     * bottom rows (Claude Code's input box) out of sight (菜汤Andy).
+     * `resize` changes the size and claims it back from another viewer;
+     * `close` lets go, and the terminal goes back to the size of the viewer
+     * before. The stream's bytes are read and dropped (the screen is read
+     * elsewhere), with credit so the core keeps sending. `onEnd` runs once
+     * when the hold ends without `close`: the terminal ended, or the core went.
+     */
+    hold(terminal: string, size: { cols: number; rows: number }, onEnd: (err: Error | null) => void = () => {}): HerdrCoreHold {
+        const conn = net.createConnection(ipcPath(this.socket));
+        let stage: 'hello' | 'attach' | 'held' | 'over' = 'hello';
+        let lines = '';
+        let frames: Buffer = Buffer.alloc(0);
+        let channel = 0;
+        let want = { cols: size.cols, rows: size.rows };
+        let sent = { cols: 0, rows: 0 };
+        const resizeFrame = () => {
+            const b = Buffer.alloc(4);
+            b.writeUInt16LE(want.cols, 0);
+            b.writeUInt16LE(want.rows, 2);
+            sent = { ...want };
+            return encodeFrame(channel, FRAME_RESIZE, b);
+        };
+        const end = (err: Error | null, tell: boolean) => {
+            if (stage === 'over') return;
+            stage = 'over';
+            if (tell) {
+                conn.destroy();
+                onEnd(err);
+            } else {
+                if (channel && !conn.destroyed) conn.write(encodeFrame(channel, FRAME_CLOSE, Buffer.alloc(0)));
+                conn.end();
+                setTimeout(() => conn.destroy(), 1_000).unref?.();
+            }
+        };
+        conn.on('connect', () => conn.write(JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'hello', params: { framed: true, generation: 1 } }) + '\n'));
+        conn.on('data', (chunk: Buffer) => {
+            if (stage === 'over') return;
+            if (stage === 'hello') {
+                lines += chunk.toString('latin1');
+                const nl = lines.indexOf('\n');
+                if (nl < 0) return;
+                let reply: { error?: { message?: string; data?: { kind?: string } }; result?: { framed?: boolean } };
+                try {
+                    reply = JSON.parse(Buffer.from(lines.slice(0, nl), 'latin1').toString('utf8'));
+                } catch (e) {
+                    return end(e as Error, true);
+                }
+                if (reply.error || !reply.result?.framed) return end(rpcError(reply.error ?? { message: 'herdr-core would not frame' }), true);
+                frames = Buffer.from(lines.slice(nl + 1), 'latin1');
+                stage = 'attach';
+                sent = { ...want };
+                const attach = { jsonrpc: '2.0', id: 1, method: 'terminal.attach', params: { terminal, cols: want.cols, rows: want.rows, history: 0, observe: false } };
+                conn.write(encodeFrame(0, FRAME_DATA, Buffer.from(JSON.stringify(attach))));
+            } else {
+                frames = Buffer.concat([frames, chunk]);
+            }
+            const { frames: got, rest } = decodeFrames(frames);
+            frames = rest;
+            for (const f of got) {
+                if (stage === 'attach' && f.channel === 0 && f.type === FRAME_DATA) {
+                    let reply: { id?: number; error?: { message?: string; data?: { kind?: string } }; result?: { channel?: unknown } };
+                    try {
+                        reply = JSON.parse(f.payload.toString('utf8'));
+                    } catch {
+                        continue;
+                    }
+                    if (reply.id !== 1) continue;
+                    if (reply.error) return end(rpcError(reply.error), true);
+                    channel = Number(reply.result?.channel);
+                    if (!channel) return end(new HerdrRpcError('error', 'herdr-core gave no channel'), true);
+                    stage = 'held';
+                    // Resized while the attach was on its way.
+                    if (want.cols !== sent.cols || want.rows !== sent.rows) conn.write(resizeFrame());
+                } else if (channel && f.channel === channel) {
+                    if (f.type === FRAME_CLOSE) return end(null, true);
+                    if (f.type === FRAME_DATA && f.payload.length) {
+                        const credit = Buffer.alloc(4);
+                        credit.writeUInt32LE(f.payload.length, 0);
+                        conn.write(encodeFrame(channel, FRAME_CREDIT, credit));
+                    }
+                }
+            }
+        });
+        conn.on('error', err => end(new HerdrRpcError('herdr_unavailable', err.message), true));
+        conn.on('close', () => end(new HerdrRpcError('herdr_unavailable', 'herdr-core closed the connection'), true));
+        return {
+            resize(cols: number, rows: number) {
+                if (stage === 'over') return;
+                want = { cols, rows };
+                // Sent even when unchanged: a resize makes this the active viewer again.
+                if (stage === 'held') conn.write(resizeFrame());
+            },
+            close() {
+                end(null, false);
+            },
+            get ended() {
+                return stage === 'over';
+            },
+        };
+    }
+}
+
+/** A terminal held at a viewer's size (HerdrCoreClient.hold). */
+export interface HerdrCoreHold {
+    resize(cols: number, rows: number): void;
+    close(): void;
+    readonly ended: boolean;
 }

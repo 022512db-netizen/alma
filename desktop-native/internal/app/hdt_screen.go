@@ -518,6 +518,9 @@ func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 		if s.mode == "fit" {
 			shownSize = fitSize
 		}
+		// The pane takes the grid this view holds (herdr-core keeps it there
+		// while the view is open), so its last row is in view.
+		st.feed.SetSize(hdtGrid(viewport, b.H, fontSize, cell, c.DeviceScale(), s.mode == "fit"))
 		shown := fs.Text
 		if st.history != nil {
 			shown = *st.history
@@ -606,6 +609,9 @@ func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 			if t := c.ReadClipboard(); !a.n3bPasteFiles(c, st) && t != "" {
 				a.hdtSend(st, herdr.TerminalInput{Text: herdr.PastedText(t)})
 			}
+		}
+		if g.Focused() && !st.focused {
+			st.feed.ClaimSize() // the size is this view's again after another viewer's
 		}
 		st.focused = g.Focused()
 		caret := ui.Rect{X: hdtPadX, Y: b.H - 9.75 - 20, W: 1, H: 20}

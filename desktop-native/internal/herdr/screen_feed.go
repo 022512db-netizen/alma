@@ -42,6 +42,7 @@ type ScreenFeed struct {
 	st     ScreenState
 	cancel context.CancelFunc
 	wake   chan struct{} // n3b: Wake
+	size   screenSize    // the view's grid, for the host (screen_size.go)
 }
 
 // Timing knobs; tests shorten them.
@@ -57,6 +58,7 @@ var (
 func NewScreenFeed(b *Backend, paneID string, working func() bool, onChange func()) *ScreenFeed {
 	ctx, cancel := context.WithCancel(context.Background())
 	f := &ScreenFeed{b: b, paneID: paneID, working: working, onChange: onChange, cancel: cancel, wake: make(chan struct{}, 1)}
+	f.size.ch = make(chan struct{}, 1)
 	go f.run(ctx)
 	return f
 }
@@ -134,6 +136,9 @@ func (f *ScreenFeed) follow(ctx context.Context) followEnd {
 		return followUnsupported
 	}
 	defer ws.CloseNow()
+	sctx, stopSizes := context.WithCancel(ctx)
+	defer stopSizes()
+	go f.sendSizes(sctx, ws)
 	heard := false
 	var mu sync.Mutex
 	wd := time.AfterFunc(ScreenWatchdog, func() {

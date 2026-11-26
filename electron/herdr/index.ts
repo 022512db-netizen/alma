@@ -16,7 +16,7 @@ import path from 'path';
 import type { WebSocket } from 'ws';
 import { buildFileTreeShared, getFileContent } from '../fileWatcher';
 import { HerdrClient, HerdrRpcError, herdrSocketCandidates, herdrSocketPath } from './client';
-import { HerdrCoreClient, herdrCoreSocketCandidates } from './core-client';
+import { HerdrCoreClient, herdrCoreSocketCandidates, type HerdrCoreHold } from './core-client';
 import { fromCoreId, isCoreId } from './core-snapshot';
 import { machineOf } from './core-machine';
 import { claudeTurn, tailLines, waitsOnPerson } from './core-status';
@@ -40,7 +40,7 @@ import { isResumable, launchOf, resumeArgs, restartAgent, type RestartResult } f
 import { alertText, type AlertSnapshot } from './alert-text';
 import { latestTurn, PaneTurnTitles, TurnTitles, type TurnSummarizer } from './turn-title';
 import { permissionPrompt } from './prompt';
-import { HerdrScreenStream } from './screen';
+import { HerdrScreenStream, screenSizeRequest } from './screen';
 import { launchUrl, openableUrl, openUrlHere } from './open-url';
 import { forgetOpened, markOpened, readOpened } from './opened';
 import { findWorkspace, listWorkspaces, sendTask, taskLine, type TaskAgent, type TaskResult } from './task';
@@ -1043,6 +1043,16 @@ class HerdrService {
             if (n > 0) this.viewers.set(paneId, n);
             else this.viewers.delete(paneId);
         };
+    }
+
+    /**
+     * Holds a herdr-core pane at the size of a view showing it (a desktop's
+     * terminal view), until the hold is closed; null for a pane of the old
+     * herdr, whose own window sizes its panes.
+     */
+    holdSize(paneId: string, cols: number, rows: number, onEnd?: () => void): HerdrCoreHold | null {
+        if (!this.core || !isCoreId(paneId)) return null;
+        return this.core.client.hold(fromCoreId(paneId), { cols, rows }, () => onEnd?.());
     }
 
     /**
@@ -2593,11 +2603,24 @@ function serveScreenStream(svc: HerdrService, ws: WebSocket, url: URL): void {
     );
     stream.start();
     ws.on('close', svc.viewing(pane));
+    // A desktop's terminal view sends the grid it has room for: a herdr-core
+    // pane is held at that size while the view is open, so a full-screen
+    // program's last row is on screen. The phone sends none and only watches.
+    let hold: HerdrCoreHold | null = null;
+    ws.on('message', (data: unknown, isBinary: boolean) => {
+        if (isBinary) return;
+        const size = screenSizeRequest(String(data));
+        if (!size) return;
+        if (hold && !hold.ended) hold.resize(size.cols, size.rows);
+        else hold = svc.holdSize(pane, size.cols, size.rows);
+        if (hold) stream.resized();
+    });
     const streams = screenStreams.get(pane) ?? new Set<HerdrScreenStream>();
     streams.add(stream);
     screenStreams.set(pane, streams);
     const stopPing = keepAlive(ws);
     ws.on('close', () => {
+        hold?.close();
         stream.stop();
         streams.delete(stream);
         if (!streams.size && screenStreams.get(pane) === streams) screenStreams.delete(pane);

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HerdrRpcError, type HerdrClient } from './client';
-import { HerdrScreenStream, type HerdrScreenEnd, type HerdrScreenMessage } from './screen';
+import { HerdrScreenStream, screenSizeRequest, type HerdrScreenEnd, type HerdrScreenMessage } from './screen';
 
 /** A herdr that shows `screens` in turn (the last one repeats) in a 120×40 pane. */
 function fakeClient(screens: (string | Error)[], size = { width: 120, height: 40 }): Pick<HerdrClient, 'call'> & { calls: string[] } {
@@ -143,5 +143,32 @@ describe('HerdrScreenStream', () => {
         stream.nudge([5]);
         await vi.advanceTimersByTimeAsync(5);
         expect(got).toHaveLength(3);
+    });
+});
+
+describe('screen size requests', () => {
+    it("reads a view's grid from its size message, and nothing else", () => {
+        expect(screenSizeRequest('{"type":"size","cols":132,"rows":41}')).toEqual({ cols: 132, rows: 41 });
+        for (const m of ['', 'size', '{"type":"size","cols":132}', '{"type":"size","cols":1.5,"rows":40}', '{"type":"size","cols":0,"rows":40}', '{"type":"size","cols":80,"rows":5000}', '{"type":"keys","cols":80,"rows":24}', 'null'])
+            expect(screenSizeRequest(m)).toBeNull();
+    });
+
+    it('reads the size again with the next read after a resize, not eight ticks later', async () => {
+        vi.useFakeTimers();
+        const size = { width: 200, height: 120 };
+        const client = fakeClient(['a'], size);
+        const got: HerdrScreenMessage[] = [];
+        const stream = new HerdrScreenStream(client, 'w1:p1', m => void got.push(m), () => {});
+        await stream.poll();
+        size.width = 132;
+        size.height = 41;
+        stream.resized();
+        // The first read the resize asks for.
+        await vi.advanceTimersByTimeAsync(50);
+        stream.stop();
+        expect(got.map(m => [m.cols, m.rows])).toEqual([
+            [200, 120],
+            [132, 41],
+        ]);
     });
 });

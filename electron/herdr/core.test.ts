@@ -3,7 +3,7 @@ import net from 'net';
 import os from 'os';
 import path from 'path';
 import { spawn } from 'child_process';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ipcPath } from './client';
 import { findPiTranscript } from './transcript';
 import { HerdrCoreClient, decodeFrames, encodeFrame, herdrCoreSocketCandidates } from './core-client';
@@ -244,6 +244,14 @@ class FakeCore {
     doc: { value: HerdrAppLayout | null; version: number } = { value: null, version: 0 };
     calls: { method: string; params: Record<string, unknown> }[] = [];
     typed: string[] = [];
+    /** RESIZE frames a viewer sent, CREDIT it gave back, and the channels it closed. */
+    resizes: { cols: number; rows: number }[] = [];
+    credits: number[] = [];
+    closed: number[] = [];
+    /** What a viewer that is not watch-only is sent first (its paint). */
+    paint = '';
+    /** How long an attach waits for its reply. */
+    attachDelayMs = 0;
     screen = '';
     /** What the program keeps drawing after the redraw, a frame every few ms, as an animating TUI does. */
     drawing = '';
@@ -300,9 +308,15 @@ class FakeCore {
                         );
                         continue;
                     }
-                    conn.write(encodeFrame(0, 0, Buffer.from(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { channel: 7, terminal: t } }))));
-                    // A watcher is sent the screen redrawn first.
-                    if (req.params.observe) conn.write(encodeFrame(7, 0, Buffer.from(this.screen)));
+                    const reply = () => {
+                        if (conn.destroyed) return;
+                        conn.write(encodeFrame(0, 0, Buffer.from(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { channel: 7, terminal: t } }))));
+                        // A watcher is sent the screen redrawn first.
+                        if (req.params.observe) conn.write(encodeFrame(7, 0, Buffer.from(this.screen)));
+                        else if (this.paint) conn.write(encodeFrame(7, 0, Buffer.from(this.paint)));
+                    };
+                    if (this.attachDelayMs) setTimeout(reply, this.attachDelayMs);
+                    else reply();
                     if (req.params.observe && this.drawing) {
                         const drawing = this.drawing;
                         const tick = setInterval(() => (conn.destroyed ? clearInterval(tick) : conn.write(encodeFrame(7, 0, Buffer.from(drawing)))), 5);
@@ -310,7 +324,12 @@ class FakeCore {
                     }
                 } else if (f.type === 0) {
                     this.typed.push(f.payload.toString());
+                } else if (f.type === 1) {
+                    this.credits.push(f.payload.readUInt32LE(0));
+                } else if (f.type === 3) {
+                    this.resizes.push({ cols: f.payload.readUInt16LE(0), rows: f.payload.readUInt16LE(2) });
                 } else if (f.type === 2) {
+                    this.closed.push(f.channel);
                     conn.write(encodeFrame(f.channel, 2, Buffer.alloc(0)));
                 }
             }
@@ -1501,6 +1520,49 @@ describe('HerdrCoreSource', () => {
         await source.call('pane.send_text', { pane_id: 'hc:t1', text: '~/项目' }, 1_000);
         expect(core.typed).toEqual(['~/项目']);
         expect(core.calls.find(c => c.method === 'terminal.attach')?.params).toMatchObject({ terminal: 't1', cols: 100, rows: 30, observe: false });
+    });
+
+    it("holds a terminal at a view's size: an attach that may resize, RESIZE frames, credit, and a close", async () => {
+        core.terminals.set('t1', term('t1'));
+        core.paint = 'x'.repeat(300);
+        const hold = source.client.hold('t1', { cols: 90, rows: 33 });
+        onTestFinished(() => hold.close());
+        await vi.waitFor(() => expect(core.credits).toEqual([300]));
+        expect(core.calls.find(c => c.method === 'terminal.attach')?.params).toMatchObject({ terminal: 't1', cols: 90, rows: 33, observe: false });
+        hold.resize(120, 40);
+        // The same size again still goes: it claims the size back from another viewer.
+        hold.resize(120, 40);
+        await vi.waitFor(() => expect(core.resizes).toEqual([{ cols: 120, rows: 40 }, { cols: 120, rows: 40 }]));
+        hold.close();
+        await vi.waitFor(() => expect(core.closed).toEqual([7]));
+        expect(hold.ended).toBe(true);
+        expect(core.typed).toEqual([]);
+    });
+
+    it('attaches at the size asked for before the attach went, and sends one asked for while it was on its way', async () => {
+        core.terminals.set('t1', term('t1'));
+        core.attachDelayMs = 150;
+        const hold = source.client.hold('t1', { cols: 90, rows: 33 });
+        try {
+            hold.resize(100, 28);
+            await vi.waitFor(() => expect(core.calls.find(c => c.method === 'terminal.attach')?.params).toMatchObject({ cols: 100, rows: 28 }));
+            expect(core.resizes).toEqual([]);
+            hold.resize(110, 30);
+            await vi.waitFor(() => expect(core.resizes).toEqual([{ cols: 110, rows: 30 }]));
+        } finally {
+            hold.close();
+        }
+    });
+
+    it('ends a hold on a terminal that is gone, and says so', async () => {
+        const ended = vi.fn();
+        const hold = source.client.hold('t404', { cols: 90, rows: 33 }, ended);
+        await vi.waitFor(() => expect(ended).toHaveBeenCalledTimes(1));
+        expect(ended.mock.calls[0][0]).toMatchObject({ code: 'not_found' });
+        expect(hold.ended).toBe(true);
+        hold.resize(10, 10);
+        hold.close();
+        expect(core.resizes).toEqual([]);
     });
 
     it('presses Enter right after typing as a byte, not after hc waits out the typing', async () => {

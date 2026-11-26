@@ -27,6 +27,25 @@ export interface HerdrScreenMessage {
 /** After input, the screen is read again this soon (ms), to show the echo without waiting for a tick. */
 export const NUDGE_DELAYS_MS = [20, 70, 160];
 
+/** After a resize, the screen is read again this soon (ms): the program redraws once it hears of it. */
+export const RESIZE_NUDGE_DELAYS_MS = [40, 150, 400];
+
+/**
+ * The grid a viewer asks the pane to have, from a message it sent on the
+ * screen socket: `{"type":"size","cols":C,"rows":R}`; null for anything else.
+ */
+export function screenSizeRequest(message: string): { cols: number; rows: number } | null {
+    let m: { type?: unknown; cols?: unknown; rows?: unknown };
+    try {
+        m = JSON.parse(message);
+    } catch {
+        return null;
+    }
+    if (!m || m.type !== 'size') return null;
+    const ok = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 2 && n <= 1000;
+    return ok(m.cols) && ok(m.rows) ? { cols: m.cols, rows: m.rows } : null;
+}
+
 export type HerdrScreenEnd = { type: 'closed'; reason: string };
 
 interface PaneRect {
@@ -49,6 +68,8 @@ export class HerdrScreenStream {
     private cols: number | undefined;
     private rows: number | undefined;
     private tick = 0;
+    /** The size changed (a viewer resized the pane): read it on the next read, not in eight ticks. */
+    private sizeDue = false;
     private busy = false;
     private stopped = false;
     private timer: ReturnType<typeof setInterval> | null = null;
@@ -91,6 +112,15 @@ export class HerdrScreenStream {
         );
     }
 
+    /**
+     * The pane was just resized: read its size with the next read, and read
+     * a few times while the program redraws at the new size.
+     */
+    resized(): void {
+        this.sizeDue = true;
+        this.nudge(RESIZE_NUDGE_DELAYS_MS);
+    }
+
     /** One read (another after it when a nudge came meanwhile); exposed for tests. */
     async poll(): Promise<void> {
         if (this.busy || this.stopped) return;
@@ -108,7 +138,10 @@ export class HerdrScreenStream {
     private async read(): Promise<void> {
         try {
             let sizeChanged = false;
-            if (this.tick++ % LAYOUT_EVERY === 0) sizeChanged = await this.readSize();
+            if (this.tick++ % LAYOUT_EVERY === 0 || this.sizeDue) {
+                this.sizeDue = false;
+                sizeChanged = await this.readSize();
+            }
             // `cursor`: a herdr that knows it says where the cursor is; others pass it by.
             const result = (await this.client.call('pane.read', { pane_id: this.paneId, source: 'visible', format: 'ansi', cursor: true }, 5_000)) as {
                 read?: { text?: unknown; cursor?: unknown };
