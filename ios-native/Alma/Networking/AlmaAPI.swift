@@ -188,6 +188,7 @@ final class AlmaAPI: Sendable {
     struct ThreadPage { let thread: ChatThread; let messages: [ChatMessage]; let offset: Int?; let total: Int? }
     func threadPage(_ id: String, tail: Int = 0, before: String? = nil, limit: Int = 200) async throws -> ThreadPage {
         let q = before.map { "before=\($0.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? $0)&limit=\(limit)" } ?? "tail=\(tail)"
+        try await paced(id)
         let r = try check(await backend.get("/api/threads/\(id)?\(q)"))
         guard let json = r.json, let t = ChatThread(json) else { throw APIError(status: r.status, message: "Bad thread payload") }
         let messages = (json["messages"]?.array ?? []).compactMap(ChatMessage.init)
@@ -195,8 +196,40 @@ final class AlmaAPI: Sendable {
         return ThreadPage(thread: t, messages: messages, offset: num("messagesOffset"), total: num("messagesTotal"))
     }
 
-    /// Whether the thread is there, without its messages.
-    func threadExists(_ id: String) async -> Bool { (try? await threadPage(id, tail: 1)) != nil }
+    /// Waits its turn to fetch thread `id` (see `FetchPacer`). A cancelled
+    /// caller stops waiting and throws.
+    private func paced(_ id: String) async throws {
+        var warned = false
+        while true {
+            let (wait, held) = pacer.withLock { p in (p.claim(id, now: Date()), p.throttling(id)) }
+            if wait <= 0 { return }
+            if held, !warned {
+                warned = true
+                Log.relay.error("thread \(id) fetched too often; next in \(String(format: "%.1f", wait))s")
+            }
+            try await Task.sleep(for: .seconds(wait))
+        }
+    }
+    private let pacer = OSAllocatedUnfairLock(initialState: FetchPacer())
+
+    /// Whether the thread is there, without its messages. True: there;
+    /// false: the Mac said 404; nil: no answer. One ask per thread at a
+    /// time, and an answer holds a while (see `ThreadProbes`).
+    func probeThread(_ id: String) async -> Bool? {
+        await probes.exists(id) { [self] in
+            do {
+                _ = try await threadPage(id, tail: 1) // one message: only whether it is there
+                return true
+            } catch let e as APIError where e.status == 404 {
+                return false
+            } catch {
+                return nil
+            }
+        }
+    }
+    private let probes = ThreadProbes()
+
+    func threadExists(_ id: String) async -> Bool { await probeThread(id) == true }
 
     /// `noProject`: the chat starts outside every project, even when the Mac
     /// has a default project that a chat with no `workspaceId` would join.

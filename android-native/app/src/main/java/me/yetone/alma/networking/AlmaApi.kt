@@ -192,6 +192,7 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
 
     suspend fun threadPage(id: String, tail: Int = 0, before: String? = null, limit: Int = 200): ThreadPage {
         val q = if (before != null) query("before" to before, "limit" to limit.toString()) else query("tail" to (if (tail > 0) tail.toString() else null))
+        paced(id)
         val r = check(backend.get("/api/threads/$id$q"))
         val json = r.json
         val t = ChatThread.from(json) ?: throw ApiError(r.status, "Bad thread payload")
@@ -199,8 +200,40 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         return ThreadPage(t, messages, json?.get("messagesOffset")?.int, json?.get("messagesTotal")?.int, r.body.size)
     }
 
-    /** Whether the thread is there, without fetching all of it. */
-    suspend fun threadExists(id: String): Boolean = runCatching { threadPage(id, tail = 1) }.isSuccess
+    /** Waits its turn to fetch thread [id] (see [FetchPacer]). A cancelled caller stops waiting. */
+    private suspend fun paced(id: String) {
+        var warned = false
+        while (true) {
+            val (wait, held) = synchronized(pacer) { pacer.claim(id, System.currentTimeMillis()) to pacer.throttling(id) }
+            if (wait <= 0) return
+            if (held && !warned) {
+                warned = true
+                runCatching { me.yetone.alma.support.Log.relay.error("thread $id fetched too often; next in ${"%.1f".format(wait / 1000.0)}s") }
+            }
+            kotlinx.coroutines.delay(wait)
+        }
+    }
+    private val pacer = FetchPacer()
+
+    /**
+     * Whether the thread is there, without its messages. True: there;
+     * false: the computer said 404; null: no answer. One ask per thread at
+     * a time, and an answer holds a while (see [ThreadProbes]).
+     */
+    suspend fun probeThread(id: String): Boolean? = probes.exists(id) {
+        try {
+            threadPage(id, tail = 1) // one message: only whether it is there
+            true
+        } catch (e: ApiError) {
+            if (e.status == 404) false else null
+        } catch (e: Throwable) {
+            e.rethrowIfCancelled()
+            null
+        }
+    }
+    private val probes = ThreadProbes()
+
+    suspend fun threadExists(id: String): Boolean = probeThread(id) == true
 
     /** `noProject`: the chat starts outside every project, even when the
      *  computer has a default project a chat with no `workspaceId` would join. */

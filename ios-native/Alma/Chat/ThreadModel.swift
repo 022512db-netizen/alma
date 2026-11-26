@@ -340,11 +340,37 @@ final class ThreadModel {
 
     func load() {
         loadAskedAt = Date()
+        followUp = false
         loadTask?.cancel()
-        loadTask = Task { await fetch() }
+        loadGeneration &+= 1
+        let generation = loadGeneration
+        loadStartedAt = Date()
+        loadTask = Task { [weak self] in
+            await self?.fetch()
+            guard let self, self.loadGeneration == generation else { return }
+            self.loadStartedAt = nil
+            if self.followUp {
+                self.followUp = false
+                self.load()
+            }
+        }
     }
 
-    func resync() { load() }
+    /// "What the Mac has now, please" (a redial, a notification, the app
+    /// back in front). A fetch already on its way is kept and one more runs
+    /// after it, however many times this is asked meanwhile: dropping it
+    /// for a new one each time did not stop the Mac answering it, and a
+    /// burst of asks became a burst of whole pages over the relay. One
+    /// running longer than `staleLoad` is given up on as before.
+    func resync() {
+        guard let started = loadStartedAt, Date().timeIntervalSince(started) < Self.staleLoad else { return load() }
+        loadAskedAt = Date()
+        followUp = true
+    }
+    static let staleLoad: TimeInterval = 10
+    @ObservationIgnored private var loadGeneration = 0
+    @ObservationIgnored private var loadStartedAt: Date?
+    @ObservationIgnored private var followUp = false
 
     /// When the latest load was asked for.
     private(set) var loadAskedAt: Date?

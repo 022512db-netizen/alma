@@ -51,6 +51,15 @@ enum PersonalThread {
         return id
     }
 
+    /// The conversation was on the list and is not any more (deleted on
+    /// the Mac?): only then is it worth asking about. One the list never
+    /// shows (a WeChat or Telegram chat, which the Mac leaves off it) was
+    /// asked about on every move of the list, and the list moves with
+    /// every reply in any chat.
+    static func leftList(_ id: String, old: [String], new: [String]) -> Bool {
+        !id.hasPrefix("draft-") && old.contains(id) && !new.contains(id)
+    }
+
     /// `id`'s model; a draft's stores its real id once it is made, and a
     /// page that still holds the draft's id after that (its model let go
     /// with a tab switch) gets the real conversation, not a new draft.
@@ -160,11 +169,11 @@ struct PersonalHomeView: View {
         // A draft's model takes its real id with the first send: that id
         // is the one to register as the main conversation.
         .task(id: SyncKey(threadId: liveId, online: app.status.isOnline)) { await syncMain() }
-        .onChange(of: app.threads.map(\.id)) { _, ids in
+        .onChange(of: app.threads.map(\.id)) { old, ids in
             // Missing from a list is not proof it was deleted: a refresh
             // that started before it was created comes back without it.
             // resolve() asks the Mac about this one thread first.
-            if let id = threadId, app.threadsLoaded, !ids.contains(id), !id.hasPrefix("draft-") {
+            if let id = threadId, app.threadsLoaded, PersonalThread.leftList(id, old: old, new: ids) {
                 Task { await resolve() }
             }
         }
@@ -312,13 +321,14 @@ struct PersonalHomeView: View {
         if let stored {
             // Only the Mac saying "no such thread" means it is gone; any
             // other failure keeps the conversation we have.
-            do {
-                _ = try await api.threadPage(stored, tail: 1) // one message: only whether it is there
+            switch await api.probeThread(stored) {
+            case true?:
                 threadId = stored
                 return
-            } catch let e as APIError where e.status == 404 {
-            } catch {
+            case nil:
                 return
+            case false?:
+                break
             }
             guard PersonalThread.stored(for: pairing) == stored else { return await resolve() }
             threadId = nil

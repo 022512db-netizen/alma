@@ -38,7 +38,6 @@ import dev.chrisbanes.haze.hazeEffect
 import me.yetone.alma.chat.ChatView
 import me.yetone.alma.chat.ThreadModel
 import me.yetone.alma.design.*
-import me.yetone.alma.networking.ApiError
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.Haptics
@@ -73,6 +72,16 @@ object PersonalThread {
     private fun key(pairingId: String?) = "personal.thread.${pairingId ?: "none"}"
     fun stored(pairingId: String?): String? = Defaults.string(key(pairingId))
     fun store(id: String, pairingId: String?) = Defaults.set(key(pairingId), id)
+
+    /**
+     * The conversation was on the list and is not any more (deleted on the
+     * computer?): only then is it worth asking about. One the list never
+     * shows (a WeChat or Telegram chat, which the computer leaves off it)
+     * was asked about on every move of the list, and the list moves with
+     * every reply in any chat.
+     */
+    fun leftList(id: String, old: List<String>, new: List<String>): Boolean =
+        !id.startsWith("draft-") && id in old && id !in new
 
     /**
      * Debug screenshot runs talk to the reader's real computer: they never
@@ -168,16 +177,10 @@ fun PersonalHomeView(
         if (stored != null) {
             // Only the computer saying "no such thread" means it is gone;
             // any other failure keeps the conversation we have.
-            try {
-                api.threadPage(stored, tail = 1)
-                threadId = stored
-                return
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: ApiError) {
-                if (e.status != 404) return
-            } catch (_: Throwable) {
-                return
+            when (api.probeThread(stored)) {
+                true -> { threadId = stored; return }
+                null -> return
+                false -> {}
             }
             if (PersonalThread.stored(pairing) != stored) return resolve()
             threadId = null
@@ -234,9 +237,12 @@ fun PersonalHomeView(
     // started before it was created comes back without it. resolve() asks
     // the computer about this one thread first.
     val ids = app.threads.map { it.id }
+    val lastIds = remember { arrayOf<List<String>>(emptyList()) }
     LaunchedEffect(ids) {
+        val old = lastIds[0]
+        lastIds[0] = ids
         val id = threadId ?: return@LaunchedEffect
-        if (app.threadsLoaded && id !in ids && !id.startsWith("draft-")) resolve()
+        if (app.threadsLoaded && PersonalThread.leftList(id, old, ids)) resolve()
     }
     // A launcher shortcut wants the conversation (to listen): off
     // Routines and the runs sheet, onto the chat.
