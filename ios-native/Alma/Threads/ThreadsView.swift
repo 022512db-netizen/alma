@@ -1721,12 +1721,10 @@ struct ListSearch: ViewModifier {
     @FocusState private var focused: Bool
     /// The window's bottom safe-area inset: the home indicator's band.
     @State private var bottomSafe: CGFloat = 0
+    @State private var keyboard = false
 
-    /// Under the home indicator's band the field would float a full inset
-    /// plus its margin above the edge, higher than the system's own bottom
-    /// bars: it sinks part way into that band. Not while typing, when the
-    /// keyboard stands there.
-    private var sink: CGFloat { focused ? 0 : min(18, max(0, bottomSafe - 8)) }
+    /// Under the field: BottomLine's, which the composer beside it keeps too.
+    private var gap: CGFloat { BottomLine.gap(homeInset: bottomSafe, keyboard: keyboard) }
 
     func body(content: Content) -> some View {
         if on { applied(content) } else { content }
@@ -1766,12 +1764,13 @@ struct ListSearch: ViewModifier {
                 .animation(Motion.snappy, value: focused)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
-                .padding(.bottom, 8 - sink)
-                .animation(Motion.snappy, value: sink)
+                .padding(.bottom, gap)
+                .animation(Motion.snappy, value: gap)
             }
             // The list's own geometry says nothing of the band (it scrolls
             // under it): the window tells.
             .background { WindowBottomInset(inset: $bottomSafe) }
+            .modifier(KeyboardDocked(docked: $keyboard))
     }
 
     private var field: some View {
@@ -1824,6 +1823,52 @@ private struct BottomBarSearch<Compose: View>: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// Where a bar at the foot of the window ends: the sidebar's search field
+/// (ListSearch) and the composer beside it, a chat's or a herdr chat's,
+/// end on this one line, so on an iPad the two columns' bars sit level.
+/// Over the home indicator's band a bar would float a full inset plus its
+/// margin above the edge, higher than the system's own bottom bars: it
+/// sinks part way into the band. On the keyboard it keeps its margin.
+enum BottomLine {
+    static let margin: CGFloat = 8
+
+    /// From the bar's lower edge down to the safe area's, in a window whose
+    /// bottom inset (the home indicator, never the keyboard) is `homeInset`;
+    /// negative where the bar sinks into the band. An iPad's 20pt band:
+    /// -4, the bar 16pt off the screen's edge.
+    static func gap(homeInset: CGFloat, keyboard: Bool) -> CGFloat {
+        keyboard ? margin : margin - min(18, max(0, homeInset - margin))
+    }
+
+    /// The key window's bottom safe area: the home indicator, never the keyboard.
+    static var homeInset: CGFloat {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.lazy.compactMap(\.keyWindow).first ?? scenes.first?.windows.first
+        return window?.safeAreaInsets.bottom ?? 0
+    }
+}
+
+/// Whether a software keyboard (or a hardware keyboard's bar) stands at
+/// the foot of the screen, from the keyboard's own notices: never from a
+/// measured safe area, which the bar's gap would feed back into (ChatView's
+/// `composerBottomGap`). A floating or split keyboard isn't docked.
+struct KeyboardDocked: ViewModifier {
+    @Binding var docked: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+                let screen = UIScreen.main.bounds.height
+                let now = end.height > 0 && end.minY < screen - 0.5 && end.maxY >= screen - 0.5
+                if docked != now { docked = now }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                if docked { docked = false }
+            }
     }
 }
 

@@ -569,6 +569,20 @@ private struct AgentChatView: View {
     /// A member's pane picked in the sheet, opened once the sheet is gone.
     @State private var swarmPane: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// A software keyboard stands under the band (KeyboardDocked).
+    @State private var keyboardDocked = false
+
+    /// How far the band reaches below where it rests (the composer's own
+    /// 8pt under it): beside a sidebar (regular width), down to the
+    /// sidebar's search field's line (BottomLine), so the composer's lower
+    /// edge and the field's are level — on an iPad, 12pt lower than the
+    /// band's 8pt over the safe area. Not on the keyboard, nor on a phone
+    /// held upright, with no sidebar to meet.
+    private var bandSink: CGFloat {
+        guard sizeClass == .regular, !keyboardDocked else { return 0 }
+        return max(0, BottomLine.margin - BottomLine.gap(homeInset: BottomLine.homeInset, keyboard: false))
+    }
 
     /// Bumped by the page's Find in Chat.
     let findRequest: Int
@@ -724,8 +738,18 @@ private struct AgentChatView: View {
                 .accessibilityHidden(finding)
             }
             .readableColumn()
+            // Sunk, the band reaches into the home indicator's strip, its
+            // own frame and all: a bar takes touches only inside its frame,
+            // so pushing the composer past the edge with a negative padding
+            // left the buttons' lowest points dead. The band's fade, the
+            // safe area the transcript scrolls to and the cards above the
+            // composer follow its top edge down.
+            .padding(.bottom, bandSink > 0 ? max(0, BottomLine.homeInset - bandSink) : 0)
+            .ignoresSafeArea(.container, edges: bandSink > 0 ? .bottom : [])
+            .animation(Motion.snappy, value: bandSink)
             .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
         }
+        .modifier(KeyboardDocked(docked: $keyboardDocked))
         // ⌘F from a hardware keyboard, as on the desktop.
         .background {
             ZStack {
@@ -2215,7 +2239,7 @@ private struct AgentComposer: View {
                     Image(systemName: "plus")
                         .font(.body.weight(.medium))
                         .foregroundStyle(Theme.Text.primary)
-                        .frame(width: 40, height: 40)
+                        .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
                         .contentShape(Circle())
                 }
                 .floatingChrome(Circle())
@@ -2245,10 +2269,13 @@ private struct AgentComposer: View {
                         for image in images.prefix(6) { Task { await attach(image) } }
                     }
                         .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
+                        .padding(.vertical, 11)
+                        // One line is as tall as the round buttons beside it.
+                        .frame(minHeight: ComposerRowLayout.control)
                         // A quick swipe up or down brings back what was sent (ComposerHistory).
                         .background(HistorySwipe(enabled: attachments.isEmpty, onSwipe: recallHistory))
-                        .floatingChrome(RoundedRectangle(cornerRadius: Theme.Radius.composer, style: .continuous), interactive: false)
+                        // Half the row's height: one line is a capsule, the buttons' shape drawn long.
+                        .floatingChrome(RoundedRectangle(cornerRadius: ComposerRowLayout.control / 2, style: .continuous), interactive: false)
                         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in
                             if !expanded { compactFieldWidth = width }
                         }
@@ -2263,9 +2290,10 @@ private struct AgentComposer: View {
                         Image(systemName: "mic.fill")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(Theme.Palette.primaryForeground)
-                            .frame(width: 30, height: 30)
+                            .frame(width: ComposerRowLayout.glassLabel, height: ComposerRowLayout.glassLabel)
                     }
                     .glassButton(.circle, tint: Theme.accent)
+                    .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
                     .accessibilityLabel("Dictate")
                 } else if dictation.state == .idle {
@@ -2273,10 +2301,11 @@ private struct AgentComposer: View {
                         Image(systemName: "arrow.up")
                             .font(.body.weight(.bold))
                             .foregroundStyle(canSend ? Theme.Palette.primaryForeground : Theme.Text.secondary)
-                            .frame(width: 30, height: 30)
+                            .frame(width: ComposerRowLayout.glassLabel, height: ComposerRowLayout.glassLabel)
                             .symbolEffect(.pulse, isActive: sending)
                     }
                     .glassButton(.circle, tint: canSend ? Theme.accent : nil)
+                    .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
                     .disabled(!canSend)
                     .animation(Motion.snappy, value: canSend)
                     .accessibilityLabel("Send")
@@ -2559,7 +2588,7 @@ private struct AgentComposer: View {
             Image(systemName: "brain")
                 .font(.body.weight(.medium))
                 .foregroundStyle(Theme.Text.primary)
-                .frame(width: 40, height: 40)
+                .frame(width: ComposerRowLayout.control, height: ComposerRowLayout.control)
                 .contentShape(Circle())
         }
         .menuOrder(.fixed)
@@ -2908,9 +2937,24 @@ private struct ComposerFieldKey: LayoutValueKey {
 /// button last. Expanded, the field spans the row and the buttons sit on
 /// a row under it. One layout for both keeps the field the same view, so
 /// it keeps its cursor and the keyboard while it moves.
+///
+/// One rule for the row: every round button is `control` across, a
+/// line of the field is `control` tall, `spacing` lies between any two
+/// neighbours, and all of them are centred on one line. (A field that
+/// grows taller, at a large text size, takes the buttons' centre line
+/// with it rather than leaving them on its bottom edge.)
 private struct ComposerRowLayout: Layout {
+    /// The round buttons' diameter and one line of the field's height:
+    /// the sidebar's search field (ListSearch) is as tall, so the two
+    /// share a centre line on an iPad.
+    static let control: CGFloat = 44
+    /// What a glass circle's label takes: the glass pads it by
+    /// `GlassButton.inset` on each side to `control`.
+    static let glassLabel = control - 2 * GlassButton.inset
+    static let spacing: CGFloat = 8
+
     var expanded: Bool
-    var spacing: CGFloat = 8
+    var spacing: CGFloat = Self.spacing
 
     private func split(_ subviews: Subviews) -> (lead: [LayoutSubview], field: LayoutSubview?, trail: [LayoutSubview]) {
         let all = Array(subviews)
@@ -2943,16 +2987,18 @@ private struct ComposerRowLayout: Layout {
         let (lead, field, trail) = split(subviews)
         let leadSizes = sizes(lead), trailSizes = sizes(trail)
         let buttonsHeight = (leadSizes + trailSizes).map(\.height).max() ?? 0
-        // Buttons sit on the bottom edge, as the row's did.
+        // The line every view's centre sits on: the buttons' own row's
+        // middle when expanded, the whole row's middle otherwise.
+        let mid = expanded && field != nil ? bounds.maxY - buttonsHeight / 2 : bounds.midY
         var x = bounds.minX
         for (view, size) in zip(lead, leadSizes) {
-            view.place(at: CGPoint(x: x, y: bounds.maxY - size.height), anchor: .topLeading, proposal: ProposedViewSize(size))
+            view.place(at: CGPoint(x: x, y: mid), anchor: .leading, proposal: ProposedViewSize(size))
             x += size.width + spacing
         }
         var right = bounds.maxX
         for (view, size) in zip(trail, trailSizes).reversed() {
             right -= size.width
-            view.place(at: CGPoint(x: right, y: bounds.maxY - size.height), anchor: .topLeading, proposal: ProposedViewSize(size))
+            view.place(at: CGPoint(x: right, y: mid), anchor: .leading, proposal: ProposedViewSize(size))
             right -= spacing
         }
         guard let field else { return }
@@ -2963,7 +3009,7 @@ private struct ComposerRowLayout: Layout {
         } else {
             let w = max(right - x, 0)
             let h = field.sizeThatFits(ProposedViewSize(width: w, height: nil)).height
-            field.place(at: CGPoint(x: x, y: bounds.maxY - h), anchor: .topLeading, proposal: ProposedViewSize(width: w, height: h))
+            field.place(at: CGPoint(x: x, y: mid), anchor: .leading, proposal: ProposedViewSize(width: w, height: h))
         }
     }
 }

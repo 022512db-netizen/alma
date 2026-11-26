@@ -117,6 +117,7 @@ struct ChatView: View {
     @State private var landingChecked = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.personalChat) private var personalChat
+    @Environment(\.horizontalSizeClass) private var sizeClass
     private var titleButton: some View {
         Button {
             Haptics.selection()
@@ -476,7 +477,10 @@ struct ChatView: View {
     /// Space under the composer's field. Over the home indicator it rests
     /// on the safe area itself, as Messages' field does, rather than 8pt
     /// above it; on the keyboard, or a screen with no indicator, it keeps
-    /// its 8pt.
+    /// its 8pt. Beside a sidebar (regular width) it ends on the sidebar's
+    /// search field's line instead (BottomLine), sunk into the band as
+    /// that field is: an iPad's bar ends 16pt off the screen's edge in
+    /// both columns. Always from the window's inset, never a measured one.
     ///
     /// iOS 27.0 decides from the keyboard's show/hide notices and the
     /// window's own inset instead. There the measured inset fed back: as
@@ -487,11 +491,12 @@ struct ChatView: View {
     /// Ian, Back with the keyboard up froze the app).
     private var composerBottomGap: CGFloat {
         let keyboard = DevFlags.keyboardInset > 0 || devKeyboard > 0
+        let home = Self.windowBottomInset
+        let rest = sizeClass == .regular ? BottomLine.gap(homeInset: home, keyboard: false) : 0
         if Self.gapFromKeyboardNotices {
-            let home = Self.windowBottomInset
-            return !keyboard && !keyboardShown && home > 0 && home < 50 ? 0 : 8
+            return !keyboard && !keyboardShown && home > 0 && home < 50 ? rest : 8
         }
-        return !keyboard && outerBottomInset > 0 && outerBottomInset < 50 ? 0 : 8
+        return !keyboard && outerBottomInset > 0 && outerBottomInset < 50 ? rest : 8
     }
 
     static let gapFromKeyboardNotices = gapFromKeyboardNotices(ProcessInfo.processInfo.operatingSystemVersion)
@@ -500,11 +505,7 @@ struct ChatView: View {
     }
 
     /// The key window's bottom safe area: the home indicator, never the keyboard.
-    private static var windowBottomInset: CGFloat {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let window = scenes.lazy.compactMap(\.keyWindow).first ?? scenes.first?.windows.first
-        return window?.safeAreaInsets.bottom ?? 0
-    }
+    private static var windowBottomInset: CGFloat { BottomLine.homeInset }
 
     /// Back to the end of the conversation, floating just above the composer.
     /// In a bar (iOS 26.1+) it floats over the page instead: offset above
@@ -1022,8 +1023,12 @@ struct ChatView: View {
             if now, !browserPIPArmed { withAnimation(Motion.snappy) { browserPIPArmed = true } }
         }
         .bottomBand(page: Theme.Personal.page) {
-            ComposerView(model: model, bottomGap: composerBottomGap)
+            // Sunk into the home indicator's strip (a negative gap), the bar
+            // reaches into it, its own frame and all, rather than overhang
+            // the band's edge: a bar takes touches only inside its frame.
+            ComposerView(model: model, bottomGap: composerBottomGap < 0 ? max(0, Self.windowBottomInset + composerBottomGap) : composerBottomGap)
                 .readableColumn()
+                .ignoresSafeArea(.container, edges: composerBottomGap < 0 ? .bottom : [])
                 // On the band, not the scroll view: there the band's fade
                 // is drawn over it and dims its lower half.
                 .overlay(alignment: .topTrailing) { toEndButton(inBand: true) }
