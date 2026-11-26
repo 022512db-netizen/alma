@@ -33,6 +33,8 @@ import { showPreviewPip } from '../preview-pip';
 import { isBrowserPanelVisible } from '../browser-panel-state';
 import { databaseService } from '../database-sqlite';
 import { boundScreenshotSize } from './iabScreenshotBounds';
+import { iabNativeHost } from '../iab-native-host';
+import { fetchUrlsHeadless } from './iabFetch';
 
 export interface IabTarget {
     workspaceId: string;
@@ -1502,6 +1504,12 @@ export class IabManager {
         urls: string[],
         opts?: { html?: boolean; waitMs?: number; timeoutMs?: number; env?: string; workspaceId?: string }
     ): Promise<IabActionResult> {
+        // The headless server has no BrowserWindow (the shim's loads nothing
+        // and its webContents has no getTitle, alma-releases#710): the native
+        // app's hidden web views fetch, else plain HTTP does.
+        if (process.env.ALMA_HEADLESS === '1') {
+            return { success: true, value: await fetchUrlsHeadless(urls, opts ?? {}, { host: iabNativeHost }) };
+        }
         // Whose login: the named environment, else the one the agent's tab is
         // in (a fetch should see what that tab sees), else the default.
         let partition = partitionForEnv(opts?.env ? resolveBrowserEnvironment(opts.env) : DEFAULT_BROWSER_ENV_ID);

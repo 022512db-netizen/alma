@@ -12,9 +12,16 @@ package app
 // (bpSession(""), Electron's tool partition) so a Google sign-in or consent
 // made there counts here, and Settings → Network's proxy.
 //
+// `alma iab fetch` (POST /api/iab/fetch) reads its pages the same way: one
+// hidden view per URL, never a tab (electron/tools/iabFetch.ts). It may
+// name a browser environment (`env`, an id or a name; the default when
+// left out) whose session the view gets, and fetch http:// pages too. A
+// main-frame load that fails ends the wait at once with the engine's
+// reason, as Electron's loadURL rejects, rather than at the timeout.
+//
 // Not one of `alma iab`'s routes: only the server asks for it, and a server
 // that does not know the op never sends it; an app without it answers 404
-// or "no browser", and the server searches over HTTP as before.
+// or "no browser", and the server searches (or fetches) over HTTP as before.
 
 import (
 	"context"
@@ -50,8 +57,8 @@ func brScrapeSafariUA(ua string) string {
 func (a *App) brIabScrape(body map[string]any) (int, any) {
 	u := brIabStr(body, "url")
 	ready, extract := brIabStr(body, "ready"), brIabStr(body, "extract")
-	if !strings.HasPrefix(u, "https://") || ready == "" || extract == "" {
-		return brIabErr(400, errors.New("scrape needs an https url, ready and extract"))
+	if !brScrapeURLOK(u) || ready == "" || extract == "" {
+		return brIabErr(400, errors.New("scrape needs an http(s) url, ready and extract"))
 	}
 	blocked := brIabStr(body, "blocked")
 	timeout := time.Duration(brIabNum(body, "timeoutMs", float64(brScrapeDefaultTimeout/time.Millisecond))) * time.Millisecond
@@ -71,7 +78,21 @@ func (a *App) brIabScrape(body map[string]any) (int, any) {
 	}
 
 	var sess *mygo.Session
-	if !a.brIabUI(func() { sess = a.bpSession("") }) || sess == nil {
+	var envErr error
+	if !a.brIabUI(func() {
+		envID, err := a.brIabEnvID(brIabStr(body, "env"))
+		if err != nil {
+			envErr = err
+			return
+		}
+		sess = a.bpSession(envID)
+	}) {
+		return brIabFail(errors.New("The app did not answer in time."))
+	}
+	if envErr != nil {
+		return brIabErr(400, envErr)
+	}
+	if sess == nil {
 		return brIabFail(errors.New("The app did not answer in time."))
 	}
 	x3SessionProxy(sess) // x3_webproxy.go: Settings → Network's proxy
@@ -100,6 +121,13 @@ func (a *App) brIabScrape(body map[string]any) (int, any) {
 			}
 		}
 	}
+	failed := make(chan *mygo.LoadError, 1)
+	defer pg.OnDidFailLoad(func(e *mygo.LoadError) {
+		select {
+		case failed <- e:
+		default:
+		}
+	})()
 	if err := p.LoadURL(u); err != nil {
 		return brIabFail(err)
 	}
@@ -114,6 +142,8 @@ func (a *App) brIabScrape(body map[string]any) (int, any) {
 		select {
 		case <-ctx.Done():
 			return 200, map[string]any{"success": false, "error": "The page did not load in time.", "url": p.URL()}
+		case e := <-failed:
+			return 200, map[string]any{"success": false, "error": brScrapeLoadError(e), "url": p.URL()}
 		case <-tick.C:
 		}
 		state, _ := brScrapeEval(ctx, pg, check)
@@ -128,6 +158,20 @@ func (a *App) brIabScrape(body map[string]any) (int, any) {
 			return 200, map[string]any{"success": true, "value": val, "url": p.URL()}
 		}
 	}
+}
+
+// brScrapeURLOK: only web pages; never file:, data: or javascript:.
+func brScrapeURLOK(u string) bool {
+	l := strings.ToLower(u)
+	return strings.HasPrefix(l, "https://") || strings.HasPrefix(l, "http://")
+}
+
+// brScrapeLoadError is a failed load's message, the engine's reason in it.
+func brScrapeLoadError(e *mygo.LoadError) string {
+	if e == nil || strings.TrimSpace(e.Description) == "" {
+		return "The page failed to load."
+	}
+	return "The page failed to load: " + strings.TrimSpace(e.Description)
 }
 
 // brScrapeEval evaluates js within ctx, with the script's own error message.

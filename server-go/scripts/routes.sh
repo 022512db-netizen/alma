@@ -206,7 +206,7 @@ my @bound = (
     ["POST", "/api/iab/pip/:action", "opens/closes the preview PiP BrowserWindow around a bound webview"],
     ["GET", "/iab-rtc-bridge", "the page Node\x27s hidden bridge BrowserWindow loads, with its per-run token, for Node\x27s /ws/iab-rtc-bridge"],
     ["POST", "/api/iab/clipboard", "reads and writes the Electron clipboard"],
-    ["POST", "/api/iab/fetch", "fetches through a hidden BrowserWindow\x27s session"],
+    ["POST", "/api/iab/fetch", "fetches in the native app\x27s hidden web views (the scrape host op), else over HTTP"],
     ["GET", "/api/plugin-themes", "lists the themes activated plugins contributed to the JS theme registry (B96)"],
     ["GET", "/api/plugin-themes/:id", "reads one theme from that runtime registry (B96)"],
     ["POST", "/api/plugin-themes/:id/apply", "applies a registry theme to every Electron window through IPC (B96)"],

@@ -9929,8 +9929,8 @@ Runtime-bound (stay in Node, listed in ROUTES.md):
 - `POST /api/iab/pip/:action`: the preview PiP window around a bound webview.
 - `GET /iab-rtc-bridge`: the page Node's hidden bridge window loads, with Node's per-run token,
   for Node's /ws/iab-rtc-bridge.
-- `POST /api/iab/clipboard`: the Electron clipboard. `POST /api/iab/fetch`: a hidden
-  BrowserWindow's session.
+- `POST /api/iab/clipboard`: the Electron clipboard. `POST /api/iab/fetch`: the
+  native app's hidden web views (the scrape host op, electron/tools/iabFetch.ts), else HTTP.
 
 Tests: unit tests in internal/{browserenv,iabstate,capturehost,iabhost}; electron/go-b98-bridge.test.ts;
 contract ct_iab_b98_test.go (TestCtIabB98, TestCtIabProfilesB98 on darwin with a fake HOME,

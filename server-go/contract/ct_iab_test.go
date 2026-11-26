@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"runtime"
 	"strings"
 	"sync"
@@ -194,16 +195,11 @@ func TestIabStateRoutes(t *testing.T) {
 	// Unknown actions only report the state.
 	pu := c.post("/api/iab/pip/ct-nope", map[string]any{}).Want(200).Obj()
 	assertShape(t, "pip unknown", pu, obj{"open": false, "workspace?": "string|null"})
-	// NODE-BUG: show/toggle try to open the PIP window and fail headless
-	// with 500; the Go server should report the state (or a clear error).
+	// show/toggle open no window in the headless server (they were a 500 on
+	// the electron shim's window) and report the state.
 	for _, a := range []string{"show", "toggle"} {
-		r := c.post("/api/iab/pip/"+a, map[string]any{"workspace": uniq("ct-ws")})
-		if r.Status == 500 {
-			assertShape(t, "pip "+a, r.Obj(), obj{"error": "string"})
-		} else {
-			r.Want(200)
-			assertShape(t, "pip "+a, r.Obj(), obj{"open": "bool", "workspace?": "string|null"})
-		}
+		r := c.post("/api/iab/pip/"+a, map[string]any{"workspace": uniq("ct-ws")}).Want(200)
+		assertShape(t, "pip "+a, r.Obj(), obj{"open": "bool", "workspace?": "string|null"})
 		c.post("/api/iab/pip/hide", map[string]any{}).Want(200)
 	}
 }
@@ -339,12 +335,70 @@ func TestIabNoTarget(t *testing.T) {
 	if n := len(f["value"].([]any)); n != 1 {
 		t.Errorf("fetch of one url returned %d results", n)
 	}
-	// NODE-BUG: the headless fetch fails on an internal call
-	// (webContents.getTitle is not a function) rather than with the
-	// connection error for the unreachable URL.
-	if e := str(dig(f, "value", 0, "error")); ctServer() == "node" && !strings.Contains(e, "getTitle") {
-		t.Logf("Node fetch error changed (fixed?): %q", e)
+	// With no app the URL comes over HTTP, and the error is the request's
+	// (it was "webContents.getTitle is not a function", alma-releases#710).
+	if e := str(dig(f, "value", 0, "error")); strings.Contains(e, "not a function") || !strings.HasPrefix(e, "fetch failed: ") {
+		t.Errorf("fetch of an unreachable url: error %q, want the request's", e)
 	}
+}
+
+// POST /api/iab/fetch in the headless server: each URL in a hidden web view
+// of the native app (its "scrape" op), else over plain HTTP.
+func TestIabFetchHeadless(t *testing.T) {
+	c := newClient(t)
+	iabNoHost(t, c)
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/page" {
+			http.Redirect(w, r, "/page", http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		io.WriteString(w, `<html><head><title>CT Page</title><script>var hidden = 1</script></head>`+
+			`<body><h1>Hello</h1><p>from the <b>contract</b> test.</p><p hidden>secret</p></body></html>`)
+	}))
+	defer site.Close()
+	start := site.URL + "/start"
+
+	// No app: over HTTP, redirects followed, the visible text only.
+	f := c.post("/api/iab/fetch", map[string]any{"urls": []any{start}, "html": true}).Want(200).Obj()
+	assertShape(t, "fetch over http", f, obj{"success": true, "value": arr{obj{"url": start, "finalUrl": site.URL + "/page", "title": "CT Page", "text": "Hello\n\nfrom the contract test.", "html": "string"}}})
+
+	// With the app: the scrape op, in order, nothing over HTTP.
+	h := iabHost(t, c, []any{map[string]any{"workspaceId": "ct-fetch", "url": "about:blank", "title": "", "env": "ct-env"}}, 1)
+	h.setReply(func(op string, body map[string]any) (any, any, bool) {
+		if op != "scrape" {
+			return 404, map[string]any{"error": "unexpected op " + op}, true
+		}
+		u := str(body["url"])
+		if strings.HasSuffix(u, "/fail") {
+			return 200, map[string]any{"success": false, "error": "The page failed to load: ct", "url": u}, true
+		}
+		return 200, map[string]any{"success": true, "url": u, "value": map[string]any{"url": u + "#final", "title": "app " + u, "text": "app text"}}, true
+	})
+	a, b := "https://ct.invalid/a", "https://ct.invalid/fail"
+	f = c.post("/api/iab/fetch", map[string]any{"urls": []any{a, b}, "workspace": "ct-fetch", "timeoutMs": 5000}).Want(200).Obj()
+	if vals, _ := dig(f, "value").([]any); len(vals) != 2 {
+		t.Fatalf("fetch of two urls returned %d results: %v", len(vals), f)
+	}
+	assertShape(t, "fetch through the app", dig(f, "value", 0), obj{"url": a, "finalUrl": a + "#final", "title": "app " + a, "text": "app text"})
+	assertShape(t, "a page the app could not load", dig(f, "value", 1), obj{"url": b, "error": "The page failed to load: ct"})
+	reqs := h.requests("scrape")
+	if len(reqs) != 2 {
+		t.Fatalf("scrape requests = %d, want 2", len(reqs))
+	}
+	for _, m := range reqs {
+		body, _ := m["body"].(map[string]any)
+		if str(body["ready"]) == "" || str(body["extract"]) == "" || body["timeoutMs"] != 5000.0 || body["env"] != "ct-env" {
+			t.Errorf("scrape request body = %v", body)
+		}
+	}
+
+	// An app with no web view yet: over HTTP after all.
+	h.setReply(func(op string, body map[string]any) (any, any, bool) {
+		return 200, map[string]any{"success": false, "error": "No web view is available.", "url": str(body["url"])}, true
+	})
+	f = c.post("/api/iab/fetch", map[string]any{"urls": []any{start}}).Want(200).Obj()
+	assertShape(t, "fetch with no web view", f, obj{"success": true, "value": arr{obj{"url": start, "finalUrl": site.URL + "/page", "title": "CT Page", "text": "Hello\n\nfrom the contract test."}}})
 }
 
 // With the native app registered as host and no Electron <webview> bound,

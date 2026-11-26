@@ -49,16 +49,10 @@ func TestPipPresentStateInvalidateHide(t *testing.T) {
 
 	tid := uniq("ct-pip-thread")
 	bid := uniq("ct-pip-browser")
-	r := c.post("/api/pip/present", map[string]any{"id": bid, "kind": "browser", "threadId": tid, "workspace": "ct-ws"})
-	// NODE-BUG: headless (no Electron screen) showing the panel throws after
-	// the item is stored, so present answers 500 but the item is in the
-	// stack. With a display it answers {ok:true, activeItemId, items}.
-	if r.Status == 200 {
-		assertShape(t, "present", r.Obj(), obj{"ok": true, "activeItemId": "string|null", "items": arr{}})
-	} else {
-		r.Want(500)
-		assertShape(t, "present error", r.Obj(), obj{"error": "string"})
-	}
+	// The headless server stores the item and opens no window (it was a 500
+	// on the electron shim's window): the native app draws its own PiP.
+	r := c.post("/api/pip/present", map[string]any{"id": bid, "kind": "browser", "threadId": tid, "workspace": "ct-ws"}).Want(200)
+	assertShape(t, "present", r.Obj(), obj{"ok": true, "activeItemId": "string|null", "items": arr{}})
 	it := pipItem(c, bid)
 	if it == nil {
 		t.Fatalf("presented item %s not in state", bid)
@@ -69,12 +63,12 @@ func TestPipPresentStateInvalidateHide(t *testing.T) {
 	}
 
 	cid := uniq("ct-pip-computer")
-	c.post("/api/pip/present", map[string]any{"id": cid, "kind": "computer"}).Want(200, 500)
+	c.post("/api/pip/present", map[string]any{"id": cid, "kind": "computer"}).Want(200)
 	if it := pipItem(c, cid); it == nil || it["label"] != "Screen" || it["kind"] != "computer" {
 		t.Errorf("computer item = %v, want label Screen", it)
 	}
 	// Re-presenting updates in place (label, updatedAt), keeping createdAt.
-	c.post("/api/pip/present", map[string]any{"id": bid, "kind": "browser", "label": "Docs"}).Want(200, 500)
+	c.post("/api/pip/present", map[string]any{"id": bid, "kind": "browser", "label": "Docs"}).Want(200)
 	it2 := pipItem(c, bid)
 	if it2["label"] != "Docs" || it2["createdAt"] != it["createdAt"] || it2["threadId"] != tid {
 		t.Errorf("re-present = %v, want label Docs, same createdAt and threadId", it2)
@@ -116,7 +110,7 @@ func TestPipPresentStateInvalidateHide(t *testing.T) {
 	})
 
 	// route: POST /api/pip/hide
-	c.post("/api/pip/present", map[string]any{"id": bid, "kind": "browser"}).Want(200, 500)
+	c.post("/api/pip/present", map[string]any{"id": bid, "kind": "browser"}).Want(200)
 	h := c.post("/api/pip/hide", map[string]any{}).Want(200).Obj()
 	assertShape(t, "hide", h, obj{"ok": true, "open": false})
 	if s := c.get("/api/pip/state").Want(200).Obj(); len(s["items"].([]any)) != 0 {

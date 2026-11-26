@@ -104,9 +104,20 @@ export const app = {
 class BrowserWindowShim {
     static _instances: BrowserWindowShim[] = [];
     id = 0;
+    // Nothing loads in a headless window: a caller that reads the page gets
+    // an empty one, and a script a clear error rather than "not a function".
     webContents = {
         send(_channel: string, ..._args: any[]) {},
         on(_event: string, _handler: (...args: any[]) => void) { return this; },
+        once(_event: string, _handler: (...args: any[]) => void) { return this; },
+        removeListener(_event: string, _handler: (...args: any[]) => void) { return this; },
+        getTitle() { return ''; },
+        getURL() { return ''; },
+        isDestroyed() { return true; },
+        isLoading() { return false; },
+        executeJavaScript(_code: string) {
+            return Promise.reject(new Error('No web page can run in the headless server.'));
+        },
         session: {
             webRequest: {
                 onBeforeSendHeaders(_filter: any, _handler: any) {},

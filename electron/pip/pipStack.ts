@@ -441,6 +441,10 @@ export function upsertPresentation({ auto, ...args }: UpsertPresentationArgs): v
         fittedAspectFor = null;
     }
     completing.delete(args.id);
+    // The headless server has no windows (the shim's has no isMinimized or
+    // setVisibleOnAllWorkspaces, so the request failed with a 500): the native
+    // app draws its own picture in picture.
+    if (process.env.ALMA_HEADLESS === '1') return;
     const w = ensureWindow();
     render();
     // A hidden dev instance (ALMA_START_HIDDEN=1) keeps the panel off screen too.
