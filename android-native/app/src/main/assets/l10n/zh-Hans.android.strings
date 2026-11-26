@@ -179,3 +179,14 @@
 "This chat will be deleted for good. This can't be undone." = "此对话将被永久删除，且无法撤销。";
 "Couldn't Restore the Chat" = "无法恢复对话";
 "Couldn't Delete the Chat" = "无法删除对话";
+
+/* ErrorText: the network failures iOS names in URLError's own words, which
+   the system translates there. And a cancelled coroutine's message, should
+   one still reach a screen past ErrorText. */
+"The request timed out." = "请求超时。";
+"A server with the specified hostname could not be found." = "未能找到使用指定主机名的服务器。";
+"Could not connect to the server." = "未能连接到服务器。";
+"An SSL error has occurred and a secure connection to the server cannot be made." = "发生了 SSL 错误，无法建立与该服务器的安全连接。";
+"The network connection was lost." = "网络连接已中断。";
+"Job was cancelled" = "连接中断，正在重连…";
+"StandaloneCoroutine was cancelled" = "连接中断，正在重连…";
