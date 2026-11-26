@@ -34,13 +34,9 @@ func (s *Service) injectAdded(ctx context.Context, db *sql.DB, threadID, id stri
 			return
 		}
 	}
-	// A Node already up or waking takes the call on the threads bridge
-	// without the handover wait an idle one's wake has (the bridge's Addr):
-	// Node's message_added would go out before /ws/memory's upstream is in.
-	// An idle Node is not waited for here (nothing starts it yet).
-	if s.AwaitHandovers != nil && (s.NodeIdle == nil || !s.NodeIdle()) {
-		s.AwaitHandovers(ctx)
-	}
+	// Node's: the bridge waits for the WebSocket handovers first, whether
+	// Node is idle, waking or up (nodebridge rtPush), so its message_added
+	// reaches the /ws/memory clients Go took while it was idle.
 	if _, err := s.threadsRT(ctx, "inject-added", "threadId", threadID, "messageId", id); err != nil {
 		log.Printf("[threads-b97] inject thread %s: Node's index and broadcast of %s did not answer: %v", threadID, id, err)
 	}

@@ -129,13 +129,6 @@ type Service struct {
 	// MemoryEvent (G23, g23inject.go) broadcasts on Go's /ws/memory
 	// (broadcastToClients); nil = Go does not serve it.
 	MemoryEvent func(typ string, data any)
-	// AwaitHandovers (G23) waits, after a lazy wake, until the WebSocket
-	// clients Go took while Node was idle get Node's broadcasts (the
-	// server's awaitHandovers). A threads-rt call pushed on the threads
-	// bridge once Node is waking skips that wait, so inject-added's
-	// message_added went out on /ws/memory before Go's upstream was in.
-	// Asked only of a Node that is not idle.
-	AwaitHandovers func(ctx context.Context)
 	// Slugs (turn begin S1) generates a first turn's session-workspace
 	// slug; nil = Node does.
 	Slugs *toolgen.Service
