@@ -92,6 +92,10 @@ type activeGen struct {
 	attemptID       string
 	settling        bool
 	deliverThreadID string
+	// recovering: adopted at startup (adoptRestartedRuns). The backend
+	// restarted mid-run, and startup recovery resumes the run's thread with
+	// a turn of its own (source "recovery"), whose end closes the run.
+	recovering bool
 }
 
 type pendingDispatch struct {
@@ -276,6 +280,30 @@ func (s *Service) threadExists(id string) bool {
 	var x string
 	err := db.QueryRow("SELECT id FROM chat_threads WHERE id = ?", id).Scan(&x)
 	return !errors.Is(err, sql.ErrNoRows)
+}
+
+// threadCronFor is whether the thread exists and the conversation a
+// routine's side thread belongs to (its metadata's cronFor). Without a
+// database, or on a failed read, the thread reads as present.
+func (s *Service) threadCronFor(id string) (bool, string) {
+	db := s.sqlite()
+	if db == nil {
+		return true, ""
+	}
+	var meta sql.NullString
+	err := db.QueryRow("SELECT metadata FROM chat_threads WHERE id = ?", id).Scan(&meta)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ""
+	}
+	if err != nil || !meta.Valid {
+		return true, ""
+	}
+	v, perr := jsonx.Parse([]byte(meta.String))
+	if perr != nil {
+		return true, ""
+	}
+	cronFor, _ := get(v, "cronFor").(string)
+	return true, cronFor
 }
 
 func (s *Service) evaluateRun(info *activeGen, now int64) *verdict {
@@ -486,6 +514,8 @@ func (s *Service) endStuckRun(t *task, jobID any, info *activeGen, v *verdict, n
 			notice = fmt.Sprintf("Timed out after %s and was stopped, so there is no result this time. To give it longer: alma cron update %s --timeout 30m (or --timeout 0 for no limit).", limit, id)
 		}
 		s.failRun(t, jobID, errText, info.runID, notice)
+	} else if info.recovering {
+		s.failRun(t, jobID, restartedRunError, info.runID, "Alma restarted during this run, and the run was not resumed.")
 	} else {
 		s.failRun(t, jobID,
 			fmt.Sprintf("Generation ended without a completion event (no activity for %s) — no result", formatSeconds(float64(v.idleMS)/1000)),
@@ -565,12 +595,16 @@ func (s *Service) stopOwnedGeneration(info *activeGen) {
 	if !s.wsOpen() {
 		return
 	}
-	exp := jsonx.NewObject()
-	set(exp, "cronRunId", optStr(info.runID))
-	set(exp, "cronAttemptId", optStr(info.attemptID))
 	d := jsonx.NewObject()
 	d.Set("threadId", info.threadID)
-	d.Set("expectedCronGeneration", exp)
+	// A recovery turn carries no cron ids; the thread is the run's own
+	// hidden one, so the stop is not scoped.
+	if !info.recovering {
+		exp := jsonx.NewObject()
+		set(exp, "cronRunId", optStr(info.runID))
+		set(exp, "cronAttemptId", optStr(info.attemptID))
+		d.Set("expectedCronGeneration", exp)
+	}
 	s.wsSend("stop_generation", d)
 }
 

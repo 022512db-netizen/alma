@@ -293,17 +293,7 @@ func (s *Service) loadFromFile() {
 			log.Printf("[CronService] save runs: %v", err)
 		}
 	}
-	interrupted := false
-	for _, run := range s.runs {
-		o, ok := jsonx.AsObject(run)
-		if !ok || truthy(get(run, "completedAt")) {
-			continue
-		}
-		o.Set("completedAt", s.nowISO())
-		o.Set("error", "Backend restarted before completion was verified")
-		interrupted = true
-	}
-	if interrupted {
+	if s.adoptRestartedRuns() {
 		if err := s.saveRuns(); err != nil {
 			log.Printf("[CronService] save runs: %v", err)
 		}
@@ -451,4 +441,47 @@ func (s *Service) migrateRuns() []any {
 		log.Printf("[CronService] Migrated %d runs from SQLite", len(out))
 	}
 	return out
+}
+
+// restartedRunError is recorded on a run whose backend restarted and whose
+// turn was never resumed.
+const restartedRunError = "Backend restarted before completion was verified"
+
+// adoptRestartedRuns handles the runs a backend that stopped mid-run left
+// open. One that had started its turn is kept open and follows its thread:
+// startup recovery resumes that thread (source "recovery"), and the recovery
+// turn's end closes the run with its result, delivered as usual. The
+// watchdog closes it as restarted when no turn resumes. A run that never
+// reached its thread is closed as restarted at once. It reports whether
+// runs changed.
+func (s *Service) adoptRestartedRuns() bool {
+	changed := false
+	now := s.nowMS()
+	// Newest first: a job has one run in flight, the rest are leftovers.
+	for i := len(s.runs) - 1; i >= 0; i-- {
+		run := s.runs[i]
+		o, ok := jsonx.AsObject(run)
+		if !ok || truthy(get(run, "completedAt")) {
+			continue
+		}
+		changed = true
+		jobID := get(run, "jobId")
+		threadID, _ := get(run, "threadId").(string)
+		runID, _ := get(run, "id").(string)
+		exists, cronFor := false, ""
+		if threadID != "" {
+			exists, cronFor = s.threadCronFor(threadID)
+		}
+		k := mapKey(jobID)
+		if s.findJob(jobID) == nil || !exists || runID == "" || s.active[k] != nil {
+			o.Set("completedAt", s.nowISO())
+			o.Set("error", restartedRunError)
+			continue
+		}
+		o.Set("resumedAfterRestart", true)
+		s.active[k] = &activeGen{threadID: threadID, deliverThreadID: cronFor, jobID: jobID, startedAt: now, lastActivityAt: now, runID: runID, recovering: true}
+		s.runThreads[runID] = threadID
+		log.Printf("[CronService] Run %s of job %q was cut off by a restart; following its thread %s for the resumed turn", runID, toStr(get(s.findJob(jobID), "name")), threadID)
+	}
+	return changed
 }

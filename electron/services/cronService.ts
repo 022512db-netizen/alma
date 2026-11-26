@@ -81,7 +81,12 @@ export interface CronJobRunRecord {
     error: string | null;
     /** The conversation the run was written in (its own "⏰ Cron" thread, or the job's). */
     threadId?: string;
+    /** The backend restarted mid-run; the run follows its thread's recovery turn (adoptRestartedRuns). */
+    resumedAfterRestart?: boolean;
 }
+
+/** Recorded on a run whose backend restarted and whose turn was never resumed. */
+export const RESTARTED_RUN_ERROR = 'Backend restarted before completion was verified';
 
 // An isolated profile (ALMA_USER_DATA_DIR — dev/E2E instances) must own its
 // cron state too: sharing ~/.config/alma/cron with the real app meant every
@@ -253,6 +258,12 @@ export interface ActiveGeneration {
      * only its reply, if it has one, into the conversation it belongs to.
      */
     deliverThreadId?: string;
+    /**
+     * Adopted at startup: the backend restarted mid-run, and startup recovery
+     * resumes the run's thread with a turn of its own (source 'recovery').
+     * That turn's end closes the run, as the cron turn's would have.
+     */
+    recovering?: boolean;
 }
 
 /** What a routine's reply carries into the conversation (metadata.personal). */
@@ -513,15 +524,63 @@ export class CronService {
             this.saveRunsSync();
         }
 
-        let interrupted = false;
-        for (const run of this.runs)
-            if (!run.completedAt) {
-                run.completedAt = new Date().toISOString();
-                run.error = 'Backend restarted before completion was verified';
-                interrupted = true;
-            }
-        if (interrupted) this.saveRunsSync();
+        if (this.adoptRestartedRuns()) this.saveRunsSync();
         console.log(`[CronService] Loaded ${this.jobs.length} jobs, ${this.runs.length} runs from JSON`);
+    }
+
+    /**
+     * Runs left open by a backend that stopped mid-run. One that had started
+     * its turn is kept open and follows its thread instead: startup recovery
+     * resumes that thread (source 'recovery'), and the recovery turn's end
+     * closes the run with its result, delivered as usual. The watchdog closes
+     * it as restarted when no turn resumes. A run that never reached its
+     * thread is closed as restarted at once. Returns whether runs changed.
+     */
+    private adoptRestartedRuns(): boolean {
+        const now = new Date().toISOString();
+        const startedAt = Date.now();
+        let changed = false;
+        // Newest first: a job has one run in flight, the rest are leftovers.
+        for (const run of [...this.runs].reverse()) {
+            if (run.completedAt) continue;
+            changed = true;
+            const job = this.jobs.find(j => j.id === run.jobId);
+            const thread = run.threadId ? this.readThread(run.threadId) : null;
+            if (!job || !thread || this.activeIsolatedGenerations.has(job.id)) {
+                run.completedAt = now;
+                run.error = RESTARTED_RUN_ERROR;
+                continue;
+            }
+            run.resumedAfterRestart = true;
+            const cronFor = (thread.metadata as { cronFor?: unknown } | undefined)?.cronFor;
+            this.activeIsolatedGenerations.set(job.id, {
+                threadId: run.threadId!,
+                ...(typeof cronFor === 'string' && cronFor ? { deliverThreadId: cronFor } : {}),
+                jobId: job.id,
+                startedAt,
+                lastActivityAt: startedAt,
+                retryCount: 0,
+                runId: run.id,
+                recovering: true,
+            });
+            this.runThreads.set(run.id, run.threadId!);
+            console.log(`[CronService] Run ${run.id} of job "${job.name}" was cut off by a restart; following its thread ${run.threadId} for the resumed turn`);
+        }
+        return changed;
+    }
+
+    private readThread(threadId: string): { metadata?: unknown } | null {
+        try {
+            return databaseService.getThreadById(threadId) ?? null;
+        } catch {
+            return null;
+        }
+    }
+
+    /** Whether a generation event belongs to this run: its own cron turn, or the recovery turn of a run cut off by a restart. */
+    private ownsGeneration(info: ActiveGeneration, data: { source?: unknown; cronRunId?: unknown; cronAttemptId?: unknown } | undefined): boolean {
+        if (info.recovering) return data?.source === 'recovery';
+        return data?.source === 'cron' && data?.cronRunId === info.runId && data?.cronAttemptId === info.attemptId;
     }
 
     private migrateFromSqlite(): CronJobRecord[] {
@@ -732,6 +791,8 @@ export class CronService {
                   `To give it longer: alma cron update ${job.id.slice(0, 8)} --timeout 30m (or --timeout 0 for no limit).`
                 : error;
             this.failRun(jobId, error, info.runId, notice);
+        } else if (info.recovering) {
+            this.failRun(jobId, RESTARTED_RUN_ERROR, info.runId, 'Alma restarted during this run, and the run was not resumed.');
         } else {
             this.failRun(
                 jobId,
@@ -787,15 +848,19 @@ export class CronService {
         }
     }
 
-    private stopOwnedGeneration(info: { threadId: string; runId?: string; attemptId?: string }): void {
+    private stopOwnedGeneration(info: { threadId: string; runId?: string; attemptId?: string; recovering?: boolean }): void {
         if (this.ws?.readyState === WebSocket.OPEN)
             this.ws.send(
                 JSON.stringify({
                     type: 'stop_generation',
-                    data: {
-                        threadId: info.threadId,
-                        expectedCronGeneration: { cronRunId: info.runId, cronAttemptId: info.attemptId },
-                    },
+                    // A recovery turn carries no cron ids; the thread is the
+                    // run's own hidden one, so the stop is not scoped.
+                    data: info.recovering
+                        ? { threadId: info.threadId }
+                        : {
+                              threadId: info.threadId,
+                              expectedCronGeneration: { cronRunId: info.runId, cronAttemptId: info.attemptId },
+                          },
                 })
             );
     }
@@ -913,7 +978,7 @@ export class CronService {
             for (const [, info] of this.activeIsolatedGenerations) {
                 if (info.threadId === msg.data?.threadId) {
                     if (info.settling) return;
-                    if (msg.data?.source !== 'cron' || msg.data?.cronRunId !== info.runId || msg.data?.cronAttemptId !== info.attemptId) continue;
+                    if (!this.ownsGeneration(info, msg.data)) continue;
                     // This is a terminal, run-correlated event, not a generic
                     // flag transition. A new user turn may already be running.
                     // Delivery/DB flush is asynchronous too. Keep ownership until
@@ -933,12 +998,17 @@ export class CronService {
             for (const [, info] of this.activeIsolatedGenerations) {
                 if (info.threadId === msg.data?.threadId) {
                     if (info.settling) return;
-                    if (msg.data?.source !== 'cron' || msg.data?.cronRunId !== info.runId || msg.data?.cronAttemptId !== info.attemptId) continue;
+                    if (!this.ownsGeneration(info, msg.data)) continue;
                     info.settling = true;
                     const errorMsg = msg.data?.error || msg.data?.message || 'Unknown generation error';
                     console.error(`[CronService] Generation error for job "${info.jobId}": ${errorMsg}`);
 
-                    if (info.retryCount < 3) {
+                    if (info.recovering) {
+                        // The resumed turn failed: that is the run's outcome.
+                        this.failRun(info.jobId, `Resumed after a restart, then failed: ${errorMsg}`, info.runId);
+                        this.activeIsolatedGenerations.delete(info.jobId);
+                        this.consumedOneShots.delete(info.jobId);
+                    } else if (info.retryCount < 3) {
                         const delayMs = (info.retryCount + 1) * 5000;
                         console.log(`[CronService] Retrying job "${info.jobId}" in ${delayMs}ms (attempt ${info.retryCount + 1}/3)...`);
                         const timer = setTimeout(() => {

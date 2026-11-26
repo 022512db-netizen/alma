@@ -470,7 +470,7 @@ func (s *Service) handleWsMessage(t *task, msg *jsonx.Object) {
 			if info.settling {
 				return
 			}
-			if get(data, "source") != "cron" || !strictEq(get(data, "cronRunId"), optStr(info.runID)) || !strictEq(get(data, "cronAttemptId"), optStr(info.attemptID)) {
+			if !ownsGeneration(info, data) {
 				continue
 			}
 			info.settling = true
@@ -489,6 +489,15 @@ func (s *Service) handleWsMessage(t *task, msg *jsonx.Object) {
 			return
 		}
 	}
+}
+
+// ownsGeneration is whether a generation event belongs to the run: its own
+// cron turn, or the recovery turn of a run cut off by a restart.
+func ownsGeneration(info *activeGen, data any) bool {
+	if info.recovering {
+		return get(data, "source") == "recovery"
+	}
+	return get(data, "source") == "cron" && strictEq(get(data, "cronRunId"), optStr(info.runID)) && strictEq(get(data, "cronAttemptId"), optStr(info.attemptID))
 }
 
 // activeOrder is the Map's insertion order. Go maps have none; jobs with
@@ -513,6 +522,15 @@ func (s *Service) onGenerationError(info *activeGen, data any) {
 	msg := toStr(errMsg)
 	log.Printf("[CronService] Generation error for job %q: %s", toStr(info.jobID), msg)
 	jk := mapKey(info.jobID)
+	if info.recovering {
+		// The resumed turn failed: that is the run's outcome.
+		s.run2(func(t *task) {
+			s.failRun(t, info.jobID, "Resumed after a restart, then failed: "+msg, info.runID, "")
+		})
+		delete(s.active, jk)
+		delete(s.consumed, jk)
+		return
+	}
 	if info.retryCount < 3 {
 		delay := float64(info.retryCount+1) * 5000
 		log.Printf("[CronService] Retrying job %q in %sms (attempt %d/3)...", toStr(info.jobID), jsonx.FormatNumber(delay), info.retryCount+1)

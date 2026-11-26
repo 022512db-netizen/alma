@@ -60,7 +60,11 @@ var t0 = time.Date(2026, 9, 12, 16, 4, 27, 0, time.UTC).UnixMilli()
 
 func newHarness(t *testing.T) *harness { return newHarnessIn(t, t.TempDir()) }
 
-func newHarnessIn(t *testing.T, dir string) *harness {
+func newHarnessIn(t *testing.T, dir string) *harness { return newHarnessDB(t, dir, nil) }
+
+// newHarnessDB is a harness whose service reads threads from db from its
+// start (its load already looks threads up).
+func newHarnessDB(t *testing.T, dir string, db *sql.DB) *harness {
 	h := &harness{t: t, dir: dir, on: map[string]func(*jsonx.Object) (any, error){},
 		settings: `{"chat":{"defaultModel":"test:model"}}`}
 	h.clock.Store(t0)
@@ -79,6 +83,9 @@ func newHarnessIn(t *testing.T, dir string) *harness {
 		},
 		Node:   h.node,
 		Notify: func() { h.notifies.Add(1) },
+	}
+	if db != nil {
+		h.s.DB = func() *sql.DB { return db }
 	}
 	h.s.Start(dir, "UTC")
 	h.s.run(func(*task) {
@@ -733,21 +740,124 @@ func TestRelativeOneShotKeepsItsAbsoluteDueTime(t *testing.T) {
 	}
 }
 
-func TestInterruptedReceiptOnReload(t *testing.T) {
+// threadsDB is a chat_threads table for the service's thread lookups.
+func threadsDB(t *testing.T) *sql.DB {
+	t.Helper()
+	db, err := store.Open(filepath.Join(t.TempDir(), "threads.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.Exec(`CREATE TABLE chat_threads (id TEXT PRIMARY KEY, is_generating INTEGER, metadata TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO chat_threads VALUES ('current-thread', 0, NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+// dispatched waits for a due job's run to reach its thread, and stores that
+// thread as Node would have.
+func (h *harness) dispatched(db *sql.DB, job *jsonx.Object, generating int, meta string) *activeGen {
+	h.t.Helper()
+	h.eventually("the dispatch", func() bool { return h.active(job) != nil && len(h.runs(job)) == 1 && h.runs(job)[0]["threadId"] != nil })
+	info := h.active(job)
+	if db != nil {
+		if _, err := db.Exec(`INSERT INTO chat_threads VALUES (?, ?, ?)`, info.threadID, generating, meta); err != nil {
+			h.t.Fatal(err)
+		}
+	}
+	return info
+}
+
+// pseudoyu (11-26): an update restart cut a routine off mid-run; the
+// thread's recovery turn finished it, but the run stayed failed with
+// "Backend restarted before completion was verified" and its reply was
+// never posted.
+func TestRestartedRunFollowsItsResumedTurn(t *testing.T) {
+	db := threadsDB(t)
 	h := newHarness(t)
 	job := h.reminder("main", "2026-09-12T16:07:27Z")
 	h.due(job)
-	h2 := newHarnessIn(t, h.dir)
+	info := h.dispatched(db, job, 1, `{"isCron":true,"cronFor":"current-thread"}`)
+	h2 := newHarnessDB(t, h.dir, db)
 	if h2.job(job).Val("enabled") != false {
 		t.Fatalf("consumed one-shot re-enabled")
 	}
 	r := h2.runs(job)
-	if len(r) != 1 || r[0]["error"] != "Backend restarted before completion was verified" || r[0]["completedAt"] == nil {
+	if len(r) != 1 || r[0]["completedAt"] != nil || r[0]["resumedAfterRestart"] != true || r[0]["threadId"] != info.threadID {
 		t.Fatalf("runs after reload: %v", r)
 	}
 	time.Sleep(100 * time.Millisecond)
 	if len(h2.sent()) != 0 {
 		t.Fatalf("refired after reload")
+	}
+	// Another thread's recovery is not this run's.
+	h2.wsEvent("generation_completed", mkObj("threadId", "current-thread", "source", "recovery", "assistantMessageId", "reply:current-thread"))
+	if h2.runs(job)[0]["completedAt"] != nil || len(h2.opsOf("response")) != 0 {
+		t.Fatalf("closed by another thread's turn")
+	}
+	h2.wsEvent("generation_completed", mkObj("threadId", info.threadID, "source", "recovery", "assistantMessageId", "reply:"+info.threadID))
+	h2.eventually("the resumed run's receipt", func() bool { return h2.runs(job)[0]["completedAt"] != nil })
+	p := h2.opsOf("post")
+	if len(p) != 1 || p[0].Val("threadId") != "current-thread" || p[0].Val("text") != "Reminder delivered" {
+		t.Fatalf("posts: %d, run %v", len(p), h2.runs(job)[0])
+	}
+	if r := h2.runs(job)[0]; r["result"] != "Reminder delivered" || r["error"] != "[Delivery Success]" || r["id"] != info.runID {
+		t.Fatalf("run %v", r)
+	}
+	if h2.active(job) != nil {
+		t.Fatalf("still following the run")
+	}
+}
+
+func TestResumedRunFailsWithItsRecoveryError(t *testing.T) {
+	db := threadsDB(t)
+	h := newHarness(t)
+	job := h.reminder("isolated", "2026-09-12T16:05:27Z")
+	h.due(job)
+	info := h.dispatched(db, job, 1, `{"isCron":true}`)
+	h2 := newHarnessDB(t, h.dir, db)
+	h2.wsEvent("generation_error", mkObj("threadId", info.threadID, "source", "recovery", "error", "provider down"))
+	h2.eventually("the failed receipt", func() bool { return h2.runs(job)[0]["completedAt"] != nil })
+	if e := h2.runError(job); e != "Resumed after a restart, then failed: provider down" {
+		t.Fatalf("run error %v", e)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if len(h2.sent()) != 0 {
+		t.Fatalf("retried a resumed run: %v", h2.sentTypes())
+	}
+}
+
+func TestCutOffRunIsClosedWhenNotResumedOrGone(t *testing.T) {
+	db := threadsDB(t)
+	h := newHarness(t)
+	kept := h.reminder("main", "2026-09-12T16:07:27Z")
+	h.due(kept)
+	info := h.dispatched(db, kept, 0, `{"isCron":true,"cronFor":"current-thread"}`)
+	gone := h.reminder("isolated", "2026-09-12T16:05:27Z")
+	h.due(gone)
+	h.dispatched(nil, gone, 0, "")
+	h2 := newHarnessDB(t, h.dir, db)
+	if r := h2.runs(gone)[0]; r["error"] != restartedRunError || r["completedAt"] == nil {
+		t.Fatalf("run without a thread: %v", r)
+	}
+	if r := h2.runs(kept)[0]; r["completedAt"] != nil {
+		t.Fatalf("cut-off run closed at load: %v", r)
+	}
+	h2.at(orphanedRunIdleMS - 1)
+	if h2.active(kept) == nil {
+		t.Fatalf("released inside the idle grace")
+	}
+	h2.at(orphanedRunIdleMS)
+	if r := h2.runs(kept)[0]; r["error"] != restartedRunError || r["completedAt"] == nil {
+		t.Fatalf("unresumed run: %v", r)
+	}
+	// The recovery turn carries no cron ids: the stop names only the run's own thread.
+	sent := h2.sent()
+	if len(sent) != 1 || sent[0].Val("type") != "stop_generation" || jsonx.MarshalString(sent[0].Val("data")) != `{"threadId":"`+info.threadID+`"}` {
+		t.Fatalf("sent %v", h2.sentTypes())
 	}
 }
 

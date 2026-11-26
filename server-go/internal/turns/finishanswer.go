@@ -166,7 +166,9 @@ func (t *turn) buildFinishAnswer(o *nodebridge.TurnOutcome, captured bool, facts
 			break
 		}
 		quiet := false
-		if e.HasSource && src == "cron" {
+		// A routine's side thread is never shown, nor is the recovery turn
+		// that resumes it after a restart (cron follows that turn).
+		if e.HasSource && (src == "cron" || src == "recovery") {
 			if facts.CronForWhy != "" {
 				a.completedWhy = facts.CronForWhy
 				break

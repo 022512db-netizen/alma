@@ -28411,10 +28411,11 @@ ${memoryList}`;
         // say: no toast, no phone push, no unread dot.
         // A routine's side thread is never shown: its reply reaches
         // the user, with its own notification, as a message in the
-        // conversation it belongs to.
+        // conversation it belongs to; so does the recovery turn that
+        // resumes it after a restart (cron follows that turn).
         const quietCompletion =
             (Boolean(messageStorageId) && isQuietHeartbeatCompletion(opts?.source, databaseService.getMessageById(messageStorageId)?.message)) ||
-            (opts?.source === 'cron' && Boolean((databaseService.getThreadById(threadId)?.metadata as { cronFor?: string } | undefined)?.cronFor));
+            ((opts?.source === 'cron' || opts?.source === 'recovery') && Boolean((databaseService.getThreadById(threadId)?.metadata as { cronFor?: string } | undefined)?.cronFor));
         // Lifecycle slice D3: a Go turn whose end state is Go's broadcasts the
         // completion itself (before that end state); the payload reads Node-only
         // state, so it is built here either way.

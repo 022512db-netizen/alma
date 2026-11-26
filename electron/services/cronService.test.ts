@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({
     send: vi.fn(),
     nextThread: 0,
     busy: false,
+    threadMetadata: new Map<string, unknown>(),
+    goneThreads: new Set<string>(),
     settings: '{"chat":{"defaultModel":"test:model"}}',
     getMessage: vi.fn((id: string) => ({
         threadId: id.replace(/^reply:/, ''),
@@ -20,11 +22,15 @@ vi.mock('fs', () => ({
 }));
 vi.mock('../database-sqlite', () => ({
     databaseService: {
-        getThreadById: vi.fn((id: string) => ({ id, model: 'test:model', isGenerating: mocks.busy })),
+        getThreadById: vi.fn((id: string) =>
+            mocks.goneThreads.has(id) ? undefined : { id, model: 'test:model', isGenerating: mocks.busy, metadata: mocks.threadMetadata.get(id) }
+        ),
         getSettings: () => ({ settingsData: mocks.settings }),
         getOrCreateDefaultWorkspace: () => ({ id: 'workspace' }),
         createThread: () => ({ id: `isolated-${++mocks.nextThread}` }),
-        updateThread: vi.fn(),
+        updateThread: vi.fn((id: string, patch: { metadata?: unknown }) => {
+            if (patch.metadata) mocks.threadMetadata.set(id, patch.metadata);
+        }),
         getMessageById: mocks.getMessage,
         getSqlite: () => ({
             prepare: () => ({ all: () => [{ message: JSON.stringify({ role: 'assistant', parts: [{ type: 'text', text: 'Reminder delivered' }] }) }] }),
@@ -51,6 +57,8 @@ describe('one-shot cron lifecycle', () => {
         mocks.send.mockClear();
         mocks.nextThread = 0;
         mocks.busy = false;
+        mocks.threadMetadata.clear();
+        mocks.goneThreads.clear();
         service = new CronService(1);
         service['ws'] = { readyState: 1, send: mocks.send, close: vi.fn() } as unknown as NonNullable<(typeof service)['ws']>;
         service.setPostToThread(() => 'posted');
@@ -555,16 +563,74 @@ describe('one-shot cron lifecycle', () => {
         service['cleanupStuckGenerations']();
         expect(connect).toHaveBeenCalledOnce();
     });
-    it('marks an interrupted receipt on reload, without re-firing a consumed one-shot', async () => {
+    // pseudoyu (11-26): an update restart cut a routine off mid-run; the
+    // thread's recovery turn finished it, but the run stayed failed with
+    // "Backend restarted before completion was verified" and its reply was
+    // never posted.
+    function restart() {
+        const restarted = new CronService(1);
+        restarted['ws'] = { readyState: 1, send: mocks.send, close: vi.fn() } as unknown as NonNullable<(typeof restarted)['ws']>;
+        const post = vi.fn(() => 'posted-after-restart');
+        restarted.setPostToThread(post);
+        restarted['loadFromFile']();
+        return { restarted, post };
+    }
+    it('follows a run cut off by a restart to its resumed turn, without re-firing a consumed one-shot', async () => {
         const job = add();
         await vi.advanceTimersByTimeAsync(180_000);
-        const restarted = new CronService(1);
-        restarted['loadFromFile']();
+        const side = service['activeIsolatedGenerations'].get(job.id)!.threadId;
+        const { restarted, post } = restart();
         expect(restarted.getJob(job.id)?.enabled).toBe(false);
-        expect(restarted.getJobRuns(job.id)[0].error).toBe('Backend restarted before completion was verified');
-        expect(restarted.getJobRuns(job.id)[0].completedAt).not.toBeNull();
+        const [run] = restarted.getJobRuns(job.id);
+        expect(run).toMatchObject({ completedAt: null, threadId: side, resumedAfterRestart: true });
         restarted['loadAndScheduleAll']();
         expect(mocks.send).toHaveBeenCalledOnce();
+        // Another thread's recovery is not this run's.
+        restarted['handleWsMessage']({ type: 'generation_completed', data: { threadId: 'current-thread', source: 'recovery', assistantMessageId: 'reply:current-thread' } });
+        expect(restarted.getJobRuns(job.id)[0].completedAt).toBeNull();
+        restarted['handleWsMessage']({ type: 'generation_completed', data: { threadId: side, source: 'recovery', assistantMessageId: `reply:${side}` } });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(post).toHaveBeenCalledWith('current-thread', 'Reminder delivered', expect.objectContaining({ jobId: job.id, runId: run.id, threadId: side }));
+        const done = restarted.getJobRuns(job.id)[0];
+        expect(done.completedAt).not.toBeNull();
+        expect(done.result).toBe('Reminder delivered');
+        expect(done.error ?? '').not.toContain('restarted');
+        expect(restarted['activeIsolatedGenerations'].has(job.id)).toBe(false);
+        restarted.stop();
+    });
+    it('fails a resumed run with the recovery turn error, without retrying', async () => {
+        const job = add('isolated', '2026-09-12T16:05:27Z');
+        await vi.advanceTimersByTimeAsync(60_000);
+        const thread = service['activeIsolatedGenerations'].get(job.id)!.threadId;
+        const { restarted } = restart();
+        restarted['handleWsMessage']({ type: 'generation_error', data: { threadId: thread, source: 'recovery', error: 'provider down' } });
+        await vi.advanceTimersByTimeAsync(30_000);
+        const [run] = restarted.getJobRuns(job.id);
+        expect(run.error).toBe('Resumed after a restart, then failed: provider down');
+        expect(run.completedAt).not.toBeNull();
+        expect(mocks.send).toHaveBeenCalledOnce();
+        restarted.stop();
+    });
+    it('closes a cut-off run as restarted when no turn resumes it, or when its thread is gone', async () => {
+        const kept = add();
+        const gone = add('isolated', '2026-09-12T16:05:27Z');
+        await vi.advanceTimersByTimeAsync(180_000);
+        const side = service['activeIsolatedGenerations'].get(kept.id)!.threadId;
+        mocks.goneThreads.add(service['activeIsolatedGenerations'].get(gone.id)!.threadId);
+        const { restarted } = restart();
+        expect(restarted.getJobRuns(gone.id)[0]).toMatchObject({ error: 'Backend restarted before completion was verified' });
+        expect(restarted.getJobRuns(gone.id)[0].completedAt).not.toBeNull();
+        expect(restarted.getJobRuns(kept.id)[0].completedAt).toBeNull();
+        mocks.send.mockClear();
+        await vi.advanceTimersByTimeAsync(ORPHANED_RUN_IDLE_MS);
+        restarted['cleanupStuckGenerations']();
+        await vi.advanceTimersByTimeAsync(0);
+        const [run] = restarted.getJobRuns(kept.id);
+        expect(run.error).toBe('Backend restarted before completion was verified');
+        expect(run.completedAt).not.toBeNull();
+        // The recovery turn carries no cron ids: the stop names only the run's own thread.
+        expect(JSON.parse(mocks.send.mock.calls[0][0])).toEqual({ type: 'stop_generation', data: { threadId: side } });
+        restarted.stop();
     });
     it('includes cancellation ownership when an active reminder is explicitly deleted', async () => {
         const job = add();
