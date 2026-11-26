@@ -385,7 +385,11 @@ fun AgentsHomeView(workspaceID: String? = null) {
                             // Only a computer whose server has boards (an
                             // older desktop answers GET /api/boards with 404).
                             if (boardsShown) add(MenuItem("Boards", "checklist") { nav?.push(AgentRoute.BOARDS) })
-                            if (workspaceID == null && (snapshot.workspaces.isNotEmpty() || boardsShown)) add(MenuItem.Divider)
+                            // The list's own Archived row is at its very
+                            // bottom, past every chat: here it is a tap away.
+                            val archived = if (editing) null else archivedEntry(agents, snapshot, current(snapshot))
+                            archived?.let { (route, n) -> add(MenuItem("Archived · $n", "archivebox") { nav?.push(route) }) }
+                            if ((workspaceID == null && (snapshot.workspaces.isNotEmpty() || boardsShown)) || archived != null) add(MenuItem.Divider)
                             add(
                                 MenuItem(
                                     "New Workspace", "folder.badge.plus",
@@ -913,6 +917,20 @@ internal fun RowScope.TabRow(
         }
         StatusTransition(if (lead?.agent != null || note != null) status else null, note)
     }
+}
+
+/**
+ * Where the More menu's Archived goes: the workspace showing, when it has
+ * archived chats, or all of them.
+ */
+private fun archivedEntry(agents: AgentsModel?, snapshot: HerdrSnapshot, space: HerdrWorkspace?): Pair<String, Int>? {
+    val total = agents?.archivedCount ?: 0
+    if (total <= 0) return null
+    if (space != null) {
+        val n = agents?.archive?.chats?.count { it.isIn(space, snapshot) } ?: 0
+        if (n > 0) return AgentRoute.archived(space.id) to n
+    }
+    return AgentRoute.ARCHIVED to total
 }
 
 private fun tabSubtitle(tab: HerdrTab, pane: HerdrPane?, count: Int): String {

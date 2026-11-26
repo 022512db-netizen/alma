@@ -770,6 +770,8 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
     private var scrollYPx = 0f
     private val scroller = OverScroller(context)
     private var wheelCarry = 0f
+    /** A vertical swipe turns the program's wheel, not the scrollback. */
+    private val swipeIsWheel get() = emulator.isMouseTrackingActive || emulator.isAlternateBufferActive
 
     // Selection, in (column, external row).
     private var selecting = false
@@ -1090,18 +1092,26 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
 
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
             if (selecting) return true
-            if (emulator.isMouseTrackingActive && distanceY != 0f && abs(distanceY) >= abs(distanceX)) {
-                // A program that reads the mouse (vim, tmux, less) scrolls itself.
+            if (swipeIsWheel && distanceY != 0f && abs(distanceY) >= abs(distanceX)) {
+                // A program that reads the mouse (vim, tmux, less) scrolls
+                // itself; one on the alternate screen without the mouse (a
+                // full-screen TUI) has no scrollback, and takes the wheel as
+                // arrow keys, as a desktop terminal's alternate scroll sends.
                 wheelCarry += distanceY
                 val (col, row) = cellAt(e2.x, e2.y)
                 while (abs(wheelCarry) >= cellH) {
                     val up = wheelCarry < 0
                     wheelCarry += if (up) cellH else -cellH
-                    withForwardedWrites {
-                        emulator.sendMouseEvent(
-                            if (up) TerminalEmulator.MOUSE_WHEELUP_BUTTON else TerminalEmulator.MOUSE_WHEELDOWN_BUTTON,
-                            col + 1, row - topRow + 1, true,
-                        )
+                    if (emulator.isMouseTrackingActive) {
+                        withForwardedWrites {
+                            emulator.sendMouseEvent(
+                                if (up) TerminalEmulator.MOUSE_WHEELUP_BUTTON else TerminalEmulator.MOUSE_WHEELDOWN_BUTTON,
+                                col + 1, row - topRow + 1, true,
+                            )
+                        }
+                    } else {
+                        val app = emulator.isCursorKeysApplicationMode
+                        onInput?.invoke(if (up) (if (app) "\u001bOA" else "\u001b[A") else (if (app) "\u001bOB" else "\u001b[B"))
                     }
                 }
                 return true
@@ -1114,7 +1124,7 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
         }
 
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
-            if (selecting || emulator.isMouseTrackingActive) return true
+            if (selecting || swipeIsWheel) return true
             scroller.fling(
                 scrollXPx.toInt(), scrollYPx.toInt(), -velocityX.toInt(), -velocityY.toInt(),
                 0, maxScrollX.toInt(), minScrollY.toInt(), maxScrollY.toInt(),
