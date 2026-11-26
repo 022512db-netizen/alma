@@ -4,6 +4,7 @@ package contract
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,14 +16,13 @@ import (
 // 0, keys in Node's order); ?permanent=1 and the Telegram clear-inactive
 // sweep delete for good; the list, restore and purge answer the same.
 // Seeded rows (ids ct-g23-trash-*) have fixed timestamps, so the payload
-// is the same in every mode.
+// is the same in every mode. The sweep also takes inactive Telegram chats
+// an earlier test left (TestCtTelegramBrain's /new + /thread): its answer
+// is read for the seeded chat only.
 func TestCtTrashParityG23(t *testing.T) {
 	c := newClient(t)
 	db := ctDB(t)
 	const at = "2026-02-01T00:00:00.000Z"
-	if res := c.post("/api/channels/telegram/clear-inactive?dryRun=1", nil); string(res.Body) != `{"count":0,"threadIds":[]}` {
-		t.Fatalf("the sandbox has inactive telegram sessions the suite did not seed: %d %s", res.Status, res.Body)
-	}
 	ids := []string{"ct-g23-trash-plain", "ct-g23-trash-perm", "ct-g23-trash-batch", "ct-g23-trash-tg"}
 	clean := func() {
 		ctExec(t, db, `PRAGMA foreign_keys = OFF`)
@@ -99,7 +99,19 @@ func TestCtTrashParityG23(t *testing.T) {
 	// route: POST /api/threads/batch-delete
 	rec.resp("batch", c.post("/api/threads/batch-delete", map[string]any{"threadIds": []any{"ct-g23-trash-batch"}}), false)
 	// route: POST /api/channels/telegram/clear-inactive
-	rec.resp("telegram clear", c.post("/api/channels/telegram/clear-inactive", nil), false)
+	tg := c.post("/api/channels/telegram/clear-inactive", nil)
+	tgBody := tg.Obj()
+	tgDeleted, _ := tgBody["deleted"].([]any)
+	var tgMine []string
+	for _, id := range tgDeleted {
+		if strings.HasPrefix(str(id), "ct-g23-trash-") {
+			tgMine = append(tgMine, strconv.Quote(str(id)))
+		}
+	}
+	if len(tgBody) != 2 || tgBody["deletedCount"] != float64(len(tgDeleted)) {
+		t.Errorf("telegram clear: %s", tg.Body)
+	}
+	rec.line("telegram clear -> %d {\"deletedCount\":%d,\"deleted\":[%s]}", tg.Status, len(tgMine), strings.Join(tgMine, ","))
 	state("deleted")
 	list("deleted")
 
