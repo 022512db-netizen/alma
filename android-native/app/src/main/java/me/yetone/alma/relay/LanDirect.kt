@@ -334,8 +334,10 @@ object LanProbe {
      * 192.168.x.x straight onto the LAN, the way the phone's browser
      * reaches the computer; tried only on Wi-Fi alone, the phone settled
      * on the relay at home (Discord: flyingcrp, Xiaomi + FlClash). A proxy
-     * that answers TCP for any address only wins the probe here; the
-     * handshake, which the pairing code authenticates, turns it away.
+     * that accepts TCP for any address can't win the probe ([knock] wants
+     * the computer's HTTP answer, and a fake-ip stand-in for `.local` is
+     * left out); the handshake, which the pairing code authenticates,
+     * turns away anything else.
      */
     fun <N> lanRoads(network: N?, vpn: N?): List<N> = listOfNotNull(network, vpn?.takeIf { it != network })
 
@@ -446,11 +448,58 @@ object LanProbe {
 
     private suspend fun reachable(host: String, port: Int, network: Network, timeoutMs: Long): Outcome<Answer> = withContext(Dispatchers.IO) {
         val addr = network.getAllByName(host).firstOrNull() ?: return@withContext Outcome.Failed("name not resolved")
+        if (isProxyStandIn(addr)) return@withContext Outcome.Failed("resolved to ${addr.hostAddress}, a proxy's stand-in address")
         network.socketFactory.createSocket().use { s ->
-            s.connect(InetSocketAddress(addr, port), timeoutMs.toInt())
+            knock(s, InetSocketAddress(addr, port), host, timeoutMs.toInt())?.let { return@withContext Outcome.Failed(it) }
         }
         Outcome.Ok(Answer(host, addr.hostAddress?.takeIf { it != host }))
     }
+
+    /**
+     * Whether [addr] is one a proxy's DNS hands out in place of the real
+     * one (Clash/mihomo, FlClash, Surge "fake-ip": 198.18.0.0/15). Through
+     * such a VPN `<computer>.local` came back as 198.18.x.x, which the
+     * proxy's TUN accepted at once: it won the probe over the computer's
+     * real 192.168.x.x, failed the handshake, and the phone stayed on the
+     * relay (Discord: flyingcrp, FlClash).
+     */
+    fun isProxyStandIn(addr: java.net.InetAddress): Boolean {
+        val b = addr.address
+        if (b.size != 4) return false
+        return (b[0].toInt() and 0xff) == 198 && (b[1].toInt() and 0xfe) == 18
+    }
+
+    /**
+     * Connects [socket] and asks the computer's LAN server for a page it
+     * answers with a 404. A connect alone proves nothing under a VPN: a
+     * proxy app's TUN completes the TCP handshake for any address before
+     * it tries to reach it, so every candidate "answered" at once and the
+     * race went to whichever came first, often one that isn't the computer.
+     * Only Alma's server, or a proxy that really reaches it, answers HTTP.
+     * Null when it did; otherwise why not, for the log.
+     */
+    fun knock(socket: java.net.Socket, address: InetSocketAddress, host: String, timeoutMs: Int): String? {
+        socket.connect(address, timeoutMs)
+        socket.soTimeout = timeoutMs
+        val h = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
+        socket.getOutputStream().apply {
+            write("GET $KNOCK_PATH HTTP/1.1\r\nHost: $h:${address.port}\r\nConnection: close\r\n\r\n".toByteArray(Charsets.US_ASCII))
+            flush()
+        }
+        val head = ByteArray(5)
+        var got = 0
+        val input = socket.getInputStream()
+        while (got < head.size) {
+            val n = input.read(head, got, head.size - got)
+            if (n < 0) break
+            got += n
+        }
+        if (got == head.size && String(head, Charsets.US_ASCII) == "HTTP/") return null
+        return if (got == 0) "connected, then closed without an answer (a VPN's proxy?)" else "connected, but not Alma's server answering"
+    }
+
+    /** Any path the LAN server isn't upgrading answers 404 (lan-direct-server.ts). */
+    private const val KNOCK_PATH = "/__alma_e2e__"
 }
 
 /** A window during which a tunnel close is the tunnel changing roads on purpose. */
