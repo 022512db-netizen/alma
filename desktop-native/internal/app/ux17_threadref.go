@@ -11,7 +11,7 @@ import "github.com/egoist/mygo/ui"
 func (a *App) ux17ThreadRef(id string) string {
 	title := ""
 	if t := a.threadByID(id); t != nil {
-		title = sbTitle(t)
+		title = a.threadName(t)
 	}
 	return "@[" + cmpRefLabel(title) + "](alma://thread/" + a1EncodeSegment(id) + ")"
 }

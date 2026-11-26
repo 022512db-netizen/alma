@@ -340,6 +340,7 @@ func nowMs() int64 { return time.Now().UnixMilli() }
 // they are drawn (refetchLive).
 func (a *App) refreshAll() {
 	a.fetchThreads()
+	a.sb.pers.stale = true // and which is Alma's (sidebar_personal.go)
 	for id := range a.states {
 		a.refetchLive(id)
 	}

@@ -15,7 +15,10 @@ func (a *App) ux22WindowTitle() string {
 	if a.current == "" || t == nil {
 		return "Alma"
 	}
-	title := sbTitle(t) + " — Alma"
+	title := a.threadName(t) // Alma's own conversation is just "Alma"
+	if !a.persThread(t.ID) {
+		title += " — Alma"
+	}
 	switch {
 	case a.ux22NeedsInput(a.current):
 		return i18n.T("chat.windowTitleNeedsInput", "Needs input") + " · " + title

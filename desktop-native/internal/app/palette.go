@@ -462,7 +462,7 @@ func (a *App) paletteFetch(q string) {
 				out := make([]palThreadResult, 0, len(res))
 				for i := range res {
 					r := &res[i]
-					out = append(out, palThreadResult{id: r.ID, title: r.Title, snippet: buildSnippet(r, q), matches: r.MatchCount})
+					out = append(out, palThreadResult{id: r.ID, title: a.persTitle(r.ID, r.Title), snippet: buildSnippet(r, q), matches: r.MatchCount})
 				}
 				a.pal.results, a.pal.searchFailed = out, false
 			} else if ctx.Err() == nil {

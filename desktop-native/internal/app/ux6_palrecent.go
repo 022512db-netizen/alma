@@ -21,7 +21,7 @@ func (a *App) ux6RecentThreads() []palThreadResult {
 		}
 		seen[id] = true
 		if t := a.threadByID(id); t != nil {
-			out = append(out, palThreadResult{id: id, title: sbTitle(t)})
+			out = append(out, palThreadResult{id: id, title: a.threadName(t)})
 		}
 	}
 	for i := len(a.navBack) - 1; i >= 0; i-- {

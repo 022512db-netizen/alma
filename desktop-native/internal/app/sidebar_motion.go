@@ -252,6 +252,12 @@ func (a *App) sbMotionDiff(vis []int) {
 		if _, ok := cur[t.ID]; ok || mo.smoked[t.ID] || mo.hasGhost(t.ID) {
 			continue
 		}
+		if a.persThread(t.ID) {
+			// It became Alma's card above the list, not a chat that went:
+			// a leaving row of its old title beside the card read as a
+			// second thread (Discord: smithereens, 个人助手).
+			continue
+		}
 		mo.ghosts = append(mo.ghosts, sbGhost{t: *t, index: i, at: mo.now})
 		changed = true
 	}

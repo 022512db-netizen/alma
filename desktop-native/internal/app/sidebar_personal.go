@@ -1,12 +1,18 @@
 package app
 
 import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/sidecar"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -20,6 +26,9 @@ type sbPersonal struct {
 	stale bool // personal_state_changed: read it again
 	ti    int  // its index in a.threads while it shows, else -1
 
+	cached bool          // the last known main thread was read from disk
+	retry  time.Duration // the wait before reading it again after a failed read
+
 	// The conversations that were main before (d6_persona.go).
 	past      []api.D6PastThread
 	pastIn    bool
@@ -28,11 +37,53 @@ type sbPersonal struct {
 	busy      bool // a new main conversation or Make main is on its way
 }
 
+// persName is the personal agent's name: the card's, and the main
+// conversation's wherever a chat is named (title bar, window title,
+// panes, the palette), whatever title its first turn was given.
+func persName() string { return i18n.T("personal.name", "Alma") }
+
+// threadName is the name a thread goes by: Alma's for her main
+// conversation, else its title.
+func (a *App) threadName(t *api.Thread) string {
+	if a.persThread(t.ID) {
+		return persName()
+	}
+	return sbTitle(t)
+}
+
+// persTitle is title for any thread but Alma's main conversation, which
+// goes by her name.
+func (a *App) persTitle(id, title string) string {
+	if a.persThread(id) {
+		return persName()
+	}
+	return title
+}
+
+// persThread reports whether id is the personal agent's main thread.
+func (a *App) persThread(id string) bool { return id != "" && id == a.sb.pers.id }
+
 // sbPersonalFetch reads the main thread once connected, and again after
-// the personal agent's state changed (a new main thread).
+// the personal agent's state changed (a new main thread) or a read failed:
+// the server answers 503 until Node has started the agent, which after a
+// launch comes well after the chat list. Until the first answer the main
+// thread last seen with this server stands in for it (persMainCache), so
+// the conversation is Alma's card from the first frame rather than a row
+// under its title that turns into the card seconds later.
 func (a *App) sbPersonalFetch() {
 	s := &a.sb.pers
-	if s.asked && !s.stale || a.client == nil || !a.connected {
+	if a.client == nil {
+		return
+	}
+	base := a.client.Base
+	if !s.cached {
+		s.cached = true
+		if id := persMainCacheGet(base); id != "" && s.id == "" {
+			s.id = id
+			a.sbTouch()
+		}
+	}
+	if s.asked && !s.stale || !a.connected {
 		return
 	}
 	s.asked, s.stale = true, false
@@ -40,19 +91,87 @@ func (a *App) sbPersonalFetch() {
 	go func() {
 		ov, err := client.PersonalOverview(a.ctx)
 		if err != nil || ov == nil {
+			var ae *api.Error
+			if errors.As(err, &ae) && ae.Status == http.StatusNotFound {
+				return // a server without the personal agent
+			}
+			a.update(func() { a.persRetryLater() })
 			return
 		}
 		id := ""
 		if ov.ThreadID != nil {
 			id = *ov.ThreadID
 		}
+		go persMainCachePut(base, id)
 		a.update(func() {
+			a.sb.pers.retry = 0
 			if a.sb.pers.id != id {
 				a.sb.pers.id = id
 				a.sbTouch()
 			}
 		})
 	}()
+}
+
+// persRetryLater reads the main thread again after a failed read: 1s,
+// doubling to 30s.
+func (a *App) persRetryLater() {
+	s := &a.sb.pers
+	s.retry = min(max(2*s.retry, time.Second), 30*time.Second)
+	time.AfterFunc(s.retry, func() {
+		a.update(func() { a.sb.pers.stale = true })
+	})
+}
+
+// persMainCachePath keeps the main thread last read from each server. A
+// var: tests point it elsewhere.
+var persMainCachePath = func() string {
+	dir := sidecar.DataDir()
+	if dir == "" {
+		d, err := os.UserConfigDir()
+		if err != nil {
+			return ""
+		}
+		dir = filepath.Join(d, "alma")
+	}
+	return filepath.Join(dir, "native-personal-main.json")
+}
+
+func persMainCacheRead() map[string]string {
+	m := map[string]string{}
+	if p := persMainCachePath(); p != "" {
+		if b, err := os.ReadFile(p); err == nil {
+			_ = json.Unmarshal(b, &m)
+		}
+	}
+	return m
+}
+
+// persMainCacheGet is the main thread last read from the server at base.
+func persMainCacheGet(base string) string { return persMainCacheRead()[base] }
+
+// persMainCachePut keeps id ("" for none) as the main thread of the
+// server at base.
+func persMainCachePut(base, id string) {
+	p := persMainCachePath()
+	if p == "" {
+		return
+	}
+	m := persMainCacheRead()
+	if m[base] == id {
+		return
+	}
+	if id == "" {
+		delete(m, base)
+	} else {
+		m[base] = id
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(p), 0o755)
+	_ = os.WriteFile(p, b, 0o644)
 }
 
 // sbPersonalCard is the card: Alma's face and name, the working spinner
@@ -65,7 +184,7 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	id := a.sb.pers.id
 	active := a.current == id
 	menuOpen := a.sb.menu != nil && a.sb.menu.threadID == id
-	name := i18n.T("personal.name", "Alma")
+	name := persName()
 	card := ui.ButtonBase(c.Key("sbPersonal")).Shrink(0).Radius(radiusXl).Padding(6.5, 8.125).Gap(8.125).AlignItems(ui.Center).
 		Margin(0, 0, 6.5, 0).Border(1, p.Border.Alpha(.5)).Label(name)
 	switch {

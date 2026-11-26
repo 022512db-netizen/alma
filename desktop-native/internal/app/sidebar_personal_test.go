@@ -2,9 +2,14 @@ package app
 
 import (
 	"bytes"
+	"fmt"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +18,9 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
+
+// Tests never read or write the user's own record of the main thread.
+func init() { persMainCachePath = func() string { return "" } }
 
 // Alma's own conversation (the personal agent's main thread) is a card
 // above the chats in the Simple, Projects and GTD sidebars, and not a row
@@ -124,5 +132,199 @@ func TestSidebarPersonalShots(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+	}
+}
+
+// The personal agent's main conversation goes by one name everywhere:
+// "Alma", the card's, never the title its first turn was given (Discord,
+// smithereens: the card read "Alma" while the title bar, the window and
+// the palette read "个人助手").
+func TestPersonalThreadName(t *testing.T) {
+	prev := i18n.Language()
+	defer i18n.SetLanguage(prev)
+	for _, lang := range []string{"en", "zh", "ja"} {
+		i18n.SetLanguage(lang)
+		a, _ := liveApp()
+		a.threads = append(a.threads, api.Thread{ID: "main", Title: "个人助手"})
+		main, other := &a.threads[1], &a.threads[0]
+		if got := a.threadName(main); got != "个人助手" {
+			t.Fatalf("%s: before the main thread is known its name is %q, want its title", lang, got)
+		}
+		a.sb.pers.id = "main"
+		if got := a.threadName(main); got != "Alma" {
+			t.Fatalf("%s: main thread named %q, want Alma", lang, got)
+		}
+		if got := a.threadName(other); got != "Hello" {
+			t.Fatalf("%s: another thread named %q, want its title", lang, got)
+		}
+		if got := a.persTitle("main", "个人助手"); got != "Alma" {
+			t.Fatalf("%s: a search hit on the main thread reads %q", lang, got)
+		}
+		if got := a.persTitle("t1", "Hello"); got != "Hello" {
+			t.Fatalf("%s: a search hit on another thread reads %q", lang, got)
+		}
+		a.current = "main"
+		if got := a.ux22WindowTitle(); got != "Alma" {
+			t.Fatalf("%s: window title %q, want Alma", lang, got)
+		}
+		a.current = "t1"
+		if got := a.ux22WindowTitle(); got != "Hello — Alma" {
+			t.Fatalf("%s: window title %q for another chat", lang, got)
+		}
+		a.navBack = []string{"main"}
+		if got := a.cvNavLabel(true); strings.Contains(got, "个人助手") || !strings.Contains(got, "Alma") {
+			t.Fatalf("%s: Back reads %q", lang, got)
+		}
+		if got := a.ux17ThreadRef("main"); !strings.HasPrefix(got, "@[Alma]") {
+			t.Fatalf("%s: thread reference %q", lang, got)
+		}
+	}
+}
+
+// With the sidebar hidden the title bar names the open chat: Alma's own
+// conversation by her name, as the card does with the sidebar shown.
+func TestPersonalTitleBarName(t *testing.T) {
+	a, _ := liveApp()
+	now := time.Now().UTC().Format(time.RFC3339)
+	a.threads = append(a.threads, api.Thread{ID: "main", Title: "个人助手", UpdatedAt: now})
+	a.sb.pers = sbPersonal{id: "main", asked: true}
+	a.current = "main"
+	a.state("main").data = &api.ThreadWithMessages{Thread: a.threads[1]}
+	for _, shown := range []bool{true, false} {
+		a.sidebarShown = shown
+		a.sbTouch()
+		tt := ui.NewTester(a.View, 1200, 800)
+		for i := 0; i < 80; i++ {
+			tt.Advance(8 * time.Millisecond)
+			tt.Frame()
+		}
+		if tt.HasText("个人助手") {
+			t.Fatalf("sidebar shown %v: the main conversation still reads 个人助手", shown)
+		}
+		if !tt.HasText("Alma") {
+			t.Fatalf("sidebar shown %v: no Alma", shown)
+		}
+	}
+}
+
+// The main thread is read again after a failed read (the server answers
+// 503 until Node has started the agent, which after a launch comes after
+// the chat list), and the one last read stands in until the first answer
+// on the next launch, so the card is there from the first frame.
+func TestSidebarPersonalFetchRetryAndCache(t *testing.T) {
+	cache := filepath.Join(t.TempDir(), "native-personal-main.json")
+	prevPath := persMainCachePath
+	persMainCachePath = func() string { return cache }
+	defer func() { persMainCachePath = prevPath }()
+
+	var mu sync.Mutex
+	calls, ready := 0, false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/personal" {
+			http.NotFound(w, r)
+			return
+		}
+		mu.Lock()
+		calls++
+		up := ready
+		mu.Unlock()
+		if !up {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			fmt.Fprint(w, `{"error":"Personal agent is not ready"}`)
+			return
+		}
+		fmt.Fprint(w, `{"threadId":"main","settings":{},"today":{}}`)
+	}))
+	defer srv.Close()
+
+	run := func(a *App, ch chan func(), d time.Duration, cond func() bool) bool {
+		end := time.Now().Add(d)
+		for time.Now().Before(end) {
+			a.sbPersonalFetch()
+			if cond() {
+				return true
+			}
+			select {
+			case fn := <-ch:
+				fn()
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+		return cond()
+	}
+	newApp := func() (*App, chan func()) {
+		a, _ := liveApp()
+		a.threads = append(a.threads, api.Thread{ID: "main", Title: "个人助手"})
+		ch := make(chan func(), 64)
+		a.post = func(fn func()) { ch <- fn }
+		a.client = api.NewClient(srv.URL)
+		a.connected = true
+		return a, ch
+	}
+
+	a, ch := newApp()
+	if !run(a, ch, 3*time.Second, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return calls >= 1 && !a.sb.pers.stale && a.sb.pers.retry > 0
+	}) {
+		t.Fatal("a failed read schedules no retry")
+	}
+	if a.sb.pers.id != "" {
+		t.Fatalf("main thread %q before the server knows it", a.sb.pers.id)
+	}
+	mu.Lock()
+	ready = true
+	mu.Unlock()
+	if !run(a, ch, 5*time.Second, func() bool { return a.sb.pers.id == "main" }) {
+		t.Fatal("the main thread was never read after the agent started")
+	}
+	if !run(a, ch, 2*time.Second, func() bool { return persMainCacheGet(srv.URL) == "main" }) {
+		t.Fatal("the main thread was not kept for the next launch")
+	}
+
+	// The next launch: the server is not ready yet, the card is.
+	mu.Lock()
+	ready = false
+	mu.Unlock()
+	b, _ := newApp()
+	b.connected = false
+	b.sbPersonalFetch()
+	if b.sb.pers.id != "main" {
+		t.Fatalf("on launch the main thread is %q, want the one last read", b.sb.pers.id)
+	}
+	if got := b.threadName(&b.threads[1]); got != "Alma" {
+		t.Fatalf("on launch the main thread is named %q", got)
+	}
+	for _, i := range b.sbVisible() {
+		if b.threads[i].ID == "main" {
+			t.Fatal("on launch the main thread is a row under its title")
+		}
+	}
+}
+
+// When the main thread turns out to be Alma's, its row goes up into the card:
+// no leaving row of its old title stays behind beside the card.
+func TestSidebarPersonalLeavesNoGhost(t *testing.T) {
+	a, _ := liveApp()
+	a.threads = append(a.threads, api.Thread{ID: "main", Title: "个人助手", UpdatedAt: a.threads[0].UpdatedAt})
+	a.sbVisible()
+	a.sbVisible()
+	a.sb.pers.id = "main"
+	a.sbTouch()
+	for _, i := range a.sbVisible() {
+		if a.threads[i].ID == "main" {
+			t.Fatal("the main thread is still a row")
+		}
+	}
+	if a.sb.mo.hasGhost("main") {
+		t.Fatal("the main thread left a ghost row beside Alma's card")
+	}
+	// A chat that does go still leaves one, so the check above means something.
+	a.threads = a.threads[1:]
+	a.sbTouch()
+	a.sbVisible()
+	if !a.sb.mo.hasGhost("t1") {
+		t.Fatal("a deleted chat leaves no ghost row")
 	}
 }
