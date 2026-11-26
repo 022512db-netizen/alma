@@ -323,48 +323,9 @@ func rebuildCompacted(msgs []any, res *UICompactResult) ([]any, error) {
 	return append(out, msgs[k.From:]...), nil
 }
 
-// uiThinkingSignatures is signaturesInUIMessages.
-func uiThinkingSignatures(msgs []any) []string {
-	out := []string{}
-	for _, m := range msgs {
-		o, ok := jsonx.AsObject(m)
-		if !ok {
-			continue
-		}
-		parts, _ := o.Val("parts").([]any)
-		for _, part := range parts {
-			if s := thinkingSignatureOfPart(part); s != "" {
-				out = append(out, s)
-			}
-		}
-	}
-	return out
-}
-
-// thinkingSignatureOfPart is thinkingBinding.ts's thinkingSignatureOf.
-func thinkingSignatureOfPart(part any) string {
-	p, ok := jsonx.AsObject(part)
-	if !ok || p.Val("type") != "reasoning" {
-		return ""
-	}
-	for _, key := range []string{"providerOptions", "providerMetadata"} {
-		po, _ := jsonx.AsObject(p.Val(key))
-		if po == nil {
-			continue
-		}
-		a, _ := jsonx.AsObject(po.Val("anthropic"))
-		if a == nil {
-			continue
-		}
-		if s, ok := a.Val("signature").(string); ok && s != "" {
-			return s
-		}
-		if s, ok := a.Val("redactedData").(string); ok && s != "" {
-			return s
-		}
-	}
-	return ""
-}
+// uiThinkingSignatures is signaturesInUIMessages (turnprep's, which the
+// compose shadow reads for the thinking ledger too).
+func uiThinkingSignatures(msgs []any) []string { return turnprep.UIThinkingSignatures(msgs) }
 
 // presendOriginalTokens raises the estimate to the last assistant row's
 // measured context (its usage), as prepare does before persisting.

@@ -145,6 +145,9 @@ type Request struct {
 	SkillsRequired []string
 	// Entered (G7 (c)): the send Go entered (its finish answer's facts).
 	Entered *nodebridge.TurnEnteredFacts
+	// GalleryDir (G7 (d) step 1) is galleryCacheDir() under Go's data dir,
+	// the history wire's galleryCacheDir ("" with no data dir).
+	GalleryDir string
 
 	at time.Time
 }

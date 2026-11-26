@@ -21,8 +21,10 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/turntools"
@@ -64,6 +66,11 @@ type Composed struct {
 	Owned map[string]bool
 	// Not is why a key is not composed.
 	Not map[string]string
+	// late are the nativeTools blocks tied to Node's process (lateBlocks)
+	// left out of a composed nativeTools: a call that needs one runs in Node.
+	late []string
+	// readTools is historyInGo's readTools.
+	readTools []string
 }
 
 func (c *Composed) own(keys ...string) {
@@ -101,6 +108,11 @@ func Compose(q *Request) *Composed {
 	composeTools(q, c)
 	composeFlags(q, c)
 	composeProviderOptions(q, c)
+	composeHistory(q, c)
+	composePresend(q, c)
+	composeThinkingLedger(q, c)
+	composeOverhead(q, c)
+	composeFinalizeWindow(q, c)
 	return c
 }
 
@@ -134,10 +146,14 @@ func composeLifecycle(q *Request, c *Composed) {
 			c.Not[k] = b.why
 		}
 	}
+	// Go's entry's clock when it stamped the turn, else Go's own: a clock,
+	// compared as one (composeClock).
 	if su := q.SavedUser; su != nil && su.TurnStartedAtMs != 0 {
 		p.TurnStartedAtMs = float64(su.TurnStartedAtMs)
-		c.own("turnStartedAtMs")
+	} else {
+		p.TurnStartedAtMs = float64(time.Now().UnixMilli())
 	}
+	c.own("turnStartedAtMs")
 }
 
 func composeBeginStream(q *Request, c *Composed) {
@@ -456,12 +472,23 @@ func composeTools(q *Request, c *Composed) {
 	}
 	in.Catalog = append([]string{}, q.Tools...)
 	cfg, _ := BuildNative(in, nil)
-	// The blocks BuildNative takes from Node's config when Node has them.
+	// The blocks BuildNative takes from Node's config when Node has them:
+	// those tied to Node's process are left out (lateBlocks), the others
+	// keep the tools Node's.
 	_, borrowed := BuildNative(in, nativeSentinel)
-	if len(borrowed) > 0 {
-		c.not("Node's "+strings.Join(borrowed, ", "), "tools", "nativeTools")
+	var late, early []string
+	for _, b := range borrowed {
+		if lateBlocks[b] {
+			late = append(late, b)
+		} else {
+			early = append(early, b)
+		}
+	}
+	if len(early) > 0 {
+		c.not("Node's "+strings.Join(early, ", "), "tools", "nativeTools")
 		return
 	}
+	c.late = late
 	tags := NativeTags(tools, cfg, in.Hashline, in.GOOS)
 	for i := range tools {
 		tools[i].Native = tags[i]
@@ -562,6 +589,16 @@ func GoTurnProviderType(typ string, env func(string) string) bool {
 	return false
 }
 
+// lateBlocks are the nativeTools blocks tied to Node's process: bash's
+// cliDir wrappers live in Node's scratch dir under its pid, ptc is Node's
+// run_script session, and task setup is Node's subagent template. A
+// composed nativeTools leaves them out; a call that needs one finds its
+// block missing and runs in Node (turns/native.go falls back: Bash without
+// its block, run_script's Node session, run-setup), so the turn_run is
+// whole without them. The compare leaves them out of Node's too
+// (composeLate).
+var lateBlocks = map[string]bool{"bash": true, "ptc": true, "task setup": true}
+
 // nativeSentinel has every block BuildNative may borrow.
 var nativeSentinel = &nodebridge.TurnNativeTools{
 	Task:       &nodebridge.TurnNativeTask{Setup: json.RawMessage(`{}`)},
@@ -632,6 +669,9 @@ func CompareCompose(c *Composed, node []byte) []Outcome {
 		o := Outcome{Part: k}
 		nv, nodeHas := nodeKeys[k]
 		gv, goHas := goKeys[k]
+		if c.Owned[k] {
+			nv, gv = composeNorm(c, k, nv), composeNorm(c, k, gv)
+		}
 		switch {
 		case !c.Owned[k]:
 			if !nodeHas {
@@ -659,6 +699,102 @@ func CompareCompose(c *Composed, node []byte) []Outcome {
 	return outs
 }
 
+// composeNorm is a key's JSON as the compare reads it: a clock is any
+// number (composeClock), and the late blocks are left out (composeLate).
+func composeNorm(c *Composed, k string, b []byte) []byte {
+	if b == nil {
+		return nil
+	}
+	return composeLate(c.late, k, composeClock(k, b))
+}
+
+// composeClock reads the clocks in a key as "<clock>": turnStartedAtMs and
+// the finalize window's perfOffsetMs and generationRequestedAt are each
+// side's own clock, so only that both are numbers is compared.
+func composeClock(k string, b []byte) []byte {
+	switch k {
+	case "turnStartedAtMs":
+		if v, err := jsonx.Parse(b); err == nil {
+			if f, ok := v.(float64); ok && f > 0 {
+				return []byte(`"<clock>"`)
+			}
+		}
+	case "finalizeWindow":
+		v, err := jsonx.Parse(b)
+		o, ok := jsonx.AsObject(v)
+		if err != nil || !ok {
+			return b
+		}
+		o = o.Clone()
+		for _, f := range []string{"perfOffsetMs", "generationRequestedAt"} {
+			if _, ok := o.Val(f).(float64); ok {
+				o.Set(f, "<clock>")
+			}
+		}
+		return jsonx.Marshal(o)
+	}
+	return b
+}
+
+// composeLate leaves the late blocks out of nativeTools, and with bash
+// late, the Bash kinds' native tags out of tools (Go's, without the block,
+// has none; a call runs in Node).
+func composeLate(late []string, k string, b []byte) []byte {
+	if len(late) == 0 || k != "tools" && k != "nativeTools" {
+		return b
+	}
+	v, err := jsonx.Parse(b)
+	if err != nil {
+		return b
+	}
+	is := func(name string) bool { return slices.Contains(late, name) }
+	if k == "tools" {
+		l, ok := v.([]any)
+		if !ok || !is("bash") {
+			return b
+		}
+		out := make([]any, len(l))
+		for i, t := range l {
+			out[i] = t
+			o, ok := jsonx.AsObject(t)
+			if !ok {
+				continue
+			}
+			switch o.Val("name") {
+			case "Bash", "BashOutput", "KillShell":
+				o = o.Clone()
+				o.Delete("native")
+				out[i] = o
+			}
+		}
+		return jsonx.Marshal(out)
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		return b
+	}
+	o = o.Clone()
+	if is("bash") {
+		o.Delete("bash")
+	}
+	sub := func(block, field string) {
+		x, ok := jsonx.AsObject(o.Val(block))
+		if !ok {
+			return
+		}
+		x = x.Clone()
+		x.Delete(field)
+		o.Set(block, x)
+	}
+	if is("ptc") {
+		sub("runScript", "ptc")
+	}
+	if is("task setup") {
+		sub("task", "setup")
+	}
+	return jsonx.Marshal(o)
+}
+
 func clipJSON(b []byte) string {
 	if len(b) > 60 {
 		return string(b[:60]) + "…"
@@ -678,7 +814,11 @@ func CheckCompose(q *Request, threadID string, node []byte) []Outcome {
 		log.Printf("[GoCompose] thread %s: not composed turn_run (no build)", threadID)
 		return nil
 	}
-	outs := CompareCompose(Compose(q), node)
+	c := Compose(q)
+	outs := CompareCompose(c, node)
+	if len(c.late) > 0 {
+		log.Printf("[GoCompose] thread %s: nativeTools leaves Node's %s to the call that needs it", threadID, strings.Join(c.late, ", "))
+	}
 	agree, notc, mm := 0, 0, 0
 	for _, o := range outs {
 		switch {
@@ -776,4 +916,378 @@ func ProviderOptsGoExact(req *jsonx.Object) bool {
 	}
 	name, _ := block.Val("name").(string)
 	return strings.TrimSpace(strings.SplitN(name, ".", 2)[0]) != "__proto__"
+}
+
+// composeFlag is `!!GO_BRIDGE_SECRET && process.env[k] === '1'` in Node's env.
+func composeFlag(env func(string) string, k string) bool {
+	return env("ALMA_GO_BRIDGE_SECRET") != "" && env(k) == "1"
+}
+
+// composeURL is Node's `GO_BRIDGE_SECRET && process.env[k]` being set.
+func composeURL(env func(string) string, k string) bool {
+	return env("ALMA_GO_BRIDGE_SECRET") != "" && env(k) != ""
+}
+
+// nodeTailInGo is prepare's systemTailInGo as Node decides it
+// (promptCacheInGo && GO_TURN_SYSTEM_PROMPT_IN_RUNNER, a well-formed
+// prompt): Go composes the tail whenever it knows it, Node hands it over
+// only behind its gate, and the keys read with it follow Node's choice.
+func nodeTailInGo(q *Request, c *Composed) bool {
+	return c.Owned["systemTailInGo"] && c.P.SystemTailInGo != nil && c.Owned["promptCacheInGo"] && c.P.PromptCacheInGo &&
+		q.Native != nil && q.Native.Getenv != nil && composeFlag(q.Native.Getenv, "ALMA_GO_TURN_SYSTEM_PROMPT_IN_RUNNER") &&
+		c.Owned["systemPrompt"] && q.Head != nil && utf8.ValidString(q.Head.SystemPrompt)
+}
+
+// composeHistory is prepare's R4 handoff (server.ts historyInGo): a
+// Go-driven attempt leaves the conversion to Go's runner when Node's gates
+// are on (HISTORY_IN_RUNNER, PROVIDER_OPTIONS_IN_RUNNER, CONTEXTS,
+// PROMPT_CACHE), the activity recorder is off, turnHistoryWire takes the
+// history and turnHistoryHasNoFilesOrImages holds; a later step that stays
+// Node's (the provider options, the turn contexts, the cache markers, a
+// Gemini image model's thought signatures: promptCacheInGo implies those)
+// converts in Node after all (ensureTurnHistory). modelMessages is then
+// [], and providerOptions {} while the options are Go's.
+func composeHistory(q *Request, c *Composed) {
+	p := c.P
+	if c.Owned["providerOptionsInGo"] && q.Native != nil && q.Native.Getenv != nil && composeFlag(q.Native.Getenv, "ALMA_GO_TURN_PROVIDER_OPTIONS_IN_RUNNER") {
+		p.ProviderOptions = json.RawMessage(`{}`)
+		c.own("providerOptions")
+	} else {
+		c.not(orWhy(c.Not["providerOptionsInGo"], "Node builds the provider options"), "providerOptions")
+	}
+	keys := []string{"historyInGo", "modelMessages"}
+	if q.Native == nil || q.Native.Getenv == nil {
+		c.not(orWhy(q.NativeWhy, "no Node env"), keys...)
+		return
+	}
+	env := q.Native.Getenv
+	switch {
+	case !composeFlag(env, "ALMA_GO_TURN_HISTORY_IN_RUNNER") || !composeFlag(env, "ALMA_GO_TURN_PROVIDER_OPTIONS_IN_RUNNER") ||
+		!composeFlag(env, "ALMA_GO_TURN_CONTEXTS") || !composeFlag(env, "ALMA_GO_TURN_PROMPT_CACHE"):
+		c.not("Node converts the history (its gates)", keys...)
+		return
+	case q.TailWhy != "" || q.Tail == nil:
+		c.not(orWhy(q.TailWhy, "the activity recorder not read"), keys...)
+		return
+	case q.Tail.Activity:
+		c.not("the activity recorder is on: Node converts the history", keys...)
+		return
+	case q.MessagesWhy != "" || q.Messages == nil:
+		c.not(orWhy(q.MessagesWhy, "no history section"), keys...)
+		return
+	case !c.Owned["tools"]:
+		// The tool list Go composed is the turn's selectedTools, all of them
+		// built-ins (a replayed MCP result's toModelOutput is Node's).
+		c.not(orWhy(c.Not["tools"], "tools not composed"), keys...)
+		return
+	case !c.Owned["providerOptionsInGo"]:
+		c.not("Node's provider options: Node converts the history", keys...)
+		return
+	case !c.Owned["turnContexts"]:
+		c.not("Node places the turn contexts: Node converts the history", keys...)
+		return
+	case !c.Owned["promptCacheInGo"] || !p.PromptCacheInGo:
+		c.not(orWhy(c.Not["promptCacheInGo"], "Node places the cache markers: Node converts the history"), keys...)
+		return
+	case !c.Owned["turnVisionInput"]:
+		c.not(orWhy(c.Not["turnVisionInput"], "the vision input is Node's"), keys...)
+		return
+	case q.GalleryDir == "":
+		c.not("no data dir (galleryCacheDir)", keys...)
+		return
+	}
+	readTools, why := historyReadTools(q.Messages, q.Tools)
+	if why != "" {
+		c.not(why, keys...)
+		return
+	}
+	if len(readTools) > 0 && p.TurnVisionInput != nil && *p.TurnVisionInput {
+		c.not("a replayed Read result may carry an image: Node converts the history", keys...)
+		return
+	}
+	w := jsonx.NewObject()
+	w.Set("messages", q.Messages)
+	w.Set("readTools", stringsAny(readTools))
+	if p.TurnVisionInput != nil {
+		w.Set("visionInput", *p.TurnVisionInput)
+	} else {
+		w.Set("visionInput", nil)
+	}
+	w.Set("galleryCacheDir", q.GalleryDir)
+	b := jsonx.Marshal(w)
+	if !utf8.Valid(b) {
+		c.not("a lone surrogate: Node converts the history", keys...)
+		return
+	}
+	p.HistoryInGo = json.RawMessage(b)
+	p.ModelMessages = json.RawMessage(`[]`)
+	c.readTools = readTools
+	c.own(keys...)
+}
+
+// historyReadTools is turnHistoryWire's readTools over the turn's tools
+// (selectedTools' names) and turnHistoryHasNoFilesOrImages' file test, or
+// why Go has no wire: the replayed tools in their first order whose
+// toModelOutput is read.ts's (Read); a replayed built-in with another
+// toModelOutput (BrowserScreenshot, ChromeRelayScreenshot) or a tool that is
+// not a catalog built-in keeps the conversion Node's.
+func historyReadTools(msgs []any, tools []string) ([]string, string) {
+	if tools == nil {
+		return nil, "no turn_tools"
+	}
+	readTools := []string{}
+	seen := map[string]bool{}
+	for _, m := range msgs {
+		mo, ok := jsonx.AsObject(m)
+		if !ok {
+			return nil, "a message that is not an object"
+		}
+		parts, ok := mo.Val("parts").([]any)
+		if !ok {
+			continue
+		}
+		for _, part := range parts {
+			po, ok := jsonx.AsObject(part)
+			if !ok {
+				return nil, "a part that is not an object"
+			}
+			typ, _ := po.Val("type").(string)
+			var name any
+			switch {
+			case typ == "file" || typ == "reasoning-file":
+				return nil, "a file part: Node converts the history"
+			case strings.HasPrefix(typ, "tool-"):
+				name = strings.TrimPrefix(typ, "tool-")
+			case typ == "dynamic-tool":
+				name = po.Val("toolName")
+			default:
+				continue
+			}
+			n, ok := name.(string)
+			if !ok {
+				return nil, "a dynamic tool without a name"
+			}
+			if seen[n] {
+				continue
+			}
+			seen[n] = true
+			if !slices.Contains(tools, n) {
+				continue
+			}
+			switch n {
+			case "Read":
+				readTools = append(readTools, n)
+				continue
+			case "BrowserScreenshot", "ChromeRelayScreenshot":
+				return nil, "a replayed " + n + " result: its toModelOutput is Node's"
+			}
+			if _, ok := turntools.Builtin(n); !ok && n != "run_script" {
+				return nil, "a replayed " + n + " result: not a catalog built-in"
+			}
+		}
+	}
+	return readTools, ""
+}
+
+// composePresend is prepare's R7a handoff (presendInGo): the pre-send
+// compaction's wire, when auto compaction runs for the turn, the history
+// is Go's with no Read to replay, Node's gates and goPresendSpec's hold,
+// and the model is not ephemeral (a send Go entered never is). With auto
+// compaction off (or no window) prepare has none: composed absent.
+func composePresend(q *Request, c *Composed) {
+	p := c.P
+	k := "presendInGo"
+	switch {
+	case q.Compact == nil || q.Compact.SettingsWhy != "" || q.Compact.WindowWhy != "":
+		c.not("auto compact settings or window not built", k)
+		return
+	case q.Compact.Settings == nil || !jsonx.Truthy(q.Compact.Settings.Val("enabled")) || q.Compact.Window == nil || !(*q.Compact.Window > 0):
+		c.own(k) // no pre-send compaction
+		return
+	case !c.Owned["historyInGo"]:
+		c.not(orWhy(c.Not["historyInGo"], "the history is Node's"), k)
+		return
+	case len(c.readTools) > 0:
+		c.not("a Read result to replay: Node compacts before it converts", k)
+		return
+	case !c.Owned["initialActiveTools"]:
+		// toolDefinitionTokens prices the active tools only.
+		c.not(orWhy(c.Not["initialActiveTools"], "the active tools are Node's"), k)
+		return
+	case q.Entered == nil:
+		c.not("not a send Go entered (the ephemeral model is Node's to know)", k)
+		return
+	}
+	env := q.Native.Getenv
+	if !composeFlag(env, "ALMA_GO_TURN_PRESEND_COMPACT_IN_RUNNER") || !composeFlag(env, "ALMA_GO_TURN_SYSTEM_PROMPT_IN_RUNNER") ||
+		env("ALMA_GO_TURNS") != "1" || env("ALMA_NODE_COMPACT_TURNSTART") == "1" || env("ALMA_NODE_COMPACT") == "1" ||
+		!composeURL(env, "ALMA_GO_TURN_COMPACT_DECIDE_URL") || !composeURL(env, "ALMA_GO_COMPACT_PERSIST_URL") {
+		c.not("Node runs the pre-send compaction (its gates)", k)
+		return
+	}
+	if q.Presend != nil && q.Presend.Summary == nil {
+		c.not(orWhy(q.Presend.SummaryWhy, "no summary model"), k)
+		return
+	}
+	node := jsonx.NewObject()
+	node.Set("decide", jsonx.NewObject())
+	w, borrows, why := buildPresend(q, p, node)
+	switch {
+	case w == nil:
+		c.not(why, k)
+		return
+	case len(borrows) > 0:
+		c.not("Node's "+borrows[0].field+" ("+borrows[0].why+")", k)
+		return
+	}
+	b := jsonx.Marshal(w)
+	if !utf8.Valid(b) {
+		c.not("a lone surrogate: Node compacts", k)
+		return
+	}
+	p.PresendInGo = json.RawMessage(b)
+	c.own(k)
+}
+
+// composeThinkingLedger is prepare's thinkingLedger (R5, the system tail
+// Go's): thinkingBindingLedger.entries of the history's signatures. With
+// none it is empty whatever Node's ledger holds; else it is Node's memory.
+func composeThinkingLedger(q *Request, c *Composed) {
+	k := "thinkingLedger"
+	switch {
+	case !nodeTailInGo(q, c):
+		c.not("the system tail is Node's (staleThinkingSignatures)", k)
+		return
+	case !c.Owned["historyInGo"]:
+		c.not("Node converts the history: the signatures are its model messages'", k)
+		return
+	case !c.Owned["uiMessagesForCompaction"]:
+		c.not(orWhy(c.Not["uiMessagesForCompaction"], "uiMessagesForCompaction not composed"), k)
+		return
+	case len(UIThinkingSignatures(q.Messages)) > 0:
+		c.not("Node's in-memory ledger", k)
+		return
+	}
+	c.P.ThinkingLedger = &nodebridge.ThinkingLedgerEntries{Invalid: []string{}, Recorded: map[string]string{}}
+	c.own(k)
+}
+
+// UIThinkingSignatures is thinkingBinding.ts's signaturesInUIMessages.
+func UIThinkingSignatures(msgs []any) []string {
+	out := []string{}
+	for _, m := range msgs {
+		o, ok := jsonx.AsObject(m)
+		if !ok {
+			continue
+		}
+		parts, _ := o.Val("parts").([]any)
+		for _, part := range parts {
+			if s := ThinkingSignatureOf(part); s != "" {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
+// ThinkingSignatureOf is thinkingBinding.ts's thinkingSignatureOf.
+func ThinkingSignatureOf(part any) string {
+	p, ok := jsonx.AsObject(part)
+	if !ok || p.Val("type") != "reasoning" {
+		return ""
+	}
+	for _, key := range []string{"providerOptions", "providerMetadata"} {
+		po, _ := jsonx.AsObject(p.Val(key))
+		if po == nil {
+			continue
+		}
+		a, _ := jsonx.AsObject(po.Val("anthropic"))
+		if a == nil {
+			continue
+		}
+		if s, ok := a.Val("signature").(string); ok && s != "" {
+			return s
+		}
+		if s, ok := a.Val("redactedData").(string); ok && s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+// composeOverhead is compactOverheadForWire: the head's estimate, the
+// overhead prepare remembers (that plus the active tools' definitions) and
+// each tool priced, over the tools Go composed. The system tail must be
+// Go's: else Node's prompt carries it.
+func composeOverhead(q *Request, c *Composed) {
+	p := c.P
+	k := "compactOverhead"
+	switch {
+	case !c.Owned["tools"]:
+		c.not(orWhy(c.Not["tools"], "tools not composed"), k)
+		return
+	case !c.Owned["systemPrompt"] || q.Head == nil:
+		c.not(orWhy(c.Not["systemPrompt"], "head not composed"), k)
+		return
+	case !nodeTailInGo(q, c):
+		c.not("the system tail is Node's", k)
+		return
+	case !c.Owned["initialActiveTools"]:
+		c.not(orWhy(c.Not["initialActiveTools"], "initialActiveTools not composed"), k)
+		return
+	}
+	tdt, why := goToolDefinitionTokens(q, p)
+	if why != "" {
+		c.not(why, k)
+		return
+	}
+	entries, why := PriceTools(p.Tools)
+	if entries == nil {
+		c.not(why, k)
+		return
+	}
+	tools := make([][]any, len(entries))
+	for i, e := range entries {
+		tools[i] = []any{e.Name, float64(e.Units), float64(e.CJK)}
+	}
+	sys := float64(acpsession.EstimateTokens(q.Head.SystemPrompt))
+	rem := sys + tdt
+	p.CompactOverhead = &nodebridge.CompactOverhead{SystemPromptTokens: sys, Remembered: &rem, Tools: &tools}
+	c.own(k)
+}
+
+// composeFinalizeWindow is the begin's finalizeWindow (beginIngredients),
+// sent while Node's stop gate is Go's (ALMA_GO_TURN_STOP_GATE_URL): Go's
+// clocks (perfOffsetMs 0: Go's clock is the epoch's, which its runner
+// restamps where the stream starts) and postGenSelections over the
+// composed keys, skills and memories.
+func composeFinalizeWindow(q *Request, c *Composed) {
+	k := "finalizeWindow"
+	switch {
+	case q.Native == nil || q.Native.Getenv == nil:
+		c.not(orWhy(q.NativeWhy, "no Node env"), k)
+		return
+	case !composeURL(q.Native.Getenv, "ALMA_GO_TURN_STOP_GATE_URL"):
+		c.not("Node's stop gate (finalize is Node's)", k)
+		return
+	}
+	for _, x := range []string{"effectiveToolKeys", "effectiveSkillIds", "usedMemories"} {
+		if !c.Owned[x] {
+			c.not(orWhy(c.Not[x], x+" not composed"), k)
+			return
+		}
+	}
+	name := q.SkillName
+	if name == nil {
+		if len(c.P.EffectiveSkillIDs) > 0 {
+			c.not("skill names are Node's", k)
+			return
+		}
+		name = func(string) string { return "" }
+	}
+	auto := q.Auto && c.P.EffectiveToolKeys != nil
+	sel := BuildSelections(c.P.EffectiveToolKeys, auto, c.P.EffectiveSkillIDs, name, q.Memories)
+	perf, gen := 0.0, float64(time.Now().UnixMicro())/1000
+	c.P.FinalizeWindow = &nodebridge.TurnFinalizeResponse{PerfOffsetMs: &perf, GenerationRequestedAt: &gen, Selections: json.RawMessage(jsonx.Marshal(sel))}
+	c.own(k)
 }

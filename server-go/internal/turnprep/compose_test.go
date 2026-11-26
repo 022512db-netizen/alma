@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
@@ -287,5 +288,385 @@ func TestComposeSummary(t *testing.T) {
 		if got.P.HasSummaryModel != c.has || got.P.CompactSummaryInGo != c.inGo {
 			t.Errorf("%+v: has %v inGo %v", c.q, got.P.HasSummaryModel, got.P.CompactSummaryInGo)
 		}
+	}
+}
+
+func newComposed(owned ...string) *Composed {
+	c := &Composed{P: &nodebridge.TurnPrepareResponse{}, Owned: map[string]bool{}, Not: map[string]string{}}
+	for _, k := range owned {
+		c.Owned[k] = true
+	}
+	return c
+}
+
+func outcomeOf(outs []Outcome, k string) (Outcome, bool) {
+	for _, o := range outs {
+		if o.Part == k {
+			return o, true
+		}
+	}
+	return Outcome{}, false
+}
+
+// TestG7dComposeClocks: turnStartedAtMs is Go's clock when the entry left
+// none and agrees with Node's other clock, as the finalize window's do;
+// the window's selections are compared.
+func TestG7dComposeClocks(t *testing.T) {
+	t.Setenv("ALMA_NODE_GEN_LIFECYCLE", "")
+	c := newComposed()
+	composeLifecycle(&Request{ThreadID: "t", RetryKnown: true, TurnID: "turn-1", UIMessageID: "ui1",
+		SavedUser: &SavedUserInputs{ID: "u1"}, Workspace: &WorkspaceInputs{}, Insert: jsonx.NewObject()}, c)
+	if !c.Owned["turnStartedAtMs"] || c.P.TurnStartedAtMs < 1e12 {
+		t.Fatalf("turnStartedAtMs: %v %v", c.Owned["turnStartedAtMs"], c.P.TurnStartedAtMs)
+	}
+	perf, gen := 0.0, 5.0
+	sel := json.RawMessage(`{"toolKeys":["Bash"]}`)
+	c.P.FinalizeWindow = &nodebridge.TurnFinalizeResponse{PerfOffsetMs: &perf, GenerationRequestedAt: &gen, Selections: sel}
+	c.own("finalizeWindow")
+	nperf, ngen := 812.25, 9999.5
+	node := &nodebridge.TurnPrepareResponse{TurnStartedAtMs: 1, FinalizeWindow: &nodebridge.TurnFinalizeResponse{PerfOffsetMs: &nperf, GenerationRequestedAt: &ngen, Selections: sel}}
+	b, _ := json.Marshal(node)
+	outs := CompareCompose(c, b)
+	for _, k := range []string{"turnStartedAtMs", "finalizeWindow"} {
+		if o, _ := outcomeOf(outs, k); !o.Agrees {
+			t.Fatalf("%s: %+v", k, o)
+		}
+	}
+	node.FinalizeWindow.Selections = json.RawMessage(`{"toolKeys":["Read"]}`)
+	b, _ = json.Marshal(node)
+	if o, _ := outcomeOf(CompareCompose(c, b), "finalizeWindow"); o.Agrees || o.Why != "" {
+		t.Fatalf("selections not compared: %+v", o)
+	}
+}
+
+// TestG7dComposeFinalizeWindow: sent only with Node's stop gate Go's, its
+// selections postGenSelections over the composed keys.
+func TestG7dComposeFinalizeWindow(t *testing.T) {
+	env := map[string]string{}
+	q := &Request{Native: &NativeInputs{Getenv: func(k string) string { return env[k] }}, Auto: true, Memories: []any{}}
+	run := func() *Composed {
+		c := newComposed("effectiveToolKeys", "effectiveSkillIds", "usedMemories")
+		c.P.EffectiveToolKeys, c.P.EffectiveSkillIDs = []string{"Bash"}, []string{}
+		composeFinalizeWindow(q, c)
+		return c
+	}
+	if c := run(); c.Owned["finalizeWindow"] || c.P.FinalizeWindow != nil {
+		t.Fatal("no stop gate: Node finalizes")
+	}
+	env["ALMA_GO_TURN_STOP_GATE_URL"] = "http://x"
+	if c := run(); c.Owned["finalizeWindow"] {
+		t.Fatal("no bridge secret: Node has no stop gate")
+	}
+	env["ALMA_GO_BRIDGE_SECRET"] = "s"
+	c := run()
+	if !c.Owned["finalizeWindow"] || c.P.FinalizeWindow == nil {
+		t.Fatalf("stop gate: %q", c.Not["finalizeWindow"])
+	}
+	want := jsonx.Marshal(BuildSelections([]string{"Bash"}, true, []string{}, func(string) string { return "" }, []any{}))
+	if string(c.P.FinalizeWindow.Selections) != string(want) || *c.P.FinalizeWindow.PerfOffsetMs != 0 || c.P.FinalizeWindow.Aborted {
+		t.Fatalf("window: %s", jsonx.Marshal(c.P.FinalizeWindow))
+	}
+	c = newComposed("effectiveToolKeys", "usedMemories")
+	composeFinalizeWindow(q, c)
+	if c.Owned["finalizeWindow"] {
+		t.Fatal("skills not composed")
+	}
+}
+
+// TestG7dComposeOverhead: compactOverheadForWire over Go's tools.
+func TestG7dComposeOverhead(t *testing.T) {
+	env := map[string]string{"ALMA_GO_BRIDGE_SECRET": "s", "ALMA_GO_TURN_SYSTEM_PROMPT_IN_RUNNER": "1"}
+	q := &Request{Head: &Head{SystemPrompt: "hello world"}, Tools: []string{"Bash", "Read"}, Native: &NativeInputs{Getenv: func(k string) string { return env[k] }}}
+	c := newComposed("tools", "systemPrompt", "systemTailInGo", "initialActiveTools", "promptCacheInGo")
+	c.P.Tools = []nodebridge.TurnTool{{Name: "Bash", Builtin: "Bash"}, {Name: "Read", Builtin: "Read"}}
+	c.P.SystemTailInGo, c.P.PromptCacheInGo = &nodebridge.TurnSystemTail{}, true
+	composeOverhead(q, c)
+	if !c.Owned["compactOverhead"] {
+		t.Fatalf("not composed: %q", c.Not["compactOverhead"])
+	}
+	tdt, _ := ToolDefinitionTokens(c.P.Tools, nil)
+	o := c.P.CompactOverhead
+	sys := float64(acpsession.EstimateTokens("hello world"))
+	if o.SystemPromptTokens != sys || *o.Remembered != sys+tdt || len(*o.Tools) != 2 || (*o.Tools)[1][0] != "Read" {
+		t.Fatalf("overhead: %s", jsonx.Marshal(o))
+	}
+	env["ALMA_GO_TURN_SYSTEM_PROMPT_IN_RUNNER"] = ""
+	c = newComposed("tools", "systemPrompt", "systemTailInGo", "initialActiveTools", "promptCacheInGo")
+	c.P.Tools = []nodebridge.TurnTool{{Name: "Bash", Builtin: "Bash"}, {Name: "Read", Builtin: "Read"}}
+	c.P.SystemTailInGo, c.P.PromptCacheInGo = &nodebridge.TurnSystemTail{}, true
+	composeOverhead(q, c)
+	if c.Owned["compactOverhead"] {
+		t.Fatal("the system tail is Node's (its gate off)")
+	}
+}
+
+// TestG7dComposeThinkingLedger: with the tail and history Go's, a history
+// with no signature has an empty ledger; one with signatures is Node's.
+func TestG7dComposeThinkingLedger(t *testing.T) {
+	part := jsonx.NewObject()
+	part.Set("type", "reasoning")
+	msg := jsonx.NewObject()
+	msg.Set("parts", []any{part})
+	env := map[string]string{"ALMA_GO_BRIDGE_SECRET": "s", "ALMA_GO_TURN_SYSTEM_PROMPT_IN_RUNNER": "1"}
+	q := &Request{Messages: []any{msg}, Head: &Head{SystemPrompt: "sys"}, Native: &NativeInputs{Getenv: func(k string) string { return env[k] }}}
+	run := func(owned ...string) *Composed {
+		c := newComposed(append(owned, "promptCacheInGo", "systemPrompt")...)
+		c.P.SystemTailInGo, c.P.PromptCacheInGo = &nodebridge.TurnSystemTail{}, true
+		composeThinkingLedger(q, c)
+		return c
+	}
+	c := run("systemTailInGo", "historyInGo", "uiMessagesForCompaction")
+	if !c.Owned["thinkingLedger"] || string(jsonx.Marshal(c.P.ThinkingLedger)) != `{"invalid":[],"recorded":{}}` {
+		t.Fatalf("empty: %q %s", c.Not["thinkingLedger"], jsonx.Marshal(c.P.ThinkingLedger))
+	}
+	if c := run("systemTailInGo", "uiMessagesForCompaction"); c.Owned["thinkingLedger"] {
+		t.Fatal("Node's history")
+	}
+	env["ALMA_GO_TURN_SYSTEM_PROMPT_IN_RUNNER"] = ""
+	if c := run("systemTailInGo", "historyInGo", "uiMessagesForCompaction"); c.Owned["thinkingLedger"] {
+		t.Fatal("Node keeps the tail: staleThinkingSignatures")
+	}
+	env["ALMA_GO_TURN_SYSTEM_PROMPT_IN_RUNNER"] = "1"
+	a := jsonx.NewObject()
+	a.Set("signature", "sig1")
+	po := jsonx.NewObject()
+	po.Set("anthropic", a)
+	part.Set("providerMetadata", po)
+	if c := run("systemTailInGo", "historyInGo", "uiMessagesForCompaction"); c.Owned["thinkingLedger"] || c.Not["thinkingLedger"] != "Node's in-memory ledger" {
+		t.Fatalf("signed: %q", c.Not["thinkingLedger"])
+	}
+	if got := UIThinkingSignatures(q.Messages); len(got) != 1 || got[0] != "sig1" {
+		t.Fatalf("signatures: %v", got)
+	}
+}
+
+func historyMsg(parts ...*jsonx.Object) *jsonx.Object {
+	m := jsonx.NewObject()
+	m.Set("role", "assistant")
+	l := make([]any, len(parts))
+	for i, p := range parts {
+		l[i] = p
+	}
+	m.Set("parts", l)
+	return m
+}
+
+func historyPart(typ string) *jsonx.Object {
+	p := jsonx.NewObject()
+	p.Set("type", typ)
+	return p
+}
+
+// TestG7dComposeHistory: historyInGo is turnHistoryWire's wire behind
+// Node's gates, modelMessages [] and providerOptions {} with it.
+func TestG7dComposeHistory(t *testing.T) {
+	env := map[string]string{"ALMA_GO_BRIDGE_SECRET": "s", "ALMA_GO_TURN_HISTORY_IN_RUNNER": "1",
+		"ALMA_GO_TURN_PROVIDER_OPTIONS_IN_RUNNER": "1", "ALMA_GO_TURN_CONTEXTS": "1", "ALMA_GO_TURN_PROMPT_CACHE": "1"}
+	msgs := []any{historyMsg(historyPart("text"), historyPart("tool-Read"), historyPart("tool-Bash"), historyPart("tool-Read"), historyPart("tool-Gone"))}
+	q := &Request{Native: &NativeInputs{Getenv: func(k string) string { return env[k] }}, Tail: &nodebridge.TurnSystemTail{},
+		Messages: msgs, Tools: []string{"Bash", "Read", "BrowserScreenshot"}, GalleryDir: "/d/gallery_cache"}
+	vision := false
+	run := func() *Composed {
+		c := newComposed("tools", "providerOptionsInGo", "turnContexts", "promptCacheInGo", "turnVisionInput")
+		c.P.PromptCacheInGo, c.P.TurnVisionInput = true, &vision
+		composeHistory(q, c)
+		return c
+	}
+	c := run()
+	w := jsonx.NewObject()
+	w.Set("messages", msgs)
+	w.Set("readTools", []any{"Read"})
+	w.Set("visionInput", false)
+	w.Set("galleryCacheDir", "/d/gallery_cache")
+	if !c.Owned["historyInGo"] || string(c.P.HistoryInGo) != string(jsonx.Marshal(w)) {
+		t.Fatalf("wire: %q %s", c.Not["historyInGo"], c.P.HistoryInGo)
+	}
+	if !c.Owned["modelMessages"] || string(c.P.ModelMessages) != "[]" || !c.Owned["providerOptions"] || string(c.P.ProviderOptions) != "{}" {
+		t.Fatalf("modelMessages %s providerOptions %s", c.P.ModelMessages, c.P.ProviderOptions)
+	}
+	if !reflect.DeepEqual(c.readTools, []string{"Read"}) {
+		t.Fatalf("readTools: %v", c.readTools)
+	}
+
+	notComposed := func(name string) {
+		t.Helper()
+		if c := run(); c.Owned["historyInGo"] || c.Owned["modelMessages"] || c.Not["historyInGo"] == "" {
+			t.Fatalf("%s: composed", name)
+		}
+	}
+	vision = true
+	notComposed("a Read replay with vision")
+	vision = false
+	q.Tail.Activity = true
+	notComposed("the activity recorder")
+	q.Tail.Activity = false
+	env["ALMA_GO_TURN_CONTEXTS"] = ""
+	notComposed("a gate off")
+	env["ALMA_GO_TURN_CONTEXTS"] = "1"
+	env["ALMA_GO_BRIDGE_SECRET"] = ""
+	notComposed("no bridge secret")
+	env["ALMA_GO_BRIDGE_SECRET"] = "s"
+	q.Messages = append(msgs, historyMsg(historyPart("tool-BrowserScreenshot")))
+	notComposed("a BrowserScreenshot replay")
+	q.Messages = append(msgs, historyMsg(historyPart("file")))
+	notComposed("a file part")
+	q.Messages = append(msgs, "not an object")
+	notComposed("a malformed message")
+	q.Messages = msgs
+	q.GalleryDir = ""
+	notComposed("no data dir")
+	q.GalleryDir = "/d/gallery_cache"
+	c = newComposed("tools", "turnContexts", "promptCacheInGo", "turnVisionInput")
+	c.P.PromptCacheInGo = true
+	composeHistory(q, c)
+	if c.Owned["historyInGo"] || c.Owned["providerOptions"] {
+		t.Fatal("Node's provider options")
+	}
+	// No Read replayed: readTools [] and the vision input may be true.
+	q.Messages = []any{historyMsg(historyPart("tool-Bash"))}
+	vision = true
+	if c := run(); !c.Owned["historyInGo"] || !strings.Contains(string(c.P.HistoryInGo), `"readTools":[],"visionInput":true`) {
+		t.Fatalf("no Read: %q %s", c.Not["historyInGo"], c.P.HistoryInGo)
+	}
+}
+
+// TestG7dComposePresend: presendInGo's gates, and the compose shadow's
+// build leaves Go's wire state unseeded.
+func TestG7dComposePresend(t *testing.T) {
+	env := map[string]string{"ALMA_GO_BRIDGE_SECRET": "s", "ALMA_GO_TURN_PRESEND_COMPACT_IN_RUNNER": "1",
+		"ALMA_GO_TURN_SYSTEM_PROMPT_IN_RUNNER": "1", "ALMA_GO_TURNS": "1",
+		"ALMA_GO_TURN_COMPACT_DECIDE_URL": "http://d", "ALMA_GO_COMPACT_PERSIST_URL": "http://p"}
+	settings := jsonx.NewObject()
+	settings.Set("enabled", true)
+	win := 1000.0
+	summary := jsonx.NewObject()
+	q := &Request{ThreadID: "presend-seedless", Native: &NativeInputs{Getenv: func(k string) string { return env[k] }},
+		Compact: &Compact{Settings: settings, Window: &win}, Head: &Head{SystemPrompt: "sys"}, Tools: []string{"Bash"},
+		Presend: &PresendInputs{Rows: []any{}, Model: "m", Summary: summary}, Entered: &nodebridge.TurnEnteredFacts{}}
+	run := func(owned ...string) *Composed {
+		c := newComposed(append(owned, "initialActiveTools")...)
+		c.P.Tools = []nodebridge.TurnTool{{Name: "Bash", Builtin: "Bash"}}
+		composePresend(q, c)
+		return c
+	}
+	c := run("historyInGo")
+	if !c.Owned["presendInGo"] || len(c.P.PresendInGo) == 0 {
+		t.Fatalf("presend: %q", c.Not["presendInGo"])
+	}
+	wireStates.Lock()
+	_, seeded := wireStates.m["presend-seedless"]
+	wireStates.Unlock()
+	if seeded {
+		t.Fatal("the compose shadow left a wire state entry")
+	}
+	if !seedWireState("presend-seedless", nil, 2.0, nil) {
+		t.Fatal("Node's decide could not seed after the shadow")
+	}
+	if c := run(); c.Owned["presendInGo"] {
+		t.Fatal("Node's history")
+	}
+	c = run("historyInGo")
+	c2 := newComposed("historyInGo", "initialActiveTools")
+	c2.readTools = []string{"Read"}
+	composePresend(q, c2)
+	if c2.Owned["presendInGo"] {
+		t.Fatal("a Read replay")
+	}
+	q.Entered = nil
+	if c := run("historyInGo"); c.Owned["presendInGo"] {
+		t.Fatal("not a send Go entered")
+	}
+	q.Entered = &nodebridge.TurnEnteredFacts{}
+	env["ALMA_NODE_COMPACT"] = "1"
+	if c := run("historyInGo"); c.Owned["presendInGo"] {
+		t.Fatal("ALMA_NODE_COMPACT=1")
+	}
+	env["ALMA_NODE_COMPACT"] = ""
+	q.Presend.Summary = nil
+	if c := run("historyInGo"); c.Owned["presendInGo"] {
+		t.Fatal("no summary model")
+	}
+	// Auto compaction off: prepare has no pre-send wire.
+	settings.Set("enabled", false)
+	if c := run(); !c.Owned["presendInGo"] || c.P.PresendInGo != nil {
+		t.Fatal("auto compact off")
+	}
+}
+
+// toolDefinitionTokens prices the active tools only, so the pre-send wire
+// is Go's only when initialActiveTools is: a nil list would price every
+// tool (a Gemini text model's 18533-token gap on the wide set).
+func TestG7dComposePresendActiveTools(t *testing.T) {
+	env := map[string]string{"ALMA_GO_BRIDGE_SECRET": "s", "ALMA_GO_TURN_PRESEND_COMPACT_IN_RUNNER": "1",
+		"ALMA_GO_TURN_SYSTEM_PROMPT_IN_RUNNER": "1", "ALMA_GO_TURNS": "1",
+		"ALMA_GO_TURN_COMPACT_DECIDE_URL": "http://d", "ALMA_GO_COMPACT_PERSIST_URL": "http://p"}
+	settings := jsonx.NewObject()
+	settings.Set("enabled", true)
+	win := 100000.0
+	q := &Request{ThreadID: "presend-active", Native: &NativeInputs{Getenv: func(k string) string { return env[k] }},
+		Compact: &Compact{Settings: settings, Window: &win}, Head: &Head{SystemPrompt: "sys"}, Tools: []string{"Bash", "Read"},
+		Presend: &PresendInputs{Rows: []any{}, Model: "m", Summary: jsonx.NewObject()}, Entered: &nodebridge.TurnEnteredFacts{}}
+	tools := []nodebridge.TurnTool{{Name: "Bash", Builtin: "Bash"}, {Name: "Read", Builtin: "Read"}}
+	run := func(c *Composed, active *[]string) *Composed {
+		c.P.Tools = tools
+		c.P.InitialActiveTools = active
+		composePresend(q, c)
+		return c
+	}
+	c := run(newComposed("historyInGo"), nil)
+	if c.Owned["presendInGo"] || c.P.PresendInGo != nil || c.Not["presendInGo"] != "the active tools are Node's" {
+		t.Fatalf("Node's active tools: owned %v, why %q", c.Owned["presendInGo"], c.Not["presendInGo"])
+	}
+	c = newComposed("historyInGo")
+	c.Not["initialActiveTools"] = "a Gemini text model's AttemptCompletion is Node's"
+	if run(c, nil); c.Owned["presendInGo"] || c.Not["presendInGo"] != c.Not["initialActiveTools"] {
+		t.Fatalf("the active tools' why: %q", c.Not["presendInGo"])
+	}
+	active := []string{"Bash"}
+	c = run(newComposed("historyInGo", "initialActiveTools"), &active)
+	if !c.Owned["presendInGo"] || len(c.P.PresendInGo) == 0 {
+		t.Fatalf("Go's active tools: %q", c.Not["presendInGo"])
+	}
+	var w struct {
+		Decide struct {
+			ToolDefinitionTokens float64 `json:"toolDefinitionTokens"`
+			FixedOverheadTokens  float64 `json:"fixedOverheadTokens"`
+		} `json:"decide"`
+	}
+	if err := json.Unmarshal(c.P.PresendInGo, &w); err != nil {
+		t.Fatal(err)
+	}
+	want, why := ToolDefinitionTokens(tools, &active)
+	all, _ := ToolDefinitionTokens(tools, nil)
+	if why != "" || want <= 0 || want >= all {
+		t.Fatalf("pricing: active %v, all %v, why %q", want, all, why)
+	}
+	if w.Decide.ToolDefinitionTokens != want || w.Decide.FixedOverheadTokens <= want {
+		t.Fatalf("priced %v (fixed %v), want the active tools' %v (all: %v)", w.Decide.ToolDefinitionTokens, w.Decide.FixedOverheadTokens, want, all)
+	}
+}
+
+// TestG7dComposeLate: the blocks tied to Node's process are left out of
+// both sides' nativeTools, and with bash late the Bash kinds' native tags.
+func TestG7dComposeLate(t *testing.T) {
+	node := []byte(`{"root":"/w","bash":{"cliDir":"/x"},"runScript":{"source":"chat","ptc":{"a":1}},"task":{"store":true,"setup":{"b":2}},"web":{}}`)
+	gob := []byte(`{"root":"/w","runScript":{"source":"chat"},"task":{"store":true},"web":{}}`)
+	late := []string{"bash", "ptc", "task setup"}
+	if a, b := composeLate(late, "nativeTools", node), composeLate(late, "nativeTools", gob); string(a) != string(b) {
+		t.Fatalf("nativeTools:\n%s\n%s", a, b)
+	}
+	if a, b := composeLate([]string{"ptc"}, "nativeTools", node), composeLate([]string{"ptc"}, "nativeTools", gob); string(a) == string(b) {
+		t.Fatal("bash dropped while only ptc is late")
+	}
+	nt := []byte(`[{"name":"Bash","native":{"kind":"bash"}},{"name":"Read","native":{"kind":"read"}},{"name":"KillShell","native":{"kind":"killShell"}}]`)
+	gt := []byte(`[{"name":"Bash"},{"name":"Read","native":{"kind":"read"}},{"name":"KillShell"}]`)
+	if a, b := composeLate(late, "tools", nt), composeLate(late, "tools", gt); string(a) != string(b) {
+		t.Fatalf("tools:\n%s\n%s", a, b)
+	}
+	if a, b := composeLate([]string{"ptc"}, "tools", nt), composeLate([]string{"ptc"}, "tools", gt); string(a) == string(b) {
+		t.Fatal("tags dropped without bash late")
+	}
+	if !lateBlocks["bash"] || lateBlocks["skills"] || lateBlocks["remote"] {
+		t.Fatal("late blocks")
 	}
 }

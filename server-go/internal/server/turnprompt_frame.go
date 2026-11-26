@@ -339,6 +339,9 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 		q.Source = str("source")
 		q.ModelWire = modelWire
 		q.SavedUser = savedUser
+		if s.cfg.DataDir != "" {
+			q.GalleryDir = filepath.Join(s.cfg.DataDir, "gallery_cache") // galleryCacheDir
+		}
 	})
 }
 

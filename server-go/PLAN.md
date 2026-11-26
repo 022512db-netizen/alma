@@ -18888,6 +18888,65 @@ the goldens are byte-identical in go, go-proxy and claim).
         with the grammar, orphan seen rows dropped, the receipt written);
         a message Go cannot read still defers to Node, with nothing
         written. TestRepairChipClues.
+    - (d) step 1, part 4 (2026-11-26, Node 89a47d14c): the remaining
+      compose keys, each behind Node's own gate read from its child env
+      (composeFlag: ALMA_GO_BRIDGE_SECRET and the flag "1"):
+      - turnStartedAtMs: Go's clock when the entry left none; the
+        finalize window's perfOffsetMs/generationRequestedAt likewise. The
+        compare reads a clock as "<clock>" on both sides (composeClock).
+      - finalizeWindow (Node's stop gate Go's: ALMA_GO_TURN_STOP_GATE_URL):
+        postGenSelections over the composed keys/skills/memories.
+      - compactOverhead: the head's estimate, remembered = that plus
+        ToolDefinitionTokens, each tool priced (PriceTools); only with
+        Node's systemTailInGo (nodeTailInGo: promptCacheInGo,
+        SYSTEM_PROMPT_IN_RUNNER, a well-formed prompt).
+      - thinkingLedger: with Node's tail and Go's history, an unsigned
+        history is {invalid: [], recorded: {}}; signatures are Node's
+        in-memory ledger (not composed). UIThinkingSignatures and
+        ThinkingSignatureOf moved to turnprep (turns delegates).
+      - historyInGo + modelMessages [] + providerOptions {}
+        (composeHistory): HISTORY/PROVIDER_OPTIONS/CONTEXTS/PROMPT_CACHE,
+        the activity recorder off, Go's tools (all built-ins), Node's
+        provider options/contexts/cache markers Go's, the vision input
+        read, a data dir (galleryCacheDir = <DataDir>/gallery_cache,
+        Request.GalleryDir). readTools = replayed Read; a replayed
+        BrowserScreenshot/ChromeRelayScreenshot, a file part, a malformed
+        message, a Read with vision on or a lone surrogate keep it Node's.
+      - presendInGo: auto compaction off owns it absent; else Go's
+        history with no Read, PRESEND_COMPACT/SYSTEM_PROMPT gates,
+        ALMA_GO_TURNS, NODE_COMPACT(_TURNSTART) off, the decide/persist
+        URLs, a send Go entered (no ephemeral model), a summary model; the
+        wire is buildPresend over an empty decide, any borrow not
+        composed. buildPresend seeds Go's wire state only from a decide
+        that has Node's wireRatio (the shadow must not leave an empty
+        entry, which would block the seed of Check after it).
+      - tools/nativeTools with the late blocks (lateBlocks: bash, ptc,
+        task setup; tied to Node's process): Go's nativeTools leaves them
+        out and the Bash kinds untagged, so a call that needs one runs in
+        Node (turns/native.go, run_script's Node session, run-setup). The
+        compare strips them from Node's too (composeLate) and logs
+        "nativeTools leaves Node's <blocks> to the call that needs it".
+        skills/toolSearch/remote borrowed still leave both keys Node's.
+      Kill switch: ALMA_NODE_GEN_COMPOSE=1 as before (shadow only).
+      Tests: TestG7dComposeClocks, …FinalizeWindow, …Overhead,
+      …ThinkingLedger, …History, …Presend, …Late.
+      Numbers (mac1, Node 89a47d14c; no drift to f623e3a05 or b182e91ea):
+      vet (+contract) ok; -race turnprep/nodebridge/turns ok; turns and
+      server ok; vitest go-prepare + go-turn-bridge + threadStateLedger
+      172/172; tsc 153 (baseline). Wide set, 7 modes: go1/go2/go3/kill/
+      owner/claim 101 pass, go-proxy 100 + 1 skip; DISAGREES 0, vanish 0,
+      head_mismatch 0; [GoCompose] 376-378 turns agree per Go mode,
+      mismatches 0. Node goldens twice identical, unchanged (the full
+      Node run's one red, TestCtTrashParityG23, is the suite's order:
+      TestCtTelegramBrain's /new + /thread leaves an inactive Telegram
+      mapping before it; neither is in the wide set). Lazy: Feishu and
+      Discord pass, 1 wake each; with ALMA_CT_G21_NO_TURN_WAKE=1 both
+      still red, 1 wake (generate_response: steps 2-5). Compose there:
+      67 keys agree, 1 not composed (presendInGo: ephemeral model), 0
+      mismatches. Sabotage: clocks compared as values -> 8 mismatch lines
+      (finalizeWindow, turnStartedAtMs), TestCtTurnPromptBody red twice;
+      providerOptions {"x":1} -> mismatch providerOptions, lazy and body
+      red.
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after
