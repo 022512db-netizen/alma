@@ -34,6 +34,11 @@ struct TitleCapsule<Meta: View>: View {
         }
     }
 
+    private var verticalPadding: CGFloat {
+        if let source = room.source { return max(0, (source - (glassHeight ?? Self.height)) / 2) }
+        return room.hugged ? Self.rimClearance : 0
+    }
+
     var body: some View {
         CappedWidth(cap: max(80, maxWidth - Self.inset * 2)) {
             if let glassHeight {
@@ -63,7 +68,13 @@ struct TitleCapsule<Meta: View>: View {
         // by the capsule) moves with it: shrinking the frame only shrank
         // the clip, down and down, and the glass filled it edge to edge.
         // There the frame keeps its size and the glass is drawn inside it.
-        .padding(.vertical, room.hugged ? Self.rimClearance : 0)
+        //
+        // Inside a menu's button the frame is the button's height, the
+        // glass inside it. Pressed, lifted and for a second after its menu
+        // closes, the system shows the label bottom-aligned in the button
+        // and clipped to the label's own frame: a label taller or shorter
+        // than the button came back shifted and cut flat on one side.
+        .padding(.vertical, verticalPadding)
         .contentShape(Capsule())
         // Held for its menu, the capsule lifts as a capsule. The default
         // preview is the view's rectangle with small corners, which cut
@@ -120,6 +131,9 @@ struct SlotRoom: Equatable, Sendable {
     var kind: Kind
     /// Something clips at the capsule's own frame and follows its size.
     var hugged = false
+    /// The height the bar holds the button whose menu the capsule opens
+    /// at: the capsule's frame takes it, the glass fits inside.
+    var source: CGFloat?
 
     static let unknown = SlotRoom(kind: .unknown)
     /// The last slot measured: where a new capsule starts. Read and
@@ -130,8 +144,12 @@ struct SlotRoom: Equatable, Sendable {
 /// How tall a shape centred on this view can be before something above it
 /// clips it. Every layer up to the window that clips to its bounds or
 /// wears a mask cuts the room down — UIKit's views and the layers SwiftUI
-/// and the bar draw without one. The bar's title slot does on an iPhone
-/// Duo (its strip clipped the capsule to ~33pt), not on other phones.
+/// and the bar draw without one. So does the button whose tap opens the
+/// capsule's menu, though nothing clips to it at rest: pressed, and until a
+/// second after its menu closes, the capsule is shown through that button's
+/// bounds. The bar gives that button 36pt (iOS 26 and 27, portrait,
+/// landscape and an iPhone Duo's strip); 44pt glass hung 4pt past it and
+/// came back cut flat top and bottom each time its menu closed.
 ///
 /// Measured again whenever any of those layers moves or resizes (watched),
 /// on every layout and update, and while one is animating once a frame
@@ -168,10 +186,16 @@ private struct BarSlotRoom: UIViewRepresentable {
         private var seen: [ObjectIdentifier: CGFloat] = [:]
         private var ownHeight: CGFloat?
         private var follows: Set<ObjectIdentifier> = []
+        /// The height the bar holds the menu's button at, learned when it
+        /// differs from ours; a new capsule starts from the last one's.
+        private var buttonHeight: CGFloat? = SlotRoom.last.source
+        private var windowSize: CGSize?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
             registerForTraitChanges([UITraitVerticalSizeClass.self, UITraitHorizontalSizeClass.self]) { (probe: Probe, _: UITraitCollection) in
+                // A new bar may hold the button taller: learn it again.
+                probe.buttonHeight = nil
                 probe.measure()
             }
         }
@@ -192,6 +216,10 @@ private struct BarSlotRoom: UIViewRepresentable {
             }
             measuring = true
             defer { measuring = false }
+            if windowSize != window.bounds.size {
+                if windowSize != nil { buttonHeight = nil }
+                windowSize = window.bounds.size
+            }
             #if DEBUG
             DevBarClip.apply(from: self)
             #endif
@@ -204,11 +232,18 @@ private struct BarSlotRoom: UIViewRepresentable {
             var chain: [CALayer] = []
             var heights: [ObjectIdentifier: CGFloat] = [:]
             var current = layer.superlayer
+            var source: CGRect?
             while let l = current, l !== top {
                 chain.append(l)
                 if !(l.animationKeys() ?? []).isEmpty { animating = true }
                 var box: CGRect?
                 if l.masksToBounds { box = l.convert(l.bounds, to: top) }
+                // The button the capsule is the label of, when its menu is
+                // what a tap opens (a SwiftUI Menu). A context menu's host
+                // lifts a capsule-shaped snapshot instead, cut by nothing.
+                if source == nil, let button = l.delegate as? UIControl, button.showsMenuAsPrimaryAction {
+                    source = l.convert(l.bounds, to: top)
+                }
                 if let mask = l.mask {
                     chain.append(mask)
                     if !(mask.animationKeys() ?? []).isEmpty { animating = true }
@@ -234,11 +269,30 @@ private struct BarSlotRoom: UIViewRepresentable {
                 }
                 current = l.superlayer
             }
+            // The menu's button: the bar sizes it to us, up to a height it
+            // doesn't tell (36pt on iPhones, iOS 26 and 27). A button
+            // shorter than us is held at that height; one just our size is
+            // still the one we learned, or nothing yet. (Taller than us is
+            // a button still on its way down to our size.)
+            var button: CGFloat?
+            if let source, me.height > 0 {
+                if source.height < me.height - 0.5 { buttonHeight = source.height }
+                button = buttonHeight
+                // The capsule's frame takes it (centred, as the bar
+                // centres us), the glass fits inside.
+                if let b = button, b < room {
+                    room = b
+                    cutters.append("menu button \(Int(b))")
+                }
+            }
             seen = heights
             ownHeight = me.height
             watch(chain + [top])
+            #if DEBUG
+            DevCapsuleReport.write(button: source, frame: me)
+            #endif
 
-            var value = SlotRoom(kind: room < 200 ? .clipped(max(0, room)) : .free, hugged: hugged)
+            var value = SlotRoom(kind: room < 200 ? .clipped(max(0, room)) : .free, hugged: hugged, source: button)
             #if DEBUG
             // ALMA_DEV_BAR_CLIP_NOFIT: the clip without the fit, as it was.
             if ProcessInfo.processInfo.environment["ALMA_DEV_BAR_CLIP_NOFIT"] != nil { value = SlotRoom(kind: .free) }
@@ -326,6 +380,22 @@ private enum TitleCapsuleHeight {
 }
 
 #if DEBUG
+/// ALMA_DEV_CAPSULE_REPORT=<path>: the probe writes, in window points, the
+/// edges of the view that owns the capsule's menu and of the capsule's own
+/// frame, for a UI test to set against the glass it finds in the pixels.
+enum DevCapsuleReport {
+    static let path = ProcessInfo.processInfo.environment["ALMA_DEV_CAPSULE_REPORT"]
+    nonisolated(unsafe) private static var last = ""
+
+    static func write(button: CGRect?, frame: CGRect) {
+        guard let path else { return }
+        let text = "button \(button.map { "\($0.minY) \($0.maxY)" } ?? "none")\nframe \(frame.minY) \(frame.maxY)\n"
+        guard text != last else { return }
+        last = text
+        try? text.write(toFile: path, atomically: true, encoding: .utf8)
+    }
+}
+
 /// ALMA_DEV_BAR_CLIP=<pt>: the bar's title slot clips to a band that tall,
 /// centred, as an iPhone Duo's title strip does (~33pt) — the simulator's
 /// bars don't. The mask goes on the nearest ancestor that holds the slot.

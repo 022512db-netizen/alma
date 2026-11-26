@@ -2,8 +2,8 @@ import UIKit
 import XCTest
 
 /// The header's title capsule beside its circle buttons (one height, one
-/// line), and the capsule held down, lifted for its menu, which must not
-/// lose its top and bottom. PNGs and the elements' frames (`frames.txt`)
+/// line), and the capsule held down, lifted for its menu and put back,
+/// which must not lose its top and bottom. PNGs and the elements' frames (`frames.txt`)
 /// go to DESIGN_SHOTS_DIR, to look over; skipped without it. The frames
 /// alone can't settle the heights: a toolbar button's accessibility frame
 /// is its label, not the glass drawn around it.
@@ -156,6 +156,97 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
         }
     }
 
+    /// Opening the capsule's menu and closing it keeps the glass's rim, top
+    /// and bottom, the whole way. From the press until about a second after
+    /// the menu closes, the system shows the capsule through the menu's
+    /// button (36pt, the bar's), bottom-aligned in it and clipped to the
+    /// capsule's frame: 44pt glass came back cut flat for that second each
+    /// time. So the capsule's frame must be the button, the glass inside it
+    /// with its rim; the probe reports both frames (window points), the
+    /// pixels show the glass — at rest, and again and again just after the
+    /// menu has closed. Runs without DESIGN_SHOTS_DIR.
+    func testHerdrHeaderMenuKeepsRim() throws { try menuKeepsRim(rail: false) }
+    func testHerdrHeaderRailMenuKeepsRim() throws { try menuKeepsRim(rail: true) }
+
+    private func menuKeepsRim(rail: Bool) throws {
+        let name = rail ? "menu-rail" : "menu"
+        let report = NSTemporaryDirectory() + "capsule-\(UUID().uuidString).txt"
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-appearance", "dark"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_HERDR_OPEN": "p1",
+                                 "ALMA_DEV_CAPSULE_REPORT": report]
+        if rail { app.launchEnvironment["ALMA_DEV_RAIL"] = "1" }
+        XCUIDevice.shared.orientation = rail ? .landscapeLeft : .portrait
+        app.launch()
+        defer { app.terminate() }
+        sleep(5)
+        let cap = capsule(app)
+        guard let edges = CapsuleReport(path: report) else { return XCTFail("\(name): the capsule's probe wrote no report") }
+        note("\(name): frame \(edges.frame) button \(edges.button.map { "\($0)" } ?? "none")")
+        guard let button = edges.button else { return XCTFail("\(name): no menu button above the capsule") }
+        XCTAssertEqual(edges.frame.top, button.top, accuracy: 0.5, "\(name): the capsule's frame isn't its menu button's")
+        XCTAssertEqual(edges.frame.bottom, button.bottom, accuracy: 0.5, "\(name): the capsule's frame isn't its menu button's")
+        assertRim(app, band: edges.frame, "\(name)-rest")
+
+        cap.tap()
+        sleep(1)
+        shot("\(name)-open")
+        // Away from the menu (it hangs under the capsule): only closes it.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92)).tap()
+        // Past the close's morph, then through the second the cut showed in.
+        Thread.sleep(forTimeInterval: 0.5)
+        let end = Date().addingTimeInterval(1.5)
+        var n = 0
+        while Date() < end {
+            assertRim(app, band: edges.frame, "\(name)-closed\(n)")
+            n += 1
+        }
+        XCTAssertGreaterThan(n, 2, "\(name): too few frames just after the menu closed")
+        sleep(1)
+        assertRim(app, band: edges.frame, "\(name)-after")
+    }
+
+    /// Between `band`'s edges (window points), the glass with its rim: the
+    /// rows at the edges still what's behind the bar, then, further in,
+    /// the glass arriving over a rim brighter than the glass inside it.
+    private func assertRim(_ app: XCUIApplication, band: (top: CGFloat, bottom: CGFloat), _ name: String) {
+        let cap = capsule(app)
+        let shot = XCUIScreen.main.screenshot()
+        if let dir {
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try? shot.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name)\(suffix).png"))
+        }
+        guard let px = Pixels(shot.image, points: app.windows.firstMatch.frame.size) else {
+            return XCTFail("\(name): no pixels")
+        }
+        let s = px.scale
+        let top = Int((band.top * s).rounded())
+        let bottom = Int((band.bottom * s).rounded()) - 1
+        let x0 = Int((cap.frame.minX + cap.frame.width * 0.25) * s)
+        let x1 = Int((cap.frame.maxX - cap.frame.width * 0.25) * s)
+        let xs = Array(stride(from: x0, to: x1, by: max(1, (x1 - x0) / 40)))
+        func row(_ y: Int) -> [Double] { xs.map { px.luma($0, y) } }
+        func diff(_ a: [Double], _ b: [Double]) -> Double {
+            zip(a, b).map { abs($0 - $1) }.reduce(0, +) / Double(max(1, a.count))
+        }
+        for (side, edge, inward) in [("top", top, 1), ("bottom", bottom, -1)] {
+            let behind = row(edge - inward * 2)
+            let profile = (0..<max(2, (bottom - top) / 2)).map { diff(row(edge + inward * $0), behind) }
+            let line = "\(name) \(side): edge y=\(edge) profile \(profile.prefix(14).map { Int($0) })"
+            note(line)
+            XCTAssertLessThan(profile[0], 6, "\(line) — the glass reaches its frame's edge (cut flat when lifted)")
+            guard let first = profile.firstIndex(where: { $0 >= 6 }) else {
+                XCTFail("\(line) — no glass inside the frame"); continue
+            }
+            XCTAssertGreaterThanOrEqual(first, 1, "\(line) — glass starts at the edge")
+            // The rim may land across two rows (the glass settling between
+            // pixels as the close's morph ends).
+            let rim = profile.dropFirst(first).prefix(2).max() ?? 0
+            let body = profile.dropFirst(first + 3).prefix(6).max() ?? 0
+            XCTAssertGreaterThan(rim, body + 1, "\(line) — no rim highlight at the glass edge (cut flat)")
+        }
+    }
+
     private func assertNoHardEdge(_ app: XCUIApplication, clip: CGFloat, _ name: String) {
         let cap = capsule(app)
         let shot = XCUIScreen.main.screenshot()
@@ -197,6 +288,27 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
             let body = profile.dropFirst(first + 2).prefix(6).max() ?? 0
             XCTAssertGreaterThan(profile[first], body + 1, "\(line) — no rim highlight at the glass edge")
         }
+    }
+}
+
+/// What the capsule's probe wrote (ALMA_DEV_CAPSULE_REPORT): the top and
+/// bottom, in window points, of the capsule's frame and of the button whose
+/// menu it opens.
+private struct CapsuleReport {
+    let frame: (top: CGFloat, bottom: CGFloat)
+    let button: (top: CGFloat, bottom: CGFloat)?
+
+    init?(path: String) {
+        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
+        var lines: [String: (top: CGFloat, bottom: CGFloat)] = [:]
+        for line in text.split(separator: "\n") {
+            let parts = line.split(separator: " ")
+            guard parts.count == 3, let a = Double(parts[1]), let b = Double(parts[2]) else { continue }
+            lines[String(parts[0])] = (CGFloat(a), CGFloat(b))
+        }
+        guard let frame = lines["frame"] else { return nil }
+        self.frame = frame
+        button = lines["button"]
     }
 }
 
