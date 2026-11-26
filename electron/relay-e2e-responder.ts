@@ -311,6 +311,13 @@ export class RelayE2EResponder {
                 if (typeof value === 'string') headers[k] = value;
             }
             headers['accept-encoding'] = 'identity';
+            // A conditional GET must reach the server as sent. Node's fetch,
+            // like a browser's, turns a request that carries If-None-Match
+            // into a no-store fetch and adds `Cache-Control: no-cache`, which
+            // makes Express answer every revalidation with the full body — so
+            // no client's ETag ever saved a byte through the tunnel. An
+            // explicit Cache-Control stops fetch from adding its own.
+            if ((headers['if-none-match'] || headers['if-modified-since']) && !headers['cache-control']) headers['cache-control'] = 'max-age=0';
             if (this.phoneProof) headers['x-alma-phone-proof'] = this.phoneProof;
 
             const owner = handoffOwner(req.path);

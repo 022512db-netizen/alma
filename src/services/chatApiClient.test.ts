@@ -123,3 +123,75 @@ describe('ChatAPIClient lifecycle', () => {
         expect(idleCallbacks).toHaveLength(1);
     });
 });
+
+describe('ChatAPIClient.getThread revalidation', () => {
+    function installFetch(handler: (url: string, init: RequestInit) => Response) {
+        const calls: { url: string; headers: Record<string, string> }[] = [];
+        vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+            calls.push({ url, headers: { ...(init.headers as Record<string, string>) } });
+            return handler(url, init);
+        });
+        return calls;
+    }
+
+    function makeClient() {
+        installBrowser(async () => ({ baseURL: 'http://127.0.0.1:1234' }));
+        const client = new ChatAPIClient();
+        (client as unknown as { baseURL: string }).baseURL = 'http://127.0.0.1:1234';
+        return client;
+    }
+
+    const body = JSON.stringify({ id: 't1', title: 'T', messages: [{ id: 'm1', role: 'user', parts: [] }] });
+
+    it('revalidates with the ETag and parses the kept body on 304, a fresh object each time', async () => {
+        const client = makeClient();
+        const calls = installFetch((_url, init) => {
+            const inm = (init.headers as Record<string, string>)['If-None-Match'];
+            if (inm === 'W/"abc"') return new Response(null, { status: 304, headers: { etag: 'W/"abc"' } });
+            return new Response(body, { status: 200, headers: { etag: 'W/"abc"', 'content-type': 'application/json' } });
+        });
+        const first = await client.getThread('t1');
+        const second = await client.getThread('t1');
+        expect(calls).toHaveLength(2);
+        expect(calls[0].headers['If-None-Match']).toBeUndefined();
+        expect(calls[1].headers['If-None-Match']).toBe('W/"abc"');
+        expect(calls[1].headers['Cache-Control']).toBe('max-age=0');
+        expect(second).toEqual(first);
+        expect(second).not.toBe(first);
+        expect(second.messages).not.toBe(first.messages);
+    });
+
+    it('takes a changed body and its new ETag', async () => {
+        const client = makeClient();
+        let version = 1;
+        const calls = installFetch(() => {
+            const text = JSON.stringify({ id: 't1', title: `v${version}`, messages: [] });
+            return new Response(text, { status: 200, headers: { etag: `W/"v${version}"` } });
+        });
+        expect((await client.getThread('t1')).title).toBe('v1');
+        version = 2;
+        expect((await client.getThread('t1')).title).toBe('v2');
+        await client.getThread('t1');
+        expect(calls.map(c => c.headers['If-None-Match'])).toEqual([undefined, 'W/"v1"', 'W/"v2"']);
+    });
+
+    it('keeps nothing without an ETag, and forgets a thread that errors', async () => {
+        const client = makeClient();
+        let mode: 'plain' | 'tagged' | 'gone' = 'plain';
+        const calls = installFetch(() => {
+            if (mode === 'gone') return new Response(JSON.stringify({ error: 'Thread not found' }), { status: 404 });
+            return new Response(body, { status: 200, headers: mode === 'tagged' ? { etag: 'W/"x"' } : {} });
+        });
+        await client.getThread('t1');
+        mode = 'tagged';
+        await client.getThread('t1');
+        expect(calls[1].headers['If-None-Match']).toBeUndefined();
+        mode = 'gone';
+        await expect(client.getThread('t1')).rejects.toThrow('Thread not found');
+        expect(calls[2].headers['If-None-Match']).toBe('W/"x"');
+        mode = 'tagged';
+        await client.getThread('t1');
+        expect(calls[3].headers['If-None-Match']).toBeUndefined();
+    });
+});
+

@@ -12,11 +12,24 @@ const { RelayE2EResponder, RESPONSE_WINDOW_BYTES } = await import('./relay-e2e-r
 
 const BODY_BYTES = 1024 * 1024;
 let server: http.Server;
+let lastEtagRequest: http.IncomingHttpHeaders = {};
 let port = 0;
 
 beforeAll(async () => {
     server = http.createServer((req, res) => {
-        if (req.url === '/big') {
+        if (req.url === '/etag') {
+            // Express's freshness rule (the `fresh` package): a matching
+            // If-None-Match is a 304 unless the request says no-cache.
+            lastEtagRequest = { ...req.headers };
+            const noCache = /(?:^|,)\s*no-cache\s*(?:,|$)/.test(String(req.headers['cache-control'] ?? ''));
+            if (req.headers['if-none-match'] === 'W/"v1"' && !noCache) {
+                res.writeHead(304, { etag: 'W/"v1"' });
+                res.end();
+            } else {
+                res.writeHead(200, { 'content-type': 'application/json', etag: 'W/"v1"' });
+                res.end('{"thread":true}');
+            }
+        } else if (req.url === '/big') {
             res.writeHead(200, { 'content-type': 'application/octet-stream' });
             res.end(Buffer.alloc(BODY_BYTES, 7));
         } else {
@@ -127,3 +140,19 @@ describe('RelayE2EResponder response window', () => {
         responder.destroy();
     });
 });
+
+describe('RelayE2EResponder conditional requests', () => {
+    it('lets a revalidation reach the server as sent, so an unchanged body comes back as 304', async () => {
+        const { phone, responder, frames, ended } = await connect(true);
+        await phone.sendFrame({ t: 'hreq', id: 'h1', method: 'GET', path: '/etag', headers: { 'if-none-match': 'W/"v1"' } });
+        await until(() => ended('h1'));
+        expect(frames.find(f => f.t === 'hres' && f.id === 'h1')?.status).toBe(304);
+        expect(String(lastEtagRequest['cache-control'] ?? '')).not.toMatch(/no-cache/);
+        // A caller's own Cache-Control is passed on untouched.
+        await phone.sendFrame({ t: 'hreq', id: 'h2', method: 'GET', path: '/etag', headers: { 'if-none-match': 'W/"v1"', 'cache-control': 'no-cache' } });
+        await until(() => ended('h2'));
+        expect(frames.find(f => f.t === 'hres' && f.id === 'h2')?.status).toBe(200);
+        responder.destroy();
+    });
+});
+

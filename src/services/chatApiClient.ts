@@ -82,6 +82,14 @@ export class ChatAPIClient {
 
     private static readonly MAX_LOW_PRIORITY_MESSAGES = 32;
 
+    // Last full body of each opened thread with its ETag, so re-entering a
+    // thread asks the server "changed since?" instead of downloading it again.
+    // A long thread is megabytes, and through the E2E tunnel of a client-only
+    // window there is no HTTP cache to do this for us. Map order is LRU order.
+    private threadBodies = new Map<string, { etag: string; text: string }>();
+    private threadBodiesSize = 0;
+    private static readonly THREAD_BODY_CACHE_CHARS = 32 * 1024 * 1024;
+
     async initialize(): Promise<void> {
         this.intentionallyDisconnected = false;
         if (this.baseURL) {
@@ -102,7 +110,7 @@ export class ChatAPIClient {
         return this.initializePromise;
     }
 
-    private async request<T>(endpoint: string, options: RequestInit = {}, timeoutMs?: number): Promise<T> {
+    private async send(endpoint: string, options: RequestInit = {}, timeoutMs?: number): Promise<Response> {
         if (!this.baseURL) {
             await this.initialize();
         }
@@ -112,7 +120,7 @@ export class ChatAPIClient {
         }
 
         const url = `${this.baseURL}${endpoint}`;
-        const response = await fetchWithTimeout(
+        return fetchWithTimeout(
             url,
             {
                 headers: {
@@ -123,13 +131,35 @@ export class ChatAPIClient {
             },
             timeoutMs
         );
+    }
 
-        if (!response.ok) {
-            const error = await response.json().catch(() => ({ error: 'Network error' }));
-            throw new Error(error.error || `HTTP ${response.status}`);
-        }
+    private static async throwForStatus(response: Response): Promise<never> {
+        const error = await response.json().catch(() => ({ error: 'Network error' }));
+        throw new Error(error.error || `HTTP ${response.status}`);
+    }
 
+    private async request<T>(endpoint: string, options: RequestInit = {}, timeoutMs?: number): Promise<T> {
+        const response = await this.send(endpoint, options, timeoutMs);
+        if (!response.ok) return ChatAPIClient.throwForStatus(response);
         return response.json();
+    }
+
+    private forgetThreadBody(id: string): void {
+        const entry = this.threadBodies.get(id);
+        if (!entry) return;
+        this.threadBodies.delete(id);
+        this.threadBodiesSize -= entry.text.length;
+    }
+
+    private rememberThreadBody(id: string, etag: string, text: string): void {
+        this.forgetThreadBody(id);
+        if (text.length > ChatAPIClient.THREAD_BODY_CACHE_CHARS) return;
+        this.threadBodies.set(id, { etag, text });
+        this.threadBodiesSize += text.length;
+        for (const [oldest] of this.threadBodies) {
+            if (this.threadBodiesSize <= ChatAPIClient.THREAD_BODY_CACHE_CHARS) break;
+            this.forgetThreadBody(oldest);
+        }
     }
 
     // Thread sync WebSocket
@@ -297,8 +327,31 @@ export class ChatAPIClient {
         return this.request(`/api/threads/${id}/loop`, { method: 'DELETE' });
     }
 
+    // Every call is a real server round trip — the ETag only spares the body.
+    // Express's ETag is a hash of the body, so a 304 proves the server would
+    // have sent exactly the cached bytes now; the result is as fresh as a full
+    // GET and safe to stamp as a server snapshot. Each call parses its own
+    // object, since callers stamp and patch what they get.
     async getThread(id: string): Promise<ChatThreadWithMessages> {
-        return this.request<ChatThreadWithMessages>(`/api/threads/${id}`);
+        const cached = this.threadBodies.get(id);
+        // A fetch that carries If-None-Match also adds `Cache-Control: no-cache`
+        // unless one is given, and Express answers no-cache with the full body.
+        const response = await this.send(`/api/threads/${id}`, cached ? { headers: { 'If-None-Match': cached.etag, 'Cache-Control': 'max-age=0' } } : {});
+        if (response.status === 304 && cached) {
+            this.threadBodies.delete(id);
+            this.threadBodies.set(id, cached);
+            return JSON.parse(cached.text);
+        }
+        if (!response.ok) {
+            this.forgetThreadBody(id);
+            return ChatAPIClient.throwForStatus(response);
+        }
+        const text = await response.text();
+        const thread = JSON.parse(text) as ChatThreadWithMessages;
+        const etag = response.headers.get('etag');
+        if (etag) this.rememberThreadBody(id, etag, text);
+        else this.forgetThreadBody(id);
+        return thread;
     }
 
     async createThread(title: string, model?: string, enableArtifacts?: boolean, workspaceId?: string, reasoningEffort?: string): Promise<ChatThread> {

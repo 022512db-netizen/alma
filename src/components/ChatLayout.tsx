@@ -35,6 +35,7 @@ import { ArtifactSidebar } from '@/components/artifacts/ArtifactSidebar';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
 import { ThreadResourcesButton } from '@/components/ThreadResources/ThreadResourcesButton';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
+import { createJoinableThreadFetch } from '@/lib/threadFetchJoin';
 
 /** Minimum spacing between streaming-delta commits into React state (~25 Hz). See deltaFlushTimerRef. */
 const DELTA_FLUSH_MIN_INTERVAL_MS = 40;
@@ -62,9 +63,7 @@ const nextThreadSnapshotStamp = (): number => {
     return threadSnapshotClock;
 };
 
-const fetchThread = async (id: string): Promise<FetchStampedThread | null> => {
-    if (!id) return null;
-    const requestedAt = nextThreadSnapshotStamp();
+const fetchThreadNow = async (id: string, requestedAt: number): Promise<FetchStampedThread | null> => {
     let thread: FetchStampedThread | null;
     try {
         // Deliberately NOT chatThreadManager.getThread: the manager swallows
@@ -85,6 +84,12 @@ const fetchThread = async (id: string): Promise<FetchStampedThread | null> => {
     }
     return thread ?? null;
 };
+
+// `fetchThread(id, fence)` may join a fetch already in flight that was
+// requested after `fence`; see createJoinableThreadFetch.
+const fetchThread = createJoinableThreadFetch<FetchStampedThread | null>(nextThreadSnapshotStamp, (id, requestedAt) =>
+    id ? fetchThreadNow(id, requestedAt) : Promise.resolve(null)
+);
 
 const findLastMessageIndex = (messages: ChatMessage[], predicate: (message: ChatMessage) => boolean): number => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -570,7 +575,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         let cancelled = false;
         (async () => {
             try {
-                const freshThread = await fetchThread(threadId);
+                const freshThread = await fetchThread(threadId, threadEntryFenceRef.current!.stamp);
                 if (!cancelled && freshThread && threadIdRef.current === threadId) {
                     mutateThreadCache(`thread-${threadId}`, freshThread, { revalidate: false });
                 }
