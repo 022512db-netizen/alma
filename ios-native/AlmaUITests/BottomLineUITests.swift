@@ -233,6 +233,7 @@ final class BottomLineUITests: XCTestCase {
                 toEnd = app.buttons.matching(NSPredicate(format: "label IN {'Scroll to bottom', '滚动到底部'}")).firstMatch.exists
             }
             if i == 0 { shot("8-scrolled") }
+            XCTAssertTrue(toEnd, "the transcript never left its end: nothing scrolled was tested")
             let y = bottom - CGFloat(d)
             point(app, x: field.frame.midX, y: y).tap()
             let up = app.keyboards.firstMatch.waitForExistence(timeout: 6)
@@ -241,5 +242,73 @@ final class BottomLineUITests: XCTestCase {
             XCTAssertTrue(up, "scrolled: the composer at \(y) took no tap")
             app.terminate()
         }
+    }
+
+    /// A herdr chat's composer, sunk to BottomLine beside the agents list
+    /// the same way (AgentPaneView): the first tap after launch at points
+    /// along its lower part, the transcript at its end and scrolled back
+    /// from it, and + at its lowest point.
+    func testHerdrFirstTap() throws {
+        try XCTSkipIf(dir == nil, "no DESIGN_SHOTS_DIR")
+        reportName = "report-herdr"
+        let cases: [(d: CGFloat, scrolled: Bool)] = [(1, false), (1, false), (3, false), (5, false), (12, false), (1, true), (1, true), (3, true)]
+        var taps: [String: Any] = [:]
+        for (i, c) in cases.enumerated() {
+            if env["ALIGN_LANDSCAPE"] == "1" { XCUIDevice.shared.orientation = .landscapeLeft }
+            let app = XCUIApplication()
+            app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+            app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1",
+                                     "ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_HERDR_LONG": "1"]
+            app.launch()
+            let field = app.textViews.firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 30), "no herdr composer")
+            sleep(3)
+            note("textView", rect(field.frame))
+            let w = app.windows.firstMatch.frame
+            let attach = app.buttons.matching(NSPredicate(format: "label IN {'Attach', '附件'}")).firstMatch
+            // The controls are the glass: the field's capsule and + end on
+            // one line, the composer's lowest. (The text view inside the
+            // capsule ends 11pt above it.)
+            let bottom = attach.frame.maxY
+            note("window", rect(w))
+            note("composerBarBottom", bottom)
+            if attach.exists { note("attach", rect(attach.frame)) }
+            var toEnd = false
+            if c.scrolled {
+                for _ in 0..<4 where !toEnd {
+                    point(app, x: field.frame.midX, y: w.minY + 100).press(forDuration: 0.1, thenDragTo: point(app, x: field.frame.midX, y: field.frame.minY - 30), withVelocity: .slow, thenHoldForDuration: 0.3)
+                    sleep(2)
+                    toEnd = app.descendants(matching: .any).matching(NSPredicate(format: "label IN {'Scroll to bottom', '滚动到底部'}")).firstMatch.exists
+                }
+                XCTAssertTrue(toEnd, "herdr: the transcript never left its end")
+            }
+            if i == 0 { shot("h1-rest") }
+            if c.scrolled && !(taps.keys.contains { $0.contains("scrolled") }) { shot("h2-scrolled") }
+            let y = bottom - c.d
+            point(app, x: field.frame.midX, y: y).tap()
+            let up = app.keyboards.firstMatch.waitForExistence(timeout: 6)
+            taps["\(i) y=\(y)\(c.scrolled ? " scrolled" : "")"] = ["keyboard": up, "toEndShown": toEnd]
+            note("taps", taps)
+            XCTAssertTrue(up, "herdr: the composer at \(y)\(c.scrolled ? " (scrolled)" : "") took no tap")
+            if i == 0, up { sleep(1); shot("h3-keyboard") }
+            app.terminate()
+        }
+        // + at its lowest point: the menu opens.
+        if env["ALIGN_LANDSCAPE"] == "1" { XCUIDevice.shared.orientation = .landscapeLeft }
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1",
+                                 "ALMA_DEV_HERDR_OPEN": "p4", "ALMA_DEV_HERDR_LONG": "1"]
+        app.launch()
+        let attach = app.buttons.matching(NSPredicate(format: "label IN {'Attach', '附件'}")).firstMatch
+        XCTAssertTrue(attach.waitForExistence(timeout: 30), "no +")
+        sleep(3)
+        point(app, x: attach.frame.midX, y: attach.frame.maxY - 1).tap()
+        let item = app.buttons.matching(NSPredicate(format: "label IN {'Photos & Videos', '照片和视频'}")).firstMatch
+        let opened = item.waitForExistence(timeout: 4)
+        note("tapAttachBottomEdge", ["y": attach.frame.maxY - 1, "opened": opened])
+        XCTAssertTrue(opened, "herdr: + at its lowest point opened nothing")
+        shot("h4-attach")
+        app.terminate()
     }
 }

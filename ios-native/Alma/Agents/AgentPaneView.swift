@@ -2283,6 +2283,15 @@ private struct AgentComposer: View {
                         .padding(.vertical, 11)
                         // One line is as tall as the round buttons beside it.
                         .frame(minHeight: ComposerRowLayout.control)
+                        // The padding around the text takes a tap too, as the
+                        // chat's composer does: only the text view did, and
+                        // the capsule's lowest 11pt, on BottomLine beside a
+                        // sidebar, put no cursor anywhere.
+                        .background {
+                            Color.clear
+                                .contentShape(Rectangle())
+                                .onTapGesture { draftFocus += 1 }
+                        }
                         // A quick swipe up or down brings back what was sent (ComposerHistory).
                         .background(HistorySwipe(enabled: attachments.isEmpty, onSwipe: recallHistory))
                         // Half the row's height: one line is a capsule, the buttons' shape drawn long.
