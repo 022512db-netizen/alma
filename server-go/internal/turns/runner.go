@@ -80,6 +80,9 @@ type Runner struct {
 	// the settle-time search reindex of row id; inGo=false hands it to
 	// Node (msgindex.ErrNode). Unset, Node reindexes.
 	RowReindex func(ctx context.Context, db *sql.DB, id string) (inGo bool, err error)
+	// TurnRows (G7 (d) step 2, rowlocal.go), when set, writes the assistant
+	// row's first and stopped ops in Go. Unset, Node's ops write them.
+	TurnRows TurnRowStore
 	// DataDir and PublicPort place the gallery cache (<DataDir>/gallery_cache)
 	// and its URLs (http://localhost:<PublicPort>/api/gallery/cache/…) for a
 	// row with images (rowimages.go); unset, Node writes such rows.
@@ -576,6 +579,9 @@ func (r *Runner) Run(raw json.RawMessage) {
 		toolStartTS: map[string]float64{}, toolStart: map[string]time.Time{}, toolDur: map[string]float64{},
 		reasonStart: map[int]float64{}, reasonDur: map[int]float64{}, preTailSystemPrompt: preTailSystemPrompt,
 		firstRow: make(chan struct{})}
+	if len(p.InsertOptions) > 0 && string(p.InsertOptions) != "null" {
+		t.insertOpts = append([]byte(nil), p.InsertOptions...) // rowlocal.go's shadow
+	}
 	r.mu.Lock()
 	if r.turns == nil {
 		r.turns = map[string]*turn{}
@@ -832,6 +838,10 @@ type turn struct {
 	// streamRowLogged: the first streaming row Go wrote is logged (streamrow.go).
 	streamRowLogged bool
 	imageRowLogged  bool
+	// G7 (d) step 2 (rowlocal.go): the next bubble's insert options as Go
+	// knows them (nil: unknown), and the first Go-written row's log.
+	insertOpts     []byte
+	firstRowLogged bool
 	// go-bridge(turn-touch) (touch.go): the last /turn/row touch, a
 	// turn_injected since it, and the first skipped touch logged.
 	lastTouch       time.Time
@@ -1058,6 +1068,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		if err := t.presend(); err != nil {
 			return nil, &nodebridge.TurnError{Message: err.Error(), Name: "Error"}
 		}
+		t.recomputeInsertOptions() // as Node's computeInsertOptions after it
 	}
 	if len(p.HistoryInGo) > 0 {
 		// go-bridge(turnhistory), request build R4: prepare's history conversion.
@@ -1590,6 +1601,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 					current = append(next, steers...)
 				}
 				t.storageID, t.uiMessageID = f.storageID, f.uiMessageID
+				t.setInsertOptions(f.insert)
 				tr, seed, latest = nil, nil, nil
 				prevReasoning = false
 				t.mu.Lock()
@@ -1636,6 +1648,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				}
 				if sr.MessageStorageID != "" {
 					t.storageID, t.uiMessageID = sr.MessageStorageID, sr.UIMessageID
+					t.setInsertOptions(nil) // Node's take placed the bubble
 				}
 				tr, seed, latest = nil, nil, nil
 				prevReasoning = false
@@ -1668,6 +1681,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 					return nil, &nodebridge.TurnError{Message: "Generation stopped", Name: "AbortError"}
 				default:
 					t.storageID, t.uiMessageID = cr.MessageStorageID, cr.UIMessageID
+					t.setInsertOptions(nil) // Node's continuation placed the bubble
 					tr, seed, latest = nil, nil, nil
 					prevReasoning = false
 					t.mu.Lock()
@@ -1983,6 +1997,16 @@ func (t *turn) steeringPending() bool {
 func (t *turn) row(op string, body json.RawMessage, reasoningEnded bool) (*nodebridge.TurnRowResponse, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
 	defer cancel()
+	switch op {
+	case nodebridge.RowFirst:
+		if resp, ok := t.firstRowGo(body, reasoningEnded); ok {
+			return resp, nil
+		}
+	case nodebridge.RowStopped:
+		if t.stoppedRowGo(body) {
+			return &nodebridge.TurnRowResponse{}, nil
+		}
+	}
 	resp, err := t.turnRow(ctx, nodebridge.TurnRowRequest{TurnID: t.p.TurnID, Op: op, Message: body, ReasoningEnded: reasoningEnded})
 	if err != nil {
 		return nil, err

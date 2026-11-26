@@ -18947,6 +18947,42 @@ the goldens are byte-identical in go, go-proxy and claim).
       (finalizeWindow, turnStartedAtMs), TestCtTurnPromptBody red twice;
       providerOptions {"x":1} -> mismatch providerOptions, lazy and body
       red.
+    - (d) step 2, part 1 (2026-11-26, local Bridge: the assistant row):
+      a Go turn's row ops `first` and `stopped` are written in Go, with
+      their enriched message_added / message_updated broadcast on the
+      turn's socket (turns.Broadcaster), as goTurnWriteRow did.
+      - first (turns/rowlocal.go firstRowGo): a `touch` asking `insert`
+        gates on Node's abort flag, takes the injected parts and answers
+        bt.insertOptions (go-turn-bridge.ts: the prepare's, applyPresend's
+        recompute, a steering fold's, an ACP continuation's). Then
+        threadshttp.InsertTurnAssistant: msgtree.Insert with those
+        options (one transaction, rule 9), indexInsertedMessage (gallery
+        sync, FTS via Reindex; an assistant row has no time clues), the
+        reasoningDuration metadata when reasoning just ended
+        (totalAnnotatedReasoningSeconds), and the row for message_added.
+        Answers the stored parts.
+      - stopped (stoppedRowGo): markPartsStopped('Generation stopped'),
+        the row's update (no FTS: skipFtsIndex) and gallery sync,
+        updateMessageMetadata {stopped: true}, message_updated
+        (threadshttp.StopTurnAssistant; afterturn.go's metadata write is
+        now writeMessageMetadata, shared).
+      - Shadow: Go tracks the next bubble's insert options itself (the
+        prepare's, a Go fold's appendInsertOptions, the active path's end
+        after a pre-send compaction; unknown after Node's take or an ACP
+        continuation) and logs "[turn-row] turn <id>: insert options
+        mismatch: Go …, Node …" — the options an idle turn will use alone.
+      - Node's op still runs for a row with images, an oversized tool
+        output or a -0 (streamRowPlan), a row id that is not the turn's
+        bubble, an older Node (no insertOptions in the touch answer),
+        options Go does not reproduce (metadata, parentToolCallId), an
+        existing row, a missing one at stop, and any failure; after a Go
+        commit its update path redoes the row idempotently.
+      Kill switch: ALMA_NODE_GEN_LOCAL_ROW=1 (also ALMA_NODE_GEN_OWNER /
+      ALMA_NODE_GEN_REGISTRY). Tests: TestLocalRowKillSwitch,
+      TestMarkPartsStopped, TestTotalAnnotatedReasoningSeconds,
+      TestAppendInsertOptions, TestTurnInsertRequest,
+      TestInsertAndStopTurnAssistant; vitest row() touch `insert`.
+      Numbers: RESULTS2
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after

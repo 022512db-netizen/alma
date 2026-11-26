@@ -2897,7 +2897,10 @@ export class GoTurnBridge {
             // go-bridge(turn-row): Go writes this streaming row itself (server-go/internal/turns/streamrow.go).
             this.touch(bt);
             const injected = this.host.injectedParts?.(bt.attempt);
-            return { status: 200, body: { ...(injected && injected.length > 0 ? { injectedParts: toWire(injected) } : {}), aborted: false } };
+            // G7 (d) step 2: Go writes the first row itself (server-go/internal/turns/rowlocal.go)
+            // with the insert options the first op would use.
+            const insert = body.insert === true ? { insertOptions: toWire(bt.insertOptions ?? {}) } : {};
+            return { status: 200, body: { ...(injected && injected.length > 0 ? { injectedParts: toWire(injected) } : {}), ...insert, aborted: false } };
         }
         if ((op === 'first' || op === 'stream' || op === 'stopped') && !isRecord(body.message)) {
             return { status: 400, body: { error: `op ${op} needs a message` } };

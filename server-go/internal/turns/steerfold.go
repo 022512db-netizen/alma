@@ -60,6 +60,7 @@ type SteerFoldPusher interface {
 type steerFold struct {
 	steers                 []ai.ModelMessage
 	storageID, uiMessageID string
+	insert                 []byte // the new bubble's insert options
 }
 
 // foldSteersInGo runs the fold, or answers why Node's take must run it.
@@ -106,15 +107,7 @@ func (t *turn) foldSteersInGo() (*steerFold, string) {
 	uiID := dbrow.NewID()
 	storageID := threadID + "--" + uiID
 
-	ins := jsonx.NewObject()
-	if len(path) > 0 {
-		ins.Set("parentId", path[len(path)-1])
-	} else {
-		ins.Set("parentId", nil)
-	}
-	ins.Set("slotId", nil)
-	ins.Set("depth", float64(len(path)))
-	ins.Set("appendToActivePath", true)
+	ins := appendInsertOptions(path)
 	idList := make([]any, len(ids))
 	for i, id := range ids {
 		idList[i] = id
@@ -134,7 +127,7 @@ func (t *turn) foldSteersInGo() (*steerFold, string) {
 		return nil, "push: " + err.Error()
 	}
 	log.Printf("[turns] turn %s: steering fold of %d message(s) run in Go", t.p.TurnID, len(ids))
-	return &steerFold{steers: steers, storageID: storageID, uiMessageID: uiID}, ""
+	return &steerFold{steers: steers, storageID: storageID, uiMessageID: uiID, insert: jsonx.Marshal(ins)}, ""
 }
 
 // steerHasFilePart: steeringModelMessages' hasFileParts (a part of type

@@ -46,9 +46,29 @@ func (s *Service) updateMessageMetadata(ctx context.Context, id string, build fu
 	if err != nil || s.ThreadSync == nil {
 		return false, errDefer
 	}
+	out, user, missing, err := writeMessageMetadata(ctx, db, id, build, broadcast)
+	if err != nil {
+		return false, err
+	}
+	if missing {
+		return false, nil
+	}
+	if user {
+		s.timeClues(ctx, id, "after-turn") // G23: g23rt.go
+	}
+	if broadcast {
+		s.broadcast(ctx, "message_updated", out)
+	}
+	return true, nil
+}
+
+// writeMessageMetadata is updateMessageMetadata's transaction: out is the
+// row re-read for enrichMessageForBroadcast, user whether it is a user
+// participation, missing a row that is not there (nothing written).
+// forBroadcast defers a row extractAndPersistImages could rewrite. build's
+// error is returned as is; any other failure is errDefer.
+func writeMessageMetadata(ctx context.Context, db *sql.DB, id string, build func(current any) (*jsonx.Object, error), forBroadcast bool) (out *jsonx.Object, user, missing bool, err error) {
 	var buildErr error
-	var out *jsonx.Object
-	missing, user := false, false
 	err = writeTx(ctx, db, func(tx *sql.Tx) error {
 		if bad, err := surrogateCols(tx, []string{id}); err != nil || bad {
 			return errDefer
@@ -62,7 +82,7 @@ func (s *Service) updateMessageMetadata(ctx context.Context, id string, build fu
 			return nil
 		}
 		// extractAndPersistImages runs for the broadcast only.
-		if img, err := imageLike(row.Val("message")); broadcast && (err != nil || img) {
+		if img, err := imageLike(row.Val("message")); forBroadcast && (err != nil || img) {
 			return errDefer
 		}
 		meta, ok := spreadBase(row.Val("metadata"))
@@ -95,19 +115,10 @@ func (s *Service) updateMessageMetadata(ctx context.Context, id string, build fu
 		return err
 	})
 	if buildErr != nil {
-		return false, buildErr
+		return nil, false, false, buildErr
 	}
 	if err != nil {
-		return false, errDefer
+		return nil, false, false, errDefer
 	}
-	if missing {
-		return false, nil
-	}
-	if user {
-		s.timeClues(ctx, id, "after-turn") // G23: g23rt.go
-	}
-	if broadcast {
-		s.broadcast(ctx, "message_updated", out)
-	}
-	return true, nil
+	return out, user, missing, nil
 }

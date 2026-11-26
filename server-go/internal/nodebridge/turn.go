@@ -1009,6 +1009,9 @@ type TurnRowRequest struct {
 	Presend        json.RawMessage `json:"presend,omitempty"`
 	Message        json.RawMessage `json:"message,omitempty"` // UIMessage
 	ReasoningEnded bool            `json:"reasoningEnded,omitempty"`
+	// Insert (G7 (d) step 2), on a touch: answer the insert options the
+	// first op would use (TurnRowResponse.InsertOptions).
+	Insert bool `json:"insert,omitempty"`
 }
 
 // TurnRowResponse: Parts (first) is the stored row's parts; Message (read)
@@ -1018,6 +1021,9 @@ type TurnRowResponse struct {
 	Message       json.RawMessage `json:"message,omitempty"`
 	InjectedParts json.RawMessage `json:"injectedParts,omitempty"`
 	Aborted       bool            `json:"aborted,omitempty"`
+	// InsertOptions answers a touch with Insert: bt.insertOptions ({} for
+	// none).
+	InsertOptions json.RawMessage `json:"insertOptions,omitempty"`
 }
 
 // TurnSteeringRequest peeks at (Take false) or takes the thread's steering

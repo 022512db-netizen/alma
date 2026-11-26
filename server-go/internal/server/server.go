@@ -860,6 +860,9 @@ func New(cfg Config) *Server {
 			return out
 		}
 		s.Threads.SteerSave = ths.SaveSteerUser // G4b: a steer's row
+		if tr, ok := s.Threads.Turns.(*turns.Runner); ok && tr != nil {
+			tr.TurnRows = ths // G7 (d) step 2: the assistant row's first/stopped ops
+		}
 	}
 	if s.Threads != nil {
 		if tr, ok := s.Threads.Turns.(*turns.Runner); ok && tr != nil {

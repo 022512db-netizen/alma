@@ -914,9 +914,18 @@ describe('GoTurnBridge B3 (Go-driven turns)', () => {
         expect((await h.bridge.row({ turnId: prep.turnId, op: 'stream' })).status).toBe(400);
         expect((await h.bridge.row({ turnId: prep.turnId, op: 'bogus' })).status).toBe(400);
         expect((await h.bridge.row({ turnId: 'nope', op: 'read' })).status).toBe(404);
+        // G7 (d) step 2: a touch asking for `insert` answers the first op's insert options.
+        expect((await h.bridge.row({ turnId: prep.turnId, op: 'touch', insert: true })).body).toEqual({
+            injectedParts: [{ type: 'file', url: 'data:x' }],
+            insertOptions: { parentId: 'u1' },
+            aborted: false,
+        });
+        expect((await h.bridge.row({ turnId: prep.turnId, op: 'touch' })).body).not.toHaveProperty('insertOptions');
+        expect(rows).toHaveLength(2);
 
         // A stopped turn may only settle and read its row.
         h.host.stopGeneration('t1');
+        expect((await h.bridge.row({ turnId: prep.turnId, op: 'touch', insert: true })).body).toEqual({ aborted: true });
         expect((await h.bridge.row({ turnId: prep.turnId, op: 'stream', message: msg })).body).toEqual({ aborted: true });
         expect((await h.bridge.row({ turnId: prep.turnId, op: 'stopped', message: msg })).body).toMatchObject({ ok: true, aborted: true });
     });
