@@ -211,9 +211,7 @@ func (s *Service) injectTestMessage(w http.ResponseWriter, r *http.Request, body
 		log.Printf("[threads-b97] inject thread %s: Go deferred the write (%v)", threadID, err)
 		return httpx.ErrDefer // nothing written (an unknown thread: Node's 500)
 	}
-	if _, err := s.threadsRT(r.Context(), "inject-added", "threadId", threadID, "messageId", id); err != nil {
-		log.Printf("[threads-b97] inject thread %s: Node's index and broadcast of %s did not answer: %v", threadID, id, err)
-	}
+	s.injectAdded(r.Context(), db, threadID, id, userPart)
 	o := jsonx.NewObject()
 	o.Set("success", true)
 	o.Set("messageId", id)

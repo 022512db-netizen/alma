@@ -754,6 +754,10 @@ func New(cfg Config) *Server {
 		ths.BeginWrite = s.Threads.BeginWrite // B30: the notice row
 		ths.GoOwned = gen.GoOwned             // B26: GET while a Go turn generates
 		ths.NodeIdle = func() bool { return s.Bridge.Idle != nil && s.Bridge.Idle() }
+		if s.SmallWS.Owned() { // G23: inject-test-message's message_added while Node is idle
+			ths.MemoryEvent = s.SmallWS.MemoryEvent
+			ths.AwaitHandovers = s.awaitHandovers // a woken Node's message_added reaches /ws/memory's clients
+		}
 		// G22: a delete cleaned up in Go kills the thread's Go terminals
 		// (s.Terminal is set further down, or stays nil while Node owns
 		// terminals).

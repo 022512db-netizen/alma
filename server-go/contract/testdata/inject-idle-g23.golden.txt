@@ -1,0 +1,13 @@
+inject 1: {"success":true,"messageId":"<row1>"}
+  /ws/memory {"type":"message_added","data":{"id":"<row1>","threadId":"<tid>","parentId":null,"slotId":"<row1>","depth":0,"parentToolCallId":null,"message":{"id":"<ui1>","role":"assistant","content":"","parts":[{"text":"ct-g23 inject ✓ 😀 «q» <b>&amp;</b> see [the chat](alma://thread/<tid>)","type":"text"}],"createdAt":"<ts>"},"timestamp":"<ts>","metadata":{},"createdAt":"<ts>","updatedAt":"<ts>"},"timestamp":"<ts>"}
+  fts 1 ct-g23 inject ✓ 😀 «q» <b>&amp;</b> see [the chat](alma://thread/<tid>)
+  links 0  gallery 0
+inject 2: {"success":true,"messageId":"<row2>"}
+  /ws/memory {"type":"message_added","data":{"id":"<row2>","threadId":"<tid>","parentId":null,"slotId":"<row2>","depth":0,"parentToolCallId":null,"message":{"id":"<ui2>","role":"user","content":"","parts":[{"text":"ct-g23 <tag> let's meet on 2031-07-03","type":"text"}],"createdAt":"<ts>"},"timestamp":"<ts>","metadata":{},"createdAt":"<ts>","updatedAt":"<ts>"},"timestamp":"<ts>"}
+  fts 1 ct-g23 <tag> let's meet on 2031-07-03
+  links 0  gallery 0
+  time clues 1 model
+inject 3: {"success":true,"messageId":"<row3>"}
+  /ws/memory {"type":"message_added","data":{"id":"<row3>","threadId":"<tid>","parentId":null,"slotId":"<row3>","depth":0,"parentToolCallId":null,"message":{"id":"<ui3>","role":"assistant","content":"","parts":[{"text":"ct-g23 an image","type":"text"},{"mediaType":"image/png","type":"file","url":"https://example.invalid/ct-g23.png"}],"createdAt":"<ts>"},"timestamp":"<ts>","metadata":{},"createdAt":"<ts>","updatedAt":"<ts>"},"timestamp":"<ts>"}
+  fts 1 ct-g23 an image
+  links 0  gallery 1
