@@ -608,6 +608,7 @@ import { todayMessageOf } from './personal/today';
 import { latestUserText, pickReplyTarget, repeatedReply } from './personal/replyTarget';
 import { finalReplyText } from './personal/policy';
 import { mobileRelayLogFile, relayLog, setMobileRelayLogDir } from './mobile-relay-log';
+import { LINK_DROPS_PATH, linkDropLines } from './link-drops';
 import { createIdempotencyMiddleware } from './idempotent-requests';
 import { GoMobileRelayLink } from './go-mobile-relay';
 import { GoTeamLink } from './go-team';
@@ -6060,6 +6061,12 @@ export class APIServer {
             } catch (error) {
                 res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
             }
+        });
+        // The phone's links that went away, into mobile-relay.log (link-drops.ts).
+        this.app.post(LINK_DROPS_PATH, (req, res) => {
+            const lines = linkDropLines(req.body);
+            for (const line of lines) relayLog('warn', line);
+            res.json({ ok: true, logged: lines.length });
         });
         // Take the pairing back after another desktop replaced this one
         // (state 'replaced'), or retry an 'error' right now.

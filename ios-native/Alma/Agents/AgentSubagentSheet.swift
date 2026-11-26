@@ -73,6 +73,8 @@ final class AgentSubagentModel {
             finished = json?["agent"]?["finished"]?.bool ?? false
             phase = .ready
         } catch {
+            // Cancelled, or the link dropped: the next poll tries again.
+            if error.isLinkDrop { return }
             if items.isEmpty { phase = .failed(error.localizedDescription) }
         }
     }

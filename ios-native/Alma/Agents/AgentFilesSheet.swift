@@ -56,6 +56,7 @@ final class AgentFilesModel: FileSource, Identifiable {
             files = FileNode.sorted(list.compactMap(FileNode.init))
             filesError = nil
         } catch {
+            if error.isCancellation { return }
             if files.isEmpty { filesError = error.localizedDescription }
         }
         filesLoaded = true

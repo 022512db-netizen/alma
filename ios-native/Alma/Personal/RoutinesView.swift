@@ -21,6 +21,7 @@ final class RoutinesModel {
             }
             error = nil
         } catch {
+            if error.isCancellation { return }
             if !loaded { self.error = error.localizedDescription }
         }
         loaded = true

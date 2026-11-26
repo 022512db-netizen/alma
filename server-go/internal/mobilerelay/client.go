@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -204,6 +205,8 @@ type Client struct {
 	httpAborts   map[string]*inflight
 	localSockets map[string]*localSocket
 	responders   map[string]*Responder
+	// When each phone's E2E tunnel opened, for its lifetime in the log.
+	tunnelOpened map[string]time.Time
 	bodies       map[string]*streamedBody
 	traffic      *trafficMeter
 }
@@ -218,7 +221,7 @@ func newClient(cfg ClientConfig, t timing) *Client {
 		cfg: cfg, t: t, state: "stopped", stopped: true, reconnectDelay: t.reconnectMin, proto: 1,
 		streamWindow: math.Inf(1), unacked: map[string]float64{}, creditWake: map[string]chan struct{}{},
 		httpAborts: map[string]*inflight{}, localSockets: map[string]*localSocket{},
-		responders: map[string]*Responder{}, bodies: map[string]*streamedBody{},
+		responders: map[string]*Responder{}, bodies: map[string]*streamedBody{}, tunnelOpened: map[string]time.Time{},
 	}
 	c.traffic = newTrafficMeter(c.log)
 	return c
@@ -626,10 +629,14 @@ func (c *Client) teardownLocked() {
 		s.close()
 	}
 	clear(c.localSockets)
+	if n := len(c.responders); n > 0 {
+		c.log("warn", fmt.Sprintf("relay: %d phone tunnel(s) end with this relay link (%s)", n, c.tunnelAgesLocked()))
+	}
 	for _, r := range c.responders {
 		go r.Destroy()
 	}
 	clear(c.responders)
+	clear(c.tunnelOpened)
 	for _, b := range c.bodies {
 		b.fail("Relay connection lost")
 	}
@@ -948,6 +955,12 @@ func (c *Client) handleFrame(frame *jsonx.Object) {
 		c.forgetStreamLocked(id)
 		if r := c.responders[id]; r != nil {
 			delete(c.responders, id)
+			// The phone's side of a drop is in its own report (link-drops);
+			// this is when the relay told the Mac, and how long it had lived.
+			code, _ := frame.Val("code").(float64)
+			reason, _ := frame.Val("reason").(string)
+			c.log("log", fmt.Sprintf("relay: phone tunnel %s closed after %s (code %.0f%s); %d open", shortID(id), c.tunnelAgeLocked(id), code, prefixed(" ", reason), len(c.responders)))
+			delete(c.tunnelOpened, id)
 			c.mu.Unlock()
 			r.Destroy()
 			return
@@ -1005,6 +1018,8 @@ func (c *Client) openE2EResponderLocked(id string) {
 		Traffic: c.traffic,
 	})
 	c.responders[id] = r
+	c.tunnelOpened[id] = time.Now()
+	c.log("log", fmt.Sprintf("relay: phone tunnel %s opened; %d open", shortID(id), len(c.responders)))
 	// The tunnel is ready at once: the relay then flushes the phone's
 	// queued handshake.
 	c.sendLocked(frameOf("t", "wopened", "id", id))
@@ -1177,4 +1192,37 @@ func (c *Client) openSocketLocked(id, path string) {
 			c.waitForCredit(s.ctx, id)
 		}
 	}()
+}
+
+// tunnelAgeLocked is how long phone tunnel id has been open ("312s").
+func (c *Client) tunnelAgeLocked(id string) string {
+	at, ok := c.tunnelOpened[id]
+	if !ok {
+		return "?"
+	}
+	return fmt.Sprintf("%.0fs", time.Since(at).Seconds())
+}
+
+// tunnelAgesLocked lists the open phone tunnels' ages ("a1b2 312s, c3d4 5s").
+func (c *Client) tunnelAgesLocked() string {
+	parts := make([]string, 0, len(c.responders))
+	for id := range c.responders {
+		parts = append(parts, shortID(id)+" "+c.tunnelAgeLocked(id))
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, ", ")
+}
+
+func shortID(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
+}
+
+func prefixed(p, s string) string {
+	if s == "" {
+		return ""
+	}
+	return p + s
 }

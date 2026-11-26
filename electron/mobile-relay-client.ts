@@ -230,6 +230,8 @@ export class MobileRelayClient {
     /** Protocol 3: who waits for credit on a stream. */
     private creditWaiters = new Map<string, Array<() => void>>();
     private e2eResponders = new Map<string, RelayE2EResponder>();
+    /** When each phone's E2E tunnel opened, for its lifetime in the log. */
+    private tunnelOpenedAt = new Map<string, number>();
     private streamedBodies = new Map<string, StreamedBody>();
     /** Protocol of the current relay socket; 1 until `registered` says otherwise. */
     private proto = 1;
@@ -520,6 +522,15 @@ export class MobileRelayClient {
         this.reconnectDelay = Math.min(this.reconnectDelay * 2, RECONNECT_MAX_MS);
     }
 
+    private tunnelAge(id: string): string {
+        const at = this.tunnelOpenedAt.get(id);
+        return at === undefined ? '?' : `${Math.round((Date.now() - at) / 1000)}s`;
+    }
+
+    private tunnelAges(): string {
+        return [...this.e2eResponders.keys()].map(id => `${id.slice(0, 8)} ${this.tunnelAge(id)}`).sort().join(', ');
+    }
+
     private teardownTunnels(): void {
         for (const controller of this.httpAborts.values()) controller.abort();
         this.httpAborts.clear();
@@ -536,8 +547,12 @@ export class MobileRelayClient {
         for (const waiters of this.creditWaiters.values()) for (const wake of waiters) wake();
         this.creditWaiters.clear();
         for (const socket of [...this.heldSockets.keys()]) this.releaseSocket(socket, 'window');
+        if (this.e2eResponders.size > 0) {
+            relayLog('warn', `relay: ${this.e2eResponders.size} phone tunnel(s) end with this relay link (${this.tunnelAges()})`);
+        }
         for (const responder of this.e2eResponders.values()) responder.destroy();
         this.e2eResponders.clear();
+        this.tunnelOpenedAt.clear();
         for (const body of this.streamedBodies.values()) this.failStreamedBody(body, 'Relay connection lost');
         this.streamedBodies.clear();
     }
@@ -843,6 +858,11 @@ export class MobileRelayClient {
                 const responder = this.e2eResponders.get(id);
                 if (responder) {
                     this.e2eResponders.delete(id);
+                    // The phone's side of a drop is in its own report
+                    // (link-drops.ts); this is when the relay told the Mac.
+                    const reason = typeof frame.reason === 'string' && frame.reason ? ` ${frame.reason}` : '';
+                    relayLog('log', `relay: phone tunnel ${id.slice(0, 8)} closed after ${this.tunnelAge(id)} (code ${Number(frame.code) || 0}${reason}); ${this.e2eResponders.size} open`);
+                    this.tunnelOpenedAt.delete(id);
                     responder.destroy();
                     return;
                 }
@@ -903,6 +923,8 @@ export class MobileRelayClient {
             onError: message => relayLog('error', 'E2E tunnel error:', message),
         });
         this.e2eResponders.set(id, responder);
+        this.tunnelOpenedAt.set(id, Date.now());
+        relayLog('log', `relay: phone tunnel ${id.slice(0, 8)} opened; ${this.e2eResponders.size} open`);
         // The tunnel "socket" is ready immediately (there's no localhost WS to
         // wait on). Tell the relay so it flushes the phone's queued handshake.
         this.send({ t: 'wopened', id });

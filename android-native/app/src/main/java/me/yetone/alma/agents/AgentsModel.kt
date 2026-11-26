@@ -23,6 +23,7 @@ import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.BackendSocket
 import me.yetone.alma.networking.DeliveryUnknown
 import me.yetone.alma.networking.Idempotency
+import me.yetone.alma.networking.isLinkDrop
 import me.yetone.alma.relay.SocketMessage
 import me.yetone.alma.support.JsonValue
 import kotlin.coroutines.coroutineContext
@@ -1231,6 +1232,9 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
+            // The link dropped: the connection banner says so and `run`
+            // loads again on the next link; the chat keeps loading.
+            if (e.isLinkDrop) return
             if (items.isEmpty()) phase = Phase.Failed(me.yetone.alma.support.ErrorText.of(e, "Couldn't load the chat."))
         }
     }

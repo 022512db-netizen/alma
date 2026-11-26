@@ -299,6 +299,9 @@ actor RelayTunnel {
     private var sockets: [String: TunneledSocket] = [:]
     private var pendingOpens: [String: CheckedContinuation<Void, Error>] = [:]
     private var probing = false
+    /// Links that went away, not yet reported to the Mac.
+    private var drops = LinkDropJournal()
+    private var reportingDrops = false
     /// Streamed uploads in flight: request id → body bytes the Mac has acknowledged.
     private var uploads: [String: Int] = [:]
     /// An upload waiting for room in its window.
@@ -539,11 +542,11 @@ actor RelayTunnel {
     private func relayFailed(_ failure: Error) -> Error {
         switch failure as? RelayDialFailure {
         case .invalidPairing?:
-            fail("Invalid pairing")
+            fail("Invalid pairing", cause: .handshake)
             return RelayError.invalidPairing
         case .replaced?:
             pairingReplaced = true
-            fail(RelayError.pairingReplaced.localizedDescription)
+            fail(RelayError.pairingReplaced.localizedDescription, cause: .handshake, detail: "pairing replaced")
             return RelayError.pairingReplaced
         case .down(let reason)?:
             // Both roads are down, so the direct failure that sent this
@@ -552,7 +555,7 @@ actor RelayTunnel {
             // relay for minutes while the Mac sat on the same Wi-Fi; only
             // a relaunch, which forgets it, got through.
             lanFailures.removeAll()
-            fail(reason)
+            fail(reason, cause: .dialFailed)
             return RelayError.closed(reason)
         case .cancelled?, nil:
             // Cancelled by a teardown, which already settled the waiters.
@@ -654,13 +657,14 @@ actor RelayTunnel {
     }
 
     func close() {
-        teardown(reason: "Client disconnected")
+        teardown(reason: "Client disconnected", cause: .client)
     }
 
     /// `unresponsive`: the link stopped answering while the app watched it
     /// (heartbeat, stalled request), not just a socket found dead on resume.
-    private func fail(_ reason: String, unresponsive: Bool = false) {
-        Log.relay.error("tunnel failed: \(reason)")
+    /// `detail`: what the log and the Mac get beyond the user-facing reason.
+    private func fail(_ reason: String, cause: LinkDropCause, detail: String? = nil, unresponsive: Bool = false) {
+        Log.relay.error("tunnel failed [\(cause.rawValue)]: \(detail ?? reason)")
         let flapped = Self.directLinkFlapped(route: route, installedAt: installedAt, now: .now)
         if let since = installedAt, flapped, let net = network.current {
             Log.relay.info("route: direct link died \(ContinuousClock.now - since) after its handshake; relay on this network for now")
@@ -671,10 +675,21 @@ actor RelayTunnel {
            let since = installedAt, let net = network.current {
             benchTailnet(net, lived: ContinuousClock.now - since)
         }
-        teardown(reason: reason)
+        teardown(reason: reason, cause: cause, detail: detail)
     }
 
-    private func teardown(reason: String) {
+    /// `cause` says why, for the log and the Mac (see `LinkDropCause`).
+    private func teardown(reason: String, cause: LinkDropCause, detail: String? = nil) {
+        let lived = installedAt.map { ContinuousClock.now - $0 }
+        let dropped = LinkDrop(
+            at: Date(),
+            cause: cause,
+            detail: detail ?? reason,
+            route: route?.rawValue ?? "none",
+            lived: lived.map { Double($0.components.seconds) + Double($0.components.attoseconds) / 1e18 },
+            network: (network.current ?? lastNetwork)?.description ?? "unknown"
+        )
+        if lived != nil || cause == .dialFailed || cause == .handshake { drops.record(dropped) }
         epoch += 1
         dialing.values.forEach { $0.cancel() }
         dialing = [:]
@@ -706,7 +721,7 @@ actor RelayTunnel {
         readyWaiters = []
         waiters.forEach { $0.resume(throwing: RelayError.closed(reason)) }
         let wrote = httpCalls.values.filter(\.wrote).count
-        Log.relay.info("tunnel teardown: \(reason); dropping \(self.httpCalls.count) requests (\(wrote) already sent, \(self.httpCalls.count - wrote) not yet), \(self.pendingOpens.count) pending opens, \(self.sockets.count) sockets")
+        Log.relay.info("tunnel teardown [\(cause.rawValue)] \(dropped.route), up \(lived.map { "\($0.ms)" } ?? "-"): \(detail ?? reason); dropping \(self.httpCalls.count) requests (\(wrote) already sent, \(self.httpCalls.count - wrote) not yet), \(self.pendingOpens.count) pending opens, \(self.sockets.count) sockets")
         // A request whose frame never went out is `unsent` (the caller may
         // send it again); one that did may have reached the Mac, and only
         // a caller holding an idempotency key can safely send it again.
@@ -765,7 +780,10 @@ actor RelayTunnel {
         case DialError.unreachable(let status, let e): "unreachable (status \(status.map(String.init) ?? "none")): \(e.localizedDescription)"
         case DialError.failed(let m): m
         case DialError.replaced: "pairing replaced"
-        default: error.localizedDescription
+        default:
+            // The domain and code tell "connection lost" (-1005), a reset
+            // (POSIX 54) and a timeout apart in the drop journal.
+            "\(error.localizedDescription) (\((error as NSError).domain) \((error as NSError).code))"
         }
     }
 
@@ -954,8 +972,15 @@ actor RelayTunnel {
                 } catch {
                     guard await self.epoch == myEpoch else { return }
                     Log.relay.error("tunnel receive failed: \(error.localizedDescription)")
-                    await self.markIfNetworkMoved()
-                    await self.fail(closed)
+                    let moved = await self.markIfNetworkMoved()
+                    let code = task.closeCode == .invalid ? nil : task.closeCode.rawValue
+                    let (cause, detail) = LinkDropCause.ofClosedSocket(
+                        closeCode: code,
+                        closeReason: task.closeReason.flatMap { String(data: $0, encoding: .utf8) },
+                        networkMoved: moved,
+                        error: Self.describe(error)
+                    )
+                    await self.fail(closed, cause: cause, detail: detail)
                     return
                 }
             }
@@ -972,6 +997,7 @@ actor RelayTunnel {
     /// keep looking for it nearby.
     private func afterReady(epoch e: Int) async {
         await refreshLanCandidates()
+        Task(priority: .utility) { [weak self] in await self?.reportDrops(epoch: e) }
         if epoch == e, route == .direct, onTailnet { startRelayCheck(epoch: e) }
         guard epoch == e, route == .relay else { return }
         await tryDirect(trigger: "ready")
@@ -988,6 +1014,39 @@ actor RelayTunnel {
             }
         }
     }
+
+    /// Tells the Mac about the links that went away since the last report,
+    /// into its mobile-relay.log: the phone's side of "the relay keeps
+    /// dropping", next to the Mac's own relay and tunnel lines.
+    private func reportDrops(epoch e: Int) async {
+        guard !reportingDrops, epoch == e, case .ready = state, !drops.drops.isEmpty else { return }
+        reportingDrops = true
+        defer { reportingDrops = false }
+        let ids = Set(drops.drops.map(\.id))
+        guard let body = drops.body(device: Self.deviceModel) else { return }
+        do {
+            let (head, stream) = try await request(method: "POST", path: LinkDropJournal.path, headers: ["Content-Type": "application/json"], body: body)
+            for try await _ in stream {}
+            // 404: a Mac from before the report; it never takes them.
+            guard head.status == 200 || head.status == 204 || head.status == 404 else {
+                Log.relay.info("link drops: the Mac answered HTTP \(head.status); keeping \(ids.count) for the next link")
+                return
+            }
+            drops.reported(ids)
+            Log.relay.info("link drops: reported \(ids.count) to the Mac (HTTP \(head.status))")
+        } catch {
+            Log.relay.info("link drops: report failed (\(Self.describe(error))); keeping \(ids.count)")
+        }
+    }
+
+    /// "iPad16,3": the model, not the user's device name.
+    private static let deviceModel: String = {
+        var info = utsname()
+        uname(&info)
+        return withUnsafeBytes(of: &info.machine) { raw in
+            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+        }
+    }()
 
     /// GET /__alma_lan__ through the tunnel. An answer without a server
     /// (`null`, 404, an older Alma's web page) forgets the old candidates;
@@ -1059,7 +1118,7 @@ actor RelayTunnel {
         }
         Log.relay.info("route: relay → direct via \(host):\(candidates.port) (\(trigger))")
         routeSwitch.mark(for: Self.routeSwitchWindow)
-        teardown(reason: Self.routeSwitchReason)
+        teardown(reason: Self.routeSwitchReason, cause: .routeSwitch)
         install(link)
     }
 
@@ -1145,7 +1204,7 @@ actor RelayTunnel {
         }
         Log.relay.info("route: tailnet → relay (tailnet \(directRTT), relay \(link.rtt))")
         routeSwitch.mark(for: Self.routeSwitchWindow)
-        teardown(reason: Self.routeSwitchReason)
+        teardown(reason: Self.routeSwitchReason, cause: .routeSwitch)
         install(link)
     }
 
@@ -1180,7 +1239,7 @@ actor RelayTunnel {
             guard !pref.allowsDirect || (onTailnet && !pref.allowsTailnet) else { return }
             Log.relay.info("route: leaving direct (turned off in Settings); redialing")
             routeSwitch.mark(for: Self.routeSwitchWindow)
-            teardown(reason: Self.routeSwitchReason)
+            teardown(reason: Self.routeSwitchReason, cause: .routeSwitch, detail: "direct turned off in Settings")
             Task { [weak self] in try? await self?.connect() }
         case .relay?:
             await tryDirect(trigger: "setting")
@@ -1207,7 +1266,7 @@ actor RelayTunnel {
         case .direct?:
             Log.relay.info("route: leaving direct (network changed); redialing")
             routeSwitch.mark(for: Self.routeSwitchWindow)
-            teardown(reason: Self.routeSwitchReason)
+            teardown(reason: Self.routeSwitchReason, cause: .networkChange, detail: "left the direct road's network: \(previous.map(String.init(describing:)) ?? "unknown") → \(snap)")
             Task { [weak self] in try? await self?.connect() }
         case .relay?:
             guard snap.local || snap.tailnetOnly else { return }
@@ -1222,10 +1281,12 @@ actor RelayTunnel {
     /// The socket died on an interface change whose path update hasn't
     /// reached `networkChanged` yet: mark the switch now, before the
     /// teardown tells the sockets, so the drop reads as one.
-    private func markIfNetworkMoved() {
-        guard let now = network.current, let last = lastNetwork, now != last else { return }
+    @discardableResult
+    private func markIfNetworkMoved() -> Bool {
+        guard let now = network.current, let last = lastNetwork, now != last else { return false }
         Log.relay.info("tunnel closed during a network change (\(last) → \(now))")
         routeSwitch.mark(for: Self.routeSwitchWindow)
+        return true
     }
 
     // MARK: Inbound
@@ -1235,7 +1296,7 @@ actor RelayTunnel {
         case .string(let text):
             // After the handshake the only text the peer sends is a refusal.
             if let obj = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any], obj["t"] as? String == "err" {
-                fail("Peer rejected handshake: \(obj["message"] as? String ?? "unknown")")
+                fail("Peer rejected handshake: \(obj["message"] as? String ?? "unknown")", cause: .handshake)
             }
         case .data(let data):
             guard var stream = recvStream else { return } // stray data before ready
@@ -1244,7 +1305,7 @@ actor RelayTunnel {
                 recvStream = stream
                 dispatch(try InnerFrame.decode(plaintext))
             } catch {
-                fail("E2E session failed: \(error.localizedDescription)")
+                fail("E2E session failed: \(error.localizedDescription)", cause: .handshake)
             }
         @unknown default:
             break
@@ -1269,7 +1330,24 @@ actor RelayTunnel {
                     continue
                 }
                 if !alive {
-                    await self.fail("Relay tunnel unresponsive", unresponsive: true)
+                    // One lost pong is not a dead link: on cellular a pong
+                    // can sit behind a radio wake-up or a hand-over for
+                    // seconds. Ask once more before tearing down a link that
+                    // in-flight requests and open sockets depend on.
+                    Log.relay.info("heartbeat: no pong in \(Self.pongTimeout); pinging again")
+                    let again = ContinuousClock.now
+                    let (second, rtt2) = await Self.timedPing(task, timeout: Self.pongTimeout)
+                    guard !Task.isCancelled, await self.epoch == myEpoch else { return }
+                    if second || (await self.isBusy(since: pinged)) {
+                        Log.relay.info("heartbeat: the link answered the second ping\(rtt2.map { " in \($0.ms)" } ?? "")")
+                        continue
+                    }
+                    await self.fail(
+                        "Relay tunnel unresponsive",
+                        cause: .heartbeat,
+                        detail: "no pong to two pings (\((ContinuousClock.now - pinged).ms), the second \((ContinuousClock.now - again).ms))",
+                        unresponsive: true
+                    )
                     return
                 }
                 Log.relay.debug("heartbeat ok (epoch \(myEpoch))")
@@ -1296,14 +1374,18 @@ actor RelayTunnel {
         guard epoch == myEpoch else { return }
         if !alive && !isBusy(since: pinged) {
             Log.relay.info("resume: the \(self.route?.rawValue ?? "?") link did not answer in \((ContinuousClock.now - pinged).ms)")
-            fail(direct ? "Direct connection unresponsive after resume" : "Relay tunnel unresponsive after resume")
+            fail(
+                direct ? "Direct connection unresponsive after resume" : "Relay tunnel unresponsive after resume",
+                cause: .resumeCheck,
+                detail: "no pong in \((ContinuousClock.now - pinged).ms) after resume"
+            )
             return
         }
         // The edge answered; make sure the Mac still does too (a direct
         // link's answer already came from the Mac).
         if !direct, !uploading, !(await reachesMac(timeout: .seconds(6))) {
             guard epoch == myEpoch else { return }
-            fail(String(localized: "The computer stopped answering through the relay"))
+            fail(String(localized: "The computer stopped answering through the relay"), cause: .resumeCheck, detail: "the relay answered, the Mac did not in 6s after resume")
             return
         }
         Log.relay.info("tunnel alive after resume")
@@ -1326,7 +1408,7 @@ actor RelayTunnel {
         guard let host = await LanProbe.reach(candidates, timeout: Self.lanProbeTimeout, lanOnly: true)?.host,
               epoch == myEpoch else { return }
         Log.relay.info("route: Mac answers at \(host) on the LAN; dropping the pending relay dial")
-        teardown(reason: Self.routeSwitchReason)
+        teardown(reason: Self.routeSwitchReason, cause: .routeSwitch, detail: "Mac found on the LAN while the relay dialled")
         Task { [weak self] in try? await self?.connect() }
     }
 
@@ -1346,7 +1428,7 @@ actor RelayTunnel {
         Log.relay.info("request \(id) silent for \(Self.stallProbeAfter); probing the Mac")
         if await reachesMac(timeout: Self.probeTimeout) { return }
         guard epoch == myEpoch else { return }
-        fail(String(localized: "The computer stopped answering through the relay"), unresponsive: true)
+        fail(String(localized: "The computer stopped answering through the relay"), cause: .stalled, detail: "request \(id) heard nothing in \(Self.stallProbeAfter) and /api/health went unanswered for \(Self.probeTimeout)", unresponsive: true)
     }
 
     /// True when any frame arrives from the Mac within `timeout` of sending

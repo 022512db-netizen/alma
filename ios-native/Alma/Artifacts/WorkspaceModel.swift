@@ -177,6 +177,7 @@ final class WorkspaceModel {
             files = try await api.workspaceFiles(id: id, showHidden: showHidden)
             filesError = nil
         } catch {
+            if error.isCancellation { return }
             if files.isEmpty { filesError = error.localizedDescription }
         }
         filesLoaded = true

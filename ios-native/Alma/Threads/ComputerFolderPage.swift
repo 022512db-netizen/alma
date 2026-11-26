@@ -183,6 +183,7 @@ struct ComputerFolderPage: View {
             let l = try await api.browseFolders(listing?.path ?? path, showHidden: showHidden)
             listing = l
         } catch {
+            if error.isCancellation { return }
             if listing == nil { self.error = error.localizedDescription }
         }
     }

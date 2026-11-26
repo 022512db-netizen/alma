@@ -1306,3 +1306,4 @@
 "Not sent; it's back in the field: %@" = "没发出去，已放回输入框：%@";
 "The connection dropped; the message was delivered." = "连接中断，消息已送达";
 "The connection dropped; the message may have reached the computer." = "连接中断，消息可能已送达，未放回输入框";
+"The connection was interrupted. Reconnecting…" = "连接中断，正在重连…";

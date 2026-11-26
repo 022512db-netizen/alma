@@ -138,6 +138,9 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     private var epoch = 0
     private var lastBulkSend: Long? = null
     private var lastProgress = now()
+    /** Links that went away, not yet reported to the Mac (LinkDropJournal). */
+    private val drops = LinkDropJournal()
+    private var reportingDrops = false
 
     var state: TunnelState = TunnelState.Idle
         private set
@@ -498,17 +501,17 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     /** Both roads failed: the relay's failure is the one the app hears. */
     private fun relayFailed(failure: Throwable?): Throwable = when (failure) {
         is RelayDialFailure.InvalidPairing -> {
-            fail("Invalid pairing")
+            fail("Invalid pairing", LinkDropCause.Handshake)
             RelayError.InvalidPairing()
         }
         is RelayDialFailure.Replaced -> {
             pairingReplaced = true
             val replaced = RelayError.PairingReplaced()
-            fail(replaced.message ?: "pairing replaced")
+            fail(replaced.message ?: "pairing replaced", LinkDropCause.Handshake, "pairing replaced")
             replaced
         }
         is RelayDialFailure.Down -> {
-            fail(failure.reason)
+            fail(failure.reason, LinkDropCause.DialFailed)
             RelayError.Closed(failure.reason)
         }
         else -> RelayError.Closed("Client disconnected")
@@ -641,7 +644,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     suspend fun close() = withContext(actor) {
         shutDown = true
         RoutePreference.removeListener(preferenceListener)
-        teardown("Client disconnected")
+        teardown("Client disconnected", LinkDropCause.Client)
     }
 
     /**
@@ -669,8 +672,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
 
     /** `unresponsive`: the link stopped answering while the app watched it
      *  (heartbeat, stalled request), not just a socket found dead on resume. */
-    private fun fail(reason: String, unresponsive: Boolean = false) {
-        Log.relay.error("tunnel failed: $reason")
+    private fun fail(reason: String, cause: LinkDropCause, detail: String? = null, unresponsive: Boolean = false) {
+        Log.relay.error("tunnel failed [${cause.wire}]: ${detail ?: reason}")
         val since = installedAt
         val net = network.current
         val flapped = directLinkFlapped(route, since, now())
@@ -682,10 +685,21 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         if (route == TunnelRoute.Direct && onTailnet && (flapped || unresponsive) && !routeSwitch.active && since != null && net != null) {
             benchTailnet(net, now() - since)
         }
-        teardown(reason)
+        teardown(reason, cause, detail)
     }
 
-    private fun teardown(reason: String) {
+    /** `cause` says why, for the log and the Mac (see [LinkDropCause]). */
+    private fun teardown(reason: String, cause: LinkDropCause, detail: String? = null) {
+        val lived = installedAt?.let { now() - it }
+        val dropped = LinkDrop(
+            at = System.currentTimeMillis(),
+            cause = cause,
+            detail = detail ?: reason,
+            route = route?.name?.lowercase() ?: "none",
+            lived = lived?.let { it / 1000.0 },
+            network = (network.current ?: lastNetwork)?.toString() ?: "unknown",
+        )
+        if (lived != null || cause == LinkDropCause.DialFailed || cause == LinkDropCause.Handshake) drops.record(dropped)
         epoch += 1
         dialing.toList().forEach { it.cancel() }; dialing.clear()
         receiveLoop?.cancel(); receiveLoop = null
@@ -704,7 +718,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         readyWaiters.clear()
         waiters.forEach { it.completeExceptionally(RelayError.Closed(reason)) }
         val wrote = httpCalls.values.count { it.wrote }
-        Log.relay.info("tunnel teardown: $reason; dropping ${httpCalls.size} requests ($wrote already sent, ${httpCalls.size - wrote} not yet), ${pendingOpens.size} pending opens, ${sockets.size} sockets")
+        Log.relay.info("tunnel teardown [${cause.wire}] ${dropped.route}, up ${lived?.let { "${it}ms" } ?: "-"}: ${detail ?: reason}; dropping ${httpCalls.size} requests ($wrote already sent, ${httpCalls.size - wrote} not yet), ${pendingOpens.size} pending opens, ${sockets.size} sockets")
         // One whose frame never went out is Unsent (safe to send again); one
         // that did may have reached the Mac, and only a keyed caller may
         // send it again (RelayBackend.deliver).
@@ -876,14 +890,15 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 if (epoch != myEpoch) return@launch
                 if (m is WsIn.Closed) {
                     Log.relay.error("tunnel receive failed: ${m.reason.ifEmpty { "closed (${m.code})" }}")
-                    markIfNetworkMoved()
-                    fail(closed)
+                    val moved = markIfNetworkMoved()
+                    val (cause, detail) = LinkDropCause.ofClosedSocket(m.code, m.reason, moved)
+                    fail(closed, cause, detail)
                     return@launch
                 }
                 noteProgress()
                 handle(m)
             }
-            if (epoch == myEpoch) fail(closed)
+            if (epoch == myEpoch) fail(closed, LinkDropCause.SocketError, "the socket's stream ended")
         }
         setRoute(l.route)
         setState(TunnelState.Ready)
@@ -895,6 +910,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
 
     private suspend fun afterReady(e: Int) {
         refreshLanCandidates()
+        scope.launch { reportDrops(e) }
         if (epoch == e && route == TunnelRoute.Direct && onTailnet) startRelayCheck(e)
         if (epoch != e || route != TunnelRoute.Relay) return
         tryDirect("ready")
@@ -908,6 +924,33 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 if (epoch != e) return@launch
                 tryDirect("periodic")
             }
+        }
+    }
+
+    /**
+     * Tells the Mac about the links that went away since the last report,
+     * into its mobile-relay.log (LinkDropJournal.swift's reportDrops).
+     */
+    private suspend fun reportDrops(e: Int) {
+        if (reportingDrops || epoch != e || state != TunnelState.Ready || drops.drops.isEmpty()) return
+        reportingDrops = true
+        try {
+            val ids = drops.drops.map { it.id }.toSet()
+            val (head, body) = requestInternal("POST", LinkDropJournal.PATH, mapOf("Content-Type" to "application/json"), drops.body(android.os.Build.MODEL ?: "Android"))
+            body.readAll()
+            // 404: a Mac from before the report; it never takes them.
+            if (head.status != 200 && head.status != 204 && head.status != 404) {
+                Log.relay.info("link drops: the Mac answered HTTP ${head.status}; keeping ${ids.size} for the next link")
+                return
+            }
+            drops.reported(ids)
+            Log.relay.info("link drops: reported ${ids.size} to the Mac (HTTP ${head.status})")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Log.relay.info("link drops: report failed (${t.message}); keeping them")
+        } finally {
+            reportingDrops = false
         }
     }
 
@@ -983,7 +1026,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             }
             Log.relay.info("route: relay → direct via $host:${candidates.port} ($trigger)")
             routeSwitch.mark(ROUTE_SWITCH_WINDOW)
-            teardown(ROUTE_SWITCH_REASON)
+            teardown(ROUTE_SWITCH_REASON, LinkDropCause.RouteSwitch)
             install(l)
         } finally {
             tryingDirect = false
@@ -1052,7 +1095,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             }
             Log.relay.info("route: tailnet → relay (tailnet ${directRtt}ms, relay ${l.rttMs}ms)")
             routeSwitch.mark(ROUTE_SWITCH_WINDOW)
-            teardown(ROUTE_SWITCH_REASON)
+            teardown(ROUTE_SWITCH_REASON, LinkDropCause.RouteSwitch)
             install(l)
         } finally {
             tryingDirect = false
@@ -1088,7 +1131,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 if (pref.allowsDirect && (!onTailnet || pref.allowsTailnet)) return
                 Log.relay.info("route: leaving direct (turned off in Settings); redialing")
                 routeSwitch.mark(ROUTE_SWITCH_WINDOW)
-                teardown(ROUTE_SWITCH_REASON)
+                teardown(ROUTE_SWITCH_REASON, LinkDropCause.RouteSwitch, "direct turned off in Settings")
                 scope.launch { runCatching { connect() } }
             }
             TunnelRoute.Relay -> tryDirect("setting")
@@ -1118,7 +1161,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 }
                 Log.relay.info("route: leaving direct (network changed); redialing")
                 routeSwitch.mark(ROUTE_SWITCH_WINDOW)
-                teardown(ROUTE_SWITCH_REASON)
+                teardown(ROUTE_SWITCH_REASON, LinkDropCause.NetworkChange, "left the direct road's network: ${previous ?: "unknown"} → $snap")
                 scope.launch { runCatching { connect() } }
             }
             TunnelRoute.Relay -> {
@@ -1133,12 +1176,13 @@ class RelayTunnel(private val origin: URI, private val code: String) {
     /** The socket died on an interface change whose callback hasn't
      *  reached `networkChanged` yet: mark the switch now, before the
      *  teardown tells the sockets, so the drop reads as one. */
-    private fun markIfNetworkMoved() {
-        val now = network.current ?: return
-        val last = lastNetwork ?: return
-        if (now == last) return
+    private fun markIfNetworkMoved(): Boolean {
+        val now = network.current ?: return false
+        val last = lastNetwork ?: return false
+        if (now == last) return false
         Log.relay.info("tunnel closed during a network change ($last → $now)")
         routeSwitch.mark(ROUTE_SWITCH_WINDOW)
+        return true
     }
 
     // MARK: Inbound
@@ -1147,7 +1191,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         when (m) {
             is WsIn.Text -> {
                 val obj = JsonValue.parse(m.text)
-                if (obj?.get("t")?.string == "err") fail("Peer rejected handshake: ${obj["message"]?.string ?: "unknown"}")
+                if (obj?.get("t")?.string == "err") fail("Peer rejected handshake: ${obj["message"]?.string ?: "unknown"}", LinkDropCause.Handshake)
             }
             is WsIn.Binary -> {
                 val stream = recvStream ?: return
@@ -1155,7 +1199,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                     val plaintext = stream.open(m.data)
                     JsonValue.parse(plaintext)?.let { if (it is JsonValue.Obj) dispatch(it) }
                 } catch (e: Throwable) {
-                    fail("E2E session failed: ${e.message}")
+                    fail("E2E session failed: ${e.message}", LinkDropCause.Handshake)
                 }
             }
             is WsIn.Closed -> Unit
@@ -1185,7 +1229,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                         // loop reports it with the close's own reason.
                         Log.relay.info("heartbeat: the socket closed under the ping; the receive loop reports why")
                         delay(CLOSED_REPORT_WAIT)
-                        if (epoch == myEpoch) fail(if (route == TunnelRoute.Direct) "Direct connection closed" else "Relay tunnel closed")
+                        if (epoch == myEpoch) fail(if (route == TunnelRoute.Direct) "Direct connection closed" else "Relay tunnel closed", LinkDropCause.SocketError, "the socket closed under a heartbeat ping")
                         return@launch
                     }
                     MissedPong.Busy -> {
@@ -1206,10 +1250,10 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 }
                 if (ws.closed || !ws.isOpen) {
                     delay(CLOSED_REPORT_WAIT)
-                    if (epoch == myEpoch) fail(if (route == TunnelRoute.Direct) "Direct connection closed" else "Relay tunnel closed")
+                    if (epoch == myEpoch) fail(if (route == TunnelRoute.Direct) "Direct connection closed" else "Relay tunnel closed", LinkDropCause.SocketError, "the socket closed under a heartbeat ping")
                     return@launch
                 }
-                fail("Relay tunnel unresponsive", unresponsive = true)
+                fail("Relay tunnel unresponsive", LinkDropCause.Heartbeat, "no pong to two pings (${now() - pinged}ms)", unresponsive = true)
                 return@launch
             }
         }
@@ -1230,13 +1274,13 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         if (epoch != myEpoch) return@withContext
         if (!alive && !isBusy(pinged)) {
             Log.relay.info("resume: the ${route?.name?.lowercase() ?: "?"} link did not answer in ${now() - pinged}ms")
-            fail(if (direct) "Direct connection unresponsive after resume" else "Relay tunnel unresponsive after resume")
+            fail(if (direct) "Direct connection unresponsive after resume" else "Relay tunnel unresponsive after resume", LinkDropCause.ResumeCheck, "no pong in ${now() - pinged}ms after resume")
             return@withContext
         }
         // A direct link's answer already came from the Mac.
         if (!direct && !uploading && !reachesMac(6_000)) {
             if (epoch != myEpoch) return@withContext
-            fail("The computer stopped answering through the relay")
+            fail("The computer stopped answering through the relay", LinkDropCause.ResumeCheck, "the relay answered, the Mac did not in 6s after resume")
             return@withContext
         }
         Log.relay.info("tunnel alive after resume")
@@ -1250,7 +1294,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         Log.relay.info("request $id silent for ${STALL_PROBE_AFTER / 1000}s; probing the Mac")
         if (reachesMac(PROBE_TIMEOUT)) return
         if (epoch != myEpoch) return
-        fail("The computer stopped answering through the relay", unresponsive = true)
+        fail("The computer stopped answering through the relay", LinkDropCause.Stalled, "request $id heard nothing in ${STALL_PROBE_AFTER}ms and /api/health went unanswered for ${PROBE_TIMEOUT}ms", unresponsive = true)
     }
 
     private suspend fun reachesMac(timeoutMs: Long): Boolean {

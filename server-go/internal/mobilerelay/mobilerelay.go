@@ -89,6 +89,7 @@ func Register(r *router.Registry, s *Service) {
 	r.Handle(http.MethodPost, "/api/mobile-relay/disable", Group, false, s.disable)
 	r.Handle(http.MethodPost, "/api/mobile-relay/regenerate", Group, false, s.regenerate)
 	r.Handle(http.MethodPost, "/api/mobile-relay/reconnect", Group, false, s.reconnect)
+	r.Handle(http.MethodPost, LinkDropsPath, Group, true, s.linkDrops)
 	if s.OAuth != nil {
 		r.Handle(http.MethodPost, "/api/mobile-relay/connect-account", Group, false, s.connectAccount)
 		r.Handle(http.MethodGet, "/api/mobile-relay/oauth-callback", Group, false, s.oauthCallback)

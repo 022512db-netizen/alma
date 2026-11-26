@@ -1229,6 +1229,11 @@ final class AgentChatModel {
             phase = .ready
             cache?.save(chat: raw, pane: paneID)
         } catch {
+            // Cancelled (the link was rebuilt and `run` starts over on the
+            // new one) or the link dropped: the connection banner says so,
+            // and the chat keeps loading rather than turning into "couldn't
+            // load" with Swift's own English for a cancelled task.
+            if error.isLinkDrop { return }
             if items.isEmpty { phase = .failed(error.localizedDescription) }
         }
     }

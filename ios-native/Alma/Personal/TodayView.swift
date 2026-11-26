@@ -206,6 +206,7 @@ final class PersonalTodayModel {
             }
             error = nil
         } catch {
+            if error.isCancellation { return }
             if pages[span] == nil { self.error = error.localizedDescription }
         }
     }

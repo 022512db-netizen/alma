@@ -88,7 +88,7 @@ final class BoardStore {
             loadError = nil
             if let i = boards.firstIndex(where: { $0.id == id }) { boards[i] = b }
         } catch {
-            guard openID == id else { return }
+            guard openID == id, !error.isCancellation else { return }
             if cards.isEmpty { loadError = error.localizedDescription }
         }
     }

@@ -163,7 +163,7 @@ struct RecentlyDeletedView: View {
         } catch {
             // A pull let go of mid-read, or a blip with the list on show:
             // keep what is there.
-            if Task.isCancelled { return }
+            if Task.isCancelled || error.isCancellation { return }
             if case .loaded = load { return }
             load = .failed(error.localizedDescription)
         }
