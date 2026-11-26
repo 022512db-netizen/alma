@@ -659,6 +659,29 @@
    "format": "codex"
   },
   {
+   "name": "codex-codemode/before",
+   "op": "before",
+   "file": "codex-codemode.jsonl",
+   "format": "codex",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "codex-codemode/follow",
+   "op": "follow",
+   "file": "codex-codemode.jsonl",
+   "format": "codex",
+   "cuts": [16561, 38871, 41360, 49527]
+  },
+  {
+   "name": "codex-codemode/since-line",
+   "op": "since",
+   "file": "codex-codemode.jsonl",
+   "format": "codex",
+   "since": "line:38",
+   "max": 2000
+  },
+  {
    "name": "codex-settings-compact/settings",
    "op": "settings",
    "file": "codex-settings-compact.jsonl",

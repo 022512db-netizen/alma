@@ -1003,9 +1003,29 @@ final class AgentChatModel {
         case failed(String)
     }
 
+    /// What the Mac tried when it couldn't tell which session a pane is in
+    /// (a Codex pane's `error.detail`), so the empty chat can say why.
+    struct SessionMiss: Equatable {
+        var cwd: String
+        var searched: [String]
+        /// A session in the folder the pane could have started, and the
+        /// other panes that could have started it as well.
+        var thread: String?
+        var rivals: [String]
+
+        init?(_ json: JSONValue?) {
+            guard let cwd = json?["cwd"]?.string else { return nil }
+            self.cwd = cwd
+            searched = json?["searched"]?.array?.compactMap(\.string) ?? []
+            thread = json?["thread"]?.string
+            rivals = json?["rivals"]?.array?.compactMap(\.string) ?? []
+        }
+    }
+
     let paneID: String
     private(set) var items: [HerdrChatItem] = []
     private(set) var phase: Phase = .loading
+    private(set) var miss: SessionMiss?
     private(set) var loadingOlder = false
     /// Bumped when new items arrive at the bottom, so the view can follow.
     private(set) var appendCount = 0
@@ -1133,6 +1153,7 @@ final class AgentChatModel {
                         generation += 1
                     }
                 }
+                miss = SessionMiss(json?["error"]?["detail"])
                 phase = .unavailable(code)
                 return
             }

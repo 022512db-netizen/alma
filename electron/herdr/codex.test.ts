@@ -217,3 +217,77 @@ describe('Codex rollouts', () => {
         expect(findCodexTranscript('../../etc', home)).toBeNull();
     });
 });
+
+describe('Codex code mode (0.172+: tools run from a JavaScript cell)', () => {
+    // A real rollout (GPT-6.2-Sol, Codex 0.172), cut down and with paths
+    // changed: turns with commands that passed and failed, two that asked to
+    // run outside the sandbox, `wait`s on cells that handed back early,
+    // `write_stdin` polls, and an interrupt after which a command finished.
+    const FIXTURE = path.join(__dirname, '..', '..', 'server-go', 'internal', 'herdrtranscript', 'testdata', 'fixtures', 'codex-codemode.jsonl');
+    const read = () => {
+        const dir = tmp('herdr-codex-codemode-');
+        const file = path.join(dir, 'rollout.jsonl');
+        fs.copyFileSync(FIXTURE, file);
+        return { file, t: new HerdrTranscript(file, new HerdrImageStore(path.join(dir, 'img')), false, 'codex') };
+    };
+    const bash = (items: HerdrChatItem[], command: string) => items.filter(i => i.kind === 'tool' && i.tool?.input?.command === command);
+
+    it('reads what the user said, what Codex answered, the commands it ran and the approvals', () => {
+        const items = read().t.readBefore(-1, 400).items;
+        // user
+        const users = items.filter(i => i.kind === 'user');
+        expect(users).toHaveLength(2);
+        expect(users[0].text).toMatch(/^你是接手一个已经写完/);
+        // assistant, once each (the item_completed copies are not shown again)
+        const said = items.filter(i => i.kind === 'assistant').map(i => i.text);
+        expect(said[0]).toMatch(/^我先在指定的 worktree 运行 `\/tmp\/netcheck\.sh`/);
+        expect(new Set(said).size).toBe(said.length);
+        // tool calls: each command a Bash call, with where it ran and what it printed
+        const [net] = bash(items, '/tmp/netcheck.sh');
+        expect(net.tool).toMatchObject({ name: 'Bash', done: true, input: { command: '/tmp/netcheck.sh', cwd: '/Users/me/src/app' } });
+        expect(net.tool!.result).toMatch(/^ssh: connect to host/);
+        expect(net.tool!.is_error).toBeUndefined();
+        // "Exited (status 1)"
+        const failed = items.filter(i => i.tool?.is_error);
+        expect(failed.length).toBeGreaterThanOrEqual(2);
+        expect(failed.every(i => i.tool!.name === 'Bash' && i.tool!.done)).toBe(true);
+        // approvals: asked, then approved once the command ran
+        const asked = items.filter(i => i.kind === 'notice' && i.text?.startsWith('Codex asks to run outside the sandbox: '));
+        expect(asked.map(i => i.text)).toContain('Codex asks to run outside the sandbox: 是否允许从 GitHub 拉取 origin/main，确认 0.4.1178 发版的基线？');
+        const fetch = bash(items, 'git fetch origin main');
+        expect(fetch).toHaveLength(1);
+        expect(fetch[0].tool).toMatchObject({ done: true, input: { justification: '是否允许从 GitHub 拉取 origin/main，确认 0.4.1178 发版的基线？' } });
+        const approved = items.filter(i => i.kind === 'notice' && i.text === 'You approved Codex to run git fetch origin main');
+        expect(approved).toHaveLength(1);
+        expect(items.indexOf(asked.find(i => i.text!.includes('origin/main'))!)).toBeLessThan(items.indexOf(approved[0]));
+        // The cell itself, `wait`, and polls of running commands are not calls of their own.
+        expect(items.filter(i => i.tool && ['exec', 'wait', 'write_stdin'].includes(i.tool.name))).toEqual([]);
+        // Interrupted, and the command finished after on the call it began as.
+        const n = items.findIndex(i => i.kind === 'notice' && i.text === 'Interrupted');
+        expect(n).toBeGreaterThan(0);
+        const late = items.filter(i => i.tool?.id === 'call_1ca07d36944d4338b024a1a3fd11a1ec#0');
+        expect(late).toHaveLength(1);
+        expect(late[0].tool).toMatchObject({ done: true });
+        expect(items.slice(n).some(i => i.kind === 'notice' && i.text?.startsWith('You approved Codex to run test -z'))).toBe(true);
+        // No command left running, nor shown twice.
+        expect(items.filter(i => i.tool && !i.tool.done)).toEqual([]);
+        const ids = items.map(i => i.id);
+        expect(new Set(ids).size).toBe(ids.length);
+    });
+
+    it('reads the same when the file is followed as Codex writes it', () => {
+        const { file, t } = read();
+        const whole = t.readBefore(-1, 400).items;
+        const full = fs.readFileSync(file);
+        const tools = new Map<string, HerdrChatItem>();
+        const seen = new Map<string, HerdrChatItem>();
+        let offset = 0;
+        for (const cut of [5994, 16561, 38871, 41360, 49527, full.length]) {
+            fs.writeFileSync(file, full.subarray(0, cut));
+            const got = t.readFrom(offset, tools);
+            offset = got.offset;
+            for (const i of got.items) seen.set(i.id, i);
+        }
+        expect([...seen.values()].sort((a, b) => a.id.localeCompare(b.id))).toEqual([...whole].sort((a, b) => a.id.localeCompare(b.id)));
+    });
+});

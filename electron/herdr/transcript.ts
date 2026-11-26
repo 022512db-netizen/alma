@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { codexCellOutput, parseCodexCell } from './codex-cell';
 import { codexHomes } from './codex-session';
 
 /** One row of the chat the phone draws for an agent pane. */
@@ -673,13 +674,25 @@ export class HerdrTranscript {
         const out: HerdrChatItem[] = [];
         const local = new Map<string, HerdrChatItem>();
         const emitted = new Set<string>();
+        // An item from an earlier read that this one changed goes out again.
+        const touch = (item: HerdrChatItem) => {
+            if ((item.tool && local.get(item.tool.id) === item) || emitted.has(item.id)) return;
+            emitted.add(item.id);
+            out.push(item);
+        };
         let pos = 0;
         while (pos < buf.length) {
             let nl = buf.indexOf(NEWLINE, pos);
             if (nl < 0) nl = buf.length;
             const line = buf.subarray(pos, nl);
             pos = nl + 1;
-            if (line.indexOf('"response_item"') < 0 && line.indexOf('"turn_aborted"') < 0 && line.indexOf('"compacted"') < 0) continue;
+            if (
+                line.indexOf('"response_item"') < 0 &&
+                line.indexOf('"turn_aborted"') < 0 &&
+                line.indexOf('"compacted"') < 0 &&
+                line.indexOf('"CommandExecution"') < 0
+            )
+                continue;
             let e: { type?: string; timestamp?: string; payload?: CodexItem };
             try {
                 e = JSON.parse(line.toString('utf8'));
@@ -697,9 +710,52 @@ export class HerdrTranscript {
             }
             if (e.type === 'event_msg') {
                 if (p.type === 'turn_aborted') out.push({ id, kind: 'notice', time, text: 'Interrupted' });
+                // Not at a turn's end: a command can finish after it (an
+                // interrupt doesn't stop one in the background), and reports
+                // so then.
+                if (p.type === 'item_completed' && p.item?.type === 'CommandExecution') this.codexCommandRan(p.item, time, out, local, tools, touch);
                 continue;
             }
             if (e.type !== 'response_item') continue;
+            // Code mode: a JavaScript cell that runs the model's tools.
+            if (p.type === 'custom_tool_call' && p.name === 'exec') {
+                const callId = p.call_id ?? id;
+                const cell = parseCodexCell(typeof p.input === 'string' ? p.input : '');
+                if (cell.commands.length > 0) {
+                    // Each command it starts is a Bash call of its own; what
+                    // it ran and printed comes with its CommandExecution.
+                    cell.commands.forEach((c, i) => {
+                        if (c.justification !== undefined)
+                            out.push({
+                                id: `${callId}#${i}:ask`,
+                                kind: 'notice',
+                                time,
+                                text: c.justification ? `Codex asks to run outside the sandbox: ${c.justification}` : 'Codex asks to run outside the sandbox',
+                            });
+                        const input = { command: c.command, ...(c.justification !== undefined ? { justification: c.justification } : {}) };
+                        const item: HerdrChatItem = {
+                            id: `${id}#${i}`,
+                            kind: 'tool',
+                            time,
+                            tool: { id: `${callId}#${i}`, name: 'Bash', summary: toolSummary('Bash', input) || undefined, input: trimInput(input), done: false },
+                        };
+                        local.set(item.tool!.id, item);
+                        out.push(item);
+                    });
+                    continue;
+                }
+                // Checking on commands still running: the TUI shows nothing for it.
+                if (cell.polls) continue;
+                const name = cell.tools[0] ?? 'exec';
+                const input = { input: p.input ?? '' };
+                const item: HerdrChatItem = { id, kind: 'tool', time, tool: { id: callId, name, summary: toolSummary(name, input) || undefined, input: trimInput(input), done: false } };
+                local.set(callId, item);
+                out.push(item);
+                continue;
+            }
+            // Waiting on a cell that handed back early.
+            if (p.type === 'function_call' && p.name === 'wait') continue;
+            if (p.type === 'custom_tool_call_output' && this.codexCellEnded(p, out, local, tools, touch)) continue;
             switch (p.type) {
                 case 'message': {
                     const blocks = Array.isArray(p.content) ? p.content : [];
@@ -761,9 +817,11 @@ export class HerdrTranscript {
                     }
                     if (!item?.tool) break;
                     const { text, images, failed } = this.codexOutput(p.output);
-                    item.tool.result = truncate(text.replace(RE_ANSI, ''), 6000) || undefined;
+                    // A code-mode cell's output, under Codex's header.
+                    const cell = codexCellOutput(text);
+                    item.tool.result = truncate(cell.text.replace(RE_ANSI, ''), 6000) || undefined;
                     item.tool.result_images = images.length ? images : undefined;
-                    item.tool.is_error = failed || undefined;
+                    item.tool.is_error = failed || cell.state === 'failed' || undefined;
                     item.tool.done = true;
                     break;
                 }
@@ -771,6 +829,101 @@ export class HerdrTranscript {
         }
         if (tools) for (const [k, v] of local) tools.set(k, v);
         return out.map(item => (item.tool ? { ...item, tool: { ...item.tool } } : { ...item }));
+    }
+
+    /**
+     * A command a code-mode cell started has finished (an `item_completed`
+     * CommandExecution): the Bash call the cell showed for it gets what it
+     * printed, matched by its command (or, when the cell built it in a way
+     * not read, the first such call still running). One that asked to leave
+     * the sandbox ran, so the user approved it.
+     */
+    private codexCommandRan(
+        x: CodexCommandExecution,
+        time: string | undefined,
+        out: HerdrChatItem[],
+        local: Map<string, HerdrChatItem>,
+        tools: Map<string, HerdrChatItem> | null,
+        touch: (item: HerdrChatItem) => void
+    ): void {
+        const { input } = codexTool({ type: 'local_shell_call', action: { command: Array.isArray(x.command) ? x.command : [] } });
+        const command = String(input.command ?? '');
+        const cwd = codexFileUrlPath(x.cwd);
+        // In the order the cells asked for them (by time, then place in the cell).
+        const place = (i: HerdrChatItem) => {
+            const id = i.tool!.id;
+            const k = id.lastIndexOf('#');
+            return { time: i.time ?? '', call: id.slice(0, k), n: Number(id.slice(k + 1)) };
+        };
+        const open = [...(tools?.values() ?? []), ...local.values()]
+            .filter(i => i.tool?.name === 'Bash' && !i.tool.done && /#\d+$/.test(i.tool.id) && typeof i.tool.input?.command === 'string')
+            .sort((a, b) => {
+                const x = place(a);
+                const y = place(b);
+                return x.time < y.time ? -1 : x.time > y.time ? 1 : x.call < y.call ? -1 : x.call > y.call ? 1 : x.n - y.n;
+            });
+        // A command longer than a call's input keeps is matched cut as it was.
+        const asked = truncate(command, 4000);
+        let item = open.find(i => i.tool!.input!.command === asked) ?? open.find(i => i.tool!.input!.command === '');
+        if (!item) {
+            const key = x.id || 'codex-exec-' + crypto.createHash('sha1').update(command).digest('hex').slice(0, 16);
+            if (local.has(key) || tools?.has(key)) return;
+            item = { id: key, kind: 'tool', time, tool: { id: key, name: 'Bash', input: {}, done: false } };
+            local.set(key, item);
+            out.push(item);
+        } else touch(item);
+        const tool = item.tool!;
+        const justification = tool.input?.justification;
+        tool.input = trimInput({ ...tool.input, command, ...(cwd ? { cwd } : {}) });
+        tool.summary = toolSummary('Bash', tool.input ?? {}) || undefined;
+        const output = typeof x.aggregated_output === 'string' ? x.aggregated_output : '';
+        const exit = typeof x.exit_code === 'number' ? x.exit_code : null;
+        const failed = x.status === 'failed' || x.status === 'declined' || (exit !== null && exit !== 0);
+        tool.result = truncate(output.replace(RE_ANSI, ''), 6000) || (failed && exit !== null ? `Exited (status ${exit})` : undefined);
+        tool.is_error = failed || undefined;
+        tool.done = true;
+        if (justification !== undefined)
+            out.push({
+                id: `${tool.id}:${x.status === 'declined' ? 'declined' : 'approved'}`,
+                kind: 'notice',
+                time,
+                text: x.status === 'declined' ? `You declined Codex's request to run ${command}` : `You approved Codex to run ${command}`,
+            });
+    }
+
+    /**
+     * A code-mode cell that ran commands has handed back. Its commands report
+     * for themselves (one may run on in the background long after), so only
+     * a request to leave the sandbox the user refused ends here: it never ran.
+     * False when the output is not such a cell's.
+     */
+    private codexCellEnded(
+        p: CodexItem,
+        out: HerdrChatItem[],
+        local: Map<string, HerdrChatItem>,
+        tools: Map<string, HerdrChatItem> | null,
+        touch: (item: HerdrChatItem) => void
+    ): boolean {
+        const callId = p.call_id ?? '';
+        const mine: HerdrChatItem[] = [];
+        for (let i = 0; ; i++) {
+            const item = local.get(`${callId}#${i}`) ?? tools?.get(`${callId}#${i}`);
+            if (!item) break;
+            mine.push(item);
+        }
+        if (mine.length === 0) return false;
+        const cell = codexCellOutput(this.codexOutput(p.output).text);
+        if (cell.state === 'running' || !/\b(rejected|declined|denied) by (the )?user\b|\buser (rejected|declined|denied)\b/i.test(cell.text)) return true;
+        for (const item of mine) {
+            const tool = item.tool!;
+            if (tool.done || tool.input?.justification === undefined) continue;
+            tool.done = true;
+            tool.is_error = true;
+            tool.result = truncate(cell.text.replace(RE_ANSI, ''), 6000) || undefined;
+            touch(item);
+            out.push({ id: `${tool.id}:declined`, kind: 'notice', time: item.time, text: `You declined Codex's request to run ${String(tool.input.command ?? '')}`.trim() });
+        }
+        return true;
     }
 
     /** A tool's output: plain text, `{output, metadata}` JSON, or content blocks. */
@@ -1983,8 +2136,31 @@ interface CodexContent {
     image_url?: string;
 }
 
+/** An `item_completed` CommandExecution: a command Codex ran for a code-mode cell. */
+interface CodexCommandExecution {
+    type?: string;
+    id?: string;
+    command?: string[];
+    cwd?: string;
+    status?: string;
+    aggregated_output?: string;
+    exit_code?: number | null;
+}
+
+/** `file:///Users/me/repo` as a path; a plain path stays as it is. */
+export function codexFileUrlPath(url: unknown): string | undefined {
+    if (typeof url !== 'string' || !url) return undefined;
+    if (!url.startsWith('file://')) return url;
+    try {
+        return decodeURIComponent(url.slice('file://'.length)) || undefined;
+    } catch {
+        return undefined;
+    }
+}
+
 interface CodexItem {
     type?: string;
+    item?: CodexCommandExecution;
     id?: string;
     role?: string;
     status?: string;

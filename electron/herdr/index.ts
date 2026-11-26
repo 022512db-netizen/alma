@@ -24,7 +24,7 @@ import { HerdrCoreSource, isCoreCall } from './core-source';
 import { HerdrCoreSetup } from './core-setup';
 import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models';
 import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport } from './claude-session';
-import { CodexSessionFinder } from './codex-session';
+import { CodexSessionFinder, type CodexSessionMiss } from './codex-session';
 import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piSessionReport } from './pi-session';
 import { AgySessions, agyIndexEntry, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath } from './files';
@@ -1227,13 +1227,17 @@ class HerdrService {
     }
 
     /** The transcript of the agent in a pane: Claude Code's, pi's or Codex's session file. */
-    transcriptFor(paneId: string): { transcript: HerdrTranscript; sessionId: string } | { error: string } {
+    transcriptFor(paneId: string): { transcript: HerdrTranscript; sessionId: string } | { error: string; detail?: CodexSessionMiss } {
         const p = this.paneSession(paneId);
         if (!p) return { error: 'pane_not_found' };
         const s = p.agent_session;
         const remote = this.remoteAddress(paneId);
         if (remote) return this.remoteTranscriptFor(paneId, remote, s);
-        if (!s?.value || !s.kind) return { error: 'no_agent_session' };
+        if (!s?.value || !s.kind) {
+            // What was looked at, so the empty chat can say more than "not yet".
+            const detail = p.agent === 'codex' ? this.codexSessions.explain(paneId) : null;
+            return detail ? { error: 'no_agent_session', detail } : { error: 'no_agent_session' };
+        }
         if (isPiAgent(s.agent)) {
             const file = findPiTranscript(s.kind, s.value);
             if (!file) return { error: 'transcript_not_found' };
@@ -1409,7 +1413,9 @@ export function herdrPaneCwdForGo(pane: string): { cwd: string | null } | null {
 export function herdrTranscriptForGo(pane: string): { error: string } | { path: string; format: string; sessionId: string } | null {
     if (!service) return null;
     const found = service.transcriptFor(pane);
-    if ('error' in found) return { error: found.error };
+    // What a Codex pane's lookup tried is Node's to say: the Go routes hand
+    // that request back, so the empty chat still gets it.
+    if ('error' in found) return found.detail ? null : { error: found.error };
     return { path: found.transcript.path, format: found.transcript.format, sessionId: found.sessionId };
 }
 
@@ -2002,7 +2008,10 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const pane = String(req.query.pane ?? '');
         await svc.prepareTranscript(pane);
         const found = svc.transcriptFor(pane);
-        if ('error' in found) return res.json({ error: { code: found.error, message: 'no chat transcript for this pane' } });
+        if ('error' in found)
+            return res.json({
+                error: { code: found.error, message: 'no chat transcript for this pane', ...(found.detail ? { detail: found.detail } : {}) },
+            });
         const before = req.query.before !== undefined ? Number.parseInt(String(req.query.before), 10) : -1;
         try {
             // A client that already holds the chat up to `since` gets all that

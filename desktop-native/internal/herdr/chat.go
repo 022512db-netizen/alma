@@ -23,6 +23,39 @@ type ChatPhase struct {
 	Kind    string
 	Code    string
 	Message string
+	// Miss: with no_agent_session, what the Mac tried (a Codex pane's
+	// error.detail), so the empty chat can say why; nil when it didn't say.
+	Miss *SessionMiss
+}
+
+// SessionMiss is the server's CodexSessionMiss: the pane's folder, the
+// session folders looked in, and a session in that folder the pane could
+// have started with the other panes that could have started it as well.
+type SessionMiss struct {
+	Cwd      string
+	Searched []string
+	Thread   string
+	Rivals   []string
+}
+
+func sessionMiss(v any) *SessionMiss {
+	d := chatJmap(v)
+	cwd, ok := d["cwd"].(string)
+	if !ok {
+		return nil
+	}
+	strs := func(v any) []string {
+		var out []string
+		list, _ := v.([]any)
+		for _, x := range list {
+			if s, ok := x.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	thread, _ := d["thread"].(string)
+	return &SessionMiss{Cwd: cwd, Searched: strs(d["searched"]), Thread: thread, Rivals: strs(d["rivals"])}
 }
 
 // ChatState is the TS ChatState.
@@ -196,7 +229,7 @@ func (s *ChatStore) loadLatest(ctx context.Context) {
 		// agent quit, or a new one hasn't written its first line), so the
 		// old session's messages go; a reading error is the same session.
 		s.set(func(st *ChatState) {
-			st.Phase = ChatPhase{Kind: "unavailable", Code: code}
+			st.Phase = ChatPhase{Kind: "unavailable", Code: code, Miss: sessionMiss(chatJmap(j["error"])["detail"])}
 			if code == "read_failed" {
 				return
 			}

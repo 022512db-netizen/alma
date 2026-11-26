@@ -14,6 +14,7 @@ import {
     parseRolloutMeta,
     registryThread,
 } from './codex-session';
+import { findCodexTranscript } from './transcript';
 
 const dirs: string[] = [];
 
@@ -535,6 +536,87 @@ describe('CodexSessionFinder', () => {
         const found = finder.find([codex('t1', '/t', 'a-thread'), codex('t2', '/t')]);
         expect(found).toEqual([{ paneId: 't2', sessionId: 'b-thread' }]);
         expect(parseCodexCommand(`     ${daemon} app-server --managed-daemon HC_TERMINAL_ID=t1`)).toBeNull();
+    });
+
+    describe('two Codex tabs in one folder, one of them left idle (yetone, 2026-11-26)', () => {
+        // The real case: w2:p6Y's Codex sat idle in ~/alma since 14:02:16
+        // without a thread; w2:p6Z's started at 14:08:34 and began its
+        // thread at 14:08:38, was interrupted at 14:25 and went on in the
+        // same rollout. Either could have begun that thread, so neither was
+        // ever named and p6Z's chat stayed empty.
+        const THREAD = NOW - 60_000;
+        const P6Z = THREAD - 4_000;
+        const P6Y = P6Z - 378_000;
+        const procs = () => [
+            { paneId: 'w2:p6Y', started: P6Y },
+            { paneId: 'w2:p6Z', started: P6Z },
+        ];
+        const pane = (id: string, status?: string) => ({ ...codex(id, '/alma'), ...(status ? { agent_status: status } : {}) });
+
+        it('gives the thread to the Codex it began seconds after, when the other is not at work', () => {
+            const dir = home();
+            rollout(dir, '01a21678', '/alma', THREAD);
+            const finder = new CodexSessionFinder(dir, () => NOW, procs, () => null);
+            expect(finder.find([pane('w2:p6Y', 'idle'), pane('w2:p6Z', 'done')])).toEqual([{ paneId: 'w2:p6Z', sessionId: '01a21678' }]);
+        });
+
+        it('gives a thread being written to the one Codex at work, the other idle', () => {
+            const dir = home();
+            // Begun long after both started: only herdr's statuses tell.
+            const file = rollout(dir, 'later', '/alma', NOW - 120_000);
+            fs.utimesSync(file, new Date(NOW - 5_000), new Date(NOW - 5_000));
+            const at = (s: number) => () => [
+                { paneId: 'w2:p6Y', started: s - 400_000 },
+                { paneId: 'w2:p6Z', started: s - 300_000 },
+            ];
+            const finder = new CodexSessionFinder(dir, () => NOW, at(NOW), () => null);
+            expect(finder.find([pane('w2:p6Y', 'idle'), pane('w2:p6Z', 'working')])).toEqual([{ paneId: 'w2:p6Z', sessionId: 'later' }]);
+            // Not when the other could be at it too.
+            const unsure = new CodexSessionFinder(dir, () => NOW, at(NOW), () => null);
+            expect(unsure.find([pane('w2:p6Y', 'working'), pane('w2:p6Z', 'working')])).toEqual([]);
+            const done = new CodexSessionFinder(dir, () => NOW, at(NOW), () => null);
+            expect(done.find([pane('w2:p6Y', 'done'), pane('w2:p6Z', 'working')])).toEqual([]);
+        });
+
+        it('stays unsure while the other Codex is at work', () => {
+            const dir = home();
+            rollout(dir, '01a21678', '/alma', THREAD);
+            const finder = new CodexSessionFinder(dir, () => NOW, procs, () => null);
+            expect(finder.find([pane('w2:p6Y', 'working'), pane('w2:p6Z', 'working')])).toEqual([]);
+        });
+
+        it('says why a pane has no thread, for its empty chat', () => {
+            const dir = home();
+            rollout(dir, 'shared', '/alma', THREAD);
+            const finder = new CodexSessionFinder(dir, () => NOW, procs, () => null);
+            expect(finder.find([pane('w2:p6Y', 'working'), pane('w2:p6Z', 'working')])).toEqual([]);
+            const why = finder.explain('w2:p6Z');
+            expect(why).toMatchObject({ cwd: '/alma', since: P6Z, thread: 'shared', rivals: ['w2:p6Y'] });
+            expect(why!.searched).toContain(path.join(dir, '.codex', 'sessions'));
+            // Nothing to say once it is named, or of a pane gone.
+            expect(finder.find([pane('w2:p6Z', 'working')])).toEqual([{ paneId: 'w2:p6Z', sessionId: 'shared' }]);
+            expect(finder.explain('w2:p6Z')).toBeNull();
+            expect(finder.explain('w2:p6Y')).toBeNull();
+        });
+
+        it('keeps the thread through an interrupt, and reads the rollout it goes on in', () => {
+            const dir = home();
+            const id = '01a21678-63b9-7782-82b6-fb1f964c126c';
+            const file = rollout(dir, id, '/alma', THREAD);
+            const finder = new CodexSessionFinder(dir, () => NOW, procs, () => null);
+            const panes = [pane('w2:p6Y', 'idle'), pane('w2:p6Z', 'working')];
+            expect(finder.find(panes)).toEqual([{ paneId: 'w2:p6Z', sessionId: id }]);
+            // Interrupted and continued: the same thread goes on in the same file.
+            fs.appendFileSync(file, JSON.stringify({ type: 'event_msg', payload: { type: 'turn_aborted', reason: 'interrupted' } }) + '\n');
+            const named = [pane('w2:p6Y', 'idle'), { ...codex('w2:p6Z', '/alma', id), agent_status: 'working' }];
+            expect(finder.find(named)).toEqual([]);
+            expect(findCodexTranscript(id, dir)).toBe(file);
+            // A Codex that resumes it after the interrupt writes on in a file of its own.
+            const resumed = path.join(path.dirname(file), `rollout-2026-10-30T12-30-00-${id}_01a2168f-0000-7000-8000-000000000000.jsonl`);
+            fs.writeFileSync(resumed, '{}\n');
+            fs.utimesSync(file, new Date(NOW - 10_000), new Date(NOW - 10_000));
+            expect(findCodexTranscript(id, dir)).toBe(resumed);
+        });
     });
 });
 

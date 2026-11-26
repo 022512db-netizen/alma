@@ -1015,8 +1015,25 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         data class Failed(val message: String) : Phase()
     }
 
+    /** What the computer tried when it couldn't tell which session a pane is
+     *  in (a Codex pane's `error.detail`), so the empty chat can say why. */
+    data class SessionMiss(val cwd: String, val searched: List<String>, val thread: String?, val rivals: List<String>) {
+        companion object {
+            fun from(j: JsonValue?): SessionMiss? {
+                val cwd = j?.get("cwd")?.string ?: return null
+                return SessionMiss(
+                    cwd,
+                    j["searched"]?.array?.mapNotNull { it.string } ?: emptyList(),
+                    j["thread"]?.string,
+                    j["rivals"]?.array?.mapNotNull { it.string } ?: emptyList(),
+                )
+            }
+        }
+    }
+
     var items by mutableStateOf<List<HerdrChatItem>>(emptyList()); private set
     var phase by mutableStateOf<Phase>(Phase.Loading); private set
+    var miss by mutableStateOf<SessionMiss?>(null); private set
     var loadingOlder by mutableStateOf(false); private set
     /** Bumped when new items arrive at the bottom, so the view can follow. */
     var appendCount by mutableIntStateOf(0); private set
@@ -1140,6 +1157,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                         generation += 1
                     }
                 }
+                miss = SessionMiss.from(json?.get("error")?.get("detail"))
                 phase = Phase.Unavailable(code)
                 return
             }

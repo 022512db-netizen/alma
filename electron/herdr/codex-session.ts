@@ -83,6 +83,25 @@ export interface CodexThread {
     side?: boolean;
 }
 
+/**
+ * Why a Codex pane's chat can't be shown yet: the folder and session folders
+ * looked in, and the thread it may be on that other Codex tabs there could
+ * have begun as well.
+ */
+export interface CodexSessionMiss {
+    cwd: string;
+    /** When its Codex started (or the pane was first seen running Codex). */
+    since: number;
+    searched: string[];
+    thread?: string;
+    thread_started?: number;
+    rivals?: string[];
+}
+
+/** How long after a Codex started a thread it began is the one it was opened with. */
+const OPENED_MS = 20_000;
+/** How recently a thread must have been written for the one pane at work to be its writer. */
+const FRESH_MS = 30_000;
 /** How long before the pane showed Codex its thread may have started. */
 const LEAD_MS = 60_000;
 /** How long before its process started a thread may say it started (ps drops the fraction of a second). */
@@ -152,6 +171,8 @@ export class CodexSessionFinder {
     private registry: { at: number; list: CodexThread[] | null } | null = null;
     /** The thread each hook-named pane was last named for by Alma, or judged its own. */
     private named = new Map<string, string>();
+    /** Why each waiting pane has no thread yet (see explain). */
+    private why = new Map<string, CodexSessionMiss>();
 
     constructor(
         home = os.homedir(),
@@ -185,6 +206,7 @@ export class CodexSessionFinder {
         const waiting = panes.filter(p => p.agent === 'codex' && !p.agent_session?.value && p.cwd);
         const ids = new Set(waiting.map(p => p.pane_id));
         for (const id of this.firstSeen.keys()) if (!ids.has(id)) this.firstSeen.delete(id);
+        for (const id of this.why.keys()) if (!ids.has(id)) this.why.delete(id);
         if (waiting.length === 0) return switched;
         for (const p of waiting) if (!this.firstSeen.has(p.pane_id)) this.firstSeen.set(p.pane_id, t);
 
@@ -226,7 +248,27 @@ export class CodexSessionFinder {
         // thread after it gave that pane the other's chat whenever the older
         // Codex wrote first, and left the other pane empty or on the first
         // one's thread (Discord: antigenus).
-        const alone = (paneId: string, r: Rollout) => !waiting.some(q => q.pane_id !== paneId && couldBegin(q, r));
+        //
+        // Unless the others are not at work: then the thread is this pane's
+        // when herdr says it is at work while the thread is being written
+        // and they sit idle, or when the thread began within seconds of its
+        // Codex starting, long after theirs (the task `alma herdr new`
+        // opened it with, or the first prompt typed into it). Without
+        // this, a Codex tab left idle in a folder kept every later Codex tab
+        // there from ever being named, and their chats stayed empty while
+        // their screens showed the whole conversation (yetone, 2026-11-26).
+        const startOf = (q: Pane) => own.get(q.pane_id)?.started ?? this.firstSeen.get(q.pane_id) ?? t;
+        const rivalsOf = (paneId: string, r: Rollout) => waiting.filter(q => q.pane_id !== paneId && couldBegin(q, r));
+        const alone = (paneId: string, r: Rollout) => {
+            const rivals = rivalsOf(paneId, r);
+            if (rivals.length === 0) return true;
+            const me = waiting.find(w => w.pane_id === paneId);
+            const busy = (q: Pane) => q.agent_status === 'working' || q.agent_status === 'blocked';
+            if (!me || rivals.some(busy)) return false;
+            if (busy(me) && rivals.every(q => q.agent_status === 'idle') && (r.written ?? r.started) >= t - FRESH_MS) return true;
+            const s = startOf(me);
+            return r.started >= s - PROCESS_SLACK_MS && r.started <= s + OPENED_MS && rivals.every(q => startOf(q) < r.started - OPENED_MS);
+        };
         const give = (paneId: string, sessionId: string) => {
             this.reported.add(sessionId);
             claimed.add(sessionId);
@@ -256,7 +298,28 @@ export class CodexSessionFinder {
             if (!alone(paneId, list[0])) continue;
             give(paneId, list[0].id);
         }
+
+        // Why each pane still has no thread, for its empty chat to say.
+        for (const p of waiting) {
+            if (given.has(p.pane_id) || !p.cwd) {
+                this.why.delete(p.pane_id);
+                continue;
+            }
+            const mine = rollouts.filter(r => r.cwd === p.cwd && r.started >= startOf(p) - LEAD_MS).sort((a, b) => a.started - b.started);
+            const shared = mine.find(r => rivalsOf(p.pane_id, r).length > 0);
+            this.why.set(p.pane_id, {
+                cwd: p.cwd,
+                since: startOf(p),
+                searched: this.homes().map(h => this.files.join(h, 'sessions')),
+                ...(shared ? { thread: shared.id, thread_started: shared.started, rivals: rivalsOf(p.pane_id, shared).map(q => q.pane_id) } : {}),
+            });
+        }
         return [...switched, ...out];
+    }
+
+    /** Why a Codex pane has no thread named yet, from the last look; null when it has one or was never looked at. */
+    explain(paneId: string): CodexSessionMiss | null {
+        return this.why.get(paneId) ?? null;
     }
 
     /** One pass over the panes whose Codex process is known and that have no thread yet. */

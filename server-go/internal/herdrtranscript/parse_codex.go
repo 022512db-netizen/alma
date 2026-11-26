@@ -4,7 +4,12 @@ import (
 	"bytes"
 	"crypto/sha1"
 	"encoding/hex"
+	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -14,7 +19,7 @@ import (
 func (t *Transcript) parseCodex(buf []byte, tools map[string]*Item) []*Item {
 	p := t.newParser(tools)
 	lines(buf, func(line []byte) {
-		if !bytes.Contains(line, []byte(`"response_item"`)) && !bytes.Contains(line, []byte(`"turn_aborted"`)) && !bytes.Contains(line, []byte(`"compacted"`)) {
+		if !bytes.Contains(line, []byte(`"response_item"`)) && !bytes.Contains(line, []byte(`"turn_aborted"`)) && !bytes.Contains(line, []byte(`"compacted"`)) && !bytes.Contains(line, []byte(`"CommandExecution"`)) {
 			return
 		}
 		e, ok := parseJSON(line)
@@ -43,12 +48,72 @@ func (t *Transcript) parseCodex(buf []byte, tools map[string]*Item) []*Item {
 			if get(pl, "type") == "turn_aborted" {
 				p.push(&Item{ID: id(), Kind: "notice", Time: time(), Text: "Interrupted"})
 			}
+			// Not at a turn's end: a command can finish after it (an
+			// interrupt doesn't stop one in the background), and reports
+			// so then.
+			if get(pl, "type") == "item_completed" && is(get(pl, "item"), "type", "CommandExecution") {
+				t.codexCommandRan(p, get(pl, "item"), time())
+			}
 			return
 		}
 		if etype != "response_item" {
 			return
 		}
 		ptype, _ := get(pl, "type").(string)
+		// Code mode: a JavaScript cell that runs the model's tools.
+		if ptype == "custom_tool_call" && get(pl, "name") == "exec" {
+			itemID := id()
+			callID := nz(get(pl, "call_id"), itemID)
+			src, _ := get(pl, "input").(string)
+			cell := parseCodexCell(src)
+			if len(cell.commands) > 0 {
+				// Each command it starts is a Bash call of its own; what
+				// it ran and printed comes with its CommandExecution.
+				for i, c := range cell.commands {
+					n := strconv.Itoa(i)
+					if c.asks {
+						text := "Codex asks to run outside the sandbox"
+						if c.justification != "" {
+							text += ": " + c.justification
+						}
+						p.push(&Item{ID: callID + "#" + n + ":ask", Kind: "notice", Time: time(), Text: text})
+					}
+					var just any = undef
+					if c.asks {
+						just = c.justification
+					}
+					input := obj("command", c.command, "justification", just)
+					item := &Item{ID: itemID + "#" + n, Kind: "tool", Time: time(), Tool: newTool(
+						"id", callID+"#"+n, "name", "Bash", "summary", summaryOrUndef("Bash", input),
+						"input", trimInput(input), "done", false)}
+					p.local[item.Tool.ID()] = item
+					p.push(item)
+				}
+				return
+			}
+			// Checking on commands still running: the TUI shows nothing for it.
+			if cell.polls {
+				return
+			}
+			name := "exec"
+			if len(cell.tools) > 0 {
+				name = cell.tools[0]
+			}
+			input := obj("input", orDefault(getU(pl, "input"), ""))
+			item := &Item{ID: itemID, Kind: "tool", Time: time(), Tool: newTool(
+				"id", callID, "name", name, "summary", summaryOrUndef(name, input),
+				"input", trimInput(input), "done", false)}
+			p.local[callID] = item
+			p.push(item)
+			return
+		}
+		// Waiting on a cell that handed back early.
+		if ptype == "function_call" && get(pl, "name") == "wait" {
+			return
+		}
+		if ptype == "custom_tool_call_output" && t.codexCellEnded(p, pl) {
+			return
+		}
 		switch ptype {
 		case "message":
 			role := get(pl, "role")
@@ -101,14 +166,220 @@ func (t *Transcript) parseCodex(buf []byte, tools map[string]*Item) []*Item {
 				return
 			}
 			text, images, failed := t.codexOutput(get(pl, "output"))
+			// A code-mode cell's output, under Codex's header.
+			state, rest := codexCellOutput(text)
 			var isError any = undef
-			if failed {
+			if failed || state == "failed" {
 				isError = true
 			}
-			setResult(item.Tool, stripANSI(text), images, isError)
+			setResult(item.Tool, stripANSI(rest), images, isError)
 		}
 	})
 	return p.done()
+}
+
+// touch emits again an item from an earlier read that this one changed.
+func (p *parser) touch(item *Item) {
+	if (item.Tool != nil && p.local[item.Tool.ID()] == item) || p.emitted[item.ID] {
+		return
+	}
+	p.emitted[item.ID] = true
+	p.out = append(p.out, item)
+}
+
+var reCellCallID = regexp.MustCompile(`#[0-9]+$`)
+
+// toolInput is the call's input object, nil when it has none.
+func toolInput(tool *Tool) *jsonx.Object {
+	in, _ := tool.vals["input"].(*jsonx.Object)
+	return in
+}
+
+// codexCommandRan: a command a code-mode cell started has finished (an
+// `item_completed` CommandExecution). The Bash call the cell showed for it
+// gets what it printed, matched by its command (or, when the cell built it
+// in a way not read, the first such call still running). One that asked to
+// leave the sandbox ran, so the user approved it.
+func (t *Transcript) codexCommandRan(p *parser, x any, time string) {
+	var argv any = []any{}
+	if a, ok := get(x, "command").([]any); ok {
+		argv = a
+	}
+	_, shell := CodexTool(obj("type", "local_shell_call", "action", obj("command", argv)))
+	command, _ := get(shell, "command").(string)
+	cwd := codexFileURLPath(get(x, "cwd"))
+
+	var open []*Item
+	add := func(it *Item) {
+		if it.Tool == nil || it.Tool.name() != "Bash" || it.Tool.Done() || !reCellCallID.MatchString(it.Tool.ID()) {
+			return
+		}
+		if in := toolInput(it.Tool); in != nil {
+			if _, ok := in.Val("command").(string); ok {
+				open = append(open, it)
+			}
+		}
+	}
+	if p.tools != nil {
+		for _, it := range p.tools {
+			add(it)
+		}
+	}
+	for _, it := range p.local {
+		add(it)
+	}
+	// In the order the cells asked for them (by time, then place in the cell).
+	place := func(it *Item) (string, float64) {
+		id := it.Tool.ID()
+		k := strings.LastIndexByte(id, '#')
+		n, _ := strconv.ParseFloat(id[k+1:], 64)
+		return id[:k], n
+	}
+	sort.SliceStable(open, func(a, b int) bool {
+		x, y := open[a], open[b]
+		if x.Time != y.Time {
+			return x.Time < y.Time
+		}
+		xc, xn := place(x)
+		yc, yn := place(y)
+		if xc != yc {
+			return xc < yc
+		}
+		return xn < yn
+	})
+	// A command longer than a call's input keeps is matched cut as it was.
+	asked := truncate(command, 4000)
+	var item *Item
+	for _, it := range open {
+		if toolInput(it.Tool).Val("command") == asked {
+			item = it
+			break
+		}
+	}
+	if item == nil {
+		for _, it := range open {
+			if toolInput(it.Tool).Val("command") == "" {
+				item = it
+				break
+			}
+		}
+	}
+	if item == nil {
+		key := orStr(get(x, "id"))
+		if key == "" {
+			sum := sha1.Sum([]byte(command))
+			key = "codex-exec-" + hex.EncodeToString(sum[:])[:16]
+		}
+		if p.local[key] != nil || (p.tools != nil && p.tools[key] != nil) {
+			return
+		}
+		item = &Item{ID: key, Kind: "tool", Time: time, Tool: newTool("id", key, "name", "Bash", "input", jsonx.NewObject(), "done", false)}
+		p.local[key] = item
+		p.push(item)
+	} else {
+		p.touch(item)
+	}
+	tool := item.Tool
+	in := jsonx.NewObject()
+	asks := false
+	if old := toolInput(tool); old != nil {
+		_, asks = old.Get("justification")
+		for _, k := range old.Keys() {
+			in.Set(k, old.Val(k))
+		}
+	}
+	in.Set("command", command)
+	if cwd != "" {
+		in.Set("cwd", cwd)
+	}
+	tool.set("input", trimInput(in))
+	tool.set("summary", summaryOrUndef("Bash", tool.vals["input"]))
+	output, _ := get(x, "aggregated_output").(string)
+	exit, hasExit := get(x, "exit_code").(float64)
+	declined := is(x, "status", "declined")
+	failed := is(x, "status", "failed") || declined || (hasExit && exit != 0)
+	var result any = undef
+	if r := truncate(stripANSI(output), 6000); r != "" {
+		result = r
+	} else if failed && hasExit {
+		result = "Exited (status " + jsonx.FormatNumber(exit) + ")"
+	}
+	tool.set("result", result)
+	var isError any = undef
+	if failed {
+		isError = true
+	}
+	tool.set("is_error", isError)
+	tool.set("done", true)
+	if asks {
+		if declined {
+			p.push(&Item{ID: tool.ID() + ":declined", Kind: "notice", Time: time, Text: "You declined Codex's request to run " + command})
+		} else {
+			p.push(&Item{ID: tool.ID() + ":approved", Kind: "notice", Time: time, Text: "You approved Codex to run " + command})
+		}
+	}
+}
+
+// codexCellEnded: a code-mode cell that ran commands has handed back. Its
+// commands report for themselves (one may run on in the background long
+// after), so only a request to leave the sandbox the user refused ends
+// here: it never ran. False when the output is not such a cell's.
+func (t *Transcript) codexCellEnded(p *parser, pl any) bool {
+	callID := nz(get(pl, "call_id"), "")
+	var mine []*Item
+	for i := 0; ; i++ {
+		k := callID + "#" + strconv.Itoa(i)
+		item := p.local[k]
+		if item == nil && p.tools != nil {
+			item = p.tools[k]
+		}
+		if item == nil {
+			break
+		}
+		mine = append(mine, item)
+	}
+	if len(mine) == 0 {
+		return false
+	}
+	text, _, _ := t.codexOutput(get(pl, "output"))
+	state, rest := codexCellOutput(text)
+	if state == "running" || !codexCellDeclined(rest) {
+		return true
+	}
+	for _, item := range mine {
+		tool := item.Tool
+		in := toolInput(tool)
+		if tool.Done() || in == nil {
+			continue
+		}
+		if _, asks := in.Get("justification"); !asks {
+			continue
+		}
+		tool.set("done", true)
+		tool.set("is_error", true)
+		tool.set("result", orUndef(truncate(stripANSI(rest), 6000)))
+		p.touch(item)
+		p.push(&Item{ID: tool.ID() + ":declined", Kind: "notice", Time: item.Time, Text: trim("You declined Codex's request to run " + tool.Command())})
+	}
+	return true
+}
+
+// codexFileURLPath is codexFileUrlPath: `file:///Users/me/repo` as a path;
+// a plain path stays as it is; "" for none.
+func codexFileURLPath(v any) string {
+	s, ok := v.(string)
+	if !ok || s == "" {
+		return ""
+	}
+	if !strings.HasPrefix(s, "file://") {
+		return s
+	}
+	// decodeURIComponent throws on a bad escape or bytes that are not UTF-8.
+	d, err := url.PathUnescape(s[len("file://"):])
+	if err != nil || !utf8.ValidString(d) {
+		return ""
+	}
+	return d
 }
 
 // codexText is the input_text and output_text blocks, joined by "\n".

@@ -163,6 +163,8 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	phase := st.Phase
 	agentHasWorked := pane.AgentStatus == "working" || pane.AgentStatus == "done" || pane.AgentStatus == "blocked"
 	unavailable := ""
+	// Which pane and where the Mac looked, under the message (Codex).
+	unavailableDetail := ""
 	if phase.Kind == "unavailable" {
 		switch {
 		case phase.Code == "transcript_not_found" && agentHasWorked:
@@ -173,6 +175,30 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			unavailable = i18n.T("herdr.chat.remoteUnavailable", "Alma can't read {{name}}'s chat on the computer it runs on. Use the screen view instead.", "name", agent)
 		case phase.Code == "no_agent_session" && pane.OpensAsChat() && agentHasWorked && pane.Agent == "claude":
 			unavailable = i18n.T("herdr.chat.sessionUnknown", "Alma can't tell which Claude session this pane is in yet, so the chat can't show it. It keeps looking; until then the screen view shows the conversation.")
+		// It has been talking (or there is a session it could be): say why
+		// Alma can't tell which, rather than "nothing written yet".
+		case phase.Code == "no_agent_session" && pane.OpensAsChat() && (agentHasWorked || phase.Miss != nil && phase.Miss.Thread != ""):
+			miss := phase.Miss
+			switch {
+			case miss != nil && miss.Thread != "" && len(miss.Rivals) > 0:
+				thread := miss.Thread
+				if len(thread) > 8 {
+					thread = thread[:8]
+				}
+				unavailable = i18n.T("herdr.chat.sessionShared", "Another {{name}} tab in this folder, {{panes}}, could have started the same session ({{thread}}), so Alma won't guess which pane it belongs to. Send a message in this pane, or close the other tab, and Alma will pick up the session that answers.",
+					"name", agent, "panes", strings.Join(miss.Rivals, ", "), "thread", thread)
+			case miss != nil:
+				unavailable = i18n.T("herdr.chat.sessionNotStarted", "No {{name}} session in this folder has started since this pane opened.", "name", agent)
+			default:
+				unavailable = i18n.T("herdr.chat.sessionUnknownAgent", "Alma can't tell which {{name}} session this pane is in yet.", "name", agent)
+			}
+			unavailableDetail = i18n.T("herdr.chat.sessionPane", "Pane {{pane}}", "pane", pane.ID)
+			if miss != nil {
+				unavailableDetail += "\n" + miss.Cwd
+				if len(miss.Searched) > 0 {
+					unavailableDetail += "\n" + i18n.T("herdr.chat.sessionLookedIn", "Looked in {{dirs}}", "dirs", strings.Join(miss.Searched, ", "))
+				}
+			}
 		case phase.Code == "no_agent_session" && pane.OpensAsChat():
 			unavailable = i18n.T("herdr.chat.noTranscriptYet", "The agent hasn't written anything in this session yet.")
 		case phase.Code == "unsupported_agent":
@@ -344,6 +370,9 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						ui.Column(c.Key("hdc-unavail")).AlignItems(ui.Center).Gap(6.5).Padding(52, 0, 0, 0).Children(func() {
 							ui.Icon(c, hdcs3MessageSquareDashed).Size(19.5, 19.5).TextColor(p.MutedForeground.Alpha(.7))
 							ui.Text(c, msg).FontSize(13).TextColor(p.MutedForeground).TextAlign(ui.Center).MaxWidth(340)
+							if unavailableDetail != "" && msg == unavailable {
+								ui.Text(c.Key("hdc-unavail-detail"), unavailableDetail).FontSize(11).TextColor(p.MutedForeground.Alpha(.75)).TextAlign(ui.Center).MaxWidth(340)
+							}
 							if hdcOutlineBtn(c.Key("hdc-show-screen"), p, hdciSquareTerminal, i18n.T("herdr.pane.showScreen", "Show terminal")).
 								Margin(3.25, 0, 0, 0).Clicked() {
 								showScreen()

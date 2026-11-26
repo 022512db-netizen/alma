@@ -727,9 +727,10 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
                             phase.code == "remote_unavailable" ->
                                 "Alma can't read ${pane.agentName}'s chat on the computer it runs on. Use the screen view instead."
                             // It has been talking, so "send it a message" would be wrong: Alma hasn't found its session yet.
+                            // Say which pane, where the computer looked and why it didn't match.
                             phase.code == "no_agent_session" && pane.opensInChat &&
-                                pane.agentStatus in setOf(AgentStatus.Working, AgentStatus.Done, AgentStatus.Blocked) ->
-                                "Alma can't tell which ${pane.agentName} session this pane is in yet. Use the screen view until then."
+                                (pane.agentStatus in setOf(AgentStatus.Working, AgentStatus.Done, AgentStatus.Blocked) || model.miss?.thread != null) ->
+                                sessionMissText(pane, model.miss)
                             phase.code == "no_agent_session" && pane.opensInChat -> "Send ${pane.agentName} a message to start."
                             // An Alma on the computer older than this agent's support.
                             phase.code == "unsupported_agent" && (pane.agent == "pi" || pane.agent == "codex") ->
@@ -2501,4 +2502,25 @@ internal fun EditPreview(tool: HerdrToolCall) {
             }
         }
     }
+}
+
+/** Why a pane that has been talking has no chat: which pane, the folder and
+ *  session folders the computer looked in, and what stopped it. */
+private fun sessionMissText(pane: HerdrPane, miss: AgentChatModel.SessionMiss?): String {
+    val why = when {
+        miss?.thread != null && miss.rivals.isNotEmpty() ->
+            "Another ${pane.agentName} tab in this folder, ${miss.rivals.joinToString(", ")}, could have started the same session " +
+                "(${miss.thread.take(8)}), so Alma won't guess which pane it belongs to. " +
+                "Send a message in this pane, or close the other tab, and Alma will pick up the session that answers."
+        miss != null -> "No ${pane.agentName} session in this folder has started since this pane opened."
+        else -> "Alma can't tell which ${pane.agentName} session this pane is in yet."
+    }
+    val where = buildList {
+        add("Pane ${pane.id}")
+        if (miss != null) {
+            add(miss.cwd)
+            if (miss.searched.isNotEmpty()) add("Looked in ${miss.searched.joinToString(", ")}")
+        }
+    }
+    return why + "\n\n" + where.joinToString("\n")
 }

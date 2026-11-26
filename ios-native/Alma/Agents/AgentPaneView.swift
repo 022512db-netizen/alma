@@ -455,6 +455,39 @@ extension AgentStatus {
     }
 }
 
+/// Why a pane that has been talking has no chat: which pane, the folder and
+/// session folders the Mac looked in, and what stopped it, with what helps.
+private struct SessionMissText: View {
+    let pane: HerdrPane
+    let miss: AgentChatModel.SessionMiss?
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if let miss, let thread = miss.thread, !miss.rivals.isEmpty {
+                Text("Another \(pane.agentName) tab in this folder, \(miss.rivals.joined(separator: ", ")), could have started the same session (\(String(thread.prefix(8)))), so Alma won't guess which pane it belongs to.")
+                Text("Send a message in this pane, or close the other tab, and Alma will pick up the session that answers.")
+            } else if miss != nil {
+                Text("No \(pane.agentName) session in this folder has started since this pane opened.")
+            } else {
+                Text("Alma can't tell which \(pane.agentName) session this pane is in yet.")
+            }
+            VStack(spacing: 2) {
+                Text("Pane \(pane.id)")
+                if let miss {
+                    Text(miss.cwd).truncationMode(.middle)
+                    if !miss.searched.isEmpty {
+                        Text("Looked in \(miss.searched.joined(separator: ", "))")
+                    }
+                }
+            }
+            .font(.caption.monospaced())
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+            .textSelection(.enabled)
+        }
+    }
+}
+
 // MARK: - Chat
 
 private struct AgentChatView: View {
@@ -574,8 +607,9 @@ private struct AgentChatView: View {
                     // An agent on another machine hc can't read files on.
                     case "remote_unavailable": Text("Alma can't read \(pane.agentName)'s chat on the computer it runs on. Use the screen view instead.")
                     // It has been talking, so "send it a message" would be wrong: Alma hasn't found its session yet.
-                    case "no_agent_session" where pane.opensInChat && [.working, .done, .blocked].contains(pane.agentStatus):
-                        Text("Alma can't tell which \(pane.agentName) session this pane is in yet. Use the screen view until then.")
+                    // Say which pane, where the Mac looked and why it didn't match.
+                    case "no_agent_session" where pane.opensInChat && ([.working, .done, .blocked].contains(pane.agentStatus) || model.miss?.thread != nil):
+                        SessionMissText(pane: pane, miss: model.miss)
                     case "no_agent_session" where pane.opensInChat: Text("Send \(pane.agentName) a message to start.")
                     // An Alma on the Mac older than this agent's support.
                     case "unsupported_agent" where pane.agent == "pi" || pane.agent == "codex":

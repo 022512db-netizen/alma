@@ -58,7 +58,6 @@
 "Allow Alma to use the microphone in Settings to talk instead of typing." = "在设置中允许 Alma 使用麦克风，就能用说话代替打字。";
 "Allow the camera in Settings, or paste the pairing link instead." = "请在设置中允许使用相机，或改为粘贴配对链接。";
 "Alma can't read %@'s chat on the computer it runs on. Use the screen view instead." = "Alma 无法在运行 %@ 的电脑上读取它的对话，请改用屏幕视图。";
-"Alma can't tell which %@ session this pane is in yet. Use the screen view until then." = "Alma 还无法确定这个窗格是哪个 %@ 会话，在此之前请使用屏幕视图。";
 "Alma decides whether to tell you, and hands real work to a thread." = "Alma 会判断是否告诉你，并把真正要做的事交给一个对话。";
 "Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma in TestFlight usually fixes this." = "Alma 最近两次都没能正常打开，所以这次直接打开对话列表，没有恢复上次的页面。在 TestFlight 中更新 Alma 通常可以解决。";
 "Alma on your Mac couldn’t read notifications. It will keep trying." = "Mac 上的 Alma 无法读取通知，会继续尝试。";
@@ -1298,3 +1297,9 @@
 "This chat will be deleted for good. This can't be undone." = "此对话将被永久删除，且无法撤销。";
 "Couldn't Restore the Chat" = "无法恢复对话";
 "Couldn't Delete the Chat" = "无法删除对话";
+"Another %@ tab in this folder, %@, could have started the same session (%@), so Alma won't guess which pane it belongs to." = "同一文件夹里另一个 %1$@ 标签页（%2$@）也可能开启了这个会话（%3$@），Alma 不会去猜它属于哪个窗格。";
+"Send a message in this pane, or close the other tab, and Alma will pick up the session that answers." = "在这个窗格里发条消息，或关掉另一个标签页，Alma 就会认出回应的那个会话。";
+"No %@ session in this folder has started since this pane opened." = "这个窗格打开之后，这个文件夹里还没有新的 %@ 会话。";
+"Alma can't tell which %@ session this pane is in yet." = "Alma 还无法确定这个窗格是哪个 %@ 会话。";
+"Pane %@" = "窗格 %@";
+"Looked in %@" = "查找位置：%@";
