@@ -45,7 +45,11 @@ type Config struct {
 	HealthPath string
 	// OnReady runs (in its own goroutine) each time a child becomes healthy.
 	OnReady func(port int)
-	Logf    func(format string, args ...any)
+	// Prime (G23) runs each time a child first answers its health check,
+	// before it is marked ready: nothing waiting for the child reaches it
+	// until Prime returns.
+	Prime func(ctx context.Context, port int)
+	Logf  func(format string, args ...any)
 	// Lazy (G19, ALMA_GO_LAZY_NODE=1) holds the first start back until
 	// Demand: the Go server answers alone until something needs Node.
 	Lazy bool
@@ -292,7 +296,13 @@ func (s *Supervisor) runOnce(ctx context.Context) error {
 	hctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() {
-		if s.waitHealthy(hctx, port) == nil && s.markReady(gen) {
+		if s.waitHealthy(hctx, port) != nil {
+			return
+		}
+		if s.cfg.Prime != nil {
+			s.cfg.Prime(hctx, port)
+		}
+		if s.markReady(gen) {
 			if s.cfg.OnReady != nil {
 				go s.cfg.OnReady(port)
 			}

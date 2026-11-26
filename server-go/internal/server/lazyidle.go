@@ -61,12 +61,20 @@ func (s *Server) idleFor(group string) bool { return lazyIdleOn(group) && s.node
 // {ensureError: null, store: false, recorder: null}. After an idle answer
 // that Node's route would have run ensureActivityServices() for
 // (activityOwed), Node's store exists, so the read ensures it (G23).
+// Idle, an ensure is answered too (G23, activityEnsuredIdle): the services
+// a Node started now would build, which the child builds when it wakes
+// (activityPrime).
 func (s *Server) activityState(ctx context.Context, ensure bool) (nodebridge.ActivityState, error) {
 	if s.activityOwed.Load() {
 		ensure = true
 	}
 	if !ensure && s.idleFor("ACTIVITY") {
 		return nodebridge.ActivityState{}, nil
+	}
+	if ensure {
+		if st, ok := s.activityEnsuredIdle(ctx); ok {
+			return st, nil
+		}
 	}
 	return s.Bridge.ActivityState(ctx, ensure)
 }

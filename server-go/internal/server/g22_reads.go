@@ -42,13 +42,19 @@ func (s *Server) activityConfigIdle(ctx context.Context) (*jsonx.Object, bool) {
 	if err != nil {
 		return nil, false
 	}
+	var section any
 	if st != nil { // nil: no settings row yet, Node's default too
-		if v, has := st.Get("activityRecorder"); has && v != nil {
-			return nil, false // Node's config is the section's
-		}
+		section = st.Val("activityRecorder")
+	}
+	if section != nil && !lazyIdleOn("ACTIVITYSVC") {
+		return nil, false // Node's config is the section's (G23: Go's too)
+	}
+	cfg, ok := activity.RecorderConfig(home, section)
+	if !ok {
+		return nil, false
 	}
 	s.activityOwed.Store(true) // Node's GET /config runs ensureActivityServices()
-	return activity.DefaultConfig(home), true
+	return cfg, true
 }
 
 // teamIdleReads are the reads whose answer, hosting nothing and a member

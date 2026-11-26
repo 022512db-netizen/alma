@@ -164,6 +164,11 @@ func normalizeConfig(c *jsonx.Object) (*jsonx.Object, error) {
 	return c, nil
 }
 
+// putConfig is saveActivityRecorderConfig(req.body) and getConfig(): the
+// body goes to the op as sent (Node spreads it over the stored section,
+// keeps the strings of its sensitive apps and upgrades them, and the
+// recorder follows the section), and the answer is the recorder's config
+// after the op.
 func (s *Service) putConfig(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	cur, err := s.recorderConfig(r)
 	if err != nil {
@@ -180,16 +185,19 @@ func (s *Service) putConfig(w http.ResponseWriter, r *http.Request, body []byte,
 		}
 		merged.Set(k, p.Val(k))
 	}
-	cfg, err := normalizeConfig(merged)
-	if err != nil {
-		return err
+	if _, err := normalizeConfig(merged); err != nil {
+		return err // a value Node's Math.max would coerce
 	}
-	o, err := s.control(r, "update-config", func(q *jsonx.Object) { q.Set("config", cfg) })
+	o, err := s.control(r, "update-config", func(q *jsonx.Object) { q.Set("config", p) })
 	if err != nil {
 		return err
 	}
 	if opError(w, r, o) {
 		return nil
+	}
+	cfg, err := s.recorderConfig(r)
+	if err != nil {
+		return err // the op is idempotent: Node's route saves nothing new
 	}
 	httpx.JSON(w, r, http.StatusOK, cfg)
 	return nil

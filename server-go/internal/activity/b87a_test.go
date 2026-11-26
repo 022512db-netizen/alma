@@ -144,15 +144,24 @@ func TestConfigRoutes(t *testing.T) {
 	if *b.ensure != 1 {
 		t.Fatal("GET config runs ensureActivityServices", *b.ensure)
 	}
-	got := b.do(t, "PUT", "/api/activity-recorder/config", `{"jpegQuality":90.6,"enableOcr":false,"snapshotDebounceMs":1}`, 200)
+	// The body goes to the op as sent; the answer is the recorder's config
+	// after it (getConfig()).
+	put := `{"jpegQuality":90.6,"enableOcr":false,"snapshotDebounceMs":1}`
 	want := strings.Replace(strings.Replace(fullCfg, `"jpegQuality":55`, `"jpegQuality":91`, 1), `"snapshotDebounceMs":4000`, `"snapshotDebounceMs":3000`, 1)
 	want = strings.TrimSuffix(want, "}") + `,"enableOcr":false}`
-	if got != want {
+	answer := b.answer
+	b.answer = func(op string, req *jsonx.Object) (*jsonx.Object, error) {
+		b.st.Recorder = recorder(want)
+		return answer(op, req)
+	}
+	if got := b.do(t, "PUT", "/api/activity-recorder/config", put, 200); got != want {
 		t.Fatalf("got %s\nwant %s", got, want)
 	}
-	if strings.Join(b.ops, ",") != "update-config" || jsonx.MarshalString(b.lastReq.Val("config")) != want {
+	if strings.Join(b.ops, ",") != "update-config" || jsonx.MarshalString(b.lastReq.Val("config")) != put {
 		t.Fatal(b.ops, jsonx.MarshalString(b.lastReq))
 	}
+	b.answer = answer
+	b.st.Recorder = recorder(fullCfg)
 	// Not a JSON object, an ensure failure, an unanswerable bridge: Node's.
 	b.deferred(t, "PUT", "/api/activity-recorder/config", `[1]`)
 	b.deferred(t, "PUT", "/api/activity-recorder/config", `{"__proto__":{"x":1}}`)

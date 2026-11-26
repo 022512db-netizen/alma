@@ -412,6 +412,7 @@ func New(cfg Config) *Server {
 		cfg.Child.Env = memories.RetrievalChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	}
 	s.taskMirror = &tasks.Mirror{Dir: tasksStoreDir()}
+	cfg.Child.Prime = s.activityPrime // G23: services Go stood in for while Node was idle
 	userReady := cfg.Child.OnReady
 	cfg.Child.OnReady = func(port int) {
 		s.openDB()
@@ -1386,7 +1387,7 @@ func New(cfg Config) *Server {
 		Models: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
 		Chain:  rvChain}).Register(r)
 	s.Activity = &activity.Service{DB: s.DB, State: s.activityState, IdleConfig: s.activityConfigIdle, // B34, B87a, B87b; G19b, G22: idle answers
-		Control: s.Bridge.ActivityControl, OpenURL: activity.OpenExternal,
+		Control: s.activityControl, OpenURL: activity.OpenExternal, // G23: idle update-config and stop
 		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
 		Model: activity.Model{
 			Tool:       &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
