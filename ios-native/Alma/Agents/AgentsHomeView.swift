@@ -704,7 +704,7 @@ struct AgentsHomeView: View {
         let shown = needsYouAll ? rows : Array(rows.prefix(Self.trayRows))
         Section {
             if !needsYouFolded {
-                ForEach(shown, id: \.tab.id) { row in
+                ForEach(shown, id: \.tab.agentsNeedsRowID) { row in
                     tabRow(row.tab, snapshot: snapshot, route: AgentRoute.pane(row.pane.id))
                         .foldingRow(folds, "needsYou")
                         .id(Self.needsRowID(row.tab.id))
@@ -769,7 +769,7 @@ struct AgentsHomeView: View {
         let tabs = editMode.isEditing ? [] : pinnedTabs(snapshot).filter { later[$0.id] == nil }
         Section {
             if !pinnedFolded {
-                ForEach(tabs) { tab in
+                ForEach(tabs, id: \.agentsPinRowID) { tab in
                     tabRow(tab, snapshot: snapshot).foldingRow(folds, "pinned").id(Self.pinRowID(tab.id))
                     agentRows(tab, snapshot: snapshot).foldingRow(folds, "pinned")
                 }
@@ -788,7 +788,7 @@ struct AgentsHomeView: View {
         ForEach(shown(snapshot)) { ws in
             Section {
                 let tabs = snapshot.tabs(in: ws, sortedBy: chatSort).filter { !pins.contains($0.id) }
-                ForEach(tabs) { tab in
+                ForEach(tabs, id: \.agentsRowID) { tab in
                     tabRow(tab, snapshot: snapshot).id(Self.rowID(tab.id))
                     // Reordering moves tabs: their further agents wait.
                     if !editMode.isEditing { agentRows(tab, snapshot: snapshot) }
@@ -836,7 +836,7 @@ struct AgentsHomeView: View {
         let open = sidebarSelection?.wrappedValue
         Section {
             if !workingFolded {
-                ForEach(split.working) { tab in
+                ForEach(split.working, id: \.agentsRowID) { tab in
                     tabRow(tab, snapshot: snapshot)
                         .opacity(route(for: tab, in: snapshot) == open ? 1 : 0.55)
                         .foldingRow(folds, "working")
@@ -868,7 +868,7 @@ struct AgentsHomeView: View {
             let folded = foldBinding(section)
             Section {
                 if !folded.wrappedValue {
-                    ForEach(tabs) { tab in
+                    ForEach(tabs, id: \.agentsRowID) { tab in
                         tabRow(tab, snapshot: snapshot, time: snapshot.knowsTimes).foldingRow(folds, key).id(Self.rowID(tab.id))
                         agentRows(tab, snapshot: snapshot).foldingRow(folds, key)
                     }
@@ -2117,4 +2117,14 @@ private struct QueuePill: View {
             .accessibilityLabel(Text("\(blocked) waiting on you, \(done) finished"))
         }
     }
+}
+
+// A List finds a row for ScrollViewReader by its ForEach identity: an .id()
+// on a row scrolled out of sight is not looked up, so the queue pill's
+// scrollTo up to Needs You did nothing (2026-11-27, iPad). The rows' ForEach
+// ids are the same strings the pill and the scrubber scroll to.
+extension HerdrTab {
+    var agentsRowID: String { AgentsHomeView.rowID(id) }
+    var agentsNeedsRowID: String { AgentsHomeView.needsRowID(id) }
+    var agentsPinRowID: String { AgentsHomeView.pinRowID(id) }
 }

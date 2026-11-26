@@ -32,6 +32,8 @@ final class HerdrQueuePillUITests: XCTestCase {
         XCTAssertFalse(row.isHittable, "\(name): the row was in view before the tap")
         shot("pill-\(name)-before")
         pill.tap()
+        sleep(2)
+        shot("pill-\(name)-tapped")
         let shown = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: row)
         wait(for: [shown], timeout: 5)
         sleep(1)

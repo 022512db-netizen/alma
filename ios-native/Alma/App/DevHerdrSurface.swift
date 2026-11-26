@@ -146,6 +146,8 @@ enum DevHerdrFixture {
                     o["agent_status"] = "idle"
                     o["blocked_kind"] = nil
                 }
+                // An agent that quit mid-turn waits on you too.
+                o["agent_exited"] = nil
                 return .object(o)
             }
             tabs = tabs.map(answered)
