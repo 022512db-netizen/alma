@@ -22,7 +22,7 @@ const w1PdfAnnotCSS = `
 const w1PdfLinksJS = `
 let w1n = 0;
 const w1Open = u => { if (/^(https?:|mailto:)/i.test(u)) post('open:' + (++w1n) + ':' + u); };
-const w1Turn = p => { if (!doc || !(p >= 1 && p <= doc.numPages)) return; x = 0; y = 0; move(); page = p; post('pdf:n:' + p + ':' + doc.numPages); render(); };
+const w1Turn = p => { if (!doc || !(p >= 1 && p <= doc.numPages)) return; page = p; place = 1; told(p); render(); };
 const w1Links = {
   eventBus: { on() {}, off() {}, dispatch() {} },
   externalLinkEnabled: true,

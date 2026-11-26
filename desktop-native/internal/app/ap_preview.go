@@ -297,9 +297,24 @@ import * as pdfjs from '` + base + `/a/pdf.min.mjs';
 pdfjs.GlobalWorkerOptions.workerSrc = '` + base + `/a/pdf.worker.min.mjs';
 const post = t => { document.title = 'ap:' + t; };
 let doc = null, page = ` + strconv.Itoa(page) + `, scale = 1, x = 0, y = 0, task = null, shown = '', drag = null;
+// place: where the next page's render puts it, 1 its top, -1 its bottom.
+let place = 1, last = 0, over = 0, pad = false, moved = false, held = false, quiet = 0;
 let cv = document.getElementById('c');
 const pp = document.getElementById('p'), box = document.getElementById('w');
-const move = () => { pp.style.transform = 'translate(' + x + 'px, ' + y + 'px)'; };` + w1PdfLinksJS + `
+const move = () => { pp.style.transform = 'translate(' + x + 'px, ' + y + 'px)'; };
+// The pages this page turned to itself: Go hands each back through apGo,
+// and an echo that lands after a later turn must not undo it.
+const sent = [];
+const told = p => { sent.push({ p, at: Date.now() }); post('pdf:n:' + p + ':' + doc.numPages); };
+// room is how far the page reaches past the view on each side.
+const room = () => ({ x: Math.max(0, (cv.offsetWidth - box.clientWidth) / 2), y: Math.max(0, (cv.offsetHeight - box.clientHeight) / 2) });
+// pan moves v by d up to the edge at r, never pulling back a page dragged past it.
+const pan = (v, d, r) => d > 0 ? Math.max(v - d, Math.min(v, -r)) : Math.min(v - d, Math.max(v, r));
+const turn = d => {
+  const p = page + d;
+  if (!doc || p < 1 || p > doc.numPages) return false;
+  page = p; place = d; told(p); render(); return true;
+};` + w1PdfLinksJS + `
 async function render() {
   if (!doc) return;
   const key = page + '@' + scale;
@@ -317,6 +332,10 @@ async function render() {
   try { await t.promise; } catch (e) { return; }
   if (task !== t) return;
   off.id = 'c'; cv.replaceWith(off); cv = off;
+  if (place) {
+    x = 0; y = place > 0 ? room().y : -room().y; place = 0;
+    pp.style.transition = 'none'; move(); void pp.offsetWidth; if (!drag) pp.style.transition = '';
+  }
   // react-pdf's text layer: transparent, positioned spans over the canvas.
   const pe = document.getElementById('pg');
   pe.style.setProperty('--scale-round-x', '1px'); pe.style.setProperty('--scale-round-y', '1px');
@@ -328,7 +347,14 @@ async function render() {
     await new pdfjs.TextLayer({ container: tl, textContentSource: pg.streamTextContent({ includeMarkedContent: true }), viewport: vp }).render();
     const end = document.createElement('div'); end.className = 'endOfContent'; tl.append(end);
   } catch (e) {}` + w1PdfAnnotJS + `}
-window.apGo = (p, s) => { if (p !== page) { x = 0; y = 0; move(); } page = p; scale = s; render(); };
+window.apGo = (p, s) => {
+  const now = Date.now();
+  while (sent.length && now - sent[0].at > 1000) sent.shift();
+  const i = sent.findIndex(t => t.p === p);
+  if (i >= 0) sent.splice(0, i + 1);
+  else if (p !== page) { page = p; place = 1; }
+  scale = s; render();
+};
 window.apReset = () => { x = 0; y = 0; move(); };
 pdfjs.getDocument({ url: ` + apJSString(file) + ` }).promise.then(d => {
   doc = d; page = Math.min(Math.max(1, page), d.numPages);
@@ -340,14 +366,50 @@ box.addEventListener('mousedown', e => {
 });
 window.addEventListener('mousemove', e => { if (!drag) return; x = drag.x + e.clientX - drag.sx; y = drag.y + e.clientY - drag.sy; move(); });
 window.addEventListener('mouseup', () => { if (!drag) return; drag = null; pp.style.transition = 'transform .1s'; document.body.classList.remove('g'); });
+// The wheel scrolls the page and, past its end, turns to the next one, as
+// a viewer showing one page at a time does. A wheel's notch turns at once;
+// a touchpad swipe has to start at the edge, and turns one page however
+// long it coasts.
 box.addEventListener('wheel', e => {
-  if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault();
+  if (e.ctrlKey || e.metaKey) return zoom(e);
+  e.preventDefault();
+  const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? box.clientHeight : 1;
+  let dx = e.deltaX * k, dy = e.deltaY * k;
+  if (e.shiftKey && !dx) { dx = dy; dy = 0; }
+  const notch = e.deltaMode !== 0 || (!dx && Math.abs(dy) >= 50 && e.wheelDeltaY && e.wheelDeltaY % 120 === 0);
+  const now = performance.now();
+  if (now - last > 160) { pad = false; moved = false; held = false; }
+  if (now - last > 400 || Math.sign(dy) !== Math.sign(over)) over = 0;
+  last = now;
+  if (!notch) pad = true;
+  clearTimeout(quiet);
+  quiet = setTimeout(() => { if (!drag) pp.style.transition = ''; }, 200);
+  if (pad) { pp.style.transition = 'none'; if (held) return; }
+  const r = room();
+  if (dx) x = pan(x, dx, r.x);
+  if (dy) {
+    const ny = pan(y, dy, r.y), left = dy - (y - ny);
+    if (Math.abs(y - ny) > 0.5) moved = true;
+    y = ny;
+    if (Math.abs(left) > 0.5 && !(pad && moved)) {
+      over += left;
+      if (Math.abs(over) >= (pad ? 100 : Math.min(100, Math.abs(dy) / 2))) {
+        const d = over > 0 ? 1 : -1;
+        over = 0;
+        if (turn(d)) held = pad;
+      }
+    }
+  }
+  move();
+}, { passive: false });
+function zoom(e) {
+  e.preventDefault();
   const r = box.getBoundingClientRect();
   const ns = Math.min(Math.max(scale + (-e.deltaY * 0.01) * scale, 0.25), 5), f = ns / scale;
   const ox = e.clientX - r.left - r.width / 2 - x, oy = e.clientY - r.top - r.height / 2 - y;
   x -= ox * (f - 1); y -= oy * (f - 1); move();
   scale = ns; post('pdf:z:' + ns); render();
-}, { passive: false });
+}
 </script></body></html>`
 }
 
