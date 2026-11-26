@@ -23,7 +23,6 @@ import (
 	"database/sql"
 	"regexp"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -163,7 +162,14 @@ func BuildToday(runs, approvals []*jsonx.Object, rg TodayRange) TodayResult {
 			if e == "" {
 				e = summary
 			}
-			o.Set("summary", firstLineBut(e, title, 200))
+			// The error in the reader's words is the client's to say:
+			// failure and retries say what it was, summary keeps its own.
+			kind, retries, reason := ReadFailure(e)
+			setStr(o, "failure", kind)
+			if retries > 0 {
+				o.Set("retries", retries)
+			}
+			o.Set("summary", firstLineBut(reason, title, 200))
 			res.Attention = append(res.Attention, o)
 		case status == "waiting":
 			if waitingOn[str(r, "id")] {
@@ -173,14 +179,14 @@ func BuildToday(runs, approvals []*jsonx.Object, rg TodayRange) TodayResult {
 			if s == "" {
 				s = str(r, "lastStep")
 			}
-			o.Set("summary", firstLineBut(s, title, 200))
+			o.Set("summary", Gist(s, title, 200))
 			res.Attention = append(res.Attention, o)
 		case status == "skipped", r.Val("stopped") == true, IsQuietRunReply(summary),
 			inbound != nil && str(inbound, "action") == "ignore":
-			o.Set("summary", firstLineBut(summary, title, 200))
+			o.Set("summary", Gist(summary, title, 200))
 			res.Quiet = append(res.Quiet, o)
 		default:
-			o.Set("summary", firstLineBut(summary, title, 200))
+			o.Set("summary", Gist(summary, title, 200))
 			res.Items = append(res.Items, o)
 		}
 	}
@@ -214,20 +220,8 @@ func FirstLine(text string, max int) string { return firstLineBut(text, "", max)
 // firstLineBut is FirstLine past a line that only repeats skip: a report
 // that opens with its routine's name as a heading says something after it.
 func firstLineBut(text, skip string, max int) string {
-	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
-		l := jsonx.TrimJS(line)
-		if l == "" || mdRule.MatchString(l) || mdTableSplit.MatchString(l) {
-			continue
-		}
-		l = mdLead.ReplaceAllString(l, "")
-		l = mdLink.ReplaceAllString(l, "$1")
-		l = mdEmphasis.ReplaceAllString(l, "")
-		l = strings.Trim(jsonx.TrimJS(collapseJSSpace(l)), "|")
-		l = jsonx.TrimJS(l)
-		if l == "" || (skip != "" && strings.EqualFold(l, skip)) {
-			continue
-		}
-		return Clip(l, max)
+	if l := summaryLines(text, skip, 1); len(l) > 0 {
+		return Clip(l[0], max)
 	}
 	return ""
 }

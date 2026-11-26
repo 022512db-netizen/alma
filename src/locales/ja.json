@@ -24,7 +24,16 @@
             "emptyYesterday": "昨日は何もありませんでした",
             "emptyEarlier": "この数日は何もありませんでした",
             "loadFailed": "読み込めませんでした",
-            "retry": "再試行"
+            "retry": "再試行",
+            "failure": {
+                "quota": "利用枠を使い切りました",
+                "rateLimit": "リクエストが多すぎて制限されました",
+                "auth": "キーが無効か期限切れです",
+                "network": "接続できませんでした",
+                "overloaded": "サービスが混み合っています",
+                "retries": "{{count}} 回再試行しても失敗しました",
+                "unknown": "完了できませんでした"
+            }
         }
     },
     "timeClues": {

@@ -98,6 +98,10 @@ enum Theme {
         static let teal = Color(uiColor: UIColor(hex: 0x3FA796))
         static let navy = Color(uiColor: UIColor(hex: 0x1D3E8A))
         static let red = Color(uiColor: UIColor(hex: 0xE5534B))
+        /// Something went wrong, said quietly: a warm brown-red, not an alarm.
+        static let rust = dyn(0xA65A45, 0xCF8B74)
+        /// Waiting on the user: amber taken down a step.
+        static let ochre = dyn(0xB07A22, 0xD6A458)
     }
 
     enum Radius {

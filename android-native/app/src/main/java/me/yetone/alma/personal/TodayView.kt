@@ -1,8 +1,11 @@
-// The Today page beside Chat and Routines: Today / Yesterday / Earlier, what
-// needs the user pinned on top in its status colour, then one row a run
-// (where it came from, a line of what came of it, its files, the time),
-// and the runs with nothing to say folded into one line at the end. A row
-// opens the message it was reported in. See PersonalToday.kt.
+// The Today page beside Chat and Routines, read as the day's letterbox, not
+// a log: the date and what came of it, with Today / Yesterday / Earlier
+// beside it; what waits for the user first (the one thing marked, with its
+// count), then the day's output by the part of the day it came in, and the
+// runs with nothing to say folded into a card of their own. Every card is
+// the same glass, corner and inset; rows are one height and their
+// hairlines start under the text. A row opens the message it was reported
+// in. See PersonalToday.kt; the same page as iOS's TodayView.swift.
 
 package me.yetone.alma.personal
 
@@ -41,6 +44,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.heading
+import androidx.compose.material3.Text
 import kotlinx.coroutines.launch
 import me.yetone.alma.agents.HerdrSent
 import me.yetone.alma.app.AppModel
@@ -93,123 +105,214 @@ fun TodayView(app: AppModel, model: TodayModel, top: Dp, open: (TodayRow) -> Uni
     }
 }
 
+/** One measure for every card and row on the page (iOS's TodayMetrics). */
+private object TodayMetrics {
+    val radius = 20.dp
+    /** A card's side inset, and the section headers' indent to match it. */
+    val inset = 14.dp
+    val icon = 30.dp
+    val iconGap = 12.dp
+    val rowPad = 12.dp
+    val sectionGap = 22.dp
+}
+
+private val cardShape = RoundedCornerShape(TodayMetrics.radius)
+
 @Composable
 fun TodayContent(model: TodayModel, top: Dp, open: (TodayRow) -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = Theme.Spacing.gutter)
-            .padding(top = top + 12.dp, bottom = 32.dp)
+            .padding(top = top + 14.dp, bottom = 40.dp)
             .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(TodayMetrics.sectionGap),
     ) {
-        SpanSwitch(model.span) { model.span = it }
-        Spacer(Modifier.height(18.dp))
+        Head(model)
         val page = model.page
         when {
+            model.needsMacUpdate -> Empty("arrow.down.circle.fill", "Update Alma on your computer")
             page != null -> PageBody(model.span, page, open)
-            model.needsMacUpdate -> Note("arrow.down.circle.fill", "Update Alma on your computer")
-            model.error != null -> Note("exclamationmark.circle", model.error ?: "Couldn't load")
-            else -> repeat(3) {
-                Box(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(22.dp)).background(Theme.Personal.glassLight))
-                Spacer(Modifier.height(8.dp))
-            }
+            model.error != null -> Empty("wifi.exclamationmark", model.error ?: "Couldn't load")
+            else -> Skeleton()
         }
     }
 }
 
 @Composable
 private fun PageBody(span: TodaySpan, page: TodayPage, open: (TodayRow) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        if (page.attention.isNotEmpty()) {
-            Group(if (L10n.chinese) L10n.tr("Needs you (Today)") else "Needs you", Theme.Personal.amber) {
-                page.attention.forEachIndexed { i, r ->
-                    key(r.id) { RowView(r, attention = true, open = open) }
-                    if (i < page.attention.size - 1) Hairline0()
+    if (page.attention.isNotEmpty()) {
+        Section(if (L10n.chinese) L10n.tr("Needs you (Today)") else "Needs you", count = page.attention.size) { Rows(page.attention, open) }
+    }
+    if (page.isEmpty) {
+        Empty("sun.max", span.emptyText)
+    } else if (span == TodaySpan.Earlier) {
+        for ((day, rows) in TodayModel.byDay(page.items)) {
+            key(day?.toString() ?: "-") { Section(dayTitle(day)) { Rows(rows, open) } }
+        }
+    } else {
+        for ((part, rows) in PartOfDay.group(page.items)) {
+            key(part) { Section(part.title) { Rows(rows, open) } }
+        }
+    }
+    if (page.quiet.isNotEmpty()) Quiet(page.quiet, open)
+}
+
+/** The parts of a day the output is grouped by, newest first as the rows come. */
+enum class PartOfDay(val title: String) {
+    Night("Late night"), Morning("Morning"), Afternoon("Afternoon"), Evening("Evening");
+
+    companion object {
+        fun of(r: TodayRow, zone: ZoneId = ZoneId.systemDefault()): PartOfDay {
+            val h = (r.at ?: java.time.Instant.now()).atZone(zone).hour
+            return when {
+                h < 6 -> Night
+                h < 12 -> Morning
+                h < 18 -> Afternoon
+                else -> Evening
+            }
+        }
+
+        fun group(rows: List<TodayRow>, zone: ZoneId = ZoneId.systemDefault()): List<Pair<PartOfDay, List<TodayRow>>> {
+            val out = LinkedHashMap<PartOfDay, MutableList<TodayRow>>()
+            for (r in rows) out.getOrPut(of(r, zone)) { mutableListOf() } += r
+            return out.map { it.key to it.value }
+        }
+    }
+}
+
+@Composable
+private fun Rows(rows: List<TodayRow>, open: (TodayRow) -> Unit, dim: Boolean = false) {
+    rows.forEachIndexed { i, r ->
+        key(r.id) { RowView(r, dim, open) }
+        if (i < rows.size - 1) Hairline()
+    }
+}
+
+/** A section's name over its card, set in from the card's edge like the rows under it; Needs you carries its count. */
+@Composable
+private fun Section(title: String, count: Int? = null, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.padding(start = TodayMetrics.inset).semantics(mergeDescendants = true) { heading() },
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            T(title, sysFont(13, FontWeight.SemiBold).copy(letterSpacing = 0.2.sp), if (count == null) Theme.Personal.mutedOnPage else Theme.Personal.ink, maxLines = 1)
+            if (count != null) {
+                Box(
+                    Modifier.defaultMinSize(18.dp, 18.dp).clip(CircleShape).background(Theme.Personal.ochre).padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    T("$count", sysFont(11, FontWeight.Bold), Theme.Personal.onPrimary, maxLines = 1)
                 }
             }
         }
-        if (page.isEmpty) {
-            Note("sun.max", span.emptyText)
-        } else if (span == TodaySpan.Earlier) {
-            for ((day, rows) in TodayModel.byDay(page.items)) {
-                key(day?.toString() ?: "-") { Group(dayTitle(day), null) { Rows(rows, open) } }
-            }
-        } else if (page.items.isNotEmpty()) {
-            Box(Modifier.fillMaxWidth().personalGlass(RoundedCornerShape(22.dp)).padding(horizontal = 14.dp)) {
-                Column { Rows(page.items, open) }
-            }
-        }
-        if (page.quiet.isNotEmpty()) Quiet(page.quiet, open)
+        Card(content = content)
     }
 }
 
 @Composable
-private fun Rows(rows: List<TodayRow>, open: (TodayRow) -> Unit) {
-    rows.forEachIndexed { i, r ->
-        key(r.id) { RowView(r, attention = false, open = open) }
-        if (i < rows.size - 1) Hairline0()
-    }
+private fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth().personalGlass(cardShape).padding(horizontal = TodayMetrics.inset), content = content)
 }
 
-/** A titled card of rows; [dot] marks what waits for the user. */
+/** A rule between rows: from under the text to the card's inset. */
 @Composable
-private fun Group(title: String, dot: Color?, content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.padding(start = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (dot != null) Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
-            T(title, sysFont(13, FontWeight.Medium), Theme.Personal.mutedOnPage, maxLines = 1)
-        }
-        Column(Modifier.fillMaxWidth().personalGlass(RoundedCornerShape(22.dp)).padding(horizontal = 14.dp), content = content)
+private fun Hairline() {
+    Box(Modifier.fillMaxWidth().padding(start = TodayMetrics.icon + TodayMetrics.iconGap).height(0.5.dp).background(Theme.Personal.hairline))
+}
+
+@Composable
+private fun Tile(symbol: String, tint: Color?) {
+    Box(
+        Modifier.size(TodayMetrics.icon).clip(RoundedCornerShape(9.dp)).background(tint?.copy(alpha = 0.14f) ?: Theme.Personal.well),
+        contentAlignment = Alignment.Center,
+    ) {
+        Sym(symbol, 13.dp, tint ?: Theme.Personal.muted)
     }
 }
 
 /** Where a row came from, as a glyph. */
-private fun symbol(r: TodayRow): String = when {
-    r.kind == "approval" -> "hand.raised.fill"
-    r.status == "failed" -> "exclamationmark.triangle.fill"
-    r.kind == "herdr" || r.herdrPaneId != null -> "terminal"
-    r.kind == "dispatch" -> "paperplane.fill"
-    r.kind == "inbound" -> "envelope.fill"
-    else -> "clock"
+private fun symbol(r: TodayRow): String = when (r.kind) {
+    "approval" -> "hand.raised.fill"
+    "herdr" -> "terminal"
+    "dispatch" -> "paperplane.fill"
+    "inbound" -> "envelope"
+    else -> if (r.herdrPaneId != null) "terminal" else "clock"
 }
 
+/** Muted, never alarm red: the mark says it, the colour only hints. */
 @Composable
-private fun tint(r: TodayRow, attention: Boolean): Color = when {
-    !attention -> Theme.Personal.ink
-    r.isFailure -> Theme.Personal.red
-    else -> Theme.Personal.amber
+private fun tint(r: TodayRow): Color = when (r.status) {
+    "failed" -> Theme.Personal.rust
+    "pending", "blocked", "waiting" -> Theme.Personal.ochre
+    else -> Theme.Personal.muted
 }
 
 private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
 
+/**
+ * One run: what it was and when, then one line of what came of it (or,
+ * when it waits on the user, a small mark and a word saying so), and the
+ * files it sent.
+ */
 @Composable
-private fun RowView(r: TodayRow, attention: Boolean, open: (TodayRow) -> Unit) {
+private fun RowView(r: TodayRow, dim: Boolean, open: (TodayRow) -> Unit) {
     val opens = r.messageId != null || r.herdrPaneId != null || r.runThreadId != null
-    val tint = tint(r, attention)
-    Row(
-        Modifier.fillMaxWidth()
-            .pressableRow(enabled = opens) {
-                Haptics.selection()
-                open(r)
-            }
-            .padding(vertical = 11.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(
-            Modifier.size(28.dp).clip(CircleShape).background(tint.copy(alpha = if (attention) 0.16f else 0.07f)),
-            contentAlignment = Alignment.Center,
+    val tint = tint(r)
+    val label = r.statusLabel
+    Column(Modifier.fillMaxWidth().alpha(if (dim) 0.62f else 1f)) {
+        Row(
+            Modifier.fillMaxWidth()
+                .pressableRow(enabled = opens) {
+                    Haptics.selection()
+                    open(r)
+                }
+                .padding(vertical = TodayMetrics.rowPad),
+            horizontalArrangement = Arrangement.spacedBy(TodayMetrics.iconGap),
         ) {
-            Sym(symbol(r), 13.dp, if (attention) tint else Theme.Personal.muted)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                T(r.title, sysFont(15, FontWeight.Medium), Theme.Personal.ink, Modifier.weight(1f), maxLines = 1)
-                r.at?.let { T(it.atZone(ZoneId.systemDefault()).format(timeFormat), sysFont(13), Theme.Personal.muted, maxLines = 1) }
+            Tile(symbol(r), if (label != null) tint else null)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    T(r.title.ifEmpty { r.kindLabel }, sysFont(15, FontWeight.Medium), Theme.Personal.ink, Modifier.weight(1f), maxLines = 1)
+                    r.at?.let {
+                        T(
+                            it.atZone(ZoneId.systemDefault()).format(timeFormat),
+                            sysFont(12, FontWeight.Medium).copy(fontFeatureSettings = "tnum"),
+                            Theme.Personal.muted.copy(alpha = 0.85f), maxLines = 1,
+                        )
+                    }
+                }
+                Detail(r, label, tint)
             }
-            if (r.summary.isNotEmpty()) {
-                T(r.summary, sysFont(13), if (attention && r.isFailure) tint else Theme.Personal.muted, Modifier.fillMaxWidth(), maxLines = 1)
-            }
-            if (r.files.isNotEmpty()) Files(r.files)
         }
+        if (r.files.isNotEmpty()) {
+            Box(Modifier.padding(start = TodayMetrics.icon + TodayMetrics.iconGap, bottom = TodayMetrics.rowPad)) { Files(r.files) }
+        }
+    }
+}
+
+/** "⚠︎ Failed · Rate limited": the mark in the row's colour, the words grey, one line cut at the end. */
+@Composable
+private fun Detail(r: TodayRow, label: String?, tint: Color) {
+    val style = sysFont(14)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (label != null) {
+            Sym(r.statusSymbol, 11.dp, tint)
+            Spacer(Modifier.width(4.dp))
+        }
+        val text = buildAnnotatedString {
+            if (label != null) {
+                withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(L10n.tr(label)) }
+                append("  ·  ")
+            }
+            append(L10n.tr(r.detail))
+        }
+        val lh = with(LocalDensity.current) { style.lineHeight.toDp() }
+        Text(
+            text, Modifier.weight(1f).heightIn(max = lh).wrapContentHeight(Alignment.CenterVertically, unbounded = true),
+            color = Theme.Personal.muted, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -258,47 +361,73 @@ private fun FileChip(f: TodayFile, modifier: Modifier) {
     }
 }
 
-/** "N more with nothing to report", folded; opened, the rows show dimmed. */
+/** "2 more with nothing to report": its own card, the rows opening inside it under a hairline, dimmed. */
 @Composable
 private fun Quiet(rows: List<TodayRow>, open: (TodayRow) -> Unit) {
     var shown by rememberSaveable(rows.size) { mutableStateOf(false) }
     val reduce = LocalReduceMotion.current
-    val turn by animateFloatAsState(if (shown) 90f else 0f, tween(if (reduce) 0 else 200, easing = Motion.move), label = "quiet-chevron")
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val turn by animateFloatAsState(if (shown) 180f else 0f, tween(if (reduce) 0 else 200, easing = Motion.move), label = "quiet-chevron")
+    Card {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            Modifier.fillMaxWidth()
                 .pressableRow {
                     Haptics.selection()
                     shown = !shown
                 }
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .semantics { selected = shown }
+                .padding(vertical = TodayMetrics.rowPad),
+            horizontalArrangement = Arrangement.spacedBy(TodayMetrics.iconGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            T("${rows.size} more with nothing to report", sysFont(13, FontWeight.Medium), Theme.Personal.mutedOnPage, Modifier.weight(1f, fill = false), maxLines = 1)
-            Box(Modifier.graphicsLayer { rotationZ = turn }) { Sym("chevron.right", 10.dp, Theme.Personal.mutedOnPage) }
+            Tile("moon", null)
+            T("${rows.size} more with nothing to report", sysFont(15, FontWeight.Medium), Theme.Personal.muted, Modifier.weight(1f), maxLines = 1)
+            Box(Modifier.graphicsLayer { rotationZ = turn }) { Sym("chevron.down", 12.dp, Theme.Personal.muted) }
         }
         AnimatedVisibility(
             shown,
             enter = if (reduce) fadeIn(tween(150)) else fadeIn(tween(220, easing = Motion.enter)) + expandVertically(tween(240, easing = Motion.enter)),
             exit = if (reduce) fadeOut(tween(120)) else fadeOut(tween(150, easing = Motion.enter)) + shrinkVertically(tween(180, easing = Motion.enter)),
         ) {
-            Column(Modifier.fillMaxWidth().personalGlass(RoundedCornerShape(22.dp), shadow = false).padding(horizontal = 14.dp).alpha(0.6f)) {
-                Rows(rows, open)
+            Column {
+                Hairline()
+                Rows(rows, open, dim = true)
             }
         }
     }
 }
 
+/** Empty, loading failed, or the computer too old: still a card, never bare text. */
 @Composable
-private fun Note(symbol: String, text: String) {
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = 44.dp, horizontal = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Sym(symbol, 26.dp, Theme.Personal.mutedOnPage)
-        T(text, sysFont(16, FontWeight.SemiBold), Theme.Personal.mutedOnPage, maxLines = 2)
+private fun Empty(symbol: String, text: String) {
+    Card {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Sym(symbol, 24.dp, Theme.Personal.muted.copy(alpha = 0.8f))
+            T(text, sysFont(15, FontWeight.Medium), Theme.Personal.muted, maxLines = 2, align = TextAlign.Center)
+        }
+    }
+}
+
+/** Loading: a header and a card of three rows, in the page's own measures. */
+@Composable
+private fun Skeleton() {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.padding(start = TodayMetrics.inset).size(64.dp, 10.dp).clip(RoundedCornerShape(4.dp)).background(Theme.Personal.glassLight))
+        Card {
+            repeat(3) { i ->
+                Row(Modifier.padding(vertical = TodayMetrics.rowPad), horizontalArrangement = Arrangement.spacedBy(TodayMetrics.iconGap), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(TodayMetrics.icon).clip(RoundedCornerShape(9.dp)).background(Theme.Personal.well))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Box(Modifier.size(120.dp, 10.dp).clip(CircleShape).background(Theme.Personal.well))
+                        Box(Modifier.fillMaxWidth().height(9.dp).clip(CircleShape).background(Theme.Personal.well))
+                    }
+                }
+                if (i < 2) Hairline()
+            }
+        }
     }
 }
 
@@ -309,7 +438,64 @@ private fun dayTitle(day: LocalDate?): String {
     else day.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US))
 }
 
-/** Today | Yesterday | Earlier: the tab switch's capsule, smaller, at the page's start. */
+/** The date the page is about ("Thu, Nov 26"; under Earlier, its week "Nov 17 – 23"). */
+private fun headTitle(span: TodaySpan, today: LocalDate = LocalDate.now()): String {
+    val (date, days) = span.window(today)
+    if (span != TodaySpan.Earlier) {
+        return if (L10n.chinese) date.format(DateTimeFormatter.ofPattern("M月d日 EEE", Locale.SIMPLIFIED_CHINESE))
+        else date.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US))
+    }
+    val from = date.minusDays(days - 1L)
+    val same = from.month == date.month
+    return if (L10n.chinese) "${from.monthValue}月${from.dayOfMonth}日 – " + (if (same) "${date.dayOfMonth}日" else "${date.monthValue}月${date.dayOfMonth}日")
+    else from.format(DateTimeFormatter.ofPattern("MMM d", Locale.US)) + " – " + (if (same) "${date.dayOfMonth}" else date.format(DateTimeFormatter.ofPattern("MMM d", Locale.US)))
+}
+
+/** "1 waiting on you · 4 done · 1 in progress"; blank while loading. */
+private fun tally(page: TodayPage?): String {
+    page ?: return " "
+    val parts = ArrayList<String>()
+    if (page.attention.isNotEmpty()) parts += L10n.tr("${page.attention.size} waiting on you")
+    parts += L10n.tr("${page.items.size} done")
+    if (page.running > 0) parts += L10n.tr("${page.running} in progress")
+    return parts.joinToString(" · ")
+}
+
+/** The date and the tally, the span switch beside them, or under them when the row is too narrow. */
+@Composable
+private fun Head(model: TodayModel) {
+    Layout(
+        content = {
+            Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                T(headTitle(model.span), sysFont(22, FontWeight.SemiBold).copy(letterSpacing = (-0.4).sp), Theme.Personal.ink, maxLines = 1)
+                T(tally(model.page), sysFont(13, FontWeight.Medium), Theme.Personal.mutedOnPage, maxLines = 1)
+            }
+            SpanSwitch(model.span) { model.span = it }
+        },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+    ) { ms, c ->
+        val loose = c.copy(minWidth = 0, minHeight = 0)
+        val gap = 12.dp.roundToPx()
+        val switch = ms[1].measure(loose)
+        // The headline's own width decides; a measurable is measured once.
+        if (ms[0].maxIntrinsicWidth(Constraints.Infinity) + gap + switch.width <= c.maxWidth) {
+            val head = ms[0].measure(loose.copy(maxWidth = c.maxWidth - gap - switch.width))
+            val h = maxOf(head.height, switch.height)
+            layout(c.maxWidth, h) {
+                head.place(0, (h - head.height) / 2)
+                switch.place(c.maxWidth - switch.width, (h - switch.height) / 2)
+            }
+        } else {
+            val head = ms[0].measure(loose)
+            layout(c.maxWidth, head.height + gap + switch.height) {
+                head.place(0, 0)
+                switch.place(0, head.height + gap)
+            }
+        }
+    }
+}
+
+/** Today | Yesterday | Earlier: a slim glass segmented control, as wide as its words. */
 @Composable
 private fun SpanSwitch(span: TodaySpan, set: (TodaySpan) -> Unit) {
     val density = LocalDensity.current
@@ -317,15 +503,15 @@ private fun SpanSwitch(span: TodaySpan, set: (TodaySpan) -> Unit) {
     val b = bounds[span]
     val x by animateFloatAsState(b?.first ?: 0f, Motion.snappy(), label = "span-chip-x")
     val w by animateFloatAsState(b?.second ?: 0f, Motion.snappy(), label = "span-chip-w")
-    Box(Modifier.personalGlass(CircleShape).padding(2.dp)) {
+    Box(Modifier.personalGlass(CircleShape, GlassWeight.Light).padding(2.dp)) {
         if (b != null) {
-            Box(Modifier.offset { IntOffset(x.roundToInt(), 0) }.width(with(density) { w.toDp() }).height(30.dp).personalChip(CircleShape))
+            Box(Modifier.offset { IntOffset(x.roundToInt(), 0) }.width(with(density) { w.toDp() }).height(28.dp).personalChip(CircleShape))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row {
             for (s in TodaySpan.entries) {
                 val on = s == span
                 Box(
-                    Modifier.height(30.dp)
+                    Modifier.height(28.dp)
                         .onPlaced { c -> bounds[s] = c.positionInParent().x to c.size.width.toFloat() }
                         .clip(CircleShape)
                         .pressable(scale = 1f, dim = 1f) {
@@ -333,11 +519,11 @@ private fun SpanSwitch(span: TodaySpan, set: (TodaySpan) -> Unit) {
                             Haptics.selection()
                             set(s)
                         }
-                        .padding(horizontal = 14.dp)
+                        .padding(horizontal = 12.dp)
                         .semantics { selected = on },
                     contentAlignment = Alignment.Center,
                 ) {
-                    T(s.label, sysFont(14, if (on) FontWeight.SemiBold else FontWeight.Medium), if (on) Theme.Personal.ink else Theme.Personal.muted, maxLines = 1)
+                    T(s.label, sysFont(13, if (on) FontWeight.SemiBold else FontWeight.Medium), if (on) Theme.Personal.ink else Theme.Personal.muted, maxLines = 1)
                 }
             }
         }

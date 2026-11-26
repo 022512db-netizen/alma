@@ -132,6 +132,10 @@ object Theme {
             val primary = dyn(0x1D1D1F, 0xF2F3F5)
             val onPrimary = dyn(0xFFFFFF, 0x111317)
             val graphite = dyn(0x24292F, 0x4A525C)
+            /** A failed run's mark: a muted warm brick, never alarm red. */
+            val rust = dyn(0xA65A45, 0xCF8B74)
+            /** What waits on the user: Needs you's count, a pending row's mark. */
+            val ochre = dyn(0xB07A22, 0xD6A458)
         }
 
         val page: Color @Composable @ReadOnlyComposable get() = P.page.value
@@ -150,6 +154,8 @@ object Theme {
         val primary: Color @Composable @ReadOnlyComposable get() = P.primary.value
         val onPrimary: Color @Composable @ReadOnlyComposable get() = P.onPrimary.value
         val graphite: Color @Composable @ReadOnlyComposable get() = P.graphite.value
+        val rust: Color @Composable @ReadOnlyComposable get() = P.rust.value
+        val ochre: Color @Composable @ReadOnlyComposable get() = P.ochre.value
 
         val blue = hex(0x2F7BF6)
         val amber = hex(0xF0A531)

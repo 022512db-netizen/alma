@@ -52,7 +52,7 @@ func tdFixture(state string) *api.PersonalTodayResult {
 			{ID: "herdr:p7", Kind: "herdr", Title: "herdr · alma", Status: "blocked", At: tdAt(11, 20), HerdrPaneID: "p7",
 				Summary: "Which branch should the release fix go onto, main or release/0.4?"},
 			{ID: "deploy", Kind: "dispatch", Title: "Deploy alma.now", Status: "failed", At: tdAt(10, 20),
-				Summary: "wrangler: 401 Unauthorized — the API token has expired", RunThreadID: "t-deploy"},
+				Summary: "wrangler: 401 Unauthorized — the API token has expired", Failure: "auth", RunThreadID: "t-deploy"},
 		}
 	}
 	return res
@@ -109,7 +109,7 @@ func TestTodayPage(t *testing.T) {
 	if !a.td.on {
 		t.Fatal("the switch did not open Today")
 	}
-	for _, want := range []string{"Needs you", "Pay invoice", "Needs your OK", "Failed", "Needs input", "Morning brief", "4 more with nothing to report"} {
+	for _, want := range []string{"Needs you", "Pay invoice", "Needs your OK", "Failed", "Key rejected or expired", "Needs input", "Morning brief", "4 more with nothing to report"} {
 		if !tt.HasText(want) {
 			t.Errorf("Today lacks %q", want)
 		}

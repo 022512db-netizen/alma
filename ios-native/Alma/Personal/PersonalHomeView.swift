@@ -572,7 +572,7 @@ private struct SearchButton: View {
 
 #if DEBUG
 extension PersonalHomeView {
-    /// ALMA_DEV_TODAY=output|empty|needs: the Today page with made-up runs.
+    /// ALMA_DEV_TODAY=output|empty|needs|inbox: the Today page with made-up runs.
     static func devToday(_ kind: String) -> PersonalToday {
         func ago(_ m: Double) -> JSONValue { .string(ISO8601DateFormatter().string(from: Date().addingTimeInterval(-m * 60))) }
         func row(_ id: String, _ kind: String, _ title: String, _ status: String, _ summary: String, _ m: Double, files: [String] = []) -> JSONValue {
@@ -593,7 +593,26 @@ extension PersonalHomeView {
             row("f", "dispatch", "Deploy alma.now", "failed", "wrangler: Authentication error [code: 10000] — the API token expired", 35),
             ["id": "herdr:p1", "kind": "herdr", "title": "herdr · alma", "status": "blocked", "summary": "Claude asks: run the migration on the production database?", "at": ago(52), "herdrPaneId": "p1"],
         ]
+        // The day the page was first shot on (2026-11-26), as the Mac now writes it.
+        func clock(_ h: Int, _ m: Int) -> JSONValue {
+            .string(ISO8601DateFormatter().string(from: Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: .now) ?? .now))
+        }
+        func mail(_ id: String, _ title: String, _ summary: String, _ h: Int, _ m: Int, kind: String = "routine") -> JSONValue {
+            ["id": .string(id), "kind": .string(kind), "title": .string(title), "status": "done", "summary": .string(summary), "at": clock(h, m), "messageId": .string("m-" + id)]
+        }
         switch kind {
+        case "inbox":
+            return PersonalToday([
+                "running": 0,
+                "attention": [["id": "f1", "kind": "routine", "title": "邮件重要事项巡检", "status": "failed", "summary": "Too Many Requests", "failure": "rateLimit", "retries": 3, "at": clock(3, 17)]],
+                "items": [
+                    mail("i1", "邮件重要事项巡检", "Tutti 今天 09:50 发来合同修改意见，需要你周五前回复", 12, 10),
+                    mail("i2", "AI 每日新闻", "OpenAI 发布新的推理模型，API 价格降了一半", 10, 1),
+                    mail("i3", "邮件重要事项巡检", "报销单被财务退回，缺 11 月的发票", 9, 11),
+                    mail("i4", "邮件重要事项巡检", "Stripe 周四打款 $1,240.18，不用处理", 6, 8),
+                ],
+                "quiet": [mail("q1", "邮件重要事项巡检", "HEARTBEAT_OK", 8, 0), mail("q2", "邮件重要事项巡检", "HEARTBEAT_OK", 7, 0)],
+            ])
         case "empty": return PersonalToday(["running": 0, "attention": [], "items": [], "quiet": .array(Array(quiet.prefix(3)))])
         case "needs": return PersonalToday(["running": 1, "attention": .array(attention), "items": .array(Array(items.prefix(2))), "quiet": .array(Array(quiet.prefix(2)))])
         default: return PersonalToday(["running": 0, "attention": [], "items": .array(items), "quiet": .array(quiet)])

@@ -24,7 +24,16 @@
             "emptyYesterday": "Nothing yesterday",
             "emptyEarlier": "Nothing in these days",
             "loadFailed": "Couldn't load",
-            "retry": "Retry"
+            "retry": "Retry",
+            "failure": {
+                "quota": "Out of quota",
+                "rateLimit": "Rate limited",
+                "auth": "Key rejected or expired",
+                "network": "Couldn't connect",
+                "overloaded": "Service busy",
+                "retries": "Still failing after {{count}} retries",
+                "unknown": "Didn't finish"
+            }
         }
     },
     "timeClues": {

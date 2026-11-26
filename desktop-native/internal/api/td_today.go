@@ -23,6 +23,8 @@ type TodayRow struct {
 	Title            string      `json:"title"`  // the source
 	Status           string      `json:"status"` // done | failed | waiting | pending | skipped | blocked
 	Summary          string      `json:"summary"`
+	Failure          string      `json:"failure,omitempty"` // a failed run: quota | rateLimit | auth | network | overloaded
+	Retries          int         `json:"retries,omitempty"`
 	At               string      `json:"at"`
 	StartedAt        string      `json:"startedAt,omitempty"`
 	MessageID        string      `json:"messageId,omitempty"`

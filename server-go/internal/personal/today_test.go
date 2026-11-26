@@ -29,12 +29,12 @@ func ids(l []*jsonx.Object) []string {
 
 func TestFirstLine(t *testing.T) {
 	for in, want := range map[string]string{
-		"## Morning brief\n\n- **3 PRs** need review":                  "Morning brief",
+		"## Morning brief\n\n- **3 PRs** need review":                    "Morning brief",
 		"\n\n---\n> [Report](https://x.y) is ready: see `out.pdf`\nmore": "Report is ready: see out.pdf",
-		"| a | b |\n|---|---|\n| 1 | 2 |":                              "a | b",
-		"1. First thing\n2. second":                                     "First thing",
-		"":                                                              "",
-		"```\n```":                                                      "",
+		"| a | b |\n|---|---|\n| 1 | 2 |":                                "a | b",
+		"1. First thing\n2. second":                                      "First thing",
+		"":                                                               "",
+		"```\n```":                                                       "",
 	} {
 		if got := FirstLine(in, 200); got != want {
 			t.Errorf("FirstLine(%q) = %q, want %q", in, got, want)
@@ -102,7 +102,7 @@ func TestBuildToday(t *testing.T) {
 	if str(ap, "title") != "Pay invoice" || str(ap, "summary") != "Pay $40 to Acme" || str(ap, "messageId") != "m9" {
 		t.Fatalf("approval row %s", ap)
 	}
-	if str(res.Attention[1], "summary") != "wrangler: 401" {
+	if str(res.Attention[1], "summary") != "wrangler: 401" || str(res.Attention[1], "failure") != "auth" {
 		t.Fatalf("failed row %s", res.Attention[1])
 	}
 	if s := str(res.Items[1], "summary"); s != "Three PRs wait" { // the heading only repeats the title
@@ -159,5 +159,48 @@ func TestEnrichToday(t *testing.T) {
 	}
 	if str(b, "messageId") != "r1" || b.Has("files") {
 		t.Fatalf("routine in main %s", b)
+	}
+}
+
+func TestGist(t *testing.T) {
+	for _, c := range [][2]string{
+		// A spoken opener goes; a correction keeps only what it corrected to.
+		{"有条新的：Tutti 昨天...不对，今天 09:50 发来合同修改意见，需要你周五前回复。", "Tutti 今天 09:50 发来合同修改意见，需要你周五前回复。"},
+		// A lead-in gives way to the first thing it introduces.
+		{"今天最值得知道的几条：\n\n1. **OpenAI** 发布了新的推理模型\n2. 其它", "OpenAI 发布了新的推理模型"},
+		{"有两件事需要你看一下：\n- 报销单被退回\n- 周会改期", "报销单被退回"},
+		// A lone lead-in keeps its words, not its colon or dots.
+		{"今天收件箱里有 3 件值得留意的事：", "今天收件箱里有 3 件值得留意的事"},
+		{"Heads up: the deploy finished...", "the deploy finished"},
+		{"The call is at 9pm, no wait, 10pm tonight", "The call is at 10pm tonight"},
+		{"Three PRs wait for review; the sync moved to 11:00.", "Three PRs wait for review; the sync moved to 11:00."},
+		{"好的", "好的"},
+	} {
+		if got := Gist(c[0], "", 200); got != c[1] {
+			t.Errorf("Gist(%q) = %q, want %q", c[0], got, c[1])
+		}
+	}
+	if got := Gist("# 邮件重要事项巡检\n有条新的：报销单被退回", "邮件重要事项巡检", 200); got != "报销单被退回" {
+		t.Errorf("title skip: %q", got)
+	}
+}
+
+func TestReadFailure(t *testing.T) {
+	for _, c := range []struct {
+		in, kind string
+		retries  int
+		reason   string
+	}{
+		{"[Failed after 3 retries] Failed after 3 attempts. Last error: AI_APICallError: Too Many Requests", "rateLimit", 3, "Too Many Requests"},
+		{"[Failed after 2 retries] AI_RetryError: Failed after 3 attempts. Last error: AI_APICallError: Overloaded", "overloaded", 2, "Overloaded"},
+		{"Failed after 3 attempts. Last error: fetch failed", "network", 3, "fetch failed"},
+		{"wrangler: Authentication error [code: 10000] — the API token expired\nstack", "auth", 0, "wrangler: Authentication error [code: 10000] — the API token expired"},
+		{"429 You exceeded your current quota", "quota", 0, "429 You exceeded your current quota"},
+		{"邮箱没有授权，读不到收件箱", "", 0, "邮箱没有授权，读不到收件箱"},
+	} {
+		kind, retries, reason := ReadFailure(c.in)
+		if kind != c.kind || retries != c.retries || reason != c.reason {
+			t.Errorf("ReadFailure(%q) = %q, %d, %q; want %q, %d, %q", c.in, kind, retries, reason, c.kind, c.retries, c.reason)
+		}
 	}
 }

@@ -30,6 +30,22 @@ class TodayModelTest {
         assertEquals(1, page.quiet.size)
     }
 
+    @Test fun aFailureIsSaidInWordsNotItsRawError() {
+        fun row(json: String) = TodayRow.from(requireNotNull(JsonValue.parse(json)))!!
+        val limited = row("""{"id":"f","status":"failed","summary":"Too Many Requests","failure":"rateLimit","retries":3}""")
+        assertEquals(3, limited.retries)
+        assertEquals("Rate limited", limited.detail)
+        assertEquals("Failed", limited.statusLabel)
+        // Its own reason in a sentence of its own stays; an English error the computer can't place doesn't.
+        assertEquals("网关没有响应", row("""{"id":"f","status":"failed","summary":"网关没有响应"}""").detail)
+        assertEquals("Still failing after 2 retries", row("""{"id":"f","status":"failed","summary":"ZodError: bad","retries":2}""").detail)
+        assertEquals("Didn't finish", row("""{"id":"f","status":"failed","summary":"ZodError: bad"}""").detail)
+        // A finished run says what came of it, and nothing about itself.
+        val done = row("""{"id":"d","kind":"inbound","status":"done","summary":""}""")
+        assertNull(done.statusLabel)
+        assertEquals("Message", done.detail)
+    }
+
     @Test fun onlyQuietRunsIsEmpty() {
         val page = TodayPage.from(JsonValue.parse("""{"attention":[],"items":[],"quiet":[{"id":"q","title":"Heartbeat","at":"2026-11-25T09:00:00Z"}]}"""))
         assertTrue(page.isEmpty)

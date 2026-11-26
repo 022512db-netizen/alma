@@ -1269,7 +1269,21 @@
 "Nothing yet today" = "今天还没有产出";
 "Nothing yesterday" = "昨天没有产出";
 "Nothing in these days" = "这几天没有产出";
-"%lld more with nothing to report" = "还有 %lld 条无内容";
+"%lld more with nothing to report" = "还有 %lld 条没有新内容";
+"%lld waiting on you" = "%lld 件等你处理";
+"%lld done" = "%lld 条结果";
+"Late night" = "凌晨";
+"Morning" = "上午";
+"Afternoon" = "下午";
+"Evening" = "晚上";
+/* A failed run on the Today page, said for the reader instead of the raw error. */
+"Out of quota" = "额度用完了";
+"Rate limited" = "请求太频繁，被限流了";
+"Key rejected or expired" = "密钥无效或已过期";
+"Couldn't connect" = "网络连不上";
+"Service busy" = "服务繁忙";
+"Still failing after %lld retries" = "连续 %lld 次重试失败";
+"Didn't finish" = "没能完成";
 
 /* Recently Deleted: deleted chats kept on the computer for 30 days, to restore or delete for good (RecentlyDeletedView.swift, ThreadsView.swift). */
 "Recently Deleted" = "最近删除";

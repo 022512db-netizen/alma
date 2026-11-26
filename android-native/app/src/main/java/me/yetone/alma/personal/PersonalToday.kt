@@ -49,9 +49,60 @@ data class TodayRow(
     val runThreadId: String? = null,
     val herdrPaneId: String? = null,
     val files: List<TodayFile> = emptyList(),
+    /** A failed run: quota, rateLimit, auth, network or overloaded (null when the computer can't tell). */
+    val failure: String? = null,
+    val retries: Int = 0,
 ) {
-    /** Failed is red; the rest of what waits (an OK, an answer, input) amber. */
     val isFailure: Boolean get() = status == "failed"
+
+    /** What the run was, when it has no title of its own. */
+    val kindLabel: String
+        get() = when (kind) {
+            "dispatch" -> "Dispatched"
+            "inbound" -> "Message"
+            "approval" -> "Needs your OK"
+            "herdr" -> "Needs input"
+            else -> "Routine"
+        }
+
+    /** What waits on the user says so, in a word beside a small mark; a finished run says nothing about itself. */
+    val statusLabel: String?
+        get() = when (status) {
+            "failed" -> "Failed"
+            "pending" -> "Needs your OK"
+            "blocked" -> "Needs input"
+            "waiting" -> "Waiting for you"
+            else -> null
+        }
+
+    val statusSymbol: String
+        get() = when (status) {
+            "failed" -> "exclamationmark.circle.fill"
+            "pending" -> "hand.raised.fill"
+            "blocked" -> "ellipsis.bubble"
+            else -> "clock.fill"
+        }
+
+    /**
+     * The row's second line (English; the view translates it). A failure is
+     * said in the reader's words, never the raw "[Failed after 3 retries]
+     * AI_APICallError…", unless the run wrote its reason in a sentence of
+     * its own.
+     */
+    val detail: String
+        get() {
+            if (status != "failed") return summary.ifEmpty { kindLabel }
+            when (failure) {
+                "quota" -> return "Out of quota"
+                "rateLimit" -> return "Rate limited"
+                "auth" -> return "Key rejected or expired"
+                "network" -> return "Couldn't connect"
+                "overloaded" -> return "Service busy"
+            }
+            if (summary.any { it in '\u3040'..'\u30FF' || it in '\u4E00'..'\u9FFF' }) return summary
+            if (retries > 0) return "Still failing after $retries retries"
+            return "Didn't finish"
+        }
 
     companion object {
         fun from(j: JsonValue): TodayRow? {
@@ -69,6 +120,8 @@ data class TodayRow(
                 runThreadId = s("runThreadId"),
                 herdrPaneId = s("herdrPaneId"),
                 files = j["files"]?.array.orEmpty().mapNotNull { TodayFile.from(it) },
+                failure = s("failure"),
+                retries = j["retries"]?.int ?: 0,
             )
         }
     }
@@ -204,11 +257,30 @@ object TodaySamples {
     private val attention = listOf(
         TodayRow("approval:a1", "approval", "Pay invoice", "pending", "Pay \$40 to Acme Hosting for the December plan", at(10, 31), messageId = "m9", threadId = "main"),
         TodayRow("herdr:p2", "herdr", "herdr · alma", "blocked", "Which branch should the release go out from?", at(10, 20), herdrPaneId = "p2"),
-        TodayRow("fail", "dispatch", "Deploy the docs site", "failed", "wrangler: 401 Unauthorized — the API token expired", at(10, 12), messageId = "m8", threadId = "main"),
+        TodayRow("fail", "dispatch", "Deploy the docs site", "failed", "wrangler: 401 Unauthorized — the API token expired", at(10, 12), messageId = "m8", threadId = "main", failure = "auth"),
     )
 
-    /** `full`: output, nothing waiting; `attention`: output and three that wait; `empty`: only quiet runs. */
+    private fun mail(id: String, title: String, summary: String, h: Int, m: Int) =
+        TodayRow(id, "routine", title, "done", summary, at(h, m), messageId = "m-$id", threadId = "main")
+
+    /** The day the page was first shot on (2026-11-26), as the computer now writes it: one run failed, four mail digests, two quiet. */
+    private val inbox = TodayPage(
+        attention = listOf(
+            TodayRow("f1", "routine", "邮件重要事项巡检", "failed", "Too Many Requests", at(3, 17), failure = "rateLimit", retries = 3),
+        ),
+        items = listOf(
+            mail("i1", "邮件重要事项巡检", "Tutti 今天 09:50 发来合同修改意见，需要你周五前回复", 12, 10),
+            mail("i2", "AI 每日新闻", "OpenAI 发布新的推理模型，API 价格降了一半", 10, 1),
+            mail("i3", "邮件重要事项巡检", "报销单被财务退回，缺 11 月的发票", 9, 11),
+            mail("i4", "邮件重要事项巡检", "Stripe 周四打款 \$1,240.18，不用处理", 6, 8),
+        ),
+        quiet = listOf(mail("q1", "邮件重要事项巡检", "HEARTBEAT_OK", 8, 0), mail("q2", "邮件重要事项巡检", "HEARTBEAT_OK", 7, 0)),
+        running = 0,
+    )
+
+    /** `full`: output, nothing waiting; `attention`: output and three that wait; `inbox`: a day of mail digests; `empty`: only quiet runs. */
     fun page(kind: String): TodayPage = when (kind) {
+        "inbox" -> inbox
         "empty" -> TodayPage(emptyList(), emptyList(), quiet.take(2), running = 0)
         "attention" -> TodayPage(attention, items.take(2), quiet, running = 1)
         else -> TodayPage(emptyList(), items, quiet, running = 0)

@@ -78,16 +78,18 @@ class TodayShotTest {
         for (w in listOf<Dp?>(null, 360.dp)) {
             width = w
             val tag = if (w == null) "device" else "360"
-            for (state in listOf("full", "empty", "attention")) {
+            for (state in listOf("inbox", "full", "empty", "attention")) {
                 for (scheme in listOf("light", "dark")) {
                     dark = scheme == "dark"
                     model = TodayModel().also { it.seed(TodaySpan.Today, TodaySamples.page(state)) }
                     rule.waitForIdle()
                     when (state) {
                         "empty" -> rule.onNodeWithText("今天还没有产出").assertExists()
-                        "attention" -> rule.onNodeWithText("需要你处理").assertExists()
+                        "attention", "inbox" -> rule.onNodeWithText("需要你处理").assertExists()
                     }
                     rule.onNodeWithText("今日").assertExists()
+                    // A failed run is said in words, never its raw error.
+                    if (state == "inbox") rule.onNodeWithText("失败  ·  请求太频繁，被限流了").assertExists()
                     save("today-$state-$tag-$scheme")
                 }
             }
@@ -97,7 +99,7 @@ class TodayShotTest {
         dark = false
         model = TodayModel().also { it.seed(TodaySpan.Today, TodaySamples.page("attention")) }
         rule.waitForIdle()
-        rule.onNodeWithText("还有 3 条无内容").performClick()
+        rule.onNodeWithText("还有 3 条没有新内容").performClick()
         rule.mainClock.advanceTimeBy(600)
         save("today-quiet-open-device-light")
         model = TodayModel().also { it.seed(TodaySpan.Earlier, TodaySamples.earlier); it.span = TodaySpan.Earlier }

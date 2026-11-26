@@ -313,15 +313,40 @@ func (a *App) tdQuiet(c *ui.Context, p *theme.Palette, seg int, rows []api.Today
 }
 
 // tdStatusFg is an attention row's colour: amber while it waits on the
-// user, red once it failed.
+// user, a muted brick once it failed (never alarm red: the word says it).
 func tdStatusFg(p *theme.Palette, status string) ui.Color {
 	if status == "failed" {
-		return p.Destructive
+		if p.Dark {
+			return ui.Hex("#cf8b74")
+		}
+		return ui.Hex("#a65a45")
 	}
 	if p.Dark {
 		return ui.Hex("#fbbf24")
 	}
 	return ui.Hex("#d97706")
+}
+
+// tdDetail is a row's second line. A failure is said in the reader's
+// words, never the raw "[Failed after 3 retries] AI_APICallError…", unless
+// the run wrote its reason in a sentence of its own (CJK).
+func tdDetail(r api.TodayRow) string {
+	if r.Status != "failed" {
+		return r.Summary
+	}
+	switch r.Failure {
+	case "quota", "rateLimit", "auth", "network", "overloaded":
+		return i18n.T("personal.today.failure."+r.Failure, "")
+	}
+	for _, ch := range r.Summary {
+		if (ch >= 0x3040 && ch <= 0x30ff) || (ch >= 0x4e00 && ch <= 0x9fff) {
+			return r.Summary
+		}
+	}
+	if r.Retries > 0 {
+		return i18n.T("personal.today.failure.retries", "Still failing after {{count}} retries", "count", strconv.Itoa(r.Retries))
+	}
+	return i18n.T("personal.today.failure.unknown", "Didn't finish")
 }
 
 func tdStatusText(status string) string {
@@ -419,8 +444,8 @@ func (a *App) tdRow(c *ui.Context, p *theme.Palette, r api.TodayRow, seg int, at
 				ui.Text(c, tdWhen(r.At, seg)).Shrink(0).FontSize(10.5).LineHeight(1.3).FontFeatures("tnum").
 					TextColor(p.MutedForeground).NoWrap()
 			})
-			if r.Summary != "" {
-				ui.Text(c, r.Summary).FillWidth().TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
+			if d := tdDetail(r); d != "" {
+				ui.Text(c, d).FillWidth().TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
 					FontSize(12.35).LineHeight(1.4).TextColor(p.MutedForeground)
 			}
 			if len(r.Files) > 0 {

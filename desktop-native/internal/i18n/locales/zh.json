@@ -19,12 +19,21 @@
             "waiting": "等待中",
             "blocked": "等你回复",
             "failed": "失败",
-            "quiet": "还有 {{count}} 条无内容",
+            "quiet": "还有 {{count}} 条没有新内容",
             "emptyToday": "今天还没有产出",
             "emptyYesterday": "昨天没有产出",
             "emptyEarlier": "这几天没有产出",
             "loadFailed": "没能加载",
-            "retry": "重试"
+            "retry": "重试",
+            "failure": {
+                "quota": "额度用完了",
+                "rateLimit": "请求太频繁，被限流了",
+                "auth": "密钥无效或已过期",
+                "network": "网络连不上",
+                "overloaded": "服务繁忙",
+                "retries": "连续 {{count}} 次重试失败",
+                "unknown": "没能完成"
+            }
         }
     },
     "timeClues": {

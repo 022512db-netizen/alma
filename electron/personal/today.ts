@@ -46,6 +46,9 @@ export interface TodayRow {
     approvalId?: string;
     herdrPaneId?: string;
     herdrWorkspaceId?: string;
+    /** A failed run: quota | rateLimit | auth | network | overloaded, absent when it can't tell. */
+    failure?: string;
+    retries?: number;
     files?: TodayFile[];
 }
 
@@ -99,15 +102,100 @@ const MD_TABLE_SPLIT = /^\|?[\s:|-]+\|?$/;
  * never in the middle.
  */
 export function firstLine(text: string | undefined | null, max = 200, skip = ''): string {
+    const l = summaryLines(text, skip, 1)[0];
+    return l ? clip(l, max) : '';
+}
+
+/** text's lines with words in them, their markdown taken off, past any that only repeat skip; at most n. */
+function summaryLines(text: string | undefined | null, skip: string, n: number): string[] {
+    const out: string[] = [];
     for (const line of (text ?? '').replace(/\r/g, '').split('\n')) {
         let l = line.trim();
         if (!l || MD_RULE.test(l) || MD_TABLE_SPLIT.test(l)) continue;
         l = l.replace(MD_LEAD, '').replace(MD_LINK, '$1').replace(MD_EMPHASIS, '');
-        l = l.replace(/\s+/g, ' ').trim().replace(/^\|+|\|+$/g, '').trim();
+        l = l
+            .replace(/\s+/g, ' ')
+            .trim()
+            .replace(/^\|+|\|+$/g, '')
+            .trim();
         // A report that opens with its routine's name as a heading says something after it.
-        if (l && !(skip && l.toLowerCase() === skip.toLowerCase())) return clip(l, max);
+        if (!l || (skip && l.toLowerCase() === skip.toLowerCase())) continue;
+        out.push(l);
+        if (out.length === n) break;
     }
-    return '';
+    return out;
+}
+
+// A Today row's line reads as one written sentence, not a slice of whatever
+// the run said first: a lead-in gives way to the first thing it introduces,
+// a spoken opener ("有条新的：", "Heads up:") goes, a correction said on the
+// fly ("昨天...不对，今天") keeps only the corrected words, and a trailing
+// "..." or colon is taken off. Mirrored by server-go/internal/personal/today_gist.go.
+const GIST_LEAD_IN = /[:：]$/;
+const GIST_FILLER =
+    /^(?:有(?:一)?[条个件]?新的?(?:消息|邮件|动态|情况)?|新消息|好的|嗯+|收到|简单(?:说|讲)|总结(?:一下)?|汇报(?:一下)?|先说结论|结论|heads[ -]up|quick update|update|fyi|note|ok(?:ay)?|sure|alright)[ \t]*[:：,，][ \t]*/i;
+const GIST_CORRECTION = /[^ \t，,。.、；;：:（(]{0,8}(?:\.{2,}|…+|——?|[，,])[ \t]*(?:不对|哦不|噢不|更正一下|更正|no wait|i mean)[ \t]*[，,、:：]?[ \t]*/gi;
+
+/** A run's report as one clean line, clipped at the end. */
+export function gist(text: string | undefined | null, skip = '', max = 200): string {
+    const lines = summaryLines(text, skip, 2);
+    if (!lines.length) return '';
+    const l = GIST_LEAD_IN.test(lines[0]) && lines.length > 1 ? lines[1] : lines[0];
+    return clip(tidyGist(l), max);
+}
+
+function tidyGist(l: string): string {
+    for (let i = 0; i < 2; i++) {
+        const rest = l.replace(GIST_FILLER, '');
+        if (rest === l || !rest.trim()) break;
+        l = rest;
+    }
+    l = l
+        .replace(GIST_CORRECTION, '')
+        .replace(/\.{3,}/g, '…')
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/[\s…:：,，;；、]+$/, '')
+        .trim();
+    return l.replace(/ ，/g, '，').replace(/ 。/g, '。');
+}
+
+const FAIL_RETRIES = /^\[Failed after (\d+) retries\][ \t]*/;
+const FAIL_ATTEMPTS = /(?:AI_RetryError:[ \t]*)?Failed after (\d+) attempts(?: with non-retryable error)?[.:]?[ \t]*(?:Last error:[ \t]*)?/i;
+const FAIL_ERR_NAME = /^(?:AI_[A-Za-z]+|[A-Z][A-Za-z]*Error):[ \t]*/;
+const FAIL_KINDS: [string, RegExp][] = [
+    ['quota', /quota|insufficient[_ ]|billing|credit balance|exceeded your current/i],
+    ['rateLimit', /\b429\b|rate.?limit|too many requests|throttl/i],
+    ['auth', /\b40[13]\b|unauthori[sz]ed|forbidden|authenticat|invalid.{0,12}(?:api.?key|token)|(?:api.?key|token).{0,12}(?:invalid|expired)/i],
+    ['network', /timed? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|fetch failed|network|socket hang up|getaddrinfo/i],
+    ['overloaded', /overloaded|\b50[0234]\b|server.?error|service unavailable|bad gateway|capacity|busy/i],
+];
+
+/**
+ * A failed run's error read: what kind of failure it was ('' when it can't
+ * tell), how often it was retried, and its own words without the retry
+ * wrappers — the client says it in the reader's language.
+ */
+export function readFailure(e: string | undefined | null): { kind: string; retries: number; reason: string } {
+    let l = firstLine(e, 1000);
+    const first = l;
+    let retries = 0;
+    let m = FAIL_RETRIES.exec(l);
+    if (m) {
+        retries = Number(m[1]);
+        l = l.slice(m[0].length);
+    }
+    m = FAIL_ATTEMPTS.exec(l);
+    if (m) {
+        if (!retries) retries = Number(m[1]);
+        l = l.slice(m.index + m[0].length);
+    }
+    for (;;) {
+        const rest = l.replace(FAIL_ERR_NAME, '');
+        if (rest === l) break;
+        l = rest;
+    }
+    const kind = FAIL_KINDS.find(([, re]) => re.test(first))?.[0] ?? '';
+    return { kind, retries, reason: l.trim() };
 }
 
 function inRange(iso: string | undefined, rg: TodayRange): boolean {
@@ -165,17 +253,22 @@ export function buildToday(runs: BackgroundRun[], approvals: Approval[], rg: Tod
             herdrWorkspaceId: r.herdr?.workspaceId,
         });
         if (r.status === 'failed') {
-            row.summary = firstLine(r.error || r.summary, 200, r.title);
+            // The error in the reader's words is the client's to say:
+            // failure and retries say what it was, summary keeps its own.
+            const f = readFailure(r.error || r.summary);
+            if (f.kind) row.failure = f.kind;
+            if (f.retries) row.retries = f.retries;
+            row.summary = firstLine(f.reason, 200, r.title);
             res.attention.push(row);
         } else if (r.status === 'waiting') {
             if (waitingOn.has(r.id)) continue; // its approval is the row
-            row.summary = firstLine(r.milestone || r.lastStep, 200, r.title);
+            row.summary = gist(r.milestone || r.lastStep, r.title);
             res.attention.push(row);
         } else if (r.status === 'skipped' || r.stopped || isQuietRunReply(r.summary) || r.inbound?.action === 'ignore') {
-            row.summary = firstLine(r.summary, 200, r.title);
+            row.summary = gist(r.summary, r.title);
             res.quiet.push(row);
         } else {
-            row.summary = firstLine(r.summary, 200, r.title);
+            row.summary = gist(r.summary, r.title);
             res.items.push(row);
         }
     }
@@ -256,7 +349,7 @@ function todayFiles(files: unknown[]): TodayFile[] {
 
 /** A row read from chat_messages (message and metadata as stored, parsed or not). */
 export function todayMessageOf(row: { id: string; message: unknown; metadata: unknown; createdAt: string }): TodayMessage {
-    const parse = (v: unknown): Record<string, any> | null => {
+    const parse = (v: unknown): Record<string, unknown> | null => {
         if (typeof v === 'string') {
             try {
                 v = JSON.parse(v);
@@ -264,17 +357,20 @@ export function todayMessageOf(row: { id: string; message: unknown; metadata: un
                 return null;
             }
         }
-        return v && typeof v === 'object' ? (v as Record<string, any>) : null;
+        return v && typeof v === 'object' ? (v as Record<string, unknown>) : null;
     };
     const msg = parse(row.message);
     const meta = parse(row.metadata);
-    const parts: any[] = Array.isArray(msg?.parts) ? msg!.parts : [];
+    const parts: unknown[] = Array.isArray(msg?.parts) ? msg.parts : [];
     return {
         id: row.id,
         role: typeof msg?.role === 'string' ? msg.role : '',
         at: row.createdAt,
-        text: parts.some(p => p?.type === 'text' && typeof p.text === 'string' && p.text.trim()),
-        files: Array.isArray(meta?.endResources) ? meta!.endResources : [],
+        text: parts.some(part => {
+            const p = part !== null && typeof part === 'object' ? (part as Record<string, unknown>) : undefined;
+            return p?.type === 'text' && typeof p.text === 'string' && p.text.trim();
+        }),
+        files: Array.isArray(meta?.endResources) ? meta.endResources : [],
     };
 }
 
