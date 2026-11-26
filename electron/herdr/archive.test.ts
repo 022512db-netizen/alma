@@ -63,9 +63,9 @@ describe('HerdrArchive', () => {
         const file = tmp();
         const a = new HerdrArchive(file);
         expect(a.settings()).toEqual(DEFAULT_ARCHIVE_SETTINGS);
-        expect(a.setSettings({ max_tabs: 0, idle_hours: -1 })).toEqual({ enabled: true, max_tabs: 1, idle_hours: 0.25 });
+        expect(a.setSettings({ max_tabs: 0, idle_hours: -1 })).toEqual({ enabled: true, max_tabs: 1, idle_hours: 0.25, sleep_enabled: true, sleep_minutes: 30 });
         a.setSettings({ enabled: false, max_tabs: 4.6 });
-        expect(new HerdrArchive(file).settings()).toEqual({ enabled: false, max_tabs: 5, idle_hours: 0.25 });
+        expect(new HerdrArchive(file).settings()).toEqual({ enabled: false, max_tabs: 5, idle_hours: 0.25, sleep_enabled: true, sleep_minutes: 30 });
     });
 
     it('reads a broken file as empty', () => {

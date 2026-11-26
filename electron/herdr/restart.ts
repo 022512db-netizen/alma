@@ -259,40 +259,7 @@ export async function restartAgent(deps: RestartDeps, paneId: string, thenPrompt
 
     if (group && group !== proc?.shell_pid) await quit(deps, paneId, group, proc?.shell_pid);
 
-    // herdr notices the shell prompt a moment after the agent exits, and
-    // agent.start refuses the pane until it has.
-    let now: PaneInfo | undefined;
-    for (let waited = 0; ; waited += POLL_MS) {
-        now = ((await deps.call('pane.get', { pane_id: paneId })) as { pane?: PaneInfo })?.pane;
-        if (!now?.agent || waited >= SETTLE_MS) break;
-        await deps.sleep(POLL_MS);
-    }
-    // Claude keeps sessions per folder: open it where it was.
-    if (cwd && now?.foreground_cwd && now.foreground_cwd !== cwd) {
-        await deps.call('pane.send_text', { pane_id: paneId, text: `cd -- '${cwd.replace(/'/g, `'\\''`)}'` });
-        await deps.call('pane.send_keys', { pane_id: paneId, keys: ['enter'] });
-    }
-
-    const start = {
-        name: `${agent}-${Math.random().toString(16).slice(2, 10)}`,
-        kind: agent,
-        pane_id: paneId,
-        args: resumeArgs(agent, flags, session),
-        timeout_ms: START_TIMEOUT_MS,
-    };
-    for (let attempt = 1; ; attempt++) {
-        try {
-            await deps.call('agent.start', start, START_TIMEOUT_MS + 10_000);
-            break;
-        } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
-            if (attempt < 4 && /not an available shell/.test(message)) {
-                await deps.sleep(1_000);
-                continue;
-            }
-            throw new HerdrRpcError('start_failed', message);
-        }
-    }
+    const start = await startSession(deps, paneId, { agent, session, flags, cwd: cwd ?? null });
     log(`restart ${paneId}: ${agent} is back`);
 
     // A started agent answers to its name, and only once herdr has seen it ready.
@@ -327,6 +294,82 @@ export async function launchOf(call: RestartDeps['call'], paneId: string, agent:
     const group = proc?.foreground_process_group_id;
     const leader = proc?.foreground_processes?.find(p => p.pid === group);
     return { flags: keptFlags(agent, leader?.argv ?? []), cwd: leader?.cwd || null };
+}
+
+/** What it takes to open an agent's session again in the same pane. */
+export interface PaneLaunch {
+    agent: ResumableAgent;
+    session: string;
+    flags: string[];
+    cwd: string | null;
+}
+
+/**
+ * Quits the agent in `paneId` and leaves the shell, returning what opens
+ * its session again (a sleeping chat, sleep.ts). `before` gets it before
+ * the agent is told to quit.
+ */
+export async function sleepAgent(
+    deps: RestartDeps,
+    paneId: string,
+    before?: (launch: PaneLaunch & { agent_session: { agent?: string; kind?: string; value: string } }) => void
+): Promise<PaneLaunch> {
+    const pane = ((await deps.call('pane.get', { pane_id: paneId })) as { pane?: PaneInfo })?.pane;
+    if (!pane) throw new HerdrRpcError('pane_not_found', 'no such pane');
+    const agent = pane.agent === 'omp' ? 'omp' : (pane.agent_session?.agent ?? pane.agent ?? undefined);
+    const session = pane.agent_session?.value;
+    if (!pane.agent || !isResumable(agent)) throw new HerdrRpcError('unsupported_agent', `${agent ?? 'this agent'} can't be opened again later`);
+    if (!session) throw new HerdrRpcError('no_agent_session', 'the agent has no session to open again');
+    const proc = await processInfo(deps, paneId);
+    const group = proc?.foreground_process_group_id;
+    const leader = proc?.foreground_processes?.find(p => p.pid === group);
+    const launch: PaneLaunch = { agent, session, flags: keptFlags(agent, leader?.argv ?? []), cwd: leader?.cwd || pane.foreground_cwd || null };
+    before?.({ ...launch, agent_session: { ...pane.agent_session, value: session } });
+    if (group && group !== proc?.shell_pid) await quit(deps, paneId, group, proc?.shell_pid);
+    return launch;
+}
+
+/**
+ * Opens `launch`'s session in `paneId` once its shell is back, from the
+ * folder it ran in; resolves with the started agent's name when herdr has
+ * it running. Throws HerdrRpcError('start_failed').
+ */
+export async function startSession(deps: RestartDeps, paneId: string, launch: PaneLaunch): Promise<{ name: string }> {
+    // herdr notices the shell prompt a moment after the agent exits, and
+    // agent.start refuses the pane until it has.
+    let now: PaneInfo | undefined;
+    for (let waited = 0; ; waited += POLL_MS) {
+        now = ((await deps.call('pane.get', { pane_id: paneId })) as { pane?: PaneInfo })?.pane;
+        if (!now?.agent || waited >= SETTLE_MS) break;
+        await deps.sleep(POLL_MS);
+    }
+    // Claude keeps sessions per folder: open it where it was.
+    const cwd = launch.cwd;
+    if (cwd && now?.foreground_cwd && now.foreground_cwd !== cwd) {
+        await deps.call('pane.send_text', { pane_id: paneId, text: `cd -- '${cwd.replace(/'/g, `'\\''`)}'` });
+        await deps.call('pane.send_keys', { pane_id: paneId, keys: ['enter'] });
+    }
+
+    const start = {
+        name: `${launch.agent}-${Math.random().toString(16).slice(2, 10)}`,
+        kind: launch.agent,
+        pane_id: paneId,
+        args: resumeArgs(launch.agent, launch.flags, launch.session),
+        timeout_ms: START_TIMEOUT_MS,
+    };
+    for (let attempt = 1; ; attempt++) {
+        try {
+            await deps.call('agent.start', start, START_TIMEOUT_MS + 10_000);
+            return { name: start.name };
+        } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            if (attempt < 4 && /not an available shell/.test(message)) {
+                await deps.sleep(1_000);
+                continue;
+            }
+            throw new HerdrRpcError('start_failed', message);
+        }
+    }
 }
 
 async function processInfo(deps: RestartDeps, paneId: string): Promise<ProcessInfo | undefined> {

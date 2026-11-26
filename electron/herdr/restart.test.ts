@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { HerdrRpcError } from './client';
-import { keptFlags, restartAgent, resumeArgs, type RestartDeps } from './restart';
+import { keptFlags, restartAgent, resumeArgs, sleepAgent, startSession, type RestartDeps } from './restart';
 
 describe('keptFlags', () => {
     it('keeps Claude flags and drops the session and the first prompt', () => {
@@ -165,5 +165,23 @@ describe('restartAgent', () => {
             return call(m, p);
         };
         await expect(restartAgent(deps, 'p1')).rejects.toMatchObject({ code: 'start_failed' });
+    });
+});
+
+describe('sleepAgent / startSession', () => {
+    it('quits the agent, keeps what opens it again, and opens it in the same pane later', async () => {
+        const { deps, calls } = fakePane({ argv: ['claude', '--model', 'opus', 'hi'] });
+        let seen: unknown;
+        const launch = await sleepAgent(deps, 'p1', l => (seen = l));
+        expect(launch).toEqual({ agent: 'claude', session: 's1', flags: ['--model', 'opus'], cwd: '/proj' });
+        expect(seen).toMatchObject({ agent_session: { agent: 'claude', kind: 'id', value: 's1' } });
+        expect(calls.some(c => c.method === 'agent.start')).toBe(false);
+        const { name } = await startSession(deps, 'p1', launch);
+        expect(calls.find(c => c.method === 'agent.start')?.params).toMatchObject({ name, kind: 'claude', pane_id: 'p1', args: ['--model', 'opus', '--resume', 's1'] });
+    });
+
+    it('refuses a pane without a session', async () => {
+        const { deps } = fakePane({ session: '' });
+        await expect(sleepAgent(deps, 'p1')).rejects.toMatchObject({ code: 'no_agent_session' });
     });
 });

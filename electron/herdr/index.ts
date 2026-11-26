@@ -36,7 +36,8 @@ import { HerdrMutes, type HerdrMuteList } from './mutes';
 import { HerdrPins } from './pins';
 import { HerdrArchive, pickArchivable, resumableAgentOf, type ArchivedChat, type ArchivePane, type ArchiveSettings } from './archive';
 import { HerdrPRs } from './prs';
-import { isResumable, launchOf, resumeArgs, restartAgent, type RestartResult } from './restart';
+import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
+import { HerdrSleep, pickSleepable, wakeTarget } from './sleep';
 import { alertText, type AlertSnapshot } from './alert-text';
 import { latestTurn, PaneTurnTitles, TurnTitles, type TurnSummarizer } from './turn-title';
 import { permissionPrompt } from './prompt';
@@ -399,6 +400,14 @@ class HerdrService {
     /** Panes being archived: the snapshot still shows them until the tab is gone. */
     private closing = new Set<string>();
     private sweeping = false;
+    /** Chats whose agent was quit to free the computer; the tab stays (sleep.ts). */
+    readonly sleep: HerdrSleep;
+    /** Panes going to sleep and waking up now. */
+    private sleepOps = new Map<string, Promise<void>>();
+    private waking = new Map<string, Promise<void>>();
+    /** When a sleeping pane was last missing from the snapshot. */
+    private sleepMissing = new Map<string, number>();
+    private sleepSweeping = false;
     readonly activity: HerdrLiveActivity;
     private codexSessions = new CodexSessionFinder();
     private claudeSessions = new ClaudeSessionFinder({
@@ -469,6 +478,8 @@ class HerdrService {
         // Idle chats in a crowded workspace are archived (archive.ts); never
         // under a test's named herdr session.
         if (!session && process.env.ALMA_HERDR_AUTOARCHIVE !== '0') setInterval(() => void this.sweepArchive(), 2 * 60_000).unref();
+        this.sleep = new HerdrSleep(session ? null : path.join(options.dataDir, 'sleeping.json'));
+        if (!session && process.env.ALMA_HERDR_SLEEP !== '0') setInterval(() => void this.sweepSleep(), 60_000).unref();
         this.watches = new HerdrTaskWatches(options.onTaskStopped ? path.join(options.dataDir, 'task-watches.json') : null, Date.now, () =>
             this.followedChanged()
         );
@@ -478,7 +489,11 @@ class HerdrService {
         this.phoneSeenFile = path.join(options.dataDir, 'phone-seen');
         this.phoneSeen = fs.existsSync(this.phoneSeenFile);
         this.activity = new HerdrLiveActivity(path.join(options.dataDir, 'live-activity.json'), push => options.onLiveActivity?.(push));
-        this.hub.setPaneExtras((id, pane) => {
+        this.hub.setPaneExtras((id, rawPane) => {
+            // A sleeping chat shows its agent and session as they were.
+            const zz = this.sleep.overlay(id, rawPane as { agent?: string | null });
+            if (zz.woke) this.sleep.remove(id);
+            const pane: Record<string, unknown> & { agent?: string | null } = zz.overlay ? { ...rawPane, ...zz.overlay } : rawPane;
             const p = pane as unknown as PaneSession & { agent_status?: string | null };
             const claudeAsks = this.asksPerson(p);
             // pi says it is working while its approval ("→ Yes / No") is up.
@@ -499,8 +514,9 @@ class HerdrService {
             const raw = pane as { terminal_title_stripped?: string | null; cwd?: string | null; foreground_cwd?: string | null };
             const ompName = pane.agent === 'omp' ? ompTitle(raw.terminal_title_stripped, raw.foreground_cwd || raw.cwd) : null;
             const title = this.paneTurns.get(id, agy ?? (pane as unknown as PaneSession).agent_session?.value);
-            if (!title && !asks && !kind && !agy && !omp && ompName === null) return undefined;
+            if (!title && !asks && !kind && !agy && !omp && ompName === null && !zz.overlay) return undefined;
             return {
+                ...(zz.overlay ?? {}),
                 ...(ompName !== null && ompName !== raw.terminal_title_stripped ? { terminal_title_stripped: ompName } : {}),
                 ...(title ? { turn_title: title } : {}),
                 ...(asks ? { agent_status: 'blocked' } : {}),
@@ -580,6 +596,23 @@ class HerdrService {
      * else to Herdr.app, or where `backend: 'hc'` says.
      */
     call(method: string, params: unknown, timeoutMs = 10_000): Promise<unknown> {
+        // Typing into a sleeping chat wakes its agent first (sleep.ts).
+        const target = wakeTarget(method, params);
+        if (target && this.sleep.has(target)) return this.wakePane(target).then(() => this.callAwake(method, params, timeoutMs));
+        const out = this.callDirect(method, params, timeoutMs);
+        // A sleeping pane reads as its agent's, as in the snapshot.
+        if (method === 'pane.get' && this.sleep.list().length) {
+            return out.then(r => {
+                const pane = (r as { pane?: { pane_id?: string; agent?: string | null } } | null)?.pane;
+                const zz = pane?.pane_id ? this.sleep.overlay(pane.pane_id, pane) : null;
+                return zz?.overlay ? { ...(r as object), pane: { ...pane, ...zz.overlay } } : r;
+            });
+        }
+        return out;
+    }
+
+    /** call() without waking anything: what sleeping and waking use themselves. */
+    private callDirect(method: string, params: unknown, timeoutMs = 10_000): Promise<unknown> {
         const { backend, ...p } = (params ?? {}) as Record<string, unknown>;
         if (this.core) {
             const on = this.hub.backends();
@@ -1076,6 +1109,7 @@ class HerdrService {
             if (agent && p.agent_session?.value && !this.closing.has(p.pane_id)) open.push({ agent, session: p.agent_session.value });
         }
         for (const id of this.lastUsed.keys()) if (!ids.has(id)) this.lastUsed.delete(id);
+        if (panes.length) this.pruneSleep(ids);
         if (this.archive.forgetSessions(open)) this.archiveChanged();
     }
 
@@ -1157,7 +1191,9 @@ class HerdrService {
         const snap = this.hub.currentSnapshot();
         const ws = listWorkspaces(snap).find(w => w.workspace_id === p.workspace_id);
         const tab = ((snap as { tabs?: { tab_id: string; label?: string | null }[] } | null)?.tabs ?? []).find(t => t.tab_id === p.tab_id);
-        const launch = await launchOf((m, q, t) => this.call(m, q, t), paneId, agent);
+        // A sleeping chat's pane holds a shell: its launch was kept when it went to sleep.
+        const slept = this.sleep.get(paneId);
+        const launch = slept?.asleep ? { flags: slept.args, cwd: slept.cwd } : await launchOf((m, q, t) => this.call(m, q, t), paneId, agent);
         this.closing.add(paneId);
         const entry = this.archive.add({
             archived_at: Date.now(),
@@ -1185,6 +1221,165 @@ class HerdrService {
         this.hub.kick();
         this.archiveChanged();
         return entry;
+    }
+
+    private directDeps(): RestartDeps {
+        return {
+            call: (m, p, t) => this.callDirect(m, p, t),
+            kill: (pid, signal) => process.kill(pid, signal),
+            sleep: ms => new Promise(r => setTimeout(r, ms)),
+            log: m => console.log(`[herdr] ${m}`),
+        };
+    }
+
+    /**
+     * Puts the chats nobody has used for a while to sleep: their agents quit
+     * and their tabs stay (sleep.ts). Ones someone has open, a task follows
+     * or another computer runs stay awake. Returns how many went to sleep.
+     */
+    async sweepSleep(): Promise<number> {
+        const prefs = this.archive.settings();
+        if (!prefs.sleep_enabled || this.sleepSweeping || !this.hub.isOnline()) return 0;
+        this.sleepSweeping = true;
+        try {
+            const picks = pickSleepable(this.hub.currentSnapshot(), {
+                idleMs: prefs.sleep_minutes * 60_000,
+                now: Date.now(),
+                perSweep: 4,
+                lastActive: p => this.lastActive(p),
+                keep: p =>
+                    !!this.watches.get(p.pane_id) ||
+                    !!this.remoteAddress(p.pane_id) ||
+                    this.viewers.has(p.pane_id) ||
+                    this.closing.has(p.pane_id) ||
+                    this.waking.has(p.pane_id) ||
+                    this.sleep.has(p.pane_id),
+            });
+            let n = 0;
+            for (const c of picks) {
+                try {
+                    await this.sleepPane(c.pane.pane_id);
+                    n++;
+                } catch (err) {
+                    console.warn(`[herdr] sleep ${c.pane.pane_id}:`, err instanceof Error ? err.message : err);
+                }
+            }
+            if (n) console.log(`[herdr] put ${n} idle chat${n === 1 ? '' : 's'} to sleep`);
+            return n;
+        } finally {
+            this.sleepSweeping = false;
+        }
+    }
+
+    /** Quits a chat's agent and keeps its tab; the first input wakes it (wakePane). */
+    async sleepPane(paneId: string): Promise<void> {
+        if (this.sleep.has(paneId) || this.waking.has(paneId)) return;
+        if (this.remoteAddress(paneId)) throw new HerdrRpcError('unsupported', 'chats on another computer stay awake');
+        const shown = this.paneSession(paneId) as (PaneSession & ArchivePane & { terminal_title_stripped?: string | null }) | null;
+        if (!shown) throw new HerdrRpcError('not_found', `no herdr chat ${paneId}`);
+        if (shown.agent_status === 'working' || shown.agent_status === 'blocked') throw new HerdrRpcError('busy', 'the chat is in use');
+        const deps = this.directDeps();
+        const op = (async () => {
+            await sleepAgent(deps, paneId, launch =>
+                this.sleep.add({
+                    pane_id: paneId,
+                    tab_id: shown.tab_id,
+                    workspace_id: shown.workspace_id,
+                    agent: launch.agent,
+                    agent_session: launch.agent_session,
+                    args: launch.flags,
+                    cwd: launch.cwd,
+                    terminal_title: shown.terminal_title_stripped || null,
+                    slept_at: Date.now(),
+                    asleep: false,
+                })
+            );
+            // herdr sees the shell a moment after the agent exits.
+            for (let waited = 0; ; waited += 250) {
+                const now = ((await this.callDirect('pane.get', { pane_id: paneId })) as { pane?: { agent?: string | null } })?.pane;
+                if (!now?.agent) break;
+                if (waited >= 8_000) throw new HerdrRpcError('quit_timeout', "the agent didn't quit");
+                await deps.sleep(250);
+            }
+            this.sleep.markAsleep(paneId);
+            console.log(`[herdr] ${paneId} is asleep`);
+        })();
+        this.sleepOps.set(paneId, op);
+        try {
+            await op;
+        } catch (err) {
+            this.sleep.remove(paneId);
+            throw err;
+        } finally {
+            this.sleepOps.delete(paneId);
+            this.hub.kick();
+        }
+    }
+
+    /**
+     * Opens a sleeping chat's session again in its pane and waits until the
+     * agent takes input. One wake per pane at a time.
+     */
+    wakePane(paneId: string): Promise<void> {
+        let run = this.waking.get(paneId);
+        if (!run) {
+            run = (async () => {
+                await this.sleepOps.get(paneId)?.catch(() => {});
+                const e = this.sleep.get(paneId);
+                if (!e?.asleep || !e.agent_session.value) return;
+                const deps = this.directDeps();
+                const now = ((await this.callDirect('pane.get', { pane_id: paneId })) as { pane?: { agent?: string | null } })?.pane;
+                if (!now?.agent) {
+                    console.log(`[herdr] waking ${paneId}: ${e.agent} ${e.agent_session.value}`);
+                    await startSession(deps, paneId, { agent: e.agent as ResumableAgent, session: e.agent_session.value, flags: e.args, cwd: e.cwd });
+                    // agent.start returns once the agent is up; wait, briefly, for the
+                    // snapshot to say it is waiting for input.
+                    for (let waited = 0; waited < 15_000; waited += 500) {
+                        this.hub.kick();
+                        await deps.sleep(500);
+                        const panes = (this.hub.currentSnapshot() as { panes?: { pane_id: string; agent?: string | null; agent_status?: string | null; sleeping?: boolean }[] } | null)?.panes ?? [];
+                        const p = panes.find(x => x.pane_id === paneId);
+                        if (p?.agent && !p.sleeping && (p.agent_status === 'idle' || p.agent_status === 'done')) break;
+                    }
+                }
+                this.sleep.remove(paneId);
+                this.lastUsed.set(paneId, Date.now());
+            })().finally(() => {
+                this.waking.delete(paneId);
+                this.hub.kick();
+            });
+            this.waking.set(paneId, run);
+        }
+        return run;
+    }
+
+    /** A call into a pane just woken: its agent may still say it isn't ready. */
+    private async callAwake(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
+        for (let waited = 0; ; waited += 500) {
+            try {
+                return await this.callDirect(method, params, timeoutMs);
+            } catch (err) {
+                if (!(err instanceof HerdrRpcError && err.code === 'agent_not_ready') || waited >= 30_000) throw err;
+                await new Promise(r => setTimeout(r, 500));
+            }
+        }
+    }
+
+    /** Forgets sleeping chats whose tab has been gone a while (closed). */
+    private pruneSleep(ids: Set<string>): void {
+        const now = Date.now();
+        for (const e of this.sleep.list()) {
+            if (ids.has(e.pane_id)) {
+                this.sleepMissing.delete(e.pane_id);
+                continue;
+            }
+            const since = this.sleepMissing.get(e.pane_id);
+            if (since === undefined) this.sleepMissing.set(e.pane_id, now);
+            else if (now - since > 5 * 60_000) {
+                this.sleep.remove(e.pane_id);
+                this.sleepMissing.delete(e.pane_id);
+            }
+        }
     }
 
     private paneSession(paneId: string): PaneSession | null {
@@ -1685,8 +1880,36 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (typeof b.enabled === 'boolean') change.enabled = b.enabled;
         if (typeof b.max_tabs === 'number') change.max_tabs = b.max_tabs;
         if (typeof b.idle_hours === 'number') change.idle_hours = b.idle_hours;
+        if (typeof b.sleep_enabled === 'boolean') change.sleep_enabled = b.sleep_enabled;
+        if (typeof b.sleep_minutes === 'number') change.sleep_minutes = b.sleep_minutes;
         res.json({ settings: svc.archive.setSettings(change) });
         void svc.sweepArchive();
+        void svc.sweepSleep();
+    });
+
+    // Sleeping chats (sleep.ts): {pane} quits its agent now and keeps the tab; wake starts it again.
+    app.get('/api/herdr/sleeping', (_req: Request, res: Response) => {
+        res.json({ panes: svc.sleep.list().filter(p => p.asleep) });
+    });
+    app.post('/api/herdr/sleep', async (req: Request, res: Response) => {
+        const pane = typeof req.body?.pane === 'string' ? req.body.pane.trim() : '';
+        if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane}' } });
+        try {
+            await svc.sleepPane(pane);
+            res.json({ ok: true });
+        } catch (err) {
+            herdrError(res, err);
+        }
+    });
+    app.post('/api/herdr/wake', async (req: Request, res: Response) => {
+        const pane = typeof req.body?.pane === 'string' ? req.body.pane.trim() : '';
+        if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane}' } });
+        try {
+            await svc.wakePane(pane);
+            res.json({ ok: true });
+        } catch (err) {
+            herdrError(res, err);
+        }
     });
 
     // Archives a chat by hand: {pane}.
