@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { execFileSync } from 'child_process';
+import { execFile, execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -177,7 +177,7 @@ export class CodexSessionFinder {
     constructor(
         home = os.homedir(),
         private readonly now = () => Date.now(),
-        private readonly processes: () => CodexProcess[] = codexProcesses,
+        private readonly processes: () => CodexProcess[] = codexProcessesNow,
         private readonly threads: () => CodexThread[] | null = () => codexThreads(home),
         private readonly files: RolloutFiles = localRolloutFiles,
         /** The Codex home folders (each with its sessions/): this computer's, or ~/.codex on another machine. */
@@ -920,6 +920,52 @@ export function codexProcesses(): CodexProcess[] {
     }
     noteCodexHomes(out);
     return out;
+}
+
+/** codexProcesses on macOS without blocking: pgrep, lsof and ps each take seconds on a loaded Mac. */
+export async function codexProcessesAsync(): Promise<CodexProcess[]> {
+    if (process.platform !== 'darwin') return codexProcesses();
+    // ps and lsof exit non-zero when one PID is gone or has nothing to list, yet print the rest.
+    const run = (cmd: string, args: string[]) =>
+        new Promise<string>(resolve =>
+            execFile(cmd, args, { encoding: 'utf8', timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (_err, out) => resolve(String(out ?? '')))
+        );
+    const pids = (await run('pgrep', ['codex'])).split('\n').filter(Boolean);
+    if (pids.length === 0) return [];
+    const [lsof, ps] = await Promise.all([
+        run('lsof', ['-a', '-p', pids.join(','), '-d', '0-999', '-Fpn']),
+        run('ps', ['-ww', '-E', '-o', 'pid=,lstart=,command=', '-p', pids.join(',')]),
+    ]);
+    const procs = parseCodexPs(ps, parseLsofRollouts(lsof));
+    noteCodexHomes(procs);
+    return procs;
+}
+
+let sharedProcs: { at: number; list: CodexProcess[]; refreshing: boolean } | null = null;
+
+/**
+ * The Codex processes for the finders' synchronous lookups. On macOS the
+ * look runs inline only once; after that it is the last one, refreshed in
+ * the background once stale: run inline every five seconds by each finder,
+ * pgrep + lsof + ps held the server's event loop for seconds at a time on a
+ * loaded Mac, and every request (the phone's chats too) waited behind it.
+ */
+export function codexProcessesNow(): CodexProcess[] {
+    if (process.platform !== 'darwin') return codexProcesses();
+    if (!sharedProcs) {
+        sharedProcs = { at: Date.now(), list: codexProcesses(), refreshing: false };
+    } else if (Date.now() - sharedProcs.at > PROCESS_TTL_MS && !sharedProcs.refreshing) {
+        const s = sharedProcs;
+        s.refreshing = true;
+        codexProcessesAsync().then(
+            list => (sharedProcs = { at: Date.now(), list, refreshing: false }),
+            () => {
+                s.at = Date.now();
+                s.refreshing = false;
+            }
+        );
+    }
+    return sharedProcs.list;
 }
 
 /** macOS's `ps -ww -E -o pid=,lstart=,command=` → the Codex TUIs in panes, with the rollout each has open (by PID). */
