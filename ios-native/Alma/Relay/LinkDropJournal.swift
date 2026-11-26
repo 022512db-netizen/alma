@@ -68,7 +68,9 @@ struct LinkDrop: Sendable, Codable, Equatable {
         return o
     }
 
-    private static let iso: ISO8601DateFormatter = {
+    // ISO8601DateFormatter is thread-safe (Foundation documents it so);
+    // it is only configured here, never mutated after.
+    nonisolated(unsafe) private static let iso: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return f
@@ -77,7 +79,8 @@ struct LinkDrop: Sendable, Codable, Equatable {
 
 /// The drops not yet reported to the Mac, kept across launches (a link
 /// that died in the background is reported after the next one comes up).
-struct LinkDropJournal: Sendable {
+// @unchecked: UserDefaults is documented thread-safe but not marked Sendable.
+struct LinkDropJournal: @unchecked Sendable {
     static let limit = 40
     static let path = "/api/mobile-relay/link-drops"
     private(set) var drops: [LinkDrop]

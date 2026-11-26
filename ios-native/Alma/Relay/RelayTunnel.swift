@@ -1338,7 +1338,8 @@ actor RelayTunnel {
                     let again = ContinuousClock.now
                     let (second, rtt2) = await Self.timedPing(task, timeout: Self.pongTimeout)
                     guard !Task.isCancelled, await self.epoch == myEpoch else { return }
-                    if second || (await self.isBusy(since: pinged)) {
+                    let busy = second ? false : await self.isBusy(since: pinged)
+                    if second || busy {
                         Log.relay.info("heartbeat: the link answered the second ping\(rtt2.map { " in \($0.ms)" } ?? "")")
                         continue
                     }
