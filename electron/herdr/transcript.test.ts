@@ -12,6 +12,7 @@ import {
     findCodexTranscript,
     gitBranchOf,
     settleBackgroundSubagents,
+    toolSummary,
     validSessionId,
     type HerdrChatItem,
     userItem,
@@ -723,5 +724,13 @@ describe('pi and Codex session info', () => {
         // The header lies beyond a short tail: the folder still comes from it.
         expect(new HerdrTranscript(file, null, false, 'pi').agentSettings(200).cwd).toBe(repo);
         fs.rmSync(root, { recursive: true, force: true });
+    });
+});
+
+describe('toolSummary', () => {
+    it("heads omp's eval with its title, and a call with nothing else with omp's intent", () => {
+        expect(toolSummary('eval', { code: "import fs from 'node:fs';", language: 'js', title: 'Accurate reachability graph' })).toBe('Accurate reachability graph');
+        expect(toolSummary('todo', { ops: [], i: 'Marking the build done' })).toBe('Marking the build done');
+        expect(toolSummary('Bash', { command: 'ls', i: 'Listing' })).toBe('ls');
     });
 });

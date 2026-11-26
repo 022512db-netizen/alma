@@ -1646,7 +1646,9 @@ export function toolSummary(name: string, input: Record<string, unknown>): strin
             s = str('skill');
             break;
         default:
-            for (const k of ['description', 'command', 'query', 'url', 'path', 'file_path', 'pattern', 'name', 'prompt']) {
+            // `title`: omp's eval names its cell; `i`: the intent omp gives
+            // every call, last, as a line about it when nothing else says.
+            for (const k of ['description', 'title', 'command', 'query', 'url', 'path', 'file_path', 'pattern', 'name', 'prompt', 'i']) {
                 s = str(k);
                 if (s) break;
             }
