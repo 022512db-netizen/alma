@@ -1018,8 +1018,11 @@ struct ThreadsView: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
                     .contextMenu {
+                        // Just "New Chat": the lifted header above the menu
+                        // already names the project, and a long name in the
+                        // item would wrap it onto two lines.
                         if app.status.isOnline {
-                            Button { newChat(in: g) } label: { Label("New Chat in \(g.title)", systemImage: "square.and.pencil") }
+                            Button { newChat(in: g) } label: { Label("New Chat", systemImage: "square.and.pencil") }
                         }
                         Button { setCollapsed(g.id, !isCollapsed) } label: {
                             Label(isCollapsed ? "Expand" : "Collapse", systemImage: isCollapsed ? "chevron.down" : "chevron.up")

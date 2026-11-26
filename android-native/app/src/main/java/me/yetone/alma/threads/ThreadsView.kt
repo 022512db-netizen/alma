@@ -467,8 +467,10 @@ fun ThreadsView(app: AppModel) {
                                                         g.threads.size, folded,
                                                     )
                                                 }
+                                                // Just "New Chat": the lifted header names the project, and a
+                                                // long name in the item would wrap it onto two lines.
                                                 IosContextMenu(menu, { menu = false }, buildList {
-                                                    if (app.status.isOnline) add(MenuItem("New Chat in ${g.title}", "square.and.pencil") { if (g.isProject) newChat(g.id) else newChat(null, noProject = true) })
+                                                    if (app.status.isOnline) add(MenuItem("New Chat", "square.and.pencil") { if (g.isProject) newChat(g.id) else newChat(null, noProject = true) })
                                                     add(MenuItem(if (folded) "Expand" else "Collapse", if (folded) "chevron.down" else "chevron.up") { setCollapsed(g.id, !folded) })
                                                     if (g.isProject && projects.size > 1) add(MenuItem("Reorder Projects…", "arrow.up.arrow.down") { reordering = true })
                                                     if (g.isProject && app.status.isOnline) add(MenuItem("New Project…", "folder.badge.plus") { creatingProject = true })
