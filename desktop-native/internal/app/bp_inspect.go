@@ -57,9 +57,7 @@ func (a *App) bpInspectLoop(t *bpTab, seq int) {
 			b.inspecting, b.inspectTab = false, ""
 			return
 		case s != "":
-			var batch []json.RawMessage
-			_ = json.Unmarshal([]byte(s), &batch)
-			for _, raw := range batch {
+			for _, raw := range bpInspectBatch(s) {
 				a.bpInspectPicked(t, raw)
 			}
 			if !b.inspecting {
@@ -68,6 +66,28 @@ func (a *App) bpInspectLoop(t *bpTab, seq int) {
 		}
 		time.AfterFunc(220*time.Millisecond, func() { a.update(func() { a.bpInspectLoop(t, seq) }) })
 	})
+}
+
+// bpInspectBatch is the reports in a poll's answer. The picker reports
+// each one as a JSON string (report(JSON.stringify(p)), the shape the
+// Electron CDP binding takes), so the queue holds strings: each is
+// unwrapped to its object. An entry already an object passes through.
+func bpInspectBatch(s string) []json.RawMessage {
+	var batch []json.RawMessage
+	if json.Unmarshal([]byte(s), &batch) != nil {
+		return nil
+	}
+	out := batch[:0]
+	for _, raw := range batch {
+		var str string
+		if json.Unmarshal(raw, &str) == nil {
+			raw = json.RawMessage(str)
+		}
+		if json.Valid(raw) {
+			out = append(out, raw)
+		}
+	}
+	return out
 }
 
 // bpInspectTick ends the session when the tab it lives in is left or
