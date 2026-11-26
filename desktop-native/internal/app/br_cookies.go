@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"math"
 	"strings"
 	"sync"
@@ -270,37 +269,14 @@ func (a *App) brCkImport(st *webSearchState, text string) {
 		return
 	}
 	a.brCkRun(st, func(signIn, tool brCkStore) (webSearchStatus, string) {
-		var raw any
-		if err := json.Unmarshal([]byte(text), &raw); err != nil {
-			return webSearchError, "SyntaxError: " + err.Error()
-		}
-		items, ok := raw.([]any)
-		if !ok {
-			return webSearchError, "Error: Invalid cookie format: expected an array"
-		}
-		var valid []api.BrToolCookie
-		for _, it := range items {
-			m, _ := it.(map[string]any)
-			if m == nil {
-				continue
+		// br_cookies_parse.go: cookie-editor JSON, a Cookie header, cURL or cookies.txt.
+		valid, err := brCkParseImport(text, time.Now())
+		if err != nil {
+			msg := err.Error()
+			if !strings.HasPrefix(msg, "SyntaxError: ") {
+				msg = "Error: " + msg
 			}
-			name, _ := m["name"].(string)
-			domain, _ := m["domain"].(string)
-			v, hasValue := m["value"]
-			if name == "" || !hasValue || domain == "" {
-				continue // main.ts skips these
-			}
-			var c api.BrToolCookie
-			b, _ := json.Marshal(m)
-			if json.Unmarshal(b, &c) != nil {
-				continue
-			}
-			if s, isStr := v.(string); isStr {
-				c.Value = s
-			} else {
-				c.Value = fmt.Sprint(v)
-			}
-			valid = append(valid, c)
+			return webSearchError, msg
 		}
 		// fx_cookies.go: the first failed set aborts, as main.ts's awaited loop.
 		count, stop, firstErr := fxCkImportSet(signIn, tool, valid)
