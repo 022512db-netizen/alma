@@ -913,6 +913,24 @@ export class HerdrTranscript {
         }
         if (mine.length === 0) return false;
         const cell = codexCellOutput(this.codexOutput(p.output).text);
+        // A cell that ran its commands itself reports each of them here, by
+        // its place in the cell: that is the only word a command started in
+        // `Promise.allSettled` gets when Codex never writes an
+        // `item_completed` for it (it did not, when the turn was cut short).
+        for (const r of cell.results) {
+            if (r.running) continue;
+            const item = local.get(`${callId}#${r.index}`) ?? tools?.get(`${callId}#${r.index}`);
+            if (!item?.tool || item.tool.done) continue;
+            const exit = r.exit_code;
+            // Only a reason: it never ran. One that asked to leave the
+            // sandbox was refused, and says so below.
+            const unrun = exit === undefined && r.output === undefined;
+            if (unrun && item.tool.input?.justification !== undefined) continue;
+            item.tool.result = truncate((r.output ?? r.reason ?? '').replace(RE_ANSI, ''), 6000) || (exit ? `Exited (status ${exit})` : undefined);
+            item.tool.is_error = (exit !== undefined && exit !== 0) || unrun || undefined;
+            item.tool.done = true;
+            touch(item);
+        }
         if (cell.state === 'running' || !/\b(rejected|declined|denied) by (the )?user\b|\buser (rejected|declined|denied)\b/i.test(cell.text)) return true;
         for (const item of mine) {
             const tool = item.tool!;

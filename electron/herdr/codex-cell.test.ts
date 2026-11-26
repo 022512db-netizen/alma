@@ -44,9 +44,27 @@ describe('parseCodexCell', () => {
 
 describe('codexCellOutput', () => {
     it('takes off the header Codex puts on what a cell printed', () => {
-        expect(codexCellOutput('Script completed\nWall time 1.1 seconds\nOutput:\nhello')).toEqual({ state: 'completed', text: 'hello' });
-        expect(codexCellOutput('Script running with cell ID g2:10\nWall time 20.0 seconds\nOutput:\n')).toEqual({ state: 'running', cell: 'g2:10', text: '' });
-        expect(codexCellOutput('Script failed\nWall time 0.0 seconds\nOutput:\nboom')).toEqual({ state: 'failed', text: 'boom' });
-        expect(codexCellOutput('plain')).toEqual({ state: null, text: 'plain' });
+        expect(codexCellOutput('Script completed\nWall time 1.1 seconds\nOutput:\nhello')).toEqual({ state: 'completed', text: 'hello', results: [] });
+        expect(codexCellOutput('Script running with cell ID g2:10\nWall time 20.0 seconds\nOutput:\n')).toEqual({ state: 'running', cell: 'g2:10', text: '', results: [] });
+        expect(codexCellOutput('Script failed\nWall time 0.0 seconds\nOutput:\nboom')).toEqual({ state: 'failed', text: 'boom', results: [] });
+        expect(codexCellOutput('plain')).toEqual({ state: null, text: 'plain', results: [] });
+    });
+
+    it('reads what each command of a cell printed, by its place in the cell', () => {
+        const out = codexCellOutput(
+            [
+                'Script completed',
+                'Wall time 1.2 seconds',
+                'Output:',
+                '[0,{"chunk_id":"80ee60","wall_time_seconds":1.0,"session_id":25916,"original_token_count":0,"output":""}]',
+                '[1,{"chunk_id":"391f97","wall_time_seconds":0,"exit_code":128,"original_token_count":34,"output":"fatal: index.lock: Operation not permitted\\n"}]',
+                '[2,"the user declined"]',
+            ].join('\n')
+        );
+        expect(out.results).toEqual([
+            { index: 0, output: '', running: true },
+            { index: 1, output: 'fatal: index.lock: Operation not permitted\n', exit_code: 128 },
+            { index: 2, reason: 'the user declined' },
+        ]);
     });
 });

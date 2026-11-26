@@ -671,7 +671,7 @@
    "op": "follow",
    "file": "codex-codemode.jsonl",
    "format": "codex",
-   "cuts": [16561, 38871, 41360, 49527]
+   "cuts": [16627, 38937, 41426, 49593]
   },
   {
    "name": "codex-codemode/since-line",

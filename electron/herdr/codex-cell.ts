@@ -241,11 +241,30 @@ export function parseCodexCell(js: string): CodexCell {
     const consts = new Map<string, string | null>();
     const decl = /\b(?:const|let|var)[ \t\n\r\v\f]+([A-Za-z_$][\w$]*)[ \t\n\r\v\f]*=/g;
     for (let m = decl.exec(js); m; m = decl.exec(js)) {
-        const v = readValue(js, decl.lastIndex, consts);
-        // Only a whole literal counts: `const a = "x" + y` is not "x".
-        const rest = v ? js.slice(skipSpace(js, v.end), skipSpace(js, v.end) + 1) : '';
-        consts.set(m[1], v && (rest === '' || rest === ';' || rest === '\n' || rest === ',') ? v.value : null);
-        if (v) decl.lastIndex = v.end;
+        // `const base = "…", wt = "…";` declares several names in one
+        // statement: after a declarator ends at a `,` the next one starts
+        // there, with no keyword of its own.
+        let name: string | null = m[1];
+        let from = decl.lastIndex;
+        while (name !== null) {
+            const v = readValue(js, from, consts);
+            if (!v) {
+                consts.set(name, null);
+                break;
+            }
+            const k = skipSpace(js, v.end);
+            const at = k < js.length ? js[k] : '';
+            // Only a whole literal counts: `const a = "x" + y` is not "x".
+            consts.set(name, at === '' || at === ';' || at === '\n' || at === ',' ? v.value : null);
+            decl.lastIndex = v.end;
+            if (at !== ',') break;
+            const q = skipSpace(js, k + 1);
+            IDENT.lastIndex = q;
+            const next = IDENT.exec(js);
+            const after = next ? skipSpace(js, q + next[0].length) : -1;
+            name = next && js[after] === '=' && js[after + 1] !== '=' ? next[0] : null;
+            from = after + 1;
+        }
     }
 
     const commands: CodexCellCommand[] = [];
@@ -266,14 +285,68 @@ export function parseCodexCell(js: string): CodexCell {
     return { commands, tools, polls: polls && tools.length > 0 };
 }
 
+/** One command of a cell, as the cell's own output reports it. */
+export interface CodexCellResult {
+    /** Where the command sat in the cell (`Promise.allSettled`'s index). */
+    index: number;
+    /** What it printed, when it finished. */
+    output?: string;
+    /** Its exit code, when it finished. */
+    exit_code?: number;
+    /** Set when it is still going in the background (`session_id`). */
+    running?: boolean;
+    /** Why it did not run, when it did not. */
+    reason?: string;
+}
+
+/**
+ * The commands a completed cell reports, one `[index,{…}]` line each:
+ * `{"chunk_id":"…","exit_code":0,"output":"…"}` once one finished, or
+ * `{"chunk_id":"…","session_id":25916,"output":""}` while it still runs.
+ */
+function codexCellResults(text: string): CodexCellResult[] {
+    const out: CodexCellResult[] = [];
+    for (const line of text.split('\n')) {
+        const t = line.trim();
+        if (!/^\[\d+,/.test(t)) continue;
+        let v: unknown;
+        try {
+            v = JSON.parse(t);
+        } catch {
+            continue;
+        }
+        if (!Array.isArray(v) || v.length < 2 || typeof v[0] !== 'number') continue;
+        const val = v[1];
+        if (typeof val === 'string') {
+            if (val) out.push({ index: v[0], reason: val });
+            continue;
+        }
+        if (!val || typeof val !== 'object') continue;
+        const o = val as Record<string, unknown>;
+        const r: CodexCellResult = { index: v[0] };
+        if (typeof o.output === 'string') r.output = o.output;
+        if (typeof o.exit_code === 'number') r.exit_code = o.exit_code;
+        else if (typeof o.session_id === 'number') r.running = true;
+        if (typeof o.reason === 'string') r.reason = o.reason;
+        out.push(r);
+    }
+    return out;
+}
+
 /**
  * Codex wraps what a cell printed in a header (`Script completed\nWall time
  * 1.1 seconds\nOutput:\n`); `state` is how the cell ended, or `running` when
  * it handed back with commands still going (and its cell ID for a `wait`).
  */
-export function codexCellOutput(text: string): { state: 'completed' | 'failed' | 'running' | null; cell?: string; text: string } {
+export function codexCellOutput(text: string): {
+    state: 'completed' | 'failed' | 'running' | null;
+    cell?: string;
+    text: string;
+    results: CodexCellResult[];
+} {
     const m = /^Script (completed|failed|running with cell ID ([^ \t\n\r\v\f]+))\r?\n(?:Wall time [^\n]*\n)?(?:Output:\r?\n)?/.exec(text);
-    if (!m) return { state: null, text };
+    if (!m) return { state: null, text, results: [] };
     const state = m[1] === 'completed' ? 'completed' : m[1] === 'failed' ? 'failed' : 'running';
-    return { state, ...(m[2] ? { cell: m[2] } : {}), text: text.slice(m[0].length) };
+    const body = text.slice(m[0].length);
+    return { state, ...(m[2] ? { cell: m[2] } : {}), text: body, results: codexCellResults(body) };
 }

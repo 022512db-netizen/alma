@@ -167,7 +167,7 @@ func (t *Transcript) parseCodex(buf []byte, tools map[string]*Item) []*Item {
 			}
 			text, images, failed := t.codexOutput(get(pl, "output"))
 			// A code-mode cell's output, under Codex's header.
-			state, rest := codexCellOutput(text)
+			state, rest, _ := codexCellOutput(text)
 			var isError any = undef
 			if failed || state == "failed" {
 				isError = true
@@ -342,7 +342,48 @@ func (t *Transcript) codexCellEnded(p *parser, pl any) bool {
 		return false
 	}
 	text, _, _ := t.codexOutput(get(pl, "output"))
-	state, rest := codexCellOutput(text)
+	state, rest, results := codexCellOutput(text)
+	// A cell that ran its commands itself reports each of them here, by its
+	// place in the cell: that is the only word a command started in
+	// `Promise.allSettled` gets when Codex never writes an `item_completed`
+	// for it (it did not, when the turn was cut short).
+	byIndex := map[int]*Item{}
+	for i, item := range mine {
+		byIndex[i] = item
+	}
+	for _, r := range results {
+		if r.running {
+			continue
+		}
+		item := byIndex[r.index]
+		if item == nil || item.Tool == nil || item.Tool.Done() {
+			continue
+		}
+		// Only a reason: it never ran. One that asked to leave the sandbox
+		// was refused, and says so below.
+		unrun := !r.hasExit && !r.hasOutput
+		if in := toolInput(item.Tool); unrun && in != nil {
+			if _, asks := in.Get("justification"); asks {
+				continue
+			}
+		}
+		out := stripANSI(r.output)
+		if out == "" {
+			out = stripANSI(r.reason)
+		}
+		res := orUndef(truncate(out, 6000))
+		if res == undef && r.hasExit && r.exit != 0 {
+			res = "Exited (status " + jsonx.FormatNumber(r.exit) + ")"
+		}
+		item.Tool.set("result", res)
+		var isError any = undef
+		if (r.hasExit && r.exit != 0) || unrun {
+			isError = true
+		}
+		item.Tool.set("is_error", isError)
+		item.Tool.set("done", true)
+		p.touch(item)
+	}
 	if state == "running" || !codexCellDeclined(rest) {
 		return true
 	}

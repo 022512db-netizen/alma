@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf16"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 // Codex's code mode (0.172+): the model runs its tools from a JavaScript
@@ -450,20 +452,40 @@ func parseCodexCell(js string) codexCell {
 			break
 		}
 		last = at
-		v := cellReadValue(s, at, consts)
-		if v == nil {
-			consts[name] = cellVal{}
-			continue
+		// `const base = "…", wt = "…";` declares several names in one
+		// statement: after a declarator ends at a `,` the next one starts
+		// there, with no keyword of its own.
+		from := at
+		for name != "" {
+			v := cellReadValue(s, from, consts)
+			if v == nil {
+				consts[name] = cellVal{}
+				break
+			}
+			// Only a whole literal counts: `const a = "x" + y` is not "x".
+			k := cellSkipSpace(s, v.end)
+			whole := k >= len(s) || s[k] == ';' || s[k] == '\n' || s[k] == ','
+			if whole {
+				consts[name] = v.cellVal
+			} else {
+				consts[name] = cellVal{}
+			}
+			last = v.end
+			if k >= len(s) || s[k] != ',' {
+				break
+			}
+			q := cellSkipSpace(s, k+1)
+			n := identLen(s, q)
+			if n == 0 {
+				break
+			}
+			name = string(utf16.Decode(s[q : q+n]))
+			eq := cellSkipSpace(s, q+n)
+			if eq >= len(s) || s[eq] != '=' || (eq+1 < len(s) && s[eq+1] == '=') {
+				break
+			}
+			from = eq + 1
 		}
-		// Only a whole literal counts: `const a = "x" + y` is not "x".
-		k := cellSkipSpace(s, v.end)
-		whole := k >= len(s) || s[k] == ';' || s[k] == '\n' || s[k] == ','
-		if whole {
-			consts[name] = v.cellVal
-		} else {
-			consts[name] = cellVal{}
-		}
-		last = v.end
 	}
 
 	var cell codexCell
@@ -503,13 +525,83 @@ func parseCodexCell(js string) codexCell {
 
 var reCodexCellHeader = regexp.MustCompile(`^Script (completed|failed|running with cell ID ([^ \t\n\r\v\f]+))\r?\n(?:Wall time [^\n]*\n)?(?:Output:\r?\n)?`)
 
+// codexCellResult: one command of a cell, as the cell's own output reports
+// it: `{"chunk_id":"…","exit_code":0,"output":"…"}` once it finished, or
+// `{"chunk_id":"…","session_id":25916}` while it still runs.
+type codexCellResult struct {
+	index     int
+	output    string
+	hasOutput bool
+	exit      float64
+	hasExit   bool
+	running   bool
+	reason    string
+}
+
+// codexCellResults: the commands a completed cell reports, one
+// `[index,{…}]` line each.
+func codexCellResults(text string) []codexCellResult {
+	var out []codexCellResult
+	for _, line := range strings.Split(text, "\n") {
+		t := trim(line)
+		if len(t) < 3 || t[0] != '[' || t[1] < '0' || t[1] > '9' {
+			continue
+		}
+		v, err := jsonx.Parse([]byte(t))
+		if err != nil {
+			continue
+		}
+		arr, ok := v.([]any)
+		if !ok || len(arr) < 2 {
+			continue
+		}
+		idx, ok := arr[0].(float64)
+		if !ok {
+			continue
+		}
+		r := codexCellResult{index: int(idx)}
+		switch val := arr[1].(type) {
+		case string:
+			if val != "" {
+				r.reason = val
+				out = append(out, r)
+			}
+			continue
+		case *jsonx.Object:
+			if s, has := val.Get("output"); has {
+				if str, isStr := s.(string); isStr {
+					r.output, r.hasOutput = str, true
+				}
+			}
+			if e, has := val.Get("exit_code"); has {
+				if f, isNum := e.(float64); isNum {
+					r.exit, r.hasExit = f, true
+				}
+			} else if s, has := val.Get("session_id"); has {
+				if _, isNum := s.(float64); isNum {
+					r.running = true
+				}
+			}
+			if reason, has := val.Get("reason"); has {
+				if str, isStr := reason.(string); isStr {
+					r.reason = str
+				}
+			}
+		default:
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
 // codexCellOutput is codexCellOutput: how a cell ended ("completed",
 // "failed", "running" or "" when the text has no cell header) and what it
 // printed, the header cut.
-func codexCellOutput(text string) (state, rest string) {
+func codexCellOutput(text string) (state, rest string, results []codexCellResult) {
 	m := reCodexCellHeader.FindStringSubmatchIndex(text)
 	if m == nil {
-		return "", text
+		return "", text, nil
 	}
 	switch text[m[2]:m[3]] {
 	case "completed":
@@ -519,7 +611,8 @@ func codexCellOutput(text string) (state, rest string) {
 	default:
 		state = "running"
 	}
-	return state, text[m[1]:]
+	rest = text[m[1]:]
+	return state, rest, codexCellResults(rest)
 }
 
 var reCodexDeclined = regexp.MustCompile(`\b(rejected|declined|denied) by (the )?user\b|\buser (rejected|declined|denied)\b`)
