@@ -2,6 +2,7 @@ package app
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -34,8 +35,9 @@ type uiSTrigBgKey struct{}
 // uiSFontCombo is the Button variant="outline" role="combobox" trigger,
 // w-full justify-between font-normal (its text in font, truncated, and
 // ChevronsUpDown opacity-50), disabled while the fonts load, with its
-// popover. sysDefault adds the "System Default" ("") row first.
-func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiSCombo, shown, font, current string, sysDefault bool, pick func(string)) {
+// popover. sysDefault adds the "System Default" ("") row first; bundled
+// are the app's own families, listed ahead of the system's.
+func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiSCombo, shown, font, current string, sysDefault bool, bundled []string, pick func(string)) {
 	T := i18n.T
 	disabled := st.fontsLoading
 	trig := ui.ButtonBase(c.Key("trigger")).Height(swControlH).Padding(0, 9.75).Radius(swCardRadius).
@@ -81,7 +83,7 @@ func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiS
 	if sysDefault {
 		all = append(all, uiSComboItem{"", T("settings.ui.systemDefault", "System Default"), ""})
 	}
-	for _, f := range st.fonts {
+	for _, f := range uiSFontList(bundled, st.fonts) {
 		all = append(all, uiSComboItem{f, f, f})
 	}
 	q := strings.TrimSpace(cb.search)
@@ -369,4 +371,19 @@ func (sc *uiSScorer) inner(si, ai int) float64 {
 	}
 	sc.memo[key] = high
 	return high
+}
+
+// uiSFontList is the app's bundled families, then the system's without
+// them (a system copy of a bundled family is the same name).
+func uiSFontList(bundled, system []string) []string {
+	if len(bundled) == 0 {
+		return system
+	}
+	out := append([]string(nil), bundled...)
+	for _, f := range system {
+		if !slices.ContainsFunc(bundled, func(b string) bool { return strings.EqualFold(b, f) }) {
+			out = append(out, f)
+		}
+	}
+	return out
 }

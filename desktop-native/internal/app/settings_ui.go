@@ -159,7 +159,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 				title: T("settings.ui.fontFamily", "Font Family"), reset: s.resetFor("ui.fontFamily"),
 				control: func() {
 					ui.Column(c).Width(200).Children(func() {
-						a.uiSFontCombo(c.Key("global-font"), p, st, &st.global, shown, fam, fam, true, func(v string) { s.set("ui.fontFamily", v) })
+						a.uiSFontCombo(c.Key("global-font"), p, st, &st.global, shown, fam, fam, true, nil, func(v string) { s.set("ui.fontFamily", v) })
 					})
 				}}))
 			a2Mark(c, p, "settings-ui-font-size", sRowOf(c.Key("font-size"), p, sRowSpec{
@@ -219,7 +219,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 				title: T("settings.ui.terminalFontFamily", "Font Family"), reset: s.resetFor("terminal.fontFamily"),
 				control: func() {
 					ui.Column(c).Width(200).Children(func() {
-						a.uiSFontCombo(c.Key("term-font"), p, st, &st.term, shown, fam, fam, false, func(v string) { s.set("terminal.fontFamily", v) })
+						a.uiSFontCombo(c.Key("term-font"), p, st, &st.term, shown, fam, fam, false, theme.TerminalFonts, func(v string) { s.set("terminal.fontFamily", v) })
 					})
 				}}))
 			a2Mark(c, p, "settings-ui-terminal-font-size", sRowOf(c.Key("term-size"), p, sRowSpec{

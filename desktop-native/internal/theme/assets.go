@@ -23,13 +23,28 @@ var (
 	ioskeleyBold []byte
 	//go:embed assets/alma-icon.png
 	almaIcon []byte
+	// JetBrains Mono as Nerd Fonts patched it, the faces iOS and Android
+	// bundle for their terminals (prompt glyphs included).
+	//go:embed assets/JetBrainsMonoNerdFontMono-Regular.ttf
+	jetbrainsMono []byte
+	//go:embed assets/JetBrainsMonoNerdFontMono-Bold.ttf
+	jetbrainsMonoBold []byte
+	// JetBrainsMonoLicense is its SIL Open Font License, shipped with it.
+	//go:embed assets/JetBrainsMono-OFL.txt
+	JetBrainsMonoLicense string
 )
 
 // Font families, as index.css names them.
 const (
 	FontSerif = "Slabo 27px"
 	FontMono  = "Ioskeley Mono"
+	// FontTerminal is a terminal face the app brings along, offered in
+	// Settings → Terminal whether or not the system has it.
+	FontTerminal = "JetBrains Mono"
 )
+
+// TerminalFonts are the families the app bundles for Settings → Terminal.
+var TerminalFonts = []string{FontTerminal}
 
 var fontsOnce sync.Once
 
@@ -39,6 +54,8 @@ func RegisterFonts() {
 		_ = ui.RegisterFont(slabo, FontSerif)
 		_ = ui.RegisterFont(ioskeley, FontMono)
 		_ = ui.RegisterFont(ioskeleyBold, FontMono)
+		_ = ui.RegisterFont(jetbrainsMono, FontTerminal)
+		_ = ui.RegisterFont(jetbrainsMonoBold, FontTerminal)
 	})
 }
 
