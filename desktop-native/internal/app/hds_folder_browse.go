@@ -30,6 +30,10 @@ type hdsBrowse struct {
 	filter  string
 	sel     string // the selected subfolder, "" for none
 	seq     int    // the listing asked for last; older answers are dropped
+	// A Windows computer's drives (`C:\`), and whether they are what is
+	// listed: the step above the top of a disk.
+	drives   []string
+	atDrives bool
 
 	// New Folder: the name being typed in the list's first row.
 	naming     bool
@@ -39,11 +43,14 @@ type hdsBrowse struct {
 	newFocused bool
 }
 
-// hdsFolderListing is /api/herdr/dirs's answer.
+// hdsFolderListing is /api/herdr/dirs's answer; Drives only from Windows.
 type hdsFolderListing struct {
 	Path, Parent, Home string
-	Dirs               []string
+	Dirs, Drives       []string
 }
+
+// hdsDrivesPath is the path-bar step that lists a Windows computer's drives.
+const hdsDrivesPath = "\x00drives"
 
 func hdsDirsError(r herdr.Response, j map[string]any, fallback string) error {
 	if j == nil {
@@ -78,13 +85,18 @@ func hdsListFolders(ctx context.Context, st *herdr.Store, dir string) (hdsFolder
 	out.Path, _ = j["path"].(string)
 	out.Parent, _ = j["parent"].(string)
 	out.Home, _ = j["home"].(string)
-	if ds, ok := j["dirs"].([]any); ok {
-		for _, d := range ds {
-			if s, ok := d.(string); ok {
-				out.Dirs = append(out.Dirs, s)
+	strs := func(k string) []string {
+		var l []string
+		if ds, ok := j[k].([]any); ok {
+			for _, d := range ds {
+				if s, ok := d.(string); ok {
+					l = append(l, s)
+				}
 			}
 		}
+		return l
 	}
+	out.Dirs, out.Drives = strs("dirs"), strs("drives")
 	return out, nil
 }
 
@@ -111,11 +123,17 @@ var (
 )
 
 // hdsBrowseTo lists dir and selects sel in it; the current listing stays
-// shown until the new one comes.
+// shown until the new one comes. hdsDrivesPath lists the drives.
 func (a *App) hdsBrowseTo(st *herdr.Store, dir, sel string) {
 	b := &a.hds.browse
 	b.seq++
 	seq := b.seq
+	if dir == hdsDrivesPath {
+		b.loading, b.err, b.atDrives = false, "", true
+		b.path, b.parent, b.dirs = "", "", hdsDriveNames(b.drives)
+		b.filter, b.sel, b.naming = "", sel, false
+		return
+	}
 	b.loading, b.err = true, ""
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
@@ -131,7 +149,10 @@ func (a *App) hdsBrowseTo(st *herdr.Store, dir, sel string) {
 				return
 			}
 			b.path, b.parent, b.home, b.dirs = l.Path, l.Parent, l.Home, l.Dirs
-			b.filter, b.sel, b.naming = "", sel, false
+			b.filter, b.sel, b.naming, b.atDrives = "", sel, false, false
+			if len(l.Drives) > 0 {
+				b.drives = l.Drives
+			}
 		})
 	}()
 }
@@ -144,12 +165,55 @@ func (a *App) hdsOpenBrowse(st *herdr.Store) {
 }
 
 // hdsBrowseUp opens the enclosing folder with the one left selected, as
-// Finder's ⌘↑ does.
+// Finder's ⌘↑ does; above the top of a Windows disk are its drives.
 func (a *App) hdsBrowseUp(st *herdr.Store) {
 	b := &a.hds.browse
-	if b.parent != "" {
+	switch {
+	case b.atDrives:
+	case b.parent != "":
 		a.hdsBrowseTo(st, b.parent, hdsBase(b.path))
+	case len(b.drives) > 0 && b.path != "":
+		a.hdsBrowseTo(st, hdsDrivesPath, hdsDriveName(b.path))
 	}
+}
+
+// hdsOpenDir opens name in the listing shown: a subfolder, or a drive.
+func (a *App) hdsOpenDir(st *herdr.Store, name string) {
+	b := &a.hds.browse
+	if b.atDrives {
+		a.hdsBrowseTo(st, name+`\`, "")
+		return
+	}
+	a.hdsBrowseTo(st, hdsJoin(b.path, name), "")
+}
+
+// hdsDriveName is a Windows drive's name as the list shows it: `C:\` is C:.
+func hdsDriveName(p string) string {
+	if len(p) >= 2 && p[1] == ':' {
+		return strings.ToUpper(p[:2])
+	}
+	return strings.TrimRight(p, `\`)
+}
+
+func hdsDriveNames(drives []string) []string {
+	out := make([]string, 0, len(drives))
+	for _, d := range drives {
+		out = append(out, hdsDriveName(d))
+	}
+	return out
+}
+
+// hdsTypedPath reads what is typed in the search field as a folder to go
+// to, when it is one: /…, ~, ~/…, C:, C:\… or C:/… ("" otherwise).
+func hdsTypedPath(s string) string {
+	s = strings.TrimSpace(s)
+	switch {
+	case s == "~", strings.HasPrefix(s, "/"), strings.HasPrefix(s, "~/"), strings.HasPrefix(s, `~\`), strings.HasPrefix(s, `\\`):
+		return s
+	case len(s) >= 2 && s[1] == ':' && (s[0]|0x20 >= 'a' && s[0]|0x20 <= 'z') && (len(s) == 2 || s[2] == '/' || s[2] == '\\'):
+		return s
+	}
+	return ""
 }
 
 // hdsBrowseChosen is the folder Choose takes: the selected one, else the
@@ -264,6 +328,20 @@ func hdsCrumbs(p, home string) []hdsCrumb {
 	return out
 }
 
+// hdsBrowseCrumbs is the path bar's steps: on a Windows computer the
+// drives ("This PC") come first.
+func hdsBrowseCrumbs(b *hdsBrowse) []hdsCrumb {
+	pc := hdsCrumb{i18n.T("herdr.newWorkspace.drives", "This PC"), hdsDrivesPath}
+	if b.atDrives {
+		return []hdsCrumb{pc}
+	}
+	crumbs := hdsCrumbs(b.path, b.home)
+	if len(b.drives) > 0 && b.path != "" {
+		crumbs = append([]hdsCrumb{pc}, crumbs...)
+	}
+	return crumbs
+}
+
 // hdsFilterDirs is the names containing f, ignoring case.
 func hdsFilterDirs(dirs []string, f string) []string {
 	f = strings.ToLower(strings.TrimSpace(f))
@@ -284,7 +362,11 @@ func hdsFilterDirs(dirs []string, f string) []string {
 // (Backspace too, in an empty search), Enter chooses.
 func (a *App) hdsBrowseBody(c *ui.Context, p *theme.Palette, st *herdr.Store, choose func()) {
 	b := &a.hds.browse
-	shown := hdsFilterDirs(b.dirs, b.filter)
+	typed := hdsTypedPath(b.filter)
+	shown := b.dirs
+	if typed == "" {
+		shown = hdsFilterDirs(b.dirs, b.filter)
+	}
 	hot := -1
 	for i, d := range shown {
 		if d == b.sel {
@@ -309,7 +391,7 @@ func (a *App) hdsBrowseBody(c *ui.Context, p *theme.Palette, st *herdr.Store, ch
 			b.sel = shown[i]
 		}
 	}
-	open := func(name string) { a.hdsBrowseTo(st, hdsJoin(b.path, name), "") }
+	open := func(name string) { a.hdsOpenDir(st, name) }
 	ui.Column(c).Gap(6.5).Padding(6.5, 19.5).Children(func() {
 		a.hdsPathBar(c, p, st)
 		in := g3Input(c.Key("hds-browse-filter"), p, &b.filter, i18n.T("herdr.newWorkspace.filter", "Search"))
@@ -341,7 +423,13 @@ func (a *App) hdsBrowseBody(c *ui.Context, p *theme.Palette, st *herdr.Store, ch
 			}
 			return false
 		})
-		if in.Submitted() && b.path != "" {
+		switch {
+		case !in.Submitted():
+		case typed != "":
+			a.hdsBrowseTo(st, typed, "") // a path typed there opens it
+		case b.atDrives && b.sel != "":
+			open(b.sel)
+		case b.path != "":
 			choose()
 		}
 		ui.Scroll(c.Key("hds-browse-list:" + b.path)).Height(234).Children(func() {
@@ -393,7 +481,7 @@ func (a *App) hdsBrowseBody(c *ui.Context, p *theme.Palette, st *herdr.Store, ch
 // last steps kept when they don't all fit.
 func (a *App) hdsPathBar(c *ui.Context, p *theme.Palette, st *herdr.Store) {
 	b := &a.hds.browse
-	crumbs := hdsCrumbs(b.path, b.home)
+	crumbs := hdsBrowseCrumbs(b)
 	// 480 dialog − 2×19.5 padding − the spinner.
 	const maxW = 480 - 39 - 20
 	sepW, _ := c.MeasureText(0, ui.Span{Text: " › ", Size: textXs})

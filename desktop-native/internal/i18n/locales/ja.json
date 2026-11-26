@@ -5504,6 +5504,7 @@
             "folder": "フォルダ",
             "folderHint": "そのコンピュータ上のフォルダ。空欄ならホームフォルダです。",
             "browse": "選択…",
+            "drives": "PC",
             "recent": "最近",
             "name": "名前",
             "start": "起動",

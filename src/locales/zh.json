@@ -5620,6 +5620,7 @@
             "folder": "文件夹",
             "folderHint": "那台电脑上的文件夹。留空则使用主目录。",
             "browse": "选择…",
+            "drives": "此电脑",
             "recent": "最近",
             "name": "名称",
             "start": "启动",

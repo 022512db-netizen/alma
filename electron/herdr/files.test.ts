@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { listFolders, makeFolder, paneFilePath } from './files';
+import { folderFromInput, listFolders, makeFolder, paneFilePath, windowsDrives, withTypedFolder } from './files';
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-files-')));
 const root = path.join(base, 'project');
@@ -65,6 +65,101 @@ describe('listFolders', () => {
     it('refuses a relative path and a missing folder', async () => {
         await expect(listFolders('project', { home: base })).rejects.toMatchObject({ status: 400 });
         await expect(listFolders(path.join(base, 'nope'), { home: base })).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+});
+
+describe('folderFromInput', () => {
+    it('reads a typed Windows path with either slash, and a drive alone as its top', () => {
+        const home = 'C:\\Users\\me';
+        const w = path.win32;
+        expect(folderFromInput('', home, w)).toBe(home);
+        expect(folderFromInput('~', home, w)).toBe(home);
+        expect(folderFromInput('~/src', home, w)).toBe('C:\\Users\\me\\src');
+        expect(folderFromInput('~\\src', home, w)).toBe('C:\\Users\\me\\src');
+        expect(folderFromInput('C:/', home, w)).toBe('C:\\');
+        expect(folderFromInput('C:\\', home, w)).toBe('C:\\');
+        expect(folderFromInput('D:', home, w)).toBe('D:\\');
+        expect(folderFromInput(' d: ', home, w)).toBe('d:\\');
+        expect(folderFromInput('D:/work/app/', home, w)).toBe('D:\\work\\app');
+        expect(folderFromInput('D:\\work\\..\\games', home, w)).toBe('D:\\games');
+        expect(folderFromInput('work', home, w)).toBeNull();
+    });
+
+    it('leaves a drive letter alone on a Mac or Linux', () => {
+        expect(folderFromInput('D:', '/home/me', path.posix)).toBeNull();
+        expect(folderFromInput('~/src', '/home/me', path.posix)).toBe('/home/me/src');
+    });
+});
+
+describe('withTypedFolder', () => {
+    it('gives herdr the folder as this computer names it', () => {
+        const w = path.win32;
+        const home = 'C:\\Users\\me';
+        expect(withTypedFolder('workspace.create', { cwd: 'D:', label: 'x' }, home, w)).toEqual({ cwd: 'D:\\', label: 'x' });
+        expect(withTypedFolder('workspace.create', { cwd: 'C:/src/app' }, home, w)).toEqual({ cwd: 'C:\\src\\app' });
+        expect(withTypedFolder('tab.create', { cwd: '~/src', workspace_id: 'w1' }, home, w)).toEqual({ cwd: 'C:\\Users\\me\\src', workspace_id: 'w1' });
+        expect(withTypedFolder('workspace.create', { cwd: '~/src' }, '/home/me', path.posix)).toEqual({ cwd: '/home/me/src' });
+    });
+
+    it('passes on what it cannot read, and other methods untouched', () => {
+        const w = path.win32;
+        const keep = { cwd: 'relative/dir' };
+        expect(withTypedFolder('workspace.create', keep, 'C:\\Users\\me', w)).toBe(keep);
+        const blank = { cwd: '  ' };
+        expect(withTypedFolder('workspace.create', blank, 'C:\\Users\\me', w)).toBe(blank);
+        expect(withTypedFolder('workspace.create', {}, 'C:\\Users\\me', w)).toEqual({});
+        const other = { cwd: '~/x' };
+        expect(withTypedFolder('pane.send_text', other, '/home/me', path.posix)).toBe(other);
+        expect(withTypedFolder('workspace.create', null, '/home/me', path.posix)).toBeNull();
+    });
+});
+
+describe('windowsDrives', () => {
+    it('lists the drives that answer, and leaves out one that does not answer in time', async () => {
+        const drives = await windowsDrives(root => {
+            if (root === 'C:\\' || root === 'D:\\') return Promise.resolve();
+            if (root === 'Z:\\') return new Promise(() => {}); // a network drive that is away
+            return Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+        });
+        expect(drives).toEqual(['C:\\', 'D:\\']);
+    });
+});
+
+describe.runIf(process.platform === 'win32')('listFolders on Windows', () => {
+    it('lists a drive typed with either slash, a drive alone, and the drives', async () => {
+        const sys = (process.env.SystemDrive || 'C:').toUpperCase();
+        for (const typed of [`${sys}/`, `${sys}\\`, sys]) {
+            const l = await listFolders(typed);
+            expect(l.path.toUpperCase()).toBe(`${sys}\\`);
+            expect(l.parent).toBeNull();
+            expect(l.dirs).toContain('Windows');
+            expect(l.dirs).not.toContain('$Recycle.Bin');
+            expect(l.dirs).not.toContain('System Volume Information');
+        }
+        const l = await listFolders('');
+        expect(l.drives).toContain(`${sys}\\`);
+        // The old names kept as junctions into the profile's AppData are left out.
+        expect(l.dirs).not.toContain('Application Data');
+        expect(l.dirs).not.toContain('NetHood');
+        expect(l.dirs).toContain('AppData');
+        expect((await listFolders('', { hidden: true })).dirs).toContain('Application Data');
+    });
+
+    it("leaves out a junction into the folder's AppData, not a link to a sibling or one that leads out", async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-jx-'));
+        const out = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-jx-out-'));
+        try {
+            fs.mkdirSync(path.join(dir, 'AppData', 'Roaming'), { recursive: true });
+            fs.symlinkSync(path.join(dir, 'AppData', 'Roaming'), path.join(dir, 'Application Data'), 'junction');
+            fs.symlinkSync(out, path.join(dir, 'work'), 'junction');
+            fs.mkdirSync(path.join(dir, 'Docs'));
+            fs.symlinkSync(path.join(dir, 'Docs'), path.join(dir, 'docs-link'), 'junction');
+            expect((await listFolders(dir)).dirs).toEqual(['AppData', 'Docs', 'docs-link', 'work']);
+            expect((await listFolders(dir, { hidden: true })).dirs).toEqual(['AppData', 'Application Data', 'Docs', 'docs-link', 'work']);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+            fs.rmSync(out, { recursive: true, force: true });
+        }
     });
 });
 

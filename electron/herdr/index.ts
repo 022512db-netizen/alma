@@ -27,7 +27,7 @@ import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport } from './cl
 import { CodexSessionFinder, type CodexSessionMiss } from './codex-session';
 import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piSessionReport } from './pi-session';
 import { AgySessions, agyIndexEntry, findAgyTranscript } from './agy-session';
-import { listFolders, makeFolder, paneFilePath } from './files';
+import { listFolders, makeFolder, paneFilePath, withTypedFolder } from './files';
 import { macDisplayName } from '../mobile-identity';
 import { listAgentCommands } from './commands';
 import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
@@ -1370,7 +1370,7 @@ async function herdrPhoneCall(svc: HerdrService, method: string, params: unknown
     try {
         // agent.wait and prompt --wait can block for minutes; the phone's
         // own timeout decides.
-        const result = await svc.call(method, params ?? {}, 10 * 60_000);
+        const result = await svc.call(method, withTypedFolder(method, params) ?? {}, 10 * 60_000);
         return {
             status: 200,
             body: { result: result ?? null },

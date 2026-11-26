@@ -5635,6 +5635,7 @@
             "folder": "Folder",
             "folderHint": "A folder on that computer. Leave it empty for the home folder.",
             "browse": "Choose…",
+            "drives": "This PC",
             "recent": "Recent",
             "name": "Name",
             "start": "Start",

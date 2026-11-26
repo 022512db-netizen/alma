@@ -325,8 +325,8 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 					label(i18n.T("herdr.newWorkspace.name", "Name"))
 					g4Text(c, "· "+i18n.T("herdr.add.optional", "optional"), textXs, 13, 0, p.MutedForeground)
 				})
-				ph := strings.TrimRight(strings.TrimSpace(s.newWsFolder), "/")
-				if i := strings.LastIndex(ph, "/"); i >= 0 {
+				ph := strings.TrimRight(strings.TrimSpace(s.newWsFolder), `/\`)
+				if i := strings.LastIndexAny(ph, `/\`); i >= 0 {
 					ph = ph[i+1:]
 				}
 				if ph == "" {

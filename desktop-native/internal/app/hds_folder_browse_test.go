@@ -150,6 +150,148 @@ func TestHdsFolderBrowse(t *testing.T) {
 	}
 }
 
+// TestHdsFolderBrowseWindows: on a Windows computer, up from the top of a
+// disk lists the drives ("This PC"), a drive opens at its top, and a path
+// typed in the search field (C:\..., D:/...) opens there on Enter.
+func TestHdsFolderBrowseWindows(t *testing.T) {
+	tree := map[string][]string{
+		`C:\Users\me`: {"Desktop", "Documents"},
+		`C:\Users`:    {"me", "Public"},
+		`C:\`:         {"Program Files", "Users", "Windows"},
+		`D:\`:         {"games", "work"},
+		`D:\work`:     {"alma"},
+	}
+	var asked []string
+	hdsListFoldersHook = func(dir string) (hdsFolderListing, error) {
+		asked = append(asked, dir)
+		// As alma-server answers: "" is home, either slash, the top of a
+		// disk has no parent.
+		d := strings.ReplaceAll(dir, "/", `\`)
+		if d == "" {
+			d = `C:\Users\me`
+		}
+		if len(d) == 2 && d[1] == ':' {
+			d += `\`
+		}
+		if len(d) > 3 {
+			d = strings.TrimRight(d, `\`)
+		}
+		d = strings.ToUpper(d[:1]) + d[1:]
+		parent := ""
+		if i := strings.LastIndex(d, `\`); len(d) > 3 && i >= 0 {
+			parent = d[:i]
+			if len(parent) == 2 {
+				parent += `\`
+			}
+		}
+		return hdsFolderListing{Path: d, Parent: parent, Home: `C:\Users\me`, Dirs: tree[d], Drives: []string{`C:\`, `D:\`}}, nil
+	}
+	defer func() { hdsListFoldersHook = nil }()
+
+	var mu sync.Mutex
+	var queued []func()
+	a := &App{ctx: context.Background()}
+	a.post = func(fn func()) { mu.Lock(); queued = append(queued, fn); mu.Unlock() }
+	st := &herdr.Store{}
+	chosen := ""
+	choose := func() { chosen = a.hds.browse.chosen() }
+	tt := ui.NewTester(func(c *ui.Context) { a.hdsBrowseBody(c, theme.Light(), st, choose) }, 480, 400)
+	settle := func() {
+		for i := 0; i < 50; i++ {
+			tt.Frame()
+			mu.Lock()
+			q := queued
+			queued = nil
+			mu.Unlock()
+			for _, fn := range q {
+				fn()
+			}
+			if len(q) == 0 && !a.hds.browse.loading {
+				tt.Frame()
+				return
+			}
+		}
+		t.Fatal("listing never came")
+	}
+	b := &a.hds.browse
+
+	a.hdsOpenBrowse(st)
+	settle()
+	if b.path != `C:\Users\me` || !tt.HasText("This PC") || !tt.HasText("Documents") {
+		t.Fatalf("home: %q %v", b.path, tt.Texts())
+	}
+	// Up, up, up: C:\Users, C:\, then the drives with C: selected.
+	for _, want := range []string{`C:\Users`, `C:\`} {
+		tt.Key(ui.Super, ui.KeyUp)
+		settle()
+		if b.path != want {
+			t.Fatalf("cmd-up: %q, want %q", b.path, want)
+		}
+	}
+	tt.Key(ui.Super, ui.KeyUp)
+	settle()
+	if !b.atDrives || b.sel != "C:" || !tt.HasText("D:") {
+		t.Fatalf("up from C:\\: drives %v sel %q %v", b.atDrives, b.sel, tt.Texts())
+	}
+	// Nothing is above the drives, and a drive isn't a folder to choose.
+	tt.Key(ui.Super, ui.KeyUp)
+	settle()
+	if !b.atDrives || chosen != "" {
+		t.Fatalf("above the drives: %v chose %q", b.atDrives, chosen)
+	}
+	// Down selects D:, Enter opens it at its top.
+	tt.Key(0, ui.KeyDown)
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	settle()
+	if b.path != `D:\` || b.atDrives || !tt.HasText("work") || chosen != "" {
+		t.Fatalf("Enter on D:: %q drives %v chose %q %v", b.path, b.atDrives, chosen, tt.Texts())
+	}
+	// The path bar's This PC goes back to the drives.
+	if err := tt.Click("This PC"); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	if !b.atDrives {
+		t.Fatalf("This PC crumb: %q", b.path)
+	}
+	// A path typed in the search field opens on Enter, with either slash,
+	// and doesn't filter the list while it's typed.
+	for _, typed := range []string{"D:/work", `C:\Users`, "d:"} {
+		b.filter = ""
+		tt.Type(typed)
+		tt.Frame()
+		if len(b.dirs) > 0 && !tt.HasText(b.dirs[0]) {
+			t.Errorf("typing %q filtered the list: %v", typed, tt.Texts())
+		}
+		tt.Key(0, ui.KeyEnter)
+		settle()
+		if asked[len(asked)-1] != typed {
+			t.Errorf("typed %q asked for %q", typed, asked[len(asked)-1])
+		}
+	}
+	if b.path != `D:\` || chosen != "" {
+		t.Fatalf("typed d:: %q chose %q", b.path, chosen)
+	}
+	// Enter with nothing typed chooses what's shown.
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if chosen != `D:\` {
+		t.Errorf("Enter chose %q", chosen)
+	}
+}
+
+func TestHdsTypedPath(t *testing.T) {
+	for in, want := range map[string]string{
+		"C:\\": `C:\`, "D:/foo": "D:/foo", " d: ": "d:", "~": "~", "~/src": "~/src", "/etc": "/etc",
+		`\\nas\share`: `\\nas\share`, "projects": "", "c": "", "C:foo": "", "1:/": "",
+	} {
+		if got := hdsTypedPath(in); got != want {
+			t.Errorf("hdsTypedPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestHdsJoin(t *testing.T) {
 	for _, c := range [][3]string{{"/", "a", "/a"}, {"/home/me", "x", "/home/me/x"}, {`C:\Users\me`, "x", `C:\Users\me\x`}, {`C:\`, "x", `C:\x`}} {
 		if got := hdsJoin(c[0], c[1]); got != c[2] {

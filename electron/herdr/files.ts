@@ -31,6 +31,75 @@ export interface FolderListing {
     home: string;
     /** Its subfolders' names, sorted; hidden ones only when asked for. */
     dirs: string[];
+    /**
+     * Windows only: the drives there are (`C:\`, `D:\`), so a picker can go
+     * up from the top of one disk to another (Discord: tangcuyu).
+     */
+    drives?: string[];
+}
+
+type PathModule = typeof path.posix;
+
+/**
+ * The folder a typed path names, absolute: empty or `~` is home, `~/…` (or
+ * `~\…`) is under it; on Windows a drive alone (`D:`) is its top and either
+ * slash will do (`C:/work`, `C:\work`). null for a path that is not absolute.
+ */
+export function folderFromInput(dir: string, home: string, p: PathModule = path): string | null {
+    let d = dir.trim();
+    if (d === '' || d === '~') d = home;
+    else if (d.startsWith('~/') || d.startsWith('~\\')) d = p.join(home, d.slice(2));
+    // "D:" alone is the folder last used on D:, which only a shell has; the top of D: is meant.
+    else if (p.sep === '\\' && /^[A-Za-z]:$/.test(d)) d += '\\';
+    if (!p.isAbsolute(d)) return null;
+    return p.resolve(d);
+}
+
+/**
+ * The folder another device typed for a new workspace or tab, as this
+ * computer names it: `~/app` under home, and on Windows `D:` or `D:/work`
+ * as `D:\` and `D:\work`. herdr-core takes a cwd as it is, so `~` was a folder
+ * named `~` and `D:` the last folder used on D: (Discord: tangcuyu). A cwd
+ * that is not a path this computer can take is passed on unchanged.
+ */
+export function withTypedFolder(method: string, params: unknown, home = os.homedir(), pathMod: PathModule = path): unknown {
+    if (method !== 'workspace.create' && method !== 'tab.create') return params;
+    const p = params as { cwd?: unknown } | null | undefined;
+    if (!p || typeof p.cwd !== 'string' || !p.cwd.trim()) return params;
+    const cwd = folderFromInput(p.cwd, home, pathMod);
+    return cwd === null ? params : { ...p, cwd };
+}
+
+/** Windows' folders at the top of a disk that Explorer hides. */
+const WINDOWS_HIDDEN = /^(\$|System Volume Information$|Config\.Msi$)/i;
+
+let drivesSeen: { at: number; drives: Promise<string[]> } | null = null;
+
+/**
+ * The drives on this Windows computer, as `C:\`. A drive that does not
+ * answer within a second (a network drive that is away) is left out;
+ * the answer is kept for a little while (not when a probe is given, as
+ * tests do).
+ */
+export function windowsDrives(probe?: (root: string) => Promise<unknown>): Promise<string[]> {
+    if (!probe && drivesSeen && Date.now() - drivesSeen.at < 15_000) return drivesSeen.drives;
+    const look = probe ?? ((root: string) => fs.promises.stat(root));
+    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+    const drives = Promise.all(
+        letters.map(l => {
+            const root = `${l}:\\`;
+            let timer: NodeJS.Timeout | undefined;
+            const late = new Promise<false>(resolve => {
+                timer = setTimeout(() => resolve(false), 1_000);
+            });
+            return Promise.race([look(root).then(() => true, () => false), late]).then(ok => {
+                clearTimeout(timer);
+                return ok ? root : null;
+            });
+        }),
+    ).then(all => all.filter((r): r is string => r !== null));
+    if (!probe) drivesSeen = { at: Date.now(), drives };
+    return drives;
 }
 
 /**
@@ -40,29 +109,49 @@ export interface FolderListing {
  */
 export async function listFolders(dir: string, opts: { hidden?: boolean; home?: string } = {}): Promise<FolderListing> {
     const home = opts.home ?? os.homedir();
-    let p = dir.trim();
-    if (p === '' || p === '~') p = home;
-    else if (p.startsWith('~/') || p.startsWith('~\\')) p = path.join(home, p.slice(2));
-    if (!path.isAbsolute(p)) throw Object.assign(new Error('absolute path required'), { status: 400 });
-    p = path.resolve(p);
+    const p = folderFromInput(dir, home);
+    if (p === null) throw Object.assign(new Error('absolute path required'), { status: 400 });
+    const win = process.platform === 'win32';
     const entries = await fs.promises.readdir(p, { withFileTypes: true });
+    // Windows' old names kept as junctions in a profile (Application Data,
+    // 「开始」菜单, NetHood, Recent…) are hidden in Explorer and lead into
+    // the profile's own AppData; My Documents & co. refuse a normal user's
+    // listing. Both are left out here too. A user's own link to a sibling
+    // stays, and so does a reparse point that resolves to itself (OneDrive).
+    let legacy: ((full: string) => Promise<boolean>) | null = null;
+    if (win && !opts.hidden) {
+        const appData = path.join(await fs.promises.realpath(p).catch(() => p), 'AppData').toLowerCase();
+        legacy = async full => {
+            const real = (await fs.promises.realpath(full).catch(() => full)).toLowerCase();
+            if (real === appData || real.startsWith(appData + path.sep)) return true;
+            return fs.promises.readdir(full).then(
+                () => false,
+                () => true,
+            );
+        };
+    }
     const dirs: string[] = [];
     await Promise.all(
         entries.map(async e => {
             if (!opts.hidden && e.name.startsWith('.')) return;
+            if (win && !opts.hidden && WINDOWS_HIDDEN.test(e.name)) return;
             let isDir = e.isDirectory();
             if (!isDir && e.isSymbolicLink()) {
-                isDir = await fs.promises.stat(path.join(p, e.name)).then(
+                const full = path.join(p, e.name);
+                isDir = await fs.promises.stat(full).then(
                     s => s.isDirectory(),
                     () => false,
                 );
+                if (isDir && legacy && (await legacy(full))) isDir = false;
             }
             if (isDir) dirs.push(e.name);
         }),
     );
     dirs.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }));
     const up = path.dirname(p);
-    return { path: p, parent: up === p ? null : up, home, dirs };
+    const out: FolderListing = { path: p, parent: up === p ? null : up, home, dirs };
+    if (win) out.drives = await windowsDrives();
+    return out;
 }
 
 /**
