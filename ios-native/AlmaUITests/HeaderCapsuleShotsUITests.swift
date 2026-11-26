@@ -106,7 +106,7 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
     /// drawn — never cut flat by it. Read off the pixels: the row just
     /// inside each clip edge must still be what's behind the bar (nothing
     /// drawn up to the edge), and the glass, further in, must arrive over
-    /// at least a pixel of rim, not in one step. At rest and mid-scroll.
+    /// a rim brighter than the glass inside it. At rest and mid-scroll.
     /// Runs without DESIGN_SHOTS_DIR; with it, the shots are kept.
     func testHerdrHeaderRailClipsNoHardEdge() throws {
         for clip in [33, 31, 29, 26] {
@@ -166,9 +166,10 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
                 XCTFail("\(line) — no glass found inside the clip"); continue
             }
             XCTAssertGreaterThanOrEqual(first, 1, "\(line) — glass starts at the edge")
-            // The rim arrives over a pixel or more, not in one step to full.
-            let full = profile.prefix(first + 8).max() ?? 0
-            XCTAssertLessThan(profile[first], full - 1, "\(line) — no rim transition")
+            // The glass's first row is its rim: brighter than the glass
+            // body further in (a cut edge would be body all the way out).
+            let body = profile.dropFirst(first + 2).prefix(6).max() ?? 0
+            XCTAssertGreaterThan(profile[first], body + 1, "\(line) — no rim highlight at the glass edge")
         }
     }
 }
