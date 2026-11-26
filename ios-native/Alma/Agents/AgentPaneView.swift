@@ -738,17 +738,18 @@ private struct AgentChatView: View {
                 .accessibilityHidden(finding)
             }
             .readableColumn()
-            // Sunk, the band reaches into the home indicator's strip, its
-            // own frame and all: a bar takes touches only inside its frame,
-            // so pushing the composer past the edge with a negative padding
-            // left the buttons' lowest points dead. The band's fade, the
-            // safe area the transcript scrolls to and the cards above the
-            // composer follow its top edge down.
-            .padding(.bottom, bandSink > 0 ? max(0, BottomLine.homeInset - bandSink) : 0)
-            .ignoresSafeArea(.container, edges: bandSink > 0 ? .bottom : [])
-            .animation(Motion.snappy, value: bandSink)
             .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
         }
+        // Sunk, the pane's safe area ends higher in the home indicator's
+        // strip, and the band's bar rests on it, its frame reaching as low
+        // as its glass. On iOS 26.1+ a bar takes touches only inside the
+        // safe area it rests on: pushed past it (a negative padding, or
+        // ignoring the safe area inside the band) the composer's lowest
+        // points were dead. The band's fade, the safe area the transcript
+        // scrolls to and the cards above the composer follow it down.
+        .safeAreaPadding(.bottom, bandSink > 0 ? max(0, BottomLine.homeInset - bandSink) : 0)
+        .ignoresSafeArea(.container, edges: bandSink > 0 ? .bottom : [])
+        .animation(Motion.snappy, value: bandSink)
         .modifier(KeyboardDocked(docked: $keyboardDocked))
         // ⌘F from a hardware keyboard, as on the desktop.
         .background {

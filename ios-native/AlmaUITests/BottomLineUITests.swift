@@ -56,7 +56,7 @@ final class BottomLineUITests: XCTestCase {
         if !app.keyboards.firstMatch.exists { return }
         // Swiping the transcript down lets the keyboard go (.interactively).
         let w = app.windows.firstMatch.frame
-        let at = point(app, x: w.maxX - 120, y: w.minY + 220)
+        let at = point(app, x: w.maxX - 120, y: w.minY + 90)
         at.press(forDuration: 0.05, thenDragTo: point(app, x: w.maxX - 120, y: w.maxY - 60))
         sleep(1)
         if app.keyboards.firstMatch.exists {
@@ -176,5 +176,36 @@ final class BottomLineUITests: XCTestCase {
             if up { dismissKeyboard(app); sleep(1) }
         }
         app.terminate()
+    }
+    /// The first touch after launch, at points along the composer's lower
+    /// part: each point gets a fresh launch, so nothing has focused first.
+    func testFirstTap() throws {
+        try XCTSkipIf(dir == nil, "no DESIGN_SHOTS_DIR")
+        reportName = "report-first"
+        var taps: [String: Bool] = [:]
+        for d in [1, 1, 3, 5, 8, 12] {
+            let app = launch(open: true)
+            let field = app.descendants(matching: .any).matching(identifier: "composerField").firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 30), "no composer")
+            sleep(3)
+            let attach = app.buttons.matching(NSPredicate(format: "label IN {'Attach', '附件', '添加附件'}")).firstMatch
+            let bottom = max(field.frame.maxY, attach.exists ? attach.frame.maxY : 0) + 8
+            note("window", rect(app.windows.firstMatch.frame))
+            note("composerBarBottom", bottom)
+            let y = bottom - CGFloat(d)
+            point(app, x: field.frame.midX, y: y).tap()
+            var up = app.keyboards.firstMatch.waitForExistence(timeout: 6)
+            var key = String(format: "%05.1f", y)
+            while taps[key] != nil { key += "'" }
+            taps[key] = up
+            // A second tap at the same point, if the first did nothing.
+            if !up {
+                point(app, x: field.frame.midX, y: y).tap()
+                up = app.keyboards.firstMatch.waitForExistence(timeout: 6)
+                taps[key + " again"] = up
+            }
+            note("taps", taps)
+            app.terminate()
+        }
     }
 }

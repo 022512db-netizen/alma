@@ -1023,12 +1023,10 @@ struct ChatView: View {
             if now, !browserPIPArmed { withAnimation(Motion.snappy) { browserPIPArmed = true } }
         }
         .bottomBand(page: Theme.Personal.page) {
-            // Sunk into the home indicator's strip (a negative gap), the bar
-            // reaches into it, its own frame and all, rather than overhang
-            // the band's edge: a bar takes touches only inside its frame.
-            ComposerView(model: model, bottomGap: composerBottomGap < 0 ? max(0, Self.windowBottomInset + composerBottomGap) : composerBottomGap)
+            // Sunk (a negative gap), the composer rests on a shallower safe
+            // area (below) with nothing under it.
+            ComposerView(model: model, bottomGap: max(0, composerBottomGap))
                 .readableColumn()
-                .ignoresSafeArea(.container, edges: composerBottomGap < 0 ? .bottom : [])
                 // On the band, not the scroll view: there the band's fade
                 // is drawn over it and dims its lower half.
                 .overlay(alignment: .topTrailing) { toEndButton(inBand: true) }
@@ -1038,6 +1036,15 @@ struct ChatView: View {
             if DevFlags.keyboardInset > 0 || devKeyboard > 0 { Color.clear.frame(height: max(DevFlags.keyboardInset, devKeyboard)) }
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { outerBottomInset = $0 }
+        // Sunk into the home indicator's strip, the chat's safe area ends on
+        // BottomLine instead of the window's: the band's bar sits on it, its
+        // frame reaching as low as its glass. On iOS 26.1+ a bar takes
+        // touches only inside the safe area it rests on, so a composer
+        // pushed past it (ignoring the safe area, or a negative padding)
+        // looked right and left its lowest 4pt dead. Read above, the inset
+        // stays under 50 here: still sunk, nothing to flip back.
+        .safeAreaPadding(.bottom, composerBottomGap < 0 ? max(0, Self.windowBottomInset + composerBottomGap) : 0)
+        .ignoresSafeArea(.container, edges: composerBottomGap < 0 ? .bottom : [])
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             if Self.gapFromKeyboardNotices { keyboardShown = true }
         }
