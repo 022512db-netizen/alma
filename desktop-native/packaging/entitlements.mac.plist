@@ -14,5 +14,11 @@
     <true/>
     <key>com.apple.security.device.audio-input</key>
     <true/>
+    <!-- CalTool.app (EventKit) runs under the hardened runtime: without this
+         key tccd never asks ("Policy disallows prompt; requires entitlement")
+         and Calendar access is denied. CalTool inherits these entitlements
+         (x4Config). -->
+    <key>com.apple.security.personal-information.calendars</key>
+    <true/>
 </dict>
 </plist>

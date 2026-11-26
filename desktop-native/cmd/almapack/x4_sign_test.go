@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/xml"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -69,6 +70,91 @@ func TestX4MacCode(t *testing.T) {
 	}
 	if !strings.Contains(mac["infoPlist"].(map[string]any)["NSLocalNetworkUsageDescription"].(string), "relay") {
 		t.Error("no NSLocalNetworkUsageDescription")
+	}
+}
+
+// x4PlistDict reads the top-level dict of an XML property list: each key
+// with its value, "true"/"false" for booleans, the text otherwise.
+func x4PlistDict(t *testing.T, path string) map[string]string {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	out := map[string]string{}
+	dec := xml.NewDecoder(f)
+	dec.Strict = false
+	depth, key, inKey := 0, "", false
+	var text strings.Builder
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			break
+		}
+		switch e := tok.(type) {
+		case xml.StartElement:
+			depth++
+			text.Reset()
+			inKey = depth == 3 && e.Name.Local == "key"
+			if depth == 3 && !inKey && key != "" && (e.Name.Local == "true" || e.Name.Local == "false") {
+				out[key], key = e.Name.Local, ""
+			}
+		case xml.CharData:
+			text.Write(e)
+		case xml.EndElement:
+			if depth == 3 {
+				switch {
+				case inKey:
+					key, inKey = strings.TrimSpace(text.String()), false
+				case key != "":
+					out[key], key = strings.TrimSpace(text.String()), ""
+				}
+			}
+			depth--
+		}
+	}
+	return out
+}
+
+// TestX4Entitlements: everything in Alma.app is signed with the hardened
+// runtime and packaging/entitlements.mac.plist (CalTool.app inherits it,
+// TestX4MacCode). Under the hardened runtime tccd refuses to even ask for
+// a resource whose entitlement the code lacks ("Policy disallows prompt;
+// requires entitlement com.apple.security.personal-information.calendars"),
+// so `alma calendar` was ACCESS_DENIED for everyone and Alma never showed
+// up under Privacy & Security > Calendars (alma-releases #565, #361, #176).
+func TestX4Entitlements(t *testing.T) {
+	ent := x4PlistDict(t, filepath.Join("..", "..", "packaging", "entitlements.mac.plist"))
+	for _, k := range []string{
+		"com.apple.security.personal-information.calendars", // CalTool: EventKit
+		"com.apple.security.device.audio-input",             // speech input
+		"com.apple.security.automation.apple-events",
+		"com.apple.security.cs.allow-jit", // the bundled Node
+		"com.apple.security.cs.disable-library-validation",
+	} {
+		if ent[k] != "true" {
+			t.Errorf("entitlements.mac.plist: %s is %q, want true", k, ent[k])
+		}
+	}
+
+	// tccd asks for the responsible process: `open -n -W CalTool.app` makes
+	// CalTool its own, so its Info.plist carries the usage strings.
+	plist := filepath.Join("..", "..", "..", "caltool", "Info.plist")
+	if !exists(plist) {
+		t.Skip("no caltool/ here: desktop-native outside the repo")
+	}
+	info := x4PlistDict(t, plist)
+	for _, k := range []string{"NSCalendarsUsageDescription", "NSCalendarsFullAccessUsageDescription"} {
+		if info[k] == "" {
+			t.Errorf("caltool/Info.plist has no %s", k)
+		}
+	}
+	// Reminders would need their own usage strings.
+	if src, err := os.ReadFile(filepath.Join("..", "..", "..", "caltool", "src", "main.swift")); err == nil && strings.Contains(string(src), ".reminder") {
+		if info["NSRemindersFullAccessUsageDescription"] == "" {
+			t.Error("CalTool uses reminders but caltool/Info.plist has no NSRemindersFullAccessUsageDescription")
+		}
 	}
 }
 
