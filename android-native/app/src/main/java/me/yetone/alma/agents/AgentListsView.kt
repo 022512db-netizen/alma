@@ -252,6 +252,8 @@ internal fun AgentListPage(
     sectionFill: Boolean = true,
     /** Floats along the bottom over the list (the agents home's search). */
     bottomBar: (@Composable BoxScope.() -> Unit)? = null,
+    /** The list's scroll, for a page that scrolls it itself. */
+    state: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
     val nav = LocalNav.current
@@ -277,7 +279,7 @@ internal fun AgentListPage(
             CompositionLocalProvider(LocalSectionFill provides if (!sectionFill) null else if (LocalDark.current) Color(0xFF1C1C1E) else Color.White) {
             LazyColumn(
                 Modifier.fillMaxSize().glassSource(),
-                state = rememberLazyListState(),
+                state = state,
                 contentPadding = PaddingValues(
                     top = top + 8.dp,
                     bottom = 24.dp + iosBottomInset + (if (bottomBar != null) 60.dp else 0.dp),

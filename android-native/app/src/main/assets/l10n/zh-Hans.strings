@@ -1138,3 +1138,11 @@
 "The connection dropped; the message was delivered." = "连接中断，消息已送达";
 "The connection dropped; the message may have reached the computer." = "连接中断，消息可能已送达，未放回输入框";
 "The connection was interrupted. Reconnecting…" = "连接中断，正在重连…";
+
+/* Agents list: time sections, scrubber, queue */
+"Previous 7 Days" = "过去 7 天";
+"Show Fewer" = "收起";
+"Jump by Time and Project" = "按时间和项目跳转";
+"%lld more" = "还有 %lld 个";
+"%@ · %@ · %lld chats" = "%1$@ · %2$@ · %3$lld 个对话";
+"%lld waiting on you, %lld finished" = "%1$lld 个等你处理，%2$lld 个已完成";

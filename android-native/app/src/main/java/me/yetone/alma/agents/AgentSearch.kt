@@ -37,6 +37,32 @@ object AgentSearch {
         return out
     }
 
+    /** Where each word of the query is in `text`, ignoring case and
+     *  accents, as ranges of `text`'s own characters (a snippet's words to
+     *  pick out). */
+    fun ranges(text: String, query: String): List<IntRange> {
+        val terms = terms(query)
+        if (terms.isEmpty() || text.isEmpty()) return emptyList()
+        // The folded text, and for each of its characters the one it came from.
+        val folded = StringBuilder()
+        val from = ArrayList<Int>(text.length)
+        for ((i, c) in text.withIndex()) {
+            val f = fold(c.toString())
+            folded.append(f)
+            repeat(f.length) { from += i }
+        }
+        val hay = folded.toString()
+        val out = mutableListOf<IntRange>()
+        for (t in terms) {
+            var at = hay.indexOf(t)
+            while (at >= 0) {
+                out += from[at]..from[at + t.length - 1]
+                at = hay.indexOf(t, at + t.length)
+            }
+        }
+        return out.sortedBy { it.first }
+    }
+
     /** The tabs among these (in their order, each once) that match. */
     fun filter(snapshot: HerdrSnapshot, tabs: List<HerdrTab>, query: String): List<HerdrTab> {
         val t = terms(query)

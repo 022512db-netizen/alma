@@ -83,6 +83,29 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     val needsYou: List<HerdrPane>
         get() = waitingOnYou(snapshot, handled)
 
+    /** Finished chats not opened since, newest first: news, not requests,
+     *  so they stay out of Needs You, but the queue walks them after it. */
+    val doneUnread: List<HerdrPane>
+        get() = doneUnread(snapshot, readDone)
+
+    /** What to go through next, one chat each: what waits on you, then
+     *  finished chats not yet read. A question leaves once answered, a
+     *  finished chat once opened. */
+    val queue: List<HerdrPane>
+        get() = queue(needsYou, doneUnread)
+
+    /** The chats whose own words hold every word of `query`, by pane, each
+     *  with the words around the match. Empty when the Mac is too old to
+     *  search them, or doesn't answer. */
+    suspend fun searchChats(query: String): Map<String, String> {
+        val q = query.trim()
+        if (q.length < 2) return emptyMap()
+        val enc = java.net.URLEncoder.encode(q, "UTF-8").replace("+", "%20")
+        val r = try { backend.get("/api/herdr/search?q=$enc") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        if (r?.isOK != true) return emptyMap()
+        return searchHits(r.json)
+    }
+
     /** A finished tab the user has opened since: its dot goes, though
      *  herdr says done until the pane is looked at on the computer itself. */
     fun isReadDone(tab: HerdrTab): Boolean {
@@ -982,6 +1005,30 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             !wasOnline && held.panes.isEmpty() && held.workspaces.isEmpty()
         fun fixCIPrompt(pr: HerdrPR): String =
             "The CI checks are failing on PR #${pr.number}. Find the failed run with `gh pr checks ${pr.number}` and read its log with `gh run view <run-id> --log-failed`, fix what broke, then commit and push to this branch."
+
+        /** Finished agents not opened since, newest first. */
+        internal fun doneUnread(snapshot: HerdrSnapshot, readDone: Set<String>): List<HerdrPane> =
+            snapshot.panes
+                .filter { it.agent != null && it.agentStatus == AgentStatus.Done && it.id !in readDone }
+                .sortedByDescending { it.lastActive ?: java.time.Instant.MIN }
+
+        /** Needs You, then the finished chats not yet read: one pane a tab. */
+        internal fun queue(needsYou: List<HerdrPane>, doneUnread: List<HerdrPane>): List<HerdrPane> {
+            val seen = HashSet<String>()
+            return (needsYou + doneUnread).filter { seen.add(it.tabID) }
+        }
+
+        /** `{hits: [{pane, snippet}]}` by pane, the first snippet each. */
+        internal fun searchHits(json: JsonValue?): Map<String, String> {
+            val hits = json?.get("hits")?.array ?: return emptyMap()
+            val out = LinkedHashMap<String, String>()
+            for (hit in hits) {
+                val pane = hit["pane"]?.string ?: continue
+                val snippet = hit["snippet"]?.string ?: continue
+                if (pane !in out) out[pane] = snippet
+            }
+            return out
+        }
 
         /** Needs You out of a snapshot: every question and the agents that
          *  quit, less a finished agent and what was handled. */

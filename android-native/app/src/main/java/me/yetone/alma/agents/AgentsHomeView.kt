@@ -6,6 +6,7 @@
 package me.yetone.alma.agents
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -59,8 +60,36 @@ import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.L10n
 
+/** How many rows Needs You shows before "N more". */
+private const val TRAY_ROWS = 3
+
+/** Stands in at the top for Needs You once it scrolled away: how many wait
+ *  on you, how many finished unread. A tap scrolls back up to them. */
+@Composable
+internal fun QueuePill(blocked: Int, done: Int, tap: () -> Unit) {
+    val style = IosFont.subheadline.semibold.copy(fontFeatureSettings = "tnum")
+    Row(
+        Modifier.floatingChrome(CircleShape)
+            .pressable(onClick = tap)
+            .semantics { contentDescription = L10n.tr("$blocked waiting on you, $done finished") }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (blocked > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            AgentStatusDot(AgentStatus.Blocked)
+            T("$blocked", style, Theme.Text.primary, maxLines = 1)
+        }
+        if (done > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            AgentStatusDot(AgentStatus.Done)
+            T("$done", style, Theme.Text.primary, maxLines = 1)
+        }
+        Sym("arrow.up", IosFont.caption.semibold, Theme.Text.secondary)
+    }
+}
+
 /** The per-computer list of chats put off until later. */
-private const val LATER_KEY = "agents.later"
+internal const val LATER_KEY = "agents.later"
 
 /** `tabID\t<unix seconds>` lines, as iOS keeps them. */
 internal fun laterParse(raw: String): Map<String, java.time.Instant> {
@@ -98,6 +127,34 @@ fun AgentsHomeView(workspaceID: String? = null) {
     var workingFolded by remember { mutableStateOf(Defaults.bool("agents.workingFolded")) }
     var settledFolded by remember { mutableStateOf(Defaults.bool("agents.settledFolded")) }
     var pinnedFolded by remember { mutableStateOf(Defaults.bool("agents.pinnedFolded")) }
+    var yesterdayFolded by remember { mutableStateOf(Defaults.bool("agents.yesterdayFolded")) }
+    var weekFolded by remember { mutableStateOf(Defaults.bool("agents.weekFolded")) }
+    /** The oldest chats fold away until wanted. */
+    var earlierFolded by remember { mutableStateOf(!Defaults.contains("agents.earlierFolded") || Defaults.bool("agents.earlierFolded")) }
+    fun folded(section: AgentTimeSection): Boolean = when (section) {
+        AgentTimeSection.Today -> settledFolded
+        AgentTimeSection.Yesterday -> yesterdayFolded
+        AgentTimeSection.Week -> weekFolded
+        AgentTimeSection.Earlier -> earlierFolded
+    }
+    fun setFolded(section: AgentTimeSection, on: Boolean) {
+        when (section) {
+            AgentTimeSection.Today -> settledFolded = on
+            AgentTimeSection.Yesterday -> yesterdayFolded = on
+            AgentTimeSection.Week -> weekFolded = on
+            AgentTimeSection.Earlier -> earlierFolded = on
+        }
+        Defaults.set("agents.${section.foldKey}Folded", on)
+    }
+    /** Needs You shows its first few; the rest wait behind "N more". */
+    var needsYouAll by remember { mutableStateOf(false) }
+    /** A row to bring into view (the scrubber's pick, the pill's tap). */
+    var scrollTarget by remember { mutableStateOf<String?>(null) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    /** The list's item keys in order, as last laid out: where a key is. */
+    val itemOrder = remember { ArrayList<Any>() }
+    /** What the chats' own words matched: pane → the words around it. */
+    var contentHits by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val folds = rememberSectionFolds()
     fun groupByWorkspace(on: Boolean) {
         byWorkspace = on
@@ -306,11 +363,123 @@ fun AgentsHomeView(workspaceID: String? = null) {
         for (ws in shown(snapshot)) snapshot.tabs(ws, chatSort).forEach { out += it to route(it) }
         return out.filter { it.first.workspaceID in spaces }.map { (tab, r) -> tab to (asked[tab.id] ?: r) }
     }
-    val results: List<Pair<HerdrTab, String>> = if (!searching) emptyList() else {
+    // The chats' own words, asked of the computer once typing pauses.
+    LaunchedEffect(query, agents) {
+        val q = query.trim()
+        if (q.length < 2 || agents == null) {
+            contentHits = emptyMap()
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(300)
+        contentHits = agents.searchChats(q)
+    }
+    /** A search's rows: the chat, the route it opens, the words that matched. */
+    val results: List<Triple<HerdrTab, String, String?>> = if (!searching) emptyList() else {
         val terms = AgentSearch.terms(query)
         val seen = HashSet<String>()
-        listed().filter { (tab, _) -> seen.add(tab.id) && AgentSearch.matches(terms, AgentSearch.fields(snapshot, tab, agents?.pr(tab)?.first)) }
+        val order = listed().filter { (tab, _) -> seen.add(tab.id) }
+        // What the chats said, by tab: the pane that said it opens.
+        val said = HashMap<String, Pair<String, String>>()
+        for ((pane, snippet) in contentHits) {
+            val p = snapshot.pane(pane) ?: continue
+            if (p.tabID !in said) said[p.tabID] = pane to snippet
+        }
+        val out = order.filter { (tab, _) -> AgentSearch.matches(terms, AgentSearch.fields(snapshot, tab, agents?.pr(tab)?.first)) }
+            .map { (tab, r) -> Triple(tab, r, said[tab.id]?.second) }
+            .toMutableList()
+        // Then the chats found only by their words, in the list's order.
+        val ids = out.map { it.first.id }.toHashSet()
+        for ((tab, r) in order) {
+            val hit = said[tab.id] ?: continue
+            if (!ids.add(tab.id)) continue
+            out += Triple(tab, if (r != route(tab)) r else AgentRoute.pane(hit.first), hit.second)
+        }
+        out
     }
+
+    // Queue pill and scrubber.
+    /** Finished chats not yet read in the spaces shown, the queue's second half. */
+    val doneUnreadShown = run {
+        val spaces = shown(snapshot).map { it.id }.toSet()
+        agents?.doneUnread.orEmpty().filter { it.workspaceID in spaces && later[it.tabID] == null }
+    }
+    /** Needs You has scrolled out of sight: the pill at the top stands in. */
+    val trayGone by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val anchor = if ("needs-you" in itemOrder) "needs-you" else "header"
+            val at = itemOrder.indexOf(anchor)
+            if (at < 0) return@derivedStateOf false
+            val seen = info.visibleItemsInfo.firstOrNull { it.key == anchor }
+            if (seen != null) seen.offset + seen.size <= 0 else listState.firstVisibleItemIndex > at
+        }
+    }
+    val pillShown = trayGone && !searching && !editing && agents != null && (urgent.isNotEmpty() || doneUnreadShown.isNotEmpty())
+    /** The scrubber's grid over the settled chats, when there are enough
+     *  to need it and the computer says when they moved. */
+    val scrubGrid: AgentScrubGrid? = run {
+        if (!snapshot.knowsTimes || searching || byWorkspace || editing) return@run null
+        val (_, settledAll) = AgentAttention.split(snapshot, snapshot.workspaces, chatSort, urgent, pin, agents?.pinned.orEmpty().toSet() + later.keys)
+        // One space's page: its own chats, with no project columns.
+        val tabs = if (workspaceID != null) settledAll.filter { it.workspaceID == workspaceID } else settledAll
+        if (tabs.size < 12) return@run null
+        val items = tabs.map { AgentScrubGrid.Item(it.id, it.workspaceID, snapshot.lastActive(it)) }
+        val grid = AgentScrubGrid.of(
+            items, if (workspaceID == null) snapshot.workspaces else emptyList(),
+            maxColumns = if (nav is SidebarPath) 4 else 6, now = clock, locale = uiLocale(),
+        )
+        if (grid.rows.size > 1 || grid.columns.size > 1) grid else null
+    }
+    /** Where the scrubber let go: that project shown (or every one), the
+     *  section holding the chat unfolded, and the chat brought to the top. */
+    fun land(tabID: String, column: AgentScrubGrid.Column) {
+        Haptics.impact(Haptics.Impact.Light)
+        if (workspaceID == null && selected != column.id) select(column.id)
+        val section = AgentTimeSection.of(snapshot.tab(tabID)?.let { snapshot.lastActive(it) }, clock)
+        setFolded(section, false)
+        scrollTarget = "row-$tabID"
+    }
+    /** Where the pill takes you: Needs You when something waits there,
+     *  else the newest finished chat not yet read, its section unfolded.
+     *  Not just the top: finished chats sit further down. */
+    fun pillTarget(): String {
+        if (urgent.isNotEmpty()) {
+            if (needsYouFolded) {
+                needsYouFolded = false
+                Defaults.set("agents.needsYouFolded", false)
+            }
+            return "needs-you"
+        }
+        val tab = doneUnreadShown.firstOrNull()?.let { snapshot.tab(it.tabID) } ?: return "top"
+        if (tab.id in agents?.pinned.orEmpty()) {
+            if (pinnedFolded) { pinnedFolded = false; Defaults.set("agents.pinnedFolded", false) }
+            return "pinned"
+        }
+        if (byWorkspace) return "ws-" + tab.workspaceID
+        if (AgentAttention.isWorking(tab, snapshot)) {
+            if (workingFolded) { workingFolded = false; Defaults.set("agents.workingFolded", false) }
+            return "working"
+        }
+        val section = if (snapshot.knowsTimes) AgentTimeSection.of(snapshot.lastActive(tab), clock) else AgentTimeSection.Today
+        setFolded(section, false)
+        return "row-${tab.id}"
+    }
+    LaunchedEffect(scrollTarget) {
+        val id = scrollTarget ?: return@LaunchedEffect
+        // After the update that unfolded or filtered the list has laid the row out.
+        kotlinx.coroutines.delay(80)
+        val i = if (id == "top") 0 else itemOrder.indexOf(id).let { if (it < 0) 0 else it }
+        if (i >= 0) listState.animateScrollToItem(i)
+        scrollTarget = null
+    }
+    // ALMA_DEV_HERDR_SCROLL=<tab>: the list scrolled to that chat (the pill shows).
+    LaunchedEffect(Unit) {
+        val tab = me.yetone.alma.support.DevFlags.env("ALMA_DEV_HERDR_SCROLL") ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(1500)
+        earlierFolded = false
+        scrollTarget = "row-$tab"
+    }
+    val hour24 = android.text.format.DateFormat.is24HourFormat(androidx.compose.ui.platform.LocalContext.current)
 
     val titleText = current(snapshot)?.label ?: "Agents"
     /** The list on screen is last time's while the computer isn't
@@ -328,6 +497,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         onRefresh = { agents?.kick() },
         // A phone's `.grouped` list: the chats sit on the page, no card.
         sectionFill = false,
+        state = listState,
         // The title switches the space, so one far along the bar is a tap away.
         titleContent = {
             Box {
@@ -493,6 +663,25 @@ fun AgentsHomeView(workspaceID: String? = null) {
             } else if (searching && results.isEmpty()) {
                 ContentUnavailable("No matching chats", "magnifyingglass", "Try another search.")
             }
+            scrubGrid?.let { grid ->
+                AgentScrubber(grid) { tab, _, column -> land(tab, column) }
+            }
+            // Stands in at the top for Needs You once it scrolled away.
+            var lastPill by remember { mutableStateOf(0 to 0) }
+            if (pillShown) lastPill = urgent.size to doneUnreadShown.size
+            AnimatedVisibility(
+                pillShown,
+                Modifier.align(Alignment.TopCenter).padding(top = 6.dp),
+                enter = fadeIn(tween(200, easing = Motion.enter)) +
+                    scaleIn(tween(200, easing = Motion.enter), initialScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)),
+                exit = fadeOut(tween(150, easing = Motion.enter)) +
+                    scaleOut(tween(150, easing = Motion.enter), targetScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)),
+            ) {
+                QueuePill(lastPill.first, lastPill.second) {
+                    Haptics.selection()
+                    scrollTarget = pillTarget()
+                }
+            }
         },
         bottomBar = if (editing || snapshot.workspaces.isEmpty()) null else ({
             Column(
@@ -521,6 +710,12 @@ fun AgentsHomeView(workspaceID: String? = null) {
             }
         }),
     ) {
+        // Every item goes through here, so a key's place in the list is known.
+        itemOrder.clear()
+        fun item(key: String, content: @Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit) {
+            itemOrder += key
+            this.item(key) { content() }
+        }
         val setup = agents?.herdrSetup
         if (agents?.herdrOnline == false && setup != null && setup.phase != HerdrSetup.Phase.Unsupported) {
             item("offline") { CoreSetupRow(agents, setup) }
@@ -543,7 +738,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         }
 
         @Composable
-        fun tabRow(tab: HerdrTab, separator: Boolean, route: String = route(tab)) {
+        fun tabRow(tab: HerdrTab, separator: Boolean, route: String = route(tab), snippet: String? = null, time: Boolean = false) {
             val waiting = if (later[tab.id] == null) agents?.needsYou?.firstOrNull { it.tabID == tab.id } else null
             val pr = agents?.pr(tab)?.let { (pr, pane) -> PRTarget(pr, pane) }
             TabListRow(
@@ -570,13 +765,16 @@ fun AgentsHomeView(workspaceID: String? = null) {
                     )
                 },
                 prItems = if (pr != null && agents != null) prMenuItems(pr, agents, scope, uri) { merging = it } else emptyList(),
+                time = if (time) snapshot.lastActive(tab)?.let { AgentTimeSection.rowTime(it, clock, locale = uiLocale(), hour24 = hour24) } else null,
+                snippet = snippet,
+                query = query,
             )
         }
 
         if (searching) {
             item("search") {
                 Column {
-                    results.forEachIndexed { i, (tab, r) -> key(tab.id) { tabRow(tab, separator = i < results.lastIndex, route = r) } }
+                    results.forEachIndexed { i, (tab, r, snippet) -> key(tab.id) { tabRow(tab, separator = i < results.lastIndex, route = r, snippet = snippet) } }
                 }
             }
             return@AgentListPage
@@ -614,9 +812,19 @@ fun AgentsHomeView(workspaceID: String? = null) {
                     FoldHeader("Needs You", needsRows.size, folds.looksFolded("needs-you", needsYouFolded)) {
                         folds.toggle("needs-you", needsYouFolded) { needsYouFolded = it; Defaults.set("agents.needsYouFolded", it) }
                     }
-                    if (!needsYouFolded) Column(Modifier.foldingRows(folds, "needs-you")) {
-                        needsRows.forEachIndexed { i, (tab, pane) ->
-                            key(tab.id) { tabRow(tab, separator = i < needsRows.lastIndex, route = AgentRoute.pane(pane.id)) }
+                    if (!needsYouFolded) Column(Modifier.foldingRows(folds, "needs-you").animateContentSize(tween(250, easing = Motion.enter))) {
+                        val shownRows = if (needsYouAll) needsRows else needsRows.take(TRAY_ROWS)
+                        val more = needsRows.size > TRAY_ROWS
+                        shownRows.forEachIndexed { i, (tab, pane) ->
+                            key(tab.id) { tabRow(tab, separator = i < shownRows.lastIndex || more, route = AgentRoute.pane(pane.id)) }
+                        }
+                        if (more) {
+                            IosRow(
+                                onClick = { Haptics.selection(); needsYouAll = !needsYouAll },
+                                separator = false, contentPadding = PaddingValues(horizontal = HomeMargin, vertical = 11.dp),
+                            ) {
+                                T(if (needsYouAll) "Show Fewer" else "${needsRows.size - TRAY_ROWS} more", IosFont.subheadline, Theme.Text.secondary, Modifier.weight(1f), maxLines = 1)
+                            }
                         }
                     }
                     Spacer(Modifier.height(18.dp))
@@ -679,18 +887,35 @@ fun AgentsHomeView(workspaceID: String? = null) {
                     if (working.isNotEmpty() || starting != null) Spacer(Modifier.height(18.dp))
                 }
             }
-            item("settled") {
-                Column(foldingSection()) {
-                    if (settled.isNotEmpty()) {
-                        FoldHeader("Settled", settled.size, folds.looksFolded("settled", settledFolded)) {
-                            folds.toggle("settled", settledFolded) { settledFolded = it; Defaults.set("agents.settledFolded", it) }
+            // By when each chat last moved, newest first, when the computer
+            // says; else one Settled section, as before. A row an item of its
+            // own, so the scrubber can bring it to the top.
+            val knowsTimes = snapshot.knowsTimes
+            val timed: Map<AgentTimeSection, List<HerdrTab>> = if (!knowsTimes) mapOf(AgentTimeSection.Today to settled) else {
+                val dated = settled.map { it to snapshot.lastActive(it) }
+                val ordered = if (chatSort == AgentSort.Name) dated else dated.sortedByDescending { it.second ?: java.time.Instant.MIN }
+                ordered.groupBy({ AgentTimeSection.of(it.second, clock) }, { it.first })
+            }
+            for (section in AgentTimeSection.entries) {
+                val tabs = timed[section].orEmpty()
+                if (tabs.isEmpty()) continue
+                val fk = section.foldKey
+                val isFolded = folded(section)
+                item("sec-$fk") {
+                    Column(foldingSection()) {
+                        FoldHeader(if (knowsTimes) section.title else "Settled", tabs.size, folds.looksFolded(fk, isFolded)) {
+                            folds.toggle(fk, isFolded) { setFolded(section, it) }
                         }
-                        if (!settledFolded) Column(Modifier.foldingRows(folds, "settled")) {
-                            settled.forEachIndexed { i, tab -> key(tab.id) { tabRow(tab, separator = i < settled.lastIndex) } }
-                        }
-                        Spacer(Modifier.height(18.dp))
                     }
                 }
+                if (!isFolded) {
+                    tabs.forEachIndexed { i, tab ->
+                        item("row-${tab.id}") {
+                            Box(foldingSection().foldingRows(folds, fk)) { tabRow(tab, separator = i < tabs.lastIndex, time = knowsTimes) }
+                        }
+                    }
+                }
+                item("sec-$fk-end") { Spacer(foldingSection().height(18.dp)) }
             }
         }
 
@@ -787,6 +1012,11 @@ internal fun TabListRow(
     archive: (() -> Unit)? = null,
     leading: List<SwipeAction>,
     prItems: List<MenuItem>,
+    /** When the chat last moved, on the title's line. */
+    time: String? = null,
+    /** The chat's own words a search matched, in place of the subtitle. */
+    snippet: String? = null,
+    query: String = "",
 ) {
     var menu by remember { mutableStateOf(false) }
     val anchor = rememberContextMenuAnchor()
@@ -806,7 +1036,7 @@ internal fun TabListRow(
                     // iOS: a 68pt row, the separator 18.7pt above the next title's ink.
                     separator = false, contentPadding = PaddingValues(start = HomeMargin, end = HomeMargin, top = 14.7.dp, bottom = 15.3.dp),
                 ) {
-                    TabRow(snapshot, tab, muted, read, note, pr)
+                    TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query)
                     Spacer(Modifier.width(8.dp))
                     Disclosure()
                 }
@@ -827,7 +1057,7 @@ internal fun TabListRow(
             anchor, previewBackground = Theme.Surface.background,
         ) {
             Row(Modifier.fillMaxSize().padding(horizontal = HomeMargin), verticalAlignment = Alignment.CenterVertically) {
-                TabRow(snapshot, tab, muted, read, note, pr)
+                TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query)
                 Spacer(Modifier.width(8.dp))
                 Disclosure()
             }
@@ -893,26 +1123,45 @@ internal fun RowScope.TabRow(
     read: Boolean = false,
     note: RowNote? = null,
     pr: HerdrPR? = null,
+    time: String? = null,
+    snippet: String? = null,
+    query: String = "",
 ) {
     val panes = snapshot.panes(tab)
     val lead = panes.firstOrNull { it.agent != null } ?: panes.firstOrNull()
+    val title = snapshot.title(tab)
     val status = if (read && tab.agentStatus == AgentStatus.Done) AgentStatus.Idle else tab.agentStatus
     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         // Lines pitched at SF's height (1.193em), not trimmed to the font's: a trimmed
         // line takes a fallback font's height, so Chinese made rows taller than Latin.
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                T(tab.displayName, IosFont.body.pitch((17 * 1.193f).sp), Theme.Text.primary, Modifier.weight(1f, fill = false), maxLines = 1)
-                if (muted) Sym("bell.slash", IosFont.caption2, Theme.Text.secondary, contentDescription = "Muted")
-                AnimatedVisibility(pr != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
-                    var last by remember { mutableStateOf(pr) }
-                    if (pr != null) last = pr
-                    last?.let { PRBadge(it) }
+            // The title and its badges take what the time leaves; the time
+            // sits at the right edge, one column down the list.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    // A title from the chat is the chat's words, not the app's.
+                    androidx.compose.material3.Text(
+                        if (tab.isNamed) title else if (title == tab.displayName) L10n.tr(title) else title,
+                        Modifier.weight(1f, fill = false), color = Theme.Text.primary, style = IosFont.body.pitch((17 * 1.193f).sp),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (muted) Sym("bell.slash", IosFont.caption2, Theme.Text.secondary, contentDescription = "Muted")
+                    AnimatedVisibility(pr != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+                        var last by remember { mutableStateOf(pr) }
+                        if (pr != null) last = pr
+                        last?.let { PRBadge(it) }
+                    }
                 }
+                if (time != null) T(time, IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary, maxLines = 1)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (snippet != null) {
+                androidx.compose.material3.Text(
+                    markedSnippet(snippet, query, Theme.Text.primary),
+                    style = IosFont.footnote, color = Sys.secondaryLabel, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 AgentGlyph(lead?.agent, Sys.secondaryLabel)
-                T(tabSubtitle(tab, lead, panes.size), IosFont.footnote.pitch((13 * 1.193f).sp), Sys.secondaryLabel, maxLines = 1)
+                T(tabSubtitle(tab, lead, panes.size, title), IosFont.footnote.pitch((13 * 1.193f).sp), Sys.secondaryLabel, maxLines = 1)
             }
         }
         StatusTransition(if (lead?.agent != null || note != null) status else null, note)
@@ -933,12 +1182,23 @@ private fun archivedEntry(agents: AgentsModel?, snapshot: HerdrSnapshot, space: 
     return AgentRoute.ARCHIVED to total
 }
 
-private fun tabSubtitle(tab: HerdrTab, pane: HerdrPane?, count: Int): String {
+/** The snippet with each word of the query in the text colour, bold. */
+internal fun markedSnippet(text: String, query: String, color: Color): androidx.compose.ui.text.AnnotatedString =
+    androidx.compose.ui.text.buildAnnotatedString {
+        append(text)
+        for (r in AgentSearch.ranges(text, query)) {
+            addStyle(androidx.compose.ui.text.SpanStyle(color = color, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), r.first, r.last + 1)
+        }
+    }
+
+/** What the chat is about, unless the row's title already says it; then
+ *  where it is. */
+internal fun tabSubtitle(tab: HerdrTab, pane: HerdrPane?, count: Int, rowTitle: String? = null): String {
     val parts = mutableListOf<String>()
     val turn = pane?.turnTitle
     val title = pane?.title
-    if (!turn.isNullOrEmpty() && turn != tab.label) parts.add(turn)
-    else if (pane != null && !title.isNullOrEmpty() && title != tab.label && !pane.titleIsAgentName) parts.add(title)
+    if (!turn.isNullOrEmpty() && turn != tab.label && turn != rowTitle) parts.add(turn)
+    else if (pane != null && !title.isNullOrEmpty() && title != tab.label && title != rowTitle && !pane.titleIsAgentName && pane.topicTitle != rowTitle) parts.add(title)
     pane?.shortCwd?.let { parts.add(it) }
     if (count > 1) parts.add("$count panes")
     return parts.joinToString(" · ")

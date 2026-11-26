@@ -83,6 +83,9 @@ data class HerdrPane(
     /** The agent that left this pane mid-turn (crashed, killed), and when. */
     val exitedAgent: String? = null,
     val exitedAt: Double? = null,
+    /** When the chat last moved: someone used it, or its agent wrote to its
+     *  session, to the minute. An older Mac doesn't say. */
+    val lastActive: java.time.Instant? = null,
 ) {
     /** Its agent quit mid-turn and nothing runs there now: someone should look. */
     val exited: Boolean get() = agent == null && exitedAgent != null
@@ -172,6 +175,7 @@ data class HerdrPane(
                 blockedKind = j["blocked_kind"]?.string,
                 exitedAgent = j["agent_exited"]?.get("agent")?.string,
                 exitedAt = j["agent_exited"]?.get("at")?.double,
+                lastActive = j["last_active"]?.double?.let { java.time.Instant.ofEpochMilli(it.toLong()) },
             )
         }
     }
@@ -218,6 +222,22 @@ data class HerdrSnapshot(
         get() = panes.filter { (it.agent != null && it.agentStatus.needsYou) || it.exited }.sortedBy { it.urgency }
 
     val anyBlocked: Boolean get() = panes.any { it.agent != null && it.agentStatus == AgentStatus.Blocked }
+
+    /** When the tab's chat last moved: its latest pane's. */
+    fun lastActive(tab: HerdrTab): java.time.Instant? =
+        panes.asSequence().filter { it.tabID == tab.id }.mapNotNull { it.lastActive }.maxOrNull()
+
+    /** Whether the Mac says when chats last moved (an older one doesn't). */
+    val knowsTimes: Boolean get() = panes.any { it.lastActive != null }
+
+    /** The row's title: the tab's name when someone gave it one, else what
+     *  its lead agent's chat is about (`name(pane)`), else its number. */
+    fun title(tab: HerdrTab): String {
+        if (tab.isNamed) return tab.label.trim()
+        val panes = panes(tab)
+        val lead = panes.firstOrNull { it.agent != null } ?: panes.firstOrNull() ?: return tab.displayName
+        return name(lead)
+    }
 
     fun workspaces(sort: AgentSort): List<HerdrWorkspace> = when (sort) {
         // sortedWith is stable: ties keep their order.
