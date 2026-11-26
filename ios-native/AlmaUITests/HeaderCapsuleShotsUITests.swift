@@ -161,10 +161,15 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
     /// the menu closes, the system shows the capsule through the menu's
     /// button (36pt, the bar's), bottom-aligned in it and clipped to the
     /// capsule's frame: 44pt glass came back cut flat for that second each
-    /// time. So the capsule's frame must be the button, the glass inside it
-    /// with its rim; the probe reports both frames (window points), the
-    /// pixels show the glass — at rest, and again and again just after the
-    /// menu has closed. Runs without DESIGN_SHOTS_DIR.
+    /// time. So the glass must sit inside the button, with its rim.
+    ///
+    /// Here: the rim at rest and well after the menu closed, from
+    /// screenshots. The second after each close is too short for those (a
+    /// screenshot takes about a second, and every tap waits for the app to
+    /// go idle), so the test prints RIMMARK lines (the button's frame, when
+    /// it rested, opened and closed the menu) and
+    /// `scripts/capsule-rim-check.sh` records the simulator meanwhile and
+    /// judges every frame of the recording. Runs without DESIGN_SHOTS_DIR.
     func testHerdrHeaderMenuKeepsRim() throws { try menuKeepsRim(rail: false) }
     func testHerdrHeaderRailMenuKeepsRim() throws { try menuKeepsRim(rail: true) }
 
@@ -181,36 +186,59 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
         defer { app.terminate() }
         sleep(5)
         let cap = capsule(app)
-        guard let edges = CapsuleReport(path: report) else { return XCTFail("\(name): the capsule's probe wrote no report") }
-        note("\(name): frame \(edges.frame) button \(edges.button.map { "\($0)" } ?? "none")")
-        guard let button = edges.button else { return XCTFail("\(name): no menu button above the capsule") }
-        XCTAssertEqual(edges.frame.top, button.top, accuracy: 0.5, "\(name): the capsule's frame isn't its menu button's")
-        XCTAssertEqual(edges.frame.bottom, button.bottom, accuracy: 0.5, "\(name): the capsule's frame isn't its menu button's")
-        assertRim(app, band: edges.frame, "\(name)-rest")
-
-        cap.tap()
-        sleep(1)
-        shot("\(name)-open")
-        // Away from the menu (it hangs under the capsule): only closes it.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92)).tap()
-        // Past the close's morph, then through the second the cut showed in.
-        Thread.sleep(forTimeInterval: 0.5)
-        let end = Date().addingTimeInterval(1.5)
-        var n = 0
-        while Date() < end {
-            assertRim(app, band: edges.frame, "\(name)-closed\(n)")
-            n += 1
+        // The bar's button around the label: its accessibility frame.
+        let button = cap.frame
+        let screen = app.windows.firstMatch.frame.size
+        note("\(name): button \(button)")
+        // Builds that report the capsule's own frame: it must be the button's.
+        if let edges = CapsuleReport(path: report) {
+            note("\(name): frame \(edges.frame) button \(edges.button.map { "\($0)" } ?? "none")")
+            if let b = edges.button {
+                XCTAssertEqual(edges.frame.top, b.top, accuracy: 0.5, "\(name): the capsule's frame isn't its menu button's")
+                XCTAssertEqual(edges.frame.bottom, b.bottom, accuracy: 0.5, "\(name): the capsule's frame isn't its menu button's")
+            }
         }
-        XCTAssertGreaterThan(n, 2, "\(name): too few frames just after the menu closed")
-        sleep(1)
-        assertRim(app, band: edges.frame, "\(name)-after")
+        mark("screen \(screen.width) \(screen.height)")
+        mark("cap \(button.minX) \(button.minY) \(button.maxX) \(button.maxY)")
+        mark("rest")
+        sleep(2)
+        assertRim(app, button: button, "\(name)-rest")
+
+        for i in 0..<3 {
+            mark("open")
+            cap.tap()
+            sleep(1)
+            if i == 0 { shot("\(name)-open") }
+            mark("close")
+            // Away from the menu (it hangs under the capsule): only closes it.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92)).tap()
+            // Through the close's morph and the second the cut showed in.
+            sleep(4)
+        }
+        mark("end")
+        assertRim(app, button: button, "\(name)-after")
     }
 
-    /// Between `band`'s edges (window points), the glass with its rim: the
-    /// rows at the edges still what's behind the bar, then, further in,
-    /// the glass arriving over a rim brighter than the glass inside it.
-    private func assertRim(_ app: XCUIApplication, band: (top: CGFloat, bottom: CGFloat), _ name: String) {
-        let cap = capsule(app)
+    /// A line for capsule-rim-video.swift: `RIMMARK <what> <args> <epoch>`
+    /// (the simulator's clock is the Mac's).
+    private func mark(_ what: String) {
+        let line = "RIMMARK \(what) \(String(format: "%.3f", Date().timeIntervalSince1970))"
+        print(line)
+        if let path = ProcessInfo.processInfo.environment["RIM_MARKS"],
+           let h = FileHandle(forWritingAtPath: path) ?? (FileManager.default.createFile(atPath: path, contents: nil) ? FileHandle(forWritingAtPath: path) : nil) {
+            h.seekToEndOfFile(); h.write((line + "\n").data(using: .utf8)!); try? h.close()
+        }
+    }
+
+    /// The glass's rim at the top and bottom of the menu button (window
+    /// points): each edge read across the capsule's middle half, from 6pt
+    /// outside the button to 7pt inside. The rim is the brightest row in
+    /// the first 9pt and must stand 10 above the glass 4–8px further in and
+    /// 6 above the row 2px further out. Glass cut flat at a clip has no
+    /// such line (its body runs up to the cut); a shadow or hairline
+    /// outside the glass is darker than the rim. capsule-rim-video.swift
+    /// applies the same rule to the recording.
+    private func assertRim(_ app: XCUIApplication, button: CGRect, _ name: String) {
         let shot = XCUIScreen.main.screenshot()
         if let dir {
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -219,31 +247,26 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
         guard let px = Pixels(shot.image, points: app.windows.firstMatch.frame.size) else {
             return XCTFail("\(name): no pixels")
         }
-        let s = px.scale
-        let top = Int((band.top * s).rounded())
-        let bottom = Int((band.bottom * s).rounded()) - 1
-        let x0 = Int((cap.frame.minX + cap.frame.width * 0.25) * s)
-        let x1 = Int((cap.frame.maxX - cap.frame.width * 0.25) * s)
-        let xs = Array(stride(from: x0, to: x1, by: max(1, (x1 - x0) / 40)))
-        func row(_ y: Int) -> [Double] { xs.map { px.luma($0, y) } }
-        func diff(_ a: [Double], _ b: [Double]) -> Double {
-            zip(a, b).map { abs($0 - $1) }.reduce(0, +) / Double(max(1, a.count))
-        }
-        for (side, edge, inward) in [("top", top, 1), ("bottom", bottom, -1)] {
-            let behind = row(edge - inward * 2)
-            let profile = (0..<max(2, (bottom - top) / 2)).map { diff(row(edge + inward * $0), behind) }
-            let line = "\(name) \(side): edge y=\(edge) profile \(profile.prefix(14).map { Int($0) })"
+        let s = px.scale, S = Int(s.rounded())
+        let top = Int((button.minY * s).rounded()), bottom = Int((button.maxY * s).rounded())
+        let x0 = Int(((button.minX + button.width / 4) * s).rounded())
+        let x1 = Int(((button.maxX - button.width / 4) * s).rounded())
+        let xs = Array(stride(from: x0, to: x1, by: 3))
+        func row(_ y: Int) -> Double { xs.map { px.luma($0, y) }.reduce(0, +) / Double(max(1, xs.count)) }
+        let sides: [(String, [Int])] = [
+            ("top", Array((top - 6 * S)..<(top + 7 * S))),
+            ("bottom", Array(stride(from: bottom + 6 * S - 1, to: bottom - 7 * S - 1, by: -1))),
+        ]
+        for (side, ys) in sides {
+            let p = ys.map(row)
+            let k = (0..<(9 * S)).max { p[$0] < p[$1] }!
+            let inner = p[(k + 4)..<(k + 9)]
+            let rim = p[k] - inner.reduce(0, +) / Double(inner.count)
+            let lift = p[k] - p[max(0, k - 2)]
+            let line = "\(name) \(side): rim at y=\(ys[k]) (\(String(format: "%.1f", Double(ys[k]) / s))pt) \(Int(rim)) over the glass, \(Int(lift)) over outside; profile \(p.map { Int($0) })"
             note(line)
-            XCTAssertLessThan(profile[0], 6, "\(line) — the glass reaches its frame's edge (cut flat when lifted)")
-            guard let first = profile.firstIndex(where: { $0 >= 6 }) else {
-                XCTFail("\(line) — no glass inside the frame"); continue
-            }
-            XCTAssertGreaterThanOrEqual(first, 1, "\(line) — glass starts at the edge")
-            // The rim may land across two rows (the glass settling between
-            // pixels as the close's morph ends).
-            let rim = profile.dropFirst(first).prefix(2).max() ?? 0
-            let body = profile.dropFirst(first + 3).prefix(6).max() ?? 0
-            XCTAssertGreaterThan(rim, body + 1, "\(line) — no rim highlight at the glass edge (cut flat)")
+            XCTAssertGreaterThanOrEqual(rim, 10, "\(line) — no rim at the glass's edge (cut flat)")
+            XCTAssertGreaterThanOrEqual(lift, 6, "\(line) — no rim at the glass's edge (cut flat)")
         }
     }
 
