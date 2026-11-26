@@ -121,7 +121,8 @@ func (s *Server) lazyWire() {
 	}
 	s.Proxy.Demand = s.proxyDemand
 	s.Bridge.Idle = s.nodeIdle
-	s.Bridge.IdleSettings = func(current *jsonx.Object) {
+	s.Bridge.IdleSettings = func(previous, current *jsonx.Object) {
+		s.activityFollowWrite(previous, current) // G23
 		if r := nodeServiceReason(current, s.nodeEnvOn("ALMA_NATIVE_BUNDLE"), s.feishuBotGo(), s.discordBotGo()); r != "" {
 			s.need("settings " + r)
 		}

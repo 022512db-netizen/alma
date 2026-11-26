@@ -47,8 +47,9 @@ type Client struct {
 	Idle func() bool
 	// IdleSettings (G19) gets a settings write made while Idle, in place
 	// of SettingsWritten: a section that starts something in Node (a
-	// channel bot, the relay) asks for the child there. Set before serving.
-	IdleSettings func(current *jsonx.Object)
+	// channel bot, the relay) asks for the child there, and the recorder Go
+	// stands in for follows its section (G23). Set before serving.
+	IdleSettings func(previous, current *jsonx.Object)
 	// IdleSync (G7 part 6) gets a thread-sync broadcast made while Idle:
 	// Go's /ws/threads hub, which serves its clients alone then, runs
 	// what broadcastThreadSync would and fans it out. Nil: dropped (no
@@ -107,7 +108,7 @@ func (c *Client) postBytes(ctx context.Context, path string, body []byte) error 
 func (c *Client) SettingsWritten(ctx context.Context, previous, current *jsonx.Object) error {
 	if c.idle() {
 		if c.IdleSettings != nil {
-			c.IdleSettings(current)
+			c.IdleSettings(previous, current)
 		}
 		return nil
 	}

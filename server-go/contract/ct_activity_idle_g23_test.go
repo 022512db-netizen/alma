@@ -152,7 +152,7 @@ func TestCtActivityIdleG23(t *testing.T) {
 	if got != string(want) {
 		t.Errorf("differs from %s; got:\n%s\nwant:\n%s", golden, got, want)
 	}
-	if fresh && !strings.Contains(readLog(), "[GoLazy] prime: Node built the activity services (store true)") {
-		t.Errorf("the Node Go woke was not primed")
+	if fresh && !strings.Contains(readLog(), "[GoLazy] prime: Node built the activity services (store true, recorder replayed true, 1 follows)") {
+		t.Errorf("the Node Go woke was not primed; prime lines:\n%s", regexp.MustCompile(`(?m)^.*\[GoLazy\] prime.*$`).FindAllString(readLog(), -1))
 	}
 }

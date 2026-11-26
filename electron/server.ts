@@ -18877,6 +18877,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             ensure: () => this.ensureActivityServices(),
             hasStore: () => this.activityStore !== null,
             recorderStatus: () => (this.activityRecorderService ? { ...this.activityRecorderService.getStatus() } : null),
+            prime: (build, follow) => {
+                const unbuilt = !this.activityRecorderService;
+                this.ensureActivityServices(build);
+                if (unbuilt) for (const section of follow) this.activityRecorderService!.updateConfig(section as Record<string, unknown>);
+            },
             updateConfig: config => this.saveActivityRecorderConfig(config),
             start: () => {
                 this.activityRecorderService!.start();
@@ -40845,9 +40850,10 @@ Return a JSON array of 4-5 suggestion strings.`;
 
     /**
      * Lazily instantiate the activity recorder stack.
-     * Safe to call multiple times — it's idempotent.
+     * Safe to call multiple times — it's idempotent. `recorderConfig` (G23
+     * prime): what the recorder is built from in place of settings.activityRecorder.
      */
-    private ensureActivityServices(): void {
+    private ensureActivityServices(recorderConfig?: Record<string, unknown>): void {
         const sqlite = databaseService.getSqlite();
         if (!sqlite) {
             throw new Error('Database not initialized — activity recorder cannot start');
@@ -40856,9 +40862,9 @@ Return a JSON array of 4-5 suggestion strings.`;
             this.activityStore = new ActivityStore(sqlite);
         }
         if (!this.activityRecorderService) {
-            const settingsRow = databaseService.getSettings();
+            const settingsRow = recorderConfig ? undefined : databaseService.getSettings();
             const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-            const arConfig = settings?.activityRecorder ?? {};
+            const arConfig = recorderConfig ?? settings?.activityRecorder ?? {};
             this.activityRecorderService = new ActivityRecorderService(this.activityStore, arConfig);
             if (GO_ACTIVITY_URL) this.activityRecorderService.setRemoteDailySummary(key => goDailySummary(GO_ACTIVITY_URL, goBridgePost, key));
         }

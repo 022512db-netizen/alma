@@ -34,6 +34,13 @@ func (s *Server) activityConfigIdle(ctx context.Context) (*jsonx.Object, bool) {
 	if runtime.GOOS == "windows" || !s.idleFor("ACTIVITY") {
 		return nil, false
 	}
+	if lazyIdleOn("ACTIVITYSVC") { // G23: the recorder Go stands in for
+		cfg, ok := s.activityIdleConfig(ctx)
+		if ok {
+			s.activityOwed.Store(true) // Node's GET /config runs ensureActivityServices()
+		}
+		return cfg, ok
+	}
 	home := s.nodeGetenv("HOME")
 	if home == "" {
 		return nil, false
@@ -46,8 +53,8 @@ func (s *Server) activityConfigIdle(ctx context.Context) (*jsonx.Object, bool) {
 	if st != nil { // nil: no settings row yet, Node's default too
 		section = st.Val("activityRecorder")
 	}
-	if section != nil && !lazyIdleOn("ACTIVITYSVC") {
-		return nil, false // Node's config is the section's (G23: Go's too)
+	if section != nil {
+		return nil, false // Node's config is the section's
 	}
 	cfg, ok := activity.RecorderConfig(home, section)
 	if !ok {

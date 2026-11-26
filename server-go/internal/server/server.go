@@ -274,6 +274,8 @@ type Server struct {
 	// ensureActivityServices() in Node (GET /api/activity-recorder/config),
 	// so Node's store exists from then on; later state reads ensure it.
 	activityOwed atomic.Bool
+	// actRec (G23) is the recorder Go stands in for once built.
+	actRec recorderShadow
 	// lazyResets counts the generations the startup steps reset, which
 	// Node's resume pass picks up (G19: a reason to start Node at boot).
 	lazyResets int

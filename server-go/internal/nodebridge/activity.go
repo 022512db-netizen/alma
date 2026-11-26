@@ -26,6 +26,26 @@ type ActivityState struct {
 func (c *Client) ActivityState(ctx context.Context, ensure bool) (ActivityState, error) {
 	req := jsonx.NewObject()
 	req.Set("ensure", ensure)
+	return c.activityState(ctx, req)
+}
+
+// ActivityPrime (G23) is ActivityState with ensure for a Node Go stood in
+// for while it was idle: its recorder is built from build (the settings
+// section Go built it from) and follows each of follow in turn.
+func (c *Client) ActivityPrime(ctx context.Context, build *jsonx.Object, follow []any) (ActivityState, error) {
+	if follow == nil {
+		follow = []any{}
+	}
+	p := jsonx.NewObject()
+	p.Set("build", build)
+	p.Set("follow", follow)
+	req := jsonx.NewObject()
+	req.Set("ensure", true)
+	req.Set("prime", p)
+	return c.activityState(ctx, req)
+}
+
+func (c *Client) activityState(ctx context.Context, req *jsonx.Object) (ActivityState, error) {
 	v, err := c.call(ctx, "/__alma_go/activity/state", req)
 	if err != nil {
 		return ActivityState{}, err

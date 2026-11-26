@@ -1,0 +1,12 @@
+settings with all four: 200 section {"outputDir":"<out>","jpegQuality":70,"ocrEveryN":5,"snapshotDebounceMs":4000}
+config: 200 {"outputDir":"<out>","jpegQuality":70,"ocrEveryN":5,"snapshotDebounceMs":4000}
+settings section null: 200 section not an object: null
+config after null: 200 {"outputDir":"<out>","jpegQuality":70,"ocrEveryN":5,"snapshotDebounceMs":4000}
+settings with two: 200 section {"outputDir":"<out>","jpegQuality":80}
+config after two: 200 {"outputDir":"<out>","jpegQuality":80,"ocrEveryN":5,"snapshotDebounceMs":4000}
+status after two: 200 running false config {"outputDir":"<out>","jpegQuality":80,"ocrEveryN":5,"snapshotDebounceMs":4000}
+put ocrEveryN: 200 {"outputDir":"<out>","jpegQuality":80,"ocrEveryN":2,"snapshotDebounceMs":4000}
+settings: 200 section {"outputDir":"<out>","jpegQuality":80,"ocrEveryN":2}
+settings quality string: 200 section {"outputDir":"<out>","jpegQuality":"abc","ocrEveryN":2}
+config after string: 200 {"outputDir":"<out>","jpegQuality":null,"ocrEveryN":2,"snapshotDebounceMs":4000}
+status after wake: 200 running false config {"outputDir":"<out>","jpegQuality":null,"ocrEveryN":2,"snapshotDebounceMs":4000}

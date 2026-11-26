@@ -63,3 +63,40 @@ func TestRecorderConfigIdle(t *testing.T) {
 		t.Fatal("a string section was spread")
 	}
 }
+
+func TestFollowConfigKeepsDroppedKeys(t *testing.T) {
+	cur, ok := RecorderConfig("/h", g23Obj(t, `{"jpegQuality":70,"ocrEveryN":5,"ctKeep":"a"}`))
+	if !ok {
+		t.Fatal("RecorderConfig")
+	}
+	next, idem, ok := FollowConfig(cur, g23Obj(t, `{"jpegQuality":80,"snapshotDebounceMs":10}`))
+	if !ok || !idem {
+		t.Fatalf("FollowConfig ok %v idempotent %v", ok, idem)
+	}
+	for k, want := range map[string]any{"jpegQuality": 80.0, "ocrEveryN": 5.0, "ctKeep": "a", "snapshotDebounceMs": 3000.0} {
+		if got := next.Val(k); got != want {
+			t.Errorf("%s = %v, want %v", k, got, want)
+		}
+	}
+	// The order of the keys is the recorder's: new ones after the old.
+	if ks := next.Keys(); ks[len(ks)-1] != "ctKeep" {
+		t.Errorf("keys %v: ctKeep is not last", ks)
+	}
+	for _, sec := range []string{`{"snapshotDebounceMs":"abc"}`, `{"7":1}`, `["x"]`} {
+		v, _ := jsonx.Parse([]byte(sec))
+		if _, _, ok := FollowConfig(cur, v); ok {
+			t.Errorf("FollowConfig(%s) computed in Go", sec)
+		}
+	}
+}
+
+func TestHasIndexKey(t *testing.T) {
+	for s, want := range map[string]bool{
+		`{"0":1}`: true, `{"a":1,"17":2}`: true, `{"4294967294":1}`: true,
+		`{"4294967295":1}`: false, `{"01":1}`: false, `{"-1":1}`: false, `{"1.5":1}`: false, `{"a":1}`: false,
+	} {
+		if got := HasIndexKey(g23Obj(t, s)); got != want {
+			t.Errorf("HasIndexKey(%s) = %v, want %v", s, got, want)
+		}
+	}
+}

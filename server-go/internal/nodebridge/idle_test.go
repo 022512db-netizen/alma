@@ -25,7 +25,7 @@ func TestIdleNotificationsSkipNode(t *testing.T) {
 	idle := true
 	c.Idle = func() bool { return idle }
 	var seen *jsonx.Object
-	c.IdleSettings = func(cur *jsonx.Object) { seen = cur }
+	c.IdleSettings = func(_, cur *jsonx.Object) { seen = cur }
 	ctx := context.Background()
 	cur := jsonx.NewObject()
 	cur.Set("telegram", jsonx.NewObject())

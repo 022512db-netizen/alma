@@ -13,6 +13,11 @@ export interface GoActivityHost {
     hasStore: () => boolean;
     /** getStatus() of the recorder service, or null when none exists. */
     recorderStatus: () => Record<string, unknown> | null;
+    /** G23: ensure() for a process Go stood in for while it was idle: the
+     *  recorder is built from `build` (the settings section Go built it
+     *  from) instead of today's section, and follows each of `follow` in
+     *  turn, as the eager recorder followed the settings writes since. */
+    prime?: (build: Record<string, unknown>, follow: object[]) => void;
     /** B87a: the recorder's native half (after ensure()). */
     updateConfig: (config: Record<string, unknown>) => void | Promise<void>;
     start: () => void;
@@ -51,9 +56,14 @@ export function registerMiscGoBridge(app: express.Express, authorized: (req: exp
     app.post('/__alma_go/activity/state', (req, res) => {
         if (!authorized(req)) return res.status(403).end();
         let ensureError: string | null = null;
+        const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
+        const build: unknown = req.body?.prime?.build;
+        const follow: unknown = req.body?.prime?.follow;
+        const primed = isObject(build) && !Array.isArray(build) && Array.isArray(follow) && follow.every(isObject) ? { build, follow } : null;
         if (req.body?.ensure === true) {
             try {
-                activity.ensure();
+                if (primed && activity.prime) activity.prime(primed.build, primed.follow);
+                else activity.ensure();
             } catch (error) {
                 ensureError = message(error);
             }
