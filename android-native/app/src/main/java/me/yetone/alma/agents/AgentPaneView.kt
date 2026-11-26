@@ -103,6 +103,7 @@ import me.yetone.alma.chat.Lightbox
 import me.yetone.alma.chat.shimmer
 import me.yetone.alma.chat.LocalLightbox
 import me.yetone.alma.design.*
+import me.yetone.alma.personal.personalGlass
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.chat.ComposerHistory
 import me.yetone.alma.chat.historySwipe
@@ -932,12 +933,14 @@ private fun AgentTranscript(
     }
 
     // A drag stops following; coming to rest resumes it only at the very end.
+    // It leaves the keyboard alone, as in Alma's own chats: the transcript
+    // scrolls under the composer while typing, and only a finger carried
+    // down across the keyboard's edge (interactiveKeyboardDismiss) or a tap
+    // on the conversation puts it away. Clearing focus on every drag shut
+    // the keyboard the moment the reader scrolled to look something up.
     LaunchedEffect(list) {
         list.interactionSource.interactions.collect {
-            if (it is DragInteraction.Start) {
-                following = false
-                focusManager.clearFocus()
-            }
+            if (it is DragInteraction.Start) following = false
         }
     }
     LaunchedEffect(list) {
@@ -2225,7 +2228,7 @@ private fun AgentComposer(
         ) {
             Box {
                 Box(
-                    Modifier.size(40.dp).floatingChrome(CircleShape)
+                    Modifier.size(40.dp).composerGlass(CircleShape)
                         .pressable { attachMenu = true }
                         .semantics { contentDescription = "Attach" },
                     contentAlignment = Alignment.Center,
@@ -2250,7 +2253,7 @@ private fun AgentComposer(
                 val settings = agentChat.settings
                 Box {
                     Box(
-                        Modifier.size(40.dp).floatingChrome(CircleShape)
+                        Modifier.size(40.dp).composerGlass(CircleShape)
                             .pressable { settingsMenu = true }
                             .semantics { contentDescription = "Model and effort" },
                         contentAlignment = Alignment.Center,
@@ -2313,7 +2316,7 @@ private fun AgentComposer(
                         val typed = text.trim()
                         text = if (typed.isEmpty()) words else "$typed $words"
                     },
-                    modifier = Modifier.weight(1f).floatingChrome(CircleShape),
+                    modifier = Modifier.weight(1f).composerGlass(CircleShape),
                     sendSymbol = "checkmark",
                     sendLabel = "Use these words",
                 )
@@ -2323,7 +2326,7 @@ private fun AgentComposer(
                 onTextChange = { text = it },
                 placeholder = placeholder,
                 modifier = Modifier.weight(1f)
-                    .floatingChrome(RoundedCornerShape(Theme.Radius.composer))
+                    .composerGlass(RoundedCornerShape(Theme.Radius.composer))
                     .historySwipe { up ->
                         if (attachments.isNotEmpty()) return@historySwipe
                         val s = ComposerHistory.agents.step("${agents.pairingId.orEmpty()}/${pane.id}", older = up, text = text)
@@ -2361,7 +2364,7 @@ private fun AgentComposer(
             val pulse by sendPulse.animateFloat(1f, 0.4f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "p")
             Box(
                 Modifier.size(40.dp)
-                    .floatingChrome(CircleShape, tint = if (canSend) Theme.accent else null)
+                    .then(if (canSend) Modifier.floatingChrome(CircleShape, tint = Theme.accent) else Modifier.composerGlass(CircleShape))
                     .pressable(enabled = canSend) { submit() }
                     .semantics { contentDescription = "Send" },
                 contentAlignment = Alignment.Center,
@@ -2377,6 +2380,16 @@ private fun AgentComposer(
         }
     }
 }
+
+/**
+ * The composer's material, the one Alma's own composer wears (ComposerView's
+ * `personalGlass`): a 24dp blur under a 66% (light) / 78% (dark) tint. The
+ * light content glass (`floatingChrome`) blurs 3dp under 55% white, so the
+ * transcript scrolled under the field stayed sharp and what was typed ran
+ * into it (Discord: flyingcrp).
+ */
+private fun Modifier.composerGlass(shape: androidx.compose.ui.graphics.Shape): Modifier =
+    personalGlass(shape)
 
 /** A prompt the agent gave back when stopped. Each is its own, so the
  *  same words stopped twice still land. */
