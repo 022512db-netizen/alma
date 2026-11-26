@@ -57,6 +57,9 @@ type hdcEffect struct {
 type hdcPaneSt struct {
 	key string
 	sel *hdcSel
+	// chatH: the chat column's height last frame, which a long question's
+	// choices scroll within half of (hdcPromptBanner).
+	chatH float32
 	// sentFiles: the files `alma send` gave the user (hdc_filecards.go), so a
 	// reply naming one again adds no second card.
 	sentFiles map[string]bool

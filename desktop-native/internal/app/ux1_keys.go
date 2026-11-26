@@ -66,9 +66,10 @@ func (a *App) ux1QuestionKey(threadID string, key ui.Key, mods ui.Modifiers, tex
 }
 
 // ux1HerdrPromptKey answers the agent's question from an empty herdr
-// composer: a digit picks the option with that number, Esc cancels. Not in
-// the first moments of the question, so keys typed for the composer as it
-// appeared stay there.
+// composer: a digit picks the option with that number, Esc cancels, ↑/↓
+// move along the choices (in place of the composer's history) and Enter
+// then picks the one they moved to. Not in the first moments of the
+// question, so keys typed for the composer as it appeared stay there.
 func (a *App) ux1HerdrPromptKey(ps *hdcPaneSt, key ui.Key, mods ui.Modifiers, text string) bool {
 	pr := &ps.prompt
 	if ps.barShown != "prompt" || pr.prompt == nil || pr.ghost || pr.editing != "" || mods != 0 ||
@@ -81,6 +82,13 @@ func (a *App) ux1HerdrPromptKey(ps *hdcPaneSt, key ui.Key, mods ui.Modifiers, te
 		}
 		a.hdcPromptEsc(ps, pr.prompt)
 		return true
+	}
+	switch key {
+	case ui.KeyUp, ui.KeyDown:
+		return a.hdcPromptKey(ps, key)
+	case ui.KeyEnter:
+		// Only a row the arrows moved to: a bare Enter never says yes.
+		return pr.kb > 0 && a.hdcPromptKey(ps, key)
 	}
 	if key < ui.Key1 || key > ui.Key9 {
 		return false

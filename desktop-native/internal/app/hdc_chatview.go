@@ -324,7 +324,9 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	renderGroup := func(g []herdr.ChatItem) { renderGroupEl(g) }
 
 	// pl-3 pb-3: the conversation and the composer fill the pane.
-	ui.Column(c.Key("hdc-chat")).Grow(1).MinHeight(0).FillWidth().Padding(0, 0, 9.75, 9.75).Children(func() {
+	chatCol := ui.Column(c.Key("hdc-chat")).Grow(1).MinHeight(0).FillWidth().Padding(0, 0, 9.75, 9.75)
+	ps.chatH = chatCol.LayoutBounds().H
+	chatCol.Children(func() {
 		wrap := ui.Box(c.Key("hdc-scroll-wrap")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 			held, rest := groups[:hold], groups[hold:]
 			if cut > 0 {

@@ -55,12 +55,18 @@ var hdcaChevronLeft = lucide(`<path d="m15 18-6-6 6-6"></path>`)
 // on the row turns.
 func (a *App) hdcPromptField(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, prompt *herdr.PendingPrompt, index int) {
 	o := prompt.Options[index]
+	pr := &ps.prompt
 	fg, bg := p.Foreground.Alpha(.8), ui.Transparent
-	if o.Selected {
+	at := hdcPromptKbRow(pr) == index // the agent's cursor, or the row ↑/↓ moved to
+	if at {
 		fg, bg = p.Foreground, p.Foreground.Alpha(.045)
 	}
-	ui.Row(c).FillWidth().MinHeight(34).AlignItems(ui.Center).Gap(6.5).Radius(6.5).Padding(0, 4.875, 0, 0).
-		Background(bg).Transition(colorFade(hoverDuration)).Children(func() {
+	line := ui.Row(c).FillWidth().MinHeight(34).AlignItems(ui.Center).Gap(6.5).Radius(6.5).Padding(0, 4.875, 0, 0)
+	if at && pr.kbScroll {
+		line.ScrollIntoView()
+		pr.kbScroll = false
+	}
+	line.Background(bg).Transition(colorFade(hoverDuration)).Children(func() {
 		row := ui.ButtonBase(c.Key("name")).Grow(1).MinWidth(0).AlignSelf(ui.Stretch).AlignItems(ui.Center).Padding(4.875, 9.75).Label(o.Label)
 		row.Children(func() {
 			ui.Text(c, o.Label).FontSize(13.5).TextColor(fg).Grow(1).MinWidth(0).TextAlign(ui.Start)

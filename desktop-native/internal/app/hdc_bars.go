@@ -32,6 +32,69 @@ type hdcPromptSt struct {
 	editFocus  bool
 	ghost      bool      // a handed-over banner fading out: reads nothing
 	shownAt    time.Time // keys answer it only after ux1TypingGuard (ux1_keys.go)
+	// kb is the row ↑/↓ moved to, plus one; 0 follows the agent's own
+	// cursor. kbScroll brings that row into the list's view once.
+	kb       int
+	kbScroll bool
+}
+
+// hdcPromptKbRow is the row the keyboard is on: the one ↑/↓ moved to, else
+// the agent's cursor; -1 when neither is known.
+func hdcPromptKbRow(pr *hdcPromptSt) int {
+	if pr.prompt == nil {
+		return -1
+	}
+	if pr.kb > 0 && pr.kb <= len(pr.prompt.Options) {
+		return pr.kb - 1
+	}
+	for i, o := range pr.prompt.Options {
+		if o.Selected {
+			return i
+		}
+	}
+	return -1
+}
+
+// hdcPromptMove moves the keyboard's row by step, stopping at the ends, and
+// scrolls it into view (Discord: 菜汤Andy — a long /model list).
+func hdcPromptMove(pr *hdcPromptSt, step int) bool {
+	if pr.prompt == nil || len(pr.prompt.Options) == 0 {
+		return false
+	}
+	i := hdcPromptKbRow(pr)
+	switch {
+	case i < 0 && step > 0:
+		i = 0
+	case i < 0:
+		i = len(pr.prompt.Options) - 1
+	default:
+		i = min(max(i+step, 0), len(pr.prompt.Options)-1)
+	}
+	pr.kb, pr.kbScroll = i+1, true
+	return true
+}
+
+// hdcPromptKey is ↑/↓ and Enter on the banner: they move along its
+// choices and answer with the one the keyboard is on.
+func (a *App) hdcPromptKey(ps *hdcPaneSt, key ui.Key) bool {
+	pr := &ps.prompt
+	if pr.prompt == nil || pr.ghost || pr.editing != "" {
+		return false
+	}
+	switch key {
+	case ui.KeyUp:
+		return hdcPromptMove(pr, -1)
+	case ui.KeyDown:
+		return hdcPromptMove(pr, 1)
+	case ui.KeyEnter:
+		i := hdcPromptKbRow(pr)
+		if i < 0 {
+			return false
+		}
+		a.hdcPromptChoose(ps, i, pr.prompt, func() { ps.focusComposer = true })
+		return true
+	}
+	return false
 }
 
 // hdcBarArea is the AnimatePresence stack over the composer: it opens room
@@ -342,6 +405,9 @@ func (a *App) hdcPromptReread(ctx context.Context, ps *hdcPaneSt, gen int) {
 		}
 		pr.screen = text
 		if !herdr.SamePrompt(pr.prompt, next) {
+			if pr.prompt == nil || next == nil || !herdr.IsSameQuestion(pr.prompt, next) {
+				pr.kb = 0 // another question: the keyboard starts at its cursor
+			}
 			pr.prompt = next
 		}
 	})
@@ -364,7 +430,7 @@ func (a *App) hdcPromptConfirm(ctx context.Context, ps *hdcPaneSt, gen int, seen
 		}
 		pr.screen = text
 		if !same {
-			pr.prompt, pr.chosen = now, ""
+			pr.prompt, pr.chosen, pr.kb = now, "", 0
 			a.showToast(i18n.T("herdr.prompt.changed", "The question changed on the computer. Nothing was sent."))
 		} else if !herdr.SamePrompt(pr.prompt, now) {
 			pr.prompt = now
@@ -536,8 +602,18 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 	if p.Dark {
 		bg = p.Foreground.Alpha(.04)
 	}
-	ui.Column(c.Key("hdc-prompt")).FillWidth().Gap(6.5).Radius(14).Background(bg).
-		Shadow(0, 0, 0, .5, p.Border).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .04)).Padding(9.75, 4.875, 4.875, 4.875).Children(func() {
+	banner := ui.Column(c.Key("hdc-prompt")).FillWidth().Gap(6.5).Radius(14).Background(bg).
+		Shadow(0, 0, 0, .5, p.Border).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .04)).Padding(9.75, 4.875, 4.875, 4.875)
+	// ↑/↓ walk the choices from a focused one too (Tab); from an empty
+	// composer they come through ux1HerdrPromptKey.
+	if prompt != nil && pr.editing == "" && !pr.ghost {
+		for _, k := range []ui.Key{ui.KeyUp, ui.KeyDown} {
+			if banner.Shortcut(0, k) {
+				a.hdcPromptKey(ps, k)
+			}
+		}
+	}
+	banner.Children(func() {
 		ui.Row(c.Key("head")).FillWidth().AlignItems(ui.Center).Gap(6.5).Padding(0, 4.875, 0, 9.75).Children(func() {
 			q := i18n.T("herdr.prompt.waiting", "Waiting for you")
 			if prompt != nil && prompt.Question != nil {
@@ -573,10 +649,18 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 					ready = true
 				}
 			}
+			// A long list (/model's) scrolls in at most half the pane
+			// instead of running off it (Discord: 菜汤Andy).
+			maxH := float32(360)
+			if ps.chatH > 0 {
+				maxH = max(156, ps.chatH*.5)
+			}
 			ui.Column(c.Key("opts")).FillWidth().Children(func() {
-				for i := range prompt.Options {
-					a.hdcPromptOption(c.Key("o-"+prompt.Options[i].Number), p, ps, prompt, i, onChat)
-				}
+				ui.Scroll(c.Key("opts-scroll")).FillWidth().MaxHeight(maxH).Children(func() {
+					for i := range prompt.Options {
+						a.hdcPromptOption(c.Key("o-"+prompt.Options[i].Number), p, ps, prompt, i, onChat)
+					}
+				})
 				if prompt.Submit != nil && prompt.Cursor >= 0 {
 					b := hdcPrimaryBtn(c.Key("submit"), p, prompt.Submit.Label, pr.submitting, !ready || pr.submitting)
 					b.Margin(4.875, 4.875, 1.625, 4.875)
@@ -605,8 +689,13 @@ func (a *App) hdcPromptOption(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, pr
 	editing := pr.editing == o.Number
 	row := ui.ButtonBase(c).FillWidth().MinHeight(34).AlignItems(ui.Center).Gap(9.75).Radius(6.5).Padding(4.875, 9.75).Label(o.Label)
 	fg, bg := p.Foreground.Alpha(.8), ui.Transparent
+	at := hdcPromptKbRow(pr) == index
+	if at && pr.kbScroll {
+		row.ScrollIntoView()
+		pr.kbScroll = false
+	}
 	switch {
-	case o.Selected:
+	case at:
 		fg, bg = p.Foreground, p.Foreground.Alpha(.045)
 	case row.Hovered() || row.Focused():
 		bg = p.Foreground.Alpha(.03)
