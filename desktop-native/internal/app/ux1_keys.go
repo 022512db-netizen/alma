@@ -42,23 +42,7 @@ func (a *App) ux1QuestionKey(threadID string, key ui.Key, mods ui.Modifiers, tex
 			a.update(func() {})
 			return true
 		case key == ui.KeyEnter:
-			if !msgQAnswered(d, d.idx) {
-				return false
-			}
-			if d.idx < len(q.Questions)-1 {
-				d.idx++
-			} else {
-				for j := range q.Questions {
-					if !msgQAnswered(d, j) {
-						d.idx = j
-						a.update(func() {})
-						return true
-					}
-				}
-				a.msgRespondQuestion(q, "accept", d)
-			}
-			a.update(func() {})
-			return true
+			return a.msgQAdvance(q, d)
 		}
 		return false
 	}

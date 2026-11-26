@@ -26,6 +26,7 @@ type msgQDraft struct {
 	sel    [][]string
 	custom []string
 	thread string // the thread whose composer gets the answers back (ux_qreturn.go)
+	focus  bool   // Enter moved on from an own answer: the next field takes the keys
 }
 
 // msgQResolved is what the user submitted for a question, kept so the
@@ -515,6 +516,56 @@ func msgQAnswered(d *msgQDraft, i int) bool {
 	return len(d.sel[i]) > 0 || strings.TrimSpace(d.custom[i]) != ""
 }
 
+// msgQAdvance is Enter on an answered question: on to the next one, or,
+// on the last, back to one left unanswered, else the answers go. It
+// reports whether Enter did anything.
+func (a *App) msgQAdvance(q *api.QuestionRequest, d *msgQDraft) bool {
+	if a.msgPending().responding[q.RequestID] || !msgQAnswered(d, d.idx) {
+		return false
+	}
+	defer a.update(func() {})
+	if d.idx < len(q.Questions)-1 {
+		d.idx++
+		return true
+	}
+	for j := range q.Questions {
+		if !msgQAnswered(d, j) {
+			d.idx = j
+			return true
+		}
+	}
+	a.msgRespondQuestion(q, "accept", d)
+	return true
+}
+
+// msgQCustomEnter is Enter in a question's own-answer field (Discord:
+// chasezhang.): text is the field's, as typed so far. Shift+Enter breaks
+// the line instead.
+func (a *App) msgQCustomEnter(rid string, i int, text string) bool {
+	s := a.msgPending()
+	d := s.drafts[rid]
+	if d == nil || i >= len(d.custom) || d.idx != i {
+		return false
+	}
+	for k := range s.questions {
+		q := &s.questions[k]
+		if q.RequestID != rid || len(q.Questions) != len(d.custom) {
+			continue
+		}
+		if d.custom[i] != text {
+			d.custom[i], d.sel[i] = text, nil
+		}
+		if !msgQAnswered(d, i) {
+			return true // nothing written: Enter adds no empty line either
+		}
+		if a.msgQAdvance(q, d) && d.idx != i {
+			d.focus = true
+		}
+		return true
+	}
+	return false
+}
+
 func msgQTitle(q api.Question) string {
 	if t := strings.TrimSpace(q.Question); t != "" {
 		return t
@@ -639,11 +690,29 @@ func (a *App) msgQuestionCard(c *ui.Context, p *theme.Palette, q *api.QuestionRe
 			}
 			if cur.CustomAllowed() {
 				before := d.custom[d.idx]
-				in := ui.TextInputBase(c.Key("custom"), &d.custom[d.idx]).Placeholder(i18n.T("askUserQuestion.customPlaceholder", "Enter a custom answer...")).
-					PlaceholderColor(p.MutedForeground.Alpha(.6)).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
-					Margin(1.625, 0, 0, 0).Height(32.5).Radius(radiusXl).Border(1, p.Border.Alpha(.6)).Background(p.Background.Alpha(.4)).Padding(0, 9.75)
+				// Enter answers and moves on (submits on the last question);
+				// Shift+Enter breaks the line. A secret stays on one line.
+				var in ui.Element
+				i := d.idx
 				if cur.IsSecret {
-					in.Password()
+					in = ui.TextInputBase(c.Key("custom"), &d.custom[i]).Password().Height(32.5).Padding(0, 9.75)
+				} else {
+					in = ui.TextAreaBase(c.Key("custom"), &d.custom[i]).Lines(1, 6).MinHeight(32.5).Padding(7.125, 9.75).
+						OnTextKey(func(k ui.TextKey) bool {
+							// Enter while an input method composes commits the word.
+							return k.Key == ui.KeyEnter && k.Mods == 0 && !k.Composing() && a.msgQCustomEnter(rid, i, k.Text())
+						})
+				}
+				ph := i18n.T("askUserQuestion.customPlaceholder", "Enter a custom answer...")
+				in.Placeholder(ph).Label(ph).
+					PlaceholderColor(p.MutedForeground.Alpha(.6)).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
+					Margin(1.625, 0, 0, 0).Radius(radiusXl).Border(1, p.Border.Alpha(.6)).Background(p.Background.Alpha(.4))
+				if d.focus {
+					in.AutoFocus()
+					d.focus = false
+				}
+				if cur.IsSecret && in.Submitted() && !busy {
+					a.msgQCustomEnter(rid, i, d.custom[i])
 				}
 				if busy {
 					in.Disabled(true)

@@ -33,13 +33,15 @@ struct PendingQuestionCard: View {
     @AppEnvironment private var app
     @State private var answers: [QuestionAnswer] = []
     @State private var sending = false
+    @FocusState private var focused: Int?
 
     private var complete: Bool { !answers.isEmpty && answers.allSatisfy(\.isAnswered) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(request.questions) { q in
-                QuestionBlock(question: q, answer: binding(q.id), counter: request.questions.count > 1 ? "\(q.id + 1)/\(request.questions.count)" : nil)
+                QuestionBlock(question: q, answer: binding(q.id), counter: request.questions.count > 1 ? "\(q.id + 1)/\(request.questions.count)" : nil,
+                              focus: $focused) { returned(from: q.id) }
                 if q.id != request.questions.last?.id { Divider().padding(.horizontal, 14) }
             }
             HStack {
@@ -76,6 +78,30 @@ struct PendingQuestionCard: View {
                 set: { if answers.indices.contains(i) { answers[i] = $0 } })
     }
 
+    /// Return on a hardware keyboard in an own answer: on to the next
+    /// question, or the answers go from the last (Discord: chasezhang.).
+    private func returned(from i: Int) {
+        switch QuestionReturn.after(i, questions: request.questions, answers: answers) {
+        case .stay:
+            TextComposition.keepEditing()
+        case .focus(let next):
+            focused = next
+            // The field Return was pressed in lets go a beat later on iPadOS
+            // (TextComposition.keepEditing); the next one takes the cursor back.
+            Task { @MainActor in
+                for ms in [100, 200, 300] {
+                    try? await Task.sleep(for: .milliseconds(ms))
+                    if focused == nil { focused = next }
+                }
+            }
+        case .endEditing:
+            focused = nil
+        case .submit:
+            focused = nil
+            submit(answers)
+        }
+    }
+
     private func submit(_ a: [QuestionAnswer]?) {
         guard !sending else { return }
         sending = true
@@ -91,7 +117,9 @@ private struct QuestionBlock: View {
     let question: UserQuestion
     @Binding var answer: QuestionAnswer
     let counter: String?
-    @FocusState private var customFocused: Bool
+    var focus: FocusState<Int?>.Binding
+    let onReturn: () -> Void
+    private var customFocused: Bool { focus.wrappedValue == question.id }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -121,7 +149,26 @@ private struct QuestionBlock: View {
                             }
                         }
                         .font(.subheadline)
-                        .focused($customFocused)
+                        .focused(focus, equals: question.id)
+                        // Return on a hardware keyboard answers and moves on;
+                        // Shift-Return breaks the line. Left to SwiftUI, a
+                        // vertical field just let go of the cursor. Return
+                        // while an input method composes commits the word.
+                        .onKeyPress(.return, phases: .down) { press in
+                            guard press.modifiers.isDisjoint(with: [.option, .control, .command]) else { return .ignored }
+                            if TextComposition.isComposing {
+                                TextComposition.commitComposition()
+                                return .handled
+                            }
+                            if press.modifiers.contains(.shift) {
+                                guard !question.isSecret else { return .handled }
+                                TextComposition.keepEditing()
+                                TextComposition.insertNewline()
+                                return .handled
+                            }
+                            onReturn()
+                            return .handled
+                        }
                         .onChange(of: answer.custom) { _, v in if !v.isEmpty, !question.multiSelect { answer.selected = [] } }
                     }
                     .padding(.horizontal, 10)
@@ -141,7 +188,10 @@ private struct QuestionBlock: View {
             if let i = answer.selected.firstIndex(of: label) { answer.selected.remove(at: i) } else { answer.selected.append(label) }
         } else {
             answer.selected = answer.selected == [label] ? [] : [label]
-            if !answer.selected.isEmpty { answer.custom = ""; customFocused = false }
+            if !answer.selected.isEmpty {
+                answer.custom = ""
+                if customFocused { focus.wrappedValue = nil }
+            }
         }
     }
 }
@@ -274,4 +324,20 @@ struct AnsweredQuestionCard: View {
 extension Part {
     static let questionToolNames: Set<String> = ["AskUserQuestion", "ask_user_question"]
     var isQuestion: Bool { isTool && Self.questionToolNames.contains(toolName ?? "") }
+}
+
+/// Where Return in question i's own answer goes: nowhere while it is
+/// unanswered, then to the next question (its field, when it has one),
+/// then back to one left unanswered, and from the last, all answered, the
+/// answers go.
+enum QuestionReturn: Equatable {
+    case stay, focus(Int), endEditing, submit
+
+    static func after(_ i: Int, questions: [UserQuestion], answers: [QuestionAnswer]) -> QuestionReturn {
+        func answered(_ j: Int) -> Bool { answers.indices.contains(j) && answers[j].isAnswered }
+        guard answered(i) else { return .stay }
+        let target = questions.first { $0.id > i } ?? questions.first { !answered($0.id) }
+        guard let q = target else { return .submit }
+        return q.allowCustomAnswer ? .focus(q.id) : .endEditing
+    }
 }
