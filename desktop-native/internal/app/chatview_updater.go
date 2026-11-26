@@ -37,6 +37,14 @@ type cvAppState struct {
 	updChecking bool
 	updStarted  bool
 	updTimer    *time.Timer
+	// upd_schedule.go: when the checks started, the last background
+	// check, the schedule last seen, and the automatic restart's state.
+	updSince   time.Time
+	updLastTry time.Time
+	updSched   string
+	updArmed   bool
+	updAsking  bool
+	updWaitWhy string
 
 	onb       cvOnboarding
 	xmas      cvChristmas
@@ -176,8 +184,8 @@ func (a *App) cvUpdateBadgeButton(c *ui.Context, p *theme.Palette) {
 
 // cvUpdaterAuto is whether this App runs the main process's automatic
 // checks (auto-updater.ts: 15s after start, off the launch's busy first
-// seconds, then every 30 minutes). Tests
-// pin the update state instead.
+// seconds, then every 30 minutes; Settings → About can make it daily or
+// manual, upd_schedule.go). Tests pin the update state instead.
 var cvUpdaterAuto = func() bool { return !testing.Testing() }
 
 const (
@@ -185,31 +193,37 @@ const (
 	cvUpdInterval   = 30 * time.Minute
 )
 
-// cvUpdaterStart starts the automatic checks once.
+// cvUpdaterStart starts the automatic checks once: the schedule is looked
+// at every updTickEvery (upd_schedule.go updTick).
 func (a *App) cvUpdaterStart() {
 	st := a.cvApp()
 	if st.updStarted || !cvUpdaterAuto() || !aboutUpdatesEnabled() {
 		return
 	}
 	st.updStarted = true
-	a.c3UpdPrewarmStart() // c3_updater.go: the 60s cache pre-warm
+	st.updSince = time.Now()
+	if a.updPrefs().schedule != updSchedManual {
+		a.c3UpdPrewarmStart() // c3_updater.go: the 60s cache pre-warm
+	}
 	var tick func()
 	tick = func() {
 		a.update(func() {
-			a.cvUpdaterCheck()
-			st.updTimer = time.AfterFunc(cvUpdInterval, tick)
+			a.updTick(time.Now())
+			st.updTimer = time.AfterFunc(updTickEvery, tick)
 		})
 	}
-	st.updTimer = time.AfterFunc(cvUpdFirstCheck, tick)
+	st.updTimer = time.AfterFunc(updTickEvery, tick)
 }
 
 // cvUpdaterCheck is the background checkForUpdates: it leaves a download
 // or a staged update alone, and with general.autoDownloadUpdates
-// downloads what it finds.
-func (a *App) cvUpdaterCheck() {
+// downloads what it finds. done (on the UI goroutine) says whether the
+// check got an answer, or had nothing to ask.
+func (a *App) cvUpdaterCheck(done func(answered bool)) {
 	st := a.cvApp()
 	u := &aboutUpd
 	if st.updChecking || u.downloading || u.status == "downloading" || u.status == "update-downloaded" || u.status == "checking" {
+		done(true)
 		return
 	}
 	st.updChecking = true
@@ -227,6 +241,7 @@ func (a *App) cvUpdaterCheck() {
 		up, err := pkgCheck(ctx)
 		a.update(func() {
 			st.updChecking = false
+			done(err == nil)
 			if u.downloading || u.status == "downloading" || u.status == "update-downloaded" {
 				return
 			}

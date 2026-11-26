@@ -160,18 +160,6 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 						}
 						aboutValue(c, p, last)
 					})
-					if supported {
-						ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(13).Padding(13, 0, 0, 0).
-							BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
-							ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-								sLabel(c, p, T("settings.about.autoDownload", "Download updates automatically"))
-								sDesc(c, p, T("settings.about.autoDownloadDesc", ""), 0).Margin(3.25, 0, 0, 0)
-							})
-							if sSwitch(c.Key("auto-download"), p, T("settings.about.autoDownload", "Download updates automatically"), a.sw.on("general.autoDownloadUpdates")) {
-								a.sw.set("general.autoDownloadUpdates", !a.sw.on("general.autoDownloadUpdates"))
-							}
-						})
-					}
 				})
 			})
 			// CardFooter justify-between.
@@ -184,6 +172,11 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 				ui.Row(c).Gap(6.5).Children(func() { a.aboutButtons(c, p, st, u, supported) })
 			})
 		})
+
+		// When updates come and what happens then (upd_schedule.go).
+		if supported {
+			a.aboutUpdatePrefs(c, p)
+		}
 
 		// Send Feedback.
 		aboutCard(c.Key("feedback"), p, func() {

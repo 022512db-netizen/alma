@@ -49,7 +49,9 @@ func (a *App) a2OnSettings(tree map[string]any) {
 func (a *App) a2Downloaded(ok bool) bool {
 	bg := a2BgDownload
 	a2BgDownload = false
-	if ok && bg {
+	// With the automatic restart on (upd_schedule.go) the restart comes
+	// by itself: no notice asking for one.
+	if ok && bg && !a.updOnBgDownloaded() {
 		a.a2AnnounceReady(aboutUpd.version)
 	}
 	return a.sw.tab == "about" && (a.sw.win != nil || a.win == nil)

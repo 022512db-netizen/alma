@@ -1039,6 +1039,13 @@
             "lastChecked": "Last checked",
             "autoDownload": "Download updates automatically",
             "autoDownloadDesc": "Download new versions in the background, then prompt to restart when ready.",
+            "autoRestart": "Restart automatically after updating",
+            "schedule": {
+                "title": "Check for updates",
+                "auto": "Every 30 minutes",
+                "daily": "Daily",
+                "manual": "Manually"
+            },
             "never": "Never",
             "unsupportedHint": "Auto-update is only available on packaged macOS & Windows builds.",
             "status": {

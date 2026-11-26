@@ -357,8 +357,11 @@ var settingsDefaults = map[string]any{
 	"general.appIcon":      "default",
 	"general.windowsShell": "auto",
 
-	"general.herdrNotifications":  true, // d1_herdr_notify.go: default on
-	"general.autoDownloadUpdates": true, // ux_autoupd.go: default on
+	"general.herdrNotifications":  true,   // d1_herdr_notify.go: default on
+	"general.autoDownloadUpdates": true,   // ux_autoupd.go: default on
+	"general.updateSchedule":      "auto", // upd_schedule.go: every 30 minutes, as before
+	"general.updateTime":          "04:00",
+	"general.autoRestartUpdates":  false,
 	"general.notificationSound":   true, // d1_herdr_notify.go: default on
 
 	"general.keepAwakeWhileAgentsWork": true, // ux22_awake.go: default on

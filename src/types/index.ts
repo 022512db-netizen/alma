@@ -37,6 +37,15 @@ export interface AppSettings {
         // Download a newly found version in the background, then prompt to
         // restart. Default: false (the user starts downloads).
         autoDownloadUpdates?: boolean;
+        // Native desktop (desktop-native upd_schedule.go): when the background
+        // update checks run. Unset = 'auto' (every 30 minutes); 'daily' checks
+        // once a day at updateTime ('HH:MM' local, default '04:00'); 'manual'
+        // only when asked.
+        updateSchedule?: 'auto' | 'daily' | 'manual';
+        updateTime?: string;
+        // Restart into a downloaded update at the scheduled check, once no
+        // reply, scheduled task or herdr agent is running. Default: false.
+        autoRestartUpdates?: boolean;
         // Desktop notifications when a herdr agent asks or finishes a turn.
         // Default: true. Read by the main process (electron/herdr/desktop-alerts.ts).
         herdrNotifications?: boolean;

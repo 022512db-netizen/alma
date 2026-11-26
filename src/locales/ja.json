@@ -1008,6 +1008,13 @@
             "lastChecked": "最終確認",
             "autoDownload": "アップデートを自動でダウンロード",
             "autoDownloadDesc": "新しいバージョンをバックグラウンドでダウンロードし、完了したら再起動を案内します。",
+            "autoRestart": "アップデート後に自動で再起動",
+            "schedule": {
+                "title": "アップデートの確認",
+                "auto": "30 分ごと",
+                "daily": "毎日",
+                "manual": "手動"
+            },
             "never": "未確認",
             "unsupportedHint": "自動更新はパッケージされた macOS / Windows 版でのみ利用できます。",
             "status": {
