@@ -12,8 +12,8 @@ import { useI18n, useSettings, useThreads } from '@/hooks';
 import { useIsWin98Theme } from '@/hooks/useIsWin98Theme';
 import { ModelWithProvider } from '@/services';
 import { keybindingManager } from '@/lib/keybindings';
-import { getPlatformDefaultKeybindings } from '@/lib/settings';
-import { useCallback, useEffect, useState, useRef } from 'react';
+import { getPlatformDefaultKeybindings, keybindingsForKeyboard } from '@/lib/settings';
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { CommandPalette } from '@/components/CommandPalette';
 import { useReveal } from '@/contexts/useRevealContext';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
@@ -268,10 +268,14 @@ export const Layout = React.memo(function Layout({ children, chatThreadInfo, sho
         };
     }, [currentThreadId, navigate]);
 
+    // The bindings as this keyboard presses them: a remote computer's window
+    // reads its host's settings, whose Ctrl+ defaults a Mac presses with ⌘.
+    const keybindings = useMemo(() => (settings?.keybindings ? keybindingsForKeyboard(settings.keybindings, platform) : undefined), [settings?.keybindings, platform]);
+
     // Initialize and update keybindings when settings change
     useEffect(() => {
-        if (settings?.keybindings) {
-            keybindingManager.updateFromSettings(settings.keybindings, { whisperEnabled: settings.whisper?.enabled });
+        if (settings?.keybindings && keybindings) {
+            keybindingManager.updateFromSettings(keybindings, { whisperEnabled: settings.whisper?.enabled });
 
             // Initialize or update quick chat shortcut
             if (window.quickChatWindow) {
@@ -281,7 +285,7 @@ export const Layout = React.memo(function Layout({ children, chatThreadInfo, sho
                 });
             }
         }
-    }, [settings?.keybindings, settings?.whisper?.enabled]);
+    }, [settings?.keybindings, keybindings, settings?.whisper?.enabled]);
 
     return (
         <div className={cn('app-window-shell h-screen bg-transparent flex relative overflow-hidden', isMac && 'rounded-[var(--window-radius)]')}>
@@ -485,7 +489,7 @@ export const Layout = React.memo(function Layout({ children, chatThreadInfo, sho
                             <div className="flex items-center gap-2">
                                 <span>{t('chat.newChat')}</span>
                                 <span className="text-muted-foreground bg-muted/50 px-1.5 py-0.5 rounded text-ui-2xs font-mono">
-                                    {settings?.keybindings?.newChatThread}
+                                    {keybindings?.newChatThread}
                                 </span>
                             </div>
                         </TooltipContent>
@@ -498,7 +502,7 @@ export const Layout = React.memo(function Layout({ children, chatThreadInfo, sho
                     sidebar action; the phone nav bar has its own back. */}
                 {!isIOS && (
                     <div className="pointer-events-auto ml-4" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                        <HistoryNavButtons threads={threads} shortcuts={{ back: settings?.keybindings?.goBack, forward: settings?.keybindings?.goForward }} />
+                        <HistoryNavButtons threads={threads} shortcuts={{ back: keybindings?.goBack, forward: keybindings?.goForward }} />
                     </div>
                 )}
             </div>

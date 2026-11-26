@@ -12,6 +12,7 @@ import {
 } from '@/hooks/useCommandPaletteItems';
 import { useResetLayout } from '@/hooks/useResetLayout';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
+import { isMacKeyboard } from '@/lib/settings';
 import { getChatSplitTreeStore, insertPane } from '@/lib/chatSplitTrees';
 import { Button } from '@/components/ui/button';
 import { Loader2, MessageSquare, ToggleLeft, ToggleRight, ChevronRight, Settings, Columns2, History, X, FileText } from 'lucide-react';
@@ -26,7 +27,9 @@ interface CommandPaletteProps {
 export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     const navigate = useNavigate();
     const location = useLocation();
-    const { isMac } = usePlatformContext();
+    const { platform } = usePlatformContext();
+    // ⌘ on a Mac keyboard, also in a remote computer's window ('connected').
+    const isMac = isMacKeyboard(platform);
     // The chat the window is showing; a thread result can open beside it.
     const routeThreadId = matchPath('/chat/:threadId', location.pathname)?.params.threadId ?? null;
     const canOpenBeside = routeThreadId !== null;
