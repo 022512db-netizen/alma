@@ -157,6 +157,9 @@ private struct DevComputerSurface: View {
             Text(verbatim: "clicks \(live?.debugClicks ?? 0)").opacity(0.01)
                 .accessibilityIdentifier("screen.debugClicks")
                 .allowsHitTesting(false)
+            Text(verbatim: "scrolls \(live?.debugScrolls ?? 0)").opacity(0.01)
+                .accessibilityIdentifier("screen.debugScrolls")
+                .allowsHitTesting(false)
         }
         // ALMA_DEV_SCREEN_PAGED=1: presented as the chats list presents it.
         .pageSheet(item: $paged) { (m: ScreenLiveModel) in

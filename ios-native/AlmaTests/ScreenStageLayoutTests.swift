@@ -118,4 +118,48 @@ final class ScreenStageStillPictureTests: XCTestCase {
         let attachments = CMSampleBufferGetSampleAttachmentsArray(sample!, createIfNecessary: false) as? [[CFString: Any]]
         XCTAssertEqual(attachments?.first?[kCMSampleAttachmentKey_DisplayImmediately] as? Bool, true)
     }
+
+    /// One tall window (System Settings, 716×800) on an iPhone held
+    /// sideways (874×402): its picture is an island in the middle with
+    /// black either side. The touch view spans the whole room with the box
+    /// at its origin, so a pinch beside the picture zooms, a tap there
+    /// clicks nothing, and the scroll strip sits at the room's right edge,
+    /// not mid-screen at the island's (Discord: Been).
+    @MainActor func testTallWindowSidewaysIsAnIslandTheRoomStillTakes() {
+        let room = CGSize(width: 874, height: 402)
+        let l = ScreenStage.layout(716.0 / 800.0, room: room, steady: room, scale: 1)
+        XCTAssertEqual(l.viewport.height, 402, accuracy: 0.01)
+        XCTAssertEqual(l.viewport.width, 402 * 716 / 800, accuracy: 0.01)
+        let o = ScreenStage.boxOrigin(l.viewport, room: room, top: l.top)
+        XCTAssertEqual(o.x, (874 - l.viewport.width) / 2, accuracy: 0.01)
+        XCTAssertEqual(o.y, 0, accuracy: 0.01)
+        XCTAssertGreaterThan(o.x, 200, "most of the screen is black beside the picture")
+
+        let strip = ScreenStage.stripX(room: room.width, side: 0)
+        XCTAssertEqual(strip + ScreenScrollStrip.width, 874, accuracy: 0.01)
+        XCTAssertGreaterThan(strip, o.x + l.viewport.width, "the strip is at the screen's edge, beyond the picture's")
+        // Clear of a side bar (the camera, sideways).
+        XCTAssertEqual(ScreenStage.stripX(room: room.width, side: 59) + ScreenScrollStrip.width, 874 - 59, accuracy: 0.01)
+
+        let c = PageTouchSurface.Coordinator()
+        c.viewport = l.viewport
+        c.origin = o
+        let left = c.inBoxSpace(CGPoint(x: o.x / 2, y: 200))
+        XCTAssertLessThan(left.x, 0)
+        XCTAssertFalse(c.inBox(left), "the black left of the picture is not the picture")
+        XCTAssertFalse(c.inBox(c.inBoxSpace(CGPoint(x: 860, y: 200))), "nor the black right of it")
+        let middle = c.inBoxSpace(CGPoint(x: 437, y: 201))
+        XCTAssertTrue(c.inBox(middle))
+        XCTAssertEqual(middle.x, l.viewport.width / 2, accuracy: 0.01)
+        XCTAssertEqual(middle.y, 201, accuracy: 0.01)
+    }
+
+    /// A desktop filling the room upright: the box is the room, as before.
+    @MainActor func testDesktopUprightBoxIsTheRoom() {
+        let room = CGSize(width: 402, height: 600)
+        let l = ScreenStage.layout(1512.0 / 982.0, room: room, steady: room, scale: 1)
+        let o = ScreenStage.boxOrigin(l.viewport, room: room, top: l.top)
+        XCTAssertEqual(o.x, 0, accuracy: 0.01)
+        XCTAssertEqual(ScreenStage.stripX(room: room.width, side: 0), l.viewport.width - ScreenScrollStrip.width, accuracy: 0.01)
+    }
 }

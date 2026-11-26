@@ -819,6 +819,8 @@ final class ScreenLiveModel: Identifiable {
 
     /// Clicks sent, for a UI test to read (the Computer page's stand-in).
     private(set) var debugClicks = 0
+    /// Scroll steps sent (`scroll` and `scroll_to`), the same way.
+    private(set) var debugScrolls = 0
 
     /// ALMA_DEV_SCREEN_TAP_RED=1: a tap turns the stand-in Mac's picture
     /// red, sent as a few frames and then nothing, as a still Mac does
@@ -861,8 +863,11 @@ final class ScreenLiveModel: Identifiable {
         ctx.draw(cg, in: CGRect(x: 0, y: size.height - h, width: w, height: h))
         return pb
     }
+
+    private func debugScrolled() { debugScrolls += 1 }
     #else
     private func debugTapped() {}
+    private func debugScrolled() {}
     #endif
 
     #if DEBUG
@@ -889,7 +894,9 @@ final class ScreenLiveModel: Identifiable {
         if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_SCROLL_INFO"] == "1" {
             handle(["type": "scroll_info", "value": .number(0.3), "visible": .number(0.4)])
         }
-        guard targeting, let first = Self.debugWindows().first else {
+        // "settings": a tall window, as System Settings is (Discord: Been).
+        let settings = DevFlags.screenWindows == "settings"
+        guard targeting, let first = Self.debugWindows().first(where: { !settings || $0.app == "System Settings" }) else {
             if let frame { debugFeedVideo(frame) }
             return
         }
@@ -966,6 +973,7 @@ final class ScreenLiveModel: Identifiable {
             ("Notes", "Release checklist", 900, 640, 0xf5c242, "note.text"),
             ("Messages", "Mia", 820, 620, 0x34c759, "message.fill"),
             ("Finder", "Downloads", 980, 600, 0x4aa3f0, "folder.fill"),
+            ("System Settings", "Wi-Fi", 716, 800, 0x8e8e93, "gearshape.fill"),
         ]
         return apps.enumerated().map { i, a in
             ScreenWindowChoice(id: 4100 + i, app: a.0, title: a.1, width: a.2, height: a.3, focused: i == 0,
@@ -1668,6 +1676,7 @@ final class ScreenLiveModel: Identifiable {
             scrollTarget = nil
             lastScrollSent = CACurrentMediaTime()
             send(["type": "scroll_to", "x": x, "y": y, "value": .number((target * 100_000).rounded() / 100_000)])
+            debugScrolled()
         }
         let dx = scrollRemainder.dx.rounded(.towardZero)
         let dy = scrollRemainder.dy.rounded(.towardZero)
@@ -1676,6 +1685,7 @@ final class ScreenLiveModel: Identifiable {
         scrollRemainder.dy -= dy
         lastScrollSent = CACurrentMediaTime()
         send(["type": "scroll", "x": x, "y": y, "dx": .number(dx), "dy": .number(dy)])
+        debugScrolled()
     }
 
     /// ⌘ ⌃ ⌥ ⇧ held from the keyboard bar, applied to the next key or

@@ -310,6 +310,10 @@ struct PageTouchSurface: UIViewRepresentable {
     /// past the 1× box (the Mac screen fills the room as it is zoomed);
     /// nil keeps it the size of the page at 1×.
     var viewport: CGSize? = nil
+    /// Where the box sits in the view, when the view reaches past it: the
+    /// black beside a picture narrower than the room (one window, sideways)
+    /// takes a pinch and a trackpad's fingers as the picture does.
+    var origin: CGPoint = .zero
     /// How much of the box's bottom is out of sight (under the keyboard):
     /// the view may slide that much further up, to bring it into sight.
     var covered: CGFloat = 0
@@ -381,6 +385,7 @@ struct PageTouchSurface: UIViewRepresentable {
         let c = context.coordinator
         c.size = size
         c.viewport = viewport ?? size
+        c.origin = origin
         c.covered = covered
         c.pageSize = pageSize
         c.zoom = _zoom
@@ -395,6 +400,7 @@ struct PageTouchSurface: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var size: CGSize = .zero
         var viewport: CGSize = .zero
+        var origin: CGPoint = .zero
         var covered: CGFloat = 0
         var pageSize: CGSize = .zero
         var zoom: Binding<PageZoom> = .constant(PageZoom())
@@ -466,6 +472,17 @@ struct PageTouchSurface: UIViewRepresentable {
             return pageSize.width / size.width
         }
 
+        /// Where a gesture is, in the box's points (outside it beside a
+        /// narrow picture).
+        private func spot(_ g: UIGestureRecognizer) -> CGPoint { inBoxSpace(g.location(in: g.view)) }
+        func inBoxSpace(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - origin.x, y: p.y - origin.y) }
+
+        /// Touch mode acts where the finger lands: beside the picture there
+        /// is nothing to tap, hold or drag, only to pinch.
+        func inBox(_ p: CGPoint) -> Bool {
+            p.x >= 0 && p.y >= 0 && p.x <= viewport.width && p.y <= viewport.height
+        }
+
         /// The page pixel under a box point, through the zoom.
         private func pagePoint(_ p: CGPoint) -> CGPoint {
             let z = zoom.wrappedValue
@@ -527,14 +544,14 @@ struct PageTouchSurface: UIViewRepresentable {
         // MARK: Mouse
 
         @objc func mouseButton(_ g: MouseButtonRecognizer) {
-            let p = pagePoint(g.location(in: g.view))
+            let p = pagePoint(spot(g))
             switch g.state {
             case .began:
                 mouseAt = p
                 if g.secondary { onEvent(.secondaryTap(p)) } else { onEvent(.press(p)) }
             case .changed:
                 guard !g.secondary else { return }
-                edgeFollow(g.location(in: g.view))
+                edgeFollow(spot(g))
                 onEvent(.move(p))
             case .ended, .cancelled, .failed:
                 if !g.secondary { onEvent(.release(p)) }
@@ -544,7 +561,7 @@ struct PageTouchSurface: UIViewRepresentable {
 
         @objc func hover(_ g: UIHoverGestureRecognizer) {
             guard g.state == .began || g.state == .changed else { return }
-            let p = pagePoint(g.location(in: g.view))
+            let p = pagePoint(spot(g))
             mouseAt = p
             onEvent(.move(p))
         }
@@ -559,7 +576,7 @@ struct PageTouchSurface: UIViewRepresentable {
                 let d = CGSize(width: t.x - lastWheel.x, height: t.y - lastWheel.y)
                 lastWheel = t
                 let s = zoom.wrappedValue.scale
-                let at = mouseAt ?? pagePoint(g.location(in: g.view))
+                let at = mouseAt ?? pagePoint(spot(g))
                 onEvent(.scroll(at: at, by: CGVector(dx: -d.width / s * pageScale, dy: -d.height / s * pageScale)))
             default:
                 lastWheel = .zero
@@ -579,7 +596,7 @@ struct PageTouchSurface: UIViewRepresentable {
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             if glideLink != nil { stopGlide() }
             if !trackpad, tapDrag, touch.phase == .began, !selecting {
-                let at = touch.location(in: g.view)
+                let at = inBoxSpace(touch.location(in: g.view))
                 selectArmed = CACurrentMediaTime() - lastTapAt < Self.dragAgainTime
                     && hypot(at.x - lastTapBox.x, at.y - lastTapBox.y) < Self.dragAgainDistance
             }
@@ -594,7 +611,7 @@ struct PageTouchSurface: UIViewRepresentable {
                 onEvent(.tap(pointer()))
                 return
             }
-            let box = g.location(in: g.view)
+            let box = spot(g)
             let now = CACurrentMediaTime()
             let again = now - lastTapAt < Self.tapAgainTime
                 && hypot(box.x - lastTapBox.x, box.y - lastTapBox.y) < Self.tapAgainDistance
@@ -624,7 +641,7 @@ struct PageTouchSurface: UIViewRepresentable {
                 guard !pinching, !selectArmed, !selecting else { return }
                 holding = true
                 holdScrolled = false
-                holdAt = pagePoint(g.location(in: g.view))
+                holdAt = pagePoint(spot(g))
                 onEvent(.holdArmed)
             case .ended:
                 if holding, !holdScrolled, !pinching { onEvent(.longPress(holdAt)) }
@@ -652,14 +669,14 @@ struct PageTouchSurface: UIViewRepresentable {
                 let d = CGSize(width: t.x - lastPan.x, height: t.y - lastPan.y)
                 lastPan = t
                 if holding { holdScrolled = true }
-                slide(by: d, at: g.location(in: g.view))
+                slide(by: d, at: spot(g))
             default:
                 // Let go mid-flick, the page keeps going and slows, as a
                 // page under a finger does on the phone itself: without it
                 // a long page took drag after drag to get anywhere.
                 if g.state == .ended, momentum, !pinching, !holding {
                     let v = g.velocity(in: g.view)
-                    startTouchGlide(CGVector(dx: v.x, dy: v.y), at: g.location(in: g.view))
+                    startTouchGlide(CGVector(dx: v.x, dy: v.y), at: spot(g))
                 }
                 lastPan = .zero
             }
@@ -682,7 +699,7 @@ struct PageTouchSurface: UIViewRepresentable {
         /// finger, as a mouse selects text or drags a file. Zoomed in, the
         /// view follows the finger near its edges.
         private func touchSelect(_ g: UIPanGestureRecognizer) {
-            let box = g.location(in: g.view)
+            let box = spot(g)
             switch g.state {
             case .began:
                 selecting = true
@@ -719,7 +736,7 @@ struct PageTouchSurface: UIViewRepresentable {
 
         @objc func pinch(_ g: UIPinchGestureRecognizer) {
             if let pointer { return trackpadPinch(g, pointer: pointer) }
-            let mid = g.location(in: g.view)
+            let mid = spot(g)
             switch g.state {
             case .began:
                 pinching = true
@@ -874,7 +891,7 @@ struct PageTouchSurface: UIViewRepresentable {
         /// The pinch zooms about its midpoint as in touch mode, but never
         /// scrolls; afterwards the view moves to keep the pointer in sight.
         private func trackpadPinch(_ g: UIPinchGestureRecognizer, pointer: () -> CGPoint) {
-            let mid = g.location(in: g.view)
+            let mid = spot(g)
             switch g.state {
             case .began:
                 pinching = true
@@ -921,6 +938,7 @@ struct PageTouchSurface: UIViewRepresentable {
         /// On the trackpad a tap that outlasted the hold is the hold's
         /// lift (a click it reports itself), not a second click.
         func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            if !trackpad, fingerRecognizers.contains(where: { $0 === g }), !inBox(spot(g)) { return false }
             guard trackpad, g === tapRecognizer, let hold = holdRecognizer, hold.isEnabled else { return true }
             return hold.state == .possible || hold.state == .failed
         }

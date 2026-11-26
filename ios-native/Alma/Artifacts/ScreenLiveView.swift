@@ -127,7 +127,7 @@ struct ScreenLiveView: View {
             #if DEBUG
             if DevFlags.screenWindows != "" {
                 let mode = DevFlags.screenWindows
-                live.debugSeedWindows(targeting: mode == "window" || mode == "closed")
+                live.debugSeedWindows(targeting: mode == "window" || mode == "closed" || mode == "settings")
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(900))
                     if mode == "closed" {
@@ -1025,23 +1025,12 @@ struct ScreenStage: View {
                         .frame(width: Self.whole(fit.width * zoom.scale, displayScale),
                                height: Self.whole(fit.height * zoom.scale, displayScale))
                         .offset(x: zoom.offset.width, y: zoom.offset.height)
-                    PageTouchSurface(size: fit, pageSize: live.displaySize, zoom: $zoom, viewport: viewport, covered: g.covered, longPress: true,
-                                     pointer: live.mouseMode ? { live.cursor } : nil, tapDrag: true, mouse: true, onEvent: handle)
-                    // The touch view covers the box, not the magnified page:
-                    // its origin is the box's, so finger and picture agree.
-                    .frame(width: viewport.width, height: viewport.height)
                     if live.mouseMode, live.phoneDrawsPointer {
                         ScreenCursor(live: live, fit: fit, zoom: zoom)
                     }
                     if !tapMarks.isEmpty, live.displaySize.width > 0 {
                         ScreenTapMarks(marks: tapMarks, k: fit.width / live.displaySize.width * zoom.scale, offset: zoom.offset)
                             .frame(width: viewport.width, height: viewport.height)
-                    }
-                    if live.mouseMode, live.bound, fit.width > 0 {
-                        // The part of the box above the keyboard, its right edge.
-                        ScreenScrollStrip(live: live, k: live.displaySize.width / fit.width / zoom.scale)
-                            .frame(height: max(viewport.height - g.covered, 0))
-                            .offset(x: viewport.width - ScreenScrollStrip.width)
                     }
                 }
                 // Top-leading, never the default centre: the ZStack is as big
@@ -1061,15 +1050,50 @@ struct ScreenStage: View {
                 .offset(y: -g.lift)
                 .frame(width: room.size.width, height: room.size.height, alignment: .top)
                 .clipped()
-                // A trackpad's moves are its own, not where the finger is:
-                // the black beside or below the picture slides the pointer
-                // too, as the picture does (it was dead there), up to the
-                // screen's edges (`clearOfSides`).
-                .background {
-                    if live.mouseMode {
-                        PageTouchSurface(size: fit, pageSize: live.displaySize, zoom: $zoom, viewport: viewport, covered: 0, longPress: true,
-                                         pointer: { live.cursor }, tapDrag: true, mouse: true, onEvent: handle)
+                // One touch view over the whole room, the box at `origin` in
+                // it, so finger and picture agree. The black beside or below
+                // the picture takes a pinch, and a trackpad's moves (its own,
+                // not where the finger is), as the picture does, up to the
+                // screen's edges (`clearOfSides`). With one window shown
+                // that black is most of the screen sideways: a pinch landing
+                // on it, or on it and the picture, did nothing (Discord: Been).
+                .overlay(alignment: .topLeading) {
+                    let origin = Self.boxOrigin(viewport, room: room.size, top: g.top)
+                    ZStack(alignment: .topLeading) {
+                        #if DEBUG
+                        // The black left of a narrow picture, for a UI test
+                        // to pinch on; touches go through to the surface.
+                        if origin.x > 60 {
+                            Color.black.opacity(0.01)
+                                .frame(width: origin.x, height: viewport.height)
+                                .offset(y: origin.y)
+                                .accessibilityElement()
+                                .accessibilityLabel(Text(verbatim: "margin"))
+                                .accessibilityIdentifier("screen.debugMargin")
+                                .allowsHitTesting(false)
+                        }
+                        // What was sent, readable on the full page too (the
+                        // root's copies are under its cover there).
+                        VStack {
+                            Text(verbatim: "clicks \(live.debugClicks)").accessibilityIdentifier("screen.debugClicks")
+                            Text(verbatim: "scrolls \(live.debugScrolls)").accessibilityIdentifier("screen.debugScrolls")
+                        }
+                        .font(.system(size: 4)).opacity(0.01).allowsHitTesting(false)
+                        #endif
+                        PageTouchSurface(size: fit, pageSize: live.displaySize, zoom: $zoom, viewport: viewport, origin: origin,
+                                         covered: g.covered, longPress: true, pointer: live.mouseMode ? { live.cursor } : nil,
+                                         tapDrag: true, mouse: true, onEvent: handle)
+                        if live.mouseMode, live.bound, fit.width > 0 {
+                            // Along the screen's right edge, where the thumb
+                            // looks for it, beside the box above the
+                            // keyboard: at the edge of a narrow window's
+                            // picture it sat mid-screen, unseen at rest.
+                            ScreenScrollStrip(live: live, k: live.displaySize.width / fit.width / zoom.scale)
+                                .frame(height: max(min(viewport.height - g.covered, room.size.height - origin.y), 0))
+                                .offset(x: Self.stripX(room: room.size.width, side: side), y: max(origin.y, 0))
+                        }
                     }
+                    .frame(width: room.size.width, height: room.size.height, alignment: .topLeading)
                 }
                 .onChange(of: inner, initial: true) { [open, side] _, size in
                     let turned = steady != .zero && size.width != steady.width
@@ -1106,6 +1130,18 @@ struct ScreenStage: View {
                 .background(Color.black)
                 .transaction { $0.animation = nil }
         }
+    }
+
+    /// Where the picture's box sits in a room `room` wide and tall: in the
+    /// middle across, `top` down.
+    nonisolated static func boxOrigin(_ viewport: CGSize, room: CGSize, top: CGFloat) -> CGPoint {
+        CGPoint(x: (room.width - viewport.width) / 2, y: top)
+    }
+
+    /// The scroll strip's left edge: at the room's right edge, clear of a
+    /// side bar.
+    static func stripX(room width: CGFloat, side: CGFloat) -> CGFloat {
+        max(0, width - side - ScreenScrollStrip.width)
     }
 
     /// How far in from each side the picture keeps, clear of a side's
