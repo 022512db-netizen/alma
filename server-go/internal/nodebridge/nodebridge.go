@@ -33,6 +33,11 @@ type Client struct {
 	// RTPush (lifecycle endgame F7, threads.go): sends a threads-rt call on
 	// the threads bridge socket; nil keeps HTTP. Set before serving.
 	RTPush func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)
+	// Handover (G19 + G7 part 6): with a lazy Node that is waking or up,
+	// waits until every WebSocket client Go took while Node was idle gets
+	// Node's broadcasts (the server's awaitHandovers); a pushed threads-rt
+	// call waits for it first (rtPush). Nil: no wait. Set before serving.
+	Handover func(ctx context.Context)
 
 	// GoPluginSet (G1, PLAN.md): Go's own read of the enabled-plugin set
 	// — noProviders when it is known that no enabled plugin may register

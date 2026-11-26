@@ -18983,6 +18983,30 @@ the goldens are byte-identical in go, go-proxy and claim).
     turn-side ones included) pass with 1 wake each, TestPlanLifecycle 0;
     sabotage (no awaitHandovers) turns TestCtRefsSnippets and
     TestThreadBriefsConfig red.
+  - Pushed threads-rt and the handovers (2026-11-26, from G21's
+    TestWsMemoryInjectedMessage flake, 9684c54f3). nodebridge.rtPush
+    waited for the handovers only with Node idle (Addr starts Node, then
+    awaitHandovers). A threads-rt call made while Node was waking went
+    straight onto the threads bridge once it was up, before /ws/memory's
+    (or /ws/skills', /ws/mcp-resources') upstream was in Node's client
+    set, so inject-added's message_added reached none of the clients Go
+    took while idle. G21's logs showed the order: "inject-added pushed",
+    "memory upstream up", Node's "Memory sync client connected"; 2 of 6
+    FRESH runs lost the frame. Fix: nodebridge.Client.Handover (the
+    server's awaitHandovers, set by lazyWire) runs before every push from
+    a Node that is not idle. An idle Node still goes through Addr, which
+    starts it first. A bare wait while idle blocked 30 s with nothing
+    starting Node, and the frame was lost anyway (G21's trap). The pushed
+    call's 10 s bound now starts after the waits. inject-added's own wait
+    (threadshttp.Service.AwaitHandovers) goes. Tests:
+    TestThreadsRTPushHandover (nodebridge) and TestCtRTPushHandover (a
+    FRESH lazy server, run alone). In that test, clients on /ws/threads,
+    /ws/memory, /ws/skills and /ws/mcp-resources connect while Node is
+    idle. A /ws/settings dial then wakes Node, with inject calls sent
+    every 4 ms until "Memory sync client connected". Every row's
+    message_added must reach /ws/memory, and no pushed inject-added may
+    come before that line.
+    Numbers: RESULTS
   - TestCtTaskEventPush's intermittent red (2026-11-25): Go's runner runs a
     Task in the stream's producer (ai.StreamText executes tools at the model
     call's end) while the loop that writes the assistant row reads behind

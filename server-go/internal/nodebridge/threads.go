@@ -25,10 +25,9 @@ import (
 // (the socket is down) falls back to HTTP. Kill switch
 // ALMA_NODE_GEN_RT_PUSH=1 (or ALMA_NODE_GEN_OWNER=1).
 func (c *Client) ThreadsRT(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error) {
-	// The HTTP call's client deadline (New: 10s), on the pushed call too.
-	pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	if o, ok, err := c.rtPush(pctx, body); ok {
+	// The HTTP call's client deadline (New: 10s), on the pushed call too,
+	// from when it is sent (after rtPush's waits for Node).
+	if o, ok, err := c.rtPush(ctx, body, 10*time.Second); ok {
 		return o, err
 	}
 	v, err := c.call(ctx, "/__alma_go/threads-rt", body)
@@ -45,7 +44,7 @@ func (c *Client) ThreadsRT(ctx context.Context, body *jsonx.Object) (*jsonx.Obje
 // ThreadsRTLong is ThreadsRT with no deadline of its own, for an op that
 // runs a model call in Node (go-bridge(goal): "goal-eval", "goal-decide").
 func (c *Client) ThreadsRTLong(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error) {
-	if o, ok, err := c.rtPush(ctx, body); ok {
+	if o, ok, err := c.rtPush(ctx, body, 0); ok {
 		return o, err
 	}
 	v, err := c.callWith(ctx, turnHTTP, "/__alma_go/threads-rt", body)
@@ -85,17 +84,35 @@ func RTPushInGo() bool {
 	return os.Getenv("ALMA_NODE_GEN_RT_PUSH") != "1" && os.Getenv("ALMA_NODE_GEN_OWNER") != "1"
 }
 
-// rtPush is a threads-rt call pushed on the bridge socket; ok false: take HTTP.
-func (c *Client) rtPush(ctx context.Context, body *jsonx.Object) (*jsonx.Object, bool, error) {
+// rtPush is a threads-rt call pushed on the bridge socket; ok false: take
+// HTTP. limit > 0 bounds the pushed call from when it is sent.
+//
+// What Node broadcasts for the call (inject-added's message_added on
+// /ws/memory, …) reaches a WebSocket client Go took while Node was idle
+// only once that channel's upstream is in Node's client set. The HTTP
+// path waits for that in Addr; a pushed call waits here, whether Node is
+// idle (Addr starts it, then waits) or already waking or up (Handover).
+// Only Node idle and no Addr skips the wait: nothing would start Node,
+// and the handovers would time out (30s) with the frame still lost.
+func (c *Client) rtPush(ctx context.Context, body *jsonx.Object, limit time.Duration) (*jsonx.Object, bool, error) {
 	if c.RTPush == nil || !RTPushInGo() {
 		return nil, false, nil
 	}
-	if c.idle() && c.Addr != nil {
-		// G19: the call starts Node either way. Addr waits for it and,
-		// while WebSocket clients Go took alone are connected, for the
-		// threads bridge too: the call then goes on the socket, in order
-		// with Go's other frames, as it would with Node up.
-		_ = c.Addr()
+	if c.idle() {
+		if c.Addr != nil {
+			// G19: the call starts Node either way. Addr waits for it and,
+			// while WebSocket clients Go took alone are connected, for the
+			// threads bridge too: the call then goes on the socket, in order
+			// with Go's other frames, as it would with Node up.
+			_ = c.Addr()
+		}
+	} else if c.Handover != nil {
+		c.Handover(ctx)
+	}
+	if limit > 0 {
+		pctx, cancel := context.WithTimeout(ctx, limit)
+		defer cancel()
+		ctx = pctx
 	}
 	o, err := c.RTPush(ctx, body)
 	if errors.Is(err, ErrNotPushed) {

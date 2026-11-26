@@ -138,6 +138,11 @@ func (s *Server) lazyWire() {
 	}
 	s.Proxy.Demand = s.proxyDemand
 	s.Bridge.Idle = s.nodeIdle
+	// A threads-rt call pushed on the threads bridge while Node is waking
+	// (or up before every channel's upstream joined) waits for the
+	// handovers too, as a call through Addr does: Node's broadcast for it
+	// went out before /ws/memory's upstream was in (TestCtRTPushHandover).
+	s.Bridge.Handover = s.awaitHandovers
 	s.Bridge.IdleSettings = func(previous, current *jsonx.Object) {
 		s.activityFollowWrite(previous, current) // G23
 		if r := nodeServiceReason(current, s.nodeEnvOn("ALMA_NATIVE_BUNDLE"), s.feishuBotGo(), s.discordBotGo()); r != "" {
