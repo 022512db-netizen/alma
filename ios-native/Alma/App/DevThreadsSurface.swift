@@ -30,8 +30,18 @@ struct DevThreadsSurface: View {
             } else {
                 UserDefaults.standard.removeObject(forKey: key)
             }
-            app.devSeedThreads(Self.threads.compactMap(ChatThread.init), workspaces: Self.workspaces.compactMap(Workspace.init),
+            // ALMA_DEV_THREADS_LONG_META=1: a long project name and a long
+            // model name, so the title capsule's meta line runs out of room.
+            let longMeta = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_LONG_META"] == "1"
+            var workspaces = Self.workspaces
+            if longMeta { workspaces[0] = ["id": "w1", "name": "WoW-Macros-Forever", "path": "/Users/me/code/wow", "threadCount": 5] }
+            app.devSeedThreads(Self.threads.compactMap(ChatThread.init), workspaces: workspaces.compactMap(Workspace.init),
                                labels: Self.labels.compactMap(ThreadLabel.init))
+            if longMeta {
+                let m: JSONValue = ["providerId": "openai", "providerName": "OpenAI", "id": "gpt-6.2-astra", "name": "GPT-6.2-Astra · Codex",
+                                    "capabilities": ["reasoning": true]]
+                app.devSeedModels([m].compactMap(ModelInfo.init), selected: "openai:gpt-6.2-astra", effort: "medium")
+            }
             // ALMA_DEV_THREADS_UNSEEN="c4,c6": replies that ended while those were closed.
             let unseen = (ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_UNSEEN"] ?? "").split(separator: ",").enumerated()
             app.devSeedUnseen(Dictionary(uniqueKeysWithValues: unseen.map { (String($1), Date().addingTimeInterval(-Double($0 + 1) * 240)) }))
@@ -59,8 +69,17 @@ struct DevThreadsSurface: View {
                     ]]]
                 if env["ALMA_DEV_THREADS_SUBAGENT"] == "1", let task = ChatMessage(task) { rows.append(task) }
                 app.threadModel(for: id).devSeed(thread: thread, messages: rows, generating: false)
+                // ALMA_DEV_THREADS_UNDER=<id>: that chat opened first, and
+                // this one pushed over it (a thread link followed).
+                let under = env["ALMA_DEV_THREADS_UNDER"].flatMap { u in Self.threads.compactMap(ChatThread.init).first { $0.id == u } }
+                if let under { app.threadModel(for: under.id).devSeed(thread: under, messages: Self.conversation(under.id), generating: false) }
                 Task {
                     try? await Task.sleep(for: .milliseconds(300))
+                    if let under {
+                        app.requestedThreadId = under.id
+                        try? await Task.sleep(for: .milliseconds(1200))
+                        app.requestedPush = true
+                    }
                     app.requestedThreadId = id
                 }
             }

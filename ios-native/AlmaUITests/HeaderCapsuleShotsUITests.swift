@@ -83,6 +83,110 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
         XCTAssertGreaterThan(cap.frame.minX, back.frame.maxX, "title capsule runs under the back button")
     }
 
+    /// A chat with a project and a long title, the back swipe started and
+    /// let go halfway so the page springs back: the bar must come back as
+    /// it was — one capsule, between the back button and the trailing
+    /// glass (Been, iPhone 17 Pro Max: "右滑一半回弹，项目名字出来，产生重叠").
+    /// Runs without DESIGN_SHOTS_DIR; with it, shots before, mid-swipe and
+    /// after.
+    func testChatHeaderAfterCancelledBackSwipe() throws {
+        try cancelledBackSwipe(under: nil, name: "list")
+    }
+
+    /// The same, over another chat (a thread link followed): the page
+    /// under it has a capsule of its own, which the half swipe brings in.
+    func testChatHeaderAfterCancelledBackSwipeOverChat() throws {
+        try cancelledBackSwipe(under: "c3", name: "chat")
+    }
+
+    private func cancelledBackSwipe(under: String?, name: String) throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_THREADS_OPEN": "c2",
+                                 "ALMA_DEV_THREADS_SUBAGENT": "1",
+                                 "ALMA_DEV_THREADS_TITLE": "魔兽永恒术士转职建议以及天赋和装备的完整搭配方案"]
+        app.launchEnvironment["ALMA_DEV_THREADS_LONG_META"] = "1"
+        if let under { app.launchEnvironment["ALMA_DEV_THREADS_UNDER"] = under }
+        app.launch()
+        if under != nil { sleep(2) }
+        sleep(4)
+        let bar = app.navigationBars.firstMatch
+        let subagents = bar.buttons.matching(NSPredicate(format: "label IN {'Subagents', '子 Agent'}")).firstMatch
+        XCTAssertTrue(subagents.waitForExistence(timeout: 15))
+        let before = capsule(app).frame
+        let titles = titleCount(app)
+        note("swipe \(name) before: capsule \(before) bars \(app.navigationBars.count) titles \(titleCount(app))")
+        shot("chat-swipe-\(name)-before")
+
+        note("swipe \(name) before texts: \(barTexts(app)) glass \(glassHeight(app))")
+        // (how far, how long held): a short hold and a long one, the
+        // second longer than the capsule's probe follows an animation.
+        let swipes: [(CGFloat, TimeInterval)] = [(0.36, 0.3), (0.36, 2), (0.4, 3)]
+        for (round, (reach, hold)) in zip(1..., swipes) {
+            // From the left edge to under half the width, held there, then
+            // let go with no speed: the pop is cancelled.
+            let window = app.windows.firstMatch
+            let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
+            let mid = window.coordinate(withNormalizedOffset: CGVector(dx: reach, dy: 0.5))
+            // DESIGN_SHOTS_DIR/swiping is there while the finger is down:
+            // a host-side loop (simctl io screenshot) can catch the bar
+            // mid-swipe, which XCUIScreen can't while the press runs.
+            let marker = dir.map { URL(fileURLWithPath: $0).appendingPathComponent("swiping") }
+            if let marker { FileManager.default.createFile(atPath: marker.path, contents: Data("\(name)-\(round)".utf8)) }
+            start.press(forDuration: 0.05, thenDragTo: mid, withVelocity: .slow, thenHoldForDuration: hold)
+            if let marker { try? FileManager.default.removeItem(at: marker) }
+            shot("chat-swipe-\(name)-released-\(round)")
+            sleep(3)
+            let bar = app.navigationBars.firstMatch
+            XCTAssertTrue(subagents.waitForExistence(timeout: 5), "the chat is gone: the swipe went through")
+            let cap = capsule(app)
+            let back = bar.buttons.element(boundBy: 0)
+            note("swipe \(name) after \(round): capsule \(cap.frame) back \(back.frame) subagents \(subagents.frame) bars \(app.navigationBars.count) titles \(titleCount(app))")
+            note("swipe \(name) after \(round) texts: \(barTexts(app))")
+            shot("chat-swipe-\(name)-after-\(round)")
+            XCTAssertEqual(titleCount(app), titles, "the title is drawn more than once")
+            XCTAssertEqual(capsuleCount(app), 1, "more than one title capsule in the bar")
+            XCTAssertLessThanOrEqual(cap.frame.maxX, subagents.frame.minX - 8, "title capsule runs under the trailing glass")
+            XCTAssertGreaterThan(cap.frame.minX, back.frame.maxX, "title capsule runs under the back button")
+            XCTAssertEqual(cap.frame.width, before.width, accuracy: 1, "the capsule came back another size")
+            XCTAssertEqual(cap.frame.midX, before.midX, accuracy: 1, "the capsule came back somewhere else")
+            // Nothing clips this phone's bar: the glass is as tall as the
+            // circles either side. Shorter, it kept a clip it met mid-swipe
+            // and fell back to the smaller, tighter lines a clip calls for.
+            XCTAssertEqual(glassHeight(app), 44, accuracy: 0.5, "the capsule kept a clip from the swipe")
+        }
+    }
+
+    /// The bars' texts on screen, with where they are.
+    private func barTexts(_ app: XCUIApplication) -> String {
+        let screen = app.windows.firstMatch.frame
+        return app.navigationBars.staticTexts.allElementsBoundByIndex
+            .filter { $0.exists && screen.intersects($0.frame) }
+            .map { "\($0.label)@\(Int($0.frame.minX)),\(Int($0.frame.minY)),\(Int($0.frame.width))x\(Int($0.frame.height))" }
+            .joined(separator: " | ")
+    }
+
+    /// The title capsule's glass: the tallest of the bars' elements that
+    /// read as the chat's title (the capsule's own text is its glass).
+    private func glassHeight(_ app: XCUIApplication) -> CGFloat {
+        let texts = app.navigationBars.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '魔兽永恒术士'"))
+        return texts.allElementsBoundByIndex.filter { $0.exists }.map { $0.frame.height }.max() ?? 0
+    }
+
+    /// How many capsule-wide buttons the bars show on screen.
+    private func capsuleCount(_ app: XCUIApplication) -> Int {
+        let screen = app.windows.firstMatch.frame
+        return app.navigationBars.buttons.allElementsBoundByIndex
+            .filter { $0.exists && $0.frame.width > 90 && screen.intersects($0.frame) && $0.isHittable }.count
+    }
+
+    /// How many of the bars' texts on screen read as the chat's title.
+    private func titleCount(_ app: XCUIApplication) -> Int {
+        let screen = app.windows.firstMatch.frame
+        let texts = app.navigationBars.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '魔兽永恒术士'"))
+        return texts.allElementsBoundByIndex.filter { $0.exists && $0.isHittable && screen.intersects($0.frame) }.count
+    }
+
     func testHerdrHeader() throws {
         try XCTSkipIf(dir == nil, "DESIGN_SHOTS_DIR not set")
         let app = XCUIApplication()

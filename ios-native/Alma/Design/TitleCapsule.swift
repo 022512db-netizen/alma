@@ -177,6 +177,7 @@ private struct BarSlotRoom: UIViewRepresentable {
         private var watched: [ObjectIdentifier] = []
         private var measuring = false
         private var settleQueued = false
+        private var awaitingTransition = false
         /// Frames left to re-measure through an animation: one that never
         /// ends (a shimmer above) must not keep the phone measuring.
         private var settleBudget = 60
@@ -297,6 +298,18 @@ private struct BarSlotRoom: UIViewRepresentable {
             // ALMA_DEV_BAR_CLIP_NOFIT: the clip without the fit, as it was.
             if ProcessInfo.processInfo.environment["ALMA_DEV_BAR_CLIP_NOFIT"] != nil { value = SlotRoom(kind: .free) }
             #endif
+            // A page in flight (a push, a pop, a back swipe held or let go)
+            // is clipped by the move — the page's rounded corners, the
+            // containers the transition builds — not by its bar. Its room
+            // is kept as it was, and measured again once the transition has
+            // ended or been cancelled: what the transition takes down
+            // (a mask, a container) changes no bounds or position, so
+            // nothing else would ask again, and the capsule kept the clip
+            // for good, in the tighter lines a clip calls for.
+            if let coordinator = transitionCoordinator {
+                if let last { value = last }
+                awaitTransition(coordinator)
+            }
             // While a layer above animates, its model is where it ends up,
             // not where it is: a clip on its way up from smaller still cuts.
             // Shrink at once, grow only once it has settled.
@@ -316,6 +329,42 @@ private struct BarSlotRoom: UIViewRepresentable {
                 Log.view.info("title capsule: a clip hugs the capsule")
             }
             DispatchQueue.main.async { [report] in report(value) }
+        }
+
+        /// The transition the bar's page is in, if any: the bar's
+        /// navigation controller is up the responder chain.
+        private var transitionCoordinator: UIViewControllerTransitionCoordinator? {
+            var next: UIResponder? = self
+            while let r = next {
+                if let vc = r as? UIViewController, let c = vc.transitionCoordinator { return c }
+                next = r.next
+            }
+            return nil
+        }
+
+        /// Measures again when the transition ends or is cancelled.
+        private func awaitTransition(_ coordinator: UIViewControllerTransitionCoordinator) {
+            guard !awaitingTransition else { return }
+            awaitingTransition = true
+            let queued = coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                // After the completion UIKit takes the transition's views
+                // down; measure once they are gone.
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        self?.awaitingTransition = false
+                        self?.measure()
+                    }
+                }
+            }
+            if !queued {
+                // Too late to queue on it: look again shortly.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+                    MainActor.assumeIsolated {
+                        self?.awaitingTransition = false
+                        self?.measure()
+                    }
+                }
+            }
         }
 
         /// Measured again next frame while anything above is animating.
