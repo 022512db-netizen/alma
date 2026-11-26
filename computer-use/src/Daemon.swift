@@ -1241,10 +1241,14 @@ final class Daemon {
                 guard let fx = req.args.double("x"), let fy = req.args.double("y") else {
                     throw CUError.invalidArg("remote_input scroll requires x and y (0…1 fractions)")
                 }
-                try RemoteControl.scroll(
-                    at: RemoteControl.point(fx: fx, fy: fy, on: d),
-                    dx: req.args.double("dx") ?? 0, dy: req.args.double("dy") ?? 0
-                )
+                // A window's capture shows it whole even where another
+                // window covers it, and a wheel event goes to whatever is
+                // on top at the point: bring it forward first, as a press
+                // does, or the phone scrolls the window over it (Discord:
+                // Been, System Settings picked from the Dock).
+                let at = RemoteControl.point(fx: fx, fy: fy, on: d)
+                if let target { RemoteWindows.ensureFront(target, at: at) }
+                try RemoteControl.scroll(at: at, dx: req.args.double("dx") ?? 0, dy: req.args.double("dy") ?? 0)
             case "scroll_to":
                 // The phone's mirrored scrollbar (RemoteScroll.swift): the
                 // scroll area at the point goes to `value` (0…1).
@@ -1252,6 +1256,7 @@ final class Daemon {
                     throw CUError.invalidArg("remote_input scroll_to requires x, y and value")
                 }
                 let at = RemoteControl.point(fx: fx, fy: fy, on: d)
+                if let target { RemoteWindows.ensureFront(target, at: at) }
                 let after = try RemoteScroll.scroll(at: at, to: value)
                 return ["ok": true, "display": ["id": Int(d.id), "width": Int(d.bounds.width), "height": Int(d.bounds.height)],
                         "scroll": RemoteScroll.json(after)] as [String: Any?]
@@ -1284,6 +1289,12 @@ final class Daemon {
                     throw CUError.internalError("window_closed: the window is no longer on screen")
                 }
                 d = RemoteControl.Display(id: RemoteWindows.displayID(for: w.bounds), bounds: w.bounds)
+                // Covered there: the scrollbar under the point is another
+                // window's, not one to mirror. The phone's strip scrolls
+                // as a trackpad's edge until a scroll brings it forward.
+                let at = RemoteControl.point(fx: fx, fy: fy, on: d)
+                guard WindowList.isWindowVisibleAtPoint(windowId: w.id, point: at) else { return [:] as [String: Any] }
+                return ["scroll": RemoteScroll.json(RemoteScroll.info(at: at))] as [String: Any?]
             }
             return ["scroll": RemoteScroll.json(RemoteScroll.info(at: RemoteControl.point(fx: fx, fy: fy, on: d)))] as [String: Any?]
 
