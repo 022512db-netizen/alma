@@ -132,6 +132,7 @@ var settingsExtra = []struct {
 	{"chat", "settings-chat-new-chat-suggestions", "settings.chat.showNewChatSuggestions", "Show suggested prompts on new chats", "suggested prompts new chat suggestions pills empty hero 推荐 提示词 新对话 おすすめ プロンプト", ""},
 	{"chat", "settings-chat-open-links", "settings.chat.openLinksInApp", "Open links in the built-in browser", "links browser open", ""},
 	{"chat", "settings-chat-browser-pip", "settings.chat.browserAutoPip", "Show picture-in-picture when the AI uses the browser", "pip picture browser", ""},
+	{"chat", "settings-chat-browser-pip-top", "settings.chat.browserPipAboveApps", "Keep picture-in-picture above other apps", "pip picture browser floating always on top other apps 置顶 悬浮 最前 前面", ""},
 	{"chat", "settings-chat-sound-preset", "settings.chatUi.soundPreset", "Sound Preset", "sound preset synth", ""},
 	{"chat", "settings-chat-sound-volume", "settings.chatUi.volume", "Volume", "sound volume", ""},
 	{"chat", "settings-chat-compact-threshold", "settings.chat.autoCompact.threshold", "Compaction Threshold", "compact threshold context", ""},

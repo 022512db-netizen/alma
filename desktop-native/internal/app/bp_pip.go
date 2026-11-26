@@ -1,7 +1,7 @@
 package app
 
-// The PiP stack (electron/pip/pipStack.ts + pipStackHtml.ts): a frameless,
-// always-on-top 380×250 panel at the bottom right that mirrors a browser
+// The PiP stack (electron/pip/pipStack.ts + pipStackHtml.ts): a frameless
+// 380×250 panel, kept above the main window (bp_pip_level.go), that mirrors a browser
 // tab (CapturePage frames) or the agent's computer-use desktop (the
 // server's /api/pip/frame), polled every 220ms. Content-first: the frame
 // fills the panel, the whole surface drags, and the controls and the
@@ -44,6 +44,8 @@ type bpPipState struct {
 	seq     int
 	server  bool // computer-use polling started
 	busy    bool
+	// aboveApps is the placement win was made with (bp_pip_level.go).
+	aboveApps bool
 }
 
 type bpPipCtlKey struct{}
@@ -103,17 +105,23 @@ func (a *App) bpPipShow() {
 		// br_iab_pip.go: an automatic show never takes focus.
 		quiet := brIabPipTakeQuiet()
 		pb := a.bzPipBounds() // bz_pip.go: the remembered size, above the composer
+		// bp_pip_level.go: above the main window only, unless the user
+		// keeps it above other apps.
+		ps.aboveApps = a.bpPipAboveApps()
+		pl := bpPipPlacementFor(a.win, ps.aboveApps)
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title: "Alma PiP", Width: pb.Width, Height: pb.Height, MinWidth: bzPipMinW, MinHeight: bzPipMinH,
 			X: pb.X, Y: pb.Y, Hidden: quiet,
-			Frameless: true, AlwaysOnTop: true, SkipTaskbar: true,
+			Frameless: true, AlwaysOnTop: pl.onTop, Parent: pl.parent, SkipTaskbar: true,
 			DisableMinimize: true, DisableMaximize: true, DisableFullScreen: true,
 			BackgroundColor: "#1c1c1e",
 			Vibrancy:        vbPipVibrancy(), // vb_window.go
 			Content:         ui.View(a.bpPipView),
 		})
 		ps.win = win
-		win.SetVisibleOnAllWorkspaces(true) // pipStack: on every Space
+		if pl.allSpaces {
+			win.SetVisibleOnAllWorkspaces(true) // pipStack: on every Space
+		}
 		if quiet {
 			win.ShowInactive()
 		}
@@ -371,6 +379,7 @@ func (a *App) bpPipView(c *ui.Context) {
 	it := a.bpPipActive()
 	dark := ui.RGBA(28, 28, 30, 1)
 	root := ui.Box(c.Key("bp-pip")).Fill().Background(vbPipBackdrop(c, dark)).Radius(10).Clip().DragWindow()
+	root.ContextMenu(a.bpPipMenu) // bp_pip_level.go: hide it, or keep it above other apps
 	hover := root.Hovered()
 	root.Children(func() {
 		if ps.frame != nil {

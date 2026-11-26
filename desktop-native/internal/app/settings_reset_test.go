@@ -250,6 +250,7 @@ var movedSearchCases = []searchCase{
 	{"single dollar", "chat", "settings-chat-single-dollar", ""},
 	{"infographic", "chat", "settings-chat-infographic", ""},
 	{"picture-in-picture", "chat", "settings-chat-browser-pip", ""},
+	{"above other apps", "chat", "settings-chat-browser-pip-top", ""},
 	{"hashline", "chat", "settings-chat-hashline-edit", ""},
 	{"unpicked", "chat", "settings-chat-unpicked-skills", ""},
 	{"speech input", "whisper", "settings-whisper-enabled", ""},

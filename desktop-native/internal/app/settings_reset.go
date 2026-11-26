@@ -34,6 +34,7 @@ func init() {
 		"tts.readNotifications":                false,
 		"chat.openLinksInApp":                  false, // off unless true: a click opens the system browser
 		"chat.browserAutoPip":                  true,  // on unless false
+		"chat.browserPipAboveApps":             false, // bp_pip_level.go: off unless true
 		"chat.autoSettleDays":                  0.0,
 		"chat.autoCompact.summaryModel":        "",
 	} {
@@ -68,7 +69,7 @@ var settingsResetPaths = map[string][]string{
 		"chat.soundEffects.enabled", "chat.soundEffects.synthPreset", "chat.soundEffects.volume",
 		"chat.autoCompact.enabled", "chat.autoCompact.threshold", "chat.autoCompact.keepRecentMessages",
 		"chat.autoCompact.summaryModel", "chat.autoSettleDays", "chat.temperature", "chat.maxTokens",
-		"chat.singleDollarTextMath", "chat.infographicEnabled", "chat.browserAutoPip", "tools.hashlineEdit",
+		"chat.singleDollarTextMath", "chat.infographicEnabled", "chat.browserAutoPip", "chat.browserPipAboveApps", "tools.hashlineEdit",
 		"chat.followUpBehavior",
 	},
 	"whisper": {"whisper.enabled", "whisper.model", "whisper.language"},

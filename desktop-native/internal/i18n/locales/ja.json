@@ -1384,6 +1384,9 @@
             "openLinksInAppDesc": "返信内のリンクをドックの内蔵ブラウザで開き、Alma を離れずに検証できます。Cmd/Ctrl+クリックで常にシステムブラウザを使用。",
             "browserAutoPip": "AI がブラウザを操作するときにピクチャーインピクチャーを表示",
             "browserAutoPipDesc": "AI が内蔵ブラウザを使うとき、ブラウザパネルが見えていなければ小さなフローティングウィンドウで様子を表示します。オフにすると自動では開かず、必要なときに手動で開けます。",
+            "browserPipAboveApps": "ピクチャーインピクチャーを他のアプリより前面に表示",
+            "browserPipMenuAuto": "自動で表示",
+            "browserPipMenuAbove": "他のアプリより前面に表示",
             "selectionActions": {
                 "title": "選択テキストで質問",
                 "description": "メッセージ内でテキストを選択したとき「選択内容を参照」の隣に表示されるボタン。クリックすると、プロンプトと選択内容が質問として送信されます。",
@@ -5568,8 +5571,14 @@
             "groupByStatus": "状態でまとめる",
             "pinned": "ピン留め",
             "searchChats": "チャットを検索",
-            "noMatches": "一致するチャットはありません"
+            "noMatches": "一致するチャットはありません",
+            "queuePill": "{{blocked}} 件が対応待ち、{{done}} 件が完了"
         },
+        "scrub": {
+            "label": "時間とプロジェクトで移動",
+            "chats": "{{count}} 件のチャット"
+        },
+        "nextUp": "次へ",
         "newTab": {
             "button": "新規タブ",
             "terminal": "ターミナル",

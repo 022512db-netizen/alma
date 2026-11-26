@@ -192,6 +192,7 @@ func (a *App) c4PipFrame() {
 			a.artOpen(artTabPreview)
 		}
 	}
+	a.bpPipLevelFrame() // bp_pip_level.go: a placement changed in Settings
 	ps.pipWin.Store(a.bpS().pip.win)
 	if ps.anchored || a.win == nil {
 		return

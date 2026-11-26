@@ -103,6 +103,7 @@ var chatAdvancedAnchors = map[string]bool{
 	"settings-chat-single-dollar":   true,
 	"settings-chat-infographic":     true,
 	"settings-chat-browser-pip":     true,
+	"settings-chat-browser-pip-top": true,
 	"settings-chat-hashline-edit":   true,
 	"settings-chat-unpicked-skills": true,
 }
@@ -235,6 +236,9 @@ func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 	chatSwitch(c, p, s, "settings-chat-infographic", "chat.infographicEnabled",
 		T("settings.chat.infographicEnabled", "Enable Infographic Visualization"), T("settings.chatShort.infographic", "Encourage the AI to draw visualizations"), md, nil)
 	chatSwitch(c, p, s, "settings-chat-browser-pip", "chat.browserAutoPip", T("settings.chat.browserAutoPip", "Show picture-in-picture when the AI uses the browser"),
+		"", false, nil)
+	// bp_pip_level.go: off, the panel stays with the main window.
+	chatSwitch(c, p, s, "settings-chat-browser-pip-top", "chat.browserPipAboveApps", T("settings.chat.browserPipAboveApps", "Keep picture-in-picture above other apps"),
 		"", false, nil)
 	// Off: auto skill selection lists only its picks, not the other skills' names.
 	chatSwitch(c, p, s, "settings-chat-unpicked-skills", "chat.listUnpickedSkills", T("settings.chat.listUnpickedSkills.title", "List unpicked skills by name"),
