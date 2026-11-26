@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// The header's title capsule beside its circle buttons (one height, one
@@ -98,5 +99,106 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
         list.swipeUp(velocity: .fast); list.swipeUp(velocity: .fast); list.swipeUp(velocity: .fast)
         sleep(2)
         shot("herdr-rail-bottom")
+    }
+
+    /// The title strip clipping the slot at 33, 31, 29 and 26pt: at every
+    /// height the glass sits inside the clip with its rim, top and bottom,
+    /// drawn — never cut flat by it. Read off the pixels: the row just
+    /// inside each clip edge must still be what's behind the bar (nothing
+    /// drawn up to the edge), and the glass, further in, must arrive over
+    /// at least a pixel of rim, not in one step. At rest and mid-scroll.
+    /// Runs without DESIGN_SHOTS_DIR; with it, the shots are kept.
+    func testHerdrHeaderRailClipsNoHardEdge() throws {
+        for clip in [33, 31, 29, 26] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-appearance", "dark"]
+            app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_HERDR_OPEN": "p1",
+                                     "ALMA_DEV_RAIL": "1", "ALMA_DEV_BAR_CLIP": "\(clip)"]
+            XCUIDevice.shared.orientation = .landscapeLeft
+            app.launch()
+            sleep(5)
+            assertNoHardEdge(app, clip: CGFloat(clip), "clip\(clip)-rest")
+            let list = app.scrollViews.firstMatch.exists ? app.scrollViews.firstMatch : app.collectionViews.firstMatch
+            if list.exists {
+                // Held mid-drag, the bar's edge effect is half in.
+                let from = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                let to = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+                from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.6)
+                assertNoHardEdge(app, clip: CGFloat(clip), "clip\(clip)-scrolled")
+            }
+            app.terminate()
+        }
+    }
+
+    private func assertNoHardEdge(_ app: XCUIApplication, clip: CGFloat, _ name: String) {
+        let cap = capsule(app)
+        let shot = XCUIScreen.main.screenshot()
+        if let dir {
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try? shot.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name)\(suffix).png"))
+        }
+        guard let px = Pixels(shot.image, points: app.windows.firstMatch.frame.size) else {
+            return XCTFail("\(name): no pixels")
+        }
+        let s = px.scale
+        // The dev clip is a band `clip` tall centred on the capsule.
+        let mid = cap.frame.midY
+        let top = Int(((mid - clip / 2) * s).rounded())
+        let bottom = Int(((mid + clip / 2) * s).rounded()) - 1
+        // Columns across the capsule's middle half, where its glass is.
+        let x0 = Int((cap.frame.minX + cap.frame.width * 0.25) * s)
+        let x1 = Int((cap.frame.maxX - cap.frame.width * 0.25) * s)
+        let xs = Array(stride(from: x0, to: x1, by: max(1, (x1 - x0) / 40)))
+        func row(_ y: Int) -> [Double] { xs.map { px.luma($0, y) } }
+        func diff(_ a: [Double], _ b: [Double]) -> Double {
+            zip(a, b).map { abs($0 - $1) }.reduce(0, +) / Double(max(1, a.count))
+        }
+        let edges: [(String, Int, Int)] = [("top", top, 1), ("bottom", bottom, -1)]
+        for (side, edge, inward) in edges {
+            // Behind the bar: just outside the clip, where nothing of the slot is drawn.
+            let behind = row(edge - inward * 2)
+            let profile = (0..<Int(clip * s / 2)).map { diff(row(edge + inward * $0), behind) }
+            let line = "\(name) \(side): edge y=\(edge) profile \(profile.prefix(14).map { Int($0) })"
+            note(line)
+            // Nothing drawn up to the clip: the row inside it is still what's behind.
+            XCTAssertLessThan(profile[0], 6, "\(line) — the glass reaches the clip edge (cut flat)")
+            guard let first = profile.firstIndex(where: { $0 >= 6 }) else {
+                XCTFail("\(line) — no glass found inside the clip"); continue
+            }
+            XCTAssertGreaterThanOrEqual(first, 1, "\(line) — glass starts at the edge")
+            // The rim arrives over a pixel or more, not in one step to full.
+            let full = profile.prefix(first + 8).max() ?? 0
+            XCTAssertLessThan(profile[first], full - 1, "\(line) — no rim transition")
+        }
+    }
+}
+
+/// A screenshot's pixels, drawn upright (as the UI was, turned or not).
+private struct Pixels {
+    let data: [UInt8]
+    let width: Int
+    let height: Int
+    let scale: CGFloat
+
+    init?(_ image: UIImage, points: CGSize) {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        let drawn = UIGraphicsImageRenderer(size: image.size, format: format).image { _ in image.draw(at: .zero) }
+        guard let cg = drawn.cgImage, points.width > 0 else { return nil }
+        width = cg.width
+        height = cg.height
+        scale = CGFloat(cg.width) / points.width
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        guard let ctx = CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+        data = bytes
+    }
+
+    func luma(_ x: Int, _ y: Int) -> Double {
+        let x = min(max(0, x), width - 1), y = min(max(0, y), height - 1)
+        let i = (y * width + x) * 4
+        return 0.299 * Double(data[i]) + 0.587 * Double(data[i + 1]) + 0.114 * Double(data[i + 2])
     }
 }
