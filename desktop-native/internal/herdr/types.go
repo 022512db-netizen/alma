@@ -86,6 +86,9 @@ type Pane struct {
 	SessionID    string
 	// Scrollback is scroll.max_offset_from_bottom, -1 when not reported.
 	Scrollback int
+	// LastActive is when the pane last did something, in ms since the
+	// epoch (floored to the minute); 0 from a server that doesn't say.
+	LastActive int64
 }
 
 // Snapshot is herdr's whole view of a computer. A Snapshot is never mutated
@@ -109,6 +112,13 @@ func jnum(m map[string]any, k string) (int, bool) {
 		return int(f), true
 	}
 	return 0, false
+}
+
+func jms(m map[string]any, k string) int64 {
+	if f, ok := m[k].(float64); ok && f > 0 {
+		return int64(f)
+	}
+	return 0
 }
 
 func jobj(v any) map[string]any {
@@ -173,7 +183,7 @@ func ParseSnapshot(v any) Snapshot {
 			Cwd: jstr(p, "cwd"), Agent: jstr(p, "agent"), Title: jstr(p, "terminal_title_stripped"),
 			TurnTitle: jstr(p, "turn_title"), AgentStatus: ParseStatus(p["agent_status"]),
 			SessionAgent: jstr(sess, "agent"), SessionKind: jstr(sess, "kind"), SessionID: jstr(sess, "value"),
-			Scrollback: sb,
+			Scrollback: sb, LastActive: jms(p, "last_active"),
 		})
 	}
 	return s

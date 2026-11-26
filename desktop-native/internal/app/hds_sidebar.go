@@ -737,23 +737,37 @@ func (a *App) hdsMuteTab(st *herdr.Store, t herdr.Tab, on bool) {
 // ---- the list ----
 
 func (a *App) hdsNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
-	nav := ui.Scroll(c.Key("hds-nav")).Grow(1).MinHeight(0).FillWidth().Label(i18n.T("herdr.sidebar.agentsOn", "Agents on {{name}}", "name", hdsHostName(sel.Host)))
-	if sel.Store != nil && !sel.State.Live {
-		nav.Opacity(.6)
-	}
 	s := &a.hds
-	nav.TrackScroll(&s.navScroll)
-	s.barIn = false
-	nav.Children(func() {
-		in := ui.Column(c.Key("hds-nav-in")).FillWidth().Padding(0, 8, 10, 8)
-		in.Children(func() {
-			a.bdEntry(c, p, sel)
-			a.hdsList(c, p, sel)
-			a.hdsArchivedRow(c, p, sel)
-		})
-		if s.barIn {
-			s.barBottom -= in.LayoutBounds().Y // in the list's content
+	if s.rowAt == nil {
+		s.rowAt = map[string]float32{}
+	}
+	clear(s.rowAt)
+	s.barIn, s.nyIn, s.scrub.on = false, false, false
+	s.trayBlocked, s.trayDone = 0, 0
+	// The list, with the queue pill and the scrubber over it (hds_scrub.go).
+	ui.Box(c.Key("hds-nav-wrap")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		nav := ui.Scroll(c.Key("hds-nav")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Label(i18n.T("herdr.sidebar.agentsOn", "Agents on {{name}}", "name", hdsHostName(sel.Host)))
+		if sel.Store != nil && !sel.State.Live {
+			nav.Opacity(.6)
 		}
+		nav.TrackScroll(&s.navScroll)
+		nav.Children(func() {
+			in := ui.Column(c.Key("hds-nav-in")).FillWidth().Padding(0, 8, 10, 8)
+			in.Children(func() {
+				a.bdEntry(c, p, sel)
+				a.hdsList(c, p, sel)
+				a.hdsArchivedRow(c, p, sel)
+			})
+			s.navInY = in.LayoutBounds().Y
+			if s.barIn {
+				s.barBottom -= s.navInY // in the list's content
+			}
+			if s.nyIn {
+				s.nyBottom -= s.navInY
+			}
+		})
+		a.hdsTrayPill(c, p, s.trayBlocked, s.trayDone)
+		a.hdsScrubber(c, p, sel)
 	})
 	// IntersectionObserver rooted at the nav: an edge that only touches
 	// its top still intersects, so the bar is gone once scrolled past it.
@@ -762,9 +776,20 @@ func (a *App) hdsNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		s.barGone = gone
 		c.Invalidate()
 	}
+	// Needs you scrolled away (or, with nothing waiting, the top of the
+	// list): the pill stands in.
+	trayEnd := float32(120)
+	if s.nyIn {
+		trayEnd = s.nyBottom
+	}
+	tray := a.hdsSearching() == "" && s.navScroll.Y > trayEnd
+	if tray != s.trayGone {
+		s.trayGone = tray
+		c.Invalidate()
+	}
+	a.hdsLandTick(c)
 }
 
-// hdsPlaceholder is Placeholder: a centred title, a detail, a spinner.
 func hdsPlaceholder(c *ui.Context, p *theme.Palette, title, detail string, spinner bool, extra func()) {
 	ui.Column(c.Key("hds-ph")).Grow(1).Padding(32.5, 13).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 		if spinner {
@@ -900,6 +925,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	if len(snap.Workspaces) > 1 {
 		a.hdsWorkspaceBar(c, p, sel, pid)
 	}
+	s.trayBlocked, s.trayDone = len(urgent), hdsDoneUnread(list)
 	a.hds.folding = false
 	now := c.Now()
 	a.hds.accW = hdsAccWidth(c, append(append([]herdr.Conversation{}, pinned...), list...), now.UnixMilli())
@@ -1068,6 +1094,9 @@ func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Wor
 // hdsNeedsYou is the "Needs you" section: the agents asking, then the
 // finished ones unread, as rows like every other section's; it folds to its
 // header.
+// hdsTrayRows is how many rows Needs you shows before "N more".
+const hdsTrayRows = 3
+
 func (a *App) hdsNeedsYou(c *ui.Context, p *theme.Palette, sel hdsSel, urgent []herdr.Conversation, activeTab string, now int64) {
 	s := &a.hds
 	snap := sel.State.Snapshot
@@ -1081,8 +1110,17 @@ func (a *App) hdsNeedsYou(c *ui.Context, p *theme.Palette, sel hdsSel, urgent []
 	// 0 to auto): a fold inside is Reveal's alone. Animating every size
 	// change made it chase Reveal's spring and still be settling, a few
 	// DIPs too tall, long after (the drag shot sat ~5 DIPs low).
-	ui.Column(c.Key("needs-you")).Shrink(0).Clip().Padding(7, 0, 0, 0).Margin(0, 0, 2, 0).
-		Transition(ui.ElementTransition{Animation: &hdsSpring, Colors: true, Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{}}).Children(func() {
+	ny := ui.Column(c.Key("needs-you")).Shrink(0).Clip().Padding(7, 0, 0, 0).Margin(0, 0, 2, 0).
+		Transition(ui.ElementTransition{Animation: &hdsSpring, Colors: true, Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{}})
+	if r := ny.LayoutBounds(); r.H > 0 { // last frame's: the queue pill stands in once scrolled past
+		s.nyBottom, s.nyIn = r.Y+r.H, true
+	}
+	// The first few; the rest wait behind "N more".
+	rows := urgent
+	if !s.needsYouAll && len(rows) > hdsTrayRows {
+		rows = rows[:hdsTrayRows]
+	}
+	ny.Children(func() {
 		if a.hdsFoldHead(c, p, "ny", i18n.T("herdr.sidebar.needsYou", "Needs you"), len(urgent), blocked, s.folded) {
 			s.folded = !s.folded
 			hdsPrefFlag("alma.herdr.needsYouFolded", s.folded)
@@ -1090,7 +1128,7 @@ func (a *App) hdsNeedsYou(c *ui.Context, p *theme.Palette, sel hdsSel, urgent []
 		s.folding = hdsReveal(c, "ny-reveal", !s.folded, func(body ui.Element) {
 			body.Children(func() {
 				ui.Column(c.Key("ny-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
-					for _, cv := range urgent {
+					for _, cv := range rows {
 						id := cv.RowID()
 						space := ""
 						if w := snap.FindWorkspace(cv.Tab.WorkspaceID); w != nil {
@@ -1100,6 +1138,24 @@ func (a *App) hdsNeedsYou(c *ui.Context, p *theme.Palette, sel hdsSel, urgent []
 						ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
 							a.hdsRow(c, p, sel, cv, space, true, id == activeTab, muted, now)
 						})
+					}
+					if len(urgent) > hdsTrayRows {
+						label := i18n.T("herdr.chat.moreFiles", "{{count}} more", "count", strconv.Itoa(len(urgent)-hdsTrayRows))
+						if s.needsYouAll {
+							label = i18n.T("sidebar.gtd.showLess", "Show less")
+						}
+						b := ui.ButtonBase(c.Key("ny-more")).FillWidth().Shrink(0).Height(28).Radius(7).Padding(0, 8).AlignItems(ui.Center).Label(label)
+						fg := p.Foreground.Alpha(0.45)
+						if b.Hovered() {
+							fg = p.Foreground.Alpha(0.7)
+						}
+						fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
+						b.Children(func() {
+							ui.Text(c.Key("ny-more-t"), label).FontSize(11.5).LineHeight(17.0 / 11.5).TextColor(fg)
+						})
+						if b.Clicked() {
+							s.needsYouAll = !s.needsYouAll
+						}
 					}
 				})
 			})
@@ -1288,6 +1344,12 @@ func hdsRowStatus(cv herdr.Conversation) herdr.AgentStatus {
 func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conversation, space string, showProject, active, muted bool, now int64) ui.Element {
 	s := &a.hds
 	task := herdr.LatestTask(cv.Pane, cv.Title)
+	// A search found it by what it said: the words around the match stand
+	// in for the subtitle.
+	snip := s.snip
+	if snip.text != "" {
+		task = snip.text
+	}
 	status := hdsRowStatus(cv)
 	b := ui.ButtonBase(c.Key("btn")).FillWidth().Shrink(0).Gap(8).Radius(7).Padding(0, 8).Label(cv.Title)
 	if task != "" {
@@ -1344,7 +1406,9 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			} else {
 				t.TextColor(fg)
 			}
-			if task != "" {
+			if snip.text != "" {
+				hdsSnippetText(c, p, snip)
+			} else if task != "" {
 				ui.Text(c, task).FontSize(11.5).LineHeight(15.0 / 11.5).TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 			}
 		})

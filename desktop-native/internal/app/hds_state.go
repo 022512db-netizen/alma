@@ -161,6 +161,33 @@ type hdsState struct {
 
 	// The PRs agents' folders are on, per host (hds_prs.go).
 	prs map[string]*hdsPRHost
+
+	// Finding a chat in a long list (hds_timeline.go, hds_scrub.go):
+	// the settled chats' time sections fold each (Today's is settledFolded);
+	// Needs you shows its first few until needsYouAll.
+	yesterdayFolded, weekFolded, earlierFolded bool
+	needsYouAll                                bool
+	// Needs you's bottom in the list's content, with it this frame (nyIn);
+	// once scrolled past, the queue pill stands in (trayGone).
+	nyBottom       float32
+	nyIn, trayGone bool
+	trayPres       presence
+	// What the pill counts: waiting on you, finished unread.
+	trayBlocked, trayDone int
+	// Where each row was last frame (window DIPs) and the list's content
+	// top, for landing on a row (land).
+	rowAt  map[string]float32
+	navInY float32
+	land   *hdsLand
+	scrub  hdsScrub
+	// What the chats' own words matched (hds_contentsearch.go).
+	hits hdsHits
+	snip hdsSnip
+	// hdc_nextup.go: the pane last opened, whether it was blocked or done
+	// then, and whether the Next up bar showed in the last frame.
+	nuKey        string
+	nuFrom, nuOn bool
+	nuAt         time.Time
 }
 
 // hdsConnect starts the herdr side for the local server at base: the

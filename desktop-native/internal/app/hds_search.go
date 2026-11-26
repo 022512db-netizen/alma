@@ -123,11 +123,15 @@ func (a *App) hdsSearchField(c *ui.Context, p *theme.Palette) {
 func (a *App) hdsFound(c *ui.Context, p *theme.Palette, sel hdsSel, q string, pinned, list []herdr.Conversation, showProject bool, activeTab string, now int64) {
 	snap := sel.State.Snapshot
 	var found []herdr.Conversation
-	for _, cv := range append(append([]herdr.Conversation{}, pinned...), list...) {
+	scope := append(append([]herdr.Conversation{}, pinned...), list...)
+	for _, cv := range scope {
 		if hdsSearchMatch(q, hdsConvHay(snap, cv)...) {
 			found = append(found, cv)
 		}
 	}
+	// Then what the chats said, once the computer has answered.
+	cq := strings.TrimSpace(q)
+	found, snips := hdsWithHits(snap, scope, found, a.hdsContentHits(sel, cq))
 	if len(found) == 0 {
 		hdsPlaceholder(c, p, i18n.T("herdr.sidebar.noMatches", "No matching chats"), "", false, nil)
 		return
@@ -142,7 +146,11 @@ func (a *App) hdsFound(c *ui.Context, p *theme.Palette, sel hdsSel, q string, pi
 				if ws := snap.FindWorkspace(cv.Tab.WorkspaceID); ws != nil {
 					label = ws.Label
 				}
+				if sn, ok := snips[id]; ok {
+					a.hds.snip = hdsSnip{text: sn, q: cq}
+				}
 				a.hdsRow(c, p, sel, cv, label, showProject, id == activeTab, muted, now)
+				a.hds.snip = hdsSnip{}
 			})
 		}
 	})

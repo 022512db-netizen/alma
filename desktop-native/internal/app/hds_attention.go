@@ -44,10 +44,16 @@ func (a *App) hdsPrefs() {
 	s.settledFolded = flag("alma.herdr.settledFolded")
 	s.byWorkspace = flag("alma.herdr.groupByWorkspace")
 	s.pinnedFolded = flag("alma.herdr.pinnedFolded")
+	s.yesterdayFolded = flag("alma.herdr.yesterdayFolded")
+	s.weekFolded = flag("alma.herdr.weekFolded")
+	// The oldest chats fold away until wanted.
+	var v string
+	artPrefGet("alma.herdr.earlierFolded", &v)
+	s.earlierFolded = v != "0"
 }
 
 func hdsPrefFlag(key string, on bool) {
-	v := ""
+	v := "0" // a flag folded by default (Earlier) is told from one never set
 	if on {
 		v = "1"
 	}
@@ -100,11 +106,68 @@ func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project 
 			a.hdsWorkingRows(c, p, sel, working, project == nil, activeTab, now)
 		})
 	}
-	if len(settled) > 0 {
+	if len(settled) == 0 {
+		return
+	}
+	snap := sel.State.Snapshot
+	if !hdsKnowsTimes(snap) {
+		// An older computer doesn't say when chats moved: one Settled
+		// section, by workspace, as before.
 		a.hdsFoldSection(c, p, "st", i18n.T("herdr.sidebar.settled", "Settled"), len(settled), false, &s.settledFolded, "alma.herdr.settledFolded", func() {
 			a.hdsSpaces(c, p, sel, project, settled, activeTab, true, now)
 		})
+		return
 	}
+	a.hdsScrubFeed(snap, project, settled, now) // hds_scrub.go
+	// By when each chat last moved, newest first.
+	for sec, rows := range hdsByTime(settled, time.UnixMilli(now)) {
+		if len(rows) == 0 {
+			continue
+		}
+		key, folded, pref := a.hdsTimeFold(sec)
+		a.hdsFoldSection(c, p, key, hdsTimeSectionTitle(sec), len(rows), false, folded, pref, func() {
+			a.hdsTimeRows(c, p, sel, key, rows, project == nil, activeTab, now)
+		})
+	}
+}
+
+// hdsTimeFold is a time section's key, fold flag and remembered pref.
+func (a *App) hdsTimeFold(sec int) (string, *bool, string) {
+	s := &a.hds
+	switch sec {
+	case hdsTToday:
+		return "st", &s.settledFolded, "alma.herdr.settledFolded"
+	case hdsTYesterday:
+		return "sy", &s.yesterdayFolded, "alma.herdr.yesterdayFolded"
+	case hdsTWeek:
+		return "sw", &s.weekFolded, "alma.herdr.weekFolded"
+	}
+	return "se", &s.earlierFolded, "alma.herdr.earlierFolded"
+}
+
+// hdsTimeRows are a time section's chats, across spaces. Where each is is
+// kept for the scrubber to land on.
+func (a *App) hdsTimeRows(c *ui.Context, p *theme.Palette, sel hdsSel, key string, rows []herdr.Conversation, showProject bool, activeTab string, now int64) {
+	s := &a.hds
+	snap := sel.State.Snapshot
+	ui.Column(c.Key(key+"-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
+		for _, cv := range rows {
+			cv := cv
+			id := cv.RowID()
+			space := ""
+			if w := snap.FindWorkspace(cv.Tab.WorkspaceID); w != nil {
+				space = w.Label
+			}
+			el := ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7).Transition(hdsItem())
+			if r := el.LayoutBounds(); r.H > 0 {
+				s.rowAt[id] = r.Y
+			}
+			el.Children(func() {
+				muted := sel.State.MutedTabs[cv.Tab.ID] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
+				a.hdsRow(c, p, sel, cv, space, showProject, id == activeTab, muted, now)
+			})
+		}
+	})
 }
 
 // hdsFoldSection is a section like Needs you: a header that folds a body,

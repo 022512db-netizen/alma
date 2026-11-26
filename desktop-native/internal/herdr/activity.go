@@ -395,9 +395,9 @@ func ConversationRowID(s Snapshot, paneID string) string {
 func Conversations(s Snapshot, a *ActivityState, workspaceID string) []Conversation {
 	var list []Conversation
 	add := func(t Tab, p Pane, key, title string) {
-		var tm int64
+		tm := p.LastActive // the server's, when it says
 		if a != nil {
-			tm = a.Times[p.ID]
+			tm = max(tm, a.Times[p.ID])
 		}
 		list = append(list, Conversation{Tab: t, Pane: p, Title: title, Key: key, Time: tm, Unread: IsUnread(a, p)})
 	}

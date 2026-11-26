@@ -5691,8 +5691,14 @@
             "groupByStatus": "Group by status",
             "pinned": "Pinned",
             "searchChats": "Search chats",
-            "noMatches": "No matching chats"
+            "noMatches": "No matching chats",
+            "queuePill": "{{blocked}} waiting on you, {{done}} finished"
         },
+        "scrub": {
+            "label": "Jump by time and project",
+            "chats": "{{count}} chats"
+        },
+        "nextUp": "Next up",
         "newTab": {
             "button": "New tab",
             "terminal": "Terminal",

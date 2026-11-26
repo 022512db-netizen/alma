@@ -11,7 +11,6 @@ import (
 	"image/color"
 	"image/png"
 	"runtime"
-	"strconv"
 	"sync"
 	"time"
 
@@ -254,28 +253,11 @@ func hdsRouteLine(c *ui.Context, p *theme.Palette, h *herdr.Host) {
 	})
 }
 
-// hdsShortTime is useShortTime: "now", "4m", "3h" today, the weekday
-// within a week, the date before that. Times are Unix ms.
+// hdsShortTime is a row's time (hdsRowTime, as iOS's): the clock today,
+// "Yesterday", the weekday within the week, the date before that. Times
+// are Unix ms.
 func hdsShortTime(t, now int64) string {
-	ago := max(0, now-t)
-	n := time.UnixMilli(now)
-	today := time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, n.Location()).UnixMilli()
-	if t >= today {
-		switch {
-		case ago < 60_000:
-			return i18n.T("herdr.time.now", "now")
-		case ago < 3_600_000:
-			m := strconv.FormatInt(ago/60_000, 10)
-			return i18n.T("herdr.time.minutes", "{{count}}m", "count", m)
-		}
-		h := strconv.FormatInt(ago/3_600_000, 10)
-		return i18n.T("herdr.time.hours", "{{count}}h", "count", h)
-	}
-	tt := time.UnixMilli(t)
-	if ago < 6*86_400_000 {
-		return tt.Format("Mon")
-	}
-	return tt.Format("Jan 2")
+	return hdsRowTime(t, time.UnixMilli(now))
 }
 
 var (
