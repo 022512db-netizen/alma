@@ -14,6 +14,7 @@ import {
     isStop,
     lastReply,
     pendingQuestion,
+    waitsOnAnswer,
     stopBrief,
     waitsOnItself,
 } from './watch';
@@ -94,6 +95,18 @@ describe('herdr task watches', () => {
         expect(brief).toContain('alma herdr send --pane w2:p9 "<the next step');
         expect(brief).toContain('alma herdr follow --pane w2:p9 --stop');
         expect(brief).toContain('Merging, releasing and checking a release are not such questions');
+    });
+
+    it('knows a chat still waits on an answer to its question (AskUserQuestion, pi/omp ask)', () => {
+        const omp: HerdrChatItem = { id: '9', kind: 'tool', tool: { id: 't9', name: 'ask', input: { html: '<form/>' }, done: false } };
+        expect(waitsOnAnswer([{ id: '1', kind: 'user', text: 'release it' }, { id: '2', kind: 'thinking', text: 'hm' }, omp])).toBe(true);
+        expect(waitsOnAnswer([{ id: '1', kind: 'user', text: 'x' }, ask])).toBe(true);
+        // Answered, cancelled, or the person spoke since.
+        expect(waitsOnAnswer([omp].map(o => ({ ...o, tool: { ...o.tool!, result: 'Ask input was cancelled', done: true } })))).toBe(false);
+        expect(waitsOnAnswer([omp, { id: '3', kind: 'user', text: 'go on' }])).toBe(false);
+        // The last tool is something else: not a question.
+        expect(waitsOnAnswer([omp, { id: '4', kind: 'tool', tool: { id: 't4', name: 'bash', done: true, result: 'ok' } }])).toBe(false);
+        expect(waitsOnAnswer([])).toBe(false);
     });
 
     it("reads the chat's last reply and an unanswered AskUserQuestion", () => {

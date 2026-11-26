@@ -332,6 +332,21 @@ interface AskInput {
     questions?: { question?: string; header?: string; multiSelect?: boolean; options?: { label?: string; description?: string }[] }[];
 }
 
+/**
+ * Whether the chat ends on a question to the person still unanswered:
+ * Claude Code's AskUserQuestion, or pi's and omp's `ask`. Such an agent sits
+ * idle, but it is waiting on someone, not done.
+ */
+export function waitsOnAnswer(items: HerdrChatItem[]): boolean {
+    for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        if (it.kind === 'user' && !it.queued) return false;
+        if (it.kind !== 'tool' || !it.tool) continue;
+        return (it.tool.name === 'AskUserQuestion' || it.tool.name === 'ask') && !it.tool.done && it.tool.result === undefined;
+    }
+    return false;
+}
+
 /** An AskUserQuestion still waiting for its answer at the end of the chat, as text. */
 export function pendingQuestion(items: HerdrChatItem[]): string | null {
     for (let i = items.length - 1; i >= 0; i--) {

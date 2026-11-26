@@ -57,6 +57,7 @@ import {
     isStop,
     lastReply,
     pendingQuestion,
+    waitsOnAnswer,
     waitsOnItself,
     type FollowedHerdrChat,
     type HerdrTaskStop,
@@ -405,6 +406,8 @@ class HerdrService {
     /** Panes being archived: the snapshot still shows them until the tab is gone. */
     private closing = new Set<string>();
     private sweeping = false;
+    /** Panes the archive sweep found waiting on the person's answer. */
+    private awaitingAnswer = new Set<string>();
     /** Chats whose agent was quit to free the computer; the tab stays (sleep.ts). */
     readonly sleep: HerdrSleep;
     /** Panes going to sleep and waking up now. */
@@ -835,6 +838,25 @@ class HerdrService {
         }
     }
 
+    /**
+     * Chats found waiting on an answer stay out of the archive and sleep
+     * sweeps until it comes, so the next idle ones are picked in their place.
+     */
+    private async recheckAwaitingAnswer(): Promise<void> {
+        for (const id of [...this.awaitingAnswer]) if (!(await this.waitsOnAnswer(id))) this.awaitingAnswer.delete(id);
+    }
+
+    private async waitsOnAnswer(paneId: string): Promise<boolean> {
+        await this.prepareTranscript(paneId);
+        const found = this.transcriptFor(paneId);
+        if ('error' in found) return false;
+        try {
+            return waitsOnAnswer(found.transcript.readBefore(-1, 60).items);
+        } catch {
+            return false;
+        }
+    }
+
     private async waitsOnItself(paneId: string): Promise<boolean> {
         await this.prepareTranscript(paneId);
         const found = this.transcriptFor(paneId);
@@ -1209,6 +1231,7 @@ class HerdrService {
         this.sweeping = true;
         try {
             const pinned = new Set(this.pins.list());
+            await this.recheckAwaitingAnswer();
             const picks = pickArchivable(this.hub.currentSnapshot(), {
                 maxTabs: prefs.max_tabs,
                 idleMs: prefs.idle_hours * 3_600_000,
@@ -1217,6 +1240,7 @@ class HerdrService {
                 lastActive: p => this.lastActive(p),
                 keep: p =>
                     pinned.has(p.tab_id) ||
+                    this.awaitingAnswer.has(p.pane_id) ||
                     !!this.watches.get(p.pane_id) ||
                     !!this.remoteAddress(p.pane_id) ||
                     this.viewers.has(p.pane_id) ||
@@ -1224,6 +1248,12 @@ class HerdrService {
             });
             let n = 0;
             for (const c of picks) {
+                // A chat waiting on the person's answer isn't done with,
+                // however long the answer takes (omp's `ask` leaves it idle).
+                if (await this.waitsOnAnswer(c.pane.pane_id)) {
+                    this.awaitingAnswer.add(c.pane.pane_id);
+                    continue;
+                }
                 try {
                     await this.archivePane(c.pane.pane_id, 'auto', c.lastActive);
                     n++;
@@ -1307,6 +1337,7 @@ class HerdrService {
         if (!prefs.sleep_enabled || this.sleepSweeping || !this.hub.isOnline()) return 0;
         this.sleepSweeping = true;
         try {
+            await this.recheckAwaitingAnswer();
             const picks = pickSleepable(this.hub.currentSnapshot(), {
                 idleMs: prefs.sleep_minutes * 60_000,
                 now: Date.now(),
@@ -1318,10 +1349,16 @@ class HerdrService {
                     this.viewers.has(p.pane_id) ||
                     this.closing.has(p.pane_id) ||
                     this.waking.has(p.pane_id) ||
-                    this.sleep.has(p.pane_id),
+                    this.sleep.has(p.pane_id) ||
+                    this.awaitingAnswer.has(p.pane_id),
             });
             let n = 0;
             for (const c of picks) {
+                // Quitting the agent would cancel the question it asked.
+                if (await this.waitsOnAnswer(c.pane.pane_id)) {
+                    this.awaitingAnswer.add(c.pane.pane_id);
+                    continue;
+                }
                 try {
                     await this.sleepPane(c.pane.pane_id);
                     n++;
