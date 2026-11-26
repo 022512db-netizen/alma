@@ -3,7 +3,7 @@ package app
 // Time in the agents list (iOS AgentTimeline.swift): when each chat last
 // moved, the sections the settled chats fall into by it, the time × project
 // grid the scrubber at the list's right edge opens (hds_scrub.go), and the
-// queue Next Up walks (hdc_nextup.go). Pure, for the tests.
+// queue the sidebar's pill counts. Pure, for the tests.
 
 import (
 	"math"
@@ -395,16 +395,6 @@ func hdsDoneUnread(list []herdr.Conversation) int {
 		}
 	}
 	return n
-}
-
-// hdsNextUp is the first chat in the queue in another tab than tabID.
-func hdsNextUp(list []herdr.Conversation, tabID string) (herdr.Conversation, bool) {
-	for _, cv := range hdsQueue(list) {
-		if cv.Tab.ID != tabID {
-			return cv, true
-		}
-	}
-	return herdr.Conversation{}, false
 }
 
 // ---- content search ----

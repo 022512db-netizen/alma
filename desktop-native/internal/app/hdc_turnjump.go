@@ -68,7 +68,6 @@ func (a *App) hdcTurnKeys(c *ui.Context, ps *hdcPaneSt) {
 	case a.pal.open:
 	case a.palKey(c, "previousTurn"): // ⌘⌥↑ unless rebound (settings_keybindings.go)
 		d = -1
-	case a.hds.nuOn: // hdc_nextup.go: ⌥⌘↓ opens the next chat while its bar shows
 	case a.palKey(c, "nextTurn"):
 		d = 1
 	}

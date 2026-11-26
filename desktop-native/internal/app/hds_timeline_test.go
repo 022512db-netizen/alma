@@ -178,7 +178,7 @@ func TestHdsShortName(t *testing.T) {
 	}
 }
 
-func TestHdsQueueAndNextUp(t *testing.T) {
+func TestHdsQueue(t *testing.T) {
 	cv := func(tab, pane string, st herdr.AgentStatus, unread bool, at int64) herdr.Conversation {
 		return herdr.Conversation{Tab: herdr.Tab{ID: tab}, Pane: herdr.Pane{ID: pane, TabID: tab, Agent: "claude", AgentStatus: st}, Unread: unread, Time: at}
 	}
@@ -199,40 +199,6 @@ func TestHdsQueueAndNextUp(t *testing.T) {
 	}
 	if hdsDoneUnread(list) != 3 {
 		t.Fatalf("done unread %d", hdsDoneUnread(list))
-	}
-	if n, ok := hdsNextUp(list, "t2"); !ok || n.Pane.ID != "p3" {
-		t.Fatalf("next after t2: %v %v", n.Pane.ID, ok)
-	}
-	if n, ok := hdsNextUp(list, "t9"); !ok || n.Pane.ID != "p2" {
-		t.Fatalf("next from elsewhere: %v %v", n.Pane.ID, ok)
-	}
-	if _, ok := hdsNextUp(list[3:5], "t4"); ok {
-		t.Fatal("a queue with nothing in it offered a chat")
-	}
-}
-
-func TestHdcNextUpPick(t *testing.T) {
-	list := []herdr.Conversation{
-		{Tab: herdr.Tab{ID: "t1"}, Pane: herdr.Pane{ID: "p1", TabID: "t1", Agent: "claude", AgentStatus: herdr.StatusBlocked}},
-		{Tab: herdr.Tab{ID: "t2"}, Pane: herdr.Pane{ID: "p2", TabID: "t2", Agent: "claude", AgentStatus: herdr.StatusBlocked}},
-	}
-	me := herdr.Pane{ID: "p1", TabID: "t1", Agent: "claude"}
-	for _, c := range []struct {
-		from bool
-		st   herdr.AgentStatus
-		ok   bool
-	}{
-		{true, herdr.StatusIdle, true},
-		{true, herdr.StatusDone, true},
-		{true, herdr.StatusWorking, false},
-		{true, herdr.StatusBlocked, false},
-		{false, herdr.StatusIdle, false},
-	} {
-		me.AgentStatus = c.st
-		cv, ok := hdcNextUpPick(c.from, me, list)
-		if ok != c.ok || (ok && cv.Pane.ID != "p2") {
-			t.Errorf("from %v status %q: %v %q", c.from, c.st, ok, cv.Pane.ID)
-		}
 	}
 }
 

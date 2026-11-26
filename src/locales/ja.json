@@ -5578,7 +5578,6 @@
             "label": "時間とプロジェクトで移動",
             "chats": "{{count}} 件のチャット"
         },
-        "nextUp": "次へ",
         "newTab": {
             "button": "新規タブ",
             "terminal": "ターミナル",

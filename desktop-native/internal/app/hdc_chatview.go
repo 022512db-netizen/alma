@@ -417,7 +417,6 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		a.hdcQuoteBar(c, p, s, ps, wrap.Bounds()) // hdc_quote.go
 		ui.Column(c.Key("hdc-bottom")).FillWidth().Shrink(0).PaddingEnd(8.125).Children(func() {
 			a.hdcSwarmStrip(c, p, ps)
-			a.hdcNextUp(c, p, ps) // hdc_nextup.go
 			a.hdcBarArea(c, p, s, ps, restart, bar, subagents, showsWorking, activity, turnStart, showScreen)
 			a.hdcComposer(c, p, s, ps, st, showScreen)
 			hdcSessionInfo(c, p, st.Settings, st.Home)

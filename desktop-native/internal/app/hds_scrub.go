@@ -89,7 +89,8 @@ func (a *App) hdsScrubFeed(snap herdr.Snapshot, project *herdr.Workspace, settle
 }
 
 // hdsTrayPill stands in at the top for Needs you once it scrolled away:
-// how many wait on you, how many finished unread. A click goes back up.
+// how many wait on you, how many finished unread. A click goes back up to
+// Needs you, or, with nothing waiting, to the newest finished chat.
 func (a *App) hdsTrayPill(c *ui.Context, p *theme.Palette, blocked, done int) {
 	s := &a.hds
 	open := s.trayGone && blocked+done > 0
@@ -136,7 +137,15 @@ func (a *App) hdsTrayPill(c *ui.Context, p *theme.Palette, blocked, done int) {
 				hdsPrefFlag("alma.herdr.needsYouFolded", false)
 			}
 			s.land = nil
-			s.navScroll.ScrollTo(0, 0, ui.Animation{Duration: 280 * time.Millisecond, Ease: hdcEaseInOut})
+			if blocked == 0 && s.trayDoneID != "" {
+				if _, folded, pref := a.hdsTimeFold(hdsTimeSection(s.trayDoneTime, time.Now())); *folded {
+					*folded = false
+					hdsPrefFlag(pref, false)
+				}
+				s.land = &hdsLand{id: s.trayDoneID, at: time.Now(), lastY: float32(math.NaN())}
+			} else {
+				s.navScroll.ScrollTo(0, 0, ui.Animation{Duration: 280 * time.Millisecond, Ease: hdcEaseInOut})
+			}
 		}
 	})
 }
@@ -278,7 +287,7 @@ func (a *App) hdsScrubPanel(c *ui.Context, p *theme.Palette, g hdsScrubGrid, ope
 			for ri, rw := range g.Rows {
 				n := g.Counts[ri][ci]
 				y0 := hdsScrubHeadH + 4 + float32(ri)*sc.rowH
-				cell := ui.Row(c.Key("c"+strconv.Itoa(ri)+"-"+strconv.Itoa(ci))).Absolute().Left(x0 + 1.5).Top(y0 + 1.5).
+				cell := ui.Row(c.Key("c"+strconv.Itoa(ri)+"-"+strconv.Itoa(ci))).Absolute().Left(x0+1.5).Top(y0+1.5).
 					Size(w-3, sc.rowH-3).Radius(5).AlignItems(ui.Center)
 				if n > 0 {
 					cell.Background(accent.Alpha(.18 + .62*float32(n)/peak))
@@ -304,7 +313,7 @@ func (a *App) hdsScrubPanel(c *ui.Context, p *theme.Palette, g hdsScrubGrid, ope
 	n := g.Counts[row][col]
 	text := g.Cols[col].Title + " · " + g.Rows[row].Title + " · " + i18n.T("herdr.scrub.chats", "{{count}} chats", "count", strconv.Itoa(n))
 	y := f.Y + hdsScrubHeadH + 4 + (float32(row)+.5)*sc.rowH - 15
-	bub := ui.Row(c.Key("hds-scrub-bubble")).Absolute().Left(f.X + f.W + 10).Top(y).Height(30).Radius(15).Padding(0, 12).
+	bub := ui.Row(c.Key("hds-scrub-bubble")).Absolute().Left(f.X+f.W+10).Top(y).Height(30).Radius(15).Padding(0, 12).
 		AlignItems(ui.Center).PassThrough().BackdropBlur(24).Background(bg).Border(1, ring).Shadow(0, 3, 10, 0, shadow).Opacity(v)
 	bub.Transition(ui.ElementTransition{Animation: &ui.Animation{Duration: 120 * time.Millisecond, Ease: hdcEaseInOut}})
 	bub.Children(func() {

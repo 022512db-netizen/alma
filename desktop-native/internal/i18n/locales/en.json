@@ -5710,7 +5710,6 @@
             "label": "Jump by time and project",
             "chats": "{{count}} chats"
         },
-        "nextUp": "Next up",
         "newTab": {
             "button": "New tab",
             "terminal": "Terminal",

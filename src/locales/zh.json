@@ -5694,7 +5694,6 @@
             "label": "按时间和项目跳转",
             "chats": "{{count}} 个对话"
         },
-        "nextUp": "下一个",
         "newTab": {
             "button": "新标签页",
             "terminal": "终端",

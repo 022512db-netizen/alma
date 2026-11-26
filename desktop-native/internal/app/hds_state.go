@@ -183,11 +183,10 @@ type hdsState struct {
 	// What the chats' own words matched (hds_contentsearch.go).
 	hits hdsHits
 	snip hdsSnip
-	// hdc_nextup.go: the pane last opened, whether it was blocked or done
-	// then, and whether the Next up bar showed in the last frame.
-	nuKey        string
-	nuFrom, nuOn bool
-	nuAt         time.Time
+	// The pill's way down when nothing waits on you: the newest finished
+	// chat not opened since, and when it moved (hdsTrayPill).
+	trayDoneID   string
+	trayDoneTime int64
 }
 
 // hdsConnect starts the herdr side for the local server at base: the

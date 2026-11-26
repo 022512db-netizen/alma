@@ -926,6 +926,15 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		a.hdsWorkspaceBar(c, p, sel, pid)
 	}
 	s.trayBlocked, s.trayDone = len(urgent), hdsDoneUnread(list)
+	s.trayDoneID, s.trayDoneTime = "", 0
+	if hdsKnowsTimes(snap) {
+		for _, cv := range hdsQueue(list) {
+			if cv.Pane.AgentStatus == herdr.StatusDone {
+				s.trayDoneID, s.trayDoneTime = cv.RowID(), cv.Time
+				break
+			}
+		}
+	}
 	a.hds.folding = false
 	now := c.Now()
 	a.hds.accW = hdsAccWidth(c, append(append([]herdr.Conversation{}, pinned...), list...), now.UnixMilli())
