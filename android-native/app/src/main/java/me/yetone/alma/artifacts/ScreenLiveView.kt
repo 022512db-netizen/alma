@@ -899,53 +899,61 @@ fun ScreenStage(
                     val perPoint = if (page.width > 0) fit.width / page.width else 0f
                     val c = live.cursor
                     ScreenCursor(Offset(c.x * perPoint * zoom.scale + zoom.offset.x, c.y * perPoint * zoom.scale + zoom.offset.y), live.cursorShape)
-                    ScreenTrackpad(
-                        live = live,
-                        size = fit,
-                        viewport = viewport,
-                        zoom = zoom,
-                        onZoom = onZoom,
-                        modifier = Modifier.size(viewport.width.dp, viewport.height.dp),
-                    )
-                } else PageTouchSurface(
-                    size = fit,
-                    pageSize = live.displaySize,
-                    zoom = zoom,
-                    onZoom = onZoom,
-                    viewport = viewport,
-                    longPress = true,
-                    tapDrag = true,
-                    mouse = true,
-                    onEvent = { event ->
-                        when (event) {
-                            is PageTouchSurface.Event.Tap -> {
-                                Haptics.impact(Haptics.Impact.Light)
-                                mark(event.at, false)
-                                live.click(event.at)
-                            }
-                            // The hold already buzzed as it armed.
-                            is PageTouchSurface.Event.LongPress -> {
-                                mark(event.at, true)
-                                live.rightClick(event.at)
-                            }
-                            is PageTouchSurface.Event.Scroll -> live.scroll(event.at, event.by)
-                            is PageTouchSurface.Event.SelectStart -> live.selectStart(event.at)
-                            is PageTouchSurface.Event.SelectMove -> live.selectMove(event.at)
-                            is PageTouchSurface.Event.SelectEnd -> live.selectEnd(event.at)
-                            is PageTouchSurface.Event.MouseMove -> live.selectMove(event.at)
-                            is PageTouchSurface.Event.MouseDown -> live.mouseDown(event.at)
-                            is PageTouchSurface.Event.MouseUp -> live.selectEnd(event.at)
-                            is PageTouchSurface.Event.MouseRight -> live.rightClick(event.at)
-                        }
-                    },
-                    // The touch view covers the box, not the magnified page:
-                    // its origin is the box's, so finger and picture agree.
-                    modifier = Modifier.size(viewport.width.dp, viewport.height.dp),
-                )
+                }
                 if (tapMarks.isNotEmpty() && live.displaySize.width > 0) {
                     ScreenTapMarks(tapMarks.toList(), fit.width / live.displaySize.width * zoom.scale, zoom.offset)
                 }
             }
+            // One touch view over the whole room, the box at `origin` in it,
+            // so finger and picture agree and the black beside or below the
+            // picture takes a pinch too. With one window shown, a tall one
+            // or any held sideways, that black is most of the screen: a
+            // pinch on it did nothing (Discord: Been).
+            val origin = screenStageOrigin(viewport, room)
+            if (ScreenPointerMode.mouse && live.phoneDrawsPointer) {
+                ScreenTrackpad(
+                    live = live,
+                    size = fit,
+                    viewport = viewport,
+                    zoom = zoom,
+                    onZoom = onZoom,
+                    origin = origin,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else PageTouchSurface(
+                size = fit,
+                pageSize = live.displaySize,
+                zoom = zoom,
+                onZoom = onZoom,
+                viewport = viewport,
+                origin = origin,
+                longPress = true,
+                tapDrag = true,
+                mouse = true,
+                onEvent = { event ->
+                    when (event) {
+                        is PageTouchSurface.Event.Tap -> {
+                            Haptics.impact(Haptics.Impact.Light)
+                            mark(event.at, false)
+                            live.click(event.at)
+                        }
+                        // The hold already buzzed as it armed.
+                        is PageTouchSurface.Event.LongPress -> {
+                            mark(event.at, true)
+                            live.rightClick(event.at)
+                        }
+                        is PageTouchSurface.Event.Scroll -> live.scroll(event.at, event.by)
+                        is PageTouchSurface.Event.SelectStart -> live.selectStart(event.at)
+                        is PageTouchSurface.Event.SelectMove -> live.selectMove(event.at)
+                        is PageTouchSurface.Event.SelectEnd -> live.selectEnd(event.at)
+                        is PageTouchSurface.Event.MouseMove -> live.selectMove(event.at)
+                        is PageTouchSurface.Event.MouseDown -> live.mouseDown(event.at)
+                        is PageTouchSurface.Event.MouseUp -> live.selectEnd(event.at)
+                        is PageTouchSurface.Event.MouseRight -> live.rightClick(event.at)
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     } else {
         Box(modifier.fillMaxWidth().aspectRatio(aspect).clipToBounds().background(Color.Black)) {
@@ -953,6 +961,11 @@ fun ScreenStage(
         }
     }
 }
+
+/** Where the box the picture shows through sits in the room (dp): in its
+ *  middle, as the stage centres it. */
+internal fun screenStageOrigin(viewport: Size, room: Size): Offset =
+    Offset((room.width - viewport.width) / 2f, (room.height - viewport.height) / 2f)
 
 /** The picture at 1×: as wide as the room allows, or as tall (dp). */
 internal fun screenStageFit(aspect: Float, room: Size): Size {

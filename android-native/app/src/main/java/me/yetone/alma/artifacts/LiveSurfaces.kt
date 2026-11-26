@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerType
@@ -217,6 +218,11 @@ fun PageTouchSurface(
      *  past the 1× box (the Mac screen fills the room as it is zoomed);
      *  null keeps it the size of the page at 1×. */
     viewport: Size? = null,
+    /** Where the box sits in this surface when the surface reaches past
+     *  it (dp): the Mac screen's touch view covers the whole room, so the
+     *  black beside a narrow picture takes a pinch too. A finger that lands
+     *  there outside a pinch does nothing. */
+    origin: Offset = Offset.Zero,
     /** Report a held finger as `LongPress` (off for the browser, whose
      *  pages have no right-click to speak of). */
     longPress: Boolean = false,
@@ -240,6 +246,7 @@ fun PageTouchSurface(
     val sizeS = rememberUpdatedState(size)
     val pageS = rememberUpdatedState(pageSize)
     val viewportS = rememberUpdatedState(viewport ?: size)
+    val originS = rememberUpdatedState(origin)
     val zoomS = rememberUpdatedState(zoom)
     val onZoomS = rememberUpdatedState(onZoom)
     val onEventS = rememberUpdatedState(onEvent)
@@ -248,7 +255,7 @@ fun PageTouchSurface(
     val glide = remember { arrayOfNulls<Job>(1) }
 
     Box(
-        modifier.then(if (mouse) Modifier.mouseInput(sizeS, pageS, viewportS, zoomS, onEventS) else Modifier).pointerInput(longPress, tapDrag, mouse, momentum) {
+        modifier.then(if (mouse) Modifier.mouseInput(sizeS, pageS, viewportS, originS, zoomS, onEventS) else Modifier).pointerInput(longPress, tapDrag, mouse, momentum) {
             val density = this.density
             awaitEachGesture {
                 // The zoom as this gesture last set it: the parent's state
@@ -260,7 +267,10 @@ fun PageTouchSurface(
                 }
                 val size = sizeS.value
                 val viewport = viewportS.value
+                val origin = originS.value
                 val pageScale = if (size.width > 0 && pageS.value.width > 0) pageS.value.width / size.width else 1f
+                // A finger's place in the box's own dp.
+                fun at(c: PointerInputChange): Offset = c.position / density - origin
 
                 fun pagePoint(p: Offset): Offset {
                     val x = (p.x.coerceIn(0f, viewport.width) - z.offset.x) / z.scale
@@ -294,10 +304,12 @@ fun PageTouchSurface(
                     while (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }) Unit
                     return@awaitEachGesture
                 }
-                val start = down.position / density
+                val start = at(down)
                 val tapAgain = down.uptimeMillis - lastTap.at < PageTouchSurface.tapAgainMillis &&
                     (start - lastTap.box).getDistance() < PageTouchSurface.tapAgainDistance
-                val selectArmed = tapDrag && tapAgain
+                // Down beside the picture: only a pinch (a second finger) counts.
+                val outside = !pageTouchInBox(start, viewport)
+                val selectArmed = tapDrag && tapAgain && !outside
                 var selecting = false
                 var last = start
                 var moved = false
@@ -313,7 +325,7 @@ fun PageTouchSurface(
                 velocity.addPosition(down.uptimeMillis, down.position)
 
                 while (true) {
-                    val waitHold = longPress && !selectArmed && !moved && !pinched && !holding
+                    val waitHold = longPress && !selectArmed && !moved && !pinched && !holding && !outside
                     val event = if (waitHold) {
                         val elapsed = (currentEvent.changes.firstOrNull()?.uptimeMillis ?: down.uptimeMillis) - down.uptimeMillis
                         withTimeoutOrNull(max(1L, 450L - elapsed)) { awaitPointerEvent(PointerEventPass.Initial) }
@@ -333,8 +345,8 @@ fun PageTouchSurface(
                     event.changes.forEach { it.consume() }
 
                     if (pressed.size >= 2) {
-                        val a = pressed[0].position / density
-                        val b = pressed[1].position / density
+                        val a = at(pressed[0])
+                        val b = at(pressed[1])
                         val mid = (a + b) / 2f
                         val dist = max(1f, hypot(a.x - b.x, a.y - b.y))
                         if (!pinching) {
@@ -365,12 +377,12 @@ fun PageTouchSurface(
 
                     if (selecting) {
                         if (pressed.isEmpty()) {
-                            val up = event.changes.firstOrNull()?.position?.div(density) ?: last
+                            val up = event.changes.firstOrNull()?.let(::at) ?: last
                             selecting = false
                             onEventS.value(PageTouchSurface.Event.SelectEnd(pagePoint(up)))
                             break
                         }
-                        val p = pressed[0].position / density
+                        val p = at(pressed[0])
                         last = p
                         onEventS.value(PageTouchSurface.Event.SelectMove(pagePoint(p)))
                         continue
@@ -384,8 +396,10 @@ fun PageTouchSurface(
                     }
 
                     if (pressed.isEmpty()) {
-                        val up = event.changes.firstOrNull()?.position?.div(density) ?: last
-                        if (!moved && !pinched) {
+                        val up = event.changes.firstOrNull()?.let(::at) ?: last
+                        if (outside && !pinched) {
+                            // Nothing there to click.
+                        } else if (!moved && !pinched) {
                             if (holding) {
                                 onEventS.value(PageTouchSurface.Event.LongPress(holdAt))
                             } else {
@@ -419,8 +433,8 @@ fun PageTouchSurface(
 
                     // One finger: after a pinch it is only lifting off.
                     velocity.addPosition(pressed[0].uptimeMillis, pressed[0].position)
-                    val p = pressed[0].position / density
-                    if (pinched) { last = p; continue }
+                    val p = at(pressed[0])
+                    if (pinched || outside) { last = p; continue }
                     if (!moved) {
                         if ((p - start).getDistance() * density < slop) continue
                         moved = true
@@ -443,6 +457,10 @@ fun PageTouchSurface(
     )
 }
 
+/** Whether a point in the box's own dp is on the box the page shows through. */
+internal fun pageTouchInBox(p: Offset, viewport: Size): Boolean =
+    p.x >= 0f && p.y >= 0f && p.x <= viewport.width && p.y <= viewport.height
+
 /** PageTouchSurface's memory of the last tap, across gestures. */
 private class LastTap {
     var at = 0L
@@ -457,6 +475,7 @@ private fun Modifier.mouseInput(
     sizeS: androidx.compose.runtime.State<Size>,
     pageS: androidx.compose.runtime.State<Size>,
     viewportS: androidx.compose.runtime.State<Size>,
+    originS: androidx.compose.runtime.State<Offset>,
     zoomS: androidx.compose.runtime.State<PageZoom>,
     onEventS: androidx.compose.runtime.State<(PageTouchSurface.Event) -> Unit>,
 ): Modifier = this.pointerHoverIcon(PointerIcon(android.view.PointerIcon.TYPE_NULL)).pointerInput(Unit) {
@@ -470,7 +489,7 @@ private fun Modifier.mouseInput(
             val viewport = viewportS.value
             val z = zoomS.value
             val pageScale = if (size.width > 0 && pageS.value.width > 0) pageS.value.width / size.width else 1f
-            val p = ch.position / density
+            val p = ch.position / density - originS.value
             val at = Offset(
                 ((p.x.coerceIn(0f, viewport.width) - z.offset.x) / z.scale).coerceIn(0f, max(0f, size.width)) * pageScale,
                 ((p.y.coerceIn(0f, viewport.height) - z.offset.y) / z.scale).coerceIn(0f, max(0f, size.height)) * pageScale,

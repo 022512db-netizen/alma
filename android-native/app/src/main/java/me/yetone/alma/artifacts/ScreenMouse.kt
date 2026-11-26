@@ -298,10 +298,14 @@ internal fun ScreenTrackpad(
     viewport: Size,
     zoom: PageZoom,
     onZoom: (PageZoom) -> Unit,
+    /** Where the box sits in this pad when the pad covers the whole room
+     *  (dp): a pinch's middle is in the box's own dp. */
+    origin: Offset = Offset.Zero,
     modifier: Modifier = Modifier,
 ) {
     val sizeS = rememberUpdatedState(size)
     val viewportS = rememberUpdatedState(viewport)
+    val originS = rememberUpdatedState(origin)
     val zoomS = rememberUpdatedState(zoom)
     val onZoomS = rememberUpdatedState(onZoom)
     val slop = LocalViewConfiguration.current.touchSlop
@@ -364,7 +368,7 @@ internal fun ScreenTrackpad(
                 live.stopGlide()
                 val twoVelocity = VelocityTracker()
                 val primary: PointerId = down.id
-                val start = down.position / density
+                val start = (down.position / density - originS.value)
                 var last = start
                 lastAt = down.uptimeMillis
 
@@ -397,7 +401,7 @@ internal fun ScreenTrackpad(
                     if (pressed.isEmpty()) {
                         // The lift can carry the last bit of travel.
                         if (phase == Phase.Moving || phase == Phase.Dragging) {
-                            event.changes.firstOrNull { it.id == primary }?.let { moveBy(it.position / density - last, now) }
+                            event.changes.firstOrNull { it.id == primary }?.let { moveBy((it.position / density - originS.value) - last, now) }
                         }
                         when (phase) {
                             Phase.Pending, Phase.Holding -> {
@@ -417,8 +421,8 @@ internal fun ScreenTrackpad(
                     }
 
                     if (pressed.size >= 2 && phase in setOf(Phase.Pending, Phase.Moving, Phase.Two, Phase.Scrolling, Phase.Pinching)) {
-                        val a = pressed[0].position / density
-                        val b = pressed[1].position / density
+                        val a = (pressed[0].position / density - originS.value)
+                        val b = (pressed[1].position / density - originS.value)
                         val mid = (a + b) / 2f
                         val dist = max(1f, hypot(a.x - b.x, a.y - b.y))
                         when (phase) {
@@ -478,7 +482,7 @@ internal fun ScreenTrackpad(
 
                     // One finger: the first one, or whichever is left.
                     val change = pressed.firstOrNull { it.id == primary } ?: pressed[0]
-                    val p = change.position / density
+                    val p = (change.position / density - originS.value)
                     when (phase) {
                         Phase.Pending -> if ((p - start).getDistance() > slopDp) {
                             phase = Phase.Moving
