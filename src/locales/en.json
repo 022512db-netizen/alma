@@ -4592,7 +4592,16 @@
         "content": "Content",
         "result": "Result",
         "noOutput": "No output",
-        "fileChanges": "File Changes"
+        "fileChanges": "File Changes",
+        "shell": {
+            "waiting": "Waiting for output",
+            "running": "Running",
+            "done": "Done",
+            "exitCode": "Exit code {{code}}",
+            "timedOut": "Timed out",
+            "killed": "Killed by {{signal}}",
+            "partial": "… only part of the output is shown"
+        }
     },
     "threadResources": {
         "outputs": "Outputs",

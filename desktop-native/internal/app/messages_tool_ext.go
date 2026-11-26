@@ -104,6 +104,10 @@ func (a *App) msgToolDetailExt(c *ui.Context, p *theme.Palette, pt *api.Part) bo
 		a.tkTaskOutputBlock(c, p, nil, pt) // TaskOutputToolBlock (tk_task.go)
 		return true
 	}
+	if name == "BashOutput" && a.msgBashOutputBare(c, p, pt) { // msg_bashoutput.go
+		a.msgApprovalBlock(c, p, pt)
+		return true
+	}
 	if name == "run_script" {
 		a.msgArguments(c, p, pt)
 		if pt.State == "input-available" || pt.State == "input-streaming" {

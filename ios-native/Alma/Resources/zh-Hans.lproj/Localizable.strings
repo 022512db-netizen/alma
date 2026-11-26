@@ -915,6 +915,7 @@
 "hourly" = "每小时";
 "Input" = "输入";
 "Killed" = "终止";
+"Killed by %@" = "被 %@ 终止";
 "Made" = "已修改";
 "Making" = "正在修改";
 "Memory is off on the Mac." = "Mac 上的记忆已关闭。";

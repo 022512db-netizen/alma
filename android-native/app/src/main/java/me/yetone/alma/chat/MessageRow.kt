@@ -1945,7 +1945,18 @@ private data class ShellResult(
     val exitCode: Int?,
     val durationMs: Double?,
     val timedOut: Boolean,
+    // BashOutput reads a background shell that may still be going, or that
+    // a signal ended (electron/tools/bashOutput.ts).
+    val running: Boolean = false,
+    val signal: String? = null,
 )
+
+/** A BashOutput read's run time, from its start and finish stamps. */
+private fun shellDurationMs(o: Map<String, JsonValue>): Double? {
+    val start = o["startedAt"]?.string?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() } ?: return null
+    val end = o["finishedAt"]?.string?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() } ?: return null
+    return (end.toEpochMilli() - start.toEpochMilli()).toDouble()
+}
 
 private fun shellResult(part: Part): ShellResult? {
     val so = part.streamingOutput
@@ -1956,8 +1967,10 @@ private fun shellResult(part: Part): ShellResult? {
         stdout = o["stdout"]?.string ?: "",
         stderr = o["stderr"]?.string ?: "",
         exitCode = o["exitCode"]?.int,
-        durationMs = o["durationMs"]?.double,
+        durationMs = o["durationMs"]?.double ?: shellDurationMs(o),
         timedOut = o["timedOut"]?.bool ?: false,
+        running = o["running"]?.bool ?: false,
+        signal = o["signal"]?.string,
     )
 }
 
@@ -1990,6 +2003,8 @@ fun ToolDetailSheet(part: Part, onDismiss: () -> Unit) {
     }
     val label = ToolRowLabel.from(part)
     val secondaryInputs: List<Pair<String, String>> = run {
+        // A background shell's id and wait time say nothing to a reader.
+        if (part.toolName == "BashOutput") return@run emptyList()
         val o = input.obj ?: return@run emptyList()
         val headline = label.`object`
         o.keys.sorted().mapNotNull { k ->
@@ -2060,9 +2075,12 @@ private fun ToolStatusLine(part: Part, sh: ShellResult?) {
                 }
                 "output-available" -> {
                     val code = sh?.exitCode
-                    if (code != null && code != 0) {
+                    if (sh != null && sh.running) {
+                        Sym("clock", style, Sys.secondaryLabel)
+                        T("Running", style)
+                    } else if (sh != null && (sh.timedOut || (code != null && code != 0) || sh.signal != null)) {
                         Sym("exclamationmark.circle.fill", style, Sys.orange)
-                        T(if (sh.timedOut) "Timed out" else "Exit $code", style)
+                        T(if (sh.timedOut) "Timed out" else if (code != null && code != 0) "Exit $code" else "Killed by ${sh.signal}", style)
                     } else {
                         Sym("checkmark.circle.fill", style, Theme.accent)
                         T("Done", style)

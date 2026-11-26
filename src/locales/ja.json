@@ -4438,7 +4438,16 @@
         "content": "内容",
         "result": "結果",
         "noOutput": "出力なし",
-        "fileChanges": "ファイル変更"
+        "fileChanges": "ファイル変更",
+        "shell": {
+            "waiting": "出力を待っています",
+            "running": "実行中",
+            "done": "完了",
+            "exitCode": "終了コード {{code}}",
+            "timedOut": "タイムアウト",
+            "killed": "{{signal}} で終了",
+            "partial": "… 出力の一部のみ表示"
+        }
     },
     "threadResources": {
         "outputs": "成果物",

@@ -1712,6 +1712,20 @@ struct ToolDetailSheet: View {
         var exitCode: Int?
         var durationMs: Double?
         var timedOut: Bool
+        /// BashOutput reads a background shell that may still be going, or
+        /// that a signal ended (electron/tools/bashOutput.ts).
+        var running = false
+        var signal: String?
+    }
+
+    /// A BashOutput read's run time, from its start and finish stamps.
+    private static func shellDurationMs(_ o: [String: JSONValue]) -> Double? {
+        guard let s = o["startedAt"]?.string, let f = o["finishedAt"]?.string else { return nil }
+        let parse = { (t: String) in
+            (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(t)) ?? (try? Date.ISO8601FormatStyle().parse(t))
+        }
+        guard let start = parse(s), let end = parse(f) else { return nil }
+        return end.timeIntervalSince(start) * 1000
     }
 
     private var shell: ShellResult? {
@@ -1722,8 +1736,10 @@ struct ToolDetailSheet: View {
         return ShellResult(stdout: o["stdout"]?.string ?? "",
                            stderr: o["stderr"]?.string ?? "",
                            exitCode: o["exitCode"]?.int,
-                           durationMs: o["durationMs"]?.double,
-                           timedOut: o["timedOut"]?.bool ?? false)
+                           durationMs: o["durationMs"]?.double ?? Self.shellDurationMs(o),
+                           timedOut: o["timedOut"]?.bool ?? false,
+                           running: o["running"]?.bool ?? false,
+                           signal: o["signal"]?.string)
     }
 
     private var outputText: String {
@@ -1752,7 +1768,8 @@ struct ToolDetailSheet: View {
     }
 
     private var secondaryInputs: [(String, String)] {
-        guard let o = input.object else { return [] }
+        // A background shell's id and wait time say nothing to a reader.
+        guard let o = input.object, part.toolName != "BashOutput" else { return [] }
         let headline = ToolRowLabel.from(part).object
         return o.keys.sorted().compactMap { k in
             if k == primaryInput?.key { return nil }
@@ -1826,9 +1843,18 @@ struct ToolDetailSheet: View {
                 Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.Text.destructive)
                 Text("Failed")
             case "output-available":
-                if let sh, let code = sh.exitCode, code != 0 {
+                if let sh, sh.running {
+                    Image(systemName: "clock").foregroundStyle(.secondary)
+                    Text("Running")
+                } else if let sh, sh.timedOut || (sh.exitCode ?? 0) != 0 || sh.signal != nil {
                     Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
-                    Text(sh.timedOut ? "Timed out" : "Exit \(code)")
+                    if sh.timedOut {
+                        Text("Timed out")
+                    } else if let code = sh.exitCode, code != 0 {
+                        Text("Exit \(code)")
+                    } else {
+                        Text("Killed by \(sh.signal ?? "")")
+                    }
                 } else {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent)
                     Text("Done")

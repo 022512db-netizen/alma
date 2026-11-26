@@ -4582,7 +4582,16 @@
         "content": "内容",
         "result": "结果",
         "noOutput": "无输出",
-        "fileChanges": "文件变更"
+        "fileChanges": "文件变更",
+        "shell": {
+            "waiting": "等待输出",
+            "running": "运行中",
+            "done": "已结束",
+            "exitCode": "退出码 {{code}}",
+            "timedOut": "已超时",
+            "killed": "被 {{signal}} 终止",
+            "partial": "… 仅显示部分输出"
+        }
     },
     "threadResources": {
         "outputs": "产出",
