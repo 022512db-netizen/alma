@@ -421,6 +421,10 @@ func c1ArtRelPath(abs, root string) (string, bool) {
 	if b == "" {
 		return "", false
 	}
+	if c1ArtHasDotDot(a) {
+		// "<root>/../x" starts with root's text and lies outside it.
+		a = c1ArtCleanAbs(a)
+	}
 	ac, bc := a, b
 	if c1ArtIsWinPath(a) && c1ArtIsWinPath(b) {
 		ac, bc = strings.ToLower(a), strings.ToLower(b)
@@ -434,15 +438,9 @@ func c1ArtRelPath(abs, root string) (string, bool) {
 	return "", false
 }
 
-// c1ArtFilePath is selectFile's path: an absolute path inside the
-// workspace opens by its relative path; any other absolute path stays (an
-// external file).
+// c1ArtFilePath is selectFile's path: a path inside the workspace opens by
+// its relative path; any other opens by its absolute path (an external
+// file), a relative one that climbs out of the workspace included.
 func (a *App) c1ArtFilePath(path string) string {
-	if c1ArtIsAbs(path) {
-		if rel, ok := c1ArtRelPath(path, a.artS().wsPath); ok && rel != "" {
-			return rel
-		}
-		return path
-	}
-	return strings.TrimPrefix(path, "./")
+	return c1ArtDockPath(path, a.artS().wsPath) // c1_art_dockpath.go
 }

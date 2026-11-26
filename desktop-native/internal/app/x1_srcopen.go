@@ -24,6 +24,9 @@ func x1WorkspaceRel(abs, ws string) (string, bool) {
 	if base == "" {
 		return "", false
 	}
+	if c1ArtHasDotDot(a) {
+		a = c1ArtCleanAbs(a) // "<ws>/../x" lies outside ws
+	}
 	ac, bc := a, base
 	if win(a) && win(base) {
 		ac, bc = strings.ToLower(a), strings.ToLower(base)

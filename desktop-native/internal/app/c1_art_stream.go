@@ -273,13 +273,7 @@ func c1ArtPresentationProgress(tool, state string, output json.RawMessage) *c1Ar
 
 // c1ArtStreamPath is the dock's path for a written file.
 func (a *App) c1ArtStreamPath(s *artState, raw string) string {
-	if c1ArtIsAbs(raw) {
-		if rel, ok := c1ArtRelPath(raw, s.wsPath); ok && rel != "" {
-			return rel
-		}
-		return raw
-	}
-	return strings.TrimPrefix(raw, "./")
+	return c1ArtDockPath(raw, s.wsPath) // c1_art_dockpath.go
 }
 
 // c1ArtStreamSelect is selectFile for a file the agent wrote: its folder

@@ -412,14 +412,17 @@ func (a *App) artOpenPending(s *artState) {
 	if st.pending == "" || !st.loaded {
 		return
 	}
-	p := st.pending
+	raw := st.pending
 	st.pending = ""
+	// Again now the workspace's path is known: a restored or early pick
+	// may climb out of it ("../../x.md"), which the workspace route refuses.
+	p := c1ArtDockPath(raw, s.wsPath)
 	a.artRevealPath(s, p)
 	if n := artFindNode(st.tree, p); n != nil && n.Type == "directory" {
 		st.expanded[p] = true
 		return
 	}
-	a.w5ArtAfterReveal(s, p) // w5_resources.go: an end card's preview folds the explorer
+	a.w5ArtAfterReveal(s, raw) // w5_resources.go: an end card's preview folds the explorer
 	a.artSelectFile(s, p)
 }
 

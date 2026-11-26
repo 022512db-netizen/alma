@@ -49,10 +49,16 @@ func w5ResAbs(p, ws string) string {
 	if strings.Contains(ws, `\`) && !strings.Contains(ws, "/") {
 		sep = `\`
 	}
+	joined := ws + sep + rel
 	if strings.HasSuffix(ws, sep) {
-		return ws + rel
+		joined = ws + rel
 	}
-	return ws + sep + rel
+	if c1ArtHasDotDot(rel) {
+		// The Write tool's file_path for a file outside the workspace
+		// ("../../Documents/…"): folded, or it reads as inside.
+		joined = c1ArtCleanAbs(joined)
+	}
+	return joined
 }
 
 // w5ResKey is what tells two paths of one file apart from two files:

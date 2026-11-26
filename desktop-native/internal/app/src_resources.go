@@ -186,10 +186,14 @@ func srcAbsPath(p, ws string) string {
 	if strings.Contains(ws, "\\") && !strings.Contains(ws, "/") {
 		sep = "\\"
 	}
+	joined := ws + sep + rel
 	if strings.HasSuffix(ws, sep) {
-		return ws + rel
+		joined = ws + rel
 	}
-	return ws + sep + rel
+	if c1ArtHasDotDot(rel) {
+		joined = c1ArtCleanAbs(joined) // a Write outside the workspace: "../../x.md"
+	}
+	return joined
 }
 
 // srcBasenameFromURL is basenameFromUrl.

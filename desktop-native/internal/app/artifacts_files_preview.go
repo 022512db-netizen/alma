@@ -116,7 +116,7 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 				a.artSetExplorerCollapsed(s, false)
 			}
 		}
-		ui.Text(c, v.path).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+		ui.Text(c, c1ArtShowPath(v.path)).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 			SingleLine().Grow(1).Shrink(1).MinWidth(0).Ellipsis("…").Tooltip(v.path)
 		a.c1ArtHeadBadges(c, p, v) // c1_art_view.go: Writing, External
 		ready := v.content != nil && !v.missing && !v.loading
