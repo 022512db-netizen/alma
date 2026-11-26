@@ -47,4 +47,28 @@ final class HerdrArchiveUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Chart the relay's reconnects"].firstMatch.exists, "Reopen took the other chats too")
         shot("archive-reopened")
     }
+    /// The More menu opens Archived without scrolling past every chat:
+    /// with one workspace picked, that workspace's (alma keeps 2 of the 3).
+    func testMoreMenuOpensWorkspaceArchive() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Fix the iOS archive"].firstMatch.waitForExistence(timeout: 30))
+        let chip = app.buttons["alma"].firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 5), "no alma chip")
+        chip.tap()
+        sleep(2)
+
+        app.buttons["More"].firstMatch.tap()
+        let item = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Archived ·'")).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "no Archived in the More menu")
+        shot("archive-more-menu")
+        XCTAssertTrue(item.label.contains("2"), "the menu's Archived doesn't count alma's 2: \(item.label)")
+        item.tap()
+
+        XCTAssertTrue(app.staticTexts["Tighten the sidebar row spacing"].firstMatch.waitForExistence(timeout: 10), "the archive page doesn't list alma's chat")
+        XCTAssertFalse(app.staticTexts["Chart the relay's reconnects"].firstMatch.exists, "magpie's chat is under alma")
+        shot("archive-more-alma")
+    }
 }

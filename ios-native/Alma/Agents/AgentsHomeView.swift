@@ -223,12 +223,18 @@ struct AgentsHomeView: View {
                     // The indexes and the rarer action live here, out of the
                     // way of the conversations.
                     Menu("More", systemImage: "ellipsis") {
+                        let archived = archivedEntry(snapshot)
                         if workspaceID == nil, !snapshot.workspaces.isEmpty {
                             Button("All Spaces · \(snapshot.workspaces.count)", systemImage: "square.stack") { app.requestedThreadId = AgentRoute.spaces }
                             Button("All Agents · \(snapshot.panes.filter { $0.agent != nil }.count)", systemImage: "sparkle") { app.requestedThreadId = AgentRoute.allAgents }
                             boardsButton
-                            Divider()
                         }
+                        // The list's own Archived row is at its very bottom,
+                        // past every chat: here it is a tap away.
+                        if let archived {
+                            Button("Archived · \(archived.count)", systemImage: "archivebox") { app.requestedThreadId = archived.route }
+                        }
+                        if (workspaceID == nil && !snapshot.workspaces.isEmpty) || archived != nil { Divider() }
                         Button("New Workspace", systemImage: "folder.badge.plus") { creatingWorkspace = true }
                             .disabled(agents?.connected != true || agents?.herdrOnline == false)
                         if let ws = current(snapshot) { muteButton(ws) }
@@ -640,12 +646,17 @@ struct AgentsHomeView: View {
             }
         }
         .listSectionSeparator(.hidden)
-        // One workspace's count needs the list itself, read again whenever
-        // the Mac's total changes.
-        .task(id: space == nil ? -1 : total) {
-            guard space != nil, total > 0, agents?.archive?.chats.count != total else { return }
-            await agents?.loadArchive()
+    }
+
+    /// Where the More menu's Archived goes: the workspace showing, when it
+    /// has archived chats, or all of them.
+    private func archivedEntry(_ snapshot: HerdrSnapshot) -> (route: String, count: Int)? {
+        guard !editMode.isEditing, let agents = app.agents, let total = agents.archivedCount, total > 0 else { return nil }
+        if let ws = current(snapshot) {
+            let n = agents.archive?.chats.filter { $0.isIn(ws, of: snapshot) }.count ?? 0
+            if n > 0 { return (AgentRoute.archived(in: ws.id), n) }
         }
+        return (AgentRoute.archived, total)
     }
 
     /// Closes the tab on the Mac and keeps its agent's session to open

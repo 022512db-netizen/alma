@@ -380,7 +380,10 @@ final class AgentsModel {
         case "archived":
             let count = j["count"]?.int ?? 0
             if count != archivedCount { archivedCount = count }
-            if archiveShown > 0 { Task { await loadArchive() } }
+            // The list itself too: a workspace's Archived row counts its own
+            // chats from it, and a row with nothing to count never shows to
+            // ask for it.
+            if archiveShown > 0 || (archive?.chats.count ?? 0) != count { Task { await loadArchive() } }
         default:
             // Status changes reach the phone as push notifications.
             break

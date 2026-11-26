@@ -24,6 +24,12 @@ struct DevHerdrSurface: View {
             AgentsHomeView()
                 .navigationDestination(for: String.self) { AgentRoute.page(for: $0) }
         }
+        // The More menu's pages, opened as ThreadsView opens them.
+        .onChange(of: app.requestedThreadId) { _, id in
+            guard let id, AgentRoute.isAgentPage(id) else { return }
+            app.requestedThreadId = nil
+            path = [id]
+        }
         .onAppear {
             // A pairing left in the simulator's keychain starts the real
             // model first; the stand-in Mac replaces it.
@@ -33,6 +39,8 @@ struct DevHerdrSurface: View {
             for key in UserDefaults.standard.dictionaryRepresentation().keys where key.contains("agent.composer.drafts") {
                 UserDefaults.standard.removeObject(forKey: key)
             }
+            // …and on every space, whichever the last run picked.
+            UserDefaults.standard.removeObject(forKey: MacScope.active("agents.workspace"))
             let env = ProcessInfo.processInfo.environment
             let backend = FakeHerdrBackend(reachable: env["ALMA_DEV_HERDR_LINK"] != "reconnecting")
             app.useBackendForTesting(backend)

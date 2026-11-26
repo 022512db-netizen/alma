@@ -52,6 +52,7 @@
 "All %@" = "全部 %@";
 "All Agents · %lld" = "全部 Agent · %lld";
 "All Spaces · %lld" = "全部空间 · %lld";
+"Archived · %lld" = "已归档 · %lld";
 "All kinds" = "全部类型";
 "Allow" = "允许";
 "Allow Alma to use the microphone and speech recognition in Settings to talk instead of typing." = "在设置中允许 Alma 使用麦克风和语音识别，就能用说话代替打字。";

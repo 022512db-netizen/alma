@@ -803,6 +803,16 @@ final class TerminalHostView: UIScrollView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// A vertical swipe over a full-screen program is its wheel
+    /// (MirrorTerminalView.swipeIsWheel), not this view's.
+    override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        if g === panGestureRecognizer, terminal.swipeIsWheel {
+            let v = panGestureRecognizer.velocity(in: self)
+            if abs(v.y) >= abs(v.x) { return false }
+        }
+        return super.gestureRecognizerShouldBegin(g)
+    }
+
     func setGrid(cols: Int, rows: Int) {
         guard cols != self.cols || rows != self.rows else { return }
         self.cols = cols
@@ -870,6 +880,7 @@ final class MirrorTerminalView: TerminalView {
         smartQuotesType = .no
         smartDashesType = .no
         smartInsertDeleteType = .no
+        addGestureRecognizer(wheelPan)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -934,8 +945,89 @@ final class MirrorTerminalView: TerminalView {
     /// Replies the emulator generates on its own (device attributes, XTVERSION,
     /// cursor reports, colour queries) are the Mac's xterm's to give. Mirrored
     /// here they would be typed into the shell as a second answer — the
-    /// "|SwiftTerm 1.20.0" garbage on the prompt. Only keystrokes go up.
-    override func send(source: Terminal, data: ArraySlice<UInt8>) {}
+    /// "|SwiftTerm 1.20.0" garbage on the prompt. Only keystrokes go up, and
+    /// the mouse reports the phone itself makes (a tap, a swipe's wheel) for
+    /// a program that reads the mouse.
+    override func send(source: Terminal, data: ArraySlice<UInt8>) {
+        guard Self.isMouseReport(data) else { return }
+        terminalDelegate?.send(source: self, data: data)
+    }
+
+    /// A mouse report in any of the encodings: SGR `ESC [ < b;x;y M/m`,
+    /// X10 `ESC [ M bxy`, urxvt `ESC [ b;x;y M`. A cursor report ends in R,
+    /// a device attribute in c: never M.
+    nonisolated static func isMouseReport(_ d: ArraySlice<UInt8>) -> Bool {
+        let b = Array(d)
+        guard b.count >= 4, b[0] == 0x1b, b[1] == UInt8(ascii: "[") else { return false }
+        if b[2] == UInt8(ascii: "<") || b[2] == UInt8(ascii: "M") { return true }
+        return b.last == UInt8(ascii: "M") && b[2...].dropLast().allSatisfy { $0 == UInt8(ascii: ";") || (0x30...0x39).contains($0) }
+    }
+
+    // MARK: Swipe as a wheel
+
+    /// A program on the alternate screen (a full-screen TUI) has no
+    /// scrollback to scroll, and one that reads the mouse scrolls itself:
+    /// there a vertical swipe turns the wheel, as a desktop terminal's does.
+    /// The wheel goes as mouse reports when the program reads the mouse,
+    /// else as arrow keys (xterm's alternate scroll).
+    var swipeIsWheel: Bool {
+        let t = getTerminal()
+        return t.mouseMode != .off || t.isCurrentBufferAlternate
+    }
+
+    private lazy var wheelPan: UIPanGestureRecognizer = {
+        let g = UIPanGestureRecognizer(target: self, action: #selector(wheelPanned(_:)))
+        g.maximumNumberOfTouches = 1
+        return g
+    }()
+    private var wheelCarry: CGFloat = 0
+
+    /// SwiftTerm's own pan sends a left-button drag to a program that reads
+    /// the mouse; on a phone the swipe scrolls instead (`wheelPan`).
+    override func mouseModeChanged(source: Terminal) {}
+
+    override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        if g === wheelPan {
+            guard swipeIsWheel else { return false }
+            let v = wheelPan.velocity(in: self)
+            return abs(v.y) >= abs(v.x)
+        }
+        // The scrollback stays put while the swipe is the program's.
+        if g === panGestureRecognizer, swipeIsWheel { return false }
+        return super.gestureRecognizerShouldBegin(g)
+    }
+
+    @objc private func wheelPanned(_ g: UIPanGestureRecognizer) {
+        switch g.state {
+        case .began:
+            wheelCarry = 0
+        case .changed:
+            let t = getTerminal()
+            let step = max(1, bounds.height / CGFloat(max(1, t.rows)))
+            wheelCarry += g.translation(in: self).y
+            g.setTranslation(.zero, in: self)
+            // A finger moving down pulls the earlier lines into view: wheel up.
+            while abs(wheelCarry) >= step {
+                let up = wheelCarry > 0
+                wheelCarry += up ? -step : step
+                wheel(up: up, at: g.location(in: self))
+            }
+        default:
+            break
+        }
+    }
+
+    private func wheel(up: Bool, at p: CGPoint) {
+        let t = getTerminal()
+        if t.mouseMode != .off {
+            let col = min(t.cols - 1, max(0, Int(p.x / max(1, bounds.width / CGFloat(max(1, t.cols))))))
+            let row = min(t.rows - 1, max(0, Int(p.y / max(1, bounds.height / CGFloat(max(1, t.rows))))))
+            t.sendEvent(buttonFlags: t.encodeButton(button: up ? 4 : 5, release: false, shift: false, meta: false, control: false), x: col, y: row)
+        } else {
+            let key = t.applicationCursor ? (up ? "\u{1b}OA" : "\u{1b}OB") : (up ? "\u{1b}[A" : "\u{1b}[B")
+            terminalDelegate?.send(source: self, data: ArraySlice(Array(key.utf8)))
+        }
+    }
 
     private func enforceGrid() {
         let t = getTerminal()
