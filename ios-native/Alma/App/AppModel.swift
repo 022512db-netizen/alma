@@ -123,6 +123,8 @@ final class AppModel {
     /// for: the connection note says so instead of "Connection lost".
     private(set) var desktopRestarting: DesktopRestart?
     @ObservationIgnored private var desktopUpdatePoll: Task<Void, Never>?
+    /// Asks the computer until it is back from that restart.
+    @ObservationIgnored private var desktopRestartPoll: Task<Void, Never>?
     /// The conversation on screen right now; its own notifications stay
     /// silent while the reader is looking at it. Compared by `threadId`,
     /// which follows a draft into its adopted server id.
@@ -312,6 +314,8 @@ final class AppModel {
         desktopRestarting = nil
         desktopUpdatePoll?.cancel()
         desktopUpdatePoll = nil
+        desktopRestartPoll?.cancel()
+        desktopRestartPoll = nil
         threads = []
         unseenReplies = [:]
         workspaces = []
@@ -521,12 +525,18 @@ final class AppModel {
 
     // MARK: The computer's Alma update
 
-    /// Asks the computer what its updater has (on every connect and resume).
+    /// Asks the computer what its updater has (on every connect, reconnect
+    /// and resume).
     func refreshDesktopUpdate() async {
         guard let api, let u = try? await api.desktopUpdate(), self.api === api else { return }
+        applyDesktopUpdate(u)
+    }
+
+    /// Every answer of the computer's updater lands here, so none can leave
+    /// a finished restart on screen beside the version it brought.
+    private func applyDesktopUpdate(_ u: DesktopUpdate) {
         desktopUpdate = u
-        // Back on a different version: the restart is over.
-        if let r = desktopRestarting, u.current != r.from { desktopRestarting = nil }
+        if let r = desktopRestarting, r.isOver(u) { desktopRestarting = nil }
         if u.downloading { followDesktopDownload() }
     }
 
@@ -549,7 +559,7 @@ final class AppModel {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1.5))
                 guard let self, !Task.isCancelled, let api = self.api else { return }
-                if let u = try? await api.desktopUpdate(), self.api === api, !Task.isCancelled { self.desktopUpdate = u }
+                if let u = try? await api.desktopUpdate(), self.api === api, !Task.isCancelled { self.applyDesktopUpdate(u) }
                 if self.desktopUpdate?.downloading != true { break }
             }
             self?.desktopUpdatePoll = nil
@@ -572,12 +582,7 @@ final class AppModel {
             case "installing":
                 let restart = DesktopRestart(from: u.current, at: .now)
                 desktopRestarting = restart
-                // Never stuck on "Restarting": a computer that doesn't come
-                // back is the plain connection note's to report.
-                Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(180))
-                    if self?.desktopRestarting == restart { self?.desktopRestarting = nil }
-                }
+                followDesktopRestart(restart)
                 return .restarting
             case "not-ready":
                 await refreshDesktopUpdate()
@@ -587,6 +592,32 @@ final class AppModel {
             }
         } catch {
             return .failed(error.localizedDescription)
+        }
+    }
+
+    /// Asks the computer every two seconds until it is back from the
+    /// restart: nothing else would. Through the relay the phone's own link
+    /// may outlive the computer's restart, so no connect or resume comes to
+    /// ask again, and Settings said "Restarting to Update…" beside the old
+    /// version long after the computer was back on the new one.
+    private func followDesktopRestart(_ restart: DesktopRestart) {
+        desktopRestartPoll?.cancel()
+        desktopRestartPoll = Task { [weak self] in
+            let deadline = ContinuousClock.now + .seconds(180)
+            while !Task.isCancelled, ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, !Task.isCancelled, self.desktopRestarting == restart else { return }
+                // Down mid-restart: the request fails, and the next one asks.
+                if let api = self.api, let u = try? await api.desktopUpdate(), self.api === api, !Task.isCancelled {
+                    self.applyDesktopUpdate(u)
+                }
+                if self.desktopRestarting != restart { return }
+            }
+            // Never stuck on "Restarting": a computer that doesn't come back
+            // is the plain connection note's to report.
+            guard let self, !Task.isCancelled, self.desktopRestarting == restart else { return }
+            self.desktopRestarting = nil
+            await self.refreshDesktopUpdate()
         }
     }
 
@@ -906,6 +937,8 @@ final class AppModel {
         threadsLoaded = true
         loadUnseenReplies()
     }
+
+    func handleForTesting(_ e: ThreadEvent) { handle(e) }
     #endif
 
     private func upsert(_ t: ChatThread) {
@@ -1117,6 +1150,10 @@ final class AppModel {
             // the status online the banner's Retry was gone too, so only a
             // relaunch recovered (Been: "更新以后第一次连不上…不重启就不显示内容").
             Task { if threadsLoaded { await refreshThreads() } else { await bootstrap() } }
+            // The computer may have restarted (into an update, or not)
+            // while the link was down: its version and updater are asked
+            // again, not kept from before.
+            if threadsLoaded { Task { await refreshDesktopUpdate() } }
             // Runs may have moved on while the link was down.
             personalRuns.changed(api: api)
             // Cards too.

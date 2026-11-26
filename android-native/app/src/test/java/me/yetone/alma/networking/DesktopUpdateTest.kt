@@ -31,6 +31,16 @@ class DesktopUpdateTest {
         assertFalse(u.needsAttention)
     }
 
+    @Test fun aRestartIsOverOnceTheComputerIsBack() {
+        val r = me.yetone.alma.settings.DesktopRestart("0.4.1", java.time.Instant.now())
+        // Not gone yet: the old version, the update still waiting.
+        assertFalse(r.isOver(DesktopUpdate.from(JsonValue.parse("""{"version":"0.4.1","autoUpdateStatus":{"status":"update-downloaded","version":"0.4.2"}}"""))))
+        // Back on the new version.
+        assertTrue(r.isOver(DesktopUpdate.from(JsonValue.parse("""{"version":"0.4.2","autoUpdateStatus":{"status":"update-not-available"}}"""))))
+        // Back on the old one, the update gone: it didn't take, but it is over.
+        assertTrue(r.isOver(DesktopUpdate.from(JsonValue.parse("""{"version":"0.4.1","autoUpdateStatus":{"status":"idle"}}"""))))
+    }
+
     @Test fun theNoteIsTranslated() {
         val t = L10n.Table().apply {
             for (f in listOf("zh-Hans.strings", "zh-Hans.android.strings")) load(File("src/main/assets/l10n/$f").readText())

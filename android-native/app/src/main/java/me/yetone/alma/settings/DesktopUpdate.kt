@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.AppModel
+import me.yetone.alma.networking.DesktopUpdate
 import me.yetone.alma.design.*
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.DevFlags
@@ -26,7 +27,14 @@ import me.yetone.alma.support.Haptics
 import java.time.Instant
 
 /** A restart the phone asked for, from [from]. */
-data class DesktopRestart(val from: String?, val at: Instant)
+data class DesktopRestart(val from: String?, val at: Instant) {
+    /**
+     * Whether the computer's answer [u] shows the restart is over: it runs
+     * another version, or holds no downloaded update any more (a new process
+     * on the same version, where the update didn't take).
+     */
+    fun isOver(u: DesktopUpdate) = u.current != from || !u.ready
+}
 
 /** The Settings rows under the computer's connection. */
 @Composable

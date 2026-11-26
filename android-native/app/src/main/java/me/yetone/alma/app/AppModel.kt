@@ -187,6 +187,8 @@ class AppModel {
     /** Set while the computer restarts into an update this phone asked for. */
     var desktopRestarting by mutableStateOf<DesktopRestart?>(null); private set
     private var desktopUpdatePoll: Job? = null
+    /** Asks the computer until it is back from that restart. */
+    private var desktopRestartPoll: Job? = null
 
     /** The FCM registration token, kept across launches like iOS keeps its APNs token. */
     var pushToken by mutableStateOf<String?>(Defaults.string("push.fcmToken")); private set
@@ -367,6 +369,8 @@ class AppModel {
         desktopRestarting = null
         desktopUpdatePoll?.cancel()
         desktopUpdatePoll = null
+        desktopRestartPoll?.cancel()
+        desktopRestartPoll = null
         movedToLocal = null
         status = ConnectionStatus.Unpaired
     }
@@ -549,14 +553,21 @@ class AppModel {
 
     // The computer's Alma update
 
-    /** Asks the computer what its updater has (on every connect and resume). */
+    /** Asks the computer what its updater has (on every connect, reconnect and resume). */
     suspend fun refreshDesktopUpdate() {
         val api = api ?: return
         val u = runCatching { api.desktopUpdate() }.getOrNull() ?: return
         if (this.api !== api) return
+        applyDesktopUpdate(u)
+    }
+
+    /**
+     * Every answer of the computer's updater lands here, so none can leave a
+     * finished restart on screen beside the version it brought.
+     */
+    private fun applyDesktopUpdate(u: DesktopUpdate) {
         desktopUpdate = u
-        // Back on a different version: the restart is over.
-        desktopRestarting?.let { if (u.current != it.from) desktopRestarting = null }
+        desktopRestarting?.let { if (it.isOver(u)) desktopRestarting = null }
         if (u.downloading) followDesktopDownload()
     }
 
@@ -581,12 +592,40 @@ class AppModel {
                     delay(1500)
                     val api = api ?: break
                     val u = runCatching { api.desktopUpdate() }.getOrNull()
-                    if (u != null && this@AppModel.api === api) desktopUpdate = u
+                    if (u != null && this@AppModel.api === api) applyDesktopUpdate(u)
                     if (desktopUpdate?.downloading != true) break
                 }
             } finally {
                 desktopUpdatePoll = null
             }
+        }
+    }
+
+    /**
+     * Asks the computer every two seconds until it is back from the restart:
+     * nothing else would. Through the relay the phone's own link may outlive
+     * the computer's restart, so no connect or resume comes to ask again, and
+     * Settings said "Restarting to Update…" beside the old version long after
+     * the computer was back on the new one.
+     */
+    private fun followDesktopRestart(restart: DesktopRestart) {
+        desktopRestartPoll?.cancel()
+        desktopRestartPoll = scope.launch {
+            val deadline = android.os.SystemClock.elapsedRealtime() + 180_000
+            while (isActive && android.os.SystemClock.elapsedRealtime() < deadline) {
+                delay(2000)
+                if (desktopRestarting != restart) return@launch
+                // Down mid-restart: the request fails, and the next one asks.
+                val api = api
+                val u = api?.let { a -> runCatching { a.desktopUpdate() }.getOrNull() }
+                if (u != null && this@AppModel.api === api && isActive) applyDesktopUpdate(u)
+                if (desktopRestarting != restart) return@launch
+            }
+            // Never stuck on "Restarting": a computer that doesn't come back
+            // is the plain connection note's to report.
+            if (!isActive || desktopRestarting != restart) return@launch
+            desktopRestarting = null
+            refreshDesktopUpdate()
         }
     }
 
@@ -608,12 +647,7 @@ class AppModel {
                 "installing" -> {
                     val restart = DesktopRestart(u.current, Instant.now())
                     desktopRestarting = restart
-                    // Never stuck on "Restarting": a computer that doesn't
-                    // come back is the plain connection note's to report.
-                    scope.launch {
-                        delay(180_000)
-                        if (desktopRestarting == restart) desktopRestarting = null
-                    }
+                    followDesktopRestart(restart)
                     DesktopInstall.Restarting
                 }
                 "not-ready" -> {
@@ -1087,6 +1121,10 @@ class AppModel {
                 Log.app.info("sync_connected; resyncing ${threadModels.size} open threads")
                 status = ConnectionStatus.Online
                 scope.launch { if (threadsLoaded) refreshThreads() else bootstrap() }
+                // The computer may have restarted (into an update, or not)
+                // while the link was down: its version and updater are asked
+                // again, not kept from before.
+                if (threadsLoaded) scope.launch { refreshDesktopUpdate() }
                 // Runs may have moved on while the link was down.
                 personalRuns.changed(api)
                 boards.refresh(api)

@@ -34,6 +34,11 @@ struct DesktopUpdate: Sendable, Equatable {
 struct DesktopRestart: Equatable {
     var from: String?
     var at: Date
+
+    /// Whether the computer's answer shows the restart is over: it runs
+    /// another version, or holds no downloaded update any more (a new
+    /// process on the same version, where the update didn't take).
+    func isOver(_ u: DesktopUpdate) -> Bool { u.current != from || !u.ready }
 }
 
 /// The Settings rows under the computer's connection.
