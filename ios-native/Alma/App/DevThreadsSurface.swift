@@ -7,6 +7,7 @@ import SwiftUI
 /// put off until tomorrow 9:00. ALMA_DEV_THREADS_TRASH=1|empty|old: a
 /// stand-in Mac behind the list that keeps Recently Deleted (three chats,
 /// none, or an Alma too old for it), opened on that page.
+/// ALMA_DEV_THREADS_OPEN=<id>: that chat open, with a conversation.
 struct DevThreadsSurface: View {
     @AppEnvironment private var app
     @State private var ready = false
@@ -41,8 +42,34 @@ struct DevThreadsSurface: View {
                     app.requestedThreadId = PersonalRoute.trash
                 }
             }
+            // ALMA_DEV_THREADS_OPEN=<id>: that chat open beside the list,
+            // a conversation long enough to pass under the composer's band.
+            if let id = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_OPEN"],
+               let thread = Self.threads.compactMap(ChatThread.init).first(where: { $0.id == id }) {
+                app.threadModel(for: id).devSeed(thread: thread, messages: Self.conversation(id), generating: false)
+                Task {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    app.requestedThreadId = id
+                }
+            }
             ready = true
         }
+    }
+
+    /// ALMA_DEV_THREADS_OPEN's conversation: eight exchanges.
+    private static func conversation(_ threadId: String) -> [ChatMessage] {
+        let rows: [JSONValue] = (0..<8).flatMap { i -> [JSONValue] in
+            let at = iso(Double(8 - i) * 5)
+            return [
+                ["id": .string("u\(i)"), "threadId": .string(threadId), "createdAt": at, "message": ["role": "user", "parts": [
+                    ["type": "text", "text": .string(i % 2 == 0 ? "Why did the archive fail on CI this morning?" : "Can you retry it with the cache cleared?")],
+                ]]],
+                ["id": .string("a\(i)"), "threadId": .string(threadId), "createdAt": at, "message": ["role": "assistant", "parts": [
+                    ["type": "text", "text": .string(String(repeating: "The vendored SQLite framework had no slice for the new deployment target, so the linker skipped it and the archive step stopped there. ", count: 1 + i % 3))],
+                ]]],
+            ]
+        }
+        return rows.compactMap(ChatMessage.init)
     }
 
     /// Recently Deleted's fixture: (thread, days since it was deleted).

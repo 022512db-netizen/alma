@@ -1832,6 +1832,7 @@ private struct BottomBarSearch<Compose: View>: ViewModifier {
 /// Over the home indicator's band a bar would float a full inset plus its
 /// margin above the edge, higher than the system's own bottom bars: it
 /// sinks part way into the band. On the keyboard it keeps its margin.
+@MainActor
 enum BottomLine {
     static let margin: CGFloat = 8
 
