@@ -1,0 +1,2 @@
+connect: {"type":"team_status","data":{"joined":false,"hostUrl":null,"memberId":null,"name":null,"email":null,"avatar":null,"teamName":null,"state":"idle","lastError":null},"timestamp":"<ts>","team":true}
+hosting: team_status running

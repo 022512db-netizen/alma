@@ -131,6 +131,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/teamhost"
 	"github.com/yetone/alma/server-go/internal/telegram"
 	"github.com/yetone/alma/server-go/internal/telegrambridge"
+	"github.com/yetone/alma/server-go/internal/teamws"
 	"github.com/yetone/alma/server-go/internal/terminal"
 	"github.com/yetone/alma/server-go/internal/testworkspaceroute"
 	"github.com/yetone/alma/server-go/internal/themes"
@@ -227,6 +228,7 @@ type Server struct {
 	Questions  *userquestion.Dispatcher // the AskUserQuestion cards; nil while Node holds them
 	Approvals  *toolapproval.Dispatcher // the tool approval cards and grants; nil while Node holds them
 	Iab        *iabhost.Hub             // the native app's in-app browser host (B66); nil while Node owns it
+	TeamWS     *teamws.Hub              // /ws/team while Node is idle (G23)
 	termWS     *terminal.WS
 	herdrRem   *herdrremote.Service // /api/herdr-remote/ (its HTTP route is in the registry; the socket is matched below)
 	remoteFS   *remotehosts.Daemons // Go's own remote daemons, for a Go turn's file tools in a remote workspace
@@ -1418,6 +1420,30 @@ func New(cfg Config) *Server {
 		iabhost.Register(r, s.Iab)
 		iabhost.RegisterComputers(r, s.Iab) // the herdr computer ops ride the same socket
 	}
+	// G23: /ws/team's connect frame while Node is idle, for a server
+	// hosting no team and a member of none (ALMA_NODE_GEN_LAZY_TEAMWS=1).
+	s.TeamWS = teamws.New(teamws.Config{
+		Idle: func(r *http.Request) bool {
+			if !s.idleFor("TEAMWS") || isPhoneRequest(r.Header) {
+				return false
+			}
+			_, _, none := s.teamNone(r.Context())
+			return none
+		},
+		NodeReady: s.waitReady,
+		Dial: func(ctx context.Context, h http.Header) (*websocket.Conn, error) {
+			hdr := http.Header{}
+			for _, k := range []string{"User-Agent", "X-Alma-Client", "X-Alma-Device"} {
+				if v := h.Values(k); len(v) > 0 {
+					hdr[k] = v
+				}
+			}
+			c, _, err := websocket.Dial(ctx, "ws://"+s.Child.Addr()+teamws.Path, &websocket.DialOptions{HTTPHeader: hdr, CompressionMode: websocket.CompressionDisabled})
+			return c, err
+		},
+		Revoked: func(r *http.Request) bool { return s.revoked(r.Context(), r.Header) },
+		Logf:    log.Printf,
+	})
 	if r.Enabled(chromerelay.Group) {
 		s.Chrome = chromerelay.New(chromerelay.Config{
 			Settings:        s.Settings,
@@ -1809,6 +1835,7 @@ func (s *Server) awaitHandovers(ctx context.Context) {
 	if s.Iab != nil {
 		s.Iab.AwaitHandover(ctx)
 	}
+	s.TeamWS.AwaitHandover(ctx)
 	if s.Providers != nil {
 		s.Providers.Channel.AwaitHandover(ctx)
 	}
@@ -2320,6 +2347,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 				return
 			}
+		}
+		// G23: /ws/team while Node is idle (otherwise Node's, below).
+		if s.TeamWS != nil && terminal.Pathname(r.RequestURI) == teamws.Path && s.TeamWS.TryServe(w, r) {
+			return
 		}
 		// handleHerdrRemoteSocket matched the URL's pathname on its prefix
 		// (ALMA_NODE_HERDR_REMOTE_WS=1 keeps it in Node).
