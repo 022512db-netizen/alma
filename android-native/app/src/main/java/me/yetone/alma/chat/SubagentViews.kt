@@ -11,11 +11,16 @@ package me.yetone.alma.chat
 import me.yetone.alma.design.iosBottomSafeArea
 import me.yetone.alma.design.iosBottomInset
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +63,8 @@ import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.IosRow
 import me.yetone.alma.design.IosSection
 import me.yetone.alma.design.IosSheet
+import me.yetone.alma.design.LocalReduceMotion
+import me.yetone.alma.design.LocalSheetGlass
 import me.yetone.alma.design.Motion
 import me.yetone.alma.design.NavBar
 import me.yetone.alma.design.NavCircleButton
@@ -385,16 +392,30 @@ fun SubagentListSheet(threadId: String, onDismiss: () -> Unit) {
     }
     IosSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = false), twoDetents = true, background = groupedBackground, clearGlass = path != null) {
         androidx.activity.compose.BackHandler(enabled = path != null) { path = null }
+        val reduceMotion = LocalReduceMotion.current
+        // A NavigationStack push. Both pages were see-through and the list
+        // only wrapped its rows, so the push drew the detail's text over the
+        // list's still showing under it, and the sheet's height animated from
+        // the list's to the page's mid-slide, moving its large detent with it
+        // (Discord: tangcuyu). Now each page fills the sheet with its card's
+        // colour, the pushed page slides in over the list and the popped one
+        // slides off over it, and the size never changes.
         AnimatedContent(
             path,
+            Modifier.fillMaxSize(),
             transitionSpec = {
-                if (targetState != null) slideInHorizontally(Motion.settle()) { it } togetherWith slideOutHorizontally(Motion.settle()) { -it / 3 }
-                else slideInHorizontally(Motion.settle()) { -it / 3 } togetherWith slideOutHorizontally(Motion.settle()) { it }
+                if (reduceMotion) (fadeIn(tween(150)) togetherWith fadeOut(tween(150))).using(SizeTransform(clip = false))
+                else if (targetState != null) (slideInHorizontally(Motion.settle()) { it } togetherWith slideOutHorizontally(Motion.settle()) { -it / 3 })
+                    .using(SizeTransform(clip = false))
+                else (slideInHorizontally(Motion.settle()) { -it / 3 } togetherWith slideOutHorizontally(Motion.settle()) { it })
+                    .using(SizeTransform(clip = false))
+                    .apply { targetContentZIndex = -1f }
             },
             label = "subagents-nav",
         ) { id ->
             val p = id?.let { i -> calls.firstOrNull { it.id == i } }
-            Column(Modifier.fillMaxWidth()) {
+            val fill = LocalSheetGlass.current?.background ?: groupedBackground
+            Column(Modifier.fillMaxSize().background(fill)) {
                 if (p != null) {
                     NavBar(
                         title = { NavTitle(subagentTitle(p)) },

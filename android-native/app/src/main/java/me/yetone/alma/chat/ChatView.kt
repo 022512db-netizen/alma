@@ -8,6 +8,7 @@ package me.yetone.alma.chat
 import me.yetone.alma.personal.LocalPersonalChat
 import me.yetone.alma.personal.PersonalStamp
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -645,6 +646,7 @@ fun ChatView(
             val navBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
             val restOnSafeArea = !imeVisible && devKeyboard == null && navBottom < 50.dp
             val bottomPad = (with(density) { composerHeight.toDp() } - (if (restOnSafeArea) 8.dp else 0.dp)).coerceAtLeast(0.dp)
+            val statusReserve by animateDpAsState(if (model.isGenerating && !personalChat) 44.dp else 0.dp, Motion.snappy(), label = "turn-status-room")
             key(rescueGeneration) {
                 LazyColumn(
                     Modifier.fillMaxSize().then(if (holdsWidget) Modifier else Modifier.glassSource())
@@ -669,7 +671,10 @@ fun ChatView(
                                 .onGloballyPositioned { memo.tailTop = it.positionInRoot().y },
                         ) {
                             Column(
-                                Modifier.fillMaxWidth().onSizeChanged { s ->
+                                // Room under the newest row for the turn's status
+                                // capsules while it runs, as iOS's content margin;
+                                // outside the size watch, which is about the rows.
+                                Modifier.fillMaxWidth().padding(bottom = statusReserve).onSizeChanged { s ->
                                     val h = s.height.toFloat()
                                     // The newest exchange changing height at rest,
                                     // with nothing streaming, is the layout
@@ -744,6 +749,14 @@ fun ChatView(
                     }
                 }
             }
+
+            // How the turn is going, on the arrow's line: working for how
+            // long, and the subagents still out (they open the list).
+            if (!personalChat) TurnStatusCapsules(
+                model,
+                openSubagents = { showSubagents = true },
+                Modifier.align(Alignment.BottomStart).padding(bottom = bottomPad).padding(start = 16.dp, bottom = 8.dp),
+            )
 
             // The jump-to-bottom arrow, while the reader is away from the end.
             AnimatedVisibility(

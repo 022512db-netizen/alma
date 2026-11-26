@@ -1119,15 +1119,29 @@ fun IosSheet(
         if (floating) (if (clearGlass) (if (dark) Color(0xFF3E4043) else Color(0xFFF5F5F5)) else if (dark) Color(0xFF232426) else Color(0xFFEBEBEC)) else background, label = "sheet-fill",
     )
     // M3 rests a partial sheet with half its height showing; iOS's medium
-    // card is 51.6% of the screen, 8pt off the bottom. `partialTop` is where
-    // M3 put the card's top (window px, before any lift), measured once it
-    // settles; the lift raises it to iOS's spot, scaled with the inset so it
-    // melts away as the sheet docks.
-    val partialTop = remember { mutableFloatStateOf(Float.NaN) }
-    val lift: () -> Float = {
+    // card is 51.6% of the screen, 8pt off the bottom. The lift raises it to
+    // iOS's spot, and follows the sheet's own offset: none while hidden, all
+    // of it at the partial detent, none again docked at large. It used to be
+    // measured once the sheet had settled at partial and then applied in one
+    // go, so every such sheet slid up, stopped, and jumped up a little more
+    // (Discord: tangcuyu, the subagent page). `sheetTop` is the top of the
+    // sheet's layout in the window, the line M3's anchors count from:
+    // hidden at the window's bottom, partial halfway there, large where the
+    // sheet's height puts it.
+    val sheetTop = remember { mutableFloatStateOf(Float.NaN) }
+    val sheetHeight = remember { mutableFloatStateOf(0f) }
+    val lift: () -> Float = lift@{
+        val t = sheetTop.floatValue
+        if (t.isNaN()) return@lift 0f
+        val off = runCatching { state.requireOffset() }.getOrNull() ?: return@lift 0f
+        val hidden = window.height - t
+        val partial = hidden / 2f
+        val expanded = (hidden - sheetHeight.floatValue).coerceAtLeast(0f)
         val want = window.height * (1f - 0.516f) - with(density) { 8.dp.toPx() }
-        val p = partialTop.floatValue
-        if (p.isNaN()) 0f else (p - want).coerceAtLeast(0f) * (inset / 8.dp)
+        val most = (t + partial - want).coerceAtLeast(0f)
+        val opening = if (hidden > partial) ((hidden - off) / (hidden - partial)).coerceIn(0f, 1f) else 1f
+        val docking = if (partial > expanded) ((off - expanded) / (partial - expanded)).coerceIn(0f, 1f) else 1f
+        most * opening * docking
     }
     val token = remember { Any() }
     DisposableEffect(token) { SheetStack.open.add(token); onDispose { SheetStack.open.remove(token) } }
@@ -1180,12 +1194,14 @@ fun IosSheet(
                 val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
                 val windowHeight = window.height.toFloat()
                 Column(
-                    Modifier.onPlaced { placed[0] = it }.drawWithContent {
+                    Modifier.onPlaced { placed[0] = it; sheetHeight.floatValue = it.size.height.toFloat() }.drawWithContent {
                         // Reading the offset subscribes this draw to the drag.
-                        runCatching { state.requireOffset() }
+                        val off = runCatching { state.requireOffset() }.getOrNull()
                         val top = placed[0]?.takeIf { it.isAttached }?.positionInWindow()?.y ?: 0f
-                        if (state.currentValue == SheetValue.PartiallyExpanded && state.targetValue == SheetValue.PartiallyExpanded && partialTop.floatValue.isNaN()) {
-                            partialTop.floatValue = top + lift()
+                        // While unknown the lift is 0, so the card sits at
+                        // the layout's top plus M3's offset.
+                        if (off != null && sheetTop.floatValue.isNaN() && placed[0]?.isAttached == true) {
+                            sheetTop.floatValue = top - off
                         }
                         val shown = (windowHeight - top - inset.toPx()).coerceAtLeast(0f)
                         val card = Size(size.width, minOf(size.height, shown))

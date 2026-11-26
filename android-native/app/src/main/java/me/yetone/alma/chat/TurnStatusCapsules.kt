@@ -1,0 +1,94 @@
+// While a turn runs, the state of it floats just above the composer as glass
+// capsules, on the same line as the scroll-to-end button: how long it has
+// been working, and the subagents still out. Port of
+// Chat/TurnStatusCapsules.swift.
+
+package me.yetone.alma.chat
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import me.yetone.alma.agents.ElapsedText
+import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.LocalReduceMotion
+import me.yetone.alma.design.Motion
+import me.yetone.alma.design.Sym
+import me.yetone.alma.design.T
+import me.yetone.alma.design.Theme
+import me.yetone.alma.design.ThinkingOrb
+import me.yetone.alma.design.floatingChrome
+import me.yetone.alma.design.pressable
+import me.yetone.alma.design.semibold
+import me.yetone.alma.support.Haptics
+import java.time.Instant
+
+/** When the running turn began: the last message you sent. */
+internal fun turnStartedAt(messages: List<ChatMessage>): Instant? =
+    messages.lastOrNull { it.role == MessageRole.User }?.createdAt
+
+/** The subagents the running turn has out: its Task/Agent calls still waiting on their answer. */
+internal fun runningSubagentCount(messages: List<ChatMessage>, generating: Boolean): Int {
+    if (!generating) return 0
+    val last = messages.lastOrNull() ?: return 0
+    if (last.role != MessageRole.Assistant) return 0
+    return last.parts.count { SubagentCall.isSubagent(it) && (it.state == null || it.state == "input-streaming" || it.state == "input-available") }
+}
+
+@Composable
+fun TurnStatusCapsules(model: ThreadModel, openSubagents: () -> Unit, modifier: Modifier = Modifier) {
+    val generating = model.isGenerating
+    val subagents = runningSubagentCount(model.messages, generating)
+    // The count the capsule last showed, kept while it leaves.
+    val shownCount = remember { IntArray(1) }
+    if (subagents > 0) shownCount[0] = subagents
+    // Reduced motion: the capsules fade, they don't grow.
+    val still = LocalReduceMotion.current
+    val enter = if (still) fadeIn(Motion.snappy()) else scaleIn(Motion.snappy(), 0.94f) + fadeIn(Motion.snappy())
+    val exit = if (still) fadeOut(Motion.snappy()) else scaleOut(Motion.snappy(), 0.94f) + fadeOut(Motion.snappy())
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        AnimatedVisibility(generating, enter = enter, exit = exit) {
+            Row(
+                Modifier.height(36.dp).floatingChrome(CircleShape).padding(start = 11.dp, end = 13.dp)
+                    .semantics(mergeDescendants = true) {},
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ThinkingOrb(14.dp)
+                T("Working", IosFont.footnote.semibold, Theme.Text.primary)
+                turnStartedAt(model.messages)?.let { ElapsedText(it, IosFont.footnote, Theme.Text.secondary) }
+            }
+        }
+        AnimatedVisibility(subagents > 0, enter = enter, exit = exit) {
+            val n = shownCount[0]
+            Row(
+                Modifier.height(36.dp).floatingChrome(CircleShape)
+                    .pressable {
+                        Haptics.selection()
+                        openSubagents()
+                    }
+                    .padding(horizontal = 13.dp)
+                    .clearAndSetSemantics { contentDescription = "$n subagents running" },
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Sym("person.2", IosFont.footnote.semibold, Theme.Text.primary)
+                T("$n", IosFont.footnote.semibold.copy(fontFeatureSettings = "tnum"), Theme.Text.primary)
+            }
+        }
+    }
+}
