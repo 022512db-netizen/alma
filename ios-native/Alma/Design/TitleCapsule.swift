@@ -14,6 +14,11 @@ struct TitleCapsule<Meta: View>: View {
     let title: String
     var chevron = false
     let maxWidth: CGFloat
+    /// What a tap does. A capsule that acts is a glass button: the system
+    /// glass style the bar's circle buttons wear, so pressed it swells and
+    /// lights as they do (a scale on a still glass read as a flat grey
+    /// block) and the press and the tap are one control.
+    var action: (() -> Void)? = nil
     @ViewBuilder var meta: Meta
     /// What the bar's slot lets the glass have (`BarSlotRoom`). A capsule
     /// not yet measured starts from the last slot any capsule measured: a
@@ -35,6 +40,56 @@ struct TitleCapsule<Meta: View>: View {
     }
 
     var body: some View {
+        glass
+            // A clip that hugs the capsule's own frame (the item's host, sized
+            // by the capsule) moves with it: shrinking the frame only shrank
+            // the clip, down and down, and the glass filled it edge to edge.
+            // There the frame keeps its size and the glass is drawn inside it.
+            //
+            // Never the label of a SwiftUI Menu: the bar holds a Menu's button
+            // at 36pt and shows the label through it around every open and
+            // close. A capsule with a menu acts, with a `glassMenu` on it.
+            .padding(.vertical, room.hugged ? Self.rimClearance : 0)
+            .contentShape(Capsule())
+            // Held for its menu, the capsule lifts as a capsule. The default
+            // preview is the view's rectangle with small corners, which cut
+            // the glass's rounded top and bottom off.
+            .contentShape(.contextMenuPreview, Capsule())
+            .background(BarSlotRoom { new in
+                guard room != new else { return }
+                SlotRoom.last = new
+                var t = Transaction()
+                t.disablesAnimations = true
+                withTransaction(t) { room = new }
+            })
+    }
+
+    /// The content on its glass: the glass button's, or still glass for a
+    /// title that doesn't act.
+    @ViewBuilder private var glass: some View {
+        if TitleCapsuleHeight.flat {
+            if let action {
+                Button(action: action) { content.background(Capsule().fill(.regularMaterial)) }
+                    .buttonStyle(PressableStyle(scale: 0.97, dim: 1))
+            } else {
+                content.background(Capsule().fill(.regularMaterial))
+            }
+        } else if let action {
+            // The style pads its label; the content gives that back, so the
+            // glass keeps the size it has here and the type its room.
+            Button(action: action) {
+                content
+                    .padding(.horizontal, -GlassButton.capsuleInset)
+                    .padding(.vertical, -GlassButton.capsuleVertical)
+            }
+            .glassButton(.capsule)
+        } else {
+            content.floatingChrome(Capsule(), interactive: false)
+        }
+    }
+
+    /// The title and its marks, sized as the glass.
+    private var content: some View {
         CappedWidth(cap: max(80, maxWidth - Self.inset * 2)) {
             if let glassHeight {
                 // Short glass: the roomiest layout whose height fits inside
@@ -58,28 +113,6 @@ struct TitleCapsule<Meta: View>: View {
         // read as one row of glass; fitted to a clipping slot, its room.
         .frame(height: glassHeight)
         .frame(minHeight: glassHeight == nil ? Self.height : nil)
-        .floatingChrome(Capsule(), interactive: false)
-        // A clip that hugs the capsule's own frame (the item's host, sized
-        // by the capsule) moves with it: shrinking the frame only shrank
-        // the clip, down and down, and the glass filled it edge to edge.
-        // There the frame keeps its size and the glass is drawn inside it.
-        //
-        // Never the label of a SwiftUI Menu: the bar holds a Menu's button
-        // at 36pt and shows the label through it around every open and
-        // close. A capsule with a menu is a Button with a `glassMenu`.
-        .padding(.vertical, room.hugged ? Self.rimClearance : 0)
-        .contentShape(Capsule())
-        // Held for its menu, the capsule lifts as a capsule. The default
-        // preview is the view's rectangle with small corners, which cut
-        // the glass's rounded top and bottom off.
-        .contentShape(.contextMenuPreview, Capsule())
-        .background(BarSlotRoom { new in
-            guard room != new else { return }
-            SlotRoom.last = new
-            var t = Transaction()
-            t.disablesAnimations = true
-            withTransaction(t) { room = new }
-        })
     }
 
     /// The title and, under it, the meta tokens; `inner` free above and
@@ -376,6 +409,13 @@ private enum TitleCapsuleHeight {
     static let unmeasured: CGFloat = 29
     /// Never less than this, however little the clip leaves.
     static let least: CGFloat = 16
+    /// ALMA_DEV_FLAT_CAPSULE=1 (debug): flat material in place of the glass,
+    /// the control the header tests' glass check must fail on.
+    #if DEBUG
+    static let flat = ProcessInfo.processInfo.environment["ALMA_DEV_FLAT_CAPSULE"] == "1"
+    #else
+    static let flat = false
+    #endif
 }
 
 #if DEBUG

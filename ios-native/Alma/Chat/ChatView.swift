@@ -119,28 +119,26 @@ struct ChatView: View {
     @Environment(\.personalChat) private var personalChat
     @Environment(\.horizontalSizeClass) private var sizeClass
     private var titleButton: some View {
-        Button {
-            Haptics.selection()
-            showModelPicker = true
-        } label: {
-            // Amp's header: the name in a glass capsule, and under it the
-            // project, the model and the pin as marked tokens.
-            TitleCapsule(title: ChatThread.displayTitle(model.title),
-                         maxWidth: Self.titleRoom(paneWidth: paneWidth, trailing: trailingButtons)) {
-                if let thread = model.thread, let project = ThreadGrouping.project(for: thread, in: app.workspaces) {
-                    TitleToken(project.name, systemImage: "folder.fill")
-                }
-                let modelID = model.thread?.model ?? app.selectedModel
-                TitleToken(text: app.models.first(where: { $0.id == modelID })?.name ?? String(localized: "Model")) {
-                    ModelMark(modelID: modelID)
-                }
-                .layoutPriority(1)
-                if let thread = model.thread, thread.sidebarPinSlot != nil || thread.isFavoritePinned {
-                    Image(systemName: "pin.fill").imageScale(.small).accessibilityLabel("Pinned")
-                }
+        // Amp's header: the name in a glass capsule, and under it the
+        // project, the model and the pin as marked tokens.
+        TitleCapsule(title: ChatThread.displayTitle(model.title),
+                     maxWidth: Self.titleRoom(paneWidth: paneWidth, trailing: trailingButtons),
+                     action: {
+                         Haptics.selection()
+                         showModelPicker = true
+                     }) {
+            if let thread = model.thread, let project = ThreadGrouping.project(for: thread, in: app.workspaces) {
+                TitleToken(project.name, systemImage: "folder.fill")
+            }
+            let modelID = model.thread?.model ?? app.selectedModel
+            TitleToken(text: app.models.first(where: { $0.id == modelID })?.name ?? String(localized: "Model")) {
+                ModelMark(modelID: modelID)
+            }
+            .layoutPriority(1)
+            if let thread = model.thread, thread.sidebarPinSlot != nil || thread.isFavoritePinned {
+                Image(systemName: "pin.fill").imageScale(.small).accessibilityLabel("Pinned")
             }
         }
-        .buttonStyle(.pressableRow)
         // Tap switches the model; hold for the chat itself.
         .contextMenu {
             Button { rename.begin(model.threadId, title: model.title) } label: { Label("Rename", systemImage: "pencil") }

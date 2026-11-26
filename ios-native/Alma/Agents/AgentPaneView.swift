@@ -317,22 +317,17 @@ extension AgentPaneView {
             // but stuck (an MCP server gone, a stale config). A card's
             // chat leads back to its board.
             //
-            // A button that opens a glass menu of our own, not a SwiftUI
-            // Menu: a Menu's label lives in a UIKit button the bar holds at
+            // A glass button that opens a glass menu of our own, not a
+            // SwiftUI Menu: a Menu's label lives in a UIKit button the bar holds at
             // 36pt, and the 44pt capsule was either cut flat by it around
             // every open and close or squeezed into it as a 32pt bar.
-            Button {
-                titleMenu = true
-            } label: {
-                title(agents, pane, menu: true)
-            }
-            .buttonStyle(PressableStyle(scale: 0.97, dim: 1))
-            .glassMenu(isPresented: $titleMenu) {
-                if let card { BoardMenuItem(card: card) }
-                if card != nil && pane.canRestart { GlassMenuDivider() }
-                if pane.canRestart { RestartMenuItems(agents: agents, pane: pane) }
-            }
-            .accessibilityIdentifier("agentTitleMenu")
+            title(agents, pane, menu: true)
+                .glassMenu(isPresented: $titleMenu) {
+                    if let card { BoardMenuItem(card: card) }
+                    if card != nil && pane.canRestart { GlassMenuDivider() }
+                    if pane.canRestart { RestartMenuItems(agents: agents, pane: pane) }
+                }
+                .accessibilityIdentifier("agentTitleMenu")
         } else {
             title(agents, pane, menu: false)
         }
@@ -346,7 +341,8 @@ extension AgentPaneView {
         // the top strip holds the title alone, and an iPad's bar has room
         // to spare: there a long name shows whole rather than cut short.
         TitleCapsule(title: agents.snapshot.name(of: pane), chevron: menu,
-                     maxWidth: rail ? 560 : sizeClass == .regular ? (OrientationLock.isDuo ? 280 : 360) : 200) {
+                     maxWidth: rail ? 560 : sizeClass == .regular ? (OrientationLock.isDuo ? 280 : 360) : 200,
+                     action: menu ? { titleMenu = true } : nil) {
             if !agents.connected {
                 TitleToken(text: String(localized: "Reconnecting…")) { ProgressView().controlSize(.mini) }
             } else {

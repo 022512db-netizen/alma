@@ -22,6 +22,7 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
     }
 
     private func note(_ line: String) {
+        print(line)
         guard let dir else { return }
         let url = URL(fileURLWithPath: dir).appendingPathComponent("frames\(suffix).txt")
         let old = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
@@ -323,6 +324,195 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
         mark("end")
         assertRim(app, button: frame, "\(name)-after")
         XCTAssertEqual(capsule(app).frame.height, 44, accuracy: 0.5, "\(name): the capsule came back another height")
+    }
+
+    /// The capsule is Liquid Glass, the same glass as the bar's circle
+    /// buttons: in dark and in light, at rest and after its menu has opened
+    /// and closed, both pass one check (`glassReading`) — a bright rim at
+    /// the top and bottom edge and the glass's shading running in from it.
+    func testHerdrHeaderCapsuleIsGlass() throws {
+        for look in ["dark", "light"] { try glassCheck(look: look) }
+    }
+
+    /// The same on the iPhone Duo's rail, its title strip clipping the bar
+    /// to 33pt (as the device does): the capsule fitted inside the clip is
+    /// still glass, rim and all — not the flat body of one cut top and bottom.
+    func testHerdrHeaderRailCapsuleIsGlass() throws {
+        for look in ["dark", "light"] { try glassCheck(look: look, clip: 33) }
+    }
+
+    /// The check's control: the capsule drawn as flat material (a dev
+    /// flag) must fail it, or the check proves nothing.
+    func testHerdrHeaderGlassCheckCatchesFlat() throws {
+        for look in ["dark", "light"] { try glassCheck(look: look, flat: true) }
+    }
+
+    /// Held down, the capsule's glass answers as the circle's does: it
+    /// swells and lights, and stays glass. A screenshot can't be taken while
+    /// a press is held, so this holds each for 1.5s and prints RIMMARK
+    /// lines; `scripts/capsule-press-check.sh` records the simulator and
+    /// `capsule-press-glass.swift` judges the frame mid-press against the
+    /// one at rest. Runs in dark and light (DESIGN_LOOK).
+    func testHerdrHeaderPressedGlass() throws {
+        let look = ProcessInfo.processInfo.environment["DESIGN_LOOK"] ?? "dark"
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-appearance", look]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_HERDR_OPEN": "p1"]
+        if ProcessInfo.processInfo.environment["DESIGN_FLAT"] == "1" { app.launchEnvironment["ALMA_DEV_FLAT_CAPSULE"] = "1" }
+        app.launch()
+        defer { app.terminate() }
+        sleep(5)
+        let cap = capsule(app)
+        let circle = try XCTUnwrap(backCircle(app), "no circle button")
+        let screen = app.windows.firstMatch.frame.size
+        mark("screen \(screen.width) \(screen.height)")
+        mark("cap \(cap.frame.minX) \(cap.frame.minY) \(cap.frame.maxX) \(cap.frame.maxY)")
+        mark("circle \(circle.minX) \(circle.minY) \(circle.maxX) \(circle.maxY)")
+        mark("rest")
+        sleep(1)
+        mark("capdown")
+        cap.press(forDuration: 1.5)
+        mark("capup")
+        // Released over it, the press opened the menu: put it away.
+        let restart = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Restart'")).firstMatch
+        if restart.waitForExistence(timeout: 3) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.92)).tap()
+            _ = restart.waitForNonExistence(timeout: 3)
+        }
+        sleep(2)
+        mark("circledown")
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: circle.midX, dy: circle.midY)).press(forDuration: 1.5)
+        mark("circleup")
+        sleep(1)
+    }
+
+    private func glassCheck(look: String, flat: Bool = false, clip: Int? = nil) throws {
+        let name = "glass-\(look)\(flat ? "-flat" : "")\(clip.map { "-rail\($0)" } ?? "")"
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-appearance", look]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_HERDR_OPEN": "p1"]
+        if flat { app.launchEnvironment["ALMA_DEV_FLAT_CAPSULE"] = "1" }
+        if let clip {
+            app.launchEnvironment["ALMA_DEV_RAIL"] = "1"
+            app.launchEnvironment["ALMA_DEV_BAR_CLIP"] = "\(clip)"
+            XCUIDevice.shared.orientation = .landscapeLeft
+        }
+        app.launch()
+        defer {
+            app.terminate()
+            XCUIDevice.shared.orientation = .portrait
+        }
+        sleep(5)
+        let cap = capsule(app)
+        let circle = try XCTUnwrap(backCircle(app), "\(name): no circle button")
+        note("\(name): capsule \(cap.frame) circle \(circle)")
+        judgeGlass(app, capsule: cap.frame, circle: circle, flat: flat, "\(name)-rest")
+        let restart = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Restart'")).firstMatch
+        cap.tap()
+        XCTAssertTrue(restart.waitForExistence(timeout: 3), "\(name): the menu didn't open")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.92)).tap()
+        XCTAssertTrue(restart.waitForNonExistence(timeout: 3), "\(name): the menu didn't close")
+        sleep(2)
+        judgeGlass(app, capsule: capsule(app).frame, circle: circle, flat: flat, "\(name)-after")
+        if clip == nil {
+            XCTAssertEqual(capsule(app).frame.height, 44, accuracy: 0.5, "\(name): the capsule is not 44pt")
+        }
+    }
+
+    /// The bar's first glass circle (the back button), wherever the bar
+    /// stands: along the top (44pt), or a rail down the side (iPhone Duo,
+    /// a little larger, and not under `navigationBars` there).
+    private func backCircle(_ app: XCUIApplication) -> CGRect? {
+        func round(_ r: CGRect) -> Bool { abs(r.width - r.height) < 3 && (36...60).contains(r.width) }
+        let back = app.buttons["BackButton"]
+        if back.exists, round(back.frame) { return back.frame }
+        let found = app.navigationBars.firstMatch.buttons.allElementsBoundByIndex
+            .map { $0.frame }
+            .filter(round)
+            .sorted { ($0.minY, $0.minX) < ($1.minY, $1.minX) }
+            .first
+        if found == nil {
+            for b in app.buttons.allElementsBoundByIndex { note("button \(b.identifier) '\(b.label)' \(b.frame)") }
+        }
+        return found
+    }
+
+    private func judgeGlass(_ app: XCUIApplication, capsule: CGRect, circle: CGRect, flat: Bool, _ name: String) {
+        let shot = XCUIScreen.main.screenshot()
+        if let dir {
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try? shot.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name)\(suffix).png"))
+        }
+        guard let px = Pixels(shot.image, points: app.windows.firstMatch.frame.size) else {
+            return XCTFail("\(name): no pixels")
+        }
+        let readings = [
+            ("circle", glassReading(px, midX: circle.midX, half: 3, midY: circle.midY)),
+            ("capsule", glassReading(px, midX: capsule.midX, half: capsule.width / 4, midY: capsule.midY)),
+        ]
+        for (what, r) in readings {
+            note("GLASS \(name) \(what): \(r.text)\(r.whiteBackdrop ? " (white backdrop)" : "")")
+            // A highlight reads only over something darker: on a white
+            // strip (the Duo's rail, light) the system's own glass shows
+            // its edge as a faint grey line instead. The capsule is never
+            // excused.
+            if what == "circle" && r.whiteBackdrop { continue }
+            if what == "circle" || !flat {
+                XCTAssertTrue(r.isGlass, "\(name): the \(what) doesn't read as glass — \(r.text)")
+            } else {
+                XCTAssertFalse(r.isGlass, "\(name): flat material passed the glass check — \(r.text)")
+            }
+        }
+    }
+
+    /// One edge of a glass shape read down a band of columns: `rim`, the
+    /// brightest row near where the edge should be, over the body 4–8px
+    /// further in; `lift`, the rim over the row 2px further out; `shade`,
+    /// how much the body changes from just inside the rim to 3pt in (the
+    /// glass's lensing; flat material is one tone).
+    struct GlassEdge {
+        let rim: Double, lift: Double, shade: Double
+        var text: String { "rim \(Int(rim)) lift \(Int(lift)) shade \(String(format: "%.1f", shade))" }
+    }
+    struct GlassReading {
+        let top: GlassEdge, bottom: GlassEdge
+        /// The page 30pt above and below the middle is white.
+        var whiteBackdrop = false
+        /// Both edges: a highlight that stands over what is outside it
+        /// (`lift`) and over the glass it falls off into (`rim`). Flat
+        /// material is a step at most — over the outside or not at all,
+        /// never over its own body. `shade` is reported, not judged: over
+        /// a light page the real glass's body is near white too.
+        var isGlass: Bool {
+            [top, bottom].allSatisfy { $0.rim >= GlassCheck.rim && $0.lift >= GlassCheck.lift }
+        }
+        var text: String { "top \(top.text); bottom \(bottom.text)" }
+    }
+    /// Measured on iPhone 17 Pro and iPhone Duo, iOS 27.2: the bar's real
+    /// glass, at its faintest (light), reads rim 4, lift 23; flat material
+    /// rim −6 with lift 21, or rim 11 with lift 8 (dark), 0 and 0 (light).
+    enum GlassCheck {
+        static let rim: Double = 2
+        static let lift: Double = 15
+    }
+
+    private func glassReading(_ px: Pixels, midX: CGFloat, half: CGFloat, midY: CGFloat) -> GlassReading {
+        let s = px.scale
+        let xs = Array(Int(((midX - half) * s).rounded())...Int(((midX + half) * s).rounded()))
+        func row(_ y: Int) -> Double { xs.map { px.luma($0, y) }.reduce(0, +) / Double(max(1, xs.count)) }
+        func edge(from: CGFloat, to: CGFloat, inward: Int) -> GlassEdge {
+            let ys = Array(Int((from * s).rounded())..<Int((to * s).rounded()))
+            let k = ys.max { row($0) < row($1) } ?? 0
+            let body = (4...8).map { row(k + inward * $0) }
+            let rim = row(k) - body.reduce(0, +) / Double(body.count)
+            let lift = row(k) - row(k - inward * 2)
+            let inside = (2...Int((3 * s).rounded())).map { row(k + inward * $0) }
+            return GlassEdge(rim: rim, lift: lift, shade: (inside.max() ?? 0) - (inside.min() ?? 0))
+        }
+        return GlassReading(top: edge(from: midY - 30, to: midY - 12, inward: 1),
+                            bottom: edge(from: midY + 12, to: midY + 30, inward: -1),
+                            whiteBackdrop: min(row(Int(((midY - 30) * s).rounded())), row(Int(((midY + 30) * s).rounded()))) >= 250)
     }
 
     /// The glass's height read off the pixels, rim to rim (the brightest
