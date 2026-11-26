@@ -116,6 +116,8 @@ object ANSIText {
         val italic: Boolean = false,
         val underline: Boolean = false,
         val inverse: Boolean = false,
+        /** The terminal's cursor is on this cell (see `TerminalCursor`). */
+        val cursor: Boolean = false,
     )
 
     /** `kern`, when given, returns the extra advance (in em) a character
@@ -125,6 +127,8 @@ object ANSIText {
         val run = StringBuilder()
         val cps = input.codePoints().toArray()
         var i = 0
+        /** Past the cursor's mark: the next character is the cursor's cell. */
+        var cursorNext = false
 
         fun flush() {
             if (run.isEmpty()) return
@@ -134,6 +138,11 @@ object ANSIText {
                 val f = bg ?: colors.background
                 val b = fg ?: colors.primary
                 fg = f; bg = b
+            }
+            if (style.cursor) {
+                // A block in the text's colour, the character in the
+                // screen's, as a terminal draws it.
+                fg = colors.background; bg = colors.primary
             }
             val color = when {
                 fg != null -> if (style.dim) fg.copy(alpha = fg.alpha * 0.6f) else fg
@@ -175,6 +184,7 @@ object ANSIText {
                     // OSC: skip to BEL or ST.
                     var j = i + 2
                     while (j < cps.size && cps[j] != 0x07 && !(cps[j] == 0x1B && j + 1 < cps.size && cps[j + 1] == '\\'.code)) j += 1
+                    if (String(cps, i + 2, j - (i + 2)) == TerminalCursor.MARK_BODY) cursorNext = true
                     i = if (j < cps.size && cps[j] == 0x07) j + 1 else j + 2
                     continue
                 }
@@ -182,6 +192,26 @@ object ANSIText {
                 continue
             }
             if (c == '\r'.code) { i += 1; continue }
+            if (c == '\n'.code) cursorNext = false
+            if (cursorNext) {
+                // The cursor's cell: a run of its own (a wide or combined
+                // character takes all its code points).
+                cursorNext = false
+                flush()
+                style = style.copy(cursor = true)
+                var cell = String(Character.toChars(c))
+                i += 1
+                while (i < cps.size && cps[i] != 0x1B && cps[i] != '\n'.code) {
+                    val more = cell + String(Character.toChars(cps[i]))
+                    if (graphemes(more).size != 1) break
+                    cell = more
+                    i += 1
+                }
+                run.append(cell)
+                flush()
+                style = style.copy(cursor = false)
+                continue
+            }
             run.appendCodePoint(c)
             i += 1
         }
@@ -859,6 +889,9 @@ private fun terminalLines(text: AnnotatedString): List<AnnotatedString> {
  *  Alma that has no such socket, read every second or so. */
 class AgentScreenFeed {
     var text by mutableStateOf(""); private set
+    /** Where the terminal's cursor is, when the program shows it and the
+     *  pane's herdr says. */
+    var cursor by mutableStateOf<TerminalCursor?>(null); private set
     /** The pane's size in cells, once known. */
     var cols by mutableStateOf<Int?>(null); private set
     var rows by mutableStateOf<Int?>(null); private set
@@ -955,9 +988,9 @@ class AgentScreenFeed {
             if (rect != null) apply(rect["width"]?.double, rect["height"]?.double)
         }
         val res = try {
-            agents.rpc("pane.read", mapOf("pane_id" to paneID, "source" to "visible", "format" to "ansi"))
+            agents.rpc("pane.read", mapOf("pane_id" to paneID, "source" to "visible", "format" to "ansi", "cursor" to true))
         } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
-        res?.get("read")?.get("text")?.string?.let { apply(it) }
+        res?.get("read")?.get("text")?.string?.let { apply(it, TerminalCursor.from(res["read"]?.get("cursor"))) }
     }
 
     /** Follows the pushed screen until the socket closes. */
@@ -986,7 +1019,7 @@ class AgentScreenFeed {
                         if (n <= seq) continue
                         seq = n
                         apply(j["cols"]?.double, j["rows"]?.double)
-                        apply(j["read"]?.get("text")?.string ?: "")
+                        apply(j["read"]?.get("text")?.string ?: "", TerminalCursor.from(j["cursor"] ?: j["read"]?.get("cursor")))
                     }
                     "closed" -> return FollowEnd.Gone
                 }
@@ -1006,14 +1039,21 @@ class AgentScreenFeed {
         if (rows != null && rows.toInt() != this.rows) this.rows = rows.toInt()
     }
 
-    private fun apply(raw: String) {
+    private fun apply(raw: String, cursor: TerminalCursor?) {
+        // Trimming only the end keeps the rows the cursor counts from.
         val trimmed = trimmingTrailingBlankLines(raw)
-        if (trimmed == text) return
-        text = trimmed
+        if (trimmed == text && cursor == this.cursor) return
+        if (cursor != this.cursor) this.cursor = cursor
+        if (trimmed != text) text = trimmed
         val lines = ANSIText.strip(trimmed).split("\n")
-        lineCount = lines.size
-        widest = lines.maxOfOrNull { TerminalCells.widthOfLine(it) } ?: 0
+        // The cursor may sit on a blank row past the last written one.
+        lineCount = maxOf(lines.size, cursor?.let { it.row + 1 } ?: 0)
+        widest = maxOf(lines.maxOfOrNull { TerminalCells.widthOfLine(it) } ?: 0, cursor?.let { it.col + 1 } ?: 0)
     }
+
+    /** What to draw: the pane's history while it is open, else the live
+     *  screen with its cursor (history has scrolled the cursor out of place). */
+    val shown: String get() = history ?: cursor?.marking(text) ?: text
 }
 
 /** `.transition(.floatUp)`: rises from below with a fade and a slight scale. */
@@ -1346,7 +1386,7 @@ fun AgentScreenView(
                     Modifier.padding(inset)
                         .widthIn(min = with(density) { viewport.width.toDp() } - inset * 2),
                 ) {
-                    val shownText = feed.history ?: feed.text
+                    val shownText = feed.shown
                     if (widthMode == TerminalWidthMode.Reflow) {
                         val text = remember(shownText, columns, phoneColumns) { TerminalReflow.reflow(shownText, columns, phoneColumns) }
                         TerminalGrid(text, shownSize.toFloat(), phoneColumns)

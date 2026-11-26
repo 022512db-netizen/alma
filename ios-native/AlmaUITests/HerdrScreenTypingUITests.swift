@@ -42,6 +42,9 @@ final class HerdrScreenTypingUITests: XCTestCase {
         XCTAssertTrue(screenShows(app, "❯ ls -la"))
         app.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "h")
         XCTAssertTrue(screenShows(app, "❯ ls -h"))
+        // The terminal's cursor sits after what was typed (a figure space
+        // drawn as a block where there is no character).
+        XCTAssertTrue(screenShows(app, "❯ ls -h\u{2007}"))
         shot("2-typed")
 
         // Return sends it and the keyboard stays up for the next command.

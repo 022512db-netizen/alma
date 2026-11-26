@@ -535,10 +535,17 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 typed[paneID] = e
                 return e
             }
+            // The cursor, for a reader that asks: after the input, as a shell
+            // leaves it.
+            var cursor: JSONValue = .null
             if !echo.sent.isEmpty || !echo.input.isEmpty {
                 screen += (screen.isEmpty ? "" : "\n") + (echo.sent.map { "sent: " + $0 } + ["❯ " + echo.input]).joined(separator: "\n")
+                if params?["cursor"]?.bool == true {
+                    let row = screen.components(separatedBy: "\n").count - 1
+                    cursor = ["row": .number(Double(row)), "col": .number(Double(2 + TerminalCells.width(of: echo.input))), "visible": true]
+                }
             }
-            json = method == "pane.read" ? ["result": ["read": ["text": .string(screen)]]] : ["result": .null]
+            json = method == "pane.read" ? ["result": ["read": ["text": .string(screen), "cursor": cursor]]] : ["result": .null]
         } else {
             return HTTPResponse(status: 404, headers: [:], body: Data())
         }

@@ -15,6 +15,8 @@ enum ANSIText {
         var italic = false
         var underline = false
         var inverse = false
+        /// The terminal's cursor is on this cell (see `TerminalCursor`).
+        var cursor = false
     }
 
     /// `kern`, when given, returns the extra advance a character needs so it
@@ -28,6 +30,8 @@ enum ANSIText {
         var run = ""
         let scalars = Array(input.unicodeScalars)
         var i = 0
+        /// Past the cursor's mark: the next character is the cursor's cell.
+        var cursorNext = false
 
         func flush() {
             guard !run.isEmpty else { return }
@@ -37,6 +41,12 @@ enum ANSIText {
             if style.inverse {
                 (fg, bg) = (bg ?? scheme.map { Color(uiColor: $0.backgroundColor) } ?? Theme.Surface.background,
                             fg ?? scheme.map { Color(uiColor: $0.foregroundColor) } ?? Theme.Text.primary)
+            }
+            if style.cursor {
+                // A block in the text's colour, the character in the
+                // screen's, as a terminal draws it.
+                (fg, bg) = (scheme.map { Color(uiColor: $0.backgroundColor) } ?? Theme.Surface.background,
+                            scheme.map { Color(uiColor: $0.foregroundColor) } ?? Theme.Text.primary)
             }
             if let fg { piece.foregroundColor = style.dim ? fg.opacity(0.6) : fg }
             else if style.dim { piece.foregroundColor = scheme.map { Color(uiColor: $0.foregroundColor).opacity(0.6) } ?? Theme.Text.secondary }
@@ -70,6 +80,10 @@ enum ANSIText {
                     // OSC: skip to BEL or ST.
                     var j = i + 2
                     while j < scalars.count, scalars[j] != "\u{07}", !(scalars[j] == "\u{1B}" && j + 1 < scalars.count && scalars[j + 1] == "\\") { j += 1 }
+                    if j - (i + 2) == TerminalCursor.markBody.unicodeScalars.count,
+                       String(String.UnicodeScalarView(scalars[(i + 2)..<j])) == TerminalCursor.markBody {
+                        cursorNext = true
+                    }
                     i = j < scalars.count && scalars[j] == "\u{07}" ? j + 1 : j + 2
                     continue
                 }
@@ -77,6 +91,27 @@ enum ANSIText {
                 continue
             }
             if c == "\r" { i += 1; continue }
+            if c == "\n" { cursorNext = false }
+            if cursorNext {
+                // The cursor's cell: a run of its own (a wide or combined
+                // character takes all its scalars).
+                cursorNext = false
+                flush()
+                style.cursor = true
+                var cell = String(Character(c))
+                i += 1
+                while i < scalars.count, scalars[i] != "\u{1B}", scalars[i] != "\n" {
+                    var more = cell
+                    more.unicodeScalars.append(scalars[i])
+                    guard more.count == 1 else { break }
+                    cell = more
+                    i += 1
+                }
+                run = cell
+                flush()
+                style.cursor = false
+                continue
+            }
             run.unicodeScalars.append(c)
             i += 1
         }
@@ -885,6 +920,9 @@ struct TerminalGrid: View {
 @Observable
 final class AgentScreenFeed {
     private(set) var text = ""
+    /// Where the terminal's cursor is, when the program shows it and the
+    /// pane's herdr says.
+    private(set) var cursor: TerminalCursor?
     /// The pane's size in cells, once known.
     private(set) var cols: Int?
     private(set) var rows: Int?
@@ -993,8 +1031,8 @@ final class AgentScreenFeed {
            let rect = res["layout"]?["panes"]?.array?.first(where: { $0["pane_id"]?.string == paneID })?["rect"] {
             apply(cols: rect["width"]?.double, rows: rect["height"]?.double)
         }
-        let res = try? await agents.rpc("pane.read", ["pane_id": .string(paneID), "source": "visible", "format": "ansi"])
-        if let raw = res?["read"]?["text"]?.string { apply(raw) }
+        let res = try? await agents.rpc("pane.read", ["pane_id": .string(paneID), "source": "visible", "format": "ansi", "cursor": true])
+        if let raw = res?["read"]?["text"]?.string { apply(raw, cursor: TerminalCursor.from(res?["read"]?["cursor"])) }
     }
 
     /// Follows the pushed screen until the socket closes.
@@ -1025,7 +1063,7 @@ final class AgentScreenFeed {
                 guard n > seq else { continue }
                 seq = n
                 apply(cols: j["cols"]?.double, rows: j["rows"]?.double)
-                apply(j["read"]?["text"]?.string ?? "")
+                apply(j["read"]?["text"]?.string ?? "", cursor: TerminalCursor.from(j["cursor"] ?? j["read"]?["cursor"]))
             case "closed":
                 return .gone
             default:
@@ -1045,7 +1083,9 @@ final class AgentScreenFeed {
     /// redraw of the page: typing in the command field or a pinch redrew it
     /// all for each key, and on a long, wide screen that held up the phone.
     func styled(paneColumns: Int, phoneColumns: Int?, font: UIFont, scheme: TerminalScheme) -> [AttributedString] {
-        let text = history ?? self.text
+        // The cursor on the live screen only: history has scrolled it out
+        // of place.
+        let text = history ?? cursor.map { $0.marking(self.text) } ?? self.text
         let key = RenderKey(text: text, paneColumns: paneColumns, phoneColumns: phoneColumns, font: font.fontName, size: font.pointSize, scheme: scheme.id)
         if key == renderKey { return rendered }
         let raw = phoneColumns.map { TerminalReflow.reflow(text, paneColumns: paneColumns, to: $0) } ?? text
@@ -1065,13 +1105,16 @@ final class AgentScreenFeed {
     @ObservationIgnored private var renderKey: RenderKey?
     @ObservationIgnored private var rendered: [AttributedString] = []
 
-    private func apply(_ raw: String) {
+    private func apply(_ raw: String, cursor: TerminalCursor?) {
+        // Trimming only the end keeps the rows the cursor counts from.
         let trimmed = raw.trimmingTrailingBlankLines()
-        guard trimmed != text else { return }
-        text = trimmed
+        guard trimmed != text || cursor != self.cursor else { return }
+        if cursor != self.cursor { self.cursor = cursor }
+        if trimmed != text { text = trimmed }
         let lines = ANSIText.strip(trimmed).components(separatedBy: "\n")
-        lineCount = lines.count
-        widest = lines.map(TerminalCells.width(of:)).max() ?? 0
+        // The cursor may sit on a blank row past the last written one.
+        lineCount = max(lines.count, cursor.map { $0.row + 1 } ?? 0)
+        widest = max(lines.map(TerminalCells.width(of:)).max() ?? 0, cursor.map { $0.col + 1 } ?? 0)
     }
 }
 

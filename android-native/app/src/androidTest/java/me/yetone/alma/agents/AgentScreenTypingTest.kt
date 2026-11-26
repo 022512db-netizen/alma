@@ -66,8 +66,13 @@ class AgentScreenTypingTest {
                     }
                 }
                 if (rpc == "pane.read") {
-                    val text = (listOf("Do you want to proceed?") + sent.map { "sent: $it" } + "❯ $input").joinToString("\n")
-                    JsonValue.of("result" to JsonValue.of("read" to JsonValue.of("text" to text)))
+                    val lines = listOf("Do you want to proceed?") + sent.map { "sent: $it" } + "❯ $input"
+                    // The cursor, for a reader that asks: after the input,
+                    // as a shell leaves it.
+                    val cursor = if (params?.get("cursor")?.bool == true) {
+                        JsonValue.of("row" to lines.size - 1, "col" to 2 + TerminalCells.widthOfLine(input), "visible" to true)
+                    } else JsonValue.Null
+                    JsonValue.of("result" to JsonValue.of("read" to JsonValue.of("text" to lines.joinToString("\n"), "cursor" to cursor)))
                 } else JsonValue.of("result" to JsonValue.Null)
             }
             return HttpResponse(200, mapOf("content-type" to "application/json"), out.encoded())
@@ -125,6 +130,9 @@ class AgentScreenTypingTest {
         keys.performTextInput("ls")
         keys.performTextInput(" -la")
         waitFor(echo, "typing goes as typed") { it.input == "ls -la" && it.sent.isEmpty() }
+        // The terminal's cursor sits after what was typed (a figure space
+        // drawn as a block where there is no character).
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("❯ ls -la\u2007", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         save("1-typed")
 
         // Return sends it, and the keyboard stays for the next command.
