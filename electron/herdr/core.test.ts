@@ -577,6 +577,41 @@ describe('HerdrCoreSource', () => {
             await snapshotSoon(snap => expect(snap.panes).toEqual([expected]));
         });
 
+        it('keeps the session it found on the terminal, so a restarted Alma knows it while the same Claude runs', async () => {
+            const project = path.join(dir, '.claude', 'projects', '-work-app');
+            fs.mkdirSync(project, { recursive: true });
+            fs.writeFileSync(path.join(project, 'kept1234-0000.jsonl'), '{}\n');
+            proc(500, 1, 'my-claude-wrapper');
+            proc(501, 500, 'claude');
+            core.terminals.set('t1', wrapper('t1', 500, ['my-claude-wrapper']));
+            const expected = expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'claude', kind: 'id', value: 'kept1234-0000' } });
+            await snapshotSoon(snap => expect(snap.panes).toEqual([expected]));
+            await expect
+                .poll(() => core.calls.filter(c => c.method === 'terminal.label').map(c => c.params))
+                .toContainEqual({ terminal: 't1', labels: { 'alma.session': 'claude:id:kept1234-0000', 'alma.session.fg': '500' } });
+            const labelled = { 'herdr.space': 'sp1', 'alma.session': 'claude:id:kept1234-0000', 'alma.session.fg': '500' };
+            // Restarted: the transcript was written before this Alma's look, so only the label names it.
+            fs.utimesSync(path.join(project, 'kept1234-0000.jsonl'), new Date(now - 3_600_000), new Date(now - 3_600_000));
+            const fresh = () =>
+                new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+                    home: dir,
+                    appSocket: path.join(dir, 'app.sock'),
+                    claudeConfigDirs: () => [],
+                    processes: async () => new Map(procs),
+                });
+            source = fresh();
+            core.terminals.set('t1', { ...wrapper('t1', 500, ['my-claude-wrapper']), labels: labelled });
+            await snapshotSoon(snap => expect(snap.panes).toEqual([expected]));
+            // Another process in the terminal: the label is someone else's.
+            source = fresh();
+            proc(600, 1, 'my-claude-wrapper');
+            proc(601, 600, 'claude');
+            core.terminals.set('t1', { ...wrapper('t1', 600, ['my-claude-wrapper']), labels: labelled });
+            await source.snapshot();
+            await new Promise(r => setTimeout(r, 200));
+            expect((await source.snapshot()).panes).toEqual([expect.objectContaining({ pane_id: 'hc:t1', agent: 'claude', agent_session: null })]);
+        });
+
         it('reads ccr code’s Claude from the config folder ccr gives it', async () => {
             const ccrDir = path.join(dir, 'ccr-profile', '.claude');
             fs.mkdirSync(path.join(ccrDir, 'sessions'), { recursive: true });

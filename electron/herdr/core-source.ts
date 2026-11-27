@@ -66,6 +66,8 @@ const PI_BOOT_MS = 30_000;
  */
 const FOUND_BY_LABEL = 'alma.session.by';
 const FOUND_BY = 'codex-3';
+/** The foreground process a Claude session label was found under: the label holds only while that process runs. */
+const CLAUDE_FG_LABEL = 'alma.session.fg';
 const SHELLS = new Set(['zsh', 'bash', 'fish', 'sh', 'dash', 'ksh', 'tcsh', 'csh', 'nu', 'pwsh', 'powershell', 'cmd']);
 
 type Layout = Required<HerdrAppLayout>['spaces'];
@@ -849,12 +851,25 @@ export class HerdrCoreSource {
 
         for (const t of missing) {
             const fg = t.foreground?.pid ?? 0;
-            const id = this.claudeFound.get(t.address);
-            if (id) this.lastFound.set(t.address, { fg, id });
-            else {
-                const last = this.lastFound.get(t.address);
-                if (last && last.fg === fg && !taken.has(last.id)) found(t, last.id);
+            let id = this.claudeFound.get(t.address);
+            if (!id) {
+                // Kept on the terminal too, so an Alma restarted (an update)
+                // while the same Claude runs knows it: what found it may be
+                // gone by then, and the chat said Alma couldn't tell which
+                // session the pane is in (Discord: tangcuyu).
+                const last = this.lastFound.get(t.address) ?? labelledClaude(t);
+                if (last && fg && last.fg === fg && !taken.has(last.id)) {
+                    found(t, last.id);
+                    id = last.id;
+                }
             }
+            if (!id) continue;
+            this.lastFound.set(t.address, { fg, id });
+            const value = `claude:id:${id}`;
+            if (!fg || (t.labels?.[SESSION_LABEL] === value && t.labels?.[CLAUDE_FG_LABEL] === String(fg))) continue;
+            const labels = { [SESSION_LABEL]: value, [CLAUDE_FG_LABEL]: String(fg) };
+            t.labels = { ...t.labels, ...labels };
+            this.client.call('terminal.label', { terminal: t.address, labels }, 2_000).catch(() => {});
         }
     }
 
@@ -1695,6 +1710,13 @@ export function isCoreCall(params: unknown, started: (name: string) => boolean =
 }
 
 export { isCoreId };
+
+/** The Claude session a terminal's labels keep from an earlier look, with the process it was found under. */
+function labelledClaude(t: CoreTerminal): { fg: number; id: string } | null {
+    const m = t.labels?.[SESSION_LABEL]?.match(/^claude:id:(.+)$/);
+    const fg = Number(t.labels?.[CLAUDE_FG_LABEL]);
+    return m && Number.isInteger(fg) && fg > 0 ? { fg, id: m[1] } : null;
+}
 
 function pidAlive(pid: number): boolean {
     if (!pid) return false;
