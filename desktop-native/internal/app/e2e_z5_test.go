@@ -57,6 +57,10 @@ func TestE2EZ5PromptAppNoModel(t *testing.T) {
 		t.Skip("ALMA_E2E_URL not set")
 	}
 	cl := api.NewClient(base)
+	// No default model, whatever an earlier test left behind.
+	if err := cl.UpdateSettings(context.Background(), map[string]any{"chat": map[string]any{"defaultModel": ""}}); err != nil {
+		t.Fatal(err)
+	}
 	app, err := cl.QwPaCreate(context.Background(), map[string]any{
 		"name": "Echo", "icon": "🔁", "promptTemplate": "Say {{word}}.", "enabled": true,
 		"placeholders": []map[string]any{
@@ -76,7 +80,8 @@ func TestE2EZ5PromptAppNoModel(t *testing.T) {
 	tt.SetScale(2)
 	child.Connect(base)
 	defer child.Close()
-	p.until(t, "connect", 20*time.Second, tt, func() bool { return child.connected })
+	// The settings are in before the check: generate falls back to their default model.
+	p.until(t, "connect", 20*time.Second, tt, func() bool { return child.connected && child.settingsTree != nil })
 	tt.Advance(400 * time.Millisecond)
 	if child.defaultModel != "" {
 		t.Fatalf("a default model is set: %q", child.defaultModel)

@@ -37,6 +37,23 @@ func TestE2EUx2(t *testing.T) {
 		}
 		resp.Body.Close()
 	}
+	// What this test sets is undone when it ends: a later test that wants no
+	// default model must not get one pointing at this mock's closed port.
+	prevModel := ""
+	if resp, err := http.Get(base + "/api/settings"); err == nil {
+		var cur struct {
+			Chat struct {
+				DefaultModel string `json:"defaultModel"`
+			} `json:"chat"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&cur)
+		resp.Body.Close()
+		prevModel = cur.Chat.DefaultModel
+	}
+	t.Cleanup(func() {
+		put("PUT", "/api/settings", map[string]any{"chat": map[string]any{"defaultModel": prevModel}})
+		put("DELETE", "/api/providers/slow", nil)
+	})
 	put("POST", "/api/providers", map[string]any{"id": "slow", "name": "Slow", "type": "custom", "apiKey": "x", "baseURL": llm,
 		"enabled": true, "models": []string{"slow-1"}, "apiFormat": "openai-chat"})
 	put("PUT", "/api/settings", map[string]any{"chat": map[string]any{"defaultModel": "slow:slow-1"},
