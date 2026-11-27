@@ -611,7 +611,7 @@ fun ThreadsView(app: AppModel) {
                                 }
                             }
                         }
-                        val openAgents = { path.set(listOf(AgentRoute.HOME)) }
+                        val openAgents = { path.set(agentsPath(path.ids, overList = personalHome)) }
                         if (!sidebar) {
                             // No road glyph on the screen: the title beside it shows the road.
                             NavCircleButton("display", "Control Computer", enabled = app.status.isOnline) {
@@ -1387,4 +1387,13 @@ private fun ListSearchBar(
             androidx.compose.runtime.CompositionLocalProvider(LocalToolbarGlass provides true) { trailing() }
         }
     }
+}
+
+/** The stack the herdr button opens. On a phone whose home is Alma's
+ *  conversation the chat list is a page over it: herdr goes over the list,
+ *  so Back returns there, not to home (Discord: tangcuyu). Elsewhere the
+ *  list is the root and herdr takes the stack. */
+internal fun agentsPath(ids: List<String>, overList: Boolean): List<String> {
+    val list = me.yetone.alma.personal.PersonalRoute.THREADS
+    return if (overList && ids.firstOrNull() == list) listOf(list, AgentRoute.HOME) else listOf(AgentRoute.HOME)
 }

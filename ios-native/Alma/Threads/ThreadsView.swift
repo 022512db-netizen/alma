@@ -415,6 +415,14 @@ struct ThreadsView: View {
     /// tabs beside the agent that's open, `[home, page, …]` in `path`.
     private var inAgents: Bool { path.first == AgentRoute.home }
 
+    /// The stack the herdr button opens. On a phone whose home is Alma's
+    /// conversation the chat list is a page over it: herdr goes over the
+    /// list, so Back returns there, not to home (Discord: tangcuyu).
+    /// Elsewhere the list is the root and herdr takes the stack.
+    static func agentsPath(_ path: [String], overList: Bool) -> [String] {
+        overList && path.first == PersonalRoute.threads ? [PersonalRoute.threads, AgentRoute.home] : [AgentRoute.home]
+    }
+
     /// A row tapped in the agents list opens its page beside it, alone.
     private var agentsListPath: Binding<[String]> {
         Binding(get: { [] }, set: { ids in if let id = ids.last { path = [AgentRoute.home, id] } })
@@ -844,7 +852,7 @@ struct ThreadsView: View {
             }
             if app.agents?.available == true {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { path = [AgentRoute.home] } label: {
+                    Button { path = Self.agentsPath(path, overList: personalHomeShown) } label: {
                         // The herdr ram (herdr.dev logo), cut to a circle.
                         Image("HerdrMark")
                             .overlay(alignment: .topTrailing) {
