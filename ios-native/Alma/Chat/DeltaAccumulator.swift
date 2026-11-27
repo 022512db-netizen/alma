@@ -162,7 +162,7 @@ struct DeltaAccumulator: Sendable {
             message.metadata.merge(snapshot.metadata.raw)
             for sp in snapshot.parts where sp.isTool {
                 if let idx = message.parts.firstIndex(where: { $0.toolCallId == sp.toolCallId && sp.toolCallId != nil }) {
-                    if message.parts[idx].state != sp.state {
+                    if message.parts[idx].state != sp.state && !Self.regresses(message.parts[idx].state, sp.state) {
                         message.parts[idx].state = sp.state
                         message.parts[idx].output = sp.output
                         message.parts[idx].errorText = sp.errorText
@@ -180,18 +180,43 @@ struct DeltaAccumulator: Sendable {
         } else {
             // A fetched snapshot is the new base: deltas stuck behind a gap
             // are already in it, so continue from the newest one seen.
+            // Not all of them: the database is written a beat behind the
+            // stream, so a tool that finished just before the fetch is still
+            // running in it, and dropping its result left the row on
+            // "Reading…" for the rest of the turn (Discord: tangcuyu).
+            var finished: [MessageDelta] = []
             if authoritative, let newest = pending.keys.max() {
                 lastSeq = max(lastSeq, newest)
+                finished = pending.values
+                    .filter { $0.type == "tool_output_set" && Self.isTerminal($0.json["state"]?.string) }
+                    .sorted { $0.seq < $1.seq }
                 pending.removeAll()
             }
             var next = snapshot
-            // Keep client-only streaming tails.
+            // Keep client-only streaming tails, and a finished tool finished:
+            // an older copy never puts it back to running.
             for i in next.parts.indices {
                 if let old = message.parts.first(where: { $0.toolCallId == next.parts[i].toolCallId && $0.toolCallId != nil }) {
                     next.parts[i].streamingOutput = old.streamingOutput
+                    if Self.regresses(old.state, next.parts[i].state) {
+                        next.parts[i].state = old.state
+                        next.parts[i].output = old.output
+                        next.parts[i].errorText = old.errorText
+                    }
                 }
             }
             message = next
+            for d in finished {
+                guard let idx = resolveIndex(d), message.parts[idx].isTool, !Self.isTerminal(message.parts[idx].state) else { continue }
+                _ = applyOne(d)
+            }
         }
     }
+
+    static func isTerminal(_ state: String?) -> Bool {
+        state == "output-available" || state == "output-error" || state == "output-denied"
+    }
+
+    /// A snapshot older than the stream would put a finished tool back to running.
+    static func regresses(_ from: String?, _ to: String?) -> Bool { isTerminal(from) && !isTerminal(to) }
 }

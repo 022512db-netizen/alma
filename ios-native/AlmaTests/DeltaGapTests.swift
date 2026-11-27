@@ -35,4 +35,38 @@ final class DeltaGapTests: XCTestCase {
         _ = acc.apply([delta(2, "b")])
         XCTAssertEqual(acc.message.parts[0].text, "abc")
     }
+
+    private func reading(_ state: String) -> ChatMessage {
+        ChatMessage(.parse(#"{"id":"m1","threadId":"t1","message":{"role":"assistant","parts":[{"type":"text","text":"Looking","state":"done"},{"type":"tool-Read","toolCallId":"c1","state":"\#(state)","input":{"file_path":"a.rs"}}]}}"#)!)!
+    }
+
+    private func finished(_ seq: Int) -> MessageDelta {
+        MessageDelta(.parse(#"{"type":"tool_output_set","seq":\#(seq),"partIndex":1,"state":"output-available","output":"ok"}"#)!)!
+    }
+
+    /// Discord (tangcuyu): Read rows stayed on "Reading" for the rest of the turn.
+    func testALaggingSnapshotDoesNotPutAFinishedToolBackToRunning() {
+        var acc = DeltaAccumulator(message: reading("input-available"))
+        XCTAssertTrue(acc.apply([delta(1, "!")]))
+        XCTAssertTrue(acc.apply([finished(2)]))
+        XCTAssertEqual(acc.message.parts[1].state, "output-available")
+        // message_updated carries the database copy, written a beat behind.
+        acc.reconcile(snapshot: reading("input-available"), authoritative: false)
+        XCTAssertEqual(acc.message.parts[1].state, "output-available")
+        acc.reconcile(snapshot: reading("input-available"), authoritative: true)
+        XCTAssertEqual(acc.message.parts[1].state, "output-available")
+    }
+
+    func testAGapResyncKeepsAResultTheSnapshotHasNotCaughtUpTo() {
+        var acc = DeltaAccumulator(message: reading("input-available"))
+        _ = acc.apply([delta(1, "!")])
+        // seq 2 is lost; the tool finishes after it.
+        _ = acc.apply([finished(3)])
+        for s in 4...22 { _ = acc.apply([delta(s, "")]) }
+        XCTAssertEqual(acc.message.parts[1].state, "input-available")
+        XCTAssertTrue(acc.isStalled)
+        acc.reconcile(snapshot: reading("input-available"), authoritative: true)
+        XCTAssertEqual(acc.message.parts[1].state, "output-available")
+        XCTAssertFalse(acc.isStalled)
+    }
 }

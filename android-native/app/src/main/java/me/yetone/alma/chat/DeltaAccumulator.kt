@@ -153,7 +153,7 @@ class DeltaAccumulator(message: ChatMessage) {
                 val idx = parts.indexOfFirst { it.toolCallId == sp.toolCallId }
                 if (idx < 0) continue
                 var p = parts[idx]
-                if (p.state != sp.state) p = p.copy(state = sp.state, output = sp.output, errorText = sp.errorText)
+                if (p.state != sp.state && !regresses(p.state, sp.state)) p = p.copy(state = sp.state, output = sp.output, errorText = sp.errorText)
                 parts[idx] = p.copy(input = p.input.merging(sp.input))
             }
             if (snapshot.parts.size > parts.size) {
@@ -163,22 +163,41 @@ class DeltaAccumulator(message: ChatMessage) {
         } else {
             // A fetched snapshot is the new base: deltas stuck behind a gap
             // are already in it, so continue from the newest one seen.
+            // Not all of them: the database is written a beat behind the
+            // stream, so a tool that finished just before the fetch is still
+            // running in it, and dropping its result left the row on
+            // "Reading…" for the rest of the turn (Discord: tangcuyu).
+            var finished = emptyList<MessageDelta>()
             if (authoritative) pending.keys.maxOrNull()?.let { newest ->
                 lastSeq = maxOf(lastSeq, newest)
+                finished = pending.values.filter { it.type == "tool_output_set" && isTerminal(it.json["state"]?.string) }.sortedBy { it.seq }
                 pending.clear()
             }
             val next = snapshot.parts.map { np ->
                 val old = parts.firstOrNull { it.toolCallId != null && it.toolCallId == np.toolCallId }
-                if (old != null) np.copy(streamingOutput = old.streamingOutput) else np
+                when {
+                    old == null -> np
+                    // A finished tool is never running again in an older copy.
+                    regresses(old.state, np.state) -> np.copy(state = old.state, output = old.output, errorText = old.errorText, streamingOutput = old.streamingOutput)
+                    else -> np.copy(streamingOutput = old.streamingOutput)
+                }
             }
             parts.clear()
             parts.addAll(next)
-            message = snapshot.copy(parts = next)
+            for (d in finished) {
+                val idx = resolveIndex(d) ?: continue
+                if (parts[idx].isTool && !isTerminal(parts[idx].state)) applyOne(d)
+            }
+            message = snapshot.copy(parts = parts.toList())
         }
     }
 
     companion object {
         const val MAX_STREAMING_TAIL = 100_000
+        private val TERMINAL = setOf("output-available", "output-error", "output-denied")
+        fun isTerminal(state: String?) = state in TERMINAL
+        /** A snapshot older than the stream would put a finished tool back to running. */
+        fun regresses(from: String?, to: String?) = isTerminal(from) && !isTerminal(to)
         private fun tail(s: String) = if (s.length > MAX_STREAMING_TAIL) s.takeLast(MAX_STREAMING_TAIL) else s
     }
 }

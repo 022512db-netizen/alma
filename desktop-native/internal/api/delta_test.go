@@ -108,3 +108,30 @@ func TestMetadataUpdate(t *testing.T) {
 		t.Fatal("metadata_update did not merge")
 	}
 }
+
+// Discord (tangcuyu): a message_updated carrying the database copy, written a
+// beat behind the stream, put finished Read rows back on "Reading".
+func TestMergeSnapshotNeverRunsAFinishedToolAgain(t *testing.T) {
+	part := func(state string) Part {
+		var p Part
+		if err := json.Unmarshal([]byte(`{"type":"tool-Read","toolCallId":"c1","state":"`+state+`","input":{"file_path":"a.rs"}}`), &p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	a := NewAccumulator(asst("m", Part{Type: "text"}, part("input-available")))
+	a.Apply([]Delta{{Type: "text_append", Seq: 1, PartIndex: 0, Text: "hi"}})
+	a.Apply([]Delta{{Type: "tool_output_set", Seq: 2, PartIndex: 1, State: "output-available", Output: json.RawMessage(`"ok"`)}})
+	a.MergeSnapshot(asst("m", Part{Type: "text", Text: "hi"}, part("input-available")))
+	if got := a.Msg.Message.Parts[1].State; got != "output-available" {
+		t.Fatalf("ahead merge regressed: %q", got)
+	}
+	a.MergeSnapshot(asst("m", Part{Type: "text", Text: "hi there"}, part("input-available")))
+	if got := a.Msg.Message.Parts[1]; got.State != "output-available" || string(got.Output) != `"ok"` {
+		t.Fatalf("replace regressed: %q %s", got.State, got.Output)
+	}
+	a.MergeSnapshot(asst("m", Part{Type: "text", Text: "hi there"}, part("output-error")))
+	if got := a.Msg.Message.Parts[1].State; got != "output-error" {
+		t.Fatalf("a terminal snapshot state is taken: %q", got)
+	}
+}

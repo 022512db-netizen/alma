@@ -39,4 +39,37 @@ class DeltaGapTest {
         acc.apply(listOf(delta(2, "b")))
         assertEquals("abc", acc.message.parts[0].text)
     }
+
+    private fun reading(state: String) = ChatMessage.from(
+        JsonValue.parse("""{"id":"m1","threadId":"t1","message":{"role":"assistant","parts":[{"type":"text","text":"Looking","state":"done"},{"type":"tool-Read","toolCallId":"c1","state":"$state","input":{"file_path":"a.rs"}}]}}"""),
+    )!!
+
+    private fun finished(seq: Int) =
+        MessageDelta.from(JsonValue.parse("""{"type":"tool_output_set","seq":$seq,"partIndex":1,"state":"output-available","output":"ok"}""")!!)!!
+
+    /** Discord (tangcuyu): Read rows stayed on "Reading" for the rest of the turn. */
+    @Test fun aLaggingSnapshotDoesNotPutAFinishedToolBackToRunning() {
+        val acc = DeltaAccumulator(reading("input-available"))
+        assertTrue(acc.apply(listOf(delta(1, "!"))))
+        assertTrue(acc.apply(listOf(finished(2))))
+        assertEquals("output-available", acc.message.parts[1].state)
+        // message_updated carries the database copy, written a beat behind.
+        acc.reconcile(reading("input-available"), authoritative = false)
+        assertEquals("output-available", acc.message.parts[1].state)
+        acc.reconcile(reading("input-available"), authoritative = true)
+        assertEquals("output-available", acc.message.parts[1].state)
+    }
+
+    @Test fun aGapResyncKeepsAResultTheSnapshotHasNotCaughtUpTo() {
+        val acc = DeltaAccumulator(reading("input-available"))
+        acc.apply(listOf(delta(1, "!")))
+        // seq 2 is lost; the tool finishes after it.
+        acc.apply(listOf(finished(3)))
+        for (s in 4..22) acc.apply(listOf(delta(s, "")))
+        assertEquals("input-available", acc.message.parts[1].state)
+        assertTrue(acc.isStalled)
+        acc.reconcile(reading("input-available"), authoritative = true)
+        assertEquals("output-available", acc.message.parts[1].state)
+        assertFalse(acc.isStalled)
+    }
 }

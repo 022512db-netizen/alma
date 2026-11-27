@@ -263,7 +263,7 @@ func (a *Accumulator) MergeSnapshot(s Message) {
 					continue
 				}
 				up := map[string]json.RawMessage{}
-				if ap.State != sp.State {
+				if ap.State != sp.State && !stateRegresses(ap.State, sp.State) {
 					up["state"], _ = json.Marshal(sp.State)
 					if len(sp.Output) > 0 {
 						up["output"] = sp.Output
@@ -290,17 +290,33 @@ func (a *Accumulator) MergeSnapshot(s Message) {
 			}
 		}
 	} else {
-		// Replace, but keep live stdout/stderr tails the DB row may lack.
-		tails := map[string]*StreamOutput{}
-		for _, p := range acc.Message.Parts {
-			if p.ToolCallID != "" && p.Stream != nil {
-				tails[p.ToolCallID] = p.Stream
+		// Replace, but keep live stdout/stderr tails the DB row may lack,
+		// and a finished tool finished: an older copy never runs it again.
+		live := map[string]*Part{}
+		for i := range acc.Message.Parts {
+			if p := &acc.Message.Parts[i]; p.ToolCallID != "" {
+				live[p.ToolCallID] = p
 			}
 		}
 		for i := range snap.Message.Parts {
 			p := &snap.Message.Parts[i]
-			if t, ok := tails[p.ToolCallID]; ok && p.Stream == nil {
-				p.Stream = t
+			old, ok := live[p.ToolCallID]
+			if !ok || p.ToolCallID == "" {
+				continue
+			}
+			if old.Stream != nil && p.Stream == nil {
+				p.Stream = old.Stream
+			}
+			if stateRegresses(old.State, p.State) {
+				up := map[string]json.RawMessage{}
+				up["state"], _ = json.Marshal(old.State)
+				if len(old.Output) > 0 {
+					up["output"] = old.Output
+				}
+				if old.ErrorText != "" {
+					up["errorText"], _ = json.Marshal(old.ErrorText)
+				}
+				_ = p.Merge(up)
 			}
 		}
 		a.Msg = snap
@@ -315,4 +331,14 @@ func (a *Accumulator) Finalize() {
 			a.Msg.Message.Parts[i].State = "done"
 		}
 	}
+}
+
+// stateRegresses: a snapshot older than the stream would put a finished tool
+// back to running (Discord: tangcuyu, rows stuck on "Reading").
+func stateRegresses(from, to string) bool {
+	return terminalToolState(from) && !terminalToolState(to)
+}
+
+func terminalToolState(s string) bool {
+	return s == "output-available" || s == "output-error" || s == "output-denied"
 }
