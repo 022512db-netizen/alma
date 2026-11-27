@@ -710,6 +710,21 @@ private struct AssistantRow: View {
     /// Not the reply still being written: its id and text are not final.
     private var quotable: Bool { thread != nil && !streaming && !message.isOptimistic }
 
+    /// Only the work so far (tool calls, thinking): no words, picture or
+    /// widget. Its long press has no emoji, reply or copy (there is
+    /// nothing to react to or copy), and lifts a line saying what it did
+    /// instead of an empty bubble.
+    private var workOnly: Bool {
+        MessageText.stripToolPlaceholderLines(message.plainText).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !message.parts.contains { $0.kind == .file || $0.widgetHTML != nil }
+    }
+
+    private var workSummary: String {
+        let n = message.parts.filter { $0.kind == .tool }.count
+        if n == 0 { return String(localized: "Thought") }
+        return n == 1 ? String(localized: "1 tool used") : String(localized: "\(n) tools used")
+    }
+
     private var notice: PersonalNotice? { PersonalNotice(message.metadata.raw["personal"]) }
     @Environment(\.personalChat) private var personal
     @Environment(AppModel.self) private var app: AppModel?
@@ -760,10 +775,11 @@ private struct AssistantRow: View {
             store.disappeared()
         }
         .contextMenu {
-            if let thread, !streaming {
+            let workOnly = workOnly
+            if let thread, !streaming, !workOnly {
                 ReactionPalette(message: message, thread: thread)
             }
-            if let thread, quotable {
+            if let thread, quotable, !workOnly {
                 ReplyMenuItem(thread: thread, message: message, text: message.plainText)
                 if !message.plainText.isEmpty { QuoteMenuItem { selecting = true } }
             }
@@ -772,14 +788,16 @@ private struct AssistantRow: View {
                     Haptics.impact(.light)
                     Task { await thread.retry(assistantMessageId: message.id) }
                 } label: { Label("Retry", systemImage: "arrow.clockwise") }
-                Divider()
+                if !workOnly { Divider() }
             }
-            MessageMenu(text: message.plainText) { selecting = true }
+            if !workOnly {
+                MessageMenu(text: message.plainText) { selecting = true }
+            }
             if quotable, !generating {
                 DeleteMenuItem { deleting = true }
             }
         } preview: {
-            MessagePreview(text: message.plainText, user: false)
+            MessagePreview(text: workOnly ? workSummary : message.plainText, user: false)
         }
         .sheet(isPresented: $selecting) {
             SelectTextSheet(text: message.plainText, onQuote: quotable ? { (s: QuotedSelection) -> Void in thread?.beginQuote(message, text: s.text, shown: SelectableText.styled(message.plainText).string, at: s.range) } : nil)

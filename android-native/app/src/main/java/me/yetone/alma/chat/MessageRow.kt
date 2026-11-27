@@ -852,6 +852,12 @@ private fun answerStart(groups: List<Group>): String? {
     return groups.drop(from).firstOrNull { it is Group.Text || it is Group.Completion }?.id
 }
 
+/** "N tools used" (or "Thought"), in the UI language: a work-only reply's long-press preview. */
+private fun workSummary(message: ChatMessage): String {
+    val n = message.parts.count { it.kind == PartKind.Tool }
+    return me.yetone.alma.support.L10n.tr(if (n == 0) "Thought" else if (n == 1) "1 tool used" else "$n tools used")
+}
+
 @Composable
 private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: Boolean) {
     val thread = LocalThread.current
@@ -864,9 +870,14 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
     val segmentFold = remember { TurnFoldState() }
     // Not the reply still being written: its id and text are not final.
     val quotable = thread != null && !streaming && !message.isOptimistic
+    // Only the work so far (tool calls, thinking): no words, picture or
+    // widget. Its long press has no emoji, reply or copy (nothing to react
+    // to or copy), and lifts a line saying what it did, not an empty bubble.
+    val workOnly = MessageText.stripToolPlaceholderLines(message.plainText).isBlank() &&
+        message.parts.none { it.kind == PartKind.File || it.widgetHTML != null }
 
     val menuItems = buildList {
-        if (thread != null && quotable) {
+        if (thread != null && quotable && !workOnly) {
             add(MenuItem("Reply", "arrowshape.turn.up.left") {
                 Haptics.selection()
                 thread.beginReply(message, MessageText.stripToolPlaceholderLines(message.plainText))
@@ -878,15 +889,15 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                 Haptics.impact(Haptics.Impact.Light)
                 scope.launch { thread.retry(message.id) }
             })
-            add(MenuItem.Divider)
+            if (!workOnly) add(MenuItem.Divider)
         }
-        addAll(MessageMenu(message.plainText) { selecting = true })
+        if (!workOnly) addAll(MessageMenu(message.plainText) { selecting = true })
         if (quotable && !generating) addAll(deleteMenuItems { deleting = true })
     }
 
     CompositionLocalProvider(LocalMarkdownSelectable provides false) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).contextMenuAnchor(anchor).longPressMenu { menu = true },
+            Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).contextMenuAnchor(anchor).longPressMenu { if (menuItems.isNotEmpty()) menu = true },
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             val personal = LocalPersonalChat.current
@@ -951,9 +962,9 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
     if (menu) {
         MessageContextMenu(
             menuItems, alignEnd = false, anchor = anchor, onDismiss = { menu = false },
-            header = if (thread != null && !streaming) { d -> ReactionPalette(message, d) } else null,
+            header = if (thread != null && !streaming && !workOnly) { d -> ReactionPalette(message, d) } else null,
         ) {
-            MessagePreview(message.plainText, user = false)
+            MessagePreview(if (workOnly) workSummary(message) else message.plainText, user = false)
         }
     }
     if (selecting) {
