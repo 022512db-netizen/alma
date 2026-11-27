@@ -1913,8 +1913,9 @@ func (a *App) cvTeamComposer(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 	ui.Row(c.Key("tm-composer")).Shrink(0).Padding(6.5, 19.5, 16.25, 19.5).Justify(ui.Center).Children(func() {
 		wrap := ui.Column(c).Grow(1).MaxWidth(624).MinWidth(0)
 		wrap.Children(func() {
-			box := ui.Column(c).Radius(18.875).Border(1, p.Border).Background(p.Background).
+			box := ui.Column(c).Border(1, p.Border).Background(p.Background).
 				Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Clip()
+			box.Radius(n1ConcentricRadius(c, box.Bounds(), 18.875)) // concentric with the window's corner
 			if c.Focused(st.composer) {
 				box.BorderColor(p.Foreground.Alpha(0.2))
 			}

@@ -425,7 +425,9 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		if d.err != "" {
 			ui.Text(c.Key("err"), d.err).FontSize(12).TextColor(p.Destructive).Padding(0, 3.25).TextAlign(ui.Start).FillWidth()
 		}
-		card := ui.Column(c.Key("card")).FillWidth().Radius(14)
+		card := ui.Column(c.Key("card")).FillWidth()
+		cardR := n1ConcentricRadius(c, card.Bounds(), 14) // concentric with the window's corner
+		card.Radius(cardR)
 		focused := card.FocusWithin()
 		bg := p.Background
 		if dark {
@@ -443,7 +445,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		}
 		card.Children(func() {
 			// gl_composer_glow.go: the accent arc runs round the field while the agent works
-			glEdgeOverlay(c, p, 14, pane.AgentStatus == "working" && !dragging)
+			glEdgeOverlay(c, p, cardR, pane.AgentStatus == "working" && !dragging)
 			anchor := ui.Box(c.Key("slash-anchor")).Absolute().Top(0).Left(0).Size(0, 0).PassThrough()
 			a.hdcSlashPicker(c, p, d, anchor, matches, commandsOpen, pick)
 			if d.cite != nil {

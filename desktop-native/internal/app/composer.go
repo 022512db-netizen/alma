@@ -57,7 +57,15 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		a.tkQuoteCard(c, p) // QuoteDisplay (tk_quote.go): Chat.tsx mounts it, Main.tsx (home) does not (x1)
 	}
 	a.tkRemoteDialog(c, p) // RemoteFolderPicker (tk_remote.go)
-	form := ui.Column(c).Radius(18.875).Border(1, p.Border)
+	form := ui.Column(c).Border(1, p.Border)
+	// Concentric with the window's corner (n1_wincorners.go); the hero
+	// sits mid-page and keeps the chat composer's radius.
+	fb := form.Bounds()
+	if home {
+		fb = ui.Rect{}
+	}
+	formR := n1ConcentricRadius(c, fb, 18.875)
+	form.Radius(formR)
 	a.asNoteForm(form) // the Appshot fly's drop target (as_service.go)
 	// Where the PiP panel rests above (bz_pip.go).
 	a.bzNoteComposer(form.Bounds())
@@ -85,7 +93,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	w3Composer(form)                   // w3_retro.go: the textarea is the retro field
 	z6rComposerDrag(form, p, dragOver) // z6: keep the drop tint (z6r_chrome.go)
 	// gl_composer_glow.go: an accent arc runs round the edge while the reply comes
-	glComposerEdge(c, form, p, 18.875, streaming && !home && !dragOver)
+	glComposerEdge(c, form, p, formR, streaming && !home && !dragOver)
 	placeholder := i18n.T("chat.typing", "Type a message...")
 	if home {
 		placeholder = i18n.T("main.inputPlaceholder", "Type something. Anything.")
@@ -367,7 +375,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		a.cmpRefPicker(c, p, key, ta, &text)
 		if dragOver {
 			ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Background(p.Primary.Alpha(0.05)).
-				Radius(17.875).BackdropBlur(1). // m1: backdrop-blur-[1px], in the form's overflow-hidden padding box
+				Radius(max(formR-1, 0)).BackdropBlur(1). // m1: backdrop-blur-[1px], in the form's overflow-hidden padding box
 				Justify(ui.Center).AlignItems(ui.Center).Gap(6.5).Children(func() {
 				ui.Icon(c, luPaperclip).Size(26, 26).TextColor(p.Primary)
 				ui.Text(c, i18n.T("chat.dropFilesHere", "Drop files here")).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Primary)

@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 // c1aaeb42: macOS 26 rounds windows at 26px, macOS 15 and earlier at 10px;
@@ -54,4 +55,25 @@ func n1WindowCardRadius() float32 {
 // n1WindowCardRadiusSm is --window-card-radius-sm: less m-2 (0.5rem).
 func n1WindowCardRadiusSm() float32 {
 	return max(float32(n1MacWindowRadius())-6.5, 6)
+}
+
+// n1ComposerGap is how far the chat composer sits above the window's
+// bottom edge (its column's pb-3), the gap a composer takes before it has
+// been laid out, or when it doesn't sit at the bottom (the home hero).
+const n1ComposerGap = 9.75
+
+// n1ConcentricRadius is the radius of a box that sits along the window's
+// bottom edge — a composer — so that its corners follow the window's:
+// the window's radius less the box's gap to the window, the nearer of
+// the bottom edge and the side it is closer to (the herdr composer has
+// its session line below it but the window's edge 8.125 to its right),
+// at most the box's own design radius, at least 6. b is the box's last
+// laid-out bounds; zero takes n1ComposerGap. On macOS 27 the window is
+// 16 round, and a fixed 18.875 composer bulged past it.
+func n1ConcentricRadius(c *ui.Context, b ui.Rect, most float32) float32 {
+	gap := float32(n1ComposerGap)
+	if w, h := c.Size(); b.H > 0 && h > 0 {
+		gap = max(min(h-(b.Y+b.H), b.X, w-(b.X+b.W)), 0)
+	}
+	return min(most, max(float32(n1MacWindowRadius())-gap, 6))
 }
