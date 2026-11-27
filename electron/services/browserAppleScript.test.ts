@@ -5,7 +5,15 @@ import * as path from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { AppleScriptHelper, AppleScriptTimeoutError, BROWSER_TAB_SWIFT_SOURCE, getBrowserAppleScript, helperEnv, runAppleScript } from './browserAppleScript';
+import {
+    AppleScriptHelper,
+    AppleScriptTimeoutError,
+    BROWSER_TAB_SWIFT_SOURCE,
+    getBrowserAppleScript,
+    helperEnv,
+    parseFrontWindow,
+    runAppleScript,
+} from './browserAppleScript';
 
 const BROWSERS = [
     'com.google.Chrome',
@@ -92,6 +100,39 @@ describe('helperEnv', () => {
     });
 });
 
+// #736: Kaze (an Electron browser AppleScript can't read) recorded nothing.
+describe('parseFrontWindow', () => {
+    const reply = (o: object) => JSON.stringify(o);
+
+    it("reads a browser's page", () => {
+        expect(
+            parseFrontWindow(
+                reply({ bundleId: 'dev.kite.browser', browser: true, windowTitle: 'Kaze', url: 'https://example.com/a', title: 'Example  A\n' }),
+                'dev.kite.browser'
+            )
+        ).toEqual({ windowTitle: 'Kaze', browser: true, url: 'https://example.com/a', title: 'Example A' });
+    });
+
+    it("reads any other app's window title", () => {
+        expect(parseFrontWindow(reply({ bundleId: 'com.microsoft.VSCode', windowTitle: 'main.go — alma' }), 'com.microsoft.VSCode')).toEqual({
+            windowTitle: 'main.go — alma',
+            browser: false,
+            url: '',
+            title: '',
+        });
+    });
+
+    it('drops a page that is not http(s)', () => {
+        expect(parseFrontWindow(reply({ bundleId: 'org.mozilla.firefox', browser: true, url: 'about:blank' }), 'org.mozilla.firefox')?.url).toBe('');
+    });
+
+    it('is null once focus moved to another app, or without Accessibility', () => {
+        expect(parseFrontWindow(reply({ bundleId: 'com.apple.finder', windowTitle: 'Downloads' }), 'dev.kite.browser')).toBeNull();
+        expect(parseFrontWindow(reply({ trusted: false }), 'dev.kite.browser')).toBeNull();
+        expect(parseFrontWindow('not json', 'dev.kite.browser')).toBeNull();
+    });
+});
+
 const hasSwiftc = process.platform === 'darwin' && fs.existsSync('/usr/bin/swiftc');
 
 describe.runIf(hasSwiftc)('AppleScriptHelper', () => {
@@ -135,6 +176,13 @@ describe.runIf(hasSwiftc)('AppleScriptHelper', () => {
         const h = helper();
         await expect(h.run('delay 5', 500)).rejects.toBeInstanceOf(AppleScriptTimeoutError);
         await expect(h.run('return "fresh"', 10_000)).resolves.toBe('fresh');
+    });
+
+    it('answers a front-window request between scripts', async () => {
+        const h = helper();
+        // Not the frontmost app (or no Accessibility here): nothing to read.
+        await expect(h.frontWindow('com.example.not-frontmost', 10_000)).resolves.toBeNull();
+        await expect(h.run('return "after"', 10_000)).resolves.toBe('after');
     });
 
     it('refuses a second script while one is running', async () => {

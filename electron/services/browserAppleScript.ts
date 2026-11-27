@@ -105,6 +105,7 @@ export function helperEnv(): NodeJS.ProcessEnv {
  * as a background-only process.
  */
 export const BROWSER_TAB_SWIFT_SOURCE = `
+import ApplicationServices
 import Cocoa
 import Foundation
 
@@ -121,8 +122,127 @@ func reply(_ obj: [String: Any]) {
     }
 }
 
-// One request per line: a base64 script. One JSON reply per line.
+// ── Front window over Accessibility ──
+// For browsers AppleScript can't read (Kaze and other Electron browsers,
+// Firefox, Zen) and for every other app's window title: the focused
+// window's title and, in a browser, the URL + title of its page.
+
+func axValue(_ el: AXUIElement, _ name: String) -> AnyObject? {
+    var v: AnyObject?
+    guard AXUIElementCopyAttributeValue(el, name as CFString, &v) == .success else { return nil }
+    return v
+}
+
+func axString(_ el: AXUIElement, _ name: String) -> String {
+    guard let v = axValue(el, name) else { return "" }
+    if let s = v as? String { return s }
+    if let u = v as? URL { return u.absoluteString }
+    return ""
+}
+
+func axElement(_ el: AXUIElement, _ name: String) -> AXUIElement? {
+    guard let v = axValue(el, name), CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+    return (v as! AXUIElement)
+}
+
+func axArea(_ el: AXUIElement) -> Double {
+    guard let v = axValue(el, kAXSizeAttribute as String), CFGetTypeID(v) == AXValueGetTypeID() else { return 0 }
+    var size = CGSize.zero
+    AXValueGetValue(v as! AXValue, .cgSize, &size)
+    return Double(size.width * size.height)
+}
+
+// A browser is an app that opens https links: Kaze, Firefox and Zen are,
+// Slack and VS Code (web views with https pages) are not.
+var opensWeb: [String: Bool] = [:]
+func isBrowser(_ bundleId: String) -> Bool {
+    if let known = opensWeb[bundleId] { return known }
+    var yes = false
+    if #available(macOS 12.0, *), let probe = URL(string: "https://example.com") {
+        yes = NSWorkspace.shared.urlsForApplications(toOpen: probe).contains { Bundle(url: $0)?.bundleIdentifier == bundleId }
+    }
+    opensWeb[bundleId] = yes
+    return yes
+}
+
+// The page areas of a window, without walking into any page.
+func webAreas(_ window: AXUIElement) -> [AXUIElement] {
+    var found: [AXUIElement] = []
+    var queue: [(AXUIElement, Int)] = [(window, 0)]
+    var i = 0
+    while i < queue.count && i < 800 {
+        let (el, depth) = queue[i]
+        i += 1
+        if axString(el, kAXRoleAttribute as String) == "AXWebArea" {
+            found.append(el)
+            continue
+        }
+        if depth >= 30 { continue }
+        for c in (axValue(el, kAXChildrenAttribute as String) as? [AXUIElement]) ?? [] {
+            queue.append((c, depth + 1))
+        }
+    }
+    return found
+}
+
+// Electron and Chromium build their accessibility tree only once asked to.
+var askedForTree = Set<pid_t>()
+
+func frontWindow(_ expected: String) -> [String: Any] {
+    let system = AXUIElementCreateSystemWide()
+    AXUIElementSetMessagingTimeout(system, 1.0)
+    guard let app = axElement(system, kAXFocusedApplicationAttribute as String) else {
+        return ["trusted": AXIsProcessTrusted()]
+    }
+    AXUIElementSetMessagingTimeout(app, 1.0)
+    var pid: pid_t = 0
+    AXUIElementGetPid(app, &pid)
+    let bundleId = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
+    var out: [String: Any] = ["bundleId": bundleId]
+    if bundleId != expected { return out }
+    guard let window = axElement(app, kAXFocusedWindowAttribute as String) ?? axElement(app, kAXMainWindowAttribute as String) else {
+        return out
+    }
+    out["windowTitle"] = axString(window, kAXTitleAttribute as String)
+    guard isBrowser(bundleId) else { return out }
+    out["browser"] = true
+    if !askedForTree.contains(pid) {
+        askedForTree.insert(pid)
+        AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+    }
+    // The page is the largest web area (an agent sidebar or a panel is smaller).
+    var bestArea = -1.0
+    for web in webAreas(window) {
+        let url = axString(web, "AXURL")
+        guard url.hasPrefix("http://") || url.hasPrefix("https://") else { continue }
+        let area = axArea(web)
+        if area <= bestArea { continue }
+        bestArea = area
+        var title = axString(web, kAXTitleAttribute as String)
+        if title.isEmpty { title = axString(web, kAXDescriptionAttribute as String) }
+        out["url"] = url
+        out["title"] = title
+    }
+    if out["url"] == nil {
+        let doc = axString(window, kAXDocumentAttribute as String)
+        if doc.hasPrefix("http://") || doc.hasPrefix("https://") { out["url"] = doc }
+    }
+    return out
+}
+
+// One request per line: a base64 script, or "ax:<bundle id>" for the front
+// window. One JSON reply per line.
 while let line = readLine() {
+    if line.hasPrefix("ax:") {
+        let info = frontWindow(String(line.dropFirst(3)))
+        if let data = try? JSONSerialization.data(withJSONObject: info),
+           let json = String(data: data, encoding: .utf8) {
+            reply(["ok": true, "out": json])
+        } else {
+            reply(["ok": false, "code": 0, "error": "bad reply"])
+        }
+        continue
+    }
     guard let data = Data(base64Encoded: line),
           let source = String(data: data, encoding: .utf8),
           let script = NSAppleScript(source: source) else {
@@ -141,6 +261,38 @@ while let line = readLine() {
 }
 `;
 
+/** How long one Accessibility read of the front window may run. */
+export const FRONT_WINDOW_TIMEOUT_MS = 5_000;
+
+export interface FrontWindow {
+    windowTitle: string;
+    /** The app opens https links. */
+    browser: boolean;
+    /** The http(s) page a browser shows, '' when it could not be read. */
+    url: string;
+    /** That page's title, '' when unknown. */
+    title: string;
+}
+
+/** The helper's `ax:` reply, or null when it is about another app (focus moved) or unreadable. */
+export function parseFrontWindow(out: string, bundleId: string): FrontWindow | null {
+    let raw: Record<string, unknown>;
+    try {
+        raw = JSON.parse(out);
+    } catch {
+        return null;
+    }
+    if (!raw || typeof raw !== 'object' || raw.bundleId !== bundleId) return null;
+    const str = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+    const url = str(raw.url);
+    return {
+        windowTitle: str(raw.windowTitle),
+        browser: raw.browser === true,
+        url: /^https?:\/\//i.test(url) ? url : '',
+        title: str(raw.title),
+    };
+}
+
 interface PendingScript {
     resolve: (out: string) => void;
     reject: (err: Error) => void;
@@ -156,6 +308,15 @@ export class AppleScriptHelper {
     constructor(private readonly binaryPath: string) {}
 
     run(script: string, timeoutMs: number): Promise<string> {
+        return this.send(Buffer.from(script, 'utf-8').toString('base64'), timeoutMs);
+    }
+
+    /** The front window over Accessibility, when `bundleId` is still the frontmost app. */
+    async frontWindow(bundleId: string, timeoutMs: number): Promise<FrontWindow | null> {
+        return parseFrontWindow(await this.send(`ax:${bundleId}`, timeoutMs), bundleId);
+    }
+
+    private send(line: string, timeoutMs: number): Promise<string> {
         if (this.pending) return Promise.reject(new Error('AppleScript helper is busy'));
         const proc = this.ensureProcess();
         return new Promise((resolve, reject) => {
@@ -166,7 +327,7 @@ export class AppleScriptHelper {
                 this.stop();
             }, timeoutMs);
             this.pending = { resolve, reject, timer };
-            proc.stdin.write(`${Buffer.from(script, 'utf-8').toString('base64')}\n`);
+            proc.stdin.write(`${line}\n`);
         });
     }
 

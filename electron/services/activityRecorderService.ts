@@ -38,6 +38,7 @@ import {
     AppleScriptTimeoutError,
     BROWSER_POLL_TIMEOUT_MS,
     BROWSER_TAB_SWIFT_SOURCE,
+    FRONT_WINDOW_TIMEOUT_MS,
     getBrowserAppleScript,
     runAppleScript,
 } from './browserAppleScript';
@@ -391,6 +392,8 @@ export class ActivityRecorderService {
     private dailySummaryTimer: NodeJS.Timeout | null = null;
     private browserPollTimer: NodeJS.Timeout | null = null;
     private lastBrowserVisit: { app: string; url: string; title: string } | null = null;
+    /** The last window title read over Accessibility (apps AppleScript can't read). */
+    private lastWindowTitle: { app: string; title: string } | null = null;
     /** One osascript at a time: a poll waiting on a consent prompt must not be joined by another. */
     private browserPollInFlight = false;
     /** Browsers that timed out, refused Automation or kept failing: not polled again until restart. */
@@ -1049,8 +1052,11 @@ export class ActivityRecorderService {
                 trigger,
                 appName: this.frontmost.appName,
                 // The one title we have without an extra AX call: the
-                // frontmost browser's tab, from the last browser poll.
-                windowTitle: this.lastBrowserVisit?.app === this.frontmost.bundleId ? this.lastBrowserVisit.title || null : null,
+                // frontmost app's, from the last browser / window poll.
+                windowTitle:
+                    (this.lastBrowserVisit?.app === this.frontmost.bundleId ? this.lastBrowserVisit.title : '') ||
+                    (this.lastWindowTitle?.app === this.frontmost.bundleId ? this.lastWindowTitle.title : '') ||
+                    null,
                 hashHex,
                 histogram,
                 diffPct,
@@ -1509,14 +1515,17 @@ export class ActivityRecorderService {
         if (this.browserScriptRunner instanceof AppleScriptHelper) this.browserScriptRunner.stop();
         this.browserScriptRunner = null;
         this.lastBrowserVisit = null;
+        this.lastWindowTitle = null;
     }
 
     /**
-     * Ask the frontmost browser (macOS) for its current URL + tab title via
-     * AppleScript, and emit browser_visit / window_title events when they
-     * change. Gracefully no-ops when the frontmost app isn't a browser we know
-     * how to script, when Automation permission is missing, or when no session
-     * is open yet.
+     * Ask the frontmost browser (macOS) for its current URL + tab title, and
+     * emit browser_visit / window_title events when they change: over
+     * AppleScript for the browsers that script (Chromium family, Safari), over
+     * Accessibility for the rest (Kaze and other Electron browsers, Firefox,
+     * Zen, or a browser whose Automation was refused). Any other app's window
+     * title is read over Accessibility too. Gracefully no-ops without the
+     * permissions, or when no session is open yet.
      */
     private async pollBrowserVisit(): Promise<void> {
         if (!this.isRunning || this.screenLocked) return;
@@ -1524,15 +1533,23 @@ export class ActivityRecorderService {
         if (!this.currentSession) return;
         const bundleId = this.frontmost.bundleId ?? '';
         if (!bundleId) return;
-
-        if (this.browserPollInFlight || this.browserPollDisabled.has(bundleId)) return;
-        const script = getBrowserAppleScript(bundleId);
-        if (!script) return;
+        if (this.browserPollInFlight) return;
         // Still compiling the helper: wait rather than fall back to osascript.
         const runner = this.browserScriptRunner;
         if (!runner) return;
+        const script = this.browserPollDisabled.has(bundleId) ? null : getBrowserAppleScript(bundleId);
+        if (!script && runner === 'osascript') return;
 
         this.browserPollInFlight = true;
+        try {
+            if (script) await this.pollBrowserScript(runner, script, bundleId);
+            else if (runner !== 'osascript') await this.pollFrontWindow(runner, bundleId);
+        } finally {
+            this.browserPollInFlight = false;
+        }
+    }
+
+    private async pollBrowserScript(runner: AppleScriptHelper | 'osascript', script: string, bundleId: string): Promise<void> {
         try {
             const output = runner === 'osascript' ? await runAppleScript(script, BROWSER_POLL_TIMEOUT_MS) : await runner.run(script, BROWSER_POLL_TIMEOUT_MS);
             this.browserPollFailures.delete(bundleId);
@@ -1543,35 +1560,13 @@ export class ActivityRecorderService {
             const url = sep >= 0 ? tab.slice(0, sep).trim() : tab.trim();
             const title = sep >= 0 ? tab.slice(sep + 1).trim() : '';
             if (!url || !/^https?:\/\//.test(url)) return;
-
-            const prev = this.lastBrowserVisit;
-            if (prev && prev.app === bundleId && prev.url === url && prev.title === title) return;
-
-            const appName = this.frontmost.appName ?? bundleId;
-            const ts = Date.now();
-            this.store.insertEvent(this.currentSession.id, {
-                timestamp: ts,
-                kind: 'browser_visit',
-                appName,
-                data: { url, title, bundleId },
-            });
-            // Also record the browser title as a window_title event so the
-            // analyzer's title stream stays coherent across apps.
-            if (title) {
-                this.store.insertEvent(this.currentSession.id, {
-                    timestamp: ts,
-                    kind: 'window_title',
-                    appName,
-                    data: { title, bundleId, source: 'browser' },
-                });
-            }
-            this.lastBrowserVisit = { app: bundleId, url, title };
+            this.recordBrowserVisit(bundleId, url, title);
         } catch (err) {
             // A timeout means osascript sat on UI (an unanswered consent
             // prompt); -1743 means Automation was refused. Retrying either
             // every interval is what flashed an osascript icon in the Dock, so
-            // stop asking that browser. Other failures (browser busy) get a
-            // few more tries.
+            // stop asking that browser (Accessibility reads it from then on).
+            // Other failures (browser busy) get a few more tries.
             const message = err instanceof Error ? err.message : String(err);
             const failures = (this.browserPollFailures.get(bundleId) ?? 0) + 1;
             this.browserPollFailures.set(bundleId, failures);
@@ -1579,9 +1574,61 @@ export class ActivityRecorderService {
                 this.browserPollDisabled.add(bundleId);
                 console.warn(`[ActivityRecorder] browser URL polling stopped for ${bundleId}: ${message}`);
             }
-        } finally {
-            this.browserPollInFlight = false;
         }
+    }
+
+    private async pollFrontWindow(runner: AppleScriptHelper, bundleId: string): Promise<void> {
+        let win;
+        try {
+            win = await runner.frontWindow(bundleId, FRONT_WINDOW_TIMEOUT_MS);
+        } catch (err) {
+            // A busy app: the helper is restarted after a timeout; try next poll.
+            console.warn(`[ActivityRecorder] front window read failed for ${bundleId}:`, err instanceof Error ? err.message : err);
+            return;
+        }
+        // Focus moved on, or no Accessibility permission.
+        if (!win || !this.currentSession) return;
+        if (win.browser && win.url) {
+            this.recordBrowserVisit(bundleId, win.url, win.title || win.windowTitle);
+            return;
+        }
+        const title = win.windowTitle;
+        if (!title) return;
+        const prev = this.lastWindowTitle;
+        if (prev && prev.app === bundleId && prev.title === title) return;
+        this.store.insertEvent(this.currentSession.id, {
+            timestamp: Date.now(),
+            kind: 'window_title',
+            appName: this.frontmost.appName ?? bundleId,
+            data: { title, bundleId, source: 'window' },
+        });
+        this.lastWindowTitle = { app: bundleId, title };
+    }
+
+    private recordBrowserVisit(bundleId: string, url: string, title: string): void {
+        if (!this.currentSession) return;
+        const prev = this.lastBrowserVisit;
+        if (prev && prev.app === bundleId && prev.url === url && prev.title === title) return;
+
+        const appName = this.frontmost.appName ?? bundleId;
+        const ts = Date.now();
+        this.store.insertEvent(this.currentSession.id, {
+            timestamp: ts,
+            kind: 'browser_visit',
+            appName,
+            data: { url, title, bundleId },
+        });
+        // Also record the browser title as a window_title event so the
+        // analyzer's title stream stays coherent across apps.
+        if (title) {
+            this.store.insertEvent(this.currentSession.id, {
+                timestamp: ts,
+                kind: 'window_title',
+                appName,
+                data: { title, bundleId, source: 'browser' },
+            });
+        }
+        this.lastBrowserVisit = { app: bundleId, url, title };
     }
 
     private async maybeGenerateYesterdaysSummary(): Promise<void> {
