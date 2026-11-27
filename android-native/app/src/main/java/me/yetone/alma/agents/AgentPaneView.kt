@@ -762,7 +762,9 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
                 // end must clear the home indicator too, not just the glass.
                 .onSizeChanged { insetHeight = it.height }
                 .iosBottomSafeArea().imePadding()
-                .animateContentSize(Motion.settleSize),
+                // Kept to the bottom while it shrinks: top-aligned, a closing list
+                // lifted the tray and composer off the bottom edge for a moment.
+                .animateContentSize(Motion.settleSize, alignment = Alignment.BottomCenter),
         ) {
             AnimatedVisibility(find.open, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
                 AgentFindBar(find, model.hasOlder)
@@ -1685,7 +1687,7 @@ private fun AgentPromptBanner(
         Modifier.padding(horizontal = Theme.Spacing.gutter).fillMaxWidth()
             .floatingChrome(RoundedCornerShape(24.dp))
             .padding(14.dp)
-            .animateContentSize(Motion.settleSize),
+            .animateContentSize(Motion.settleSize, alignment = Alignment.BottomCenter),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2154,7 +2156,7 @@ private fun AgentComposer(
     }
 
     Column(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp).animateContentSize(Motion.snappy()),
+        Modifier.fillMaxWidth().padding(bottom = 8.dp).animateContentSize(Motion.snappy(), alignment = Alignment.BottomCenter),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         AnimatedVisibility(quote != null, enter = floatUpEnter(), exit = floatUpExit()) {
