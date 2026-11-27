@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -1902,61 +1903,133 @@ func (s *Server) Run(ctx context.Context) error {
 	if gatewayLimitsRegistry(s.Registry).Enabled(providers.Group) { // G19b: 9bf95173f's startGatewayLimitsRefresh
 		go (&providers.GatewayLimits{Service: s.Providers, ResolveSystemProxy: s.Bridge.ResolveProxy}).Run(ctx, s.goReady)
 	}
-	err := s.Child.Run(ctx)
-	s.Bun.Close()      // a bun child outlives nothing it was started for
-	turns.KillShells() // Go-run Bash shells end with the app, as Node's did
+	// The Node child stops side by side with the Go services (it is bounded
+	// by its StopTimeout): a quit is over in the time Node's own shutdown
+	// takes, not in the sum of every stop.
+	childErr := make(chan error, 1)
+	go func() { childErr <- s.Child.Run(ctx) }()
+	var err error
+	select {
+	case err = <-childErr:
+		s.stopServices(shutdownBudget)
+	case <-ctx.Done():
+		s.stopServices(shutdownBudget)
+		err = <-childErr
+	}
+	return err
+}
+
+// shutdownBudget bounds the services' stops once the server is told to go.
+// Node's headless entry is gone within 4 s of SIGTERM (its chat bots' 4 s
+// and computer use's 2 s, side by side: server-entry.ts), and the desktop
+// app SIGKILLs its sidecar 5 s after asking (desktop-native fa6Stop), which
+// would skip the database close below.
+var shutdownBudget = 3 * time.Second
+
+// stopServices stops every service side by side (a pair that depends on
+// each other in order), then closes the database: once all are done, or
+// once budget is spent, naming what is still stopping.
+func (s *Server) stopServices(budget time.Duration) {
+	var (
+		mu      sync.Mutex
+		pending = map[string]time.Time{}
+		wg      sync.WaitGroup
+	)
+	stop := func(name string, fns ...func()) {
+		mu.Lock()
+		pending[name] = time.Now()
+		mu.Unlock()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for _, fn := range fns {
+				fn()
+			}
+			mu.Lock()
+			if d := time.Since(pending[name]); d >= 500*time.Millisecond {
+				log.Printf("[alma-server] shutdown: %s took %v", name, d.Round(time.Millisecond))
+			}
+			delete(pending, name)
+			mu.Unlock()
+		}()
+	}
+	stop("bun", s.Bun.Close)         // a bun child outlives nothing it was started for
+	stop("shells", turns.KillShells) // Go-run Bash shells end with the app, as Node's did
 	if s.ACP != nil {
-		s.ACP.CleanupAll() // cleanupAllSessions: no agent outlives the app
+		stop("acp", s.ACP.CleanupAll) // cleanupAllSessions: no agent outlives the app
 	}
 	if s.MCP != nil {
-		s.MCP.StopAll()
+		stop("mcp", s.MCP.StopAll)
 	}
 	if s.Cron != nil {
-		s.Cron.Stop()
-		s.Cron.Drain(5 * time.Second) // its last writes land before the database closes
+		// Its last writes land before the database closes.
+		stop("cron", s.Cron.Stop, func() { s.Cron.Drain(budget) })
 	}
 	if s.Heartbeat != nil {
-		s.Heartbeat.Stop()
+		stop("heartbeat", s.Heartbeat.Stop)
 	}
 	if s.Email != nil {
-		s.Email.StopAll() // the runners' last writes land before the database closes
+		stop("email", s.Email.StopAll) // the runners' last writes land before the database closes
 	}
 	if s.Terminal != nil {
-		s.Terminal.Shutdown()
+		stop("terminal", s.Terminal.Shutdown)
 	}
 	if s.Relay != nil {
-		s.Relay.Close()
+		stop("relay", s.Relay.Close)
 	}
 	if s.TeamHost != nil {
-		s.TeamHost.Close()
+		stop("team", s.TeamHost.Close)
 	}
-	if s.TelegramBrain != nil {
-		s.TelegramBrain.Close()
+	if s.TelegramBrain != nil || s.Telegram != nil {
+		stop("telegram", func() {
+			if s.TelegramBrain != nil {
+				s.TelegramBrain.Close()
+			}
+		}, func() {
+			if s.Telegram != nil {
+				s.Telegram.Close()
+			}
+		})
 	}
-	if s.Telegram != nil {
-		s.Telegram.Close()
-	}
-	if s.DiscordBrain != nil {
-		s.DiscordBrain.Close()
+	if s.DiscordBrain != nil || s.Discord != nil {
+		stop("discord", func() {
+			if s.DiscordBrain != nil {
+				s.DiscordBrain.Close()
+			}
+		}, func() {
+			if s.Discord != nil {
+				s.Discord.Close()
+			}
+		})
 	}
 	if s.FeishuBrain != nil {
-		s.FeishuBrain.Close()
+		stop("feishu", s.FeishuBrain.Close)
 	}
 	if s.WeixinBrain != nil {
-		s.WeixinBrain.Close()
-	}
-	if s.Discord != nil {
-		s.Discord.Close()
+		stop("weixin", s.WeixinBrain.Close)
 	}
 	if s.Chrome != nil {
-		s.Chrome.Close()
+		stop("chrome", s.Chrome.Close)
 	}
 	if s.Archive != nil {
-		s.Archive.Stop()
-		s.Archive.Wait() // a pass's reads end before the database closes
+		stop("archiver", s.Archive.Stop, s.Archive.Wait) // a pass's reads end before the database closes
 	}
 	if s.UsageMig != nil {
-		s.UsageMig.Wait() // a migration stops at its next batch once ctx ends
+		stop("usage migration", s.UsageMig.Wait) // a migration stops at its next batch once ctx ends
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(budget):
+		mu.Lock()
+		names := make([]string, 0, len(pending))
+		for n := range pending {
+			names = append(names, n)
+		}
+		mu.Unlock()
+		sort.Strings(names)
+		log.Printf("[alma-server] shutdown: still stopping %s after %v; closing the database", strings.Join(names, ", "), budget)
 	}
 	s.dbMu.Lock()
 	if s.db != nil {
@@ -1964,7 +2037,6 @@ func (s *Server) Run(ctx context.Context) error {
 		s.db = nil
 	}
 	s.dbMu.Unlock()
-	return err
 }
 
 var internalPrefix = regexp.MustCompile(`(?i)^/+__alma_go(/|$)`)

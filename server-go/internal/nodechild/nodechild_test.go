@@ -184,3 +184,33 @@ func TestLazyNeverDemandedStops(t *testing.T) {
 		t.Fatal("eager supervisor not demanded")
 	}
 }
+
+// Once Run's ctx ends, a caller waiting for a child that will not come
+// (a bridge call made while the server stops) is answered at once.
+func TestWaitReadyEndsOnStop(t *testing.T) {
+	s := New(Config{Node: "/nonexistent", Script: "x", Stdout: io.Discard, Stderr: io.Discard, Logf: t.Logf, MinBackoff: time.Hour})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { s.Run(ctx); close(done) }()
+	waited := make(chan error, 1)
+	go func() {
+		wctx, c := context.WithTimeout(context.Background(), 30*time.Second)
+		defer c()
+		waited <- s.WaitReady(wctx)
+	}()
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-waited:
+		if err != ErrStopped {
+			t.Fatalf("WaitReady = %v, want ErrStopped", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("WaitReady still waiting after the stop")
+	}
+	<-done
+	// Later callers are answered at once too.
+	if err := s.WaitReady(context.Background()); err != ErrStopped {
+		t.Fatalf("WaitReady after stop = %v", err)
+	}
+}

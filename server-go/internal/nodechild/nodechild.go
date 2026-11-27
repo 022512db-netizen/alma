@@ -69,7 +69,13 @@ type Supervisor struct {
 	demanded   chan struct{} // closed by the first Demand (at once when not Lazy)
 	demandOnce sync.Once
 	reason     string
+
+	stopped  chan struct{} // closed once Run's ctx ends: no child starts again
+	stopOnce sync.Once
 }
+
+// ErrStopped is WaitReady's answer once the supervisor is stopping.
+var ErrStopped = errors.New("node child stopped")
 
 // New returns a supervisor; call Run to start the child.
 func New(cfg Config) *Supervisor {
@@ -100,7 +106,7 @@ func New(cfg Config) *Supervisor {
 	if cfg.Logf == nil {
 		cfg.Logf = log.Printf
 	}
-	s := &Supervisor{cfg: cfg, ready: make(chan struct{}), demanded: make(chan struct{})}
+	s := &Supervisor{cfg: cfg, ready: make(chan struct{}), demanded: make(chan struct{}), stopped: make(chan struct{})}
 	if !cfg.Lazy {
 		s.demandOnce.Do(func() { close(s.demanded) })
 	}
@@ -194,6 +200,15 @@ func (s *Supervisor) WaitReady(ctx context.Context) error {
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
+	case <-s.stopped:
+		// A stopping server's calls (a bridge publish in a service's stop)
+		// do not wait out their timeout for a child that will not come.
+		select {
+		case <-ch:
+			return nil
+		default:
+			return ErrStopped
+		}
 	}
 }
 
@@ -234,6 +249,10 @@ func FreePort() (int, error) {
 // the child (SIGTERM to its process group, SIGKILL after StopTimeout) and
 // returns.
 func (s *Supervisor) Run(ctx context.Context) error {
+	go func() {
+		<-ctx.Done()
+		s.stopOnce.Do(func() { close(s.stopped) })
+	}()
 	if s.WaitDemanded(ctx) != nil {
 		return nil
 	}

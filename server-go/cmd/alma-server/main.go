@@ -237,6 +237,9 @@ func main() {
 			Args:   []string{"serve"},
 			Env:    env,
 			Port:   fixed,
+			// Node's headless entry exits within 4 s of SIGTERM; the desktop
+			// app SIGKILLs this process 5 s after asking.
+			StopTimeout: 3 * time.Second,
 		},
 	})
 	routes, ws := srv.Registry.Routes()
@@ -272,8 +275,14 @@ func main() {
 		stop()
 	}
 	log.Printf("[alma-server] Shutting down...")
-	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	_ = hs.Shutdown(sctx)
+	// The services, the Node child and the database close in srv.Run
+	// meanwhile (bounded there). Requests in flight get 2 s; then whatever
+	// is still open (a stream) is closed. Shutdown does not wait for
+	// hijacked connections (WebSockets): they go with the process.
+	sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	if hs.Shutdown(sctx) != nil {
+		_ = hs.Close()
+	}
 	cancel()
 	<-runDone
 }
