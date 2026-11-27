@@ -916,27 +916,43 @@ func (a *App) provSaveOptions(st *provState) {
 	if d.imageMode != "inherit" {
 		mode = d.imageMode
 	}
-	updated := make([]map[string]any, 0, len(prov.AvailableModels))
+	edit := func(m map[string]any) map[string]any {
+		nm := map[string]any{}
+		for k, v := range m {
+			nm[k] = v
+		}
+		if parsed != nil {
+			nm["providerOptions"] = parsed
+		} else {
+			delete(nm, "providerOptions")
+		}
+		nm["capabilityOverrides"] = newCaps
+		nm["customHeaders"] = headers
+		nm["extraBody"] = extra
+		nm["imageGenerationMode"] = mode
+		delete(nm, "capabilities")
+		return nm
+	}
+	updated := make([]map[string]any, 0, len(prov.AvailableModels)+1)
+	found := false
 	for _, m := range prov.AvailableModels {
 		if provMID(m) == mid {
-			nm := map[string]any{}
-			for k, v := range m {
-				nm[k] = v
-			}
-			if parsed != nil {
-				nm["providerOptions"] = parsed
-			} else {
-				delete(nm, "providerOptions")
-			}
-			nm["capabilityOverrides"] = newCaps
-			nm["customHeaders"] = headers
-			nm["extraBody"] = extra
-			nm["imageGenerationMode"] = mode
-			delete(nm, "capabilities")
-			m = nm
+			m, found = edit(m), true
 		}
 		updated = append(updated, m)
 	}
+	if !found {
+		// An enabled model the stored list lacks (a refetch keeps only the
+		// models the provider lists, and manual ones): its options need an
+		// entry to live in, kept as manual so the next refetch keeps it too.
+		// Without one the dialog closed on Save and nothing was saved.
+		name := provMName(d.model)
+		if name == "" {
+			name = mid
+		}
+		updated = append(updated, edit(map[string]any{"id": mid, "name": name, "isManual": true}))
+	}
+	inAvail := false
 	for i, x := range st.avail[id] {
 		if provMID(x) == mid {
 			nx := provModel{}
@@ -945,7 +961,11 @@ func (a *App) provSaveOptions(st *provState) {
 			}
 			nx["capabilities"] = provCopyMap(d.caps)
 			st.avail[id][i] = nx
+			inAvail = true
 		}
+	}
+	if !inAvail && !found {
+		st.avail[id] = append(st.avail[id], provModel{"id": mid, "name": provMName(d.model), "capabilities": provCopyMap(d.caps), "isManual": true})
 	}
 	prov.AvailableModels = updated
 	if a.client == nil {
