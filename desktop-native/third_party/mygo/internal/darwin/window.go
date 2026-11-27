@@ -118,11 +118,14 @@ type window struct {
 	maximized     bool
 	// auxiliary tells that SetVisibleOnAllWorkspaces made a window that
 	// cannot go full screen an auxiliary of full-screen Spaces, to undo.
-	auxiliary     bool
-	programmatic  bool
-	closed        bool
-	sheet         bool
-	trafficLights *platform.Point
+	auxiliary    bool
+	programmatic bool
+	// pendingFullScreen takes the window to full screen as it shows
+	// (SetFullScreen on a window that does not show yet).
+	pendingFullScreen bool
+	closed            bool
+	sheet             bool
+	trafficLights     *platform.Point
 	// trafficFrames, when set, are the traffic lights' frames in content
 	// points from the top-left: the buttons sit there nearly transparent,
 	// over controls the window draws of its own (SetTrafficLightFrames).
@@ -279,7 +282,7 @@ func (w *window) create() {
 	w.register()
 
 	if o.FullScreen {
-		send(w.win, "toggleFullScreen:", 0)
+		w.SetFullScreen(true) // as the window first shows (showAboveParent)
 	} else if o.Maximized {
 		send(w.win, "zoom:", 0)
 	}
@@ -1131,7 +1134,17 @@ func (w *window) Restore() {
 	}
 }
 
+// SetFullScreen takes the window into its full-screen Space or out of it.
+// A window that does not show yet, as one restored full screen at launch
+// is while it is created, goes there once it shows (showAboveParent), the
+// way a user takes a window there, rather than asking AppKit to move a
+// window it has not ordered in into a Space of its own.
 func (w *window) SetFullScreen(v bool) {
+	if !w.IsFullScreen() && !sendBool(w.win, "isVisible") {
+		w.pendingFullScreen = v
+		return
+	}
+	w.pendingFullScreen = false
 	if v != w.IsFullScreen() {
 		send(w.win, "toggleFullScreen:", 0)
 	}

@@ -67,6 +67,9 @@ func (w *window) showAboveParent(key bool) {
 	}
 	w.attach()
 	w.orderChildrenLater()
+	if w.pendingFullScreen {
+		w.SetFullScreen(true)
+	}
 }
 
 // frontmost returns the frontmost window that shows of w and the child
