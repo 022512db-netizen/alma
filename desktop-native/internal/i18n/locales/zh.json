@@ -1306,7 +1306,7 @@
             "kicker": "Agent Crew",
             "title": "Agents",
             "tagline": "带着意图去委派",
-            "description": "为 Alma 定义一套可管理的 specialist roster。这些托管 agent 位于底层 subagent 类型之上，因此 subagent 可以用更清晰的 brief 和执行分工，把工作交给 Designer、产品经理、开发工程师、研究员或操作员。",
+            "description": "为 Alma 定义一套可管理的 specialist roster。这些托管 agent 位于底层 subagent 类型之上，因此 subagent 可以用更清晰的 brief 和执行分工，把工作交给设计师、产品经理、开发工程师、研究员或运维。",
             "controlRing": "控制环",
             "controlRingDesc": "先决定整个应用是否启用 agent orchestration，再决定已启动的 subagent 是否允许继续委派给其他 specialist。",
             "enabled": "启用托管 Agents",
@@ -1370,6 +1370,73 @@
                 "linksHint": "specialist 之间显式配置的 handoff 路径。",
                 "custom": "自定义 Profile",
                 "customHint": "除了内置 crew 以外，你额外定义的角色。"
+            },
+            "builtin": {
+                "designer": {
+                    "name": "设计师",
+                    "summary": "在写代码之前，梳理流程、交互细节和视觉方向。",
+                    "focus": "用户旅程\n布局方向\n界面文案\n交互评审"
+                },
+                "product-manager": {
+                    "name": "产品经理",
+                    "summary": "把目标拆成需求、分批上线的范围和责任明确的交接。",
+                    "focus": "需求梳理\n范围控制\n路线图\n验收标准"
+                },
+                "developer": {
+                    "name": "开发工程师",
+                    "summary": "实现改动并验证，控制技术债。",
+                    "focus": "功能交付\n修复 bug\n重构\n验证"
+                },
+                "researcher": {
+                    "name": "研究员",
+                    "summary": "查清事实、比较方案，交回可用的证据。",
+                    "focus": "背景调研\n竞品扫描\n代码库摸底\n决策支持"
+                },
+                "operator": {
+                    "name": "运维",
+                    "summary": "负责运行配置、服务商接入和运维跟进。",
+                    "focus": "设置修改\n服务商配置\n环境协调\n发布规范"
+                },
+                "planner": {
+                    "name": "规划师",
+                    "summary": "把简要需求扩展成详细的产品规格和迭代计划。",
+                    "focus": "产品规格\n迭代规划\n验收标准\n技术设计"
+                },
+                "evaluator": {
+                    "name": "评估员",
+                    "summary": "按验收标准测试并评定每轮迭代的交付。",
+                    "focus": "验收测试\n质量验证\n结构化评分\n建设性反馈"
+                }
+            },
+            "modes": {
+                "general-purpose": {
+                    "label": "通用",
+                    "desc": "在文件、终端和网页之间兼顾调研与执行。"
+                },
+                "statusline-setup": {
+                    "label": "状态栏设置",
+                    "desc": "只负责编辑器状态栏配置的专项助手。"
+                },
+                "Explore": {
+                    "label": "探索",
+                    "desc": "快速搜索代码库、摸清结构。"
+                },
+                "Plan": {
+                    "label": "规划",
+                    "desc": "为多步骤的工作做架构和上线规划。"
+                },
+                "alma-guide": {
+                    "label": "Alma 指南",
+                    "desc": "专讲 Alma 用法和功能的文档助手。"
+                },
+                "alma-operator": {
+                    "label": "运维",
+                    "desc": "通过 Alma API 做运行配置和服务商操作。"
+                },
+                "coder": {
+                    "label": "编码",
+                    "desc": "以实现为主：改代码、修问题、做验证。"
+                }
             }
         },
         "channels": {

@@ -255,6 +255,7 @@ func (a *App) agRoster(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 // owns; the selected one is filled.
 func (a *App) agRosterItem(c *ui.Context, p *theme.Palette, pr agProfile, selected bool, pick func()) {
 	T := i18n.T
+	pr = agShown(pr)
 	it := ui.ButtonBase(c).Padding(6.5, 9.75).Gap(9.75).Radius(swCardRadius - 2).AlignItems(ui.Center).Label(pr.name)
 	switch {
 	case selected:
@@ -313,7 +314,7 @@ func (a *App) agDetail(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 					Background(ui.Hex(sel.color)).Children(func() {
 					ui.Icon(c, siChBot).Size(14.625, 14.625).TextColor(ui.Hex("#ffffff"))
 				})
-				sH3(c, p, sel.name, 0).MaxLines(1).Shrink(1)
+				sH3(c, p, agShown(sel).name, 0).MaxLines(1).Shrink(1)
 				ui.Text(c, agMode(sel.mode).label).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).MaxLines(1).Shrink(0)
 			})
 			if sel.builtIn {
@@ -354,18 +355,19 @@ func (a *App) agEditor(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 		d.focused = e.Focused()
 	}
 	half := func(fn func()) { ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(fn) }
+	shown := agShown(sel)
 	ui.Column(c).Gap(19.5).Children(func() {
 		ui.Row(c).Gap(19.5).AlignItems(ui.Start).Children(func() {
 			half(func() {
 				agLabel(c, p, T("settings.agents.name", "Name"))
-				text("name", "name", sel.name, func(d *agDraft) ui.Element { return g2Input(c.Key("name"), p, &d.text, "", 0) },
+				text("name", "name", shown.name, func(d *agDraft) ui.Element { return g2Input(c.Key("name"), p, &d.text, "", 0) },
 					func(pr *agProfile, v string) { pr.name = v })
 			})
 			half(func() {
 				agLabel(c, p, T("settings.agents.executionMode", "Execution mode"))
 				var opts []selOpt
 				for _, m := range agModes {
-					opts = append(opts, selOpt{m.id, m.label})
+					opts = append(opts, selOpt{m.id, agModeShown(m.id, m.agMeta).label})
 				}
 				if v, ok := a.sw.sSelect(c, p, "ag-mode", sel.mode, opts); ok {
 					update(func(pr *agProfile) { pr.mode = v })
@@ -414,13 +416,13 @@ func (a *App) agEditor(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 		})
 		ui.Column(c).Children(func() {
 			agLabel(c, p, T("settings.agents.summary", "Mission summary"))
-			text("summary", "summary", sel.summary, func(d *agDraft) ui.Element { return agTextArea(c.Key("summary"), p, &d.text, 78) },
+			text("summary", "summary", shown.summary, func(d *agDraft) ui.Element { return agTextArea(c.Key("summary"), p, &d.text, 78) },
 				func(pr *agProfile, v string) { pr.summary = v })
 			agHint(c, p, T("settings.agents.summaryDesc", "One sharp sentence describing what this agent owns."))
 		})
 		ui.Column(c).Children(func() {
 			agLabel(c, p, T("settings.agents.focusAreas", "Focus areas"))
-			text("focus", "focus", strings.Join(sel.focus, "\n"), func(d *agDraft) ui.Element { return agTextArea(c.Key("focus"), p, &d.text, 104) },
+			text("focus", "focus", strings.Join(shown.focus, "\n"), func(d *agDraft) ui.Element { return agTextArea(c.Key("focus"), p, &d.text, 104) },
 				func(pr *agProfile, v string) { pr.focus = agParseLines(v) })
 			agHint(c, p, T("settings.agents.focusAreasDesc", "One line per specialty so Alma can route work more confidently."))
 		})
@@ -431,9 +433,9 @@ func (a *App) agEditor(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 					if pr.id == sel.id {
 						continue
 					}
-					id := pr.id
+					id, name := pr.id, agShown(pr).name
 					on := agIn(sel.delegatesTo, id)
-					chip := ui.ButtonBase(c.Key("chip-"+id)).Padding(6.5, 9.75).Radius(999).Label(pr.name)
+					chip := ui.ButtonBase(c.Key("chip-"+id)).Padding(6.5, 9.75).Radius(999).Label(name)
 					border, bg, cfg := p.Border, p.Background, p.Foreground
 					if on {
 						border, bg, cfg = p.Foreground, p.Foreground, p.Background
@@ -441,7 +443,7 @@ func (a *App) agEditor(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 						border = p.Foreground.Alpha(0.3)
 					}
 					chip.Border(1, border).Background(bg).Transition(colorFade(hoverDuration))
-					chip.Children(func() { agText(c, pr.name, textXs, 400, 13, cfg).MaxLines(1) })
+					chip.Children(func() { agText(c, name, textXs, 400, 13, cfg).MaxLines(1) })
 					if chip.Clicked() {
 						update(func(pr *agProfile) {
 							if agIn(pr.delegatesTo, id) {

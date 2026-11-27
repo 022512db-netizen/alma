@@ -1372,7 +1372,74 @@
                 "customHint": "Additional roles beyond the built-in crew."
             },
             "subagents": "Sub-agents",
-            "subagentsDesc": "Chats can hand work to sub-agents with the Task tool. Off, every chat does the work itself."
+            "subagentsDesc": "Chats can hand work to sub-agents with the Task tool. Off, every chat does the work itself.",
+            "builtin": {
+                "designer": {
+                    "name": "Designer",
+                    "summary": "Shapes flows, interaction details, and visual direction before code lands.",
+                    "focus": "user journeys\nlayout direction\nmicrocopy\ninteraction critique"
+                },
+                "product-manager": {
+                    "name": "Product Manager",
+                    "summary": "Breaks goals into requirements, rollout slices, and accountable handoffs.",
+                    "focus": "requirements framing\nscope control\nroadmapping\nacceptance criteria"
+                },
+                "developer": {
+                    "name": "Developer",
+                    "summary": "Implements changes, validates them, and keeps technical debt contained.",
+                    "focus": "feature delivery\nbug fixing\nrefactoring\nverification"
+                },
+                "researcher": {
+                    "name": "Researcher",
+                    "summary": "Finds the facts, compares options, and hands back usable evidence.",
+                    "focus": "background research\ncompetitive scans\ncodebase reconnaissance\ndecision support"
+                },
+                "operator": {
+                    "name": "Operator",
+                    "summary": "Owns runtime configuration, provider wiring, and operational follow-through.",
+                    "focus": "settings changes\nprovider setup\nenvironment coordination\nrelease hygiene"
+                },
+                "planner": {
+                    "name": "Planner",
+                    "summary": "Expands briefs into detailed product specs with sprint plans.",
+                    "focus": "product specification\nsprint planning\nacceptance criteria\ntechnical design"
+                },
+                "evaluator": {
+                    "name": "Evaluator",
+                    "summary": "Tests and grades sprint deliverables against acceptance contracts.",
+                    "focus": "acceptance testing\nquality verification\nstructured grading\nconstructive feedback"
+                }
+            },
+            "modes": {
+                "general-purpose": {
+                    "label": "Generalist",
+                    "desc": "Balanced research and execution across files, shell, and the web."
+                },
+                "statusline-setup": {
+                    "label": "Statusline Setup",
+                    "desc": "Narrow editor configuration specialist for statusline changes."
+                },
+                "Explore": {
+                    "label": "Explore",
+                    "desc": "Fast codebase search and structure discovery."
+                },
+                "Plan": {
+                    "label": "Plan",
+                    "desc": "Architecture and rollout planning for multi-step work."
+                },
+                "alma-guide": {
+                    "label": "Alma Guide",
+                    "desc": "Documentation-focused helper for Alma usage and capabilities."
+                },
+                "alma-operator": {
+                    "label": "Operator",
+                    "desc": "Runtime configuration and provider operations through Alma APIs."
+                },
+                "coder": {
+                    "label": "Coder",
+                    "desc": "Implementation-heavy work: code changes, fixes, verification."
+                }
+            }
         },
         "channels": {
             "title": "Channels"

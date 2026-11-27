@@ -1,10 +1,13 @@
 package app
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf16"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // src/lib/managedAgents.ts: the managed-agent profiles, their metadata,
@@ -49,7 +52,7 @@ var agModes = []struct {
 func agMode(id string) agMeta {
 	for _, m := range agModes {
 		if m.id == id {
-			return m.agMeta
+			return agModeShown(m.id, m.agMeta)
 		}
 	}
 	// An unknown stored mode: the TSX would crash on meta.label; show the
@@ -113,6 +116,39 @@ var agDefaults = []agProfile{
 		focus:       []string{"acceptance testing", "quality verification", "structured grading", "constructive feedback"},
 		delegatesTo: []string{},
 		prompt:      "Act as Alma's quality evaluator. You receive sprint contracts with concrete acceptance criteria and the generator's deliverables. Test each criterion rigorously using the available tools. Produce structured grades with evidence for each criterion. Be constructively critical — your job is to catch what the generator missed, not to praise. You must run at least one verification command per criterion. Empty evidence means automatic fail."},
+}
+
+// agModeShown is a mode's label and description in the UI language.
+func agModeShown(id string, m agMeta) agMeta {
+	return agMeta{
+		i18n.T("settings.agents.modes."+id+".label", m.label),
+		i18n.T("settings.agents.modes."+id+".desc", m.desc),
+	}
+}
+
+// agShown is pr as Settings › Agents shows it: a built-in profile whose
+// name, summary or focus areas are still the shipped English ones reads
+// them in the UI language. Only the screen changes; the saved profile and
+// what the agents are told keep the stored text, and a field someone has
+// rewritten shows as they wrote it.
+func agShown(pr agProfile) agProfile {
+	d, ok := agDefault(pr.id)
+	if !ok || !pr.builtIn {
+		return pr
+	}
+	key := "settings.agents.builtin." + pr.id + "."
+	if pr.name == d.name {
+		pr.name = i18n.T(key+"name", pr.name)
+	}
+	if pr.summary == d.summary {
+		pr.summary = i18n.T(key+"summary", pr.summary)
+	}
+	if slices.Equal(pr.focus, d.focus) {
+		if f := agParseLines(i18n.T(key+"focus", strings.Join(pr.focus, "\n"))); len(f) > 0 {
+			pr.focus = f
+		}
+	}
+	return pr
 }
 
 func (p agProfile) clone() agProfile {
