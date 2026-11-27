@@ -5,11 +5,13 @@ package server
 // audit). Each condition below wakes Node at boot with its reason, or Go
 // does the boot work itself so the launch can stay lazy:
 //
-//   - herdr on this machine (C1): HerdrService polls herdr from boot and
-//     names sessions, titles turns, pushes "agent needs you", runs the
-//     archive / sleep / idle sweeps, autostarts Herdr Core and installs
-//     the alma-send-file / alma-swarm skills. Wakes unless G22's idle test
-//     (herdr.IdleOffline) finds no herdr at all.
+//   - an installed Herdr Core (C1): HerdrService starts it at boot when
+//     it is not running (ALMA_HERDR_AUTOSTART, outside ALMA_HERDR_SESSION).
+//     herdr itself no longer wakes Node at boot (herdr P1b): with herdr
+//     offline Node's service only waits, so Go watches herdr instead
+//     (watchHerdr) and wakes Node when it answers. Not on Windows yet:
+//     there any herdr still wakes Node at boot, until the pipe probe has
+//     passed a real Windows run (herdrGoWatches).
 //   - interrupted tool calls to resume (C2): resetStuckGenerations also
 //     resumes a thread that was not generating, written within 30 minutes,
 //     whose last message is an assistant's with an interrupted tool call
@@ -55,7 +57,7 @@ import (
 
 // bootNeedMore is the rest of lazyBootNeed: C1, C2, C4 and C7.
 func (s *Server) bootNeedMore(ctx context.Context, db *sql.DB, now time.Time) string {
-	if r := herdrBootNeed(s.nodeGetenv); r != "" {
+	if r := herdrBootNeed(s.nodeGetenv, s.nodeHome()); r != "" {
 		return r
 	}
 	if r := s.herdrSkillsNeed(); r != "" {
@@ -75,16 +77,26 @@ func (s *Server) bootNeedMore(ctx context.Context, db *sql.DB, now time.Time) st
 	return ""
 }
 
-// herdrBootNeed (C1): "" only when herdr is surely not on this machine.
-func herdrBootNeed(env func(string) string) string {
-	home := env("HOME")
+// herdrBootNeed (C1): Herdr Core to start. With the kill switch, and on
+// Windows for now (herdrGoWatches), any herdr on this machine wakes Node,
+// as before herdr P1b.
+func herdrBootNeed(env func(string) string, home string) string {
 	if home == "" {
 		return "herdr (no HOME)"
 	}
-	if herdr.IdleOffline(herdr.IdleEnv{Env: env, Home: home}) {
-		return ""
+	if !herdrGoWatches() {
+		if herdr.IdleOffline(herdr.IdleEnv{Env: env, Home: home}) {
+			return ""
+		}
+		return "herdr present"
 	}
-	return "herdr present"
+	// index.ts: `if (this.setup && ALMA_HERDR_AUTOSTART !== '0')`, then
+	// ensureOnline when hub.check() is offline and setup.binary() is set.
+	// A running core is herdr online, which wakes Node too (watchHerdr).
+	if env("ALMA_HERDR_SESSION") == "" && env("ALMA_HERDR_AUTOSTART") != "0" && herdr.CoreBinary(env, home, runtime.GOOS) != "" {
+		return "herdr core autostart"
+	}
+	return ""
 }
 
 // interruptedToolWindow is INTERRUPTED_TOOL_WINDOW_MS (startupRecovery.ts).
@@ -262,6 +274,7 @@ func (s *Server) lazyBootWork(ctx context.Context, db *sql.DB) {
 	}
 	s.registerComputerUse()
 	s.installHerdrSkills()
+	go s.watchHerdr(ctx)
 	if os.Getenv("ALMA_NODE_GEN_LAZY_IMAGESWEEP") != "1" {
 		go s.legacyImageProbe(ctx, db, legacyImageDelay)
 	}

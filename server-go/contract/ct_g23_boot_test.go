@@ -10,9 +10,11 @@ import (
 )
 
 // TestCtG23Boot: lazy boot's audit (G23), one seeded condition per launch.
-// herdr, resume, secrets and hooks wake Node at boot with their reason;
-// image wakes it 30 s after boot (the legacy base64 image sweep); email
-// starts its runners in Go and leaves Node down. Run alone:
+// core (an installed Herdr Core to start), resume, secrets and hooks wake
+// Node at boot with their reason; image wakes it 30 s after boot (the
+// legacy base64 image sweep); herdr (on the machine, not running) is
+// watched by Go and email starts its runners in Go, both with Node left
+// down. Run alone:
 //
 //	CT_G23_BOOT=<class> ALMA_GO_LAZY_NODE=1 ALMA_CT_LAZY_FRESH=1 CT_RUN='^TestCtG23Boot$' sh server-go/scripts/contract.sh go
 func TestCtG23Boot(t *testing.T) {
@@ -46,13 +48,13 @@ func TestCtG23Boot(t *testing.T) {
 		return strings.TrimSpace(l)
 	}
 	bootWake := map[string]string{
-		"herdr":   "boot: herdr present",
+		"core":    "boot: herdr core autostart",
 		"resume":  "boot: interrupted tool calls to resume",
 		"secrets": "boot: secrets to seal",
 		"hooks":   "boot: hooks.json app.ready",
 	}
 	switch class {
-	case "herdr", "resume", "secrets", "hooks":
+	case "core", "resume", "secrets", "hooks":
 		var got string
 		eventually(t, 20*time.Second, "a boot wake", func() bool { got = firstWake(); return got != "" })
 		if got != bootWake[class] {
@@ -61,6 +63,15 @@ func TestCtG23Boot(t *testing.T) {
 		if strings.Contains(serverLog(), "[GoLazy] Node not started") {
 			t.Fatal("a boot wake and Node not started both")
 		}
+	case "herdr":
+		// herdr P1b: Go polls herdr (every 10 s with no socket, 2 s with a
+		// dead one) and leaves Node down while nothing answers.
+		eventually(t, 20*time.Second, "lazy boot", func() bool { return strings.Contains(serverLog(), "[GoLazy] Node not started") })
+		time.Sleep(12 * time.Second)
+		if w := firstWake(); w != "" {
+			t.Fatalf("woken with herdr offline: %q", w)
+		}
+		g21NoNode(t, logPath, "herdr offline")
 	case "image":
 		eventually(t, 20*time.Second, "lazy boot", func() bool { return strings.Contains(serverLog(), "[GoLazy] Node not started") })
 		if w := firstWake(); w != "" {

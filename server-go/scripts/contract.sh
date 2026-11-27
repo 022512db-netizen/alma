@@ -292,9 +292,9 @@ fi
 # unless ALMA_GO_LAZY_NODE=1 asks for lazy, and the tests read the same value.
 export ALMA_GO_LAZY_NODE=${ALMA_GO_LAZY_NODE:-0}
 # G23: CT_G23_BOOT=<class> seeds one condition of lazy boot's audit before
-# boot, for TestCtG23Boot (run alone, one class per launch): herdr, resume,
-# secrets, hooks and image wake Node (image 30 s after boot); email starts
-# its runners in Go with Node left down.
+# boot, for TestCtG23Boot (run alone, one class per launch): core, resume,
+# secrets, hooks and image wake Node (image 30 s after boot); herdr (a Herdr
+# Core state folder, nothing listening) and email leave Node down.
 # resume and image need an existing database (a real one has had Go's schema
 # and startup steps run): one lazy boot of the Go server on the empty sandbox
 # first, stopped once it has booted; the rows go in after. It runs here, with
@@ -323,6 +323,13 @@ g23bpre() {
 case "${CT_G23_BOOT:-}" in
 herdr)
 	mkdir -p "$sandbox/.local/state/herdr-core"
+	;;
+core)
+	# herdr P1b: an installed Herdr Core, not running (a stub that starts
+	# nothing), which Node starts at boot.
+	mkdir -p "$sandbox/.local/bin"
+	printf '#!/bin/sh\nexit 0\n' >"$sandbox/.local/bin/herdr-core"
+	chmod +x "$sandbox/.local/bin/herdr-core"
 	;;
 skills)
 	# herdr P1 (TestCtHerdrSkillsBoot): agents' folders for the boot's skill

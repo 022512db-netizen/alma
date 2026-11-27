@@ -47,20 +47,57 @@ func TestHerdrBootNeed(t *testing.T) {
 	t.Cleanup(func() { os.RemoveAll(home) })
 	vars := map[string]string{"HOME": home, "PATH": filepath.Join(home, "nobin")}
 	env := func(k string) string { return vars[k] }
-	if got := herdrBootNeed(env); got != "" {
+	need := func() string { return herdrBootNeed(env, vars["HOME"]) }
+	if got := need(); got != "" {
 		t.Fatalf("no herdr: %q", got)
 	}
+	// herdr P1b: herdr on the machine is watched by Go, not a boot wake.
+	_ = os.MkdirAll(filepath.Join(home, ".local", "state", "herdr-core"), 0o700)
 	vars["ALMA_HERDR_SESSION"] = "s"
-	if got := herdrBootNeed(env); got != "herdr present" {
+	if got := need(); got != "" {
 		t.Fatalf("inside a herdr session: %q", got)
 	}
 	delete(vars, "ALMA_HERDR_SESSION")
-	_ = os.MkdirAll(filepath.Join(home, ".local", "state", "herdr-core"), 0o700)
-	if got := herdrBootNeed(env); got != "herdr present" {
+	if got := need(); got != "" {
 		t.Fatalf("herdr-core state: %q", got)
 	}
+	// An installed Herdr Core is started at boot.
+	bin := filepath.Join(home, ".local", "bin", "herdr-core")
+	_ = os.MkdirAll(filepath.Dir(bin), 0o755)
+	_ = os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755)
+	if got := need(); got != "herdr core autostart" {
+		t.Fatalf("core installed: %q", got)
+	}
+	vars["ALMA_HERDR_AUTOSTART"] = "0"
+	if got := need(); got != "" {
+		t.Fatalf("autostart off: %q", got)
+	}
+	delete(vars, "ALMA_HERDR_AUTOSTART")
+	vars["ALMA_HERDR_SESSION"] = "s"
+	if got := need(); got != "" {
+		t.Fatalf("a named session has no setup: %q", got)
+	}
+	delete(vars, "ALMA_HERDR_SESSION")
+	os.Remove(bin)
+	// Windows, until its pipe probe has passed a real run: anything of
+	// herdr wakes Node, as before P1b.
+	herdrGOOS = "windows"
+	if got := need(); got != "herdr present" {
+		herdrGOOS = runtime.GOOS
+		t.Fatalf("Windows, herdr-core state: %q", got)
+	}
+	herdrGOOS = runtime.GOOS
+	// The kill switch: anything of herdr wakes Node, as before.
+	t.Setenv(herdrBootKill, "1")
+	if got := need(); got != "herdr present" {
+		t.Fatalf("kill switch, herdr-core state: %q", got)
+	}
+	os.RemoveAll(filepath.Join(home, ".local"))
+	if got := need(); got != "" {
+		t.Fatalf("kill switch, no herdr: %q", got)
+	}
 	vars["HOME"] = ""
-	if got := herdrBootNeed(env); got == "" {
+	if got := need(); got == "" {
 		t.Fatal("no HOME: herdr can't be ruled out")
 	}
 }
