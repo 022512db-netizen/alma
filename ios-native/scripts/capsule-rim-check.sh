@@ -25,7 +25,7 @@ name = sys.argv[1]
 for runtime, devs in sorted(json.load(sys.stdin)["devices"].items(), reverse=True):
     if "iOS" not in runtime: continue
     for d in devs:
-        if d["name"] == name: print(d["udid"]); sys.exit()
+        if name in (d["name"], d["udid"]): print(d["udid"]); sys.exit()
 ' "$SIM")
 [ -n "$udid" ] || { echo "no simulator named $SIM"; exit 2; }
 xcrun simctl boot "$udid" 2>/dev/null; xcrun simctl bootstatus "$udid" -b >/dev/null

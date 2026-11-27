@@ -269,9 +269,10 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
     /// It was the label of a SwiftUI Menu, whose button the bar holds at
     /// 36pt: around every open and close the system showed the 44pt glass
     /// through that button, cut flat, and fitting the glass into it made a
-    /// squat 32pt bar. Now it is a button with a glass menu of our own.
+    /// squat 32pt bar. Now it is a UIKit button as tall as the capsule
+    /// whose tap opens the system menu (`CapsuleMenuButton`).
     ///
-    /// Here: the heights, and the rim at rest, open and after, from
+    /// Here: the heights, and the rim at rest and after, from
     /// screenshots. A screenshot takes about a second and every tap waits
     /// for the app to go idle, so the test also prints RIMMARK lines (the
     /// capsule's frame, when it rested, opened and closed the menu) and
@@ -305,18 +306,15 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
         assertRim(app, button: frame, "\(name)-rest")
 
         let restart = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Restart'")).firstMatch
-        for i in 0..<3 {
+        for _ in 0..<3 {
             mark("open")
             cap.tap()
             XCTAssertTrue(restart.waitForExistence(timeout: 3), "\(name): the menu didn't open")
-            // Under the capsule, never over it.
-            XCTAssertGreaterThanOrEqual(restart.frame.minY, frame.maxY, "\(name): the menu covers the capsule")
-            if i == 0 {
-                sleep(1)
-                assertRim(app, button: frame, "\(name)-open")
-            }
+            // No rim to read while it is open: a system menu lifts out of
+            // the capsule and stands over it, as it did when the capsule was
+            // a Menu's label. The recording's judge tells its frames apart.
             mark("close")
-            // Away from the menu (it hangs under the capsule): only closes it.
+            // Away from the menu: only closes it.
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92)).tap()
             XCTAssertTrue(restart.waitForNonExistence(timeout: 3), "\(name): the menu didn't close")
             sleep(2)
@@ -347,44 +345,44 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
         for look in ["dark", "light"] { try glassCheck(look: look, flat: true) }
     }
 
-    /// Held down, the capsule's glass answers as the circle's does: it
-    /// swells and lights, and stays glass. A screenshot can't be taken while
-    /// a press is held, so this holds each for 1.5s and prints RIMMARK
-    /// lines; `scripts/capsule-press-check.sh` records the simulator and
-    /// `capsule-press-glass.swift` judges the frame mid-press against the
-    /// one at rest. Runs in dark and light (DESIGN_LOOK).
-    func testHerdrHeaderPressedGlass() throws {
-        let look = ProcessInfo.processInfo.environment["DESIGN_LOOK"] ?? "dark"
+    /// The title capsule's press, as the old Menu label's was: held 300ms
+    /// and let go, twice, its menu closed after each. A screenshot can't be
+    /// taken while a press is held, so this prints RIMMARK lines;
+    /// `scripts/capsule-press-check.sh` records the simulator and
+    /// `capsule-press-feel.swift` judges it frame by frame: the whole capsule
+    /// answers the finger as much as it did then, and the menu rises. Runs in
+    /// dark and light (DESIGN_LOOK), on the herdr title or the chat's
+    /// (FEEL_SCREEN=chat).
+    func testTitleCapsulePressFeel() throws {
+        let env = ProcessInfo.processInfo.environment
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-appearance", look]
-        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_HERDR_OPEN": "p1"]
-        if ProcessInfo.processInfo.environment["DESIGN_FLAT"] == "1" { app.launchEnvironment["ALMA_DEV_FLAT_CAPSULE"] = "1" }
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-appearance", env["DESIGN_LOOK"] ?? "dark"]
+        app.launchEnvironment = env["FEEL_SCREEN"] == "chat"
+            ? ["ALMA_DEV_SCREEN": "design", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_DESIGN_IDLE": "1"]
+            : ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_HERDR_OPEN": "p1"]
         app.launch()
         defer { app.terminate() }
         sleep(5)
-        let cap = capsule(app)
-        let circle = try XCTUnwrap(backCircle(app), "no circle button")
+        let id = app.descendants(matching: .any).matching(identifier: "agentTitleMenu").firstMatch
+        let cap = id.exists ? id : capsule(app)
+        let f = cap.frame
         let screen = app.windows.firstMatch.frame.size
         mark("screen \(screen.width) \(screen.height)")
-        mark("cap \(cap.frame.minX) \(cap.frame.minY) \(cap.frame.maxX) \(cap.frame.maxY)")
-        mark("circle \(circle.minX) \(circle.minY) \(circle.maxX) \(circle.maxY)")
+        mark("cap \(f.minX) \(f.minY) \(f.maxX) \(f.maxY)")
         mark("rest")
         sleep(1)
-        mark("capdown")
-        cap.press(forDuration: 1.5)
-        mark("capup")
-        // Released over it, the press opened the menu: put it away.
-        let restart = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Restart'")).firstMatch
-        if restart.waitForExistence(timeout: 3) {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.92)).tap()
-            _ = restart.waitForNonExistence(timeout: 3)
+        for i in 0..<2 {
+            mark("down\(i)")
+            cap.press(forDuration: 0.3)
+            mark("up\(i)")
+            sleep(2)
+            mark("close\(i)")
+            // The chat's title opens its model sheet, whose search field
+            // sits low: closed above it, over the dimmed page.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: env["FEEL_SCREEN"] == "chat" ? 0.2 : 0.92)).tap()
+            sleep(2)
         }
-        sleep(2)
-        mark("circledown")
-        app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: circle.midX, dy: circle.midY)).press(forDuration: 1.5)
-        mark("circleup")
-        sleep(1)
+        mark("end")
     }
 
     private func glassCheck(look: String, flat: Bool = false, clip: Int? = nil) throws {
@@ -542,7 +540,10 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
             let ys = Array(Int((from * s).rounded())..<Int((to * s).rounded()))
             return ys.max { row($0) < row($1) } ?? 0
         }
-        let top = brightest(midY - 30, midY - 13), bottom = brightest(midY + 13, midY + 30)
+        // 17–25pt either side of the middle: a 44pt glass's rim (22pt out)
+        // and a 36pt one's (18pt out), clear of the title and the marks,
+        // which a still glass's rim doesn't outshine.
+        let top = brightest(midY - 25, midY - 17), bottom = brightest(midY + 17, midY + 25)
         return CGFloat(bottom - top + 1) / s
     }
 

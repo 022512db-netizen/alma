@@ -3,6 +3,7 @@
 
 import PhotosUI
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct AgentPaneView: View {
@@ -31,8 +32,6 @@ struct AgentPaneView: View {
     @State private var files: AgentFilesModel?
     /// Bumped to open the chat's find bar.
     @State private var findRequest = 0
-    /// The title capsule's menu is up.
-    @State private var titleMenu = false
     @State private var merging: PRTarget?
     /// The pane as last seen. While the link is down, or herdr on the Mac
     /// restarts, the page keeps showing it instead of going blank.
@@ -317,20 +316,55 @@ extension AgentPaneView {
             // but stuck (an MCP server gone, a stale config). A card's
             // chat leads back to its board.
             //
-            // A glass button that opens a glass menu of our own, not a
-            // SwiftUI Menu: a Menu's label lives in a UIKit button the bar holds at
-            // 36pt, and the 44pt capsule was either cut flat by it around
-            // every open and close or squeezed into it as a 32pt bar.
-            title(agents, pane, menu: true)
-                .glassMenu(isPresented: $titleMenu) {
-                    if let card { BoardMenuItem(card: card) }
-                    if card != nil && pane.canRestart { GlassMenuDivider() }
-                    if pane.canRestart { RestartMenuItems(agents: agents, pane: pane) }
-                }
+            // The capsule is the label of a UIKit button whose tap opens
+            // a system menu, as it was when it was a SwiftUI Menu's label:
+            // pressed, it dims whole; let go, the menu lifts out of it.
+            // Not a SwiftUI Menu: its label lives in a UIKit button the
+            // bar holds at 36pt, which cut the 44pt glass flat around
+            // every open and close. This button is as tall as the capsule.
+            CapsuleMenuButton(label: title(agents, pane, menu: true).environment(app),
+                              name: agents.snapshot.name(of: pane),
+                              menu: titleMenu(agents, pane, card: card))
                 .accessibilityIdentifier("agentTitleMenu")
         } else {
             title(agents, pane, menu: false)
         }
+    }
+
+    /// The board a card's chat came from (its column under it), then
+    /// Restart and Restart & Continue: quit the agent and open the same
+    /// session again, the second sending 继续 once it's back.
+    private func titleMenu(_ agents: AgentsModel, _ pane: HerdrPane, card: PaneBoard?) -> UIMenu {
+        var sections: [UIMenuElement] = []
+        if let card {
+            let open = UIAction(title: card.board.name, subtitle: card.card.column.title,
+                                image: UIImage(systemName: "rectangle.split.3x1")) { [app] _ in
+                Haptics.selection()
+                UserDefaults.standard.set(card.board.id, forKey: MacScope.active("boards.open"))
+                app.requestedPush = true
+                app.requestedThreadId = AgentRoute.boards
+            }
+            sections.append(UIMenu(options: .displayInline, children: [open]))
+        }
+        if pane.canRestart {
+            let busy = agents.restarts[pane.id]?.running == true
+            let restart = UIAction(title: String(localized: "Restart \(pane.agentName)"),
+                                   subtitle: String(localized: "Quit and open the same session"),
+                                   image: UIImage(systemName: "arrow.clockwise"),
+                                   attributes: busy ? .disabled : []) { _ in
+                Haptics.impact(.medium)
+                agents.restartAgent(pane)
+            }
+            let again = UIAction(title: String(localized: "Restart & Continue"),
+                                 subtitle: String(localized: "Then send “继续”"),
+                                 image: UIImage(systemName: "arrow.clockwise.circle"),
+                                 attributes: busy ? .disabled : []) { _ in
+                Haptics.impact(.medium)
+                agents.restartAgent(pane, thenPrompt: "继续")
+            }
+            sections.append(UIMenu(options: .displayInline, children: [restart, again]))
+        }
+        return UIMenu(children: sections)
     }
 
     private func title(_ agents: AgentsModel, _ pane: HerdrPane, menu: Bool) -> some View {
@@ -341,8 +375,7 @@ extension AgentPaneView {
         // the top strip holds the title alone, and an iPad's bar has room
         // to spare: there a long name shows whole rather than cut short.
         TitleCapsule(title: agents.snapshot.name(of: pane), chevron: menu,
-                     maxWidth: rail ? 560 : sizeClass == .regular ? (OrientationLock.isDuo ? 280 : 360) : 200,
-                     action: menu ? { titleMenu = true } : nil) {
+                     maxWidth: rail ? 560 : sizeClass == .regular ? (OrientationLock.isDuo ? 280 : 360) : 200) {
             if !agents.connected {
                 TitleToken(text: String(localized: "Reconnecting…")) { ProgressView().controlSize(.mini) }
             } else {
@@ -382,22 +415,6 @@ private struct RailTitleStrip: ViewModifier {
 }
 
 
-/// The board a card's chat came from, with the card's column under it.
-private struct BoardMenuItem: View {
-    let card: PaneBoard
-    @AppEnvironment private var app
-
-    var body: some View {
-        GlassMenuButton(title: Text(card.board.name), subtitle: Text(card.card.column.title),
-                        systemImage: "rectangle.split.3x1") {
-            Haptics.selection()
-            UserDefaults.standard.set(card.board.id, forKey: MacScope.active("boards.open"))
-            app.requestedPush = true
-            app.requestedThreadId = AgentRoute.boards
-        }
-    }
-}
-
 /// "Restart" and "Restart & Continue": quit the agent and open the same
 /// session again, the second sending 继续 once it's back.
 private struct RestartMenuItems: View {
@@ -419,6 +436,87 @@ private struct RestartMenuItems: View {
             }
         }
         .disabled(busy)
+    }
+}
+
+/// A SwiftUI label in a UIKit button whose tap opens a UIMenu. The button is
+/// as tall as the label (44pt), so nothing holds the glass shorter around
+/// the menu's open and close; pressed, the whole label dims; the menu lifts
+/// out of a capsule-shaped preview.
+struct CapsuleMenuButton<Label: View>: UIViewRepresentable {
+    let label: Label
+    let name: String
+    let menu: UIMenu
+
+    func makeUIView(context: Context) -> Button { Button(label: label) }
+
+    func updateUIView(_ b: Button, context: Context) {
+        b.host.rootView = label
+        b.accessibilityLabel = name
+        b.menu = menu
+        b.invalidateIntrinsicContentSize()
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView b: Button, context: Context) -> CGSize? {
+        b.host.sizeThatFits(in: CGSize(width: proposal.width ?? .greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
+    }
+
+    final class Button: UIButton {
+        let host: UIHostingController<Label>
+
+        init(label: Label) {
+            host = UIHostingController(rootView: label)
+            super.init(frame: .zero)
+            host.view.backgroundColor = .clear
+            host.safeAreaRegions = []
+            host.sizingOptions = [.intrinsicContentSize]
+            host.view.isUserInteractionEnabled = false
+            host.view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(host.view)
+            NSLayoutConstraint.activate([
+                host.view.leadingAnchor.constraint(equalTo: leadingAnchor),
+                host.view.trailingAnchor.constraint(equalTo: trailingAnchor),
+                host.view.topAnchor.constraint(equalTo: topAnchor),
+                host.view.bottomAnchor.constraint(equalTo: bottomAnchor),
+            ])
+            showsMenuAsPrimaryAction = true
+            isAccessibilityElement = true
+            accessibilityTraits = .button
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        override var intrinsicContentSize: CGSize { host.view.intrinsicContentSize }
+
+        override var isHighlighted: Bool {
+            didSet {
+                guard isHighlighted != oldValue else { return }
+                // As much as the system dimmed a Menu's label in the bar,
+                // measured on recordings of both: the whole capsule's mean
+                // luma moved ~10 in dark and ~11 in light, where the dark
+                // title fading over pale glass shows less.
+                let down = isHighlighted
+                let dim: CGFloat = traitCollection.userInterfaceStyle == .dark ? 0.72 : 0.6
+                UIView.animate(withDuration: down ? 0.1 : 0.2, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]) {
+                    self.host.view.alpha = down ? dim : 1
+                }
+            }
+        }
+
+        private func capsulePreview() -> UITargetedPreview {
+            let p = UIPreviewParameters()
+            p.visiblePath = UIBezierPath(roundedRect: bounds, cornerRadius: bounds.height / 2)
+            p.backgroundColor = .clear
+            return UITargetedPreview(view: self, parameters: p)
+        }
+
+        override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, previewForHighlightingMenuWithConfiguration configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
+            capsulePreview()
+        }
+
+        override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, previewForDismissingMenuWithConfiguration configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
+            capsulePreview()
+        }
     }
 }
 

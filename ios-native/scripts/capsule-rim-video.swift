@@ -1,7 +1,9 @@
 // capsule-rim-video.swift — judges a simulator recording of
 // HeaderCapsuleShotsUITests' menu tests: the title capsule must keep its rim
-// (a bright line at the glass's top and bottom edge) in every frame, from
-// rest through each open and close of its menu to the end.
+// (a bright line at the glass's top and bottom edge) in every frame where it
+// stands, from rest through each open and close of its menu to the end; the
+// system's lift into the menu and back, and the open menu over it, are
+// counted apart.
 //
 //   swiftc -O capsule-rim-video.swift -o judge
 //   judge <video.mp4> <test-log> <recording-start-epoch> [<png-dir>]
@@ -147,6 +149,21 @@ func judge(_ f: Frame, _ m: Int) -> [String] {
     [edge(f.rows[m], topSide: true), edge(f.rows[m], topSide: false)].filter { !$0.ok }.map(\.why)
 }
 
+/// The capsule's inside, its rows 8pt in from either edge: where the title
+/// and its marks are. A frame whose inside reads as at rest (correlation
+/// with the rest's) shows the capsule where it stands, so a rim missing
+/// there was cut. Anything else is the menu: the capsule is the label of a
+/// system menu, which lifts it, morphs it into the menu and back, and
+/// covers it while open; no rim can be read there, and none is excused
+/// where the capsule shows.
+let inside = (top + 8 * S - rowLo)..<(bottom - 8 * S - rowLo)
+func correlation(_ a: ArraySlice<Double>, _ b: ArraySlice<Double>) -> Double {
+    let ma = a.reduce(0, +) / Double(a.count), mb = b.reduce(0, +) / Double(b.count)
+    var sab = 0.0, saa = 0.0, sbb = 0.0
+    for (x, y) in zip(a, b) { sab += (x - ma) * (y - mb); saa += (x - ma) * (x - ma); sbb += (y - mb) * (y - mb) }
+    return saa > 0 && sbb > 0 ? sab / (saa * sbb).squareRoot() : 0
+}
+
 let step = 1.0 / 60
 guard let finish = end, finish <= frames.last!.t + 0.05 else { fail("no RIMMARK end, or the recording stops before it") }
 let last = finish
@@ -160,11 +177,28 @@ let m = maps.indices.max { a, b in
     restTimes.filter { judge(frames[at($0)], a).isEmpty }.count < restTimes.filter { judge(frames[at($0)], b).isEmpty }.count
 }!
 
-// Every sample from the rest mark to the end: at rest, pressed, while the
-// menu comes up, stands open, goes, and after. Nothing is excused — the
-// capsule is never the label of a system menu, so nothing ever cuts it.
-var failures: [(t: Double, what: String)] = []
-var report: [String] = []
+// The rest's inside, sample by sample, as the reference.
+var restInside = [Double](repeating: 0, count: inside.count)
+for t in restTimes { for (i, v) in frames[at(t)].rows[m][inside].enumerated() { restInside[i] += v / Double(restTimes.count) } }
+// Read up to 7pt up or down: a capsule drawn out of place (the bug this
+// guards: the label drawn bottom-aligned in a shorter button, cut flat) is
+// still the capsule.
+func shows(_ f: Frame) -> Bool {
+    (-7 * S...7 * S).contains { d in
+        correlation(f.rows[m][(inside.lowerBound + d)..<(inside.upperBound + d)], restInside[...]) >= 0.9
+    }
+}
+
+// The system's own motion around the menu: 0.6s from the tap that opens it
+// (pressed, the capsule dims; let go, it lifts, swells and turns into the
+// menu), and from the tap that closes it until 0.5s after the menu last
+// covered the capsule (the menu shrinks back into it and it settles; the
+// tap lands a few frames late, more so on the rail). The capsule is scaled
+// and faded there, its rim off the rows it's read on, but whole: those
+// samples are counted apart and saved to look at. A cut is a capsule
+// standing still without its rim: before the first open, while the menu
+// stands, and after it settles (where the 36pt button's cut showed, for
+// seconds, every time).
 var stretches: [(String, Double, Double)] = [("rest", rest, opens[0])]
 for (i, o) in opens.enumerated() {
     let c = closes.first { $0 > o } ?? last
@@ -172,25 +206,50 @@ for (i, o) in opens.enumerated() {
     stretches.append(("open \(i + 1)", o, c))
     stretches.append(("close \(i + 1)", c, next))
 }
+var failures: [(t: Double, what: String)] = []
+var covered: [(t: Double, what: String)] = []
+var lifted: [(t: Double, what: String)] = []
+var report: [String] = []
 for (what, from, to) in stretches where to > from {
     let times = Array(stride(from: from, to: min(to, last), by: step))
-    var bad = 0
-    for t in times {
-        let why = judge(frames[at(t)], m)
-        guard !why.isEmpty else { continue }
-        bad += 1
-        failures.append((t, "\(what) +\(String(format: "%.2f", t - from))s: " + why.joined(separator: "; ")))
+    let read = times.map { t -> (t: Double, why: [String], shows: Bool) in
+        let f = frames[at(t)]
+        let why = judge(f, m)
+        return (t, why, why.isEmpty || shows(f))
     }
-    report.append("\(what): \(times.count - bad)/\(times.count) samples keep the rim (\(String(format: "%.1f", to - from))s, \(maps[m].0))")
+    let liftEnd: Double
+    if what.hasPrefix("open") { liftEnd = from + 0.6 }
+    else if what.hasPrefix("close") { liftEnd = max(from + 0.8, (read.last { !$0.shows }?.t ?? from) + 0.5) }
+    else { liftEnd = from }
+    var bad = 0, under = 0, lift = 0
+    for r in read where !r.why.isEmpty {
+        let line = "\(what) +\(String(format: "%.2f", r.t - from))s: " + r.why.joined(separator: "; ")
+        if !r.shows { under += 1; covered.append((r.t, line)) }
+        else if r.t < liftEnd { lift += 1; lifted.append((r.t, line)) }
+        else { bad += 1; failures.append((r.t, line)) }
+    }
+    report.append("\(what): \(times.count - bad - under - lift)/\(times.count) samples keep the rim, \(bad) cut, \(lift) in the lift, \(under) under the menu (\(String(format: "%.1f", to - from))s, \(maps[m].0))")
 }
 
 report.forEach { print("RIM " + $0) }
+// The stretches under the menu, as spans, so they can be looked at.
+var spans: [(Double, Double)] = []
+for c in covered { if let l = spans.last, c.t - l.1 < step * 1.5 { spans[spans.count - 1].1 = c.t } else { spans.append((c.t, c.t)) } }
+for (a, b) in spans { print(String(format: "RIM under the menu: video %.3f–%.3fs", a, b)) }
+// The lift's samples, saved (one in four) to look at.
+var export: [Int: String] = [:]
+for (k, l) in lifted.enumerated() where k % 4 == 0 {
+    let i = at(l.t)
+    if let pngDir { export[i] = "\(pngDir)/rim-lift-\(String(format: "%06.3f", frames[i].t)).png" }
+    print("RIM lift \(l.what) [video \(String(format: "%.3f", frames[i].t))s]")
+}
 if failures.isEmpty {
-    print("RIM PASS: \(frames.count) frames, the rim held in every sample from rest to end")
+    if !export.isEmpty { readFrames(export: export) }
+    print("RIM PASS: \(frames.count) frames, the rim held in every sample from rest to end but the system's lift and its menu")
     exit(0)
 }
 // Print the first few failures per stretch, and save their frames.
-var shown = 0, export: [Int: String] = [:]
+var shown = 0
 for f in failures where shown < 12 {
     shown += 1
     let i = at(f.t)

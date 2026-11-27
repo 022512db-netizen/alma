@@ -14,10 +14,9 @@ struct TitleCapsule<Meta: View>: View {
     let title: String
     var chevron = false
     let maxWidth: CGFloat
-    /// What a tap does. A capsule that acts wears interactive glass, the
-    /// glass it wore before it acted: under the finger it swells and lights
-    /// on its own, and that is the only press it shows (a scale on top
-    /// fights the swell; a still glass under a scale read as a grey slab).
+    /// What a tap does: a capsule that acts is a button whose press dims it
+    /// whole. A capsule with a menu takes none: it is the label of a UIKit
+    /// button (`CapsuleMenuButton`), pressed and lifted by the system.
     var action: (() -> Void)? = nil
     @ViewBuilder var meta: Meta
     /// What the bar's slot lets the glass have (`BarSlotRoom`). A capsule
@@ -48,7 +47,7 @@ struct TitleCapsule<Meta: View>: View {
             //
             // Never the label of a SwiftUI Menu: the bar holds a Menu's button
             // at 36pt and shows the label through it around every open and
-            // close. A capsule with a menu acts, with a `glassMenu` on it.
+            // close. A capsule with a menu is a `CapsuleMenuButton`'s label.
             .padding(.vertical, room.hugged ? Self.rimClearance : 0)
             .contentShape(Capsule())
             // Held for its menu, the capsule lifts as a capsule. The default
@@ -64,8 +63,8 @@ struct TitleCapsule<Meta: View>: View {
             })
     }
 
-    /// The content on its glass: interactive glass for a title that acts,
-    /// still glass for one that doesn't.
+    /// The content on its glass, still glass either way; a title that acts
+    /// is a button over it.
     @ViewBuilder private var glass: some View {
         if TitleCapsuleHeight.flat {
             if let action {
@@ -75,18 +74,12 @@ struct TitleCapsule<Meta: View>: View {
                 content.background(Capsule().fill(.regularMaterial))
             }
         } else if let action {
-            // The glass wraps the whole title at its own size (no system
-            // button style padding it, nothing taken back) and is the only
-            // press there is. A tap gesture, not a Button: wrapped in one,
-            // the glass waited on the button's touch tracking and swelled
-            // 3–5 frames after the finger landed; on its own it swells and
-            // lights on the frame the finger lands, as the circles do.
-            content.floatingChrome(Capsule(), interactive: true)
-                .contentShape(Capsule())
-                .onTapGesture(perform: action)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction(.default, action)
+            // A button over still glass, pressed as a row is: the whole
+            // capsule dims under the finger, as it did when it was first a
+            // title that acted. Interactive glass flashed bright and swelled
+            // at once instead, and the capsule read stiff.
+            Button(action: action) { content.floatingChrome(Capsule(), interactive: false) }
+                .buttonStyle(.pressableRow)
         } else {
             content.floatingChrome(Capsule(), interactive: false)
         }
