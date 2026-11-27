@@ -111,6 +111,7 @@ func (a *App) menusSync() {
 	first := s.tree == 0
 	s.tree = ptr
 	a.menusQuickChat()
+	a.menusTrayMenu() // a language switch rebuilds it in the new language
 	if first {
 		// Startup: the Dock portrait, hideDockIcon, the tray unless hidden,
 		// the prompt apps' shortcuts (initializePromptAppShortcuts).

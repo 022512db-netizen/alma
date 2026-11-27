@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // The tray (menu bar) icon: createTray in electron/main.ts.
@@ -67,40 +68,50 @@ func (a *App) menusTrayMenu() {
 	if s.recStore {
 		key += "+store"
 	}
+	// The language is part of the key: a switch in Settings rebuilds the
+	// menu in the new language.
+	key += "+" + i18n.Language()
 	if key == s.trayMenu {
 		return
 	}
 	s.trayMenu = key
-	rec := "Activity Recorder"
-	toggle := "Start recording"
+	rec := i18n.T("tray.activityRecorder", "Activity Recorder")
+	toggle := i18n.T("tray.startRecording", "Start recording")
 	tip := "Alma"
 	if s.recOn {
-		rec += " • recording"
-		toggle = "Stop recording"
-		tip = "Alma • recording"
+		recording := i18n.T("tray.recording", "recording")
+		rec += " • " + recording
+		toggle = i18n.T("tray.stopRecording", "Stop recording")
+		tip = "Alma • " + recording
 	}
 	s.tray.SetToolTip(tip)
+	s.tray.SetMenu(mygo.NewMenu(a.menusTrayItems(rec, toggle)))
+}
+
+// menusTrayItems is the tray's menu, in the current language.
+func (a *App) menusTrayItems(rec, toggle string) []*mygo.MenuItem {
+	s := &a.menus.sys
 	click := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
 		return func(*mygo.MenuItem, *mygo.Window) { a.update(fn) }
 	}
-	s.tray.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
-		{Label: "Show Alma", Click: click(a.menusShowWindow)},
-		{Label: "Quick Chat", Click: click(a.qwQcShow)}, // qw_a3.go
+	return []*mygo.MenuItem{
+		{Label: i18n.T("tray.showApp", "Show Alma"), Click: click(a.menusShowWindow)},
+		{Label: i18n.T("tray.quickChat", "Quick Chat"), Click: click(a.qwQcShow)}, // qw_a3.go
 		mygo.Separator(),
 		{Label: rec, Submenu: []*mygo.MenuItem{
 			{Label: toggle, Click: click(a.menusToggleRecording)},
-			{Label: "Show recent activity digest", Disabled: !s.recStore, Click: click(a.menusDigest)},
-			{Label: "Open recorder settings…", Click: click(func() { a.showSettings("", "") })},
+			{Label: i18n.T("tray.showDigest", "Show recent activity digest"), Disabled: !s.recStore, Click: click(a.menusDigest)},
+			{Label: i18n.T("tray.recorderSettings", "Open recorder settings…"), Click: click(func() { a.showSettings("", "") })},
 		}},
 		mygo.Separator(),
-		{Label: "Settings", Click: click(func() { a.showSettings("", "") })},
+		{Label: i18n.T("tray.settings", "Settings"), Click: click(func() { a.showSettings("", "") })},
 		mygo.Separator(),
-		{Label: "Quit Alma", Click: func(*mygo.MenuItem, *mygo.Window) {
+		{Label: i18n.T("tray.quit", "Quit Alma"), Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.menus.sys.quitting = true // isIntentionalQuit
 			lcNoteQuit("tray-menu", nil)
 			mygo.App.Quit()
 		}},
-	}))
+	}
 }
 
 // menusTrayTicker is the 10s label refresh: the recorder's state from

@@ -1,4 +1,16 @@
 {
+    "tray": {
+        "showApp": "Show Alma",
+        "quickChat": "Quick Chat",
+        "activityRecorder": "Activity Recorder",
+        "recording": "recording",
+        "startRecording": "Start recording",
+        "stopRecording": "Stop recording",
+        "showDigest": "Show recent activity digest",
+        "recorderSettings": "Open recorder settings…",
+        "settings": "Settings",
+        "quit": "Quit Alma"
+    },
     "personal": {
         "notice": {
             "approved": "Approved. The run is continuing.",

@@ -1,4 +1,16 @@
 {
+    "tray": {
+        "showApp": "显示 Alma",
+        "quickChat": "快速对话",
+        "activityRecorder": "活动记录器",
+        "recording": "记录中",
+        "startRecording": "开始记录",
+        "stopRecording": "停止记录",
+        "showDigest": "查看最近活动摘要",
+        "recorderSettings": "打开活动记录器设置…",
+        "settings": "设置",
+        "quit": "退出 Alma"
+    },
     "personal": {
         "notice": {
             "approved": "已同意，运行继续中。",

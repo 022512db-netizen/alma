@@ -1,4 +1,16 @@
 {
+    "tray": {
+        "showApp": "Alma を表示",
+        "quickChat": "クイックチャット",
+        "activityRecorder": "アクティビティレコーダー",
+        "recording": "記録中",
+        "startRecording": "記録を開始",
+        "stopRecording": "記録を停止",
+        "showDigest": "最近のアクティビティの要約を表示",
+        "recorderSettings": "レコーダー設定を開く…",
+        "settings": "設定",
+        "quit": "Alma を終了"
+    },
     "personal": {
         "notice": {
             "approved": "許可しました。実行を続けています。",
