@@ -1,0 +1,42 @@
+import XCTest
+@testable import Alma
+
+/// A background agent's Task call returns at once saying "running" and
+/// keeps saying it; the list asks the task registry instead of spinning.
+final class SubagentRowStateTests: XCTestCase {
+    private func json(_ s: String) -> JSONValue { JSONValue.parse(s)! }
+    private func call(_ state: String, _ output: String, error: String? = nil) -> SubagentCall {
+        let err = error.map { #","errorText":"\#($0)""# } ?? ""
+        return SubagentCall(part: Part(json(#"{"type":"tool-Task","toolCallId":"c1","state":"\#(state)","input":{"description":"d"},"output":\#(output)\#(err)}"#)))
+    }
+    private func task(_ status: String) -> SubagentTaskStatus { SubagentTaskStatus(json(#"{"status":"\#(status)"}"#))! }
+
+    private var background: SubagentCall { call("output-available", #"{"status":"running","taskId":"t1"}"#) }
+
+    func testAFinishedBackgroundAgentStopsSpinning() {
+        XCTAssertEqual(background.rowState(generating: false, task: task("completed"), gone: false), .done)
+        XCTAssertEqual(background.rowState(generating: true, task: task("failed"), gone: false), .failed)
+        XCTAssertEqual(background.rowState(generating: false, task: task("cancelled"), gone: false), .stopped)
+    }
+
+    func testABackgroundAgentRunsUntilTheRegistrySaysOtherwise() {
+        XCTAssertEqual(background.rowState(generating: false, task: nil, gone: false), .running)
+        XCTAssertEqual(background.rowState(generating: false, task: task("running"), gone: false), .running)
+        XCTAssertEqual(background.rowState(generating: false, task: nil, gone: true), .stopped)
+    }
+
+    func testForegroundCallsKeepTheirOwnState() {
+        XCTAssertEqual(call("output-available", #"{"result":"ok"}"#).rowState(generating: true, task: nil, gone: false), .done)
+        XCTAssertEqual(call("input-available", "null").rowState(generating: true, task: nil, gone: false), .running)
+        XCTAssertEqual(call("input-available", "null").rowState(generating: false, task: nil, gone: false), .stopped)
+        XCTAssertEqual(call("output-error", "null", error: "Interrupted (app restarted)").rowState(generating: false, task: nil, gone: false), .interrupted)
+    }
+
+    func testOnlyUnsettledBackgroundAgentsArePolled() {
+        let other = call("output-available", #"{"status":"running","task_id":"t2"}"#)
+        let calls = [background, call("output-available", #"{"result":"ok"}"#), other, background]
+        XCTAssertEqual(subagentTasksToPoll(calls, tasks: [:], gone: []), ["t1", "t2"])
+        XCTAssertEqual(subagentTasksToPoll(calls, tasks: ["t1": task("completed")], gone: []), ["t2"])
+        XCTAssertEqual(subagentTasksToPoll(calls, tasks: ["t1": task("running")], gone: ["t2"]), ["t1"])
+    }
+}

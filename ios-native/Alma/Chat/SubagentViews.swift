@@ -63,6 +63,46 @@ struct SubagentCall {
     }
 }
 
+/// What a subagent list row shows.
+enum SubagentRowState: Equatable { case running, interrupted, failed, done, stopped }
+
+extension SubagentCall {
+    /// Returned at once and still "running" in its own output: a background
+    /// agent, whose real state only the Mac's task registry knows.
+    var isBackground: Bool { snapshotStatus.map(SubagentTaskStatus.running.contains) == true }
+
+    /// The list row's state. The call of a background agent keeps saying
+    /// "running" after the agent is done, so its row goes by the registry's
+    /// task; one the registry no longer knows (gone, e.g. after the Mac
+    /// restarted) is not running any more. Before, every background agent
+    /// in the list spun forever (Discord: tangcuyu).
+    func rowState(generating: Bool, task: SubagentTaskStatus?, gone: Bool) -> SubagentRowState {
+        if isBackground, let task {
+            if task.isRunning { return .running }
+            switch task.status {
+            case "failed", "error": return .failed
+            case "cancelled", "killed", "interrupted": return .stopped
+            default: return .done
+            }
+        }
+        if !finished && generating { return .running }
+        if isBackground { return gone ? .stopped : .running }
+        if interrupted { return .interrupted }
+        if part.state == "output-error" { return .failed }
+        return finished ? .done : .stopped
+    }
+}
+
+/// The background agents a list still has to ask the registry about.
+func subagentTasksToPoll(_ calls: [SubagentCall], tasks: [String: SubagentTaskStatus], gone: Set<String>) -> [String] {
+    var out: [String] = []
+    for c in calls {
+        guard c.isBackground, let id = c.taskId, !gone.contains(id), tasks[id]?.isRunning != false, !out.contains(id) else { continue }
+        out.append(id)
+    }
+    return out
+}
+
 @MainActor @Observable
 final class SubagentModel {
     let threadId: String
@@ -315,15 +355,37 @@ struct SubagentListSheet: View {
     @Environment(ThreadModel.self) private var thread: ThreadModel?
     @Environment(\.dismiss) private var dismiss
     @State private var path: [String] = []
+    @State private var tasks: [String: SubagentTaskStatus] = [:]
+    @State private var gone: Set<String> = []
+    @AppEnvironment private var app
 
     private var calls: [Part] { (thread?.subagentCalls ?? []).reversed() }
+    private var toPoll: [String] { subagentTasksToPoll(calls.map(SubagentCall.init(part:)), tasks: tasks, gone: gone) }
+
+    private func rowState(_ c: SubagentCall) -> SubagentRowState {
+        c.rowState(generating: thread?.isGenerating ?? false, task: c.taskId.flatMap { tasks[$0] }, gone: c.taskId.map(gone.contains) ?? false)
+    }
+
+    /// Ask the registry about each background agent until none is left running.
+    private func pollTasks() async {
+        while !Task.isCancelled {
+            let ids = toPoll
+            guard !ids.isEmpty, let api = app.api else { return }
+            for id in ids {
+                do {
+                    if let t = try await api.agentTask(id) { tasks[id] = t } else { gone.insert(id) }
+                } catch {}
+            }
+            try? await Task.sleep(for: .seconds(3))
+        }
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
                 ForEach(calls) { p in
                     NavigationLink(value: p.id) {
-                        SubagentRow(call: SubagentCall(part: p), generating: thread?.isGenerating ?? false)
+                        SubagentRow(call: SubagentCall(part: p), state: rowState(SubagentCall(part: p)))
                     }
                 }
             }
@@ -333,6 +395,7 @@ struct SubagentListSheet: View {
                     ContentUnavailableView("No Subagents", systemImage: "person.2", description: Text("Agents this chat delegates to show up here."))
                 }
             }
+            .task(id: toPoll) { await pollTasks() }
             .navigationTitle("Subagents")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { id in
@@ -356,21 +419,17 @@ struct SubagentListSheet: View {
 
 private struct SubagentRow: View {
     let call: SubagentCall
-    let generating: Bool
+    let state: SubagentRowState
 
     var body: some View {
         HStack(spacing: 12) {
             Group {
-                if !call.finished && generating || call.snapshotStatus.map(SubagentTaskStatus.running.contains) == true {
-                    ProgressView().controlSize(.small)
-                } else if call.interrupted {
-                    Image(systemName: "pause.circle")
-                } else if call.part.state == "output-error" {
-                    Image(systemName: "xmark.circle").foregroundStyle(Theme.Text.destructive)
-                } else if call.finished {
-                    Image(systemName: "checkmark.circle")
-                } else {
-                    Image(systemName: "stop.circle")
+                switch state {
+                case .running: ProgressView().controlSize(.small)
+                case .interrupted: Image(systemName: "pause.circle")
+                case .failed: Image(systemName: "xmark.circle").foregroundStyle(Theme.Text.destructive)
+                case .done: Image(systemName: "checkmark.circle")
+                case .stopped: Image(systemName: "stop.circle")
                 }
             }
             .font(.body)

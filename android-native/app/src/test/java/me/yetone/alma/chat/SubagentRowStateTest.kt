@@ -1,0 +1,40 @@
+package me.yetone.alma.chat
+
+import me.yetone.alma.support.JsonValue
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class SubagentRowStateTest {
+    private fun call(state: String, output: JsonValue, errorText: String? = null) =
+        SubagentCall(Part(kind = PartKind.Tool, toolName = "Task", toolCallId = "c1", state = state, output = output, errorText = errorText))
+
+    private val background = call("output-available", JsonValue.of("status" to "running", "taskId" to "t1"))
+    private val foreground = call("output-available", JsonValue.of("result" to "done"))
+
+    @Test fun aFinishedBackgroundAgentStopsSpinning() {
+        assertEquals(SubagentRowState.Done, subagentRowState(background, false, SubagentTaskStatus("completed", "ok", null), false))
+        assertEquals(SubagentRowState.Failed, subagentRowState(background, true, SubagentTaskStatus("failed", null, "x"), false))
+        assertEquals(SubagentRowState.Stopped, subagentRowState(background, false, SubagentTaskStatus("cancelled", null, null), false))
+    }
+
+    @Test fun aBackgroundAgentRunsUntilTheRegistrySaysOtherwise() {
+        assertEquals(SubagentRowState.Running, subagentRowState(background, false, null, false))
+        assertEquals(SubagentRowState.Running, subagentRowState(background, false, SubagentTaskStatus("running", null, null), false))
+        assertEquals(SubagentRowState.Stopped, subagentRowState(background, false, null, true))
+    }
+
+    @Test fun foregroundCallsKeepTheirOwnState() {
+        assertEquals(SubagentRowState.Done, subagentRowState(foreground, true, null, false))
+        assertEquals(SubagentRowState.Running, subagentRowState(call("input-available", JsonValue.Null), true, null, false))
+        assertEquals(SubagentRowState.Stopped, subagentRowState(call("input-available", JsonValue.Null), false, null, false))
+        assertEquals(SubagentRowState.Interrupted, subagentRowState(call("output-error", JsonValue.Null, "Interrupted (app restarted)"), false, null, false))
+    }
+
+    @Test fun onlyUnsettledBackgroundAgentsArePolled() {
+        val other = call("output-available", JsonValue.of("status" to "running", "task_id" to "t2"))
+        val calls = listOf(background, foreground, other, background)
+        assertEquals(listOf("t1", "t2"), subagentTasksToPoll(calls, emptyMap(), emptySet()))
+        assertEquals(listOf("t2"), subagentTasksToPoll(calls, mapOf("t1" to SubagentTaskStatus("completed", null, null)), emptySet()))
+        assertEquals(listOf("t1"), subagentTasksToPoll(calls, mapOf("t1" to SubagentTaskStatus("running", null, null)), setOf("t2")))
+    }
+}

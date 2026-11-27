@@ -112,6 +112,43 @@ val SubagentCall.interrupted: Boolean
     get() = (part.state == "output-error" && part.errorText == "Interrupted (app restarted)") ||
         part.output["error"]?.string == "Process terminated on app restart"
 
+/** What a subagent list row shows. */
+enum class SubagentRowState { Running, Interrupted, Failed, Done, Stopped }
+
+/**
+ * The list row's state. A background agent's call returns at once with
+ * status "running" and the call keeps saying so after the agent is done, so
+ * such a row asks the Mac's task registry (task); one the registry no longer
+ * knows (gone, e.g. after the Mac restarted) is not running any more.
+ * Before, every background agent in the list spun forever (Discord:
+ * tangcuyu).
+ */
+fun subagentRowState(call: SubagentCall, generating: Boolean, task: SubagentTaskStatus?, gone: Boolean): SubagentRowState {
+    val background = call.snapshotStatus?.let { it in SubagentTaskStatus.RUNNING } == true
+    if (background && task != null) return when {
+        task.isRunning -> SubagentRowState.Running
+        task.status == "failed" || task.status == "error" -> SubagentRowState.Failed
+        task.status == "cancelled" || task.status == "killed" || task.status == "interrupted" -> SubagentRowState.Stopped
+        else -> SubagentRowState.Done
+    }
+    if (!call.finished && generating) return SubagentRowState.Running
+    if (background) return if (gone) SubagentRowState.Stopped else SubagentRowState.Running
+    return when {
+        call.interrupted -> SubagentRowState.Interrupted
+        call.part.state == "output-error" -> SubagentRowState.Failed
+        call.finished -> SubagentRowState.Done
+        else -> SubagentRowState.Stopped
+    }
+}
+
+/** The background agents a list still has to ask the registry about. */
+fun subagentTasksToPoll(calls: List<SubagentCall>, tasks: Map<String, SubagentTaskStatus>, gone: Set<String>): List<String> =
+    calls.mapNotNull { c ->
+        val id = c.taskId ?: return@mapNotNull null
+        if (c.snapshotStatus?.let { it in SubagentTaskStatus.RUNNING } != true) return@mapNotNull null
+        if (id in gone || tasks[id]?.isRunning == false) null else id
+    }.distinct()
+
 // MARK: - Model
 
 class SubagentModel(val threadId: String, val toolCallId: String) {
@@ -384,6 +421,24 @@ fun SubagentListSheet(threadId: String, onDismiss: () -> Unit) {
     val thread = LocalThread.current
     var path by remember { mutableStateOf<String?>(null) }
     val calls = (thread?.subagentCalls ?: emptyList()).reversed()
+    val app = LocalApp.current
+    val tasks = remember { androidx.compose.runtime.mutableStateMapOf<String, SubagentTaskStatus>() }
+    val gone = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+    val pollKey = subagentTasksToPoll(calls.map { SubagentCall(it) }, tasks, gone.keys).joinToString(",")
+    LaunchedEffect(pollKey) {
+        val api = app?.api ?: return@LaunchedEffect
+        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+            val ids = subagentTasksToPoll(calls.map { SubagentCall(it) }, tasks, gone.keys)
+            if (ids.isEmpty()) return@LaunchedEffect
+            for (id in ids) {
+                try {
+                    val t = api.agentTask(id)
+                    if (t == null) gone[id] = true else tasks[id] = t
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {}
+            }
+            delay(3000)
+        }
+    }
 
     if (me.yetone.alma.BuildConfig.DEBUG) LaunchedEffect(Unit) {
         // After the chat has loaded its messages.
@@ -440,7 +495,7 @@ fun SubagentListSheet(threadId: String, onDismiss: () -> Unit) {
                             IosSection {
                                 calls.forEachIndexed { i, c ->
                                     IosRow(onClick = { path = c.id }, separator = i < calls.size - 1, separatorInset = 54.dp, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.3.dp, bottom = 14.2.dp)) {
-                                        Box(Modifier.weight(1f)) { SubagentRow(SubagentCall(c), thread?.isGenerating ?: false) }
+                                        Box(Modifier.weight(1f)) { SubagentCall(c).let { sc -> SubagentRow(sc, subagentRowState(sc, thread?.isGenerating ?: false, sc.taskId?.let { tasks[it] }, sc.taskId?.let { gone[it] } == true)) } }
                                         me.yetone.alma.design.Disclosure()
                                     }
                                 }
@@ -454,17 +509,17 @@ fun SubagentListSheet(threadId: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SubagentRow(call: SubagentCall, generating: Boolean) {
+private fun SubagentRow(call: SubagentCall, state: SubagentRowState) {
     Row(Modifier.padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) {
             val style = IosFont.body
             val color = Theme.Text.secondary
-            when {
-                (!call.finished && generating) || call.snapshotStatus?.let { it in SubagentTaskStatus.RUNNING } == true -> Spinner(SpinnerSize.small)
-                call.interrupted -> Sym("pause.circle", style, color)
-                call.part.state == "output-error" -> Sym("xmark.circle", style, Theme.Text.destructive)
-                call.finished -> Sym("checkmark.circle", style, color)
-                else -> Sym("stop.circle", style, color)
+            when (state) {
+                SubagentRowState.Running -> Spinner(SpinnerSize.small)
+                SubagentRowState.Interrupted -> Sym("pause.circle", style, color)
+                SubagentRowState.Failed -> Sym("xmark.circle", style, Theme.Text.destructive)
+                SubagentRowState.Done -> Sym("checkmark.circle", style, color)
+                SubagentRowState.Stopped -> Sym("stop.circle", style, color)
             }
         }
         // Title to caption measured 20pt top-to-top on iOS.
