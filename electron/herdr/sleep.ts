@@ -16,6 +16,7 @@
  * the tab, so it comes first.
  */
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 
 import { resumableAgentOf, type ArchivePane } from './archive';
@@ -49,29 +50,61 @@ export interface SleepOverlay {
 
 export class HerdrSleep {
     private panes = new Map<string, SleepingPane>();
+    /** The file as last read or written: another process's write changes it. */
+    private stamp = '';
+    private checkedAt = 0;
 
-    constructor(private readonly file: string | null) {
-        for (const p of HerdrSleep.read(file)) this.panes.set(p.pane_id, p);
+    /**
+     * `file` is shared by every Alma server on this herdr (a sandboxed or
+     * second server sees the same chats): each reads it again when another
+     * changed it. `legacy` files (one per data folder, before) are taken in
+     * once.
+     */
+    constructor(
+        private readonly file: string | null,
+        legacy: string[] = []
+    ) {
+        this.reload();
+        let took = false;
+        for (const old of legacy) {
+            if (!old || old === file) continue;
+            for (const p of HerdrSleep.read(old)) {
+                if (this.panes.has(p.pane_id)) continue;
+                this.panes.set(p.pane_id, p);
+                took = true;
+            }
+            try {
+                if (fs.existsSync(old)) fs.renameSync(old, `${old}.migrated`);
+            } catch {
+                /* read again next start; adds nothing new */
+            }
+        }
+        if (took) this.save();
     }
 
     get(paneId: string): SleepingPane | undefined {
+        this.refresh();
         return this.panes.get(paneId);
     }
 
     has(paneId: string): boolean {
+        this.refresh();
         return this.panes.has(paneId);
     }
 
     list(): SleepingPane[] {
+        this.refresh();
         return [...this.panes.values()];
     }
 
     add(p: SleepingPane): void {
+        this.refresh(true);
         this.panes.set(p.pane_id, p);
         this.save();
     }
 
     markAsleep(paneId: string): void {
+        this.refresh(true);
         const p = this.panes.get(paneId);
         if (!p) return;
         p.asleep = true;
@@ -79,6 +112,7 @@ export class HerdrSleep {
     }
 
     remove(paneId: string): boolean {
+        this.refresh(true);
         if (!this.panes.delete(paneId)) return false;
         this.save();
         return true;
@@ -86,6 +120,7 @@ export class HerdrSleep {
 
     /** Forgets panes the snapshot no longer has (closed tabs). */
     prune(paneIds: Set<string>): boolean {
+        this.refresh(true);
         let changed = false;
         for (const id of this.panes.keys()) {
             if (!paneIds.has(id)) {
@@ -104,6 +139,7 @@ export class HerdrSleep {
      * should go.
      */
     overlay(paneId: string, pane: { agent?: string | null }): { overlay: SleepOverlay | null; woke: boolean } {
+        this.refresh();
         const p = this.panes.get(paneId);
         if (!p) return { overlay: null, woke: false };
         if (pane.agent) return { overlay: null, woke: p.asleep };
@@ -119,11 +155,46 @@ export class HerdrSleep {
         };
     }
 
+    /**
+     * Reads the file again when another process wrote it. Reads look at
+     * most once a second (overlay runs per pane per snapshot); a change
+     * looks every time, so it never writes over another's entries.
+     */
+    private refresh(force = false): void {
+        if (!this.file) return;
+        const now = Date.now();
+        if (!force && now - this.checkedAt < 1_000) return;
+        this.checkedAt = now;
+        if (HerdrSleep.stampOf(this.file) !== this.stamp) this.reload();
+    }
+
+    private reload(): void {
+        if (!this.file) return;
+        // This process's chats still going to sleep are only in memory.
+        const going = [...this.panes.values()].filter(p => !p.asleep);
+        this.stamp = HerdrSleep.stampOf(this.file);
+        this.panes = new Map(HerdrSleep.read(this.file).map(p => [p.pane_id, p]));
+        for (const p of going) if (!this.panes.has(p.pane_id)) this.panes.set(p.pane_id, p);
+    }
+
+    private static stampOf(file: string): string {
+        try {
+            const st = fs.statSync(file);
+            return `${st.mtimeMs}:${st.size}:${st.ino}`;
+        } catch {
+            return '';
+        }
+    }
+
     private save(): void {
         if (!this.file) return;
         try {
             fs.mkdirSync(path.dirname(this.file), { recursive: true });
-            fs.writeFileSync(this.file, JSON.stringify({ panes: [...this.panes.values()] }));
+            // Written whole and renamed: another process never reads half a file.
+            const tmp = `${this.file}.${process.pid}.tmp`;
+            fs.writeFileSync(tmp, JSON.stringify({ panes: [...this.panes.values()] }));
+            fs.renameSync(tmp, this.file);
+            this.stamp = HerdrSleep.stampOf(this.file);
         } catch {
             /* lasts this run */
         }
@@ -365,4 +436,66 @@ export function backgroundWork(procs: Proc[], foreground: number[], graceS = 30)
     };
     visit(agent.pid, false);
     return out;
+}
+
+/**
+ * Where what every Alma server on this computer's herdr shares lives: the
+ * sleeping chats and who sweeps. Not the data folder: a sandboxed or second
+ * server (ALMA_DATA_DIR) works on the same herdr panes, and a chat one put
+ * to sleep must read as asleep in the other, or it shows as a bare shell.
+ */
+export function herdrSharedDir(home = os.homedir()): string {
+    return path.join(home, '.local', 'state', 'alma', 'herdr');
+}
+
+export interface SweepHolder {
+    pid: number;
+    /** The server on the default data folder: the person's own Alma. */
+    primary: boolean;
+    at: number;
+}
+
+/** A holder that hasn't swept this long is taken over, whatever its pid says. */
+export const SWEEP_HOLD_MS = 10 * 60_000;
+
+/**
+ * Whether this server may sweep (sleep, archive) now: one server per herdr
+ * does. The person's own Alma takes over from any other; another (a
+ * sandbox, a second data folder) sweeps only while no live one holds it,
+ * since it knows nothing of the chats open in the person's Alma. Claims
+ * the file when it may.
+ */
+export function claimSweep(file: string, self: { pid: number; primary: boolean }, now: number, alive: (pid: number) => boolean): boolean {
+    let holder: SweepHolder | null = null;
+    try {
+        const v = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<SweepHolder>;
+        if (typeof v.pid === 'number' && v.pid > 0) holder = { pid: v.pid, primary: v.primary === true, at: typeof v.at === 'number' ? v.at : 0 };
+    } catch {
+        /* nobody holds it */
+    }
+    const mine =
+        !holder ||
+        holder.pid === self.pid ||
+        now - holder.at > SWEEP_HOLD_MS ||
+        !alive(holder.pid) ||
+        (self.primary && !holder.primary);
+    if (!mine) return false;
+    try {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        const tmp = `${file}.${self.pid}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify({ pid: self.pid, primary: self.primary, at: now }));
+        fs.renameSync(tmp, file);
+    } catch {
+        /* sweeps alone, unrecorded */
+    }
+    return true;
+}
+
+export function pidAlive(pid: number): boolean {
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch (err) {
+        return (err as NodeJS.ErrnoException)?.code === 'EPERM';
+    }
 }

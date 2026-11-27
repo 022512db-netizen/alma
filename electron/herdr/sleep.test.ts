@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
 
-import { backgroundWork, FOLLOWED_AWAKE_MS, followKeepsAwake, HerdrSleep, parsePs, pickSleepable, sideFolderMtime, sleepLimit, wakeTarget, type SleepingPane } from './sleep';
+import { backgroundWork, claimSweep, FOLLOWED_AWAKE_MS, followKeepsAwake, herdrSharedDir, HerdrSleep, SWEEP_HOLD_MS, parsePs, pickSleepable, sideFolderMtime, sleepLimit, wakeTarget, type SleepingPane } from './sleep';
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-sleep-')), 'sleeping.json');
 
@@ -235,5 +235,89 @@ describe('background work keeps a chat awake', () => {
         const t = new Date(Date.now() + 60_000);
         fs.utimesSync(sub, t, t);
         expect(Math.round(sideFolderMtime(file) / 1000)).toBe(Math.round(t.getTime() / 1000));
+    });
+});
+
+describe('sleeping chats shared by every server on the herdr', () => {
+    it("shows a chat another server put to sleep as asleep, and sees it wake", () => {
+        const file = tmp();
+        const sandbox = new HerdrSleep(file);
+        const mine = new HerdrSleep(file);
+        expect(mine.overlay('p1', { agent: null }).overlay).toBeNull();
+        sandbox.add(entry());
+        const real = Date.now;
+        const t0 = real();
+        try {
+            // Past the once-a-second read throttle.
+            Date.now = () => t0 + 2_000;
+            expect(mine.overlay('p1', { agent: null }).overlay?.sleeping).toBe(true);
+            mine.remove('p1');
+            Date.now = () => t0 + 4_000;
+            expect(sandbox.has('p1')).toBe(false);
+        } finally {
+            Date.now = real;
+        }
+    });
+
+    it("never writes over another server's chats", () => {
+        const file = tmp();
+        const a = new HerdrSleep(file);
+        const b = new HerdrSleep(file);
+        a.add(entry({ pane_id: 'p1' }));
+        b.add(entry({ pane_id: 'p2' }));
+        expect(new HerdrSleep(file).list().map(p => p.pane_id).sort()).toEqual(['p1', 'p2']);
+    });
+
+    it('keeps a chat this server is still putting to sleep when another writes', () => {
+        const file = tmp();
+        const a = new HerdrSleep(file);
+        const b = new HerdrSleep(file);
+        a.add(entry({ pane_id: 'p1', asleep: false }));
+        b.add(entry({ pane_id: 'p2' }));
+        a.markAsleep('p1');
+        expect(new HerdrSleep(file).list().map(p => p.pane_id).sort()).toEqual(['p1', 'p2']);
+    });
+
+    it("takes in the data folder's own file once", () => {
+        const file = tmp();
+        const old = tmp();
+        new HerdrSleep(old).add(entry({ pane_id: 'old' }));
+        const s = new HerdrSleep(file, [old]);
+        expect(s.list().map(p => p.pane_id)).toEqual(['old']);
+        expect(fs.existsSync(old)).toBe(false);
+        expect(new HerdrSleep(file).list().map(p => p.pane_id)).toEqual(['old']);
+    });
+
+    it('lives outside any data folder', () => {
+        expect(herdrSharedDir('/Users/me')).toBe('/Users/me/.local/state/alma/herdr');
+    });
+});
+
+describe('claimSweep', () => {
+    const file = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-sweep-')), 'sweep.json');
+    const live = () => true;
+
+    it('lets one server sweep: the first while it lives', () => {
+        const f = file();
+        expect(claimSweep(f, { pid: 10, primary: false }, 1_000, live)).toBe(true);
+        expect(claimSweep(f, { pid: 11, primary: false }, 2_000, live)).toBe(false);
+        expect(claimSweep(f, { pid: 10, primary: false }, 3_000, live)).toBe(true);
+    });
+
+    it("never lets a sandbox sweep while the person's own Alma runs, and the own Alma takes over from a sandbox", () => {
+        const f = file();
+        expect(claimSweep(f, { pid: 1, primary: true }, 1_000, live)).toBe(true);
+        expect(claimSweep(f, { pid: 2, primary: false }, 2_000, live)).toBe(false);
+        const g = file();
+        expect(claimSweep(g, { pid: 2, primary: false }, 1_000, live)).toBe(true);
+        expect(claimSweep(g, { pid: 1, primary: true }, 2_000, live)).toBe(true);
+        expect(claimSweep(g, { pid: 2, primary: false }, 3_000, live)).toBe(false);
+    });
+
+    it('takes over from a server that is gone or stopped sweeping', () => {
+        const f = file();
+        expect(claimSweep(f, { pid: 1, primary: true }, 1_000, live)).toBe(true);
+        expect(claimSweep(f, { pid: 2, primary: false }, 2_000, pid => pid !== 1)).toBe(true);
+        expect(claimSweep(f, { pid: 3, primary: false }, 2_000 + SWEEP_HOLD_MS + 1, live)).toBe(true);
     });
 });

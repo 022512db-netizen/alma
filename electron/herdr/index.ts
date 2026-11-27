@@ -39,7 +39,7 @@ import { HerdrPins } from './pins';
 import { HerdrArchive, pickArchivable, resumableAgentOf, type ArchivedChat, type ArchivePane, type ArchiveSettings } from './archive';
 import { HerdrPRs } from './prs';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
-import { backgroundWork, followKeepsAwake, HerdrSleep, parsePs, pickSleepable, sideFolderMtime, sleepLimit, wakeTarget } from './sleep';
+import { backgroundWork, claimSweep, followKeepsAwake, herdrSharedDir, HerdrSleep, parsePs, pickSleepable, pidAlive, sideFolderMtime, sleepLimit, wakeTarget } from './sleep';
 import { alertText, type AlertSnapshot } from './alert-text';
 import { latestTurn, PaneTurnTitles, TurnTitles, type TurnSummarizer } from './turn-title';
 import { permissionPrompt } from './prompt';
@@ -440,6 +440,8 @@ class HerdrService {
     private awaitingAnswer = new Set<string>();
     /** Chats whose agent was quit to free the computer; the tab stays (sleep.ts). */
     readonly sleep: HerdrSleep;
+    /** What the servers on this herdr share (sleeping chats, the sweep claim); null under a test's session. */
+    private readonly sharedDir: string | null;
     /** Panes going to sleep and waking up now. */
     private sleepOps = new Map<string, Promise<void>>();
     private waking = new Map<string, Promise<void>>();
@@ -520,7 +522,9 @@ class HerdrService {
         // Idle chats in a crowded workspace are archived (archive.ts); never
         // under a test's named herdr session.
         if (!session && process.env.ALMA_HERDR_AUTOARCHIVE !== '0') setInterval(() => void this.sweepArchive(), 2 * 60_000).unref();
-        this.sleep = new HerdrSleep(session ? null : path.join(options.dataDir, 'sleeping.json'));
+        // Shared by every server on this herdr (sleep.ts herdrSharedDir).
+        this.sharedDir = session ? null : (process.env.ALMA_HERDR_SHARED_DIR || herdrSharedDir());
+        this.sleep = new HerdrSleep(this.sharedDir ? path.join(this.sharedDir, 'sleeping.json') : null, this.sharedDir ? [path.join(options.dataDir, 'sleeping.json')] : []);
         this.spawnedFile = path.join(options.dataDir, SPAWNED_FILE);
         if (!session && process.env.ALMA_HERDR_SLEEP !== '0') setInterval(() => void this.sweepSleep(), 60_000).unref();
         this.watches = new HerdrTaskWatches(options.onTaskStopped ? path.join(options.dataDir, 'task-watches.json') : null, Date.now, () =>
@@ -1367,6 +1371,7 @@ class HerdrService {
      * and ones someone has open stay. Returns how many were archived.
      */
     async sweepArchive(): Promise<number> {
+        if (!this.maySweep()) return 0;
         const prefs = this.archive.settings();
         if (!prefs.enabled || this.sweeping || !this.hub.isOnline()) return 0;
         this.sweeping = true;
@@ -1459,6 +1464,16 @@ class HerdrService {
         return entry;
     }
 
+    /**
+     * Whether this server sweeps (sleep, archive) the herdr it shares with
+     * any other (claimSweep): a sandbox on another data folder never puts
+     * the person's chats to sleep or archives them while their Alma runs.
+     */
+    private maySweep(): boolean {
+        if (!this.sharedDir) return true;
+        return claimSweep(path.join(this.sharedDir, 'sweep.json'), { pid: process.pid, primary: !process.env.ALMA_DATA_DIR }, Date.now(), pidAlive);
+    }
+
     private directDeps(): RestartDeps {
         return {
             call: (m, p, t) => this.callDirect(m, p, t),
@@ -1477,7 +1492,7 @@ class HerdrService {
      */
     async sweepSleep(): Promise<number> {
         const prefs = this.archive.settings();
-        if ((!prefs.sleep_enabled && !prefs.reap_enabled) || this.sleepSweeping || !this.hub.isOnline()) return 0;
+        if ((!prefs.sleep_enabled && !prefs.reap_enabled) || this.sleepSweeping || !this.hub.isOnline() || !this.maySweep()) return 0;
         this.sleepSweeping = true;
         try {
             await this.recheckAwaitingAnswer();
