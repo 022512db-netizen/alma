@@ -157,8 +157,10 @@ func (h *NodeHost) StopGeneration(ctx context.Context, threadID string) {
 	h.quick(ctx, "stopGeneration", "threadId", threadID)
 }
 
-func (h *NodeHost) PostNotice(ctx context.Context, threadID, text string, meta *jsonx.Object, replyTo any) string {
-	return h.str(ctx, "postNotice", "threadId", threadID, "text", text, "meta", meta, "replyTo", replyTo)
+func (h *NodeHost) PostNotice(ctx context.Context, threadID, text, noticeID string, meta *jsonx.Object, replyTo any) (string, error) {
+	v, err := h.op(ctx, "postNotice", false, "threadId", threadID, "noticeId", noticeID, "text", text, "meta", meta, "replyTo", replyTo)
+	s, _ := v.(string)
+	return s, err
 }
 
 func (h *NodeHost) UpdateNoticeMeta(ctx context.Context, messageID string, meta *jsonx.Object) {

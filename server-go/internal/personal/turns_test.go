@@ -2,6 +2,7 @@ package personal
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -109,6 +110,62 @@ func TestNoticeWaitsForBusyThread(t *testing.T) {
 	a.mu.Unlock()
 	if queued != 0 || len(h.notices) != 1 {
 		t.Fatal(queued, h.notices)
+	}
+}
+
+// A notice whose post timed out is retried under the same key, so Node
+// can answer the message it already saved instead of posting a copy
+// (Discord: 顺子, one report posted 28 times); the retries back off while
+// the host does not answer, and a legacy queued notice gets a key once.
+func TestNoticeRetriesReuseKey(t *testing.T) {
+	a, h, dir := newTurnAgent(t, `{"settings":{"threadId":"main","reportResults":true},"queue":[{"text":"old","meta":{"type":"message"}}]}`)
+	h.postErr = errors.New("context deadline exceeded (Client.Timeout exceeded while awaiting headers)")
+	ctx := context.Background()
+	a.mu.Lock()
+	a.flushLocked(ctx)
+	a.notifyLocked(ctx, "hello", obj("type", "message"), nil, "", nil)
+	a.flushLocked(ctx)
+	fails, queued := a.turns.flushFails, len(a.st.queue)
+	if a.turns.flushTimer != nil {
+		a.turns.flushTimer.Stop()
+		a.turns.flushTimer = nil
+	}
+	a.mu.Unlock()
+	h.mu.Lock()
+	keys := append([]string(nil), h.noticeKeys...)
+	h.mu.Unlock()
+	if queued != 2 || fails != 3 || len(keys) != 3 {
+		t.Fatal(queued, fails, keys)
+	}
+	if keys[0] == "" || keys[1] != keys[0] || keys[2] != keys[0] {
+		t.Fatal("the head notice changed key between retries:", keys)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, "state.json"))
+	if !strings.Contains(string(raw), `"noticeId":"`+keys[0]+`"`) {
+		t.Fatal(string(raw))
+	}
+	if d := flushDelay(fails); d != 32*time.Second {
+		t.Fatal(d)
+	}
+	if flushDelay(0) != flushRetry || flushDelay(50) != flushRetryMax {
+		t.Fatal(flushDelay(0), flushDelay(50))
+	}
+
+	h.mu.Lock()
+	h.postErr = nil
+	h.noticeKeys = nil
+	h.mu.Unlock()
+	a.mu.Lock()
+	a.flushLocked(ctx)
+	fails, queued = a.turns.flushFails, len(a.st.queue)
+	a.mu.Unlock()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if queued != 0 || fails != 0 || len(h.notices) != 2 || len(h.noticeKeys) != 2 {
+		t.Fatal(queued, fails, h.notices, h.noticeKeys)
+	}
+	if h.noticeKeys[0] != keys[0] || h.noticeKeys[1] == "" || h.noticeKeys[1] == keys[0] {
+		t.Fatal(keys, h.noticeKeys)
 	}
 }
 

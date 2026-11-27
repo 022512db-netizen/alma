@@ -27,8 +27,11 @@ type Host interface {
 	// does (server.ts stopGeneration); it returns at once.
 	StopGeneration(ctx context.Context, threadID string)
 	// PostNotice appends an assistant notice; "" when the thread is
-	// mid-turn (try later).
-	PostNotice(ctx context.Context, threadID, text string, meta *jsonx.Object, replyTo any) string
+	// mid-turn (try later), with an error when the host did not answer.
+	// noticeID is the queued notice's key, the same on every retry: a
+	// notice already posted under it answers its message id again instead
+	// of posting a second copy (a timed-out call may still have landed).
+	PostNotice(ctx context.Context, threadID, text, noticeID string, meta *jsonx.Object, replyTo any) (string, error)
 	UpdateNoticeMeta(ctx context.Context, messageID string, meta *jsonx.Object)
 	CreateThread(ctx context.Context, title, model string, meta *jsonx.Object) (string, error)
 	MessageText(ctx context.Context, messageID string) string
@@ -102,8 +105,8 @@ func (nopHost) AttachTask(_ context.Context, task, _, _ string) string   { retur
 func (nopHost) PollNotifications(context.Context) *jsonx.Object          { return nil }
 func (nopHost) OpenAccess(context.Context) error                         { return nil }
 func (nopHost) StopGeneration(context.Context, string)                   {}
-func (nopHost) PostNotice(context.Context, string, string, *jsonx.Object, any) string {
-	return ""
+func (nopHost) PostNotice(context.Context, string, string, string, *jsonx.Object, any) (string, error) {
+	return "", nil
 }
 func (nopHost) StartTurn(context.Context, string, string, string, string, *jsonx.Object) error {
 	return nil

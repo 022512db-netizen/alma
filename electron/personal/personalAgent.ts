@@ -230,8 +230,12 @@ export interface PersonalHost {
     threadModel(threadId: string): string | null;
     defaultModel(): string | null;
     isGenerating(threadId: string): boolean;
-    /** Append an assistant notice; null when the thread is mid-turn (try later). */
-    postNotice(threadId: string, text: string, meta: PersonalNoticeMeta, replyTo?: ChatMessageReplyTo): string | null;
+    /**
+     * Append an assistant notice; null when the thread is mid-turn (try later).
+     * noticeId (Go's queued-notice key, the same on every retry): a notice
+     * already saved under it answers its id again instead of a second copy.
+     */
+    postNotice(threadId: string, text: string, meta: PersonalNoticeMeta, replyTo?: ChatMessageReplyTo, noticeId?: string): string | null;
     updateNoticeMeta(messageId: string, meta: PersonalNoticeMeta): void;
     createThread(title: string, model: string, metadata: Record<string, unknown>): string;
     /** Start a turn (or fold into the running one). */

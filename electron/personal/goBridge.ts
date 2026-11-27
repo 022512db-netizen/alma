@@ -19,9 +19,11 @@ import {
     type BackgroundRun,
     type CheckInCron,
     type PersonalHost,
+    type PersonalNoticeMeta,
     type RoutineJob,
     type ThreadEventData,
 } from './personalAgent';
+import type { ChatMessageReplyTo } from '../database-schema';
 
 /** What the server and tool hooks use of a personal agent: the TS PersonalAgent or the Go one. */
 export interface PersonalAgentApi {
@@ -96,6 +98,28 @@ export class GoPersonalAgent implements PersonalAgentApi {
         this.chain = this.chain
             .then(() => this.call(body))
             .catch(err => console.warn(`[Personal] ${String(body.op)} failed:`, err instanceof Error ? err.message : err));
+    }
+
+    /** Notice keys Go sent → the message each one posted, newest last. */
+    private readonly posted = new Map<string, string>();
+
+    /**
+     * Go's postNotice: once per key. A call that timed out on Go's side
+     * still runs here, and Go retries it under the same key, so a key seen
+     * before answers its message again (Discord: 顺子, 28 copies of one
+     * report). Synchronous from lookup to insert: overlapping retries
+     * cannot both post. The host also finds a keyed notice in the DB, which
+     * covers a restart in between.
+     */
+    postNoticeOnce(threadId: string, text: string, meta: PersonalNoticeMeta, replyTo?: ChatMessageReplyTo, noticeId?: string): string | null {
+        const seen = noticeId ? this.posted.get(noticeId) : undefined;
+        if (seen) return seen;
+        const id = this.host.postNotice(threadId, text, meta, replyTo, noticeId);
+        if (id && noticeId) {
+            this.posted.set(noticeId, id);
+            if (this.posted.size > 500) this.posted.delete(this.posted.keys().next().value!);
+        }
+        return id;
     }
 
     /** Settles once every op sent so far has been answered (tests, shutdown). */
@@ -326,7 +350,13 @@ export async function personalHostOp(agent: GoPersonalAgent, extras: PersonalHos
             await h.startTurn(str(b.threadId), str(b.model), str(b.text), str(b.source), b.metadata ?? undefined);
             return null;
         case 'postNotice':
-            return h.postNotice(str(b.threadId), str(b.text), b.meta ?? {}, b.replyTo ?? undefined);
+            return agent.postNoticeOnce(
+                str(b.threadId),
+                str(b.text),
+                b.meta ?? {},
+                b.replyTo ?? undefined,
+                typeof b.noticeId === 'string' ? b.noticeId : undefined
+            );
         case 'updateNoticeMeta':
             h.updateNoticeMeta(str(b.messageId), b.meta ?? {});
             return null;

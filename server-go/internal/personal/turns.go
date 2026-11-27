@@ -34,6 +34,7 @@ const (
 	staleAfter       = 6 * time.Hour
 	staleSweepEvery  = 30 * time.Minute
 	flushRetry       = 4 * time.Second
+	flushRetryMax    = time.Minute
 	followUpQuiet    = 5 * time.Minute
 )
 
@@ -82,6 +83,7 @@ type turnState struct {
 	ackTried         fifoSet
 	ackDone          fifoSet
 	flushTimer       *time.Timer
+	flushFails       int // PostNotice calls in a row the host did not answer
 	budgetDayNoticed string
 	sweeping         bool
 	attached         bool
@@ -427,6 +429,7 @@ func (a *Agent) notifyLocked(ctx context.Context, text string, meta, push *jsonx
 		return
 	}
 	n := jsonx.NewObject()
+	n.Set("noticeId", noticeKey())
 	n.Set("text", text)
 	n.Set("meta", meta)
 	if push != nil {
@@ -448,6 +451,7 @@ func (a *Agent) flushLocked(ctx context.Context) {
 	if a.host == nil || main == "" {
 		return
 	}
+	failed := false
 	for len(a.st.queue) > 0 {
 		n := a.st.queue[0]
 		var replyTo any
@@ -458,8 +462,19 @@ func (a *Agent) flushLocked(ctx context.Context) {
 		if meta == nil {
 			meta = jsonx.NewObject()
 		}
-		id := a.host.PostNotice(ctx, main, jsonx.ToString(n.Val("text")), meta, replyTo)
+		// The key goes with every retry of this notice: a call that timed
+		// out may still have been posted, and Node answers that message
+		// again rather than post a copy (Discord: 顺子, 28 identical
+		// reports). A notice queued before keys existed gets one now.
+		key := sv(n, "noticeId")
+		if key == "" {
+			key = noticeKey()
+			n.Set("noticeId", key)
+			a.save()
+		}
+		id, err := a.host.PostNotice(ctx, main, jsonx.ToString(n.Val("text")), key, meta, replyTo)
 		if id == "" {
+			failed = err != nil
 			break
 		}
 		a.st.queue = a.st.queue[1:]
@@ -481,16 +496,39 @@ func (a *Agent) flushLocked(ctx context.Context) {
 		}
 	}
 	a.save()
+	if failed {
+		a.turns.flushFails++
+	} else {
+		a.turns.flushFails = 0
+	}
 	if len(a.st.queue) > 0 {
 		a.scheduleFlushLocked()
 	}
+}
+
+// noticeKey is a queued notice's idempotency key.
+func noticeKey() string {
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// flushDelay is the wait before the next flush: flushRetry while the
+// thread is only mid-turn, doubling up to flushRetryMax while the host
+// does not answer at all (a stalled Node is not hammered every 4s).
+func flushDelay(fails int) time.Duration {
+	d := flushRetry
+	for i := 0; i < fails && d < flushRetryMax; i++ {
+		d *= 2
+	}
+	return min(d, flushRetryMax)
 }
 
 func (a *Agent) scheduleFlushLocked() {
 	if a.turns.flushTimer != nil {
 		return
 	}
-	a.turns.flushTimer = time.AfterFunc(flushRetry, func() {
+	a.turns.flushTimer = time.AfterFunc(flushDelay(a.turns.flushFails), func() {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		a.turns.flushTimer = nil

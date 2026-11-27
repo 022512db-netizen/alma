@@ -34,6 +34,8 @@ type fakeHost struct {
 	voices     []string
 	stopped    []string
 	created    []string
+	noticeKeys []string // every PostNotice call's noticeID, retries included
+	postErr    error    // PostNotice fails (no answer from the host)
 }
 
 func (h *fakeHost) StopGeneration(_ context.Context, threadID string) {
@@ -91,14 +93,18 @@ func (h *fakeHost) CreateThread(_ context.Context, title, model string, meta *js
 	h.created = append(h.created, id+"|"+jsonx.MarshalString(meta))
 	return id, nil
 }
-func (h *fakeHost) PostNotice(_ context.Context, th, text string, meta *jsonx.Object, _ any) string {
+func (h *fakeHost) PostNotice(_ context.Context, th, text, noticeID string, meta *jsonx.Object, _ any) (string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.noticeKeys = append(h.noticeKeys, noticeID)
+	if h.postErr != nil {
+		return "", h.postErr
+	}
 	if h.busy {
-		return ""
+		return "", nil
 	}
 	h.notices = append(h.notices, th+"|"+text+"|"+jsonx.MarshalString(meta))
-	return "n" + string(rune('0'+len(h.notices)))
+	return "n" + string(rune('0'+len(h.notices))), nil
 }
 func (h *fakeHost) UpdateNoticeMeta(_ context.Context, id string, meta *jsonx.Object) {
 	h.mu.Lock()

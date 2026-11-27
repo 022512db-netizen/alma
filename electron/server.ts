@@ -599,6 +599,7 @@ import { forgetIntervalPhase, observeIntervalPhase, setIntervalPhaseSource } fro
 import { writeConversationFile } from './conversationFile';
 import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent, type PersonalHost } from './personal/personalAgent';
 import { GoPersonalAgent, personalHostOp, type PersonalAgentApi } from './personal/goBridge';
+import { postPersonalNotice } from './personal/notice';
 import { ackReactions } from '../src/lib/messageReactions';
 import { registerPersonalRoutes } from './personal/routes';
 import { todayMessageOf } from './personal/today';
@@ -40300,23 +40301,26 @@ ${result.logs}
             threadModel: id => databaseService.getThreadById(id)?.model || null,
             defaultModel,
             isGenerating: id => this.threadBusy(id, 'channel'),
-            postNotice: (threadId, text, meta, replyTo) => {
-                const thread = databaseService.getThreadById(threadId);
-                if (!thread || this.threadBusy(threadId, 'channel notice')) return null;
-                const activePath = Array.isArray(thread.metadata?.activePath) ? thread.metadata.activePath : [];
-                const quote = normalizeReplyTo(replyTo);
-                const [saved] = databaseService.addMessage(
-                    threadId,
-                    { id: databaseService.generateId(), role: 'assistant', parts: [{ type: 'text', text }] },
+            postNotice: (threadId, text, meta, replyTo, noticeId) =>
+                postPersonalNotice(
                     {
-                        parentId: activePath.at(-1) ?? null,
-                        appendToActivePath: true,
-                        metadata: { personal: meta, ...(quote ? { replyTo: quote } : {}) },
-                    }
-                );
-                this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
-                return saved.id;
-            },
+                        threadActivePath: id => {
+                            const thread = databaseService.getThreadById(id);
+                            if (!thread) return null;
+                            return Array.isArray(thread.metadata?.activePath) ? thread.metadata.activePath : [];
+                        },
+                        getMessageById: id => databaseService.getMessageById(id),
+                        busy: id => this.threadBusy(id, 'channel notice'),
+                        generateId: () => databaseService.generateId(),
+                        addMessage: (id, message, options) => databaseService.addMessage(id, message, options)[0],
+                        broadcast: saved => this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved)),
+                    },
+                    threadId,
+                    text,
+                    meta,
+                    normalizeReplyTo(replyTo),
+                    noticeId
+                ),
             updateNoticeMeta: (messageId, meta) => {
                 const updated = databaseService.updateMessageMetadata(messageId, { personal: meta });
                 if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
