@@ -65,17 +65,19 @@ type hdsLand struct {
 // of them and the computer says when they moved (hdsAttention).
 func (a *App) hdsScrubFeed(snap herdr.Snapshot, project *herdr.Workspace, settled []herdr.Conversation, now int64) {
 	sc := &a.hds.scrub
-	if len(settled) < hdsScrubMin || !hdsKnowsTimes(snap) {
+	// One item a unit (hds_nest.go): the row it lands on is the lead's.
+	units := hdsUnits(settled)
+	if len(units) < hdsScrubMin || !hdsKnowsTimes(snap) {
 		return
 	}
-	items := make([]hdsScrubItem, len(settled))
+	items := make([]hdsScrubItem, len(units))
 	if sc.times == nil {
 		sc.times = map[string]int64{}
 	}
 	clear(sc.times)
-	for i, cv := range settled {
-		items[i] = hdsScrubItem{ID: cv.RowID(), Space: cv.Tab.WorkspaceID, Time: cv.Time}
-		sc.times[items[i].ID] = cv.Time
+	for i, u := range units {
+		items[i] = hdsScrubItem{ID: u.Lead.RowID(), Space: u.Lead.Tab.WorkspaceID, Time: u.time()}
+		sc.times[items[i].ID] = items[i].Time
 	}
 	var spaces []herdr.Workspace
 	if project == nil {

@@ -60,8 +60,11 @@ func hdsPrefFlag(key string, on bool) {
 	artPrefSet(key, v)
 }
 
-// hdsSections sorts what is not urgent into Working and Settled. The open
-// conversation keeps the section it was in when it was opened.
+// hdsSections sorts what is not urgent into Working and Settled, a unit
+// (hds_nest.go) at a time: a tab's further agents go where its lead does,
+// in Working when any agent in it works, out of both when any waits on you
+// (Needs you has it). The open conversation's unit keeps the section it
+// was in when it was opened.
 func (a *App) hdsSections(shown, urgent []herdr.Conversation, activeTab string) (working, settled []herdr.Conversation) {
 	s := &a.hds
 	if activeTab != s.pinTab {
@@ -71,28 +74,35 @@ func (a *App) hdsSections(shown, urgent []herdr.Conversation, activeTab string) 
 	for _, cv := range urgent {
 		isUrgent[cv.RowID()] = true
 	}
-	for _, cv := range shown {
-		id := cv.RowID()
-		if isUrgent[id] {
-			if id == s.pinTab {
+	for _, u := range hdsUnits(shown) {
+		rows := u.rows()
+		asks, works, open := false, false, false
+		for _, cv := range rows {
+			id := cv.RowID()
+			asks = asks || isUrgent[id]
+			works = works || (cv.Pane.Agent != "" && cv.Pane.AgentStatus == herdr.StatusWorking)
+			open = open || (id == s.pinTab && id != "")
+		}
+		if asks {
+			if open {
 				s.pinSec = "" // a card now; where it lands next is where it stays
 			}
 			continue
 		}
 		sec := hdsSecSettled
-		if cv.Pane.Agent != "" && cv.Pane.AgentStatus == herdr.StatusWorking {
+		if works {
 			sec = hdsSecWorking
 		}
-		if id == s.pinTab && id != "" {
+		if open {
 			if s.pinSec == "" {
 				s.pinSec = sec
 			}
 			sec = s.pinSec
 		}
 		if sec == hdsSecWorking {
-			working = append(working, cv)
+			working = append(working, rows...)
 		} else {
-			settled = append(settled, cv)
+			settled = append(settled, rows...)
 		}
 	}
 	return working, settled
@@ -102,7 +112,7 @@ func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project 
 	s := &a.hds
 	working, settled := a.hdsSections(shown, urgent, activeTab)
 	if len(working) > 0 {
-		a.hdsFoldSection(c, p, "wk", i18n.T("herdr.sidebar.workingSection", "Working"), len(working), false, &s.workingFolded, "alma.herdr.workingFolded", func() {
+		a.hdsFoldSection(c, p, "wk", i18n.T("herdr.sidebar.workingSection", "Working"), len(hdsUnits(working)), false, &s.workingFolded, "alma.herdr.workingFolded", func() {
 			a.hdsWorkingRows(c, p, sel, working, project == nil, activeTab, now)
 		})
 	}
@@ -113,7 +123,7 @@ func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project 
 	if !hdsKnowsTimes(snap) {
 		// An older computer doesn't say when chats moved: one Settled
 		// section, by workspace, as before.
-		a.hdsFoldSection(c, p, "st", i18n.T("herdr.sidebar.settled", "Settled"), len(settled), false, &s.settledFolded, "alma.herdr.settledFolded", func() {
+		a.hdsFoldSection(c, p, "st", i18n.T("herdr.sidebar.settled", "Settled"), len(hdsUnits(settled)), false, &s.settledFolded, "alma.herdr.settledFolded", func() {
 			a.hdsSpaces(c, p, sel, project, settled, activeTab, true, now)
 		})
 		return
@@ -125,7 +135,7 @@ func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project 
 			continue
 		}
 		key, folded, pref := a.hdsTimeFold(sec)
-		a.hdsFoldSection(c, p, key, hdsTimeSectionTitle(sec), len(rows), false, folded, pref, func() {
+		a.hdsFoldSection(c, p, key, hdsTimeSectionTitle(sec), len(hdsUnits(rows)), false, folded, pref, func() {
 			a.hdsTimeRows(c, p, sel, key, rows, project == nil, activeTab, now)
 		})
 	}
@@ -151,11 +161,11 @@ func (a *App) hdsTimeRows(c *ui.Context, p *theme.Palette, sel hdsSel, key strin
 	s := &a.hds
 	snap := sel.State.Snapshot
 	ui.Column(c.Key(key+"-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
-		for _, cv := range rows {
-			cv := cv
-			id := cv.RowID()
+		for _, u := range hdsUnits(rows) {
+			u := u
+			id := u.Lead.RowID()
 			space := ""
-			if w := snap.FindWorkspace(cv.Tab.WorkspaceID); w != nil {
+			if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
 				space = w.Label
 			}
 			el := ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7).Transition(hdsItem())
@@ -163,8 +173,7 @@ func (a *App) hdsTimeRows(c *ui.Context, p *theme.Palette, sel hdsSel, key strin
 				s.rowAt[id] = r.Y
 			}
 			el.Children(func() {
-				muted := sel.State.MutedTabs[cv.Tab.ID] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
-				a.hdsRow(c, p, sel, cv, space, showProject, id == activeTab, muted, now)
+				a.hdsUnitRows(c, p, sel, u, space, showProject, activeTab, now, false)
 			})
 		}
 	})
@@ -224,24 +233,14 @@ func (a *App) hdsFoldHead(c *ui.Context, p *theme.Palette, key, label string, co
 func (a *App) hdsWorkingRows(c *ui.Context, p *theme.Palette, sel hdsSel, rows []herdr.Conversation, showProject bool, activeTab string, now int64) {
 	snap := sel.State.Snapshot
 	ui.Column(c.Key("wk-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
-		for _, cv := range rows {
-			cv := cv
-			id := cv.RowID()
+		for _, u := range hdsUnits(rows) {
+			u := u
 			space := ""
-			if w := snap.FindWorkspace(cv.Tab.WorkspaceID); w != nil {
+			if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
 				space = w.Label
 			}
-			ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
-				muted := sel.State.MutedTabs[cv.Tab.ID] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
-				active := id == activeTab
-				row := a.hdsRow(c, p, sel, cv, space, showProject, active, muted, now)
-				op := float32(.55)
-				if active || row.Hovered() {
-					op = 1
-				}
-				if op = fadeValue(row, hdsDimKey{}, op, 150*time.Millisecond); op < 1 {
-					row.Opacity(op)
-				}
+			ui.Column(c.Key("row:" + u.Lead.RowID())).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
+				a.hdsUnitRows(c, p, sel, u, space, showProject, activeTab, now, true)
 			})
 		}
 	})

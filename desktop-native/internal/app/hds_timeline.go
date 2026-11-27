@@ -146,11 +146,13 @@ func hdsKnowsTimes(s herdr.Snapshot) bool {
 // hdsByTime sorts settled chats into the time sections, each newest first.
 func hdsByTime(settled []herdr.Conversation, now time.Time) [hdsTCount][]herdr.Conversation {
 	var out [hdsTCount][]herdr.Conversation
-	rows := append([]herdr.Conversation(nil), settled...)
-	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Time > rows[j].Time })
-	for _, cv := range rows {
-		sec := hdsTimeSection(cv.Time, now)
-		out[sec] = append(out[sec], cv)
+	// A unit at a time (hds_nest.go): a tab's further agents stay under
+	// its lead, the unit dated by its newest agent.
+	units := hdsUnits(settled)
+	sort.SliceStable(units, func(i, j int) bool { return units[i].time() > units[j].time() })
+	for _, u := range units {
+		sec := hdsTimeSection(u.time(), now)
+		out[sec] = append(out[sec], u.rows()...)
 	}
 	return out
 }

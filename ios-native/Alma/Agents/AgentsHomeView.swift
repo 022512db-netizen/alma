@@ -1060,7 +1060,10 @@ struct AgentsHomeView: View {
 
     /// A row for each agent in the tab after its lead (an agent that
     /// opened another in a split): herdr's own sidebar lists every agent,
-    /// and so does this one. Each opens its own pane.
+    /// and so does this one. Each opens its own pane. They sit indented
+    /// under their tab's row, which they go with into every section: flush
+    /// with it they read as chats of their own beside it, each listed twice
+    /// with the tab's own page (X: Miaouqb5l).
     private func agentRows(_ tab: HerdrTab, snapshot: HerdrSnapshot, dimmed: Bool = false) -> some View {
         let open = sidebarSelection?.wrappedValue
         return ForEach(AgentAttention.furtherAgents(tab, snapshot)) { pane in
@@ -1496,10 +1499,13 @@ private struct TabRow: View {
     }
 }
 
-/// Another agent in a tab, under the tab's row: its own title and state.
+/// Another agent in a tab, indented under the tab's row: its own title
+/// and state.
 private struct AgentPaneRow: View {
     let pane: HerdrPane
     let status: AgentStatus
+    /// How far a tab's further agent sits in from its tab's row.
+    static let indent: CGFloat = 20
 
     /// The pane's own topic, else its turn, else the agent's name.
     private var title: String {
@@ -1526,6 +1532,7 @@ private struct AgentPaneRow: View {
                 .id(status.rawValue)
                 .transition(.blurReplace)
         }
+        .padding(.leading, Self.indent)
         .animation(Motion.snappy, value: status)
     }
 }

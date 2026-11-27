@@ -98,4 +98,34 @@ final class AgentAttentionTests: XCTestCase {
         XCTAssertEqual(AgentAttention.furtherAgents(snap.tab("t1")!, snap).map(\.id), ["ag"])
         XCTAssertEqual(AgentAttention.furtherAgents(snap.tab("t2")!, snap).map(\.id), [])
     }
+
+    /// A main chat's sub-agents go with its tab, never into the list on
+    /// their own: one working puts the tab in Working, one asking puts it
+    /// once in Needs You and out of both (X: Miaouqb5l saw each twice).
+    func testSubAgentsGoWithTheirTab() {
+        func snap(_ kid: String) -> HerdrSnapshot {
+            HerdrSnapshot(.object([
+                "workspaces": .array([.object(["workspace_id": "w1", "label": "alma"])]),
+                "tabs": .array([.object(["tab_id": "t1", "workspace_id": "w1"]), .object(["tab_id": "t2", "workspace_id": "w1"])]),
+                "panes": .array([
+                    .object(["pane_id": "lead", "workspace_id": "w1", "tab_id": "t1", "agent": "claude", "agent_status": "idle"]),
+                    .object(["pane_id": "a", "workspace_id": "w1", "tab_id": "t1", "agent": "claude", "agent_status": .string(kid)]),
+                    .object(["pane_id": "b", "workspace_id": "w1", "tab_id": "t1", "agent": "claude", "agent_status": "idle"]),
+                    .object(["pane_id": "c", "workspace_id": "w1", "tab_id": "t1", "agent": "claude", "agent_status": "idle"]),
+                    .object(["pane_id": "x", "workspace_id": "w1", "tab_id": "t2", "agent": "codex", "agent_status": "idle"]),
+                ]),
+            ]))
+        }
+        let working = snap("working")
+        XCTAssertEqual(AgentAttention.furtherAgents(working.tab("t1")!, working).map(\.id), ["a", "b", "c"])
+        var split = AgentAttention.split(working, workspaces: working.workspaces, sort: .herdr, urgent: [], pin: nil)
+        XCTAssertEqual(split.working.map(\.id), ["t1"])
+        XCTAssertEqual(split.settled.map(\.id), ["t2"])
+
+        let asking = snap("blocked")
+        let urgent = asking.panes.filter { $0.agentStatus == .blocked }
+        XCTAssertEqual(AgentAttention.needsYou(asking, urgent: urgent).map(\.tab.id), ["t1"])
+        split = AgentAttention.split(asking, workspaces: asking.workspaces, sort: .herdr, urgent: urgent, pin: nil)
+        XCTAssertEqual(split.working.map(\.id) + split.settled.map(\.id), ["t2"])
+    }
 }

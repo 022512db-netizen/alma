@@ -1,7 +1,9 @@
 package app
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
@@ -113,8 +115,9 @@ func TestHdsUrgentOnlyBlocked(t *testing.T) {
 	}
 }
 
-// A tab's second agent is a row of its own: pinning the tab takes both,
-// and the sections sort each by its own state (Discord: hanslin1666).
+// A tab's second agent is its lead's child: pinning the tab takes both, and
+// it goes where its lead goes, under it (Discord: hanslin1666; X:
+// Miaouqb5l saw it beside its lead as well).
 func TestHdsSecondAgentInTab(t *testing.T) {
 	lead := hdsConv("t1", herdr.StatusWorking)
 	agy := herdr.Conversation{Tab: herdr.Tab{ID: "t1"}, Key: "t1/p2", Pane: herdr.Pane{ID: "p2", Agent: "antigravity", AgentStatus: herdr.StatusIdle}}
@@ -129,10 +132,99 @@ func TestHdsSecondAgentInTab(t *testing.T) {
 	}
 	a := &App{}
 	wk, st := a.hdsSections(rows, nil, "")
-	if len(wk) != 1 || wk[0].RowID() != "t1" || len(st) != 2 || st[0].RowID() != "t1/p2" {
-		t.Fatalf("working %+v settled %+v", wk, st)
+	if hdsRowIDs(wk) != "t1 t1/p2" || hdsRowIDs(st) != "t2" {
+		t.Fatalf("working %q settled %q", hdsRowIDs(wk), hdsRowIDs(st))
 	}
 	if u := hdsUrgent([]herdr.Conversation{lead, {Tab: herdr.Tab{ID: "t1"}, Key: "t1/p2", Pane: herdr.Pane{Agent: "antigravity", AgentStatus: herdr.StatusBlocked}}}); len(u) != 1 || u[0].RowID() != "t1/p2" {
 		t.Fatalf("urgent %+v", u)
+	}
+}
+
+func hdsRowIDs(cs []herdr.Conversation) string {
+	var ids []string
+	for _, c := range cs {
+		ids = append(ids, c.RowID())
+	}
+	return strings.Join(ids, " ")
+}
+
+func hdsUnitIDs(us []hdsUnit) string {
+	var out []string
+	for _, u := range us {
+		s := u.Lead.RowID()
+		if len(u.Kids) > 0 {
+			s += "[" + hdsRowIDs(u.Kids) + "]"
+		}
+		out = append(out, s)
+	}
+	return strings.Join(out, " ")
+}
+
+func hdsKid(tab, pane string, st herdr.AgentStatus, at int64) herdr.Conversation {
+	return herdr.Conversation{Tab: herdr.Tab{ID: tab}, Key: tab + "/" + pane, Time: at, Pane: herdr.Pane{ID: pane, Agent: "claude", AgentStatus: st}}
+}
+
+// A main chat with three sub-agents is one row with three under it, in
+// both layouts: never a sub-agent beside its main chat (X: Miaouqb5l).
+func TestHdsUnitsNestUnderLead(t *testing.T) {
+	lead := hdsConv("t1", herdr.StatusIdle)
+	rows := []herdr.Conversation{
+		hdsKid("t1", "a", herdr.StatusIdle, 0), // before its lead: still under it
+		lead,
+		hdsConv("t2", herdr.StatusIdle),
+		hdsKid("t1", "b", herdr.StatusIdle, 0),
+		hdsKid("t1", "c", herdr.StatusIdle, 0),
+		hdsKid("t3", "x", herdr.StatusIdle, 0), // its lead filtered out: a row of its own
+	}
+	if got := hdsUnitIDs(hdsUnits(rows)); got != "t1[t1/a t1/b t1/c] t2 t3/x" {
+		t.Fatalf("units %q", got)
+	}
+}
+
+// A unit sections by its most urgent agent: one sub-agent working puts the
+// whole tab in Working, one asking puts it in Needs you and out of both.
+func TestHdsSectionsByUnit(t *testing.T) {
+	a := &App{}
+	rows := []herdr.Conversation{
+		hdsConv("t1", herdr.StatusIdle), hdsKid("t1", "a", herdr.StatusWorking, 0), hdsKid("t1", "b", herdr.StatusIdle, 0),
+		hdsConv("t2", herdr.StatusIdle), hdsKid("t2", "a", herdr.StatusBlocked, 0),
+		hdsConv("t3", herdr.StatusIdle),
+	}
+	urgent := hdsUrgent(rows)
+	if hdsRowIDs(urgent) != "t2/a" {
+		t.Fatalf("urgent %q", hdsRowIDs(urgent))
+	}
+	if got := hdsRowIDs(hdsTabsOf(rows, urgent)); got != "t2 t2/a" {
+		t.Fatalf("needs you %q", got)
+	}
+	wk, st := a.hdsSections(rows, urgent, "")
+	if hdsRowIDs(wk) != "t1 t1/a t1/b" || hdsRowIDs(st) != "t3" {
+		t.Fatalf("working %q settled %q", hdsRowIDs(wk), hdsRowIDs(st))
+	}
+	// The open sub-agent's unit stays where it was opened.
+	a.hdsSections(rows, urgent, "t1/b")
+	rows[1].Pane.AgentStatus = herdr.StatusIdle
+	if wk, _ = a.hdsSections(rows, urgent, "t1/b"); hdsRowIDs(wk) != "t1 t1/a t1/b" {
+		t.Fatalf("open unit moved: working %q", hdsRowIDs(wk))
+	}
+}
+
+// Settled by time: a unit is dated by its newest agent and its sub-agents
+// stay under it, whatever their own times.
+func TestHdsByTimeKeepsUnits(t *testing.T) {
+	now := time.Date(2026, 11, 27, 12, 0, 0, 0, time.Local)
+	ms := func(d time.Duration) int64 { return now.Add(-d).UnixMilli() }
+	old := hdsConv("t1", herdr.StatusIdle)
+	old.Time = ms(72 * time.Hour)
+	mid := hdsConv("t2", herdr.StatusIdle)
+	mid.Time = ms(2 * time.Hour)
+	got := hdsByTime([]herdr.Conversation{old, hdsKid("t1", "a", herdr.StatusIdle, ms(time.Hour)), hdsKid("t1", "b", herdr.StatusIdle, ms(100*time.Hour)), mid}, now)
+	if s := hdsRowIDs(got[hdsTToday]); s != "t1 t1/a t1/b t2" {
+		t.Fatalf("today %q", s)
+	}
+	for sec := hdsTYesterday; sec < hdsTCount; sec++ {
+		if len(got[sec]) != 0 {
+			t.Fatalf("section %d %q", sec, hdsRowIDs(got[sec]))
+		}
 	}
 }

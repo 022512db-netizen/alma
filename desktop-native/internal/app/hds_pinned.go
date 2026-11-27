@@ -201,18 +201,17 @@ func (a *App) hdsPinnedSection(c *ui.Context, p *theme.Palette, sel hdsSel, rows
 		}
 	}
 	snap := sel.State.Snapshot
-	a.hdsFoldSection(c, p, "pn", i18n.T("herdr.sidebar.pinned", "Pinned"), len(rows), blocked, &s.pinnedFolded, "alma.herdr.pinnedFolded", func() {
+	units := hdsUnits(rows)
+	a.hdsFoldSection(c, p, "pn", i18n.T("herdr.sidebar.pinned", "Pinned"), len(units), blocked, &s.pinnedFolded, "alma.herdr.pinnedFolded", func() {
 		ui.Column(c.Key("pn-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
-			for _, cv := range rows {
-				cv := cv
-				id := cv.RowID()
+			for _, u := range units {
+				u := u
 				space := ""
-				if w := snap.FindWorkspace(cv.Tab.WorkspaceID); w != nil {
+				if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
 					space = w.Label
 				}
-				ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
-					muted := sel.State.MutedTabs[cv.Tab.ID] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
-					a.hdsRow(c, p, sel, cv, space, showProject, id == activeTab, muted, now)
+				ui.Column(c.Key("row:" + u.Lead.RowID())).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
+					a.hdsUnitRows(c, p, sel, u, space, showProject, activeTab, now, false)
 				})
 			}
 		})
