@@ -35,6 +35,9 @@ final class ThreadModel {
     /// its place between opens.
     let workspace: WorkspaceModel
     private(set) var messages: [ChatMessage] = []
+    /// Each reply's activity segments as the reader folded them, by
+    /// TurnFold.key: the user message's fold-all sets a whole turn's.
+    var segmentFold: [String: Bool] = [:]
     private(set) var isGenerating = false {
         didSet {
             guard isGenerating != oldValue else { return }

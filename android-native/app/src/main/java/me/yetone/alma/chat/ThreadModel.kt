@@ -65,6 +65,8 @@ class ThreadModel private constructor(
     var thread by mutableStateOf<ChatThread?>(null); private set
     val workspace = WorkspaceModel(threadId, app, pairingId)
     var messages by mutableStateOf<List<ChatMessage>>(emptyList()); private set
+    /** Each reply's activity segments as the reader folded them, by TurnFold.key: the user message's fold-all sets a whole turn's. */
+    val segmentFold = TurnFoldState()
     /** Active-path messages before the first one held: a long thread
      *  opens with its last [TAIL_PAGE], and reaching the top fetches
      *  [EARLIER_PAGE] more (`loadEarlier`). */

@@ -239,6 +239,7 @@ fun ChatView(
     // nothing, and the reply read through the composer (Discord: flyingcrp).
     val holdsWidget = remember(messages) { messages.any { m -> m.parts.any { it.widgetHTML != null } } }
     val personalChat = LocalPersonalChat.current
+    val folds = remember(messages, model.isGenerating) { TurnFold.turns(messages, model.isGenerating) }
     val stamps = remember(messages, personalChat) { if (personalChat) PersonalStamp.stamped(messages.filterNot { it.isNoOutputNotice || it.isHiddenRepeat }) else emptySet() }
     val imeVisible = WindowInsets.isImeVisible
 
@@ -661,7 +662,7 @@ fun ChatView(
                 ) {
                     items(head, key = { it.id }) { m ->
                         Box(Modifier.replyFlash(flash?.takeIf { it.messageId == m.id }?.token)) {
-                            MessageRow(m, false, model.isGenerating, stamped = m.id in stamps)
+                            MessageRow(m, false, model.isGenerating, stamped = m.id in stamps, turnFold = folds[m.id].orEmpty())
                         }
                     }
                     item(TAIL_KEY) {
@@ -691,7 +692,7 @@ fun ChatView(
                                         Box(Modifier.onGloballyPositioned { c ->
                                             memo.tailOffsets[m.id] = (c.positionInRoot().y - memo.tailTop).toInt()
                                         }.replyFlash(flash?.takeIf { it.messageId == m.id }?.token)) {
-                                            MessageRow(m, m.id == lastId, model.isGenerating, stamped = m.id in stamps)
+                                            MessageRow(m, m.id == lastId, model.isGenerating, stamped = m.id in stamps, turnFold = folds[m.id].orEmpty())
                                         }
                                     }
                                 }

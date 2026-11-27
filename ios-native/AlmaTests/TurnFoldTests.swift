@@ -44,4 +44,31 @@ final class TurnFoldTests: XCTestCase {
         let out = TurnFold.toggled([a, b], choices: ["x": true], defaultOpen: false)
         XCTAssertEqual(out["x"], true)
     }
+
+    private func msg(_ id: String, _ role: String, _ parts: [JSONValue]) -> ChatMessage {
+        ChatMessage(.object(["id": .string(id), "threadId": "t", "message": .object(["role": .string(role), "parts": .array(parts)])]))!
+    }
+
+    private let think: JSONValue = ["type": "reasoning", "text": "hm", "state": "done"]
+    private let say: JSONValue = ["type": "text", "text": "ok"]
+    private let bash: JSONValue = ["type": "tool-Bash", "toolCallId": "b", "state": "output-available", "input": ["command": "ls"], "output": "a"]
+
+    /// The user message's turn takes the segments of every reply up to the
+    /// next user message, keyed by reply.
+    func testATurnSpansItsReplies() {
+        let ms = [msg("u1", "user", [say]), msg("a1", "assistant", [think, say]), msg("a2", "assistant", [bash, say]),
+                  msg("u2", "user", [say]), msg("a3", "assistant", [think, say])]
+        let turns = TurnFold.turns(ms, generating: false)
+        XCTAssertEqual(turns["u1"]?.map(\.id), ["a1/a0", "a2/a0"])
+        XCTAssertEqual(turns["u2"]?.map(\.id), ["a3/a0"])
+        XCTAssertTrue(TurnFold.shows(turns["u1"] ?? []))
+        XCTAssertFalse(TurnFold.shows(turns["u2"] ?? []))
+    }
+
+    /// The turn still streaming has no button: its rails hold themselves.
+    func testTheLiveTurnHasNone() {
+        let ms = [msg("u1", "user", [say]), msg("a1", "assistant", [think, say, bash])]
+        XCTAssertNil(TurnFold.turns(ms, generating: true)["u1"])
+        XCTAssertNotNil(TurnFold.turns(ms, generating: false)["u1"])
+    }
 }

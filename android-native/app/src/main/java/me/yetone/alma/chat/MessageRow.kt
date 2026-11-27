@@ -184,9 +184,13 @@ import kotlin.math.roundToInt
 /** `.monospacedDigit()`. */
 private val androidx.compose.ui.text.TextStyle.tabular get() = copy(fontFeatureSettings = "tnum")
 
-/** [stamped]: the personal look's centered time above this message. */
+/**
+ * [stamped]: the personal look's centered time above this message.
+ * [turnFold]: a user message's turn, the activity segments of the replies
+ * to it, which its fold-all button folds or opens (TurnFold).
+ */
 @Composable
-fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamped: Boolean = false) {
+fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamped: Boolean = false, turnFold: List<TurnFold.Segment> = emptyList()) {
     if (message.isNoOutputNotice || message.isHiddenRepeat) {
         // A background run's "（无输出）" says nothing, and a reply the Mac
         // marked as restating the one before it says it twice: show nothing.
@@ -194,15 +198,15 @@ fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamp
     } else if (stamped) {
         Column(verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap)) {
             PersonalStampView(message.createdAt)
-            MessageBody(message, isLast, generating)
+            MessageBody(message, isLast, generating, turnFold)
         }
     } else {
-        MessageBody(message, isLast, generating)
+        MessageBody(message, isLast, generating, turnFold)
     }
 }
 
 @Composable
-private fun MessageBody(message: ChatMessage, isLast: Boolean, generating: Boolean) {
+private fun MessageBody(message: ChatMessage, isLast: Boolean, generating: Boolean, turnFold: List<TurnFold.Segment>) {
     if (message.metadata.isCompactionSummary) {
         // Model-facing context; the indicator row is the reader's view of it.
         return
@@ -213,7 +217,7 @@ private fun MessageBody(message: ChatMessage, isLast: Boolean, generating: Boole
         CompactionRow(message)
     } else {
         when (message.role) {
-            MessageRole.User -> UserRow(message, generating)
+            MessageRole.User -> UserRow(message, generating, turnFold)
             // A message the Mac posts whole (a side reply sent while she is
             // busy, a result) is never the one being written, even when it
             // lands last in a turn that is still going.
@@ -319,7 +323,7 @@ private fun CompactionSummarySheet(summary: String, detail: String, onDismiss: (
 // MARK: - User
 
 @Composable
-private fun UserRow(message: ChatMessage, generating: Boolean) {
+private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<TurnFold.Segment>) {
     val thread = LocalThread.current
     var selecting by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -420,6 +424,10 @@ private fun UserRow(message: ChatMessage, generating: Boolean) {
             ReactionChips(message)
             if ((message.metadata.versionCount ?: 1) > 1) {
                 VersionPager(message, locked = generating)
+            }
+            // The turn's fold-all button, under the message whose replies it folds.
+            thread?.segmentFold?.control(turnFold, defaultOpen = DevFlags.expandAll)?.let {
+                TurnFoldButton(it, Modifier.offset(x = 2.dp))
             }
         }
     }
@@ -813,6 +821,43 @@ private fun foldedActivity(groups: List<Group>): List<Group> {
     return out
 }
 
+/**
+ * Each user message's turn: the activity segments of every reply up to the
+ * next user message, keyed as the replies key their folds. None for the
+ * turn still streaming: its segments hold themselves open.
+ */
+fun TurnFold.turns(messages: List<ChatMessage>, generating: Boolean): Map<String, List<TurnFold.Segment>> {
+    val out = HashMap<String, List<TurnFold.Segment>>()
+    var user: String? = null
+    var segs = mutableListOf<TurnFold.Segment>()
+    fun flush() {
+        val u = user
+        if (u != null && segs.isNotEmpty()) out[u] = segs
+    }
+    messages.forEachIndexed { i, m ->
+        when (m.role) {
+            MessageRole.User -> {
+                flush()
+                user = m.id
+                segs = mutableListOf()
+            }
+            MessageRole.Assistant -> {
+                if (user == null) return@forEachIndexed
+                if (generating && i == messages.lastIndex && !m.isPostedWhole) {
+                    user = null // live
+                    return@forEachIndexed
+                }
+                for (g in foldedActivity(groupedParts(m))) {
+                    if (g is Group.Activity) segs.add(TurnFold.Segment(key(m.id, g.id), g.ps.any { it.state == "approval-requested" }))
+                }
+            }
+            MessageRole.System -> {}
+        }
+    }
+    flush()
+    return out
+}
+
 /** Adjacent reasoning parts fold into one row; adjacent tools into one stack. */
 private fun groupedParts(message: ChatMessage): List<Group> {
     val out = mutableListOf<Group>()
@@ -866,8 +911,10 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
     var menu by remember { mutableStateOf(false) }
     val anchor = rememberContextMenuAnchor()
     val scope = rememberCoroutineScope()
-    // Each activity segment's fold by the reader (TurnFold).
-    val segmentFold = remember { TurnFoldState() }
+    // Each activity segment's fold by the reader, kept by the thread so the
+    // user message's button folds a whole turn (TurnFold).
+    val ownFold = remember { TurnFoldState() }
+    val segmentFold = thread?.segmentFold ?: ownFold
     // Not the reply still being written: its id and text are not final.
     val quotable = thread != null && !streaming && !message.isOptimistic
     // Only the work so far (tool calls, thinking): no words, picture or
@@ -909,12 +956,6 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             } else if (LocalPersonalChat.current) {
                 PersonalBody(message, groups, answer, streaming)
             } else {
-                // The turn's fold-all button rides on its first segment's header.
-                val segments = groups.filterIsInstance<Group.Activity>().map { g ->
-                    TurnFold.Segment(g.id, g.ps.any { it.state == "approval-requested" })
-                }
-                // ActivitySegment's own default: open while the turn streams.
-                val turnFold = segmentFold.control(segments, defaultOpen = streaming || DevFlags.expandAll)
                 groups.forEach { group ->
                     androidx.compose.runtime.key(group.id) {
                         // A marker, not the row's key: the row keeps its
@@ -923,7 +964,6 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                             GroupView(
                                 message, group, streaming, isLast = group.id == groups.lastOrNull()?.id,
                                 fold = segmentFold,
-                                turnFold = if (group.id == segments.firstOrNull()?.id) turnFold else null,
                             )
                         }
                     }
@@ -1146,7 +1186,6 @@ private fun GroupView(
     streaming: Boolean,
     isLast: Boolean,
     fold: TurnFoldState? = null,
-    turnFold: TurnFold.Control? = null,
 ) {
     when (group) {
         is Group.Text -> {
@@ -1174,8 +1213,7 @@ private fun GroupView(
             live = streaming && isLast,
             holdOpen = streaming,
             messageDuration = message.metadata.reasoningDuration,
-            fold = fold?.let { it to group.id },
-            turnFold = turnFold,
+            fold = fold?.let { it to TurnFold.key(message.id, group.id) },
         )
         is Group.Widget -> WidgetView(group.p, group.html)
         is Group.Completion -> MarkdownText(group.p.completionResult ?: "", streaming && group.p.state == "input-streaming")

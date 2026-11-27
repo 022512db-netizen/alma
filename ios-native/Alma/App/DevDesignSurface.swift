@@ -62,8 +62,9 @@ struct DevDesignSurface: View {
         ]
     }
 
-    /// Thinking and a Read, the finding, a Bash, an Edit and more
-    /// thinking, then the answer: two activity segments.
+    /// Thinking and a Read, the finding; then, in a second reply, a Bash,
+    /// an Edit and more thinking, then the answer: two activity segments
+    /// across the turn's two replies.
     private static var foldTurn: [JSONValue] {
         [
             ["id": "u3", "threadId": "design", "createdAt": iso(30), "message": ["role": "user", "parts": [
@@ -74,6 +75,9 @@ struct DevDesignSurface: View {
                 ["type": "tool-Read", "toolCallId": "fr", "state": "output-available",
                  "input": ["file_path": "internal/cache/cache_test.go"], "output": "package cache"],
                 ["type": "text", "text": "The test races the janitor. Running it under -race:"],
+            ]]],
+            // The turn goes on in a second reply: the fold covers both.
+            ["id": "a3b", "threadId": "design", "createdAt": iso(15), "message": ["role": "assistant", "parts": [
                 ["type": "tool-Bash", "toolCallId": "fb", "state": "output-available",
                  "input": ["command": "go test -race -run TestCache ./internal/cache"], "output": "ok  internal/cache 0.41s"],
                 ["type": "tool-Edit", "toolCallId": "fe", "state": "output-available",

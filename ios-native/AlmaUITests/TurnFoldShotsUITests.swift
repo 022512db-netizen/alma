@@ -1,7 +1,8 @@
 import XCTest
 
-/// A turn's fold-all button (ALMA_DEV_SCREEN=design, ALMA_DEV_DESIGN_FOLD=1):
-/// the turn's two activity segments open at once, then fold at once. PNGs go
+/// A turn's fold-all button under its user message (ALMA_DEV_SCREEN=design,
+/// ALMA_DEV_DESIGN_FOLD=1): the turn's two activity segments, in two
+/// replies, open at once, then fold at once. PNGs go
 /// to DESIGN_SHOTS_DIR (pass it as TEST_RUNNER_DESIGN_SHOTS_DIR); the folds
 /// are checked either way.
 final class TurnFoldShotsUITests: XCTestCase {
@@ -54,8 +55,11 @@ final class TurnFoldShotsUITests: XCTestCase {
         // button folds. Earlier turns have headers too: take the one on the
         // button's line.
         let fold = try XCTUnwrap(last(app, "Expand all"), "with the turn folded the button opens")
+        // The button is under the user message, above the turn's first header.
+        let user = text(app, "Fix the flaky cache test")
+        XCTAssertTrue(fold.frame.minY >= user.frame.maxY - 4, "the button sits under the user message")
         let headers = app.buttons.matching(NSPredicate(format: "label == %@", "Expand activity")).allElementsBoundByIndex
-        let header = try XCTUnwrap(headers.first { abs($0.frame.midY - fold.frame.midY) < 4 }, "the first segment's header")
+        let header = try XCTUnwrap(headers.filter { $0.frame.minY > fold.frame.midY }.min { $0.frame.minY < $1.frame.minY }, "the first segment's header")
         header.tap()
         sleep(1)
         XCTAssertTrue(text(app, "read the test first").exists, "the header opened its own segment")

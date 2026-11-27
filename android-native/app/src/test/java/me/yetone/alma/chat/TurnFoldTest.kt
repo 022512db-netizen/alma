@@ -1,7 +1,9 @@
 package me.yetone.alma.chat
 
+import me.yetone.alma.support.JsonValue
 import org.junit.Assert.*
 import org.junit.Test
+import java.time.Instant
 
 /** One tap folds or opens every activity segment of a turn (Discord: lxcontract), as iOS's TurnFoldTests. */
 class TurnFoldTest {
@@ -52,5 +54,37 @@ class TurnFoldTest {
         assertFalse(state.instant)
         assertEquals(false, state.choices["a0"])
         assertEquals(true, state.choices["a4"])
+    }
+
+    private val say = """{"type":"text","text":"ok"}"""
+    private val think = """{"type":"reasoning","text":"hm","state":"done"}"""
+    private val bash = """{"type":"tool-Bash","toolCallId":"c1","state":"output-available","input":{"command":"ls"}}"""
+    private fun msg(id: String, role: MessageRole, vararg parts: String) = ChatMessage(
+        id = id,
+        threadId = "t1",
+        role = role,
+        parts = parts.mapIndexed { i, p -> Part.from(JsonValue.parse(p)!!, i) },
+        metadata = MessageMetadata(JsonValue.parse("{}")!!),
+        createdAt = Instant.EPOCH,
+    )
+
+    /** The user message's button folds every reply up to the next user message. */
+    @Test fun aTurnSpansItsReplies() {
+        val ms = listOf(
+            msg("u1", MessageRole.User, say), msg("a1", MessageRole.Assistant, think, say), msg("a2", MessageRole.Assistant, bash, say),
+            msg("u2", MessageRole.User, say), msg("a3", MessageRole.Assistant, think, say),
+        )
+        val turns = TurnFold.turns(ms, generating = false)
+        assertEquals(listOf("a1/a0", "a2/a0"), turns["u1"]?.map { it.id })
+        assertEquals(listOf("a3/a0"), turns["u2"]?.map { it.id })
+        assertTrue(TurnFold.shows(turns["u1"].orEmpty()))
+        assertFalse(TurnFold.shows(turns["u2"].orEmpty()))
+    }
+
+    /** The turn still streaming has no button: its rails hold themselves. */
+    @Test fun theLiveTurnHasNone() {
+        val ms = listOf(msg("u1", MessageRole.User, say), msg("a1", MessageRole.Assistant, think, say, bash))
+        assertNull(TurnFold.turns(ms, generating = true)["u1"])
+        assertNotNull(TurnFold.turns(ms, generating = false)["u1"])
     }
 }

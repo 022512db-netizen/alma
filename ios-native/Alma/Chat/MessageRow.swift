@@ -10,6 +10,9 @@ struct MessageRow: View, Equatable {
     let generating: Bool
     /// The personal look's centered time above this message.
     var stamped = false
+    /// A user message's turn: the activity segments of the replies to it,
+    /// which its fold-all button folds or opens (TurnFold).
+    var turnFold: [TurnFold.Segment] = []
 
     var body: some View {
         if message.isNoOutputNotice || message.isHiddenRepeat {
@@ -38,7 +41,7 @@ struct MessageRow: View, Equatable {
             CompactionRow(message: message)
         } else {
             switch message.role {
-            case .user: UserRow(message: message, generating: generating)
+            case .user: UserRow(message: message, generating: generating, turnFold: turnFold)
             // A message the Mac posts whole (a side reply sent while she is
             // busy, a result) is never the one being written, even when it
             // lands last in a turn that is still going.
@@ -216,6 +219,7 @@ private struct CompactionSummarySheet: View {
 private struct UserRow: View {
     let message: ChatMessage
     let generating: Bool
+    let turnFold: [TurnFold.Segment]
     @Environment(ThreadModel.self) private var thread: ThreadModel?
     @State private var selecting = false
     @State private var deleting = false
@@ -279,6 +283,18 @@ private struct UserRow: View {
                 ReactionChips(message: message, alignment: .trailing)
                 if (message.metadata.versionCount ?? 1) > 1 {
                     VersionPager(message: message, locked: generating)
+                }
+                if let thread, TurnFold.shows(turnFold) {
+                    TurnFoldButton(control: TurnFold.Control(anyOpen: TurnFold.anyOpen(turnFold, choices: thread.segmentFold, defaultOpen: DevFlags.expandAll)) {
+                        // All at once and without a transition: a dozen rails sliding together reads as a jolt.
+                        var t = Transaction()
+                        t.disablesAnimations = true
+                        withTransaction(t) {
+                            thread.segmentFold = TurnFold.toggled(turnFold, choices: thread.segmentFold, defaultOpen: DevFlags.expandAll)
+                        }
+                    })
+                    .padding(.vertical, -6)
+                    .padding(.trailing, 2)
                 }
             }
             .opacity(message.isOptimistic ? 0.7 : 1)
@@ -704,7 +720,9 @@ private struct AssistantRow: View {
     @Environment(ThreadModel.self) private var thread: ThreadModel?
     @State private var selecting = false
     @State private var deleting = false
-    /// Each activity segment's fold by the reader, by group id (TurnFold).
+    /// Each activity segment's fold by the reader, by group id, where no
+    /// thread holds it (TurnFold: the thread keeps it, so the user
+    /// message's button folds them all).
     @State private var segmentFold: [String: Bool] = [:]
 
     /// Not the reply still being written: its id and text are not final.
@@ -924,11 +942,10 @@ private struct AssistantRow: View {
             }
             let groups = Self.foldedActivity(groups)
             let answer = answerStart(groups)
-            let fold = turnFold(groups)
             ForEach(groups, id: \.id) { group in
                 // A marker, not an `.id` on the row: the row keeps its
                 // identity when a later tool call moves the answer on.
-                groupView(group, isLast: group.id == groups.last?.id, fold: group.id == fold?.host ? fold?.control : nil)
+                groupView(group, isLast: group.id == groups.last?.id)
                     .background(alignment: .top) {
                         if group.id == answer { Color.clear.frame(height: 1).id(ChatView.answerAnchor(message.id)) }
                     }
@@ -945,29 +962,12 @@ private struct AssistantRow: View {
             }
     }
 
-    /// The turn's fold-all / open-all button and the segment whose header
-    /// carries it (the first), when it has two or more segments.
-    private func turnFold(_ groups: [Group]) -> (host: String, control: TurnFold.Control)? {
-        let segments: [TurnFold.Segment] = groups.compactMap {
-            guard case .activity(let ps) = $0 else { return nil }
-            return TurnFold.Segment(id: $0.id, waitsOnApproval: ps.contains { $0.state == "approval-requested" })
-        }
-        guard TurnFold.shows(segments), let host = segments.first?.id else { return nil }
-        // ActivitySegment's own default: open while the turn streams.
-        let defaultOpen = streaming || DevFlags.expandAll
-        let anyOpen = TurnFold.anyOpen(segments, choices: segmentFold, defaultOpen: defaultOpen)
-        return (host, TurnFold.Control(anyOpen: anyOpen) {
-            // All at once and without a transition: a dozen rails sliding together reads as a jolt.
-            var t = Transaction()
-            t.disablesAnimations = true
-            withTransaction(t) {
-                segmentFold = TurnFold.toggled(segments, choices: segmentFold, defaultOpen: defaultOpen)
-            }
-        })
-    }
-
     private func foldBinding(_ id: String) -> Binding<Bool?> {
-        Binding(get: { segmentFold[id] }, set: { segmentFold[id] = $0 })
+        if let thread {
+            let key = TurnFold.key(message.id, id)
+            return Binding(get: { thread.segmentFold[key] }, set: { thread.segmentFold[key] = $0 })
+        }
+        return Binding(get: { segmentFold[id] }, set: { segmentFold[id] = $0 })
     }
 
     @ViewBuilder
@@ -997,8 +997,7 @@ private struct AssistantRow: View {
                             live: streaming && isLast,
                             holdOpen: streaming,
                             messageDuration: message.metadata.reasoningDuration,
-                            userOpen: foldBinding(group.id),
-                            turnFold: fold)
+                            userOpen: foldBinding(group.id))
         case .widget(let p, let html):
             WidgetView(part: p, html: html)
         case .completion(let p):
@@ -1059,9 +1058,11 @@ private struct AssistantRow: View {
     }
 
     /// Adjacent reasoning parts fold into one row; adjacent tools into one stack.
-    private func groupedParts() -> [Group] {
+    private func groupedParts() -> [Group] { Self.groupedParts(message.parts) }
+
+    static func groupedParts(_ parts: [Part]) -> [Group] {
         var out: [Group] = []
-        for p in message.parts {
+        for p in parts {
             switch p.kind {
             case .text where !p.text.isEmpty:
                 out.append(.text(p))
@@ -2029,5 +2030,40 @@ private struct SessionChipList: View {
             .padding(.top, -10)
             .padding(.bottom, -6)
         }
+    }
+}
+
+extension TurnFold {
+    /// Each user message's turn: the activity segments of every reply up to
+    /// the next user message, keyed as the replies key their folds. None
+    /// for the turn still streaming: its segments hold themselves open.
+    static func turns(_ messages: [ChatMessage], generating: Bool) -> [String: [Segment]] {
+        var out: [String: [Segment]] = [:]
+        var user: String?
+        var segs: [Segment] = []
+        func flush() {
+            if let user, !segs.isEmpty { out[user] = segs }
+        }
+        for (i, m) in messages.enumerated() {
+            switch m.role {
+            case .user:
+                flush()
+                (user, segs) = (m.id, [])
+            case .assistant:
+                guard user != nil else { continue }
+                if generating && i == messages.count - 1 && !m.isPostedWhole {
+                    user = nil // live
+                    continue
+                }
+                for g in AssistantRow.foldedActivity(AssistantRow.groupedParts(m.parts)) {
+                    guard case .activity(let ps) = g else { continue }
+                    segs.append(Segment(id: key(m.id, g.id), waitsOnApproval: ps.contains { $0.state == "approval-requested" }))
+                }
+            case .system:
+                continue
+            }
+        }
+        flush()
+        return out
     }
 }

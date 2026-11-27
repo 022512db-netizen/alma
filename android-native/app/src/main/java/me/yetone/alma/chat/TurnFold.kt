@@ -22,12 +22,12 @@ import me.yetone.alma.support.L10n
 
 /**
  * One tap folds or opens every activity segment of a turn — its tool calls
- * and its thinking (Discord: lxcontract), as on iOS (TurnFold.swift). The
- * turn keeps each segment's fold (the reader's choice, null until one is
- * made), so one button can set them all; each segment's own header still
- * toggles just itself. The button sits at the end of the turn's first
- * segment header, so the segments it folds are all below it and it stays
- * where it was tapped.
+ * and its thinking, in every reply to a user message up to the next one
+ * (Discord: lxcontract), as on iOS (TurnFold.swift). The thread keeps each
+ * segment's fold (the reader's choice, null until one is made), so the user
+ * message's button can set them all; each segment's own header still
+ * toggles just itself. The button sits under the user message, so the
+ * segments it folds are all below it and it stays where it was tapped.
  */
 object TurnFold {
     /** [waitsOnApproval]: a call waits on the reader's OK, so the segment stays open. */
@@ -35,6 +35,9 @@ object TurnFold {
 
     /** [anyOpen]: something of the turn shows open, so the tap folds it all. */
     class Control(val anyOpen: Boolean, val toggle: () -> Unit)
+
+    /** A segment's fold key: the reply's id and its group's. */
+    fun key(message: String, group: String): String = "$message/$group"
 
     /** Two or more segments: one segment's own header already folds it all. */
     fun shows(segments: List<Segment>): Boolean = segments.size >= 2
@@ -68,7 +71,7 @@ class TurnFoldState {
         choices[id] = open
     }
 
-    /** The turn's button, on its first segment's header; null under two segments. */
+    /** The turn's button, under its user message; null under two segments. */
     fun control(segments: List<TurnFold.Segment>, defaultOpen: Boolean): TurnFold.Control? {
         if (!TurnFold.shows(segments)) return null
         return TurnFold.Control(TurnFold.anyOpen(segments, choices, defaultOpen)) {

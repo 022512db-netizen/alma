@@ -1,9 +1,10 @@
 // One tap folds or opens every activity segment of a turn — its tool calls
-// and its thinking (Discord: lxcontract). The turn keeps each segment's
-// fold (the reader's choice, nil until one is made), so one button can set
-// them all; each segment's own header still toggles just itself. The
-// button sits at the end of the turn's first segment header, so the
-// segments it folds are all below it and it stays where it was tapped.
+// and its thinking, in every reply to a user message up to the next one
+// (Discord: lxcontract). The thread keeps each segment's fold (the reader's
+// choice, nil until one is made), so the user message's button can set them
+// all; each segment's own header still toggles just itself. The button sits
+// under the user message, so the segments it folds are all below it and it
+// stays where it was tapped.
 
 import SwiftUI
 
@@ -19,6 +20,9 @@ enum TurnFold {
         let anyOpen: Bool
         let toggle: () -> Void
     }
+
+    /// A segment's fold key: the reply's id and its group's.
+    static func key(_ message: String, _ group: String) -> String { message + "/" + group }
 
     /// Two or more segments: one segment's own header already folds it all.
     static func shows(_ segments: [Segment]) -> Bool { segments.count >= 2 }

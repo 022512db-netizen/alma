@@ -581,6 +581,7 @@ struct ChatView: View {
         // over the whole conversation).
         let stamps = self.stamps
         let lastId = model.messages.last?.id
+        let folds = TurnFold.turns(model.messages, generating: model.isGenerating)
         ZStack(alignment: .bottom) {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -650,7 +651,7 @@ struct ChatView: View {
                                     .padding(.vertical, 6)
                                 }
                                 ForEach(model.messages[historyStart..<split]) { m in
-                                    MessageRow(message: m, isLast: false, generating: model.isGenerating, stamped: stamps.contains(m.id))
+                                    MessageRow(message: m, isLast: false, generating: model.isGenerating, stamped: stamps.contains(m.id), turnFold: folds[m.id] ?? [])
                                         .equatable()
                                         .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
                                         .background { ReplyFlash(on: flashedRow == m.id) }
@@ -673,7 +674,7 @@ struct ChatView: View {
                                     }
                                     VStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
                                         ForEach(model.messages.suffix(from: min(split, model.messages.count))) { m in
-                                            MessageRow(message: m, isLast: m.id == lastId, generating: model.isGenerating, stamped: stamps.contains(m.id))
+                                            MessageRow(message: m, isLast: m.id == lastId, generating: model.isGenerating, stamped: stamps.contains(m.id), turnFold: folds[m.id] ?? [])
                                                 .equatable()
                                                 .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
                                                 .background { ReplyFlash(on: flashedRow == m.id) }
