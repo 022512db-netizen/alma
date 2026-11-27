@@ -1,0 +1,169 @@
+package app
+
+// A swarm's workers are tabs of their own (electron/swarm), shown in the
+// swarm strip over their coordinator's chat. In the agents list each
+// worker's tab sits under the coordinator's row, as its further agents do
+// (hds_nest.go), not again as a row beside it (X: Miaouqb5l). Who works
+// for whom is read from GET /api/herdr/swarms: every 30 seconds, and soon
+// after a tab opens or closes (a swarm adding workers opens their tabs).
+
+import (
+	"context"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+)
+
+// hdsSwarmTeam is one swarm as the list needs it: its coordinator's pane
+// and its live members' panes.
+type hdsSwarmTeam struct {
+	Lead  string
+	Panes []string
+}
+
+// hdsSwarmHost is what is known of one computer's swarms.
+type hdsSwarmHost struct {
+	teams []hdsSwarmTeam
+	at    time.Time // last asked
+	tabs  string    // the tabs when last asked
+	busy  bool
+	off   bool // the host's Alma has no swarms
+}
+
+const (
+	hdsSwarmEvery = 30 * time.Second
+	// hdsSwarmSoon: after the tabs change, once the swarm saved its members.
+	hdsSwarmSoon = 2 * time.Second
+)
+
+// hdsSwarmTabs is the host's tabs, as one string to compare.
+func hdsSwarmTabs(snap herdr.Snapshot) string {
+	ids := make([]string, 0, len(snap.Tabs))
+	for _, t := range snap.Tabs {
+		ids = append(ids, t.ID)
+	}
+	sort.Strings(ids)
+	return strings.Join(ids, "\x00")
+}
+
+// hdsPollSwarms asks the selected computer every 30 seconds, and two
+// seconds after its tabs change. Called each frame.
+func (a *App) hdsPollSwarms(sel hdsSel) {
+	if sel.Host == nil || sel.Store == nil || !sel.State.Connected || !sel.State.HerdrOnline {
+		return
+	}
+	s := &a.hds
+	if s.swarms == nil {
+		s.swarms = map[string]*hdsSwarmHost{}
+	}
+	h := s.swarms[sel.Host.ID]
+	if h == nil {
+		h = &hdsSwarmHost{}
+		s.swarms[sel.Host.ID] = h
+	}
+	tabs := hdsSwarmTabs(sel.State.Snapshot)
+	if h.busy || h.off {
+		return
+	}
+	wait := hdsSwarmEvery
+	if tabs != h.tabs {
+		wait = 0
+		if !h.at.IsZero() {
+			wait = hdsSwarmSoon
+		}
+	}
+	if time.Since(h.at) < wait {
+		return
+	}
+	h.busy, h.tabs = true, tabs
+	be, parent := sel.Store.Backend, a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		if wait == hdsSwarmSoon {
+			time.Sleep(hdsSwarmSoon)
+		}
+		ctx, cancel := context.WithTimeout(parent, 20*time.Second)
+		defer cancel()
+		r, err := be.Get(ctx, "/api/herdr/swarms")
+		a.update(func() {
+			h.busy, h.at = false, time.Now()
+			switch {
+			case err != nil:
+			case r.Status == 404 || (r.OK && r.JSON == nil):
+				h.off = true // an older Alma
+			case r.OK:
+				h.teams = hdsParseSwarms(r.JSON)
+			}
+		})
+		time.AfterFunc(hdsSwarmEvery+time.Second, func() { a.update(func() {}) })
+	}()
+}
+
+// hdsParseSwarms reads GET /api/herdr/swarms: {swarms: [{coordinatorPane, panes}]}.
+func hdsParseSwarms(v any) []hdsSwarmTeam {
+	m, _ := v.(map[string]any)
+	list, _ := m["swarms"].([]any)
+	var out []hdsSwarmTeam
+	for _, x := range list {
+		sm, _ := x.(map[string]any)
+		lead, _ := sm["coordinatorPane"].(string)
+		if lead == "" {
+			continue
+		}
+		t := hdsSwarmTeam{Lead: lead}
+		ps, _ := sm["panes"].([]any)
+		for _, p := range ps {
+			if id, _ := p.(string); id != "" && id != lead {
+				t.Panes = append(t.Panes, id)
+			}
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// hdsSwarmUnder maps each worker's tab to its coordinator's tab, both in
+// snap. A tab the coordinator is in itself stays its own.
+func hdsSwarmUnder(snap herdr.Snapshot, teams []hdsSwarmTeam) map[string]string {
+	var under map[string]string
+	for _, t := range teams {
+		lead := snap.FindPane(t.Lead)
+		if lead == nil {
+			continue
+		}
+		for _, id := range t.Panes {
+			if p := snap.FindPane(id); p != nil && p.TabID != lead.TabID {
+				if under == nil {
+					under = map[string]string{}
+				}
+				if _, ok := under[p.TabID]; !ok {
+					under[p.TabID] = lead.TabID
+				}
+			}
+		}
+	}
+	return under
+}
+
+// hdsConversations is herdr.Conversations with each swarm worker's rows
+// marked Under its coordinator's tab.
+func (a *App) hdsConversations(sel hdsSel, act *herdr.ActivityState, pid string) []herdr.Conversation {
+	a.hdsPollSwarms(sel)
+	list := herdr.Conversations(sel.State.Snapshot, act, pid)
+	if sel.Host == nil {
+		return list
+	}
+	h := a.hds.swarms[sel.Host.ID]
+	if h == nil || len(h.teams) == 0 {
+		return list
+	}
+	under := hdsSwarmUnder(sel.State.Snapshot, h.teams)
+	for i := range list {
+		list[i].Under = under[list[i].Tab.ID]
+	}
+	return list
+}

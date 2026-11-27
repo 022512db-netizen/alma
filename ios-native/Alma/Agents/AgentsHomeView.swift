@@ -451,20 +451,21 @@ struct AgentsHomeView: View {
         let later = later
         let spaces = shown(snapshot)
         let ids = Set(spaces.map(\.id))
-        let needs = AgentAttention.needsYou(snapshot, urgent: urgent)
+        let needs = AgentAttention.needsYou(snapshot, urgent: urgent, under: swarmNest(snapshot))
         var routes: [String: String] = [:]
         for row in needs { routes[row.tab.id] = AgentRoute.pane(row.pane.id) }
         var order = pinnedTabs(snapshot).filter { later[$0.id] == nil } + needs.map(\.tab)
         if byWorkspace {
             order += spaces.flatMap { snapshot.tabs(in: $0, sortedBy: chatSort) }
         } else {
-            let split = AgentAttention.split(snapshot, workspaces: spaces, sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(later.keys))
+            let split = AgentAttention.split(snapshot, workspaces: spaces, sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(later.keys), under: swarmNest(snapshot))
             order += split.working + split.settled
         }
         order += later.sorted { $0.value < $1.value }.compactMap { snapshot.tab($0.key) }
         // Anything the sections above leave out is still found, last.
         order += spaces.flatMap { snapshot.tabs(in: $0, sortedBy: chatSort) }
         let agents = app.agents
+        let nest = swarmNest(snapshot)
         let shownOrder = order.filter { ids.contains($0.workspaceID) }
         // What the chats said, by tab: the pane that said it opens.
         var said: [String: (pane: String, snippet: String)] = [:]
@@ -478,7 +479,17 @@ struct AgentsHomeView: View {
         for tab in shownOrder where said[tab.id] != nil && seen.insert(tab.id).inserted {
             out.append(SearchHit(tab: tab, route: routes[tab.id] ?? said[tab.id].map { AgentRoute.pane($0.pane) }, snippet: said[tab.id]?.snippet))
         }
-        return out
+        // A swarm's worker found is its coordinator's chat, where the
+        // worker is listed; the hit opens the worker's own pane.
+        var once = Set<String>()
+        return out.compactMap { hit in
+            guard let lead = nest[hit.tab.id].flatMap({ snapshot.tab($0) }) else {
+                return once.insert(hit.tab.id).inserted ? hit : nil
+            }
+            guard once.insert(lead.id).inserted else { return nil }
+            let pane = snapshot.panes(in: hit.tab).first { $0.agent != nil }
+            return SearchHit(tab: lead, route: hit.route ?? pane.map { AgentRoute.pane($0.id) }, snippet: hit.snippet)
+        }
     }
 
     // MARK: Later
@@ -700,7 +711,7 @@ struct AgentsHomeView: View {
     /// the header's does.
     @ViewBuilder
     private func needsYouSection(_ snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> some View {
-        let rows = AgentAttention.needsYou(snapshot, urgent: urgent)
+        let rows = AgentAttention.needsYou(snapshot, urgent: urgent, under: swarmNest(snapshot))
         let shown = needsYouAll ? rows : Array(rows.prefix(Self.trayRows))
         Section {
             if !needsYouFolded {
@@ -754,10 +765,20 @@ struct AgentsHomeView: View {
         }
     }
 
+    /// Each swarm worker's tab to its coordinator's, for the workers listed
+    /// under their coordinator's row: not when either was put off until
+    /// later, which lists it on its own.
+    private func swarmNest(_ snapshot: HerdrSnapshot) -> [String: String] {
+        guard let under = app.agents?.swarmUnder, !under.isEmpty else { return [:] }
+        let later = later
+        return under.filter { later[$0.key] == nil && later[$0.value] == nil }
+    }
+
     /// The pinned chats of the spaces shown, in the order they were pinned.
     private func pinnedTabs(_ snapshot: HerdrSnapshot) -> [HerdrTab] {
         let spaces = Set(shown(snapshot).map(\.id))
-        return pinnedIDs.compactMap { snapshot.tab($0) }.filter { spaces.contains($0.workspaceID) }
+        let nest = swarmNest(snapshot)
+        return pinnedIDs.compactMap { snapshot.tab($0) }.filter { spaces.contains($0.workspaceID) && nest[$0.id] == nil }
     }
 
     /// The chats pinned to the top. Reordering shows every chat in its
@@ -785,9 +806,11 @@ struct AgentsHomeView: View {
     @ViewBuilder
     private func workspaceSections(_ snapshot: HerdrSnapshot) -> some View {
         let pins = editMode.isEditing ? [] : Set(pinnedIDs).union(later.keys)
+        // Reordering moves tabs: a swarm's workers are rows of their own then.
+        let nest = editMode.isEditing ? [:] : swarmNest(snapshot)
         ForEach(shown(snapshot)) { ws in
             Section {
-                let tabs = snapshot.tabs(in: ws, sortedBy: chatSort).filter { !pins.contains($0.id) }
+                let tabs = snapshot.tabs(in: ws, sortedBy: chatSort).filter { !pins.contains($0.id) && nest[$0.id] == nil }
                 ForEach(tabs, id: \.agentsRowID) { tab in
                     tabRow(tab, snapshot: snapshot).id(Self.rowID(tab.id))
                     // Reordering moves tabs: their further agents wait.
@@ -823,8 +846,10 @@ struct AgentsHomeView: View {
         } else if route.hasPrefix(AgentRoute.tabPrefix) {
             String(route.dropFirst(AgentRoute.tabPrefix.count))
         } else { nil }
-        guard let id, let tab = snapshot.tab(id), !urgent.contains(where: { $0.tabID == id }) else { return nil }
-        return (id, AgentAttention.isWorking(tab, snapshot))
+        let nest = swarmNest(snapshot)
+        guard let id = id.map({ AgentAttention.home($0, nest) }), let tab = snapshot.tab(id),
+              !urgent.contains(where: { AgentAttention.home($0.tabID, nest) == id }) else { return nil }
+        return (id, AgentAttention.isWorking(tab, snapshot, under: nest))
     }
 
     /// Working, dimmed: nothing to do there yet; then Settled. Both stay
@@ -832,7 +857,7 @@ struct AgentsHomeView: View {
     /// between them never adds or drops a section in the same update.
     @ViewBuilder
     private func attentionSections(_ snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> some View {
-        let split = AgentAttention.split(snapshot, workspaces: shown(snapshot), sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(later.keys))
+        let split = AgentAttention.split(snapshot, workspaces: shown(snapshot), sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(later.keys), under: swarmNest(snapshot))
         let open = sidebarSelection?.wrappedValue
         Section {
             if !workingFolded {
@@ -928,19 +953,20 @@ struct AgentsHomeView: View {
     /// finished chats sit further down (2026-11-27, iPad: a tap did nothing).
     private func pillTarget(_ agents: AgentsModel, snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> String {
         let later = later
-        let needs = AgentAttention.needsYou(snapshot, urgent: urgent)
+        let needs = AgentAttention.needsYou(snapshot, urgent: urgent, under: swarmNest(snapshot))
         // What waits on you, less what was put off: the pill counts only that.
         if let row = needs.first(where: { later[$0.tab.id] == nil }) {
             needsYouFolded = false
             return Self.needsRowID(row.tab.id)
         }
-        guard let pane = doneUnread(agents, snapshot).first, let tab = snapshot.tab(pane.tabID) else { return Self.topRowID }
+        let nest = swarmNest(snapshot)
+        guard let pane = doneUnread(agents, snapshot).first, let tab = snapshot.tab(AgentAttention.home(pane.tabID, nest)) else { return Self.topRowID }
         if pinnedTabs(snapshot).contains(where: { $0.id == tab.id }) {
             pinnedFolded = false
             return Self.pinRowID(tab.id)
         }
         if !byWorkspace {
-            if AgentAttention.isWorking(tab, snapshot) {
+            if AgentAttention.isWorking(tab, snapshot, under: nest) {
                 workingFolded = false
             } else if let section = timeSections([tab], snapshot: snapshot).keys.first {
                 foldBinding(section).wrappedValue = false
@@ -951,7 +977,7 @@ struct AgentsHomeView: View {
 
     /// About where Needs You ends: once scrolled past, the pill stands in.
     private func trayEnd(urgent: [HerdrPane]) -> CGFloat {
-        let rows = min(AgentAttention.needsYou(app.agents?.snapshot ?? .empty, urgent: urgent).count, needsYouAll ? 99 : Self.trayRows + 1)
+        let rows = min(AgentAttention.needsYou(app.agents?.snapshot ?? .empty, urgent: urgent, under: swarmNest(app.agents?.snapshot ?? .empty)).count, needsYouAll ? 99 : Self.trayRows + 1)
         return 120 + CGFloat(max(rows, 1)) * 62
     }
 
@@ -966,7 +992,7 @@ struct AgentsHomeView: View {
     /// to need it and the computer says when they moved.
     private func scrubGrid(_ snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> AgentScrubGrid? {
         guard snapshot.knowsTimes else { return nil }
-        let split = AgentAttention.split(snapshot, workspaces: snapshot.workspaces, sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(later.keys))
+        let split = AgentAttention.split(snapshot, workspaces: snapshot.workspaces, sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(later.keys), under: swarmNest(snapshot))
         // One space's page: its own chats, with no project columns.
         let tabs = workspaceID.map { id in split.settled.filter { $0.workspaceID == id } } ?? split.settled
         guard tabs.count >= 12 else { return nil }
@@ -1066,7 +1092,7 @@ struct AgentsHomeView: View {
     /// with the tab's own page (X: Miaouqb5l).
     private func agentRows(_ tab: HerdrTab, snapshot: HerdrSnapshot, dimmed: Bool = false) -> some View {
         let open = sidebarSelection?.wrappedValue
-        return ForEach(AgentAttention.furtherAgents(tab, snapshot)) { pane in
+        return ForEach(AgentAttention.furtherAgents(tab, snapshot, under: swarmNest(snapshot))) { pane in
             let route = AgentRoute.pane(pane.id)
             pick(route) { AgentPaneRow(pane: pane, status: app.agents?.shownStatus(pane) ?? pane.agentStatus).padding(.horizontal, rowInset) }
                 .listRowBackground(rowBackground(route))
@@ -1240,13 +1266,20 @@ struct AgentsHomeView: View {
 /// The attention layout's sorting: the tabs not under Needs You, split
 /// into the agents at work and the rest, each in the workspaces' order. A
 /// pinned tab (the one open) stays in the section it was opened from.
+///
+/// A swarm's workers run in tabs of their own; `under` maps each one's tab
+/// to its coordinator's, whose row they are listed under, as the tab's own
+/// further agents are. The row goes where the most urgent of them would.
 enum AgentAttention {
-    static func split(_ snapshot: HerdrSnapshot, workspaces: [HerdrWorkspace], sort: AgentSort, urgent: [HerdrPane], pin: (tab: String, working: Bool)?, pinned: Set<String> = []) -> (working: [HerdrTab], settled: [HerdrTab]) {
-        let carded = Set(urgent.map(\.tabID)).union(pinned)
+    /// The tab whose row a tab's agents are listed under.
+    static func home(_ tab: String, _ under: [String: String]) -> String { under[tab] ?? tab }
+
+    static func split(_ snapshot: HerdrSnapshot, workspaces: [HerdrWorkspace], sort: AgentSort, urgent: [HerdrPane], pin: (tab: String, working: Bool)?, pinned: Set<String> = [], under: [String: String] = [:]) -> (working: [HerdrTab], settled: [HerdrTab]) {
+        let carded = Set(urgent.map { home($0.tabID, under) }).union(pinned)
         var working: [HerdrTab] = [], settled: [HerdrTab] = []
         for ws in workspaces {
-            for tab in snapshot.tabs(in: ws, sortedBy: sort) where !carded.contains(tab.id) {
-                let busy = pin.flatMap { $0.tab == tab.id ? $0.working : nil } ?? isWorking(tab, snapshot)
+            for tab in snapshot.tabs(in: ws, sortedBy: sort) where !carded.contains(tab.id) && under[tab.id] == nil {
+                let busy = pin.flatMap { $0.tab == tab.id ? $0.working : nil } ?? isWorking(tab, snapshot, under: under)
                 if busy { working.append(tab) } else { settled.append(tab) }
             }
         }
@@ -1255,25 +1288,32 @@ enum AgentAttention {
 
     /// One row per tab waiting on you, in the order its panes asked; the
     /// row opens the pane that asked first.
-    static func needsYou(_ snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> [(tab: HerdrTab, pane: HerdrPane)] {
+    static func needsYou(_ snapshot: HerdrSnapshot, urgent: [HerdrPane], under: [String: String] = [:]) -> [(tab: HerdrTab, pane: HerdrPane)] {
         var seen = Set<String>()
         return urgent.compactMap { pane in
-            guard seen.insert(pane.tabID).inserted, let tab = snapshot.tab(pane.tabID) else { return nil }
+            let id = home(pane.tabID, under)
+            guard seen.insert(id).inserted, let tab = snapshot.tab(id) else { return nil }
             return (tab, pane)
         }
     }
 
     /// The tab's agents after its lead (the first agent pane, the one its
-    /// row shows), each a row of its own, as on the desktop.
-    static func furtherAgents(_ tab: HerdrTab, _ snapshot: HerdrSnapshot) -> [HerdrPane] {
-        Array(snapshot.panes(in: tab).filter { $0.agent != nil }.dropFirst())
+    /// row shows), each a row of its own, as on the desktop; then its swarm
+    /// workers' agents, tab by tab.
+    static func furtherAgents(_ tab: HerdrTab, _ snapshot: HerdrSnapshot, under: [String: String] = [:]) -> [HerdrPane] {
+        var out = Array(snapshot.panes(in: tab).filter { $0.agent != nil }.dropFirst())
+        guard under.values.contains(tab.id) else { return out }
+        for worker in snapshot.tabs where under[worker.id] == tab.id {
+            out += snapshot.panes(in: worker).filter { $0.agent != nil }
+        }
+        return out
     }
 
     /// An agent at work, read from the panes as the desktop does: a plain
     /// shell's busy prompt is not one, and the tab's own status is the
     /// Mac's roll-up, which an older herdr leaves out.
-    static func isWorking(_ tab: HerdrTab, _ snapshot: HerdrSnapshot) -> Bool {
-        snapshot.panes(in: tab).contains { $0.agent != nil && $0.agentStatus == .working }
+    static func isWorking(_ tab: HerdrTab, _ snapshot: HerdrSnapshot, under: [String: String] = [:]) -> Bool {
+        snapshot.panes.contains { $0.agent != nil && $0.agentStatus == .working && home($0.tabID, under) == tab.id }
     }
 }
 

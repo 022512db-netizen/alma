@@ -891,7 +891,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		pid = project.ID
 	}
 	act := sel.Activity.State()
-	list := herdr.Conversations(snap, &act, pid)
+	list := a.hdsConversations(sel, &act, pid) // a swarm's workers Under its coordinator
 	activeTab := ""
 	if pane := snap.FindPane(hdsActivePane(sel, a.cvRoute())); pane != nil {
 		activeTab = herdr.ConversationRowID(snap, pane.ID)
@@ -943,7 +943,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	now := c.Now()
 	a.hds.accW = hdsAccWidth(c, append(append([]herdr.Conversation{}, pinned...), list...), now.UnixMilli())
 	if q := a.hdsSearching(); q != "" {
-		all := herdr.Conversations(snap, &act, pid)
+		all := a.hdsConversations(sel, &act, pid)
 		var pins []herdr.Conversation
 		if sel.Host != nil {
 			pins, all = hdsSplitPinned(a.hdsPinnedTabs(sel.Host.ID), all)

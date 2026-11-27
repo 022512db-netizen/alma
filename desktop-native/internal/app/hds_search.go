@@ -132,6 +132,7 @@ func (a *App) hdsFound(c *ui.Context, p *theme.Palette, sel hdsSel, q string, pi
 	// Then what the chats said, once the computer has answered.
 	cq := strings.TrimSpace(q)
 	found, snips := hdsWithHits(snap, scope, found, a.hdsContentHits(sel, cq))
+	found = hdsWithLeads(scope, found) // a swarm's worker under its coordinator
 	if len(found) == 0 {
 		hdsPlaceholder(c, p, i18n.T("herdr.sidebar.noMatches", "No matching chats"), "", false, nil)
 		return

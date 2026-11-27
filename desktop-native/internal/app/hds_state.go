@@ -161,6 +161,8 @@ type hdsState struct {
 
 	// The PRs agents' folders are on, per host (hds_prs.go).
 	prs map[string]*hdsPRHost
+	// Who works for whom in each host's swarms (hds_swarms.go).
+	swarms map[string]*hdsSwarmHost
 
 	// Finding a chat in a long list (hds_timeline.go, hds_scrub.go):
 	// the settled chats' time sections fold each (Today's is settledFolded);

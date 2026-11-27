@@ -95,12 +95,12 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 	var top *herdr.Conversation
 	if !screen && paneID == "" && sel.Host != nil && sel.Store != nil && sel.State.Live && sel.State.HerdrOnline {
 		act := sel.Activity.State()
-		list := herdr.Conversations(sel.State.Snapshot, &act, a.hdsProject(sel.Host.ID))
+		list := a.hdsConversations(sel, &act, a.hdsProject(sel.Host.ID))
 		if len(list) == 0 {
-			list = herdr.Conversations(sel.State.Snapshot, &act, "")
+			list = a.hdsConversations(sel, &act, "")
 		}
-		if len(list) > 0 {
-			top = &list[0]
+		if us := hdsUnits(list); len(us) > 0 {
+			top = &us[0].Lead // a main chat, not a swarm's worker under it
 			hostID, id := sel.Host.ID, top.Pane.ID
 			a.update(func() {
 				if a.cvRoute() == route {

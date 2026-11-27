@@ -228,3 +228,84 @@ func TestHdsByTimeKeepsUnits(t *testing.T) {
 		}
 	}
 }
+
+// hdsWorker is a swarm worker's tab, listed Under its coordinator's.
+func hdsWorker(tab, under string, st herdr.AgentStatus) herdr.Conversation {
+	cv := hdsConv(tab, st)
+	cv.Under = under
+	return cv
+}
+
+// A swarm's workers are their own tabs: listed once, under their
+// coordinator's row, in every list; on their own only when it is not there
+// (X: Miaouqb5l).
+func TestHdsSwarmWorkersUnderCoordinator(t *testing.T) {
+	rows := []herdr.Conversation{
+		hdsWorker("w1", "c", herdr.StatusIdle), // before its coordinator: still under it
+		hdsConv("c", herdr.StatusIdle),
+		hdsConv("x", herdr.StatusIdle),
+		hdsWorker("w2", "c", herdr.StatusIdle),
+		hdsKid("w2", "p", herdr.StatusIdle, 0), // a worker's own further agent
+		hdsWorker("w3", "c", herdr.StatusIdle),
+		hdsWorker("o1", "gone", herdr.StatusIdle), // its coordinator not listed
+	}
+	if got := hdsUnitIDs(hdsUnits(rows)); got != "c[w1 w2 w2/p w3] x o1" {
+		t.Fatalf("units %q", got)
+	}
+	// A worker of a worker goes up to the top coordinator.
+	chain := []herdr.Conversation{hdsConv("c", herdr.StatusIdle), hdsWorker("w", "c", herdr.StatusIdle), hdsWorker("h", "w", herdr.StatusIdle)}
+	if got := hdsUnitIDs(hdsUnits(chain)); got != "c[w h]" {
+		t.Fatalf("chain %q", got)
+	}
+
+	// A worker asking takes its coordinator into Needs you, with the rest.
+	a := &App{}
+	rows[5].Pane.AgentStatus = herdr.StatusBlocked
+	urgent := hdsUrgent(rows)
+	if got := hdsRowIDs(hdsTabsOf(rows, urgent)); got != "w1 c w2 w2/p w3" {
+		t.Fatalf("needs you %q", got)
+	}
+	wk, st := a.hdsSections(rows, urgent, "")
+	if hdsRowIDs(wk) != "" || hdsRowIDs(st) != "x o1" {
+		t.Fatalf("working %q settled %q", hdsRowIDs(wk), hdsRowIDs(st))
+	}
+	// One working puts the coordinator in Working.
+	rows[5].Pane.AgentStatus = herdr.StatusWorking
+	wk, st = a.hdsSections(rows, nil, "")
+	if got := hdsUnitIDs(hdsUnits(wk)); got != "c[w1 w2 w2/p w3]" || hdsRowIDs(st) != "x o1" {
+		t.Fatalf("working %q settled %q", got, hdsRowIDs(st))
+	}
+
+	// Pinning the coordinator takes its workers along.
+	pinned, rest := hdsSplitPinned([]string{"c"}, rows)
+	if hdsUnitIDs(hdsUnits(pinned)) != "c[w1 w2 w2/p w3]" || hdsRowIDs(rest) != "x o1" {
+		t.Fatalf("pinned %q rest %q", hdsUnitIDs(hdsUnits(pinned)), hdsRowIDs(rest))
+	}
+
+	// A search that finds a worker shows it under its coordinator.
+	found := hdsWithLeads(rows, []herdr.Conversation{rows[3], rows[2]})
+	if got := hdsUnitIDs(hdsUnits(found)); got != "c[w2] x" {
+		t.Fatalf("found %q", got)
+	}
+}
+
+// Who works for whom, from GET /api/herdr/swarms and the snapshot: a
+// worker's tab maps to its coordinator's; a member in the coordinator's
+// own tab, or one gone, maps to nothing.
+func TestHdsSwarmUnder(t *testing.T) {
+	teams := hdsParseSwarms(map[string]any{"swarms": []any{
+		map[string]any{"coordinatorPane": "p1", "panes": []any{"p1", "p2", "p3", "p4", "gone"}},
+		map[string]any{"coordinatorPane": "gone", "panes": []any{"p5"}},
+		map[string]any{"panes": []any{"p6"}},
+	}})
+	if len(teams) != 2 || teams[0].Lead != "p1" || strings.Join(teams[0].Panes, ",") != "p2,p3,p4,gone" {
+		t.Fatalf("teams %+v", teams)
+	}
+	snap := herdr.Snapshot{Panes: []herdr.Pane{
+		{ID: "p1", TabID: "c"}, {ID: "p2", TabID: "w1"}, {ID: "p3", TabID: "w2"}, {ID: "p4", TabID: "c"}, {ID: "p5", TabID: "w5"},
+	}}
+	under := hdsSwarmUnder(snap, teams)
+	if len(under) != 2 || under["w1"] != "c" || under["w2"] != "c" {
+		t.Fatalf("under %v", under)
+	}
+}

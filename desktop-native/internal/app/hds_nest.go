@@ -1,13 +1,15 @@
 package app
 
-// A tab's further agents (an agent that opened another in a split) are its
+// A tab's further agents (an agent that opened another in a split), and
+// the tabs of a swarm's workers (Under: the coordinator's tab), are their
 // lead's children: drawn indented under the lead's row and never as rows of
-// their own beside the tabs. The lead and its children are one unit: they
-// are pinned, sectioned, sorted by time and dragged together. A unit is in
+// their own beside it. The lead and its children are one unit: they are
+// pinned, sectioned, sorted by time and dragged together. A unit is in
 // Needs you when any agent in it asks, in Working when any works, and its
 // time is its newest agent's. A child whose lead is not in the list (unread
-// only, a search) stands alone as a row of its own (X: Miaouqb5l: each sub-
-// agent showed twice, once under its main chat and once beside it).
+// only, a search, a swarm whose coordinator closed) stands alone as a row
+// of its own (X: Miaouqb5l: each sub-agent showed twice, once under its
+// main chat and once beside it).
 
 import (
 	"time"
@@ -44,53 +46,121 @@ func (u hdsUnit) time() int64 {
 // hdsIsLead reports whether cv is its tab's lead pane.
 func hdsIsLead(cv herdr.Conversation) bool { return cv.RowID() == cv.Tab.ID }
 
-// hdsUnits groups rows into units, in the order of their leads: a further
-// agent goes under its tab's lead when the lead is in rows, and is a unit of
-// its own where it stands otherwise.
-func hdsUnits(rows []herdr.Conversation) []hdsUnit {
+// hdsHomes is the tab each row of rows is listed under: the tab it is
+// Under (followed up, a worker's coordinator's) while that tab's lead is
+// in rows, else its own.
+func hdsHomes(rows []herdr.Conversation) func(herdr.Conversation) string {
 	led := map[string]bool{}
+	under := map[string]string{}
 	for _, cv := range rows {
 		if hdsIsLead(cv) {
+			led[cv.Tab.ID] = true
+		}
+		if cv.Under != "" && cv.Under != cv.Tab.ID {
+			under[cv.Tab.ID] = cv.Under
+		}
+	}
+	return func(cv herdr.Conversation) string {
+		t := cv.Tab.ID
+		for range 8 { // a coordinator that is another swarm's worker; no loops
+			u := under[t]
+			if u == "" || !led[u] {
+				break
+			}
+			t = u
+		}
+		return t
+	}
+}
+
+// hdsUnits groups rows into units, in the order of their leads: a row goes
+// under the lead of the tab it is listed under (hdsHomes) when that lead is
+// in rows, and is a unit of its own where it stands otherwise.
+func hdsUnits(rows []herdr.Conversation) []hdsUnit {
+	home := hdsHomes(rows)
+	led := map[string]bool{}
+	for _, cv := range rows {
+		if hdsIsLead(cv) && home(cv) == cv.Tab.ID {
 			led[cv.Tab.ID] = true
 		}
 	}
 	var units []hdsUnit
 	at := map[string]int{}
-	for _, cv := range rows {
-		if hdsIsLead(cv) {
-			if _, ok := at[cv.Tab.ID]; ok {
+	placed := make([]bool, len(rows))
+	for i, cv := range rows {
+		h := home(cv)
+		switch {
+		case hdsIsLead(cv) && h == cv.Tab.ID:
+			placed[i] = true
+			if _, ok := at[h]; ok {
 				continue // one lead a tab
 			}
-			at[cv.Tab.ID] = len(units)
+			at[h] = len(units)
 			units = append(units, hdsUnit{Lead: cv})
-		} else if !led[cv.Tab.ID] {
+		case !led[h]:
+			placed[i] = true
 			units = append(units, hdsUnit{Lead: cv})
 		}
 	}
-	for _, cv := range rows {
-		if !hdsIsLead(cv) && led[cv.Tab.ID] {
-			u := &units[at[cv.Tab.ID]]
-			u.Kids = append(u.Kids, cv)
+	for i, cv := range rows {
+		if placed[i] {
+			continue
+		}
+		if j, ok := at[home(cv)]; ok {
+			units[j].Kids = append(units[j].Kids, cv)
+		} else {
+			units = append(units, hdsUnit{Lead: cv}) // never: a loop of Unders
 		}
 	}
 	return units
 }
 
-// hdsTabsOf is the rows of every tab one of some has a row in: the units
-// of what waits on you, whole, for Needs you.
+// hdsTabsOf is the rows of every unit one of some is in: the units of what
+// waits on you, whole, for Needs you.
 func hdsTabsOf(rows, some []herdr.Conversation) []herdr.Conversation {
 	if len(some) == 0 {
 		return nil
 	}
-	tabs := make(map[string]bool, len(some))
+	home := hdsHomes(rows)
+	homes := make(map[string]bool, len(some))
 	for _, cv := range some {
-		tabs[cv.Tab.ID] = true
+		homes[home(cv)] = true
 	}
 	var out []herdr.Conversation
 	for _, cv := range rows {
-		if tabs[cv.Tab.ID] {
+		if homes[home(cv)] {
 			out = append(out, cv)
 		}
+	}
+	return out
+}
+
+// hdsWithLeads is found with the lead of each found row listed under another
+// tab's (a swarm's worker: its coordinator) put in before it, so a search
+// that finds a worker shows it under its coordinator.
+func hdsWithLeads(scope, found []herdr.Conversation) []herdr.Conversation {
+	home := hdsHomes(scope)
+	in := map[string]bool{}
+	for _, cv := range found {
+		in[cv.RowID()] = true
+	}
+	lead := map[string]herdr.Conversation{}
+	for _, cv := range scope {
+		if hdsIsLead(cv) {
+			if _, ok := lead[cv.Tab.ID]; !ok {
+				lead[cv.Tab.ID] = cv
+			}
+		}
+	}
+	var out []herdr.Conversation
+	for _, cv := range found {
+		if h := home(cv); h != cv.Tab.ID {
+			if l, ok := lead[h]; ok && !in[l.RowID()] {
+				in[l.RowID()] = true
+				out = append(out, l)
+			}
+		}
+		out = append(out, cv)
 	}
 	return out
 }

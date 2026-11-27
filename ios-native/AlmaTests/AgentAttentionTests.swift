@@ -128,4 +128,44 @@ final class AgentAttentionTests: XCTestCase {
         split = AgentAttention.split(asking, workspaces: asking.workspaces, sort: .herdr, urgent: urgent, pin: nil)
         XCTAssertEqual(split.working.map(\.id) + split.settled.map(\.id), ["t2"])
     }
+
+    /// A swarm's workers run in tabs of their own: each is listed under its
+    /// coordinator's row, not again beside it, and the row goes where the
+    /// most urgent of them would (X: Miaouqb5l). A worker whose coordinator
+    /// is gone is a chat of its own.
+    func testSwarmWorkersGoWithTheirCoordinator() {
+        func snap(_ worker: String) -> HerdrSnapshot {
+            func pane(_ id: String, _ tab: String, _ status: String = "idle") -> JSONValue {
+                .object(["pane_id": .string(id), "workspace_id": "w1", "tab_id": .string(tab), "agent": "claude", "agent_status": .string(status)])
+            }
+            return HerdrSnapshot(.object([
+                "workspaces": .array([.object(["workspace_id": "w1", "label": "alma"])]),
+                "tabs": .array(["c", "w1", "w2", "w3", "x", "o"].map { .object(["tab_id": .string($0), "workspace_id": "w1"]) }),
+                "panes": .array([pane("pc", "c"), pane("pc2", "c"), pane("p1", "w1"), pane("p2", "w2", worker), pane("p3", "w3"), pane("px", "x"), pane("po", "o")]),
+            ]))
+        }
+        let teams = [
+            AgentSwarmTeam(.object(["coordinatorPane": "pc", "panes": .array(["pc", "pc2", "p1", "p2", "p3", "gone"])]))!,
+            AgentSwarmTeam(lead: "gone", panes: ["po"]),
+        ]
+        let working = snap("working")
+        let under = AgentSwarmTeam.under(working, teams)
+        XCTAssertEqual(under, ["w1": "c", "w2": "c", "w3": "c"])
+        XCTAssertEqual(AgentAttention.furtherAgents(working.tab("c")!, working, under: under).map(\.id), ["pc2", "p1", "p2", "p3"])
+        var split = AgentAttention.split(working, workspaces: working.workspaces, sort: .herdr, urgent: [], pin: nil, under: under)
+        XCTAssertEqual(split.working.map(\.id), ["c"])
+        XCTAssertEqual(split.settled.map(\.id), ["x", "o"])
+
+        let asking = snap("blocked")
+        let urgent = asking.panes.filter { $0.agentStatus == .blocked }
+        let needs = AgentAttention.needsYou(asking, urgent: urgent, under: under)
+        XCTAssertEqual(needs.map(\.tab.id), ["c"])
+        XCTAssertEqual(needs.map(\.pane.id), ["p2"])
+        split = AgentAttention.split(asking, workspaces: asking.workspaces, sort: .herdr, urgent: urgent, pin: nil, under: under)
+        XCTAssertEqual(split.working.map(\.id) + split.settled.map(\.id), ["x", "o"])
+
+        // A worker that leads a swarm of its own: its workers go to the top.
+        let nested = AgentSwarmTeam.under(working, teams + [AgentSwarmTeam(lead: "p1", panes: ["px"])])
+        XCTAssertEqual(nested["x"], "c")
+    }
 }

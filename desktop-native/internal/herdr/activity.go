@@ -358,6 +358,9 @@ type Conversation struct {
 	// Time is when it last moved (Unix ms), 0 when nothing says.
 	Time   int64
 	Unread bool
+	// Under is the tab whose row this one is listed under, "" for none:
+	// a swarm worker's coordinator (the app fills it in, app/hds_swarms.go).
+	Under string
 }
 
 // RowID is the conversation's row identity: the tab's id for its lead

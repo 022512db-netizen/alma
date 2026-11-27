@@ -2,9 +2,10 @@
 
 package app
 
-// A main chat whose agent opened three more in its tab: the three are
-// listed once, indented under it, in both layouts (X: Miaouqb5l saw each
-// twice, under its main chat and beside it).
+// A main chat whose agent opened three more in its tab, and a swarm's
+// coordinator whose three workers are tabs of their own: each of the six is
+// listed once, indented under its main chat, in both layouts (X: Miaouqb5l
+// saw each twice, under its main chat and beside it).
 
 import (
 	"encoding/json"
@@ -31,14 +32,18 @@ func hdsNestFixture() map[string]any {
 	}
 	return map[string]any{
 		"version":    "1",
-		"workspaces": []any{map[string]any{"workspace_id": "w1", "label": "alma", "tab_count": 2}},
-		"tabs":       []any{tab("t1", 1), tab("t2", 2)},
+		"workspaces": []any{map[string]any{"workspace_id": "w1", "label": "alma", "tab_count": 6}},
+		"tabs":       []any{tab("t1", 1), tab("t2", 2), tab("t3", 3), tab("t4", 4), tab("t5", 5), tab("t6", 6)},
 		"panes": []any{
 			pane("p1", "t1", "idle", "Plan the release"),
 			pane("p1a", "t1", "working", "Check the docs"),
 			pane("p1b", "t1", "idle", "Run the tests"),
 			pane("p1c", "t1", "idle", "Write the notes"),
 			pane("p2", "t2", "idle", "Refactor the hosts list"),
+			pane("p3", "t3", "idle", "Lead the swarm"),
+			pane("p4", "t4", "idle", "Port the server"),
+			pane("p5", "t5", "working", "Port the client"),
+			pane("p6", "t6", "idle", "Port the docs"),
 		},
 	}
 }
@@ -54,6 +59,8 @@ func hdsNestHerdr(t *testing.T) string {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/info"):
 			js(w, map[string]any{"online": true})
+		case strings.HasSuffix(r.URL.Path, "/swarms"):
+			js(w, map[string]any{"swarms": []any{map[string]any{"id": "s1", "title": "Port", "coordinatorPane": "p3", "panes": []any{"p3", "p4", "p5", "p6"}}}})
 		case strings.HasSuffix(r.URL.Path, "/mutes"):
 			js(w, map[string]any{"workspaces": []any{}, "tabs": []any{}})
 		default:
@@ -88,7 +95,7 @@ func hdsNestHerdr(t *testing.T) string {
 }
 
 func TestE2EHdsNestedAgents(t *testing.T) {
-	a, p, tt := hdtE2E(t, 280, 420, func(a *App, c *ui.Context, pal *theme.Palette) {
+	a, p, tt := hdtE2E(t, 280, 560, func(a *App, c *ui.Context, pal *theme.Palette) {
 		if a.hds.reg == nil {
 			return
 		}
@@ -103,55 +110,66 @@ func TestE2EHdsNestedAgents(t *testing.T) {
 	for end := time.Now().Add(10 * time.Second); ; {
 		hdtSettle(p, tt, 100*time.Millisecond)
 		if a.hds.reg != nil {
-			if sel := a.hdsSelected(); sel.State.Live && sel.State.Snapshot.FindPane("p1c") != nil {
+			sel := a.hdsSelected()
+			if h := a.hds.swarms[hostIDOf(sel)]; sel.State.Live && sel.State.Snapshot.FindPane("p6") != nil && h != nil && len(h.teams) > 0 {
 				break
 			}
 		}
 		if time.Now().After(end) {
-			t.Fatal("herdr never sent the snapshot")
+			t.Fatal("herdr never sent the snapshot and the swarm")
 		}
 	}
 	hdtSettle(p, tt, 1200*time.Millisecond)
-	tt.Move(270, 410)
+	tt.Move(270, 550)
 	hdtSettle(p, tt, 300*time.Millisecond)
 
-	check := func(layout string) {
-		t.Helper()
-		lead, ok := tt.Find("Plan the release")
-		if !ok {
-			t.Fatalf("%s: no main chat in %q", layout, tt.Texts())
-		}
-		count := func(s string) int {
-			n := 0
-			for _, x := range tt.Texts() {
-				if x == s {
-					n++
-				}
+	count := func(s string) int {
+		n := 0
+		for _, x := range tt.Texts() {
+			if x == s {
+				n++
 			}
-			return n
+		}
+		return n
+	}
+	nest := func(layout, main string, kids ...string) {
+		t.Helper()
+		lead, ok := tt.Find(main)
+		if !ok {
+			t.Fatalf("%s: no %q in %q", layout, main, tt.Texts())
 		}
 		once := count("Refactor the hosts list") // a row's title and its button's label
+		if n := count(main); n != once {
+			t.Fatalf("%s: %q listed %d times, a row %d", layout, main, n, once)
+		}
 		prev := lead.Y
-		for _, kid := range []string{"Check the docs", "Run the tests", "Write the notes"} {
+		for _, kid := range kids {
 			if n := count(kid); n != once {
 				t.Fatalf("%s: %q listed %d times, a row %d: %q", layout, kid, n, once, tt.Texts())
 			}
 			r, _ := tt.Find(kid)
 			if r.Y <= prev || r.X < lead.X+hdsKidIndent-1 {
-				t.Fatalf("%s: %q at %+v, not under the main chat at %+v", layout, kid, r, lead)
+				t.Fatalf("%s: %q at %+v, not under %q at %+v", layout, kid, r, main, lead)
 			}
 			prev = r.Y
 		}
 		if r, _ := tt.Find("Refactor the hosts list"); r.Y < prev && r.Y > lead.Y {
-			t.Fatalf("%s: another chat between the main chat and its agents", layout)
+			t.Fatalf("%s: another chat between %q and its agents", layout, main)
 		}
 	}
-	// One of its agents works: the whole tab is in Working.
+	check := func(layout string) {
+		t.Helper()
+		nest(layout, "Plan the release", "Check the docs", "Run the tests", "Write the notes")
+		nest(layout, "Lead the swarm", "Port the server", "Port the client", "Port the docs")
+	}
+	// One agent of each works: both main chats are in Working.
 	check("attention")
 	wk, _ := tt.Find("Working")
 	st, _ := tt.Find("Settled")
-	if lead, _ := tt.Find("Plan the release"); !(lead.Y > wk.Y && lead.Y < st.Y) {
-		t.Fatalf("main chat at %v, not in Working (%v..%v)", lead.Y, wk.Y, st.Y)
+	for _, main := range []string{"Plan the release", "Lead the swarm"} {
+		if lead, _ := tt.Find(main); !(lead.Y > wk.Y && lead.Y < st.Y) {
+			t.Fatalf("%q at %v, not in Working (%v..%v)", main, lead.Y, wk.Y, st.Y)
+		}
 	}
 	shot(t, tt, "hds-nested-attention")
 
@@ -159,4 +177,11 @@ func TestE2EHdsNestedAgents(t *testing.T) {
 	hdtSettle(p, tt, 700*time.Millisecond)
 	check("by workspace")
 	shot(t, tt, "hds-nested-byworkspace")
+}
+
+func hostIDOf(sel hdsSel) string {
+	if sel.Host == nil {
+		return ""
+	}
+	return sel.Host.ID
 }

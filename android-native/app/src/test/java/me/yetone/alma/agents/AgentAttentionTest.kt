@@ -78,4 +78,47 @@ class AgentAttentionTest {
         val (working, settled) = AgentAttention.split(snap, snap.workspaces, AgentSort.Herdr, urgent, null)
         assertEquals(emptyList<String>(), (working + settled).map { it.id })
     }
+
+    /** A swarm's workers run in tabs of their own: each is listed under its
+     *  coordinator's row, not again beside it, and the row goes where the
+     *  most urgent of them would (X: Miaouqb5l). A worker whose coordinator
+     *  is gone is a chat of its own. */
+    @Test fun swarmWorkersGoWithTheirCoordinator() {
+        val tabs = listOf("c", "w1", "w2", "w3", "x", "o")
+        val paneTabs = listOf("pc" to "c", "pc2" to "c", "p1" to "w1", "p2" to "w2", "p3" to "w3", "px" to "x", "po" to "o")
+        fun snap(worker: String) = HerdrSnapshot.from(
+            JsonValue.of(
+                "workspaces" to JsonValue.Arr(listOf(JsonValue.of("workspace_id" to "w1", "label" to "alma"))),
+                "tabs" to JsonValue.Arr(tabs.map { JsonValue.of("tab_id" to it, "workspace_id" to "w1") }),
+                "panes" to JsonValue.Arr(
+                    paneTabs.map { (p, t) ->
+                        JsonValue.of("pane_id" to p, "workspace_id" to "w1", "tab_id" to t, "agent" to "claude", "agent_status" to if (p == "p2") worker else "idle")
+                    },
+                ),
+            ),
+        )
+        val teams = listOf(
+            AgentSwarmTeam.from(JsonValue.of("coordinatorPane" to "pc", "panes" to JsonValue.Arr(listOf("pc", "pc2", "p1", "p2", "p3", "gone").map { JsonValue.Str(it) })))!!,
+            AgentSwarmTeam("gone", listOf("po")),
+        )
+        val working = snap("working")
+        val under = AgentSwarmTeam.under(working, teams)
+        assertEquals(mapOf("w1" to "c", "w2" to "c", "w3" to "c"), under)
+        assertEquals(listOf("w1", "w2", "w3"), AgentAttention.workers(working.tab("c")!!, working, under).map { it.id })
+        var split = AgentAttention.split(working, working.workspaces, AgentSort.Herdr, emptyList(), null, under = under)
+        assertEquals(listOf("c"), split.first.map { it.id })
+        assertEquals(listOf("x", "o"), split.second.map { it.id })
+
+        val asking = snap("blocked")
+        val urgent = asking.panes.filter { it.agentStatus == AgentStatus.Blocked }
+        val needs = AgentAttention.needsYou(asking, urgent, under)
+        assertEquals(listOf("c" to "p2"), needs.map { it.first.id to it.second.id })
+        split = AgentAttention.split(asking, asking.workspaces, AgentSort.Herdr, urgent, null, under = under)
+        assertEquals(listOf("x", "o"), (split.first + split.second).map { it.id })
+        assertEquals(null, AgentAttention.pinned(AgentRoute.pane("p2"), asking, urgent, under))
+        assertEquals("c" to true, AgentAttention.pinned(AgentRoute.pane("p2"), working, emptyList(), under))
+
+        // A worker that leads a swarm of its own: its workers go to the top.
+        assertEquals("c", AgentSwarmTeam.under(working, teams + AgentSwarmTeam("p1", listOf("px")))["x"])
+    }
 }

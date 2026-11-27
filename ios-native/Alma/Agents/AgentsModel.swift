@@ -252,6 +252,7 @@ final class AgentsModel {
         guard loop == nil else { return }
         loop = Task { [weak self] in await self?.run() }
         prLoop = Task { [weak self] in await self?.pollPRs() }
+        swarmLoop = Task { [weak self] in await self?.pollSwarms() }
     }
 
     func stop() {
@@ -261,6 +262,8 @@ final class AgentsModel {
         dropTimer = nil
         prLoop?.cancel()
         prLoop = nil
+        swarmLoop?.cancel()
+        swarmLoop = nil
         let s = socket
         socket = nil
         Task { await s?.close() }
@@ -805,6 +808,52 @@ final class AgentsModel {
         }
         let next = map.compactMapValues(HerdrPR.init)
         if next != prs { prs = next }
+    }
+
+    // MARK: Swarms
+
+    /// The computer's swarms, as the list needs them: each coordinator's
+    /// pane and its workers'. A worker runs in a tab of its own, which the
+    /// list shows under its coordinator's row, not again beside it
+    /// (X: Miaouqb5l).
+    private(set) var swarms: [AgentSwarmTeam] = []
+    @ObservationIgnored private var swarmLoop: Task<Void, Never>?
+    /// False once the computer's Alma turned GET /api/herdr/swarms away.
+    @ObservationIgnored private var swarmsSupported = true
+
+    /// Each swarm worker's tab, to its coordinator's tab.
+    var swarmUnder: [String: String] { AgentSwarmTeam.under(snapshot, swarms) }
+
+    /// Every 30 seconds while connected, and soon after a tab opens or
+    /// closes: a swarm adding workers opens their tabs.
+    private func pollSwarms() async {
+        var tabs: Set<String> = []
+        while !Task.isCancelled, swarmsSupported {
+            if available == true, connected, herdrOnline {
+                tabs = Set(snapshot.tabs.map(\.id))
+                await loadSwarms()
+            }
+            for _ in 0..<15 {
+                try? await Task.sleep(for: .seconds(2))
+                if Task.isCancelled { return }
+                if connected, herdrOnline, Set(snapshot.tabs.map(\.id)) != tabs {
+                    // Once the swarm saved its new members.
+                    try? await Task.sleep(for: .seconds(2))
+                    break
+                }
+            }
+        }
+    }
+
+    private func loadSwarms() async {
+        guard let r = try? await backend.get("/api/herdr/swarms") else { return }
+        guard r.isOK, let list = r.json?["swarms"]?.array else {
+            // An older Alma answers with its web app, or 404.
+            if r.status == 404 || (r.isOK && r.json?["swarms"] == nil) { swarmsSupported = false }
+            return
+        }
+        let next = list.compactMap(AgentSwarmTeam.init)
+        if next != swarms { swarms = next }
     }
 
     /// Merges the PR a pane's folder is on, the way its repository allows.

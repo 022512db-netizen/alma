@@ -299,8 +299,12 @@ fun AgentsHomeView(workspaceID: String? = null) {
      *  it covers the list). It stays in the section it was opened from
      *  until another is opened: it never moves under you. */
     val openRoute = (nav as? SidebarPath)?.shown
+    /** Each swarm worker's tab to its coordinator's, for the workers listed
+     *  under their coordinator's row: not when either was put off until
+     *  later, which lists it on its own. */
+    val nest: Map<String, String> = agents?.swarmUnder.orEmpty().filter { (w, c) -> later[w] == null && later[c] == null }
     var pin by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-    LaunchedEffect(openRoute) { pin = openRoute?.let { AgentAttention.pinned(it, snapshot, urgent) } }
+    LaunchedEffect(openRoute) { pin = openRoute?.let { AgentAttention.pinned(it, snapshot, urgent, nest) } }
 
     // `.sensoryFeedback(.warning)` when an agent newly needs you.
     var lastNeeds by remember { mutableStateOf(needsYou.map { it.id }.toSet()) }
@@ -348,14 +352,14 @@ fun AgentsHomeView(workspaceID: String? = null) {
         val spaces = shown(snapshot).map { it.id }.toSet()
         val out = mutableListOf<Pair<HerdrTab, String>>()
         pins.mapNotNull { snapshot.tab(it) }.filter { it.workspaceID in spaces && later[it.id] == null }.forEach { out += it to route(it) }
-        val needs = AgentAttention.needsYou(snapshot, urgent)
+        val needs = AgentAttention.needsYou(snapshot, urgent, nest)
         // A chat that waits on you opens the pane that asked, wherever it is listed.
         val asked = needs.associate { (tab, pane) -> tab.id to AgentRoute.pane(pane.id) }
         needs.forEach { (tab, pane) -> out += tab to AgentRoute.pane(pane.id) }
         if (byWorkspace) {
             for (ws in shown(snapshot)) snapshot.tabs(ws, chatSort).forEach { out += it to route(it) }
         } else {
-            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + later.keys)
+            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + later.keys, nest)
             (working + settled).forEach { out += it to route(it) }
         }
         later.entries.sortedBy { it.value }.mapNotNull { snapshot.tab(it.key) }.forEach { out += it to route(it) }
@@ -394,7 +398,13 @@ fun AgentsHomeView(workspaceID: String? = null) {
             if (!ids.add(tab.id)) continue
             out += Triple(tab, if (r != route(tab)) r else AgentRoute.pane(hit.first), hit.second)
         }
-        out
+        // A swarm's worker found is its coordinator's chat, where the worker
+        // is listed; the row opens the worker itself.
+        val once = HashSet<String>()
+        out.mapNotNull { (tab, r, snippet) ->
+            val lead = nest[tab.id]?.let { snapshot.tab(it) }
+            if (!once.add((lead ?: tab).id)) null else Triple(lead ?: tab, r, snippet)
+        }
     }
 
     // Queue pill and scrubber.
@@ -419,7 +429,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
      *  to need it and the computer says when they moved. */
     val scrubGrid: AgentScrubGrid? = run {
         if (!snapshot.knowsTimes || searching || byWorkspace || editing) return@run null
-        val (_, settledAll) = AgentAttention.split(snapshot, snapshot.workspaces, chatSort, urgent, pin, agents?.pinned.orEmpty().toSet() + later.keys)
+        val (_, settledAll) = AgentAttention.split(snapshot, snapshot.workspaces, chatSort, urgent, pin, agents?.pinned.orEmpty().toSet() + later.keys, nest)
         // One space's page: its own chats, with no project columns.
         val tabs = if (workspaceID != null) settledAll.filter { it.workspaceID == workspaceID } else settledAll
         if (tabs.size < 12) return@run null
@@ -450,13 +460,13 @@ fun AgentsHomeView(workspaceID: String? = null) {
             }
             return "needs-you"
         }
-        val tab = doneUnreadShown.firstOrNull()?.let { snapshot.tab(it.tabID) } ?: return "top"
+        val tab = doneUnreadShown.firstOrNull()?.let { snapshot.tab(AgentAttention.home(it.tabID, nest)) } ?: return "top"
         if (tab.id in agents?.pinned.orEmpty()) {
             if (pinnedFolded) { pinnedFolded = false; Defaults.set("agents.pinnedFolded", false) }
             return "pinned"
         }
         if (byWorkspace) return "ws-" + tab.workspaceID
-        if (AgentAttention.isWorking(tab, snapshot)) {
+        if (AgentAttention.isWorking(tab, snapshot, nest)) {
             if (workingFolded) { workingFolded = false; Defaults.set("agents.workingFolded", false) }
             return "working"
         }
@@ -771,6 +781,19 @@ fun AgentsHomeView(workspaceID: String? = null) {
             )
         }
 
+        /** A chat's row and, indented under it, its swarm's workers' rows:
+         *  their tabs are listed there only, never again beside it. */
+        @Composable
+        fun unitRows(tab: HerdrTab, separator: Boolean, route: String = route(tab), time: Boolean = false) {
+            val workers = if (editing) emptyList() else AgentAttention.workers(tab, snapshot, nest)
+            tabRow(tab, separator = separator || workers.isNotEmpty(), route = route, time = time)
+            workers.forEachIndexed { j, w ->
+                key(w.id) {
+                    Box(Modifier.padding(start = WorkerIndent)) { tabRow(w, separator = separator || j < workers.lastIndex, time = time) }
+                }
+            }
+        }
+
         if (searching) {
             item("search") {
                 Column {
@@ -786,7 +809,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         // every chat in its workspace instead, so none is listed twice.
         val pins = if (editing) emptyList() else agents?.pinned.orEmpty()
         val spaces = shown(snapshot).map { it.id }.toSet()
-        val pinnedTabs = pins.mapNotNull { snapshot.tab(it) }.filter { it.workspaceID in spaces && later[it.id] == null }
+        val pinnedTabs = pins.mapNotNull { snapshot.tab(it) }.filter { it.workspaceID in spaces && later[it.id] == null && nest[it.id] == null }
         if (pinnedTabs.isNotEmpty()) {
             item("pinned") {
                 Column(foldingSection()) {
@@ -794,7 +817,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                         folds.toggle("pinned", pinnedFolded) { pinnedFolded = it; Defaults.set("agents.pinnedFolded", it) }
                     }
                     if (!pinnedFolded) Column(Modifier.foldingRows(folds, "pinned")) {
-                        pinnedTabs.forEachIndexed { i, tab -> key(tab.id) { tabRow(tab, separator = i < pinnedTabs.lastIndex) } }
+                        pinnedTabs.forEachIndexed { i, tab -> key(tab.id) { unitRows(tab, separator = i < pinnedTabs.lastIndex) } }
                     }
                     Spacer(Modifier.height(18.dp))
                 }
@@ -805,7 +828,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         // rest: a row opens the pane that asked. By workspace too, as on
         // the desktop: what waits on you comes first, whichever workspace or
         // pin it is under.
-        val needsRows = if (editing) emptyList() else AgentAttention.needsYou(snapshot, urgent)
+        val needsRows = if (editing) emptyList() else AgentAttention.needsYou(snapshot, urgent, nest)
         if (needsRows.isNotEmpty()) {
             item("needs-you") {
                 Column(foldingSection()) {
@@ -834,7 +857,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         if (byWorkspace) {
             for (ws in shown(snapshot)) {
                 item("ws-" + ws.id) {
-                    val tabs = snapshot.tabs(ws, chatSort).filter { it.id !in pins && (editing || later[it.id] == null) }
+                    val tabs = snapshot.tabs(ws, chatSort).filter { it.id !in pins && (editing || (later[it.id] == null && nest[it.id] == null)) }
                     // A lone workspace is already the title; its chats still get
                     // a label on a phone to part them from the list above.
                     val lone = current(snapshot) != null
@@ -848,7 +871,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                             }) { tab -> TabRow(snapshot, tab, agents?.isMuted(tab) == true) }
                         } else {
                             tabs.forEachIndexed { i, tab ->
-                                key(tab.id) { tabRow(tab, separator = i < tabs.lastIndex || starting == ws.id) }
+                                key(tab.id) { unitRows(tab, separator = i < tabs.lastIndex || starting == ws.id) }
                             }
                         }
                         AnimatedVisibility(
@@ -861,7 +884,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
             }
         } else {
             // Working, dimmed: nothing to do there yet; then Settled.
-            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + later.keys)
+            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + later.keys, nest)
             item("working") {
                 Column(foldingSection()) {
                     if (working.isNotEmpty() || starting != null) {
@@ -874,7 +897,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                             key(tab.id) {
                                 val r = route(tab)
                                 Box(Modifier.graphicsLayer { alpha = if (r == openRoute) 1f else 0.55f }) {
-                                    tabRow(tab, separator = i < working.lastIndex || starting != null, route = r)
+                                    Column { unitRows(tab, separator = i < working.lastIndex || starting != null, route = r) }
                                 }
                             }
                         }
@@ -911,7 +934,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 if (!isFolded) {
                     tabs.forEachIndexed { i, tab ->
                         item("row-${tab.id}") {
-                            Box(foldingSection().foldingRows(folds, fk)) { tabRow(tab, separator = i < tabs.lastIndex, time = knowsTimes) }
+                            Column(foldingSection().foldingRows(folds, fk)) { unitRows(tab, separator = i < tabs.lastIndex, time = knowsTimes) }
                         }
                     }
                 }
@@ -1725,6 +1748,9 @@ internal fun RowScope.FormField(
 /** Where a `.grouped` List's headers and rows start on a phone: the list's
  *  own margin. The space bar's chips and the Needs You cards start here too
  *  (5f61966f), in line with "Chats" and the rows. */
+/** How far a swarm's worker sits in from its coordinator's row, as on iOS. */
+private val WorkerIndent = 20.dp
+
 // UIKit's layout margin: 16pt on a 402pt phone (measured on the iPhone 17
 // Pro: "Needs You" and the chips at 16.5), 20 from 414 up (Plus/Max).
 private val HomeMargin: androidx.compose.ui.unit.Dp
@@ -1894,8 +1920,19 @@ internal fun FoldHeader(title: String, count: Int, folded: Boolean, toggle: () -
 
 /** The attention layout's sorting: the tabs not under Needs You, split
  *  into the agents at work and the rest, each in the workspaces' order. The
- *  tab open stays in the section it was opened from. */
+ *  tab open stays in the section it was opened from.
+ *
+ *  A swarm's workers run in tabs of their own; `under` maps each one's tab
+ *  to its coordinator's, whose row they are listed under. The row goes
+ *  where the most urgent of them would. */
 object AgentAttention {
+    /** The tab whose row a tab is listed under. */
+    fun home(tab: String, under: Map<String, String>): String = under[tab] ?: tab
+
+    /** The swarm workers listed under a tab's row, in herdr's order. */
+    fun workers(tab: HerdrTab, snapshot: HerdrSnapshot, under: Map<String, String>): List<HerdrTab> =
+        if (tab.id !in under.values) emptyList() else snapshot.tabs.filter { under[it.id] == tab.id }
+
     fun split(
         snapshot: HerdrSnapshot,
         workspaces: List<HerdrWorkspace>,
@@ -1905,14 +1942,15 @@ object AgentAttention {
         pin: Pair<String, Boolean>?,
         /** The chats pinned to the top, which are in Pinned instead. */
         pinned: Set<String> = emptySet(),
+        under: Map<String, String> = emptyMap(),
     ): Pair<List<HerdrTab>, List<HerdrTab>> {
-        val listed = urgent.map { it.tabID }.toSet() + pinned
+        val listed = urgent.map { home(it.tabID, under) }.toSet() + pinned + under.keys
         val working = mutableListOf<HerdrTab>()
         val settled = mutableListOf<HerdrTab>()
         for (ws in workspaces) {
             for (tab in snapshot.tabs(ws, sort)) {
                 if (tab.id in listed) continue
-                val busy = pin?.takeIf { it.first == tab.id }?.second ?: isWorking(tab, snapshot)
+                val busy = pin?.takeIf { it.first == tab.id }?.second ?: isWorking(tab, snapshot, under)
                 if (busy) working.add(tab) else settled.add(tab)
             }
         }
@@ -1921,30 +1959,31 @@ object AgentAttention {
 
     /** One row per tab waiting on you, in the order its panes asked; the
      *  row opens the pane that asked first. */
-    fun needsYou(snapshot: HerdrSnapshot, urgent: List<HerdrPane>): List<Pair<HerdrTab, HerdrPane>> {
+    fun needsYou(snapshot: HerdrSnapshot, urgent: List<HerdrPane>, under: Map<String, String> = emptyMap()): List<Pair<HerdrTab, HerdrPane>> {
         val seen = HashSet<String>()
         return urgent.mapNotNull { pane ->
-            if (!seen.add(pane.tabID)) return@mapNotNull null
-            snapshot.tab(pane.tabID)?.let { it to pane }
+            val id = home(pane.tabID, under)
+            if (!seen.add(id)) return@mapNotNull null
+            snapshot.tab(id)?.let { it to pane }
         }
     }
 
     /** An agent at work, read from the panes as the desktop does: a plain
      *  shell's busy prompt is not one, and the tab's own status is the
      *  Mac's roll-up, which an older herdr leaves out. */
-    fun isWorking(tab: HerdrTab, snapshot: HerdrSnapshot): Boolean =
-        snapshot.panes(tab).any { it.agent != null && it.agentStatus == AgentStatus.Working }
+    fun isWorking(tab: HerdrTab, snapshot: HerdrSnapshot, under: Map<String, String> = emptyMap()): Boolean =
+        snapshot.panes.any { it.agent != null && it.agentStatus == AgentStatus.Working && home(it.tabID, under) == tab.id }
 
     /** The section the tab a route opens is in now; none for one waiting on you. */
-    fun pinned(route: String, snapshot: HerdrSnapshot, urgent: List<HerdrPane>): Pair<String, Boolean>? {
+    fun pinned(route: String, snapshot: HerdrSnapshot, urgent: List<HerdrPane>, under: Map<String, String> = emptyMap()): Pair<String, Boolean>? {
         val id = when {
             route.startsWith(AgentRoute.PANE_PREFIX) -> snapshot.pane(route.removePrefix(AgentRoute.PANE_PREFIX))?.tabID
             route.startsWith(AgentRoute.TAB_PREFIX) -> route.removePrefix(AgentRoute.TAB_PREFIX)
             else -> null
-        } ?: return null
+        }?.let { home(it, under) } ?: return null
         val tab = snapshot.tab(id) ?: return null
-        if (urgent.any { it.tabID == id }) return null
-        return id to isWorking(tab, snapshot)
+        if (urgent.any { home(it.tabID, under) == id }) return null
+        return id to isWorking(tab, snapshot, under)
     }
 }
 

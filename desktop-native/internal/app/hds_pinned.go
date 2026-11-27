@@ -176,10 +176,16 @@ func hdsSplitPinned(pins []string, rows []herdr.Conversation) (pinned, rest []he
 	for i, id := range pins {
 		at[id] = i
 	}
-	// A pin is a tab: every agent in it comes along, in the tab's order.
+	// A pin is a tab: every agent in it comes along, in the tab's order,
+	// and so do the tabs listed under it (a swarm's workers, hds_nest.go).
+	home := hdsHomes(rows)
 	slot := make([][]herdr.Conversation, len(pins))
 	for i := range rows {
-		if j, ok := at[rows[i].Tab.ID]; ok {
+		j, ok := at[rows[i].Tab.ID]
+		if !ok {
+			j, ok = at[home(rows[i])]
+		}
+		if ok {
 			slot[j] = append(slot[j], rows[i])
 			continue
 		}

@@ -452,3 +452,44 @@ object SwarmL {
         else -> null
     }
 }
+
+/** One swarm as the agents list needs it (GET /api/herdr/swarms): its
+ *  coordinator's pane and its other live members' panes. */
+data class AgentSwarmTeam(val lead: String, val panes: List<String>) {
+    companion object {
+        fun from(j: JsonValue): AgentSwarmTeam? {
+            val lead = j["coordinatorPane"]?.string?.takeIf { it.isNotEmpty() } ?: return null
+            val panes = j["panes"]?.array.orEmpty().mapNotNull { it.string }.filter { it.isNotEmpty() && it != lead }
+            return AgentSwarmTeam(lead, panes)
+        }
+
+        /** Each worker's tab, to the tab whose row it is listed under: its
+         *  coordinator's, or that one's own coordinator's when a worker leads
+         *  a swarm of its own. Only tabs in the snapshot, in one workspace; a
+         *  member in its coordinator's own tab is that tab's own agent. */
+        fun under(snapshot: HerdrSnapshot, teams: List<AgentSwarmTeam>): Map<String, String> {
+            val direct = HashMap<String, String>()
+            for (team in teams) {
+                val lead = snapshot.pane(team.lead) ?: continue
+                val leadTab = snapshot.tab(lead.tabID) ?: continue
+                for (id in team.panes) {
+                    val p = snapshot.pane(id) ?: continue
+                    if (p.tabID == lead.tabID || p.tabID in direct) continue
+                    if (snapshot.tab(p.tabID)?.workspaceID != leadTab.workspaceID) continue
+                    direct[p.tabID] = lead.tabID
+                }
+            }
+            val out = HashMap<String, String>()
+            for ((tab, first) in direct) {
+                var home = first
+                for (i in 0 until 8) {
+                    val up = direct[home] ?: break
+                    if (up == tab) break
+                    home = up
+                }
+                if (home != tab) out[tab] = home
+            }
+            return out
+        }
+    }
+}

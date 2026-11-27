@@ -347,6 +347,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         if (loop != null) return
         loop = scope.launch { run() }
         prLoop = scope.launch { pollPRs() }
+        swarmLoop = scope.launch { pollSwarms() }
     }
 
     fun stop() {
@@ -356,6 +357,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         dropTimer = null
         prLoop?.cancel()
         prLoop = null
+        swarmLoop?.cancel()
+        swarmLoop = null
         val s = socket
         socket = null
         CoroutineScope(Dispatchers.IO).launch { runCatching { s?.close() } }
@@ -768,6 +771,51 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         }
         val next = map.mapNotNull { (k, v) -> HerdrPR.from(v)?.let { k to it } }.toMap()
         if (next != prs) prs = next
+    }
+
+    // Swarms
+
+    /** The computer's swarms, as the list needs them: each coordinator's
+     *  pane and its workers'. A worker runs in a tab of its own, which the
+     *  list shows under its coordinator's row, not again beside it
+     *  (X: Miaouqb5l). */
+    var swarms by mutableStateOf<List<AgentSwarmTeam>>(emptyList()); private set
+    private var swarmLoop: Job? = null
+    /** False once the computer's Alma turned GET /api/herdr/swarms away. */
+    private var swarmsSupported = true
+
+    /** Each swarm worker's tab, to its coordinator's tab. */
+    val swarmUnder: Map<String, String> get() = AgentSwarmTeam.under(snapshot, swarms)
+
+    /** Every 30 seconds while connected, and soon after a tab opens or
+     *  closes: a swarm adding workers opens their tabs. */
+    private suspend fun pollSwarms() {
+        var tabs: Set<String> = emptySet()
+        while (coroutineContext.isActive && swarmsSupported) {
+            if (available == true && connected && herdrOnline) {
+                tabs = snapshot.tabs.map { it.id }.toSet()
+                loadSwarms()
+            }
+            for (i in 0 until 15) {
+                delay(2_000)
+                if (connected && herdrOnline && snapshot.tabs.map { it.id }.toSet() != tabs) {
+                    delay(2_000) // once the swarm saved its new members
+                    break
+                }
+            }
+        }
+    }
+
+    private suspend fun loadSwarms() {
+        val r = try { backend.get("/api/herdr/swarms") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null } ?: return
+        val list = r.json?.get("swarms")?.array
+        if (!r.isOK || list == null) {
+            // An older Alma answers with its web app, or 404.
+            if (r.status == 404 || (r.isOK && r.json?.get("swarms") == null)) swarmsSupported = false
+            return
+        }
+        val next = list.mapNotNull { AgentSwarmTeam.from(it) }
+        if (next != swarms) swarms = next
     }
 
     /** Merges the PR a pane's folder is on, the way its repository allows. */

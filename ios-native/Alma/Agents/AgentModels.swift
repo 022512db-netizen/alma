@@ -288,6 +288,50 @@ struct HerdrSnapshot: Equatable, Sendable {
 
 // MARK: - Pull requests
 
+/// One swarm as the agents list needs it (GET /api/herdr/swarms): its
+/// coordinator's pane and its other live members' panes.
+struct AgentSwarmTeam: Equatable, Sendable {
+    var lead: String
+    var panes: [String]
+
+    init(lead: String, panes: [String]) {
+        self.lead = lead
+        self.panes = panes
+    }
+
+    init?(_ j: JSONValue) {
+        guard let lead = j["coordinatorPane"]?.string, !lead.isEmpty else { return nil }
+        self.lead = lead
+        panes = (j["panes"]?.array ?? []).compactMap(\.string).filter { !$0.isEmpty && $0 != lead }
+    }
+
+    /// Each worker's tab, to the tab whose row it is listed under: its
+    /// coordinator's, or that one's own coordinator's when a worker leads
+    /// a swarm of its own. Only tabs in the snapshot, in one workspace; a
+    /// member in its coordinator's own tab is that tab's further agent.
+    static func under(_ snapshot: HerdrSnapshot, _ teams: [AgentSwarmTeam]) -> [String: String] {
+        var direct: [String: String] = [:]
+        for team in teams {
+            guard let lead = snapshot.pane(team.lead), let leadTab = snapshot.tab(lead.tabID) else { continue }
+            for id in team.panes {
+                guard let p = snapshot.pane(id), p.tabID != lead.tabID, direct[p.tabID] == nil,
+                      snapshot.tab(p.tabID)?.workspaceID == leadTab.workspaceID else { continue }
+                direct[p.tabID] = lead.tabID
+            }
+        }
+        var out: [String: String] = [:]
+        for (tab, first) in direct {
+            var home = first
+            for _ in 0..<8 {
+                guard let up = direct[home], up != tab else { break }
+                home = up
+            }
+            if home != tab { out[tab] = home }
+        }
+        return out
+    }
+}
+
 /// The GitHub pull request a pane's folder is on: its branch's PR, as the
 /// computer's `gh` sees it (GET /api/herdr/prs).
 struct HerdrPR: Hashable, Sendable {
