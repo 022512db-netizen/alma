@@ -236,7 +236,8 @@ export const bashTool = tagNativeTool(
             'A foreground command with an explicit `timeout` blocks for up to that long (max 600s) and comes back `timedOut: true` if it ' +
             'overruns — so pass `timeout` when you want to keep a command in the foreground for that duration. ' +
             'With no `timeout` it gets a 120s deadline but is moved to a background shell if it is still running after 60s, and you then ' +
-            'wait using BashOutput (default blocking read, bounded to 30s), not rapid polling or TaskOutput. Background shells (run_in_background) have NO default timeout — pass `timeout` only to bound them.',
+            'wait using BashOutput (default blocking read, bounded to 30s), not rapid polling or TaskOutput. Background shells (run_in_background) have NO default timeout — pass `timeout` only to bound them. ' +
+            'To create or change a file, use Write or Edit, not a python/sed/perl/echo/heredoc command: only their changes reach the thread\'s diff, file history and review.',
         inputSchema: zodSchema(bashInputSchema),
         outputSchema: zodSchema(bashOutputSchema),
         execute: async ({ command, description, timeout, run_in_background = false }, options) => {

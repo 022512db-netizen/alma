@@ -2,8 +2,8 @@
   "tools": {
     "Bash": {
       "name": "Bash",
-      "digest": "2c505b7bf118ce9a",
-      "units": 1907,
+      "digest": "1e4ce4a5f0a68433",
+      "units": 2067,
       "cjk": 0
     },
     "BashOutput": {
