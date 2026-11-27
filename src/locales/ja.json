@@ -1421,6 +1421,12 @@
                 "off": "オフ",
                 "days": "%d 日後"
             },
+            "autoArchive": {
+                "title": "非アクティブなチャットを自動アーカイブ",
+                "off": "オフ",
+                "day": "1 日",
+                "days": "%d 日"
+            },
             "autoCompact": {
                 "title": "自動圧縮",
                 "enable": "自動圧縮を有効にする",

@@ -119,6 +119,7 @@ var settingsExtra = []struct {
 	{"general", "settings-general-analytics", "settings.general.analytics.enable", "Enable anonymous analytics", "analytics telemetry privacy", ""},
 	{"chat", "settings-chat-selection-actions", "settings.chat.selectionActions.title", "Ask about selected text", "selection actions selected text", ""},
 	{"chat", "settings-chat-auto-settle", "settings.chat.autoSettle.title", "Mark inactive threads Done", "auto settle inactive done inbox", ""},
+	{"chat", "settings-chat-auto-archive", "settings.chat.autoArchive.title", "Auto-archive inactive chats", "auto archive inactive old idle chats threads", ""},
 	{"network", "settings-network-llm", "settings.network.llmTimeouts", "LLM Timeouts", "timeout stream idle llm", ""},
 	{"network", "settings-network-remote-routes", "settings.network.remoteRoutes", "Remote computers", "remote computer route lan local network tailscale tailnet relay direct 远程 路线 中继 リモート", ""},
 	{"ui", "settings-ui-haptics", "settings.ui.haptics", "Trackpad Haptics", "haptics trackpad feedback", "darwin"},

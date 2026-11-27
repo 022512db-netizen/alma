@@ -137,9 +137,10 @@ To change voice: `alma config set tts.voiceId "<voice_id>"`
 
 ### Chat
 
-| Path                | Values                 | Description        |
-| ------------------- | ---------------------- | ------------------ |
-| `chat.defaultModel` | `providerId:modelName` | Default chat model |
+| Path                           | Values                 | Description                                                                                                                    |
+| ------------------------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `chat.defaultModel`            | `providerId:modelName` | Default chat model                                                                                                             |
+| `chat.autoArchiveInactiveDays` | `0` (off) / days       | Archive chats with no new message for this many days (favorites, pinned, To Do, In Progress kept; a new message un-archives) |
 
 ### Telegram
 

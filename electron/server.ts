@@ -332,6 +332,7 @@ import { ALMA_ACTIVITY_KEY_HEADER, ALMA_TIMEOUT_HEADER, ALMA_RETRY_ATTEMPTS_HEAD
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 import { parseStoredSettings } from './services/storedSettings';
+import { ThreadAutoArchiver, AUTO_ARCHIVE_CANDIDATES_SQL, autoArchiveDays, revivePatch, type AutoArchiveCandidate } from './thread-auto-archive';
 import {
     getModelCapabilitiesForApi,
     getModelCapabilitiesForApiSync,
@@ -3753,6 +3754,9 @@ delete process.env.ALMA_GO_GATEWAY_LIMITS;
 const GO_MEMORY_SLEEP = !!(GO_BRIDGE_SECRET && process.env.ALMA_GO_MEMORY_SLEEP);
 delete process.env.ALMA_GO_MEMORY_SLEEP;
 if (GO_MEMORY_SLEEP) memorySleepService.disableForGo();
+// The Go server runs the inactive-chat auto-archive sweep (thread-auto-archive.ts).
+const GO_THREAD_AUTO_ARCHIVE = !!(GO_BRIDGE_SECRET && process.env.ALMA_GO_THREAD_AUTO_ARCHIVE);
+delete process.env.ALMA_GO_THREAD_AUTO_ARCHIVE;
 // B94: the Go server runs the scheduled plugin update checks.
 const GO_PLUGIN_UPDATES = !!(GO_BRIDGE_SECRET && process.env.ALMA_GO_PLUGIN_UPDATES);
 delete process.env.ALMA_GO_PLUGIN_UPDATES;
@@ -4081,6 +4085,8 @@ export class APIServer {
     /** One timer drives every loop; see ensureLoopTimer. */
     private loopTimer: NodeJS.Timeout | null = null;
     private threadTrashTimer: NodeJS.Timeout | null = null;
+    /** chat.autoArchiveInactiveDays' sweep (thread-auto-archive.ts); null while the Go server runs it. */
+    private threadAutoArchiver: ThreadAutoArchiver | null = null;
     /** Threads with a live loop, so a tick never scans the whole table. */
     private loopingThreadIds = new Set<string>();
     private generationTimerResetRefs = new Map<string, InactivityTimerResetRef>();
@@ -17661,6 +17667,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             this.activityRecorderService.updateConfig(recorderSection as Record<string, unknown>);
         }
 
+        // Auto-archive: a new or shorter window applies now, not at the next hour.
+        if (this.threadAutoArchiver && autoArchiveDays(mergedSettings) !== autoArchiveDays(existingData)) {
+            this.threadAutoArchiver.kick();
+        }
+
         // The "Device name" setting: /api/health answers with it at once,
         // and the relay syncs below re-register under it when it changed.
         setCustomDeviceName(mergedSettings.deviceName);
@@ -25500,6 +25511,10 @@ ${memoryList}`;
         // Use getThreadWithMessages to get only messages in the active path (handles branching correctly)
         const threadWithMessages = databaseService.getThreadWithMessages(threadId);
         if (savedUserMessageId && threadWithMessages) {
+            // A message sent in an archived chat brings it back (by hand or
+            // auto-archived alike): metadata only, under the event below.
+            const revive = revivePatch(threadWithMessages.metadata);
+            if (revive) databaseService.updateThread(threadId, { metadata: revive }, { skipUpdatedAt: true });
             // Small metadata event only: the sidebar otherwise kept the old
             // participation time until reload. Never send a message snapshot.
             this.broadcastThreadSync('thread_updated', databaseService.getThreadById(threadId));
@@ -33428,6 +33443,27 @@ ${memoryList}`;
                                 this.threadTrashTimer = setInterval(() => this.purgeExpiredThreadTrash(), 24 * 60 * 60 * 1000);
                                 this.threadTrashTimer.unref?.();
                             }
+                        },
+                    ],
+                    // Auto-archive inactive chats (chat.autoArchiveInactiveDays): now and hourly.
+                    [
+                        'threadAutoArchive',
+                        () => {
+                            if (GO_THREAD_AUTO_ARCHIVE || this.threadAutoArchiver) return;
+                            this.threadAutoArchiver = new ThreadAutoArchiver({
+                                days: () => autoArchiveDays(parseStoredSettings(databaseService.getSettings())),
+                                store: () => {
+                                    const sqlite = databaseService.getSqlite();
+                                    if (!sqlite) return null;
+                                    return {
+                                        candidates: cutoff => sqlite.prepare(AUTO_ARCHIVE_CANDIDATES_SQL).all(cutoff) as AutoArchiveCandidate[],
+                                        patchMetadata: (id, patch) => databaseService.updateThread(id, { metadata: patch }, { skipUpdatedAt: true }),
+                                    };
+                                },
+                                busy: id => this.activeGenerations.has(id),
+                                broadcast: row => this.broadcastThreadSync('thread_updated', row),
+                            });
+                            this.threadAutoArchiver.start();
                         },
                     ],
                     // Cleanup stale tool states from previous crashes/restarts

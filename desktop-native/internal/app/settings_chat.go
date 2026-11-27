@@ -141,6 +141,7 @@ func (a *App) settingsChat(c *ui.Context, p *theme.Palette) {
 		sGroup(c.Key("context"), p, T("settings.groups.context", "Context"), func() {
 			a.chatAutoCompact(c, p)
 			a.ux25AutoSettleRow(c, p) // ux25_autosettle.go
+			a.autoArchiveRow(c, p)    // ux_autoarchive.go
 		})
 		sAdvanced(c, p, "chat", chatAdvancedAnchors, func() { a.chatAdvanced(c, p) })
 	})

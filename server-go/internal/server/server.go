@@ -359,6 +359,8 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, usage.MigrationGroup, "ALMA_GO_USAGE_MIGRATION") // B55
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, memories.Group, "ALMA_GO_MEMORY_SLEEP")          // B76
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, plugins.Group, "ALMA_GO_PLUGIN_UPDATES")         // B94
+	// Auto-archive inactive chats: Go sweeps, Node's ThreadAutoArchiver idles.
+	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, threadshttp.Group, threadshttp.AutoArchiveEnv)
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, gatewayLimitsRegistry(s.Registry), providers.Group, providers.GatewayLimitsEnv) // G19b
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, threads.Group, "ALMA_GO_DB_READS")               // Node's page cache shrinks
 	cfg.Child.Env, s.goTurns = turnsChildEnv(cfg.Child.Env, s.Registry)
@@ -1340,6 +1342,19 @@ func New(cfg Config) *Server {
 			s.DiscordBrain.SettingsWritten(previous, current)
 		}
 	}
+	if s.trash != nil && s.Registry.Enabled(threadshttp.Group) {
+		// restartSettingsDependents' auto-archive line: a new
+		// chat.autoArchiveInactiveDays runs a pass at once.
+		prev := s.Settings.AfterWrite
+		s.Settings.AfterWrite = func(previous, current *jsonx.Object) {
+			if prev != nil {
+				prev(previous, current)
+			}
+			if threadshttp.AutoArchiveDays(previous) != threadshttp.AutoArchiveDays(current) {
+				s.trash.KickAutoArchive()
+			}
+		}
+	}
 	// The WeChat bot's brain (WeixinBridge) runs here unless
 	// ALMA_NODE_WEIXIN=1, and its WeixinBot transport too (G13b) unless
 	// ALMA_NODE_CHANNEL_WEIXIN=1 (internal/weixinbridge; ownership is fixed
@@ -1882,6 +1897,15 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	if s.Registry.Enabled(memories.Group) && s.MemSleep != nil {
 		go s.MemSleep.RunScheduler(ctx, s.goReady)
+	}
+	if s.trash != nil && s.Registry.Enabled(threadshttp.Group) {
+		go s.trash.RunAutoArchive(ctx, s.goReady, func(ctx context.Context) (float64, error) {
+			st, err := s.Settings.Stored(ctx)
+			if err != nil {
+				return 0, err
+			}
+			return threadshttp.AutoArchiveDays(st), nil
+		})
 	}
 	if s.Registry.Enabled(plugins.Group) && s.Plugins != nil {
 		go s.Plugins.Run(ctx, s.pluginsCheckReady) // B94

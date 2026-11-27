@@ -1524,6 +1524,12 @@
                 "off": "Off",
                 "days": "After %d days"
             },
+            "autoArchive": {
+                "title": "Auto-archive inactive chats",
+                "off": "Off",
+                "day": "1 day",
+                "days": "%d days"
+            },
             "autoCompact": {
                 "title": "Auto Compact",
                 "enable": "Enable Auto Compact",

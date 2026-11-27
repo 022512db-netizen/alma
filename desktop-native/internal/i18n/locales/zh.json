@@ -1522,6 +1522,12 @@
                 "off": "关闭",
                 "days": "%d 天后"
             },
+            "autoArchive": {
+                "title": "自动归档闲置会话",
+                "off": "关闭",
+                "day": "1 天",
+                "days": "%d 天"
+            },
             "autoCompact": {
                 "title": "自动压缩",
                 "enable": "启用自动压缩",

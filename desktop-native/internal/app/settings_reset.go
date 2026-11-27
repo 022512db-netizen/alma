@@ -36,6 +36,7 @@ func init() {
 		"chat.browserAutoPip":                  true,  // on unless false
 		"chat.browserPipAboveApps":             false, // bp_pip_level.go: off unless true
 		"chat.autoSettleDays":                  0.0,
+		"chat.autoArchiveInactiveDays":         0.0, // ux_autoarchive.go: Off
 		"chat.autoCompact.summaryModel":        "",
 	} {
 		if _, ok := settingsDefaults[k]; !ok {
@@ -68,7 +69,7 @@ var settingsResetPaths = map[string][]string{
 		"chat.autoSuggestions.enabled", "chat.showNewChatSuggestions", "chat.openLinksInApp", "chat.defaultToolSelection", "chat.defaultSkillSelection",
 		"chat.soundEffects.enabled", "chat.soundEffects.synthPreset", "chat.soundEffects.volume",
 		"chat.autoCompact.enabled", "chat.autoCompact.threshold", "chat.autoCompact.keepRecentMessages",
-		"chat.autoCompact.summaryModel", "chat.autoSettleDays", "chat.temperature", "chat.maxTokens",
+		"chat.autoCompact.summaryModel", "chat.autoSettleDays", "chat.autoArchiveInactiveDays", "chat.temperature", "chat.maxTokens",
 		"chat.singleDollarTextMath", "chat.infographicEnabled", "chat.browserAutoPip", "chat.browserPipAboveApps", "tools.hashlineEdit",
 		"chat.followUpBehavior",
 	},

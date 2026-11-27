@@ -150,6 +150,9 @@ type Service struct {
 	ActivateIdle func(ctx context.Context) bool
 
 	active activeState
+
+	// aa is the auto-archive sweep's kick (autoarchive.go).
+	aa aaClock
 }
 
 var threadsTable = &dbrow.Table{Name: "chat_threads", Cols: []dbrow.Col{
