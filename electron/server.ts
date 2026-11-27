@@ -12,6 +12,7 @@ import { unquoteTitle } from './title-quotes';
 import { wellFormedJsonStringify } from './well-formed-json';
 import { stripAlmaNotificationFromParts } from './alma-notification-channel';
 import { isStreamTerminationError } from './stream-termination';
+import { ANNOUNCED_NUDGE, announcedNextStep, MAX_ANNOUNCED_CONTINUES } from './announced-next-step';
 import { CompletionRecovery } from './completionRecovery';
 import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, resolveThreadFileMessage, ThreadFileDeliveryError } from './threadFileDelivery';
 import { noticesForModel, parseThreadNotice, threadNoticeMessage, threadNoticeNoContext, ThreadNoticeError } from './threadNotice';
@@ -29383,6 +29384,7 @@ ${memoryList}`;
         // output was truncated at the max-token limit. In those cases we feed the
         // conversation back and keep going, bounded to avoid a true runaway.
         let autoContinueCount = 0;
+        let announcedContinues = 0;
         // When a continuation (AutoContinue / AttemptCompletion reminder) re-enters
         // the loop it streams into the SAME assistant bubble (same uiMessageId), but
         // readUIMessageStream starts from an empty message, so the throttled DB
@@ -30767,8 +30769,15 @@ ${memoryList}`;
                 // The stream died inside a tool call's arguments: no call, no result,
                 // nothing above fires for finishReason 'other' with zero calls.
                 const cutOffTool = findCutOffToolInput(lastStreamedParts);
+                const stoppedUnfinished = stoppedMidTools || truncated || unfinishedTools || (unrecognisedStop && toolCalls > 0) || !!cutOffTool;
+                const announced =
+                    !stoppedUnfinished &&
+                    !!selectedTools &&
+                    Object.keys(selectedTools).length > 0 &&
+                    announcedContinues < MAX_ANNOUNCED_CONTINUES &&
+                    announcedNextStep(lastStep);
 
-                if (stoppedMidTools || truncated || unfinishedTools || (unrecognisedStop && toolCalls > 0) || cutOffTool) {
+                if (stoppedUnfinished || announced) {
                     if (!stoppedMidTools && !truncated) {
                         // Say it plainly in the log: the next report of this should be
                         // diagnosable without guessing at the provider's vocabulary.
@@ -30780,9 +30789,12 @@ ${memoryList}`;
                         const responseMessages = await withTimeout(turnResponseMessages(result), USAGE_METRICS_TIMEOUT_MS);
                         if (responseMessages?.messages) {
                             autoContinueCount++;
-                            const nudge = cutOffTool
-                                ? `Your previous ${cutOffTool} tool call was cut off in transit while its arguments were streaming, so it never ran. Issue it again; if its arguments are very long, split the work into smaller calls.`
-                                : truncated
+                            if (announced) announcedContinues++;
+                            const nudge = announced
+                                ? ANNOUNCED_NUDGE
+                                : cutOffTool
+                                  ? `Your previous ${cutOffTool} tool call was cut off in transit while its arguments were streaming, so it never ran. Issue it again; if its arguments are very long, split the work into smaller calls.`
+                                  : truncated
                                   ? 'Your previous message reached the output length limit and was cut off. Continue from exactly where you left off; do not repeat any text you already wrote.'
                                   : 'Your turn ended before the task was finished. Continue working from where you left off until it is fully complete.';
                             // Resume from what the last step was actually sent (the

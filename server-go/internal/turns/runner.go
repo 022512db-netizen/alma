@@ -1136,6 +1136,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		notification  string
 		autoContinues int
 		maxAutoCont   = maxAutoContinue()
+		announced     int
 		prevReasoning bool
 		acpDenials    int
 		// firstWaiting is a first row held for the next chunk (firstRowWaits).
@@ -1684,10 +1685,14 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			last = steps[len(steps)-1]
 		}
 		cut := findCutOffToolInput(lastRaw)
-		if acpHost == nil && !geminiCompletion && last != nil && autoContinues < maxAutoCont && shouldAutoContinue(last, cut) {
+		announces := tools != nil && len(tools.Tools) > 0 && announced < maxAnnouncedContinues && announcedNextStep(last)
+		if acpHost == nil && !geminiCompletion && last != nil && autoContinues < maxAutoCont && (shouldAutoContinue(last, cut) || announces) {
 			autoContinues++
 			nudge := "Your turn ended before the task was finished. Continue working from where you left off until it is fully complete."
 			switch {
+			case announces && !shouldAutoContinue(last, cut):
+				announced++
+				nudge = announcedNudge
 			case cut != "":
 				nudge = "Your previous " + cut + " tool call was cut off in transit while its arguments were streaming, so it never ran. Issue it again; if its arguments are very long, split the work into smaller calls."
 			case last.FinishReason == "length":
@@ -1799,6 +1804,24 @@ func copyMap[K comparable](m map[K]float64) map[K]float64 {
 		out[k] = v
 	}
 	return out
+}
+
+// maxAnnouncedContinues caps announcedNextStep's continuations in a turn.
+const maxAnnouncedContinues = 2
+
+const announcedNudge = "Your message ended by announcing your next step, but you made no tool call, so that step never ran. Carry it out now with your tools; if there is nothing left to do, say so in one sentence."
+
+// announcedNextStep: the model's last step ended on a colon, announcing what
+// it would do next ("同时我先排查 19 的 .bashrc 有没有拖慢启动的东西："), and
+// stopped there with no tool call, so the step never ran and the person had
+// to type 继续 again and again (Discord: signalhill, DeepSeek V4.1 Flash).
+// Node has the same rule (electron/announced-next-step.ts).
+func announcedNextStep(last *ai.StepResult) bool {
+	if last == nil || last.FinishReason != "stop" || len(last.ToolCalls()) > 0 {
+		return false
+	}
+	text := strings.TrimRight(last.Text(), " \t\r\n*_`")
+	return strings.HasSuffix(text, ":") || strings.HasSuffix(text, "：")
 }
 
 // shouldAutoContinue is streamTurn's same-bubble continuation trigger.

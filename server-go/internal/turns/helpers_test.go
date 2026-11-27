@@ -245,6 +245,27 @@ func TestShouldAutoContinue(t *testing.T) {
 	}
 }
 
+func TestAnnouncedNextStep(t *testing.T) {
+	text := func(s string) []ai.StreamPart { return []ai.StreamPart{{Type: "text", Text: s}} }
+	cases := []struct {
+		finish string
+		parts  []ai.StreamPart
+		want   bool
+	}{
+		{"stop", text("同时我先排查 19 的 .bashrc 有没有拖慢启动的东西："), true},
+		{"stop", text("**Next, checking the logs:**\n"), true},
+		{"stop", text("Done. Everything works."), false},
+		{"stop", append(text("Running it:"), ai.StreamPart{Type: "tool-call"}), false},
+		{"length", text("Running it:"), false},
+		{"stop", nil, false},
+	}
+	for _, c := range cases {
+		if got := announcedNextStep(&ai.StepResult{FinishReason: c.finish, Content: c.parts}); got != c.want {
+			t.Errorf("%s %+v: got %v", c.finish, c.parts, got)
+		}
+	}
+}
+
 func TestToTurnError(t *testing.T) {
 	e := toTurnError("boom")
 	if e.Message != "boom" || e.Name != "Error" {
