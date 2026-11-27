@@ -96,6 +96,25 @@ func (a *App) x1TxSelMessage(ts *threadState, sel ui.TextSelection, want string)
 	return best
 }
 
+// x1TxSelRow is the message of ts whose row on screen the selection
+// overlaps most, its text aside: what a row shows is not always in its
+// text parts (a link, a tool's output, reasoning). "" when none does.
+func (a *App) x1TxSelRow(ts *threadState, sel ui.TextSelection) string {
+	s := a.x1Tx()
+	best, area := "", float32(0)
+	for i := range ts.data.Messages {
+		m := &ts.data.Messages[i]
+		rr, ok := s.rows[m.ID]
+		if !ok || rr.frame+2 < s.frame {
+			continue
+		}
+		if ov := x1RectOverlap(rr.r, sel.Rect); ov > area {
+			best, area = m.ID, ov
+		}
+	}
+	return best
+}
+
 // x1RectOverlap is the area a and b share; a zero-height selection
 // rectangle counts its width.
 func x1RectOverlap(a, b ui.Rect) float32 {

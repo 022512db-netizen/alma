@@ -68,8 +68,9 @@ func (a *App) w5SelEvaluate(st *msgSelToolbar, sel ui.TextSelection, sig string,
 		return true
 	}
 	ws.snip, ws.text = src, text
-	*st = msgSelToolbar{open: true, sig: sig, evaluated: sig, text: text, msgID: src.msgID, threadID: ts.id, rect: sel.Rect,
-		parts: append([]ui.SelectedText(nil), sel.Parts...), w: st.w,
+	ax, ay := msgSelAnchor(sel)
+	*st = msgSelToolbar{open: true, sig: sig, evaluated: sig + "@" + ts.id, text: text, msgID: src.msgID, threadID: ts.id, rect: sel.Rect,
+		ax: ax, ay: ay, free: true, parts: append([]ui.SelectedText(nil), sel.Parts...), w: st.w, h: st.h, lists: st.lists,
 		translatable: src.msgID != "" && msgOffersTranslation(text, a.msgTranslateTarget()),
 		busy:         st.busy, busyX: st.busyX, busyY: st.busyY, busyW: st.busyW}
 	return true

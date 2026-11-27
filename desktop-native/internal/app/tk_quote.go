@@ -104,12 +104,30 @@ func (a *App) tkFileQuote(c *ui.Context, p *theme.Palette, s *artState) {
 		q.open = false
 	}
 	if !q.open && !sel.Dragging && sig != q.dismissed && sig != q.sig {
+		own := kind == "code" && sel.Scope == q.codeScope || kind == "md" && x1RectOverlap(sel.Rect, a.tk.qArea) > 0
+		if own && qsExpandClick(c, sel) { // qs_select.go: a double click takes the line
+			q.dismissed, q.sig = "", "" // a new gesture: the line opens it even if dismissed before
+			return
+		}
 		q.sig = sig
 		a.tkQuoteEvaluate(sel, kind, v.path, v.content.Content)
 	}
 	if q.open {
 		a.tkQuotePopupView(c, p, s)
 	}
+}
+
+// tkOwnsSelection: sel is in the file preview drawn last frame, whose
+// quote popup (tkFileQuote) answers it, not the chat's pill.
+func (a *App) tkOwnsSelection(sel ui.TextSelection) bool {
+	q := &a.tk.qPop
+	switch q.lastKind {
+	case "code":
+		return sel.Scope == q.codeScope
+	case "md":
+		return x1RectOverlap(sel.Rect, a.tk.qArea) > 0 && sel.Rect.X >= a.tk.qArea.X-1
+	}
+	return false
 }
 
 // tkQuoteEvaluate is handleMouseUp: the code view takes whole lines, the
@@ -250,8 +268,12 @@ func (a *App) tkQuotePopupView(c *ui.Context, p *theme.Palette, s *artState) {
 		shift = -over
 	}
 	left := area.X + max(8, x+8+shift)
-	top := q.y - 8 - a.czQuoteHeight(q.h) // measured before it wraps (cz_quote.go)
-	if q.below {
+	// Over the line, by the row's height (cz_quote.go) or, wrapped in a
+	// narrow pane, by all of it, so that its second row does not cover
+	// the line it quotes.
+	top := q.y - 8 - max(q.h, a.czQuoteHeight(q.h))
+	below := q.below || top < area.Y
+	if below {
 		top = q.y + 20
 	}
 	ui.Overlay(c, func() {
@@ -261,20 +283,20 @@ func (a *App) tkQuotePopupView(c *ui.Context, p *theme.Palette, s *artState) {
 		if capW > 0 {
 			pop.MaxWidth(capW)
 		}
-		// animate-in fade-in zoom-in-95 duration-150
-		if !q.entered {
-			q.entered = true
-			pop.Jump("in", 0)
+		// fade-in zoom-in-95, grown from the pointer that let the
+		// selection go (qs_select.go)
+		b := pop.LayoutBounds()
+		if b.W > 0 {
+			q.w, q.h = b.W, b.H // measured first, as useLayoutEffect measures
 		}
-		in := pop.AnimateWith("in", 1, 150*time.Millisecond, cssEase)
-		pop.TransformOrigin(.5, .5).Scale(.95+.05*in, .95+.05*in)
-		if b := pop.LayoutBounds(); b.W > 0 {
-			q.w, q.h = b.W, b.H
-			pop.Opacity(in)
-		} else {
-			pop.Opacity(0) // measured first, as useLayoutEffect measures
-			c.Invalidate()
+		ox, oy := float32(0), float32(1)
+		if q.w > 0 {
+			ox = min(max((q.x-left)/q.w, 0), 1)
 		}
+		if below {
+			oy = 0
+		}
+		qsGrowIn(c, pop, &q.entered, ox, oy, b.W > 0)
 		first := true
 		button := func(key string, icon *ui.SVG, label string) bool {
 			b := ui.ButtonBase(c.Key(key)).Padding(3.25, 6.5).Gap(4.875).AlignItems(ui.Center).Label(label).Transition(colorFade(hoverDuration))
@@ -324,7 +346,7 @@ func (a *App) tkQuotePopupView(c *ui.Context, p *theme.Palette, s *artState) {
 				})
 			}
 		})
-		if pop.PressedOutside() && !a.x1QuotePressIn(pop, left, top, area) { // x1_quote.go: only outside the scroll container
+		if pop.PressedOutside() && !a.x1QuotePressIn(pop, left, top, area) || pop.OverlayShortcut(0, ui.KeyEscape) { // x1_quote.go: only outside the scroll container
 			q.open, q.dismissed = false, q.sig
 		}
 	})
@@ -415,8 +437,11 @@ func (a *App) tkQuoteCard(c *ui.Context, p *theme.Palette) {
 		q.entered = true
 		card.Jump("in", 0)
 	}
-	in := card.AnimateWith("in", 1, 200*time.Millisecond, cssEase)
-	card.Opacity(in).Translate(0, 6.5*(1-in))
+	in := card.AnimateWith("in", 1, 200*time.Millisecond, qsEaseOut) // qs_select.go
+	card.Opacity(in)
+	if !c.Preferences().ReduceMotion {
+		card.Translate(0, 6.5*(1-in))
+	}
 	card.Children(func() {
 		ui.Row(c).FillWidth().Padding(4.875, 9.75).Gap(6.5).AlignItems(ui.Center).
 			Background(p.Muted.Alpha(.2)).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(.4)).Children(func() {

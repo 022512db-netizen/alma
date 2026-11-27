@@ -20,6 +20,10 @@ type TextSelection struct {
 	// coordinates: once a drag let the selection go, where it was released
 	// (a mouseup's clientX and clientY).
 	PointerX, PointerY float32
+	// Unit is what the press that made it selects by: 1 a rune, 2 a word
+	// (a double click), 3 a line (a triple click); 0 for a selection made
+	// otherwise (the keyboard, Select All, SelectText).
+	Unit int
 }
 
 // TextSelection returns the window's current non-empty text selection
@@ -38,7 +42,7 @@ func (c *Context) TextSelection() (TextSelection, bool) {
 	if len(parts) == 0 {
 		return TextSelection{}, false
 	}
-	sel := TextSelection{Scope: scope, Parts: parts, Dragging: rt.selection.dragging, PointerX: rt.pointerX, PointerY: rt.pointerY}
+	sel := TextSelection{Scope: scope, Parts: parts, Dragging: rt.selection.dragging, PointerX: rt.pointerX, PointerY: rt.pointerY, Unit: rt.selection.unit}
 	if f := rt.states[rt.focused]; f != nil && rt.windowFocus() && f.textScope == scope {
 		sel.Visible = true
 	}
@@ -96,6 +100,26 @@ func (c *Context) TextSelection() (TextSelection, bool) {
 	}
 	sel.Rect = r
 	return sel, true
+}
+
+// SelectText replaces the window's text selection with runes fromAt of
+// paragraph fromID through toAt of paragraph toID, as a drag let go there
+// would leave it. The IDs are SelectedText IDs, of paragraphs in one
+// Selectable container. It reports whether they were.
+func (c *Context) SelectText(fromID uint64, fromAt int, toID uint64, toAt int) bool {
+	rt := c.runtime()
+	if rt == nil {
+		return false
+	}
+	a, b := rt.states[fromID], rt.states[toID]
+	if a == nil || b == nil || a.editor == nil || b.editor == nil || a.textScope == 0 || a.textScope != b.textScope {
+		return false
+	}
+	p := textPoint{fromID, min(max(fromAt, 0), a.editor.buf.n)}
+	q := textPoint{toID, min(max(toAt, 0), b.editor.buf.n)}
+	rt.selection = textSelection{scope: a.textScope, anchor: p, caret: q, start: [2]textPoint{p, q}}
+	c.Invalidate()
+	return true
 }
 
 // ClearTextSelection drops the window's text selection.

@@ -14,10 +14,11 @@ import (
 )
 
 const (
-	msgSelMin    = 3     // MIN_SELECTION_CHARS
+	msgSelMin    = 1     // any selection that is not blank (MIN_SELECTION_CHARS was 3: a CJK word is one or two)
 	msgSelMax    = 20000 // MAX_SELECTION_CHARS
 	msgSelEdge   = 8     // EDGE_MARGIN (px, not rem)
-	msgSelRaise  = 36    // the pill sits this far above the selection's top
+	msgSelRaise  = 36    // the translating pill sits this far above the selection's top
+	msgSelGap    = 6     // the pill's gap from the line the selection was let go on
 	msgSelIcon   = 12    // lucide size={12}
 	msgSelActMax = 3     // MAX_SELECTION_ACTIONS
 )
@@ -33,14 +34,18 @@ var (
 type msgSelToolbar struct {
 	open         bool
 	sig          string // the selection the pill is for
-	evaluated    string // the last selection looked at
+	evaluated    string // the last selection looked at, and by which thread's pane
 	dismissed    string // a selection a press outside closed the pill for
 	text, msgID  string
 	threadID     string
 	rect         ui.Rect
+	ax, ay       float32 // where it was let go: the pill's anchor, moved with rect
 	translatable bool
 	parts        []ui.SelectedText
-	w            float32
+	w, h         float32
+	entered      bool
+	free         bool               // not in the message list (the dock's @ page)
+	lists        map[string]ui.Rect // each thread's message list, last frame
 
 	busy         bool
 	busyX, busyY float32
@@ -77,7 +82,7 @@ func msgSelSig(s ui.TextSelection) string {
 	var b strings.Builder
 	fmt.Fprint(&b, s.Scope)
 	for _, p := range s.Parts {
-		fmt.Fprintf(&b, "|%d:%d-%d:%d", p.ID, p.Start, p.End, len(p.Text))
+		fmt.Fprintf(&b, "|%d:%d-%d:%q", p.ID, p.Start, p.End, msgSelPartText(p))
 	}
 	return b.String()
 }
@@ -90,9 +95,15 @@ func msgSelPartText(p ui.SelectedText) string {
 }
 
 // msgSelectionToolbar is SelectionReferenceToolbar over the chat: when a
-// selection of 3 to 20000 characters in a message is let go, a pill over
-// it offers to mention it, add it as a reference, translate it and the
-// quick actions of chat.selectionActions.
+// selection in a message is let go, a pill where it was let go offers to
+// quote it, mention it, add it as a reference, translate it and the quick
+// actions of chat.selectionActions. A double click takes the line.
+//
+// Each pane of a split calls it with its own thread: a pane evaluates a
+// selection for its own thread, and only the pane of the thread the pill
+// is for draws it. The pill follows its selection as the list scrolls (a
+// streaming reply's stick-to-bottom scrolls it every token), hidden while
+// the selection is out of the list.
 func (a *App) msgSelectionToolbar(c *ui.Context, p *theme.Palette, ts *threadState) {
 	cs := a.msgChrome()
 	st := &cs.sel
@@ -104,19 +115,38 @@ func (a *App) msgSelectionToolbar(c *ui.Context, p *theme.Palette, ts *threadSta
 	if st.open && sig != st.sig {
 		st.open = false // the selection changed or went
 	}
-	if st.open && msgSelMoved(sel.Rect, st.rect) {
-		st.open, st.dismissed = false, sig // scrolled: onScroll hides it
+	if st.open && ts != nil && st.threadID == ts.id && msgSelMoved(sel.Rect, st.rect) {
+		st.ax += sel.Rect.X - st.rect.X // scrolled: the pill goes with it
+		st.ay += sel.Rect.Y - st.rect.Y
+		st.rect = sel.Rect
 	}
 	if !ok {
 		st.evaluated, st.dismissed = "", ""
 	}
-	if !st.open && ok && sel.Visible && !sel.Dragging && sig != st.evaluated && sig != st.dismissed {
-		st.evaluated = sig
-		a.msgSelEvaluate(st, sel, sig, ts)
+	tsID := ""
+	if ts != nil {
+		tsID = ts.id
 	}
-	ww, _ := c.Size()
-	if st.open {
-		a.msgSelPill(c, p, st, ts, ww)
+	if !st.open && ok && sel.Visible && !sel.Dragging && tsID != "" && st.evaluated != sig+"@"+tsID && sig != st.dismissed {
+		switch {
+		case a.tkOwnsSelection(sel):
+			st.evaluated = sig + "@" + tsID // the file preview's own popup has it (tk_quote.go)
+		case qsExpandClick(c, sel):
+			st.dismissed = "" // a double click: the line it is on, looked at next frame, even one dismissed before
+		default:
+			st.evaluated = sig + "@" + tsID
+			a.msgSelEvaluate(st, sel, sig, ts)
+		}
+	}
+	if st.open && st.threadID == tsID && ok && !sel.Visible && !sel.Dragging {
+		// A press elsewhere (the list's empty space, the composer) took
+		// the focus from the selection's text, which shows it no more:
+		// the pill goes with it, and stays gone when the focus comes back.
+		st.open, st.dismissed = false, sig
+	}
+	ww, wh := c.Size()
+	if st.open && st.threadID == tsID && sel.Visible && (st.free || msgSelInList(st.rect, st.lists[tsID])) {
+		a.msgSelPill(c, p, st, ts, ww, wh)
 	}
 	if st.busy {
 		ui.Overlay(c, func() {
@@ -135,6 +165,24 @@ func (a *App) msgSelectionToolbar(c *ui.Context, p *theme.Palette, ts *threadSta
 			})
 		})
 	}
+}
+
+// msgSelInList: the selection is (partly) inside the message list's box,
+// or no box was noted.
+func msgSelInList(sel, list ui.Rect) bool {
+	if list.W <= 0 || list.H <= 0 {
+		return true
+	}
+	return sel.Y+max(sel.H, 1) > list.Y && sel.Y < list.Y+list.H
+}
+
+// msgSelNoteList records thread id's message list box (mainpane.go).
+func (a *App) msgSelNoteList(id string, r ui.Rect) {
+	st := &a.msgChrome().sel
+	if st.lists == nil {
+		st.lists = map[string]ui.Rect{}
+	}
+	st.lists[id] = r
 }
 
 // msgSelMoved: the selection's box moved, as the list scrolled.
@@ -181,7 +229,7 @@ func (a *App) msgSelEvaluate(st *msgSelToolbar, sel ui.TextSelection, sig string
 		}
 		msgID = a.x1TxSelMessage(ts, sel, want) // x1_translate.go: the row the selection is in
 		for i := range ts.data.Messages {
-			if msgID != "" {
+			if msgID != "" || want == "" {
 				break
 			}
 			m := &ts.data.Messages[i]
@@ -190,14 +238,47 @@ func (a *App) msgSelEvaluate(st *msgSelToolbar, sel ui.TextSelection, sig string
 				break
 			}
 		}
+		if msgID == "" {
+			// A link's text, a tool's output, reasoning, a formula: what a
+			// row renders is not always in its text parts (messageText),
+			// nor only letters, so the row it is in says.
+			msgID = a.x1TxSelRow(ts, sel)
+		}
 	}
 	if msgID == "" {
 		return // findSelectionSource: not inside a message
 	}
-	*st = msgSelToolbar{open: true, sig: sig, evaluated: sig, text: text, msgID: msgID, threadID: ts.id, rect: sel.Rect,
-		parts: append([]ui.SelectedText(nil), sel.Parts...), w: st.w,
+	ax, ay := msgSelAnchor(sel)
+	*st = msgSelToolbar{open: true, sig: sig, evaluated: sig + "@" + ts.id, text: text, msgID: msgID, threadID: ts.id, rect: sel.Rect,
+		ax: ax, ay: ay, parts: append([]ui.SelectedText(nil), sel.Parts...), w: st.w, h: st.h, lists: st.lists,
 		translatable: !inTranslation && msgOffersTranslation(text, a.msgTranslateTarget()),
 		busy:         st.busy, busyX: st.busyX, busyY: st.busyY, busyW: st.busyW}
+}
+
+// msgSelAnchor is where the selection was let go: the release pointer
+// when it is by the selection, else the selection's end (a keyboard or
+// double click's selection).
+func msgSelAnchor(sel ui.TextSelection) (float32, float32) {
+	r := sel.Rect
+	x, y := sel.PointerX, sel.PointerY
+	if (x != 0 || y != 0) && x >= r.X-24 && x <= r.X+r.W+24 && y >= r.Y-24 && y <= r.Y+r.H+24 {
+		return x, y
+	}
+	return r.X + r.W, r.Y + r.H - 9
+}
+
+// msgSelQuote is the Quote button: the selection as a reply's quote, or,
+// where the message cannot carry one (a bubble not yet saved, a tool's
+// row), as a Markdown quote at the end of the draft. Either way the
+// composer takes the caret.
+func (a *App) msgSelQuote(ts *threadState, threadID, msgID, text string, parts []ui.SelectedText) {
+	s := a.n3aS()
+	if rt := ctBuild(ts, msgID, text, parts); rt != nil {
+		s.pending[threadID] = rt
+	} else {
+		a.draft[threadID] = hdcQuoteInto(a.draft[threadID], text)
+	}
+	s.focus[threadID] = true
 }
 
 // msgSelAction is a chat.selectionActions row.
@@ -248,27 +329,55 @@ func msgQuickAsk(prompt, sel string) string {
 	return strings.TrimSpace(prompt) + "\n\n" + strings.Join(lines, "\n")
 }
 
+// msgSelPillPlace is where the pill of size w×h goes for a selection let
+// go at (ax, ay): over the line it was let go on, centred on the pointer,
+// below the line where the list's top (or the window's) leaves no room;
+// whole inside the window. below says which.
+func msgSelPillPlace(ax, ay, w, h, ww, wh float32, list ui.Rect) (left, top float32, below bool) {
+	const half = 10 // half a line
+	minTop := float32(msgSelEdge)
+	if list.H > 0 {
+		minTop = max(minTop, list.Y+msgSelEdge)
+	}
+	top = ay - half - msgSelGap - h
+	if top < minTop {
+		top, below = ay+half+msgSelGap, true
+	}
+	top = min(top, wh-msgSelEdge-h)
+	return msgPillLeft(ax, w, ww), top, below
+}
+
 // msgSelPill is the toolbar: a rounded-md bordered popover pill of
-// text-xs font-medium buttons, divide-x, 36px over the selection.
-func (a *App) msgSelPill(c *ui.Context, p *theme.Palette, st *msgSelToolbar, ts *threadState, ww float32) {
+// text-xs font-medium buttons, divide-x, by where the selection was let
+// go. It grows in from that point; Escape or a press elsewhere dismisses it.
+func (a *App) msgSelPill(c *ui.Context, p *theme.Palette, st *msgSelToolbar, ts *threadState, ww, wh float32) {
 	actions := a.msgSelectionActions()
-	top := max(msgSelEdge, r3SelTop(st.rect)-msgSelRaise)
-	left := msgPillLeft(st.rect.X+st.rect.W/2, st.w, ww)
+	list := st.lists[ts.id]
+	if st.free {
+		list = ui.Rect{}
+	}
+	left, top, below := msgSelPillPlace(st.ax, st.ay, st.w, st.h, ww, wh, list)
 	done := func() {
 		st.open, st.dismissed = false, st.sig
 		c.ClearTextSelection()
 	}
 	ui.Overlay(c, func() {
 		pill := ui.Row(c.Key("msg-sel-toolbar")).Absolute().Top(top).Left(left).AlignItems(ui.Stretch).
-			Radius(radiusMd).Border(1, p.Border).Background(p.Popover).Clip().Role(ui.RoleToolbar).
+			Radius(radiusMd).Border(1, p.Border).Background(p.Popover).Clip().Role(ui.RoleToolbar).KeepFocus().
 			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
 		pill.Wrap().MaxWidth(ww - 2*msgSelEdge) // flex-wrap, max-w calc(100vw - 2·EDGE)
-		if b := pill.LayoutBounds(); b.W > 0 {
-			st.w = b.W
-		} else {
-			pill.Opacity(0) // measured first, as useLayoutEffect measures
-			c.Invalidate()
+		b := pill.LayoutBounds()
+		if b.W > 0 {
+			st.w, st.h = b.W, b.H // measured first, as useLayoutEffect measures
 		}
+		ox, oy := float32(.5), float32(1)
+		if st.w > 0 {
+			ox = min(max((st.ax-left)/st.w, 0), 1)
+		}
+		if below {
+			oy = 0
+		}
+		qsGrowIn(c, pill, &st.entered, ox, oy, b.W > 0) // qs_select.go
 		first := true
 		button := func(key string, icon *ui.SVG, label string) bool {
 			b := ui.ButtonBase(c.Key(key)).Padding(3.25, 6.5).Gap(4.875).AlignItems(ui.Center).Label(label).Transition(colorFade(hoverDuration))
@@ -287,14 +396,9 @@ func (a *App) msgSelPill(c *ui.Context, p *theme.Palette, st *msgSelToolbar, ts 
 		}
 		pill.Children(func() {
 			if button("cite", tkQuoteIcon, i18n.T("chat.reply.quote", "Quote")) { // ct_cite.go
-				rt := ctBuild(ts, st.msgID, st.text, st.parts)
-				threadID := st.threadID
+				threadID, msgID, text, parts := st.threadID, st.msgID, st.text, st.parts
 				done()
-				if rt != nil {
-					s := a.n3aS()
-					s.pending[threadID] = rt
-					s.focus[threadID] = true
-				}
+				a.msgSelQuote(ts, threadID, msgID, text, parts)
 			}
 			if button("ref", luAtSign, i18n.T("references.actions.referenceSelection", "Mention selection")) {
 				text, threadID, msgID := st.text, st.threadID, st.msgID
@@ -331,7 +435,7 @@ func (a *App) msgSelPill(c *ui.Context, p *theme.Palette, st *msgSelToolbar, ts 
 				}
 			}
 		})
-		if pill.PressedOutside() {
+		if pill.PressedOutside() || pill.OverlayShortcut(0, ui.KeyEscape) {
 			st.open, st.dismissed = false, st.sig
 		}
 	})
