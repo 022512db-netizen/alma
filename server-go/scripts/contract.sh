@@ -23,7 +23,8 @@
 #   CT_TOOL_APPROVAL  the servers' ALMA_TOOL_APPROVAL (default auto; ask for
 #                 the TestCtToolApproval* tests)
 #   CT_LOG        copy the server log here when the run ends
-#   ALMA_GO_LAZY_NODE=1  (go mode) G19: Node starts on demand;
+#   ALMA_GO_LAZY_NODE=1  (go mode) G19: Node starts on demand (the server's
+#                 default; unset here means 0, eager);
 #                 with ALMA_CT_LAZY_FRESH=1, TestCtG19LazyNoNode (run alone,
 #                 on the fresh server) checks that it stays down
 #   CT_CACHE      build cache (default ~/.cache/alma-ct), see below
@@ -272,6 +273,66 @@ if curl -fs "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; then
 	echo "port $port is already serving; set CT_PORT"
 	exit 1
 fi
+# The Go server is lazy by default (G23); the suite's go mode stays eager
+# unless ALMA_GO_LAZY_NODE=1 asks for lazy, and the tests read the same value.
+export ALMA_GO_LAZY_NODE=${ALMA_GO_LAZY_NODE:-0}
+# G23: CT_G23_BOOT=<class> seeds one condition of lazy boot's audit before
+# boot, for TestCtG23Boot (run alone, one class per launch): herdr, resume,
+# secrets, hooks and image wake Node (image 30 s after boot); email starts
+# its runners in Go with Node left down.
+# resume and image need an existing database (a real one has had Go's schema
+# and startup steps run): one lazy boot of the Go server on the empty sandbox
+# first, stopped once it has booted; the rows go in after. It runs here, with
+# the suite's environment (fixtures, PATH, XDG dirs) already set.
+g23bpre() {
+	pp=$((${CT_PORT:-23671} + 5))
+	mkdir -p "$sandbox/data"
+	HOME=$sandbox SHELL=/bin/sh ALMA_DATA_DIR=$sandbox/data ALMA_PORT=$pp ALMA_GO_LAZY_NODE=1 ALMA_NODE_SERVER=$tree/bin/server.mjs \
+		"$cache/alma-server" >"$sandbox/preboot.log" 2>&1 &
+	ppid=$!
+	i=0
+	until grep -q "Node not started" "$sandbox/preboot.log" 2>/dev/null; do
+		i=$((i + 1))
+		if [ $i -gt 300 ] || ! kill -0 $ppid 2>/dev/null; then
+			echo "pre-boot did not finish"
+			grep "GoLazy" "$sandbox/preboot.log" | head -5
+			tail -20 "$sandbox/preboot.log"
+			kill $ppid 2>/dev/null
+			exit 1
+		fi
+		sleep 0.2
+	done
+	kill $ppid
+	wait $ppid 2>/dev/null
+}
+case "${CT_G23_BOOT:-}" in
+herdr)
+	mkdir -p "$sandbox/.local/state/herdr-core"
+	;;
+resume)
+	mkdir -p "$sandbox/data"
+	[ "$mode" = node ] || g23bpre
+	sqlite3 "$sandbox/data/chat_threads.db" "CREATE TABLE IF NOT EXISTS chat_threads (id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT, is_generating BOOLEAN DEFAULT FALSE, reasoning_effort TEXT DEFAULT 'medium', metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS chat_messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, parent_id TEXT, slot_id TEXT, depth INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL, timestamp TEXT NOT NULL, metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY (thread_id) REFERENCES chat_threads(id) ON DELETE CASCADE); INSERT INTO chat_threads (id, title, created_at, updated_at) VALUES ('ct-g23b-resume', 'ct g23b', strftime('%Y-%m-%dT%H:%M:%fZ','now'), strftime('%Y-%m-%dT%H:%M:%fZ','now')); INSERT INTO chat_messages (id, thread_id, depth, message, timestamp, created_at, updated_at) VALUES ('ct-g23b-m1', 'ct-g23b-resume', 0, '{\"id\":\"ct-g23b-m1\",\"role\":\"assistant\",\"parts\":[{\"type\":\"tool-bash\",\"toolCallId\":\"c1\",\"state\":\"input-available\",\"input\":{}}]}', strftime('%Y-%m-%dT%H:%M:%fZ','now'), strftime('%Y-%m-%dT%H:%M:%fZ','now'), strftime('%Y-%m-%dT%H:%M:%fZ','now'));"
+	;;
+secrets)
+	mkdir -p "$sandbox/data"
+	export ALMA_SAFE_STORAGE_KEY=Y3QtZzI0LXRlc3Qta2V5LW5vdC1hLXJlYWwtb25lISE=
+	sqlite3 "$sandbox/data/chat_threads.db" "CREATE TABLE IF NOT EXISTS secrets (name TEXT PRIMARY KEY, encrypted_value TEXT NOT NULL, note TEXT, env INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); INSERT INTO secrets VALUES ('CT_G23', 'plain:Y3Q=', NULL, 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');"
+	;;
+hooks)
+	mkdir -p "$sandbox/.config/alma"
+	printf '%s' '{"hooks":{"app.ready":[{"hooks":[{"type":"command","command":"true"}]}]}}' >"$sandbox/.config/alma/hooks.json"
+	;;
+image)
+	mkdir -p "$sandbox/data"
+	[ "$mode" = node ] || g23bpre
+	sqlite3 "$sandbox/data/chat_threads.db" "CREATE TABLE IF NOT EXISTS chat_threads (id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT, is_generating BOOLEAN DEFAULT FALSE, reasoning_effort TEXT DEFAULT 'medium', metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS chat_messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, parent_id TEXT, slot_id TEXT, depth INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL, timestamp TEXT NOT NULL, metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY (thread_id) REFERENCES chat_threads(id) ON DELETE CASCADE); INSERT INTO chat_threads (id, title, created_at, updated_at) VALUES ('ct-g23b-image', 'ct g23b', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'); INSERT INTO chat_messages (id, thread_id, depth, message, timestamp, created_at, updated_at) VALUES ('ct-g23b-i1', 'ct-g23b-image', 0, '{\"id\":\"ct-g23b-i1\",\"role\":\"user\",\"parts\":[{\"type\":\"file\",\"mediaType\":\"image/png\",\"url\":\"data:image/png;base64,iVBORw0KGgo=\"}]}', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');"
+	;;
+email)
+	mkdir -p "$sandbox/data"
+	sqlite3 "$sandbox/data/chat_threads.db" "CREATE TABLE IF NOT EXISTS email_accounts (id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, imap_host TEXT NOT NULL, imap_port INTEGER NOT NULL DEFAULT 993, imap_secure INTEGER NOT NULL DEFAULT 1, smtp_host TEXT NOT NULL, smtp_port INTEGER NOT NULL DEFAULT 465, smtp_secure INTEGER NOT NULL DEFAULT 1, username TEXT NOT NULL, password TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, notify INTEGER NOT NULL DEFAULT 1, last_uid INTEGER NOT NULL DEFAULT 0, uid_validity TEXT, last_checked_at TEXT, status TEXT NOT NULL DEFAULT 'unknown', status_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); INSERT INTO email_accounts (id, name, email, imap_host, imap_port, imap_secure, smtp_host, smtp_port, smtp_secure, username, password, created_at, updated_at) VALUES ('ct-g23b-mail', 'ct', 'ct@example.invalid', '127.0.0.1', 9, 0, '127.0.0.1', 9, 0, 'ct', 'ct', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');"
+	;;
+esac
 approval=${CT_TOOL_APPROVAL:-auto}
 case $mode in
 node)

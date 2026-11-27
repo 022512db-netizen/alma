@@ -21,10 +21,7 @@ package server
 // Kill switch ALMA_NODE_GEN_LAZY_PLUGINS=1, with the reads.
 
 import (
-	"errors"
-	"io/fs"
 	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 
@@ -131,26 +128,4 @@ func (s *Server) appWillQuitIdle(w http.ResponseWriter, r *http.Request, b []byt
 
 // hooksWillQuit: hooks.json may register an app.willQuit hook (true also
 // when the file can't be read or parsed here).
-func hooksWillQuit(path string) bool {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return false
-	}
-	if err != nil {
-		return true
-	}
-	v, err := jsonx.Parse(data)
-	if err != nil {
-		return true
-	}
-	o, ok := jsonx.AsObject(v)
-	if !ok {
-		return true
-	}
-	h, ok := o.Get("hooks")
-	if !ok || h == nil {
-		return false
-	}
-	ho, ok := jsonx.AsObject(h)
-	return !ok || ho.Has("app.willQuit")
-}
+func hooksWillQuit(path string) bool { return hooksHas(path, "app.willQuit") }

@@ -1,0 +1,89 @@
+//go:build contract
+
+package contract
+
+import (
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestCtG23Boot: lazy boot's audit (G23), one seeded condition per launch.
+// herdr, resume, secrets and hooks wake Node at boot with their reason;
+// image wakes it 30 s after boot (the legacy base64 image sweep); email
+// starts its runners in Go and leaves Node down. Run alone:
+//
+//	CT_G23_BOOT=<class> ALMA_GO_LAZY_NODE=1 ALMA_CT_LAZY_FRESH=1 CT_RUN='^TestCtG23Boot$' sh server-go/scripts/contract.sh go
+func TestCtG23Boot(t *testing.T) {
+	class := os.Getenv("CT_G23_BOOT")
+	if class == "" {
+		t.Skip("needs contract.sh's CT_G23_BOOT=<class> seed")
+	}
+	logPath := os.Getenv("ALMA_CT_SERVER_LOG")
+	if os.Getenv("ALMA_CT_SERVER") != "go" || os.Getenv("ALMA_GO_LAZY_NODE") != "1" || os.Getenv("ALMA_CT_LAZY_FRESH") != "1" || logPath == "" {
+		t.Skip("a fresh lazy go server only")
+	}
+	c := newClient(t)
+	c.get("/api/health").Want(200)
+	serverLog := func() string {
+		b, err := os.ReadFile(logPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	firstWake := func() string {
+		l := serverLog()
+		i := strings.Index(l, "[GoLazy] wake ")
+		if i < 0 {
+			return ""
+		}
+		l = l[i+len("[GoLazy] wake "):]
+		if j := strings.IndexByte(l, '\n'); j >= 0 {
+			l = l[:j]
+		}
+		return strings.TrimSpace(l)
+	}
+	bootWake := map[string]string{
+		"herdr":   "boot: herdr present",
+		"resume":  "boot: interrupted tool calls to resume",
+		"secrets": "boot: secrets to seal",
+		"hooks":   "boot: hooks.json app.ready",
+	}
+	switch class {
+	case "herdr", "resume", "secrets", "hooks":
+		var got string
+		eventually(t, 20*time.Second, "a boot wake", func() bool { got = firstWake(); return got != "" })
+		if got != bootWake[class] {
+			t.Fatalf("first wake %q, want %q", got, bootWake[class])
+		}
+		if strings.Contains(serverLog(), "[GoLazy] Node not started") {
+			t.Fatal("a boot wake and Node not started both")
+		}
+	case "image":
+		eventually(t, 20*time.Second, "lazy boot", func() bool { return strings.Contains(serverLog(), "[GoLazy] Node not started") })
+		if w := firstWake(); w != "" {
+			t.Fatalf("woken at boot: %q", w)
+		}
+		var got string
+		eventually(t, 75*time.Second, "the image sweep's wake", func() bool { got = firstWake(); return got != "" })
+		if got != "legacy image sweep" {
+			t.Fatalf("first wake %q, want the image sweep", got)
+		}
+	case "email":
+		eventually(t, 20*time.Second, "lazy boot", func() bool { return strings.Contains(serverLog(), "[GoLazy] Node not started") })
+		eventually(t, 30*time.Second, "the runner's status", func() bool {
+			for _, v := range c.get("/api/email/accounts").Want(200).Arr() {
+				if dig(v, "id") == "ct-g23b-mail" {
+					s := str(dig(v, "status"))
+					return s != "" && s != "unknown"
+				}
+			}
+			return false
+		})
+		g21NoNode(t, logPath, "email runners")
+	default:
+		t.Fatalf("unknown class %q", class)
+	}
+}

@@ -1,0 +1,439 @@
+package server
+
+// Lazy-default readiness: what Node starts at boot on its own, with nobody
+// asking, that lazyBootNeed did not cover yet (the background-at-boot
+// audit). Each condition below wakes Node at boot with its reason, or Go
+// does the boot work itself so the launch can stay lazy:
+//
+//   - herdr on this machine (C1): HerdrService polls herdr from boot and
+//     names sessions, titles turns, pushes "agent needs you", runs the
+//     archive / sleep / idle sweeps, autostarts Herdr Core and installs
+//     the alma-send-file / alma-swarm skills. Wakes unless G22's idle test
+//     (herdr.IdleOffline) finds no herdr at all.
+//   - interrupted tool calls to resume (C2): resetStuckGenerations also
+//     resumes a thread that was not generating, written within 30 minutes,
+//     whose last message is an assistant's with an interrupted tool call
+//     (startupRecovery.ts shouldResumeAfterRestart). lazyResets counts only
+//     the generating ones.
+//   - plain secrets to seal (C4): encryptStoredSecrets seals "plain:" rows
+//     once the keychain key (ALMA_SAFE_STORAGE_KEY) is there.
+//   - a hooks.json app.ready rule (C7): Node fires app.ready at boot, and
+//     hooksManager runs the file's commands for it.
+//   - the legacy base64 image sweep (C6): 30 s after boot, while its marker
+//     is missing, Node probes for rows to rewrite; Go probes the same way
+//     (when Node is still idle then) and wakes it when there are any, or
+//     marks the sweep done as Node does when there are none.
+//
+// Done by Go at a lazy boot instead (no wake):
+//   - the email runners (C3): Node's startRunners is a sync call to Go's
+//     email.Manager; Go makes it itself.
+//   - the computer-use MCP entry in mcp.json (C5): Node writes it before its
+//     MCP initialize (registerComputerUseMCPServer); Go's initialize runs
+//     at a lazy boot, so Go writes it first.
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"io/fs"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/herdr"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/mcpclient"
+)
+
+// bootNeedMore is the rest of lazyBootNeed: C1, C2, C4 and C7.
+func (s *Server) bootNeedMore(ctx context.Context, db *sql.DB, now time.Time) string {
+	if r := herdrBootNeed(s.nodeGetenv); r != "" {
+		return r
+	}
+	if r := interruptedToolNeed(ctx, db, now); r != "" {
+		return r
+	}
+	if r := plainSecretsNeed(ctx, db, s.nodeGetenv("ALMA_SAFE_STORAGE_KEY")); r != "" {
+		return r
+	}
+	if home := s.nodeGetenv("HOME"); home == "" {
+		return "hooks.json unknown (no HOME)"
+	} else if hooksHas(filepath.Join(home, ".config", "alma", "hooks.json"), "app.ready") {
+		return "hooks.json app.ready"
+	}
+	return ""
+}
+
+// herdrBootNeed (C1): "" only when herdr is surely not on this machine.
+func herdrBootNeed(env func(string) string) string {
+	home := env("HOME")
+	if home == "" {
+		return "herdr (no HOME)"
+	}
+	if herdr.IdleOffline(herdr.IdleEnv{Env: env, Home: home}) {
+		return ""
+	}
+	return "herdr present"
+}
+
+// interruptedToolWindow is INTERRUPTED_TOOL_WINDOW_MS (startupRecovery.ts).
+const interruptedToolWindow = 30 * time.Minute
+
+// interruptedToolNeed (C2): a listed thread written within the window
+// whose last message is an assistant's with an interrupted tool call.
+func interruptedToolNeed(ctx context.Context, db *sql.DB, now time.Time) string {
+	rows, err := db.QueryContext(ctx, `SELECT id, updated_at FROM chat_threads WHERE prompt_app_id IS NULL`)
+	if err != nil {
+		return "interrupted tool calls unreadable"
+	}
+	var recent []string
+	for rows.Next() {
+		var id string
+		var updated sql.NullString
+		if err := rows.Scan(&id, &updated); err != nil {
+			rows.Close()
+			return "interrupted tool calls unreadable"
+		}
+		// Node skips a thread when now - new Date(updatedAt) > the window;
+		// an unparseable date is NaN, which is never skipped.
+		if t, ok := jsDate(updated.String); !ok || now.Sub(t) <= interruptedToolWindow {
+			recent = append(recent, id)
+		}
+	}
+	rows.Close()
+	if rows.Err() != nil {
+		return "interrupted tool calls unreadable"
+	}
+	for _, id := range recent {
+		var raw string
+		err := db.QueryRowContext(ctx, `SELECT message FROM chat_messages WHERE thread_id = ? ORDER BY timestamp DESC LIMIT 1`, id).Scan(&raw)
+		if err == sql.ErrNoRows {
+			continue
+		}
+		if err != nil {
+			return "interrupted tool calls unreadable"
+		}
+		if lastInterrupted(raw) {
+			return "interrupted tool calls to resume"
+		}
+	}
+	return ""
+}
+
+// jsDate parses what new Date() reads in the stored timestamps: ISO
+// strings, and the SQLite "YYYY-MM-DD HH:MM:SS" form (local time).
+func jsDate(s string) (time.Time, bool) {
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t, true
+	}
+	for _, layout := range []string{"2006-01-02T15:04:05.999999999", "2006-01-02 15:04:05.999999999", "2006-01-02"} {
+		loc := time.Local
+		if layout == "2006-01-02" {
+			loc = time.UTC // a date-only form is UTC
+		}
+		if t, err := time.ParseInLocation(layout, s, loc); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+// lastInterrupted is shouldResumeAfterRestart for a thread that was not
+// generating: an assistant message with an interrupted tool call
+// (hasInterruptedToolCall).
+func lastInterrupted(raw string) bool {
+	v, err := jsonx.Parse([]byte(raw))
+	if err != nil {
+		return false
+	}
+	if str, ok := v.(string); ok { // stored as a JSON string: Node parses it again
+		if v, err = jsonx.Parse([]byte(str)); err != nil {
+			return false
+		}
+	}
+	msg, ok := jsonx.AsObject(v)
+	if !ok || msg.Val("role") != "assistant" {
+		return false
+	}
+	parts, _ := msg.Val("parts").([]any)
+	for _, pv := range parts {
+		p, ok := jsonx.AsObject(pv)
+		if !ok {
+			continue
+		}
+		typ, _ := p.Val("type").(string)
+		if !strings.HasPrefix(typ, "tool-") && typ != "dynamic-tool" {
+			continue
+		}
+		switch p.Val("state") {
+		case "input-available", "input-streaming":
+			return true
+		case "output-error":
+			if p.Val("errorText") == "Interrupted (app restarted)" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// plainSecretsNeed (C4): a "plain:" secret Node's loadCache would seal
+// with the keychain key it was given (takeKey: 32 bytes of base64).
+func plainSecretsNeed(ctx context.Context, db *sql.DB, key string) string {
+	if !safeStorageKey(key) {
+		return ""
+	}
+	var one int
+	switch err := db.QueryRowContext(ctx, `SELECT 1 FROM secrets WHERE substr(encrypted_value, 1, 6) = 'plain:' AND length(encrypted_value) > 6 LIMIT 1`).Scan(&one); err {
+	case nil:
+		return "secrets to seal"
+	case sql.ErrNoRows:
+		return ""
+	default:
+		if strings.Contains(err.Error(), "no such table") {
+			return ""
+		}
+		return "secrets unreadable"
+	}
+}
+
+// safeStorageKey is takeKey's test: Buffer.from(v, 'base64') is 32 bytes.
+// Node's decoder skips what is not in either base64 alphabet and stops at
+// "=", so the length is the count of those characters before it, times 3/4.
+func safeStorageKey(v string) bool {
+	n := 0
+	for _, c := range v {
+		if c == '=' {
+			break
+		}
+		if c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.ContainsRune("+/-_", c) {
+			n++
+		}
+	}
+	return n*3/4 == 32
+}
+
+// hooksHas: hooks.json may register a rule for hook (true also when the
+// file can't be read or parsed here, which leaves it to Node).
+func hooksHas(path, hook string) bool {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	if err != nil {
+		return true
+	}
+	v, err := jsonx.Parse(data)
+	if err != nil {
+		return true
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		return true
+	}
+	h, ok := o.Get("hooks")
+	if !ok || h == nil {
+		return false
+	}
+	ho, ok := jsonx.AsObject(h)
+	return !ok || ho.Has(hook)
+}
+
+// lazyBootWork is the boot work Go does itself on a launch that stays lazy
+// (lazyBoot's no-wake branch): C3, C5 and the C6 probe.
+func (s *Server) lazyBootWork(ctx context.Context, db *sql.DB) {
+	if s.Email != nil && os.Getenv("ALMA_NODE_GEN_LAZY_EMAILBOOT") != "1" {
+		go func() { // emailChannelManager.startRunners()
+			if err := s.Email.Sync(context.WithoutCancel(ctx)); err != nil {
+				log.Printf("[GoLazy] email runners: %v", err)
+			}
+		}()
+	}
+	s.registerComputerUse()
+	if os.Getenv("ALMA_NODE_GEN_LAZY_IMAGESWEEP") != "1" {
+		go s.legacyImageProbe(ctx, db, legacyImageDelay)
+	}
+}
+
+// legacyImageSweepDone is LEGACY_IMAGE_SWEEP_DONE (server.ts).
+const legacyImageSweepDone = "legacy_base64_image_sweep_done_v1"
+
+// legacyImageDelay is the legacyImageTimer step's 30 s.
+var legacyImageDelay = 30 * time.Second
+
+// legacyImageProbe is runLegacyImageMigrationOnce's probe for a Node that
+// is still idle when its timer would fire: rows to rewrite wake Node (its
+// own timer then sweeps them), none marks the sweep done as Node does.
+func (s *Server) legacyImageProbe(ctx context.Context, db *sql.DB, delay time.Duration) {
+	var one int
+	if db.QueryRowContext(ctx, `SELECT 1 FROM migrations WHERE name = ?`, legacyImageSweepDone).Scan(&one) == nil {
+		return
+	}
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(delay):
+	}
+	if !s.nodeIdle() {
+		return // a woken Node runs its own sweep
+	}
+	switch legacyImageRows(ctx, db) {
+	case 1:
+		s.need("legacy image sweep")
+	case 0:
+		if _, err := db.ExecContext(ctx, `INSERT OR REPLACE INTO migrations (name, executed_at) VALUES (?, ?)`,
+			legacyImageSweepDone, time.Now().UTC().Format("2006-01-02T15:04:05.000Z")); err != nil {
+			log.Printf("[GoLazy] legacy image sweep marker: %v", err)
+		} else {
+			log.Printf("[ImageMigration] no legacy base64 image rows remaining")
+		}
+	}
+}
+
+// legacyImageRows is findMessageIdsWithLegacyBase64ImagesInRange's test
+// over the whole table: 1 rows, 0 none, -1 unreadable.
+func legacyImageRows(ctx context.Context, db *sql.DB) int {
+	var one int
+	switch err := db.QueryRowContext(ctx, `SELECT 1 FROM chat_messages WHERE message LIKE '%;base64,%' OR message LIKE '%"image_base64"%' LIMIT 1`).Scan(&one); err {
+	case nil:
+		return 1
+	case sql.ErrNoRows:
+		return 0
+	default:
+		log.Printf("[GoLazy] legacy image probe: %v", err)
+		return -1
+	}
+}
+
+// registerComputerUse (C5) is registerComputerUseMCPServer for the native
+// app's server on macOS. Kill switch ALMA_NODE_GEN_LAZY_CUREG=1.
+func (s *Server) registerComputerUse() {
+	if runtime.GOOS != "darwin" || !s.nodeEnvOn("ALMA_NATIVE_BUNDLE") || os.Getenv("ALMA_NODE_GEN_LAZY_CUREG") == "1" {
+		return
+	}
+	p, ok := s.nodePaths()
+	if !ok {
+		return
+	}
+	script := computerUseScript(p.ResourcesPath, p.Dirname, p.AppPath)
+	if script == "" {
+		log.Printf("[computer-use-register] MCP server script not found")
+		return
+	}
+	home := s.nodeGetenv("HOME")
+	if home == "" {
+		return
+	}
+	bin := s.nodeGetenv("ALMA_NODE_BIN")
+	if bin == "" {
+		bin = "node"
+	}
+	command, ok := execPath(bin)
+	if !ok {
+		return
+	}
+	computerUseEntry(filepath.Join(home, ".config", "alma", "mcp.json"), command, script)
+}
+
+// execPath is the child's process.execPath: the binary's real path.
+func execPath(bin string) (string, bool) {
+	p, err := exec.LookPath(bin)
+	if err != nil {
+		return "", false
+	}
+	if p, err = filepath.Abs(p); err != nil {
+		return "", false
+	}
+	if p, err = filepath.EvalSymlinks(p); err != nil {
+		return "", false
+	}
+	return p, true
+}
+
+const computerUseScriptName = "alma-computer-use-mcp.mjs"
+
+// computerUseScript is resolveBundledScript: the first candidate there.
+func computerUseScript(resources, dirname, appPath string) string {
+	var c []string
+	if resources != "" {
+		c = append(c, filepath.Join(resources, "cli", computerUseScriptName),
+			filepath.Join(resources, "bin", computerUseScriptName),
+			filepath.Join(resources, "app.asar.unpacked", "bin", computerUseScriptName))
+	}
+	for up := 0; up < 6; up++ {
+		parts := []string{dirname}
+		for i := 0; i < up; i++ {
+			parts = append(parts, "..")
+		}
+		c = append(c, filepath.Join(append(parts, "bin", computerUseScriptName)...))
+	}
+	if appPath != "" {
+		c = append(c, filepath.Join(appPath, "bin", computerUseScriptName), filepath.Join(appPath, "..", "bin", computerUseScriptName))
+	}
+	for _, p := range c {
+		if _, err := os.Stat(p); err == nil {
+			if abs, err := filepath.Abs(p); err == nil {
+				return abs
+			}
+		}
+	}
+	return ""
+}
+
+// computerUseEntry writes mcpServers["computer-use"] = {command, args:
+// [script]} unless the entry is that already or is the user's own (it
+// points at no alma-computer-use-mcp.mjs). A file this cannot read the way
+// Node does is left alone (Node would replace it).
+func computerUseEntry(path, command, script string) {
+	defer mcpclient.LockConfig()()
+	config, err := mcpclient.ReadConfig(path)
+	if err != nil {
+		log.Printf("[computer-use-register] mcp.json not read here; left as is")
+		return
+	}
+	servers, _ := jsonx.AsObject(config.Val("mcpServers"))
+	if existing, ok := jsonx.AsObject(servers.Val("computer-use")); ok {
+		if computerUseSame(existing, command, script) || !computerUseOurs(existing, script) {
+			return
+		}
+	}
+	entry := jsonx.NewObject()
+	entry.Set("command", command)
+	entry.Set("args", []any{script})
+	servers.Set("computer-use", entry)
+	if err := mcpclient.SaveConfig(path, config); err != nil {
+		log.Printf("[computer-use-register] failed to write mcp.json: %v", err)
+		return
+	}
+	log.Printf("[computer-use-register] wrote computer-use entry to %s", path)
+}
+
+// computerUseOurs is pointsAtOurScript.
+func computerUseOurs(e *jsonx.Object, script string) bool {
+	args, _ := e.Val("args").([]any)
+	for _, a := range args {
+		if s, ok := a.(string); ok && (strings.HasSuffix(s, computerUseScriptName) || s == script) {
+			return true
+		}
+	}
+	return false
+}
+
+// computerUseSame is sameEntry against {command, args: [script]}.
+func computerUseSame(e *jsonx.Object, command, script string) bool {
+	if c, ok := e.Val("command").(string); !ok || c != command {
+		return false
+	}
+	args, _ := e.Val("args").([]any)
+	if len(args) != 1 {
+		return false
+	}
+	if a, ok := args[0].(string); !ok || a != script {
+		return false
+	}
+	return computerUseOurs(e, script)
+}

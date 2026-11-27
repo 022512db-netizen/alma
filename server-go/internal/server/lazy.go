@@ -31,8 +31,8 @@ import (
 
 // G19: lazy Node.
 //
-// With ALMA_GO_LAZY_NODE=1 the Node child is not started with the Go
-// server. Go serves alone (G18d's early serving is required) until
+// By default (G23; ALMA_GO_LAZY_NODE=0 is the kill switch, logged) the
+// Node child is not started with the Go server. Go serves alone (G18d's early serving is required) until
 // something needs Node, which then starts it once and waits for it
 // (nodechild.Demand):
 //
@@ -60,10 +60,27 @@ import (
 // Kill switch ALMA_NODE_GEN_LAZY=1 (and _READY / _OWNER / _REGISTRY, which
 // turn G18d off): the child starts with the Go server, as before.
 
-// lazyOn: G19 is asked for and not killed.
+// lazyOn: G19 is on (the default since G23) and not killed. Each reason
+// for an eager child is logged.
 func lazyOn() bool {
-	return os.Getenv("ALMA_GO_LAZY_NODE") == "1" && os.Getenv("ALMA_NODE_GEN_LAZY") != "1" &&
-		readyInGo() && schema.InGo() && startup.InGo()
+	off := lazyOffReason(os.Getenv, readyInGo() && schema.InGo() && startup.InGo())
+	if off != "" {
+		log.Printf("[GoLazy] off: %s; Node starts with the Go server", off)
+	}
+	return off == ""
+}
+
+// lazyOffReason names what keeps the child eager ("" none).
+func lazyOffReason(env func(string) string, inGo bool) string {
+	switch {
+	case env("ALMA_GO_LAZY_NODE") == "0":
+		return "kill switch ALMA_GO_LAZY_NODE=0"
+	case env("ALMA_NODE_GEN_LAZY") == "1":
+		return "kill switch ALMA_NODE_GEN_LAZY=1"
+	case !inGo:
+		return "boot steps left to Node (a G18d kill switch)"
+	}
+	return ""
 }
 
 var lazyTrace = os.Getenv("ALMA_GO_LAZY_TRACE") == "1"
@@ -186,6 +203,7 @@ func (s *Server) lazyBoot(ctx context.Context) {
 	log.Printf("[GoLazy] Node not started: serving in Go alone")
 	s.pluginHostBoot(ctx) // G23
 	s.selfStartSchedulers(ctx, db)
+	s.lazyBootWork(ctx, db) // email runners, computer-use entry, image probe
 	// 6c(b) group 3: Node's startup runs mcpClientManager.initialize()
 	// (goCall initialize); with no Node, Go starts its MCP servers itself,
 	// so a woken Node's initialize finds them up and has no state to be
@@ -251,7 +269,7 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	if activeSwarm(filepath.Join(store.DataDir(), "swarms"), time.Now()) {
 		return "active swarm"
 	}
-	return ""
+	return s.bootNeedMore(ctx, db, time.Now()) // G23 lazy-default audit
 }
 
 // activeSwarmAge: a swarm not done and written within this long still has
