@@ -16,7 +16,7 @@ func TestWhisperModels(t *testing.T) {
 
 	// route: GET /api/whisper/models
 	m := c.get("/api/whisper/models").Want(200).Obj()
-	assertShape(t, "whisper models", m, obj{"downloadedModels": arr{"string"}, "downloadingModels": obj{}, "modelsDir": "string"})
+	assertShape(t, "whisper models", m, obj{"downloadedModels": arr{"string"}, "downloadingModels": obj{}, "failedModels": obj{}, "modelsDir": "string"})
 	dir := str(m["modelsDir"])
 	if _, err := os.Stat(dir); err != nil {
 		t.Skipf("models dir %s not on this host: %v", dir, err)

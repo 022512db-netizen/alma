@@ -2267,7 +2267,8 @@
             "download": "下载",
             "deleteConfirm": "确定要删除此模型吗？",
             "remaining": "剩余",
-            "calculating": "计算中..."
+            "calculating": "计算中...",
+            "downloadFailed": "下载失败"
         },
         "mcp": {
             "title": "MCP 服务器",

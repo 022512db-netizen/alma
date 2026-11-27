@@ -25,6 +25,12 @@ func TestB61Whisper(t *testing.T) {
 		switch r.URL.Path {
 		case "/ggml-tiny.bin":
 			w.Write([]byte("tiny model"))
+		case "/ggml-base.en.bin": // huggingface.co says no: the mirror has it
+			w.WriteHeader(502)
+		case "/mirror/ggml-base.en.bin", "/mirror/ggml-tiny.en.bin":
+			w.Write([]byte("mirror model"))
+		case "/ggml-tiny.en.bin": // huggingface.co never answers
+			<-r.Context().Done()
 		case "/ggml-small.bin":
 			w.Header().Set("Content-Length", "8")
 			w.Write([]byte("half"))
@@ -40,9 +46,9 @@ func TestB61Whisper(t *testing.T) {
 		}
 	}))
 	defer up.Close()
-	old := modelBase
-	modelBase = up.URL + "/"
-	defer func() { modelBase = old }()
+	old, oldT := modelBases, headersTimeout
+	modelBases, headersTimeout = []string{up.URL + "/", up.URL + "/mirror/"}, 300*time.Millisecond
+	defer func() { modelBases, headersTimeout = old, oldT }()
 
 	data := t.TempDir()
 	dir := filepath.Join(data, "whisper_models")
@@ -96,9 +102,22 @@ func TestB61Whisper(t *testing.T) {
 		t.Fatalf("UA %v", uas)
 	}
 
-	// Upstream 404: nothing kept.
+	// huggingface.co refuses, or sends nothing: the mirror's copy is used.
+	for _, id := range []string{"base.en", "tiny.en"} {
+		do("POST", "/api/whisper/models/"+id+"/download")
+		waitGone(id)
+		if b, err := os.ReadFile(filepath.Join(dir, "ggml-"+id+".bin")); err != nil || string(b) != "mirror model" {
+			t.Fatalf("%s from the mirror %q %v", id, b, err)
+		}
+	}
+
+	// Upstream 404 on both hosts: nothing kept, the failure listed until the
+	// next start.
 	do("POST", "/api/whisper/models/medium/download")
 	waitGone("medium")
+	if _, m, _ := do("GET", "/api/whisper/models"); m["failedModels"].(map[string]any)["medium"] != "HTTP 404: Not Found" {
+		t.Fatalf("failure %v", m["failedModels"])
+	}
 	if _, err := os.Stat(filepath.Join(dir, "ggml-medium.bin")); err == nil {
 		t.Fatal("404 left a model")
 	}
@@ -125,6 +144,15 @@ func TestB61Whisper(t *testing.T) {
 	}
 	if code, m, _ := do("DELETE", "/api/whisper/models/small"); code != 404 || m["error"] != "Model not found" {
 		t.Fatalf("delete in progress %d %v", code, m)
+	}
+	if _, m, _ := do("GET", "/api/whisper/models"); len(m["failedModels"].(map[string]any)) != 1 {
+		t.Fatalf("a cancelled download is no failure: %v", m["failedModels"])
+	}
+	if code, _, _ := do("DELETE", "/api/whisper/models/medium"); code != 404 {
+		t.Fatal(code)
+	}
+	if _, m, _ := do("GET", "/api/whisper/models"); len(m["failedModels"].(map[string]any)) != 0 {
+		t.Fatalf("delete keeps the failure: %v", m["failedModels"])
 	}
 	close(release)
 	for i := 0; i < 200; i++ {
@@ -170,7 +198,7 @@ func TestWhisperListIdle(t *testing.T) {
 	idle = true
 	rec, err := routetest.Do(t, reg, "GET", "/api/whisper/models", "")
 	dir := filepath.Join(data, "whisper_models")
-	want := `{"downloadedModels":[],"downloadingModels":{},"modelsDir":` + strings.TrimSpace(mustJSON(dir)) + `}`
+	want := `{"downloadedModels":[],"downloadingModels":{},"failedModels":{},"modelsDir":` + strings.TrimSpace(mustJSON(dir)) + `}`
 	if err != nil || rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != want {
 		t.Fatalf("idle: %v %d %s", err, rec.Code, rec.Body.String())
 	}

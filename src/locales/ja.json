@@ -2158,7 +2158,8 @@
             "download": "ダウンロード",
             "deleteConfirm": "このモデルを削除してもよろしいですか？",
             "remaining": "残り",
-            "calculating": "計算中..."
+            "calculating": "計算中...",
+            "downloadFailed": "ダウンロードに失敗しました"
         },
         "mcp": {
             "title": "MCPサーバー",

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -61,7 +62,8 @@ func (p *b61HoldProxy) seen() []string {
 // TestCtWhisperB61 covers the whisper model routes (B61) end to end:
 // the listing of seeded files, the id checks, a download held at the
 // proxy (in progress, started twice, cancelled by delete), one the proxy
-// refuses, and delete. Node, Go, go-proxy and TURNS share one golden.
+// refuses on huggingface.co and then on its mirror (listed as failed),
+// and delete. Node, Go, go-proxy and TURNS share one golden.
 func TestCtWhisperB61(t *testing.T) {
 	c := newClient(t)
 	sandbox := b33Sandbox(t)
@@ -77,8 +79,12 @@ func TestCtWhisperB61(t *testing.T) {
 	n := newB22Norm()
 	n.sub(dir, "<dir>")
 	var lines []string
+	// A failed download's message is the fetch error's own text (Node's
+	// undici and Go's transport word a refused CONNECT differently).
+	failMsg := regexp.MustCompile(`("failedModels":\{"small":)"(?:[^"\\]|\\.)*"`)
 	add := func(name string, r *ctResp) {
-		lines = append(lines, name+": "+strconv.Itoa(r.Status)+" "+strings.TrimSpace(n.str(string(r.Body))))
+		body := failMsg.ReplaceAllString(strings.TrimSpace(n.str(string(r.Body))), `$1"<err>"`)
+		lines = append(lines, name+": "+strconv.Itoa(r.Status)+" "+body)
 	}
 	downloading := func() map[string]any {
 		var m map[string]any

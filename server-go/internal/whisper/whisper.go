@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
@@ -29,8 +30,17 @@ import (
 // Group is the routes' kill-switch name.
 const Group = "whisper"
 
-// modelBase is where the models come from (tests swap it).
-var modelBase = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"
+// modelBases are where the models come from, tried in order (Node's
+// WHISPER_MODEL_HOSTS): huggingface.co, then its mirror, which mainland
+// China reaches when huggingface.co does not. Tests swap them.
+var modelBases = []string{
+	"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/",
+	"https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/",
+}
+
+// headersTimeout is how long a host may take to answer before the next
+// one is tried (WHISPER_HEADERS_TIMEOUT_MS).
+var headersTimeout = 20 * time.Second
 
 var validModels = map[string]bool{
 	"tiny": true, "tiny.en": true, "base": true, "base.en": true, "small": true, "small.en": true,
@@ -57,6 +67,29 @@ type Service struct {
 	mu        sync.Mutex
 	downloads map[string]*download
 	order     []string // insertion order of downloads (Map iteration)
+	// failures is whisperFailures: a download's last error, listed until
+	// the model is started again or deleted.
+	failures map[string]string
+	fOrder   []string
+}
+
+// setFailure records (msg != "") or clears id's failure; s.mu is held.
+func (s *Service) setFailure(id, msg string) {
+	for i, x := range s.fOrder {
+		if x == id {
+			s.fOrder = append(s.fOrder[:i], s.fOrder[i+1:]...)
+			break
+		}
+	}
+	delete(s.failures, id)
+	if msg == "" {
+		return
+	}
+	if s.failures == nil {
+		s.failures = map[string]string{}
+	}
+	s.failures[id] = msg
+	s.fOrder = append(s.fOrder, id)
 }
 
 type download struct {
@@ -125,10 +158,15 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 		o.Set("eta", eta)
 		downloading.Set(id, o)
 	}
+	failed := jsonx.NewObject()
+	for _, id := range s.fOrder {
+		failed.Set(id, s.failures[id])
+	}
 	s.mu.Unlock()
 	out := jsonx.NewObject()
 	out.Set("downloadedModels", downloaded)
 	out.Set("downloadingModels", downloading)
+	out.Set("failedModels", failed)
 	out.Set("modelsDir", s.dir())
 	httpx.JSON(w, r, http.StatusOK, out)
 	return nil
@@ -154,8 +192,7 @@ func (s *Service) startDownload(w http.ResponseWriter, r *http.Request, _ []byte
 	if exists(path) {
 		return reply("Model already downloaded", true)
 	}
-	req := providers.StreamRequest{Method: http.MethodGet, URL: modelBase + "ggml-" + id + ".bin",
-		Headers: [][2]string{{"user-agent", "Alma-Desktop-App"}}}
+	req := modelRequest(modelBases[0], id)
 	s.mu.Lock()
 	if _, busy := s.downloads[id]; busy {
 		s.mu.Unlock()
@@ -172,10 +209,11 @@ func (s *Service) startDownload(w http.ResponseWriter, r *http.Request, _ []byte
 	}
 	s.downloads[id] = d
 	s.order = append(s.order, id)
+	s.setFailure(id, "")
 	s.mu.Unlock()
 	go func() {
 		defer cancel()
-		s.perform(ctx, id, d, req, path)
+		s.perform(ctx, id, d, path)
 	}()
 	return reply("Download started", false)
 }
@@ -197,18 +235,63 @@ func (s *Service) forget(id string, d *download) {
 	}
 }
 
-func (s *Service) perform(ctx context.Context, id string, d *download, req providers.StreamRequest, dest string) {
+func modelRequest(base, id string) providers.StreamRequest {
+	return providers.StreamRequest{Method: http.MethodGet, URL: base + "ggml-" + id + ".bin",
+		Headers: [][2]string{{"user-agent", "Alma-Desktop-App"}}}
+}
+
+// fetch is fetchWhisperModel: the first host that answers 2xx. One that
+// fails, says no, or sends no headers within headersTimeout gives way to
+// the next; the body stays under ctx.
+func (s *Service) fetch(ctx context.Context, id string) (*providers.StreamResponse, error) {
+	var last error
+	for _, base := range modelBases {
+		if ctx.Err() != nil {
+			break
+		}
+		actx, acancel := context.WithCancel(ctx)
+		var timedOut atomic.Bool
+		timer := time.AfterFunc(headersTimeout, func() { timedOut.Store(true); acancel() })
+		res, err := s.Fetch.Net(actx, modelRequest(base, id))
+		timer.Stop()
+		switch {
+		case err != nil:
+			last = err
+			if timedOut.Load() && ctx.Err() == nil {
+				last = errors.New(hostOf(base) + " did not answer")
+			}
+		case !res.OK():
+			last = errors.New("HTTP " + strconv.Itoa(res.Status) + ": " + res.StatusText)
+			res.Body.Close()
+		default:
+			context.AfterFunc(ctx, acancel) // the body lives as long as the download
+			return res, nil
+		}
+		acancel()
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return nil, last
+}
+
+func hostOf(base string) string {
+	h := strings.TrimPrefix(strings.TrimPrefix(base, "https://"), "http://")
+	if i := strings.IndexByte(h, '/'); i >= 0 {
+		h = h[:i]
+	}
+	return h
+}
+
+func (s *Service) perform(ctx context.Context, id string, d *download, dest string) {
 	tmp := dest + ".tmp"
 	defer s.forget(id, d)
 	err := func() error {
-		res, err := s.Fetch.Net(ctx, req)
+		res, err := s.fetch(ctx, id)
 		if err != nil {
 			return err
 		}
 		defer res.Body.Close()
-		if !res.OK() {
-			return errors.New("HTTP " + strconv.Itoa(res.Status) + ": " + res.StatusText)
-		}
 		total := 0.0
 		if cl := res.Header.Get("Content-Length"); cl != "" {
 			if n, err := strconv.ParseInt(strings.TrimSpace(cl), 10, 64); err == nil {
@@ -262,6 +345,16 @@ func (s *Service) perform(ctx context.Context, id string, d *download, req provi
 	}()
 	if err != nil {
 		os.Remove(tmp)
+		// A failure the user did not ask for (not a delete's cancel) is
+		// listed: without it the row just went back to Download, which read
+		// as a click that did nothing.
+		if ctx.Err() == nil {
+			s.mu.Lock()
+			if s.downloads[id] == d {
+				s.setFailure(id, err.Error())
+			}
+			s.mu.Unlock()
+		}
 	}
 }
 
@@ -272,6 +365,7 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 		return nil
 	}
 	s.mu.Lock()
+	s.setFailure(id, "")
 	if d := s.downloads[id]; d != nil {
 		d.cancel()
 		s.mu.Unlock()

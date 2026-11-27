@@ -18,6 +18,8 @@ type WhisperDownload struct {
 type WhisperModels struct {
 	DownloadedModels  []string                   `json:"downloadedModels"`
 	DownloadingModels map[string]WhisperDownload `json:"downloadingModels"`
+	// FailedModels is each model's last failed download (a newer server).
+	FailedModels map[string]string `json:"failedModels"`
 }
 
 // WhisperModels lists the downloaded and downloading Whisper models.

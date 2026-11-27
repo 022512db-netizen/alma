@@ -550,6 +550,11 @@ import { mcpOAuthManager, captureNextAuthorizationUrl, setOAuthServerPort } from
 
 // HTTP-driven MCP OAuth flows (native app): the last flow's outcome per server.
 const mcpOAuthHttpFlows = new Map<string, { status: 'pending' | 'done'; success?: boolean; error?: string }>();
+/** Whisper model hosts, tried in order: huggingface.co, then hf-mirror.com (server-go/internal/whisper mirrors this). */
+const WHISPER_MODEL_HOSTS = ['https://huggingface.co', 'https://hf-mirror.com'];
+/** How long a host may take to send a model's headers before the next one is tried. */
+const WHISPER_HEADERS_TIMEOUT_MS = 20_000;
+
 // Copilot account ids name files under userData/.copilot_accounts.
 const COPILOT_ACCOUNT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 import { skillsManager, type Skill } from './skills/skillsManager';
@@ -4418,6 +4423,8 @@ export class APIServer {
             speed: number; // bytes per second
         }
     >();
+    /** The last failed download per model: shown under its row until the next start or a delete. */
+    private whisperFailures = new Map<string, string>();
     private ttsSetupState: {
         active: boolean;
         proc: import('child_process').ChildProcess | null;
@@ -40998,8 +41005,39 @@ Return a JSON array of 4-5 suggestion strings.`;
         return isSafePathSegment(modelId) && isPathWithin(this.whisperModelsDir, this.getWhisperModelPath(modelId));
     }
 
-    private getWhisperModelUrl(modelId: string): string {
-        return `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${modelId}.bin`;
+    /** Where a model comes from: huggingface.co, then its mirror (huggingface.co is unreachable from mainland China). */
+    private getWhisperModelUrls(modelId: string): string[] {
+        return WHISPER_MODEL_HOSTS.map(host => `${host}/ggerganov/whisper.cpp/resolve/main/ggml-${modelId}.bin`);
+    }
+
+    /**
+     * The first host that answers 2xx. A host that fails, says no, or sends
+     * no headers within WHISPER_HEADERS_TIMEOUT_MS gives way to the next; the
+     * response's body stays under the returned signal (aborted with `signal`).
+     */
+    private async fetchWhisperModel(modelId: string, signal: AbortSignal): Promise<Response> {
+        let lastError: unknown;
+        for (const url of this.getWhisperModelUrls(modelId)) {
+            if (signal.aborted) break;
+            const attempt = new AbortController();
+            const onAbort = () => attempt.abort();
+            signal.addEventListener('abort', onAbort, { once: true });
+            const timer = setTimeout(() => attempt.abort(), WHISPER_HEADERS_TIMEOUT_MS);
+            try {
+                const response = await networkFetch(url, { signal: attempt.signal, headers: { 'User-Agent': 'Alma-Desktop-App' } });
+                if (response.ok) return response;
+                lastError = new Error(`HTTP ${response.status}: ${response.statusText}`);
+                response.body?.cancel().catch(() => {});
+            } catch (error) {
+                lastError = signal.aborted || !attempt.signal.aborted ? error : new Error(`${new URL(url).host} did not answer`);
+            } finally {
+                clearTimeout(timer);
+            }
+            signal.removeEventListener('abort', onAbort);
+            console.warn(`Whisper model ${modelId}: ${url} failed:`, lastError);
+        }
+        if (signal.aborted) throw new Error('Download aborted');
+        throw lastError instanceof Error ? lastError : new Error(String(lastError));
     }
 
     private async getWhisperModels(_req: express.Request, res: express.Response) {
@@ -41034,6 +41072,7 @@ Return a JSON array of 4-5 suggestion strings.`;
             res.json({
                 downloadedModels,
                 downloadingModels,
+                failedModels: Object.fromEntries(this.whisperFailures),
                 modelsDir: this.whisperModelsDir,
             });
         } catch (error) {
@@ -41078,8 +41117,8 @@ Return a JSON array of 4-5 suggestion strings.`;
                 return res.json({ success: true, message: 'Download already in progress' });
             }
 
-            const modelUrl = this.getWhisperModelUrl(modelId);
             const abortController = new AbortController();
+            this.whisperFailures.delete(modelId);
 
             this.whisperDownloads.set(modelId, {
                 progress: 0,
@@ -41091,9 +41130,15 @@ Return a JSON array of 4-5 suggestion strings.`;
             });
 
             // Start download in background
-            this.performWhisperModelDownload(modelId, modelUrl, modelPath, abortController.signal).catch(error => {
+            this.performWhisperModelDownload(modelId, modelPath, abortController.signal).catch(error => {
                 console.error(`Failed to download whisper model ${modelId}:`, error);
                 this.whisperDownloads.delete(modelId);
+                // A failure the user did not ask for (not a delete's abort) is
+                // kept for the list: without it the row just went back to
+                // Download, which read as a click that did nothing.
+                if (!abortController.signal.aborted) {
+                    this.whisperFailures.set(modelId, error instanceof Error ? error.message : String(error));
+                }
             });
 
             res.json({ success: true, message: 'Download started' });
@@ -41103,20 +41148,11 @@ Return a JSON array of 4-5 suggestion strings.`;
         }
     }
 
-    private async performWhisperModelDownload(modelId: string, url: string, destPath: string, signal: AbortSignal): Promise<void> {
+    private async performWhisperModelDownload(modelId: string, destPath: string, signal: AbortSignal): Promise<void> {
         const tempPath = destPath + '.tmp';
 
         try {
-            const response = await networkFetch(url, {
-                signal,
-                headers: {
-                    'User-Agent': 'Alma-Desktop-App',
-                },
-            });
-
-            if (!response.ok) {
-                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-            }
+            const response = await this.fetchWhisperModel(modelId, signal);
 
             const contentLength = response.headers.get('content-length');
             const totalSize = contentLength ? parseInt(contentLength, 10) : 0;
@@ -41212,6 +41248,7 @@ Return a JSON array of 4-5 suggestion strings.`;
             }
             const modelPath = this.getWhisperModelPath(modelId);
 
+            this.whisperFailures.delete(modelId);
             // Cancel if currently downloading
             const downloadInfo = this.whisperDownloads.get(modelId);
             if (downloadInfo) {

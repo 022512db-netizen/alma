@@ -1,18 +1,18 @@
-list: 200 {"downloadedModels":["","base.en","x.bin"],"downloadingModels":{},"modelsDir":"<dir>"}
+list: 200 {"downloadedModels":["","base.en","x.bin"],"downloadingModels":{},"failedModels":{},"modelsDir":"<dir>"}
 download huge: 400 {"error":"Invalid model ID: huge"}
 download base.EN: 400 {"error":"Invalid model ID: base.EN"}
 download ..%2Fx: 400 {"error":"Invalid model ID: ../x"}
 download existing: 200 {"success":true,"message":"Model already downloaded","modelPath":"<dir>/ggml-base.en.bin"}
 download tiny: 200 {"success":true,"message":"Download started"}
-list while downloading: 200 {"downloadedModels":["","base.en","x.bin"],"downloadingModels":{"tiny":{"progress":0,"downloadedBytes":0,"totalBytes":0,"speed":0,"eta":0}},"modelsDir":"<dir>"}
+list while downloading: 200 {"downloadedModels":["","base.en","x.bin"],"downloadingModels":{"tiny":{"progress":0,"downloadedBytes":0,"totalBytes":0,"speed":0,"eta":0}},"failedModels":{},"modelsDir":"<dir>"}
 download tiny again: 200 {"success":true,"message":"Download already in progress"}
 delete tiny (in progress): 404 {"error":"Model not found"}
-list after delete: 200 {"downloadedModels":["","base.en","x.bin"],"downloadingModels":{},"modelsDir":"<dir>"}
+list after delete: 200 {"downloadedModels":["","base.en","x.bin"],"downloadingModels":{},"failedModels":{},"modelsDir":"<dir>"}
 download small: 200 {"success":true,"message":"Download started"}
-proxy asked: CONNECT huggingface.co:443 | CONNECT huggingface.co:443
+proxy asked: CONNECT huggingface.co:443 | CONNECT huggingface.co:443 | CONNECT hf-mirror.com:443
 delete base.en: 200 {"success":true,"message":"Model deleted"}
 delete base.en again: 404 {"error":"Model not found"}
 delete unlisted id: 404 {"error":"Model not found"}
 delete traversal: 400 {"error":"Invalid model ID: ../../x"}
 delete dotdot: 400 {"error":"Invalid model ID: .."}
-list at end: 200 {"downloadedModels":["","x.bin"],"downloadingModels":{},"modelsDir":"<dir>"}
+list at end: 200 {"downloadedModels":["","x.bin"],"downloadingModels":{},"failedModels":{"small":"<err>"},"modelsDir":"<dir>"}

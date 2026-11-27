@@ -58,6 +58,10 @@ type whisperStatus struct {
 type whisperState struct {
 	poll     g5Poller
 	statuses map[string]whisperStatus
+	// pending are the Downloads clicked whose POST has not come back: a
+	// poll from before it must not put the row back to Download (or an
+	// old failure).
+	pending map[string]bool
 }
 
 func (a *App) settingsWhisper(c *ui.Context, p *theme.Palette) {
@@ -77,6 +81,14 @@ func (a *App) settingsWhisper(c *ui.Context, p *theme.Palette) {
 				ws := whisperStatus{downloading: downloading, progress: d.Progress, speed: d.Speed, eta: d.ETA}
 				for _, id := range m.DownloadedModels {
 					ws.downloaded = ws.downloaded || id == w.id
+				}
+				switch {
+				case st.pending[w.id]:
+					ws = st.statuses[w.id]
+				case !ws.downloading && !ws.downloaded:
+					// A download that failed in the background shows why,
+					// instead of the row quietly going back to Download.
+					ws.err = m.FailedModels[w.id]
 				}
 				next[w.id] = ws
 			}
@@ -231,7 +243,7 @@ func (a *App) whisperRow(c *ui.Context, p *theme.Palette, st *whisperState, w wh
 			if ws.err != "" {
 				ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, siWhisperCircleAlert).Size(9.75, 9.75).TextColor(g5Red500)
-					ui.Text(c, ws.err).FontSize(textXs).LineHeight(lhXs).TextColor(g5Red500)
+					ui.Text(c, T("settings.whisper.downloadFailed", "Download failed")+": "+ws.err).FontSize(textXs).LineHeight(lhXs).TextColor(g5Red500)
 				})
 			}
 		},
@@ -250,13 +262,18 @@ func (a *App) whisperDownload(st *whisperState, id string) {
 	ws := st.statuses[id]
 	ws.downloading, ws.progress, ws.err = true, 0, ""
 	whisperPut(st, id, ws)
+	if st.pending == nil {
+		st.pending = map[string]bool{}
+	}
+	st.pending[id] = true
 	client := a.client
 	go func() {
 		err := client.WhisperDownloadModel(a.ctx, id)
-		if err == nil {
-			return
-		}
 		a.update(func() {
+			delete(st.pending, id)
+			if err == nil {
+				return
+			}
 			ws := st.statuses[id]
 			ws.downloading, ws.err = false, err.Error()
 			whisperPut(st, id, ws)
