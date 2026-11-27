@@ -114,7 +114,8 @@ func (a *App) menusLinks() {
 var menusArgs = func() []string { return os.Args[1:] }
 
 // menusDeliverLink is deliverDeepLink plus TeamNavHost's routes:
-// alma://team and alma://team/join?link=<invite>.
+// alma://team and alma://team/join?link=<invite>, and alma://new
+// (?prompt=…), a new chat with the prompt in its composer.
 func (a *App) menusDeliverLink(raw string) {
 	a.menusShowWindow()
 	u, err := url.Parse(raw)
@@ -131,7 +132,23 @@ func (a *App) menusDeliverLink(raw string) {
 		a.palRun("open-team", i18n.T("team.title", "Team"))
 	case "team":
 		a.palRun("open-team", i18n.T("team.title", "Team"))
+	case "new", "chat/new":
+		a.menusNewChatLink(u.Query().Get("prompt"))
 	}
+}
+
+// menusNewChatLink opens a new chat with prompt staged in its composer,
+// focused, caret at the end. It is never sent from here: any page or
+// script can open an alma:// link, and a prompt can run tools, so the
+// person presses Send.
+func (a *App) menusNewChatLink(prompt string) {
+	a.newChat()
+	if prompt == "" {
+		return
+	}
+	k := ""
+	a.draft[k] = prompt
+	a.cmp.caret, a.cmp.caretKey, a.cmp.refFocus = len([]rune(prompt)), k, &k
 }
 
 // palTeamJoin opens the Team page with an invite filled in (the Team
