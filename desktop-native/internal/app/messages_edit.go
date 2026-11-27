@@ -24,67 +24,73 @@ func (a *App) msgUser(c *ui.Context, p *theme.Palette, ts *threadState, msgs []a
 		// with chips, quote and notes; attachments below it).
 		txt := a.mzUserBubble(c, p, ts, m)
 		a.n3aReactionChips(c, p, m, true) // n3a_reactions.go
-		row := ui.Row(c).Height(iconBtn).Margin(9.75, 0, 0, 0).Padding(0, 6.5).Gap(3.25).AlignItems(ui.Center)
-		toolbarFade(row, hovered || a.msgMenu == m.ID || a.mxMemOpen(m) || a.n3aPickerOpen(m.ID))
-		row.Children(func() {
-			at := m.CreatedAt
-			if at == "" {
-				at = m.Timestamp
-			}
-			if s := clockTime(at); s != "" {
-				ui.Row(c).Height(iconBtn).Padding(0, 3.25).AlignItems(ui.Center).Tooltip(fxSentAtFull(at)).Children(func() { // fx_locale.go
-					ui.MarkBlock(ui.Text(c, s).FontSize(11).LineHeight(1.4).FontFeatures("tnum").TextColor(p.MutedForeground).Unselectable(), true) // z6: a <span>, no capture candidate
-				})
-			}
-			btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
-			a.msgMemoryButton(c, p, m, btn) // after the time, as in Electron
-			// n3a_reactions.go
-			a.n3aReactButton(c, p, m, btn)
-			a.ux24ReplyButton(c, p, ts, m, btn) // ux24_reply.go
-			// mx_memory.go: reminder bubbles keep Copy
-			txt := mxCopyText(m, txt)
-			if strings.TrimSpace(txt) != "" {
-				copied := a.copiedMsg == m.ID && c.Now().Before(a.copiedUntil)
-				if copied {
-					c.After(a.copiedUntil.Sub(c.Now()))
+		// turnfold.go: the fold-all button after the toolbar, shown without
+		// hover; the toolbar holds its place while the turn below folds.
+		bar := a.w5ActRoot(c, turnFoldKey(m), ui.Row(c).Height(iconBtn).Margin(9.75, 0, 0, 0).Padding(0, 6.5).Gap(3.25).AlignItems(ui.Center))
+		bar.Children(func() {
+			row := ui.Row(c).Height(iconBtn).Gap(3.25).AlignItems(ui.Center)
+			toolbarFade(row, hovered || a.msgMenu == m.ID || a.mxMemOpen(m) || a.n3aPickerOpen(m.ID))
+			row.Children(func() {
+				at := m.CreatedAt
+				if at == "" {
+					at = m.Timestamp
 				}
-				cb, icon := btn, luCopy
-				cb.dur = 200 * time.Millisecond
-				if copied {
-					cb.fg, cb.scale, icon = ui.Hex("#16a34a"), 1.1, luCheck
-					if p.Dark {
-						cb.fg = ui.Hex("#4ade80")
+				if s := clockTime(at); s != "" {
+					ui.Row(c).Height(iconBtn).Padding(0, 3.25).AlignItems(ui.Center).Tooltip(fxSentAtFull(at)).Children(func() { // fx_locale.go
+						ui.MarkBlock(ui.Text(c, s).FontSize(11).LineHeight(1.4).FontFeatures("tnum").TextColor(p.MutedForeground).Unselectable(), true) // z6: a <span>, no capture candidate
+					})
+				}
+				btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
+				a.msgMemoryButton(c, p, m, btn) // after the time, as in Electron
+				// n3a_reactions.go
+				a.n3aReactButton(c, p, m, btn)
+				a.ux24ReplyButton(c, p, ts, m, btn) // ux24_reply.go
+				// mx_memory.go: reminder bubbles keep Copy
+				txt := mxCopyText(m, txt)
+				if strings.TrimSpace(txt) != "" {
+					copied := a.copiedMsg == m.ID && c.Now().Before(a.copiedUntil)
+					if copied {
+						c.After(a.copiedUntil.Sub(c.Now()))
+					}
+					cb, icon := btn, luCopy
+					cb.dur = 200 * time.Millisecond
+					if copied {
+						cb.fg, cb.scale, icon = ui.Hex("#16a34a"), 1.1, luCheck
+						if p.Dark {
+							cb.fg = ui.Hex("#4ade80")
+						}
+					}
+					if cb.build(c, p, icon, i18n.T("chat.messageMenu.copy", "Copy")).Clicked() {
+						c.WriteClipboard(txt)
+						a.copiedMsg, a.copiedUntil = m.ID, c.Now().Add(1500*time.Millisecond)
 					}
 				}
-				if cb.build(c, p, icon, i18n.T("chat.messageMenu.copy", "Copy")).Clicked() {
-					c.WriteClipboard(txt)
-					a.copiedMsg, a.copiedUntil = m.ID, c.Now().Add(1500*time.Millisecond)
+				var next *api.Message
+				if i+1 < len(msgs) && msgs[i+1].Role() == "assistant" {
+					next = &msgs[i+1]
 				}
-			}
-			var next *api.Message
-			if i+1 < len(msgs) && msgs[i+1].Role() == "assistant" {
-				next = &msgs[i+1]
-			}
-			if next != nil || i == len(msgs)-1 {
-				rb := btn
-				rb.disabled = a.pickModel() == ""
-				if rb.build(c, p, luRotateCcw, a1RegenLabel(rb.disabled)).Clicked() && !rb.disabled {
-					if next != nil {
-						a.regenerate(ts.id, next.ID)
-					} else {
-						a.msgRegenerateEnd(ts.id)
+				if next != nil || i == len(msgs)-1 {
+					rb := btn
+					rb.disabled = a.pickModel() == ""
+					if rb.build(c, p, luRotateCcw, a1RegenLabel(rb.disabled)).Clicked() && !rb.disabled {
+						if next != nil {
+							a.regenerate(ts.id, next.ID)
+						} else {
+							a.msgRegenerateEnd(ts.id)
+						}
 					}
 				}
-			}
-			if btn.build(c, p, msgIcPencil, i18n.T("common.edit", "Edit")).Clicked() {
-				a.msgStartEdit(ts.id, m)
-			}
-			a.versionNav(c, p, ts, m)
-			more := btn.build(c, p, luEllipsis, i18n.T("chat.messageMenu.more", "More"))
-			if more.Clicked() {
-				a.msgMenu = m.ID
-			}
-			a.messageMenu(c, p, ts, m, more)
+				if btn.build(c, p, msgIcPencil, i18n.T("common.edit", "Edit")).Clicked() {
+					a.msgStartEdit(ts.id, m)
+				}
+				a.versionNav(c, p, ts, m)
+				more := btn.build(c, p, luEllipsis, i18n.T("chat.messageMenu.more", "More"))
+				if more.Clicked() {
+					a.msgMenu = m.ID
+				}
+				a.messageMenu(c, p, ts, m, more)
+			})
+			a.turnFoldButton(c, p, ts, msgs, i, ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)})
 		})
 	})
 }

@@ -36,7 +36,7 @@ type msgUIState struct {
 
 	cullAtEnd bool // the chat list building this row was at its end (msg_toolcull.go)
 
-	foldSnap      string    // turnfold.go: the collapse regions just folded or opened at once, by key prefix
+	foldSnap      []string  // turnfold.go: the collapse regions just folded or opened at once, by key prefix
 	foldSnapUntil time.Time // and until when they snap
 
 	editThread, editID string // the user message the composer is editing
@@ -392,9 +392,6 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 // always-shown Worked for, then the hover actions.
 func (a *App) msgFooter(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, d *msgDerived, hovered bool) {
 	row := ui.Row(c).Margin(9.75, 0, 0, 0).Padding(0, 6.5).Gap(9.75).AlignItems(ui.Center).Height(iconBtn)
-	if turnFoldFor(m, d).units >= 2 {
-		a.w5ActRoot(c, turnFoldKey(m), row) // turnfold.go: held in place while the turn folds
-	}
 	row.Children(func() {
 		if !a.mzBgAgents(c, p, m) && d.workedFor != "" { // mz_tools.go: in place of Worked for
 			ui.Row(c).Gap(4.875).AlignItems(ui.Center).Shrink(0).Children(func() {
@@ -415,8 +412,7 @@ func (a *App) msgHoverActions(c *ui.Context, p *theme.Palette, ts *threadState, 
 	row := ui.Row(c).Height(iconBtn).Gap(3.25).AlignItems(ui.Center)
 	toolbarFade(row, hovered || a.msgMenu == m.ID || a.mxMemOpen(m) || a.n3aPickerOpen(m.ID))
 	row.Children(func() {
-		a.turnFoldButton(c, p, m, d, btn) // turnfold.go: fold or open the turn's tool calls and thinking
-		a.msgMemoryButton(c, p, m, btn)   // messages_chrome_ext.go; first, as in Electron
+		a.msgMemoryButton(c, p, m, btn) // messages_chrome_ext.go; first, as in Electron
 		// n3a_reactions.go
 		a.n3aReactButton(c, p, m, btn)
 		a.ux24ReplyButton(c, p, ts, m, btn) // ux24_reply.go

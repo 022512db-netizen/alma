@@ -9,8 +9,8 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
-// A turn's toolbar folds or opens all of its tool calls and thinking at
-// once (Discord: lxcontract).
+// The user message's toolbar folds or opens all of its turn's tool calls
+// and thinking at once (Discord: lxcontract).
 
 const (
 	tfThought1 = "The user wants the flaky test fixed; read the test first."
@@ -149,5 +149,68 @@ func TestTurnFoldNeedsTwo(t *testing.T) {
 		if _, ok := tt.Find(l); ok {
 			t.Fatalf("a one-call turn shows %q", l)
 		}
+	}
+}
+
+// TestTurnFoldUserBar: the button is on the user message's toolbar, shows
+// without hover, and covers every reply up to the next user message — here
+// two assistant messages of one tool call each, which neither has two of.
+func TestTurnFoldUserBar(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+	a, ts := liveApp()
+	a1 := mustMsg("a1", "assistant", "", 1)
+	a1.Message.Parts = []api.Part{
+		rfPart(t, `{"type":"reasoning","text":"`+tfThought1+`","state":"done"}`),
+		rfPart(t, `{"type":"text","text":"Looking.","state":"done"}`),
+	}
+	a2 := mustMsg("a2", "assistant", "", 2)
+	a2.Message.Parts = []api.Part{
+		rfPart(t, `{"type":"tool-Bash","toolCallId":"c1","state":"output-available","input":{"command":"`+tfCmd+`"},"output":"ok"}`),
+		rfPart(t, `{"type":"text","text":"Done.","state":"done"}`),
+	}
+	a3 := mustMsg("a3", "assistant", "", 4)
+	a3.Message.Parts = []api.Part{
+		rfPart(t, `{"type":"reasoning","text":"`+tfThought2+`","state":"done"}`),
+		rfPart(t, `{"type":"tool-Bash","toolCallId":"c9","state":"output-available","input":{"command":"ls"},"output":"a"}`),
+		rfPart(t, `{"type":"text","text":"Next.","state":"done"}`),
+	}
+	ts.data.Messages = []api.Message{mustMsg("u1", "user", "Fix the flaky cache test", 0), a1, a2, mustMsg("u2", "user", "and the next", 3), a3}
+	tt := ui.NewTester(a.View, 1100, 1400)
+	tt.Move(1, 1) // no hover anywhere
+	rfFrames(tt, 30)
+
+	u, ok := tt.Find("Fix the flaky cache test")
+	if !ok {
+		t.Fatalf("no user bubble: %q", tt.Texts())
+	}
+	look, _ := tt.Find("Looking.")
+	b, ok := tt.Find("Expand all")
+	if !ok {
+		t.Fatalf("no Expand all without hover: %q", tt.Texts())
+	}
+	if b.Y < u.Y || b.Y > look.Y {
+		t.Fatalf("Expand all at y %v, not between the user bubble (%v) and the reply (%v)", b.Y, u.Y, look.Y)
+	}
+	rfSave(t, tt, "turn-fold-userbar-collapsed")
+	if err := tt.Click("Expand all"); err != nil {
+		t.Fatal(err)
+	}
+	rfFrames(tt, 4)
+	if !tt.HasText(tfThought1) || !tt.HasText(tfCmd) {
+		t.Fatalf("Expand all didn't open both replies: %q", tt.Texts())
+	}
+	if tt.HasText(tfThought2) {
+		t.Fatalf("Expand all opened the next user message's turn too")
+	}
+	rfFrames(tt, 20)
+	rfSave(t, tt, "turn-fold-userbar-expanded")
+	if err := tt.Click("Collapse all"); err != nil {
+		t.Fatalf("no Collapse all: %v; %q", err, tt.Texts())
+	}
+	rfFrames(tt, 4)
+	if tt.HasText(tfThought1) || tt.HasText(tfCmd) {
+		t.Fatalf("Collapse all left something open: %q", tt.Texts())
 	}
 }

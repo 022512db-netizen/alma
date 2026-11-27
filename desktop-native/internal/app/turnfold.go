@@ -1,17 +1,19 @@
 package app
 
 // One click folds or opens every tool call and every thinking block of a
-// turn (Discord: lxcontract). The button sits in the turn's toolbar, after
-// Worked for, once the turn has two or more of them: when anything of the
-// turn is open it folds it all, else it opens it all — each activity rail
-// as the timeline, every tool row's detail, and a reasoning-with-images
-// block. It only sets each item's state; their own toggles work as before.
-// The regions snap rather than ease, so that a dozen of them don't slide at
-// once, and the toolbar keeps its place on screen as the turn above it
-// grows or shrinks.
+// turn (Discord: lxcontract). The button sits on the user message's
+// toolbar, after More, and shows there without hover once the replies to
+// that message have two or more of them: when anything of the turn is open
+// it folds it all, else it opens it all — each activity rail as the
+// timeline, every tool row's detail, and a reasoning-with-images block, in
+// every assistant message up to the next user message. It only sets each
+// item's state; their own toggles work as before. The regions snap rather
+// than ease, so that a dozen of them don't slide at once, and the toolbar
+// keeps its place on screen as the turn below it grows or shrinks.
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -32,6 +34,7 @@ const tfSnapFor = 150 * time.Millisecond
 // turnFold is what of a turn folds: its activity segments with their tool
 // rows, and its reasoning-with-images blocks.
 type turnFold struct {
+	msg     string // the message's id
 	segs    []turnFoldSeg
 	reasons []string // w5 reasoning block keys
 	units   int      // tool calls and thinking blocks
@@ -45,7 +48,7 @@ type turnFoldSeg struct {
 // turnFoldOf lists the turn's foldable blocks, keyed as msgActivity,
 // msgPhaseBody and w5Reasoning key their state.
 func turnFoldOf(m *api.Message, d *msgDerived) turnFold {
-	var f turnFold
+	f := turnFold{msg: m.ID}
 	for gi := range d.groups {
 		g := &d.groups[gi]
 		switch g.kind {
@@ -84,81 +87,114 @@ func turnFoldFor(m *api.Message, d *msgDerived) *turnFold {
 // turnFoldAnyOpen is whether any of the turn's blocks shows open: a rail
 // (the timeline or one phase), or a reasoning block. A row's detail inside
 // a folded rail doesn't show, so it doesn't count.
-func (a *App) turnFoldAnyOpen(f turnFold) bool {
+func (a *App) turnFoldAnyOpen(fs []turnFold) bool {
 	s := a.msgState()
-	for _, seg := range f.segs {
-		if st := s.segs[seg.key]; st != nil && (st.timeline || st.selected >= 0) {
-			return true
+	for _, f := range fs {
+		for _, seg := range f.segs {
+			if st := s.segs[seg.key]; st != nil && (st.timeline || st.selected >= 0) {
+				return true
+			}
 		}
-	}
-	for _, k := range f.reasons {
-		if b := a.w5().reason.blocks[k]; b != nil && b.open {
-			return true
+		for _, k := range f.reasons {
+			if b := a.w5().reason.blocks[k]; b != nil && b.open {
+				return true
+			}
 		}
 	}
 	return false
 }
 
 // turnFoldSet opens or folds every block of the turn.
-func (a *App) turnFoldSet(m *api.Message, f turnFold, open bool, now time.Time) {
+func (a *App) turnFoldSet(fs []turnFold, open bool, now time.Time) {
 	s := a.msgState()
-	for _, seg := range f.segs {
-		st := s.segs[seg.key]
-		if st == nil {
-			st = &msgSegState{selected: -1, hoverPhase: -1}
-			s.segs[seg.key] = st
-		}
-		st.timeline, st.selected = open, -1
-		for _, r := range seg.rows {
-			s.rows[r] = open
-		}
-	}
 	rs := &a.w5().reason
 	if rs.blocks == nil {
 		rs.blocks = map[string]*w5ReasonBlock{}
 	}
-	for _, k := range f.reasons {
-		b := rs.blocks[k]
-		if b == nil {
-			b = &w5ReasonBlock{}
-			rs.blocks[k] = b
+	s.foldSnap, s.foldSnapUntil = s.foldSnap[:0], now.Add(tfSnapFor)
+	for _, f := range fs {
+		for _, seg := range f.segs {
+			st := s.segs[seg.key]
+			if st == nil {
+				st = &msgSegState{selected: -1, hoverPhase: -1}
+				s.segs[seg.key] = st
+			}
+			st.timeline, st.selected = open, -1
+			for _, r := range seg.rows {
+				s.rows[r] = open
+			}
 		}
-		b.open, b.closeAt = open, time.Time{}
+		for _, k := range f.reasons {
+			b := rs.blocks[k]
+			if b == nil {
+				b = &w5ReasonBlock{}
+				rs.blocks[k] = b
+			}
+			b.open, b.closeAt = open, time.Time{}
+		}
+		s.foldSnap = append(s.foldSnap, f.msg+"-activity-")
 	}
-	s.foldSnap, s.foldSnapUntil = m.ID+"-activity-", now.Add(tfSnapFor)
 }
 
 // turnFoldSnaps is whether the collapse region key belongs to a turn just
 // folded or opened at once, so it takes its end state without easing.
 func (a *App) turnFoldSnaps(c *ui.Context, key string) bool {
 	s := a.msgState()
-	if s.foldSnap == "" {
+	if len(s.foldSnap) == 0 {
 		return false
 	}
 	if !c.Now().Before(s.foldSnapUntil) {
-		s.foldSnap = ""
+		s.foldSnap = s.foldSnap[:0]
 		return false
 	}
-	return len(key) >= len(s.foldSnap) && key[:len(s.foldSnap)] == s.foldSnap
+	for _, pre := range s.foldSnap {
+		if strings.HasPrefix(key, pre) {
+			return true
+		}
+	}
+	return false
 }
 
 // turnFoldKey is the toolbar's scroll-anchor key (w5ActRoot).
 func turnFoldKey(m *api.Message) string { return m.ID + "-fold" }
 
-// turnFoldButton is the toolbar's fold-all / open-all button, nothing when
-// the turn has fewer than two blocks.
-func (a *App) turnFoldButton(c *ui.Context, p *theme.Palette, m *api.Message, d *msgDerived, btn ghostIcon) {
-	f := turnFoldFor(m, d)
-	if f.units < 2 {
+// userTurnFold is what folds of the replies to the user message at i: every
+// assistant message after it up to the next user message. live is whether
+// the turn's last reply is still streaming; its rails then hold themselves.
+func (a *App) userTurnFold(ts *threadState, msgs []api.Message, i int) (fs []turnFold, units int, live bool) {
+	gen := a.generating[ts.id]
+	tail := n1LiveTailIndex(msgs, gen)
+	for j := i + 1; j < len(msgs) && msgs[j].Role() != "user"; j++ {
+		m := &msgs[j]
+		if m.Role() != "assistant" {
+			continue
+		}
+		streaming := gen && j == tail // as chatList hands it to msgRow
+		live = live || streaming
+		f := turnFoldFor(m, a.msgDerive(m, streaming))
+		if f.units > 0 {
+			fs = append(fs, *f)
+			units += f.units
+		}
+	}
+	return fs, units, live
+}
+
+// turnFoldButton is the user toolbar's fold-all / open-all button for the
+// replies to that message, nothing while they stream or when they have
+// fewer than two blocks (one block's own header folds it).
+func (a *App) turnFoldButton(c *ui.Context, p *theme.Palette, ts *threadState, msgs []api.Message, i int, btn ghostIcon) {
+	fs, units, live := a.userTurnFold(ts, msgs, i)
+	if units < 2 || live {
 		return
 	}
-	open := a.turnFoldAnyOpen(*f)
+	open := a.turnFoldAnyOpen(fs)
 	icon, label := tfChevronsUpDown, i18n.T("activity.expandAll", "Expand all")
 	if open {
 		icon, label = tfChevronsDownUp, i18n.T("activity.collapseAll", "Collapse all")
 	}
 	if btn.build(c, p, icon, label).Clicked() {
-		a.w5ActAnchorStart(c, turnFoldKey(m)) // keep the toolbar where it is
-		a.turnFoldSet(m, *f, !open, c.Now())
+		a.w5ActAnchorStart(c, turnFoldKey(&msgs[i])) // keep the toolbar where it is
+		a.turnFoldSet(fs, !open, c.Now())
 	}
 }
