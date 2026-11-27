@@ -656,11 +656,10 @@ func TestThreads2FileWritesAndDiffStats(t *testing.T) {
 	// A re-Write carries the tracked (post-edit) content as previousContent.
 	assertShape(t, "rewrite", fw[2], obj{"type": "write", "content": "fresh", "previousContent": "one\n2\n2b\nthree", "bytesWritten": 5.0, "toolCallId": "ct-w2"})
 
+	// The file the thread wrote whole counts once, by its final content
+	// ("fresh"): the first Write and its Edit are not added on top.
 	ds := c.get(base + "/diff-stats").Want(200).Obj()
-	assertShape(t, "diff-stats", ds, obj{"additions": "number", "deletions": "number", "filesChanged": 1.0})
-	if ds["additions"].(float64) < 4 {
-		t.Fatalf("diff-stats additions %v", ds)
-	}
+	assertShape(t, "diff-stats", ds, obj{"additions": 1.0, "deletions": 0.0, "filesChanged": 1.0})
 	// Cached until the thread changes; a second read agrees.
 	if ds2 := c.get(base + "/diff-stats").Want(200).Obj(); ds2["additions"] != ds["additions"] || ds2["deletions"] != ds["deletions"] {
 		t.Fatalf("diff-stats changed between reads: %v vs %v", ds, ds2)

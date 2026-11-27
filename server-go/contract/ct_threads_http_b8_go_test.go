@@ -120,18 +120,19 @@ func TestCtThreadsB8FileWritesAndDiffStats(t *testing.T) {
 	}
 
 	// route: GET /api/threads/:threadId/diff-stats
-	// Edit "a"→8 chars +1, ""→"-" +1, Write "é" +1, "zz"→"y" -1.
-	if got := string(c.get(base + "/diff-stats").Want(200).Body); got != `{"additions":3,"deletions":1,"filesChanged":2}` {
+	// Edits before /ct/x is written whole: "a"→"[…]" +1 -1, ""→"-" +1; then
+	// Write "é" +1 (its final content); "zz"→"y" +1 -1.
+	if got := string(c.get(base + "/diff-stats").Want(200).Body); got != `{"additions":4,"deletions":2,"filesChanged":2}` {
 		t.Fatalf("diff-stats = %s", got)
 	}
-	if got := string(c.get(base + "/diff-stats").Want(200).Body); got != `{"additions":3,"deletions":1,"filesChanged":2}` {
+	if got := string(c.get(base + "/diff-stats").Want(200).Body); got != `{"additions":4,"deletions":2,"filesChanged":2}` {
 		t.Fatalf("cached diff-stats = %s", got)
 	}
 	// A later write counts once the thread's updatedAt moves.
 	t2Inject(t, c, tid, "assistant", tool("tool-Write", "done", "ct-w4", map[string]any{"file_path": "/ct/z", "content": "1\n2"}))
 	time.Sleep(5 * time.Millisecond)
 	c.put(base, map[string]any{"title": uniq("ct b8 bump")}).Want(200)
-	if got := string(c.get(base + "/diff-stats").Want(200).Body); got != `{"additions":5,"deletions":1,"filesChanged":3}` {
+	if got := string(c.get(base + "/diff-stats").Want(200).Body); got != `{"additions":6,"deletions":2,"filesChanged":3}` {
 		t.Fatalf("diff-stats after bump = %s", got)
 	}
 	if _, parsed := b8Changes(t, c, tid); len(parsed) != 6 || parsed[5]["toolCallId"] != "ct-w4" {

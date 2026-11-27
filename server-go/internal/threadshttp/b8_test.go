@@ -210,19 +210,19 @@ func TestDiffStats(t *testing.T) {
 		{"type":"tool-Edit","state":"done","input":{"file_path":"/c","old_string":"😀","new_string":"ab"}},
 		{"type":"tool-Edit","state":"done","input":{"file_path":"/c","old_string":"ab","new_string":"abc"}},
 		{"type":"tool-Edit","state":"done","input":{"file_path":"/c","old_string":"same","new_string":"same"}}]}`)
-	// Write 3; Edit +1; Edit -3; equal-length change +1 -1; longer +1.
-	want := `{"additions":6,"deletions":4,"filesChanged":3}`
+	// Write 3; Edit x→y,z +2 -1; Edit -3; 😀→ab +1 -1; ab→abc +1 -1.
+	want := `{"additions":7,"deletions":6,"filesChanged":3}`
 	if got := js(routetest.Want(t, reg, "GET", "/api/threads/t/diff-stats", "", 200)); got != want {
 		t.Fatalf("diff-stats = %s", got)
 	}
 	var tua string
 	var a, d, f int
-	if err := db.QueryRow(`SELECT thread_updated_at, additions, deletions, files_changed FROM thread_diff_stats_cache WHERE id = 't'`).Scan(&tua, &a, &d, &f); err != nil || tua != ts || a != 6 || d != 4 || f != 3 {
+	if err := db.QueryRow(`SELECT thread_updated_at, additions, deletions, files_changed FROM thread_diff_stats_cache WHERE id = 't'`).Scan(&tua, &a, &d, &f); err != nil || tua != ts+"#net" || a != 7 || d != 6 || f != 3 {
 		t.Fatalf("cache = %v %s %d %d %d", err, tua, a, d, f)
 	}
 	// A cache hit returns the stored row even when the messages changed.
 	exec(t, db, `UPDATE thread_diff_stats_cache SET additions = 42`)
-	if got := js(routetest.Want(t, reg, "GET", "/api/threads/t/diff-stats", "", 200)); got != `{"additions":42,"deletions":4,"filesChanged":3}` {
+	if got := js(routetest.Want(t, reg, "GET", "/api/threads/t/diff-stats", "", 200)); got != `{"additions":42,"deletions":6,"filesChanged":3}` {
 		t.Fatalf("hit = %s", got)
 	}
 	// A new updatedAt recomputes and updates the row in place.
@@ -231,8 +231,40 @@ func TestDiffStats(t *testing.T) {
 		t.Fatalf("miss = %s", got)
 	}
 	var n int
-	if err := db.QueryRow(`SELECT count(*) FROM thread_diff_stats_cache WHERE additions = 6 AND thread_updated_at = '2026-02-01T00:00:00.000Z'`).Scan(&n); err != nil || n != 1 {
+	if err := db.QueryRow(`SELECT count(*) FROM thread_diff_stats_cache WHERE additions = 7 AND thread_updated_at = '2026-02-01T00:00:00.000Z#net'`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("updated cache rows = %d %v", n, err)
+	}
+}
+
+// A file rewritten and edited counts once, by its final content, and an
+// Edit counts the lines it changed (Discord: tangcuyu, the count kept
+// growing). A row cached by the old count is recomputed.
+func TestDiffStatsNet(t *testing.T) {
+	db, reg := setupB8(t)
+	thread(t, db, "t", "t", `{}`)
+	toolMsg(t, db, "m1", "t", ts, `{"parts":[
+		{"type":"tool-Write","state":"done","input":{"file_path":"/f","content":"1\n2\n3"}},
+		{"type":"tool-Edit","state":"done","input":{"file_path":"/g","old_string":"a\nb\nc","new_string":"a\nB\nc"}}]}`)
+	toolMsg(t, db, "m2", "t", "2026-01-01T00:00:01.000Z", `{"parts":[
+		{"type":"tool-Write","state":"done","input":{"file_path":"/f","content":"1\n2\n3\n4"}},
+		{"type":"tool-Edit","state":"done","input":{"file_path":"/f","old_string":"4","new_string":"4\n5"}},
+		{"type":"tool-Edit","state":"done","input":{"file_path":"/f","old_string":"\n","new_string":"\n\n","replace_all":true}},
+		{"type":"tool-Edit","state":"done","input":{"file_path":"/g","old_string":"x\ny","new_string":"y\nx"}}]}`)
+	exec(t, db, `INSERT INTO thread_diff_stats_cache (id, thread_updated_at, additions, deletions, files_changed, created_at, updated_at) VALUES ('t', '`+ts+`', 99, 99, 9, '', '')`)
+	// /f ends "1\n\n2\n\n3\n\n4\n\n5": 9 lines; /g +1 -1, then +1 -1.
+	if got := js(routetest.Want(t, reg, "GET", "/api/threads/t/diff-stats", "", 200)); got != `{"additions":11,"deletions":2,"filesChanged":2}` {
+		t.Fatalf("diff-stats = %s", got)
+	}
+	for _, c := range []struct {
+		a, b           string
+		added, removed int
+	}{
+		{"", "", 0, 0}, {"", "a", 1, 0}, {"a", "", 0, 1}, {"a\nb", "a\nb", 0, 0},
+		{"a\nb\nc", "a\nc", 0, 1}, {"a\nb", "b\na", 1, 1}, {"x\ny\nz", "y\nz\nw", 1, 1},
+	} {
+		if a, r := lineDiffCounts(c.a, c.b); a != c.added || r != c.removed {
+			t.Errorf("lineDiffCounts(%q, %q) = +%d -%d", c.a, c.b, a, r)
+		}
 	}
 }
 

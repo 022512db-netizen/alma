@@ -386,6 +386,7 @@ import {
     parseVerdict,
     type GoalState,
 } from './goal';
+import { computeThreadDiffStats, DIFF_STATS_CACHE_VERSION } from './thread-diff-stats';
 import { DEFAULT_INTERVAL_MS, createLoop, decideLoopTick, describeInterval, isLoopActive, markFired, normalizeInterval, parseInterval, stopLoop, type LoopState } from './loop';
 import { parseModelString, extractModelId } from './model-utils';
 import { deriveThreadTitleFallback } from './thread-title';
@@ -16710,9 +16711,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 return;
             }
 
-            // Check persistent database cache
+            // Check persistent database cache (rows of an older count carry no
+            // version suffix and are recomputed)
+            const cacheKey = thread.updatedAt + DIFF_STATS_CACHE_VERSION;
             const cached = databaseService.getThreadDiffStatsCache(threadId);
-            if (cached && cached.threadUpdatedAt === thread.updatedAt) {
+            if (cached && cached.threadUpdatedAt === cacheKey) {
                 res.json({
                     additions: cached.additions,
                     deletions: cached.deletions,
@@ -16721,83 +16724,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 return;
             }
 
-            // Calculate diff stats. Only Edit/Write tool parts matter; the
-            // LIKE-prefiltered query avoids materialising every message row (the
-            // sidebar requests diff-stats for many threads in a burst after each
-            // update). Rows are fetched by thread_id, which already includes
-            // subagent messages — the old direct+subagent concat double-counted them.
-            const allMessages = databaseService.getDiffToolMessagesByThreadId(threadId);
-
-            let additions = 0;
-            let deletions = 0;
-            const filesChanged = new Set<string>();
-
-            // Helper to count lines in a string
-            const countLines = (str: string): number => {
-                if (!str) return 0;
-                return str.split('\n').length;
-            };
-
-            for (const message of allMessages) {
-                const uiMessage = message.message;
-                if (!uiMessage || !uiMessage.parts) continue;
-
-                for (const part of uiMessage.parts) {
-                    const toolPart = part as any;
-                    const isDone = toolPart.state === 'done' || toolPart.state === 'output-available';
-
-                    // Write tool: count all lines as additions
-                    if (part.type === 'tool-Write' && isDone && toolPart.input?.file_path && toolPart.input?.content) {
-                        const content = toolPart.input.content;
-                        additions += countLines(content);
-                        filesChanged.add(toolPart.input.file_path);
-                    }
-
-                    // Edit tool: calculate diff between old_string and new_string
-                    if (
-                        part.type === 'tool-Edit' &&
-                        isDone &&
-                        toolPart.input?.file_path &&
-                        toolPart.input?.old_string !== undefined &&
-                        toolPart.input?.new_string !== undefined
-                    ) {
-                        const oldLines = countLines(toolPart.input.old_string);
-                        const newLines = countLines(toolPart.input.new_string);
-                        const diff = newLines - oldLines;
-
-                        if (diff > 0) {
-                            additions += diff;
-                        } else if (diff < 0) {
-                            deletions += Math.abs(diff);
-                        }
-                        // If lines are equal but content changed, count as 1 modification each
-                        if (diff === 0 && toolPart.input.old_string !== toolPart.input.new_string) {
-                            // Count character-level changes as additions/deletions
-                            const oldLen = toolPart.input.old_string.length;
-                            const newLen = toolPart.input.new_string.length;
-                            if (newLen > oldLen) {
-                                additions += 1;
-                            } else if (oldLen > newLen) {
-                                deletions += 1;
-                            } else {
-                                // Same length but different content - count as 1 change
-                                additions += 1;
-                                deletions += 1;
-                            }
-                        }
-                        filesChanged.add(toolPart.input.file_path);
-                    }
-                }
-            }
-
-            const result = {
-                additions,
-                deletions,
-                filesChanged: filesChanged.size,
-            };
+            // Only Edit/Write tool parts matter; the LIKE-prefiltered query avoids
+            // materialising every message row (the sidebar requests diff-stats for
+            // many threads in a burst after each update). Rows are fetched by
+            // thread_id, which already includes subagent messages.
+            const result = computeThreadDiffStats(databaseService.getDiffToolMessagesByThreadId(threadId));
 
             // Cache the result in the database for persistence across app restarts
-            databaseService.setThreadDiffStatsCache(threadId, thread.updatedAt, result);
+            databaseService.setThreadDiffStatsCache(threadId, cacheKey, result);
 
             res.json(result);
         } catch (error) {

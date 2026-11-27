@@ -494,6 +494,132 @@ func diffStatsObj(a, d, f any) *jsonx.Object {
 	return o
 }
 
+// diffStatsCacheVersion is DIFF_STATS_CACHE_VERSION (electron/thread-diff-stats.ts):
+// rows cached by the old count carry no suffix and are recomputed.
+const diffStatsCacheVersion = "#net"
+
+// diffCacheFresh is `cached && cached.threadUpdatedAt === thread.updatedAt + DIFF_STATS_CACHE_VERSION`.
+func diffCacheFresh(cached, th *jsonx.Object) bool {
+	if cached == nil {
+		return false
+	}
+	u, ok := th.Val("updatedAt").(string)
+	return ok && cached.Val("threadUpdatedAt") == u+diffStatsCacheVersion
+}
+
+// lcsMaxCells is LCS_MAX_CELLS: above it the middle of a diff matches lines
+// as a multiset.
+const lcsMaxCells = 4_000_000
+
+func splitLines(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "\n")
+}
+
+// lineDiffCounts is lineDiffCounts (thread-diff-stats.ts): the lines a line
+// diff of a → b adds and removes, common head and tail trimmed, then the
+// longest common subsequence.
+func lineDiffCounts(a, b string) (added, removed int) {
+	x, y := splitLines(a), splitLines(b)
+	s := 0
+	for s < len(x) && s < len(y) && x[s] == y[s] {
+		s++
+	}
+	ex, ey := len(x), len(y)
+	for ex > s && ey > s && x[ex-1] == y[ey-1] {
+		ex--
+		ey--
+	}
+	n, m := ex-s, ey-s
+	common := 0
+	if n > 0 && m > 0 {
+		if n*m <= lcsMaxCells {
+			prev, cur := make([]int32, m+1), make([]int32, m+1)
+			for i := 1; i <= n; i++ {
+				xi := x[s+i-1]
+				for j := 1; j <= m; j++ {
+					if xi == y[s+j-1] {
+						cur[j] = prev[j-1] + 1
+					} else {
+						cur[j] = max(prev[j], cur[j-1])
+					}
+				}
+				prev, cur = cur, prev
+			}
+			common = int(prev[m])
+		} else {
+			left := map[string]int{}
+			for _, l := range x[s:ex] {
+				left[l]++
+			}
+			for _, l := range y[s:ey] {
+				if left[l] > 0 {
+					left[l]--
+					common++
+				}
+			}
+		}
+	}
+	return m - common, n - common
+}
+
+// netDiffStats is computeThreadDiffStats (thread-diff-stats.ts): per file,
+// a net change. A file the thread wrote whole counts once, by its final
+// content (Edits applied as file-writes tracks them); an Edit to any other
+// file counts a line diff of old_string and new_string.
+func netDiffStats(rows []any) (additions, deletions, files int, err error) {
+	changed := map[string]bool{}
+	written := map[string]string{}
+	err = eachToolPart(rows, func(_, part *jsonx.Object) error {
+		typ := part.Val("type")
+		st := part.Val("state")
+		done := st == "done" || st == "output-available"
+		input := propVal(part, "input")
+		if typ == "tool-Write" && done {
+			filePath, content, ok, err := writeInput(input)
+			if err != nil {
+				return err
+			}
+			if ok {
+				written[filePath] = content
+				changed[filePath] = true
+			}
+		}
+		if typ == "tool-Edit" && done {
+			filePath, oldS, newS, ok, err := editInput(input)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return nil
+			}
+			if content, has := written[filePath]; has {
+				if jsonx.Truthy(propVal(input, "replace_all")) {
+					next, ok := jsSplitJoin(content, oldS, newS)
+					if !ok {
+						return errDefer
+					}
+					written[filePath] = next
+				} else {
+					written[filePath] = jsReplaceFirst(content, oldS, newS)
+				}
+			} else {
+				a, d := lineDiffCounts(oldS, newS)
+				additions += a
+				deletions += d
+			}
+			changed[filePath] = true
+		}
+		return nil
+	})
+	for _, content := range written {
+		additions += countLines(content)
+	}
+	return additions, deletions, len(changed), err
+}
+
 // diffStats is getThreadDiffStats. The thread, cache row and messages are
 // read in one snapshot, so the counts belong to the updatedAt they are
 // cached under; the upsert (setThreadDiffStatsCache) is its own BEGIN
@@ -513,7 +639,7 @@ func (s *Service) diffStats(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		if cached, err = diffCacheTable.One(tx, `WHERE "id" = ?`, threadID); err != nil {
 			return err
 		}
-		if cached != nil && cached.Val("threadUpdatedAt") == th.Val("updatedAt") {
+		if diffCacheFresh(cached, th) {
 			return nil
 		}
 		rows, err = diffToolMessages(tx, threadID)
@@ -525,7 +651,7 @@ func (s *Service) diffStats(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		httpx.JSON(w, r, 200, diffStatsObj(0.0, 0.0, 0.0))
 		return nil
 	}
-	if cached != nil && cached.Val("threadUpdatedAt") == th.Val("updatedAt") {
+	if diffCacheFresh(cached, th) {
 		httpx.JSON(w, r, 200, diffStatsObj(cached.Val("additions"), cached.Val("deletions"), cached.Val("filesChanged")))
 		return nil
 	}
@@ -533,55 +659,11 @@ func (s *Service) diffStats(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	if !ok {
 		return errDefer
 	}
-	additions, deletions := 0, 0
-	files := map[string]bool{}
-	err = eachToolPart(rows, func(_, part *jsonx.Object) error {
-		typ := part.Val("type")
-		st := part.Val("state")
-		done := st == "done" || st == "output-available"
-		input := propVal(part, "input")
-		if typ == "tool-Write" && done {
-			filePath, content, ok, err := writeInput(input)
-			if err != nil {
-				return err
-			}
-			if ok {
-				additions += countLines(content)
-				files[filePath] = true
-			}
-		}
-		if typ == "tool-Edit" && done {
-			filePath, oldS, newS, ok, err := editInput(input)
-			if err != nil {
-				return err
-			}
-			if ok {
-				diff := countLines(newS) - countLines(oldS)
-				if diff > 0 {
-					additions += diff
-				} else if diff < 0 {
-					deletions += -diff
-				}
-				if diff == 0 && oldS != newS {
-					ol, nl := utf16Len(oldS), utf16Len(newS)
-					switch {
-					case nl > ol:
-						additions++
-					case ol > nl:
-						deletions++
-					default:
-						additions++
-						deletions++
-					}
-				}
-				files[filePath] = true
-			}
-		}
-		return nil
-	})
+	additions, deletions, nfiles, err := netDiffStats(rows)
 	if err != nil {
 		return err
 	}
+	cacheKey := updatedAt + diffStatsCacheVersion
 	// setThreadDiffStatsCache.
 	if err := writeTx(r.Context(), db, func(tx *sql.Tx) error {
 		now := dbrow.Now()
@@ -590,16 +672,16 @@ func (s *Service) diffStats(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		switch {
 		case err == sql.ErrNoRows:
 			_, err = tx.Exec(`INSERT INTO "thread_diff_stats_cache" ("id", "thread_updated_at", "additions", "deletions", "files_changed", "created_at", "updated_at") VALUES (?, ?, ?, ?, ?, ?, ?)`,
-				threadID, updatedAt, additions, deletions, len(files), now, now)
+				threadID, cacheKey, additions, deletions, nfiles, now, now)
 		case err == nil:
 			_, err = tx.Exec(`UPDATE "thread_diff_stats_cache" SET "thread_updated_at" = ?, "additions" = ?, "deletions" = ?, "files_changed" = ?, "updated_at" = ? WHERE "id" = ?`,
-				updatedAt, additions, deletions, len(files), now, threadID)
+				cacheKey, additions, deletions, nfiles, now, threadID)
 		}
 		return err
 	}); err != nil {
 		return err
 	}
-	httpx.JSON(w, r, 200, diffStatsObj(float64(additions), float64(deletions), float64(len(files))))
+	httpx.JSON(w, r, 200, diffStatsObj(float64(additions), float64(deletions), float64(nfiles)))
 	return nil
 }
 
