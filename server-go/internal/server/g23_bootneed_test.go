@@ -61,12 +61,17 @@ func TestHerdrBootNeed(t *testing.T) {
 	if got := need(); got != "" {
 		t.Fatalf("herdr-core state: %q", got)
 	}
-	// An installed Herdr Core is started at boot.
+	// An installed Herdr Core is started at boot by Go (herdr P1c), or by
+	// Node with herdrCoreKill.
 	bin := filepath.Join(home, ".local", "bin", "herdr-core")
 	_ = os.MkdirAll(filepath.Dir(bin), 0o755)
 	_ = os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755)
-	if got := need(); got != "herdr core autostart" {
+	if got := need(); got != "" {
 		t.Fatalf("core installed: %q", got)
+	}
+	t.Setenv(herdrCoreKill, "1")
+	if got := need(); got != "herdr core autostart" {
+		t.Fatalf("core installed, kill switch: %q", got)
 	}
 	vars["ALMA_HERDR_AUTOSTART"] = "0"
 	if got := need(); got != "" {
@@ -78,6 +83,7 @@ func TestHerdrBootNeed(t *testing.T) {
 		t.Fatalf("a named session has no setup: %q", got)
 	}
 	delete(vars, "ALMA_HERDR_SESSION")
+	t.Setenv(herdrCoreKill, "")
 	os.Remove(bin)
 	// Windows, until its pipe probe has passed a real run: anything of
 	// herdr wakes Node, as before P1b.

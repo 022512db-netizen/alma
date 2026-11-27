@@ -33,6 +33,9 @@ func fakeNode() {
 	if sessionInfo != nil {
 		fmt.Println(sessionInfo())
 	}
+	if v := os.Getenv("ALMA_TEST_MORE"); v != "" {
+		fmt.Println("more=" + v)
+	}
 	go func() {
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		os.Exit(0)
@@ -192,6 +195,37 @@ func TestLazyStartsOnDemand(t *testing.T) {
 	s.Demand("second")
 	if s.Starts() != 1 || s.Idle() || s.WakeReason() != "first" {
 		t.Fatalf("starts=%d idle=%v reason=%q", s.Starts(), s.Idle(), s.WakeReason())
+	}
+	cancel()
+	<-done
+}
+
+// MoreEnv (herdr P1c) is read at each start: what it says when Node wakes
+// is in the child's environment.
+func TestMoreEnv(t *testing.T) {
+	exe, _ := os.Executable()
+	var out lines
+	more := []string(nil)
+	s := New(Config{Node: exe, Script: "x", Env: append(os.Environ(), "FAKE_NODE=1"), Stdout: &out, Logf: t.Logf, Lazy: true,
+		MoreEnv: func() []string { return more }})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { s.Run(ctx); close(done) }()
+	more = []string{"ALMA_TEST_MORE=yes"} // after New, before the wake
+	wctx, c3 := context.WithTimeout(context.Background(), 10*time.Second)
+	defer c3()
+	if err := s.Need(wctx, "first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.WaitReady(wctx); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 50 && !strings.Contains(out.String(), "more=yes"); i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !strings.Contains(out.String(), "more=yes") {
+		t.Fatalf("child output %q", out.String())
 	}
 	cancel()
 	<-done

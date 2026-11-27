@@ -325,10 +325,11 @@ herdr)
 	mkdir -p "$sandbox/.local/state/herdr-core"
 	;;
 core)
-	# herdr P1b: an installed Herdr Core, not running (a stub that starts
-	# nothing), which Node starts at boot.
+	# herdr P1c (TestCtHerdrCoreStart): an installed Herdr Core, not
+	# running, which is started at boot: a stub that logs its arguments to
+	# core-start.log, takes a second and starts nothing.
 	mkdir -p "$sandbox/.local/bin"
-	printf '#!/bin/sh\nexit 0\n' >"$sandbox/.local/bin/herdr-core"
+	printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s/core-start.log"\nsleep 1\n' "$sandbox" >"$sandbox/.local/bin/herdr-core"
 	chmod +x "$sandbox/.local/bin/herdr-core"
 	;;
 skills)

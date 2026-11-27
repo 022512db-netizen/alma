@@ -5,13 +5,14 @@ package server
 // audit). Each condition below wakes Node at boot with its reason, or Go
 // does the boot work itself so the launch can stay lazy:
 //
-//   - an installed Herdr Core (C1): HerdrService starts it at boot when
-//     it is not running (ALMA_HERDR_AUTOSTART, outside ALMA_HERDR_SESSION).
-//     herdr itself no longer wakes Node at boot (herdr P1b): with herdr
-//     offline Node's service only waits, so Go watches herdr instead
-//     (watchHerdr) and wakes Node when it answers. Not on Windows yet:
-//     there any herdr still wakes Node at boot, until the pipe probe has
-//     passed a real Windows run (herdrGoWatches).
+//   - herdr no longer wakes Node at boot (herdr P1b, P1c): with herdr
+//     offline Node's service only waits, and the one thing it does, start
+//     an installed Herdr Core that is not running (C1: ALMA_HERDR_AUTOSTART,
+//     outside ALMA_HERDR_SESSION), Go does (watchHerdr), which also wakes
+//     Node when herdr answers. ALMA_NODE_GEN_LAZY_HERDRCORE=1 wakes Node for
+//     the autostart again, ALMA_NODE_GEN_LAZY_HERDRBOOT=1 for any herdr.
+//     Not on Windows yet: there any herdr still wakes Node at boot, until
+//     the pipe probe has passed a real Windows run (herdrGoWatches).
 //   - interrupted tool calls to resume (C2): resetStuckGenerations also
 //     resumes a thread that was not generating, written within 30 minutes,
 //     whose last message is an assistant's with an interrupted tool call
@@ -92,8 +93,8 @@ func herdrBootNeed(env func(string) string, home string) string {
 	}
 	// index.ts: `if (this.setup && ALMA_HERDR_AUTOSTART !== '0')`, then
 	// ensureOnline when hub.check() is offline and setup.binary() is set.
-	// A running core is herdr online, which wakes Node too (watchHerdr).
-	if env("ALMA_HERDR_SESSION") == "" && env("ALMA_HERDR_AUTOSTART") != "0" && herdr.CoreBinary(env, home, runtime.GOOS) != "" {
+	// Go starts the core itself (watchHerdr) unless herdrCoreKill is set.
+	if os.Getenv(herdrCoreKill) == "1" && herdrAutostart(env) && herdr.CoreBinary(env, home, runtime.GOOS) != "" {
 		return "herdr core autostart"
 	}
 	return ""

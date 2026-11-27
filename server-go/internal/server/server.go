@@ -276,6 +276,9 @@ type Server struct {
 	// ensureActivityServices() in Node (GET /api/activity-recorder/config),
 	// so Node's store exists from then on; later state reads ensure it.
 	activityOwed atomic.Bool
+	// herdrCoreOwned (herdr P1c): Go ran the boot's Herdr Core autostart
+	// (g23_herdrwatch.go), so a woken Node does not run it again.
+	herdrCoreOwned atomic.Bool
 	// actRec (G23) is the recorder Go stands in for once built.
 	actRec recorderShadow
 	// recGo (G24) is the recorder Go runs (g24_recorder.go).
@@ -455,6 +458,7 @@ func New(cfg Config) *Server {
 	s.nodeEnv = append([]string(nil), cfg.Child.Env...) // G7 step 4.2b: Node's process.env
 	s.nodeScript = cfg.Child.Script
 	cfg.Child.Lazy = lazyOn() // G19: Node starts on demand
+	cfg.Child.MoreEnv = s.herdrNodeEnv // herdr P1c
 	s.Child = nodechild.New(cfg.Child)
 	s.Proxy = proxy.New(s.Child.Addr, s.nodeWait)
 	s.Bridge = nodebridge.New(s.nodeAddr, s.Secret)

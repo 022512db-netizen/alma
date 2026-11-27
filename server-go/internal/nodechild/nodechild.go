@@ -32,6 +32,8 @@ type Config struct {
 	Script string   // the server entry (bin/server.mjs)
 	Args   []string // arguments after the script (e.g. "serve")
 	Env    []string // the child's environment (ALMA_LISTEN_PORT is added)
+	// MoreEnv, when set, adds to Env at each start (herdr P1c).
+	MoreEnv func() []string
 	// Port is a fixed private port; 0 picks a free one on every start.
 	Port int
 	// Stdout and Stderr receive the child's output (default: ours).
@@ -307,6 +309,9 @@ func (s *Supervisor) runOnce(ctx context.Context) error {
 	args := append([]string{s.cfg.Script}, s.cfg.Args...)
 	cmd := exec.Command(s.cfg.Node, args...)
 	cmd.Env = append(append([]string{}, s.cfg.Env...), watchdogEnv, "ALMA_LISTEN_PORT="+strconv.Itoa(port))
+	if s.cfg.MoreEnv != nil {
+		cmd.Env = append(cmd.Env, s.cfg.MoreEnv()...)
+	}
 	cmd.Stdout, cmd.Stderr = s.cfg.Stdout, s.cfg.Stderr
 	setProcAttr(cmd)
 	stdin, err := cmd.StdinPipe() // held open for the child's lifetime
