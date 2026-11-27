@@ -1,14 +1,16 @@
 #!/bin/bash
 # Records the simulator while HeaderCapsuleShotsUITests.testHerdrHeaderPressedGlass
 # holds down the herdr title capsule and the bar's back circle, in dark and
-# light, and judges the frames mid-press with capsule-press-glass.swift: both
-# stay glass and both answer the press.
+# light, and judges the frames with capsule-press-glass.swift: both stay
+# glass and both answer the press, mid-press and frame by frame from the
+# moment the finger lands.
 #
 #   cd ios-native && scripts/capsule-press-check.sh
 #
 # DEVELOPER_DIR, SIM (a name or udid; default "iPhone 17 Pro"), OUT (default
 # ./build/capsule-press) and FLAT=1 (the control: the capsule must fail) may
-# be set. Frames are saved as PNGs in $OUT/<look>/.
+# be set. Frames, the 400% onset filmstrips and the judge's readings
+# (judge.txt) are saved in $OUT/<look>/.
 set -u
 cd "$(dirname "$0")/.."
 SIM=${SIM:-iPhone 17 Pro}
@@ -65,7 +67,8 @@ for look in dark light; do
   grep -E "error:|Test Case .*(passed|failed)" "$d/test.log" | sed "s/^/$look: /"
   [ $xs -eq 0 ] || status=1
   [ -s "$marks" ] || grep -o "RIMMARK .*" "$d/test.log" >"$marks"
-  "$OUT/judge" "$d/video.mp4" "$marks" "$start" "$d" $([ "${FLAT:-0}" = 1 ] && echo flat) | sed "s/^/$look: /"
+  echo "$start" >"$d/start.txt"
+  "$OUT/judge" "$d/video.mp4" "$marks" "$start" "$d" $([ "${FLAT:-0}" = 1 ] && echo flat) | tee "$d/judge.txt" | sed "s/^/$look: /"
   [ ${PIPESTATUS[0]} -eq 0 ] || status=1
 done
 [ $status -eq 0 ] && echo "PASS" || echo "FAIL (logs, videos and frames in $OUT)"

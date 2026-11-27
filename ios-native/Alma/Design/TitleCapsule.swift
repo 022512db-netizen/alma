@@ -14,10 +14,10 @@ struct TitleCapsule<Meta: View>: View {
     let title: String
     var chevron = false
     let maxWidth: CGFloat
-    /// What a tap does. A capsule that acts is a glass button: the system
-    /// glass style the bar's circle buttons wear, so pressed it swells and
-    /// lights as they do (a scale on a still glass read as a flat grey
-    /// block) and the press and the tap are one control.
+    /// What a tap does. A capsule that acts wears interactive glass, the
+    /// glass it wore before it acted: under the finger it swells and lights
+    /// on its own, and that is the only press it shows (a scale on top
+    /// fights the swell; a still glass under a scale read as a grey slab).
     var action: (() -> Void)? = nil
     @ViewBuilder var meta: Meta
     /// What the bar's slot lets the glass have (`BarSlotRoom`). A capsule
@@ -64,8 +64,8 @@ struct TitleCapsule<Meta: View>: View {
             })
     }
 
-    /// The content on its glass: the glass button's, or still glass for a
-    /// title that doesn't act.
+    /// The content on its glass: interactive glass for a title that acts,
+    /// still glass for one that doesn't.
     @ViewBuilder private var glass: some View {
         if TitleCapsuleHeight.flat {
             if let action {
@@ -75,14 +75,18 @@ struct TitleCapsule<Meta: View>: View {
                 content.background(Capsule().fill(.regularMaterial))
             }
         } else if let action {
-            // The style pads its label; the content gives that back, so the
-            // glass keeps the size it has here and the type its room.
-            Button(action: action) {
-                content
-                    .padding(.horizontal, -GlassButton.capsuleInset)
-                    .padding(.vertical, -GlassButton.capsuleVertical)
-            }
-            .glassButton(.capsule)
+            // The glass wraps the whole title at its own size (no system
+            // button style padding it, nothing taken back) and is the only
+            // press there is. A tap gesture, not a Button: wrapped in one,
+            // the glass waited on the button's touch tracking and swelled
+            // 3–5 frames after the finger landed; on its own it swells and
+            // lights on the frame the finger lands, as the circles do.
+            content.floatingChrome(Capsule(), interactive: true)
+                .contentShape(Capsule())
+                .onTapGesture(perform: action)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction(.default, action)
         } else {
             content.floatingChrome(Capsule(), interactive: false)
         }

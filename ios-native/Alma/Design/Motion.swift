@@ -60,10 +60,10 @@ extension ButtonStyle where Self == PressableStyle {
 struct FloatingChrome<S: Shape>: ViewModifier {
     let shape: S
     var tint: Color? = nil
-    /// Glass that swells and lights under the finger. A Button should not
-    /// wear it: the glass tracks the touch on its own, beside the button,
-    /// and the press can show while the tap never reaches the button.
-    /// Buttons use `glassButton` instead.
+    /// Glass that swells and lights under the finger. It tracks the touch
+    /// itself: what it covers acts by a tap gesture with no press of its own
+    /// (TitleCapsule), never as a Button's label, inside which the glass
+    /// swells late. Small buttons use `glassButton` instead.
     var interactive = true
     var enabled = true
     /// The clear glass: what is under it stays readable (a bar over a
