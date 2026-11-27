@@ -106,13 +106,9 @@ struct ChatView: View {
     @State private var rescueGeneration = 0
     /// DEBUG stand-in for the software keyboard (DevFlags.fakeKeyboard).
     @State private var devKeyboard: CGFloat = 0
-    /// The bottom safe area the whole chat sits in: the home indicator's
-    /// strip, or the keyboard while it is up. Until measured, a home
-    /// indicator's (every current iPhone has one), so the composer's bar
-    /// is not resized just after the conversation opens at its end.
-    @State private var outerBottomInset: CGFloat = 34
-    /// iOS 27.0: the keyboard is up, by its show/hide notices.
-    @State private var keyboardShown = false
+    /// A docked keyboard holds up the foot of the window (KeyboardDocked),
+    /// the same answer the sidebar's search beside the chat gets.
+    @State private var keyboardDocked = false
     /// Whether this visit already asked `ReadMarks` about an unread reply.
     @State private var landingChecked = false
     @Environment(\.scenePhase) private var scenePhase
@@ -499,26 +495,20 @@ struct ChatView: View {
     /// that field is: an iPad's bar ends 16pt off the screen's edge in
     /// both columns. Always from the window's inset, never a measured one.
     ///
-    /// iOS 27.0 decides from the keyboard's show/hide notices and the
-    /// window's own inset instead. There the measured inset fed back: as
-    /// the keyboard went down it passed 50, the gap went 8 → 0, the band
-    /// got 8pt shorter, the keyboard's overlap 8pt longer, the inset back
-    /// over 50, the gap back to 8 — and when Back (or Send) held the
-    /// keyboard part way down, SwiftUI laid the page out for ever (Discord:
-    /// Ian, Back with the keyboard up froze the app).
+    /// Whether the keyboard is up comes from the window's keyboard guide
+    /// (KeyboardDocked), as the sidebar's search beside it asks: with a
+    /// third-party keyboard on an iPad the two once disagreed and stood
+    /// 12pt apart. Never from the chat's measured inset: that fed back
+    /// (on iOS 27.0, as the keyboard went down the inset passed 50, the
+    /// gap went 8 → 0, the band got 8pt shorter, the keyboard's overlap
+    /// 8pt longer, the inset back over 50 — and with Back or Send holding
+    /// the keyboard part way down, SwiftUI laid the page out for ever;
+    /// Discord: Ian). The guide's window knows nothing of the page.
     private var composerBottomGap: CGFloat {
-        let keyboard = DevFlags.keyboardInset > 0 || devKeyboard > 0
+        let keyboard = DevFlags.keyboardInset > 0 || devKeyboard > 0 || keyboardDocked
         let home = Self.windowBottomInset
         let rest = sizeClass == .regular ? BottomLine.gap(homeInset: home, keyboard: false) : 0
-        if Self.gapFromKeyboardNotices {
-            return !keyboard && !keyboardShown && home > 0 && home < 50 ? rest : 8
-        }
-        return !keyboard && outerBottomInset > 0 && outerBottomInset < 50 ? rest : 8
-    }
-
-    static let gapFromKeyboardNotices = gapFromKeyboardNotices(ProcessInfo.processInfo.operatingSystemVersion)
-    static func gapFromKeyboardNotices(_ v: OperatingSystemVersion) -> Bool {
-        v.majorVersion == 27 && v.minorVersion == 0
+        return !keyboard && home > 0 && home < 50 ? rest : 8
     }
 
     /// The key window's bottom safe area: the home indicator, never the keyboard.
@@ -1053,22 +1043,16 @@ struct ChatView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if DevFlags.keyboardInset > 0 || devKeyboard > 0 { Color.clear.frame(height: max(DevFlags.keyboardInset, devKeyboard)) }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { outerBottomInset = $0 }
         // Sunk into the home indicator's strip, the chat's safe area ends on
         // BottomLine instead of the window's: the band's bar sits on it, its
         // frame reaching as low as its glass. On iOS 26.1+ a bar takes
         // touches only inside the safe area it rests on, so a composer
         // pushed past it (ignoring the safe area, or a negative padding)
-        // looked right and left its lowest 4pt dead. Read above, the inset
-        // stays under 50 here: still sunk, nothing to flip back.
+        // looked right and left its lowest 4pt dead. The keyboard is read
+        // from the window (KeyboardDocked), so this can't flip the gap back.
         .safeAreaPadding(.bottom, composerBottomGap < 0 ? max(0, Self.windowBottomInset + composerBottomGap) : 0)
         .ignoresSafeArea(.container, edges: composerBottomGap < 0 ? .bottom : [])
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            if Self.gapFromKeyboardNotices { keyboardShown = true }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            if Self.gapFromKeyboardNotices { keyboardShown = false }
-        }
+        .modifier(KeyboardDocked(docked: $keyboardDocked))
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .almaDevComposerFocus)) { note in
             guard DevFlags.fakeKeyboard > 0 else { return }

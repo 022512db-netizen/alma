@@ -24,14 +24,4 @@ final class ComposerPrefsTests: XCTestCase {
         XCTAssertTrue(ComposerPrefs.dismissesKeyboard(keep: false, byKey: false, hardwareKeyboard: false, system: os(27, 2)))
         XCTAssertTrue(ComposerPrefs.dismissesKeyboard(keep: false, byKey: false, hardwareKeyboard: false, system: os(26, 2)))
     }
-
-    @MainActor
-    func testOnlyIOS27_0TakesTheComposerGapFromKeyboardNotices() {
-        // Discord: Ian — Back with the keyboard up froze the app on 27.0.
-        XCTAssertTrue(ChatView.gapFromKeyboardNotices(os(27, 0)))
-        XCTAssertTrue(ChatView.gapFromKeyboardNotices(os(27, 0, 1)))
-        XCTAssertFalse(ChatView.gapFromKeyboardNotices(os(27, 1)))
-        XCTAssertFalse(ChatView.gapFromKeyboardNotices(os(27, 2)))
-        XCTAssertFalse(ChatView.gapFromKeyboardNotices(os(26, 2)))
-    }
 }

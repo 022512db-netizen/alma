@@ -1775,9 +1775,17 @@ struct ListSearch: ViewModifier {
                 .animation(Motion.snappy, value: focused)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
-                .padding(.bottom, gap)
+                .padding(.bottom, max(0, gap))
                 .animation(Motion.snappy, value: gap)
             }
+            // Sunk into the home indicator's band the way the composer
+            // beside it sinks (ChatView, AgentPaneView): the band given up
+            // and the part kept given back as safe area, not a negative
+            // padding. So a keyboard lifting the page lifts both from one
+            // edge and they stay level, and the field's lowest points stay
+            // in the safe area, where iOS 26.1+ still hands them taps.
+            .safeAreaPadding(.bottom, gap < 0 ? max(0, bottomSafe + gap) : 0)
+            .ignoresSafeArea(.container, edges: gap < 0 ? .bottom : [])
             // The list's own geometry says nothing of the band (it scrolls
             // under it): the window tells.
             .background { WindowBottomInset(inset: $bottomSafe) }
@@ -1863,24 +1871,117 @@ enum BottomLine {
     }
 }
 
-/// Whether a software keyboard (or a hardware keyboard's bar) stands at
-/// the foot of the screen, from the keyboard's own notices: never from a
-/// measured safe area, which the bar's gap would feed back into (ChatView's
-/// `composerBottomGap`). A floating or split keyboard isn't docked.
+/// Whether a docked keyboard (a software one, or a hardware keyboard's
+/// bar) holds up the foot of the window. Every bar on BottomLine asks
+/// this, the sidebar's search and the composer beside it alike, and all
+/// of them get one answer: the window's own keyboard layout guide, which
+/// moves with the keyboard safe area SwiftUI lifts the bars on. A
+/// floating or split keyboard leaves the guide on the safe area: not
+/// docked.
+///
+/// Not from a safe area measured in the page, which the bar's own gap
+/// feeds back into (iOS 27.0 laid a chat out for ever as the keyboard
+/// went down: ChatView's `composerBottomGap`). Nor from the keyboard's
+/// notices, their frame against the screen's edge: a third-party
+/// keyboard on an iPad failed that test while SwiftUI still lifted the
+/// page, so the sidebar's search sank 4pt into the keyboard and a herdr
+/// composer beside it stood 16pt above it; and a view that came in
+/// with the keyboard already up never heard a notice at all.
 struct KeyboardDocked: ViewModifier {
     @Binding var docked: Bool
 
     func body(content: Content) -> some View {
-        content
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-                guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-                let screen = UIScreen.main.bounds.height
-                let now = end.height > 0 && end.minY < screen - 0.5 && end.maxY >= screen - 0.5
-                if docked != now { docked = now }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                if docked { docked = false }
-            }
+        content.background { KeyboardDockProbe(docked: $docked).frame(width: 0, height: 0) }
+    }
+}
+
+private struct KeyboardDockProbe: UIViewRepresentable {
+    @Binding var docked: Bool
+
+    func makeUIView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.isUserInteractionEnabled = false
+        return probe
+    }
+
+    func updateUIView(_ probe: Probe, context: Context) {
+        probe.report = { value in if docked != value { docked = value } }
+        probe.send()
+    }
+
+    final class Probe: UIView {
+        var report: ((Bool) -> Void)?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            NotificationCenter.default.removeObserver(self)
+            guard let window else { return }
+            guard let guide = KeyboardGuideTracker.install(in: window) else { return }
+            NotificationCenter.default.addObserver(self, selector: #selector(changed), name: KeyboardGuideTracker.changed, object: guide)
+            send()
+        }
+
+        @objc private func changed() { send() }
+
+        func send() {
+            guard let docked = window.flatMap(KeyboardGuideTracker.find)?.docked else { return }
+            DispatchQueue.main.async { [weak self] in self?.report?(docked) }
+        }
+    }
+}
+
+/// A point-wide strip from the keyboard layout guide's top to the foot of
+/// the window's root view: taller than the root's bottom safe area, a
+/// docked keyboard stands there. One per window, shared by every probe in
+/// it. The root view's guide, not the window's: a UIWindow's own guide
+/// stays at its foot, 0pt tall, whatever the keyboard does.
+final class KeyboardGuideTracker: UIView {
+    static let changed = Notification.Name("AlmaKeyboardGuideChanged")
+    private(set) var docked = false
+
+    static func find(in window: UIWindow) -> KeyboardGuideTracker? {
+        window.rootViewController?.view.subviews.lazy.compactMap { $0 as? KeyboardGuideTracker }.first
+    }
+
+    static func install(in window: UIWindow) -> KeyboardGuideTracker? {
+        if let tracker = find(in: window) { return tracker }
+        guard let root = window.rootViewController?.view else { return nil }
+        let tracker = KeyboardGuideTracker()
+        tracker.isUserInteractionEnabled = false
+        tracker.accessibilityElementsHidden = true
+        tracker.translatesAutoresizingMaskIntoConstraints = false
+        root.insertSubview(tracker, at: 0)
+        NSLayoutConstraint.activate([
+            tracker.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            tracker.widthAnchor.constraint(equalToConstant: 1),
+            tracker.topAnchor.constraint(equalTo: root.keyboardLayoutGuide.topAnchor),
+            tracker.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        ])
+        root.layoutIfNeeded()
+        return tracker
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        update()
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        update()
+    }
+
+    private func update() {
+        guard let root = superview else { return }
+        var now = bounds.height > root.safeAreaInsets.bottom + 1
+        #if DEBUG
+        // UI tests: every bar told "no keyboard" while one is up, the
+        // misreading that once split the two columns' bars.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_KB_UNDOCKED"] == "1" { now = false }
+        #endif
+        guard now != docked else { return }
+        docked = now
+        NotificationCenter.default.post(name: Self.changed, object: self)
     }
 }
 

@@ -20,14 +20,25 @@ struct DevHerdrSurface: View {
     @State private var path: [String] = []
     @State private var started = false
 
+    /// ALMA_DEV_HERDR_SPLIT=1: the app's own split view instead (an iPad,
+    /// a phone held sideways), the agents list in its sidebar and the
+    /// ALMA_DEV_HERDR_OPEN pane beside it, as a tapped notification opens it.
+    private let split = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SPLIT"] == "1"
+
     var body: some View {
-        NavigationStack(path: $path) {
-            AgentsHomeView()
-                .navigationDestination(for: String.self) { AgentRoute.page(for: $0) }
+        Group {
+            if split {
+                if started { ThreadsView() } else { Color.clear }
+            } else {
+                NavigationStack(path: $path) {
+                    AgentsHomeView()
+                        .navigationDestination(for: String.self) { AgentRoute.page(for: $0) }
+                }
+            }
         }
         // The More menu's pages, opened as ThreadsView opens them.
         .onChange(of: app.requestedThreadId) { _, id in
-            guard let id, AgentRoute.isAgentPage(id) else { return }
+            guard !split, let id, AgentRoute.isAgentPage(id) else { return }
             app.requestedThreadId = nil
             path = [id]
         }
@@ -57,6 +68,8 @@ struct DevHerdrSurface: View {
                         try? await Task.sleep(for: .seconds(delay))
                         path = [AgentRoute.pane(pane)]
                     }
+                } else if split {
+                    app.requestedThreadId = AgentRoute.pane(pane)
                 } else {
                     path = [AgentRoute.pane(pane)]
                 }
