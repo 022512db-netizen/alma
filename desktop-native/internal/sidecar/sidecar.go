@@ -34,6 +34,7 @@ type Server struct {
 	mu       sync.Mutex
 	cmd      *exec.Cmd
 	stopping bool
+	settled  bool    // StartWith returned: BaseURL is in use (fa6_claim.go)
 	fa6      fa6Proc // fa6_supervise.go: exit, job object
 }
 
@@ -100,9 +101,16 @@ func StartWith(ctx context.Context, opts Options) (*Server, error) {
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
 	if opts.Attach {
 		fa6ReapOrphan(ctx, base, port) // fa6_supervise.go: ours, left by a crash
+		if fa6Claim(ctx, base, port) { // fa6_claim.go: ours, left by an update; or someone else's
+			return &Server{BaseURL: base, Port: port, settled: true}, nil
+		}
 	}
-	if opts.Attach && Healthy(ctx, base) {
-		return &Server{BaseURL: base, Port: port}, nil
+	if fa6Held(port) {
+		// Held by a process that does not answer (fa6_claim.go): the server
+		// would move up a port by itself, away from where the app waits.
+		p := fa6FreePort(port + 1)
+		log.Printf("backend: port %d is taken; starting alma-server on %d", port, p)
+		port, base = p, fmt.Sprintf("http://127.0.0.1:%d", p)
 	}
 	fa6FixPath() // fa6_path.go: the login shell's PATH, as origin's fix-path
 	l, err := Resolve()
@@ -114,9 +122,15 @@ func StartWith(ctx context.Context, opts Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	if opts.OnSpawn != nil {
+		opts.OnSpawn(s)
+	}
 	if err := s.fa6WaitHealthy(ctx, exited); err != nil {
 		return nil, err
 	}
+	s.mu.Lock()
+	s.settled = true
+	s.mu.Unlock()
 	if opts.Attach {
 		go s.fa6Supervise(l, opts, exited)
 	}
@@ -174,6 +188,7 @@ func workDir() string {
 // it at a deadline only left the app with no backend at all.
 func (s *Server) fa6WaitHealthy(ctx context.Context, exited <-chan struct{}) error {
 	slow := time.Now().Add(60 * time.Second)
+	follow := time.Now().Add(time.Second)
 	for {
 		select {
 		case <-exited:
@@ -183,8 +198,14 @@ func (s *Server) fa6WaitHealthy(ctx context.Context, exited <-chan struct{}) err
 			return ctx.Err()
 		case <-time.After(150 * time.Millisecond):
 		}
-		if Healthy(ctx, s.BaseURL) {
+		if Healthy(ctx, s.base()) {
 			return nil
+		}
+		if time.Now().After(follow) {
+			follow = time.Now().Add(time.Second)
+			if s.fa6Follow(ctx) { // fa6_claim.go: it listens on another port
+				return nil
+			}
 		}
 		if !slow.IsZero() && time.Now().After(slow) {
 			slow = time.Time{}

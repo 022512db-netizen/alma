@@ -257,6 +257,7 @@
         "unsettled": "Moved back to {{status}}",
         "serverDidNotStart": "The Alma server didn't start",
         "serverStarting": "Starting the Alma server…",
+        "serverNotAnswering": "The Alma server isn't answering",
         "continueTurn": "Continue",
         "retryTurn": "Retry",
         "checkApiKey": "Check API key",

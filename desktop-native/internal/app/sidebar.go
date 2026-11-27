@@ -95,7 +95,7 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 	switch {
 	case !a.threadsReady:
 		ui.Column(c).Grow(1).Padding(26, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-			if !collapsed {
+			if !collapsed && a.backendErr == "" && !a.bkStuck() { // bk_wait.go: the pane says why
 				ui.Spinner(c).FontSize(textSm).LineHeight(lhSm)
 			}
 		})

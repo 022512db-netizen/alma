@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -17,13 +18,38 @@ import (
 // at it): it answers /api/health on ALMA_PORT and reports its environment.
 func TestMain(m *testing.M) {
 	if os.Getenv("SIDECAR_FAKE_SERVER") == "1" {
-		http.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
-			fmt.Fprintf(w, `{"status":"ok","dataDir":%q}`, os.Getenv("ALMA_DATA_DIR"))
-		})
-		http.ListenAndServe("127.0.0.1:"+os.Getenv("ALMA_PORT"), nil)
-		os.Exit(0)
+		fakeServer()
 	}
 	os.Exit(m.Run())
+}
+
+// fakeServer is the fake alma-server. SIDECAR_FAKE_HANG=1 makes it a server
+// that accepts and never answers (an old one whose Node half is gone);
+// SIDECAR_FAKE_OFFSET=n listens n ports up, as a server finding its port
+// taken does, and says so as server-go does.
+func fakeServer() {
+	port, _ := strconv.Atoi(os.Getenv("ALMA_PORT"))
+	off, _ := strconv.Atoi(os.Getenv("SIDECAR_FAKE_OFFSET"))
+	l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port+off))
+	if err != nil {
+		os.Exit(2)
+	}
+	if os.Getenv("SIDECAR_FAKE_HANG") == "1" {
+		var held []net.Conn
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				os.Exit(0)
+			}
+			held = append(held, c)
+		}
+	}
+	fmt.Printf("[alma-server] Go server on http://127.0.0.1:%d; Node on 127.0.0.1:1\n", port+off)
+	http.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"status":"ok","dataDir":%q}`, os.Getenv("ALMA_DATA_DIR"))
+	})
+	http.Serve(l, nil)
+	os.Exit(0)
 }
 
 func freePort(t *testing.T) int {

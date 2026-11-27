@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"runtime"
+	"sync/atomic"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -40,8 +41,8 @@ func main() {
 	app.Z1MigrateElectron()  // z1_electron_migrate.go
 	app.Fa6WindowsIdentity() // fa6_aumid_windows.go: com.yetone.alma, before any window
 	a := app.New()
-	var server *sidecar.Server
-	launchSettings := app.Gd1Prefetch() // gd1_launch.go: the remembered launch target, read before any window
+	var server atomic.Pointer[sidecar.Server] // set as soon as it is spawned: a quit while it starts stops it too
+	launchSettings := app.Gd1Prefetch()       // gd1_launch.go: the remembered launch target, read before any window
 
 	mygo.App.WhenReady(func() {
 		app.N1ProbeWindowRadius() // n1_wincorners.go: the system's corners on macOS 26+
@@ -84,16 +85,18 @@ func main() {
 		app.Gb1Start(a)    // gb1_posthog.go: PostHog analytics (no build key: off)
 		// The alma command (internal/sidecar/fa6_cli.go).
 		go sidecar.Fa6InstallCLI()
+		a.BackendDeadline() // bk_wait.go: no endless spinner
 		go func() {
 			s, err := sidecar.StartWith(context.Background(), sidecar.Options{Attach: true, Output: app.Fa6LogOutput(),
-				Env: app.SafeStorageEnv()}) // ss_server_key.go: the secrets table's keychain key
+				Env:     app.SafeStorageEnv(), // ss_server_key.go: the secrets table's keychain key
+				OnSpawn: func(s *sidecar.Server) { server.Store(s) }})
 			if err != nil {
 				log.Printf("backend: %v", err)
 				win.Update(func() { a.SetBackendError(err) })
 				a.Gd1ShowLocal()
 				return
 			}
-			server = s
+			server.Store(s)
 			a.Connect(s.BaseURL)
 			a.Gd1Launch()
 		}()
@@ -101,8 +104,8 @@ func main() {
 	mygo.App.OnQuit(func() {
 		app.Gb1Flush() // gb1_posthog.go: send what is queued, ≤2s
 		a.Close()
-		if server != nil && server.Owned {
-			server.Stop()
+		if s := server.Load(); s != nil && s.Owned {
+			s.Stop()
 		}
 	})
 	if err := mygo.App.Run(); err != nil {

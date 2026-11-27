@@ -37,11 +37,8 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 		// tangcuyu, over the relay).
 		defer a.ux4ConnBanner(c, p)
 		a.topBar(c, p)
-		if a.backendErr != "" {
-			ui.Column(c).Grow(1).Gap(8).Padding(32).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, i18n.T("chat.serverDidNotStart", "The Alma server didn't start")).FontWeight(600).FontSize(textBody)
-				ui.Text(c, a.backendErr).Selectable().FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).MaxWidth(560)
-			})
+		if a.backendErr != "" || a.bkStuck() {
+			a.bkPanel(c, p) // bk_wait.go: Retry, Open Log Folder
 			return
 		}
 		if a.current == "" {

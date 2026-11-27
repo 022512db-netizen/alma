@@ -257,6 +257,7 @@
         "unsettled": "{{status}} に戻しました",
         "serverDidNotStart": "Alma サーバーを起動できませんでした",
         "serverStarting": "Alma サーバーを起動中…",
+        "serverNotAnswering": "Alma サーバーが応答しません",
         "continueTurn": "続ける",
         "retryTurn": "再試行",
         "checkApiKey": "API キーを確認",

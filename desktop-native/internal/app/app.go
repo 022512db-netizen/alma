@@ -19,6 +19,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -75,6 +76,7 @@ type App struct {
 	memNote memNotice // why memory found nothing (memory_notice.go)
 
 	backendErr string
+	bkOverdue  atomic.Bool // the backend's deadline passed (bk_wait.go)
 	connected  bool
 
 	threads      []api.Thread

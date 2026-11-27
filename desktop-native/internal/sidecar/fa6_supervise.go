@@ -145,7 +145,7 @@ func (s *Server) fa6Healthy(exited <-chan struct{}, timeout time.Duration) bool 
 			return false
 		case <-time.After(150 * time.Millisecond):
 		}
-		if Healthy(context.Background(), s.BaseURL) {
+		if Healthy(context.Background(), s.base()) {
 			return true
 		}
 	}

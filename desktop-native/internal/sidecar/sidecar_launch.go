@@ -22,6 +22,9 @@ type Options struct {
 	Env []string
 	// Output takes the server's stdout and stderr (default: os.Stderr).
 	Output io.Writer
+	// OnSpawn is told of the server as soon as it is started, before it
+	// answers, so that a quit while it starts can stop it.
+	OnSpawn func(*Server)
 }
 
 // Launch is how to start the backend.

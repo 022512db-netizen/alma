@@ -257,6 +257,7 @@
         "unsettled": "已移回{{status}}",
         "serverDidNotStart": "Alma 服务没能启动",
         "serverStarting": "正在启动 Alma 服务…",
+        "serverNotAnswering": "Alma 服务没有响应",
         "continueTurn": "继续",
         "retryTurn": "重试",
         "checkApiKey": "检查 API Key",
