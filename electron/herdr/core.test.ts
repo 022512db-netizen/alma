@@ -612,6 +612,48 @@ describe('HerdrCoreSource', () => {
             expect((await source.snapshot()).panes).toEqual([expect.objectContaining({ pane_id: 'hc:t1', agent: 'claude', agent_session: null })]);
         });
 
+        it('follows a Claude run by hand into the session picked in it, where its session file still names the new, empty one', async () => {
+            const project = path.join(dir, '.claude', 'projects', '-work-app');
+            fs.mkdirSync(project, { recursive: true });
+            fs.mkdirSync(path.join(dir, '.claude', 'sessions'), { recursive: true });
+            const claude = process.pid;
+            const sessionFile = path.join(dir, '.claude', 'sessions', `${claude}.json`);
+            const writeSession = (at: number) => {
+                fs.writeFileSync(sessionFile, JSON.stringify({ pid: claude, sessionId: 'fresh123-0000', cwd: '/work/app' }));
+                fs.utimesSync(sessionFile, new Date(at), new Date(at));
+            };
+            const old = path.join(project, 'older123-0000.jsonl');
+            fs.writeFileSync(old, '{}\n');
+            fs.utimesSync(old, new Date(now - 3_600_000), new Date(now - 3_600_000));
+            const picked = path.join(project, 'picked12-0000.jsonl');
+            fs.writeFileSync(picked, '{}\n');
+            fs.utimesSync(picked, new Date(now + 1_000), new Date(now + 1_000));
+            writeSession(now - 5_000);
+            proc(claude, 1, 'claude --resume');
+            const make = () =>
+                new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+                    home: dir,
+                    appSocket: path.join(dir, 'app.sock'),
+                    claudeConfigDirs: () => [path.join(dir, '.claude')],
+                    processes: async () => new Map(procs),
+                });
+            const session = (value: string) => expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'claude', kind: 'id', value } });
+            source = make();
+            core.terminals.set('t1', wrapper('t1', claude, ['claude', '--resume']));
+            await snapshotSoon(snap => expect(snap.panes).toEqual([session('picked12-0000')]));
+            // The new session writes its own: that one, again.
+            fs.writeFileSync(path.join(project, 'fresh123-0000.jsonl'), '{}\n');
+            source = make();
+            await snapshotSoon(snap => expect(snap.panes).toEqual([session('fresh123-0000')]));
+            // A /clear moved it on after the talk before: not back to that talk.
+            fs.rmSync(path.join(project, 'fresh123-0000.jsonl'));
+            writeSession(now + 10_000);
+            source = make();
+            await source.snapshot();
+            await new Promise(r => setTimeout(r, 200));
+            expect((await source.snapshot()).panes).toEqual([session('fresh123-0000')]);
+        });
+
         it('reads ccr code’s Claude from the config folder ccr gives it', async () => {
             const ccrDir = path.join(dir, 'ccr-profile', '.claude');
             fs.mkdirSync(path.join(ccrDir, 'sessions'), { recursive: true });

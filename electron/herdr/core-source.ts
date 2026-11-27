@@ -375,6 +375,10 @@ export class HerdrCoreSource {
     private claudeJobLists = new Map<string, { at: number; jobs: ClaudeJob[] }>();
     /** Claude sessions found for terminals whose pid has no session file, by address. */
     private claudeFound = new Map<string, string>();
+    /** The session a Claude went on in, by address, where the one it names has no transcript (see followWritten). */
+    private claudeWritten = new Map<string, { from: string; id: string }>();
+    /** Whether a Claude session has a transcript: yes for good, no for a few seconds. */
+    private claudeHasTranscript = new Map<string, { at: number; has: boolean }>();
     /** The processes running, from the last `ps`, and each one's children. */
     private processes = new Map<number, ProcessInfo>();
     private children = new Map<number, number[]>();
@@ -571,7 +575,9 @@ export class HerdrCoreSource {
         }
         if (agent === 'claude') {
             const file = this.claudeSession(t.foreground?.pid ?? t.pid ?? 0);
-            const id = file ? this.claudeShown(t.address, file) : this.claudeFound.get(t.address);
+            const named = file ? this.claudeShown(t.address, file) : this.claudeFound.get(t.address);
+            const went = this.claudeWritten.get(t.address);
+            const id = went && went.from === named ? went.id : named;
             return id ? { agent: 'claude', kind: 'id', value: id } : null;
         }
         const label = t.labels?.[SESSION_LABEL];
@@ -873,6 +879,70 @@ export class HerdrCoreSource {
         }
     }
 
+    /**
+     * A Claude whose session has no transcript while it writes another: the
+     * chat stayed on "no conversation yet" with the agent at work, after
+     * Claude was started by hand and a session picked in it (`--resume`'s
+     * list, or /resume) where what named the pane's session kept the new,
+     * empty one (Discord: tangcuyu). Where exactly one transcript in its
+     * folder has been written since that Claude started, and no other live
+     * Claude or terminal has it, that is the session it went on in.
+     */
+    private followWritten(terminals: CoreTerminal[]): void {
+        const now = Date.now();
+        const claudes = terminals.filter(t => (t.state === 'live' || t.state === undefined) && !machineOf(t.address) && this.agentOf(t) === 'claude');
+        const named = new Map<string, string>();
+        for (const t of claudes) {
+            const file = this.claudeSession(t.foreground?.pid ?? t.pid ?? 0);
+            const id = file ? this.claudeShown(t.address, file) : this.claudeFound.get(t.address);
+            if (id) named.set(t.address, id);
+        }
+        for (const address of this.claudeWritten.keys()) if (!named.has(address)) this.claudeWritten.delete(address);
+        for (const [id, c] of this.claudeHasTranscript) if (!c.has && c.at < now - 5_000) this.claudeHasTranscript.delete(id);
+        const unwritten = claudes.filter(t => {
+            const id = named.get(t.address);
+            return !!id && !this.hasClaudeTranscript(id, t.foreground?.cwd || t.cwd || undefined, now);
+        });
+        for (const address of this.claudeWritten.keys()) if (!unwritten.some(t => t.address === address)) this.claudeWritten.delete(address);
+        if (!unwritten.length) return;
+        void this.refreshProcesses();
+        if (!this.processes.size) return;
+        const held = new Set([...named.values(), ...[...this.liveClaudes().values()].map(s => s.id)]);
+        for (const t of unwritten) {
+            const id = named.get(t.address)!;
+            const cwd = t.foreground?.cwd || t.cwd;
+            const start = this.claudesUnder(t).reduce<number | null>((a, c) => (c.start && (a === null || c.start > a) ? c.start : a), null);
+            if (!cwd || start === null) continue;
+            // Not one it left: after a /clear the session file names the new
+            // session, written after the talk before it.
+            const from = Math.max(start, this.claudeSessionWrittenAt(t.foreground?.pid ?? t.pid ?? 0) ?? 0);
+            const since = this.claudeTranscriptsSince(cwd, from - 2_000).filter(
+                f => f.id !== id && !held.has(f.id) && ![...this.claudeWritten].some(([a, w]) => a !== t.address && w.id === f.id)
+            );
+            if (since.length === 1) this.claudeWritten.set(t.address, { from: id, id: since[0].id });
+            else this.claudeWritten.delete(t.address);
+        }
+    }
+
+    /** When a Claude last wrote its session file, as read; null where it has none. */
+    private claudeSessionWrittenAt(pid: number): number | null {
+        if (!pid) return null;
+        for (const dir of this.claudeDirs()) {
+            const c = this.claudeFiles.get(path.join(dir, 'sessions', `${pid}.json`));
+            if (c?.session) return c.mtime;
+        }
+        return null;
+    }
+
+    private hasClaudeTranscript(id: string, cwd: string | undefined, now: number): boolean {
+        const c = this.claudeHasTranscript.get(id);
+        if (c && (c.has || c.at > now - 5_000)) return c.has;
+        const has = !!findClaudeTranscript(id, cwd, this.home, this.claudeDirs());
+        this.claudeHasTranscript.set(id, { at: now, has });
+        if (this.claudeHasTranscript.size > 500) this.claudeHasTranscript.clear();
+        return has;
+    }
+
     /** Claude transcripts of a folder written to since `since`, newest first. */
     private claudeTranscriptsSince(cwd: string, since: number): { id: string; mtime: number }[] {
         const out: { id: string; mtime: number }[] = [];
@@ -944,6 +1014,7 @@ export class HerdrCoreSource {
      */
     private findSessions(terminals: CoreTerminal[]): void {
         this.findClaudeSessions(terminals);
+        this.followWritten(terminals);
         const all = terminals.filter(t => t.state === 'live' || t.state === undefined);
         const paneOf = (t: CoreTerminal) => {
             const agent = this.agentOf(t);
