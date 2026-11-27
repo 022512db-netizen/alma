@@ -891,6 +891,7 @@
 "Element edit" = "元素修改";
 "Encrypted relay connection timed out." = "加密中继连接超时。";
 "Encrypted relay connection timed out" = "加密中继连接超时";
+"Encrypted relay connection was interrupted" = "加密中继连接被中断";
 "Errors" = "错误";
 "every %lld hours" = "每 %lld 小时";
 "Every %@ days" = "每 %@ 天";

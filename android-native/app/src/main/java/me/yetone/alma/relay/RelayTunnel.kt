@@ -387,6 +387,22 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         epoch += 1
         val myEpoch = epoch
         setState(TunnelState.Connecting)
+        // The dial is the tunnel's, not the caller's: a screen or request
+        // that started it and then went away used to cancel it in a few ms,
+        // and with no teardown to settle it the tunnel sat in Connecting
+        // with every later request waiting behind it (Discord: Kano).
+        val dial = scope.async { dialTunnel(myEpoch) }
+        try {
+            dial.await()
+        } catch (e: CancellationException) {
+            if (dial.isCancelled && epoch == myEpoch && state == TunnelState.Connecting) {
+                fail("Encrypted relay connection was interrupted", LinkDropCause.DialFailed, "relay dial cancelled")
+            }
+            throw e
+        }
+    }
+
+    private suspend fun dialTunnel(myEpoch: Int) {
         watchNetwork()
         val started = now()
         val net = network.current(300)
@@ -523,7 +539,12 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             fail(failure.reason, LinkDropCause.DialFailed)
             RelayError.Closed(failure.reason)
         }
-        else -> RelayError.Closed("Client disconnected")
+        else -> {
+            // Called only while this connect's epoch stands, so no teardown
+            // settled the waiters: settle them, or Connecting stays for good.
+            if (state == TunnelState.Connecting) fail("Encrypted relay connection was interrupted", LinkDropCause.DialFailed, "relay dial ended without a result")
+            RelayError.Closed("Client disconnected")
+        }
     }
 
     private val relayURL: URI?

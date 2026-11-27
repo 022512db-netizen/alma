@@ -389,6 +389,15 @@ actor RelayTunnel {
         epoch += 1
         let myEpoch = epoch
         setState(.connecting)
+        // The dial is the tunnel's, not the caller's: a request or view
+        // task that started it and then went away (a view closed, another
+        // Mac picked) used to cancel it in a few ms, and with no teardown
+        // to settle it the tunnel sat in `.connecting` with every later
+        // request waiting behind it (Discord: Kano, "no road after 2ms").
+        try await Task { try await self.dialTunnel(epoch: myEpoch) }.value
+    }
+
+    private func dialTunnel(epoch myEpoch: Int) async throws {
         watchNetwork()
         let started = ContinuousClock.now
         let net = await network.current(waitingUpTo: .milliseconds(300))
@@ -561,7 +570,12 @@ actor RelayTunnel {
             fail(reason, cause: .dialFailed)
             return RelayError.closed(reason)
         case .cancelled?, nil:
-            // Cancelled by a teardown, which already settled the waiters.
+            // Called only while this connect's epoch stands, so no teardown
+            // settled the waiters: settle them here, or the tunnel would
+            // stay `.connecting` for good.
+            if case .connecting = state {
+                fail(String(localized: "Encrypted relay connection was interrupted"), cause: .dialFailed, detail: "relay dial cancelled: \(String(describing: failure))")
+            }
             return RelayError.closed("Client disconnected")
         }
     }
