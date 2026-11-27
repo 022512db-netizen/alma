@@ -169,8 +169,10 @@ func hdcImageURL(b *herdr.ChatBackend, src string) string {
 const hdcImgMaxPx = 2400
 
 // hdcImage is RemoteImage: a picture the chat refers to, opening in the
-// lightbox with every image of the chat beside it.
-func (a *App) hdcImage(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, src string, maxH float32) {
+// lightbox with every image of the chat beside it. vp is the strip it
+// scrolls in, if any (zero: none): a picture wider than the strip keeps
+// its Annotate pill in the part that shows.
+func (a *App) hdcImage(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, src string, maxH float32, vp ui.Rect) {
 	url := hdcImageURL(ps.sel.Backend, src)
 	// Sized for where it's drawn, at 2x: up to maxH DIPs tall and as wide as
 	// a chat column gets. The gallery's 480 px tile came out blurred here.
@@ -195,8 +197,8 @@ func (a *App) hdcImage(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, src strin
 		if pic.src != nil {
 			ui.Image(c, pic.src).Absolute().Left(0).Top(0).Right(0).Bottom(0).Fit(ui.Contain)
 		}
-		// The hover "Annotate" pill, top-2 right-2.
-		pill := ui.ButtonBase(c.Key("anno")).Absolute().Top(6.5).Right(6.5).Radius(100).Padding(3.25, 8.125).Gap(3.25).AlignItems(ui.Center).
+		// The hover "Annotate" pill, top-2 right-2 of what shows of the picture.
+		pill := ui.ButtonBase(c.Key("anno")).Absolute().Top(6.5).Right(hdcPillRight(box.Bounds(), vp, 6.5)).Radius(100).Padding(3.25, 8.125).Gap(3.25).AlignItems(ui.Center).
 			BackdropBlur(4).Label(i18n.T("herdr.annotate.action", "Annotate"))
 		bg := ui.RGBA(0, 0, 0, .6)
 		if pill.Hovered() {
@@ -218,6 +220,21 @@ func (a *App) hdcImage(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, src strin
 	if box.Clicked() {
 		a.hdcOpenImages(ps, url, false)
 	}
+}
+
+// hdcPillRight is the right inset that puts a corner control inset from
+// the right edge of the part of the box the viewport shows: a picture
+// running past the strip's right edge would carry it out of sight.
+func hdcPillRight(box, vp ui.Rect, inset float32) float32 {
+	if vp.W <= 0 || box.W <= 0 {
+		return inset
+	}
+	over := (box.X + box.W) - (vp.X + vp.W)
+	if over <= 0 {
+		return inset
+	}
+	// Never past the picture's left edge, scrolled far right of it.
+	return min(over, max(0, box.W-inset*2)) + inset
 }
 
 // hdcOpenImages is openInLightbox: every image of the chat, in its order,
@@ -294,7 +311,7 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 	hov := col.Hovered()
 	col.Children(func() {
 		for _, src := range images {
-			a.hdcImage(c, p, ps, src, 220)
+			a.hdcImage(c, p, ps, src, 220, ui.Rect{})
 		}
 		if it.Text != "" {
 			md := a.hdcMarkdown(p)
@@ -378,7 +395,7 @@ func (a *App) hdcAssistant(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id, t
 			hdcReplyMD(c, shown, &md.reply, live)
 		}
 		for _, src := range herdr.ImagePathsIn(text) {
-			a.hdcImage(c, p, ps, src, 260)
+			a.hdcImage(c, p, ps, src, 260, ui.Rect{})
 		}
 		a.hdcFileCards(c, p, ps, text) // hdc_filecards.go
 	})
@@ -899,10 +916,12 @@ func (a *App) hdcToolCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *her
 			})
 		}
 		if len(t.ResultImages) > 0 {
-			ui.ScrollHorizontal(c.Key("imgs")).FillWidth().Children(func() {
+			strip := ui.ScrollHorizontal(c.Key("imgs")).FillWidth()
+			vp := strip.Bounds()
+			strip.Children(func() {
 				ui.Row(c).Gap(6.5).Padding(0, 9.75, 9.75, 9.75).Children(func() {
 					for _, im := range t.ResultImages {
-						a.hdcImage(c, p, ps, im.URL, 200)
+						a.hdcImage(c, p, ps, im.URL, 200, vp)
 					}
 				})
 			})
@@ -1071,10 +1090,12 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 			})
 		})
 		hdcReveal(c, "images", !open && len(images) > 0, func() {
-			ui.ScrollHorizontal(c).FillWidth().Children(func() {
+			strip := ui.ScrollHorizontal(c).FillWidth()
+			vp := strip.Bounds()
+			strip.Children(func() {
 				ui.Row(c).Gap(6.5).Padding(6.5, 0, 0, 0).Children(func() {
 					for _, im := range images {
-						a.hdcImage(c, p, ps, im.URL, 200)
+						a.hdcImage(c, p, ps, im.URL, 200, vp)
 					}
 				})
 			})
