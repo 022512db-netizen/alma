@@ -6,6 +6,8 @@ import SwiftUI
 /// the queue. ALMA_DEV_QUEUED="a|b": messages already waiting;
 /// ALMA_DEV_DESIGN_IDLE=1: the reply has ended. ALMA_DEV_DESIGN_CITE=1:
 /// idle, and the last turn quotes a passage of an earlier answer (a cite).
+/// ALMA_DEV_DESIGN_FOLD=1: idle, and the last turn has two activity
+/// segments with thinking, for the turn's fold-all button (TurnFold).
 struct DevDesignSurface: View {
     @AppEnvironment private var app
     @State private var model: ThreadModel?
@@ -21,11 +23,12 @@ struct DevDesignSurface: View {
             let m = ThreadModel(threadId: "design", app: app)
             let env = ProcessInfo.processInfo.environment
             let cite = env["ALMA_DEV_DESIGN_CITE"] != nil
-            let generating = env["ALMA_DEV_DESIGN_IDLE"] == nil && !cite
+            let fold = env["ALMA_DEV_DESIGN_FOLD"] != nil
+            let generating = env["ALMA_DEV_DESIGN_IDLE"] == nil && !cite && !fold
             // ALMA_DEV_DESIGN_LONG=N: N earlier exchanges before it, so the
             // lazy stack and its history page are in play.
             let long = Int(env["ALMA_DEV_DESIGN_LONG"] ?? "") ?? 0
-            let rows = Self.filler(long) + Self.messages(generating: generating) + (cite ? Self.citeTurn : [])
+            let rows = Self.filler(long) + Self.messages(generating: generating) + (cite ? Self.citeTurn : []) + (fold ? Self.foldTurn : [])
             m.devSeed(thread: ChatThread(Self.thread)!, messages: rows.compactMap(ChatMessage.init), generating: generating)
             for q in (ProcessInfo.processInfo.environment["ALMA_DEV_QUEUED"] ?? "").split(separator: "|") {
                 m.enqueue(text: String(q), files: [])
@@ -55,6 +58,29 @@ struct DevDesignSurface: View {
              "message": ["role": "user", "parts": [["type": "text", "text": "Is that why the archive fails?"]]]],
             ["id": "a2", "threadId": "design", "createdAt": iso(30), "message": ["role": "assistant", "parts": [
                 ["type": "text", "text": "Yes. The vendored SQLite framework had no slice for 17.0, so the linker skipped it."],
+            ]]],
+        ]
+    }
+
+    /// Thinking and a Read, the finding, a Bash, an Edit and more
+    /// thinking, then the answer: two activity segments.
+    private static var foldTurn: [JSONValue] {
+        [
+            ["id": "u3", "threadId": "design", "createdAt": iso(30), "message": ["role": "user", "parts": [
+                ["type": "text", "text": "Fix the flaky cache test."],
+            ]]],
+            ["id": "a3", "threadId": "design", "createdAt": iso(20), "message": ["role": "assistant", "parts": [
+                ["type": "reasoning", "text": "The user wants the flaky test fixed; read the test first.", "state": "done"],
+                ["type": "tool-Read", "toolCallId": "fr", "state": "output-available",
+                 "input": ["file_path": "internal/cache/cache_test.go"], "output": "package cache"],
+                ["type": "text", "text": "The test races the janitor. Running it under -race:"],
+                ["type": "tool-Bash", "toolCallId": "fb", "state": "output-available",
+                 "input": ["command": "go test -race -run TestCache ./internal/cache"], "output": "ok  internal/cache 0.41s"],
+                ["type": "tool-Edit", "toolCallId": "fe", "state": "output-available",
+                 "input": ["file_path": "internal/cache/cache.go", "old_string": "return c.m[k]", "new_string": "c.mu.Lock()\ndefer c.mu.Unlock()\nreturn c.m[k]"],
+                 "output": "ok"],
+                ["type": "reasoning", "text": "The retry hid a race on the cache; the lock belongs in Get.", "state": "done"],
+                ["type": "text", "text": "Fixed: Get now takes the lock, and the test passes 200 runs in a row."],
             ]]],
         ]
     }

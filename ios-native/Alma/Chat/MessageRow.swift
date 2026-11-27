@@ -704,6 +704,8 @@ private struct AssistantRow: View {
     @Environment(ThreadModel.self) private var thread: ThreadModel?
     @State private var selecting = false
     @State private var deleting = false
+    /// Each activity segment's fold by the reader, by group id (TurnFold).
+    @State private var segmentFold: [String: Bool] = [:]
 
     /// Not the reply still being written: its id and text are not final.
     private var quotable: Bool { thread != nil && !streaming && !message.isOptimistic }
@@ -904,10 +906,11 @@ private struct AssistantRow: View {
             }
             let groups = Self.foldedActivity(groups)
             let answer = answerStart(groups)
+            let fold = turnFold(groups)
             ForEach(groups, id: \.id) { group in
                 // A marker, not an `.id` on the row: the row keeps its
                 // identity when a later tool call moves the answer on.
-                groupView(group, isLast: group.id == groups.last?.id)
+                groupView(group, isLast: group.id == groups.last?.id, fold: group.id == fold?.host ? fold?.control : nil)
                     .background(alignment: .top) {
                         if group.id == answer { Color.clear.frame(height: 1).id(ChatView.answerAnchor(message.id)) }
                     }
@@ -924,8 +927,33 @@ private struct AssistantRow: View {
             }
     }
 
+    /// The turn's fold-all / open-all button and the segment whose header
+    /// carries it (the first), when it has two or more segments.
+    private func turnFold(_ groups: [Group]) -> (host: String, control: TurnFold.Control)? {
+        let segments: [TurnFold.Segment] = groups.compactMap {
+            guard case .activity(let ps) = $0 else { return nil }
+            return TurnFold.Segment(id: $0.id, waitsOnApproval: ps.contains { $0.state == "approval-requested" })
+        }
+        guard TurnFold.shows(segments), let host = segments.first?.id else { return nil }
+        // ActivitySegment's own default: open while the turn streams.
+        let defaultOpen = streaming || DevFlags.expandAll
+        let anyOpen = TurnFold.anyOpen(segments, choices: segmentFold, defaultOpen: defaultOpen)
+        return (host, TurnFold.Control(anyOpen: anyOpen) {
+            // All at once and without a transition: a dozen rails sliding together reads as a jolt.
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) {
+                segmentFold = TurnFold.toggled(segments, choices: segmentFold, defaultOpen: defaultOpen)
+            }
+        })
+    }
+
+    private func foldBinding(_ id: String) -> Binding<Bool?> {
+        Binding(get: { segmentFold[id] }, set: { segmentFold[id] = $0 })
+    }
+
     @ViewBuilder
-    private func groupView(_ group: Group, isLast: Bool) -> some View {
+    private func groupView(_ group: Group, isLast: Bool, fold: TurnFold.Control? = nil) -> some View {
         switch group {
         case .text(let p):
             // A personal-agent notice links its run with a mention; the bar
@@ -950,7 +978,9 @@ private struct AssistantRow: View {
             ActivitySegment(parts: parts.map { $0.withThread(message.threadId) },
                             live: streaming && isLast,
                             holdOpen: streaming,
-                            messageDuration: message.metadata.reasoningDuration)
+                            messageDuration: message.metadata.reasoningDuration,
+                            userOpen: foldBinding(group.id),
+                            turnFold: fold)
         case .widget(let p, let html):
             WidgetView(part: p, html: html)
         case .completion(let p):

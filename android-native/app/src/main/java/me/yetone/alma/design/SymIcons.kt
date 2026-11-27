@@ -305,6 +305,7 @@ internal object SymIcons {
     val MoveHorizontal: ImageVector by lazy { icon("move-horizontal") { s("M18 8L22 12L18 16M2 12L22 12M6 8L2 12L6 16") } }
     val FoldHorizontal: ImageVector by lazy { icon("fold-horizontal") { s("M2 12L8 12M22 12L16 12M12 2L12 4M12 8L12 10M12 14L12 16M12 20L12 22M19 9L16 12L19 15M5 15L8 12L5 9") } }
     val ChevronsUpDown: ImageVector by lazy { icon("chevrons-up-down") { s("M7 15L12 20L17 15M7 9L12 4L17 9") } }
+    val ChevronsDownUp: ImageVector by lazy { icon("chevrons-down-up") { s("M7 20L12 15L17 20M7 4L12 9L17 4") } }
     val MessageCircleWarning: ImageVector by lazy { icon("message-circle-warning") { s("M2.992 16.342A2 2 0 0 1 3.086 17.509L2.021 20.799A1 1 0 0 0 3.257 21.967L6.67 20.969A2 2 0 0 1 7.769 21.061A10 10 0 1 0 2.992 16.342M12 8L12 12M12 16L12.01 16") } }
     val CircleHelp: ImageVector by lazy { icon("circle-help") { s("M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12ZM9.09 9A3 3 0 0 1 14.92 10C14.92 12 11.92 13 11.92 13M12 17L12.01 17") } }
     val Infinity: ImageVector by lazy { icon("infinity") { s("M6 16c5 0 7-8 12-8a4 4 0 0 1 0 8c-5 0-7-8-12-8a4 4 0 1 0 0 8") } }

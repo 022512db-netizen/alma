@@ -241,6 +241,7 @@ ICONS: dict[str, object] = {
     "MoveHorizontal": "move-horizontal",
     "FoldHorizontal": "fold-horizontal",
     "ChevronsUpDown": "chevrons-up-down",
+    "ChevronsDownUp": "chevrons-down-up",
     "MessageCircleWarning": "message-circle-warning",
     "CircleHelp": "circle-help",
     "MessagesSquareFill": Fill("messages-square", body=[0], keep=[1]),

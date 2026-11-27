@@ -119,8 +119,12 @@ struct ActivitySegment: View {
     /// The message-level thinking time, for a lone thinking phase whose
     /// parts predate the per-part stamps.
     let messageDuration: Double?
+    /// The reader's fold, nil until one is made. The turn keeps it, so its
+    /// fold-all button can set every segment's (TurnFold).
+    @Binding var userOpen: Bool?
+    /// The turn's fold-all / open-all button, on its first segment's header.
+    var turnFold: TurnFold.Control? = nil
 
-    @State private var userOpen: Bool?
     @State private var selected: Part?
     @Environment(WorkspaceModel.self) private var workspace: WorkspaceModel?
     @Environment(ThreadModel.self) private var thread: ThreadModel?
@@ -170,37 +174,43 @@ struct ActivitySegment: View {
     @ViewBuilder
     private func header(_ phases: [ActivityPhase]) -> some View {
         let allThinking = phases.allSatisfy { $0.kind == .thinking }
-        Button {
-            Haptics.selection()
-            withAnimation(.snappy(duration: 0.22)) { userOpen = !railOpen }
-        } label: {
-            HStack(spacing: 10) {
-                // The stack keeps its width; a narrow column squeezes the
-                // label (which truncates), never the "+N" chip into a column.
-                avatars(phases)
-                    .fixedSize()
-                if live, let last = phases.last {
-                    let l = last.label(live: last.kind == .thinking || !last.settled, seconds: seconds(last, in: phases))
-                    labelText(l.verb, l.rest)
-                        .shimmer(active: true)
-                } else if allThinking, let first = phases.first {
-                    let l = first.label(live: false, seconds: seconds(first, in: phases))
-                    labelText(l.verb, l.rest)
-                } else {
-                    let n = ActivityPhase.units(phases)
-                    labelText(n == 1 ? String(localized: "1 tool used") : String(localized: "\(n) tools used"), "")
+        HStack(spacing: 0) {
+            Button {
+                Haptics.selection()
+                withAnimation(.snappy(duration: 0.22)) { userOpen = !railOpen }
+            } label: {
+                HStack(spacing: 10) {
+                    // The stack keeps its width; a narrow column squeezes the
+                    // label (which truncates), never the "+N" chip into a column.
+                    avatars(phases)
+                        .fixedSize()
+                    if live, let last = phases.last {
+                        let l = last.label(live: last.kind == .thinking || !last.settled, seconds: seconds(last, in: phases))
+                        labelText(l.verb, l.rest)
+                            .shimmer(active: true)
+                    } else if allThinking, let first = phases.first {
+                        let l = first.label(live: false, seconds: seconds(first, in: phases))
+                        labelText(l.verb, l.rest)
+                    } else {
+                        let n = ActivityPhase.units(phases)
+                        labelText(n == 1 ? String(localized: "1 tool used") : String(localized: "\(n) tools used"), "")
+                    }
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(railOpen ? 180 : 0))
+                    Spacer(minLength: 0)
                 }
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .rotationEffect(.degrees(railOpen ? 180 : 0))
-                Spacer(minLength: 0)
+                .frame(height: 32)
+                .contentShape(Rectangle())
             }
-            .frame(height: 32)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityLabel(railOpen ? "Collapse activity" : "Expand activity")
+            if let turnFold {
+                TurnFoldButton(control: turnFold)
+                    .padding(.trailing, -8)
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(railOpen ? "Collapse activity" : "Expand activity")
     }
 
     private func labelText(_ verb: String, _ rest: String, emphasis: Double = 1) -> some View {

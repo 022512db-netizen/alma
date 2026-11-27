@@ -120,6 +120,7 @@
 "Closed" = "已关闭";
 "Collapse" = "收起";
 "Collapse activity" = "收起活动";
+"Collapse all" = "收起全部";
 "Collapsed" = "已折叠";
 "Color %@" = "颜色 %@";
 "Color Scheme" = "配色方案";
@@ -215,6 +216,7 @@
 "Exit %lld" = "退出码 %lld";
 "Expand" = "展开";
 "Expand activity" = "展开活动";
+"Expand all" = "展开全部";
 "Expanded" = "已展开";
 "Failed" = "失败";
 "Failed · exit %lld" = "失败 · 退出码 %lld";

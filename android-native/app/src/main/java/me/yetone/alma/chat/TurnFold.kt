@@ -1,0 +1,96 @@
+package me.yetone.alma.chat
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.Sym
+import me.yetone.alma.design.Sys
+import me.yetone.alma.design.pressable
+import me.yetone.alma.design.semibold
+import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.L10n
+
+/**
+ * One tap folds or opens every activity segment of a turn — its tool calls
+ * and its thinking (Discord: lxcontract), as on iOS (TurnFold.swift). The
+ * turn keeps each segment's fold (the reader's choice, null until one is
+ * made), so one button can set them all; each segment's own header still
+ * toggles just itself. The button sits at the end of the turn's first
+ * segment header, so the segments it folds are all below it and it stays
+ * where it was tapped.
+ */
+object TurnFold {
+    /** [waitsOnApproval]: a call waits on the reader's OK, so the segment stays open. */
+    data class Segment(val id: String, val waitsOnApproval: Boolean)
+
+    /** [anyOpen]: something of the turn shows open, so the tap folds it all. */
+    class Control(val anyOpen: Boolean, val toggle: () -> Unit)
+
+    /** Two or more segments: one segment's own header already folds it all. */
+    fun shows(segments: List<Segment>): Boolean = segments.size >= 2
+
+    /** What ActivitySegment shows: the reader's choice, else its default (open while the turn streams). */
+    fun isOpen(s: Segment, choices: Map<String, Boolean>, defaultOpen: Boolean): Boolean =
+        s.waitsOnApproval || (choices[s.id] ?: defaultOpen)
+
+    /** A segment held open by an approval can't fold, so it doesn't count. */
+    fun anyOpen(segments: List<Segment>, choices: Map<String, Boolean>, defaultOpen: Boolean): Boolean =
+        segments.any { !it.waitsOnApproval && isOpen(it, choices, defaultOpen) }
+
+    /** The tap: anything open folds every segment, else every one opens. */
+    fun toggled(segments: List<Segment>, choices: Map<String, Boolean>, defaultOpen: Boolean): Map<String, Boolean> {
+        val open = !anyOpen(segments, choices, defaultOpen)
+        return choices + segments.associate { it.id to open }
+    }
+}
+
+/**
+ * A turn's segment folds, by group id. [instant]: the last change was the
+ * fold-all button, so the rails snap — a dozen sliding together reads as a
+ * jolt; a segment's own header puts its motion back.
+ */
+class TurnFoldState {
+    val choices = mutableStateMapOf<String, Boolean>()
+    var instant by mutableStateOf(false)
+
+    fun set(id: String, open: Boolean) {
+        instant = false
+        choices[id] = open
+    }
+
+    /** The turn's button, on its first segment's header; null under two segments. */
+    fun control(segments: List<TurnFold.Segment>, defaultOpen: Boolean): TurnFold.Control? {
+        if (!TurnFold.shows(segments)) return null
+        return TurnFold.Control(TurnFold.anyOpen(segments, choices, defaultOpen)) {
+            instant = true
+            choices.putAll(TurnFold.toggled(segments, choices, defaultOpen))
+        }
+    }
+}
+
+/** The fold-all / open-all button: chevrons that point together to fold, apart to open. */
+@Composable
+fun TurnFoldButton(control: TurnFold.Control, modifier: Modifier = Modifier) {
+    val label = L10n.tr(if (control.anyOpen) "Collapse all" else "Expand all")
+    Box(
+        modifier.size(32.dp)
+            .pressable(scale = 1f, dim = 0.6f) {
+                Haptics.selection()
+                control.toggle()
+            }
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Sym(if (control.anyOpen) "chevron.down.chevron.up" else "chevron.up.chevron.down", IosFont.caption.semibold, Sys.tertiaryLabel)
+    }
+}

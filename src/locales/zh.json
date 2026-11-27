@@ -4555,6 +4555,8 @@
         "timelineView": "时间线视图",
         "collapse": "收起活动",
         "expand": "展开活动",
+        "collapseAll": "收起全部",
+        "expandAll": "展开全部",
         "taskFallback": "任务",
         "focus": {
             "workingFor": "已工作 {{seconds}} 秒",

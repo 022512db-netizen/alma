@@ -4565,6 +4565,8 @@
         "timelineView": "Timeline view",
         "collapse": "Collapse activity",
         "expand": "Expand activity",
+        "collapseAll": "Collapse all",
+        "expandAll": "Expand all",
         "taskFallback": "Task",
         "focus": {
             "workingFor": "Working for {{seconds}}s",

@@ -4411,6 +4411,8 @@
         "timelineView": "タイムライン表示",
         "collapse": "アクティビティを折りたたむ",
         "expand": "アクティビティを展開",
+        "collapseAll": "すべて折りたたむ",
+        "expandAll": "すべて展開",
         "taskFallback": "タスク",
         "focus": {
             "workingFor": "{{seconds}}秒 作業中",

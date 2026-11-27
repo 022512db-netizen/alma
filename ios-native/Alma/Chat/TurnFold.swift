@@ -1,0 +1,69 @@
+// One tap folds or opens every activity segment of a turn — its tool calls
+// and its thinking (Discord: lxcontract). The turn keeps each segment's
+// fold (the reader's choice, nil until one is made), so one button can set
+// them all; each segment's own header still toggles just itself. The
+// button sits at the end of the turn's first segment header, so the
+// segments it folds are all below it and it stays where it was tapped.
+
+import SwiftUI
+
+enum TurnFold {
+    struct Segment: Equatable {
+        let id: String
+        /// A call waits on the reader's OK: the segment stays open.
+        let waitsOnApproval: Bool
+    }
+
+    struct Control {
+        /// Something of the turn shows open: the tap folds it all.
+        let anyOpen: Bool
+        let toggle: () -> Void
+    }
+
+    /// Two or more segments: one segment's own header already folds it all.
+    static func shows(_ segments: [Segment]) -> Bool { segments.count >= 2 }
+
+    /// What ActivitySegment shows: the reader's choice, else its default
+    /// (open while the turn streams), always open while it waits on approval.
+    static func isOpen(_ s: Segment, choices: [String: Bool], defaultOpen: Bool) -> Bool {
+        s.waitsOnApproval || (choices[s.id] ?? defaultOpen)
+    }
+
+    /// A segment held open by an approval can't fold, so it doesn't count:
+    /// otherwise the button would read "Collapse all" for good.
+    static func anyOpen(_ segments: [Segment], choices: [String: Bool], defaultOpen: Bool) -> Bool {
+        segments.contains { !$0.waitsOnApproval && isOpen($0, choices: choices, defaultOpen: defaultOpen) }
+    }
+
+    /// The tap: anything open folds every segment, else every one opens.
+    static func toggled(_ segments: [Segment], choices: [String: Bool], defaultOpen: Bool) -> [String: Bool] {
+        let open = !anyOpen(segments, choices: choices, defaultOpen: defaultOpen)
+        var out = choices
+        for s in segments { out[s.id] = open }
+        return out
+    }
+}
+
+/// The fold-all / open-all button: two chevrons that point together to
+/// fold, apart to open.
+struct TurnFoldButton: View {
+    let control: TurnFold.Control
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            control.toggle()
+        } label: {
+            VStack(spacing: -1.5) {
+                Image(systemName: control.anyOpen ? "chevron.down" : "chevron.up")
+                Image(systemName: control.anyOpen ? "chevron.up" : "chevron.down")
+            }
+            .font(.system(size: 8.5, weight: .semibold))
+            .foregroundStyle(.tertiary)
+            .frame(width: 32, height: 32)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(control.anyOpen ? Text("Collapse all") : Text("Expand all"))
+    }
+}

@@ -9,11 +9,14 @@ package me.yetone.alma.chat
 // happening now), folded to the one header row once the turn ends.
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -28,6 +31,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -156,9 +161,21 @@ private val RAIL_X = 12.dp
  * phase whose parts predate the per-part stamps.
  */
 @Composable
-fun ActivitySegment(parts: List<Part>, live: Boolean, holdOpen: Boolean, messageDuration: Double?) {
+fun ActivitySegment(
+    parts: List<Part>,
+    live: Boolean,
+    holdOpen: Boolean,
+    messageDuration: Double?,
+    fold: Pair<TurnFoldState, String>? = null,
+    turnFold: TurnFold.Control? = null,
+) {
     val phases = remember(parts) { ActivityPhase.build(parts) }
-    var userOpen by remember { mutableStateOf<Boolean?>(null) }
+    // The reader's fold, null until one is made. A turn that keeps it
+    // ([fold]: its state and this segment's id) can set every segment's at
+    // once with its fold-all button (TurnFold).
+    var ownOpen by remember { mutableStateOf<Boolean?>(null) }
+    val userOpen = if (fold != null) fold.first.choices[fold.second] else ownOpen
+    val instant = fold?.first?.instant == true
     var selected by remember { mutableStateOf<Part?>(null) }
     val thread = LocalThread.current
     val workspace = thread?.workspace
@@ -186,37 +203,45 @@ fun ActivitySegment(parts: List<Part>, live: Boolean, holdOpen: Boolean, message
 
     Column(Modifier.fillMaxWidth()) {
         // Header: the avatar stack and what the run did (or is doing).
-        val chevron by animateFloatAsState(if (railOpen) 180f else 0f, Motion.spring(0.22, 1.0), label = "activity-chevron")
-        Row(
-            Modifier.fillMaxWidth().height(32.dp).pressable(scale = 1f, dim = 0.6f) {
-                Haptics.selection()
-                userOpen = !railOpen
-            },
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ActivityAvatars(phases, live)
-            val last = phases.lastOrNull()
-            when {
-                live && last != null -> {
-                    val (verb, rest) = last.label(live = last.kind == ActivityPhase.Kind.Thinking || !last.settled, seconds = seconds(last))
-                    ActivityLabel(verb, rest, Modifier.shimmer(true))
+        val chevron by animateFloatAsState(if (railOpen) 180f else 0f, if (instant) snap() else Motion.spring(0.22, 1.0), label = "activity-chevron")
+        Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).fillMaxHeight().pressable(scale = 1f, dim = 0.6f) {
+                    Haptics.selection()
+                    if (fold != null) {
+                        fold.first.set(fold.second, !railOpen)
+                    } else {
+                        ownOpen = !railOpen
+                    }
+                },
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ActivityAvatars(phases, live)
+                val last = phases.lastOrNull()
+                when {
+                    live && last != null -> {
+                        val (verb, rest) = last.label(live = last.kind == ActivityPhase.Kind.Thinking || !last.settled, seconds = seconds(last))
+                        ActivityLabel(verb, rest, Modifier.shimmer(true))
+                    }
+                    allThinking && phases.isNotEmpty() -> {
+                        val (verb, rest) = phases.first().label(live = false, seconds = seconds(phases.first()))
+                        ActivityLabel(verb, rest)
+                    }
+                    else -> {
+                        val n = ActivityPhase.units(phases)
+                        ActivityLabel(if (n == 1) "1 tool used" else "$n tools used", "")
+                    }
                 }
-                allThinking && phases.isNotEmpty() -> {
-                    val (verb, rest) = phases.first().label(live = false, seconds = seconds(phases.first()))
-                    ActivityLabel(verb, rest)
-                }
-                else -> {
-                    val n = ActivityPhase.units(phases)
-                    ActivityLabel(if (n == 1) "1 tool used" else "$n tools used", "")
-                }
+                Sym("chevron.down", IosFont.caption2.semibold, Sys.tertiaryLabel, Modifier.rotate(chevron))
             }
-            Sym("chevron.down", IosFont.caption2.semibold, Sys.tertiaryLabel, Modifier.rotate(chevron))
+            // The turn's fold-all button: its own tap, outside the header's.
+            if (turnFold != null) TurnFoldButton(turnFold, Modifier.offset(x = 8.dp))
         }
         AnimatedVisibility(
             railOpen,
-            enter = fadeIn(Motion.spring(0.22, 1.0)) + expandVertically(Motion.spring(0.22, 1.0)),
-            exit = fadeOut(Motion.spring(0.22, 1.0)) + shrinkVertically(Motion.spring(0.22, 1.0)),
+            enter = if (instant) EnterTransition.None else fadeIn(Motion.spring(0.22, 1.0)) + expandVertically(Motion.spring(0.22, 1.0)),
+            exit = if (instant) ExitTransition.None else fadeOut(Motion.spring(0.22, 1.0)) + shrinkVertically(Motion.spring(0.22, 1.0)),
         ) {
             val line = Theme.Personal.hairline
             // A stacked avatar carries its 2dp ring inside its layout, so its centre sits 2dp further in.

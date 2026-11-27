@@ -207,6 +207,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "arrow.right.and.line.vertical.and.arrow.left" -> SymIcons.FoldHorizontal
     "text.justify.left" -> SymIcons.TextAlignJustify
     "chevron.up.chevron.down" -> SymIcons.ChevronsUpDown
+    "chevron.down.chevron.up" -> SymIcons.ChevronsDownUp
     "exclamationmark.bubble" -> SymIcons.MessageCircleWarning
     "infinity" -> SymIcons.Infinity
     "clock.arrow.circlepath" -> SymIcons.History

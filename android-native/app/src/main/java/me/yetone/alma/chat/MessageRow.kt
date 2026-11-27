@@ -860,6 +860,8 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
     var menu by remember { mutableStateOf(false) }
     val anchor = rememberContextMenuAnchor()
     val scope = rememberCoroutineScope()
+    // Each activity segment's fold by the reader (TurnFold).
+    val segmentFold = remember { TurnFoldState() }
     // Not the reply still being written: its id and text are not final.
     val quotable = thread != null && !streaming && !message.isOptimistic
 
@@ -895,12 +897,24 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                 PersonalRoutineReply(notice, message.plainText, message.createdAt)
             } else if (LocalPersonalChat.current) {
                 PersonalBody(message, groups, answer, streaming)
-            } else groups.forEach { group ->
-                androidx.compose.runtime.key(group.id) {
-                    // A marker, not the row's key: the row keeps its
-                    // identity when a later tool call moves the answer on.
-                    Box(if (group.id == answer) Modifier.answerAnchor(message.id) else Modifier) {
-                        GroupView(message, group, streaming, isLast = group.id == groups.lastOrNull()?.id)
+            } else {
+                // The turn's fold-all button rides on its first segment's header.
+                val segments = groups.filterIsInstance<Group.Activity>().map { g ->
+                    TurnFold.Segment(g.id, g.ps.any { it.state == "approval-requested" })
+                }
+                // ActivitySegment's own default: open while the turn streams.
+                val turnFold = segmentFold.control(segments, defaultOpen = streaming || DevFlags.expandAll)
+                groups.forEach { group ->
+                    androidx.compose.runtime.key(group.id) {
+                        // A marker, not the row's key: the row keeps its
+                        // identity when a later tool call moves the answer on.
+                        Box(if (group.id == answer) Modifier.answerAnchor(message.id) else Modifier) {
+                            GroupView(
+                                message, group, streaming, isLast = group.id == groups.lastOrNull()?.id,
+                                fold = segmentFold,
+                                turnFold = if (group.id == segments.firstOrNull()?.id) turnFold else null,
+                            )
+                        }
                     }
                 }
             }
@@ -1115,7 +1129,14 @@ internal fun personalLiveStep(parts: List<Part>): Part? {
 }
 
 @Composable
-private fun GroupView(message: ChatMessage, group: Group, streaming: Boolean, isLast: Boolean) {
+private fun GroupView(
+    message: ChatMessage,
+    group: Group,
+    streaming: Boolean,
+    isLast: Boolean,
+    fold: TurnFoldState? = null,
+    turnFold: TurnFold.Control? = null,
+) {
     when (group) {
         is Group.Text -> {
             // A personal-agent notice links its run with a mention; the bar
@@ -1142,6 +1163,8 @@ private fun GroupView(message: ChatMessage, group: Group, streaming: Boolean, is
             live = streaming && isLast,
             holdOpen = streaming,
             messageDuration = message.metadata.reasoningDuration,
+            fold = fold?.let { it to group.id },
+            turnFold = turnFold,
         )
         is Group.Widget -> WidgetView(group.p, group.html)
         is Group.Completion -> MarkdownText(group.p.completionResult ?: "", streaming && group.p.state == "input-streaming")

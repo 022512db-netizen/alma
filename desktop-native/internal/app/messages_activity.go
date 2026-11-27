@@ -42,6 +42,7 @@ type msgDerived struct {
 	groups    []msgGroup
 	resources []msgResource
 	workedFor string
+	fold      *turnFold // turnfold.go, made when first asked
 }
 
 // msgSegState is the segment's selection, kept across row recycling as
@@ -1086,8 +1087,12 @@ func (a *App) msgCollapse(c *ui.Context, key string, open bool, body func()) {
 		st.mounted = true
 	}
 	w := ui.Column(c.Key(key)).ClipY()
-	v := w.AnimateWith(msgCollapseKey{}, boolf(open), 240*time.Millisecond, msgCollapseEase)
-	o := w.AnimateWith(msgCollapseFade{}, boolf(open), 180*time.Millisecond, cssEase)
+	hd, od := 240*time.Millisecond, 180*time.Millisecond
+	if a.turnFoldSnaps(c, key) { // turnfold.go: a whole turn at once doesn't ease
+		hd, od = 0, 0
+	}
+	v := w.AnimateWith(msgCollapseKey{}, boolf(open), hd, msgCollapseEase)
+	o := w.AnimateWith(msgCollapseFade{}, boolf(open), od, cssEase)
 	if !open && v <= 0 {
 		st.mounted = false
 	}
