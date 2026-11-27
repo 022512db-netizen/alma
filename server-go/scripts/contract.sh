@@ -324,6 +324,13 @@ case "${CT_G23_BOOT:-}" in
 herdr)
 	mkdir -p "$sandbox/.local/state/herdr-core"
 	;;
+skills)
+	# herdr P1 (TestCtHerdrSkillsBoot): agents' folders for the boot's skill
+	# installs; pi holds the user's own alma-swarm, omp an old managed copy.
+	mkdir -p "$sandbox/.claude" "$sandbox/.agents" "$sandbox/.pi/agent/skills/alma-swarm" "$sandbox/.omp/agent/skills/alma-send-file"
+	printf 'my swarm\n' >"$sandbox/.pi/agent/skills/alma-swarm/SKILL.md"
+	printf 'old\n<!-- alma-managed-skill: Alma keeps this file up to date. Edit a copy under another name to keep your changes. -->\n' >"$sandbox/.omp/agent/skills/alma-send-file/SKILL.md"
+	;;
 resume)
 	mkdir -p "$sandbox/data"
 	[ "$mode" = node ] || g23bpre

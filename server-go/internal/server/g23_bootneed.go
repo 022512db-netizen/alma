@@ -25,6 +25,10 @@ package server
 //     marks the sweep done as Node does when there are none.
 //
 // Done by Go at a lazy boot instead (no wake):
+//   - the alma-send-file and alma-swarm skills (herdr P1): Node's
+//     registerHerdrRoutes installs them into the agents' skills folders at
+//     every boot, herdr or not; Go installs them the same way
+//     (herdr.InstallBootSkills), and a woken Node finds them current.
 //   - the email runners (C3): Node's startRunners is a sync call to Go's
 //     email.Manager; Go makes it itself.
 //   - the computer-use MCP entry in mcp.json (C5): Node writes it before its
@@ -52,6 +56,9 @@ import (
 // bootNeedMore is the rest of lazyBootNeed: C1, C2, C4 and C7.
 func (s *Server) bootNeedMore(ctx context.Context, db *sql.DB, now time.Time) string {
 	if r := herdrBootNeed(s.nodeGetenv); r != "" {
+		return r
+	}
+	if r := s.herdrSkillsNeed(); r != "" {
 		return r
 	}
 	if r := interruptedToolNeed(ctx, db, now); r != "" {
@@ -254,6 +261,7 @@ func (s *Server) lazyBootWork(ctx context.Context, db *sql.DB) {
 		}()
 	}
 	s.registerComputerUse()
+	s.installHerdrSkills()
 	if os.Getenv("ALMA_NODE_GEN_LAZY_IMAGESWEEP") != "1" {
 		go s.legacyImageProbe(ctx, db, legacyImageDelay)
 	}
@@ -436,4 +444,46 @@ func computerUseSame(e *jsonx.Object, command, script string) bool {
 		return false
 	}
 	return computerUseOurs(e, script)
+}
+
+// herdrSkillsKill leaves the boot's skill installs to Node.
+const herdrSkillsKill = "ALMA_NODE_GEN_LAZY_HERDRSKILLS"
+
+// nodeHome is os.homedir() in the Node child: HOME, USERPROFILE on Windows.
+func (s *Server) nodeHome() string {
+	if runtime.GOOS == "windows" {
+		return s.nodeGetenv("USERPROFILE")
+	}
+	return s.nodeGetenv("HOME")
+}
+
+// herdrSkillsNeed: with the kill switch set, a skill file Node's boot would
+// write wakes it at boot.
+func (s *Server) herdrSkillsNeed() string {
+	if os.Getenv(herdrSkillsKill) != "1" {
+		return ""
+	}
+	home := s.nodeHome()
+	if home == "" {
+		return "herdr skills (no HOME)"
+	}
+	if len(herdr.BootSkillsPending(home, s.nodeGetenv)) > 0 {
+		return "herdr skills to install"
+	}
+	return ""
+}
+
+// installHerdrSkills is registerHerdrRoutes' installSendSkill() and
+// installManagedSkill(SWARM_SKILL_NAME, SWARM_SKILL) for a lazy boot.
+func (s *Server) installHerdrSkills() {
+	if os.Getenv(herdrSkillsKill) == "1" {
+		return
+	}
+	home := s.nodeHome()
+	if home == "" {
+		return
+	}
+	for _, f := range herdr.InstallBootSkills(home, s.nodeGetenv) {
+		log.Printf("[GoLazy] herdr skill written: %s", f)
+	}
 }

@@ -331,3 +331,39 @@ func TestLazyOffReason(t *testing.T) {
 		}
 	}
 }
+
+// herdr P1: a lazy boot installs the skills Node's boot would; with the
+// kill switch it leaves them to a woken Node instead.
+func TestHerdrSkillsBoot(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	k := "HOME"
+	if runtime.GOOS == "windows" {
+		k = "USERPROFILE"
+	}
+	s := &Server{nodeEnv: []string{k + "=" + home}}
+	t.Setenv(herdrSkillsKill, "1")
+	if got := s.herdrSkillsNeed(); got != "herdr skills to install" {
+		t.Fatalf("kill switch: %q", got)
+	}
+	s.installHerdrSkills()
+	if _, err := os.Stat(filepath.Join(home, ".claude", "skills")); err == nil {
+		t.Fatal("kill switch: Go wrote the skills")
+	}
+	t.Setenv(herdrSkillsKill, "")
+	if got := s.herdrSkillsNeed(); got != "" {
+		t.Fatalf("no kill switch: %q", got)
+	}
+	s.installHerdrSkills()
+	for _, name := range []string{"alma-send-file", "alma-swarm"} {
+		if _, err := os.Stat(filepath.Join(home, ".claude", "skills", name, "SKILL.md")); err != nil {
+			t.Fatalf("%s not installed: %v", name, err)
+		}
+	}
+	t.Setenv(herdrSkillsKill, "1")
+	if got := s.herdrSkillsNeed(); got != "" {
+		t.Fatalf("kill switch, skills current: %q", got)
+	}
+}
