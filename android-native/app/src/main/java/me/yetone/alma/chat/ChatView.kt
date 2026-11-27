@@ -633,6 +633,7 @@ fun ChatView(
         LocalLightbox provides lightbox,
         LocalAnswerAnchors provides answerAnchors,
         LocalUriHandler provides remember(ws, systemUris) { WorkspaceUriHandler(ws, systemUris) },
+        LocalListScrolling provides { listState.isScrollInProgress },
     ) {
         Box(
             Modifier.fillMaxSize().background(Theme.Personal.page)

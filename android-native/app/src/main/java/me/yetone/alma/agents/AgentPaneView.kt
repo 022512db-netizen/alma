@@ -1159,6 +1159,7 @@ private fun AgentTranscript(
         LocalHerdrCites provides cites,
         LocalHerdrQuote provides onQuote,
         LocalCiteJumper provides jumper,
+        me.yetone.alma.chat.LocalListScrolling provides { list.isScrollInProgress },
     ) {
         LazyColumn(
             state = list,

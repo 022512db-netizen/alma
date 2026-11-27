@@ -1336,13 +1336,28 @@ private fun DeleteMessageConfirm(message: ChatMessage, thread: ThreadModel?, isP
  * A long press anywhere on the row (`.contextMenu`). It does not take taps
  * from the buttons inside; once it fires, the rest of the touch is swallowed
  * so the button under the finger does not also act.
+ *
+ * It waits as long as iOS's context menu (the system's 400ms caught a finger
+ * that rested a moment before a scroll), and a touch that lands while the
+ * list is still moving only stops it, as on iOS (Discord: sukkk).
  */
-internal fun Modifier.longPressMenu(onLongPress: () -> Unit): Modifier = pointerInput(Unit) {
+internal fun Modifier.longPressMenu(onLongPress: () -> Unit): Modifier = composed {
+    val scrolling = rememberUpdatedState(LocalListScrolling.current)
+    pointerInput(Unit) { longPressGesture({ scrolling.value() }, onLongPress) }
+}
+
+/** Whether the list a row sits in is scrolling (a fling a touch may stop). */
+internal val LocalListScrolling = androidx.compose.runtime.staticCompositionLocalOf<() -> Boolean> { { false } }
+
+internal const val LONG_PRESS_MENU_MS = 550L
+
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.longPressGesture(scrolling: () -> Boolean, onLongPress: () -> Unit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
+        if (scrolling()) return@awaitEachGesture
         val slop = viewConfiguration.touchSlop
         var ended = false
-        withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+        withTimeoutOrNull(maxOf(viewConfiguration.longPressTimeoutMillis, LONG_PRESS_MENU_MS)) {
             while (true) {
                 val ev = awaitPointerEvent()
                 val c = ev.changes.firstOrNull { it.id == down.id }
