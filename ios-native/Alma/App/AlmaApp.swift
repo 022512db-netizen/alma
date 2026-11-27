@@ -16,6 +16,11 @@ struct AlmaApp: App {
         if ProcessInfo.processInfo.environment.keys.contains(where: { $0.hasPrefix("ALMA_DEV_SCREEN") }) {
             UserDefaults.standard.removeObject(forKey: "screen.keysShown")
         }
+        // A saved theme to start from (AppearanceUITests), as written by
+        // the picker: not the launch-argument domain, which would pin it.
+        if let saved = ProcessInfo.processInfo.environment["ALMA_DEV_APPEARANCE"] {
+            UserDefaults.standard.set(saved, forKey: "appearance")
+        }
         #endif
         let model = AppModel()
         _app = State(initialValue: model)
@@ -33,9 +38,11 @@ struct AlmaApp: App {
         WindowGroup {
             RootView()
                 .environment(app)
-                .preferredColorScheme(Appearance.scheme(appearance))
+                // The window's override is the one place light/dark is
+                // decided (see Appearance); set as the window first holds
+                // the root, so a saved Light or Dark is there from frame one.
+                .background(WindowAppearanceAnchor())
                 .onAppear {
-                    Appearance.apply(appearance)
                     #if DEBUG
                     // Pair a simulator run without the confirm alert: ALMA_DEV_PAIR=<alma://connect link>.
                     if let raw = ProcessInfo.processInfo.environment["ALMA_DEV_PAIR"], let link = PairingLink.parse(raw) { try? app.pair(with: link) }
@@ -80,39 +87,60 @@ struct AlmaApp: App {
     }
 }
 
-/// The theme setting lives in UserDefaults; `preferredColorScheme` on the
-/// root only reaches the root's own presentation, so a sheet that is open
-/// while the reader flips the switch (Settings itself, most of the time)
-/// would stay in the old scheme. Overriding the window's style reaches
-/// every presentation at once, including sheets opened later and the
-/// keyboard.
+/// The theme setting lives in UserDefaults ("system", "light", "dark"), and
+/// one thing carries it: each window's `overrideUserInterfaceStyle`. Every
+/// presentation in the window (the open Settings sheet, sheets opened
+/// later, menus, the keyboard) inherits it, and `.unspecified` hands the
+/// choice back to the OS, so System follows Control Center live.
+///
+/// Never `.preferredColorScheme(Appearance-derived value)` on top of this
+/// (X: hiQianFan, postmortem 354): on a sheet SwiftUI writes the scheme
+/// into the presentation controller's `overrideTraitCollection` and leaves
+/// it there when the value turns nil, so with the Settings sheet open, System stayed on whichever of
+/// Light/Dark was picked before, and the sheet and the window behind it
+/// could disagree. Fixed `.preferredColorScheme(.dark)` on a cover is fine:
+/// it never goes back to nil.
 enum Appearance {
-    static func scheme(_ raw: String) -> ColorScheme? {
-        switch raw {
-        case "light": .light
-        case "dark": .dark
-        default: nil
-        }
-    }
+    static let key = "appearance"
 
-    @MainActor static func apply(_ raw: String) {
-        let style: UIUserInterfaceStyle = switch raw {
+    static func style(_ raw: String?) -> UIUserInterfaceStyle {
+        switch raw {
         case "light": .light
         case "dark": .dark
         default: .unspecified
         }
+    }
+
+    static var saved: UIUserInterfaceStyle { style(UserDefaults.standard.string(forKey: key)) }
+
+    @MainActor static func apply(_ raw: String) {
+        let style = style(raw)
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
-            for window in scene.windows {
-                if window.overrideUserInterfaceStyle != style { window.overrideUserInterfaceStyle = style }
-                // A presented sheet carries its own override (SwiftUI pins
-                // the scheme it was presented under), so the window's
-                // change alone would leave it in the old scheme.
-                var vc = window.rootViewController
-                while let v = vc {
-                    if v.overrideUserInterfaceStyle != style { v.overrideUserInterfaceStyle = style }
-                    vc = v.presentedViewController
-                }
+            for window in scene.windows where window.overrideUserInterfaceStyle != style {
+                window.overrideUserInterfaceStyle = style
             }
         }
     }
+}
+
+/// Puts the saved theme on the window the app's root joins, before that
+/// window is first drawn (each iPad scene has its own).
+struct WindowAppearanceAnchor: UIViewRepresentable {
+    final class Anchor: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard let window else { return }
+            let style = Appearance.saved
+            if window.overrideUserInterfaceStyle != style { window.overrideUserInterfaceStyle = style }
+        }
+    }
+
+    func makeUIView(context: Context) -> Anchor {
+        let v = Anchor()
+        v.isUserInteractionEnabled = false
+        v.isAccessibilityElement = false
+        return v
+    }
+
+    func updateUIView(_ view: Anchor, context: Context) {}
 }

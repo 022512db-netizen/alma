@@ -247,9 +247,8 @@ struct SettingsView: View {
             await app.refreshNotificationStatus()
             await update
         }
-        // The sheet is its own presentation: it has to state the scheme
-        // itself to follow the switch it hosts.
-        .preferredColorScheme(Appearance.scheme(appearance))
+        // No `.preferredColorScheme` here: the window's override (Appearance)
+        // already reaches this sheet, and a nil one would leave it pinned.
     }
 }
 
