@@ -1,12 +1,12 @@
 ---
-description: Alma is a local-first, memory-first AI agent app for every major model, and the GUI client for herdr on macOS, Windows, Linux and iPhone.
+description: Alma is a local-first, memory-first AI agent app for every major model, and the GUI client for herdr on macOS, Windows, Linux, iPhone and Android.
 ---
 
 # Introduction
 
 Alma is a Local-First, Memory-First AI Agent app — zero barrier to entry, putting Agent capability in everyone's hands.
 
-It is also the GUI client for [herdr](https://herdr.dev): every Claude Code, Codex and pi agent running in herdr shows up as a clean chat you can answer from your desk or your iPhone. See [herdr GUI client](/features/herdr).
+It is also the GUI client for [herdr](https://herdr.dev): every Claude Code, Codex and pi agent running in herdr shows up as a clean chat you can answer from your desk or your phone. See [herdr GUI client](/features/herdr).
 
 ## Why Alma?
 

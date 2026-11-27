@@ -1,5 +1,5 @@
 ---
-description: Download and install Alma on macOS (Apple Silicon and Intel), Windows and Linux, plus the iPhone beta through TestFlight.
+description: Download and install Alma on macOS (Apple Silicon and Intel), Windows and Linux, plus the iPhone beta through TestFlight and the Android app.
 ---
 
 # Installation
@@ -62,6 +62,14 @@ Download the package for your distribution from the [Download page](/#download):
 3. Scan it with the iPhone app
 
 Once paired, the phone has your chats and your [herdr agents](/features/herdr), end-to-end encrypted.
+
+### Android
+
+Download the APK from the [download page](https://alma.now/#download), open it, and pair it the same way. See [iPhone and Android](/guide/mobile) for details.
+
+### Linux server (no desktop)
+
+To run Alma on a server and use it from your phone or a browser, see [Alma Server](/guide/server).
 
 ## Verify Installation
 

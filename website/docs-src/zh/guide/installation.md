@@ -1,5 +1,5 @@
 ---
-description: 在 macOS（Apple Silicon 与 Intel）、Windows 和 Linux 上下载安装 Alma，以及通过 TestFlight 安装 iPhone 公测版。
+description: 在 macOS（Apple Silicon 与 Intel）、Windows 和 Linux 上下载安装 Alma，以及通过 TestFlight 安装 iPhone 公测版和 Android 版。
 ---
 
 # 安装
@@ -32,6 +32,14 @@ description: 在 macOS（Apple Silicon 与 Intel）、Windows 和 Linux 上下�
 3. 用 iPhone 版扫描它
 
 配对后，手机上就有你的对话和 [herdr Agent](/zh/features/herdr)，端到端加密。
+
+### Android
+
+在[下载页](https://alma.now/zh/#download)下载 APK 并安装，用同样的方式配对。详见 [iPhone 和 Android](/zh/guide/mobile)。
+
+### Linux 服务器（无桌面）
+
+想在服务器上运行 Alma，再用手机或浏览器访问，请看 [Alma Server](/zh/guide/server)。
 
 ## 首次启动
 

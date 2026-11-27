@@ -154,6 +154,13 @@ export default defineConfig({
                 { text: 'Managing Threads', link: '/guide/threads' },
                 { text: 'Keyboard Shortcuts', link: '/guide/shortcuts' },
               ]
+            },
+            {
+              text: 'Anywhere',
+              items: [
+                { text: 'iPhone and Android', link: '/guide/mobile' },
+                { text: 'Alma Server', link: '/guide/server' },
+              ]
             }
           ],
           '/features/': [
@@ -175,6 +182,7 @@ export default defineConfig({
                 { text: 'Prompts', link: '/features/prompts' },
                 { text: 'Prompt Apps', link: '/features/prompt-apps' },
                 { text: 'Skills', link: '/features/skills' },
+                { text: 'Scheduled Tasks', link: '/features/scheduled-tasks' },
                 { text: 'Team', link: '/features/team' },
                 { text: 'Extended Thinking', link: '/features/reasoning' },
                 { text: 'Chrome Browser Relay', link: '/features/chrome-relay' },
@@ -202,11 +210,20 @@ export default defineConfig({
               items: [
                 { text: 'Overview', link: '/settings/' },
                 { text: 'General', link: '/settings/general' },
+                { text: 'Providers', link: '/settings/providers' },
                 { text: 'Chat', link: '/settings/chat' },
+                { text: 'Prompts', link: '/settings/prompts' },
                 { text: 'Memory', link: '/settings/memory' },
-                { text: 'Themes', link: '/settings/themes' },
+                { text: 'MCP Servers', link: '/settings/mcp' },
+                { text: 'Skills', link: '/settings/skills' },
+                { text: 'Workspace', link: '/settings/workspace' },
+                { text: 'Speech', link: '/settings/whisper' },
+                { text: 'Web Search', link: '/settings/websearch' },
+                { text: 'User Interface', link: '/settings/ui' },
+                { text: 'Color Scheme', link: '/settings/themes' },
                 { text: 'Network', link: '/settings/network' },
-                { text: 'Advanced', link: '/settings/advanced' },
+                { text: 'Keybindings', link: '/settings/keybindings' },
+                { text: 'About', link: '/settings/about' },
               ]
             }
           ],
@@ -266,6 +283,13 @@ export default defineConfig({
                 { text: '管理对话', link: '/zh/guide/threads' },
                 { text: '快捷键', link: '/zh/guide/shortcuts' },
               ]
+            },
+            {
+              text: '随处使用',
+              items: [
+                { text: 'iPhone 和 Android', link: '/zh/guide/mobile' },
+                { text: 'Alma Server', link: '/zh/guide/server' },
+              ]
             }
           ],
           '/zh/features/': [
@@ -287,6 +311,7 @@ export default defineConfig({
                 { text: 'Prompts', link: '/zh/features/prompts' },
                 { text: 'Prompt Apps', link: '/zh/features/prompt-apps' },
                 { text: 'Skills', link: '/zh/features/skills' },
+                { text: '定时任务', link: '/zh/features/scheduled-tasks' },
                 { text: '团队', link: '/zh/features/team' },
                 { text: '深度思考', link: '/zh/features/reasoning' },
                 { text: 'Chrome 浏览器中继', link: '/zh/features/chrome-relay' },
@@ -314,11 +339,20 @@ export default defineConfig({
               items: [
                 { text: '概览', link: '/zh/settings/' },
                 { text: '通用', link: '/zh/settings/general' },
+                { text: '提供商', link: '/zh/settings/providers' },
                 { text: '聊天', link: '/zh/settings/chat' },
+                { text: '快捷提示', link: '/zh/settings/prompts' },
                 { text: '记忆', link: '/zh/settings/memory' },
-                { text: '主题', link: '/zh/settings/themes' },
+                { text: 'MCP 服务器', link: '/zh/settings/mcp' },
+                { text: '技能', link: '/zh/settings/skills' },
+                { text: '工作区', link: '/zh/settings/workspace' },
+                { text: '语音', link: '/zh/settings/whisper' },
+                { text: '网络搜索', link: '/zh/settings/websearch' },
+                { text: '用户界面', link: '/zh/settings/ui' },
+                { text: '配色方案', link: '/zh/settings/themes' },
                 { text: '网络', link: '/zh/settings/network' },
-                { text: '高级', link: '/zh/settings/advanced' },
+                { text: '快捷键', link: '/zh/settings/keybindings' },
+                { text: '关于', link: '/zh/settings/about' },
               ]
             }
           ],

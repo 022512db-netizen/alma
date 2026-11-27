@@ -9,23 +9,36 @@ Alma offers extensive customization through its settings panel.
 
 ## Settings Categories
 
-| Category | Description |
-|----------|-------------|
-| [General](/settings/general) | Tool Model, language, startup, window behavior |
-| [Providers](/settings/providers) | AI provider configurations and API keys |
-| [Chat](/settings/chat) | Response parameters, streaming, tools, sound effects |
-| [Prompts](/settings/prompts) | System prompts for conversations |
-| [Memory](/settings/memory) | Memory system and retrieval settings |
-| [MCP](/settings/mcp) | Model Context Protocol servers |
-| [Skills](/settings/skills) | Skills configuration |
-| [Workspace](/settings/workspace) | Workspace management |
-| [Whisper](/settings/whisper) | Speech-to-text settings |
-| [Web Search](/settings/websearch) | Search engine configuration |
-| [UI](/settings/ui) | Appearance, fonts, layout, editor settings |
-| [Themes](/settings/themes) | Color themes (dark/light mode) |
-| [Network](/settings/network) | Proxy and connection settings |
+| Category | What's there |
+|----------|--------------|
+| [General](/settings/general) | Tool model, language, startup and window behavior |
+| [Providers](/settings/providers) | AI providers, API keys and subscription sign-ins (Codex, Cursor) |
+| Agents | The specialist crew subagents can hand work to, and their models |
+| Channels | Chat with Alma from Telegram, Discord, Feishu/Lark, WeChat or email |
+| Git | Commit-message model and language |
+| [Chat](/settings/chat) | Response parameters, tools, sound effects |
+| Image Generation | The model used to make and edit images |
+| [Prompts](/settings/prompts) | Quick prompts |
+| [Memory](/settings/memory) | Memory and retrieval |
+| [MCP Servers](/settings/mcp) | Model Context Protocol servers |
+| [Skills](/settings/skills) | Installed skills |
+| Plugins | Installed plugins and the plugin marketplace |
+| Hooks | Shell commands that run at agent lifecycle events |
+| [Scheduled Tasks](/features/scheduled-tasks) | Recurring and one-off tasks, run history |
+| [Speech](/settings/whisper) | Speech-to-text and read-aloud voices |
+| [Web Search](/settings/websearch) | Search engine |
+| Chrome Relay | [Let the agent use your own Chrome](/features/chrome-relay) |
+| [Remote Access](/guide/mobile) | Pair your iPhone or Android phone |
+| Team | [Shared agents and threads](/features/team) |
+| [User Interface](/settings/ui) | Appearance, fonts, layout |
+| [Color Scheme](/settings/themes) | Themes, dark and light mode |
+| [Network](/settings/network) | Proxy and connection |
 | [Keybindings](/settings/keybindings) | Keyboard shortcuts |
-| [About](/settings/about) | Version info and updates |
+| Secrets | Encrypted tokens the agent uses as environment variables, never shown back |
+| Data | Storage location, backups, export and import |
+| Permissions | System permissions Alma has on this computer |
+| Usage | Token use and cost per model |
+| [About](/settings/about) | Version and updates |
 
 ## Quick Settings
 
@@ -43,28 +56,9 @@ Settings are stored locally in:
 - Windows: `%APPDATA%/alma/`
 - Linux: `~/.config/alma/`
 
-## Resetting Settings
+## Backup, Export and Import
 
-To reset to defaults:
-1. Open Settings
-2. Click **Reset Settings** in the sidebar
-3. Confirm the reset
-
-::: warning
-This resets all settings but preserves your data (threads, providers, memories).
-:::
-
-## Import/Export Settings
-
-You can export your settings to a JSON file for backup or sharing:
-1. Open Settings
-2. Click **Export Settings** in the sidebar
-3. Save the JSON file
-
-To import settings:
-1. Open Settings
-2. Click **Import Settings** in the sidebar
-3. Select a previously exported JSON file
+**Settings › Data** chooses where Alma keeps its data, turns on automatic backups, and exports or imports settings, providers, chat history, prompt apps, projects, MCP servers, themes and memories. You pick which of these go into the export file.
 
 ## Keyboard Shortcuts
 

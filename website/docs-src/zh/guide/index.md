@@ -1,12 +1,12 @@
 ---
-description: Alma 是 Local First、Memory First 的 AI Agent 应用，支持所有主流模型，也是 macOS、Windows、Linux 和 iPhone 上的 herdr 图形客户端。
+description: Alma 是 Local First、Memory First 的 AI Agent 应用，支持所有主流模型，也是 macOS、Windows、Linux、iPhone 和 Android 上的 herdr 图形客户端。
 ---
 
 # 简介
 
 Alma 是一个 Local First 跟 Memory First 的 AI Agent 应用，没有任何使用门槛，把 Agent 的能力交给每一个人。
 
-它也是 [herdr](https://herdr.dev) 的图形客户端：herdr 里运行的每个 Claude Code、Codex 和 pi Agent 都显示为干净的对话，在电脑或 iPhone 上都能直接回复。详见 [herdr 图形客户端](/zh/features/herdr)。
+它也是 [herdr](https://herdr.dev) 的图形客户端：herdr 里运行的每个 Claude Code、Codex 和 pi Agent 都显示为干净的对话，在电脑或手机上都能直接回复。详见 [herdr 图形客户端](/zh/features/herdr)。
 
 ## 什么是 Alma？
 
