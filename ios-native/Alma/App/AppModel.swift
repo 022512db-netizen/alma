@@ -537,7 +537,26 @@ final class AppModel {
     private func applyDesktopUpdate(_ u: DesktopUpdate) {
         desktopUpdate = u
         if let r = desktopRestarting, r.isOver(u) { desktopRestarting = nil }
-        if u.downloading { followDesktopDownload() }
+        if u.downloading || u.checking { followDesktopDownload() }
+    }
+
+    /// Has the computer look for an update now. A download it starts is
+    /// followed like one asked for; the message to show when the check
+    /// failed, nil otherwise.
+    func checkDesktopUpdate() async -> String? {
+        guard let api, var u = desktopUpdate, u.canCheck, !u.checking else { return nil }
+        u.status = "checking"
+        desktopUpdate = u
+        let failed: String?
+        do {
+            let r = try await api.checkDesktopUpdate()
+            failed = r.status == "error" ? (r.message ?? String(localized: "Couldn't check for updates.")) : nil
+        } catch {
+            failed = error.localizedDescription
+        }
+        guard self.api === api else { return nil }
+        await refreshDesktopUpdate()
+        return failed
     }
 
     /// Starts the computer's download and follows it to the end.
@@ -560,7 +579,7 @@ final class AppModel {
                 try? await Task.sleep(for: .seconds(1.5))
                 guard let self, !Task.isCancelled, let api = self.api else { return }
                 if let u = try? await api.desktopUpdate(), self.api === api, !Task.isCancelled { self.applyDesktopUpdate(u) }
-                if self.desktopUpdate?.downloading != true { break }
+                if self.desktopUpdate?.downloading != true, self.desktopUpdate?.checking != true { break }
             }
             self?.desktopUpdatePoll = nil
         }

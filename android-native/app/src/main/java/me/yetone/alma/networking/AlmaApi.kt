@@ -53,10 +53,20 @@ data class DesktopUpdate(
     /** The version found or downloaded. */
     val version: String?,
     val percent: Double?,
+    /**
+     * The computer's updater can look for and fetch updates (the desktop
+     * app's, a standalone alma-server's). A server without one (an older one,
+     * or one not started by its package's launcher) leaves it out.
+     */
+    val supported: Boolean = false,
 ) {
     val ready get() = status == "update-downloaded"
     val available get() = status == "update-available"
     val downloading get() = status == "downloading"
+    val checking get() = status == "checking"
+    val upToDate get() = status == "update-not-available"
+    /** Check for Updates goes in the row: nothing found or under way yet. */
+    val canCheck get() = supported && !ready && !available && !downloading
     /** Worth a dot on the Settings button. */
     val needsAttention get() = ready || available
 
@@ -68,6 +78,7 @@ data class DesktopUpdate(
                 status = s?.get("status")?.string ?: "idle",
                 version = s?.get("version")?.string,
                 percent = s?.get("percent")?.double,
+                supported = json?.get("autoUpdateSupported")?.bool == true,
             )
         }
     }
@@ -111,6 +122,16 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
 
     /** The computer's own Alma update: what it runs, and what its updater has. */
     suspend fun desktopUpdate(): DesktopUpdate = DesktopUpdate.from(check(backend.get("/api/update/status")).json)
+
+    /**
+     * Has the computer's updater look for a new version now: update-available
+     * (its download may start on its own), update-not-available,
+     * update-downloaded, or error with why.
+     */
+    suspend fun checkDesktopUpdate(): Pair<String, String?> {
+        val json = check(backend.post("/api/update/check", JsonValue.Obj(emptyMap()))).json
+        return (json?.get("status")?.string ?: "error") to json?.get("message")?.string
+    }
 
     /** Starts the computer's download; answers when it is done, so callers fire it and follow the status. */
     suspend fun downloadDesktopUpdate() { check(backend.post("/api/update/download", JsonValue.Obj(emptyMap()))) }

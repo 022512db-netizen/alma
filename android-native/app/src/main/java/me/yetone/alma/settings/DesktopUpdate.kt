@@ -42,6 +42,7 @@ fun DesktopUpdateRows(app: AppModel) {
     val u = app.desktopUpdate ?: return
     var confirming by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
+    var checkError by remember { mutableStateOf<String?>(null) }
     u.current?.let { current ->
         IosRow {
             T("Alma on the Computer", IosFont.body, Theme.Text.primary, maxLines = 1)
@@ -77,6 +78,20 @@ fun DesktopUpdateRows(app: AppModel) {
                 }
             }
         }
+        u.canCheck -> IosRow(onClick = if (u.checking) null else ({ Haptics.selection(); app.scope.launch { checkError = app.checkDesktopUpdate() } })) {
+            T("Check for Updates", IosFont.body, if (u.checking) Sys.tertiaryLabel else Theme.accent, maxLines = 1)
+            Spacer(Modifier.width(16.dp).weight(1f))
+            if (u.checking) Spinner(SpinnerSize.small)
+            else if (u.upToDate) T("Up to Date", IosFont.body, Sys.secondaryLabel, maxLines = 1)
+        }
+    }
+    checkError?.let { m ->
+        IosAlert(
+            title = "Couldn't Check for Updates",
+            message = m,
+            buttons = listOf(AlertButton("OK", AlertButton.Role.Cancel)),
+            onDismiss = { checkError = null },
+        )
     }
     if (confirming) {
         DesktopRestartConfirmation(app, u.version, onAsking = { asking = it }, onDismiss = { confirming = false })

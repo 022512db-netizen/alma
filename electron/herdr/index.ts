@@ -1814,6 +1814,12 @@ export function herdrAvailable(): boolean {
     return !!service.setup?.binary() && !service.setup.state().error;
 }
 
+/** herdr agents at work on this machine (the self-updater's restart waits for them). */
+export function herdrWorkingAgents(): number {
+    const panes = (service?.hub.currentSnapshot() as { panes?: { agent_status?: string | null }[] } | null)?.panes;
+    return Array.isArray(panes) ? panes.filter(p => p?.agent_status === 'working').length : 0;
+}
+
 /**
  * Why a herdr chat is not followed for the conversation that handed it over,
  * or null when it is. A command run without ALMA_THREAD_ID (an ACP agent's,

@@ -20,6 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HELP_TEXT, parseArgs, runPair, runStatus, runUnpair, type CliOptions } from './cli';
 import { hardExit } from './hard-exit';
+import { RELAUNCH_EXIT_CODE, setRelaunchHandler } from './self-update';
 
 // Mark as headless BEFORE any other imports
 process.env.ALMA_HEADLESS = '1';
@@ -108,10 +109,12 @@ async function serve(options: CliOptions) {
     }
 
     let shuttingDown = false;
-    const shutdown = async () => {
+    // code: RELAUNCH_EXIT_CODE when the self-updater restarts into a new
+    // version (the package's launcher starts it on that code).
+    const shutdown = async (code = 0) => {
         if (shuttingDown) return;
         shuttingDown = true;
-        console.log('\n[alma-server] Shutting down...');
+        console.log(code === RELAUNCH_EXIT_CODE ? '\n[alma-server] Restarting into the new version...' : '\n[alma-server] Shutting down...');
         // Both run side by side: the app kills this process 5 s after asking.
         // The Computer Use helper outlives a plain exit; left running, macOS
         // charges its Screen Recording to this Alma once it is gone (after an
@@ -134,10 +137,11 @@ async function serve(options: CliOptions) {
             }
         })();
         await Promise.all([computerUse, chatBots]);
-        hardExit(0);
+        hardExit(code);
     };
-    process.on('SIGINT', shutdown);
-    process.on('SIGTERM', shutdown);
+    process.on('SIGINT', () => void shutdown());
+    process.on('SIGTERM', () => void shutdown());
+    setRelaunchHandler(() => void shutdown(RELAUNCH_EXIT_CODE));
 }
 
 /** Terminal chat: the bundled TUI, attached to the running server. */

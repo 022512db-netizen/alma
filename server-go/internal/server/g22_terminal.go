@@ -269,6 +269,10 @@ func (s *Server) nodeProcessEnv() (*orderedEnv, bool) {
 	for _, k := range nodeDeletedEnv {
 		e.del(k)
 	}
+	// The package launcher's wiring, which headless/self-update.ts reads and
+	// deletes when server-entry.ts loads it.
+	e.del("ALMA_SERVER_VERSIONS")
+	e.del("ALMA_SERVER_HOME")
 	if runtime.GOOS == "darwin" && e.get("__CF_USER_TEXT_ENCODING") == "" {
 		v, ok := cfUserTextEncoding()
 		if !ok {

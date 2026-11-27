@@ -14,6 +14,10 @@ struct DesktopUpdate: Sendable, Equatable {
     /// The version found or downloaded.
     var version: String?
     var percent: Double?
+    /// The computer's updater can look for and fetch updates (the desktop
+    /// app's, a standalone alma-server's). A server without one (an older
+    /// one, or one not started by its package's launcher) leaves it out.
+    var supported: Bool
 
     init(_ json: JSONValue?) {
         current = json?["version"]?.string
@@ -21,11 +25,16 @@ struct DesktopUpdate: Sendable, Equatable {
         status = s?["status"]?.string ?? "idle"
         version = s?["version"]?.string
         percent = s?["percent"]?.double
+        supported = json?["autoUpdateSupported"]?.bool == true
     }
 
     var ready: Bool { status == "update-downloaded" }
     var available: Bool { status == "update-available" }
     var downloading: Bool { status == "downloading" }
+    var checking: Bool { status == "checking" }
+    var upToDate: Bool { status == "update-not-available" }
+    /// Check for Updates goes in the row: nothing found or under way yet.
+    var canCheck: Bool { supported && !ready && !available && !downloading }
     /// Worth a dot on the Settings button.
     var needsAttention: Bool { ready || available }
 }
@@ -47,6 +56,7 @@ struct DesktopUpdateRows: View {
     @State private var confirming = false
     @State private var asking = false
     @State private var result: AppModel.DesktopInstall?
+    @State private var checkError: String?
 
     var body: some View {
         if let u = app.desktopUpdate {
@@ -101,6 +111,27 @@ struct DesktopUpdateRows: View {
                         if let p = u.percent { Text(verbatim: "\(Int(p))%").foregroundStyle(.secondary).monospacedDigit() }
                     }
                     ProgressView(value: min(max((u.percent ?? 0) / 100, 0), 1))
+                }
+            } else if u.canCheck {
+                Button {
+                    Haptics.selection()
+                    Task { checkError = await app.checkDesktopUpdate() }
+                } label: {
+                    HStack {
+                        Text("Check for Updates")
+                        Spacer()
+                        if u.checking {
+                            ProgressView().controlSize(.small)
+                        } else if u.upToDate {
+                            Text("Up to Date").foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .disabled(u.checking)
+                .alert("Couldn't Check for Updates", isPresented: Binding(get: { checkError != nil }, set: { if !$0 { checkError = nil } })) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(checkError ?? "")
                 }
             }
         }

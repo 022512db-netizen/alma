@@ -7,7 +7,7 @@
  * (bun, uv, rtk, lark-cli, skills, `alma` CLI) and the web UI.
  *
  *   alma-server-<version>-linux-<arch>/
- *     bin/alma-server      launcher (symlink it into PATH)
+ *     bin/alma-server      launcher (symlink it into PATH; electron/headless/alma-server-launcher.sh)
  *     go/alma-server       the Go server, in front of Node (server-go)
  *     runtime/node         Node.js
  *     lib/                 server.mjs, tui.mjs, *.worker.js, node_modules/
@@ -191,23 +191,14 @@ execFileSync('go', ['build', '-trimpath', '-ldflags=-s -w', '-o', goServer, './c
     stdio: 'inherit',
 });
 
-// Launcher: resolves symlinks so `ln -s …/bin/alma-server /usr/local/bin/` works.
-// The Go server starts first; ALMA_GO_SERVER=0 starts Node alone.
+// Launcher: resolves symlinks so `ln -s …/bin/alma-server /usr/local/bin/` works,
+// runs the newest copy (this one, or one the self-updater downloaded) and
+// starts it again after an update. The Go server starts first;
+// ALMA_GO_SERVER=0 starts Node alone.
 const launcher = path.join(stage, 'bin', 'alma-server');
 fs.mkdirSync(path.dirname(launcher), { recursive: true });
-fs.writeFileSync(
-    launcher,
-    `#!/bin/sh
-set -e
-self=$(readlink -f "$0")
-root=$(dirname "$(dirname "$self")")
-if [ -x "$root/go/alma-server" ] && [ "\${ALMA_GO_SERVER:-}" != 0 ]; then
-    ALMA_NODE_BIN="$root/runtime/node" ALMA_NODE_SERVER="$root/lib/server.mjs" exec "$root/go/alma-server" "$@"
-fi
-exec "$root/runtime/node" "$root/lib/server.mjs" "$@"
-`,
-    { mode: 0o755 }
-);
+fs.copyFileSync(path.join(root, 'electron/headless/alma-server-launcher.sh'), launcher);
+fs.chmodSync(launcher, 0o755);
 
 copy(path.join(root, 'electron/headless/README.server.md'), path.join(stage, 'README.md'));
 fs.writeFileSync(path.join(stage, 'VERSION'), `${version}\n`);

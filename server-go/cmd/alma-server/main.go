@@ -217,6 +217,10 @@ func main() {
 	// starts (terminals, CLIs) inherits them.
 	os.Unsetenv("ALMA_SAFE_STORAGE_KEY")
 	os.Unsetenv("ALMA_SAFE_STORAGE_ELECTRON_KEY")
+	// The package launcher's wiring for the self-updater
+	// (electron/headless/self-update.ts) is Node's too.
+	os.Unsetenv("ALMA_SERVER_VERSIONS")
+	os.Unsetenv("ALMA_SERVER_HOME")
 	dataDir := store.DataDir()
 	if o.dataDir != "" {
 		abs, err := filepath.Abs(o.dataDir)
@@ -263,8 +267,9 @@ func main() {
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- hs.Serve(l) }()
 	runDone := make(chan struct{})
+	var runErr error
 	go func() {
-		_ = srv.Run(ctx)
+		runErr = srv.Run(ctx)
 		close(runDone)
 	}()
 
@@ -272,6 +277,11 @@ func main() {
 	case <-ctx.Done():
 	case err := <-serveErr:
 		log.Printf("[alma-server] serve: %v", err)
+		stop()
+	case <-runDone:
+		// Node exited to be started again from the newest version (the
+		// self-updater put one in place): the package's launcher does that
+		// on RelaunchExitCode.
 		stop()
 	}
 	log.Printf("[alma-server] Shutting down...")
@@ -285,4 +295,7 @@ func main() {
 	}
 	cancel()
 	<-runDone
+	if errors.Is(runErr, nodechild.ErrRelaunch) {
+		os.Exit(nodechild.RelaunchExitCode)
+	}
 }

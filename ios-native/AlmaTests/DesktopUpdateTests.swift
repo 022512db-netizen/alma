@@ -12,6 +12,8 @@ final class DesktopUpdateTests: XCTestCase {
         private let lock = NSLock()
         private var _status: JSONValue
         private var _install: JSONValue = .object(["status": "installing"])
+        private var _check: JSONValue = .object(["status": "update-not-available"])
+        private var _afterCheck: JSONValue?
         private var _requests: [String] = []
         var status: JSONValue {
             get { lock.withLock { _status } }
@@ -21,6 +23,15 @@ final class DesktopUpdateTests: XCTestCase {
             get { lock.withLock { _install } }
             set { lock.withLock { _install = newValue } }
         }
+        var check: JSONValue {
+            get { lock.withLock { _check } }
+            set { lock.withLock { _check = newValue } }
+        }
+        /// The status once a check has run.
+        var afterCheck: JSONValue? {
+            get { lock.withLock { _afterCheck } }
+            set { lock.withLock { _afterCheck = newValue } }
+        }
         var requests: [String] { lock.withLock { _requests } }
         init(_ status: JSONValue) { _status = status }
         var displayName: String { "fake" }
@@ -28,7 +39,13 @@ final class DesktopUpdateTests: XCTestCase {
         func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
             let out: JSONValue = lock.withLock {
                 _requests.append("\(method) \(path)")
-                return path == "/api/update/install" ? _install : _status
+                switch path {
+                case "/api/update/install": return _install
+                case "/api/update/check":
+                    if let a = _afterCheck { _status = a }
+                    return _check
+                default: return _status
+                }
             }
             return HTTPResponse(status: 200, headers: [:], body: out.encoded())
         }
@@ -144,5 +161,64 @@ final class DesktopUpdateTests: XCTestCase {
         let r = await app.installDesktopUpdate()
         XCTAssertEqual(r, .askedOnComputer)
         XCTAssertNil(app.desktopRestarting)
+    }
+    // A standalone alma-server's updater (headless/self-update.ts) answers
+    // the same shape; Check for Updates shows wherever the computer says it
+    // has an updater, and never for one that hasn't (an older server, the
+    // Go server's idle answer).
+    func testCheckForUpdatesShowsOnlyWithAnUpdater() {
+        XCTAssertTrue(DesktopUpdate(info("idle", version: nil)).canCheck)
+        XCTAssertTrue(DesktopUpdate(info("update-not-available", version: nil)).canCheck)
+        XCTAssertTrue(DesktopUpdate(info("error", version: nil)).canCheck)
+        XCTAssertFalse(DesktopUpdate(info("update-available")).canCheck)
+        XCTAssertFalse(DesktopUpdate(info("downloading")).canCheck)
+        XCTAssertFalse(DesktopUpdate(info("update-downloaded")).canCheck)
+        // The server's old answer without an updater: a flat status, nothing supported.
+        let old = DesktopUpdate(.object(["name": "Alma", "version": "0.4.1", "platform": "linux", "status": "idle", "autoDownload": false]))
+        XCTAssertFalse(old.supported)
+        XCTAssertFalse(old.canCheck)
+        let unsupported = DesktopUpdate(.object(["version": "0.4.1", "autoUpdateSupported": false, "autoUpdateStatus": .object(["status": "unsupported"])]))
+        XCTAssertFalse(unsupported.canCheck)
+        XCTAssertTrue(DesktopUpdate(info("update-not-available", version: nil)).upToDate)
+        XCTAssertTrue(DesktopUpdate(info("checking", version: nil)).checking)
+    }
+
+    func testCheckingFindsAnUpdateAndFollowsItsDownload() async {
+        let backend = FakeBackend(info("update-not-available", version: nil))
+        backend.check = .object(["status": "update-available", "version": "0.4.2"])
+        backend.afterCheck = .object(["version": "0.4.1", "autoUpdateSupported": true, "autoUpdateStatus": .object(["status": "downloading", "version": "0.4.2", "percent": 40])])
+        let app = AppModel()
+        app.useBackendForTesting(backend)
+        await app.refreshDesktopUpdate()
+        let failed = await app.checkDesktopUpdate()
+        XCTAssertNil(failed)
+        XCTAssertTrue(backend.requests.contains("POST /api/update/check"))
+        XCTAssertEqual(app.desktopUpdate?.downloading, true)
+        // The download ends on the computer: the phone sees it ready.
+        backend.status = info("update-downloaded")
+        let ready = await eventually { app.desktopUpdate?.ready == true }
+        XCTAssertTrue(ready, "the download was not followed")
+    }
+
+    func testAFailedCheckSaysWhy() async {
+        let backend = FakeBackend(info("idle", version: nil))
+        backend.check = .object(["status": "error", "message": "HTTP 403"])
+        backend.afterCheck = .object(["version": "0.4.1", "autoUpdateSupported": true, "autoUpdateStatus": .object(["status": "error", "detail": "HTTP 403"])])
+        let app = AppModel()
+        app.useBackendForTesting(backend)
+        await app.refreshDesktopUpdate()
+        let failed = await app.checkDesktopUpdate()
+        XCTAssertEqual(failed, "HTTP 403")
+        XCTAssertEqual(app.desktopUpdate?.canCheck, true)
+    }
+
+    func testNoCheckWithoutAnUpdater() async {
+        let backend = FakeBackend(.object(["name": "Alma", "version": "0.4.1", "status": "idle", "autoDownload": false]))
+        let app = AppModel()
+        app.useBackendForTesting(backend)
+        await app.refreshDesktopUpdate()
+        let failed = await app.checkDesktopUpdate()
+        XCTAssertNil(failed)
+        XCTAssertFalse(backend.requests.contains("POST /api/update/check"))
     }
 }

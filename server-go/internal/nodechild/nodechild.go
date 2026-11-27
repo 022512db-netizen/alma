@@ -245,9 +245,20 @@ func FreePort() (int, error) {
 	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
+// RelaunchExitCode is the child's exit status for "start the server again,
+// from the newest version": a standalone alma-server's self-updater
+// (electron/headless/self-update.ts) exits with it once a new version is in
+// place. Run hands it up as ErrRelaunch instead of restarting the same
+// version, and the Go server exits with it for the package's launcher.
+const RelaunchExitCode = 75
+
+// ErrRelaunch is Run's answer when the child exited with RelaunchExitCode.
+var ErrRelaunch = errors.New("the Node server asked to be started again from the newest version")
+
 // Run starts the child and keeps one running until ctx ends; then it stops
 // the child (SIGTERM to its process group, SIGKILL after StopTimeout) and
-// returns.
+// returns. It returns ErrRelaunch, without restarting, when the child exits
+// with RelaunchExitCode.
 func (s *Supervisor) Run(ctx context.Context) error {
 	go func() {
 		<-ctx.Done()
@@ -262,6 +273,11 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		err := s.runOnce(ctx)
 		if ctx.Err() != nil {
 			return nil
+		}
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && ee.ExitCode() == RelaunchExitCode {
+			s.cfg.Logf("[alma-server] Node server exited to start the newest version")
+			return ErrRelaunch
 		}
 		if time.Since(started) >= s.cfg.StableAfter {
 			backoff = s.cfg.MinBackoff

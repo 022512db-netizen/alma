@@ -69,6 +69,33 @@ docker run -d --name alma --network host --restart unless-stopped \
   -v alma:/home/alma ghcr.io/yetone/alma-server
 ```
 
+## Updating
+
+The server updates itself. Every 30 minutes it looks for a new release,
+downloads this machine's tarball, checks it against the release's size and
+sha256, and unpacks it into `<data dir>/server/versions/<version>/`
+(`~/.local/share/alma/server/versions/` by default). Once no reply is being
+written, no scheduled task is due within two minutes and no herdr agent is
+working, it restarts into the new version. `bin/alma-server` always starts
+the newest copy it finds: its own or a downloaded one. If a new version
+fails to start, it is marked bad and the previous one runs.
+
+The phone app's Settings shows the server's version. You can check for an
+update and install it from there.
+
+Set `ALMA_AUTO_UPDATE` to change this:
+
+- `download`: download only, and install it when you ask from the phone,
+  or at the next start;
+- `0`: no background checks at all. Checking from the phone still works.
+
+Under systemd, add `Environment=ALMA_AUTO_UPDATE=0`. With Docker, pass
+`-e ALMA_AUTO_UPDATE=0`.
+
+With Docker, downloaded versions are kept in the `alma` volume, so they
+survive a container restart. Pulling a newer image still works: whichever
+is newer, the image or a download, is the one that runs.
+
 ## Set up providers: the web UI
 
 From your own computer, forward the port over SSH and open it in a browser:

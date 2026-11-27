@@ -92,6 +92,14 @@ final class AlmaAPI: Sendable {
         DesktopUpdate(try check(await backend.get("/api/update/status")).json)
     }
 
+    /// Has the computer's updater look for a new version now (POST
+    /// /api/update/check): update-available (its download may start on its
+    /// own), update-not-available, update-downloaded, or error with why.
+    func checkDesktopUpdate() async throws -> (status: String, message: String?) {
+        let json = try check(await backend.post("/api/update/check", json: .object([:]))).json
+        return (json?["status"]?.string ?? "error", json?["message"]?.string)
+    }
+
     /// Starts the computer's download. The request answers only when the
     /// download is done, so callers fire it and follow /api/update/status.
     func downloadDesktopUpdate() async throws {

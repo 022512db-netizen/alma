@@ -38,7 +38,7 @@ import { chatFolderTargetError, moveChatFolder, SESSION_SCAFFOLD } from './chat-
 import { app, BrowserWindow, powerMonitor } from './headless/electron-shim';
 import { registerToolCookieGoBridge, toolCookieJar } from './toolCookieJar';
 import { captureComposedViaRenderer, defaultCaptureFileName, type HeadlessCaptureOptions } from './services/windowCaptureService';
-import { forwardToUpdateNativeHost, isLoopbackAddress, registerUpdateNativeHost } from './update-native-host';
+import { forwardToUpdateNativeHost, hasUpdateNativeHost, isLoopbackAddress, registerUpdateNativeHost } from './update-native-host';
 import { captureViaNativeHost, registerCaptureNativeHost } from './window-capture-native-host';
 import { resolveUvPath, resolvePythonPath, hasSystemPython, ensurePython, ensureVenv, hasVenvDeps } from './tts-python';
 import cors from 'cors';
@@ -117,7 +117,8 @@ import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
 import { LanDirectServer } from './lan-direct-server';
 import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW_MS, isPhoneRequest } from './mobile-client-presence';
 import { MOBILE_DEVICE_HEADER, MobileDeviceRevokedError, MobilePushService, registerMobilePushGoBridge } from './mobile-push';
-import { boardHerdrHost, followedHerdrChats, handleHerdrSocket, herdrAvailable, registerHerdrRoutes, type HerdrAgentAlert } from './herdr';
+import { boardHerdrHost, followedHerdrChats, handleHerdrSocket, herdrAvailable, herdrWorkingAgents, registerHerdrRoutes, type HerdrAgentAlert } from './herdr';
+import { cronDueSoon, selfUpdater, startSelfUpdater } from './headless/self-update';
 import { BoardService } from './board/board';
 import { registerBoardRoutes } from './board/routes';
 import { SwarmService } from './swarm/swarm';
@@ -7074,9 +7075,13 @@ export class APIServer {
             if (error) return res.status(400).json({ error });
             res.json({ success: true });
         });
+        // With no native app, a standalone alma-server started by its package's
+        // launcher updates itself (headless/self-update.ts) and answers here.
         this.app.get('/api/update/status', async (_req, res) => {
             const fwd = await forwardToUpdateNativeHost('status');
             if (fwd) return res.status(fwd.status).json(fwd.body);
+            const self = selfUpdater();
+            if (self) return res.json(self.appInfo());
             res.json({
                 name: 'Alma',
                 version: app.getVersion(),
@@ -7089,16 +7094,22 @@ export class APIServer {
         this.app.post('/api/update/check', async (_req, res) => {
             const fwd = await forwardToUpdateNativeHost('check');
             if (fwd) return res.status(fwd.status).json(fwd.body);
+            const self = selfUpdater();
+            if (self) return res.json(await self.check());
             res.json({ status: 'unavailable', message: 'Native updater host not connected' });
         });
         this.app.post('/api/update/download', async (_req, res) => {
             const fwd = await forwardToUpdateNativeHost('download');
             if (fwd) return res.status(fwd.status).json(fwd.body);
+            const self = selfUpdater();
+            if (self) return res.json(await self.download());
             res.json({ success: false, error: 'Native updater host not connected' });
         });
         this.app.post('/api/update/install', async (_req, res) => {
             const fwd = await forwardToUpdateNativeHost('install');
             if (fwd) return res.status(fwd.status).json(fwd.body);
+            const self = selfUpdater();
+            if (self) return res.json(self.install());
             res.json({ status: 'declined' });
         });
 
@@ -33164,6 +33175,35 @@ ${memoryList}`;
         // that plugin-internal bare globalThis.fetch calls (fetchModels / OAuth /
         // quota refresh) honor network.proxy instead of connecting directly.
         installGlobalProxyDispatcher();
+
+        // A standalone alma-server keeps itself up to date (its checks go
+        // through the proxy above).
+        startSelfUpdater({
+            current: app.getVersion(),
+            general: () => {
+                try {
+                    const raw = databaseService.getSettings();
+                    return raw ? (JSON.parse(raw.settingsData)?.general ?? null) : null;
+                } catch {
+                    return null;
+                }
+            },
+            busy: async () => {
+                const now = Date.now();
+                // The scheduler is the Go server's when it runs one (GO_CRON_URL).
+                let jobs: Parameters<typeof cronNextRunAt>[0][] = this.cronService?.listJobs() ?? [];
+                if (!this.cronService && GO_CRON_URL) {
+                    const listed = await goBridgePost(GO_CRON_URL, '/__alma_go/cron-node', { op: 'list' });
+                    if (Array.isArray(listed)) jobs = listed;
+                }
+                return {
+                    generating: this.activeGenerations.size,
+                    cronSoon: cronDueSoon(jobs.map(job => ({ enabled: job.enabled, nextRunAt: cronNextRunAt(job, now) })), now),
+                    herdrWorking: herdrWorkingAgents(),
+                };
+            },
+            paused: hasUpdateNativeHost,
+        });
 
         // Initialize default workspace after database is ready
         logServer('Initializing default workspace...');

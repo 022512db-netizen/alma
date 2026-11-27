@@ -236,6 +236,9 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	if err != nil {
 		return "settings unreadable"
 	}
+	if s.selfUpdating() {
+		return "self-update"
+	}
 	native := s.nodeEnvOn("ALMA_NATIVE_BUNDLE")
 	if r := nodeServiceReason(st, native, s.feishuBotGo(), s.discordBotGo()); r != "" {
 		return r
@@ -491,6 +494,21 @@ func (s *Server) lazyRoute(ctx context.Context, group string) error {
 }
 
 // nodeEnvOn: Node's process.env[k] === '1'.
+// selfUpdating: the package's launcher started this server
+// (ALMA_SERVER_VERSIONS), so Node's self-updater checks for and installs new
+// versions in the background (electron/headless/self-update.ts) unless
+// ALMA_AUTO_UPDATE turns that off.
+func (s *Server) selfUpdating() bool {
+	if s.nodeGetenv("ALMA_SERVER_VERSIONS") == "" {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(s.nodeGetenv("ALMA_AUTO_UPDATE"))) {
+	case "0", "off", "false", "no", "manual":
+		return false
+	}
+	return true
+}
+
 func (s *Server) nodeEnvOn(k string) bool {
 	for i := len(s.nodeEnv) - 1; i >= 0; i-- {
 		if v, ok := strings.CutPrefix(s.nodeEnv[i], k+"="); ok {

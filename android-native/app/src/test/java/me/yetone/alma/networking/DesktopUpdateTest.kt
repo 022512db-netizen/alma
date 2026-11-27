@@ -41,11 +41,33 @@ class DesktopUpdateTest {
         assertTrue(r.isOver(DesktopUpdate.from(JsonValue.parse("""{"version":"0.4.1","autoUpdateStatus":{"status":"idle"}}"""))))
     }
 
+    // A standalone alma-server's updater (headless/self-update.ts) answers
+    // the same shape; Check for Updates shows wherever the computer says it
+    // has an updater, and never for one that hasn't.
+    @Test fun checkForUpdatesShowsOnlyWithAnUpdater() {
+        fun of(status: String) = DesktopUpdate.from(JsonValue.parse("""{"version":"0.4.1","autoUpdateSupported":true,"autoUpdateStatus":{"status":"$status"}}"""))
+        assertTrue(of("idle").canCheck)
+        assertTrue(of("update-not-available").canCheck)
+        assertTrue(of("update-not-available").upToDate)
+        assertTrue(of("error").canCheck)
+        assertTrue(of("checking").checking)
+        assertFalse(of("update-available").canCheck)
+        assertFalse(of("downloading").canCheck)
+        assertFalse(of("update-downloaded").canCheck)
+        // The server's old answer without an updater, and the Go server's idle one.
+        val old = DesktopUpdate.from(JsonValue.parse("""{"name":"Alma","version":"0.4.1","platform":"linux","status":"idle","autoDownload":false}"""))
+        assertFalse(old.supported)
+        assertFalse(old.canCheck)
+        assertFalse(DesktopUpdate.from(JsonValue.parse("""{"version":"0.4.1","autoUpdateSupported":false,"autoUpdateStatus":{"status":"unsupported"}}""")).canCheck)
+    }
+
     @Test fun theNoteIsTranslated() {
         val t = L10n.Table().apply {
             for (f in listOf("zh-Hans.strings", "zh-Hans.android.strings")) load(File("src/main/assets/l10n/$f").readText())
         }
         assertEquals("Alma 0.4.2 已就绪", t.lookup("Alma 0.4.2 is ready"))
         assertEquals("重启电脑上的 Alma 以完成更新？", t.lookup("Restart Alma on the computer to update?"))
+        assertEquals("检查更新", t.lookup("Check for Updates"))
+        assertEquals("已是最新版本", t.lookup("Up to Date"))
     }
 }

@@ -238,7 +238,9 @@ func (s *Server) pipInvalidate(w http.ResponseWriter, r *http.Request, b []byte,
 // the bundle's folder (app.isPackaged is false there). A bundle without
 // the line leaves it to Node.
 func (s *Server) idleUpdateInfo() (*jsonx.Object, bool) {
-	if !s.idleFor("UPDATE") {
+	// A launcher-started server's updater is Node's: its status is asked of
+	// it, even with auto-update off (a check from the phone still works).
+	if s.nodeGetenv("ALMA_SERVER_VERSIONS") != "" || !s.idleFor("UPDATE") {
 		return nil, false
 	}
 	p, ok := s.nodePaths() // Dirname is the bundle's real folder (__dirname)

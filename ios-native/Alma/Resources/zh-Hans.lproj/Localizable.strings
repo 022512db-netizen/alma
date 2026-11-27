@@ -1185,6 +1185,10 @@
 "Restart to Update" = "重启以更新";
 "Download Update" = "下载更新";
 "Downloading Update" = "正在下载更新";
+"Check for Updates" = "检查更新";
+"Up to Date" = "已是最新版本";
+"Couldn't Check for Updates" = "无法检查更新";
+"Couldn't check for updates." = "无法检查更新。";
 "Restart Alma on the computer to update?" = "重启电脑上的 Alma 以完成更新？";
 "Restart Now" = "立即重启";
 "Alma closes and reopens on the new version, which takes a few seconds. A reply being written stops." = "Alma 会关闭并以新版本重新打开，只需几秒钟。正在生成的回复会中断。";

@@ -40,6 +40,7 @@ func fakeNode() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"status":"ok"}`) })
 	mux.HandleFunc("/crash", func(w http.ResponseWriter, r *http.Request) { os.Exit(7) })
+	mux.HandleFunc("/relaunch", func(w http.ResponseWriter, r *http.Request) { os.Exit(RelaunchExitCode) })
 	_ = http.Serve(l, mux)
 }
 
@@ -116,6 +117,38 @@ func TestRestartAfterCrash(t *testing.T) {
 	}
 	if _, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", p2), time.Second); err == nil {
 		t.Fatal("the child outlived the supervisor")
+	}
+}
+
+// A child that exits with RelaunchExitCode (the self-updater has a new
+// version in place) is not restarted: Run returns ErrRelaunch, for the Go
+// server to exit with that code and the package's launcher to start the
+// newest version.
+func TestRelaunchExitIsHandedUp(t *testing.T) {
+	exe, _ := os.Executable()
+	readies := make(chan int, 4)
+	s := New(Config{
+		Node: exe, Script: "x", Env: append(os.Environ(), "FAKE_NODE=1"), Stdout: io.Discard,
+		MinBackoff: 20 * time.Millisecond, OnReady: func(port int) { readies <- port }, Logf: t.Logf,
+	})
+	done := make(chan error, 1)
+	go func() { done <- s.Run(context.Background()) }()
+	select {
+	case <-readies:
+	case <-time.After(10 * time.Second):
+		t.Fatal("child never became ready")
+	}
+	_, _ = http.Get("http://" + s.Addr() + "/relaunch")
+	select {
+	case err := <-done:
+		if err != ErrRelaunch {
+			t.Fatalf("Run = %v, want ErrRelaunch", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not return after the relaunch exit")
+	}
+	if s.Starts() != 1 {
+		t.Fatalf("starts = %d, want 1 (no restart of the old version)", s.Starts())
 	}
 }
 

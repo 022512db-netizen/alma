@@ -568,7 +568,29 @@ class AppModel {
     private fun applyDesktopUpdate(u: DesktopUpdate) {
         desktopUpdate = u
         desktopRestarting?.let { if (it.isOver(u)) desktopRestarting = null }
-        if (u.downloading) followDesktopDownload()
+        if (u.downloading || u.checking) followDesktopDownload()
+    }
+
+    /**
+     * Has the computer look for an update now. A download it starts is
+     * followed like one asked for; the message to show when the check
+     * failed, null otherwise.
+     */
+    suspend fun checkDesktopUpdate(): String? {
+        val api = api ?: return null
+        val u = desktopUpdate ?: return null
+        if (!u.canCheck || u.checking) return null
+        desktopUpdate = u.copy(status = "checking")
+        val failed = try {
+            val (status, message) = api.checkDesktopUpdate()
+            if (status == "error") message ?: "Couldn't check for updates." else null
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            me.yetone.alma.support.ErrorText.of(e, "Couldn't check for updates.")
+        }
+        if (this.api !== api) return null
+        refreshDesktopUpdate()
+        return failed
     }
 
     /** Starts the computer's download and follows it to the end. */
@@ -593,7 +615,7 @@ class AppModel {
                     val api = api ?: break
                     val u = runCatching { api.desktopUpdate() }.getOrNull()
                     if (u != null && this@AppModel.api === api) applyDesktopUpdate(u)
-                    if (desktopUpdate?.downloading != true) break
+                    if (desktopUpdate?.downloading != true && desktopUpdate?.checking != true) break
                 }
             } finally {
                 desktopUpdatePoll = null
