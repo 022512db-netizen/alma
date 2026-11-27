@@ -15720,79 +15720,94 @@ Write it in the same language as the user's message. No quotes, no trailing punc
      * (/__alma_go/threads-rt, B22).
      */
     private activateThreadEffects(id: string, thread: import('./database-sqlite').ChatThread): void {
-        {
-            pluginManager.setActiveThreadId(id);
+        pluginManager.setActiveThreadId(id);
+        this.threadActivatedInput(id, thread)
+            .then(input => pluginHooks.trigger('thread.activated', input))
+            .catch(err => console.error('[Plugins] Error in thread.activated hook:', err));
+    }
 
-            // Calculate total token usage from all messages in this thread.
-            // Only metadata is needed — the lightweight query skips the large
-            // message JSON column entirely.
-            const messages = databaseService.getMessageMetadataByThreadId(id);
-            let promptTokens = 0;
-            let completionTokens = 0;
-            let totalTokens = 0;
-            let cachedInputTokens = 0;
+    /**
+     * A plugin activated after the open conversation was (plugins load in the
+     * background while the server already answers, and an enabled or updated
+     * plugin starts later still) never heard thread.activated, so the Token
+     * Counter's status bar sat at "Tokens: 0" (Discord: 菜汤Andy). Tell it now.
+     */
+    private replayThreadActivated(pluginId: string): void {
+        const id = pluginManager.getActiveThreadId();
+        if (!id || !pluginHooks.getPluginHooks(pluginId).some(r => r.hookName === 'thread.activated')) return;
+        const thread = databaseService.getThreadById(id);
+        if (!thread) return;
+        this.threadActivatedInput(id, thread)
+            .then(input => pluginHooks.triggerFor(pluginId, 'thread.activated', input))
+            .catch(err => console.error('[Plugins] Error in thread.activated hook:', err));
+    }
 
-            for (const msg of messages) {
-                const metadata = msg.metadata as Record<string, unknown> | undefined;
-                const usage = metadata?.usage as
-                    | {
-                          inputTokens?: number;
-                          outputTokens?: number;
-                          totalTokens?: number;
-                          cachedInputTokens?: number;
-                      }
-                    | undefined;
+    /** thread.activated's input: the thread's model, its usage sums and pricing. */
+    private async threadActivatedInput(id: string, thread: import('./database-sqlite').ChatThread) {
+        // Calculate total token usage from all messages in this thread.
+        // Only metadata is needed — the lightweight query skips the large
+        // message JSON column entirely.
+        const messages = databaseService.getMessageMetadataByThreadId(id);
+        let promptTokens = 0;
+        let completionTokens = 0;
+        let totalTokens = 0;
+        let cachedInputTokens = 0;
 
-                if (usage) {
-                    promptTokens += usage.inputTokens ?? 0;
-                    completionTokens += usage.outputTokens ?? 0;
-                    totalTokens += usage.totalTokens ?? (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
-                    cachedInputTokens += usage.cachedInputTokens ?? 0;
-                }
+        for (const msg of messages) {
+            const metadata = msg.metadata as Record<string, unknown> | undefined;
+            const usage = metadata?.usage as
+                | {
+                      inputTokens?: number;
+                      outputTokens?: number;
+                      totalTokens?: number;
+                      cachedInputTokens?: number;
+                  }
+                | undefined;
+
+            if (usage) {
+                promptTokens += usage.inputTokens ?? 0;
+                completionTokens += usage.outputTokens ?? 0;
+                totalTokens += usage.totalTokens ?? (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
+                cachedInputTokens += usage.cachedInputTokens ?? 0;
             }
-
-            // Parse model string to get provider and model ID
-            const modelString = thread.model;
-            let providerId: string | undefined;
-            let modelId: string | undefined;
-            if (modelString) {
-                const colonIdx = modelString.indexOf(':');
-                if (colonIdx !== -1) {
-                    providerId = modelString.substring(0, colonIdx);
-                    modelId = modelString.substring(colonIdx + 1);
-                }
-            }
-
-            // Get pricing info for the model and trigger hook
-            const triggerHook = async () => {
-                let pricing: { input?: number; output?: number; cacheRead?: number } | undefined;
-                if (modelId) {
-                    // resolveModelCapabilities honors the user's per-model overrides (and handles
-                    // db-vs-plugin providers). Fall back to the raw model string when the thread
-                    // model isn't provider-prefixed (no provider context to override against).
-                    const caps = providerId
-                        ? await resolveModelCapabilities(providerId, modelId)
-                        : await resolveModelCapabilitiesFromString(modelString ?? modelId);
-                    pricing = caps.pricing;
-                }
-
-                await pluginHooks.trigger('thread.activated', {
-                    threadId: id,
-                    title: thread.title,
-                    model: modelId,
-                    providerId,
-                    usage: {
-                        promptTokens,
-                        completionTokens,
-                        totalTokens,
-                        cachedInputTokens: cachedInputTokens > 0 ? cachedInputTokens : undefined,
-                    },
-                    pricing,
-                });
-            };
-
-            triggerHook().catch(err => console.error('[Plugins] Error in thread.activated hook:', err));
         }
+
+        // Parse model string to get provider and model ID
+        const modelString = thread.model;
+        let providerId: string | undefined;
+        let modelId: string | undefined;
+        if (modelString) {
+            const colonIdx = modelString.indexOf(':');
+            if (colonIdx !== -1) {
+                providerId = modelString.substring(0, colonIdx);
+                modelId = modelString.substring(colonIdx + 1);
+            }
+        }
+
+        let pricing: { input?: number; output?: number; cacheRead?: number } | undefined;
+        if (modelId) {
+            // resolveModelCapabilities honors the user's per-model overrides (and handles
+            // db-vs-plugin providers). Fall back to the raw model string when the thread
+            // model isn't provider-prefixed (no provider context to override against).
+            const caps = providerId
+                ? await resolveModelCapabilities(providerId, modelId)
+                : await resolveModelCapabilitiesFromString(modelString ?? modelId);
+            pricing = caps.pricing;
+        }
+
+        return {
+            threadId: id,
+            title: thread.title,
+            model: modelId,
+            providerId,
+            usage: {
+                promptTokens,
+                completionTokens,
+                totalTokens,
+                cachedInputTokens: cachedInputTokens > 0 ? cachedInputTokens : undefined,
+            },
+            pricing,
+        };
     }
 
     /**
@@ -33371,6 +33386,7 @@ ${memoryList}`;
             }
         });
 
+        pluginManager.setPluginActivatedListener(id => this.replayThreadActivated(id));
         pluginManager
             .loadPlugins()
             .then(() => pluginManager.activateEnabledPlugins())

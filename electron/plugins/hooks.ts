@@ -489,6 +489,22 @@ class PluginHooksRegistry {
     }
 
     /**
+     * Trigger a hook for one plugin's handlers only: what a plugin activated
+     * after the event missed (thread.activated for the conversation already open).
+     */
+    async triggerFor<T extends HookName>(pluginId: string, hookName: T, input: HookDefinitions[T]['input']): Promise<void> {
+        for (const registration of this.hooks.get(hookName) || []) {
+            if (registration.pluginId !== pluginId) continue;
+            try {
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                await registration.handler(input, undefined as any);
+            } catch (error) {
+                console.error(`[Plugins] Error in hook handler for ${hookName} (plugin: ${registration.pluginId}):`, error);
+            }
+        }
+    }
+
+    /**
      * Get all registered hooks for a hook name
      */
     getHooks(hookName: HookName): HookRegistration[] {

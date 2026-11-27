@@ -65,6 +65,7 @@ type brPlChannel struct {
 	cancel context.CancelFunc
 	client *api.Client
 	shown  map[string]bool // request ids this channel put on screen (UI thread)
+	hellos int             // plugin_ui_hello frames seen (UI thread)
 }
 
 var (
@@ -155,6 +156,14 @@ func (a *App) brPlHandle(ctx context.Context, ch *brPlChannel, ev api.Event) {
 	switch ev.Type {
 	case "plugin_ui_hello":
 		brPlDismissAll(ch)
+		// A hello after the first is a reconnect: the server restarted (an
+		// update), and its plugins no longer know which conversation is open,
+		// so the Token Counter's status bar sat at "Tokens: 0" (Discord: 菜汤Andy).
+		// Activate the open ones again.
+		if ch.hellos++; ch.hellos > 1 {
+			st := a.w8()
+			st.actCur, st.actIDs = "", nil
+		}
 	case "plugin_statusbar_update":
 		var d struct {
 			Items []api.BrPlStatusItem `json:"items"`

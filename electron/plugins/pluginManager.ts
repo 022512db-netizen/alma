@@ -246,6 +246,13 @@ class PluginManager {
         this.getThreadCallback = getThread ?? null;
     }
 
+    private activatedListener: ((id: string) => void) | null = null;
+
+    /** Called with a plugin's id each time one is activated. */
+    setPluginActivatedListener(fn: ((id: string) => void) | null): void {
+        this.activatedListener = fn;
+    }
+
     /** Record the thread the user is currently viewing (null when none / it was deleted). */
     setActiveThreadId(id: string | null): void {
         this.activeThreadId = id;
@@ -701,6 +708,11 @@ export default _default;
             plugin.enabled = true;
 
             console.log(`[Plugins] Plugin activated: ${plugin.name}`);
+            try {
+                this.activatedListener?.(id);
+            } catch (error) {
+                console.error(`[Plugins] Plugin activated listener failed for ${id}:`, error);
+            }
             return true;
         } catch (error) {
             console.error(`[Plugins] Failed to activate plugin ${id}:`, error);
