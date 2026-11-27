@@ -185,6 +185,30 @@ func webAreas(_ window: AXUIElement) -> [AXUIElement] {
     return found
 }
 
+func axBool(_ el: AXUIElement, _ name: String) -> Bool {
+    (axValue(el, name) as? Bool) ?? false
+}
+
+func isPage(_ web: AXUIElement) -> Bool {
+    let url = axString(web, "AXURL")
+    return url.hasPrefix("http://") || url.hasPrefix("https://")
+}
+
+// The web page holding the focused element, when the focus is in one: the
+// tab the user is on, whatever else the window keeps in its tree.
+func focusedPage(_ app: AXUIElement) -> AXUIElement? {
+    var el = axElement(app, kAXFocusedUIElementAttribute as String)
+    var depth = 0
+    while let cur = el, depth < 60 {
+        if axString(cur, kAXRoleAttribute as String) == "AXWebArea" {
+            return isPage(cur) && axArea(cur) > 0 ? cur : nil
+        }
+        el = axElement(cur, kAXParentAttribute as String)
+        depth += 1
+    }
+    return nil
+}
+
 // Electron and Chromium build their accessibility tree only once asked to.
 var askedForTree = Set<pid_t>()
 
@@ -210,18 +234,27 @@ func frontWindow(_ expected: String) -> [String: Any] {
         askedForTree.insert(pid)
         AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
     }
-    // The page is the largest web area (an agent sidebar or a panel is smaller).
-    var bestArea = -1.0
-    for web in webAreas(window) {
-        let url = axString(web, "AXURL")
-        guard url.hasPrefix("http://") || url.hasPrefix("https://") else { continue }
-        let area = axArea(web)
-        if area <= bestArea { continue }
-        bestArea = area
+    func page(_ web: AXUIElement) {
         var title = axString(web, kAXTitleAttribute as String)
         if title.isEmpty { title = axString(web, kAXDescriptionAttribute as String) }
-        out["url"] = url
+        out["url"] = axString(web, "AXURL")
         out["title"] = title
+    }
+    if let web = focusedPage(app) {
+        page(web)
+    } else {
+        // The page is the largest web area (an agent sidebar or a panel is
+        // smaller). Background tabs may stay in the tree as large as the
+        // one on screen (Kaze hides them, AXHidden 0): the one drawn on
+        // top comes last among its siblings, so a tie goes to the later.
+        var bestArea = -1.0
+        for web in webAreas(window) where isPage(web) {
+            if axBool(web, "AXHidden") { continue }
+            let area = axArea(web)
+            if area < bestArea { continue }
+            bestArea = area
+            page(web)
+        }
     }
     if out["url"] == nil {
         let doc = axString(window, kAXDocumentAttribute as String)
