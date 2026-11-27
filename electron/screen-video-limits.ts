@@ -89,3 +89,16 @@ export function videoLimits(srcW: number, srcH: number, view?: ScreenVideoView, 
         minBitrate: Math.min(VIDEO_MIN_BITRATE, Math.round(maxBitrate / 2)),
     };
 }
+
+/**
+ * The widest picture a viewer's size and preset leave room for, when the
+ * desktop grabs the pictures itself and hands them over (Linux, Windows):
+ * the capture box of videoLimits as a width. Infinity when the viewer says
+ * neither, so the grab keeps its own limits.
+ */
+export function viewerFrameWidth(srcW: number, srcH: number, view?: ScreenVideoView, quality?: ScreenVideoQuality): number {
+    if (!view && !quality) return Infinity;
+    if (!(srcW > 0) || !(srcH > 0)) return Infinity;
+    const { edge } = videoLimits(srcW, srcH, view, quality);
+    return Math.max(2, Math.round((edge * srcW) / Math.max(srcW, srcH)));
+}

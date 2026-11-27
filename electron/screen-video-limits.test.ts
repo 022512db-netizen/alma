@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseVideoQuality, parseVideoView, videoLimits } from './screen-video-limits';
+import { parseVideoQuality, parseVideoView, videoLimits, viewerFrameWidth } from './screen-video-limits';
 
 describe('videoLimits', () => {
     it('keeps the fixed limits for a viewer that says nothing', () => {
@@ -35,5 +35,25 @@ describe('parse', () => {
         expect(parseVideoQuality({ fps: 500, kbps: 10, maxShort: 100 })).toEqual({ fps: 120, kbps: 300, maxShort: 360 });
         expect(parseVideoQuality({ maxShort: 0 })).toEqual({ maxShort: 0 });
         expect(parseVideoQuality('x')).toBeUndefined();
+    });
+});
+
+describe('viewerFrameWidth', () => {
+    it('leaves the grab alone for a viewer that says nothing', () => {
+        expect(viewerFrameWidth(2560, 1440)).toBe(Infinity);
+        expect(viewerFrameWidth(0, 0, undefined, { maxShort: 720 })).toBe(Infinity);
+    });
+
+    it('narrows a handed-over picture to the preset (Linux: the quality switch)', () => {
+        expect(viewerFrameWidth(2560, 1440, undefined, { maxShort: 720 })).toBe(1280);
+        expect(viewerFrameWidth(2560, 1440, undefined, { maxShort: 1080 })).toBe(1920);
+        // Original: the source's own size.
+        expect(viewerFrameWidth(2560, 1440, undefined, { maxShort: 0 })).toBe(2560);
+        // A portrait screen: the width is the short side.
+        expect(viewerFrameWidth(1080, 1920, undefined, { maxShort: 720 })).toBe(720);
+    });
+
+    it('narrows it to the view it is shown in', () => {
+        expect(viewerFrameWidth(1920, 1080, { w: 1179, h: 2000 })).toBe(1180);
     });
 });

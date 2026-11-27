@@ -85,7 +85,7 @@ import { readScreenLockSetting } from './screenLockSetting';
 import { clipboardIsTransient, readClipboardText, writeClipboardText } from './system-clipboard';
 import { computerUseManager, ComputerUseError, isRetryableComputerUseError, type RemoteInputArgs, type ScreenWindowRow } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
-import { parseVideoQuality, parseVideoView, videoLimits, type ScreenVideoQuality, type ScreenVideoView } from './screen-video-limits';
+import { parseVideoQuality, parseVideoView, videoLimits, viewerFrameWidth, type ScreenVideoQuality, type ScreenVideoView } from './screen-video-limits';
 
 export interface ScreenLiveOptions {
     /** ICE servers for the WebRTC upgrade (TURN credentials come from the relay). */
@@ -686,7 +686,13 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         try {
             // A slow link takes smaller pictures (screen-frame-flow.ts).
             const tier = flow.tier();
-            const maxWidth = rtcConnected ? JPEG_RTC_MAX_WIDTH : Math.min(JPEG_MAX_WIDTH, tier.maxWidth);
+            // The viewer's preset and size hold here too: on a desktop whose
+            // pictures are grabbed and handed over (Linux, Windows) nothing
+            // else would ever make them smaller (Discord: tangcuyu's quality
+            // switch did nothing).
+            const src = videoSourceSize();
+            const viewerWidth = viewerFrameWidth(src.w, src.h, videoView, videoQuality);
+            const maxWidth = Math.min(rtcConnected ? JPEG_RTC_MAX_WIDTH : Math.min(JPEG_MAX_WIDTH, tier.maxWidth), viewerWidth);
             const quality = rtcConnected ? JPEG_RTC_QUALITY : Math.min(JPEG_QUALITY, tier.quality);
             let frame: IabFrame;
             if (windowId !== undefined && !locked && !ownScreen) {
@@ -1174,10 +1180,16 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     };
     /** New limits for the running capture; `resized`: the window changed shape, and the capture is told its new size. */
     const refitVideo = (resized: boolean) => {
-        if (!rtc || !rtcCaptures) return;
-        if (resized && !windowMode()) return;
+        if (!rtc) return;
         const src = videoSourceSize();
         const l = videoLimits(src.w, src.h, videoView, videoQuality, videoBackground);
+        if (!rtcCaptures) {
+            // Pictures handed to the bridge: the pump sizes them (tick); the
+            // encoder still takes the preset's rate and bits.
+            rtc.update({ fps: l.fps, maxBitrate: l.maxBitrate });
+            return;
+        }
+        if (resized && !windowMode()) return;
         rtc.update({
             maxWidth: l.edge,
             maxHeight: l.edge,
