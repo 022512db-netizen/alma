@@ -54,7 +54,7 @@ func Load(resources, exe, version string) (*Config, error) {
 		}
 		return nil, err
 	}
-	c := &Config{URL: DefaultURL, Channel: DefaultChannel, Product: Product, Version: version, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Exe: exe}
+	c := &Config{URL: DefaultURL, Channel: DefaultChannel, Product: Product, Version: version, GOOS: runtime.GOOS, GOARCH: UpdateArch(runtime.GOOS, runtime.GOARCH, rosettaTranslated()), Exe: exe}
 	for _, line := range splitLines(string(b)) {
 		k, v, ok := strings.Cut(line, ":")
 		if !ok || strings.HasPrefix(strings.TrimSpace(line), "#") {
@@ -81,6 +81,17 @@ func Load(resources, exe, version string) (*Config, error) {
 	}
 	k2DetectKind(c) // k2_kinds.go: NSIS install, AppImage
 	return c, nil
+}
+
+// UpdateArch is the architecture an update installs. An Intel build that
+// runs under Rosetta on an Apple-silicon Mac updates to the arm64 build, as
+// electron-updater does; otherwise it would stay an Intel app, translated,
+// on every update (Discord: 菜汤Andy).
+func UpdateArch(goos, goarch string, translated bool) string {
+	if goos == "darwin" && goarch == "amd64" && translated {
+		return "arm64"
+	}
+	return goarch
 }
 
 // ConfigText is the ConfigFile the packager writes.

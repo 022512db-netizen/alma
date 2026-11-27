@@ -462,3 +462,25 @@ func TestPickFile(t *testing.T) {
 		t.Fatal("picked a mac zip for linux")
 	}
 }
+
+// An Intel build under Rosetta updates to the Apple-silicon build.
+func TestUpdateArchRosetta(t *testing.T) {
+	for _, tc := range []struct {
+		goos, goarch string
+		translated   bool
+		want         string
+	}{
+		{"darwin", "amd64", true, "arm64"},
+		{"darwin", "amd64", false, "amd64"},
+		{"darwin", "arm64", false, "arm64"},
+		{"windows", "amd64", true, "amd64"},
+		{"linux", "amd64", true, "amd64"},
+	} {
+		if got := UpdateArch(tc.goos, tc.goarch, tc.translated); got != tc.want {
+			t.Errorf("UpdateArch(%s, %s, %v) = %s, want %s", tc.goos, tc.goarch, tc.translated, got, tc.want)
+		}
+	}
+	if ArtifactName("1.2.3", "darwin", UpdateArch("darwin", "amd64", true), "zip") != "alma-1.2.3-mac-arm64.zip" {
+		t.Errorf("artifact: %s", ArtifactName("1.2.3", "darwin", UpdateArch("darwin", "amd64", true), "zip"))
+	}
+}
