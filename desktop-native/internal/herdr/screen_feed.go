@@ -28,6 +28,9 @@ type ScreenState struct {
 	Mouse *TerminalMouse
 	// Version counts changes, for caches.
 	Version uint64
+	// Arrived is true once a screen came, blank or not: a cleared terminal
+	// is not still being read.
+	Arrived bool
 }
 
 // ScreenFeed follows one pane's screen until Close.
@@ -51,6 +54,13 @@ var (
 	ScreenPushRetry = 30 * time.Second
 	ScreenPollBusy  = 700 * time.Millisecond
 	ScreenPollIdle  = 1400 * time.Millisecond
+	// ScreenFirstRetry is how soon a read is tried again while nothing has
+	// arrived yet, beside a push socket that may stay silent until its
+	// watchdog gives up.
+	ScreenFirstRetry = 800 * time.Millisecond
+	// ScreenReadTimeout bounds one read: a request stuck on a road being
+	// left must not hold the screen for the client's whole minute.
+	ScreenReadTimeout = 8 * time.Second
 )
 
 // NewScreenFeed starts following paneID. onChange is called (from any
@@ -90,6 +100,9 @@ func (f *ScreenFeed) apply(raw *string, cols, rows int, cursor ...any) {
 		f.st.Rows, changed = rows, true
 	}
 	if raw != nil {
+		if !f.st.Arrived {
+			f.st.Arrived, changed = true, true
+		}
 		text := TrimTrailingBlankLines(*raw)
 		if text != f.st.Text {
 			w := f.st.Widest // n3b: the widest seen since the pane opened
@@ -109,13 +122,48 @@ func (f *ScreenFeed) apply(raw *string, cols, rows int, cursor ...any) {
 }
 
 func (f *ScreenFeed) poll(ctx context.Context, size bool) {
+	f.pollIf(ctx, size, false)
+}
+
+// pollIf is poll; with first, what it read is taken only while nothing
+// else has arrived, so a late read never covers a newer push.
+func (f *ScreenFeed) pollIf(ctx context.Context, size, first bool) bool {
+	ctx, cancel := context.WithTimeout(ctx, ScreenReadTimeout)
+	defer cancel()
 	if size {
 		if c, r, ok := f.b.PaneSize(ctx, f.paneID); ok {
 			f.apply(nil, c, r)
 		}
 	}
-	if s, cur, mouse, ok, err := f.b.readScreen(ctx, f.paneID); err == nil && ok {
-		f.apply(&s, -1, -1, cur, mouse)
+	s, cur, mouse, ok, err := f.b.readScreen(ctx, f.paneID)
+	if err != nil || !ok {
+		return false
+	}
+	if first && f.hasScreen() {
+		return true
+	}
+	f.apply(&s, -1, -1, cur, mouse)
+	return true
+}
+
+func (f *ScreenFeed) hasScreen() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.st.Arrived
+}
+
+// untilFirst reads the screen again and again until something arrives.
+// The first read can fail on a tunnel still dialling or switching roads,
+// and the push socket opened next can stay silent for its whole 6s
+// watchdog; the view says only "Reading the screen…" all that while
+// (Discord: tangcuyu: 5–10s on another computer's pane).
+func (f *ScreenFeed) untilFirst(ctx context.Context) {
+	for ctx.Err() == nil && !f.hasScreen() {
+		sleepCtx(ctx, ScreenFirstRetry)
+		if ctx.Err() != nil || f.hasScreen() {
+			return
+		}
+		f.pollIf(ctx, f.State().Cols == 0, true)
 	}
 }
 
@@ -205,7 +253,9 @@ func (f *ScreenFeed) follow(ctx context.Context) followEnd {
 
 func (f *ScreenFeed) run(ctx context.Context) {
 	// Something on screen right away, whichever way the rest arrives.
-	f.poll(ctx, true)
+	if !f.pollIf(ctx, true, false) {
+		go f.untilFirst(ctx)
+	}
 	var pushRetry time.Time
 	polls := 0
 	for ctx.Err() == nil {

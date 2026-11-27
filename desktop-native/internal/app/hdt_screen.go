@@ -663,7 +663,7 @@ func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 			})
 			hdtPaintBar(pt, p, st, r)
 		})
-		if shown == "" {
+		if shown == "" && !fs.Arrived {
 			g.Children(func() {
 				ui.Text(c, i18n.T("herdr.screen.loading", "Reading the screen…")).FontSize(12.5).LineHeight(1.5).
 					TextColor(p.MutedForeground).FillWidth().TextAlign(ui.Center).Margin(32.5, 0, 0, 0)
