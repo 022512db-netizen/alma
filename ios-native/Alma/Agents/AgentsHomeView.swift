@@ -254,7 +254,7 @@ struct AgentsHomeView: View {
                         if workspaceID == nil { sortMenu(String(localized: "Sort Spaces"), selection: $spaceSort) }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) { newTabButton(snapshot) }
+                ToolbarItem(placement: .topBarTrailing) { newTabButton(snapshot).task { await app.agents?.loadAgents() } }
             }
         }
         .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
@@ -1165,7 +1165,7 @@ struct AgentsHomeView: View {
         } else if let ws = current(snapshot) ?? (snapshot.workspaces.count == 1 ? snapshot.workspaces.first : nil) {
             Menu("New Tab", systemImage: "plus") {
                 Section("New Tab in \(ws.label)") {
-                    ForEach(AgentKind.allCases) { agent in
+                    ForEach(app.agents?.startable ?? AgentKind.allCases) { agent in
                         Button { start(agent, in: ws, snapshot: snapshot) } label: { Label(agent.title, image: agent.menuImage) }
                     }
                 }
@@ -1173,7 +1173,7 @@ struct AgentsHomeView: View {
         } else {
             Menu("New Tab", systemImage: "plus") {
                 Section("New Tab") {
-                    ForEach(AgentKind.allCases) { agent in
+                    ForEach(app.agents?.startable ?? AgentKind.allCases) { agent in
                         Menu {
                             Section("Start \(agent.title) in") {
                                 ForEach(snapshot.workspaces) { ws in
@@ -1877,7 +1877,7 @@ private struct NewWorkspaceSheet: View {
                 Section {
                     Picker("Start", selection: $agent) {
                         Text("Nothing").tag(AgentKind?.none)
-                        ForEach(AgentKind.allCases) { Label($0.title, image: $0.menuImage).tag(Optional($0)) }
+                        ForEach(agents.startable) { Label($0.title, image: $0.menuImage).tag(Optional($0)) }
                     }
                 }
                 if let error {
@@ -1925,6 +1925,10 @@ private struct NewWorkspaceSheet: View {
             if !empty { detent = .large }
         }
         .presentationDetents([.medium, .large], selection: $detent)
+        .task {
+            await agents.loadAgents()
+            if let a = agent, !agents.startable.contains(a) { agent = agents.startable.first }
+        }
     }
 
     /// The folder's last component, the name herdr would show anyway.

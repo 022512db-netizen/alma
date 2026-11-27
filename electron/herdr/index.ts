@@ -31,6 +31,7 @@ import { AgySessions, agyConversations, agyIndexEntry, findAgyTranscript } from 
 import { listFolders, makeFolder, paneFilePath, withTypedFolder } from './files';
 import { macDisplayName } from '../mobile-identity';
 import { listAgentCommands } from './commands';
+import { installedAgentKinds } from './installed-agents';
 import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
 import { HerdrMutes, type HerdrMuteList } from './mutes';
@@ -2686,6 +2687,12 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         res.setHeader('Content-Type', type);
         res.setHeader('Cache-Control', 'private, max-age=60');
         fs.createReadStream(p).pipe(res);
+    });
+
+    // The agents a new tab can start on this computer (installed-agents.ts),
+    // for the New Tab menus; null when it can't tell, and they list all.
+    app.get('/api/herdr/agents', async (_req: Request, res: Response) => {
+        res.json({ installed: await installedAgentKinds() });
     });
 
     // The agent's own slash commands and skills on this computer, for the

@@ -7,6 +7,7 @@ package herdr
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -562,6 +563,24 @@ type AgentKindInfo struct {
 // AgentKinds is the agents a new tab can start, in menu order. omp
 // (oh-my-pi) keeps pi's session files, so its chat is read as pi's.
 var AgentKinds = []AgentKindInfo{{"claude", "Claude Code"}, {"codex", "Codex"}, {"pi", "pi"}, {"omp", "omp"}, {"amp", "Amp"}, {"agy", "Antigravity"}}
+
+// InstalledKinds is AgentKinds narrowed to the ones installed (State.Installed);
+// every kind when installed is nil (unknown) or names none of them.
+func InstalledKinds(installed []AgentKind) []AgentKindInfo {
+	if installed == nil {
+		return AgentKinds
+	}
+	out := make([]AgentKindInfo, 0, len(AgentKinds))
+	for _, k := range AgentKinds {
+		if slices.Contains(installed, k.Kind) {
+			out = append(out, k)
+		}
+	}
+	if len(out) == 0 {
+		return AgentKinds
+	}
+	return out
+}
 
 // RestartErrorMessage words a restart-agent error.
 func RestartErrorMessage(code, detail, name string) string {

@@ -4,6 +4,7 @@ package app
 // workspace. Adding and managing computers are in hdm_dialogs.go.
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -37,8 +38,20 @@ func (a *App) hdsOpenNewWorkspace(sel hdsSel) {
 	}
 	s.newWs, s.newWsStore = true, sel.Store
 	s.newWsFolder, s.newWsName, s.newWsAgent = "", "", "claude"
+	if kinds := herdr.InstalledKinds(sel.State.Installed); !slices.ContainsFunc(kinds, func(k herdr.AgentKindInfo) bool { return k.Kind == "claude" }) {
+		s.newWsAgent = kinds[0].Kind
+	}
+	sel.Store.RefreshAgents()
 	s.newWsBusy, s.newWsErr = false, ""
 	s.browse.open = false
+}
+
+// hdsInstalled is st's installed agents; nil (every kind) without a store.
+func hdsInstalled(st *herdr.Store) []herdr.AgentKind {
+	if st == nil {
+		return nil
+	}
+	return st.State().Installed
 }
 
 func (a *App) hdsDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
@@ -339,7 +352,7 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 			ui.Column(c).Gap(4.875).Children(func() {
 				label(i18n.T("herdr.newWorkspace.start", "Start"))
 				ui.Row(c).Gap(4.875).Wrap().Children(func() {
-					kinds := append([]herdr.AgentKindInfo{{Kind: "", Title: i18n.T("herdr.newWorkspace.nothing", "Nothing")}}, herdr.AgentKinds...)
+					kinds := append([]herdr.AgentKindInfo{{Kind: "", Title: i18n.T("herdr.newWorkspace.nothing", "Nothing")}}, herdr.InstalledKinds(hdsInstalled(s.newWsStore))...)
 					for _, k := range kinds {
 						k := k
 						on := s.newWsAgent == k.Kind

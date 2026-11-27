@@ -63,6 +63,18 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  the Mac, so every phone and computer on it shows the same; null when
      *  its Alma can't keep them. */
     var pinned by mutableStateOf<List<String>?>(null); private set
+    /** The agents a new tab can start on the computer (its
+     *  /api/herdr/agents); null when it can't tell, or is an older Alma,
+     *  and the menus list every kind. */
+    var installed by mutableStateOf<Set<String>?>(null); private set
+
+    /** The agents for a New Tab or New Workspace menu: the installed ones,
+     *  every kind when that isn't known (Discord: flyingcrp). */
+    val startable: List<AgentKind>
+        get() {
+            val have = installed ?: return AgentKind.entries
+            return AgentKind.entries.filter { it.raw in have }.ifEmpty { AgentKind.entries }
+        }
     /** The agent pane on screen now, so its notifications don't banner. */
     var visiblePane: String? = null
 
@@ -387,6 +399,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         if (available != true) return
         loadMutes()
         loadPins()
+        scope.launch { loadAgents() }
         var wait = 1.0
         // A socket that just closed redials once straight away before the
         // page says it lost the Mac: a tunnel moving between the relay and
@@ -788,6 +801,19 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         val r = backend.put("/api/herdr/mutes", JsonValue.of("tab" to tab.id, "muted" to on))
         if (!r.isOK || !takeMutes(r.json) || mutedTabs == null) throw AgentError("The computer answered with HTTP ${r.status}.")
         if (on) AgentNotifications.remove(snapshot.panes(tab).map { it.id }.toSet())
+    }
+
+    private suspend fun loadAgents() {
+        val r = try { backend.get("/api/herdr/agents") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        if (r == null || !r.isOK) return
+        installed = r.json?.get("installed")?.array?.mapNotNull { it.string }?.toSet()?.takeIf { it.isNotEmpty() }
+    }
+
+    /** Reads the installed agents again for a menu just opened, so one
+     *  installed since shows without reconnecting. */
+    fun refreshAgents() {
+        if (available != true) return
+        scope.launch { loadAgents() }
     }
 
     /** `prune` is false after a write that failed, so a Mac that keeps

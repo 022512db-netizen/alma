@@ -1,0 +1,49 @@
+import { execFileSync } from 'child_process';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import os from 'os';
+import path from 'path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { agentsOnPath, parseShellProbe, shellProbeScript } from './installed-agents';
+
+const dirs: string[] = [];
+afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+function binDir(names: string[], mode = 0o755): string {
+    const d = mkdtempSync(path.join(os.tmpdir(), 'alma-agents-'));
+    dirs.push(d);
+    for (const n of names) {
+        writeFileSync(path.join(d, n), '#!/bin/sh\n');
+        chmodSync(path.join(d, n), mode);
+    }
+    return d;
+}
+
+describe('installed herdr agents', () => {
+    it.skipIf(process.platform === 'win32')('finds only the commands present in PATH', () => {
+        const a = binDir(['claude', 'codex']);
+        const b = binDir(['amp']);
+        const found = agentsOnPath([a, b].join(path.delimiter));
+        expect(found.has('claude')).toBe(true);
+        expect(found.has('codex')).toBe(true);
+        expect(found.has('amp')).toBe(true);
+        expect(found.has('pi')).toBe(false);
+        expect(found.has('omp')).toBe(false);
+    });
+
+    it.skipIf(process.platform === 'win32')('a file that is not executable is not an install', () => {
+        expect(agentsOnPath(binDir(['pi'], 0o644)).has('pi')).toBe(false);
+    });
+
+    it('reads the marked lines of the shell probe and ignores the rc files chatter', () => {
+        const out = 'Welcome to zsh\n@@alma-agent:claude\nnvm: using node 22\n@@alma-agent:omp\r\n@@alma-agent:rm -rf\n';
+        expect([...parseShellProbe(out)]).toEqual(['claude', 'omp']);
+    });
+
+    it.skipIf(process.platform === 'win32')('the probe script runs in sh and reports what PATH has', () => {
+        const d = binDir(['codex', 'agy']);
+        const out = execFileSync('/bin/sh', ['-c', shellProbeScript()], { env: { ...process.env, PATH: `${d}:/usr/bin:/bin` } }).toString();
+        expect([...parseShellProbe(out)]).toEqual(['codex', 'agy']);
+    });
+});

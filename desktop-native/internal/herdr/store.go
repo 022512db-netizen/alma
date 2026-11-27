@@ -237,6 +237,10 @@ type State struct {
 	// CanArchive is false against an older one, which can't.
 	Archived   int
 	CanArchive bool
+	// Installed is the agents a new tab can start on the host (its
+	// /api/herdr/agents); nil when it can't tell or is an older Alma, and
+	// the menus list every kind.
+	Installed []AgentKind
 }
 
 // How /api/herdr/info is retried while the host can't be reached; vars so
@@ -397,6 +401,7 @@ func (s *Store) run(ctx context.Context) {
 	}
 	go s.loadMutes(ctx)
 	go s.loadPins(ctx)
+	go s.loadAgents(ctx)
 	delay := time.Second
 	// A socket that just closed redials once straight away before the page
 	// says it lost the host: a tunnel moving between the relay and the LAN
@@ -969,6 +974,45 @@ func (s *Store) setMuted(ctx context.Context, body map[string]any) error {
 }
 
 // ---- pins (pinned chats, the same on every client of the host) ----
+
+func (s *Store) loadAgents(ctx context.Context) {
+	r, err := s.Backend.Get(ctx, "/api/herdr/agents")
+	if err != nil || !r.OK {
+		return
+	}
+	s.takeAgents(r.JSON)
+}
+
+// takeAgents reads /api/herdr/agents: {installed: [kind…] | null}.
+func (s *Store) takeAgents(v any) {
+	l, ok := jobj(v)["installed"].([]any)
+	var kinds []AgentKind
+	if ok {
+		kinds = make([]AgentKind, 0, len(l))
+		for _, x := range l {
+			if k, ok := x.(string); ok && k != "" {
+				kinds = append(kinds, AgentKind(k))
+			}
+		}
+		if len(kinds) == 0 {
+			kinds = nil
+		}
+	}
+	s.update(func(st *State) { st.Installed = kinds })
+}
+
+// RefreshAgents reads the installed agents again, for a New Tab menu just
+// opened: an agent installed since shows without restarting Alma.
+func (s *Store) RefreshAgents() {
+	if s.State().Available != AvailYes {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		s.loadAgents(ctx)
+	}()
+}
 
 func (s *Store) loadPins(ctx context.Context) {
 	r, err := s.Backend.Get(ctx, "/api/herdr/pins")

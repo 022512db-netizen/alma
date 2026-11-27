@@ -625,16 +625,16 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 } else {
                     val ws = current(snapshot) ?: snapshot.workspaces.singleOrNull()
                     Box {
-                        NavGroupIcon("plus", enabled = ws != null || snapshot.workspaces.isNotEmpty(), contentDescription = "New Tab", tint = Theme.accent, width = 44.dp) { newTabMenu = true }
+                        NavGroupIcon("plus", enabled = ws != null || snapshot.workspaces.isNotEmpty(), contentDescription = "New Tab", tint = Theme.accent, width = 44.dp) { newTabMenu = true; agents?.refreshAgents() }
                         IosMenu(
                             newTabMenu, { newTabMenu = false },
                             // `Section("New Tab in …")`; with no space chosen, each
                             // agent is a nested `Menu` of the spaces.
                             if (ws != null) {
                                 listOf(MenuItem.Header("New Tab in ${ws.label}")) +
-                                    AgentKind.entries.map { agent -> MenuItem(agent.title, icon = { AgentMenuMark(agent) }) { start(agent, ws) } }
+                                    (agents?.startable ?: AgentKind.entries).map { agent -> MenuItem(agent.title, icon = { AgentMenuMark(agent) }) { start(agent, ws) } }
                             } else {
-                                listOf(MenuItem.Header("New Tab")) + AgentKind.entries.map { agent ->
+                                listOf(MenuItem.Header("New Tab")) + (agents?.startable ?: AgentKind.entries).map { agent ->
                                     MenuItem(
                                         agent.title,
                                         icon = { AgentMenuMark(agent) },
@@ -1572,7 +1572,8 @@ internal fun NewWorkspaceSheet(
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf("") }
-    var agent by remember { mutableStateOf<AgentKind?>(AgentKind.Claude) }
+    var agent by remember { mutableStateOf<AgentKind?>(agents.startable.let { if (AgentKind.Claude in it) AgentKind.Claude else it.first() }) }
+    LaunchedEffect(Unit) { agents.refreshAgents() }
     var creating by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val app = LocalApp.current
@@ -1670,7 +1671,7 @@ internal fun NewWorkspaceSheet(
                     IosMenu(
                         picker, { picker = false },
                         listOf(MenuItem("Nothing", checked = agent == null) { agent = null }) +
-                            AgentKind.entries.map { k -> MenuItem(k.title, checked = agent == k, icon = { AgentMenuMark(k) }) { agent = k } },
+                            agents.startable.map { k -> MenuItem(k.title, checked = agent == k, icon = { AgentMenuMark(k) }) { agent = k } },
                         offset = DpOffset((-12).dp, 48.dp),
                         alignment = Alignment.TopEnd,
                     )

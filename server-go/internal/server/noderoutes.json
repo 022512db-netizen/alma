@@ -222,6 +222,7 @@
 {"method":"GET","path":"/api/heartbeat/status"},
 {"method":"USE","path":"/api/herdr-remote/"},
 {"method":"WS","path":"/api/herdr-remote/:rest"},
+{"method":"GET","path":"/api/herdr/agents"},
 {"method":"POST","path":"/api/herdr/answer"},
 {"method":"GET","path":"/api/herdr/archive"},
 {"method":"POST","path":"/api/herdr/archive"},

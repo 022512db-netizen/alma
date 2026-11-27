@@ -86,6 +86,18 @@ final class AgentsModel {
     /// Mac for all its clients; nil when its Alma doesn't keep them (an
     /// older one), and the phone keeps its own.
     private(set) var pinned: [String]?
+    /// The agents a new tab can start on the computer (its
+    /// /api/herdr/agents); nil when it can't tell, or is an older Alma,
+    /// and the menus list every kind.
+    private(set) var installed: Set<String>?
+
+    /// The agents for a New Tab or New Workspace menu: the installed ones,
+    /// every kind when that isn't known (Discord: flyingcrp).
+    var startable: [AgentKind] {
+        guard let installed else { return AgentKind.allCases }
+        let kinds = AgentKind.allCases.filter { installed.contains($0.rawValue) }
+        return kinds.isEmpty ? AgentKind.allCases : kinds
+    }
     /// The pull request each pane's folder is on, by pane id. Empty from an
     /// older Alma, or a computer without `gh`.
     private(set) var prs: [String: HerdrPR] = [:]
@@ -292,6 +304,7 @@ final class AgentsModel {
         guard available == true else { return }
         await loadMutes()
         await loadPins()
+        await loadAgents()
         var delay: Double = 1
         // A socket that just closed redials once straight away before the
         // page says it lost the Mac: a tunnel moving between the relay and
@@ -836,6 +849,16 @@ final class AgentsModel {
         let r = try await backend.put("/api/herdr/mutes", json: ["tab": .string(tab.id), "muted": .bool(on)])
         guard r.isOK, takeMutes(r.json), mutedTabs != nil else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
         if on { AgentNotifications.remove(panes: Set(snapshot.panes(in: tab).map(\.id))) }
+    }
+
+    /// Reads the installed agents again, for a menu about to show, so one
+    /// installed since shows without reconnecting.
+    func loadAgents() async {
+        guard available == true,
+              let r = try? await backend.get("/api/herdr/agents"), r.isOK,
+              let list = r.json?["installed"]?.array else { return }
+        let kinds = Set(list.compactMap(\.string))
+        installed = kinds.isEmpty ? nil : kinds
     }
 
     private func loadPins() async {

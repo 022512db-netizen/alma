@@ -309,6 +309,9 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		szTitleTip(c, p, nt, i18n.T("herdr.sidebar.newTab", "New tab")) // z6: title=, the system tooltip
 		if nt.Clicked() && online && !s.starting {
 			s.newTabMenu = !s.newTabMenu
+			if s.newTabMenu {
+				sel.Store.RefreshAgents()
+			}
 		}
 		a.hdsNewTabMenu(c, p, nt, sel, project)
 	})
@@ -633,7 +636,7 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 		ws := *cur
 		hdsSection(c, p, ws.Label, 4.875)
 		// A plain shell first: a tab needn't start an agent.
-		kinds := append([]herdr.AgentKindInfo{{Kind: "", Title: i18n.T("herdr.newTab.terminal", "Terminal")}}, herdr.AgentKinds...)
+		kinds := append([]herdr.AgentKindInfo{{Kind: "", Title: i18n.T("herdr.newTab.terminal", "Terminal")}}, herdr.InstalledKinds(sel.State.Installed)...)
 		for _, k := range kinds {
 			b := ui.ButtonBase(c.Key("agent-"+string(k.Kind))).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(k.Title)
 			if b.Hovered() {
