@@ -41,6 +41,11 @@ export const app = {
         switch (name) {
             case 'userData':
                 return getDefaultUserDataPath();
+            case 'logs':
+                // userData/logs: the folder the app's "Open Log Folder" opens
+                // (desktop-native fa6LogDir). Unnamed, it was the server's
+                // working directory, so screen-sharing.log was nowhere to find.
+                return path.join(getDefaultUserDataPath(), 'logs');
             case 'home':
                 return os.homedir();
             case 'appData':
