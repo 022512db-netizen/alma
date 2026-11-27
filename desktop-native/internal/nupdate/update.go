@@ -41,6 +41,10 @@ type Updater struct {
 	NotesURL string
 	// NotesFeedURL (ReleasesAtomURL) stands in when NotesURL fails.
 	NotesFeedURL string
+	// Language is the UI language ("zh", "ja", "en"; i18n.Language): the
+	// notes show its translation where a release carries one, English
+	// otherwise. Nil reads English.
+	Language func() string
 
 	mu         sync.Mutex
 	staged     string       // work dir of the update the helper will swap in
@@ -140,7 +144,10 @@ func (u *Updater) Check(ctx context.Context) (*Update, error) {
 	if _, err := checkURL(abs.String()); err != nil {
 		return nil, err
 	}
-	notes := feed.ReleaseNotes
+	notes := feed.ReleaseNotes // English: the workflow keeps translations out of the feeds
+	if notesSection.MatchString(notes) {
+		notes = localizeNotes(notes, u.language())
+	}
 	if all, err := u.notesSince(ctx, c.Version, feed.Version); err != nil {
 		log.Printf("nupdate: release notes since %s: %v", c.Version, err)
 	} else if all != "" {

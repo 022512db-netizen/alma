@@ -71,7 +71,14 @@ func (u *Updater) notesSince(ctx context.Context, from, to string) (string, erro
 	} else {
 		u.saveNotesCache(rels)
 	}
-	return mergeNotes(rels, from, to), nil
+	return mergeNotes(rels, from, to, u.language()), nil
+}
+
+func (u *Updater) language() string {
+	if u.Language == nil {
+		return "en"
+	}
+	return u.Language()
 }
 
 func (u *Updater) fetchReleases(ctx context.Context, rawURL string, decode func(io.Reader) ([]release, error)) ([]release, error) {
@@ -132,6 +139,9 @@ func decodeReleasesAtom(r io.Reader) ([]release, error) {
 }
 
 var (
+	atomDetails = regexp.MustCompile(`(?i)<details[^>]*>`)
+	atomSummary = regexp.MustCompile(`(?is)<summary[^>]*>(.*?)</summary>`)
+	atomDetEnd  = regexp.MustCompile(`(?i)</details\s*>`)
 	atomHeading = regexp.MustCompile(`(?is)<h([1-6])[^>]*>(.*?)</h[1-6]>`)
 	atomItem    = regexp.MustCompile(`(?is)<li[^>]*>(.*?)</li>`)
 	atomStrong  = regexp.MustCompile(`(?is)<(?:strong|b)>(.*?)</(?:strong|b)>`)
@@ -142,8 +152,17 @@ var (
 )
 
 // htmlNotesToMarkdown turns the notes' HTML back into the markdown the
-// update dialog reads: headings, list items, bold and code.
+// update dialog reads: headings, list items, bold and code. A release's
+// translations (<details><summary>中文</summary>…</details>, see
+// localizeNotes) keep their details and summary tags, as in the markdown
+// the API returns. The \x00 marks can't come from XML, so tags in the text
+// itself stay text.
 func htmlNotesToMarkdown(s string) string {
+	s = atomDetails.ReplaceAllString(s, "\n\x00details\x00\n")
+	s = atomSummary.ReplaceAllStringFunc(s, func(m string) string {
+		return "\x00summary\x00" + atomTag.ReplaceAllString(atomSummary.FindStringSubmatch(m)[1], "") + "\x00/summary\x00\n\n"
+	})
+	s = atomDetEnd.ReplaceAllString(s, "\n\x00/details\x00\n")
 	s = atomHeading.ReplaceAllStringFunc(s, func(m string) string {
 		g := atomHeading.FindStringSubmatch(m)
 		return "\n" + strings.Repeat("#", int(g[1][0]-'0')) + " " + strings.TrimSpace(g[2]) + "\n\n"
@@ -154,6 +173,7 @@ func htmlNotesToMarkdown(s string) string {
 	s = atomBreak.ReplaceAllString(s, "\n")
 	s = atomTag.ReplaceAllString(s, "")
 	s = html.UnescapeString(s)
+	s = strings.NewReplacer("\x00details\x00", "<details>", "\x00/details\x00", "</details>", "\x00summary\x00", "<summary>", "\x00/summary\x00", "</summary>").Replace(s)
 	var out []string
 	for _, l := range strings.Split(s, "\n") {
 		l = strings.TrimRight(l, " \t")
@@ -215,8 +235,8 @@ func (u *Updater) saveNotesCache(rels []release) {
 }
 
 // mergeNotes joins the notes of the releases in (from, to], newest first,
-// each under a "## <version>" heading.
-func mergeNotes(rels []release, from, to string) string {
+// each under a "## <version>" heading, in lang where a release has it.
+func mergeNotes(rels []release, from, to, lang string) string {
 	type entry struct{ version, body string }
 	var picked []entry
 	seen := map[string]bool{}
@@ -229,7 +249,7 @@ func mergeNotes(rels []release, from, to string) string {
 			continue
 		}
 		seen[v] = true
-		body := strings.TrimSpace(strings.ReplaceAll(r.Body, "\r\n", "\n"))
+		body := localizeNotes(r.Body, lang)
 		picked = append(picked, entry{v, body})
 	}
 	sort.SliceStable(picked, func(i, j int) bool { return Compare(picked[i].version, picked[j].version) > 0 })
@@ -248,4 +268,66 @@ func mergeNotes(rels []release, from, to string) string {
 		b.WriteString(body)
 	}
 	return b.String()
+}
+
+// A release's notes are English, followed by a collapsed section for each
+// translation the release workflow (yetone/alma-releases,
+// publish-platform.yml) wrote:
+//
+//	## Features
+//	- …
+//
+//	<details lang="zh-CN">
+//	<summary>中文</summary>
+//
+//	## 新功能
+//	- …
+//
+//	</details>
+//
+// GitHub shows the English with the translations folded under it, and its
+// Atom feed keeps <details> and <summary> but not their attributes, so the
+// summary names the language (lang is only a hint). Releases from before
+// carry English alone.
+var notesSection = regexp.MustCompile(`(?is)<details([^>]*)>\s*<summary[^>]*>(.*?)</summary>(.*?)</details\s*>`)
+
+var notesLangAttr = regexp.MustCompile(`(?i)\blang\s*=\s*["']?([a-z]{2})`)
+
+// notesSectionLang names the translation a section holds: "zh", "ja", or
+// "" for a <details> that is part of the notes themselves.
+func notesSectionLang(attrs, summary string) string {
+	switch strings.ToLower(strings.TrimSpace(atomTag.ReplaceAllString(summary, ""))) {
+	case "中文", "简体中文", "簡體中文", "chinese", "simplified chinese":
+		return "zh"
+	case "日本語", "japanese":
+		return "ja"
+	}
+	if m := notesLangAttr.FindStringSubmatch(attrs); m != nil {
+		if l := strings.ToLower(m[1]); l == "zh" || l == "ja" {
+			return l
+		}
+	}
+	return ""
+}
+
+// localizeNotes picks lang's translation out of a release's notes, or the
+// English without the translations when the release has none for lang.
+func localizeNotes(body, lang string) string {
+	body = strings.ReplaceAll(body, "\r\n", "\n")
+	var want string
+	en := notesSection.ReplaceAllStringFunc(body, func(m string) string {
+		g := notesSection.FindStringSubmatch(m)
+		l := notesSectionLang(g[1], g[2])
+		if l == "" {
+			return m
+		}
+		if l == lang && want == "" {
+			want = strings.TrimSpace(g[3])
+		}
+		return ""
+	})
+	if want != "" {
+		return want
+	}
+	return strings.TrimSpace(atomBlank.ReplaceAllString(en, "\n\n"))
 }
