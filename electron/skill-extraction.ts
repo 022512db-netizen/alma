@@ -5,6 +5,7 @@ import { getEffectiveToolModel } from './tool-model';
 import { parseModelString } from './model-utils';
 import { getAIModelByProviderId } from './ai-model';
 import { skillsManager } from './skills/skillsManager';
+import { sanitizeSkillMd } from './skills/frontmatter-repair';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -323,7 +324,10 @@ export async function saveExtractedSkill(
         }
 
         const skillFilePath = path.join(skillDir, 'SKILL.md');
-        fs.writeFileSync(skillFilePath, skillContent, 'utf-8');
+        // A description holding ": " (its "Trigger: …" list) is quoted, so
+        // the file reads as YAML everywhere (alma-releases#730).
+        const previous = action === 'updated' && fs.existsSync(skillFilePath) ? fs.readFileSync(skillFilePath, 'utf-8') : null;
+        fs.writeFileSync(skillFilePath, sanitizeSkillMd(skillContent), 'utf-8');
         console.log(`[SkillExtraction] ${action} skill at: ${skillFilePath}`);
 
         // Refresh skills manager to pick up the new/updated skill
@@ -334,7 +338,12 @@ export async function saveExtractedSkill(
         const savedSkill = allSkills.find(s => s.path === skillDir);
 
         if (!savedSkill) {
+            // A skill that doesn't load isn't left behind to fail every
+            // reload: a new one goes, an update gets its old file back.
             console.error('[SkillExtraction] Saved skill not found after refresh');
+            if (action === 'created') fs.rmSync(skillDir, { recursive: true, force: true });
+            else if (previous !== null) fs.writeFileSync(skillFilePath, previous, 'utf-8');
+            await skillsManager.refresh();
             return null;
         }
 

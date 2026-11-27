@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/skills"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 )
 
@@ -564,7 +565,13 @@ func (s *Service) saveExtractedSkill(ctx context.Context, analysis *jsonx.Object
 		}
 	}
 	file := filepath.Join(dir, "SKILL.md")
-	if err := os.WriteFile(file, []byte(content), 0o666); err != nil {
+	// A description holding ": " (its "Trigger: …" list) is quoted, so the
+	// file reads as YAML everywhere (alma-releases#730).
+	var previous []byte
+	if action == "updated" {
+		previous, _ = os.ReadFile(file)
+	}
+	if err := os.WriteFile(file, []byte(skills.SanitizeSkillMd(content)), 0o666); err != nil {
 		return fail(err)
 	}
 	log.Printf("[SkillExtraction] %s skill at: %s", action, file)
@@ -583,7 +590,15 @@ func (s *Service) saveExtractedSkill(ctx context.Context, analysis *jsonx.Object
 		}
 	}
 	if saved == nil {
+		// A skill that doesn't load isn't left behind to fail every
+		// reload: a new one goes, an update gets its old file back.
 		log.Print("[SkillExtraction] Saved skill not found after refresh")
+		if action == "created" {
+			_ = os.RemoveAll(dir)
+		} else if previous != nil {
+			_ = os.WriteFile(file, previous, 0o666)
+		}
+		_ = s.Skills.Reload(ctx)
 		return nil
 	}
 	out := jsonx.NewObject()

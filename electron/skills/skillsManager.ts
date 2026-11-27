@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { app } from '../headless/electron-shim';
 import { createHash } from 'crypto';
-import * as yaml from 'yaml';
+import { parseFrontmatter } from './frontmatter-repair';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -260,7 +260,7 @@ class SkillsManager {
         const [, yamlContent, markdownContent] = frontmatterMatch;
 
         try {
-            const metadata = yaml.parse(yamlContent) as SkillMetadata;
+            const metadata = parseFrontmatter(yamlContent) as SkillMetadata;
 
             // Validate required fields
             if (!metadata.name || typeof metadata.name !== 'string') {

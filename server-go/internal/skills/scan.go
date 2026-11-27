@@ -28,7 +28,7 @@ func parseSkillMd(content string) (meta *jsonx.Object, body string, ok bool) {
 	if m == nil {
 		return nil, "", false
 	}
-	v, err := parseYAML(m[1])
+	v, err := parseFrontmatter(m[1])
 	if err != nil {
 		return nil, "", false
 	}
