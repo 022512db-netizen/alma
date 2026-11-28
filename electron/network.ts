@@ -8,6 +8,7 @@ import * as https from 'node:https';
 import type * as tlsTypes from 'node:tls';
 import { resolveCaCertPath, loadCaBundle } from './services/customCa';
 import { buildProxyUrl, createProxyNodeAgent } from './nodeProxyAgent';
+import { magpieAgentUserAgent } from './magpie-agent';
 import { ALMA_ACTIVITY_KEY_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER } from './network-hints';
 export { ALMA_ACTIVITY_KEY_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER } from './network-hints';
 
@@ -955,6 +956,9 @@ export const networkFetch: typeof fetch = async (input, init = {}) => {
     const headers = new Headers(init.headers ?? undefined);
     if (settings.userAgent && !loopback) {
         headers.set('User-Agent', settings.userAgent);
+    } else {
+        const magpieUA = magpieAgentUserAgent(headers, app.getVersion());
+        if (magpieUA) headers.set('User-Agent', magpieUA);
     }
 
     const dispatcher = loopback ? undefined : getDispatcher(settings);

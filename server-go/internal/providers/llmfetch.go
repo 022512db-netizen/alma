@@ -145,6 +145,8 @@ func LLMFetch(o LLMFetchOptions) func(*http.Request) (*http.Response, error) {
 		loopback := isLoopbackHost(req.URL.Hostname())
 		if s.UserAgent != "" && !loopback {
 			req.Header.Set("User-Agent", s.UserAgent)
+		} else if ua, ok := magpieAgentUA(req.Header); ok {
+			req.Header.Set("User-Agent", ua)
 		}
 		if !loopback && s.Proxy.Enabled && s.Proxy.Type == "system" {
 			s.Proxy = o.systemProxy(req)
