@@ -180,7 +180,7 @@ func (ss *k3LiveSess) z4RtcStart(r *z4Rtc, relayOnly bool, fetched any) {
 		default:
 		}
 	}
-	s, err := herdr.Z4NewRTCSend(ice, relayOnly, herdr.Z4RTCHandlers{
+	s, err := herdr.Z4NewRTCSendWith(ice, relayOnly, herdr.Z4RTCOptions{Align16: true}, herdr.Z4RTCHandlers{
 		Offer: func(sdp string) { push(map[string]any{"type": "rtc_offer", "sdp": sdp, "iceServers": ice}) },
 		ICE:   func(c webrtc.ICECandidateInit) { push(map[string]any{"type": "rtc_ice", "candidate": c}) },
 		State: func(state string) { ss.z4RtcState(r, s, state) },

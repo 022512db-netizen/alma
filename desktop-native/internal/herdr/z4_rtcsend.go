@@ -99,6 +99,12 @@ type Z4RTCOptions struct {
 	// for it, and Z4HEVC444Available): sharp coloured text at the
 	// bitrate H.264 4:2:0 needs for blurred one.
 	HEVC444 bool
+	// Align16 encodes at sizes that are multiples of 16 (the picture is
+	// scaled a few pixels to fit). The sidebar browser's page comes at any
+	// width, and some Android phones' hardware H.264 decoders turn a width
+	// that is not a multiple of 16 into horizontal stripes (Discord:
+	// tangcuyu); a screen's sizes are standard and stay as they are.
+	Align16 bool
 }
 
 // Z4RTCLimits are the limits a viewer may change while the session runs
@@ -942,6 +948,11 @@ func z4Fit(w, h, mw, mh int) (int, int) {
 	return max(2, int(float64(w)*sc)&^1), max(2, int(float64(h)*sc)&^1)
 }
 
+// z4Align16 is n rounded down to a multiple of 16 (16 at least).
+func z4Align16(n int) int {
+	return max(16, n&^15)
+}
+
 func (s *Z4RTCSend) encode(img *image.RGBA, key bool) error {
 	b := img.Bounds()
 	if b.Dx() < 2 || b.Dy() < 2 {
@@ -957,9 +968,17 @@ func (s *Z4RTCSend) encode(img *image.RGBA, key bool) error {
 		mw, mh = z4RTCFallbackW, z4RTCFallbackH
 	}
 	w, h := z4Fit(b.Dx(), b.Dy(), mw, mh)
+	align := s.opts.Align16
 	s.mu.Unlock()
+	if align {
+		w, h = z4Align16(w), z4Align16(h)
+	}
 	enc, key, w, h, err := s.encoderFor(w, h, prof, key, func() (int, int) {
-		return z4Fit(b.Dx(), b.Dy(), z4RTCFallbackW, z4RTCFallbackH)
+		fw, fh := z4Fit(b.Dx(), b.Dy(), z4RTCFallbackW, z4RTCFallbackH)
+		if align {
+			fw, fh = z4Align16(fw), z4Align16(fh)
+		}
+		return fw, fh
 	})
 	if enc == nil {
 		return err

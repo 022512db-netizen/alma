@@ -203,3 +203,14 @@ func TestZ4RTCSendLoop(t *testing.T) {
 	}
 	t.Logf("profile %s, %d frames decoded, estimate %d", z4ProfileOf(s.track.bound()), r.Frames(), s.bwe.GetTargetBitrate())
 }
+
+// The sidebar browser's page comes at any width; some Android phones'
+// hardware decoders stripe a width that is not a multiple of 16 (Discord:
+// tangcuyu), so that session encodes at multiples of 16.
+func TestZ4Align16(t *testing.T) {
+	for _, c := range [][2]int{{486, 480}, {1024, 1024}, {1022, 1008}, {766, 752}, {14, 16}, {2, 16}} {
+		if got := z4Align16(c[0]); got != c[1] {
+			t.Errorf("z4Align16(%d) = %d, want %d", c[0], got, c[1])
+		}
+	}
+}
