@@ -28,6 +28,8 @@ data class AppSettings(
     val lightTheme: String?,
     val projectOrder: List<String>,
     val favoriteModels: List<String>,
+    /** Settings → Chat "Auto-collapse reasoning": live thinking stays folded until opened. */
+    val autoCollapseReasoning: Boolean = false,
 ) {
     companion object {
         fun from(json: JsonValue?) = AppSettings(
@@ -38,6 +40,7 @@ data class AppSettings(
             lightTheme = json?.get("themeConfig")?.get("lightTheme")?.string,
             projectOrder = json?.get("ui")?.get("projectSidebarOrder")?.array?.mapNotNull { it.string } ?: emptyList(),
             favoriteModels = json?.get("favoriteModels")?.array?.mapNotNull { it.string } ?: emptyList(),
+            autoCollapseReasoning = json?.get("chat")?.get("autoCollapseReasoning")?.bool ?: false,
         )
     }
 }

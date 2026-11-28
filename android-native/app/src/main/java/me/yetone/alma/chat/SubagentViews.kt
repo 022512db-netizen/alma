@@ -244,8 +244,18 @@ fun SubagentDetailView(part: Part, threadId: String) {
     val running = model?.running(call, generating) ?: (!call.finished && generating)
     val currentState: State<Pair<SubagentCall, Boolean>> = rememberUpdatedState(call to generating)
 
+    // The page opens on its tail — the newest step and its answer — and
+    // follows new steps while the reader stays there (Discord: tangcuyu).
+    val scroll = rememberScrollState()
+    var followedMax by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(scroll.maxValue) {
+        val max = scroll.maxValue
+        if (max == Int.MAX_VALUE) return@LaunchedEffect
+        if (followedMax < 0 || scroll.value >= followedMax - 48) scroll.scrollTo(max)
+        followedMax = max
+    }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Theme.Spacing.gutter).iosBottomSafeArea(),
+        Modifier.fillMaxSize().verticalScroll(scroll).padding(Theme.Spacing.gutter).iosBottomSafeArea(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -374,7 +384,7 @@ private fun SubagentTranscript(call: SubagentCall, running: Boolean, model: Suba
     if (t != null && t.parts.isNotEmpty()) {
         // The agent's own turn, drawn like any reply. Not the thread's
         // message: no retry, and its tool rows open their own sheets.
-        CompositionLocalProvider(LocalThread provides null) {
+        CompositionLocalProvider(LocalThread provides null, LocalHoldSettledActivity provides false) {
             Box(Modifier.outsetHorizontal(Theme.Spacing.gutter)) {
                 MessageRow(t, isLast = true, generating = running && model.live)
             }

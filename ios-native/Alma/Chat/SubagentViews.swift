@@ -177,6 +177,10 @@ struct SubagentDetailView: View {
     @State private var model: SubagentModel?
     @State private var showPrompt = false
     @State private var runToken = 0
+    /// The page opens on its tail — the newest step and its answer — and
+    /// follows new steps while the reader stays there (Discord: tangcuyu).
+    @State private var following = true
+    @State private var nearEnd = true
 
     /// The call as the thread has it now (the sheet opened on a copy).
     private var current: SubagentCall {
@@ -219,6 +223,9 @@ struct SubagentDetailView: View {
             }
             .padding(Theme.Spacing.gutter)
         }
+        .chatScrollAnchor(following: following)
+        .onScrollNearEnd { nearEnd = $0 }
+        .onScrollDrag { dragging in following = dragging ? false : nearEnd }
         .navigationTitle(call.agentType ?? String(localized: "Subagent"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: runToken) {
@@ -308,6 +315,7 @@ struct SubagentDetailView: View {
             // message: no retry, and its tool rows open their own sheets.
             MessageRow(message: t, isLast: true, generating: running && model?.live == true)
                 .environment(nil as ThreadModel?)
+                .environment(\.holdSettledActivity, false)
                 .padding(.horizontal, -Theme.Spacing.gutter)
             if !running, let r = model?.task?.result ?? call.result, !t.plainText.contains(r.prefix(200)) {
                 resultSection(r)
@@ -443,5 +451,20 @@ private struct SubagentRow: View {
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+private extension View {
+    /// Whether the scroll view sits at (or within a few points of) its end.
+    /// Nothing before iOS 18, where the anchor alone keeps the end.
+    @ViewBuilder
+    func onScrollNearEnd(_ action: @escaping (Bool) -> Void) -> some View {
+        if #available(iOS 18, *) {
+            onScrollGeometryChange(for: Bool.self) { g in
+                g.contentOffset.y + g.containerSize.height >= g.contentSize.height + g.contentInsets.bottom - 24
+            } action: { _, near in action(near) }
+        } else {
+            self
+        }
     }
 }

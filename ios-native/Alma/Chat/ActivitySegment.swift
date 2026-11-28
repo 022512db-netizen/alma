@@ -128,6 +128,8 @@ struct ActivitySegment: View {
     @State private var selected: Part?
     @Environment(WorkspaceModel.self) private var workspace: WorkspaceModel?
     @Environment(ThreadModel.self) private var thread: ThreadModel?
+    @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.holdSettledActivity) private var holdSettled
 
     private static let maxAvatars = 8
     /// The avatars' centre, where the rail's line runs.
@@ -141,7 +143,11 @@ struct ActivitySegment: View {
         if waitsOnApproval { return true }
         // A tap folds it even live: a long run's thinking must not fill
         // the screen with no way to close it (X feedback).
-        return userOpen ?? (live || holdOpen || DevFlags.expandAll)
+        if let userOpen { return userOpen }
+        // Settings → Chat "Auto-collapse reasoning" keeps live thinking
+        // folded until it is opened, as on desktop (messages_activity.go).
+        if live, app?.settings.autoCollapseReasoning == true, phases.allSatisfy({ $0.kind == .thinking }) { return false }
+        return live || (holdOpen && holdSettled) || DevFlags.expandAll
     }
 
     private func seconds(_ phase: ActivityPhase, in phases: [ActivityPhase]) -> Double? {
@@ -370,4 +376,13 @@ struct ActivityToolRow: View {
         .padding(.vertical, 5)
         .contentShape(Rectangle())
     }
+}
+
+extension EnvironmentValues {
+    /// Whether a streaming message keeps its settled activity laid out
+    /// until the turn ends. A subagent's page turns it off: its transcript
+    /// is one long message, so every step it took stayed open while it
+    /// ran — a wall of thinking with the newest step at the bottom
+    /// (Discord: tangcuyu).
+    @Entry var holdSettledActivity: Bool = true
 }

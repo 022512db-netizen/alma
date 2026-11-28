@@ -15,6 +15,8 @@ struct AppSettings: Sendable, Equatable {
     var projectOrder: [String]
     /// Models starred on the Mac (`providerId:modelId`), in starred order.
     var favoriteModels: [String]
+    /// Settings → Chat "Auto-collapse reasoning": live thinking stays folded until opened.
+    var autoCollapseReasoning: Bool
 
     init(_ json: JSONValue?) {
         defaultModel = json?["chat"]?["defaultModel"]?.string
@@ -24,6 +26,7 @@ struct AppSettings: Sendable, Equatable {
         lightTheme = json?["themeConfig"]?["lightTheme"]?.string
         projectOrder = json?["ui"]?["projectSidebarOrder"]?.array?.compactMap(\.string) ?? []
         favoriteModels = json?["favoriteModels"]?.array?.compactMap(\.string) ?? []
+        autoCollapseReasoning = json?["chat"]?["autoCollapseReasoning"]?.bool ?? false
     }
 }
 

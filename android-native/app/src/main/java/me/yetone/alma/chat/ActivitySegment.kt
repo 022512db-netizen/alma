@@ -40,6 +40,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import me.yetone.alma.app.LocalApp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -149,6 +151,14 @@ data class ActivityPhase(val kind: Kind, val parts: List<Part>) {
     }
 }
 
+/**
+ * Whether a streaming message keeps its settled activity laid out until
+ * the turn ends. A subagent's page turns it off: its transcript is one
+ * long message, so every step it took stayed open while it ran — a wall
+ * of thinking with the newest step at the bottom (Discord: tangcuyu).
+ */
+val LocalHoldSettledActivity = staticCompositionLocalOf { true }
+
 private const val MAX_AVATARS = 8
 /** The avatars' centre, where the rail's line runs. */
 private val RAIL_X = 12.dp
@@ -180,10 +190,13 @@ fun ActivitySegment(
     val thread = LocalThread.current
     val workspace = thread?.workspace
     val waitsOnApproval = parts.any { it.state == "approval-requested" }
+    val allThinking = phases.all { it.kind == ActivityPhase.Kind.Thinking }
+    // Settings → Chat "Auto-collapse reasoning" keeps live thinking folded
+    // until it is opened, as on desktop (messages_activity.go).
+    val collapseThinking = live && allThinking && LocalApp.current?.settings?.autoCollapseReasoning == true
     // A tap folds it even live: a long run's thinking must not fill the
     // screen with no way to close it (X feedback).
-    val railOpen = waitsOnApproval || (userOpen ?: (live || holdOpen || DevFlags.expandAll))
-    val allThinking = phases.all { it.kind == ActivityPhase.Kind.Thinking }
+    val railOpen = waitsOnApproval || (userOpen ?: (!collapseThinking && (live || (holdOpen && LocalHoldSettledActivity.current) || DevFlags.expandAll)))
     fun seconds(phase: ActivityPhase): Double? =
         phase.thinkingSeconds ?: if (phases.count { it.kind == ActivityPhase.Kind.Thinking } == 1) messageDuration else null
 
