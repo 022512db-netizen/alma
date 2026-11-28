@@ -1288,6 +1288,7 @@
             "title": "一般",
             "keepAwake": "エージェントの作業中はコンピュータをスリープさせない",
             "herdrSkipPermissions": "Claude Code と Codex を権限確認なしで起動",
+            "installAgentSkills": "コーディングエージェントに Alma のスキルを入れる",
             "logs": "ログ",
             "openLogFolder": "ログフォルダを開く",
             "permissionRequest": {

@@ -119,7 +119,17 @@ import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
 import { LanDirectServer } from './lan-direct-server';
 import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW_MS, isPhoneRequest } from './mobile-client-presence';
 import { MOBILE_DEVICE_HEADER, MobileDeviceRevokedError, MobilePushService, registerMobilePushGoBridge } from './mobile-push';
-import { boardHerdrHost, followedHerdrChats, handleHerdrSocket, herdrAvailable, herdrWorkingAgents, registerHerdrRoutes, type HerdrAgentAlert } from './herdr';
+import {
+    boardHerdrHost,
+    followedHerdrChats,
+    handleHerdrSocket,
+    herdrAvailable,
+    herdrWorkingAgents,
+    registerHerdrRoutes,
+    syncAgentSkills,
+    type HerdrAgentAlert,
+} from './herdr';
+import { agentSkillsOn } from './herdr/send-skill';
 import { cronDueSoon, selfUpdater, startSelfUpdater } from './headless/self-update';
 import { BoardService } from './board/board';
 import { registerBoardRoutes } from './board/routes';
@@ -8990,6 +9000,8 @@ export class APIServer {
                 defaultHerdrAgent(parseStoredSettings(databaseService.getSettings()).chat?.coderAgentProviderId, id =>
                     databaseService.getProviderByIdFromDatabaseOnly(id)
                 ),
+            // Settings → General: Alma's skills in the coding agents' folders (send-skill.ts).
+            agentSkills: () => agentSkillsOn(parseStoredSettings(databaseService.getSettings())),
             // The session's name is its first ask; a notification is named after the latest turn.
             summarizeTurn: async turn => {
                 const toolModelResult = await getEffectiveToolModel();
@@ -17633,6 +17645,18 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // generations, so saving an unrelated setting must not trigger one.
         const channelSettingsChanged = (key: string) =>
             Boolean(mergedSettings[key]) && JSON.stringify(existingData[key]) !== JSON.stringify(mergedSettings[key]);
+
+        // Settings → General: Alma's skills for coding agents turned on or off — written or taken away now, not at the next start.
+        const skillsOn = agentSkillsOn(mergedSettings);
+        if (agentSkillsOn(existingData) !== skillsOn) {
+            setTimeout(() => {
+                try {
+                    syncAgentSkills(skillsOn);
+                } catch (err) {
+                    console.warn('[herdr] agent skills:', err);
+                }
+            }, 0);
+        }
 
         // Restart Telegram bot if telegram settings changed
         if (channelSettingsChanged('telegram')) {

@@ -1252,6 +1252,7 @@
             "title": "General",
             "keepAwake": "Keep the computer awake while agents work",
             "herdrSkipPermissions": "Start Claude Code and Codex without permission prompts",
+            "installAgentSkills": "Install Alma's skills for coding agents",
             "logs": "Logs",
             "openLogFolder": "Open Log Folder",
             "permissionRequest": {

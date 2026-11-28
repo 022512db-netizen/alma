@@ -84,6 +84,9 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			}
 			s.toggleRow(c, p, "settings-general-herdr-skip-perms", "general.herdrSkipPermissions",
 				T("settings.general.herdrSkipPermissions", "Start Claude Code and Codex without permission prompts"), "", false)
+			// electron/herdr/send-skill.ts: alma-send-file and alma-swarm in the agents' skills folders; off takes Alma's copies away.
+			s.toggleRow(c, p, "settings-general-agent-skills", "general.installAgentSkills",
+				T("settings.general.installAgentSkills", "Install Alma's skills for coding agents"), "", false)
 			s.d1HerdrNotifyRows(c, p) // d1_herdr_notify.go
 			s.toggleRow(c, p, "settings-general-keep-awake", "general.keepAwakeWhileAgentsWork",
 				T("settings.general.keepAwake", "Keep the computer awake while agents work"), "", false) // ux22_awake.go

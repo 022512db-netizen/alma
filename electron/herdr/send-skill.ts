@@ -75,3 +75,27 @@ export function installManagedSkill(name: string, text: string, dirs = agentSkil
     }
     return written;
 }
+
+/** Settings → General → "Install Alma's skills for coding agents" (general.installAgentSkills), on unless turned off. */
+export function agentSkillsOn(settings: unknown): boolean {
+    const general = (settings as { general?: { installAgentSkills?: unknown } } | null | undefined)?.general;
+    return general?.installAgentSkills !== false;
+}
+
+/** Takes away the copies Alma wrote (MARKER) from each folder; the user's own copies stay. Returns the files removed. */
+export function removeManagedSkill(name: string, dirs = agentSkillDirs()): string[] {
+    const removed: string[] = [];
+    for (const dir of dirs) {
+        const skillDir = path.join(dir, name);
+        const file = path.join(skillDir, 'SKILL.md');
+        try {
+            if (!fs.existsSync(file) || !fs.readFileSync(file, 'utf8').includes(MARKER)) continue;
+            fs.rmSync(file);
+            removed.push(file);
+            if (fs.readdirSync(skillDir).length === 0) fs.rmdirSync(skillDir);
+        } catch {
+            // a folder we may not write: left as it is
+        }
+    }
+    return removed;
+}

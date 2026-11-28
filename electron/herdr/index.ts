@@ -48,7 +48,7 @@ import { HerdrScreenStream, screenSizeRequest } from './screen';
 import { launchUrl, openableUrl, openUrlHere } from './open-url';
 import { forgetOpened, markOpened, pruneOpened, readOpened, SPAWNED_FILE, SPAWNED_MAX } from './opened';
 import { findWorkspace, listWorkspaces, sendTask, taskLine, type TaskAgent, type TaskResult } from './task';
-import { installManagedSkill, installSendSkill } from './send-skill';
+import { agentSkillDirs, installManagedSkill, installSendSkill, removeManagedSkill, SEND_SKILL_NAME } from './send-skill';
 import { SWARM_SKILL, SWARM_SKILL_NAME } from '../swarm/skill';
 import {
     HerdrTaskWatches,
@@ -362,6 +362,8 @@ export interface HerdrOptions {
      * coding agent setting (see default-agent.ts). Claude Code without it.
      */
     defaultAgent?: () => TaskAgent;
+    /** Settings → General: Alma writes its skills into the coding agents' folders (send-skill.ts) unless this says no. */
+    agentSkills?: () => boolean;
     /** The personal agent's main conversation: it follows the chats of boards set to `follow`. */
     mainThread?: () => string | null;
 }
@@ -2254,13 +2256,28 @@ export function defaultAgentOf(options: Pick<HerdrOptions, 'defaultAgent'>): Tas
     }
 }
 
+/**
+ * Writes Alma's skills (alma-send-file, alma-swarm) into the coding agents'
+ * skills folders, or with `on` false takes away the copies Alma wrote; a
+ * copy the user made their own stays either way.
+ */
+export function syncAgentSkills(on: boolean, dirs = agentSkillDirs()): string[] {
+    if (on) return [...installSendSkill(dirs), ...installManagedSkill(SWARM_SKILL_NAME, SWARM_SKILL, dirs)];
+    return [...removeManagedSkill(SEND_SKILL_NAME, dirs), ...removeManagedSkill(SWARM_SKILL_NAME, dirs)];
+}
+
 export function registerHerdrRoutes(app: Application, options: HerdrOptions): void {
     const svc = (service = new HerdrService(options));
     serviceOptions = options;
-    // send-skill.ts: agents in herdr panes learn `alma send file`.
+    // send-skill.ts: agents in herdr panes learn `alma send file`, unless the user turned it off.
     setTimeout(() => {
-        installSendSkill();
-        installManagedSkill(SWARM_SKILL_NAME, SWARM_SKILL);
+        let on = true;
+        try {
+            on = options.agentSkills?.() ?? true;
+        } catch (err) {
+            console.warn('[herdr] agent skills setting:', err instanceof Error ? err.message : err);
+        }
+        if (on) syncAgentSkills(true);
     }, 0);
     const prs = new HerdrPRs();
     // Workspaces `alma herdr new` opened itself (Go's task route adds to it too).

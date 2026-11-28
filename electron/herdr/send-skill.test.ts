@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { agentSkillDirs, installSendSkill, SEND_SKILL, SEND_SKILL_NAME } from './send-skill';
+import { agentSkillDirs, agentSkillsOn, installSendSkill, removeManagedSkill, SEND_SKILL, SEND_SKILL_NAME } from './send-skill';
 
 describe('send skill', () => {
     const home = () => fs.mkdtempSync(path.join(os.tmpdir(), 'send-skill-'));
@@ -29,5 +29,34 @@ describe('send skill', () => {
         fs.writeFileSync(file, '---\nname: alma-send-file\n---\nmine');
         expect(installSendSkill(dirs)).toEqual([]);
         expect(fs.readFileSync(file, 'utf8')).toContain('mine');
+    });
+
+    it('is on unless Settings → General turned it off', () => {
+        expect(agentSkillsOn({})).toBe(true);
+        expect(agentSkillsOn(undefined)).toBe(true);
+        expect(agentSkillsOn({ general: {} })).toBe(true);
+        expect(agentSkillsOn({ general: { installAgentSkills: true } })).toBe(true);
+        expect(agentSkillsOn({ general: { installAgentSkills: false } })).toBe(false);
+    });
+
+    it("turned off, takes away the copies Alma wrote and leaves the user's own", () => {
+        const h = home();
+        fs.mkdirSync(path.join(h, '.claude'));
+        fs.mkdirSync(path.join(h, '.codex'));
+        const dirs = agentSkillDirs(h, {});
+        const [claude, codex] = installSendSkill(dirs);
+        fs.writeFileSync(codex, '---\nname: alma-send-file\n---\nmine');
+        fs.writeFileSync(path.join(path.dirname(claude), 'notes.txt'), 'kept');
+
+        expect(removeManagedSkill(SEND_SKILL_NAME, dirs)).toEqual([claude]);
+        expect(fs.existsSync(claude)).toBe(false);
+        expect(fs.existsSync(path.join(path.dirname(claude), 'notes.txt'))).toBe(true);
+        expect(fs.readFileSync(codex, 'utf8')).toContain('mine');
+        expect(removeManagedSkill(SEND_SKILL_NAME, dirs)).toEqual([]);
+
+        fs.rmSync(path.join(path.dirname(claude), 'notes.txt'));
+        installSendSkill(dirs);
+        removeManagedSkill(SEND_SKILL_NAME, dirs);
+        expect(fs.existsSync(path.dirname(claude))).toBe(false);
     });
 });

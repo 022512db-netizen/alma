@@ -365,6 +365,7 @@ var settingsDefaults = map[string]any{
 	"general.notificationSound":   true, // d1_herdr_notify.go: default on
 
 	"general.keepAwakeWhileAgentsWork": true, // ux22_awake.go: default on
+	"general.installAgentSkills":       true, // electron/herdr/send-skill.ts: default on
 }
 
 // saveSettings writes the changed top-level sections back, and the main
