@@ -54,6 +54,79 @@ export interface HerdrTaskStop {
     prompt: PendingPrompt | null;
     /** Set when nothing happened for this long after it stopped: a check-in, not a fresh stop. */
     idleMinutes?: number;
+    /** It stopped on a network error that was retried (sent "继续") this many times, and still failed. */
+    transportError?: { error: string; retries: number };
+}
+
+/**
+ * A chat that stopped on a dropped connection, not on anything it decided:
+ * Claude Code ends the turn with "API Error: Connection dropped (ECONNRESET)…"
+ * and waits, though sending "继续" picks it up again. The error's text when
+ * the last reply is such an error, else null. Limits, logins, a refused
+ * account and other errors a retry can't fix are not transport errors.
+ */
+export function retryableTransportError(reply: string | null): string | null {
+    const t = reply?.trim();
+    if (!t || t.length > 400) return null;
+    if (!TRANSPORT_ERROR_LEAD.test(t)) return null;
+    if (!TRANSPORT_ERROR_WORDS.test(t) || NOT_TRANSPORT.test(t)) return null;
+    return t;
+}
+
+// What a turn that ended on an error starts with (Claude Code, codex, pi).
+const TRANSPORT_ERROR_LEAD = /^(?:api error\b|error\b|stream (?:disconnected|error)\b|request failed\b|connection (?:dropped|lost|reset|refused|error|closed)\b|network error\b|fetch failed\b)/i;
+const TRANSPORT_ERROR_WORDS =
+    /\b(?:ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|UND_ERR_\w+)\b|socket hang up|connection (?:dropped|lost|reset|refused|error|closed)|stopped arriving|server error mid-response|stream disconnected|\b(?:HTTP\s*)?(?:500|502|503|504|529)\b|bad gateway|service unavailable|gateway time-?out|timed? ?out|overloaded|network error|fetch failed/i;
+// A retry can't fix these: limits, logins, a refused account or region, a bad request.
+const NOT_TRANSPORT = /\blimit\b|\/login|log ?in\b|logged in|\b40[0-4]\b|\b413\b|\b429\b|account|credits?\b|blocked|region|prompt is too long|invalid|not allowed|model\b/i;
+
+/** Waits before each "继续" sent to a chat that stopped on a transport error; after the last, the user is told. */
+export const TRANSPORT_RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000, 60_000] as const;
+export const MAX_TRANSPORT_RETRIES = TRANSPORT_RETRY_DELAYS_MS.length;
+
+/**
+ * Retries per chat of a turn that stopped on a transport error. They count
+ * up until the chat stops on anything else (the retry took), which starts
+ * the count again.
+ */
+export class HerdrTransportRetries {
+    private readonly tries = new Map<string, { attempts: number; lastError: string }>();
+
+    /** The next retry for a chat that just stopped on `error`, or null when they are used up. */
+    next(paneId: string, error: string): { attempt: number; delayMs: number } | null {
+        const attempts = this.tries.get(paneId)?.attempts ?? 0;
+        if (attempts >= MAX_TRANSPORT_RETRIES) return null;
+        this.tries.set(paneId, { attempts: attempts + 1, lastError: error });
+        return { attempt: attempts + 1, delayMs: TRANSPORT_RETRY_DELAYS_MS[attempts] };
+    }
+
+    /**
+     * What to do with a followed chat that just stopped with `reply` as its
+     * last words: retry it (send "继续" after `delayMs`), give up on it (tell
+     * the user, with the last error), or null, an ordinary stop.
+     */
+    onStop(
+        paneId: string,
+        reply: string | null
+    ): { retry: { attempt: number; delayMs: number; error: string } } | { giveUp: { error: string; retries: number } } | null {
+        const error = retryableTransportError(reply);
+        if (!error) {
+            this.reset(paneId);
+            return null;
+        }
+        const next = this.next(paneId, error);
+        if (next) return { retry: { ...next, error } };
+        this.reset(paneId);
+        return { giveUp: { error, retries: MAX_TRANSPORT_RETRIES } };
+    }
+
+    attempts(paneId: string): number {
+        return this.tries.get(paneId)?.attempts ?? 0;
+    }
+
+    reset(paneId: string): void {
+        this.tries.delete(paneId);
+    }
 }
 
 /** A watch gives up after this many stops, or this long without activity, so a chat can't keep the agent talking forever. */
@@ -403,6 +476,11 @@ export function stopBrief(stop: HerdrTaskStop): string {
         w.task,
     ];
     if (stop.lastReply) lines.push('', 'Its last reply:', clip(stop.lastReply, 6_000));
+    if (stop.transportError)
+        lines.push(
+            '',
+            `It stopped on a network error, and was already sent "继续" ${stop.transportError.retries} times, a little longer apart each time (${TRANSPORT_RETRY_DELAYS_MS.map(ms => `${ms / 1_000}s`).join(', ')}); it failed every time. Do not send it "继续" again. Tell the user (4): the chat ${pane} keeps losing its connection, with the last error: ${stop.transportError.error}`
+        );
     if (stop.question) lines.push('', 'It asked (AskUserQuestion, still unanswered):', stop.question);
     if (stop.prompt) lines.push('', 'On its screen, waiting for a choice:', promptText(stop.prompt));
     lines.push(

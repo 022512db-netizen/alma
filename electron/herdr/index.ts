@@ -52,6 +52,8 @@ import { installManagedSkill, installSendSkill } from './send-skill';
 import { SWARM_SKILL, SWARM_SKILL_NAME } from '../swarm/skill';
 import {
     HerdrTaskWatches,
+    HerdrTransportRetries,
+    MAX_TRANSPORT_RETRIES,
     SETTLE_MS,
     STALL_MS,
     answerSteps,
@@ -414,7 +416,7 @@ async function openFilesOf(pids: number[]): Promise<Map<number, string[]>> {
     return parseLsofFiles(text);
 }
 
-class HerdrService {
+export class HerdrService {
     readonly client: HerdrClient;
     /** herdr-core, which the new Herdr.app runs on; its IDs start with `hc:`. */
     readonly core: HerdrCoreSource | null;
@@ -499,6 +501,9 @@ class HerdrService {
     /** Tasks the personal agent handed over, followed until they are over (watch.ts). */
     readonly watches: HerdrTaskWatches;
     private readonly stopTimers = new Map<string, NodeJS.Timeout>();
+    /** Followed chats that stopped on a dropped connection, sent "继续" after a wait (watch.ts HerdrTransportRetries). */
+    private readonly transportRetries = new HerdrTransportRetries();
+    private readonly transportRetryTimers = new Map<string, NodeJS.Timeout>();
     private followedTimer: NodeJS.Timeout | null = null;
 
     constructor(private readonly options: HerdrOptions) {
@@ -821,7 +826,16 @@ class HerdrService {
     private followTask(change: HerdrStatusChange): void {
         const onStop = this.options.onTaskStopped;
         if (!onStop || !this.watches.get(change.pane_id)) return;
-        if (change.to === 'working') this.watches.active(change.pane_id);
+        if (change.to === 'working') {
+            this.watches.active(change.pane_id);
+            // Moved on already (by the user, or a retry sent before): no "继续" on top of it.
+            const retry = this.transportRetryTimers.get(change.pane_id);
+            if (retry) {
+                clearTimeout(retry);
+                this.transportRetryTimers.delete(change.pane_id);
+                this.logTransportRetry(change.pane_id, { attempt: this.transportRetries.attempts(change.pane_id), outcome: 'cancelled: working again' });
+            }
+        }
         const pending = this.stopTimers.get(change.pane_id);
         if (pending) clearTimeout(pending);
         this.stopTimers.delete(change.pane_id);
@@ -858,9 +872,85 @@ class HerdrService {
     private async taskStopped(paneId: string, status: string): Promise<HerdrTaskStop | null> {
         if (this.paneStatus(paneId) !== status) return null;
         if (this.workspaceGone(paneId)) return null;
+        if (!this.watches.get(paneId)) return null;
+        // A turn cut off by a dropped connection is sent "继续" again, a little
+        // later each time, before anyone is told: the personal agent hears of
+        // it only once the retries are used up.
+        let transportError: HerdrTaskStop['transportError'];
+        if (status !== 'blocked') {
+            const step = this.transportRetries.onStop(paneId, await this.lastReplyOf(paneId));
+            if (step && 'retry' in step) {
+                this.scheduleTransportRetry(paneId, step.retry.error, step.retry.attempt, step.retry.delayMs);
+                return null;
+            }
+            if (step) {
+                transportError = step.giveUp;
+                this.logTransportRetry(paneId, { attempt: step.giveUp.retries, error: step.giveUp.error, outcome: 'gave up: the user is told' });
+            }
+        }
         const watch = this.watches.stopped(paneId);
         if (!watch) return null;
-        return this.stopOf(watch, status);
+        const stop = await this.stopOf(watch, status);
+        return transportError ? { ...stop, transportError } : stop;
+    }
+
+    private scheduleTransportRetry(paneId: string, error: string, attempt: number, delayMs: number): void {
+        const pending = this.transportRetryTimers.get(paneId);
+        if (pending) clearTimeout(pending);
+        this.logTransportRetry(paneId, { attempt, delayMs, error, outcome: 'scheduled' });
+        this.transportRetryTimers.set(
+            paneId,
+            setTimeout(() => {
+                this.transportRetryTimers.delete(paneId);
+                void this.sendTransportRetry(paneId, attempt);
+            }, delayMs)
+        );
+    }
+
+    /** Sends "继续" to a chat that stopped on a transport error, as `alma herdr send --pane <pane> "继续"` does. */
+    private async sendTransportRetry(paneId: string, attempt: number): Promise<void> {
+        if (!this.watches.get(paneId)) return this.logTransportRetry(paneId, { attempt, outcome: 'skipped: no longer followed' });
+        const status = this.paneStatus(paneId);
+        if (status === null || status === 'working' || status === 'blocked') {
+            if (status !== 'working') this.transportRetries.reset(paneId);
+            return this.logTransportRetry(paneId, { attempt, outcome: `skipped: ${status ?? 'closed'}` });
+        }
+        try {
+            await sendTask(
+                {
+                    call: (m, p, t) => this.call(m, p, t),
+                    snapshot: () => this.hub.currentSnapshot(),
+                    sleep: ms =>
+                        new Promise(r => {
+                            this.hub.kick();
+                            setTimeout(r, ms);
+                        }),
+                    opened: id => markOpened(path.join(this.options.dataDir, 'opened-workspaces.json'), id),
+                },
+                { text: '继续', pane: paneId }
+            );
+            this.hub.kick();
+            this.logTransportRetry(paneId, { attempt, outcome: 'sent' });
+        } catch (err) {
+            this.logTransportRetry(paneId, { attempt, outcome: `send failed: ${err instanceof Error ? err.message : String(err)}` });
+            // Counts as a try: the next one waits longer, and the last hands it on.
+            const onStop = this.options.onTaskStopped;
+            void this.taskStopped(paneId, status).then(stop => stop && onStop?.(stop));
+        }
+    }
+
+    /** Each retry, in the log and in transport-retries.jsonl, so how often connections drop can be read later. */
+    private logTransportRetry(paneId: string, entry: { attempt: number; delayMs?: number; error?: string; outcome: string }): void {
+        const watch = this.watches.get(paneId);
+        const line = { at: new Date().toISOString(), pane: paneId, workspace: watch?.workspace ?? null, ...entry };
+        console.log(
+            `[HerdrRetry] ${paneId} attempt ${entry.attempt}/${MAX_TRANSPORT_RETRIES}${entry.delayMs !== undefined ? ` in ${entry.delayMs / 1_000}s` : ''}: ${entry.outcome}${entry.error ? ` (${entry.error.slice(0, 120)})` : ''}`
+        );
+        try {
+            fs.appendFileSync(path.join(this.options.dataDir, 'transport-retries.jsonl'), `${JSON.stringify(line)}\n`);
+        } catch {
+            /* the console line still tells */
+        }
     }
 
     /** Followed chats that stopped and sat still since: each is checked on once per idle stretch. */
