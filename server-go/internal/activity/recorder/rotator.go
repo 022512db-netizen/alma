@@ -1,0 +1,535 @@
+package recorder
+
+// activityRotator.ts: storage tiering and the quota, on a timer while the
+// recorder runs (first pass a minute after start, then every 30 minutes).
+// Snapshots age hot → warm → cold (re-encoded smaller on the way), cold
+// ones past 30 days go, and above the quota the oldest go until the total
+// is under the target. Old click/keypress rows are pruned, and the pages
+// given back, only while the user is idle.
+
+import (
+	"bytes"
+	"database/sql"
+	"fmt"
+	"image"
+	"image/jpeg"
+	"log"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+type recompressTarget struct {
+	maxWidth, maxHeight, quality int
+}
+
+type rotatorConfig struct {
+	hotRetention, warmRetention, coldRetention int64
+	maxTotalBytes, targetTotalBytes            float64
+	checkInterval                              time.Duration
+	warm, cold                                 recompressTarget
+	inputEventRetention                        int64
+	eventPruneBatch, maxEventPrunePerPass      int
+	vacuumPagesPerSlice, maxVacuumSlices       int
+	autoVacuumMigrateMinFreeBytes              int64
+}
+
+const day = 24 * 60 * 60 * 1000
+
+// defaultRotatorConfig is DEFAULT_ROTATOR_CONFIG with maxTotalBytes.
+func defaultRotatorConfig(maxTotal float64) rotatorConfig {
+	return rotatorConfig{
+		hotRetention:                  day,
+		warmRetention:                 7 * day,
+		coldRetention:                 30 * day,
+		maxTotalBytes:                 maxTotal,
+		targetTotalBytes:              math.Floor(7.5 * 1024 * 1024 * 1024),
+		checkInterval:                 30 * time.Minute,
+		warm:                          recompressTarget{1280, 720, 40},
+		cold:                          recompressTarget{640, 360, 30},
+		inputEventRetention:           14 * day,
+		eventPruneBatch:               5000,
+		maxEventPrunePerPass:          200_000,
+		vacuumPagesPerSlice:           1024,
+		maxVacuumSlices:               256,
+		autoVacuumMigrateMinFreeBytes: 64 * 1024 * 1024,
+	}
+}
+
+// maxRecompressPerPass is MAX_RECOMPRESS_PER_PASS.
+const maxRecompressPerPass = 60
+
+// fitWithin is fitWithin.
+func fitWithin(w, h, maxW, maxH int) (int, int) {
+	scale := math.Min(1, math.Min(float64(maxW)/float64(w), float64(maxH)/float64(h)))
+	return max(1, int(jsRound(float64(w)*scale))), max(1, int(jsRound(float64(h)*scale)))
+}
+
+// jsRound is Math.round.
+func jsRound(x float64) float64 { return math.Floor(x + 0.5) }
+
+type recompressed struct {
+	jpeg          []byte
+	width, height int
+}
+
+type recompressor func(file string, t recompressTarget) (*recompressed, error)
+
+var sipsDim = regexp.MustCompile(`pixel(Width|Height):\s*(\d+)`)
+
+// sipsRecompressor is sipsRecompressor (macOS, ImageIO in a child).
+func sipsRecompressor(file string, t recompressTarget) (*recompressed, error) {
+	info, err := runTimeout("/usr/bin/sips", "-g", "pixelWidth", "-g", "pixelHeight", file)
+	if err != nil {
+		return nil, err
+	}
+	var w, h int
+	for _, m := range sipsDim.FindAllStringSubmatch(info, -1) {
+		n, _ := strconv.Atoi(m[2])
+		if m[1] == "Width" && w == 0 {
+			w = n
+		} else if m[1] == "Height" && h == 0 {
+			h = n
+		}
+	}
+	if w <= 0 || h <= 0 {
+		return nil, nil
+	}
+	nw, nh := fitWithin(w, h, t.maxWidth, t.maxHeight)
+	out := filepath.Join(os.TempDir(), fmt.Sprintf("alma-rotator-%d-%d-%s.jpg", os.Getpid(), time.Now().UnixMilli(), randomUUID()[:8]))
+	args := []string{"-s", "format", "jpeg", "-s", "formatOptions", strconv.Itoa(max(1, min(100, t.quality)))}
+	if nw != w || nh != h {
+		args = append(args, "-z", strconv.Itoa(nh), strconv.Itoa(nw))
+	}
+	defer os.Remove(out)
+	if _, err := runTimeout("/usr/bin/sips", append(args, file, "--out", out)...); err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(out)
+	if err != nil {
+		return nil, err
+	}
+	if len(b) == 0 {
+		return nil, nil
+	}
+	return &recompressed{b, nw, nh}, nil
+}
+
+func runTimeout(name string, args ...string) (string, error) {
+	cmd := exec.Command(name, args...)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		return out.String(), err
+	case <-time.After(30 * time.Second):
+		_ = cmd.Process.Kill()
+		<-done
+		return "", fmt.Errorf("%s timed out", name)
+	}
+}
+
+// imageRecompressor is nativeImageRecompressor: decode, scale, JPEG.
+func imageRecompressor(file string, t recompressTarget) (*recompressed, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, nil
+	}
+	b := decodeImage(data)
+	if b.empty() {
+		return nil, nil
+	}
+	nw, nh := fitWithin(b.w, b.h, t.maxWidth, t.maxHeight)
+	if nw != b.w || nh != b.h {
+		b = resizeMedium(b, nw, nh)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, b.w, b.h))
+	for i := 0; i+3 < len(b.pix); i += 4 {
+		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = b.pix[i+2], b.pix[i+1], b.pix[i], b.pix[i+3]
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: max(1, min(100, t.quality))}); err != nil {
+		return nil, err
+	}
+	if buf.Len() == 0 {
+		return nil, nil
+	}
+	return &recompressed{buf.Bytes(), b.w, b.h}, nil
+}
+
+func defaultRecompressor() recompressor {
+	if runtime.GOOS == "darwin" {
+		if _, err := os.Stat("/usr/bin/sips"); err == nil {
+			return sipsRecompressor
+		}
+	}
+	return imageRecompressor
+}
+
+type rotator struct {
+	st         *store
+	cfg        rotatorConfig
+	recompress recompressor
+	isIdle     func() bool
+
+	mu      sync.Mutex
+	first   *time.Timer
+	ticker  *time.Ticker
+	stopC   chan struct{}
+	running bool
+	avTried bool
+}
+
+func (r *rotator) start() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ticker != nil {
+		return
+	}
+	// The first pass's setTimeout is never cleared by stop().
+	r.first = time.AfterFunc(60*time.Second, func() {
+		if err := r.runOnce(); err != nil {
+			log.Printf("[ActivityRotator] first pass error: %v", err)
+		}
+	})
+	r.ticker = time.NewTicker(r.cfg.checkInterval)
+	stop := make(chan struct{})
+	r.stopC = stop
+	t := r.ticker
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				if err := r.runOnce(); err != nil {
+					log.Printf("[ActivityRotator] periodic error: %v", err)
+				}
+			}
+		}
+	}()
+}
+
+func (r *rotator) stop() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ticker != nil {
+		r.ticker.Stop()
+		close(r.stopC)
+		r.ticker, r.stopC = nil, nil
+	}
+}
+
+// close is stop for good (the recorder's Close, at shutdown): the first
+// pass goes too, as Node's timer goes with its process.
+func (r *rotator) close() {
+	r.stop()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.first != nil {
+		r.first.Stop()
+		r.first = nil
+	}
+}
+
+type snapRef struct {
+	id        string
+	timestamp float64
+	filePath  string
+	sizeBytes float64
+}
+
+func (r *rotator) listTier(db *sql.DB, tier string, limit int) ([]snapRef, error) {
+	rs, err := db.Query(`SELECT id, timestamp, file_path, size_bytes FROM activity_snapshots WHERE storage_tier = ? ORDER BY timestamp ASC LIMIT ?`, tier, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	var out []snapRef
+	for rs.Next() {
+		var s snapRef
+		var ts, size sql.NullFloat64
+		var fp sql.NullString
+		if err := rs.Scan(&s.id, &ts, &fp, &size); err != nil {
+			return nil, err
+		}
+		s.timestamp, s.filePath, s.sizeBytes = ts.Float64, fp.String, size.Float64
+		out = append(out, s)
+	}
+	return out, rs.Err()
+}
+
+// runOnce is runOnce.
+func (r *rotator) runOnce() error {
+	r.mu.Lock()
+	if r.running {
+		r.mu.Unlock()
+		return nil
+	}
+	r.running = true
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		r.running = false
+		r.mu.Unlock()
+	}()
+	db, err := r.st.handle()
+	if err != nil {
+		return err
+	}
+	t := float64(r.st.ms())
+	demoted, deleted, recompressedN, encodes := 0, 0, 0, 0
+	bytesFreed := 0.0
+	for _, stage := range []struct {
+		tier, next string
+		threshold  int64
+		target     recompressTarget
+	}{{"hot", "warm", r.cfg.hotRetention, r.cfg.warm}, {"warm", "cold", r.cfg.warmRetention, r.cfg.cold}} {
+		batch, err := r.listTier(db, stage.tier, 500)
+		if err != nil {
+			return err
+		}
+		for _, s := range batch {
+			if t-s.timestamp <= float64(stage.threshold) {
+				continue
+			}
+			if s.filePath != "" {
+				if encodes >= maxRecompressPerPass {
+					continue
+				}
+				encodes++
+				if freed := r.recompressSnapshot(db, s, stage.target, stage.next); freed > 0 {
+					recompressedN++
+					bytesFreed += freed
+					continue
+				}
+			}
+			if _, err := db.Exec(`UPDATE activity_snapshots SET storage_tier = ? WHERE id = ?`, stage.next, s.id); err != nil {
+				return err
+			}
+			demoted++
+		}
+	}
+	cold, err := r.listTier(db, "cold", 1000)
+	if err != nil {
+		return err
+	}
+	for _, s := range cold {
+		if t-s.timestamp > float64(r.cfg.coldRetention) {
+			freed := deleteSnapshotFile(s.filePath)
+			if _, err := db.Exec(`DELETE FROM activity_snapshots WHERE id = ?`, s.id); err != nil {
+				return err
+			}
+			deleted++
+			bytesFreed += freed
+		}
+	}
+	var total float64
+	if err := db.QueryRow(`SELECT COALESCE(SUM(size_bytes), 0) AS total FROM activity_snapshots`).Scan(&total); err != nil {
+		return err
+	}
+	if total > r.cfg.maxTotalBytes {
+		running := total
+		var oldest []snapRef
+		for _, tier := range []string{"cold", "warm", "hot"} {
+			l, err := r.listTier(db, tier, 2000)
+			if err != nil {
+				return err
+			}
+			oldest = append(oldest, l...)
+		}
+		sort.SliceStable(oldest, func(i, j int) bool { return oldest[i].timestamp < oldest[j].timestamp })
+		for _, s := range oldest {
+			if running <= r.cfg.targetTotalBytes {
+				break
+			}
+			freed := deleteSnapshotFile(s.filePath)
+			if _, err := db.Exec(`DELETE FROM activity_snapshots WHERE id = ?`, s.id); err != nil {
+				return err
+			}
+			deleted++
+			bytesFreed += freed
+			if s.sizeBytes != 0 {
+				running -= s.sizeBytes
+			} else {
+				running -= freed
+			}
+		}
+	}
+	if demoted != 0 || deleted != 0 || recompressedN != 0 {
+		log.Printf("[ActivityRotator] demoted=%d recompressed=%d deleted=%d bytesFreed=%s", demoted, recompressedN, deleted, strconv.FormatFloat(bytesFreed, 'f', -1, 64))
+	}
+	if r.isIdle() {
+		if err := r.maintainEvents(db, int64(t)); err != nil {
+			log.Printf("[ActivityRotator] event maintenance failed: %v", err)
+		}
+	}
+	return nil
+}
+
+func pragma(db *sql.DB, p string) int64 {
+	var n sql.NullInt64
+	_ = db.QueryRow("PRAGMA " + p).Scan(&n)
+	return n.Int64
+}
+
+// maintainEvents is maintainEvents.
+func (r *rotator) maintainEvents(db *sql.DB, at int64) error {
+	c := r.cfg
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_activity_events_kind_timestamp ON activity_events(kind, timestamp)`); err != nil {
+		return err
+	}
+	cutoff := at - c.inputEventRetention
+	pruned, pages := 0, int64(0)
+	for pruned < c.maxEventPrunePerPass {
+		res, err := db.Exec(`DELETE FROM activity_events WHERE rowid IN (
+                    SELECT rowid FROM activity_events
+                     WHERE kind IN ('click', 'keypress') AND timestamp < ?
+                     LIMIT ?)`, cutoff, min(c.eventPruneBatch, c.maxEventPrunePerPass-pruned))
+		if err != nil {
+			return err
+		}
+		n, _ := res.RowsAffected()
+		pruned += int(n)
+		if int(n) < c.eventPruneBatch {
+			break
+		}
+		if !r.isIdle() {
+			break
+		}
+	}
+	stats := func() (av, free, size, count int64) {
+		return pragma(db, "auto_vacuum"), pragma(db, "freelist_count"), pragma(db, "page_size"), pragma(db, "page_count")
+	}
+	av, free, size, count := stats()
+	r.mu.Lock()
+	tried := r.avTried
+	r.mu.Unlock()
+	if av == 0 && !tried && r.isIdle() {
+		freeBytes := free * size
+		if freeBytes >= c.autoVacuumMigrateMinFreeBytes && hasRoomForVacuum(db, (count-free)*size) {
+			r.mu.Lock()
+			r.avTried = true
+			r.mu.Unlock()
+			started := time.Now()
+			ok := true
+			for _, q := range []string{"PRAGMA wal_checkpoint(TRUNCATE)", "PRAGMA auto_vacuum = INCREMENTAL", "VACUUM", "PRAGMA wal_checkpoint(TRUNCATE)"} {
+				if _, err := db.Exec(q); err != nil {
+					log.Printf("[ActivityRotator] auto-vacuum switch failed: %v", err)
+					ok = false
+					break
+				}
+			}
+			if ok {
+				pages += free
+				log.Printf("[ActivityRotator] switched the database to incremental auto-vacuum, %d bytes back, in %dms", freeBytes, time.Since(started).Milliseconds())
+			}
+			av, free, size, count = stats()
+		}
+	}
+	if av == 2 {
+		for i := 0; i < c.maxVacuumSlices && free > 0; i++ {
+			if i > 0 && !r.isIdle() {
+				break
+			}
+			if _, err := db.Exec(fmt.Sprintf("PRAGMA incremental_vacuum(%d)", max(1, c.vacuumPagesPerSlice))); err != nil {
+				return err
+			}
+			_, nfree, _, _ := stats()
+			pages += max(0, free-nfree)
+			if nfree >= free {
+				break
+			}
+			free = nfree
+		}
+	}
+	if pruned != 0 || pages != 0 {
+		log.Printf("[ActivityRotator] eventsPruned=%d pagesReclaimed=%d", pruned, pages)
+	}
+	return nil
+}
+
+// recompressSnapshot is recompressSnapshot: the bytes freed, 0 for none.
+func (r *rotator) recompressSnapshot(db *sql.DB, s snapRef, t recompressTarget, next string) float64 {
+	abs, err := filepath.Abs(s.filePath)
+	if err != nil {
+		return 0
+	}
+	if _, err := os.Stat(abs); err != nil {
+		return 0
+	}
+	out, err := r.recompress(abs, t)
+	if err != nil {
+		log.Printf("[ActivityRotator] recompress failed for %s %v", s.id, err)
+		return 0
+	}
+	if out == nil {
+		return 0
+	}
+	if float64(len(out.jpeg)) >= s.sizeBytes {
+		_, _ = db.Exec(`UPDATE activity_snapshots SET storage_tier = ? WHERE id = ?`, next, s.id)
+		return 0
+	}
+	newPath := abs
+	if strings.HasSuffix(strings.ToLower(abs), ".png") {
+		newPath = abs[:len(abs)-4] + ".jpg"
+	}
+	if err := os.WriteFile(newPath, out.jpeg, 0o644); err != nil {
+		log.Printf("[ActivityRotator] recompress failed for %s %v", s.id, err)
+		return 0
+	}
+	if newPath != abs {
+		_ = os.Remove(abs)
+	}
+	var sessionID string
+	var cur sql.NullFloat64
+	if err := db.QueryRow(`SELECT session_id, size_bytes FROM activity_snapshots WHERE id = ?`, s.id).Scan(&sessionID, &cur); err == nil {
+		delta := float64(len(out.jpeg)) - cur.Float64
+		_, _ = db.Exec(`UPDATE activity_snapshots
+                   SET size_bytes = ?,
+                       width = COALESCE(?, width),
+                       height = COALESCE(?, height),
+                       file_path = COALESCE(?, file_path),
+                       storage_tier = COALESCE(?, storage_tier)
+                 WHERE id = ?`, len(out.jpeg), out.width, out.height, newPath, next, s.id)
+		_, _ = db.Exec(`UPDATE activity_sessions SET total_bytes = MAX(0, total_bytes + ?), updated_at = ? WHERE id = ?`, delta, r.st.ms(), sessionID)
+	}
+	return math.Max(0, s.sizeBytes-float64(len(out.jpeg)))
+}
+
+// deleteSnapshotFile is deleteSnapshotFile: the file's size, and its day
+// folder when that is left empty.
+func deleteSnapshotFile(p string) float64 {
+	if p == "" {
+		return 0
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return 0
+	}
+	fi, err := os.Stat(abs)
+	if err != nil {
+		return 0
+	}
+	if err := os.Remove(abs); err != nil {
+		log.Printf("[ActivityRotator] file delete error for %s %v", p, err)
+		return 0
+	}
+	if entries, err := os.ReadDir(filepath.Dir(abs)); err == nil && len(entries) == 0 {
+		_ = os.Remove(filepath.Dir(abs))
+	}
+	return float64(fi.Size())
+}

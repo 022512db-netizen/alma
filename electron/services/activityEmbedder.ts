@@ -27,6 +27,20 @@ export const DEFAULT_EMBEDDER_CONFIG: EmbedderConfig = {
 /** Re-check interval when a run is deferred because the user is actively using the app. */
 const BUSY_RETRY_MS = 30_000;
 
+// Contract tests: a pass every few ms, and a deterministic stand-in for the
+// local model (nothing downloaded or loaded).
+const testIntervalMs = () => Number(process.env.ALMA_TEST_ACTIVITY_EMBED_INTERVAL_MS) || 0;
+const fakeModel = () => process.env.ALMA_TEST_LOCAL_EMBEDDING === 'fake';
+function fakeEmbedding(text: string): number[] {
+    const v: number[] = new Array(16).fill(0);
+    const s = text.toLowerCase();
+    for (let i = 0; i < s.length; i++) v[s.charCodeAt(i) % 16] += 1;
+    const n = Math.sqrt(v.reduce((a, x) => a + x * x, 0)) || 1;
+    return v.map(x => x / n);
+}
+const embed = (text: string, modelId: string): Promise<number[]> =>
+    fakeModel() ? Promise.resolve(fakeEmbedding(text)) : localEmbeddingService.generateEmbedding(text, modelId);
+
 export class ActivityEmbedder {
     private timer: NodeJS.Timeout | null = null;
     private stopped = true;
@@ -43,10 +57,25 @@ export class ActivityEmbedder {
 
     start(): void {
         if (this.timer) return;
+        // G24: the Go server keeps the schedule and runs a pass here only
+        // when this process is up anyway (embed-pass), or before a search
+        // (drain).
+        if (process.env.ALMA_GO_ACTIVITY_RECORDER === '1') return;
         this.stopped = false;
         // First pass after a longer warmup so we do not load a local model while
         // the app is still opening or while the recorder is compiling helpers.
-        this.scheduleNext(Math.max(this.config.checkIntervalMs, 5 * 60_000));
+        this.scheduleNext(testIntervalMs() || Math.max(this.config.checkIntervalMs, 5 * 60_000));
+    }
+
+    /** G24: passes until no frame is left to embed (or a pass embeds none). */
+    async drain(): Promise<{ embedded: number }> {
+        let embedded = 0;
+        for (;;) {
+            while (this.running) await new Promise(r => setTimeout(r, 50));
+            const pass = await this.runOnce();
+            embedded += pass.embedded;
+            if (pass.embedded === 0) return { embedded };
+        }
     }
 
     stop(): void {
@@ -59,7 +88,7 @@ export class ActivityEmbedder {
 
     isModelLoaded(): boolean {
         // The service unloads idle models, so ask it rather than trusting the flag.
-        return this.loaded && localEmbeddingService.isReady();
+        return this.loaded && (fakeModel() || localEmbeddingService.isReady());
     }
 
     getModelInfo() {
@@ -79,7 +108,7 @@ export class ActivityEmbedder {
                 const batch = pending.slice(i, i + this.config.batchSize);
                 for (const frame of batch) {
                     try {
-                        const vec = await localEmbeddingService.generateEmbedding(frame.text, this.config.modelId);
+                        const vec = await embed(frame.text, this.config.modelId);
                         if (!vec || vec.length === 0) continue;
                         this.store.updateOcrEmbedding(frame.id, new Float32Array(vec), this.config.modelId);
                         embedded++;
@@ -114,7 +143,7 @@ export class ActivityEmbedder {
             } catch (err) {
                 console.error('[ActivityEmbedder] periodic error:', err);
             } finally {
-                if (!this.stopped) this.scheduleNext(this.config.checkIntervalMs);
+                if (!this.stopped) this.scheduleNext(testIntervalMs() || this.config.checkIntervalMs);
             }
         }, delayMs);
     }
@@ -123,6 +152,10 @@ export class ActivityEmbedder {
         // Always ask the service: it may have unloaded the model while idle,
         // and a resident model makes this a cheap LRU touch.
         try {
+            if (fakeModel()) {
+                this.loaded = true;
+                return;
+            }
             await localEmbeddingService.loadModel(this.config.modelId);
             this.loaded = true;
         } catch (err) {
@@ -134,7 +167,7 @@ export class ActivityEmbedder {
     async search(query: string, limit: number): Promise<Array<{ frame: ActivityOcrFrameRow; score: number }>> {
         if (!query.trim()) return [];
         await this.ensureModel();
-        const queryVec = await localEmbeddingService.generateEmbedding(query, this.config.modelId);
+        const queryVec = await embed(query, this.config.modelId);
         const q = new Float32Array(queryVec);
 
         // Load a large page of embedded frames — fine up to ~50k entries on a laptop

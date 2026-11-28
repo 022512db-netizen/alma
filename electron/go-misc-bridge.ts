@@ -28,6 +28,12 @@ export interface GoActivityHost {
     /** B87b: the Go analyzer's memory push (pushActivityMemory with the tool
      *  model rebuilt from its string). Runs after the reply. */
     pushMemory?: (push: GoActivityMemoryPush) => Promise<void>;
+    /** G24 (the recorder in Go, ALMA_GO_ACTIVITY_RECORDER): one embedder
+     *  pass, passes until nothing is pending, and the analyzer's attempt()
+     *  on a session Go's analyzer deferred (null: no such session). */
+    embedPass?: () => Promise<{ embedded: number }>;
+    embedDrain?: () => Promise<{ embedded: number }>;
+    analyzeAttempt?: (sessionId: string) => Promise<string | null>;
 }
 
 export interface GoActivityMemoryPush {
@@ -88,7 +94,7 @@ export function registerMiscGoBridge(app: express.Express, authorized: (req: exp
     app.post('/__alma_go/activity/control', async (req, res) => {
         if (!authorized(req)) return res.status(403).end();
         const op = req.body?.op;
-        if (op === 'update-config' || op === 'start') {
+        if (op === 'update-config' || op === 'start' || op === 'embed-pass' || op === 'embed-drain' || op === 'analyze-attempt') {
             try {
                 activity.ensure();
             } catch (error) {
@@ -104,6 +110,10 @@ export function registerMiscGoBridge(app: express.Express, authorized: (req: exp
                 activity.stop();
             } else if (op === 'permissions') {
                 return res.json(await activity.permissions());
+            } else if ((op === 'embed-pass' || op === 'embed-drain') && activity.embedPass && activity.embedDrain) {
+                return res.json(await (op === 'embed-pass' ? activity.embedPass() : activity.embedDrain()));
+            } else if (op === 'analyze-attempt' && activity.analyzeAttempt && typeof req.body.sessionId === 'string') {
+                return res.json({ result: await activity.analyzeAttempt(req.body.sessionId) });
             } else {
                 return res.status(400).json({ error: `unknown op ${String(op)}` });
             }

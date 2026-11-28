@@ -512,3 +512,17 @@ func (s *Service) serveDailySummary(w http.ResponseWriter, r *http.Request, body
 	o.Set("ok", true)
 	httpx.JSON(w, r, http.StatusOK, o)
 }
+
+// DailySummary is the recorder's day-rollover summary (G24: the recorder
+// runs in Go): generateDailySummary(key, {withNarrative: true}).
+// ErrDeferred: only Node can generate it now.
+func (s *Service) DailySummary(ctx context.Context, key string) error {
+	_, err := s.generate(ctx, "daily", key, true)
+	if errors.Is(err, errDefer) {
+		return ErrDeferred
+	}
+	return err
+}
+
+// ErrDeferred is an answer Go handed back to Node.
+var ErrDeferred = errDefer

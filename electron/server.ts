@@ -9577,6 +9577,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const limit = parseInt(String(req.query.limit ?? '20'), 10);
             if (!q) return res.json({ results: [] });
             try {
+                // G24: the Go server's recorder leaves the frames it OCRs while
+                // this process is down to be embedded here, on demand.
+                if (process.env.ALMA_GO_ACTIVITY_RECORDER === '1') await this.activityEmbedder!.drain();
                 const results = await this.activityEmbedder!.search(q, limit);
                 res.json({
                     results: results.map(r => ({
@@ -18921,6 +18924,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 if (!ai) return;
                 await pushActivityMemory({ id: push.sessionId, project: push.project }, push.candidates, ai);
             },
+            embedPass: () => this.activityEmbedder!.runOnce(),
+            embedDrain: () => this.activityEmbedder!.drain(),
+            analyzeAttempt: id => this.activityAnalyzer!.attemptById(id),
         });
         this.app.post('/__alma_go/plugin-models', async (req, res) => {
             if (!authorized(req)) return res.status(403).end();
@@ -41052,6 +41058,8 @@ Return a JSON array of 4-5 suggestion strings.`;
     }
 
     private initializeActivityRecorder(): void {
+        // G24: the Go server upgrades the settings and starts the recorder.
+        if (process.env.ALMA_GO_ACTIVITY_RECORDER === '1') return;
         try {
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};

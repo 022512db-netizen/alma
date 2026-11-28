@@ -65,6 +65,9 @@ func (s *Server) idleFor(group string) bool { return lazyIdleOn(group) && s.node
 // a Node started now would build, which the child builds when it wakes
 // (activityPrime).
 func (s *Server) activityState(ctx context.Context, ensure bool) (nodebridge.ActivityState, error) {
+	if s.recOwned() { // G24: the recorder is Go's
+		return s.recorderState(ctx, ensure)
+	}
 	if s.activityOwed.Load() {
 		ensure = true
 	}
@@ -112,7 +115,7 @@ func (s *Server) idleRelayLive(ctx context.Context, sync bool, extra *jsonx.Obje
 	}
 	if sync {
 		st, err := s.Settings.Stored(ctx)
-		if err != nil || nodeServiceReason(st, s.nodeEnvOn("ALMA_NATIVE_BUNDLE"), s.feishuBotGo(), s.discordBotGo()) != "" {
+		if err != nil || nodeServiceReason(st, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo()) != "" {
 			return nil, false
 		}
 	}

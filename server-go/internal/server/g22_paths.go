@@ -62,6 +62,12 @@ func (s *Server) idleHelperPath() (*string, bool) {
 	if !s.idleFor("CU") {
 		return nil, false
 	}
+	return s.helperPathCandidates()
+}
+
+// helperPathCandidates is resolveHelperBinary's search (G24: the recorder
+// Go runs asks for it with Node up too).
+func (s *Server) helperPathCandidates() (*string, bool) {
 	p, ok := s.nodePaths()
 	if !ok {
 		return nil, false

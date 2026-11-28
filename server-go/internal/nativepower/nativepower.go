@@ -45,6 +45,9 @@ type Service struct {
 	Forward func(ctx context.Context, body []byte) error
 	// Now is time.Now (tests set it).
 	Now func() time.Time
+	// Observe (G24) hears each power event the feed carries, Node up or
+	// idle: the recorder that runs in Go follows lock and suspend.
+	Observe func(event string)
 
 	mu            sync.Mutex
 	owed          bool
@@ -56,6 +59,44 @@ type Service struct {
 	hasIdle       bool
 	focused       *bool
 	locked        bool
+	// The grants as the shim holds them (nativeScreenAccess,
+	// nativeAccessibility): never handed off, Node up or idle (G24).
+	seenScreen, seenAX *bool
+}
+
+// Grants is the shim's systemPreferences: getMediaAccessStatus('screen')
+// === 'granted' ('granted' until the feed says otherwise) and
+// isTrustedAccessibilityClient (false until the feed says true).
+func (s *Service) Grants() (screen, ax bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.seenScreen == nil || *s.seenScreen, s.seenAX != nil && *s.seenAX
+}
+
+// observeLocked keeps the grants of an update and names its power event
+// ("" none). The shim reads the fields in this order and stops at a bad
+// one.
+func (s *Service) observeLocked(in *jsonx.Object) string {
+	if v, ok := in.Get("displays"); ok && !validDisplays(v) {
+		return ""
+	}
+	if v, ok := in.Get("screenAccess"); ok {
+		t := v == true
+		s.seenScreen = &t
+	}
+	if v, ok := in.Get("accessibility"); ok {
+		t := v == true
+		s.seenAX = &t
+	}
+	if v, ok := in.Get("idleSeconds"); ok {
+		if f, isNum := v.(float64); !isNum || math.IsInf(f, 0) || math.IsNaN(f) || f < 0 {
+			return ""
+		}
+	}
+	if e, ok := in.Val("event").(string); ok && powerEvents[e] {
+		return e
+	}
+	return ""
 }
 
 // Register adds the route.
@@ -83,9 +124,22 @@ func (s *Service) post(w http.ResponseWriter, r *http.Request, b []byte, over bo
 		httpx.Error(w, r, http.StatusForbidden, "loopback only")
 		return nil
 	}
+	var event string
+	defer func() {
+		if event != "" && s.Observe != nil {
+			s.Observe(event)
+		}
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.Idle == nil || !s.Idle() {
+		if len(b) > 0 && !over && r.Header.Get("Content-Encoding") == "" {
+			if v, err := jsonx.Parse(b); err == nil {
+				if o, ok := jsonx.AsObject(v); ok {
+					event = s.observeLocked(o)
+				}
+			}
+		}
 		if s.owed && s.WaitReady != nil {
 			// What Go kept goes first; then this post, through the proxy.
 			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -104,6 +158,7 @@ func (s *Service) post(w http.ResponseWriter, r *http.Request, b []byte, over bo
 		}
 		in = o
 	}
+	event = s.observeLocked(in) // the fields before a bad one are kept
 	if msg := s.applyLocked(in); msg != "" {
 		httpx.Error(w, r, http.StatusBadRequest, msg)
 		return nil

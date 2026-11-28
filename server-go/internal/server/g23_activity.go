@@ -193,6 +193,9 @@ var errNoShadow = errors.New("activity recorder not built in Go")
 // activityControl is nodebridge.ActivityControl, with update-config and
 // stop answered while Node is idle.
 func (s *Server) activityControl(ctx context.Context, req *jsonx.Object) (*jsonx.Object, error) {
+	if s.recOwned() { // G24: the recorder is Go's
+		return s.recorderControl(ctx, req)
+	}
 	if s.activitySvcIdle() {
 		switch req.Val("op") {
 		case "stop":

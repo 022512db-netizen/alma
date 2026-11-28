@@ -98,6 +98,9 @@ export class ActivityAnalyzer {
 
     start(): void {
         if (this.timer) return;
+        // G24: the Go server runs the analyzer's loop (it hands this process
+        // the sessions only a model here can analyze: attemptById).
+        if (process.env.ALMA_GO_ACTIVITY_RECORDER === '1') return;
         // First pass after 2 minutes
         setTimeout(() => {
             if (this.isUserActive?.()) return;
@@ -187,6 +190,12 @@ export class ActivityAnalyzer {
     /** Between sessions, so a pass never hammers the model. */
     protected pause(): Promise<void> {
         return new Promise(r => setTimeout(r, 3000));
+    }
+
+    /** G24: attempt() for the Go server's loop; null when there is no such session. */
+    async attemptById(id: string): Promise<AnalyzeOutcome | null> {
+        const session = this.store.getSession(id);
+        return session ? this.attempt(session) : null;
     }
 
     /**

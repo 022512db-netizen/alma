@@ -31,7 +31,7 @@ import (
 )
 
 func (s *Server) activityConfigIdle(ctx context.Context) (*jsonx.Object, bool) {
-	if runtime.GOOS == "windows" || !s.idleFor("ACTIVITY") {
+	if runtime.GOOS == "windows" || !s.idleFor("ACTIVITY") || s.recOwned() { // G24: Go's recorder answers
 		return nil, false
 	}
 	if lazyIdleOn("ACTIVITYSVC") { // G23: the recorder Go stands in for

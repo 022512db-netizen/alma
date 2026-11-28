@@ -109,3 +109,45 @@ func TestResyncNothingKept(t *testing.T) {
 		t.Fatal("an unlock alone changes nothing in Node")
 	}
 }
+
+// G24: the recorder Go runs hears every power event and reads the grants,
+// Node idle or up; a flush keeps the grants.
+func TestObserveAndGrants(t *testing.T) {
+	idle := true
+	var events []string
+	s := &Service{
+		Idle:      func() bool { return idle },
+		WaitReady: func(context.Context) error { return nil },
+		Forward:   func(context.Context, []byte) error { return nil },
+		Observe:   func(e string) { events = append(events, e) },
+	}
+	post := func(body string) error {
+		r := httptest.NewRequest(http.MethodPost, Path, strings.NewReader(body))
+		r.RemoteAddr = "127.0.0.1:5"
+		r.Header.Set("Content-Type", "application/json")
+		return s.post(httptest.NewRecorder(), r, []byte(body), false)
+	}
+	if sc, ax := s.Grants(); !sc || ax {
+		t.Fatalf("unknown grants: %v %v, want granted screen, no ax", sc, ax)
+	}
+	_ = post(`{"screenAccess":false,"accessibility":true,"event":"lock-screen"}`)
+	_ = post(`{"idleSeconds":-1,"event":"suspend"}`) // bad before the event: none
+	_ = post(`{"event":"ct-nope"}`)
+	if sc, ax := s.Grants(); sc || !ax {
+		t.Fatalf("grants %v %v", sc, ax)
+	}
+	s.Resync()
+	if sc, ax := s.Grants(); sc || !ax {
+		t.Fatalf("after a flush: %v %v", sc, ax)
+	}
+	idle = false
+	if err := post(`{"screenAccess":true,"event":"unlock-screen"}`); err != httpx.ErrDefer {
+		t.Fatal(err)
+	}
+	if sc, _ := s.Grants(); !sc {
+		t.Fatal("grant not seen with Node up")
+	}
+	if strings.Join(events, ",") != "lock-screen,unlock-screen" {
+		t.Fatal(events)
+	}
+}

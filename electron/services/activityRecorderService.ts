@@ -524,6 +524,9 @@ export class ActivityRecorderService {
 
     start(): void {
         if (this.isRunning) return;
+        // G24: the Go server runs the recorder; a second one here would
+        // record every session twice.
+        if (process.env.ALMA_GO_ACTIVITY_RECORDER === '1') return;
         if (process.platform !== 'darwin' && process.platform !== 'win32' && process.platform !== 'linux') {
             console.warn(`[ActivityRecorder] Unsupported platform: ${process.platform}`);
             return;

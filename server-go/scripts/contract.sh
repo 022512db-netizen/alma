@@ -196,6 +196,21 @@ if [ "${CT_G23_PLUGINS:-}" = 1 ]; then
 	printf '%s' 'module.exports = { activate() {} };' >"$pd/main.js"
 	sqlite3 "$sandbox/data/chat_threads.db" "CREATE TABLE IF NOT EXISTS plugins (id TEXT PRIMARY KEY, name TEXT NOT NULL, version TEXT NOT NULL, description TEXT NOT NULL, author TEXT NOT NULL, icon TEXT, source TEXT NOT NULL, source_path TEXT NOT NULL, install_url TEXT, manifest TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, settings TEXT NOT NULL DEFAULT '{}', installed_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS plugin_permissions (id TEXT PRIMARY KEY, plugin_id TEXT NOT NULL REFERENCES plugins(id) ON DELETE CASCADE, permission TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', granted_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(plugin_id, permission)); INSERT INTO plugins VALUES ('ct-g23-off', 'CT G23 Off', '1.2.3', 'disabled at boot', 'CT', NULL, 'global', '$pd', 'https://github.com/ct/ct-g23-off', '{}', 0, '{\"k\":5}', '2001-02-03T04:05:06.000Z', '2001-02-03T04:05:07.000Z'); INSERT INTO plugin_permissions VALUES ('ct-g23-perm', 'ct-g23-off', 'settings:read', 'denied', NULL, '2001-02-03T04:05:06.000Z', '2001-02-03T04:05:06.000Z');"
 fi
+# G24: CT_G24_RECORDER=1 is the native app's launch (ALMA_NATIVE_BUNDLE=1:
+# the recorder auto-starts) with the recorder's outside world faked, for
+# TestCtActivityRecorderG24 (run alone, macOS): a settings section seeded
+# before boot; the Swift helpers' compile cache seeded with Node's sources
+# and stand-in binaries (contract/g24seed: OCR text and input events come
+# from $sandbox/g24, so no swiftc, screen or input device is touched); the
+# display shots from contract/fakecu (ALMA_TEST_FAKECU_FRAMES: the frame the
+# test writes); the embedder's fake model, passes every 400 ms.
+if [ "${CT_G24_RECORDER:-}" = 1 ]; then
+	mkdir -p "$sandbox/data" "$sandbox/cu" "$sandbox/g24/frames"
+	(cd "$root/server-go" && go build -o "$sandbox/cu/fakecu" ./contract/fakecu && go run ./contract/g24seed "$sandbox/.alma/cache/activity-recorder" "$sandbox/g24") || exit 1
+	sqlite3 "$sandbox/data/chat_threads.db" "CREATE TABLE IF NOT EXISTS app_settings (id TEXT PRIMARY KEY DEFAULT 'default', settings_data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); INSERT INTO app_settings VALUES ('default', '{\"activityRecorder\":{\"enabled\":true,\"outputDir\":\"$sandbox/g24/records\",\"snapshotDebounceMs\":250,\"heartbeatIntervalMs\":3600000,\"idleThresholdMs\":3600000,\"visualCheckIntervalMs\":0,\"ocrEveryN\":1,\"browserPollIntervalMs\":0,\"sensitiveApps\":[\"com.1password.1password\",\"org.bitwarden.desktop\",\"com.ct.vault\"]}}', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');"
+	export ALMA_NATIVE_BUNDLE=1 ALMA_TEST_FAKECU_FRAMES=$sandbox/g24/frames ALMA_TEST_LOCAL_EMBEDDING=fake ALMA_TEST_ACTIVITY_EMBED_INTERVAL_MS=400
+	export ALMA_CT_G24=$sandbox/g24
+fi
 # The terminals run a fixed shell that reads no rc file of the machine's user.
 port=${CT_PORT:-23671}
 authport=${CT_AUTH_PORT:-$((port + 1))}

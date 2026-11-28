@@ -1,0 +1,34 @@
+status: running=true keys=config,currentSessionId,frontmost,outputDir,running,screenLocked,sessionCount,totalBytes
+settings section: {"browserPollIntervalMs":0,"enabled":true,"heartbeatIntervalMs":3600000,"idleThresholdMs":3600000,"ocrEveryN":1,"outputDir":"<sandbox>/g24/records","sensitiveApps":["com.1password.1password","com.bitwarden.desktop","com.ct.vault"],"snapshotDebounceMs":250,"visualCheckIntervalMs":0}
+app_focus: snapshots 1, ocr 1, events 1, sessions 1
+click: snapshots 2, ocr 2, events 2, sessions 1
+click, same screen: snapshots 2, ocr 2, events 3, sessions 1
+typing pause: snapshots 3, ocr 3, events 4, sessions 1
+sensitive app: snapshots 3, ocr 3, events 5, sessions 1
+app_focus browser: snapshots 4, ocr 4, events 6, sessions 1
+semantic: ["beta kubernetes deploy pipeline green" 0.9573 rows=1 createdAt=true; "gamma typing notes about the kubernetes cluster" 0.9152 rows=1 createdAt=true; "alpha invoice quarterly report numbers" 0.8425 rows=1 createdAt=true]
+pending after the search: 0
+click after the search: snapshots 5, ocr 5, events 7, sessions 1
+lock, unlock: snapshots 5, ocr 5, events 9, sessions 2
+session 0: trigger=idle apps=["CT Editor","CT Vault","CT Browser"] events=8 snapshots=5 bytes>0=true analysis=pending tier=hot ended=true duration=true
+session 1: trigger=idle apps=["CT Browser"] events=1 snapshots=0 bytes>0=false analysis=pending tier=hot ended=false duration=false
+event s0: app_focus app=CT Editor data={"bundleId":"com.ct.editor"}
+event s0: click app=CT Editor data={"button":"left","x":120,"y":80}
+event s0: click app=CT Editor data={"button":"left","x":121,"y":81}
+event s0: keypress app=CT Editor data={"count":3,"firstTimestamp":"\u003cts\u003e","lastKeyCode":6,"modifiers":0}
+event s0: system app=CT Vault data={"reason":"sensitive_app","suppressed":true}
+event s0: app_focus app=CT Browser data={"bundleId":"com.ct.browser"}
+event s0: click app=CT Browser data={"button":"right","x":300,"y":200}
+event s0: lock app=CT Browser data={}
+event s1: unlock app=CT Browser data={}
+snapshot 0 s0: app_focus app=CT Editor title=null 640x360 jpg=true on disk=true hash=true bins=32 diff=null tier=hot
+snapshot 1 s0: click app=CT Editor title=null 640x360 jpg=true on disk=true hash=true bins=32 diff=1.00 tier=hot
+snapshot 2 s0: click app=CT Editor title=null 640x360 jpg=true on disk=true hash=true bins=32 diff=1.00 tier=hot
+snapshot 3 s0: app_focus app=CT Browser title=null 640x360 jpg=true on disk=true hash=true bins=32 diff=null tier=hot
+snapshot 4 s0: click app=CT Browser title=null 640x360 jpg=true on disk=true hash=true bins=32 diff=1.00 tier=hot
+snapshots folder: <sandbox>/g24/records/snapshots
+ocr snapshot 0 s0: "alpha invoice quarterly report numbers" chars=38 tokens=10 embedding=true model=multilingual-e5-small dim=16
+ocr snapshot 1 s0: "beta kubernetes deploy pipeline green" chars=37 tokens=10 embedding=true model=multilingual-e5-small dim=16
+ocr snapshot 2 s0: "gamma typing notes about the kubernetes cluster" chars=47 tokens=12 embedding=true model=multilingual-e5-small dim=16
+ocr snapshot 3 s0: "delta pasta recipe dinner tonight" chars=33 tokens=9 embedding=true model=multilingual-e5-small dim=16
+ocr snapshot 4 s0: "epsilon after the wake one recorder" chars=35 tokens=9 embedding=true model=multilingual-e5-small dim=16

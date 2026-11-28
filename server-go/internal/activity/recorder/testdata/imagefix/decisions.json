@@ -1,0 +1,582 @@
+{
+ "note": "Recorded by record.mts from Node (jpeg-js + Skia via @napi-rs/canvas); see image_fixture_test.go",
+ "node": "v22.22.0",
+ "thresholds": {
+  "histogramChangeThreshold": 0.05,
+  "pixelDiffThreshold": 0.02,
+  "pixelTolerance": 30
+ },
+ "frames": {
+  "browser.cmp": {
+   "w": 160,
+   "h": 100,
+   "hash": "7f4e543c"
+  },
+  "browser": {
+   "w": 1024,
+   "h": 640,
+   "hash": "fba84a8a"
+  },
+  "browser_video1.cmp": {
+   "w": 160,
+   "h": 100,
+   "hash": "22de04ff"
+  },
+  "browser_video1": {
+   "w": 1024,
+   "h": 640,
+   "hash": "808d5ccb"
+  },
+  "browser_video2.cmp": {
+   "w": 160,
+   "h": 100,
+   "hash": "367f0eba"
+  },
+  "browser_video2": {
+   "w": 1024,
+   "h": 640,
+   "hash": "81d444db"
+  },
+  "editor.cmp": {
+   "w": 160,
+   "h": 100,
+   "hash": "96aeddc9"
+  },
+  "editor": {
+   "w": 1024,
+   "h": 640,
+   "hash": "e4dda13a"
+  },
+  "editor_caret.cmp": {
+   "w": 160,
+   "h": 100,
+   "hash": "c492fab3"
+  },
+  "editor_caret": {
+   "w": 1024,
+   "h": 640,
+   "hash": "0635dd71"
+  },
+  "editor_dark.cmp": {
+   "w": 160,
+   "h": 100,
+   "hash": "a1b89b90"
+  },
+  "editor_dark": {
+   "w": 1024,
+   "h": 640,
+   "hash": "32ddf089"
+  },
+  "editor_panel12.cmp": {
+   "w": 160,
+   "h": 100,
+   "hash": "43f8d571"
+  },
+  "editor_panel12": {
+   "w": 1024,
+   "h": 640,
+   "hash": "04475bac"
+  },
+  "editor_panel13.cmp": {
+   "w": 160,
+   "h": 100,
+   "hash": "e23fffd1"
+  },
+  "editor_panel13": {
+   "w": 1024,
+   "h": 640,
+   "hash": "3b161987"
+  },
+  "editor_panel14.cmp": {
+   "w": 160,
+   "h": 100,
+   "hash": "c3e09448"
+  },
+  "editor_panel14": {
+   "w": 1024,
+   "h": 640,
+   "hash": "22bab272"
+  },
+  "editor_panel15.cmp": {
+   "w": 160,
+   "h": 100,
+   "hash": "bfcac157"
+  },
+  "editor_panel15": {
+   "w": 1024,
+   "h": 640,
+   "hash": "ffe61790"
+  },
+  "editor_panel18.cmp": {
+   "w": 160,
+   "h": 100,
+   "hash": "7dbc29d9"
+  },
+  "editor_panel18": {
+   "w": 1024,
+   "h": 640,
+   "hash": "40d8c518"
+  },
+  "editor_panel22.cmp": {
+   "w": 160,
+   "h": 100,
+   "hash": "0ba03f66"
+  },
+  "editor_panel22": {
+   "w": 1024,
+   "h": 640,
+   "hash": "25c79d87"
+  },
+  "editor_panel30.cmp": {
+   "w": 160,
+   "h": 100,
+   "hash": "0d70850a"
+  },
+  "editor_panel30": {
+   "w": 1024,
+   "h": 640,
+   "hash": "e98ef886"
+  },
+  "editor_q80": {
+   "w": 1024,
+   "h": 640,
+   "hash": "e3e21e2e"
+  },
+  "editor_scroll.cmp": {
+   "w": 160,
+   "h": 100,
+   "hash": "e4c7dcae"
+  },
+  "editor_scroll": {
+   "w": 1024,
+   "h": 640,
+   "hash": "f2f3a47e"
+  },
+  "editor_typed.cmp": {
+   "w": 160,
+   "h": 100,
+   "hash": "96aeddc9"
+  },
+  "editor_typed": {
+   "w": 1024,
+   "h": 640,
+   "hash": "e4dda13a"
+  }
+ },
+ "pairs": [
+  {
+   "prev": "editor",
+   "cur": "editor",
+   "branch": "hash",
+   "isDup": true,
+   "diffPct": 0,
+   "hDist": 0,
+   "pixDiff": 0
+  },
+  {
+   "prev": "editor.cmp",
+   "cur": "editor.cmp",
+   "branch": "hash",
+   "isDup": true,
+   "diffPct": 0,
+   "hDist": 0,
+   "pixDiff": 0
+  },
+  {
+   "prev": "editor",
+   "cur": "editor.cmp",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.34099106812419977,
+   "hDist": 0.34099106812419977,
+   "pixDiff": 0.30215277777777777
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_q80",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.06064650429916329,
+   "hDist": 0.06064650429916329,
+   "pixDiff": 0.005138888888888889
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_caret",
+   "branch": "pixel",
+   "isDup": true,
+   "diffPct": 0.00006944444444444444,
+   "hDist": 0.0005108834821975516,
+   "pixDiff": 0.00006944444444444444
+  },
+  {
+   "prev": "editor.cmp",
+   "cur": "editor_caret.cmp",
+   "branch": "pixel",
+   "isDup": true,
+   "diffPct": 0.00020833333333333335,
+   "hDist": 0.001465747113529315,
+   "pixDiff": 0.00020833333333333335
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_caret.cmp",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.3408440625874197,
+   "hDist": 0.3408440625874197,
+   "pixDiff": 0.30236111111111114
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_typed",
+   "branch": "hash",
+   "isDup": true,
+   "diffPct": 0,
+   "hDist": 0,
+   "pixDiff": 0
+  },
+  {
+   "prev": "editor.cmp",
+   "cur": "editor_typed.cmp",
+   "branch": "hash",
+   "isDup": true,
+   "diffPct": 0,
+   "hDist": 0,
+   "pixDiff": 0
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_typed.cmp",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.34099106812419977,
+   "hDist": 0.34099106812419977,
+   "pixDiff": 0.30215277777777777
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_scroll",
+   "branch": "pixel",
+   "isDup": false,
+   "diffPct": 0.11909722222222222,
+   "hDist": 0.016983558224840913,
+   "pixDiff": 0.11909722222222222
+  },
+  {
+   "prev": "editor.cmp",
+   "cur": "editor_scroll.cmp",
+   "branch": "pixel",
+   "isDup": false,
+   "diffPct": 0.18888888888888888,
+   "hDist": 0.026485035505721833,
+   "pixDiff": 0.18888888888888888
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_scroll.cmp",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.3412532224858896,
+   "hDist": 0.3412532224858896,
+   "pixDiff": 0.37631944444444443
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_dark",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.7658435737952145,
+   "hDist": 0.7658435737952145,
+   "pixDiff": 0.9486805555555555
+  },
+  {
+   "prev": "editor.cmp",
+   "cur": "editor_dark.cmp",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.6568448225977129,
+   "hDist": 0.6568448225977129,
+   "pixDiff": 0.9327777777777778
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_dark.cmp",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.7258783399878056,
+   "hDist": 0.7258783399878056,
+   "pixDiff": 0.959375
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_panel12",
+   "branch": "pixel",
+   "isDup": true,
+   "diffPct": 0.0125,
+   "hDist": 0.04707959262988252,
+   "pixDiff": 0.0125
+  },
+  {
+   "prev": "editor.cmp",
+   "cur": "editor_panel12.cmp",
+   "branch": "pixel",
+   "isDup": true,
+   "diffPct": 0.01638888888888889,
+   "hDist": 0.024150822169235444,
+   "pixDiff": 0.01638888888888889
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_panel12.cmp",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.35122058727225897,
+   "hDist": 0.35122058727225897,
+   "pixDiff": 0.31972222222222224
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_panel13",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.05079716626991806,
+   "hDist": 0.05079716626991806,
+   "pixDiff": 0.013194444444444444
+  },
+  {
+   "prev": "editor.cmp",
+   "cur": "editor_panel13.cmp",
+   "branch": "pixel",
+   "isDup": true,
+   "diffPct": 0.018541666666666668,
+   "hDist": 0.025241103118624427,
+   "pixDiff": 0.018541666666666668
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_panel13.cmp",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.3488992629177024,
+   "hDist": 0.3488992629177024,
+   "pixDiff": 0.32048611111111114
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_panel14",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.05290479807059532,
+   "hDist": 0.05290479807059532,
+   "pixDiff": 0.013194444444444444
+  },
+  {
+   "prev": "editor.cmp",
+   "cur": "editor_panel14.cmp",
+   "branch": "pixel",
+   "isDup": true,
+   "diffPct": 0.017916666666666668,
+   "hDist": 0.025573826479130566,
+   "pixDiff": 0.017916666666666668
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_panel14.cmp",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.34970957339369785,
+   "hDist": 0.34970957339369785,
+   "pixDiff": 0.32006944444444446
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_panel15",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.053975192136444,
+   "hDist": 0.053975192136444,
+   "pixDiff": 0.015277777777777777
+  },
+  {
+   "prev": "editor.cmp",
+   "cur": "editor_panel15.cmp",
+   "branch": "pixel",
+   "isDup": false,
+   "diffPct": 0.021041666666666667,
+   "hDist": 0.027132732371578754,
+   "pixDiff": 0.021041666666666667
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_panel15.cmp",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.35010767306019025,
+   "hDist": 0.35010767306019025,
+   "pixDiff": 0.32208333333333333
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_panel18",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.06174973092145545,
+   "hDist": 0.06174973092145545,
+   "pixDiff": 0.018333333333333333
+  },
+  {
+   "prev": "editor.cmp",
+   "cur": "editor_panel18.cmp",
+   "branch": "pixel",
+   "isDup": false,
+   "diffPct": 0.02277777777777778,
+   "hDist": 0.034092983394642354,
+   "pixDiff": 0.02277777777777778
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_panel18.cmp",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.3525776981199585,
+   "hDist": 0.3525776981199585,
+   "pixDiff": 0.3233333333333333
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_panel22",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.07388097728916616,
+   "hDist": 0.07388097728916616,
+   "pixDiff": 0.021666666666666667
+  },
+  {
+   "prev": "editor.cmp",
+   "cur": "editor_panel22.cmp",
+   "branch": "pixel",
+   "isDup": false,
+   "diffPct": 0.026458333333333334,
+   "hDist": 0.0390435701588621,
+   "pixDiff": 0.026458333333333334
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_panel22.cmp",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.3545994677625893,
+   "hDist": 0.3545994677625893,
+   "pixDiff": 0.3271527777777778
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_panel30",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.09025194135110953,
+   "hDist": 0.09025194135110953,
+   "pixDiff": 0.029166666666666667
+  },
+  {
+   "prev": "editor.cmp",
+   "cur": "editor_panel30.cmp",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.05296782077434471,
+   "hDist": 0.05296782077434471,
+   "pixDiff": 0.0375
+  },
+  {
+   "prev": "editor",
+   "cur": "editor_panel30.cmp",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.3579148675953726,
+   "hDist": 0.3579148675953726,
+   "pixDiff": 0.33784722222222224
+  },
+  {
+   "prev": "editor",
+   "cur": "browser",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.5211424807244023,
+   "hDist": 0.5211424807244023,
+   "pixDiff": 0.6095138888888889
+  },
+  {
+   "prev": "editor.cmp",
+   "cur": "browser.cmp",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.39028703767803274,
+   "hDist": 0.39028703767803274,
+   "pixDiff": 0.6891666666666667
+  },
+  {
+   "prev": "editor",
+   "cur": "browser.cmp",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.4534495822114794,
+   "hDist": 0.4534495822114794,
+   "pixDiff": 0.6464583333333334
+  },
+  {
+   "prev": "browser",
+   "cur": "browser_video1",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.44367861447494295,
+   "hDist": 0.44367861447494295,
+   "pixDiff": 0.4170138888888889
+  },
+  {
+   "prev": "browser.cmp",
+   "cur": "browser_video1.cmp",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.3345586609766703,
+   "hDist": 0.3345586609766703,
+   "pixDiff": 0.43243055555555554
+  },
+  {
+   "prev": "browser",
+   "cur": "browser_video1.cmp",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.5049055782536495,
+   "hDist": 0.5049055782536495,
+   "pixDiff": 0.5372916666666666
+  },
+  {
+   "prev": "browser_video1",
+   "cur": "browser_video2",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.055727841217271035,
+   "hDist": 0.055727841217271035,
+   "pixDiff": 0.423125
+  },
+  {
+   "prev": "browser_video1.cmp",
+   "cur": "browser_video2.cmp",
+   "branch": "pixel",
+   "isDup": false,
+   "diffPct": 0.43166666666666664,
+   "hDist": 0.024466251039643172,
+   "pixDiff": 0.43166666666666664
+  },
+  {
+   "prev": "browser_video1",
+   "cur": "browser_video2.cmp",
+   "branch": "histogram",
+   "isDup": false,
+   "diffPct": 0.2157002911133913,
+   "hDist": 0.2157002911133913,
+   "pixDiff": 0.5360416666666666
+  }
+ ]
+}

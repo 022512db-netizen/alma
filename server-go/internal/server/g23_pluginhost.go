@@ -169,4 +169,5 @@ func (s *Server) pluginsPrime(ctx context.Context, port int) {
 func (s *Server) childPrime(ctx context.Context, port int) {
 	s.activityPrime(ctx, port)
 	s.pluginsPrime(ctx, port)
+	s.recorderPrime() // G24
 }

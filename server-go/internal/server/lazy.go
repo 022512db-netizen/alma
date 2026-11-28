@@ -144,8 +144,10 @@ func (s *Server) lazyWire() {
 	// went out before /ws/memory's upstream was in (TestCtRTPushHandover).
 	s.Bridge.Handover = s.awaitHandovers
 	s.Bridge.IdleSettings = func(previous, current *jsonx.Object) {
-		s.activityFollowWrite(previous, current) // G23
-		if r := nodeServiceReason(current, s.nodeEnvOn("ALMA_NATIVE_BUNDLE"), s.feishuBotGo(), s.discordBotGo()); r != "" {
+		if !s.recOwned() {
+			s.activityFollowWrite(previous, current) // G23
+		}
+		if r := nodeServiceReason(current, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo()); r != "" {
 			s.need("settings " + r)
 		}
 	}
@@ -186,6 +188,8 @@ func (s *Server) lazyBoot(ctx context.Context) {
 	if !s.lazy() {
 		return
 	}
+	// G24: initializeActivityRecorder, Go's whether Node starts now or not.
+	defer s.recorderBoot(ctx)
 	if !s.early.Load() {
 		s.need("boot: startup steps left to Node")
 		return
@@ -244,12 +248,12 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	if s.selfUpdating() {
 		return "self-update"
 	}
-	native := s.nodeEnvOn("ALMA_NATIVE_BUNDLE")
-	if r := nodeServiceReason(st, native, s.feishuBotGo(), s.discordBotGo()); r != "" {
+	if r := nodeServiceReason(st, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo()); r != "" {
 		return r
 	}
-	// initializeActivityRecorder upgrades a stored config in place.
-	if _, ok := jsonx.AsObject(field(st, "activityRecorder")); ok {
+	// initializeActivityRecorder upgrades a stored config in place (G24:
+	// Go does, recorderBoot).
+	if _, ok := jsonx.AsObject(field(st, "activityRecorder")); ok && !s.recOwned() {
 		return "activityRecorder settings"
 	}
 	var one int

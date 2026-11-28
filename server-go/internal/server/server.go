@@ -277,6 +277,8 @@ type Server struct {
 	activityOwed atomic.Bool
 	// actRec (G23) is the recorder Go stands in for once built.
 	actRec recorderShadow
+	// recGo (G24) is the recorder Go runs (g24_recorder.go).
+	recGo goRec
 	// plugHost (G23) is the plugin host Go stands in for while Node is idle.
 	plugHost pluginHostShadow
 	// lazyResets counts the generations the startup steps reset, which
@@ -314,6 +316,10 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, iabhost.Group, "ALMA_GO_IAB_HOST_URL", cfg.PublicPort)    // B66
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadbriefs.Group, "ALMA_GO_BRIEFS_URL", cfg.PublicPort) // B85
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, activity.Group, "ALMA_GO_ACTIVITY_URL", cfg.PublicPort)   // B87a
+
+	// G24: the activity recorder is Go's on a lazy native launch.
+	s.recGo.on = recorderInGo(s.Registry, cfg.Child.Env)
+	cfg.Child.Env = recorderChildEnv(cfg.Child.Env, s.recGo.on)
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, personal.Group, "ALMA_GO_PERSONAL_URL", cfg.PublicPort)   // B86b
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, userquestion.Group, "ALMA_GO_QUESTIONS_URL", cfg.PublicPort)
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, toolapproval.Group, "ALMA_GO_TOOL_APPROVAL_URL", cfg.PublicPort)
@@ -1207,6 +1213,9 @@ func New(cfg Config) *Server {
 		WaitReady: func(ctx context.Context) error { return s.Child.WaitReady(ctx) },
 		Forward:   func(ctx context.Context, body []byte) error { return s.Bridge.NativePower(ctx, body) },
 	}
+	if s.recOwned() {
+		s.NativePower.Observe = s.recorderPower // G24: lock and suspend pause the recorder
+	}
 	s.NativePower.Register(r)
 	(&iabstate.Service{Settings: s.Settings.Stored}).Register(r)   // B98
 	s.Skills = &skills.Service{DB: s.DB, Bridge: skillsEnvBridge{Bridge: s.Bridge, s: s}}
@@ -1345,6 +1354,17 @@ func New(cfg Config) *Server {
 				prev(previous, current)
 			}
 			s.DiscordBrain.SettingsWritten(previous, current)
+		}
+	}
+	if s.recOwned() {
+		// G24: restartSettingsDependents' recorder line (before the
+		// auto-archive one, as in Node).
+		prev := s.Settings.AfterWrite
+		s.Settings.AfterWrite = func(previous, current *jsonx.Object) {
+			if prev != nil {
+				prev(previous, current)
+			}
+			s.recorderSettingsWritten(previous, current)
 		}
 	}
 	if s.trash != nil && s.Registry.Enabled(threadshttp.Group) {
@@ -1984,6 +2004,7 @@ func (s *Server) stopServices(budget time.Duration) {
 	}
 	stop("bun", s.Bun.Close)         // a bun child outlives nothing it was started for
 	stop("shells", turns.KillShells) // Go-run Bash shells end with the app, as Node's did
+	stop("recorder", s.recorderClose) // G24: the recorder's last writes land before the database closes
 	if s.ACP != nil {
 		stop("acp", s.ACP.CleanupAll) // cleanupAllSessions: no agent outlives the app
 	}
