@@ -4,7 +4,7 @@ import { startBackgroundCommand, runForegroundCommand, type StreamCallback } fro
 import { clipOutputForModel } from './outputBudget';
 import { getWorkspaceRoot, getWorkspaceHostId, coercedBoolean } from './utils';
 import { getBashStreamingInfo } from './bashStreamingContext';
-import { analyzeBashCommand, askOnlyForHighRisk, skipsCardForRisk } from './bash-analyzer';
+import { analyzeBashCommand, askOnlyForHighRisk, quickLocalAnalysis, skipsCardForRisk } from './bash-analyzer';
 import { databaseService } from '../database-sqlite';
 import { toolHooksContext } from './toolHooks';
 import { decideWithoutAsking, requestToolApproval } from '../tool-approval';
@@ -176,7 +176,17 @@ export async function bashApprovalGate(command: string, cwd: string, toolCallId:
             cancelLabel: 'Deny',
             type: bashAnalysis.riskLevel === 'high' ? 'danger' : 'warning',
             threadId: approvalScope.threadId,
-            metadata: { ...approvalScope.metadata, riskLevel: bashAnalysis.riskLevel },
+            // Why the card asks, for clients that show it apart from the
+            // command: the tool model's description ('model'), a local rule
+            // for risky commands ('rule'), or no check at all ('unchecked':
+            // no tool model, or its analysis failed).
+            metadata: {
+                ...approvalScope.metadata,
+                riskLevel: bashAnalysis.riskLevel,
+                description: bashAnalysis.description,
+                mightModifyFiles: bashAnalysis.mightModifyFiles,
+                basis: bashAnalysis.byModel ? 'model' : quickLocalAnalysis(command, cwd) ? 'rule' : 'unchecked',
+            },
             abortSignal,
         });
 

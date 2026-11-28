@@ -5,10 +5,12 @@ const mocks = vi.hoisted(() => ({
     approval: vi.fn(),
     withoutAsking: vi.fn(),
     highRiskOnly: vi.fn(() => false),
+    local: vi.fn((_command: string): unknown => null),
 }));
 vi.mock('./bash-analyzer', () => ({
     analyzeBashCommand: mocks.analyze,
     askOnlyForHighRisk: () => mocks.highRiskOnly(),
+    quickLocalAnalysis: (command: string) => mocks.local(command),
     // The real rule, kept in step with bash-analyzer.ts (that module needs the database).
     skipsCardForRisk: (a: { byModel?: boolean; riskLevel: string }, on: boolean) => on && a.byModel === true && a.riskLevel !== 'high',
 }));
@@ -19,6 +21,7 @@ import { bashApprovalGate } from './bash';
 afterEach(() => {
     vi.clearAllMocks();
     mocks.highRiskOnly.mockReturnValue(false);
+    mocks.local.mockReturnValue(null);
 });
 
 describe('bashApprovalGate', () => {
@@ -67,5 +70,22 @@ describe('bashApprovalGate', () => {
             await bashApprovalGate('cmd', '/work', 'call-4');
         }
         expect(mocks.approval).toHaveBeenCalledTimes(2);
+    });
+
+    it('tells the card why it asks: the model, a local rule, or no check', async () => {
+        mocks.withoutAsking.mockReturnValue(null);
+        mocks.approval.mockResolvedValue({ requestId: 'r', approved: true, reason: 'approved', action: 'allow_once' });
+        mocks.analyze.mockResolvedValueOnce({ needsPermission: true, description: 'Renders the video', riskLevel: 'medium', mightModifyFiles: true, byModel: true });
+        await bashApprovalGate('ffmpeg -i a.mov b.mp4', '/work', 'call-5');
+        mocks.local.mockReturnValueOnce({ needsPermission: true, description: 'Execute: rm -rf x', riskLevel: 'medium', mightModifyFiles: true });
+        mocks.analyze.mockResolvedValueOnce({ needsPermission: true, description: 'Execute: rm -rf x', riskLevel: 'medium', mightModifyFiles: true });
+        await bashApprovalGate('rm -rf x', '/work', 'call-6');
+        mocks.analyze.mockResolvedValueOnce({ needsPermission: true, description: 'Execute command: ffmpeg -i a.mov b.mp4', riskLevel: 'medium', mightModifyFiles: false });
+        await bashApprovalGate('ffmpeg -i a.mov b.mp4', '/work', 'call-7');
+        expect(mocks.approval.mock.calls.map(([input]) => input.metadata)).toMatchObject([
+            { description: 'Renders the video', mightModifyFiles: true, basis: 'model' },
+            { description: 'Execute: rm -rf x', basis: 'rule' },
+            { basis: 'unchecked', mightModifyFiles: false },
+        ]);
     });
 });

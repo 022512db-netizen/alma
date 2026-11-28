@@ -538,7 +538,14 @@
             "allowOnce": "Allow Once",
             "alwaysAllow": "Always Allow",
             "denyWithReason": "Deny With Reason",
-            "submitDenyReason": "Submit Deny Reason"
+            "submitDenyReason": "Submit Deny Reason",
+            "alwaysAllowChat": "Allow in This Chat",
+            "reasonRule": "Commands like this can delete or overwrite files, change the repository, or install software.",
+            "reasonUnchecked": "Alma couldn't check this command (no tool model, or the check failed), so it asks first.",
+            "riskLow": "Low risk",
+            "riskMedium": "Medium risk",
+            "riskHigh": "High risk",
+            "mayModifyFiles": "May modify files"
         },
         "permission": {
             "awaitingApproval": "Awaiting approval",

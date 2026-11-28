@@ -505,7 +505,14 @@
             "allowOnce": "今回のみ許可",
             "alwaysAllow": "常に許可",
             "denyWithReason": "理由を付けて拒否",
-            "submitDenyReason": "拒否理由を送信"
+            "submitDenyReason": "拒否理由を送信",
+            "alwaysAllowChat": "このチャットでは常に許可",
+            "reasonRule": "この種のコマンドは、ファイルの削除や上書き、リポジトリの変更、ソフトウェアのインストールを行う可能性があります。",
+            "reasonUnchecked": "Alma はこのコマンドを自動でチェックできなかった（ツールモデル未設定、またはチェックの失敗）ため、先に確認しています。",
+            "riskLow": "低リスク",
+            "riskMedium": "中リスク",
+            "riskHigh": "高リスク",
+            "mayModifyFiles": "ファイルを変更する可能性があります"
         },
         "permission": {
             "awaitingApproval": "承認待ち",

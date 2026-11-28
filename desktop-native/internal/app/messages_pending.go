@@ -338,8 +338,19 @@ func (a *App) msgApprovalCard(c *ui.Context, p *theme.Palette, r *api.ApprovalRe
 					title = i18n.T("chat.toolPermission.toolPermissionRequired", "Tool permission required")
 				}
 				ui.Text(c, title).FontSize(textSm).LineHeight(1.25).FontWeight(600).TextColor(p.Foreground).Margin(1.625, 0, 0, 0)
+				// Why it asks, apart from what it runs (a Bash card that
+				// carries the analysis); else the request's own message.
+				why := msgApprovalWhyOf(r)
+				body := r.Message
+				if why != nil {
+					body = why.command
+					ui.Text(c, why.reason).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground.Alpha(.85)).Margin(4.875, 0, 0, 0).Selectable()
+					if why.risk != "" {
+						ui.Text(c, why.risk).FontSize(textXs).LineHeight(lhXs).TextColor(msgRiskColor(p, why.level)).Margin(3.25, 0, 0, 0)
+					}
+				}
 				ui.Scroll(c).Margin(6.5, 0, 0, 0).MaxHeight(117).Radius(8.125).Border(1, p.Border.Alpha(.6)).Background(p.Background.Alpha(.45)).Children(func() {
-					ui.Text(c, r.Message).Font(theme.FontMono).FontSize(12).LineHeight(1.625).TextColor(p.Foreground.Alpha(.85)).
+					ui.Text(c, body).Font(theme.FontMono).FontSize(12).LineHeight(1.625).TextColor(p.Foreground.Alpha(.85)).
 						Padding(6.5, 8.125).Selectable()
 				})
 				open := s.reasonOpen[rid]
@@ -399,13 +410,75 @@ func (a *App) msgApprovalCard(c *ui.Context, p *theme.Palette, r *api.ApprovalRe
 					if a.msgApprBtn(c, p, "allow", k, confirm, busy).Clicked() {
 						a.msgRespondApproval(r, api.ApprovalResponse{Action: "allow_once"})
 					}
-					if a.msgApprBtn(c, p, "always", "always", i18n.T("chat.toolPermission.alwaysAllow", "Always Allow"), busy).Clicked() {
+					if a.msgApprBtn(c, p, "always", "always", msgAlwaysAllowLabel(r), busy).Clicked() {
 						a.msgRespondApproval(r, api.ApprovalResponse{Action: "allow_always"})
 					}
 				})
 			})
 		})
 	})
+}
+
+// msgApprovalWhy is a Bash card's reason, risk and command, read from the
+// analysis the server puts in its metadata (description, riskLevel,
+// mightModifyFiles, basis).
+type msgApprovalWhy struct {
+	reason, risk, level, command string
+}
+
+// msgApprovalWhyOf is nil for a card without that analysis (run_script,
+// ACP, an older server): those show their message as it is.
+func msgApprovalWhyOf(r *api.ApprovalRequest) *msgApprovalWhy {
+	if r.Source != "bash" || r.Metadata == nil {
+		return nil
+	}
+	command, _ := r.Metadata["command"].(string)
+	basis, _ := r.Metadata["basis"].(string)
+	if strings.TrimSpace(command) == "" || basis == "" {
+		return nil
+	}
+	w := &msgApprovalWhy{command: command}
+	desc, _ := r.Metadata["description"].(string)
+	switch {
+	case basis == "model" && strings.TrimSpace(desc) != "":
+		w.reason = strings.TrimSpace(desc)
+	case basis == "rule":
+		w.reason = i18n.T("chat.toolPermission.reasonRule", "Commands like this can delete or overwrite files, change the repository, or install software.")
+	default:
+		w.reason = i18n.T("chat.toolPermission.reasonUnchecked", "Alma couldn't check this command (no tool model, or the check failed), so it asks first.")
+	}
+	w.level, _ = r.Metadata["riskLevel"].(string)
+	var bits []string
+	switch w.level {
+	case "low":
+		bits = append(bits, i18n.T("chat.toolPermission.riskLow", "Low risk"))
+	case "medium":
+		bits = append(bits, i18n.T("chat.toolPermission.riskMedium", "Medium risk"))
+	case "high":
+		bits = append(bits, i18n.T("chat.toolPermission.riskHigh", "High risk"))
+	}
+	if m, _ := r.Metadata["mightModifyFiles"].(bool); m {
+		bits = append(bits, i18n.T("chat.toolPermission.mayModifyFiles", "May modify files"))
+	}
+	w.risk = strings.Join(bits, " · ")
+	return w
+}
+
+func msgRiskColor(p *theme.Palette, level string) ui.Color {
+	if level == "high" {
+		return p.Destructive
+	}
+	return p.MutedForeground
+}
+
+// msgAlwaysAllowLabel says what Always Allow covers: the grant is kept for
+// this chat (tool-approval.ts policy keys are thread-scoped), so a long
+// task is asked once, not at every step or after a restart.
+func msgAlwaysAllowLabel(r *api.ApprovalRequest) string {
+	if r.ThreadID == "" {
+		return i18n.T("chat.toolPermission.alwaysAllow", "Always Allow")
+	}
+	return i18n.T("chat.toolPermission.alwaysAllowChat", "Allow in This Chat")
 }
 
 // msgApprBtn is one of the card's h-9 rounded-lg px-3 text-sm

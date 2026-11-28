@@ -536,7 +536,14 @@
             "allowOnce": "允许一次",
             "alwaysAllow": "始终允许",
             "denyWithReason": "拒绝并说明原因",
-            "submitDenyReason": "提交拒绝原因"
+            "submitDenyReason": "提交拒绝原因",
+            "alwaysAllowChat": "在此对话中始终允许",
+            "reasonRule": "这类命令可能删除或覆盖文件、改动代码仓库或安装软件。",
+            "reasonUnchecked": "Alma 没能自动检查这条命令（未设置工具模型或检查失败），所以先问你。",
+            "riskLow": "低风险",
+            "riskMedium": "中风险",
+            "riskHigh": "高风险",
+            "mayModifyFiles": "可能修改文件"
         },
         "permission": {
             "awaitingApproval": "等待批准",

@@ -133,7 +133,7 @@ func TestBashGateGoDenied(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 	req := <-reqs
-	if got := jsonx.MarshalString(req.Val("metadata")); got != `{"toolCallId":"call1","command":"rm -rf build","isSubagent":false,"source":"chat","riskLevel":"medium"}` {
+	if got := jsonx.MarshalString(req.Val("metadata")); got != `{"toolCallId":"call1","command":"rm -rf build","isSubagent":false,"source":"chat","riskLevel":"medium","description":"Execute: rm -rf build","mightModifyFiles":true,"basis":"rule"}` {
 		t.Fatalf("metadata %s", got)
 	}
 	if req.Val("message") != "Execute: rm -rf build\nCommand:\nrm -rf build\nRisk level: MEDIUM\nThis command may modify files." || req.Val("type") != "warning" {
@@ -227,6 +227,25 @@ func TestBashSkipsCardForRisk(t *testing.T) {
 	} {
 		if got := bashSkipsCardForRisk(c.a, c.on); got != c.want {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// The card's metadata.basis says why it asks.
+func TestBashAnalysisBasis(t *testing.T) {
+	root := t.TempDir()
+	for _, c := range []struct {
+		name    string
+		a       bashAnalysis
+		command string
+		want    string
+	}{
+		{"model", bashAnalysis{needsPermission: true, riskLevel: "medium", byModel: true}, "ffmpeg -i a.mov b.mp4", "model"},
+		{"rule", bashAnalysis{needsPermission: true, riskLevel: "medium"}, "rm -rf /tmp/x", "rule"},
+		{"unchecked", bashDefaultAnalysis("ffmpeg -i a.mov b.mp4"), "ffmpeg -i a.mov b.mp4", "unchecked"},
+	} {
+		if got := bashAnalysisBasis(c.a, c.command, root); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
 	}
 }

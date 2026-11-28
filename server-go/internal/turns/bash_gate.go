@@ -309,6 +309,19 @@ func bashApprovalMessage(a bashAnalysis, command string) string {
 	return strings.Join(out, "\n")
 }
 
+// bashAnalysisBasis is the card's metadata.basis: "model" when the tool
+// model rated the command, "rule" when a local rule did, else "unchecked"
+// (no tool model, or its analysis failed).
+func bashAnalysisBasis(a bashAnalysis, command, root string) string {
+	if a.byModel {
+		return "model"
+	}
+	if _, ok := bashLocalAnalysis(command, root); ok {
+		return "rule"
+	}
+	return "unchecked"
+}
+
 // bashDenialMessage is the denial's errorText.
 func bashDenialMessage(d toolapproval.Decision) string {
 	switch {
@@ -392,6 +405,11 @@ func (t *turn) bashGateGo(ctx context.Context, b BashBridge, command, root, tool
 	}
 	md := meta()
 	md.Set("riskLevel", a.riskLevel)
+	// Why the card asks (bashApprovalGate's metadata): the tool model's
+	// description, a local rule for risky commands, or no check at all.
+	md.Set("description", a.description)
+	md.Set("mightModifyFiles", a.mightModifyFiles)
+	md.Set("basis", bashAnalysisBasis(a, command, root))
 	in := jsonx.NewObject()
 	in.Set("source", "bash")
 	in.Set("title", "Allow Bash Command?")
