@@ -12,17 +12,28 @@ import (
 
 // wsClient is CronService's /ws/threads socket: it sends generate_response
 // and stop_generation and reads generation events. On close it reconnects
-// after 5 s (until the service stops).
+// after wsRetryDelay (until the service stops), or at once when a run asks
+// for the socket (wsConnect).
 type wsClient struct {
 	s      *Service
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	mu   sync.Mutex
-	conn *websocket.Conn
-	open bool
-	out  chan []byte
+	mu    sync.Mutex
+	conn  *websocket.Conn
+	open  bool
+	out   chan []byte
+	kick  chan struct{} // a run waits for the socket: redial now
+	retry time.Duration
 }
+
+// wsRetryDelay is the wait before redialling a dropped socket
+// (Service.wsRetry overrides it).
+const wsRetryDelay = 5 * time.Second
+
+// wsEnsureWait bounds wsConnect's wait for a socket that is down
+// (WS_ENSURE_TIMEOUT_MS): it reconnects first, as Node's ensureWebSocket.
+var wsEnsureWait = 10 * time.Second
 
 // connectWS is connectWebSocket (called holding the loop).
 func (s *Service) connectWS() {
@@ -30,7 +41,11 @@ func (s *Service) connectWS() {
 		s.ws.close()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	c := &wsClient{s: s, ctx: ctx, cancel: cancel, out: make(chan []byte, 256)}
+	retry := s.wsRetry
+	if retry <= 0 {
+		retry = wsRetryDelay
+	}
+	c := &wsClient{s: s, ctx: ctx, cancel: cancel, out: make(chan []byte, 256), kick: make(chan struct{}, 1), retry: retry}
 	s.ws = c
 	go c.loop()
 }
@@ -46,17 +61,28 @@ func (s *Service) wsOpen() bool {
 	return s.wsOpenNow()
 }
 
-// wsConnect is wsOpen for a run that sends at once (an isolated job): a
-// socket it just let go gets up to wsWakeWait to connect, the loop given
-// up meanwhile, as the run would have found Node's socket open.
+// wsConnect is wsOpen for a run that sends at once (an isolated job), and
+// Node's ensureWebSocket: a socket it just let go gets up to wsWakeWait to
+// connect, and one that is down is redialled at once and gets up to
+// wsEnsureWait, the loop given up meanwhile.
 func (s *Service) wsConnect(t *task) bool {
-	if s.wsHold() == nil || s.ws == nil {
+	c := s.ws
+	if c == nil {
 		return s.wsOpen()
 	}
-	c := s.ws
-	s.wsOpen()
+	wait := wsEnsureWait
+	if s.wsHold() != nil {
+		wait = wsWakeWait
+	}
+	if s.wsOpen() {
+		return true
+	}
+	select {
+	case c.kick <- struct{}{}:
+	default:
+	}
 	t.await(func() {
-		for end := time.Now().Add(wsWakeWait); time.Now().Before(end) && c.ctx.Err() == nil; time.Sleep(100 * time.Millisecond) {
+		for end := time.Now().Add(wait); time.Now().Before(end) && c.ctx.Err() == nil; time.Sleep(100 * time.Millisecond) {
 			c.mu.Lock()
 			open := c.open
 			c.mu.Unlock()
@@ -125,7 +151,8 @@ func (c *wsClient) loop() {
 		select {
 		case <-c.ctx.Done():
 			return
-		case <-time.After(5 * time.Second):
+		case <-c.kick:
+		case <-time.After(c.retry):
 		}
 	}
 }
@@ -161,12 +188,20 @@ func (c *wsClient) connectOnce() {
 	c.mu.Unlock()
 	log.Printf("[CronService] WebSocket connected")
 
+	// The writer stops with the reader (gone): it sat waiting for a frame
+	// to send, which never comes once open is false, and the loop waited
+	// on it for good, so a socket the server dropped (the threads bridge
+	// lost under load) was never redialled and every isolated run failed
+	// with "WebSocket not connected" until a restart.
+	gone := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		for {
 			select {
 			case <-c.ctx.Done():
+				return
+			case <-gone:
 				return
 			case b := <-c.out:
 				wctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
@@ -202,6 +237,10 @@ func (c *wsClient) connectOnce() {
 	c.mu.Lock()
 	c.open = false
 	c.mu.Unlock()
+	close(gone)
 	conn.CloseNow()
 	<-done
+	if c.ctx.Err() == nil {
+		log.Printf("[CronService] WebSocket closed — reconnecting")
+	}
 }

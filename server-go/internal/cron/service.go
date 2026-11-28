@@ -50,6 +50,8 @@ type Service struct {
 	WSURL func() string
 	Now   func() time.Time
 
+	wsRetry time.Duration // the socket's redial delay (0: wsRetryDelay)
+
 	mu      sync.Mutex
 	flight  flight
 	started bool
