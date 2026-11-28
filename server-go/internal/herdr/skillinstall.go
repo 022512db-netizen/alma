@@ -14,6 +14,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 // SendSkillName is SEND_SKILL_NAME.
@@ -107,6 +109,55 @@ func BootSkillsPending(home string, env func(string) string) []string {
 		}
 	}
 	return out
+}
+
+// AgentSkillsOn is send-skill.ts agentSkillsOn: Settings → General →
+// "Install Alma's skills for coding agents" is on unless
+// general.installAgentSkills is false (a missing or odd general, on).
+func AgentSkillsOn(settings *jsonx.Object) bool {
+	if settings == nil {
+		return true
+	}
+	gv, _ := settings.Get("general")
+	g, ok := jsonx.AsObject(gv)
+	if !ok {
+		return true
+	}
+	v, _ := g.Get("installAgentSkills")
+	return v != false
+}
+
+// RemoveManagedSkill is removeManagedSkill: takes away the copies of name
+// Alma wrote (those with Marker) from each folder, and the skill's folder
+// when that leaves it empty; the user's own copies stay. Returns the files
+// removed.
+func RemoveManagedSkill(name string, dirs []string) []string {
+	var removed []string
+	for _, dir := range dirs {
+		skillDir := filepath.Join(dir, name)
+		file := filepath.Join(skillDir, "SKILL.md")
+		cur, err := os.ReadFile(file)
+		if err != nil || !bytes.Contains(cur, []byte(Marker)) {
+			continue // missing, unreadable or the user's own
+		}
+		if os.Remove(file) != nil {
+			continue // a folder we may not write: left as it is
+		}
+		removed = append(removed, file)
+		if ents, err := os.ReadDir(skillDir); err == nil && len(ents) == 0 {
+			os.Remove(skillDir)
+		}
+	}
+	return removed
+}
+
+// SyncAgentSkills is index.ts syncAgentSkills: on installs both skills
+// (installSendSkill, then alma-swarm), off removes Alma's copies of both.
+func SyncAgentSkills(on bool, dirs []string) []string {
+	if on {
+		return append(InstallManagedSkill(SendSkillName, SendSkill, dirs), InstallManagedSkill(SwarmSkillName, SwarmSkill, dirs)...)
+	}
+	return append(RemoveManagedSkill(SendSkillName, dirs), RemoveManagedSkill(SwarmSkillName, dirs)...)
 }
 
 // SendSkill is send-skill.ts SEND_SKILL.

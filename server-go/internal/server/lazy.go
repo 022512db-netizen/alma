@@ -147,6 +147,7 @@ func (s *Server) lazyWire() {
 		if !s.recOwned() {
 			s.activityFollowWrite(previous, current) // G23
 		}
+		s.herdrSkillsWritten(previous, current) // herdr P1
 		if r := nodeServiceReason(current, s.nativeRecorderInNode(), s.feishuBotGo(), s.discordBotGo()); r != "" {
 			s.need("settings " + r)
 		}

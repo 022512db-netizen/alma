@@ -339,6 +339,18 @@ skills)
 	printf 'my swarm\n' >"$sandbox/.pi/agent/skills/alma-swarm/SKILL.md"
 	printf 'old\n<!-- alma-managed-skill: Alma keeps this file up to date. Edit a copy under another name to keep your changes. -->\n' >"$sandbox/.omp/agent/skills/alma-send-file/SKILL.md"
 	;;
+skills-off)
+	# herdr P1 drift (TestCtHerdrSkillsSetting): the skills seed with
+	# Settings → General → "Install Alma's skills for coding agents" off.
+	# The go pre-boot runs first, before the agents' folders exist, so it
+	# installs nothing.
+	mkdir -p "$sandbox/data"
+	[ "$mode" = node ] || g23bpre
+	mkdir -p "$sandbox/.claude" "$sandbox/.agents" "$sandbox/.pi/agent/skills/alma-swarm" "$sandbox/.omp/agent/skills/alma-send-file"
+	printf 'my swarm\n' >"$sandbox/.pi/agent/skills/alma-swarm/SKILL.md"
+	printf 'old\n<!-- alma-managed-skill: Alma keeps this file up to date. Edit a copy under another name to keep your changes. -->\n' >"$sandbox/.omp/agent/skills/alma-send-file/SKILL.md"
+	sqlite3 "$sandbox/data/chat_threads.db" "CREATE TABLE IF NOT EXISTS app_settings (id TEXT PRIMARY KEY DEFAULT 'default', settings_data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); INSERT OR REPLACE INTO app_settings (id, settings_data, created_at, updated_at) VALUES ('default', '{\"general\":{\"installAgentSkills\":false}}', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');"
+	;;
 resume)
 	mkdir -p "$sandbox/data"
 	[ "$mode" = node ] || g23bpre

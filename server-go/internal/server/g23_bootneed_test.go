@@ -388,25 +388,134 @@ func TestHerdrSkillsBoot(t *testing.T) {
 	}
 	s := &Server{nodeEnv: []string{k + "=" + home}}
 	t.Setenv(herdrSkillsKill, "1")
-	if got := s.herdrSkillsNeed(); got != "herdr skills to install" {
+	if got := s.herdrSkillsNeed(context.Background(), nil); got != "herdr skills to install" {
 		t.Fatalf("kill switch: %q", got)
 	}
-	s.installHerdrSkills()
+	s.installHerdrSkills(context.Background(), nil)
 	if _, err := os.Stat(filepath.Join(home, ".claude", "skills")); err == nil {
 		t.Fatal("kill switch: Go wrote the skills")
 	}
 	t.Setenv(herdrSkillsKill, "")
-	if got := s.herdrSkillsNeed(); got != "" {
+	if got := s.herdrSkillsNeed(context.Background(), nil); got != "" {
 		t.Fatalf("no kill switch: %q", got)
 	}
-	s.installHerdrSkills()
+	s.installHerdrSkills(context.Background(), nil)
 	for _, name := range []string{"alma-send-file", "alma-swarm"} {
 		if _, err := os.Stat(filepath.Join(home, ".claude", "skills", name, "SKILL.md")); err != nil {
 			t.Fatalf("%s not installed: %v", name, err)
 		}
 	}
 	t.Setenv(herdrSkillsKill, "1")
-	if got := s.herdrSkillsNeed(); got != "" {
+	if got := s.herdrSkillsNeed(context.Background(), nil); got != "" {
 		t.Fatalf("kill switch, skills current: %q", got)
+	}
+}
+
+// herdr P1 drift (Node 0.4.1255): Settings → General → "Install Alma's
+// skills for coding agents". Off, a lazy boot installs nothing (and its kill
+// switch wakes nothing); turning it off while Node is idle removes Alma's
+// copies, turning it back on installs them.
+func TestHerdrSkillsSetting(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	k := "HOME"
+	if runtime.GOOS == "windows" {
+		k = "USERPROFILE"
+	}
+	s := &Server{nodeEnv: []string{k + "=" + home}}
+	ctx := context.Background()
+	db := g23DB(t)
+	if _, err := db.Exec(`CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	row := func(v string) {
+		t.Helper()
+		if _, err := db.Exec(`INSERT OR REPLACE INTO app_settings (id, settings_data) VALUES ('default', ?)`, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send := filepath.Join(home, ".claude", "skills", "alma-send-file", "SKILL.md")
+	swarm := filepath.Join(home, ".claude", "skills", "alma-swarm", "SKILL.md")
+	exists := func(f string) bool { _, err := os.Stat(f); return err == nil }
+
+	// The stored row: no row, an unreadable one and an odd one are on (Node's catch).
+	for v, want := range map[string]bool{
+		`{"general":{"installAgentSkills":false}}`: false,
+		`{"general":{"installAgentSkills":true}}`:  true,
+		`{"general":{}}`: true,
+		`not json`:       true,
+		`[1]`:            true,
+		`null`:           true,
+	} {
+		row(v)
+		if got := agentSkillsStored(ctx, db); got != want {
+			t.Errorf("stored %s: %v, want %v", v, got, want)
+		}
+	}
+	if _, err := db.Exec(`DELETE FROM app_settings`); err != nil {
+		t.Fatal(err)
+	}
+	if !agentSkillsStored(ctx, db) {
+		t.Error("no row: off")
+	}
+
+	// off at boot: nothing installed, nothing for Node to do.
+	row(`{"general":{"installAgentSkills":false}}`)
+	t.Setenv(herdrSkillsKill, "1")
+	if got := s.herdrSkillsNeed(ctx, db); got != "" {
+		t.Fatalf("kill switch, setting off: %q", got)
+	}
+	t.Setenv(herdrSkillsKill, "")
+	s.installHerdrSkills(ctx, db)
+	if exists(send) || exists(swarm) {
+		t.Fatal("setting off: the boot installed the skills")
+	}
+
+	// on at boot: installed.
+	row(`{"general":{"installAgentSkills":true}}`)
+	s.installHerdrSkills(ctx, db)
+	if !exists(send) || !exists(swarm) {
+		t.Fatal("setting on: the boot did not install the skills")
+	}
+
+	obj := func(v string) *jsonx.Object {
+		t.Helper()
+		p, err := jsonx.Parse([]byte(v))
+		if err != nil {
+			t.Fatal(err)
+		}
+		o, _ := jsonx.AsObject(p)
+		return o
+	}
+	on, off := obj(`{"general":{"installAgentSkills":true}}`), obj(`{"general":{"installAgentSkills":false}}`)
+	// A write that leaves the setting as it was does nothing (the user's
+	// removal by hand stays).
+	if err := os.RemoveAll(filepath.Dir(swarm)); err != nil {
+		t.Fatal(err)
+	}
+	s.herdrSkillsWritten(nil, on)
+	if exists(swarm) {
+		t.Fatal("an unchanged setting synced")
+	}
+	// on → off: Alma's copies and their empty folders go.
+	s.herdrSkillsWritten(on, off)
+	if exists(send) || exists(filepath.Dir(send)) || exists(filepath.Dir(swarm)) {
+		t.Fatal("on → off left Alma's copies")
+	}
+	if !exists(filepath.Join(home, ".claude", "skills")) {
+		t.Fatal("the agent's skills folder was removed")
+	}
+	// off → on (no general, so on): installed again.
+	s.herdrSkillsWritten(off, obj(`{}`))
+	if !exists(send) || !exists(swarm) {
+		t.Fatal("off → on did not install the skills")
+	}
+	// The kill switch with no lazy child: Go removes nothing.
+	t.Setenv(herdrSkillsKill, "1")
+	s.herdrSkillsWritten(on, off)
+	if !exists(send) {
+		t.Fatal("kill switch: Go removed the skills")
 	}
 }

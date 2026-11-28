@@ -61,7 +61,7 @@ func (s *Server) bootNeedMore(ctx context.Context, db *sql.DB, now time.Time) st
 	if r := herdrBootNeed(s.nodeGetenv, s.nodeHome()); r != "" {
 		return r
 	}
-	if r := s.herdrSkillsNeed(); r != "" {
+	if r := s.herdrSkillsNeed(ctx, db); r != "" {
 		return r
 	}
 	if r := interruptedToolNeed(ctx, db, now); r != "" {
@@ -274,7 +274,7 @@ func (s *Server) lazyBootWork(ctx context.Context, db *sql.DB) {
 		}()
 	}
 	s.registerComputerUse()
-	s.installHerdrSkills()
+	s.installHerdrSkills(ctx, db)
 	go s.watchHerdr(ctx)
 	if os.Getenv("ALMA_NODE_GEN_LAZY_IMAGESWEEP") != "1" {
 		go s.legacyImageProbe(ctx, db, legacyImageDelay)
@@ -471,9 +471,31 @@ func (s *Server) nodeHome() string {
 	return s.nodeGetenv("HOME")
 }
 
+// agentSkillsStored is registerHerdrRoutes' agentSkills option,
+// agentSkillsOn(parseStoredSettings(getSettings())): on when there is no
+// row, and when the row can't be read or isn't a JSON object (its catch).
+func agentSkillsStored(ctx context.Context, db *sql.DB) bool {
+	if db == nil {
+		return true
+	}
+	var raw string
+	if db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw) != nil {
+		return true
+	}
+	v, err := jsonx.Parse([]byte(raw))
+	if err != nil {
+		return true
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		return true
+	}
+	return herdr.AgentSkillsOn(o)
+}
+
 // herdrSkillsNeed: with the kill switch set, a skill file Node's boot would
-// write wakes it at boot.
-func (s *Server) herdrSkillsNeed() string {
+// write wakes it at boot. Node's boot writes nothing with the setting off.
+func (s *Server) herdrSkillsNeed(ctx context.Context, db *sql.DB) string {
 	if os.Getenv(herdrSkillsKill) != "1" {
 		return ""
 	}
@@ -481,23 +503,66 @@ func (s *Server) herdrSkillsNeed() string {
 	if home == "" {
 		return "herdr skills (no HOME)"
 	}
+	if !agentSkillsStored(ctx, db) {
+		return ""
+	}
 	if len(herdr.BootSkillsPending(home, s.nodeGetenv)) > 0 {
 		return "herdr skills to install"
 	}
 	return ""
 }
 
-// installHerdrSkills is registerHerdrRoutes' installSendSkill() and
-// installManagedSkill(SWARM_SKILL_NAME, SWARM_SKILL) for a lazy boot.
-func (s *Server) installHerdrSkills() {
+// installHerdrSkills is registerHerdrRoutes' boot sync for a lazy boot:
+// syncAgentSkills(true) when the setting is on; off, the boot removes
+// nothing (only turning it off does, herdrSkillsWritten).
+func (s *Server) installHerdrSkills(ctx context.Context, db *sql.DB) {
 	if os.Getenv(herdrSkillsKill) == "1" {
+		return
+	}
+	home := s.nodeHome()
+	if home == "" || !agentSkillsStored(ctx, db) {
+		return
+	}
+	for _, f := range herdr.InstallBootSkills(home, s.nodeGetenv) {
+		log.Printf("[GoLazy] herdr skill written: %s", f)
+	}
+}
+
+// herdrSkillsWritten is restartSettingsDependents' skills part for a
+// settings write while Node is idle: when general.installAgentSkills
+// flipped, syncAgentSkills(on) installs or removes Alma's copies. With the
+// kill switch set Node does it: it is woken and handed the write.
+func (s *Server) herdrSkillsWritten(previous, current *jsonx.Object) {
+	on := herdr.AgentSkillsOn(current)
+	if herdr.AgentSkillsOn(previous) == on {
+		return
+	}
+	if os.Getenv(herdrSkillsKill) == "1" {
+		if !s.lazy() || s.Bridge == nil {
+			return
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			if err := s.needWait("settings agent skills")(ctx); err != nil {
+				log.Printf("[GoLazy] agent skills setting: %v", err)
+				return
+			}
+			if err := s.Bridge.SettingsWritten(ctx, previous, current); err != nil {
+				log.Printf("[GoLazy] agent skills setting: %v", err)
+			}
+		}()
 		return
 	}
 	home := s.nodeHome()
 	if home == "" {
 		return
 	}
-	for _, f := range herdr.InstallBootSkills(home, s.nodeGetenv) {
-		log.Printf("[GoLazy] herdr skill written: %s", f)
+	for _, f := range herdr.SyncAgentSkills(on, herdr.AgentSkillDirs(home, s.nodeGetenv)) {
+		if on {
+			log.Printf("[GoLazy] herdr skill written: %s", f)
+		} else {
+			log.Printf("[GoLazy] herdr skill removed: %s", f)
+		}
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 // tsTemplate evaluates `export const name = `…`;` in a TypeScript file:
@@ -191,5 +193,116 @@ func TestInstallBootSkills(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(home, ".codex")); err == nil {
 		t.Fatal("made ~/.codex")
+	}
+}
+
+// send-skill.test.ts' agentSkillsOn cases, and the odd shapes Node's
+// optional chaining reads as on.
+func TestAgentSkillsOn(t *testing.T) {
+	for in, want := range map[string]bool{
+		`{}`:             true,
+		`{"general":{}}`: true,
+		`{"general":{"installAgentSkills":true}}`:    true,
+		`{"general":{"installAgentSkills":false}}`:   false,
+		`{"general":{"installAgentSkills":null}}`:    true,
+		`{"general":{"installAgentSkills":0}}`:       true,
+		`{"general":{"installAgentSkills":"false"}}`: true,
+		`{"general":null}`:                           true,
+		`{"general":"x"}`:                            true,
+		`{"general":[false]}`:                        true,
+	} {
+		v, err := jsonx.Parse([]byte(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		o, _ := jsonx.AsObject(v)
+		if got := AgentSkillsOn(o); got != want {
+			t.Errorf("%s: %v, want %v", in, got, want)
+		}
+	}
+	if !AgentSkillsOn(nil) {
+		t.Error("nil (no row): off")
+	}
+}
+
+// send-skill.test.ts "turned off, takes away the copies Alma wrote and
+// leaves the user's own", and syncAgentSkills on → off → on.
+func TestSyncAgentSkills(t *testing.T) {
+	h := t.TempDir()
+	for _, d := range []string{".claude", ".codex"} {
+		if err := os.Mkdir(filepath.Join(h, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dirs := AgentSkillDirs(h, func(string) string { return "" })
+	written := InstallManagedSkill(SendSkillName, SendSkill, dirs)
+	if len(written) != 2 {
+		t.Fatalf("written %v", written)
+	}
+	claude, codex := written[0], written[1]
+	mine := "---\nname: alma-send-file\n---\nmine"
+	if err := os.WriteFile(codex, []byte(mine), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	notes := filepath.Join(filepath.Dir(claude), "notes.txt")
+	if err := os.WriteFile(notes, []byte("kept"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := RemoveManagedSkill(SendSkillName, dirs); !reflect.DeepEqual(got, []string{claude}) {
+		t.Fatalf("removed %v, want [%s]", got, claude)
+	}
+	if _, err := os.Stat(claude); err == nil {
+		t.Fatal("Alma's copy stayed")
+	}
+	if _, err := os.Stat(notes); err != nil {
+		t.Fatal("a folder with another file was removed")
+	}
+	if b, _ := os.ReadFile(codex); string(b) != mine {
+		t.Fatalf("the user's own copy changed: %q", b)
+	}
+	if got := RemoveManagedSkill(SendSkillName, dirs); len(got) != 0 {
+		t.Fatalf("second removal %v", got)
+	}
+	if err := os.Remove(notes); err != nil {
+		t.Fatal(err)
+	}
+
+	// on: both skills where they are missing; the user's own stays.
+	on := SyncAgentSkills(true, dirs)
+	wantOn := []string{
+		claude,
+		filepath.Join(dirs[0], SwarmSkillName, "SKILL.md"),
+		filepath.Join(dirs[1], SwarmSkillName, "SKILL.md"),
+	}
+	if !reflect.DeepEqual(on, wantOn) {
+		t.Fatalf("on: %v, want %v", on, wantOn)
+	}
+	// A folder where the file goes is skipped, as Node's catch does.
+	blocked := filepath.Join(dirs[1], SwarmSkillName, "SKILL.md")
+	if err := os.Remove(blocked); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(blocked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// off: Alma's copies go, empty skill folders with them.
+	off := SyncAgentSkills(false, dirs)
+	wantOff := []string{claude, filepath.Join(dirs[0], SwarmSkillName, "SKILL.md")}
+	if !reflect.DeepEqual(off, wantOff) {
+		t.Fatalf("off: %v, want %v", off, wantOff)
+	}
+	for _, d := range []string{filepath.Dir(claude), filepath.Join(dirs[0], SwarmSkillName)} {
+		if _, err := os.Stat(d); err == nil {
+			t.Fatalf("empty folder %s stayed", d)
+		}
+	}
+	if b, _ := os.ReadFile(codex); string(b) != mine {
+		t.Fatalf("off changed the user's own copy: %q", b)
+	}
+	if fi, err := os.Stat(blocked); err != nil || !fi.IsDir() {
+		t.Fatal("the folder in the file's place was touched")
+	}
+	if got := SyncAgentSkills(false, dirs); len(got) != 0 {
+		t.Fatalf("off again: %v", got)
 	}
 }
