@@ -782,6 +782,7 @@
 {"method":"POST","path":"/api/workspaces/:id/project-card/resolve-proposal"},
 {"method":"PUT","path":"/api/workspaces/:id/project-config"},
 {"method":"POST","path":"/api/workspaces/:id/worktree/cleanup"},
+{"method":"POST","path":"/api/workspaces/resolve-path"},
 {"method":"POST","path":"/api/worktrunk/install"},
 {"method":"GET","path":"/api/worktrunk/status"},
 {"method":"GET","path":"/iab-rtc-bridge"},

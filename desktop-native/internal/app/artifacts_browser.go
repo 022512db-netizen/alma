@@ -58,7 +58,8 @@ func artPreviewStatus(s *artState) string {
 // once, several open the picker.
 func (a *App) artBrowserStart(s *artState) {
 	st := &s.brw
-	if a.client == nil || s.wsID == "" {
+	c := s.cl(a)
+	if c == nil || s.wsID == "" {
 		return
 	}
 	if st.entry != "" {
@@ -67,7 +68,7 @@ func (a *App) artBrowserStart(s *artState) {
 	}
 	ws, seq := s.wsID, st.seq
 	go func() {
-		files, err := a.client.ArtPreviewHTMLFiles(a.ctx, ws)
+		files, err := c.ArtPreviewHTMLFiles(a.ctx, ws)
 		a.update(func() {
 			if st.seq != seq {
 				return
@@ -104,13 +105,17 @@ func (a *App) artBrowserOpenHTML(s *artState, entry string) { a.artBrowserStartW
 
 func (a *App) artBrowserStartWith(s *artState, entry string, static bool) {
 	st := &s.brw
+	c := s.cl(a)
+	if c == nil {
+		return
+	}
 	st.picking, st.entry, st.static, st.requested = false, entry, static && entry != "", true
 	ws, seq, static := s.wsID, st.seq, st.static
 	tsPreviewStarting(s)
 	ready := a.tsPreviewWatch(s)
 	go func() {
 		tsPreviewWait(ready)
-		info, err := a.client.ArtPreviewStart(a.ctx, ws, entry, static)
+		info, err := c.ArtPreviewStart(a.ctx, ws, entry, static)
 		a.update(func() {
 			if st.seq != seq {
 				return
@@ -131,7 +136,8 @@ func (a *App) artBrowserStartWith(s *artState, entry string, static bool) {
 // up, as the TSX's preview_status socket events would.
 func (a *App) artBrowserPoll(s *artState) {
 	st := &s.brw
-	if st.polling {
+	c := s.cl(a)
+	if st.polling || c == nil {
 		return
 	}
 	st.polling = true
@@ -140,7 +146,7 @@ func (a *App) artBrowserPoll(s *artState) {
 		deadline := time.Now().Add(3 * time.Minute)
 		for time.Now().Before(deadline) {
 			time.Sleep(time.Second)
-			info, err := a.client.ArtPreviewStatus(a.ctx, ws)
+			info, err := c.ArtPreviewStatus(a.ctx, ws)
 			done := make(chan bool, 1)
 			a.update(func() {
 				if st.seq != seq {
@@ -178,7 +184,8 @@ func (a *App) artBrowserFollow(s *artState) {
 // artBrowserStop is handleStop.
 func (a *App) artBrowserStop(s *artState) {
 	st := &s.brw
-	if a.client == nil || s.wsID == "" {
+	c := s.cl(a)
+	if c == nil || s.wsID == "" {
 		return
 	}
 	if s.preview != nil && st.url == s.preview.URL {
@@ -186,8 +193,8 @@ func (a *App) artBrowserStop(s *artState) {
 	}
 	ws, seq := s.wsID, st.seq
 	go func() {
-		_ = a.client.ArtPreviewStop(a.ctx, ws)
-		info, err := a.client.ArtPreviewStatus(a.ctx, ws)
+		_ = c.ArtPreviewStop(a.ctx, ws)
+		info, err := c.ArtPreviewStatus(a.ctx, ws)
 		a.update(func() {
 			if st.seq != seq {
 				return

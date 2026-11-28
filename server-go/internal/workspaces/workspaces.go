@@ -85,6 +85,7 @@ func (s *Service) Register(r *router.Registry) {
 
 	h(get, "/api/workspaces", false, s.list)
 	h(post, "/api/workspaces", true, s.create)
+	h(post, "/api/workspaces/resolve-path", true, s.resolvePath)
 
 	h(get, ws+"/files", false, s.files)
 	h(get, ws+"/files/{*filePath}", false, s.fileContent)
@@ -651,6 +652,20 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, raw []byte, ove
 		}
 		httpx.JSON(w, r, 200, restored.obj)
 		s.effect("workspace_created", restored.obj)
+		return nil
+	}
+	if existing != nil && !existing.bool("showInList") && !existing.IsTemporary() && !existing.bool("isSession") && !existing.IsWorktree() {
+		// A folder's hidden row (resolve-path: a herdr chat's dock)
+		// becomes the project it is now added as.
+		shown, err := updateRow(ctx, db, existing.ID(), []string{"show_in_list", "name"}, []any{1, n})
+		if err != nil {
+			return err
+		}
+		if shown == nil {
+			shown = existing
+		}
+		httpx.JSON(w, r, 200, shown.obj)
+		s.effect("workspace_created", shown.obj)
 		return nil
 	}
 	if existing != nil {

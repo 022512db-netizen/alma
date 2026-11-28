@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -188,7 +189,13 @@ func (m *Manager) routeCreate(body any) (int, any) {
 		return http.StatusNotFound, errBody("Workspace not found")
 	}
 	remote := jsonx.Truthy(ans.Val("remote"))
-	s, err := m.create(specOf(ans), workspaceID, orNull(threadID), name, remote, jsonx.Truthy(threadID))
+	spec := specOf(ans)
+	if !remote {
+		// An optional cwd inside the workspace: a herdr chat's dock opens
+		// its terminals in the chat's own folder.
+		spec.Cwd = cwdWithin(spec.Cwd, field(body, "cwd"))
+	}
+	s, err := m.create(spec, workspaceID, orNull(threadID), name, remote, jsonx.Truthy(threadID))
 	if err != nil {
 		return fail(err.Error())
 	}
@@ -485,4 +492,27 @@ func (m *Manager) ServeNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, r, http.StatusOK, out)
+}
+
+// cwdWithin is where a terminal of the workspace at root starts: raw when
+// it is root or a folder inside it, else root (terminalCwdWithin in
+// electron/workspaceResolvePath.ts).
+func cwdWithin(root string, raw any) string {
+	p, ok := raw.(string)
+	if !ok || root == "" {
+		return root
+	}
+	p = strings.TrimSpace(p)
+	if p == "" || strings.ContainsRune(p, 0) || !filepath.IsAbs(p) {
+		return root
+	}
+	p = filepath.Clean(p)
+	rel, err := filepath.Rel(filepath.Clean(root), p)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return root
+	}
+	if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
+		return root
+	}
+	return p
 }

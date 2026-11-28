@@ -124,7 +124,7 @@ func (st *artTermState) load(a *App, s *artState) {
 	st.threadID = s.threadID
 	st.loadSeq++
 	st.loading = false
-	c := a.client
+	c := s.cl(a)
 	if c == nil || s.threadID == "" {
 		return
 	}
@@ -158,6 +158,9 @@ func (st *artTermState) load(a *App, s *artState) {
 			if err != nil {
 				return
 			}
+			if s.hd {
+				rows = artHdOwnRows(rows, ws) // hd_art.go
+			}
 			for i, r := range rows {
 				name := r.Name
 				if name == "" {
@@ -176,6 +179,9 @@ func (st *artTermState) load(a *App, s *artState) {
 				st.active = st.sessions[0].id
 			}
 			st.counter = max(st.counter, len(rows))
+			if len(rows) > 0 {
+				a.artHdTermUsed(s) // hd_art.go
+			}
 		})
 	}()
 }
@@ -191,16 +197,16 @@ func (st *artTermState) add(a *App, id, name string) *artTermSession {
 // create is createTerminal: "Terminal N", made active.
 func (a *App) artTermCreate(s *artState) {
 	st := &s.term
-	c := a.client
+	c := s.cl(a)
 	if c == nil || s.wsID == "" || st.creating {
 		return
 	}
 	st.counter++
 	name := "Terminal " + itoa(st.counter)
 	st.creating = true
-	ws, th, seq := s.wsID, s.threadID, st.loadSeq
+	ws, th, seq, cwd := s.wsID, s.threadID, st.loadSeq, s.hdCwd // hdCwd: a herdr chat's folder (hd_art.go)
 	go func() {
-		id, err := c.ArtTerminalCreate(a.ctx, ws, th, name)
+		id, err := c.ArtTerminalCreateIn(a.ctx, ws, th, name, cwd)
 		a.update(func() {
 			st.creating = false
 			if err != nil {
@@ -215,6 +221,7 @@ func (a *App) artTermCreate(s *artState) {
 			}
 			st.active = id
 			st.focusReq = true
+			a.artHdTermUsed(s) // hd_art.go
 		})
 	}()
 }
@@ -246,7 +253,7 @@ func (a *App) artTermKill(s *artState, id string) {
 			st.focusReq = true
 		}
 	}
-	if c := a.client; c != nil {
+	if c := a.artCl(); c != nil {
 		go func() { _ = c.ArtTerminalKill(a.ctx, id) }()
 	}
 }
@@ -266,7 +273,7 @@ func (a *App) artTermRestart(ss *artTermSession) {
 
 // artTermConnect opens the session's socket.
 func (a *App) artTermConnect(ss *artTermSession) {
-	c := a.client
+	c := a.artCl()
 	if c == nil {
 		return
 	}
@@ -386,7 +393,7 @@ func (a *App) artTermEvent(ev api.Event) {
 	}
 	s := a.artS()
 	st := &s.term
-	if d.ThreadID == "" || d.ThreadID != a.current {
+	if d.ThreadID == "" || d.ThreadID != a.artOwner() {
 		return
 	}
 	switch ev.Type {

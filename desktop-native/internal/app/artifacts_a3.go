@@ -43,7 +43,7 @@ func artA3Route(r string) string {
 // print its prompt, type `ssh <target>`.
 func (a *App) artA3TermSSH(target string) {
 	s := a.artS()
-	c := a.client
+	c := s.cl(a)
 	if s.wsID == "" || c == nil {
 		a.showError(i18n.T("references.surfaceActions.needWorkspace", "This thread has no workspace — open one to create a terminal."))
 		return
@@ -84,7 +84,7 @@ func (a *App) artA3BindRetry(id string, seq int) {
 	time.AfterFunc(1500*time.Millisecond, func() {
 		a.update(func() {
 			s := a.artS()
-			if s.bindSeq == seq && s.open && s.wsID == "" && !s.binding && a.current == id {
+			if s.bindSeq == seq && s.open && s.wsID == "" && !s.binding && a.artOwner() == id {
 				a.artBind(id)
 			}
 		})

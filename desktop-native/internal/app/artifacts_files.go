@@ -182,13 +182,13 @@ func (st *artFilesState) fileChanged(a *App, s *artState, path, event string) {
 // keeps it current after).
 func (a *App) artLoadTree(s *artState) {
 	st := &s.files
-	if a.client == nil || s.wsID == "" {
+	if s.cl(a) == nil || s.wsID == "" {
 		return
 	}
 	st.treeSeq++
 	seq, id, hidden := st.treeSeq, s.wsID, s.wsHidden
 	st.loading = true
-	c := a.client
+	c := s.cl(a)
 	go func() {
 		ctx, cancel := context.WithTimeout(artCtx(a), 30*time.Second)
 		defer cancel()
@@ -234,10 +234,10 @@ const artRecheckDelay = 400 * time.Millisecond
 func (a *App) artRecheckFile(s *artState, path string, delay time.Duration) {
 	st := &s.files
 	v := &st.view
-	if a.client == nil || s.wsID == "" {
+	if s.cl(a) == nil || s.wsID == "" {
 		return
 	}
-	seq, c, id := v.seq, a.client, s.wsID
+	seq, c, id := v.seq, s.cl(a), s.wsID
 	go func() {
 		if delay > 0 {
 			t := time.NewTimer(delay)
@@ -311,10 +311,10 @@ func (a *App) artLoadFile(s *artState, path string, unlimited bool) {
 	if a.c1ArtLoadExternal(s, path, seq) { // c1_art_view.go: a file outside the workspace
 		return
 	}
-	if a.client == nil || s.wsID == "" {
+	if s.cl(a) == nil || s.wsID == "" {
 		return
 	}
-	c, id := a.client, s.wsID
+	c, id := s.cl(a), s.wsID
 	switch v.kind {
 	case artKindImage:
 		go func() {
@@ -448,7 +448,7 @@ func (a *App) artFilesTab(c *ui.Context, p *theme.Palette, s *artState) {
 			s.explorerCollapsed = col
 		}
 	}
-	if !st.loaded && !st.loading && s.wsID != "" && a.client != nil {
+	if !st.loaded && !st.loading && s.wsID != "" && s.cl(a) != nil {
 		a.artLoadTree(s)
 	}
 	a.artOpenPending(s)

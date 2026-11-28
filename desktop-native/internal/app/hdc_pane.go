@@ -196,6 +196,9 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 				ps.mode = []string{"chat", "screen"}[i]
 			}
 		}
+		if sel.Pane.Cwd != "" {
+			a.artHdToggle(c, p) // hd_art.go: the workspace panel, as a thread's
+		}
 		if current == "chat" {
 			open := hdcOutOpen()
 			g := ghostIcon{w: 26, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}
@@ -204,6 +207,9 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 			}
 			if g.build(c.Key("hdc-out-toggle"), p, outIPanel, i18n.T("outputs.toggle", "Outputs and subtasks")).Clicked() {
 				artPrefSet(hdcOutPref, !open)
+				if !open && a.artS().open {
+					a.artSetOpen(false) // one panel at the right at a time
+				}
 			}
 		}
 		a.hdtSimulatorButton(c.Key("hdc-sim"), p, a.hdtPaneOf(sel))

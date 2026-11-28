@@ -11,12 +11,12 @@ import (
 // ⌘D on Changes, ⌘⇧J on Preview, and the same key again, on that tab,
 // closes it; ⌘⌥B opens or closes it where it was. ⌘P is T3Code's file
 // picker: Files, the explorer's filter focused, Enter opening the first
-// match. The dock is a thread's,
+// match. The dock is a thread's or a herdr chat's,
 // so on a new chat there is nothing to open.
 
 // ux17DockTab is a tab's key: that tab, or closed if it is showing.
 func (a *App) ux17DockTab(tab string) {
-	if a.current == "" {
+	if a.artOwner() == "" { // a thread, or a herdr chat with a folder (hd_art.go)
 		return
 	}
 	s := a.artS()
@@ -29,7 +29,7 @@ func (a *App) ux17DockTab(tab string) {
 
 // ux17DockToggle is ⌘⌥B.
 func (a *App) ux17DockToggle() {
-	if a.current == "" {
+	if a.artOwner() == "" { // a thread, or a herdr chat with a folder (hd_art.go)
 		return
 	}
 	a.artToggle()
@@ -38,7 +38,7 @@ func (a *App) ux17DockToggle() {
 // ux17FilePicker is ⌘P: the Files tab with the filter focused, or, when
 // that is already up, closed.
 func (a *App) ux17FilePicker() {
-	if a.current == "" {
+	if a.artOwner() == "" { // a thread, or a herdr chat with a folder (hd_art.go)
 		return
 	}
 	s := a.artS()

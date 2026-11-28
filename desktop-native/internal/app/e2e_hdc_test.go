@@ -150,6 +150,14 @@ func hdcFakeHerdr(t *testing.T, fx *hdcFixture, more ...func(*http.ServeMux)) *h
 // hdcE2ESnapshot, when set, edits the snapshot the sidebar is served.
 var hdcE2ESnapshot func(string) string
 
+// hdcE2ESnapPush, when set, takes later snapshots for the sidebar's
+// socket to send, as herdr does when a pane opens or closes.
+var hdcE2ESnapPush chan string
+
+// hdcE2EDock puts the artifacts dock right of the pane, as the window's
+// row does (view.go).
+var hdcE2EDock bool
+
 // hdcFakeArchive is what /api/herdr/archive answers; set, the events
 // socket says the host has archived chats (hds_archive.go).
 var hdcFakeArchive string
@@ -203,6 +211,18 @@ func hdcFakeSidebar(t *testing.T) func(*http.ServeMux) {
 			_ = c.Write(ctx, websocket.MessageText, []byte(`{"type":"snapshot","snapshot":`+string(raw.Snapshot)+`}`))
 			if hdcFakeArchive != "" {
 				_ = c.Write(ctx, websocket.MessageText, []byte(`{"type":"archived","count":3}`))
+			}
+			if push := hdcE2ESnapPush; push != nil {
+				go func() {
+					for {
+						select {
+						case snap := <-push:
+							_ = c.Write(ctx, websocket.MessageText, []byte(`{"type":"snapshot","snapshot":`+snap+`}`))
+						case <-ctx.Done():
+							return
+						}
+					}
+				}()
 			}
 			for {
 				if _, _, err := c.Read(ctx); err != nil {
@@ -285,9 +305,18 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 		pl := a.palette(c)
 		a.w3Begin(pl, nil) // the retro themes, as view.go reads them
 		cgDocRoot(ui.Box(c).Fill().Background(pl.Background)).Children(func() {
-			ui.Column(c.Key("hdc-e2e-main")).Fill().Padding(39, 0, 0, 266).Children(func() {
-				a.hdcPane(c, pl)
-			})
+			if hdcE2EDock {
+				ui.Row(c.Key("hdc-e2e-row")).Fill().AlignItems(ui.Stretch).Padding(0, 0, 0, 266).Children(func() {
+					ui.Column(c.Key("hdc-e2e-main")).Grow(1).MinWidth(0).Padding(39, 0, 0, 0).Children(func() {
+						a.hdcPane(c, pl)
+					})
+					a.artDock(c, pl)
+				})
+			} else {
+				ui.Column(c.Key("hdc-e2e-main")).Fill().Padding(39, 0, 0, 266).Children(func() {
+					a.hdcPane(c, pl)
+				})
+			}
 			// The herdr sidebar, on the chat shown: the whole window.
 			if sel := a.hdsSelected(); sel.Host != nil && hdsActivePane(sel, a.cvRoute()) != e.cur {
 				route := herdr.PaneRoute(sel.Host.ID, e.cur)

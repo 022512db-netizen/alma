@@ -4605,6 +4605,9 @@
         "noProject": "先にプロジェクト内のチャットを開いてください"
     },
     "artifactsUi": {
+        "dockOpen": "ワークスペースパネルを開く",
+        "dockClose": "ワークスペースパネルを閉じる",
+        "hdUnavailable": "このチャットのフォルダはここから開けません。",
         "changeKind": {
             "code": "コード",
             "tests": "テスト",

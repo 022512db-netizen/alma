@@ -111,7 +111,7 @@ func (a *App) artToggleHidden(s *artState) {
 	s.wsHidden = !s.wsHidden
 	a.artWatchSetHidden(s, s.wsHidden)
 	a.artLoadTree(s)
-	if a.client != nil && s.threadID != "" {
+	if a.client != nil && s.threadID != "" && !s.hd {
 		c, id, v := a.client, s.threadID, s.wsHidden
 		go func() {
 			ctx, cancel := context.WithTimeout(artCtx(a), 15*time.Second)
@@ -392,6 +392,9 @@ func (a *App) artRevealInFolder(wsPath, rel string) {
 
 // artMentionPath is "Mention in chat": @path into the thread's composer.
 func (a *App) artMentionPath(s *artState, p string) {
+	if a.artHdMention(s, p) { // hd_art.go
+		return
+	}
 	key := s.threadID
 	if key == "" {
 		key = a.current
@@ -423,10 +426,10 @@ func artJoin(dir, name string) string {
 
 // artFileOp runs op off the UI thread, then refreshes the tree.
 func (a *App) artFileOp(s *artState, op func(ctx context.Context, c *api.Client, id string) error, done func()) {
-	if a.client == nil || s.wsID == "" {
+	if s.cl(a) == nil || s.wsID == "" {
 		return
 	}
-	c, id := a.client, s.wsID
+	c, id := s.cl(a), s.wsID
 	go func() {
 		ctx, cancel := context.WithTimeout(artCtx(a), 30*time.Second)
 		defer cancel()

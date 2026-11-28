@@ -107,7 +107,7 @@ func (a *App) bpReloadTab(w *bpWs, t *bpTab) {
 // bpReloadShown reloads the page in the Preview tab when that is showing,
 // reporting whether it did.
 func (a *App) bpReloadShown() bool {
-	if a.current == "" {
+	if a.artOwner() == "" { // a thread's dock, or a herdr chat's (hd_art.go)
 		return false
 	}
 	s := a.artS()
@@ -626,7 +626,12 @@ func bpFixText(info *api.ArtPreviewInfo) string {
 func init() {
 	if artBrowserFixHook == nil {
 		artBrowserFixHook = func(a *App, _ string) {
-			a.cmpSubmit(a.current, bpFixText(a.artS().preview))
+			text := bpFixText(a.artS().preview)
+			if th := a.artThread(); artIsHd(th) {
+				a.artHdSend(th, text) // a herdr chat's dock: to its agent (hd_art.go)
+				return
+			}
+			a.cmpSubmit(a.current, text)
 		}
 	}
 }

@@ -172,6 +172,10 @@ func (st *artDiffState) fileChanged(a *App, s *artState, path, event string) {}
 func (a *App) artDiffFetch(s *artState) {
 	st := &s.diff
 	th := s.threadID
+	if artIsHd(th) {
+		st.loaded = true // the chat's own writes, artHdFrame
+		return
+	}
 	if a.client == nil || th == "" || st.busy {
 		if a.client == nil {
 			st.loaded = true

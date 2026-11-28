@@ -244,11 +244,11 @@ func (a *App) artMdSegment(c *ui.Context, p *theme.Palette, s *artState) {
 // artSaveDraft writes the draft back.
 func (a *App) artSaveDraft(s *artState) {
 	st := &s.files
-	if st.saving || a.client == nil {
+	if st.saving || s.cl(a) == nil {
 		return
 	}
 	st.saving, st.saveErr = true, ""
-	c, id, pth, draft := a.client, s.wsID, st.view.path, st.draft
+	c, id, pth, draft := s.cl(a), s.wsID, st.view.path, st.draft
 	go func() {
 		ctx, cancel := context.WithTimeout(artCtx(a), 30*time.Second)
 		defer cancel()
@@ -490,7 +490,7 @@ func (a *App) artImageView(c *ui.Context, p *theme.Palette, s *artState) {
 		if ghost.build(c.Key("rot"), p, artFIRotateCcw, i18n.T("imagePreview.reset", "Reset")).Clicked() {
 			v.zoom, v.panX, v.panY = 0, 0, 0
 		}
-		if s.threadID != "" && a.client != nil { // canAnnotate: the dock has a thread
+		if s.threadID != "" && !s.hd && a.client != nil { // canAnnotate: the dock has a thread
 			ui.Box(c).Width(1).Height(13).Margin(0, 3.25).Background(p.Border.Alpha(0.5)).Shrink(0)
 			an := ui.ButtonBase(c.Key("annotate")).Height(26).Padding(0, 9.75).Gap(4.875).AlignItems(ui.Center).Radius(radiusMd).
 				Shrink(0).Tooltip(i18n.T("chat.imageAnnotate.buttonTitle", "Mark up the image and let AI edit it"))

@@ -33,7 +33,7 @@ type bpFcHKey struct{}
 // bpFocusActive: focus mode only counts while the dock is open on a thread.
 func (a *App) bpFocusActive() bool {
 	b := a.bpS()
-	if b.focusMode && (!a.artS().open || a.current == "") {
+	if b.focusMode && (!a.artS().open || a.artOwner() == "") {
 		// Closing the dock ends focus mode (it is not persisted).
 		b.focusMode = false
 	}

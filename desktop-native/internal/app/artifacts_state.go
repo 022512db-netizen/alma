@@ -7,6 +7,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -127,6 +128,17 @@ type artState struct {
 	ment    artMentionsState
 
 	watch *artWatcher // /ws/workspace/:id
+
+	// herdr (hd_art.go): the herdr page's dock, owned by a pane; client is
+	// a remote pane's computer (nil: a.client), hdClients those made.
+	hd          bool
+	client      *api.Client
+	hdClients   map[string]*api.Client
+	hdErr       string // the pane's folder could not be resolved
+	hdCwd       string
+	hdWritesSig uint64
+	hdTerms     map[string]artHdTerm // chats with terminals, by owner (artHdReap)
+	hdReapAt    time.Time
 }
 
 var (
@@ -136,8 +148,17 @@ var (
 
 // artS returns the dock state, creating it on first use.
 func (a *App) artS() *artState {
+	hd := a.artHdMode()
 	artStatesMu.Lock()
 	defer artStatesMu.Unlock()
+	if hd {
+		s := artHdStates[a]
+		if s == nil {
+			s = artHdNew()
+			artHdStates[a] = s
+		}
+		return s
+	}
 	s := artStates[a]
 	if s == nil {
 		s = &artState{tab: artTabFiles, width: artDefaultWidth, explorerW: artExplorerDefault}
@@ -311,6 +332,12 @@ func (a *App) artSetOpen(open bool) {
 		return
 	}
 	s.open = open
+	if s.hd {
+		artPrefSet(artHdOpenPref, open)
+		if open && hdcOutOpen() {
+			artPrefSet(hdcOutPref, false) // one panel at the right at a time
+		}
+	}
 	a.c1ArtOpenChanged(open) // c1_art_session.go
 	// Content mounts 50ms after opening and unmounts 300ms after closing,
 	// timed by artDock on the frame clock.
@@ -333,6 +360,10 @@ func (a *App) artToggle() { a.artSetOpen(!a.artS().open) }
 // thread's workspace.
 func (a *App) artThreadSwitch() {
 	s := a.artS()
+	if s.hd {
+		a.artHdSwitch() // hd_art.go
+		return
+	}
 	if a.current == s.lastCurrent {
 		return
 	}
@@ -368,6 +399,10 @@ func artTargetWorkspace(t *api.Thread) string {
 // artBind is initWorkspace for thread id: it resolves the thread's
 // workspace, loads its path and starts watching it.
 func (a *App) artBind(id string) {
+	if artIsHd(id) {
+		a.artHdBind(id) // hd_art.go
+		return
+	}
 	s := a.artS()
 	c := a.client
 	if c == nil || id == "" {
@@ -442,7 +477,7 @@ func (a *App) artThread() string {
 	if a.routed != "" {
 		return a.routed
 	}
-	return a.current
+	return a.artOwner() // the thread, or a herdr pane (hd_art.go)
 }
 
 // artHealBinding rebinds a dock left bound to another thread than the one
@@ -450,13 +485,14 @@ func (a *App) artThread() string {
 // never-bound case, so any such mismatch used to be permanent.
 func (a *App) artHealBinding() {
 	s := a.artS()
-	if !s.open || s.binding || a.current == "" || (s.wsID != "" && s.threadID == a.current) {
+	owner := a.artOwner()
+	if !s.open || s.binding || owner == "" || (s.wsID != "" && s.threadID == owner) || (s.hd && s.hdErr != "") {
 		return
 	}
 	if time.Since(s.bindTried) < artHealEvery {
 		return
 	}
-	a.artBind(a.current)
+	a.artBind(owner)
 }
 
 const artHealEvery = 1500 * time.Millisecond
@@ -464,14 +500,14 @@ const artHealEvery = 1500 * time.Millisecond
 // artReady is workspaceReady: bound, and bound for the thread on screen.
 func (a *App) artReady() bool {
 	s := a.artS()
-	return s.wsID != "" && s.threadID == a.current
+	return s.wsID != "" && s.threadID == a.artOwner()
 }
 
 // artPoll refreshes the badge data (git status, file writes, preview
 // status) every 10s while the dock is open, as the badge SWRs do.
 func (a *App) artPoll() {
 	s := a.artS()
-	c := a.client
+	c := a.artCl()
 	if c == nil || !s.open || !a.artReady() || s.polling || time.Now().Before(s.pollAt) {
 		return
 	}
@@ -480,7 +516,13 @@ func (a *App) artPoll() {
 	ws, th := s.wsID, s.threadID
 	go func() {
 		g, gerr := c.ArtGitStatus(a.ctx, ws, false)
-		fw, ferr := c.ArtFileWrites(a.ctx, th)
+		var fw []json.RawMessage
+		var ferr error
+		if artIsHd(th) {
+			ferr = errors.New("herdr") // the chat's own, artHdFrame
+		} else {
+			fw, ferr = c.ArtFileWrites(a.ctx, th)
+		}
 		pv, perr := c.ArtPreviewStatus(a.ctx, ws)
 		a.update(func() {
 			s.polling = false

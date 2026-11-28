@@ -28,14 +28,15 @@ type artWatcher struct {
 func (a *App) artWatch(id string) {
 	a.artUnwatch()
 	s := a.artS()
-	if a.client == nil || id == "" {
+	c := s.cl(a)
+	if c == nil || id == "" {
 		return
 	}
 	ctx, cancel := context.WithCancel(artCtx(a))
 	w := &artWatcher{id: id, cancel: cancel, send: make(chan []byte, 8)}
 	s.watch = w
 	w.hidden.Store(s.wsHidden)
-	go a.artWatchLoop(ctx, s, w, a.client.ArtWorkspaceWSURL(id))
+	go a.artWatchLoop(ctx, s, w, c.ArtWorkspaceWSURL(id))
 }
 
 // artUnwatch closes the watch.

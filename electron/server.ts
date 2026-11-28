@@ -3,6 +3,7 @@
 import { gateTurnToolSet, turnCatalogForChosen, turnChosenToolKeys } from './turn-tool-set';
 import { afterActive, userWaitState, type UserWaitState } from './user-wait';
 import { parseThreadWindow } from './threadWindow';
+import { ResolvePathError, resolveWorkspaceForPath, terminalCwdWithin } from './workspaceResolvePath';
 import { cronNextRunAt } from './services/cronNextRun';
 import { GENERATION_RETRY_MAX, GenerationRetryBudget } from './services/generationRetryBudget';
 import { fatalProviderError } from './retry-classify';
@@ -8768,6 +8769,7 @@ export class APIServer {
         // Workspace routes - IMPORTANT: Put specific routes before generic :id routes
         this.app.get('/api/workspaces', this.getWorkspaces.bind(this));
         this.app.post('/api/workspaces', this.createWorkspace.bind(this));
+        this.app.post('/api/workspaces/resolve-path', this.resolveWorkspacePath.bind(this));
 
         // A route under /api/workspaces/:id works on that workspace's host. The
         // file and git layers below take a bare path, and a path alone named the
@@ -35739,6 +35741,14 @@ ${memoryList}`;
                 this.broadcastThreadSync('workspace_created', restored);
                 return;
             }
+            if (existing && !existing.showInList && !existing.isTemporary && !existing.isSession && !existing.isWorktree) {
+                // A folder's hidden row (resolve-path: a herdr chat's dock)
+                // becomes the project it is now added as.
+                const shown = databaseService.updateWorkspace(existing.id, { showInList: true, name }) ?? existing;
+                res.status(200).json(shown);
+                this.broadcastThreadSync('workspace_created', shown);
+                return;
+            }
             if (existing) {
                 return res.status(409).json({ error: 'Workspace with this path already exists', workspace: existing });
             }
@@ -35756,6 +35766,40 @@ ${memoryList}`;
         } catch (error) {
             console.error('Error creating workspace:', error);
             res.status(500).json({ error: `Failed to create workspace: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    // POST /api/workspaces/resolve-path {path}: the workspace a folder on
+    // this computer belongs to (electron/workspaceResolvePath.ts).
+    private async resolveWorkspacePath(req: express.Request, res: express.Response) {
+        try {
+            const { execFile } = await import('child_process');
+            const { promisify } = await import('util');
+            const run = promisify(execFile);
+            const ws = await resolveWorkspaceForPath(req.body?.path, {
+                isDirectory: p => {
+                    try {
+                        return fs.statSync(p).isDirectory();
+                    } catch {
+                        return false;
+                    }
+                },
+                gitCdup: async p => {
+                    try {
+                        const { stdout } = await run('git', ['-C', p, 'rev-parse', '--show-cdup'], { timeout: 5000, windowsHide: true });
+                        return String(stdout).trim();
+                    } catch {
+                        return null;
+                    }
+                },
+                byPath: p => databaseService.getWorkspaceByPath(p, null),
+                create: data => databaseService.createWorkspace({ ...data, remoteHostId: null }),
+            });
+            res.json(ws);
+        } catch (error) {
+            if (error instanceof ResolvePathError) return res.status(error.status).json({ error: error.message });
+            console.error('Error resolving workspace path:', error);
+            res.status(500).json({ error: `Failed to resolve workspace: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -38121,7 +38165,18 @@ ${result.logs}
             }
 
             const remoteSpawn = workspace.remoteHostId ? remoteHostService.buildRemoteTerminalArgs(workspace.remoteHostId, workspace.path) : undefined;
-            const sessionId = terminalManager.createSession(workspaceId, workspace.path, threadId ?? null, name, remoteSpawn);
+            // An optional cwd inside the workspace: a herdr chat's dock opens
+            // its terminals in the chat's own folder.
+            const cwd = workspace.remoteHostId
+                ? workspace.path
+                : terminalCwdWithin(workspace.path, req.body.cwd, p => {
+                      try {
+                          return fs.statSync(p).isDirectory();
+                      } catch {
+                          return false;
+                      }
+                  });
+            const sessionId = terminalManager.createSession(workspaceId, cwd, threadId ?? null, name, remoteSpawn);
             // Surface honesty: a terminal created for a thread must be VISIBLE —
             // the renderer listens for this and switches the dock to the Terminal
             // tab, so an agent-created session never exists only as an invisible

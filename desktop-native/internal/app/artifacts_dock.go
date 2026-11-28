@@ -42,6 +42,9 @@ var artAllTabs = []artTab{
 // artTabs is the tab list: mentions only while the composer has something
 // attached.
 func (s *artState) tabs() []artTab {
+	if s.hd {
+		return artHdTabs // hd_art.go
+	}
 	if s.mentionsVisible {
 		return artAllTabs
 	}
@@ -136,6 +139,8 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 	a.artThreadSwitch()
 	a.artHealBinding()
 	a.artPoll()
+	a.artHdFrame()  // hd_art.go
+	a.artHdReap()   // hd_art.go
 	a.c1ArtFrame(c) // c1_art_session.go
 	now := c.Now()
 	if s.contentFlip {
@@ -154,7 +159,7 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 			s.contentAt = time.Time{}
 		}
 	}
-	open := s.open && a.current != ""
+	open := s.open && a.artOwner() != ""
 	winW, _ := c.Size()
 	effW := a.artEffectiveWidth(winW)
 	minW := float32(0)
@@ -209,6 +214,10 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 			ui.Column(c.Key("art-dock-content")).Width(max(cw-1, 0)).FillHeight().Shrink(0).Clip().Children(func() {
 				a.artTabBar(c, p, s, winW, effW)
 				if !a.artReady() {
+					if s.hd && s.hdErr != "" {
+						a.artHdUnavailable(c, p, s.hdErr) // hd_art.go
+						return
+					}
 					a.artPreparing(c, p)
 					return
 				}

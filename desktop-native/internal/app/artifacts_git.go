@@ -174,7 +174,7 @@ func artGStr(p *string) string {
 // artGGo runs work off the UI thread for the workspace the tab is on and
 // applies what it returns there, unless the dock left that workspace.
 func (a *App) artGGo(s *artState, work func(c *api.Client, ws string) func()) {
-	c := a.client
+	c := s.cl(a)
 	ws := s.wsID
 	if c == nil || ws == "" {
 		return
@@ -213,7 +213,7 @@ func (st *artGitState) loadWorkspace(a *App, s *artState) {
 // and the history, and hands the badge the new status.
 func (a *App) artGRefresh(s *artState, fetch bool) {
 	st := &s.gitp
-	if a.client == nil {
+	if s.cl(a) == nil {
 		st.statusErr = st.status == nil
 		return
 	}

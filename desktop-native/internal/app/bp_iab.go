@@ -30,7 +30,7 @@ func (a *App) bpIabOpenTab(wsID, u, envID string) {
 // bpParked lists the agent tabs of workspaces not on screen.
 func (a *App) bpParked() []*bpTab {
 	cur := ""
-	if a.current != "" && a.artS().open {
+	if a.artOwner() != "" && a.artS().open { // a thread's dock, or a herdr chat's
 		cur = bpWsKey(a.artS().wsID)
 	}
 	var out []*bpTab

@@ -222,6 +222,14 @@ func (c *Client) ArtWorkspace(ctx context.Context, id string) (*ArtWorkspace, er
 	return &out, c.do(ctx, http.MethodGet, artWS(id), nil, &out)
 }
 
+// ArtWorkspaceForPath is POST /api/workspaces/resolve-path: the
+// workspace of a folder on the server's computer (its git top level), made
+// hidden the first time — a herdr chat's dock, opened on its pane's cwd.
+func (c *Client) ArtWorkspaceForPath(ctx context.Context, path string) (*ArtWorkspace, error) {
+	var out ArtWorkspace
+	return &out, c.do(ctx, http.MethodPost, "/api/workspaces/resolve-path", map[string]any{"path": path}, &out)
+}
+
 // ArtFiles lists the workspace tree.
 func (c *Client) ArtFiles(ctx context.Context, id string, hidden bool) ([]*ArtFileNode, string, error) {
 	p := artWS(id) + "/files"
@@ -358,7 +366,17 @@ func (c *Client) ArtPreviewHTMLFiles(ctx context.Context, id string) ([]string, 
 
 // ArtTerminalCreate opens a pty session.
 func (c *Client) ArtTerminalCreate(ctx context.Context, workspaceID, threadID, name string) (string, error) {
+	return c.ArtTerminalCreateIn(ctx, workspaceID, threadID, name, "")
+}
+
+// ArtTerminalCreateIn is ArtTerminalCreate starting in cwd, a folder inside
+// the workspace ("": the workspace's own); a server that predates the field
+// starts in the workspace's.
+func (c *Client) ArtTerminalCreateIn(ctx context.Context, workspaceID, threadID, name, cwd string) (string, error) {
 	body := map[string]any{"workspaceId": workspaceID, "threadId": nil}
+	if cwd != "" {
+		body["cwd"] = cwd
+	}
 	if threadID != "" {
 		body["threadId"] = threadID
 	}

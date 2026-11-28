@@ -62,6 +62,13 @@ func (a *App) artGSendChat(s *artState, text string) bool {
 	if th == "" {
 		th = a.current
 	}
+	if artIsHd(th) {
+		if !a.artHdSend(th, text) { // hd_art.go
+			return false
+		}
+		s.gitp.prSent, s.gitp.prSawGen = true, false
+		return true
+	}
 	if th == "" || a.client == nil {
 		return false
 	}
@@ -75,7 +82,7 @@ func (st *artGitState) artGChatBusy(a *App, s *artState) bool {
 	if th == "" {
 		th = a.current
 	}
-	return st.prSent && a.generating[th]
+	return st.prSent && a.artGenerating(th)
 }
 
 // artGLoadPR is the workspace-pr SWR.
@@ -136,7 +143,7 @@ func (a *App) artGPRSection(c *ui.Context, p *theme.Palette, s *artState) {
 		th = a.current
 	}
 	if st.prSent {
-		if a.generating[th] {
+		if a.artGenerating(th) {
 			st.prSawGen = true
 		} else if st.prSawGen {
 			wasCreate := st.prAction == "create"

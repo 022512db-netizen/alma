@@ -48,7 +48,7 @@ until curl -fs "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; do
 done
 cd "$root/desktop-native"
 status=0
-ALMA_E2E_URL=http://127.0.0.1:$port ALMA_E2E_SHOTS=$shots go test -tags e2e -run "${E2E_RUN:-TestE2E}" -timeout "${E2E_TIMEOUT:-10m}" -count=1 -v ./internal/app || status=$?
+ALMA_E2E_URL=http://127.0.0.1:$port ALMA_E2E_SHOTS=$shots go test -tags "${E2E_TAGS:-e2e}" -run "${E2E_RUN:-TestE2E}" -timeout "${E2E_TIMEOUT:-10m}" -count=1 -v ./internal/app || status=$?
 if [ $status -ne 0 ]; then echo "--- server log tail"; tail -60 "$sandbox/server.log"; fi
 echo "shots: $shots"
 exit $status

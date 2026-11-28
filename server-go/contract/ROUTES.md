@@ -867,6 +867,7 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | POST | `/api/workspaces/:id/project-card/resolve-proposal` | workspaces | electron/projectCard.ts:541 | TestCtWorkspacesB48, TestCtWorkspacesProjectCard |
 | PUT | `/api/workspaces/:id/project-config` | workspaces | electron/projectCard.ts:563 | TestCtWorkspacesB48, TestCtWorkspacesProjectCard |
 | POST | `/api/workspaces/:id/worktree/cleanup` | workspaces | electron/server.ts:8845 | TestCtWorkspacesWorktrees |
+| POST | `/api/workspaces/resolve-path` | workspaces | electron/server.ts:8770 | TestCtWorkspacesResolvePath |
 | POST | `/api/worktrunk/install` | worktrunk | electron/server.ts:8849 | TestCtWorktrunk |
 | GET | `/api/worktrunk/status` | worktrunk | electron/server.ts:8848 | TestCtWorktrunk |
 | WS | `/api/herdr-remote/:rest` | herdr-remote | electron/herdr-remote/index.ts:288 | TestCtHerdrRemoteGo, TestCtHerdrRemoteSocketUnknownPath |
