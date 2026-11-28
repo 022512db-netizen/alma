@@ -1068,6 +1068,20 @@ func (m *migrator) createTables() {
                 revoked_at TEXT NOT NULL
             )
         `)
+	// Tool approvals: a thread's "Always Allow" grants (tool-approval.ts
+	// policy keys, e.g. `bash:thread:<id>:all`). Kept here so a long task
+	// that spans an app restart is not asked again for what the user
+	// already allowed in that thread. Threadless grants stay in memory.
+	m.must(`
+            CREATE TABLE IF NOT EXISTS tool_approval_grants (
+                policy_key TEXT PRIMARY KEY,
+                thread_id TEXT NOT NULL,
+                granted_at TEXT NOT NULL
+            )
+        `)
+	m.try(func() {
+		m.must(`CREATE INDEX IF NOT EXISTS idx_tool_approval_grants_thread ON tool_approval_grants (thread_id)`)
+	})
 	// Computer Use: per-app approval gate. Matches Codex's
 	// computer_use_mcp_app_approval_requested flow — the first time
 	// a session targets a new app, the user must approve.

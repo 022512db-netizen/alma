@@ -1,5 +1,6 @@
 import { BrowserWindow, ipcMain } from './headless/electron-shim';
 import { channelMappingService } from './channels/channel-mapping';
+import { beginUserWait, userWaitState } from './user-wait';
 import { databaseService } from './database-sqlite';
 
 export type ToolApprovalSource = 'bash' | 'acp' | 'ptc';
@@ -59,7 +60,11 @@ const MAX_APPROVAL_TIMEOUT_MS = 120_000;
 // serialization, EVERY later approval — forever. See the run_script hang family:
 // timeout_ms only guards the sandbox, so an un-answered approval made the whole
 // conversation sit "running" for hours. Unanswered requests auto-deny after this.
-const DEFAULT_APPROVAL_TIMEOUT_MS = 10 * 60_000;
+// It is a day, not minutes: a long task waits for its user (the turn's
+// clocks stop while a card waits, user-wait.ts) instead of failing because
+// they stepped away; a lost card comes back with the handoff pull-sync, and
+// Stop ends the wait at once.
+const DEFAULT_APPROVAL_TIMEOUT_MS = 24 * 60 * 60_000;
 
 // All pending approvals, delivered to windows immediately and concurrently.
 // (The old design serialized through a single active request; one dropped
@@ -113,6 +118,25 @@ export function useGoServer(base: string, secret: string): void {
  */
 export function goToolApprovalBase(): string | null {
     return goServer?.base ?? null;
+}
+
+/**
+ * Whether an approval card of threadId waits for an answer now: one Node
+ * asked for (user-wait.ts), or one Go holds for a turn it runs (its bash
+ * gate, run_script). The Go turn bridge's idle timer waits on with it.
+ */
+export async function threadWaitsOnUser(threadId: string): Promise<boolean> {
+    if (userWaitState(threadId).waiting) return true;
+    if (!goServer) return false;
+    const res = await fetch(goServer.base + '/__alma_go/tool-approvals-node', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': goServer.secret },
+        body: JSON.stringify({ op: 'waiting', threadId }),
+        signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) throw new Error(`Go bridge tool-approvals: HTTP ${res.status}`);
+    const out = (await res.json()) as { value?: unknown };
+    return out.value === true;
 }
 
 async function requestFromGo(input: ToolApprovalRequestInput): Promise<ToolApprovalDecision> {
@@ -244,6 +268,33 @@ function buildAlwaysAllowPolicyKeys(input: ToolApprovalRequestInput): string[] {
     return keys;
 }
 
+/**
+ * A thread's "Always Allow" outlives the server: a long task (a render that
+ * runs for an hour, work resumed the next day) spans app restarts, and an
+ * in-memory grant lost there asked the user again for everything they had
+ * already allowed in that thread. Threadless grants stay in memory only.
+ */
+function persistGrants(threadId: string | undefined, keys: string[]): void {
+    if (!threadId || keys.length === 0) return;
+    try {
+        databaseService.addToolApprovalGrants(threadId, keys);
+    } catch (error) {
+        console.warn('[ToolApproval] Failed to persist Always Allow grant:', error);
+    }
+}
+
+function hasGrant(input: ToolApprovalRequestInput, keys: string[]): boolean {
+    if (keys.some(key => alwaysAllowPolicyKeys.has(key))) return true;
+    if (!input.threadId) return false;
+    try {
+        if (!databaseService.hasToolApprovalGrant(keys)) return false;
+    } catch {
+        return false;
+    }
+    for (const key of keys) alwaysAllowPolicyKeys.add(key);
+    return true;
+}
+
 function shouldSkipApprovalForSubagent(input: ToolApprovalRequestInput): boolean {
     return input.metadata?.isSubagent === true;
 }
@@ -346,6 +397,7 @@ function respondToRequest(requestId: string, response: ToolApprovalDialogRespons
         for (const key of active.allowPolicyKeys) {
             alwaysAllowPolicyKeys.add(key);
         }
+        persistGrants(active.request.threadId, active.allowPolicyKeys);
     }
 
     finalizeRequest(requestId, {
@@ -465,7 +517,7 @@ export function approvalWithoutAsking(input: ToolApprovalRequestInput): ToolAppr
     }
 
     const allowPolicyKeys = buildAlwaysAllowPolicyKeys(input);
-    if (allowPolicyKeys.some(key => alwaysAllowPolicyKeys.has(key))) {
+    if (hasGrant(input, allowPolicyKeys)) {
         return {
             requestId: createRequestId(),
             approved: true,
@@ -477,6 +529,16 @@ export function approvalWithoutAsking(input: ToolApprovalRequestInput): ToolAppr
 }
 
 export async function requestToolApproval(input: ToolApprovalRequestInput): Promise<ToolApprovalDecision> {
+    // The thread's turn clocks stop while the card waits (user-wait.ts).
+    const endWait = beginUserWait(input.threadId);
+    try {
+        return await askForToolApproval(input);
+    } finally {
+        endWait();
+    }
+}
+
+async function askForToolApproval(input: ToolApprovalRequestInput): Promise<ToolApprovalDecision> {
     if (goServer) return requestFromGo(input);
     ensureToolApprovalHandler();
 

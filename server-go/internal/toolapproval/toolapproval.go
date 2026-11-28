@@ -6,14 +6,16 @@
 // Requests are keyed by requestId and may be pending concurrently.
 //
 // Node's tools ask through ServeNode (POST /__alma_go/tool-approvals-node,
-// ALMA_GO_TOOL_APPROVAL_URL); Go's ACP agents call Request directly. The
-// grants live in memory, as Node's do: nothing is persisted.
+// ALMA_GO_TOOL_APPROVAL_URL); Go's ACP agents call Request directly. A
+// thread's grants are kept in tool_approval_grants as well, as Node's are,
+// so they outlive a restart; threadless grants live in memory only.
 package toolapproval
 
 import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"log"
 	"math/big"
 	"os"
 	"sort"
@@ -24,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/userwait"
 )
 
 // Group is the router group that hands the approvals to Go. The kill switch
@@ -35,8 +38,10 @@ const Group = "tool-approvals"
 func Enabled(group bool) bool { return group && os.Getenv("ALMA_NODE_TOOL_APPROVAL") != "1" }
 
 const (
-	maxTimeout     = 120 * time.Second
-	defaultTimeout = 10 * time.Minute
+	maxTimeout = 120 * time.Second
+	// defaultTimeout is DEFAULT_APPROVAL_TIMEOUT_MS: a day, so a long task
+	// waits for its user (the turn's clocks stop meanwhile, userwait).
+	defaultTimeout = 24 * time.Hour
 	maxReason      = 800 // UTF-16 code units
 )
 
@@ -114,6 +119,9 @@ type Dispatcher struct {
 	// DB is the app database the skip checks read (settings, channel
 	// mappings, cron threads); nil skips none of them.
 	DB func() *sql.DB
+	// OtherWaits is another card the "waiting" op counts (the server's
+	// AskUserQuestion cards); nil counts only these.
+	OtherWaits func(threadID string) bool
 
 	mu        sync.Mutex
 	pending   map[string]*entry
@@ -124,6 +132,8 @@ type Dispatcher struct {
 
 	// emitMu orders a request's show before its resolved for every listener.
 	emitMu sync.Mutex
+
+	waits userwait.Tracker
 
 	now func() time.Time
 }
@@ -420,19 +430,63 @@ func (d *Dispatcher) Decide(in Input) (Decision, bool) {
 		return quick(true, "approved", "allow_once")
 	}
 	keys := policyKeys(in)
-	d.mu.Lock()
-	granted := false
-	for _, k := range keys {
-		if d.grants[k] {
-			granted = true
-			break
-		}
-	}
-	d.mu.Unlock()
-	if granted {
+	if d.granted(db, hasTID, keys) {
 		return quick(true, "approved", "allow_always")
 	}
 	return Decision{}, false
+}
+
+// granted is hasGrant: a grant in memory, else one a thread kept in the
+// database (then remembered).
+func (d *Dispatcher) granted(db *sql.DB, hasTID bool, keys []string) bool {
+	d.mu.Lock()
+	for _, k := range keys {
+		if d.grants[k] {
+			d.mu.Unlock()
+			return true
+		}
+	}
+	d.mu.Unlock()
+	if db == nil || !hasTID || len(keys) == 0 {
+		return false
+	}
+	q := `SELECT 1 FROM tool_approval_grants WHERE policy_key IN (?` + strings.Repeat(", ?", len(keys)-1) + `) LIMIT 1`
+	args := make([]any, len(keys))
+	for i, k := range keys {
+		args[i] = k
+	}
+	var one int
+	if err := db.QueryRow(q, args...).Scan(&one); err != nil {
+		return false
+	}
+	d.mu.Lock()
+	if d.grants == nil {
+		d.grants = map[string]bool{}
+	}
+	for _, k := range keys {
+		d.grants[k] = true
+	}
+	d.mu.Unlock()
+	return true
+}
+
+// persistGrants is persistGrants: a thread's Always Allow outlives the
+// server, so a long task that spans a restart is not asked again.
+func (d *Dispatcher) persistGrants(threadID string, keys []string) {
+	if threadID == "" || len(keys) == 0 || d.DB == nil {
+		return
+	}
+	db := d.DB()
+	if db == nil {
+		return
+	}
+	now := d.clock().UTC().Format("2006-01-02T15:04:05.000Z")
+	for _, k := range keys {
+		if _, err := db.Exec(`INSERT OR IGNORE INTO tool_approval_grants (policy_key, thread_id, granted_at) VALUES (?, ?, ?)`, k, threadID, now); err != nil {
+			log.Printf("[ToolApproval] Failed to persist Always Allow grant: %v", err)
+			return
+		}
+	}
 }
 
 // Request is requestToolApproval: it shows the card and waits for the
@@ -483,13 +537,25 @@ func (d *Dispatcher) Request(ctx context.Context, in Input) Decision {
 	if listeners == 0 {
 		// No window and no handoff client: nobody can answer.
 		d.finalize(requestID, Decision{Reason: "no-window", Action: "deny"})
-	} else {
-		ev := jsonx.NewObject()
-		ev.Set("type", "show")
-		ev.Set("request", req)
-		d.emit(ev, func() bool { return d.pending[requestID] == e })
+		return <-e.done
 	}
+	// The thread's turn clocks stop while the card waits (WaitState).
+	tid, _ := in.threadID()
+	endWait := d.waits.Begin(tid)
+	defer endWait()
+	ev := jsonx.NewObject()
+	ev.Set("type", "show")
+	ev.Set("request", req)
+	d.emit(ev, func() bool { return d.pending[requestID] == e })
 	return <-e.done
+}
+
+// WaitState is whether a card of threadID waits for an answer now, and the
+// time its cards have waited in all: the turn's clocks leave it out
+// (userwait.AfterActive), so a long task is not failed while its user is
+// away.
+func (d *Dispatcher) WaitState(threadID string) (bool, time.Duration) {
+	return d.waits.State(threadID)
 }
 
 func (d *Dispatcher) finalize(requestID string, out Decision) bool {
@@ -554,10 +620,14 @@ func (d *Dispatcher) Respond(requestID string, response any) bool {
 		out.DenyReason = reason
 	}
 	var siblings []string
+	var grantThread string
+	var grantKeys []string
 	ok := d.settle(requestID, out, func(e *entry) {
 		if action != "allow_always" {
 			return
 		}
+		grantThread, _ = e.request.Val("threadId").(string)
+		grantKeys = e.keys
 		if d.grants == nil {
 			d.grants = map[string]bool{}
 		}
@@ -575,6 +645,7 @@ func (d *Dispatcher) Respond(requestID string, response any) bool {
 			}
 		}
 	})
+	d.persistGrants(grantThread, grantKeys)
 	for _, id := range siblings {
 		d.finalize(id, Decision{Approved: true, Reason: "approved", Action: "allow_always"})
 	}

@@ -35,6 +35,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/presentations"
+	"github.com/yetone/alma/server-go/internal/userwait"
 )
 
 // browserKind: the Browser* tools native_browser.go runs.
@@ -275,8 +276,11 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 
 	md := &nt.TurnMCPDirect
 	timeoutMs := resolveToolTimeoutMs(name, input, md)
-	callCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutMs)*time.Millisecond)
+	// The call's own time: the approval card or question it waits on does
+	// not count (Bash's timeout is the command's, not the user's).
+	callCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	defer userwait.AfterActive(time.Duration(timeoutMs)*time.Millisecond, t.userWait(), cancel)()
 
 	if lockPath != "" && remote != nil {
 		// Node's withFileLock is per process; this keeps a remote path's

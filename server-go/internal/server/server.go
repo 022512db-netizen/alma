@@ -513,6 +513,12 @@ func New(cfg Config) *Server {
 	// them to Node.
 	if toolapproval.Enabled(r.Enabled(toolapproval.Group)) {
 		s.Approvals = &toolapproval.Dispatcher{DB: s.DB}
+		if q := s.Questions; q != nil {
+			s.Approvals.OtherWaits = func(threadID string) bool {
+				waiting, _ := q.WaitState(threadID)
+				return waiting
+			}
+		}
 		r.HandleWS(mobilerelay.HandoffApprovalWSPath, toolapproval.Group, http.HandlerFunc(s.serveApprovalsWS))
 	}
 	// The tool cookie jar: its routes, and the headless WebFetch/WebSearch

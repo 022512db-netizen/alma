@@ -46,6 +46,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/toolapproval"
 	"github.com/yetone/alma/server-go/internal/turnprep"
 	"github.com/yetone/alma/server-go/internal/userquestion"
+	"github.com/yetone/alma/server-go/internal/userwait"
 )
 
 // Bridge is the Node side of a Go-driven turn (*nodebridge.Client).
@@ -894,6 +895,27 @@ func (t *turn) onTransport() {
 	}
 }
 
+// userWait is the thread's waits on its user (approval cards and
+// AskUserQuestion, held by the Go dispatchers, Node's forwarded ones
+// included): the turn's clocks stop for them. nil without either.
+func (t *turn) userWait() userwait.StateFunc {
+	if t.r == nil || t.p == nil || t.p.ThreadID == "" {
+		return nil
+	}
+	tid := t.p.ThreadID
+	var fs []userwait.StateFunc
+	if a := t.r.Approvals; a != nil {
+		fs = append(fs, func() (bool, time.Duration) { return a.WaitState(tid) })
+	}
+	if q := t.r.Questions; q != nil {
+		fs = append(fs, func() (bool, time.Duration) { return q.WaitState(tid) })
+	}
+	if len(fs) == 0 {
+		return nil
+	}
+	return userwait.Merge(fs...)
+}
+
 func epochMs(tm time.Time) float64 { return float64(tm.UnixMilli()) }
 
 // epochMsFine is epochMs to the microsecond (performance.now()'s resolution).
@@ -904,7 +926,8 @@ func (t *turn) run() {
 	log.Printf("[turns] go turn %s thread %s started", p.TurnID, p.ThreadID)
 	t.startTrace()
 	t.openToolContext()
-	maxTimer := time.AfterFunc(maxGenerationTime, func() {
+	// 4 h of the turn's own time: a card left waiting on the user stops it.
+	stopMax := userwait.AfterActive(maxGenerationTime, t.userWait(), func() {
 		log.Printf("[turns] turn %s exceeded %v, aborting", p.TurnID, maxGenerationTime)
 		// Node's watchdog: the reason, then the turn's controller (its tools stop too).
 		ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
@@ -914,7 +937,7 @@ func (t *turn) run() {
 		cancel()
 		t.abort()
 	})
-	defer maxTimer.Stop()
+	defer stopMax()
 
 	outcome, terr := t.stream()
 	if t.isAborted() {
@@ -993,7 +1016,7 @@ func (t *turn) run() {
 	t.finishTrace(outcome, req.AbortReason)
 	// The 4 h cap may not abort a turn whose finalize Go writes: Node defers
 	// stops through the window, and a cap that already fired keeps it Node's.
-	if maxTimer.Stop() {
+	if stopMax() {
 		t.finalizeGo(outcome, req.AbortReason)
 	}
 	resp, err := t.turnFinish(ctx, req)
@@ -1182,7 +1205,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		compaction.startCall()
 		current = dropHollowAssistantModelMessages(stripUnpersistedResponseItemIDs(current, statelessKeys))
 		iterCtx, iterCancel := context.WithCancel(t.ctx)
-		wd := newWatchdog(p, iterCancel, func() bool { t.mu.Lock(); defer t.mu.Unlock(); return t.sawTransport })
+		wd := newWatchdog(p, iterCancel, func() bool { t.mu.Lock(); defer t.mu.Unlock(); return t.sawTransport }, t.userWait())
 		t.mu.Lock()
 		t.wd = wd
 		t.mu.Unlock()

@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ windows: vi.fn(), ipc: vi.fn(), settings: vi.fn() }));
+const mocks = vi.hoisted(() => ({ windows: vi.fn(), ipc: vi.fn(), settings: vi.fn(), grants: new Map<string, string>() }));
 vi.mock('./headless/electron-shim', () => ({ BrowserWindow: { getAllWindows: mocks.windows }, ipcMain: { handle: mocks.ipc } }));
-vi.mock('./database-sqlite', () => ({ databaseService: { getSettings: mocks.settings, getThreadById: () => null } }));
+vi.mock('./database-sqlite', () => ({
+    databaseService: {
+        getSettings: mocks.settings,
+        getThreadById: () => null,
+        addToolApprovalGrants: (threadId: string, keys: string[]) => keys.forEach(key => mocks.grants.set(key, threadId)),
+        hasToolApprovalGrant: (keys: string[]) => keys.some(key => mocks.grants.has(key)),
+    },
+}));
 vi.mock('./channels/channel-mapping', () => ({ channelMappingService: { getMappingByThreadId: () => null, getAnyMappingByThreadId: () => null } }));
 import { approvalWithoutAsking, getPendingToolApprovals, requestToolApproval, respondToToolApproval, subscribeToolApprovals } from './tool-approval';
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
@@ -56,7 +63,10 @@ describe('one host approval state across IPC and authenticated handoff', () => {
         expect(await request()).toMatchObject({ approved: false, reason: 'no-window' });
         cleanup.push(subscribeToolApprovals(() => {}));
         const decision = request();
-        await vi.advanceTimersByTimeAsync(600_000);
+        // An unanswered card waits a day for its user, not 10 minutes.
+        await vi.advanceTimersByTimeAsync(12 * 3_600_000);
+        expect(getPendingToolApprovals()).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(12 * 3_600_000);
         expect(await decision).toMatchObject({ approved: false, reason: 'timeout' });
     });
     it('returns defensive snapshots without changing host metadata', async () => {
@@ -142,5 +152,35 @@ describe('Always Allow on one of several waiting cards', () => {
         expect(getPendingToolApprovals()).toHaveLength(1);
         respondToToolApproval(getPendingToolApprovals()[0].requestId, false);
         expect(await second).toMatchObject({ approved: false });
+    });
+});
+
+describe('Always Allow outlives the server', () => {
+    it('keeps a thread grant in the database and honors one found there', async () => {
+        cleanup.push(subscribeToolApprovals(() => {}));
+        const bash = (threadId: string, command: string) =>
+            requestToolApproval({ source: 'bash', title: 'Allow Bash Command?', message: command, threadId, metadata: { command } });
+        const first = bash('durable-thread', 'ffmpeg -i a.mov b.mp4');
+        respondToToolApproval(getPendingToolApprovals()[0].requestId, { action: 'allow_always' });
+        expect(await first).toMatchObject({ approved: true, action: 'allow_always' });
+        expect(mocks.grants.get('bash:thread:durable-thread:all')).toBe('durable-thread');
+
+        // As after a restart: the grant is only in the database.
+        mocks.grants.set('bash:thread:restarted-thread:all', 'restarted-thread');
+        expect(await bash('restarted-thread', 'ffmpeg -i b.mp4 c.gif')).toMatchObject({ approved: true, action: 'allow_always' });
+        expect(getPendingToolApprovals()).toEqual([]);
+        // Another thread still asks.
+        const elsewhere = bash('fresh-thread', 'ls');
+        expect(getPendingToolApprovals()).toHaveLength(1);
+        respondToToolApproval(getPendingToolApprovals()[0].requestId, false);
+        expect(await elsewhere).toMatchObject({ approved: false });
+    });
+    it('keeps a threadless grant in memory only', async () => {
+        cleanup.push(subscribeToolApprovals(() => {}));
+        const size = mocks.grants.size;
+        const decision = requestToolApproval({ source: 'acp', title: 'x', message: 'y', metadata: { toolName: 'edit' } });
+        respondToToolApproval(getPendingToolApprovals()[0].requestId, { action: 'allow_always' });
+        expect(await decision).toMatchObject({ approved: true });
+        expect(mocks.grants.size).toBe(size);
     });
 });

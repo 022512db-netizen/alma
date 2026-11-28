@@ -1605,6 +1605,21 @@ export class DatabaseService {
             )
         `);
 
+        // Tool approvals: a thread's "Always Allow" grants (tool-approval.ts
+        // policy keys, e.g. `bash:thread:<id>:all`). Kept here so a long task
+        // that spans an app restart is not asked again for what the user
+        // already allowed in that thread. Threadless grants stay in memory.
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS tool_approval_grants (
+                policy_key TEXT PRIMARY KEY,
+                thread_id TEXT NOT NULL,
+                granted_at TEXT NOT NULL
+            )
+        `);
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_tool_approval_grants_thread ON tool_approval_grants (thread_id)');
+        } catch {}
+
         // Computer Use: per-app approval gate. Matches Codex's
         // computer_use_mcp_app_approval_requested flow — the first time
         // a session targets a new app, the user must approve.
@@ -4931,6 +4946,9 @@ export class DatabaseService {
             try {
                 sqlite.prepare('DELETE FROM turn_contexts WHERE thread_id = ?').run(id);
             } catch {}
+            try {
+                sqlite.prepare('DELETE FROM tool_approval_grants WHERE thread_id = ?').run(id);
+            } catch {}
 
             // Then delete the thread
             const result = db.delete(chatThreads).where(eq(chatThreads.id, id)).run();
@@ -7632,6 +7650,23 @@ export class DatabaseService {
 
         const result = this.db.delete(mcpServers).where(eq(mcpServers.id, id)).run();
         return result.changes > 0;
+    }
+
+    // Tool approvals — a thread's "Always Allow" grants (tool-approval.ts)
+
+    addToolApprovalGrants(threadId: string, policyKeys: string[]): void {
+        if (!this.sqlite || policyKeys.length === 0) return;
+        const now = new Date().toISOString();
+        const insert = this.sqlite.prepare('INSERT OR IGNORE INTO tool_approval_grants (policy_key, thread_id, granted_at) VALUES (?, ?, ?)');
+        this.sqlite.transaction(() => {
+            for (const key of policyKeys) insert.run(key, threadId, now);
+        })();
+    }
+
+    hasToolApprovalGrant(policyKeys: string[]): boolean {
+        if (!this.sqlite || policyKeys.length === 0) return false;
+        const placeholders = policyKeys.map(() => '?').join(', ');
+        return !!this.sqlite.prepare(`SELECT 1 FROM tool_approval_grants WHERE policy_key IN (${placeholders}) LIMIT 1`).get(...policyKeys);
     }
 
     // Computer Use — per-app approval gate (P10)

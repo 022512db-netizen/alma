@@ -7,6 +7,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { afterActive, userWaitState } from '../user-wait';
 import { rearview, toolToWaypoint } from '../rearview';
 import { pluginHooks, triggerWithCancel, type ToolOnErrorOutput } from '../plugins/hooks';
 import { isToolPermissionDeniedError } from './toolErrors';
@@ -225,8 +226,10 @@ export function isLongRunningTool(toolName: string, toolInput: unknown): boolean
 
 /** Resolve the wall-clock timeout (ms) for a single tool execution. */
 export function resolveToolTimeoutMs(toolName: string, toolInput: unknown): number {
-    const explicit = toolInput && typeof toolInput === 'object' ? (toolInput as Record<string, unknown>).timeout : undefined;
-    if (typeof explicit === 'number' && explicit > 0) {
+    // The call's own timeout: Bash's `timeout`, run_script's `timeout_ms`.
+    const inp = toolInput && typeof toolInput === 'object' ? (toolInput as Record<string, unknown>) : undefined;
+    const explicit = [inp?.timeout, inp?.timeout_ms].find(v => typeof v === 'number' && v > 0) as number | undefined;
+    if (explicit !== undefined) {
         // Honor the caller's own timeout, with grace so we never fire before the tool does.
         return Math.min(explicit + TOOL_TIMEOUT_GRACE_MS, TOOL_TIMEOUT_MAX_MS);
     }
@@ -250,7 +253,8 @@ async function runWithToolTimeout(
     toolName: string,
     toolInput: unknown,
     toolOptions: unknown,
-    invoke: (options: unknown) => unknown
+    invoke: (options: unknown) => unknown,
+    threadId?: string
 ): Promise<unknown | typeof TOOL_TIMEOUT_SENTINEL> {
     const timeoutMs = resolveToolTimeoutMs(toolName, toolInput);
 
@@ -265,9 +269,11 @@ async function runWithToolTimeout(
     }
     const effectiveOptions = opts ? { ...opts, abortSignal: child.signal } : toolOptions;
 
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The call's own time: an approval card it waits on does not count
+    // (Bash's timeout is the command's, not the user's).
+    let stopTimer: (() => void) | undefined;
     const timeoutPromise = new Promise<typeof TOOL_TIMEOUT_SENTINEL>(resolve => {
-        timer = setTimeout(() => {
+        stopTimer = afterActive(timeoutMs, threadId ? () => userWaitState(threadId) : undefined, () => {
             // Abort the tool so it stops consuming resources; the model gets a result.
             try {
                 child.abort(new Error(`Tool '${toolName}' timed out after ${formatDuration(timeoutMs)}`));
@@ -275,13 +281,13 @@ async function runWithToolTimeout(
                 /* ignore */
             }
             resolve(TOOL_TIMEOUT_SENTINEL);
-        }, timeoutMs);
+        });
     });
 
     try {
         return await Promise.race([Promise.resolve().then(() => invoke(effectiveOptions)), timeoutPromise]);
     } finally {
-        if (timer) clearTimeout(timer);
+        stopTimer?.();
     }
 }
 
@@ -363,7 +369,7 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
                 // bounded by a per-tool wall-clock timeout. On timeout we RETURN a
                 // model-readable error result (never throw/hang) so the agentic loop
                 // continues and the model can re-plan — mirroring Claude Code's executor.
-                const raced = await runWithToolTimeout(toolName, effectiveInput, toolOptions, options => originalExecute(effectiveInput, options));
+                const raced = await runWithToolTimeout(toolName, effectiveInput, toolOptions, options => originalExecute(effectiveInput, options), capturedContext.threadId);
                 if (raced === TOOL_TIMEOUT_SENTINEL) {
                     const timeoutMs = resolveToolTimeoutMs(toolName, effectiveInput);
                     const duration = performance.now() - startTime;

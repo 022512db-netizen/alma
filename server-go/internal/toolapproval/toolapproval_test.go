@@ -203,6 +203,59 @@ func TestGrants(t *testing.T) {
 	}
 }
 
+// A thread's Always Allow outlives the server (a long task spans app
+// restarts): a new Dispatcher on the same database still honors it, in
+// that thread only. A threadless grant is not kept.
+func TestGrantsSurviveRestart(t *testing.T) {
+	ask_(t)
+	db := testDB(t)
+	if _, err := db.Exec(`CREATE TABLE tool_approval_grants (policy_key TEXT PRIMARY KEY, thread_id TEXT NOT NULL, granted_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	d := &Dispatcher{DB: func() *sql.DB { return db }}
+	rec, _ := listen(d)
+	ch := ask(t, d, context.Background(), bashIn)
+	d.Respond(shown(t, rec), obj(t, `{"action":"allow_always"}`))
+	wait(t, ch)
+	ch = ask(t, d, context.Background(), `{"source":"acp","title":"x","message":"y","metadata":{"toolName":"edit"}}`)
+	d.Respond(shown(t, rec), obj(t, `{"action":"allow_always"}`))
+	wait(t, ch)
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM tool_approval_grants WHERE thread_id = 't1'`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("kept %d rows for t1 (%v)", n, err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM tool_approval_grants WHERE thread_id <> 't1'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("kept %d threadless rows (%v)", n, err)
+	}
+
+	restarted := &Dispatcher{DB: func() *sql.DB { return db }}
+	rec2, _ := listen(restarted)
+	n0 := len(rec2.all())
+	got := restarted.Request(context.Background(), InputFrom(obj(t, `{"source":"bash","title":"x","message":"y","threadId":"t1","metadata":{"command":"ffmpeg -i a.mov b.mp4"}}`)))
+	if !got.Approved || got.Action != "allow_always" || len(rec2.all()) != n0 {
+		t.Fatalf("after restart %+v events %v", got, rec2.all())
+	}
+	for _, other := range []string{
+		`{"source":"bash","title":"x","message":"y","threadId":"t2","metadata":{"command":"ls"}}`,
+		`{"source":"acp","title":"x","message":"y","metadata":{"toolName":"edit"}}`,
+	} {
+		ch := ask(t, restarted, context.Background(), other)
+		restarted.Respond(shown(t, rec2), false)
+		if got := wait(t, ch); got.Approved {
+			t.Fatalf("%s granted after restart", other)
+		}
+	}
+	// A database without the table (an older Node made it) asks as before.
+	bare := testDB(t)
+	d3 := &Dispatcher{DB: func() *sql.DB { return bare }}
+	rec3, _ := listen(d3)
+	ch = ask(t, d3, context.Background(), bashIn)
+	d3.Respond(shown(t, rec3), obj(t, `{"action":"allow_always"}`))
+	if got := wait(t, ch); !got.Approved {
+		t.Fatalf("no table %+v", got)
+	}
+}
+
 // Parallel run_script calls raise one card each at once; Always Allow on
 // one settles the others its grant covers, and only those.
 func TestGrantSettlesWaitingSiblings(t *testing.T) {
@@ -243,6 +296,32 @@ func TestGrantSettlesWaitingSiblings(t *testing.T) {
 	}
 	d.Respond(bID, false)
 	wait(t, b)
+}
+
+// The turn's clocks leave out the time a card waits (WaitState); a card
+// nobody can see (no window) is no wait.
+func TestWaitState(t *testing.T) {
+	ask_(t)
+	d := &Dispatcher{}
+	d.Request(context.Background(), InputFrom(obj(t, bashIn)))
+	if w, total := d.WaitState("t1"); w || total != 0 {
+		t.Fatalf("no window counted: %v %v", w, total)
+	}
+	rec, _ := listen(d)
+	ch := ask(t, d, context.Background(), bashIn)
+	id := shown(t, rec)
+	time.Sleep(30 * time.Millisecond)
+	if w, total := d.WaitState("t1"); !w || total < 30*time.Millisecond {
+		t.Fatalf("open card: %v %v", w, total)
+	}
+	if w, _ := d.WaitState("t2"); w {
+		t.Fatal("t2 waits")
+	}
+	d.Respond(id, true)
+	wait(t, ch)
+	if w, total := d.WaitState("t1"); w || total < 30*time.Millisecond {
+		t.Fatalf("answered: %v %v", w, total)
+	}
 }
 
 func TestTimeoutAbortNoWindow(t *testing.T) {
@@ -489,6 +568,27 @@ func TestServeNode(t *testing.T) {
 	if r := <-post(context.Background(), `{"op":"peek","input":`+bashIn+`}`); !strings.Contains(r.body, `"approved":true,"reason":"approved","action":"allow_always"}}`) || len(rec.all()) != before {
 		t.Fatalf("peek, granted %q", r.body)
 	}
+
+	// waiting: whether a card of the thread is open now.
+	if r := <-post(context.Background(), `{"op":"waiting","threadId":"t1"}`); r.body != `{"value":false}` {
+		t.Fatalf("waiting, none open %q", r.body)
+	}
+	ch = post(context.Background(), `{"op":"request","input":`+strings.Replace(bashIn, `"t1"`, `"t9"`, 1)+`}`)
+	id = shown(t, rec)
+	if r := <-post(context.Background(), `{"op":"waiting","threadId":"t9"}`); r.body != `{"value":true}` {
+		t.Fatalf("waiting, open %q", r.body)
+	}
+	if r := <-post(context.Background(), `{"op":"waiting","threadId":"t1"}`); r.body != `{"value":false}` {
+		t.Fatalf("waiting, another thread %q", r.body)
+	}
+	d.Respond(id, false)
+	<-ch
+	// An AskUserQuestion card of the thread counts too.
+	d.OtherWaits = func(threadID string) bool { return threadID == "q1" }
+	if r := <-post(context.Background(), `{"op":"waiting","threadId":"q1"}`); r.body != `{"value":true}` {
+		t.Fatalf("waiting, question open %q", r.body)
+	}
+	d.OtherWaits = nil
 
 	if r := <-post(context.Background(), `{"op":"nope"}`); !strings.Contains(r.body, "unknown op") {
 		t.Fatalf("unknown op %q", r.body)

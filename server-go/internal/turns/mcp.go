@@ -396,13 +396,16 @@ func asciiLower(s string) string {
 func asciiFold(s string) bool { return strings.ContainsAny(s, "\u017f\u212a") }
 
 // resolveToolTimeoutMs is toolHooks.ts resolveToolTimeoutMs with the limits
-// Node read from its environment.
+// Node read from its environment. A call's own timeout is Bash's `timeout`
+// or run_script's `timeout_ms`.
 func resolveToolTimeoutMs(name string, input any, md *nodebridge.TurnMCPDirect) float64 {
 	o, _ := input.(*jsjson.Object)
 	if o != nil {
-		if v, ok := o.Get("timeout"); ok {
-			if n, ok := v.(float64); ok && n > 0 {
-				return math.Min(n+15000, md.MaxTimeoutMs)
+		for _, k := range []string{"timeout", "timeout_ms"} {
+			if v, ok := o.Get(k); ok {
+				if n, ok := v.(float64); ok && n > 0 {
+					return math.Min(n+15000, md.MaxTimeoutMs)
+				}
 			}
 		}
 	}

@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/userwait"
 )
 
 // Group is the router group that hands the dispatcher to Go.
@@ -99,6 +100,8 @@ type Dispatcher struct {
 
 	// emitMu orders a request's show before its resolved for every listener.
 	emitMu sync.Mutex
+
+	waits userwait.Tracker
 
 	now func() time.Time
 }
@@ -232,13 +235,23 @@ func (d *Dispatcher) Request(ctx context.Context, in Input) Result {
 		// The headless server has no windows: with no client at all the
 		// question is declined at once.
 		d.finalize(requestID, "decline", nil, "no-window")
-	} else {
-		ev := jsonx.NewObject()
-		ev.Set("type", "show")
-		ev.Set("request", req)
-		d.emit(ev, func() bool { return d.pending[requestID] == e })
+		return <-e.done
 	}
+	// The thread's turn clocks stop while the question waits (WaitState).
+	tid, _ := in.ThreadID.(string)
+	endWait := d.waits.Begin(tid)
+	defer endWait()
+	ev := jsonx.NewObject()
+	ev.Set("type", "show")
+	ev.Set("request", req)
+	d.emit(ev, func() bool { return d.pending[requestID] == e })
 	return <-e.done
+}
+
+// WaitState is whether a question of threadID waits for an answer now,
+// and the time its questions have waited in all (userwait.AfterActive).
+func (d *Dispatcher) WaitState(threadID string) (bool, time.Duration) {
+	return d.waits.State(threadID)
 }
 
 func reasonOf(action string) string {

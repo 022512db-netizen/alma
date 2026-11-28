@@ -654,6 +654,23 @@ describe('GoTurnBridge', () => {
         expect(h.bridge.size).toBe(0);
     });
 
+    it('an idle turn waiting on its approval card is kept, and stopped once nobody is asked', async () => {
+        vi.useFakeTimers();
+        let waiting = true;
+        const asked: string[] = [];
+        const h = makeHarness({ tools: echoTools(), waitsOnUser: async threadId => (asked.push(threadId), waiting) }, { idleTimeoutMs: 1_000 });
+        await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage });
+        await vi.advanceTimersByTimeAsync(5_500);
+        expect(asked.length).toBeGreaterThanOrEqual(5);
+        expect(asked.every(t => t === 't1')).toBe(true);
+        expect(h.calls.stopGeneration).toHaveLength(0);
+        expect(h.bridge.size).toBe(1);
+        waiting = false;
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(h.calls.stopGeneration).toEqual(['t1']);
+        expect(h.bridge.size).toBe(0);
+    });
+
     it('task-event: a pushed subagent progress event goes to the run as the event op and keeps the turn alive', async () => {
         vi.useFakeTimers();
         const ops: Record<string, unknown>[] = [];

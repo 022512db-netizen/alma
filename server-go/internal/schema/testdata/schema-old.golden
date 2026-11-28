@@ -98,6 +98,7 @@ index|idx_threads_workspace_id|chat_threads|CREATE INDEX idx_threads_workspace_i
 index|idx_time_clues_date|message_time_clues|CREATE INDEX idx_time_clues_date ON message_time_clues(date)
 index|idx_time_clues_message|message_time_clues|CREATE INDEX idx_time_clues_message ON message_time_clues(message_id)
 index|idx_time_clues_thread|message_time_clues|CREATE INDEX idx_time_clues_thread ON message_time_clues(thread_id)
+index|idx_tool_approval_grants_thread|tool_approval_grants|CREATE INDEX idx_tool_approval_grants_thread ON tool_approval_grants (thread_id)
 index|idx_turn_contexts_thread|turn_contexts|CREATE INDEX idx_turn_contexts_thread ON turn_contexts (thread_id)
 index|idx_usage_records_date|usage_records|CREATE INDEX idx_usage_records_date ON usage_records(date)
 index|idx_usage_records_message_id|usage_records|CREATE INDEX idx_usage_records_message_id ON usage_records(message_id)
@@ -180,6 +181,7 @@ index|sqlite_autoindex_thread_trash_1|thread_trash|
 index|sqlite_autoindex_time_clue_index_state_1|time_clue_index_state|
 index|sqlite_autoindex_time_clue_repairs_1|time_clue_repairs|
 index|sqlite_autoindex_time_clue_seen_1|time_clue_seen|
+index|sqlite_autoindex_tool_approval_grants_1|tool_approval_grants|
 index|sqlite_autoindex_tool_group_summaries_1|tool_group_summaries|
 index|sqlite_autoindex_turn_contexts_1|turn_contexts|
 index|sqlite_autoindex_usage_records_1|usage_records|
@@ -265,6 +267,7 @@ table|thread_trash|thread_trash|CREATE TABLE thread_trash ( thread_id TEXT PRIMA
 table|time_clue_index_state|time_clue_index_state|CREATE TABLE time_clue_index_state (message_id TEXT PRIMARY KEY, source_hash TEXT NOT NULL, parser TEXT NOT NULL)
 table|time_clue_repairs|time_clue_repairs|CREATE TABLE time_clue_repairs (name TEXT PRIMARY KEY)
 table|time_clue_seen|time_clue_seen|CREATE TABLE time_clue_seen (day TEXT NOT NULL, clue_id TEXT NOT NULL, PRIMARY KEY(day, clue_id))
+table|tool_approval_grants|tool_approval_grants|CREATE TABLE tool_approval_grants ( policy_key TEXT PRIMARY KEY, thread_id TEXT NOT NULL, granted_at TEXT NOT NULL )
 table|tool_group_summaries|tool_group_summaries|CREATE TABLE tool_group_summaries ( segment_key TEXT PRIMARY KEY, thread_id TEXT NOT NULL, message_id TEXT NOT NULL, tool_signature TEXT, summaries TEXT NOT NULL, model TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
 table|turn_contexts|turn_contexts|CREATE TABLE turn_contexts ( message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, memory TEXT NOT NULL, dynamic TEXT NOT NULL, created_at TEXT NOT NULL )
 table|usage_migration_status|usage_migration_status|CREATE TABLE usage_migration_status ( id INTEGER PRIMARY KEY CHECK (id = 1), status TEXT NOT NULL DEFAULT 'pending', total_count INTEGER DEFAULT 0, migrated_count INTEGER DEFAULT 0, last_migrated_id TEXT, started_at TEXT, completed_at TEXT, error_message TEXT )
@@ -1060,6 +1063,10 @@ table_info time_clue_repairs
 table_info time_clue_seen
   0 day TEXT notnull=1 dflt=NULL pk=1
   1 clue_id TEXT notnull=1 dflt=NULL pk=2
+table_info tool_approval_grants
+  0 policy_key TEXT notnull=0 dflt=NULL pk=1
+  1 thread_id TEXT notnull=1 dflt=NULL pk=0
+  2 granted_at TEXT notnull=1 dflt=NULL pk=0
 table_info tool_group_summaries
   0 segment_key TEXT notnull=0 dflt=NULL pk=1
   1 thread_id TEXT notnull=1 dflt=NULL pk=0

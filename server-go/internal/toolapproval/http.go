@@ -21,8 +21,8 @@ const NodeBridgePath = "/__alma_go/tool-approvals-node"
 var keepAlive = 25 * time.Second
 
 // ServeNode answers {op: "request", input, aborted?}: requestToolApproval,
-// and {op: "peek", input}: approvalWithoutAsking, {value: decision|null}
-// at once, never a card.
+// {op: "peek", input}: approvalWithoutAsking, {value: decision|null}
+// at once, never a card, and {op: "waiting", threadId}: {value: bool}.
 // The answer {value: decision} follows spaces written while it waits, and
 // the request going away is the abortSignal firing. aborted: the signal had
 // fired before Node asked (the skips still run first, as in Node).
@@ -40,6 +40,20 @@ func (d *Dispatcher) ServeNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	op := o.Val("op")
+	if op == "waiting" {
+		// {op: "waiting", threadId}: whether a card of the thread waits now
+		// (threadWaitsOnUser, for the Go turn bridge's idle timer).
+		tid, _ := o.Val("threadId").(string)
+		waiting, _ := d.WaitState(tid)
+		if !waiting && d.OtherWaits != nil {
+			waiting = d.OtherWaits(tid)
+		}
+		out := jsonx.NewObject()
+		out.Set("value", waiting)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_, _ = w.Write(jsonx.Marshal(out))
+		return
+	}
 	if op != "request" && op != "peek" {
 		httpx.JSON(w, r, http.StatusBadRequest, map[string]any{"error": "unknown op"})
 		return

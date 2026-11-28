@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
 import { gateTurnToolSet, turnCatalogForChosen, turnChosenToolKeys } from './turn-tool-set';
+import { afterActive, userWaitState, type UserWaitState } from './user-wait';
 import { parseThreadWindow } from './threadWindow';
 import { cronNextRunAt } from './services/cronNextRun';
 import { GENERATION_RETRY_MAX, GenerationRetryBudget } from './services/generationRetryBudget';
@@ -739,7 +740,7 @@ import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
 import { HANDOFF_QUESTION_PATH, HANDOFF_QUESTION_WS_PATH } from '../src/lib/handoffQuestions';
 import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../src/lib/handoffApprovals';
 import { cancelPendingQuestionsForThread, requestUserQuestion, subscribeUserQuestions, useGoServer as useGoUserQuestions, usesGoServer as userQuestionsUseGo } from './user-question';
-import { requestToolApproval, subscribeToolApprovals, useGoServer as useGoToolApprovals } from './tool-approval';
+import { requestToolApproval, subscribeToolApprovals, threadWaitsOnUser, useGoServer as useGoToolApprovals } from './tool-approval';
 import { installedAppIcon, installedAppsSupported, listInstalledApps } from './installed-apps';
 import { siteIcon } from './site-icon';
 import { getSideChannelToolResult, recordSideChannelToolResult, settleUnfinishedToolPart } from './toolPartSettlement';
@@ -1054,6 +1055,11 @@ interface InactivityTimeoutOptions<T> {
      * window where we genuinely cannot tell silence from thought.
      */
     isTransportChatty?: () => boolean;
+    /**
+     * The thread's waits on its user (an approval card): not silence, so
+     * the timer counts active time only (user-wait.ts afterActive).
+     */
+    userWait?: () => UserWaitState;
 }
 
 /**
@@ -1073,7 +1079,7 @@ async function* withInactivityTimeout<T>(
     label: string,
     options?: InactivityTimeoutOptions<T>
 ): AsyncGenerator<T> {
-    let timer: ReturnType<typeof setTimeout> | null = null;
+    let timer: (() => void) | null = null;
     let timedOut = false;
     let inToolExecution = false;
     const toolTimeout = options?.toolTimeoutMs ?? TOOL_EXECUTION_TIMEOUT_MS;
@@ -1096,7 +1102,7 @@ async function* withInactivityTimeout<T>(
 
     const clearTimer = () => {
         if (timer) {
-            clearTimeout(timer);
+            timer();
             timer = null;
         }
     };
@@ -1107,7 +1113,7 @@ async function* withInactivityTimeout<T>(
         clearTimer();
         lastArmed.ms = ms;
         lastArmed.reason = reason;
-        timer = setTimeout(() => {
+        timer = afterActive(ms, options?.userWait, () => {
             timedOut = true;
             if (options?.abortReasonRef) {
                 options.abortReasonRef.current = inToolExecution ? 'tool_execution_timeout' : 'inactivity_timeout';
@@ -1115,7 +1121,7 @@ async function* withInactivityTimeout<T>(
             console.error(`[StreamTimeout] ${label}: ${reason} (${ms}ms), aborting stream`);
             abortController.abort();
             interruptResolve();
-        }, ms);
+        });
     };
 
     const streamingTimeout = () => {
@@ -17955,6 +17961,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             genSetAcked: turn => this.genSetAcked('prepare', turn.threadId, turn.abortController).then(() => undefined),
             steerMirrorCompare: (site, threadId, goIds) => this.steerMirrorCompare(site, threadId, goIds),
             injectedParts: attempt => (attempt.messageStorageId ? (this.pendingMessagePartInjections.get(attempt.messageStorageId) ?? []) : []),
+            waitsOnUser: threadId => threadWaitsOnUser(threadId),
             adoptTurn: adopted => this.generateChatResponse(adopted.turn.threadId, adopted.turn.model, null, adopted.turn.opts, adopted),
             // Lifecycle slice D1: Go retries an empty stream / a retryable error itself
             // (ALMA_NODE_TURN_RETRY=1 / ALMA_NODE_TURN_FINISH=1 keep it the shell's).
@@ -30024,6 +30031,7 @@ ${memoryList}`;
                 // requests, so `sawTransportActivity` is our provider's
                 // chatter and nobody else's.
                 isTransportChatty: () => sawTransportActivity,
+                userWait: () => userWaitState(threadId),
                 // Switch to tool-execution timeout while tools are executing.
                 // Tool parts with state 'input-available' means the tool is running.
                 // Tools that produce streaming output (bash, subagents) reset the timer
@@ -30049,11 +30057,16 @@ ${memoryList}`;
             });
 
             // Watchdog timer: abort if total generation time exceeds limit
-            const watchdogTimer = setTimeout(() => {
-                streamAbortReasonRef.current = 'max_generation_time';
-                console.error(`[Watchdog] Generation for thread ${threadId} exceeded ${MAX_GENERATION_TIME_MS}ms, aborting`);
-                turn.abortController.abort();
-            }, MAX_GENERATION_TIME_MS);
+            // (the turn's own time: a card waiting on the user stops it)
+            const stopWatchdog = afterActive(
+                MAX_GENERATION_TIME_MS,
+                () => userWaitState(threadId),
+                () => {
+                    streamAbortReasonRef.current = 'max_generation_time';
+                    console.error(`[Watchdog] Generation for thread ${threadId} exceeded ${MAX_GENERATION_TIME_MS}ms, aborting`);
+                    turn.abortController.abort();
+                }
+            );
 
             console.log(`[Stream] Generation started for thread: ${threadId}`);
 
@@ -30453,7 +30466,7 @@ ${memoryList}`;
             }
 
             // Clear watchdog timer and function-call callback now that stream is complete
-            clearTimeout(watchdogTimer);
+            stopWatchdog();
             setOnFunctionCallDone(null);
             removeSSEActivityListener();
             setOnClaudeCliActivity(null);

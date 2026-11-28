@@ -16,4 +16,8 @@ describe('per-tool wall-clock timeout (harness must not be killed at 30min)', ()
     it('an explicit per-call timeout is still honored (clamped)', () => {
         expect(resolveToolTimeoutMs('Bash', { command: 'x', timeout: 60_000 })).toBe(75_000);
     });
+    it("run_script's own timeout_ms is honored too", () => {
+        expect(resolveToolTimeoutMs('run_script', { code: 'x', timeout_ms: 600_000 })).toBe(615_000);
+        expect(resolveToolTimeoutMs('run_script', { code: 'x' })).toBe(300_000);
+    });
 });

@@ -7,22 +7,26 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/userwait"
 )
 
 // watchdog is streamTurn's inactivity timer for one streamText call: it is
 // re-armed by every step start, snapshot and SSE line; when it fires it
 // cancels the call and the turn fails with StreamInactivityTimeoutError.
 // While a tool waits on its execution the tool tier applies; a transport
-// that has been sending keepalives gets the shorter "chatty" tier.
+// that has been sending keepalives gets the shorter "chatty" tier. Time
+// the thread waits on its user (an approval card, a question) is not
+// silence: the timer counts active time only (userwait.AfterActive).
 type watchdog struct {
 	streamMs, toolMs float64
 	chattyMs         *float64
 	sawTransport     func() bool
 	cancel           context.CancelFunc
+	userWait         userwait.StateFunc
 
 	mu      sync.Mutex
 	epoch   uint64
-	timer   *time.Timer
+	timer   func() bool // stops the armed timer
 	inTool  bool
 	stopped bool
 
@@ -32,8 +36,8 @@ type watchdog struct {
 	duringTool  bool
 }
 
-func newWatchdog(p *nodebridge.TurnPrepareResponse, cancel context.CancelFunc, sawTransport func() bool) *watchdog {
-	return &watchdog{streamMs: p.StreamTimeoutMs, toolMs: p.ToolTimeoutMs, chattyMs: p.ChattyTimeoutMs, sawTransport: sawTransport, cancel: cancel}
+func newWatchdog(p *nodebridge.TurnPrepareResponse, cancel context.CancelFunc, sawTransport func() bool, userWait userwait.StateFunc) *watchdog {
+	return &watchdog{streamMs: p.StreamTimeoutMs, toolMs: p.ToolTimeoutMs, chattyMs: p.ChattyTimeoutMs, sawTransport: sawTransport, cancel: cancel, userWait: userWait}
 }
 
 // threshold is the active tier (0 = no timeout).
@@ -55,7 +59,7 @@ func (w *watchdog) reset() {
 	}
 	w.epoch++
 	if w.timer != nil {
-		w.timer.Stop()
+		w.timer()
 		w.timer = nil
 	}
 	ms, _ := w.threshold()
@@ -63,7 +67,7 @@ func (w *watchdog) reset() {
 		return
 	}
 	e := w.epoch
-	w.timer = time.AfterFunc(time.Duration(ms*float64(time.Millisecond)), func() { w.fire(e) })
+	w.timer = userwait.AfterActive(time.Duration(ms*float64(time.Millisecond)), w.userWait, func() { w.fire(e) })
 }
 
 func (w *watchdog) fire(epoch uint64) {
@@ -96,7 +100,7 @@ func (w *watchdog) stop() {
 	defer w.mu.Unlock()
 	w.stopped = true
 	if w.timer != nil {
-		w.timer.Stop()
+		w.timer()
 		w.timer = nil
 	}
 }

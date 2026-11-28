@@ -419,6 +419,9 @@ func TestToolTimeouts(t *testing.T) {
 		{"srv__echo", `{"timeout":60000}`, 75000},
 		{"srv__echo", `{"timeout":9999999}`, 1800000},
 		{"srv__echo", `{"timeout":"60000"}`, 300000},
+		// run_script's own timeout is timeout_ms.
+		{"run_script", `{"code":"x","timeout_ms":600000}`, 615000},
+		{"run_script", `{"code":"x"}`, 300000},
 	}
 	for _, c := range cases {
 		if got := resolveToolTimeoutMs(c.name, in(c.input), md); got != c.want {

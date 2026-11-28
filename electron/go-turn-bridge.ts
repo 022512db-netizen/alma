@@ -130,6 +130,12 @@ export interface GoTurnHost {
     steerMirrorCompare?(site: string, threadId: string, goIds: string[]): boolean;
     /** Out-of-band parts queued for the in-flight assistant row (`alma send photo`). */
     injectedParts?(attempt: TurnAttempt): unknown[];
+    /**
+     * Whether the thread's turn waits on its user now (an approval card
+     * left open): that silence is not a stuck Go stream, so the idle timer
+     * waits on with it.
+     */
+    waitsOnUser?(threadId: string): Promise<boolean>;
     /** Hands a started turn to Node's own retry shell (generateChatResponse with `adopted`). */
     adoptTurn(adopted: AdoptedTurn): Promise<void>;
     /**
@@ -3296,6 +3302,25 @@ export class GoTurnBridge {
     }
 
     private onIdle(bt: BridgedTurn): void {
+        if (this.turns.get(bt.id) !== bt) return;
+        if (!bt.aborted && this.host.waitsOnUser) {
+            const still = () => this.turns.get(bt.id) === bt && !bt.aborted;
+            void this.host.waitsOnUser(bt.turn.threadId).then(
+                waiting => {
+                    if (!still()) return;
+                    if (waiting) this.touch(bt);
+                    else this.idleOut(bt);
+                },
+                () => {
+                    if (still()) this.idleOut(bt);
+                }
+            );
+            return;
+        }
+        this.idleOut(bt);
+    }
+
+    private idleOut(bt: BridgedTurn): void {
         if (this.turns.get(bt.id) !== bt) return;
         if (!bt.aborted) {
             console.warn(`[GoTurn] turn ${bt.id} (thread ${bt.turn.threadId}) idle for ${this.idleTimeoutMs}ms — stopping it`);

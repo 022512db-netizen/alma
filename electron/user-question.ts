@@ -15,6 +15,7 @@
 import { BrowserWindow, ipcMain } from './headless/electron-shim';
 import { channelMappingService } from './channels/channel-mapping';
 import { databaseService } from './database-sqlite';
+import { beginUserWait } from './user-wait';
 import type { AskUserQuestionAnswer, AskUserQuestionItem, AskUserQuestionSource } from './acp-ask-user-question';
 
 export type UserQuestionAction = 'accept' | 'decline' | 'cancel';
@@ -276,6 +277,16 @@ function declined(reason: UserQuestionReason): UserQuestionResult {
  * dismisses, times out, or no window is available to render the card.
  */
 export async function requestUserQuestion(input: UserQuestionRequestInput): Promise<UserQuestionResult> {
+    // The turn's clocks leave out the time the card waits (user-wait.ts).
+    const endWait = beginUserWait(input.threadId);
+    try {
+        return await askUserQuestion(input);
+    } finally {
+        endWait();
+    }
+}
+
+async function askUserQuestion(input: UserQuestionRequestInput): Promise<UserQuestionResult> {
     if (goServer) return requestFromGo(input);
     ensureHandler();
 
