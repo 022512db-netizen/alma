@@ -52,10 +52,11 @@ final class ScreenPhoneFitTests: XCTestCase {
                        String(localized: "This computer can't make a display at the phone's shape. It needs a Mac with the latest Alma."))
         XCTAssertTrue(ScreenLiveModel.phoneDisplayReason("display 7: CGVirtualDisplay failed").contains("CGVirtualDisplay failed"))
         // The helper gave up: something keeps making the display the main one.
-        XCTAssertEqual(ScreenLiveModel.phoneDisplayReason("this Mac keeps making the phone's display its main one (another app, such as a remote-desktop tool, rearranges the displays)"),
-                       String(localized: "Something on the Mac keeps making the phone's display its main one (a remote-desktop app, perhaps), so the Mac's own display is shown."))
+        // (And an older Mac's refusal beside another app's virtual display.)
+        XCTAssertEqual(ScreenLiveModel.phoneDisplayReason("this Mac keeps making the phone's display its main one: put back beside the main display 3 times, undone each time (another app, such as a remote-desktop tool, rearranges the displays); the Mac's own display is shown"),
+                       String(localized: "Something on the Mac kept making the phone's display its main one (a remote-desktop app, perhaps). Alma put it back 3 times, then stopped, so the Mac's own display is shown."))
         XCTAssertEqual(ScreenLiveModel.phoneDisplayReason("this Mac's screen is another app's virtual display (a remote-desktop tool's, perhaps); a display of Alma's beside it can make that app drop it"),
-                       String(localized: "This Mac's screen is another app's virtual display (a remote-desktop app, perhaps). One more display beside it could make that app drop it, so the Mac's own display is shown."))
+                       String(localized: "The Mac's Alma is too old to put the display beside another app's virtual display (a remote-desktop app's). Update Alma on the Mac."))
     }
 
     func testTheOldShapeHoldsUntilAFrameOfTheNewOne() {

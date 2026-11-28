@@ -1436,11 +1436,13 @@ final class ScreenLiveModel: Identifiable {
         if error.hasPrefix("headless") {
             return String(localized: "The Mac has no screen of its own to put the display beside.")
         }
+        // Alma 0.4.1252–0.4.1256 on the Mac refused beside another app's
+        // virtual display; later ones put the display beside it.
         if error.contains("another app's virtual display") {
-            return String(localized: "This Mac's screen is another app's virtual display (a remote-desktop app, perhaps). One more display beside it could make that app drop it, so the Mac's own display is shown.")
+            return String(localized: "The Mac's Alma is too old to put the display beside another app's virtual display (a remote-desktop app's). Update Alma on the Mac.")
         }
         if error.contains("its main one") {
-            return String(localized: "Something on the Mac keeps making the phone's display its main one (a remote-desktop app, perhaps), so the Mac's own display is shown.")
+            return String(localized: "Something on the Mac kept making the phone's display its main one (a remote-desktop app, perhaps). Alma put it back 3 times, then stopped, so the Mac's own display is shown.")
         }
         return String(localized: "The Mac couldn't make the display: \(error)")
     }

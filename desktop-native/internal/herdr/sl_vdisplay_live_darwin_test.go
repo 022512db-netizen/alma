@@ -4,7 +4,6 @@ package herdr
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -332,28 +331,84 @@ func slVDLiveSeen(id uint32) (slCGRect, bool) {
 	return slCGRect{X: d.X, Y: d.Y, W: d.W, H: d.H}, ok
 }
 
-// TestSlVDLiveRefusesAnotherAppsDisplay: with another app's virtual display
-// on the Mac (ALMA_VD_FOREIGN=1: a stand-in of a vendor no monitor has, as
-// UU Remote's on HQ) the helper makes nothing and answers ErrSlVDForeign.
-func TestSlVDLiveRefusesAnotherAppsDisplay(t *testing.T) {
+// TestSlVDLiveBesideAnotherAppsDisplay: with another app's virtual display
+// on the Mac (ALMA_VD_FOREIGN=1: a stand-in of UU Remote's, its only and
+// main display, as on a MacBook with the lid closed) the phone's display
+// is made beside it, five times over, and every display that was there
+// stays exactly as it was (id, origin, size, which one is main): while
+// ours is there, and once it has gone. ALMA_VD_SNAP=<dir> keeps each look
+// as JSON (before.json, during-N.json, after-N.json).
+func TestSlVDLiveBesideAnotherAppsDisplay(t *testing.T) {
 	if os.Getenv("ALMA_VD_FOREIGN") != "1" {
 		t.Skip("ALMA_VD_FOREIGN=1: another app's virtual display is on this Mac")
 	}
 	if err := slLoadVD(); err != nil {
 		t.Fatal(err)
 	}
-	before := len(slOnline())
-	cmd := exec.Command(os.Args[0], "-test.run=^TestSlVDHelperProcess$")
-	cmd.Env = append(os.Environ(), "ALMA_VD_HELPER=1", "ALMA_VD_ARGS=393 852 0")
-	out, _ := cmd.Output()
-	var line slVDLiveLine
-	if err := json.Unmarshal(bytes.TrimSpace(bytes.SplitN(out, []byte("\n"), 2)[0]), &line); err != nil {
-		t.Fatalf("helper said %q (%v)", out, err)
+	snap := func(name string, seen slVDSeen) {
+		if dir := os.Getenv("ALMA_VD_SNAP"); dir != "" {
+			b, _ := json.MarshalIndent(seen, "", "  ")
+			_ = os.WriteFile(dir+"/"+name+".json", append(b, '\n'), 0o644)
+		}
 	}
-	if line.Error != ErrSlVDForeign.Error() {
-		t.Errorf("helper answered %+v, want ErrSlVDForeign", line)
+	before, ok := slVDLook()
+	if !ok {
+		t.Fatal("no look at the displays")
 	}
-	if seen, ok := slVDLook(); ok && len(seen.Displays) != before {
-		t.Errorf("displays after: %+v, want %d as before", seen, before)
+	snap("before", before)
+	t.Logf("before: %+v", before)
+	// unchanged: every display of before is in seen as it was, the main one
+	// too; extra is the one display seen may have besides them.
+	unchanged := func(when string, seen slVDSeen, extra uint32) {
+		t.Helper()
+		if seen.Main != before.Main {
+			t.Errorf("%s: main %d, was %d", when, seen.Main, before.Main)
+		}
+		for _, b := range before.Displays {
+			if s, ok := seen.at(b.ID); !ok || s != b {
+				t.Errorf("%s: display %d is %+v (there: %v), was %+v", when, b.ID, s, ok, b)
+			}
+		}
+		want := len(before.Displays)
+		if extra != 0 {
+			want++
+			if _, ok := seen.at(extra); !ok {
+				t.Errorf("%s: ours (%d) not there", when, extra)
+			}
+		}
+		if len(seen.Displays) != want {
+			t.Errorf("%s: %d displays, want %d: %+v", when, len(seen.Displays), want, seen)
+		}
+	}
+	for round := 1; round <= 5; round++ {
+		cmd, in, _, info := slVDLiveHelper(t, "393 852 0")
+		t.Logf("round %d: ours %+v", round, info)
+		if x, y := SlVDBeside(0, 0, int(info.Width), int(info.Height), 0); info.X != float64(x) || info.Y != float64(y) {
+			t.Errorf("round %d: ours at %v,%v, want %d,%d (left of the main one)", round, info.X, info.Y, x, y)
+		}
+		// Watched for 4 s: macOS moves things a second or two after.
+		var seen slVDSeen
+		for end := time.Now().Add(4 * time.Second); time.Now().Before(end); time.Sleep(400 * time.Millisecond) {
+			if s, ok := slVDLook(); ok {
+				seen = s
+				unchanged(fmt.Sprintf("round %d, on", round), s, info.ID)
+			}
+		}
+		snap(fmt.Sprintf("during-%d", round), seen)
+		in.Close()
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		select {
+		case <-done:
+		case <-time.After(8 * time.Second):
+			cmd.Process.Kill()
+			t.Fatalf("round %d: helper did not exit", round)
+		}
+		for end := time.Now().Add(4 * time.Second); time.Now().Before(end) && SlVDOnline(info.ID); {
+			time.Sleep(50 * time.Millisecond)
+		}
+		after, _ := slVDLook()
+		snap(fmt.Sprintf("after-%d", round), after)
+		unchanged(fmt.Sprintf("round %d, off", round), after, 0)
 	}
 }

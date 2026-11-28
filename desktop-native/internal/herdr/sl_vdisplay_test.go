@@ -1,6 +1,11 @@
 package herdr
 
-import "testing"
+import (
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+)
 
 func TestSlVDSizeTakesThePhonesShape(t *testing.T) {
 	for _, c := range []struct {
@@ -55,17 +60,45 @@ func TestSlVDBesideGoesLeftOfTheMainDisplay(t *testing.T) {
 	}
 }
 
-func TestSlVDMonitorVendorsFromTheIORegistry(t *testing.T) {
-	// An LG monitor on Apple silicon, a Dell on an Intel Mac; the display
-	// of a MacBook seen through UU Remote (0x5544) is in neither.
-	out := []byte(`    | |   "DisplayAttributes" = {"SupportsSuspend"=No,"ProductAttributes"={"ManufacturerID"="GSM","ProductName"="LG HDR 4K","LegacyManufacturerID"=7789,"ProductID"=30471},"MaximumRefreshRate"=60}
-    | |   "DisplayVendorID" = 4268
-    | |   "ModuleDictionary" = {"ManufacturerID"=5348,"ProductID"=17460}`)
-	vs := SlVDMonitorVendors(out)
-	if !vs[7789] || !vs[4268] {
-		t.Errorf("vendors = %v, want 7789 and 4268", vs)
+// TestSlVDChangesOnlyItsOwnDisplay holds sl_vdisplay_darwin.go to its
+// hard rule (slVDisplay.place): every CoreGraphics call that changes a
+// display names the display the helper made, d.id, and each sits behind
+// d.ours(). Moving or setting another display (the Mac's own, another
+// app's virtual one) is what broke UU Remote's display on HQ.
+func TestSlVDChangesOnlyItsOwnDisplay(t *testing.T) {
+	src, err := os.ReadFile("sl_vdisplay_darwin.go")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if vs[5348] || vs[0x5544] {
-		t.Errorf("vendors = %v: a Wi-Fi module or a virtual display taken for a monitor", vs)
+	calls := regexp.MustCompile(`slVD\.(setMode|configMode|origin)\(([^)]*)\)`).FindAllSubmatch(src, -1)
+	if len(calls) == 0 {
+		t.Fatal("no display changes found: the test no longer reads the file right")
+	}
+	for _, c := range calls {
+		args := strings.Split(string(c[2]), ",")
+		display := strings.TrimSpace(args[0])
+		if c[1][0] != 's' { // configMode, origin: (cfg, display, …)
+			display = strings.TrimSpace(args[1])
+		}
+		if display != "d.id" {
+			t.Errorf("%s changes display %q, not the helper's own d.id", c[0], display)
+		}
+	}
+	// And only from the guarded methods.
+	for _, fn := range []string{"pick2x", "place"} {
+		body := regexp.MustCompile(`(?s)func \(d \*slVDisplay\) ` + fn + `\(.*?\n}\n`).Find(src)
+		if !strings.Contains(string(body), "if !d.ours() {") {
+			t.Errorf("%s does not ask d.ours() first", fn)
+		}
+	}
+	for _, other := range []string{"sl_vdisplay.go", "sl_vdisplay_other.go"} {
+		if b, _ := os.ReadFile(other); regexp.MustCompile(`slVD\.(setMode|configMode|origin)\(`).Match(b) {
+			t.Errorf("%s changes a display", other)
+		}
+	}
+	// Nothing anywhere else in the file, either: one change in pick2x,
+	// two in place.
+	if len(calls) != 3 {
+		t.Errorf("%d display changes, want 3 (pick2x's mode, place's mode and origin): a new one must go behind d.ours() too", len(calls))
 	}
 }

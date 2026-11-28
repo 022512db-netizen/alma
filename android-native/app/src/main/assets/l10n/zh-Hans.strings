@@ -1162,6 +1162,6 @@
 "Another phone is using it. Turn this off and on again to take it back." = "另一台手机正在使用。关掉再打开即可收回。";
 "This computer can't make a display at the phone's shape. It needs a Mac with the latest Alma." = "这台电脑无法创建手机形状的显示器，需要装有最新版 Alma 的 Mac。";
 "The Mac has no screen of its own to put the display beside." = "这台 Mac 没有自己的屏幕，无法在旁边加显示器。";
-"Something on the Mac keeps making the phone's display its main one (a remote-desktop app, perhaps), so the Mac's own display is shown." = "Mac 上有程序总把手机显示器设成主显示器（可能是远程桌面软件），已改回显示 Mac 自己的屏幕。";
-"This Mac's screen is another app's virtual display (a remote-desktop app, perhaps). One more display beside it could make that app drop it, so the Mac's own display is shown." = "这台 Mac 的屏幕是别的程序建的虚拟显示器（可能是远程桌面软件），在旁边再加一块可能让那个程序把它丢掉，所以继续显示 Mac 自己的屏幕。";
+"Something on the Mac kept making the phone's display its main one (a remote-desktop app, perhaps). Alma put it back 3 times, then stopped, so the Mac's own display is shown." = "Mac 上有程序（可能是远程桌面软件）一直把手机显示器设成主显示器。Alma 改回了 3 次都被改掉，就停了下来，先显示 Mac 自己的屏幕。";
+"The Mac's Alma is too old to put the display beside another app's virtual display (a remote-desktop app's). Update Alma on the Mac." = "Mac 上的 Alma 版本太旧，遇到别的程序的虚拟显示器（比如远程桌面软件的）不会建手机显示器。请更新 Mac 上的 Alma。";
 "The Mac couldn't make the display: %@" = "Mac 未能创建显示器：%@";

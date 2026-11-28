@@ -41,17 +41,29 @@ package herdr
 //   - The pointer can move onto it and windows can be dragged there:
 //     macOS has no API to stop either. It goes to the left of the main
 //     display (SlVDBeside): one on the right macOS makes the main one.
+//   - Other displays are never touched (slVDConfigure): no origin, no
+//     mode, no enable or disable, no part in any display configuration.
+//     Every change is to the display this helper made, checked by its
+//     vendor before CoreGraphics is asked. Moving the Mac's own display to
+//     get ours placed is what made UU Remote drop its virtual display on
+//     HQ (2026-11-28: a MacBook with the lid closed, seen only through
+//     UU Remote, left on WindowServer's 1920×1080 placeholder until the
+//     remote client connected again).
+//   - Another app's virtual display is welcome (2026-11-29): a MacBook
+//     with its lid closed and UU Remote's display its only, main one is
+//     the Mac that most wants the phone's shape. Ours goes beside it as a
+//     second display, which macOS allows; that display staying main is
+//     the arrangement we want, not a reason to stop.
 //   - macOS often makes a new display the main one a second or two after
 //     it came (the Mac's menu bar and desktop on the phone's display).
-//     The helper places only its own display, never the Mac's (moving
-//     that is what made UU Remote drop its display on HQ), and answers only once
-//     the arrangement has held for 2 s as a new process sees it (settle,
-//     slVDLook: the helper's own CoreGraphics answers what it set). Where
-//     something keeps undoing it (HQ, a MacBook seen through UU Remote's
-//     virtual display: each fix undone a second later, 2026-11-28) it
-//     gives up after a few fixes and the phone stays on the Mac's display
-//     with the reason (ErrSlVDMain): never a desktop flickering between
-//     the two, never the desktop left on the phone's display.
+//     The helper puts its own display back beside the main one, and
+//     answers only once the arrangement has held for 2 s as a new process
+//     sees it (settle, slVDLook: the helper's own CoreGraphics answers
+//     what it set). Where something keeps undoing it (each fix undone a
+//     second later) it gives up after slVDFixes fixes and the phone stays
+//     on the Mac's display with the reason (ErrSlVDMain): never a desktop
+//     flickering between the two, never the desktop left on the phone's
+//     display, never a fight won by moving someone else's display.
 //   - A new shape (the phone turned, a fold) takes a new display: macOS
 //     fixes a display's modes when it comes (slVDisplay.apply). The new
 //     one comes at the other corner, the video and the windows move over,
@@ -71,13 +83,9 @@ package herdr
 //     never a mirror; a Mac with no monitor at all (its only display
 //     WindowServer's headless placeholder) is refused, since the new
 //     display would replace that placeholder as the Mac's desktop.
-//   - A Mac shown through another app's virtual display (a remote-desktop
-//     tool's: UU Remote's on HQ) is refused (slVDForeign): rearranging
-//     the displays beside it made UU Remote drop its display on HQ
-//     (2026-11-28), the Mac left on WindowServer's 1920×1080 placeholder
-//     until the remote client connected again. A display with no monitor
-//     behind it in the IORegistry, not built in and not ours, is taken
-//     for one.
+//   - Turning it off (or the phone going) takes away only this display:
+//     the helper exits, macOS drops what it set for this process
+//     (kCGConfigureForAppOnly), and nothing else was ever set.
 //   - Each new (vendor, product, serial) leaves a colour profile in
 //     /Library/ColorSync/Profiles/Displays: the serials are fixed, one
 //     per slot (SlVDSlots), so there are two at most.
@@ -120,13 +128,14 @@ var slVD struct {
 	once sync.Once
 	err  error
 
-	bounds      func(id uint32) slCGRect
-	curMode     func(id uint32) uintptr
-	onlineList  func(max uint32, ids *uint32, count *uint32) int32
-	mainID      func() uint32
-	vendor      func(id uint32) uint32
-	builtin     func(id uint32) int32
-	asleep      func(id uint32) uint32
+	bounds     func(id uint32) slCGRect
+	curMode    func(id uint32) uintptr
+	onlineList func(max uint32, ids *uint32, count *uint32) int32
+	mainID     func() uint32
+	vendor     func(id uint32) uint32
+	asleep     func(id uint32) uint32
+	// The calls that change a display: only ever for the display the
+	// helper made (slVDisplay.ours), never another (slVDisplay.place).
 	beginConfig func(cfg *uintptr) int32
 	origin      func(cfg uintptr, display uint32, x, y int32) int32
 	complete    func(cfg uintptr, option uint32) int32
@@ -195,7 +204,6 @@ func slLoadVD() error {
 		reg(&v.onlineList, cg, "CGGetOnlineDisplayList")
 		reg(&v.mainID, cg, "CGMainDisplayID")
 		reg(&v.vendor, cg, "CGDisplayVendorNumber")
-		reg(&v.builtin, cg, "CGDisplayIsBuiltin")
 		reg(&v.asleep, cg, "CGDisplayIsAsleep")
 		reg(&v.beginConfig, cg, "CGBeginDisplayConfiguration")
 		reg(&v.origin, cg, "CGConfigureDisplayOrigin")
@@ -346,9 +354,6 @@ func slNewVDisplay(w, h, slot int) (*slVDisplay, error) {
 	if slVDHeadless() {
 		return nil, errors.New("headless: this Mac has no display of its own; the new one would replace its desktop")
 	}
-	if slVDForeign() {
-		return nil, ErrSlVDForeign
-	}
 	d := &slVDisplay{slot: slot, own: slVDOwnMain()}
 	var err error
 	slPool(func() {
@@ -471,7 +476,18 @@ func (d *slVDisplay) show(w, h int) error {
 
 // pick2x sets the display's w×h-point 2× mode once macOS lists it.
 func (d *slVDisplay) pick2x(w, h int) {
+	if !d.ours() {
+		return
+	}
 	d.with2x(w, h, func(m uintptr) { slVD.setMode(d.id, m, 0) })
+}
+
+// ours says whether d.id is the display this helper made (and still
+// holds), by its vendor. Every change to a display (pick2x, place) asks first, so
+// no mode, origin or configuration ever reaches another display, the
+// Mac's own or another app's virtual one (HARD RULE, see place).
+func (d *slVDisplay) ours() bool {
+	return d.obj != 0 && d.id != 0 && slVD.vendor(d.id) == slVDVendor
 }
 
 // with2x runs f with the display's w×h-point 2× mode, if macOS lists it.
@@ -511,16 +527,25 @@ func slVDOwnMain() uint32 {
 	return main
 }
 
-// place puts the display to the left of the Mac's own (SlVDBeside), the
-// Mac's own as it is: it is never moved, nor set in the same
-// configuration (on HQ, where the Mac's only display is UU Remote's, each
-// move of it took UU Remote a step towards dropping it). For this process
-// only (kCGConfigureForAppOnly): undone when the helper goes, with the
-// display. The 2× mode goes in the same configuration: one with the origin
-// alone sets the display back to the mode macOS picked itself (1×). This
-// process can't see whether it held (its CoreGraphics answers what it
-// set): settle and keepPlaced look from a new one (slVDLook).
+// place puts the display to the left of the main one (SlVDBeside), for
+// this process only (kCGConfigureForAppOnly: undone when the helper goes,
+// with the display). The 2× mode goes in the same configuration: one with
+// the origin alone sets the display back to the mode macOS picked itself
+// (1×). This process can't see whether it held (its CoreGraphics answers
+// what it set): settle and keepPlaced look from a new one (slVDLook).
+//
+// HARD RULE: the configuration names this display, d.id, and no other.
+// Never the Mac's own display, never another app's virtual one: not its
+// origin, not its mode, not its enabled state, not even "back to 0,0" to
+// win main back. Doing that on HQ (2026-11-28), where the Mac's only
+// display was UU Remote's, made UU Remote drop its display and left the
+// Mac on WindowServer's placeholder. When macOS keeps ours main anyway,
+// settle gives up (ErrSlVDMain) rather than touch the others.
+// TestSlVDChangesOnlyItsOwnDisplay holds this file to it.
 func (d *slVDisplay) place() {
+	if !d.ours() {
+		return
+	}
 	x, y := SlVDBeside(0, 0, d.w, d.h, d.slot)
 	var cfg uintptr
 	if slVD.beginConfig(&cfg) != 0 {
@@ -535,38 +560,10 @@ func (d *slVDisplay) place() {
 	slVD.complete(cfg, forAppOnly)
 }
 
-// ErrSlVDForeign: the Mac is shown through another app's virtual display.
-var ErrSlVDForeign = errors.New("this Mac's screen is another app's virtual display (a remote-desktop tool's, perhaps); a display of Alma's beside it can make that app drop it")
-
-// slVDForeign says whether one of the Mac's displays is another app's
-// virtual one: not ours, not WindowServer's placeholder, not built in, and
-// no monitor of its vendor in the IORegistry (an Apple silicon Mac lists a
-// monitor's as DisplayAttributes' LegacyManufacturerID, an Intel one as
-// DisplayVendorID: CoreGraphics' vendor number). No IORegistry to read: no
-// telling, not refused (settle still gives up on a fight). Test Macs whose
-// only display is a stand-in of their own set ALMA_VD_ANY_DISPLAY=1.
-func slVDForeign() bool {
-	if os.Getenv("ALMA_VD_ANY_DISPLAY") == "1" {
-		return false
-	}
-	out, err := exec.Command("/usr/sbin/ioreg", "-l", "-w0").Output()
-	if err != nil {
-		return false
-	}
-	monitors := SlVDMonitorVendors(out)
-	for _, id := range slOnline() {
-		v := slVD.vendor(id)
-		if v == slVDVendor || v == slVDPlaceholderVendor || slVD.builtin(id) != 0 || monitors[v] {
-			continue
-		}
-		return true
-	}
-	return false
-}
-
 // ErrSlVDMain: something on this Mac keeps the phone's display the main
-// one (the helper gives up rather than leave the Mac's desktop on it).
-var ErrSlVDMain = errors.New("this Mac keeps making the phone's display its main one (another app, such as a remote-desktop tool, rearranges the displays)")
+// one (the helper gives up rather than leave the Mac's desktop on it, or
+// move another display to win main back). Phones key on "its main one".
+var ErrSlVDMain = fmt.Errorf("this Mac keeps making the phone's display its main one: put back beside the main display %d times, undone each time (another app, such as a remote-desktop tool, rearranges the displays); the Mac's own display is shown", slVDFixes)
 
 // slVDFixes is how many times settle and keepPlaced put the arrangement
 // back before they leave it: past that it is a fight with whatever moves
@@ -606,7 +603,8 @@ func (d *slVDisplay) settle() error {
 
 // keepPlaced puts the arrangement back if macOS moves it later on (a
 // display coming or going), now and then, until stop; a few fixes at
-// most (slVDFixes), then it leaves it.
+// most (slVDFixes), then it leaves it, and says so (native.log): never a
+// silent give-up, never a fix by moving another display.
 func (d *slVDisplay) keepPlaced(stop <-chan struct{}) {
 	for fixes := 0; fixes < slVDFixes; {
 		select {
@@ -618,10 +616,18 @@ func (d *slVDisplay) keepPlaced(stop <-chan struct{}) {
 		if !ok || d.placedIn(seen) {
 			continue
 		}
+		fixes++
+		fmt.Fprintf(os.Stderr, "[phone-display] display %d moved (main %d): putting it back beside the main display, %d of %d\n", d.id, seen.Main, fixes, slVDFixes)
 		d.mu.Lock()
 		d.place()
 		d.mu.Unlock()
-		fixes++
+	}
+	select {
+	case <-stop:
+	case <-time.After(3 * time.Second):
+		if seen, ok := slVDLook(); ok && !d.placedIn(seen) {
+			fmt.Fprintf(os.Stderr, "[phone-display] giving up on display %d: %v\n", d.id, ErrSlVDMain)
+		}
 	}
 }
 

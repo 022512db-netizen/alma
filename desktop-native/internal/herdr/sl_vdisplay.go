@@ -1,10 +1,6 @@
 package herdr
 
-import (
-	"errors"
-	"regexp"
-	"strconv"
-)
+import "errors"
 
 // The display at the phone's shape (remote desktop, "Fit to phone
 // screen"): its size, worked out the same everywhere so tests run on any
@@ -95,20 +91,3 @@ const SlVDSlots = 2
 // ErrSlVDShape: the display has no mode of the shape asked; it takes a
 // new display (macOS fixes a display's modes when it comes).
 var ErrSlVDShape = errors.New("CGVirtualDisplay: no mode of that shape; it needs a new display")
-
-var slVDMonitorRE = regexp.MustCompile(`"(?:LegacyManufacturerID|DisplayVendorID)"\s*=\s*(\d+)`)
-
-// SlVDMonitorVendors is the vendors of the monitors in `ioreg -l` output
-// (the same numbers as CoreGraphics' vendor number): on Apple silicon each
-// connected monitor's DisplayAttributes carry ProductAttributes'
-// LegacyManufacturerID, on an Intel Mac its display service carries
-// DisplayVendorID. A virtual display (another app's) has neither.
-func SlVDMonitorVendors(ioreg []byte) map[uint32]bool {
-	vs := map[uint32]bool{}
-	for _, m := range slVDMonitorRE.FindAllSubmatch(ioreg, -1) {
-		if v, err := strconv.ParseUint(string(m[1]), 10, 32); err == nil {
-			vs[uint32(v)] = true
-		}
-	}
-	return vs
-}

@@ -64,8 +64,8 @@ class ScreenPhoneFitTest {
     }
 
     @Test fun theHelpersGivingUpIsSaidInThePhonesWords() {
-        assertTrue(ScreenPhoneFit.reasonText("this Mac's screen is another app's virtual display (a remote-desktop tool's, perhaps); a display of Alma's beside it can make that app drop it").startsWith("This Mac's screen is another app's virtual display"))
-        assertTrue(ScreenPhoneFit.reasonText("this Mac keeps making the phone's display its main one (another app, such as a remote-desktop tool, rearranges the displays)").startsWith("Something on the Mac keeps making"))
+        assertTrue(ScreenPhoneFit.reasonText("this Mac's screen is another app's virtual display (a remote-desktop tool's, perhaps); a display of Alma's beside it can make that app drop it").startsWith("The Mac's Alma is too old"))
+        assertTrue(ScreenPhoneFit.reasonText("this Mac keeps making the phone's display its main one: put back beside the main display 3 times, undone each time (another app, such as a remote-desktop tool, rearranges the displays); the Mac's own display is shown").startsWith("Something on the Mac kept making"))
         assertTrue(ScreenPhoneFit.reasonText("display 7: CGVirtualDisplay failed").endsWith("CGVirtualDisplay failed"))
     }
 }
