@@ -1,9 +1,14 @@
 package turns
 
 import (
+	"context"
+	"database/sql"
+	"fmt"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/routetest"
 )
 
 func TestLocalRowKillSwitch(t *testing.T) {
@@ -62,5 +67,47 @@ func TestAppendInsertOptions(t *testing.T) {
 	}
 	if !sameJSON([]byte(`{"a":1,"b":null}`), []byte(`{"b":null,"a":1.0}`)) || sameJSON([]byte(`{"depth":1}`), []byte(`{"depth":2}`)) {
 		t.Fatal("sameJSON")
+	}
+}
+
+type fakeRowStore struct{ marked []string }
+
+func (*fakeRowStore) InsertTurnAssistant(context.Context, string, string, []byte, []byte, *float64) (*jsonx.Object, bool) {
+	return nil, false
+}
+func (*fakeRowStore) StopTurnAssistant(context.Context, string, []byte) *jsonx.Object { return nil }
+func (f *fakeRowStore) MarkReasoningDuration(_ context.Context, id string, s float64) bool {
+	f.marked = append(f.marked, fmt.Sprintf("%s=%v", id, s))
+	return true
+}
+
+// The `read` op in Go: the turn's bubble as stored, nil for none or a
+// user row; Node's op without TouchPush or under the kill switch.
+func TestReadRowGo(t *testing.T) {
+	db := routetest.DB(t, `CREATE TABLE chat_messages (id TEXT PRIMARY KEY, message TEXT);`)
+	if _, err := db.Exec(`INSERT INTO chat_messages VALUES ('th--a', '{"id":"a","role":"assistant","parts":[{"type":"text","text":"so far"}]}'), ('th--u', '{"id":"u","role":"user","parts":[]}')`); err != nil {
+		t.Fatal(err)
+	}
+	r := &Runner{DB: func() *sql.DB { return db }, Threads: &fakeThreads{}, TurnRows: &fakeRowStore{}}
+	tr := &turn{r: r, p: &nodebridge.TurnPrepareResponse{TurnID: "tu", ThreadID: "th", TouchPush: true}, storageID: "th--a"}
+	m, ok := tr.readRowGo()
+	if !ok || m == nil || m.Role != "assistant" || len(m.Parts) != 1 || m.Parts[0].Text != "so far" {
+		t.Fatalf("assistant row: %v %+v", ok, m)
+	}
+	for id, why := range map[string]string{"th--u": "a user row", "th--gone": "no row"} {
+		tr.storageID = id
+		if m, ok := tr.readRowGo(); !ok || m != nil {
+			t.Errorf("%s: %v %+v", why, ok, m)
+		}
+	}
+	tr.storageID = "th--a"
+	tr.p.TouchPush = false
+	if _, ok := tr.readRowGo(); ok {
+		t.Error("without TouchPush the op's answer carries the abort: Node's")
+	}
+	tr.p.TouchPush = true
+	t.Setenv("ALMA_NODE_GEN_LOCAL_ROW", "1")
+	if _, ok := tr.readRowGo(); ok {
+		t.Error("kill switch: Node's op")
 	}
 }

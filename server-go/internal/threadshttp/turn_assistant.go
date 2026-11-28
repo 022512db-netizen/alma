@@ -159,6 +159,20 @@ func (s *Service) StopTurnAssistant(ctx context.Context, rowID string, stored []
 	return out
 }
 
+// MarkReasoningDuration is the `stream` op's reasoning-end metadata write:
+// updateMessageMetadata(rowID, {reasoningDuration: seconds}), not broadcast.
+// false: nothing written (Node's op writes it).
+func (s *Service) MarkReasoningDuration(ctx context.Context, rowID string, seconds float64) bool {
+	db, err := s.db()
+	if err != nil {
+		return false
+	}
+	patch := jsonx.NewObject()
+	patch.Set("reasoningDuration", seconds)
+	_, _, missing, err := writeMessageMetadata(ctx, db, rowID, func(any) (*jsonx.Object, error) { return patch, nil }, false)
+	return err == nil && !missing
+}
+
 // turnRowForBroadcast is enrichMessageForBroadcast(extractAndPersistImages(
 // getMessageById(id))) of an image-less row, nil for any other.
 func (s *Service) turnRowForBroadcast(ctx context.Context, db *sql.DB, id string) *jsonx.Object {

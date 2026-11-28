@@ -17,6 +17,12 @@
 // message_updated (threadshttp.StopTurnAssistant). Node's op wrote nothing
 // to its memory, so no Node call is left.
 //
+// Part 2: the `stream` op's reasoning-end write (streamrow.go, plus
+// reasoningDuration: MarkReasoningDuration) and the `read` op (readRowGo:
+// the same-bubble continuation's row). With Node pushing its aborts and
+// injected parts (TouchPush), the only row op left in Node for a plain row
+// is the touch.
+//
 // Node's op still runs for a row with images, an oversized tool output or a
 // -0 (streamRowPlan), a row id that is not the turn's bubble, an older Node
 // (no insert options in the answer), insert options Go does not reproduce,
@@ -29,12 +35,15 @@ package turns
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"log"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
@@ -49,6 +58,9 @@ func localRowInGo() bool {
 type TurnRowStore interface {
 	InsertTurnAssistant(ctx context.Context, threadID, rowID string, stored, insertOptions []byte, reasoningSeconds *float64) (row *jsonx.Object, written bool)
 	StopTurnAssistant(ctx context.Context, rowID string, stored []byte) *jsonx.Object
+	// MarkReasoningDuration is the stream op's updateMessageMetadata(row,
+	// {reasoningDuration}) once reasoning ended; false: nothing written.
+	MarkReasoningDuration(ctx context.Context, rowID string, seconds float64) bool
 }
 
 // localRows is the turn's row store, nil when Node writes its rows.
@@ -322,4 +334,37 @@ func (t *turn) recomputeInsertOptions() {
 		return
 	}
 	t.setInsertOptions(jsonx.Marshal(appendInsertOptions(path)))
+}
+
+// readRowGo is the `read` op in Go (captureSameBubbleContinuation's row
+// read): the stored assistant row of the turn's bubble, nil for none or
+// another role. ok=false: Node's op reads it — the kill switch, or a Node
+// that does not push its aborts and injected parts (the op's answer carries
+// them otherwise).
+func (t *turn) readRowGo() (m *ai.UIMessage, ok bool) {
+	if t.localRows() == nil || !t.p.TouchPush || t.storageID == "" {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
+	defer cancel()
+	var text sql.NullString
+	err := t.r.DB().QueryRowContext(ctx, `SELECT message FROM chat_messages WHERE id = ?`, t.storageID).Scan(&text)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, true
+	}
+	if err != nil || !text.Valid {
+		return nil, false
+	}
+	var msg ai.UIMessage
+	if json.Unmarshal([]byte(text.String), &msg) != nil {
+		return nil, false
+	}
+	if !t.readRowLogged {
+		t.readRowLogged = true
+		log.Printf("[turn-row] thread %s: row %s read in Go", t.p.ThreadID, t.storageID)
+	}
+	if msg.Role != "assistant" {
+		return nil, true
+	}
+	return &msg, true
 }

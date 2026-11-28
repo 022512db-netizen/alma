@@ -837,7 +837,10 @@ type turn struct {
 	pendingTimer *time.Timer
 	// streamRowLogged: the first streaming row Go wrote is logged (streamrow.go).
 	streamRowLogged bool
-	imageRowLogged  bool
+	// endedRowLogged, readRowLogged: rowlocal.go's first reasoning-end
+	// stream row and row read in Go are logged.
+	endedRowLogged, readRowLogged bool
+	imageRowLogged                bool
 	// G7 (d) step 2 (rowlocal.go): the next bubble's insert options as Go
 	// knows them (nil: unknown), and the first Go-written row's log.
 	insertOpts     []byte
@@ -1830,6 +1833,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 // sameBubbleSeed is captureSameBubbleContinuation: the stored assistant row
 // seeds the next call's snapshots (nil restarts from empty parts).
 func (t *turn) sameBubbleSeed() *ai.UIMessage {
+	if m, ok := t.readRowGo(); ok {
+		return m
+	}
 	resp, err := t.row(nodebridge.RowRead, nil, false)
 	if err != nil || len(resp.Message) == 0 || string(resp.Message) == "null" {
 		return nil
@@ -2057,7 +2063,7 @@ func (t *turn) writeLocked(msg *ai.UIMessage, ended bool) {
 		return
 	}
 	t.r.fence()
-	if !ended && t.streamRowGo(msg.ID, body) {
+	if t.streamRowGo(msg.ID, body, ended) {
 		t.lastWrite = time.Now()
 		return
 	}

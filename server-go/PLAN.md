@@ -18788,6 +18788,14 @@ the goldens are byte-identical in go, go-proxy and claim).
     - Step 5, sourced sends: the entry's "not a send Go entered" reasons
       include source; Feishu/Discord sends must be claimed with their
       source facts (TurnEnteredFacts.Source, already carried).
+    - Steps 4/5 also take the three thread routes Go never serves, all
+      tied to the turn runtime (coordinator, 2026-11-28): POST
+      /api/threads/:threadId/send (threadSendCore), GET
+      /api/threads/:threadId/run-status (the DB plus the live
+      generations: genreg once the turn is Go's), and GET
+      /api/threads/:threadId/subagents/live (Node's in-memory subagent
+      accumulators: Go's own for a subagent a Go turn runs). Once a turn
+      runs in Go with Node idle, each must answer in Go or it wakes Node.
     - Gates as before: wide set in all modes (DISAGREES 0, VanishGuard 0,
       mismatches 0, Node goldens twice identical), lazy with and without
       ALMA_CT_G21_NO_TURN_WAKE=1, and a sabotage per step.

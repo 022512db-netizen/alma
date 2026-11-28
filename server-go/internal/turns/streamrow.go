@@ -12,8 +12,12 @@
 // that itself, in one transaction, after a `touch` op tells it the turn is
 // still live (the same abort gate and injected parts the stream op answers).
 //
+// The reasoning-end write (reasoningEnded) adds the reasoningDuration
+// metadata write after the row's (rowlocal.go's store, G7 (d) step 2; Node's
+// op under ALMA_NODE_GEN_LOCAL_ROW=1 or for a row that is not the turn's
+// bubble).
+//
 // Everything else stays Node's `stream` op, unchanged:
-//   - reasoningEnded (the reasoningDuration metadata write);
 //   - a row with images (a file part, or a tool output holding
 //     image_base64 / image_cache_file) that rowimages.go cannot reproduce
 //     (it handles the rest: persistUIMessageImages and the gallery rows);
@@ -123,13 +127,24 @@ var errRowNotWritten = errors.New("row not written in Go")
 
 // streamRowGo writes the streaming row in Go. It answers false when Node's
 // stream op must run instead (nothing was written).
-func (t *turn) streamRowGo(msgID string, body []byte) bool {
+func (t *turn) streamRowGo(msgID string, body []byte, ended bool) bool {
 	if !streamRowInGo() || msgID == "" {
 		return false
 	}
 	db := t.r.DB()
 	if db == nil {
 		return false
+	}
+	// G7 (d) step 2: the reasoning-end write's reasoningDuration is the local
+	// row store's (rowlocal.go), for the turn's own bubble only (Node's op
+	// reads attempt.messageStorageId).
+	var rows TurnRowStore
+	var secs *float64
+	if ended {
+		if rows = t.localRows(); rows == nil || t.p.ThreadID+"--"+msgID != t.storageID {
+			return false
+		}
+		secs = totalAnnotatedReasoningSeconds(body)
 	}
 	stored, images := streamRowPlan(body)
 	if stored == nil {
@@ -199,6 +214,14 @@ func (t *turn) streamRowGo(msgID string, body []byte) bool {
 			log.Printf("[turns] turn %s: stream row in Go: %v (Node writes it)", t.p.TurnID, err)
 		}
 		return false
+	}
+	if secs != nil && !rows.MarkReasoningDuration(ctx, id, *secs) {
+		// The row is written; Node's op redoes it and writes the metadata.
+		return false
+	}
+	if ended && !t.endedRowLogged {
+		t.endedRowLogged = true
+		log.Printf("[turn-row] thread %s: reasoning-end row %s written in Go", t.p.ThreadID, id)
 	}
 	if img != nil && !t.imageRowLogged {
 		t.imageRowLogged = true

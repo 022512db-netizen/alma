@@ -93,4 +93,19 @@ func TestInsertAndStopTurnAssistant(t *testing.T) {
 	if len(reindexed) != 1 {
 		t.Fatalf("stopped reindexed (skipFtsIndex): %v", reindexed)
 	}
+
+	// The stream op's reasoning-end metadata: merged, not broadcast.
+	if !svc.MarkReasoningDuration(ctx, "t--m", 2.25) {
+		t.Fatal("reasoningDuration: not written")
+	}
+	if err := db.QueryRow(`SELECT metadata FROM chat_messages WHERE id = 't--m'`).Scan(&meta); err != nil ||
+		!strings.Contains(meta, `"reasoningDuration":2.25`) || !strings.Contains(meta, `"stopped":true`) {
+		t.Fatalf("reasoningDuration metadata: %s %v", meta, err)
+	}
+	if svc.MarkReasoningDuration(ctx, "t--gone", 1) {
+		t.Fatal("a missing row writes nothing")
+	}
+	if len(reindexed) != 1 {
+		t.Fatalf("reasoningDuration reindexed: %v", reindexed)
+	}
 }
