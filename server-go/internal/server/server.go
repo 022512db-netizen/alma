@@ -1438,6 +1438,7 @@ func New(cfg Config) *Server {
 			Tool:       &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}},
 			MemoryPush: s.Bridge.ActivityMemoryPush,
 		}}
+	s.Activity.Analyzer = s.recorderAnalyzer // G24: sessions/retry-failed
 	s.Activity.Register(r)
 	// B86b: the personal agent; Node's GoPersonalAgent starts it (op start).
 	personalHost := &personal.NodeHost{Call: s.Bridge.Personal, DB: s.DB,

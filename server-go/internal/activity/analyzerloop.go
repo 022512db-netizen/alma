@@ -139,6 +139,23 @@ func (a *AnalyzerLoop) Close() {
 	a.mu.Unlock()
 }
 
+// RetryPass is retryFailed()'s runOnce: one pass in the background, on
+// the loop's context (Close cancels it). A pass already running makes it
+// a no-op, as in Node; the reset sessions wait for the next one.
+func (a *AnalyzerLoop) RetryPass() {
+	a.mu.Lock()
+	if a.ctx == nil {
+		a.ctx, a.cancel = context.WithCancel(context.Background())
+	}
+	ctx := a.ctx
+	a.mu.Unlock()
+	go func() {
+		if _, err := a.RunOnce(ctx); err != nil {
+			log.Printf("[ActivityAnalyzer] retry-failed pass error: %v", err)
+		}
+	}()
+}
+
 // PassResult is runOnce's counts.
 type PassResult struct{ Processed, Skipped, Analyzed, Failed, Merged, Retried int }
 

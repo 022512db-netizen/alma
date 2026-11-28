@@ -68,6 +68,10 @@ type Service struct {
 	// IdleConfig (G22) is GET /config's answer while the lazy Node child is
 	// idle; ok=false asks Node.
 	IdleConfig func(ctx context.Context) (*jsonx.Object, bool)
+	// Analyzer (G24) is the analyzer loop Go runs, after ensure; nil (or a
+	// nil answer) while the analyzer is Node's, which then serves
+	// sessions/retry-failed.
+	Analyzer func() *AnalyzerLoop
 }
 
 // Register adds the group's Go routes.
@@ -91,6 +95,7 @@ func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodGet, p+"/permissions", Group, false, s.permissions)
 	r.Handle(http.MethodPost, p+"/permissions/open", Group, false, s.openPermissions)
 	r.Handle(http.MethodDelete, p+"/sessions/:id", Group, false, s.deleteSession)
+	r.Handle(http.MethodPost, p+"/sessions/retry-failed", Group, false, s.retryFailed) // G24
 	s.registerModel(r, p)
 }
 

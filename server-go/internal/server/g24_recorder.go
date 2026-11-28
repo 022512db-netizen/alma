@@ -207,6 +207,17 @@ func (s *Server) recorderState(ctx context.Context, ensure bool) (nodebridge.Act
 	return nodebridge.ActivityState{Store: true, Recorder: rec.Status()}, nil
 }
 
+// recorderAnalyzer is the analyzer loop Go runs (built by goRecorder);
+// nil while the analyzer is Node's.
+func (s *Server) recorderAnalyzer() *activity.AnalyzerLoop {
+	if !s.recOwned() {
+		return nil
+	}
+	s.recGo.mu.Lock()
+	defer s.recGo.mu.Unlock()
+	return s.recGo.an
+}
+
 // startStack is the start route's three start()s.
 func (s *Server) startStack(rec *recorder.Recorder) {
 	rec.Start()
