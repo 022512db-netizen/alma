@@ -1,0 +1,77 @@
+/**
+ * Drop prompt-cache markers for OpenAI-compatible endpoints that refuse them.
+ *
+ * Alma marks the system prompt and the last messages with `cache_control`
+ * (PROMPT_CACHE_PROVIDER_OPTIONS.openaiCompatible), which Anthropic-backed
+ * gateways turn into prompt caching. It is not an OpenAI field, and a strict
+ * upstream behind the same gateway rejects the whole request: Mistral through
+ * Magpie answered 422 "messages[0].system.cache_control — Extra inputs are not
+ * permitted" (Discord: dalek), and the only way out was the
+ * ALMA_NO_OPENAI_CACHE_CONTROL environment variable, for every provider.
+ *
+ * So when a request that carried the marker fails with a 4xx whose body names
+ * it, the same request is sent once more without it, and that endpoint and
+ * model are sent none from then on (until the server restarts). Endpoints that
+ * take it keep their caching.
+ */
+
+const refused = new Set<string>();
+
+function endpointKey(input: Parameters<typeof fetch>[0], model: unknown): string {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    return `${url}\u0000${typeof model === 'string' ? model : ''}`;
+}
+
+/** Removes every `cache_control` from the request's messages; whether there was any. */
+export function stripCacheControl(body: Record<string, unknown>): boolean {
+    const messages = body.messages;
+    if (!Array.isArray(messages)) return false;
+    let found = false;
+    for (const m of messages) {
+        if (!m || typeof m !== 'object') continue;
+        if ('cache_control' in m) {
+            delete (m as Record<string, unknown>).cache_control;
+            found = true;
+        }
+        const content = (m as Record<string, unknown>).content;
+        if (!Array.isArray(content)) continue;
+        for (const part of content) {
+            if (part && typeof part === 'object' && 'cache_control' in part) {
+                delete (part as Record<string, unknown>).cache_control;
+                found = true;
+            }
+        }
+    }
+    return found;
+}
+
+export function wrapFetchWithCacheControlFallback(baseFetch: typeof fetch): typeof fetch {
+    return async (input, init) => {
+        if (typeof init?.body !== 'string') return baseFetch(input, init);
+        let bodyObj: Record<string, unknown>;
+        try {
+            bodyObj = JSON.parse(init.body);
+        } catch {
+            return baseFetch(input, init);
+        }
+        if (!bodyObj || typeof bodyObj !== 'object' || !Array.isArray(bodyObj.messages)) return baseFetch(input, init);
+        const key = endpointKey(input, bodyObj.model);
+        if (refused.has(key)) {
+            return stripCacheControl(bodyObj) ? baseFetch(input, { ...init, body: JSON.stringify(bodyObj) }) : baseFetch(input, init);
+        }
+        const res = await baseFetch(input, init);
+        if (res.ok || res.status < 400 || res.status >= 500) return res;
+        const errText = await res
+            .clone()
+            .text()
+            .catch(() => '');
+        if (!/cache_control/i.test(errText) || !stripCacheControl(bodyObj)) return res;
+        refused.add(key);
+        return baseFetch(input, { ...init, body: JSON.stringify(bodyObj) });
+    };
+}
+
+/** For tests: forget which endpoints refused the marker. */
+export function resetCacheControlRefusals(): void {
+    refused.clear();
+}

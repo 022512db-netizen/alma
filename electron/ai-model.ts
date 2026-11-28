@@ -25,6 +25,7 @@ import { withUniversalMultimodalInput } from './multimodal-input';
 import { withStreamingFallback } from './streaming-fallback';
 import { withLlmSession, withUsageTracking, type UsagePurpose } from './usage-tracking';
 import { wrapFetchWithStreamUsageFallback } from './streamUsageOption';
+import { wrapFetchWithCacheControlFallback } from './cacheControlFallback';
 import { wrapFetchWithGoogleThinkingLevelFallback } from './reasoning-provider-options';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
@@ -324,7 +325,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
                 name: provider.name,
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL!,
-                fetch: wrapFetchWithStreamUsageFallback(customFetch),
+                fetch: wrapFetchWithStreamUsageFallback(wrapFetchWithCacheControlFallback(customFetch)),
                 headers: customHeadersObj,
                 includeUsage: true,
             });
@@ -412,7 +413,7 @@ async function getAIModelForPluginProvider(providerId: string, modelId: string) 
                 name: `plugin-${providerId}`,
                 apiKey: sdkConfig.apiKey,
                 baseURL: sdkConfig.baseURL,
-                fetch: wrapFetchWithProxy(sdkConfig.fetch),
+                fetch: wrapFetchWithCacheControlFallback(wrapFetchWithProxy(sdkConfig.fetch)),
                 headers: sdkConfig.headers,
             });
             return compatible.chatModel(modelId);

@@ -1,0 +1,74 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { resetCacheControlRefusals, wrapFetchWithCacheControlFallback } from './cacheControlFallback';
+
+const URL_ = 'https://gw.example/v1/chat/completions';
+
+function body(model = 'deepseek-v4-1-flash-1017') {
+    return JSON.stringify({
+        model,
+        messages: [
+            { role: 'system', content: 'You are Alma.', cache_control: { type: 'ephemeral' } },
+            { role: 'user', content: [{ type: 'text', text: 'hi', cache_control: { type: 'ephemeral' } }] },
+        ],
+    });
+}
+
+/** A Mistral-like upstream: 422 on any cache_control; records what it was sent. */
+function strict() {
+    const sent: string[] = [];
+    const f = (async (_input: unknown, init?: RequestInit) => {
+        const b = String(init?.body);
+        sent.push(b);
+        if (b.includes('cache_control')) {
+            return new Response(JSON.stringify({ detail: [{ loc: ['messages', 0, 'system', 'cache_control'], msg: 'Extra inputs are not permitted' }] }), { status: 422 });
+        }
+        return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+    return { f, sent };
+}
+
+describe('cache_control fallback (Discord: dalek, Mistral through Magpie)', () => {
+    beforeEach(() => resetCacheControlRefusals());
+
+    it('resends without the marker when the error names it, and sends none to that endpoint after', async () => {
+        const { f, sent } = strict();
+        const wrapped = wrapFetchWithCacheControlFallback(f);
+        const res = await wrapped(URL_, { method: 'POST', body: body() });
+        expect(res.status).toBe(200);
+        expect(sent).toHaveLength(2);
+        expect(sent[1]).not.toContain('cache_control');
+        expect(JSON.parse(sent[1]).messages[1].content[0].text).toBe('hi');
+
+        const again = await wrapped(URL_, { method: 'POST', body: body() });
+        expect(again.status).toBe(200);
+        expect(sent).toHaveLength(3);
+        expect(sent[2]).not.toContain('cache_control');
+    });
+
+    it('keeps the marker for an endpoint that takes it, and for another model', async () => {
+        const sent: string[] = [];
+        const ok = (async (_i: unknown, init?: RequestInit) => {
+            sent.push(String(init?.body));
+            return new Response('{}', { status: 200 });
+        }) as typeof fetch;
+        await wrapFetchWithCacheControlFallback(ok)(URL_, { method: 'POST', body: body() });
+        expect(sent[0]).toContain('cache_control');
+
+        const { f, sent: strictSent } = strict();
+        const wrapped = wrapFetchWithCacheControlFallback(f);
+        await wrapped(URL_, { method: 'POST', body: body() });
+        await wrapped(URL_, { method: 'POST', body: body('claude-sonnet') });
+        expect(strictSent[2]).toContain('cache_control');
+    });
+
+    it('leaves other errors alone', async () => {
+        let calls = 0;
+        const bad = (async () => {
+            calls++;
+            return new Response('{"error":"invalid api key"}', { status: 401 });
+        }) as typeof fetch;
+        const res = await wrapFetchWithCacheControlFallback(bad)(URL_, { method: 'POST', body: body() });
+        expect(res.status).toBe(401);
+        expect(calls).toBe(1);
+    });
+});

@@ -8,6 +8,7 @@ import { GENERATION_RETRY_MAX, GenerationRetryBudget } from './services/generati
 import { fatalProviderError } from './retry-classify';
 import './ws-proxy-patch';
 import { wrapFetchWithStreamUsageFallback } from './streamUsageOption';
+import { wrapFetchWithCacheControlFallback } from './cacheControlFallback';
 import { titleLanguageHint } from './title-language';
 import { unquoteTitle } from './title-quotes';
 import { wellFormedJsonStringify } from './well-formed-json';
@@ -13158,7 +13159,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         name: provider.name,
                         apiKey: provider.apiKey,
                         baseURL: provider.baseURL!,
-                        fetch: wrapFetchWithStreamUsageFallback(customFetch),
+                        fetch: wrapFetchWithStreamUsageFallback(wrapFetchWithCacheControlFallback(customFetch)),
                         headers: customHeadersObj,
                         includeUsage: true,
                     });
