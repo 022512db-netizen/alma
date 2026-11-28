@@ -1,0 +1,38 @@
+absent -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+  ["@@ <LINK>|<REAL>|e40"]
+null -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+  ["@@ <LINK>|<REAL>|e41"]
+42 -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+  ["@@ <LINK>|<REAL>|e42"]
+empty -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+  ["@@ <LINK>|<REAL>|e43"]
+blank -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+  ["@@ <LINK>|<REAL>|e44"]
+subfolder -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+  ["@@ <LINK>/sub|<REAL>/sub|e45"]
+subfolder/ -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+  ["@@ <LINK>/sub|<REAL>/sub|e46"]
+padded -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+  ["@@ <LINK>/sub/deep|<REAL>/sub/deep|e47"]
+sub/.. -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+  ["@@ <LINK>|<REAL>|e48"]
+sub/./deep// -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+  ["@@ <LINK>/sub/deep|<REAL>/sub/deep|e49"]
+root -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+  ["@@ <LINK>|<REAL>|e50"]
+relative -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+  ["@@ <LINK>|<REAL>|e51"]
+realpath spelling -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+  ["@@ <LINK>|<REAL>|e52"]
+outside -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+  ["@@ <LINK>|<REAL>|e53"]
+escape -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+  ["@@ <LINK>|<REAL>|e54"]
+symlink out -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+  ["@@ <LINK>/out|<BASE>/outside|e55"]
+file -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+  ["@@ <LINK>|<REAL>|e56"]
+missing -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+  ["@@ <LINK>|<REAL>|e57"]
+nul -> 200 {"sessionId":"<SID>","workspaceId":"<WS>","threadId":null,"surface":"dock Terminal tab (Artifact Sidebar)"}
+  ["@@ <LINK>|<REAL>|e58"]

@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -193,7 +194,10 @@ func (m *Manager) routeCreate(body any) (int, any) {
 	if !remote {
 		// An optional cwd inside the workspace: a herdr chat's dock opens
 		// its terminals in the chat's own folder.
-		spec.Cwd = cwdWithin(spec.Cwd, field(body, "cwd"))
+		if cwd := cwdWithin(spec.Cwd, field(body, "cwd")); cwd != spec.Cwd {
+			spec.Cwd = cwd
+			spec.Env = withPWD(spec.Env, cwd)
+		}
 	}
 	s, err := m.create(spec, workspaceID, orNull(threadID), name, remote, jsonx.Truthy(threadID))
 	if err != nil {
@@ -515,4 +519,28 @@ func cwdWithin(root string, raw any) string {
 		return root
 	}
 	return p
+}
+
+// withPWD points the spec's PWD at cwd: node-pty's spawn on Unix sets
+// env.PWD to the cwd it is given (goTerminalBridge's spec mirrors that for
+// the workspace's folder), so a terminal opened in a subfolder gets that
+// PWD and the shell keeps its spelling (a symlinked folder stays as
+// written). Windows' node-pty leaves the env as it is, and so does a spec
+// without an env (the child inherits the server's).
+func withPWD(env []string, cwd string) []string {
+	if runtime.GOOS == "windows" || len(env) == 0 {
+		return env
+	}
+	out := make([]string, 0, len(env)+1)
+	set := false
+	for _, e := range env {
+		if strings.HasPrefix(e, "PWD=") {
+			e, set = "PWD="+cwd, true
+		}
+		out = append(out, e)
+	}
+	if !set { // env.PWD = cwd
+		out = append(out, "PWD="+cwd)
+	}
+	return out
 }
