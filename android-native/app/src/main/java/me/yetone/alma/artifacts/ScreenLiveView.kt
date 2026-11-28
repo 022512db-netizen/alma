@@ -910,7 +910,9 @@ fun ScreenStage(
             // or any held sideways, that black is most of the screen: a
             // pinch on it did nothing (Discord: Been).
             val origin = screenStageOrigin(viewport, room)
-            if (ScreenPointerMode.mouse && live.phoneDrawsPointer) {
+            // A trackpad in mouse mode even where the picture's own cursor
+            // is the pointer (the phone then draws none), as on iOS.
+            if (ScreenPointerMode.mouse) {
                 ScreenTrackpad(
                     live = live,
                     size = fit,

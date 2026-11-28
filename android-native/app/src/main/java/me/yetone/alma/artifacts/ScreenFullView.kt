@@ -254,10 +254,13 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             // Upright in mouse mode: the picture on top and a trackpad
             // between it and the keys (Discord: 羡鱼). Zoomed, the picture
             // takes the room back; the stage itself stays a trackpad too.
+            // Whoever draws the pointer, as on iOS: a computer whose picture
+            // keeps its own cursor (Linux on Wayland, an older one) never
+            // says `pointer` {phone: true}, and the pad never came.
             val ds = live.displaySize
             val aspect = if (ds.width > 0 && ds.height > 0) ds.width / ds.height
             else live.frame?.let { it.width.toFloat() / maxOf(it.height, 1) } ?: (16f / 9f)
-            val split = if (ScreenPointerMode.mouse && live.phoneDrawsPointer && live.hasPicture &&
+            val split = if (ScreenPointerMode.mouse && live.hasPicture &&
                 !landscape && tabletop == null && zoom.scale <= 1f
             ) ScreenPadSplit.make(maxWidth.value, maxHeight.value, aspect) else null
             var lastSplit by remember { mutableStateOf(split) }

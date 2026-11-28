@@ -613,6 +613,9 @@ function waylandScreen(first: VirtualPointer): LinuxScreen {
             return { data: jpeg.toString('base64'), ...size };
         },
         displays: linuxDisplays,
+        // grim leaves the pointer out of every shot (it draws it only with
+        // -c): in mouse mode the phone draws its own, or there was none.
+        honorsCursor: true,
         async input(args) {
             switch (args.kind) {
                 case 'pointer': {
