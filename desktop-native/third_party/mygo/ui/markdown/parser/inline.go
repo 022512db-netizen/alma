@@ -752,6 +752,15 @@ func (ip *inlineParser) scanDelims(c byte) (n int, canOpen, canClose bool) {
 	beforeSpace, beforePunct := isUnicodeSpace(before), isPunct(before)
 	left := !afterSpace && (!afterPunct || beforeSpace || beforePunct)
 	right := !beforeSpace && (!beforePunct || afterSpace || afterPunct)
+	if c != '_' && (isCJK(before) || isCJK(after)) {
+		// CJK-friendly flanking (after markdown-cjk-friendly): Chinese and
+		// Japanese put no space around emphasis, so "**说明：**正文" and
+		// "**“引用”**的" close a run CommonMark leaves as literal
+		// asterisks — punctuation inside the run, a letter outside. Next
+		// to a CJK character, punctuation does not stop a run opening or
+		// closing. Underscores keep CommonMark's rule.
+		left, right = !afterSpace, !beforeSpace
+	}
 	switch c {
 	case '_':
 		canOpen = left && (!right || beforePunct)
@@ -767,6 +776,21 @@ func (ip *inlineParser) scanDelims(c byte) (n int, canOpen, canClose bool) {
 		canOpen, canClose = left, right
 	}
 	return
+}
+
+// isCJK reports whether r is a Chinese, Japanese or Korean character,
+// or CJK or full-width punctuation (。，：「」 and the like).
+func isCJK(r rune) bool {
+	switch {
+	case r < 0x1100:
+		return false
+	case r >= 0x3000 && r <= 0x303F, // CJK symbols and punctuation
+		r >= 0xFF00 && r <= 0xFFEF, // half- and full-width forms
+		r >= 0xFE10 && r <= 0xFE1F, // vertical forms
+		r >= 0xFE30 && r <= 0xFE4F: // CJK compatibility forms
+		return true
+	}
+	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul, unicode.Bopomofo)
 }
 
 func isAlnum(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
