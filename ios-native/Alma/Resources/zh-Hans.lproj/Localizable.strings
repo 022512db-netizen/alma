@@ -623,7 +623,7 @@
 "Volume Down" = "音量减";
 "Volume Up" = "音量加";
 "Waiting" = "等待中";
-"Waiting for approval on your computer" = "等待在电脑上批准";
+"Waiting for approval" = "等待批准";
 "Waiting for the screen…" = "正在等待画面…";
 "Waiting for you" = "等你处理";
 "Waiting for your OK" = "等待你确认";
@@ -1323,3 +1323,4 @@
 "%lld more" = "还有 %lld 个";
 "%@ · %@ · %lld chats" = "%1$@ · %2$@ · %3$lld 个对话";
 "%lld waiting on you, %lld finished" = "%1$lld 个等你处理，%2$lld 个已完成";
+"Allow Bash Command?" = "允许执行这条命令？";

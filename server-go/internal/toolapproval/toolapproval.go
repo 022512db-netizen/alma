@@ -122,6 +122,15 @@ type Dispatcher struct {
 	// OtherWaits is another card the "waiting" op counts (the server's
 	// AskUserQuestion cards); nil counts only these.
 	OtherWaits func(threadID string) bool
+	// Phones is whether a phone is paired that can answer a card later
+	// (its push opens the conversation): with no window or app listening
+	// now, the card then waits for it instead of being denied at once — a
+	// headless alma-server's only screen is the phone (Discord: dalek).
+	// nil: no phone.
+	Phones func() bool
+	// Notify pushes a card that was just raised to the paired phones (the
+	// phone's notification); it must not block. nil sends none.
+	Notify func(request *jsonx.Object)
 
 	mu        sync.Mutex
 	pending   map[string]*entry
@@ -534,10 +543,13 @@ func (d *Dispatcher) Request(ctx context.Context, in Input) Decision {
 	})
 	stop := context.AfterFunc(ctx, func() { d.finalize(requestID, Decision{Reason: "aborted", Action: "deny"}) })
 	defer stop()
-	if listeners == 0 {
-		// No window and no handoff client: nobody can answer.
+	if listeners == 0 && (d.Phones == nil || !d.Phones()) {
+		// No window, no handoff client and no phone: nobody can answer.
 		d.finalize(requestID, Decision{Reason: "no-window", Action: "deny"})
 		return <-e.done
+	}
+	if d.Notify != nil {
+		d.Notify(req)
 	}
 	// The thread's turn clocks stop while the card waits (WaitState).
 	tid, _ := in.threadID()

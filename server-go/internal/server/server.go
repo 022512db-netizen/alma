@@ -512,7 +512,7 @@ func New(cfg Config) *Server {
 	// handoff routes and their WebSocket. ALMA_NODE_TOOL_APPROVAL=1 leaves
 	// them to Node.
 	if toolapproval.Enabled(r.Enabled(toolapproval.Group)) {
-		s.Approvals = &toolapproval.Dispatcher{DB: s.DB}
+		s.Approvals = &toolapproval.Dispatcher{DB: s.DB, Phones: s.phonesPaired, Notify: s.pushApproval}
 		if q := s.Questions; q != nil {
 			s.Approvals.OtherWaits = func(threadID string) bool {
 				waiting, _ := q.WaitState(threadID)

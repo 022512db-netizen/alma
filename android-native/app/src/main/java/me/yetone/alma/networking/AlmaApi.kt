@@ -411,6 +411,18 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         return backend.post("/api/handoff/user-questions", JsonValue.of("requestId" to requestId, "response" to JsonValue.Obj(response))).isOK
     }
 
+    // Handoff tool approvals
+
+    suspend fun pendingApprovals(): List<PendingApproval> {
+        val r = backend.get("/api/handoff/tool-approvals")
+        if (!r.isOK) return emptyList()
+        return r.json?.array.orEmpty().mapNotNull { PendingApproval.from(it) }
+    }
+
+    /** `action`: allow_once, allow_always or deny. False when the request is gone. */
+    suspend fun respondApproval(requestId: String, action: String): Boolean =
+        backend.post("/api/handoff/tool-approvals", JsonValue.of("requestId" to requestId, "response" to JsonValue.of("action" to action))).isOK
+
     companion object {
         private const val UNRESERVED = "-._~"
 

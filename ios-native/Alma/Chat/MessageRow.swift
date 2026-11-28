@@ -1039,13 +1039,19 @@ private struct AssistantRow: View {
                          streaming: streaming && isLast,
                          duration: stamped.isEmpty ? message.metadata.reasoningDuration : stamped.reduce(0, +))
         case .tools(let parts):
-            ToolGroupRow(parts: parts.map { $0.withThread(message.threadId) })
+            VStack(alignment: .leading, spacing: 8) {
+                ToolGroupRow(parts: parts.map { $0.withThread(message.threadId) })
+                ApprovalCards(parts: parts)
+            }
         case .activity(let parts):
-            ActivitySegment(parts: parts.map { $0.withThread(message.threadId) },
-                            live: streaming && isLast,
-                            holdOpen: streaming,
-                            messageDuration: message.metadata.reasoningDuration,
-                            userOpen: foldBinding(group.id))
+            VStack(alignment: .leading, spacing: 8) {
+                ActivitySegment(parts: parts.map { $0.withThread(message.threadId) },
+                                live: streaming && isLast,
+                                holdOpen: streaming,
+                                messageDuration: message.metadata.reasoningDuration,
+                                userOpen: foldBinding(group.id))
+                ApprovalCards(parts: parts)
+            }
         case .widget(let p, let html):
             WidgetView(part: p, html: html)
         case .completion(let p):
@@ -1958,7 +1964,7 @@ struct ToolDetailSheet: View {
                 }
             case "approval-requested":
                 Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
-                Text("Waiting for approval on your computer")
+                Text("Waiting for approval")
             default:
                 ProgressView().controlSize(.small)
                 Text("Running")

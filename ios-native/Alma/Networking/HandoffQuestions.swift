@@ -66,34 +66,39 @@ struct QuestionAnswer: Sendable, Equatable {
     }
 }
 
-enum QuestionEvent: Sendable {
+/// A frame of /ws/handoff/user-questions or /ws/handoff/tool-approvals.
+enum HandoffEvent: Sendable {
     case connected
-    case show(PendingQuestion)
+    case show(JSONValue)
     case resolved(requestId: String)
 }
 
-/// Long-lived subscription to the Mac's pending questions. Reconnects like
-/// ThreadSocket; every (re)connect is followed by a fresh GET so nothing
-/// raised while the socket was down is missed.
-actor QuestionSocket {
+/// Long-lived subscription to the Mac's pending questions (or tool
+/// approvals). Reconnects like ThreadSocket; every (re)connect is followed
+/// by a fresh GET so nothing raised while the socket was down is missed.
+actor HandoffSocket {
     private let backend: any Backend
+    private let path: String
     private var socket: (any BackendSocket)?
     private var loop: Task<Void, Never>?
     private var stopped = false
-    private var subscribers: [UUID: AsyncStream<QuestionEvent>.Continuation] = [:]
+    private var subscribers: [UUID: AsyncStream<HandoffEvent>.Continuation] = [:]
 
-    init(backend: any Backend) { self.backend = backend }
+    init(backend: any Backend, path: String) {
+        self.backend = backend
+        self.path = path
+    }
 
-    func events() -> AsyncStream<QuestionEvent> {
+    func events() -> AsyncStream<HandoffEvent> {
         let id = UUID()
-        let (stream, c) = AsyncStream<QuestionEvent>.makeStream(bufferingPolicy: .unbounded)
+        let (stream, c) = AsyncStream<HandoffEvent>.makeStream(bufferingPolicy: .unbounded)
         subscribers[id] = c
         c.onTermination = { [weak self] _ in Task { await self?.unsubscribe(id) } }
         return stream
     }
 
     private func unsubscribe(_ id: UUID) { subscribers[id] = nil }
-    private func publish(_ e: QuestionEvent) { for c in subscribers.values { c.yield(e) } }
+    private func publish(_ e: HandoffEvent) { for c in subscribers.values { c.yield(e) } }
 
     func start() {
         guard loop == nil else { return }
@@ -115,7 +120,7 @@ actor QuestionSocket {
         var delay: Double = 1
         while !stopped && !Task.isCancelled {
             do {
-                let s = try await backend.socket(path: "/ws/handoff/user-questions")
+                let s = try await backend.socket(path: path)
                 socket = s
                 delay = 1
                 publish(.connected)
@@ -123,7 +128,7 @@ actor QuestionSocket {
                     guard case .text(let text) = m, let json = JSONValue.parse(text) else { continue }
                     switch json["type"]?.string {
                     case "show":
-                        if let q = PendingQuestion(json["request"] ?? .null) { publish(.show(q)) }
+                        if let r = json["request"] { publish(.show(r)) }
                     case "resolved":
                         if let rid = json["decision"]?["requestId"]?.string { publish(.resolved(requestId: rid)) }
                     default:

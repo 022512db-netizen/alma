@@ -605,3 +605,43 @@ func TestEnabled(t *testing.T) {
 		t.Fatal("kill switch")
 	}
 }
+
+// A headless server's only screen is a paired phone: with no window or app
+// listening, the card waits for it (and is pushed to it) instead of being
+// denied at once; the phone answers over the handoff route later
+// (Discord: dalek).
+func TestNoWindowWaitsForPairedPhone(t *testing.T) {
+	ask_(t)
+	pushed := make(chan *jsonx.Object, 1)
+	d := &Dispatcher{Phones: func() bool { return true }, Notify: func(r *jsonx.Object) { pushed <- r }}
+	ch := ask(t, d, context.Background(), bashIn)
+	var req *jsonx.Object
+	select {
+	case req = <-pushed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("not pushed")
+	}
+	if req.Val("threadId") != "t1" || req.Val("title") != "Allow Bash Command?" {
+		t.Fatalf("pushed %s", jsonx.MarshalString(req))
+	}
+	select {
+	case got := <-ch:
+		t.Fatalf("decided without the phone: %+v", got)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if p := d.Pending(); len(p) != 1 {
+		t.Fatalf("pending %v", p)
+	}
+	id, _ := req.Val("requestId").(string)
+	if !d.Respond(id, true) {
+		t.Fatal("respond")
+	}
+	if got := wait(t, ch); !got.Approved || got.Action != "allow_once" {
+		t.Fatalf("answer %+v", got)
+	}
+	// No phone either: denied at once, as before.
+	d.Phones = func() bool { return false }
+	if got := d.Request(context.Background(), InputFrom(obj(t, bashIn))); got.Reason != "no-window" {
+		t.Fatalf("no phone %+v", got)
+	}
+}

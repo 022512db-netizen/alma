@@ -80,22 +80,24 @@ data class QuestionAnswer(val selected: List<String> = emptyList(), val custom: 
         }
 }
 
-sealed class QuestionEvent {
-    data object Connected : QuestionEvent()
-    data class Show(val question: PendingQuestion) : QuestionEvent()
-    data class Resolved(val requestId: String) : QuestionEvent()
+/** A frame of /ws/handoff/user-questions or /ws/handoff/tool-approvals. */
+sealed class HandoffEvent {
+    data object Connected : HandoffEvent()
+    data class Show(val request: JsonValue) : HandoffEvent()
+    data class Resolved(val requestId: String) : HandoffEvent()
 }
 
+/** The pending questions (or tool approvals) on the computer; reconnects, and each (re)connect is followed by a fresh GET. */
 @OptIn(ExperimentalCoroutinesApi::class)
-class QuestionSocket(private val backend: Backend) {
+class HandoffSocket(private val backend: Backend, private val path: String) {
     private val actor = Dispatchers.Default.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + actor)
     private var socket: BackendSocket? = null
     private var loop: Job? = null
     private var stopped = false
-    private val bus = Broadcaster<QuestionEvent>()
+    private val bus = Broadcaster<HandoffEvent>()
 
-    fun events(): Flow<QuestionEvent> = bus.stream()
+    fun events(): Flow<HandoffEvent> = bus.stream()
 
     suspend fun start() = withContext(actor) {
         if (loop != null) return@withContext
@@ -117,15 +119,15 @@ class QuestionSocket(private val backend: Backend) {
         var wait = 1.0
         while (!stopped && scope.isActive) {
             try {
-                val s = backend.socket("/ws/handoff/user-questions")
+                val s = backend.socket(path)
                 socket = s
                 wait = 1.0
-                bus.publish(QuestionEvent.Connected)
+                bus.publish(HandoffEvent.Connected)
                 for (m in s.messages) {
                     val json = (m as? SocketMessage.Text)?.text?.let { JsonValue.parse(it) } ?: continue
                     when (json["type"]?.string) {
-                        "show" -> PendingQuestion.from(json["request"])?.let { bus.publish(QuestionEvent.Show(it)) }
-                        "resolved" -> json["decision"]?.get("requestId")?.string?.let { bus.publish(QuestionEvent.Resolved(it)) }
+                        "show" -> json["request"]?.let { bus.publish(HandoffEvent.Show(it)) }
+                        "resolved" -> json["decision"]?.get("requestId")?.string?.let { bus.publish(HandoffEvent.Resolved(it)) }
                     }
                 }
                 socket = null

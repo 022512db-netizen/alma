@@ -1210,14 +1210,21 @@ private fun GroupView(
                 duration = if (stamped.isEmpty()) message.metadata.reasoningDuration else stamped.sum(),
             )
         }
-        is Group.Tools -> ToolGroupRow(group.ps.map { it.withThread(message.threadId) })
-        is Group.Activity -> ActivitySegment(
-            group.ps.map { it.withThread(message.threadId) },
-            live = streaming && isLast,
-            holdOpen = streaming,
-            messageDuration = message.metadata.reasoningDuration,
-            fold = fold?.let { it to TurnFold.key(message.id, group.id) },
-        )
+        // The card that asks for the OK sits under the step that waits on it.
+        is Group.Tools -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ToolGroupRow(group.ps.map { it.withThread(message.threadId) })
+            ApprovalCards(group.ps)
+        }
+        is Group.Activity -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActivitySegment(
+                group.ps.map { it.withThread(message.threadId) },
+                live = streaming && isLast,
+                holdOpen = streaming,
+                messageDuration = message.metadata.reasoningDuration,
+                fold = fold?.let { it to TurnFold.key(message.id, group.id) },
+            )
+            ApprovalCards(group.ps)
+        }
         is Group.Widget -> WidgetView(group.p, group.html)
         is Group.Completion -> MarkdownText(group.p.completionResult ?: "", streaming && group.p.state == "input-streaming")
         is Group.Question -> QuestionCard(group.p.withThread(message.threadId))
@@ -2178,7 +2185,7 @@ private fun ToolStatusLine(part: Part, sh: ShellResult?) {
                 }
                 "approval-requested" -> {
                     Sym("hand.raised.fill", style, Sys.orange)
-                    T("Waiting for approval on your computer", style)
+                    T("Waiting for approval", style)
                 }
                 else -> {
                     Spinner(SpinnerSize.small)

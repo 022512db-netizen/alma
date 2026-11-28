@@ -32,11 +32,14 @@ final class AppModel {
         api = AlmaAPI(backend: backend)
     }
     private(set) var socket: ThreadSocket?
-    private var questionSocket: QuestionSocket?
+    private var questionSocket: HandoffSocket?
+    private var approvalSocket: HandoffSocket?
     /// The coding agents in herdr on this Mac, when its Alma serves them.
     private(set) var agents: AgentsModel?
     /// Questions the Mac is blocked on right now, newest last.
     private(set) var pendingQuestions: [PendingQuestion] = []
+    /// Tool calls (a Bash command, say) waiting on the user's OK, newest last.
+    private(set) var pendingApprovals: [PendingApproval] = []
     private(set) var status: ConnectionStatus = .unpaired
     /// Which road a relay pairing's tunnel is on right now: straight to the
     /// Mac on this network, or through the relay. Nil while not connected.
@@ -207,6 +210,7 @@ final class AppModel {
     private var threadModels: [String: ThreadModel] = [:]
     private var eventTask: Task<Void, Never>?
     private var questionTask: Task<Void, Never>?
+    private var approvalTask: Task<Void, Never>?
     private var observerToken: UUID?
     /// When the app last came to the foreground. iOS reclaims a frozen
     /// app's sockets, so the link usually drops right after, and its full
@@ -371,7 +375,7 @@ final class AppModel {
                 self.handle(e)
             }
         }
-        let qs = QuestionSocket(backend: b)
+        let qs = HandoffSocket(backend: b, path: "/ws/handoff/user-questions")
         questionSocket = qs
         questionTask = Task { [weak self] in
             let events = await qs.events()
@@ -379,6 +383,18 @@ final class AppModel {
             for await e in events {
                 guard let self, !Task.isCancelled else { return }
                 self.handleQuestion(e)
+            }
+        }
+        // While the phone listens here, a server with no desktop window
+        // (a headless alma-server) asks the phone instead of refusing.
+        let aps = HandoffSocket(backend: b, path: "/ws/handoff/tool-approvals")
+        approvalSocket = aps
+        approvalTask = Task { [weak self] in
+            let events = await aps.events()
+            await aps.start()
+            for await e in events {
+                guard let self, !Task.isCancelled else { return }
+                self.handleApproval(e)
             }
         }
         // The list as it was last time, until the Mac's own answer.
@@ -398,12 +414,16 @@ final class AppModel {
         eventTask = nil
         questionTask?.cancel()
         questionTask = nil
+        approvalTask?.cancel()
+        approvalTask = nil
         let s = socket
         let q = questionSocket
+        let ap = approvalSocket
         let b = backend
         Task {
             await s?.stop()
             await q?.stop()
+            await ap?.stop()
             await b?.shutdown()
         }
         agents?.stop()
@@ -415,6 +435,8 @@ final class AppModel {
         socket = nil
         questionSocket = nil
         pendingQuestions = []
+        approvalSocket = nil
+        pendingApprovals = []
         backend = nil
         route = nil
         api = nil
@@ -435,7 +457,7 @@ final class AppModel {
         } else {
             agents?.kick()
         }
-        Task { [backend, socket, questionSocket] in
+        Task { [backend, socket, questionSocket, approvalSocket] in
             if let relay = backend as? RelayBackend {
                 // A dead tunnel is torn down here, which finishes its sockets
                 // so they redial; a live one carries its sockets unharmed.
@@ -443,6 +465,7 @@ final class AppModel {
             } else {
                 await socket?.kick()
                 await questionSocket?.kick()
+                await approvalSocket?.kick()
             }
             await bootstrap()
             // The pages on the stack were built on the old link: any that
@@ -1110,11 +1133,12 @@ final class AppModel {
         pendingQuestions.filter { $0.threadId == threadId }
     }
 
-    private func handleQuestion(_ e: QuestionEvent) {
+    private func handleQuestion(_ e: HandoffEvent) {
         switch e {
         case .connected:
             Task { await refreshPendingQuestions() }
-        case .show(let q):
+        case .show(let json):
+            guard let q = PendingQuestion(json) else { return }
             if let i = pendingQuestions.firstIndex(where: { $0.requestId == q.requestId }) { pendingQuestions[i] = q } else { pendingQuestions.append(q) }
         case .resolved(let rid):
             pendingQuestions.removeAll { $0.requestId == rid }
@@ -1134,6 +1158,40 @@ final class AppModel {
         pendingQuestions.removeAll { $0.requestId == q.requestId }
         if (try? await api.respond(to: q.requestId, action: action, answers: answers)) != true {
             await refreshPendingQuestions()
+        }
+    }
+
+    // MARK: Tool approvals
+
+    /// The approval waiting on one of these tool calls, if any.
+    func pendingApproval(forToolCalls ids: [String]) -> PendingApproval? {
+        pendingApprovals.first { a in a.toolCallId.map(ids.contains) ?? false }
+    }
+
+    private func handleApproval(_ e: HandoffEvent) {
+        switch e {
+        case .connected:
+            Task { await refreshPendingApprovals() }
+        case .show(let json):
+            guard let a = PendingApproval(json) else { return }
+            if let i = pendingApprovals.firstIndex(where: { $0.requestId == a.requestId }) { pendingApprovals[i] = a } else { pendingApprovals.append(a) }
+        case .resolved(let rid):
+            pendingApprovals.removeAll { $0.requestId == rid }
+        }
+    }
+
+    private func refreshPendingApprovals() async {
+        guard let api else { return }
+        if let list = try? await api.pendingApprovals() { pendingApprovals = list }
+    }
+
+    /// Allow or deny. The card leaves at once; the socket's `resolved` frame
+    /// confirms it, and a request already gone brings the list back in line.
+    func answerApproval(_ a: PendingApproval, action: String) async {
+        guard let api else { return }
+        pendingApprovals.removeAll { $0.requestId == a.requestId }
+        if (try? await api.respond(toApproval: a.requestId, action: action)) != true {
+            await refreshPendingApprovals()
         }
     }
 

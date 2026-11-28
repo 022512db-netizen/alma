@@ -30,8 +30,9 @@ import me.yetone.alma.settings.DesktopRestart
 import me.yetone.alma.networking.DirectBackend
 import me.yetone.alma.networking.PendingQuestion
 import me.yetone.alma.networking.QuestionAnswer
-import me.yetone.alma.networking.QuestionEvent
-import me.yetone.alma.networking.QuestionSocket
+import me.yetone.alma.networking.HandoffEvent
+import me.yetone.alma.networking.HandoffSocket
+import me.yetone.alma.networking.PendingApproval
 import me.yetone.alma.networking.RelayBackend
 import me.yetone.alma.networking.ThreadEvent
 import me.yetone.alma.networking.ThreadSocket
@@ -81,7 +82,11 @@ class AppModel {
     var backend by mutableStateOf<Backend?>(null); private set
     var api by mutableStateOf<AlmaApi?>(null); private set
     var socket by mutableStateOf<ThreadSocket?>(null); private set
-    private var questionSocket: QuestionSocket? = null
+    private var questionSocket: HandoffSocket? = null
+    private var approvalSocket: HandoffSocket? = null
+    private var approvalJob: Job? = null
+    /** Tool calls (a Bash command, say) waiting on the user's OK, newest last. */
+    var pendingApprovals by mutableStateOf<List<PendingApproval>>(emptyList()); private set
     var agents by mutableStateOf<AgentsModel?>(null); private set
     var pendingQuestions by mutableStateOf<List<PendingQuestion>>(emptyList()); private set
     var status by mutableStateOf<ConnectionStatus>(ConnectionStatus.Unpaired); private set
@@ -407,12 +412,21 @@ class AppModel {
             launch { socket.start() }
             events.collect { if (isActive) handle(it) }
         }
-        val qs = QuestionSocket(b)
+        val qs = HandoffSocket(b, "/ws/handoff/user-questions")
         questionSocket = qs
         questionJob = scope.launch {
             val events = qs.events()
             launch { qs.start() }
             events.collect { if (isActive) handleQuestion(it) }
+        }
+        // While the phone listens here, a server with no desktop window (a
+        // headless alma-server) asks the phone instead of refusing.
+        val aps = HandoffSocket(b, "/ws/handoff/tool-approvals")
+        approvalSocket = aps
+        approvalJob = scope.launch {
+            val events = aps.events()
+            launch { aps.start() }
+            events.collect { if (isActive) handleApproval(it) }
         }
         // The list as it was last time, until the computer's own answer.
         if (!threadsLoaded && threads.isEmpty()) {
@@ -430,12 +444,15 @@ class AppModel {
     fun disconnect() {
         eventJob?.cancel(); eventJob = null
         questionJob?.cancel(); questionJob = null
+        approvalJob?.cancel(); approvalJob = null
         val s = socket
         val q = questionSocket
+        val ap = approvalSocket
         val b = backend
         CoroutineScope(Dispatchers.IO).launch {
             runCatching { s?.stop() }
             runCatching { q?.stop() }
+            runCatching { ap?.stop() }
             runCatching { b?.shutdown() }
         }
         agents?.stop()
@@ -447,6 +464,8 @@ class AppModel {
         socket = null
         questionSocket = null
         pendingQuestions = emptyList()
+        approvalSocket = null
+        pendingApprovals = emptyList()
         backend = null
         route = null
         api = null
@@ -475,8 +494,9 @@ class AppModel {
         val b = backend
         val s = socket
         val q = questionSocket
+        val ap = approvalSocket
         scope.launch {
-            if (b is RelayBackend) b.tunnel.checkAlive() else { s?.kick(); q?.kick() }
+            if (b is RelayBackend) b.tunnel.checkAlive() else { s?.kick(); q?.kick(); ap?.kick() }
             bootstrap()
             for (m in openThreadModels()) if (m.needsLoad) m.ensureLoaded()
         }
@@ -1090,16 +1110,17 @@ class AppModel {
 
     fun pendingQuestions(threadId: String) = pendingQuestions.filter { it.threadId == threadId }
 
-    private fun handleQuestion(e: QuestionEvent) {
+    private fun handleQuestion(e: HandoffEvent) {
         when (e) {
-            is QuestionEvent.Connected -> scope.launch { refreshPendingQuestions() }
-            is QuestionEvent.Show -> {
+            is HandoffEvent.Connected -> scope.launch { refreshPendingQuestions() }
+            is HandoffEvent.Show -> {
+                val question = PendingQuestion.from(e.request) ?: return
                 val list = pendingQuestions.toMutableList()
-                val i = list.indexOfFirst { it.requestId == e.question.requestId }
-                if (i >= 0) list[i] = e.question else { list.add(e.question); PushCenter.noteQuestion(this, e.question) }
+                val i = list.indexOfFirst { it.requestId == question.requestId }
+                if (i >= 0) list[i] = question else { list.add(question); PushCenter.noteQuestion(this, question) }
                 pendingQuestions = list
             }
-            is QuestionEvent.Resolved -> pendingQuestions = pendingQuestions.filter { it.requestId != e.requestId }
+            is HandoffEvent.Resolved -> pendingQuestions = pendingQuestions.filter { it.requestId != e.requestId }
         }
     }
 
@@ -1113,6 +1134,38 @@ class AppModel {
         val action = if (answers == null) "decline" else "accept"
         pendingQuestions = pendingQuestions.filter { it.requestId != q.requestId }
         if (runCatching { api.respond(q.requestId, action, answers) }.getOrNull() != true) refreshPendingQuestions()
+    }
+
+    // Tool approvals
+
+    /** The approval waiting on one of these tool calls, if any. */
+    fun pendingApproval(toolCallIds: Collection<String>): PendingApproval? =
+        pendingApprovals.firstOrNull { a -> a.toolCallId != null && a.toolCallId in toolCallIds }
+
+    private fun handleApproval(e: HandoffEvent) {
+        when (e) {
+            is HandoffEvent.Connected -> scope.launch { refreshPendingApprovals() }
+            is HandoffEvent.Show -> {
+                val a = PendingApproval.from(e.request) ?: return
+                val list = pendingApprovals.toMutableList()
+                val i = list.indexOfFirst { it.requestId == a.requestId }
+                if (i >= 0) list[i] = a else list.add(a)
+                pendingApprovals = list
+            }
+            is HandoffEvent.Resolved -> pendingApprovals = pendingApprovals.filter { it.requestId != e.requestId }
+        }
+    }
+
+    private suspend fun refreshPendingApprovals() {
+        val api = api ?: return
+        runCatching { api.pendingApprovals() }.getOrNull()?.let { pendingApprovals = it }
+    }
+
+    /** Allow or deny. The card leaves at once; the socket's `resolved` frame confirms it. */
+    suspend fun answerApproval(a: PendingApproval, action: String) {
+        val api = api ?: return
+        pendingApprovals = pendingApprovals.filter { it.requestId != a.requestId }
+        if (runCatching { api.respondApproval(a.requestId, action) }.getOrNull() != true) refreshPendingApprovals()
     }
 
     /** A drop we expect (a route or network switch, a return to the
