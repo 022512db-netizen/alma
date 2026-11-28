@@ -130,6 +130,7 @@ var settingsExtra = []struct {
 	{"ui", "settings-ui-confirm-close", "settings.ui.terminalConfirmClose", "Ask before closing a running terminal", "terminal close confirm kill running process", ""},
 	{"ui", "settings-ui-terminal-font-size", "settings.ui.terminalFontSize", "Font Size", "terminal font size", ""},
 	{"ui", "settings-ui-terminal-shell", "settings.ui.terminalShell", "Shell", "terminal shell zsh bash fish powershell pwsh cmd git bash program", ""},
+	{"ui", "settings-ui-large-corners", "settings.ui.largeWindowCorners", "Large Window Corners (26px)", "window corners radius rounded large 26 窗口 圆角 大圆角", "darwin"},
 	{"ui", "settings-ui-switcher-track", "settings.ui.sidebarSwitcherTrack", "Sidebar Switcher Background", "sidebar switcher toggle capsule pill background track alma herdr 胶囊 背景", ""},
 	{"ui", "settings-ui-reset-layout", "layout.reset", "Reset Layout", "layout reset width panel", ""},
 	{"chat", "settings-chat-collapse-reasoning", "settings.chat.autoCollapseReasoning", "Auto-collapse reasoning process", "reasoning thinking collapse", ""},
@@ -203,7 +204,7 @@ func (a *App) settingsIndex() []settingsHit {
 		add(settingsHit{id: it.id, title: i18n.T(it.labelKey, it.label), tab: it.tab, anchor: deepAnchor(it)}, it.keywords...)
 	}
 	for _, it := range settingsExtra {
-		if it.goos != "" && it.goos != runtime.GOOS {
+		if it.goos != "" && it.goos != runtime.GOOS || it.anchor == "settings-ui-large-corners" && !n1LargeCornersOffered() {
 			continue
 		}
 		add(settingsHit{id: "extra:" + it.key, title: i18n.T(it.key, it.fallback), tab: it.tab, anchor: it.anchor}, it.keywords, it.fallback)

@@ -1375,6 +1375,24 @@ func (w *window) SetSquareCorners(on bool) {
 	w.h.TitleBarChanged()
 }
 
+// SetCornerRadius rounds a window created with CornerRadius to radius
+// instead, its material too. A square window (SetSquareCorners) takes the
+// new radius when it is rounded again.
+func (w *window) SetCornerRadius(radius int) {
+	if w.closed || w.opts.Flyout != nil || w.radius <= 0 || radius <= 0 || w.radius == radius {
+		return
+	}
+	w.radius = radius
+	if w.square {
+		return
+	}
+	withPool(func() {
+		msgSetFloat(send(w.view, "layer"), sel("setCornerRadius:"), float64(radius))
+		w.roundEffect()
+		send(w.win, "invalidateShadow")
+	})
+}
+
 // OrderRelativeTo orders the window right above or below other, an
 // NSWindow, with orderWindow:relativeTo:, which orders it in when it is
 // out and leaves the key window as it is.

@@ -126,6 +126,7 @@ func (w *window) SetActiveAppearance(bool)                   {}
 func (w *window) SetWindowButtonsTheme(string)               {}
 func (w *window) SetWindowButtonsHidden(bool)                {}
 func (w *window) SetSquareCorners(bool)                      {}
+func (w *window) SetCornerRadius(int)                        {}
 func (w *window) OrderRelativeTo(uintptr, bool)              {}
 func (w *window) SetProgressBar(string, float64)             {}
 func (w *window) FlashFrame(bool)                            {}

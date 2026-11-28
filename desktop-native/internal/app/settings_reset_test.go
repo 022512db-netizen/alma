@@ -227,6 +227,7 @@ var movedSearchCases = []searchCase{
 	{"cursor blink", "ui", "settings-ui-cursor-blink", ""},
 	{"closing a running terminal", "ui", "settings-ui-confirm-close", ""},
 	{"terminal shell", "ui", "settings-ui-terminal-shell", ""},
+	{"window corners", "ui", "settings-ui-large-corners", "darwin"},
 	{"streaming", "chat", "settings-chat-streaming", ""},
 	{"markdown", "chat", "settings-chat-markdown", ""},
 	{"token usage", "chat", "settings-chat-token-usage", ""},
@@ -287,7 +288,7 @@ func TestSettingsMovedRowsSearchable(t *testing.T) {
 	sh.frames(20)
 	adv := map[string]map[string]bool{"ui": uiAdvancedAnchors, "chat": chatAdvancedAnchors}
 	for _, tc := range movedSearchCases {
-		if tc.goos != "" && tc.goos != runtime.GOOS {
+		if tc.goos != "" && tc.goos != runtime.GOOS || tc.anchor == "settings-ui-large-corners" && !n1LargeCornersOffered() {
 			continue
 		}
 		sAdvOpen = map[string]bool{}

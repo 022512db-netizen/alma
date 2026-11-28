@@ -763,6 +763,7 @@
         "herdrChat": {
             "started": "新的 herdr 对话",
             "continued": "接着原来的 herdr 对话",
+            "shown": "herdr 对话",
             "closed": "herdr 对话已关闭",
             "onIt": "{{agent}} 正在处理",
             "open": "在 herdr 中打开 {{title}}",
@@ -1627,6 +1628,7 @@
             "useSystemCaret": "使用系统光标",
             "useSystemCaretDesc": "在输入区域使用系统原生光标，而非自定义动画光标",
             "sidebarSwitcherTrack": "侧边栏切换胶囊背景",
+            "largeWindowCorners": "大圆角窗口（26px）",
             "showEditDiffPreview": "显示编辑 Diff 预览",
             "showEditDiffPreviewDesc": "将 Edit/Write 工具调用渲染为完整语法高亮 diff。低配设备可关闭以减少卡顿，将改为显示轻量摘要。",
             "toolCardDefaultExpand": "工具卡片默认展开",

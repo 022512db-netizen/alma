@@ -509,6 +509,7 @@ type Window struct {
 	mu           sync.Mutex
 	active       bool    // SetActiveAppearance
 	square       bool    // SetSquareCorners
+	cornerRadius int     // SetCornerRadius
 	orderedTo    uintptr // OrderRelativeTo
 	orderedAbove bool
 	scripts      []string
@@ -731,6 +732,10 @@ func (w *Window) SetWindowButtonsTheme(string) {}
 
 // SetSquareCorners records what was asked (SquareCorners).
 func (w *Window) SetSquareCorners(on bool) { w.mu.Lock(); w.square = on; w.mu.Unlock() }
+func (w *Window) SetCornerRadius(r int)    { w.mu.Lock(); w.cornerRadius = r; w.mu.Unlock() }
+
+// CornerRadius is the last radius SetCornerRadius gave the window.
+func (w *Window) CornerRadius() int { w.mu.Lock(); defer w.mu.Unlock(); return w.cornerRadius }
 
 // SquareCorners tells what SetSquareCorners asked for last.
 func (w *Window) SquareCorners() bool { w.mu.Lock(); defer w.mu.Unlock(); return w.square }

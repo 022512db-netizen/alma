@@ -61,6 +61,9 @@ func (w *window) unframeClear() {
 	procDwmSetWindowAttribute.Call(w.hwnd, dwmwaBorderColor, uintptr(unsafe.Pointer(&border)), 4)
 }
 
+// SetCornerRadius does nothing: DWM rounds the window to its own radius.
+func (w *window) SetCornerRadius(int) {}
+
 // SetSquareCorners asks DWM not to round the window's corners, as
 // Windows 11 does to every window with a frame, or to round them again.
 func (w *window) SetSquareCorners(on bool) {

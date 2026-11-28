@@ -128,3 +128,43 @@ func TestSqSquareCorners(t *testing.T) {
 		t.Fatalf("back: titled %v radius %v closeHidden %v frame %v want %v", ti, r, ch, f2, f0)
 	}
 }
+
+// SetCornerRadius rounds a rounded window anew, its shadow too; a square
+// one keeps square corners and takes the new radius when rounded again.
+func TestSqCornerRadius(t *testing.T) {
+	var w *window
+	sqOn(func() {
+		b := New()
+		theBackend = b
+		pw, err := b.NewWindow(&platform.WindowOptions{
+			Width: 420, Height: 300, TitleBarStyle: "hidden", CornerRadius: 16,
+			Resizable: true, Closable: true, Minimizable: true, HasShadow: true,
+		}, sqH{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w = pw.(*window)
+		pw.Show()
+	})
+	defer sqOn(func() { w.Close() })
+	time.Sleep(300 * time.Millisecond)
+	radius := func() (r float64) {
+		sqOn(func() { _, _, r, _ = TestMaterial(uintptr(w.win)) })
+		return
+	}
+	if r := radius(); r != 16 {
+		t.Fatalf("created at 16: radius %v", r)
+	}
+	sqOn(func() { w.SetCornerRadius(26) })
+	if r := radius(); r != 26 {
+		t.Fatalf("SetCornerRadius(26): radius %v", r)
+	}
+	sqOn(func() { w.SetSquareCorners(true); w.SetCornerRadius(20) })
+	if r := radius(); r != 0 {
+		t.Fatalf("square, SetCornerRadius(20): radius %v, want 0", r)
+	}
+	sqOn(func() { w.SetSquareCorners(false) })
+	if r := radius(); r != 20 {
+		t.Fatalf("rounded again: radius %v, want 20", r)
+	}
+}

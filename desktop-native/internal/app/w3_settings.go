@@ -147,6 +147,7 @@ var w3XPPressed = w3Stops("#cdcac3", 0.0, "#e3e3db", 0.08, "#e5e5de", 0.94, "#f2
 // the retro window controls, and the frame over it all.
 func (a *App) w3SettingsChrome(c *ui.Context) {
 	gwmSyncTrafficLights(a.sw.win, w3On(), true) // its own system controls on every OS
+	a.n1SyncCorners()                            // n1_wincorners.go: a change shows at once
 	if !w3On() {
 		return
 	}

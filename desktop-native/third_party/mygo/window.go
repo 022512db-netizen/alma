@@ -1195,6 +1195,14 @@ func (w *Window) SetSquareCorners(on bool) {
 	w.do(func(n platform.Window) { n.SetSquareCorners(on) })
 }
 
+// SetCornerRadius rounds a window created with a CornerRadius to radius
+// instead, as a setting that changes how round the app's windows are.
+// Elsewhere than macOS, or for a window created without one, it does
+// nothing.
+func (w *Window) SetCornerRadius(radius int) {
+	w.do(func(n platform.Window) { n.SetCornerRadius(radius) })
+}
+
 // TrafficLightFrame is a window control's frame in fractional DIPs from the
 // content's top-left corner.
 type TrafficLightFrame struct{ X, Y, Width, Height float64 }

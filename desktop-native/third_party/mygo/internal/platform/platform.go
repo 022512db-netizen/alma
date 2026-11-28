@@ -579,6 +579,10 @@ type Window interface {
 	// rounds them (macOS, Windows 11), or its own back: for a theme whose
 	// windows are square, as Electron's roundedCorners: false.
 	SetSquareCorners(on bool)
+	// SetCornerRadius rounds a window created with a CornerRadius to
+	// radius instead (macOS); elsewhere, or for a window without one, it
+	// does nothing.
+	SetCornerRadius(radius int)
 	// OrderRelativeTo puts the window right above or below the window
 	// whose Handle is other in the stacking order, without activating it,
 	// showing it if it is hidden (macOS, Windows; Linux where the window

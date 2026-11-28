@@ -245,6 +245,7 @@ func gwmWin98Controls(c *ui.Context, name string, w *mygo.Window) ui.Element {
 func (a *App) gwmChrome(c *ui.Context, p *theme.Palette) {
 	gwmApp = a
 	gwmDark = p.Dark
+	a.n1SyncCorners() // n1_wincorners.go: ui.largeWindowCorners
 	a.gwmTrailAttach()
 	name := a.gwmRetroName(p.Dark)
 	gwmSyncTrafficLights(a.win, name != "", gwmGOOS == "darwin")

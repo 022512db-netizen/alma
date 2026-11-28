@@ -879,6 +879,7 @@ func (w *window) SetWindowButtonsTheme(string) {}
 
 // SetSquareCorners does nothing: the window manager draws the corners.
 func (w *window) SetSquareCorners(bool) {}
+func (w *window) SetCornerRadius(int)   {}
 
 // OrderRelativeTo restacks the window next to other, a GtkWindow, with
 // gdk_window_restack: X11 window managers mostly honour it; Wayland has

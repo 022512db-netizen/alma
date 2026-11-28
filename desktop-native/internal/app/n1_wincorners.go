@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"math"
 	"sync"
 
@@ -34,11 +35,72 @@ func N1ProbeWindowRadius() {
 	}
 }
 
+// n1LargeRadius is the radius Alma rounded its windows to before they
+// followed the system's (796a87534): macOS 26's toolbar window radius.
+const n1LargeRadius = 26
+
+// n1LargeCorners is ui.largeWindowCorners (Settings > User Interface >
+// Advanced, macOS 26 and later): the windows keep n1LargeRadius where
+// the system rounds them less (16 on macOS 27), and the cards and the
+// composer inside stay concentric with it. Main thread.
+var n1LargeCorners bool
+
+// n1LargeCornersOffered tells whether the setting applies: on macOS 26
+// and later, where Alma rounds its windows itself.
+func n1LargeCornersOffered() bool { return n1MacMajor() >= 26 }
+
+// N1LaunchCorners reads ui.largeWindowCorners from the settings read at
+// launch, so that the first window opens with its corners. Call it
+// before the first window.
+func N1LaunchCorners(settingsJSON string) {
+	var s struct {
+		UI struct {
+			LargeWindowCorners bool `json:"largeWindowCorners"`
+		} `json:"ui"`
+	}
+	if settingsJSON != "" && json.Unmarshal([]byte(settingsJSON), &s) == nil {
+		n1LargeCorners = s.UI.LargeWindowCorners
+	}
+}
+
+// n1SyncCorners follows ui.largeWindowCorners once the settings are in:
+// a change rounds the open windows anew and redraws them, their cards'
+// radii following n1MacWindowRadius. Windows opened later read it when
+// they are made. Called each frame from the main and Settings windows.
+func (a *App) n1SyncCorners() {
+	if a.settingsTree == nil {
+		return
+	}
+	on := truthy(a.settingAt("ui.largeWindowCorners"))
+	if on == n1LargeCorners {
+		return
+	}
+	n1LargeCorners = on
+	if !n1LargeCornersOffered() {
+		return
+	}
+	r := n1MacWindowRadius()
+	wins := []*mygo.Window{a.win, a.sw.win}
+	if a.qw.qc != nil {
+		wins = append(wins, a.qw.qc.win)
+	}
+	for _, w := range wins {
+		if w != nil {
+			w.SetCornerRadius(r)
+			w.Invalidate()
+		}
+	}
+}
+
 // n1MacWindowRadius is --window-radius: 10 before macOS 26, the system's
-// own after it (N1ProbeWindowRadius), 26 when that is unknown.
+// own after it (N1ProbeWindowRadius), 26 when that is unknown or the
+// user keeps the large corners (n1LargeCorners).
 func n1MacWindowRadius() int {
 	if m := n1MacMajor(); m > 0 && m < 26 {
 		return 10
+	}
+	if n1LargeCorners {
+		return n1LargeRadius
 	}
 	if n1SystemRadius > 0 {
 		return n1SystemRadius
