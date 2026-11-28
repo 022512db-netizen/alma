@@ -15,19 +15,26 @@ import WebRTC
 /// JPEG underneath can be dropped without a black flash.
 struct RTCVideoSurface: UIViewRepresentable {
     let track: RTCVideoTrack
+    /// Each new frame size (the first, and every change).
+    var onSize: ((CGSize) -> Void)? = nil
     let onFirstFrame: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onFirstFrame: onFirstFrame) }
 
     func makeUIView(context: Context) -> VideoHost {
         let host = VideoHost()
-        host.onSize = { [weak coordinator = context.coordinator] size in coordinator?.drew(size) }
+        context.coordinator.onSize = onSize
+        host.onSize = { [weak coordinator = context.coordinator] size in
+            coordinator?.onSize?(size)
+            coordinator?.drew(size)
+        }
         host.attach(track)
         context.coordinator.track = track
         return host
     }
 
     func updateUIView(_ host: VideoHost, context: Context) {
+        context.coordinator.onSize = onSize
         guard context.coordinator.track !== track else { return }
         host.attach(track)
         context.coordinator.track = track
@@ -42,6 +49,7 @@ struct RTCVideoSurface: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject {
         var track: RTCVideoTrack?
         var reported = false
+        var onSize: ((CGSize) -> Void)?
         let onFirstFrame: () -> Void
 
         init(onFirstFrame: @escaping () -> Void) { self.onFirstFrame = onFirstFrame }

@@ -14,6 +14,8 @@ struct SettingsView: View {
     @AppStorage(DictationEngine.defaultsKey) private var dictationEngineRaw = DictationEngine.alma.rawValue
     @AppStorage(VoiceOut.autoReadKey) private var voiceOutAutoRead = false
     @AppStorage(ScreenLiveModel.naturalScrollKey) private var screenNaturalScroll = true
+    @AppStorage(ScreenLiveModel.fitPhoneKey) private var screenFitPhone = false
+    @AppStorage(ScreenLiveModel.fitPhoneErrorKey) private var screenFitPhoneError: String?
     @AppStorage(ComposerPrefs.keepKeyboardKey) private var keepKeyboardAfterSend = false
     @AppStorage(RoutePreference.defaultsKey) private var routePreference: RoutePreference = .automatic
     @State private var showsAdvanced = false
@@ -190,6 +192,19 @@ struct SettingsView: View {
                             Text("Remote screen in mouse mode")
                         }
                         .tint(Theme.accent)
+                        // The Mac makes a display at the phone's shape for it:
+                        // no black bars. Off, or when the Mac can't, the
+                        // picture is the Mac's own display, as before.
+                        Toggle(isOn: $screenFitPhone) {
+                            Text("Fit to phone screen")
+                            if screenFitPhone, let why = screenFitPhoneError {
+                                Text(why).foregroundStyle(.orange)
+                            } else {
+                                Text("Remote screen")
+                            }
+                        }
+                        .tint(Theme.accent)
+                        .accessibilityIdentifier("settings.fitPhone")
                         Picker("Connection route", selection: $routePreference) {
                             Text("Automatic").tag(RoutePreference.automatic)
                             Text("Skip Tailscale").tag(RoutePreference.noTailnet)

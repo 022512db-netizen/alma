@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image"
 	_ "image/jpeg"
 	"log"
@@ -50,6 +51,12 @@ type slBridge struct {
 
 	mu   sync.Mutex
 	sess map[string]*slBridgeSess
+
+	// vd: the display at the phone's shape (sl_vdisplay.go), its requests
+	// run in order off the read loop (making one takes a second or two).
+	vd     *slVDMgr
+	vdOnce sync.Once
+	vdOps  chan func()
 }
 
 type slBridgeSess struct {
@@ -112,6 +119,9 @@ type slUpdate struct {
 	// Cursor puts the Mac's cursor into the picture (true) or takes it
 	// out (false: the phone went to mouse mode); absent leaves it.
 	Cursor *bool `json:"cursor"`
+	// Display moves the capture to that display (the phone's display came
+	// or went: sl_vdisplay.go), on the same connection (retarget).
+	Display uint32 `json:"display"`
 }
 
 // slSourceFPS is the page's maxFrameRate for a display source.
@@ -129,6 +139,24 @@ func newSlBridge(send func(m map[string]any)) *slBridge {
 		capture: herdr.SlStartCapture,
 		newOpus: func() (herdr.SlOpus, error) { return herdr.SlNewOpus(herdr.SlOpusBitrate) },
 		sess:    map[string]*slBridgeSess{},
+		vd:      newSlVDMgr(),
+	}
+}
+
+// vdDo runs op on the display's queue.
+func (b *slBridge) vdDo(op func()) {
+	b.vdOnce.Do(func() {
+		b.vdOps = make(chan func(), 64)
+		go func() {
+			for op := range b.vdOps {
+				op()
+			}
+		}()
+	})
+	select {
+	case b.vdOps <- op:
+	default:
+		log.Printf("[screen-live] phone display: dropped a request (queue full)")
 	}
 }
 
@@ -151,16 +179,24 @@ func (b *slBridge) in(raw json.RawMessage) {
 		return
 	}
 	var m struct {
-		T         string `json:"t"`
-		ID        string `json:"id"`
-		SDP       string `json:"sdp"`
-		Candidate any    `json:"candidate"`
-		Data      string `json:"data"`
+		T         string  `json:"t"`
+		ID        string  `json:"id"`
+		SDP       string  `json:"sdp"`
+		Candidate any     `json:"candidate"`
+		Data      string  `json:"data"`
+		Width     float64 `json:"width"`
+		Height    float64 `json:"height"`
 	}
 	if json.Unmarshal(raw, &m) != nil || m.ID == "" {
 		return
 	}
 	switch m.T {
+	case "vdisplay":
+		if b.vd != nil {
+			id, w, h := m.ID, m.Width, m.Height
+			b.vdDo(func() { b.send(b.vd.request(id, w, h)) })
+		}
+		return
 	case "create":
 		var c slCreate
 		if json.Unmarshal(raw, &c) == nil {
@@ -222,6 +258,10 @@ func (b *slBridge) in(raw json.RawMessage) {
 // update applies a viewer's new limits: the capture's box and frame rate
 // first (a smaller picture costs the Mac less), then the encoder's.
 func (b *slBridge) update(s *slBridgeSess, u slUpdate) {
+	if u.Display != 0 {
+		b.retarget(s, u)
+		return
+	}
 	s.mu.Lock()
 	rtc, cp := s.rtc, s.cap
 	// A capture the watchdog starts again starts as the viewer last asked.
@@ -263,6 +303,89 @@ func (b *slBridge) update(s *slBridgeSess, u slUpdate) {
 	if rtc != nil {
 		rtc.SetLimits(l)
 	}
+}
+
+// retarget moves s's capture to display u.Display with u's limits, and
+// the sender carries on with its pictures: the phone's video never stops,
+// so it holds the last picture of the old display until the first of the
+// new one (no black frame, no new connection). The old capture stops
+// before the new one starts: pictures of both, interleaved, would remake
+// the encoder at each change of size. The server hears the new size as a
+// source message, as after a resize; one it can't retarget answers
+// {t:'retarget', id, error}, and the server starts the video again.
+func (b *slBridge) retarget(s *slBridgeSess, u slUpdate) {
+	fail := func(msg string) {
+		b.log(s.id, "display capture retarget: "+msg)
+		b.send(map[string]any{"t": "retarget", "id": s.id, "error": msg})
+	}
+	s.mu.Lock()
+	w := &s.w
+	if s.closed || w.stop == nil || w.restarting {
+		s.mu.Unlock()
+		fail("not a running display capture")
+		return
+	}
+	o := w.opts
+	o.DisplayID, o.WindowID = u.Display, 0
+	if u.MaxWidth > 0 && u.MaxHeight > 0 {
+		o.MaxW, o.MaxH = u.MaxWidth, u.MaxHeight
+	}
+	if u.FPS > 0 {
+		o.FPS = u.FPS
+	}
+	if u.Cursor != nil {
+		o.HideCursor = !herdr.SlShowsCursor(u.Cursor)
+	}
+	w.opts = o
+	w.restarting = true
+	old, rtc := s.cap, s.rtc
+	s.cap = nil
+	s.mu.Unlock()
+	start := time.Now()
+	var ow, oh int
+	if old != nil {
+		ow, oh = old.Size()
+		old.Stop()
+	}
+	cp, err := b.startCapture(s, o)
+	s.mu.Lock()
+	w.restarting = false
+	w.askedAt = time.Time{}
+	if s.closed {
+		s.mu.Unlock()
+		if cp != nil {
+			cp.Stop()
+		}
+		return
+	}
+	if err != nil {
+		// The watchdog tries again with the new display (opts), as after a
+		// failed restart.
+		w.backoff = min(max(w.backoff*2, time.Second), slRestartBackoffMax)
+		w.retryAt = b.clock().Add(w.backoff)
+		s.mu.Unlock()
+		fail(err.Error())
+		return
+	}
+	s.cap = cp
+	w.backoff, w.retryAt = 0, time.Time{}
+	w.frameAt = b.clock()
+	w.probeAfter = slProbeAfter
+	s.mu.Unlock()
+	cw, ch := cp.Size()
+	b.log(s.id, fmt.Sprintf("display capture: now display %d, %d×%d, in %s", o.DisplayID, cw, ch, slDur(time.Since(start))))
+	if rtc != nil {
+		// A box both pictures fit: the sender re-encodes the one it holds
+		// (the old display's) as limits change, and it stays as it was
+		// rather than shrunk into the new shape for a frame. The capture
+		// already gives the new pictures at their size.
+		rtc.SetLimits(herdr.Z4RTCLimits{MaxW: max(cw, ow), MaxH: max(ch, oh), FPS: u.FPS, MaxBitrate: u.MaxBitrate})
+	}
+	src := map[string]any{"t": "source", "id": s.id, "kind": "display", "audio": cp.Audio(), "width": cw, "height": ch, "display": o.DisplayID}
+	if _, ok := cp.(herdr.SlCursorHider); ok {
+		src["hidesCursor"] = true
+	}
+	b.send(src)
 }
 
 func (b *slBridge) log(id, msg string) {
@@ -503,6 +626,10 @@ func (b *slBridge) closeAll() {
 	for _, s := range all {
 		s.close()
 	}
+	// The server that asked for the phone's display is gone: so is the display.
+	if b.vd != nil {
+		b.vdDo(b.vd.closeAll)
+	}
 }
 
 // slRtcStart makes h the server's WebRTC bridge (from brIabStart). The
@@ -540,6 +667,7 @@ func (a *App) slRtcStart(h *api.BrIabHost) {
 		}
 	}()
 	h.SlRtcCodecs = slRtcCodecs
+	h.SlRtcVirtualDisplay = herdr.SlVirtualDisplaysAvailable
 	h.SlOnRtc = func(m json.RawMessage) {
 		if m == nil {
 			// The socket went: every session ends, ahead of anything queued.

@@ -981,9 +981,14 @@ struct ScreenStage: View {
         }
     }
 
-    /// The desktop's shape (width over height).
+    /// How the picture eases into a new shape (moving onto, or off, the
+    /// display at the phone's shape): a morph on screen, strong ease-in-out.
+    static let morph = Animation.timingCurve(0.77, 0, 0.175, 1, duration: 0.26)
+
+    /// The desktop's shape (width over height); the old one while the
+    /// picture moves to a display of another shape (ScreenLiveModel.shapeHold).
     @MainActor static func aspect(of live: ScreenLiveModel) -> CGFloat {
-        let size = live.displaySize
+        let size = live.shapeHold ?? live.displaySize
         return size.width > 0 && size.height > 0
             ? size.width / size.height
             : (live.frame.map { $0.size.width / max($0.size.height, 1) } ?? 16 / 9)
@@ -1099,6 +1104,7 @@ struct ScreenStage: View {
                     let turned = steady != .zero && size.width != steady.width
                     if turned { live.screenResized() }
                     if followsRoom || steady.width != size.width || size.height > steady.height { steady = size }
+                    live.notePhoneCanvas(followsRoom ? size : steady)
                     let shown = CGSize(width: size.width, height: min(size.height, open.height))
                     let l = Self.layout(aspect, room: shown, steady: followsRoom ? size : steady, scale: zoom.scale)
                     Log.view.info("screen stage: room \(VideoLog.text(size))\(side > 0 ? " sides \(Int(side))" : "") steady \(VideoLog.text(steady)) picture \(VideoLog.text(CGSize(width: Self.whole(l.fit.width * zoom.scale, displayScale), height: Self.whole(l.fit.height * zoom.scale, displayScale)))) top \(String(format: "%.1f", l.top)) lift \(String(format: "%.1f", l.lift)) covered \(String(format: "%.1f", l.covered)) zoom \(String(format: "%.2f", zoom.scale))\(followsRoom ? " follows" : "")\(shown.height < size.height ? " open \(Int(shown.height))" : "")")
@@ -1116,7 +1122,7 @@ struct ScreenStage: View {
                     live.noteView(CGSize(width: fit.width * zoom.scale * displayScale, height: fit.height * zoom.scale * displayScale))
                 }
             }
-            .transaction { $0.animation = nil }
+            .transaction { if $0.animation != Self.morph { $0.animation = nil } }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { Self.logKeyboard("shows", $0, live) }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { Self.logKeyboard("hides", $0, live) }
             .onChange(of: live.rtcActive) { _, on in Log.view.info("screen video: link \(on ? "active" : "inactive")") }
@@ -1128,7 +1134,7 @@ struct ScreenStage: View {
                 .overlay { layers }
                 .clipped()
                 .background(Color.black)
-                .transaction { $0.animation = nil }
+                .transaction { if $0.animation != Self.morph { $0.animation = nil } }
         }
     }
 
@@ -1259,7 +1265,7 @@ struct ScreenStage: View {
                 Image(uiImage: frame).resizable()
             }
             if let track {
-                RTCVideoSurface(track: track) {
+                RTCVideoSurface(track: track, onSize: { live.noteDrawn($0) }) {
                     live.videoReady = true
                     drewTrack = ObjectIdentifier(track)
                 }

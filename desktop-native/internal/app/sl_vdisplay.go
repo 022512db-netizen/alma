@@ -1,0 +1,309 @@
+package app
+
+// The display at the phone's shape (remote desktop, "Fit to phone
+// screen"), on the bridge's side: the server asks for it with
+//
+//	server -> bridge : {t:'vdisplay', id, width, height}   (the phone's points; 0×0: take it away)
+//	bridge -> server : {t:'vdisplay', id, displayId, x, y, width, height, scale}
+//	                 | {t:'vdisplay', id, removed:true} | {t:'vdisplay', id, error}
+//
+// and it lives in a helper process (herdr.SlVDHelperMain, why there:
+// sl_vdisplay_darwin.go), one at a time but for a moment at a new shape
+// (slVDMgr). Taking it away waits until macOS shows it gone, so the
+// server never captures, or lists, a display that is going.
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/exec"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+)
+
+// slVDProc is one helper process.
+type slVDProc interface {
+	// Resize shows the display at the shape of a phone of w×h points, if
+	// it has that mode (herdr.ErrSlVDShape if not).
+	Resize(w, h float64) (herdr.SlVirtualDisplayInfo, error)
+	// Close takes the display away and waits until the helper has gone.
+	Close()
+}
+
+// slVDMgr holds the display and who asked for it. A shape the display has
+// no mode for takes a new one in the other slot (herdr.SlVDBeside): the
+// server is answered with it at once and moves its video over, and the
+// old one goes a moment later, its windows moved onto the new one first.
+type slVDMgr struct {
+	// spawn starts a helper in slot for a phone of w×h points and answers
+	// where its display is (fakes in tests, as the rest of these).
+	spawn func(w, h float64, slot int) (slVDProc, herdr.SlVirtualDisplayInfo, error)
+	// gone waits for display id to leave the Mac's display list, waking
+	// the displays if it lingers.
+	gone func(id uint32)
+	// handOver moves the windows on display from onto display to.
+	handOver func(from, to uint32)
+	// snapshot and restore: where the Mac's windows were before the first
+	// display came, put back once the last has gone.
+	snapshot func() herdr.SlVDWindows
+	restore  func(herdr.SlVDWindows)
+	// later runs f after the server has moved its video (the old
+	// display's going).
+	later func(f func())
+
+	mu     sync.Mutex // one request at a time, in order
+	owner  string
+	proc   slVDProc
+	info   herdr.SlVirtualDisplayInfo
+	slot   int
+	before herdr.SlVDWindows
+	old    *slVDOld // the one taken over from, still going
+}
+
+// slVDOld is a display a new shape took over from.
+type slVDOld struct {
+	proc slVDProc
+	id   uint32
+}
+
+// slVDHandOverDelay: the server moves its video to the new display (a
+// capture retarget, a few frames) before the old one goes.
+const slVDHandOverDelay = 1500 * time.Millisecond
+
+func newSlVDMgr() *slVDMgr {
+	return &slVDMgr{
+		spawn:    slVDSpawn,
+		gone:     slVDWaitGone,
+		handOver: herdr.SlVDHandOver,
+		snapshot: herdr.SlVDSnapshot,
+		restore:  herdr.SlVDRestore,
+		later:    func(f func()) { time.AfterFunc(slVDHandOverDelay, f) },
+	}
+}
+
+// request answers one vdisplay message.
+func (m *slVDMgr) request(id string, w, h float64) map[string]any {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	reply := map[string]any{"t": "vdisplay", "id": id}
+	if w <= 0 || h <= 0 {
+		if m.owner == id {
+			m.drop()
+		}
+		reply["removed"] = true
+		return reply
+	}
+	if m.proc != nil && m.owner != id {
+		m.drop() // another session's (the server gave it up and asked anew)
+	}
+	if m.proc != nil {
+		info, err := m.proc.Resize(w, h)
+		if err == nil {
+			m.info = info
+			return m.answer(reply, info)
+		}
+		if !errors.Is(err, herdr.ErrSlVDShape) {
+			// The display still stands at the old shape: still usable.
+			log.Printf("[screen-live] phone display: resize: %v", err)
+			return m.answer(reply, m.info)
+		}
+		// A shape it has no mode for: a new display takes over.
+		m.finishOld() // its slot is the one the new display takes
+		slot := (m.slot + 1) % herdr.SlVDSlots
+		proc, info, err := m.spawn(w, h, slot)
+		if err != nil {
+			log.Printf("[screen-live] phone display: new shape: %v", err)
+			return m.answer(reply, m.info)
+		}
+		old := &slVDOld{proc: m.proc, id: m.info.ID}
+		m.old, m.proc, m.info, m.slot = old, proc, info, slot
+		m.later(func() {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if m.old == old {
+				m.finishOld()
+			}
+		})
+		return m.answer(reply, info)
+	}
+	m.before = m.snapshot()
+	proc, info, err := m.spawn(w, h, 0)
+	if err != nil {
+		log.Printf("[screen-live] phone display: %v", err)
+		m.before = nil
+		reply["error"] = err.Error()
+		return reply
+	}
+	m.owner, m.proc, m.info, m.slot = id, proc, info, 0
+	return m.answer(reply, info)
+}
+
+func (m *slVDMgr) answer(reply map[string]any, i herdr.SlVirtualDisplayInfo) map[string]any {
+	reply["displayId"] = i.ID
+	reply["x"], reply["y"] = i.X, i.Y
+	reply["width"], reply["height"] = i.Width, i.Height
+	reply["scale"] = i.Scale
+	return reply
+}
+
+// finishOld takes away the display a new shape took over from, its
+// windows moved onto the one showing (m.mu held).
+func (m *slVDMgr) finishOld() {
+	old := m.old
+	if old == nil {
+		return
+	}
+	m.old = nil
+	if m.proc != nil {
+		m.handOver(old.id, m.info.ID)
+	}
+	old.proc.Close()
+	m.gone(old.id)
+}
+
+// drop takes the display away, and any it took over from; once they have
+// gone the Mac's windows go back where they were (m.mu held).
+func (m *slVDMgr) drop() {
+	if m.proc == nil {
+		return
+	}
+	proc, id := m.proc, m.info.ID
+	m.owner, m.proc, m.info = "", nil, herdr.SlVirtualDisplayInfo{}
+	m.finishOld() // m.proc nil: its windows go to the main display with the rest
+	proc.Close()
+	m.gone(id)
+	m.restore(m.before)
+	m.before = nil
+}
+
+// closeAll takes the display away whoever has it: the server's socket went.
+func (m *slVDMgr) closeAll() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.drop()
+}
+
+// ---- The helper, for real ----
+
+type slVDExec struct {
+	cmd  *exec.Cmd
+	in   io.WriteCloser
+	out  *bufio.Scanner
+	done chan struct{}
+}
+
+// slVDSpawn runs this binary as the helper (main.go).
+func slVDSpawn(w, h float64, slot int) (slVDProc, herdr.SlVirtualDisplayInfo, error) {
+	var none herdr.SlVirtualDisplayInfo
+	if !herdr.SlVirtualDisplaysAvailable() {
+		return nil, none, errors.New("unsupported: this Mac can't make a virtual display")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, none, err
+	}
+	cmd := exec.Command(exe, herdr.SlVDHelperArg, strconv.FormatFloat(w, 'f', 1, 64), strconv.FormatFloat(h, 'f', 1, 64), strconv.Itoa(slot))
+	cmd.Stderr = os.Stderr
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, none, err
+	}
+	outPipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, none, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, none, err
+	}
+	p := &slVDExec{cmd: cmd, in: in, out: bufio.NewScanner(outPipe), done: make(chan struct{})}
+	go func() { _ = cmd.Wait(); close(p.done) }()
+	// Up to 6 s for its 2× mode, 8 more for the arrangement to hold (settle).
+	info, err := p.read(18 * time.Second)
+	if err != nil {
+		p.Close()
+		return nil, none, err
+	}
+	return p, info, nil
+}
+
+// read takes the helper's next line.
+func (p *slVDExec) read(limit time.Duration) (herdr.SlVirtualDisplayInfo, error) {
+	type line struct {
+		herdr.SlVirtualDisplayInfo
+		Error string `json:"error"`
+	}
+	got := make(chan line, 1)
+	go func() {
+		var l line
+		if !p.out.Scan() {
+			l.Error = "the virtual display's helper ended"
+		} else if err := json.Unmarshal(p.out.Bytes(), &l); err != nil {
+			l.Error = err.Error()
+		}
+		got <- l
+	}()
+	select {
+	case l := <-got:
+		if l.Error != "" {
+			return l.SlVirtualDisplayInfo, errors.New(l.Error)
+		}
+		return l.SlVirtualDisplayInfo, nil
+	case <-time.After(limit):
+		return herdr.SlVirtualDisplayInfo{}, errors.New("the virtual display's helper did not answer")
+	}
+}
+
+func (p *slVDExec) Resize(w, h float64) (herdr.SlVirtualDisplayInfo, error) {
+	if _, err := fmt.Fprintf(p.in, "{\"w\":%g,\"h\":%g}\n", w, h); err != nil {
+		return herdr.SlVirtualDisplayInfo{}, err
+	}
+	info, err := p.read(10 * time.Second)
+	if err != nil && err.Error() == herdr.ErrSlVDShape.Error() {
+		err = herdr.ErrSlVDShape
+	}
+	return info, err
+}
+
+// Close ends the helper's stdin: it moves the windows off the display,
+// takes it away and exits (one that hangs is killed: its display goes
+// with it).
+func (p *slVDExec) Close() {
+	_ = p.in.Close()
+	select {
+	case <-p.done:
+	case <-time.After(6 * time.Second):
+		_ = p.cmd.Process.Kill()
+		<-p.done
+	}
+}
+
+// slVDWaitGone waits until display id is off the Mac's list. Removal waits
+// for the displays to be awake (sl_vdisplay_darwin.go): if it lingers, wake
+// them, once, and wait again.
+func slVDWaitGone(id uint32) {
+	if id == 0 {
+		return
+	}
+	wait := func(d time.Duration) bool {
+		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+			if !herdr.SlVDOnline(id) {
+				return true
+			}
+		}
+		return !herdr.SlVDOnline(id)
+	}
+	if wait(1500 * time.Millisecond) {
+		return
+	}
+	herdr.SlVDWake()
+	if !wait(3 * time.Second) {
+		log.Printf("[screen-live] phone display %d: still listed after its helper went", id)
+	}
+}

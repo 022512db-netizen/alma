@@ -17,13 +17,21 @@
  *   main -> bridge : {t:'create', id, iceServers, relayOnly, source?, audio?, maxBitrate?, startBitrate?, minBitrate?, cursor?, hevc444?}
  *                    cursor: false leaves the Mac's cursor out of a display capture (the phone draws its
  *                    own pointer); {t:'update', id, cursor} changes it while the session runs
+ *                    {t:'update', id, display, maxWidth?, maxHeight?, fps?} moves a display capture to that
+ *                    display on the same connection (the phone keeps its last picture until the new one's
+ *                    first); answered by a source message, or {t:'retarget', id, error} (start the video again)
  *                    source {kind:'display', id, maxWidth?, maxHeight?} captures that desktop
  *                    source as the video track directly (no canvas); frames are then ignored
  *                    audio: with a display source, the computer's own sound goes along as
  *                    a stereo Opus track (system loopback; macOS 13+, Windows)
  *                    {t:'frame', id, data, width, height}
  *                    {t:'answer', id, sdp} | {t:'ice', id, candidate} | {t:'close', id}
- *   bridge -> main : {t:'ready', codecs, motion?}   // motion: opens the negotiated 'motion' channel (id 100)
+ *   main -> bridge : {t:'vdisplay', id: key, width, height}   (native bridge on macOS only) makes, or
+ *                    remakes, the display at the phone's shape for a phone showing the picture in
+ *                    width×height points (0×0 takes it away), answered
+ *                    {t:'vdisplay', id, displayId, x, y, width, height, scale} | {t:'vdisplay', id, removed} | {.., error}
+ *                    (desktop-native app/sl_vdisplay.go)
+ *   bridge -> main : {t:'ready', codecs, motion?, virtualDisplay?}   // motion: opens the negotiated 'motion' channel (id 100)
  *                    {t:'source', id, kind:'display'|'canvas', width?, height?, audio?, hidesCursor?}
  *                    hidesCursor: the capture honours `cursor` (the native bridge; Chromium's always draws it)
  *                    {t:'offer', id, sdp} | {t:'ice', id, candidate}
@@ -62,6 +70,8 @@ export interface RtcSessionHandlers {
     onSource?(kind: 'display' | 'canvas', width?: number, height?: number, audio?: boolean, hidesCursor?: boolean): void;
     /** Encoder and link numbers every couple of seconds while the picture streams. */
     onStats?(stats: RtcLiveStats): void;
+    /** The capture couldn't move to the display asked (update `display`): start the video again. */
+    onRetargetFailed?(error: string): void;
 }
 
 /** What the sender's encoder and ICE pair are doing right now (getStats, every ~2 s). */
@@ -123,6 +133,8 @@ export interface RtcSessionLimits {
     sourceHeight?: number;
     /** false leaves the Mac's cursor out of a display capture (the phone draws its own pointer); true puts it back. */
     cursor?: boolean;
+    /** Moves the capture to this display (the phone's display came or went), on the same connection. */
+    display?: number;
 }
 
 // Frames still queued on the loopback socket past this are stale: the
@@ -521,6 +533,18 @@ function bridgeHtml(wsUrl: string): string {
 </script>`;
 }
 
+/** The display at the phone's shape: its CGDirectDisplayID and place on the desktop, in points. */
+export interface VirtualDisplayInfo {
+    id: number;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    scale: number;
+}
+
+type VirtualDisplayReply = { info: VirtualDisplayInfo | null } | { error: string };
+
 class IabRtcBridgeHost {
     private port = 0;
     private token = randomBytes(16).toString('hex');
@@ -536,6 +560,8 @@ class IabRtcBridgeHost {
     private native: WebSocket | null = null;
     private nativeCodecs: string[] = [];
     private nativeMotion = false;
+    private nativeVirtualDisplay = false;
+    private vdWaiters = new Map<string, Array<(r: VirtualDisplayReply) => void>>();
     private motionChannel = false;
 
     /** The API port the bridge page dials back to; set once the server listens. */
@@ -586,6 +612,7 @@ class IabRtcBridgeHost {
                 this.native = ws;
                 this.nativeCodecs = Array.isArray(m.codecs) ? m.codecs.filter((c): c is string => typeof c === 'string') : [];
                 this.nativeMotion = m.motion === true;
+                this.nativeVirtualDisplay = m.virtualDisplay === true;
                 return;
             }
             if (this.native !== ws) return;
@@ -595,6 +622,8 @@ class IabRtcBridgeHost {
             if (this.native !== ws) return;
             this.native = null;
             this.failSessions('native bridge closed', s => s.native);
+            // The native app takes the phone's display away with the socket.
+            this.answerVirtualDisplays({ error: 'native bridge closed' });
         });
     }
 
@@ -747,8 +776,63 @@ class IabRtcBridgeHost {
         this.onBridgeObject(m);
     }
 
+    /** Whether the bridge can make the display at the phone's shape (the native app on macOS). */
+    get virtualDisplays(): boolean {
+        return this.nativeReady && this.nativeVirtualDisplay;
+    }
+
+    /**
+     * Makes (or remakes) the display at the shape of a phone showing the
+     * picture in width×height points, under `key`; 0×0 takes it away.
+     * Answers where it is (null once taken away). One at a time: another
+     * key's request takes the display over.
+     */
+    virtualDisplay(key: string, width: number, height: number): Promise<VirtualDisplayInfo | null> {
+        const ws = this.native;
+        if (!ws || !this.virtualDisplays) return Promise.reject(new Error('unsupported: this Mac can\'t make a virtual display'));
+        return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => done({ error: 'the virtual display did not come up in time' }), 25_000);
+            const done = (r: VirtualDisplayReply) => {
+                clearTimeout(timer);
+                const list = this.vdWaiters.get(key);
+                const i = list?.indexOf(done) ?? -1;
+                if (list && i >= 0) list.splice(i, 1);
+                if (list && list.length === 0) this.vdWaiters.delete(key);
+                if ('error' in r) reject(new Error(r.error));
+                else resolve(r.info);
+            };
+            const list = this.vdWaiters.get(key) ?? [];
+            list.push(done);
+            this.vdWaiters.set(key, list);
+            this.postNative(ws, { t: 'vdisplay', id: key, width: Math.round(width), height: Math.round(height) });
+        });
+    }
+
+    private answerVirtualDisplays(r: VirtualDisplayReply, key?: string): void {
+        for (const [k, list] of [...this.vdWaiters]) {
+            if (key !== undefined && k !== key) continue;
+            // In order: the bridge answers one key's requests one by one.
+            if (key !== undefined) list[0]?.(r);
+            else for (const w of [...list]) w(r);
+        }
+    }
+
     /** A bridge -> main message about one session (either bridge). */
     private onBridgeObject(m: Record<string, unknown>): void {
+        if (m.t === 'vdisplay') {
+            if (typeof m.id !== 'string') return;
+            if (typeof m.error === 'string') {
+                this.answerVirtualDisplays({ error: m.error }, m.id);
+                return;
+            }
+            const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+            const info: VirtualDisplayInfo | null =
+                typeof m.displayId === 'number' && m.displayId > 0
+                    ? { id: m.displayId, x: num(m.x), y: num(m.y), width: num(m.width), height: num(m.height), scale: num(m.scale) || 2 }
+                    : null;
+            this.answerVirtualDisplays({ info }, m.id);
+            return;
+        }
         if (m.t === 'log') {
             console.warn(`[iab-rtc] bridge${typeof m.id === 'string' ? ` ${m.id}` : ''}: ${String(m.message)}`);
             return;
@@ -792,6 +876,9 @@ class IabRtcBridgeHost {
                         m.audio === true,
                         m.hidesCursor === true
                     );
+                    break;
+                case 'retarget':
+                    s.handlers.onRetargetFailed?.(typeof m.error === 'string' ? m.error : 'retarget failed');
                     break;
                 default:
                     break;

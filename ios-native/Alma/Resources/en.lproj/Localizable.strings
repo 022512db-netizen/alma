@@ -2,3 +2,13 @@
 
 /* The button atop an agent chat that loads the page before the first row (AgentPaneView.swift). */
 "Load earlier messages" = "Load earlier messages";
+
+/* Fit to phone screen (remote desktop) */
+"Fit to phone screen" = "Fit to phone screen";
+"Remote screen" = "Remote screen";
+"Another phone is using it. Turn this off and on again to take it back." = "Another phone is using it. Turn this off and on again to take it back.";
+"This computer can't make a display at the phone's shape. It needs a Mac with the latest Alma." = "This computer can't make a display at the phone's shape. It needs a Mac with the latest Alma.";
+"The Mac has no screen of its own to put the display beside." = "The Mac has no screen of its own to put the display beside.";
+"Something on the Mac keeps making the phone's display its main one (a remote-desktop app, perhaps), so the Mac's own display is shown." = "Something on the Mac keeps making the phone's display its main one (a remote-desktop app, perhaps), so the Mac's own display is shown.";
+"This Mac's screen is another app's virtual display (a remote-desktop app, perhaps). One more display beside it could make that app drop it, so the Mac's own display is shown." = "This Mac's screen is another app's virtual display (a remote-desktop app, perhaps). One more display beside it could make that app drop it, so the Mac's own display is shown.";
+"The Mac couldn't make the display: %@" = "The Mac couldn't make the display: %@";

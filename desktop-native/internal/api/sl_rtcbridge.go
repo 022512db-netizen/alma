@@ -14,9 +14,9 @@ import (
 // video in a hidden Chromium page; the headless server has none, so the
 // native app is the bridge. The page's messages travel wrapped:
 //
-//	host -> server : {type:'rtc_bridge', m:{t:'ready', codecs, motion}}  (after hello)
-//	                 {type:'rtc_bridge', m:{t:'source'|'offer'|'ice'|'state'|'input'|'log'|'stats', id, ...}}
-//	server -> host : {type:'rtc_bridge', m:{t:'create'|'frame'|'answer'|'ice'|'close', id, ...}}
+//	host -> server : {type:'rtc_bridge', m:{t:'ready', codecs, motion, virtualDisplay}}  (after hello)
+//	                 {type:'rtc_bridge', m:{t:'source'|'offer'|'ice'|'state'|'input'|'log'|'stats'|'vdisplay', id, ...}}
+//	server -> host : {type:'rtc_bridge', m:{t:'create'|'frame'|'answer'|'ice'|'close'|'vdisplay', id, ...}}
 //
 // The server sends a session here only once ready came on this socket.
 
@@ -31,7 +31,10 @@ func (h *BrIabHost) slRtcHello(ctx context.Context, c *websocket.Conn) {
 	}
 	// motion: the sessions open the negotiated pointer-move channel
 	// (herdr.Z4MotionChannelID), so the server may tell the phone to use it.
-	h.write(ctx, c, map[string]any{"type": "rtc_bridge", "m": map[string]any{"t": "ready", "codecs": codecs, "motion": true}})
+	// virtualDisplay: it makes the display at the phone's shape
+	// (app/sl_vdisplay.go), so the server may offer "Fit to phone screen".
+	vd := h.SlRtcVirtualDisplay != nil && h.SlRtcVirtualDisplay()
+	h.write(ctx, c, map[string]any{"type": "rtc_bridge", "m": map[string]any{"t": "ready", "codecs": codecs, "motion": true, "virtualDisplay": vd}})
 }
 
 // slRtcIn hands one server -> bridge message to SlOnRtc, in order.

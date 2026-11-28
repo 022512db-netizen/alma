@@ -830,10 +830,25 @@ fun ScreenStage(
     interactive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val size = live.displaySize
+    // The old shape while the picture moves to a display of another
+    // (ScreenLiveModel.shapeHold), then eased into the new one.
+    val size = live.shapeHold ?: live.displaySize
     val frame = live.frame
-    val aspect = if (size.width > 0 && size.height > 0) size.width / size.height
+    val target = if (size.width > 0 && size.height > 0) size.width / size.height
     else frame?.let { it.width.toFloat() / maxOf(it.height, 1) } ?: (16f / 9f)
+    val shape = remember { androidx.compose.animation.core.Animatable(target) }
+    val morphs = live.shapeMorphs
+    val seenMorphs = remember { intArrayOf(morphs) }
+    LaunchedEffect(target, morphs) {
+        if (morphs != seenMorphs[0]) {
+            seenMorphs[0] = morphs
+            // A morph on screen: strong ease-in-out, under 300ms.
+            shape.animateTo(target, androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.CubicBezierEasing(0.77f, 0f, 0.175f, 1f)))
+        } else shape.snapTo(target)
+    }
+    // A change that isn't a morph shows at once (no frame behind); a morph
+    // starts from the old shape, never a frame of the new one first.
+    val aspect = if (shape.isRunning || morphs != seenMorphs[0]) shape.value else target
 
     if (interactive) {
         // The stage owns the whole room. At 1× the picture sits in the
@@ -844,6 +859,8 @@ fun ScreenStage(
         BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val room = Size(maxWidth.value, maxHeight.value)
             val fit = screenStageFit(aspect, room)
+            // "Fit to phone screen" asks for a display at this shape.
+            LaunchedEffect(room) { live.notePhoneCanvas(room) }
             val viewport = Size(min(room.width, fit.width * zoom.scale), min(room.height, fit.height * zoom.scale))
 
             // The room changed shape (the phone turned): a zoom measured in
@@ -1001,7 +1018,7 @@ private fun ScreenLayers(live: ScreenLiveModel) {
             Image(frame, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
         }
         track?.let { t ->
-            RTCVideoSurface(t, { live.videoReady = true; drewTrack = t }, Modifier.fillMaxSize().alpha(if (drawn) 1f else 0f))
+            RTCVideoSurface(t, { live.videoReady = true; drewTrack = t }, Modifier.fillMaxSize().alpha(if (drawn) 1f else 0f), onSize = live::noteDrawn)
         }
     }
 }

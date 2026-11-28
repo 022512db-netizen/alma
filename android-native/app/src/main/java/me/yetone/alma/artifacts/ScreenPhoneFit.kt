@@ -1,0 +1,101 @@
+package me.yetone.alma.artifacts
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Size
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.L10n
+
+/** "Fit to phone screen" (Settings): the Mac shows the phone a display it
+ *  makes at the phone's shape, an extra one beside its own, so the picture
+ *  fills the phone instead of sitting in black bars. Off by default; the Mac
+ *  takes the display away when it goes off or the phone leaves
+ *  (electron/screen-phone-display.ts). iOS: ScreenLiveModel.fitPhoneKey. */
+object ScreenFitPhone {
+    const val KEY = "screen.fitPhone"
+    const val ERROR_KEY = "screen.fitPhoneError"
+
+    var on by mutableStateOf(Defaults.bool(KEY))
+        private set
+    /** Why the Mac couldn't, the last time it was asked (Settings shows it). */
+    var error by mutableStateOf(Defaults.string(ERROR_KEY))
+        private set
+
+    fun set(value: Boolean) {
+        on = value
+        Defaults.set(KEY, value)
+    }
+
+    fun noteError(why: String?) {
+        if (why == error) return
+        error = why
+        Defaults.set(ERROR_KEY, why)
+    }
+
+    /** The Mac's reason, in the phone's words where it is one we know. */
+    fun reason(error: String): String = L10n.tr(ScreenPhoneFit.reasonText(error))
+
+
+    val unsupported: String get() = L10n.tr("This computer can't make a display at the phone's shape. It needs a Mac with the latest Alma.")
+}
+
+/** What "Fit to phone screen" has told the Mac on this socket, and what to
+ *  tell it next. Told once per change, never on every status: the Mac
+ *  answers each ask with a status, and a status that asked again would loop
+ *  (and a phone that lost the display to another would take it straight back). */
+class ScreenPhoneFit {
+    /** One thing to send: the stage's shape in points, or null for off. */
+    data class Ask(val size: Size?)
+
+    /** The stage's room in dp: the shape to ask for. */
+    var canvas: Size? = null
+    /** What this socket was last told (null: nothing yet). */
+    var sent: Ask? = null
+
+    /** What to send now, if anything, noting it sent. */
+    fun ask(on: Boolean, offered: Boolean): Ask? {
+        if (!offered) return null
+        if (on && canvas == null) return null // the stage isn't up yet: it says
+        val want = Ask(if (on) canvas else null)
+        if (sent == null && want.size == null) return null // off already: the Mac starts off
+        if (sent == want) return null
+        sent = want
+        return want
+    }
+
+    companion object {
+        /** [reason] before it is translated. */
+        fun reasonText(error: String): String = when {
+            error.startsWith("Another phone") -> "Another phone is using it. Turn this off and on again to take it back."
+            error.startsWith("unsupported") -> "This computer can't make a display at the phone's shape. It needs a Mac with the latest Alma."
+            error.startsWith("headless") -> "The Mac has no screen of its own to put the display beside."
+            error.contains("another app's virtual display") -> "This Mac's screen is another app's virtual display (a remote-desktop app, perhaps). One more display beside it could make that app drop it, so the Mac's own display is shown."
+            error.contains("its main one") -> "Something on the Mac keeps making the phone's display its main one (a remote-desktop app, perhaps), so the Mac's own display is shown."
+            else -> "The Mac couldn't make the display: $error"
+        }
+
+        /** The room to ask for, given the last one: the keyboard coming up
+         *  (same width, shorter) doesn't reshape the Mac's display; a turn
+         *  or a taller room does. Rounded to whole dp. */
+        fun steady(prev: Size?, room: Size): Size {
+            val r = Size(room.width.roundToInt().toFloat(), room.height.roundToInt().toFloat())
+            return if (prev == null || prev.width != r.width || r.height > prev.height) r else prev
+        }
+
+        /** A move between displays that changes the picture's shape. */
+        fun reshapes(old: Size, new: Size): Boolean {
+            if (old.width <= 0 || old.height <= 0 || new.width <= 0 || new.height <= 0) return false
+            return abs(old.width / old.height - new.width / new.height) > 0.01f
+        }
+
+        /** A frame of w×h pixels is of the display's shape (to 3%: the capture rounds to even pixels). */
+        fun drawn(w: Int, h: Int, display: Size): Boolean {
+            if (w <= 0 || h <= 0 || display.width <= 0 || display.height <= 0) return false
+            val want = display.width / display.height
+            return abs(w.toFloat() / h - want) / want < 0.03f
+        }
+    }
+}

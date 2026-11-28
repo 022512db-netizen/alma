@@ -1,0 +1,359 @@
+//go:build darwin
+
+package herdr
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/ebitengine/purego/objc"
+)
+
+// TestSlVDHelperProcess is the helper, when TestSlVDHelperLive runs this
+// binary as one.
+func init() {
+	// The helper's probe (slVDLook) in a test binary: TestSlVDProbeProcess.
+	slVDProbeCmd = func() *exec.Cmd {
+		c := exec.Command(os.Args[0], "-test.run=^TestSlVDProbeProcess$")
+		c.Env = append(os.Environ(), "ALMA_VD_PROBE=1")
+		return c
+	}
+}
+
+func TestSlVDProbeProcess(t *testing.T) {
+	if os.Getenv("ALMA_VD_PROBE") != "1" {
+		t.Skip("run by slVDLook")
+	}
+	os.Exit(SlVDProbeMain(os.Stdout))
+}
+
+func TestSlVDHelperProcess(t *testing.T) {
+	if os.Getenv("ALMA_VD_HELPER") != "1" {
+		t.Skip("run by TestSlVDHelperLive")
+	}
+	args := []string{"393", "852", "0"}
+	if a := os.Getenv("ALMA_VD_ARGS"); a != "" {
+		args = strings.Fields(a)
+	}
+	os.Exit(SlVDHelperMain(args, os.Stdin, os.Stdout))
+}
+
+// TestSlVDHelperLive makes the real display on this Mac (ALMA_VD_LIVE=1;
+// needs a Mac with a display, real or virtual, and awake), captures it,
+// and checks the helper's going takes it away.
+func TestSlVDHelperLive(t *testing.T) {
+	if os.Getenv("ALMA_VD_LIVE") != "1" {
+		t.Skip("ALMA_VD_LIVE=1 makes a real display")
+	}
+	if err := slLoadVD(); err != nil {
+		t.Fatal(err)
+	}
+	own := slVD.mainID()
+	cmd, in, sc, info := slVDLiveHelper(t, "393 852 0")
+	t.Logf("display %+v", info)
+	slVDLiveOwnStaysMain(t, own, info, 0)
+	if info.Width != 786 || info.Height != 1704 || info.Scale != 2 {
+		t.Errorf("size %v×%v", info.Width, info.Height)
+	}
+	if !SlVDOnline(info.ID) {
+		t.Fatal("not online")
+	}
+	mb := slVD.bounds(own)
+	if x, y := SlVDBeside(mb.X, mb.Y, 786, 1704, 0); info.X != float64(x) || info.Y != float64(y) {
+		t.Errorf("at %v,%v; main %+v: not left of it (%d,%d)", info.X, info.Y, mb, x, y)
+	}
+	if m := slVD.curMode(info.ID); m == 0 || slVD.modePW(m) != 2*786 {
+		t.Errorf("not drawn at 2×")
+	} else {
+		slVD.cfRelease(m)
+	}
+	srcs, err := SlListSources(true, false)
+	if err != nil {
+		t.Logf("sources: %v", err)
+	}
+	found := false
+	for _, s := range srcs {
+		if d, _, ok := SlParseSource(s.ID); ok && d == info.ID {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("not a capture source: %+v", srcs)
+	} else {
+		var frames atomic.Int32
+		var fw, fh atomic.Int32
+		cp, err := SlStartCapture(SlCaptureOptions{DisplayID: info.ID, MaxW: 4096, MaxH: 4096, FPS: 30, Video: func(f Z4NativeFrame) {
+			frames.Add(1)
+		}})
+		if err != nil {
+			t.Errorf("capture: %v", err)
+		} else {
+			time.Sleep(1500 * time.Millisecond)
+			w, h := cp.Size()
+			fw.Store(int32(w))
+			fh.Store(int32(h))
+			cp.Stop()
+			t.Logf("captured %d frames at %d×%d", frames.Load(), w, h)
+			if w*1704 != h*786 {
+				t.Errorf("capture %d×%d is not the display's shape", w, h)
+			}
+		}
+	}
+	ask := func(w, h float64) (SlVirtualDisplayInfo, string) {
+		fmt.Fprintf(in, "{\"w\":%g,\"h\":%g}\n", w, h)
+		if !sc.Scan() {
+			t.Fatal("no answer")
+		}
+		var re slVDLiveLine
+		if err := json.Unmarshal(sc.Bytes(), &re); err != nil {
+			t.Fatal(err)
+		}
+		return re.SlVirtualDisplayInfo, re.Error
+	}
+	if re, e := ask(393, 852); e != "" || re.ID != info.ID {
+		t.Errorf("same shape again: %+v %q", re, e)
+	}
+	// The phone turned: a shape it has no mode for; a display in the other
+	// slot takes over, above the first, both there for a moment.
+	if _, e := ask(852, 393); e != ErrSlVDShape.Error() {
+		t.Errorf("turn answered %q, want ErrSlVDShape; modes %s", e, slVDModeList(info.ID))
+	}
+	cmd2, in2, sc2, info2 := slVDLiveHelper(t, "852 393 1")
+	ww, wh := SlVDSize(852, 393)
+	mb = slVD.bounds(slVD.mainID())
+	t.Logf("took over: %+v", info2)
+	if x, y := SlVDBeside(mb.X, mb.Y, ww, wh, 1); info2.Width != float64(ww) || info2.Height != float64(wh) || info2.X != float64(x) || info2.Y != float64(y) {
+		t.Errorf("second display %+v, want %d×%d at %d,%d (above the first)", info2, ww, wh, x, y)
+	}
+	// Drawn at 2× (seen from a fresh process: slVDLiveFreshMode).
+	if w, pw := slVDLiveFreshMode(t, info2.ID); w != ww || pw != 2*ww {
+		t.Errorf("second display's mode %d points / %d pixels wide, want %d / %d", w, pw, ww, 2*ww)
+	}
+	if b, ok := slVDLiveSeen(info.ID); !ok || b.X != mb.X-b.W || b.Y != mb.Y {
+		t.Errorf("the first moved to %+v with the second there", b)
+	}
+	SlVDHandOver(info.ID, info2.ID)
+	defer func() {
+		in2.Close()
+		_ = cmd2.Wait()
+	}()
+	start := time.Now()
+	in.Close()
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		t.Logf("helper exited after %v (%v)", time.Since(start), err)
+	case <-time.After(8 * time.Second):
+		cmd.Process.Kill()
+		t.Fatal("helper did not exit")
+	}
+	for end := time.Now().Add(3 * time.Second); time.Now().Before(end) && SlVDOnline(info.ID); {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if SlVDOnline(info.ID) {
+		t.Fatalf("display %d still there %v after close", info.ID, time.Since(start))
+	}
+	t.Logf("gone %v after close", time.Since(start))
+	// The first gone, the one that took over is asked again (slVDMgr does):
+	// still 2×, still in its place.
+	fmt.Fprintf(in2, "{\"w\":852,\"h\":393}\n")
+	if !sc2.Scan() {
+		t.Fatal("no answer from the second")
+	}
+	var again slVDLiveLine
+	if err := json.Unmarshal(sc2.Bytes(), &again); err != nil || again.Error != "" {
+		t.Errorf("second, asked again: %s (%v)", sc2.Bytes(), err)
+	}
+	t.Logf("second, asked again: %+v", again.SlVirtualDisplayInfo)
+	if w, pw := slVDLiveFreshMode(t, info2.ID); w != ww || pw != 2*ww {
+		t.Errorf("second display's mode once alone %d / %d wide, want %d / %d", w, pw, ww, 2*ww)
+	}
+}
+
+type slVDLiveLine struct {
+	SlVirtualDisplayInfo
+	Error string `json:"error"`
+}
+
+// slVDLiveHelper runs a helper (args: phone width, height, slot) and reads
+// where its display is.
+func slVDLiveHelper(t *testing.T, args string) (*exec.Cmd, io.WriteCloser, *bufio.Scanner, SlVirtualDisplayInfo) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestSlVDHelperProcess$")
+	cmd.Env = append(os.Environ(), "ALMA_VD_HELPER=1", "ALMA_VD_ARGS="+args)
+	cmd.Stderr = os.Stderr
+	in, _ := cmd.StdinPipe()
+	out, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	sc := bufio.NewScanner(out)
+	if !sc.Scan() {
+		t.Fatal("no answer")
+	}
+	var info slVDLiveLine
+	if err := json.Unmarshal(sc.Bytes(), &info); err != nil || info.Error != "" {
+		t.Fatalf("helper: %s (%v)", sc.Bytes(), err)
+	}
+	return cmd, in, sc, info.SlVirtualDisplayInfo
+}
+
+// slVDModeList is display id's modes (points/pixels wide, and high), the
+// duplicates (2×) too.
+func slVDModeList(id uint32) string {
+	var out []string
+	slPool(func() {
+		sel := objc.RegisterName
+		opts := objc.ID(objc.GetClass("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), slVD.cfTrue, slVD.dupModes)
+		arr := slVD.allModes(id, uintptr(opts))
+		if arr == 0 {
+			return
+		}
+		defer slVD.cfRelease(arr)
+		for i := 0; i < slVD.arrCount(arr); i++ {
+			m := slVD.arrAt(arr, i)
+			out = append(out, fmt.Sprintf("%dx%d/%d", slVD.modeW(m), slVD.modeH(m), slVD.modePW(m)))
+		}
+	})
+	return strings.Join(out, " ")
+}
+
+// slVDLiveCapture captures display id for a moment and answers its size.
+func slVDLiveCapture(t *testing.T, id uint32) (int, int) {
+	t.Helper()
+	var frames atomic.Int32
+	cp, err := SlStartCapture(SlCaptureOptions{DisplayID: id, MaxW: 4096, MaxH: 4096, FPS: 30, Video: func(Z4NativeFrame) { frames.Add(1) }})
+	if err != nil {
+		t.Errorf("capture %d: %v", id, err)
+		return 0, 0
+	}
+	time.Sleep(1500 * time.Millisecond)
+	w, h := cp.Size()
+	cp.Stop()
+	t.Logf("display %d: %d frames at %d×%d", id, frames.Load(), w, h)
+	return w, h
+}
+
+// TestSlVDLiveOne makes one display (ALMA_VD_ONE="<w> <h> <slot>") and
+// captures it.
+func TestSlVDLiveOne(t *testing.T) {
+	args := os.Getenv("ALMA_VD_ONE")
+	if args == "" {
+		t.Skip(`ALMA_VD_ONE="<w> <h> <slot>" makes a real display`)
+	}
+	if err := slLoadVD(); err != nil {
+		t.Fatal(err)
+	}
+	own := slVD.mainID()
+	cmd, in, _, info := slVDLiveHelper(t, args)
+	defer func() { in.Close(); _ = cmd.Wait() }()
+	t.Logf("display %+v", info)
+	var slot int
+	fmt.Sscan(strings.Fields(args)[2], &slot)
+	slVDLiveOwnStaysMain(t, own, info, slot)
+	slVDLiveCapture(t, info.ID)
+}
+
+// slVDLiveOwnStaysMain checks, from new processes (slVDLook), that the
+// Mac's own display stays the main one, at the origin, with the phone's
+// beside it (SlVDBeside): macOS moves a new display to main a second or two after it
+// came (keepPlaced puts it back).
+func slVDLiveOwnStaysMain(t *testing.T, own uint32, d SlVirtualDisplayInfo, slot int) {
+	t.Helper()
+	vd := &slVDisplay{id: d.ID, own: own, w: int(d.Width), h: int(d.Height), slot: slot}
+	var seen slVDSeen
+	bad := 0
+	for end := time.Now().Add(6 * time.Second); time.Now().Before(end); time.Sleep(300 * time.Millisecond) {
+		var ok bool
+		if seen, ok = slVDLook(); ok && !vd.placedIn(seen) {
+			bad++
+		}
+	}
+	t.Logf("arrangement %+v; %d looks not in place", seen, bad)
+	if !vd.placedIn(seen) {
+		t.Errorf("after 6 s: %+v, want the Mac's own %d main at 0,0 and %d beside it", seen, own, d.ID)
+	}
+}
+
+// TestSlVDLiveModeProc prints ALMA_VD_MODE's display's mode, from a
+// process that first looks after the display came (slVDLiveFreshMode).
+func TestSlVDLiveModeProc(t *testing.T) {
+	var id uint32
+	if _, err := fmt.Sscan(os.Getenv("ALMA_VD_MODE"), &id); err != nil {
+		t.Skip("run by slVDLiveFreshMode")
+	}
+	if err := slLoadVD(); err != nil {
+		t.Fatal(err)
+	}
+	m := slVD.curMode(id)
+	if m == 0 {
+		fmt.Println("MODE 0 0")
+		return
+	}
+	defer slVD.cfRelease(m)
+	fmt.Printf("MODE %d %d\n", slVD.modeW(m), slVD.modePW(m))
+}
+
+// slVDLiveFreshMode is display id's mode (points and pixels wide) as a
+// process with an up-to-date view sees it: this one has no run loop, so
+// its CoreGraphics (and ScreenCaptureKit's scale with it) knows nothing of
+// a display that came after its first look.
+func slVDLiveFreshMode(t *testing.T, id uint32) (int, int) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestSlVDLiveModeProc$", "-test.v")
+	cmd.Env = append(os.Environ(), fmt.Sprintf("ALMA_VD_MODE=%d", id))
+	out, _ := cmd.CombinedOutput()
+	var w, pw int
+	for _, l := range strings.Split(string(out), "\n") {
+		if strings.HasPrefix(l, "MODE ") {
+			fmt.Sscan(strings.TrimPrefix(l, "MODE "), &w, &pw)
+		}
+	}
+	return w, pw
+}
+
+// slVDLiveSeen is display id's bounds as a new process sees them.
+func slVDLiveSeen(id uint32) (slCGRect, bool) {
+	seen, ok := slVDLook()
+	if !ok {
+		return slCGRect{}, false
+	}
+	d, ok := seen.at(id)
+	return slCGRect{X: d.X, Y: d.Y, W: d.W, H: d.H}, ok
+}
+
+// TestSlVDLiveRefusesAnotherAppsDisplay: with another app's virtual display
+// on the Mac (ALMA_VD_FOREIGN=1: a stand-in of a vendor no monitor has, as
+// UU Remote's on HQ) the helper makes nothing and answers ErrSlVDForeign.
+func TestSlVDLiveRefusesAnotherAppsDisplay(t *testing.T) {
+	if os.Getenv("ALMA_VD_FOREIGN") != "1" {
+		t.Skip("ALMA_VD_FOREIGN=1: another app's virtual display is on this Mac")
+	}
+	if err := slLoadVD(); err != nil {
+		t.Fatal(err)
+	}
+	before := len(slOnline())
+	cmd := exec.Command(os.Args[0], "-test.run=^TestSlVDHelperProcess$")
+	cmd.Env = append(os.Environ(), "ALMA_VD_HELPER=1", "ALMA_VD_ARGS=393 852 0")
+	out, _ := cmd.Output()
+	var line slVDLiveLine
+	if err := json.Unmarshal(bytes.TrimSpace(bytes.SplitN(out, []byte("\n"), 2)[0]), &line); err != nil {
+		t.Fatalf("helper said %q (%v)", out, err)
+	}
+	if line.Error != ErrSlVDForeign.Error() {
+		t.Errorf("helper answered %+v, want ErrSlVDForeign", line)
+	}
+	if seen, ok := slVDLook(); ok && len(seen.Displays) != before {
+		t.Errorf("displays after: %+v, want %d as before", seen, before)
+	}
+}

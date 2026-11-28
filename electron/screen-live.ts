@@ -30,6 +30,9 @@
  *                  window: {id, app, title, bundleId?} — the picture is that window alone; width/height
  *                  are then the window's, and input fractions are of the window (absent while locked)
  *                  windowClosed: true — the requested window is gone; this is the whole display again
+ *                  phoneDisplay: bool — (macOS) the picture is the display made at the phone's shape
+ *                  (screen-phone-display.ts); present where the phone may ask for it
+ *                  phoneDisplayError: why the last ask failed (the picture stayed the Mac's own display)
  *                  {type:'windows', windows:[{id, pid, app, bundleId?, title, width, height, displayId,
  *                  focused?, icon?, thumb?, thumbWidth?, thumbHeight?}], error?}   // reply to {type:'windows'}
  *                  {type:'frame', data, width, height, seq}   // with ack=1 the viewer answers
@@ -56,6 +59,10 @@
  *                  {type:'text', text} | {type:'key', key}
  *                  {type:'unlock', password} | {type:'lock'}
  *                  {type:'windows'}                   // the window picker's list (icons + snapshots)
+ *                  {type:'phone_display', size?:{w, h}}   // "Fit to phone screen": show a display made at
+ *                  the phone's shape, for a picture shown in w×h points (sent again as that changes:
+ *                  the keyboard, a fold); size absent goes back to the Mac's own. The display goes
+ *                  the moment the phone leaves.
  *                  {type:'frame_ack', frame}          // with ack=1: frame `frame` (its seq) is drawn
  *                  {type:'viewer_stats', mode, fps, frames, freezes, worstFreezeMs, frozenMs?}   // every few
  *                  seconds: what the viewer drew; freezes counts stills of 2 s and more (GET /api/screen-live/diag)
@@ -74,7 +81,8 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { WebSocket } from 'ws';
-import { iabRtcBridge, type RtcDisplaySource, type RtcIceServer, type RtcSession } from './iab-rtc-bridge';
+import { iabRtcBridge, type RtcDisplaySource, type RtcIceServer, type RtcSession, type VirtualDisplayInfo } from './iab-rtc-bridge';
+import { parsePhoneSize, PhoneDisplays } from './screen-phone-display';
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
 import { openLinuxScreen, type LinuxScreen, type ScreenDisplay, type ScreenWindowListing } from './screen-linux';
 import { openWindowsScreen } from './screen-windows';
@@ -321,7 +329,13 @@ function scheduleRelock() {
     }, RELOCK_GRACE_MS);
 }
 
+/** The display at the phone's shape (one for the Mac, see screen-phone-display.ts). */
+export const phoneDisplays = new PhoneDisplays(iabRtcBridge);
+
 function displayInfo(displayId?: number) {
+    // The phone's display, before (and while) the Mac's list has it.
+    const phone = phoneDisplays.current;
+    if (phone && displayId === phone.id) return { id: phone.id, width: phone.width, height: phone.height, scale: phone.scale || 2 };
     const all = screen.getAllDisplays();
     const d = (displayId !== undefined ? all.find(x => x.id === displayId) : undefined) ?? screen.getPrimaryDisplay();
     return { id: d.id, width: d.bounds.width, height: d.bounds.height, scale: d.scaleFactor };
@@ -330,7 +344,8 @@ function displayInfo(displayId?: number) {
 /** The Mac's displays for the phone's picker; the main display (menu bar) leads. */
 function macDisplays(): ScreenDisplay[] {
     const primary = screen.getPrimaryDisplay().id;
-    return screen.getAllDisplays().map((d, i) => ({
+    // The phone's display is not one to pick.
+    return screen.getAllDisplays().filter(d => !phoneDisplays.wasPhoneDisplay(d)).map((d, i) => ({
         id: d.id,
         name: d.label || (d.internal ? 'Built-in Display' : `Display ${i + 1}`),
         width: d.bounds.width,
@@ -349,6 +364,8 @@ function pickDisplay(list: ScreenDisplay[], requested?: number): ScreenDisplay |
 async function displaySource(display: ReturnType<typeof displayInfo>, edge: number): Promise<RtcDisplaySource | undefined> {
     if (process.platform !== 'darwin') return undefined;
     if (systemPreferences.getMediaAccessStatus('screen') !== 'granted') return undefined;
+    // Just made: the capture finds it by its id before the source list does.
+    if (phoneDisplays.isPhoneDisplay(display.id)) return { kind: 'display', id: `screen:${display.id}:0`, maxWidth: edge, maxHeight: edge };
     try {
         const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
         const match = sources.find(s => s.display_id === String(display.id)) ?? sources[0];
@@ -494,6 +511,13 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let windowId = process.platform === 'darwin' || process.platform === 'win32' ? options.windowId : undefined;
     let windowInfo: { app: string; title: string; bundleId?: string; width: number; height: number; displayId: number } | null = null;
     let windowsListing = false;
+    // "Fit to phone screen": the display made at the phone's shape while it
+    // is shown, why the last ask failed, and what showed before it.
+    let phoneShown: VirtualDisplayInfo | null = null;
+    let phoneError: string | undefined;
+    let beforePhone: { displayId?: number; windowId?: number } | null = null;
+    // What the phone last started the video with (to start it again on another display).
+    let rtcArgs: { relayOnly: boolean; audio: boolean; hevc444: boolean } | null = null;
     // Behind the lock screen there are no windows to show: the display is.
     const windowMode = () => windowId !== undefined && windowInfo !== null && !locked;
     // Linux and Windows have no helper: the desktop's own grabs and input
@@ -537,6 +561,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             ...(displays && displays.length > 0 ? { displays } : {}),
             ...((!ownGrabs && process.platform === 'darwin' && helper) || ownScreen?.windows ? { windows: true } : {}),
             ...(win && windowId !== undefined ? { window: { id: windowId, app: win.app, title: win.title, bundleId: win.bundleId } } : {}),
+            ...(process.platform === 'darwin' && !ownGrabs ? { phoneDisplay: phoneShown !== null } : {}),
+            ...(phoneError ? { phoneDisplayError: phoneError } : {}),
             ...extra,
         });
     };
@@ -1143,12 +1169,16 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                         .catch(e => sendError(e instanceof Error ? e.message : String(e)));
                 }
                 break;
+            case 'phone_display':
+                void setPhoneDisplay(parsePhoneSize(msg.size));
+                break;
             case 'rtc_start':
                 videoView = parseVideoView(msg.view);
                 videoQuality = parseVideoQuality(msg.quality);
                 videoBackground = false;
                 // codecs ['hevc444']: a Mac viewer decodes H.265 4:4:4.
-                void startRtc(msg.relayOnly === true, msg.audio === true, Array.isArray(msg.codecs) && msg.codecs.includes('hevc444'));
+                rtcArgs = { relayOnly: msg.relayOnly === true, audio: msg.audio === true, hevc444: Array.isArray(msg.codecs) && msg.codecs.includes('hevc444') };
+                void startRtc(rtcArgs.relayOnly, rtcArgs.audio, rtcArgs.hevc444);
                 break;
             case 'rtc_quality': {
                 if ('view' in msg) videoView = parseVideoView(msg.view) ?? videoView;
@@ -1198,6 +1228,112 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             ...(resized ? { sourceWidth: src.w, sourceHeight: src.h } : {}),
         });
     };
+    // ---- "Fit to phone screen" (screen-phone-display.ts) ----
+    /**
+     * The video now shows `display` (the phone's display came or went). A
+     * display capture moves on the same connection: the phone keeps its
+     * last picture until the first of the new display, no black frame and
+     * no new connection. Anything else (a window to go back to, a bridge
+     * that can't) starts the video again.
+     */
+    const moveVideo = () => {
+        if (!rtc) return;
+        if (!rtcCaptures) {
+            // The pump's screenshots follow displayId; the encoder takes the new size as it comes.
+            refitVideo(false);
+            return;
+        }
+        if (rtcNative && !windowMode() && windowId === undefined) {
+            const src = videoSourceSize();
+            const l = videoLimits(src.w, src.h, videoView, videoQuality, videoBackground);
+            rtc.update({ display: display.id, maxWidth: l.edge, maxHeight: l.edge, fps: l.fps, maxBitrate: l.maxBitrate });
+            return;
+        }
+        restartVideo();
+    };
+    const restartVideo = () => {
+        if (rtc && rtcArgs) void startRtc(rtcArgs.relayOnly, rtcArgs.audio, rtcArgs.hevc444);
+    };
+    const phoneKey = `screen-${diagId}`;
+    const phoneHolder = { lost: () => leavePhoneDisplay('Another phone is showing its own display') };
+    let phoneOps: Promise<void> = Promise.resolve();
+    /** Shows the phone's display for a picture of `size` points, or (null) the Mac's own again. */
+    const setPhoneDisplay = (size: { w: number; h: number } | null) => {
+        phoneOps = phoneOps
+            .then(async () => {
+                if (closed) return;
+                if (!size) {
+                    phoneError = undefined;
+                    if (phoneShown) await leavePhoneDisplay();
+                    else sendStatus();
+                    return;
+                }
+                if (ownGrabs || process.platform !== 'darwin') {
+                    phoneError = 'unsupported: only a Mac can make a display at the phone\'s shape';
+                    sendStatus();
+                    return;
+                }
+                let info: VirtualDisplayInfo;
+                try {
+                    info = await phoneDisplays.show(phoneKey, phoneHolder, size.w, size.h);
+                } catch (e) {
+                    // The Mac's own display goes on showing; the phone says why.
+                    phoneError = e instanceof Error ? e.message : String(e);
+                    console.warn('[screen-live] phone display:', phoneError);
+                    sendStatus();
+                    return;
+                }
+                if (closed) {
+                    void phoneDisplays.hide(phoneKey);
+                    return;
+                }
+                phoneError = undefined;
+                const prev = phoneShown;
+                if (!prev) {
+                    beforePhone = { displayId, windowId };
+                    windowId = undefined;
+                    windowInfo = null;
+                }
+                phoneShown = info;
+                displayId = info.id;
+                display = displayInfo(info.id);
+                displays = macDisplays();
+                sendStatus();
+                if (!prev || prev.id !== info.id || prev.width !== info.width || prev.height !== info.height) {
+                    console.log(`[screen-live] phone display ${info.id}: ${info.width}×${info.height} for a ${size.w}×${size.h} phone`);
+                    moveVideo();
+                }
+                schedule(0);
+            })
+            .catch(e => console.warn('[screen-live] phone display:', e instanceof Error ? e.message : e));
+        return phoneOps;
+    };
+    /** Back to what showed before the phone's display, then the display goes. */
+    const leavePhoneDisplay = async (why?: string) => {
+        const gone = phoneShown;
+        if (!gone) return;
+        phoneShown = null;
+        const back = beforePhone;
+        beforePhone = null;
+        if (why) phoneError = why;
+        if (!closed) {
+            const list = macDisplays();
+            displayId = back?.displayId;
+            if (displayId !== undefined && !list.some(d => d.id === displayId)) displayId = undefined;
+            windowId = back?.windowId;
+            windowInfo = null;
+            display = displayInfo(displayId);
+            // The capture leaves the display before it goes.
+            moveVideo();
+        }
+        // Another phone took it: it is no longer this one's to take away.
+        if (!why) await phoneDisplays.hide(phoneKey);
+        if (closed) return;
+        displays = macDisplays();
+        sendStatus();
+        schedule(0);
+    };
+
     const stopRtc = (state: string, extra: Record<string, unknown> = {}) => {
         const wasConnected = rtcConnected;
         const session = rtc;
@@ -1301,6 +1437,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                         videoHidesCursor = rtcNative && hidesCursor === true;
                         applyCursorPlan();
                         console.log(`[screen-live] video source: ${kind}${audio ? (withSound ? ', with sound' : ', no sound') : ''}`);
+                    },
+                    onRetargetFailed: error => {
+                        if (rtc !== session) return;
+                        console.warn(`[screen-live] video could not move to display ${display.id}: ${error}`);
+                        restartVideo();
                     },
                     onStats: stats => {
                         if (rtc !== session) return;
@@ -1555,6 +1696,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         ownScreen?.close();
         if (powerSaveBlocker.isStarted(sleepBlocker)) powerSaveBlocker.stop(sleepBlocker);
         stopRtc('closed');
+        // The phone's display goes with its phone, at once.
+        if (phoneShown) {
+            phoneShown = null;
+            void phoneDisplays.hide(phoneKey);
+        }
         void fs.unlink(tmpPath).catch(() => undefined);
     });
 }

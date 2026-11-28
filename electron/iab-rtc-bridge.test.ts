@@ -88,6 +88,59 @@ describe('native bridge (the desktop app over /ws/iab-host)', () => {
     });
 });
 
+describe('virtual display (Fit to phone screen) over the native bridge', () => {
+    it('asks for it, hears where it is, takes it away, and refuses where the bridge cannot', async () => {
+        iabRtcBridge.configure(23001);
+        const host = new FakeHostSocket();
+        iabRtcBridge.attachNativeHost(host as unknown as WebSocket);
+        host.bridge({ t: 'ready', codecs: ['video/H264'] });
+        expect(iabRtcBridge.virtualDisplays).toBe(false);
+        await expect(iabRtcBridge.virtualDisplay('k', 393, 852)).rejects.toThrow(/unsupported/);
+
+        host.bridge({ t: 'ready', codecs: ['video/H264'], virtualDisplay: true });
+        expect(iabRtcBridge.virtualDisplays).toBe(true);
+        const made = iabRtcBridge.virtualDisplay('k', 393, 852);
+        expect(host.sent.at(-1)?.m).toEqual({ t: 'vdisplay', id: 'k', width: 393, height: 852 });
+        host.bridge({ t: 'vdisplay', id: 'k', displayId: 7, x: 1512, y: -1704, width: 786, height: 1704, scale: 2 });
+        await expect(made).resolves.toMatchObject({ id: 7, x: 1512, y: -1704, width: 786, height: 1704, scale: 2 });
+
+        const failed = iabRtcBridge.virtualDisplay('k', 393, 852);
+        host.bridge({ t: 'vdisplay', id: 'k', error: 'headless: no monitor' });
+        await expect(failed).rejects.toThrow('headless: no monitor');
+
+        const gone = iabRtcBridge.virtualDisplay('k', 0, 0);
+        host.bridge({ t: 'vdisplay', id: 'k', removed: true });
+        await expect(gone).resolves.toBeNull();
+
+        // The app goes: an ask still waiting fails.
+        const waiting = iabRtcBridge.virtualDisplay('k', 393, 852);
+        host.readyState = 3;
+        host.emit('close');
+        await expect(waiting).rejects.toThrow(/closed/);
+        expect(iabRtcBridge.virtualDisplays).toBe(false);
+    });
+
+    it('passes a capture that could not move displays to the session', async () => {
+        iabRtcBridge.configure(23001);
+        const host = new FakeHostSocket();
+        iabRtcBridge.attachNativeHost(host as unknown as WebSocket);
+        host.bridge({ t: 'ready', codecs: ['video/H264'], virtualDisplay: true });
+        const failed: string[] = [];
+        const session = await iabRtcBridge.createSession({
+            iceServers: [],
+            source: { kind: 'display', id: 'screen:1:0' },
+            handlers: { onOffer() {}, onIce() {}, onInput() {}, onState() {}, onRetargetFailed: e => failed.push(e) },
+        } as Parameters<typeof iabRtcBridge.createSession>[0]);
+        session.update({ display: 7, maxWidth: 3408, maxHeight: 3408 });
+        expect(host.sent.at(-1)?.m).toEqual({ t: 'update', id: session.id, display: 7, maxWidth: 3408, maxHeight: 3408 });
+        host.bridge({ t: 'retarget', id: session.id, error: 'display 7 not found' });
+        expect(failed).toEqual(['display 7 not found']);
+        session.close();
+        host.readyState = 3;
+        host.emit('close');
+    });
+});
+
 describe('bridgeCanvasOptions', () => {
     it('keeps the Linux bridge canvas off the GPU, where NVIDIA/Wayland feeds the encoder blank (green) frames', () => {
         expect(bridgeCanvasOptions('linux')).toEqual({ alpha: false, willReadFrequently: true });

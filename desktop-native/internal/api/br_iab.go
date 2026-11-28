@@ -53,6 +53,9 @@ type BrIabHost struct {
 	// SlRtcCodecs and SlOnRtc: sl_rtcbridge.go, the WebRTC bridge.
 	SlRtcCodecs func() []string
 	SlOnRtc     func(m json.RawMessage)
+	// SlRtcVirtualDisplay says whether the bridge makes the display at the
+	// phone's shape (app/sl_vdisplay.go); ready says so as virtualDisplay.
+	SlRtcVirtualDisplay func() bool
 
 	mu      sync.Mutex
 	conn    *websocket.Conn

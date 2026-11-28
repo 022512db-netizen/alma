@@ -538,3 +538,40 @@ func TestSlBridgeFrameBeforeSender(t *testing.T) {
 		t.Fatal("later pictures did not go straight to the sender")
 	}
 }
+
+// TestSlBridgeRetarget: the phone's display came (or went): the capture
+// moves to it on the same connection, the sender is told the new size,
+// and the server hears it as a source.
+func TestSlBridgeRetarget(t *testing.T) {
+	h := newSlHarness()
+	h.in(slCreateMsg("s1", map[string]any{"kind": "display", "id": "screen:1:0", "maxWidth": 2560, "maxHeight": 2560}, false))
+	first, r := h.caps[0], h.rtcs[0]
+	h.capFn = func(o herdr.SlCaptureOptions) (herdr.SlCapture, error) {
+		c := &slFakeCap{o: o, w: 1572, h: 3408}
+		h.caps = append(h.caps, c)
+		return c, nil
+	}
+	h.in(map[string]any{"t": "update", "id": "s1", "display": 7, "maxWidth": 3408, "maxHeight": 3408, "fps": 30})
+	if !first.stopped || len(h.caps) != 2 || h.caps[1].o.DisplayID != 7 || h.caps[1].o.MaxW != 3408 {
+		t.Fatalf("capture not moved: stopped=%v caps=%d", first.stopped, len(h.caps))
+	}
+	if len(h.rtcs) != 1 || r.closed {
+		t.Fatal("the connection was remade")
+	}
+	// A box for both shapes: the picture held from the old display is not refitted.
+	if l := r.limits[len(r.limits)-1]; l.MaxW != 2560 || l.MaxH != 3408 {
+		t.Fatalf("sender limits %+v", l)
+	}
+	out := h.sent()
+	last := out[len(out)-1]
+	if last["t"] != "source" || last["width"] != float64(1572) || last["display"] != float64(7) {
+		t.Fatalf("source after retarget %v", last)
+	}
+	// A display that can't be captured: the server is told, to start over.
+	h.capFn = func(o herdr.SlCaptureOptions) (herdr.SlCapture, error) { return nil, errors.New("display 8 not found") }
+	h.in(map[string]any{"t": "update", "id": "s1", "display": 8})
+	out = h.sent()
+	if last = out[len(out)-1]; last["t"] != "retarget" || last["error"] != "display 8 not found" {
+		t.Fatalf("failed retarget %v", last)
+	}
+}

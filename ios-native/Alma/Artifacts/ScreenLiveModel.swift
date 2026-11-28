@@ -117,6 +117,41 @@ struct ScreenWindowChoice: Identifiable, Equatable, Sendable {
     }
 }
 
+/// What "Fit to phone screen" has told the Mac on this socket, and what to
+/// tell it next. Told once per change, never on every status: the Mac
+/// answers each ask with a status, and a status that asked again would loop
+/// (and a phone that lost the display to another would take it straight back).
+struct ScreenPhoneFit: Equatable {
+    /// The stage's room in points: the shape to ask for.
+    var canvas: CGSize?
+    /// What this socket was last told (nil: nothing yet; .some(nil): off).
+    var sent: CGSize??
+
+    /// What to send now, if anything (.some(nil): off), noting it sent.
+    mutating func ask(on: Bool, offered: Bool) -> CGSize?? {
+        guard offered else { return nil }
+        if on, canvas == nil { return nil } // the stage isn't up yet: it says
+        let want: CGSize? = on ? canvas : nil
+        if sent == nil, want == nil { return nil } // off already: the Mac starts off
+        if let sent, sent == want { return nil }
+        sent = .some(want)
+        return .some(want)
+    }
+
+    /// A move between displays that changes the picture's shape.
+    static func reshapes(from old: CGSize, to new: CGSize) -> Bool {
+        guard old.width > 0, old.height > 0, new.width > 0, new.height > 0 else { return false }
+        return abs(old.width / old.height - new.width / new.height) > 0.01
+    }
+
+    /// A frame of `px` pixels is of the display's shape (to 3%: the capture rounds to even pixels).
+    static func drawn(_ px: CGSize, fits display: CGSize) -> Bool {
+        guard px.width > 0, px.height > 0, display.width > 0, display.height > 0 else { return false }
+        let want = display.width / display.height
+        return abs(px.width / px.height - want) / want < 0.03
+    }
+}
+
 /// The page a Control picker is drawn on.
 enum ScreenPickerHost: Sendable {
     case page, fullScreen
@@ -135,6 +170,18 @@ final class ScreenLiveModel: Identifiable {
         didSet { if displaySize != oldValue { centerCursor() } }
     }
     private(set) var displayId: Int?
+    /// The Mac can make a display at the phone's shape (its status says so).
+    private(set) var phoneDisplayOffered = false
+    /// The picture is that display.
+    private(set) var phoneDisplayShown = false
+    /// The shape the picture is still laid out at while it moves onto, or
+    /// off, the phone's display: the old shape until a frame of the new one
+    /// is drawn, so the stage never shows the old picture stretched, or a
+    /// black box, and then eases into the new shape (ScreenStage.morph).
+    private(set) var shapeHold: CGSize?
+    @ObservationIgnored private var shapeHoldEnd: Task<Void, Never>?
+    @ObservationIgnored private var phoneFit = ScreenPhoneFit()
+    @ObservationIgnored private var phoneReport: Task<Void, Never>?
     /// The computer's monitors when it has several to choose from (empty
     /// when it has one, or is an Alma that doesn't offer a choice).
     private(set) var displays: [ScreenDisplayChoice] = []
@@ -261,6 +308,18 @@ final class ScreenLiveModel: Identifiable {
     /// Mouse mode's scroll direction; natural (the content follows the
     /// fingers) unless turned off.
     static let naturalScrollKey = "screen.naturalScroll"
+    /// "Fit to phone screen" (Settings): the Mac shows the phone a display it
+    /// makes at the phone's shape, an extra one beside its own, so the
+    /// picture fills the phone instead of sitting in black bars. Off by
+    /// default; the Mac takes the display away when it goes off or the
+    /// phone leaves (electron/screen-phone-display.ts).
+    static let fitPhoneKey = "screen.fitPhone"
+    /// Why the Mac couldn't, the last time it was asked (Settings shows it).
+    static let fitPhoneErrorKey = "screen.fitPhoneError"
+    static var fitPhone: Bool { UserDefaults.standard.bool(forKey: fitPhoneKey) }
+    #if DEBUG
+    private static var devFlipStarted = false
+    #endif
     static var naturalScroll: Bool { UserDefaults.standard.object(forKey: naturalScrollKey) as? Bool ?? true }
     private static let mouseHintKey = "screen.mouseHintSeen"
     private static let touchHintKey = "screen.touchHintSeen"
@@ -411,9 +470,26 @@ final class ScreenLiveModel: Identifiable {
             center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.sendQuality(["background": .bool(false)]) }
             },
+            // "Fit to phone screen" switched in Settings while the screen is open.
+            center.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.syncPhoneDisplay() }
+            },
         ]
         #if DEBUG
         if DevFlags.screenMouse == "1" { showMouseHint() }
+        // ALMA_DEV_FIT_PHONE_FLIP=<seconds>: "Fit to phone screen" switched
+        // every so often while the screen shows (a recording of the switch).
+        // Once per process: the app holds more than one model, and each
+        // flipping it would switch it straight back.
+        if let s = ProcessInfo.processInfo.environment["ALMA_DEV_FIT_PHONE_FLIP"].flatMap(Double.init), s > 0, !Self.devFlipStarted {
+            Self.devFlipStarted = true
+            Task { @MainActor in
+                for _ in 0..<4 {
+                    try? await Task.sleep(for: .seconds(s))
+                    UserDefaults.standard.set(!Self.fitPhone, forKey: Self.fitPhoneKey)
+                }
+            }
+        }
         #endif
     }
 
@@ -685,6 +761,7 @@ final class ScreenLiveModel: Identifiable {
                     let s = try await backend.socket(path: socketPath)
                     socket = s
                     connected = true
+                    phoneFit.sent = nil
                     lastError = nil
                     attempt = 0
                     freeze.reset(now: Date())
@@ -1023,9 +1100,15 @@ final class ScreenLiveModel: Identifiable {
         switch json["type"]?.string {
         case "status":
             bound = json["bound"]?.bool ?? false
+            let before = displaySize
+            let wasShown = phoneDisplayShown
+            phoneDisplayOffered = json["phoneDisplay"]?.bool != nil
+            phoneDisplayShown = json["phoneDisplay"]?.bool ?? false
             if let w = json["width"]?.double, let h = json["height"]?.double, w > 0, h > 0 {
                 displaySize = CGSize(width: w, height: h)
             }
+            if wasShown != phoneDisplayShown { holdShape(before) }
+            if bound { notePhoneDisplayError(json["phoneDisplayError"]?.string) }
             if let id = json["displayId"]?.double { displayId = Int(id) }
             if let list = json["displays"]?.array {
                 displays = list.compactMap(ScreenDisplayChoice.init)
@@ -1053,6 +1136,7 @@ final class ScreenLiveModel: Identifiable {
             if !bound { frame = nil; scrollInfo = nil }
             if bound { requestRTC() }
             if bound { sendMouseMode() }
+            if bound { syncPhoneDisplay() }
             if bound, frame == nil, DevFlags.screenFakeFrame { seedFakeFrame() }
         case "frame":
             guard let b64 = json["data"]?.string, let data = Data(base64Encoded: b64) else { return }
@@ -1299,6 +1383,99 @@ final class ScreenLiveModel: Identifiable {
         }
     }
 
+    // MARK: - Fit to phone screen
+
+    /// The stage's room, in points (its steady size: the keyboard coming up
+    /// doesn't reshape the Mac's display). The first is told at once, a
+    /// change once it has held still a moment (a turn, a resize).
+    func notePhoneCanvas(_ size: CGSize) {
+        let s = CGSize(width: size.width.rounded(), height: size.height.rounded())
+        guard s.width >= 100, s.height >= 100, s != phoneFit.canvas else { return }
+        let first = phoneFit.canvas == nil
+        phoneFit.canvas = s
+        phoneReport?.cancel()
+        if first { syncPhoneDisplay(); return }
+        phoneReport = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard let self, !Task.isCancelled else { return }
+            syncPhoneDisplay()
+        }
+    }
+
+    /// Tells the Mac what the setting wants, if it changed since it was last told.
+    func syncPhoneDisplay() {
+        guard connected, bound, case .some(let want) = phoneFit.ask(on: Self.fitPhone, offered: phoneDisplayOffered) else { return }
+        var msg: [String: JSONValue] = ["type": "phone_display"]
+        if let want {
+            msg["size"] = ["w": .number(Double(want.width)), "h": .number(Double(want.height))]
+        }
+        Log.view.info("screen: fit to phone \(want.map { "\(Int($0.width))×\(Int($0.height))" } ?? "off")")
+        sendOnSocket(.object(msg))
+    }
+
+    /// Keeps Settings' reason up to date: the Mac's, or that it can't at all.
+    private func notePhoneDisplayError(_ error: String?) {
+        let why: String?
+        if !phoneDisplayOffered {
+            why = Self.fitPhone ? String(localized: "This computer can't make a display at the phone's shape. It needs a Mac with the latest Alma.") : nil
+        } else {
+            why = error.map(Self.phoneDisplayReason)
+        }
+        let d = UserDefaults.standard
+        if d.string(forKey: Self.fitPhoneErrorKey) != why { d.set(why, forKey: Self.fitPhoneErrorKey) }
+    }
+
+    /// The Mac's reason, in the phone's words where it is one we know.
+    nonisolated static func phoneDisplayReason(_ error: String) -> String {
+        if error.hasPrefix("Another phone") {
+            return String(localized: "Another phone is using it. Turn this off and on again to take it back.")
+        }
+        if error.hasPrefix("unsupported") {
+            return String(localized: "This computer can't make a display at the phone's shape. It needs a Mac with the latest Alma.")
+        }
+        if error.hasPrefix("headless") {
+            return String(localized: "The Mac has no screen of its own to put the display beside.")
+        }
+        if error.contains("another app's virtual display") {
+            return String(localized: "This Mac's screen is another app's virtual display (a remote-desktop app, perhaps). One more display beside it could make that app drop it, so the Mac's own display is shown.")
+        }
+        if error.contains("its main one") {
+            return String(localized: "Something on the Mac keeps making the phone's display its main one (a remote-desktop app, perhaps), so the Mac's own display is shown.")
+        }
+        return String(localized: "The Mac couldn't make the display: \(error)")
+    }
+
+    /// The picture's shape is about to change (onto or off the phone's
+    /// display): keep the old one until a frame of the new one is drawn,
+    /// for a second and a half at most.
+    private func holdShape(_ old: CGSize) {
+        guard frame != nil || videoTrack != nil, ScreenPhoneFit.reshapes(from: old, to: displaySize) else { return }
+        if shapeHold == nil { shapeHold = old }
+        shapeHoldEnd?.cancel()
+        shapeHoldEnd = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard let self, !Task.isCancelled else { return }
+            releaseShape()
+        }
+    }
+
+    /// A frame of `size` pixels was drawn: one at the new shape ends the hold.
+    func noteDrawn(_ size: CGSize) {
+        guard shapeHold != nil, ScreenPhoneFit.drawn(size, fits: displaySize) else { return }
+        releaseShape()
+    }
+
+    private func releaseShape() {
+        shapeHoldEnd?.cancel()
+        shapeHoldEnd = nil
+        guard shapeHold != nil else { return }
+        if UIAccessibility.isReduceMotionEnabled {
+            shapeHold = nil
+        } else {
+            withAnimation(ScreenStage.morph) { shapeHold = nil }
+        }
+    }
+
     /// The stage shows the picture at `size` device pixels (its 1× fit
     /// times the zoom); told to the Mac once it has held still a moment.
     func noteView(_ size: CGSize) {
@@ -1462,6 +1639,7 @@ final class ScreenLiveModel: Identifiable {
             if let image {
                 frame = image
                 lastFrameAt = Date()
+                noteDrawn(image.size)
                 if displaySize == .zero { displaySize = image.size }
                 if let seq {
                     // Drawn: the computer may send the next one.

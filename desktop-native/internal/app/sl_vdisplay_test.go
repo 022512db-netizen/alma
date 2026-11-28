@@ -1,0 +1,218 @@
+package app
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+)
+
+type fakeVDProc struct {
+	id         uint32
+	w, h       float64
+	slot       int
+	closed     bool
+	failResize bool
+}
+
+// Resize: any other shape takes a new display.
+func (p *fakeVDProc) Resize(w, h float64) (herdr.SlVirtualDisplayInfo, error) {
+	if p.failResize {
+		return herdr.SlVirtualDisplayInfo{}, errors.New("no")
+	}
+	if w != p.w || h != p.h {
+		return herdr.SlVirtualDisplayInfo{}, herdr.ErrSlVDShape
+	}
+	p.w, p.h = w, h
+	return herdr.SlVirtualDisplayInfo{ID: p.id, Width: w * 2, Height: h * 2, Scale: 2}, nil
+}
+func (p *fakeVDProc) Close() { p.closed = true }
+
+type fakeVD struct {
+	m        *slVDMgr
+	procs    []*fakeVDProc
+	gone     []uint32
+	moved    [][2]uint32
+	restored int
+	pending  []func()
+	failed   error
+}
+
+func newFakeVD() *fakeVD {
+	f := &fakeVD{}
+	f.m = &slVDMgr{
+		spawn: func(w, h float64, slot int) (slVDProc, herdr.SlVirtualDisplayInfo, error) {
+			if f.failed != nil {
+				return nil, herdr.SlVirtualDisplayInfo{}, f.failed
+			}
+			p := &fakeVDProc{id: uint32(7 + len(f.procs)), w: w, h: h, slot: slot}
+			f.procs = append(f.procs, p)
+			return p, herdr.SlVirtualDisplayInfo{ID: p.id, X: 1512, Y: -1704, Width: w * 2, Height: h * 2, Scale: 2}, nil
+		},
+		gone:     func(id uint32) { f.gone = append(f.gone, id) },
+		handOver: func(from, to uint32) { f.moved = append(f.moved, [2]uint32{from, to}) },
+		snapshot: func() herdr.SlVDWindows { return nil },
+		restore:  func(herdr.SlVDWindows) { f.restored++ },
+		later:    func(fn func()) { f.pending = append(f.pending, fn) },
+	}
+	return f
+}
+
+// runLater runs what the manager put off (the old display's going).
+func (f *fakeVD) runLater() {
+	p := f.pending
+	f.pending = nil
+	for _, fn := range p {
+		fn()
+	}
+}
+
+func TestSlVDOnMakesTheDisplayOffTakesItAway(t *testing.T) {
+	f := newFakeVD()
+	r := f.m.request("s1", 393, 852)
+	if r["error"] != nil || r["displayId"] != uint32(7) || r["width"] != 786.0 {
+		t.Fatalf("on: %v", r)
+	}
+	if len(f.procs) != 1 || f.procs[0].slot != 0 {
+		t.Fatalf("helpers: %d, want 1 in slot 0", len(f.procs))
+	}
+	// The same shape again: the same display.
+	r = f.m.request("s1", 393, 852)
+	if r["error"] != nil || r["displayId"] != uint32(7) || len(f.procs) != 1 {
+		t.Fatalf("again: %v, helpers %d", r, len(f.procs))
+	}
+	r = f.m.request("s1", 0, 0)
+	if r["removed"] != true || !f.procs[0].closed || len(f.gone) != 1 || f.gone[0] != 7 || f.restored != 1 {
+		t.Fatalf("off: %v closed=%v gone=%v restored=%d", r, f.procs[0].closed, f.gone, f.restored)
+	}
+	if f.m.proc != nil {
+		t.Fatal("still held after off")
+	}
+}
+
+func TestSlVDNewShapeTakesANewDisplay(t *testing.T) {
+	f := newFakeVD()
+	f.m.request("s1", 393, 852)
+	// The phone turned: a shape the display has no mode for. The new one,
+	// in the other slot, answers at once; the old one stays until the
+	// video moved.
+	r := f.m.request("s1", 852, 393)
+	if r["error"] != nil || r["displayId"] != uint32(8) || len(f.procs) != 2 || f.procs[1].slot != 1 {
+		t.Fatalf("new shape: %v, helpers %d", r, len(f.procs))
+	}
+	if f.procs[0].closed {
+		t.Fatal("the old display went before the video could move")
+	}
+	f.runLater()
+	if !f.procs[0].closed || len(f.gone) != 1 || f.gone[0] != 7 {
+		t.Fatalf("old: closed=%v gone=%v", f.procs[0].closed, f.gone)
+	}
+	if len(f.moved) != 1 || f.moved[0] != [2]uint32{7, 8} {
+		t.Fatalf("windows moved %v, want 7→8", f.moved)
+	}
+	if f.restored != 0 {
+		t.Fatal("windows put back while a display still shows")
+	}
+	// Turned back: slot 0 again.
+	r = f.m.request("s1", 393, 852)
+	if r["displayId"] != uint32(9) || f.procs[2].slot != 0 {
+		t.Fatalf("again: %v", r)
+	}
+	f.m.closeAll()
+	if !f.procs[1].closed || !f.procs[2].closed || f.restored != 1 {
+		t.Fatalf("close: %v %v restored=%d", f.procs[1].closed, f.procs[2].closed, f.restored)
+	}
+}
+
+func TestSlVDOffWhileTheOldDisplayIsGoing(t *testing.T) {
+	f := newFakeVD()
+	f.m.request("s1", 393, 852)
+	f.m.request("s1", 852, 393)
+	f.m.request("s1", 0, 0)
+	if !f.procs[0].closed || !f.procs[1].closed || len(f.gone) != 2 || f.restored != 1 {
+		t.Fatalf("off: closed %v %v gone=%v restored=%d", f.procs[0].closed, f.procs[1].closed, f.gone, f.restored)
+	}
+	if len(f.moved) != 0 {
+		t.Fatalf("windows moved onto a display that is going: %v", f.moved)
+	}
+	f.runLater() // its timer: nothing left to do
+	if len(f.gone) != 2 {
+		t.Fatalf("gone twice: %v", f.gone)
+	}
+}
+
+func TestSlVDNewShapeFailureKeepsTheOldDisplay(t *testing.T) {
+	f := newFakeVD()
+	f.m.request("s1", 393, 852)
+	f.failed = errors.New("no room for another display")
+	r := f.m.request("s1", 852, 393)
+	if r["error"] != nil || r["displayId"] != uint32(7) || f.procs[0].closed {
+		t.Fatalf("new shape failure: %v", r)
+	}
+}
+
+func TestSlVDDisconnectTakesTheDisplayAway(t *testing.T) {
+	f := newFakeVD()
+	f.m.request("s1", 393, 852)
+	f.m.closeAll()
+	if !f.procs[0].closed || len(f.gone) != 1 {
+		t.Fatalf("disconnect: closed=%v gone=%v", f.procs[0].closed, f.gone)
+	}
+	f.m.closeAll() // nothing left: no second removal
+	if len(f.gone) != 1 {
+		t.Fatalf("gone twice: %v", f.gone)
+	}
+}
+
+func TestSlVDCreationFailureIsAnswered(t *testing.T) {
+	f := newFakeVD()
+	f.failed = errors.New("headless: this Mac has no display of its own")
+	r := f.m.request("s1", 393, 852)
+	if r["error"] != "headless: this Mac has no display of its own" || r["displayId"] != nil {
+		t.Fatalf("failure: %v", r)
+	}
+	if f.m.proc != nil {
+		t.Fatal("held after a failure")
+	}
+}
+
+func TestSlVDAnotherSessionTakesItOver(t *testing.T) {
+	f := newFakeVD()
+	f.m.request("s1", 393, 852)
+	f.m.request("s2", 393, 852)
+	if len(f.procs) != 2 || !f.procs[0].closed || f.procs[1].closed || f.m.owner != "s2" {
+		t.Fatalf("takeover: procs=%d owner=%s", len(f.procs), f.m.owner)
+	}
+	// The first session's off no longer touches the second's display.
+	f.m.request("s1", 0, 0)
+	if f.procs[1].closed {
+		t.Fatal("s1's off closed s2's display")
+	}
+}
+
+func TestSlVDResizeFailureKeepsTheOldDisplay(t *testing.T) {
+	f := newFakeVD()
+	f.m.request("s1", 393, 852)
+	f.procs[0].failResize = true
+	r := f.m.request("s1", 393, 852)
+	if r["error"] != nil || r["displayId"] != uint32(7) || r["width"] != 786.0 {
+		t.Fatalf("resize failure: %v", r)
+	}
+}
+
+func TestSlBridgeAnswersVDisplay(t *testing.T) {
+	out := make(chan map[string]any, 4)
+	b := newSlBridge(func(m map[string]any) { out <- m })
+	f := newFakeVD()
+	b.vd = f.m
+	b.in([]byte(`{"t":"vdisplay","id":"s1","width":393,"height":852}`))
+	if m := <-out; m["t"] != "vdisplay" || m["id"] != "s1" || m["displayId"] != uint32(7) {
+		t.Fatalf("reply: %v", m)
+	}
+	b.in(nil) // the socket went
+	b.vdDo(func() { out <- nil })
+	<-out
+	if !f.procs[0].closed {
+		t.Fatal("the socket went, the display stayed")
+	}
+}

@@ -1,0 +1,239 @@
+import { EventEmitter } from 'node:events';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WebSocket } from 'ws';
+
+// "Fit to phone screen" through a whole /ws/screen session: the phone asks,
+// the video moves to the display at its shape on the same connection, and
+// the display goes again (turned off, the phone gone, another phone). The
+// native bridge and the Mac are fakes; the rest is screen-live itself.
+
+const realPlatform = process.platform;
+const h = vi.hoisted(() => {
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    const mac = { id: 1, label: 'Built-in Display', internal: true, bounds: { x: 0, y: 0, width: 1512, height: 982 }, scaleFactor: 2 };
+    const state = {
+        displays: [mac] as Array<typeof mac>,
+        vdFail: '' as string,
+        vdCalls: [] as string[],
+        sessions: [] as Array<{ opts: Record<string, any>; updates: Record<string, unknown>[]; closed: boolean }>,
+    };
+    return { mac, state };
+});
+
+vi.mock('./headless/electron-shim', () => ({
+    desktopCapturer: { getSources: async () => [{ id: 'screen:1:0', display_id: '1' }] },
+    powerSaveBlocker: { start: () => 1, isStarted: () => false, stop() {} },
+    screen: { getAllDisplays: () => h.state.displays, getPrimaryDisplay: () => h.mac },
+    systemPreferences: { getMediaAccessStatus: () => 'granted' },
+}));
+
+vi.mock('./iab-rtc-bridge', () => ({
+    iabRtcBridge: {
+        available: true,
+        videoCodecs: ['video/H264'],
+        motion: false,
+        virtualDisplays: true,
+        async virtualDisplay(key: string, w: number, hh: number) {
+            h.state.vdCalls.push(`${key.replace(/\d+/, 'N')} ${w}x${hh}`);
+            if (w === 0) return null;
+            if (h.state.vdFail) throw new Error(h.state.vdFail);
+            // Turned: the bridge's new display (macOS fixes a display's shape).
+            if (w > hh) return { id: 78, x: 1512, y: 982, width: 1704, height: 786, scale: 2 };
+            return { id: 77, x: 1512, y: -1704, width: 786, height: 1704, scale: 2 };
+        },
+        async createSession(opts: Record<string, any>) {
+            const rec = { opts, updates: [] as Record<string, unknown>[], closed: false };
+            h.state.sessions.push(rec);
+            return {
+                id: `s${h.state.sessions.length}`,
+                sendFrame() {},
+                answer() {},
+                addIce() {},
+                update: (l: Record<string, unknown>) => rec.updates.push(l),
+                close: () => {
+                    rec.closed = true;
+                },
+            };
+        },
+    },
+}));
+
+vi.mock('./tools/computerUseManager', () => {
+    class ComputerUseError extends Error {}
+    const computerUseManager = new Proxy(
+        {},
+        {
+            get: (_t, prop) => {
+                if (prop === 'isAvailable') return () => true;
+                if (prop === 'sessionState') return async () => ({ locked: false });
+                return async () => {
+                    throw new Error('no helper in tests');
+                };
+            },
+        }
+    );
+    return { computerUseManager, ComputerUseError, isRetryableComputerUseError: () => false };
+});
+vi.mock('./system-clipboard', () => ({
+    clipboardIsTransient: () => false,
+    readClipboardText: async () => '',
+    writeClipboardText: async () => undefined,
+}));
+vi.mock('./screenLockSetting', () => ({ readScreenLockSetting: () => ({ enabled: false }) }));
+vi.mock('./pip/computerUseActivityClock', () => ({ msSinceLastComputerUseAction: () => 1e9 }));
+
+const { attachScreenLiveSocket, phoneDisplays } = await import('./screen-live');
+
+class FakeWs extends EventEmitter {
+    readonly OPEN = 1;
+    readyState = 1;
+    bufferedAmount = 0;
+    out: Record<string, any>[] = [];
+    send(data: string) {
+        this.out.push(JSON.parse(data));
+    }
+    phone(m: Record<string, unknown>) {
+        this.emit('message', Buffer.from(JSON.stringify(m)));
+    }
+    statuses() {
+        return this.out.filter(m => m.type === 'status');
+    }
+    lastStatus() {
+        return this.statuses().at(-1)!;
+    }
+}
+
+const settle = async () => {
+    for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
+};
+
+/** A phone watching the Mac's display over a connected native video. */
+async function connected() {
+    const ws = new FakeWs();
+    attachScreenLiveSocket(ws as unknown as WebSocket, {});
+    ws.phone({ type: 'rtc_start', view: { w: 1179, h: 2556 } });
+    await settle();
+    const s = h.state.sessions.at(-1)!;
+    s.opts.handlers.onSource('display', 2560, 1662, false, true);
+    s.opts.handlers.onState('connected');
+    await settle();
+    return { ws, s };
+}
+
+beforeEach(() => {
+    h.state.displays = [h.mac];
+    h.state.vdFail = '';
+    h.state.vdCalls = [];
+    h.state.sessions = [];
+});
+
+afterAll(() => {
+    Object.defineProperty(process, 'platform', { value: realPlatform });
+});
+
+describe('Fit to phone screen (screen-live)', () => {
+    it('moves the video to the phone display and back on the same connection', async () => {
+        const { ws, s } = await connected();
+        expect(ws.lastStatus()).toMatchObject({ phoneDisplay: false, displayId: 1 });
+
+        ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+        await settle();
+        // The Mac's list has it now too: it is not one to pick.
+        h.state.displays = [h.mac, { ...h.mac, id: 77, label: 'Alma Phone', internal: false }];
+        expect(ws.lastStatus()).toMatchObject({ phoneDisplay: true, displayId: 77, width: 786, height: 1704, scale: 2 });
+        expect(ws.lastStatus().phoneDisplayError).toBeUndefined();
+        expect(s.updates.at(-1)).toMatchObject({ display: 77 });
+        expect(h.state.sessions).toHaveLength(1);
+        expect(s.closed).toBe(false);
+
+        // The same size again (the phone re-sends it): nothing moves.
+        const moved = s.updates.length;
+        ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+        await settle();
+        expect(s.updates.length).toBe(moved);
+
+        ws.phone({ type: 'phone_display' });
+        await settle();
+        h.state.displays = [h.mac];
+        expect(s.updates.at(-1)).toMatchObject({ display: 1 });
+        expect(h.state.vdCalls).toEqual(['screen-N 393x852', 'screen-N 393x852', 'screen-N 0x0']);
+        expect(ws.lastStatus()).toMatchObject({ phoneDisplay: false, displayId: 1, width: 1512, height: 982 });
+        expect(ws.lastStatus().displays.map((d: { id: number }) => d.id)).toEqual([1]);
+        expect(h.state.sessions).toHaveLength(1);
+        expect(phoneDisplays.current).toBeNull();
+        ws.emit('close');
+    });
+
+    it('follows the phone turning onto the display the bridge made for it', async () => {
+        const { ws, s } = await connected();
+        ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+        await settle();
+        ws.phone({ type: 'phone_display', size: { w: 852, h: 393 } });
+        await settle();
+        expect(ws.lastStatus()).toMatchObject({ phoneDisplay: true, displayId: 78, width: 1704, height: 786 });
+        expect(s.updates.at(-1)).toMatchObject({ display: 78 });
+        expect(h.state.sessions).toHaveLength(1);
+        // The old one is not a display to pick, even while macOS still lists it.
+        expect(phoneDisplays.wasPhoneDisplay({ id: 77 })).toBe(true);
+        ws.emit('close');
+        await settle();
+        expect(phoneDisplays.current).toBeNull();
+    });
+
+    it('takes the display away the moment the phone leaves', async () => {
+        const { ws } = await connected();
+        ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+        await settle();
+        expect(phoneDisplays.current?.id).toBe(77);
+        ws.emit('close');
+        await settle();
+        expect(h.state.vdCalls.at(-1)).toBe('screen-N 0x0');
+        expect(phoneDisplays.current).toBeNull();
+    });
+
+    it('stays on the Mac display and says why when the display cannot be made', async () => {
+        const { ws, s } = await connected();
+        h.state.vdFail = 'headless: this Mac has no monitor to put the display beside';
+        ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+        await settle();
+        expect(ws.lastStatus()).toMatchObject({ phoneDisplay: false, displayId: 1, phoneDisplayError: h.state.vdFail });
+        expect(s.updates.some(u => 'display' in u)).toBe(false);
+        // Turned off: the reason goes with it.
+        ws.phone({ type: 'phone_display' });
+        await settle();
+        expect(ws.lastStatus().phoneDisplayError).toBeUndefined();
+        ws.emit('close');
+    });
+
+    it('starts the video again when the capture cannot move', async () => {
+        const { ws, s } = await connected();
+        ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+        await settle();
+        s.opts.handlers.onRetargetFailed('display 77 not found');
+        await settle();
+        expect(h.state.sessions).toHaveLength(2);
+        expect(h.state.sessions[1].opts.source).toMatchObject({ kind: 'display', id: 'screen:77:0' });
+        ws.emit('close');
+        await settle();
+    });
+
+    it('a second phone takes it over; the first goes back to its own display', async () => {
+        const a = await connected();
+        a.ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+        await settle();
+        const b = await connected();
+        b.ws.phone({ type: 'phone_display', size: { w: 400, h: 1100 } });
+        await settle();
+        expect(a.s.updates.at(-1)).toMatchObject({ display: 1 });
+        expect(a.ws.lastStatus()).toMatchObject({ phoneDisplay: false, displayId: 1 });
+        expect(a.ws.lastStatus().phoneDisplayError).toMatch(/Another phone/);
+        expect(b.ws.lastStatus()).toMatchObject({ phoneDisplay: true, displayId: 77 });
+        // The first leaving doesn't take the second's display.
+        a.ws.emit('close');
+        await settle();
+        expect(phoneDisplays.current?.id).toBe(77);
+        b.ws.emit('close');
+        await settle();
+        expect(phoneDisplays.current).toBeNull();
+    });
+});

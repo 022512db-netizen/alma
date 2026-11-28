@@ -1,0 +1,1009 @@
+//go:build darwin
+
+package herdr
+
+// The display at the phone's shape (remote desktop, "Fit to phone
+// screen"), made with CGVirtualDisplay: CoreGraphics' class for a display
+// with no hardware behind it (macOS 11+; DeskPad, BetterDisplay and
+// Apple's own Sidecar plumbing use it).
+//
+// Why this route. The picture's shape is the Mac's display's shape, so
+// only a display of the phone's shape fills the phone without cropping;
+// macOS has no public API for one. The choices were:
+//   - CGVirtualDisplay (private, in-process): used here. Alma ships
+//     outside the App Store (Developer ID, notarized), and notarization
+//     does not reject private Objective-C classes. Risk: Apple can change
+//     or drop the class in any release; every selector is checked before
+//     use and a missing one is an error the phone shows (the feature then
+//     falls back to the Mac's own display).
+//   - A DriverKit display driver: needs an entitlement Apple grants
+//     case by case, plus a system extension the user approves. Out of
+//     proportion for one setting.
+//   - System tools: none makes a display (Sidecar wants an iPad; screen
+//     sharing's virtual display is for a Mac client only).
+//
+// What we learned the hard way (2026-11-21 and -28, mac1 and mac2, macOS
+// 27): WindowServer does not take a released virtual display away while
+// the displays are asleep; it goes at the next wake. Headless test Macs
+// sleep their displays for hours, which looked like "the display outlives
+// the process". And after any mode change (CGDisplaySetDisplayMode,
+// needed for a 2× mode), releasing the object does nothing until the
+// process that made it exits.
+//
+// So the display lives in a process of its own, the app's binary run as
+// `--virtual-display-helper` (SlVDHelperMain): taking it away is that
+// process exiting, which works after a mode change too, and the helper
+// exits by itself when Alma does (its stdin closes), crash included. It
+// holds the displays awake while it lives and declares user activity
+// before it goes, so the removal is never deferred to a later wake.
+//
+// Living with an extra display (comments where each is handled):
+//   - The pointer can move onto it and windows can be dragged there:
+//     macOS has no API to stop either. It goes to the left of the main
+//     display (SlVDBeside): one on the right macOS makes the main one.
+//   - macOS often makes a new display the main one a second or two after
+//     it came (the Mac's menu bar and desktop on the phone's display).
+//     The helper places only its own display, never the Mac's (moving
+//     that is what made UU Remote drop its display on HQ), and answers only once
+//     the arrangement has held for 2 s as a new process sees it (settle,
+//     slVDLook: the helper's own CoreGraphics answers what it set). Where
+//     something keeps undoing it (HQ, a MacBook seen through UU Remote's
+//     virtual display: each fix undone a second later, 2026-11-28) it
+//     gives up after a few fixes and the phone stays on the Mac's display
+//     with the reason (ErrSlVDMain): never a desktop flickering between
+//     the two, never the desktop left on the phone's display.
+//   - A new shape (the phone turned, a fold) takes a new display: macOS
+//     fixes a display's modes when it comes (slVDisplay.apply). The new
+//     one comes at the other corner, the video and the windows move over,
+//     the old one goes (slVDMgr in app/sl_vdisplay.go).
+//   - Windows still on it when it goes would be moved by macOS to
+//     wherever it likes (or, deferred, nowhere visible): the helper moves
+//     them to the main display first (slVDisplay.close); once the display has
+//     gone Alma puts every window of the Mac's own displays back where it
+//     was before the display came (SlVDSnapshot, SlVDRestore).
+//   - Spaces: with "Displays have separate Spaces" (the default) the
+//     display gets its own Space; a full-screen app there has a Space on
+//     it, which macOS folds back into the main display's Spaces when the
+//     display goes. Stage Manager runs per display and leaves the main
+//     display's stage as it was. Mission Control shows it as one more
+//     display. Nothing of that outlives the display.
+//   - Displays already there stay as they are: it is one more display,
+//     never a mirror; a Mac with no monitor at all (its only display
+//     WindowServer's headless placeholder) is refused, since the new
+//     display would replace that placeholder as the Mac's desktop.
+//   - A Mac shown through another app's virtual display (a remote-desktop
+//     tool's: UU Remote's on HQ) is refused (slVDForeign): rearranging
+//     the displays beside it made UU Remote drop its display on HQ
+//     (2026-11-28), the Mac left on WindowServer's 1920×1080 placeholder
+//     until the remote client connected again. A display with no monitor
+//     behind it in the IORegistry, not built in and not ours, is taken
+//     for one.
+//   - Each new (vendor, product, serial) leaves a colour profile in
+//     /Library/ColorSync/Profiles/Displays: the serials are fixed, one
+//     per slot (SlVDSlots), so there are two at most.
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"os/exec"
+	"sync"
+	"time"
+	"unsafe"
+
+	"github.com/ebitengine/purego"
+	"github.com/ebitengine/purego/objc"
+)
+
+type slCGSize struct{ W, H float64 }
+type slCGPoint struct{ X, Y float64 }
+
+// The display's identity: fixed (slVDSerial + its slot), so macOS keeps one
+// colour profile and one arrangement entry per slot. The serials differ
+// from the 2026-11 probes'.
+const (
+	slVDVendor  = 0xA1A1
+	slVDProduct = 0x0010
+	slVDSerial  = 0x414C4D50 // "ALMP"
+	slVDName    = "Alma Phone"
+)
+
+// slVDPlaceholderVendor is the vendor of the display WindowServer makes up
+// on a Mac with no monitor ('unkn').
+const slVDPlaceholderVendor = 0x756e6b6e
+
+var slVD struct {
+	once sync.Once
+	err  error
+
+	bounds      func(id uint32) slCGRect
+	curMode     func(id uint32) uintptr
+	onlineList  func(max uint32, ids *uint32, count *uint32) int32
+	mainID      func() uint32
+	vendor      func(id uint32) uint32
+	builtin     func(id uint32) int32
+	asleep      func(id uint32) uint32
+	beginConfig func(cfg *uintptr) int32
+	origin      func(cfg uintptr, display uint32, x, y int32) int32
+	complete    func(cfg uintptr, option uint32) int32
+	cancel      func(cfg uintptr) int32
+	allModes    func(id uint32, opts uintptr) uintptr
+	modeW       func(mode uintptr) uintptr
+	modeH       func(mode uintptr) uintptr
+	modePW      func(mode uintptr) uintptr
+	setMode     func(id uint32, mode uintptr, opts uintptr) int32
+	configMode  func(cfg uintptr, id uint32, mode uintptr, opts uintptr) int32
+	windowList  func(opt uint32, rel uint32) uintptr
+	queue       uintptr
+	dupModes    uintptr // kCGDisplayShowDuplicateLowResolutionModes
+	cfTrue      uintptr // kCFBooleanTrue
+
+	// Power: hold the displays awake, wake them.
+	assertCreate func(kind uintptr, level uint32, name uintptr, id *uint32) int32
+	declare      func(name uintptr, userType uint32, id *uint32) int32
+	assertDrop   func(id uint32) int32
+	cfString     func(alloc uintptr, s string, enc uint32) uintptr
+	cfRelease    func(uintptr)
+
+	// Accessibility: move windows.
+	axTrusted  func() bool
+	axApp      func(pid int32) uintptr
+	axCopy     func(el, attr uintptr, out *uintptr) int32
+	axSet      func(el, attr, val uintptr) int32
+	axValueNew func(kind uint32, p unsafe.Pointer) uintptr
+	axValueGet func(val uintptr, kind uint32, p unsafe.Pointer) bool
+	axWindowID func(el uintptr, id *uint32) int32
+	arrCount   func(a uintptr) int
+	arrAt      func(a uintptr, i int) uintptr
+}
+
+func slLoadVD() error {
+	slVD.once.Do(func() {
+		v := &slVD
+		const rt = purego.RTLD_NOW | purego.RTLD_GLOBAL
+		open := func(path string) uintptr {
+			h, err := purego.Dlopen(path, rt)
+			if err != nil && v.err == nil {
+				v.err = err
+			}
+			return h
+		}
+		cg := open("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+		sys := open("/usr/lib/libSystem.B.dylib")
+		iokit := open("/System/Library/Frameworks/IOKit.framework/IOKit")
+		cf := open("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+		ax := open("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+		if v.err != nil {
+			return
+		}
+		reg := func(fptr any, lib uintptr, name string) {
+			p, err := purego.Dlsym(lib, name)
+			if err != nil {
+				if v.err == nil {
+					v.err = err
+				}
+				return
+			}
+			purego.RegisterFunc(fptr, p)
+		}
+		reg(&v.bounds, cg, "CGDisplayBounds")
+		reg(&v.curMode, cg, "CGDisplayCopyDisplayMode")
+		reg(&v.onlineList, cg, "CGGetOnlineDisplayList")
+		reg(&v.mainID, cg, "CGMainDisplayID")
+		reg(&v.vendor, cg, "CGDisplayVendorNumber")
+		reg(&v.builtin, cg, "CGDisplayIsBuiltin")
+		reg(&v.asleep, cg, "CGDisplayIsAsleep")
+		reg(&v.beginConfig, cg, "CGBeginDisplayConfiguration")
+		reg(&v.origin, cg, "CGConfigureDisplayOrigin")
+		reg(&v.complete, cg, "CGCompleteDisplayConfiguration")
+		reg(&v.cancel, cg, "CGCancelDisplayConfiguration")
+		reg(&v.allModes, cg, "CGDisplayCopyAllDisplayModes")
+		reg(&v.modeW, cg, "CGDisplayModeGetWidth")
+		reg(&v.modeH, cg, "CGDisplayModeGetHeight")
+		reg(&v.modePW, cg, "CGDisplayModeGetPixelWidth")
+		reg(&v.setMode, cg, "CGDisplaySetDisplayMode")
+		reg(&v.configMode, cg, "CGConfigureDisplayWithDisplayMode")
+		reg(&v.windowList, cg, "CGWindowListCopyWindowInfo")
+		var queueCreate func(label string, attr uintptr) uintptr
+		reg(&queueCreate, sys, "dispatch_queue_create")
+		reg(&v.assertCreate, iokit, "IOPMAssertionCreateWithName")
+		reg(&v.declare, iokit, "IOPMAssertionDeclareUserActivity")
+		reg(&v.assertDrop, iokit, "IOPMAssertionRelease")
+		reg(&v.cfString, cf, "CFStringCreateWithCString")
+		reg(&v.cfRelease, cf, "CFRelease")
+		reg(&v.arrCount, cf, "CFArrayGetCount")
+		reg(&v.arrAt, cf, "CFArrayGetValueAtIndex")
+		reg(&v.axTrusted, ax, "AXIsProcessTrusted")
+		reg(&v.axApp, ax, "AXUIElementCreateApplication")
+		reg(&v.axCopy, ax, "AXUIElementCopyAttributeValue")
+		reg(&v.axSet, ax, "AXUIElementSetAttributeValue")
+		reg(&v.axValueNew, ax, "AXValueCreate")
+		reg(&v.axValueGet, ax, "AXValueGetValue")
+		reg(&v.axWindowID, ax, "_AXUIElementGetWindow")
+		if v.err != nil {
+			return
+		}
+		for _, c := range []string{"CGVirtualDisplay", "CGVirtualDisplayDescriptor", "CGVirtualDisplaySettings", "CGVirtualDisplayMode"} {
+			if objc.GetClass(c) == 0 {
+				v.err = fmt.Errorf("this macOS has no %s", c)
+				return
+			}
+		}
+		global := func(lib uintptr, name string) uintptr {
+			p, err := purego.Dlsym(lib, name)
+			if err != nil {
+				return 0
+			}
+			return **(**uintptr)(unsafe.Pointer(&p)) // the variable at p
+		}
+		v.dupModes, v.cfTrue = global(cg, "kCGDisplayShowDuplicateLowResolutionModes"), global(cf, "kCFBooleanTrue")
+		if v.dupModes == 0 || v.cfTrue == 0 {
+			v.err = errors.New("CoreGraphics: no kCGDisplayShowDuplicateLowResolutionModes")
+			return
+		}
+		v.queue = queueCreate("now.alma.virtual-display\x00", 0)
+	})
+	return slVD.err
+}
+
+// SlVirtualDisplaysAvailable says whether this Mac can make the display.
+func SlVirtualDisplaysAvailable() bool { return slLoadVD() == nil }
+
+// slOnline is the Mac's online displays.
+func slOnline() []uint32 {
+	var ids [32]uint32
+	var n uint32
+	if slVD.onlineList(uint32(len(ids)), &ids[0], &n) != 0 {
+		return nil
+	}
+	return append([]uint32(nil), ids[:n]...)
+}
+
+// SlVDOnline says whether display id is still there.
+func SlVDOnline(id uint32) bool {
+	if slLoadVD() != nil {
+		return false
+	}
+	for _, d := range slOnline() {
+		if d == id {
+			return true
+		}
+	}
+	return false
+}
+
+// slVDHeadless says whether the Mac's only displays are WindowServer's
+// made-up one (no monitor, no other virtual display).
+func slVDHeadless() bool {
+	ids := slOnline()
+	if len(ids) == 0 {
+		return true
+	}
+	for _, id := range ids {
+		if slVD.vendor(id) != slVDPlaceholderVendor {
+			return false
+		}
+	}
+	return true
+}
+
+// SlVDWake lights the displays, as a key press would: a display taken
+// away while they sleep stays until they wake.
+func SlVDWake() {
+	if slLoadVD() != nil {
+		return
+	}
+	name := slVD.cfString(0, "Alma: the phone's display is going", 0x08000100)
+	if name == 0 {
+		return
+	}
+	defer slVD.cfRelease(name)
+	var id uint32
+	if slVD.declare(name, 0, &id) == 0 {
+		time.AfterFunc(5*time.Second, func() { slVD.assertDrop(id) })
+	}
+}
+
+// slVDAwake holds the displays awake until the returned func runs.
+func slVDAwake() func() {
+	kind := slVD.cfString(0, "PreventUserIdleDisplaySleep", 0x08000100)
+	name := slVD.cfString(0, "Alma: the phone's display", 0x08000100)
+	defer slVD.cfRelease(kind)
+	defer slVD.cfRelease(name)
+	var id uint32
+	if slVD.assertCreate(kind, 255, name, &id) != 0 {
+		return func() {}
+	}
+	return func() { slVD.assertDrop(id) }
+}
+
+func slNSString(s string) objc.ID {
+	b := append([]byte(s), 0)
+	return objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), unsafe.Pointer(&b[0]))
+}
+
+// slVDisplay is the display, in the helper.
+type slVDisplay struct {
+	obj  objc.ID
+	id   uint32
+	w, h int // points
+	slot int // SlVDBeside's, and the serial's
+	// own is the Mac's main display from before this one came: macOS
+	// often makes the new display the main one (place puts that back).
+	own uint32
+	mu  sync.Mutex // place: the stdin loop's and keepPlaced's
+}
+
+// slNewVDisplay makes the display, w×h points at 2×, and places it.
+func slNewVDisplay(w, h, slot int) (*slVDisplay, error) {
+	if err := slLoadVD(); err != nil {
+		return nil, err
+	}
+	if slVDHeadless() {
+		return nil, errors.New("headless: this Mac has no display of its own; the new one would replace its desktop")
+	}
+	if slVDForeign() {
+		return nil, ErrSlVDForeign
+	}
+	d := &slVDisplay{slot: slot, own: slVDOwnMain()}
+	var err error
+	slPool(func() {
+		sel := objc.RegisterName
+		desc := objc.ID(objc.GetClass("CGVirtualDisplayDescriptor")).Send(sel("alloc")).Send(sel("init"))
+		if desc == 0 {
+			err = errors.New("CGVirtualDisplayDescriptor: none")
+			return
+		}
+		defer desc.Send(sel("release"))
+		for _, s := range []string{"setName:", "setMaxPixelsWide:", "setMaxPixelsHigh:", "setSizeInMillimeters:", "setVendorID:", "setProductID:", "setSerialNum:"} {
+			if !slResponds(desc, s) {
+				err = fmt.Errorf("CGVirtualDisplayDescriptor has no %s", s)
+				return
+			}
+		}
+		if slResponds(desc, "setDispatchQueue:") {
+			desc.Send(sel("setDispatchQueue:"), slVD.queue)
+		} else {
+			desc.Send(sel("setQueue:"), slVD.queue)
+		}
+		desc.Send(sel("setName:"), slNSString(slVDName))
+		desc.Send(sel("setMaxPixelsWide:"), uint32(slVDMaxPixels))
+		desc.Send(sel("setMaxPixelsHigh:"), uint32(slVDMaxPixels))
+		// About a phone's density per point (~150 points an inch): macOS
+		// then lists the 2× modes.
+		mm := func(points int) float64 { return math.Round(float64(points) / 150 * 25.4) }
+		desc.Send(sel("setSizeInMillimeters:"), slCGSize{mm(slVDMaxPixels / 2), mm(slVDMaxPixels / 2)})
+		desc.Send(sel("setVendorID:"), uint32(slVDVendor))
+		desc.Send(sel("setProductID:"), uint32(slVDProduct))
+		desc.Send(sel("setSerialNum:"), uint32(slVDSerial+slot))
+		d.obj = objc.ID(objc.GetClass("CGVirtualDisplay")).Send(sel("alloc")).Send(sel("initWithDescriptor:"), desc)
+		if d.obj == 0 {
+			// The one with our serial is still there (a helper that has not
+			// gone yet), or the Mac drives no more displays.
+			err = errors.New("CGVirtualDisplay: not made (the last one still going, or no room for another display)")
+			return
+		}
+		d.id = objc.Send[uint32](d.obj, sel("displayID"))
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := d.apply(w, h); err != nil {
+		d.release()
+		return nil, err
+	}
+	return d, nil
+}
+
+// apply gives the display its one mode, w×h points drawn at 2w×2h pixels,
+// and shows it. The mode is given in points; macOS lists it at 2× and as a
+// 1× 2w×2h, and takes the 1× one, so the 2× is set by hand (a mode change:
+// from here only the helper's exit takes the display away). macOS fixes a
+// display's modes when it first comes, and lists only those of the first
+// mode's shape (and its stock 4:3 ones): a later applySettings changes
+// nothing, and a turned mode given with the first is dropped. So any new
+// shape, a turn included, takes a new display (slVDMgr does that).
+func (d *slVDisplay) apply(w, h int) error {
+	var ok bool
+	slPool(func() {
+		sel := objc.RegisterName
+		settings := objc.ID(objc.GetClass("CGVirtualDisplaySettings")).Send(sel("alloc")).Send(sel("init"))
+		defer settings.Send(sel("release"))
+		settings.Send(sel("setHiDPI:"), uint32(1))
+		mode := objc.ID(objc.GetClass("CGVirtualDisplayMode")).Send(sel("alloc")).Send(sel("initWithWidth:height:refreshRate:"), uint32(w), uint32(h), float64(60))
+		defer mode.Send(sel("release"))
+		settings.Send(sel("setModes:"), objc.ID(objc.GetClass("NSArray")).Send(sel("arrayWithObject:"), mode))
+		ok = objc.Send[bool](d.obj, sel("applySettings:"), settings)
+	})
+	if !ok {
+		return fmt.Errorf("CGVirtualDisplay: %d×%d not applied", w, h)
+	}
+	return d.show(w, h)
+}
+
+// show sets the w×h-point 2× mode, waits for macOS to show it and places
+// the display.
+func (d *slVDisplay) show(w, h int) error {
+	// macOS may come up in the 1× mode of the same points: the bounds
+	// alone don't tell, the mode's pixels do. (This process has no run
+	// loop, so its CoreGraphics answers from what it saw after the display
+	// came: a mode this process set reads back as set. A display that
+	// came while another was there is listed at 2× from the start.)
+	at2x := func() bool {
+		b := slVD.bounds(d.id)
+		if int(b.W) != w || int(b.H) != h {
+			return false
+		}
+		m := slVD.curMode(d.id)
+		if m == 0 {
+			return false
+		}
+		defer slVD.cfRelease(m)
+		return int(slVD.modePW(m)) == 2*w
+	}
+	wait2x := func(limit time.Duration) bool {
+		for end := time.Now().Add(limit); !at2x(); time.Sleep(25 * time.Millisecond) {
+			if time.Now().After(end) {
+				return false
+			}
+			d.pick2x(w, h)
+		}
+		return true
+	}
+	fail := func() error {
+		b := slVD.bounds(d.id)
+		return fmt.Errorf("CGVirtualDisplay: asked %d×%d at 2×, the Mac shows %.0f×%.0f", w, h, b.W, b.H)
+	}
+	if !wait2x(4 * time.Second) {
+		return fail()
+	}
+	d.w, d.h = w, h
+	d.place()
+	if !wait2x(2 * time.Second) {
+		return fail()
+	}
+	return nil
+}
+
+// pick2x sets the display's w×h-point 2× mode once macOS lists it.
+func (d *slVDisplay) pick2x(w, h int) {
+	d.with2x(w, h, func(m uintptr) { slVD.setMode(d.id, m, 0) })
+}
+
+// with2x runs f with the display's w×h-point 2× mode, if macOS lists it.
+func (d *slVDisplay) with2x(w, h int, f func(mode uintptr)) {
+	slPool(func() {
+		sel := objc.RegisterName
+		// kCGDisplayShowDuplicateLowResolutionModes: the 2× modes are the "duplicates".
+		opts := objc.ID(objc.GetClass("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), slVD.cfTrue, slVD.dupModes)
+		arr := slVD.allModes(d.id, uintptr(opts))
+		if arr == 0 {
+			return
+		}
+		defer slVD.cfRelease(arr)
+		for i := 0; i < slVD.arrCount(arr); i++ {
+			m := slVD.arrAt(arr, i)
+			if int(slVD.modeW(m)) == w && int(slVD.modeH(m)) == h && slVD.modePW(m) == 2*slVD.modeW(m) {
+				f(m)
+				return
+			}
+		}
+	})
+}
+
+// slVDOwnMain is the Mac's main display, read before a display of ours
+// comes; if one of ours is main already (a takeover after macOS moved
+// things), the first display that is not ours.
+func slVDOwnMain() uint32 {
+	main := slVD.mainID()
+	if slVD.vendor(main) != slVDVendor {
+		return main
+	}
+	for _, id := range slOnline() {
+		if slVD.vendor(id) != slVDVendor {
+			return id
+		}
+	}
+	return main
+}
+
+// place puts the display to the left of the Mac's own (SlVDBeside), the
+// Mac's own as it is: it is never moved, nor set in the same
+// configuration (on HQ, where the Mac's only display is UU Remote's, each
+// move of it took UU Remote a step towards dropping it). For this process
+// only (kCGConfigureForAppOnly): undone when the helper goes, with the
+// display. The 2× mode goes in the same configuration: one with the origin
+// alone sets the display back to the mode macOS picked itself (1×). This
+// process can't see whether it held (its CoreGraphics answers what it
+// set): settle and keepPlaced look from a new one (slVDLook).
+func (d *slVDisplay) place() {
+	x, y := SlVDBeside(0, 0, d.w, d.h, d.slot)
+	var cfg uintptr
+	if slVD.beginConfig(&cfg) != 0 {
+		return
+	}
+	d.with2x(d.w, d.h, func(m uintptr) { slVD.configMode(cfg, d.id, m, 0) })
+	if slVD.origin(cfg, d.id, int32(x), int32(y)) != 0 {
+		slVD.cancel(cfg)
+		return
+	}
+	const forAppOnly = 0
+	slVD.complete(cfg, forAppOnly)
+}
+
+// ErrSlVDForeign: the Mac is shown through another app's virtual display.
+var ErrSlVDForeign = errors.New("this Mac's screen is another app's virtual display (a remote-desktop tool's, perhaps); a display of Alma's beside it can make that app drop it")
+
+// slVDForeign says whether one of the Mac's displays is another app's
+// virtual one: not ours, not WindowServer's placeholder, not built in, and
+// no monitor of its vendor in the IORegistry (an Apple silicon Mac lists a
+// monitor's as DisplayAttributes' LegacyManufacturerID, an Intel one as
+// DisplayVendorID: CoreGraphics' vendor number). No IORegistry to read: no
+// telling, not refused (settle still gives up on a fight). Test Macs whose
+// only display is a stand-in of their own set ALMA_VD_ANY_DISPLAY=1.
+func slVDForeign() bool {
+	if os.Getenv("ALMA_VD_ANY_DISPLAY") == "1" {
+		return false
+	}
+	out, err := exec.Command("/usr/sbin/ioreg", "-l", "-w0").Output()
+	if err != nil {
+		return false
+	}
+	monitors := SlVDMonitorVendors(out)
+	for _, id := range slOnline() {
+		v := slVD.vendor(id)
+		if v == slVDVendor || v == slVDPlaceholderVendor || slVD.builtin(id) != 0 || monitors[v] {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// ErrSlVDMain: something on this Mac keeps the phone's display the main
+// one (the helper gives up rather than leave the Mac's desktop on it).
+var ErrSlVDMain = errors.New("this Mac keeps making the phone's display its main one (another app, such as a remote-desktop tool, rearranges the displays)")
+
+// slVDFixes is how many times settle and keepPlaced put the arrangement
+// back before they leave it: past that it is a fight with whatever moves
+// it (on HQ, a MacBook shown through UU Remote's own virtual display:
+// every fix undone a second later, the whole desktop flickering between
+// the two).
+const slVDFixes = 3
+
+// settle waits until the arrangement holds: macOS moves a new display to
+// main a second or two after it came (macOS 26.2 on a MacBook, 7 runs in
+// 8: the phone's display main at the origin, the Mac's menu bar and
+// desktop on it), and that is put back (place). ErrSlVDMain when it won't
+// stay; nil too when a look can't be had (no telling).
+func (d *slVDisplay) settle() error {
+	const hold = 2 * time.Second
+	fixes := 0
+	since := time.Now()
+	for end := time.Now().Add(8 * time.Second); time.Now().Before(end); time.Sleep(300 * time.Millisecond) {
+		seen, ok := slVDLook()
+		if !ok {
+			return nil
+		}
+		if d.placedIn(seen) {
+			if time.Since(since) >= hold {
+				return nil
+			}
+			continue
+		}
+		if fixes++; fixes > slVDFixes {
+			return ErrSlVDMain
+		}
+		d.place()
+		since = time.Now()
+	}
+	return ErrSlVDMain
+}
+
+// keepPlaced puts the arrangement back if macOS moves it later on (a
+// display coming or going), now and then, until stop; a few fixes at
+// most (slVDFixes), then it leaves it.
+func (d *slVDisplay) keepPlaced(stop <-chan struct{}) {
+	for fixes := 0; fixes < slVDFixes; {
+		select {
+		case <-stop:
+			return
+		case <-time.After(3 * time.Second):
+		}
+		seen, ok := slVDLook()
+		if !ok || d.placedIn(seen) {
+			continue
+		}
+		d.mu.Lock()
+		d.place()
+		d.mu.Unlock()
+		fixes++
+	}
+}
+
+// seenBounds is display id's bounds as WindowServer has them now, else as
+// this process saw them last.
+func seenBounds(id uint32) slCGRect {
+	if seen, ok := slVDLook(); ok {
+		if s, ok := seen.at(id); ok {
+			return slCGRect{X: s.X, Y: s.Y, W: s.W, H: s.H}
+		}
+	}
+	return slVD.bounds(id)
+}
+
+// placedIn says whether seen has the Mac's own display main at the origin
+// and this one beside it (SlVDBeside).
+func (d *slVDisplay) placedIn(seen slVDSeen) bool {
+	o, ok := seen.at(d.own)
+	me, ok2 := seen.at(d.id)
+	if !ok || !ok2 {
+		return true // one gone: nothing to put right
+	}
+	x, y := SlVDBeside(0, 0, d.w, d.h, d.slot)
+	return seen.Main == d.own && o.X == 0 && o.Y == 0 && int(me.X) == x && int(me.Y) == y
+}
+
+// SlVDProbeArg is the app binary's argument that runs SlVDProbeMain.
+const SlVDProbeArg = "--virtual-display-probe"
+
+// slVDSeen is the displays' arrangement as a new process sees it.
+type slVDSeen struct {
+	Main     uint32           `json:"main"`
+	Displays []slVDSeenScreen `json:"displays"`
+}
+
+type slVDSeenScreen struct {
+	ID         uint32
+	X, Y, W, H float64
+}
+
+func (s slVDSeen) at(id uint32) (slVDSeenScreen, bool) {
+	for _, d := range s.Displays {
+		if d.ID == id {
+			return d, true
+		}
+	}
+	return slVDSeenScreen{}, false
+}
+
+// SlVDProbeMain writes the displays' arrangement (slVDSeen) as one JSON
+// line: a process with no run loop (the helper) keeps CoreGraphics' first
+// view of them, so it asks a new one (slVDLook).
+func SlVDProbeMain(out io.Writer) int {
+	if slLoadVD() != nil {
+		return 1
+	}
+	seen := slVDSeen{Main: slVD.mainID()}
+	for _, id := range slOnline() {
+		b := slVD.bounds(id)
+		seen.Displays = append(seen.Displays, slVDSeenScreen{id, b.X, b.Y, b.W, b.H})
+	}
+	if json.NewEncoder(out).Encode(seen) != nil {
+		return 1
+	}
+	return 0
+}
+
+// slVDProbeCmd is the probe: the app binary (a test binary sets its own).
+var slVDProbeCmd = func() *exec.Cmd {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	return exec.Command(exe, SlVDProbeArg)
+}
+
+// slVDLook is the displays' arrangement as WindowServer has it now.
+func slVDLook() (slVDSeen, bool) {
+	var seen slVDSeen
+	cmd := slVDProbeCmd()
+	if cmd == nil {
+		return seen, false
+	}
+	t := time.AfterFunc(3*time.Second, func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+	})
+	defer t.Stop()
+	out, err := cmd.Output()
+	if err != nil || json.Unmarshal(out, &seen) != nil || len(seen.Displays) == 0 {
+		return seen, false
+	}
+	return seen, true
+}
+
+func (d *slVDisplay) info() SlVirtualDisplayInfo {
+	b := slVD.bounds(d.id)
+	return SlVirtualDisplayInfo{ID: d.id, X: b.X, Y: b.Y, Width: b.W, Height: b.H, Scale: 2}
+}
+
+func (d *slVDisplay) release() {
+	if d.obj == 0 {
+		return
+	}
+	obj := d.obj
+	d.obj = 0
+	slPool(func() { obj.Send(objc.RegisterName("release")) })
+}
+
+// ---- Windows ----
+
+// slVDWindow is one window of an app, as the window list has it.
+type slVDWindow struct {
+	pid    int32
+	id     uint32
+	bounds slCGRect
+}
+
+// slVDWindows is the normal (layer 0) windows on screen.
+func slVDWindows() []slVDWindow {
+	var out []slVDWindow
+	slPool(func() {
+		const onScreenOnly, excludeDesktop = 1 << 0, 1 << 4
+		arr := slVD.windowList(onScreenOnly|excludeDesktop, 0)
+		if arr == 0 {
+			return
+		}
+		defer slVD.cfRelease(arr)
+		sel := objc.RegisterName
+		num := func(dict objc.ID, key string) float64 {
+			v := dict.Send(sel("objectForKey:"), slNSString(key))
+			if v == 0 {
+				return math.NaN()
+			}
+			return objc.Send[float64](v, sel("doubleValue"))
+		}
+		for i := 0; i < slVD.arrCount(arr); i++ {
+			w := objc.ID(slVD.arrAt(arr, i))
+			if num(w, "kCGWindowLayer") != 0 {
+				continue
+			}
+			b := w.Send(sel("objectForKey:"), slNSString("kCGWindowBounds"))
+			if b == 0 {
+				continue
+			}
+			out = append(out, slVDWindow{
+				pid:    int32(num(w, "kCGWindowOwnerPID")),
+				id:     uint32(num(w, "kCGWindowNumber")),
+				bounds: slCGRect{num(b, "X"), num(b, "Y"), num(b, "Width"), num(b, "Height")},
+			})
+		}
+	})
+	return out
+}
+
+func slInside(r, of slCGRect) bool {
+	cx, cy := r.X+r.W/2, r.Y+r.H/2
+	return cx >= of.X && cx < of.X+of.W && cy >= of.Y && cy < of.Y+of.H
+}
+
+// slVDMoveWindows sets the frame of each listed window (by window id) of
+// pid through Accessibility; a window it has no frame for stays.
+func slVDMoveWindows(pid int32, frames map[uint32]slCGRect) {
+	app := slVD.axApp(pid)
+	if app == 0 {
+		return
+	}
+	defer slVD.cfRelease(app)
+	attr := func(s string) uintptr { return slVD.cfString(0, s, 0x08000100) }
+	aWindows, aPos, aSize := attr("AXWindows"), attr("AXPosition"), attr("AXSize")
+	defer slVD.cfRelease(aWindows)
+	defer slVD.cfRelease(aPos)
+	defer slVD.cfRelease(aSize)
+	var wins uintptr
+	if slVD.axCopy(app, aWindows, &wins) != 0 || wins == 0 {
+		return
+	}
+	defer slVD.cfRelease(wins)
+	const kPoint, kSize = 1, 2
+	for i := 0; i < slVD.arrCount(wins); i++ {
+		el := slVD.arrAt(wins, i)
+		var wid uint32
+		if slVD.axWindowID(el, &wid) != 0 {
+			continue
+		}
+		f, ok := frames[wid]
+		if !ok {
+			continue
+		}
+		// Size, then place, then size again: a window too big for where it
+		// lands is shrunk by the first set or clamped by the second.
+		sz := slCGSize{f.W, f.H}
+		pt := slCGPoint{f.X, f.Y}
+		for _, step := range []struct {
+			a    uintptr
+			kind uint32
+			p    unsafe.Pointer
+		}{{aSize, kSize, unsafe.Pointer(&sz)}, {aPos, kPoint, unsafe.Pointer(&pt)}, {aSize, kSize, unsafe.Pointer(&sz)}} {
+			if v := slVD.axValueNew(step.kind, step.p); v != 0 {
+				slVD.axSet(el, step.a, v)
+				slVD.cfRelease(v)
+			}
+		}
+	}
+}
+
+// SlVDHandOver moves the windows on display from onto display to: the
+// phone's display at its new shape takes over from the old one with them.
+func SlVDHandOver(from, to uint32) {
+	if slLoadVD() != nil || !SlVDOnline(from) || !SlVDOnline(to) {
+		return
+	}
+	slVDMoveOver(slVD.bounds(from), slVD.bounds(to))
+}
+
+// slVDMoveOver moves the windows inside vd onto the display at to, at the
+// same place relative to the display's top-left, kept inside it (under
+// its menu bar).
+func slVDMoveOver(vd, to slCGRect) {
+	if !slVD.axTrusted() {
+		return // without Accessibility macOS moves them itself as the display goes
+	}
+	byPid := map[int32]map[uint32]slCGRect{}
+	for _, w := range slVDWindows() {
+		if !slInside(w.bounds, vd) {
+			continue
+		}
+		f := w.bounds
+		f.W, f.H = min(f.W, to.W), min(f.H, to.H-25)
+		f.X = to.X + min(max(0, w.bounds.X-vd.X), to.W-f.W)
+		f.Y = to.Y + 25 + min(max(0, w.bounds.Y-vd.Y), to.H-25-f.H)
+		if byPid[w.pid] == nil {
+			byPid[w.pid] = map[uint32]slCGRect{}
+		}
+		byPid[w.pid][w.id] = f
+	}
+	for pid, frames := range byPid {
+		slVDMoveWindows(pid, frames)
+	}
+}
+
+// SlVDWindows is where the Mac's windows were (SlVDSnapshot).
+type SlVDWindows []slVDWindow
+
+// SlVDSnapshot is where the Mac's windows are now, taken before the
+// display comes: macOS may shuffle some as a display comes and goes, and
+// SlVDRestore puts them back once it has gone.
+func SlVDSnapshot() SlVDWindows {
+	if slLoadVD() != nil {
+		return nil
+	}
+	return slVDWindows()
+}
+
+// SlVDRestore puts every window of before that is still there, and was
+// moved, back where it was.
+func SlVDRestore(before SlVDWindows) {
+	if slLoadVD() != nil {
+		return
+	}
+	slVDRestore(before)
+}
+
+func slVDRestore(before []slVDWindow) {
+	if !slVD.axTrusted() || len(before) == 0 {
+		return
+	}
+	was := map[uint32]slCGRect{}
+	for _, w := range before {
+		was[w.id] = w.bounds
+	}
+	byPid := map[int32]map[uint32]slCGRect{}
+	for _, w := range slVDWindows() {
+		f, ok := was[w.id]
+		if !ok || f == w.bounds {
+			continue
+		}
+		if byPid[w.pid] == nil {
+			byPid[w.pid] = map[uint32]slCGRect{}
+		}
+		byPid[w.pid][w.id] = f
+	}
+	for pid, frames := range byPid {
+		slVDMoveWindows(pid, frames)
+	}
+}
+
+// ---- The helper process ----
+
+// SlVDHelperArg is the app binary's argument that runs SlVDHelperMain.
+const SlVDHelperArg = "--virtual-display-helper"
+
+// SlVDHelperMain is the helper process: it makes the display at
+// phoneW×phoneH points' shape (SlVDSize), says where it is on stdout as
+// one JSON line ({displayId, x, y, width, height, scale} or {error}),
+// answers each {"w","h"} line on stdin of its own shape with where it is
+// again and any other (a turn, a fold) with ErrSlVDShape's error (a new
+// helper's display takes over: slVDMgr), and on stdin's end (Alma closing it, or gone) moves the windows
+// off it onto the main display, takes the display away and exits.
+// Answers the exit code.
+func SlVDHelperMain(args []string, in io.Reader, out io.Writer) int {
+	enc := json.NewEncoder(out)
+	fail := func(err error) int {
+		_ = enc.Encode(map[string]string{"error": err.Error()})
+		return 1
+	}
+	var pw, ph float64
+	if len(args) < 2 {
+		return fail(errors.New("usage: --virtual-display-helper <phone width> <phone height> [slot]"))
+	}
+	slot := 0
+	if len(args) > 2 {
+		if _, err := fmt.Sscan(args[2], &slot); err != nil || slot < 0 || slot >= SlVDSlots {
+			return fail(fmt.Errorf("slot %q", args[2]))
+		}
+	}
+	if _, err := fmt.Sscan(args[0], &pw); err != nil {
+		return fail(err)
+	}
+	if _, err := fmt.Sscan(args[1], &ph); err != nil {
+		return fail(err)
+	}
+	w, h := SlVDSize(pw, ph)
+	if w == 0 {
+		return fail(errors.New("no phone size"))
+	}
+	if err := slLoadVD(); err != nil {
+		return fail(err)
+	}
+	release := slVDAwake()
+	defer release()
+	d, err := slNewVDisplay(w, h, slot)
+	if err != nil {
+		return fail(err)
+	}
+	if err := d.settle(); err != nil {
+		d.close()
+		return fail(err)
+	}
+	_ = enc.Encode(d.info())
+	stop := make(chan struct{})
+	go d.keepPlaced(stop)
+	sc := bufio.NewScanner(in)
+	for sc.Scan() {
+		var m struct{ W, H float64 }
+		if json.Unmarshal(sc.Bytes(), &m) != nil {
+			continue
+		}
+		nw, nh := SlVDSize(m.W, m.H)
+		if nw == 0 || (nw == d.w && nh == d.h) {
+			// Its own shape: still at 2× and in place? (Another display
+			// going can have macOS set it back to 1×.)
+			d.mu.Lock()
+			err := d.show(d.w, d.h)
+			d.mu.Unlock()
+			if err != nil {
+				_ = enc.Encode(map[string]string{"error": err.Error()})
+				continue
+			}
+			_ = enc.Encode(d.info())
+			continue
+		}
+		// Another shape takes another display (apply).
+		_ = enc.Encode(map[string]string{"error": ErrSlVDShape.Error()})
+	}
+	close(stop)
+	d.mu.Lock() // a fix under way finishes first
+	defer d.mu.Unlock()
+	d.close()
+	// After the 2× mode change only this process's exit takes the display
+	// away: Alma, which waits for that, then puts the Mac's windows back
+	// (SlVDSnapshot).
+	return 0
+}
+
+// close: the displays awake (a removal while they sleep waits for the next
+// wake), the windows off the display, then the display away.
+func (d *slVDisplay) close() {
+	SlVDWake()
+	// The windows on it onto the Mac's own, none left on a display that is
+	// going; by where the displays are now (this process's view is old).
+	slVDMoveOver(seenBounds(d.id), seenBounds(d.own))
+	d.release()
+}

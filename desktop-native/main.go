@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/app"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/nupdate"
 	"github.com/yetone/alma/desktop-native/internal/sidecar"
 )
@@ -26,6 +27,14 @@ func main() {
 		if code, ok := sidecar.Z1RunAsNode(exe, os.Args[1:]); ok {
 			os.Exit(code)
 		}
+	}
+	if len(os.Args) > 1 && os.Args[1] == herdr.SlVDHelperArg {
+		// sl_vdisplay_darwin.go: the display at the phone's shape lives in
+		// this process; Alma ends it by closing our stdin.
+		os.Exit(herdr.SlVDHelperMain(os.Args[2:], os.Stdin, os.Stdout))
+	}
+	if len(os.Args) > 1 && os.Args[1] == herdr.SlVDProbeArg {
+		os.Exit(herdr.SlVDProbeMain(os.Stdout)) // the helper's look at the displays
 	}
 	if len(os.Args) > 1 && os.Args[1] == "--self-test" {
 		os.Exit(selfTest(os.Args[2:])) // selftest.go

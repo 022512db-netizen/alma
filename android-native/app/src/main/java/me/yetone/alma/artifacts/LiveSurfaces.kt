@@ -65,8 +65,9 @@ import org.webrtc.VideoTrack
  *  through). Reports the first drawn frame so the JPEG underneath can be
  *  dropped without a black flash. */
 @Composable
-fun RTCVideoSurface(track: VideoTrack, onFirstFrame: () -> Unit, modifier: Modifier = Modifier) {
+fun RTCVideoSurface(track: VideoTrack, onFirstFrame: () -> Unit, modifier: Modifier = Modifier, onSize: ((Int, Int) -> Unit)? = null) {
     val first by rememberUpdatedState(onFirstFrame)
+    val sized by rememberUpdatedState(onSize)
     var frameSize by remember { mutableStateOf<IntSize?>(null) }
     // `.scaleAspectFit`: the view takes the video's aspect inside the box.
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -76,7 +77,10 @@ fun RTCVideoSurface(track: VideoTrack, onFirstFrame: () -> Unit, modifier: Modif
             modifier = if (fs != null && fs.width > 0 && fs.height > 0) Modifier.aspectRatio(fs.width.toFloat() / fs.height) else Modifier.fillMaxSize(),
             update = { v ->
                 v.onFrameSize = { w, h ->
-                    if (frameSize != IntSize(w, h)) frameSize = IntSize(w, h)
+                    if (frameSize != IntSize(w, h)) {
+                        frameSize = IntSize(w, h)
+                        sized?.invoke(w, h)
+                    }
                     if (!v.reported && w > 0 && h > 0) {
                         v.reported = true
                         Log.view.debug("[BrowserLive] video first frame ${w}x$h")

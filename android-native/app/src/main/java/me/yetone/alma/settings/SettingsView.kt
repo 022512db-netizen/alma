@@ -299,6 +299,17 @@ private fun SettingsRoot(
                 }
             }
 
+            // The Mac makes a display at the phone's shape for it: no black
+            // bars. Off, or when the Mac can't, the picture is the Mac's own
+            // display, as before (iOS: Settings → Advanced).
+            val fitError = me.yetone.alma.artifacts.ScreenFitPhone.error
+            IosSection(header = "Remote screen", footer = if (me.yetone.alma.artifacts.ScreenFitPhone.on) fitError else null) {
+                IosRow(separator = false, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
+                    T("Fit to phone screen", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                    IosToggle(me.yetone.alma.artifacts.ScreenFitPhone.on, { me.yetone.alma.artifacts.ScreenFitPhone.set(it) })
+                }
+            }
+
             IosSection(header = "Voice", footer = "When you hold to talk, she answers out loud. Her speaker reads any reply.") {
                 Labeled("Engine", DictationEngine.current.title, disclosure = true) { push(SettingsPage.VOICE) }
                 IosRow(separator = false, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {

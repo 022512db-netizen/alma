@@ -185,6 +185,24 @@ class ScreenLiveModel(private val app: AppModel) {
         private set
     var displayId: Int? by mutableStateOf(null)
         private set
+    /** The Mac can make a display at the phone's shape (its status says so). */
+    var phoneDisplayOffered by mutableStateOf(false)
+        private set
+    /** The picture is that display. */
+    var phoneDisplayShown by mutableStateOf(false)
+        private set
+    /** The shape the picture is still laid out at while it moves onto, or
+     *  off, the phone's display: the old shape until a frame of the new one
+     *  is drawn, so the stage never shows the old picture stretched, or a
+     *  black box, and then eases into the new shape (`shapeMorphs`). */
+    var shapeHold: Size? by mutableStateOf(null)
+        private set
+    /** Counts the holds that ended: the stage eases into the new shape then. */
+    var shapeMorphs by mutableStateOf(0)
+        private set
+    private var shapeHoldEnd: Job? = null
+    private val phoneFit = ScreenPhoneFit()
+    private var phoneReport: Job? = null
     /** The computer's monitors when it has several to choose from (empty
      *  when it has one, or is an Alma that doesn't offer a choice). */
     var displays: List<ScreenDisplayChoice> by mutableStateOf(emptyList())
@@ -292,6 +310,64 @@ class ScreenLiveModel(private val app: AppModel) {
      *  sends no more than that (and refines the still picture after). */
     private var viewPixels: Pair<Int, Int>? = null
     private var viewReport: Job? = null
+
+    // MARK: - Fit to phone screen
+
+    /** The stage's room, in dp (steady: the keyboard coming up doesn't
+     *  reshape the Mac's display). The first is told at once, a change once
+     *  it has held still a moment (a turn, a resize). */
+    fun notePhoneCanvas(room: Size) {
+        val s = ScreenPhoneFit.steady(phoneFit.canvas, room)
+        if (s.width < 100 || s.height < 100 || s == phoneFit.canvas) return
+        val first = phoneFit.canvas == null
+        phoneFit.canvas = s
+        phoneReport?.cancel()
+        if (first) { syncPhoneDisplay(); return }
+        phoneReport = app.scope.launch {
+            delay(400)
+            syncPhoneDisplay()
+        }
+    }
+
+    /** Tells the Mac what the setting wants, if it changed since it was last told. */
+    private fun syncPhoneDisplay() {
+        if (!connected || !bound) return
+        val ask = phoneFit.ask(ScreenFitPhone.on, phoneDisplayOffered) ?: return
+        val size = ask.size
+        Log.view.info("screen: fit to phone ${size?.let { "${it.width.toInt()}×${it.height.toInt()}" } ?: "off"}")
+        sendOnSocket(
+            if (size == null) JsonValue.of("type" to "phone_display")
+            else JsonValue.of("type" to "phone_display", "size" to JsonValue.of("w" to size.width.toInt(), "h" to size.height.toInt())),
+        )
+    }
+
+    /** The picture's shape is about to change (onto or off the phone's
+     *  display): keep the old one until a frame of the new one is drawn,
+     *  for a second and a half at most. */
+    private fun holdShape(old: Size) {
+        if (frame == null && videoTrack == null) return
+        if (!ScreenPhoneFit.reshapes(old, displaySize)) return
+        if (shapeHold == null) shapeHold = old
+        shapeHoldEnd?.cancel()
+        shapeHoldEnd = app.scope.launch {
+            delay(1500)
+            releaseShape()
+        }
+    }
+
+    /** A frame of w×h pixels was drawn: one at the new shape ends the hold. */
+    fun noteDrawn(w: Int, h: Int) {
+        if (shapeHold == null || !ScreenPhoneFit.drawn(w, h, displaySize)) return
+        releaseShape()
+    }
+
+    private fun releaseShape() {
+        shapeHoldEnd?.cancel()
+        shapeHoldEnd = null
+        if (shapeHold == null) return
+        shapeMorphs += 1
+        shapeHold = null
+    }
 
     /** The stage shows the picture at `w`×`h` device pixels (its 1× fit
      *  times the zoom); told to the Mac once it has held still a moment. */
@@ -550,12 +626,15 @@ class ScreenLiveModel(private val app: AppModel) {
         val backend = app.api?.backend ?: return
         lastError = null
         socketLoop = app.scope.launch {
+            // "Fit to phone screen" switched in Settings while the screen is open.
+            launch { androidx.compose.runtime.snapshotFlow { ScreenFitPhone.on }.collect { syncPhoneDisplay() } }
             var attempt = 0
             while (isActive) {
                 try {
                     val s = backend.socket(socketPath())
                     socket = s
                     connected = true
+                    phoneFit.sent = null
                     lastError = null
                     attempt = 0
                     freeze.reset(android.os.SystemClock.elapsedRealtime())
@@ -667,9 +746,20 @@ class ScreenLiveModel(private val app: AppModel) {
             "status" -> {
                 val target = displayId to window?.id
                 bound = json["bound"]?.bool ?: false
+                val before = displaySize
+                val wasShown = phoneDisplayShown
+                phoneDisplayOffered = json["phoneDisplay"]?.bool != null
+                phoneDisplayShown = json["phoneDisplay"]?.bool ?: false
                 val w = json["width"]?.double
                 val h = json["height"]?.double
                 if (w != null && h != null && w > 0 && h > 0) displaySize = Size(w.toFloat(), h.toFloat())
+                if (wasShown != phoneDisplayShown) holdShape(before)
+                if (bound) {
+                    ScreenFitPhone.noteError(
+                        if (!phoneDisplayOffered) (if (ScreenFitPhone.on) ScreenFitPhone.unsupported else null)
+                        else json["phoneDisplayError"]?.string?.let(ScreenFitPhone::reason),
+                    )
+                }
                 json["displayId"]?.double?.let { displayId = it.toInt() }
                 json["displays"]?.array?.let { list -> displays = list.mapNotNull(ScreenDisplayChoice::from) }
                 json["mode"]?.string?.let { mode = it }
@@ -681,6 +771,7 @@ class ScreenLiveModel(private val app: AppModel) {
                 if (!bound) frame = null
                 if (bound) requestRTC()
                 if (bound) sendMouseMode()
+                if (bound) syncPhoneDisplay()
                 if (bound && frame == null && DevFlags.screenFakeFrame) seedFakeFrame()
                 // Another display or window (the computer's pick, or a closed
                 // window): the pointer starts over in its middle.
@@ -998,6 +1089,7 @@ class ScreenLiveModel(private val app: AppModel) {
             if (image != null) {
                 frame = image.asImageBitmap()
                 lastFrameAt = Instant.now()
+                noteDrawn(image.width, image.height)
                 if (displaySize == Size.Zero) displaySize = Size(image.width.toFloat(), image.height.toFloat())
                 if (seq != null) {
                     // Drawn: the computer may send the next one.
