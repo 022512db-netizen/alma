@@ -136,7 +136,14 @@ struct AgentSubagentSheet: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     header
-                    ForEach(model.items) { AgentChatItemView(item: $0).id($0.id) }
+                    // Tool calls and thinking between two messages fold into
+                    // one line, as in the pane: drawn one by one, a long
+                    // subagent was a wall of cards to scroll through
+                    // (Discord: tangcuyu).
+                    let held = AgentChatGroup.held(model.items, working: running)
+                    ForEach(AgentChatGroup.grouping(model.items)) { group in
+                        AgentChatGroupView(group: group, held: group.isSteps && held.contains(group.id)).id(group.id)
+                    }
                     if running {
                         ProgressView().frame(maxWidth: .infinity).padding(.vertical, 8)
                     }
@@ -144,7 +151,8 @@ struct AgentSubagentSheet: View {
                 .padding(.horizontal, Theme.Spacing.gutter)
                 .padding(.vertical, 12)
             }
-            .defaultScrollAnchor(running ? .bottom : .top)
+            // It opens at its tail, where the latest steps and its answer are.
+            .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
         }
     }

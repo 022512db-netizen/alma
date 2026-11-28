@@ -155,9 +155,23 @@ fun AgentSubagentSheet(paneID: String, tool: HerdrToolCall, onDismiss: () -> Uni
                     }
                 AgentSubagentModel.Phase.Ready -> {
                     val list = rememberLazyListState()
-                    // `.defaultScrollAnchor(running ? .bottom : .top)`
-                    LaunchedEffect(model.items.size, running) {
-                        if (running && model.items.isNotEmpty()) list.scrollToItem(model.items.size + 1)
+                    // Tool calls and thinking between two messages fold into
+                    // one line, as in the pane: drawn one by one, a long
+                    // subagent was a wall of cards to scroll through
+                    // (Discord: tangcuyu).
+                    val groups = remember(model.items) { AgentChatGroup.grouping(model.items) }
+                    val held = remember(model.items, running) { AgentChatGroup.held(model.items, running) }
+                    // Header, the groups, the spinner while it runs, the inset.
+                    val last = groups.size + (if (running) 2 else 1)
+                    // `.defaultScrollAnchor(.bottom)`: it opens at its tail,
+                    // where the latest steps and its answer are, and follows
+                    // new steps while it is read there.
+                    var opened by remember { mutableStateOf(false) }
+                    LaunchedEffect(model.items.size, last) {
+                        val info = list.layoutInfo
+                        val atEnd = info.visibleItemsInfo.lastOrNull()?.let { it.index >= info.totalItemsCount - 2 } ?: true
+                        if (!opened || atEnd) list.scrollToItem(last)
+                        opened = true
                     }
                     CompositionLocalProvider(LocalHerdrPaneID provides paneID) {
                         LazyColumn(
@@ -167,7 +181,7 @@ fun AgentSubagentSheet(paneID: String, tool: HerdrToolCall, onDismiss: () -> Uni
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             item("header") { SubagentHeader(tool, model, running) }
-                            items(model.items, key = { it.id }) { AgentChatItemView(it) }
+                            items(groups, key = { it.id }) { AgentChatGroupView(it, held = it.isSteps && it.id in held) }
                             if (running) {
                                 item("progress") {
                                     Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) { Spinner() }
