@@ -234,7 +234,6 @@ func (a *App) n3aHerdrCard(c *ui.Context, p *theme.Palette, ch n3aHerdrChat, hos
 	gone := n3aChatGone(st, pane)
 	status := herdr.AgentStatus("unknown")
 	agent := ch.agent
-	title := ""
 	if pane != nil {
 		if pane.AgentStatus != "" {
 			status = pane.AgentStatus
@@ -242,23 +241,8 @@ func (a *App) n3aHerdrCard(c *ui.Context, p *theme.Palette, ch n3aHerdrChat, hos
 		if pane.Agent != "" {
 			agent = pane.Agent
 		}
-		title = pane.TurnTitle
-		if title == "" {
-			title = pane.Title
-		}
 	}
-	if title == "" {
-		who := ch.agent
-		switch who {
-		case "claude":
-			who = "Claude Code"
-		case "codex":
-			who = "Codex"
-		case "agy":
-			who = "Antigravity"
-		}
-		title = i18n.T("chat.herdrChat.onIt", "{{agent}} is on it", "agent", who)
-	}
+	title := n3aHerdrTitle(pane, ch.agent, status, gone)
 	kind := i18n.T("chat.herdrChat.started", "Started")
 	switch {
 	case gone:
@@ -317,4 +301,33 @@ func (a *App) n3aHerdrCard(c *ui.Context, p *theme.Palette, ch n3aHerdrChat, hos
 	if b.Clicked() && !gone {
 		a.hdsOpenPane(host, ch.paneID)
 	}
+}
+
+// n3aHerdrTitle is the card's headline: the pane's latest turn once named,
+// else its title, else which agent it is. "… is on it" only while it is (or
+// before herdr has shown the pane): a pane with no title of its own (claude
+// through a .ps1 shim on Windows) otherwise read "Claude Code is on it" long
+// after it had finished.
+func n3aHerdrTitle(pane *herdr.Pane, agent string, status herdr.AgentStatus, gone bool) string {
+	if pane != nil {
+		if pane.TurnTitle != "" {
+			return pane.TurnTitle
+		}
+		if pane.Title != "" {
+			return pane.Title
+		}
+	}
+	who := agent
+	switch who {
+	case "claude":
+		who = "Claude Code"
+	case "codex":
+		who = "Codex"
+	case "agy":
+		who = "Antigravity"
+	}
+	if status == herdr.StatusWorking || (pane == nil && !gone) {
+		return i18n.T("chat.herdrChat.onIt", "{{agent}} is on it", "agent", who)
+	}
+	return who
 }

@@ -92,10 +92,12 @@ fun PersonalHerdrCard(made: HerdrChatMade) {
     val status = pane?.agentStatus ?: AgentStatus.Unknown
     val kindLabel = if (gone) "Herdr · Closed" else if (made.shown) "Herdr · Chat" else if (made.reused) "Herdr · Continued" else "Herdr · New chat"
     // What the chat is on: its latest turn once named, else its title,
-    // else which agent it is.
+    // else which agent it is ("… is on it" only while it works: a pane with
+    // no title of its own otherwise said so long after it had finished).
+    val who = AgentKind.of(made.agent)?.title ?: made.agent
     val headline = pane?.turnTitle?.takeIf { it.isNotEmpty() }
         ?: pane?.title?.takeIf { it.isNotEmpty() }
-        ?: "${AgentKind.of(made.agent)?.title ?: made.agent} is on it"
+        ?: if ((pane == null && !gone) || status == AgentStatus.Working) "$who is on it" else who
     val statusText = if (gone) "Closed" else status.label
 
     fun open() {

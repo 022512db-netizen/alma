@@ -147,11 +147,13 @@ struct HerdrCardFace: View {
     }
 
     /// What the chat is on: its latest turn once named, else its title,
-    /// else which agent it is.
+    /// else which agent it is ("… is on it" only while it works: a pane with
+    /// no title of its own otherwise said so long after it had finished).
     private var headline: String {
         if let t = pane?.turnTitle, !t.isEmpty { return t }
         if let t = pane?.title, !t.isEmpty { return t }
-        return String(localized: "\(AgentKind(rawValue: made.agent)?.title ?? made.agent) is on it")
+        let who = AgentKind(rawValue: made.agent)?.title ?? made.agent
+        return pane == nil && !gone || pane?.agentStatus == .working ? String(localized: "\(who) is on it") : who
     }
 
     private func tile(_ key: LocalizedStringKey, _ value: String, detail: String? = nil, dot: AgentStatus? = nil) -> some View {
