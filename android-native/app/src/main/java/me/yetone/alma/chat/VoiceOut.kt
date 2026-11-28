@@ -420,7 +420,7 @@ object VoiceOut {
      *  of no output or a repeat the Mac hid. */
     fun replies(messages: List<ChatMessage>, known: Set<String>): List<ChatMessage> = messages.filter { m ->
         m.role == MessageRole.Assistant && m.id !in known && !m.isOptimistic &&
-            !m.isNoOutputNotice && !m.isHiddenRepeat && !m.metadata.isCompactionSummary &&
+            !m.isSilentReply && !m.isHiddenRepeat && !m.metadata.isCompactionSummary &&
             SpeechText.hasContent(m.plainText)
     }
 

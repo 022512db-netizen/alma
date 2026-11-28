@@ -324,6 +324,25 @@ data class ChatMessage(
             isNoOutputSentinel(parts.joinToString("\n") { it.text })
     }
 
+    /** A reply that says nothing but the no-output sentinel, finished: a
+     *  posted notice, or a turn the model answered with only "（无输出）" (it
+     *  does, after a system note such as a background task finishing). A
+     *  tool call, a file, an image or handed-over files make it a real reply.
+     *  Mirrors `isSilentReply` in src/lib/noOutputReply.ts. */
+    val isSilentReply: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) { isSilentReply(streaming = false) }
+
+    /** [streaming]: still being written. Then it is held back while its words
+     *  may still become the sentinel, so it never shows and then vanishes. */
+    fun isSilentReply(streaming: Boolean): Boolean {
+        if (role != MessageRole.Assistant || parts.isEmpty()) return false
+        if (isNoOutputNotice) return true
+        if (!parts.all { it.kind == PartKind.Text || it.kind == PartKind.StepStart || it.kind == PartKind.Reasoning }) return false
+        if (metadata.raw["endResources"]?.array.orEmpty().isNotEmpty()) return false
+        val text = parts.filter { it.kind == PartKind.Text }.joinToString("\n") { it.text }.trim()
+        if (text.isEmpty()) return false
+        return if (streaming) couldBecomeNoOutputSentinel(text) else isWholeNoOutputSentinel(text)
+    }
+
     /** A reply the Mac marked as restating the one before it
      *  (metadata.personalDuplicateOf). Mirrors `isHiddenDuplicateReply` in
      *  src/lib/duplicateReply.ts. */
@@ -364,7 +383,36 @@ data class ChatMessage(
         fun isNoOutputSentinel(raw: String): Boolean {
             val t = raw.trim()
             if (t.isEmpty()) return false
-            return noOutputBare.containsMatchIn(t) || noOutputTail.containsMatchIn(t) || noOutputStray.containsMatchIn(t)
+            return isWholeNoOutputSentinel(t) || noOutputTail.containsMatchIn(t)
+        }
+
+        /** The sentinel and nothing else, no narration before it. */
+        fun isWholeNoOutputSentinel(raw: String): Boolean {
+            val t = raw.trim()
+            if (t.isEmpty()) return false
+            return noOutputBare.containsMatchIn(t) || noOutputStray.containsMatchIn(t)
+        }
+
+        private val noOutputWordList = listOf("no output", "nothing to report", "无输出", "無輸出", "没有输出", "沒有輸出", "无内容", "出力なし")
+        private val noOutputLead = Regex("""^[\s"'`*_“”「」『』]*""")
+        private val noOutputTrail = Regex("""^[\s"'`*_“”「」『』。.]*$""")
+        private val noOutputStrayRest = Regex("""^[^()（）\n]{0,16}(?:[)）][\s"'`*_“”「」『』。.]*)?$""")
+
+        /** Words streamed so far that may still end up as the whole sentinel ("（", "(no out"). */
+        fun couldBecomeNoOutputSentinel(raw: String): Boolean {
+            if (raw.isBlank()) return false
+            var t = raw.replaceFirst(noOutputLead, "")
+            val bracketed = t.startsWith("(") || t.startsWith("（")
+            if (bracketed) t = t.substring(1).trimStart()
+            val lower = t.lowercase()
+            if (lower.isEmpty()) return true
+            for (w in noOutputWordList) {
+                if (w.startsWith(lower)) return true
+                if (!lower.startsWith(w)) continue
+                val rest = lower.substring(w.length)
+                if ((if (bracketed) noOutputStrayRest else noOutputTrail).matches(rest)) return true
+            }
+            return false
         }
 
         fun from(json: JsonValue?): ChatMessage? {

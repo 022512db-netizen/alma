@@ -1,0 +1,134 @@
+{
+    "//": "One set of cases for every port of src/lib/noOutputReply.ts: the TS reference, desktop-native (Go), iOS (Swift) and Android (Kotlin) tests all read this file. whole = isWholeNoOutputSentinel, prefix = couldBecomeNoOutputSentinel, any = isNoOutputSentinel.",
+    "text": [
+        { "text": "(no output)", "whole": true, "prefix": true, "any": true },
+        { "text": "（无输出）", "whole": true, "prefix": true, "any": true },
+        { "text": "(无输出)", "whole": true, "prefix": true, "any": true },
+        { "text": "（無輸出）", "whole": true, "prefix": true, "any": true },
+        { "text": "（没有输出）", "whole": true, "prefix": true, "any": true },
+        { "text": "（无内容）", "whole": true, "prefix": true, "any": true },
+        { "text": "(出力なし)", "whole": true, "prefix": true, "any": true },
+        { "text": "(No Output)", "whole": true, "prefix": true, "any": true },
+        { "text": "\"(no output)\"", "whole": true, "prefix": true, "any": true },
+        { "text": "**（无输出）**", "whole": true, "prefix": true, "any": true },
+        { "text": "`(no output)`", "whole": true, "prefix": true, "any": true },
+        { "text": "无输出", "whole": true, "prefix": true, "any": true },
+        { "text": "Nothing to report.", "whole": true, "prefix": true, "any": true },
+        { "text": "  （无输出）。\n", "whole": true, "prefix": true, "any": true },
+        { "text": "(no output京)", "whole": true, "prefix": true, "any": true },
+        { "text": "(no output dying)", "whole": true, "prefix": true, "any": true },
+        { "text": "（无输出了）", "whole": true, "prefix": true, "any": true },
+
+        { "text": "（", "whole": false, "prefix": true, "any": false },
+        { "text": "(no out", "whole": false, "prefix": true, "any": false },
+        { "text": "（无", "whole": false, "prefix": true, "any": false },
+        { "text": "**(", "whole": false, "prefix": true, "any": false },
+        { "text": "No", "whole": false, "prefix": true, "any": false },
+        { "text": "(no output from", "whole": false, "prefix": true, "any": false },
+
+        { "text": "巡检完了，没什么新的。\n\n（无输出）", "whole": false, "prefix": false, "any": true },
+        { "text": "I'll check the Slack tabs first.\n(no output)", "whole": false, "prefix": false, "any": true },
+        { "text": "跑了两遍，第二遍 (no output)", "whole": false, "prefix": false, "any": true },
+
+        { "text": "", "whole": false, "prefix": false, "any": false },
+        { "text": "   ", "whole": false, "prefix": false, "any": false },
+        { "text": "这个命令无输出，所以我换了一种方式查。", "whole": false, "prefix": false, "any": false },
+        { "text": "无需重复操作，三分钟已到。", "whole": false, "prefix": false, "any": false },
+        { "text": "The build ran with no output errors.", "whole": false, "prefix": false, "any": false },
+        { "text": "（无输出）之后我又查了一遍，发现 3 条新消息。", "whole": false, "prefix": false, "any": false },
+        { "text": "The linter is clean (no output from eslint)", "whole": false, "prefix": false, "any": false },
+        { "text": "(no output from the linter, which means the whole tree is clean)", "whole": false, "prefix": false, "any": false },
+        { "text": "(no output) — but the deploy log says the build failed twice, see above for details", "whole": false, "prefix": false, "any": false },
+        { "text": "Nope, still failing.", "whole": false, "prefix": false, "any": false }
+    ],
+    "messages": [
+        {
+            "name": "the reply in the 2026-11-28 screenshot: step-start, empty reasoning, （无输出）",
+            "role": "assistant",
+            "parts": [{ "type": "step-start" }, { "type": "reasoning", "text": "" }, { "type": "text", "text": "（无输出）" }],
+            "metadata": {},
+            "silent": true,
+            "silentStreaming": true
+        },
+        {
+            "name": "a posted notice",
+            "role": "assistant",
+            "parts": [{ "type": "text", "text": "（无输出）" }],
+            "metadata": { "personal": { "type": "message" } },
+            "silent": true,
+            "silentStreaming": true
+        },
+        {
+            "name": "the sentinel half written",
+            "role": "assistant",
+            "parts": [{ "type": "step-start" }, { "type": "text", "text": "（无" }],
+            "metadata": {},
+            "silent": false,
+            "silentStreaming": true
+        },
+        {
+            "name": "nothing written yet: shows its thinking",
+            "role": "assistant",
+            "parts": [{ "type": "step-start" }, { "type": "reasoning", "text": "Let me think" }],
+            "metadata": {},
+            "silent": false,
+            "silentStreaming": false
+        },
+        {
+            "name": "a tool call with it",
+            "role": "assistant",
+            "parts": [{ "type": "step-start" }, { "type": "tool-Bash", "toolCallId": "t1", "state": "output-available" }, { "type": "text", "text": "(no output)" }],
+            "metadata": {},
+            "silent": false,
+            "silentStreaming": false
+        },
+        {
+            "name": "an image with it",
+            "role": "assistant",
+            "parts": [{ "type": "file", "mediaType": "image/png", "url": "data:image/png;base64,AA==" }, { "type": "text", "text": "(no output)" }],
+            "metadata": {},
+            "silent": false,
+            "silentStreaming": false
+        },
+        {
+            "name": "a file it handed over",
+            "role": "assistant",
+            "parts": [{ "type": "text", "text": "(no output)" }],
+            "metadata": { "endResources": [{ "type": "file", "path": "/tmp/report.pdf" }] },
+            "silent": false,
+            "silentStreaming": false
+        },
+        {
+            "name": "narration before it, in a turn",
+            "role": "assistant",
+            "parts": [{ "type": "text", "text": "跑了两遍，第二遍 (no output)" }],
+            "metadata": {},
+            "silent": false,
+            "silentStreaming": false
+        },
+        {
+            "name": "a real reply ending in (no output from …)",
+            "role": "assistant",
+            "parts": [{ "type": "text", "text": "The linter is clean (no output from eslint)" }],
+            "metadata": {},
+            "silent": false,
+            "silentStreaming": false
+        },
+        {
+            "name": "the user saying it",
+            "role": "user",
+            "parts": [{ "type": "text", "text": "(no output)" }],
+            "metadata": {},
+            "silent": false,
+            "silentStreaming": false
+        },
+        {
+            "name": "two text parts that together are not the sentinel",
+            "role": "assistant",
+            "parts": [{ "type": "text", "text": "Done." }, { "type": "text", "text": "(no output)" }],
+            "metadata": {},
+            "silent": false,
+            "silentStreaming": false
+        }
+    ]
+}

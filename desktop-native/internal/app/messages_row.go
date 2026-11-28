@@ -197,7 +197,7 @@ func (a *App) msgRow(c *ui.Context, p *theme.Palette, ts *threadState, msgs []ap
 	}()
 	a.msgDayDivider(c, p, msgs, i)
 	// n2: a personalNudge user row (54a6d1fc) is the agent reminding Alma to keep a promise, hidden like a summary.
-	if msgMetaBool(m, "isCompactionSummary") || m.Role() == "user" && msgMetaBool(m, "personalNudge") || n4IsNoOutputNotice(m) || y1IsHiddenDuplicateReply(m) { // n4: 11764307; y1: b1a227cd
+	if msgMetaBool(m, "isCompactionSummary") || m.Role() == "user" && msgMetaBool(m, "personalNudge") || n4IsSilentReply(m, streaming) || y1IsHiddenDuplicateReply(m) { // n4: 11764307 + a turn answered "（无输出）"; y1: b1a227cd
 		return
 	}
 	if msgMetaBool(m, "isCompactionIndicator") {

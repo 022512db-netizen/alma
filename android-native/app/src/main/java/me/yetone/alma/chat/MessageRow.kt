@@ -191,9 +191,12 @@ private val androidx.compose.ui.text.TextStyle.tabular get() = copy(fontFeatureS
  */
 @Composable
 fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamped: Boolean = false, turnFold: List<TurnFold.Segment> = emptyList()) {
-    if (message.isNoOutputNotice || message.isHiddenRepeat) {
-        // A background run's "（无输出）" says nothing, and a reply the Mac
-        // marked as restating the one before it says it twice: show nothing.
+    if (message.isSilentReply(streaming = isLast && generating && !message.isPostedWhole) || message.isHiddenRepeat) {
+        // A reply of just "（无输出）" says nothing (a background run's
+        // notice, or a turn the model answered with only that; held back
+        // while it streams, so it never shows and then vanishes), and a
+        // reply the Mac marked as restating the one before it says it
+        // twice: show nothing.
         return
     } else if (stamped) {
         Column(verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap)) {
@@ -1155,7 +1158,7 @@ internal val personalThinkingStep = Part(index = -1, kind = PartKind.Reasoning, 
 internal fun personalTailStep(messages: List<ChatMessage>, generating: Boolean): Part? {
     if (!generating) return null
     val i = messages.indexOfLast {
-        it.role == MessageRole.Assistant && !it.isPostedWhole && !it.isNoOutputNotice &&
+        it.role == MessageRole.Assistant && !it.isPostedWhole && !it.isSilentReply &&
             !it.metadata.isCompactionSummary && !it.metadata.isCompactionIndicator
     }
     val step = messages.getOrNull(i)?.let { personalLiveStep(it.parts) }

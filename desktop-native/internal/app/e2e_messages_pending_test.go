@@ -89,6 +89,9 @@ func msgScriptedLLM(t *testing.T) string {
 			tool, args = "Bash", map[string]any{"command": "kill -0 $$", "description": "Clean the build output"}
 		case lastUser >= 0 && strings.Contains(text(ms[lastUser].Content), "Plan the dashboard"):
 			tool, args = "AskUserQuestion", msgAskInput
+		case lastUser >= 0 && strings.Contains(text(ms[lastUser].Content), "Anything new?"):
+			// The no-output sentinel, a character at a time (e2e_n4_silent_test.go).
+			reply = "（无输出）"
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		fl := w.(http.Flusher)
@@ -109,7 +112,11 @@ func msgScriptedLLM(t *testing.T) string {
 			send(map[string]any{"tool_calls": []any{map[string]any{"index": 0, "function": map[string]any{"arguments": string(a)}}}}, "")
 			send(map[string]any{}, "tool_calls")
 		} else {
-			for _, wd := range strings.SplitAfter(reply, " ") {
+			words := strings.SplitAfter(reply, " ")
+			if reply == "（无输出）" {
+				words = strings.Split(reply, "")
+			}
+			for _, wd := range words {
 				send(map[string]any{"content": wd}, "")
 				time.Sleep(15 * time.Millisecond)
 			}

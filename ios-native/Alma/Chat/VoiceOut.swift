@@ -405,7 +405,7 @@ final class VoiceOut {
     static func replies(in messages: [ChatMessage], after known: Set<String>) -> [ChatMessage] {
         messages.filter { m in
             m.role == .assistant && !known.contains(m.id) && !m.isOptimistic
-                && !m.isNoOutputNotice && !m.isHiddenRepeat && !m.metadata.isCompactionSummary
+                && !m.isSilentReply && !m.isHiddenRepeat && !m.metadata.isCompactionSummary
                 && SpeechText.hasContent(m.plainText)
         }
     }

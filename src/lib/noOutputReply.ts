@@ -24,7 +24,48 @@ const NO_OUTPUT_BRACKET_STRAY = new RegExp(`^[\\s"'\`*_“”「」『』]*[(（
 export function isNoOutputSentinel(text: string): boolean {
     const t = text.trim();
     if (!t) return false;
-    return NO_OUTPUT_BARE.test(t) || NO_OUTPUT_TAIL.test(t) || NO_OUTPUT_BRACKET_STRAY.test(t);
+    return isWholeNoOutputSentinel(t) || NO_OUTPUT_TAIL.test(t);
+}
+
+/**
+ * The reply is the sentinel and nothing else: bare, bracketed, decorated,
+ * or bracketed with a stray token inside. Narration before it does not
+ * count here: a reply a turn streamed into a conversation that merely ends
+ * in "(no output)" ("ran it twice, the second time (no output)") is still
+ * something the user reads.
+ */
+export function isWholeNoOutputSentinel(text: string): boolean {
+    const t = text.trim();
+    if (!t) return false;
+    return NO_OUTPUT_BARE.test(t) || NO_OUTPUT_BRACKET_STRAY.test(t);
+}
+
+const NO_OUTPUT_WORD_LIST = ['no output', 'nothing to report', '无输出', '無輸出', '没有输出', '沒有輸出', '无内容', '出力なし'];
+const NO_OUTPUT_LEAD = /^[\s"'`*_“”「」『』]*/u;
+const NO_OUTPUT_TRAIL = /^[\s"'`*_“”「」『』。.]*$/u;
+const NO_OUTPUT_STRAY_REST = /^[^()（）\n]{0,16}(?:[)）][\s"'`*_“”「」『』。.]*)?$/u;
+
+/**
+ * Text streamed so far that may still turn out to be the whole sentinel:
+ * "（", "(no out", "（无输出）". A row holds such a reply back until it
+ * either becomes something else or ends as the sentinel, so a "（无输出）"
+ * bubble never flashes up and then vanishes. Empty text is not held: a
+ * reply that has written nothing yet shows its thinking as usual.
+ */
+export function couldBecomeNoOutputSentinel(text: string): boolean {
+    if (!text.trim()) return false;
+    let t = text.replace(NO_OUTPUT_LEAD, '');
+    const bracketed = /^[(（]/u.test(t);
+    if (bracketed) t = t.slice(1).replace(/^\s+/u, '');
+    const lower = t.toLowerCase();
+    if (!lower) return true;
+    for (const w of NO_OUTPUT_WORD_LIST) {
+        if (w.startsWith(lower)) return true;
+        if (!lower.startsWith(w)) continue;
+        const rest = lower.slice(w.length);
+        if (bracketed ? NO_OUTPUT_STRAY_REST.test(rest) : NO_OUTPUT_TRAIL.test(rest)) return true;
+    }
+    return false;
 }
 
 /**
@@ -41,6 +82,38 @@ export function isNoOutputNotice(
     const parts = Array.isArray(message.parts) ? message.parts : [];
     if (!parts.length || parts.some(p => (p as { type?: unknown })?.type !== 'text')) return false;
     return isNoOutputSentinel(textOf(message.parts));
+}
+
+/** Parts that put nothing in front of the reader besides the reply's words. */
+const SILENT_PART_TYPES = new Set(['text', 'step-start', 'reasoning']);
+
+/**
+ * An assistant reply that says nothing but the no-output sentinel, in any
+ * conversation: a posted notice (isNoOutputNotice), or a turn the model
+ * itself answered with just "（无输出）" (it does, after a system note such
+ * as a background task finishing). Shown as nothing; the message stays in
+ * the thread. A reply with a tool call, a file, an image or handed-over
+ * resources is never silent, nor one with any other words.
+ *
+ * `streaming`: the reply is still being written. Then it is held back while
+ * its text may still become the sentinel (couldBecomeNoOutputSentinel), so
+ * it is never drawn and then taken away; the final verdict is made on the
+ * finished reply.
+ */
+export function isSilentReply(
+    message: { role?: unknown; parts?: unknown } | null | undefined,
+    metadata: Record<string, unknown> | null | undefined,
+    opts?: { streaming?: boolean }
+): boolean {
+    if (!message || message.role !== 'assistant') return false;
+    if (isNoOutputNotice(message, metadata)) return true;
+    const parts = Array.isArray(message.parts) ? message.parts : [];
+    if (!parts.length || parts.some(p => !SILENT_PART_TYPES.has(String((p as { type?: unknown })?.type)))) return false;
+    const resources = metadata?.endResources;
+    if (Array.isArray(resources) && resources.length) return false;
+    const text = textOf(parts);
+    if (!text) return false;
+    return opts?.streaming ? couldBecomeNoOutputSentinel(text) : isWholeNoOutputSentinel(text);
 }
 
 function textOf(parts: unknown): string {

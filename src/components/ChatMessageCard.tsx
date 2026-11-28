@@ -1,5 +1,5 @@
 import { chatApiClient, type ChatMessage } from '@/services';
-import { isNoOutputNotice } from '@/lib/noOutputReply';
+import { isSilentReply } from '@/lib/noOutputReply';
 import { isHiddenDuplicateReply } from '@/lib/duplicateReply';
 import { dataUrlToBlobUrlAsync, releaseBlobUrl } from '@/lib/imageBlobUrl';
 import { readImageDimensionsFromDataUrl, recallImageDimensions, rememberImageDimensions, reservedImageBox } from '@/lib/imageDimensions';
@@ -2804,7 +2804,11 @@ interface ChatMessageProps {
  * The message stays in the list (thread state is untouched), only unseen.
  */
 export const ChatMessageCard = memo(function ChatMessageCard(props: ChatMessageProps) {
-    if (isNoOutputNotice(props.message.message, props.message.metadata as Record<string, unknown> | undefined)) return null;
+    // Also a turn the model answered with nothing but "（无输出）": while it
+    // streams it is held back if it may still turn out to be that, so it
+    // never shows and then vanishes.
+    const streaming = props.isLastMessage && props.isLoading;
+    if (isSilentReply(props.message.message, props.message.metadata as Record<string, unknown> | undefined, { streaming })) return null;
     // A reply the server marked as restating the one before it: one bubble, not two.
     if (isHiddenDuplicateReply(props.message.message, props.message.metadata as Record<string, unknown> | undefined)) return null;
     return <ChatMessageCardBody {...props} />;

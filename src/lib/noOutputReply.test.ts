@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { isNoOutputNotice, isNoOutputSentinel } from './noOutputReply';
+import { couldBecomeNoOutputSentinel, isNoOutputNotice, isNoOutputSentinel, isSilentReply, isWholeNoOutputSentinel } from './noOutputReply';
+// The cases every port (desktop-native Go, iOS, Android) is tested against too.
+import cases from './noOutputReply.cases.json';
 
 describe('isNoOutputSentinel', () => {
     it.each([
@@ -44,5 +46,31 @@ describe('isNoOutputNotice', () => {
         expect(isNoOutputNotice(notice('（无输出）'), {})).toBe(false);
         expect(isNoOutputNotice({ role: 'user', parts: [{ type: 'text', text: '(no output)' }] }, { personal: {} })).toBe(false);
         expect(isNoOutputNotice(notice('Three things happened today.'), { personal: { type: 'message' } })).toBe(false);
+    });
+});
+
+describe('shared cases (noOutputReply.cases.json)', () => {
+    it.each(cases.text)('text $text', c => {
+        expect(isWholeNoOutputSentinel(c.text)).toBe(c.whole);
+        expect(couldBecomeNoOutputSentinel(c.text)).toBe(c.prefix);
+        expect(isNoOutputSentinel(c.text)).toBe(c.any);
+    });
+    it.each(cases.messages)('message: $name', c => {
+        const m = { role: c.role, parts: c.parts };
+        expect(isSilentReply(m, c.metadata as Record<string, unknown>)).toBe(c.silent);
+        expect(isSilentReply(m, c.metadata as Record<string, unknown>, { streaming: true })).toBe(c.silentStreaming);
+    });
+});
+
+describe('isSilentReply', () => {
+    it('streams the sentinel without ever showing it, and shows a real reply once it is one', () => {
+        const at = (text: string, streaming: boolean) =>
+            isSilentReply({ role: 'assistant', parts: [{ type: 'step-start' }, { type: 'text', text }] }, {}, { streaming });
+        for (const partial of ['（', '（无', '（无输', '（无输出', '（无输出）']) expect(at(partial, true)).toBe(true);
+        expect(at('（无输出）', false)).toBe(true);
+        // A real reply that starts like it is held for a token or two, then shown for good.
+        expect(at('(no output from', true)).toBe(true);
+        expect(at('(no output from the linter, so the tree is clean)', true)).toBe(false);
+        expect(at('(no output from the linter, so the tree is clean)', false)).toBe(false);
     });
 });

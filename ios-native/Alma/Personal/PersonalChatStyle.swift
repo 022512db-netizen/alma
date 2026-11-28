@@ -21,7 +21,7 @@ struct PersonalStamp: View {
     static func stamped(_ messages: some Collection<ChatMessage>) -> Set<String> {
         var out: Set<String> = []
         var last: Date?
-        for m in messages where !m.metadata.isCompactionSummary && !m.isNoOutputNotice && !m.isHiddenRepeat && !m.isBlankInPersonalChat {
+        for m in messages where !m.metadata.isCompactionSummary && !m.isSilentReply && !m.isHiddenRepeat && !m.isBlankInPersonalChat {
             if last.map({ m.createdAt.timeIntervalSince($0) > 30 * 60 }) ?? true { out.insert(m.id) }
             last = m.createdAt
         }

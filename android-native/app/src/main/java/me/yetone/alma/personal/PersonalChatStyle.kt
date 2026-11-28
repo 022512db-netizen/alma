@@ -86,7 +86,7 @@ object PersonalStamp {
         val out = HashSet<String>()
         var last: Instant? = null
         for (m in messages) {
-            if (m.metadata.isCompactionSummary || m.isNoOutputNotice || m.isHiddenRepeat || m.isBlankInPersonalChat) continue
+            if (m.metadata.isCompactionSummary || m.isSilentReply || m.isHiddenRepeat || m.isBlankInPersonalChat) continue
             val prev = last
             if (prev == null || m.createdAt.epochSecond - prev.epochSecond > 30 * 60) out.add(m.id)
             last = m.createdAt

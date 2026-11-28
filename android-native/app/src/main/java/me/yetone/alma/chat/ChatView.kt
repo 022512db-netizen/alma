@@ -240,7 +240,7 @@ fun ChatView(
     val holdsWidget = remember(messages) { messages.any { m -> m.parts.any { it.widgetHTML != null } } }
     val personalChat = LocalPersonalChat.current
     val folds = remember(messages, model.isGenerating) { TurnFold.turns(messages, model.isGenerating) }
-    val stamps = remember(messages, personalChat) { if (personalChat) PersonalStamp.stamped(messages.filterNot { it.isNoOutputNotice || it.isHiddenRepeat }) else emptySet() }
+    val stamps = remember(messages, personalChat) { if (personalChat) PersonalStamp.stamped(messages.filterNot { it.isSilentReply || it.isHiddenRepeat }) else emptySet() }
     val imeVisible = WindowInsets.isImeVisible
 
     // The agent is on the Mac's desktop right now: its newest tool call in

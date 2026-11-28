@@ -15,9 +15,12 @@ struct MessageRow: View, Equatable {
     var turnFold: [TurnFold.Segment] = []
 
     var body: some View {
-        if message.isNoOutputNotice || message.isHiddenRepeat {
-            // A background run's "（无输出）" says nothing, and a reply the Mac
-            // marked as restating the one before it says it twice: show nothing.
+        if message.isSilentReply(streaming: isLast && generating && !message.isPostedWhole) || message.isHiddenRepeat {
+            // A reply of just "（无输出）" says nothing (a background run's
+            // notice, or a turn the model answered with only that; held back
+            // while it streams, so it never shows and then vanishes), and a
+            // reply the Mac marked as restating the one before it says it
+            // twice: show nothing.
             EmptyView()
         } else if stamped {
             VStack(spacing: Theme.Spacing.messageGap) {
@@ -93,18 +96,63 @@ extension ChatMessage {
         return Self.isNoOutputSentinel(parts.map(\.text).joined(separator: "\n"))
     }
 
+    /// A reply that says nothing but the no-output sentinel, finished:
+    /// a posted notice, or a turn the model answered with only "（无输出）"
+    /// (it does, after a system note such as a background task finishing).
+    /// A tool call, a file, an image or handed-over files make it a real
+    /// reply. Mirrors `isSilentReply` in src/lib/noOutputReply.ts.
+    var isSilentReply: Bool { isSilentReply(streaming: false) }
+
+    /// `streaming`: still being written. Then it is held back while its
+    /// words may still become the sentinel, so it never shows and vanishes.
+    func isSilentReply(streaming: Bool) -> Bool {
+        guard role == .assistant, !parts.isEmpty else { return false }
+        if isNoOutputNotice { return true }
+        guard parts.allSatisfy({ $0.kind == .text || $0.kind == .stepStart || $0.kind == .reasoning }), endResources.isEmpty else { return false }
+        let text = parts.filter { $0.kind == .text }.map(\.text).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return false }
+        return streaming ? Self.couldBecomeNoOutputSentinel(text) : Self.isWholeNoOutputSentinel(text)
+    }
+
+    private static func matches(_ s: String, _ p: String) -> Bool { s.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil }
+    private static let bare = #"^[\s"'`*_“”「」『』]*"# + noOutputWords + #"[\s"'`*_“”「」『』。.]*$"#
+    // Ending in the bracketed sentinel is the model's verdict of silence, even after narration.
+    private static let tail = #"[(（]\s*"# + noOutputWords + #"\s*[)）][\s"'`*_“”「」『』。.]*$"#
+    // Nothing but the bracket, with a stray token the model let slip inside it ("(no output京)").
+    private static let stray = #"^[\s"'`*_“”「」『』]*[(（]\s*"# + noOutputWords + #"[^()（）\n]{0,16}[)）][\s"'`*_“”「」『』。.]*$"#
+
     static func isNoOutputSentinel(_ raw: String) -> Bool {
         let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return false }
-        let bare = #"^[\s"'`*_“”「」『』]*"# + noOutputWords + #"[\s"'`*_“”「」『』。.]*$"#
-        func matches(_ s: String, _ p: String) -> Bool { s.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil }
-        // Ending in the bracketed sentinel is the model's verdict of silence, even after narration.
-        let tail = #"[(（]\s*"# + noOutputWords + #"\s*[)）][\s"'`*_“”「」『』。.]*$"#
-        // Nothing but the bracket, with a stray token the model let slip inside it ("(no output京)").
-        let stray = #"^[\s"'`*_“”「」『』]*[(（]\s*"# + noOutputWords + #"[^()（）\n]{0,16}[)）][\s"'`*_“”「」『』。.]*$"#
-        return matches(t, bare) || matches(t, tail) || matches(t, stray)
+        return isWholeNoOutputSentinel(t) || matches(t, tail)
     }
 
+    /// The sentinel and nothing else, no narration before it.
+    static func isWholeNoOutputSentinel(_ raw: String) -> Bool {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return false }
+        return matches(t, bare) || matches(t, stray)
+    }
+
+    /// Words streamed so far that may still end up as the whole sentinel ("（", "(no out").
+    static func couldBecomeNoOutputSentinel(_ raw: String) -> Bool {
+        guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        var t = raw.replacingOccurrences(of: #"^[\s"'`*_“”「」『』]*"#, with: "", options: .regularExpression)
+        let bracketed = t.hasPrefix("(") || t.hasPrefix("（")
+        if bracketed { t = String(t.dropFirst()).replacingOccurrences(of: #"^\s+"#, with: "", options: .regularExpression) }
+        let lower = t.lowercased()
+        if lower.isEmpty { return true }
+        for w in noOutputWordList {
+            if w.hasPrefix(lower) { return true }
+            guard lower.hasPrefix(w) else { continue }
+            let rest = String(lower.dropFirst(w.count))
+            let p = bracketed ? #"^[^()（）\n]{0,16}(?:[)）][\s"'`*_“”「」『』。.]*)?$"# : #"^[\s"'`*_“”「」『』。.]*$"#
+            if rest.range(of: p, options: .regularExpression) != nil { return true }
+        }
+        return false
+    }
+
+    private static let noOutputWordList = ["no output", "nothing to report", "无输出", "無輸出", "没有输出", "沒有輸出", "无内容", "出力なし"]
     private static let noOutputWords = "(?:no output|nothing to report|无输出|無輸出|没有输出|沒有輸出|无内容|出力なし)"
 }
 
