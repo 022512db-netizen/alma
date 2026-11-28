@@ -363,7 +363,8 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 			m = openai.New(openai.Settings{APIKey: apiKey, BaseURL: base, Fetch: fetch, Headers: sdkH}).Responses(p.ModelID)
 		default:
 			// server.ts's createOpenAICompatible, with includeUsage and
-			// wrapFetchWithStreamUsageFallback as ai-model.ts's: without
+			// wrapFetchWithStreamUsageFallback(wrapFetchWithCacheControlFallback(…))
+			// as ai-model.ts's: without
 			// stream_options.include_usage a stream that follows OpenAI
 			// (a relay passing the request through) carries no usage, so the
 			// turn saved none, the context meter fell back to an estimate
@@ -381,7 +382,7 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 				// keeps this turn in Node).
 				f = func(*http.Request) (*http.Response, error) { return nil, providers.ErrInvalidURL }
 			}
-			f = rawStreamUsageFallback(f)
+			f = rawStreamUsageFallback(CacheControlFallback(f))
 			m = openaicompat.New(openaicompat.Settings{Name: name.String, BaseURL: base, APIKey: key.String, Fetch: f, Headers: sdkH, IncludeUsage: true}).ChatModel(p.ModelID)
 		}
 	case "openai":

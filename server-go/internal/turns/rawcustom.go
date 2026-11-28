@@ -27,7 +27,8 @@ var errRawAvailableModels = errors.New("availableModels.find is not a function")
 // includeUsage, the model's own customHeaders spread over the provider's, a
 // configured User-Agent forced onto the wire, the model's extraBody merged
 // into each JSON body, useMaxCompletionTokens' body rewrite (headers left as
-// they are) and wrapFetchWithStreamUsageFallback outermost.
+// they are), wrapFetchWithCacheControlFallback around that and
+// wrapFetchWithStreamUsageFallback outermost.
 func rawCustomModel(db *sql.DB, providerID, modelID, name, apiKey, base, providerHeaders string, useMaxCompletion bool, fetch providerutils.FetchFunc) (provider.LanguageModel, error) {
 	var avail sql.NullString
 	_ = db.QueryRow(`select "available_models" from "providers" where "id"=?`, providerID).Scan(&avail)
@@ -94,7 +95,7 @@ func rawCustomModel(db *sql.DB, providerID, modelID, name, apiKey, base, provide
 	if base == "" {
 		f = func(*http.Request) (*http.Response, error) { return nil, providers.ErrInvalidURL }
 	}
-	f = rawStreamUsageFallback(f)
+	f = rawStreamUsageFallback(CacheControlFallback(f))
 	return openaicompat.New(openaicompat.Settings{Name: name, BaseURL: base, APIKey: apiKey, Fetch: f, Headers: sdkH, IncludeUsage: true}).ChatModel(modelID), nil
 }
 

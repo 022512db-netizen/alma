@@ -1,0 +1,17 @@
+refused turn 1 requests=2 cache_control=[2 0]
+refused turn 1 retry is the request without the marker: true
+refused turn 1 text="ok refused turn 1"
+refused turn 2 requests=1 cache_control=[0]
+refused turn 2 text="ok refused turn 2"
+refused, upper case turn 1 requests=2 cache_control=[2 0]
+refused, upper case turn 1 retry is the request without the marker: true
+refused, upper case turn 1 text="ok refused, upper case turn 1"
+refused, upper case turn 2 requests=1 cache_control=[0]
+refused, upper case turn 2 text="ok refused, upper case turn 2"
+4xx not naming it turn 1 generation_error error="Extra inputs are not permitted"
+4xx not naming it turn 1 requests=1 cache_control=[2]
+4xx not naming it turn 1 text=""
+taken turn 1 requests=1 cache_control=[2]
+taken turn 1 text="ok taken turn 1"
+taken turn 2 requests=1 cache_control=[2]
+taken turn 2 text="ok taken turn 2"

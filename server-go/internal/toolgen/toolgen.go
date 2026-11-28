@@ -395,7 +395,8 @@ func (s *Service) custom(r row, modelID string, models []modelEntry) (provider.L
 	if r.useMaxCompletion.Valid && r.useMaxCompletion.Bool {
 		f = maxCompletionTokens(f)
 	}
-	f = streamUsageFallback(f)
+	// wrapFetchWithStreamUsageFallback(wrapFetchWithCacheControlFallback(customFetch)).
+	f = streamUsageFallback(turns.CacheControlFallback(f))
 	return openaicompat.New(openaicompat.Settings{
 		Name: r.name, BaseURL: r.baseURL.String, APIKey: r.apiKey, Fetch: f, Headers: headers, IncludeUsage: true,
 	}).ChatModel(modelID), nil
