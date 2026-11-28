@@ -11,7 +11,7 @@ vi.mock('./useTerminalFace', () => ({
 }));
 vi.mock('@/hooks/useI18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 
-import { ScreenView, TerminalText } from './ScreenView';
+import { ScreenView, TerminalText, useScreenFeed } from './ScreenView';
 import type { HerdrPane } from '@/lib/herdr/models';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -286,5 +286,66 @@ describe('ScreenView on a pane taller than the view', () => {
         expect(16 * ROW).toBeGreaterThanOrEqual(top);
         expect(17 * ROW).toBeLessThanOrEqual(top + 10 * ROW);
         v.restore();
+    });
+});
+
+// The view's grid goes to the host on the screen socket, so the pane is drawn
+// at the view's width: a view that never sent it left the pane at herdr-core's
+// 200 columns (Discord: tangcuyu, a paired computer's Alma window).
+describe('useScreenFeed sizes the pane', () => {
+    function fakeSocket() {
+        const sock = {
+            readyState: 0,
+            sent: [] as unknown[],
+            onopen: null as ((e: unknown) => void) | null,
+            onmessage: null as ((e: { data: string }) => void) | null,
+            onclose: null as (() => void) | null,
+            onerror: null as (() => void) | null,
+            send(data: string) {
+                sock.sent.push(JSON.parse(data));
+            },
+            close() {
+                sock.readyState = 3;
+            },
+            open() {
+                sock.readyState = 1;
+                sock.onopen?.({});
+                sock.onmessage?.({ data: JSON.stringify({ type: 'screen', seq: 1, cols: 200, rows: 120, read: { text: '$ ' } }) });
+            },
+        };
+        return sock;
+    }
+
+    it('sends the grid when the socket opens, again when it changes, and on a claim', async () => {
+        const sock = fakeSocket();
+        const store = {
+            backend: { socket: () => sock },
+            getState: () => ({ snapshot: { version: null, workspaces: [], tabs: [], panes: [] } }),
+            rpc: vi.fn(async () => null),
+        };
+        let claim = () => {};
+        function Probe({ size }: { size: { cols: number; rows: number } | null }) {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const feed = useScreenFeed(store as any, 'p1', size);
+            claim = feed.claimSize;
+            return null;
+        }
+        const settle = () => act(async () => new Promise(r => setTimeout(r, 100)));
+        const { render } = await mount(<Probe size={{ cols: 90, rows: 30 }} />);
+        await settle();
+        await act(async () => sock.open());
+        expect(sock.sent).toEqual([{ type: 'size', cols: 90, rows: 30 }]);
+
+        await render(<Probe size={{ cols: 120, rows: 40 }} />);
+        await settle();
+        expect(sock.sent.at(-1)).toEqual({ type: 'size', cols: 120, rows: 40 });
+
+        // The same size again goes only when the view claims it.
+        await render(<Probe size={{ cols: 120, rows: 40 }} />);
+        await settle();
+        expect(sock.sent).toHaveLength(2);
+        await act(async () => claim());
+        await settle();
+        expect(sock.sent).toHaveLength(3);
     });
 });

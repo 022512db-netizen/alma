@@ -49,6 +49,7 @@ import {
 } from '@/lib/herdr/terminal';
 import { changedRows, FOLLOW_INPUT_MS, scrollToShow } from '@/lib/herdr/screenFollow';
 import { rowPitch, watchDevicePixelRatio } from '@/lib/herdr/rowPitch';
+import { screenGrid } from '@/lib/herdr/screenGrid';
 import { useTerminalFace } from './useTerminalFace';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -89,10 +90,27 @@ const sameCursor = (a: TerminalCursor | null, b: TerminalCursor | null) =>
  * polls instead, trying the socket again every 30s.
  */
 // eslint-disable-next-line react-refresh/only-export-components
-export function useScreenFeed(store: AgentsStore, paneID: string): ScreenState & { wake: () => void } {
+export function useScreenFeed(
+    store: AgentsStore,
+    paneID: string,
+    size: { cols: number; rows: number } | null = null,
+): ScreenState & { wake: () => void; claimSize: () => void } {
     const [state, setState] = useState<ScreenState>(EMPTY);
     /** Ends the polling fallback's wait, so what was typed shows without it. */
     const wakeRef = useRef<() => void>(() => {});
+    /**
+     * The grid the view has room for (screenGrid.ts), sent on the socket when
+     * it opens and when it changes, once it settles: the host holds the pane
+     * at it while the view is open. `force` sends it unchanged, as when the
+     * view takes the focus back from another viewer (Herdr.app).
+     */
+    const sizeRef = useRef(size);
+    sizeRef.current = size;
+    const sendSizeRef = useRef<(force: boolean) => void>(() => {});
+    const sizeKey = size ? `${size.cols}x${size.rows}` : '';
+    useEffect(() => {
+        if (sizeKey) sendSizeRef.current(false);
+    }, [sizeKey]);
 
     useEffect(() => {
         const abort = new AbortController();
@@ -153,10 +171,31 @@ export function useScreenFeed(store: AgentsStore, paneID: string): ScreenState &
                     return;
                 }
                 const watchdog = setTimeout(() => !heard && ws.close(), 6000);
+                let sentSize = '';
+                let settle: ReturnType<typeof setTimeout> | undefined;
+                const sendSize = (force: boolean) => {
+                    const want = sizeRef.current;
+                    if (!want || ws.readyState !== WebSocket.OPEN) return;
+                    const key = `${want.cols}x${want.rows}`;
+                    if (key === sentSize && !force) return;
+                    try {
+                        ws.send(JSON.stringify({ type: 'size', cols: want.cols, rows: want.rows }));
+                        sentSize = key;
+                    } catch {
+                        /* closing */
+                    }
+                };
+                ws.onopen = () => sendSize(true);
+                sendSizeRef.current = force => {
+                    clearTimeout(settle);
+                    settle = setTimeout(() => sendSize(force), 60);
+                };
                 const end = (how: 'gone' | 'dropped' | 'unsupported') => {
                     clearTimeout(watchdog);
+                    clearTimeout(settle);
+                    sendSizeRef.current = () => {};
                     signal.removeEventListener('abort', onAbort);
-                    ws.onmessage = ws.onclose = ws.onerror = null;
+                    ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
                     if (ws.readyState <= WebSocket.OPEN) ws.close();
                     resolve(how);
                 };
@@ -213,7 +252,8 @@ export function useScreenFeed(store: AgentsStore, paneID: string): ScreenState &
     }, [store, paneID]);
 
     const wake = useCallback(() => wakeRef.current(), []);
-    return useMemo(() => ({ ...state, wake }), [state, wake]);
+    const claimSize = useCallback(() => sendSizeRef.current(true), []);
+    return useMemo(() => ({ ...state, wake, claimSize }), [state, wake, claimSize]);
 }
 
 type CursorLook = 'block' | 'outline';
@@ -444,7 +484,6 @@ function followAnswer(el: HTMLElement, before: string[], rows: string[], line: n
 
 export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pane: HerdrPane; autoFocus?: boolean }) {
     const { t } = useI18n();
-    const feed = useScreenFeed(store, pane.id);
     const face = useTerminalFace();
     const [mode, setMode] = useState<WidthMode>(() => stored(MODE_KEY, 'reflow', v => v === 'reflow' || v === 'original' || v === 'fit'));
     /** A size picked here (⌘= ⌘-); otherwise Settings → Terminal's. */
@@ -459,6 +498,13 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
     const probe = useRef<HTMLSpanElement>(null);
     /** One cell's width per point of font size. */
     const [cell, setCell] = useState(0.6);
+    /** The text's height: the scroller's, less its padding (pt-3 pb-4). */
+    const [height, setHeight] = useState(0);
+    const dpr = useDevicePixelRatio();
+    // The pane takes the grid this view holds (the host keeps it there while
+    // the view is open), so a full-screen program's last row is in view.
+    const grid = useMemo(() => screenGrid(viewport, height, fontSize, cell, dpr, mode === 'fit'), [viewport, height, fontSize, cell, dpr, mode]);
+    const feed = useScreenFeed(store, pane.id, grid);
     /**
      * The screen with history above it, read once when the user scrolls up
      * past the top. The feed carries only the screen: reading history on every
@@ -521,7 +567,10 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
     useEffect(() => {
         const el = scroller.current;
         if (!el) return;
-        const ro = new ResizeObserver(() => setViewport(el.clientWidth - 32));
+        const ro = new ResizeObserver(() => {
+            setViewport(el.clientWidth - 32);
+            setHeight(el.clientHeight - 28);
+        });
         ro.observe(el);
         return () => ro.disconnect();
     }, []);
@@ -535,7 +584,6 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
     const columns = feed.cols ?? Math.max(feed.widest, 80);
     const fitSize = viewport > 0 ? Math.min(22, Math.max(5, viewport / (columns * cell))) : fontSize;
     const shownSize = mode === 'fit' ? fitSize : fontSize;
-    const dpr = useDevicePixelRatio();
     const line = rowPitch(shownSize, dpr);
     const windowColumns = viewport > 0 ? Math.floor(viewport / (fontSize * cell)) : columns;
 
@@ -946,7 +994,11 @@ export function ScreenView({ store, pane, autoFocus }: { store: AgentsStore; pan
                 spellCheck={false}
                 autoCapitalize="off"
                 autoCorrect="off"
-                onFocus={() => setFocused(true)}
+                onFocus={() => {
+                    setFocused(true);
+                    // The size is this view's again after another viewer's.
+                    feed.claimSize();
+                }}
                 onBlur={() => setFocused(false)}
                 onKeyDown={onKeyDown}
                 onInput={e => !(e.nativeEvent as InputEvent).isComposing && typed(e.currentTarget)}
