@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
@@ -216,7 +217,15 @@ var (
 		lcNoteQuit("update-install:auto", nil) // the first reason wins over pkgRelaunch's
 		pkgRelaunch()
 	}
-	updIdleTime  = func() (time.Duration, bool) { return fa6IdleTime() }
+	// Not fa6IdleTime: a Linux desktop that does not tell its idle time
+	// says 0 there, which held the restart back for good as "the computer
+	// is in use" (Discord: Alex, Linux). Unknown, it doesn't wait for it.
+	updIdleTime = func() (time.Duration, bool) {
+		if !mygo.App.IsReady() {
+			return 0, false
+		}
+		return mygo.Power.IdleTimeKnown()
+	}
 	updCronJobs  = func(ctx context.Context, c *api.Client) ([]api.CronJob, error) { return c.CronJobs(ctx) }
 	updDirectMu  sync.Mutex
 	updDirect    updPrefs

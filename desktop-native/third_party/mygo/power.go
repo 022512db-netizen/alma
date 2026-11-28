@@ -85,8 +85,20 @@ func (p *PowerModule) IsOnBattery() bool {
 // IdleTime returns how long the user has not used the keyboard or mouse,
 // or 0 when the system does not tell (some Linux desktops).
 func (p *PowerModule) IdleTime() time.Duration {
+	d, _ := p.IdleTimeKnown()
+	return d
+}
+
+// IdleTimeKnown is IdleTime, with ok false when the system does not tell
+// (a Wayland desktop with neither GNOME's idle monitor nor the freedesktop
+// screen saver), where IdleTime says 0.
+func (p *PowerModule) IdleTimeKnown() (time.Duration, bool) {
 	needsApp("Power.IdleTime")
-	return onMainValue(func() time.Duration { return backend().Power().IdleTime() })
+	d := onMainValue(func() time.Duration { return backend().Power().IdleTime() })
+	if d < 0 {
+		return 0, false
+	}
+	return d, true
 }
 
 var _ platform.Power // the backends implement it

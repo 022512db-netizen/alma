@@ -92,7 +92,7 @@ func (p power) OnBattery() bool {
 }
 
 // IdleTime asks GNOME's idle monitor, else the freedesktop screen saver
-// (KDE).
+// (KDE), else the X server; negative when none tells.
 func (p power) IdleTime() time.Duration {
 	if res, err := dbusCall("org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core", "org.gnome.Mutter.IdleMonitor", "GetIdletime", 0, "(t)"); err == nil {
 		child := gVariantGetChildValue(res, 0)
@@ -108,5 +108,10 @@ func (p power) IdleTime() time.Duration {
 		gVariantUnref(res)
 		return time.Duration(s) * time.Second
 	}
-	return 0
+	// Neither (Xfce, MATE, i3 and other X11 desktops): the X server's
+	// screen saver extension.
+	if d, ok := xssIdle(); ok {
+		return d
+	}
+	return -1 // unknown; PowerModule.IdleTime makes it 0
 }
