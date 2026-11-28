@@ -18,6 +18,9 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -390,6 +393,9 @@ func (ch *Channel) RunUpstream(ctx context.Context) {
 				return
 			}
 		}
+		if !connectedBefore && ctUpstreamHold(ctx, ch.Name) != nil {
+			return
+		}
 		u := ch.Upstream()
 		dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		var hdr http.Header
@@ -446,5 +452,36 @@ func (ch *Channel) pump(ctx context.Context, conn *websocket.Conn) error {
 			}
 			ch.Broadcast(data, nil)
 		}
+	}
+}
+
+// ctHold (contract tests only): ALMA_CT_UPSTREAM_HOLD="<channel>:<ms>"
+// holds that channel's first upstream dial once Node is ready, which widens
+// the window between Node's threads bridge and the channel's upstream, so
+// TestCtRTPushHandover sees a push sent inside it every run, not only when
+// the timing happens to fall that way. Unset (every real launch): no hold.
+var ctHold = func() (h struct {
+	name string
+	d    time.Duration
+}) {
+	name, ms, ok := strings.Cut(os.Getenv("ALMA_CT_UPSTREAM_HOLD"), ":")
+	n, err := strconv.Atoi(ms)
+	if !ok || err != nil || n <= 0 {
+		return h
+	}
+	h.name, h.d = name, time.Duration(n)*time.Millisecond
+	return h
+}()
+
+func ctUpstreamHold(ctx context.Context, name string) error {
+	if ctHold.d == 0 || name != ctHold.name {
+		return nil
+	}
+	log.Printf("[wshub] %s: test hold %v before the first upstream dial", name, ctHold.d)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(ctHold.d):
+		return nil
 	}
 }

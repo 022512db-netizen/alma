@@ -4,7 +4,6 @@ package contract
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -12,8 +11,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/coder/websocket"
 )
 
 // TestCtRTPushHandover: a threads-rt call Go pushes on the threads bridge
@@ -25,18 +22,29 @@ import (
 // got it.
 //
 // A fresh lazy server, run alone: clients on /ws/threads, /ws/memory,
-// /ws/skills and /ws/mcp-resources while Node is idle; a /ws/settings
-// client then wakes Node (its channel has no idle mode) while
-// inject-test-message calls are sent every few milliseconds, each on its
-// own, until Node has taken /ws/memory's upstream. Every row's
+// /ws/skills and /ws/mcp-resources while Node is idle; a request no Go
+// route takes then wakes Node through the proxy (/ws/settings is Go's own
+// hub, G8, so a client there wakes nothing) while inject-test-message
+// calls are sent every few milliseconds, each on its own, until Node has
+// taken /ws/memory's upstream. Every row's
 // message_added must reach /ws/memory, and Node takes no pushed
-// inject-added before that upstream:
+// inject-added before that upstream.
 //
-//	ALMA_GO_LAZY_NODE=1 ALMA_CT_LAZY_FRESH=1 CT_RUN='^TestCtRTPushHandover$' sh server-go/scripts/contract.sh go
+// ALMA_CT_UPSTREAM_HOLD=memory:1500 holds /ws/memory's first upstream dial
+// 1.5s once Node is ready (wshub's ctUpstreamHold): without it the window
+// between the threads bridge and that upstream is a few ms, and a push
+// lands in it only some runs (3 of 8 with the wait removed, on mac2), so
+// the test would pass with the bug most of the time. With the hold, every
+// push sent then is inside it:
+//
+//	ALMA_GO_LAZY_NODE=1 ALMA_CT_LAZY_FRESH=1 ALMA_CT_UPSTREAM_HOLD=memory:1500 CT_RUN='^TestCtRTPushHandover$' sh server-go/scripts/contract.sh go
 func TestCtRTPushHandover(t *testing.T) {
 	logPath := os.Getenv("ALMA_CT_SERVER_LOG")
 	if os.Getenv("ALMA_CT_SERVER") != "go" || os.Getenv("ALMA_GO_LAZY_NODE") != "1" || os.Getenv("ALMA_CT_LAZY_FRESH") != "1" || logPath == "" {
 		t.Skip("lazy Node: go mode with ALMA_GO_LAZY_NODE=1 ALMA_CT_LAZY_FRESH=1, on a fresh server, only")
+	}
+	if !strings.HasPrefix(os.Getenv("ALMA_CT_UPSTREAM_HOLD"), "memory:") {
+		t.Skip("needs ALMA_CT_UPSTREAM_HOLD=memory:<ms>, which holds /ws/memory's upstream so the window under test is wide every run")
 	}
 	c := newClient(t)
 	var tids []string
@@ -78,17 +86,16 @@ func TestCtRTPushHandover(t *testing.T) {
 		ids = append(ids, str(r["messageId"]))
 	}
 
-	// The wake: a /ws/settings client (its dial waits for Node's upstream).
-	settingsUp := make(chan error, 1)
+	// The wake: a route no Go handler knows goes to Node through the
+	// proxy, which starts it and waits for it (Node's catch-all answers;
+	// the body keeps an idle server from answering the 404 itself, G23).
+	woke := make(chan error, 1)
 	go func() {
-		u := "ws" + strings.TrimPrefix(ctBase, "http") + "/ws/settings"
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
-		conn, _, err := websocket.Dial(ctx, u, nil)
+		resp, err := hc.Post(ctBase+"/api/ct-rtpush-wake-node", "application/json", strings.NewReader(`{"wake":true}`))
 		if err == nil {
-			t.Cleanup(func() { conn.CloseNow() })
+			resp.Body.Close()
 		}
-		settingsUp <- err
+		woke <- err
 	}()
 	start := time.Now()
 	n := 0
@@ -109,8 +116,14 @@ func TestCtRTPushHandover(t *testing.T) {
 		time.Sleep(4 * time.Millisecond)
 	}
 	wg.Wait()
-	if err := <-settingsUp; err != nil {
-		t.Fatalf("dial /ws/settings: %v", err)
+	if err := <-woke; err != nil {
+		t.Fatalf("the wake request: %v", err)
+	}
+	if l := readLog(); !strings.Contains(l, "[wshub] memory: test hold") {
+		t.Fatalf("the server did not hold /ws/memory's upstream (ALMA_CT_UPSTREAM_HOLD did not reach it)")
+	}
+	if l := readLog(); !strings.Contains(l, "[GoLazy] wake proxy") {
+		t.Fatalf("Node was not woken by the proxied request (the window under test needs a wake from outside threads-rt)")
 	}
 	if len(failed) > 0 {
 		t.Fatalf("%d of %d inject calls failed: %v", len(failed), n, failed[:min(len(failed), 5)])

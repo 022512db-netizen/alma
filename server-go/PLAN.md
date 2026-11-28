@@ -19002,11 +19002,27 @@ the goldens are byte-identical in go, go-proxy and claim).
     TestThreadsRTPushHandover (nodebridge) and TestCtRTPushHandover (a
     FRESH lazy server, run alone). In that test, clients on /ws/threads,
     /ws/memory, /ws/skills and /ws/mcp-resources connect while Node is
-    idle. A /ws/settings dial then wakes Node, with inject calls sent
-    every 4 ms until "Memory sync client connected". Every row's
-    message_added must reach /ws/memory, and no pushed inject-added may
-    come before that line.
-    Numbers: RESULTS
+    idle. A POST through Go's proxy then wakes Node (/ws/settings is
+    Go's own hub since G8, so a client there wakes nothing), with inject
+    calls sent every 4 ms until "Memory sync client connected". Every
+    row's message_added must reach /ws/memory, and no pushed inject-added
+    may come before that line. Without help the window is a few ms and
+    the sabotage went red only 3 of 8 runs, so the test needs
+    ALMA_CT_UPSTREAM_HOLD=memory:1500 (contract runs only: wshub holds
+    /ws/memory's first upstream dial that long) and skips without it.
+    Numbers (mac2, on f1d461587, one run): fix 8/8 green (447-623
+    inject calls each, none pushed before the upstream);
+    TestThreadsRTPushHandover 8/8. Sabotage (rtPush without the
+    Handover wait): 8/8 red on the handover assertion (233-316 pushes
+    before the upstream, those rows' message_added lost), unit 8/8 red.
+    TestWsMemoryInjectedMessage 3/3, TestCtInjectIdleG23 2/2,
+    TestCtG21FeishuLazy/DiscordLazy green; B29ClaimNotify, TurnTraceGo,
+    TurnCutError, TurnFinalizeGo green 2/2 for ours and main.
+    Not ours, red on main too: internal/server TestNodeDeletedEnvMirrors
+    (g22_terminal_test.go:151, "server.ts deletes"; fixed on main by
+    a94ac9986 since); the G21 lazy tests
+    under ALMA_CT_G21_NO_TURN_WAKE=1 (waits for G7 step 2). Unconfirmed:
+    the Linux VM (windows-pc down this round).
   - TestCtTaskEventPush's intermittent red (2026-11-25): Go's runner runs a
     Task in the stream's producer (ai.StreamText executes tools at the model
     call's end) while the loop that writes the assistant row reads behind
