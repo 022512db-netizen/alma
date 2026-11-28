@@ -164,6 +164,9 @@ func (a *App) hdcWinTargets(ps *hdcPaneSt) []string {
 	if ps.citeFlash != nil {
 		out = append(out, ps.citeFlash.id)
 	}
+	if ps.tl.jump != "" {
+		out = append(out, ps.tl.jump) // hdc_timeline.go: a turn the rail goes to
+	}
 	return out
 }
 

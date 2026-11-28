@@ -204,29 +204,6 @@ func (a *App) cvTimelineView(c *ui.Context, p *theme.Palette, ts *threadState, p
 		c.After(0)
 		return
 	}
-	// The band between the title bar and the composer; the bar's
-	// measurement falls back to 256px in the Electron build too.
-	zoneStart, zoneEnd := float32(cvTlBarBottom+16), pb.Y+pb.H-12-rgTlInputLead
-	room := zoneEnd - zoneStart
-	trackCap := max(0, min(cvTlMaxH, room-2*8-8))
-	spacing := float32(cvTlSpacing)
-	total := float32(len(turns)-1) * spacing
-	scrollable := false
-	if total > trackCap {
-		if s := trackCap / float32(len(turns)-1); s >= cvTlDense {
-			spacing, total = s, trackCap
-		} else {
-			// Dense: the track scrolls (w5_timeline.go: wheel at 0.5×, held
-			// while hovered; otherwise it follows the current turn).
-			spacing, total, scrollable = cvTlDense, trackCap, true
-		}
-	}
-	trackH := total + 8
-	if trackH+16 > room {
-		return
-	}
-	center := float32(int((zoneStart+zoneEnd)/2+0.5)) - pb.Y
-
 	// The current turn: the last at the end, the first at the top, else
 	// the row a quarter of the way down the viewport.
 	cur := len(turns) - 1
@@ -245,11 +222,65 @@ func (a *App) cvTimelineView(c *ui.Context, p *theme.Palette, ts *threadState, p
 	if r := a.czJumpPinned(ts); r >= 0 && r < len(tl.ofMsg) {
 		cur = tl.ofMsg[r] // the jump's target while it glides (cz_jump.go)
 	}
+	// The band between the title bar and the composer; the bar's
+	// measurement falls back to 256px in the Electron build too.
+	_ = a.cvTlRail(c, p, cvTlSrc{
+		id: ts.id, turns: turns, cur: cur, ts: ts,
+		zoneStart: float32(cvTlBarBottom + 16), zoneEnd: pb.Y + pb.H - 12 - rgTlInputLead,
+		scrollTo: func(i int) { a.cvScrollToTurn(ts, i) },
+	}, pane)
+}
+
+// cvTlSrc is what the rail shows: an Alma thread's turns, or an agent's
+// chat's (hdc_timeline.go; ts nil: no multi-select, no file chips).
+type cvTlSrc struct {
+	id        string
+	turns     []cvTurn
+	cur       int
+	ts        *threadState
+	zoneStart float32 // the band it may take, on screen
+	zoneEnd   float32
+	scrollTo  func(i int)
+}
+
+// cvTlRail draws the rail for src in pane, centred on its band; nothing
+// (false) when the band is too short for it.
+func (a *App) cvTlRail(c *ui.Context, p *theme.Palette, src cvTlSrc, pane ui.Element) bool {
+	tl := &a.cv.tl
+	ts, turns, cur := src.ts, src.turns, src.cur
+	pb := pane.Bounds()
+	if len(turns) == 0 {
+		return false
+	}
+	if pb.H <= 0 {
+		c.After(0)
+		return false
+	}
+	zoneStart, zoneEnd := src.zoneStart, src.zoneEnd
+	room := zoneEnd - zoneStart
+	trackCap := max(0, min(cvTlMaxH, room-2*8-8))
+	spacing := float32(cvTlSpacing)
+	total := float32(len(turns)-1) * spacing
+	scrollable := false
+	if total > trackCap {
+		if s := trackCap / float32(len(turns)-1); s >= cvTlDense {
+			spacing, total = s, trackCap
+		} else {
+			// Dense: the track scrolls (w5_timeline.go: wheel at 0.5×, held
+			// while hovered; otherwise it follows the current turn).
+			spacing, total, scrollable = cvTlDense, trackCap, true
+		}
+	}
+	trackH := total + 8
+	if trackH+16 > room {
+		return false
+	}
+	center := float32(int((zoneStart+zoneEnd)/2+0.5)) - pb.Y
 	maxScroll := float32(0)
 	if scrollable {
 		maxScroll = float32(len(turns)-1)*spacing - total
 	}
-	scroll := a.w5TlScroll(ts, cur, spacing, total, maxScroll) // w5_timeline.go: held while hovered, wheel
+	scroll := a.w5TlScroll(src.id, cur, spacing, total, maxScroll) // w5_timeline.go: held while hovered, wheel
 
 	track := ui.Box(c.Key("cv-timeline")).Absolute().Right(cvTlRight).Top(center-trackH/2).Size(cvTlTrackW, trackH).Cursor(ui.CursorPointer)
 	a.w5TlWheel(track, maxScroll) // w5_timeline.go
@@ -282,7 +313,7 @@ func (a *App) cvTimelineView(c *ui.Context, p *theme.Palette, ts *threadState, p
 		active = max(0, min(len(turns)-1, tl.pointer))
 	}
 	if track.Clicked() && pointer >= 0 {
-		a.cvScrollToTurn(ts, pointer)
+		src.scrollTo(pointer)
 	}
 	track.Children(func() {
 		lo := max(0, int((scroll-4)/spacing))
@@ -301,7 +332,7 @@ func (a *App) cvTimelineView(c *ui.Context, p *theme.Palette, ts *threadState, p
 				default:
 					w *= 0.55
 				}
-				if a.polTlSelected(ts, turns, i) {
+				if ts != nil && a.polTlSelected(ts, turns, i) {
 					h, col = 2.5, p.Primary
 				}
 				m := ui.Box(c.Key(cvTlKey{i})).Absolute().Right(0).Top(y - h/2).Height(h).Radius(1).PassThrough()
@@ -311,15 +342,19 @@ func (a *App) cvTimelineView(c *ui.Context, p *theme.Palette, ts *threadState, p
 			}
 		})
 		if active >= 0 {
-			a.cvTimelineCard(c, p, ts, turns, active, float32(active)*spacing+4-scroll, trackH)
+			a.cvTimelineCard(c, p, src, active, float32(active)*spacing+4-scroll, trackH)
 		}
 	})
-	a.polTlBar(c, p, ts, turns, center+trackH/2)
+	if ts != nil {
+		a.polTlBar(c, p, ts, turns, center+trackH/2)
+	}
+	return true
 }
 
 // cvTimelineCard is the hover preview: w-80 rounded-2xl border bg-popover
 // p-3.5 shadow-xl, the prompt (2 lines) over the reply (3 lines).
-func (a *App) cvTimelineCard(c *ui.Context, p *theme.Palette, ts *threadState, turns []cvTurn, i int, y, trackH float32) {
+func (a *App) cvTimelineCard(c *ui.Context, p *theme.Palette, src cvTlSrc, i int, y, trackH float32) {
+	ts, turns := src.ts, src.turns
 	t := &turns[i]
 	wrap := ui.Box(c.Key("cv-tl-card")).Absolute().Right(cvTlTrackW).PaddingEnd(6.5)
 	h := wrap.Bounds().H
@@ -340,16 +375,20 @@ func (a *App) cvTimelineCard(c *ui.Context, p *theme.Palette, ts *threadState, t
 		card = ui.Column(c).Width(cvTlCardW).Padding(11.375).Radius(13).Background(p.Popover).Border(1, p.Border.Alpha(0.7)).
 			Shadow(0, 20, 25, -5, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 8, 10, -6, ui.RGBA(0, 0, 0, 0.1)).Clip().Cursor(ui.CursorPointer)
 		card.Children(func() {
-			selClick = a.polTlSelectBtn(c, p, ts, turns, i)
+			if ts != nil {
+				selClick = a.polTlSelectBtn(c, p, ts, turns, i)
+			}
 			ui.Text(c, t.title).FontSize(textBody).LineHeight(1.375).FontWeight(600).TextColor(p.Foreground).MaxLines(2).Ellipsis("…").PaddingEnd(19.5)
 			if t.body != "" {
 				ui.Text(c, t.body).FontSize(textXs).LineHeight(1.625).TextColor(p.MutedForeground).MaxLines(3).Ellipsis("…").Margin(4.875, 0, 0, 0)
 			}
-			a.w5TlChips(c, p, ts, turns, i) // w5_timeline.go
+			if ts != nil {
+				a.w5TlChips(c, p, ts, turns, i) // w5_timeline.go
+			}
 		})
 	})
 	if card.Clicked() && !selClick {
-		a.cvScrollToTurn(ts, i)
+		src.scrollTo(i)
 	}
 }
 

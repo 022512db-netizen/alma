@@ -100,6 +100,7 @@ type hdcPaneSt struct {
 	newID    string
 	newPut   bool
 	// hdc_turnjump.go: where each message you sent was on screen.
+	tl        hdcTlSt // hdc_timeline.go
 	turnY     map[string]float32
 	turnIDs   []string
 	toBottom  presence

@@ -45,10 +45,10 @@ type w5TlFiles struct {
 
 // w5TlScroll is the marker column's offset this frame: 0 when it all
 // fits, kept while hovered, else recentred on cur when cur nears an edge.
-func (a *App) w5TlScroll(ts *threadState, cur int, spacing, total, maxScroll float32) float32 {
+func (a *App) w5TlScroll(id string, cur int, spacing, total, maxScroll float32) float32 {
 	st := &a.w5().tl
-	if st.thread != ts.id {
-		st.thread, st.scroll = ts.id, -1
+	if st.thread != id {
+		st.thread, st.scroll = id, -1
 	}
 	if maxScroll <= 0 {
 		st.scroll = 0
