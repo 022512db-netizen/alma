@@ -21,14 +21,17 @@ import (
 type n3aHerdrChat struct {
 	paneID, agent, workspace string
 	reused                   bool
+	// shown: only shown (`alma herdr card`, a chat that may be busy), nothing sent.
+	shown bool
 	// computer is the remembered computer the chat was opened on
 	// (`alma herdr --computer`): its host id, "" for the turn's own.
 	computer string
 }
 
-// n3aHerdrLine is the fixed line `alma herdr new|send` prints.
-// `alma herdr --computer` adds ` on "<name>" (<host id>)`.
-var n3aHerdrLine = regexp.MustCompile(`Herdr chat (started|continued): (\S+) \[([a-z]+)\] in "([^"\n]*)"(?: on "[^"\n]*" \(([a-f0-9]{16})\))?`)
+// n3aHerdrLine is the fixed line `alma herdr new|send` prints, and
+// `alma herdr card` with no verb (`Herdr chat: …`) for a chat it only shows.
+// `alma herdr --computer` adds ` on "<name>" (<host id>)`; `card` a ` — <tab>`.
+var n3aHerdrLine = regexp.MustCompile(`Herdr chat(?: (started|continued))?: (\S+) \[([a-z]+)\] in "([^"\n]*)"(?: on "[^"\n]*" \(([a-f0-9]{16})\))?`)
 
 // n3aTextOf is textOf: strings, arrays and object values, line-joined.
 // Object keys go in sorted order (Go maps have none).
@@ -76,7 +79,7 @@ func n3aHerdrChats(m *api.Message) []n3aHerdrChat {
 				dup = dup || (o.paneID == mt[2] && o.computer == mt[5])
 			}
 			if !dup {
-				out = append(out, n3aHerdrChat{paneID: mt[2], agent: mt[3], workspace: mt[4], reused: mt[1] == "continued", computer: mt[5]})
+				out = append(out, n3aHerdrChat{paneID: mt[2], agent: mt[3], workspace: mt[4], reused: mt[1] != "started", shown: mt[1] == "", computer: mt[5]})
 			}
 		}
 	}
@@ -260,6 +263,8 @@ func (a *App) n3aHerdrCard(c *ui.Context, p *theme.Palette, ch n3aHerdrChat, hos
 	switch {
 	case gone:
 		kind = i18n.T("chat.herdrChat.closed", "Closed")
+	case ch.shown:
+		kind = i18n.T("chat.herdrChat.shown", "herdr chat")
 	case ch.reused:
 		kind = i18n.T("chat.herdrChat.continued", "Continued")
 	}

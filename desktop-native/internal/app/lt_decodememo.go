@@ -57,4 +57,4 @@ func ltDecodeOnce[T any](raw []byte, kind string, fn func() T) T {
 
 // ltHasHerdrLine is whether raw can hold a herdr chat line at all: the
 // line's words survive JSON quoting as they are.
-func ltHasHerdrLine(raw []byte) bool { return bytes.Contains(raw, []byte("Herdr chat ")) }
+func ltHasHerdrLine(raw []byte) bool { return bytes.Contains(raw, []byte("Herdr chat")) }

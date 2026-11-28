@@ -763,6 +763,7 @@
         "herdrChat": {
             "started": "新的 herdr 对话",
             "continued": "接着原来的 herdr 对话",
+            "shown": "herdr 对话",
             "closed": "herdr 对话已关闭",
             "onIt": "{{agent}} 正在处理",
             "open": "在 herdr 中打开 {{title}}",

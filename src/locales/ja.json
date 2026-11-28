@@ -732,6 +732,7 @@
         "herdrChat": {
             "started": "新しい herdr チャット",
             "continued": "herdr チャットの続き",
+            "shown": "herdr チャット",
             "closed": "herdr チャットは閉じられました",
             "onIt": "{{agent}} が作業中",
             "open": "herdr で {{title}} を開く",

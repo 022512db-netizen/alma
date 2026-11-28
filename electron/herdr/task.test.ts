@@ -113,7 +113,11 @@ describe('sendTask', () => {
 
     it('will not barge into a chat mid-turn, or one with no agent', async () => {
         const { deps, calls } = fakeDeps();
-        await expect(sendTask(deps, { text: 'x', pane: 'w1:p1' })).rejects.toMatchObject({ code: 'busy' });
+        // Busy: says how to still show the user its card, not only "pick a free chat".
+        await expect(sendTask(deps, { text: 'x', pane: 'w1:p1' })).rejects.toMatchObject({
+            code: 'busy',
+            message: expect.stringContaining('`alma herdr card --pane w1:p1`'),
+        });
         await expect(sendTask(deps, { text: 'x', pane: 'w2:p2' })).rejects.toMatchObject({ code: 'no_agent' });
         await expect(sendTask(deps, { text: 'x', pane: 'w9:p1' })).rejects.toMatchObject({ code: 'not_found' });
         expect(calls).toEqual([]);

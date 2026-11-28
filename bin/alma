@@ -752,6 +752,7 @@ Usage:
   alma herdr chats [workspace]         Every chat (pane id, agent, status, what it was doing)
   alma herdr new --workspace W|--cwd D [--agent claude|codex|pi] [--title T] [<task>]   Open a new coding chat and send it the task (no task: just open it)
   alma herdr send --pane P <task>      Continue a free chat with the task
+  alma herdr card --pane P             Print a chat's card line (Alma shows it as a card that opens the chat), busy or not; sends nothing
   alma herdr answer --pane P --option N [--text T] | --submit   Answer the choice waiting on a chat's screen
   alma herdr close --pane P            Close a chat; and its workspace too when alma herdr new opened it and no other chat is left there
   alma herdr follow --pane P <task> | --stop   Follow a chat until its task is done (personal agent), or stop following it
@@ -5660,7 +5661,15 @@ Environment:
             }
             const o = await api('POST', `${hp}/task`, body);
             if (o.error) {
-                console.error(`Error: ${o.error.message} (${o.error.code})`);
+                // A chat mid-turn (or waiting on the user) can't take work, but its card
+                // can still go to the user. Older Alma on another computer says nothing of it.
+                let message = o.error.message;
+                if ((o.error.code === 'busy' || o.error.code === 'agent_blocked') && body.pane) {
+                    const card = `alma herdr card --pane ${body.pane}`;
+                    const full = computer ? `${card} --computer ${computer.id}` : card;
+                    message = message.includes(card) ? message.replace(card, full) : `${message}. To only show the user where it is, run \`${full}\``;
+                }
+                console.error(`Error: ${message} (${o.error.code})`);
                 process.exit(1);
             }
             // The card opens the chat on the computer it is on.
@@ -5682,6 +5691,45 @@ Environment:
                 else if (!o.followed && o.notFollowed?.message) console.log(`Not following it: ${o.notFollowed.message} (${o.notFollowed.code})`);
             }
             console.log(`✅ ${o.line}`);
+            return;
+        }
+        // The card of a chat that is already there, whatever it is doing: busy
+        // or waiting, it can't take work (send refuses), but the user can still
+        // be shown where it is. Nothing is sent to it.
+        if (sub === 'card' || sub === 'show') {
+            const pane = flag('--pane') ?? flag('-p') ?? rest.find(a => !a.startsWith('-'));
+            if (!pane) {
+                console.error('Usage: alma herdr card --pane <pane id>   (print the chat\'s card line, for the user to tap; nothing is sent to it)');
+                process.exit(1);
+            }
+            const o = await api('GET', `${hp}/workspaces`);
+            if (o.error) {
+                console.error(`Error: ${o.error.message} (${o.error.code})`);
+                process.exit(1);
+            }
+            const ws = (o.workspaces ?? []).find(w => w.chats.some(c => c.pane_id === pane));
+            const chat = ws?.chats.find(c => c.pane_id === pane);
+            if (!ws || !chat) {
+                console.error(`Error: no herdr chat ${pane}; run \`alma herdr chats\`${computer ? ` --computer ${computer.id}` : ''} (not_found)`);
+                process.exit(1);
+            }
+            if (!chat.agent) {
+                console.error(`Error: ${pane} is a shell with no agent in it, so it has no chat card (no_agent)`);
+                process.exit(1);
+            }
+            // The same fixed line as new/send (taskLine in electron/herdr/task.ts),
+            // without started/continued: src/lib/herdr/taskCards.ts and the apps'
+            // PersonalHerdrCard read it as a card that opens the chat.
+            let line = `Herdr chat: ${pane} [${chat.agent}] in "${ws.label.replace(/"/g, "'")}"`;
+            if (computer) line += ` on "${computer.label.replace(/"/g, "'")}" (${computer.id})`;
+            const tab = String(chat.tab || '').replace(/\s+/g, ' ').trim();
+            if (tab) line += ` — ${tab}`;
+            console.log(`✅ ${line}`);
+            const doing = String(chat.title || '').replace(/\s+/g, ' ').trim();
+            console.log(`Status: ${chat.status}${doing ? ` — ${doing}` : ''}`);
+            if (chat.cwd) console.log(`Folder: ${short(chat.cwd)}`);
+            console.log('Alma shows this as a card that opens the chat. Nothing was sent to it.');
+            console.log(`✅ ${line}`);
             return;
         }
         if (sub === 'answer') {
@@ -5872,7 +5920,7 @@ Environment:
             } else console.log(`Its output: alma herdr read --pane ${pane}${computer ? ` --computer ${computer.id}` : ''}`);
             return;
         }
-        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr computers | workspaces | chats [workspace] | new | send | answer | close | follow | run | keys | read | put  (--computer <name> runs it on another computer)`);
+        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr computers | workspaces | chats [workspace] | new | send | card | answer | close | follow | run | keys | read | put  (--computer <name> runs it on another computer)`);
         process.exit(1);
     }
 

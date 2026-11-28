@@ -82,3 +82,25 @@ func TestY1HerdrChatANSI(t *testing.T) {
 		t.Errorf("chats %+v", got)
 	}
 }
+
+// `alma herdr card` prints the line with no verb (a chat that may be busy,
+// nothing sent to it), the tab after it: still one card, marked shown.
+func TestY1HerdrChatShown(t *testing.T) {
+	out, _ := json.Marshal(map[string]any{"stdout": "✅ Herdr chat: w2:p7J [claude] in \"alma\" — Fix login\nStatus: working\n\x1b[32m✅ Herdr chat:\x1b[0m w2:p7J [claude] in \"alma\" — Fix login"})
+	m := &api.Message{}
+	m.Message.Parts = []api.Part{{Type: "tool-Bash", Output: out}}
+	got := n3aHerdrChats(m)
+	if len(got) != 1 || got[0].paneID != "w2:p7J" || got[0].agent != "claude" || got[0].workspace != "alma" || !got[0].shown || !got[0].reused {
+		t.Errorf("chats %+v", got)
+	}
+	out, _ = json.Marshal("✅ Herdr chat: w1:p3 [codex] in \"game\" on \"Home PC\" (aaaaaaaaaaaaaaaa) — Bake")
+	m.Message.Parts = []api.Part{{Type: "tool-Bash", Output: out}}
+	if got = n3aHerdrChats(m); len(got) != 1 || got[0].computer != "aaaaaaaaaaaaaaaa" || !got[0].shown {
+		t.Errorf("remote shown %+v", got)
+	}
+	out, _ = json.Marshal("✅ Herdr chat started: w2:p22 [claude] in \"alma\"")
+	m.Message.Parts = []api.Part{{Type: "tool-Bash", Output: out}}
+	if got = n3aHerdrChats(m); len(got) != 1 || got[0].shown || got[0].reused {
+		t.Errorf("started %+v", got)
+	}
+}

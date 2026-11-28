@@ -84,3 +84,77 @@ describe('alma herdr chats lists panes with no agent', () => {
         expect(stdout).toMatch(/w2:p9\s+none\s+no agent/);
     });
 });
+
+// `alma herdr send` refuses a chat mid-turn, and the user still needs the card
+// that opens it: `alma herdr card` prints it, busy or not, and sends nothing.
+describe('alma herdr card prints the card line of a busy chat', () => {
+    let server: Server;
+    let base: string;
+    const posts: string[] = [];
+    beforeAll(async () => {
+        server = createServer(async (req, res) => {
+            for await (const _ of req) void _;
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            if (req.method === 'POST') {
+                posts.push(req.url ?? '');
+                const pane = 'w2:p7J';
+                return res.end(
+                    JSON.stringify({
+                        error: { code: 'busy', message: `${pane} is in the middle of a turn, so it can't take a task now. To only show the user where it is, run \`alma herdr card --pane ${pane}\` (its card, nothing sent); to hand work over, wait until it is free, pick a free chat or open a new one` },
+                    })
+                );
+            }
+            res.end(
+                JSON.stringify({
+                    workspaces: [
+                        {
+                            workspace_id: 'w2',
+                            label: 'alma',
+                            folder: '/tmp/alma',
+                            chats: [
+                                { pane_id: 'w2:p7J', tab_id: 't7', tab: 'Fix login timeout', agent: 'claude', status: 'working', title: 'Editing auth.ts', cwd: '/tmp/alma' },
+                                { pane_id: 'w2:p9', tab_id: 't9', tab: 'Tab 9', agent: null, status: 'unknown', title: '', cwd: '/tmp/alma' },
+                            ],
+                        },
+                    ],
+                })
+            );
+        });
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+        base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    });
+    afterAll(async () => {
+        await new Promise<void>(resolve => server.close(() => resolve()));
+    });
+    const env = () => ({ ...process.env, ALMA_API_URL: base, ALMA_THREAD_ID: '' });
+
+    it('prints the card line first and last, and the apps read it as one card', async () => {
+        const { stdout } = await run(process.execPath, [path.resolve('bin/alma'), 'herdr', 'card', '--pane', 'w2:p7J'], { env: env() });
+        const lines = stdout.trimEnd().split('\n');
+        expect(lines[0]).toBe('✅ Herdr chat: w2:p7J [claude] in "alma" — Fix login timeout');
+        expect(lines.at(-1)).toBe(lines[0]);
+        expect(stdout).toContain('Status: working — Editing auth.ts');
+        const card = [{ paneId: 'w2:p7J', agent: 'claude', workspace: 'alma', reused: true, shown: true }];
+        expect(parseHerdrChats(stdout)).toEqual(card);
+        expect(parseHerdrChats(lines.at(-1)!)).toEqual(card);
+        expect(posts).toEqual([]); // nothing was sent to the chat
+    });
+
+    it('takes the pane without --pane too, and refuses an unknown or agentless one', async () => {
+        const { stdout } = await run(process.execPath, [path.resolve('bin/alma'), 'herdr', 'card', 'w2:p7J'], { env: env() });
+        expect(stdout.split('\n')[0]).toBe('✅ Herdr chat: w2:p7J [claude] in "alma" — Fix login timeout');
+        await expect(run(process.execPath, [path.resolve('bin/alma'), 'herdr', 'card', '--pane', 'w5:p1'], { env: env() })).rejects.toMatchObject({
+            stderr: expect.stringContaining('no herdr chat w5:p1'),
+        });
+        await expect(run(process.execPath, [path.resolve('bin/alma'), 'herdr', 'card', '--pane', 'w2:p9'], { env: env() })).rejects.toMatchObject({
+            stderr: expect.stringContaining('no_agent'),
+        });
+    });
+
+    it('send to the busy chat points at the card command', async () => {
+        const err = await run(process.execPath, [path.resolve('bin/alma'), 'herdr', 'send', '--pane', 'w2:p7J', 'also this'], { env: env() }).catch(e => e);
+        expect(err.code).toBe(1);
+        expect(err.stderr).toContain('`alma herdr card --pane w2:p7J`');
+        expect(err.stderr).toContain('(busy)');
+    });
+});

@@ -1,7 +1,8 @@
 // When Alma hands coding work to a herdr chat, the reply ends with it: a
 // card with the chat, its workspace and how it is doing, live. Tapped, the
 // chat opens. Found in the turn's own tool output (`alma herdr new|send`
-// prints `Herdr chat <started|continued>: <pane> [<agent>] in "<workspace>"`).
+// prints `Herdr chat <started|continued>: <pane> [<agent>] in "<workspace>"`;
+// `alma herdr card` the same with no verb, for a chat it only shows, busy or not).
 // Port of Personal/PersonalHerdrCard.swift.
 
 package me.yetone.alma.personal
@@ -34,9 +35,10 @@ import me.yetone.alma.design.*
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
 
-data class HerdrChatMade(val paneID: String, val agent: String, val workspace: String, val reused: Boolean) {
+/** [shown]: only shown (`alma herdr card`), nothing was sent to it. */
+data class HerdrChatMade(val paneID: String, val agent: String, val workspace: String, val reused: Boolean, val shown: Boolean = false) {
     companion object {
-        private val line = Regex("""Herdr chat (started|continued): (\S+) \[([a-z]+)\] in "([^"\n]*)"""")
+        private val line = Regex("""Herdr chat(?: (started|continued))?: (\S+) \[([a-z]+)\] in "([^"\n]*)"""")
 
         /** Every chat the turn handed work to, in order, each once. */
         fun find(parts: List<Part>): List<HerdrChatMade> {
@@ -53,7 +55,7 @@ data class HerdrChatMade(val paneID: String, val agent: String, val workspace: S
         /** The line is printed first and last (so a `| tail` keeps it); anything may lead it (`✅ `), colour codes are dropped. Each chat once. */
         fun parse(s: String): List<HerdrChatMade> = line.findAll(s.replace(ansi, "")).map {
             val (how, pane, agent, ws) = it.destructured
-            HerdrChatMade(pane, agent, ws, reused = how == "continued")
+            HerdrChatMade(pane, agent, ws, reused = how != "started", shown = how.isEmpty())
         }.distinctBy { it.paneID }.toList()
 
         /**
@@ -88,7 +90,7 @@ fun PersonalHerdrCard(made: HerdrChatMade) {
     // when it was herdr's last (AgentsModel.chatGone).
     val gone = agents?.chatGone(made.paneID) == true
     val status = pane?.agentStatus ?: AgentStatus.Unknown
-    val kindLabel = if (gone) "Herdr · Closed" else if (made.reused) "Herdr · Continued" else "Herdr · New chat"
+    val kindLabel = if (gone) "Herdr · Closed" else if (made.shown) "Herdr · Chat" else if (made.reused) "Herdr · Continued" else "Herdr · New chat"
     // What the chat is on: its latest turn once named, else its title,
     // else which agent it is.
     val headline = pane?.turnTitle?.takeIf { it.isNotEmpty() }

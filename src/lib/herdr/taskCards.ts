@@ -1,17 +1,22 @@
 import type { UIMessage } from 'ai';
 
-/** A herdr chat a turn handed coding work to (`alma herdr new|send`). */
+/** A herdr chat a turn handed coding work to (`alma herdr new|send`), or only showed (`alma herdr card`). */
 export interface HerdrChatMade {
     paneId: string;
     agent: string;
     workspace: string;
+    /** Not opened by this turn: continued (`send`), or shown (`card`). */
     reused: boolean;
+    /** Only shown (`alma herdr card`): nothing was sent to it. */
+    shown?: true;
 }
 
 // The fixed line `alma herdr` prints (see electron/herdr/task.ts taskLine), first
-// and last in its output. Unanchored: anything may lead it on its line (`✅ `, a
-// shell prompt). iOS/Android mirror this in PersonalHerdrCard.
-const LINE = /Herdr chat (started|continued): (\S+) \[([a-z]+)\] in "([^"\n]*)"/g;
+// and last in its output: `Herdr chat started|continued: …` from new/send, and
+// `Herdr chat: …` (no verb) from `card`, for a chat that may be busy. Unanchored:
+// anything may lead it on its line (`✅ `, a shell prompt) and follow it (` — <tab>`).
+// iOS/Android mirror this in PersonalHerdrCard, the desktop in n3a_herdrcards.go.
+const LINE = /Herdr chat(?: (started|continued))?: (\S+) \[([a-z]+)\] in "([^"\n]*)"/g;
 // Colour codes a terminal-minded wrapper may wrap the line (or a word of it) in.
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
@@ -20,7 +25,8 @@ const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
 export function parseHerdrChats(text: string): HerdrChatMade[] {
     const out: HerdrChatMade[] = [];
     for (const m of text.replace(ANSI, '').matchAll(LINE)) {
-        if (!out.some(o => o.paneId === m[2])) out.push({ paneId: m[2], agent: m[3], workspace: m[4], reused: m[1] === 'continued' });
+        if (out.some(o => o.paneId === m[2])) continue;
+        out.push(m[1] ? { paneId: m[2], agent: m[3], workspace: m[4], reused: m[1] === 'continued' } : { paneId: m[2], agent: m[3], workspace: m[4], reused: true, shown: true });
     }
     return out;
 }

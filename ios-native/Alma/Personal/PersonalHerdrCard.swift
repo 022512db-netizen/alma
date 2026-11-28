@@ -1,7 +1,8 @@
 // When Alma hands coding work to a herdr chat, the reply ends with it: a
 // card with the chat, its workspace and how it is doing, live. Tapped, the
 // chat opens. Found in the turn's own tool output (`alma herdr new|send`
-// prints `Herdr chat <started|continued>: <pane> [<agent>] in "<workspace>"`).
+// prints `Herdr chat <started|continued>: <pane> [<agent>] in "<workspace>"`;
+// `alma herdr card` the same with no verb, for a chat it only shows, busy or not).
 
 import SwiftUI
 
@@ -10,6 +11,8 @@ struct HerdrChatMade: Equatable, Identifiable {
     let agent: String
     let workspace: String
     let reused: Bool
+    /// Only shown (`alma herdr card`): nothing was sent to it.
+    var shown = false
 
     var id: String { paneID }
 
@@ -29,9 +32,9 @@ struct HerdrChatMade: Equatable, Identifiable {
     static func parse(_ s: String) -> [HerdrChatMade] {
         var out: [HerdrChatMade] = []
         let plain = s.replacing(/\u{1B}\[[0-9;?]*[ -\/]*[@-~]/, with: "")
-        for m in plain.matches(of: /Herdr chat (started|continued): (\S+) \[([a-z]+)\] in "([^"\n]*)"/)
+        for m in plain.matches(of: /Herdr chat(?: (started|continued))?: (\S+) \[([a-z]+)\] in "([^"\n]*)"/)
         where !out.contains(where: { $0.paneID == String(m.2) }) {
-            out.append(HerdrChatMade(paneID: String(m.2), agent: String(m.3), workspace: String(m.4), reused: m.1 == "continued"))
+            out.append(HerdrChatMade(paneID: String(m.2), agent: String(m.3), workspace: String(m.4), reused: m.1 != "started", shown: m.1 == nil))
         }
         return out
     }
@@ -103,7 +106,7 @@ struct HerdrCardFace: View {
                     .foregroundStyle(Theme.Personal.onPrimary)
                     .frame(width: 20, height: 20)
                     .background(Theme.Personal.primary, in: Circle())
-                    Text(gone ? "Herdr · Closed" : made.reused ? "Herdr · Continued" : "Herdr · New chat")
+                    Text(gone ? "Herdr · Closed" : made.shown ? "Herdr · Chat" : made.reused ? "Herdr · Continued" : "Herdr · New chat")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.Personal.muted)
                     Spacer(minLength: 0)

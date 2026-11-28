@@ -41,7 +41,7 @@ function Cards({ chats, onOpen }: { chats: HerdrChatMade[]; onOpen?: (pane: stri
                     pane?.turnTitle ||
                     pane?.title ||
                     t('chat.herdrChat.onIt', { agent: chat.agent === 'claude' ? 'Claude Code' : chat.agent === 'codex' ? 'Codex' : chat.agent });
-                const kind = gone ? t('chat.herdrChat.closed') : chat.reused ? t('chat.herdrChat.continued') : t('chat.herdrChat.started');
+                const kind = gone ? t('chat.herdrChat.closed') : chat.shown ? t('chat.herdrChat.shown') : chat.reused ? t('chat.herdrChat.continued') : t('chat.herdrChat.started');
                 const statusText = !gone && pane && status !== 'unknown' ? t(`chat.herdrChat.status.${status}`) : null;
                 return (
                     <button

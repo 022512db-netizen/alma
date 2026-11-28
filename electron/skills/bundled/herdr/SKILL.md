@@ -24,7 +24,7 @@ Match the project the user named (or the one the conversation is about) to a wor
 
 ## 2. Continue a chat or open a new one
 
-Continue an existing chat only when the task carries on what that chat was doing: the same feature, the same bug, a follow-up to its last result. Its status must be `idle` or `done`, not `working` (mid-turn) or `blocked` (waiting on the user).
+Continue an existing chat only when the task carries on what that chat was doing: the same feature, the same bug, a follow-up to its last result. Its status must be `idle` or `done`, not `working` (mid-turn) or `blocked` (waiting on the user). A `working` chat refuses the task (`busy`): wait for it, or open a new chat; to only tell the user where it is, use `alma herdr card` (step 3).
 
 ```bash
 alma herdr send --pane w2:p7 "Also cover the empty-list case in the test you just added."
@@ -53,6 +53,16 @@ The command prints a line like this as its first and its last line:
 
 Alma shows it in this conversation as a card that opens the chat. Tell the user in one short line where the task went (the workspace, and whether the chat is new or the one they already had), then stop. Don't wait for it and don't poll it.
 
+### A chat that's busy: still send the card
+
+When you only need to show the user where a chat is — it is mid-turn (`working`), waiting on them (`blocked`), or `send` just refused it as busy — don't fall back to typing its pane id in plain text: the user can't tap that. Print its card:
+
+```bash
+alma herdr card --pane w2:p7      # busy or not; sends nothing to the chat
+```
+
+It prints the same kind of line (`✅ Herdr chat: w2:p7 [claude] in "alma" — <tab>`), and Alma shows it as the same card that opens the chat. Add `--computer <name>` for a chat on another computer. Use it whenever you point the user at an existing chat: "it's still running there", "that's the chat that has it", the result of `alma herdr chats` they asked about.
+
 If the command also says you'll be told when it stops (the personal agent's tasks), you follow the chat: each time it stops you get its last reply and anything waiting on its screen. A chat that stops has not necessarily finished: it may be asking a question or waiting for a go-ahead. Don't tell the user it's done unless the task is done the way the user counts it: for code, merged (not a branch, not an open PR), and released with the release checked when the user ships their work. Until then, send the chat its next step. Answer it for the user when you can; ask the user only what only they can decide.
 
 The chat stays followed until you run `alma herdr follow --pane <pane> --stop` once it is over; one that sits still after a stop is checked on again. A chat you didn't start with `alma herdr new`/`send` (one that already had the work) is followed only after `alma herdr follow --pane <pane> "<the task, and what done means>"`. `alma herdr chats` marks followed chats `[followed]`.
@@ -72,7 +82,7 @@ alma herdr new --computer "Home PC" --workspace game --title "Bake lightmaps" "�
 alma herdr new --computer "Home PC" --cwd '~/code/game' "…"
 ```
 
-- Add `--computer <name>` to every command for that chat (`chats`, `new`, `send`, `answer`, `close`); `~` in `--cwd` is that computer's home; a name, a unique part of one, or the id. Without it you are on this computer, where pane ids mean other chats.
+- Add `--computer <name>` to every command for that chat (`chats`, `new`, `send`, `card`, `answer`, `close`); `~` in `--cwd` is that computer's home; a name, a unique part of one, or the id. Without it you are on this computer, where pane ids mean other chats.
 - Its folders are its own: find the workspace with `alma herdr workspaces --computer …` first, and quote a `~` path (`'~/code/game'`) so it is that computer's home.
 - The task goes alone: the agent there can't read this conversation's files or this computer's disk. Put what it needs in the task text, or point it at the repo it can pull.
 - A computer that isn't connected yet is dialled on the first call. If it can't be reached, say so in a line and offer to run it here; don't retry in a loop.

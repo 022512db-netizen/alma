@@ -51,4 +51,32 @@ describe('herdr chat cards', () => {
         ]);
         expect(parseHerdrChats('$ \u001b[32m✅ Herdr chat started:\u001b[0m \u001b[1mw2:p22\u001b[22m [claude] in "alma"\u001b[0m')).toEqual([card]);
     });
+
+    // `alma herdr card --pane P`: the card of a chat that is busy (send refuses
+    // it), so the user can still tap through to it. No verb; the tab after it.
+    it('reads the card-only line of a chat that may be busy', () => {
+        const shown = { paneId: 'w2:p7J', agent: 'claude', workspace: 'alma', reused: true, shown: true };
+        expect(parseHerdrChats('✅ Herdr chat: w2:p7J [claude] in "alma" — Fix login timeout\nStatus: working')).toEqual([shown]);
+        expect(parseHerdrChats('✅ Herdr chat: w2:p7J [claude] in "alma"')).toEqual([shown]);
+        expect(parseHerdrChats('\u001b[32m✅ Herdr chat:\u001b[0m w2:p7J [claude] in "alma"')).toEqual([shown]);
+        // On another computer: the ` on "<name>" (<id>)` the CLI adds still leaves the card.
+        expect(parseHerdrChats('✅ Herdr chat: w1:p3 [codex] in "game" on "Home PC" (0123456789abcdef) — Bake')[0]).toMatchObject({ paneId: 'w1:p3', shown: true });
+        // Not every "Herdr chat" is a card.
+        expect(parseHerdrChats('Herdr chat · alma · 2m ago — fix it')).toEqual([]);
+        // new/send lines stay as they were: not shown.
+        expect(parseHerdrChats('✅ Herdr chat continued: w1:p2 [codex] in "my blog"')[0].shown).toBeUndefined();
+    });
+
+    it('turns the card command\'s whole output into one card', () => {
+        const out = [
+            '✅ Herdr chat: w2:p7J [claude] in "alma" — Fix login timeout',
+            'Status: working — Editing auth.ts',
+            'Folder: ~/workspace/projects/alma',
+            'Alma shows this as a card that opens the chat. Nothing was sent to it.',
+            '✅ Herdr chat: w2:p7J [claude] in "alma" — Fix login timeout',
+        ].join('\n');
+        expect(herdrChatsInMessage({ parts: [{ type: 'tool-Bash', output: { stdout: out } }] } as never)).toEqual([
+            { paneId: 'w2:p7J', agent: 'claude', workspace: 'alma', reused: true, shown: true },
+        ]);
+    });
 });

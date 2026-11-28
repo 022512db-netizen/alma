@@ -274,6 +274,16 @@ async function startAgent(deps: TaskDeps, pane: string, agent: TaskAgent, args?:
     return null;
 }
 
+// A chat that can't take work now can still be shown to the user: the card
+// command prints its card line (bin/alma `herdr card`). server-go task.go says the same.
+export function busyText(pane: string): string {
+    return `${pane} is in the middle of a turn, so it can't take a task now. To only show the user where it is, run \`alma herdr card --pane ${pane}\` (its card, nothing sent); to hand work over, wait until it is free, pick a free chat or open a new one`;
+}
+
+export function blockedText(pane: string): string {
+    return `${pane} is waiting on the user (\`alma herdr answer --pane ${pane}\` answers its screen). To only show the user where it is, run \`alma herdr card --pane ${pane}\`; to hand work over, pick a free chat or open a new one`;
+}
+
 export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskResult> {
     const text = req.text.trim();
     // A new chat may open with no task: the user asked only to open a workspace or chat.
@@ -291,8 +301,8 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
                 'no_agent',
                 `${req.pane} is a shell with no agent in it; type a command into it with \`alma herdr run --pane ${req.pane} "<command>"\`, or open a new chat in ${ws.label}`
             );
-        if (chat.status === 'working') throw new HerdrRpcError('busy', `${req.pane} is in the middle of a turn; pick a free chat or open a new one`);
-        if (chat.status === 'blocked') throw new HerdrRpcError('agent_blocked', `${req.pane} is waiting on the user; pick a free chat or open a new one`);
+        if (chat.status === 'working') throw new HerdrRpcError('busy', busyText(req.pane));
+        if (chat.status === 'blocked') throw new HerdrRpcError('agent_blocked', blockedText(req.pane));
         await prompt(deps, chat.pane_id, chat.pane_id, text, false);
         return {
             pane_id: chat.pane_id,

@@ -668,10 +668,10 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 			return nil, rpcErr("no_agent", req.pane+" is a shell with no agent in it; type a command into it with `alma herdr run --pane "+req.pane+" \"<command>\"`, or open a new chat in "+ws.label)
 		}
 		if chat.status == "working" {
-			return nil, rpcErr("busy", req.pane+" is in the middle of a turn; pick a free chat or open a new one")
+			return nil, rpcErr("busy", busyText(req.pane))
 		}
 		if chat.status == "blocked" {
-			return nil, rpcErr("agent_blocked", req.pane+" is waiting on the user; pick a free chat or open a new one")
+			return nil, rpcErr("agent_blocked", blockedText(req.pane))
 		}
 		if err := h.prompt(chat.pane, chat.pane, text, false); err != nil {
 			return nil, err
@@ -1015,4 +1015,14 @@ func appendAttachmentPaths(task string, as []savedAttachment) string {
 		head = "[用户在这条请求里发来的附件，已保存在本机，可直接用 Read 打开："
 	}
 	return strings.TrimRightFunc(task, jsonx.IsJSSpace) + "\n\n" + head + "\n" + strings.Join(lines, "\n") + "]"
+}
+
+// busyText and blockedText are task.ts's: a chat that can't take work now can
+// still be shown to the user, by the card command (bin/alma `herdr card`).
+func busyText(pane string) string {
+	return pane + " is in the middle of a turn, so it can't take a task now. To only show the user where it is, run `alma herdr card --pane " + pane + "` (its card, nothing sent); to hand work over, wait until it is free, pick a free chat or open a new one"
+}
+
+func blockedText(pane string) string {
+	return pane + " is waiting on the user (`alma herdr answer --pane " + pane + "` answers its screen). To only show the user where it is, run `alma herdr card --pane " + pane + "`; to hand work over, pick a free chat or open a new one"
 }

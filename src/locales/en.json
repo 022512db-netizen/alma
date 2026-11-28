@@ -765,6 +765,7 @@
         "herdrChat": {
             "started": "New herdr chat",
             "continued": "herdr chat, continued",
+            "shown": "herdr chat",
             "closed": "herdr chat, closed",
             "onIt": "{{agent}} is on it",
             "open": "Open {{title}} in herdr",
