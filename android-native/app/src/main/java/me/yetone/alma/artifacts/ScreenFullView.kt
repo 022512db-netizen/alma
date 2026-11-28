@@ -17,6 +17,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -246,11 +247,47 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
         }
 
         // MARK: Picture
-        Box(
+        androidx.compose.foundation.layout.BoxWithConstraints(
             Modifier.weight(1f).fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         ) {
-            ScreenContent(live, zoom) { zoom = it }
+            // Upright in mouse mode: the picture on top and a trackpad
+            // between it and the keys (Discord: 羡鱼). Zoomed, the picture
+            // takes the room back; the stage itself stays a trackpad too.
+            val ds = live.displaySize
+            val aspect = if (ds.width > 0 && ds.height > 0) ds.width / ds.height
+            else live.frame?.let { it.width.toFloat() / maxOf(it.height, 1) } ?: (16f / 9f)
+            val split = if (ScreenPointerMode.mouse && live.phoneDrawsPointer && live.hasPicture &&
+                !landscape && tabletop == null && zoom.scale <= 1f
+            ) ScreenPadSplit.make(maxWidth.value, maxHeight.value, aspect) else null
+            var lastSplit by remember { mutableStateOf(split) }
+            if (split != null) lastSplit = split
+            val roomWidth = maxWidth.value
+            // Same node either way, only its height changes: the picture is
+            // never rebuilt as the pad comes and goes.
+            Box(Modifier.fillMaxWidth().then(if (split != null) Modifier.height(split.pictureHeight.dp) else Modifier.fillMaxSize())) {
+                ScreenContent(live, zoom) { zoom = it }
+            }
+            androidx.compose.animation.AnimatedVisibility(split != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+                val s = split ?: lastSplit
+                if (s != null) {
+                    val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                    val picture = androidx.compose.ui.geometry.Size(roomWidth, s.pictureHeight)
+                    ScreenTrackpad(
+                        live = live,
+                        size = picture,
+                        viewport = picture,
+                        zoom = PageZoom(),
+                        // A pinch on the pad zooms nothing: the pad is for the pointer.
+                        onZoom = {},
+                        modifier = Modifier.padding(start = ScreenPadSplit.GAP.dp, top = s.padTop.dp)
+                            .size((roomWidth - 2 * ScreenPadSplit.GAP).dp, s.padHeight.dp)
+                            .clip(shape)
+                            .background(Theme.Surface.composer.copy(alpha = 0.55f), shape)
+                            .border(1.dp, Theme.Surface.separator.copy(alpha = 0.6f), shape),
+                    )
+                }
+            }
             if (live.bound && !showsKeys) {
                 // Keys hidden (landscape): the words float over the picture.
                 androidx.compose.animation.AnimatedVisibility(

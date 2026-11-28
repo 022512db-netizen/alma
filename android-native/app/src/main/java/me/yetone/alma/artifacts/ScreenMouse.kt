@@ -518,3 +518,25 @@ private fun rightClick(live: ScreenLiveModel) {
 private fun endPinch(z: PageZoom, setZoom: (PageZoom) -> Unit, follow: () -> Unit) {
     if (z.scale < 1.03f) setZoom(PageZoom()) else { Haptics.selection(); follow() }
 }
+
+/**
+ * Upright in mouse mode, the picture goes to the top of the room and a
+ * trackpad takes what is left above the keys, as a laptop's deck (Discord:
+ * 羡鱼). `width`×`height` is the room (dp); null when what is left is too
+ * short to drag a finger across.
+ */
+internal data class ScreenPadSplit(val pictureHeight: Float, val padTop: Float, val padHeight: Float) {
+    companion object {
+        const val MIN_PAD = 140f
+        const val GAP = 12f
+
+        fun make(width: Float, height: Float, aspect: Float): ScreenPadSplit? {
+            if (width <= 0f || height <= 0f || aspect <= 0f || !aspect.isFinite()) return null
+            val picture = kotlin.math.floor(width / aspect)
+            val padTop = picture + GAP
+            val pad = height - GAP - padTop
+            if (pad < MIN_PAD || width <= 2 * GAP) return null
+            return ScreenPadSplit(picture, padTop, pad)
+        }
+    }
+}

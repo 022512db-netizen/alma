@@ -108,6 +108,8 @@ struct ScreenFullView: View {
     @State private var barTop: CGFloat?
     /// The top safe inset where the top bar sits; 0 sideways on a phone.
     @State private var barTopInset: CGFloat = 1
+    /// Where the top bar ends (global).
+    @State private var topBarBottom: CGFloat?
 
     private var landscape: Bool { vertical == .compact }
     private var posture: Bool { hostFolded ?? laptopPosture }
@@ -118,6 +120,9 @@ struct ScreenFullView: View {
     /// unasked; who types a lot opens them once, not on every visit.
     private var showsKeys: Bool { keysShown }
     private var aspect: CGFloat { ScreenStage.aspect(of: live) }
+    /// Mouse mode with the phone upright: the picture goes to the top and
+    /// the room under it, down to the keys, is a trackpad of its own.
+    private var padWanted: Bool { live.mouseMode && !landscape && !shownLaptop && !deckShown && zoom.scale <= 1.001 }
 
     var body: some View {
         ZStack {
@@ -158,6 +163,7 @@ struct ScreenFullView: View {
         // black above the picture and pushed its bottom under the keys.
         .overlay(alignment: .top) {
             topBar
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { topBarBottom = $0 }
                 .modifier(ScreenLaptopReach(progress: progress, reach: reach))
                 .opacity(veil)
         }
@@ -709,15 +715,60 @@ struct ScreenFullView: View {
                 Button("Try Again") { live.reconnect() }
             }
         } else if live.hasPicture {
-            ScreenStage(live: live, zoom: $zoom, followsRoom: shownLaptop || deckShown,
-                        underTop: shownLaptop || deckShown ? nil : barTop)
-                .background { HardwareKeyCatcher(live: live).frame(width: 1, height: 1) }
-                .onAppear {
-                    guard DevFlags.browserZoom > 1, zoom.scale == 1 else { return }
-                    zoom = PageZoom(scale: CGFloat(DevFlags.browserZoom), offset: .zero)
+            GeometryReader { g in
+                let frame = g.frame(in: .global)
+                let split = padWanted ? ScreenPadSplit.make(
+                    width: g.size.width, aspect: aspect,
+                    top: (topBarBottom ?? frame.minY + g.safeAreaInsets.top + 42) - frame.minY,
+                    bottom: (barTop ?? frame.maxY - g.safeAreaInsets.bottom) - frame.minY) : nil
+                let follows = shownLaptop || deckShown || split != nil
+                ZStack(alignment: .topLeading) {
+                    // The same stage either way, only moved: a rebuilt live
+                    // picture shows black.
+                    ScreenStage(live: live, zoom: $zoom, followsRoom: follows,
+                                underTop: follows ? nil : barTop)
+                        .frame(width: g.size.width, height: split?.picture.height ?? g.size.height)
+                        .offset(y: split?.picture.minY ?? 0)
+                        .background { HardwareKeyCatcher(live: live).frame(width: 1, height: 1) }
+                        .onAppear {
+                            guard DevFlags.browserZoom > 1, zoom.scale == 1 else { return }
+                            zoom = PageZoom(scale: CGFloat(DevFlags.browserZoom), offset: .zero)
+                        }
+                    if let split {
+                        ScreenLaptopTrackpad(live: live, picture: split.picture.size)
+                            .frame(width: split.pad.width, height: split.pad.height)
+                            .offset(x: split.pad.minX, y: split.pad.minY)
+                            .transition(.opacity)
+                    }
                 }
+                .animation(Motion.snappy, value: split)
+            }
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+}
+
+/// The full page in mouse mode, the phone upright: the picture across the
+/// top under the bar, and a trackpad in the room left between it and the
+/// keys, so the thumb drives the pointer without covering the picture
+/// (Discord: 羡鱼). Nil when that room is too short for a pad.
+struct ScreenPadSplit: Equatable {
+    let picture: CGRect
+    let pad: CGRect
+
+    static let minPad: CGFloat = 140
+    static let gap: CGFloat = 12
+
+    /// `top` and `bottom`: where the top bar ends and the keys (or the
+    /// screen's safe area) begin, in the page's space.
+    static func make(width: CGFloat, aspect: CGFloat, top: CGFloat, bottom: CGFloat) -> ScreenPadSplit? {
+        guard width > 0, aspect > 0, aspect.isFinite else { return nil }
+        let picture = CGRect(x: 0, y: max(0, top), width: width, height: (width / aspect).rounded(.down))
+        let padTop = picture.maxY + gap
+        // Checked before the rect: CGRect's height drops a negative's sign.
+        let height = bottom - gap - padTop
+        guard height >= minPad, width > 2 * gap else { return nil }
+        return ScreenPadSplit(picture: picture, pad: CGRect(x: gap, y: padTop, width: width - 2 * gap, height: height))
     }
 }
