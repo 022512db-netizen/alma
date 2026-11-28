@@ -22,6 +22,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodepath"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -507,12 +508,12 @@ func cwdWithin(root string, raw any) string {
 		return root
 	}
 	p = strings.TrimSpace(p)
-	if p == "" || strings.ContainsRune(p, 0) || !filepath.IsAbs(p) {
+	if p == "" || strings.ContainsRune(p, 0) || !nodepath.IsAbs(p) {
 		return root
 	}
-	p = filepath.Clean(p)
-	rel, err := filepath.Rel(filepath.Clean(root), p)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+	p = nodepath.Resolve(p)
+	rel, err := filepath.Rel(nodepath.Resolve(root), p)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || nodepath.IsAbs(rel) {
 		return root
 	}
 	if fi, err := os.Stat(p); err != nil || !fi.IsDir() {

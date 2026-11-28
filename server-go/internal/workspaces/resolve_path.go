@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/nodepath"
 )
 
 func resolvePathClean(raw any) (string, bool) {
@@ -22,10 +23,10 @@ func resolvePathClean(raw any) (string, bool) {
 		return "", false
 	}
 	p = strings.TrimSpace(p)
-	if p == "" || strings.ContainsRune(p, 0) || !filepath.IsAbs(p) {
+	if p == "" || strings.ContainsRune(p, 0) || !nodepath.IsAbs(p) {
 		return "", false
 	}
-	return filepath.Clean(p), true
+	return nodepath.Resolve(p), true
 }
 
 func (s *Service) resolvePath(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
