@@ -28,7 +28,8 @@ import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models
 import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport } from './claude-session';
 import { CodexSessionFinder, type CodexSessionMiss } from './codex-session';
 import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piSessionReport, heldPiSession, parseLsofFiles } from './pi-session';
-import { AgySessions, agyConversations, agyIndexEntry, findAgyTranscript } from './agy-session';
+import { agyHistoryCopy, isAgyHistoryCopy } from './agy-history';
+import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath, withTypedFolder } from './files';
 import { macDisplayName } from '../mobile-identity';
 import { listAgentCommands } from './commands';
@@ -1882,7 +1883,8 @@ export class HerdrService {
         }
         if (s.kind !== 'id') return { error: 'no_agent_session' };
         if (s.agent === 'agy') {
-            const file = findAgyTranscript(s.value);
+            // Begun in the Antigravity app and not moved on since: no transcript yet, only agy's database.
+            const file = findAgyTranscript(s.value) ?? agyHistoryCopy(s.value, agyDataDirs());
             if (!file) return { error: 'transcript_not_found' };
             return { transcript: new HerdrTranscript(file, this.images, false, 'agy'), sessionId: s.value };
         }
@@ -3196,6 +3198,7 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
     let branch = '';
     let agyCount: number | undefined;
     let agyTicks = 0;
+    let agyCopyTicks = 0;
     const agyRewound = (): boolean => {
         try {
             if (++agyTicks % AGY_INDEX_TICKS === 0) {
@@ -3233,7 +3236,9 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
         // The file was replaced under us: the client starts over rather than
         // taking the new file's history as new items.
         const now = fileSize();
-        if ((now !== null && now < offset) || (agy && agyRewound())) {
+        // A copy of an agy conversation's database stands in until agy writes its own transcript.
+        const ownFile = agy && isAgyHistoryCopy(transcript.path) && ++agyCopyTicks % AGY_INDEX_TICKS === 0 && findAgyTranscript(sessionId) !== null;
+        if ((now !== null && now < offset) || (agy && agyRewound()) || ownFile) {
             send({ type: 'session_changed', session_id: sessionId });
             ws.close(1000, 'transcript replaced');
             return;

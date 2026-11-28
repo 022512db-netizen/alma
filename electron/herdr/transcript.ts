@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { agyDbOf, agyHistoryLines } from './agy-history';
 import { codexCellOutput, parseCodexCell } from './codex-cell';
 import { codexHomes } from './codex-session';
 
@@ -126,6 +127,7 @@ export class HerdrTranscript {
                     }
                 }
                 const items = this.parse(buf, null, start);
+                if (start === 0 && this.format === 'agy') items.unshift(...this.agyHead());
                 if (items.length >= want || start === 0 || chunk >= 256 * MB) return { items, start, end };
                 chunk *= 4;
             }
@@ -188,6 +190,7 @@ export class HerdrTranscript {
         // abandoned branch, which merging can't take away.
         if (this.format === 'agy' && this.agyRewindAfter(since)) return null;
         const items = this.parse(buf, tools, since);
+        if (since === 0 && this.format === 'agy') items.unshift(...this.agyHead());
         if (items.length > maxItems) return null;
         return { items, start: since, end };
     }
@@ -337,6 +340,19 @@ export class HerdrTranscript {
             pos = nl + 1;
         }
         return buf.length;
+    }
+
+    /**
+     * The steps of the agy conversation from before the file's first line,
+     * from agy's own database: a conversation begun in the Antigravity app
+     * and resumed in a pane has a transcript only from the resume on
+     * (Discord: sukkk). Empty when the file starts at the first step.
+     */
+    private agyHead(): HerdrChatItem[] {
+        const first = agyFirstStep(this.path);
+        if (first === 0 || first === -2) return [];
+        const lines = agyHistoryLines(agyDbOf(this.path), first < 0 ? Infinity : first);
+        return lines.length ? parseAgy(lines, null) : [];
     }
 
     /** The agy file's step indexes, read once and then as it grows. */
@@ -1961,6 +1977,25 @@ export function agyFullStep(transcript: string, e: AgyStep): AgyStep | null {
 }
 
 /** A step line's `step_index` (agy writes it first), or -1. */
+/** The step of an agy transcript's first line; -1 when the file is empty, -2 when the line names none. */
+function agyFirstStep(file: string): number {
+    let fd: number;
+    try {
+        fd = fs.openSync(file, 'r');
+    } catch {
+        return -1;
+    }
+    try {
+        const head = readAt(fd, 0, Math.min(4096, fs.fstatSync(fd).size));
+        if (head.length === 0) return -1;
+        const nl = head.indexOf(NEWLINE);
+        const step = agyStepOf(nl < 0 ? head : head.subarray(0, nl));
+        return step < 0 ? -2 : step;
+    } finally {
+        fs.closeSync(fd);
+    }
+}
+
 function agyStepOf(line: Buffer): number {
     const head = line.subarray(0, 64).toString('latin1');
     const m = /^\s*\{\s*"step_index"\s*:\s*(\d+)/.exec(head);
