@@ -20,10 +20,16 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// apPrev is the open file's preview state; a new path starts it over.
+// apPrev is the open file's preview state; a new path starts it over, and
+// so does a new load of the same one (view is the file view's seq it was
+// built for): opening the file again after closing it, or the watcher
+// seeing it change, reads it from disk again. Kept by path alone, a Word
+// file reopened from a chat link showed what it held the first time until
+// a restart (Discord: Sloan).
 type apPrev struct {
 	key, ws, path, kind string
 	seq                 int
+	view                int
 	web                 *apWeb
 	loading             bool
 	err                 string
@@ -54,18 +60,24 @@ func (a *App) apHasPreview(kind string) bool {
 	return false
 }
 
+// apPrevStale: pv is not the preview of the file view's current load.
+func apPrevStale(pv *apPrev, s *artState) bool {
+	v := &s.files.view
+	return pv == nil || pv.ws != s.wsID || pv.path != v.path || pv.view != v.seq
+}
+
 // apFilePreview is FilePreview's switch over the binary types.
 func (a *App) apFilePreview(c *ui.Context, p *theme.Palette, s *artState) {
 	ps := a.apS()
 	v := &s.files.view
 	pv := ps.pv
-	if pv == nil || pv.ws != s.wsID || pv.path != v.path {
+	if apPrevStale(pv, s) {
 		key := s.wsID + "\x00" + v.path
 		if pv != nil && pv.web != nil {
 			pv.web.destroy()
 			delete(ps.webs, "file|"+pv.key)
 		}
-		pv = &apPrev{key: key, ws: s.wsID, path: v.path, kind: v.kind, loading: true, scale: 1, page: 1}
+		pv = &apPrev{key: key, ws: s.wsID, path: v.path, kind: v.kind, view: v.seq, loading: true, scale: 1, page: 1}
 		ps.pv = pv
 		a.apPrevLoad(ps, s, pv, p.Dark, apCSSHex(p.Background))
 	}

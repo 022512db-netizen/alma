@@ -132,6 +132,9 @@ func (s *apServer) file(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
+	// A preview fetches its file again when it opens again; a cached
+	// response would show the file as it was.
+	w.Header().Set("Cache-Control", "no-store")
 	s.proxy(w, r, c, u, "")
 }
 
