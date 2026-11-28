@@ -117,3 +117,97 @@ func hdcTimelineRun(t *testing.T, dark bool) {
 
 func TestE2EHdcTimeline(t *testing.T)     { hdcTimelineRun(t, false) }
 func TestE2EHdcTimelineDark(t *testing.T) { hdcTimelineRun(t, true) }
+
+// Two chats in different folders each keep their own rail: switching
+// from one to the other and back never shows one chat's turns, current
+// marker or card on the other.
+func hdcTimelineTwoFixture(fx *hdcFixture) {
+	hdcTimelineFixture(fx)
+	var items []any
+	for i := 1; i <= 8; i++ {
+		at := fmt.Sprintf("2026-11-03T10:%02d:00Z", i*4)
+		items = append(items,
+			map[string]any{"id": fmt.Sprintf("ou%d", i), "kind": "user", "text": fmt.Sprintf("Other repo task %d: fix the build", i), "time": at},
+			map[string]any{"id": fmt.Sprintf("oa%d", i), "kind": "assistant", "time": at,
+				"text": strings.TrimSpace(strings.Repeat(fmt.Sprintf("Other answer %d, about the other repository.\n\n", i), 14))})
+	}
+	var chat map[string]any
+	json.Unmarshal(fx.Chats["p1"], &chat)
+	chat["page"] = map[string]any{"start": 0, "end": len(items), "items": items}
+	if st, ok := chat["settings"].(map[string]any); ok {
+		st["cwd"], st["gitBranch"] = "/Users/me/dev/wt/alma-other", "fix-build"
+	}
+	fx.Chats["p1"], _ = json.Marshal(chat)
+	for i := range fx.Snapshot.Panes {
+		if fx.Snapshot.Panes[i].PaneID == "p1" {
+			fx.Snapshot.Panes[i].Cwd = "/Users/me/dev/wt/alma-other"
+		}
+	}
+}
+
+func hdcTimelineSwitchRun(t *testing.T, dark bool) {
+	hdcE2EFixture = hdcTimelineTwoFixture
+	t.Cleanup(func() { hdcE2EFixture = nil })
+	e := hdcE2ESetup(t, dark)
+	tt := e.tt
+	scheme := map[bool]string{false: "light", true: "dark"}[dark]
+	has := func(prefix string) bool {
+		for _, s := range tt.Texts() {
+			if strings.HasPrefix(s, prefix) {
+				return true
+			}
+		}
+		return false
+	}
+	open := func(pane, prefix string) *hdcPaneSt {
+		e.cur = pane
+		tt.Frame()
+		e.until(t, pane+" transcript", func() bool { return has(prefix) })
+		e.idle(600 * time.Millisecond)
+		ps := e.a.hdcSt().panes["local:"+pane]
+		if ps == nil || !ps.tl.shown {
+			t.Fatalf("%s: no rail", pane)
+		}
+		return ps
+	}
+	hover := func(ps *hdcPaneSt, i int) {
+		r := e.a.w5().tl.track
+		tt.Move(r.X+r.W/2, r.Y+4+float32(i)*cvTlSpacing)
+		e.idle(300 * time.Millisecond)
+	}
+	// p2 (~/alma): 14 turns; jump to turn 3.
+	p2 := open("p2", fmt.Sprintf("Question number %d:", hdcTlTurnsN))
+	r := e.a.w5().tl.track
+	tt.ClickAt(r.X+r.W/2, r.Y+4+2*cvTlSpacing)
+	e.idle(900 * time.Millisecond)
+	if p2.tl.cur != 2 || len(p2.tl.turns) != hdcTlTurnsN {
+		t.Fatalf("p2: current %d of %d turns; want 2 of %d", p2.tl.cur, len(p2.tl.turns), hdcTlTurnsN)
+	}
+	// p1 (another folder): its own 8 turns, at its end, its own card.
+	p1 := open("p1", "Other repo task 8:")
+	if len(p1.tl.turns) != 8 || p1.tl.cur != 7 {
+		t.Fatalf("p1: current %d of %d turns; want 7 of 8", p1.tl.cur, len(p1.tl.turns))
+	}
+	hover(p1, 1)
+	if !has("~/dev/wt/alma-other") {
+		t.Fatalf("p1's footer does not show its folder; texts: %s", strings.Join(tt.Texts(), " | "))
+	}
+	if !tt.HasText("Other repo task 2: fix the build") || has("Question number") {
+		t.Fatalf("p1's card is not p1's; texts: %s", strings.Join(tt.Texts(), " | "))
+	}
+	shot(t, tt, "hdc-timeline-switch-p1-"+scheme)
+	tt.Move(300, 300)
+	// Back to p2: still at turn 3, its own card.
+	p2 = open("p2", "Question number 3:")
+	if p2.tl.cur != 2 || len(p2.tl.turns) != hdcTlTurnsN {
+		t.Fatalf("back on p2: current %d of %d turns; want 2 of %d", p2.tl.cur, len(p2.tl.turns), hdcTlTurnsN)
+	}
+	hover(p2, 6)
+	if !tt.HasText("Question number 7: what does step 7 change?") || has("Other repo task") {
+		t.Fatalf("p2's card is not p2's; texts: %s", strings.Join(tt.Texts(), " | "))
+	}
+	shot(t, tt, "hdc-timeline-switch-p2-"+scheme)
+}
+
+func TestE2EHdcTimelineSwitch(t *testing.T)     { hdcTimelineSwitchRun(t, false) }
+func TestE2EHdcTimelineSwitchDark(t *testing.T) { hdcTimelineSwitchRun(t, true) }
