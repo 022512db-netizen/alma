@@ -756,8 +756,11 @@ struct ScreenFullView: View {
                 let lifted = rest.map { frame.maxY < $0 - 1 } ?? false
                 let steadyBottom = lifted ? max(bottom, rest! - barRoom - frame.minY) : bottom
                 let split = !padWanted ? nil : fitsPhone
-                    ? ScreenPadSplit.fitted(width: g.size.width, top: top, bottom: bottom, steadyBottom: steadyBottom)
-                    : ScreenPadSplit.make(width: g.size.width, aspect: aspect, top: top, bottom: bottom)
+                    ? ScreenPictureArea.fitted(page: g.size, floor: bottom, steadyFloor: steadyBottom)
+                    : ScreenPictureArea.shaped(page: g.size, aspect: aspect, barBottom: top, floor: bottom)
+                // Every way the page is laid out, the picture's room is the
+                // area's: the page itself when nothing is under it.
+                let area = split ?? .page(g.size)
                 let follows = shownLaptop || deckShown || split != nil
                 ZStack(alignment: .topLeading) {
                     // The same stage either way, only moved: a rebuilt live
@@ -767,14 +770,14 @@ struct ScreenFullView: View {
                     // where it ends rather than being made at both.
                     ScreenStage(live: live, zoom: $zoom, followsRoom: follows,
                                 underTop: follows ? nil : barTop, tellsCanvas: shownLaptop || !deckShown)
-                        .frame(width: g.size.width, height: split?.picture.height ?? g.size.height)
-                        .offset(y: split?.picture.minY ?? 0)
+                        .frame(width: area.picture.width, height: area.picture.height)
+                        .offset(x: area.picture.minX, y: area.picture.minY)
                         .background { HardwareKeyCatcher(live: live).frame(width: 1, height: 1) }
                         .onAppear {
                             guard DevFlags.browserZoom > 1, zoom.scale == 1 else { return }
                             zoom = PageZoom(scale: CGFloat(DevFlags.browserZoom), offset: .zero)
                         }
-                    if let split, let pad = split.pad {
+                    if let split, let pad = split.below {
                         ScreenLaptopTrackpad(live: live, picture: split.picture.size)
                             .frame(width: pad.width, height: pad.height)
                             .offset(x: pad.minX, y: pad.minY)
@@ -784,7 +787,7 @@ struct ScreenFullView: View {
                 .animation(Motion.snappy, value: split)
                 // The proxy read in the body: in an action it can be gone.
                 .onChange(of: split, initial: true) { [size = g.size] _, now in
-                    Log.view.info("screen pad split: \(now.map { "picture \(Self.text($0.picture)) pad \($0.pad.map(Self.text) ?? "none")" } ?? "none") in \(VideoLog.text(size)) bottom \(String(format: "%.1f", bottom)) lift \(String(format: "%.1f", steadyBottom - bottom))\(fitsPhone ? " fitted" : "")")
+                    Log.view.info("screen picture area: \(now.map { "picture \(Self.text($0.picture)) pad \($0.below.map(Self.text) ?? "none")" } ?? "page") in \(VideoLog.text(size)) bottom \(String(format: "%.1f", bottom)) lift \(String(format: "%.1f", steadyBottom - bottom))\(fitsPhone ? " fitted" : "")")
                 }
             }
         } else {
@@ -793,46 +796,72 @@ struct ScreenFullView: View {
     }
 }
 
-/// The full page in mouse mode, the phone upright: the picture across the
-/// top under the bar, and a trackpad in the room left between it and the
-/// keys, so the thumb drives the pointer without covering the picture
-/// (Discord: 羡鱼). Nil when that room is too short for a pad.
-struct ScreenPadSplit: Equatable {
+/// The room the picture has on the full page, worked out in this one place
+/// for every way the page is laid out: whatever black is left above the
+/// picture or at its sides, and the keys and trackpad under it, follow from
+/// it, and with "Fit to phone screen" on the Mac's display is made at the
+/// shape of `picture`. It starts at the screen's top edge and runs edge to
+/// edge: the status bar and the top bar float over the picture, the bar's
+/// height its own padding. (The lid stopped at the status bar and the
+/// fitted picture at the bar's bottom: a Duo half folded, fitting the phone,
+/// kept a band of black across the top, 2026-11-29.)
+struct ScreenPictureArea: Equatable {
+    /// Where the picture is, in the page's space (the screen, edge to edge).
     let picture: CGRect
-    /// Nil while the keyboard covers the pad's room: no pad at all rather
-    /// than a sliver of one; the picture is a trackpad as it is unsplit.
-    let pad: CGRect?
+    /// What is under it: the keys and trackpad below the hinge, or the
+    /// trackpad above the keys bar. Nil when the picture has the page, or
+    /// while the keyboard covers the pad's room: no pad rather than a
+    /// sliver of one; the picture is a trackpad as it is unsplit.
+    let below: CGRect?
 
     static let minPad: CGFloat = 140
     static let gap: CGFloat = 12
 
-    /// `top` and `bottom`: where the top bar ends and the keys (or the
-    /// screen's safe area) begin, in the page's space.
-    static func make(width: CGFloat, aspect: CGFloat, top: CGFloat, bottom: CGFloat) -> ScreenPadSplit? {
-        guard width > 0, aspect > 0, aspect.isFinite else { return nil }
-        let picture = CGRect(x: 0, y: max(0, top), width: width, height: (width / aspect).rounded(.down))
-        let padTop = picture.maxY + gap
-        // Checked before the rect: CGRect's height drops a negative's sign.
-        let height = bottom - gap - padTop
-        guard height >= minPad, width > 2 * gap else { return nil }
-        return ScreenPadSplit(picture: picture, pad: CGRect(x: gap, y: padTop, width: width - 2 * gap, height: height))
+    /// The page, nothing under the picture.
+    static func page(_ size: CGSize) -> ScreenPictureArea {
+        ScreenPictureArea(picture: CGRect(origin: .zero, size: size), below: nil)
     }
 
-    /// Fitting the phone: the picture takes the page down to the least pad,
-    /// and the Mac's display is made at that shape. (A split at the Mac's
-    /// shape asked the Mac for the shape it already had: the display never
-    /// left 16:10, black bars and all.) The picture is laid out to
-    /// `steadyBottom`, where the keys began before the keyboard came up:
-    /// the keyboard covers the pad, it doesn't reshape the Mac's display.
-    static func fitted(width: CGFloat, top: CGFloat, bottom: CGFloat, steadyBottom: CGFloat) -> ScreenPadSplit? {
-        guard width > 2 * gap else { return nil }
-        let y = max(0, top)
-        let height = (steadyBottom - gap - minPad - gap - y).rounded(.down)
+    /// Half folded: the lid above the hinge, the keys below it.
+    static func lid(page: CGSize, split: ScreenLaptopSplit) -> ScreenPictureArea {
+        ScreenPictureArea(picture: CGRect(x: 0, y: 0, width: page.width, height: split.top),
+                          below: CGRect(x: 0, y: split.top + split.gap, width: page.width, height: split.bottom))
+    }
+
+    /// Flat in mouse mode, the phone upright, fitting the phone: the picture
+    /// takes the page down to the least pad, and the Mac's display is made
+    /// at that shape. (A split at the Mac's shape asked the Mac for the
+    /// shape it already had: the display never left 16:10, black bars and
+    /// all.) It is laid out to `steadyFloor`, where the keys began before
+    /// the keyboard came up: the keyboard covers the pad, it doesn't reshape
+    /// the Mac's display. `floor` is where the keys begin now.
+    static func fitted(page: CGSize, floor: CGFloat, steadyFloor: CGFloat) -> ScreenPictureArea? {
+        guard page.width > 2 * gap else { return nil }
+        let height = (min(steadyFloor, page.height) - gap - minPad - gap).rounded(.down)
         guard height >= 100 else { return nil }
-        let picture = CGRect(x: 0, y: y, width: width, height: height)
-        let padTop = picture.maxY + gap
-        let pad = bottom - gap - padTop
-        return ScreenPadSplit(picture: picture, pad: pad < minPad ? nil
-            : CGRect(x: gap, y: padTop, width: width - 2 * gap, height: pad))
+        return split(CGRect(x: 0, y: 0, width: page.width, height: height), page: page, floor: floor)
+    }
+
+    /// Flat in mouse mode, the phone upright, the Mac's own shape: the
+    /// picture across the top and a trackpad in the room left between it
+    /// and the keys, so the thumb drives the pointer without covering the
+    /// picture (Discord: 羡鱼). The shape is the Mac's, so some black is
+    /// left whatever is done: it goes under the top bar (ending at
+    /// `barBottom`), which keeps the Mac's menu bar in sight. Nil when the
+    /// room left is too short for a pad.
+    static func shaped(page: CGSize, aspect: CGFloat, barBottom: CGFloat, floor: CGFloat) -> ScreenPictureArea? {
+        guard page.width > 2 * gap, aspect > 0, aspect.isFinite else { return nil }
+        let picture = CGRect(x: 0, y: max(0, barBottom), width: page.width, height: (page.width / aspect).rounded(.down))
+        // Checked before the rect: CGRect's height drops a negative's sign.
+        guard floor - gap - (picture.maxY + gap) >= minPad else { return nil }
+        return split(picture, page: page, floor: floor)
+    }
+
+    /// `picture`, and the pad in what is left above `floor`, if it is a pad's height.
+    private static func split(_ picture: CGRect, page: CGSize, floor: CGFloat) -> ScreenPictureArea {
+        let top = picture.maxY + gap
+        let height = floor - gap - top
+        return ScreenPictureArea(picture: picture, below: height < minPad ? nil
+            : CGRect(x: gap, y: top, width: page.width - 2 * gap, height: height))
     }
 }

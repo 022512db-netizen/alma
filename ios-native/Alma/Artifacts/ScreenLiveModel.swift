@@ -1052,6 +1052,41 @@ final class ScreenLiveModel: Identifiable {
         handle(status)
     }
 
+    /// ALMA_DEV_SCREEN_PHONE_DISPLAY=1 with no Mac: the stand-in Mac makes
+    /// the display at the shape asked (or goes back to its own), as
+    /// screen-live.ts does, and its picture is drawn at that shape, edged so
+    /// a shot shows where it ends.
+    private func debugAnswerPhoneDisplay(_ want: CGSize?) {
+        guard socket == nil, ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_PHONE_DISPLAY"] == "1" else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let self else { return }
+            let size = want ?? CGSize(width: 1512, height: 982)
+            handle(["type": "status", "bound": true, "width": .number(Double(size.width)), "height": .number(Double(size.height)),
+                    "displayId": 1, "windows": true, "mode": "jpeg", "phoneDisplay": .bool(want != nil)])
+            frame = Self.debugDesktop(size)
+        }
+    }
+
+    /// A stand-in desktop `size` points: a menu bar across the top, two
+    /// windows, and an orange edge round the whole.
+    private static func debugDesktop(_ size: CGSize) -> UIImage {
+        UIGraphicsImageRenderer(size: size).image { ctx in
+            let w = size.width, h = size.height
+            UIColor(red: 0.16, green: 0.18, blue: 0.24, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            UIColor(white: 1, alpha: 0.9).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: 24))
+            UIColor(white: 1, alpha: 0.12).setFill()
+            ctx.fill(CGRect(x: w * 0.08, y: h * 0.2, width: w * 0.55, height: h * 0.6))
+            ctx.fill(CGRect(x: w * 0.68, y: h * 0.3, width: w * 0.26, height: h * 0.5))
+            UIColor.orange.setStroke()
+            let edge = UIBezierPath(rect: CGRect(x: 2, y: 2, width: w - 4, height: h - 4))
+            edge.lineWidth = 4
+            edge.stroke()
+        }
+    }
+
     /// The stand-in Mac's cursor turning into an I-beam (9×18 pt, hotspot
     /// in the middle), sent as screen-live.ts sends the real one.
     private func debugSendCursorShape() {
@@ -1499,6 +1534,9 @@ final class ScreenLiveModel: Identifiable {
         }
         Log.view.info("screen: fit to phone \(want.map { "\(Int($0.width))×\(Int($0.height))" } ?? "off")")
         sendOnSocket(.object(msg))
+        #if DEBUG
+        debugAnswerPhoneDisplay(want)
+        #endif
     }
 
     /// Keeps Settings' reason up to date: the Mac's, or that it can't at all.

@@ -520,45 +520,66 @@ private fun endPinch(z: PageZoom, setZoom: (PageZoom) -> Unit, follow: () -> Uni
 }
 
 /**
- * Upright in mouse mode, the picture goes to the top of the room and a
- * trackpad takes what is left above the keys, as a laptop's deck (Discord:
- * 羡鱼). `width`×`height` is the room (dp); null when what is left is too
- * short to drag a finger across.
+ * The room the picture has on the full page, worked out in this one place
+ * for every way the page is laid out (iOS: ScreenPictureArea): whatever
+ * black is left above the picture or at its sides, and the keys and
+ * trackpad under it, follow from it, and with "Fit to phone screen" on the
+ * Mac's display is made at the picture's shape. In dp from the screen's top
+ * edge, edge to edge: the status bar and the top bar float over the
+ * picture, the bar's height its own padding. (The bar took a row and the
+ * picture began under it: a band of black across the top of a foldable
+ * half folded, fitting the phone; iOS photo, 2026-11-29.)
  */
-internal data class ScreenPadSplit(
+internal data class ScreenPictureArea(
+    val pictureTop: Float,
     val pictureHeight: Float,
-    val padTop: Float,
-    /** Null while the keyboard covers the pad's room: no pad rather than a
-     *  sliver of one; the picture is a trackpad as it is unsplit. */
+    /** Where what is under the picture starts: the pad, or the keys below the fold. */
+    val belowTop: Float,
+    /** The pad's height. Null while the keyboard covers its room (no pad
+     *  rather than a sliver of one; the picture is a trackpad as it is
+     *  unsplit), and half folded, where the keys are under the fold. */
     val padHeight: Float?,
 ) {
     companion object {
         const val MIN_PAD = 140f
         const val GAP = 12f
 
-        fun make(width: Float, height: Float, aspect: Float): ScreenPadSplit? {
-            if (width <= 0f || height <= 0f || aspect <= 0f || !aspect.isFinite()) return null
+        /** Half folded on a desk: the lid down to the fold, the keys below it. */
+        fun lid(foldTop: Float, foldBottom: Float): ScreenPictureArea =
+            ScreenPictureArea(0f, maxOf(0f, foldTop), maxOf(foldTop, foldBottom), null)
+
+        /** Upright in mouse mode, the Mac's own shape: the picture across the
+         *  top and a trackpad in what is left above the keys (`floor`), as a
+         *  laptop's deck (Discord: 羡鱼). The shape is the Mac's, so some
+         *  black is left whatever is done: it goes under the top bar (ending
+         *  at `barBottom`), which keeps the Mac's menu bar in sight. Null when
+         *  what is left is too short to drag a finger across. */
+        fun shaped(width: Float, floor: Float, aspect: Float, barBottom: Float): ScreenPictureArea? {
+            if (width <= 2 * GAP || floor <= 0f || aspect <= 0f || !aspect.isFinite()) return null
+            val top = maxOf(0f, barBottom)
             val picture = kotlin.math.floor(width / aspect)
-            val padTop = picture + GAP
-            val pad = height - GAP - padTop
-            if (pad < MIN_PAD || width <= 2 * GAP) return null
-            return ScreenPadSplit(picture, padTop, pad)
+            if (floor - GAP - (top + picture + GAP) < MIN_PAD) return null
+            return split(top, picture, floor)
         }
 
-        /** Fitting the phone: the picture takes the room down to the least
-         *  pad, and the Mac's display is made at that shape. (A split at the
-         *  Mac's shape asked the Mac for the shape it already had: the
-         *  display never left 16:10, black bars and all.) The picture is laid
-         *  out to [steadyHeight], the room before the keyboard came up: the
-         *  keyboard covers the pad, it doesn't reshape the Mac's display.
-         *  iOS: ScreenPadSplit.fitted. */
-        fun fitted(width: Float, height: Float, steadyHeight: Float): ScreenPadSplit? {
+        /** Upright in mouse mode, fitting the phone: the picture takes the
+         *  page from its top edge down to the least pad, and the Mac's
+         *  display is made at that shape. (A split at the Mac's shape asked
+         *  the Mac for the shape it already had: the display never left
+         *  16:10, black bars and all.) It is laid out to `steadyFloor`,
+         *  where the keys began before the keyboard came up: the keyboard
+         *  covers the pad, it doesn't reshape the Mac's display. */
+        fun fitted(width: Float, floor: Float, steadyFloor: Float): ScreenPictureArea? {
             if (width <= 2 * GAP) return null
-            val picture = kotlin.math.floor(steadyHeight - GAP - MIN_PAD - GAP)
+            val picture = kotlin.math.floor(steadyFloor - GAP - MIN_PAD - GAP)
             if (picture < 100f) return null
-            val padTop = picture + GAP
-            val pad = height - GAP - padTop
-            return ScreenPadSplit(picture, padTop, if (pad < MIN_PAD) null else pad)
+            return split(0f, picture, floor)
+        }
+
+        private fun split(top: Float, picture: Float, floor: Float): ScreenPictureArea {
+            val padTop = top + picture + GAP
+            val pad = floor - GAP - padTop
+            return ScreenPictureArea(top, picture, padTop, if (pad < MIN_PAD) null else pad)
         }
     }
 }
