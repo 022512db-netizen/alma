@@ -50,9 +50,30 @@ const (
 	sgChipPadX    = 8 // a chip's / badge's sides
 	sgChipPadY    = 2 // a chip's / badge's top and bottom
 	sgInputPadX   = 10
-	sgDialogPad   = 20 // a dialog's sides, top and bottom
-	sgDialogGap   = 16 // between a dialog's header, body and footer
-	sgListItemPad = 10 // a list item's sides inside a list card (a provider, an MCP server)
+	sgDialogPad   = 20    // a dialog's sides, top and bottom
+	sgDialogGap   = 16    // between a dialog's header, body and footer
+	sgListItemPad = 10    // a list item's sides inside a list card (a provider, an MCP server)
+	sgButtonX     = 12    // a button's sides
+	sgButtonSmX   = 10    // a small button's sides
+	sgCheckBox    = 13    // a checkbox's square
+	sgCheckX      = 10    // a checkbox or radio → its caption (a hint under it starts there too)
+	sgSwitchInset = 1.625 // a switch's thumb inside its track: (19.5 - 16.25) / 2
+	sgMenuOffset  = 7     // a select's list below its trigger (sideOffset 4 + translate-y-1)
+	sgMenuCheckX  = 26    // a menu item's right side: room for its check mark
+)
+
+// The step scale for the insides of controls, popovers, menus, dialogs
+// and previews (a chip's sides, a menu's items): every small inset there
+// is one of these, never a number of its own.
+const (
+	sgStep2  = 2
+	sgStep4  = 4
+	sgStep6  = 6
+	sgStep8  = 8
+	sgStep10 = 10
+	sgStep12 = 12
+	sgStep16 = 16
+	sgStep20 = 20
 )
 
 // sgCardBG is a settings card's fill.

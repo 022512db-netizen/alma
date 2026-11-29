@@ -442,7 +442,7 @@ func (a *App) aboutButtons(c *ui.Context, p *theme.Palette, st *aboutPage, u *ab
 // aboutIconButton is a default-size Button with a leading 13px icon
 // (gap-1.5), spinning when spin.
 func aboutIconButton(c *ui.Context, p *theme.Palette, v btnVariant, icon *ui.SVG, spin bool, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgEButtonX).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).
+	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgButtonX).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).
 		Label(label).Disabled(disabled)
 	hovered := b.Hovered() && !disabled
 	fg := p.PrimaryForeground

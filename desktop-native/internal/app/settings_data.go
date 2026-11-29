@@ -243,12 +243,12 @@ func (a *App) dataSExportDialog(c *ui.Context, p *theme.Palette, st *dataSState)
 		T("settings.data.selectExportData", "Select Data to Export"), 16.25, 22.75,
 		T("settings.data.selectExportDataDesc", ""), closeFn,
 		func() {
-			ui.Column(c).Padding(sgE6, sgDialogPad).MinHeight(0).Shrink(1).Children(func() {
-				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(0, 0, sgE12, 0).Children(func() {
+			ui.Column(c).Padding(sgStep6, sgDialogPad).MinHeight(0).Shrink(1).Children(func() {
+				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(0, 0, sgStep12, 0).Children(func() {
 					ui.Text(c, fmt.Sprintf("%d / %d %s", selected, len(dataSExportKeys), T("settings.data.selected", "selected"))).
 						FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-					ui.Row(c).Gap(sgE6).Children(func() {
-						small := dataSBtnOpts{v: dataSBtnGhost, h: 26, px: sgE10, fs: textXs, lh: lhXs}
+					ui.Row(c).Gap(sgStep6).Children(func() {
+						small := dataSBtnOpts{v: dataSBtnGhost, h: 26, px: sgStep10, fs: textXs, lh: lhXs}
 						small.label = T("settings.data.selectAll", "Select All")
 						if dataSBtn(c.Key("dataS-all"), p, small).Clicked() {
 							st.exclude = map[string]bool{}
@@ -262,7 +262,7 @@ func (a *App) dataSExportDialog(c *ui.Context, p *theme.Palette, st *dataSState)
 					})
 				})
 				ui.Scroll(c.Key("dataS-export-list")).MaxHeight(360).Shrink(1).Children(func() {
-					ui.Column(c).Gap(sgE6).Children(func() {
+					ui.Column(c).Gap(sgStep6).Children(func() {
 						for _, k := range dataSExportKeys {
 							if dataSExportOption(c.Key("opt-"+k.key), p, k.icon,
 								T("settings.data.exportOption."+k.key, k.key),
@@ -290,7 +290,7 @@ type dataSOptBgKey struct{}
 // dataSExportOption is one section of the picker: an icon tile, the
 // label over its truncated description and the round check.
 func dataSExportOption(c *ui.Context, p *theme.Palette, icon *ui.SVG, label, desc string, on bool) ui.Element {
-	b := ui.ButtonBase(c).Padding(sgE10).Gap(sgE10).AlignItems(ui.Center).Radius(8.125).Label(label)
+	b := ui.ButtonBase(c).Padding(sgStep10).Gap(sgStep10).AlignItems(ui.Center).Radius(8.125).Label(label)
 	bg, border := p.Background, p.Border
 	if on {
 		border = p.Primary
@@ -533,7 +533,7 @@ func dataSBtn(c *ui.Context, p *theme.Palette, o dataSBtnOpts) ui.Element {
 	}
 	var b ui.Element
 	if o.col {
-		b = ui.ButtonBase(c).Column().Padding(sgE6, o.px).Gap(o.gap)
+		b = ui.ButtonBase(c).Column().Padding(sgStep6, o.px).Gap(o.gap)
 	} else {
 		b = ui.ButtonBase(c).Height(o.h).Padding(0, o.px).Gap(o.gap + o.iconGapExtra)
 	}

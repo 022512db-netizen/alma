@@ -66,7 +66,7 @@ func (a *App) dataSDialog(c *ui.Context, p *theme.Palette, key string, pres *pre
 					panel.Scale(sc, sc).Opacity(v)
 				}
 				panel.Children(func() {
-					ui.Column(c).Padding(sgDialogPad, sgDialogPad, sgStackY, sgDialogPad).Gap(sgE4).Shrink(0).Children(func() {
+					ui.Column(c).Padding(sgDialogPad, sgDialogPad, sgStackY, sgDialogPad).Gap(sgStep4).Shrink(0).Children(func() {
 						ui.Text(c, title).FontSize(titleSize).FontWeight(500).LineHeight(titleLH / titleSize).
 							LetterSpacing(-0.025 * titleSize).TextColor(tfg)
 						if desc != "" {
@@ -74,7 +74,7 @@ func (a *App) dataSDialog(c *ui.Context, p *theme.Palette, key string, pres *pre
 						}
 					})
 					body()
-					ui.Row(c).Padding(sgStackY, sgDialogPad, sgDialogPad, sgDialogPad).Gap(sgE6).Justify(ui.End).Shrink(0).Children(footer)
+					ui.Row(c).Padding(sgStackY, sgDialogPad, sgDialogPad, sgDialogPad).Gap(sgStep6).Justify(ui.End).Shrink(0).Children(footer)
 				})
 			})
 		})
@@ -85,7 +85,7 @@ func (a *App) dataSDialog(c *ui.Context, p *theme.Palette, key string, pres *pre
 // inherited from the panel), with index.css's caption margin (which, with the field's space-y, sets the label off by 9.75).
 func dataSDlgLabel(c *ui.Context, p *theme.Palette, s string) ui.Element {
 	_, _, fg, _, _ := dataSDlgColors(p)
-	return ui.Text(c, s).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).Margin(0, 0, sgE4, 0)
+	return ui.Text(c, s).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).Margin(0, 0, sgStep4, 0)
 }
 
 // ---- AlertDialog ----
@@ -123,12 +123,12 @@ func (a *App) dataSAlert(c *ui.Context, p *theme.Palette, key string, pres *pres
 					panel.Scale(sc, sc)
 				}
 				panel.Children(func() {
-					ui.Column(c).Gap(sgE6).Children(func() {
+					ui.Column(c).Gap(sgStep6).Children(func() {
 						ui.Text(c, title).FontSize(swTitleSize).FontWeight(600).LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
 						ui.Text(c, body).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 					})
-					ui.Row(c).Gap(sgE6).Justify(ui.End).Children(func() {
-						if sButton(c, p, btnOutline, cancel, false).Padding(0, sgEButtonX).Clicked() && open {
+					ui.Row(c).Gap(sgStep6).Justify(ui.End).Children(func() {
+						if sButton(c, p, btnOutline, cancel, false).Padding(0, sgButtonX).Clicked() && open {
 							onClose()
 						}
 						if dataSDestructiveButton(c, p, action).Clicked() && open {
@@ -146,7 +146,7 @@ func (a *App) dataSAlert(c *ui.Context, p *theme.Palette, key string, pres *pres
 // border-destructive bg-transparent text-destructive, filling with
 // hover:bg-destructive hover:text-white.
 func dataSDestructiveButton(c *ui.Context, p *theme.Palette, label string) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgEButtonX).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
+	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgButtonX).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
 		Label(label).Border(1, p.Destructive).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	fg := p.Destructive
 	if b.Hovered() {
@@ -167,7 +167,7 @@ func dataSDestructiveButton(c *ui.Context, p *theme.Palette, label string) ui.El
 // foreground/60; focused, border-ring with the 3px ring/50 ring inset.
 func dataSInput(c *ui.Context, p *theme.Palette, key string, v *string, placeholder string, fg ui.Color) ui.Element {
 	in := ui.TextInputBase(c.Key(key), v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
-		TextColor(fg).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Padding(0, sgE10).Radius(6.125).
+		TextColor(fg).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Padding(0, sgStep10).Radius(6.125).
 		Border(1, p.Input).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))

@@ -40,7 +40,7 @@ type uiSTrigBgKey struct{}
 func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiSCombo, shown, font, current string, sysDefault bool, bundled []string, pick func(string)) {
 	T := i18n.T
 	disabled := st.fontsLoading
-	trig := ui.ButtonBase(c.Key("trigger")).Height(swControlH).Padding(0, sgE10).Radius(swCardRadius).
+	trig := ui.ButtonBase(c.Key("trigger")).Height(swControlH).Padding(0, sgStep10).Radius(swCardRadius).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Label(shown).Border(1, p.Border).
 		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	bg, fg := ui.Transparent, p.Foreground
@@ -64,7 +64,7 @@ func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiS
 		if f := uiSFontName(font); f != "" {
 			t.Font(f)
 		}
-		ui.Icon(c, siUiChevronsUpDown).Size(13, 13).Shrink(0).Margin(0, 0, 0, sgE6).TextColor(fg).Opacity(0.5)
+		ui.Icon(c, siUiChevronsUpDown).Size(13, 13).Shrink(0).Margin(0, 0, 0, sgStep6).TextColor(fg).Opacity(0.5)
 	})
 	if trig.Clicked() && !disabled {
 		cb.open = !cb.open
@@ -140,13 +140,13 @@ func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiS
 	keyed := cb.keyed
 	cb.keyed = false
 	ui.PopoverBase(c, trig, &vis, func(panel ui.Element) {
-		panel.Margin(sgE4, 0, 0, 0).Width(pw).Radius(radiusMd).Clip().
+		panel.Margin(sgStep4, 0, 0, 0).Width(pw).Radius(radiusMd).Clip().
 			Background(p.Popover).Border(1, p.Border).
 			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
 		cb.pres.radix(panel, open, 0, -slide, 0, 0)
 		panel.Children(func() {
-			ui.Row(c.Key("search")).AlignItems(ui.Center).Padding(0, sgE10).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-				ui.Icon(c, siUiSearch).Size(13, 13).Shrink(0).Margin(0, sgE6, 0, 0).TextColor(p.Foreground).Opacity(0.5)
+			ui.Row(c.Key("search")).AlignItems(ui.Center).Padding(0, sgStep10).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+				ui.Icon(c, siUiSearch).Size(13, 13).Shrink(0).Margin(0, sgStep6, 0, 0).TextColor(p.Foreground).Opacity(0.5)
 				ph := T("settings.ui.searchFonts", "Search fonts...")
 				in := ui.TextInputBase(c.Key("q"), &cb.search).PlainSelection().Grow(1).Height(32.5).Padding(0).BorderWidth(0).
 					Background(ui.Transparent).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
@@ -186,17 +186,17 @@ func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiS
 				})
 			})
 			if len(rows) == 0 {
-				ui.Text(c.Key("empty"), T("settings.ui.noFontsFound", "No fonts found")).Padding(sgE20, sgE10).
+				ui.Text(c.Key("empty"), T("settings.ui.noFontsFound", "No fonts found")).Padding(sgStep20, sgStep10).
 					FontSize(textSm).LineHeight(lhSm).TextAlign(ui.Center).TextColor(p.Foreground)
 				return
 			}
 			ui.Scroll(c.Key("list")).MaxHeight(300).Children(func() {
-				ui.Column(c).Padding(sgE4).Children(func() {
+				ui.Column(c).Padding(sgStep4).Children(func() {
 					for i, r := range rows {
-						it := ui.ButtonBase(c.Key("f-"+r.value)).Height(26).Padding(0, sgE6).Gap(sgE6).Radius(radiusSm).Justify(ui.Start).
+						it := ui.ButtonBase(c.Key("f-"+r.value)).Height(26).Padding(0, sgStep6).Gap(sgStep6).Radius(radiusSm).Justify(ui.Start).
 							AlignItems(ui.Center).Label(r.label)
 						if i < len(rows)-1 {
-							it.Margin(0, 0, sgE2, 0)
+							it.Margin(0, 0, sgStep2, 0)
 						}
 						if it.Hovered() && cb.hi != i {
 							cb.hi = i
@@ -216,7 +216,7 @@ func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiS
 							if r.value == current {
 								chk = 1
 							}
-							ui.Icon(c, siUiCheck).Size(13, 13).Shrink(0).Margin(0, sgE6, 0, 0).TextColor(p.MutedForeground).Opacity(chk)
+							ui.Icon(c, siUiCheck).Size(13, 13).Shrink(0).Margin(0, sgStep6, 0, 0).TextColor(p.MutedForeground).Opacity(chk)
 							t := ui.Text(c, r.label).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).TextAlign(ui.Start)
 							if r.font != "" {
 								t.Font(r.font)

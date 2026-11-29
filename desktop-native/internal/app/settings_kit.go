@@ -40,13 +40,13 @@ func sLabel(c *ui.Context, p *theme.Palette, s string) ui.Element {
 
 // sFieldLabel is a label stacked over its control.
 func sFieldLabel(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return sLabel(c, p, s).Margin(0, 0, 9.75, 0)
+	return sLabel(c, p, s).Margin(0, 0, sgFieldY, 0)
 }
 
 // sLink is the inline text-primary "Learn more" link with its
 // external-link icon (hover:text-primary/80, transition-colors).
 func sLink(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	b := ui.ButtonBase(c).Gap(3.25).AlignItems(ui.Center).Label(s).AlignSelf(ui.Start)
+	b := ui.ButtonBase(c).Gap(sgStep4).AlignItems(ui.Center).Label(s).AlignSelf(ui.Start)
 	fg := p.Primary
 	if b.Hovered() {
 		fg = p.Primary.Alpha(0.8)
@@ -75,11 +75,11 @@ type btnBgKey struct{}
 // sides) or sm (h-8 → 26, px-3), transition-all 150ms, disabled
 // opacity-50.
 func sButton(c *ui.Context, p *theme.Palette, v btnVariant, label string, disabled bool) ui.Element {
-	h, px := float32(swControlH), float32(11.7)
+	h, px := float32(swControlH), float32(sgButtonX)
 	if v == btnOutlineSm {
-		h, px = 26, 9.75
+		h, px = 26, sgButtonSmX
 	}
-	b := ui.ButtonBase(c).Height(h).Padding(0, px).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(6.5).
+	b := ui.ButtonBase(c).Height(h).Padding(0, px).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).
 		Label(label).Disabled(disabled)
 	polDenBtn(b, h, false) // ui.density (sx)
 	hovered := b.Hovered() && !disabled
@@ -149,7 +149,7 @@ type switchThumbKey struct{}
 // with a 16.25 bg-background shadow-lg thumb that slides 16.25 in 150ms.
 // It reports whether it was toggled.
 func sSwitch(c *ui.Context, p *theme.Palette, label string, on bool) bool {
-	b := ui.ButtonBase(c).Size(35.75, 19.5).Radius(9.75).Padding(1.625).Justify(ui.Start).AlignItems(ui.Center).Label(label).Shrink(0)
+	b := ui.ButtonBase(c).Size(35.75, 19.5).Radius(9.75).Padding(sgSwitchInset).Justify(ui.Start).AlignItems(ui.Center).Label(label).Shrink(0)
 	if z6rSwitch(c, b, on) { // z6: the retro switch (z6r_controls.go)
 		return b.Clicked()
 	}
@@ -177,12 +177,12 @@ func sSwitch(c *ui.Context, p *theme.Palette, label string, on bool) bool {
 // (size-4, rounded 4px, border-foreground/50, checked bg-primary) and its
 // text-sm font-medium caption. It reports whether it was toggled.
 func sCheckbox(c *ui.Context, p *theme.Palette, label string, on, dim bool) bool {
-	row := ui.ButtonBase(c).Gap(9.75).AlignItems(ui.Center).Label(label).AlignSelf(ui.Start)
+	row := ui.ButtonBase(c).Gap(sgCheckX).AlignItems(ui.Center).Label(label).AlignSelf(ui.Start)
 	if dim {
 		row.Opacity(0.5)
 	}
 	row.Children(func() {
-		box := ui.Box(c).Size(13, 13).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
+		box := ui.Box(c).Size(sgCheckBox, sgCheckBox).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
 			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 		if on {
 			box.Background(p.Primary).Border(1, p.Primary)
@@ -207,7 +207,7 @@ func sCheckbox(c *ui.Context, p *theme.Palette, label string, on, dim bool) bool
 // sHint is a checkbox's text-xs muted hint, indented under its caption
 // (ml-7) with a top margin of mt.
 func sHint(c *ui.Context, p *theme.Palette, s string, mt float32) ui.Element {
-	return sDesc(c, p, s, 0).Margin(mt, 0, 0, 22.75)
+	return sDesc(c, p, s, 0).Margin(mt, 0, 0, sgCheckBox+sgCheckX)
 }
 
 // ---- Select ----
@@ -262,8 +262,8 @@ func (s *settingsWindow) sSelect(c *ui.Context, p *theme.Palette, id, value stri
 	if s.m2SelRadius > 0 { // m2: outside .settings-shell
 		r = s.m2SelRadius
 	}
-	trig := ui.ButtonBase(c.Key("select-"+id)).Height(swControlH).Padding(6.5, 9.75).Radius(r).
-		Border(1, p.Input).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6.5).Label(cur).
+	trig := ui.ButtonBase(c.Key("select-"+id)).Height(swControlH).Padding(sgIconX, sgInputPadX).Radius(r).
+		Border(1, p.Input).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgIconX).Label(cur).
 		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	if p.Dark {
 		bg := p.Input.Alpha(0.3)
@@ -275,7 +275,7 @@ func (s *settingsWindow) sSelect(c *ui.Context, p *theme.Palette, id, value stri
 	z6rSelect(trig) // z6: the retro white field (z6r_controls.go)
 	trig.Children(func() {
 		if st.spin {
-			g4Spin(trig, ui.Icon(c, siLoaderCircle).Size(9.75, 9.75).TextColor(p.Foreground).Opacity(0.6).Margin(0, -1.625, 0, 0)) // gap-1.5 inside the gap-2 trigger
+			g4Spin(trig, ui.Icon(c, siLoaderCircle).Size(9.75, 9.75).TextColor(p.Foreground).Opacity(0.6).Margin(0, -sgStep2, 0, 0)) // gap-1.5 inside the gap-2 trigger
 		}
 		// data-[placeholder]:text-muted-foreground: Radix items can't have an
 		// empty value, so an empty value is always the SelectValue placeholder.
@@ -297,9 +297,9 @@ func (s *settingsWindow) sSelect(c *ui.Context, p *theme.Palette, id, value stri
 	open := st.open
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		// sideOffset 4 plus data-[side=bottom]:translate-y-1.
-		panel.Margin(4+3.25, 0, 0, 0)
+		panel.Margin(sgMenuOffset, 0, 0, 0)
 		tw := trig.Bounds().W
-		panel.MinWidth(max(tw, 104)).MaxHeight(300).Padding(3.25).Radius(radiusMd).Clip().
+		panel.MinWidth(max(tw, 104)).MaxHeight(300).Padding(sgStep4).Radius(radiusMd).Clip().
 			Background(p.Popover).Border(1, p.Border).
 			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
 		_, wh := c.Size()
@@ -307,7 +307,7 @@ func (s *settingsWindow) sSelect(c *ui.Context, p *theme.Palette, id, value stri
 		if h := panel.Bounds().H; h > 0 {
 			st.h = h
 		}
-		if st.h > 0 && ab.Y+ab.H+7.25+st.h > wh {
+		if st.h > 0 && ab.Y+ab.H+sgMenuOffset+st.h > wh {
 			st.pres.radix(panel, open, 0, slide, 0, 1)
 		} else {
 			st.pres.radix(panel, open, 0, -slide, 0, 0)
@@ -316,9 +316,9 @@ func (s *settingsWindow) sSelect(c *ui.Context, p *theme.Palette, id, value stri
 			ui.Scroll(c).Children(func() {
 				for i, o := range opts {
 					checked := o.value == value
-					it := ui.ButtonBase(c.Key(o.value)).Height(26).Padding(0, 26, 0, 6.5).Radius(radiusSm).AlignItems(ui.Center).Label(o.label)
+					it := ui.ButtonBase(c.Key(o.value)).Height(26).Padding(0, sgMenuCheckX, 0, sgIconX).Radius(radiusSm).AlignItems(ui.Center).Label(o.label)
 					if i < len(opts)-1 {
-						it.Margin(0, 0, 1.625, 0)
+						it.Margin(0, 0, sgStep2, 0)
 					}
 					hi, ch := float32(0.15), float32(0.2)
 					if p.Dark {

@@ -76,7 +76,7 @@ func (t *usSTip) draw(c *ui.Context, key string) {
 			clip.Children(func() {
 				ui.Box(c).Absolute().Left(2).Top(ay).Size(8, 8).Background(bg).Rotate(45)
 			})
-			ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Radius(3).Background(bg).Padding(sgE8, sgE16).Children(func() {
+			ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Radius(3).Background(bg).Padding(sgStep8, sgStep16).Children(func() {
 				ui.Text(c, t.text).FontSize(fs).LineHeight(czDenLH()).TextColor(ui.Hex("#ffffff")).MaxLines(1)
 			})
 		})
@@ -207,12 +207,12 @@ func (a *App) usSHeatmap(c *ui.Context, p *theme.Palette, st *usSState, data []a
 		// outside the 12px square.
 		return ui.Box(c.Key(k)).Size(usSBlock+1, usSBlock+1).Radius(2.5).Background(col).Border(1, stroke)
 	}
-	ui.Column(c).Padding(sgE6, 0).Children(func() {
+	ui.Column(c).Padding(sgStep6, 0).Children(func() {
 		ui.ScrollHorizontal(c.Key("heat")).TrackScroll(&st.heat).Children(func() {
-			ui.Column(c).Width(svgW).Shrink(0).Gap(sgE8).Children(func() {
+			ui.Column(c).Width(svgW).Shrink(0).Gap(sgStep8).Children(func() {
 				// The calendar's scroll container: paddingTop for the
 				// hanging month labels, then the SVG.
-				ui.Box(c).Padding(sgE2, 0, 0, 0).Children(func() {
+				ui.Box(c).Padding(sgStep2, 0, 0, 0).Children(func() {
 					ui.Box(c).Size(svgW, svgH).Children(func() {
 						for _, l := range usSMonthLabels(weeks) {
 							ui.Text(c.Key("m"+l.label), l.label).Absolute().Left(float32(l.week * usSBlockStep)).Top(-1.5).
@@ -239,14 +239,14 @@ func (a *App) usSHeatmap(c *ui.Context, p *theme.Palette, st *usSState, data []a
 				ui.Row(c).Width(svgW).Height(usSCalFooterH).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 					ui.Text(c, usSLocale(total)+" "+i18n.T("settings.usage.tokensInPeriod", "tokens in the past year")).
 						FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).MaxLines(1)
-					ui.Row(c).Gap(sgE2).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "Less").FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).Margin(0, sgE6, 0, 0)
+					ui.Row(c).Gap(sgStep2).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, "Less").FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).Margin(0, sgStep6, 0, 0)
 						for i, col := range colors {
 							ui.Box(c.Key(i)).Size(usSBlock, usSBlock).Children(func() {
 								block("s", col).Margin(-sgEHalf, 0, 0, -sgEHalf)
 							})
 						}
-						ui.Text(c, "More").FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).Margin(0, 0, 0, sgE6)
+						ui.Text(c, "More").FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).Margin(0, 0, 0, sgStep6)
 					})
 				})
 			})
@@ -323,11 +323,11 @@ func usSDonut(c *ui.Context, p *theme.Palette, data []usSBar) {
 		cum += d.value / total
 		stops = append(stops, ui.GradientStop{Color: col, At: float32(start)}, ui.GradientStop{Color: col, At: float32(cum)})
 	}
-	ui.Column(c).AlignItems(ui.Center).Gap(sgE12).Children(func() {
+	ui.Column(c).AlignItems(ui.Center).Gap(sgStep12).Children(func() {
 		ui.Box(c).Size(104, 104).Shrink(0).Radius(52).ConicGradient(ui.ConicGradient{Stops: stops})
-		ui.Row(c).Wrap().GapX(sgE12).GapY(sgE4).Justify(ui.Center).Children(func() {
+		ui.Row(c).Wrap().GapX(sgStep12).GapY(sgStep4).Justify(ui.Center).Children(func() {
 			for i, d := range data {
-				ui.Row(c.Key(i)).Gap(sgE4).AlignItems(ui.Center).Children(func() {
+				ui.Row(c.Key(i)).Gap(sgStep4).AlignItems(ui.Center).Children(func() {
 					ui.Box(c).Size(8.125, 8.125).Shrink(0).Radius(radiusSm).Background(usSDonutColors[i%len(usSDonutColors)])
 					ui.Text(c, d.name).MaxWidth(100).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 					ui.Text(c, fmt.Sprintf("(%.1f%%)", d.value/total*100)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
@@ -342,9 +342,9 @@ var usSBarColors = []ui.Color{usSBlue500, usSCyan500, usSIndigo500, usSViolet500
 // usSBars is SimpleBarChart: space-y-3 rows of the name and its
 // CostValue over a rounded h-2 bg-muted track filled to value/max.
 func (a *App) usSBars(c *ui.Context, p *theme.Palette, st *usSState, id string, data []usSBar, maxV float64) {
-	ui.Column(c).Gap(sgE10).Children(func() {
+	ui.Column(c).Gap(sgStep10).Children(func() {
 		for i, d := range data {
-			ui.Column(c.Key(i)).Gap(sgE4).Children(func() {
+			ui.Column(c.Key(i)).Gap(sgStep4).Children(func() {
 				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Start).Children(func() {
 					ui.Text(c, d.name).MaxWidth(200).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 					a.usSCostValue(c, p, st, fmt.Sprintf("%s-%d", id, i), d.value, d.status)

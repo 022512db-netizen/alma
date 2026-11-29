@@ -24,7 +24,6 @@ const (
 	sgDotSm     = 6 // a small status dot
 	sgSelected  = 2 // a choice's border when it can be selected (an app icon)
 
-	sgButtonPadX     = 10 // a small button's sides
 	sgButtonIconPadX = 8  // a small button's sides when it leads with an icon
 	sgCheckBadge     = 16 // the check on a selected choice's corner
 

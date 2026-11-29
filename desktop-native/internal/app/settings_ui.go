@@ -122,7 +122,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 	// px is a w-[78] number field with "px" after it.
 	px := func(path, label string, lo, hi float64) func() {
 		return func() {
-			ui.Row(c).Gap(sgE6).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(sgStep6).AlignItems(ui.Center).Children(func() {
 				ui.Column(c).Width(78).Shrink(0).Children(func() {
 					s.netSNumber(c, p, path, label, "", lo, hi, 1)
 				})

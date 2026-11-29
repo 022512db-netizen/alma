@@ -61,11 +61,11 @@ func (a *App) uiSLabelSection(c *ui.Context, p *theme.Palette, st *uiSPage) {
 		a.uiSFetchLabels(l)
 	}
 	T := i18n.T
-	ui.Column(c.Key("labels")).Padding(sgE12, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
-		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(0, 0, sgE10, 0).Children(func() {
+	ui.Column(c.Key("labels")).Padding(sgStep12, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
+		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(0, 0, sgStep10, 0).Children(func() {
 			sLabel(c, p, T("settings.ui.manageLabels", "Manage Labels"))
 			add := T("settings.ui.addLabel", "Add Label")
-			b := ui.ButtonBase(c.Key("add")).Height(26).Padding(0, sgE8).Gap(sgE4).Radius(swCardRadius).
+			b := ui.ButtonBase(c.Key("add")).Height(26).Padding(0, sgStep8).Gap(sgStep4).Radius(swCardRadius).
 				AlignItems(ui.Center).Label(add).Shrink(0).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 			if p.Dark {
 				bg := p.Input.Alpha(0.3)
@@ -89,13 +89,13 @@ func (a *App) uiSLabelSection(c *ui.Context, p *theme.Palette, st *uiSPage) {
 		})
 		sStack(c, 6.5, func() {
 			if len(l.list) == 0 {
-				ui.Text(c, T("settings.ui.noLabels", "No labels created yet")).Padding(sgE12, 0).
+				ui.Text(c, T("settings.ui.noLabels", "No labels created yet")).Padding(sgStep12, 0).
 					FontSize(textSm).LineHeight(lhSm).TextAlign(ui.Center).TextColor(p.MutedForeground)
 				return
 			}
 			for i := range l.list {
 				lb := l.list[i]
-				row := ui.Row(c.Key("label-"+lb.ID)).Justify(ui.SpaceBetween).AlignItems(ui.Center).Padding(sgE6).
+				row := ui.Row(c.Key("label-"+lb.ID)).Justify(ui.SpaceBetween).AlignItems(ui.Center).Padding(sgStep6).
 					Radius(swCardRadius).Border(1, p.Border)
 				bg := p.Background
 				if row.Hovered() {
@@ -103,11 +103,11 @@ func (a *App) uiSLabelSection(c *ui.Context, p *theme.Palette, st *uiSPage) {
 				}
 				row.Background(fadeColor(row, uiSRowBgKey{}, bg, hoverDuration))
 				row.Children(func() {
-					ui.Row(c).Gap(sgE6).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+					ui.Row(c).Gap(sgStep6).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 						ui.Box(c).Size(13, 13).Radius(6.5).Shrink(0).Background(ui.Hex(lb.Color))
 						ui.Text(c, lb.Name).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
 					})
-					ui.Row(c).Gap(sgE4).AlignItems(ui.Center).Shrink(0).Children(func() {
+					ui.Row(c).Gap(sgStep4).AlignItems(ui.Center).Shrink(0).Children(func() {
 						if uiSGhostIcon(c.Key("edit"), p, siUiPencil, "Edit label", p.Foreground) {
 							a.uiSOpenLabelDialog(l, &lb)
 						}
@@ -221,8 +221,8 @@ func (a *App) uiSLabelDialog(c *ui.Context, p *theme.Palette, st *uiSPage) {
 			}
 			panel.Children(func() {
 				// DialogHeader
-				ui.Column(c).Padding(sgDialogPad, sgDialogPad, sgStackY, sgDialogPad).Gap(sgE4).Children(func() {
-					ui.Row(c).Gap(sgE6).AlignItems(ui.Center).Children(func() {
+				ui.Column(c).Padding(sgDialogPad, sgDialogPad, sgStackY, sgDialogPad).Gap(sgStep4).Children(func() {
+					ui.Row(c).Gap(sgStep6).AlignItems(ui.Center).Children(func() {
 						ui.Box(c).Size(13, 13).Radius(6.5).Shrink(0).Background(ui.Hex(l.color))
 						t := T("label.dialog.addTitle", "Add Label")
 						if edit {
@@ -237,10 +237,10 @@ func (a *App) uiSLabelDialog(c *ui.Context, p *theme.Palette, st *uiSPage) {
 					ui.Text(c, d).FontSize(textSm).LineHeight(lhSm).TextColor(desc)
 				})
 				// The fields
-				ui.Column(c).Padding(sgE6, sgDialogPad).Gap(sgDialogGap).Children(func() {
+				ui.Column(c).Padding(sgStep6, sgDialogPad).Gap(sgDialogGap).Children(func() {
 					ui.Column(c).Children(func() {
 						ui.Text(c, T("label.dialog.name", "Label Name")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
-							TextColor(label).Margin(0, 0, sgE10, 0)
+							TextColor(label).Margin(0, 0, sgStep10, 0)
 						ph := T("label.dialog.namePlaceholder", "")
 						in := ui.TextInputBase(c.Key("name"), &l.name).Placeholder(ph).Label(T("label.dialog.name", "Label Name"))
 						uiSDialogInput(in, p, label)
@@ -254,7 +254,7 @@ func (a *App) uiSLabelDialog(c *ui.Context, p *theme.Palette, st *uiSPage) {
 					})
 					ui.Column(c).Children(func() {
 						ui.Text(c, T("label.dialog.color", "Label Color")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
-							TextColor(label).Margin(0, 0, sgE10, 0)
+							TextColor(label).Margin(0, 0, sgStep10, 0)
 						var cells []func()
 						for _, col := range uiSLabelColors {
 							cells = append(cells, func() {
@@ -284,7 +284,7 @@ func (a *App) uiSLabelDialog(c *ui.Context, p *theme.Palette, st *uiSPage) {
 					})
 				})
 				// DialogFooter
-				ui.Row(c).Justify(ui.End).Gap(sgE6).Padding(sgStackY, sgDialogPad, sgDialogPad, sgDialogPad).Children(func() {
+				ui.Row(c).Justify(ui.End).Gap(sgStep6).Padding(sgStackY, sgDialogPad, sgDialogPad, sgDialogPad).Children(func() {
 					if sButton(c.Key("cancel"), p, btnOutline, T("common.cancel", "Cancel"), false).Clicked() {
 						l.open = false
 					}
@@ -308,7 +308,7 @@ func uiSDialogInput(in ui.Element, p *theme.Palette, fg ui.Color) {
 	if p.Dark {
 		border = ui.Hex("#4b5563")
 	}
-	in.Height(swControlH).Padding(sgE4, sgE10).Radius(radiusMd).FontSize(textSm).LineHeight(lhSm).TextColor(fg).
+	in.Height(swControlH).Padding(sgStep4, sgStep10).Radius(radiusMd).FontSize(textSm).LineHeight(lhSm).TextColor(fg).
 		PlaceholderColor(p.MutedForeground.Alpha(0.6)).Background(ui.Transparent)
 	ring := float32(0)
 	if in.Focused() {
@@ -354,12 +354,12 @@ func (a *App) uiSDeleteDialog(c *ui.Context, p *theme.Palette, st *uiSPage) {
 			panel.SnapLifted(panel.LayoutBounds().H/2).Width(416).Padding(sgDialogPad).Gap(sgDialogGap).Radius(sgRadius).Border(1, p.Border).Background(p.Background).
 				Shadow(n1DlgShadow(p.Dark)).
 				TransformOrigin(0.5, 0.5).Scale(sc, sc).Opacity(v).Children(func() {
-				ui.Column(c).Gap(sgE6).Children(func() {
+				ui.Column(c).Gap(sgStep6).Children(func() {
 					ui.Text(c, T(fa1LabelDelKey(l, "deleteLabelTitle"), "Delete Label")).FontSize(14.625).FontWeight(600).
 						LineHeight(22.75 / 14.625).TextColor(p.Foreground)
 					ui.Text(c, T(fa1LabelDelKey(l, "deleteLabelDesc"), "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 				})
-				ui.Row(c).Justify(ui.End).Gap(sgE6).Children(func() {
+				ui.Row(c).Justify(ui.End).Gap(sgStep6).Children(func() {
 					cancel := T("common.cancel", "Cancel")
 					cb := uiSAlertButton(c.Key("cancel"), p, cancel, false)
 					if cb.Clicked() && open {
@@ -392,7 +392,7 @@ func (a *App) uiSDeleteDialog(c *ui.Context, p *theme.Palette, st *uiSPage) {
 // destructive AlertDialogAction: h-9, px-4, 12px corners, filling with
 // destructive and turning white on hover.
 func uiSAlertButton(c *ui.Context, p *theme.Palette, label string, destructive bool) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgEButtonX).Radius(12.125).Justify(ui.Center).AlignItems(ui.Center).Label(label).
+	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgButtonX).Radius(12.125).Justify(ui.Center).AlignItems(ui.Center).Label(label).
 		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	fg, bg, border := p.Foreground, ui.Transparent, p.Border
 	switch {

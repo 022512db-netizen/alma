@@ -120,7 +120,7 @@ func (a *App) permChecklist(c *ui.Context, p *theme.Palette, st *permState, moun
 	divider := p.Border.Alpha(0.6)
 	ui.Column(c).Children(func() {
 		for i, it := range d.items {
-			row := ui.Row(c.Key(it.key)).AlignItems(ui.Start).Gap(sgEControlX).Padding(sgStackY, 0)
+			row := ui.Row(c.Key(it.key)).AlignItems(ui.Start).Gap(sgCheckX).Padding(sgStackY, 0)
 			if i > 0 {
 				row.BorderWidth(sgRule, 0, 0, 0).BorderColor(divider)
 			}

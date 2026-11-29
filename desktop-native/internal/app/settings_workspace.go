@@ -694,7 +694,7 @@ func wsButton(c *ui.Context, p *theme.Palette, v btnVariant, icon *ui.SVG, iconG
 	// top of it doubled the gap-1.5 / gap-1).
 	px := float32(sgButtonIconPadX)
 	if icon == nil && !spin {
-		px = sgButtonPadX
+		px = sgButtonSmX
 	}
 	b := ui.ButtonBase(c).Height(h).Padding(0, px).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
 		Label(label).Disabled(disabled).Shrink(0)

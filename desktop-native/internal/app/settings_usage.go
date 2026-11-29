@@ -342,7 +342,7 @@ func (a *App) usSMigrationBanner(c *ui.Context, p *theme.Palette, st *usSState) 
 		edge, tint = p.Destructive, p.Destructive
 	}
 	usSCardBox(c.Key("migration"), p, usSCardGap).Border(sgRule, edge.Alpha(0.2)).Background(tint.Alpha(0.05)).Children(func() {
-		ui.Row(c).Padding(0, usSCardPadX).Gap(sgEControlX).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Padding(0, usSCardPadX).Gap(sgCheckX).AlignItems(ui.Center).Children(func() {
 			if running {
 				ic := ui.Icon(c, siUsRefreshCw).Size(16.25, 16.25).TextColor(usSBlue500)
 				ic.Rotate(spinDeg(ic, "spin", time.Second))
@@ -400,7 +400,7 @@ func (a *App) usSSummary(c *ui.Context, p *theme.Palette, st *usSState, d *api.U
 			for r := 0; r < len(cells); r += 3 {
 				ui.Row(c.Key(r)).Gap(usSGridGap).AlignItems(ui.Stretch).Children(func() {
 					for _, it := range cells[r : r+3] {
-						usSCardBox(c.Key(it.label), p, sgETight).Grow(1).Basis(0).MinWidth(0).Children(func() {
+						usSCardBox(c.Key(it.label), p, sgTight).Grow(1).Basis(0).MinWidth(0).Children(func() {
 							// CardHeader: a grid with an empty second row, gap-1.5.
 							ui.Row(c).Padding(0, usSCardPadX).Height(16.25 + 4.875).AlignItems(ui.Start).Children(func() {
 								ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Height(16.25).Children(func() {
@@ -535,7 +535,7 @@ func (a *App) usSTable(c *ui.Context, p *theme.Palette, st *usSState, rows []api
 				}
 				r.Children(func() {
 					for j := range heads {
-						cell := ui.Row(c.Key(j)).Width(widths[j]).Shrink(0).Padding(sgE6, sgE10).AlignItems(ui.Center)
+						cell := ui.Row(c.Key(j)).Width(widths[j]).Shrink(0).Padding(sgStep6, sgStep10).AlignItems(ui.Center)
 						if j >= 2 {
 							cell.Justify(ui.End)
 						}
@@ -621,8 +621,8 @@ func usSRadixTip(c *ui.Context, p *theme.Palette, pres *presence, open bool, anc
 	w := usSBalance(c, text, textXs, inner, th)
 	boxW := min(tw, inner) + 19.5 + 2
 	ui.Overlay(c, func() {
-		panel := ui.Column(c.Key("radix-tip")).AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).Margin(0, sgE6, 0, 0).
-			Width(boxW).Padding(sgE4, sgE10).Radius(radiusMd).Border(1, p.Border).Background(p.Popover).PassThrough().
+		panel := ui.Column(c.Key("radix-tip")).AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).Margin(0, sgStep6, 0, 0).
+			Width(boxW).Padding(sgStep4, sgStep10).Radius(radiusMd).Border(1, p.Border).Background(p.Popover).PassThrough().
 			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
 		pres.radix(panel, open, slide, 0, 1, 0.5)
 		panel.Children(func() {

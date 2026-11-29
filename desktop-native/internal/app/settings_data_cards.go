@@ -98,7 +98,7 @@ func (a *App) dataSRearviewCard(c *ui.Context, p *theme.Palette, st *dataSState)
 				count = st.rvStatus.Count
 			}
 			if dataSBtn(c.Key("dataS-freeze"), p, dataSBtnOpts{v: dataSBtnOutline, label: T("settings.data.rearview.freeze", "Freeze snapshot"),
-				icon: icon, iconSize: 13, spin: st.freezing, h: 26, px: sgE8, gap: sgE4, iconGapExtra: sgE4,
+				icon: icon, iconSize: 13, spin: st.freezing, h: 26, px: sgStep8, gap: sgStep4, iconGapExtra: sgStep4,
 				disabled: st.freezing || count == 0}).Shrink(0).Clicked() {
 				a.dataSFreeze(st)
 			}
@@ -267,7 +267,7 @@ func (a *App) dataSConfigCard(c *ui.Context, p *theme.Palette, st *dataSState, s
 				}
 				ui.Box(c).Grow(1)
 				if dataSBtn(c.Key("reset"), p, dataSBtnOpts{v: dataSBtnGhost, label: T(spec.reset, "Reset"), icon: siDataRotateCcw, iconSize: 13,
-					h: 26, px: sgE8, gap: sgE4, fs: textXs, lh: lhXs, fg: p.MutedForeground, hasFg: true}).Shrink(0).Clicked() {
+					h: 26, px: sgStep8, gap: sgStep4, fs: textXs, lh: lhXs, fg: p.MutedForeground, hasFg: true}).Shrink(0).Clicked() {
 					if cd.doc.Defaults != nil {
 						cd.drafts = map[string]*string{}
 						a.dataSSaveCfg(cd, spec.path, dataSCloneMap(cd.doc.Defaults))
@@ -311,7 +311,7 @@ func (a *App) dataSCfgNum(c *ui.Context, p *theme.Palette, cd *dataSCfgCard, spe
 	if spec.id == "crystal" {
 		lo = 1
 	}
-	ui.Row(c.Key("num-" + path)).Gap(sgETight).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("num-" + path)).Gap(sgTight).AlignItems(ui.Center).Children(func() {
 		if label != "" {
 			ui.Text(c, label).FontSize(11).LineHeight(czDenLH()).TextColor(p.MutedForeground.Alpha(0.7))
 		}
@@ -324,7 +324,7 @@ func (a *App) dataSCfgNum(c *ui.Context, p *theme.Palette, cd *dataSCfgCard, spe
 		if !cd.focus[path] {
 			*d = dataSNumString(dataSCfgGet(cd.doc.Config, path))
 		}
-		in := dataSInput(c, p, "in", d, "", p.Foreground).Width(w).Padding(0, sgETight).Radius(swCardRadius).TextAlign(ui.Center)
+		in := dataSInput(c, p, "in", d, "", p.Foreground).Width(w).Padding(0, sgTight).Radius(swCardRadius).TextAlign(ui.Center)
 		a2NumberStep(in, lo, 1e9, func(n float64) { *d = strconv.FormatFloat(n, 'f', -1, 64) }) // a2_shortcuts.go
 		if in.Changed() {
 			*d = strings.Map(func(r rune) rune {

@@ -515,7 +515,7 @@ func (a *App) tcThemeSection(c *ui.Context, p *theme.Palette, mode string, icon 
 			defSel := selected == "" && !customSel
 			def := tcCardBase(c.Key("default"), p, defSel)
 			def.Label(i18n.T("settings.themeConfig.default", "Default (Built-in)")).Children(func() {
-				ui.Row(c).Gap(sgETight).Margin(0, 0, sgETileY, 0).Children(func() {
+				ui.Row(c).Gap(sgTight).Margin(0, 0, sgETileY, 0).Children(func() {
 					for i := 0; i < 3; i++ {
 						ui.Box(c).Size(13, 13).Radius(radiusSm).Border(1, p.MutedForeground.Alpha(0.5)).BorderStyle(ui.BorderDashed)
 					}
@@ -581,7 +581,7 @@ func tcCardBase(c *ui.Context, p *theme.Palette, selected bool) ui.Element {
 
 // tcSwatches is the row of w-4 h-4 rounded-sm swatches, gap-1, mb-2.
 func tcSwatches(c *ui.Context, colors []string, edge ui.Color, mt float32) {
-	ui.Row(c).Gap(sgETight).Margin(mt, 0, sgETileY, 0).Clip().Children(func() {
+	ui.Row(c).Gap(sgTight).Margin(mt, 0, sgETileY, 0).Clip().Children(func() {
 		for i, col := range colors {
 			if i >= 6 {
 				break
@@ -615,7 +615,7 @@ func (a *App) tcCustomCard(c *ui.Context, p *theme.Palette, t api.CustomTheme, s
 	card := tcCardBase(c, p, selected)
 	card.Label(t.DisplayName).Children(func() {
 		v := tcMap(t.Type, t.Base30)
-		ui.Row(c).Gap(sgETight).Margin(0, 0, sgETileY, 0).Children(func() {
+		ui.Row(c).Gap(sgTight).Margin(0, 0, sgETileY, 0).Children(func() {
 			for i, col := range []ui.Color{v.background, v.primary, tcC(t.Base30["green"]), tcC(t.Base30["red"]), tcC(t.Base30["purple"])} {
 				ui.Box(c.Key(i)).Size(13, 13).Radius(radiusSm).Border(1, p.Border).Background(col)
 			}
@@ -625,7 +625,7 @@ func (a *App) tcCustomCard(c *ui.Context, p *theme.Palette, t api.CustomTheme, s
 			ui.Text(c, i18n.T("settings.themeUi.basedOn", "Based on: {{name}}", "name", t.BasedOn)).
 				FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
 		}
-		ui.Row(c).Gap(sgETight).Margin(sgETileY, 0, 0, 0).Children(func() {
+		ui.Row(c).Gap(sgTight).Margin(sgETileY, 0, 0, 0).Children(func() {
 			edit := tcButton(c.Key("edit"), p, tcBtnGhostIcon, siTcPencil, i18n.T("common.edit", "Edit"), false)
 			del := tcButton(c.Key("delete"), p, tcBtnGhostDestructive, siTcTrash2, i18n.T("common.delete", "Delete"), false)
 			inner = edit.Hovered() || del.Hovered()
@@ -650,7 +650,7 @@ func (a *App) tcCustomCard(c *ui.Context, p *theme.Palette, t api.CustomTheme, s
 func tcPluginCard(c *ui.Context, p *theme.Palette, t api.PluginTheme, selected bool) ui.Element {
 	card := tcCardBase(c, p, selected)
 	return card.Label(t.DisplayName).Children(func() {
-		ui.Row(c).Absolute().Top(6.5).Left(6.5).Gap(sgETight).AlignItems(ui.Center).Padding(sgChipPadY, sgETight).
+		ui.Row(c).Absolute().Top(6.5).Left(6.5).Gap(sgTight).AlignItems(ui.Center).Padding(sgChipPadY, sgTight).
 			Radius(radiusSm).Background(p.Muted.Alpha(0.8)).PassThrough().Children(func() {
 			ui.Icon(c, siTcPlug).Size(8.125, 8.125).TextColor(p.MutedForeground)
 			ui.Text(c, i18n.T("settings.themeUi.pluginBadge", "Plugin")).FontSize(10).LineHeight(1.5).TextColor(p.MutedForeground)
@@ -755,7 +755,7 @@ func tcButton(c *ui.Context, p *theme.Palette, k tcBtnKind, icon *ui.SVG, label 
 			}
 			ic := ui.Icon(c, icon).Size(sz, sz).TextColor(fg).Shrink(0)
 			if k == tcBtnPrimarySm || k == tcBtnOutlineSm {
-				ic.Margin(0, sgETight, 0, 0)
+				ic.Margin(0, sgTight, 0, 0)
 			}
 		}
 		if k != tcBtnGhostIcon && k != tcBtnGhostDestructive {

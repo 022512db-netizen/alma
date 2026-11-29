@@ -104,7 +104,7 @@ func (a *App) settingsSecrets(c *ui.Context, p *theme.Palette) {
 
 // secSAddButton is Button size="sm" className="gap-1.5" with a Plus.
 func secSAddButton(c *ui.Context, p *theme.Palette, label string) ui.Element {
-	b := ui.ButtonBase(c.Key("secS-add")).Height(26).Padding(0, sgE8).Radius(swCardRadius).Gap(sgE4).AlignItems(ui.Center).
+	b := ui.ButtonBase(c.Key("secS-add")).Height(26).Padding(0, sgStep8).Radius(swCardRadius).Gap(sgStep4).AlignItems(ui.Center).
 		Label(label).Shrink(0).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	bg := p.Primary
 	if b.Hovered() {
@@ -119,7 +119,7 @@ func secSAddButton(c *ui.Context, p *theme.Palette, label string) ui.Element {
 
 func (a *App) secSRow(c *ui.Context, p *theme.Palette, st *secSState, s api.SecretMeta) {
 	T := i18n.T
-	ui.Row(c.Key("secS-row-"+s.Name)).Padding(sgRowPadY, sgCardPadX).MinHeight(sgRowH).Gap(sgEControlX).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("secS-row-"+s.Name)).Padding(sgRowPadY, sgCardPadX).MinHeight(sgRowH).Gap(sgCheckX).AlignItems(ui.Center).Children(func() {
 		ui.Icon(c, siSec16KeyRound).Size(16, 16).Shrink(0).TextColor(p.MutedForeground)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY).Children(func() {
 			ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).Children(func() {
@@ -202,9 +202,9 @@ func (a *App) secSDialog(c *ui.Context, p *theme.Palette, st *secSState) {
 	a.dataSDialog(c, p, secSDlgKey, &st.dlgPres, st.dlgOpen, 364, title, 13, 13,
 		T("settings.secrets.envInjectHint", ""), closeDlg,
 		func() {
-			ui.Column(c).Padding(sgE6, sgDialogPad).Gap(sgStackY).Children(func() {
+			ui.Column(c).Padding(sgStep6, sgDialogPad).Gap(sgStackY).Children(func() {
 				if st.editing == "" {
-					ui.Column(c).Gap(sgE4).Children(func() {
+					ui.Column(c).Gap(sgStep4).Children(func() {
 						dataSDlgLabel(c, p, T("settings.secrets.name", "Name"))
 						in := dataSInput(c, p, "secS-name", &st.name, T("settings.secrets.namePlaceholder", "GH_TOKEN"), fg).
 							Font(theme.FontMono).AutoFocus()
@@ -214,9 +214,9 @@ func (a *App) secSDialog(c *ui.Context, p *theme.Palette, st *secSState) {
 						ui.Text(c, T("settings.secrets.nameHint", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 					})
 				}
-				ui.Column(c).Gap(sgE4).Children(func() {
+				ui.Column(c).Gap(sgStep4).Children(func() {
 					dataSDlgLabel(c, p, T("settings.secrets.value", "Value"))
-					ui.Row(c).Gap(sgE6).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(sgStep6).AlignItems(ui.Center).Children(func() {
 						in := ux23Mask(dataSInput(c, p, "secS-value", &st.value, T("settings.secrets.valuePlaceholder", "Paste the token…"), fg), st.show).Grow(1).MinWidth(0)
 						if st.editing != "" {
 							in.AutoFocus()
@@ -224,7 +224,7 @@ func (a *App) secSDialog(c *ui.Context, p *theme.Palette, st *secSState) {
 						ux23Reveal(c, p, &st.show, swControlH)
 					})
 				})
-				ui.Column(c).Gap(sgE4).Children(func() {
+				ui.Column(c).Gap(sgStep4).Children(func() {
 					dataSDlgLabel(c, p, T("settings.secrets.note", "Note"))
 					dataSInput(c, p, "secS-note", &st.note, T("settings.secrets.notePlaceholder", ""), fg)
 				})
