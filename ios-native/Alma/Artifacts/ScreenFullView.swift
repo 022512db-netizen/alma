@@ -991,7 +991,10 @@ struct ScreenPictureArea: Equatable {
     static func fitted(page: CGSize, top: CGFloat, floor: CGFloat, steadyFloor: CGFloat) -> ScreenPictureArea? {
         guard page.width > 2 * gap else { return nil }
         let y = max(0, top)
-        let height = (min(steadyFloor, page.height) - gap - minPad - gap - y).rounded(.down)
+        // Not clamped to the page: the page ends at the keyboard while it
+        // is up, and a picture cut to it remade the Mac's display 336 → 201
+        // points tall (ScreenPadSliverUITests, 2026-11-30).
+        let height = (steadyFloor - gap - minPad - gap - y).rounded(.down)
         guard height >= 100 else { return nil }
         return split(CGRect(x: 0, y: y, width: page.width, height: height), page: page, floor: floor)
     }

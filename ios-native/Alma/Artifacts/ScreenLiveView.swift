@@ -1056,7 +1056,7 @@ struct ScreenStage: View {
                 .accessibilityLabel("Computer screen")
                 .accessibilityIdentifier("screen.stage")
                 #if DEBUG
-                .accessibilityValue("video link \(live.debugVideoLinks)")
+                .accessibilityValue("video link \(live.debugVideoLinks)\(tellsCanvas ? " tells canvas" : "")")
                 #endif
                 .frame(width: g.room.width, height: g.room.height)
                 .offset(y: -g.lift)

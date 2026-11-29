@@ -56,6 +56,10 @@ final class ScreenPictureAreaTests: XCTestCase {
         let typing = try XCTUnwrap(ScreenPictureArea.fitted(page: page, top: 104, floor: 420, steadyFloor: 760))
         XCTAssertEqual(typing.picture, flat.picture)
         XCTAssertNil(typing.below)
+        // The page itself ends at the keyboard while it is up.
+        let short = try XCTUnwrap(ScreenPictureArea.fitted(page: CGSize(width: 402, height: 430), top: 104, floor: 420, steadyFloor: 760))
+        XCTAssertEqual(short.picture, flat.picture)
+        XCTAssertNil(short.below)
     }
 
     /// The Duo's keys bar over a pad laid out to the bar-less bottom left a

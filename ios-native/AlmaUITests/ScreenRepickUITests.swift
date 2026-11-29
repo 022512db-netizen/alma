@@ -27,7 +27,7 @@ final class ScreenRepickUITests: XCTestCase {
 
     private func waitForLink(_ app: XCUIApplication, _ n: Int, timeout: TimeInterval, _ what: String) {
         let want = "video link \(n)"
-        let done = expectation(for: NSPredicate(format: "value == %@", want), evaluatedWith: stage(app))
+        let done = expectation(for: NSPredicate(format: "value == %@ OR value BEGINSWITH %@", want, want + " "), evaluatedWith: stage(app))
         let result = XCTWaiter().wait(for: [done], timeout: timeout)
         XCTAssertEqual(result, .completed, "\(what): stage is \(stage(app).value as? String ?? "nil"), wanted \(want)")
     }

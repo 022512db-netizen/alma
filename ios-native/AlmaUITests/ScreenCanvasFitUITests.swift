@@ -78,13 +78,14 @@ final class ScreenCanvasFitUITests: XCTestCase {
         return Probe(told: size(parts[1]), mac: mac, container: CGRect(x: c[0], y: c[1], width: c[2], height: c[3]))
     }
 
-    /// The stage in front: the lid's (the top one) when folded, else the
-    /// page's (the Screen tab's under the cover keeps its own).
+    /// The picture drawn: the stage that tells the Mac its room (DEBUG
+    /// value "… tells canvas"). The Screen tab's, under the full page,
+    /// keeps a picture at its own room and tells nothing.
     private func stage(_ app: XCUIApplication, folded: Bool) -> CGRect? {
         let all = app.otherElements.matching(identifier: "screen.stage").allElementsBoundByIndex
             .filter { $0.exists && $0.frame.width > 0 && $0.frame.height > 0 }
-        if folded { return all.min { $0.frame.minY < $1.frame.minY }?.frame }
-        return (all.last { $0.isHittable } ?? all.last)?.frame
+        let telling = all.filter { ($0.value as? String)?.hasSuffix("tells canvas") == true }
+        return (telling.last ?? all.last)?.frame
     }
 
     /// Picture `p` in container `c`: one way equal, the other centred.
@@ -105,7 +106,9 @@ final class ScreenCanvasFitUITests: XCTestCase {
             if let p = probe(app), let s = stage(app, folded: folded) {
                 last = (p, s)
                 if let told = p.told, abs(told.width - p.container.width) <= 1, abs(told.height - p.container.height) <= 1,
-                   p.mac.width > 0, Self.fills(s, p.container) { break }
+                   p.mac.width > 0, p.mac.height > 0, told.height > 0,
+                   abs(p.mac.width / p.mac.height - told.width / told.height) <= told.width / told.height * 0.005,
+                   Self.fills(s, p.container) { break }
             }
             usleep(500_000)
         }
@@ -136,8 +139,12 @@ final class ScreenCanvasFitUITests: XCTestCase {
     }
 
     private func toggleKeys(_ app: XCUIApplication, show: Bool) {
-        let b = app.buttons[show ? "Show keys" : "Hide keys"].firstMatch
-        XCTAssertTrue(b.waitForExistence(timeout: 10), "no \(show ? "Show" : "Hide") keys button")
+        // The page under the cover keeps a top bar of its own, out of sight.
+        let all = app.buttons.matching(identifier: show ? "Show keys" : "Hide keys")
+        XCTAssertTrue(all.firstMatch.waitForExistence(timeout: 10), "no \(show ? "Show" : "Hide") keys button")
+        guard let b = all.allElementsBoundByIndex.last(where: { $0.isHittable }) else {
+            return XCTFail("no \(show ? "Show" : "Hide") keys button in sight")
+        }
         b.tap()
     }
 
