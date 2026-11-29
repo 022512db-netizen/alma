@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -24,8 +25,11 @@ import (
 var (
 	cmpSparkles = lucide(`<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path><path d="M20 2v4"></path><path d="M22 4h-4"></path><circle cx="4" cy="20" r="2"></circle>`)
 
-	// cmpSlashTrigger is ChatComposer's /(?:^|\s)\/(\S*)$/.
-	cmpSlashTrigger = regexp.MustCompile(`(?:^|\s)/(\S*)$`)
+	// cmpSlashTrigger is ChatComposer's /(?:^|\s)\/(\S*)$/, matched
+	// against the text before the caret, so a "/" typed at a line's start
+	// or between words opens the picker too (Discord: sukkk); a CJK
+	// full-width space counts as the space before it.
+	cmpSlashTrigger = regexp.MustCompile(`(?:^|[\s\p{Z}])/(\S*)$`)
 	cmpSlashSpaces  = regexp.MustCompile(`\s{2,}`)
 	cmpGray500      = ui.Hex("#6a7282")
 )
@@ -50,6 +54,8 @@ type cmpSlashItem struct {
 
 type cmpSlashState struct {
 	key, text string
+	tail      string    // the text after the caret, kept by a pick
+	at        int       // the caret, in runes
 	sig       time.Time // the lists' load time the items were built from
 	tkGen     int       // a.tk.slashGen the items were built from
 	match     bool
@@ -216,10 +222,11 @@ func (a *App) cmpSlashKey(key string, k ui.TextKey, submit func(string) bool) bo
 		s.scroll = true
 	case k.Key == ui.KeyEnter:
 		it := s.items[s.sel]
-		t := a.cmpSlashPick(key, it, k.Text(), submit)
+		st, _ := k.Selection()
+		t, at := a.cmpSlashPick(key, it, k.Text(), st, submit)
 		k.SetText(t)
 		a.draft[key] = t
-		a.cmp.caret, a.cmp.caretKey = utf8.RuneCountInString(t), key
+		a.cmp.caret, a.cmp.caretKey = at, key
 	case k.Key == ui.KeyEscape:
 		s.dismissed = true
 	default:
@@ -232,7 +239,57 @@ func (a *App) cmpSlashKey(key string, k ui.TextKey, submit func(string) bool) bo
 // cmpSlashPick is handleSlashSelect: the trigger comes out, then a prompt
 // or a command is sent, and a skill's <name> token is toggled with the
 // skill selection. It returns the composer's new text.
-func (a *App) cmpSlashPick(key string, it cmpSlashItem, input string, submit func(string) bool) string {
+func (a *App) cmpSlashPick(key string, it cmpSlashItem, input string, caret int, submit func(string) bool) (string, int) {
+	head, tail := cmpSlashSplit(input, caret)
+	wrap := func(h string) (string, int) {
+		if h == "" && tail == "" {
+			return "", 0
+		}
+		return cmpSlashJoinTail(h, tail), utf8.RuneCountInString(h)
+	}
+	sent := false
+	sub := func(t string) bool {
+		t, _ = wrap(t)
+		sent = submit(t)
+		return sent
+	}
+	h := a.cmpSlashPickHead(key, it, head, sub)
+	if sent {
+		return "", 0
+	}
+	return wrap(h)
+}
+
+// cmpSlashSplit cuts the text at the caret (in runes); a caret past the
+// end is the end.
+func cmpSlashSplit(text string, caret int) (head, tail string) {
+	if caret < 0 {
+		return text, ""
+	}
+	b := cmpRuneByte(text, caret)
+	if b > len(text) {
+		b = len(text)
+	}
+	return text[:b], text[b:]
+}
+
+// cmpSlashJoinTail puts the text that followed the caret back after a
+// pick, a space between them unless one is there.
+func cmpSlashJoinTail(head, tail string) string {
+	if tail == "" || head == "" {
+		return head + tail
+	}
+	if r, _ := utf8.DecodeLastRuneInString(head); unicode.IsSpace(r) {
+		return head + tail
+	}
+	if r, _ := utf8.DecodeRuneInString(tail); unicode.IsSpace(r) {
+		return head + tail
+	}
+	return head + " " + tail
+}
+
+// cmpSlashPickHead picks it into the text before the caret.
+func (a *App) cmpSlashPickHead(key string, it cmpSlashItem, input string, submit func(string) bool) string {
 	s := a.cmpSlashS()
 	s.dismissed = true
 	base := strings.TrimSpace(cmpSlashTrigger.ReplaceAllString(input, ""))
@@ -347,8 +404,14 @@ func cmpDropToken(s, tok string) string {
 // cmpSlashPicker builds the picker for the form it is in: an anchor at
 // the form's top start (PopoverAnchor's absolute bottom-full left-0 span)
 // and the PopoverContent over it (side top, sideOffset 8, w-[320px]).
-func (a *App) cmpSlashPicker(c *ui.Context, p *theme.Palette, key string, text *string, submit func(string) bool) {
-	s := a.cmpSlashRefresh(key, *text)
+func (a *App) cmpSlashPicker(c *ui.Context, p *theme.Palette, key string, ta ui.Element, text *string, submit func(string) bool) {
+	at := -1
+	if ta.Focused() {
+		at, _ = ta.TextSelection()
+	}
+	head, tail := cmpSlashSplit(*text, at)
+	s := a.cmpSlashRefresh(key, head)
+	s.tail, s.at = tail, utf8.RuneCountInString(head)
 	want := s.match && !s.dismissed
 	if !want && !s.p.open && !s.p.pres.leaving {
 		s.p.pres.shown(false)
@@ -431,10 +494,10 @@ func (a *App) cmpSlashRow(c *ui.Context, p *theme.Palette, s *cmpSlashState, i i
 		s.scroll = false
 	}
 	if row.Clicked() {
-		t := a.cmpSlashPick(key, it, *text, submit)
+		t, at := a.cmpSlashPick(key, it, *text, s.at, submit)
 		*text = t
 		a.draft[key] = t
-		a.cmp.caret, a.cmp.caretKey = utf8.RuneCountInString(t), key
+		a.cmp.caret, a.cmp.caretKey = at, key
 	}
 	return hovered
 }

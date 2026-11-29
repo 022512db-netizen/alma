@@ -371,7 +371,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				})
 			}
 		})
-		a.cmpSlashPicker(c, p, key, &text, submit)
+		a.cmpSlashPicker(c, p, key, ta, &text, submit)
 		a.cmpRefPicker(c, p, key, ta, &text)
 		if dragOver {
 			ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Background(p.Primary.Alpha(0.05)).
