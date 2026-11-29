@@ -50,10 +50,11 @@ final class ScreenLandscapeKeyboardUITests: XCTestCase {
         add(XCTAttachment(screenshot: XCUIScreen.main.screenshot()))
     }
 
-    /// Sideways with the keys shown, the full page's picture fills the
-    /// screen: no band of black above it, edge to edge one way, the bars
-    /// floating over it (an iPhone Duo showed 70pt of black on top and
-    /// the picture's bottom under opaque keys).
+    /// Sideways with the keys shown, the full page's picture fills what the
+    /// bars leave, from the top bar's bottom edge to the keys bar's top:
+    /// edge to edge one way, the black even the other (an iPhone Duo showed
+    /// 70pt of black on top and the picture's bottom under opaque keys, and
+    /// later a picture that "only moved up", 2026-11-29 21:46).
     func testFullPageFillsSideways() {
         let app = XCUIApplication()
         app.launchEnvironment = [
@@ -79,9 +80,18 @@ final class ScreenLandscapeKeyboardUITests: XCTestCase {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.lifetime = .keepAlways
         add(shot)
-        XCTAssertEqual(f.minY, side.minY, accuracy: 1, "a band above the picture: \(f) in \(side)")
-        XCTAssertTrue(abs(f.height - side.height) < 1 || abs(f.width - side.width) < 1,
-                      "the picture fills neither way: \(f) in \(side)")
+        // The top bar has the band at the top, the picture everything
+        // below it: right under the bar, never under it (the bar over the
+        // Mac's menu bar, 2026-11-29 21:45).
+        let bar = app.otherElements["screen.topBar"].firstMatch.frame
+        XCTAssertGreaterThanOrEqual(f.minY, bar.maxY - 0.5, "the picture \(f) under the top bar \(bar) in \(side)")
+        guard let room = ScreenFill.room(app, around: f) else { XCTFail("no room around \(f)"); return }
+        print("landscape keys: window \(ScreenFill.text(side)) top bar \(ScreenFill.text(bar)) \(ScreenFill.describe(f, in: room))")
+        // Under the capsule and its band's 6-point bottom margin.
+        XCTAssertEqual(room.minY, bar.maxY + 6, accuracy: 1, "the room \(room) not right under the top bar \(bar)")
+        let keysBar = app.otherElements["screen.keysBar"].firstMatch.frame
+        XCTAssertEqual(room.maxY, keysBar.minY, accuracy: 1, "the room \(room) not down to the keys bar \(keysBar)")
+        ScreenFill.check(f, in: room, "sideways")
         XCTAssertTrue(app.buttons["Show Keyboard"].firstMatch.exists, "no keyboard bar")
     }
 

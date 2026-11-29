@@ -524,11 +524,11 @@ private fun endPinch(z: PageZoom, setZoom: (PageZoom) -> Unit, follow: () -> Uni
  * for every way the page is laid out (iOS: ScreenPictureArea): whatever
  * black is left above the picture or at its sides, and the keys and
  * trackpad under it, follow from it, and with "Fit to phone screen" on the
- * Mac's display is made at the picture's shape. In dp from the screen's top
- * edge, edge to edge: the status bar and the top bar float over the
- * picture, the bar's height its own padding. (The bar took a row and the
- * picture began under it: a band of black across the top of a foldable
- * half folded, fitting the phone; iOS photo, 2026-11-29.)
+ * Mac's display is made at the picture's shape. In dp from the top of the
+ * page the top bar leaves (its bottom edge), edge to edge: nothing of the
+ * picture is ever under the bar (iOS photo, the bar over Chrome's tabs,
+ * 2026-11-29 21:45), and nothing but the bar's own band is black above it
+ * (a foldable half folded, fitting the phone, 16:57).
  */
 internal data class ScreenPictureArea(
     val pictureTop: Float,
@@ -544,29 +544,30 @@ internal data class ScreenPictureArea(
         const val MIN_PAD = 140f
         const val GAP = 12f
 
-        /** Half folded on a desk: the lid down to the fold, the keys below it. */
-        fun lid(foldTop: Float, foldBottom: Float): ScreenPictureArea =
-            ScreenPictureArea(0f, maxOf(0f, foldTop), maxOf(foldTop, foldBottom), null)
+        /** Half folded on a desk, in the window's dp: the lid from the top
+         *  bar's bottom edge (`barBottom`) down to the fold, the keys below it. */
+        fun lid(barBottom: Float, foldTop: Float, foldBottom: Float): ScreenPictureArea {
+            val top = maxOf(0f, barBottom)
+            return ScreenPictureArea(top, maxOf(0f, foldTop - top), maxOf(top, foldTop, foldBottom), null)
+        }
 
         /** Upright in mouse mode, the Mac's own shape: the picture across the
          *  top and a trackpad in what is left above the keys (`floor`), as a
-         *  laptop's deck (Discord: 羡鱼). The shape is the Mac's, so some
-         *  black is left whatever is done: it goes under the top bar (ending
-         *  at `barBottom`), which keeps the Mac's menu bar in sight. Null when
-         *  what is left is too short to drag a finger across. */
-        fun shaped(width: Float, floor: Float, aspect: Float, barBottom: Float): ScreenPictureArea? {
+         *  laptop's deck (Discord: 羡鱼). The shape is the Mac's: the
+         *  picture right under the top bar, the Mac's menu bar in sight. Null
+         *  when what is left is too short to drag a finger across. */
+        fun shaped(width: Float, floor: Float, aspect: Float): ScreenPictureArea? {
             if (width <= 2 * GAP || floor <= 0f || aspect <= 0f || !aspect.isFinite()) return null
-            val top = maxOf(0f, barBottom)
             val picture = kotlin.math.floor(width / aspect)
-            if (floor - GAP - (top + picture + GAP) < MIN_PAD) return null
-            return split(top, picture, floor)
+            if (floor - GAP - (picture + GAP) < MIN_PAD) return null
+            return split(0f, picture, floor)
         }
 
         /** Upright in mouse mode, fitting the phone: the picture takes the
-         *  page from the top bar's bottom (`top`) down to the least pad, and
-         *  the Mac's display is made at that shape, so the bar covers none
-         *  of it (the top bar over the Mac's menu bar, iOS photo, a Duo half
-         *  folded, 2026-11-30). (A split at the Mac's shape asked
+         *  page from its top (the top bar's bottom edge; `top` below that)
+         *  down to the least pad, and the Mac's display is made at that
+         *  shape, so the bar covers none of it (the top bar over the Mac's
+         *  menu bar, iOS photo, a Duo half folded, 2026-11-30). (A split at the Mac's shape asked
          *  the Mac for the shape it already had: the display never left
          *  16:10, black bars and all.) It is laid out to `steadyFloor`,
          *  where the keys began before the keyboard came up: the keyboard

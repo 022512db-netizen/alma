@@ -957,6 +957,14 @@ struct ScreenStage: View {
     /// (global): the picture is drawn under it, and laid out to show
     /// whole above it when it can.
     var underTop: CGFloat? = nil
+    /// Where the room's use ends with the software keyboard down (global):
+    /// the keys bar's top where it rests, or the home indicator's. The
+    /// picture fills what is above it, aspect-fit and in the middle, and
+    /// that is the shape "Fit to phone screen" asks for. Laid out in the
+    /// whole room, the picture went under the keys bar and stopped short
+    /// of the top bar's edge: a Duo's picture "only moved up" (2026-11-29
+    /// 21:46). The software keyboard coming up still takes only the bottom.
+    var restBottom: CGFloat? = nil
     /// The stage reaches under the side bars (the status bar, the camera):
     /// the picture stays clear of them, as far from both edges, and the
     /// margins beside it, under the bars too, are trackpad.
@@ -1028,8 +1036,11 @@ struct ScreenStage: View {
                 // What the picture is laid out in: the room less a side
                 // bar's width off both sides, so it stays in the middle.
                 let inner = CGSize(width: max(0, room.size.width - 2 * side), height: room.size.height)
-                let open = Self.open(inner, maxY: room.frame(in: .global).maxY, underTop: underTop)
-                let g = Self.layout(aspect, room: open, steady: followsRoom ? inner : steady, scale: zoom.scale)
+                let top = room.frame(in: .global).minY
+                let open = Self.rested(Self.open(inner, maxY: room.frame(in: .global).maxY, underTop: underTop),
+                                       top: top, restBottom: restBottom)
+                let g = Self.layout(aspect, room: open, steady: Self.rested(followsRoom ? inner : steady, top: top, restBottom: restBottom),
+                                    scale: zoom.scale)
                 let fit = g.fit
                 let viewport = g.viewport
                 ZStack(alignment: .topLeading) {
@@ -1062,6 +1073,23 @@ struct ScreenStage: View {
                 .offset(y: -g.lift)
                 .frame(width: room.size.width, height: room.size.height, alignment: .top)
                 .clipped()
+                #if DEBUG
+                // The room the picture fills, from the room's top, for a UI
+                // test to measure the picture against (ScreenTopBandUITests):
+                // behind the picture, which stays the one hit there. Not the
+                // Screen tab's under the full page: its room isn't shown.
+                .background(alignment: .topLeading) {
+                    if tellsCanvas {
+                        Color.black.opacity(0.01)
+                            .frame(width: inner.width, height: open.height)
+                            .offset(x: side)
+                            .accessibilityElement()
+                            .accessibilityLabel(Text(verbatim: "room"))
+                            .accessibilityIdentifier("screen.room")
+                            .allowsHitTesting(false)
+                    }
+                }
+                #endif
                 // One touch view over the whole room, the box at `origin` in
                 // it, so finger and picture agree. The black beside or below
                 // the picture takes a pinch, and a trackpad's moves (its own,
@@ -1107,23 +1135,30 @@ struct ScreenStage: View {
                     }
                     .frame(width: room.size.width, height: room.size.height, alignment: .topLeading)
                 }
-                .onChange(of: inner, initial: true) { [open, side] _, size in
+                .onChange(of: inner, initial: true) { [open, side, top] _, size in
                     let turned = steady != .zero && size.width != steady.width
                     if turned { live.screenResized() }
                     if followsRoom || steady.width != size.width || size.height > steady.height { steady = size }
-                    canvas = followsRoom ? size : steady
+                    canvas = Self.rested(followsRoom ? size : steady, top: top, restBottom: restBottom)
                     tellCanvas()
                     let shown = CGSize(width: size.width, height: min(size.height, open.height))
-                    let l = Self.layout(aspect, room: shown, steady: followsRoom ? size : steady, scale: zoom.scale)
+                    let kept = Self.rested(followsRoom ? size : steady, top: top, restBottom: restBottom)
+                    let l = Self.layout(aspect, room: shown, steady: kept, scale: zoom.scale)
                     Log.view.info("screen stage: room \(VideoLog.text(size))\(side > 0 ? " sides \(Int(side))" : "") steady \(VideoLog.text(steady)) picture \(VideoLog.text(CGSize(width: Self.whole(l.fit.width * zoom.scale, displayScale), height: Self.whole(l.fit.height * zoom.scale, displayScale)))) top \(String(format: "%.1f", l.top)) lift \(String(format: "%.1f", l.lift)) covered \(String(format: "%.1f", l.covered)) zoom \(String(format: "%.2f", zoom.scale))\(followsRoom ? " follows" : "")\(shown.height < size.height ? " open \(Int(shown.height))" : "")")
                     // The room changed shape (the phone turned): a zoom
                     // measured in the old one no longer lines up.
                     if turned, zoom.scale != 1 { zoom = PageZoom(); return }
                     // The keyboard went down: what it covered must be
                     // picture again, not black.
-                    let now = Self.layout(aspect, room: shown, steady: steady, scale: zoom.scale)
+                    let now = Self.layout(aspect, room: shown, steady: kept, scale: zoom.scale)
                     let floor = now.viewport.height - now.covered - now.fit.height * zoom.scale
                     if zoom.offset.height < floor { zoom.offset.height = min(0, floor) }
+                }
+                // The keys bar shown or hidden: the room the picture fills
+                // changes shape, and so does the one the Mac is asked for.
+                .onChange(of: restBottom) { [top, inner] _, rest in
+                    canvas = Self.rested(followsRoom ? inner : steady, top: top, restBottom: rest)
+                    tellCanvas()
                 }
                 // How big the picture is shown: the Mac sends no more.
                 .task(id: CGSize(width: fit.width * zoom.scale * displayScale, height: fit.height * zoom.scale * displayScale)) {
@@ -1174,6 +1209,13 @@ struct ScreenStage: View {
 
     /// The part of a room `size` (its bottom at `maxY`, global) above a
     /// bar floating from `underTop`.
+    /// A room `size` whose top is at `top` (global), cut at `restBottom`:
+    /// what is above where the keys bar rests (ScreenStage.restBottom).
+    nonisolated static func rested(_ size: CGSize, top: CGFloat, restBottom: CGFloat?) -> CGSize {
+        guard let restBottom else { return size }
+        return CGSize(width: size.width, height: max(0, min(size.height, restBottom - top)))
+    }
+
     nonisolated static func open(_ size: CGSize, maxY: CGFloat, underTop: CGFloat?) -> CGSize {
         guard let underTop else { return size }
         return CGSize(width: size.width, height: min(size.height, max(0, size.height - max(0, maxY - underTop))))

@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
@@ -166,142 +167,18 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
         onClose()
     }
 
-    /** Where the floating top bar ends (dp from the screen's top edge). */
+    /** Where the top bar's band ends (dp from the screen's top edge). */
     var barBottom by remember { mutableStateOf(0f) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
     Column(Modifier.fillMaxSize()) {
-        // MARK: Picture
-        // From the screen's top edge and edge to edge: the picture area
-        // (ScreenPictureArea) has the page, the bars float over it.
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            // Upright in mouse mode: the picture on top and a trackpad
-            // between it and the keys (Discord: 羡鱼). Zoomed, the picture
-            // takes the room back; the stage itself stays a trackpad too.
-            // Whoever draws the pointer, as on iOS: a computer whose picture
-            // keeps its own cursor (Linux on Wayland, an older one) never
-            // says `pointer` {phone: true}, and the pad never came.
-            val ds = live.displaySize
-            val aspect = if (ds.width > 0 && ds.height > 0) ds.width / ds.height
-            else live.frame?.let { it.width.toFloat() / maxOf(it.height, 1) } ?: (16f / 9f)
-            // Fitting the phone the picture is laid out to the room as it
-            // was before the keyboard came up (same width, the tallest), and
-            // a zoom stays in the split: the whole room would make the Mac's
-            // display again at its shape.
-            val fits = ScreenFitPhone.on && live.phoneDisplayOffered
-            // The keys bar rides on the keyboard (imePadding below): the room
-            // as it is with the keyboard down. Showing or hiding the bar
-            // moves the picture, the keyboard doesn't. (The tallest room yet
-            // kept the bar-less one, and left the pad 140 less the bar: a
-            // sliver.)
-            val imeLift = if (live.bound && showsKeys && tabletop == null)
-                with(density) { WindowInsets.ime.getBottom(density).toDp().value } else 0f
-            val steadyHeight = maxHeight.value + imeLift
-            val split = if (ScreenPointerMode.mouse && live.hasPicture &&
-                !landscape && tabletop == null && (fits || zoom.scale <= 1f)
-            ) {
-                if (fits) ScreenPictureArea.fitted(maxWidth.value, maxHeight.value, steadyHeight, barBottom)
-                else ScreenPictureArea.shaped(maxWidth.value, maxHeight.value, aspect, barBottom)
-            } else null
-            var lastSplit by remember { mutableStateOf(split) }
-            if (split?.padHeight != null) lastSplit = split
-            LaunchedEffect(split) {
-                android.util.Log.i("Alma", "screen picture area: " + (split?.let {
-                    "picture 0,${it.pictureTop.toInt()} ${maxWidth.value.toInt()}×${it.pictureHeight.toInt()} pad " +
-                        (it.padHeight?.let { h -> "${ScreenPictureArea.GAP.toInt()},${it.belowTop.toInt()} ${(maxWidth.value - 2 * ScreenPictureArea.GAP).toInt()}×${h.toInt()}" } ?: "none")
-                } ?: "page 0,0 ${maxWidth.value.toInt()}×${maxHeight.value.toInt()}") + " in ${maxWidth.value.toInt()}×${maxHeight.value.toInt()} lift ${imeLift.toInt()}" + if (fits) " fitted" else "")
-            }
-            val roomWidth = maxWidth.value
-            // Same node either way, only its height changes: the picture is
-            // never rebuilt as the pad comes and goes.
-            // Fitting the phone, the Mac's display is made at what shows:
-            // below the top bar and clear of the sides' insets (the keys bar
-            // is below this room already), so no bar covers the Mac's menu
-            // bar or Dock (iOS photo, a Duo half folded, 2026-11-30).
-            Box(Modifier.fillMaxWidth().then(
-                if (split != null) Modifier.padding(top = split.pictureTop.dp).height(split.pictureHeight.dp)
-                else if (fits) Modifier.padding(top = barBottom.dp)
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).fillMaxSize()
-                else Modifier.fillMaxSize(),
-            )) {
-                ScreenContent(live, zoom) { zoom = it }
-            }
-            androidx.compose.animation.AnimatedVisibility(split?.padHeight != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
-                val s = split?.takeIf { it.padHeight != null } ?: lastSplit
-                val padHeight = s?.padHeight
-                if (s != null && padHeight != null) {
-                    val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
-                    val picture = androidx.compose.ui.geometry.Size(roomWidth, s.pictureHeight)
-                    Box(
-                        Modifier.padding(start = ScreenPictureArea.GAP.dp, top = s.belowTop.dp)
-                            .size((roomWidth - 2 * ScreenPictureArea.GAP).dp, padHeight.dp)
-                            .clip(shape)
-                            .background(Theme.Surface.composer.copy(alpha = 0.55f), shape)
-                            .border(1.dp, Theme.Surface.separator.copy(alpha = 0.6f), shape),
-                    ) {
-                        ScreenTrackpad(
-                            live = live,
-                            size = picture,
-                            viewport = picture,
-                            zoom = PageZoom(),
-                            // A pinch on the pad zooms nothing: the pad is for the pointer.
-                            onZoom = {},
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        // Its right edge scrolls, as a laptop trackpad's
-                        // edge or the computer's scrollbar (Discord: 羡鱼).
-                        if (live.displaySize.width > 0f) {
-                            ScreenScrollStrip(live, live.displaySize.width / roomWidth, Modifier.align(Alignment.CenterEnd))
-                        }
-                    }
-                }
-            }
-            if (live.bound && !showsKeys) {
-                // Keys hidden (landscape): the words float over the picture.
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = dictating,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                    enter = fadeIn(Motion.snappy()) + slideInVertically(Motion.snappyOffset) { it },
-                    exit = fadeOut(Motion.snappy()) + slideOutVertically(Motion.snappyOffset) { it },
-                ) {
-                    DictationPill(
-                        live.dictation,
-                        onSend = { live.type(it) },
-                        prominent = true,
-                        modifier = Modifier.padding(horizontal = Theme.Spacing.gutter).padding(bottom = 8.dp)
-                            .floatingChrome(CircleShape),
-                    )
-                }
-            }
-        }
-
-        if (tabletop != null && showsKeys) {
-            // Below the fold: the keys at its top edge, the rest of the
-            // lower half the keyboard's own surface, as a laptop's deck. The
-            // lid above is the picture area's, from the screen's top edge.
-            val lid = with(density) { ScreenPictureArea.lid(tabletop.bounds.top.toDp().value, tabletop.bounds.bottom.toDp().value) }
-            val page = with(density) { windowHeight.toDp().value }
-            LaunchedEffect(lid, page) {
-                android.util.Log.i("Alma", "screen picture area: lid 0,0 ×${lid.pictureHeight.toInt()} keys from ${lid.belowTop.toInt()} in ${page.toInt()}")
-            }
-            Column(
-                Modifier.fillMaxWidth().height((page - lid.pictureHeight).coerceAtLeast(0f).dp).background(Theme.Surface.background)
-                    .padding(top = (lid.belowTop - lid.pictureHeight).dp),
-            ) {
-                if (live.bound) Box(Modifier.imePadding()) { ScreenKeyboardBar(live) }
-            }
-        } else if (live.bound && showsKeys) {
-            Box(Modifier.imePadding()) { ScreenKeyboardBar(live) }
-            Box(Modifier.fillMaxWidth().background(Theme.Surface.background).iosBottomSafeArea())
-        } else {
-            Box(Modifier.iosBottomSafeArea())
-        }
-    }
         // MARK: Top bar
-        // It floats over the picture, its height its own padding: a row of
-        // its own left a band of black above the picture (iOS photo, a Duo
-        // half folded fitting the phone, 2026-11-29).
+        // A band of its own across the top, just under the status bar; the
+        // picture (the lid, the keys) has everything below its bottom edge,
+        // whatever the insets. Floating over the picture, the bar sat right
+        // over the Mac's menu bar and Chrome's tabs (iOS photo, a Duo half
+        // folded, 2026-11-29 21:45).
         Row(
-            Modifier.fillMaxWidth().align(Alignment.TopCenter)
+            Modifier.fillMaxWidth().testTag("screen.topBar")
                 .onSizeChanged { barBottom = with(density) { it.height.toDp().value } }
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(horizontal = Theme.Spacing.gutter, vertical = 6.dp),
@@ -381,6 +258,134 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             }
         }
 
+        // MARK: Picture
+        // From the top bar's bottom edge, edge to edge: the picture area
+        // (ScreenPictureArea) has what the bar leaves.
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().testTag("screen.pictureArea")) {
+            // Upright in mouse mode: the picture on top and a trackpad
+            // between it and the keys (Discord: 羡鱼). Zoomed, the picture
+            // takes the room back; the stage itself stays a trackpad too.
+            // Whoever draws the pointer, as on iOS: a computer whose picture
+            // keeps its own cursor (Linux on Wayland, an older one) never
+            // says `pointer` {phone: true}, and the pad never came.
+            val ds = live.displaySize
+            val aspect = if (ds.width > 0 && ds.height > 0) ds.width / ds.height
+            else live.frame?.let { it.width.toFloat() / maxOf(it.height, 1) } ?: (16f / 9f)
+            // Fitting the phone the picture is laid out to the room as it
+            // was before the keyboard came up (same width, the tallest), and
+            // a zoom stays in the split: the whole room would make the Mac's
+            // display again at its shape.
+            val fits = ScreenFitPhone.on && live.phoneDisplayOffered
+            // The keys bar rides on the keyboard (imePadding below): the room
+            // as it is with the keyboard down. Showing or hiding the bar
+            // moves the picture, the keyboard doesn't. (The tallest room yet
+            // kept the bar-less one, and left the pad 140 less the bar: a
+            // sliver.)
+            val imeLift = if (live.bound && showsKeys && tabletop == null)
+                with(density) { WindowInsets.ime.getBottom(density).toDp().value } else 0f
+            val steadyHeight = maxHeight.value + imeLift
+            val split = if (ScreenPointerMode.mouse && live.hasPicture &&
+                !landscape && tabletop == null && (fits || zoom.scale <= 1f)
+            ) {
+                if (fits) ScreenPictureArea.fitted(maxWidth.value, maxHeight.value, steadyHeight, 0f)
+                else ScreenPictureArea.shaped(maxWidth.value, maxHeight.value, aspect)
+            } else null
+            var lastSplit by remember { mutableStateOf(split) }
+            if (split?.padHeight != null) lastSplit = split
+            LaunchedEffect(split) {
+                android.util.Log.i("Alma", "screen picture area: " + (split?.let {
+                    "picture 0,${it.pictureTop.toInt()} ${maxWidth.value.toInt()}×${it.pictureHeight.toInt()} pad " +
+                        (it.padHeight?.let { h -> "${ScreenPictureArea.GAP.toInt()},${it.belowTop.toInt()} ${(maxWidth.value - 2 * ScreenPictureArea.GAP).toInt()}×${h.toInt()}" } ?: "none")
+                } ?: "page 0,0 ${maxWidth.value.toInt()}×${maxHeight.value.toInt()}") + " in ${maxWidth.value.toInt()}×${maxHeight.value.toInt()} lift ${imeLift.toInt()}" + if (fits) " fitted" else "")
+            }
+            val roomWidth = maxWidth.value
+            // Same node either way, only its height changes: the picture is
+            // never rebuilt as the pad comes and goes.
+            // Fitting the phone, the Mac's display is made at what shows: clear
+            // of the sides' insets too (the top bar is above this room and
+            // the keys bar below it), so no bar covers the Mac's menu bar
+            // or Dock (iOS photo, a Duo half folded, 2026-11-30).
+            Box(Modifier.fillMaxWidth().then(
+                if (split != null) Modifier.padding(top = split.pictureTop.dp).height(split.pictureHeight.dp)
+                else if (fits) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).fillMaxSize()
+                else Modifier.fillMaxSize(),
+            )) {
+                // The page's room, the keyboard down: the shape the Mac is
+                // asked for (a split's picture is its own room).
+                ScreenContent(live, zoom, restHeight = if (split == null) steadyHeight else null) { zoom = it }
+            }
+            androidx.compose.animation.AnimatedVisibility(split?.padHeight != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+                val s = split?.takeIf { it.padHeight != null } ?: lastSplit
+                val padHeight = s?.padHeight
+                if (s != null && padHeight != null) {
+                    val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                    val picture = androidx.compose.ui.geometry.Size(roomWidth, s.pictureHeight)
+                    Box(
+                        Modifier.padding(start = ScreenPictureArea.GAP.dp, top = s.belowTop.dp)
+                            .size((roomWidth - 2 * ScreenPictureArea.GAP).dp, padHeight.dp)
+                            .clip(shape)
+                            .background(Theme.Surface.composer.copy(alpha = 0.55f), shape)
+                            .border(1.dp, Theme.Surface.separator.copy(alpha = 0.6f), shape),
+                    ) {
+                        ScreenTrackpad(
+                            live = live,
+                            size = picture,
+                            viewport = picture,
+                            zoom = PageZoom(),
+                            // A pinch on the pad zooms nothing: the pad is for the pointer.
+                            onZoom = {},
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        // Its right edge scrolls, as a laptop trackpad's
+                        // edge or the computer's scrollbar (Discord: 羡鱼).
+                        if (live.displaySize.width > 0f) {
+                            ScreenScrollStrip(live, live.displaySize.width / roomWidth, Modifier.align(Alignment.CenterEnd))
+                        }
+                    }
+                }
+            }
+            if (live.bound && !showsKeys) {
+                // Keys hidden (landscape): the words float over the picture.
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = dictating,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    enter = fadeIn(Motion.snappy()) + slideInVertically(Motion.snappyOffset) { it },
+                    exit = fadeOut(Motion.snappy()) + slideOutVertically(Motion.snappyOffset) { it },
+                ) {
+                    DictationPill(
+                        live.dictation,
+                        onSend = { live.type(it) },
+                        prominent = true,
+                        modifier = Modifier.padding(horizontal = Theme.Spacing.gutter).padding(bottom = 8.dp)
+                            .floatingChrome(CircleShape),
+                    )
+                }
+            }
+        }
+
+        if (tabletop != null && showsKeys) {
+            // Below the fold: the keys at its top edge, the rest of the
+            // lower half the keyboard's own surface, as a laptop's deck. The
+            // lid above is the picture area's, from the top bar's bottom edge.
+            val lid = with(density) { ScreenPictureArea.lid(barBottom, tabletop.bounds.top.toDp().value, tabletop.bounds.bottom.toDp().value) }
+            val page = with(density) { windowHeight.toDp().value }
+            val lidBottom = lid.pictureTop + lid.pictureHeight
+            LaunchedEffect(lid, page) {
+                android.util.Log.i("Alma", "screen picture area: lid 0,${lid.pictureTop.toInt()} ×${lid.pictureHeight.toInt()} keys from ${lid.belowTop.toInt()} in ${page.toInt()}")
+            }
+            Column(
+                Modifier.fillMaxWidth().height((page - lidBottom).coerceAtLeast(0f).dp).background(Theme.Surface.background)
+                    .padding(top = (lid.belowTop - lidBottom).dp),
+            ) {
+                if (live.bound) Box(Modifier.imePadding()) { ScreenKeyboardBar(live) }
+            }
+        } else if (live.bound && showsKeys) {
+            Box(Modifier.imePadding()) { ScreenKeyboardBar(live) }
+            Box(Modifier.fillMaxWidth().background(Theme.Surface.background).iosBottomSafeArea())
+        } else {
+            Box(Modifier.iosBottomSafeArea())
+        }
+    }
     }
     if (picking) ScreenTargetSheet(live) { picking = false }
 }

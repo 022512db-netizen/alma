@@ -9,33 +9,29 @@ import org.junit.Test
 /** The picture's room on the full page, one calculation for every layout
  *  (iOS: ScreenPictureAreaTests). */
 class ScreenPictureAreaTest {
+    /** The page is what the top bar leaves: the picture at its top (the
+     *  bar's bottom edge), never under the bar. */
     @Test
-    fun uprightPhoneGetsThePictureUnderTheBarAndAPadBelow() {
-        // The Mac's own shape: the black it leaves goes under the bar.
-        val s = ScreenPictureArea.shaped(412f, 640f, 1.6f, barBottom = 0f)!!
+    fun uprightPhoneGetsThePictureAtThePagesTopAndAPadBelow() {
+        val s = ScreenPictureArea.shaped(412f, 640f, 1.6f)!!
         assertEquals(0f, s.pictureTop, 0.01f)
         assertEquals(257f, s.pictureHeight, 0.01f)
         assertEquals(269f, s.belowTop, 0.01f)
         assertEquals(359f, s.padHeight!!, 0.01f)
-        val under = ScreenPictureArea.shaped(412f, 740f, 1.6f, barBottom = 100f)!!
-        assertEquals(100f, under.pictureTop, 0.01f)
-        assertEquals(100f + 257f + 12f, under.belowTop, 0.01f)
-        assertEquals(740f - 12f - under.belowTop, under.padHeight!!, 0.01f)
     }
 
     @Test
     fun noPadWhenTheRoomBelowIsTooShort() {
-        assertNull(ScreenPictureArea.shaped(915f, 300f, 1.6f, 0f))
+        assertNull(ScreenPictureArea.shaped(915f, 300f, 1.6f))
         // 100 + 12 + 139 + 12
-        assertNull(ScreenPictureArea.shaped(160f, 263f, 1.6f, 0f))
-        assertNotNull(ScreenPictureArea.shaped(160f, 264f, 1.6f, 0f))
-        assertNull(ScreenPictureArea.shaped(160f, 264f, 1.6f, 1f))
+        assertNull(ScreenPictureArea.shaped(160f, 263f, 1.6f))
+        assertNotNull(ScreenPictureArea.shaped(160f, 264f, 1.6f))
     }
 
     @Test
     fun noPadWithoutAShape() {
-        assertNull(ScreenPictureArea.shaped(412f, 640f, 0f, 0f))
-        assertNull(ScreenPictureArea.shaped(0f, 640f, 1.6f, 0f))
+        assertNull(ScreenPictureArea.shaped(412f, 640f, 0f))
+        assertNull(ScreenPictureArea.shaped(0f, 640f, 1.6f))
     }
 
     /** Fitting the phone the picture starts at the top bar's bottom: the
@@ -73,14 +69,23 @@ class ScreenPictureAreaTest {
         assertNull(ScreenPictureArea.fitted(20f, 700f, 700f, 0f))
     }
 
-    /** Half folded: the lid from the screen's top edge down to the fold, the
-     *  keys below it; nothing above the lid. */
+    /** Half folded: the lid from the top bar's bottom edge down to the
+     *  fold, the keys below it; the bar never over the lid (iOS photo, the
+     *  bar over Chrome's tabs, 2026-11-29 21:45). */
     @Test
-    fun halfFoldedTheLidRunsFromTheTopEdgeToTheFold() {
-        val lid = ScreenPictureArea.lid(foldTop = 420f, foldBottom = 432f)
-        assertEquals(0f, lid.pictureTop, 0.01f)
-        assertEquals(420f, lid.pictureHeight, 0.01f)
+    fun halfFoldedTheLidRunsFromTheBarsBottomToTheFold() {
+        val lid = ScreenPictureArea.lid(barBottom = 66f, foldTop = 420f, foldBottom = 432f)
+        assertEquals(66f, lid.pictureTop, 0.01f)
+        assertEquals(420f - 66f, lid.pictureHeight, 0.01f)
         assertEquals(432f, lid.belowTop, 0.01f)
         assertNull(lid.padHeight)
+        // However tall the bar's band (a status bar, a cutout), the lid is
+        // under it and never past the fold.
+        for (bar in 0..500 step 5) {
+            val l = ScreenPictureArea.lid(bar.toFloat(), 420f, 432f)
+            assertTrue(l.pictureTop >= bar)
+            assertTrue(l.pictureTop + l.pictureHeight <= maxOf(420f, bar.toFloat()) + 0.01f)
+            assertTrue(l.belowTop >= l.pictureTop + l.pictureHeight)
+        }
     }
 }

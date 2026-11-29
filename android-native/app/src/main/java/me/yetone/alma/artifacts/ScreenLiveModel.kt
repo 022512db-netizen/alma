@@ -740,6 +740,8 @@ class ScreenLiveModel(private val app: AppModel) {
 
     /** Feed a message as if the Mac had sent it (screenshot runs). */
     fun debugReceive(json: JsonValue) = handle(json)
+    /** Tests: a frame of the display, as one from the Mac. */
+    fun debugFrame(bmp: ImageBitmap) { frame = bmp }
 
     /**
      * A capture that timed out (or was cut short by the computer rebuilding

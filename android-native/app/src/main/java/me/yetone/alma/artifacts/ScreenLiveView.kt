@@ -72,6 +72,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -273,9 +274,9 @@ internal fun ScreenStatusText(live: ScreenLiveModel, linkDetail: Boolean, onTogg
 
 /** The picture, or why there is none. */
 @Composable
-internal fun ScreenContent(live: ScreenLiveModel, zoom: PageZoom, tellsCanvas: Boolean = true, onZoom: (PageZoom) -> Unit) {
+internal fun ScreenContent(live: ScreenLiveModel, zoom: PageZoom, tellsCanvas: Boolean = true, restHeight: Float? = null, onZoom: (PageZoom) -> Unit) {
     Box(Modifier.fillMaxSize()) {
-        ScreenPicture(live, zoom, tellsCanvas, onZoom)
+        ScreenPicture(live, zoom, tellsCanvas, restHeight, onZoom)
         if (live.hasPicture) ScreenMouseHint(Modifier.align(Alignment.TopCenter))
         if (live.hasPicture) ScreenFrozenBadge(live.frozen != null, Modifier.align(Alignment.TopCenter).padding(top = 10.dp))
         ScreenUnlockOverlay(live, Modifier.align(Alignment.BottomCenter))
@@ -307,7 +308,7 @@ private fun ScreenFrozenBadge(frozen: Boolean, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ScreenPicture(live: ScreenLiveModel, zoom: PageZoom, tellsCanvas: Boolean, onZoom: (PageZoom) -> Unit) {
+private fun ScreenPicture(live: ScreenLiveModel, zoom: PageZoom, tellsCanvas: Boolean, restHeight: Float?, onZoom: (PageZoom) -> Unit) {
     val err = live.lastError
     when {
         !live.connected && err != null && live.frame == null -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
@@ -333,7 +334,7 @@ private fun ScreenPicture(live: ScreenLiveModel, zoom: PageZoom, tellsCanvas: Bo
             }
             // A hardware keyboard drives the computer from anywhere on the
             // page, not only from the typing field.
-            Box(Modifier.fillMaxSize().screenHardwareKeys(live)) { ScreenStage(live, zoom, onZoom, tellsCanvas = tellsCanvas) }
+            Box(Modifier.fillMaxSize().screenHardwareKeys(live)) { ScreenStage(live, zoom, onZoom, tellsCanvas = tellsCanvas, restHeight = restHeight) }
         }
         else -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) { Spinner() }
     }
@@ -833,6 +834,12 @@ fun ScreenStage(
     /** Tells "Fit to phone screen" its room: off for the Screen tab's stage
      *  under the full page, which says the shape while it is up. */
     tellsCanvas: Boolean = true,
+    /** The room's height with the keyboard down, in dp, when the page
+     *  knows it: the shape "Fit to phone screen" asks for. The keys bar
+     *  shown takes its row for good, the keyboard only for a while; the
+     *  room the stage remembered couldn't tell them apart, and the Mac kept
+     *  the bar-less shape under the bar. */
+    restHeight: Float? = null,
 ) {
     // The old shape while the picture moves to a display of another
     // (ScreenLiveModel.shapeHold), then eased into the new one.
@@ -860,7 +867,7 @@ fun ScreenStage(
         // box it shows through grows with it, up to the room, so a phone
         // held upright stops looking at a strip of a magnified desktop and
         // sees as much of it as the screen can hold.
-        BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(modifier.fillMaxSize().testTag("screen.room"), contentAlignment = Alignment.Center) {
             val room = Size(maxWidth.value, maxHeight.value)
             val fit = screenStageFit(aspect, room)
             // "Fit to phone screen" asks for a display at this shape: this
@@ -868,7 +875,8 @@ fun ScreenStage(
             // the Mac's display), told while it is the one that says.
             val stageId = remember { Any() }
             val steady = remember { arrayOfNulls<Size>(1) }
-            val canvas = ScreenPhoneFit.steady(steady[0], room).also { steady[0] = it }
+            val canvas = ScreenPhoneFit.steady(if (restHeight != null) null else steady[0],
+                if (restHeight != null) Size(room.width, maxOf(room.height, restHeight)) else room).also { steady[0] = it }
             LaunchedEffect(canvas, tellsCanvas) {
                 if (tellsCanvas) live.notePhoneCanvas(canvas, stageId) else live.dropPhoneCanvas(stageId)
             }
@@ -916,7 +924,7 @@ fun ScreenStage(
             // magnified page, and centring them in the box would hide half
             // the overflow above the top with no way to drag it down.
             Box(
-                Modifier.size(viewport.width.dp, viewport.height.dp).clipToBounds().background(Color.Black),
+                Modifier.size(viewport.width.dp, viewport.height.dp).clipToBounds().background(Color.Black).testTag("screen.stage"),
             ) {
                 Box(Modifier.placedLayer(fit.width * zoom.scale, fit.height * zoom.scale, zoom.offset)) {
                     ScreenLayers(live)

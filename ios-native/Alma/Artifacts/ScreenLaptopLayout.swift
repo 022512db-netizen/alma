@@ -453,12 +453,16 @@ struct ScreenLaptopLayout<Screen: View, Side: View>: View {
     let lit: Bool
     /// The picture's zoom (it widens the box the picture shows through).
     let zoom: CGFloat
-    /// Unfolded, the picture's room is the whole screen, edge to edge:
-    /// the page's bars float over it as glass rather than taking rows.
+    /// Unfolded, the picture's room is the whole page under the top bar,
+    /// edge to edge: the keys bar floats over its bottom as glass, and the
+    /// picture keeps above where the bar rests (`restBottom`).
     var fills = false
     /// Where a bar floating over the bottom starts (global), as ScreenStage
     /// takes it.
     var underTop: CGFloat? = nil
+    /// Where the picture's room ends with the keyboard down (global), as
+    /// ScreenStage takes it.
+    var restBottom: CGFloat? = nil
     var onRooms: (ScreenLaptopRooms) -> Void = { _ in }
     @ViewBuilder let screen: () -> Screen
     @ViewBuilder let side: (HorizontalEdge) -> Side
@@ -493,15 +497,18 @@ struct ScreenLaptopLayout<Screen: View, Side: View>: View {
             let fullRoom = CGSize(width: g.size.width, height: fills && !folded ? g.size.height : Self.fullRoomHeight(
                 size: g.size.height, bottomInset: g.safeAreaInsets.bottom, top: global.minY, visibleBottom: visibleBottom))
             // The lid and the keys under it, as the page's picture area
-            // has them (the lid from the screen's top edge: the bars float).
+            // has them (the lid from the top bar's bottom edge).
             let area = ScreenPictureArea.lid(page: g.size, split: split)
             let lidRoom = area.picture.size
             let deck = area.below ?? .zero
             let room = folded ? lidRoom : fullRoom
             let follows = folded || deckShown
             let stageSteady = follows || steady.width != room.width || room.height > steady.height ? room : steady
-            let open = ScreenStage.open(room, maxY: global.minY + room.height, underTop: folded ? nil : underTop)
-            let laid = Self.picture(aspect, room: open, steady: stageSteady, zoom: zoom, width: room.width)
+            let rest = follows ? nil : restBottom
+            let open = ScreenStage.rested(ScreenStage.open(room, maxY: global.minY + room.height, underTop: folded ? nil : underTop),
+                                          top: global.minY, restBottom: rest)
+            let laid = Self.picture(aspect, room: open, steady: ScreenStage.rested(stageSteady, top: global.minY, restBottom: rest),
+                                    zoom: zoom, width: room.width)
             let full = folded ? Self.picture(aspect, room: fullRoom, steady: fullRoom, zoom: zoom) : laid
             let lid = Self.picture(aspect, room: lidRoom, steady: lidRoom, zoom: zoom)
             let from = origin.map { $0.offsetBy(dx: -global.minX, dy: -global.minY) } ?? full
@@ -515,6 +522,23 @@ struct ScreenLaptopLayout<Screen: View, Side: View>: View {
                                           clearAt: min(max(Double(clear), ScreenLaptopMotion.lightFloor), 0.9),
                                           barOnDeck: holdsBar)
             ZStack(alignment: .top) {
+                #if DEBUG
+                // The lid the picture fills, top bar to hinge, for a UI test
+                // to measure it against (the stage inside is moved there).
+                // The element is the lid's size: one the page's size lay
+                // over the keys and took XCUITest's taps on them.
+                if folded {
+                    Color.black.opacity(0.01)
+                        .frame(width: area.picture.width, height: area.picture.height)
+                        .accessibilityElement()
+                        .accessibilityLabel(Text(verbatim: "room"))
+                        .accessibilityIdentifier("screen.room")
+                        .allowsHitTesting(false)
+                        .offset(x: area.picture.minX, y: area.picture.minY)
+                        .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
+                        .allowsHitTesting(false)
+                }
+                #endif
                 if deckShown || deckReady {
                     ScreenLaptopDeck(live: live, picture: lid.size, bottomInset: deckBottom,
                                      lit: lit && deckShown, side: side)
@@ -541,10 +565,8 @@ struct ScreenLaptopLayout<Screen: View, Side: View>: View {
         }
         // The deck reaches the bottom edge and keeps its keys clear of the
         // home indicator itself; the screen's middle is the window's. The
-        // lid reaches the top edge, as the flat page does: the status bar
-        // and the top bar float over the picture. (Respecting the top, the
-        // lid began under the status bar: a band of black across the top
-        // of a Duo half folded, fitting the phone, 2026-11-29.)
+        // top is the top bar's (the page puts this under it), so there is
+        // no safe area left there to ignore.
         .ignoresSafeArea(.container, edges: fills && !folded ? .all : [.top, .bottom])
         // Where the page's safe area ends: above the keyboard bar and the
         // keyboard, whatever the reader above makes of them.

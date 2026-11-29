@@ -14,7 +14,10 @@ final class ScreenCanvasFitUITests: XCTestCase {
     override func setUp() { continueAfterFailure = true }
     override func tearDown() { XCUIDevice.shared.orientation = .portrait }
 
-    private func launch(folded: Bool, keys: Bool) -> XCUIApplication {
+    /// `keys` nil: the keys bar left to the app, so its own button can turn
+    /// it (a launch argument outranks what the app sets: tapping Hide keys
+    /// did nothing).
+    private func launch(folded: Bool, keys: Bool?) -> XCUIApplication {
         let app = XCUIApplication()
         var env = [
             "ALMA_DEV_SCREEN_MOUSE": "cursor", "ALMA_DEV_SCREEN_FULL": "1",
@@ -23,8 +26,9 @@ final class ScreenCanvasFitUITests: XCTestCase {
         if folded { env["ALMA_DEV_SCREEN_LAPTOP"] = "1" }
         app.launchEnvironment = env
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-                                "-screen.keysShown", keys ? "YES" : "NO", "-screen.fitPhone", "YES",
+                                "-screen.fitPhone", "YES",
                                 "-screen.mouseHintSeen", "YES", "-screen.touchHintSeen", "YES"]
+        if let keys { app.launchArguments += ["-screen.keysShown", keys ? "YES" : "NO"] }
         app.launch()
         return app
     }
@@ -114,8 +118,11 @@ final class ScreenCanvasFitUITests: XCTestCase {
         }
         guard let (p, picture) = last else { return XCTFail("\(tag): no probe or stage") }
         let window = app.windows.firstMatch.frame
-        let close = app.buttons["Close"].firstMatch
-        let bar = close.exists ? close.frame : .zero
+        // The Close in sight: in the top bar's band, or on the deck below
+        // the lid when half folded with room (the page under the cover
+        // keeps one of its own, out of sight).
+        let closes = app.buttons.matching(NSPredicate(format: "label == 'Close'")).allElementsBoundByIndex
+        let bar = (closes.first { $0.isHittable } ?? closes.first { $0.exists })?.frame ?? .zero
         let told = p.told ?? .zero
         let c = p.container
         let marginX = (picture.minX - c.minX, c.maxX - picture.maxX)
@@ -134,18 +141,35 @@ final class ScreenCanvasFitUITests: XCTestCase {
         XCTAssertEqual(told.height, c.height, accuracy: 1, "\(tag): told \(told) for a container \(c)")
         XCTAssertEqual(ratio(p.mac), ratio(told), accuracy: ratio(told) * 0.005, "\(tag): the Mac's \(p.mac) is not the told shape \(told)")
         XCTAssertTrue(Self.fills(picture, c), "\(tag): picture \(picture) doesn't fill container \(c)")
-        XCTAssertGreaterThanOrEqual(c.minY, bar.maxY - 0.5, "\(tag): the top bar \(bar) over the container \(c)")
-        XCTAssertGreaterThanOrEqual(picture.minY, bar.maxY - 0.5, "\(tag): the top bar \(bar) over the picture \(picture)")
+        // The bar never covers the picture: above it, or below it on the deck.
+        let clear = { (r: CGRect) in bar.maxY <= r.minY + 0.5 || bar.minY >= r.maxY - 0.5 }
+        XCTAssertTrue(clear(c), "\(tag): the top bar \(bar) over the container \(c)")
+        XCTAssertTrue(clear(picture), "\(tag): the top bar \(bar) over the picture \(picture)")
     }
 
     private func toggleKeys(_ app: XCUIApplication, show: Bool) {
         // The page under the cover keeps a top bar of its own, out of sight.
-        let all = app.buttons.matching(identifier: show ? "Show keys" : "Hide keys")
-        XCTAssertTrue(all.firstMatch.waitForExistence(timeout: 10), "no \(show ? "Show" : "Hide") keys button")
-        guard let b = all.allElementsBoundByIndex.last(where: { $0.isHittable }) else {
-            return XCTFail("no \(show ? "Show" : "Hide") keys button in sight")
+        // Its button still reads as hittable, so tap each until the
+        // keys button turns over.
+        let label = show ? "Show keys" : "Hide keys", other = show ? "Hide keys" : "Show keys"
+        let all = app.buttons.matching(identifier: label)
+        XCTAssertTrue(all.firstMatch.waitForExistence(timeout: 10), "no \(label) button")
+        let shown = { app.buttons.matching(identifier: other).allElementsBoundByIndex.filter(\.isHittable).count }
+        let before = shown()
+        for b in all.allElementsBoundByIndex where b.isHittable {
+            b.tap()
+            for _ in 0..<10 where shown() <= before { usleep(300_000) }
+            if shown() > before { return }
         }
-        b.tap()
+        XCTFail("no \(label) button in sight turned the keys")
+    }
+
+    /// The keys bar up by its own button, if a run before left it down.
+    private func keysUp(_ app: XCUIApplication) {
+        let show = app.buttons.matching(identifier: "Show keys")
+        if show.firstMatch.waitForExistence(timeout: 3), show.allElementsBoundByIndex.contains(where: \.isHittable) {
+            toggleKeys(app, show: true)
+        }
     }
 
     /// A Duo half folded (the laptop: the lid above the hinge), with the
@@ -162,8 +186,9 @@ final class ScreenCanvasFitUITests: XCTestCase {
     /// Flat, upright, in mouse mode: the picture over the trackpad. The
     /// keys bar hidden then shown again: the canvas is told again each time.
     func testFlat() {
-        let app = launch(folded: false, keys: true)
+        let app = launch(folded: false, keys: nil)
         XCTAssertTrue(app.otherElements["screen.stage"].firstMatch.waitForExistence(timeout: 30), "no stage")
+        keysUp(app)
         measure("flat-keys-on", app, folded: false)
         toggleKeys(app, show: false)
         measure("flat-keys-off", app, folded: false)
@@ -173,8 +198,9 @@ final class ScreenCanvasFitUITests: XCTestCase {
 
     /// Sideways (an iPhone, an iPad): between the bars, clear of the sides.
     func testSideways() {
-        let app = launch(folded: false, keys: true)
+        let app = launch(folded: false, keys: nil)
         XCTAssertTrue(app.otherElements["screen.stage"].firstMatch.waitForExistence(timeout: 30), "no stage")
+        keysUp(app)
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(2)
         measure("sideways-keys-on", app, folded: false)

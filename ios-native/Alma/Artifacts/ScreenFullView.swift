@@ -1,10 +1,10 @@
 // The Mac's screen filling the phone: the one page that turns with it. A
 // desktop is wider than it is tall, so the phone on its side shows it at
-// about twice the size the portrait tab can. The picture fills the screen
-// edge to edge; a thin bar on top (close, status, rotate, mouse mode, mic,
-// keyboard toggle) and the keyboard bar below when wanted (on by default
-// upright, off on the side) float over it as glass, never taking a row of
-// their own.
+// about twice the size the portrait tab can. A thin bar on top (close,
+// status, rotate, mouse mode, mic, keyboard toggle) has a band of its own
+// across the top, just under the status bar; the picture has everything
+// below it, edge to edge, and the keyboard bar (when wanted) floats over
+// its bottom as glass.
 
 import SwiftUI
 
@@ -110,8 +110,6 @@ struct ScreenFullView: View {
     @State private var barHeight: CGFloat = 0
     /// The top safe inset where the top bar sits; 0 sideways on a phone.
     @State private var barTopInset: CGFloat = 1
-    /// Where the top bar ends (global).
-    @State private var topBarBottom: CGFloat?
 
     private var landscape: Bool { vertical == .compact }
     private var posture: Bool { hostFolded ?? laptopPosture }
@@ -138,12 +136,35 @@ struct ScreenFullView: View {
             Color.black.ignoresSafeArea()
                 .modifier(ScreenLaptopReach(progress: progress, reach: reach))
                 .opacity(veil)
-            ScreenLaptopLayout(live: live, folded: shownLaptop, progress: progress, origin: origin,
-                               deckShown: deckShown, deckReady: deckReady, lit: lit, zoom: zoom.scale,
-                               fills: !(shownLaptop || deckShown), underTop: barTop,
-                               onRooms: { rooms = $0 }) {
-                content.opacity(pictureOpacity)
-            } side: { deckSide($0) }
+            // Two bands, the bar's above the picture's, whatever the safe
+            // area: the bar keeps to the top (only the status bar and the
+            // camera above it) and the picture, the lid and the keys start
+            // at its bottom edge. Floating over the picture, the bar sat
+            // under a Duo's tall status bar, 70 points down, right over the
+            // Mac's menu bar and Chrome's tabs (photo, 2026-11-29 21:45).
+            // Folded with room beside the trackpad, the bar is on the deck
+            // instead and its band goes: the lid is the Mac's screen from
+            // the top down to the hinge.
+            VStack(spacing: 0) {
+                if !barOnDeck {
+                    topBar
+                        .modifier(ScreenLaptopReach(progress: progress, reach: reach))
+                        .opacity(veil)
+                        .transition(.opacity)
+                        // Still above the picture's band, as when it floated
+                        // over it: whatever the stage draws past its frame
+                        // stays under the bar.
+                        .zIndex(1)
+                }
+                ScreenLaptopLayout(live: live, folded: shownLaptop, progress: progress, origin: origin,
+                                   deckShown: deckShown, deckReady: deckReady, lit: lit, zoom: zoom.scale,
+                                   fills: !(shownLaptop || deckShown), underTop: barTop,
+                                   restBottom: padWanted ? nil : restBottom,
+                                   onRooms: { rooms = $0 }) {
+                    content.opacity(pictureOpacity)
+                } side: { deckSide($0) }
+            }
+            .animation(M.enter.animation(barOnDeck ? M.darkOut : M.lightIn), value: barOnDeck)
         }
         .onScreenLaptopPosture { now in
             guard hostFolded == nil else { return }
@@ -168,21 +189,9 @@ struct ScreenFullView: View {
             guard old != on else { return }
             if settled { postureChanged(on) } else { snap(on) }
         }
-        // The bars float over the picture: one taking a row left a band of
-        // black above the picture and pushed its bottom under the keys.
-        .overlay(alignment: .top) {
-            topBar
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { topBarBottom = $0 }
-                .modifier(ScreenLaptopReach(progress: progress, reach: reach))
-                .opacity(veil)
-                // Folded, the bar is on the deck beside the trackpad: over
-                // the lid it covered the top of the Mac's screen (a Duo
-                // half folded, 2026-11-29). It goes as the deck lights.
-                .opacity(barOnDeck ? 0 : 1)
-                .allowsHitTesting(!barOnDeck)
-                .accessibilityHidden(barOnDeck)
-                .animation(M.enter.animation(barOnDeck ? M.darkOut : M.lightIn), value: barOnDeck)
-        }
+        // The keys bar floats over the page's bottom, below the picture
+        // (ScreenStage.restBottom): one taking a row in the stack pushed
+        // the picture's bottom under the keys.
         .overlay(alignment: .bottom) {
             VStack(spacing: 0) {
                 if live.locked, live.connected {
@@ -585,6 +594,8 @@ struct ScreenFullView: View {
         .padding(.top, barTopInset == 0 ? 12 : 6)
         .padding(.bottom, 6)
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { barTopInset = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("screen.topBar")
     }
 
     /// The bar on the deck, folded: close and the status left of the
@@ -775,6 +786,8 @@ struct ScreenFullView: View {
                 .padding(.bottom, 4)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { barTop = $0.minY; barHeight = $0.height }
                 .onDisappear { barTop = nil }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("screen.keysBar")
                 .transition(.opacity.animation(M.enter.animation(M.darkOut)))
         } else if live.bound, live.dictation.state != .idle {
             // Keys hidden (landscape): the words float over the picture.
@@ -814,6 +827,14 @@ struct ScreenFullView: View {
             + String(format: "%.1f,%.1f,%.1f,%.1f", container.minX, container.minY, container.width, container.height)
     }
 
+    /// Where the picture's room ends with the software keyboard down
+    /// (global): the keys bar's top where it rests, or, with the bar
+    /// hidden, the home indicator's. The page fills to the window's bottom
+    /// edge; the picture keeps to what the bars leave.
+    private var restBottom: CGFloat? {
+        Self.restFloor.map { $0 - (barTop == nil ? 0 : barHeight) }
+    }
+
     nonisolated static func text(_ r: CGRect) -> String {
         String(format: "%.0f,%.0f %.0f×%.0f", r.minX, r.minY, r.width, r.height)
     }
@@ -841,7 +862,6 @@ struct ScreenFullView: View {
         } else if live.hasPicture {
             GeometryReader { g in
                 let frame = g.frame(in: .global)
-                let top = (topBarBottom ?? frame.minY + g.safeAreaInsets.top + 42) - frame.minY
                 let barRoom = barTop == nil ? 0 : barHeight
                 // The bar's top comes a pass late: as the keyboard rises it
                 // still says where the bar was, below the page's new end.
@@ -854,9 +874,12 @@ struct ScreenFullView: View {
                 let rest = Self.restFloor
                 let lifted = rest.map { frame.maxY < $0 - 1 } ?? false
                 let steadyBottom = lifted ? max(bottom, rest! - barRoom - frame.minY) : bottom
+                // The page starts at the top bar's bottom edge (the bar has a
+                // band of its own above it): nothing of it is under the bar.
+                let top: CGFloat = 0
                 let split = !padWanted ? nil : fitsPhone
                     ? ScreenPictureArea.fitted(page: g.size, top: top, floor: bottom, steadyFloor: steadyBottom)
-                    : ScreenPictureArea.shaped(page: g.size, aspect: aspect, barBottom: top, floor: bottom)
+                    : ScreenPictureArea.shaped(page: g.size, aspect: aspect, floor: bottom)
                 // Fitting the phone, the room the Mac's display is made at
                 // is what shows of the picture: below the top bar, above the
                 // keys bar (where it rests), clear of the screen's sides.
@@ -883,7 +906,7 @@ struct ScreenFullView: View {
                     // page's nor the lid's: the Mac's display waits for
                     // where it ends rather than being made at both.
                     ScreenStage(live: live, zoom: $zoom, followsRoom: follows,
-                                underTop: follows && !lifts ? nil : barTop,
+                                underTop: follows && !lifts ? nil : barTop, restBottom: follows ? nil : restBottom,
                                 tellsCanvas: shownLaptop || !deckShown)
                         .frame(width: area.picture.width, height: area.picture.height)
                         .offset(x: area.picture.minX, y: area.picture.minY)
@@ -934,16 +957,14 @@ struct ScreenFullView: View {
 /// for every way the page is laid out: whatever black is left above the
 /// picture or at its sides, and the keys and trackpad under it, follow from
 /// it, and with "Fit to phone screen" on the Mac's display is made at the
-/// shape of `picture`. At the Mac's own shape it starts at the screen's top
-/// edge and runs edge to edge, the bars floating over it. Fitting the
-/// phone it is what the bars leave: from the top bar's bottom to the keys
-/// bar's top (where it rests) and clear of the sides' safe area, so the
-/// Mac's display, made at that shape, fills it and no bar covers the Mac's
-/// menu bar or Dock. (Fitted to the whole screen, the top bar sat on the
-/// Mac's menu bar, a Duo half folded, 2026-11-30; the band of black above
-/// a fitted picture the day before was a Mac that hadn't made the display.)
+/// shape of `picture`. The page is what the top bar leaves: it starts at the
+/// bar's bottom edge and runs edge to edge, so nothing of the picture is
+/// ever under the bar (photo, 2026-11-29 21:45). Fitting the phone it is
+/// also clear of the keys bar (where it rests) and the sides' safe area, so
+/// the Mac's display, made at that shape, fills it and no bar covers the
+/// Mac's menu bar or Dock (a Duo half folded, 2026-11-30).
 struct ScreenPictureArea: Equatable {
-    /// Where the picture is, in the page's space (the screen, edge to edge).
+    /// Where the picture is, in the page's space (under the top bar, edge to edge).
     let picture: CGRect
     /// What is under it: the keys and trackpad below the hinge, or the
     /// trackpad above the keys bar. Nil when the picture has the page, or
@@ -1002,13 +1023,12 @@ struct ScreenPictureArea: Equatable {
     /// Flat in mouse mode, the phone upright, the Mac's own shape: the
     /// picture across the top and a trackpad in the room left between it
     /// and the keys, so the thumb drives the pointer without covering the
-    /// picture (Discord: 羡鱼). The shape is the Mac's, so some black is
-    /// left whatever is done: it goes under the top bar (ending at
-    /// `barBottom`), which keeps the Mac's menu bar in sight. Nil when the
-    /// room left is too short for a pad.
-    static func shaped(page: CGSize, aspect: CGFloat, barBottom: CGFloat, floor: CGFloat) -> ScreenPictureArea? {
+    /// picture (Discord: 羡鱼). The shape is the Mac's: the picture right
+    /// under the top bar, the Mac's menu bar in sight. Nil when the room
+    /// left is too short for a pad.
+    static func shaped(page: CGSize, aspect: CGFloat, floor: CGFloat) -> ScreenPictureArea? {
         guard page.width > 2 * gap, aspect > 0, aspect.isFinite else { return nil }
-        let picture = CGRect(x: 0, y: max(0, barBottom), width: page.width, height: (page.width / aspect).rounded(.down))
+        let picture = CGRect(x: 0, y: 0, width: page.width, height: (page.width / aspect).rounded(.down))
         // Checked before the rect: CGRect's height drops a negative's sign.
         guard floor - gap - (picture.maxY + gap) >= minPad else { return nil }
         return split(picture, page: page, floor: floor)

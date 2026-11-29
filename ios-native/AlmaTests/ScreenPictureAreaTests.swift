@@ -11,34 +11,37 @@ final class ScreenPictureAreaTests: XCTestCase {
         XCTAssertNil(a.below)
     }
 
-    /// Half folded: the lid from the screen's top edge down to the hinge,
-    /// the keys below it; no band above the lid (photo, 2026-11-29 16:57).
-    func testHalfFoldedTheLidRunsFromTheTopEdgeToTheHinge() {
+    /// Half folded: the lid from the page's top (the top bar's bottom edge)
+    /// down to the hinge, the keys below it; no band between the bar and
+    /// the lid (photo, 2026-11-29 16:57).
+    func testHalfFoldedTheLidRunsFromThePagesTopToTheHinge() {
         let a = ScreenPictureArea.lid(page: CGSize(width: 466, height: 951), split: ScreenLaptopSplit(top: 440, gap: 30, bottom: 481))
         XCTAssertEqual(a.picture, CGRect(x: 0, y: 0, width: 466, height: 440))
         XCTAssertEqual(a.below, CGRect(x: 0, y: 470, width: 466, height: 481))
     }
 
-    func testUprightAtTheMacsShapeThePictureUnderTheBarAndAPadBelow() throws {
-        // iPhone 17 Pro upright, a 16:10 Mac, the bar ending at 104, keys at 760.
-        let s = try XCTUnwrap(ScreenPictureArea.shaped(page: CGSize(width: 402, height: 874), aspect: 1.6, barBottom: 104, floor: 760))
-        XCTAssertEqual(s.picture, CGRect(x: 0, y: 104, width: 402, height: 251))
-        XCTAssertEqual(s.below?.minY, 104 + 251 + 12)
-        XCTAssertEqual(s.below?.maxY, 760 - 12)
+    /// The page is what the top bar leaves (it starts at the bar's bottom
+    /// edge): the picture at its top, never under the bar.
+    func testUprightAtTheMacsShapeThePictureAtThePagesTopAndAPadBelow() throws {
+        // iPhone 17 Pro upright under a bar ending at 104: a page 770 tall, a 16:10 Mac, keys at 656.
+        let s = try XCTUnwrap(ScreenPictureArea.shaped(page: CGSize(width: 402, height: 770), aspect: 1.6, floor: 656))
+        XCTAssertEqual(s.picture, CGRect(x: 0, y: 0, width: 402, height: 251))
+        XCTAssertEqual(s.below?.minY, 251 + 12)
+        XCTAssertEqual(s.below?.maxY, 656 - 12)
         XCTAssertEqual(s.below?.minX, 12)
         XCTAssertEqual(s.below?.width, 402 - 24)
     }
 
     func testNoPadWhenTheRoomBelowIsTooShort() {
         let page = CGSize(width: 402, height: 874)
-        XCTAssertNil(ScreenPictureArea.shaped(page: CGSize(width: 874, height: 402), aspect: 1.6, barBottom: 50, floor: 400))
-        XCTAssertNil(ScreenPictureArea.shaped(page: page, aspect: 1.6, barBottom: 104, floor: 104 + 251 + 12 + 139 + 12))
-        XCTAssertNotNil(ScreenPictureArea.shaped(page: page, aspect: 1.6, barBottom: 104, floor: 104 + 251 + 12 + 140 + 12))
+        XCTAssertNil(ScreenPictureArea.shaped(page: CGSize(width: 874, height: 354), aspect: 1.6, floor: 350))
+        XCTAssertNil(ScreenPictureArea.shaped(page: page, aspect: 1.6, floor: 251 + 12 + 139 + 12))
+        XCTAssertNotNil(ScreenPictureArea.shaped(page: page, aspect: 1.6, floor: 251 + 12 + 140 + 12))
     }
 
     func testNoPadWithoutAShape() {
-        XCTAssertNil(ScreenPictureArea.shaped(page: CGSize(width: 402, height: 874), aspect: 0, barBottom: 104, floor: 760))
-        XCTAssertNil(ScreenPictureArea.shaped(page: CGSize(width: 0, height: 874), aspect: 1.6, barBottom: 104, floor: 760))
+        XCTAssertNil(ScreenPictureArea.shaped(page: CGSize(width: 402, height: 874), aspect: 0, floor: 760))
+        XCTAssertNil(ScreenPictureArea.shaped(page: CGSize(width: 0, height: 874), aspect: 1.6, floor: 760))
     }
 
     /// Fitting the phone the picture starts at the top bar's bottom: the
