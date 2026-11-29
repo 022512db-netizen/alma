@@ -389,21 +389,16 @@ func (a *App) rcHostName() string {
 	return ""
 }
 
-// rcHostBar is the Alma side's computer: shown once there is another
-// computer to drive, it names the one the chat is on and switches it.
+// rcHostBar is the Alma side's computer: it names the one the chat is on
+// and switches it. Shown wherever the Alma/Herdr toggle is, as Herdr's
+// head shows its computer, so adding the first other computer is found
+// here too (starryard: it was only under Herdr's "This computer").
 func (a *App) rcHostBar(c *ui.Context, p *theme.Palette) {
 	r := a.rcRoot()
-	st := a.rcHosts()
-	remote := false
-	for _, h := range st.Hosts {
-		if h.Remote {
-			remote = true
-			break
-		}
-	}
-	if !remote && r.rc.sel == "" {
+	if r.hds.reg == nil {
 		return
 	}
+	st := a.rcHosts()
 	front := a.rcFront()
 	var cur *herdr.Host
 	if front.rc.parent != nil {
