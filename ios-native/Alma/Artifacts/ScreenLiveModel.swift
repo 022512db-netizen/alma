@@ -1022,6 +1022,12 @@ final class ScreenLiveModel: Identifiable {
                 ["id": 2, "name": "Studio Display", "width": 2560, "height": 1440],
             ],
         ]
+        // ALMA_DEV_SCREEN_PHONE_DISPLAY=1: a Mac that can make a display at
+        // the phone's shape (and keeps its own, as one with no screen does).
+        if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_PHONE_DISPLAY"] == "1", case .object(var o) = status {
+            o["phoneDisplay"] = .bool(false)
+            status = .object(o)
+        }
         handle(status)
         seedFakeFrame()
         if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_CURSOR_SHAPE"] == "1" { debugSendCursorShape() }

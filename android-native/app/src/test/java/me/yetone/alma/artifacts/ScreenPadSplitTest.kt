@@ -3,6 +3,7 @@ package me.yetone.alma.artifacts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Mouse mode upright: the picture on top, a trackpad below it (Discord: 羡鱼). */
@@ -12,7 +13,7 @@ class ScreenPadSplitTest {
         val s = ScreenPadSplit.make(412f, 640f, 1.6f)!!
         assertEquals(257f, s.pictureHeight, 0.01f)
         assertEquals(269f, s.padTop, 0.01f)
-        assertEquals(359f, s.padHeight, 0.01f)
+        assertEquals(359f, s.padHeight!!, 0.01f)
     }
 
     @Test
@@ -34,14 +35,24 @@ class ScreenPadSplitTest {
         val s = ScreenPadSplit.fitted(412f, 700f, 700f)!!
         assertEquals(700f - 12f - 140f - 12f, s.pictureHeight, 0.01f)
         assertEquals(s.pictureHeight + 12f, s.padTop, 0.01f)
-        assertEquals(140f, s.padHeight, 0.01f)
+        assertEquals(140f, s.padHeight!!, 0.01f)
     }
 
     @Test
     fun fittingTheKeyboardCoversThePadNotThePicture() {
         val up = ScreenPadSplit.fitted(412f, 400f, 700f)!!
         assertEquals(ScreenPadSplit.fitted(412f, 700f, 700f)!!.pictureHeight, up.pictureHeight, 0.01f)
-        assertEquals(0f, up.padHeight, 0.01f)
+        assertNull(up.padHeight)
+    }
+
+    /** A pad is its least height or not there: the keys bar over a pad laid
+     *  out to the bar-less room left a sliver (iOS photo, 2026-11-29). */
+    @Test
+    fun fittingNeverASliverOfAPad() {
+        for (h in 250..700) {
+            val s = ScreenPadSplit.fitted(466f, h.toFloat(), 700f)!!
+            s.padHeight?.let { assertTrue(it >= ScreenPadSplit.MIN_PAD) }
+        }
     }
 
     @Test

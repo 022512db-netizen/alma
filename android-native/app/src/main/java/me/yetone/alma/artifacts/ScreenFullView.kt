@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
@@ -265,32 +266,43 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             // a zoom stays in the split: the whole room would make the Mac's
             // display again at its shape.
             val fits = ScreenFitPhone.on && live.phoneDisplayOffered
-            val steadyRoom = remember { floatArrayOf(0f, 0f) }
-            if (steadyRoom[0] != maxWidth.value || maxHeight.value > steadyRoom[1]) {
-                steadyRoom[0] = maxWidth.value; steadyRoom[1] = maxHeight.value
-            }
+            // The keys bar rides on the keyboard (imePadding below): the room
+            // as it is with the keyboard down. Showing or hiding the bar
+            // moves the picture, the keyboard doesn't. (The tallest room yet
+            // kept the bar-less one, and left the pad 140 less the bar: a
+            // sliver.)
+            val imeLift = if (live.bound && showsKeys && tabletop == null)
+                with(density) { WindowInsets.ime.getBottom(density).toDp().value } else 0f
+            val steadyHeight = maxHeight.value + imeLift
             val split = if (ScreenPointerMode.mouse && live.hasPicture &&
                 !landscape && tabletop == null && (fits || zoom.scale <= 1f)
             ) {
-                if (fits) ScreenPadSplit.fitted(maxWidth.value, maxHeight.value, steadyRoom[1])
+                if (fits) ScreenPadSplit.fitted(maxWidth.value, maxHeight.value, steadyHeight)
                 else ScreenPadSplit.make(maxWidth.value, maxHeight.value, aspect)
             } else null
             var lastSplit by remember { mutableStateOf(split) }
-            if (split != null) lastSplit = split
+            if (split?.padHeight != null) lastSplit = split
+            LaunchedEffect(split) {
+                android.util.Log.i("Alma", "screen pad split: " + (split?.let {
+                    "picture 0,0 ${maxWidth.value.toInt()}×${it.pictureHeight.toInt()} pad " +
+                        (it.padHeight?.let { h -> "${ScreenPadSplit.GAP.toInt()},${it.padTop.toInt()} ${(maxWidth.value - 2 * ScreenPadSplit.GAP).toInt()}×${h.toInt()}" } ?: "none")
+                } ?: "none") + " in ${maxWidth.value.toInt()}×${maxHeight.value.toInt()} lift ${imeLift.toInt()}" + if (fits) " fitted" else "")
+            }
             val roomWidth = maxWidth.value
             // Same node either way, only its height changes: the picture is
             // never rebuilt as the pad comes and goes.
             Box(Modifier.fillMaxWidth().then(if (split != null) Modifier.height(split.pictureHeight.dp) else Modifier.fillMaxSize())) {
                 ScreenContent(live, zoom) { zoom = it }
             }
-            androidx.compose.animation.AnimatedVisibility(split != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
-                val s = split ?: lastSplit
-                if (s != null) {
+            androidx.compose.animation.AnimatedVisibility(split?.padHeight != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+                val s = split?.takeIf { it.padHeight != null } ?: lastSplit
+                val padHeight = s?.padHeight
+                if (s != null && padHeight != null) {
                     val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
                     val picture = androidx.compose.ui.geometry.Size(roomWidth, s.pictureHeight)
                     Box(
                         Modifier.padding(start = ScreenPadSplit.GAP.dp, top = s.padTop.dp)
-                            .size((roomWidth - 2 * ScreenPadSplit.GAP).dp, s.padHeight.dp)
+                            .size((roomWidth - 2 * ScreenPadSplit.GAP).dp, padHeight.dp)
                             .clip(shape)
                             .background(Theme.Surface.composer.copy(alpha = 0.55f), shape)
                             .border(1.dp, Theme.Surface.separator.copy(alpha = 0.6f), shape),

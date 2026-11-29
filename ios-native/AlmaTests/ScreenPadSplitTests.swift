@@ -8,10 +8,10 @@ final class ScreenPadSplitTests: XCTestCase {
         // iPhone 17 Pro upright, a 16:10 Mac, the bar ending at 104, keys at 760.
         let s = try XCTUnwrap(ScreenPadSplit.make(width: 402, aspect: 1.6, top: 104, bottom: 760))
         XCTAssertEqual(s.picture, CGRect(x: 0, y: 104, width: 402, height: 251))
-        XCTAssertEqual(s.pad.minY, 104 + 251 + 12)
-        XCTAssertEqual(s.pad.maxY, 760 - 12)
-        XCTAssertEqual(s.pad.minX, 12)
-        XCTAssertEqual(s.pad.width, 402 - 24)
+        XCTAssertEqual(s.pad?.minY, 104 + 251 + 12)
+        XCTAssertEqual(s.pad?.maxY, 760 - 12)
+        XCTAssertEqual(s.pad?.minX, 12)
+        XCTAssertEqual(s.pad?.width, 402 - 24)
     }
 
     func testNoPadWhenTheRoomBelowIsTooShort() {
@@ -30,15 +30,26 @@ final class ScreenPadSplitTests: XCTestCase {
         // Its height is the Mac's display to come, not the Mac's shape now.
         let s = try XCTUnwrap(ScreenPadSplit.fitted(width: 402, top: 104, bottom: 760, steadyBottom: 760))
         XCTAssertEqual(s.picture, CGRect(x: 0, y: 104, width: 402, height: 760 - 12 - 140 - 12 - 104))
-        XCTAssertEqual(s.pad.height, ScreenPadSplit.minPad)
-        XCTAssertEqual(s.pad.minY, s.picture.maxY + ScreenPadSplit.gap)
+        XCTAssertEqual(s.pad?.height, ScreenPadSplit.minPad)
+        XCTAssertEqual(s.pad?.minY, s.picture.maxY + ScreenPadSplit.gap)
     }
 
     func testFittingTheKeyboardCoversThePadNotThePicture() throws {
         let flat = try XCTUnwrap(ScreenPadSplit.fitted(width: 402, top: 104, bottom: 760, steadyBottom: 760))
         let typing = try XCTUnwrap(ScreenPadSplit.fitted(width: 402, top: 104, bottom: 420, steadyBottom: 760))
         XCTAssertEqual(typing.picture, flat.picture)
-        XCTAssertEqual(typing.pad.height, 0)
+        XCTAssertNil(typing.pad)
+    }
+
+    /// The Duo's keys bar over a pad laid out to the bar-less bottom left a
+    /// strip 6 points tall (photo, 2026-11-29): a pad is its least height
+    /// or not there, whatever the keyboard leaves of it.
+    func testFittingNeverASliverOfAPad() throws {
+        for bottom in stride(from: CGFloat(300), through: 760, by: 1) {
+            let s = try XCTUnwrap(ScreenPadSplit.fitted(width: 466, top: 104, bottom: bottom, steadyBottom: 760))
+            XCTAssertEqual(s.picture.height, 760 - 12 - 140 - 12 - 104)
+            if let pad = s.pad { XCTAssertGreaterThanOrEqual(pad.height, ScreenPadSplit.minPad) }
+        }
     }
 
     func testFittingNoSplitWithoutRoom() {

@@ -106,6 +106,8 @@ struct ScreenFullView: View {
     @State private var settled = false
     /// Where the floating keyboard bar starts (global); nil when it is not up.
     @State private var barTop: CGFloat?
+    /// The floating keyboard bar's height, its padding in.
+    @State private var barHeight: CGFloat = 0
     /// The top safe inset where the top bar sits; 0 sideways on a phone.
     @State private var barTopInset: CGFloat = 1
     /// Where the top bar ends (global).
@@ -130,9 +132,6 @@ struct ScreenFullView: View {
     @AppStorage(ScreenLiveModel.fitPhoneKey) private var fitPhone = false
     /// "Fit to phone screen" is on and the Mac can make the display.
     private var fitsPhone: Bool { fitPhone && live.phoneDisplayOffered }
-    /// The pad split's bottom as it was before the keyboard came up (width,
-    /// bottom): only its width, or a lower bottom, replaces it.
-    @State private var padSteady: CGSize = .zero
 
     var body: some View {
         ZStack {
@@ -683,7 +682,7 @@ struct ScreenFullView: View {
             ScreenKeyboardBar(live: live, floating: true)
                 .padding(.horizontal, 8)
                 .padding(.bottom, 4)
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { barTop = $0.minY; barHeight = $0.height }
                 .onDisappear { barTop = nil }
                 .transition(.opacity.animation(M.enter.animation(M.darkOut)))
         } else if live.bound, live.dictation.state != .idle {
@@ -702,6 +701,22 @@ struct ScreenFullView: View {
         if live.windowClosedNotice { return String(localized: "The window was closed") }
         if live.clipboardNotice { return String(localized: "Copied from the computer") }
         return live.pictureStatus(detail: linkDetail)
+    }
+
+    /// Where the keys bar's bottom rests with the software keyboard down
+    /// (global): the window's bottom less the window's own inset, which
+    /// never counts the keyboard. Worked out afresh each layout: the page
+    /// shrinks before the keyboard's notification comes (a floor kept while
+    /// it was "down" was already the lifted one), and the proxy's bottom
+    /// inset counts the keyboard even once the page has shrunk above it.
+    private static var restFloor: CGFloat? {
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first { $0.isKeyWindow }
+        return window.map { $0.bounds.height - $0.safeAreaInsets.bottom }
+    }
+
+    nonisolated static func text(_ r: CGRect) -> String {
+        String(format: "%.0f,%.0f %.0f×%.0f", r.minX, r.minY, r.width, r.height)
     }
 
     // MARK: - Picture
@@ -728,8 +743,18 @@ struct ScreenFullView: View {
             GeometryReader { g in
                 let frame = g.frame(in: .global)
                 let top = (topBarBottom ?? frame.minY + g.safeAreaInsets.top + 42) - frame.minY
-                let bottom = (barTop ?? frame.maxY - g.safeAreaInsets.bottom) - frame.minY
-                let steadyBottom = padSteady.width == g.size.width ? max(padSteady.height, bottom) : bottom
+                let barRoom = barTop == nil ? 0 : barHeight
+                // The bar's top comes a pass late: as the keyboard rises it
+                // still says where the bar was, below the page's new end.
+                let bottom = min(barTop ?? frame.maxY - g.safeAreaInsets.bottom, frame.maxY - barRoom) - frame.minY
+                // Where the keys bar sits with the keyboard down: showing or
+                // hiding the bar moves it (and the picture), the keyboard
+                // doesn't. (The bottom's tallest yet kept the bar-less
+                // bottom once the bar was hidden or not yet measured, and
+                // left the pad 140 less the bar: a 6-point sliver.)
+                let rest = Self.restFloor
+                let lifted = rest.map { frame.maxY < $0 - 1 } ?? false
+                let steadyBottom = lifted ? max(bottom, rest! - barRoom - frame.minY) : bottom
                 let split = !padWanted ? nil : fitsPhone
                     ? ScreenPadSplit.fitted(width: g.size.width, top: top, bottom: bottom, steadyBottom: steadyBottom)
                     : ScreenPadSplit.make(width: g.size.width, aspect: aspect, top: top, bottom: bottom)
@@ -749,16 +774,17 @@ struct ScreenFullView: View {
                             guard DevFlags.browserZoom > 1, zoom.scale == 1 else { return }
                             zoom = PageZoom(scale: CGFloat(DevFlags.browserZoom), offset: .zero)
                         }
-                    if let split {
+                    if let split, let pad = split.pad {
                         ScreenLaptopTrackpad(live: live, picture: split.picture.size)
-                            .frame(width: split.pad.width, height: split.pad.height)
-                            .offset(x: split.pad.minX, y: split.pad.minY)
+                            .frame(width: pad.width, height: pad.height)
+                            .offset(x: pad.minX, y: pad.minY)
                             .transition(.opacity)
                     }
                 }
                 .animation(Motion.snappy, value: split)
-                .onChange(of: CGSize(width: g.size.width, height: bottom), initial: true) { _, now in
-                    if padSteady.width != now.width || now.height > padSteady.height { padSteady = now }
+                // The proxy read in the body: in an action it can be gone.
+                .onChange(of: split, initial: true) { [size = g.size] _, now in
+                    Log.view.info("screen pad split: \(now.map { "picture \(Self.text($0.picture)) pad \($0.pad.map(Self.text) ?? "none")" } ?? "none") in \(VideoLog.text(size)) bottom \(String(format: "%.1f", bottom)) lift \(String(format: "%.1f", steadyBottom - bottom))\(fitsPhone ? " fitted" : "")")
                 }
             }
         } else {
@@ -773,7 +799,9 @@ struct ScreenFullView: View {
 /// (Discord: 羡鱼). Nil when that room is too short for a pad.
 struct ScreenPadSplit: Equatable {
     let picture: CGRect
-    let pad: CGRect
+    /// Nil while the keyboard covers the pad's room: no pad at all rather
+    /// than a sliver of one; the picture is a trackpad as it is unsplit.
+    let pad: CGRect?
 
     static let minPad: CGFloat = 140
     static let gap: CGFloat = 12
@@ -803,7 +831,8 @@ struct ScreenPadSplit: Equatable {
         guard height >= 100 else { return nil }
         let picture = CGRect(x: 0, y: y, width: width, height: height)
         let padTop = picture.maxY + gap
-        return ScreenPadSplit(picture: picture, pad: CGRect(x: gap, y: padTop, width: width - 2 * gap,
-                                                           height: max(0, bottom - gap - padTop)))
+        let pad = bottom - gap - padTop
+        return ScreenPadSplit(picture: picture, pad: pad < minPad ? nil
+            : CGRect(x: gap, y: padTop, width: width - 2 * gap, height: pad))
     }
 }

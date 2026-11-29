@@ -525,7 +525,13 @@ private fun endPinch(z: PageZoom, setZoom: (PageZoom) -> Unit, follow: () -> Uni
  * 羡鱼). `width`×`height` is the room (dp); null when what is left is too
  * short to drag a finger across.
  */
-internal data class ScreenPadSplit(val pictureHeight: Float, val padTop: Float, val padHeight: Float) {
+internal data class ScreenPadSplit(
+    val pictureHeight: Float,
+    val padTop: Float,
+    /** Null while the keyboard covers the pad's room: no pad rather than a
+     *  sliver of one; the picture is a trackpad as it is unsplit. */
+    val padHeight: Float?,
+) {
     companion object {
         const val MIN_PAD = 140f
         const val GAP = 12f
@@ -551,7 +557,8 @@ internal data class ScreenPadSplit(val pictureHeight: Float, val padTop: Float, 
             val picture = kotlin.math.floor(steadyHeight - GAP - MIN_PAD - GAP)
             if (picture < 100f) return null
             val padTop = picture + GAP
-            return ScreenPadSplit(picture, padTop, maxOf(0f, height - GAP - padTop))
+            val pad = height - GAP - padTop
+            return ScreenPadSplit(picture, padTop, if (pad < MIN_PAD) null else pad)
         }
     }
 }
