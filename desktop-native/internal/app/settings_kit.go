@@ -11,16 +11,11 @@ import (
 // Settings window's geometry: the compact density (root font 13px) and
 // .settings-shell's 12px corners.
 
-// sCard is Card className="p-6": bg-card, 1px border, 12px corners,
-// shadow-sm, the density's 1.25rem padding and gap-6 between children.
-func sCard(c *ui.Context, p *theme.Palette, fn func()) ui.Element {
-	bg := p.Card
-	if !p.Dark {
-		bg = ui.Hex("#f8fafc") // :root:not(.dark) .settings-shell { --card }
-	}
-	return w3Etched(ui.Column(c).Padding(sxCardPad()).Gap(swCardGap).Radius(swCardRadius).Border(1, p.Border).Background(bg).
-		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, 0.1))).Children(fn) // w3_retro.go
-}
+// sCard is a settings card of free-form content (settings_grid.go sgCard).
+func sCard(c *ui.Context, p *theme.Palette, fn func()) ui.Element { return sgCard(c, p, fn) }
+
+// sCardFrame is sCard's box without its padding or children.
+func sCardFrame(c *ui.Context, p *theme.Palette) ui.Element { return sgCardBox(c, p).Gap(sgStackY) }
 
 // sStack is space-y-N: a column whose children are gap apart.
 func sStack(c *ui.Context, gap float32, fn func()) ui.Element {
@@ -366,23 +361,13 @@ func (a *App) settingsSelectMenus(c *ui.Context, p *theme.Palette) {}
 // after the first draws the hairline above it.
 var sGroupRows *int
 
-// sGroup is a section title above one rounded card whose rows are divided
-// by hairlines; an empty title draws the card alone.
+// sGroup is a section title above one card whose rows are divided by
+// hairlines; an empty title draws the card alone.
 func sGroup(c *ui.Context, p *theme.Palette, title string, fn func()) ui.Element {
-	return ui.Column(c).Gap(8.125).Children(func() {
-		if title != "" {
-			ui.Text(c, title).Padding(0, 13).FontSize(13).FontWeight(600).LineHeight(1.5).TextColor(p.Foreground).
-				TextAlign(ui.Start)
-		}
-		bg := p.Card
-		if !p.Dark {
-			bg = ui.Hex("#f8fafc") // the settings card's --card
-		}
-		card := w3Etched(ui.Column(c).Radius(swCardRadius).Border(1, p.Border).Background(bg).
-			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)))
+	return sgSection(c, p, title, func() {
 		prev, n := sGroupRows, 0
 		sGroupRows = &n
-		card.Children(fn)
+		sgCardBox(c, p).Children(fn)
 		sGroupRows = prev
 	})
 }
@@ -407,18 +392,13 @@ func sRow(c *ui.Context, p *theme.Palette, title, desc string, control func()) u
 
 // sRowOf draws spec as a row of the group being drawn.
 func sRowOf(c *ui.Context, p *theme.Palette, spec sRowSpec) ui.Element {
-	if sGroupRows != nil {
-		if *sGroupRows > 0 {
-			ui.Box(c).Height(1).Shrink(0).Background(p.Border.Alpha(0.6))
-		}
-		*sGroupRows++
-	}
-	row := ui.Column(c).Padding(9.75, 13).Gap(9.75).Radius(swCardRadius)
+	sgRowRule(c, p)
+	row := ui.Column(c).Padding(sgRowPadY, sgCardPadX).Gap(sgStackY).Radius(sgRadius).Justify(ui.Center).MinHeight(sgRowH)
 	return row.Children(func() {
-		ui.Row(c).Gap(19.5).AlignItems(ui.Center).Justify(ui.SpaceBetween).MinHeight(swControlH).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1.625).Children(func() {
+		ui.Row(c).Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween).MinHeight(swControlH).Children(func() {
+			sgMark(sgProbeRowText, ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY)).Children(func() {
 				if spec.badge != nil {
-					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Wrap().Children(func() {
+					ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).Wrap().Children(func() {
 						ui.Text(c, spec.title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
 						spec.badge()
 					})
@@ -433,7 +413,7 @@ func sRowOf(c *ui.Context, p *theme.Palette, spec sRowSpec) ui.Element {
 				if spec.desc == "" && spec.link == "" {
 					return
 				}
-				ui.Row(c).Wrap().GapX(6.5).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Wrap().GapX(sgIconX).AlignItems(ui.Center).Children(func() {
 					if spec.desc != "" {
 						sDesc(c, p, spec.desc, 0).TextAlign(ui.Start)
 					}
@@ -443,7 +423,7 @@ func sRowOf(c *ui.Context, p *theme.Palette, spec sRowSpec) ui.Element {
 				})
 			})
 			if spec.control != nil || spec.reset != nil {
-				ui.Row(c).Shrink(0).Gap(6.5).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+				sgMark(sgProbeRowCtl, ui.Row(c).Shrink(0).Gap(sgIconX).AlignItems(ui.Center).Justify(ui.End)).Children(func() {
 					if spec.reset != nil && sResetButton(c.Key("row-reset"), p).Clicked() {
 						spec.reset()
 					}
@@ -462,13 +442,19 @@ func sRowOf(c *ui.Context, p *theme.Palette, spec sRowSpec) ui.Element {
 // sBlock is free-form content as one row of the group being drawn: the
 // row's padding and hairline, without the title / control split.
 func sBlock(c *ui.Context, p *theme.Palette, fn func()) ui.Element {
+	sgRowRule(c, p)
+	return ui.Column(c).Padding(sgCardPadY, sgCardPadX).Gap(sgStackY).Children(fn)
+}
+
+// sgRowRule draws the hairline above a row of the group being drawn,
+// after its first, and counts the row.
+func sgRowRule(c *ui.Context, p *theme.Palette) {
 	if sGroupRows != nil {
 		if *sGroupRows > 0 {
-			ui.Box(c).Height(1).Shrink(0).Background(p.Border.Alpha(0.6))
+			sgRuleLine(c, p)
 		}
 		*sGroupRows++
 	}
-	return ui.Column(c).Padding(9.75, 13).Gap(9.75).Children(fn)
 }
 
 // rowSelect is sSelect as a row's control: at least 160 wide.
@@ -494,8 +480,8 @@ func sAdvanced(c *ui.Context, p *theme.Palette, id string, anchors map[string]bo
 	}
 	open := sAdvOpen[id]
 	label := i18n.T("settings.advanced.title", "Advanced")
-	ui.Column(c.Key("advanced-" + id)).Gap(8.125).Children(func() {
-		b := ui.ButtonBase(c.Key("toggle")).Gap(4.875).Padding(3.25, 13).AlignItems(ui.Center).AlignSelf(ui.Start).Label(label)
+	sgMark(sgProbeSection, ui.Column(c.Key("advanced-"+id)).Gap(sgTitleGap)).Children(func() {
+		b := ui.ButtonBase(c.Key("toggle")).Gap(sgIconX).Padding(sgChipPadY, sgRule+sgCardPadX).AlignItems(ui.Center).AlignSelf(ui.Start).Label(label)
 		fg := p.MutedForeground
 		if b.Hovered() || open {
 			fg = p.Foreground

@@ -86,7 +86,7 @@ func (a *App) settingsTTS(c *ui.Context, p *theme.Palette) {
 	}
 	available := st.status == nil || st.status.Available
 
-	sStack(c, swCardGap, func() {
+	sgStack(c, func() {
 		sGroup(c.Key("tts-card"), p, T("settings.readAloud.title", "Read Aloud (on-device)"), func() {
 			if !available {
 				sBlock(c.Key("na"), p, func() {

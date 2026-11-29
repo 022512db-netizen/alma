@@ -686,8 +686,8 @@ func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
 		})
 		a.w3SettingsStrip(c, p) // w3_settings.go
 		ui.Scroll(c.Key("settings-content-" + s.tab)).Grow(1).Children(func() {
-			ui.Column(c).Padding(19.5).Children(func() {
-				a.settingsTabContent(c, p, s.tab)
+			ui.Column(c).Padding(sgPagePadY, sgPagePadX).Children(func() {
+				sgPage(c, func() { a.settingsTabContent(c, p, s.tab) })
 			})
 		})
 	})

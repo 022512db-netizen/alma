@@ -70,7 +70,7 @@ func (a *App) settingsWorkspace(c *ui.Context, p *theme.Palette) {
 		a.wsLoadWorkspaces(st)
 		a.wsLoadHosts(st)
 	}
-	sStack(c, swCardGap, func() {
+	sgStack(c, func() {
 		a.n1WsProjectsCard(c, p, st) // n1: e4daf3ae restyle (was wsProjectsCard)
 		a.n1WsHostsCard(c, p, st)    // n1: (was wsHostsCard)
 	})

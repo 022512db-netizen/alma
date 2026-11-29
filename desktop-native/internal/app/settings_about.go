@@ -163,7 +163,7 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 				})
 			})
 			// CardFooter justify-between.
-			ui.Row(c).Padding(0, 13).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			ui.Row(c).Padding(0, sgCardPadX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				ui.Box(c).Children(func() {
 					if !supported {
 						aboutMuted(c, p, T("settings.about.unsupportedHint", "Auto-update is only available on packaged macOS & Windows builds."))
@@ -209,14 +209,17 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 	a.aboutRestartDialog(c, p, st, u)
 }
 
-// aboutCard is the stock Card (py-6, gap-6) whose CardHeader, CardContent
-// and CardFooter keep px-6 off its sides.
-func aboutCard(c *ui.Context, p *theme.Palette, fn func()) ui.Element { return sCard(c, p, fn) }
+// aboutCard is a card padded only above and below: its sections keep
+// sgCardPadX off the sides, as the rows of the update settings under it
+// do, so the text and buttons line up with their titles and controls.
+func aboutCard(c *ui.Context, p *theme.Palette, fn func()) ui.Element {
+	return sgCardBox(c, p).Padding(sgPadY(), 0).Gap(sgStackY).Children(fn)
+}
 
-// aboutSection is a CardContent / CardFooter: px-6 inside the card's own
-// padding.
+// aboutSection is a CardHeader / CardContent / CardFooter: sgCardPadX in
+// from the card's sides.
 func aboutSection(c *ui.Context, fn func()) ui.Element {
-	return ui.Column(c).Padding(0, 13).Children(fn)
+	return ui.Column(c).Padding(0, sgCardPadX).Children(fn)
 }
 
 // aboutHeader is CardHeader (gap-1.5) over CardTitle (leading-none

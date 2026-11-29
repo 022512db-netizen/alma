@@ -130,7 +130,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 			})
 		}
 	}
-	sStack(c, swCardGap, func() {
+	sgStack(c, func() {
 		sGroup(c.Key("appearance"), p, T("settings.groups.appearance", "Appearance"), func() {
 			// The theme applies at once, as setTheme does.
 			cur := themeOf(a.themeSetting)

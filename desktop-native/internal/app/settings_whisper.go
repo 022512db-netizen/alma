@@ -105,7 +105,7 @@ func (a *App) settingsWhisper(c *ui.Context, p *theme.Palette) {
 	if model == "" {
 		model = "base"
 	}
-	sStack(c, swCardGap, func() {
+	sgStack(c, func() {
 		sGroup(c.Key("whisper"), p, T("settings.groups.recognition", "Speech Input"), func() {
 			s.toggleRow(c, p, "settings-whisper-enabled", "whisper.enabled", T("settings.whisper.enableWhisper", "Enable Speech Input"),
 				T("settings.whisper.enableWhisperDesc", ""), false)
