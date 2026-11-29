@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -115,11 +116,11 @@ func TestFailedSendKeepsText(t *testing.T) {
 	a.cmpSend(id, "generate_response", "please keep me", nil, nil)
 	for range 200 {
 		tt.Frame()
-		if len(a.toasts) > 0 {
+		if failedSendToast(a) {
 			break
 		}
 	}
-	if len(a.toasts) == 0 {
+	if !failedSendToast(a) {
 		t.Fatal("no toast")
 	}
 	if got := a.draft[id]; got != "please keep me" {
@@ -136,7 +137,7 @@ func TestFailedSendKeepsText(t *testing.T) {
 	a.cmpSend(id, "generate_response", "second", nil, nil)
 	for range 200 {
 		tt.Frame()
-		if len(a.toasts) > 0 {
+		if failedSendToast(a) {
 			break
 		}
 	}
@@ -209,4 +210,16 @@ func TestPanelTabsRememberState(t *testing.T) {
 	if !fs.expanded["src"] {
 		t.Fatalf("/a came back with %v", fs.expanded)
 	}
+}
+
+// failedSendToast: the send's own "Couldn't send" toast is up, not just any
+// toast (a loaded machine can show another one first, before the write has
+// failed and the words are back).
+func failedSendToast(a *App) bool {
+	for _, t := range a.toasts {
+		if strings.HasPrefix(t.title, "Couldn't send") {
+			return true
+		}
+	}
+	return false
 }

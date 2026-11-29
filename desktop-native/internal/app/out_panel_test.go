@@ -40,6 +40,7 @@ func TestOutPanelPicker(t *testing.T) {
 				t.Fatalf("outPickerShown = %v, want %v", got, tc.picker)
 			}
 			a := New()
+			t.Cleanup(a.Close)
 			p := theme.Light()
 			st := &outPanelSt{}
 			tt := ui.NewTester(func(c *ui.Context) {
