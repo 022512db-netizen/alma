@@ -818,6 +818,7 @@ final class Daemon {
                 throw CUError.invalidArg("press_key requires `pid` or `bundle` of a running app.")
             }
             let settleMs = req.args.int("settle_ms") ?? 600
+            let disabledMenu = EventDispatch.disabledMenuPath(for: combo, pid: pid)
             let settleTok = settlePrelude(pid: pid)
             let delivery = try EventDispatch.pressKey(combo, pid: pid)
             settlePostlude(settleTok, budgetMs: settleMs)
@@ -828,6 +829,13 @@ final class Daemon {
             // alert sound on the user's speakers.
             switch delivery {
             case .keyWindow, .activeApp:
+                // Posting means the key event went out, not that the app
+                // acted on it. When the menu item owning this chord is greyed
+                // out, say so: Save with nothing to save returns the same
+                // receipt as a real save otherwise.
+                if let path = disabledMenu {
+                    return ["pressed": combo, "delivered": true, "menu_disabled": path]
+                }
                 return ["pressed": combo, "delivered": true]
             case .menuAction:
                 return ["pressed": combo, "delivered": true, "via": delivery.rawValue]

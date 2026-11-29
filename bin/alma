@@ -9970,7 +9970,7 @@ ACTIONS
   alma cu type <ref> <text> [--append]          AX-scoped text replacement
   alma cu type_text <text> [--pid=N]            CGEvent keystroke input
   alma cu press <ref> <key>                     Enter|Escape|Space|Increment|Decrement|ShowMenu
-  alma cu press_key <combo> [--pid=N]           xdotool syntax: cmd+s, ctrl+shift+t, Return…
+  alma cu press_key <combo> [--pid=N]           xdotool syntax: cmd+s, ctrl+shift+t, Return… (exit 1 not sent, 3 menu item disabled)
   alma cu set_value <ref> <value>               Direct AXValue set (sliders, inputs)
   alma cu scroll <ref> <up|down|left|right> [--pages=N]
 
@@ -10277,8 +10277,23 @@ stale across turns, so the screenshot is your visual anchor.
             const body = { key: combo };
             const p = flag('pid');
             if (p) body.pid = parseInt(p, 10);
-            await api('POST', '/api/computer-use/press_key', body);
-            console.log(`pressed ${combo}`);
+            // The receipt follows the driver's outcome: "pressed" alone only
+            // means the key event was sent. Exit 1 = not delivered at all,
+            // 3 = sent but the menu item owning the shortcut is disabled.
+            const res = (await api('POST', '/api/computer-use/press_key', body)) || {};
+            if (res.delivered === false) {
+                console.error(`NOT delivered: ${combo} was not sent — ${res.delivery_note || 'the target app did not accept the key event'}`);
+                process.exit(1);
+            }
+            if (res.via === 'menu_ax_press') {
+                console.log(`pressed ${combo} (invoked its menu item in the background)`);
+                return;
+            }
+            if (res.menu_disabled) {
+                console.error(`pressed ${combo}, but its menu item "${res.menu_disabled}" is disabled — the app most likely ignored it`);
+                process.exit(3);
+            }
+            console.log(`pressed ${combo} (key event sent; the app's reaction is not verified)`);
             return;
         }
 

@@ -394,6 +394,29 @@ enum EventDispatch {
         return outcome
     }
 
+    /// The menu path ("File › Save") of a menu item that owns `combo` in
+    /// `pid`'s app but is DISABLED, when no enabled item owns it. Read before
+    /// the chord is posted — a successful Save greys itself out afterwards.
+    /// The chord is still posted in the foreground (a view can handle a key
+    /// equivalent ahead of the menu, and an AXEnabled read can lag the app's
+    /// own validation), so this only makes the receipt honest: the command
+    /// most likely did nothing.
+    static func disabledMenuPath(for combo: String, pid: pid_t) -> String? {
+        guard let parsed = try? KeyParser.parse(combo),
+              let app = NSRunningApplication(processIdentifier: pid) else { return nil }
+        let modifierMask: CGEventFlags = [.maskCommand, .maskShift, .maskAlternate, .maskControl]
+        var disabled: String?
+        for sc in MenuShortcuts.collect(for: app) {
+            guard let p = try? KeyParser.parse(sc.combo),
+                  p.keyCode == parsed.keyCode,
+                  p.flags.intersection(modifierMask) == parsed.flags.intersection(modifierMask)
+            else { continue }
+            if sc.enabled { return nil }
+            if disabled == nil { disabled = sc.path.joined(separator: " › ") }
+        }
+        return disabled
+    }
+
     /// The ENABLED menu-bar item of `pid`'s app whose shortcut is this chord.
     /// Disabled items are excluded: macOS greys out window-scoped commands
     /// while an app has no usable window, and pressing one would do nothing.

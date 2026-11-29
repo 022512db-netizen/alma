@@ -814,6 +814,7 @@ server.registerTool(
                 delivered?: boolean;
                 via?: string;
                 delivery_note?: string;
+                menu_disabled?: string;
             };
             if (res?.delivered === false) {
                 const note = res.delivery_note ?? 'the target app did not accept the key event';
@@ -822,7 +823,13 @@ server.registerTool(
             if (res?.via === 'menu_ax_press') {
                 return respond(`pressed ${args.key} (invoked its menu item in the background; the user's focus was untouched)`, target);
             }
-            return respond(`pressed ${args.key}`, target);
+            if (res?.menu_disabled) {
+                return respond(
+                    `pressed ${args.key}, but its menu item "${res.menu_disabled}" is disabled — the app most likely ignored it. Verify the effect (e.g. read the file back) before reporting success.`,
+                    target
+                );
+            }
+            return respond(`pressed ${args.key} (key event sent; the app's reaction is not verified)`, target);
         })
 );
 
@@ -1038,6 +1045,7 @@ server.registerTool(
                 delivered?: boolean;
                 via?: string;
                 delivery_note?: string;
+                menu_disabled?: string;
             };
             const target = normalizeTarget({ bundle: args.app });
             if (res?.delivered === false) {
@@ -1047,7 +1055,13 @@ server.registerTool(
             if (res?.via === 'menu_ax_press') {
                 return respond(`pressed ${args.key} (invoked its menu item in the background; the user's focus was untouched)`, target);
             }
-            return respond(`pressed ${args.key}`, target);
+            if (res?.menu_disabled) {
+                return respond(
+                    `pressed ${args.key}, but its menu item "${res.menu_disabled}" is disabled — the app most likely ignored it. Verify the effect (e.g. read the file back) before reporting success.`,
+                    target
+                );
+            }
+            return respond(`pressed ${args.key} (key event sent; the app's reaction is not verified)`, target);
         })
 );
 
