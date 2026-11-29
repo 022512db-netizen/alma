@@ -117,35 +117,31 @@ func lineAround(buf []byte, at int) []byte {
 }
 
 func (t *Transcript) findBackgroundCall(taskID, knownUse string) *bgCall {
-	buf, err := os.ReadFile(t.Path)
+	// A long session's file runs to gigabytes: search back from its end, a
+	// chunk at a time, never reading the whole of it (a 3.5 GB file took
+	// 13 s per job, and a phone gave up on the page).
+	f, err := os.Open(t.Path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	sz, err := size(f)
 	if err != nil {
 		return nil
 	}
 	// Newer notifications name the call that started the job; older ones
 	// only its id, found in that call's result.
 	useID := knownUse
-	start := len(buf)
+	start := sz
 	if useID == "" {
-		at := bytes.Index(buf, []byte("with ID: "+taskID))
-		if at < 0 {
-			at = bytes.Index(buf, []byte("(task "+taskID))
-		}
-		if at >= 0 {
-			start = bytes.LastIndexByte(buf[:at], '\n') + 1
-			line, ok := parseJSON(lineAround(buf, at))
+		for _, n := range []string{"with ID: " + taskID, "(task " + taskID} {
+			id, at, ok := resultNaming(f, []byte(n), sz)
 			if !ok {
 				return nil // the TypeScript's catch
 			}
-			blocks, _ := get(get(line, "message"), "content").([]any)
-			if b := firstOf(blocks, "tool_result"); b != nil {
-				switch id := get(b, "tool_use_id").(type) {
-				case string:
-					useID = id
-				default:
-					if truthy(id) {
-						unsure() // a template literal would print it
-					}
-				}
+			if at >= 0 {
+				useID, start = id, at
+				break
 			}
 		}
 	}
@@ -153,12 +149,16 @@ func (t *Transcript) findBackgroundCall(taskID, knownUse string) *bgCall {
 		return nil
 	}
 	needle := []byte(`"id":"` + useID + `"`)
-	// Buffer.lastIndexOf(s, start): an occurrence that begins at or before start.
-	callAt := bytes.LastIndex(buf[:min(len(buf), start+len(needle))], needle)
-	if callAt < 0 {
+	// An occurrence that begins at or before start.
+	callAt, err := lastIndexBefore(f, needle, min(sz, start+int64(len(needle))))
+	if err != nil || callAt < 0 {
 		return nil
 	}
-	callLine, ok := parseJSON(lineAround(buf, callAt))
+	_, raw, err := lineAt(f, callAt, sz)
+	if err != nil {
+		return nil
+	}
+	callLine, ok := parseJSON(raw)
 	if !ok {
 		return nil
 	}
@@ -172,6 +172,95 @@ func (t *Transcript) findBackgroundCall(taskID, knownUse string) *bgCall {
 		return c
 	}
 	return nil
+}
+
+// resultNaming finds, from the end back, the line holding needle whose
+// tool_result names a call: that call's id and the line's start. at is -1
+// when no line does; ok is false when a line holding needle is not JSON.
+func resultNaming(f *os.File, needle []byte, end int64) (useID string, at int64, ok bool) {
+	for end > 0 {
+		hit, err := lastIndexBefore(f, needle, end)
+		if err != nil {
+			return "", -1, false
+		}
+		if hit < 0 {
+			return "", -1, true
+		}
+		start, raw, err := lineAt(f, hit, end)
+		if err != nil {
+			return "", -1, false
+		}
+		line, isJSON := parseJSON(raw)
+		if !isJSON {
+			return "", -1, false
+		}
+		blocks, _ := get(get(line, "message"), "content").([]any)
+		if b := firstOf(blocks, "tool_result"); b != nil {
+			switch id := get(b, "tool_use_id").(type) {
+			case string:
+				if id != "" {
+					return id, start, true
+				}
+			default:
+				if truthy(id) {
+					unsure() // a template literal would print it
+				}
+			}
+		}
+		end = start
+	}
+	return "", -1, true
+}
+
+// scanChunk is how much of a transcript a backward search reads at a time.
+const scanChunk = 4 << 20
+
+// lastIndexBefore is the offset of the last needle lying wholly before
+// limit, or -1.
+func lastIndexBefore(f *os.File, needle []byte, limit int64) (int64, error) {
+	n := int64(len(needle))
+	hi := limit
+	for hi >= n {
+		lo := max(0, hi-scanChunk)
+		buf, err := readAt(f, lo, hi-lo)
+		if err != nil {
+			return -1, err
+		}
+		if i := bytes.LastIndex(buf, needle); i >= 0 {
+			return lo + int64(i), nil
+		}
+		if lo == 0 {
+			break
+		}
+		hi = lo + n - 1 // a needle across lo is found by the next chunk
+	}
+	return -1, nil
+}
+
+// lineAt is the line around offset at, without its newline, and where it
+// starts; the line ends at limit at the latest.
+func lineAt(f *os.File, at, limit int64) (start int64, line []byte, err error) {
+	nl, err := lastIndexBefore(f, []byte{'\n'}, at)
+	if err != nil {
+		return 0, nil, err
+	}
+	start = nl + 1
+	end := limit
+	for pos := at; pos < limit; pos += scanChunk {
+		buf, err := readAt(f, pos, min(scanChunk, limit-pos))
+		if err != nil {
+			return 0, nil, err
+		}
+		if i := bytes.IndexByte(buf, '\n'); i >= 0 {
+			end = pos + int64(i)
+			break
+		}
+		if len(buf) == 0 {
+			break
+		}
+	}
+	line, err = readAt(f, start, end-start)
+	return start, line, err
 }
 
 // firstOf is `blocks.find(b => b?.type === typ)`.

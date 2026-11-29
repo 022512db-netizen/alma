@@ -1043,29 +1043,33 @@ export class HerdrTranscript {
         const key = `${this.path}\0${taskId}`;
         if (backgroundCalls.has(key)) return backgroundCalls.get(key) ?? null;
         let found: { name: string; input: Record<string, unknown>; time?: string } | null = null;
+        // A long session's file runs to gigabytes: search back from its end,
+        // a chunk at a time, never reading the whole of it (a 3.5 GB file
+        // took 13 s per job, and a phone gave up on the page).
+        let fd: number | undefined;
         try {
-            const buf = fs.readFileSync(this.path);
+            fd = fs.openSync(this.path, 'r');
+            const size = fs.fstatSync(fd).size;
             // Newer notifications name the call that started the job; older
             // ones only its id, found in that call's result.
             let useId = knownUse;
-            let start = buf.length;
+            let start = size;
             if (!useId) {
-                let at = buf.indexOf(`with ID: ${taskId}`);
-                if (at < 0) at = buf.indexOf(`(task ${taskId}`);
-                if (at >= 0) {
-                    start = buf.lastIndexOf(NEWLINE, at) + 1;
-                    const end = buf.indexOf(NEWLINE, at);
-                    const line = JSON.parse(buf.subarray(start, end < 0 ? buf.length : end).toString('utf8'));
-                    const blocks: ContentBlock[] = Array.isArray(line?.message?.content) ? line.message.content : [];
-                    useId = blocks.find(b => b?.type === 'tool_result')?.tool_use_id;
+                for (const needle of [`with ID: ${taskId}`, `(task ${taskId}`]) {
+                    const hit = resultNaming(fd, Buffer.from(needle), size);
+                    if (hit) {
+                        useId = hit.useId;
+                        start = hit.start;
+                        break;
+                    }
                 }
             }
             if (useId) {
-                const callAt = buf.lastIndexOf(`"id":"${useId}"`, start);
+                const needle = Buffer.from(`"id":"${useId}"`);
+                // An occurrence that begins at or before start.
+                const callAt = lastIndexBefore(fd, needle, Math.min(size, start + needle.length));
                 if (callAt >= 0) {
-                    const cs = buf.lastIndexOf(NEWLINE, callAt) + 1;
-                    const ce = buf.indexOf(NEWLINE, callAt);
-                    const callLine = JSON.parse(buf.subarray(cs, ce < 0 ? buf.length : ce).toString('utf8'));
+                    const callLine = JSON.parse(lineAt(fd, callAt, size).line.toString('utf8'));
                     const use = (Array.isArray(callLine?.message?.content) ? (callLine.message.content as ContentBlock[]) : []).find(
                         b => b?.type === 'tool_use' && b.id === useId
                     );
@@ -1079,6 +1083,8 @@ export class HerdrTranscript {
             }
         } catch {
             found = null;
+        } finally {
+            if (fd !== undefined) fs.closeSync(fd);
         }
         backgroundCalls.set(key, found);
         if (backgroundCalls.size > 500) backgroundCalls.delete(backgroundCalls.keys().next().value as string);
@@ -1483,6 +1489,69 @@ function unescapeXml(text: string): string {
 }
 
 /** Background jobs' starting calls, by session file and job ID: looking one up reads the whole file. */
+/** How much of a transcript a backward search reads at a time. */
+const SCAN_CHUNK = 4 << 20;
+
+function readRange(fd: number, pos: number, n: number): Buffer {
+    const buf = Buffer.alloc(n);
+    let read = 0;
+    while (read < n) {
+        const k = fs.readSync(fd, buf, read, n - read, pos + read);
+        if (k === 0) break;
+        read += k;
+    }
+    return buf.subarray(0, read);
+}
+
+/** The offset of the last `needle` lying wholly before `limit`, or -1. */
+function lastIndexBefore(fd: number, needle: Buffer, limit: number): number {
+    const n = needle.length;
+    let hi = limit;
+    while (hi >= n) {
+        const lo = Math.max(0, hi - SCAN_CHUNK);
+        const i = readRange(fd, lo, hi - lo).lastIndexOf(needle);
+        if (i >= 0) return lo + i;
+        if (lo === 0) break;
+        hi = lo + n - 1; // a needle across lo is found by the next chunk
+    }
+    return -1;
+}
+
+/** The line around offset `at`, without its newline, and where it starts; it ends at `limit` at the latest. */
+function lineAt(fd: number, at: number, limit: number): { start: number; line: Buffer } {
+    const start = lastIndexBefore(fd, Buffer.from([NEWLINE]), at) + 1;
+    let end = limit;
+    for (let pos = at; pos < limit; pos += SCAN_CHUNK) {
+        const buf = readRange(fd, pos, Math.min(SCAN_CHUNK, limit - pos));
+        const i = buf.indexOf(NEWLINE);
+        if (i >= 0) {
+            end = pos + i;
+            break;
+        }
+        if (buf.length === 0) break;
+    }
+    return { start, line: readRange(fd, start, end - start) };
+}
+
+/**
+ * From the end back, the line holding `needle` whose tool_result names a
+ * call: that call's id and the line's start; null when no line does. Throws
+ * when a line holding `needle` is not JSON.
+ */
+function resultNaming(fd: number, needle: Buffer, end: number): { useId: string; start: number } | null {
+    while (end > 0) {
+        const hit = lastIndexBefore(fd, needle, end);
+        if (hit < 0) return null;
+        const { start, line } = lineAt(fd, hit, end);
+        const j = JSON.parse(line.toString('utf8'));
+        const blocks: ContentBlock[] = Array.isArray(j?.message?.content) ? j.message.content : [];
+        const useId = blocks.find(b => b?.type === 'tool_result')?.tool_use_id;
+        if (useId) return { useId: `${useId}`, start };
+        end = start;
+    }
+    return null;
+}
+
 const backgroundCalls = new Map<string, { name: string; input: Record<string, unknown>; time?: string } | null>();
 
 /** The last part of a background job's output file, if it is still there. */
