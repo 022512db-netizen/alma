@@ -13,6 +13,7 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -414,6 +415,7 @@ func (a *App) msgApprovalCard(c *ui.Context, p *theme.Palette, r *api.ApprovalRe
 						a.msgRespondApproval(r, api.ApprovalResponse{Action: "allow_always"})
 					}
 				})
+				a.msgApproveAllLink(c, p, r, busy)
 			})
 		})
 	})
@@ -1226,4 +1228,55 @@ func msgDecisionOf(raw json.RawMessage) *api.ApprovalResponse {
 		}
 		return nil
 	})
+}
+
+// msgApproveAllLink turns on Settings › General › "Auto-approve all tool
+// requests" from the card that asks, and allows this request: the switch
+// was there, but people asked at every step never found it (X:
+// @qsx08148863). Off again in Settings.
+func (a *App) msgApproveAllLink(c *ui.Context, p *theme.Palette, r *api.ApprovalRequest, busy bool) {
+	label := i18n.T("chat.toolPermission.allowAllTools", "Run every tool without asking from now on")
+	ui.Row(c).Margin(6.5, 0, 0, 0).Justify(ui.End).Children(func() {
+		b := ui.ButtonBase(c.Key("approve-all")).Label(label).Padding(1.625, 1.625).Transition(colorFade(150 * time.Millisecond))
+		fg := p.MutedForeground.Alpha(.8)
+		if b.Hovered() && !busy {
+			fg = p.Foreground
+		}
+		if busy {
+			b.Opacity(.6).Cursor(ui.CursorNotAllowed)
+		}
+		b.Children(func() {
+			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
+		})
+		if b.Clicked() && !busy {
+			a.msgSetAutoApprove()
+			a.msgRespondApproval(r, api.ApprovalResponse{Action: "allow_once"})
+		}
+	})
+}
+
+// msgSetAutoApprove writes security.autoApproveToolRequests: here at once,
+// and to the server, whose settings_updated brings the Settings window
+// along (bpPipSetChat's way).
+func (a *App) msgSetAutoApprove() {
+	next, _ := deepCopy(a.settingsTree).(map[string]any)
+	if next == nil {
+		next = map[string]any{}
+	}
+	sec, _ := next["security"].(map[string]any)
+	if sec == nil {
+		sec = map[string]any{}
+		next["security"] = sec
+	}
+	sec["autoApproveToolRequests"] = true
+	a.settingsTree = next
+	c := a.client
+	if c == nil {
+		return
+	}
+	go func() {
+		if err := c.UpdateSettings(a.ctx, map[string]any{"security": map[string]any{"autoApproveToolRequests": true}}); err != nil {
+			a.update(func() { a.showToast(err.Error()) })
+		}
+	}()
 }

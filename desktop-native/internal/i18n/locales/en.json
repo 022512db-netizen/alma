@@ -549,7 +549,8 @@
             "riskLow": "Low risk",
             "riskMedium": "Medium risk",
             "riskHigh": "High risk",
-            "mayModifyFiles": "May modify files"
+            "mayModifyFiles": "May modify files",
+            "allowAllTools": "Run every tool without asking from now on"
         },
         "permission": {
             "awaitingApproval": "Awaiting approval",

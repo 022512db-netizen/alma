@@ -516,7 +516,8 @@
             "riskLow": "低リスク",
             "riskMedium": "中リスク",
             "riskHigh": "高リスク",
-            "mayModifyFiles": "ファイルを変更する可能性があります"
+            "mayModifyFiles": "ファイルを変更する可能性があります",
+            "allowAllTools": "今後はすべてのツールを確認なしで実行"
         },
         "permission": {
             "awaitingApproval": "承認待ち",

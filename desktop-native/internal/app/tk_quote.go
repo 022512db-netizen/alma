@@ -105,7 +105,7 @@ func (a *App) tkFileQuote(c *ui.Context, p *theme.Palette, s *artState) {
 	}
 	if !q.open && !sel.Dragging && sig != q.dismissed && sig != q.sig {
 		own := kind == "code" && sel.Scope == q.codeScope || kind == "md" && x1RectOverlap(sel.Rect, a.tk.qArea) > 0
-		if own && qsExpandClick(c, sel) { // qs_select.go: a double click takes the line
+		if own && qsExpandClick(c, sel) { // qs_select.go: a triple click takes the line
 			q.dismissed, q.sig = "", "" // a new gesture: the line opens it even if dismissed before
 			return
 		}

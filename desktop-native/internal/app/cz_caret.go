@@ -75,22 +75,67 @@ type czCaretState struct {
 	h              float32
 	paletteFor     ui.Color
 	paletteForDark bool
+	seen           int // the czCaretSet frame it was last built in
+}
+
+// czCaretSet is an App's carets, one per composer: a side chat or split
+// pane has its own composer beside the thread's, and with one shared state
+// the composer built last decided for both — the main composer's caret was
+// gone while it had focus and took typing (X: @qsx08148863).
+type czCaretSet struct {
+	byKey   map[string]*czCaretState
+	frame   int
+	frameAt time.Time
+	last    string // the composer focused last
 }
 
 var (
 	czCaretsMu sync.Mutex
-	czCarets   = map[*App]*czCaretState{}
+	czCarets   = map[*App]*czCaretSet{}
 )
 
+// czCaretFor is the caret of the composer for key, as of the frame at now.
+// A composer that was not built in the frame before starts over, as a
+// switch of thread did when there was one caret.
+func (a *App) czCaretFor(key string, now time.Time) *czCaretState {
+	czCaretsMu.Lock()
+	defer czCaretsMu.Unlock()
+	set := czCarets[a]
+	if set == nil {
+		set = &czCaretSet{byKey: map[string]*czCaretState{}}
+		czCarets[a] = set
+	}
+	if !now.Equal(set.frameAt) {
+		set.frame, set.frameAt = set.frame+1, now
+		if len(set.byKey) > 8 {
+			for k, s := range set.byKey {
+				if set.frame-s.seen > 2 {
+					delete(set.byKey, k)
+				}
+			}
+		}
+	}
+	s := set.byKey[key]
+	if s == nil {
+		s = &czCaretState{key: key}
+		set.byKey[key] = s
+	} else if s.seen < set.frame-1 {
+		s.placed, s.next, s.trails = false, czMoveOther, nil
+	}
+	s.seen = set.frame
+	return s
+}
+
+// czCaretOf is the caret of the composer focused last.
 func (a *App) czCaretOf() *czCaretState {
 	czCaretsMu.Lock()
 	defer czCaretsMu.Unlock()
-	s := czCarets[a]
-	if s == nil {
-		s = &czCaretState{}
-		czCarets[a] = s
+	if set := czCarets[a]; set != nil {
+		if s := set.byKey[set.last]; s != nil {
+			return s
+		}
 	}
-	return s
+	return &czCaretState{}
 }
 
 // czCaret gives the composer's textarea (font size fs) the custom caret;
@@ -99,13 +144,18 @@ func (a *App) czCaret(c *ui.Context, p *theme.Palette, ta ui.Element, key, text 
 	if on, _ := a.polSetting("ui", "useSystemCaret").(bool); on {
 		return
 	}
-	s := a.czCaretOf()
+	s := a.czCaretFor(key, c.Now())
 	ta.CaretWidth(0)
 	focused := ta.Focused()
+	if focused {
+		czCaretsMu.Lock()
+		czCarets[a].last = key
+		czCaretsMu.Unlock()
+	}
 	anchor, caret := ta.TextAnchorCaret()
 	switch {
-	case key != s.key:
-		s.placed, s.next = false, czMoveOther
+	case !s.placed && s.text == "" && s.caret == 0:
+		s.next = czMoveOther
 	case text != s.text:
 		s.next = m1CaretTypedMove(s, s.text, text, c.Now()) // m1_caret_typed.go
 	case caret != s.caret:

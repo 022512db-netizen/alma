@@ -547,7 +547,8 @@
             "riskLow": "低风险",
             "riskMedium": "中风险",
             "riskHigh": "高风险",
-            "mayModifyFiles": "可能修改文件"
+            "mayModifyFiles": "可能修改文件",
+            "allowAllTools": "以后所有工具都直接运行，不再询问"
         },
         "permission": {
             "awaitingApproval": "等待批准",

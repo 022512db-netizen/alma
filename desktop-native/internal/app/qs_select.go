@@ -2,9 +2,10 @@ package app
 
 // Quote on select (Discord: soulz): what the chat's selection pill
 // (messages_chrome_select.go) and the file preview's quote popup
-// (tk_quote.go) share. A double click takes the line it lands on, a code
-// block's line or a prose paragraph, rather than one word, and either pill
-// grows in from where the selection was let go.
+// (tk_quote.go) share. A triple click takes the line it lands on, a code
+// block's line or a prose paragraph, rather than one wrapped row; a double
+// click keeps the word, as everywhere else on the platform (X: @qsx08148863).
+// Either pill grows in from where the selection was let go.
 
 import (
 	"time"
@@ -39,11 +40,11 @@ func qsLineEdges(text string, at int) (int, int) {
 	return a, b
 }
 
-// qsExpandClick turns a let-go double (or triple) click's selection, a
-// word or a wrapped row, into the hard line it is in. It reports whether
-// it changed the selection; the new one is read next frame.
+// qsExpandClick turns a let-go triple click's selection, a wrapped row,
+// into the hard line it is in. A double click's word stays a word. It
+// reports whether it changed the selection; the new one is read next frame.
 func qsExpandClick(c *ui.Context, sel ui.TextSelection) bool {
-	if sel.Unit < 2 || sel.Dragging || len(sel.Parts) != 1 {
+	if sel.Unit < 3 || sel.Dragging || len(sel.Parts) != 1 {
 		return false
 	}
 	p := sel.Parts[0]

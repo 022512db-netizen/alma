@@ -63,7 +63,7 @@ func tkTaskStatusInfo(raw json.RawMessage) *tkTaskStatus {
 }
 
 // tkTaskOutputBlock is TaskOutputToolBlock: the same card titled
-// "TaskOutput <id[:8]>", without a transcript or a resume.
+// "TaskOutput <id[:8]>", without a resume.
 func (a *App) tkTaskOutputBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *api.Part) {
 	desc := "TaskOutput"
 	if id := strings.TrimSpace(msgStr(msgInput(pt)["task_id"])); id != "" {
@@ -76,7 +76,7 @@ func (a *App) tkTaskOutputBlock(c *ui.Context, p *theme.Palette, m *api.Message,
 }
 
 // tkTaskBlock is TaskToolBlock. descOverride set is the TaskOutput card,
-// which has no transcript, no message streaming and no resume.
+// which has no resume, and a transcript only while it waits on its task.
 func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *api.Part, descOverride string) {
 	isOutput := descOverride != ""
 	s := a.msgTools()
@@ -84,10 +84,15 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 	out := msgTaskResult(pt.Output)
 	out.result = y1StripModelMarkers(out.result) // y1_origin.go
 	messageStreaming := false
-	if !isOutput && m != nil {
+	if m != nil {
 		a.msgSubEnsure(m.ThreadID)
 		messageStreaming = a.msgIsLive(m)
 	}
+	// A TaskOutput still waiting on its task shows that task's run as it
+	// streams, so the card is not blank until the result lands; once it
+	// returns, the result alone (X: @qsx08148863).
+	outputWaiting := isOutput && m != nil && messageStreaming &&
+		(pt.State == "input-streaming" || pt.State == "input-available")
 	desc := descOverride
 	if desc == "" {
 		if d, ok := in["description"].(string); ok {
@@ -113,8 +118,12 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 	isStreaming, hasContent := false, false
 	latestTask := ""
 	var startMs int64
-	if !isOutput && m != nil {
-		for _, r := range a.msgTaskRuns(pt.ToolCallID, out.taskID) {
+	callID, taskID := pt.ToolCallID, out.taskID
+	if isOutput {
+		callID, taskID = "", strings.TrimSpace(msgStr(in["task_id"]))
+	}
+	if (!isOutput || outputWaiting && taskID != "") && m != nil {
+		for _, r := range a.msgTaskRuns(callID, taskID) {
 			if t := msgSubKeyTime(r.key); t > 0 && (startMs == 0 || t < startMs) {
 				startMs = t
 			}
@@ -129,7 +138,7 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 			runs = append(runs, run{api.Message{ID: "sub:" + r.key, ThreadID: m.ThreadID,
 				Message: api.UIMessage{ID: r.key, Role: "assistant", Parts: parts}}, r.streaming})
 		}
-		if kids := msgAcpChildren(m, pt.ToolCallID); len(runs) == 0 && len(kids) > 0 {
+		if kids := msgAcpChildren(m, pt.ToolCallID); !isOutput && len(runs) == 0 && len(kids) > 0 {
 			runs = append(runs, run{api.Message{ID: "acp:" + pt.ToolCallID, ThreadID: m.ThreadID,
 				Message: api.UIMessage{ID: "acp:" + pt.ToolCallID, Role: "assistant", Parts: msgSubParts(kids, messageStreaming)}}, messageStreaming})
 			isStreaming = isStreaming || messageStreaming

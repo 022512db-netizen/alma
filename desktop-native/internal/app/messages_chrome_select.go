@@ -97,7 +97,7 @@ func msgSelPartText(p ui.SelectedText) string {
 // msgSelectionToolbar is SelectionReferenceToolbar over the chat: when a
 // selection in a message is let go, a pill where it was let go offers to
 // quote it, mention it, add it as a reference, translate it and the quick
-// actions of chat.selectionActions. A double click takes the line.
+// actions of chat.selectionActions. A triple click takes the line.
 //
 // Each pane of a split calls it with its own thread: a pane evaluates a
 // selection for its own thread, and only the pane of the thread the pill
@@ -132,7 +132,7 @@ func (a *App) msgSelectionToolbar(c *ui.Context, p *theme.Palette, ts *threadSta
 		case a.tkOwnsSelection(sel):
 			st.evaluated = sig + "@" + tsID // the file preview's own popup has it (tk_quote.go)
 		case qsExpandClick(c, sel):
-			st.dismissed = "" // a double click: the line it is on, looked at next frame, even one dismissed before
+			st.dismissed = "" // a triple click: the line it is on, looked at next frame, even one dismissed before
 		default:
 			st.evaluated = sig + "@" + tsID
 			a.msgSelEvaluate(st, sel, sig, ts)

@@ -19,7 +19,7 @@ import (
 )
 
 // Quote on select (Discord: soulz, 2026-11-27): selecting text in a reply,
-// or double-clicking a line, offers to quote it into the composer.
+// or triple-clicking a line, offers to quote it into the composer.
 
 // qsReply is a reply with the blocks a selection runs into: a plain
 // paragraph, a link, CJK prose, a list with inline code, a code block and a
@@ -93,14 +93,17 @@ func TestE2EQuoteSelect(t *testing.T) {
 		tt.Release(r.X+r.W-1, y)
 		tt.Advance(300 * time.Millisecond)
 	}
-	dbl := func(x, y float32) {
-		tt.Press(x, y)
-		tt.Release(x, y)
-		tt.Advance(40 * time.Millisecond)
-		tt.Press(x, y)
-		tt.Release(x, y)
+	clicks := func(n int, x, y float32) {
+		for i := 0; i < n; i++ {
+			if i > 0 {
+				tt.Advance(40 * time.Millisecond)
+			}
+			tt.Press(x, y)
+			tt.Release(x, y)
+		}
 		tt.Advance(300 * time.Millisecond)
 	}
+	dbl := func(x, y float32) { clicks(3, x, y) } // a triple click takes the line
 	// The pill is by where the selection was let go, inside the window.
 	checkPill := func(name string) {
 		t.Helper()
@@ -146,8 +149,17 @@ func TestE2EQuoteSelect(t *testing.T) {
 	}
 	reset()
 
-	// A double click in a code block takes its line; in prose, the
-	// paragraph (a CJK word was one rune, too short for the pill).
+	// A double click keeps the word, as everywhere on the platform
+	// (X: @qsx08148863: it took the whole line).
+	plain := find("The quick brown fox jumps over the lazy dog near the river bank at dawn.")
+	clicks(2, plain.X+plain.W*0.3, plain.Y+9)
+	if !has || len(cur.Parts) != 1 || cur.Parts[0].End-cur.Parts[0].Start > 8 || cur.Parts[0].End == cur.Parts[0].Start {
+		t.Errorf("double click in prose: %v %+v, want one word", has, cur)
+	}
+	reset()
+
+	// A triple click in a code block takes its line; in prose, the
+	// paragraph (a CJK word is one rune, too short for the pill).
 	code := find("func main() {\n    fmt.Println(\"quote me\")\n}")
 	dbl(code.X+80, code.Y+code.H/2)
 	checkPill("dblclick code")
@@ -286,7 +298,7 @@ func qsE2EStart(t *testing.T, seed string, after func(c *ui.Context)) (*App, *pu
 	return a, p, tt
 }
 
-// TestE2EQuoteSelectFile: in the file preview a double click takes the
+// TestE2EQuoteSelectFile: in the file preview a triple click takes the
 // line, and its popup quotes it with the path and line.
 func TestE2EQuoteSelectFile(t *testing.T) {
 	e := artE2ESetup(t, false)
@@ -311,7 +323,7 @@ func TestE2EQuoteSelectFile(t *testing.T) {
 	if !ok {
 		t.Fatalf("code line not found: %v", tt.Texts())
 	}
-	for i := 0; i < 2; i++ {
+	for i := 0; i < 3; i++ {
 		tt.Press(line.X+60, line.Y+line.H/2)
 		tt.Release(line.X+60, line.Y+line.H/2)
 		e.idle(40 * time.Millisecond)
@@ -319,7 +331,7 @@ func TestE2EQuoteSelectFile(t *testing.T) {
 	e.idle(400 * time.Millisecond)
 	q := &a.tk.qPop
 	if !q.open || q.start != 6 || q.end != 6 {
-		t.Fatalf("double click: open=%v lines %d-%d, want line 6", q.open, q.start, q.end)
+		t.Fatalf("triple click: open=%v lines %d-%d, want line 6", q.open, q.start, q.end)
 	}
 	if !strings.Contains(q.text, "console.log(msg, bye(name));") {
 		t.Errorf("double click: %q", q.text)
@@ -333,7 +345,7 @@ func TestE2EQuoteSelectFile(t *testing.T) {
 	if q.open {
 		t.Errorf("Escape left the popup open")
 	}
-	for i := 0; i < 2; i++ {
+	for i := 0; i < 3; i++ {
 		tt.Press(line.X+60, line.Y+line.H/2)
 		tt.Release(line.X+60, line.Y+line.H/2)
 		e.idle(40 * time.Millisecond)
