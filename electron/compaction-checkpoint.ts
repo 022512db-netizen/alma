@@ -274,6 +274,50 @@ function addFacts(bodies: string[][], values: string[]): number {
     return values.length;
 }
 
+/** A bullet that opens with a quote of the user: the quoted text. */
+const QUOTE_BULLET = /^[ \t]*[-*][ \t]+(?:"([^"\n]+)"|“([^”\n]+)”|「([^」\n]+)」)/;
+const FENCE = /^[ \t]*(?:```|~~~)/;
+const indentOf = (line: string) => /^[ \t]*/.exec(line)![0].length;
+
+/**
+ * Each quote of the user said once. A model may write one quote under
+ * Original request and again in Constraints (Flash, at a third compaction);
+ * one copy stays: the Constraints one when the quote reads as a rule
+ * (ruleLike), else the first outside Constraints, so a request is not filed
+ * as a rule. Hard facts lines, lines in a code fence and lines with
+ * sub-lines stay. The date after the quote does not count.
+ */
+function dedupeQuotes(bodies: string[][]): void {
+    type At = { i: number; j: number; fact: boolean };
+    const seen = new Map<string, At[]>();
+    bodies.forEach((body, i) => {
+        const f = i === ACTIVE_WORK ? factsField(body) : null;
+        let fenced = false;
+        body.forEach((line, j) => {
+            if (FENCE.test(line)) fenced = !fenced;
+            const m = fenced ? null : QUOTE_BULLET.exec(line);
+            if (!m) return;
+            const next = body[j + 1];
+            if (next !== undefined && trimSpaces(next) && indentOf(next) > indentOf(line)) return;
+            const key = trimSpaces(m[1] ?? m[2] ?? m[3]);
+            const at = seen.get(key) ?? [];
+            at.push({ i, j, fact: f !== null && j > f.at && j < f.end });
+            seen.set(key, at);
+        });
+    });
+    const drop = new Set<string>();
+    for (const [key, at] of seen) {
+        if (at.length < 2) continue;
+        const keep =
+            (ruleLike(key) && at.find(a => a.i === CONSTRAINTS)) || at.find(a => a.fact) || at.find(a => a.i !== CONSTRAINTS) || at[0];
+        for (const a of at) if (a !== keep && !a.fact) drop.add(`${a.i}:${a.j}`);
+    }
+    if (!drop.size) return;
+    bodies.forEach((body, i) => {
+        bodies[i] = trimBlankLines(body.filter((_, j) => !drop.has(`${i}:${j}`)));
+    });
+}
+
 /** Whether a summary is in the checkpoint layout: it has one of SUMMARY_SECTIONS' headings. */
 export function isCheckpoint(summary: string): boolean {
     return parseSections(summary).sections.some(s => sectionIndex(s.title) >= 0);
@@ -367,6 +411,8 @@ export function finalizeSummary(
         if (bodies[CONTEXT].length) bodies[CONTEXT].push('');
         bodies[CONTEXT].push(`### ${s.title}`, ...body);
     }
+
+    dedupeQuotes(bodies);
 
     const out: string[] = [];
     const preamble = trimBlankLines(parsed.preamble);

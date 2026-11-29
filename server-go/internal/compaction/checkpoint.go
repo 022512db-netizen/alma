@@ -504,6 +504,8 @@ func FinalizeSummaryWith(summary, previous string, facts, rules []string) (strin
 		bodies[contextSection] = append(append(bodies[contextSection], "### "+s.title), body...)
 	}
 
+	dedupeQuotes(bodies)
+
 	var out []string
 	if p := trimBlankLines(preamble); len(p) > 0 {
 		out = append(out, strings.Join(p, "\n"))
@@ -516,4 +518,92 @@ func FinalizeSummaryWith(summary, previous string, facts, rules []string) (strin
 		out = append(out, "## "+name+"\n"+strings.Join(body, "\n"))
 	}
 	return strings.Join(out, "\n\n"), restored
+}
+
+var (
+	// quoteBulletRe is a bullet that opens with a quote of the user.
+	quoteBulletRe = regexp.MustCompile(`^[ \t]*[-*][ \t]+(?:"([^"\n]+)"|“([^”\n]+)”|「([^」\n]+)」)`)
+	fenceRe       = regexp.MustCompile("^[ \t]*(?:```|~~~)")
+)
+
+func indentOf(line string) int { return len(line) - len(strings.TrimLeft(line, " \t")) }
+
+// dedupeQuotes says each quote of the user once. A model may write one quote
+// under Original request and again in Constraints (Flash, at a third
+// compaction); one copy stays: the Constraints one when the quote reads as a
+// rule (RuleLike), else the first outside Constraints, so a request is not
+// filed as a rule. Hard facts lines, lines in a code fence and lines with
+// sub-lines stay. The date after the quote does not count.
+func dedupeQuotes(bodies [][]string) {
+	type at struct {
+		i, j int
+		fact bool
+	}
+	seen := map[string][]at{}
+	var keys []string
+	for i, body := range bodies {
+		fAt, fEnd := -1, -1
+		if i == activeWorkSection {
+			fAt, fEnd = factsField(body)
+		}
+		fenced := false
+		for j, line := range body {
+			if fenceRe.MatchString(line) {
+				fenced = !fenced
+			}
+			if fenced {
+				continue
+			}
+			m := quoteBulletRe.FindStringSubmatch(line)
+			if m == nil {
+				continue
+			}
+			if j+1 < len(body) && trimSpaces(body[j+1]) != "" && indentOf(body[j+1]) > indentOf(line) {
+				continue
+			}
+			key := trimSpaces(m[1] + m[2] + m[3])
+			if _, ok := seen[key]; !ok {
+				keys = append(keys, key)
+			}
+			seen[key] = append(seen[key], at{i, j, fAt >= 0 && j > fAt && j < fEnd})
+		}
+	}
+	drop := map[[2]int]bool{}
+	for _, key := range keys {
+		ats := seen[key]
+		if len(ats) < 2 {
+			continue
+		}
+		keep := -1
+		find := func(ok func(at) bool) {
+			for k, a := range ats {
+				if keep < 0 && ok(a) {
+					keep = k
+				}
+			}
+		}
+		if RuleLike(key) {
+			find(func(a at) bool { return a.i == constraintsSection })
+		}
+		find(func(a at) bool { return a.fact })
+		find(func(a at) bool { return a.i != constraintsSection })
+		find(func(at) bool { return true })
+		for k, a := range ats {
+			if k != keep && !a.fact {
+				drop[[2]int{a.i, a.j}] = true
+			}
+		}
+	}
+	if len(drop) == 0 {
+		return
+	}
+	for i, body := range bodies {
+		var kept []string
+		for j, line := range body {
+			if !drop[[2]int{i, j}] {
+				kept = append(kept, line)
+			}
+		}
+		bodies[i] = trimBlankLines(kept)
+	}
 }

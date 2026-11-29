@@ -155,5 +155,12 @@
   "previous": "## Active work\n- **Hard facts (verbatim):**\n  - Worktrees: `~/dev/wt/alma-ticket-export` (not merged), `~/dev/wt/alma-composer-align` (merged)\n  - Desktop release: `0.4.1285`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
   "want": "## Active work\n- **Hard facts (verbatim):**\n  - Worktrees: `~/dev/wt/alma-voice-fix` (voice latency), `~/dev/wt/alma-composer-align` (merged)\n  - Desktop release: `0.4.1289`\n  - Worktrees: `~/dev/wt/alma-ticket-export` (not merged), `~/dev/wt/alma-composer-align` (merged)\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
   "restored": 1
+ },
+ {
+  "name": "a quote of the user said in two places keeps one copy: Constraints for a rule, Active work for a request, Hard facts always; a fenced line or one with sub-lines stays",
+  "summary": "## Active work\n- **Original request:** 多条并行，最新几条原文：\n  - \"这两个应该 merge 在一起，不管是功能还是这个按钮。\"（2026-11-29 19:57）\n  - \"以后发版之前先在 mac2 上跑一遍 e2e\" (2026-11-26)\n- **In progress:** 合并翻译按钮\n- **Hard facts:**\n  - \"e2e 专用的 alma-server 固定在端口 `23017`\" (2026-11-26)\n\n## Constraints\n- \"以后发版之前先在 mac2 上跑一遍 e2e\" (2026-11-26)\n- \"这两个应该 merge 在一起，不管是功能还是这个按钮。\"（2026-11-29 19:57）\n- \"回复用户时用中文\" (2026-11-29)\n\n## Decisions\n- 翻译按钮并进 quote 菜单 — 用户要求两者合一\n\n## Context\n### 端口\n- \"e2e 专用的 alma-server 固定在端口 `23017`\" (2026-11-26)\n- 示例：\n  ```\n  - \"回复用户时用中文\" (2026-11-29)\n  ```\n- \"回复用户时用中文\"：\n  - 包括 commit 说明之外的所有汇报",
+  "previous": "",
+  "want": "## Active work\n- **Original request:** 多条并行，最新几条原文：\n  - \"这两个应该 merge 在一起，不管是功能还是这个按钮。\"（2026-11-29 19:57）\n- **In progress:** 合并翻译按钮\n- **Hard facts:**\n  - \"e2e 专用的 alma-server 固定在端口 `23017`\" (2026-11-26)\n\n## Constraints\n- \"以后发版之前先在 mac2 上跑一遍 e2e\" (2026-11-26)\n- \"回复用户时用中文\" (2026-11-29)\n\n## Decisions\n- 翻译按钮并进 quote 菜单 — 用户要求两者合一\n\n## Context\n### 端口\n- 示例：\n  ```\n  - \"回复用户时用中文\" (2026-11-29)\n  ```\n- \"回复用户时用中文\"：\n  - 包括 commit 说明之外的所有汇报",
+  "restored": 0
  }
 ]
