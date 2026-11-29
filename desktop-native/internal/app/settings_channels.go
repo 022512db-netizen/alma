@@ -153,9 +153,9 @@ func (a *App) settingsChannels(c *ui.Context, p *theme.Palette) {
 		st.tab = "telegram"
 	}
 	a.w7ChFrame(st) // w7_reentry.go: a switched-to tab mounts afresh
-	ui.Column(c).Children(func() {
-		chTabsList(c, p, st)
-		ui.Column(c.Key("ch-"+st.tab)).Margin(13, 0, 0, 0).Children(func() {
+	sgStack(c, func() {
+		sgBlock(c, func() { chTabsList(c, p, st) })
+		sgStack(c.Key("ch-"+st.tab), func() {
 			switch st.tab {
 			case "telegram":
 				a.chTelegram(c, p, st)
@@ -186,7 +186,7 @@ func chTabsList(c *ui.Context, p *theme.Palette, st *chState) {
 	if z6rChTabs(c, st) { // z6: the retro tab strip (z6r_chrome.go)
 		return
 	}
-	ui.Row(c).Height(32.5).Padding(3.25).Radius(7.375).Background(p.Muted).Children(func() {
+	ui.Row(c).Height(32.5).Padding(sgTextY).Radius(7.375).Background(p.Muted).Children(func() {
 		for _, t := range chTabs {
 			active := st.tab == t.id
 			b := ui.ButtonBase(c.Key("tab-" + t.id)).Grow(1).Basis(0).Height(26).Radius(radiusSm).
@@ -218,17 +218,10 @@ func chTabsList(c *ui.Context, p *theme.Palette, st *chState) {
 
 // ---- shared pieces ----
 
-// chCard is Card with its padding (p-5 / p-6 both land on 16.25 at the
-// density) and gap between children: gap-6 (19.5), or 32.5 where the
-// card adds space-y-4.
+// chCard is a settings card (sgCardBox) with the grid's padding, its
+// pieces gap apart.
 func chCard(c *ui.Context, p *theme.Palette, gap float32, fn func()) ui.Element {
-	bg := p.Card
-	if !p.Dark {
-		bg = ui.Hex("#f8fafc")
-	}
-	// z6: the retro groove (w3Etched)
-	return w3Etched(ui.Column(c).Padding(swCardPad).Gap(gap).Radius(swCardRadius).Border(1, p.Border).Background(bg).
-		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, 0.1))).Children(fn)
+	return sgCardBox(c, p).Padding(sgPadY(), sgCardPadX).Gap(gap).Children(fn)
 }
 
 // chHeader is the flex items-center gap-N header: a muted icon and the
@@ -242,7 +235,7 @@ func chHeader(c *ui.Context, p *theme.Palette, icon *ui.SVG, size, gap float32, 
 
 // chIconLabel is flex items-center gap-2: a muted icon and a Label.
 func chIconLabel(c *ui.Context, p *theme.Palette, icon *ui.SVG, size float32, label string) {
-	ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 		ui.Icon(c, icon).Size(size, size).Shrink(0).TextColor(p.MutedForeground)
 		sLabel(c, p, label)
 	})
@@ -252,14 +245,14 @@ func chIconLabel(c *ui.Context, p *theme.Palette, icon *ui.SVG, size float32, la
 // text-xs mt-0.5 description, and the Switch. It reports a toggle.
 func chSwitchRow(c *ui.Context, p *theme.Palette, label, desc string, on bool, icon *ui.SVG) bool {
 	var clicked bool
-	ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(9.75).Children(func() {
+	ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgListGap).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			if icon != nil {
 				chIconLabel(c, p, icon, 14, label)
 			} else {
 				sLabel(c, p, label)
 			}
-			sDesc(c, p, desc, 0).Margin(1.625, 0, 0, 0)
+			sDesc(c, p, desc, 0).Margin(sgChipPadY, 0, 0, 0)
 		})
 		clicked = sSwitch(c, p, label, on)
 	})
@@ -274,8 +267,8 @@ func chMonoInput(c *ui.Context, p *theme.Palette, v *string, ph string) ui.Eleme
 // chSmallButton is Button variant="outline" size="sm" className="h-6
 // px-2 text-xs" (the density keeps it 26 high).
 func chSmallButton(c *ui.Context, p *theme.Palette, label string, disabled, spin bool) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, 9.75).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-		Gap(3.25).Label(label).Disabled(disabled).Shrink(0)
+	b := ui.ButtonBase(c).Height(26).Padding(0, sgListItemPad).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
+		Gap(sgTextY).Label(label).Disabled(disabled).Shrink(0)
 	polDenBtn(b, 26, false) // ui.density, size sm (cz)
 	outlineSurface(b, p)
 	return b.Children(func() {
@@ -289,8 +282,8 @@ func chSmallButton(c *ui.Context, p *theme.Palette, label string, disabled, spin
 // chDangerButton is the outline destructive Button (border-destructive
 // bg-transparent text-destructive, filled on hover), h high.
 func chDangerButton(c *ui.Context, p *theme.Palette, label string, h float32, disabled, spin bool, icon *ui.SVG) ui.Element {
-	b := ui.ButtonBase(c).Height(h).Padding(0, 9.75).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-		Gap(3.25).Label(label).Disabled(disabled).Shrink(0).Border(1, p.Destructive)
+	b := ui.ButtonBase(c).Height(h).Padding(0, sgListItemPad).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
+		Gap(sgTextY).Label(label).Disabled(disabled).Shrink(0).Border(1, p.Destructive)
 	fg := p.Destructive
 	if b.Hovered() && !disabled {
 		b.Background(p.Destructive)
@@ -344,11 +337,11 @@ func chIDChips(c *ui.Context, p *theme.Palette, ids []string) string {
 	if len(ids) == 0 {
 		return ""
 	}
-	ui.Row(c).Wrap().Gap(6.5).Margin(6.5, 0, 0, 0).Children(func() {
+	ui.Row(c).Wrap().Gap(sgIconX).Margin(sgIconX, 0, 0, 0).Children(func() {
 		for _, id := range ids {
-			ui.Row(c.Key("chip-"+id)).Padding(3.25, 6.5).Radius(radiusMd).Background(p.Muted).Gap(3.25).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("chip-"+id)).Padding(sgTextY, sgIconX).Radius(radiusMd).Background(p.Muted).Gap(sgTextY).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, id).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
-				x := ui.ButtonBase(c).Label("Remove "+id).Margin(0, 0, 0, 3.25)
+				x := ui.ButtonBase(c).Label("Remove "+id).Margin(0, 0, 0, sgTextY)
 				fg := p.MutedForeground
 				if x.Hovered() {
 					fg = p.Destructive
@@ -387,14 +380,14 @@ func (a *App) chIDList(c *ui.Context, p *theme.Palette, st *chState, section, ke
 		chUpdate(s, section, key, chAnyList(append(append([]string{}, ids...), id)))
 		st.idInput[key] = ""
 	}
-	ui.Column(c.Key("ids-" + key)).Gap(6.5).Children(func() {
+	ui.Column(c.Key("ids-" + key)).Gap(sgIconX).Children(func() {
 		if icon != nil {
 			chIconLabel(c, p, icon, 14, label)
 		} else {
 			sLabel(c, p, label)
 		}
 		sDesc(c, p, hint, 0)
-		ui.Row(c).Gap(6.5).AlignItems(ui.Start).Children(func() {
+		ui.Row(c).Gap(sgIconX).AlignItems(ui.Start).Children(func() {
 			v := st.idInput[key]
 			in := chMonoInput(c, p, &v, ph)
 			st.idInput[key] = v
@@ -429,10 +422,10 @@ func (a *App) chTelegram(c *ui.Context, p *theme.Palette, st *chState) {
 	s := &a.sw
 	T := i18n.T
 	on := s.on("telegram.enabled")
-	sStack(c, 19.5, func() {
-		chCard(c.Key("tg-bot"), p, 19.5, func() {
-			chHeader(c, p, siChBot, 20, 9.75, T("settings.telegram.telegramBot", "Telegram Bot"), 13)
-			ui.Column(c).Gap(13).Children(func() {
+	sStack(c, sgCardGap, func() {
+		chCard(c.Key("tg-bot"), p, sgStackY, func() {
+			chHeader(c, p, siChBot, 20, sgInlineX, T("settings.telegram.telegramBot", "Telegram Bot"), 0)
+			ui.Column(c).Gap(sgStackY).Children(func() {
 				if chSwitchRow(c, p, T("settings.telegram.enableBot", "Enable Telegram Bot"), T("settings.telegram.enableBotDescription", ""), on, nil) {
 					chUpdate(s, "telegram", "enabled", !on)
 				}
@@ -447,7 +440,7 @@ func (a *App) chTelegram(c *ui.Context, p *theme.Palette, st *chState) {
 						if st.tgDetecting {
 							label = T("settings.telegram.detecting", "Detecting...")
 						}
-						if wsButton(c.Key("detect"), p, btnOutline, nil, 3.25, label, 26, token == "" || st.tgDetecting, st.tgDetecting).Clicked() {
+						if wsButton(c.Key("detect"), p, btnOutline, nil, sgHintY, label, 26, token == "" || st.tgDetecting, st.tgDetecting).Clicked() {
 							a.chDetectUsers(st, token)
 						}
 					})
@@ -470,8 +463,8 @@ func (a *App) chTelegramToken(c *ui.Context, p *theme.Palette, st *chState) {
 		st.showToken = map[string]bool{}
 	}
 	ui.Column(c).Children(func() {
-		sLabel(c, p, T("settings.telegram.botToken", "Bot Token")).Margin(0, 0, 9.75, 0)
-		ui.Row(c).Gap(6.5).AlignItems(ui.Start).Children(func() {
+		sLabel(c, p, T("settings.telegram.botToken", "Bot Token")).Margin(0, 0, sgListItemPad, 0)
+		ui.Row(c).Gap(sgIconX).AlignItems(ui.Start).Children(func() {
 			tok := s.str("telegram.botToken")
 			in := chMonoInput(c.Key("tok"), p, &tok, "123456:ABC-DEF...")
 			if !st.showToken["telegram"] {
@@ -484,7 +477,7 @@ func (a *App) chTelegramToken(c *ui.Context, p *theme.Palette, st *chState) {
 				st.showToken["telegram"] = !st.showToken["telegram"]
 			}
 		})
-		ui.Row(c).Height(26).Gap(6.5).AlignItems(ui.Center).Margin(6.5, 0, 0, 0).Children(func() {
+		ui.Row(c).Height(26).Gap(sgIconX).AlignItems(ui.Center).Margin(sgIconX, 0, 0, 0).Children(func() {
 			ui.RichText(c).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Children(func() {
 				ui.Text(c, T("settings.telegram.getTokenFrom", "Get a token from")+" ")
 				chLinkText(c, "@BotFather", "https://t.me/BotFather")
@@ -503,7 +496,7 @@ func (a *App) chTelegramToken(c *ui.Context, p *theme.Palette, st *chState) {
 			if st.tgTestOK {
 				fg, icon = chGreen, siChCircleCheck
 			}
-			ui.Row(c).Gap(4.875).AlignItems(ui.Center).Margin(9.75, 0, 0, 0).Children(func() {
+			ui.Row(c).Gap(sgHintY).AlignItems(ui.Center).Margin(sgListItemPad, 0, 0, 0).Children(func() {
 				ui.Icon(c, icon).Size(12, 12).Shrink(0).TextColor(fg)
 				ui.Text(c, st.tgTestMsg).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
 			})
@@ -581,7 +574,7 @@ func (a *App) chDetectUsers(st *chState, token string) {
 func (a *App) chTelegramDetected(c *ui.Context, p *theme.Palette, st *chState, ids []string) {
 	s := &a.sw
 	if st.tgDetectMsg != "" && len(st.tgDetected) == 0 {
-		sDesc(c.Key("detect-msg"), p, st.tgDetectMsg, 0).Margin(3.25, 0, 0, 0)
+		sDesc(c.Key("detect-msg"), p, st.tgDetectMsg, 0).Margin(sgTextY, 0, 0, 0)
 	}
 	if len(st.tgDetected) == 0 {
 		return
@@ -594,9 +587,9 @@ func (a *App) chTelegramDetected(c *ui.Context, p *theme.Palette, st *chState, i
 		}
 		return false
 	}
-	ui.Column(c.Key("detected")).Gap(3.25).Margin(6.5, 0, 0, 0).Children(func() {
+	ui.Column(c.Key("detected")).Gap(sgTextY).Margin(sgIconX, 0, 0, 0).Children(func() {
 		sDesc(c, p, i18n.T("settings.telegram.detectedUsersHint", "Click a user to add them"), 0)
-		ui.Row(c).Wrap().Gap(6.5).Children(func() {
+		ui.Row(c).Wrap().Gap(sgIconX).Children(func() {
 			for _, u := range st.tgDetected {
 				added := has(u.ID)
 				label := u.FirstName
@@ -604,7 +597,7 @@ func (a *App) chTelegramDetected(c *ui.Context, p *theme.Palette, st *chState, i
 					label += " (@" + u.Username + ")"
 				}
 				label += " — " + u.ID
-				b := ui.ButtonBase(c.Key("u-"+u.ID)).Padding(3.25, 6.5).Radius(radiusMd).Gap(3.25).AlignItems(ui.Center).Label(label)
+				b := ui.ButtonBase(c.Key("u-"+u.ID)).Padding(sgTextY, sgIconX).Radius(radiusMd).Gap(sgTextY).AlignItems(ui.Center).Label(label)
 				fg := p.Foreground
 				switch {
 				case added:
@@ -618,7 +611,7 @@ func (a *App) chTelegramDetected(c *ui.Context, p *theme.Palette, st *chState, i
 				b.Transition(colorFade(hoverDuration)).Children(func() {
 					ui.Text(c, label).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
 					if added {
-						ui.Icon(c, siChCircleCheck).Size(9.75, 9.75).TextColor(fg).Margin(0, 0, 0, 3.25)
+						ui.Icon(c, siChCircleCheck).Size(9.75, 9.75).TextColor(fg).Margin(0, 0, 0, sgTextY)
 					}
 				})
 				if b.Clicked() && !added {
@@ -632,11 +625,11 @@ func (a *App) chTelegramDetected(c *ui.Context, p *theme.Palette, st *chState, i
 // chCleanup is the Session Cleanup card.
 func (a *App) chCleanup(c *ui.Context, p *theme.Palette, st *chState) {
 	T := i18n.T
-	chCard(c, p, 19.5, func() {
-		ui.Column(c).Gap(13).Children(func() {
+	chCard(c, p, sgStackY, func() {
+		ui.Column(c).Gap(sgStackY).Children(func() {
 			chIconLabel(c, p, siChTrash2, 16, T("settings.telegram.sessionCleanup", "Session Cleanup"))
 			sDesc(c, p, T("settings.telegram.sessionCleanupDescription", ""), 0)
-			ui.Row(c.Key("scan-" + st.scanStatus)).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("scan-" + st.scanStatus)).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				if st.scanStatus == "confirm" {
 					ui.RichText(c,
 						ui.Span{Text: T("settings.telegram.foundInactivePrefix", "Found") + " "},
@@ -656,14 +649,14 @@ func (a *App) chCleanup(c *ui.Context, p *theme.Palette, st *chState) {
 				if st.scanStatus == "clearing" {
 					label = T("settings.telegram.clearing", "Clearing...")
 				}
-				if wsButton(c, p, btnOutline, nil, 3.25, label, 26, busy, busy).Clicked() && !busy {
+				if wsButton(c, p, btnOutline, nil, sgHintY, label, 26, busy, busy).Clicked() && !busy {
 					a.chClearInactive(st, true)
 				}
 			})
-			ui.Column(c).Gap(6.5).Children(func() {
+			ui.Column(c).Gap(sgIconX).Children(func() {
 				sLabel(c, p, T("settings.telegram.batchDeleteByTitle", "Batch Delete by Title"))
 				sDesc(c, p, T("settings.telegram.batchDeleteDescription", ""), 0)
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 					g2Input(c, p, &st.pattern, T("settings.telegram.patternPlaceholder", "e.g. Telegram:"), 0).Grow(1).MaxWidth(260)
 					dis := strings.TrimSpace(st.pattern) == "" || st.patternDeleting
 					if chDangerButton(c, p, T("settings.telegram.deleteMatching", "Delete Matching"), 26, dis, st.patternDeleting, nil).Clicked() && !dis {
@@ -749,10 +742,10 @@ func (a *App) chDiscord(c *ui.Context, p *theme.Palette, st *chState) {
 	if st.showToken == nil {
 		st.showToken = map[string]bool{}
 	}
-	sStack(c, 19.5, func() {
-		chCard(c.Key("dc-bot"), p, 19.5, func() {
-			chHeader(c, p, siChBot, 20, 9.75, T("settings.discord.discordBot", "Discord Bot"), 13)
-			ui.Column(c).Gap(13).Children(func() {
+	sStack(c, sgCardGap, func() {
+		chCard(c.Key("dc-bot"), p, sgStackY, func() {
+			chHeader(c, p, siChBot, 20, sgInlineX, T("settings.discord.discordBot", "Discord Bot"), 0)
+			ui.Column(c).Gap(sgStackY).Children(func() {
 				if chSwitchRow(c, p, T("settings.discord.enableBot", "Enable Discord Bot"), T("settings.discord.enableBotDescription", ""), on, nil) {
 					chUpdate(s, "discord", "enabled", !on)
 				}
@@ -760,8 +753,8 @@ func (a *App) chDiscord(c *ui.Context, p *theme.Palette, st *chState) {
 					return
 				}
 				ui.Column(c.Key("dc-token")).Children(func() {
-					sLabel(c, p, T("settings.discord.botToken", "Bot Token")).Margin(0, 0, 9.75, 0)
-					ui.Row(c).Gap(6.5).AlignItems(ui.Start).Children(func() {
+					sLabel(c, p, T("settings.discord.botToken", "Bot Token")).Margin(0, 0, sgListItemPad, 0)
+					ui.Row(c).Gap(sgIconX).AlignItems(ui.Start).Children(func() {
 						tok := s.str("discord.botToken")
 						in := chMonoInput(c.Key("tok"), p, &tok, "MTIz...")
 						if !st.showToken["discord"] {
@@ -774,7 +767,7 @@ func (a *App) chDiscord(c *ui.Context, p *theme.Palette, st *chState) {
 							st.showToken["discord"] = !st.showToken["discord"]
 						}
 					})
-					ui.RichText(c).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(6.5, 0, 0, 0).Children(func() {
+					ui.RichText(c).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(sgIconX, 0, 0, 0).Children(func() {
 						ui.Text(c, T("settings.discord.createBotAt", "Create a bot at")+" ")
 						chLinkText(c, "Discord Developer Portal", chDiscordPortal)
 						ui.Text(c, ". "+T("settings.discord.enableIntentBefore", "Enable the")+" ")
@@ -789,15 +782,15 @@ func (a *App) chDiscord(c *ui.Context, p *theme.Palette, st *chState) {
 		if !on {
 			return
 		}
-		chCard(c.Key("dc-access"), p, 19.5, func() {
-			chHeader(c, p, siChShield, 20, 9.75, T("settings.discord.accessControl", "Access Control"), 13)
-			sDesc(c, p, T("settings.discord.accessControlDescription", ""), 13)
-			ui.Column(c).Gap(13).Children(func() {
+		chCard(c.Key("dc-access"), p, sgStackY, func() {
+			chHeader(c, p, siChShield, 20, sgInlineX, T("settings.discord.accessControl", "Access Control"), 0)
+			sDesc(c, p, T("settings.discord.accessControlDescription", ""), 0)
+			ui.Column(c).Gap(sgStackY).Children(func() {
 				a.chIDList(c, p, st, "discord", "allowedGuildIds", siChShield, T("settings.discord.allowedServerIds", "Allowed Server IDs"),
 					T("settings.discord.allowedServerIdsDescription", ""), T("settings.discord.serverIdPlaceholder", "Server ID"), nil)
 				a.chIDList(c, p, st, "discord", "allowedChannelIds", siChHash, T("settings.discord.allowedChannelIds", "Allowed Channel IDs"),
 					T("settings.discord.allowedChannelIdsDescription", ""), T("settings.discord.channelIdPlaceholder", "Channel ID"), nil)
-				ui.Column(c).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Padding(6.5, 0, 0, 0).Children(func() {
+				ui.Column(c).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Padding(sgIconX, 0, 0, 0).Children(func() {
 					m := s.on("discord.ignoreNonMentionMessages")
 					if chSwitchRow(c, p, T("settings.discord.mentionOnlyMode", "Mention-only mode"), T("settings.discord.mentionOnlyDescription", ""), m, siChAtSign) {
 						chUpdate(s, "discord", "ignoreNonMentionMessages", !m)
@@ -805,9 +798,9 @@ func (a *App) chDiscord(c *ui.Context, p *theme.Palette, st *chState) {
 				})
 			})
 		})
-		chCard(c.Key("dc-guide"), p, 19.5, func() {
-			chHeader(c, p, siChBot, 20, 9.75, T("settings.discord.setupGuide", "Setup Guide"), 13)
-			ui.Column(c).Gap(6.5).Children(func() {
+		chCard(c.Key("dc-guide"), p, sgStackY, func() {
+			chHeader(c, p, siChBot, 20, sgInlineX, T("settings.discord.setupGuide", "Setup Guide"), 0)
+			ui.Column(c).Gap(sgIconX).Children(func() {
 				item := func(n int, fn func()) {
 					ui.RichText(c.Key(fmt.Sprint("step", n))).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Children(func() {
 						ui.Text(c, fmt.Sprintf("%d. ", n))
@@ -900,7 +893,7 @@ func (a *App) chFetchModels(done func([]chModelOpt)) {
 
 // chModelField is the Cpu-labelled Default Model block.
 func (a *App) chModelField(c *ui.Context, p *theme.Palette, st *chState, section, label, desc, ph string) {
-	ui.Column(c).Gap(6.5).Children(func() {
+	ui.Column(c).Gap(sgIconX).Children(func() {
 		chIconLabel(c, p, siChCpu, 16, label)
 		sDesc(c, p, desc, 0)
 		a.chModelCombo(c, p, st, section, ph, "Search models...", "No model found.")
@@ -924,7 +917,7 @@ func (a *App) chModelCombo(c *ui.Context, p *theme.Palette, st *chState, section
 			display = m.label
 		}
 	}
-	trig := ui.ButtonBase(c.Key("model-trigger")).Height(swControlH).Padding(0, 9.75).Gap(4.875).Radius(swCardRadius).
+	trig := ui.ButtonBase(c.Key("model-trigger")).Height(swControlH).Padding(0, sgListItemPad).Gap(sgHintY).Radius(swCardRadius).
 		AlignItems(ui.Center).AlignSelf(ui.Start).Label(display)
 	fg := p.Foreground.Alpha(0.8)
 	if trig.Hovered() {
@@ -1003,7 +996,7 @@ func (a *App) chModelPopover(c *ui.Context, p *theme.Palette, pk *chModelPick, t
 		pk.open = false
 	}
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
-		panel.Margin(4, 0, 0, 0)
+		panel.Margin(sgMenuGap, 0, 0, 0)
 		panel.Width(300).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
 			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
 		_, wh := c.Size()
@@ -1017,11 +1010,11 @@ func (a *App) chModelPopover(c *ui.Context, p *theme.Palette, pk *chModelPick, t
 			pk.pres.radix(panel, open, 0, -slide, 0, 0)
 		}
 		panel.Children(func() {
-			ui.Row(c).Padding(0, 9.75).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+			ui.Row(c).Padding(0, sgListItemPad).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Icon(c, siSearch).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(0.5)
 				in := ui.TextInputBase(c.Key("model-search"), &pk.search).PlainSelection().Placeholder(searchPh).
 					PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
-					Grow(1).Height(32.5).Padding(0, 6.5).Background(ui.Transparent).BorderWidth(0)
+					Grow(1).Height(32.5).Padding(0, sgIconX).Background(ui.Transparent).BorderWidth(0)
 				if !pk.focused {
 					in.Focus()
 					pk.focused = true
@@ -1048,21 +1041,21 @@ func (a *App) chModelPopover(c *ui.Context, p *theme.Palette, pk *chModelPick, t
 				})
 			})
 			if len(rows) == 0 {
-				ui.Text(c, empty).Padding(19.5, 0).TextAlign(ui.Center).
+				ui.Text(c, empty).Padding(sgEmptyPadY, 0).TextAlign(ui.Center).
 					FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 				return
 			}
-			ui.Scroll(c.Key("model-list")).MaxHeight(300).Padding(3.25).Children(func() {
+			ui.Scroll(c.Key("model-list")).MaxHeight(300).Padding(sgTextY).Children(func() {
 				si := 0
 				for i, r := range rows {
 					if r.opt == nil {
-						ui.Text(c.Key(fmt.Sprint("h", i)), r.header).Padding(4.875, 6.5).FontSize(textXs).FontWeight(500).LineHeight(lhXs).
+						ui.Text(c.Key(fmt.Sprint("h", i)), r.header).Padding(sgMenuItemPadY, sgMenuItemPadX).FontSize(textXs).FontWeight(500).LineHeight(lhXs).
 							TextColor(p.MutedForeground)
 						continue
 					}
 					idx := si
 					si++
-					it := ui.ButtonBase(c.Key(fmt.Sprint("r", i))).Padding(4.875, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).Label(r.opt.label)
+					it := ui.ButtonBase(c.Key(fmt.Sprint("r", i))).Padding(sgMenuItemPadY, sgMenuItemPadX).Gap(sgIconX).Radius(radiusSm).AlignItems(ui.Center).Label(r.opt.label)
 					if idx == pk.hi {
 						it.Background(p.Accent)
 					}
@@ -1190,15 +1183,12 @@ func (a *App) chBindings(c *ui.Context, p *theme.Palette, st *chState, platform,
 		}
 		chUpdate(s, platform, "channelWorkspaceMap", out)
 	}
-	chCard(c, p, 32.5, func() {
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, siChFolderGit2).Size(18, 18).Shrink(0).TextColor(p.MutedForeground)
-			sH3(c, p, T("settings.channelBindings.title", "Channel Workspace Bindings"), 0)
-		})
+	chCard(c, p, sgStackY, func() {
+		chHeader(c, p, siChFolderGit2, 20, sgInlineX, T("settings.channelBindings.title", "Channel Workspace Bindings"), 0)
 		sDesc(c, p, T("settings.channelBindings.desc", ""), 0)
-		ui.Row(c).Gap(6.5).AlignItems(ui.End).Children(func() {
+		ui.Row(c).Gap(sgIconX).AlignItems(ui.End).Children(func() {
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				ui.Text(c, chanLabel).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground).Margin(0, 0, 9.75, 0)
+				ui.Text(c, chanLabel).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground).Margin(0, 0, sgListItemPad, 0)
 				if len(avail) > 0 {
 					a.chChannelCombo(c.Key("chan-combo"), p, b, avail, chanLabel, chanPh, chanLabelOf)
 				} else {
@@ -1207,7 +1197,7 @@ func (a *App) chBindings(c *ui.Context, p *theme.Palette, st *chState, platform,
 			})
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 				ui.Text(c, T("settings.channelBindings.workspace", "Workspace")).FontSize(textXs).FontWeight(500).LineHeight(lhXs).
-					TextColor(p.Foreground).Margin(0, 0, 9.75, 0)
+					TextColor(p.Foreground).Margin(0, 0, sgListItemPad, 0)
 				var opts []selOpt
 				for _, w := range st.workspaces {
 					if !w.IsTemporary {
@@ -1219,7 +1209,7 @@ func (a *App) chBindings(c *ui.Context, p *theme.Palette, st *chState, platform,
 				}
 			})
 			id := strings.TrimSpace(b.input)
-			if wsButton(c.Key("bind-add"), p, btnOutline, siChPlus, 3.25, T("common.add", "Add"), swControlH, id == "" || b.workspace == "", false).Clicked() {
+			if wsButton(c.Key("bind-add"), p, btnOutline, siChPlus, sgHintY, T("common.add", "Add"), swControlH, id == "" || b.workspace == "", false).Clicked() {
 				if _, dup := bindings[id]; id != "" && b.workspace != "" && !dup {
 					next := map[string]string{}
 					for k, v := range bindings {
@@ -1232,12 +1222,12 @@ func (a *App) chBindings(c *ui.Context, p *theme.Palette, st *chState, platform,
 			}
 		})
 		if len(keys) > 0 {
-			ui.Column(c.Key("bind-rows")).Gap(6.5).Children(func() {
+			ui.Column(c.Key("bind-rows")).Gap(sgIconX).Children(func() {
 				for _, k := range keys {
-					ui.Row(c.Key("b-"+k)).Gap(6.5).AlignItems(ui.Center).Padding(6.5, 9.75).Radius(radiusMd).Border(1, p.Border).Children(func() {
+					ui.Row(c.Key("b-"+k)).Gap(sgIconX).AlignItems(ui.Center).Padding(sgIconX, sgListItemPad).Radius(radiusMd).Border(1, p.Border).Children(func() {
 						ui.Text(c, chanLabelOf(k)).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).Grow(1).Basis(0).MinWidth(0).
 							MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
-						ui.Text(c, "→").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, 3.25)
+						ui.Text(c, "→").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, sgTextY)
 						ui.Text(c, wsName(bindings[k])).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).Grow(1).Basis(0).MinWidth(0).
 							MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
 						del := ui.ButtonBase(c).Size(19.5, 19.5).Shrink(0).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label("Remove binding")
@@ -1275,8 +1265,8 @@ func chSelect(c *ui.Context, p *theme.Palette, b *chBindState, value string, opt
 			cur, has = o.label, true
 		}
 	}
-	trig := ui.ButtonBase(c).Height(swControlH).Padding(6.5, 9.75).Radius(swCardRadius).AlignSelf(ui.Start).
-		Border(1, p.Input).AlignItems(ui.Center).Gap(6.5).Label(cur).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+	trig := ui.ButtonBase(c).Height(swControlH).Padding(sgIconX, sgListItemPad).Radius(swCardRadius).AlignSelf(ui.Start).
+		Border(1, p.Input).AlignItems(ui.Center).Gap(sgIconX).Label(cur).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	if p.Dark {
 		bg := p.Input.Alpha(0.3)
 		if trig.Hovered() {
@@ -1309,8 +1299,8 @@ func chSelect(c *ui.Context, p *theme.Palette, b *chBindState, value string, opt
 	}
 	open := b.selOpen
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
-		panel.Margin(4+3.25, 0, 0, 0)
-		panel.MinWidth(trig.Bounds().W).MaxHeight(300).Padding(3.25).Radius(radiusMd).Clip().
+		panel.Margin(sgMenuGap+sgTextY, 0, 0, 0)
+		panel.MinWidth(trig.Bounds().W).MaxHeight(300).Padding(sgTextY).Radius(radiusMd).Clip().
 			Background(p.Popover).Border(1, p.Border).
 			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
 		_, wh := c.Size()
@@ -1327,9 +1317,9 @@ func chSelect(c *ui.Context, p *theme.Palette, b *chBindState, value string, opt
 			ui.Scroll(c).Children(func() {
 				for i, o := range opts {
 					checked := o.value == value
-					it := ui.ButtonBase(c.Key(o.value)).Height(26).Padding(0, 26, 0, 6.5).Radius(radiusSm).AlignItems(ui.Center).Label(o.label)
+					it := ui.ButtonBase(c.Key(o.value)).Height(26).Padding(0, sgMenuTrailX, 0, sgMenuItemPadX).Radius(radiusSm).AlignItems(ui.Center).Label(o.label)
 					if i < len(opts)-1 {
-						it.Margin(0, 0, 1.625, 0)
+						it.Margin(0, 0, sgChipPadY, 0)
 					}
 					hi, ch := float32(0.15), float32(0.2)
 					if p.Dark {
@@ -1373,7 +1363,7 @@ func (a *App) chChannelCombo(c *ui.Context, p *theme.Palette, b *chBindState, av
 	if b.input != "" {
 		cur = labelOf(b.input)
 	}
-	trig := ui.ButtonBase(c.Key("chan-trigger")).Height(swControlH).Padding(0, 9.75).Radius(swCardRadius).
+	trig := ui.ButtonBase(c.Key("chan-trigger")).Height(swControlH).Padding(0, sgListItemPad).Radius(swCardRadius).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Label(cur)
 	outlineSurface(trig, p)
 	trig.Children(func() {
@@ -1382,7 +1372,7 @@ func (a *App) chChannelCombo(c *ui.Context, p *theme.Palette, b *chBindState, av
 			fg = p.MutedForeground
 		}
 		ui.Text(c, cur).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").Shrink(1)
-		ui.Icon(c, siChChevronsUpDown).Size(13, 13).Shrink(0).Margin(0, 0, 0, 6.5).TextColor(p.Foreground).Opacity(0.5)
+		ui.Icon(c, siChChevronsUpDown).Size(13, 13).Shrink(0).Margin(0, 0, 0, sgIconX).TextColor(p.Foreground).Opacity(0.5)
 	})
 	if trig.Clicked() {
 		b.chanOpen = !b.chanOpen
@@ -1397,17 +1387,17 @@ func (a *App) chChannelCombo(c *ui.Context, p *theme.Palette, b *chBindState, av
 	}
 	q := strings.ToLower(strings.TrimSpace(b.chanSearch))
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
-		panel.Margin(4, 0, 0, 0)
+		panel.Margin(sgMenuGap, 0, 0, 0)
 		panel.Width(trig.Bounds().W).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
 			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
 		b.chanPres.radix(panel, open, 0, -slide, 0, 0)
 		panel.Children(func() {
-			ui.Row(c).Padding(0, 9.75).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+			ui.Row(c).Padding(0, sgListItemPad).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Icon(c, siSearch).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(0.5)
 				in := ui.TextInputBase(c.Key("chan-search"), &b.chanSearch).PlainSelection().
 					Placeholder(T("settings.channelBindings.searchChannel", "Search {{label}}...", "label", strings.ToLower(chanLabel))).
 					PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
-					Grow(1).Height(32.5).Padding(0, 6.5).Background(ui.Transparent).BorderWidth(0)
+					Grow(1).Height(32.5).Padding(0, sgIconX).Background(ui.Transparent).BorderWidth(0)
 				if !b.chanFocused {
 					in.Focus()
 					b.chanFocused = true
@@ -1416,14 +1406,14 @@ func (a *App) chChannelCombo(c *ui.Context, p *theme.Palette, b *chBindState, av
 					b.chanOpen = false
 				}
 			})
-			ui.Scroll(c.Key("chan-list")).MaxHeight(300).Padding(3.25).Children(func() {
+			ui.Scroll(c.Key("chan-list")).MaxHeight(300).Padding(sgTextY).Children(func() {
 				n := 0
 				for _, ch := range avail {
 					if q != "" && !strings.Contains(strings.ToLower(ch.Label+" "+ch.ExternalChatID), q) {
 						continue
 					}
 					n++
-					it := ui.ButtonBase(c.Key("k-"+ch.ExternalChatID)).Padding(4.875, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).Label(ch.Label)
+					it := ui.ButtonBase(c.Key("k-"+ch.ExternalChatID)).Padding(sgMenuItemPadY, sgMenuItemPadX).Gap(sgIconX).Radius(radiusSm).AlignItems(ui.Center).Label(ch.Label)
 					if it.Hovered() {
 						it.Background(p.Accent)
 					}
@@ -1445,11 +1435,11 @@ func (a *App) chChannelCombo(c *ui.Context, p *theme.Palette, b *chBindState, av
 					}
 				}
 				if n == 0 {
-					ui.Text(c, T("settings.channelBindings.noChannelsFound", "No channels found.")).Padding(19.5, 0).TextAlign(ui.Center).
+					ui.Text(c, T("settings.channelBindings.noChannelsFound", "No channels found.")).Padding(sgEmptyPadY, 0).TextAlign(ui.Center).
 						FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 				}
 			})
-			ui.Column(c).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Padding(6.5).Children(func() {
+			ui.Column(c).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Padding(sgIconX).Children(func() {
 				g2Input(c.Key("chan-manual"), p, &b.input, T("settings.channelBindings.typeIdManually", "Or type ID manually..."), 0).
 					Font(theme.FontMono).Height(26)
 			})

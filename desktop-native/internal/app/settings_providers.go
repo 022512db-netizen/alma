@@ -518,11 +518,13 @@ func (a *App) settingsProviders(c *ui.Context, p *theme.Palette) {
 	a.provAutoFillACP(st)
 
 	_, wh := c.Size()
-	h := wh - 49.75 - 56.25 - 39
+	// The page fills the window's height: the list and the card scroll
+	// on their own.
+	h := wh - sgChromeH - 2*sgPagePadY
 	a.provSignInDialog(c, p, st)
-	ui.Column(c.Key("providers-root")).Height(h).MinHeight(0).Padding(3.25, 0, 0, 3.25).Children(func() {
+	ui.Column(c.Key("providers-root")).Height(h).MinHeight(0).Gap(sgCardGap).Children(func() {
 		a.provHeader(c, p, st)
-		ui.Row(c.Key("providers-body")).Grow(1).MinHeight(0).Gap(19.5).AlignItems(ui.Stretch).Children(func() {
+		sgMark(sgProbeBlock, ui.Row(c.Key("providers-body")).Grow(1).MinHeight(0).Gap(sgCardGap).AlignItems(ui.Stretch)).Children(func() {
 			a.provSidebar(c, p, st, items)
 			ui.Column(c.Key("providers-detail")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 				a.provDetail(c, p, st)
@@ -538,22 +540,22 @@ func (a *App) settingsProviders(c *ui.Context, p *theme.Palette) {
 // provHeader is the search Input (pl-10, Search icon left-3) and the
 // two ml-auto buttons, mb-6.
 func (a *App) provHeader(c *ui.Context, p *theme.Palette, st *provState) {
-	ui.Row(c.Key("prov-header")).Shrink(0).Gap(9.75).AlignItems(ui.Center).Margin(0, 0, 19.5, 0).Children(func() {
+	sgMark(sgProbeBlock, ui.Row(c.Key("prov-header")).Shrink(0).Gap(sgListGap).AlignItems(ui.Center)).Children(func() {
 		ui.Box(c.Key("prov-search")).Basis(208).Shrink(1).MinWidth(104).MaxWidth(208).Children(func() {
 			ph := i18n.T("settings.providers.searchProvidersPlaceholder", "Search providers...")
 			in := provInput(c.Key("prov-search-in"), p, &st.search, ph)
-			in.Padding(3.25, 9.75, 3.25, 32.5)
+			in.Padding(sgTextY, sgListItemPad, sgTextY, sgSearchInsetX)
 			ui.Icon(c, siProvSearch).Size(13, 13).Absolute().Left(9.75).Top(8.125).PassThrough().
 				TextColor(ui.Hex("#99a1af"))
 		})
 		ui.Box(c).Grow(1)
-		ui.Row(c).Shrink(0).Gap(6.5).Children(func() {
+		ui.Row(c).Shrink(0).Gap(sgIconX).Children(func() {
 			label := provT("settings.providersUi.addCustomAcpProvider")
-			b := ui.ButtonBase(c.Key("prov-add-acp")).Height(swControlH).Padding(0, 8.45).Radius(swCardRadius).
-				Justify(ui.Center).AlignItems(ui.Center).Gap(6.5).Label(label)
+			b := ui.ButtonBase(c.Key("prov-add-acp")).Height(swControlH).Padding(0, sgInlineX).Radius(swCardRadius).
+				Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).Label(label)
 			outlineSurface(b, p)
 			b.Children(func() {
-				ui.Icon(c, siProvTerminal).Size(13, 13).Margin(0, 4.875, 0, 0).TextColor(p.Foreground)
+				ui.Icon(c, siProvTerminal).Size(13, 13).Margin(0, sgHintY, 0, 0).TextColor(p.Foreground)
 				ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
 			})
 			if b.Clicked() {
@@ -570,15 +572,9 @@ func (a *App) provHeader(c *ui.Context, p *theme.Palette, st *provState) {
 // provSidebar is the w-64 rounded-xl list card: the scrolling p-2 gap-2
 // TabsList over the pinned plugin hint.
 func (a *App) provSidebar(c *ui.Context, p *theme.Palette, st *provState, items []provSideItem) {
-	bg := ui.RGBA(255, 255, 255, 0.6)
-	if p.Dark {
-		bg = p.Background
-	}
-	ui.Column(c.Key("prov-list")).Width(208).Shrink(0).MinHeight(0).Radius(swCardRadius).Clip().
-		Border(1, p.Border.Alpha(0.5)).Background(bg).
-		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, 0.1)).Children(func() {
+	sgCardBox(c.Key("prov-list"), p).Width(sgSplitListW).Shrink(0).MinHeight(0).Clip().Children(func() {
 		ui.Scroll(c.Key("prov-list-scroll")).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(6.5).Gap(6.5).Children(func() {
+			ui.Column(c).Padding(sgIconX).Gap(sgIconX).Children(func() {
 				for _, it := range items {
 					if a.provTrigger(c.Key("prov-tab-"+it.id), p, st, it) {
 						st.active = it.id
@@ -597,7 +593,7 @@ type provTrigBgKey struct{}
 // (transition-all 150ms; no hover style).
 func (a *App) provTrigger(c *ui.Context, p *theme.Palette, st *provState, it provSideItem) bool {
 	active := st.active == it.id
-	b := ui.ButtonBase(c).Padding(9.75).Radius(swCardRadius).AlignItems(ui.Center).Gap(9.75).Label(it.label)
+	b := ui.ButtonBase(c).Padding(sgListItemPad).Radius(swCardRadius).AlignItems(ui.Center).Gap(sgListGap).Label(it.label)
 	bg, border, fg := ui.RGBA(255, 255, 255, 0.7), p.Border, p.MutedForeground
 	if p.Dark {
 		bg = p.Background
@@ -615,7 +611,7 @@ func (a *App) provTrigger(c *ui.Context, p *theme.Palette, st *provState, it pro
 	icon = provIconFor(it.id, icon)
 	b.Children(func() {
 		provLogo(c, p, it.ptype, icon, 16.25, p.Foreground.Alpha(0.6))
-		ui.Row(c).Grow(1).MinWidth(0).Gap(6.5).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Grow(1).MinWidth(0).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, it.label).FontSize(textSm).FontWeight(600).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").Shrink(1)
 			switch it.kind {
 			case "custom":
@@ -641,7 +637,7 @@ func (a *App) provTrigger(c *ui.Context, p *theme.Palette, st *provState, it pro
 // provListBadge is Badge variant="secondary" text-[10px] uppercase
 // tracking-wide.
 func provListBadge(c *ui.Context, p *theme.Palette, s string) {
-	ui.Box(c).Shrink(0).Padding(1.625, 8.125).Radius(999).Border(1, ui.RGBA(0, 0, 0, 0)).Background(p.Secondary).Children(func() {
+	ui.Box(c).Shrink(0).Padding(sgChipPadY, sgInlineX).Radius(999).Border(1, ui.RGBA(0, 0, 0, 0)).Background(p.Secondary).Children(func() {
 		ui.Text(c, s).FontSize(10).FontWeight(600).LineHeight(1 / 0.7).LetterSpacing(0.25).TextColor(p.SecondaryFg).MaxLines(1)
 	})
 }
@@ -650,9 +646,9 @@ func provListBadge(c *ui.Context, p *theme.Palette, s string) {
 // "Plugins" word a link to the Plugins tab.
 func (a *App) provPluginHint(c *ui.Context, p *theme.Palette) {
 	hint := i18n.T("settings.providers.pluginHint", "Can't find a provider? Install the plugin from the Plugins page first.")
-	ui.Row(c.Key("prov-hint")).Shrink(0).Gap(4.875).AlignItems(ui.Start).Padding(8.125, 9.75).
+	ui.Row(c.Key("prov-hint")).Shrink(0).Gap(sgHintY).AlignItems(ui.Start).Padding(sgInlineX, sgListItemPad).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.5)).Children(func() {
-		ui.Icon(c, siProvInfo).Size(11.375, 11.375).Shrink(0).Margin(1.625, 0, 0, 0).TextColor(p.MutedForeground)
+		ui.Icon(c, siProvInfo).Size(11.375, 11.375).Shrink(0).Margin(sgChipPadY, 0, 0, 0).TextColor(p.MutedForeground)
 		idx := strings.Index(hint, "Plugins")
 		if idx < 0 {
 			ui.Text(c, hint).Grow(1).MinWidth(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)

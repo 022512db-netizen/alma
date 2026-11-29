@@ -33,7 +33,7 @@ var (
 // muted-foreground/60 and the focus-visible ring.
 func provInput(c *ui.Context, p *theme.Palette, v *string, placeholder string) ui.Element {
 	in := ui.TextInputBase(c, v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
-		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Padding(3.25, 9.75).
+		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Padding(sgTextY, sgListItemPad).
 		Radius(swCardRadius).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	bg := ui.Transparent
 	if p.Dark {
@@ -53,7 +53,7 @@ func provTextarea(c *ui.Context, p *theme.Palette, v *string, placeholder string
 		return x2TaGrip(c, p, 65, func() ui.Element { return provTextarea(c, p, v, placeholder, 1, 1000, mono).MinHeight(65) })
 	}
 	in := ui.TextAreaBase(c, v).Lines(minLines, maxLines).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
-		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Padding(6.5, 9.75).Radius(swCardRadius).
+		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Padding(sgIconX, sgListItemPad).Radius(swCardRadius).
 		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	if mono {
 		// font-mono text-xs, though Textarea's own md:text-sm wins.
@@ -158,12 +158,12 @@ func provLabel(c *ui.Context, p *theme.Palette, s string) ui.Element {
 // provFieldGap is the space under a label stacked over an input, a
 // textarea or a select trigger: index.css gives such a label
 // margin-block-end 0.75rem, over its mb-2.
-const provFieldGap = 9.75
+const provFieldGap = sgFieldY
 
 // provPickLabel is a label over any other control (the icon picker, a
 // list): its own mb-2.
 func provPickLabel(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return sLabel(c, p, s).Margin(0, 0, 6.5, 0)
+	return sLabel(c, p, s).Margin(0, 0, sgIconX, 0)
 }
 
 // provFitSelect is a w-fit SelectTrigger: sSelect at its content width.
@@ -176,7 +176,7 @@ func (a *App) provFitSelect(c *ui.Context, p *theme.Palette, id, value string, o
 
 // provHintText is p.text-xs.text-muted-foreground.mt-1.
 func provHintText(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
+	return ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(sgTextY, 0, 0, 0)
 }
 
 // provNote is an amber text-xs warning (text-amber-600).
@@ -185,7 +185,7 @@ func provNote(c *ui.Context, p *theme.Palette, s string) ui.Element {
 	if p.Dark {
 		col = spAmber400
 	}
-	return ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(col).Margin(3.25, 0, 0, 0)
+	return ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(col).Margin(sgTextY, 0, 0, 0)
 }
 
 // provCodeCopiedAt is when each command was last copied, for the check mark.
@@ -196,7 +196,7 @@ var provCodeCopiedAt = map[string]time.Time{}
 // check for a moment. A bare one left the user selecting it by hand.
 func provCode(c *ui.Context, p *theme.Palette, s string) ui.Element {
 	kc := c.Key("code:" + s)
-	b := ui.ButtonBase(kc).Padding(0, 3.25).Gap(4.875).Radius(radiusXs).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+	b := ui.ButtonBase(kc).Padding(0, sgTextY).Gap(sgHintY).Radius(radiusXs).AlignItems(ui.Center).Cursor(ui.CursorPointer).
 		Label(i18n.T("common.copy", "Copy"))
 	if b.Clicked() {
 		c.WriteClipboard(s)
@@ -235,14 +235,14 @@ func provBadge(c *ui.Context, p *theme.Palette, s string, primary bool) ui.Eleme
 	if primary {
 		bg, fg = p.Primary, p.PrimaryForeground
 	}
-	return ui.Box(c).Shrink(0).Padding(1.625, 8.125).Radius(999).Border(1, ui.Transparent).Background(bg).Children(func() {
+	return ui.Box(c).Shrink(0).Padding(sgChipPadY, sgInlineX).Radius(999).Border(1, ui.Transparent).Background(bg).Children(func() {
 		ui.Text(c, s).FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(fg).MaxLines(1)
 	})
 }
 
 // provOutlineBadge is Badge variant="outline".
 func provOutlineBadge(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return ui.Box(c).Shrink(0).Padding(1.625, 8.125).Radius(999).Border(1, p.Border).Children(func() {
+	return ui.Box(c).Shrink(0).Padding(sgChipPadY, sgInlineX).Radius(999).Border(1, p.Border).Children(func() {
 		ui.Text(c, s).FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1)
 	})
 }
@@ -263,11 +263,11 @@ func provTitle(c *ui.Context, p *theme.Palette, s string) ui.Element {
 // provIconBtn is a Button (outline / ghost) holding one icon, w×h, with
 // an optional text after it.
 func provIconBtn(c *ui.Context, p *theme.Palette, icon *ui.SVG, iconSize float32, label, text string, ghost, disabled bool, w, h float32) ui.Element {
-	b := ui.ButtonBase(c).Height(h).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(6.5).Label(label).Disabled(disabled)
+	b := ui.ButtonBase(c).Height(h).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).Label(label).Disabled(disabled)
 	if w > 0 {
 		b.Width(w)
 	} else {
-		b.Padding(0, 9.75)
+		b.Padding(0, sgListItemPad)
 	}
 	if label != "" && text == "" {
 		b.Tooltip(label)
@@ -336,7 +336,7 @@ func provVersionHint(c *ui.Context, p *theme.Palette, raw string) {
 	if p.Dark {
 		col = spAmber400
 	}
-	ui.Row(c).Gap(3.25).AlignItems(ui.Center).Margin(4.875, 0, 0, 0).Children(func() {
+	ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Margin(sgHintY, 0, 0, 0).Children(func() {
 		ui.Text(c, "💡").Shrink(0).FontSize(textXs).LineHeight(lhXs)
 		ui.RichText(c).Grow(1).MinWidth(0).FontSize(textXs).LineHeight(lhXs).TextColor(col).Children(func() {
 			ui.Text(c, provT("settings.providersUi.versionHintBefore")+" ")
@@ -511,10 +511,10 @@ func (a *App) provPickList(c *ui.Context, p *theme.Palette, pop *provPop, trig u
 	}
 	picked, ok := "", false
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
-		panel.Margin(4, 0, 0, 0)
+		panel.Margin(sgMenuGap, 0, 0, 0)
 		if alignEnd {
 			tb := trig.Bounds()
-			panel.Margin(4, 0, 0, tb.W-width)
+			panel.Margin(sgMenuGap, 0, 0, tb.W-width)
 		}
 		panel.Width(width).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
 			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
@@ -524,10 +524,10 @@ func (a *App) provPickList(c *ui.Context, p *theme.Palette, pop *provPop, trig u
 		}
 		pop.pres.radix(panel, open, 0, -slide, ox, 0)
 		panel.Children(func() {
-			ui.Row(c).Padding(0, 9.75).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+			ui.Row(c).Padding(0, sgListItemPad).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Icon(c, siProvSearch).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(0.5)
 				in := ui.TextInputBase(c.Key("pick-search"), &pop.search).PlainSelection().Placeholder(placeholder).PlaceholderColor(p.MutedForeground).
-					TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Grow(1).Height(32.5).Padding(0, 6.5).
+					TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Grow(1).Height(32.5).Padding(0, sgIconX).
 					Background(ui.Transparent).BorderWidth(0)
 				if pop.pres.entering {
 					in.Focus()
@@ -554,13 +554,13 @@ func (a *App) provPickList(c *ui.Context, p *theme.Palette, pop *provPop, trig u
 					return true
 				})
 			})
-			ui.Scroll(c.Key("pick-list")).MaxHeight(300).Padding(3.25).Children(func() {
+			ui.Scroll(c.Key("pick-list")).MaxHeight(300).Padding(sgTextY).Children(func() {
 				if len(vis) == 0 {
-					ui.Text(c, empty).Padding(19.5, 0).TextAlign(ui.Center).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+					ui.Text(c, empty).Padding(sgEmptyPadY, 0).TextAlign(ui.Center).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 					return
 				}
 				for i, it := range vis {
-					row := ui.ButtonBase(c.Key(fmt.Sprint("i", i, it.value))).Padding(4.875, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).Label(it.label)
+					row := ui.ButtonBase(c.Key(fmt.Sprint("i", i, it.value))).Padding(sgMenuItemPadY, sgMenuItemPadX).Gap(sgIconX).Radius(radiusSm).AlignItems(ui.Center).Label(it.label)
 					if row.Hovered() && pop.hi != i {
 						pop.hi = i
 					}
@@ -601,7 +601,7 @@ func (a *App) provPickList(c *ui.Context, p *theme.Palette, pop *provPop, trig u
 // linked provider's models.
 func (a *App) provModelCombobox(c *ui.Context, p *theme.Palette, st *provState, id string, models []provModel, value, placeholder string) (string, bool) {
 	pop := st.pop(id)
-	trig := ui.ButtonBase(c.Key(id)).Height(26).Padding(0, 9.75).Radius(swCardRadius).AlignItems(ui.Center).Justify(ui.SpaceBetween).Label(placeholder)
+	trig := ui.ButtonBase(c.Key(id)).Height(26).Padding(0, sgListItemPad).Radius(swCardRadius).AlignItems(ui.Center).Justify(ui.SpaceBetween).Label(placeholder)
 	outlineSurface(trig, p)
 	trig.Children(func() {
 		if value != "" {
@@ -609,7 +609,7 @@ func (a *App) provModelCombobox(c *ui.Context, p *theme.Palette, st *provState, 
 		} else {
 			ui.Text(c, placeholder).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1)
 		}
-		ui.Icon(c, siProvChevronsUpDown).Size(13, 13).Shrink(0).Margin(0, 0, 0, 6.5).TextColor(p.Foreground).Opacity(0.5)
+		ui.Icon(c, siProvChevronsUpDown).Size(13, 13).Shrink(0).Margin(0, 0, 0, sgIconX).TextColor(p.Foreground).Opacity(0.5)
 	})
 	if trig.Clicked() {
 		pop.open = !pop.open
@@ -636,7 +636,7 @@ func (a *App) provTestButton(c *ui.Context, p *theme.Palette, st *provState, pro
 	}
 	label := provT("providers.testConnection")
 	b := ui.ButtonBase(c.Key("prov-test-"+prov.ID)).Size(45.5, 29.25).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-		Gap(3.25).Label(label).Tooltip(label).Disabled(disabled)
+		Gap(sgTextY).Label(label).Tooltip(label).Disabled(disabled)
 	outlineSurface(b, p)
 	res := st.testRes[prov.ID]
 	b.Children(func() {
@@ -728,7 +728,7 @@ func provTestLine(c *ui.Context, p *theme.Palette, st *provState, id string) {
 		}
 		s = provT("providers.connectionFailed") + ": " + e
 	}
-	ui.Text(c, s).Margin(6.5, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(col).Wrap()
+	ui.Text(c, s).Margin(sgIconX, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(col).Wrap()
 }
 
 // ---- ProxyEndpointsSection ----
@@ -767,7 +767,7 @@ func (a *App) provProxySection(c *ui.Context, p *theme.Palette, st *provState, i
 		"\nexport CLAUDE_CODE_SUBAGENT_MODEL=" + model
 	open := st.proxyOpen[id]
 	ui.Column(c.Key("proxy-"+id)).Radius(swCardRadius).Border(1, p.Border).Clip().Children(func() {
-		hdr := ui.ButtonBase(c.Key("proxy-toggle")).Padding(9.75, 13).AlignItems(ui.Center).Justify(ui.SpaceBetween).
+		hdr := ui.ButtonBase(c.Key("proxy-toggle")).Padding(sgListItemPad, sgStackY).AlignItems(ui.Center).Justify(ui.SpaceBetween).
 			Label(i18n.T("settings.providers.proxyEndpoints.title", ""))
 		bg := p.Muted.Alpha(0.3)
 		if hdr.Hovered() {
@@ -775,7 +775,7 @@ func (a *App) provProxySection(c *ui.Context, p *theme.Palette, st *provState, i
 		}
 		hdr.Background(bg).Transition(colorFade(hoverDuration))
 		hdr.Children(func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, siProvServer).Size(13, 13).TextColor(p.MutedForeground)
 				ui.Text(c, provT("settings.providers.proxyEndpoints.title")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 				provBadge(c, p, provT("settings.providers.proxyEndpoints.advanced"), false)
@@ -804,13 +804,13 @@ func (a *App) provProxySection(c *ui.Context, p *theme.Palette, st *provState, i
 			}
 		}
 		endpoint := func(key, title, badge, tip, u, desc string) {
-			ui.Column(c.Key("ep-" + key)).Gap(6.5).Children(func() {
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Column(c.Key("ep-" + key)).Gap(sgIconX).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 					provOutlineBadge(c, p, badge).Tooltip(tip)
 				})
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Grow(1).MinWidth(0).Padding(6.5, 9.75).Radius(radiusMd).Background(p.Muted).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
+					ui.Box(c).Grow(1).MinWidth(0).Padding(sgIconX, sgListItemPad).Radius(radiusMd).Background(p.Muted).Children(func() {
 						ui.Text(c, u).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Selectable()
 					})
 					copyBtn(key, u, 13, 26, false)
@@ -818,26 +818,26 @@ func (a *App) provProxySection(c *ui.Context, p *theme.Palette, st *provState, i
 				ui.Text(c, desc).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 			})
 		}
-		ui.Column(c).Padding(13).Gap(13).Background(p.Background).Children(func() {
+		ui.Column(c).Padding(sgStackY).Gap(sgStackY).Background(p.Background).Children(func() {
 			ui.Text(c, provT("settings.providers.proxyEndpoints.description", "providerName", name)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 			if showResp {
 				endpoint("responses", provT("settings.providers.proxyEndpoints.responsesApi.title"), "OpenAI",
 					provT("settings.providers.proxyEndpoints.responsesApi.tooltip"), respURL, provT("settings.providers.proxyEndpoints.responsesApi.description"))
 			}
-			ui.Column(c).Gap(6.5).Children(func() {
+			ui.Column(c).Gap(sgIconX).Children(func() {
 				endpoint("anthropic", provT("settings.providers.proxyEndpoints.anthropicApi.title"), "Anthropic",
 					provT("settings.providers.proxyEndpoints.anthropicApi.tooltip"), anthURL, provT("settings.providers.proxyEndpoints.anthropicApi.description"))
-				ui.Column(c).Margin(3.25, 0, 0, 0).Padding(9.75).Gap(6.5).Radius(radiusMd).Background(p.Primary.Alpha(0.05)).
+				ui.Column(c).Margin(sgTextY, 0, 0, 0).Padding(sgListItemPad).Gap(sgIconX).Radius(radiusMd).Background(p.Primary.Alpha(0.05)).
 					Border(1, p.Primary.Alpha(0.2)).Children(func() {
-					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-						ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+						ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 							ui.Icon(c, siProvTerminal).Size(13, 13).Shrink(0).TextColor(p.Primary)
 							ui.Text(c, provT("settings.providers.proxyEndpoints.claudeCodeHint.title")).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Primary)
 						})
 						copyBtn("claudeCode", env, 9.75, 19.5, true)
 					})
 					ui.Text(c, provT("settings.providers.proxyEndpoints.claudeCodeHint.description")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-					ui.Box(c).Padding(6.5).Radius(radiusXs).Background(p.Muted).Children(func() {
+					ui.Box(c).Padding(sgIconX).Radius(radiusXs).Background(p.Muted).Children(func() {
 						ui.Text(c, env).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).Wrap().Selectable()
 					})
 				})
@@ -865,7 +865,7 @@ func (a *App) provIconPicker(c *ui.Context, p *theme.Palette, st *provState, id,
 		}
 	}
 	title = w7IconTitle(value, title) // w7_misc.go: an unknown id shows itself
-	trig := ui.ButtonBase(c.Key("icon-trig-"+id)).Height(32.5).Padding(0, 9.75).Radius(swCardRadius).AlignItems(ui.Center).Gap(6.5).Label(title)
+	trig := ui.ButtonBase(c.Key("icon-trig-"+id)).Height(32.5).Padding(0, sgListItemPad).Radius(swCardRadius).AlignItems(ui.Center).Gap(sgIconX).Label(title)
 	outlineSurface(trig, p)
 	trig.Children(func() {
 		if b := provBrand(value); value != "" && b != nil {
@@ -894,11 +894,11 @@ func (a *App) provIconPicker(c *ui.Context, p *theme.Palette, st *provState, id,
 	picked, ok := "", false
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		w := max(trig.Bounds().W, 243.75)
-		panel.Margin(4, 0, 0, 0).Width(w).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
+		panel.Margin(sgMenuGap, 0, 0, 0).Width(w).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
 			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
 		pop.pres.radix(panel, open, 0, -slide, 0, 0)
 		panel.Children(func() {
-			ui.Row(c).Padding(0, 9.75).Gap(6.5).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+			ui.Row(c).Padding(0, sgListItemPad).Gap(sgIconX).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Icon(c, siProvSearch).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(0.5)
 				in := ui.TextInputBase(c.Key("icon-search"), &pop.search).Placeholder(i18n.T("settings.providerIcon.searchIcons", "Search icons...")).
 					PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Grow(1).Height(32.5).
@@ -914,9 +914,9 @@ func (a *App) provIconPicker(c *ui.Context, p *theme.Palette, st *provState, id,
 					return false
 				})
 			})
-			ui.Scroll(c.Key("icon-grid")).MaxHeight(227.5).Padding(6.5).Children(func() {
+			ui.Scroll(c.Key("icon-grid")).MaxHeight(227.5).Padding(sgIconX).Children(func() {
 				cell := (w - 13 - 2 - 6*3.25) / 7
-				ui.Grid(c).Columns(7).Gap(3.25).Children(func() {
+				ui.Grid(c).Columns(7).Gap(sgTextY).Children(func() {
 					tile := func(key, tip string, svg *ui.SVG, sel bool, col ui.Color) bool {
 						b := ui.ButtonBase(c.Key(key)).Size(cell, cell).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(tip).Tooltip(tip)
 						switch {
@@ -949,7 +949,7 @@ func (a *App) provIconPicker(c *ui.Context, p *theme.Palette, st *provState, id,
 					}
 				})
 				if len(list) == 0 { // col-span-7 py-10, under the reset cell
-					ui.Text(c, i18n.T("settings.providerIcon.noIconsFound", "No icons found")).Padding(32.5, 0).TextAlign(ui.Center).
+					ui.Text(c, i18n.T("settings.providerIcon.noIconsFound", "No icons found")).Padding(sgEmptyPadY, 0).TextAlign(ui.Center).
 						FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 				}
 			})

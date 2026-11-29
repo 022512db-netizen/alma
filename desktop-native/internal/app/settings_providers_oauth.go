@@ -31,7 +31,7 @@ type provSignIn struct {
 // provBtn is a Button size sm (h-8) with an optional leading icon, in
 // one of the kit's variants; spin animates the icon.
 func provBtn(c *ui.Context, p *theme.Palette, v btnVariant, icon *ui.SVG, spin bool, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, 9.75).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(6.5).
+	b := ui.ButtonBase(c).Height(26).Padding(0, sgListItemPad).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).
 		Label(label).Disabled(disabled).Shrink(0)
 	hov := b.Hovered() && !disabled
 	fg := p.Foreground
@@ -169,14 +169,14 @@ func (a *App) provSignInDialog(c *ui.Context, p *theme.Palette, st *provState) {
 		provDialogTitle(c, p, nil, provT("settings.providersUi.remoteSignIn.title", "name", name))
 		provDialogDesc(c, p, provT("settings.providersUi.remoteSignIn.description"))
 	}, func() {
-		ui.Column(c.Key("signin-body")).Padding(3.25, 16.25).Gap(13).Children(func() {
-			ui.Column(c.Key("open")).Gap(6.5).Children(func() {
+		ui.Column(c.Key("signin-body")).Padding(sgTextY, sgCardPadX).Gap(sgStackY).Children(func() {
+			ui.Column(c.Key("open")).Gap(sgIconX).Children(func() {
 				pre := ""
 				if view.Kind == "callback" {
 					pre = "1. "
 				}
 				ui.Text(c, pre+provT("settings.providersUi.remoteSignIn.openStep")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 					ob := provBtn(c.Key("openbtn"), p, btnPrimary, nil, false, "", false)
 					ob.Children(func() {
 						ui.Text(c, provT("settings.providersUi.remoteSignIn.openButton")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.PrimaryForeground)
@@ -206,7 +206,7 @@ func (a *App) provSignInDialog(c *ui.Context, p *theme.Palette, st *provState) {
 				})
 			})
 			if view.Kind == "callback" {
-				ui.Column(c.Key("paste")).Gap(6.5).Children(func() {
+				ui.Column(c.Key("paste")).Gap(sgIconX).Children(func() {
 					ui.Text(c, "2. "+provT("settings.providersUi.remoteSignIn.pasteStep")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 					host := strings.TrimPrefix(strings.TrimPrefix(view.CallbackURL, "https://"), "http://")
 					ui.Text(c, provT("settings.providersUi.remoteSignIn.pasteHint", "host", host)).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Wrap()
@@ -226,7 +226,7 @@ func (a *App) provSignInDialog(c *ui.Context, p *theme.Palette, st *provState) {
 					}
 				})
 			} else {
-				row := ui.Row(c.Key("waiting")).Gap(6.5).AlignItems(ui.Center)
+				row := ui.Row(c.Key("waiting")).Gap(sgIconX).AlignItems(ui.Center)
 				row.Children(func() {
 					provSpinner(c, row, siProvLoader2, 11.375, p.MutedForeground)
 					ui.Text(c, provT("settings.providersUi.remoteSignIn.waiting")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
@@ -313,8 +313,8 @@ func (a *App) provAsync(st *provState, fn func(*api.Client) error, okKey, failKe
 func (a *App) provPluginCard(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig) {
 	id := prov.ID
 	header := func() {
-		ui.Row(c.Key("hdr")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(13).Children(func() {
-			ui.Row(c).Grow(1).MinWidth(0).Gap(6.5).AlignItems(ui.Center).Children(func() {
+		ui.Row(c.Key("hdr")).Wrap().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgStackY).Children(func() {
+			ui.Row(c).Wrap().Grow(1).Shrink(1).Basis(sgHeadMinW).MinWidth(0).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				provTitle(c, p, prov.Name).Tooltip(prov.Name)
 				provListBadge(c, p, strings.ToUpper(provT("settings.providersUi.pluginBadge")))
 				if prov.IsAuthenticated {
@@ -323,7 +323,7 @@ func (a *App) provPluginCard(c *ui.Context, p *theme.Palette, st *provState, pro
 					provBadge(c, p, provT("settings.providersUi.notConnected"), false)
 				}
 			})
-			ui.Row(c).Shrink(0).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Shrink(0).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				if prov.IsAuthenticated {
 					if provBtn(c.Key("logout"), p, btnOutline, siProvLogOut, false, provT("settings.providersUi.logout"), false).Clicked() {
 						a.provAsync(st, func(cl *api.Client) error { return cl.ProvLogout(a.ctx, id) },
@@ -342,20 +342,14 @@ func (a *App) provPluginCard(c *ui.Context, p *theme.Palette, st *provState, pro
 			})
 		})
 	}
-	bg := p.Card
-	if !p.Dark {
-		bg = ui.Hex("#f8fafc")
-	}
-	ui.Column(c.Key("frame")).Grow(1).MinHeight(0).Padding(swCardPad).Radius(swCardRadius).Clip().
-		Border(1, p.Border).Background(bg).
-		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, 0.1)).Children(func() {
+	sgCardBox(c.Key("frame"), p).Grow(1).MinHeight(0).Padding(sgPadY(), sgCardPadX).Gap(sgStackY).Clip().Children(func() {
 		header()
-		ui.Scroll(c.Key("body")).Grow(1).MinHeight(0).Margin(13, -3.25, 0, -3.25).Children(func() {
-			ui.Column(c).Padding(0, 3.25).Children(func() {
+		ui.Scroll(c.Key("body")).Grow(1).MinHeight(0).Children(func() {
+			ui.Column(c).Padding(0, sgScrollGutter, 0, 0).Gap(sgStackY).Children(func() {
 				if prov.Description != "" {
 					ui.Text(c, prov.Description).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Wrap()
 				}
-				ui.Column(c.Key("icon")).Margin(13, 0, 0, 0).Children(func() {
+				ui.Column(c.Key("icon")).Children(func() {
 					provPickLabel(c, p, provT("settings.providersUi.icon"))
 					if v, ok := a.provIconPicker(c, p, st, "icon-"+id, prov.Icon, true); ok {
 						a.provSetIcon(st, id, v)
@@ -365,21 +359,21 @@ func (a *App) provPluginCard(c *ui.Context, p *theme.Palette, st *provState, pro
 					a.provAccounts(c, p, st, prov)
 				}
 				if prov.IsAuthenticated {
-					ui.Column(c.Key("proxy")).Margin(13, 0, 0, 0).Children(func() {
+					ui.Column(c.Key("proxy")).Children(func() {
 						a.provProxySection(c, p, st, id, prov.Name, prov.Type, prov.Models, prov.SdkType)
 					})
 				}
-				ui.Column(c.Key("models")).Margin(19.5, 0, 0, 0).Children(func() {
+				ui.Column(c.Key("models")).Children(func() {
 					a.provModelsSection(c, p, st, prov, provModelsCfg{
-						title: provT("settings.providersUi.availableModels"), fetch: true, headerMb: 6.5, plugin: true,
+						title: provT("settings.providersUi.availableModels"), fetch: true, headerMb: sgFieldY, plugin: true,
 						searchPh: provT("settings.providersUi.searchModelsPlaceholder"), loading: provT("settings.providersUi.loadingModels"),
 						showing: "settings.providersUi.showingModelsEnabledFirst",
 					})
 				})
 				if prov.PluginID != "" {
-					ui.Column(c.Key("info")).Margin(13, 0, 0, 0).Padding(9.75).Radius(swCardRadius).Background(p.Muted.Alpha(0.5)).Children(func() {
+					ui.Column(c.Key("info")).Padding(sgListItemPad).Radius(swCardRadius).Background(p.Muted.Alpha(0.5)).Children(func() {
 						line := func(k, v string) {
-							ui.Row(c.Key(k)).Gap(3.25).Wrap().Children(func() {
+							ui.Row(c.Key(k)).Gap(sgTextY).Wrap().Children(func() {
 								ui.Text(c, provT(k)).FontSize(textXs).FontWeight(700).LineHeight(lhXs).TextColor(p.MutedForeground)
 								ui.Text(c, v).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 							})
@@ -400,10 +394,10 @@ func (a *App) provPluginCard(c *ui.Context, p *theme.Palette, st *provState, pro
 // provAccounts is the Multi-Account section.
 func (a *App) provAccounts(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig) {
 	id := prov.ID
-	ui.Column(c.Key("accounts")).Margin(13, 0, 0, 0).Gap(9.75).Children(func() {
+	ui.Column(c.Key("accounts")).Gap(sgListGap).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 			sLabel(c, p, provT("settings.providersUi.connectedAccounts", "num", len(prov.Accounts)))
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				busy := st.refreshing == id
 				rb := provBtn(c.Key("refresh"), p, btnGhost, siProvRefreshCw, busy, "", busy).Tooltip(provT("settings.providersUi.refreshQuotasTitle"))
 				if rb.Clicked() && !busy {
@@ -425,7 +419,7 @@ func (a *App) provAccounts(c *ui.Context, p *theme.Palette, st *provState, prov 
 			return
 		}
 		ui.Scroll(c.Key("acc-list")).MaxHeight(162.5).Children(func() {
-			ui.Column(c).Gap(6.5).Children(func() {
+			ui.Column(c).Gap(sgIconX).Children(func() {
 				for _, acc := range prov.Accounts {
 					a.provAccountRow(c.Key("acc-"+acc.ID), p, st, prov, acc)
 				}
@@ -436,9 +430,9 @@ func (a *App) provAccounts(c *ui.Context, p *theme.Palette, st *provState, prov 
 
 func (a *App) provAccountRow(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, acc api.ProvAccount) {
 	id := prov.ID
-	ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Padding(9.75).Radius(swCardRadius).Border(1, p.Border).
+	ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Padding(sgListItemPad).Radius(swCardRadius).Border(1, p.Border).
 		Background(p.Muted.Alpha(0.3)).Children(func() {
-		ui.Row(c).Gap(9.75).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
+		ui.Row(c).Gap(sgListGap).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
 			if !a2Avatar(c, acc.AvatarURL, 26) { // a2_avatar.go: AvatarImage, else the fallback
 				ui.Box(c).Size(26, 26).Radius(13).Background(p.Primary.Alpha(0.1)).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Children(func() {
 					ui.Icon(c, siProvUser).Size(13, 13).TextColor(p.Foreground)
@@ -456,7 +450,7 @@ func (a *App) provAccountRow(c *ui.Context, p *theme.Palette, st *provState, pro
 				if acc.Quota != nil && len(acc.Quota.Models) > 0 {
 					a.provQuotaLine(c, p, st, acc)
 				} else if acc.IsRateLimited {
-					ui.Row(c.Key("rl")).Gap(3.25).AlignItems(ui.Center).Children(func() {
+					ui.Row(c.Key("rl")).Gap(sgTextY).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, siProvClock).Size(9.75, 9.75).TextColor(spAmber500)
 						s := provT("settings.providersUi.rateLimited")
 						if acc.RateLimitResetAt > 0 {
@@ -487,7 +481,7 @@ func (a *App) provAccountRow(c *ui.Context, p *theme.Palette, st *provState, pro
 // quota details card under it.
 func (a *App) provQuotaLine(c *ui.Context, p *theme.Palette, st *provState, acc api.ProvAccount) {
 	key := acc.ID
-	row := ui.Row(c.Key("quota")).Margin(3.25, 0, 0, 0).Gap(6.5).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+	row := ui.Row(c.Key("quota")).Margin(sgTextY, 0, 0, 0).Gap(sgIconX).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 	if row.Hovered() {
 		st.hoverQ = key
 	} else if st.hoverQ == key {
@@ -495,7 +489,7 @@ func (a *App) provQuotaLine(c *ui.Context, p *theme.Palette, st *provState, acc 
 	}
 	row.Children(func() {
 		for _, s := range provSummarizeQuota(acc.Quota.Models) {
-			ui.Row(c.Key(s.family)).Gap(1.625).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key(s.family)).Gap(sgChipPadY).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, s.family).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 				ui.Text(c, fmt.Sprintf("%v%%", s.pct)).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(provQuotaColor(s.pct))
 			})
@@ -504,15 +498,15 @@ func (a *App) provQuotaLine(c *ui.Context, p *theme.Palette, st *provState, acc 
 	if st.hoverQ != key {
 		return
 	}
-	ui.Column(c.Key("qdetails")).Width(260).Margin(6.5, 0, 0, 0).Padding(13).Gap(6.5).Radius(radiusMd).Border(1, p.Border).
+	ui.Column(c.Key("qdetails")).Width(260).Margin(sgIconX, 0, 0, 0).Padding(sgStackY).Gap(sgIconX).Radius(radiusMd).Border(1, p.Border).
 		Background(p.Popover).Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Children(func() {
 		ui.Text(c, provT("settings.providersUi.quotaDetails")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-		ui.Column(c).Gap(3.25).Children(func() {
+		ui.Column(c).Gap(sgTextY).Children(func() {
 			for _, m := range acc.Quota.Models {
-				ui.Row(c.Key(m.Name)).Gap(6.5).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+				ui.Row(c.Key(m.Name)).Gap(sgIconX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 					ui.Text(c, strings.TrimPrefix(m.Name, "models/")).MaxWidth(130).FontSize(textXs).LineHeight(lhXs).
 						TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Tooltip(m.Name)
-					ui.Row(c).Gap(4.875).AlignItems(ui.Center).Shrink(0).Children(func() {
+					ui.Row(c).Gap(sgHintY).AlignItems(ui.Center).Shrink(0).Children(func() {
 						ui.Text(c, fmt.Sprintf("%v%%", m.Percentage)).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(provQuotaColor(m.Percentage))
 						ui.Text(c, provQuotaTime(m.ResetTime)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 					})

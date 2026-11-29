@@ -35,21 +35,15 @@ func (a *App) provDetail(c *ui.Context, p *theme.Palette, st *provState) {
 
 // provCardFrame is Card className="flex h-full w-full flex-col
 // overflow-hidden p-6": the header over a scrolling space-y-4 p-1 pb-3
-// pr-3 body that starts bodyTop under the card's gap-6.
-func provCardFrame(c *ui.Context, p *theme.Palette, header func(), bodyTop float32, body func()) {
-	bg := p.Card
-	if !p.Dark {
-		bg = ui.Hex("#f8fafc")
-	}
-	ui.Column(c.Key("frame")).Grow(1).MinHeight(0).Padding(swCardPad).Gap(swCardGap).Radius(swCardRadius).Clip().
-		Border(1, p.Border).Background(bg).
-		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, 0.1)).Children(func() {
+// pr-3 body under it, on the grid (sgCardBox).
+func provCardFrame(c *ui.Context, p *theme.Palette, header func(), body func()) {
+	sgCardBox(c.Key("frame"), p).Grow(1).MinHeight(0).Padding(sgPadY(), sgCardPadX).Gap(sgStackY).Clip().Children(func() {
 		header()
 		if body == nil {
 			return
 		}
-		ui.Scroll(c.Key("body")).Grow(1).MinHeight(0).Margin(bodyTop, 0, 0, 0).Children(func() {
-			ui.Column(c).Padding(3.25, 9.75, 9.75, 3.25).Gap(13).Children(body)
+		ui.Scroll(c.Key("body")).Grow(1).MinHeight(0).Children(func() {
+			ui.Column(c).Padding(0, sgScrollGutter, 0, 0).Gap(sgStackY).Children(body)
 		})
 	})
 }
@@ -82,18 +76,18 @@ func provDeleteBtn(c *ui.Context, p *theme.Palette) bool {
 func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *provDef) {
 	prov := st.forPredef(d)
 	header := func() {
-		ui.Row(c.Key("hdr")).AlignItems(ui.Start).Justify(ui.SpaceBetween).Children(func() {
-			ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+		ui.Row(c.Key("hdr")).Wrap().AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(sgStackY).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).Basis(sgHeadMinW).MinWidth(0).Children(func() {
+				ui.Row(c).Wrap().Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 					provTitle(c, p, d.name)
 					provStatusBadge(c, p, prov != nil && prov.Enabled)
 				})
-				ui.Text(c, provT(d.descKey)).Margin(3.25, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(spGray600)
+				ui.Text(c, provT(d.descKey)).Margin(sgTextY, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(spGray600)
 				if prov != nil {
 					provTestLine(c, p, st, prov.ID)
 				}
 			})
-			ui.Row(c).Shrink(0).Gap(6.5).AlignItems(ui.Center).Padding(3.25, 0, 0, 0).Children(func() {
+			ui.Row(c).Shrink(0).Gap(sgIconX).AlignItems(ui.Center).Padding(sgTextY, 0, 0, 0).Children(func() {
 				if prov == nil {
 					if sButton(c.Key("enable"), p, btnPrimary, provT("settings.providersUi.enableProvider"), false).Clicked() {
 						a.provCreatePredefined(st, d)
@@ -115,10 +109,10 @@ func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *
 		})
 	}
 	if prov == nil {
-		provCardFrame(c, p, header, 0, nil)
+		provCardFrame(c, p, header, nil)
 		return
 	}
-	provCardFrame(c, p, header, 0, func() {
+	provCardFrame(c, p, header, func() {
 		a.provProxySection(c, p, st, prov.ID, prov.Name, d.typ, prov.Models, "")
 		switch d.typ {
 		case "copilot", "claude-subscription":
@@ -143,7 +137,7 @@ func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *
 		a.provTypeFields(c, p, st, prov, d)
 		if prov.APIKey != "" {
 			cfg := provModelsCfg{
-				title: provT("settings.providersUi.models"), fetch: true, search: true, headerMb: 9.75,
+				title: provT("settings.providersUi.models"), fetch: true, search: true, headerMb: sgFieldY,
 				searchPh: provT("settings.providersUi.searchModelsPlaceholder"), loading: provT("settings.providersUi.loadingModels"),
 				big: true, showing: "settings.providersUi.showingModelsEnabledFirst", empty: true,
 			}
@@ -278,7 +272,7 @@ func (a *App) provSetBaseURL(st *provState, id, v string) {
 func (a *App) provAPIKeyField(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, linkID string) {
 	id := prov.ID
 	provField(c, p, "apikey", provT("settings.providersUi.apiKey"), func() {
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 			show := st.showKey[id]
 			in := a.provDebounced(c, p, st, "key-"+id, prov.APIKey, provT("settings.providersUi.enterApiKeyPlaceholder"), !show, func(v string) {
 				a.provPatch(st, id, map[string]any{"apiKey": v}, func(x *api.ProvConfig) { x.APIKey = v }, nil)
@@ -291,15 +285,15 @@ func (a *App) provAPIKeyField(c *ui.Context, p *theme.Palette, st *provState, pr
 		if !ok {
 			return
 		}
-		ui.Column(c.Key("keylink")).Margin(4.875, 0, 0, 0).Children(func() {
-			ui.Row(c).Gap(3.25).AlignItems(ui.Center).Wrap().Children(func() {
+		ui.Column(c.Key("keylink")).Margin(sgHintY, 0, 0, 0).Children(func() {
+			ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Wrap().Children(func() {
 				ui.Text(c, provT("settings.providersUi.getApiKeyFrom")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 				if provTextLink(c.Key("link"), p, link[1], true).Clicked() {
 					openExternal(link[0])
 				}
 			})
 			if linkID == "aihubmix" {
-				ui.Row(c.Key("aff")).Margin(3.25, 0, 0, 0).AlignItems(ui.Center).Wrap().Children(func() {
+				ui.Row(c.Key("aff")).Margin(sgTextY, 0, 0, 0).AlignItems(ui.Center).Wrap().Children(func() {
 					col := p.MutedForeground.Alpha(0.8)
 					ui.Text(c, provT("providers.aihubmix.affiliateNoteBefore")).FontSize(textXs).LineHeight(lhXs).TextColor(col)
 					if provTextLink(c.Key("afflink"), p, provT("providers.aihubmix.affiliateLinkText"), true).Clicked() {
@@ -315,7 +309,7 @@ func (a *App) provAPIKeyField(c *ui.Context, p *theme.Palette, st *provState, pr
 // provTextLink is an inline text-primary hover:underline link, with an
 // ExternalLink h-3 icon when ext.
 func provTextLink(c *ui.Context, p *theme.Palette, s string, ext bool) ui.Element {
-	b := ui.ButtonBase(c).Gap(3.25).AlignItems(ui.Center).Label(s).Cursor(ui.CursorPointer)
+	b := ui.ButtonBase(c).Gap(sgTextY).AlignItems(ui.Center).Label(s).Cursor(ui.CursorPointer)
 	hov := b.Hovered()
 	return b.Children(func() {
 		t := ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary)
@@ -334,15 +328,15 @@ type provInfoItem struct{ label, code, link, url string }
 // provInfoBox is the text-xs text-muted-foreground bg-muted/50
 // rounded-md p-3 space-y-2 help box with its list-disc list.
 func provInfoBox(c *ui.Context, p *theme.Palette, key, title string, intro func(), items []provInfoItem) {
-	ui.Column(c.Key(key)).Padding(9.75).Gap(6.5).Radius(swCardRadius).Background(p.Muted.Alpha(0.5)).Children(func() {
+	ui.Column(c.Key(key)).Padding(sgListItemPad).Gap(sgIconX).Radius(swCardRadius).Background(p.Muted.Alpha(0.5)).Children(func() {
 		ui.Text(c, title).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground)
 		if intro != nil {
 			intro()
 		}
-		ui.Column(c).Gap(3.25).Margin(0, 0, 0, 3.25).Children(func() {
+		ui.Column(c).Gap(sgTextY).Margin(0, 0, 0, sgTextY).Children(func() {
 			for i, it := range items {
-				ui.Row(c.Key(i)).Gap(3.25).AlignItems(ui.Center).Wrap().Children(func() {
-					ui.Text(c, "•").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, 3.25, 0, 0)
+				ui.Row(c.Key(i)).Gap(sgTextY).AlignItems(ui.Center).Wrap().Children(func() {
+					ui.Text(c, "•").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, sgTextY, 0, 0)
 					ui.Text(c, it.label).FontSize(textXs).FontWeight(700).LineHeight(lhXs).TextColor(p.MutedForeground)
 					if it.code != "" {
 						provCode(c, p, it.code)
@@ -373,10 +367,10 @@ func (a *App) provOAuthStub(c *ui.Context, p *theme.Palette, st *provState, prov
 	}
 	id := prov.ID
 	authed := prov.APIKey != ""
-	ui.Column(c.Key("oauth")).Padding(13).Gap(6.5).Radius(swCardRadius).Border(1, p.Border).Children(func() {
+	ui.Column(c.Key("oauth")).Padding(sgStackY).Gap(sgIconX).Radius(swCardRadius).Border(1, p.Border).Children(func() {
 		if authed {
-			ui.Row(c).Gap(9.75).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(sgListGap).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, siProvCheckCircle2).Size(13, 13).TextColor(spEmerald600)
 					sLabel(c, p, i18n.T(ns+"authenticated", "Authenticated"))
 				})
@@ -435,7 +429,7 @@ func (a *App) provTypeFields(c *ui.Context, p *theme.Palette, st *provState, pro
 		baseField(provT("settings.providersUi.baseUrlOptional"), ph, provT("settings.providersUi.defaultEndpointHint", "name", name))
 	case "azure":
 		baseField(provT("settings.providersUi.apiHost"), "https://your-resource-name.openai.azure.com", provT("settings.providersUi.azureEndpointHint"))
-		ui.Box(c.Key("resp")).Padding(6.5, 0).Children(func() {
+		ui.Box(c.Key("resp")).Padding(sgIconX, 0).Children(func() {
 			if provSwitchRow(c, p, provT("settings.providersUi.responseApi"), provT("settings.providersUi.azureResponseApiHint"), prov.IsResponseAPI, false) {
 				v := !prov.IsResponseAPI
 				a.provPatch(st, id, map[string]any{"isResponseAPI": v}, func(x *api.ProvConfig) { x.IsResponseAPI = v }, nil)
@@ -479,7 +473,7 @@ func (a *App) provTypeFields(c *ui.Context, p *theme.Palette, st *provState, pro
 	case "opencode-go":
 		baseField(provT("settings.providersUi.baseUrl"), "https://opencode.ai/inference/go/v1", provT("settings.providersUi.opencodeEndpointHint"))
 	case "cloudflare-ai-gateway":
-		ui.Column(c.Key("cf")).Gap(9.75).Children(func() {
+		ui.Column(c.Key("cf")).Gap(sgListGap).Children(func() {
 			base := prov.BaseURL
 			provField(c, p, "acc", provT("settings.providersUi.accountId"), func() {
 				a.provDebounced(c, p, st, "cf-acc-"+id, provMatch(provCFAccount, base), "your-account-id", false, func(v string) {
@@ -582,7 +576,7 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 		})
 	}
 	ui.Column(c.Key("cmd")).Children(func() {
-		ui.Row(c).Gap(4.875).AlignItems(ui.Center).Margin(0, 0, 6.5, 0).Children(func() {
+		ui.Row(c).Gap(sgHintY).AlignItems(ui.Center).Margin(0, 0, sgIconX, 0).Children(func() {
 			ui.Icon(c, siProvTerminal).Size(13, 13).TextColor(p.Foreground)
 			sLabel(c, p, provT("settings.providersUi.command"))
 		})
@@ -593,7 +587,7 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 			}
 			patch(map[string]any{"acpCommand": val}, func(x *api.ProvConfig) { x.AcpCommand = v })
 		})
-		provHintText(c, p, provT("settings.providersUi.cliCommandHint")).Margin(4.875, 0, 0, 0)
+		provHintText(c, p, provT("settings.providersUi.cliCommandHint")).Margin(sgHintY, 0, 0, 0)
 	})
 	provField(c, p, "args", provT("settings.providersUi.argumentsLabel"), func() {
 		a.provDebounced(c, p, st, "args-"+id, strings.Join(prov.AcpArgs, " "), argsPh, false, func(v string) {
@@ -603,7 +597,7 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 			}
 			patch(map[string]any{"acpArgs": args}, func(x *api.ProvConfig) { x.AcpArgs = args })
 		})
-		provHintText(c, p, provT("settings.providersUi.argsHint")).Margin(4.875, 0, 0, 0)
+		provHintText(c, p, provT("settings.providersUi.argsHint")).Margin(sgHintY, 0, 0, 0)
 	})
 	if methods := a2ACPAuthMethods(prov.AcpCommand, models != nil); len(methods) > 0 { // a2_settings.go
 		provField(c, p, "auth", provT("settings.providersUi.authenticationMethod"), func() {
@@ -626,11 +620,11 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 				}
 				patch(map[string]any{"acpAuthMethodId": val}, func(x *api.ProvConfig) { x.AcpAuthMethodID = v })
 			}
-			provHintText(c, p, desc).Margin(4.875, 0, 0, 0)
+			provHintText(c, p, desc).Margin(sgHintY, 0, 0, 0)
 		})
 	}
 	if prov.AcpCommand == "agy-acp" {
-		ui.Column(c.Key("agy")).Gap(3.25).Children(func() {
+		ui.Column(c.Key("agy")).Gap(sgTextY).Children(func() {
 			ui.Text(c, provT("settings.providersUi.runAgyLoginHint")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
 			provNote(c, p, provT("settings.providersUi.agyTermsCaveat")).Margin(0)
 		})
@@ -659,7 +653,7 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 			if prov.AcpAPIProviderID != "" {
 				hint = provT(linkedKey)
 			}
-			provHintText(c, p, hint).Margin(4.875, 0, 0, 0)
+			provHintText(c, p, hint).Margin(sgHintY, 0, 0, 0)
 			if len(list) == 0 {
 				provNote(c, p, provT(emptyKey))
 			}
@@ -686,7 +680,7 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 	if len(st.mcp) > 0 {
 		provPickField(c, p, "mcp", provT("settings.providersUi.mcpServers"), func() {
 			ui.Scroll(c.Key("mcp-list")).MaxHeight(130).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-				ui.Column(c).Padding(9.75).Gap(6.5).Children(func() {
+				ui.Column(c).Padding(sgListItemPad).Gap(sgIconX).Children(func() {
 					for _, s := range st.mcp {
 						on := false
 						for _, x := range prov.AcpMcpServerIDs {
@@ -695,7 +689,7 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 							}
 						}
 						sid := s.ID
-						ui.Row(c.Key(sid)).Gap(6.5).AlignItems(ui.Center).Children(func() {
+						ui.Row(c.Key(sid)).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 							if sCheckbox(c.Key("cb"), p, s.Name, on, false) {
 								var ids []string
 								for _, x := range prov.AcpMcpServerIDs {
@@ -719,14 +713,14 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 					}
 				})
 			})
-			provHintText(c, p, provT("settings.providersUi.selectMcpServersHint")).Margin(4.875, 0, 0, 0)
+			provHintText(c, p, provT("settings.providersUi.selectMcpServersHint")).Margin(sgHintY, 0, 0, 0)
 		})
 	}
 	if models != nil {
 		models()
 	}
 	provInfoBox(c, p, "acp-install", provT("settings.providersUi.installation"), func() {
-		ui.Row(c).Gap(3.25).AlignItems(ui.Center).Wrap().Children(func() {
+		ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Wrap().Children(func() {
 			provInfoText(c, p, provT("settings.providersUi.installNoSetupBefore"))
 			provCode(c, p, "npx")
 			provInfoText(c, p, provT("settings.providersUi.installNoSetupAfter"))
@@ -750,11 +744,11 @@ func (a *App) provModelMapping(c *ui.Context, p *theme.Palette, st *provState, p
 		{"haikuModel", "settings.providersUi.haikuModel", "settings.providersUi.selectHaikuModel"},
 		{"subagentModel", "settings.providersUi.subagentModel", "settings.providersUi.selectSubagentModel"},
 	}
-	ui.Column(c.Key("mapping")).Padding(9.75).Gap(9.75).Radius(swCardRadius).Border(1, p.Border).Background(p.Muted.Alpha(0.3)).Children(func() {
+	ui.Column(c.Key("mapping")).Padding(sgListItemPad).Gap(sgListGap).Radius(swCardRadius).Border(1, p.Border).Background(p.Muted.Alpha(0.3)).Children(func() {
 		sLabel(c, p, provT("settings.providersUi.modelMapping"))
-		ui.Text(c, provT("settings.providersUi.mapClaudeTiers", "name", linked.Name)).Margin(-3.25, 0, 0, 0).
+		ui.Text(c, provT("settings.providersUi.mapClaudeTiers", "name", linked.Name)).Margin(-sgTextY, 0, 0, 0).
 			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
-		ui.Grid(c.Key("grid")).Columns(2).Gap(9.75).Children(func() {
+		ui.Grid(c.Key("grid")).Columns(2).Gap(sgListGap).Children(func() {
 			for i, f := range fields {
 				cell := ui.Column(c.Key(f[0]))
 				if i == 4 {
@@ -762,7 +756,7 @@ func (a *App) provModelMapping(c *ui.Context, p *theme.Palette, st *provState, p
 				}
 				field := f[0]
 				cell.MinWidth(0).Children(func() {
-					ui.Text(c, provT(f[1])).Margin(0, 0, 3.25, 0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+					ui.Text(c, provT(f[1])).Margin(0, 0, sgTextY, 0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 					cur := prov.AcpModelMapping[field]
 					if v, ok := a.provModelCombobox(c, p, st, "map-"+id+"-"+field, linked.AvailableModels, cur, provT(f[2])); ok {
 						m := map[string]string{}
@@ -794,20 +788,20 @@ func (a *App) provModelMapping(c *ui.Context, p *theme.Palette, st *provState, p
 func (a *App) provCustomCard(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig) {
 	id := prov.ID
 	header := func() {
-		ui.Row(c.Key("hdr")).AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(13).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+		ui.Row(c.Key("hdr")).Wrap().AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(sgStackY).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).Basis(sgHeadMinW).MinWidth(0).Children(func() {
+				ui.Row(c).Wrap().Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 					provTitle(c, p, prov.Name)
 					provListBadge(c, p, strings.ToUpper(provT("settings.providersUi.custom")))
 					provStatusBadge(c, p, prov.Enabled)
 				})
-				t := ui.Text(c, prov.BaseURL).Margin(3.25, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(spGray600).MaxLines(1).Ellipsis("…")
+				t := ui.Text(c, prov.BaseURL).Margin(sgTextY, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(spGray600).MaxLines(1).Ellipsis("…")
 				if prov.BaseURL != "" {
 					t.Tooltip(prov.BaseURL)
 				}
 				provTestLine(c, p, st, id)
 			})
-			ui.Row(c).Shrink(0).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Shrink(0).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				if provDeleteBtn(c, p) {
 					st.confirmDelete, st.confirmOpen = id, true
 				}
@@ -816,7 +810,7 @@ func (a *App) provCustomCard(c *ui.Context, p *theme.Palette, st *provState, pro
 			})
 		})
 	}
-	provCardFrame(c, p, header, 19.5, func() {
+	provCardFrame(c, p, header, func() {
 		patch := func(m map[string]any, local func(*api.ProvConfig)) { a.provPatch(st, id, m, local, nil) }
 		a.provProxySection(c, p, st, id, prov.Name, prov.Type, prov.Models, "")
 		provField(c, p, "name", provT("settings.providersUi.providerName"), func() {
@@ -847,7 +841,7 @@ func (a *App) provCustomCard(c *ui.Context, p *theme.Palette, st *provState, pro
 			if v, ok := a.provFitSelect(c, p, "prov-format-"+id, format, provAPIFormats); ok && v != format {
 				patch(map[string]any{"apiFormat": v}, func(x *api.ProvConfig) { x.APIFormat = v })
 			}
-			provHintText(c, p, provT("settings.providersUi.apiFormatHint")).Margin(4.875, 0, 0, 0)
+			provHintText(c, p, provT("settings.providersUi.apiFormatHint")).Margin(sgHintY, 0, 0, 0)
 		})
 		if format == "openai-chat" {
 			if provSwitchRow(c.Key("maxtok"), p, provT("settings.providersUi.useMaxCompletionTokens"), provT("settings.providersUi.maxCompletionTokensHint"), prov.UseMaxCompletionTokens, false) {
@@ -863,7 +857,7 @@ func (a *App) provCustomCard(c *ui.Context, p *theme.Palette, st *provState, pro
 			}
 			patch(map[string]any{"imageGenerationMode": mode}, func(x *api.ProvConfig) { x.ImageGenerationMode = mode })
 		}
-		ui.Column(c.Key("headers")).Margin(13, 0, 13, 0).Children(func() {
+		ui.Column(c.Key("headers")).Margin(sgStackY, 0, sgStackY, 0).Children(func() {
 			provLabel(c, p, provT("settings.providersUi.customHeadersJson"))
 			a.provDebouncedArea(c, p, st, "headers-"+id, prov.CustomHeaders, "{\n  \"User-Agent\": \"claude-code/0.1.0\"\n}", func(v string) {
 				var val any = v
@@ -872,10 +866,10 @@ func (a *App) provCustomCard(c *ui.Context, p *theme.Palette, st *provState, pro
 				}
 				patch(map[string]any{"customHeaders": val}, func(x *api.ProvConfig) { x.CustomHeaders = v })
 			})
-			provHintText(c, p, provT("settings.providersUi.customHeadersHint")).Margin(4.875, 0, 0, 0)
+			provHintText(c, p, provT("settings.providersUi.customHeadersHint")).Margin(sgHintY, 0, 0, 0)
 		})
 		a.provModelsSection(c, p, st, prov, provModelsCfg{
-			title: provT("settings.providersUi.models"), fetch: true, search: true, headerMb: 9.75,
+			title: provT("settings.providersUi.models"), fetch: true, search: true, headerMb: sgFieldY,
 			manual: true, manualPh: provT("settings.providersUi.modelIdPlaceholder"), manualHint: provT("settings.providersUi.addModelsManuallyHint"),
 			searchPh: provT("settings.providersUi.searchModelsPlaceholder"), loading: provT("settings.providersUi.fetchingModels"), big: true,
 			showing: "settings.providersUi.showingModelsEnabledShownFirst",
@@ -896,17 +890,17 @@ func (a *App) provSetIcon(st *provState, id, v string) {
 func (a *App) provCustomACPCard(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig) {
 	id := prov.ID
 	header := func() {
-		ui.Row(c.Key("hdr")).AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(13).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+		ui.Row(c.Key("hdr")).Wrap().AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(sgStackY).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).Basis(sgHeadMinW).MinWidth(0).Children(func() {
+				ui.Row(c).Wrap().Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 					provTitle(c, p, prov.Name)
 					provListBadge(c, p, "ACP")
 					provStatusBadge(c, p, prov.Enabled)
 				})
-				ui.Text(c, prov.AcpCommand+" "+strings.Join(prov.AcpArgs, " ")).Margin(3.25, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(spGray600).Wrap()
+				ui.Text(c, prov.AcpCommand+" "+strings.Join(prov.AcpArgs, " ")).Margin(sgTextY, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(spGray600).Wrap()
 				provTestLine(c, p, st, id)
 			})
-			ui.Row(c).Shrink(0).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Shrink(0).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				if provDeleteBtn(c, p) {
 					st.confirmDelete, st.confirmOpen = id, true
 				}
@@ -915,10 +909,10 @@ func (a *App) provCustomACPCard(c *ui.Context, p *theme.Palette, st *provState, 
 			})
 		})
 	}
-	provCardFrame(c, p, header, 19.5, func() {
+	provCardFrame(c, p, header, func() {
 		a.provACPFields(c, p, st, prov, nil, func() {
 			a.provModelsSection(c, p, st, prov, provModelsCfg{
-				title: provT("settings.providersUi.models"), fetch: true, headerMb: 6.5,
+				title: provT("settings.providersUi.models"), fetch: true, headerMb: sgFieldY,
 				manual: true, manualPh: provT("settings.providersUi.modelIdAcpPlaceholder"), manualHint: provT("settings.providersUi.manualAddHint"),
 				loading: provT("settings.providersUi.loadingModels"), showing: "settings.providersUi.showingModelsEnabledFirst",
 			})

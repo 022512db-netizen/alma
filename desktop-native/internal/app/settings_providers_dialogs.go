@@ -72,10 +72,10 @@ func (a *App) provDialog(c *ui.Context, p *theme.Palette, key string, pres *pres
 					ui.Scroll(c.Key("panel-scroll")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 						ui.Column(c).Children(func() {
 							// DialogHeader: px-5 pt-5 pb-3 space-y-1.5.
-							ui.Column(c.Key("hdr")).Padding(16.25, 16.25, 9.75, 16.25).Gap(4.875).Children(title)
+							ui.Column(c.Key("hdr")).Padding(sgDialogPad, sgDialogPad, sgListItemPad, sgDialogPad).Gap(sgHintY).Children(title)
 							body()
 							// DialogFooter: px-5 pb-5 pt-3, justify-end space-x-2.
-							ui.Row(c.Key("ftr")).Padding(9.75, 16.25, 16.25, 16.25).Gap(6.5).Justify(ui.End).AlignItems(ui.Center).Children(footer)
+							ui.Row(c.Key("ftr")).Padding(sgListItemPad, sgDialogPad, sgDialogPad, sgDialogPad).Gap(sgIconX).Justify(ui.End).AlignItems(ui.Center).Children(footer)
 						})
 					})
 				})
@@ -96,7 +96,7 @@ func provDialogTitle(c *ui.Context, p *theme.Palette, icon *ui.SVG, s string) {
 	if p.Dark {
 		col = ui.Hex("#e5e7eb")
 	}
-	ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 		if icon != nil {
 			ui.Icon(c, icon).Size(16.25, 16.25).Shrink(0).TextColor(col)
 		}
@@ -117,9 +117,9 @@ func provDialogDesc(c *ui.Context, p *theme.Palette, s string) {
 // title and its text-xs hint beside a Switch; boxed adds rounded-md
 // border border-border/60 p-3. It reports a toggle.
 func provSwitchRow(c *ui.Context, p *theme.Palette, title, hint string, on, boxed bool) bool {
-	row := ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(13)
+	row := ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgStackY)
 	if boxed {
-		row.Radius(swCardRadius).Border(1, p.Border.Alpha(0.6)).Padding(9.75)
+		row.Radius(swCardRadius).Border(1, p.Border.Alpha(0.6)).Padding(sgListItemPad)
 	}
 	toggled := false
 	row.Children(func() {
@@ -163,12 +163,12 @@ func (a *App) provCustomDialog(c *ui.Context, p *theme.Palette, st *provState) {
 		})
 	}
 	hint := func(s string) {
-		ui.Text(c, s).Margin(4.875, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+		ui.Text(c, s).Margin(sgHintY, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 	}
 	a.provDialog(c, p, "prov-custom-dialog", &d.pres, &d.open, 364, func() {
 		provDialogTitle(c, p, nil, provT("settings.providersUi.addCustomProvider"))
 	}, func() {
-		ui.Column(c.Key("body")).Padding(0, 19.5, 19.5, 19.5).Gap(13).Children(func() {
+		ui.Column(c.Key("body")).Padding(0, sgDialogPad, sgDialogPad, sgDialogPad).Gap(sgStackY).Children(func() {
 			field("name", provT("settings.providersUi.providerName"), func() {
 				provInput(c.Key("cd-name"), p, &d.name, provT("settings.providersUi.myCustomProviderPlaceholder")).Radius(radiusMd)
 			})
@@ -203,7 +203,7 @@ func (a *App) provCustomDialog(c *ui.Context, p *theme.Palette, st *provState) {
 			if provSwitchRow(c.Key("async"), p, provT("settings.providersUi.asyncImageGeneration"), provT("settings.providersUi.asyncImageGenerationHint"), d.async, true) {
 				d.async = !d.async
 			}
-			ui.Column(c.Key("headers")).Margin(0, 0, 6.5, 0).Children(func() {
+			ui.Column(c.Key("headers")).Margin(0, 0, sgIconX, 0).Children(func() {
 				provLabel(c, p, provT("settings.providersUi.customHeadersJson"))
 				provTextarea(c.Key("cd-headers"), p, &d.headers, "{\n  \"User-Agent\": \"claude-code/0.1.0\"\n}", 5, 12, true).Radius(radiusMd)
 				hint(provT("settings.providersUi.customHeadersHint"))
@@ -269,12 +269,12 @@ func (a *App) provCreateCustom(st *provState) {
 func (a *App) provACPDialog(c *ui.Context, p *theme.Palette, st *provState) {
 	d := &st.acpDlg
 	hint := func(s string) {
-		ui.Text(c, s).Margin(4.875, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+		ui.Text(c, s).Margin(sgHintY, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 	}
 	a.provDialog(c, p, "prov-acp-dialog", &d.pres, &d.open, 364, func() {
 		provDialogTitle(c, p, siProvTerminal, provT("settings.providersUi.addCustomAcpProvider"))
 	}, func() {
-		ui.Column(c.Key("body")).Padding(0, 19.5, 19.5, 19.5).Gap(13).Children(func() {
+		ui.Column(c.Key("body")).Padding(0, sgDialogPad, sgDialogPad, sgDialogPad).Gap(sgStackY).Children(func() {
 			ui.Column(c.Key("name")).Children(func() {
 				provLabel(c, p, provT("settings.providersUi.providerName"))
 				provInput(c.Key("ad-name"), p, &d.name, provT("settings.providersUi.myCustomAcpProviderPlaceholder")).Radius(radiusMd)
@@ -289,7 +289,7 @@ func (a *App) provACPDialog(c *ui.Context, p *theme.Palette, st *provState) {
 				provInput(c.Key("ad-args"), p, &d.args, provT("settings.providersUi.argsPlaceholder")).Radius(radiusMd)
 				hint(provT("settings.providersUi.argsHint"))
 			})
-			ui.Column(c.Key("note")).Padding(9.75).Gap(3.25).Radius(radiusMd).Background(p.Muted.Alpha(0.5)).Children(func() {
+			ui.Column(c.Key("note")).Padding(sgListItemPad).Gap(sgTextY).Radius(radiusMd).Background(p.Muted.Alpha(0.5)).Children(func() {
 				ui.Text(c, provT("settings.providersUi.note")).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground)
 				ui.Text(c, provT("settings.providersUi.acpNote")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 			})

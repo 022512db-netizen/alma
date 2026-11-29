@@ -168,7 +168,7 @@ func (a *App) brOaProviderAuth(c *ui.Context, p *theme.Palette, st *provState, p
 
 // brOaLegacy is the old card, for a server without the sign-in routes.
 func (a *App) brOaLegacy(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, typ string) {
-	ui.Column(c.Key("br-oa-legacy")).Gap(6.5).Children(func() {
+	ui.Column(c.Key("br-oa-legacy")).Gap(sgIconX).Children(func() {
 		a.provOAuthStub(c, p, st, prov, typ)
 		provHintText(c, p, "Signing in needs a newer Alma server (oauth sign-in routes).")
 	})
@@ -193,10 +193,10 @@ var (
 // brOaBtn is Button with a leading icon at height h (h-9 = 29.25, sm =
 // 26), full-width when full.
 func brOaBtn(c *ui.Context, p *theme.Palette, v btnVariant, icon *ui.SVG, spin bool, label string, disabled bool, h float32, full bool) ui.Element {
-	b := ui.ButtonBase(c).Height(h).Padding(0, 13).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(6.5).
+	b := ui.ButtonBase(c).Height(h).Padding(0, sgStackY).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).
 		Label(label).Disabled(disabled).Shrink(0)
 	if h < 29 {
-		b.Padding(0, 9.75)
+		b.Padding(0, sgListItemPad)
 	}
 	if full {
 		b.Grow(1)
@@ -241,7 +241,7 @@ func brOaFullRow(c *ui.Context, fn func()) {
 
 // brOaBox is "rounded-lg border p-4" (+ bg-muted/30 when muted).
 func brOaBox(c *ui.Context, p *theme.Palette, muted bool, gap float32, fn func()) ui.Element {
-	b := ui.Column(c).Padding(13).Gap(gap).Radius(swCardRadius).Border(1, p.Border)
+	b := ui.Column(c).Padding(sgStackY).Gap(gap).Radius(swCardRadius).Border(1, p.Border)
 	if muted {
 		b.Background(p.Muted.Alpha(0.3)).Border(1, p.Border.Alpha(0.5))
 	}
@@ -250,12 +250,12 @@ func brOaBox(c *ui.Context, p *theme.Palette, muted bool, gap float32, fn func()
 
 // brOaInfo is the "rounded-lg border p-4 bg-muted/30" intro card.
 func brOaInfo(c *ui.Context, p *theme.Palette, icon *ui.SVG, iconCol ui.Color, title, desc string) {
-	ui.Column(c.Key("info")).Padding(13).Radius(swCardRadius).Border(1, p.Border).Background(p.Muted.Alpha(0.3)).Children(func() {
-		ui.Row(c).Gap(9.75).AlignItems(ui.Start).Children(func() {
-			ui.Icon(c, icon).Size(16.25, 16.25).TextColor(iconCol).Margin(1.625, 0, 0, 0).Shrink(0)
+	ui.Column(c.Key("info")).Padding(sgStackY).Radius(swCardRadius).Border(1, p.Border).Background(p.Muted.Alpha(0.3)).Children(func() {
+		ui.Row(c).Gap(sgListGap).AlignItems(ui.Start).Children(func() {
+			ui.Icon(c, icon).Size(16.25, 16.25).TextColor(iconCol).Margin(sgChipPadY, 0, 0, 0).Shrink(0)
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 				ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).Wrap()
-				ui.Text(c, desc).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap().Margin(3.25, 0, 0, 0)
+				ui.Text(c, desc).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap().Margin(sgTextY, 0, 0, 0)
 			})
 		})
 	})
@@ -267,7 +267,7 @@ func brOaErrBox(c *ui.Context, p *theme.Palette, msg string) {
 	if p.Dark {
 		border, bg, fg = ui.Hex("#9f0712"), ui.Hex("#460809").Alpha(0.3), brOaRed400
 	}
-	ui.Column(c.Key("err")).Padding(13).Radius(swCardRadius).Border(1, border).Background(bg).Children(func() {
+	ui.Column(c.Key("err")).Padding(sgStackY).Radius(swCardRadius).Border(1, border).Background(bg).Children(func() {
 		ui.Text(c, msg).FontSize(textSm).LineHeight(lhSm).TextColor(fg).Wrap()
 	})
 }
@@ -282,7 +282,7 @@ func brOaLoading(c *ui.Context, p *theme.Palette, key, text string, big bool) {
 	r := ui.Row(c.Key(key)).Padding(py, 0).Justify(ui.Center).AlignItems(ui.Center)
 	r.Children(func() {
 		provSpinner(c, r, brOaILoaderCircle, sz, p.MutedForeground)
-		ui.Text(c, text).FontSize(fs).LineHeight(lh).TextColor(p.MutedForeground).Margin(0, 0, 0, 6.5)
+		ui.Text(c, text).FontSize(fs).LineHeight(lh).TextColor(p.MutedForeground).Margin(0, 0, 0, sgIconX)
 	})
 }
 
@@ -302,7 +302,7 @@ func brOaAuthedBadge(c *ui.Context, p *theme.Palette, s string) {
 	if p.Dark {
 		chk = brOaEmerald4
 	}
-	ui.Row(c).Padding(1.625, 8.125).Radius(999).AlignItems(ui.Center).Gap(3.25).Background(p.Secondary).Shrink(0).Children(func() {
+	ui.Row(c).Padding(sgChipPadY, sgInlineX).Radius(999).AlignItems(ui.Center).Gap(sgTextY).Background(p.Secondary).Shrink(0).Children(func() {
 		ui.Icon(c, brOaICheck).Size(9.75, 9.75).TextColor(chk)
 		g4Text(c, s, textXs, 13, 500, p.SecondaryFg).MaxLines(1)
 	})
@@ -631,7 +631,7 @@ func (a *App) brOaCopFlow(c *ui.Context, p *theme.Palette, st *provState, s *brO
 	if s.step == "" {
 		return
 	}
-	ui.Column(c.Key("flow")).Gap(13).Children(func() {
+	ui.Column(c.Key("flow")).Gap(sgStackY).Children(func() {
 		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 			t := brOaCopT("connectAccount", "Connect GitHub account")
 			if s.authed {
@@ -646,13 +646,13 @@ func (a *App) brOaCopFlow(c *ui.Context, p *theme.Palette, st *provState, s *brO
 		case "getting_code":
 			brOaLoading(c, p, "getting", brOaCopT("gettingCode", "Getting authorization code..."), false)
 		case "waiting_auth":
-			ui.Column(c.Key("steps")).Gap(13).Children(func() {
+			ui.Column(c.Key("steps")).Gap(sgStackY).Children(func() {
 				brOaBox(c.Key("s1"), p, false, 9.75, func() {
 					brOaStepHead(c, p, brOaCopT("step1", "Step 1: Copy this code"), brOaCopT("requiredBadge", "Required"))
-					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-						ui.Box(c).Grow(1).Padding(9.75, 13).Radius(8.125).Background(p.Muted).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
+						ui.Box(c).Grow(1).Padding(sgListItemPad, sgStackY).Radius(8.125).Background(p.Muted).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 							// tracking-widest: 0.1em between the glyphs.
-							ui.Row(c.Key("code")).Gap(1.4625).Label(s.userCode).Children(func() {
+							ui.Row(c.Key("code")).Gap(sgChipPadY).Label(s.userCode).Children(func() {
 								for i, r := range s.userCode {
 									ui.Text(c.Key(i), string(r)).Font(theme.FontMono).FontSize(14.625).FontWeight(700).LineHeight(19.5 / 14.625).TextColor(p.Foreground)
 								}
@@ -703,13 +703,13 @@ func (a *App) brOaCopFlow(c *ui.Context, p *theme.Palette, st *provState, s *brO
 		case "getting_token":
 			brOaLoading(c, p, "token", brOaCopT("completingAuth", "Completing authorization..."), false)
 		case "error":
-			ui.Column(c.Key("error")).Gap(9.75).Children(func() {
+			ui.Column(c.Key("error")).Gap(sgListGap).Children(func() {
 				msg := s.err
 				if msg == "" {
 					msg = brOaCopT("authError", "Authentication failed")
 				}
 				brOaErrBox(c, p, msg)
-				ui.Row(c).Gap(6.5).Children(func() {
+				ui.Row(c).Gap(sgIconX).Children(func() {
 					if brOaBtn(c.Key("retry"), p, btnOutline, nil, false, brOaCopT("tryAgain", "Try Again"), false, 29.25, true).Clicked() {
 						a.brOaCopStart(s)
 					}
@@ -723,14 +723,14 @@ func (a *App) brOaCopFlow(c *ui.Context, p *theme.Palette, st *provState, s *brO
 }
 
 func brOaStepHead(c *ui.Context, p *theme.Palette, title, badge string) {
-	ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(6.5).Children(func() {
+	ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgIconX).Children(func() {
 		ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).Shrink(1)
 		provOutlineBadge(c, p, badge)
 	})
 }
 
 func (a *App) brOaCopAccountRow(c *ui.Context, p *theme.Palette, acc api.BrOaCopilotAccount, active, picker bool, onPick, onRemove func()) {
-	row := ui.ButtonBase(c).Padding(9.75).Gap(9.75).Radius(8.125).AlignItems(ui.Center).Label("@" + acc.Username)
+	row := ui.ButtonBase(c).Padding(sgListItemPad).Gap(sgListGap).Radius(8.125).AlignItems(ui.Center).Label("@" + acc.Username)
 	hov := row.Hovered()
 	switch {
 	case picker && active:
@@ -747,7 +747,7 @@ func (a *App) brOaCopAccountRow(c *ui.Context, p *theme.Palette, acc api.BrOaCop
 			if active {
 				provBadge(c, p, brOaCopT("active", "Active"), false)
 			}
-			rb := ui.ButtonBase(c.Key("rm")).Height(22.75).Padding(0, 6.5).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(brOaCopT("removeAccount", "Remove account"))
+			rb := ui.ButtonBase(c.Key("rm")).Height(22.75).Padding(0, sgIconX).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(brOaCopT("removeAccount", "Remove account"))
 			col := p.MutedForeground
 			if rb.Hovered() {
 				col = p.Destructive
@@ -774,17 +774,17 @@ func (a *App) brOaCopView(c *ui.Context, p *theme.Palette, st *provState, s *brO
 		return
 	}
 	if s.authed && s.linked != nil {
-		ui.Column(c.Key("authed")).Gap(13).Children(func() {
+		ui.Column(c.Key("authed")).Gap(sgStackY).Children(func() {
 			brOaBox(c.Key("card"), p, true, 9.75, func() {
-				ui.Row(c).Gap(9.75).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(sgListGap).AlignItems(ui.Center).Children(func() {
 					brOaAvatar(c, p, 32.5, s.linked.Avatar)
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 						brOaAuthedBadge(c, p, brOaCopT("authenticated", "Authenticated"))
 						ui.Text(c, brOaCopT("signedInAs", "Signed in as @{{username}}", "username", s.linked.Username)).FontSize(textSm).LineHeight(lhSm).
-							TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Margin(3.25, 0, 0, 0)
+							TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Margin(sgTextY, 0, 0, 0)
 					})
 				})
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 					if len(s.accounts) > 1 && brOaBtn(c.Key("switch"), p, btnOutline, brOaIUsers, false, brOaCopT("switch", "Switch"), false, 26, false).Clicked() {
 						s.picker = !s.picker
 					}
@@ -799,7 +799,7 @@ func (a *App) brOaCopView(c *ui.Context, p *theme.Palette, st *provState, s *brO
 			if s.picker {
 				brOaBox(c.Key("picker"), p, false, 9.75, func() {
 					ui.Text(c, brOaCopT("switchAccount", "Switch account")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-					ui.Column(c).Gap(6.5).Children(func() {
+					ui.Column(c).Gap(sgIconX).Children(func() {
 						for _, acc := range s.accounts {
 							acc := acc
 							a.brOaCopAccountRow(c.Key("acc-"+acc.ID), p, acc, s.linked.ID == acc.ID, true,
@@ -818,12 +818,12 @@ func (a *App) brOaCopView(c *ui.Context, p *theme.Palette, st *provState, s *brO
 		})
 		return
 	}
-	ui.Column(c.Key("unauthed")).Gap(13).Children(func() {
+	ui.Column(c.Key("unauthed")).Gap(sgStackY).Children(func() {
 		brOaInfo(c, p, brOaIGithub, p.MutedForeground, brOaCopT("authTitle", "Sign in with GitHub"), brOaCopT("authDesc", ""))
 		if len(s.accounts) > 0 && s.step == "" {
 			brOaBox(c.Key("existing"), p, false, 9.75, func() {
 				ui.Text(c, brOaCopT("useExistingAccount", "Use an existing account")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-				ui.Column(c).Gap(6.5).Children(func() {
+				ui.Column(c).Gap(sgIconX).Children(func() {
 					for _, acc := range s.accounts {
 						acc := acc
 						a.brOaCopAccountRow(c.Key("acc-"+acc.ID), p, acc, false, false, func() { a.brOaCopPick(st, s, id, acc) }, nil)
@@ -831,7 +831,7 @@ func (a *App) brOaCopView(c *ui.Context, p *theme.Palette, st *provState, s *brO
 				})
 				ui.Row(c).AlignItems(ui.Center).Children(func() {
 					ui.Box(c).Grow(1).Height(1).Background(p.Border)
-					ui.Text(c, strings.ToUpper(brOaCopT("or", "or"))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, 6.5)
+					ui.Text(c, strings.ToUpper(brOaCopT("or", "or"))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, sgIconX)
 					ui.Box(c).Grow(1).Height(1).Background(p.Border)
 				})
 			})
@@ -1101,10 +1101,10 @@ func (a *App) brOaClView(c *ui.Context, p *theme.Palette, st *provState, s *brOa
 			s.quotaFor = true
 			a.brOaClFetchExtras(s)
 		}
-		ui.Column(c.Key("authed")).Gap(13).Children(func() {
-			ui.Row(c.Key("card")).Padding(13).Gap(13).AlignItems(ui.Center).Radius(swCardRadius).
+		ui.Column(c.Key("authed")).Gap(sgStackY).Children(func() {
+			ui.Row(c.Key("card")).Padding(sgStackY).Gap(sgStackY).AlignItems(ui.Center).Radius(swCardRadius).
 				Border(1, p.Border.Alpha(0.5)).Background(p.Muted.Alpha(0.3)).Children(func() {
-				ui.Row(c).Gap(9.75).AlignItems(ui.Center).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+				ui.Row(c).Gap(sgListGap).AlignItems(ui.Center).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 					ui.Box(c).Size(32.5, 32.5).Radius(999).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).
 						Gradient(brOaOrange4, brOaOrange6, 135).Children(func() {
 						ui.Icon(c, brOaISparkles).Size(16.25, 16.25).TextColor(ui.Hex("#ffffff"))
@@ -1115,7 +1115,7 @@ func (a *App) brOaClView(c *ui.Context, p *theme.Palette, st *provState, s *brOa
 						if who == "" {
 							who = brOaClT("connectedFallback", "Claude Pro/Max subscription connected")
 						}
-						ui.Text(c, who).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Margin(3.25, 0, 0, 0)
+						ui.Text(c, who).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Margin(sgTextY, 0, 0, 0)
 					})
 				})
 				if brOaBtn(c.Key("logout"), p, btnOutline, brOaILogOut, false, brOaClT("logout", "Logout"), false, 26, false).Clicked() {
@@ -1147,13 +1147,13 @@ func (a *App) brOaClView(c *ui.Context, p *theme.Palette, st *provState, s *brOa
 				q := s.quota
 				switch {
 				case s.loadingQuota && q == nil:
-					r := ui.Row(c.Key("qload")).Padding(6.5, 0).Gap(6.5).AlignItems(ui.Center)
+					r := ui.Row(c.Key("qload")).Padding(sgIconX, 0).Gap(sgIconX).AlignItems(ui.Center)
 					r.Children(func() {
 						provSpinner(c, r, brOaILoaderCircle, 13, p.MutedForeground)
 						ui.Text(c, brOaClT("loadingQuota", "Loading quota...")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 					})
 				case q != nil && (q.FiveHour != nil || q.SevenDay != nil):
-					ui.Column(c.Key("rows")).Gap(9.75).Children(func() {
+					ui.Column(c.Key("rows")).Gap(sgListGap).Children(func() {
 						rows := []struct {
 							label string
 							w     *api.BrOaClaudeQuotaWindow
@@ -1168,10 +1168,10 @@ func (a *App) brOaClView(c *ui.Context, p *theme.Palette, st *provState, s *brOa
 								continue
 							}
 							w := r.w
-							ui.Column(c.Key(fmt.Sprint("q", i))).Gap(4.875).Children(func() {
+							ui.Column(c.Key(fmt.Sprint("q", i))).Gap(sgHintY).Children(func() {
 								ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 									ui.Text(c, r.label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-									ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+									ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 										ui.Text(c, brOaPct(w.Utilization)).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground)
 										if w.ResetsAt != "" {
 											ui.Text(c, brOaClT("resetsAt", "resets {{time}}", "time", brOaResetTime(w.ResetsAt, time.Now()))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
@@ -1187,13 +1187,13 @@ func (a *App) brOaClView(c *ui.Context, p *theme.Palette, st *provState, s *brOa
 						}
 					})
 				default:
-					ui.Text(c.Key("qfail"), brOaClT("quotaLoadFailed", "Unable to load quota information")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Padding(3.25, 0)
+					ui.Text(c.Key("qfail"), brOaClT("quotaLoadFailed", "Unable to load quota information")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Padding(sgTextY, 0)
 				}
 			})
 		})
 		return
 	}
-	ui.Column(c.Key("flow")).Gap(13).Children(func() {
+	ui.Column(c.Key("flow")).Gap(sgStackY).Children(func() {
 		brOaInfo(c, p, brOaISparkles, brOaOrange, brOaClT("authTitle", "Sign in with Claude"), brOaClT("authDesc", ""))
 		switch s.step {
 		case "idle":
@@ -1204,11 +1204,11 @@ func (a *App) brOaClView(c *ui.Context, p *theme.Palette, st *provState, s *brOa
 			})
 		case "waiting_for_code", "submitting":
 			sub := s.step == "submitting"
-			ui.Column(c.Key("code")).Gap(13).Children(func() {
+			ui.Column(c.Key("code")).Gap(sgStackY).Children(func() {
 				brOaBox(c.Key("box"), p, false, 9.75, func() {
 					brOaStepHead(c, p, brOaClT("enterCode", "Enter Authorization Code"), brOaClT("stepBadge", "Step 2 of 2"))
 					ui.Text(c, brOaClT("enterCodeDesc", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
-					ui.Row(c).Gap(6.5).Children(func() {
+					ui.Row(c).Gap(sgIconX).Children(func() {
 						in := provInput(c.Key("code-in"), p, &s.code, brOaClT("codePlaceholder", "Paste authorization code here...")).Grow(1).Shrink(1).MinWidth(0)
 						if s.focus {
 							s.focus = false
@@ -1237,7 +1237,7 @@ func (a *App) brOaClView(c *ui.Context, p *theme.Palette, st *provState, s *brOa
 				})
 			})
 		case "error":
-			ui.Column(c.Key("error")).Gap(9.75).Children(func() {
+			ui.Column(c.Key("error")).Gap(sgListGap).Children(func() {
 				msg := s.err
 				if msg == "" {
 					msg = brOaClT("authError", "Authentication failed")

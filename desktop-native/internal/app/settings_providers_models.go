@@ -87,7 +87,7 @@ func (a *App) provModelsSection(c *ui.Context, p *theme.Palette, st *provState, 
 	models := st.provFiltered(prov)
 	ui.Column(c.Key("models-" + id)).Children(func() {
 		ui.Row(c.Key("mh")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Margin(0, 0, cfg.headerMb, 0).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(6.5).Shrink(1).MinWidth(0).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(sgIconX).Shrink(1).MinWidth(0).Children(func() {
 				sLabel(c, p, cfg.title)
 				if cfg.plugin && len(prov.AvailableModels) > 0 {
 					ui.Text(c, provT(cfg.showing, "num", len(models))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
@@ -104,7 +104,7 @@ func (a *App) provModelsSection(c *ui.Context, p *theme.Palette, st *provState, 
 			a.provModelsLoading(c, p, cfg, loading)
 			provModelsError(c, p, cfg, hasErr, merr)
 			if has {
-				provSearchBox(c, p, &st.modelSearch, cfg.searchPh).Margin(0, 0, 9.75, 0)
+				provSearchBox(c, p, &st.modelSearch, cfg.searchPh).Margin(0, 0, sgListItemPad, 0)
 			}
 			switch {
 			case !loading && len(prov.AvailableModels) > 0:
@@ -115,20 +115,20 @@ func (a *App) provModelsSection(c *ui.Context, p *theme.Palette, st *provState, 
 			return
 		}
 		if cfg.search && has {
-			provSearchBox(c, p, &st.modelSearch, cfg.searchPh).Margin(0, 0, 9.75, 0)
+			provSearchBox(c, p, &st.modelSearch, cfg.searchPh).Margin(0, 0, sgListItemPad, 0)
 		}
 		a.provModelsLoading(c, p, cfg, loading)
 		provModelsError(c, p, cfg, hasErr, merr)
 		if !loading && has {
-			ui.Column(c.Key("list")).Gap(6.5).Children(func() {
+			ui.Column(c.Key("list")).Gap(sgIconX).Children(func() {
 				ui.Text(c, provT(cfg.showing, "num", len(models))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 				a.provModelList(c, p, st, prov, models, true)
 			})
 		}
 		if cfg.empty && !loading && !has && !hasErr {
-			ui.Column(c.Key("empty")).Padding(26, 0).AlignItems(ui.Center).Children(func() {
+			ui.Column(c.Key("empty")).Padding(sgEmptyPadY, 0).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, provT("settings.providersUi.noModelsAvailable")).FontSize(textBody).LineHeight(lhSm).TextColor(p.MutedForeground)
-				ui.Text(c, provT("settings.providersUi.checkApiKeyHint")).Margin(3.25, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+				ui.Text(c, provT("settings.providersUi.checkApiKeyHint")).Margin(sgTextY, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 			})
 		}
 	})
@@ -137,7 +137,7 @@ func (a *App) provModelsSection(c *ui.Context, p *theme.Palette, st *provState, 
 // provFetchBtn is the outline sm Fetch button (Download / spinning Loader2).
 func (a *App) provFetchBtn(c *ui.Context, p *theme.Palette, loading bool) bool {
 	label := provT("settings.providersUi.fetch")
-	b := ui.ButtonBase(c.Key("fetch")).Height(26).Padding(0, 9.75).Radius(swCardRadius).Gap(6.5).AlignItems(ui.Center).
+	b := ui.ButtonBase(c.Key("fetch")).Height(26).Padding(0, sgListItemPad).Radius(swCardRadius).Gap(sgIconX).AlignItems(ui.Center).
 		Justify(ui.Center).Label(label).Disabled(loading).Shrink(0)
 	outlineSurface(b, p) // disabled:opacity-50 is mygo's Disabled
 	b.Children(func() {
@@ -155,7 +155,7 @@ func (a *App) provFetchBtn(c *ui.Context, p *theme.Palette, loading bool) bool {
 func provSearchBox(c *ui.Context, p *theme.Palette, v *string, ph string) ui.Element {
 	box := ui.Box(c.Key("msearch"))
 	box.Children(func() {
-		provInput(c, p, v, ph).Padding(3.25, 9.75, 3.25, 32.5)
+		provInput(c, p, v, ph).Padding(sgTextY, sgListItemPad, sgTextY, sgSearchInsetX)
 		ui.Icon(c, siProvSearch).Size(13, 13).TextColor(ui.Hex("#99a1af")).Absolute().Left(9.75).Top(8.125).PassThrough()
 	})
 	return box
@@ -169,7 +169,7 @@ func (a *App) provModelsLoading(c *ui.Context, p *theme.Palette, cfg provModelsC
 	if cfg.big {
 		py, sz, fs = 26, 19.5, textBody
 	}
-	row := ui.Row(c.Key("loading")).Padding(py, 0).Justify(ui.Center).AlignItems(ui.Center).Gap(6.5)
+	row := ui.Row(c.Key("loading")).Padding(py, 0).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX)
 	row.Children(func() {
 		provSpinner(c, row, siProvRefreshCw, sz, ui.Hex("#99a1af"))
 		ui.Text(c, cfg.loading).FontSize(fs).LineHeight(lhSm).TextColor(spGray600)
@@ -187,7 +187,7 @@ func provModelsError(c *ui.Context, p *theme.Palette, cfg provModelsCfg, has boo
 	ui.Column(c.Key("merr")).Padding(py, 0).Children(func() {
 		ui.Text(c, provT("settings.providersUi.errorLabel")+" "+e.msg).FontSize(textSm).LineHeight(lhSm).TextColor(spRed600).Wrap()
 		if e.details != "" {
-			ui.Text(c, e.details).Margin(3.25, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).TextColor(spRed500).Wrap()
+			ui.Text(c, e.details).Margin(sgTextY, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).TextColor(spRed500).Wrap()
 		}
 	})
 }
@@ -200,8 +200,8 @@ func (a *App) provManualAdd(c *ui.Context, p *theme.Palette, st *provState, prov
 		in = &[2]string{}
 		st.manual[id] = in
 	}
-	ui.Column(c.Key("manual")).Margin(0, 0, 9.75, 0).Children(func() {
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+	ui.Column(c.Key("manual")).Margin(0, 0, sgListItemPad, 0).Children(func() {
+		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 			e1 := provInput(c.Key("mid"), p, &in[0], cfg.manualPh).Grow(1).Basis(0).MinWidth(0)
 			e2 := provInput(c.Key("mname"), p, &in[1], provT("settings.providersUi.displayNamePlaceholder")).Grow(1).Basis(0).MinWidth(0)
 			empty := strings.TrimSpace(in[0]) == ""
@@ -442,7 +442,7 @@ func (a *App) provModelList(c *ui.Context, p *theme.Palette, st *provState, prov
 		ui.Column(c).Children(func() {
 			for i, m := range models {
 				mid := provMID(m)
-				row := ui.Row(c.Key("row-"+mid)).Height(48).Padding(6.5, 9.75).Gap(9.75).AlignItems(ui.Center)
+				row := ui.Row(c.Key("row-"+mid)).Height(48).Padding(sgIconX, sgListItemPad).Gap(sgListGap).AlignItems(ui.Center)
 				if i < len(models)-1 {
 					row.BorderWidth(0, 0, 1, 0).BorderColor(p.Border)
 				}
@@ -469,16 +469,16 @@ func (a *App) provModelRow(c *ui.Context, p *theme.Palette, st *provState, prov 
 	if caps != nil {
 		badges = provCapBadges(provMap(caps["capabilities"]))
 	}
-	ui.Column(c).Grow(1).MinWidth(0).Gap(3.25).Children(func() {
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).Grow(1).MinWidth(0).Gap(sgTextY).Children(func() {
+		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, provDisplayName(m)).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1)
 			if manual {
-				ui.Box(c).Shrink(0).Height(13).Padding(0, 3.25).Radius(999).Border(1, p.Border).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Box(c).Shrink(0).Height(13).Padding(0, sgTextY).Radius(999).Border(1, p.Border).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 					ui.Text(c, provT("settings.providersUi.manualBadge")).FontSize(10).FontWeight(600).LineHeight(1).TextColor(p.Foreground)
 				})
 			}
 		})
-		ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(sgHintY).AlignItems(ui.Center).Children(func() {
 			for _, b := range badges {
 				if b.key == "context" {
 					ui.Text(c.Key(b.key), b.label).FontSize(10).LineHeight(1.4).TextColor(p.MutedForeground.Alpha(0.7)).Tooltip(b.tooltip)
@@ -490,7 +490,7 @@ func (a *App) provModelRow(c *ui.Context, p *theme.Palette, st *provState, prov 
 			ui.Text(c, mid).Font(theme.FontMono).FontSize(10).LineHeight(1.4).TextColor(p.MutedForeground.Alpha(0.5)).MaxLines(1).Shrink(1)
 		})
 	})
-	ui.Row(c).Shrink(0).Gap(3.25).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Shrink(0).Gap(sgTextY).AlignItems(ui.Center).Children(func() {
 		fav := id + ":" + mid
 		starred := false
 		for _, f := range a.favoriteModel {
@@ -1001,16 +1001,16 @@ func (a *App) provOptionsDialog(c *ui.Context, p *theme.Palette, st *provState) 
 	a.provDialog(c, p, "prov-options", &d.pres, &d.open, 416, func() {
 		provDialogTitle(c, p, siProvSettings2, provT("settings.providersUi.modelOptions"))
 	}, func() {
-		ui.Column(c.Key("opts-body")).Padding(0, 19.5, 19.5, 19.5).Gap(19.5).Children(func() {
-			ui.Row(c).Gap(3.25).AlignItems(ui.Center).Wrap().Children(func() {
+		ui.Column(c.Key("opts-body")).Padding(0, sgDialogPad, sgDialogPad, sgDialogPad).Gap(sgCardGap).Children(func() {
+			ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Wrap().Children(func() {
 				ui.Text(c, provT("settings.providersUi.configureOptionsFor")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-				ui.Box(c).Padding(0, 3.25).Radius(radiusXs).Background(p.Muted).Children(func() {
+				ui.Box(c).Padding(0, sgTextY).Radius(radiusXs).Background(p.Muted).Children(func() {
 					ui.Text(c, provMID(d.model)).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
 				})
 			})
 			a.provOptsCaps(c, p, d)
 			if provBool(d.caps["imageOutput"]) {
-				ui.Column(c.Key("imgmode")).Gap(6.5).Children(func() {
+				ui.Column(c.Key("imgmode")).Gap(sgIconX).Children(func() {
 					sLabel(c, p, provT("settings.providersUi.imageGenerationRequestMode"))
 					opts := []selOpt{
 						{"inherit", provT("settings.providersUi.imageGenerationModeInherit")},
@@ -1024,7 +1024,7 @@ func (a *App) provOptionsDialog(c *ui.Context, p *theme.Palette, st *provState) 
 				})
 			}
 			if ptype != "plugin" {
-				ui.Column(c.Key("pojson")).Gap(6.5).Children(func() {
+				ui.Column(c.Key("pojson")).Gap(sgIconX).Children(func() {
 					sLabel(c, p, provT("settings.providersUi.providerOptionsJson"))
 					if provOptsArea(c.Key("json"), p, &d.json, "{\n  \"thinking\": { \"type\": \"disabled\" }\n}", 104).Changed() {
 						d.err = ""
@@ -1032,7 +1032,7 @@ func (a *App) provOptionsDialog(c *ui.Context, p *theme.Palette, st *provState) 
 					if d.err != "" {
 						ui.Text(c, d.err).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive)
 					}
-					ui.Row(c).Gap(3.25).AlignItems(ui.Center).Wrap().Children(func() {
+					ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Wrap().Children(func() {
 						provInfoText(c, p, provT("settings.providersUi.exampleLabel"))
 						ui.Text(c, `{ "thinking": { "type": "disabled" } }`).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 						provInfoText(c, p, provT("settings.providersUi.disableReasoningExampleHint"))
@@ -1040,19 +1040,19 @@ func (a *App) provOptionsDialog(c *ui.Context, p *theme.Palette, st *provState) 
 				})
 			}
 			if ptype == "custom" {
-				ui.Column(c.Key("hjson")).Gap(6.5).Children(func() {
+				ui.Column(c.Key("hjson")).Gap(sgIconX).Children(func() {
 					sLabel(c, p, provT("settings.providersUi.customHeadersJson"))
 					if provOptsArea(c.Key("headers"), p, &d.headers, "{\n  \"X-Custom-Header\": \"value\"\n}", 78).Changed() {
 						d.err = ""
 					}
 					provInfoText(c, p, provT("settings.providersUi.perModelHeadersHint"))
 				})
-				ui.Column(c.Key("ejson")).Gap(6.5).Children(func() {
+				ui.Column(c.Key("ejson")).Gap(sgIconX).Children(func() {
 					sLabel(c, p, provT("settings.providersUi.extraBodyJson"))
 					if provOptsArea(c.Key("extra"), p, &d.extraBody, "{\n  \"chat_template_kwargs\": { \"enable_thinking\": false }\n}", 78).Changed() {
 						d.err = ""
 					}
-					ui.Row(c).Gap(3.25).AlignItems(ui.Center).Wrap().Children(func() {
+					ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Wrap().Children(func() {
 						mono := func(s string) {
 							ui.Text(c, s).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 						}
@@ -1079,7 +1079,7 @@ func (a *App) provOptionsDialog(c *ui.Context, p *theme.Palette, st *provState) 
 // bg-muted border rounded-md, focus ring.
 func provOptsArea(c *ui.Context, p *theme.Palette, v *string, ph string, h float32) ui.Element {
 	in := ui.TextAreaBase(c, v).Placeholder(ph).PlaceholderColor(p.MutedForeground.Alpha(0.6)).Height(h).
-		Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Padding(9.75).Radius(radiusMd).
+		Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Padding(sgListItemPad).Radius(radiusMd).
 		Background(p.Muted).Border(1, p.Border)
 	if in.Focused() {
 		in.InsetShadow(0, 0, 0, 2, p.Ring)
@@ -1107,12 +1107,12 @@ func (a *App) provOptsCaps(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 		differs = true
 	}
 	muted := p.MutedForeground
-	ui.Column(c.Key("caps")).Gap(9.75).Children(func() {
+	ui.Column(c.Key("caps")).Gap(sgListGap).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Height(19.5).Children(func() {
 			sLabel(c, p, provT("settings.providersUi.modelCapabilities"))
 			if differs {
 				label := provT("settings.providersUi.resetToDefault")
-				b := ui.ButtonBase(c.Key("reset")).Height(19.5).Padding(0, 6.5).Radius(radiusMd).Gap(3.25).AlignItems(ui.Center).Label(label)
+				b := ui.ButtonBase(c.Key("reset")).Height(19.5).Padding(0, sgIconX).Radius(radiusMd).Gap(sgTextY).AlignItems(ui.Center).Label(label)
 				h := b.Hovered()
 				if h {
 					b.Background(p.Muted.Alpha(0.5))
@@ -1143,10 +1143,10 @@ func (a *App) provOptsCaps(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 			{"reasoning", provT("settings.providersUi.capReasoning"), siProvBrain},
 			{"embedding", provT("settings.providersUi.capEmbedding"), siProvDatabase},
 		}
-		ui.Grid(c.Key("capgrid")).Columns(2).Gap(9.75).Children(func() {
+		ui.Grid(c.Key("capgrid")).Columns(2).Gap(sgListGap).Children(func() {
 			for _, r := range rows {
-				ui.Row(c.Key(r.key)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Padding(6.5).Radius(radiusMd).Background(p.Muted.Alpha(0.5)).Children(func() {
-					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+				ui.Row(c.Key(r.key)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Padding(sgIconX).Radius(radiusMd).Background(p.Muted.Alpha(0.5)).Children(func() {
+					ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 						ui.Icon(c, r.icon).Size(11.375, 11.375).TextColor(muted)
 						ui.Text(c, r.label).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
 						if provEq(d.caps[r.key], d.auto[r.key]) && provBool(d.auto[r.key]) {
@@ -1163,9 +1163,9 @@ func (a *App) provOptsCaps(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 		if provBool(d.caps["reasoning"]) {
 			a.provOptsLevels(c, p, d)
 		}
-		ui.Grid(c.Key("numgrid")).Columns(2).Gap(9.75).Children(func() {
+		ui.Grid(c.Key("numgrid")).Columns(2).Gap(sgListGap).Children(func() {
 			num := func(key string, text *string, ex string) {
-				ui.Column(c.Key(key)).Gap(3.25).Children(func() {
+				ui.Column(c.Key(key)).Gap(sgTextY).Children(func() {
 					label := provT("settings.providersUi." + key)
 					ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(muted)
 					ph := ex
@@ -1184,15 +1184,15 @@ func (a *App) provOptsCaps(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 			num("contextWindow", &d.ctxText, "e.g., 128000")
 			num("maxOutputTokens", &d.maxText, "e.g., 4096")
 		})
-		ui.Column(c.Key("pricing")).Gap(4.875).Margin(3.25, 0, 0, 0).Children(func() {
+		ui.Column(c.Key("pricing")).Gap(sgHintY).Margin(sgTextY, 0, 0, 0).Children(func() {
 			ui.Row(c).AlignItems(ui.End).Justify(ui.SpaceBetween).Children(func() {
 				ui.Text(c, provT("settings.providersUi.pricing")).FontSize(textXs).LineHeight(lhXs).TextColor(muted)
 				ui.Text(c, provT("settings.providersUi.pricingUnit")).FontSize(11).LineHeight(1.4).TextColor(muted.Alpha(0.7))
 			})
-			ui.Grid(c.Key("pgrid")).Columns(4).Gap(9.75).Children(func() {
+			ui.Grid(c.Key("pgrid")).Columns(4).Gap(sgListGap).Children(func() {
 				for _, k := range provPricingKeys {
 					txt := d.priceText[k]
-					ui.Column(c.Key(k)).Gap(3.25).MinWidth(0).Children(func() {
+					ui.Column(c.Key(k)).Gap(sgTextY).MinWidth(0).Children(func() {
 						ui.Text(c, provT("settings.providersUi.pricing_"+k)).FontSize(11).LineHeight(1.4).TextColor(muted.Alpha(0.8)).MaxLines(1)
 						ph := provT("settings.providersUi.pricingUnknown")
 						if f, ok := d.price(d.auto, k).(float64); ok {
@@ -1215,18 +1215,18 @@ func (a *App) provOptsCaps(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 func (a *App) provOptsLevels(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 	muted := p.MutedForeground
 	edit := d.editLevels()
-	ui.Column(c.Key("levels")).Gap(4.875).Children(func() {
-		ui.Row(c).AlignItems(ui.End).Justify(ui.SpaceBetween).Gap(9.75).Children(func() {
+	ui.Column(c.Key("levels")).Gap(sgHintY).Children(func() {
+		ui.Row(c).AlignItems(ui.End).Justify(ui.SpaceBetween).Gap(sgListGap).Children(func() {
 			ui.Text(c, provT("settings.providersUi.reasoningLevels")).FontSize(textXs).LineHeight(lhXs).TextColor(muted)
 			if provSameLevels(edit, d.autoLevels()) {
 				ui.Text(c, provT("settings.providersUi.autoSuffix")).FontSize(10).LineHeight(1.4).TextColor(muted.Alpha(0.6))
 			}
 		})
-		ui.Row(c.Key("chips")).Gap(4.875).Wrap().Children(func() {
+		ui.Row(c.Key("chips")).Gap(sgHintY).Wrap().Children(func() {
 			for _, l := range provLevels {
 				on := provIdx(edit, l) >= 0
 				dis := on && len(edit) == 1
-				b := ui.ButtonBase(c.Key(l)).Height(22.75).Padding(0, 8.125).Radius(radiusMd).AlignItems(ui.Center).Label(provLevelLabels[l]).Disabled(dis)
+				b := ui.ButtonBase(c.Key(l)).Height(22.75).Padding(0, sgInlineX).Radius(radiusMd).AlignItems(ui.Center).Label(provLevelLabels[l]).Disabled(dis)
 				h := b.Hovered() && !dis
 				fg := muted
 				switch {
@@ -1264,7 +1264,7 @@ func (a *App) provOptsLevels(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 		})
 		ui.Text(c, provT("settings.providersUi.reasoningLevelsHint")).FontSize(textXs).LineHeight(lhXs).TextColor(muted.Alpha(0.8)).Wrap()
 		if len(edit) < len(provLevels) {
-			ui.Column(c.Key("mapping")).Gap(3.25).Padding(1.625, 0, 0, 0).Children(func() {
+			ui.Column(c.Key("mapping")).Gap(sgTextY).Padding(sgChipPadY, 0, 0, 0).Children(func() {
 				ui.Text(c, provT("settings.providersUi.reasoningLevelsMapping")).FontSize(textXs).LineHeight(lhXs).TextColor(muted.Alpha(0.8)).Wrap()
 				ui.Column(c).Radius(radiusMd).Border(1, p.Border.Alpha(0.6)).Children(func() {
 					var missing []string
@@ -1274,7 +1274,7 @@ func (a *App) provOptsLevels(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 						}
 					}
 					for i, l := range missing {
-						row := ui.Row(c.Key(l)).Gap(6.5).AlignItems(ui.Center).Padding(3.25, 8.125)
+						row := ui.Row(c.Key(l)).Gap(sgIconX).AlignItems(ui.Center).Padding(sgTextY, sgInlineX)
 						if i < len(missing)-1 {
 							row.BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.5))
 						}

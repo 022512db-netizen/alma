@@ -385,8 +385,8 @@ func (a *App) memSleepCard(c *ui.Context, p *theme.Palette, st *memState) {
 	daily, _ := sleep["dailyTime"].(string)
 
 	sCard(c, p, func() {
-		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(0, 0, 13, 0).Children(func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, siMemMoon).Size(13, 13).TextColor(p.Foreground)
 				sH3(c, p, T("settings.memory.sleep.title", "Memory Sleep"), 0)
 			})
@@ -394,7 +394,7 @@ func (a *App) memSleepCard(c *ui.Context, p *theme.Palette, st *memState) {
 				xs(T("settings.memory.sleep.summary", "", "archived", g3FormatNum(sl.status.ArchiveCount), "date", sl.status.NextRunDate, "time", daily), muted)
 			}
 		})
-		ui.Column(c).Gap(13).Children(func() {
+		ui.Column(c).Gap(sgStackY).Children(func() {
 			if sCheckbox(c, p, T("settings.memory.sleep.enable", "Enable nightly memory consolidation"), on("enabled"), false) {
 				a.memSleepSet("enabled", !on("enabled"))
 			}
@@ -403,7 +403,7 @@ func (a *App) memSleepCard(c *ui.Context, p *theme.Palette, st *memState) {
 		if !on("enabled") {
 			return
 		}
-		ui.Column(c.Key("sleep-body")).Gap(19.5).Margin(19.5, 0, 0, 0).Children(func() {
+		ui.Column(c.Key("sleep-body")).Gap(sgCardGap).Children(func() {
 			if sl.errMsg != "" {
 				memErrorBox(c, p, sl.errMsg)
 			}
@@ -412,8 +412,8 @@ func (a *App) memSleepCard(c *ui.Context, p *theme.Palette, st *memState) {
 			}
 			if sl.running && sl.progress != nil {
 				pr := sl.progress
-				ui.Column(c).Padding(9.75).Radius(swCardRadius).Border(1, p.Primary.Alpha(0.2)).Background(p.Primary.Alpha(0.05)).Gap(4.875).Children(func() {
-					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+				ui.Column(c).Padding(sgListItemPad).Radius(swCardRadius).Border(1, p.Primary.Alpha(0.2)).Background(p.Primary.Alpha(0.05)).Gap(sgHintY).Children(func() {
+					ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 						memSpinner(c, 9.75, p.Primary.Alpha(0.8))
 						ui.Text(c, T("settings.memory.sleep.progressTitle", "Running sleep cycle")).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Primary.Alpha(0.8))
 					})
@@ -422,20 +422,20 @@ func (a *App) memSleepCard(c *ui.Context, p *theme.Palette, st *memState) {
 						"similarity", g3FormatNum(pr.similarity), "llm", g3FormatNum(pr.llmDone)), muted)
 				})
 			}
-			ui.Row(c).Gap(6.5).Wrap().AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(sgIconX).Wrap().AlignItems(ui.Center).Children(func() {
 				busy := sl.running || sl.previewing
 				icon, label := siMemPlay, T("settings.memory.sleep.runNow", "Run sleep cycle now")
 				if sl.running {
 					icon, label = siMemLoader2, T("settings.memory.sleep.running", "Running…")
 				}
-				if memButton(c.Key("run"), p, memBtnOutline, memBtnSm, icon, 6.5, sl.running, label, busy).Clicked() {
+				if memButton(c.Key("run"), p, memBtnOutline, memBtnSm, icon, sgIconX, sl.running, label, busy).Clicked() {
 					a.memSleepRunNow(st)
 				}
 				icon, label = siMemEye, T("settings.memory.sleep.previewCycle", "Preview next cycle")
 				if sl.previewing {
 					icon, label = siMemLoader2, T("settings.memory.sleep.previewing", "Previewing…")
 				}
-				if memButton(c.Key("preview"), p, memBtnGhost, memBtnSm, icon, 6.5, sl.previewing, label, busy).Clicked() {
+				if memButton(c.Key("preview"), p, memBtnGhost, memBtnSm, icon, sgIconX, sl.previewing, label, busy).Clicked() {
 					a.memSleepPreview(st)
 				}
 				if sl.running {
@@ -447,8 +447,8 @@ func (a *App) memSleepCard(c *ui.Context, p *theme.Palette, st *memState) {
 				}
 			})
 			if sl.notice != "" {
-				ui.Row(c).Padding(9.75).Radius(swCardRadius).Border(1, memAmber.c500.Alpha(0.3)).Background(memAmber.c500.Alpha(0.1)).
-					Gap(6.5).Justify(ui.SpaceBetween).AlignItems(ui.Start).Children(func() {
+				ui.Row(c).Padding(sgListItemPad).Radius(swCardRadius).Border(1, memAmber.c500.Alpha(0.3)).Background(memAmber.c500.Alpha(0.1)).
+					Gap(sgIconX).Justify(ui.SpaceBetween).AlignItems(ui.Start).Children(func() {
 					xs(sl.notice, memAmber.text700(p)).Grow(1).Basis(0).MinWidth(0)
 					x := ui.ButtonBase(c.Key("notice-x")).Label("Dismiss")
 					col := memAmber.text700(p).Alpha(0.7)
@@ -465,18 +465,18 @@ func (a *App) memSleepCard(c *ui.Context, p *theme.Palette, st *memState) {
 				a.memSleepPreviewBox(c, p, st, rep)
 			}
 			// Daily time.
-			ui.Row(c).Gap(13).AlignItems(ui.Start).Children(func() {
+			ui.Row(c).Gap(sgStackY).AlignItems(ui.Start).Children(func() {
 				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(sgHintY).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, siMemClock).Size(11.375, 11.375).TextColor(p.Foreground)
 						sLabel(c, p, T("settings.memory.sleep.time", "Sleep time"))
 					})
-					sDesc(c, p, T("settings.memory.sleep.timeDesc", ""), 0).Margin(1.625, 0, 0, 0)
+					sDesc(c, p, T("settings.memory.sleep.timeDesc", ""), 0).Margin(sgChipPadY, 0, 0, 0)
 				})
 				a.memTimeInput(c, p, sl, daily)
 			})
 			// Retention.
-			ui.Column(c).Gap(13).Children(func() {
+			ui.Column(c).Gap(sgStackY).Children(func() {
 				ui.Text(c, T("settings.memory.sleep.retention", "Retention")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 				a.memNumberRow(c, p, "ttl", &sl.ttl, sleep, "temporaryTtlDays", 30, 1, 365,
 					T("settings.memory.sleep.temporaryTtl", "Temporary memory TTL (days)"), T("settings.memory.sleep.temporaryTtlDesc", ""))
@@ -493,12 +493,12 @@ func (a *App) memSleepCard(c *ui.Context, p *theme.Palette, st *memState) {
 			if sl.advancedOpen {
 				a.memSleepAdvanced(c, p, st, sleep)
 			}
-			ui.Row(c).Justify(ui.End).Padding(3.25, 0, 0, 0).Children(func() {
+			ui.Row(c).Justify(ui.End).Padding(sgTextY, 0, 0, 0).Children(func() {
 				icon, label := siMemDownload, T("settings.memory.sleep.exportSnapshot", "Export memory snapshot")
 				if sl.exporting {
 					icon, label = siMemLoader2, T("settings.memory.sleep.exporting", "Exporting…")
 				}
-				if memButton(c.Key("export"), p, memBtnOutline, memBtnSm, icon, 6.5, sl.exporting, label, sl.exporting).Clicked() {
+				if memButton(c.Key("export"), p, memBtnOutline, memBtnSm, icon, sgIconX, sl.exporting, label, sl.exporting).Clicked() {
 					a.memSleepExport(st)
 				}
 			})
@@ -522,7 +522,7 @@ func (a *App) memSleepCard(c *ui.Context, p *theme.Palette, st *memState) {
 						sl.runsOpen = !sl.runsOpen
 					}
 					if sl.runsOpen {
-						ui.Column(c).Gap(3.25).Margin(6.5, 0, 0, 0).Children(func() {
+						ui.Column(c).Gap(sgTextY).Margin(sgIconX, 0, 0, 0).Children(func() {
 							for _, r := range sl.runs {
 								n := r.ArchivedExact + r.ArchivedExpired + r.ArchivedSimilarity + r.ArchivedLlm
 								ui.Text(c.Key(r.ID), fmt.Sprintf("%s · %s · %s · %s archived", memDate(r.StartedAt), r.Status, r.Trigger, g3FormatNum(n))).
@@ -542,7 +542,7 @@ func (a *App) memSleepLastRun(c *ui.Context, p *theme.Palette, st *memState, lr 
 	xs := func(s string, col ui.Color) ui.Element {
 		return ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(col)
 	}
-	ui.Column(c).Padding(9.75).Radius(swCardRadius).Border(1, p.Border.Alpha(0.6)).Background(p.Muted.Alpha(0.3)).Gap(3.25).Children(func() {
+	ui.Column(c).Padding(sgListItemPad).Radius(swCardRadius).Border(1, p.Border.Alpha(0.6)).Background(p.Muted.Alpha(0.3)).Gap(sgTextY).Children(func() {
 		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 			xs(T("settings.memory.sleep.lastCycle", "", "status", lr.Status, "trigger", lr.Trigger), p.Foreground).FontWeight(500)
 			xs(memDate(lr.StartedAt), muted)
@@ -553,16 +553,16 @@ func (a *App) memSleepLastRun(c *ui.Context, p *theme.Palette, st *memState, lr 
 			xs(T("settings.memory.sleep.tokensUsed", "", "input", g3FormatNum(lr.InputTokens), "output", g3FormatNum(lr.OutputTokens)), muted)
 		}
 		if lr.Error != "" {
-			ui.Row(c).Gap(6.5).Justify(ui.SpaceBetween).AlignItems(ui.Start).Children(func() {
+			ui.Row(c).Gap(sgIconX).Justify(ui.SpaceBetween).AlignItems(ui.Start).Children(func() {
 				xs(T("settings.memory.sleep.errorPrefix", "", "message", lr.Error), memRed.text600(p)).Grow(1).Basis(0).MinWidth(0)
 				if lr.Status == "failed" {
 					label := T("settings.memory.sleep.retry", "Retry")
-					b := ui.ButtonBase(c.Key("retry")).Height(19.5).Padding(0, 6.5).Radius(swCardRadius).AlignItems(ui.Center).Label(label).Disabled(st.sl.running)
+					b := ui.ButtonBase(c.Key("retry")).Height(19.5).Padding(0, sgIconX).Radius(swCardRadius).AlignItems(ui.Center).Label(label).Disabled(st.sl.running)
 					if b.Hovered() && !st.sl.running {
 						b.Background(p.Muted.Alpha(0.5))
 					}
 					b.Transition(colorFade(hoverDuration)).Children(func() {
-						ui.Icon(c, siMemRotateCcw).Size(9.75, 9.75).Margin(0, 3.25+4.875, 0, 0).TextColor(p.Foreground)
+						ui.Icon(c, siMemRotateCcw).Size(9.75, 9.75).Margin(0, sgTextY+sgHintY, 0, 0).TextColor(p.Foreground)
 						ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground)
 					})
 					if b.Clicked() && !st.sl.running {
@@ -580,7 +580,7 @@ func (a *App) memSleepPreviewBox(c *ui.Context, p *theme.Palette, st *memState, 
 	xs := func(s string, col ui.Color) ui.Element {
 		return ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(col)
 	}
-	ui.Column(c).Padding(9.75).Radius(swCardRadius).Border(1, p.Primary.Alpha(0.2)).Background(p.Primary.Alpha(0.05)).Gap(6.5).Children(func() {
+	ui.Column(c).Padding(sgListItemPad).Radius(swCardRadius).Border(1, p.Primary.Alpha(0.2)).Background(p.Primary.Alpha(0.05)).Gap(sgIconX).Children(func() {
 		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 			xs(T("settings.memory.sleep.previewCycle", "Preview next cycle"), p.Primary.Alpha(0.8)).FontWeight(500)
 			x := ui.ButtonBase(c.Key("preview-x")).Label(T("settings.memory.sleep.previewClose", "Dismiss preview"))
@@ -603,7 +603,7 @@ func (a *App) memSleepPreviewBox(c *ui.Context, p *theme.Palette, st *memState, 
 			xs(T("settings.memory.sleep.tokensUsed", "", "input", g3FormatNum(rep.InputTokens), "output", g3FormatNum(rep.OutputTokens)), muted)
 		}
 		if len(rep.SynthesisProposed) > 0 {
-			ui.Column(c).Gap(3.25).Padding(0, 0, 0, 6.5).BorderWidth(0, 0, 0, 1).BorderColor(p.Primary.Alpha(0.3)).Children(func() {
+			ui.Column(c).Gap(sgTextY).Padding(0, 0, 0, sgIconX).BorderWidth(0, 0, 0, 1).BorderColor(p.Primary.Alpha(0.3)).Children(func() {
 				for i, s := range rep.SynthesisProposed {
 					ui.Text(c.Key(fmt.Sprint("syn", i)), "+ "+s.Content).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground.Alpha(0.8))
 				}
@@ -622,11 +622,11 @@ func (a *App) memTimeInput(c *ui.Context, p *theme.Palette, sl *memSleep, daily 
 // memNumberRow is NumberRow: label + description beside a w-24
 // text-right NumberField.
 func (a *App) memNumberRow(c *ui.Context, p *theme.Palette, key string, d *g3NumDraft, sleep map[string]any, field string, def, lo, hi float64, label, desc string) {
-	ui.Row(c.Key(key)).Gap(13).AlignItems(ui.Start).Children(func() {
+	ui.Row(c.Key(key)).Gap(sgStackY).AlignItems(ui.Start).Children(func() {
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 			sLabel(c, p, label)
 			if desc != "" {
-				sDesc(c, p, desc, 0).Margin(1.625, 0, 0, 0)
+				sDesc(c, p, desc, 0).Margin(sgChipPadY, 0, 0, 0)
 			}
 		})
 		v := memNum(sleep[field], def)
@@ -642,14 +642,14 @@ func (a *App) memSleepAdvanced(c *ui.Context, p *theme.Palette, st *memState, sl
 	slider := func(key, label, desc string, def, lo, hi float64) {
 		ui.Column(c.Key(key)).Children(func() {
 			v := memNum(sleep[key], def)
-			sLabel(c, p, T(label, "", "percent", strconv.Itoa(int(v*100+0.5)))).Margin(0, 0, 3.25, 0)
-			sDesc(c, p, T(desc, ""), 6.5)
+			sLabel(c, p, T(label, "", "percent", strconv.Itoa(int(v*100+0.5)))).Margin(0, 0, sgTextY, 0)
+			sDesc(c, p, T(desc, ""), sgFieldY)
 			if nv, ok := memSlider(c, p, v, lo, hi, 0.01); ok {
 				a.memSleepSet(key, nv)
 			}
 		})
 	}
-	ui.Column(c).Gap(16.25).Margin(0, 0, 0, 3.25).Padding(0, 0, 0, 13).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.4)).Children(func() {
+	ui.Column(c).Gap(sgCardGap).Margin(0, 0, 0, sgTextY).Padding(0, 0, 0, sgStackY).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.4)).Children(func() {
 		slider("similarityMergeThreshold", "settings.memory.sleep.similarityLabel", "settings.memory.sleep.similarityDesc", 0.95, 0.8, 1)
 		llm := truthy(sleep["llmEnabled"])
 		if sCheckbox(c, p, T("settings.memory.sleep.useLlm", "Use LLM to merge borderline near-duplicates"), llm, false) {
@@ -660,7 +660,7 @@ func (a *App) memSleepAdvanced(c *ui.Context, p *theme.Palette, st *memState, sl
 			a.memNumberRow(c, p, "batch", &s.batch, sleep, "llmBatchSize", 20, 2, 50,
 				T("settings.memory.sleep.llmBatchSize", "LLM batch size (memories per call)"), T("settings.memory.sleep.llmBatchSizeDesc", ""))
 		}
-		ui.Column(c).Gap(6.5).Children(func() {
+		ui.Column(c).Gap(sgIconX).Children(func() {
 			dedup := true
 			if v, ok := sleep["dedupAcrossUserIds"]; ok && v != nil {
 				dedup = truthy(v)
@@ -677,7 +677,7 @@ func (a *App) memSleepArchive(c *ui.Context, p *theme.Palette, st *memState) {
 	T := i18n.T
 	sl := &st.sl
 	muted := p.MutedForeground
-	ui.Column(c).Gap(6.5).Children(func() {
+	ui.Column(c).Gap(sgIconX).Children(func() {
 		if len(sl.archive) == 0 {
 			ui.Text(c, T("settings.memory.sleep.noArchive", "No archived memories.")).Italic().FontSize(textXs).LineHeight(lhXs).TextColor(muted)
 			return
@@ -686,18 +686,18 @@ func (a *App) memSleepArchive(c *ui.Context, p *theme.Palette, st *memState) {
 			return ui.Text(c, s).FontSize(8.9375).LineHeight(czDenLH()).TextColor(muted) // text-[11px], no leading-*: body density line-height
 		}
 		for _, e := range sl.archive {
-			ui.Column(c.Key("a"+e.ID)).Padding(9.75).Radius(swCardRadius).Border(1, p.Border.Alpha(0.4)).Background(p.Muted.Alpha(0.2)).Children(func() {
-				ui.Row(c).Gap(9.75).Justify(ui.SpaceBetween).AlignItems(ui.Start).Children(func() {
+			ui.Column(c.Key("a"+e.ID)).Padding(sgListItemPad).Radius(swCardRadius).Border(1, p.Border.Alpha(0.4)).Background(p.Muted.Alpha(0.2)).Children(func() {
+				ui.Row(c).Gap(sgListGap).Justify(ui.SpaceBetween).AlignItems(ui.Start).Children(func() {
 					ui.Text(c, e.Content).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).Basis(0).MinWidth(0)
 					label := T("settings.memory.sleep.restore", "Restore")
-					b := memButton(c.Key("restore"), p, memBtnGhost, memBtnSize{22.75, 4.875}, siMemRotateCcw, 3.25-4.875, false, label, false).Tooltip(label)
+					b := memButton(c.Key("restore"), p, memBtnGhost, memBtnSize{22.75, 4.875}, siMemRotateCcw, sgTextY-sgHintY, false, label, false).Tooltip(label)
 					if b.Clicked() {
 						a.memSleepRestore(st, e.ID)
 					}
 				})
-				ui.Row(c).Wrap().Gap(6.5).AlignItems(ui.Center).Margin(6.5, 0, 0, 0).Children(func() {
+				ui.Row(c).Wrap().Gap(sgIconX).AlignItems(ui.Center).Margin(sgIconX, 0, 0, 0).Children(func() {
 					reason := T("settings.memory.sleep.reason."+e.ArchivedReason, e.ArchivedReason)
-					ui.Box(c).Padding(1.625, 4.875).Radius(4).Border(1, p.Border.Alpha(0.6)).Children(func() { meta(reason) })
+					ui.Box(c).Padding(sgChipPadY, sgHintY).Radius(4).Border(1, p.Border.Alpha(0.6)).Children(func() { meta(reason) })
 					meta(memDate(e.ArchivedAt))
 					if e.MergedInto != "" {
 						final, depth := memFollowChain(sl.chain, e.MergedInto)
@@ -713,11 +713,11 @@ func (a *App) memSleepArchive(c *ui.Context, p *theme.Palette, st *memState) {
 			})
 		}
 		if sl.archiveTotal > memArchivePage {
-			ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Padding(6.5, 3.25, 0, 3.25).Children(func() {
+			ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Padding(sgIconX, sgTextY, 0, sgTextY).Children(func() {
 				ui.Text(c, T("settings.memory.sleep.archivePage", "", "start", strconv.Itoa(sl.archivePage*memArchivePage+1),
 					"end", strconv.Itoa(min((sl.archivePage+1)*memArchivePage, sl.archiveTotal)), "total", strconv.Itoa(sl.archiveTotal))).
 					FontSize(textXs).LineHeight(lhXs).TextColor(muted)
-				ui.Row(c).Gap(3.25).Children(func() {
+				ui.Row(c).Gap(sgTextY).Children(func() {
 					if memButton(c.Key("prev"), p, memBtnOutline, memBtnSm, nil, 0, false, "←", sl.archivePage == 0).Clicked() {
 						a.memSleepFetchArchive(st, sl.archivePage-1)
 					}

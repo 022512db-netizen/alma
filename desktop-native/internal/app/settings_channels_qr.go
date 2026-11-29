@@ -71,11 +71,10 @@ func chShowInFolder(path string) {
 	mygo.Shell.ShowItemInFolder(path)
 }
 
-// chInnerCard is Card className="p-4 bg-muted/30": its own padding and
-// border over the muted wash.
+// chInnerCard is a card inside a card (Card className="p-4 bg-muted/30"):
+// the grid's padding, over the muted wash.
 func chInnerCard(c *ui.Context, p *theme.Palette, fn func()) ui.Element {
-	return ui.Column(c).Padding(swCardPad).Radius(swCardRadius).Border(1, p.Border).Background(p.Muted.Alpha(0.3)).
-		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, 0.1)).Children(fn)
+	return sgCardBox(c, p).Background(p.Muted.Alpha(0.3)).Padding(sgPadY(), sgCardPadX).Children(fn)
 }
 
 // chDot is span.inline-block.h-2.w-2.rounded-full.
@@ -86,8 +85,8 @@ func chDot(c *ui.Context, col ui.Color) {
 // chXsButton is Button variant="outline" size="sm" className="h-7
 // text-xs gap-1" with a 12 icon (has-svg px-2.5).
 func chXsButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, 8.45).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-		Gap(3.25).Label(label).Disabled(disabled).Shrink(0)
+	b := ui.ButtonBase(c).Height(26).Padding(0, sgInlineX).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
+		Gap(sgTextY).Label(label).Disabled(disabled).Shrink(0)
 	polDenBtn(b, 26, false) // ui.density, size sm (cz)
 	outlineSurface(b, p)
 	return b.Children(func() {
@@ -100,8 +99,8 @@ func chXsButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, dis
 
 // chDangerXs is the h-7 text-xs gap-1 destructive outline button.
 func chDangerXs(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, 8.45).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-		Gap(3.25).Label(label).Disabled(disabled).Shrink(0).Border(1, p.Destructive)
+	b := ui.ButtonBase(c).Height(26).Padding(0, sgInlineX).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
+		Gap(sgTextY).Label(label).Disabled(disabled).Shrink(0).Border(1, p.Destructive)
 	polDenBtn(b, 26, false) // ui.density, size sm (cz)
 	fg := p.Destructive
 	if b.Hovered() && !disabled {
@@ -170,11 +169,11 @@ func chStatusCard(c *ui.Context, p *theme.Palette, s *api.CHBridgeStatus, tx chS
 			fn()
 		})
 	}
-	chCard(c, p, 19.5, func() {
-		chHeader(c, p, siChActivity, 20, 9.75, tx.title, 13)
-		ui.Column(c).Gap(9.75).Children(func() {
+	chCard(c, p, sgStackY, func() {
+		chHeader(c, p, siChActivity, 20, sgInlineX, tx.title, 0)
+		ui.Column(c).Gap(sgListGap).Children(func() {
 			row(tx.connection, func() {
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 					col, label := chRed, tx.stopped
 					if s.Running {
 						col, label = chGreen, tx.running
@@ -199,9 +198,9 @@ func chStatusCard(c *ui.Context, p *theme.Palette, s *api.CHBridgeStatus, tx chS
 				}
 				ui.Text(c, text).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
 			})
-			ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Padding(6.5, 0, 0, 0).Children(func() {
+			ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Padding(sgIconX, 0, 0, 0).Children(func() {
 				sLabel(c, p, tx.debugLogs).TextColor(p.MutedForeground)
-				ui.Row(c).Gap(6.5).Children(func() {
+				ui.Row(c).Gap(sgIconX).Children(func() {
 					if chXsButton(c.Key("botlog"), p, siChFolderOpen, tx.botLog, s.LogFile == "").Clicked() {
 						chShowInFolder(s.LogFile)
 					}
@@ -319,10 +318,10 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 			a.update(func() { a.chFeishuFetchConn(fs, brand) })
 		}()
 	}
-	sStack(c, 19.5, func() {
-		chCard(c.Key("fs-bot"), p, 19.5, func() {
-			chHeader(c, p, siChBot, 20, 9.75, brandName+" 机器人", 13)
-			ui.Column(c).Gap(13).Children(func() {
+	sStack(c, sgCardGap, func() {
+		chCard(c.Key("fs-bot"), p, sgStackY, func() {
+			chHeader(c, p, siChBot, 20, sgInlineX, brandName+" 机器人", 0)
+			ui.Column(c).Gap(sgStackY).Children(func() {
 				if chSwitchRow(c, p, "启用 "+brandName+" 机器人", "连接 Alma 到 "+region+" 进行消息对话", on, nil) {
 					chUpdate(s, brand, "enabled", !on)
 				}
@@ -334,7 +333,7 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 					case connected:
 						a.chFeishuConnected(c, p, fs, brand, brandName, region)
 					case phase == "pending_scan" && fs.conn.QRDataURL != "":
-						ui.Column(c).Gap(9.75).AlignItems(ui.Center).Children(func() {
+						ui.Column(c).Gap(sgListGap).AlignItems(ui.Center).Children(func() {
 							img := ui.Box(c).Size(169, 169).Radius(7.375).Border(1, p.Border).Background(ui.Hex("#ffffff")).Clip()
 							img.Children(func() {
 								if src := fs.qr.image(fs.conn.QRDataURL); src != nil {
@@ -349,7 +348,7 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 							} else {
 								ui.Text(c, hints["pending_scan"]).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).TextAlign(ui.Center)
 							}
-							ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+							ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 								g2Spinner(c, img, 9.75, p.MutedForeground)
 								ui.Text(c, "等待扫码确认…").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 							})
@@ -358,7 +357,7 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 							}
 						})
 					case inFlight:
-						ui.Column(c).Gap(9.75).AlignItems(ui.Center).Padding(13, 0).Children(func() {
+						ui.Column(c).Gap(sgListGap).AlignItems(ui.Center).Padding(sgStackY, 0).Children(func() {
 							box := ui.Box(c).Size(20, 20)
 							box.Children(func() { g2Spinner(c, box, 20, p.MutedForeground) })
 							hint := hints[phase]
@@ -371,7 +370,7 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 							}
 						})
 					default:
-						ui.Column(c).Gap(9.75).AlignItems(ui.Center).Padding(6.5, 0).Children(func() {
+						ui.Column(c).Gap(sgListGap).AlignItems(ui.Center).Padding(sgIconX, 0).Children(func() {
 							ui.Text(c, "扫描一个二维码即可连接，无需手动创建应用或填写任何密钥").FontSize(textSm).LineHeight(lhSm).
 								TextColor(p.MutedForeground).TextAlign(ui.Center)
 							if phase == "error" && fs.conn != nil && fs.conn.Error != "" {
@@ -381,7 +380,7 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 							if phase == "error" {
 								icon, label = siChRefreshCw, "重新生成二维码"
 							}
-							if wsButton(c.Key("start"), p, btnPrimary, icon, 4.875, label, 26, fs.connecting, fs.connecting).Clicked() && !fs.connecting {
+							if wsButton(c.Key("start"), p, btnPrimary, icon, sgHintY, label, 26, fs.connecting, fs.connecting).Clicked() && !fs.connecting {
 								a.chFeishuStart(fs, brand)
 							}
 						})
@@ -392,7 +391,7 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 				if isLark {
 					other = "与飞书（中国版）的连接相互独立，可同时使用。"
 				}
-				ui.Column(c).Gap(6.5).Children(func() {
+				ui.Column(c).Gap(sgIconX).Children(func() {
 					chIconLabel(c, p, siChGlobe, 16, "连接模式")
 					sDesc(c, p, "基于官方 "+brandName+" CLI（lark-cli）的 WebSocket 长连接，自动创建应用与管理凭证，无需公网 IP 或内网穿透工具。"+other, 0)
 				})
@@ -429,13 +428,13 @@ func (a *App) chFeishuConnected(c *ui.Context, p *theme.Palette, fs *chFeishuSta
 	if fs.conn.CLIVersion != "" {
 		line += " · lark-cli v" + fs.conn.CLIVersion
 	}
-	ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(9.75).Children(func() {
+	ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgListGap).Children(func() {
 		ui.Column(c).MinWidth(0).Shrink(1).Children(func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				chDot(c, chGreen)
 				ui.Text(c, "已连接 · "+region).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 			})
-			ui.Text(c, line).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0).MaxLines(1).Ellipsis("…")
+			ui.Text(c, line).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(sgTextY, 0, 0, 0).MaxLines(1).Ellipsis("…")
 		})
 		label := "断开连接"
 		if fs.disconnecting {
@@ -552,10 +551,10 @@ func (a *App) chWeixin(c *ui.Context, p *theme.Palette, st *chState) {
 		wx.status, wx.statusPoll.at = nil, time.Time{}
 	}
 	loggedIn := (wx.status != nil && wx.status.LoggedIn) || (wx.qrCode != nil && wx.qrCode.LoggedIn)
-	sStack(c, 19.5, func() {
-		chCard(c.Key("wx-bot"), p, 19.5, func() {
-			chHeader(c, p, siChBot, 20, 9.75, "WeChat", 13)
-			ui.Column(c).Gap(13).Children(func() {
+	sStack(c, sgCardGap, func() {
+		chCard(c.Key("wx-bot"), p, sgStackY, func() {
+			chHeader(c, p, siChBot, 20, sgInlineX, "WeChat", 0)
+			ui.Column(c).Gap(sgStackY).Children(func() {
 				if chSwitchRow(c, p, T("settings.weixin.enableBot", "Enable WeChat Bot"), T("settings.weixin.enableBotDescription", ""), on, nil) {
 					chUpdate(s, "weixin", "enabled", !on)
 				}
@@ -565,7 +564,7 @@ func (a *App) chWeixin(c *ui.Context, p *theme.Palette, st *chState) {
 				chInnerCard(c.Key(fmt.Sprint("wx-login-", loggedIn)), p, func() {
 					if loggedIn {
 						ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-							ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+							ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 								chDot(c, chGreen)
 								ui.Text(c, T("settings.weixin.loggedIn", "Logged in")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 							})
@@ -579,18 +578,18 @@ func (a *App) chWeixin(c *ui.Context, p *theme.Palette, st *chState) {
 						})
 						return
 					}
-					ui.Column(c).Gap(9.75).AlignItems(ui.Center).Children(func() {
+					ui.Column(c).Gap(sgListGap).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, T("settings.weixin.scanQrHint", "Scan QR code with WeChat to log in")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 						q := wx.qrCode
 						refresh := func(label string) {
-							b := wsButton(c.Key("qr-refresh"), p, btnOutline, siChRefreshCw, 3.25, label, 26, wx.qrLoading, false)
+							b := wsButton(c.Key("qr-refresh"), p, btnOutline, siChRefreshCw, sgHintY, label, 26, wx.qrLoading, false)
 							if b.Clicked() && !wx.qrLoading {
 								a.chWeixinFetchQR(wx, true)
 							}
 						}
 						switch {
 						case q != nil && q.QRCode != "":
-							ui.Column(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+							ui.Column(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 								src := q.QRCode
 								if !strings.HasPrefix(src, "data:") {
 									src = "data:image/png;base64," + src
@@ -603,12 +602,12 @@ func (a *App) chWeixin(c *ui.Context, p *theme.Palette, st *chState) {
 								sDesc(c, p, T("settings.weixin.waitingForScan", "Waiting for scan..."), 0)
 							})
 						case q != nil && q.Expired:
-							ui.Column(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+							ui.Column(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 								ui.Text(c, T("settings.weixin.qrExpired", "QR code expired")).FontSize(textSm).LineHeight(lhSm).TextColor(chYellow)
 								refresh(T("settings.weixin.refresh", "Refresh"))
 							})
 						case q != nil && !q.LoggedIn:
-							ui.Column(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+							ui.Column(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 								ui.Text(c, T("settings.weixin.generatingQr", "Generating QR code...")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 								label := T("settings.weixin.retry", "Retry")
 								if wx.qrLoading {

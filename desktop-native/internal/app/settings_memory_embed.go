@@ -230,11 +230,11 @@ func (a *App) memEmbedSelector(c *ui.Context, p *theme.Palette, st *memState) {
 	}
 	loading := e.provLoading || e.modelsLoading
 
-	trig := ui.ButtonBase(c.Key("embed-trigger")).FillWidth().Height(32.5).Padding(0, 13).Radius(swCardRadius).
+	trig := ui.ButtonBase(c.Key("embed-trigger")).FillWidth().Height(32.5).Padding(0, sgStackY).Radius(swCardRadius).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Label(display).Disabled(loading)
 	outlineSurface(trig, p)
 	trig.Children(func() {
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
+		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
 			switch {
 			case loading:
 				memSpinner(c, 13, p.Foreground)
@@ -255,7 +255,7 @@ func (a *App) memEmbedSelector(c *ui.Context, p *theme.Palette, st *memState) {
 			}
 		})
 		if !loading {
-			ui.Icon(c, siMemChevronDown).Size(13, 13).Shrink(0).Margin(0, 0, 0, 6.5).TextColor(p.Foreground).Opacity(0.5)
+			ui.Icon(c, siMemChevronDown).Size(13, 13).Shrink(0).Margin(0, 0, 0, sgIconX).TextColor(p.Foreground).Opacity(0.5)
 		}
 	})
 	if trig.Clicked() && !loading {
@@ -301,7 +301,7 @@ func (a *App) memEmbedPopover(c *ui.Context, p *theme.Palette, st *memState, tri
 	}
 
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
-		panel.Margin(4, 0, 0, 0)
+		panel.Margin(sgMenuGap, 0, 0, 0)
 		panel.Width(trig.Bounds().W).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
 			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
 		_, wh := c.Size()
@@ -315,11 +315,11 @@ func (a *App) memEmbedPopover(c *ui.Context, p *theme.Palette, st *memState, tri
 			e.pres.radix(panel, open, 0, -slide, 0, 0)
 		}
 		panel.Children(func() {
-			ui.Row(c).Padding(0, 9.75).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+			ui.Row(c).Padding(0, sgListItemPad).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Icon(c, siMemSearch).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(0.5)
 				in := ui.TextInputBase(c.Key("embed-search"), &e.search).PlainSelection().Placeholder(T("settings.memory.searchEmbeddingModels", "Search embedding models...")).
 					PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
-					Grow(1).Height(32.5).Padding(0, 6.5).Background(ui.Transparent).BorderWidth(0)
+					Grow(1).Height(32.5).Padding(0, sgIconX).Background(ui.Transparent).BorderWidth(0)
 				if !e.focused {
 					in.Focus()
 					e.focused = true
@@ -347,16 +347,16 @@ func (a *App) memEmbedPopover(c *ui.Context, p *theme.Palette, st *memState, tri
 					return true
 				})
 			})
-			ui.Scroll(c.Key("embed-list")).MaxHeight(300).Padding(3.25).Children(func() {
+			ui.Scroll(c.Key("embed-list")).MaxHeight(300).Padding(sgTextY).Children(func() {
 				if len(rows) == 0 {
-					ui.Text(c, T("settings.memory.noEmbeddingModelsFound", "No embedding models found")).Padding(19.5, 0).TextAlign(ui.Center).
+					ui.Text(c, T("settings.memory.noEmbeddingModelsFound", "No embedding models found")).Padding(sgEmptyPadY, 0).TextAlign(ui.Center).
 						FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 					return
 				}
 				si := 0
 				for i, r := range rows {
 					if r.header != "" {
-						ui.Row(c.Key(fmt.Sprint("h", i))).Height(25.75).Padding(0, 6.5).Gap(4.875).AlignItems(ui.Center).Children(func() {
+						ui.Row(c.Key(fmt.Sprint("h", i))).Height(25.75).Padding(0, sgIconX).Gap(sgHintY).AlignItems(ui.Center).Children(func() {
 							if r.local {
 								ui.Icon(c, siMemHardDrive).Size(13, 13).TextColor(p.MutedForeground)
 							} else {
@@ -374,7 +374,7 @@ func (a *App) memEmbedPopover(c *ui.Context, p *theme.Palette, st *memState, tri
 					if r.opt != nil {
 						label = r.opt.name
 					}
-					wrap := ui.ButtonBase(c.Key(fmt.Sprint("r", i))).Height(26).Margin(0, 0, 1.625, 0).Label(label)
+					wrap := ui.ButtonBase(c.Key(fmt.Sprint("r", i))).Height(26).Margin(0, 0, sgChipPadY, 0).Label(label)
 					if hi && reveal {
 						wrap.ScrollIntoView() // w7: cmdk scrollSelectedIntoView (block 'nearest')
 					}
@@ -383,7 +383,7 @@ func (a *App) memEmbedPopover(c *ui.Context, p *theme.Palette, st *memState, tri
 					}
 					sel := r.opt != nil && r.opt.value == eff
 					wrap.Children(func() {
-						inner := ui.Row(c).Grow(1).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Radius(radiusSm)
+						inner := ui.Row(c).Grow(1).Padding(0, sgIconX).Gap(sgIconX).AlignItems(ui.Center).Radius(radiusSm)
 						if hi { // cmdk's data-selected: bg-primary/15, dark /25
 							a := float32(0.15)
 							if p.Dark {
@@ -406,7 +406,7 @@ func (a *App) memEmbedPopover(c *ui.Context, p *theme.Palette, st *memState, tri
 							ui.Text(c, r.opt.name).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
 								MaxLines(1).Ellipsis("…").Grow(1).TextAlign(ui.Start)
 							if l := r.opt.local; l != nil {
-								ui.Row(c).Gap(3.25).AlignItems(ui.Center).Shrink(0).Children(func() {
+								ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Shrink(0).Children(func() {
 									ui.Text(c, l.SizeLabel).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 									if !l.Downloaded {
 										ui.Icon(c, siMemDownload).Size(13, 13).TextColor(p.MutedForeground)
