@@ -118,15 +118,19 @@ func rtkWhen(ts string) string {
 func (a *App) settingsRtk(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
 	st := pageState[rtkState](&a.sw, "rtkSavings")
-	page := ui.Column(c.Key("rtk-page")).Gap(19.5)
+	page := ui.Column(c.Key("rtk-page")).Gap(sgCardGap) // sgStack, kept for g3Mounted
 	a.rtkFetch(st, g3Mounted(page))
 
 	if !st.rtkDone {
 		// isLoading: the centered spinner.
-		page.Height(208).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			sp := ui.Box(c.Key("spin")).Size(26, 26).Radius(13).BorderWidth(0, 0, 1.625, 0).BorderColor(p.Primary).Margin(0, 0, 13, 0)
-			sp.Rotate(spinDeg(sp, "spin", time.Second))
-			ui.Text(c, T("common.loading", "Loading...")).FontSize(13).LineHeight(1.4).TextColor(p.MutedForeground)
+		page.Children(func() {
+			sgBlock(c, func() {
+				ui.Column(c).Height(sgLoadingH).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+					sp := ui.Box(c.Key("spin")).Size(26, 26).Radius(13).BorderWidth(0, 0, 1.625, 0).BorderColor(p.Primary).Margin(0, 0, sgStackY, 0)
+					sp.Rotate(spinDeg(sp, "spin", time.Second))
+					ui.Text(c, T("common.loading", "Loading...")).FontSize(13).LineHeight(1.4).TextColor(p.MutedForeground)
+				})
+			})
 		})
 		return
 	}
@@ -139,11 +143,11 @@ func (a *App) settingsRtk(c *ui.Context, p *theme.Palette) {
 		}
 		if !hasData {
 			rtkCard(c.Key("empty"), p, func() {
-				ui.Column(c).Padding(52, 13).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					ui.Icon(c, siRtkZap).Size(39, 39).TextColor(p.MutedForeground.Alpha(0.4)).Margin(0, 0, 13, 0)
+				ui.Column(c).Padding(2*sgEmptyPadY, 0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+					ui.Icon(c, siRtkZap).Size(39, 39).TextColor(p.MutedForeground.Alpha(0.4)).Margin(0, 0, sgStackY, 0)
 					ui.Text(c, T("settings.rtk.noData", "No savings data yet")).FontSize(swTitleSize).FontWeight(500).LineHeight(swTitleLH / swTitleSize).TextColor(p.MutedForeground)
 					ui.Text(c, T("settings.rtk.noDataDesc", "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground.Alpha(0.7)).
-						TextAlign(ui.Center).MaxWidth(364).Margin(6.5, 0, 0, 0)
+						TextAlign(ui.Center).MaxWidth(364).Margin(sgHintY, 0, 0, 0)
 				})
 			})
 			return
@@ -154,7 +158,7 @@ func (a *App) settingsRtk(c *ui.Context, p *theme.Palette) {
 				rtkHeader(c, p, nil, ui.Color{}, T("settings.rtk.dailySavings", "Daily Savings"), T("settings.rtk.dailySavingsDesc", ""))
 				rtkContent(c, func() {
 					rtkDailyChart(c, p, stats.Daily)
-					ui.Row(c).Justify(ui.SpaceBetween).Margin(6.5, 0, 0, 0).Children(func() {
+					ui.Row(c).Justify(ui.SpaceBetween).Margin(sgHintY, 0, 0, 0).Children(func() {
 						ui.Text(c, stats.Daily[0].Date).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 						ui.Text(c, stats.Daily[len(stats.Daily)-1].Date).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 					})
@@ -176,21 +180,17 @@ func (a *App) settingsRtk(c *ui.Context, p *theme.Palette) {
 	})
 }
 
-// rtkCard is the shadcn Card inside the settings shell: the shell's
-// padding and gap, no shadow.
+// rtkCard is a settings card (sgCard): its header over its content,
+// sgStackY apart.
 func rtkCard(c *ui.Context, p *theme.Palette, fn func()) ui.Element {
-	bg := p.Card
-	if !p.Dark {
-		bg = ui.Hex("#f8fafc")
-	}
-	return ui.Column(c).Padding(swCardPad).Gap(swCardGap).Radius(swCardRadius).Border(1, p.Border).Background(bg).Children(fn)
+	return sgCard(c, p, fn)
 }
 
 // rtkHeader is CardHeader: a leading-none semibold CardTitle (with an
 // 18px icon) over a text-sm muted CardDescription, 1.5 apart.
 func rtkHeader(c *ui.Context, p *theme.Palette, icon *ui.SVG, iconColor ui.Color, title, desc string) {
-	ui.Column(c).Gap(4.875).Padding(0, 13).Children(func() {
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).MinHeight(13).Children(func() {
+	ui.Column(c).Gap(sgIconX).Children(func() {
+		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 			if icon != nil {
 				ui.Icon(c, icon).Size(18, 18).TextColor(iconColor).Shrink(0)
 			}
@@ -202,17 +202,13 @@ func rtkHeader(c *ui.Context, p *theme.Palette, icon *ui.SVG, iconColor ui.Color
 
 // rtkContent is CardContent.
 func rtkContent(c *ui.Context, fn func()) {
-	ui.Column(c).Padding(0, 13).Children(fn)
+	ui.Column(c).Children(fn)
 }
 
 // rtkMetric is MetricCard.
 func rtkMetric(c *ui.Context, p *theme.Palette, icon *ui.SVG, iconColor ui.Color, label, value string) {
-	bg := p.Card
-	if !p.Dark {
-		bg = ui.Hex("#f8fafc")
-	}
-	ui.Column(c).Grow(1).Basis(0).MinWidth(0).Padding(9.75).Gap(3.25).Radius(swCardRadius).Border(1, p.Border).Background(bg).Children(func() {
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).Grow(1).Basis(0).MinWidth(0).Padding(sgListItemPad).Gap(sgTight).Radius(sgRadius).Border(sgRule, p.Border).Background(sgCardBG(p)).Children(func() {
+		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icon).Size(16, 16).TextColor(iconColor).Shrink(0)
 			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1)
 		})
@@ -225,7 +221,7 @@ func (a *App) rtkPtcCard(c *ui.Context, p *theme.Palette, d *api.PtcStats) {
 	rtkCard(c.Key("ptc"), p, func() {
 		rtkHeader(c, p, siRtkCodeXml, rtkEmerald, T("settings.rtk.ptcTitle", "Programmatic Tool Calling"), T("settings.rtk.ptcDesc", ""))
 		rtkContent(c, func() {
-			ui.Row(c).Gap(13).Children(func() {
+			ui.Row(c).Gap(sgStackY).Children(func() {
 				rtkMetric(c, p, siRtkZap, rtkEmerald, T("settings.rtk.ptcTokensSaved", "Tokens Saved"), rtkNumber(d.TotalSavedTokens))
 				rtkMetric(c, p, siRtkSparkles, rtkCyan, T("settings.rtk.ptcRuns", "Scripts Run"), rtkNumber(d.TotalRuns))
 				rtkMetric(c, p, siRtkLayers, rtkBlue, T("settings.rtk.ptcToolCalls", "Tool Calls"), rtkNumber(d.TotalToolCalls))
@@ -246,17 +242,17 @@ func (a *App) rtkOverview(c *ui.Context, p *theme.Palette, st *rtkState, stats *
 		rtkHeader(c, p, siRtkSparkles, rtkEmerald, T("settings.rtk.overview", "RTK Compression Overview"), T("settings.rtk.overviewDesc", ""))
 		rtkContent(c, func() {
 			// grid md:grid-cols-3 gap-6: the gauge, then the metrics spanning two.
-			ui.Row(c).Gap(19.5).AlignItems(ui.Stretch).Children(func() {
+			ui.Row(c).Gap(sgRowGapX).AlignItems(ui.Stretch).Children(func() {
 				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 					a.rtkGauge(c, p, st, ratio)
 				})
-				ui.Column(c).Grow(2).Basis(19.5).MinWidth(0).Gap(13).Children(func() {
-					ui.Row(c).Gap(13).Children(func() {
+				ui.Column(c).Grow(2).Basis(sgRowGapX).MinWidth(0).Gap(sgStackY).Children(func() {
+					ui.Row(c).Gap(sgStackY).Children(func() {
 						rtkMetric(c, p, siRtkZap, rtkEmerald, T("settings.rtk.tokensSaved", "Tokens Saved"), rtkNumber(sum.TotalSavedTokens))
 						rtkMetric(c, p, siRtkTerminal, rtkBlue, T("settings.rtk.commands", "Commands"), rtkNumber(sum.TotalCommands))
 						rtkMetric(c, p, siRtkTrendingDown, rtkCyan, T("settings.rtk.avgSavings", "Avg Savings"), rtkPct(sum.AvgSavingsPct))
 					})
-					ui.Row(c).Gap(13).Children(func() {
+					ui.Row(c).Gap(sgStackY).Children(func() {
 						rtkMetric(c, p, siRtkArrowDownToLine, rtkViolet, T("settings.rtk.inputTokens", "Input Tokens"), rtkNumber(sum.TotalInputTokens))
 						rtkMetric(c, p, siRtkArrowUpFromLine, rtkFuchsia, T("settings.rtk.outputTokens", "Output Tokens"), rtkNumber(sum.TotalOutputTokens))
 						rtkMetric(c, p, siRtkClock, rtkAmber, T("settings.rtk.avgTime", "Avg Time"), rtkMs(sum.AvgTimeMs))
@@ -315,12 +311,12 @@ func (a *App) rtkGauge(c *ui.Context, p *theme.Palette, st *rtkState, pct float6
 		st.gauge = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="140" height="80" viewBox="0 0 140 80" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round">` + fill + `</svg>`))
 		st.gaugeFor = key
 	}
-	ui.Column(c).AlignItems(ui.Center).Gap(6.5).Children(func() {
+	ui.Column(c).AlignItems(ui.Center).Gap(sgIconX).Children(func() {
 		ui.Box(c).Size(140, 80).Children(func() {
 			ui.Icon(c, rtkGaugeTrack).Size(140, 80).TextColor(p.Muted).Absolute().Left(0).Top(0)
 			ui.Icon(c, st.gauge).Size(140, 80).TextColor(col).Absolute().Left(0).Top(0)
 		})
-		ui.Column(c).AlignItems(ui.Center).Margin(-39, 0, 0, 0).Children(func() {
+		ui.Column(c).AlignItems(ui.Center).Margin(-sgRtkGaugeLift, 0, 0, 0).Children(func() {
 			ui.Text(c, rtkPct(clamped)).FontSize(24.375).FontWeight(700).LineHeight(29.25 / 24.375).TextColor(col).FontFeatures("tnum")
 			ui.Text(c, "compression rate").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 		})
@@ -337,7 +333,7 @@ func rtkDailyChart(c *ui.Context, p *theme.Palette, data []api.RtkDayStats) {
 		maxSaved = math.Max(maxSaved, d.SavedTokens)
 	}
 	const h = 160 // h-[160px]: px stay px in the shell
-	ui.Row(c).Height(h).AlignItems(ui.End).Gap(1).Children(func() {
+	ui.Row(c).Height(h).AlignItems(ui.End).Gap(sgRule).Children(func() {
 		for _, d := range data {
 			col := rtkBlue
 			if d.SavingsPct >= 70 {
@@ -346,7 +342,7 @@ func rtkDailyChart(c *ui.Context, p *theme.Palette, data []api.RtkDayStats) {
 				col = rtkCyan
 			}
 			bh := math.Max(d.SavedTokens/maxSaved*h, 2)
-			bar := ui.Box(c.Key(d.Date)).Grow(1).Basis(0).Height(float32(bh)).Radius(3.25, 3.25, 0, 0)
+			bar := ui.Box(c.Key(d.Date)).Grow(1).Basis(0).Height(float32(bh)).Radius(sgTagRadius, sgTagRadius, 0, 0)
 			if bar.Hovered() {
 				bar.Background(col)
 			} else {
@@ -370,20 +366,20 @@ func rtkCommandChart(c *ui.Context, p *theme.Palette, data []api.RtkCommandStats
 	for _, d := range data {
 		maxSaved = math.Max(maxSaved, d.SavedTokens)
 	}
-	ui.Column(c).Gap(9.75).Children(func() {
+	ui.Column(c).Gap(sgListItemPad).Children(func() {
 		for i, d := range data {
-			ui.Column(c.Key(d.Command)).Gap(3.25).Children(func() {
-				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Baseline).Gap(6.5).Children(func() {
+			ui.Column(c.Key(d.Command)).Gap(sgTight).Children(func() {
+				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Baseline).Gap(sgIconX).Children(func() {
 					ui.Text(c, d.Command).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).MinWidth(0)
 					ui.RichText(c).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).FontFeatures("tnum").Shrink(0).Children(func() {
 						ui.Text(c, rtkNumber(d.SavedTokens)+" ")
 						ui.Text(c, "("+rtkPct(d.AvgSavingsPct)+")").FontSize(textXs).FontWeight(400).TextColor(p.MutedForeground)
 					})
 				})
-				track := ui.Box(c).Height(6.5).Radius(3.25).Background(p.Muted).Clip()
+				track := ui.Box(c).Height(sgDotSm).Radius(sgDotSm / 2).Background(p.Muted).Clip()
 				w := fadeValue(track, fgKey{}, float32(d.SavedTokens/maxSaved*100), hoverDuration)
 				track.Children(func() {
-					ui.Box(c).Height(6.5).Radius(3.25).WidthPercent(w).Background(rtkCmdColors[i%len(rtkCmdColors)])
+					ui.Box(c).Height(sgDotSm).Radius(sgDotSm / 2).WidthPercent(w).Background(rtkCmdColors[i%len(rtkCmdColors)])
 				})
 			})
 		}
@@ -398,7 +394,7 @@ func rtkRecentTable(c *ui.Context, p *theme.Palette, st *rtkState, rows []api.Rt
 	T := i18n.T
 	const ncol = 4
 	heads := [ncol]string{T("settings.rtk.time", "Time"), T("settings.rtk.command", "Command"), T("settings.rtk.saved", "Saved"), T("settings.rtk.reduction", "Reduction")}
-	pad := [ncol]float32{13, 13, 13, 0}
+	pad := [ncol]float32{sgCellPadX, sgCellPadX, sgCellPadX, 0}
 	cell := func(ci int, r api.RtkRecentCommand) ui.Element {
 		switch ci {
 		case 0:
@@ -446,7 +442,7 @@ func rtkRecentTable(c *ui.Context, p *theme.Palette, st *rtkState, rows []api.Rt
 	row := func(key string, border ui.Color, padTop, padBottom float32, fn func(ci int) ui.Element) {
 		r := ui.Row(c.Key(key)).AlignItems(ui.Center)
 		if border != (ui.Color{}) {
-			r.BorderWidth(0, 0, 1, 0).BorderColor(border)
+			r.BorderWidth(0, 0, sgRule, 0).BorderColor(border)
 		}
 		r.Children(func() {
 			for ci := 0; ci < ncol; ci++ {
@@ -467,15 +463,15 @@ func rtkRecentTable(c *ui.Context, p *theme.Palette, st *rtkState, rows []api.Rt
 	}
 	table.Children(func() {
 		// border-collapse halves the rule under the head into the row.
-		row("head", p.Border, 0, 6.05, func(ci int) ui.Element {
+		row("head", p.Border, 0, sgCellPadY, func(ci int) ui.Element {
 			return ui.Text(c, heads[ci]).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.MutedForeground).MaxLines(1)
 		})
 		for ri, r := range rows {
-			border, pb := p.Border.Alpha(0.5), float32(6.5)
+			border, pb := p.Border.Alpha(0.5), float32(sgCellPadY)
 			if ri == len(rows)-1 {
-				border, pb = ui.Color{}, 7 // the collapsed rule's other half
+				border, pb = ui.Color{}, sgCellPadY
 			}
-			row(fmt.Sprint("row", ri), border, 6.5, pb, func(ci int) ui.Element { return cell(ci, r) })
+			row(fmt.Sprint("row", ri), border, sgCellPadY, pb, func(ci int) ui.Element { return cell(ci, r) })
 		}
 	})
 	if nat != st.tableNat {

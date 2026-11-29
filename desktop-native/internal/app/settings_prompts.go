@@ -215,31 +215,33 @@ func (a *App) promptsDragFinish(st *promptsState) {
 func (a *App) settingsPrompts(c *ui.Context, p *theme.Palette) {
 	st := pageState[promptsState](&a.sw, "prompts")
 	T := i18n.T
-	page := ui.Column(c.Key("prompts-page")).Gap(19.5)
+	page := ui.Column(c.Key("prompts-page")).Gap(sgCardGap) // sgStack, kept for g3Mounted
 	if g3Mounted(page) || !st.asked {
 		a.promptsLoad(st)
 	}
 	page.Children(func() {
 		if !st.loaded {
-			ui.Column(c).Padding(26, 0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, T("common.loading", "Loading...")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+			sgBlock(c, func() {
+				ui.Column(c).Padding(sgEmptyPadY, 0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, T("common.loading", "Loading...")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+				})
 			})
 			return
 		}
 		sCard(c.Key("prompts"), p, func() {
-			ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(0, 0, 13, 0).Children(func() {
+			ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgInlineX).Children(func() {
 				ui.Column(c).Children(func() {
 					sH3(c, p, T("settings.prompts.title", "Prompts"), 0)
-					sDesc(c, p, T("settings.prompts.description", ""), 0).Margin(3.25, 0, 0, 0)
+					sDesc(c, p, T("settings.prompts.description", ""), 0).Margin(sgTight, 0, 0, 0)
 				})
 				if g3SmallIconButton(c, p, true, siPromptsPlus, 13, T("settings.prompts.add", "Add Prompt"), false).Clicked() {
 					a.promptsOpen(st, nil)
 				}
 			})
 			if len(st.local) == 0 {
-				ui.Column(c).Padding(26, 0).AlignItems(ui.Center).Children(func() {
+				ui.Column(c).Padding(sgEmptyPadY, 0).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, T("settings.prompts.noPrompts", "No prompts yet")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-					ui.Text(c, T("settings.prompts.addFirst", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
+					ui.Text(c, T("settings.prompts.addFirst", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(sgTight, 0, 0, 0)
 				})
 			} else {
 				a.promptsList(c, p, st)
@@ -259,10 +261,10 @@ func (a *App) promptsList(c *ui.Context, p *theme.Palette, st *promptsState) {
 		redBg = ui.Hex("#460809").Alpha(0.2)
 	}
 	anyDragging := false
-	ui.Column(c).Gap(6.5).Children(func() {
+	ui.Column(c).Gap(sgIconX).Children(func() {
 		for i, pr := range st.local {
-			row := ui.Row(c.Key("prompt-"+pr.ID)).Gap(9.75).Padding(9.75).AlignItems(ui.Start).Radius(swCardRadius).
-				Border(1, edge).Drag(promptsDrag(pr.ID)).Label(pr.Name)
+			row := ui.Row(c.Key("prompt-"+pr.ID)).Gap(sgListItemPad).Padding(sgListItemPad).AlignItems(ui.Start).Radius(sgRadius).
+				Border(sgRule, edge).Drag(promptsDrag(pr.ID)).Label(pr.Name)
 			if row.Dragging() {
 				anyDragging = true
 				if st.dragID == "" {
@@ -294,7 +296,7 @@ func (a *App) promptsList(c *ui.Context, p *theme.Palette, st *promptsState) {
 			row.Transition(colorFade(hoverDuration))
 			pr := pr
 			row.Children(func() {
-				gb := ui.Box(c).Padding(1.625, 0, 0, 0).Shrink(0).Cursor(ui.CursorGrab)
+				gb := ui.Box(c).Padding(sgTextY, 0, 0, 0).Shrink(0).Cursor(ui.CursorGrab)
 				gc := grip
 				if gb.Hovered() {
 					gc = gripHover
@@ -302,14 +304,14 @@ func (a *App) promptsList(c *ui.Context, p *theme.Palette, st *promptsState) {
 				gc = fadeColor(gb, fgKey{}, gc, hoverDuration)
 				gb.Children(func() { ui.Icon(c, siPromptsGripVertical).Size(16, 16).TextColor(gc) })
 				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, pr.Name).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 						ui.Text(c, "/prompts:"+pr.Name).FontSize(textXs).LineHeight(lhXs).Font(theme.FontMono).TextColor(mono)
 					})
 					ui.Text(c, oneLine(pr.Content)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
-						Margin(3.25, 0, 0, 0).MaxLines(2)
+						Margin(sgTight, 0, 0, 0).MaxLines(2)
 				})
-				ui.Row(c).Gap(3.25).AlignItems(ui.Center).Shrink(0).Children(func() {
+				ui.Row(c).Gap(sgTight).AlignItems(ui.Center).Shrink(0).Children(func() {
 					if g3GhostIcon(c, p, siPromptsPencil, 13, i18n.T("settings.prompts.edit", "Edit Prompt"), p.Foreground, p.Foreground, p.Muted.Alpha(0.5)).Clicked() {
 						a.promptsOpen(st, &pr)
 					}
@@ -330,7 +332,7 @@ func (a *App) promptsDialogs(c *ui.Context, p *theme.Palette, st *promptsState) 
 	T := i18n.T
 	fg := g3DialogFg(p)
 	label := func(s string) {
-		ui.Text(c, s).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).Margin(0, 0, 9.75, 0)
+		ui.Text(c, s).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).Margin(0, 0, sgFieldY, 0)
 	}
 	// Add/Edit: Escape and the backdrop only close it (onOpenChange);
 	// Cancel and Save also reset the form.
@@ -340,7 +342,7 @@ func (a *App) promptsDialogs(c *ui.Context, p *theme.Palette, st *promptsState) 
 			title = T("settings.prompts.edit", "Edit Prompt")
 		}
 		g3DialogHeader(c, p, title)
-		ui.Column(c).Padding(0, 16.25).Gap(13).Children(func() {
+		ui.Column(c).Padding(0, sgDialogPad).Gap(sgStackY).Children(func() {
 			ui.Column(c).Children(func() {
 				label(T("settings.prompts.name", "Name"))
 				before := st.name
@@ -348,7 +350,7 @@ func (a *App) promptsDialogs(c *ui.Context, p *theme.Palette, st *promptsState) 
 				if st.name != before {
 					st.err = ""
 				}
-				sDesc(c, p, T("settings.prompts.nameHint", ""), 0).Margin(3.25, 0, 0, 0)
+				sDesc(c, p, T("settings.prompts.nameHint", ""), 0).Margin(sgHintY, 0, 0, 0)
 			})
 			ui.Column(c).Children(func() {
 				label(T("settings.prompts.content", "Content"))
@@ -374,7 +376,7 @@ func (a *App) promptsDialogs(c *ui.Context, p *theme.Palette, st *promptsState) 
 
 	g3Dialog(c, p, "prompts-delete", &st.del, st.deleteID != "", func() { st.deleteID = "" }, func() {
 		g3DialogHeader(c, p, T("settings.prompts.delete", "Delete Prompt"))
-		ui.Column(c).Padding(6.5, 16.25).Children(func() {
+		ui.Column(c).Padding(sgIconX, sgDialogPad).Children(func() {
 			col := ui.Hex("#4a5565")
 			if p.Dark {
 				col = ui.Hex("#99a1af")

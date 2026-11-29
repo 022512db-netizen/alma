@@ -85,7 +85,7 @@ func (a *App) settingsAgents(c *ui.Context, p *theme.Palette) {
 		sel = &o.profiles[0]
 		st.selected = sel.id
 	}
-	ui.Column(c).Gap(19.5).Children(func() {
+	sgStack(c, func() {
 		a.agOverview(c.Key("overview"), p, o)
 		a.agRoster(c.Key("roster"), p, st, o, sel)
 		if sel != nil {
@@ -138,67 +138,48 @@ func agOutlineLook(b ui.Element, p *theme.Palette) {
 // agOverview is the switches that govern the whole crew.
 func (a *App) agOverview(c *ui.Context, p *theme.Palette, o agSettings) {
 	T := i18n.T
-	sCard(c, p, func() {
-		ui.Column(c).Children(func() {
-			sH3(c, p, T("settings.agents.title", "Agents"), 3.25)
-			sDesc(c, p, T("settings.agents.controlRingDesc", "Turn orchestration on for the whole app, then decide whether spawned subagents may delegate to peers automatically."), 0)
-		})
-		ui.Column(c).Children(func() {
-			agRow(c.Key("enabled"), p, true, T("settings.agents.enabled", "Enable managed agents"),
-				T("settings.agents.enabledDesc", "Expose the managed crew to Alma and Task routing."), func() {
-					if sSwitch(c, p, T("settings.agents.enabled", "Enable managed agents"), o.enabled) {
-						o.enabled = !o.enabled
+	sgRowsCard(c, p, func() {
+		sH3(c, p, T("settings.agents.title", "Agents"), 0)
+		sDesc(c, p, T("settings.agents.controlRingDesc", "Turn orchestration on for the whole app, then decide whether spawned subagents may delegate to peers automatically."), 0)
+	}, func() {
+		agRow(c.Key("enabled"), p, T("settings.agents.enabled", "Enable managed agents"),
+			T("settings.agents.enabledDesc", "Expose the managed crew to Alma and Task routing."), func() {
+				if sSwitch(c, p, T("settings.agents.enabled", "Enable managed agents"), o.enabled) {
+					o.enabled = !o.enabled
+					a.agCommit(o)
+				}
+			})
+		agRow(c.Key("delegation"), p, T("settings.agents.allowDelegation", "Allow subagent-to-agent delegation"),
+			T("settings.agents.allowDelegationDesc", "Inject the roster into subagent prompts so they can hand work to other specialists."), func() {
+				box := ui.Box(c)
+				if !o.enabled {
+					box.Opacity(0.5)
+				}
+				box.Children(func() {
+					if sSwitch(c, p, T("settings.agents.allowDelegation", "Allow subagent-to-agent delegation"), o.allowDelegation) && o.enabled {
+						o.allowDelegation = !o.allowDelegation
 						a.agCommit(o)
 					}
 				})
-			agRow(c.Key("delegation"), p, false, T("settings.agents.allowDelegation", "Allow subagent-to-agent delegation"),
-				T("settings.agents.allowDelegationDesc", "Inject the roster into subagent prompts so they can hand work to other specialists."), func() {
-					box := ui.Box(c)
-					if !o.enabled {
-						box.Opacity(0.5)
-					}
-					box.Children(func() {
-						if sSwitch(c, p, T("settings.agents.allowDelegation", "Allow subagent-to-agent delegation"), o.allowDelegation) && o.enabled {
-							o.allowDelegation = !o.allowDelegation
-							a.agCommit(o)
-						}
-					})
-				})
-			agRow(c.Key("fast"), p, false, T("settings.agents.subagentFast", "Fast for subagents"),
-				T("settings.agents.subagentFastDesc", "On models with a Fast tier. Fast uses plan limits faster."), func() {
-					ui.Column(c).Width(150).Children(func() {
-						if v, ok := a.sw.sSelect(c, p, "ag-subagent-fast", o.fastMode, []selOpt{
-							{"inherit", T("settings.agents.subagentFastInherit", "Follow chat")},
-							{"off", T("settings.agents.subagentFastOff", "Off")},
-							{"on", T("settings.agents.subagentFastOn", "On")},
-						}); ok {
-							o.fastMode = v
-							a.agCommit(o)
-						}
-					})
-				})
-		})
+			})
+		agRow(c.Key("fast"), p, T("settings.agents.subagentFast", "Fast for subagents"),
+			T("settings.agents.subagentFastDesc", "On models with a Fast tier. Fast uses plan limits faster."), func() {
+				if v, ok := a.sw.rowSelect(c, p, "ag-subagent-fast", o.fastMode, []selOpt{
+					{"inherit", T("settings.agents.subagentFastInherit", "Follow chat")},
+					{"off", T("settings.agents.subagentFastOff", "Off")},
+					{"on", T("settings.agents.subagentFastOn", "On")},
+				}); ok {
+					o.fastMode = v
+					a.agCommit(o)
+				}
+			})
 	})
 }
 
-// agRow is a setting's title and hint, its control at the end, under a
-// hairline unless it is the first.
-func agRow(c *ui.Context, p *theme.Palette, first bool, title, desc string, control func()) {
-	row := ui.Row(c).Padding(9.75, 0).Gap(13).AlignItems(ui.Center).Justify(ui.SpaceBetween)
-	if first {
-		row.Padding(0, 0, 9.75, 0)
-	} else {
-		row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.6))
-	}
-	row.Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1.625).Children(func() {
-			sLabel(c, p, title)
-			if desc != "" {
-				sDesc(c, p, desc, 0)
-			}
-		})
-		ui.Row(c).Shrink(0).Children(control)
-	})
+// agRow is a setting's title and hint, its control at the end: a row of
+// the card sgRowsCard draws, under a hairline unless it is the first.
+func agRow(c *ui.Context, p *theme.Palette, title, desc string, control func()) {
+	sRowOf(c, p, sRowSpec{title: title, desc: desc, control: control})
 }
 
 func (a *App) agRoster(c *ui.Context, p *theme.Palette, st *agState, o agSettings, sel *agProfile) {
@@ -210,12 +191,12 @@ func (a *App) agRoster(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 		}
 	}
 	sCard(c, p, func() {
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(9.75).Children(func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgInlineX).Children(func() {
+			ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 				sH3(c, p, T("settings.agents.rosterTitle", "Crew roster"), 0)
 				ui.Text(c, strconv.Itoa(len(o.profiles))).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 			})
-			ui.Row(c).Gap(6.5).Shrink(0).Children(func() {
+			ui.Row(c).Gap(sgInlineX).Shrink(0).Children(func() {
 				if sIconButton(c.Key("restore"), p, siAgRotateCcw, T("settings.agents.restoreBuiltIns", "Restore"), 26, 26).Clicked() {
 					next := o
 					next.profiles = nil
@@ -242,7 +223,7 @@ func (a *App) agRoster(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 				}
 			})
 		})
-		ui.Column(c).Gap(1.625).Margin(-6.5, -6.5, -6.5, -6.5).Children(func() {
+		ui.Column(c).Gap(sgTextY).Margin(-sgIconX, -sgListItemPad, -sgIconX, -sgListItemPad).Children(func() {
 			for _, pr := range o.profiles {
 				pr := pr
 				a.agRosterItem(c.Key(pr.id), p, pr, sel != nil && sel.id == pr.id, func() { st.selected = pr.id })
@@ -256,7 +237,7 @@ func (a *App) agRoster(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 func (a *App) agRosterItem(c *ui.Context, p *theme.Palette, pr agProfile, selected bool, pick func()) {
 	T := i18n.T
 	pr = agShown(pr)
-	it := ui.ButtonBase(c).Padding(6.5, 9.75).Gap(9.75).Radius(swCardRadius - 2).AlignItems(ui.Center).Label(pr.name)
+	it := ui.ButtonBase(c).Padding(sgIconX, sgListItemPad).Gap(sgListItemPad).Radius(radiusMd).AlignItems(ui.Center).Label(pr.name)
 	switch {
 	case selected:
 		it.Background(p.Muted)
@@ -265,7 +246,7 @@ func (a *App) agRosterItem(c *ui.Context, p *theme.Palette, pr agProfile, select
 	}
 	it.Transition(colorFade(hoverDuration))
 	it.Children(func() {
-		ui.Box(c).Size(8.125, 8.125).Radius(4.0625).Shrink(0).Background(ui.Hex(pr.color))
+		ui.Box(c).Size(sgDot, sgDot).Radius(sgDot / 2).Shrink(0).Background(ui.Hex(pr.color))
 		ui.Text(c, pr.name).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Shrink(0)
 		ui.Text(c, pr.summary).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 			Grow(1).Shrink(1).MinWidth(0).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
@@ -279,11 +260,11 @@ func (a *App) agRosterItem(c *ui.Context, p *theme.Palette, pr agProfile, select
 }
 
 func agLabel(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return agText(c, s, textSm, 500, 16.25, p.Foreground).Margin(0, 0, 9.75, 0)
+	return agText(c, s, textSm, 500, 16.25, p.Foreground).Margin(0, 0, sgFieldY, 0)
 }
 
 func agHint(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return agText(c, s, textXs, 400, 16.25, p.MutedForeground).Margin(6.5, 0, 0, 0)
+	return agText(c, s, textXs, 400, 16.25, p.MutedForeground).Margin(sgHintY, 0, 0, 0)
 }
 
 // agTextArea is Textarea: field-sizing-content over min-h, px-3 py-2,
@@ -292,7 +273,7 @@ func agTextArea(c *ui.Context, p *theme.Palette, value *string, minH float32) ui
 	if !x2TaInner { // x2_textarea.go: the resizer
 		return x2TaGrip(c, p, minH, func() ui.Element { return agTextArea(c, p, value, minH) })
 	}
-	ta := ui.TextAreaBase(c, value).Lines(1, 1000).MinHeight(minH).Padding(6.5, 9.75).Radius(swCardRadius).Border(1, p.Input).
+	ta := ui.TextAreaBase(c, value).Lines(1, 1000).MinHeight(minH).Padding(sgIconX, sgInputPadX).Radius(swCardRadius).Border(sgRule, p.Input).
 		FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).PlaceholderColor(p.MutedForeground)
 	if p.Dark {
 		ta.Background(p.Input.Alpha(0.3))
@@ -308,9 +289,9 @@ func (a *App) agDetail(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 	update := func(fn func(pr *agProfile)) { a.agUpdateProfile(o, sel.id, fn) }
 	sCard(c, p, func() {
 		// The header: color, name and mode; Reset or Delete.
-		ui.Row(c).Gap(9.75).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Row(c).Gap(9.75).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
-				ui.Box(c).Size(26, 26).Radius(swCardRadius - 4).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).
+		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+				ui.Box(c).Size(26, 26).Radius(radiusMd).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).
 					Background(ui.Hex(sel.color)).Children(func() {
 					ui.Icon(c, siChBot).Size(14.625, 14.625).TextColor(ui.Hex("#ffffff"))
 				})
@@ -356,8 +337,8 @@ func (a *App) agEditor(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 	}
 	half := func(fn func()) { ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(fn) }
 	shown := agShown(sel)
-	ui.Column(c).Gap(19.5).Children(func() {
-		ui.Row(c).Gap(19.5).AlignItems(ui.Start).Children(func() {
+	ui.Column(c).Gap(sgFieldsY).Children(func() {
+		ui.Row(c).Gap(sgRowGapX).AlignItems(ui.Start).Children(func() {
 			half(func() {
 				agLabel(c, p, T("settings.agents.name", "Name"))
 				text("name", "name", shown.name, func(d *agDraft) ui.Element { return g2Input(c.Key("name"), p, &d.text, "", 0) },
@@ -375,10 +356,10 @@ func (a *App) agEditor(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 				agHint(c, p, agMode(sel.mode).desc)
 			})
 		})
-		ui.Row(c).Gap(19.5).AlignItems(ui.Start).Children(func() {
+		ui.Row(c).Gap(sgRowGapX).AlignItems(ui.Start).Children(func() {
 			half(func() {
 				agLabel(c, p, T("settings.agents.status", "Availability"))
-				ui.Row(c).Height(swControlH).Gap(9.75).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Height(swControlH).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 					if sSwitch(c, p, T("settings.agents.availableForRouting", "Available for routing"), sel.enabled) {
 						update(func(pr *agProfile) { pr.enabled = !pr.enabled })
 					}
@@ -394,7 +375,7 @@ func (a *App) agEditor(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 				} else {
 					agHint(c, p, T("settings.agents.preferredModelDesc", "Leave empty to inherit the parent conversation model."))
 				}
-				agLabel(c, p, T("settings.agents.profileFast", "Fast")).Margin(19.5, 0, 9.75, 0)
+				agLabel(c, p, T("settings.agents.profileFast", "Fast")).Margin(sgFieldsY, 0, sgFieldY, 0)
 				fast := sel.fast
 				if fast == "" {
 					fast = "inherit"
@@ -428,21 +409,21 @@ func (a *App) agEditor(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 		})
 		ui.Column(c).Children(func() {
 			agLabel(c, p, T("settings.agents.delegatesTo", "Can delegate to"))
-			ui.Row(c).Wrap().Gap(6.5).Children(func() {
+			ui.Row(c).Wrap().Gap(sgInlineX).Children(func() {
 				for _, pr := range o.profiles {
 					if pr.id == sel.id {
 						continue
 					}
 					id, name := pr.id, agShown(pr).name
 					on := agIn(sel.delegatesTo, id)
-					chip := ui.ButtonBase(c.Key("chip-"+id)).Padding(6.5, 9.75).Radius(999).Label(name)
+					chip := ui.ButtonBase(c.Key("chip-"+id)).Padding(sgIconX, sgListItemPad).Radius(sgPill).Label(name)
 					border, bg, cfg := p.Border, p.Background, p.Foreground
 					if on {
 						border, bg, cfg = p.Foreground, p.Foreground, p.Background
 					} else if chip.Hovered() {
 						border = p.Foreground.Alpha(0.3)
 					}
-					chip.Border(1, border).Background(bg).Transition(colorFade(hoverDuration))
+					chip.Border(sgRule, border).Background(bg).Transition(colorFade(hoverDuration))
 					chip.Children(func() { agText(c, name, textXs, 400, 13, cfg).MaxLines(1) })
 					if chip.Clicked() {
 						update(func(pr *agProfile) {
@@ -511,7 +492,7 @@ func (a *App) agModelSelector(c *ui.Context, p *theme.Palette, st *agState, sel 
 		picked = &opts[len(opts)-1]
 	}
 	if st.loading && len(opts) == 1 {
-		b := ui.ButtonBase(c.Key("model-loading")).Height(swControlH).Padding(0, 11.7).Gap(6.5).Radius(swCardRadius).AlignItems(ui.Center).
+		b := ui.ButtonBase(c.Key("model-loading")).Height(swControlH).Padding(0, sgInputPadX).Gap(sgIconX).Radius(swCardRadius).AlignItems(ui.Center).
 			Label(T("common.loading", "Loading...")).Disabled(true)
 		agOutlineLook(b, p)
 		b.Children(func() {
@@ -529,9 +510,9 @@ func (a *App) agModelSelector(c *ui.Context, p *theme.Palette, st *agState, sel 
 		display = picked.label
 	}
 	showEffort := picked != nil && picked.reasoning
-	ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-		trig := ui.ButtonBase(c.Key("model-trigger")).Grow(1).MinWidth(0).Height(swControlH).Padding(0, 9.75).Gap(4.875).Radius(swCardRadius).
-			Border(1, p.Input).AlignItems(ui.Center).Label(display).Disabled(st.loading)
+	ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+		trig := ui.ButtonBase(c.Key("model-trigger")).Grow(1).MinWidth(0).Height(swControlH).Padding(0, sgInputPadX).Gap(sgIconX).Radius(swCardRadius).
+			Border(sgRule, p.Input).AlignItems(ui.Center).Label(display).Disabled(st.loading)
 		if p.Dark {
 			bg := p.Input.Alpha(0.3)
 			if trig.Hovered() {

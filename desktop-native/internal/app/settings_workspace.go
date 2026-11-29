@@ -442,8 +442,8 @@ func wsErrorBox(c *ui.Context, p *theme.Palette, st *wsState) {
 	if p.Dark {
 		fg, bg, bd = ui.Hex("#f87171"), ui.Hex("#450a0a").Alpha(0.3), ui.Hex("#991b1b")
 	}
-	ui.Row(c).Margin(0, 0, 13, 0).Padding(9.75).Radius(swCardRadius).Border(1, bd).Background(bg).Gap(6.5).AlignItems(ui.Start).Children(func() {
-		ui.Icon(c, siWsCircleAlert).Size(16, 16).Shrink(0).TextColor(fg).Margin(1.625, 0, 0, 0)
+	ui.Row(c).Margin(0, 0, sgStackY, 0).Padding(sgListItemPad).Radius(sgRadius).Border(sgRule, bd).Background(bg).Gap(sgIconX).AlignItems(ui.Start).Children(func() {
+		ui.Icon(c, siWsCircleAlert).Size(16, 16).Shrink(0).TextColor(fg).Margin(sgTextY, 0, 0, 0)
 		ui.Text(c, st.deleteErr).Grow(1).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
 		b := ui.ButtonBase(c).Size(19.5, 19.5).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(i18n.T("common.close", "Close"))
 		if b.Hovered() {
@@ -466,7 +466,7 @@ func wsRowSurface(e ui.Element, p *theme.Palette) ui.Element {
 	if e.Hovered() {
 		bg = p.Muted
 	}
-	return e.Padding(9.75).Gap(9.75).AlignItems(ui.Center).Radius(swCardRadius).Border(1, p.Border).Background(bg).
+	return e.Padding(sgListItemPad).Gap(sgListItemPad).AlignItems(ui.Center).Radius(sgRadius).Border(sgRule, p.Border).Background(bg).
 		Transition(colorFade(hoverDuration))
 }
 
@@ -484,7 +484,7 @@ func (a *App) wsRow(c *ui.Context, p *theme.Palette, st *wsState, w api.WSWorksp
 		ui.Icon(c, icon).Size(20, 20).Shrink(0).TextColor(p.MutedForeground)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			if editing {
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 					in := g2Input(c.Key("ws-rename"), p, &st.editingName, "", 0).Grow(1).AutoFocus()
 					if in.Submitted() {
 						a.wsSaveEdit(st, w.ID)
@@ -500,7 +500,7 @@ func (a *App) wsRow(c *ui.Context, p *theme.Palette, st *wsState, w api.WSWorksp
 				})
 				return
 			}
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Wrap().Children(func() {
+			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Wrap().Children(func() {
 				ui.Text(c, w.Name).FontSize(wsBaseSize).FontWeight(500).LineHeight(czDenLH()).TextColor(p.Foreground).MaxLines(1).Shrink(1).MinWidth(0)
 				if isDefault {
 					wsTag(c, siWsStarFilled, T("workspace.isDefault", "Default"), p.Primary, p.Primary.Alpha(0.1))
@@ -530,9 +530,9 @@ func (a *App) wsRow(c *ui.Context, p *theme.Palette, st *wsState, w api.WSWorksp
 		if editing {
 			return
 		}
-		ui.Row(c).Gap(3.25).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Row(c).Gap(sgTight).AlignItems(ui.Center).Shrink(0).Children(func() {
 			if isGit && !w.IsWorktree {
-				ui.Row(c).Gap(4.875).AlignItems(ui.Center).Margin(0, 6.5, 0, 0).Tooltip(T("workspace.autoWorktreeDescription", "")).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Margin(0, sgInlineX, 0, 0).Tooltip(T("workspace.autoWorktreeDescription", "")).Children(func() {
 					if wsSmallSwitch(c, p, T("workspace.autoWorktree", "Auto Worktree"), w.AutoWorktree) {
 						on := !w.AutoWorktree
 						a.wsPatch(st, w.ID, map[string]any{"autoWorktree": on},
@@ -546,7 +546,7 @@ func (a *App) wsRow(c *ui.Context, p *theme.Palette, st *wsState, w api.WSWorksp
 				}
 			}
 			if w.IsTemporary {
-				ui.Row(c).Gap(4.875).AlignItems(ui.Center).Margin(0, 6.5, 0, 0).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Margin(0, sgInlineX, 0, 0).Children(func() {
 					if wsSmallSwitch(c, p, T("workspace.showInList", "Show in list"), w.ShowInList) {
 						on := !w.ShowInList
 						a.wsPatch(st, w.ID, map[string]any{"showInList": on},
@@ -607,7 +607,7 @@ func (a *App) wsBranchInput(c *ui.Context, p *theme.Palette, st *wsState, w api.
 	}
 	in := ui.TextInputBase(c.Key("ws-branch-"+w.ID), v).Placeholder(i18n.T("workspace.autoWorktreeBaseBranch", "Base Branch")).
 		PlaceholderColor(p.MutedForeground.Alpha(0.6)).TextColor(p.Foreground).FontSize(textXs).LineHeight(lhXs).
-		Size(91, 19.5).Padding(0, 9.75).Radius(swCardRadius).Border(1, p.Input).Margin(0, 6.5, 0, 0).
+		Size(91, 19.5).Padding(0, sgInputPadX).Radius(swCardRadius).Border(sgRule, p.Input).Margin(0, sgInlineX, 0, 0).
 		Tooltip(i18n.T("workspace.autoWorktreeBaseBranchDescription", `Optional. e.g. "develop" or "feat/abc". If left empty, the remote default branch will be used.`))
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))
@@ -646,7 +646,7 @@ func wsSmallSwitch(c *ui.Context, p *theme.Palette, label string, on bool) bool 
 
 // wsTag is the span text-xs px-1.5 py-0.5 rounded tag (Default, Temp).
 func wsTag(c *ui.Context, icon *ui.SVG, label string, fg, bg ui.Color) ui.Element {
-	return ui.Row(c).Padding(1.625, 4.875).Radius(3.25).Background(bg).Gap(3.25).AlignItems(ui.Center).Shrink(0).Children(func() {
+	return ui.Row(c).Padding(sgTextY, sgIconX).Radius(sgTagRadius).Background(bg).Gap(sgTight).AlignItems(ui.Center).Shrink(0).Children(func() {
 		if icon != nil {
 			ui.Icon(c, icon).Size(10, 10).TextColor(fg)
 		}
@@ -656,7 +656,7 @@ func wsTag(c *ui.Context, icon *ui.SVG, label string, fg, bg ui.Color) ui.Elemen
 
 // wsBadge is Badge (text-xs, an icon with mr-1); bg zero is none.
 func wsBadge(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, fg, bg, border ui.Color) ui.Element {
-	b := ui.Row(c).Padding(1.625, 6.5).Radius(radiusMd).AlignItems(ui.Center).Gap(3.25).Shrink(0).Border(1, border)
+	b := ui.Row(c).Padding(sgChipPadY, sgChipPadX).Radius(radiusMd).AlignItems(ui.Center).Gap(sgTight).Shrink(0).Border(sgRule, border)
 	if bg != (ui.Color{}) {
 		b.Background(bg)
 	}
@@ -692,9 +692,9 @@ func wsGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, fg
 func wsButton(c *ui.Context, p *theme.Palette, v btnVariant, icon *ui.SVG, iconGap float32, label string, h float32, disabled, spin bool) ui.Element {
 	// p3: iconGap alone separates the icon from the label (a row Gap on
 	// top of it doubled the gap-1.5 / gap-1).
-	px := float32(8.45)
+	px := float32(sgButtonIconPadX)
 	if icon == nil && !spin {
-		px = 9.75
+		px = sgButtonPadX
 	}
 	b := ui.ButtonBase(c).Height(h).Padding(0, px).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
 		Label(label).Disabled(disabled).Shrink(0)
@@ -729,16 +729,16 @@ func wsButton(c *ui.Context, p *theme.Palette, v btnVariant, icon *ui.SVG, iconG
 func (a *App) wsHostsCard(c *ui.Context, p *theme.Palette, st *wsState) {
 	T := i18n.T
 	sCard(c, p, func() {
-		ui.Column(c).Margin(0, 0, 13, 0).Children(func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Margin(0, 0, sgStackY, 0).Children(func() {
+			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, siWsServer).Size(18, 18).Shrink(0).TextColor(p.Foreground)
 				sH3(c, p, T("workspace.remote.hostsTitle", "Remote Hosts"), 0)
 			})
 			ui.Text(c, T("workspace.remote.hostsDescription", "")).FontSize(textSm).LineHeight(lhSm).
-				TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
+				TextColor(p.MutedForeground).Margin(sgTight, 0, 0, 0)
 		})
-		ui.Column(c).Margin(0, 0, 13, 0).Children(func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Margin(0, 0, sgStackY, 0).Children(func() {
+			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				in := g2Input(c.Key("ws-new-host"), p, &st.newHost, "user@host", 0).Font(theme.FontMono).Grow(1).Shrink(1).MaxWidth(312).
 					Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 				if in.Submitted() {
@@ -750,12 +750,12 @@ func (a *App) wsHostsCard(c *ui.Context, p *theme.Palette, st *wsState) {
 				}
 			})
 			if st.addHostErr != "" {
-				ui.Text(c, st.addHostErr).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).Margin(6.5, 0, 0, 0)
+				ui.Text(c, st.addHostErr).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).Margin(sgHintY, 0, 0, 0)
 			}
 		})
 		if len(st.hosts) == 0 {
-			ui.Column(c).Padding(19.5, 0).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, siWsServer).Size(40, 40).TextColor(p.MutedForeground).Opacity(0.5).Margin(0, 0, 6.5, 0)
+			ui.Column(c).Padding(sgEmptyPadY, 0).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, siWsServer).Size(40, 40).TextColor(p.MutedForeground).Opacity(0.5).Margin(0, 0, sgHintY, 0)
 				ui.Text(c, T("workspace.remote.noHosts", "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 			})
 			return
@@ -788,9 +788,9 @@ func (a *App) wsHostRow(c *ui.Context, p *theme.Palette, st *wsState, h api.WSRe
 		case "error":
 			dot, title = p.Destructive, T("workspace.remote.connectionFailed", "Connection failed")
 		}
-		ui.Box(c).Size(6.5, 6.5).Radius(3.25).Shrink(0).Background(dot).Tooltip(title)
+		ui.Box(c).Size(sgDotSm, sgDotSm).Radius(sgDotSm / 2).Shrink(0).Background(dot).Tooltip(title)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, h.Name).FontSize(wsBaseSize).FontWeight(500).LineHeight(czDenLH()).TextColor(p.Foreground).MaxLines(1).Shrink(1).MinWidth(0)
 				if h.Source == "ssh_config" {
 					wsBadge(c, p, nil, "ssh config", p.MutedForeground, ui.Color{}, p.Border)

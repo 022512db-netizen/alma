@@ -48,7 +48,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 	s.loadProviders(a)
 	mac := runtime.GOOS == "darwin"
 	T := i18n.T
-	ui.Column(c).Gap(26).Children(func() {
+	sgStack(c, func() {
 		sGroup(c.Key("models"), p, T("settings.generalGroups.models", "Models"), func() {
 			a2Mark(c, p, "settings-general-tool-model", sRowOf(c.Key("tool-model"), p, sRowSpec{
 				title: T("settings.toolModel.title", "Tool Model"),
@@ -316,7 +316,7 @@ func (s *settingsWindow) flip(path string) {
 // rounded-xl image over its text-xs name, border-primary bg-primary/5
 // with a check badge when selected, hover:border-primary/50 otherwise.
 func appIconChoice(c *ui.Context, p *theme.Palette, key, label string, selected bool) bool {
-	b := ui.ButtonBase(c).Padding(9.75).Gap(6.5).Column().AlignItems(ui.Center).Radius(swCardRadius).Label(label)
+	b := ui.ButtonBase(c).Padding(sgListItemPad).Gap(sgIconX).Column().AlignItems(ui.Center).Radius(sgRadius).Label(label)
 	border := p.Border
 	switch {
 	case selected:
@@ -325,12 +325,12 @@ func appIconChoice(c *ui.Context, p *theme.Palette, key, label string, selected 
 	case b.Hovered():
 		border = p.Primary.Alpha(0.5)
 	}
-	b.Border(2, border).Transition(colorFade(hoverDuration))
+	b.Border(sgSelected, border).Transition(colorFade(hoverDuration))
 	b.Children(func() {
 		ui.Image(c, theme.AppIcon(key)).Size(52, 52).Radius(swCardRadius)
 		ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground)
 		if selected {
-			ui.Box(c).Absolute().Right(-4.875).Top(-4.875).Size(16.25, 16.25).Radius(8.125).Background(p.Primary).
+			ui.Box(c).Absolute().Right(-sgIconX).Top(-sgIconX).Size(sgCheckBadge, sgCheckBadge).Radius(sgCheckBadge / 2).Background(p.Primary).
 				Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, siCheck).Size(9.75, 9.75).TextColor(p.PrimaryForeground)
 			})
@@ -439,13 +439,13 @@ func (a *App) modelSelector(c *ui.Context, p *theme.Palette, st *modelPick, visi
 		display = eff[strings.Index(eff, ":")+1:]
 	}
 
-	ui.Column(c).Gap(6.5).Children(func() {
-		ui.Row(c).Gap(6.5).AlignItems(ui.Stretch).Children(func() {
-			trig := ui.ButtonBase(c.Key("pick-trigger")).Grow(1).MinWidth(0).Height(32.5).Padding(0, 13).Radius(swCardRadius).
+	ui.Column(c).Gap(sgIconX).Children(func() {
+		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Stretch).Children(func() {
+			trig := ui.ButtonBase(c.Key("pick-trigger")).Grow(1).MinWidth(0).Height(32.5).Padding(0, sgInputPadX).Radius(swCardRadius).
 				AlignItems(ui.Center).Justify(ui.SpaceBetween).Label(display)
 			outlineSurface(trig, p)
 			trig.Children(func() {
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).MinWidth(0).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).MinWidth(0).Children(func() {
 					if display == "" {
 						ph := T("settings.toolModel.selectModel", "Select Tool Model")
 						if vision {
@@ -466,7 +466,7 @@ func (a *App) modelSelector(c *ui.Context, p *theme.Palette, st *modelPick, visi
 							FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 					}
 				})
-				ui.Icon(c, siChevronDown).Size(13, 13).Shrink(0).Margin(0, 0, 0, 6.5).TextColor(p.Foreground).Opacity(0.5)
+				ui.Icon(c, siChevronDown).Size(13, 13).Shrink(0).Margin(0, 0, 0, sgIconX).TextColor(p.Foreground).Opacity(0.5)
 			})
 			if trig.Clicked() {
 				st.open = !st.open
@@ -622,7 +622,7 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 	}
 
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
-		panel.Margin(4, 0, 0, 0)
+		panel.Margin(sgTight, 0, 0, 0)
 		panel.Width(trig.Bounds().W).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
 			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
 		_, wh := c.Size()
@@ -630,17 +630,17 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 		if h := panel.Bounds().H; h > 0 {
 			st.h = h
 		}
-		if st.h > 0 && ab.Y+ab.H+4+st.h > wh {
+		if st.h > 0 && ab.Y+ab.H+sgTight+st.h > wh {
 			st.pres.radix(panel, open, 0, slide, 0, 1)
 		} else {
 			st.pres.radix(panel, open, 0, -slide, 0, 0)
 		}
 		panel.Children(func() {
-			ui.Row(c).Padding(0, 9.75).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+			ui.Row(c).Padding(0, sgListItemPad).AlignItems(ui.Center).BorderWidth(0, 0, sgRule, 0).BorderColor(p.Border).Children(func() {
 				ui.Icon(c, siSearch).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(0.5)
 				in := ui.TextInputBase(c.Key("pick-search"), &st.search).PlainSelection().Placeholder(T("settings.toolModel.searchModels", "Search models...")).
 					PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
-					Grow(1).Height(32.5).Padding(0, 6.5).Background(ui.Transparent).BorderWidth(0)
+					Grow(1).Height(32.5).Padding(0, sgIconX).Background(ui.Transparent).BorderWidth(0)
 				if !st.focused {
 					in.Focus()
 					st.focused = true
@@ -666,18 +666,18 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 					return true
 				})
 			})
-			ui.Scroll(c.Key("pick-list")).MaxHeight(300).Padding(3.25).Children(func() {
+			ui.Scroll(c.Key("pick-list")).MaxHeight(300).Padding(sgTight).Children(func() {
 				if len(rows) == 0 {
-					ui.Text(c, T("settings.toolModel.noResults", "No models found")).Padding(19.5, 0).TextAlign(ui.Center).
+					ui.Text(c, T("settings.toolModel.noResults", "No models found")).Padding(sgEmptyPadY, 0).TextAlign(ui.Center).
 						FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 					return
 				}
 				si := 0
 				for i, r := range rows {
 					if r.header != "" {
-						ui.Row(c.Key(fmt.Sprint("h", i))).Height(32).Padding(0, 6.5).Gap(4.875).AlignItems(ui.Center).Children(func() {
+						ui.Row(c.Key(fmt.Sprint("h", i))).Height(32).Padding(0, sgIconX).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 							if r.favorites {
-								ui.Icon(c, siStar).Size(13, 13).Padding(1.625).TextColor(p.MutedForeground)
+								ui.Icon(c, siStar).Size(13, 13).Padding(sgTextY).TextColor(p.MutedForeground)
 							} else {
 								provLogo(c, p, r.provType, r.provIcon, 13, p.Foreground.Alpha(0.4)) // w7
 							}
@@ -688,9 +688,9 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 					idx := si
 					si++
 					hi := idx == st.hi
-					wrap := ui.ButtonBase(c.Key(fmt.Sprint("r", i))).Height(36).Padding(1, 0).Label(rowLabel(r))
+					wrap := ui.ButtonBase(c.Key(fmt.Sprint("r", i))).Height(36).Padding(sgRule, 0).Label(rowLabel(r))
 					if r.useNone {
-						wrap.BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.4))
+						wrap.BorderWidth(0, 0, sgRule, 0).BorderColor(p.Border.Alpha(0.4))
 					}
 					if hi && reveal {
 						wrap.ScrollIntoView() // w7: virtualizer.scrollToIndex(align: 'auto')
@@ -699,7 +699,7 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 						st.hi = idx
 					}
 					wrap.Children(func() {
-						inner := ui.Row(c).Grow(1).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Radius(radiusSm)
+						inner := ui.Row(c).Grow(1).Padding(0, sgIconX).Gap(sgIconX).AlignItems(ui.Center).Radius(radiusSm)
 						switch {
 						case hi:
 							inner.Background(p.Muted.Alpha(0.5))
@@ -811,8 +811,8 @@ func toolTestCard(c *ui.Context, p *theme.Palette, st *modelPick) {
 			icon, iconC, title, titleC = siCircleCheck, greenIcon, T("settings.toolModel.testSuccess", "Test passed"), greenText
 		}
 	}
-	ui.Row(c).Padding(9.75).Radius(swCardRadius).Border(1, p.Border).Background(p.Muted.Alpha(0.3)).Gap(6.5).AlignItems(ui.Start).Children(func() {
-		ui.Icon(c, icon).Size(13, 13).Shrink(0).Margin(1.625, 0, 0, 0).TextColor(iconC)
+	ui.Row(c).Padding(sgListItemPad).Radius(sgRadius).Border(sgRule, p.Border).Background(p.Muted.Alpha(0.3)).Gap(sgIconX).AlignItems(ui.Start).Children(func() {
+		ui.Icon(c, icon).Size(13, 13).Shrink(0).Margin(sgTextY, 0, 0, 0).TextColor(iconC)
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(titleC)
 			if r == nil || !r.Success {
@@ -820,11 +820,11 @@ func toolTestCard(c *ui.Context, p *theme.Palette, st *modelPick) {
 				if r != nil {
 					msg = r.Error
 				}
-				sDesc(c, p, msg, 0).Margin(3.25, 0, 0, 0)
+				sDesc(c, p, msg, 0).Margin(sgTight, 0, 0, 0)
 				return
 			}
-			sDesc(c, p, T("settings.toolModel.selectedTools", "Selected tools")+": "+strings.Join(r.SelectedTools, ", "), 0).Margin(3.25, 0, 0, 0)
-			ui.Row(c).Wrap().GapY(3.25).GapX(13).Margin(6.5, 0, 0, 0).Children(func() {
+			sDesc(c, p, T("settings.toolModel.selectedTools", "Selected tools")+": "+strings.Join(r.SelectedTools, ", "), 0).Margin(sgTight, 0, 0, 0)
+			ui.Row(c).Wrap().GapY(sgTight).GapX(sgStackY).Margin(sgIconX, 0, 0, 0).Children(func() {
 				sDesc(c, p, fmt.Sprintf("%s: %dms", T("settings.toolModel.totalTime", "Total time"), int(r.Metrics.TotalTimeMs)), 0)
 				if inPrice != nil {
 					sDesc(c, p, fmt.Sprintf("Input: $%.2f/M", *inPrice), 0)

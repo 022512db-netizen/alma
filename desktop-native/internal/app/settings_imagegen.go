@@ -52,10 +52,10 @@ func (a *App) settingsImageGen(c *ui.Context, p *theme.Palette) {
 		}
 	}
 	noModels := !st.loading && st.err == nil && len(models) == 0
-	ui.Column(c).Gap(19.5).Children(func() {
+	sgStack(c, func() {
 		sCard(c.Key("image-gen"), p, func() {
-			sH3(c, p, T("settings.imageGen.title", "Image Generation"), 13)
-			sStack(c, 13, func() {
+			sH3(c, p, T("settings.imageGen.title", "Image Generation"), 0)
+			sStack(c, sgStackY, func() {
 				ui.Column(c).Children(func() {
 					sFieldLabel(c, p, T("settings.imageGen.model", "Model"))
 					auto := T("settings.imageGen.auto", "Auto")
@@ -79,7 +79,7 @@ func (a *App) settingsImageGen(c *ui.Context, p *theme.Palette) {
 						s.set("imageGen.model", v)
 					}
 					line := func(fn func()) {
-						ui.Row(c).Margin(6.5, 0, 0, 0).Gap(4.875).AlignItems(ui.Center).Children(fn)
+						ui.Row(c).Margin(sgHintY, 0, 0, 0).Gap(sgIconX).AlignItems(ui.Center).Children(fn)
 					}
 					if st.loading {
 						line(func() {
@@ -89,15 +89,15 @@ func (a *App) settingsImageGen(c *ui.Context, p *theme.Palette) {
 						})
 					}
 					if noModels {
-						sDesc(c, p, T("settings.imageGen.noProvider", ""), 0).TextColor(p.Destructive).Margin(6.5, 0, 0, 0)
+						sDesc(c, p, T("settings.imageGen.noProvider", ""), 0).TextColor(p.Destructive).Margin(sgHintY, 0, 0, 0)
 					}
 					if st.err != nil {
-						sDesc(c, p, T("settings.imageGen.loadError", ""), 0).TextColor(p.Destructive).Margin(6.5, 0, 0, 0)
+						sDesc(c, p, T("settings.imageGen.loadError", ""), 0).TextColor(p.Destructive).Margin(sgHintY, 0, 0, 0)
 					}
 					if current != "" && len(models) > 0 && !known {
-						sDesc(c, p, T("settings.imageGen.unavailable", "")+" "+current, 0).TextColor(ui.Hex("#f59e0b")).Margin(6.5, 0, 0, 0)
+						sDesc(c, p, T("settings.imageGen.unavailable", "")+" "+current, 0).TextColor(ui.Hex("#f59e0b")).Margin(sgHintY, 0, 0, 0)
 					}
-					sDesc(c, p, T("settings.imageGen.description", ""), 0).Margin(6.5, 0, 0, 0)
+					sDesc(c, p, T("settings.imageGen.description", ""), 0).Margin(sgHintY, 0, 0, 0)
 				})
 			})
 		})

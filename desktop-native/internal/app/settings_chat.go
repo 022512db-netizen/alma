@@ -289,11 +289,11 @@ func (a *App) chatSelectionActions(c *ui.Context, p *theme.Palette) {
 		st.labels[i], st.prompts[i] = l, pr
 	}
 	a2Mark(c, p, "settings-chat-selection-actions", sGroup(c, p, T("settings.chat.selectionActions.title", "Ask about selected text"), func() {
-		ui.Column(c.Key("body")).Padding(9.75, 13).Gap(9.75).Children(func() {
+		sBlock(c.Key("body"), p, func() {
 			sDesc(c, p, T("settings.chat.selectionActions.description", ""), 0)
 			remove := -1
 			for i := range acts {
-				ui.Row(c.Key(fmt.Sprint("action-", i))).Gap(6.5).AlignItems(ui.Center).Children(func() {
+				ui.Row(c.Key(fmt.Sprint("action-", i))).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 					ui.Box(c).Width(143).Shrink(0).Children(func() {
 						l := st.labels[i]
 						if g2Input(c.Key("label"), p, &l, T("settings.chat.selectionActions.labelPlaceholder", ""), chatMaxActionLabel).FillWidth().Changed() {

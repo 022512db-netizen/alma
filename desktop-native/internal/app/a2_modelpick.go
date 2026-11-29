@@ -142,9 +142,9 @@ func (a *App) a2PickGate(c *ui.Context, p *theme.Palette, vision, guide bool) bo
 	a.a2PickLoad()
 	T := i18n.T
 	if !st.loaded {
-		ui.Row(c).Gap(6.5).AlignItems(ui.Stretch).Children(func() {
-			trig := ui.ButtonBase(c.Key("pick-loading")).Grow(1).MinWidth(0).Height(32.5).Padding(0, 13).Radius(swCardRadius).
-				AlignItems(ui.Center).Gap(6.5).Label(T("common.loading", "Loading...")).Disabled(true)
+		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Stretch).Children(func() {
+			trig := ui.ButtonBase(c.Key("pick-loading")).Grow(1).MinWidth(0).Height(32.5).Padding(0, sgInputPadX).Radius(swCardRadius).
+				AlignItems(ui.Center).Gap(sgIconX).Label(T("common.loading", "Loading...")).Disabled(true)
 			outlineSurface(trig, p)
 			trig.Children(func() {
 				ic := ui.Icon(c, siLoaderCircle).Size(13, 13).TextColor(p.Foreground)
@@ -164,13 +164,13 @@ func (a *App) a2PickGate(c *ui.Context, p *theme.Palette, vision, guide bool) bo
 	if st.ready || !guide {
 		return false
 	}
-	ui.Row(c).Gap(9.75).AlignItems(ui.Start).Padding(13).Radius(swCardRadius).
-		Border(1, p.Primary.Alpha(0.2)).Background(p.Primary.Alpha(0.05)).Children(func() {
-		ui.Icon(c, siCircleAlert).Size(16.25, 16.25).Shrink(0).Margin(1.625, 0, 0, 0).TextColor(p.Primary)
+	ui.Row(c).Gap(sgListItemPad).AlignItems(ui.Start).Padding(sgStackY).Radius(sgRadius).
+		Border(sgRule, p.Primary.Alpha(0.2)).Background(p.Primary.Alpha(0.05)).Children(func() {
+		ui.Icon(c, siCircleAlert).Size(16.25, 16.25).Shrink(0).Margin(sgTextY, 0, 0, 0).TextColor(p.Primary)
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			ui.Text(c, T("settings.toolModel.noProviders", "No providers configured")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-			ui.Text(c, T("settings.toolModel.noProvidersDesc", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
-			ui.Row(c).Margin(9.75, 0, 0, 0).Children(func() {
+			ui.Text(c, T("settings.toolModel.noProvidersDesc", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(sgTight, 0, 0, 0)
+			ui.Row(c).Margin(sgFieldY, 0, 0, 0).Children(func() {
 				b := g4Btn(c.Key("pick-configure"), p, g4B{v: g4Outline, sm: true, icon: siSettings, label: T("settings.toolModel.configureProviders", "Configure Providers"), fg: p.Primary})
 				if b.Clicked() {
 					a.a2GoTab("providers")

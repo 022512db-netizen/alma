@@ -33,7 +33,7 @@ func (a *App) settingsGit(c *ui.Context, p *theme.Palette) {
 	if val == "" {
 		val = "en"
 	}
-	ui.Column(c).Gap(19.5).Children(func() {
+	sgStack(c, func() {
 		sCard(c.Key("git-commit-message"), p, func() {
 			ui.Column(c).Children(func() {
 				sFieldLabel(c, p, T("settings.git.commitMessageLanguage", "Commit message language"))
