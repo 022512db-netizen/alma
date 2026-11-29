@@ -3636,6 +3636,7 @@
             "markRead": "标为已读",
             "markUnreadN": "标为未读（{{count}}）",
             "markReadN": "标为已读（{{count}}）",
+            "markAllRead": "全部标为已读",
             "shareWithTeam": "分享给团队",
             "stopSharingWithTeam": "停止分享给团队",
             "sharedWithTeam": "已分享给团队",

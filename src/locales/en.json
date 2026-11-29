@@ -3638,6 +3638,7 @@
             "markRead": "Mark as Read",
             "markUnreadN": "Mark as Unread ({{count}})",
             "markReadN": "Mark as Read ({{count}})",
+            "markAllRead": "Mark All as Read",
             "shareWithTeam": "Share with team",
             "stopSharingWithTeam": "Stop sharing with team",
             "sharedWithTeam": "Shared with the team",

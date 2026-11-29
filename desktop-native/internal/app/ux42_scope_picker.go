@@ -204,6 +204,7 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 	for _, sp := range a.ux72Spaces() {
 		names[sp.ID] = sp
 	}
+	unread := a.ux42Unread()
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		panel.Margin(0, 0, 4, 0)
 		panel.Width(234).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
@@ -287,6 +288,9 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 					it.Children(func() {
 						ui.Icon(c, icon).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
 						ui.Text(c, name).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).TextAlign(ui.Start)
+						if id == "" && len(unread) > 0 || isSpace && ux42SpaceUnread(names[spID], unread) || isProject && unread[id] {
+							ui.Box(c).Size(6, 6).Radius(3).Background(sbSky.Alpha(0.7)).Shrink(0)
+						}
 						if isSpace && (hov || st.armed == spID) {
 							acted = a.ux42SpaceActions(c, p, names[spID])
 							return
@@ -322,6 +326,22 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 					}
 				}
 			})
+			if len(unread) > 0 {
+				ft := ui.Row(c).Padding(3.25).BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
+				ft.Children(func() {
+					mb := ui.ButtonBase(c.Key("ux42-markread")).Grow(1).Padding(4.875, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).Label(ux42MarkAllLabel())
+					if mb.Hovered() {
+						mb.Background(p.Muted)
+					}
+					mb.Children(func() {
+						ui.Icon(c, luCheckCheck).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
+						ui.Text(c, ux42MarkAllLabel()).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).MaxLines(1).Grow(1).TextAlign(ui.Start)
+					})
+					if mb.Clicked() && open {
+						a.ux42MarkAllRead()
+					}
+				})
+			}
 		})
 	})
 	if open && !shown {

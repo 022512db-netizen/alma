@@ -3529,6 +3529,7 @@
             "markRead": "既読にする",
             "markUnreadN": "未読にする（{{count}}）",
             "markReadN": "既読にする（{{count}}）",
+            "markAllRead": "すべて既読にする",
             "shareWithTeam": "チームと共有",
             "stopSharingWithTeam": "チームとの共有を停止",
             "sharedWithTeam": "チームと共有しました",
