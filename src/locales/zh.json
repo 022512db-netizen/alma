@@ -5905,6 +5905,8 @@
         "remoteScreen": {
             "title": "远程屏幕",
             "open": "查看并操控 {{name}} 的屏幕",
+            "desktop": "远程桌面",
+            "away": "{{name}} 未连接",
             "video": "实时",
             "stills": "截图",
             "clickToControl": "点击即可操控",

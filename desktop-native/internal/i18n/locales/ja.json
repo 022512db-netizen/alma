@@ -5789,6 +5789,8 @@
         "remoteScreen": {
             "title": "リモート画面",
             "open": "{{name}} の画面を表示して操作",
+            "desktop": "リモートデスクトップ",
+            "away": "{{name}} に接続していません",
             "video": "ライブ",
             "stills": "スナップショット",
             "clickToControl": "クリックで操作",
@@ -6109,6 +6111,16 @@
             "moveFailed": "カードを移動できませんでした：{{error}}",
             "sendFailed": "送信できませんでした：{{error}}",
             "deleteFailed": "削除できませんでした：{{error}}"
+        },
+        "files": {
+            "add": "ファイルを追加",
+            "tooMany": "カードに添付できるのは {{n}} 件までです。",
+            "tooBig": "{{name}} は 50 MB を超えています。",
+            "failed": "{{name}} を追加できませんでした：{{error}}",
+            "removeFailed": "ファイルを削除できませんでした：{{error}}",
+            "openFailed": "{{name}} を開けませんでした",
+            "prev": "前へ",
+            "next": "次へ"
         }
     },
     "liveTranslate": {

@@ -251,6 +251,7 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			s.hostMenu = !s.hostMenu
 		}
 		a.hdsHostMenu(c, p, b, sel)
+		a.hdsRemoteDesktopButton(c, p, sel)
 		if s.barGone && len(snap.Workspaces) > 1 {
 			a.hdsSpaceSwitcher(c, p, sel, project)
 		}
@@ -424,6 +425,55 @@ func (a *App) hdsIconButton(c *ui.Context, p *theme.Palette, key string, icon *u
 		ui.Icon(c, icon).Size(15, 15).TextColor(fg)
 	})
 	return b
+}
+
+// hdsRemoteDesktopButton sits beside the computer chip: the whole screen
+// of that computer (hdsRemoteScreen), apart from the chip's own menu. Only
+// for another computer, since this one's screen is the one in front of the
+// user; while that computer is away it stays, dimmed, and says so (a
+// disabled button would show no tip).
+func (a *App) hdsRemoteDesktopButton(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	if sel.Host == nil || !sel.Host.Remote {
+		return
+	}
+	online := sel.Store != nil && sel.State.Connected && sel.State.Live
+	tip := hdsRemoteDesktopTip()
+	if !online {
+		tip = hdsRemoteDesktopAwayTip(hdsHostName(sel.Host))
+	}
+	b := ui.ButtonBase(c.Key("hds-remote-desktop")).Size(26, 26).Shrink(0).Radius(8.125).Label(tip).
+		Justify(ui.Center).AlignItems(ui.Center)
+	szTitleTip(c, p, b, tip) // z6: title=, the system tooltip
+	fg := p.Foreground.Alpha(0.45)
+	if online && (b.Hovered() || a.cvRoute() == herdr.ScreenRoute(sel.Host.ID)) {
+		b.Background(p.Muted)
+		fg = p.Foreground
+	}
+	b.Transition(colorFade(hoverDuration))
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	if !online {
+		b.Opacity(.5)
+	}
+	b.Children(func() { ui.Icon(c, hdsIMonitor).Size(15, 15).TextColor(fg) })
+	if online && (b.Clicked() || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyD)) {
+		a.hds.hostMenu = false
+		a.navigate(herdr.ScreenRoute(sel.Host.ID))
+	}
+}
+
+// hdsRemoteDesktopTip is Remote Desktop's tooltip (and label): its name
+// and shortcut as the platform writes it.
+func hdsRemoteDesktopTip() string {
+	keys := "Ctrl+Shift+D"
+	if ui.Cmd != ui.Ctrl {
+		keys = "⌘⇧D"
+	}
+	return i18n.T("herdr.remoteScreen.desktop", "Remote Desktop") + "  " + keys
+}
+
+// hdsRemoteDesktopAwayTip is its tooltip while the computer is away.
+func hdsRemoteDesktopAwayTip(name string) string {
+	return i18n.T("herdr.remoteScreen.away", "{{name}} isn't connected", "name", name)
 }
 
 // ---- popovers ----

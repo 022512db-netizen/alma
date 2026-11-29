@@ -5921,6 +5921,8 @@
         "remoteScreen": {
             "title": "Remote Screen",
             "open": "See and control {{name}}'s screen",
+            "desktop": "Remote Desktop",
+            "away": "{{name}} isn't connected",
             "video": "Live",
             "stills": "Snapshots",
             "clickToControl": "Click to control",

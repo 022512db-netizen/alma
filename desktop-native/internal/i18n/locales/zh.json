@@ -5905,6 +5905,8 @@
         "remoteScreen": {
             "title": "远程屏幕",
             "open": "查看并操控 {{name}} 的屏幕",
+            "desktop": "远程桌面",
+            "away": "{{name}} 未连接",
             "video": "实时",
             "stills": "截图",
             "clickToControl": "点击即可操控",
@@ -6225,6 +6227,16 @@
             "moveFailed": "无法移动卡片：{{error}}",
             "sendFailed": "无法发送：{{error}}",
             "deleteFailed": "无法删除：{{error}}"
+        },
+        "files": {
+            "add": "添加文件",
+            "tooMany": "一张卡片最多 {{n}} 个文件。",
+            "tooBig": "{{name}} 超过 50 MB。",
+            "failed": "无法添加 {{name}}：{{error}}",
+            "removeFailed": "无法删除文件：{{error}}",
+            "openFailed": "无法打开 {{name}}",
+            "prev": "上一张",
+            "next": "下一张"
         }
     },
     "liveTranslate": {

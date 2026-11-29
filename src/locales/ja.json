@@ -5789,6 +5789,8 @@
         "remoteScreen": {
             "title": "リモート画面",
             "open": "{{name}} の画面を表示して操作",
+            "desktop": "リモートデスクトップ",
+            "away": "{{name}} に接続していません",
             "video": "ライブ",
             "stills": "スナップショット",
             "clickToControl": "クリックで操作",

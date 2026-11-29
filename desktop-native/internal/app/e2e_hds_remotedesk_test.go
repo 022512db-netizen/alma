@@ -1,0 +1,199 @@
+//go:build e2e
+
+package app
+
+// Remote Desktop beside the sidebar's computer chip, against a remembered
+// computer (a fake remote Alma through the relay): it opens that
+// computer's whole screen without opening the chip's menu, and dims while
+// the computer is away; this computer has none.
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+)
+
+func TestE2EHdsRemoteDesktop(t *testing.T) {
+	base := os.Getenv("ALMA_E2E_URL")
+	if base == "" {
+		t.Skip("ALMA_E2E_URL not set")
+	}
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	if err := api.NewClient(base).UpdateSettings(context.Background(), map[string]any{
+		"onboarding": map[string]any{"dismissed": true, "permissionsDismissed": true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s := &hoStore{path: filepath.Join(t.TempDir(), hoHostsFile), sealer: hoE2ESealer{}, now: time.Now}
+	prev := hoStoreFn
+	hoStoreFn = func() *hoStore { return s }
+	defer func() { hoStoreFn = prev }()
+
+	// The other computer: herdr from hdsFakeHerdr, its screen from hdvFakeHost.
+	local := hdsFakeHerdr(t)
+	herdrURL, _ := url.Parse(hdsFakeHerdr(t))
+	screen, _ := hdvFakeHost(t, hdtLoadFixtures(t))
+	screenURL, _ := url.Parse(screen.URL)
+	toHerdr, toScreen := httputil.NewSingleHostReverseProxy(herdrURL), httputil.NewSingleHostReverseProxy(screenURL)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ws/screen" {
+			toScreen.ServeHTTP(w, r)
+			return
+		}
+		toHerdr.ServeHTTP(w, r)
+	}))
+	t.Cleanup(upstream.Close)
+	relay, stop := herdr.RemoteFakeHost(hoE2ECode, upstream.URL)
+	stopped := false
+	defer func() {
+		if !stopped {
+			stop()
+		}
+	}()
+
+	p := &pump{ch: make(chan func(), 4096)}
+	a := New()
+	a.post = p.post
+	tt := ui.NewTester(a.View, 1280, 820)
+	tt.SetScale(2)
+	a.hdsConnect(local)
+	a.Connect(base)
+	t.Cleanup(a.Close)
+	e := &artE2E{a: a, tt: tt, p: p, base: base}
+	e.settle(t, "connect", func() bool { return a.connected && a.threadsReady && a.hds.reg != nil })
+	if err := tt.Click("Herdr"); err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, "local live", func() bool {
+		sel := a.hdsSelected()
+		return sel.Store != nil && sel.State.Live && len(sel.State.Snapshot.Panes) == 5
+	})
+	a.navigate(herdr.PaneRoute(herdr.LocalHostID, "p2"))
+	e.wait(t, "local chat", func() bool { return tt.HasText("Terminal") })
+	e.idle(800 * time.Millisecond)
+	tt.Move(900, 780)
+	e.idle(200 * time.Millisecond)
+	shot(t, tt, "remotedesk-local")
+	if _, ok := tt.Find(hdsRemoteDesktopTip()); ok {
+		t.Fatal("Remote Desktop beside this computer")
+	}
+
+	// Remember the other computer.
+	a.hdmOpenAdd()
+	a.hds.hdm.addLink, a.hds.hdm.addName = hoE2ELink(relay, hoE2ECode), "hq"
+	e.idle(500 * time.Millisecond)
+	if err := tt.Click("Add"); err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, "added", func() bool { return !a.hds.hdm.adding && len(s.list()) == 1 })
+	id := s.list()[0].ID
+	e.wait(t, "remote live", func() bool {
+		sel := a.hdsSelected()
+		return sel.Host != nil && sel.Host.ID == id && sel.Store != nil && sel.State.Live && len(sel.State.Snapshot.Panes) == 5
+	})
+	a.navigate(herdr.PaneRoute(id, "p2"))
+	e.wait(t, "remote chat", func() bool {
+		_, ok := tt.Find(hdsRemoteDesktopTip())
+		return ok && tt.HasText("Terminal")
+	})
+	chip, _ := tt.Find("hq")
+	btn, _ := tt.Find(hdsRemoteDesktopTip())
+	if btn.X < chip.X+chip.W || btn.Y > chip.Y+chip.H || btn.Y+btn.H < chip.Y {
+		t.Fatalf("Remote Desktop %v isn't beside the chip %v", btn, chip)
+	}
+	for _, dark := range []bool{false, true} {
+		tt.SetDark(dark)
+		scheme := "light"
+		if dark {
+			scheme = "dark"
+		}
+		e.idle(800 * time.Millisecond)
+		tt.Move(btn.X+btn.W/2, btn.Y+btn.H/2) // its tooltip
+		e.idle(1500 * time.Millisecond)
+		shot(t, tt, "remotedesk-button-"+scheme)
+	}
+
+	// Click: the computer's whole screen, the chip's menu left shut.
+	if err := tt.Click(hdsRemoteDesktopTip()); err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, "remote screen", func() bool {
+		st := a.hdt().remotes[id]
+		return a.cvRoute() == herdr.ScreenRoute(id) && st != nil && st.live != nil && st.live.State().StillSeq > 0
+	})
+	if a.hds.hostMenu {
+		t.Fatal("Remote Desktop opened the computer menu")
+	}
+	e.idle(1200 * time.Millisecond)
+	tt.Move(1270, 810)
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, "remotedesk-screen-dark")
+
+	// The chip still opens its menu.
+	if err := tt.Click("hq"); err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, "computer menu", func() bool { return a.hds.hostMenu && tt.HasText("Computers") })
+	a.hds.hostMenu = false
+	e.idle(400 * time.Millisecond)
+
+	// ⌘⇧D goes there too.
+	a.navigate(herdr.PaneRoute(id, "p2"))
+	e.wait(t, "back in the chat", func() bool { return a.cvRoute() == herdr.PaneRoute(id, "p2") })
+	e.idle(500 * time.Millisecond)
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyD)
+	e.wait(t, "shortcut", func() bool { return a.cvRoute() == herdr.ScreenRoute(id) })
+	a.navigate(herdr.PaneRoute(id, "p2"))
+	e.wait(t, "back again", func() bool { return a.cvRoute() == herdr.PaneRoute(id, "p2") })
+
+	// In Chinese: 远程桌面.
+	i18n.SetLanguage("zh")
+	t.Cleanup(func() { i18n.SetLanguage("en") })
+	e.wait(t, "zh", func() bool { _, ok := tt.Find(hdsRemoteDesktopTip()); return ok })
+	for _, dark := range []bool{false, true} {
+		tt.SetDark(dark)
+		scheme := "light"
+		if dark {
+			scheme = "dark"
+		}
+		tt.Move(1270, 810)
+		e.idle(800 * time.Millisecond)
+		r, _ := tt.Find(hdsRemoteDesktopTip())
+		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		e.idle(1500 * time.Millisecond)
+		shot(t, tt, "remotedesk-zh-"+scheme)
+	}
+	i18n.SetLanguage("en")
+
+	// The computer goes away: the button dims and says so.
+	stop()
+	stopped = true
+	away := hdsRemoteDesktopAwayTip("hq")
+	e.wait(t, "away", func() bool { _, ok := tt.Find(away); return ok })
+	tt.SetDark(false)
+	e.idle(800 * time.Millisecond)
+	if r, ok := tt.Find(away); ok {
+		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	}
+	e.idle(1500 * time.Millisecond)
+	shot(t, tt, "remotedesk-away-light")
+	if err := tt.Click(away); err != nil {
+		t.Fatal(err)
+	}
+	e.idle(500 * time.Millisecond)
+	if a.cvRoute() == herdr.ScreenRoute(id) {
+		t.Fatal("an away computer's Remote Desktop opened its screen")
+	}
+}

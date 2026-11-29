@@ -20,14 +20,16 @@ import (
 )
 
 // RemoteFakeHost serves the relay at the returned origin (http://127.0.0.1:port).
+// stop also drops the sockets open then, as a computer going away does.
 func RemoteFakeHost(code, upstream string) (origin string, stop func()) {
+	gone, leave := context.WithCancel(context.Background())
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			return
 		}
 		conn.SetReadLimit(64 << 20)
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(gone)
 		defer cancel()
 		defer conn.CloseNow()
 		sess, err := rmtRespond(ctx, conn, code, false)
@@ -160,5 +162,8 @@ func RemoteFakeHost(code, upstream string) (origin string, stop func()) {
 			}
 		}
 	}))
-	return srv.URL, srv.Close
+	return srv.URL, func() {
+		leave()
+		srv.Close()
+	}
 }
