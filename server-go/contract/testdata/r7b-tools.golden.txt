@@ -1,10 +1,10 @@
 auto1: 26 tools
   Bash BashOutput KillShell Grep Task TaskOutput Skill ToolSearch WebFetch widgetReadme widgetRenderer pieChart barChart AskUserQuestion <srv>__echo <srv>__touch_resources <srv>__b7_count <srv>__b7_image <srv>__b7_embedded <srv>__b7_long <srv>__b7_empty <srv>__b7_structured <srv>__b7_fail <srv>__b7_rpc_error <srv>__b7_secret run_script
-  tools digest aa957b3716bf7c10
+  tools digest c8e695521d13f57d
   system guide+0 skills+396 skills-end+1726 segment afd21a385d02e422
 auto2: 26 tools
   Bash BashOutput KillShell Grep Task TaskOutput Skill ToolSearch WebFetch widgetReadme widgetRenderer pieChart barChart AskUserQuestion <srv>__echo <srv>__touch_resources <srv>__b7_count <srv>__b7_image <srv>__b7_embedded <srv>__b7_long <srv>__b7_empty <srv>__b7_structured <srv>__b7_fail <srv>__b7_rpc_error <srv>__b7_secret run_script
-  tools digest aa957b3716bf7c10
+  tools digest c8e695521d13f57d
   system guide+0 skills+396 skills-end+1726 segment afd21a385d02e422
 skills off: 10 tools
   Glob Task TaskOutput ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion run_script
@@ -12,9 +12,9 @@ skills off: 10 tools
   system guide+0 segment 542ed902ded244c9
 skills off explicit: 9 tools
   Bash BashOutput KillShell Read widgetReadme widgetRenderer pieChart barChart AskUserQuestion
-  tools digest dc7153b006df85b3
+  tools digest 072844ea4a698ace
   system  segment none
 artifacts: 13 tools Edit 09141a276d66912d
   Bash BashOutput KillShell Read Write Edit Glob Skill widgetReadme widgetRenderer pieChart barChart AskUserQuestion
-  tools digest ada1ca47356c5170
+  tools digest d100e04dbf423d0e
   system artifacts+0 segment 522217a8bbc9a81e

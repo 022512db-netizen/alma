@@ -1,4 +1,4 @@
 stored fixedOverheadTokens integer
-stored fixedOverheadTokens - system prompt 9161
+stored fixedOverheadTokens - system prompt 9201
 stored wireTokenRatio false
-gauge totalTokens - system prompt 9524 contextWindow 128000
+gauge totalTokens - system prompt 9564 contextWindow 128000
