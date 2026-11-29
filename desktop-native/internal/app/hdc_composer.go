@@ -247,7 +247,12 @@ func (a *App) hdcPaste(ps *hdcPaneSt, d *hdcDraft, text string) bool {
 // the chat and goes back in the box.
 func (a *App) hdcSend(ps *hdcPaneSt, d *hdcDraft, message string, onSent func(string)) {
 	ps.newID = "" // read: you answer it (hdc_newline.go)
-	if message == "" || d.sending {
+	if message == "" {
+		return
+	}
+	if d.sending {
+		// Return again before the last send has gone: kept in the box.
+		a.showToast(i18n.T("herdr.dock.stillSending", "The last message is still being sent. Send this one when it's through."))
 		return
 	}
 	d.sending, d.err = true, ""
@@ -319,6 +324,12 @@ func (d *hdcDraft) canSend() bool {
 
 // hdcSubmit quotes a path with a space in it, so it stays one path.
 func (a *App) hdcSubmit(ps *hdcPaneSt, d *hdcDraft, onSent func(string)) {
+	if d.sending && strings.TrimSpace(d.text) != "" {
+		// Return again before the last send has gone: kept in the box.
+		a.showToast(i18n.T("herdr.dock.stillSending", "The last message is still being sent. Send this one when it's through."))
+		d.interrupt = false
+		return
+	}
 	if !d.canSend() {
 		d.interrupt = false
 		return

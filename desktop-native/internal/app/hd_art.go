@@ -22,6 +22,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -420,14 +421,35 @@ func (a *App) artHdUnavailable(c *ui.Context, p *theme.Palette, msg string) {
 	})
 }
 
-// artHdSend sends text to the herdr chat owner is, as its composer would.
-func (a *App) artHdSend(owner, text string) bool {
+// artHdSend sends text to the herdr chat owner is: false, and the user
+// told, when that chat is gone.
+func (a *App) artHdSend(owner, text string) bool { return a.artHdSendThen(owner, text, nil) }
+
+// artHdSendThen is artHdSend with failed run once the send fails. The
+// draft is not the message: what is being typed stays where it is
+// (hdcPrompt), and a send of the composer's still in flight does not
+// swallow this one. A failure says why, and leaves the text in an empty
+// composer to be sent again.
+func (a *App) artHdSendThen(owner, text string, failed func()) bool {
 	sel := a.hdcSelection()
-	if sel == nil || artHdOwnerOf(sel) != owner {
+	if sel == nil || sel.Backend == nil || artHdOwnerOf(sel) != owner {
+		a.showError(i18n.T("herdr.dock.chatGone", "That Herdr chat is no longer open, so nothing was added."))
 		return false
 	}
 	hs := a.hdcSt()
-	a.hdcSend(hs.pane(sel), hs.draft(sel.HostID+":"+sel.Pane.ID), text, func(string) {})
+	ps, key := hs.pane(sel), sel.HostID+":"+sel.Pane.ID
+	a.hdcPrompt(ps, text, false, func(err error) {
+		if err == nil {
+			return
+		}
+		a.showError(i18n.T("herdr.dock.sendFailed", "Couldn't send it to the agent: {{error}}", "error", err.Error()))
+		if d := hs.draft(key); strings.TrimSpace(d.text) == "" && len(d.atts) == 0 && d.quote == nil {
+			d.text, d.caret = text, utf8.RuneCountInString(text)
+		}
+		if failed != nil {
+			failed()
+		}
+	})
 	return true
 }
 

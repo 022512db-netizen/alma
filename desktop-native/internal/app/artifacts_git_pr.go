@@ -63,7 +63,8 @@ func (a *App) artGSendChat(s *artState, text string) bool {
 		th = a.current
 	}
 	if artIsHd(th) {
-		if !a.artHdSend(th, text) { // hd_art.go
+		// hd_art.go: a failed send stops the button's spinner.
+		if !a.artHdSendThen(th, text, func() { s.gitp.prAction, s.gitp.prSent = "", false }) {
 			return false
 		}
 		s.gitp.prSent, s.gitp.prSawGen = true, false

@@ -141,7 +141,7 @@ func (a *App) hdQuoteAsk(d *hdcDraft, msg string) {
 		a.hdQuoteShowChat()
 		return
 	}
-	if !a.artHdSend(a.artOwner(), msg) {
+	if !a.artHdSend(a.artOwner(), msg) { // it said so; the text is not lost
 		d.text = msg
 		d.caret, d.focus = utf8.RuneCountInString(d.text), true
 	}

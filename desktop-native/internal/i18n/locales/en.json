@@ -6191,7 +6191,9 @@
             "noDeleteWorktree": "Not in a Herdr chat: the agent is working in this worktree. Remove it from a terminal once the agent is done with it.",
             "noArchiveThread": "Not in a Herdr chat: it has no Alma conversations to archive, and its worktree is where the agent works.",
             "chatGone": "That Herdr chat is no longer open, so nothing was added.",
-            "staged": "Added to the message — press Return to send it to the agent"
+            "staged": "Added to the message — press Return to send it to the agent",
+            "sendFailed": "Couldn't send it to the agent: {{error}}",
+            "stillSending": "The last message is still being sent. Send this one when it's through."
         }
     },
     "themePicker": {

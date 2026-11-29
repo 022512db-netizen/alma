@@ -6166,7 +6166,9 @@
             "noDeleteWorktree": "Herdr 对话里不提供：agent 正在这个 worktree 里工作。等它做完，再从终端里删除。",
             "noArchiveThread": "Herdr 对话里不提供：它没有可归档的 Alma 对话，而这个 worktree 是 agent 的工作目录。",
             "chatGone": "那个 Herdr 对话已经不在了，没有添加任何内容。",
-            "staged": "已加入消息，按回车发给 agent"
+            "staged": "已加入消息，按回车发给 agent",
+            "sendFailed": "没能发给 agent：{{error}}",
+            "stillSending": "上一条还在发送，等它发完再发这一条。"
         }
     },
     "themePicker": {

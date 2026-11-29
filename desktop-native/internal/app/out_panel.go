@@ -1046,6 +1046,7 @@ func (a *App) artHdOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 		a.outPanel(c, p, &s.outputs, files, tasks, outOps{
 			attach: func(f outFile) {
 				if sel == nil || ps == nil {
+					a.showError(i18n.T("herdr.dock.chatGone", "That Herdr chat is no longer open, so nothing was added."))
 					return
 				}
 				d := hs.draft(ps.key)
