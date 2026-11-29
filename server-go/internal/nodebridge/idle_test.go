@@ -34,7 +34,7 @@ func TestIdleNotificationsSkipNode(t *testing.T) {
 		"SettingsReset":         c.SettingsReset(ctx),
 		"MCPState":              c.MCPState(ctx, jsonx.NewObject()),
 		"MCPEvent":              c.MCPEvent(ctx, "x", jsonx.NewObject()),
-		"ProviderModelsWritten": c.ProviderModelsWritten(ctx),
+		"ProviderModelsWritten": c.ProviderModelsWritten(ctx, nil),
 		"SecretsWritten":        c.SecretsWritten(ctx),
 		"ToolCookiesWritten":    c.ToolCookiesWritten(ctx),
 		"RefsEffect":            c.RefsEffect(ctx, nil, "t", nil),
@@ -72,7 +72,7 @@ func TestIdleNotificationsSkipNode(t *testing.T) {
 	idle = false
 	seen = nil
 	_ = c.SettingsWritten(ctx, jsonx.NewObject(), cur)
-	_ = c.ProviderModelsWritten(ctx)
+	_ = c.ProviderModelsWritten(ctx, nil)
 	if seen != nil || hits.Load() != 3 {
 		t.Fatalf("after the wake: IdleSettings %v, Node hits %d (want nil, 3)", seen, hits.Load())
 	}

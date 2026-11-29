@@ -32,7 +32,7 @@ func asciiLower(s string) string {
 }
 
 var (
-	visionName = regexp.MustCompile(`gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-4-vision|gpt-5|(?:^|/)o3(?:-pro)?(?:-\d{4}-\d{2}-\d{2})?$|(?:^|/)o4-mini|claude-3|claude-4|claude-opus|claude-sonnet|claude-haiku|gemini-|grok-4|llama-?4|vision|pixtral|qwen[\w.-]*-?vl|qwen3\.5|qwen[\w.-]*omni|(?:^|[-_/])omni(?:[-_.]|$)|glm-\d+(?:\.\d+)?v|kimi-k2\.5|doubao[\w.-]*seed|minimax-vl|(?:^|/)step-(?:[\d.]+[a-z]?v|r1-v|3(?:$|[-.]))|(?:^|[-_/])vl(?:[-_.]|$)|internvl|llava|minicpm-v|mistral-(?:small|medium)-3`)
+	visionName = regexp.MustCompile(`gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-4-vision|gpt-5|(?:^|/)o3(?:-pro)?(?:-\d{4}-\d{2}-\d{2})?$|(?:^|/)o4-mini|claude-3|claude-4|claude-opus|claude-sonnet|claude-haiku|gemini-|grok-4|llama-?4|vision|pixtral|qwen[\w.-]*-?vl|qwen3\.5|qwen[\w.-]*omni|(?:^|[-_/])omni(?:[-_.]|$)|glm-\d+(?:\.\d+)?v|kimi-k2\.5|doubao[\w.-]*seed|minimax-vl|(?:^|/)step-(?:[\d.]+[a-z]?v|r1-v|3(?:$|[-.]))|(?:^|[-_/])vl(?:[-_.]|$)|internvl|llava|minicpm-v|mistral-(?:small|medium)-3|deepseek-(?:v[\d.]+-)?flash`)
 
 	chatgpt4oLatest = regexp.MustCompile(`^chatgpt-4o-latest$`)
 	imageModel      = regexp.MustCompile(`^(?:chatgpt-image|gpt-image)|mai-image|nano-banana|gemini-[\w.-]*image|grok` + jsDot + `*imag(?:e|ine)|dall[-.]?e|dall` + jsSpace + `e|stable(?:-|` + jsSpace + `)?diffusion|\bsdxl\b|\bflux\b`)

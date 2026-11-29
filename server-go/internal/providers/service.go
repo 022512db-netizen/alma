@@ -399,6 +399,24 @@ func (s *Service) Delete(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 
 // ---- PUT models -------------------------------------------------------------
 
+// editedModelKeys is the "providerId:modelId" of every availableModels
+// entry that carries capabilityOverrides (the key, whatever its value):
+// Node's updateProviderModels forgets those models' image refusals.
+func editedModelKeys(providerID string, avail any) []string {
+	l, _ := avail.([]any)
+	var keys []string
+	for _, m := range l {
+		o, _ := m.(*jsonx.Object)
+		if o == nil || !o.Has("capabilityOverrides") {
+			continue
+		}
+		if mid, ok := o.Val("id").(string); ok {
+			keys = append(keys, providerID+":"+mid)
+		}
+	}
+	return keys
+}
+
 // PutModels is PUT /api/providers/:id/models.
 func (s *Service) PutModels(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	id := router.Param(r, "id")
@@ -413,14 +431,16 @@ func (s *Service) PutModels(w http.ResponseWriter, r *http.Request, body []byte,
 	if err != nil {
 		return err
 	}
-	// Node drops its usage-stats cache first, whatever happens next.
+	// Node drops its usage-stats cache first, whatever happens next, and
+	// the image refusals of the models whose options were edited.
+	forget := editedModelKeys(id, b.Val("availableModels"))
 	dropUsage := func() {
 		if s.Bridge == nil {
 			return
 		}
 		ctx, cancel := bridgeCtx()
 		defer cancel()
-		if err := s.Bridge.ProviderModelsWritten(ctx); err != nil {
+		if err := s.Bridge.ProviderModelsWritten(ctx, forget); err != nil {
 			log.Printf("[providers] bridge providers-written: %v", err)
 		}
 	}

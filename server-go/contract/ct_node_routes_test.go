@@ -5,6 +5,7 @@ package contract
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -32,6 +33,12 @@ var routesMDRow = regexp.MustCompile("^\\| ([A-Z]+) \\| `([^`]+)` \\| ([^|]+) \\
 // platform or a setting leaves out of this run. CT_UPDATE_GOLDEN=1 adds
 // the missing rows.
 func TestCtNodeRouteTable(t *testing.T) {
+	// ROUTES.md first: a route Node gained since it was written is in
+	// neither table, so a lazy Go server answered it 404 (herdr sleep and
+	// wake, link-drops, live translate went unseen for days).
+	if out, err := exec.Command("sh", "../scripts/routes.sh", "--check").CombinedOutput(); err != nil {
+		t.Fatalf("ROUTES.md is stale (sh server-go/scripts/routes.sh, then CT_UPDATE_GOLDEN=1 for noderoutes.json): %v\n%s", err, lastLines(string(out), 20))
+	}
 	want := map[nodeRouteRow]bool{}
 	md, err := os.ReadFile("ROUTES.md")
 	if err != nil {
@@ -125,4 +132,13 @@ func TestCtNodeRouteTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("%s: %d rows added", nodeRoutesFile, len(missing))
+}
+
+// lastLines is the last n lines of s.
+func lastLines(s string, n int) string {
+	l := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(l) > n {
+		l = l[len(l)-n:]
+	}
+	return strings.Join(l, "\n")
 }

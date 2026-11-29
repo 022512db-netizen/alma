@@ -37,6 +37,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/recovery"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
@@ -231,6 +232,14 @@ func (t *Titles) prepareTitle(ctx context.Context, db *sql.DB, threadID string, 
 	}
 	job.providerID, job.model = pid, mid
 
+	// A startup-recovery injection says nothing about the topic.
+	kept := objs[:0:0]
+	for _, o := range objs {
+		if !recovery.Injected(o, nil) {
+			kept = append(kept, o)
+		}
+	}
+	objs = kept
 	picked := objs
 	if regenerate && len(objs) > 6 {
 		picked = append(append([]*jsonx.Object{}, objs[:2]...), objs[len(objs)-4:]...)
@@ -492,6 +501,10 @@ func (s *Service) ScheduleCompletionTitle(ctx context.Context, threadID string) 
 // scheduleTitle is scheduleThreadTitleGeneration's checks and hand-off:
 // "" = Go took it (or the checks stopped there), else the fallback reason.
 func (s *Service) scheduleTitle(ctx context.Context, threadID string, msgs []any, raw []byte, noFallback bool) string {
+	msgs = withoutRecovery(msgs)
+	if len(msgs) == 0 {
+		return ""
+	}
 	db, derr := s.db()
 	if s.Titles == nil || derr != nil || s.ThreadSync == nil || threadID == "" {
 		return "off"
@@ -680,4 +693,16 @@ func registerTitle(r *router.Registry, s *Service) {
 	if s.Titles != nil {
 		r.Handle(http.MethodPost, "/api/threads/:id/regenerate-title", GroupTitle, true, s.regenerateTitle)
 	}
+}
+
+// withoutRecovery is scheduleThreadTitleGeneration's
+// messages.filter(m => !isRecoveryInjected(m)).
+func withoutRecovery(msgs []any) []any {
+	out := make([]any, 0, len(msgs))
+	for _, m := range msgs {
+		if !recovery.Injected(m, nil) {
+			out = append(out, m)
+		}
+	}
+	return out
 }

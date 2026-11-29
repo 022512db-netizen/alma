@@ -20554,3 +20554,24 @@ sends every op below back to Node's personalHostOp
     replyTarget, repeatOf, recentUserText and conversationFile.
   - **Herdr, phone push, voice and notifications:** follow their own
     slices.
+
+## Drift 2026-11-30 (Node 99c9c450a, 0.4.1296)
+
+An audit of what Node gained since the Go ports it mirrors:
+- `PUT /api/providers/:id/models`: a model whose capability overrides were
+  edited is forgotten by Node's image-refusal memory
+  (`imageRejectingModels.forget`); Go's handler sends the edited keys with
+  `/__alma_go/providers-written` (`forgetImageRejections`).
+- `modelcaps` vision names: deepseek flash (`deepseek-flash`,
+  `deepseek-v4-flash`) as Node's `VISION_PATTERNS`.
+- Titles skip startup-recovery injections (`isRecoveryInjected`): the
+  scheduler drops them first and does nothing when none are left;
+  generation drops them before picking.
+- 8 Node routes the lazy table lacked (herdr sleep/wake/sleeping/search,
+  link-drops, live translate, crystal material delete): a lazy Go
+  server answered them 404 while Node was idle. ROUTES.md had gone stale
+  with nothing to catch it: TestCtNodeRouteTable now runs
+  `scripts/routes.sh --check` first.
+- Left: herdr restart-agent in Go does not tell Node the pane is
+  restarting (`svc.restarting`, electron/herdr/index.ts), so Node's
+  watcher may report one exit during a restart. Low.

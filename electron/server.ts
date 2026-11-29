@@ -18994,6 +18994,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         this.app.post('/__alma_go/providers-written', (req, res) => {
             if (!authorized(req)) return res.status(403).end();
             if (req.body?.usageStats === true) this.usageStatsCache = null;
+            // The models whose options the user edited in Go's PUT
+            // /api/providers/:id/models (as updateProviderModels does).
+            if (Array.isArray(req.body?.forgetImageRejections)) {
+                for (const key of req.body.forgetImageRejections as unknown[]) {
+                    if (typeof key === 'string') imageRejectingModels.forget(key);
+                }
+            }
             res.json({ ok: true });
         });
         // end go-bridge(providers)

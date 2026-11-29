@@ -95,13 +95,23 @@ func (c *Client) list(ctx context.Context, path string) ([]any, error) {
 }
 
 // ProviderModelsWritten tells Node a provider's model list changed (PUT
-// /api/providers/:id/models): the usage-stats cache must recost.
-func (c *Client) ProviderModelsWritten(ctx context.Context) error {
+// /api/providers/:id/models): the usage-stats cache must recost, and the
+// models whose options the user edited (forget: "providerId:modelId")
+// lose the image refusal Node remembered for them this session
+// (imageRejectingModels.forget, as Node's updateProviderModels).
+func (c *Client) ProviderModelsWritten(ctx context.Context, forget []string) error {
 	if c.idle() {
-		return nil // no usage-stats cache yet
+		return nil // no usage-stats cache or image refusals yet
 	}
 	b := jsonx.NewObject()
 	b.Set("usageStats", true)
+	if len(forget) > 0 {
+		l := make([]any, len(forget))
+		for i, k := range forget {
+			l[i] = k
+		}
+		b.Set("forgetImageRejections", l)
+	}
 	return c.post(ctx, "/__alma_go/providers-written", b)
 }
 
