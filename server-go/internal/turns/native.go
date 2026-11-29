@@ -230,7 +230,8 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	case "TaskOutput":
 		bb, _ := t.r.Bridge.(BashBridge)
 		m := t.r.Tasks
-		run = func(c context.Context) (any, error) { return taskOutputRun(c, m, bb, in) }
+		steered := t.steerPending()
+		run = func(c context.Context) (any, error) { return taskOutputRun(c, m, bb, in, steered) }
 	case "run_script":
 		pb, _ := t.r.Bridge.(PTCBridge)
 		run = func(c context.Context) (any, error) { return t.nativeRunScript(c, pb, in, opts.ToolCallID) }

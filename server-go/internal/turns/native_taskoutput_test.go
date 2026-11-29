@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -97,17 +98,17 @@ func TestNativeTaskOutput(t *testing.T) {
 	}})
 	ctx := context.Background()
 
-	out, err := taskOutputRun(ctx, m, bb, taskOutIn(t, `{"task_id":"done"}`))
+	out, err := taskOutputRun(ctx, m, bb, taskOutIn(t, `{"task_id":"done"}`), nil)
 	if err != nil || jsonOf(t, out) != `{"task_id":"done","status":"completed","output":"the answer","error":null,"createdAt":"c","updatedAt":"u"}` {
 		t.Fatalf("done: %s %v", jsonOf(t, out), err)
 	}
-	out, _ = taskOutputRun(ctx, m, bb, taskOutIn(t, `{"task_id":"empty"}`))
+	out, _ = taskOutputRun(ctx, m, bb, taskOutIn(t, `{"task_id":"empty"}`), nil)
 	if jsonOf(t, out) != `{"task_id":"empty","status":"failed","output":null,"error":"boom","createdAt":"c","updatedAt":"u"}` {
 		t.Fatalf("empty: %s", jsonOf(t, out))
 	}
 	// A foreground task in another turn: no agent to wait for.
 	start := time.Now()
-	out, _ = taskOutputRun(ctx, m, bb, taskOutIn(t, `{"task_id":"fg","timeout":60000}`))
+	out, _ = taskOutputRun(ctx, m, bb, taskOutIn(t, `{"task_id":"fg","timeout":60000}`), nil)
 	if time.Since(start) > 5*time.Second || jsonOf(t, out) != `{"task_id":"fg","status":"running","output":"Task is still running...","error":null,"createdAt":"c","updatedAt":"u"}` {
 		t.Fatalf("fg: %s", jsonOf(t, out))
 	}
@@ -117,13 +118,13 @@ func TestNativeTaskOutput(t *testing.T) {
 
 	// Not found, or a lone surrogate: Node's.
 	for _, id := range []string{"nope", "lone"} {
-		if _, err := taskOutputRun(ctx, m, bb, taskOutIn(t, `{"task_id":"`+id+`"}`)); !errors.Is(err, errNativeFallback) {
+		if _, err := taskOutputRun(ctx, m, bb, taskOutIn(t, `{"task_id":"`+id+`"}`), nil); !errors.Is(err, errNativeFallback) {
 			t.Fatalf("%s: %v", id, err)
 		}
 	}
 
 	// block:false does not wait.
-	out, _ = taskOutputRun(ctx, m, bb, taskOutIn(t, `{"task_id":"bg","block":false}`))
+	out, _ = taskOutputRun(ctx, m, bb, taskOutIn(t, `{"task_id":"bg","block":false}`), nil)
 	if !strings.Contains(jsonOf(t, out), `"status":"running"`) {
 		t.Fatalf("bg nonblocking: %s", jsonOf(t, out))
 	}
@@ -134,15 +135,35 @@ func TestNativeTaskOutput(t *testing.T) {
 			taskRec("bg", `{"id":"bg","status":"completed","result":{"success":true,"result":"bg out"},"createdAt":"c","updatedAt":"u2"}`, false),
 		}})
 	}()
-	out, _ = taskOutputRun(ctx, m, bb, taskOutIn(t, `{"task_id":"bg","timeout":60000}`))
+	out, _ = taskOutputRun(ctx, m, bb, taskOutIn(t, `{"task_id":"bg","timeout":60000}`), nil)
 	if jsonOf(t, out) != `{"task_id":"bg","status":"completed","output":"bg out","error":null,"createdAt":"c","updatedAt":"u2"}` {
 		t.Fatalf("bg: %s", jsonOf(t, out))
 	}
 	// And at the timeout when it does not.
 	mirrorPush(t, m, map[string]any{"records": []any{taskRec("bg2", `{"id":"bg2","status":"running"}`, true)}})
 	start = time.Now()
-	out, _ = taskOutputRun(ctx, m, bb, taskOutIn(t, `{"task_id":"bg2","timeout":50}`))
+	out, _ = taskOutputRun(ctx, m, bb, taskOutIn(t, `{"task_id":"bg2","timeout":50}`), nil)
 	if d := time.Since(start); d < 40*time.Millisecond || d > 5*time.Second || jsonOf(t, out) != `{"task_id":"bg2","status":"running","output":"Task is still running...","error":null}` {
 		t.Fatalf("bg2 after %v: %s", d, jsonOf(t, out))
+	}
+
+	// A steer ends a blocking wait: the user's message is answered now,
+	// not after the task (X: @qsx08148863).
+	mirrorPush(t, m, map[string]any{"records": []any{taskRec("bg3", `{"id":"bg3","status":"running"}`, true)}})
+	var steer atomic.Bool
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		steer.Store(true)
+	}()
+	start = time.Now()
+	out, _ = taskOutputRun(ctx, m, bb, taskOutIn(t, `{"task_id":"bg3","timeout":60000}`), steer.Load)
+	if d, js := time.Since(start), jsonOf(t, out); d > 5*time.Second || !strings.Contains(js, `"status":"running"`) || !strings.Contains(js, jsonOf(t, taskOutputSteered)) {
+		t.Fatalf("bg3 after %v: %s", d, jsonOf(t, out))
+	}
+	// One already queued: no wait at all.
+	start = time.Now()
+	out, _ = taskOutputRun(ctx, m, bb, taskOutIn(t, `{"task_id":"bg3","timeout":60000}`), func() bool { return true })
+	if d := time.Since(start); d > time.Second || !strings.Contains(jsonOf(t, out), "wait ended early") {
+		t.Fatalf("bg3 queued after %v: %s", d, jsonOf(t, out))
 	}
 }

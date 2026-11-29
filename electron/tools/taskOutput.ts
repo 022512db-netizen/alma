@@ -5,6 +5,19 @@ import { waitForAgent, isAgentRunning } from './agentExecutor';
 import { notifyBackgroundTaskConsumed } from '../services/backgroundTaskResume';
 import { coercedBoolean } from './utils';
 import { tagNativeTool } from './nativeTool';
+import { runPromotable } from './foregroundTaskPromotion';
+import { getSubagentExecutionInfo } from './subagentContext';
+import { toolHooksContext } from './toolHooks';
+
+/**
+ * A waiting TaskOutput's output when the user's new message ended the wait
+ * (native_taskoutput.go taskOutputSteered). A blocking wait holds the turn's
+ * step, and a steer waits for the next step: the user's message sat behind
+ * the whole wait, the chat only "thinking" (X: @qsx08148863). So a steer ends
+ * the wait, as it promotes a foreground Task (foregroundTaskPromotion.ts).
+ */
+export const TASK_OUTPUT_STEERED_MESSAGE =
+    "The user sent a new message while you were waiting for this task, so the wait ended early. The task is still running, and the conversation resumes automatically with its result when it finishes. Read the user's new message and respond to it now; call TaskOutput again later if you still need the result.";
 
 const taskOutputInputSchema = z.object({
     task_id: z.string().describe('The task ID to get output from'),
@@ -33,7 +46,7 @@ export const taskOutputTool = tool({
     description: taskOutputDescription,
     inputSchema: zodSchema(taskOutputInputSchema),
     outputSchema: zodSchema(taskOutputResultSchema),
-    execute: async ({ task_id, block, timeout }) => {
+    execute: async ({ task_id, block, timeout }, options) => {
         let task = getTask(task_id);
         if (!task) {
             return {
@@ -47,8 +60,15 @@ export const taskOutputTool = tool({
         }
 
         // If blocking and task is still running, wait for it
+        let steered = false;
         if (block && (task.status === 'running' || isAgentRunning(task_id))) {
-            await waitForAgent(task_id, timeout);
+            // A subagent's own TaskOutput is not the turn's: a steer leaves it be.
+            const hooks = toolHooksContext.getContext();
+            const nested = hooks?.sessionId?.startsWith('subagent:') === true;
+            const threadId = nested ? undefined : hooks?.threadId || getSubagentExecutionInfo()?.threadId;
+            const callId = (options as { toolCallId?: string } | undefined)?.toolCallId ?? '';
+            const outcome = await runPromotable(threadId, `TaskOutput:${task_id}:${callId}`, waitForAgent(task_id, timeout), () => true);
+            steered = outcome.promoted;
             // Refresh task after waiting
             task = getTask(task_id) || task;
         }
@@ -76,7 +96,7 @@ export const taskOutputTool = tool({
         return {
             task_id,
             status: task.status,
-            output: task.status === 'running' ? 'Task is still running...' : null,
+            output: task.status === 'running' ? (steered ? TASK_OUTPUT_STEERED_MESSAGE : 'Task is still running...') : null,
             error: null,
             createdAt: task.createdAt,
             updatedAt: task.updatedAt,
