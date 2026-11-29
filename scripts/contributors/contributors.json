@@ -1,0 +1,4958 @@
+{
+ "head": "4d9a070ce5f24608fc4858c5f25e9b64bc917b7f",
+ "issueAuthors": {
+  "yetone/alma#3": "yetone",
+  "yetone/alma#4": "yetone",
+  "yetone/alma#5": "github-actions[bot]",
+  "yetone/alma#6": "github-actions[bot]",
+  "yetone/alma#7": "github-actions[bot]",
+  "yetone/alma#8": "github-actions[bot]",
+  "yetone/alma#9": "yetone",
+  "yetone/alma#10": "yetone",
+  "yetone/alma#11": "yetone",
+  "yetone/alma#12": "yetone",
+  "yetone/alma#13": "yetone",
+  "yetone/alma#14": "yetone",
+  "yetone/alma#15": "yetone",
+  "yetone/alma#16": "yetone",
+  "yetone/alma#17": "yetone",
+  "yetone/alma#18": "yetone",
+  "yetone/alma#19": "yetone",
+  "yetone/alma#20": "yetone",
+  "yetone/alma#21": "yetone",
+  "yetone/alma#22": "yetone",
+  "yetone/alma#23": "yetone",
+  "yetone/alma#25": "yetone",
+  "yetone/alma#24": "yetone",
+  "yetone/alma#26": "yetone",
+  "yetone/alma#27": "github-actions[bot]",
+  "yetone/alma#28": "yetone",
+  "yetone/alma#29": "yetone",
+  "yetone/alma#30": "yetone",
+  "yetone/alma#31": "yetone",
+  "yetone/alma#32": "yetone",
+  "yetone/alma#33": "yetone",
+  "yetone/alma#34": "yetone",
+  "yetone/alma#35": "yetone",
+  "yetone/alma#36": "yetone",
+  "yetone/alma#37": "yetone",
+  "yetone/alma#38": "yetone",
+  "yetone/alma#39": "yetone",
+  "yetone/alma#40": "yetone",
+  "yetone/alma#41": "yetone",
+  "yetone/alma#43": "yetone",
+  "yetone/alma#42": "yetone",
+  "yetone/alma#44": "yetone",
+  "yetone/alma#45": "yetone",
+  "yetone/alma#46": "yetone",
+  "yetone/alma#47": "yetone",
+  "yetone/alma#48": "yetone",
+  "yetone/alma#49": "yetone",
+  "yetone/alma#50": "yetone",
+  "yetone/alma#51": "yetone",
+  "yetone/alma#52": "yetone",
+  "yetone/alma#53": "yetone",
+  "yetone/alma#54": "yetone",
+  "yetone/alma#55": "yetone",
+  "yetone/alma#56": "yetone",
+  "yetone/alma#57": "yetone",
+  "yetone/alma#58": "yetone",
+  "yetone/alma#59": "yetone",
+  "yetone/alma#60": "yetone",
+  "yetone/alma#61": "yetone",
+  "yetone/alma#62": "yetone",
+  "yetone/alma#63": "yetone",
+  "yetone/alma#65": "yetone",
+  "yetone/alma#64": "yetone",
+  "yetone/alma#66": "yetone",
+  "yetone/alma#67": "yetone",
+  "yetone/alma#68": "yetone",
+  "yetone/alma#69": "yetone",
+  "yetone/alma#70": "github-actions[bot]",
+  "yetone/alma#71": "yetone",
+  "yetone/alma#72": "yetone",
+  "yetone/alma#73": "yetone",
+  "yetone/alma#74": "yetone",
+  "yetone/alma#75": "yetone",
+  "yetone/alma#76": "yetone",
+  "yetone/alma#77": "yetone",
+  "yetone/alma#79": "yetone",
+  "yetone/alma#78": "yetone",
+  "yetone/alma#80": "yetone",
+  "yetone/alma#81": "yetone",
+  "yetone/alma#82": "yetone",
+  "yetone/alma#83": "yetone",
+  "yetone/alma#85": "github-actions[bot]",
+  "yetone/alma#84": "yetone",
+  "yetone/alma#86": "yetone",
+  "yetone/alma#87": "yetone",
+  "yetone/alma#88": "yetone",
+  "yetone/alma#90": "yetone",
+  "yetone/alma#89": "yetone",
+  "yetone/alma#91": "yetone",
+  "yetone/alma#92": "yetone",
+  "yetone/alma#93": "yetone",
+  "yetone/alma#94": "yetone",
+  "yetone/alma#95": "yetone",
+  "yetone/alma#96": "yetone",
+  "yetone/alma#97": "yetone",
+  "yetone/alma#98": "yetone",
+  "yetone/alma#99": "yetone",
+  "yetone/alma#100": "github-actions[bot]",
+  "yetone/alma#101": "yetone",
+  "yetone/alma#102": "yetone",
+  "yetone/alma#103": "yetone",
+  "yetone/alma#104": "github-actions[bot]",
+  "yetone/alma#105": "yetone",
+  "yetone/alma#106": "github-actions[bot]",
+  "yetone/alma#107": "github-actions[bot]",
+  "yetone/alma#108": "github-actions[bot]",
+  "yetone/alma#109": "github-actions[bot]",
+  "yetone/alma#110": "github-actions[bot]",
+  "yetone/alma#111": "github-actions[bot]",
+  "yetone/alma#112": "github-actions[bot]",
+  "yetone/alma#113": "github-actions[bot]",
+  "yetone/alma#114": "github-actions[bot]",
+  "yetone/alma#116": "github-actions[bot]",
+  "yetone/alma#117": "yetone",
+  "yetone/alma#115": "github-actions[bot]",
+  "yetone/alma#118": "github-actions[bot]",
+  "yetone/alma#119": "github-actions[bot]",
+  "yetone/alma#120": "github-actions[bot]",
+  "yetone/alma#121": "github-actions[bot]",
+  "yetone/alma#122": "github-actions[bot]",
+  "yetone/alma#123": "github-actions[bot]",
+  "yetone/alma#124": "github-actions[bot]",
+  "yetone/alma#125": "github-actions[bot]",
+  "yetone/alma#126": "github-actions[bot]",
+  "yetone/alma#127": "yetone",
+  "yetone/alma#128": "yetone",
+  "yetone/alma#129": "yetone",
+  "yetone/alma#130": "yetone",
+  "yetone/alma#131": "yetone",
+  "yetone/alma#132": "github-actions[bot]",
+  "yetone/alma#133": "github-actions[bot]",
+  "yetone/alma#134": "yetone",
+  "yetone/alma#135": "github-actions[bot]",
+  "yetone/alma#136": "github-actions[bot]",
+  "yetone/alma#137": "github-actions[bot]",
+  "yetone/alma#138": "github-actions[bot]",
+  "yetone/alma#139": "github-actions[bot]",
+  "yetone/alma#140": "github-actions[bot]",
+  "yetone/alma#144": "github-actions[bot]",
+  "yetone/alma#141": "yetone",
+  "yetone/alma#142": "yetone",
+  "yetone/alma#143": "yetone",
+  "yetone/alma#147": "github-actions[bot]",
+  "yetone/alma#145": "yetone",
+  "yetone/alma#146": "yetone",
+  "yetone/alma#149": "yetone",
+  "yetone/alma#152": "yetone",
+  "yetone/alma#154": "github-actions[bot]",
+  "yetone/alma#157": "yetone",
+  "yetone/alma#158": "Alma-human",
+  "yetone/alma#166": "Alma-human",
+  "yetone/alma#165": "Alma-human",
+  "yetone/alma#169": "Alma-human",
+  "yetone/alma#171": "Alma-human",
+  "yetone/alma#172": "github-actions[bot]",
+  "yetone/alma#164": "Alma-human",
+  "yetone/alma#173": "yetone",
+  "yetone/alma#176": "Alma-human",
+  "yetone/alma#177": "Alma-human",
+  "yetone/alma#178": "Alma-human",
+  "yetone/alma#179": "Alma-human",
+  "yetone/alma#180": "Alma-human",
+  "yetone/alma#183": "Alma-human",
+  "yetone/alma#184": "Alma-human",
+  "yetone/alma#182": "Alma-human",
+  "yetone/alma#185": "github-actions[bot]",
+  "yetone/alma#186": "Alma-human",
+  "yetone/alma#188": "github-actions[bot]",
+  "yetone/alma#187": "Alma-human",
+  "yetone/alma#189": "github-actions[bot]",
+  "yetone/alma#196": "github-actions[bot]",
+  "yetone/alma#197": "Alma-human",
+  "yetone/alma#198": "Alma-human",
+  "yetone/alma#215": "Alma-human",
+  "yetone/alma#218": "Alma-human",
+  "yetone/alma#221": "Alma-human",
+  "yetone/alma#220": "Alma-human",
+  "yetone/alma#228": "yetone",
+  "yetone/alma#227": "yetone",
+  "yetone/alma#229": "yetone",
+  "yetone/alma#230": "Alma-human",
+  "yetone/alma#232": "Alma-human",
+  "yetone/alma#233": "yetone",
+  "yetone/alma#234": "yetone",
+  "yetone/alma#238": "yetone",
+  "yetone/alma#239": "yetone",
+  "yetone/alma#237": "yetone",
+  "yetone/alma#241": "yetone",
+  "yetone/alma#240": "yetone",
+  "yetone/alma#243": "Alma-human",
+  "yetone/alma#249": "yetone",
+  "yetone/alma#247": "yetone",
+  "yetone/alma#250": "yetone",
+  "yetone/alma#245": "yetone",
+  "yetone/alma#251": "yetone",
+  "yetone/alma#253": "yetone",
+  "yetone/alma#257": "yetone",
+  "yetone/alma#256": "yetone",
+  "yetone/alma#255": "yetone",
+  "yetone/alma#261": "yetone",
+  "yetone/alma#262": "yetone",
+  "yetone/alma#263": "yetone",
+  "yetone/alma#264": "yetone",
+  "yetone/alma#266": "yetone",
+  "yetone/alma#267": "yetone",
+  "yetone/alma#269": "yetone",
+  "yetone/alma#270": "yetone",
+  "yetone/alma#271": "github-actions[bot]",
+  "yetone/alma#272": "yetone",
+  "yetone/alma#273": "yetone",
+  "yetone/alma#275": "github-actions[bot]",
+  "yetone/alma#277": "github-actions[bot]",
+  "yetone/alma#278": "github-actions[bot]",
+  "yetone/alma#279": "yetone",
+  "yetone/alma#281": "github-actions[bot]",
+  "yetone/alma#283": "github-actions[bot]",
+  "yetone/alma#282": "yetone",
+  "yetone/alma#284": "yetone",
+  "yetone/alma#285": "yetone",
+  "yetone/alma#286": "yetone",
+  "yetone/alma#288": "github-actions[bot]",
+  "yetone/alma#289": "github-actions[bot]",
+  "yetone/alma#291": "yetone",
+  "yetone/alma#292": "github-actions[bot]",
+  "yetone/alma#294": "yetone",
+  "yetone/alma#299": "github-actions[bot]",
+  "yetone/alma#300": "yetone",
+  "yetone/alma#301": "github-actions[bot]",
+  "yetone/alma#302": "github-actions[bot]",
+  "yetone/alma#304": "github-actions[bot]",
+  "yetone/alma#305": "github-actions[bot]",
+  "yetone/alma#306": "github-actions[bot]",
+  "yetone/alma#308": "github-actions[bot]",
+  "yetone/alma#309": "github-actions[bot]",
+  "yetone/alma#310": "github-actions[bot]",
+  "yetone/alma#311": "yetone",
+  "yetone/alma#312": "yetone",
+  "yetone/alma#313": "yetone",
+  "yetone/alma#315": "github-actions[bot]",
+  "yetone/alma#316": "github-actions[bot]",
+  "yetone/alma#317": "github-actions[bot]",
+  "yetone/alma#318": "github-actions[bot]",
+  "yetone/alma#319": "github-actions[bot]",
+  "yetone/alma#320": "github-actions[bot]",
+  "yetone/alma#321": "github-actions[bot]",
+  "yetone/alma#322": "github-actions[bot]",
+  "yetone/alma#323": "github-actions[bot]",
+  "yetone/alma#324": "github-actions[bot]",
+  "yetone/alma#325": "github-actions[bot]",
+  "yetone/alma#326": "github-actions[bot]",
+  "yetone/alma#327": "github-actions[bot]",
+  "yetone/alma#328": "github-actions[bot]",
+  "yetone/alma#329": "github-actions[bot]",
+  "yetone/alma#330": "github-actions[bot]",
+  "yetone/alma#331": "github-actions[bot]",
+  "yetone/alma#332": "github-actions[bot]",
+  "yetone/alma#333": "yetone",
+  "yetone/alma#334": "github-actions[bot]",
+  "yetone/alma#340": "github-actions[bot]",
+  "yetone/alma#341": "github-actions[bot]",
+  "yetone/alma#342": "github-actions[bot]",
+  "yetone/alma#343": "github-actions[bot]",
+  "yetone/alma#344": "github-actions[bot]",
+  "yetone/alma#345": "github-actions[bot]",
+  "yetone/alma#346": "github-actions[bot]",
+  "yetone/alma#347": "github-actions[bot]",
+  "yetone/alma#348": "github-actions[bot]",
+  "yetone/alma#349": "github-actions[bot]",
+  "yetone/alma#350": "github-actions[bot]",
+  "yetone/alma#351": "github-actions[bot]",
+  "yetone/alma#352": "github-actions[bot]",
+  "yetone/alma#353": "github-actions[bot]",
+  "yetone/alma#354": "github-actions[bot]",
+  "yetone/alma#355": "github-actions[bot]",
+  "yetone/alma#356": "github-actions[bot]",
+  "yetone/alma#357": "github-actions[bot]",
+  "yetone/alma#358": "github-actions[bot]",
+  "yetone/alma#359": "github-actions[bot]",
+  "yetone/alma#360": "github-actions[bot]",
+  "yetone/alma#361": "github-actions[bot]",
+  "yetone/alma#362": "github-actions[bot]",
+  "yetone/alma#363": "github-actions[bot]",
+  "yetone/alma#364": "github-actions[bot]",
+  "yetone/alma#365": "github-actions[bot]",
+  "yetone/alma#366": "github-actions[bot]",
+  "yetone/alma#367": "github-actions[bot]",
+  "yetone/alma#368": "github-actions[bot]",
+  "yetone/alma#370": "github-actions[bot]",
+  "yetone/alma#371": "github-actions[bot]",
+  "yetone/alma#372": "github-actions[bot]",
+  "yetone/alma#373": "github-actions[bot]",
+  "yetone/alma#374": "github-actions[bot]",
+  "yetone/alma#375": "github-actions[bot]",
+  "yetone/alma#376": "github-actions[bot]",
+  "yetone/alma#378": "github-actions[bot]",
+  "yetone/alma#379": "github-actions[bot]",
+  "yetone/alma#380": "github-actions[bot]",
+  "yetone/alma#382": "github-actions[bot]",
+  "yetone/alma#383": "github-actions[bot]",
+  "yetone/alma#384": "github-actions[bot]",
+  "yetone/alma#385": "github-actions[bot]",
+  "yetone/alma#386": "github-actions[bot]",
+  "yetone/alma#387": "github-actions[bot]",
+  "yetone/alma#388": "github-actions[bot]",
+  "yetone/alma#389": "github-actions[bot]",
+  "yetone/alma#390": "github-actions[bot]",
+  "yetone/alma#391": "github-actions[bot]",
+  "yetone/alma#392": "github-actions[bot]",
+  "yetone/alma#393": "github-actions[bot]",
+  "yetone/alma#394": "github-actions[bot]",
+  "yetone/alma#395": "github-actions[bot]",
+  "yetone/alma#396": "github-actions[bot]",
+  "yetone/alma#397": "github-actions[bot]",
+  "yetone/alma#398": "github-actions[bot]",
+  "yetone/alma#399": "github-actions[bot]",
+  "yetone/alma#400": "github-actions[bot]",
+  "yetone/alma#401": "github-actions[bot]",
+  "yetone/alma#402": "github-actions[bot]",
+  "yetone/alma#403": "github-actions[bot]",
+  "yetone/alma#405": "github-actions[bot]",
+  "yetone/alma#406": "github-actions[bot]",
+  "yetone/alma#407": "github-actions[bot]",
+  "yetone/alma#408": "github-actions[bot]",
+  "yetone/alma#409": "github-actions[bot]",
+  "yetone/alma#410": "github-actions[bot]",
+  "yetone/alma#411": "github-actions[bot]",
+  "yetone/alma#412": "github-actions[bot]",
+  "yetone/alma#413": "github-actions[bot]",
+  "yetone/alma#414": "github-actions[bot]",
+  "yetone/alma#415": "github-actions[bot]",
+  "yetone/alma#416": "github-actions[bot]",
+  "yetone/alma#417": "github-actions[bot]",
+  "yetone/alma#418": "github-actions[bot]",
+  "yetone/alma#420": "yetone",
+  "yetone/alma#421": "yetone",
+  "yetone/alma#419": "yetone",
+  "yetone/alma#422": "github-actions[bot]",
+  "yetone/alma#423": "github-actions[bot]",
+  "yetone/alma#424": "github-actions[bot]",
+  "yetone/alma#425": "github-actions[bot]",
+  "yetone/alma#426": "github-actions[bot]",
+  "yetone/alma#427": "yetone",
+  "yetone/alma#428": "yetone",
+  "yetone/alma#429": "github-actions[bot]",
+  "yetone/alma#430": "github-actions[bot]",
+  "yetone/alma#431": "github-actions[bot]",
+  "yetone/alma#432": "github-actions[bot]",
+  "yetone/alma#433": "github-actions[bot]",
+  "yetone/alma#434": "github-actions[bot]",
+  "yetone/alma#435": "github-actions[bot]",
+  "yetone/alma#436": "github-actions[bot]",
+  "yetone/alma#437": "github-actions[bot]",
+  "yetone/alma#438": "github-actions[bot]",
+  "yetone/alma#439": "github-actions[bot]",
+  "yetone/alma#440": "github-actions[bot]",
+  "yetone/alma#441": "github-actions[bot]",
+  "yetone/alma#442": "github-actions[bot]",
+  "yetone/alma#443": "github-actions[bot]",
+  "yetone/alma#444": "yetone",
+  "yetone/alma#446": "github-actions[bot]",
+  "yetone/alma#445": "yetone",
+  "yetone/alma#447": "github-actions[bot]",
+  "yetone/alma#448": "yetone",
+  "yetone/alma#452": "github-actions[bot]",
+  "yetone/alma#455": "yetone",
+  "yetone/alma#453": "yetone",
+  "yetone/alma#456": "github-actions[bot]",
+  "yetone/alma#454": "yetone",
+  "yetone/alma#458": "github-actions[bot]",
+  "yetone/alma#457": "yetone",
+  "yetone/alma#460": "github-actions[bot]",
+  "yetone/alma#461": "github-actions[bot]",
+  "yetone/alma#462": "yetone",
+  "yetone/alma#463": "github-actions[bot]",
+  "yetone/alma#464": "yetone",
+  "yetone/alma#465": "github-actions[bot]",
+  "yetone/alma#467": "yetone",
+  "yetone/alma#468": "github-actions[bot]",
+  "yetone/alma#469": "github-actions[bot]",
+  "yetone/alma#470": "github-actions[bot]",
+  "yetone/alma#471": "github-actions[bot]",
+  "yetone/alma#472": "yetone",
+  "yetone/alma#473": "yetone",
+  "yetone/alma#474": "github-actions[bot]",
+  "yetone/alma#475": "github-actions[bot]",
+  "yetone/alma#476": "github-actions[bot]",
+  "yetone/alma#477": "yetone",
+  "yetone/alma#478": "yetone",
+  "yetone/alma#480": "github-actions[bot]",
+  "yetone/alma#485": "yetone",
+  "yetone/alma#484": "yetone",
+  "yetone/alma#487": "yetone",
+  "yetone/alma#488": "yetone",
+  "yetone/alma#490": "github-actions[bot]",
+  "yetone/alma#489": "yetone",
+  "yetone/alma#491": "yetone",
+  "yetone/alma#493": "yetone",
+  "yetone/alma#498": "github-actions[bot]",
+  "yetone/alma#499": "yetone",
+  "yetone/alma#29564": "",
+  "yetone/alma#32371": "",
+  "yetone/alma#35859": "",
+  "yetone/alma#27079": "",
+  "yetone/alma#35932": "",
+  "yetone/alma#31283": "",
+  "yetone/alma#38250": "",
+  "yetone/alma#36966": "",
+  "yetone/alma#31590": "",
+  "yetone/alma#31379": "",
+  "yetone/alma#37557": "",
+  "yetone/alma#27458": "",
+  "yetone/alma#33083": "",
+  "yetone/alma#36527": "",
+  "yetone/alma#36876": "",
+  "yetone/alma#31314": "",
+  "yetone/alma#37228": "",
+  "yetone/alma#37066": "",
+  "yetone/alma#37206": "",
+  "yetone/alma#37223": "",
+  "yetone/alma#37476": "",
+  "yetone/alma#35454": "",
+  "yetone/alma#33276": "",
+  "yetone/alma#35102": "",
+  "yetone/alma#26244": "",
+  "yetone/alma#30882": "",
+  "yetone/alma#35090": "",
+  "yetone/alma#35067": "",
+  "yetone/alma#35033": "",
+  "yetone/alma#24425": "",
+  "yetone/alma#31527": "",
+  "yetone/alma#31957": "",
+  "yetone/alma#35715": "",
+  "yetone/alma#36680": "",
+  "yetone/alma#38155": "",
+  "yetone/alma#38558": "",
+  "yetone/alma#38565": "",
+  "yetone/alma#38188": "",
+  "yetone/alma-releases#84": "lianxin255",
+  "yetone/alma-releases#148": "ferocknew",
+  "yetone/alma-releases#220": "houzixiashanxiedaima",
+  "yetone/alma-releases#434": "logicrw",
+  "yetone/alma-releases#548": "bondtesty",
+  "yetone/alma-releases#475": "logicrw",
+  "yetone/alma-releases#566": "helongjk",
+  "yetone/alma-releases#568": "helongjk",
+  "yetone/alma-releases#68": "zacharyis21"
+ },
+ "xAccounts": {
+  "zacharyis21": "zacharyis21"
+ },
+ "people": [
+  {
+   "name": "sukkk",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1266",
+     "what": [
+      "\"/\" in an agy chat offers agy's own commands, and a codex \"/status\" sent from the chat turns to the screen when herdr names no process"
+     ]
+    },
+    {
+     "v": "0.4.1265",
+     "what": [
+      "a \"/\" typed at a line's start or between words opens the command and skill picker"
+     ]
+    },
+    {
+     "v": "0.4.1260",
+     "what": [
+      "a file sent with alma send file shows its card"
+     ]
+    },
+    {
+     "v": "0.4.1259",
+     "what": [
+      "Windows behind its lock screen tells the phone so"
+     ]
+    },
+    {
+     "v": "0.4.1249",
+     "what": [
+      "a chat card says \"<agent> is on it\" only while the agent works",
+      "an Antigravity chat begun in the Antigravity app shows its whole conversation"
+     ]
+    },
+    {
+     "v": "0.4.1227",
+     "what": [
+      "scrolling a conversation no longer opens a message's long-press menu"
+     ]
+    },
+    {
+     "v": "0.4.1206",
+     "what": [
+      "on Windows a finger swiping in the chat, the sidebar or a side panel scrolls it, and coasts on after a flick, instead of selecting text"
+     ]
+    },
+    {
+     "v": "0.4.1191",
+     "what": [
+      "the wheel scrolls a PDF in the side preview and turns its pages past the ends"
+     ]
+    },
+    {
+     "v": "0.4.1189",
+     "what": [
+      "an Antigravity pane on Windows shows its conversation"
+     ]
+    },
+    {
+     "v": "0.4.1127",
+     "what": [
+      "Windows and Linux stop showing what only macOS can do"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tokensflow",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1264",
+     "what": [
+      "a relay that fails falls back to the direct road, and the tailnet is probed beside the LAN with its own longer waits (iOS + Android)"
+     ]
+    },
+    {
+     "v": "0.4.1232",
+     "what": [
+      "auto-archive inactive chats"
+     ]
+    }
+   ],
+   "x": "tokensflow",
+   "xpic": "2037731232294014976/PPepHWG7_normal.jpg"
+  },
+  {
+   "name": "cheer",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1261",
+     "what": [
+      "one unrelated 400 no longer leaves a model blind until restart"
+     ]
+    },
+    {
+     "v": "0.4.816",
+     "what": [
+      "an image pasted for a DeepSeek-provider model marked as seeing images reaches the model"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "zacharyis21",
+   "via": [
+    "GitHub"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1261",
+     "what": [
+      "one unrelated 400 no longer leaves a model blind until restart"
+     ]
+    }
+   ],
+   "github": "zacharyis21"
+  },
+  {
+   "name": "羡鱼",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1259",
+     "what": [
+      "the trackpad's right edge scrolls"
+     ]
+    },
+    {
+     "v": "0.4.1250",
+     "what": [
+      "the remote desktop's trackpad comes in mouse mode whoever draws the pointer, as on iOS"
+     ]
+    },
+    {
+     "v": "0.4.1245",
+     "what": [
+      "mouse mode upright puts the computer's picture on top and a trackpad between it and the keys, as a laptop's deck; zoomed or sideways the picture takes the room back"
+     ]
+    },
+    {
+     "v": "0.4.1191",
+     "what": [
+      "an unchanged thread comes back as a 304 through the tunnel"
+     ]
+    },
+    {
+     "v": "0.4.1162",
+     "what": [
+      "a long conversation on another computer is no longer read whole again and again over the relay"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tangcuyu",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1253",
+     "what": [
+      "the phone's picture of the sidebar browser no longer breaks into flickering stripes"
+     ]
+    },
+    {
+     "v": "0.4.1243",
+     "what": [
+      "the herdr terminal in a paired computer's Alma window sizes the pane to the view"
+     ]
+    },
+    {
+     "v": "0.4.1239",
+     "what": [
+      "the phone's quality switch reaches a Linux or Windows desktop"
+     ]
+    },
+    {
+     "v": "0.4.1235",
+     "what": [
+      "a herdr pane's screen arrives on first open"
+     ]
+    },
+    {
+     "v": "0.4.1229",
+     "what": [
+      "the tray menu follows the UI language"
+     ]
+    },
+    {
+     "v": "0.4.1220",
+     "what": [
+      "a Claude pane keeps its chat across an Alma restart"
+     ]
+    },
+    {
+     "v": "0.4.1217",
+     "what": [
+      "a standalone alma-server updates itself, and the phone can check and install"
+     ]
+    },
+    {
+     "v": "0.4.1201",
+     "what": [
+      "查看 shell 输出 reads as a terminal, not as the background shell's JSON"
+     ]
+    },
+    {
+     "v": "0.4.1200",
+     "what": [
+      "a file the chat wrote outside its folder opens in Files instead of \"alma api 403: Access denied\""
+     ]
+    },
+    {
+     "v": "0.4.1198",
+     "what": [
+      "Settings → Web Search → Cookie Management → Import takes a copied Cookie header, Cookie-Editor's Header String, a DevTools \"Copy as cURL\" or a cookies.txt as well as Cookie-Editor JSON"
+     ]
+    },
+    {
+     "v": "0.4.1194",
+     "what": [
+      "subagents open cleanly and a running turn shows it, as on iOS",
+      "switching back to a chat whose turn is still editing files no longer lays out every diff of that turn on one frame"
+     ]
+    },
+    {
+     "v": "0.4.1188",
+     "what": [
+      "a herdr skill turned off in Settings → Skills keeps coding work in the main conversation"
+     ]
+    },
+    {
+     "v": "0.4.1186",
+     "what": [
+      "the new-workspace folder picker reaches every drive of a Windows computer",
+      "an SSH remote that is still signing in gets 25s more and isn't killed mid-login, a timeout says whether sign-in or the command hung and what to do, and a Windows host is named as one instead of \"Dire…",
+      "Alma's disc on the home header is whole"
+     ]
+    },
+    {
+     "v": "0.4.1166",
+     "what": [
+      "every model call of a turn names its chat as x-session-id"
+     ]
+    },
+    {
+     "v": "0.4.1162",
+     "what": [
+      "back from the agents' page to a long conversation and collapsing the sidebar no longer stall on Linux"
+     ]
+    },
+    {
+     "v": "0.4.1150",
+     "what": [
+      "an AppImage self-update no longer leaves the old version's runtime running"
+     ]
+    },
+    {
+     "v": "0.4.1143",
+     "what": [
+      "a chat's first load over the relay is no longer restarted by the reconnect that should help it"
+     ]
+    },
+    {
+     "v": "0.4.1137",
+     "what": [
+      "a conversation on the computer opens at once instead of spinning"
+     ]
+    },
+    {
+     "v": "0.4.1134",
+     "what": [
+      "a turn whose upstream hangs behind Magpie times out and retries instead of streaming nothing until a restart"
+     ]
+    },
+    {
+     "v": "0.4.1126",
+     "what": [
+      "a streamed thought follows in the frame it grows",
+      "the Reconnecting… pill no longer wipes what is being typed"
+     ]
+    },
+    {
+     "v": "0.4.1125",
+     "what": [
+      "a Codex pane stays on its own thread while another Codex in the same folder writes too",
+      "agent steps keep their live tail for the whole turn",
+      "typing into the remote screen drops no characters"
+     ]
+    },
+    {
+     "v": "0.4.1123",
+     "what": [
+      "live thinking streams as the reply does"
+     ]
+    },
+    {
+     "v": "0.4.1121",
+     "what": [
+      "opening a chat no longer jumps"
+     ]
+    },
+    {
+     "v": "0.4.1110",
+     "what": [
+      "a chat holding a widget no longer crashes on open, and the tunnel no longer drops on one lost pong or a VPN flap; Android 4.53"
+     ]
+    },
+    {
+     "v": "0.4.1105",
+     "what": [
+      "a custom OpenAI Chat turn asks for streamed usage, as ai-model.ts does",
+      "the context gauge follows a turn step by step"
+     ]
+    },
+    {
+     "v": "0.4.1104",
+     "what": [
+      "a hashline Edit card names its file and shows its edits"
+     ]
+    },
+    {
+     "v": "0.4.1094",
+     "what": [
+      "closing Working folds the open running thread too"
+     ]
+    },
+    {
+     "v": "0.4.1092",
+     "what": [
+      "quitting Alma no longer leaves lark-cli running for a minute",
+      "a reply no longer jumps up when its turn ends"
+     ]
+    },
+    {
+     "v": "0.4.1087",
+     "what": [
+      "herdr's socket calls go through the Go server"
+     ]
+    },
+    {
+     "v": "0.4.1086",
+     "what": [
+      "the model calls Node makes for a Go turn name its chat too"
+     ]
+    },
+    {
+     "v": "0.4.1084",
+     "what": [
+      "the spinner turns smoothly instead of stepping a spoke ten times a second, which read as a stutter on the sub-agent sheet; Android 4.49"
+     ]
+    },
+    {
+     "v": "0.4.1083",
+     "what": [
+      "a big Markdown file previews without freezing the sheet or crashing"
+     ]
+    },
+    {
+     "v": "0.4.1060",
+     "what": [
+      "clicks, drags and hover reach a herdr pane's program that asked for the mouse (SGR or legacy reports, Shift/Option still selects), and the right-click menu gets \"Send right-clicks to the program\""
+     ]
+    },
+    {
+     "v": "0.4.1009",
+     "what": [
+      "a long press in the composer selects text, never talks"
+     ]
+    },
+    {
+     "v": "0.4.1003",
+     "what": [
+      "a streamed reply no longer re-sends every tool output with each chunk"
+     ]
+    },
+    {
+     "v": "0.4.979",
+     "what": [
+      "the agent's Bash tool runs in bash when the login shell is fish, nu, xonsh or elvish"
+     ]
+    },
+    {
+     "v": "0.4.978",
+     "what": [
+      "Linux dictation no longer spins for minutes"
+     ]
+    },
+    {
+     "v": "0.4.957",
+     "what": [
+      "the Linux window no longer vanishes when the in-app browser sets up a session"
+     ]
+    },
+    {
+     "v": "0.4.939",
+     "what": [
+      "a reply stuck behind a lost delta was refetched every 3s for the rest of the turn"
+     ]
+    },
+    {
+     "v": "0.4.908",
+     "what": [
+      "an update several versions ahead lists every version's notes again when GitHub's API refuses"
+     ]
+    },
+    {
+     "v": "0.4.882",
+     "what": [
+      "an update several versions ahead lists every version's notes, under each version, in the update dialog and Settings → About"
+     ]
+    },
+    {
+     "v": "0.4.864",
+     "what": [
+      "alma herdr run / keys / read type into a pane's terminal, a shell with no agent in it too"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "dalek",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1251",
+     "what": [
+      "an OpenAI-compatible endpoint that refuses cache_control gets the request again without it, and none after"
+     ]
+    },
+    {
+     "v": "0.4.1247",
+     "what": [
+      "answer a tool approval from the phone"
+     ]
+    },
+    {
+     "v": "0.4.1243",
+     "what": [
+      "a model request with a Magpie gateway key names Alma first in its User-Agent"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Alex",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1244",
+     "what": [
+      "a scheduled update restarts Alma on Linux desktops that don't report idle time"
+     ]
+    },
+    {
+     "v": "0.4.1211",
+     "what": [
+      "update schedule (every 30 min / daily at a time / manual) and an automatic restart once nothing is running"
+     ]
+    },
+    {
+     "v": "0.4.1115",
+     "what": [
+      "a Chat setting hides the suggested prompts under the composer on a new chat, and stops fetching them while off"
+     ]
+    },
+    {
+     "v": "0.4.822",
+     "what": [
+      "a message sent in an old thread brings it to the top of the sidebar (under the favorites)"
+     ]
+    },
+    {
+     "v": "0.4.188",
+     "what": [
+      "on a Linux AppImage the chosen app icon also shows in the app launcher"
+     ]
+    },
+    {
+     "v": "0.4.187",
+     "what": [
+      "a running conversation no longer loses its spinner when a late thread_updated arrives"
+     ]
+    },
+    {
+     "v": "0.4.184",
+     "what": [
+      "a WS patch during the first thread-list fetch no longer leaves the sidebar empty until reload"
+     ]
+    },
+    {
+     "v": "0.4.180",
+     "what": [
+      "conversation list no longer stays blank after launch on tiling Wayland compositors"
+     ]
+    },
+    {
+     "v": "0.4.170",
+     "what": [
+      "don't let a leftover window cancel quit and block macOS restart",
+      "Outputs button moves into the bare corner when window controls are hidden"
+     ]
+    },
+    {
+     "v": "0.4.168",
+     "what": [
+      "hide the window-control cluster on tiling compositors"
+     ]
+    },
+    {
+     "v": "0.4.166",
+     "what": [
+      "use the system notification daemon on Linux",
+      "explain a stale AppImage mount instead of a bare \"bun: No such file\""
+     ]
+    },
+    {
+     "v": "0.4.103",
+     "what": [
+      "a new chat starts at the reasoning effort you last picked instead of snapping back to medium"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "PZzJMtKm1y73207",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1243",
+     "what": [
+      "a Bash approval card says why it asks",
+      "a long task waits for its approval instead of failing while you are away"
+     ]
+    },
+    {
+     "v": "0.4.1095",
+     "what": [
+      "google-drive"
+     ]
+    },
+    {
+     "v": "0.4.1061",
+     "what": [
+      "Ask only for high-risk commands"
+     ]
+    }
+   ],
+   "x": "PZzJMtKm1y73207",
+   "xpic": "2123759245636370432/JSXX_pfG_normal.jpg"
+  },
+  {
+   "name": "Sloan",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1242",
+     "what": [
+      "a file preview reopened, or changed on disk, reads the file again"
+     ]
+    },
+    {
+     "v": "0.4.966",
+     "what": [
+      "a project with a long name keeps its New chat button in a narrow sidebar"
+     ]
+    },
+    {
+     "v": "0.4.960",
+     "what": [
+      "switching sidebar workspace no longer carries the open chat's project along"
+     ]
+    },
+    {
+     "v": "0.4.939",
+     "what": [
+      "sidebar workspaces"
+     ]
+    },
+    {
+     "v": "0.4.911",
+     "what": [
+      "a chat of thousands of tool calls no longer lags"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "hiQianFan",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1235",
+     "what": [
+      "Appearance \"System\" follows the phone again, the open Settings sheet included, and keeps following when the phone switches"
+     ]
+    }
+   ],
+   "x": "hiQianFan",
+   "xpic": "2102301215317192704/A8AyQHFk_normal.jpg"
+  },
+  {
+   "name": "lxcontract",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1232",
+     "what": [
+      "Collapse all / Expand all moves to the user message's toolbar and covers the whole turn",
+      "Collapse all / Expand all moves under the user message and covers the whole turn"
+     ]
+    },
+    {
+     "v": "0.4.1215",
+     "what": [
+      "fold or open all of a turn's tool calls and thinking in one tap"
+     ]
+    },
+    {
+     "v": "0.4.1109",
+     "what": [
+      "Fast for Codex over ACP"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "0XF4",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1230",
+     "what": [
+      "a model's options save when the provider's stored model list lacks it"
+     ]
+    },
+    {
+     "v": "0.4.1225",
+     "what": [
+      "Settings › Agents shows the built-in crew in the UI language"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Miaouqb5l",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1228",
+     "what": [
+      "a swarm's workers are listed once, under their coordinator"
+     ]
+    },
+    {
+     "v": "0.4.1219",
+     "what": [
+      "a main chat's sub-agents are listed once, indented under it in every section"
+     ]
+    },
+    {
+     "v": "0.4.1007",
+     "what": [
+      "a finished agent's dot is emerald, as on desktop"
+     ]
+    }
+   ],
+   "x": "Miaouqb5l",
+   "xpic": "2115701906089869312/tdFwxOCP_normal.jpg"
+  },
+  {
+   "name": "Kano",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1227",
+     "what": [
+      "a relay connect no longer dies with the request that started it"
+     ]
+    },
+    {
+     "v": "0.4.1150",
+     "what": [
+      "an AppImage self-update no longer leaves the old version's runtime running"
+     ]
+    },
+    {
+     "v": "0.4.170",
+     "what": [
+      "closing the window on a tiling compositor hides to tray again"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "DgdOahd58462",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1221",
+     "what": [
+      "Alma no longer opens to an endless spinner after an update"
+     ]
+    }
+   ],
+   "x": "DgdOahd58462",
+   "xpic": "2024554976752832512/l-ZSc5MA_normal.png"
+  },
+  {
+   "name": "stlomib",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1218",
+     "what": [
+      "the window no longer comes back stuck covering the whole screen after full screen"
+     ]
+    }
+   ],
+   "x": "stlomib",
+   "xpic": "1669626734336167936/gRpdrJad_normal.jpg"
+  },
+  {
+   "name": "soulz",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1216",
+     "what": [
+      "select text or double-click a line in a message or a file to quote it into the reply"
+     ]
+    },
+    {
+     "v": "0.4.1212",
+     "what": [
+      "release notes in the UI language"
+     ]
+    },
+    {
+     "v": "0.4.1189",
+     "what": [
+      "Git panel select-all checkbox leads each section header"
+     ]
+    },
+    {
+     "v": "0.4.849",
+     "what": [
+      "a host whose node is set up in .bash_profile/.zprofile, by a lazy-loading nvm or an alias gets file tools"
+     ]
+    },
+    {
+     "v": "0.4.832",
+     "what": [
+      "the built-in browser says why a page didn't load"
+     ]
+    },
+    {
+     "v": "0.4.816",
+     "what": [
+      "the built-in browser opens Tailscale addresses"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "顺子",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1213",
+     "what": [
+      "a notice whose post timed out is posted once, not once per retry"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "nb5p",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1207",
+     "what": [
+      "the browser PiP stays with the main window instead of floating over every app"
+     ]
+    },
+    {
+     "v": "0.4.990",
+     "what": [
+      "a reply with a stray </summary> no longer crashes the app"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "suspen",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1207",
+     "what": [
+      "the macOS window's traffic lights are the system's size on macOS 26 and later, and its corners follow AppKit's own radius"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Been",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1204",
+     "what": [
+      "a pinch beside a single window's picture zooms it, and the scroll strip sits at the screen's edge",
+      "the remote screen's touch view covers the whole room, so a pinch on the black beside a single window's picture zooms it, as on iOS",
+      "a phone's scroll on a single window brings that window forward first, as a press does, and its scrollbar is mirrored only where it is uncovered"
+     ]
+    },
+    {
+     "v": "0.4.1203",
+     "what": [
+      "a project's menu says just \"New Chat\""
+     ]
+    },
+    {
+     "v": "0.4.1105",
+     "what": [
+      "the connection log exports as a .txt file"
+     ]
+    },
+    {
+     "v": "0.4.1103",
+     "what": [
+      "a new screen-share session gets its first picture, and a tap shows without a zoom",
+      "what a tap does on a shared screen shows at once, not after a zoom"
+     ]
+    },
+    {
+     "v": "0.4.1090",
+     "what": [
+      "FireRedASR no longer crashes the second hold to talk",
+      "a remote screen that comes out black after a lit picture is held back and the capture made anew, as a zoom does"
+     ]
+    },
+    {
+     "v": "0.4.1088",
+     "what": [
+      "a still screen's last frame stays itself on the phone"
+     ]
+    },
+    {
+     "v": "0.4.1084",
+     "what": [
+      "a still remote screen keeps its picture"
+     ]
+    },
+    {
+     "v": "0.4.1083",
+     "what": [
+      "the remote screen redraws its last picture while no frame comes"
+     ]
+    },
+    {
+     "v": "0.4.1080",
+     "what": [
+      "a phone that comes to watch the Mac wakes its display"
+     ]
+    },
+    {
+     "v": "0.4.1007",
+     "what": [
+      "a press on an overlay scroll bar's track reaches the row under it"
+     ]
+    },
+    {
+     "v": "0.4.925",
+     "what": [
+      "the folder pickers for a new project, a workspace and a plugin have a New Folder button on macOS"
+     ]
+    },
+    {
+     "v": "0.4.893",
+     "what": [
+      "Settings' Restore defaults is the active nav row's ↺, shown only while the page has something to put back"
+     ]
+    },
+    {
+     "v": "0.4.845",
+     "what": [
+      "files dropped anywhere on the conversation attach to the composer, not only on the composer itself"
+     ]
+    },
+    {
+     "v": "0.4.844",
+     "what": [
+      "a message that failed to send offers Edit and Delete beside Retry; remote screen in mouse mode gets a scroll strip on the right edge and a Natural scrolling toggle under Settings → Advanced; hold-to-…"
+     ]
+    },
+    {
+     "v": "0.4.361",
+     "what": [
+      "Alma threads with an unread reply show a count on the Alma side of the toggle while in herdr"
+     ]
+    },
+    {
+     "v": "0.4.285",
+     "what": [
+      "show an outlined star while a favorite is on its way to the Mac"
+     ]
+    },
+    {
+     "v": "0.4.280",
+     "what": [
+      "scope thread search to the project before candidate caps; CLI shows hit excerpts"
+     ]
+    },
+    {
+     "v": "0.4.260",
+     "what": [
+      "compute a sprint's verdict from the contract, not the evaluator's overallPassed"
+     ]
+    },
+    {
+     "v": "0.4.215",
+     "what": [
+      "a long unbroken error (e.g. an HTML 503 page) wraps inside the subagent card instead of spilling out of it",
+      "reopening a PDF, or restarting/updating Alma, returns to the page you were on"
+     ]
+    },
+    {
+     "v": "0.4.204",
+     "what": [
+      "a text-only endpoint that rejects an image no longer wedges the thread"
+     ]
+    },
+    {
+     "v": "0.4.108",
+     "what": [
+      "bold that ends in Chinese punctuation renders bold instead of showing its asterisks. CommonMark will not close a ** run whose inner edge is punctuation when a letter follows it, which is how most CJK…"
+     ]
+    },
+    {
+     "v": "0.4.106",
+     "what": [
+      "an untitled 新建聊天 thread no longer jumps to the top of the 简洁/GTD list. getThreads hoisted the first thread titled 'New Chat' above everything, judged by title alone, so an old thread whose title was …",
+      "the 从哪里继续 search box no longer flashes a popup closed the moment it is clicked. The field opens the reference picker on focus, and the very same focusin then reached the popover's freshly registered …"
+     ]
+    },
+    {
+     "v": "0.4.105",
+     "what": [
+      "drafting now lives in the consult pane. The card's separate draft box (a hint input plus a 让 Alma 起草 button) is gone. An empty card shows one quiet line that opens 咨询, and the pane has a 起草卡片 button …"
+     ]
+    },
+    {
+     "v": "0.4.104",
+     "what": [
+      "scrolling to the end of a new chat no longer snaps back to your message. After a send, the page holds your bubble at the top, and every stream tick re-pinned to that bubble, even after the reader had…"
+     ]
+    },
+    {
+     "v": "0.4.103",
+     "what": [
+      "the custom-range calendar marks days that carry something"
+     ]
+    },
+    {
+     "v": "0.4.101",
+     "what": [
+      "the scratch reference tray is keyboard-driven",
+      "clicking into the in-app browser's address bar selects the whole URL, like a browser",
+      "Alma can rename a conversation, and auto-titling never overwrites a manual rename",
+      "rename a chat on the phone"
+     ]
+    },
+    {
+     "v": "0.0.982",
+     "what": [
+      "IME-safe @/slash pickers"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "psiKENT",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1203",
+     "what": [
+      "a chat Alma opened for a task quits its agent ~10 min after the task is over, and a follow never stopped no longer keeps an agent up for days"
+     ]
+    },
+    {
+     "v": "0.4.362",
+     "what": [
+      "Thinking and tool-run indicators draw 20 frames a second instead of 60",
+      "stop forcing a full style recalc on every render while a reply streams"
+     ]
+    },
+    {
+     "v": "0.4.354",
+     "what": [
+      "the caret blink holds each level instead of fading every frame, so the window isn't recomposited at display rate while typing"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pseudoyu",
+   "via": [
+    "WeChat",
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1202",
+     "what": [
+      "relay.alma.now runs alma-relay 1.5.1"
+     ]
+    },
+    {
+     "v": "0.4.1200",
+     "what": [
+      "one thread's page can no longer storm the relay",
+      "native.log keeps nine rotated files of 10 MB (native.log.1 … .9) instead of one of 5 MB, and rotates by copy and truncate",
+      "the native app's alma-server/lib carries embedding.worker.js and messageScan.worker.js"
+     ]
+    },
+    {
+     "v": "0.4.1162",
+     "what": [
+      "a send is sent again only when a snapshot proves it lost, the composer's sent-echo guard holds until the first edit, and thread-list fetches are coalesced (iOS + Android)"
+     ]
+    },
+    {
+     "v": "0.4.1158",
+     "what": [
+      "a remote computer takes the faster road and comes back soon after sleep"
+     ]
+    },
+    {
+     "v": "0.4.1154",
+     "what": [
+      "android 4.79 (vc 134): after the computer restarts the phone is back in seconds"
+     ]
+    },
+    {
+     "v": "0.4.1153",
+     "what": [
+      "after the computer restarts (an update) the phone is back on the relay in seconds, not after half a minute on a road that shows Wi-Fi"
+     ]
+    },
+    {
+     "v": "0.4.1112",
+     "what": [
+      "a send is taken once per optimisticId"
+     ]
+    },
+    {
+     "v": "0.4.1088",
+     "what": [
+      "Settings → Network → Remote computers turns each road to a remote computer on or off"
+     ]
+    },
+    {
+     "v": "0.4.583",
+     "what": [
+      "the memory list is newest-learned first"
+     ]
+    },
+    {
+     "v": "0.4.549",
+     "what": [
+      "a herdr chat card in another computer's Alma chat opens that computer's agent"
+     ]
+    },
+    {
+     "v": "0.4.546",
+     "what": [
+      "a herdr chat card opens the chat on the computer whose herdr holds it"
+     ]
+    },
+    {
+     "v": "0.4.509",
+     "what": [
+      "a relay pushing back is not a dead relay"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "思维怪怪",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1201",
+     "what": [
+      "Calendar access can be asked for again"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "chasezhang.",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1198",
+     "what": [
+      "Enter in a question's own answer goes on to the next question and answers on the last, Shift+Enter breaks the line"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "fengweilin",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1196",
+     "what": [
+      "JetBrains Mono comes with the app as a terminal font"
+     ]
+    },
+    {
+     "v": "0.4.1139",
+     "what": [
+      "the in-app update reaches the system installer when the session install can't"
+     ]
+    },
+    {
+     "v": "0.4.1137",
+     "what": [
+      "the remote screen stays sideways after the rotate button"
+     ]
+    },
+    {
+     "v": "0.4.1136",
+     "what": [
+      "an Android phone's pushes go through FCM"
+     ]
+    },
+    {
+     "v": "0.4.1131",
+     "what": [
+      "the remote screen's rotate button holds sideways under the rotation lock, and the full-screen bar keeps every button upright"
+     ]
+    },
+    {
+     "v": "0.4.1121",
+     "what": [
+      "legacy Intel GPUs (Haswell Iris, OCLP non-Mac2) draw on the GPU again"
+     ]
+    },
+    {
+     "v": "0.4.1057",
+     "what": [
+      "Metal GPUs outside the Mac2 family keep to the general pipeline and blend opaque cores"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "菜汤Andy",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1196",
+     "what": [
+      "a long herdr question (Claude Code's /model) scrolls inside its card, and ↑/↓ from the empty composer walk its choices into view with Enter picking the one they reached"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "jym",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1194",
+     "what": [
+      "the remote computer window takes the host's shortcuts with ⌘ on a Mac"
+     ]
+    },
+    {
+     "v": "0.4.1167",
+     "what": [
+      "picking the window or desktop already shown in Control starts its picture over"
+     ]
+    },
+    {
+     "v": "0.4.1153",
+     "what": [
+      "Control stays up when the full-screen page is taken down and put back right after the tap, as jym's phone log shows ('disappeared' then 'appeared' 18 ms later)"
+     ]
+    },
+    {
+     "v": "0.4.1151",
+     "what": [
+      "Control opens as a panel drawn in the Computer page, not a sheet"
+     ]
+    },
+    {
+     "v": "0.4.1150",
+     "what": [
+      "another computer's window from Settings → Remote Access keeps to a switched-off relay, and a direct road that does not answer says why",
+      "Control opens by a thumb on the full-screen Computer page as the chats list presents it (a sheet under the cover), upright and sideways, and with the view under it redrawing ten times a second as an …"
+     ]
+    },
+    {
+     "v": "0.4.1134",
+     "what": [
+      "the full-screen Computer page's top bar answers a thumb"
+     ]
+    },
+    {
+     "v": "0.4.1133",
+     "what": [
+      "another computer's window says it can't reach that computer, with Try again, instead of staying blank white while its encrypted tunnel never opens"
+     ]
+    },
+    {
+     "v": "0.4.1129",
+     "what": [
+      "a remote computer's window opened from Settings → Remote Access goes direct over Tailscale too, and keeps to the roads Settings → Network leaves on"
+     ]
+    },
+    {
+     "v": "0.4.1120",
+     "what": [
+      "the remote screen's rotate button keeps the page sideways and Control opens there"
+     ]
+    },
+    {
+     "v": "0.4.1119",
+     "what": [
+      "the remote screen shows its touch gestures the first time, and either mode's gestures from a long press on the hand/mouse button"
+     ]
+    },
+    {
+     "v": "0.4.1118",
+     "what": [
+      "the remote screen's picture is drawn on an AVSampleBufferDisplayLayer instead of WebRTC's Metal view"
+     ]
+    },
+    {
+     "v": "0.4.1117",
+     "what": [
+      "turning the phone sideways puts the remote screen's keyboard away even when it was raised by hand"
+     ]
+    },
+    {
+     "v": "0.4.1111",
+     "what": [
+      "Turn into project keeps a new chat's session folder as the project, and a folder picked takes all the chat's files"
+     ]
+    },
+    {
+     "v": "0.4.1110",
+     "what": [
+      "a Mac unlocked from the phone no longer leaves its screen black",
+      "closing the Computer page pinned sideways turns the chat upright again even when the dismissal swallowed close()'s ask; UI tests pinch-zoom the page upright, sideways and with the phone turned, then …"
+     ]
+    },
+    {
+     "v": "0.4.1107",
+     "what": [
+      "the computer's full screen no longer crashes as Control opens and closes sideways"
+     ]
+    },
+    {
+     "v": "0.4.1105",
+     "what": [
+      "turning the computer's screen sideways no longer crashes iOS 17.0–17.1"
+     ]
+    },
+    {
+     "v": "0.4.1101",
+     "what": [
+      "a herdr terminal shows what a typed command does without being reopened"
+     ]
+    },
+    {
+     "v": "0.4.1092",
+     "what": [
+      "the remote screen no longer goes black under a keyboard that came up by itself"
+     ]
+    },
+    {
+     "v": "0.4.1062",
+     "what": [
+      "the project handoff window takes the host's LAN road, as the sidebar's herdr host does"
+     ]
+    },
+    {
+     "v": "0.4.816",
+     "what": [
+      "Enter that picks a pinyin candidate in a paired computer's window goes to the input method instead of sending the message"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "flyingcrp",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1192",
+     "what": [
+      "the herdr composer stays up while the chat scrolls and reads clear over it, like the Alma composer",
+      "Antigravity in New Tab and New Workspace, as on the Mac and iPhone",
+      "with FlClash on, the direct check asks the computer to answer instead of taking any connect as it"
+     ]
+    },
+    {
+     "v": "0.4.1151",
+     "what": [
+      "Select Text scrolls while selecting"
+     ]
+    },
+    {
+     "v": "0.4.1140",
+     "what": [
+      "a closed / list stays closed",
+      "the / list can be closed"
+     ]
+    },
+    {
+     "v": "0.4.1139",
+     "what": [
+      "the composer covers what scrolls under it in a chat holding a widget"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "signalhill",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1186",
+     "what": [
+      "an SSH remote that is still signing in gets 25s more and isn't killed mid-login, a timeout says whether sign-in or the command hung and what to do, and a Windows host is named as one instead of \"Dire…"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Xezn_w",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1168",
+     "what": [
+      "deleted conversations go to Recently Deleted for 30 days and can be restored"
+     ]
+    },
+    {
+     "v": "0.4.1155",
+     "what": [
+      "a resend with another model keeps that model",
+      "a provider with no embedding model no longer leaves memory silently off",
+      "a model stuck repeating one passage in its thinking is stopped with a clear error, instead of thinking out of sight until the output limit"
+     ]
+    },
+    {
+     "v": "0.4.1153",
+     "what": [
+      "tapping a link in a message no longer crashes the app",
+      "results that tasks send back one after another stay in the order they came, as on iOS",
+      "android 4.78 (vc 133): link taps no longer crash; results sent back one after another stay in order"
+     ]
+    },
+    {
+     "v": "0.4.1152",
+     "what": [
+      "a dispatched run's AttemptCompletion result comes back to the main conversation, not its opening line, and what Alma adds to the task it sends a run shows as a folded system note instead of English i…"
+     ]
+    }
+   ],
+   "x": "Xezn_w",
+   "xpic": "2110034754850693120/XvC4i-H3_normal.jpg"
+  },
+  {
+   "name": "Lifesign",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1167",
+     "what": [
+      "a herdr chat Alma closed reads as closed"
+     ]
+    },
+    {
+     "v": "0.4.1143",
+     "what": [
+      "the browser PiP takes no flat one-colour snapshot as a frame"
+     ]
+    },
+    {
+     "v": "0.4.1126",
+     "what": [
+      "the browser PiP no longer comes up as a blank white window while the agent's page is still loading"
+     ]
+    },
+    {
+     "v": "0.4.1111",
+     "what": [
+      "Turn into project keeps a new chat's session folder as the project, and a folder picked takes all the chat's files",
+      "Settings → Skills shows the auto-save checkbox's label"
+     ]
+    },
+    {
+     "v": "0.4.1105",
+     "what": [
+      "the app no longer crashes after an agent types or clicks in a browser tab"
+     ]
+    },
+    {
+     "v": "0.4.1101",
+     "what": [
+      "an invite link copies more than once",
+      "the project picker lists the chosen project's existing git worktrees under it"
+     ]
+    },
+    {
+     "v": "0.4.1100",
+     "what": [
+      "a team can have its own name"
+     ]
+    },
+    {
+     "v": "0.4.1096",
+     "what": [
+      "Team's \"Copy an invite link\" puts the link on the clipboard"
+     ]
+    },
+    {
+     "v": "0.4.1043",
+     "what": [
+      "Show in Project"
+     ]
+    },
+    {
+     "v": "0.4.1039",
+     "what": [
+      "Settings → Memory"
+     ]
+    },
+    {
+     "v": "0.4.1038",
+     "what": [
+      "Settings → Chat → Advanced → 'List unpicked skills by name'"
+     ]
+    },
+    {
+     "v": "0.4.1030",
+     "what": [
+      "thread search results and the Archived list name the project a chat is filed under, so a chat found there says where it lives"
+     ]
+    },
+    {
+     "v": "0.4.1029",
+     "what": [
+      "the skills auto selection did not pick are listed by name only, not with their descriptions"
+     ]
+    },
+    {
+     "v": "0.4.965",
+     "what": [
+      "a reply's ```svg block shows the image, its source a click away"
+     ]
+    },
+    {
+     "v": "0.4.964",
+     "what": [
+      "editing a message shows a long pasted image as the one chip it was pasted as"
+     ]
+    },
+    {
+     "v": "0.4.961",
+     "what": [
+      "an HTML page outside the workspace renders in the built-in browser, with the files beside it, instead of only showing its source"
+     ]
+    },
+    {
+     "v": "0.4.960",
+     "what": [
+      "a chat with every skill turned off gets no always-inject skill either",
+      "opening a file of several hunks in the Commit tab no longer crashes"
+     ]
+    },
+    {
+     "v": "0.4.955",
+     "what": [
+      "Coding Agent Auto runs a coder/Developer task on the built-in agent with the conversation's model"
+     ]
+    },
+    {
+     "v": "0.4.952",
+     "what": [
+      "apps can be picked in Activity Recorder → Sensitive apps"
+     ]
+    },
+    {
+     "v": "0.4.939",
+     "what": [
+      "a reply stuck behind a lost delta was refetched every 3s for the rest of the turn"
+     ]
+    },
+    {
+     "v": "0.4.938",
+     "what": [
+      "a loop asked for \"每10分钟…\", \"10 minutes …\" or \"… every 10 mins\" runs every 10 minutes",
+      "a reply's file link opens what the desktop opens"
+     ]
+    },
+    {
+     "v": "0.4.924",
+     "what": [
+      "a generated page opens from the chat and scrolls in the panel"
+     ]
+    },
+    {
+     "v": "0.4.910",
+     "what": [
+      "local embedding models run in their worker and a low-memory Linux host refuses the load"
+     ]
+    },
+    {
+     "v": "0.4.898",
+     "what": [
+      "a host with no Node.js or Bun gets a private Node in ~/.cache/alma/node on first use (nodejs.org, then npmmirror; Node 16 where 22 cannot run), so the file panel and file tools work on a fresh cloud …"
+     ]
+    },
+    {
+     "v": "0.4.897",
+     "what": [
+      "a chat that turned its skills off can no longer load one through Skill"
+     ]
+    },
+    {
+     "v": "0.4.891",
+     "what": [
+      "alma project switch in a desktop conversation moves it into the project (renamed to the title)",
+      "a project created, changed or removed elsewhere shows in the sidebar at once"
+     ]
+    },
+    {
+     "v": "0.4.890",
+     "what": [
+      "Settings → Chat → follow-up messages picks whether Enter queues or steers while a reply is running; ⌘↩ does the other"
+     ]
+    },
+    {
+     "v": "0.4.888",
+     "what": [
+      "a chat with its skills cleared, or default skill selection \"none\", can no longer load a skill",
+      "a SKILL.md's front matter previews as a name/description table, not a stray rule over a heading"
+     ]
+    },
+    {
+     "v": "0.4.886",
+     "what": [
+      "Settings → Chat → default skill selection \"none\" starts a chat with no skills"
+     ]
+    },
+    {
+     "v": "0.4.885",
+     "what": [
+      "an interrupted subagent resumed at startup shows its thread as working and Stop ends it"
+     ]
+    },
+    {
+     "v": "0.4.860",
+     "what": [
+      "Persona & memory in Settings → Personal agent, and a new main conversation with the past ones listed"
+     ]
+    },
+    {
+     "v": "0.4.842",
+     "what": [
+      "the command palette lists the plugins' commands and runs them"
+     ]
+    },
+    {
+     "v": "0.4.816",
+     "what": [
+      "a chat's title comes in the language its user writes"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "larchsis",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1157",
+     "what": [
+      "the phone shows a Linux X11 computer's screen again under the native app"
+     ]
+    }
+   ],
+   "x": "larchsis",
+   "xpic": "1761760342953353216/rcK4bF8x_normal.jpg"
+  },
+  {
+   "name": "smithereens",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1146",
+     "what": [
+      "New tab opens the new pane as soon as herdr names it"
+     ]
+    },
+    {
+     "v": "0.4.1138",
+     "what": [
+      "the herdr terminal keeps its cursor when scrolled into history"
+     ]
+    },
+    {
+     "v": "0.4.1085",
+     "what": [
+      "a reply's images and files stay in the user's topic"
+     ]
+    },
+    {
+     "v": "0.4.1084",
+     "what": [
+      "→ right after typing in a Herdr.app pane goes in at once"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "xiaochoupi",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1137",
+     "what": [
+      "an agy chat shows a long reply whole"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Ian",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1128",
+     "what": [
+      "Send no longer freezes an iPhone on iOS 27.0"
+     ]
+    },
+    {
+     "v": "0.4.1111",
+     "what": [
+      "Send with the keyboard up no longer freezes the app on iOS 27.0"
+     ]
+    },
+    {
+     "v": "0.4.1105",
+     "what": [
+      "Send with the keyboard up no longer freezes the app on iOS 27.0"
+     ]
+    },
+    {
+     "v": "0.4.1101",
+     "what": [
+      "Send no longer freezes the app on iOS 27.0",
+      "a herdr terminal shows what a typed command does without being reopened"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "SeanLiu",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1110",
+     "what": [
+      "a chat holding a widget no longer crashes on open, and the tunnel no longer drops on one lost pong or a VPN flap; Android 4.53"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "PaperFly",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1108",
+     "what": [
+      "a streaming subagent card scrolls up with the wheel"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "AngkinLv",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1107",
+     "what": [
+      "text that is not UTF-8 no longer crashes Alma on macOS"
+     ]
+    },
+    {
+     "v": "0.4.1086",
+     "what": [
+      "a rich text that shares its state paints by its own spans"
+     ]
+    },
+    {
+     "v": "0.4.1040",
+     "what": [
+      "alma thread send / spawn / wait"
+     ]
+    },
+    {
+     "v": "0.4.1010",
+     "what": [
+      "a thread in the sidebar opens with a click while the agent's browser page is parked"
+     ]
+    }
+   ],
+   "x": "AngkinLv",
+   "xpic": "2109872174270234624/xT--5WK6_normal.jpg"
+  },
+  {
+   "name": "hanslin1666",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1106",
+     "what": [
+      "the agents list shows every agent in a tab"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "kayphoon",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1106",
+     "what": [
+      "an image the assistant made no longer breaks the next Gemini turn"
+     ]
+    },
+    {
+     "v": "0.4.513",
+     "what": [
+      "'Run Alma locally' opens this computer's window instead of the remote host again. Client-only mode records the host it is in as lastWindow 'remote'; running locally only turned clientOnly off, so wit…"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ferock",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1103",
+     "what": [
+      "herdr chat shows its subagents at work"
+     ]
+    },
+    {
+     "v": "0.4.431",
+     "what": [
+      "Claude Code compaction no longer prints \"Compacting...\" under the compaction card"
+     ]
+    },
+    {
+     "v": "0.4.346",
+     "what": [
+      "herdr teammate messages show as a compact card, not raw XML"
+     ]
+    },
+    {
+     "v": "0.4.345",
+     "what": [
+      "steering a Claude Code ACP turn no longer fails with 'Tool results are missing'"
+     ]
+    },
+    {
+     "v": "0.4.344",
+     "what": [
+      "inserting a message mid-stream keeps the view on it instead of jumping up"
+     ]
+    },
+    {
+     "v": "0.4.342",
+     "what": [
+      "teammate messages show as a compact card, not raw XML"
+     ]
+    },
+    {
+     "v": "0.4.341",
+     "what": [
+      "the mouse wheel scrolls a full-screen Claude Code in the terminal tab"
+     ]
+    },
+    {
+     "v": "0.4.339",
+     "what": [
+      "show a Claude subagent's thinking and text in its Task card"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Notalk",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1103",
+     "what": [
+      "a remote workspace shows its own host's files when another host has the same path"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Melvin",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1098",
+     "what": [
+      "email channel"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "funnymudpee_1",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1081",
+     "what": [
+      "a tab nobody named isn't titled by its number"
+     ]
+    },
+    {
+     "v": "0.4.1078",
+     "what": [
+      "a new pi pane is no longer bound to its folder's older session"
+     ]
+    },
+    {
+     "v": "0.4.1011",
+     "what": [
+      "a pi chat's name in the agent list is its own session's"
+     ]
+    }
+   ],
+   "x": "funnymudpee_1",
+   "xpic": "1714005241627316224/StPRezkP_normal.jpg"
+  },
+  {
+   "name": "helongjk",
+   "via": [
+    "GitHub"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1079",
+     "what": [
+      "on Windows a pi pane's start and --session are read from pi's own process under the shell, not the shell's"
+     ]
+    },
+    {
+     "v": "0.4.1078",
+     "what": [
+      "a new pi pane is no longer bound to its folder's older session"
+     ]
+    }
+   ],
+   "github": "helongjk"
+  },
+  {
+   "name": "NotForPenny",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1058",
+     "what": [
+      "in auto tool selection a thread's tool list only grows"
+     ]
+    }
+   ],
+   "x": "NotForPenny",
+   "xpic": "2030520233522503680/g45KV2oq_normal.jpg"
+  },
+  {
+   "name": "YangWan54461453",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1024",
+     "what": [
+      "a relay pushing back is not a dead relay"
+     ]
+    }
+   ],
+   "x": "YangWan54461453",
+   "xpic": "897986716593561600/BfLWJSAp_normal.jpg"
+  },
+  {
+   "name": "susie3306",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1018",
+     "what": [
+      "the herdr tab felt laggy while an agent worked"
+     ]
+    }
+   ],
+   "x": "susie3306",
+   "xpic": "2065805494271553537/xlAL3Ws7_normal.jpg"
+  },
+  {
+   "name": "lincw",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1014",
+     "what": [
+      "menus stay on screen and a narrow sidebar's bar packs its buttons"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Appl",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1013",
+     "what": [
+      "auto selection lists the skills the tool model did not pick after <available_skills>, so one it missed can still be loaded with Skill"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ijkx99",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1010",
+     "what": [
+      "a tapped notification shows the reply"
+     ]
+    }
+   ],
+   "x": "ijkx99",
+   "xpic": "2030227730273361923/bOJUdnHW_normal.jpg"
+  },
+  {
+   "name": "xuetom",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1003",
+     "what": [
+      "a streamed reply no longer re-sends every tool output with each chunk"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "WSFcloud",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.1001",
+     "what": [
+      "math with \\notin (and ~40 more KaTeX commands) renders instead of falling back to TeX source; a saved file no longer shows as moved or deleted"
+     ]
+    },
+    {
+     "v": "0.4.823",
+     "what": [
+      "a narrow composer keeps the model button and the context gauge whole when the chat works in a worktree"
+     ]
+    },
+    {
+     "v": "0.4.822",
+     "what": [
+      "inline math that starts with a digit renders, as $1,1,1,1,1,1$ or $15$ in a table cell"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "SleepyJoe",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.993",
+     "what": [
+      "Antigravity from Homebrew's cask lists its models"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "iuengei",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.990",
+     "what": [
+      "a stopped subagent stops streaming and can be resumed"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "logicrw",
+   "via": [
+    "GitHub"
+   ],
+   "releases": [
+    {
+     "v": "0.4.982",
+     "what": [
+      "the analyzer and journal read browser visits and window titles by kind, past the first 80/200 events; the journal report is stored as daily_report so the daily summary no longer overwrites it (an old…"
+     ]
+    },
+    {
+     "v": "0.4.724",
+     "what": [
+      "starts on its own in the native app, never captures Bitwarden or Passwords, and keeps a config set through the API"
+     ]
+    }
+   ],
+   "github": "logicrw"
+  },
+  {
+   "name": "Crispin",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.977",
+     "what": [
+      "the remote screen rises above the keyboard instead of staying under it"
+     ]
+    },
+    {
+     "v": "0.4.962",
+     "what": [
+      "a remote screen that comes up again on a link already playing keeps its last picture until its own surface draws, instead of a black box while the computer's screen sits still"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Swann",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.975",
+     "what": [
+      "alma-server ends with the app, and a stalled main thread on Wayland is logged with its stack"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "lamjackziff",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.958",
+     "what": [
+      "clicks and typing pauses look at a small frame first and take the full screenshot only when the screen changed, at most every 8 s instead of 4"
+     ]
+    }
+   ],
+   "x": "lamjackziff",
+   "xpic": "1730928769215733761/B6WX_ta__normal.jpg"
+  },
+  {
+   "name": "bondtesty",
+   "via": [
+    "GitHub"
+   ],
+   "releases": [
+    {
+     "v": "0.4.957",
+     "what": [
+      "the Linux window no longer vanishes when the in-app browser sets up a session"
+     ]
+    }
+   ],
+   "github": "bondtesty"
+  },
+  {
+   "name": "liukaybee",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.933",
+     "what": [
+      "a forked Claude's chat follows it when its name is long"
+     ]
+    }
+   ],
+   "x": "liukaybee",
+   "xpic": "2113997771539951616/qd6SApwR_normal.jpg"
+  },
+  {
+   "name": "Malpl3nalnk",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.909",
+     "what": [
+      "a remote host written user@host:port (an frp-mapped SSH) connects"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Malpl3naInk",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.892",
+     "what": [
+      "Windows UI"
+     ]
+    },
+    {
+     "v": "0.4.816",
+     "what": [
+      "a Windows computer's folder browser goes up from C:\\ to This PC, a list of its drives, so a project can be made on D:\\",
+      "the new-project folder picker on a Windows computer offers no \"Use This Folder\" on This PC, its drive list, and names Windows folders by their last part (D:\\ as \"D:\")"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Suxinnai_",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.883",
+     "what": [
+      "/new in the chat no longer leaves \"/new · Shown on the terminal\" below everything said after it",
+      "on Windows an agent's approval or question shows as waiting on you, and a finished turn as done"
+     ]
+    }
+   ],
+   "x": "Suxinnai_",
+   "xpic": "1614859015938510851/cA79kUNL_normal.jpg"
+  },
+  {
+   "name": "Aethryn",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.853",
+     "what": [
+      "a tunnel's handoff requests reach the Go server when it holds the cards"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "琪露诺",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.852",
+     "what": [
+      "Claude's thinking never stands as the reply"
+     ]
+    },
+    {
+     "v": "0.4.847",
+     "what": [
+      "Claude on an OpenAI-compatible gateway no longer gets earlier turns' thinking as plain reasoning_content"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "8ugMak1r",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.846",
+     "what": [
+      "interrupted tasks resume after an update relaunch"
+     ]
+    },
+    {
+     "v": "0.4.724",
+     "what": [
+      "Open Log Folder"
+     ]
+    },
+    {
+     "v": "0.4.255",
+     "what": [
+      "try the Mac directly on Wi-Fi when a VPN app (Surge, Clash) is running on the phone"
+     ]
+    },
+    {
+     "v": "0.4.220",
+     "what": [
+      "tasks that were running when Alma quit resume after restart, not just ones cut off mid-tool-call"
+     ]
+    },
+    {
+     "v": "0.4.219",
+     "what": [
+      "opening a long thread no longer freezes for seconds"
+     ]
+    },
+    {
+     "v": "0.4.216",
+     "what": [
+      "a minimized picture-in-picture stays minimized while the agent browses, and a setting turns the auto pop-up off"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "infintyhacks",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.840",
+     "what": [
+      "an idle window switches its layer back to sRGB once the wide colors are gone"
+     ]
+    },
+    {
+     "v": "0.4.828",
+     "what": [
+      "endless animations draw 30 frames a second (10 behind another app), not one a refresh"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "majestic_unicorn_94489",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.822",
+     "what": [
+      "Settings → People lays a person out the moment it is opened"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Shawn",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.822",
+     "what": [
+      "⌘L (Ctrl+L on Windows and Linux) puts the caret in the chat's message box"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Asty",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.816",
+     "what": [
+      "the ignorePatterns in a workspace's .alma-snapshots/config.json keep files out of snapshots"
+     ]
+    },
+    {
+     "v": "0.4.198",
+     "what": [
+      "reasoning effort reaches non-OpenAI models on an OpenAI-type provider"
+     ]
+    },
+    {
+     "v": "0.4.197",
+     "what": [
+      "reasoning effort now reaches custom Responses-format providers for non-OpenAI model ids"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "leslie_luo",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.816",
+     "what": [
+      "a Codex pane's chat shows its conversation when Codex keeps its sessions outside ~/.codex"
+     ]
+    },
+    {
+     "v": "0.4.474",
+     "what": [
+      "the terminal view follows what a key changes, so /resume pickers show and arrow keys move the view"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "lioders",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.816",
+     "what": [
+      "a followed chat's stops are looked at in one thread, in the project --project names; a chat waiting on its own background job or ScheduleWakeup is not nudged, and --nudge-after / --max-nudges set how…"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "OLIVERRRR",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.816",
+     "what": [
+      "an agy chat follows a rewind"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "jen_celeus",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.812",
+     "what": [
+      "WebSearch searches Google again when Settings → Web Search says Google"
+     ]
+    },
+    {
+     "v": "0.4.801",
+     "what": [
+      "a search that gets a bot-check page goes to the next engine instead of the model"
+     ]
+    }
+   ],
+   "x": "jen_celeus",
+   "xpic": "2114644967566237696/paOzHB6f_normal.jpg"
+  },
+  {
+   "name": "zhizijun",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.780",
+     "what": [
+      "alma-server as a Docker image"
+     ]
+    },
+    {
+     "v": "0.4.776",
+     "what": [
+      "phones and computers go direct over Tailscale with nothing to set up"
+     ]
+    }
+   ],
+   "x": "zhizijun",
+   "xpic": "2008514011323920386/8AKgG9IM_normal.jpg"
+  },
+  {
+   "name": "OrangeTimon",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.771",
+     "what": [
+      "a pi or omp pane on another machine shows its chat"
+     ]
+    },
+    {
+     "v": "0.4.650",
+     "what": [
+      "omp panes open in Chat"
+     ]
+    }
+   ],
+   "x": "OrangeTimon",
+   "xpic": "2093735424846176257/9DEVNJK-_normal.jpg"
+  },
+  {
+   "name": "Zzzz_Qc",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.767",
+     "what": [
+      "the composer's skill pickers list the project's own skills (.claude/.agents/.alma/skills)"
+     ]
+    }
+   ],
+   "x": "Zzzz_Qc",
+   "xpic": "1008154016889466880/12nH2oWK_normal.jpg"
+  },
+  {
+   "name": "RaymondLey2",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.731",
+     "what": [
+      "a long conversation with big tool outputs no longer freezes the app and drives its memory past 1.5 GB"
+     ]
+    }
+   ],
+   "x": "RaymondLey2",
+   "xpic": "1774292816946225152/-ILS3ZGU_normal.jpg"
+  },
+  {
+   "name": "Oscar",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.725",
+     "what": [
+      "a card's buttons in a generated widget answer a click again"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "EC",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.724",
+     "what": [
+      "the sidebar's plugin update badge is off by default"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "runzzz",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.724",
+     "what": [
+      "the Activity Recorder says what leaves the computer"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Sergio",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.724",
+     "what": [
+      "agy chats show their conversation however agy was installed or started"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Spike",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.724",
+     "what": [
+      "chat pictures and opened files are kept on the phone"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "okkerma",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.722",
+     "what": [
+      "the agent composer's round buttons are larger"
+     ]
+    }
+   ],
+   "x": "okkerma",
+   "xpic": "2007485523578040320/sTMFWT6o_normal.jpg"
+  },
+  {
+   "name": "wuyueyucn",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.712",
+     "what": [
+      "a generative-UI widget on Windows no longer shows the streamed text behind it through its gaps"
+     ]
+    }
+   ],
+   "x": "wuyueyuCN",
+   "xpic": "2120151072278736896/38hynPxs_normal.jpg"
+  },
+  {
+   "name": "fish2lab",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.711",
+     "what": [
+      "a model whose saved caps say nothing about images takes models.dev's or its name's word for them, and a configured vision model steps in only for one known not to see"
+     ]
+    },
+    {
+     "v": "0.4.710",
+     "what": [
+      "images the user attaches reach a model no catalog vouches for"
+     ]
+    }
+   ],
+   "x": "fish2lab",
+   "xpic": "2083898473683021824/TymDXDNO_normal.jpg"
+  },
+  {
+   "name": "fafayy99",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.695",
+     "what": [
+      "Herdr's new-tab menu opens a plain Terminal too, and starts omp, read as pi's chat"
+     ]
+    }
+   ],
+   "x": "fafayy99",
+   "xpic": "2088128248312139776/_isUt4r3_normal.jpg"
+  },
+  {
+   "name": "wangwu25685333",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.686",
+     "what": [
+      "the main conversation can add to or stop a running background run"
+     ]
+    }
+   ],
+   "x": "wangwu25685333",
+   "xpic": "1902741842375913472/pBlWrN-z_normal.jpg"
+  },
+  {
+   "name": "Anthony25794594",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.679",
+     "what": [
+      "two pis in one folder keep their own chats"
+     ]
+    }
+   ],
+   "x": "Anthony25794594",
+   "xpic": "2112508219105177600/bwqzXQQc_normal.jpg"
+  },
+  {
+   "name": "Kling__Lab",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.607",
+     "what": [
+      "the main conversation goes out with a usable model when its own one's provider is gone or disabled, instead of failing every turn with \"Provider not found or disabled\"; Android's main conversation sw…"
+     ]
+    },
+    {
+     "v": "0.4.604",
+     "what": [
+      "the main conversation's model can be switched on the phone, and the desktop no longer falls to \"Select model\""
+     ]
+    }
+   ],
+   "x": "Kling__Lab",
+   "xpic": "2124093912608653312/w4LbG6zB_normal.jpg"
+  },
+  {
+   "name": "Ryan3368844622",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.602",
+     "what": [
+      "Gemini through an ACP agent (Antigravity CLI) no longer fails with \"Tool results are missing for tool calls\""
+     ]
+    }
+   ]
+  },
+  {
+   "name": "kaitokiku",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.595",
+     "what": [
+      "Settings › General › Notifications gets a Notification sound switch"
+     ]
+    }
+   ],
+   "x": "kaitokiku",
+   "xpic": "1818059200020574208/nsheef3j_normal.jpg"
+  },
+  {
+   "name": "NobodyOrc",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.585",
+     "what": [
+      "a reply that finished while the link was down shows up after the reconnect or a tap on its notification"
+     ]
+    }
+   ],
+   "x": "NobodyOrc",
+   "xpic": "2116805462121381888/H7x1HT3Z_normal.jpg"
+  },
+  {
+   "name": "Tomyu_2034",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.585",
+     "what": [
+      "a routine reply that is only \"(no output…)\" with a stray word in the bracket (\"(no output京)\") is silence"
+     ]
+    }
+   ],
+   "x": "Tomyu_2034",
+   "xpic": "1228995419620773890/r3oO6alQ_normal.jpg"
+  },
+  {
+   "name": "clauder886",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.583",
+     "what": [
+      "the rest of the app reads in Chinese on a Chinese phone"
+     ]
+    },
+    {
+     "v": "0.4.579",
+     "what": [
+      "Simplified Chinese throughout the app"
+     ]
+    }
+   ],
+   "x": "clauder886",
+   "xpic": "2118648324547022848/P-5ANnIL_normal.jpg"
+  },
+  {
+   "name": "zqxsober",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.582",
+     "what": [
+      "Settings → Git picks the language of AI commit messages (English by default), instead of following the app's language"
+     ]
+    },
+    {
+     "v": "0.4.581",
+     "what": [
+      "AI commit messages are written in the app's language"
+     ]
+    }
+   ],
+   "x": "zqxsober",
+   "xpic": "737665508179357698/rTfUzDo4_normal.jpg"
+  },
+  {
+   "name": "SumFlux",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.579",
+     "what": [
+      "GPT behind a relay keeps its prompt cache"
+     ]
+    }
+   ],
+   "x": "SumFlux",
+   "xpic": "2018334483754209280/6eIR6aq9_normal.jpg"
+  },
+  {
+   "name": "DonaldS24627",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.575",
+     "what": [
+      "Antigravity tabs open as a chat"
+     ]
+    },
+    {
+     "v": "0.4.572",
+     "what": [
+      "New Tab starts Antigravity too, with its mark"
+     ]
+    }
+   ],
+   "x": "DonaldS24627",
+   "xpic": "2118261361381965824/OaFdQghm_normal.jpg"
+  },
+  {
+   "name": "Ethon21088",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.574",
+     "what": [
+      "closing a chat with a generated widget no longer crashes Alma"
+     ]
+    }
+   ],
+   "x": "Ethon21088",
+   "xpic": "1976106551732744193/6-b50JLM_normal.jpg"
+  },
+  {
+   "name": "fenglian980510",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.569",
+     "what": [
+      "Magpie preset (one entry for its local gateway), first launch follows the system language, commands in Settings copy on click"
+     ]
+    }
+   ],
+   "x": "fenglian980510",
+   "xpic": "1800905491784331265/GuoZAusB_normal.jpg"
+  },
+  {
+   "name": "daix91",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.568",
+     "what": [
+      "behind a VPN on cellular, a direct road that answered is taken even when the relay is stuck"
+     ]
+    }
+   ],
+   "x": "daix91",
+   "xpic": "1644491596426280960/neLN34Q-_normal.jpg"
+  },
+  {
+   "name": "ethansun488152",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.564",
+     "what": [
+      "android 4.3: updates itself in place"
+     ]
+    }
+   ],
+   "x": "ethansun488152",
+   "xpic": "1824949837005312000/hgLD4aOw_normal.jpg"
+  },
+  {
+   "name": "melvin0713_nnm",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.549",
+     "what": [
+      "herdr chat shows a question the agent doesn't report blocked on"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "sayagoodbyeplz",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.549",
+     "what": [
+      "Settings follows ui.fontSize, Herdr sidebar titles fall back to the terminal font for Nerd Font glyphs, terminal rows sit on the cell grid so CJK tables line up"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "heliar0352",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.548",
+     "what": [
+      "a pi's chat follows /new before anything is said in it"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "3wann",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.547",
+     "what": [
+      "an update's relaunch no longer starts Alma in the work dir the helper then removes"
+     ]
+    },
+    {
+     "v": "0.4.516",
+     "what": [
+      "a built-in skill you turned off stays off after a Linux update"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "become_48345",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.545",
+     "what": [
+      "macOS's ps pads its lstart column, so Codex's app-server daemon was still taken for the first pane's Codex"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "houzixiashanxiedaima",
+   "via": [
+    "GitHub"
+   ],
+   "releases": [
+    {
+     "v": "0.4.537",
+     "what": [
+      "a browser page kept painting off screen no longer takes the main window's clicks"
+     ]
+    }
+   ],
+   "github": "houzixiashanxiedaima"
+  },
+  {
+   "name": "deentu",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.527",
+     "what": [
+      "the macOS More menu opens right above its ··· button with the window zoomed",
+      "the phone's remote desktop no longer says Alma lacks Screen Recording after an update started from the phone"
+     ]
+    },
+    {
+     "v": "0.4.504",
+     "what": [
+      "a long computer name in the bar truncates between the buttons instead of running under them"
+     ]
+    },
+    {
+     "v": "0.4.499",
+     "what": [
+      "Windows \"show in folder\" opens the project folder, not This PC"
+     ]
+    },
+    {
+     "v": "0.4.458",
+     "what": [
+      "Paste File shows for a file copied while Alma was in the background",
+      "long-press the version in Settings to copy it"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ferock4669",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.523",
+     "what": [
+      "Claude Code chats run your installed Claude Code when it is newer than the adapter's bundled one"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "asty_czk",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.516",
+     "what": [
+      "in a window too narrow for three columns, the sidebar steps aside while the side panel is open"
+     ]
+    },
+    {
+     "v": "0.4.510",
+     "what": [
+      "the side panel opens and closes without dropping frames"
+     ]
+    },
+    {
+     "v": "0.4.504",
+     "what": [
+      "with the side panel open, its tab bar keeps clear of the window's own buttons on Windows and Linux"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "dahu_tutu",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.516",
+     "what": [
+      "a pi running in a Windows herdr pane is a pi chat with its talk, not a bare shell"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "chicring",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.515",
+     "what": [
+      "the chat gives messages more room. Alma's home header is 106pt instead of 162pt (avatar 96→56pt, buttons level with it, a tighter Chat/Routines pill), so its top edge blur shrinks with it; the chat h…"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "okamitimo233",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.512",
+     "what": [
+      "WebSearch and the Browser tools work in the native desktop app. Its bundled server runs with ALMA_HEADLESS=1, where WebSearch and BrowserManager refused outright ('requires Electron desktop mode'). W…"
+     ]
+    },
+    {
+     "v": "0.4.482",
+     "what": [
+      "Linux remote screen no longer turns solid green on NVIDIA/Wayland"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "jinofhust6405",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.511",
+     "what": [
+      "on-device speech shows as available when an MLX engine reads"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "lzyleo",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.511",
+     "what": [
+      "a new herdr chat opens the coding agent picked in Settings"
+     ]
+    },
+    {
+     "v": "0.4.430",
+     "what": [
+      "the chat follows the pane's agent to its new session"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "localhost_4173",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.505",
+     "what": [
+      "the mac disk image is laid out like mygo's"
+     ]
+    }
+   ],
+   "x": "localhost_4173",
+   "xpic": "2046898583031664640/tyEq8TiB_normal.jpg"
+  },
+  {
+   "name": "alextjy",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.502",
+     "what": [
+      "Linux windows are class \"alma\" again, not \"Alma.AppImage\""
+     ]
+    }
+   ]
+  },
+  {
+   "name": "cheers_mem",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.483",
+     "what": [
+      "a slow thread fetch can no longer undo a newer one or drop live rows"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "zixiangcode",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.483",
+     "what": [
+      "cron run threads no longer pop into the thread list from a broadcast"
+     ]
+    },
+    {
+     "v": "0.4.454",
+     "what": [
+      "quoted messages arrive with their content"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "oreoft",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.479",
+     "what": [
+      "chat follows the Claude session on screen after /fork or the agents view"
+     ]
+    },
+    {
+     "v": "0.4.474",
+     "what": [
+      "the terminal view follows what a key changes, so /resume pickers show and arrow keys move the view"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "wyang1991",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.476",
+     "what": [
+      "follow a Codex session resumed after an interrupt into its continuation rollout"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "antigenus",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.475",
+     "what": [
+      "never hand one Codex pane in a folder the thread another began"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "kano458",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.474",
+     "what": [
+      "a direct link that dies right after its handshake falls back to the relay"
+     ]
+    },
+    {
+     "v": "0.4.460",
+     "what": [
+      "keep the relay link's story in logs/mobile-relay.log"
+     ]
+    },
+    {
+     "v": "0.4.453",
+     "what": [
+      "screens lock and sleep again after the phone woke them"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "HiOrbsen",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.459",
+     "what": [
+      "press and hold, then drag, scrolls the Mac instead of right-clicking"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "jplay0647",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.459",
+     "what": [
+      "conversation view keeps an agent's line breaks"
+     ]
+    },
+    {
+     "v": "0.4.443",
+     "what": [
+      "a Claude pane's chat follows /clear and /resume again"
+     ]
+    },
+    {
+     "v": "0.4.430",
+     "what": [
+      "the chat follows the pane's agent to its new session",
+      "iOS chat keeps loading after a failed first fetch"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tkai4405",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.458",
+     "what": [
+      "report what a background run concluded, not its opening line"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ethanhome",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.457",
+     "what": [
+      "don't offer VM, VPN and proxy adapter addresses to the phone"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "jamesqvq",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.455",
+     "what": [
+      "alma-server survives Discord gateway handshake timeouts; herdr follows Codex /clear and /new on Codex 0.165+"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "yuancjun",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.455",
+     "what": [
+      "alma-server survives Discord gateway handshake timeouts; herdr follows Codex /clear and /new on Codex 0.165+"
+     ]
+    },
+    {
+     "v": "0.4.382",
+     "what": [
+      "one row per paired phone, and phones can be removed"
+     ]
+    },
+    {
+     "v": "0.4.292",
+     "what": [
+      "alma-server ships the extension, and its bootstrap endpoint exists"
+     ]
+    },
+    {
+     "v": "0.4.258",
+     "what": [
+      "the sidebar browser says it needs the desktop app instead of a blank panel"
+     ]
+    },
+    {
+     "v": "0.4.197",
+     "what": [
+      "URLs inside inline code are clickable and support Open link in new tab"
+     ]
+    },
+    {
+     "v": "0.4.194",
+     "what": [
+      "empty thread list says \"No chat history / Start chatting\" instead of \"Clear History / New Chat\""
+     ]
+    },
+    {
+     "v": "0.4.181",
+     "what": [
+      "an OpenAI-compatible stream with a `data: null` event no longer fails the whole reply"
+     ]
+    },
+    {
+     "v": "0.4.177",
+     "what": [
+      "the custom caret no longer lags behind the real one on held arrow keys, so 」 at a CJK line start can be reached and deleted"
+     ]
+    },
+    {
+     "v": "0.4.172",
+     "what": [
+      "a model id that merely contains \"imagen\" is no longer treated as an image model"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "duoyuli_x",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.445",
+     "what": [
+      "an agent pane's chat no longer shows the session before"
+     ]
+    }
+   ],
+   "x": "duoyuli_x",
+   "xpic": "2099201282850566145/Q5bUNlwi_normal.jpg"
+  },
+  {
+   "name": "caleas_",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.444",
+     "what": [
+      "pick a third-party Claude Code model from the phone"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ferocknew",
+   "via": [
+    "GitHub"
+   ],
+   "releases": [
+    {
+     "v": "0.4.408",
+     "what": [
+      "long chats scroll smoothly instead of stalling"
+     ]
+    }
+   ],
+   "github": "ferocknew"
+  },
+  {
+   "name": "lazyeo",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.388",
+     "what": [
+      "slash commands like /skills and /status show in the chat"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "sunset3279",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.388",
+     "what": [
+      "the chat finds the Claude session in more setups"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Margma",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.362",
+     "what": [
+      "Thinking and tool-run indicators draw 20 frames a second instead of 60",
+      "stop forcing a full style recalc on every render while a reply streams"
+     ]
+    },
+    {
+     "v": "0.4.293",
+     "what": [
+      "find a Claude transcript in the running Claude's config folder"
+     ]
+    },
+    {
+     "v": "0.4.279",
+     "what": [
+      "a history attachment whose file is gone becomes a note instead of a dead localhost URL that empties the turn"
+     ]
+    },
+    {
+     "v": "0.4.252",
+     "what": [
+      "replay each turn's injected context so long threads keep their prompt cache"
+     ]
+    },
+    {
+     "v": "0.4.248",
+     "what": [
+      "the screen view scrolls back into history"
+     ]
+    },
+    {
+     "v": "0.4.247",
+     "what": [
+      "an \"All tools\" chat shows its MCP servers, and unchecking a server drops its tools"
+     ]
+    },
+    {
+     "v": "0.4.227",
+     "what": [
+      "a background-task notice no longer adds auto-selected tools and drops the whole prompt cache"
+     ]
+    },
+    {
+     "v": "0.4.223",
+     "what": [
+      "a background-task notice no longer reorders the skill list and drops the whole prompt cache"
+     ]
+    },
+    {
+     "v": "0.4.221",
+     "what": [
+      "custom OpenAI Chat providers ask for streamed usage, so the context meter shows real token counts instead of an estimate",
+      "a model enabled both by an Agent import and in settings no longer shows up twice in the model picker"
+     ]
+    },
+    {
+     "v": "0.4.214",
+     "what": [
+      "a background task finishing while idle no longer drops the whole prompt cache"
+     ]
+    },
+    {
+     "v": "0.4.211",
+     "what": [
+      "clicking Regenerate again while a retry is still running supersedes it instead of starting parallel turns"
+     ]
+    },
+    {
+     "v": "0.4.208",
+     "what": [
+      "Claude 4.6+ on Anthropic-format providers get adaptive thinking + effort instead of a token budget"
+     ]
+    },
+    {
+     "v": "0.4.207",
+     "what": [
+      "the caret stays on the last character after a long voice-input paste"
+     ]
+    },
+    {
+     "v": "0.4.206",
+     "what": [
+      "Windows toasts no longer make the whole desktop's cursor stutter"
+     ]
+    },
+    {
+     "v": "0.4.205",
+     "what": [
+      "a custom provider in Anthropic format receives the selected thinking level"
+     ]
+    },
+    {
+     "v": "0.4.196",
+     "what": [
+      "a chat opened on the phone keeps the Mac's model and thinking level; iOS 1.62"
+     ]
+    },
+    {
+     "v": "0.4.178",
+     "what": [
+      "images from tools no longer count as base64 text on chat-completions providers"
+     ]
+    },
+    {
+     "v": "0.4.177",
+     "what": [
+      "retry a photo upload that hits a dropped relay tunnel instead of failing the send"
+     ]
+    },
+    {
+     "v": "0.4.170",
+     "what": [
+      "don't price natively sent images as base64 text",
+      "an image read by a tool is shown once, not again inside the expanded card",
+      "the selection toolbar is clickable over the title bar"
+     ]
+    },
+    {
+     "v": "0.4.166",
+     "what": [
+      "keep the computer awake while the phone is watching or driving it",
+      "upload photos over HTTP before sending, so they reach the Mac"
+     ]
+    },
+    {
+     "v": "0.4.165",
+     "what": [
+      "a big upload on a slow uplink no longer loops on \"reconnecting\"",
+      "a fetched page shows in the iOS tool sheet, and Read opens an overflow archive in a remote workspace; iOS 1.60",
+      "Read is callable whenever an overflow archive pointer is in context"
+     ]
+    },
+    {
+     "v": "0.4.162",
+     "what": [
+      "earlier-turn images no longer dropped on vision models"
+     ]
+    },
+    {
+     "v": "0.4.106",
+     "what": [
+      "a markdown link to a local file opens it instead of rendering as '[blocked]'. rehype-harden only lets URLs through; a link the agent writes to a file it saved, such as [打开 2026-09-22 记录](notes/2026-0…"
+     ]
+    },
+    {
+     "v": "0.4.104",
+     "what": [
+      "the context gauge and compaction read only the active path. GET /context-usage, manual /compact, and the auto-compaction decision and persistence loaded every row of the thread: subagent transcripts …"
+     ]
+    },
+    {
+     "v": "0.4.102",
+     "what": [
+      "a resumed agent streams only into its own Task card, and a finished card no longer jumps to the top",
+      "colored flowcharts stay readable in light and dark mode",
+      "replies delivered through AttemptCompletion show as the answer text instead of nothing"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "JPlay",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.361",
+     "what": [
+      "typing / in an agent's composer lists its commands and skills"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "aaronzhangd",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.352",
+     "what": [
+      "tool calls no longer fail with 'No tool output found' when the model wrote text after them"
+     ]
+    }
+   ],
+   "x": "aaronzhangd",
+   "xpic": "2031307193681575936/w8ygIRn__normal.jpg"
+  },
+  {
+   "name": "ylorn",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.348",
+     "what": [
+      "terminal typing keeps up on a slow connection instead of trickling out a key per round trip"
+     ]
+    },
+    {
+     "v": "0.4.347",
+     "what": [
+      "Chinese file names no longer print as ???? when Alma was opened from the Dock"
+     ]
+    },
+    {
+     "v": "0.4.285",
+     "what": [
+      "capital letters typed from another device arrive as capitals"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "oioio",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.340",
+     "what": [
+      "first message to a new desktop pi chat no longer fails as not an active named agent"
+     ]
+    },
+    {
+     "v": "0.4.338",
+     "what": [
+      "name pi sessions in herdr panes without the pi extension"
+     ]
+    },
+    {
+     "v": "0.4.336",
+     "what": [
+      "window corners match the window on macOS 15 and earlier"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Crsando",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.339",
+     "what": [
+      "no flicker while a reply streams, over SSH too"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Lutra.x",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.337",
+     "what": [
+      "hotkeys that fire only when both keys are held"
+     ]
+    },
+    {
+     "v": "0.4.278",
+     "what": [
+      "coerce stringified numbers to the server's schema before tools/call"
+     ]
+    },
+    {
+     "v": "0.4.197",
+     "what": [
+      "parallel Edit calls to the same file no longer drop each other's changes"
+     ]
+    },
+    {
+     "v": "0.4.171",
+     "what": [
+      "mention-only mode no longer replies to a bare \"alma\", and other bots can't trigger by name"
+     ]
+    },
+    {
+     "v": "0.4.168",
+     "what": [
+      "split long sends instead of silently truncating at 2000 chars",
+      "non-stream completions use llmTimeout; timeouts stored as applied"
+     ]
+    },
+    {
+     "v": "0.4.150",
+     "what": [
+      "nightly self-reflection now actually fires"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Hileb",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.325",
+     "what": [
+      "a browser screenshot stays where it was taken instead of trailing the reply"
+     ]
+    },
+    {
+     "v": "0.4.168",
+     "what": [
+      "cap marker density and scroll the rail with the wheel"
+     ]
+    },
+    {
+     "v": "0.4.165",
+     "what": [
+      "rename no longer traps focus or starts from a double-click that opens a thread; empty list after launch keeps retrying"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "mars_chat",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.311",
+     "what": [
+      "Codex session labels from an older Alma are checked again"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Fu Hsi",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.305",
+     "what": [
+      "name a resumed Codex thread from Codex's own thread registry, not a leftover rollout"
+     ]
+    },
+    {
+     "v": "0.4.298",
+     "what": [
+      "name Codex threads resumed from the picker or begun in an ACP client"
+     ]
+    },
+    {
+     "v": "0.4.287",
+     "what": [
+      "a Codex resumed with --last or the picker gets its own thread, never a stale one"
+     ]
+    },
+    {
+     "v": "0.4.281",
+     "what": [
+      "name Codex sessions in herdr-core panes (HC_TERMINAL_ID) and resumed threads by their open rollout"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "LagunAPaTa",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.304",
+     "what": [
+      "stop the tool-selection render loop and say why a first send failed"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Laute",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.299",
+     "what": [
+      "find Claude's session by folder when herdr-core reports the shell's pid"
+     ]
+    },
+    {
+     "v": "0.4.290",
+     "what": [
+      "find herdr-core's named pipe on Windows"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Nanka",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.282",
+     "what": [
+      "connect to herdr's named pipe on Windows instead of its .sock file"
+     ]
+    },
+    {
+     "v": "0.4.169",
+     "what": [
+      "Settings lists providers again; enabled model ids are no longer read as objects"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ttmouse-豆爸",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.259",
+     "what": [
+      "find Herdr.app's herdr-core under any session name or a socket set in config.toml"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "sunset",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.254",
+     "what": [
+      "turn off another tool's skill folder as a whole; label ~/.agents/skills as agent skills"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Ethan",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.250",
+     "what": [
+      "fill the file tree level by level so the entry cap trims depth, not later folders"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Ssnq",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.224",
+     "what": [
+      "a Gemini turn whose answer came only as a thought no longer hides it in the tools fold"
+     ]
+    },
+    {
+     "v": "0.4.218",
+     "what": [
+      "opening a thread that is still generating no longer lands on the first message"
+     ]
+    },
+    {
+     "v": "0.4.217",
+     "what": [
+      "Gemini's namespaced AttemptCompletion (default_api:AttemptCompletion) shows as the final answer again instead of a collapsed tool row"
+     ]
+    },
+    {
+     "v": "0.4.212",
+     "what": [
+      "editing a message to add @Alma now wakes the bot"
+     ]
+    },
+    {
+     "v": "0.4.205",
+     "what": [
+      "reminders answered through AttemptCompletion are delivered, and a shell the model killed no longer wakes the idle thread"
+     ]
+    },
+    {
+     "v": "0.4.203",
+     "what": [
+      "Gemini finishing after an auto-recovered failed request no longer ends the turn with that stale error"
+     ]
+    },
+    {
+     "v": "0.4.200",
+     "what": [
+      "a provider error no longer floods Discord with the whole request body, and a stopped turn no longer re-posts 15 minutes later",
+      "the packaged MCP server finds its helper app"
+     ]
+    },
+    {
+     "v": "0.4.199",
+     "what": [
+      "copy, read aloud and reference work on replies that end through AttemptCompletion"
+     ]
+    },
+    {
+     "v": "0.4.192",
+     "what": [
+      "replies to overlapping messages quote their question, the early acknowledgment is not repeated, and AttemptCompletion answers are delivered"
+     ]
+    },
+    {
+     "v": "0.4.191",
+     "what": [
+      "WeChat replies no longer leak <alma_notification> or repeat the early acknowledgment"
+     ]
+    },
+    {
+     "v": "0.4.190",
+     "what": [
+      "saving an unrelated setting no longer restarts channel bots mid-reply; AttemptCompletion answers reach WeChat"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "fishshadow",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.222",
+     "what": [
+      "clicking \"Restart now\" twice no longer relaunches two Almas"
+     ]
+    },
+    {
+     "v": "0.4.185",
+     "what": [
+      "a stalled tool-model or memory request no longer leaves the turn stuck on \"Analyzing your request for relevant skills...\""
+     ]
+    },
+    {
+     "v": "0.4.179",
+     "what": [
+      "message sent-at reaches the model as local wall-clock time, so this morning is no longer \"yesterday\""
+     ]
+    },
+    {
+     "v": "0.4.174",
+     "what": [
+      "deleting an earlier message no longer stops the reply that is still generating"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Avalon",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.218",
+     "what": [
+      "opening a thread that is still generating no longer lands on the first message"
+     ]
+    },
+    {
+     "v": "0.4.213",
+     "what": [
+      "a provider that streams text without opening it no longer breaks the reply; a turn that ran tools is no longer retried as empty"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Rocky",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.213",
+     "what": [
+      "a provider that streams text without opening it no longer breaks the reply; a turn that ran tools is no longer retried as empty"
+     ]
+    },
+    {
+     "v": "0.4.193",
+     "what": [
+      "a failed or completion-only team turn no longer leaves the channel stuck on \"answering\" with no reply"
+     ]
+    },
+    {
+     "v": "0.4.185",
+     "what": [
+      "a stalled tool-model or memory request no longer leaves the turn stuck on \"Analyzing your request for relevant skills...\""
+     ]
+    }
+   ]
+  },
+  {
+   "name": "喜欢一个人",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.198",
+     "what": [
+      "a tool call cut off mid-arguments by the gateway resumes the turn instead of silently ending it"
+     ]
+    },
+    {
+     "v": "0.4.175",
+     "what": [
+      "the error banner's close button is no longer covered by the timeline rail"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "lianxin",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.195",
+     "what": [
+      "long threads no longer drop the phone's relay connection on a slow network"
+     ]
+    },
+    {
+     "v": "0.4.186",
+     "what": [
+      "translate approval buttons, provider status, hook labels, code-copy, Team and minesweeper strings that still showed English"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "周一凡",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.189",
+     "what": [
+      "Ctrl+Shift+V no longer freezes Alma on Linux"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "lianxin255",
+   "via": [
+    "GitHub"
+   ],
+   "releases": [
+    {
+     "v": "0.4.186",
+     "what": [
+      "translate approval buttons, provider status, hook labels, code-copy, Team and minesweeper strings that still showed English"
+     ]
+    }
+   ],
+   "github": "lianxin255"
+  },
+  {
+   "name": "紧急断尾蜥蜴",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.184",
+     "what": [
+      "Gemini models use the inference/go endpoint, which serves generateContent"
+     ]
+    },
+    {
+     "v": "0.4.183",
+     "what": [
+      "Gemini models go through Google generateContent instead of Chat Completions"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "johnedward0096",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.182",
+     "what": [
+      "queued messages now auto-send when you return to a thread whose turn finished while you were away"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "haohaolalahao",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.176",
+     "what": [
+      "a tool call the provider sends twice no longer breaks the next request with \"Duplicate 'call_id'\""
+     ]
+    }
+   ]
+  },
+  {
+   "name": "everpcpc",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.175",
+     "what": [
+      "read project skills from <project>/.claude/skills too"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "su1feng",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.175",
+     "what": [
+      "Claude models go through the Messages endpoint"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "西里里",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.173",
+     "what": [
+      "a send that timed out is no longer resent, which posted the same reply two or three times"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "doubl4door",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.169",
+     "what": [
+      "Settings lists providers again; enabled model ids are no longer read as objects"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Roku",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.169",
+     "what": [
+      "stop the endless caret blink when unfocused or idle"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "xhxgr",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.169",
+     "what": [
+      "keep a file flood from filling the main heap",
+      "don't snapshot a huge workspace on every message"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Sorghum",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.168",
+     "what": [
+      "detect thinking, context and vision for ACP models from the catalog"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "taresky",
+   "via": [
+    "X"
+   ],
+   "releases": [
+    {
+     "v": "0.4.165",
+     "what": [
+      "optionally remember a host so the pairing link isn't pasted every time"
+     ]
+    }
+   ],
+   "x": "taresky",
+   "xpic": "1218904499315564544/hdVJuLX-_normal.jpg"
+  },
+  {
+   "name": "WuSix",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.143",
+     "what": [
+      "a file the agent moves inside the project no longer shows as \"External\", and the tree no longer keeps ghosts of moved/deleted files"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ForsbergAnna-Karin",
+   "via": [
+    "Discord"
+   ],
+   "releases": [
+    {
+     "v": "0.4.107",
+     "what": [
+      "a '跟随系统代理' proxy type, so a desktop proxy catches Alma without TUN/enhanced mode. Alma's model traffic leaves from the main process through undici, which reads nothing from the OS network settings, s…"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "cndaniel",
+   "via": [
+    "GitHub"
+   ],
+   "releases": [
+    {
+     "v": "0.0.744",
+     "what": [
+      "return detected language from voice transcription for TTS routing"
+     ]
+    }
+   ]
+  }
+ ]
+}

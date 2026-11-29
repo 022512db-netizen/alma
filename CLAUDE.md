@@ -114,6 +114,20 @@ desktop change.
 3. `git push origin main && git tag vX.Y.Z && git push origin vX.Y.Z`——tag 触发 `.github/workflows/release.yml`，它 dispatch 到 `yetone/alma-releases` 构建四平台并发布；
 4. 发完必须**独立核对**线上，不以 CI 绿灯为准：`pnpm verify:release --version X.Y.Z`（四份 feed 版本一致、每个 url 200 且字节数与 feed 一致），再确认 mac dmg 可挂载、`spctl` 公证通过。
 
+## Credit who reported it
+
+A fix or feature that came from someone's report names them, so the
+contributors wall (alma.now/docs/contributors) credits them on the next
+regeneration (`node scripts/contributors/cli.mjs`):
+
+- Put `(Discord: name)`, `(X: @handle)` or `(GitHub: alma-releases#N)` at the
+  end of the subject, or a body line `Reported by <name> on <platform>.`
+  Several reporters: `(Discord: Kano, tangcuyu)`.
+- A patch someone sent: `Co-authored-by: Name <their public GitHub noreply address>`.
+- Names only, as they appear publicly. Never an email of a reporter.
+- A credit left out of an old commit goes in
+  `scripts/contributors/contributors-credits.txt` as `<sha> <name> on <platform>`.
+
 ## Project Architecture
 
 The desktop app is a native Go program (`desktop-native/`, UI drawn with

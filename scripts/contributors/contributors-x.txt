@@ -1,0 +1,55 @@
+# X accounts the contributors page links, and their pictures.
+#
+# One per line: the handle, then its small profile picture's path under
+# https://pbs.twimg.com/profile_images/ (nothing for X's default picture).
+# An X credit links to x.com only when its handle is here: a name written
+# like a handle may be someone's display name, and x.com/<that> a stranger.
+#
+# Checked 2026-11-29 from @magpie_router's X session: every handle here
+# exists, and each came from a post about Alma that the X feedback loop
+# answered. Handles X doesn't know stay plain text. Add one only after the
+# same check.
+aaronzhangd 2031307193681575936/w8ygIRn__normal.jpg
+AngkinLv 2109872174270234624/xT--5WK6_normal.jpg
+Anthony25794594 2112508219105177600/bwqzXQQc_normal.jpg
+clauder886 2118648324547022848/P-5ANnIL_normal.jpg
+daix91 1644491596426280960/neLN34Q-_normal.jpg
+DgdOahd58462 2024554976752832512/l-ZSc5MA_normal.png
+DonaldS24627 2118261361381965824/OaFdQghm_normal.jpg
+duoyuli_x 2099201282850566145/Q5bUNlwi_normal.jpg
+ethansun488152 1824949837005312000/hgLD4aOw_normal.jpg
+Ethon21088 1976106551732744193/6-b50JLM_normal.jpg
+fafayy99 2088128248312139776/_isUt4r3_normal.jpg
+fenglian980510 1800905491784331265/GuoZAusB_normal.jpg
+fish2lab 2083898473683021824/TymDXDNO_normal.jpg
+funnymudpee_1 1714005241627316224/StPRezkP_normal.jpg
+hiQianFan 2102301215317192704/A8AyQHFk_normal.jpg
+ijkx99 2030227730273361923/bOJUdnHW_normal.jpg
+jen_celeus 2114644967566237696/paOzHB6f_normal.jpg
+kaitokiku 1818059200020574208/nsheef3j_normal.jpg
+Kling__Lab 2124093912608653312/w4LbG6zB_normal.jpg
+lamjackziff 1730928769215733761/B6WX_ta__normal.jpg
+larchsis 1761760342953353216/rcK4bF8x_normal.jpg
+liukaybee 2113997771539951616/qd6SApwR_normal.jpg
+localhost_4173 2046898583031664640/tyEq8TiB_normal.jpg
+Miaouqb5l 2115701906089869312/tdFwxOCP_normal.jpg
+NobodyOrc 2116805462121381888/H7x1HT3Z_normal.jpg
+NotForPenny 2030520233522503680/g45KV2oq_normal.jpg
+okkerma 2007485523578040320/sTMFWT6o_normal.jpg
+OrangeTimon 2093735424846176257/9DEVNJK-_normal.jpg
+PZzJMtKm1y73207 2123759245636370432/JSXX_pfG_normal.jpg
+RaymondLey2 1774292816946225152/-ILS3ZGU_normal.jpg
+stlomib 1669626734336167936/gRpdrJad_normal.jpg
+SumFlux 2018334483754209280/6eIR6aq9_normal.jpg
+susie3306 2065805494271553537/xlAL3Ws7_normal.jpg
+Suxinnai_ 1614859015938510851/cA79kUNL_normal.jpg
+taresky 1218904499315564544/hdVJuLX-_normal.jpg
+tokensflow 2037731232294014976/PPepHWG7_normal.jpg
+Tomyu_2034 1228995419620773890/r3oO6alQ_normal.jpg
+wangwu25685333 1902741842375913472/pBlWrN-z_normal.jpg
+wuyueyuCN 2120151072278736896/38hynPxs_normal.jpg
+Xezn_w 2110034754850693120/XvC4i-H3_normal.jpg
+YangWan54461453 897986716593561600/BfLWJSAp_normal.jpg
+zhizijun 2008514011323920386/8AKgG9IM_normal.jpg
+zqxsober 737665508179357698/rTfUzDo4_normal.jpg
+Zzzz_Qc 1008154016889466880/12nH2oWK_normal.jpg

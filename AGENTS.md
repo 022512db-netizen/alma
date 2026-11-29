@@ -15,3 +15,17 @@ not only Claude Code. The rule agents break most:
   or the **Frozen Electron UI** check fails.
 - `electron/` is the backend (`alma-server`). Its Electron shell
   (`main.ts`, `preload.ts`, windows, IPC) is retired: don't fix or extend it.
+
+## Credit who reported it
+
+A fix or feature that came from someone's report names them, so the
+contributors wall (alma.now/docs/contributors) credits them on the next
+regeneration (`node scripts/contributors/cli.mjs`):
+
+- Put `(Discord: name)`, `(X: @handle)` or `(GitHub: alma-releases#N)` at the
+  end of the subject, or a body line `Reported by <name> on <platform>.`
+  Several reporters: `(Discord: Kano, tangcuyu)`.
+- A patch someone sent: `Co-authored-by: Name <their public GitHub noreply address>`.
+- Names only, as they appear publicly. Never an email of a reporter.
+- A credit left out of an old commit goes in
+  `scripts/contributors/contributors-credits.txt` as `<sha> <name> on <platform>`.

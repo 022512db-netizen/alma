@@ -101,6 +101,7 @@ html = html.replace(faqLd, () => `<script type="application/ld+json">\n        $
 
 // ---- What the script would otherwise fix up after load ----
 html = html.replace(/<a href="\/docs\/"( data-docs)/g, '<a href="/docs/zh/"$1');
+html = html.replace(/<a href="\/docs\/contributors"( data-contributors)/g, '<a href="/docs/zh/contributors"$1');
 replaceOnce('<span id="hero-download-label">Download for macOS</span>', '<span id="hero-download-label">下载 macOS 版</span>', 'hero download label');
 replaceOnce('aria-label="Switch language">中文</button>', 'aria-label="Switch to English">EN</button>', 'language toggle');
 replaceOnce(

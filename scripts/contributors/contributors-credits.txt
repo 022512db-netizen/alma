@@ -1,0 +1,20 @@
+# Reporters of fixes whose commits don't name them, read by cli.mjs as
+# "Reported by <name> on <platform>." beside that commit's body.
+#
+#   <commit> <name> on <platform>
+#
+# Only a commit that shipped for that person's public report (an X thread
+# Alma replied to after the release, a Discord message), never a guess. A
+# new commit names its reporter itself ("(X: name)", "(Discord: name)");
+# this file is for the ones that didn't.
+da9127c77 RaymondLey2 on X
+6d1f75d9e okkerma on X
+f15ed2b15 wangwu25685333 on X
+fbb3a6ea5 YangWan54461453 on X
+ccc8ec5de ijkx99 on X
+8dc4a71c2 Miaouqb5l on X
+c410b5ecb AngkinLv on X
+32208e189 AngkinLv on X
+97129684b PZzJMtKm1y73207 on X
+4e03dce50 PZzJMtKm1y73207 on X
+d1694ef8e tokensflow on X

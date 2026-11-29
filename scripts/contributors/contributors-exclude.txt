@@ -1,0 +1,6 @@
+# names never credited: agents, test accounts, the maintainer under other names,
+# and words the parser took for a name
+a Discord tester
+Alma-human
+Leader
+MessageBridge

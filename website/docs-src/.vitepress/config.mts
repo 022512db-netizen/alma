@@ -135,6 +135,7 @@ export default defineConfig({
           { text: 'Providers', link: '/providers/' },
           { text: 'Plugins', link: '/plugins/' },
           { text: 'Settings', link: '/settings/' },
+          { text: 'Contributors', link: '/contributors' },
           { text: 'Home', link: 'https://alma.now' },
         ],
         sidebar: {
@@ -160,6 +161,12 @@ export default defineConfig({
               items: [
                 { text: 'iPhone and Android', link: '/guide/mobile' },
                 { text: 'Alma Server', link: '/guide/server' },
+              ]
+            },
+            {
+              text: 'Community',
+              items: [
+                { text: 'Contributors', link: '/contributors' },
               ]
             }
           ],
@@ -264,6 +271,7 @@ export default defineConfig({
           { text: '功能', link: '/zh/features/' },
           { text: '服务商', link: '/zh/providers/' },
           { text: '设置', link: '/zh/settings/' },
+          { text: '贡献者', link: '/zh/contributors' },
           { text: '首页', link: 'https://alma.now' },
         ],
         sidebar: {
@@ -289,6 +297,12 @@ export default defineConfig({
               items: [
                 { text: 'iPhone 和 Android', link: '/zh/guide/mobile' },
                 { text: 'Alma Server', link: '/zh/guide/server' },
+              ]
+            },
+            {
+              text: '社区',
+              items: [
+                { text: '贡献者', link: '/zh/contributors' },
               ]
             }
           ],
