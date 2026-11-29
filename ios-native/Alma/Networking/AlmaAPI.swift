@@ -130,10 +130,16 @@ final class AlmaAPI: Sendable {
     /// on every reconnect and return to the app: through the relay on a
     /// phone network that was seconds of "Reconnecting". The last list is
     /// kept with its ETag, and a list that hasn't changed comes back as an
-    /// empty 304.
+    /// empty 304. It is asked for as the desktop sidebar asks
+    /// (`fields=list`): without every chat's active path, the list on a
+    /// long history went from 270 KB to 70 KB through the relay, read again
+    /// in full whenever any chat changed, and the chat being opened waited
+    /// behind it on a poor network (Discord: tangcuyu). A chat takes its
+    /// path from its own fetch.
+    static let threadListPath = "/api/threads?fields=list"
     func threads() async throws -> [ChatThread] {
         let held = threadList.withLock { $0 }
-        let r = try await backend.request("GET", "/api/threads", headers: held.map { ["If-None-Match": $0.etag] } ?? [:], body: nil)
+        let r = try await backend.request("GET", Self.threadListPath, headers: held.map { ["If-None-Match": $0.etag] } ?? [:], body: nil)
         if r.status == 304, let held { return held.threads }
         let threads = (try check(r).json?.array ?? []).compactMap(ChatThread.init)
         let etag = r.headers.first { $0.key.caseInsensitiveCompare("etag") == .orderedSame }?.value

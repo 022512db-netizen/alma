@@ -7,6 +7,7 @@ final class ThreadListETagTests: XCTestCase {
     private final class ETagBackend: Backend, @unchecked Sendable {
         let lock = NSLock()
         var sent: [String?] = []
+        var paths: [String] = []
         var etag = "W/\"1\""
         var list = #"[{"id":"t1","title":"One"}]"#
         var displayName: String { "fake" }
@@ -14,6 +15,7 @@ final class ThreadListETagTests: XCTestCase {
         func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
             let (etag, list) = lock.withLock { () -> (String, String) in
                 sent.append(headers["If-None-Match"])
+                paths.append(path)
                 return (self.etag, self.list)
             }
             if headers["If-None-Match"] == etag { return HTTPResponse(status: 304, headers: ["etag": etag], body: Data()) }
@@ -42,5 +44,8 @@ final class ThreadListETagTests: XCTestCase {
         let third = try await api.threads()
         XCTAssertEqual(third.map(\.id), ["t2", "t1"])
         XCTAssertEqual(backend.sent.last, "W/\"1\"")
+        // tangcuyu (Discord): without each chat's active path, as the
+        // desktop sidebar asks, the list is a quarter of the bytes.
+        XCTAssertEqual(Set(backend.paths), ["/api/threads?fields=list"])
     }
 }

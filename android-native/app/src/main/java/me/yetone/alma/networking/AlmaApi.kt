@@ -155,10 +155,15 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
      *  on every reconnect and return to the app: through the relay on a
      *  phone network that was seconds of "Reconnecting". The last list is
      *  kept with its ETag, and a list that hasn't changed comes back as an
-     *  empty 304. */
+     *  empty 304. It is asked for as the desktop sidebar asks
+     *  (`fields=list`): without every chat's active path, the list on a
+     *  long history went from 270 KB to 70 KB through the relay, read again
+     *  in full whenever any chat changed, and the chat being opened waited
+     *  behind it on a poor network (Discord: tangcuyu). A chat takes its
+     *  path from its own fetch; the list kept on disk never had it. */
     suspend fun threads(): List<ChatThread> {
         val held = threadList
-        val r = backend.request("GET", "/api/threads", held?.let { mapOf("If-None-Match" to it.first) } ?: emptyMap())
+        val r = backend.request("GET", THREAD_LIST_PATH, held?.let { mapOf("If-None-Match" to it.first) } ?: emptyMap())
         if (r.status == 304 && held != null) return held.second
         val threads = check(r).json?.array.orEmpty().mapNotNull { ChatThread.from(it) }
         val etag = r.headers.entries.firstOrNull { it.key.equals("etag", true) }?.value
@@ -424,6 +429,7 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         backend.post("/api/handoff/tool-approvals", JsonValue.of("requestId" to requestId, "response" to JsonValue.of("action" to action))).isOK
 
     companion object {
+        const val THREAD_LIST_PATH = "/api/threads?fields=list"
         private const val UNRESERVED = "-._~"
 
         /** `?a=1&b=2` from pairs, skipping nulls; strict percent-encoding. */
