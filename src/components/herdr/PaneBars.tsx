@@ -3,7 +3,7 @@
 // RestartBar and AgentPromptBanner.
 
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, CheckCircle2, Copy, Loader2, RotateCw, ScanText, Square, SquareCheck, SquareTerminal, X } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronUp, Copy, Loader2, RotateCw, ScanText, Square, SquareCheck, SquareTerminal, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -23,7 +23,7 @@ import {
     type PendingPrompt,
     type PromptContext,
 } from '@/lib/herdr/prompt';
-import { stripAnsi } from '@/lib/herdr/terminal';
+import { stripAnsi, textWidth } from '@/lib/herdr/terminal';
 import { TerminalText } from './ScreenView';
 import almaBusyUrl from '@/assets/alma-busy.png';
 
@@ -132,35 +132,65 @@ export function RestartBar({
     );
 }
 
-function ContextView({ context, onShowAll }: { context: PromptContext; onShowAll: () => void }) {
+/** How many rows of a command the card shows before "Show all". */
+const COMMAND_FOLD = 12;
+
+/** About how many rows cmd takes in the card: its lines, a long one wrapping at about 88 columns. */
+const commandRows = (cmd: string) => cmd.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(textWidth(l) / 88)), 0);
+
+function ContextView({ context }: { context: PromptContext }) {
     const { t } = useI18n();
+    const [openFor, setOpenFor] = useState<string | null>(null);
+    const command = context.command;
+    const title = context.title || (command !== null ? t('herdr.prompt.command') : '');
+    // The start of a panel taller than the screen is above it.
+    const shown = command === null ? '' : (context.clipped ? '⋯\n' : '') + command.replaceAll('\t', '    ');
+    const fold = commandRows(shown) > COMMAND_FOLD;
+    const open = fold && openFor === command;
     return (
         <div className="flex flex-col gap-1.5 px-3">
-            <div className="text-left text-[12px] text-muted-foreground">{context.title}</div>
+            {title && <div className="text-left text-[12px] text-muted-foreground">{title}</div>}
             {context.detail.map((line, i) => (
                 <div key={i} className="text-left text-[12.5px] text-foreground/80">
                     {line}
                 </div>
             ))}
-            {context.command && (
+            {command !== null && (
                 <div className="group relative">
-                    <button
-                        type="button"
-                        onClick={onShowAll}
-                        className="line-clamp-4 w-full pr-7 text-left font-mono text-[12.5px] leading-[1.5] whitespace-pre-wrap break-all text-foreground/80"
+                    <div
+                        className={cn(
+                            'w-full overflow-y-auto pr-7 text-left font-mono text-[12.5px] leading-[1.5] whitespace-pre-wrap break-all text-foreground/80 select-text',
+                            fold && !open && 'line-clamp-12',
+                            open && 'max-h-[50vh]'
+                        )}
                     >
-                        {context.command}
-                    </button>
+                        {shown}
+                    </div>
                     <Button
                         type="button"
                         variant="ghost"
                         size="icon-xs"
                         className="absolute -top-0.5 right-0 opacity-0 group-hover:opacity-100"
                         aria-label={t('common.copy')}
-                        onClick={() => void navigator.clipboard.writeText(context.command!)}
+                        onClick={() => void navigator.clipboard.writeText(command)}
                     >
                         <Copy className="size-3" />
                     </Button>
+                </div>
+            )}
+            {fold && (
+                <button
+                    type="button"
+                    onClick={() => setOpenFor(open ? null : command)}
+                    className="flex items-center gap-1 self-start text-[12px] text-muted-foreground transition-colors hover:text-foreground"
+                >
+                    {open ? t('herdr.prompt.showLess') : t('herdr.prompt.showAll', { count: shown.split('\n').length })}
+                    {open ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+                </button>
+            )}
+            {context.raw && (
+                <div className="max-h-[18em] overflow-auto text-left font-mono text-[12px] leading-[1.5] whitespace-pre text-muted-foreground select-text">
+                    {context.raw.replaceAll('\t', '    ')}
                 </div>
             )}
             {context.notes.map((note, i) => (
@@ -330,7 +360,7 @@ export function PromptBanner({ store, pane, onChat }: { store: AgentsStore; pane
                     <ScanText className="size-3.5" />
                 </Button>
             </div>
-            {prompt?.context && <ContextView context={prompt.context} onShowAll={() => setShowScreen(true)} />}
+            {prompt?.context && <ContextView context={prompt.context} />}
             {prompt && (
                 <div className="flex flex-col">
                     {prompt.options.map((option, index) => (

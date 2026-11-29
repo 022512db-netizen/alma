@@ -1,7 +1,7 @@
 // The numbered choices of a prompt waiting on an agent's screen, read from
 // the text the pane shows. A port of the iOS client's PendingPrompt.
 
-import { cellWidth, graphemes } from './terminal';
+import { cellWidth, graphemes, textWidth } from './terminal';
 
 export interface PromptOption {
     number: string;
@@ -19,6 +19,10 @@ export interface PromptContext {
     command: string | null;
     /** "Dangerous rm operation not ruled out …". */
     notes: string[];
+    /** The panel runs past the top of the screen: no title, and the command on screen is the end of it. */
+    clipped?: boolean;
+    /** The screen's rows above the question, as it shows them, when they read as no panel. */
+    raw?: string | null;
 }
 
 export interface PendingPrompt {
@@ -29,6 +33,8 @@ export interface PendingPrompt {
     submit: { label: string; row: number } | null;
     /** The row the cursor is on. Rows run the options, with `submit` among them. */
     cursor: number | null;
+    /** The keys line under the choices ("Esc to cancel · Tab to amend"). */
+    hints?: string | null;
 }
 
 export function rowOfOption(p: PendingPrompt, i: number): number {
@@ -62,6 +68,7 @@ export function samePrompt(a: PendingPrompt | null, b: PendingPrompt | null): bo
     return (
         isSameQuestion(a, b) &&
         a.cursor === b.cursor &&
+        (a.hints ?? null) === (b.hints ?? null) &&
         JSON.stringify(a.context) === JSON.stringify(b.context) &&
         JSON.stringify(a.options) === JSON.stringify(b.options)
     );
@@ -79,10 +86,17 @@ const BOX = /^\[([ xX✓✔☒])\]\s+/u;
 
 /** The last numbered list (1, 2, …) on screen, and the line above it. `screen` has no escapes. */
 export function parsePrompt(screen: string): PendingPrompt | null {
-    let raw = screen.split('\n').slice(-40);
+    // The choices are among the last 40 rows; what they are about may reach the top of the screen (a long
+    // command), so the whole screen is kept.
+    let whole = screen.split('\n');
+    const off = Math.max(0, whole.length - 40);
+    let raw = whole.slice(off);
     // A panel beside the prompt (Claude Code's diff view) shares its rows: keep only what is left of the divider.
     const divider = dividerColumn(raw);
-    if (divider !== null) raw = raw.map(l => prefixColumns(l, divider));
+    if (divider !== null) {
+        whole = whole.map(l => prefixColumns(l, divider));
+        raw = whole.slice(off);
+    }
     const lines = raw.map(l => l.replace(FRAME, ''));
     type Submit = { label: string; after: number; selected: boolean };
     let best: { start: number; options: PromptOption[]; submit: Submit | null } | null = null;
@@ -124,7 +138,9 @@ export function parsePrompt(screen: string): PendingPrompt | null {
     const question = [...above].reverse().find(l => l !== '' && ![...l].every(c => '─━═╭╮╰╯'.includes(c))) ?? null;
     const prompt: PendingPrompt = { question, options: found.options, context: null, submit: null, cursor: null };
     const q = question === null ? -1 : above.lastIndexOf(question);
-    if (q >= 0) prompt.context = promptContext(raw, q);
+    if (q >= 0) prompt.context = promptContext(whole, off + q);
+    const h = hintRow(raw);
+    if (h > found.start) prompt.hints = raw[h].replace(FRAME, '');
     if (found.submit) prompt.submit = { label: found.submit.label, row: found.submit.after };
     if (found.submit?.selected) prompt.cursor = found.submit.after;
     else {
@@ -161,60 +177,174 @@ function trustChoice(lines: string[]): PendingPrompt | null {
     return { question, options, context: null, submit: null, cursor };
 }
 
-/** The panel between the rule above the question and the question. */
+const HINT =
+    /(\b(enter|return)\b|⏎|↵)\s*(to\s+)?(select|confirm|continue|submit|choose|toggle)\b|\besc(ape)?\b\s*(to\s+)?(cancel|go back|back|close|dismiss|exit|skip)\b/i;
+
+/** The last line that gives the dialog's keys, among the last six with text; -1 for none. */
+function hintRow(lines: string[]): number {
+    let seen = 0;
+    for (let i = lines.length - 1; i >= 0 && seen < 6; i--) {
+        const t = lines[i].replace(FRAME, '');
+        if (!t) continue;
+        seen++;
+        // A hint in brackets belongs to a status line: "⠋ Thinking... (Esc to cancel)".
+        if (HINT.test(t.replace(/\([^()]*\)/g, ''))) return i;
+    }
+    return -1;
+}
+
+const allIn = (s: string, set: string) => [...s].every(c => set.includes(c));
+const isBlank = (g: string) => g.trim() === '';
+
+/** How wide s's first word is, up to a space: the unit the terminal's word wrap moves (a run of CJK is one too). */
+function firstWordCells(s: string): number {
+    let n = 0;
+    for (const g of graphemes(s)) {
+        if (isBlank(g)) break;
+        n += cellWidth(g);
+    }
+    return n;
+}
+
+function lastWordCells(s: string): number {
+    const gs = graphemes(s);
+    let n = 0;
+    for (let k = gs.length - 1; k >= 0 && !isBlank(gs[k]); k--) n += cellWidth(gs[k]);
+    return n;
+}
+
+/** Rows as the screen shows them, less the indent they share and the blank rows around them. */
+function screenText(rows: string[]): string {
+    let lo = 0;
+    let hi = rows.length;
+    while (lo < hi && !rows[lo].trim()) lo++;
+    while (hi > lo && !rows[hi - 1].trim()) hi--;
+    if (lo === hi) return '';
+    let indent = -1;
+    for (const l of rows.slice(lo, hi)) {
+        if (!l.trim()) continue;
+        const n = l.length - l.replace(/^ +/, '').length;
+        if (indent < 0 || n < indent) indent = n;
+    }
+    return rows
+        .slice(lo, hi)
+        .map(l => l.replace(/ +$/, '').slice(indent))
+        .join('\n');
+}
+
+/**
+ * What the question at row q is about, from the rows above it, by their shape rather than their count: up to the
+ * rule that opens the panel (─ or ╭), or to the top of the screen when the panel is taller than it (clipped). In it,
+ * blocks part at blank and dashed (╌) rows, and a block's rows are quoted (│) or not: the title and detail, then the
+ * command (the first quoted block), then notes. An older panel boxes it (╭) with the command indented. When none of
+ * this fits, `raw` keeps the rows as the screen shows them. A port of desktop-native's promptContext.
+ */
 function promptContext(raw: string[], q: number): PromptContext | null {
-    const rule = new Set('─━═╭╮');
     let i = q - 1;
-    while (i >= 0 && q - i <= 30) {
+    while (i >= 0) {
         const t = raw[i].trim();
-        if (t && [...t].every(c => rule.has(c))) break;
+        if (t && allIn(t, '─━═╭╮')) break;
         i--;
     }
-    if (i < 0 || q - i > 30) return null;
-    const boxed = raw[i].trim().startsWith('╭');
+    const clipped = i < 0;
+    const region = raw.slice(i + 1, q);
+    let boxed = !clipped && raw[i].trim().startsWith('╭');
+    if (clipped) {
+        // A box whose top is off the screen: its rows end in │ too.
+        const rows = region.map(l => l.trim()).filter(Boolean);
+        boxed = rows.length > 0 && rows.every(t => t.startsWith('│') && t.endsWith('│') && [...t].length >= 2);
+    }
+    // Where the panel's rows wrap: a column short of its rules' width (or, with none, the screen's).
+    let width = 0;
+    for (const l of raw.slice(Math.max(i, 0), q)) {
+        const t = l.trim();
+        if (t && allIn(t, '─━═╭╮╌┄┈╍')) width = Math.max(width, textWidth(l.replace(/ +$/, '')));
+    }
+    if (width === 0) for (const l of raw) width = Math.max(width, textWidth(l.replace(/ +$/, '')));
+    width--;
 
-    // Paragraphs, split at blank and dashed lines; quoted ones are `│ …`.
-    const blocks: { quoted: boolean; indented: boolean; lines: string[] }[] = [];
+    type Row = { text: string; cells: number };
+    type Block = { quoted: boolean; indented: boolean; rows: Row[] };
+    const blocks: Block[] = [];
     let open = false;
-    for (let line of raw.slice(i + 1, q)) {
+    for (let line of region) {
+        line = line.replace(/ +$/, '');
+        let edge = width;
+        let indented = /^ {3}/.test(line);
         if (boxed) {
-            line = line.trim();
+            const lead = line.length - line.replace(/^ +/, '').length;
+            line = line.slice(lead);
             if (line.startsWith('│')) line = line.slice(1);
-            if (line.endsWith('│')) line = line.slice(0, -1);
+            if (line.endsWith('│')) {
+                line = line.slice(0, -1);
+                edge = width - 2;
+            }
+            indented = /^ {3}/.test(line);
+            line = ' '.repeat(lead + 1) + line.replace(/ +$/, '');
         }
         const t = line.trim();
-        if (!t || [...t].every(c => '╌┄┈╍'.includes(c))) {
+        if (!t || allIn(t, '╌┄┈╍')) {
             open = false;
             continue;
         }
         const quoted = t.startsWith('│');
-        const text = quoted ? t.slice(1).trim() : t;
-        const indented = /^ {3}/.test(line);
+        // The bar and the one space after it; the rest is the text's own indent (a heredoc's, a script's).
+        const text = quoted ? t.slice(1).replace(/^ /, '') : t;
+        const r: Row = { text, cells: textWidth(line) + (width - edge) };
         const last = blocks[blocks.length - 1];
-        if (open && last && last.quoted === quoted) last.lines.push(text);
+        if (open && last && last.quoted === quoted) last.rows.push(r);
         else {
-            blocks.push({ quoted, indented, lines: [text] });
+            blocks.push({ quoted, indented, rows: [r] });
             open = true;
         }
     }
-    const head = blocks[0];
-    if (!head || head.quoted || !head.lines.length) return null;
-    const title = head.lines[0];
-    // The terminal wrapped a command at its width, between words.
-    const join = (ls: string[]) => ls.join(/command/i.test(title) ? ' ' : '\n');
-    const context: PromptContext = { title, detail: head.lines.slice(1), command: null, notes: [] };
-    const rest = blocks.slice(1);
+    // Rows the terminal wrapped go back together, the line breaks the text has stay: a row ended where the text did
+    // when the next row's first word would have fit after it. A word too long for a row (a path, a run of CJK) was
+    // cut at the edge: it goes back together without a space.
+    const unwrap = (rows: Row[]) => {
+        const out: string[] = [];
+        rows.forEach((r, k) => {
+            const prev = rows[k - 1];
+            if (prev && prev.cells + 1 + firstWordCells(r.text) > width) {
+                const full = prev.cells + cellWidth(graphemes(r.text)[0] ?? '') > width;
+                const sep = full && lastWordCells(prev.text) + firstWordCells(r.text) > width - 4 ? '' : ' ';
+                out[out.length - 1] += sep + r.text;
+            } else out.push(r.text);
+        });
+        return out;
+    };
+    const lines = (b: Block) => unwrap(b.rows).join('\n');
+    const prose = (b: Block) => b.rows.map(r => r.text.trim()).join(' ');
+    const rawText = (): PromptContext | null => {
+        const text = screenText(region);
+        return text ? { title: '', detail: [], command: null, notes: [], ...(clipped && { clipped }), raw: text } : null;
+    };
+    if (!blocks.length) return null;
+    const context: PromptContext = { title: '', detail: [], command: null, notes: [], ...(clipped && { clipped }) };
+    let rest = blocks;
+    if (!clipped || (!blocks[0].quoted && !(boxed && blocks[0].indented))) {
+        if (blocks[0].quoted) return rawText();
+        const head = unwrap(blocks[0].rows);
+        // The top of the screen is part of something taller: no title.
+        if (clipped) context.detail.push(...head);
+        else {
+            context.title = head[0];
+            context.detail.push(...head.slice(1));
+        }
+        rest = blocks.slice(1);
+    }
     const c = rest.findIndex(b => b.quoted);
     if (c >= 0) {
-        context.command = join(rest[c].lines);
-        for (const b of rest.slice(0, c)) context.detail.push(b.lines.join(' '));
-        for (const b of rest.slice(c + 1)) context.notes.push(b.lines.join(' '));
+        context.command = lines(rest[c]);
+        for (const b of rest.slice(0, c)) context.detail.push(prose(b));
+        for (const b of rest.slice(c + 1)) context.notes.push(prose(b));
     } else if (boxed && rest[0]?.indented) {
-        context.command = rest[0].lines[0];
-        context.detail.push(...rest[0].lines.slice(1));
-        for (const b of rest.slice(1)) context.notes.push(b.lines.join(' '));
+        // With the box's top gone, so is where the command began: all of it is the command.
+        context.command = clipped ? lines(rest[0]) : rest[0].rows[0].text;
+        if (!clipped) context.detail.push(...rest[0].rows.slice(1).map(r => r.text));
+        for (const b of rest.slice(1)) context.notes.push(prose(b));
     } else {
-        return null;
+        return rawText();
     }
     return context;
 }
