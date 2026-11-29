@@ -149,7 +149,7 @@ func (a *App) w1ArtMdExtras(p *theme.Palette, s *artState, o *markdown.Options) 
 			openExternal(u)
 		}
 	}
-	client, ctx := a.client, a.ctx
+	client, ctx := s.cl(a), a.ctx // a remote herdr pane's images are on its computer
 	o.LoadImage = func(u string) (ui.ImageSource, error) {
 		b, err := msgFetchImage(ctx, client, u, dir)
 		if err != nil {

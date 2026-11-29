@@ -30,11 +30,11 @@ import (
 // c1ArtLoadExternal loads an absolute path (getAbsoluteFileContent /
 // getAbsoluteBinaryUrl). It reports whether it took the load.
 func (a *App) c1ArtLoadExternal(s *artState, path string, seq int) bool {
-	if !c1ArtIsAbs(path) || a.client == nil {
+	cl := s.cl(a)
+	if !c1ArtIsAbs(path) || cl == nil {
 		return false
 	}
 	v := &s.files.view
-	cl := a.client
 	switch v.kind {
 	case artKindImage:
 		go func() {
@@ -148,11 +148,11 @@ func (a *App) c1ArtInWorkspace(v *artFileView) bool {
 func (a *App) c1ArtReveal(s *artState, path string) {
 	if c1ArtIsAbs(path) {
 		if mygo.App.IsReady() {
-			a.rcReveal(path)
+			a.sideReveal(a.artSide(s), path)
 		}
 		return
 	}
-	a.artRevealInFolder(s.wsPath, path)
+	a.artRevealInFolder(s, path)
 }
 
 // c1ArtCodeRows are the source view's rows to build: those on screen, and

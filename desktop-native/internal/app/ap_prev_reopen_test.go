@@ -46,7 +46,7 @@ func TestApFileNoStore(t *testing.T) {
 	}))
 	defer alma.Close()
 	c := api.NewClient(alma.URL)
-	s := &apServer{pages: map[string]string{}, dirs: map[string]string{}, client: func() *api.Client { return c }}
+	s := &apServer{pages: map[string]string{}, dirs: map[string]apDir{}, client: func() *api.Client { return c }}
 	srv := httptest.NewServer(http.HandlerFunc(s.file))
 	defer srv.Close()
 	s.base = srv.URL

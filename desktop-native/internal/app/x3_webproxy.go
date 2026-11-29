@@ -73,7 +73,10 @@ func (a *App) x3WebProxyChanged() {
 	}
 	a.update(func() {
 		s := a.bpS()
-		for _, sess := range s.sessions {
+		for k, sess := range s.sessions {
+			if strings.HasPrefix(k, "@") {
+				continue // a remote pane's: through its computer (bpSessionOn)
+			}
 			x3SetSessionProxy(sess, p)
 		}
 	})

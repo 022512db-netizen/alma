@@ -723,7 +723,7 @@ func (a *App) artOpenChatFile(path string) {
 	if artIsHTML(rel) && c1ArtIsAbs(rel) && a.artOpenAbsHTML(rel) {
 		return
 	}
-	if s := a.artS(); artIsHTML(rel) && !c1ArtIsAbs(rel) && s.wsID != "" && a.client != nil {
+	if s := a.artS(); artIsHTML(rel) && !c1ArtIsAbs(rel) && s.wsID != "" && s.cl(a) != nil {
 		a.artOpen(artTabPreview)
 		a.artBrowserOpenHTML(s, rel)
 		return
@@ -743,7 +743,7 @@ func (a *App) artOpenAbsHTML(abs string) bool {
 	if srv == nil {
 		return false
 	}
-	a.brOpenInDock(srv.absPageURL(abs))
+	a.brOpenInDock(srv.absPageURLOn(a.artS().client, abs)) // a remote herdr pane's file is on its computer
 	return true
 }
 

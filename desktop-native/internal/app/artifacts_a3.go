@@ -1,6 +1,7 @@
 package app
 
 import (
+	"net/url"
 	"strings"
 	"time"
 
@@ -111,10 +112,30 @@ func (a *App) artA3DiffTick(s *artState) {
 const artA3DiffEvery = 5 * time.Second
 
 // artA3TermLinkClick is WebLinksAddon: a plain click on a URL opens it.
+// A remote herdr pane's terminal runs on its computer, so its localhost
+// URL is that computer's: it opens in the dock's browser, which goes
+// through it (bpSetHost), not in this computer's browser.
 func (a *App) artA3TermLinkClick(vt *vtTerm, line, col int) {
-	if u := artA3TermURLAt(vt.AbsLine(line), col); u != "" {
-		openExternal(u)
+	u := artA3TermURLAt(vt.AbsLine(line), col)
+	if u == "" {
+		return
 	}
+	if s := a.artS(); s.hd && s.client != nil && artIsLoopbackURL(u) {
+		a.brOpenInDock(u)
+		return
+	}
+	openExternal(u)
+}
+
+// artIsLoopbackURL is whether u's host is this machine's own name for
+// itself (localhost, 127.x, ::1, 0.0.0.0).
+func artIsLoopbackURL(u string) bool {
+	p, err := url.Parse(u)
+	if err != nil {
+		return false
+	}
+	h := strings.ToLower(p.Hostname())
+	return h == "localhost" || strings.HasSuffix(h, ".localhost") || h == "0.0.0.0" || h == "::1" || strings.HasPrefix(h, "127.")
 }
 
 // artA3TermURLAt is the http(s) URL under col, or "": the run of

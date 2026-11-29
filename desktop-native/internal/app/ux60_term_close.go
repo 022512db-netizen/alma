@@ -51,7 +51,7 @@ func (a *App) artTermAskClose(s *artState, id string) {
 	if ss == nil {
 		return
 	}
-	cl := a.client
+	cl := s.cl(a) // a remote herdr pane's terminals are on its computer
 	if cl == nil || !a.artTermSettingBool("confirmClose", true) {
 		a.artTermKill(s, id)
 		return

@@ -360,7 +360,7 @@ func (a *App) artRowMenu(c *ui.Context, m *ui.Menu, s *artState, n *api.ArtFileN
 		st.renameOpen, st.renamePath, st.renameVal = true, n.Path, n.Name
 	}
 	if m.Item(artRevealLabel()).Chosen() {
-		a.artRevealInFolder(s.wsPath, n.Path)
+		a.artRevealInFolder(s, n.Path)
 	}
 	m.Separator()
 	if m.Item(i18n.T("fileExplorer.contextMenu.copyRelativePath", "Copy Relative Path")).Chosen() {
@@ -385,8 +385,10 @@ func artRevealLabel() string {
 // artRevealHook, set by tests, takes the path Reveal would show.
 var artRevealHook func(string)
 
-// artRevealInFolder shows wsPath/rel in the file manager.
-func (a *App) artRevealInFolder(wsPath, rel string) {
+// artRevealInFolder shows s's wsPath/rel in the file manager: a remote
+// chat's or remote herdr pane's file as its fetched copy (artSide).
+func (a *App) artRevealInFolder(s *artState, rel string) {
+	wsPath := s.wsPath
 	if artRevealHook != nil && wsPath != "" {
 		artRevealHook(rcJoin(wsPath, rel))
 		return
@@ -394,7 +396,7 @@ func (a *App) artRevealInFolder(wsPath, rel string) {
 	if !mygo.App.IsReady() || wsPath == "" {
 		return
 	}
-	a.rcReveal(rcJoin(wsPath, rel)) // rc_files.go: a remote chat's workspace is there
+	a.sideReveal(a.artSide(s), rcJoin(wsPath, rel)) // rc_files.go: a remote workspace is there
 }
 
 // artMentionPath is "Mention in chat": @path into the thread's composer.

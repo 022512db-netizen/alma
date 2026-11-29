@@ -52,12 +52,33 @@ func rcJoin(dir, rel string) string {
 	return strings.TrimRight(dir, `/\`) + sep + strings.TrimLeft(rel, `/\`)
 }
 
+// rcSide is the computer a path names: the remote chat's, a remote herdr
+// pane's (hd_art.go artSide / hdcSide), or this one (remote false).
+type rcSide struct {
+	remote bool
+	cl     *api.Client
+	host   string // its host id, for the local copy's place
+	name   string // its name, for errors
+}
+
+// rcSide is the chat's computer: a remote chat's, else this one.
+func (a *App) rcSide() rcSide {
+	if !a.rcRemote() {
+		return rcSide{}
+	}
+	return rcSide{remote: true, cl: a.client, host: a.rcHostID(), name: a.rcHostName()}
+}
+
 // rcReadFile reads the file p names on the chat's computer.
 func (a *App) rcReadFile(ctx context.Context, p string) ([]byte, error) {
-	if !a.rcRemote() {
+	return a.sideReadFile(ctx, a.rcSide(), p)
+}
+
+func (a *App) sideReadFile(ctx context.Context, sd rcSide, p string) ([]byte, error) {
+	if !sd.remote {
 		return os.ReadFile(p)
 	}
-	c := a.client
+	c := sd.cl
 	if c == nil {
 		return nil, os.ErrNotExist
 	}
@@ -76,14 +97,16 @@ func rcBase(p string) string {
 // rcLocalCopy downloads the remote file p into this computer's cache,
 // where the system can open or show it; the same file goes to the same
 // place, so opening it twice does not pile up copies.
-func (a *App) rcLocalCopy(p string) (string, error) {
+func (a *App) rcLocalCopy(p string) (string, error) { return a.sideLocalCopy(a.rcSide(), p) }
+
+func (a *App) sideLocalCopy(sd rcSide, p string) (string, error) {
 	ctx, cancel := context.WithTimeout(a.ctx, 2*time.Minute)
 	defer cancel()
-	b, err := a.rcReadFile(ctx, p)
+	b, err := a.sideReadFile(ctx, sd, p)
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(a.rcHostID() + "\x00" + p))
+	sum := sha256.Sum256([]byte(sd.host + "\x00" + p))
 	dir := filepath.Join(os.TempDir(), "alma-remote", hex.EncodeToString(sum[:8]))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
@@ -101,14 +124,16 @@ func (a *App) rcLocalCopy(p string) (string, error) {
 
 // rcOpenPath opens the file p in the system's app for it: a remote chat's
 // file is fetched first.
-func (a *App) rcOpenPath(p string) error {
-	if !a.rcRemote() {
+func (a *App) rcOpenPath(p string) error { return a.sideOpenPath(a.rcSide(), p) }
+
+func (a *App) sideOpenPath(sd rcSide, p string) error {
+	if !sd.remote {
 		return mygo.Shell.OpenPath(p)
 	}
 	go func() {
-		local, err := a.rcLocalCopy(p)
+		local, err := a.sideLocalCopy(sd, p)
 		if err != nil {
-			a.update(func() { a.rcFileError(p, err) })
+			a.update(func() { a.sideFileError(sd, p, err) })
 			return
 		}
 		a.update(func() { _ = mygo.Shell.OpenPath(local) })
@@ -118,23 +143,31 @@ func (a *App) rcOpenPath(p string) error {
 
 // rcReveal shows the file p in Finder / Explorer: a remote chat's file as
 // its fetched copy.
-func (a *App) rcReveal(p string) {
-	if !a.rcRemote() {
+func (a *App) rcReveal(p string) { a.sideReveal(a.rcSide(), p) }
+
+func (a *App) sideReveal(sd rcSide, p string) {
+	if !sd.remote {
 		mygo.Shell.ShowItemInFolder(p)
 		return
 	}
 	go func() {
-		local, err := a.rcLocalCopy(p)
+		local, err := a.sideLocalCopy(sd, p)
 		if err != nil {
-			a.update(func() { a.rcFileError(p, err) })
+			a.update(func() { a.sideFileError(sd, p, err) })
 			return
 		}
 		a.update(func() { mygo.Shell.ShowItemInFolder(local) })
 	}()
 }
 
-func (a *App) rcFileError(p string, err error) {
-	a.showError(fmt.Sprintf(i18n.T("remoteChat.fileFailed", "Couldn't get %[1]q from %[2]s: %[3]v"), rcBase(p), a.rcHostName(), err))
+func (a *App) rcFileError(p string, err error) { a.sideFileError(a.rcSide(), p, err) }
+
+func (a *App) sideFileError(sd rcSide, p string, err error) {
+	name := sd.name
+	if !sd.remote {
+		name = a.rcHostName()
+	}
+	a.showError(fmt.Sprintf(i18n.T("remoteChat.fileFailed", "Couldn't get %[1]q from %[2]s: %[3]v"), rcBase(p), name, err))
 }
 
 // rcAttachFile sends a file of this computer to the remote chat's

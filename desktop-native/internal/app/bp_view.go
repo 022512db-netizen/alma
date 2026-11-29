@@ -465,9 +465,9 @@ func (a *App) bpBar(c *ui.Context, p *theme.Palette, s *artState, w *bpWs, t *bp
 				if strings.HasPrefix(t.url, "https://") {
 					icon, ifg = bpILock, ui.Hex("#22c55e")
 				}
-				if a.rcRemote() {
+				if a.rcRemote() || w.host != "" {
 					// rc_net.go: pages load through the chat's computer.
-					via := i18n.T("browser.throughRemote", "Through {{name}}'s network", "name", a.rcHostName())
+					via := i18n.T("browser.throughRemote", "Through {{name}}'s network", "name", a.bpHostName(w))
 					ui.Box(c.Key("bp-addr-via")).Size(16.25, 16.25).Absolute().Left(3.25).Top(1.625).
 						Justify(ui.Center).AlignItems(ui.Center).Label(via).Tooltip(via).Children(func() {
 						ui.Icon(c, cmpServer).Size(9.75, 9.75).IgnoreInput(true).TextColor(p.Primary)

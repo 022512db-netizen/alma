@@ -777,7 +777,7 @@ func (a *App) artOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 	ui.Column(c.Key("art-outputs")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		a.outPanel(c, p, &s.outputs, files, tasks, outOps{
 			attach: func(f outFile) { a.artMentionPath(s, f.rel) },
-			reveal: func(f outFile) { a.rcReveal(f.abs) },
+			reveal: func(f outFile) { a.sideReveal(a.artSide(s), f.abs) },
 		})
 	})
 }
@@ -805,7 +805,7 @@ func (a *App) artHdOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 				d.text = outMention(d.text, f.rel)
 				d.caret, d.focus = len([]rune(d.text)), true
 			},
-			reveal: func(f outFile) { a.rcReveal(f.abs) },
+			reveal: func(f outFile) { a.sideReveal(a.artSide(s), f.abs) },
 		})
 	})
 }

@@ -103,11 +103,11 @@ func (a *App) apFilePreview(c *ui.Context, p *theme.Palette, s *artState) {
 
 // apPrevLoad starts what the kind needs: the page, or the bytes.
 func (a *App) apPrevLoad(ps *apState, s *artState, pv *apPrev, dark bool, bg string) {
-	if a.client == nil || s.wsID == "" {
+	cl := s.cl(a) // a remote herdr pane's workspace is on its computer
+	if cl == nil || s.wsID == "" {
 		pv.loading = false
 		return
 	}
-	cl := a.client
 	src := c1ArtBinaryURL(cl, s.wsID, pv.path)
 	switch pv.kind {
 	case artKindPDF, artKindVideo, artKindAudio, artKindDocx:

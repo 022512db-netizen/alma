@@ -60,6 +60,9 @@ type bpWs struct {
 	seeded   bool       // pins merged in
 	followed string     // the dev-server URL last followed
 	closed   []bpClosed // ⌘⇧T reopens the newest (ux16_reopen.go)
+	// host is the computer of a remote herdr pane's workspace: its pages,
+	// localhost included, load through that computer (rc_net.go).
+	host string
 }
 
 // bpPin is one persisted pinned tab.
@@ -84,7 +87,8 @@ type bpMenu struct {
 }
 
 type bpState struct {
-	ws map[string]*bpWs
+	ws    map[string]*bpWs
+	hosts map[string]string // bpWsKey → a remote herdr pane's computer (bpSetHost)
 
 	addr        string
 	addrTab     string // the tab whose URL the address bar shows
@@ -172,6 +176,7 @@ func (a *App) bpWorkspace(wsID string) *bpWs {
 		w = &bpWs{}
 		s.ws[k] = w
 	}
+	w.host = s.hosts[k]
 	if !w.seeded {
 		w.seeded = true
 		a.bpWithPins(w, k)
@@ -478,6 +483,64 @@ func bpTypedHTTP(t string) bool {
 
 // ---- web views ----
 
+// bpSetHost records that the workspace wsID is a remote herdr pane's on
+// the computer host ("": this one's), so its tabs browse through it.
+func (a *App) bpSetHost(wsID, host string) {
+	s := a.bpS()
+	k := bpWsKey(wsID)
+	if s.hosts == nil {
+		s.hosts = map[string]string{}
+	}
+	if host == "" {
+		delete(s.hosts, k)
+	} else {
+		s.hosts[k] = host
+	}
+	if w := s.ws[k]; w != nil {
+		w.host = host
+	}
+}
+
+// bpHostName is the name of the computer w's pages load through.
+func (a *App) bpHostName(w *bpWs) string {
+	if a.rcRemote() || w.host == "" {
+		return a.rcHostName()
+	}
+	if h := a.rcHost(w.host); h != nil {
+		return hdsHostName(h)
+	}
+	if sel := a.hdcSelection(); sel != nil && sel.HostID == w.host && sel.HostName != "" {
+		return sel.HostName
+	}
+	return w.host
+}
+
+// bpSessionKey is s.sessions' key of envID's session on the computer host
+// ("": the chat's own); a remote pane's is apart, as its proxy is fixed.
+func bpSessionKey(host, envID string) string {
+	if host == "" {
+		return envID
+	}
+	return "@" + host + "\x00" + envID
+}
+
+// bpSessionOn is envID's session for tabs of a workspace on host: a remote
+// herdr pane's goes through that computer (rcNetSessionName), else
+// bpSession.
+func (a *App) bpSessionOn(host, envID string) *mygo.Session {
+	if host == "" || a.rcRemote() {
+		return a.bpSession(envID)
+	}
+	s := a.bpS()
+	k := bpSessionKey(host, envID)
+	if sess := s.sessions[k]; sess != nil {
+		return sess
+	}
+	sess := mygo.NewSession(rcNetSessionName(host, envID))
+	s.sessions[k] = sess
+	return sess
+}
+
 // bpSession is the environment's persistent partition
 // (persist:alma-browser / persist:alma-browser-env-<id>).
 func (a *App) bpSession(envID string) *mygo.Session {
@@ -517,10 +580,12 @@ func (a *App) bpEnsureView(w *bpWs, t *bpTab) {
 	}
 	t.creating, t.netErr = true, ""
 	win, env, u := a.win, t.envID, t.url
-	sess := a.bpSession(env)
+	sess := a.bpSessionOn(w.host, env)
 	remote := ""
 	if a.rcRemote() {
 		remote = a.rc.host
+	} else if w.host != "" {
+		remote = w.host // a remote herdr pane's workspace (bpSetHost)
 	}
 	go func() {
 		if remote != "" {

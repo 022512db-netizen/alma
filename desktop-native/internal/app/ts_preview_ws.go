@@ -60,7 +60,7 @@ func (a *App) tsPreviewWatch(s *artState) <-chan struct{} {
 	ctx, cancel := context.WithCancel(a.ctx)
 	ready := make(chan struct{})
 	ps.ws, ps.seq, ps.cancel, ps.ready = ws, seq, cancel, ready
-	u := a.client.WSURL("/ws/preview/" + url.PathEscape(ws))
+	u := s.cl(a).WSURL("/ws/preview/" + url.PathEscape(ws))
 	go a.tsPreviewLoop(ctx, cancel, s, seq, u, ready)
 	return ready
 }

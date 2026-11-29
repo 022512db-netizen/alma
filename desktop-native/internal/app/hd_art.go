@@ -74,6 +74,64 @@ func (a *App) artCl() *api.Client {
 	return a.client
 }
 
+// artSide is the computer s's paths are on (rc_files.go): a remote herdr
+// pane's, reached through s.client, else the chat's (rcSide).
+func (a *App) artSide(s *artState) rcSide {
+	if s == nil || !s.hd || s.client == nil {
+		return a.rcSide()
+	}
+	host := artHdHost(s.threadID)
+	name := host
+	if sel := a.hdcSelection(); sel != nil && sel.HostID == host && sel.HostName != "" {
+		name = sel.HostName
+	}
+	return rcSide{remote: true, cl: s.client, host: host, name: name}
+}
+
+// hdcSide is the computer the selected herdr chat's paths are on: a
+// remote pane's, else this one. Without a way there, reads fail and say so
+// (sideFileError) rather than open this computer's file of the same name.
+func (a *App) hdcSide() rcSide {
+	sel := a.hdcSelection()
+	if sel == nil || !sel.Remote {
+		return a.rcSide()
+	}
+	sd := rcSide{remote: true, host: sel.HostID, name: sel.HostName}
+	if s := a.artS(); s.hd {
+		sd.cl, _ = a.artHdClient(s, sel)
+	}
+	return sd
+}
+
+// apClientFor is the client whose server u is on (ap_server.go): this
+// computer's, or a remote herdr pane's. Else this computer's, which the
+// preview server then refuses, as it did any other URL.
+func (a *App) apClientFor(u string) *api.Client {
+	if c := a.client; c != nil && strings.HasPrefix(u, c.Base+"/") {
+		return c
+	}
+	artStatesMu.Lock()
+	s := artHdStates[a]
+	artStatesMu.Unlock()
+	if s != nil {
+		for _, c := range s.hdClients {
+			if c != nil && strings.HasPrefix(u, c.Base+"/") {
+				return c
+			}
+		}
+	}
+	return a.client
+}
+
+// artHdHost is the host of a herdr dock owner "hd:<host>:<pane>".
+func artHdHost(owner string) string {
+	rest := strings.TrimPrefix(owner, "hd:")
+	if i := strings.LastIndex(rest, ":"); i >= 0 {
+		return rest[:i]
+	}
+	return rest
+}
+
 const artHdOpenPref = "herdr.artifactDock"
 
 // artHdNew is the herdr page's dock state: open as it was left.
@@ -152,6 +210,10 @@ func (a *App) artHdBind(owner string) {
 	s.binding, s.hdErr = true, ""
 	s.bindTried = time.Now()
 	cwd := sel.Pane.Cwd
+	host := ""
+	if cl != nil {
+		host = sel.HostID // a remote pane: its browser tabs go through it
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
 		defer cancel()
@@ -173,6 +235,7 @@ func (a *App) artHdBind(owner string) {
 			}
 			same := s.wsID == ws.ID && s.client == cl
 			s.threadID, s.hdCwd = owner, cwd
+			a.bpSetHost(ws.ID, host)
 			if same {
 				// Another chat in the same folder: the files are the same,
 				// the terminals are this chat's own.

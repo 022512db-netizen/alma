@@ -465,7 +465,7 @@ func (a *App) bpLoadProfiles() {
 func (a *App) bpImportProfile(w *bpWs, t *bpTab, pr api.BpProfile) {
 	b := a.bpS()
 	b.importing = pr.ID
-	sess := a.bpSession(t.envID)
+	sess := a.bpSessionOn(w.host, t.envID)
 	go func() {
 		cookies, err := bpReadChromiumCookies(pr)
 		n := 0

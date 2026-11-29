@@ -48,7 +48,7 @@ func TestApAbsPageServes(t *testing.T) {
 	defer alma.Close()
 	c := api.NewClient(alma.URL)
 
-	s := &apServer{base: "", pages: map[string]string{}, dirs: map[string]string{}, client: func() *api.Client { return c }}
+	s := &apServer{base: "", pages: map[string]string{}, dirs: map[string]apDir{}, client: func() *api.Client { return c }}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/d/", s.dir)
 	srv := httptest.NewServer(mux)

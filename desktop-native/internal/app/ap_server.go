@@ -31,8 +31,11 @@ type apServer struct {
 	base   string // http://127.0.0.1:port/<token>
 	mu     sync.Mutex
 	pages  map[string]string
-	dirs   map[string]string // /d/<id>/…: a folder outside the workspace (apServer.absPageURL)
+	dirs   map[string]apDir // /d/<id>/…: a folder outside the workspace (apServer.absPageURL)
 	client func() *api.Client
+	// clientFor is the client whose server u is on: this computer's
+	// (client), or a remote herdr pane's (artState.hdClients); nil: none.
+	clientFor func(u string) *api.Client
 }
 
 var (
@@ -59,10 +62,20 @@ func (a *App) apServe() *apServer {
 	}
 	var tok [16]byte
 	_, _ = rand.Read(tok[:])
-	s := &apServer{base: "http://" + ln.Addr().String() + "/" + hex.EncodeToString(tok[:]), pages: map[string]string{}, dirs: map[string]string{}}
+	s := &apServer{base: "http://" + ln.Addr().String() + "/" + hex.EncodeToString(tok[:]), pages: map[string]string{}, dirs: map[string]apDir{}}
 	s.client = func() *api.Client {
 		done := make(chan *api.Client, 1)
 		a.update(func() { done <- a.client })
+		select {
+		case c := <-done:
+			return c
+		case <-time.After(2 * time.Second):
+			return nil
+		}
+	}
+	s.clientFor = func(u string) *api.Client {
+		done := make(chan *api.Client, 1)
+		a.update(func() { done <- a.apClientFor(u) })
 		select {
 		case c := <-done:
 			return c
@@ -79,6 +92,14 @@ func (a *App) apServe() *apServer {
 	go func() { _ = http.Serve(ln, mux) }()
 	apSrv = s
 	return s
+}
+
+// clFor is clientFor, or client where there is none (tests).
+func (s *apServer) clFor(u string) *api.Client {
+	if s.clientFor != nil {
+		return s.clientFor(u)
+	}
+	return s.client()
 }
 
 // pageURL keeps doc and returns where it is served.
@@ -127,7 +148,7 @@ func (s *apServer) page(w http.ResponseWriter, r *http.Request) {
 
 func (s *apServer) file(w http.ResponseWriter, r *http.Request) {
 	u := r.URL.Query().Get("u")
-	c := s.client()
+	c := s.clFor(u)
 	if c == nil || !strings.HasPrefix(u, c.Base+"/") {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
@@ -142,14 +163,29 @@ func (s *apServer) file(w http.ResponseWriter, r *http.Request) {
 // the Alma server's disk) renders, with the files beside and below it
 // served from the same folder so its relative CSS, scripts and images
 // load (Discord, Lifesign). Nothing above that folder is reachable.
-func (s *apServer) absPageURL(abs string) string {
+func (s *apServer) absPageURL(abs string) string { return s.absPageURLOn(nil, abs) }
+
+// apDir is a folder absPageURLOn serves, and the base URL of the server
+// whose computer it is on ("": this one's).
+type apDir struct{ path, base string }
+
+// absPageURLOn is absPageURL for a folder on cl's computer (nil: this
+// one's Alma server), as a remote herdr pane's is.
+func (s *apServer) absPageURLOn(cl *api.Client, abs string) string {
 	norm := strings.ReplaceAll(abs, `\`, "/")
 	i := strings.LastIndex(norm, "/")
 	dir, name := abs[:i], norm[i+1:]
-	h := sha1.Sum([]byte(dir))
+	base := ""
+	if cl != nil {
+		base = cl.Base
+	}
+	h := sha1.Sum([]byte(base + "\x00" + dir))
+	if base == "" {
+		h = sha1.Sum([]byte(dir))
+	}
 	id := hex.EncodeToString(h[:8])
 	s.mu.Lock()
-	s.dirs[id] = dir
+	s.dirs[id] = apDir{path: dir, base: base}
 	s.mu.Unlock()
 	return s.base + "/d/" + id + "/" + url.PathEscape(name)
 }
@@ -177,9 +213,16 @@ func (s *apServer) dir(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	target := ""
 	if ok {
-		target = apDirTarget(dir, rest)
+		target = apDirTarget(dir.path, rest)
 	}
 	c := s.client()
+	if ok && dir.base != "" {
+		// Another computer's folder is read there or not at all: never
+		// this computer's file of the same path.
+		if c = s.clFor(dir.base + "/"); c != nil && c.Base != dir.base {
+			c = nil
+		}
+	}
 	if target == "" || c == nil {
 		http.NotFound(w, r)
 		return

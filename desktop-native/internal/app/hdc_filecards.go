@@ -150,12 +150,12 @@ func (a *App) hdcFileCard(c *ui.Context, p *theme.Palette, abs string) {
 	}
 	open := func() {
 		if mygo.App.IsReady() {
-			_ = a.rcOpenPath(abs)
+			_ = a.sideOpenPath(a.hdcSide(), abs) // a remote pane's file is on its computer
 		}
 	}
 	reveal := func() {
 		if mygo.App.IsReady() {
-			a.rcReveal(abs)
+			a.sideReveal(a.hdcSide(), abs)
 		}
 	}
 	revealLabel := i18n.T("chat.endResource.revealInFolder", "Show in Finder")

@@ -89,7 +89,7 @@ func (a *App) c1ArtPptSync(pv *apPrev) {
 	if pr := a.c1ArtPptProgress(pv); pr != nil {
 		slideID = pr.slideID
 	}
-	go a.c1ArtPptRefresh(pv, s.wsID, st.rseq, st.session, slideID)
+	go a.c1ArtPptRefresh(s.cl(a), pv, s.wsID, st.rseq, st.session, slideID)
 }
 
 // c1ArtPptProgress is the presentation progress for this deck, if any.
@@ -109,7 +109,7 @@ func (a *App) c1ArtPptGenerating() bool {
 }
 
 func (a *App) c1ArtPptFetchModel(pv *apPrev, ws string) {
-	cl := a.client
+	cl := a.artCl() // a remote herdr pane's deck is on its computer
 	if cl == nil || ws == "" {
 		return
 	}
@@ -135,8 +135,8 @@ func (a *App) c1ArtPptFetchModel(pv *apPrev, ws string) {
 
 // c1ArtPptRefresh re-renders the deck while its pages stay on screen: only
 // the checkpoint's slide when the model knows it, else every page.
-func (a *App) c1ArtPptRefresh(pv *apPrev, ws string, rseq int, session, slideID string) {
-	cl := a.client
+// cl is the deck's computer's client: a remote herdr pane's, else this one's.
+func (a *App) c1ArtPptRefresh(cl *api.Client, pv *apPrev, ws string, rseq int, session, slideID string) {
 	if cl == nil {
 		return
 	}
