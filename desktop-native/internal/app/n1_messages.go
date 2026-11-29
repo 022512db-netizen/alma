@@ -2,6 +2,9 @@ package app
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
+	"hash/fnv"
 	"strings"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -90,6 +93,17 @@ func n1MsgSigExtra(m *api.Message) string {
 	var endReason string
 	if msgMeta(m, "turnEndReason", &endReason) && n1NonAnswerTurnEnds[endReason] {
 		extra += "|end:" + endReason
+	}
+	// A file `alma send file` delivers lands in metadata.endResources
+	// alone (message_updated, the parts unchanged): its card re-derives
+	// (Discord: sukkk).
+	var res []json.RawMessage
+	if msgMeta(m, "endResources", &res) && len(res) > 0 {
+		h := fnv.New64a()
+		for _, r := range res {
+			h.Write(r)
+		}
+		extra += fmt.Sprintf("|res:%d:%x", len(res), h.Sum64())
 	}
 	return extra
 }
