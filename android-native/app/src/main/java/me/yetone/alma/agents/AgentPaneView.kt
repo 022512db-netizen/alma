@@ -913,7 +913,7 @@ private fun AgentChatView(
                 restoredPrompt = restoredPrompt,
                 quote = quote,
                 onQuote = { quote = it },
-                fileReference = fileQuote?.takeIf { it.kind == AgentFileQuote.Kind.Reference },
+                fileReference = fileQuote?.takeIf { it.kind != AgentFileQuote.Kind.Quote },
                 onFileReference = { onFileQuote(null) },
             ) { message ->
                 if (pane.commandShowsOnScreen(message)) showScreen()
@@ -1985,7 +1985,8 @@ private fun AgentComposer(
     quote: AgentQuote? = null,
     onQuote: (AgentQuote?) -> Unit = {},
     /** A passage of a file in the pane's folder to add as a reference
-     *  (AgentFileQuote): a `path:line` tile beside the composer's files. */
+     *  (AgentFileQuote): a `path:line` tile beside the composer's files;
+     *  or a path from the Files list to mention, "@path " in the text. */
     fileReference: AgentFileQuote? = null,
     onFileReference: () -> Unit = {},
     onSent: (String) -> Unit = {},
@@ -2028,6 +2029,12 @@ private fun AgentComposer(
     LaunchedEffect(fileReference?.token) {
         val r = fileReference ?: return@LaunchedEffect
         onFileReference()
+        if (r.kind == AgentFileQuote.Kind.Mention) {
+            // After the draft (loaded above, in the effect before this one).
+            text = AgentFileQuote.mentioning(r.path, text)
+            draftFocus += 1
+            return@LaunchedEffect
+        }
         if (attachments.none { it.path == r.place }) {
             attachments.add(ComposerAttachment(null, r.tileName).apply { path = r.place })
         }

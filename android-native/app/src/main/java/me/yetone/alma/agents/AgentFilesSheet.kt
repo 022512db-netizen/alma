@@ -225,7 +225,39 @@ private fun AgentFilesPage(
 private fun AgentFolderBody(model: AgentFilesModel, folder: String?) {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val toChat = LocalHerdrFileQuote.current
     val nodes = model.children(folder)
+    /** The row whose long-press menu is open. */
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    var exporting by remember { mutableStateOf(false) }
+    var exportError by remember { mutableStateOf<String?>(null) }
+    fun export(n: FileNode, share: Boolean) {
+        if (exporting) return
+        exporting = true
+        scope.launch {
+            try {
+                val file = AgentFileExport.save(context, model, n.path)
+                if (share) AgentFileExport.share(context, file) else {
+                    AgentFileExport.copy(context, file)
+                    Haptics.impact(Haptics.Impact.Light)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                exportError = me.yetone.alma.support.ErrorText.of(e, e.toString())
+            } finally {
+                exporting = false
+            }
+        }
+    }
+    exportError?.let { message ->
+        me.yetone.alma.design.IosAlert(
+            "Couldn't get the files", message,
+            listOf(me.yetone.alma.design.AlertButton("OK", me.yetone.alma.design.AlertButton.Role.Cancel)),
+            onDismiss = { exportError = null },
+        )
+    }
     Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
         val error = model.filesError
         when {
@@ -240,14 +272,29 @@ private fun AgentFolderBody(model: AgentFilesModel, folder: String?) {
             }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = iosBottomInset)) {
                 items(nodes, key = { it.id }) { n ->
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .pressableRow { nav?.push((if (n.isDirectory) "folder:" else "file:") + n.path) }
-                            .padding(horizontal = Theme.Spacing.gutter),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.weight(1f)) { FileRow(n) }
-                        Disclosure()
+                    // iOS's row contextMenu: Add to Chat where the pane has a
+                    // chat to take it, Copy and Share for a file.
+                    val menu = buildList {
+                        if (toChat != null) add(MenuItem("Add to Chat", "at") { toChat(AgentFileQuote.mention(n.path, n.isDirectory)) })
+                        if (!n.isDirectory) {
+                            add(MenuItem("Copy", "doc.on.doc", enabled = !exporting) { export(n, share = false) })
+                            add(MenuItem("Share", "square.and.arrow.up", enabled = !exporting) { export(n, share = true) })
+                        }
+                    }
+                    Box {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .pressableRow(onLongClick = if (menu.isEmpty()) null else ({
+                                    Haptics.impact(Haptics.Impact.Medium)
+                                    menuFor = n.path
+                                })) { nav?.push((if (n.isDirectory) "folder:" else "file:") + n.path) }
+                                .padding(horizontal = Theme.Spacing.gutter),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.weight(1f)) { FileRow(n) }
+                            Disclosure()
+                        }
+                        IosMenu(menuFor == n.path, { menuFor = null }, menu)
                     }
                     ListSeparator(Modifier.padding(start = Theme.Spacing.gutter + 40.dp, end = Theme.Spacing.gutter))
                 }
@@ -358,5 +405,48 @@ private fun AgentFilePreview(model: AgentFilesModel, path: String, onQuote: (Str
                 }
             }
         }
+    }
+}
+
+/** A file of the agent's folder handed to other apps: a temp copy under its
+ *  own name, where the FileProvider serves it (xml/workspace_file_paths). */
+internal object AgentFileExport {
+    suspend fun save(context: android.content.Context, model: AgentFilesModel, path: String): java.io.File {
+        val bytes = model.fileBytes(path)
+        return withContext(Dispatchers.IO) {
+            val dir = java.io.File(context.cacheDir, "share/agent/" + Integer.toHexString((model.paneID + "/" + path).hashCode()))
+            dir.mkdirs()
+            val file = java.io.File(dir, path.substringAfterLast('/'))
+            val tmp = java.io.File(dir, ".${file.name}.part")
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
+            file
+        }
+    }
+
+    private fun uri(context: android.content.Context, file: java.io.File): android.net.Uri =
+        androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+
+    private fun mime(file: java.io.File): String =
+        android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
+
+    /** The file on the clipboard, as iOS's Copy puts it on the pasteboard. */
+    fun copy(context: android.content.Context, file: java.io.File) {
+        val clip = android.content.ClipData.newUri(context.contentResolver, file.name, uri(context, file))
+        (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(clip)
+    }
+
+    fun share(context: android.content.Context, file: java.io.File) {
+        val u = uri(context, file)
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = mime(file)
+            putExtra(android.content.Intent.EXTRA_STREAM, u)
+            clipData = android.content.ClipData.newRawUri(file.name, u)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }

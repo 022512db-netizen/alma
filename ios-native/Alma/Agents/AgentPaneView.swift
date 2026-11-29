@@ -2611,6 +2611,20 @@ private struct AgentComposer: View {
             notice = String(localized: "Added to the message as a reference")
             draftFocus += 1
         }
+        .onChange(of: fileReference.wrappedValue?.token, initial: true) {
+            guard let r = fileReference.wrappedValue, r.kind == .mention else { return }
+            fileReference.wrappedValue = nil
+            // The composer may be new (the sheet switched to the chat):
+            // the draft comes back first, so the path goes after it.
+            if !restored {
+                restored = true
+                let draft = AgentComposerDrafts.load(pane.id, mac: mac)
+                if text.isEmpty { text = draft.text }
+                if attachments.isEmpty { attachments = draft.attachments }
+            }
+            text = AgentFileQuote.mentioning(r.path, after: text)
+            draftFocus += 1
+        }
         .onChange(of: restoredPrompt) { _, prompt in
             guard let prompt else { return }
             // In front of anything typed meanwhile: it was written first.

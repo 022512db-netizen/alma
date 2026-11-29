@@ -103,4 +103,15 @@ final class AgentFileQuoteTests: XCTestCase {
         XCTAssertEqual(span.place, "SKILL.md:158-160")
         XCTAssertEqual(span.tileName, "SKILL.md L158-160")
     }
+
+    /// Add to Chat in the Files list: "@path " as the desktop dock's
+    /// Mention in chat puts it in the Herdr composer.
+    func testMention() {
+        XCTAssertEqual(AgentFileQuote.mention(path: "src", isDirectory: true).path, "src/")
+        XCTAssertEqual(AgentFileQuote.mention(path: "README.md", isDirectory: false).path, "README.md")
+        XCTAssertEqual(AgentFileQuote.mentioning("README.md", after: ""), "@README.md ")
+        XCTAssertEqual(AgentFileQuote.mentioning("README.md", after: "look at"), "look at @README.md ")
+        XCTAssertEqual(AgentFileQuote.mentioning("src/", after: "look at "), "look at @src/ ")
+        XCTAssertEqual(AgentFileQuote.mentioning("My Notes.md", after: "a\n"), "a\n@\"My Notes.md\" ")
+    }
 }

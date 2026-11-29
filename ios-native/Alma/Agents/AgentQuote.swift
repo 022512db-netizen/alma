@@ -83,7 +83,9 @@ enum HerdrQuote {
 /// front of the message like the composer's other files (the agent works
 /// in that folder and reads the lines itself).
 struct AgentFileQuote: Equatable {
-    enum Kind: Equatable { case quote, reference }
+    /// mention: the Files list's Add to Chat, "@path " where the caret
+    /// would end, as the desktop dock's Mention in chat.
+    enum Kind: Equatable { case quote, reference, mention }
     let token = UUID()
     var kind: Kind
     /// The file, relative to the pane's folder.
@@ -92,6 +94,20 @@ struct AgentFileQuote: Equatable {
     var start: Int
     var end: Int
     var text: String
+
+    /// Add to Chat from the Files list: a file, or a folder ("src/").
+    static func mention(path: String, isDirectory: Bool) -> AgentFileQuote {
+        AgentFileQuote(kind: .mention, path: isDirectory && !path.hasSuffix("/") ? path + "/" : path, start: 0, end: 0, text: "")
+    }
+
+    /// The desktop's outMention: "@path " after what is typed, quoted when
+    /// the path has a space, so it stays one path.
+    static func mentioning(_ path: String, after text: String) -> String {
+        let p = path.contains(" ") || path.contains("\t") ? "\"" + path + "\"" : path
+        var m = "@" + p + " "
+        if !text.isEmpty, !text.hasSuffix(" "), !text.hasSuffix("\n") { m = " " + m }
+        return text + m
+    }
 
     /// "NOTES.md:3", "NOTES.md:3-5".
     var place: String { start > 0 ? path + ":" + (end > start ? "\(start)-\(end)" : "\(start)") : path }

@@ -439,7 +439,9 @@ data class AgentFileQuote(
     val text: String,
     val token: String = java.util.UUID.randomUUID().toString(),
 ) {
-    enum class Kind { Quote, Reference }
+    /** Mention: the Files list's Add to Chat, "@path " at the end of
+     *  the draft, as the desktop dock's Mention in chat. */
+    enum class Kind { Quote, Reference, Mention }
 
     private fun lines() = if (end > start) "$start-$end" else "$start"
 
@@ -462,6 +464,19 @@ data class AgentFileQuote(
     }
 
     companion object {
+        /** Add to Chat from the Files list: a file, or a folder ("src/"). */
+        fun mention(path: String, isDirectory: Boolean): AgentFileQuote =
+            AgentFileQuote(Kind.Mention, if (isDirectory && !path.endsWith("/")) "$path/" else path, 0, 0, "")
+
+        /** The desktop's outMention: "@path " after what is typed, quoted
+         *  when the path has a space, so it stays one path. */
+        fun mentioning(path: String, after: String): String {
+            val p = if (path.contains(' ') || path.contains('\t')) "\"$path\"" else path
+            var m = "@$p "
+            if (after.isNotEmpty() && !after.endsWith(" ") && !after.endsWith("\n")) m = " $m"
+            return after + m
+        }
+
         /** The lines a selection [from] until [to] (UTF-16, in [text])
          *  covers: 1-based, a trailing line break not counted as the next
          *  line. */

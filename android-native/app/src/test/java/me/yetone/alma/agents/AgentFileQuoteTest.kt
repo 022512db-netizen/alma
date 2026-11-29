@@ -42,4 +42,16 @@ class AgentFileQuoteTest {
         assertEquals("SKILL.md:158-160", span.place)
         assertEquals("SKILL.md L158-160", span.tileName)
     }
+
+    /** Add to Chat in the Files list: "@path " as the desktop dock's
+     *  Mention in chat puts it in the Herdr composer. */
+    @Test fun mention() {
+        assertEquals("src/", AgentFileQuote.mention("src", isDirectory = true).path)
+        assertEquals("README.md", AgentFileQuote.mention("README.md", isDirectory = false).path)
+        assertEquals(AgentFileQuote.Kind.Mention, AgentFileQuote.mention("README.md", isDirectory = false).kind)
+        assertEquals("@README.md ", AgentFileQuote.mentioning("README.md", ""))
+        assertEquals("look at @README.md ", AgentFileQuote.mentioning("README.md", "look at"))
+        assertEquals("look at @src/ ", AgentFileQuote.mentioning("src/", "look at "))
+        assertEquals("a\n@\"My Notes.md\" ", AgentFileQuote.mentioning("My Notes.md", "a\n"))
+    }
 }
