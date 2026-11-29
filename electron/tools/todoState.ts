@@ -1,3 +1,4 @@
+import { readTodosFile, writeTodosFile } from '../active-work';
 import { toolHooksContext } from './toolHooks';
 
 export type TodoStatus = 'pending' | 'in_progress' | 'completed';
@@ -14,8 +15,19 @@ export type TodoState = {
     threadId: string | null;
 };
 
-// Store todos per thread to support switching between threads
+// Store todos per thread to support switching between threads. Every list is
+// also written to ~/.config/alma/threads/<id>/todos.json (active-work.ts) and a
+// thread this process has not seen yet is read from there: a todo list outlives
+// a restart or a crash, and the next compaction carries its open items.
 const todosByThread = new Map<string, TodoItem[]>();
+
+function listOf(threadId: string): TodoItem[] {
+    const known = todosByThread.get(threadId);
+    if (known) return known;
+    const stored = readTodosFile(threadId).map(t => ({ ...t, status: t.status as TodoStatus, updatedAt: '' }));
+    todosByThread.set(threadId, stored);
+    return stored;
+}
 
 /**
  * @deprecated Use toolHooksContext instead. This is kept for backward compatibility.
@@ -57,6 +69,7 @@ export function writeTodos(next: Omit<TodoItem, 'updatedAt'>[], threadId?: strin
     // Store todos for this thread
     if (effectiveThreadId) {
         todosByThread.set(effectiveThreadId, todos);
+        writeTodosFile(effectiveThreadId, todos);
     }
 
     // Notify listeners of the change
@@ -83,18 +96,18 @@ export function mirrorTodoUpdate(state: { todos?: unknown; threadId?: unknown } 
 export function getTodos(): TodoItem[] {
     const threadId = toolHooksContext.getContext()?.threadId;
     if (threadId) {
-        return todosByThread.get(threadId) ?? [];
+        return listOf(threadId);
     }
     return [];
 }
 
 export function getTodosForThread(threadId: string): TodoItem[] {
-    return todosByThread.get(threadId) ?? [];
+    return listOf(threadId);
 }
 
 export function getTodoState(): TodoState {
     const threadId = toolHooksContext.getContext()?.threadId ?? null;
-    const todos = threadId ? (todosByThread.get(threadId) ?? []) : [];
+    const todos = threadId ? listOf(threadId) : [];
     return {
         todos,
         threadId,
@@ -103,7 +116,7 @@ export function getTodoState(): TodoState {
 
 export function getTodoStateForThread(threadId: string): TodoState {
     return {
-        todos: todosByThread.get(threadId) ?? [],
+        todos: listOf(threadId),
         threadId,
     };
 }
@@ -111,7 +124,8 @@ export function getTodoStateForThread(threadId: string): TodoState {
 export function clearTodos(): void {
     const threadId = toolHooksContext.getContext()?.threadId ?? null;
     if (threadId) {
-        todosByThread.delete(threadId);
+        todosByThread.set(threadId, []);
+        writeTodosFile(threadId, []);
     }
     if (onTodoChangeCallback) {
         onTodoChangeCallback({
@@ -122,7 +136,8 @@ export function clearTodos(): void {
 }
 
 export function clearTodosForThread(threadId: string): void {
-    todosByThread.delete(threadId);
+    todosByThread.set(threadId, []);
+    writeTodosFile(threadId, []);
     if (onTodoChangeCallback) {
         onTodoChangeCallback({
             todos: [],

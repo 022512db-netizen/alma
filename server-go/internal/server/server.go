@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/yetone/alma/server-go/internal/archiver"
+	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/computeruse"
 	"github.com/yetone/alma/server-go/internal/speechtext"
 	"github.com/yetone/alma/server-go/internal/tts"
@@ -501,6 +502,9 @@ func New(cfg Config) *Server {
 	// The per-thread todo lists: /api/todos, a Go turn's /todo, and the
 	// lists Node broadcasts.
 	todoStore := &todos.Store{}
+	if home, err := os.UserHomeDir(); err == nil {
+		todoStore.Root = compaction.ThreadsRootOfHome(home)
+	}
 	s.Threads.OnBroadcast = todoStore.Observe
 	// The AskUserQuestion dispatcher: every turn's question cards, the
 	// handoff routes and their WebSocket.

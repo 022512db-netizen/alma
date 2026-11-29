@@ -276,7 +276,7 @@ describe('compactModelMessages', () => {
         expect(compacted[0].role).toBe('user');
         expect(String(compacted[0].content)).toContain('<context_summary>');
         expect(compacted[1].role).toBe('user');
-        expect(String(compacted[1].content)).toContain('Continue the same in-progress task');
+        expect(String(compacted[1].content)).toContain('继续未完成项，不要重新开始');
         expect(String(compacted[1].content)).toContain('Please reply to unresolved review comments');
 
         // The kept turn starts with the user message, preserving full turn integrity
@@ -818,7 +818,9 @@ describe('compactContext — summarizer output limit', () => {
             giantAssistant('a1', 3),
         ];
         const result = await compactContext(messages, '', { targetTokenLimit: 100_000, keepRecentMessages: 1, model: {} as never });
-        expect(result.summary.startsWith('## Conversation Summary')).toBe(true);
+        // The Active work block comes first (active-work.ts), then the summary itself.
+        expect(result.summary.startsWith('## Active work\n')).toBe(true);
+        expect(result.summary).toContain('\n\n## Conversation Summary\n\n### 1. Primary Request and Intent\nInspect.');
         expect(result.summary).not.toContain('scratch');
         expect(JSON.stringify(result.summaryMessage)).not.toContain('scratch');
     });
@@ -863,7 +865,8 @@ describe('compactContext — summarizer output limit', () => {
             .mockImplementationOnce(() => mockSummary('## Conversation Summary\n\nFirst partial', 'length'))
             .mockImplementationOnce(() => mockSummary('<analysis>\nstill rambling', 'length'));
         const fallback = await compactContext(messages, '', { targetTokenLimit: 100_000, keepRecentMessages: 1, model: {} as never });
-        expect(fallback.summary).toBe('## Conversation Summary\n\nFirst partial');
+        expect(fallback.summary.startsWith('## Active work\n')).toBe(true);
+        expect(fallback.summary.endsWith('\n\n## Conversation Summary\n\nFirst partial')).toBe(true);
     });
 
     it('feeds only the summary body of an older stored summary into the merge', async () => {

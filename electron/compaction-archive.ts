@@ -66,7 +66,7 @@ export function localCompactionArchivePath(targetPath: string): string | null {
     return path.dirname(path.dirname(resolved)) === root && resolved.endsWith('.md') ? resolved : null;
 }
 
-function sanitizeThreadId(threadId: string): string {
+export function sanitizeThreadId(threadId: string): string {
     return threadId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120) || 'unknown';
 }
 

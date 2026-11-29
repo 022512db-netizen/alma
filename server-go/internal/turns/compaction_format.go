@@ -607,15 +607,12 @@ func summaryModelMessage(summary string) *jsonx.Object {
 	return o
 }
 
-// continuationModelMessage is createContinuationModelMessage ("" = null).
-func continuationModelMessage(objective string) *jsonx.Object {
-	block := ""
-	if objective != "" {
-		block = "\n\nLatest user objective to keep working on:\n" + objective
-	}
+// continuationModelMessage is createContinuationModelMessage ("" = null):
+// the resume hint with the summary's Active work.
+func continuationModelMessage(objective, summary string) *jsonx.Object {
 	o := jsonx.NewRecord(2)
 	o.Set("role", "user")
-	o.Set("content", "<system-reminder>\nContext was compacted to stay within token limits. Continue the same in-progress task from where you left off. Do not restart from scratch and do not stop early."+block+"\n</system-reminder>")
+	o.Set("content", compaction.ResumeHint(compaction.ActiveWorkBlockOf(summary), objective))
 	return o
 }
 

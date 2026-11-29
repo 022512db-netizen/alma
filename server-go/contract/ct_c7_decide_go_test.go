@@ -36,7 +36,7 @@ var c7From = regexp.MustCompile(`from (\S+?)( \+|,)`)
 // (the time) changes them by a token from run to run. The Go decision's
 // numbers are checked against Node's in internal/turns' compact-decide
 // fixtures instead.
-var c7Estimate = regexp.MustCompile(`\d+\.\d+|(heuristic |estimatedCurrentTokens=|Tokens: |-> )\d+`)
+var c7Estimate = regexp.MustCompile(`\d+\.\d+|(heuristic |estimatedCurrentTokens=|Tokens: |-> )\d+|(saved=|tokens=)-?\d+`)
 
 // c7InGo reports whether the Go server decides (go modes, no kill switch).
 func c7InGo() bool {

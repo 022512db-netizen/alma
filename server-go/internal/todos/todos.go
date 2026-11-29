@@ -127,7 +127,7 @@ func (s *service) post(w http.ResponseWriter, r *http.Request, raw []byte, over 
 		return httpx.ErrDefer
 	}
 	if id, _ := tid.(string); id != "" {
-		s.store.Set(id, todos)
+		s.store.Save(id, todos)
 	}
 	o := jsonx.NewObject()
 	o.Set("count", float64(len(todos)))

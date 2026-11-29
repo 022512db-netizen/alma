@@ -27,6 +27,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -80,6 +81,12 @@ func buildEffective(rows []effRow, hostZone string) ([]*effMsg, error) {
 	openCovered := map[string]bool{}
 	var lastSummary *effMsg
 	var lastCovered map[string]bool
+	// The latest summary while no assistant reply has followed its
+	// indicator: the request being built is the first generation after that
+	// compaction, which reads the resume hint. A live (mid-turn)
+	// compaction's first generation was the rest of its own turn.
+	var resume *effMsg
+	resumeSummary, resumePending := "", false
 	for _, row := range rows {
 		meta := row.meta
 		if jsonx.Truthy(meta.Val("isCompacted")) {
@@ -103,9 +110,11 @@ func buildEffective(rows []effRow, hostZone string) ([]*effMsg, error) {
 					}
 				}
 			}
+			pending := !jsonx.Truthy(meta.Val("liveTurnMessageId"))
 			if isRerun {
 				if summary != nil {
 					*lastSummary = *summary // replaced in place
+					resume, resumeSummary, resumePending = lastSummary, summaryText(row), pending
 				}
 				continue
 			}
@@ -116,9 +125,13 @@ func buildEffective(rows []effRow, hostZone string) ([]*effMsg, error) {
 				}
 				messages = append(messages[:at], append([]*effMsg{summary}, messages[at:]...)...)
 				lastSummary, lastCovered = summary, covered
+				resume, resumeSummary, resumePending = summary, summaryText(row), pending
 			}
 			slot = -1
 			continue
+		}
+		if resume != nil && row.role == "assistant" && row.hasParts && hasContentParts(row.parts) {
+			resumePending = false
 		}
 		before, partial := partialOffset(meta)
 		if !partial {
@@ -147,7 +160,22 @@ func buildEffective(rows []effRow, hostZone string) ([]*effMsg, error) {
 		m.before = before
 		messages = append(messages, m)
 	}
+	if resume != nil && resumePending {
+		for _, m := range messages {
+			if m == resume {
+				hint := compaction.ResumeHint(compaction.ActiveWorkBlockOf(resumeSummary), "")
+				m.parts = append(append([]any(nil), m.parts...), textPart(hint))
+				break
+			}
+		}
+	}
 	return messages, nil
+}
+
+// summaryText is the indicator's compactionSummary.
+func summaryText(row effRow) string {
+	s, _ := row.meta.Val("compactionSummary").(string)
+	return s
 }
 
 func summaryOf(row effRow) *effMsg {

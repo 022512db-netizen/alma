@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -47,7 +48,7 @@ func TestC9PlanViaNode(t *testing.T) {
 
 	answer = func(int) (string, error) { return "## sum", nil }
 	res := run()
-	if !res.Success || !strings.HasPrefix(res.Summary, "## sum") || len(calls) != 1 || calls[0].id != "s7" ||
+	if !res.Success || !strings.HasPrefix(res.Summary, compaction.ActiveWorkHeading) || !strings.Contains(res.Summary, "\n## sum") || len(calls) != 1 || calls[0].id != "s7" ||
 		calls[0].instructions == "" || !strings.Contains(calls[0].prompt, "q0") {
 		t.Fatalf("success: %+v calls %+v", res, calls)
 	}
@@ -75,7 +76,7 @@ func TestC9PlanViaNode(t *testing.T) {
 		}
 		return "## second", nil
 	}
-	if res := run(); !res.Success || !strings.HasPrefix(res.Summary, "## second") || len(calls) != 2 {
+	if res := run(); !res.Success || !strings.Contains(res.Summary, "\n## second") || len(calls) != 2 {
 		t.Fatalf("retry: %+v", res)
 	}
 }

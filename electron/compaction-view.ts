@@ -26,6 +26,7 @@
 
 import type { UIMessage } from 'ai';
 
+import { activeWorkBlockOf, resumeHint } from './active-work';
 import { hasAssistantContentParts } from './assistant-content';
 import { normalizeReplyTo, replyContextText } from '../src/lib/messageReply';
 
@@ -66,6 +67,11 @@ export function buildEffectiveMessages(rows: CompactionViewRow[]): UIMessage[] {
     // summary is a re-run of it, not new context: it replaces it in place.
     let openCovered = new Set<string>();
     let lastSummary: { message: UIMessage; covered: Set<string> } | null = null;
+    // The latest summary, while no assistant reply has followed its indicator:
+    // the request being built is the first generation after that compaction,
+    // which reads resumeHint (active-work.ts). A live (mid-turn) compaction's
+    // first generation was the rest of its own turn.
+    let resume: { message: UIMessage; summary: string; pending: boolean } | null = null;
 
     for (const row of rows) {
         if (row.metadata?.isCompacted) {
@@ -85,21 +91,26 @@ export function buildEffectiveMessages(rows: CompactionViewRow[]): UIMessage[] {
                 Array.isArray(ids) &&
                 ids.length > 0 &&
                 ids.every(id => typeof id === 'string' && lastSummary!.covered.has(id));
+            const pending = !row.metadata?.liveTurnMessageId;
             if (isRerun) {
                 const previousIndex = messages.indexOf(lastSummary!.message);
                 if (summaryMessage && previousIndex >= 0) {
                     messages[previousIndex] = summaryMessage;
                     lastSummary = { message: summaryMessage, covered: lastSummary!.covered };
+                    resume = { message: summaryMessage, summary: row.metadata!.compactionSummary, pending };
                 }
                 continue;
             }
             if (summaryMessage) {
                 messages.splice(summarySlot ?? messages.length, 0, summaryMessage);
                 lastSummary = { message: summaryMessage, covered };
+                resume = { message: summaryMessage, summary: row.metadata!.compactionSummary, pending };
             }
             summarySlot = null;
             continue;
         }
+
+        if (resume && row.message.role === 'assistant' && hasAssistantContentParts(row.message.parts || [])) resume.pending = false;
 
         const compactedPartsBefore = partialCompactionOffset(row);
         if (compactedPartsBefore === null) {
@@ -120,6 +131,11 @@ export function buildEffectiveMessages(rows: CompactionViewRow[]): UIMessage[] {
             parts: parts.slice(compactedPartsBefore),
             metadata: { ...(row.message.metadata as Record<string, unknown> | undefined), compactedPartsBefore },
         });
+    }
+
+    if (resume?.pending) {
+        const index = messages.indexOf(resume.message);
+        if (index >= 0) messages[index] = withResumeHint(resume.message, resume.summary);
     }
 
     return messages;
@@ -162,6 +178,15 @@ function summaryMessageOf(row: CompactionViewRow): UIMessage | null {
         // never counts it as a real conversational turn.
         metadata: { isCompactionSummary: true },
     };
+}
+
+/**
+ * A summary message with the first-generation resume hint as a second text
+ * part: the carrier's first part stays the bare summary block, so the next
+ * compaction still recognises and merges it.
+ */
+export function withResumeHint(message: UIMessage, summary: string): UIMessage {
+    return { ...message, parts: [...message.parts, { type: 'text', text: resumeHint(activeWorkBlockOf(summary)) }] };
 }
 
 /** Positive part offset of a partially compacted row, or null when the row is whole. */

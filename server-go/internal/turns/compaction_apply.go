@@ -98,6 +98,8 @@ type compactPlan struct {
 	archiveBody            *compaction.ArchiveBody
 	previousSummary        string // "" = null
 	formatted              string
+	fullFormatted          string // uncapped, for completeActiveWork
+	active                 compaction.ActiveWorkState
 	request                *compaction.Request // nil: the previous summary is reused
 	target                 float64
 	ratio                  float64
@@ -251,8 +253,12 @@ func (c *midTurnCompaction) plan(messages, tools []ai.ModelMessage, v gateVerdic
 	if pl.formatted, err = formatModelMessagesForSummary(rest, summaryInputTokenBudget(pl.target, prev)); err != nil {
 		return nil, false
 	}
+	if pl.fullFormatted, err = formatModelMessagesForSummary(rest, 0); err != nil {
+		return nil, false
+	}
+	pl.active = compaction.LoadActiveWorkState(compaction.ThreadsRoot(a.archive.Root), a.threadID)
 	if prev == "" || jsonx.TrimJS(pl.formatted) != "" {
-		req, ok := compaction.SummarizationRequest(pl.formatted, prev)
+		req, ok := compaction.SummarizationRequest(pl.active.WithPersisted(pl.formatted), prev)
 		if !ok {
 			return nil, false
 		}
@@ -363,7 +369,7 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 	estimate := func(m any) (int, error) { return estimateModelMessageTokens(m, c.gate.wireSafe) }
 	build := func(summary string) ([]any, int, int, error) {
 		list := make([]any, 0, len(pl.toKeep)+2)
-		list = append(list, summaryModelMessage(summary), continuationModelMessage(pl.objective))
+		list = append(list, summaryModelMessage(summary), continuationModelMessage(pl.objective, summary))
 		list = append(list, pl.toKeep...)
 		return fitToolResultImages(list, pl.target, estimate)
 	}
@@ -390,6 +396,7 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 		failure = "Generated summary is empty"
 	}
 	if failure == "" {
+		summary = pl.active.Complete(summary, pl.previousSummary, pl.fullFormatted)
 		summary = compaction.WithArchiveBlock(summary, refs)
 		list, omitted, total, err := build(summary)
 		if err != nil {
@@ -406,7 +413,7 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 	if failure != "" {
 		log.Printf("[ContextCompactor] ModelMessage compaction failed: %s", failure)
 		progress("error", "AI summary failed; applying deterministic safety fallback: "+failure)
-		summary = compaction.WithArchiveBlock(compactionFallbackSummary, refs)
+		summary = compaction.WithArchiveBlock(pl.active.Notice(compactionFallbackSummary, pl.previousSummary), refs)
 		list, _, total, err := build(summary)
 		if err != nil || total >= pl.originalTokenCount {
 			return nil, nil, true // compactModelMessages returns null: Node answers none

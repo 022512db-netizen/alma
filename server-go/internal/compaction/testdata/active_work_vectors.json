@@ -1,0 +1,329 @@
+{
+  "ensure": [
+    {
+      "name": "no block, nothing known",
+      "summary": "Just prose.",
+      "src": {
+        "previous": null,
+        "persisted": null,
+        "formatted": "",
+        "todos": []
+      },
+      "out": "## Active work\n- **Original request:** Not recorded by the summarizer: the latest user message (kept verbatim after this summary) is the current request.\n- **Done:** None recorded.\n- **In progress:** None recorded.\n- **Not done (priority order):** Not recorded by the summarizer: re-read the original request and the archive, and check what is still missing before acting.\n- **Promised, not yet delivered:** None recorded.\n- **Waiting on:** None recorded.\n- **First next action:** Re-read the original request, check what is already done, then continue with the first unfinished item. Do not start over.\n- **Hard facts (verbatim):** None recorded.\n\n## Conversation Summary\n\nJust prose."
+    },
+    {
+      "name": "no block, transcript",
+      "summary": "## Conversation Summary\n\nStuff.",
+      "src": {
+        "previous": null,
+        "persisted": null,
+        "formatted": "USER:\n[Message sent-at: 2026-11-29 21:35]\n这个任务你 context 压缩之后，竟然就不做了吗？太过分了\n在 pane w2:p6K 里看\n\n---\n\nASSISTANT:\ngit worktree add -b active-work ~/dev/wt/alma-active-work origin/main\n[active-work 1a2b3c4] wip\nPushed 0123abcd to main, tag v0.4.1277; build 202611261442\n\n---\n\nASSISTANT:\nhttps://github.com/yetone/alma/actions/runs/19876543210 and Run ID: 1234567; 发版 0.4.1278; pane %12\n\n---\n\nUSER:\n<system-reminder>\nnot the user\n</system-reminder>",
+        "todos": []
+      },
+      "out": "## Active work\n- **Original request:**\n  (auto-filled: the summarizer left this out) The latest user message:\n  > 这个任务你 context 压缩之后，竟然就不做了吗？太过分了\n  > 在 pane w2:p6K 里看\n- **Done:** None recorded.\n- **In progress:** None recorded.\n- **Not done (priority order):** Not recorded by the summarizer: re-read the original request and the archive, and check what is still missing before acting.\n- **Promised, not yet delivered:** None recorded.\n- **Waiting on:** None recorded.\n- **First next action:** Re-read the original request, check what is already done, then continue with the first unfinished item. Do not start over.\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - `worktree ~/dev/wt/alma-active-work`\n  - `commit 1a2b3c4`\n  - `commit 0123abcd`\n  - `version v0.4.1277`\n  - `build 202611261442`\n  - `CI run 19876543210`\n  - `CI run 1234567`\n  - `version 0.4.1278`\n  - `pane %12`\n\n## Conversation Summary\n\nStuff."
+    },
+    {
+      "name": "own block complete",
+      "summary": "Some preface the model wrote.\n\n## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** `go test ./internal/compaction/`\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work\n\n## Conversation Summary\n\n### 1. Primary Request and Intent\nFix it.",
+      "src": {
+        "previous": null,
+        "persisted": null,
+        "formatted": "USER:\n[Message sent-at: 2026-11-29 21:35]\n这个任务你 context 压缩之后，竟然就不做了吗？太过分了\n在 pane w2:p6K 里看\n\n---\n\nASSISTANT:\ngit worktree add -b active-work ~/dev/wt/alma-active-work origin/main\n[active-work 1a2b3c4] wip\nPushed 0123abcd to main, tag v0.4.1277; build 202611261442\n\n---\n\nASSISTANT:\nhttps://github.com/yetone/alma/actions/runs/19876543210 and Run ID: 1234567; 发版 0.4.1278; pane %12\n\n---\n\nUSER:\n<system-reminder>\nnot the user\n</system-reminder>",
+        "todos": []
+      },
+      "out": "## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** `go test ./internal/compaction/`\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work\n  - `pane w2:p6K`\n  - `commit 1a2b3c4`\n  - `commit 0123abcd`\n  - `version v0.4.1277`\n  - `build 202611261442`\n  - `CI run 1234567`\n  - `version 0.4.1278`\n  - `pane %12`\n\n## Notes\n\nSome preface the model wrote.\n\n## Conversation Summary\n\n### 1. Primary Request and Intent\nFix it."
+    },
+    {
+      "name": "todos and persisted",
+      "summary": "## Active work\n- **Original request:** do X\n- **Not done:** None\n\n## Conversation Summary\nbody",
+      "src": {
+        "previous": null,
+        "persisted": "<!-- Alma -->\n## Active work\n- **Promised, not yet delivered:** reply on Discord\n- **Hard facts (verbatim):**\n  - `pane w9:pZ`\n  - None",
+        "formatted": "USER:\n[Message sent-at: 2026-11-29 21:35]\n这个任务你 context 压缩之后，竟然就不做了吗？太过分了\n在 pane w2:p6K 里看\n\n---\n\nASSISTANT:\ngit worktree add -b active-work ~/dev/wt/alma-active-work origin/main\n[active-work 1a2b3c4] wip\nPushed 0123abcd to main, tag v0.4.1277; build 202611261442\n\n---\n\nASSISTANT:\nhttps://github.com/yetone/alma/actions/runs/19876543210 and Run ID: 1234567; 发版 0.4.1278; pane %12\n\n---\n\nUSER:\n<system-reminder>\nnot the user\n</system-reminder>",
+        "todos": [
+          {
+            "content": "Port Go",
+            "status": "in_progress"
+          },
+          {
+            "content": "Release",
+            "status": "pending"
+          },
+          {
+            "content": "Node side",
+            "status": "completed"
+          },
+          {
+            "content": "   ",
+            "status": "pending"
+          }
+        ]
+      },
+      "out": "## Active work\n- **Original request:** do X\n- **Done:**\n  - [todo: completed] Node side\n- **In progress:** None recorded.\n- **Not done (priority order):**\n  - [todo: pending] Release\n- **Promised, not yet delivered:** reply on Discord\n- **Waiting on:** None recorded.\n- **First next action:** Continue the open todo: Port Go\n- **Hard facts (verbatim):**\n  - `pane w9:pZ`\n  - None\n  - `pane w2:p6K`\n  - `branch active-work`\n  - `worktree ~/dev/wt/alma-active-work`\n  - `commit 1a2b3c4`\n  - `commit 0123abcd`\n  - `version v0.4.1277`\n  - `build 202611261442`\n  - `CI run 19876543210`\n  - `CI run 1234567`\n  - `version 0.4.1278`\n  - `pane %12`\n\n## Conversation Summary\nbody"
+    },
+    {
+      "name": "previous block, CJK labels, CR, kelvin",
+      "summary": "### ACTIVE   WORK\n * **用户诉求：** 继续\r\n- **下一步**: run tests\n- **KKelvin fact:** x\n# End\nafter",
+      "src": {
+        "previous": "Some preface the model wrote.\n\n## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** `go test ./internal/compaction/`\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work\n\n## Conversation Summary\n\n### 1. Primary Request and Intent\nFix it.",
+        "persisted": null,
+        "formatted": "USER:\néééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        "todos": [
+          {
+            "content": "a\nb",
+            "status": "pending"
+          }
+        ]
+      },
+      "out": "## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n  - [todo: pending] a\n  b\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** run tests\n- **Hard facts (verbatim):**\n  x\n  - `branch active-work`\n  - `worktree ~/dev/wt/alma-active-work`\n\n# End\nafter"
+    },
+    {
+      "name": "fixed point input",
+      "summary": "## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n  - [todo: pending] Port Go\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** `go test ./internal/compaction/`\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work\n  - `pane w2:p6K`\n  - `commit 1a2b3c4`\n  - `commit 0123abcd`\n  - `version v0.4.1277`\n  - `build 202611261442`\n  - `CI run 1234567`\n  - `version 0.4.1278`\n  - `pane %12`\n\n## Notes\n\nSome preface the model wrote.\n\n## Conversation Summary\n\n### 1. Primary Request and Intent\nFix it.",
+      "src": {
+        "previous": null,
+        "persisted": null,
+        "formatted": "USER:\n[Message sent-at: 2026-11-29 21:35]\n这个任务你 context 压缩之后，竟然就不做了吗？太过分了\n在 pane w2:p6K 里看\n\n---\n\nASSISTANT:\ngit worktree add -b active-work ~/dev/wt/alma-active-work origin/main\n[active-work 1a2b3c4] wip\nPushed 0123abcd to main, tag v0.4.1277; build 202611261442\n\n---\n\nASSISTANT:\nhttps://github.com/yetone/alma/actions/runs/19876543210 and Run ID: 1234567; 发版 0.4.1278; pane %12\n\n---\n\nUSER:\n<system-reminder>\nnot the user\n</system-reminder>",
+        "todos": [
+          {
+            "content": "Port Go",
+            "status": "pending"
+          }
+        ]
+      },
+      "out": "## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n  - [todo: pending] Port Go\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** `go test ./internal/compaction/`\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work\n  - `pane w2:p6K`\n  - `commit 1a2b3c4`\n  - `commit 0123abcd`\n  - `version v0.4.1277`\n  - `build 202611261442`\n  - `CI run 1234567`\n  - `version 0.4.1278`\n  - `pane %12`\n\n## Notes\n\nSome preface the model wrote.\n\n## Conversation Summary\n\n### 1. Primary Request and Intent\nFix it."
+    },
+    {
+      "name": "many facts",
+      "summary": "x",
+      "src": {
+        "previous": null,
+        "persisted": null,
+        "formatted": "commit 10000000 and w0:p0\ncommit 10000010 and w1:p1\ncommit 10000020 and w2:p2\ncommit 10000030 and w3:p3\ncommit 10000040 and w4:p4\ncommit 10000050 and w5:p5\ncommit 10000060 and w6:p6\ncommit 10000070 and w7:p7\ncommit 10000080 and w8:p8\ncommit 10000090 and w9:p9\ncommit 100000a0 and w10:p10\ncommit 100000b0 and w11:p11\ncommit 100000c0 and w12:p12\ncommit 100000d0 and w13:p13\ncommit 100000e0 and w14:p14\ncommit 100000f0 and w15:p15\ncommit 10000100 and w16:p16\ncommit 10000110 and w17:p17\ncommit 10000120 and w18:p18\ncommit 10000130 and w19:p19\ncommit 10000140 and w20:p20\ncommit 10000150 and w21:p21\ncommit 10000160 and w22:p22\ncommit 10000170 and w23:p23\ncommit 10000180 and w24:p24\ncommit 10000190 and w25:p25\ncommit 100001a0 and w26:p26\ncommit 100001b0 and w27:p27\ncommit 100001c0 and w28:p28\ncommit 100001d0 and w29:p29\ncommit 100001e0 and w30:p30\ncommit 100001f0 and w31:p31\ncommit 10000200 and w32:p32\ncommit 10000210 and w33:p33\ncommit 10000220 and w34:p34\ncommit 10000230 and w35:p35\ncommit 10000240 and w36:p36\ncommit 10000250 and w37:p37\ncommit 10000260 and w38:p38\ncommit 10000270 and w39:p39\ncommit 10000280 and w40:p40\ncommit 10000290 and w41:p41\ncommit 100002a0 and w42:p42\ncommit 100002b0 and w43:p43\ncommit 100002c0 and w44:p44\ncommit 100002d0 and w45:p45\ncommit 100002e0 and w46:p46\ncommit 100002f0 and w47:p47\ncommit 10000300 and w48:p48\ncommit 10000310 and w49:p49",
+        "todos": []
+      },
+      "out": "## Active work\n- **Original request:** Not recorded by the summarizer: the latest user message (kept verbatim after this summary) is the current request.\n- **Done:** None recorded.\n- **In progress:** None recorded.\n- **Not done (priority order):** Not recorded by the summarizer: re-read the original request and the archive, and check what is still missing before acting.\n- **Promised, not yet delivered:** None recorded.\n- **Waiting on:** None recorded.\n- **First next action:** Re-read the original request, check what is already done, then continue with the first unfinished item. Do not start over.\n- **Hard facts (verbatim):**\n  - `commit 10000230`\n  - `pane w35:p35`\n  - `commit 10000240`\n  - `pane w36:p36`\n  - `commit 10000250`\n  - `pane w37:p37`\n  - `commit 10000260`\n  - `pane w38:p38`\n  - `commit 10000270`\n  - `pane w39:p39`\n  - `commit 10000280`\n  - `pane w40:p40`\n  - `commit 10000290`\n  - `pane w41:p41`\n  - `commit 100002a0`\n  - `pane w42:p42`\n  - `commit 100002b0`\n  - `pane w43:p43`\n  - `commit 100002c0`\n  - `pane w44:p44`\n  - `commit 100002d0`\n  - `pane w45:p45`\n  - `commit 100002e0`\n  - `pane w46:p46`\n  - `commit 100002f0`\n  - `pane w47:p47`\n  - `commit 10000300`\n  - `pane w48:p48`\n  - `commit 10000310`\n  - `pane w49:p49`\n\n## Conversation Summary\n\nx"
+    }
+  ],
+  "facts": [
+    {
+      "text": "USER:\n[Message sent-at: 2026-11-29 21:35]\n这个任务你 context 压缩之后，竟然就不做了吗？太过分了\n在 pane w2:p6K 里看\n\n---\n\nASSISTANT:\ngit worktree add -b active-work ~/dev/wt/alma-active-work origin/main\n[active-work 1a2b3c4] wip\nPushed 0123abcd to main, tag v0.4.1277; build 202611261442\n\n---\n\nASSISTANT:\nhttps://github.com/yetone/alma/actions/runs/19876543210 and Run ID: 1234567; 发版 0.4.1278; pane %12\n\n---\n\nUSER:\n<system-reminder>\nnot the user\n</system-reminder>",
+      "out": [
+        {
+          "label": "pane",
+          "value": "w2:p6K"
+        },
+        {
+          "label": "branch",
+          "value": "active-work"
+        },
+        {
+          "label": "worktree",
+          "value": "~/dev/wt/alma-active-work"
+        },
+        {
+          "label": "commit",
+          "value": "1a2b3c4"
+        },
+        {
+          "label": "commit",
+          "value": "0123abcd"
+        },
+        {
+          "label": "version",
+          "value": "v0.4.1277"
+        },
+        {
+          "label": "build",
+          "value": "202611261442"
+        },
+        {
+          "label": "CI run",
+          "value": "19876543210"
+        },
+        {
+          "label": "CI run",
+          "value": "1234567"
+        },
+        {
+          "label": "version",
+          "value": "0.4.1278"
+        },
+        {
+          "label": "pane",
+          "value": "%12"
+        }
+      ]
+    },
+    {
+      "text": "Some preface the model wrote.\n\n## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** `go test ./internal/compaction/`\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work\n\n## Conversation Summary\n\n### 1. Primary Request and Intent\nFix it.",
+      "out": [
+        {
+          "label": "commit",
+          "value": "8cbf7f224"
+        },
+        {
+          "label": "CI run",
+          "value": "19876543210"
+        },
+        {
+          "label": "worktree",
+          "value": "~/dev/wt/alma-active-work"
+        }
+      ]
+    },
+    {
+      "text": "checkout -b feat/x then switch -c y; worktree add ../a b c -B z\nOn branch main\nbranch: dev",
+      "out": [
+        {
+          "label": "branch",
+          "value": "feat/x"
+        },
+        {
+          "label": "branch",
+          "value": "main"
+        },
+        {
+          "label": "branch",
+          "value": "dev"
+        }
+      ]
+    },
+    {
+      "text": "/Users/me/dev/wt/foo /home/u/.worktrees/bar /Volumes/D/r/worktrees/baz ~/wt/q",
+      "out": [
+        {
+          "label": "worktree",
+          "value": "/Users/me/dev/wt/foo"
+        },
+        {
+          "label": "worktree",
+          "value": "/home/u/.worktrees/bar"
+        },
+        {
+          "label": "worktree",
+          "value": "/Volumes/D/r/worktrees/baz"
+        },
+        {
+          "label": "worktree",
+          "value": "~/wt/q"
+        }
+      ]
+    },
+    {
+      "text": "版本0.1.2 Version: 1.2.3 releases v4.5.6 tags 7.8.9 tag=v1.0.0 x发版 2.0.0",
+      "out": [
+        {
+          "label": "version",
+          "value": "0.1.2"
+        },
+        {
+          "label": "version",
+          "value": "1.2.3"
+        },
+        {
+          "label": "version",
+          "value": "v4.5.6"
+        },
+        {
+          "label": "version",
+          "value": "v1.0.0"
+        },
+        {
+          "label": "version",
+          "value": "2.0.0"
+        }
+      ]
+    },
+    {
+      "text": "[main abcdef1] msg\n[x/y 1234567] m\ncommitted: deadbeef cherry-picked cafebabe1 Merged abc",
+      "out": [
+        {
+          "label": "commit",
+          "value": "abcdef1"
+        },
+        {
+          "label": "commit",
+          "value": "1234567"
+        },
+        {
+          "label": "commit",
+          "value": "deadbeef"
+        },
+        {
+          "label": "commit",
+          "value": "cafebabe1"
+        }
+      ]
+    },
+    {
+      "text": "202613011200 202611301260 202611302400 2026113012599",
+      "out": []
+    }
+  ],
+  "blocks": [
+    {
+      "text": "Some preface the model wrote.\n\n## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** `go test ./internal/compaction/`\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work\n\n## Conversation Summary\n\n### 1. Primary Request and Intent\nFix it.",
+      "out": "## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** `go test ./internal/compaction/`\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work"
+    },
+    {
+      "text": "### ACTIVE   WORK\n * **用户诉求：** 继续\r\n- **下一步**: run tests\n- **KKelvin fact:** x\n# End\nafter",
+      "out": "## Active work\n- **Original request:** Not recorded by the summarizer: the latest user message (kept verbatim after this summary) is the current request.\n- **Done:** None recorded.\n- **In progress:** None recorded.\n- **Not done (priority order):** Not recorded by the summarizer: re-read the original request and the archive, and check what is still missing before acting.\n- **Promised, not yet delivered:** None recorded.\n- **Waiting on:** None recorded.\n- **First next action:** run tests\n- **Hard facts (verbatim):** x"
+    },
+    {
+      "text": "",
+      "out": ""
+    },
+    {
+      "text": "no block",
+      "out": ""
+    },
+    {
+      "text": "## Active worK\n- **Done:** x",
+      "out": ""
+    },
+    {
+      "text": "## active work\n- **Done:** a b\n- **Next step:** n",
+      "out": "## Active work\n- **Original request:** Not recorded by the summarizer: the latest user message (kept verbatim after this summary) is the current request.\n- **Done:** None recorded.\n- **In progress:** None recorded.\n- **Not done (priority order):** Not recorded by the summarizer: re-read the original request and the archive, and check what is still missing before acting.\n- **Promised, not yet delivered:** None recorded.\n- **Waiting on:** None recorded.\n- **First next action:** n\n- **Hard facts (verbatim):** None recorded."
+    }
+  ],
+  "hints": [
+    {
+      "block": "",
+      "objective": "",
+      "out": "<system-reminder>\nContext was just compacted. The summary above is the state of YOUR OWN work in progress.\n\n继续未完成项，不要重新开始。Continue the unfinished items from \"First next action\" on; do not start over, do not redo what is Done, do not stop early, and keep every promise listed. Only the latest user message can change course — if it asks for something else, follow it.\n</system-reminder>"
+    },
+    {
+      "block": "## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** `go test ./internal/compaction/`\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work",
+      "objective": "继续",
+      "out": "<system-reminder>\nContext was just compacted. This is the state of YOUR OWN work in progress, carried over from before the compaction:\n\n## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** `go test ./internal/compaction/`\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work\n\n继续未完成项，不要重新开始。Continue the unfinished items from \"First next action\" on; do not start over, do not redo what is Done, do not stop early, and keep every promise listed. Only the latest user message can change course — if it asks for something else, follow it.\n\nLatest user message:\n继续\n</system-reminder>"
+    }
+  ],
+  "persisted": [
+    {
+      "persisted": "",
+      "todos": [],
+      "out": ""
+    },
+    {
+      "persisted": "Some preface the model wrote.\n\n## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** `go test ./internal/compaction/`\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work\n\n## Conversation Summary\n\n### 1. Primary Request and Intent\nFix it.",
+      "todos": [
+        {
+          "content": "A",
+          "status": "pending"
+        }
+      ],
+      "out": "<persisted-active-work>\nSaved on disk before this transcript (the last compaction's Active work and the thread's todo list). Carry every open item, promise and hard fact forward unless the transcript shows it was finished or cancelled.\n\n## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** `go test ./internal/compaction/`\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work\n\nTodo list (TodoWrite):\n- [todo: pending] A\n</persisted-active-work>"
+    },
+    {
+      "persisted": "",
+      "todos": [
+        {
+          "content": "B",
+          "status": "completed"
+        }
+      ],
+      "out": "<persisted-active-work>\nSaved on disk before this transcript (the last compaction's Active work and the thread's todo list). Carry every open item, promise and hard fact forward unless the transcript shows it was finished or cancelled.\n\nTodo list (TodoWrite):\n- [todo: completed] B\n</persisted-active-work>"
+    }
+  ]
+}
