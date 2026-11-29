@@ -61,7 +61,7 @@ func c4WithAgentWs(list []string, key string) []string {
 // whose keep-alive host owns that workspace's agent page).
 func (a *App) c4FgKey() string {
 	s := a.artS()
-	if a.current == "" || s.threadID != a.current || s.wsID == "" {
+	if own := a.artOwner(); own == "" || s.threadID != own || s.wsID == "" { // a thread's, or a herdr chat's
 		return ""
 	}
 	return bpWsKey(s.wsID)

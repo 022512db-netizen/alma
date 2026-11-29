@@ -26,11 +26,17 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
+// hdProbe is the before → after table of the dock's actions: a row for
+// each action's observable effect, written to $ALMA_E2E_SHOTS/<file>
+// (hd-dock-actions.md when unset).
 type hdProbe struct {
 	t    *testing.T
 	rows []string
+	file string
 }
 
 func (p *hdProbe) check(area, action string, ok bool, detail string) {
@@ -43,23 +49,17 @@ func (p *hdProbe) check(area, action string, ok bool, detail string) {
 	p.rows = append(p.rows, fmt.Sprintf("| %s | %s | %s | %s |", area, action, v, strings.ReplaceAll(detail, "|", "\\|")))
 }
 
-// later is a check whose fix is a later step of the work (a key, a
-// window behaviour): recorded, not failed, until that step lands.
-func (p *hdProbe) later(area, action string, ok bool, detail string) {
-	v := "✅"
-	if !ok {
-		v = "⏳"
-	}
-	p.rows = append(p.rows, fmt.Sprintf("| %s | %s | %s | %s |", area, action, v, strings.ReplaceAll(detail, "|", "\\|")))
-}
-
 func (p *hdProbe) write() {
 	dir := os.Getenv("ALMA_E2E_SHOTS")
 	if dir == "" {
 		return
 	}
 	body := "| Area | Action | Result | Observed |\n|---|---|---|---|\n" + strings.Join(p.rows, "\n") + "\n"
-	_ = os.WriteFile(filepath.Join(dir, "hd-dock-actions.md"), []byte(body), 0o644)
+	name := p.file
+	if name == "" {
+		name = "hd-dock-actions.md"
+	}
+	_ = os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644)
 }
 
 func hdGit(t *testing.T, dir string, args ...string) string {
@@ -85,7 +85,7 @@ func TestE2EHdDockActions(t *testing.T) {
 		})
 	}
 	hdcE2ESnapshot = func(s string) string { return hdArtSnapshot(s, map[string]string{"p2": cwd}) }
-	hdcE2EDock = true
+	hdcE2EDock, hdcE2EKeys = true, true
 	var pmu sync.Mutex
 	var prompts []string
 	hdcE2ERPC = func(method string, params map[string]any) {
@@ -165,13 +165,12 @@ func TestE2EHdDockActions(t *testing.T) {
 	}
 	exists := func(rel string) bool { _, err := os.Stat(filepath.Join(repo, rel)); return err == nil }
 	// The dock's keys, before anything has the focus.
-	bound("toggleDockFill")
+	tab0 := a.artS().tab
+	bound("toggleTerminal")
 	e.idle(400 * time.Millisecond)
-	t.Logf("fresh ⌘⌥F: owner %q filled %v focused text %v", a.artOwner(), a.bpFocusActive(), func() bool { v, _ := tt.TextInputActive(); return v }())
-	if a.bpFocusActive() {
-		bound("toggleDockFill")
-		e.idle(400 * time.Millisecond)
-	}
+	pr.check("Dock", "⌘J opens Terminal", a.artS().open && a.artS().tab == artTabTerminal, fmt.Sprintf("open %v, tab %s", a.artS().open, a.artS().tab))
+	a.artOpen(tab0)
+	e.idle(300 * time.Millisecond)
 	// The dock's own controls must never be dead: an item a herdr chat
 	// cannot do is not in the menu at all.
 	rowMenu := menu("package.json")
@@ -336,8 +335,16 @@ func TestE2EHdDockActions(t *testing.T) {
 	pr.check("Commit", "stage a file (checkbox)", strings.Contains(after, "README.md"), fmt.Sprintf("staged %q → %q", strings.TrimSpace(before), strings.TrimSpace(after)))
 	bound("branchPicker")
 	e.idle(400 * time.Millisecond)
-	pr.later("Commit", "⌘⇧G opens the branch picker", s.tab == artTabCommit && s.gitp.branchOpen, fmt.Sprintf("tab %s, picker %v", s.tab, s.gitp.branchOpen))
+	pr.check("Commit", "⌘⇧G opens the branch picker", s.tab == artTabCommit && s.gitp.branchOpen, fmt.Sprintf("tab %s, picker %v", s.tab, s.gitp.branchOpen))
 	s.gitp.branchOpen = false
+	// ⌘⇧K: the seed repo has no PR, so it says so (it used to do nothing).
+	a.toasts = nil
+	bound("copyPRNumber")
+	for i := 0; i < 40 && len(a.toasts) == 0; i++ {
+		e.idle(100 * time.Millisecond)
+	}
+	pr.check("Commit", "⌘⇧K copy PR number: answers", len(a.toasts) > 0 && a.toasts[0].title == i18n.T("chat.noPullRequest", "This chat has no pull request"),
+		fmt.Sprintf("toasts %d", len(a.toasts)))
 
 	// ---- Terminal ----
 	a.artSetTab(artTabTerminal)
@@ -445,15 +452,63 @@ func TestE2EHdDockActions(t *testing.T) {
 	e.idle(400 * time.Millisecond)
 	filled := a.bpFocusActive()
 	ta, _ := tt.TextInputActive()
-	pr.later("Dock", "⌘⌥F fill", filled, fmt.Sprintf("filled %v, owner %q, text input %v", filled, a.artOwner(), ta))
+	pr.check("Dock", "⌘⌥F fill", filled, fmt.Sprintf("filled %v, owner %q, text input %v", filled, a.artOwner(), ta))
 	if filled {
 		shot(t, tt, "hd-dock-filled")
+		// The agent can still be written to: the pane's composer floats
+		// over the filled dock, as Alma Chat's does; ⌘L opens it and
+		// puts the caret there (an Alma thread's opens from its pill).
+		_, pill := tt.Find(i18n.T("chat.typing", "Type a message..."))
+		clearDraft()
+		bound("focusInput")
+		e.idle(500 * time.Millisecond)
+		tt.Type("hello from the filled dock")
+		e.idle(300 * time.Millisecond)
+		pr.check("Dock", "filled: floating composer → herdr draft", pill && a.bpS().fcExpanded && draft() == "hello from the filled dock" && a.draft[""] == "",
+			fmt.Sprintf("pill %v, expanded %v, herdr draft %q, Alma home draft %q", pill, a.bpS().fcExpanded, draft(), a.draft[""]))
+		shot(t, tt, "hd-dock-filled-composer")
+		clearDraft()
+		a.bpS().fcExpanded = false
 		bound("toggleDockFill")
 		e.idle(400 * time.Millisecond)
 	}
+	// F6 goes through the dock too (ux19_focus.go), and back to the
+	// herdr composer.
+	tt.Key(0, ui.KeyF6)
+	e.idle(400 * time.Millisecond)
+	pr.check("Dock", "F6 cycles through the dock", a.f6.inDock, fmt.Sprintf("regions %v, in dock %v", a.ux19Regions(), a.f6.inDock))
+	clearDraft()
+	tt.Key(0, ui.KeyF6)
+	e.idle(400 * time.Millisecond)
+	tt.Type("f6")
+	e.idle(300 * time.Millisecond)
+	pr.check("Dock", "F6 to the chat → herdr composer", draft() == "f6" && a.draft[""] == "", fmt.Sprintf("herdr draft %q, Alma home draft %q", draft(), a.draft[""]))
+	clearDraft()
+
+	// ---- Browser: the agent's page, its mirror, its tabs after a restart ----
+	a.artOpen(artTabPreview)
+	e.idle(400 * time.Millisecond)
+	pr.check("Browser", "dock Browser counts as on screen (no auto PiP)", a.brIabPanelVisible(bpWsKey(s.wsID)), fmt.Sprintf("ws %q, tab %s", s.wsID, s.tab))
+	pr.check("Browser", "PiP of a herdr dock never opens an Alma thread", a.c4PipThread(bpWsKey(s.wsID)) == "", fmt.Sprintf("thread %q", a.c4PipThread(bpWsKey(s.wsID))))
+	pr.check("Browser", "agent's workspace is the dock's", a.c4FgKey() == bpWsKey(s.wsID), fmt.Sprintf("fg %q, ws %q", a.c4FgKey(), s.wsID))
+	w := a.bpWorkspace(s.wsID)
+	if at := w.activeTab(); at != nil {
+		at.url, at.title = "http://localhost:5173/restore", "Restore"
+	}
+	// The save is debounced on the frame clock: idle advances it, until
+	// does not.
+	for i := 0; i < 100; i++ {
+		if rec, ok := c4ReadSessions()["hd:local:p2"]; ok && len(rec.BrowserTabs) > 0 && rec.BrowserTabs[len(rec.BrowserTabs)-1].URL == "http://localhost:5173/restore" {
+			break
+		}
+		e.idle(100 * time.Millisecond)
+	}
+	rec := c4ReadSessions()["hd:local:p2"]
+	pr.check("Browser", "browser tabs saved for the herdr chat", rec.WorkspaceID == s.wsID && len(rec.BrowserTabs) > 0 && rec.BrowserTabs[len(rec.BrowserTabs)-1].URL == "http://localhost:5173/restore",
+		fmt.Sprintf("record %+v", rec))
 	bound("toggleArtifacts")
 	e.idle(400 * time.Millisecond)
-	pr.later("Dock", "⌘⌥B close", !s.open, fmt.Sprintf("open %v", s.open))
+	pr.check("Dock", "⌘⌥B close", !s.open, fmt.Sprintf("open %v", s.open))
 	if !s.open {
 		a.artSetOpen(true)
 		e.idle(400 * time.Millisecond)

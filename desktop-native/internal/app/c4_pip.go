@@ -113,6 +113,11 @@ func (a *App) c4PipThread(key string) string {
 		return ""
 	}
 	if s := a.artS(); s.threadID != "" && bpWsKey(s.wsID) == key {
+		if artIsHd(s.threadID) {
+			// A herdr chat's dock: no Alma thread to go back to, nor
+			// another one of that workspace's to be taken to instead.
+			return ""
+		}
 		return s.threadID
 	}
 	best, at := "", ""
@@ -187,7 +192,7 @@ func (a *App) c4PipFrame() {
 	ps := &a.c4S().pip
 	if ps.reveal != "" {
 		s := a.artS()
-		if a.current != "" && s.wsID != "" && s.threadID == a.current && bpWsKey(s.wsID) == ps.reveal {
+		if own := a.artOwner(); own != "" && s.wsID != "" && s.threadID == own && bpWsKey(s.wsID) == ps.reveal {
 			ps.reveal = ""
 			a.artOpen(artTabPreview)
 		}

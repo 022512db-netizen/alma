@@ -46,6 +46,23 @@ func (a *App) artConvOf(s *artState) artConv {
 	return x
 }
 
+// chatComposerFocus puts the caret in the composer of the chat on screen
+// (F6, ⌘L): on the herdr page the selected pane's draft — the Alma
+// composer's request would wait there, unseen, and take the focus in the
+// next Alma chat — floating, open, over a filled dock.
+func (a *App) chatComposerFocus() {
+	if !a.artHdMode() {
+		a.f6.cmpReq = true // composer.go
+		return
+	}
+	if sel := a.hdcSelection(); sel != nil {
+		a.hdcSt().draft(sel.HostID + ":" + sel.Pane.ID).focus = true
+		if b := a.bpS(); a.bpFocusActive() { // the filled dock's floating one
+			b.fcExpanded, b.fcHidden = true, false
+		}
+	}
+}
+
 // herdr is whether the dock belongs to a herdr chat. Its composer may be
 // gone (the pane closed under it): hd is nil then, and the actions say so.
 func (x artConv) herdr() bool { return x.s.hd || artIsHd(x.owner) }

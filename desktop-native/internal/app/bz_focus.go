@@ -98,7 +98,7 @@ func (a *App) bzFocusCollapse(card ui.Element) {
 			if !b.fcExpanded || a.current != thread {
 				return
 			}
-			if strings.TrimSpace(a.draft[thread]) != "" {
+			if strings.TrimSpace(a.bpFcDraft()) != "" {
 				return
 			}
 			if a.bzPointerOnHost() {

@@ -170,21 +170,29 @@ func (a *App) bpFocusPulse() (current string, recent []string) {
 
 // bpFloating draws the floating composer stack while focus mode is on.
 func (a *App) bpFloating(c *ui.Context, p *theme.Palette) {
-	// A herdr chat's dock fills without it: its composer is the chat's,
-	// and what fills there is mostly the agent's terminal, typed into.
-	if !a.bpFocusActive() || a.current == "" {
+	if !a.bpFocusActive() {
+		return
+	}
+	// A herdr chat's floats too: the selected pane's composer, so the agent
+	// can be written to while its dock fills the window.
+	hs, hps := a.bpFcHerdr()
+	// dock: neither an Alma thread nor a herdr pane — no composer to float.
+	if a.current == "" && hps == nil {
 		return
 	}
 	b := a.bpS()
 	winW, winH := c.Size()
-	gen := a.generating[a.current]
-	if gen && b.fcTurnID != a.current {
-		b.fcTurnID, b.fcTurnAt = a.current, nowMs()
+	gen, turn := a.generating[a.current], a.current
+	if hps != nil {
+		gen, turn = hps.sel.Pane.AgentStatus == "working", hps.key
+	}
+	if gen && b.fcTurnID != turn {
+		b.fcTurnID, b.fcTurnAt = turn, nowMs()
 	} else if !gen {
 		b.fcTurnID, b.fcTurnAt = "", 0
 	}
 	// A send from the expanded composer settles it back into the pill.
-	if b.fcExpanded && gen && !b.fcWasExpanded && a.draft[a.current] == "" {
+	if b.fcExpanded && gen && !b.fcWasExpanded && a.bpFcDraft() == "" {
 		b.fcExpanded = false
 	}
 	b.fcWasExpanded = gen
@@ -250,6 +258,12 @@ func (a *App) bpFloating(c *ui.Context, p *theme.Palette) {
 			card := ui.Column(c.Key("bp-fc-card")).FillWidth().Radius(32).Border(1, p.Border.Alpha(0.6)).
 				Background(p.Background.Alpha(0.75)).BackdropBlur(24).Padding(8).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25))
 			card.Children(func() {
+				if hps != nil {
+					// A command that shows on the agent's screen shows in
+					// the chat's screen mode, there once the dock lets go.
+					a.hdcComposer(c, p, hs, hps, hs.store.State(), func() { hps.mode = "screen" })
+					return
+				}
 				a.composer(c, p, false)
 			})
 			a.bzFocusCollapse(card) // bz_focus.go: settle on a press away from it
@@ -259,6 +273,35 @@ func (a *App) bpFloating(c *ui.Context, p *theme.Palette) {
 		b.fcHeight = r.H
 	}
 	a.bzNoteHost(stack.Bounds()) // bz_focus.go
+}
+
+// bpFcHerdr is the herdr pane whose composer floats over the filled dock:
+// nil off the herdr page, or with no pane to write to.
+func (a *App) bpFcHerdr() (*hdcState, *hdcPaneSt) {
+	if a.current != "" || !a.artHdMode() {
+		return nil, nil
+	}
+	sel := a.hdcSelection()
+	if sel == nil || sel.Backend == nil {
+		return nil, nil
+	}
+	s, ps := a.hdcSync(sel)
+	if s.store == nil {
+		return nil, nil
+	}
+	return s, ps
+}
+
+// bpFcDraft is the floating composer's text: the herdr pane's draft, or
+// the Alma thread's.
+func (a *App) bpFcDraft() string {
+	if a.current == "" && a.artHdMode() {
+		if sel := a.hdcSelection(); sel != nil {
+			return a.hdcSt().draft(sel.HostID + ":" + sel.Pane.ID).text
+		}
+		return ""
+	}
+	return a.draft[a.current]
 }
 
 // bpFcPill is the idle pill (or, tucked, the tab that brings it back).

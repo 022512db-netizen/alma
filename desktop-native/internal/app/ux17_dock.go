@@ -107,7 +107,7 @@ func ux17FirstFile(nodes []*api.ArtFileNode, query string) string {
 // tab with the branch picker open, its box focused to find or create a
 // branch; again, closed.
 func (a *App) ux17BranchPicker() {
-	if a.current == "" {
+	if a.artOwner() == "" { // a thread, or a herdr chat with a folder (hd_art.go)
 		return
 	}
 	s := a.artS()

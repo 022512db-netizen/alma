@@ -233,7 +233,7 @@ func (a *App) brIabEnvName(envID string) string {
 // agent's tab, else the active tab of the workspace on screen.
 func (a *App) brIabBound() []brIabTarget {
 	cur := ""
-	if a.current != "" && a.artS().open {
+	if a.artOwner() != "" && a.artS().open { // a thread's dock, or a herdr chat's
 		cur = bpWsKey(a.artS().wsID)
 	}
 	keys := make([]string, 0, len(a.bpS().ws))
@@ -251,7 +251,9 @@ func (a *App) brIabBound() []brIabTarget {
 			t = w.activeTab()
 		}
 		if p := a.brIabPageOf(t); p != nil {
-			out = append(out, brIabTarget{key: k, tab: t, page: p, env: a.brIabEnvName(t.envID), sess: a.bpSession(t.envID)})
+			// A remote herdr pane's workspace browses through that
+			// computer: its cookies are that session's (bp_env.go).
+			out = append(out, brIabTarget{key: k, tab: t, page: p, env: a.brIabEnvName(t.envID), sess: a.bpSessionOn(w.host, t.envID)})
 		}
 	}
 	return out

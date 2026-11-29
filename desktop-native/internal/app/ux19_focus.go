@@ -32,7 +32,7 @@ func (a *App) ux19Regions() []string {
 		r = append(r, f6Sidebar)
 	}
 	r = append(r, f6Content)
-	if a.current != "" && a.artS().open {
+	if a.artOwner() != "" && a.artS().open { // a thread's dock, or a herdr chat's
 		r = append(r, f6Panel)
 	}
 	return r
@@ -68,7 +68,7 @@ func (a *App) ux19FocusRegion(d int) {
 			a.threadList.ScrollIntoView(at)
 		}
 	case f6Content:
-		a.f6.cmpReq = true
+		a.chatComposerFocus()
 	case f6Panel:
 		if s := a.artS(); s.tab == artTabTerminal && s.term.active != "" {
 			s.term.focusReq = true

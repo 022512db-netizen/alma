@@ -175,26 +175,29 @@ func (a *App) c4RestoreFrame(c *ui.Context) {
 		r.touched = map[string]bool{}
 	}
 	s := a.artS()
-	ready := a.current != "" && s.wsID != "" && s.threadID == a.current
+	// The dock's owner: the thread on screen, or the herdr chat's pane
+	// ("hd:<host>:<pane>"), whose browser tabs come back the same way.
+	own := a.artOwner()
+	ready := own != "" && s.wsID != "" && s.threadID == own
 	// Closing the dock on the thread it is open for forgets the record; a
 	// thread switch (the dock closes for another thread) does not.
-	if r.openWas != "" && !s.open && r.openWas == a.current && s.threadID == a.current {
-		r.touched[a.current] = true
+	if r.openWas != "" && !s.open && r.openWas == own && s.threadID == own {
+		r.touched[own] = true
 		r.saveAt, r.sigThread = time.Time{}, "" // reopening saves afresh
-		a.e1C4Forget(a.current)                 // e1_session.go
+		a.e1C4Forget(own)                       // e1_session.go
 	}
 	r.openWas = ""
 	if ready && s.open {
-		r.openWas = a.current
+		r.openWas = own
 	}
 	if !ready {
 		r.cancel()
 		return
 	}
 	// First visit since launch: takeForResume.
-	if !r.touched[a.current] {
-		r.touched[a.current] = true
-		if rec, ok := c4ReadSessions()[a.current]; ok && rec.WorkspaceID == s.wsID {
+	if !r.touched[own] {
+		r.touched[own] = true
+		if rec, ok := c4ReadSessions()[own]; ok && rec.WorkspaceID == s.wsID {
 			a.c4RestoreTabs(a.bpWorkspace(s.wsID), rec)
 		}
 	}
@@ -204,15 +207,15 @@ func (a *App) c4RestoreFrame(c *ui.Context) {
 	}
 	w := a.bpS().ws[bpWsKey(s.wsID)]
 	now := c.Now()
-	if r.sigThread != a.current || r.sigWs != s.wsID || !c4SnapshotIs(w, r.sigTabs, r.sigActive) {
+	if r.sigThread != own || r.sigWs != s.wsID || !c4SnapshotIs(w, r.sigTabs, r.sigActive) {
 		r.sigTabs, r.sigActive = c4Snapshot(w)
-		r.sigThread, r.sigWs = a.current, s.wsID
-		r.saveAt, r.saveID = now.Add(c4SessionDebounce), a.current
+		r.sigThread, r.sigWs = own, s.wsID
+		r.saveAt, r.saveID = now.Add(c4SessionDebounce), own
 	}
 	if r.saveAt.IsZero() {
 		return
 	}
-	if r.saveID != a.current {
+	if r.saveID != own {
 		r.cancel()
 		return
 	}
@@ -221,5 +224,5 @@ func (a *App) c4RestoreFrame(c *ui.Context) {
 		return
 	}
 	r.saveAt = time.Time{}
-	a.e1C4Save(a.current, s.wsID, r.sigTabs, r.sigActive) // e1_session.go
+	a.e1C4Save(own, s.wsID, r.sigTabs, r.sigActive) // e1_session.go
 }

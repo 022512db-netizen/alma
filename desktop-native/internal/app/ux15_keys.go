@@ -128,7 +128,7 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	if !a.pal.open && a.current != "" && a.palKey(c, "copyThreadReference") {
 		a.ux17CopyThreadRef(c) // ux17_threadref.go
 	}
-	if !a.pal.open && a.current != "" && a.palKey(c, "copyPRNumber") {
+	if !a.pal.open && a.artOwner() != "" && a.palKey(c, "copyPRNumber") { // a thread, or a herdr chat with a folder
 		a.ux51CopyPR(c) // ux51_copy_pr.go
 	}
 	a.ux51Flush(c)
@@ -149,7 +149,7 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 			bs.addrFocus = true // bp_view.go
 		}
 	} else if !a.pal.open && a.palKey(c, "focusInput") {
-		a.f6.cmpReq = true // composer.go
+		a.chatComposerFocus()
 	}
 	if !a.pal.open && a.current != "" && a.palKey(c, "previousTurn") {
 		a.ux28StepTurn(-1) // ux28_turnnav.go

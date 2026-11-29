@@ -201,6 +201,10 @@ var hdcE2EDock bool
 // hdcE2EToasts draws the window's toasts over it all.
 var hdcE2EToasts bool
 
+// hdcE2EKeys takes the window's shortcuts as view.go does (palShortcuts,
+// ux15Shortcuts): the dock's keys, ⌘⇧G, ⌘⇧K.
+var hdcE2EKeys bool
+
 // hdcFakeArchive is what /api/herdr/archive answers; set, the events
 // socket says the host has archived chats (hds_archive.go).
 var hdcFakeArchive string
@@ -348,6 +352,10 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 		pl := a.palette(c)
 		a.w3Begin(pl, nil) // the retro themes, as view.go reads them
 		a.ltFrame()        // live translation's per-frame work, as view.go does
+		if hdcE2EKeys {
+			a.palShortcuts(c)
+			a.ux15Shortcuts(c)
+		}
 		cgDocRoot(ui.Box(c).Fill().Background(pl.Background)).Children(func() {
 			if hdcE2EDock {
 				ui.Row(c.Key("hdc-e2e-row")).Fill().AlignItems(ui.Stretch).Padding(0, 0, 0, 266).Children(func() {
@@ -363,6 +371,8 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 				if a.artOwner() != "" {
 					a.toolRail(c, pl) // the dock's rail, as view.go draws it
 				}
+				a.bpFloating(c, pl) // the filled dock's composer, as view.go draws it
+				a.bpOverlays(c, pl) // tab restore, PiP, parked pages, as view.go draws them
 			} else {
 				ui.Column(c.Key("hdc-e2e-main")).Fill().Padding(39, 0, 0, 266).Children(func() {
 					a.hdcPane(c, pl)
