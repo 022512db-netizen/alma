@@ -124,6 +124,58 @@ struct ScreenWindowChoice: Identifiable, Equatable, Sendable {
 struct ScreenPhoneFit: Equatable {
     /// The stage's room in points: the shape to ask for.
     var canvas: CGSize?
+    /// Each stage's room, in the order the stages came up. The last one up
+    /// says the shape: the full page over the Screen tab, whose stage stays
+    /// in the tree under it (a page the fold opened shows it through) and
+    /// went on telling its own room whenever the keyboard moved it, so the
+    /// Mac's display took the tab's shape back under the half-folded Duo's
+    /// page. A stage going away hands the shape back to the one under it.
+    var rooms: [Room] = []
+    /// When the shape last changed, for `hold`.
+    var changes: [Date] = []
+
+    struct Room: Equatable {
+        let id: UUID
+        var size: CGSize
+    }
+
+    /// `id`'s stage has this room (rounded; nothing under 100×100):
+    /// the new canvas when that changes it.
+    mutating func note(_ size: CGSize, from id: UUID) -> CGSize? {
+        let s = CGSize(width: size.width.rounded(), height: size.height.rounded())
+        guard s.width >= 100, s.height >= 100 else { return nil }
+        if let i = rooms.firstIndex(where: { $0.id == id }) { rooms[i].size = s } else { rooms.append(Room(id: id, size: s)) }
+        return settle()
+    }
+
+    /// `id`'s stage went (or stopped telling): the one under it says.
+    mutating func drop(_ id: UUID) -> CGSize? {
+        rooms.removeAll { $0.id == id }
+        return settle()
+    }
+
+    private mutating func settle() -> CGSize? {
+        guard let top = rooms.last?.size, top != canvas else { return nil }
+        canvas = top
+        return top
+    }
+
+    /// How long a new shape holds before the Mac is told. Each new shape
+    /// is a new display there (macOS fixes a display's shape when it
+    /// comes), so a phone folded and opened over and over waits for the
+    /// hand to rest instead of rebuilding the display at every turn: a
+    /// moment normally, longer once the shape has changed twice in a few
+    /// seconds. Whatever it ends at is told.
+    mutating func hold(now: Date) -> Duration {
+        changes = changes.filter { now.timeIntervalSince($0) < Self.busyWindow }
+        let busy = changes.count >= 2
+        changes.append(now)
+        return busy ? Self.busyHold : Self.calmHold
+    }
+
+    static let calmHold: Duration = .milliseconds(400)
+    static let busyHold: Duration = .milliseconds(1500)
+    static let busyWindow: TimeInterval = 4
     /// What this socket was last told (nil: nothing yet; .some(nil): off).
     var sent: CGSize??
 
@@ -1385,18 +1437,31 @@ final class ScreenLiveModel: Identifiable {
 
     // MARK: - Fit to phone screen
 
-    /// The stage's room, in points (its steady size: the keyboard coming up
+    /// A stage's room, in points (its steady size: the keyboard coming up
     /// doesn't reshape the Mac's display). The first is told at once, a
-    /// change once it has held still a moment (a turn, a resize).
-    func notePhoneCanvas(_ size: CGSize) {
-        let s = CGSize(width: size.width.rounded(), height: size.height.rounded())
-        guard s.width >= 100, s.height >= 100, s != phoneFit.canvas else { return }
+    /// change once it has held still (a turn, a fold, a resize).
+    func notePhoneCanvas(_ size: CGSize, from stage: UUID) {
         let first = phoneFit.canvas == nil
-        phoneFit.canvas = s
+        guard phoneFit.note(size, from: stage) != nil else { return }
+        reportPhoneCanvas(first: first)
+    }
+
+    /// A stage went, or stopped telling its room (one under the full page).
+    func dropPhoneCanvas(_ stage: UUID) {
+        let next = phoneFit.drop(stage)
+        // None left telling (the fold on its way between the page and the
+        // lid): a shape still waiting is one the hand already left.
+        if phoneFit.rooms.isEmpty { phoneReport?.cancel(); return }
+        guard next != nil else { return }
+        reportPhoneCanvas(first: false)
+    }
+
+    private func reportPhoneCanvas(first: Bool) {
         phoneReport?.cancel()
         if first { syncPhoneDisplay(); return }
+        let hold = phoneFit.hold(now: Date())
         phoneReport = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(400))
+            try? await Task.sleep(for: hold)
             guard let self, !Task.isCancelled else { return }
             syncPhoneDisplay()
         }

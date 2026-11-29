@@ -205,11 +205,27 @@ extension View {
 
     func startIfAsked() {
         let mode = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_FOLD_CYCLE"]
-        guard !running, mode == "1" || mode == "timed" else { return }
+        guard !running, mode == "1" || mode == "timed" || mode == "fast" else { return }
         running = true
-        let withAngle = mode == "1"
+        let withAngle = mode != "timed"
         if !withAngle { angle = nil }
+        // `=fast`: 12s flat (the picture comes), a fold held 8s, then a
+        // hand folding and opening it five times over, a second at each
+        // end; then folded, held.
+        let fast = mode == "fast"
         Task { @MainActor in
+            if fast {
+                try? await Task.sleep(for: .seconds(12))
+                await sweep(from: 180, to: 115, withAngle: true)
+                try? await Task.sleep(for: .seconds(8))
+                for _ in 0..<5 {
+                    await sweep(from: 115, to: 180, withAngle: true)
+                    try? await Task.sleep(for: .seconds(1))
+                    await sweep(from: 180, to: 115, withAngle: true)
+                    try? await Task.sleep(for: .seconds(1))
+                }
+                return
+            }
             for _ in 0..<4 {
                 try? await Task.sleep(for: .seconds(2))
                 await sweep(from: 180, to: 115, withAngle: withAngle)

@@ -176,7 +176,7 @@ fun ScreenLiveView(live: ScreenLiveModel) {
         )
         Hairline(color = Theme.Surface.separator)
         Box(Modifier.weight(1f).fillMaxWidth().background(Theme.Surface.grouped)) {
-            ScreenContent(live, zoom, { zoom = it })
+            ScreenContent(live, zoom, tellsCanvas = !fullScreen, onZoom = { zoom = it })
         }
         if (live.bound) ScreenKeyboardBar(live)
     }
@@ -273,9 +273,9 @@ internal fun ScreenStatusText(live: ScreenLiveModel, linkDetail: Boolean, onTogg
 
 /** The picture, or why there is none. */
 @Composable
-internal fun ScreenContent(live: ScreenLiveModel, zoom: PageZoom, onZoom: (PageZoom) -> Unit) {
+internal fun ScreenContent(live: ScreenLiveModel, zoom: PageZoom, tellsCanvas: Boolean = true, onZoom: (PageZoom) -> Unit) {
     Box(Modifier.fillMaxSize()) {
-        ScreenPicture(live, zoom, onZoom)
+        ScreenPicture(live, zoom, tellsCanvas, onZoom)
         if (live.hasPicture) ScreenMouseHint(Modifier.align(Alignment.TopCenter))
         if (live.hasPicture) ScreenFrozenBadge(live.frozen != null, Modifier.align(Alignment.TopCenter).padding(top = 10.dp))
         ScreenUnlockOverlay(live, Modifier.align(Alignment.BottomCenter))
@@ -307,7 +307,7 @@ private fun ScreenFrozenBadge(frozen: Boolean, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ScreenPicture(live: ScreenLiveModel, zoom: PageZoom, onZoom: (PageZoom) -> Unit) {
+private fun ScreenPicture(live: ScreenLiveModel, zoom: PageZoom, tellsCanvas: Boolean, onZoom: (PageZoom) -> Unit) {
     val err = live.lastError
     when {
         !live.connected && err != null && live.frame == null -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) {
@@ -333,7 +333,7 @@ private fun ScreenPicture(live: ScreenLiveModel, zoom: PageZoom, onZoom: (PageZo
             }
             // A hardware keyboard drives the computer from anywhere on the
             // page, not only from the typing field.
-            Box(Modifier.fillMaxSize().screenHardwareKeys(live)) { ScreenStage(live, zoom, onZoom) }
+            Box(Modifier.fillMaxSize().screenHardwareKeys(live)) { ScreenStage(live, zoom, onZoom, tellsCanvas = tellsCanvas) }
         }
         else -> Box(Modifier.fillMaxSize().iosBottomSafeArea(), contentAlignment = Alignment.Center) { Spinner() }
     }
@@ -830,6 +830,9 @@ fun ScreenStage(
     onZoom: (PageZoom) -> Unit,
     interactive: Boolean = true,
     modifier: Modifier = Modifier,
+    /** Tells "Fit to phone screen" its room: off for the Screen tab's stage
+     *  under the full page, which says the shape while it is up. */
+    tellsCanvas: Boolean = true,
 ) {
     // The old shape while the picture moves to a display of another
     // (ScreenLiveModel.shapeHold), then eased into the new one.
@@ -860,8 +863,16 @@ fun ScreenStage(
         BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val room = Size(maxWidth.value, maxHeight.value)
             val fit = screenStageFit(aspect, room)
-            // "Fit to phone screen" asks for a display at this shape.
-            LaunchedEffect(room) { live.notePhoneCanvas(room) }
+            // "Fit to phone screen" asks for a display at this shape: this
+            // stage's steady room (the keyboard coming up doesn't reshape
+            // the Mac's display), told while it is the one that says.
+            val stageId = remember { Any() }
+            val steady = remember { arrayOfNulls<Size>(1) }
+            val canvas = ScreenPhoneFit.steady(steady[0], room).also { steady[0] = it }
+            LaunchedEffect(canvas, tellsCanvas) {
+                if (tellsCanvas) live.notePhoneCanvas(canvas, stageId) else live.dropPhoneCanvas(stageId)
+            }
+            DisposableEffect(Unit) { onDispose { live.dropPhoneCanvas(stageId) } }
             val viewport = Size(min(room.width, fit.width * zoom.scale), min(room.height, fit.height * zoom.scale))
 
             // The room changed shape (the phone turned): a zoom measured in

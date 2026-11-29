@@ -286,7 +286,7 @@ struct ScreenLiveView: View {
     }
 
     private var stage: some View {
-        ScreenStage(live: live, zoom: $zoom, clearOfSides: true)
+        ScreenStage(live: live, zoom: $zoom, clearOfSides: true, tellsCanvas: !fullScreen)
             .opacity(stageHidden ? 0 : 1)
             // Edge to edge: a side the status bar or the camera keeps
             // (an opened-out Duo held sideways, a phone's notch) is
@@ -961,7 +961,14 @@ struct ScreenStage: View {
     /// the picture stays clear of them, as far from both edges, and the
     /// margins beside it, under the bars too, are trackpad.
     var clearOfSides = false
+    /// Its room is the shape "Fit to phone screen" asks the Mac for: off
+    /// for the Screen tab's stage while the full page is over it.
+    var tellsCanvas = true
     @Environment(\.displayScale) private var displayScale
+    /// This stage, to the model's list of rooms (ScreenPhoneFit.rooms).
+    @State private var stageID = UUID()
+    /// The room it tells: the steady room, or the room as it is (`followsRoom`).
+    @State private var canvas: CGSize = .zero
     /// The room as it was before the keyboard came up: only its width, or
     /// a taller room, replaces it.
     @State private var steady: CGSize = .zero
@@ -1104,7 +1111,8 @@ struct ScreenStage: View {
                     let turned = steady != .zero && size.width != steady.width
                     if turned { live.screenResized() }
                     if followsRoom || steady.width != size.width || size.height > steady.height { steady = size }
-                    live.notePhoneCanvas(followsRoom ? size : steady)
+                    canvas = followsRoom ? size : steady
+                    tellCanvas()
                     let shown = CGSize(width: size.width, height: min(size.height, open.height))
                     let l = Self.layout(aspect, room: shown, steady: followsRoom ? size : steady, scale: zoom.scale)
                     Log.view.info("screen stage: room \(VideoLog.text(size))\(side > 0 ? " sides \(Int(side))" : "") steady \(VideoLog.text(steady)) picture \(VideoLog.text(CGSize(width: Self.whole(l.fit.width * zoom.scale, displayScale), height: Self.whole(l.fit.height * zoom.scale, displayScale)))) top \(String(format: "%.1f", l.top)) lift \(String(format: "%.1f", l.lift)) covered \(String(format: "%.1f", l.covered)) zoom \(String(format: "%.2f", zoom.scale))\(followsRoom ? " follows" : "")\(shown.height < size.height ? " open \(Int(shown.height))" : "")")
@@ -1127,6 +1135,8 @@ struct ScreenStage: View {
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { Self.logKeyboard("hides", $0, live) }
             .onChange(of: live.rtcActive) { _, on in Log.view.info("screen video: link \(on ? "active" : "inactive")") }
             .onChange(of: drewTrack) { _, now in Log.view.info("screen video: \(now == nil ? "still picture shown" : "video shown over the still")") }
+            .onChange(of: tellsCanvas) { tellCanvas() }
+            .onDisappear { live.dropPhoneCanvas(stageID) }
         } else {
             Color.clear
                 .aspectRatio(aspect, contentMode: .fit)
@@ -1136,6 +1146,12 @@ struct ScreenStage: View {
                 .background(Color.black)
                 .transaction { if $0.animation != Self.morph { $0.animation = nil } }
         }
+    }
+
+    /// Tells the model this stage's room, or (under the full page) that it
+    /// has none to tell.
+    private func tellCanvas() {
+        if tellsCanvas, canvas != .zero { live.notePhoneCanvas(canvas, from: stageID) } else { live.dropPhoneCanvas(stageID) }
     }
 
     /// Where the picture's box sits in a room `room` wide and tall: in the

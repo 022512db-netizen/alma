@@ -25,4 +25,24 @@ final class ScreenPadSplitTests: XCTestCase {
         XCTAssertNil(ScreenPadSplit.make(width: 402, aspect: 0, top: 104, bottom: 760))
         XCTAssertNil(ScreenPadSplit.make(width: 0, aspect: 1.6, top: 104, bottom: 760))
     }
+
+    func testFittingThePhoneThePictureTakesThePageDownToTheLeastPad() throws {
+        // Its height is the Mac's display to come, not the Mac's shape now.
+        let s = try XCTUnwrap(ScreenPadSplit.fitted(width: 402, top: 104, bottom: 760, steadyBottom: 760))
+        XCTAssertEqual(s.picture, CGRect(x: 0, y: 104, width: 402, height: 760 - 12 - 140 - 12 - 104))
+        XCTAssertEqual(s.pad.height, ScreenPadSplit.minPad)
+        XCTAssertEqual(s.pad.minY, s.picture.maxY + ScreenPadSplit.gap)
+    }
+
+    func testFittingTheKeyboardCoversThePadNotThePicture() throws {
+        let flat = try XCTUnwrap(ScreenPadSplit.fitted(width: 402, top: 104, bottom: 760, steadyBottom: 760))
+        let typing = try XCTUnwrap(ScreenPadSplit.fitted(width: 402, top: 104, bottom: 420, steadyBottom: 760))
+        XCTAssertEqual(typing.picture, flat.picture)
+        XCTAssertEqual(typing.pad.height, 0)
+    }
+
+    func testFittingNoSplitWithoutRoom() {
+        XCTAssertNil(ScreenPadSplit.fitted(width: 402, top: 104, bottom: 300, steadyBottom: 300))
+        XCTAssertNil(ScreenPadSplit.fitted(width: 20, top: 104, bottom: 760, steadyBottom: 760))
+    }
 }

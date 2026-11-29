@@ -68,4 +68,42 @@ class ScreenPhoneFitTest {
         assertTrue(ScreenPhoneFit.reasonText("this Mac keeps making the phone's display its main one: put back beside the main display 3 times, undone each time (another app, such as a remote-desktop tool, rearranges the displays); the Mac's own display is shown").startsWith("Something on the Mac kept making"))
         assertTrue(ScreenPhoneFit.reasonText("display 7: CGVirtualDisplay failed").endsWith("CGVirtualDisplay failed"))
     }
+
+    @Test fun thePageOnTopSaysTheShapeAndHandsItBack() {
+        val f = ScreenPhoneFit()
+        val tab = Any(); val page = Any()
+        assertEquals(Size(393f, 640f), f.note(Size(393.2f, 640f), tab))
+        assertEquals(Size(393f, 300f), f.note(Size(393f, 300f), page)) // the full page, picture over the pad
+        // The tab's stage under it moving (the keyboard) changes nothing.
+        assertNull(f.note(Size(393f, 600f), tab))
+        assertEquals(Size(393f, 300f), f.canvas)
+        // The page closed: the tab's shape, as it is now.
+        assertEquals(Size(393f, 600f), f.drop(page))
+    }
+
+    @Test fun aStageUnderThePageTellsNothing() {
+        val f = ScreenPhoneFit()
+        val tab = Any(); val page = Any()
+        f.note(Size(393f, 640f), tab)
+        f.drop(tab) // the page came up over it
+        assertEquals(Size(466f, 500f), f.note(Size(466f, 500f), page))
+        assertNull(f.drop(page)) // nothing left to say
+        assertEquals(Size(393f, 640f), f.note(Size(393f, 640f), tab))
+    }
+
+    @Test fun tinyRoomsAreIgnored() {
+        val f = ScreenPhoneFit()
+        assertNull(f.note(Size(99f, 640f), Any()))
+        assertNull(f.canvas)
+    }
+
+    @Test fun foldingOverAndOverWaitsForTheHandToRest() {
+        val f = ScreenPhoneFit()
+        assertEquals(ScreenPhoneFit.CALM_HOLD_MS, f.hold(0))
+        assertEquals(ScreenPhoneFit.CALM_HOLD_MS, f.hold(1000))
+        assertEquals(ScreenPhoneFit.BUSY_HOLD_MS, f.hold(2000))
+        assertEquals(ScreenPhoneFit.BUSY_HOLD_MS, f.hold(3000))
+        // Rested past the window: a moment again.
+        assertEquals(ScreenPhoneFit.CALM_HOLD_MS, f.hold(20000))
+    }
 }

@@ -314,18 +314,29 @@ class ScreenLiveModel(private val app: AppModel) {
 
     // MARK: - Fit to phone screen
 
-    /** The stage's room, in dp (steady: the keyboard coming up doesn't
-     *  reshape the Mac's display). The first is told at once, a change once
-     *  it has held still a moment (a turn, a resize). */
-    fun notePhoneCanvas(room: Size) {
-        val s = ScreenPhoneFit.steady(phoneFit.canvas, room)
-        if (s.width < 100 || s.height < 100 || s == phoneFit.canvas) return
+    /** A stage's room, in dp (its steady size: the keyboard coming up
+     *  doesn't reshape the Mac's display). The first is told at once, a
+     *  change once it has held still (a turn, a fold, a resize). */
+    fun notePhoneCanvas(room: Size, stage: Any) {
         val first = phoneFit.canvas == null
-        phoneFit.canvas = s
+        if (phoneFit.note(room, stage) == null) return
+        reportPhoneCanvas(first)
+    }
+
+    /** A stage went, or stopped telling its room (one under the full page). */
+    fun dropPhoneCanvas(stage: Any) {
+        val next = phoneFit.drop(stage)
+        // None left telling: a shape still waiting is one already left.
+        if (phoneFit.rooms.isEmpty()) { phoneReport?.cancel(); return }
+        if (next != null) reportPhoneCanvas(false)
+    }
+
+    private fun reportPhoneCanvas(first: Boolean) {
         phoneReport?.cancel()
         if (first) { syncPhoneDisplay(); return }
+        val hold = phoneFit.hold(System.currentTimeMillis())
         phoneReport = app.scope.launch {
-            delay(400)
+            delay(hold)
             syncPhoneDisplay()
         }
     }

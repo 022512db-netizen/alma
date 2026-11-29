@@ -122,7 +122,17 @@ struct ScreenFullView: View {
     private var aspect: CGFloat { ScreenStage.aspect(of: live) }
     /// Mouse mode with the phone upright: the picture goes to the top and
     /// the room under it, down to the keys, is a trackpad of its own.
-    private var padWanted: Bool { live.mouseMode && !landscape && !shownLaptop && !deckShown && zoom.scale <= 1.001 }
+    /// Fitting the phone, a zoom stays in the split: leaving it for the
+    /// whole page would make the Mac's display again at the page's shape.
+    private var padWanted: Bool {
+        live.mouseMode && !landscape && !shownLaptop && !deckShown && (fitsPhone || zoom.scale <= 1.001)
+    }
+    @AppStorage(ScreenLiveModel.fitPhoneKey) private var fitPhone = false
+    /// "Fit to phone screen" is on and the Mac can make the display.
+    private var fitsPhone: Bool { fitPhone && live.phoneDisplayOffered }
+    /// The pad split's bottom as it was before the keyboard came up (width,
+    /// bottom): only its width, or a lower bottom, replaces it.
+    @State private var padSteady: CGSize = .zero
 
     var body: some View {
         ZStack {
@@ -717,16 +727,21 @@ struct ScreenFullView: View {
         } else if live.hasPicture {
             GeometryReader { g in
                 let frame = g.frame(in: .global)
-                let split = padWanted ? ScreenPadSplit.make(
-                    width: g.size.width, aspect: aspect,
-                    top: (topBarBottom ?? frame.minY + g.safeAreaInsets.top + 42) - frame.minY,
-                    bottom: (barTop ?? frame.maxY - g.safeAreaInsets.bottom) - frame.minY) : nil
+                let top = (topBarBottom ?? frame.minY + g.safeAreaInsets.top + 42) - frame.minY
+                let bottom = (barTop ?? frame.maxY - g.safeAreaInsets.bottom) - frame.minY
+                let steadyBottom = padSteady.width == g.size.width ? max(padSteady.height, bottom) : bottom
+                let split = !padWanted ? nil : fitsPhone
+                    ? ScreenPadSplit.fitted(width: g.size.width, top: top, bottom: bottom, steadyBottom: steadyBottom)
+                    : ScreenPadSplit.make(width: g.size.width, aspect: aspect, top: top, bottom: bottom)
                 let follows = shownLaptop || deckShown || split != nil
                 ZStack(alignment: .topLeading) {
                     // The same stage either way, only moved: a rebuilt live
                     // picture shows black.
+                    // Folding or unfolding, the room is neither the
+                    // page's nor the lid's: the Mac's display waits for
+                    // where it ends rather than being made at both.
                     ScreenStage(live: live, zoom: $zoom, followsRoom: follows,
-                                underTop: follows ? nil : barTop)
+                                underTop: follows ? nil : barTop, tellsCanvas: shownLaptop || !deckShown)
                         .frame(width: g.size.width, height: split?.picture.height ?? g.size.height)
                         .offset(y: split?.picture.minY ?? 0)
                         .background { HardwareKeyCatcher(live: live).frame(width: 1, height: 1) }
@@ -742,6 +757,9 @@ struct ScreenFullView: View {
                     }
                 }
                 .animation(Motion.snappy, value: split)
+                .onChange(of: CGSize(width: g.size.width, height: bottom), initial: true) { _, now in
+                    if padSteady.width != now.width || now.height > padSteady.height { padSteady = now }
+                }
             }
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -770,5 +788,22 @@ struct ScreenPadSplit: Equatable {
         let height = bottom - gap - padTop
         guard height >= minPad, width > 2 * gap else { return nil }
         return ScreenPadSplit(picture: picture, pad: CGRect(x: gap, y: padTop, width: width - 2 * gap, height: height))
+    }
+
+    /// Fitting the phone: the picture takes the page down to the least pad,
+    /// and the Mac's display is made at that shape. (A split at the Mac's
+    /// shape asked the Mac for the shape it already had: the display never
+    /// left 16:10, black bars and all.) The picture is laid out to
+    /// `steadyBottom`, where the keys began before the keyboard came up:
+    /// the keyboard covers the pad, it doesn't reshape the Mac's display.
+    static func fitted(width: CGFloat, top: CGFloat, bottom: CGFloat, steadyBottom: CGFloat) -> ScreenPadSplit? {
+        guard width > 2 * gap else { return nil }
+        let y = max(0, top)
+        let height = (steadyBottom - gap - minPad - gap - y).rounded(.down)
+        guard height >= 100 else { return nil }
+        let picture = CGRect(x: 0, y: y, width: width, height: height)
+        let padTop = picture.maxY + gap
+        return ScreenPadSplit(picture: picture, pad: CGRect(x: gap, y: padTop, width: width - 2 * gap,
+                                                           height: max(0, bottom - gap - padTop)))
     }
 }

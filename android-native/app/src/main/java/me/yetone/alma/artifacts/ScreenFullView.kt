@@ -260,9 +260,21 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             val ds = live.displaySize
             val aspect = if (ds.width > 0 && ds.height > 0) ds.width / ds.height
             else live.frame?.let { it.width.toFloat() / maxOf(it.height, 1) } ?: (16f / 9f)
+            // Fitting the phone the picture is laid out to the room as it
+            // was before the keyboard came up (same width, the tallest), and
+            // a zoom stays in the split: the whole room would make the Mac's
+            // display again at its shape.
+            val fits = ScreenFitPhone.on && live.phoneDisplayOffered
+            val steadyRoom = remember { floatArrayOf(0f, 0f) }
+            if (steadyRoom[0] != maxWidth.value || maxHeight.value > steadyRoom[1]) {
+                steadyRoom[0] = maxWidth.value; steadyRoom[1] = maxHeight.value
+            }
             val split = if (ScreenPointerMode.mouse && live.hasPicture &&
-                !landscape && tabletop == null && zoom.scale <= 1f
-            ) ScreenPadSplit.make(maxWidth.value, maxHeight.value, aspect) else null
+                !landscape && tabletop == null && (fits || zoom.scale <= 1f)
+            ) {
+                if (fits) ScreenPadSplit.fitted(maxWidth.value, maxHeight.value, steadyRoom[1])
+                else ScreenPadSplit.make(maxWidth.value, maxHeight.value, aspect)
+            } else null
             var lastSplit by remember { mutableStateOf(split) }
             if (split != null) lastSplit = split
             val roomWidth = maxWidth.value

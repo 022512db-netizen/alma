@@ -538,5 +538,20 @@ internal data class ScreenPadSplit(val pictureHeight: Float, val padTop: Float, 
             if (pad < MIN_PAD || width <= 2 * GAP) return null
             return ScreenPadSplit(picture, padTop, pad)
         }
+
+        /** Fitting the phone: the picture takes the room down to the least
+         *  pad, and the Mac's display is made at that shape. (A split at the
+         *  Mac's shape asked the Mac for the shape it already had: the
+         *  display never left 16:10, black bars and all.) The picture is laid
+         *  out to [steadyHeight], the room before the keyboard came up: the
+         *  keyboard covers the pad, it doesn't reshape the Mac's display.
+         *  iOS: ScreenPadSplit.fitted. */
+        fun fitted(width: Float, height: Float, steadyHeight: Float): ScreenPadSplit? {
+            if (width <= 2 * GAP) return null
+            val picture = kotlin.math.floor(steadyHeight - GAP - MIN_PAD - GAP)
+            if (picture < 100f) return null
+            val padTop = picture + GAP
+            return ScreenPadSplit(picture, padTop, maxOf(0f, height - GAP - padTop))
+        }
     }
 }

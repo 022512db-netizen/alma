@@ -28,4 +28,25 @@ class ScreenPadSplitTest {
         assertNull(ScreenPadSplit.make(412f, 640f, 0f))
         assertNull(ScreenPadSplit.make(0f, 640f, 1.6f))
     }
+
+    @Test
+    fun fittingThePhoneThePictureTakesTheRoomDownToTheLeastPad() {
+        val s = ScreenPadSplit.fitted(412f, 700f, 700f)!!
+        assertEquals(700f - 12f - 140f - 12f, s.pictureHeight, 0.01f)
+        assertEquals(s.pictureHeight + 12f, s.padTop, 0.01f)
+        assertEquals(140f, s.padHeight, 0.01f)
+    }
+
+    @Test
+    fun fittingTheKeyboardCoversThePadNotThePicture() {
+        val up = ScreenPadSplit.fitted(412f, 400f, 700f)!!
+        assertEquals(ScreenPadSplit.fitted(412f, 700f, 700f)!!.pictureHeight, up.pictureHeight, 0.01f)
+        assertEquals(0f, up.padHeight, 0.01f)
+    }
+
+    @Test
+    fun fittingNoSplitWithoutRoom() {
+        assertNull(ScreenPadSplit.fitted(412f, 250f, 250f))
+        assertNull(ScreenPadSplit.fitted(20f, 700f, 700f))
+    }
 }

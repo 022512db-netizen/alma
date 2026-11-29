@@ -52,6 +52,52 @@ class ScreenPhoneFit {
 
     /** The stage's room in dp: the shape to ask for. */
     var canvas: Size? = null
+
+    /** Each stage's room, in the order the stages came up. The last one up
+     *  says the shape: the full page over the Screen tab, whose stage stays
+     *  composed under it and would otherwise keep (or, the page gone, never
+     *  take back) the shape. A stage going away hands the shape back to the
+     *  one under it. iOS: ScreenPhoneFit.rooms. */
+    data class Room(val id: Any, val size: Size)
+    val rooms = mutableListOf<Room>()
+    /** When the shape last changed (ms), for [hold]. */
+    private val changes = mutableListOf<Long>()
+
+    /** [id]'s stage has this room (rounded; nothing under 100×100): the new
+     *  canvas when that changes it. */
+    fun note(room: Size, id: Any): Size? {
+        val s = Size(room.width.roundToInt().toFloat(), room.height.roundToInt().toFloat())
+        if (s.width < 100 || s.height < 100) return null
+        val i = rooms.indexOfFirst { it.id == id }
+        if (i >= 0) rooms[i] = Room(id, s) else rooms.add(Room(id, s))
+        return settle()
+    }
+
+    /** [id]'s stage went (or stopped telling): the one under it says. */
+    fun drop(id: Any): Size? {
+        rooms.removeAll { it.id == id }
+        return settle()
+    }
+
+    private fun settle(): Size? {
+        val top = rooms.lastOrNull()?.size ?: return null
+        if (top == canvas) return null
+        canvas = top
+        return top
+    }
+
+    /** How long a new shape holds before the Mac is told (ms). Each new
+     *  shape is a new display there (macOS fixes a display's shape when it
+     *  comes), so a phone folded and opened over and over waits for the
+     *  hand to rest instead of rebuilding the display at every turn: a
+     *  moment normally, longer once the shape changed twice in a few
+     *  seconds. Whatever it ends at is told. */
+    fun hold(nowMs: Long): Long {
+        changes.removeAll { nowMs - it >= BUSY_WINDOW_MS }
+        val busy = changes.size >= 2
+        changes.add(nowMs)
+        return if (busy) BUSY_HOLD_MS else CALM_HOLD_MS
+    }
     /** What this socket was last told (null: nothing yet). */
     var sent: Ask? = null
 
@@ -67,6 +113,10 @@ class ScreenPhoneFit {
     }
 
     companion object {
+        const val CALM_HOLD_MS = 400L
+        const val BUSY_HOLD_MS = 1500L
+        const val BUSY_WINDOW_MS = 4000L
+
         /** [reason] before it is translated. */
         fun reasonText(error: String): String = when {
             error.startsWith("Another phone") -> "Another phone is using it. Turn this off and on again to take it back."
