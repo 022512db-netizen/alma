@@ -106,8 +106,7 @@ var chatAdvancedAnchors = map[string]bool{
 	"settings-chat-browser-pip-top": true,
 	"settings-chat-hashline-edit":   true,
 	"settings-chat-unpicked-skills": true,
-	"settings-chat-live-target":     true, // lt_settings.go
-	"settings-chat-live-model":      true,
+	"settings-chat-live-model":      true, // lt_settings.go
 }
 
 // ChatSettings.tsx as grouped rows (after T3Code's settings): Responses,

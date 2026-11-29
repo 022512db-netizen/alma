@@ -57,6 +57,25 @@ function kindOf(line: string): Kind {
 }
 
 /** Prose test: see the header. Exported for the ports' tests. */
+/** A letter of the scripts live translation reads: Latin (with accents), CJK, kana, Hangul. */
+function isLetter(c: number): boolean {
+    return (
+        (c >= 65 && c <= 90) ||
+        (c >= 97 && c <= 122) ||
+        (c >= 0xc0 && c <= 0x24f && c !== 0xd7 && c !== 0xf7) ||
+        (c >= 0x3040 && c <= 0x30ff) ||
+        (c >= 0x3400 && c <= 0x9fff) ||
+        (c >= 0xac00 && c <= 0xd7af) ||
+        (c >= 0xf900 && c <= 0xfaff)
+    );
+}
+
+/**
+ * Is a block prose worth asking the server about: not code, a path or an
+ * error, and three letters or more of any script. Which language it is in,
+ * and whether it needs translating at all, the server decides
+ * (electron/live-translate.ts detectLiveLang).
+ */
 export function worthTranslating(text: string): boolean {
     const lines = text.split('\n');
     if (lines.every(l => ERROR_LINE.test(l))) return false;
@@ -66,14 +85,9 @@ export function worthTranslating(text: string): boolean {
         .replace(/https?:\/\/\S+/g, ' ')
         .replace(/(?:^|\s)(?:~|\.{1,2})?\/[^\s]*/g, ' ')
         .replace(/[A-Za-z0-9_.-]+\.[A-Za-z]{1,5}(?::\d+)?\b/g, ' ');
-    let latin = 0;
-    let cjk = 0;
-    for (const ch of prose) {
-        const c = ch.codePointAt(0)!;
-        if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) latin++;
-        else if ((c >= 0x3040 && c <= 0x30ff) || (c >= 0x3400 && c <= 0x9fff) || (c >= 0xac00 && c <= 0xd7af) || (c >= 0xf900 && c <= 0xfaff)) cjk++;
-    }
-    return latin >= 3 && latin > cjk;
+    let letters = 0;
+    for (const ch of prose) if (isLetter(ch.codePointAt(0)!)) letters++;
+    return letters >= 3;
 }
 
 /** Cut `source` into blocks. `streaming`: the reply is still being written. */

@@ -25,6 +25,9 @@ struct DevHerdrSurface: View {
     /// a phone held sideways), the agents list in its sidebar and the
     /// ALMA_DEV_HERDR_OPEN pane beside it, as a tapped notification opens it.
     private let split = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SPLIT"] == "1"
+    /// ALMA_DEV_HERDR_SETTINGS=1: Settings over it, as ThreadsView opens it
+    /// (live translation's languages and model, said by the stand-in Mac).
+    @State private var showSettings = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SETTINGS"] == "1"
 
     var body: some View {
         Group {
@@ -37,6 +40,7 @@ struct DevHerdrSurface: View {
                 }
             }
         }
+        .sheet(isPresented: $showSettings) { SettingsView() }
         // The More menu's pages, opened as ThreadsView opens them.
         .onChange(of: app.requestedThreadId) { _, id in
             guard !split, let id, AgentRoute.isAgentPage(id) else { return }
@@ -341,6 +345,15 @@ enum DevHerdrFixture {
             // Enough text to run under the composer's glass.
             items.append(
                 ["id": "w11", "kind": "assistant", "time": iso(30), "text": "The menu test taps Settings before the menu has finished opening, so on a slow runner the tap lands on nothing.\n\n- **What fails:** `MenuUITests.testOpensSettings`, 3 runs in 20, only on CI.\n- **Why:** the menu animates in for 0.25 s and the test taps the button as soon as the menu exists, not when it can be hit.\n- **Fix:** wait for the button itself with `waitForExistence(timeout: 2)` before tapping it.\n  - The other menu tests already wait this way.\n  - No sleep, so a fast runner pays nothing.\n- **Check:** 20 runs in a row, all green, before committing.\n\nNext I'll run the whole UI suite once to make sure nothing else taps a menu too early."])
+        }
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_MIXED"] == "1" {
+            // English and Chinese blocks in one reply, for live translation:
+            // only the blocks not already in the target get a translation.
+            // The fence has no language: highlight.js in JSC crashes on the
+            // simulator now and then (Highlighter.run), which is not what
+            // these shots are about.
+            items.append(
+                ["id": "w12", "kind": "assistant", "time": iso(31), "text": "I traced the flicker to the reset broadcast: the sidebar re-sorts the whole list on every `thread_generating:false`, even a reset.\n\n我先确认了一下：这个问题只在线程结束流式输出时出现，重新进入会话不会复现。\n\n- The reset broadcast now carries `reason: 'reset'`, and nothing re-sorts on it.\n- 侧边栏只在真正的回合切换时才重新排序，`src/lib/threadStateLedger.ts` 里加了测试。\n\n```\nif (!generating && reason !== 'reset') {\n  onTurnDone(threadId);\n}\n```\n\nAll 48 tests pass now, and the row no longer jumps when a thread finishes."])
         }
         return ["start": 0, "end": 4000, "items": .array(items)]
     }

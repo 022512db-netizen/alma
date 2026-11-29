@@ -157,8 +157,11 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("settings.liveTranslate")
+                    LiveLanguageRows()
                 } header: {
                     Text("Live translation")
+                } footer: {
+                    LiveTranslateFooter()
                 }
                 Section {
                     NavigationLink {
@@ -422,5 +425,40 @@ extension Bundle {
         let v = infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         let b = infoDictionary?["CFBundleVersion"] as? String ?? "?"
         return "\(v) (\(b))"
+    }
+}
+
+/// Settings → Live translation: from → into, the Mac's (both write the same
+/// liveTranslation settings).
+private struct LiveLanguageRows: View {
+    var body: some View {
+        let lt = LiveTranslator.shared
+        Picker("Translate from", selection: Binding(get: { lt.source }, set: { lt.setLanguages(source: $0, target: lt.target) })) {
+            ForEach(LiveLang.sources, id: \.code) { Text($0.name).tag($0.code) }
+        }
+        .accessibilityIdentifier("settings.liveTranslate.source")
+        Picker("Translate into", selection: Binding(get: { lt.target }, set: { lt.setLanguages(source: lt.source, target: $0) })) {
+            ForEach(LiveLang.targets, id: \.code) { Text($0.name).tag($0.code) }
+        }
+        .accessibilityIdentifier("settings.liveTranslate.target")
+    }
+}
+
+/// Why nothing is translated, or the model translations go to.
+private struct LiveTranslateFooter: View {
+    var body: some View {
+        let lt = LiveTranslator.shared
+        VStack(alignment: .leading, spacing: 4) {
+            if lt.same {
+                Text("Source and target are the same language, so nothing is translated")
+                    .foregroundStyle(.red)
+                    .accessibilityIdentifier("settings.liveTranslate.same")
+            }
+            if let m = lt.model {
+                Text(m.line)
+                    .accessibilityIdentifier("settings.liveTranslate.model")
+            }
+        }
+        .onAppear { lt.refreshModel() }
     }
 }

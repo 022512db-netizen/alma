@@ -15,7 +15,7 @@ type Block struct {
 	Text       string // trimmed markdown: what is sent and the cache key
 	Start, End int    // first and last line, 0-based, inclusive
 	Done       bool   // finished: something follows it, or the reply is
-	Translate  bool   // reads as Latin-script prose
+	Translate  bool   // prose worth asking the server about
 }
 
 var (
@@ -88,9 +88,10 @@ func kindOf(line string) kind {
 	return para
 }
 
-// WorthTranslating reports whether text reads as Latin-script prose once
-// inline code, link targets, URLs and paths are out, and is not all error or
-// stack lines.
+// WorthTranslating reports whether text has three letters or more of any
+// script once inline code, link targets, URLs and paths are out, and is not
+// all error or stack lines. The server tells its language and whether it
+// needs translating (electron/live-translate.ts detectLiveLang).
 func WorthTranslating(text string) bool {
 	all := true
 	for _, l := range strings.Split(text, "\n") {
@@ -106,16 +107,24 @@ func WorthTranslating(text string) bool {
 	for _, s := range strips {
 		prose = s.re.ReplaceAllLiteralString(prose, s.with)
 	}
-	latin, cjk := 0, 0
+	letters := 0
 	for _, c := range prose {
-		switch {
-		case c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z':
-			latin++
-		case c >= 0x3040 && c <= 0x30ff, c >= 0x3400 && c <= 0x9fff, c >= 0xac00 && c <= 0xd7af, c >= 0xf900 && c <= 0xfaff:
-			cjk++
+		if isLetter(c) {
+			letters++
 		}
 	}
-	return latin >= 3 && latin > cjk
+	return letters >= 3
+}
+
+// isLetter: Latin (with accents), CJK, kana, Hangul.
+func isLetter(c rune) bool {
+	switch {
+	case c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z', c >= 0xc0 && c <= 0x24f && c != 0xd7 && c != 0xf7:
+		return true
+	case c >= 0x3040 && c <= 0x30ff, c >= 0x3400 && c <= 0x9fff, c >= 0xac00 && c <= 0xd7af, c >= 0xf900 && c <= 0xfaff:
+		return true
+	}
+	return false
 }
 
 // Blocks cuts source into blocks; streaming: the reply is still coming.

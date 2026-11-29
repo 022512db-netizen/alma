@@ -62,13 +62,15 @@ enum LiveChunks {
         for (r, with) in strips {
             prose = r.stringByReplacingMatches(in: prose, range: NSRange(prose.startIndex..., in: prose), withTemplate: with)
         }
-        var latin = 0, cjk = 0
-        for u in prose.unicodeScalars {
-            let c = u.value
-            if (65...90).contains(c) || (97...122).contains(c) { latin += 1 }
-            else if (0x3040...0x30ff).contains(c) || (0x3400...0x9fff).contains(c) || (0xac00...0xd7af).contains(c) || (0xf900...0xfaff).contains(c) { cjk += 1 }
-        }
-        return latin >= 3 && latin > cjk
+        var letters = 0
+        for u in prose.unicodeScalars where isLetter(u.value) { letters += 1 }
+        return letters >= 3
+    }
+
+    /// Latin (with accents), CJK, kana, Hangul; the server tells which language.
+    static func isLetter(_ c: UInt32) -> Bool {
+        (65...90).contains(c) || (97...122).contains(c) || ((0xc0...0x24f).contains(c) && c != 0xd7 && c != 0xf7)
+            || (0x3040...0x30ff).contains(c) || (0x3400...0x9fff).contains(c) || (0xac00...0xd7af).contains(c) || (0xf900...0xfaff).contains(c)
     }
 
     static func blocks(_ source: String, streaming: Bool) -> [LiveBlock] {
@@ -142,6 +144,63 @@ enum LiveMode: String, CaseIterable, Sendable {
     }
 }
 
+/// A language live translation reads or writes (electron/live-translate.ts
+/// SOURCES / TARGETS).
+struct LiveLang: Hashable, Sendable {
+    let code: String
+    let name: String
+
+    static let auto = "auto"
+    static let targets: [LiveLang] = [
+        .init(code: "zh-Hans", name: "简体中文"), .init(code: "zh-Hant", name: "繁體中文"), .init(code: "ja", name: "日本語"),
+        .init(code: "ko", name: "한국어"), .init(code: "en", name: "English"), .init(code: "fr", name: "Français"),
+        .init(code: "de", name: "Deutsch"), .init(code: "es", name: "Español"),
+    ]
+    static var sources: [LiveLang] {
+        [.init(code: auto, name: String(localized: "Auto-detect"))] + [
+            .init(code: "en", name: "English"), .init(code: "zh-Hans", name: "简体中文"), .init(code: "zh-Hant", name: "繁體中文"),
+            .init(code: "ja", name: "日本語"), .init(code: "ko", name: "한국어"), .init(code: "es", name: "Español"),
+            .init(code: "fr", name: "Français"), .init(code: "de", name: "Deutsch"),
+        ]
+    }
+
+    /// The source is the target: nothing to translate, the feature is off.
+    static func same(_ source: String, _ target: String) -> Bool { source != auto && source == target }
+}
+
+/// The model the Mac translates with, and which setting it comes from
+/// (GET /api/translate/live/model).
+struct LiveModelInfo: Equatable, Sendable {
+    var model: String?
+    var from: String?
+    var label: String?
+
+    init(model: String?, from: String?, label: String?) {
+        self.model = model
+        self.from = from
+        self.label = label
+    }
+
+    init(_ json: JSONValue?) {
+        model = json?["model"]?.string
+        from = json?["from"]?.string
+        label = json?["label"]?.string
+    }
+
+    /// "Using magpie:deepseek-v4-flash, from the tool model", as Settings says it.
+    var line: String {
+        guard let model, !model.isEmpty else { return String(localized: "No model to translate with: set a tool model") }
+        let name = label.flatMap { $0.isEmpty ? nil : $0 } ?? model
+        let source: String
+        switch from {
+        case "liveTranslation": source = String(localized: "the live translation model")
+        case "toolModelAuto": source = String(localized: "the tool model (picked automatically)")
+        default: source = String(localized: "the tool model")
+        }
+        return String(localized: "Using \(name), from \(source)")
+    }
+}
+
 /// One block's translation, observed on its own so a translation arriving
 /// redraws only the block it belongs to.
 @MainActor @Observable
@@ -157,6 +216,8 @@ final class LiveSlot {
 final class LiveTranslator {
     static let shared = LiveTranslator()
     static let modeKey = "liveTranslation.mode"
+    static let sourceKey = "liveTranslation.source"
+    static let targetKey = "liveTranslation.target"
 
     var mode: LiveMode {
         didSet {
@@ -166,7 +227,24 @@ final class LiveTranslator {
         }
     }
 
+    /// The languages, the Mac's (Settings → Chat → Live translation there
+    /// and here write the same liveTranslation settings); kept here too for
+    /// when the Mac is away.
+    private(set) var source: String
+    private(set) var target: String
+    /// The model the Mac translates with; nil until it says.
+    private(set) var model: LiveModelInfo?
+
+    var same: Bool { LiveLang.same(source, target) }
+    /// "source>target", for views to notice a change of languages.
+    var languages: String { source + ">" + target }
+    /// Translating at all: a mode on, and two different languages.
+    var active: Bool { mode != .original && !same }
+
     @ObservationIgnored private var backend: (any Backend)?
+    /// Blocks the Mac says need no translating (already the target
+    /// language, code, a URL): never asked again, shown as they are.
+    @ObservationIgnored private var skip: Set<String> = []
     @ObservationIgnored private var slots: [String: LiveSlot] = [:]
     @ObservationIgnored private var interest: [String: Int] = [:]
     @ObservationIgnored private var queue: [String] = []
@@ -179,12 +257,59 @@ final class LiveTranslator {
 
     private init() {
         mode = LiveMode(rawValue: UserDefaults.standard.string(forKey: Self.modeKey) ?? "") ?? .original
+        source = UserDefaults.standard.string(forKey: Self.sourceKey) ?? LiveLang.auto
+        target = UserDefaults.standard.string(forKey: Self.targetKey) ?? "zh-Hans"
     }
 
     func attach(_ backend: (any Backend)?) {
         dropAll()
         self.backend = backend
         unsupported = false
+        model = nil
+        guard let backend else { return }
+        Task { [weak self] in
+            // The Mac's languages: launch arguments (the UI tests') win.
+            let r = try? await backend.get("/api/settings")
+            guard let self, let lt = r?.json?["liveTranslation"] else { return }
+            let argSource = ProcessInfo.processInfo.arguments.contains("-" + Self.sourceKey)
+            let argTarget = ProcessInfo.processInfo.arguments.contains("-" + Self.targetKey)
+            self.adopt(source: argSource ? nil : lt["source"]?.string, target: argTarget ? nil : lt["target"]?.string)
+        }
+        refreshModel()
+    }
+
+    /// Asks the Mac which model it translates with (Settings shows it).
+    func refreshModel() {
+        guard let backend else { return }
+        Task { [weak self] in
+            guard let r = try? await backend.get("/api/translate/live/model"), r.isOK else { return }
+            self?.model = LiveModelInfo(r.json)
+        }
+    }
+
+    /// Settings: the languages, here and on the Mac.
+    func setLanguages(source: String, target: String) {
+        adopt(source: source, target: target)
+        guard let backend else { return }
+        Task {
+            _ = try? await backend.put("/api/settings", json: .object(["liveTranslation": .object(["source": .string(source), "target": .string(target)])]))
+        }
+    }
+
+    private func adopt(source newSource: String?, target newTarget: String?) {
+        let s = newSource.flatMap { $0.isEmpty ? nil : $0 } ?? source
+        let t = newTarget.flatMap { $0.isEmpty ? nil : $0 } ?? target
+        guard s != source || t != target else { return }
+        source = s
+        target = t
+        UserDefaults.standard.set(s, forKey: Self.sourceKey)
+        UserDefaults.standard.set(t, forKey: Self.targetKey)
+        // Every translation was into the old target: start over.
+        dropAll()
+        for slot in slots.values { slot.value = nil }
+        skip = []
+        failedAt = [:]
+        Log.translate.info("languages → \(s) > \(t)\(LiveLang.same(s, t) ? " (the same: off)" : "")")
     }
 
     func slot(_ text: String) -> LiveSlot {
@@ -196,12 +321,12 @@ final class LiveTranslator {
 
     /// The view showing `texts` is on screen.
     func want(_ texts: [String]) {
-        guard mode != .original, backend != nil, !unsupported, !texts.isEmpty else { return }
+        guard active, backend != nil, !unsupported, !texts.isEmpty else { return }
         var hits = 0
         for t in texts {
             interest[t, default: 0] += 1
             if slots[t]?.value != nil { hits += 1; continue }
-            if pending.contains(t) { continue }
+            if pending.contains(t) || skip.contains(t) { continue }
             if let at = failedAt[t], Date().timeIntervalSince(at) < 120 { continue }
             pending.insert(t)
             queue.append(t)
@@ -249,7 +374,7 @@ final class LiveTranslator {
             var chars = 0
             while let t = queue.first, texts.count < 12, chars + t.count <= 4000 || texts.isEmpty {
                 queue.removeFirst()
-                if interest[t] == nil || slots[t]?.value != nil { pending.remove(t); continue }
+                if interest[t] == nil || slots[t]?.value != nil || skip.contains(t) { pending.remove(t); continue }
                 texts.append(t)
                 chars += t.count
             }
@@ -263,35 +388,54 @@ final class LiveTranslator {
         let id = nextBatch
         nextBatch += 1
         let started = Date()
+        let (source, target) = (source, target)
         let task = Task { [weak self] in
             var got: [String?] = Array(repeating: nil, count: texts.count)
+            var skipped = Array(repeating: false, count: texts.count)
             var hits = 0
             var gone = false
             do {
-                let r = try await backend.post("/api/translate/live", json: .object(["segments": .array(texts.map { .string($0) })]))
+                let r = try await backend.post("/api/translate/live", json: Self.request(texts, source: source, target: target))
                 if r.status == 404 { gone = true }
                 if r.isOK, let arr = r.json?["translations"]?.array, arr.count == texts.count {
                     got = arr.map(\.string)
                     hits = r.json?["hits"]?.int ?? 0
+                    if let s = r.json?["skipped"]?.array, s.count == texts.count { skipped = s.map { $0.bool ?? false } }
                 }
             } catch {}
-            guard let self, !Task.isCancelled else { return }
+            // The languages changed while it was out: it was for the old ones.
+            guard let self, !Task.isCancelled, self.source == source, self.target == target else { return }
             self.batches[id] = nil
             if gone, !self.unsupported {
                 self.unsupported = true
                 Log.translate.info("this Mac has no live translation (update Alma on it)")
             }
             var failed = 0
-            for (t, v) in zip(texts, got) {
+            var none = 0
+            for (i, t) in texts.enumerated() {
                 self.pending.remove(t)
-                if let v { self.slot(t).value = v } else { self.failedAt[t] = Date(); failed += 1 }
+                if skipped[i] { self.skip.insert(t); none += 1 } else if let v = got[i] { self.slot(t).value = v } else { self.failedAt[t] = Date(); failed += 1 }
             }
-            Log.translate.info("\(texts.count) block(s): \(hits) from the Mac's cache, \(failed) failed, \(Int(Date().timeIntervalSince(started) * 1000))ms")
+            Log.translate.info("\(texts.count) block(s) \(source) > \(target): \(none) not to translate, \(hits) from the Mac's cache, \(failed) failed, \(Int(Date().timeIntervalSince(started) * 1000))ms")
             self.flush()
             self.scheduleFlush()
         }
         batches[id] = (texts, task)
     }
+
+    /// The body of POST /api/translate/live.
+    nonisolated static func request(_ texts: [String], source: String, target: String) -> JSONValue {
+        .object(["segments": .array(texts.map { .string($0) }), "source": .string(source), "target": .string(target)])
+    }
+
+    /// Tests: what the Mac said of a batch, as send takes it in.
+    func take(_ texts: [String], translations: [String?], skipped: [Bool]) {
+        for (i, t) in texts.enumerated() {
+            if skipped[i] { skip.insert(t) } else if let v = translations[i] { slot(t).value = v }
+        }
+    }
+
+    func isSkipped(_ text: String) -> Bool { skip.contains(text) }
 }
 
 extension EnvironmentValues {
@@ -308,7 +452,7 @@ struct LiveProse<Original: View>: View {
     @Environment(\.liveTranslatable) private var translatable
 
     var body: some View {
-        if translatable, LiveTranslator.shared.mode != .original {
+        if translatable, LiveTranslator.shared.active {
             LiveProseTranslated(text: text, live: live, mode: LiveTranslator.shared.mode, original: original)
         } else {
             original()
@@ -350,6 +494,11 @@ private struct LiveProseTranslated<Original: View>: View {
         .onChange(of: wanted) { old, new in
             LiveTranslator.shared.want(new)
             LiveTranslator.shared.release(old)
+        }
+        // New languages dropped every translation: ask again for these.
+        .onChange(of: LiveTranslator.shared.languages) {
+            LiveTranslator.shared.release(wanted)
+            LiveTranslator.shared.want(wanted)
         }
         .task(id: text) {
             if settled == nil { settled = text; return }

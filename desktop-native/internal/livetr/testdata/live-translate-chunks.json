@@ -185,7 +185,7 @@
       {
         "text": "已经修好了，测试全部通过。",
         "done": true,
-        "translate": false
+        "translate": true
       },
       {
         "text": "OK",
@@ -264,6 +264,33 @@
       },
       {
         "text": "修复了 bug",
+        "done": true,
+        "translate": true
+      }
+    ]
+  },
+  {
+    "name": "any script: the server tells the language",
+    "streaming": false,
+    "source": "これでテストが通ります。\n\n이제 테스트가 통과합니다.\n\nÉsta es la versión final.\n\n好的",
+    "blocks": [
+      {
+        "text": "これでテストが通ります。",
+        "done": true,
+        "translate": true
+      },
+      {
+        "text": "이제 테스트가 통과합니다.",
+        "done": true,
+        "translate": true
+      },
+      {
+        "text": "Ésta es la versión final.",
+        "done": true,
+        "translate": true
+      },
+      {
+        "text": "好的",
         "done": true,
         "translate": false
       }

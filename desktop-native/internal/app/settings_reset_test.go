@@ -255,7 +255,7 @@ var movedSearchCases = []searchCase{
 	{"hashline", "chat", "settings-chat-hashline-edit", ""},
 	{"unpicked", "chat", "settings-chat-unpicked-skills", ""},
 	{"bilingual", "chat", "settings-chat-live-mode", ""},
-	{"live translation language", "chat", "settings-chat-live-target", ""},
+	{"translate from", "chat", "settings-chat-live-lang", ""},
 	{"live translation model", "chat", "settings-chat-live-model", ""},
 	{"speech input", "whisper", "settings-whisper-enabled", ""},
 	{"speech model", "whisper", "settings-whisper-model", ""},

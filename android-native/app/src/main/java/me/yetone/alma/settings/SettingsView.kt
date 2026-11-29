@@ -287,15 +287,7 @@ private fun SettingsRoot(
             }
 
             // chat/LiveTranslate.kt: agents' English replies, in Chinese as they stream.
-            IosSection(header = "Live translation") {
-                Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 15.5.dp, bottom = 14.5.dp)) {
-                    SegmentedPicker(
-                        me.yetone.alma.chat.LiveMode.entries.toList(), me.yetone.alma.chat.LiveTranslator.mode,
-                        { it.label },
-                        { me.yetone.alma.chat.LiveTranslator.choose(it) },
-                    )
-                }
-            }
+            LiveTranslateSection()
 
             IosSection(
                 header = "Terminal",
@@ -430,6 +422,54 @@ private fun UpdateRow() {
     }
     AppUpdate.problem?.let { problem ->
         IosRow { T(problem, IosFont.footnote, Sys.red) }
+    }
+}
+
+/**
+ * Settings → Live translation (iOS: SettingsView's Live translation
+ * section): the mode, the languages from → into, why nothing is translated
+ * when they are the same, and the model the computer translates with.
+ */
+@Composable
+internal fun LiveTranslateSection() {
+    val lt = me.yetone.alma.chat.LiveTranslator
+    LaunchedEffect(Unit) { lt.refreshModel() }
+    IosSection(header = "Live translation", footer = lt.model?.line) {
+        Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 15.5.dp, bottom = 14.5.dp)) {
+            SegmentedPicker(
+                me.yetone.alma.chat.LiveMode.entries.toList(), lt.mode,
+                { it.label },
+                { lt.choose(it) },
+            )
+        }
+        ListSeparator(Modifier.padding(horizontal = 16.dp))
+        LiveLangRow("Translate from", lt.source, me.yetone.alma.chat.LiveLang.sources, separator = true) { lt.setLanguages(it, lt.target) }
+        LiveLangRow("Translate into", lt.target, me.yetone.alma.chat.LiveLang.targets, separator = lt.same) { lt.setLanguages(lt.source, it) }
+        if (lt.same) {
+            IosRow(separator = false) {
+                T("Source and target are the same language, so nothing is translated", IosFont.footnote, Sys.red)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveLangRow(title: String, code: String, langs: List<me.yetone.alma.chat.LiveLang>, separator: Boolean, pick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IosRow(onClick = { open = true }, separator = separator) {
+            T(title, IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+            T(me.yetone.alma.chat.LiveLang.name(code), IosFont.body, Sys.secondaryLabel, maxLines = 1)
+            Spacer(Modifier.width(6.dp))
+            Sym("chevron.up.chevron.down", IosFont.footnote, Sys.secondaryLabel)
+        }
+        IosMenu(
+            open, { open = false },
+            langs.map { l -> MenuItem(l.name, checked = l.code == code) { pick(l.code) } },
+            offset = androidx.compose.ui.unit.DpOffset((-12).dp, 48.dp),
+            alignment = Alignment.TopEnd,
+            width = 200.dp,
+        )
     }
 }
 

@@ -1340,3 +1340,12 @@
 "Original" = "原文";
 "Translation" = "译文";
 "Bilingual" = "双语对照";
+"Translate from" = "源语言";
+"Translate into" = "目标语言";
+"Auto-detect" = "自动检测";
+"Source and target are the same language, so nothing is translated" = "源语言和目标语言相同，不会翻译";
+"Using %@, from %@" = "当前用：%1$@（来自%2$@）";
+"the live translation model" = "实时翻译模型设置";
+"the tool model" = "工具模型";
+"the tool model (picked automatically)" = "工具模型，自动选择";
+"No model to translate with: set a tool model" = "没有可用的翻译模型：请先设置工具模型";

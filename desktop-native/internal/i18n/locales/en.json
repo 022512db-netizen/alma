@@ -6272,8 +6272,19 @@
             "translation": "Translation",
             "bilingual": "Bilingual"
         },
-        "target": "Live translation language",
+        "languages": "Languages",
+        "source": "Translate from",
+        "target": "Translate into",
+        "auto": "Auto-detect",
+        "same": "Source and target are the same language, so nothing is translated",
         "model": "Live translation model",
-        "modelDesc": "A small, fast model is plenty"
+        "modelDesc": "A small, fast model is plenty",
+        "using": "Using {{model}}, from {{from}}",
+        "from": {
+            "own": "the live translation model",
+            "tool": "the tool model",
+            "toolAuto": "the tool model (picked automatically)"
+        },
+        "noModel": "No model to translate with: set a tool model"
     }
 }

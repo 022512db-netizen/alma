@@ -195,7 +195,7 @@ import { ptcStats, useGoPtcStats } from './tools/ptcStats';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos, getTodosForThread, mirrorTodoUpdate } from './tools/todoState';
 import * as planWeave from './plan-weave';
 import { registerReferenceRoutes } from './references/api';
-import { registerLiveTranslateRoutes, type LiveTranslateSettings } from './live-translate';
+import { registerLiveTranslateRoutes, type LiveTranslateModelInfo, type LiveTranslateSettings } from './live-translate';
 import { invalidateResolveCache as invalidateReferenceResolveCache } from './references/registry'; // go-bridge(refs)
 import { secretsService } from './services/secretsService';
 import { getVitals } from './services/vitalsService';
@@ -9145,6 +9145,22 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 } catch {
                     return {};
                 }
+            },
+            modelInfo: async () => {
+                let own: string | undefined;
+                try {
+                    const row = databaseService.getSettings();
+                    own = row ? JSON.parse(row.settingsData)?.liveTranslation?.model : undefined;
+                } catch {
+                    own = undefined; // unreadable settings: fall back to the tool model
+                }
+                const info: LiveTranslateModelInfo = own
+                    ? { model: own, from: 'liveTranslation' }
+                    : await getEffectiveToolModel().then(t => ({ model: t.model, from: t.model ? (t.isAutoDetected ? 'toolModelAuto' : 'toolModel') : null }));
+                // A readable name: the provider's name, not its id.
+                const parsed = info.model ? parseModelString(info.model) : null;
+                const provider = parsed ? (databaseService.getProviderByIdFromDatabaseOnly(parsed.providerId) as { name?: string } | undefined) : undefined;
+                return { ...info, label: parsed ? `${provider?.name || parsed.providerId}:${parsed.modelId}` : null };
             },
             generate: async (model, system, prompt, signal) => {
                 const chosen = model || (await getEffectiveToolModel()).model;

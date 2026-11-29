@@ -10,8 +10,14 @@ package app
 // 300ms later in batches of up to 12 blocks (4000 characters), two batches
 // at a time. A block is asked for only while built: one scrolled away
 // before its batch goes is dropped, and a batch none of whose blocks has been
-// built for a while is cancelled. With the mode Original the hook is not
-// installed: views build as before and nothing is sent.
+// built for a while is cancelled. With the mode Original, or the source
+// language the target, the hook is not installed: views build as before and
+// nothing is sent.
+//
+// The server says which blocks are not to translate (already in the target,
+// not in the chosen source, or only code): those are marked skip, show no
+// translation and are never asked for again. Changing either language
+// starts the store over.
 
 import (
 	"context"
@@ -34,6 +40,7 @@ const (
 	ltOriginal    = "original"
 	ltTranslation = "translation"
 	ltBilingual   = "bilingual"
+	ltAuto        = "auto"
 
 	ltBatchBlocks = 12
 	ltBatchChars  = 4000
@@ -77,6 +84,8 @@ type ltStore struct {
 	queue       []string
 	pending     map[string]bool
 	failed      map[string]time.Time
+	skip        map[string]bool // the server: not to translate
+	langs       string          // source>target the store holds
 	batches     map[int]*ltBatch
 	next        int
 	frame       int
@@ -126,6 +135,7 @@ func (st *ltStore) reset() {
 	st.queue = nil
 	st.pending = map[string]bool{}
 	st.failed = map[string]time.Time{}
+	st.skip = map[string]bool{}
 	st.batches = map[int]*ltBatch{}
 	st.unsupported = false
 }
@@ -138,6 +148,22 @@ func (a *App) ltMode() string {
 	}
 	return ltOriginal
 }
+
+// ltLangs are the stored source ("auto" by default) and target ("zh-Hans").
+func (a *App) ltLangs() (source, target string) {
+	source, _ = a.settingAt("liveTranslation.source").(string)
+	target, _ = a.settingAt("liveTranslation.target").(string)
+	if source == "" {
+		source = ltAuto
+	}
+	if target == "" {
+		target = "zh-Hans"
+	}
+	return source, target
+}
+
+// ltSame: the source is the target, so there is nothing to translate.
+func ltSame(source, target string) bool { return source != ltAuto && source == target }
 
 // ltSetMode stores the mode, here at once and on the server.
 func (a *App) ltSetMode(mode string) {
@@ -208,6 +234,13 @@ func (a *App) ltFrame() {
 		st.reset()
 		st.client = a.client
 	}
+	if src, dst := a.ltLangs(); st.langs != src+">"+dst {
+		if st.langs != "" {
+			log.Printf("livetr: languages → %s > %s: starting over", src, dst)
+		}
+		st.reset()
+		st.langs = src + ">" + dst
+	}
 	mode := a.ltMode()
 	if mode != st.mode {
 		st.mode = mode
@@ -259,7 +292,7 @@ func (st *ltStore) abandoned(texts []string) bool {
 // ltAround is the hook views of agent replies take (Options.Around), or nil
 // with live translation off.
 func (a *App) ltAround(o *markdown.Options, p *theme.Palette) func(c *ui.Context, d *parser.Document, i int, build func()) {
-	if a.ltMode() == ltOriginal || a.client == nil || a.lt().unsupported {
+	if a.ltMode() == ltOriginal || a.client == nil || a.lt().unsupported || ltSame(a.ltLangs()) {
 		return nil
 	}
 	return func(c *ui.Context, d *parser.Document, i int, build func()) {
@@ -449,6 +482,9 @@ func (st *ltStore) want(a *App, pieces []livetr.Block) {
 		t := pc.Text
 		prev, seen := st.seen[t]
 		st.seen[t] = ltSeen{st.frame, now}
+		if st.skip[t] {
+			continue
+		}
 		if _, ok := st.got[t]; ok {
 			if !seen || prev.frame < st.frame-3 && now.Sub(prev.at) > 2*time.Second {
 				st.hits++ // back on screen (a thread entered again): no request
@@ -475,7 +511,7 @@ func (st *ltStore) want(a *App, pieces []livetr.Block) {
 func (a *App) ltFlush() {
 	st := a.lt()
 	st.armed = false
-	if st.mode == ltOriginal || a.client == nil {
+	if st.mode == ltOriginal || a.client == nil || ltSame(a.ltLangs()) {
 		return
 	}
 	dropped := 0
@@ -513,13 +549,15 @@ func (a *App) ltSend(texts []string) {
 	ctx, cancel := context.WithTimeout(a.ctx, ltTimeout)
 	st.batches[id] = &ltBatch{texts: texts, cancel: cancel}
 	started := time.Now()
+	source, target := a.ltLangs()
+	langs := st.langs
 	go func() {
 		defer cancel()
-		r, err := client.LiveTranslate(ctx, texts)
+		r, err := client.LiveTranslate(ctx, texts, source, target)
 		a.update(func() {
 			st := a.lt()
-			if st.client != client || st.batches[id] == nil {
-				return // cancelled, or another server's
+			if st.client != client || st.langs != langs || st.batches[id] == nil {
+				return // cancelled, another server's or other languages'
 			}
 			delete(st.batches, id)
 			var ae *api.Error
@@ -527,9 +565,14 @@ func (a *App) ltSend(texts []string) {
 				st.unsupported = true
 				log.Printf("livetr: the server has no /api/translate/live (an older Alma): off")
 			}
-			failed := 0
+			failed, skipped := 0, 0
 			for i, t := range texts {
 				delete(st.pending, t)
+				if err == nil && i < len(r.Skipped) && r.Skipped[i] {
+					st.skip[t] = true
+					skipped++
+					continue
+				}
 				if err == nil && i < len(r.Translations) && r.Translations[i] != nil && strings.TrimSpace(*r.Translations[i]) != "" {
 					st.got[t] = *r.Translations[i]
 					continue
@@ -540,7 +583,7 @@ func (a *App) ltSend(texts []string) {
 			if err != nil && !errors.Is(err, context.Canceled) {
 				log.Printf("livetr: %d block(s) failed after %dms: %v", len(texts), time.Since(started).Milliseconds(), err)
 			} else if err == nil {
-				log.Printf("livetr: %d block(s): %d from the server's cache, %d translated, %d failed, %dms", len(texts), r.Hits, len(texts)-r.Hits-failed, failed, time.Since(started).Milliseconds())
+				log.Printf("livetr: %d block(s) %s > %s: %d not to translate, %d from the server's cache, %d translated, %d failed, %dms", len(texts), source, target, skipped, r.Hits, len(texts)-r.Hits-failed-skipped, failed, time.Since(started).Milliseconds())
 			}
 			a.ltFlush()
 		})

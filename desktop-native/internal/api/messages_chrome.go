@@ -43,19 +43,45 @@ func (c *Client) MsgTranslateSegments(ctx context.Context, segments []string, ta
 }
 
 // LiveTranslation is what POST /api/translate/live answers: one entry per
-// segment, "" where it could not be had, and how many came from the
-// server's cache.
+// segment, nil where it could not be had; Skipped marks the segments not to
+// translate (already in the target, not in the source, or only code), which
+// have no translation and are not asked for again. Hits is how many came
+// from the server's cache.
 type LiveTranslation struct {
 	Translations []*string `json:"translations"`
+	Skipped      []bool    `json:"skipped"`
 	Hits         int       `json:"hits"`
 	Model        string    `json:"model"`
 }
 
-// LiveTranslate translates finished blocks of an agent's reply into the
-// live-translation target (settings liveTranslation), from the server's
-// cache when it has them.
-func (c *Client) LiveTranslate(ctx context.Context, segments []string) (LiveTranslation, error) {
+// LiveTranslate translates finished blocks of an agent's reply from source
+// ("auto" or a language code) into target, from the server's cache when it
+// has them. Empty source or target is the server's setting.
+func (c *Client) LiveTranslate(ctx context.Context, segments []string, source, target string) (LiveTranslation, error) {
 	var out LiveTranslation
-	err := c.do(ctx, "POST", "/api/translate/live", map[string]any{"segments": segments}, &out)
+	body := map[string]any{"segments": segments}
+	if source != "" {
+		body["source"] = source
+	}
+	if target != "" {
+		body["target"] = target
+	}
+	err := c.do(ctx, "POST", "/api/translate/live", body, &out)
+	return out, err
+}
+
+// LiveTranslateModel is the model live translation uses and where it comes
+// from: "liveTranslation" (its own setting), "toolModel", "toolModelAuto"
+// (the tool model Alma picked), or "" with none. Label is "Provider:model".
+type LiveTranslateModel struct {
+	Model string `json:"model"`
+	From  string `json:"from"`
+	Label string `json:"label"`
+}
+
+// LiveTranslateModelInfo asks which model live translation uses.
+func (c *Client) LiveTranslateModelInfo(ctx context.Context) (LiveTranslateModel, error) {
+	var out LiveTranslateModel
+	err := c.do(ctx, "GET", "/api/translate/live/model", nil, &out)
 	return out, err
 }

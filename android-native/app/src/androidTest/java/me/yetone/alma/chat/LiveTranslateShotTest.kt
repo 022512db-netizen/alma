@@ -22,7 +22,11 @@ import me.yetone.alma.agents.AgentChatGroupView
 import me.yetone.alma.agents.HerdrChatItem
 import me.yetone.alma.design.LocalDark
 import me.yetone.alma.design.Theme
+import me.yetone.alma.design.LocalSectionFill
+import me.yetone.alma.design.Sys
 import me.yetone.alma.networking.DirectBackend
+import me.yetone.alma.settings.LiveTranslateSection
+import me.yetone.alma.support.L10n
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -80,6 +84,95 @@ class LiveTranslateShotTest {
             }
             rule.runOnUiThread { LiveTranslator.choose(LiveMode.Bilingual) }
             rule.waitUntil(30_000) { LiveTranslator.got.size >= 5 }
+        }
+    }
+
+    // desktop-native/internal/app/lt_e2e_test.go ltMixedReply: English and
+    // Chinese blocks in one reply.
+    private val mixed = "I traced the flicker to the reset broadcast: the sidebar re-sorts the whole list on every `thread_generating:false`, even a reset.\n\n" +
+        "我先确认了一下：这个问题只在线程结束流式输出时出现，重新进入会话不会复现。\n\n" +
+        "- The reset broadcast now carries `reason: 'reset'`, and nothing re-sorts on it.\n" +
+        "- 侧边栏只在真正的回合切换时才重新排序，`src/lib/threadStateLedger.ts` 里加了测试。\n\n" +
+        "```ts\nif (!generating && reason !== 'reset') {\n  onTurnDone(threadId);\n}\n```\n\n" +
+        "All 48 tests pass now, and the row no longer jumps when a thread finishes.\n"
+
+    /**
+     * The languages: the mixed reply auto → 简体中文 (only the English
+     * blocks get a line), en → 日本語 (only the English ones, in Japanese),
+     * the same language on both sides (no lines, Settings says why), and
+     * Settings in Chinese with the model line. The languages are set here
+     * only: the computer's settings are left as they are.
+     */
+    @Test fun languages() {
+        val url = InstrumentationRegistry.getArguments().getString("translateUrl")
+        assumeTrue("no translateUrl", url != null)
+        val items = listOf(
+            HerdrChatItem("u1", HerdrChatItem.Kind.User, "Why does the sidebar flicker? 顺便用中文说一下你确认了什么。", emptyList(), null, false),
+            HerdrChatItem("a1", HerdrChatItem.Kind.Assistant, mixed, emptyList(), null, false),
+        )
+        val groups = AgentChatGroup.grouping(items)
+        val blocks = LiveChunks.blocks(mixed, false).filter { it.translate }.map { it.text }
+        LiveTranslator.attach(DirectBackend(URI(url!!)))
+        kotlinx.coroutines.runBlocking { LiveTranslator.settingsJob?.join() }
+        val was = Triple(LiveTranslator.source, LiveTranslator.target, L10n.choice)
+        var dark by mutableStateOf(false)
+        var settings by mutableStateOf(false)
+        rule.runOnUiThread { LiveTranslator.choose(LiveMode.Bilingual); LiveTranslator.adopt("auto", "zh-Hans"); L10n.set(L10n.EN) }
+        rule.setContent {
+            CompositionLocalProvider(LocalDark provides dark) {
+                Column(
+                    Modifier.fillMaxSize().background(if (settings) Theme.Surface.grouped else Theme.Surface.background).verticalScroll(rememberScrollState())
+                        .padding(top = 48.dp, bottom = 24.dp, start = if (settings) 0.dp else 16.dp, end = if (settings) 0.dp else 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    if (settings) CompositionLocalProvider(LocalSectionFill provides Sys.tertiarySystemBackground) { LiveTranslateSection() }
+                    else groups.forEach { AgentChatGroupView(it) }
+                }
+            }
+        }
+        val dir = InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir("lt-shots")!!
+        fun save(name: String) {
+            rule.waitForIdle()
+            Thread.sleep(700)
+            val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
+            File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        fun settled() = blocks.all { LiveTranslator.got.containsKey(it) || LiveTranslator.isSkipped(it) }
+        try {
+            // (a) auto → 简体中文: the English blocks translated, the Chinese ones as they are.
+            rule.waitUntil(90_000) { settled() }
+            val english = listOf(0, 2, 4).map { blocks[it] }
+            val chinese = listOf(1, 3).map { blocks[it] }
+            check(english.all { LiveTranslator.got.containsKey(it) }) { "English blocks untranslated: ${english.filterNot { LiveTranslator.got.containsKey(it) }}" }
+            check(chinese.all { LiveTranslator.isSkipped(it) }) { "Chinese blocks not skipped" }
+            save("android-lt-mixed-auto-zh-light")
+            dark = true
+            save("android-lt-mixed-auto-zh-dark")
+            dark = false
+
+            // (b) en → 日本語.
+            rule.runOnUiThread { LiveTranslator.adopt("en", "ja") }
+            rule.waitUntil(90_000) { settled() }
+            check(english.all { LiveTranslator.got.containsKey(it) }) { "en → ja: English blocks untranslated" }
+            save("android-lt-mixed-en-ja-light")
+
+            // (c) the same language on both sides: nothing asked, no lines; Settings says why.
+            rule.runOnUiThread { LiveTranslator.adopt("en", "en") }
+            rule.waitForIdle()
+            Thread.sleep(1500)
+            check(LiveTranslator.got.isEmpty()) { "translated with source = target" }
+            save("android-lt-same-chat-light")
+            settings = true
+            rule.waitUntil(20_000) { LiveTranslator.model != null }
+            save("android-lt-same-settings-light")
+
+            // (d) Settings in Chinese, auto → 简体中文, with the model line.
+            rule.runOnUiThread { LiveTranslator.adopt("auto", "zh-Hans"); L10n.set(L10n.ZH) }
+            save("android-lt-settings-zh-light")
+            dark = true
+            save("android-lt-settings-zh-dark")
+        } finally {
+            rule.runOnUiThread { LiveTranslator.adopt(was.first, was.second); L10n.set(was.third) }
         }
     }
 }

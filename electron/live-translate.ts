@@ -21,6 +21,8 @@ import type Database from 'better-sqlite3';
 
 export interface LiveTranslateSettings {
     mode?: 'original' | 'translation' | 'bilingual';
+    /** 'auto' (default) or a language code: only blocks in it are translated. */
+    source?: string;
     target?: string;
     model?: string;
 }
@@ -31,6 +33,12 @@ export interface LiveTranslateDeps {
     /** One model call; `model` is providerId:modelId, or null for the tool model. */
     generate: (model: string | null, system: string, prompt: string, signal: AbortSignal) => Promise<{ text: string | null; model: string | null }>;
     log?: (line: string) => void;
+}
+
+/** The model translations go to, and why: Live translation's own, the tool model, or the tool model picked for you. */
+export interface LiveTranslateModelInfo {
+    model: string | null;
+    from: 'liveTranslation' | 'toolModel' | 'toolModelAuto' | null;
 }
 
 const TARGETS: Record<string, string> = {
@@ -46,6 +54,135 @@ const TARGETS: Record<string, string> = {
 
 export function liveTargetName(code: string | undefined): string {
     return TARGETS[code || 'zh-Hans'] ?? TARGETS['zh-Hans'];
+}
+
+/**
+ * The language of one block, by counting characters per Unicode script: no
+ * model call. Inline code, URLs, paths, link targets and code identifiers
+ * are left out of the count first, so a Chinese sentence about `fooBar()`
+ * is Chinese and a list item of only `src/lib/x.ts` is 'none'.
+ *
+ * 'zh' is Chinese with nothing that tells Simplified from Traditional;
+ * 'none' is a block with nothing to translate (code, a command, a URL, an
+ * identifier, an error line). Latin text is English unless Spanish, French
+ * or German function words outnumber English ones.
+ */
+export type LiveLang = 'zh' | 'zh-Hans' | 'zh-Hant' | 'ja' | 'ko' | 'en' | 'es' | 'fr' | 'de' | 'none';
+
+export const SOURCES = ['auto', 'en', 'zh-Hans', 'zh-Hant', 'ja', 'ko', 'es', 'fr', 'de'] as const;
+
+// Simplified / Traditional pairs of common characters that differ.
+const ZH_PAIRS =
+    '这這个個们們说說时時为為会會来來对對发發后後过過还還问問题題应應该該实實现現点點开開关關经經样樣么麼进進种種动動让讓没沒从從两兩话話认認东東长長车車门門马馬书書见見专專业業务務网網络絡页頁设設计計机機电電脑腦请請输輸选選择擇项項错錯误誤显顯执執码碼线線将將层層数數据據库庫测測试試档檔处處运運环環变變载載写寫读讀删刪复複制製盘盤储儲连連断斷缓緩图圖标標签簽帮幫难難简簡体體万萬与與产產级級节節结結构構组組里裡闪閃烁爍广廣爱愛无無听聽观觀华華国國学學气氣汉漢语語记記备備统統调調报報战戰钟鐘旧舊买買卖賣钱錢银銀闭閉间間闻聞际際视視览覽历歷压壓达達远遠适適递遞边邊链鏈键鍵锁鎖频頻颜顏风風飞飛验驗区區单單头頭导導尽盡属屬币幣师師带帶废廢张張归歸当當录錄态態总總扩擴扫掃护護换換损損权權杂雜条條极極检檢欢歡毕畢汇匯浏瀏灵靈热熱状狀独獨画畫监監础礎确確离離积積称稱稳穩类類紧緊红紅纪紀约約纯純纸紙练練细細终終绑綁给給绝絕继繼续續维維编編缩縮职職联聯胜勝艺藝获獲营營虑慮虽雖补補装裝规規觉覺订訂训訓议議讲講许許论論访訪证證评評识識词詞译譯详詳课課谁誰谈談谢謝负負质質购購费費资資转轉轮輪软軟轻輕较較辑輯违違释釋钮鈕销銷阅閱队隊阶階险險随隨隐隱静靜顶頂顺順须須预預领領馈饋驱驅';
+const ZH_HANS = new Set<string>();
+const ZH_HANT = new Set<string>();
+for (let i = 0; i + 1 < ZH_PAIRS.length; i += 2) {
+    ZH_HANS.add(ZH_PAIRS[i]);
+    ZH_HANT.add(ZH_PAIRS[i + 1]);
+}
+
+const STOPWORDS: Record<'en' | 'es' | 'fr' | 'de', Set<string>> = {
+    en: new Set(
+        'the a an and or of to in is are was were be it this that for with on as at by from not but if you we i can will so do does have has'.split(' ')
+    ),
+    es: new Set('el la los las y o de del que en es son un una por para con no se lo su al como más pero'.split(' ')),
+    fr: new Set('le la les et ou de des du que en est sont un une pour avec ne pas se ce qui dans au aux sur mais'.split(' ')),
+    de: new Set('der die das und oder zu ist sind ein eine nicht mit von den dem des auf für auch sich es im aber wenn'.split(' ')),
+};
+
+const COMMAND =
+    /^\$?\s*(?:sudo\s+)?(?:pnpm|npm|npx|yarn|bun|bunx|git|go|cargo|rustc|make|cd|ls|cat|rm|mv|cp|mkdir|curl|wget|python3?|pip3?|node|deno|brew|docker|kubectl|ssh|scp|xcodebuild|xcrun|swift|gradle|\.\/gradlew|\.\/\S+)\s/;
+// A sentence ends in one of these; a command line does not (its dots are in paths).
+const SENTENCE_END = /[.!?](?:\s|$)|[。！？]/;
+const ERROR_LINE = /^(?:[A-Z]\w*(?:Error|Exception)|Error|panic|fatal|FATAL|ERROR|WARN(?:ING)?|Traceback|E\d{3,}|npm ERR!)(?::|\s\(|\s*$)/;
+
+/** The block with what is never translated taken out: code, URLs, paths, identifiers, markdown marks. */
+export function proseOf(block: string): string {
+    return block
+        .replace(/```[\s\S]*?(?:```|$)/g, ' ')
+        .replace(/`[^`\n]*`?/g, ' ')
+        .replace(/<[^>\n]+>/g, ' ')
+        .replace(/\]\([^)\s]*\)/g, ' ')
+        .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, ' ')
+        .replace(/\bwww\.\S+/gi, ' ')
+        .replace(/\S+@\S+\.\w+/g, ' ')
+        .replace(/(?:~|\.{1,2})?\/?(?:[\w.@-]+\/)+[\w.@-]*/g, ' ') // paths: a/b, ./x, ~/y/z
+        .replace(/\b[\w-]+\.(?:ts|tsx|js|mjs|jsx|go|swift|kt|kts|py|rs|json|ya?ml|toml|md|sh|css|html|sql|txt|log|lock|plist|xml|gradle)\b/gi, ' ')
+        .replace(/\b[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+(?:\(\))?/g, ' ') // a.b.c, obj.method()
+        .replace(/\b[A-Za-z_$][\w$]*\(\)/g, ' ') // fn()
+        .replace(/\b\w*_\w+\b/g, ' ') // snake_case, SCREAMING_CASE
+        .replace(/\b[a-z]+[A-Z][A-Za-z0-9]*\b/g, ' ') // camelCase
+        .replace(/\b[A-Z][a-z0-9]+(?:[A-Z]+[a-z0-9]*)+\b/g, ' ') // PascalCase words, MenuUITests
+        .replace(/(?:^|\s)--?[\w-]+/g, ' ') // flags
+        .replace(/\bv?\d+(?:\.\d+)+\b/g, ' ') // versions
+        .replace(/^\s*(?:#{1,6}|>+|[-*+]|\d+[.)])\s+/gm, ' ')
+        .replace(/[*_~|]/g, ' ');
+}
+
+export function detectLiveLang(block: string): LiveLang {
+    const text = block.trim();
+    if (!text || /^```/.test(text)) return 'none';
+    const firstLine = text.split('\n')[0].replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '');
+    if (!text.includes('\n') && ((COMMAND.test(firstLine) && !SENTENCE_END.test(firstLine)) || ERROR_LINE.test(firstLine))) return 'none';
+
+    const prose = proseOf(text);
+    let han = 0,
+        kana = 0,
+        hangul = 0,
+        latin = 0,
+        hans = 0,
+        hant = 0;
+    for (const ch of prose) {
+        if (/\p{Script=Han}/u.test(ch)) {
+            han++;
+            if (ZH_HANS.has(ch)) hans++;
+            else if (ZH_HANT.has(ch)) hant++;
+        } else if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(ch) && ch !== 'ー' && ch !== '・') kana++;
+        else if (/\p{Script=Hangul}/u.test(ch)) hangul++;
+        else if (/\p{Script=Latin}/u.test(ch)) latin++;
+    }
+    const cjk = han + kana + hangul;
+    const words = (prose.toLowerCase().match(/\p{Script=Latin}{2,}|\bi\b|\ba\b/gu) ?? []) as string[];
+    if (cjk === 0 && words.length === 0) return 'none';
+
+    // About three Latin letters weigh as one CJK character (an English word
+    // is ~5 letters, a Chinese one 1–2 characters).
+    if (cjk > 0 && cjk / (cjk + latin / 3) >= 0.5) {
+        if (hangul >= cjk / 2) return 'ko';
+        if (kana >= 2 && kana >= (han + kana) * 0.1) return 'ja';
+        if (hans > hant) return 'zh-Hans';
+        if (hant > hans) return 'zh-Hant';
+        return kana > 0 ? 'ja' : 'zh';
+    }
+    const score = { en: 0, es: 0, fr: 0, de: 0 };
+    for (const w of words) for (const k of ['en', 'es', 'fr', 'de'] as const) if (STOPWORDS[k].has(w)) score[k]++;
+    let best: 'en' | 'es' | 'fr' | 'de' = 'en';
+    for (const k of ['es', 'fr', 'de'] as const) if (score[k] > score[best]) best = k;
+    if (/[äöüß]/i.test(prose) && best !== 'de' && score.de >= score[best] - 1) best = 'de';
+    return best;
+}
+
+/** lang is (in) the language code: plain 'zh' is both Chinese scripts. */
+export function liveLangIs(lang: LiveLang, code: string): boolean {
+    return lang === code || (lang === 'zh' && code.startsWith('zh'));
+}
+
+/** Two codes of one language for the purpose of "already in the target": both Chinese scripts count as one. */
+function sameFamily(a: string, b: string): boolean {
+    return a === b || (a.startsWith('zh') && b.startsWith('zh'));
+}
+
+/**
+ * Whether a block is sent to the model: never with nothing to translate or
+ * source = target; with source 'auto', a block not already in the target;
+ * with a source, only a block in it.
+ */
+export function shouldTranslate(block: string, source: string, target: string): boolean {
+    if (source !== 'auto' && source === target) return false;
+    const lang = detectLiveLang(block);
+    if (lang === 'none') return false;
+    if (source === 'auto') return !sameFamily(lang === 'zh' ? 'zh-Hans' : lang, target);
+    return liveLangIs(lang, source) && lang !== target;
 }
 
 export const MAX_SEGMENTS = 40;
@@ -64,7 +201,7 @@ export function liveTranslateSystem(target: string): string {
         'Keep the markdown of each block: heading hashes, list markers and numbers, quote markers, **bold**, *italics* and links.',
         'Never translate anything inside `backticks`, file paths, URLs, command lines, flags, code identifiers, version numbers, error messages or log lines: copy them exactly.',
         'Translate naturally, the way a senior engineer writes; keep technical terms that are usually left in English (API, commit, PR, token…).',
-        `If a block is already in ${target}, return it unchanged. Never add notes, never merge or split blocks, no code fences around the output.`,
+        `If a block is already in ${target} (rare: such blocks are filtered out before you see them), return it unchanged. Never add notes, never merge or split blocks, no code fences around the output.`,
     ].join(' ');
 }
 
@@ -175,15 +312,20 @@ export function createLiveTranslator(deps: LiveTranslateDeps) {
      */
     async function translate(
         segments: string[],
-        opts: { target?: string } = {}
-    ): Promise<{ translations: (string | null)[]; hits: number; model: string | null }> {
+        opts: { target?: string; source?: string } = {}
+    ): Promise<{ translations: (string | null)[]; skipped: boolean[]; hits: number; model: string | null }> {
         const settings = deps.settings();
         const targetCode = opts.target || settings.target || 'zh-Hans';
+        const sourceCode = opts.source || settings.source || 'auto';
         const target = liveTargetName(targetCode);
         const started = Date.now();
+        // Blocks not to translate (already in the target, not in the source,
+        // or nothing but code) are answered here: no cache, no model.
+        const skipped = segments.map(s => !shouldTranslate(s, sourceCode, targetCode));
+        const nSkipped = skipped.filter(Boolean).length;
         const keys = segments.map(s => cacheKey(targetCode, s));
-        const cached = lookup([...new Set(keys)]);
-        const out: (string | null)[] = keys.map(k => cached.get(k) ?? null);
+        const cached = lookup([...new Set(keys.filter((_, i) => !skipped[i]))]);
+        const out: (string | null)[] = keys.map((k, i) => (skipped[i] ? null : (cached.get(k) ?? null)));
         const hits = out.filter(t => t !== null).length;
 
         // Misses: share a call already running for the same block, ask for the rest.
@@ -191,7 +333,7 @@ export function createLiveTranslator(deps: LiveTranslateDeps) {
         const ask: { key: string; source: string; at: number[] }[] = [];
         const askIdx = new Map<string, number>();
         keys.forEach((k, i) => {
-            if (out[i] !== null) return;
+            if (out[i] !== null || skipped[i]) return;
             const running = inflight.get(k);
             if (running) {
                 waits.push(running.then(t => void (out[i] = t)));
@@ -238,22 +380,33 @@ export function createLiveTranslator(deps: LiveTranslateDeps) {
         }
         await Promise.all(waits);
 
-        const failed = out.filter(t => t === null).length;
+        const failed = out.filter((t, i) => t === null && !skipped[i]).length;
         log(
-            `[LiveTranslate] ${segments.length} block(s) → ${targetCode}: ${hits} cache hit(s), ${ask.length} translated${
+            `[LiveTranslate] ${segments.length} block(s) ${sourceCode} → ${targetCode}: ${nSkipped} not to translate, ${hits} cache hit(s), ${ask.length} translated${
                 used.model ? ` by ${used.model}` : ''
             }, ${waits.length} shared, ${failed} failed, ${Date.now() - started}ms`
         );
-        return { translations: out, hits, model: used.model };
+        return { translations: out, skipped, hits, model: used.model };
     }
 
     return { translate };
 }
 
-export function registerLiveTranslateRoutes(app: Application, deps: LiveTranslateDeps) {
+export function registerLiveTranslateRoutes(
+    app: Application,
+    deps: LiveTranslateDeps & { modelInfo: () => Promise<LiveTranslateModelInfo & { label?: string | null }> }
+) {
     const translator = createLiveTranslator(deps);
+    // Which model translations go to, for Settings to say.
+    app.get('/api/translate/live/model', async (_req: Request, res: Response) => {
+        try {
+            return res.json(await deps.modelInfo());
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        }
+    });
     app.post('/api/translate/live', async (req: Request, res: Response) => {
-        const body = (req.body ?? {}) as { segments?: unknown; target?: unknown };
+        const body = (req.body ?? {}) as { segments?: unknown; target?: unknown; source?: unknown };
         // Answers line up with the segments by index, so none may be dropped.
         const segments = Array.isArray(body.segments) ? body.segments : [];
         if (!segments.length || !segments.every((s): s is string => typeof s === 'string' && s.trim() !== '')) {
@@ -263,8 +416,9 @@ export function registerLiveTranslateRoutes(app: Application, deps: LiveTranslat
             return res.status(413).json({ error: 'too much text in one request' });
         }
         const target = typeof body.target === 'string' && body.target.trim() ? body.target.trim().slice(0, 16) : undefined;
+        const source = typeof body.source === 'string' && body.source.trim() ? body.source.trim().slice(0, 16) : undefined;
         try {
-            const result = await translator.translate(segments, { target });
+            const result = await translator.translate(segments, { target, source });
             return res.json(result);
         } catch (err) {
             return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });

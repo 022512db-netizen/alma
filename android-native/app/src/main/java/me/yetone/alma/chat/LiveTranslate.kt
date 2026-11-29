@@ -47,7 +47,7 @@ data class LiveBlock(
     val end: Int,
     /** Finished: something follows it, or the reply is. */
     val done: Boolean,
-    /** Reads as Latin-script prose. */
+    /** Prose worth asking the server about; it tells the language. */
     val translate: Boolean,
 )
 
@@ -85,14 +85,15 @@ object LiveChunks {
         if (text.split("\n").all { error.containsMatchIn(it) }) return false
         var prose = text
         for ((re, with) in strips) prose = re.replace(prose, Regex.escapeReplacement(with))
-        var latin = 0
-        var cjk = 0
-        prose.codePoints().forEach { c ->
-            if (c in 65..90 || c in 97..122) latin++
-            else if (c in 0x3040..0x30ff || c in 0x3400..0x9fff || c in 0xac00..0xd7af || c in 0xf900..0xfaff) cjk++
-        }
-        return latin >= 3 && latin > cjk
+        var letters = 0
+        prose.codePoints().forEach { if (isLetter(it)) letters++ }
+        return letters >= 3
     }
+
+    /** Latin (with accents), CJK, kana, Hangul; the server tells which language. */
+    fun isLetter(c: Int): Boolean =
+        c in 65..90 || c in 97..122 || (c in 0xc0..0x24f && c != 0xd7 && c != 0xf7) ||
+            c in 0x3040..0x30ff || c in 0x3400..0x9fff || c in 0xac00..0xd7af || c in 0xf900..0xfaff
 
     fun blocks(source: String, streaming: Boolean): List<LiveBlock> {
         val lines = source.split("\n")
@@ -146,6 +147,50 @@ enum class LiveMode(val label: String) {
     }
 }
 
+/** A language live translation reads or writes (electron/live-translate.ts SOURCES / TARGETS). */
+data class LiveLang(val code: String, val name: String) {
+    companion object {
+        const val AUTO = "auto"
+        const val DEFAULT_TARGET = "zh-Hans"
+        val targets = listOf(
+            LiveLang("zh-Hans", "简体中文"), LiveLang("zh-Hant", "繁體中文"), LiveLang("ja", "日本語"),
+            LiveLang("ko", "한국어"), LiveLang("en", "English"), LiveLang("fr", "Français"),
+            LiveLang("de", "Deutsch"), LiveLang("es", "Español"),
+        )
+        val sources: List<LiveLang> get() = listOf(LiveLang(AUTO, me.yetone.alma.support.L10n.tr("Auto-detect"))) + listOf(
+            LiveLang("en", "English"), LiveLang("zh-Hans", "简体中文"), LiveLang("zh-Hant", "繁體中文"),
+            LiveLang("ja", "日本語"), LiveLang("ko", "한국어"), LiveLang("es", "Español"),
+            LiveLang("fr", "Français"), LiveLang("de", "Deutsch"),
+        )
+
+        /** The source is the target: nothing to translate, the feature is off. */
+        fun same(source: String, target: String) = source != AUTO && source == target
+
+        fun name(code: String): String = (sources + targets).firstOrNull { it.code == code }?.name ?: code
+    }
+}
+
+/** The model the computer translates with, and which setting it comes from (GET /api/translate/live/model). */
+data class LiveModelInfo(val model: String?, val from: String?, val label: String?) {
+    /** "Using magpie:deepseek-v4-flash, from the tool model", as Settings says it. */
+    val line: String get() {
+        val tr = me.yetone.alma.support.L10n::tr
+        if (model.isNullOrEmpty()) return tr("No model to translate with: set a tool model")
+        val name = label?.ifEmpty { null } ?: model
+        val source = when (from) {
+            "liveTranslation" -> tr("the live translation model")
+            "toolModelAuto" -> tr("the tool model (picked automatically)")
+            else -> tr("the tool model")
+        }
+        // L10n matches the "Using %@, from %@" key against the whole line.
+        return tr("Using $name, from $source")
+    }
+
+    companion object {
+        fun from(json: JsonValue?) = LiveModelInfo(json?.get("model")?.string, json?.get("from")?.string, json?.get("label")?.string)
+    }
+}
+
 /**
  * Queues the blocks on screen, sends them to the computer in small batches
  * (two at a time), and keeps what comes back for the session. Blocks gone
@@ -154,6 +199,8 @@ enum class LiveMode(val label: String) {
  */
 object LiveTranslator {
     const val MODE_KEY = "liveTranslation.mode"
+    const val SOURCE_KEY = "liveTranslation.source"
+    const val TARGET_KEY = "liveTranslation.target"
     private const val MAX_BATCH = 12
     private const val MAX_CHARS = 4000
     private const val MAX_IN_FLIGHT = 2
@@ -162,8 +209,32 @@ object LiveTranslator {
     var mode by mutableStateOf(LiveMode.of(runCatching { Defaults.string(MODE_KEY) }.getOrNull()))
         private set
 
+    /**
+     * The languages, the computer's (Settings → Chat → Live translation there
+     * and here write the same liveTranslation settings); kept here too for
+     * when it is away.
+     */
+    var source by mutableStateOf(runCatching { Defaults.string(SOURCE_KEY) }.getOrNull() ?: LiveLang.AUTO)
+        private set
+    var target by mutableStateOf(runCatching { Defaults.string(TARGET_KEY) }.getOrNull() ?: LiveLang.DEFAULT_TARGET)
+        private set
+    /** The model the computer translates with; null until it says. */
+    var model by mutableStateOf<LiveModelInfo?>(null)
+        private set
+
+    val same: Boolean get() = LiveLang.same(source, target)
+    /** Translating at all: a mode on, and two different languages. */
+    val active: Boolean get() = active(mode, source, target)
+
+    fun active(mode: LiveMode, source: String, target: String) = mode != LiveMode.Original && !LiveLang.same(source, target)
+
     /** Translations got this session, by block text. */
     val got = mutableStateMapOf<String, String>()
+    /**
+     * Blocks the computer says need no translating (already the target
+     * language, not the source): never asked again, shown as they are.
+     */
+    private val skip = HashSet<String>()
 
     private val scope = MainScope()
     private var backend: Backend? = null
@@ -175,6 +246,9 @@ object LiveTranslator {
     private var nextBatch = 0
     private var flushJob: Job? = null
     private var unsupported = false
+    /** attach's read of the computer's languages (the shot tests wait for it). */
+    internal var settingsJob: Job? = null
+        private set
 
     fun choose(m: LiveMode) {
         if (m == mode) return
@@ -188,19 +262,91 @@ object LiveTranslator {
         dropAll()
         backend = b
         unsupported = false
+        model = null
+        if (b == null) return
+        settingsJob = scope.launch {
+            // The computer's languages.
+            val lt = runCatching { b.get("/api/settings") }.getOrNull()?.takeIf { it.isOK }?.json?.get("liveTranslation")
+            if (backend === b && lt != null) adopt(lt.get("source")?.string, lt.get("target")?.string)
+        }
+        refreshModel()
     }
+
+    /** Asks the computer which model it translates with (Settings shows it). */
+    fun refreshModel() {
+        val b = backend ?: return
+        scope.launch {
+            val r = runCatching { b.get("/api/translate/live/model") }.getOrNull()?.takeIf { it.isOK } ?: return@launch
+            if (backend === b) model = LiveModelInfo.from(r.json)
+        }
+    }
+
+    /** Settings: the languages, here and on the computer. */
+    fun setLanguages(source: String, target: String) {
+        adopt(source, target)
+        val b = backend ?: return
+        scope.launch {
+            val body = JsonValue.Obj(mapOf("liveTranslation" to JsonValue.Obj(mapOf("source" to JsonValue.Str(source), "target" to JsonValue.Str(target)))))
+            runCatching { b.put("/api/settings", body) }
+        }
+    }
+
+    /** The languages here only; [setLanguages] also tells the computer. */
+    internal fun adopt(newSource: String?, newTarget: String?) {
+        val s = newSource?.ifEmpty { null } ?: source
+        val t = newTarget?.ifEmpty { null } ?: target
+        if (s == source && t == target) return
+        source = s
+        target = t
+        Defaults.set(SOURCE_KEY, s)
+        Defaults.set(TARGET_KEY, t)
+        // Every translation was into the old target: start over.
+        dropAll()
+        got.clear()
+        skip.clear()
+        failedAt.clear()
+        Log.translate.info("languages → $s > $t${if (LiveLang.same(s, t)) " (the same: off)" else ""}")
+    }
+
+    /** What the computer said of a batch, as [send] takes it in; the count not to translate, failed. */
+    internal fun take(texts: List<String>, translations: List<String?>, skipped: List<Boolean>): Pair<Int, Int> {
+        var none = 0
+        var failed = 0
+        for ((i, t) in texts.withIndex()) {
+            val tr = translations.getOrNull(i)
+            when {
+                skipped.getOrNull(i) == true -> { skip += t; none++ }
+                !tr.isNullOrEmpty() -> got[t] = tr
+                else -> { failedAt[t] = System.currentTimeMillis(); failed++ }
+            }
+        }
+        return none to failed
+    }
+
+    fun isSkipped(text: String) = text in skip
+
+    /** Not translated, skipped, on its way, or failed a moment ago. */
+    internal fun needsAsking(t: String, now: Long = System.currentTimeMillis()): Boolean {
+        if (got.containsKey(t) || t in skip || t in pending || t in queue) return false
+        val failed = failedAt[t] ?: return true
+        return now - failed >= RETRY_MS
+    }
+
+    /** The body of POST /api/translate/live. */
+    fun request(texts: List<String>, source: String, target: String): JsonValue = JsonValue.Obj(mapOf(
+        "segments" to JsonValue.Arr(texts.map { JsonValue.Str(it) }),
+        "source" to JsonValue.Str(source),
+        "target" to JsonValue.Str(target),
+    ))
 
     /** The view showing [texts] is on screen. */
     fun want(texts: List<String>) {
-        if (mode == LiveMode.Original || backend == null || unsupported || texts.isEmpty()) return
+        if (!active || backend == null || unsupported || texts.isEmpty()) return
         var hits = 0
         for (t in texts) {
             interest[t] = (interest[t] ?: 0) + 1
             if (got.containsKey(t)) { hits++; continue }
-            if (t in pending || t in queue) continue
-            val failed = failedAt[t]
-            if (failed != null && System.currentTimeMillis() - failed < RETRY_MS) continue
-            queue += t
+            if (needsAsking(t)) queue += t
         }
         if (hits > 0) Log.translate.debug("$hits block(s) from this session's cache, no request")
         scheduleFlush()
@@ -256,27 +402,26 @@ object LiveTranslator {
         pending += texts
         val id = nextBatch++
         val started = System.currentTimeMillis()
+        val src = source
+        val dst = target
         val job = scope.launch {
-            val body = JsonValue.Obj(mapOf("segments" to JsonValue.Arr(texts.map { JsonValue.Str(it) })))
-            val r = withTimeoutOrNull(30_000) { runCatching { b.post("/api/translate/live", body) }.getOrNull() }
+            val r = withTimeoutOrNull(30_000) { runCatching { b.post("/api/translate/live", request(texts, src, dst)) }.getOrNull() }
             if (batches.remove(id) == null) return@launch
             texts.forEach { pending.remove(it) }
-            if (backend !== b) return@launch
+            // The languages changed while it was out: it was for the old ones.
+            if (backend !== b || source != src || target != dst) return@launch
             if (r?.status == 404) {
                 unsupported = true
                 Log.translate.info("this computer's Alma has no live translation; showing originals")
                 return@launch
             }
             val json = r?.takeIf { it.isOK }?.json
-            val list = json?.get("translations")?.array
-            var ok = 0
-            var failed = 0
-            for ((i, t) in texts.withIndex()) {
-                val tr = list?.getOrNull(i)?.string
-                if (!tr.isNullOrEmpty()) { got[t] = tr; ok++ } else { failedAt[t] = System.currentTimeMillis(); failed++ }
-            }
+            val list = json?.get("translations")?.array?.takeIf { it.size == texts.size }
+            val skipped = json?.get("skipped")?.array?.takeIf { it.size == texts.size }?.map { it.bool ?: false }
+            val (none, failed) = take(texts, texts.indices.map { list?.getOrNull(it)?.string }, skipped ?: texts.map { false })
             val hits = json?.get("hits")?.int ?: 0
-            Log.translate.info("${texts.size} block(s): $hits from the server's cache, ${ok - hits} translated, $failed failed, ${System.currentTimeMillis() - started}ms")
+            val translated = texts.size - none - failed - hits
+            Log.translate.info("${texts.size} block(s) $src > $dst: $none not to translate, $hits from the server's cache, $translated translated, $failed failed, ${System.currentTimeMillis() - started}ms")
             flush()
         }
         batches[id] = texts to job
@@ -294,7 +439,7 @@ val LocalLiveTranslatable = compositionLocalOf { false }
 @Composable
 fun LiveProse(text: String, live: Boolean, render: @Composable (String, Boolean) -> Unit, original: @Composable () -> Unit) {
     val mode = LiveTranslator.mode
-    if (!LocalLiveTranslatable.current || mode == LiveMode.Original) { original(); return }
+    if (!LocalLiveTranslatable.current || !LiveTranslator.active) { original(); return }
     // The text as it last stood still for LiveCompose.SETTLE_MS; null until
     // first seen (a reply seen first is settled). A herdr reply grows without
     // `live`, so one still changing holds its last block back: it may be half
@@ -307,7 +452,8 @@ fun LiveProse(text: String, live: Boolean, render: @Composable (String, Boolean)
     val writing = settled != null && settled != text
     val blocks = remember(text, live, writing) { LiveChunks.blocks(text, live || writing) }
     val wanted = remember(blocks) { blocks.filter { it.done && it.translate }.map { it.text } }
-    DisposableEffect(wanted) {
+    // New languages start the store over: ask again for what is on screen.
+    DisposableEffect(wanted, LiveTranslator.source, LiveTranslator.target) {
         LiveTranslator.want(wanted)
         onDispose { LiveTranslator.release(wanted) }
     }

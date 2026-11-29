@@ -6247,8 +6247,19 @@
             "translation": "译文",
             "bilingual": "双语对照"
         },
-        "target": "实时翻译语言",
+        "languages": "语言",
+        "source": "源语言",
+        "target": "目标语言",
+        "auto": "自动检测",
+        "same": "源语言和目标语言相同，不会翻译",
         "model": "实时翻译模型",
-        "modelDesc": "小而快的模型就够用"
+        "modelDesc": "小而快的模型就够用",
+        "using": "当前用：{{model}}（来自{{from}}）",
+        "from": {
+            "own": "实时翻译模型设置",
+            "tool": "工具模型",
+            "toolAuto": "工具模型，自动选择"
+        },
+        "noModel": "没有可用的翻译模型：请先设置工具模型"
     }
 }
