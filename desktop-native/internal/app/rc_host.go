@@ -437,6 +437,12 @@ func (a *App) rcHostBar(c *ui.Context, p *theme.Palette) {
 			}
 		}
 		a.rcHostMenu(c, p, b, st)
+		if cur != nil {
+			store, _ := r.hdsWatch(cur.ID)
+			if a.remoteDesktopButton(c, p, "rc-remote-desktop", cur, store) {
+				r.rc.menu = false
+			}
+		}
 	})
 }
 

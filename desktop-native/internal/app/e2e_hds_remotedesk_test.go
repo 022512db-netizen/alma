@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,13 +47,19 @@ func TestE2EHdsRemoteDesktop(t *testing.T) {
 	herdrURL, _ := url.Parse(hdsFakeHerdr(t))
 	screen, _ := hdvFakeHost(t, hdtLoadFixtures(t))
 	screenURL, _ := url.Parse(screen.URL)
+	// Its chat (the Alma side's remote chat) is the e2e server's.
+	chatURL, _ := url.Parse(base)
 	toHerdr, toScreen := httputil.NewSingleHostReverseProxy(herdrURL), httputil.NewSingleHostReverseProxy(screenURL)
+	toChat := httputil.NewSingleHostReverseProxy(chatURL)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/ws/screen" {
+		switch {
+		case r.URL.Path == "/ws/screen":
 			toScreen.ServeHTTP(w, r)
-			return
+		case strings.HasPrefix(r.URL.Path, "/api/herdr") || strings.HasPrefix(r.URL.Path, "/ws/herdr"):
+			toHerdr.ServeHTTP(w, r)
+		default:
+			toChat.ServeHTTP(w, r)
 		}
-		toHerdr.ServeHTTP(w, r)
 	}))
 	t.Cleanup(upstream.Close)
 	relay, stop := herdr.RemoteFakeHost(hoE2ECode, upstream.URL)
@@ -157,6 +164,47 @@ func TestE2EHdsRemoteDesktop(t *testing.T) {
 	e.wait(t, "shortcut", func() bool { return a.cvRoute() == herdr.ScreenRoute(id) })
 	a.navigate(herdr.PaneRoute(id, "p2"))
 	e.wait(t, "back again", func() bool { return a.cvRoute() == herdr.PaneRoute(id, "p2") })
+
+	// The Alma side on hq's chat: the same button beside its chip.
+	a.rcSelect(id)
+	if err := tt.Click("Alma"); err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, "hq's chat", func() bool {
+		f := a.rcFront()
+		_, ok := tt.Find(hdsRemoteDesktopTip())
+		return f != a && f.rc.host == id && ok && !strings.HasPrefix(a.cvRoute(), "/agents/")
+	})
+	chip, _ = tt.Find("hq")
+	btn, _ = tt.Find(hdsRemoteDesktopTip())
+	if btn.X < chip.X+chip.W || btn.Y > chip.Y+chip.H || btn.Y+btn.H < chip.Y {
+		t.Fatalf("Alma side: Remote Desktop %v isn't beside the chip %v", btn, chip)
+	}
+	for _, dark := range []bool{false, true} {
+		tt.SetDark(dark)
+		scheme := "light"
+		if dark {
+			scheme = "dark"
+		}
+		tt.Move(1270, 810)
+		e.idle(800 * time.Millisecond)
+		tt.Move(btn.X+btn.W/2, btn.Y+btn.H/2)
+		e.idle(1500 * time.Millisecond)
+		shot(t, tt, "remotedesk-alma-"+scheme)
+	}
+	if err := tt.Click(hdsRemoteDesktopTip()); err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, "Alma side: remote screen", func() bool { return a.cvRoute() == herdr.ScreenRoute(id) })
+	if a.rc.menu {
+		t.Fatal("Remote Desktop opened the Alma side's computer menu")
+	}
+	e.idle(1200 * time.Millisecond)
+	tt.Move(1270, 810)
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, "remotedesk-alma-screen-dark")
+	a.navigate(herdr.PaneRoute(id, "p2"))
+	e.wait(t, "back on Herdr", func() bool { return a.cvRoute() == herdr.PaneRoute(id, "p2") })
 
 	// In Chinese: 远程桌面.
 	i18n.SetLanguage("zh")

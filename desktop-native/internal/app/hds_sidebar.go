@@ -427,25 +427,39 @@ func (a *App) hdsIconButton(c *ui.Context, p *theme.Palette, key string, icon *u
 	return b
 }
 
-// hdsRemoteDesktopButton sits beside the computer chip: the whole screen
-// of that computer (hdsRemoteScreen), apart from the chip's own menu. Only
-// for another computer, since this one's screen is the one in front of the
-// user; while that computer is away it stays, dimmed, and says so (a
-// disabled button would show no tip).
+// hdsRemoteDesktopButton sits beside Herdr's computer chip: the whole
+// screen of that computer (hdsRemoteScreen), apart from the chip's own
+// menu.
 func (a *App) hdsRemoteDesktopButton(c *ui.Context, p *theme.Palette, sel hdsSel) {
-	if sel.Host == nil || !sel.Host.Remote {
-		return
+	if a.remoteDesktopButton(c, p, "hds-remote-desktop", sel.Host, sel.Store) {
+		a.hds.hostMenu = false
 	}
-	online := sel.Store != nil && sel.State.Connected && sel.State.Live
+}
+
+// remoteDesktopButton is Remote Desktop beside a computer chip (Herdr's
+// and the Alma side's): one click or ⌘⇧D opens that computer's whole
+// screen on the Herdr side, and it reports the open. Only for another
+// computer, since this one's screen is the one in front of the user;
+// while that computer is away it stays, dimmed, and says so (a disabled
+// button would show no tip).
+func (a *App) remoteDesktopButton(c *ui.Context, p *theme.Palette, key string, host *herdr.Host, store *herdr.Store) bool {
+	if host == nil || !host.Remote {
+		return false
+	}
+	online := false
+	if store != nil {
+		st := store.State()
+		online = st.Connected && st.Live
+	}
 	tip := hdsRemoteDesktopTip()
 	if !online {
-		tip = hdsRemoteDesktopAwayTip(hdsHostName(sel.Host))
+		tip = hdsRemoteDesktopAwayTip(hdsHostName(host))
 	}
-	b := ui.ButtonBase(c.Key("hds-remote-desktop")).Size(26, 26).Shrink(0).Radius(8.125).Label(tip).
+	b := ui.ButtonBase(c.Key(key)).Size(26, 26).Shrink(0).Radius(8.125).Label(tip).
 		Justify(ui.Center).AlignItems(ui.Center)
 	szTitleTip(c, p, b, tip) // z6: title=, the system tooltip
 	fg := p.Foreground.Alpha(0.45)
-	if online && (b.Hovered() || a.cvRoute() == herdr.ScreenRoute(sel.Host.ID)) {
+	if online && (b.Hovered() || a.rcRoot().cvRoute() == herdr.ScreenRoute(host.ID)) {
 		b.Background(p.Muted)
 		fg = p.Foreground
 	}
@@ -456,9 +470,10 @@ func (a *App) hdsRemoteDesktopButton(c *ui.Context, p *theme.Palette, sel hdsSel
 	}
 	b.Children(func() { ui.Icon(c, hdsIMonitor).Size(15, 15).TextColor(fg) })
 	if online && (b.Clicked() || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyD)) {
-		a.hds.hostMenu = false
-		a.navigate(herdr.ScreenRoute(sel.Host.ID))
+		a.rcRoot().navigate(herdr.ScreenRoute(host.ID))
+		return true
 	}
+	return false
 }
 
 // hdsRemoteDesktopTip is Remote Desktop's tooltip (and label): its name
