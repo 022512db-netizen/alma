@@ -61,8 +61,8 @@ func promptContext(raw []string, q int) *PromptContext {
 	width--
 
 	type row struct {
-		text string // the row's words, frame and quote bar gone
-		cells int   // where its words end on screen, in cells
+		text  string // the row's words, frame and quote bar gone
+		cells int    // where its words end on screen, in cells
 	}
 	type block struct {
 		quoted, indented bool
@@ -282,3 +282,6 @@ func screenText(rows []string) string {
 	}
 	return strings.Join(out, "\n")
 }
+
+// CellsOf is how many terminal cells s takes.
+func CellsOf(s string) int { return cellsOf(s) }

@@ -26,6 +26,7 @@ type hdcPromptSt struct {
 	showScreen bool
 	screenPres presence
 	chosen     string // the choice just sent, ticked until the agent moves on
+	cmdOpen    string // the command shown whole ("Show all"); another one folds again
 	submitting bool
 	editing    string // the "Type something" row being written in
 	draft      string
@@ -640,7 +641,11 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 			}
 		})
 		if prompt != nil && prompt.Context != nil {
-			hdcPromptContext(c.Key("ctx"), p, prompt.Context, func() { pr.showScreen = true })
+			maxH := float32(360)
+			if ps.chatH > 0 {
+				maxH = max(156, ps.chatH*.5)
+			}
+			hdcPromptContext(c.Key("ctx"), p, pr, prompt.Context, maxH)
 		}
 		if prompt != nil {
 			ready := false
@@ -669,6 +674,11 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 					}
 				}
 			})
+			// The keys line under the choices, as the terminal has it.
+			if prompt.Hints != nil && *prompt.Hints != "" {
+				ui.Text(c.Key("hints"), *prompt.Hints).FontSize(11).LineHeight(1.4).TextColor(p.MutedForeground.Alpha(.75)).
+					FillWidth().TextAlign(ui.Start).Padding(0, 9.75, 3.25, 9.75)
+			}
 		}
 	})
 	hdcDialog(c, p, "hdc-prompt-screen", &pr.screenPres, pr.showScreen, func() { pr.showScreen = false }, 860, .8,
@@ -749,26 +759,62 @@ func (a *App) hdcPromptOption(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, pr
 	}
 }
 
-// hdcPromptContext is ContextView: what the agent asks about, the command
-// in full on a click.
-func hdcPromptContext(c *ui.Context, p *theme.Palette, ctx *herdr.PromptContext, onShowAll func()) {
+// hdcCmdFold is how many rows of a command the card shows before "Show all".
+const hdcCmdFold = 12
+
+// hdcCmdRows guesses how many rows cmd takes in the card: its lines, a long
+// one wrapping at about 88 columns (the card at the pane's usual width).
+func hdcCmdRows(cmd string) int {
+	n := 0
+	for _, l := range strings.Split(cmd, "\n") {
+		n += max(1, (herdr.CellsOf(l)+87)/88)
+	}
+	return n
+}
+
+// hdcPromptContext is ContextView: what the agent asks about. The command
+// is all there, folded past hdcCmdFold rows; a panel taller than the
+// screen starts with ⋯ (its top is off it); rows that read as no panel are
+// shown as the screen has them.
+func hdcPromptContext(c *ui.Context, p *theme.Palette, pr *hdcPromptSt, ctx *herdr.PromptContext, maxH float32) {
 	ui.Column(c).FillWidth().Gap(4.875).Padding(0, 9.75).Children(func() {
-		ui.Text(c, ctx.Title).FontSize(12).LineHeight(1.4).TextColor(p.MutedForeground).TextAlign(ui.Start)
+		title := ctx.Title
+		if title == "" && ctx.Command != nil {
+			title = i18n.T("herdr.prompt.command", "Command")
+		}
+		if title != "" {
+			ui.Text(c.Key("title"), title).FontSize(12).LineHeight(1.4).TextColor(p.MutedForeground).TextAlign(ui.Start)
+		}
 		for i, line := range ctx.Detail {
 			ui.Text(c.Key(i), line).FontSize(12.5).LineHeight(1.4).TextColor(p.Foreground.Alpha(.8)).TextAlign(ui.Start)
 		}
 		if ctx.Command != nil {
 			cmd := *ctx.Command
+			shown := strings.ReplaceAll(cmd, "\t", "    ")
+			if ctx.Clipped && !ctx.FromCall {
+				shown = "⋯\n" + shown
+			}
+			fold := hdcCmdRows(shown) > hdcCmdFold
+			open := fold && pr.cmdOpen == cmd
 			wrap := ui.Box(c.Key("cmd")).FillWidth()
 			hover := wrap.Hovered()
 			wrap.Children(func() {
-				b := ui.ButtonBase(c.Key("all")).FillWidth().Padding(0, 22.75, 0, 0).Label(cmd)
-				b.Children(func() {
-					ui.Text(c, cmd).Font(theme.FontMono).FontSize(12.5).LineHeight(1.5).MaxLines(4).Ellipsis("…").
+				text := func(k string) ui.Element {
+					t := ui.Text(c.Key(k), shown).Font(theme.FontMono).FontSize(12.5).LineHeight(1.5).
 						TextColor(p.Foreground.Alpha(.8)).TextAlign(ui.Start).FillWidth()
-				})
-				if b.Clicked() {
-					onShowAll()
+					if fold && !open {
+						t.MaxLines(hdcCmdFold).Ellipsis("…")
+					}
+					return t
+				}
+				if open {
+					ui.Scroll(c.Key("cmd-scroll")).FillWidth().MaxHeight(maxH).Padding(0, 22.75, 0, 0).Children(func() {
+						text("t").Selectable()
+					})
+				} else {
+					ui.Box(c.Key("cmd-box")).FillWidth().Padding(0, 22.75, 0, 0).Children(func() {
+						text("t").Selectable()
+					})
 				}
 				cp := ghostIcon{w: 19.5, radius: radiusMd, icon: 9.75, fg: p.Foreground, hoverFg: p.Foreground}.
 					build(c.Key("copy"), p, hdciCopy, i18n.T("common.copy", "Copy"))
@@ -776,6 +822,36 @@ func hdcPromptContext(c *ui.Context, p *theme.Palette, ctx *herdr.PromptContext,
 				if cp.Clicked() {
 					c.WriteClipboard(cmd)
 				}
+			})
+			if fold {
+				label := i18n.T("herdr.prompt.showLess", "Show less")
+				icon := cviiChevronUp
+				if !open {
+					label = strings.ReplaceAll(i18n.T("herdr.prompt.showAll", "Show all {{count}} lines"), "{{count}}", itoa(strings.Count(shown, "\n")+1))
+					icon = hdciChevronDown
+				}
+				b := ui.ButtonBase(c.Key("fold")).AlignSelf(ui.Start).AlignItems(ui.Center).Gap(3.25).Radius(radiusMd).Padding(1.625, 0).Label(label)
+				fg := p.MutedForeground
+				if b.Hovered() || b.Focused() {
+					fg = p.Foreground
+				}
+				b.Children(func() {
+					ui.Text(c, label).FontSize(12).LineHeight(1.4).TextColor(fg).Transition(colorFade(hoverDuration))
+					ui.Icon(c, icon).Size(9.75, 9.75).TextColor(fg).Shrink(0)
+				})
+				if b.Clicked() {
+					if open {
+						pr.cmdOpen = ""
+					} else {
+						pr.cmdOpen = cmd
+					}
+				}
+			}
+		}
+		if ctx.Raw != nil {
+			ui.Scroll(c.Key("raw")).FillWidth().MaxHeight(min(maxH, 12*12*1.5)).Children(func() {
+				ui.Text(c, strings.ReplaceAll(*ctx.Raw, "\t", "    ")).Font(theme.FontMono).FontSize(12).LineHeight(1.5).
+					TextColor(p.MutedForeground).TextAlign(ui.Start).FillWidth().Selectable()
 			})
 		}
 		for i, note := range ctx.Notes {

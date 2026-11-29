@@ -6098,7 +6098,10 @@
         "prompt": {
             "waiting": "等你回应",
             "typeSomething": "输入内容",
-            "changed": "电脑上的问题已经变了，没有发送任何内容。"
+            "changed": "电脑上的问题已经变了，没有发送任何内容。",
+            "command": "命令",
+            "showAll": "展开全部（{{count}} 行）",
+            "showLess": "收起"
         },
         "screen": {
             "loading": "正在读取屏幕…",
