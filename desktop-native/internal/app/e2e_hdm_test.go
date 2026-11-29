@@ -11,6 +11,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -76,8 +77,9 @@ func TestE2EHdmComputers(t *testing.T) {
 		// The host menu: Add is enabled (the keychain stand-in works).
 		click("This Mac")
 		e.idle(500 * time.Millisecond)
-		if !dark {
-			shot(t, tt, name("1-menu"))
+		shot(t, tt, name("1-menu"))
+		if tt.HasText("Manage computers…") {
+			t.Error("with this computer alone, the chip's menu offers Manage computers…")
 		}
 		click("Add computer…")
 		e.idle(600 * time.Millisecond)
@@ -121,24 +123,106 @@ func TestE2EHdmComputers(t *testing.T) {
 			t.Errorf("tunnel %+v", st)
 		}
 
-		// Manage: rename in place, then forget.
+		// Computers: a popover of rows, each a button that opens its
+		// computer, the name text (not a field) until Rename….
 		click("Studio")
+		e.idle(500 * time.Millisecond)
+		click("This Mac") // back to this computer, so a row's press shows
+		e.wait(t, "local again", func() bool { return a.hds.reg.State().Selected == herdr.LocalHostID })
+		e.idle(600 * time.Millisecond)
+		click("This Mac")
 		e.idle(500 * time.Millisecond)
 		click("Manage computers…")
 		e.idle(600 * time.Millisecond)
 		if !a.hds.hdm.managing {
 			t.Fatal("Manage did not open")
 		}
-		shot(t, tt, name("5-manage"))
-		if err := hoStoreFn().hdmRename(id, "Office"); err != nil {
+		for _, d := range []bool{false, true} {
+			tt.SetDark(d)
+			e.idle(300 * time.Millisecond)
+			shot(t, tt, map[bool]string{false: "light-5-manage", true: "dark-5-manage"}[d])
+		}
+		tt.SetDark(false)
+		if tt.HasText("Computers whose agents you can drive from here.") {
+			t.Error("Computers still shows its description")
+		}
+		rows := tt.FindAll("Studio")
+		if len(rows) == 0 {
+			t.Fatal("no Studio row")
+		}
+		r := rows[len(rows)-1]
+		// Hover: the row tints, the trash fades in.
+		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		e.idle(400 * time.Millisecond)
+		for _, d := range []bool{false, true} {
+			tt.SetDark(d)
+			e.idle(300 * time.Millisecond)
+			shot(t, tt, map[bool]string{false: "light-5b-hover", true: "dark-5b-hover"}[d])
+		}
+		tt.SetDark(false)
+		// Rename… from its context menu: the field shows only then.
+		if err := tt.RightClick("Studio"); err != nil {
 			t.Fatal(err)
 		}
-		a.hds.reg.Refresh()
-		e.wait(t, "renamed", func() bool { return tt.HasText("Office") })
+		if m := strings.Join(tt.Menu(), "|"); m != "Rename…|-|Forget…" {
+			t.Fatalf("row menu %q", m)
+		}
+		if err := tt.ChooseMenuItem("Rename…"); err != nil {
+			t.Fatal(err)
+		}
 		e.idle(300 * time.Millisecond)
-		a.hds.hdm.forgetting, a.hds.hdm.forgetHost = true, *a.hdsSelected().Host
+		if active, _ := tt.TextInputActive(); !active || a.hds.hdm.renaming != id {
+			t.Fatalf("Rename… gave no field (active %v renaming %q)", active, a.hds.hdm.renaming)
+		}
+		tt.Key(ui.Super, ui.KeyA)
+		tt.Type("Office")
+		e.idle(100 * time.Millisecond)
+		tt.Key(0, ui.KeyEnter)
+		e.wait(t, "renamed", func() bool { return tt.HasText("Office") && len(s.list()) == 1 && s.list()[0].Label == "Office" })
+		e.idle(300 * time.Millisecond)
+		if a.hds.hdm.renaming != "" || !a.hds.hdm.managing {
+			t.Fatalf("after rename: renaming %q managing %v", a.hds.hdm.renaming, a.hds.hdm.managing)
+		}
+		// A press on the name opens that computer: it is no text field.
+		click("Office")
+		e.idle(300 * time.Millisecond)
+		if active, _ := tt.TextInputActive(); active {
+			t.Error("a press on the name focused a text field")
+		}
+		if a.hds.hdm.managing {
+			t.Error("a press on the row left Computers open")
+		}
+		e.wait(t, "row opened Office", func() bool { return a.hds.reg.State().Selected == id })
 		e.idle(600 * time.Millisecond)
-		shot(t, tt, name("6-forget"))
+
+		// Forget…: the trash shows on hover, and asks first.
+		click("Office")
+		e.idle(500 * time.Millisecond)
+		click("Manage computers…")
+		e.idle(600 * time.Millisecond)
+		rows = tt.FindAll("Office")
+		r = rows[len(rows)-1]
+		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		e.idle(400 * time.Millisecond)
+		trash := tt.FindAll("Forget")
+		if len(trash) == 0 {
+			t.Fatal("no trash on the hovered row")
+		}
+		tt.ClickAt(trash[0].X+trash[0].W/2, trash[0].Y+trash[0].H/2)
+		e.idle(600 * time.Millisecond)
+		if !a.hds.hdm.forgetting || a.hds.hdm.forgetHost.ID != id {
+			t.Fatalf("the trash did not ask (forgetting %v)", a.hds.hdm.forgetting)
+		}
+		if !a.hds.hdm.managing {
+			t.Error("the trash's press closed Computers (it opened the row too)")
+		}
+		for _, d := range []bool{false, true} {
+			tt.SetDark(d)
+			e.idle(300 * time.Millisecond)
+			shot(t, tt, map[bool]string{false: "light-6-forget", true: "dark-6-forget"}[d])
+		}
+		tt.SetDark(false)
+		e.idle(300 * time.Millisecond)
 		// The alert's button, not the row's icon button with the same tooltip.
 		fs := tt.FindAll("Forget")
 		if len(fs) == 0 {

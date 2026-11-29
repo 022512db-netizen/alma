@@ -156,6 +156,9 @@ func TestE2EHdmRelayDraft(t *testing.T) {
 	}
 	e.wait(t, "added", func() bool { return !a.hds.hdm.adding && len(s.list()) == 1 })
 	id := s.list()[0].ID
+	// The tunnels are the process's (hdmRemote): leave none dialing this
+	// relay once it stops, for the next test pairing the same code.
+	t.Cleanup(func() { hdmForget(id) })
 	e.wait(t, "remote live", func() bool {
 		sel := a.hdsSelected()
 		return sel.Host != nil && sel.Host.ID == id && sel.Store != nil && sel.State.Live && len(sel.State.Snapshot.Panes) == 5

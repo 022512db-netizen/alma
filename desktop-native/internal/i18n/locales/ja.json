@@ -5626,7 +5626,9 @@
             "name": "名前",
             "forget": "削除",
             "forgetTitle": "{{name}} を削除しますか？",
-            "forgetDescription": "再度追加するにはペアリングリンクが必要です。"
+            "forgetDescription": "再度追加するにはペアリングリンクが必要です。",
+            "rename": "名前を変更…",
+            "forgetMenu": "削除…"
         },
         "rename": {
             "placeholder": "名前",

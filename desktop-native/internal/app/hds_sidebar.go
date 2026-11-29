@@ -251,6 +251,10 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			s.hostMenu = !s.hostMenu
 		}
 		a.hdsHostMenu(c, p, b, sel)
+		a.hdmManage(c, p, b, "hds", sel.Hosts.Hosts, func(id string) {
+			s.reg.Select(id)
+			a.navigate("/agents")
+		})
 		a.hdsRemoteDesktopButton(c, p, sel)
 		if s.barGone && len(snap.Workspaces) > 1 {
 			a.hdsSpaceSwitcher(c, p, sel, project)
@@ -618,7 +622,7 @@ func (a *App) hdsHostMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 		}
 		if remote && hdsPopItem(c, p, "manage", hdsISettings2, i18n.T("herdr.host.manage", "Manage computers…"), p.Foreground, false).Clicked() && s.hostMenu {
 			s.hostMenu = false
-			s.hdm.managing = true
+			s.hdm.managing, s.hdm.manageFrom = true, "hds"
 		}
 	})
 }

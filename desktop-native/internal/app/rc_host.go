@@ -437,6 +437,7 @@ func (a *App) rcHostBar(c *ui.Context, p *theme.Palette) {
 			}
 		}
 		a.rcHostMenu(c, p, b, st)
+		r.hdmManage(c, p, b, "rc", st.Hosts, r.rcSelect)
 		var store *herdr.Store
 		if cur != nil {
 			store, _ = r.hdsWatch(cur.ID)
@@ -510,7 +511,7 @@ func (a *App) rcHostMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, st 
 		}
 		if remote && hdsPopItem(c, p, "rc-manage", hdsISettings2, i18n.T("herdr.host.manage", "Manage computers…"), p.Foreground, false).Clicked() && r.rc.menu {
 			r.rc.menu = false
-			r.hds.hdm.managing = true
+			r.hds.hdm.managing, r.hds.hdm.manageFrom = true, "rc"
 		}
 	})
 }
