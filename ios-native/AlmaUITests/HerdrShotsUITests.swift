@@ -77,6 +77,32 @@ final class HerdrShotsUITests: XCTestCase {
         app.terminate()
     }
 
+    /// A permission prompt read off a real pane (desktop-native's
+    /// testdata/permission-screens): a command taller than the pane, its
+    /// title off the top, then the whole panel; folded, then unfolded.
+    func testPromptContextShots() throws {
+        try XCTSkipIf(dir == nil, "no DESIGN_SHOTS_DIR")
+        let fixtures = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("desktop-native/internal/herdr/testdata/permission-screens")
+        let style = ProcessInfo.processInfo.environment["DESIGN_SHOTS_STYLE"] ?? "light"
+        for (name, file) in [("clipped", "screenshot-2026-11-30-112x33.txt"), ("full", "heredoc-full-120x75.txt")] {
+            let screen = try String(contentsOf: fixtures.appendingPathComponent(file), encoding: .utf8)
+            let app = herdr(["ALMA_DEV_HERDR_OPEN": "p1", "ALMA_DEV_HERDR_SCREEN": screen], wait: "Do you want to proceed?")
+            shot("prompt-\(name)-collapsed-\(style)")
+            let toggle = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show all' OR label BEGINSWITH '展开全部'")).firstMatch
+            if toggle.waitForExistence(timeout: 3) {
+                toggle.tap()
+                sleep(1)
+                shot("prompt-\(name)-expanded-\(style)")
+                XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label IN {'Show less', '收起'}")).firstMatch.exists)
+            } else {
+                print("SHOTS: \(file) fits in 12 lines, no Show all")
+            }
+            app.terminate()
+        }
+    }
+
     /// Each row's pull request, and its actions in the row's menu.
     func testPRShots() throws {
         try XCTSkipIf(dir == nil, "no DESIGN_SHOTS_DIR")

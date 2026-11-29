@@ -290,6 +290,14 @@ struct PendingPrompt: Equatable, Sendable {
         var command: String?
         /// "Dangerous rm operation not ruled out …".
         var notes: [String] = []
+        /// The panel runs past the top of the screen, so its title and the
+        /// start of its command aren't on it (a command taller than the pane).
+        var clipped = false
+        /// What the screen shows above the question, as it shows it, when it
+        /// reads as none of the above. The user still sees what they answer.
+        var raw: String? = nil
+        /// The command is the transcript's (`aligned(with:)`), not the screen's.
+        var fromCall = false
     }
 
     var question: String?
@@ -308,9 +316,12 @@ struct PendingPrompt: Equatable, Sendable {
     var bare = false
     /// The keys under the dialog say Esc dismisses it.
     var cancel = false
+    /// The keys line under the choices ("Esc to cancel · Tab to amend").
+    var hints: String?
 
     static func == (a: Self, b: Self) -> Bool {
         a.question == b.question && a.options == b.options && a.cursor == b.cursor && a.context == b.context && a.header == b.header && a.bare == b.bare && a.cancel == b.cancel
+            && a.hints == b.hints
             && a.submit?.label == b.submit?.label && a.submit?.row == b.submit?.row
     }
 
@@ -376,14 +387,23 @@ struct PendingPrompt: Equatable, Sendable {
         // beside them left on their rows, past a wide gap, goes.
         for i in out.options.indices { out.options[i].label = Self.ownColumn(out.options[i].label) }
         out.question = out.question.map(Self.ownColumn)
-        // A command waiting for permission: the call has it whole.
-        if var context, let seen = context.command.map(Self.squeezed), !seen.isEmpty {
+        // A command waiting for permission: the call has it whole. Compared
+        // without spaces, since the screen wraps it; a command taller than
+        // the screen shows only its end, so it is found inside the call's.
+        if var context, let seen = context.command.map(Self.unspaced), !seen.isEmpty {
             for call in calls.reversed() where call.name == "Bash" {
                 guard let command = call.string("command") else { continue }
-                let whole = Self.squeezed(command)
-                let n = min(24, seen.count, whole.count)
-                guard n >= 4, seen.prefix(n) == whole.prefix(n) else { continue }
+                let whole = Self.unspaced(command)
+                if context.clipped {
+                    let n = min(32, seen.count)
+                    guard n >= 8, whole.contains(String(seen.prefix(n))) else { continue }
+                } else {
+                    let n = min(24, seen.count, whole.count)
+                    guard n >= 4, seen.prefix(n) == whole.prefix(n) else { continue }
+                }
                 context.command = command
+                context.fromCall = true
+                if context.title.isEmpty { context.title = "Bash command" }
                 if let description = call.string("description"), !description.isEmpty { context.detail = [description] }
                 out.context = context
                 break
@@ -394,6 +414,11 @@ struct PendingPrompt: Equatable, Sendable {
 
     private static func squeezed(_ s: String) -> String {
         s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// `s` without its whitespace.
+    private static func unspaced(_ s: String) -> String {
+        s.split(whereSeparator: \.isWhitespace).joined()
     }
 
     /// Whether a label read off the screen starts as the transcript's does.
@@ -413,11 +438,19 @@ struct PendingPrompt: Equatable, Sendable {
 
     /// The last numbered list (1, 2, …) on screen, and the line above it.
     static func parse(_ screen: String) -> PendingPrompt? {
-        var raw = Array(screen.components(separatedBy: "\n").suffix(40))
+        // The choices are among the last 40 rows; what they are about may
+        // reach the top of the screen (a long command), so the whole screen
+        // is kept.
+        var whole = screen.components(separatedBy: "\n")
+        let off = max(0, whole.count - 40)
+        var raw = Array(whole[off...])
         // A panel beside the prompt (Claude Code's diff view) shares its rows:
         // keep only what is left of the divider.
         // Newer versions draw it by its background alone, with no edge.
-        if let divider = dividerColumn(raw) ?? panelColumn(raw) { raw = raw.map { prefix($0, columns: divider) } }
+        if let divider = dividerColumn(raw) ?? panelColumn(raw) {
+            whole = whole.map { prefix($0, columns: divider) }
+            raw = Array(whole[off...])
+        }
         let lines = raw.map { $0.trimmingCharacters(in: frame) }
         let pattern = /^([❯›>]\s*)?(\d{1,2})[.)]\s+(.+)$/
         let closing = /^([❯›>]\s*)?(Submit|Next)(\s{3,}.*)?$/
@@ -457,9 +490,16 @@ struct PendingPrompt: Equatable, Sendable {
         }
         var prompt = PendingPrompt(question: question, options: best.options)
         if let q = lines[..<best.start].lastIndex(where: { $0 == question }) {
-            prompt.context = context(raw, above: q)
+            prompt.context = context(whole, above: off + q)
         }
         if let s = best.submit { prompt.submit = (s.label, s.after) }
+        // Esc dismisses it when the keys under it say so: the banner's ×.
+        if let h = hintRow(raw) {
+            let keys = raw[h].trimmingCharacters(in: frame)
+            prompt.cancel = keys.replacingOccurrences(of: #"\([^()]*\)"#, with: "", options: .regularExpression)
+                .range(of: #"\besc(ape)?\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+            if h > best.start { prompt.hints = keys }
+        }
         if best.submit?.selected == true {
             prompt.cursor = best.submit?.after
         } else if let i = best.options.firstIndex(where: \.selected) {
@@ -577,39 +617,90 @@ struct PendingPrompt: Equatable, Sendable {
         return prompt
     }
 
-    /// The panel between the rule above the question and the question:
+    /// What the question at row `q` is about, from the rows above it, read
+    /// by their shape rather than their count: up to the rule that opens the
+    /// panel (─ or ╭), or to the top of the screen when the panel is taller
+    /// than it (`clipped`). In it, blocks part at blank and dashed (╌) rows,
+    /// and a block's rows are either quoted (│) or not. Claude Code's panel:
     ///
     ///     ──────────────────────────────
-    ///      Bash command · from the fork agent
+    ///      Bash command · from the fork agent     title, then detail rows
     ///      Clone plugins repo and fetch PR heads
     ///     ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
-    ///      │ cd ~/x && git clone -q https://github.com/a/plugins
-    ///      │ plugins-rr && git log --oneline -1
+    ///      │ cd ~/x && git clone -q https://    the command: the first quoted block
+    ///      │ github.com/a/plugins plugins-rr
     ///     ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
-    ///      │ Dangerous rm operation not ruled out
+    ///      │ Dangerous rm operation not ruled out   notes: whatever follows it
     ///
     ///      Do you want to proceed?
     ///
-    /// or the older box, with the command indented under the title.
+    /// An older one boxes it (╭) with the command indented. When none of
+    /// this fits, `raw` keeps the rows as the screen shows them. Mirrors
+    /// desktop-native's promptContext (internal/herdr/prompt_context.go).
     static func context(_ raw: [String], above q: Int) -> Context? {
-        let rule: Set<Character> = ["─", "━", "═", "╭", "╮"]
         var i = q - 1
-        while i >= 0, q - i <= 30 {
+        while i >= 0 {
             let t = raw[i].trimmingCharacters(in: .whitespaces)
-            if let f = t.first, rule.contains(f), t.allSatisfy(rule.contains) { break }
+            if !t.isEmpty, t.allSatisfy({ "─━═╭╮".contains($0) }) { break }
             i -= 1
         }
-        guard i >= 0, q - i <= 30 else { return nil }
-        let boxed = raw[i].trimmingCharacters(in: .whitespaces).hasPrefix("╭")
+        let clipped = i < 0
+        let region = Array(raw[(i + 1)..<q])
+        var boxed = !clipped && raw[i].trimmingCharacters(in: .whitespaces).hasPrefix("╭")
+        if clipped {
+            // A box whose top is off the screen: its rows end in │ too.
+            var seen = false
+            boxed = !region.isEmpty
+            for l in region {
+                let t = l.trimmingCharacters(in: .whitespaces)
+                if t.isEmpty { continue }
+                seen = true
+                if !t.hasPrefix("│") || !t.hasSuffix("│") || t.unicodeScalars.count < 2 {
+                    boxed = false
+                    break
+                }
+            }
+            boxed = boxed && seen
+        }
+        // Where the panel's rows wrap: a column short of its rules' width
+        // (or, with none, the screen's).
+        var width = 0
+        for l in raw[max(i, 0)..<q] {
+            let t = l.trimmingCharacters(in: .whitespaces)
+            if !t.isEmpty, t.allSatisfy({ "─━═╭╮╌┄┈╍".contains($0) }) {
+                width = max(width, TerminalCells.width(of: trimRight(l)))
+            }
+        }
+        if width == 0 { width = raw.map { TerminalCells.width(of: trimRight($0)) }.max() ?? 0 }
+        width -= 1
 
-        // Paragraphs, split at blank and dashed lines; quoted ones are `│ …`.
-        var blocks: [(quoted: Bool, indented: Bool, lines: [String])] = []
+        struct Row {
+            /// The row's words, frame and quote bar gone.
+            var text: String
+            /// Where its words end on screen, in cells.
+            var cells: Int
+        }
+        struct Block {
+            var quoted: Bool
+            var indented: Bool
+            var rows: [Row]
+        }
+        var blocks: [Block] = []
         var open = false
-        for var line in raw[(i + 1)..<q] {
+        for l in region {
+            var line = trimRight(l)
+            var edge = width
+            var indented = line.hasPrefix("   ")
             if boxed {
-                line = line.trimmingCharacters(in: .whitespaces)
+                let lead = line.prefix { $0 == " " }.count
+                line = String(line.dropFirst(lead))
                 if line.hasPrefix("│") { line.removeFirst() }
-                if line.hasSuffix("│") { line.removeLast() }
+                if line.hasSuffix("│") {
+                    line.removeLast()
+                    edge = width - 2
+                }
+                indented = line.hasPrefix("   ")
+                line = String(repeating: " ", count: lead + 1) + trimRight(line)
             }
             let t = line.trimmingCharacters(in: .whitespaces)
             if t.isEmpty || t.allSatisfy({ "╌┄┈╍".contains($0) }) {
@@ -617,33 +708,110 @@ struct PendingPrompt: Equatable, Sendable {
                 continue
             }
             let quoted = t.hasPrefix("│")
-            let text = quoted ? String(t.dropFirst()).trimmingCharacters(in: .whitespaces) : t
-            let indented = line.prefix { $0 == " " }.count >= 3
+            var text = t
+            if quoted {
+                // The bar and the one space after it; the rest is the
+                // text's own indent (a heredoc's, a script's).
+                text.removeFirst()
+                if text.hasPrefix(" ") { text.removeFirst() }
+            }
+            let row = Row(text: text, cells: TerminalCells.width(of: line) + (width - edge))
             if open, let last = blocks.last, last.quoted == quoted {
-                blocks[blocks.count - 1].lines.append(text)
+                blocks[blocks.count - 1].rows.append(row)
             } else {
-                blocks.append((quoted, indented, [text]))
+                blocks.append(Block(quoted: quoted, indented: indented, rows: [row]))
                 open = true
             }
         }
-        guard let head = blocks.first, !head.quoted, let title = head.lines.first else { return nil }
-        // The terminal wrapped a command at its width, between words.
-        let join: ([String]) -> String = { title.localizedCaseInsensitiveContains("command") ? $0.joined(separator: " ") : $0.joined(separator: "\n") }
-        var context = Context(title: title, detail: Array(head.lines.dropFirst()))
-        let rest = blocks.dropFirst()
+        // Joins rows the terminal wrapped and keeps the line breaks the text
+        // has: a row ends where the text did when the next row's first word
+        // would have fit after it. A word too long for a row is cut at the
+        // edge (a path, a run of CJK): it goes back together without a space.
+        func unwrap(_ rows: [Row]) -> [String] {
+            var out: [String] = []
+            for (k, r) in rows.enumerated() {
+                if k > 0 {
+                    let prev = rows[k - 1]
+                    if prev.cells + 1 + firstWordCells(r.text) > width {
+                        let full = prev.cells + (r.text.first.map { TerminalCells.width(of: $0) } ?? 0) > width
+                        let sep = full && lastWordCells(prev.text) + firstWordCells(r.text) > width - 4 ? "" : " "
+                        out[out.count - 1] += sep + r.text
+                        continue
+                    }
+                }
+                out.append(r.text)
+            }
+            return out
+        }
+        func lines(_ b: Block) -> String { unwrap(b.rows).joined(separator: "\n") }
+        func prose(_ b: Block) -> String { b.rows.map { $0.text.trimmingCharacters(in: .whitespaces) }.joined(separator: " ") }
+        func rawText() -> Context? {
+            guard let text = screenText(region) else { return nil }
+            return Context(title: "", clipped: clipped, raw: text)
+        }
+        guard let first = blocks.first else { return nil }
+        var context = Context(title: "", clipped: clipped)
+        var rest = blocks[...]
+        if !clipped || !first.quoted && !(boxed && first.indented) {
+            if first.quoted { return rawText() }
+            let head = unwrap(first.rows)
+            if clipped {
+                // The top of the screen is part of something taller: no title.
+                context.detail += head
+            } else {
+                context.title = head[0]
+                context.detail += head.dropFirst()
+            }
+            rest = blocks.dropFirst()
+        }
         if let c = rest.firstIndex(where: \.quoted) {
-            context.command = join(rest[c].lines)
-            for b in rest[..<c] { context.detail.append(b.lines.joined(separator: " ")) }
-            for b in rest[(c + 1)...] { context.notes.append(b.lines.joined(separator: " ")) }
-        } else if boxed, let first = rest.first, first.indented {
-            // The box: the command, then what it does.
-            context.command = first.lines[0]
-            context.detail += first.lines.dropFirst()
-            for b in rest.dropFirst() { context.notes.append(b.lines.joined(separator: " ")) }
+            context.command = lines(rest[c])
+            for b in rest[..<c] { context.detail.append(prose(b)) }
+            for b in rest[(c + 1)...] { context.notes.append(prose(b)) }
+        } else if boxed, let box = rest.first, box.indented {
+            if clipped {
+                // The box's top is gone, and with it where the command began.
+                context.command = lines(box)
+            } else {
+                // The box: the command, then what it does.
+                context.command = box.rows[0].text
+                context.detail += box.rows.dropFirst().map(\.text)
+            }
+            for b in rest.dropFirst() { context.notes.append(prose(b)) }
         } else {
-            return nil
+            return rawText()
         }
         return context
+    }
+
+    private static func trimRight(_ s: String) -> String {
+        var s = Substring(s)
+        while s.last == " " { s.removeLast() }
+        return String(s)
+    }
+
+    /// How wide `s`'s first word is, up to a space: the unit the terminal's
+    /// word wrap moves to the next row (a run of CJK is one too).
+    private static func firstWordCells(_ s: String) -> Int {
+        s.prefix { !$0.isWhitespace }.reduce(0) { $0 + TerminalCells.width(of: $1) }
+    }
+
+    /// How wide `s`'s last word is.
+    private static func lastWordCells(_ s: String) -> Int {
+        s.reversed().prefix { !$0.isWhitespace }.reduce(0) { $0 + TerminalCells.width(of: $1) }
+    }
+
+    /// Rows as the screen shows them, less the indent they share and the
+    /// blank rows around them; nil when they are all blank.
+    private static func screenText(_ rows: [String]) -> String? {
+        let blank: (String) -> Bool = { $0.allSatisfy(\.isWhitespace) }
+        guard let lo = rows.firstIndex(where: { !blank($0) }), let hi = rows.lastIndex(where: { !blank($0) }) else { return nil }
+        let kept = rows[lo...hi]
+        let indent = kept.filter { !blank($0) }.map { $0.prefix { $0 == " " }.count }.min() ?? 0
+        return kept.map { l in
+            let l = trimRight(l)
+            return l.utf8.count >= indent ? String(l.dropFirst(indent)) : ""
+        }.joined(separator: "\n")
     }
 
     private struct Submit {

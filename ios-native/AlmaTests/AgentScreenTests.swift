@@ -656,3 +656,156 @@ final class ScreenFailureTests: XCTestCase {
         XCTAssertNil(ScreenFailure.parse(screen([])), "nothing sent yet")
     }
 }
+
+/// Real panes in desktop-native/internal/herdr/testdata/permission-screens
+/// (see its README), read as desktop reads them (prompt_screens_test.go):
+/// every client reads them the same way.
+@MainActor
+final class PermissionScreenTests: XCTestCase {
+    private func fixture(_ name: String) throws -> String {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("desktop-native/internal/herdr/testdata/permission-screens/\(name)")
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    private func command(_ name: String) throws -> String {
+        var s = try fixture(name)
+        if s.hasSuffix("\n") { s.removeLast() }
+        return s
+    }
+
+    private func parsed(_ screen: String, file: StaticString = #filePath, line: UInt = #line) throws -> (PendingPrompt, PendingPrompt.Context) {
+        let p = try XCTUnwrap(PendingPrompt.parse(ANSIText.strip(screen)), file: file, line: line)
+        let c = try XCTUnwrap(p.context, "prompt \(p), no context", file: file, line: line)
+        return (p, c)
+    }
+
+    private func bash(_ command: String, description: String? = nil) throws -> HerdrToolCall {
+        var input: [String: JSONValue] = ["command": .string(command)]
+        if let description { input["description"] = .string(description) }
+        return try XCTUnwrap(HerdrToolCall(.object(["id": .string("t1"), "name": .string("Bash"), "input": .object(input)])))
+    }
+
+    /// The command on screen is the end of the whole one, row for row (the
+    /// screen's start is cut off), and holds at least `min` rows.
+    private func endsLike(_ got: String, _ whole: String, min: Int, file: StaticString = #filePath, line: UInt = #line) {
+        let g = got.components(separatedBy: "\n")
+        let w = whole.components(separatedBy: "\n").map { s -> String in
+            var s = Substring(s)
+            while s.last == " " { s.removeLast() }
+            return String(s)
+        }
+        guard g.count >= min, g.count <= w.count else {
+            return XCTFail("command has \(g.count) rows, want \(min)...\(w.count):\n\(got)", file: file, line: line)
+        }
+        let tail = Array(w.suffix(g.count))
+        // The first row on screen may be the end of a row the terminal wrapped.
+        XCTAssertTrue(tail[0].hasSuffix(g[0]), "first row \(g[0]) is not the end of \(tail[0])", file: file, line: line)
+        XCTAssertEqual(Array(g.dropFirst()), Array(tail.dropFirst()), file: file, line: line)
+    }
+
+    /// The 2026-11-30 report: a heredoc taller than the pane, its title off
+    /// the top; the card showed the question alone.
+    func testScreenFromReport() throws {
+        let (p, ctx) = try parsed(fixture("screenshot-2026-11-30-112x33.txt"))
+        XCTAssertEqual(p.question, "Do you want to proceed?")
+        XCTAssertEqual(p.options.map(\.label), ["Yes", "No"])
+        XCTAssertTrue(p.cancel)
+        XCTAssertTrue(ctx.clipped)
+        XCTAssertEqual(ctx.title, "")
+        XCTAssertNil(ctx.raw)
+        let cmd = try XCTUnwrap(ctx.command)
+        let whole = try command("heredoc.command")
+        endsLike(cmd, whole, min: 20)
+        XCTAssertTrue(cmd.contains(#"grep -n "^  const draw = () => {" internal/gui/assets/app.js | awk -F: '$1>11700'"#), cmd)
+        XCTAssertTrue(cmd.contains("    const mt = pick.modelPicker && modelTag(tagFor(o.ref, o.tag));"), cmd)
+        let note = "Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous removal. Read the command, and don't go ahead if you can't tell what it does."
+        XCTAssertEqual(ctx.notes, [note])
+        XCTAssertEqual(p.hints, "Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents")
+        // The transcript's call has the whole command, its start included.
+        let a = try XCTUnwrap(p.aligned(with: [bash(whole, description: "Patch app.js")]).context)
+        XCTAssertEqual(a.command, whole)
+        XCTAssertTrue(a.fromCall)
+        XCTAssertEqual(a.title, "Bash command")
+        XCTAssertEqual(a.notes, [note])
+        XCTAssertEqual(a.detail, ["Patch app.js"])
+        // A call whose command the screen's isn't part of stays out.
+        let b = try XCTUnwrap(p.aligned(with: [bash("ls -la")]).context)
+        XCTAssertFalse(b.fromCall)
+        XCTAssertEqual(b.command, ctx.command)
+    }
+
+    /// 50 columns: words cut at the edge, Chinese, a tab, past the top.
+    func testLongNarrow() throws {
+        let (p, ctx) = try parsed(fixture("long-narrow-50x30.ansi"))
+        XCTAssertEqual(p.options.count, 4)
+        XCTAssertTrue(ctx.clipped)
+        let cmd = try XCTUnwrap(ctx.command)
+        let whole = try command("long.command")
+        // A word cut at the right edge is one word again.
+        for w in ["a-very-long-directory-name/with/many/nested/levels/and/a/file-name-that-goes-on.txt", "'s/说明/描述/g'", "rm -f /tmp/claude-501/long-out.tsv"] {
+            XCTAssertTrue(cmd.contains(w), "\(w) not in:\n\(cmd)")
+        }
+        // The terminal shows the tab as a space; else row for row.
+        endsLike(cmd, whole.replacingOccurrences(of: "\t", with: " "), min: 3)
+        XCTAssertEqual(ctx.notes, ["sed command contains operations that require explicit approval (e.g., write commands, execute commands)"])
+        XCTAssertEqual(p.hints, "Esc to cancel · Tab to amend")
+        let a = try XCTUnwrap(p.aligned(with: [bash(whole)]).context)
+        XCTAssertEqual(a.command, whole)
+        XCTAssertTrue(a.fromCall)
+    }
+
+    /// The panel's rule is 39 rows above the question: all of it is read.
+    func testWholePanel() throws {
+        for name in ["heredoc-full-120x75.txt", "heredoc-full-120x75.ansi"] {
+            let (p, ctx) = try parsed(fixture(name))
+            XCTAssertFalse(ctx.clipped, name)
+            XCTAssertEqual(ctx.title, "Bash command", name)
+            XCTAssertEqual(ctx.command, try command("heredoc.command"), name)
+            XCTAssertEqual(ctx.detail, [#"Tip: auto mode handles these prompts for you — choose "switch to auto mode" below"#, "Run the cmd.txt script verbatim"], name)
+            XCTAssertEqual(ctx.notes, ["This command requires approval"], name)
+            XCTAssertEqual(p.options.count, 4, name)
+            XCTAssertEqual(p.hints, "Esc to cancel · Tab to amend", name)
+        }
+    }
+
+    func testOverflow() throws {
+        let (p, ctx) = try parsed(fixture("heredoc-overflow-112x33.txt"))
+        XCTAssertTrue(ctx.clipped)
+        XCTAssertEqual(p.options.count, 4)
+        endsLike(try XCTUnwrap(ctx.command), try command("heredoc.command"), min: 20)
+        XCTAssertEqual(ctx.notes, ["This command requires approval"])
+    }
+
+    func testNarrowCJK() throws {
+        let (p, ctx) = try parsed(fixture("cjk-narrow-56x30.txt"))
+        XCTAssertFalse(ctx.clipped)
+        XCTAssertEqual(ctx.title, "Bash command")
+        // One line, wrapped five times, some of it mid-phrase.
+        XCTAssertEqual(ctx.command, try command("cjk.command"))
+        XCTAssertEqual(ctx.detail, [#"Tip: auto mode handles these prompts for you — choose "switch to auto mode" below"#, "Run the narrow.txt command verbatim"])
+        XCTAssertEqual(ctx.notes, ["This command requires approval"])
+        XCTAssertEqual(p.options[1].label, "Yes, and don’t ask again for: printf *")
+    }
+
+    func testQuotedNote() throws {
+        let (_, ctx) = try parsed(fixture("rm-note-100x40.ansi"))
+        XCTAssertEqual(ctx.title, "Bash command")
+        XCTAssertEqual(ctx.detail, ["Run the rm.txt command verbatim"])
+        XCTAssertEqual(ctx.command, "d=$(mktemp -d /tmp/claude-501/prx.XXXX); cat > \"$d/a.txt\" <<EOF\nx ${HOME%/*} $(echo '\"';)\nEOF\nrm -rf \"$d\"/${X:-a}.txt \"$d\"")
+        XCTAssertEqual(ctx.notes, ["Dangerous rm operation on possibly-empty variable path: \"$d\"/${X:-a}.txt in `rm -rf \"$d\"/${X:-a}.txt \"$d\"` (use a literal path: this check cannot verify part of this target)"])
+    }
+
+    /// Rows that read as no panel are kept as the screen shows them.
+    func testRawFallback() throws {
+        var (_, ctx) = try parsed("──────────────────────────────\n Quick safety check: do you trust\n this folder?\n\n   Security guide\n\n Trust it?\n ❯ 1. Yes\n   2. No")
+        XCTAssertEqual(ctx.raw, "Quick safety check: do you trust\nthis folder?\n\n  Security guide")
+        XCTAssertNil(ctx.command)
+        (_, ctx) = try parsed("──────────────────────────────\n │ quoted first\n   odd   layout\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No")
+        XCTAssertEqual(ctx.raw, "│ quoted first\n  odd   layout")
+        XCTAssertNil(ctx.command)
+        // Nothing above the question: nothing to show.
+        XCTAssertNil(try XCTUnwrap(PendingPrompt.parse("Pick one\n❯ 1. Red\n  2. Blue")).context)
+    }
+}

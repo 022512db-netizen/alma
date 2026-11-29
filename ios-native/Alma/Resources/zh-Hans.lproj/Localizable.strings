@@ -1353,3 +1353,8 @@
 "Quote selection" = "引用选中内容";
 "Select a passage" = "选择一段文字";
 "Added to the message as a reference" = "已作为参考加入消息";
+
+/* A herdr permission card (AgentPaneView PromptContextView): the label over a command whose panel title is off the screen, and the toggle that unfolds a long command. */
+"Command" = "命令";
+"Show all %lld lines" = "展开全部（%lld 行）";
+"Show less" = "收起";

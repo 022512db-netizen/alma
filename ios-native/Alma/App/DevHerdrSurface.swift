@@ -656,7 +656,10 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 }
             }
             let paneID = params?["pane_id"]?.string ?? ""
-            var screen = paneID == "p9" ? DevHerdrFixture.agyScreen : paneID == "p1" ? (trust ? DevHerdrFixture.trustScreen : edit ? DevHerdrFixture.editScreen : DevHerdrFixture.screen) : ""
+            // ALMA_DEV_HERDR_SCREEN: p1's screen as given (a permission-screens
+            // fixture, from HerdrShotsUITests).
+            let given = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SCREEN"]
+            var screen = paneID == "p9" ? DevHerdrFixture.agyScreen : paneID == "p1" ? (given ?? (trust ? DevHerdrFixture.trustScreen : edit ? DevHerdrFixture.editScreen : DevHerdrFixture.screen)) : ""
             // What the phone typed, echoed as a shell would: a line per
             // Enter, then the input line ("❯ "), so a UI test reads it back.
             let echo = lock.withLock { () -> (sent: [String], input: String) in

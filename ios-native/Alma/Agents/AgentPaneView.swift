@@ -1719,27 +1719,30 @@ private struct PromptContextView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(context.title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Theme.Text.secondary)
+            if context.raw == nil || !context.title.isEmpty {
+                Text(context.title.isEmpty ? String(localized: "Command") : context.title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.Text.secondary)
+            }
             ForEach(Array(context.detail.enumerated()), id: \.offset) { _, line in
                 Text(line).font(.footnote).foregroundStyle(Theme.Text.primary)
             }
             if let command = context.command {
-                Text(command)
-                    .font(.system(.footnote, design: .monospaced))
-                    .foregroundStyle(Theme.Text.primary)
-                    .lineLimit(6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(Theme.Text.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .onTapGesture(perform: showAll)
-                    .contextMenu {
-                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = command }
-                    }
-                    .accessibilityHint("Shows the screen")
+                PromptCommandView(command: command, clipped: context.clipped && !context.fromCall, showScreen: showAll)
+            }
+            if let raw = context.raw {
+                ScrollView(.vertical) {
+                    Text(raw)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(Theme.Text.secondary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: PromptCommandView.lineHeight(.caption1) * 12 + 16)
+                .background(Theme.Text.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             ForEach(Array(context.notes.enumerated()), id: \.offset) { _, note in
                 Label(note, systemImage: "exclamationmark.triangle")
@@ -1747,6 +1750,99 @@ private struct PromptContextView: View {
                     .foregroundStyle(Theme.Text.secondary)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The command a permission asks to run, monospaced and wrapped, never cut
+/// short without saying so: past `collapsed` lines it folds, with a toggle
+/// that says how many there are. A command whose start is above the screen
+/// opens with ⋯.
+private struct PromptCommandView: View {
+    let command: String
+    /// Its start is off the top of the screen, and the transcript hadn't it.
+    var clipped = false
+    var showScreen: () -> Void
+    @State private var expanded = false
+    /// The command's height laid out whole, and as shown.
+    @State private var fullHeight: CGFloat = 0
+    @State private var shownHeight: CGFloat = 0
+
+    /// Folded, it shows this many lines; unfolded it keeps that height and
+    /// scrolls through the rest, since a prompt card with several choices
+    /// already reaches the top of a phone's screen.
+    static let collapsed = 12
+
+    static func lineHeight(_ style: UIFont.TextStyle) -> CGFloat {
+        UIFont.monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: style).pointSize, weight: .regular).lineHeight
+    }
+
+    private var lines: Int { command.components(separatedBy: "\n").count }
+    /// Lines as laid out at this width (a long line wraps onto several).
+    private var wrapped: Int {
+        guard fullHeight > 0 else { return lines }
+        return max(lines, Int((fullHeight / Self.lineHeight(.footnote)).rounded()))
+    }
+    private var folds: Bool { expanded || fullHeight > shownHeight + 1 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            box
+            if folds {
+                Button {
+                    withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.22)) { expanded.toggle() }
+                } label: {
+                    Text(expanded ? String(localized: "Show less") : String(localized: "Show all \(lines > Self.collapsed ? lines : wrapped) lines"))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Theme.accent)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 4)
+            }
+        }
+    }
+
+    private var box: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return Group {
+            if expanded {
+                ScrollView(.vertical) { text.fixedSize(horizontal: false, vertical: true) }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollIndicatorsFlash(onAppear: true)
+                    .frame(height: max(shownHeight, 1) + (clipped ? Self.lineHeight(.footnote) : 0))
+            } else {
+                text.lineLimit(Self.collapsed)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(Theme.Text.primary.opacity(0.06), in: shape)
+        .contentShape(shape)
+        .onTapGesture(perform: showScreen)
+        .contextMenu {
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = command }
+        }
+        .accessibilityHint("Shows the screen")
+    }
+
+    private var text: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if clipped {
+                Text("⋯").foregroundStyle(Theme.Text.secondary).accessibilityHidden(true)
+            }
+            Text(command)
+                .foregroundStyle(Theme.Text.primary)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if !expanded { shownHeight = $0 } }
+                .background {
+                    // The whole command, unseen, to tell whether it folds.
+                    Text(command)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .hidden()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
+                }
+        }
+        .font(.system(.footnote, design: .monospaced))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -1913,6 +2009,14 @@ private struct AgentPromptBanner: View {
                 if let submit = prompt.submit, prompt.cursor != nil {
                     submitButton(submit.label, in: prompt, ready: prompt.options.contains { $0.checked == true })
                 }
+            }
+            // The keys line under the choices, as the screen has it.
+            if let hints = prompt?.hints, !hints.isEmpty {
+                Text(hints)
+                    .font(.caption)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .lineLimit(2)
+                    .padding(.horizontal, 4)
             }
         }
         // Its own height, always: a sheet coming and going squeezes the
