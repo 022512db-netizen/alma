@@ -1,10 +1,10 @@
 package herdr
 
-// Archived chats (electron/herdr/archive.ts): herdr tabs the computer's
-// Alma closed to free memory, idle ones in a workspace over its tab limit,
-// or ones the user archived. Each keeps what opens the same session again.
-// The count comes on the events socket (`archived`); the list, the
-// settings and the actions are /api/herdr/archive*.
+// Archived chats (electron/herdr/archive.ts): herdr tabs the user archived.
+// Each keeps what opens the same session again. Alma never archives a chat
+// by itself (postmortem/356): idle chats go to sleep and keep their tab.
+// The count comes on the events socket (`archived`); the list and the
+// actions are /api/herdr/archive*.
 
 import (
 	"context"
@@ -18,7 +18,7 @@ import (
 type ArchivedChat struct {
 	ID         string
 	ArchivedAt time.Time
-	// Manual: the user archived it, rather than the tab limit.
+	// Manual: the user archived it, rather than the old idle sweep.
 	Manual bool
 	// WorkspaceID is the herdr workspace it was in; Workspace its label.
 	WorkspaceID string
@@ -40,13 +40,6 @@ func (c ArchivedChat) Name() string {
 	return string(c.Agent)
 }
 
-// ArchiveSettings is when chats are archived by themselves.
-type ArchiveSettings struct {
-	Enabled   bool
-	MaxTabs   int
-	IdleHours float64
-}
-
 // Archivable says whether an agent's chat can be archived (it can
 // be opened again later).
 func Archivable(agent AgentKind) bool {
@@ -55,21 +48,6 @@ func Archivable(agent AgentKind) bool {
 		return true
 	}
 	return false
-}
-
-func parseArchiveSettings(v any) ArchiveSettings {
-	m := jobj(v)
-	out := ArchiveSettings{Enabled: true, MaxTabs: 6, IdleHours: 3}
-	if b, ok := m["enabled"].(bool); ok {
-		out.Enabled = b
-	}
-	if n, ok := jnum(m, "max_tabs"); ok {
-		out.MaxTabs = n
-	}
-	if f, ok := m["idle_hours"].(float64); ok {
-		out.IdleHours = f
-	}
-	return out
 }
 
 func parseArchived(v any) []ArchivedChat {
@@ -115,33 +93,18 @@ func archiveErr(r Response) error {
 	return nil
 }
 
-// Archive reads the archived chats, newest first, and the settings.
-func (s *Store) Archive(ctx context.Context) (ArchiveSettings, []ArchivedChat, error) {
+// Archive reads the archived chats, newest first.
+func (s *Store) Archive(ctx context.Context) ([]ArchivedChat, error) {
 	r, err := s.Backend.Get(ctx, "/api/herdr/archive")
 	if err != nil {
-		return ArchiveSettings{}, nil, err
+		return nil, err
 	}
 	if err := archiveErr(r); err != nil {
-		return ArchiveSettings{}, nil, err
+		return nil, err
 	}
-	m := jobj(r.JSON)
-	chats := parseArchived(m["chats"])
+	chats := parseArchived(jobj(r.JSON)["chats"])
 	s.update(func(st *State) { st.Archived = len(chats) })
-	return parseArchiveSettings(m["settings"]), chats, nil
-}
-
-// SetArchiveSettings changes when chats are archived by themselves.
-func (s *Store) SetArchiveSettings(ctx context.Context, v ArchiveSettings) (ArchiveSettings, error) {
-	r, err := s.Backend.Put(ctx, "/api/herdr/archive/settings", map[string]any{
-		"enabled": v.Enabled, "max_tabs": v.MaxTabs, "idle_hours": v.IdleHours,
-	})
-	if err != nil {
-		return v, err
-	}
-	if err := archiveErr(r); err != nil {
-		return v, err
-	}
-	return parseArchiveSettings(jobj(r.JSON)["settings"]), nil
+	return chats, nil
 }
 
 // ArchivePane archives the chat in a pane: its tab closes, and it goes on

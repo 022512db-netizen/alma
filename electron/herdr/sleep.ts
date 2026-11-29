@@ -12,8 +12,8 @@
  * client, a key) wakes it: the agent starts again on its session and then
  * gets the input.
  *
- * Archiving (archive.ts) goes further and closes the tab; sleeping keeps
- * the tab, so it comes first.
+ * Sleeping is what keeps the number of agents down: Alma never closes a
+ * chat by itself (archiving, archive.ts, is only ever the user's doing).
  */
 import fs from 'fs';
 import os from 'os';
@@ -459,7 +459,7 @@ export interface SweepHolder {
 export const SWEEP_HOLD_MS = 10 * 60_000;
 
 /**
- * Whether this server may sweep (sleep, archive) now: one server per herdr
+ * Whether this server may sweep (sleep, restore) now: one server per herdr
  * does. The person's own Alma takes over from any other; another (a
  * sandbox, a second data folder) sweeps only while no live one holds it,
  * since it knows nothing of the chats open in the person's Alma. Claims

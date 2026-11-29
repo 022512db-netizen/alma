@@ -492,9 +492,8 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     init(reachable: Bool) { self.reachable = reachable }
     /// The Mac's pinned chats.
     private var pins: [String] = []
-    /// The Mac's archived chats, newest first, and how it archives.
+    /// The Mac's archived chats, newest first.
     private var archived: [JSONValue] = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ARCHIVED"] == "0" ? [] : DevHerdrFixture.archived
-    private var archiveSettings: [String: JSONValue] = ["enabled": true, "max_tabs": 6, "idle_hours": 3]
     /// The herdr events socket, told when the archive changes.
     private weak var events: FakeSocket?
     /// Folders made from the phone (POST /api/fs/mkdir), by parent.
@@ -699,10 +698,6 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     private func archiveRoute(_ method: String, _ path: String, body: JSONValue?) -> JSONValue {
         var changed = false
         let out: JSONValue = lock.withLock {
-            if path.hasPrefix("/api/herdr/archive/settings") {
-                for key in ["enabled", "max_tabs", "idle_hours"] { if let v = body?[key] { archiveSettings[key] = v } }
-                return ["settings": .object(archiveSettings)]
-            }
             if path.hasPrefix("/api/herdr/archive/reopen") {
                 let id = body?["id"]?.string
                 guard let i = archived.firstIndex(where: { $0["id"]?.string == id }) else {
@@ -736,7 +731,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 changed = true
                 return ["chat": chat]
             }
-            return ["settings": .object(archiveSettings), "chats": .array(archived)]
+            return ["settings": ["enabled": false], "chats": .array(archived)]
         }
         if changed, let events = lock.withLock({ events }) { events.push(archivedEvent()) }
         return out

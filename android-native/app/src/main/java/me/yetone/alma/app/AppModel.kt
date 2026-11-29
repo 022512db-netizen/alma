@@ -388,6 +388,12 @@ class AppModel {
         api = AlmaApi(b)
     }
 
+    /** Tests: [a] as the paired computer's agents. */
+    @androidx.annotation.VisibleForTesting
+    internal fun useAgentsForTesting(a: AgentsModel) {
+        agents = a
+    }
+
     fun connect() {
         val pairing = pairing ?: return
         if (backend != null) return

@@ -10,7 +10,7 @@ import org.junit.Test
  *  chats can be archived. */
 class AgentArchiveTest {
     private val answer = """
-        {"settings":{"enabled":false,"max_tabs":4,"idle_hours":6},
+        {"settings":{"enabled":false},
          "chats":[
            {"id":"old","archived_at":1700000000000,"reason":"auto","workspace_id":"w1","workspace":"alma","folder":"/x/alma",
             "tab":"3","title":"","agent":"codex","session":"s1","cwd":null,"args":[],"last_active_at":null},
@@ -22,7 +22,6 @@ class AgentArchiveTest {
 
     @Test fun readsTheListNewestFirst() {
         val a = HerdrArchive.from(JsonValue.parse(answer))!!
-        assertEquals(ArchiveSettings(enabled = false, maxTabs = 4, idleHours = 6.0), a.settings)
         // A chat without an id can't be reopened or forgotten: it is left out.
         assertEquals(listOf("new", "old"), a.chats.map { it.id })
         val c = a.chats[0]
@@ -44,8 +43,11 @@ class AgentArchiveTest {
         assertNull(HerdrArchive.from(null))
     }
 
-    @Test fun missingSettingsTakeTheComputersDefaults() {
-        assertEquals(ArchiveSettings(true, 6, 3.0), ArchiveSettings.from(JsonValue.parse("{}")))
+    @Test fun anOldComputersAutoArchiveSettingsAreIgnored() {
+        // The computer never archives by itself now (postmortem/356): its
+        // settings, old or new, aren't read; the list is all there is.
+        val a = HerdrArchive.from(JsonValue.parse("""{"settings":{"enabled":true,"max_tabs":6,"idle_hours":3},"chats":[]}"""))!!
+        assertEquals(HerdrArchive(emptyList()), a)
     }
 
     @Test fun aRowIsNamedByItsTitleThenItsTabThenItsAgent() {
@@ -57,14 +59,6 @@ class AgentArchiveTest {
         assertEquals("Claude Code", chat("", "3").displayName)
         assertEquals("Codex", chat("", "Tab 2", "codex").displayName)
         assertEquals("mystery", chat("", "", "mystery").displayName)
-    }
-
-    @Test fun idleChoicesKeepAnHourSetElsewhere() {
-        assertEquals(ArchiveSettings.IDLE_CHOICES, ArchiveSettings(idleHours = 3.0).idleChoices)
-        assertEquals(listOf(1.0, 2.0, 3.0, 4.0, 6.0, 12.0, 24.0), ArchiveSettings(idleHours = 4.0).idleChoices)
-        assertEquals("1 hour", ArchiveSettings.idleLabel(1.0))
-        assertEquals("12 hours", ArchiveSettings.idleLabel(12.0))
-        assertEquals("1.5 hours", ArchiveSettings.idleLabel(1.5))
     }
 
     @Test fun onlyAgentsWhoseSessionsOpenAgainCanBeArchived() {

@@ -1,6 +1,6 @@
-// The archived chats: idle tabs the computer closed to free memory, or the
-// user archived by hand. A tap opens one again; Forget takes it off the list.
-// Above them, whether the computer archives idle chats by itself.
+// The archived chats: tabs the user archived. A tap opens one again; Forget
+// takes it off the list. The computer never archives a chat by itself
+// (postmortem/356): an idle one goes to sleep and keeps its tab.
 
 package me.yetone.alma.agents
 
@@ -15,10 +15,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.design.*
@@ -36,9 +34,6 @@ fun ArchivedChatsView(workspaceID: String? = null) {
     var failure by remember { mutableStateOf<Pair<String, String>?>(null) }
     /** The chat being opened again. */
     var reopening by remember { mutableStateOf<String?>(null) }
-    var advanced by remember { mutableStateOf(false) }
-    /** Tabs per workspace while the stepper is still being tapped. */
-    var pendingTabs by remember { mutableStateOf<Int?>(null) }
 
     suspend fun load() {
         try {
@@ -55,26 +50,6 @@ fun ArchivedChatsView(workspaceID: String? = null) {
         onDispose { agents?.archiveShown = false }
     }
     LaunchedEffect(agents) { load() }
-
-    fun change(enabled: Boolean? = null, maxTabs: Int? = null, idleHours: Double? = null) {
-        val model = agents ?: return
-        scope.launch {
-            try {
-                model.setArchiveSettings(enabled, maxTabs, idleHours)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                failure = "Couldn't change the setting" to ErrorText.of(e, e.toString())
-            }
-        }
-    }
-    // One write when the taps stop, not one a tap.
-    LaunchedEffect(pendingTabs) {
-        val v = pendingTabs ?: return@LaunchedEffect
-        delay(400)
-        change(maxTabs = v)
-        pendingTabs = null
-    }
 
     fun reopen(chat: ArchivedChat) {
         val model = agents ?: return
@@ -127,28 +102,7 @@ fun ArchivedChatsView(workspaceID: String? = null) {
         },
     ) {
         if (archive == null) return@AgentListPage
-        val settings = archive.settings
-        item("auto") {
-            IosSection(modifier = Modifier.padding(top = 27.dp)) {
-                IosRow(separator = false) {
-                    T("Archive idle chats automatically", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
-                    Spacer(Modifier.width(10.dp))
-                    IosToggle(settings.enabled, { change(enabled = it) })
-                }
-            }
-        }
-        item("advanced") {
-            AdvancedSection(advanced, { advanced = !advanced }) {
-                IosRow {
-                    T("Tabs per workspace", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
-                    val tabs = pendingTabs ?: settings.maxTabs
-                    T("$tabs", IosFont.body.copy(fontFeatureSettings = "tnum"), Sys.secondaryLabel)
-                    Spacer(Modifier.width(12.dp))
-                    CountStepper(tabs, ArchiveSettings.TAB_RANGE) { pendingTabs = it }
-                }
-                IdleRow(settings) { change(idleHours = it) }
-            }
-        }
+        item("top") { Spacer(Modifier.height(18.dp)) }
         val groups = archiveGroups(archive.chats, space, snapshot)
         if (groups.isEmpty()) {
             item("none") {
@@ -229,52 +183,6 @@ private fun RowScope.ArchivedLines(chat: ArchivedChat, busy: Boolean) {
     if (busy) {
         Spacer(Modifier.width(8.dp))
         Spinner()
-    }
-}
-
-/** "Idle for": how long a chat sits unused before it may be archived. */
-@Composable
-private fun IdleRow(settings: ArchiveSettings, pick: (Double) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IosRow(onClick = { open = true }, separator = false) {
-            T("Idle for", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
-            T(ArchiveSettings.idleLabel(settings.idleHours), IosFont.body, Sys.secondaryLabel, maxLines = 1)
-            Spacer(Modifier.width(6.dp))
-            Sym("chevron.up.chevron.down", IosFont.footnote, Sys.secondaryLabel)
-        }
-        IosMenu(
-            open, { open = false },
-            settings.idleChoices.map { h -> MenuItem(ArchiveSettings.idleLabel(h), checked = h == settings.idleHours) { pick(h) } },
-            offset = DpOffset((-12).dp, 48.dp),
-            alignment = Alignment.TopEnd,
-        )
-    }
-}
-
-/** UIStepper: a capsule split into − and +. */
-@Composable
-private fun CountStepper(value: Int, range: IntRange, onChange: (Int) -> Unit) {
-    Row(
-        Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(Theme.Surface.composer),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        StepperHalf("minus", "Fewer", value > range.first) { onChange(value - 1) }
-        Box(Modifier.width(1.dp).height(18.dp).background(Sys.separator))
-        StepperHalf("plus", "More", value < range.last) { onChange(value + 1) }
-    }
-}
-
-@Composable
-private fun StepperHalf(symbol: String, label: String, enabled: Boolean, tap: () -> Unit) {
-    Box(
-        Modifier.width(47.dp).fillMaxHeight().pressable(enabled, scale = 1f, dim = 0.5f) {
-            Haptics.selection()
-            tap()
-        },
-        contentAlignment = Alignment.Center,
-    ) {
-        Sym(symbol, 15.dp, if (enabled) Theme.Text.primary else Sys.tertiaryLabel, contentDescription = label)
     }
 }
 

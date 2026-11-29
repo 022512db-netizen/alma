@@ -5841,10 +5841,6 @@
         "archive": {
             "title": "Archived chats",
             "menu": "Archived chats…",
-            "auto": "Archive idle chats automatically",
-            "advanced": "Advanced",
-            "maxTabs": "Tabs kept per workspace",
-            "idleHours": "Hours idle before archiving",
             "empty": "No archived chats",
             "reopen": "Reopen",
             "forget": "Remove from list",

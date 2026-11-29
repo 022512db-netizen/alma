@@ -19,7 +19,6 @@ func TestArchive(t *testing.T) {
 		{"id": "b", "archived_at": 2000, "reason": "manual", "workspace": "app", "title": "fix login", "agent": "claude", "session": "s2"},
 		{"id": "a/1", "archived_at": 1000, "reason": "auto", "workspace": "app", "tab": "build", "agent": "codex", "session": "s1"},
 	}
-	settings := map[string]any{"enabled": true, "max_tabs": 6, "idle_hours": 3}
 	var calls []string
 	msgs := make(chan any, 8)
 	mux := http.NewServeMux()
@@ -38,15 +37,7 @@ func TestArchive(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"chat": map[string]any{"id": "c"}})
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"settings": settings, "chats": chats})
-	})
-	mux.HandleFunc("/api/herdr/archive/settings", func(w http.ResponseWriter, r *http.Request) {
-		var b map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&b)
-		mu.Lock()
-		defer mu.Unlock()
-		settings = map[string]any{"enabled": b["enabled"], "max_tabs": 4, "idle_hours": b["idle_hours"]}
-		_ = json.NewEncoder(w).Encode(map[string]any{"settings": settings})
+		_ = json.NewEncoder(w).Encode(map[string]any{"settings": map[string]any{"enabled": false}, "chats": chats})
 	})
 	mux.HandleFunc("/api/herdr/archive/reopen", func(w http.ResponseWriter, r *http.Request) {
 		var b map[string]any
@@ -96,23 +87,15 @@ func TestArchive(t *testing.T) {
 		t.Fatalf("archived %d, want 2", n)
 	}
 
-	set, list, err := s.Archive(ctx)
+	list, err := s.Archive(ctx)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if set != (ArchiveSettings{Enabled: true, MaxTabs: 6, IdleHours: 3}) {
-		t.Fatalf("settings %+v", set)
 	}
 	if len(list) != 2 || list[0].Name() != "fix login" || !list[0].Manual || list[1].Name() != "build" || list[1].Manual || list[1].Agent != "codex" {
 		t.Fatalf("list %+v", list)
 	}
 	if list[0].ArchivedAt.UnixMilli() != 2000 {
 		t.Fatalf("archived at %v", list[0].ArchivedAt)
-	}
-
-	got, err := s.SetArchiveSettings(ctx, ArchiveSettings{Enabled: false, MaxTabs: 0, IdleHours: 1.5})
-	if err != nil || got != (ArchiveSettings{Enabled: false, MaxTabs: 4, IdleHours: 1.5}) {
-		t.Fatalf("set settings %+v, %v", got, err)
 	}
 
 	if err := s.ArchivePane(ctx, "p1"); err != nil {
@@ -142,7 +125,7 @@ func TestArchiveOldHost(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	s := NewStore(BackendFor(LocalHostID, srv.URL, ""))
-	_, _, err := s.Archive(context.Background())
+	_, err := s.Archive(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "Update Alma") {
 		t.Fatalf("err %v", err)
 	}

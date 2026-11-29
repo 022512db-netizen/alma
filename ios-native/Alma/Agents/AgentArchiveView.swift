@@ -1,31 +1,16 @@
-// Archived chats: tabs the Mac closed to free itself (a workspace over its
-// tab limit, its chats idle for hours) or the user archived, kept to open
-// again with the same agent session (electron/herdr/archive.ts).
+// Archived chats: tabs the user archived, kept to open again with the same
+// agent session (electron/herdr/archive.ts). The Mac never archives a chat
+// by itself (postmortem/356): an idle one goes to sleep and keeps its tab.
 
 import SwiftUI
 
 /// What GET /api/herdr/archive answers.
 struct HerdrArchive: Equatable {
-    struct Settings: Equatable {
-        var enabled: Bool
-        var maxTabs: Int
-        var idleHours: Double
-
-        init?(_ j: JSONValue?) {
-            guard let j, let enabled = j["enabled"]?.bool else { return nil }
-            self.enabled = enabled
-            maxTabs = j["max_tabs"]?.int ?? 6
-            idleHours = j["idle_hours"]?.double ?? 3
-        }
-    }
-
-    var settings: Settings
     /// Newest first.
     var chats: [HerdrArchivedChat]
 
     init?(_ j: JSONValue?) {
-        guard let settings = Settings(j?["settings"]), let list = j?["chats"]?.array else { return nil }
-        self.settings = settings
+        guard let list = j?["chats"]?.array else { return nil }
         chats = list.compactMap(HerdrArchivedChat.init)
     }
 }
@@ -72,9 +57,7 @@ struct HerdrArchivedChat: Identifiable, Equatable {
     }
 }
 
-/// The archived chats, newest first: a tap opens one again. Below them,
-/// whether idle chats are archived by themselves, and the rarer knobs
-/// under Advanced.
+/// The archived chats, newest first: a tap opens one again.
 struct ArchivedChatsView: View {
     /// Only this workspace's chats; nil is every workspace's, each under
     /// its own heading.
@@ -82,11 +65,6 @@ struct ArchivedChatsView: View {
     @AppEnvironment private var app
     @State private var reopening: String?
     @State private var failure: (title: String, message: String)?
-    @State private var showsAdvanced = false
-    /// The tab limit while the stepper is being pressed; saved once it rests.
-    @State private var maxTabsDraft: Int?
-
-    private static let idleChoices: [Double] = [1, 2, 3, 6, 12, 24]
 
     var body: some View {
         let agents = app.agents
@@ -126,27 +104,6 @@ struct ArchivedChatsView: View {
                     if space == nil { Text(group.label) }
                 }
             }
-            if let settings = archive?.settings {
-                Section {
-                    Toggle("Archive idle chats automatically", isOn: Binding(get: { settings.enabled }, set: { on in
-                        save { try await $0.setArchiveSettings(enabled: on) }
-                    }))
-                    .tint(Theme.accent)
-                    DisclosureGroup("Advanced", isExpanded: $showsAdvanced) {
-                        let maxTabs = maxTabsDraft ?? settings.maxTabs
-                        Stepper(value: Binding(get: { maxTabs }, set: { maxTabsDraft = $0 }), in: 1...30) {
-                            LabeledContent("Tabs per workspace", value: "\(maxTabs)")
-                        }
-                        Picker("Idle for", selection: Binding(get: { settings.idleHours }, set: { hours in
-                            save { try await $0.setArchiveSettings(idleHours: hours) }
-                        })) {
-                            ForEach(Self.choices(settings.idleHours), id: \.self) { hours in
-                                Text(Self.hours(hours)).tag(hours)
-                            }
-                        }
-                    }
-                }
-            }
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
@@ -158,15 +115,6 @@ struct ArchivedChatsView: View {
         .refreshable { await agents?.loadArchive() }
         .onAppear { agents?.archiveShown += 1 }
         .onDisappear { agents?.archiveShown -= 1 }
-        // The tab limit goes to the Mac once the stepper rests: each step
-        // would archive chats on the way down.
-        .task(id: maxTabsDraft) {
-            guard let draft = maxTabsDraft else { return }
-            try? await Task.sleep(for: .milliseconds(700))
-            guard !Task.isCancelled else { return }
-            save { try await $0.setArchiveSettings(maxTabs: draft) }
-            maxTabsDraft = nil
-        }
         .alert(failure?.title ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -231,25 +179,6 @@ struct ArchivedChatsView: View {
                 failure = (String(localized: "Couldn't forget the chat"), error.localizedDescription)
             }
         }
-    }
-
-    private func save(_ change: @escaping (AgentsModel) async throws -> Void) {
-        guard let agents = app.agents else { return }
-        Task {
-            do { try await change(agents) } catch {
-                Haptics.notify(.error)
-                failure = (String(localized: "Couldn't change the setting"), error.localizedDescription)
-            }
-        }
-    }
-
-    /// The usual choices, and the Mac's own if it is another.
-    private static func choices(_ current: Double) -> [Double] {
-        idleChoices.contains(current) ? idleChoices : (idleChoices + [current]).sorted()
-    }
-
-    private static func hours(_ h: Double) -> String {
-        Duration.seconds(h * 3600).formatted(.units(allowed: [.hours, .minutes], width: .wide))
     }
 }
 

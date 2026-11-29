@@ -36,4 +36,14 @@ final class ArchiveGroupsTests: XCTestCase {
         let late = [chat("n", "w8", "zeta"), chat("o", "w9", "beta"), chat("p", "w7", "web")]
         XCTAssertEqual(ArchivedChatsView.groups(late, in: nil, snapshot: gone).map(\.label), ["web", "beta", "zeta"])
     }
+
+    /// An older Mac still sends its auto-archive settings: only the chats are read,
+    /// and nothing on the page can turn archiving on again (postmortem/356).
+    func testOldMacsAutoArchiveSettingsAreIgnored() {
+        let j = JSONValue.parse(#"{"settings":{"enabled":true,"max_tabs":6,"idle_hours":3,"sleep_enabled":true},"chats":[{"id":"a","archived_at":2000,"agent":"claude","title":"Release"},{"id":"b","archived_at":1000,"agent":"codex"}]}"#)
+        let archive = HerdrArchive(j)
+        XCTAssertEqual(archive?.chats.map(\.id), ["a", "b"])
+        XCTAssertEqual(archive?.chats.first?.displayTitle, "Release")
+        XCTAssertNil(HerdrArchive(JSONValue.parse(#"{"settings":{"enabled":false}}"#)))
+    }
 }

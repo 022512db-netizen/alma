@@ -21,7 +21,7 @@ func TestE2EHdsArchive(t *testing.T) {
 
 func hdsArchiveCase(t *testing.T, dark bool) {
 	now := time.Now().UnixMilli()
-	hdcFakeArchive = fmt.Sprintf(`{"settings":{"enabled":true,"max_tabs":6,"idle_hours":3},"chats":[
+	hdcFakeArchive = fmt.Sprintf(`{"settings":{"enabled":true,"max_tabs":6,"idle_hours":3,"sleep_enabled":true},"chats":[
 		{"id":"a","archived_at":%d,"reason":"auto","workspace":"alma","title":"Fix the login redirect loop","agent":"claude","session":"s7"},
 		{"id":"b","archived_at":%d,"reason":"auto","workspace":"alma","tab":"release notes","agent":"codex","session":"s8"},
 		{"id":"c","archived_at":%d,"reason":"manual","workspace":"site","title":"Pricing page copy","agent":"claude","session":"s9"}]}`,
@@ -49,14 +49,15 @@ func hdsArchiveCase(t *testing.T, dark bool) {
 		t.Fatal(err)
 	}
 	e.until(t, "archived list", func() bool { _, ok := tt.Find("Pricing page copy"); return ok })
-	for _, s := range []string{"Fix the login redirect loop", "release notes", "Archive idle chats automatically", "Advanced"} {
+	for _, s := range []string{"Fix the login redirect loop", "release notes"} {
 		e.find(t, s)
 	}
-	shot(t, tt, "hds-archive-dialog-"+mode)
-	if err := tt.Click("Advanced"); err != nil {
-		t.Fatal(err)
+	// Alma never archives by itself (postmortem/356): no switch, no
+	// tab limit, no idle hours, even when the server still sends them.
+	for _, s := range []string{"Archive idle chats automatically", "Advanced", "Tabs kept per workspace", "Hours idle before archiving"} {
+		if _, ok := tt.Find(s); ok {
+			t.Fatalf("%q still in the archived list: %v", s, tt.Texts())
+		}
 	}
-	e.idle(300 * time.Millisecond)
-	e.find(t, "Tabs kept per workspace")
-	shot(t, tt, "hds-archive-advanced-"+mode)
+	shot(t, tt, "hds-archive-dialog-"+mode)
 }

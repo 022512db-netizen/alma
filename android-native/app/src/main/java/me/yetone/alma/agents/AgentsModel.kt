@@ -937,26 +937,6 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         archivedCount = next.chats.size
     }
 
-    /** Changes when chats are archived. It shows at once; a failure reads
-     *  the computer's again. */
-    suspend fun setArchiveSettings(enabled: Boolean? = null, maxTabs: Int? = null, idleHours: Double? = null) {
-        val now = archive ?: return
-        val body = mutableListOf<Pair<String, Any?>>()
-        var next = now.settings
-        if (enabled != null) { body += "enabled" to enabled; next = next.copy(enabled = enabled) }
-        if (maxTabs != null) { body += "max_tabs" to maxTabs.toDouble(); next = next.copy(maxTabs = maxTabs) }
-        if (idleHours != null) { body += "idle_hours" to idleHours; next = next.copy(idleHours = idleHours) }
-        archive = now.copy(settings = next)
-        val r = try { backend.put("/api/herdr/archive/settings", JsonValue.of(*body.toTypedArray())) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
-        val taken = ArchiveSettings.from(r?.takeIf { it.isOK }?.json?.get("settings"))
-        if (taken != null) {
-            archive = archive?.copy(settings = taken)
-        } else {
-            runCatching { loadArchive() }
-            throw AgentError(archiveError(r?.json) ?: if (r == null) "Lost touch with the computer." else "The computer answered with HTTP ${r.status}.")
-        }
-    }
-
     /** Closes the chat's tab on the computer, kept to open again later. */
     suspend fun archiveChat(pane: HerdrPane) {
         val r = backend.post("/api/herdr/archive", JsonValue.of("pane" to pane.id))

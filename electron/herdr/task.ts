@@ -91,6 +91,8 @@ export interface TaskRequest {
     title?: string;
     /** The agent's own command-line arguments for a new chat (a swarm worker's --model). */
     args?: string[];
+    /** Open the tab with only a shell: a chat brought back asleep starts its agent when woken (index.ts openAsleep). */
+    noAgent?: boolean;
 }
 
 const snap = (deps: TaskDeps): Snapshot => (deps.snapshot() as Snapshot | null) ?? {};
@@ -356,8 +358,8 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
     };
     remember(workspaceId || (snap(deps).panes ?? []).find(p => p.pane_id === pane)?.workspace_id);
 
-    const name = await startAgent(deps, pane, agent, req.args);
-    if (text) await prompt(deps, name ?? pane, pane, text, true);
+    const name = req.noAgent ? null : await startAgent(deps, pane, agent, req.args);
+    if (text && !req.noAgent) await prompt(deps, name ?? pane, pane, text, true);
 
     // The tab it landed in, once the snapshot has it.
     let tabId: string | null = null;

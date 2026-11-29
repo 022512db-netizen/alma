@@ -37,7 +37,9 @@ final class HerdrArchiveUITests: XCTestCase {
         let first = app.staticTexts["Tighten the sidebar row spacing"].firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 10), "the archived page doesn't list the chat")
         XCTAssertTrue(app.staticTexts["Chart the relay's reconnects"].firstMatch.exists)
-        XCTAssertTrue(app.switches["Archive idle chats automatically"].firstMatch.exists)
+        // The Mac never archives by itself (postmortem/356): no switch, no knobs.
+        XCTAssertFalse(app.switches["Archive idle chats automatically"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["Advanced"].firstMatch.exists)
         sleep(1)
         shot("archive-list")
 

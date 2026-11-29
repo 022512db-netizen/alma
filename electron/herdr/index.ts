@@ -38,7 +38,7 @@ import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
 import { HerdrMutes, type HerdrMuteList } from './mutes';
 import { HerdrPins } from './pins';
-import { HerdrArchive, pickArchivable, resumableAgentOf, type ArchivedChat, type ArchivePane, type ArchiveSettings } from './archive';
+import { HerdrArchive, resumableAgentOf, type ArchivedChat, type ArchivePane, type ArchiveSettings } from './archive';
 import { HerdrPRs } from './prs';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
 import { AgentExits, backgroundWork, claimSweep, followKeepsAwake, herdrSharedDir, HerdrSleep, parsePs, pickSleepable, pidAlive, sideFolderMtime, sleepLimit, wakeTarget } from './sleep';
@@ -429,7 +429,7 @@ export class HerdrService {
     readonly images: HerdrImageStore;
     readonly mutes: HerdrMutes;
     readonly pins: HerdrPins;
-    /** Chats closed to free the computer, kept to open again (archive.ts). */
+    /** Chats the user archived, kept to open again (archive.ts). */
     readonly archive: HerdrArchive;
     /** When each pane's chat was last used in this run: a turn, a look, a keystroke. */
     private lastUsed = new Map<string, number>();
@@ -443,8 +443,10 @@ export class HerdrService {
     private parkedHolds = new ParkedHolds();
     /** Panes being archived: the snapshot still shows them until the tab is gone. */
     private closing = new Set<string>();
-    private sweeping = false;
-    /** Panes the archive sweep found waiting on the person's answer. */
+    /** Chats the old idle sweep archived, tried once this run (restoreAutoArchived). */
+    private restoreTried = new Set<string>();
+    private restoring = false;
+    /** Panes the sleep sweep found waiting on the person's answer. */
     private awaitingAnswer = new Set<string>();
     /** Chats whose agent was quit to free the computer; the tab stays (sleep.ts). */
     readonly sleep: HerdrSleep;
@@ -535,9 +537,8 @@ export class HerdrService {
         this.mutes = new HerdrMutes(path.join(options.dataDir, 'muted-workspaces.json'));
         this.pins = new HerdrPins(path.join(options.dataDir, 'pinned-tabs.json'));
         this.archive = new HerdrArchive(path.join(options.dataDir, 'archived-tabs.json'));
-        // Idle chats in a crowded workspace are archived (archive.ts); never
-        // under a test's named herdr session.
-        if (!session && process.env.ALMA_HERDR_AUTOARCHIVE !== '0') setInterval(() => void this.sweepArchive(), 2 * 60_000).unref();
+        // Chats the old idle sweep archived come back, asleep (restoreAutoArchived).
+        if (!session) setInterval(() => void this.restoreAutoArchived(), 60_000).unref();
         // Shared by every server on this herdr (sleep.ts herdrSharedDir).
         this.sharedDir = session ? null : (process.env.ALMA_HERDR_SHARED_DIR || herdrSharedDir());
         this.sleep = new HerdrSleep(this.sharedDir ? path.join(this.sharedDir, 'sleeping.json') : null, this.sharedDir ? [path.join(options.dataDir, 'sleeping.json')] : []);
@@ -991,8 +992,7 @@ export class HerdrService {
     }
 
     /**
-     * Chats found waiting on an answer stay out of the archive and sleep
-     * sweeps until it comes, so the next idle ones are picked in their place.
+     * Chats found waiting on an answer stay out of the sleep sweep until it comes, so the next idle ones are picked in their place.
      */
     private async recheckAwaitingAnswer(): Promise<void> {
         for (const id of [...this.awaitingAnswer]) if (!(await this.waitsOnAnswer(id))) this.awaitingAnswer.delete(id);
@@ -1479,60 +1479,84 @@ export class HerdrService {
     }
 
     /**
-     * Archives the idle chats of every workspace over the tab limit
-     * (pickArchivable). Pinned and followed chats, ones on another computer
-     * and ones someone has open stay. Returns how many were archived.
+     * Opens again every chat the old idle sweep archived (archive.ts: Alma
+     * no longer archives by itself), each in a new tab of its workspace,
+     * asleep: the tab is back in the list, and its agent starts only when
+     * someone types into it (wakePane), so no process comes back with it.
+     * Each is tried once a run; one that can't open (its folder is gone)
+     * stays on the archived list, to reopen by hand. Returns how many came back.
      */
-    async sweepArchive(): Promise<number> {
-        if (!this.maySweep()) return 0;
-        const prefs = this.archive.settings();
-        if (!prefs.enabled || this.sweeping || !this.hub.isOnline()) return 0;
-        this.sweeping = true;
+    async restoreAutoArchived(): Promise<number> {
+        const todo = this.archive.list().filter(c => c.reason === 'auto' && !this.restoreTried.has(c.id));
+        if (!todo.length || this.restoring || !this.hub.isOnline() || !this.maySweep()) return 0;
+        const snap = this.hub.currentSnapshot() as { panes?: ArchivePane[] } | null;
+        // No panes yet: herdr is starting, and every workspace would look gone.
+        if (!snap?.panes?.length) return 0;
+        this.restoring = true;
+        let n = 0;
         try {
-            const pinned = new Set(this.pins.list());
-            await this.recheckAwaitingAnswer();
-            const picks = pickArchivable(this.hub.currentSnapshot(), {
-                maxTabs: prefs.max_tabs,
-                idleMs: prefs.idle_hours * 3_600_000,
-                now: Date.now(),
-                perSweep: 5,
-                lastActive: p => this.lastActive(p),
-                keep: p =>
-                    pinned.has(p.tab_id) ||
-                    this.awaitingAnswer.has(p.pane_id) ||
-                    !!this.watches.get(p.pane_id) ||
-                    !!this.remoteAddress(p.pane_id) ||
-                    this.viewers.has(p.pane_id) ||
-                    this.closing.has(p.pane_id),
-            });
-            let n = 0;
-            for (const c of picks) {
-                // A chat waiting on the person's answer isn't done with,
-                // however long the answer takes (omp's `ask` leaves it idle).
-                if (await this.waitsOnAnswer(c.pane.pane_id)) {
-                    this.awaitingAnswer.add(c.pane.pane_id);
-                    continue;
-                }
+            for (const chat of todo) {
+                this.restoreTried.add(chat.id);
                 try {
-                    await this.archivePane(c.pane.pane_id, 'auto', c.lastActive);
+                    await this.openAsleep(chat);
                     n++;
                 } catch (err) {
-                    console.warn(`[herdr] archive ${c.pane.pane_id}:`, err instanceof Error ? err.message : err);
+                    console.warn(`[herdr] restore archived ${chat.id}:`, err instanceof Error ? err.message : err);
                 }
             }
-            if (n) console.log(`[herdr] archived ${n} idle chat${n === 1 ? '' : 's'}`);
+            if (n) console.log(`[herdr] reopened ${n} auto-archived chat${n === 1 ? '' : 's'}, asleep`);
             return n;
         } finally {
-            this.sweeping = false;
+            this.restoring = false;
+            if (n) this.archiveChanged();
         }
+    }
+
+    /** An archived chat in a new tab with only a shell, asleep on its session (restoreAutoArchived). */
+    private async openAsleep(chat: ArchivedChat): Promise<void> {
+        const panes = ((this.hub.currentSnapshot() as { panes?: ArchivePane[] } | null)?.panes ?? []).filter(p => !this.remoteAddress(p.pane_id));
+        // Open again already (by hand, or asleep in some tab): only the list entry goes.
+        const open = panes.some(p => p.agent_session?.value === chat.session) || this.sleep.list().some(e => e.agent_session.value === chat.session);
+        if (!open) {
+            const all = listWorkspaces(this.hub.currentSnapshot());
+            const where = chat.cwd || chat.folder || undefined;
+            const ws = all.find(w => w.workspace_id === chat.workspace_id) ?? (where ? findWorkspace(all, where) : undefined);
+            const result = await sendTask(
+                {
+                    call: (m, p, t) => this.callDirect(m, p, t),
+                    snapshot: () => this.hub.currentSnapshot(),
+                    sleep: ms =>
+                        new Promise(r => {
+                            this.hub.kick();
+                            setTimeout(r, ms);
+                        }),
+                },
+                // A tab herdr only numbered ("9") gets a new number, not the old one.
+                { text: '', workspace: ws?.workspace_id ?? (chat.workspace || undefined), cwd: where, title: chat.tab && !/^\d+$/.test(chat.tab.trim()) ? chat.tab : undefined, noAgent: true }
+            );
+            if (!result.tab_id) throw new HerdrRpcError('open_failed', 'the new tab never showed up');
+            this.sleep.add({
+                pane_id: result.pane_id,
+                tab_id: result.tab_id,
+                workspace_id: result.workspace_id,
+                agent: chat.agent,
+                agent_session: { agent: chat.agent, kind: chat.session.startsWith('/') ? 'path' : 'id', value: chat.session },
+                args: chat.args,
+                cwd: chat.cwd,
+                terminal_title: chat.title || null,
+                slept_at: Date.now(),
+                asleep: true,
+            });
+            this.hub.kick();
+        }
+        this.archive.remove(chat.id);
     }
 
     /**
      * Closes a chat's tab and keeps what opens it again: its agent, session,
-     * flags and folder. An automatic archive leaves a chat that started a
-     * turn in the meantime alone.
+     * flags and folder. Only ever the user's doing (Archive in a chat's menu).
      */
-    async archivePane(paneId: string, reason: 'auto' | 'manual', lastActive?: number | null): Promise<ArchivedChat> {
+    async archivePane(paneId: string): Promise<ArchivedChat> {
         const p = this.paneSession(paneId) as (PaneSession & ArchivePane & { turn_title?: string | null; terminal_title_stripped?: string | null }) | null;
         if (!p) throw new HerdrRpcError('not_found', `no herdr chat ${paneId}`);
         const agent = resumableAgentOf(p);
@@ -1541,7 +1565,6 @@ export class HerdrService {
             throw new HerdrRpcError('unsupported_agent', `${p.agent ?? 'a shell'} can't be opened again later, so it can't be archived`);
         if (!session) throw new HerdrRpcError('no_agent_session', 'the agent has no session to open again');
         if (this.remoteAddress(paneId)) throw new HerdrRpcError('unsupported', 'chats on another computer stay open');
-        if (reason === 'auto' && (p.agent_status === 'working' || p.agent_status === 'blocked')) throw new HerdrRpcError('busy', 'the chat is in use');
         const snap = this.hub.currentSnapshot();
         const ws = listWorkspaces(snap).find(w => w.workspace_id === p.workspace_id);
         const tab = ((snap as { tabs?: { tab_id: string; label?: string | null }[] } | null)?.tabs ?? []).find(t => t.tab_id === p.tab_id);
@@ -1551,7 +1574,7 @@ export class HerdrService {
         this.closing.add(paneId);
         const entry = this.archive.add({
             archived_at: Date.now(),
-            reason,
+            reason: 'manual',
             workspace_id: p.workspace_id,
             workspace: ws?.label ?? '',
             folder: ws?.folder ?? null,
@@ -1561,7 +1584,7 @@ export class HerdrService {
             session,
             cwd: launch.cwd || p.foreground_cwd || p.cwd || null,
             args: launch.flags,
-            last_active_at: lastActive ?? this.lastActive(p),
+            last_active_at: this.lastActive(p),
         });
         try {
             await this.call('tab.close', { tab_id: p.tab_id });
@@ -1578,9 +1601,9 @@ export class HerdrService {
     }
 
     /**
-     * Whether this server sweeps (sleep, archive) the herdr it shares with
+     * Whether this server sweeps (sleep, restore) the herdr it shares with
      * any other (claimSweep): a sandbox on another data folder never puts
-     * the person's chats to sleep or archives them while their Alma runs.
+     * the person's chats to sleep or reopens them while their Alma runs.
      */
     private maySweep(): boolean {
         if (!this.sharedDir) return true;
@@ -2361,28 +2384,27 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         res.status(ok ? 200 : 502).json({ online: svc.hub.isOnline(), ...svc.setup.state() });
     });
 
-    // Archived chats (archive.ts): tabs closed to free the computer, kept
-    // to open again. The count goes out on /ws/herdr as `archived`.
+    // Archived chats (archive.ts): tabs the user archived, kept to open
+    // again. The count goes out on /ws/herdr as `archived`.
     const herdrError = (res: Response, err: unknown) => {
         const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
         res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
     };
     app.get('/api/herdr/archive', (_req: Request, res: Response) => {
-        res.json({ settings: svc.archive.settings(), chats: svc.archive.list() });
+        // `enabled: false`: apps from before auto-archive was removed read a
+        // missing switch as on.
+        res.json({ settings: { ...svc.archive.settings(), enabled: false }, chats: svc.archive.list() });
     });
 
     app.put('/api/herdr/archive/settings', (req: Request, res: Response) => {
         const b = (req.body ?? {}) as Record<string, unknown>;
         const change: Partial<ArchiveSettings> = {};
-        if (typeof b.enabled === 'boolean') change.enabled = b.enabled;
-        if (typeof b.max_tabs === 'number') change.max_tabs = b.max_tabs;
-        if (typeof b.idle_hours === 'number') change.idle_hours = b.idle_hours;
+        // enabled / max_tabs / idle_hours (auto-archive, removed) are ignored.
         if (typeof b.sleep_enabled === 'boolean') change.sleep_enabled = b.sleep_enabled;
         if (typeof b.sleep_minutes === 'number') change.sleep_minutes = b.sleep_minutes;
         if (typeof b.reap_enabled === 'boolean') change.reap_enabled = b.reap_enabled;
         if (typeof b.reap_minutes === 'number') change.reap_minutes = b.reap_minutes;
-        res.json({ settings: svc.archive.setSettings(change) });
-        void svc.sweepArchive();
+        res.json({ settings: { ...svc.archive.setSettings(change), enabled: false } });
         void svc.sweepSleep();
     });
 
@@ -2417,7 +2439,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane}' } });
         if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
         try {
-            res.json({ chat: await svc.archivePane(pane, 'manual') });
+            res.json({ chat: await svc.archivePane(pane) });
         } catch (err) {
             herdrError(res, err);
         }
@@ -3147,7 +3169,7 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
         return;
     }
     const { transcript, sessionId } = found;
-    // Open on a client: not idle, so not archived (archive.ts).
+    // Open on a client: not idle, so it stays awake (sleep.ts).
     ws.on('close', svc.viewing(pane));
     let offset = Math.max(0, Number.parseInt(url.searchParams.get('from') ?? '0', 10) || 0);
     // An offset past the end is another file's (a client still holding the

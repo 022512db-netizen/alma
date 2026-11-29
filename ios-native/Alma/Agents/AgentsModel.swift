@@ -954,31 +954,12 @@ final class AgentsModel {
 
     // MARK: Archived chats
 
-    /// Reads the archived chats and the settings.
+    /// Reads the archived chats.
     func loadArchive() async {
         guard let r = try? await backend.get("/api/herdr/archive"), r.isOK,
               let list = HerdrArchive(r.json) else { return }
         archive = list
         archivedCount = list.chats.count
-    }
-
-    /// Changes how idle chats are archived. Shows at once; read again when
-    /// the Mac refuses.
-    func setArchiveSettings(enabled: Bool? = nil, maxTabs: Int? = nil, idleHours: Double? = nil) async throws {
-        var body: [String: JSONValue] = [:]
-        if let enabled { body["enabled"] = .bool(enabled); archive?.settings.enabled = enabled }
-        if let maxTabs { body["max_tabs"] = .number(Double(maxTabs)); archive?.settings.maxTabs = maxTabs }
-        if let idleHours { body["idle_hours"] = .number(idleHours); archive?.settings.idleHours = idleHours }
-        do {
-            let r = try await backend.put("/api/herdr/archive/settings", json: .object(body))
-            guard r.isOK, let settings = HerdrArchive.Settings(r.json?["settings"]) else {
-                throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status)."))
-            }
-            archive?.settings = settings
-        } catch {
-            await loadArchive()
-            throw error
-        }
     }
 
     /// Closes the pane's tab on the Mac, kept to open again later.

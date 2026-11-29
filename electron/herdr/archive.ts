@@ -1,13 +1,17 @@
 /**
- * Archived chats: herdr tabs closed to free the computer, kept on record so
- * the user can open them again.
+ * Archived chats: herdr tabs the user closed with Archive, kept on record so
+ * they can open them again.
  *
- * Every herdr tab runs a coding agent, and each one holds hundreds of MB.
- * When a workspace has more tabs than the user's limit, the chats nobody
- * has used for a long time are archived: their tab is closed (the agent
- * quits), and what it takes to open the same session again — the agent,
- * its session, its flags, where it ran — goes on this list. Reopening
- * starts the agent on that session in a new tab of the same workspace.
+ * Archiving closes the tab (the agent quits), and what it takes to open the
+ * same session again — the agent, its session, its flags, where it ran —
+ * goes on this list. Reopening starts the agent on that session in a new
+ * tab of the same workspace.
+ *
+ * Only the user archives a chat. Alma used to archive idle chats by itself
+ * (a workspace over 6 tabs lost the ones idle 3 hours); that closed chats
+ * people were still using, and sleeping (sleep.ts) frees the computer
+ * without closing anything, so it is gone (postmortem/356). The chats it
+ * archived are opened again asleep (index.ts restoreAutoArchived).
  */
 import fs from 'fs';
 import path from 'path';
@@ -16,7 +20,7 @@ import { isResumable } from './restart';
 export interface ArchivedChat {
     id: string;
     archived_at: number;
-    /** 'auto': the workspace had too many tabs; 'manual': the user archived it. */
+    /** 'manual': the user archived it; 'auto': the old idle sweep did, waiting to be opened again asleep. */
     reason: 'auto' | 'manual';
     workspace_id: string;
     workspace: string;
@@ -36,13 +40,8 @@ export interface ArchivedChat {
     last_active_at: number | null;
 }
 
+/** When idle chats go to sleep (sleep.ts); kept in the archive's file. */
 export interface ArchiveSettings {
-    /** Archive idle chats by themselves. */
-    enabled: boolean;
-    /** Tabs a workspace keeps before idle ones are archived. */
-    max_tabs: number;
-    /** How long a chat sits unused before it may be archived. */
-    idle_hours: number;
     /** Quit the agents of idle chats and keep their tabs; the first input wakes them (sleep.ts). */
     sleep_enabled: boolean;
     /** How long a chat sits unused before its agent goes to sleep. */
@@ -53,10 +52,7 @@ export interface ArchiveSettings {
     reap_minutes: number;
 }
 
-export const DEFAULT_ARCHIVE_SETTINGS: ArchiveSettings = { enabled: true, max_tabs: 6, idle_hours: 3, sleep_enabled: true, sleep_minutes: 30, reap_enabled: true, reap_minutes: 10 };
-
-/** The most chats the list keeps; the oldest go first. */
-export const ARCHIVE_KEEP = 300;
+export const DEFAULT_ARCHIVE_SETTINGS: ArchiveSettings = { sleep_enabled: true, sleep_minutes: 30, reap_enabled: true, reap_minutes: 10 };
 
 interface ArchiveFile {
     settings?: Partial<ArchiveSettings>;
@@ -98,7 +94,7 @@ export class HerdrArchive {
     /** Puts a chat first; one already archived for the same session is replaced. */
     add(chat: Omit<ArchivedChat, 'id'> & { id?: string }): ArchivedChat {
         const entry: ArchivedChat = { ...chat, id: chat.id || `${chat.archived_at.toString(36)}-${Math.random().toString(36).slice(2, 8)}` };
-        this.chats = [entry, ...this.chats.filter(c => !(c.agent === entry.agent && c.session === entry.session))].slice(0, ARCHIVE_KEEP);
+        this.chats = [entry, ...this.chats.filter(c => !(c.agent === entry.agent && c.session === entry.session))];
         this.save();
         return entry;
     }
@@ -136,9 +132,6 @@ export class HerdrArchive {
         const num = (x: unknown, min: number, max: number, def: number) =>
             typeof x === 'number' && Number.isFinite(x) ? Math.min(max, Math.max(min, x)) : def;
         return {
-            enabled: typeof v?.enabled === 'boolean' ? v.enabled : d.enabled,
-            max_tabs: Math.round(num(v?.max_tabs, 1, 100, d.max_tabs)),
-            idle_hours: num(v?.idle_hours, 0.25, 24 * 30, d.idle_hours),
             sleep_enabled: typeof v?.sleep_enabled === 'boolean' ? v.sleep_enabled : d.sleep_enabled,
             sleep_minutes: Math.round(num(v?.sleep_minutes, 5, 24 * 60, d.sleep_minutes)),
             reap_enabled: typeof v?.reap_enabled === 'boolean' ? v.reap_enabled : d.reap_enabled,
@@ -188,70 +181,8 @@ export interface ArchivePane {
     focused?: boolean;
 }
 
-interface ArchiveSnapshot {
-    tabs?: { tab_id: string; workspace_id: string; focused?: boolean }[];
-    panes?: ArchivePane[];
-}
-
-export interface ArchivePolicy {
-    maxTabs: number;
-    idleMs: number;
-    now: number;
-    /** The most tabs one sweep closes. */
-    perSweep: number;
-    /** When the chat in a pane was last used; null when nobody knows. */
-    lastActive(pane: ArchivePane): number | null;
-    /** Chats that stay whatever happens: pinned, followed, on another computer. */
-    keep(pane: ArchivePane): boolean;
-}
-
-export interface ArchiveCandidate {
-    pane: ArchivePane;
-    lastActive: number;
-}
-
 /** The agent a pane's session opens with (omp's session goes out as pi's). */
 export function resumableAgentOf(p: ArchivePane): string | null {
     const agent = p.agent === 'omp' ? 'omp' : (p.agent_session?.agent ?? p.agent ?? null);
     return isResumable(agent) ? agent : null;
-}
-
-/**
- * The tabs to archive now: in every workspace over the limit, the chats
- * idle the longest, until it is back at the limit. A tab qualifies only
- * when it holds one pane, with an agent that can open its session again,
- * that isn't working or waiting on the person, isn't in view, and hasn't
- * been used for `idleMs`. A tab with a split, a plain shell or a chat we
- * can't bring back is never closed: it still counts toward the limit.
- */
-export function pickArchivable(snapshot: unknown, policy: ArchivePolicy): ArchiveCandidate[] {
-    const s = (snapshot as ArchiveSnapshot | null) ?? {};
-    const panes = s.panes ?? [];
-    const byTab = new Map<string, ArchivePane[]>();
-    for (const p of panes) byTab.set(p.tab_id, [...(byTab.get(p.tab_id) ?? []), p]);
-    const byWorkspace = new Map<string, { tab_id: string; focused?: boolean }[]>();
-    for (const t of s.tabs ?? []) {
-        if (!byTab.has(t.tab_id)) continue;
-        byWorkspace.set(t.workspace_id, [...(byWorkspace.get(t.workspace_id) ?? []), t]);
-    }
-    const out: ArchiveCandidate[] = [];
-    for (const tabs of byWorkspace.values()) {
-        const over = tabs.length - policy.maxTabs;
-        if (over <= 0) continue;
-        const idle: ArchiveCandidate[] = [];
-        for (const t of tabs) {
-            const ps = byTab.get(t.tab_id) ?? [];
-            if (ps.length !== 1 || t.focused) continue;
-            const p = ps[0];
-            if (p.focused || !resumableAgentOf(p) || !p.agent_session?.value) continue;
-            if (p.agent_status === 'working' || p.agent_status === 'blocked') continue;
-            if (policy.keep(p)) continue;
-            const last = policy.lastActive(p);
-            if (last === null || policy.now - last < policy.idleMs) continue;
-            idle.push({ pane: p, lastActive: last });
-        }
-        idle.sort((a, b) => a.lastActive - b.lastActive);
-        out.push(...idle.slice(0, over));
-    }
-    return out.sort((a, b) => a.lastActive - b.lastActive).slice(0, policy.perSweep);
 }

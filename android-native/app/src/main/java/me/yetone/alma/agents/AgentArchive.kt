@@ -1,52 +1,17 @@
-// Archived chats: idle herdr tabs the computer closed to free memory (or the
-// user archived by hand), kept so the same agent session opens again later.
+// Archived chats: herdr tabs the user archived, kept so the same agent
+// session opens again later. The computer never archives a chat by itself
+// (postmortem/356): an idle one goes to sleep and keeps its tab.
 // GET/PUT/POST/DELETE /api/herdr/archive…; the count rides /ws/herdr.
 
 package me.yetone.alma.agents
 
 import me.yetone.alma.support.JsonValue
 
-/** When the computer archives idle chats by itself. */
-data class ArchiveSettings(
-    val enabled: Boolean = true,
-    /** Tabs a workspace keeps before its idle ones are archived. */
-    val maxTabs: Int = 6,
-    /** How long a chat sits unused before it may be archived. */
-    val idleHours: Double = 3.0,
-) {
-    /** The idle times offered, with the one set on the computer when it
-     *  is none of them. */
-    val idleChoices: List<Double>
-        get() = if (IDLE_CHOICES.any { it == idleHours }) IDLE_CHOICES else (IDLE_CHOICES + idleHours).sorted()
-
-    companion object {
-        val TAB_RANGE = 1..30
-        val IDLE_CHOICES = listOf(1.0, 2.0, 3.0, 6.0, 12.0, 24.0)
-
-        fun from(j: JsonValue?): ArchiveSettings? {
-            val o = j?.obj ?: return null
-            val d = ArchiveSettings()
-            return ArchiveSettings(
-                enabled = o["enabled"]?.bool ?: d.enabled,
-                maxTabs = o["max_tabs"]?.int ?: d.maxTabs,
-                idleHours = o["idle_hours"]?.double ?: d.idleHours,
-            )
-        }
-
-        /** "1 hour", "3 hours", "1.5 hours". */
-        fun idleLabel(hours: Double): String {
-            if (hours == 1.0) return "1 hour"
-            val n = if (hours == Math.floor(hours)) hours.toLong().toString() else hours.toString()
-            return "$n hours"
-        }
-    }
-}
-
 data class ArchivedChat(
     val id: String,
     /** ms since the epoch. */
     val archivedAt: Long,
-    /** "auto" or "manual". */
+    /** "manual", or "auto" from the old idle sweep (reopened asleep since). */
     val reason: String,
     val workspaceID: String,
     /** The workspace's label when it was archived. */
@@ -104,14 +69,13 @@ data class ArchivedChat(
     }
 }
 
-/** What GET /api/herdr/archive answers: the settings and the chats, newest first. */
-data class HerdrArchive(val settings: ArchiveSettings, val chats: List<ArchivedChat>) {
+/** What GET /api/herdr/archive answers: the chats, newest first. */
+data class HerdrArchive(val chats: List<ArchivedChat>) {
     companion object {
         /** null when the answer isn't the archive (an older Alma's web app). */
         fun from(j: JsonValue?): HerdrArchive? {
-            val settings = ArchiveSettings.from(j?.get("settings")) ?: return null
             val chats = j?.get("chats")?.array ?: return null
-            return HerdrArchive(settings, chats.mapNotNull { ArchivedChat.from(it) }.sortedByDescending { it.archivedAt })
+            return HerdrArchive(chats.mapNotNull { ArchivedChat.from(it) }.sortedByDescending { it.archivedAt })
         }
 
         /** The agents whose sessions open again, so their chats can be archived. */

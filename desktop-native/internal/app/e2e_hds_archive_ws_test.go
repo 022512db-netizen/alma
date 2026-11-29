@@ -14,7 +14,7 @@ import (
 // workspace's, and the list shows only them.
 func TestE2EHdsArchiveByWorkspace(t *testing.T) {
 	now := time.Now().UnixMilli()
-	hdcFakeArchive = fmt.Sprintf(`{"settings":{"enabled":true,"max_tabs":6,"idle_hours":3},"chats":[
+	hdcFakeArchive = fmt.Sprintf(`{"chats":[
 		{"id":"a","archived_at":%d,"reason":"auto","workspace_id":"w1","workspace":"alma","title":"Fix the login redirect loop","agent":"claude","session":"s7"},
 		{"id":"c","archived_at":%d,"reason":"manual","workspace_id":"w9","workspace":"site","title":"Pricing page copy","agent":"claude","session":"s9"},
 		{"id":"b","archived_at":%d,"reason":"auto","workspace_id":"w1","workspace":"alma","tab":"release notes","agent":"codex","session":"s8"}]}`,

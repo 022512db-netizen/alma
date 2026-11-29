@@ -1,10 +1,9 @@
 package app
 
-// Archived chats (electron/herdr/archive.ts): the computer's Alma closes
-// idle chats in a workspace over its tab limit to free memory, and keeps
-// each on a list to open again. Here: Archive in a chat's context menu,
-// the list (More → Archived chats, or the row under the chats), and when
-// chats are archived by themselves.
+// Archived chats (electron/herdr/archive.ts): chats the user archived, kept
+// on a list to open again. Here: Archive in a chat's context menu and the
+// list (More → Archived chats, or the row under the chats). Alma never
+// archives a chat by itself (postmortem/356): idle chats go to sleep.
 
 import (
 	"strconv"
@@ -27,14 +26,10 @@ type hdsArchive struct {
 	tried   int // State.Archived when the row last read the list itself
 	// ws is the workspace the list was opened from: only its chats show.
 	// "" is every workspace's, under a heading each.
-	ws       string
-	err      string
-	list     []herdr.ArchivedChat
-	settings herdr.ArchiveSettings
-	busy     map[string]bool // chats being reopened or forgotten
-	advanced bool
-	maxTabs  g3NumDraft
-	idle     g3NumDraft
+	ws   string
+	err  string
+	list []herdr.ArchivedChat
+	busy map[string]bool // chats being reopened or forgotten
 }
 
 // hdsArchivablePane is the pane a tab's Archive acts on: the tab's only
@@ -92,7 +87,7 @@ func (a *App) hdsOpenArchive(sel hdsSel) {
 	if s.store != sel.Store {
 		s.list, s.loaded, s.err = nil, false, ""
 	}
-	s.open, s.store, s.host, s.advanced = true, sel.Store, sel.Host.ID, false
+	s.open, s.store, s.host = true, sel.Store, sel.Host.ID
 	s.ws = ""
 	if w := a.hdsProjectOf(sel); w != nil {
 		s.ws = w.ID
@@ -134,7 +129,7 @@ func (a *App) hdsArchiveLoad() {
 	}
 	s.loading = true
 	go func() {
-		settings, list, err := st.Archive(a.ctx)
+		list, err := st.Archive(a.ctx)
 		a.update(func() {
 			s.loading = false
 			if s.store != st {
@@ -144,29 +139,7 @@ func (a *App) hdsArchiveLoad() {
 				s.err = err.Error()
 				return
 			}
-			s.err, s.loaded, s.list, s.settings, s.count = "", true, list, settings, len(list)
-		})
-	}()
-}
-
-func (a *App) hdsArchiveSet(v herdr.ArchiveSettings) {
-	s := &a.hds.arch
-	st := s.store
-	if st == nil {
-		return
-	}
-	s.settings = v
-	go func() {
-		got, err := st.SetArchiveSettings(a.ctx, v)
-		a.update(func() {
-			if s.store != st {
-				return
-			}
-			if err != nil {
-				s.err = err.Error()
-				return
-			}
-			s.err, s.settings = "", got
+			s.err, s.loaded, s.list, s.count = "", true, list, len(list)
 		})
 	}()
 }
@@ -280,8 +253,7 @@ func (a *App) hdsArchivedRow(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 }
 
-// hdsArchiveDialog is the list: each chat with Reopen and Remove, whether
-// idle chats are archived by themselves, and (under Advanced) when.
+// hdsArchiveDialog is the list: each chat with Reopen and Remove.
 func (a *App) hdsArchiveDialog(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	s := &a.hds.arch
 	open := s.open
@@ -303,18 +275,6 @@ func (a *App) hdsArchiveDialog(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		}
 		g4DlgHeader(c, p, i18n.T("herdr.archive.title", "Archived chats"), desc)
 		ui.Column(c).Gap(9.75).Padding(0, 16.25).Children(func() {
-			if s.loaded {
-				ui.Row(c.Key("auto")).Gap(9.75).AlignItems(ui.Center).Children(func() {
-					label := i18n.T("herdr.archive.auto", "Archive idle chats automatically")
-					g4Sm(c, label, p.Foreground).Grow(1).MinWidth(0)
-					if sSwitch(c.Key("auto-sw"), p, label, s.settings.Enabled) && open {
-						v := s.settings
-						v.Enabled = !v.Enabled
-						a.hdsArchiveSet(v)
-					}
-				})
-				a.hdsArchiveAdvanced(c, p, open)
-			}
 			a.hdsArchiveList(c, p, open, w, &sel.State.Snapshot)
 			if s.err != "" {
 				g4Xs(c, s.err, p.Destructive)
@@ -325,54 +285,6 @@ func (a *App) hdsArchiveDialog(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				closeIt()
 			}
 		})
-	})
-}
-
-func (a *App) hdsArchiveAdvanced(c *ui.Context, p *theme.Palette, open bool) {
-	s := &a.hds.arch
-	head := ui.ButtonBase(c.Key("adv")).AlignSelf(ui.Start).Gap(4.875).AlignItems(ui.Center).Label(i18n.T("herdr.archive.advanced", "Advanced"))
-	fg := p.MutedForeground
-	if head.Hovered() {
-		fg = p.Foreground
-	}
-	head.Children(func() {
-		g4Xs(c, i18n.T("herdr.archive.advanced", "Advanced"), fg)
-		ic := ui.Icon(c.Key("adv-chev"), hdsIChevronDown).Size(12, 12).Shrink(0).TextColor(fg)
-		rot := float32(-90)
-		if s.advanced {
-			rot = 0
-		}
-		if rot = ic.AnimateWith(hdsChevronKey{}, rot, 200*time.Millisecond, twEaseOut); rot != 0 {
-			ic.Rotate(rot)
-		}
-	})
-	if head.Clicked() && open {
-		s.advanced = !s.advanced
-	}
-	if !s.advanced {
-		return
-	}
-	disabled := !s.settings.Enabled
-	field := func(key, label string, d *g3NumDraft, value, lo, hi float64, integer bool, set func(float64)) {
-		ui.Row(c.Key(key)).Gap(9.75).AlignItems(ui.Center).Children(func() {
-			g4Sm(c, label, p.Foreground).Grow(1).MinWidth(0)
-			if v, ok := g3NumberInputStyled(c.Key(key+"-in"), p, d, value, lo, hi, integer, disabled, func(e ui.Element) {
-				e.Width(78).TextAlign(ui.End)
-			}); ok && open {
-				set(v)
-			}
-		})
-	}
-	field("max", i18n.T("herdr.archive.maxTabs", "Tabs kept per workspace"), &s.maxTabs, float64(s.settings.MaxTabs), 1, 100, true, func(v float64) {
-		n := s.settings
-		n.MaxTabs = int(v)
-		a.hdsArchiveSet(n)
-	})
-	s.idle.step = 0.5
-	field("idle", i18n.T("herdr.archive.idleHours", "Hours idle before archiving"), &s.idle, s.settings.IdleHours, 0.25, 720, false, func(v float64) {
-		n := s.settings
-		n.IdleHours = v
-		a.hdsArchiveSet(n)
 	})
 }
 

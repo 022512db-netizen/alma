@@ -1262,12 +1262,8 @@
 "Archive" = "归档";
 "Reopen" = "重新打开";
 "No archived chats" = "没有已归档的对话";
-"Archive idle chats automatically" = "自动归档闲置对话";
-"Tabs per workspace" = "每个工作区的标签页";
-"Idle for" = "闲置超过";
 "Couldn't open the chat again" = "无法重新打开对话";
 "Couldn't forget the chat" = "无法忘记对话";
-"Couldn't change the setting" = "无法更改设置";
 "Couldn't archive the chat" = "无法归档对话";
 
 /* Personal page: the Today tab (TodayView.swift). The tab is 今日; its first segment, the day, is "Today" = 今天. */
