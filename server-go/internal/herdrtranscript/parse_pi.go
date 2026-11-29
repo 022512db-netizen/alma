@@ -1,5 +1,22 @@
 package herdrtranscript
 
+import (
+	"math"
+	"strconv"
+)
+
+// piMessageID is piMessageId: a pi assistant message's items are named for
+// the message's own start time (ms), which the message being written
+// already has, so the finished one replaces it in every client; else the
+// line's id.
+func piMessageID(lineID string, m any) string {
+	ts, ok := get(m, "timestamp").(float64)
+	if ok && ts > 0 && ts == math.Trunc(ts) && ts <= 1<<53-1 {
+		return "pi:" + strconv.FormatInt(int64(ts), 10)
+	}
+	return lineID
+}
+
 // parsePi reads a pi session file: a `message` line per user, assistant and
 // tool-result message, tool calls inside the assistant's content, with pi's
 // tools given the names and inputs of Claude Code's matching tools.
@@ -49,11 +66,13 @@ func (t *Transcript) parsePi(buf []byte, tools map[string]*Item) []*Item {
 				p.push(item)
 			}
 		case "assistant":
+			// Named for the message, not its line: the message being written has the same ids (pi-live.ts).
+			base := piMessageID(uuid(), m)
 			for i, b := range blocks {
 				if !isObj(b) {
 					continue
 				}
-				id := func() string { return blockID(uuid(), i) }
+				id := func() string { return blockID(base, i) }
 				switch get(b, "type") {
 				case "text":
 					if text := trim(nz(get(b, "text"), "")); text != "" {
@@ -81,9 +100,9 @@ func (t *Transcript) parsePi(buf []byte, tools map[string]*Item) []*Item {
 				if !ok {
 					unsure()
 				}
-				p.push(&Item{ID: uuid() + ":error", Kind: "notice", Time: time(), Text: truncate(msg, 2000)})
+				p.push(&Item{ID: base + ":error", Kind: "notice", Time: time(), Text: truncate(msg, 2000)})
 			} else if get(m, "stopReason") == "aborted" {
-				p.push(&Item{ID: uuid() + ":aborted", Kind: "notice", Time: time(), Text: "Interrupted"})
+				p.push(&Item{ID: base + ":aborted", Kind: "notice", Time: time(), Text: "Interrupted"})
 			}
 		case "toolResult":
 			item := p.call(nz(get(m, "toolCallId"), ""))

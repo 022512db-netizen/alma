@@ -62,7 +62,9 @@ type ChatItem struct {
 	Command string
 	// OnTerminal: an echo the chat put in itself.
 	OnTerminal bool
-	Time       time.Time
+	// Streaming: a pi reply still being written; the finished one comes with the same ID.
+	Streaming bool
+	Time      time.Time
 }
 
 // QueuedMessage is HerdrQueuedMessage.
@@ -159,6 +161,7 @@ func ParseChatItem(v any) (ChatItem, bool) {
 		it.Tool = parseTool(tj)
 	}
 	it.Queued = j["queued"] == true
+	it.Streaming = j["streaming"] == true
 	if c, _ := chatJstr(j["command"]); c == "input" || c == "output" {
 		it.Command = c
 	}

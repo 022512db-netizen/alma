@@ -73,6 +73,30 @@ describe('pi sessions', () => {
         expect(next.items[0].tool).toMatchObject({ result: 'nope', is_error: true, done: true });
     });
 
+    it("names a reply's items for its start time, as the reply being written has them", () => {
+        const t = writeSession(
+            msg('a1', {
+                role: 'assistant',
+                timestamp: 1764443264338,
+                content: [
+                    { type: 'thinking', thinking: 'hmm' },
+                    { type: 'text', text: 'Done.' },
+                ],
+                stopReason: 'aborted',
+            })
+        );
+        const done = t.readBefore(-1, 100).items;
+        expect(done.map(i => i.id)).toEqual(['pi:1764443264338', 'pi:1764443264338:1', 'pi:1764443264338:aborted']);
+        expect(done.every(i => i.streaming === undefined)).toBe(true);
+        const live = t.parsePiLive({ role: 'assistant', timestamp: 1764443264338, content: [{ type: 'thinking', thinking: 'hm' }, { type: 'text', text: 'Do' }] } as never);
+        expect(live.map(i => [i.id, i.kind, i.text, i.streaming])).toEqual([
+            ['pi:1764443264338', 'thinking', 'hm', true],
+            ['pi:1764443264338:1', 'assistant', 'Do', true],
+        ]);
+        expect(live[0].time).toBe(new Date(1764443264338).toISOString());
+        expect(t.parsePiLive({ role: 'assistant', content: [{ type: 'text', text: 'x' }] } as never)).toEqual([]);
+    });
+
     it('gives pi tools the names and inputs of Claude Code tools', () => {
         expect(piTool('edit', { path: '/a', edits: [{ oldText: 'x', newText: 'y' }] })).toEqual({
             name: 'Edit',

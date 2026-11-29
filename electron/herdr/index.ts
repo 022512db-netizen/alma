@@ -50,6 +50,7 @@ import { launchUrl, openableUrl, openUrlHere } from './open-url';
 import { forgetOpened, markOpened, pruneOpened, readOpened, SPAWNED_FILE, SPAWNED_MAX } from './opened';
 import { findWorkspace, listWorkspaces, sendTask, taskLine, type TaskAgent, type TaskResult } from './task';
 import { agentSkillDirs, installManagedSkill, installSendSkill, removeManagedSkill, SEND_SKILL_NAME } from './send-skill';
+import { PiLiveFollow, piSessionIdOf, syncPiLiveExtension } from './pi-live';
 import { SWARM_SKILL, SWARM_SKILL_NAME } from '../swarm/skill';
 import {
     HerdrTaskWatches,
@@ -2339,7 +2340,14 @@ export function defaultAgentOf(options: Pick<HerdrOptions, 'defaultAgent'>): Tas
  * skills folders, or with `on` false takes away the copies Alma wrote; a
  * copy the user made their own stays either way.
  */
-export function syncAgentSkills(on: boolean, dirs = agentSkillDirs()): string[] {
+export function syncAgentSkills(on: boolean, dirs?: string[]): string[] {
+    // pi's extension that shows its replies as they are written (pi-live.ts), with the skills' setting; not when a test names the folders.
+    const pi = dirs ? null : syncPiLiveExtension(on);
+    const done = syncSkills(on, dirs ?? agentSkillDirs());
+    return pi ? [...done, pi] : done;
+}
+
+function syncSkills(on: boolean, dirs: string[]): string[] {
     if (on) return [...installSendSkill(dirs), ...installManagedSkill(SWARM_SKILL_NAME, SWARM_SKILL, dirs)];
     return [...removeManagedSkill(SEND_SKILL_NAME, dirs), ...removeManagedSkill(SWARM_SKILL_NAME, dirs)];
 }
@@ -3166,6 +3174,14 @@ export function chatSessionLeft(format: string, followed: string, current: strin
 // Follows a transcript and pushes items as Claude Code appends them. When the
 // pane starts another session (for example after /clear) it says so and the
 // phone reloads.
+/** A pi session file on this computer (pi's own folder, not a copy of another machine's): its message being written. */
+function piLiveFollowFor(transcript: HerdrTranscript): PiLiveFollow | null {
+    if (transcript.format !== 'pi') return null;
+    const root = path.join(os.homedir(), '.pi', 'agent', 'sessions') + path.sep;
+    const id = piSessionIdOf(transcript.path);
+    return id && transcript.path.startsWith(root) ? new PiLiveFollow(transcript.path, id) : null;
+}
+
 async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Promise<void> {
     const pane = url.searchParams.get('pane') ?? '';
     await svc.prepareTranscript(pane);
@@ -3299,6 +3315,7 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
             /* read on the first tick */
         }
     }
+    const piLive = piLiveFollowFor(transcript);
     const timer = setInterval(() => {
         // An agent on another machine: its copy here is brought up to date for the next tick.
         void svc.prepareTranscript(pane);
@@ -3325,8 +3342,12 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
             if (read.items.length > 0 || read.offset !== offset) {
                 offset = read.offset;
                 watchAgents(read.items);
+                piLive?.finished(read.items);
                 send({ type: 'items', items: read.items, end: offset });
             }
+            // pi's reply while it is written, which its session file has only once it is done (pi-live.ts).
+            const live = piLive?.next(m => transcript.parsePiLive(m));
+            if (live) send({ type: 'items', items: live, end: offset });
             sendQueue();
             if (++modelTicks % MODEL_CHECK_TICKS === 0) checkModels();
             if (agents.size > 0 && ++agentTicks % AGENT_CHECK_TICKS === 0) {

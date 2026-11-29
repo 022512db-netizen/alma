@@ -26,6 +26,8 @@ export interface HerdrChatItem {
      * `input` for the command as typed, `output` for what it printed.
      */
     command?: 'input' | 'output';
+    /** A pi reply still being written (pi-live.ts); the finished one comes later with the same id. */
+    streaming?: boolean;
 }
 
 export interface HerdrChatTool {
@@ -549,6 +551,16 @@ export class HerdrTranscript {
      * pi's tools are given the names and inputs of Claude Code's matching
      * tools, so the phone draws them the same way.
      */
+    /**
+     * The items of pi's message being written (pi-live.ts), marked
+     * `streaming`, with the ids the finished message will have.
+     */
+    parsePiLive(message: { timestamp?: number }): HerdrChatItem[] {
+        if (!Number.isSafeInteger(message.timestamp)) return [];
+        const line = JSON.stringify({ type: 'message', id: '', timestamp: new Date(message.timestamp!).toISOString(), message });
+        return this.parsePi(Buffer.from(line), null).map(item => ({ ...item, streaming: true }));
+    }
+
     private parsePi(buf: Buffer, tools: Map<string, HerdrChatItem> | null): HerdrChatItem[] {
         const out: HerdrChatItem[] = [];
         const local = new Map<string, HerdrChatItem>();
@@ -589,10 +601,12 @@ export class HerdrTranscript {
                     if (item) out.push(item);
                     break;
                 }
-                case 'assistant':
+                case 'assistant': {
+                    // Named for the message, not its line: the message being written has the same ids (pi-live.ts).
+                    const base = piMessageId(uuid, m);
                     blocks.forEach((b, i) => {
                         if (!b || typeof b !== 'object') return;
-                        const id = i > 0 ? `${uuid}:${i}` : uuid;
+                        const id = i > 0 ? `${base}:${i}` : base;
                         if (b.type === 'text') {
                             const text = (b.text ?? '').trim();
                             if (text) out.push({ id, kind: 'assistant', time, text });
@@ -612,11 +626,12 @@ export class HerdrTranscript {
                         }
                     });
                     if (m.stopReason === 'error' && m.errorMessage) {
-                        out.push({ id: `${uuid}:error`, kind: 'notice', time, text: truncate(m.errorMessage, 2000) });
+                        out.push({ id: `${base}:error`, kind: 'notice', time, text: truncate(m.errorMessage, 2000) });
                     } else if (m.stopReason === 'aborted') {
-                        out.push({ id: `${uuid}:aborted`, kind: 'notice', time, text: 'Interrupted' });
+                        out.push({ id: `${base}:aborted`, kind: 'notice', time, text: 'Interrupted' });
                     }
                     break;
+                }
                 case 'toolResult': {
                     const key = m.toolCallId ?? '';
                     let item = local.get(key);
@@ -1781,8 +1796,20 @@ interface PiContent {
     mimeType?: string;
 }
 
+/**
+ * The id of a pi assistant message's items: from the message's own start
+ * time, which the message being written already has (pi-live.ts), so the
+ * finished message replaces it in every client; else the line's id.
+ */
+export function piMessageId(lineId: string, m: { timestamp?: unknown }): string {
+    const ts = m.timestamp;
+    return typeof ts === 'number' && Number.isSafeInteger(ts) && ts > 0 ? `pi:${ts}` : lineId;
+}
+
 interface PiMessage {
     role?: string;
+    /** When the message began, in ms; an assistant message being written has it too. */
+    timestamp?: number;
     content?: string | PiContent[];
     stopReason?: string;
     errorMessage?: string;

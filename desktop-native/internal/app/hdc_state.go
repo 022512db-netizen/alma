@@ -121,6 +121,8 @@ type hdcPaneSt struct {
 
 	known     map[string]bool
 	arrivedAt map[string]time.Time
+	// streamedAt: when each reply was last seen still being written (a pi reply, pi-live.ts).
+	streamedAt map[string]time.Time
 
 	echoes      []herdr.LocalCommandEcho
 	suggestion  string

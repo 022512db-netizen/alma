@@ -304,7 +304,7 @@ func (a *App) hdcItemView(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *he
 	case herdr.KindAssistant:
 		// The last item while the agent works may still grow (lt_live.go).
 		growing, _ := hdcThinkLive(ps, it)
-		a.ltHolding(growing, func() { a.hdcAssistant(c, p, ps, it.ID, it.Text, hdcRevealing(ps, it.ID)) })
+		a.ltHolding(growing, func() { a.hdcAssistant(c, p, ps, it.ID, it.Text, hdcStreaming(ps, it) || hdcRevealing(ps, it.ID)) })
 	case herdr.KindThinking:
 		hdcThinking(c, p, ps, it)
 	case herdr.KindTool:
@@ -394,6 +394,24 @@ const (
 func hdcRevealing(ps *hdcPaneSt, id string) bool {
 	at, ok := ps.arrivedAt[id]
 	return ok && time.Since(at) < hdcRevealFor
+}
+
+// hdcStreaming tells a reply still being written, or finished moments ago,
+// so its flow catches up instead of jumping to the whole text.
+func hdcStreaming(ps *hdcPaneSt, it *herdr.ChatItem) bool {
+	if it.Streaming {
+		if ps.streamedAt == nil {
+			ps.streamedAt = map[string]time.Time{}
+		}
+		ps.streamedAt[it.ID] = time.Now()
+		return true
+	}
+	at, ok := ps.streamedAt[it.ID]
+	if ok && time.Since(at) >= hdcRevealFor {
+		delete(ps.streamedAt, it.ID)
+		return false
+	}
+	return ok
 }
 
 func (a *App) hdcAssistant(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id, text string, live bool) {
