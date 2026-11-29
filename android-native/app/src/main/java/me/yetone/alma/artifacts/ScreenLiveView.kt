@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -939,6 +940,17 @@ fun ScreenStage(
                     origin = origin,
                     modifier = Modifier.fillMaxSize(),
                 )
+                if (live.bound && fit.width > 0f && live.displaySize.width > 0f) {
+                    // Along the room's right edge, where the thumb looks
+                    // for it, beside the picture's box (as on iOS).
+                    val top = maxOf(origin.y, 0f)
+                    ScreenScrollStrip(
+                        live, live.displaySize.width / fit.width / zoom.scale,
+                        Modifier.align(Alignment.TopStart)
+                            .offset(x = maxOf(0f, room.width - STRIP_WIDTH).dp, y = top.dp)
+                            .height(maxOf(min(viewport.height, room.height - top), 0f).dp),
+                    )
+                }
             } else PageTouchSurface(
                 size = fit,
                 pageSize = live.displaySize,

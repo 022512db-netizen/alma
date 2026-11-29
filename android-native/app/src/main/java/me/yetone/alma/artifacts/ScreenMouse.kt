@@ -104,7 +104,7 @@ internal object ScreenPointerMode {
             Defaults.set(HINT_KEY, true)
             hint = true
         }
-        if (!mouse) hint = false
+        if (!mouse) { hint = false; live.forgetScrollInfo() }
     }
 
     fun dismissHint() {

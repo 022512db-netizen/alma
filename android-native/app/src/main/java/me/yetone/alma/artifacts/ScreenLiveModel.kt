@@ -24,6 +24,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.os.SystemClock
 import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -746,6 +747,7 @@ class ScreenLiveModel(private val app: AppModel) {
             "status" -> {
                 val target = displayId to window?.id
                 bound = json["bound"]?.bool ?: false
+                if (!bound) scrollInfo = null
                 val before = displaySize
                 val wasShown = phoneDisplayShown
                 phoneDisplayOffered = json["phoneDisplay"]?.bool != null
@@ -826,6 +828,7 @@ class ScreenLiveModel(private val app: AppModel) {
                 if (json["id"]?.string != cursorShape?.id) ScreenCursorShape.from(json)?.let { cursorShape = it }
             }
             "windows" -> receiveWindows(json)
+            "scroll_info" -> ScreenScrollInfo.from(json).let { if (it != scrollInfo) scrollInfo = it }
             "error" -> handleError(json["message"]?.string, json["code"]?.string)
             "clipboard" -> {
                 // Copied on the Mac while we watch: it is the phone's now too.
@@ -1261,6 +1264,40 @@ class ScreenLiveModel(private val app: AppModel) {
         if (dx == 0f && dy == 0f) return
         scrollRemainder -= Offset(dx, dy)
         send(JsonValue.of("type" to "scroll", "x" to x, "y" to y, "dx" to dx.toDouble(), "dy" to dy.toDouble()))
+    }
+
+    /** The scrollbar under the pointer on the computer (mouse mode), for
+     *  the edge strip to mirror; null while none is known, and the strip is
+     *  a trackpad's edge. */
+    var scrollInfo: ScreenScrollInfo? by mutableStateOf(null)
+        private set
+    private var scrollTarget: Double? = null
+    private var scrollToJob: Job? = null
+    private var scrollToSentAt = 0L
+
+    fun forgetScrollInfo() { scrollInfo = null }
+
+    /** The mirrored scrollbar: the scroll area under the pointer to `value`
+     *  (0 top … 1 bottom). At most one a frame; the latest target wins. */
+    fun scrollTo(value: Double) {
+        if (displaySize.width <= 0f || displaySize.height <= 0f) return
+        scrollTarget = value.coerceIn(0.0, 1.0)
+        if (scrollToJob != null) return
+        val wait = scrollToSentAt + 16L - SystemClock.uptimeMillis()
+        if (wait <= 0) { flushScrollTo(); return }
+        scrollToJob = app.scope.launch {
+            delay(wait)
+            scrollToJob = null
+            flushScrollTo()
+        }
+    }
+
+    private fun flushScrollTo() {
+        val target = scrollTarget ?: return
+        scrollTarget = null
+        val (x, y) = fraction(cursor) ?: return
+        scrollToSentAt = SystemClock.uptimeMillis()
+        send(JsonValue.of("type" to "scroll_to", "x" to x, "y" to y, "value" to Math.round(target * 100_000) / 100_000.0))
     }
 
     private var glide: Job? = null

@@ -276,19 +276,28 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                 if (s != null) {
                     val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
                     val picture = androidx.compose.ui.geometry.Size(roomWidth, s.pictureHeight)
-                    ScreenTrackpad(
-                        live = live,
-                        size = picture,
-                        viewport = picture,
-                        zoom = PageZoom(),
-                        // A pinch on the pad zooms nothing: the pad is for the pointer.
-                        onZoom = {},
-                        modifier = Modifier.padding(start = ScreenPadSplit.GAP.dp, top = s.padTop.dp)
+                    Box(
+                        Modifier.padding(start = ScreenPadSplit.GAP.dp, top = s.padTop.dp)
                             .size((roomWidth - 2 * ScreenPadSplit.GAP).dp, s.padHeight.dp)
                             .clip(shape)
                             .background(Theme.Surface.composer.copy(alpha = 0.55f), shape)
                             .border(1.dp, Theme.Surface.separator.copy(alpha = 0.6f), shape),
-                    )
+                    ) {
+                        ScreenTrackpad(
+                            live = live,
+                            size = picture,
+                            viewport = picture,
+                            zoom = PageZoom(),
+                            // A pinch on the pad zooms nothing: the pad is for the pointer.
+                            onZoom = {},
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        // Its right edge scrolls, as a laptop trackpad's
+                        // edge or the computer's scrollbar (Discord: 羡鱼).
+                        if (live.displaySize.width > 0f) {
+                            ScreenScrollStrip(live, live.displaySize.width / roomWidth, Modifier.align(Alignment.CenterEnd))
+                        }
+                    }
                 }
             }
             if (live.bound && !showsKeys) {
