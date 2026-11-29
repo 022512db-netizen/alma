@@ -180,7 +180,7 @@ func d6SmButton(c *ui.Context, p *theme.Palette, v btnVariant, label string, dis
 	}
 	b := sButton(c, p, v, label, disabled)
 	if v != btnOutlineSm {
-		b.Height(26).Padding(0, 9.75)
+		b.Height(26).Padding(0, sgInputPadX)
 		polDenBtn(b, 26, false)
 	}
 	return b
@@ -256,10 +256,10 @@ func d6H3(c *ui.Context, p *theme.Palette, s string) ui.Element {
 	return ui.Text(c, s).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 }
 
-// d6Divided is mt-N divide-y divide-border: rows after the first get a
-// top border.
-func d6Divided(c *ui.Context, p *theme.Palette, mt float32, n int, row func(i int, first bool)) {
-	ui.Column(c).Margin(mt, 0, 0, 0).Children(func() {
+// d6Divided is divide-y divide-border: rows after the first get a top
+// border. What is above it sets the space over it (a card's sgStackY).
+func d6Divided(c *ui.Context, p *theme.Palette, n int, row func(i int, first bool)) {
+	ui.Column(c).Children(func() {
 		for i := 0; i < n; i++ {
 			row(i, i == 0)
 		}
@@ -269,7 +269,7 @@ func d6Divided(c *ui.Context, p *theme.Palette, mt float32, n int, row func(i in
 func (a *App) d6Settings(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
 	st := pageState[d6State](&a.sw, "personal")
-	page := ui.Column(c.Key("d6-page")).Gap(19.5)
+	page := ui.Column(c.Key("d6-page")).Gap(sgCardGap)
 	mounted := g3Mounted(page)
 	a.d6Fetch(st, mounted)
 	a.persPastFetch(mounted)
@@ -301,15 +301,15 @@ func (a *App) d6Settings(c *ui.Context, p *theme.Palette) {
 	page.Children(func() {
 		// Heading, intro and the main conversation.
 		sCard(c.Key("d6-main"), p, func() {
-			ui.Column(c).Gap(3.25).Children(func() {
+			ui.Column(c).Gap(sgTextY).Children(func() {
 				sH3(c, p, T("settings.personal.heading", "Personal agent"), 0)
 				ui.Text(c, T("settings.personal.intro", "Routines, work dispatched from your main conversation and routed messages run in the background. They report back to your main conversation and follow these rules.")).
 					FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 			})
-			ui.Row(c).Margin(13, 0, 0, 0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(13).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgRowGapX).Children(func() {
 				ui.Text(c, T("settings.personal.main", "Main conversation")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Shrink(0)
 				if ov.ThreadID != nil && *ov.ThreadID != "" {
-					ui.Row(c).AlignItems(ui.Center).Gap(6.5).Shrink(0).Children(func() {
+					ui.Row(c).AlignItems(ui.Center).Gap(sgInlineX).Shrink(0).Children(func() {
 						busy := a.sb.pers.busy
 						if d6SmButton(c.Key("d6-new-main"), p, btnOutline, T("settings.personal.newMain", "New conversation"), busy).Shrink(0).Clicked() && !busy {
 							a.persNewMain(true) // d6_persona.go
@@ -336,9 +336,9 @@ func (a *App) d6Settings(c *ui.Context, p *theme.Palette) {
 		if len(approvals) > 0 {
 			sCard(c.Key("d6-approvals"), p, func() {
 				d6H3(c, p, T("settings.personal.waiting", "Waiting for your OK"))
-				d6Divided(c, p, 9.75, len(approvals), func(i int, first bool) {
+				d6Divided(c, p, len(approvals), func(i int, first bool) {
 					ap := approvals[i]
-					row := ui.Row(c.Key("d6-ap-"+ap.ID)).AlignItems(ui.Center).Gap(9.75).Padding(9.75, 0)
+					row := ui.Row(c.Key("d6-ap-"+ap.ID)).AlignItems(ui.Center).Gap(sgInlineX).Padding(sgListItemPad, 0)
 					if !first {
 						row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
 					}
@@ -363,17 +363,18 @@ func (a *App) d6Settings(c *ui.Context, p *theme.Palette) {
 		// What background runs may do.
 		sCard(c.Key("d6-rules"), p, func() {
 			// h3 and p are both Card children: the card's gap-6 sits between them.
-			d6H3(c, p, T("settings.personal.rules", "What background runs may do"))
-			d6Xs(c, p, T("settings.personal.rulesHint", "“Ask first” holds the step and asks you in the main conversation and on your phone. The run resumes when you approve.")).
-				Margin(3.25, 0, 0, 0)
+			ui.Column(c).Gap(sgTextY).Children(func() {
+				d6H3(c, p, T("settings.personal.rules", "What background runs may do"))
+				d6Xs(c, p, T("settings.personal.rulesHint", "“Ask first” holds the step and asks you in the main conversation and on your phone. The run resumes when you approve."))
+			})
 			modes := []selOpt{
 				{"allow", T("settings.personal.mode.allow", "Allow")},
 				{"ask", T("settings.personal.mode.ask", "Ask first")},
 				{"never", T("settings.personal.mode.never", "Never")},
 			}
-			d6Divided(c, p, 9.75, len(api.D6Categories), func(i int, first bool) {
+			d6Divided(c, p, len(api.D6Categories), func(i int, first bool) {
 				cat := api.D6Categories[i]
-				row := ui.Row(c.Key("d6-rule-"+cat)).AlignItems(ui.Center).Gap(13).Padding(9.75, 0)
+				row := ui.Row(c.Key("d6-rule-"+cat)).AlignItems(ui.Center).Gap(sgRowGapX).Padding(sgListItemPad, 0)
 				if !first {
 					row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
 				}
@@ -401,16 +402,16 @@ func (a *App) d6Settings(c *ui.Context, p *theme.Palette) {
 		sCard(c.Key("d6-budget"), p, func() {
 			d6H3(c, p, T("settings.personal.budget", "Daily budget"))
 			ui.Column(c).Children(func() {
-				ui.Row(c).Margin(9.75, 0, 0, 0).AlignItems(ui.Center).Gap(13).Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
 					ui.Row(c).Grow(1).Basis(0).MinWidth(0).Wrap().Children(func() {
 						ui.Text(c, T("settings.personal.spentToday", "Spent today: {{spent}}", "spent", d6Money(ov.Today.SpentUsd))).
 							FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 						if ov.Today.Over {
 							ui.Text(c, T("settings.personal.overBudget", "Background runs are paused until tomorrow.")).
-								FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Margin(0, 0, 0, 6.5)
+								FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Margin(0, 0, 0, sgIconX)
 						}
 					})
-					ui.Row(c).AlignItems(ui.Center).Gap(6.5).Shrink(0).Children(func() {
+					ui.Row(c).AlignItems(ui.Center).Gap(sgIconX).Shrink(0).Children(func() {
 						ui.Text(c, "$").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 						in := g3ShellInput(c.Key("d6-budget-in"), p, &st.budgetDraft, T("settings.personal.noLimit", "No limit")).Width(78).FocusBind(&st.budgetBind, 1)
 						focused := in.Focused()
@@ -424,13 +425,13 @@ func (a *App) d6Settings(c *ui.Context, p *theme.Palette) {
 					})
 				})
 			})
-			// A Card child of its own: gap-6 + mt-2 under the row.
-			d6Xs(c, p, T("settings.personal.budgetHint", "Model costs of background runs only. Leave empty for no limit.")).Margin(6.5, 0, 0, 0)
+			// A Card child of its own, the card's sgStackY under the row.
+			d6Xs(c, p, T("settings.personal.budgetHint", "Model costs of background runs only. Leave empty for no limit."))
 		})
 
 		// Toggles.
 		sCard(c.Key("d6-toggles"), p, func() {
-			ui.Column(c).Gap(13).Children(func() {
+			ui.Column(c).Gap(sgStackY).Children(func() {
 				if d6SwitchRow(c.Key("d6-report"), p, T("settings.personal.report", "Report results to the main conversation"),
 					T("settings.personal.reportHint", "A short conclusion with a link to the run."), set.ReportResults) {
 					a.d6Save(st, map[string]any{"reportResults": !set.ReportResults})
@@ -452,10 +453,10 @@ func (a *App) d6Settings(c *ui.Context, p *theme.Palette) {
 			d6H3(c, p, T("settings.personal.runs", "Background runs"))
 			if len(runs) == 0 {
 				ui.Text(c, T("settings.personal.noRuns", "Nothing has run in the background yet.")).
-					FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(6.5, 0, 0, 0)
+					FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 				return
 			}
-			d6Divided(c, p, 9.75, len(runs), func(i int, first bool) {
+			d6Divided(c, p, len(runs), func(i int, first bool) {
 				a.d6RunRow(c.Key("d6-run-"+runs[i].ID), p, &runs[i], first)
 			})
 		})
@@ -490,7 +491,7 @@ func (a *App) d6CommitBudget(st *d6State, saved *float64) {
 // then the Switch; clicking the text toggles too. It reports a toggle.
 func d6SwitchRow(c *ui.Context, p *theme.Palette, label, hint string, on bool) bool {
 	toggled := false
-	ui.Row(c).AlignItems(ui.Center).Gap(13).Children(func() {
+	ui.Row(c).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
 		t := ui.ButtonBase(c.Key("label")).Grow(1).Basis(0).MinWidth(0).Label(label).Children(func() {
 			ui.Column(c).Grow(1).Children(func() {
 				d6Sm(c, p, label)
@@ -509,7 +510,7 @@ func d6SwitchRow(c *ui.Context, p *theme.Palette, label, hint string, on bool) b
 // that opens the run's thread.
 func (a *App) d6RunRow(c *ui.Context, p *theme.Palette, r *api.D6BackgroundRun, first bool) {
 	disabled := r.ThreadID == ""
-	b := ui.ButtonBase(c).AlignItems(ui.Start).Gap(9.75).Padding(9.75, 0).Radius(radiusMd).Label(r.Title)
+	b := ui.ButtonBase(c).AlignItems(ui.Start).Gap(sgRowGapX).Padding(sgListItemPad, 0).Radius(radiusMd).Label(r.Title)
 	if !first {
 		b.BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
 	}
@@ -522,7 +523,7 @@ func (a *App) d6RunRow(c *ui.Context, p *theme.Palette, r *api.D6BackgroundRun, 
 	// full strength, so the row ignores clicks instead of using Disabled.
 	b.Children(func() {
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-			ui.Row(c).AlignItems(ui.Baseline).Gap(6.5).Children(func() {
+			ui.Row(c).AlignItems(ui.Baseline).Gap(sgBadgeX).Children(func() {
 				d6Sm(c, p, r.Title).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 				ui.Text(c, d6StatusLabel(r.Status)).FontSize(textXs).LineHeight(lhXs).TextColor(d6StatusColor(p, r.Status)).Shrink(0)
 			})
@@ -531,7 +532,7 @@ func (a *App) d6RunRow(c *ui.Context, p *theme.Palette, r *api.D6BackgroundRun, 
 				detail = r.Summary
 			}
 			if detail != "" {
-				d6Xs(c, p, detail).MaxLines(2).Ellipsis("…").Margin(1.625, 0, 0, 0)
+				d6Xs(c, p, detail).MaxLines(2).Ellipsis("…").Margin(sgTextY, 0, 0, 0)
 			}
 		})
 		ui.Column(c).Shrink(0).AlignItems(ui.End).Children(func() {

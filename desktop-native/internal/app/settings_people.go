@@ -77,15 +77,14 @@ func (a *App) settingsPeople(c *ui.Context, p *theme.Palette) {
 		}
 	}
 
-	ui.Column(c).Gap(19.5).Children(func() {
+	sgStack(c, func() {
 		sCard(c.Key("people-hdr"), p, func() {
-			g5Hdr(c, p, siPeopleUsers, T("settings.people.title", "People Profiles"), 9.75).Margin(0, 0, 6.5, 0)
-			sDesc(c, p, T("settings.people.description", ""), 13)
-			ui.Row(c).Gap(6.5).AlignItems(ui.Start).Children(func() {
+			sgDHead(c, p, siPeopleUsers, T("settings.people.title", "People Profiles"), T("settings.people.description", ""))
+			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Start).Children(func() {
 				ui.Box(c).Grow(1).MinWidth(0).Children(func() {
 					g5Input(c, p, &st.search, T("settings.people.searchPlaceholder", "Search people...")).
-						PaddingStart(29.25).FillWidth()
-					ui.Icon(c, siPeopleSearch).Size(16, 16).TextColor(p.MutedForeground).Absolute().Left(9.75).Top((swControlH - 16) / 2).IgnoreInput(true)
+						PaddingStart(sgDInputIconPad).FillWidth()
+					ui.Icon(c, siPeopleSearch).Size(sgDIcon, sgDIcon).TextColor(p.MutedForeground).Absolute().Left(sgInputPadX).Top((swControlH - sgDIcon) / 2).IgnoreInput(true)
 				})
 				if g5Button(c.Key("add"), p, g5Btn{v: g5Primary, sm: true, icon: siPeoplePlus, iconGap: 3.25}, T("settings.people.addPerson", "Add Person")).Clicked() {
 					st.editing = &peopleEdit{}
@@ -96,7 +95,7 @@ func (a *App) settingsPeople(c *ui.Context, p *theme.Palette) {
 		if st.isNew && st.editing != nil {
 			card := sCard(c.Key("people-new"), p, func() {
 				ui.Text(c, T("settings.people.newPerson", "New Person")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
-					TextColor(p.Foreground).Margin(0, 0, 13, 0)
+					TextColor(p.Foreground)
 				a.peopleForm(c, p, st, nil)
 			})
 			card.BorderColor(p.Primary.Alpha(0.3))
@@ -105,14 +104,14 @@ func (a *App) settingsPeople(c *ui.Context, p *theme.Palette) {
 			switch {
 			case !st.loaded:
 				ui.Text(c, T("settings.people.loading", "Loading...")).FontSize(13).LineHeight(czDenLH()).TextColor(p.MutedForeground).
-					TextAlign(ui.Center).FillWidth().Padding(26, 0)
+					TextAlign(ui.Center).FillWidth().Padding(sgDEmptyY, 0)
 			case len(filtered) == 0:
-				ui.Column(c).AlignItems(ui.Center).Padding(26, 0).Children(func() {
+				ui.Column(c).AlignItems(ui.Center).Padding(sgDEmptyY, 0).Children(func() {
 					fg := g5Gray300
 					if p.Dark {
 						fg = g5Gray600
 					}
-					ui.Icon(c, siPeopleUsers).Size(39, 39).TextColor(fg).Margin(0, 0, 9.75, 0)
+					ui.Icon(c, siPeopleUsers).Size(39, 39).TextColor(fg).Margin(0, 0, sgFieldY, 0)
 					msg := T("settings.people.noPeopleYet", "No people profiles yet")
 					if st.search != "" {
 						msg = T("settings.people.noSearchMatch", "No people match your search")
@@ -154,11 +153,11 @@ func (a *App) peopleRow(c *ui.Context, p *theme.Palette, st *peopleState, pp api
 	T := i18n.T
 	expanded := st.expanded == pp.Name
 	editing := st.editing != nil && !st.isNew && st.editing.name == pp.Name
-	slot := ui.Column(c).Padding(0, 0, 6.5, 0)
+	slot := ui.Column(c).Padding(0, 0, sgFieldY, 0)
 	slot.Children(func() {
 		box := ui.Column(c.Key("box")).Radius(swCardRadius).Border(1, p.Border).Clip()
 		box.Children(func() {
-			btn := ui.ButtonBase(c.Key("toggle")).Gap(9.75).AlignItems(ui.Center).Padding(9.75, 13).Label(pp.Name).FillWidth()
+			btn := ui.ButtonBase(c.Key("toggle")).Gap(sgListItemPad).AlignItems(ui.Center).Padding(sgListItemPad).Label(pp.Name).FillWidth()
 			if btn.Hovered() {
 				btn.Background(p.Muted.Alpha(0.5))
 			}
@@ -187,13 +186,13 @@ func (a *App) peopleRow(c *ui.Context, p *theme.Palette, st *peopleState, pp api
 			if !expanded {
 				return
 			}
-			ui.Column(c).Padding(0, 13, 13, 13).Children(func() {
-				ui.Box(c).Height(1).Background(p.Border).Margin(0, -13, 0, -13)
+			ui.Column(c).Padding(0, sgListItemPad, sgListItemPad, sgListItemPad).Children(func() {
+				sgRuleLine(c, p).Margin(0, -sgListItemPad, 0, -sgListItemPad)
 				if editing {
-					ui.Column(c).Padding(13, 0, 0, 0).Children(func() { a.peopleForm(c, p, st, &pp) })
+					ui.Column(c).Padding(sgListItemPad, 0, 0, 0).Children(func() { a.peopleForm(c, p, st, &pp) })
 					return
 				}
-				ui.Column(c).Padding(13, 0, 0, 0).Gap(9.75).Children(func() {
+				ui.Column(c).Padding(sgListItemPad, 0, 0, 0).Gap(sgStackY).Children(func() {
 					fm := pp.Frontmatter
 					type kv struct{ k, fb, v string }
 					var rows []kv
@@ -206,7 +205,7 @@ func (a *App) peopleRow(c *ui.Context, p *theme.Palette, st *peopleState, pp api
 							rows = append(rows, r)
 						}
 					}
-					ui.Grid(c).Columns(2).GapX(6.5).GapY(6.5).Children(func() {
+					ui.Grid(c).Columns(2).GapX(sgFieldY).GapY(sgFieldY).Children(func() {
 						for _, r := range rows {
 							ui.Row(c).AlignItems(ui.Center).Children(func() {
 								ui.Text(c, T("settings.people."+r.k, r.fb)+":\u00a0").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground) // dn: the TSX's {' '} (a trailing space is trimmed)
@@ -216,9 +215,9 @@ func (a *App) peopleRow(c *ui.Context, p *theme.Palette, st *peopleState, pp api
 					})
 					if pp.Content != "" {
 						ui.Text(c, pp.Content).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
-							Padding(9.75).Radius(swCardRadius).Background(p.Muted.Alpha(0.3)).FillWidth()
+							Padding(sgListItemPad).Radius(swCardRadius).Background(p.Muted.Alpha(0.3)).FillWidth()
 					}
-					ui.Row(c).Gap(6.5).Padding(6.5, 0, 0, 0).Children(func() {
+					ui.Row(c).Gap(sgInlineX).Children(func() {
 						if g5Button(c.Key("edit"), p, g5Btn{v: g5Outline, sm: true}, T("settings.people.edit", "Edit")).Clicked() {
 							fm := pp.Frontmatter
 							st.editing = &peopleEdit{name: pp.Name, content: pp.Content, tg: fm.TelegramID, discordID: fm.DiscordID,
@@ -315,9 +314,9 @@ func peopleBadges(c *ui.Context, p *theme.Palette, fm api.PersonFrontmatter) {
 	if len(bs) == 0 {
 		return
 	}
-	ui.Row(c).Gap(4.875).Wrap().Children(func() {
+	ui.Row(c).Gap(sgBadgeX).Wrap().Children(func() {
 		for _, b := range bs {
-			ui.Row(c).Gap(3.25).AlignItems(ui.Center).Padding(1.625, 4.875).Radius(3.25).
+			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Padding(sgChipPadY, sgChipPadX).Radius(3.25).
 				Background(b.base.Alpha(0.1)).Border(1, b.base.Alpha(0.2)).Children(func() {
 				if b.icon != nil {
 					ui.Icon(c, b.icon).Size(10, 10).TextColor(b.text)
@@ -336,16 +335,16 @@ func (a *App) peopleForm(c *ui.Context, p *theme.Palette, st *peopleState, pp *a
 	field := func(labelKey, fb string, v *string, phKey string, disabled bool) {
 		ui.Column(c.Key(labelKey)).MinWidth(0).Children(func() {
 			ui.Text(c, T("settings.people."+labelKey, fb)).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
-				TextColor(p.Foreground).Margin(0, 0, 9.75, 0)
+				TextColor(p.Foreground).Margin(0, 0, sgFieldY, 0)
 			in := g5Input(c, p, v, T("settings.people."+phKey, "")).Font(theme.FontMono)
 			if disabled {
 				in.Disabled(true) // mygo's Disabled paints it at opacity-50
 			}
 		})
 	}
-	ui.Column(c).Gap(13).Children(func() {
+	ui.Column(c).Gap(sgStackY).Children(func() {
 		field("name", "Name", &e.name, "namePlaceholder", !isNew)
-		ui.Grid(c).Columns(2).GapX(13).GapY(13).Children(func() {
+		ui.Grid(c).Columns(2).GapX(sgStackY).GapY(sgStackY).Children(func() {
 			field("telegramId", "Telegram ID", &e.tg, "telegramIdPlaceholder", false)
 			field("discordId", "Discord ID", &e.discordID, "discordIdPlaceholder", false)
 			field("discordUsername", "Discord Username", &e.discordUser, "discordUsernamePlaceholder", false)
@@ -354,17 +353,17 @@ func (a *App) peopleForm(c *ui.Context, p *theme.Palette, st *peopleState, pp *a
 		})
 		ui.Column(c).Children(func() {
 			ui.Text(c, T("settings.people.profileContent", "Profile Content")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
-				TextColor(p.Foreground).Margin(0, 0, 9.75, 0)
+				TextColor(p.Foreground).Margin(0, 0, sgFieldY, 0)
 			g5Textarea(c, p, &e.content, T("settings.people.profileContentPlaceholder", ""), 120).Font(theme.FontMono)
 		})
 		if !isNew {
 			ui.Column(c).Children(func() {
 				ui.Text(c, T("settings.people.avatar", "Avatar")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
-					TextColor(p.Foreground).Margin(0, 0, 9.75, 0)
-				ui.Row(c).Gap(9.75).AlignItems(ui.Center).Children(func() {
+					TextColor(p.Foreground).Margin(0, 0, sgFieldY, 0)
+				ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 					// The label's span: inline-flex gap-1.5 px-3 py-1.5
 					// rounded-md border text-sm hover:bg-muted.
-					up := ui.ButtonBase(c.Key("upload")).Gap(4.875).AlignItems(ui.Center).Padding(4.875, 9.75).Radius(swCardRadius).
+					up := ui.ButtonBase(c.Key("upload")).Gap(sgIconX).AlignItems(ui.Center).Height(swControlH).Padding(0, sgInputPadX).Radius(swCardRadius).
 						Border(1, p.Border).Label(T("settings.people.uploadImage", "Upload Image"))
 					if up.Hovered() {
 						up.Background(p.Muted)
@@ -390,7 +389,7 @@ func (a *App) peopleForm(c *ui.Context, p *theme.Palette, st *peopleState, pp *a
 				})
 			})
 		}
-		ui.Row(c).Gap(6.5).Padding(6.5, 0, 0, 0).Children(func() {
+		ui.Row(c).Gap(sgInlineX).Children(func() {
 			label := T("settings.people.save", "Save")
 			if isNew {
 				label = T("settings.people.create", "Create")

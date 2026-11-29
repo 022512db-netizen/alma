@@ -83,7 +83,7 @@ func (a *App) settingsChromeRelay(c *ui.Context, p *theme.Palette) {
 		masked = st.token[:min(8, len(st.token))] + "..."
 	}
 	hdr := func(icon *ui.SVG, title string) {
-		g5Hdr(c, p, icon, title, 9.75).Margin(0, 0, 13, 0)
+		g5Hdr(c, p, icon, title, sgInlineX)
 	}
 	mono := func(s string, size, lh float32, fg ui.Color) ui.Element {
 		return ui.Text(c, s).Font(theme.FontMono).FontSize(size).LineHeight(lh).TextColor(fg)
@@ -95,13 +95,13 @@ func (a *App) settingsChromeRelay(c *ui.Context, p *theme.Palette) {
 		return siChromeRelayCopy, T("settings.chromeRelay.copy", "Copy")
 	}
 
-	ui.Column(c).Gap(19.5).Children(func() {
+	sgStack(c, func() {
 		sCard(c.Key("cr-status"), p, func() {
 			hdr(siChromeRelayMonitorSmartphone, T("settings.chromeRelay.connectionStatus", "Connection Status"))
-			sStack(c, 9.75, func() {
+			sStack(c, sgFieldY, func() {
 				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 					webSearchText(c, p, T("settings.chromeRelay.status", "Status"))
-					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 						dot, label := g5Red500, T("settings.chromeRelay.disconnected", "Disconnected")
 						if status.Connected {
 							dot, label = g5Green500, T("settings.chromeRelay.connected", "Connected")
@@ -119,9 +119,9 @@ func (a *App) settingsChromeRelay(c *ui.Context, p *theme.Palette) {
 
 		sCard(c.Key("cr-token"), p, func() {
 			hdr(siChromeRelayExternalLink, T("settings.chromeRelay.authToken", "Auth Token"))
-			sStack(c, 13, func() {
-				ui.Row(c).Gap(9.75).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Grow(1).MinWidth(0).Height(swControlH).Padding(6.5, 9.75).Radius(swCardRadius).Background(p.Muted).Children(func() {
+			sStack(c, sgStackY, func() {
+				ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+					ui.Column(c).Grow(1).MinWidth(0).Height(swControlH).Justify(ui.Center).Padding(0, sgInputPadX).Radius(swCardRadius).Background(p.Muted).Children(func() {
 						mono(masked, textSm, lhSm, p.Foreground).Selectable()
 					})
 					icon, label := copyLabel(st.copiedToken != 0)
@@ -152,13 +152,13 @@ func (a *App) settingsChromeRelay(c *ui.Context, p *theme.Palette) {
 
 		sCard(c.Key("cr-launch"), p, func() {
 			hdr(siChromeRelayChrome, T("settings.chromeRelay.launchChrome", "Launch Chrome"))
-			sStack(c, 13, func() {
+			sStack(c, sgStackY, func() {
 				sDesc(c, p, T("settings.chromeRelay.launchDescription", ""), 0)
 				fg := g5Yellow600
 				if p.Dark {
 					fg = g5Yellow400
 				}
-				ui.Box(c).Padding(6.5, 9.75).Radius(swCardRadius).Background(g5Yellow500.Alpha(0.1)).Border(1, g5Yellow500.Alpha(0.3)).Children(func() {
+				ui.Box(c).Padding(sgFieldY, sgInputPadX).Radius(swCardRadius).Background(g5Yellow500.Alpha(0.1)).Border(1, g5Yellow500.Alpha(0.3)).Children(func() {
 					ui.Text(c, T("settings.chromeRelay.closeChromeFirst", "")).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
 				})
 				ui.Row(c).Children(func() {
@@ -206,7 +206,7 @@ func (a *App) settingsChromeRelay(c *ui.Context, p *theme.Palette) {
 				st.showManual = !st.showManual
 			}
 			b.Children(func() {
-				g5Hdr(c, p, siChromeRelayExternalLink, T("settings.chromeRelay.manualInstall", "Manual Install"), 9.75)
+				g5Hdr(c, p, siChromeRelayExternalLink, T("settings.chromeRelay.manualInstall", "Manual Install"), sgInlineX)
 				chev := siChromeRelayChevronDown
 				if st.showManual {
 					chev = siChromeRelayChevronUp
@@ -216,13 +216,10 @@ func (a *App) settingsChromeRelay(c *ui.Context, p *theme.Palette) {
 			if !st.showManual {
 				return
 			}
-			// mt-4 on top of the Card's gap.
-			sStack(c, 13, func() {
-				// The labels are bare inline spans: an 11.75 line box with the
-				// glyphs low in it.
-				sStack(c, 6.5, func() {
-					sLabel(c, p, T("settings.chromeRelay.extensionPath", "Extension Path")).Margin(1.5, 0, -6, 0)
-					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			sStack(c, sgStackY, func() {
+				sStack(c, sgFieldY, func() {
+					sLabel(c, p, T("settings.chromeRelay.extensionPath", "Extension Path"))
+					ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 						path := status.ExtensionPath
 						if path == "" {
 							path = status.ExtensionError // n1: 3913611c
@@ -230,7 +227,7 @@ func (a *App) settingsChromeRelay(c *ui.Context, p *theme.Palette) {
 						if path == "" {
 							path = T("settings.chromeRelay.loading", "Loading...")
 						}
-						ui.Box(c).Grow(1).MinWidth(0).Padding(6.5, 9.75).Radius(swCardRadius).Background(p.Muted).Children(func() {
+						ui.Box(c).Grow(1).MinWidth(0).Padding(sgFieldY, sgInputPadX).Radius(swCardRadius).Background(p.Muted).Children(func() {
 							mono(path, textXs, lhXs, p.Foreground).Selectable()
 						})
 						icon, label := copyLabel(st.copied != 0)
@@ -241,9 +238,9 @@ func (a *App) settingsChromeRelay(c *ui.Context, p *theme.Palette) {
 						}
 					})
 				})
-				sStack(c, 6.5, func() {
-					sLabel(c, p, T("settings.chromeRelay.steps", "Steps")).Margin(1.5, 0, -6, 0)
-					sStack(c, 6.5, func() {
+				sStack(c, sgFieldY, func() {
+					sLabel(c, p, T("settings.chromeRelay.steps", "Steps"))
+					sStack(c, sgFieldY, func() {
 						muted := p.MutedForeground
 						span := func(s string) ui.Span {
 							return ui.Span{Text: s, Size: textSm, Color: muted}
@@ -266,7 +263,7 @@ func (a *App) settingsChromeRelay(c *ui.Context, p *theme.Palette) {
 						li(5, span(T("settings.chromeRelay.step5", "")))
 					})
 				})
-			}).Margin(13, 0, 0, 0)
+			})
 		})
 
 		sCard(c.Key("cr-tabs"), p, func() {
@@ -275,9 +272,9 @@ func (a *App) settingsChromeRelay(c *ui.Context, p *theme.Palette) {
 				webSearchText(c, p, T("settings.chromeRelay.none", "(none)"))
 				return
 			}
-			ui.Row(c).Wrap().Gap(6.5).Children(func() {
+			ui.Row(c).Wrap().Gap(sgInlineX).Children(func() {
 				for _, id := range status.AttachedTabs {
-					ui.Box(c.Key(fmt.Sprint(id))).Padding(3.25, 8.125).Radius(swCardRadius).Background(p.Muted).Children(func() {
+					ui.Box(c.Key(fmt.Sprint(id))).Padding(sgChipPadY, sgChipPadX).Radius(swCardRadius).Background(p.Muted).Children(func() {
 						mono(T("settings.chromeRelay.tab", "Tab {{id}}", "id", id), textSm, lhSm, p.Foreground)
 					})
 				}

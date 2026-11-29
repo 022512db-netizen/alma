@@ -60,10 +60,10 @@ func (a *App) n1DeviceNameField(c *ui.Context, p *theme.Palette, autoName string
 	}
 	dirty := strings.TrimSpace(st.name) != strings.TrimSpace(stored)
 	prev := st.name
-	ui.Column(c).Gap(6.5).Children(func() {
+	ui.Column(c).Gap(sgFieldY).Children(func() {
 		ui.Text(c, T("settings.mobileRelay.deviceName", "Device name")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
-			TextColor(p.Foreground).TextAlign(ui.Start).Margin(0, 0, 3.25, 0) // p3: index.css caption margin 0.75rem over the space-y-2
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			TextColor(p.Foreground).TextAlign(ui.Start)
+		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 			in := g5Input(c.Key("n1-mr-devname"), p, &st.name, autoName).Grow(1).OnTextKey(e2ImeEnter) // e2_ime.go: !isComposing
 			if in.Submitted() {
 				a.n1SaveDeviceName()
@@ -143,7 +143,7 @@ func n1LanFirewallHint(c *ui.Context, p *theme.Palette, fw *api.N1MobileRelayLan
 	if fw.Name == "ufw" {
 		cmd = "sudo ufw allow " + port + "/tcp"
 	}
-	ui.Column(c).Gap(4.875).Padding(6.5, 9.75).Radius(swCardRadius).Border(1, p.Border).Background(p.Muted.Alpha(0.5)).Children(func() {
+	ui.Column(c).Gap(sgFieldY).Padding(sgFieldY, sgListItemPad).Radius(swCardRadius).Border(1, p.Border).Background(p.Muted.Alpha(0.5)).Children(func() {
 		ui.Text(c, i18n.T("settings.mobileRelay.firewallHint",
 			"{{name}} is on, so a phone on the same Wi-Fi goes through the relay. Allow TCP {{port}} to connect directly:",
 			"name", fw.Name, "port", fw.Port)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start)
@@ -199,20 +199,20 @@ func (a *App) n1PairedPhones(c *ui.Context, p *theme.Palette, phones *api.Mobile
 			if key == "" {
 				key = "phone-" + strconv.Itoa(i)
 			}
-			el := ui.Row(c.Key(key)).Gap(9.75).AlignItems(ui.Center).Padding(8.125, 9.75)
+			el := ui.Row(c.Key(key)).Gap(sgListItemPad).AlignItems(ui.Center).Padding(sgFieldY, sgListItemPad)
 			if i > 0 {
 				el.Border(1, p.Border).BorderWidth(1, 0, 0, 0)
 			}
 			el.Children(func() {
 				ui.Icon(c, siMobileRelaySmartphone).Size(16, 16).TextColor(p.MutedForeground).Shrink(0)
-				ui.Row(c).Grow(1).MinWidth(0).Gap(6.5).AlignItems(ui.Baseline).Children(func() {
+				ui.Row(c).Grow(1).MinWidth(0).Gap(sgBadgeX).AlignItems(ui.Baseline).Children(func() {
 					ui.Text(c, r.name).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).
 						MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 					if r.detail != "" {
 						ui.Text(c, r.detail).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
 					}
 				})
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Shrink(0).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Shrink(0).Children(func() {
 					if r.connected {
 						g5Dot(c, g5Green500)
 						ui.Text(c, T("settings.mobileRelay.phones.connectedNow", "Connected now")).FontSize(textXs).FontWeight(500).

@@ -194,28 +194,31 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 		})
 	}
 
-	ui.Column(c).Gap(19.5).Children(func() {
+	sgStack(c, func() {
 		sCard(c.Key("mr-relay"), p, func() {
-			g5Hdr(c, p, siMobileRelaySmartphone, T("settings.mobileRelay.title", "Remote Access"), 6.5).Margin(0, 0, 3.25, 0)
-			webSearchText(c, p, T("settings.mobileRelay.description",
-				"Control this Alma from your phone. The desktop keeps an outbound connection to a relay server, so no port forwarding is needed.")).
-				Margin(0, 0, 3.25, 0)
-			sDesc(c, p, T("settings.mobileRelay.betaNotice", "The mobile app and pairing flow are still being built; expect breaking changes."), 13)
+			ui.Column(c).Gap(sgFieldY).Children(func() {
+				g5Hdr(c, p, siMobileRelaySmartphone, T("settings.mobileRelay.title", "Remote Access"), sgInlineX)
+				ui.Column(c).Gap(sgTextY).Children(func() {
+					webSearchText(c, p, T("settings.mobileRelay.description",
+						"Control this Alma from your phone. The desktop keeps an outbound connection to a relay server, so no port forwarding is needed."))
+					sDesc(c, p, T("settings.mobileRelay.betaNotice", "The mobile app and pairing flow are still being built; expect breaking changes."), 0)
+				})
+			})
 
-			sStack(c, 13, func() {
+			sStack(c, sgStackY, func() {
 				// n1: 62685f9c Device name
 				a.n1DeviceNameField(c, p, status.AutoDeviceName)
 				a.hoSettingsBlock(c, p, st) // handoff_settings.go
 				// Relay connection.
-				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(13).Children(func() {
+				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
 					ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
 						medium(T("settings.mobileRelay.relayConnection", "Relay connection"))
 						hint := T("settings.mobileRelay.officialRelayHint", "Uses the Alma relay ({{host}}).", "host", mobileRelayHost(mobileRelayDefaultURL))
 						if usingCustom {
 							hint = T("settings.mobileRelay.customRelayHint", "Uses your self-hosted relay ({{host}}).", "host", mobileRelayHost(relayURL))
 						}
-						xs(hint, p.MutedForeground).Margin(3.25, 0, 0, 0)
-						ui.Row(c).Gap(9.75).AlignItems(ui.Center).Margin(4.875, 0, 0, 0).Children(func() {
+						xs(hint, p.MutedForeground).Margin(sgTextY, 0, 0, 0)
+						ui.Row(c).Gap(sgStackY).AlignItems(ui.Center).Margin(sgTextY, 0, 0, 0).Children(func() {
 							if g5TextLink(c.Key("mr-self-toggle"), p, T("settings.mobileRelay.selfHostedToggle", "Use a self-hosted relay")).Clicked() {
 								st.showCustomRelay = !st.showCustomRelay
 							}
@@ -245,8 +248,8 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 				})
 
 				if st.showCustomRelay {
-					ui.Column(c).Gap(6.5).Padding(9.75).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-						ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+					ui.Column(c).Gap(sgFieldY).Padding(sgListItemPad).Radius(swCardRadius).Border(1, p.Border).Children(func() {
+						ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 							ph := "https://relay.example.com"
 							if usingCustom {
 								ph = relayURL
@@ -283,12 +286,12 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 				}
 
 				// Alma account: required by the relay.
-				ui.Column(c).Gap(9.75).Padding(9.75).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+				ui.Column(c).Gap(sgFieldY).Padding(sgListItemPad).Radius(swCardRadius).Border(1, p.Border).Children(func() {
+					ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, siMobileRelayKeyRound).Size(15, 15).TextColor(p.MutedForeground).Shrink(0)
 						medium(T("settings.mobileRelay.account", "Alma account")).Grow(1).MinWidth(0)
 						if status.HasToken {
-							ui.Row(c).Gap(3.25).AlignItems(ui.Center).Shrink(0).Children(func() {
+							ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Shrink(0).Children(func() {
 								ui.Icon(c, siMobileRelayCheck).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
 								label := T("settings.mobileRelay.tokenSaved", "Saved")
 								if e := mobileRelayStr(status.AccountEmail); e != "" {
@@ -303,7 +306,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 							"Sign in once to authorize this desktop. The relay is free for Alma users and requires an account token before your phone can connect."),
 							p.MutedForeground)
 					}
-					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 						icon, spin := busyIcon(siMobileRelayExternalLink)
 						label := T("settings.mobileRelay.signInGoogle", "Sign in with Google")
 						if status.HasToken {
@@ -330,8 +333,8 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 						}
 					})
 					if st.showManualToken {
-						sStack(c, 6.5, func() {
-							ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+						sStack(c, sgFieldY, func() {
+							ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 								ph := T("settings.mobileRelay.tokenPlaceholder", "Paste your relay token")
 								if status.HasToken {
 									ph = "••••••••••••••••"
@@ -355,7 +358,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 				// Status.
 				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 					webSearchText(c, p, T("settings.mobileRelay.status", "Status"))
-					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 						dot := p.MutedForeground.Alpha(0.4)
 						label := T("settings.mobileRelay.state.stopped", "Off")
 						switch state {
@@ -376,7 +379,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 					xs(lastErr, p.Destructive).Selectable()
 				}
 				if state == "replaced" {
-					ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Start).Gap(13).Children(func() {
+					ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Start).Gap(sgRowGapX).Children(func() {
 						xs(T("settings.mobileRelay.replaced",
 							"Another Alma desktop signed in with this pairing and is now serving your phone. This one stays disconnected so the two don’t keep replacing each other."),
 							p.MutedForeground).Shrink(1).MinWidth(0)
@@ -392,17 +395,17 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 				}
 
 				// End-to-end encryption.
-				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Start).Gap(13).Padding(13, 0, 0, 0).
+				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Start).Gap(sgRowGapX).Padding(sgStackY, 0, 0, 0).
 					Border(1, p.Border).BorderWidth(1, 0, 0, 0).Children(func() {
-					ui.Row(c).Gap(9.75).AlignItems(ui.Start).Shrink(1).MinWidth(0).Children(func() {
-						ui.Icon(c, siMobileRelayShieldCheck).Size(18, 18).TextColor(p.MutedForeground).Shrink(0).Margin(1.625, 0, 0, 0)
+					ui.Row(c).Gap(sgListItemPad).AlignItems(ui.Start).Shrink(1).MinWidth(0).Children(func() {
+						ui.Icon(c, siMobileRelayShieldCheck).Size(18, 18).TextColor(p.MutedForeground).Shrink(0).Margin(sgTextY, 0, 0, 0)
 						ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
 							medium(T("settings.mobileRelay.e2eTitle", "End-to-end encryption"))
 							xs(mobileRelayThisMacT("settings.mobileRelay.e2eDescription",
 								"Encrypt all traffic between your phone and this Mac so the relay server only ever sees ciphertext. Changing this re-pairs your phone.",
 								"settings.mobileRelay.e2eDescriptionComputer",
 								"Encrypt all traffic between your phone and this computer so the relay server only ever sees ciphertext. Changing this re-pairs your phone."),
-								p.MutedForeground).Margin(3.25, 0, 0, 0)
+								p.MutedForeground).Margin(sgTextY, 0, 0, 0)
 						})
 					})
 					on := status.E2EEncryption == nil || *status.E2EEncryption
@@ -427,21 +430,20 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 			}
 		}
 		sCard(c.Key("mr-pair"), p, func() {
-			g5Hdr(c, p, siMobileRelayQrCode, T("settings.mobileRelay.pairTitle", "Pair your phone"), 9.75).Margin(0, 0, 3.25, 0)
 			desc := T("settings.mobileRelay.pairDescription",
 				"Scan with your phone camera to open Alma and connect, or paste the URL into Alma → Settings → Connection.")
 			if status.E2EEncryption != nil && *status.E2EEncryption {
 				desc = T("settings.mobileRelay.pairDescriptionE2E",
 					"Scan with your phone camera to open Alma and connect over an encrypted channel. The QR code carries the secret key, so show it only to your own phone.")
 			}
-			sDesc(c, p, desc, 13)
-			sStack(c, 13, func() {
+			sgDHead(c, p, siMobileRelayQrCode, T("settings.mobileRelay.pairTitle", "Pair your phone"), desc)
+			sStack(c, sgStackY, func() {
 				// n1: a1b65834 removable phones (was mobileRelayPhonesList), e5602717 firewall hint
 				a.n1PairedPhones(c, p, status.Phones, a.n1MRRefresh(st))
 				a.y1LanFirewallHint(c, p, status.LanFirewall, a.n1MRRefresh(st)) // y1_firewall.go: + Windows
 				if st.qrImg != nil {
 					ui.Row(c).Justify(ui.Center).Children(func() {
-						ui.Box(c).Padding(9.75).Radius(swCardRadius).Background(ui.Hex("#ffffff")).Border(1, p.Border).Children(func() {
+						ui.Box(c).Padding(sgListItemPad).Radius(swCardRadius).Background(ui.Hex("#ffffff")).Border(1, p.Border).Children(func() {
 							ui.Image(c, st.qrImg).Size(169, 169).Fit(ui.Contain)
 						})
 					})
@@ -450,8 +452,8 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 				if code == "" {
 					code = link
 				}
-				ui.Row(c).Gap(9.75).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Grow(1).MinWidth(0).Padding(6.5, 9.75).Radius(swCardRadius).Background(p.Muted).Tooltip(code).Children(func() {
+				ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+					ui.Box(c).Grow(1).MinWidth(0).Padding(sgFieldY, sgInputPadX).Radius(swCardRadius).Background(p.Muted).Tooltip(code).Children(func() {
 						ui.Text(c, code).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).
 							MaxLines(1).Ellipsis("…").Selectable()
 					})
@@ -491,7 +493,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 // px-0 text-xs" with a 12px icon (forced to the button's 13) and mr-1: the
 // density still gives it the sm min-height.
 func mobileRelayLinkButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, onClick func()) {
-	b := ui.ButtonBase(c).Label(label).Row().Gap(4.875+3.25).AlignItems(ui.Center).AlignSelf(ui.Start).MinHeight(26).Padding(0, 8.45)
+	b := ui.ButtonBase(c).Label(label).Row().Gap(sgInlineX).AlignItems(ui.Center).AlignSelf(ui.Start).MinHeight(26).Padding(0, sgChipPadX)
 	if b.Clicked() {
 		onClick()
 	}
@@ -508,7 +510,7 @@ func mobileRelayLinkButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label 
 func mobileRelayPhonesList(c *ui.Context, p *theme.Palette, phones *api.MobileRelayPhones) {
 	T := i18n.T
 	if phones == nil || (!phones.ConnectedNow && phones.LastSeenAt == nil && len(phones.Devices) == 0) {
-		ui.Row(c).Gap(9.75).AlignItems(ui.Center).Padding(8.125, 9.75).Radius(swCardRadius).Border(1, p.Border).BorderStyle(ui.BorderDashed).Children(func() {
+		ui.Row(c).Gap(sgListItemPad).AlignItems(ui.Center).Padding(sgFieldY, sgListItemPad).Radius(swCardRadius).Border(1, p.Border).BorderStyle(ui.BorderDashed).Children(func() {
 			ui.Icon(c, siMobileRelaySmartphone).Size(16, 16).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
 			ui.Text(c, T("settings.mobileRelay.phones.none", "No phone has connected yet — scan the code below with your phone.")).
 				FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0)
@@ -548,20 +550,20 @@ func mobileRelayPhonesList(c *ui.Context, p *theme.Palette, phones *api.MobileRe
 	}
 	ui.Column(c).Radius(swCardRadius).Border(1, p.Border).Children(func() {
 		for i, r := range rows {
-			el := ui.Row(c.Key(fmt.Sprint(i))).Gap(9.75).AlignItems(ui.Center).Padding(8.125, 9.75)
+			el := ui.Row(c.Key(fmt.Sprint(i))).Gap(sgListItemPad).AlignItems(ui.Center).Padding(sgFieldY, sgListItemPad)
 			if i > 0 {
 				el.Border(1, p.Border).BorderWidth(1, 0, 0, 0)
 			}
 			el.Children(func() {
 				ui.Icon(c, siMobileRelaySmartphone).Size(16, 16).TextColor(p.MutedForeground).Shrink(0)
-				ui.Row(c).Grow(1).MinWidth(0).Gap(6.5).AlignItems(ui.Baseline).Children(func() {
+				ui.Row(c).Grow(1).MinWidth(0).Gap(sgBadgeX).AlignItems(ui.Baseline).Children(func() {
 					ui.Text(c, r.name).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).
 						MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 					if r.detail != "" {
 						ui.Text(c, r.detail).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
 					}
 				})
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Shrink(0).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Shrink(0).Children(func() {
 					if r.connected {
 						g5Dot(c, g5Green500)
 						ui.Text(c, T("settings.mobileRelay.phones.connectedNow", "Connected now")).FontSize(textXs).FontWeight(500).

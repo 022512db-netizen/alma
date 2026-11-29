@@ -243,7 +243,7 @@ func (a *App) settingsTeam(c *ui.Context, p *theme.Palette) {
 			if isHost {
 				body = func() {
 					dirty := st.teamName != nil && strings.TrimSpace(*st.teamName) != status.Host.TeamName
-					ui.Row(c).Gap(9.75).AlignItems(ui.End).Children(func() {
+					ui.Row(c).Gap(sgStackY).AlignItems(ui.End).Children(func() {
 						teamNameField(status.Host.Name).Grow(1).MinWidth(0)
 						if g5Button(c.Key("tm-team-save"), p, g5Btn{v: g5Outline, sm: true, disabled: st.busy || !dirty},
 							T("common.save", "Save")).Clicked() {
@@ -254,9 +254,9 @@ func (a *App) settingsTeam(c *ui.Context, p *theme.Palette) {
 				}
 			} else {
 				body = func() {
-					ui.Column(c).Gap(9.75).Children(func() {
+					ui.Column(c).Gap(sgStackY).Children(func() {
 						teamNameField(effName)
-						ui.Row(c).Gap(9.75).Children(func() {
+						ui.Row(c).Gap(sgStackY).Children(func() {
 							teamField(c.Key("f-name"), p, T("team.landing.yourName", ""), func() {
 								v := effName
 								g5Input(c.Key("tm-host-name"), p, &v, T("team.settings.shownAsOrganizer", ""))
@@ -341,8 +341,8 @@ func (a *App) settingsTeam(c *ui.Context, p *theme.Palette) {
 			var body func()
 			if !isMember {
 				body = func() {
-					ui.Column(c).Gap(9.75).Children(func() {
-						ui.Row(c).Gap(9.75).Children(func() {
+					ui.Column(c).Gap(sgStackY).Children(func() {
+						ui.Row(c).Gap(sgStackY).Children(func() {
 							teamField(c.Key("f-link"), p, T("team.invite.link", ""), func() {
 								g5Input(c.Key("tm-link"), p, &st.link, "https://relay.alma.now/c/…#code")
 							}).Basis(0).Grow(1)
@@ -365,12 +365,14 @@ func (a *App) settingsTeam(c *ui.Context, p *theme.Palette) {
 	// n1: 0af7f614 DefaultModelSection, always the Card's last section
 	sections = append(sections, func(last bool) { a.n1TeamDefaultModel(c, p, last) })
 
-	ui.Column(c).Gap(19.5).Children(func() {
+	sgStack(c, func() {
 		sCard(c.Key("tm-card"), p, func() {
-			g5Hdr(c, p, siTeamUsers, T("team.settings.title", ""), 6.5).Margin(0, 0, 3.25, 0)
-			webSearchText(c, p, T("team.settings.intro", "")).Margin(0, 0, 16.25, 0)
+			ui.Column(c).Gap(sgFieldY).Children(func() {
+				g5Hdr(c, p, siTeamUsers, T("team.settings.title", ""), sgInlineX)
+				webSearchText(c, p, T("team.settings.intro", ""))
+			})
 			if st.err != "" {
-				ui.Text(c, st.err).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).Margin(0, 0, 9.75, 0)
+				ui.Text(c, st.err).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
 			}
 			for i, sec := range sections {
 				sec(i == len(sections)-1)
@@ -400,17 +402,17 @@ func teamBusyButton(c *ui.Context, p *theme.Palette, busy, disabled bool, label 
 // teamSection is Section: border-t border-border/60 py-4 (last:pb-0); a
 // title and truncating hint left, one action right, the body mt-3 below.
 func teamSection(c *ui.Context, p *theme.Palette, last bool, title, hint string, action, body func()) {
-	pb := float32(13)
+	pb := float32(sgStackY)
 	if last {
 		pb = 0
 	}
-	ui.Column(c).Padding(13, 0, pb, 0).Border(1, p.Border.Alpha(0.6)).BorderWidth(1, 0, 0, 0).Children(func() {
-		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Start).Gap(13).Children(func() {
+	ui.Column(c).Padding(sgStackY, 0, pb, 0).Border(1, p.Border.Alpha(0.6)).BorderWidth(1, 0, 0, 0).Children(func() {
+		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Start).Gap(sgRowGapX).Children(func() {
 			ui.Column(c).MinWidth(0).Shrink(1).Children(func() {
 				ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 				if hint != "" {
 					ui.Text(c, hint).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
-						MaxLines(1).Ellipsis("…").Margin(1.625, 0, 0, 0)
+						MaxLines(1).Ellipsis("…").Margin(sgTextY, 0, 0, 0)
 				}
 			})
 			if action != nil {
@@ -418,7 +420,7 @@ func teamSection(c *ui.Context, p *theme.Palette, last bool, title, hint string,
 			}
 		})
 		if body != nil {
-			ui.Column(c).Margin(9.75, 0, 0, 0).Children(body)
+			ui.Column(c).Margin(sgStackY, 0, 0, 0).Children(body)
 		}
 	})
 }
@@ -426,7 +428,7 @@ func teamSection(c *ui.Context, p *theme.Palette, last bool, title, hint string,
 // teamField is Field: label.block.space-y-1, an xs muted caption over
 // its control.
 func teamField(c *ui.Context, p *theme.Palette, label string, fn func()) ui.Element {
-	return ui.Column(c).Gap(3.25).MinWidth(0).Children(func() {
+	return ui.Column(c).Gap(sgFieldY).MinWidth(0).Children(func() {
 		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 		fn()
 	})
@@ -450,7 +452,7 @@ func (a *App) teamCopy(c *ui.Context, st *teamState, v string) {
 // teamCopyLine is CopyLine: a truncating mono value and its icon-xs
 // ghost copy button.
 func (a *App) teamCopyLine(c *ui.Context, p *theme.Palette, st *teamState, value, label string) ui.Element {
-	return ui.Row(c).Gap(4.875).AlignItems(ui.Center).MinWidth(0).Children(func() {
+	return ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).MinWidth(0).Children(func() {
 		ui.Text(c, value).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).
 			MaxLines(1).Ellipsis("…").MinWidth(0).Shrink(1).Tooltip(value)
 		b := ui.ButtonBase(c.Key("copy")).Size(19.5, 19.5).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
@@ -590,13 +592,13 @@ func (a *App) teamProfile(c *ui.Context, p *theme.Palette, st *teamState, status
 	teamSection(c.Key("s-me"), p, last, T("team.settings.profileTitle", ""), T("team.settings.profileHint", ""), action, func() {
 		// The avatar is as tall as the inputs and sits level with them,
 		// below their labels.
-		ui.Row(c).Gap(9.75).AlignItems(ui.End).Children(func() {
+		ui.Row(c).Gap(sgStackY).AlignItems(ui.End).Children(func() {
 			n := curName
 			if n == "" {
 				n = "?"
 			}
 			a.teamAvatar(c.Key("me-av"), st, n, me.Avatar, swControlH)
-			ui.Row(c).Grow(1).MinWidth(0).Gap(9.75).Children(func() {
+			ui.Row(c).Grow(1).MinWidth(0).Gap(sgStackY).Children(func() {
 				teamField(c.Key("f-me-name"), p, T("team.settings.name", ""), func() {
 					v := curName
 					g5Input(c.Key("tm-me-name"), p, &v, "")
@@ -679,7 +681,7 @@ func (a *App) teamInvite(c *ui.Context, p *theme.Palette, st *teamState, last bo
 				return err
 			}, func() { st.invite, st.inviteName, st.details = inv, "", false })
 		}
-		ui.Row(c).Gap(6.5).Children(func() {
+		ui.Row(c).Gap(sgInlineX).Children(func() {
 			in := g5Input(c.Key("tm-invite-name"), p, &st.inviteName, T("team.settings.inviteForPlaceholder", "")).Grow(1).MaxWidth(260)
 			b := g5Button(c.Key("tm-invite-new"), p, g5Btn{v: g5Outline, sm: true, disabled: st.busy}, T("team.settings.newInvite", "")).Height(swControlH)
 			if (in.Submitted() || b.Clicked()) && !st.busy {
@@ -693,7 +695,7 @@ func (a *App) teamInvite(c *ui.Context, p *theme.Palette, st *teamState, last bo
 		xs := func(s string) ui.Element {
 			return ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 		}
-		sStack(c, 4.875, func() {
+		sStack(c, sgFieldY, func() {
 			if l := teamStr(inv.Link); l != "" {
 				a.teamCopyLine(c.Key("inv-link"), p, st, l, T("team.settings.copyInviteLink", ""))
 			}
@@ -718,11 +720,11 @@ func (a *App) teamInvite(c *ui.Context, p *theme.Palette, st *teamState, last bo
 				}
 				xs(lead + " " + why)
 			}
-			ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				xs(T("team.settings.singleUseExpires", "", "date", teamShortDate(inv.ExpiresAt)))
 				xs("·")
 				label := T("team.settings.codeAndAddresses", "")
-				b := ui.ButtonBase(c.Key("inv-details")).Label(label).Row().Gap(1.625).AlignItems(ui.Center)
+				b := ui.ButtonBase(c.Key("inv-details")).Label(label).Row().Gap(sgTextY).AlignItems(ui.Center)
 				if b.Clicked() {
 					st.details = !st.details
 				}
@@ -741,9 +743,9 @@ func (a *App) teamInvite(c *ui.Context, p *theme.Palette, st *teamState, last bo
 			})
 			if st.details {
 				// grid-cols-[4rem_1fr] items-center gap-x-2, inside pt-1.
-				ui.Column(c).Padding(3.25, 0, 0, 0).Children(func() {
+				ui.Column(c).Padding(sgTextY, 0, 0, 0).Children(func() {
 					row := func(key, label string, fn func()) {
-						ui.Row(c.Key(key)).Gap(6.5).AlignItems(ui.Center).Children(func() {
+						ui.Row(c.Key(key)).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 							xs(label).Width(52).Shrink(0)
 							ui.Row(c).Grow(1).MinWidth(0).Children(fn)
 						})
@@ -762,7 +764,7 @@ func (a *App) teamInvite(c *ui.Context, p *theme.Palette, st *teamState, last bo
 					}
 				})
 			}
-		}).Margin(9.75, 0, 0, 0)
+		}).Margin(sgFieldY, 0, 0, 0)
 	})
 }
 
@@ -789,7 +791,7 @@ func (a *App) teamMembers(c *ui.Context, p *theme.Palette, st *teamState, status
 	}
 	myID := teamStr(status.Client.MemberID)
 	teamSection(c.Key("s-members"), p, last, T("team.members.title", ""), hint, nil, func() {
-		sStack(c, 1.625, func() {
+		sStack(c, sgTextY, func() {
 			name := ""
 			var avatar *string
 			if data != nil {
@@ -868,7 +870,7 @@ type teamOpacityKey struct{}
 // teamMemberRow is MemberRow: avatar 22, the name, presence, the note and
 // the row's actions, with the group hover's muted/40 background.
 func (a *App) teamMemberRow(c *ui.Context, p *theme.Palette, st *teamState, name string, avatar *string, online, revoked bool, note string, action func(hover bool)) {
-	row := ui.Row(c).Gap(8.125).AlignItems(ui.Center).Padding(4.875, 6.5).Margin(0, -6.5).Radius(swCardRadius)
+	row := ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Padding(sgIconX, sgInlineX).Margin(0, -sgInlineX).Radius(swCardRadius)
 	hover := row.Hovered()
 	if hover {
 		row.Background(p.Muted.Alpha(0.4))
@@ -885,7 +887,7 @@ func (a *App) teamMemberRow(c *ui.Context, p *theme.Palette, st *teamState, name
 		teamPresence(c, p, online && !revoked)
 		ui.Text(c, note).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
 		ui.Box(c).Grow(1)
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Shrink(0).Children(func() { action(hover) })
+		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() { action(hover) })
 	})
 }
 
@@ -1072,16 +1074,16 @@ func (a *App) teamPolicy(c *ui.Context, p *theme.Palette, st *teamState, last bo
 		{"topics", "team.settings.modes.topics.label", "team.settings.modes.topics.help"},
 	}
 	teamSection(c.Key("s-policy"), p, last, T("team.settings.teamAlma", ""), T("team.settings.teamAlmaHint", ""), nil, func() {
-		sStack(c, 6.5, func() {
+		sStack(c, sgFieldY, func() {
 			for _, m := range modes {
 				m := m
 				on := pol.Mode == m.mode
-				b := ui.ButtonBase(c.Key("mode-" + m.mode)).Label(T(m.label, "")).Row().Gap(8.125).AlignItems(ui.Start).Justify(ui.Start)
+				b := ui.ButtonBase(c.Key("mode-" + m.mode)).Label(T(m.label, "")).Row().Gap(sgInlineX).AlignItems(ui.Start).Justify(ui.Start)
 				if b.Clicked() && !on {
 					a.teamSavePolicy(st, map[string]any{"mode": m.mode})
 				}
 				b.Children(func() {
-					teamRadio(c, p, on).Margin(1.625, 0, 0, 0)
+					teamRadio(c, p, on).Margin(sgTextY, 0, 0, 0)
 					ui.Column(c).MinWidth(0).Shrink(1).Children(func() {
 						fg := p.Foreground.Alpha(0.8)
 						if on {
@@ -1093,11 +1095,11 @@ func (a *App) teamPolicy(c *ui.Context, p *theme.Palette, st *teamState, last bo
 				})
 			}
 		})
-		sStack(c, 9.75, func() {
+		sStack(c, sgStackY, func() {
 			teamField(c.Key("f-topics"), p, T("team.settings.topicsLabel", ""), func() {
 				ta := ui.TextAreaBase(c.Key("tm-topics"), &st.topicsText).Placeholder("onboarding\nalma://project/…").
 					PlaceholderColor(p.MutedForeground.Alpha(0.6)).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
-					MinHeight(2*16.25+13+2).Padding(6.5, 9.75).Radius(swCardRadius).Border(1, p.Input)
+					MinHeight(2*16.25+13+2).Padding(sgFieldY, sgInputPadX).Radius(swCardRadius).Border(1, p.Input)
 				if p.Dark {
 					ta.Background(p.Input.Alpha(0.3))
 				}
@@ -1113,9 +1115,9 @@ func (a *App) teamPolicy(c *ui.Context, p *theme.Palette, st *teamState, last bo
 				}
 				st.topicsFocus = f
 			})
-			ui.Column(c).Gap(3.25).Children(func() {
+			ui.Column(c).Gap(sgFieldY).Children(func() {
 				ui.Text(c, T("team.settings.answersPerHour", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 					rateIn := func(key string, v *string, focus *bool, aria string, blur func()) ui.Element {
 						in := g5Input(c.Key(key), p, v, "∞").Width(65).Tooltip("")
 						_ = aria
@@ -1140,11 +1142,11 @@ func (a *App) teamPolicy(c *ui.Context, p *theme.Palette, st *teamState, last bo
 						if v := teamRateOf(st.perChannel); !teamRateEq(v, pol.Rate.PerChannel) {
 							a.teamSavePolicy(st, rate(pol.Rate.PerMember, v))
 						}
-					}).Margin(0, 0, 0, 9.75)
+					}).Margin(0, 0, 0, sgStackY)
 					muted(T("team.settings.perChannel", ""))
 				})
 			})
-		}).Margin(13, 0, 0, 0)
+		}).Margin(sgStackY, 0, 0, 0)
 	})
 }
 
@@ -1168,15 +1170,15 @@ func (a *App) teamChannels(c *ui.Context, p *theme.Palette, st *teamState, last 
 	T := i18n.T
 	client := a.client
 	teamSection(c.Key("s-channels"), p, last, T("team.rail.channels", ""), T("team.settings.channelsHint", ""), nil, func() {
-		sStack(c, 1.625, func() {
+		sStack(c, sgTextY, func() {
 			for _, ch := range st.channels {
-				ui.Row(c.Key(ch.ThreadID)).Gap(6.5).AlignItems(ui.Center).Padding(4.875, 6.5).Margin(0, -6.5).Children(func() {
+				ui.Row(c.Key(ch.ThreadID)).Gap(sgInlineX).AlignItems(ui.Center).Padding(sgIconX, sgInlineX).Margin(0, -sgInlineX).Children(func() {
 					ui.Text(c, "#"+ch.Name).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").MinWidth(0).Shrink(1)
 					ui.Text(c, teamPlural("team.settings.posts", ch.MessageCount)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
 				})
 			}
 		})
-		ui.Row(c).Gap(6.5).Margin(6.5, 0, 0, 0).Children(func() {
+		ui.Row(c).Gap(sgInlineX).Margin(sgFieldY, 0, 0, 0).Children(func() {
 			name := strings.TrimSpace(st.channelName)
 			in := g5Input(c.Key("tm-channel"), p, &st.channelName, T("team.settings.newChannelPlaceholder", "")).Grow(1).MaxWidth(260)
 			b := g5Button(c.Key("tm-channel-create"), p, g5Btn{v: g5Outline, sm: true, disabled: st.busy || name == ""}, T("common.create", "Create")).

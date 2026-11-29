@@ -63,25 +63,25 @@ func (a *App) settingsWebSearch(c *ui.Context, p *theme.Palette) {
 	if engine == "" {
 		engine = "google"
 	}
-	ui.Column(c).Gap(19.5).Children(func() {
-		sCard(c.Key("ws-engine"), p, func() {
-			sH3(c, p, T("settings.webSearch.searchEngine", "Search Engine"), 13)
-			ui.Column(c).Children(func() {
-				sFieldLabel(c, p, T("settings.webSearch.selectEngine", "Select Search Engine"))
-				opts := []selOpt{{"google", "Google"}, {"xiaohongshu", T("settings.webSearch.xiaohongshu", "Xiaohongshu (RED)")}}
-				if v, ok := s.sSelect(c, p, "webSearch-engine", engine, opts); ok {
-					s.set("webSearch.engine", v)
-				}
-				if engine == "xiaohongshu" {
-					ui.Text(c, T("settings.webSearch.xiaohongshuWarning", "")).FontSize(textXs).LineHeight(lhXs).
-						TextColor(p.Destructive).Margin(6.5, 0, 0, 0)
-				}
-				sDesc(c, p, T("settings.webSearch.engineDescription", ""), 0).Margin(6.5, 0, 0, 0)
+	sgStack(c, func() {
+		sgSection(c.Key("ws-engine"), p, T("settings.webSearch.searchEngine", "Search Engine"), func() {
+			sCard(c, p, func() {
+				ui.Column(c).Children(func() {
+					sFieldLabel(c, p, T("settings.webSearch.selectEngine", "Select Search Engine"))
+					opts := []selOpt{{"google", "Google"}, {"xiaohongshu", T("settings.webSearch.xiaohongshu", "Xiaohongshu (RED)")}}
+					if v, ok := s.sSelect(c, p, "webSearch-engine", engine, opts); ok {
+						s.set("webSearch.engine", v)
+					}
+					if engine == "xiaohongshu" {
+						ui.Text(c, T("settings.webSearch.xiaohongshuWarning", "")).FontSize(textXs).LineHeight(lhXs).
+							TextColor(p.Destructive).Margin(sgFieldY, 0, 0, 0)
+					}
+					sDesc(c, p, T("settings.webSearch.engineDescription", ""), 0).Margin(sgFieldY, 0, 0, 0)
+				})
 			})
 		})
-		sCard(c.Key("ws-google"), p, func() {
-			sH3(c, p, T("settings.webSearch.googleSettings", "Google Search Settings"), 13)
-			sStack(c, 13, func() {
+		sgSection(c.Key("ws-google"), p, T("settings.webSearch.googleSettings", "Google Search Settings"), func() {
+			sCard(c, p, func() {
 				webSearchText(c, p, T("settings.webSearch.googleSettingsDesc", ""))
 				ui.Row(c).Children(func() {
 					if g5Button(c.Key("ws-google-open"), p, g5Btn{v: g5Outline}, T("settings.webSearch.openGoogleSettings", "Open Google Settings")).Clicked() {
@@ -90,21 +90,23 @@ func (a *App) settingsWebSearch(c *ui.Context, p *theme.Palette) {
 				})
 			})
 		})
-		sCard(c.Key("ws-xhs"), p, func() {
-			sH3(c, p, T("settings.webSearch.xiaohongshuSettings", "Xiaohongshu Settings"), 13)
-			sStack(c, 13, func() {
+		sgSection(c.Key("ws-xhs"), p, T("settings.webSearch.xiaohongshuSettings", "Xiaohongshu Settings"), func() {
+			sCard(c, p, func() {
 				webSearchText(c, p, T("settings.webSearch.xiaohongshuSettingsDesc", ""))
 				ui.Row(c).Children(func() {
 					if g5Button(c.Key("ws-xhs-open"), p, g5Btn{v: g5Outline}, T("settings.webSearch.openXiaohongshuSettings", "Open Xiaohongshu Settings")).Clicked() {
 						a.gwOpenWebSearchXiaohongshu()
 					}
 				})
-				// border-t pt-4 mt-4 (its mt-4 adds to space-y-4's 13).
-				ui.Column(c).Margin(13, 0, 0, 0).Padding(13, 0, 0, 0).Border(1, p.Border).BorderWidth(1, 0, 0, 0).Children(func() {
-					ui.Text(c, T("settings.webSearch.cookieManagement", "Cookie Management")).FontSize(textSm).FontWeight(500).
-						LineHeight(lhSm).TextColor(p.Foreground).Margin(0, 0, 6.5, 0)
-					sDesc(c, p, T("settings.webSearch.cookieManagementDesc", ""), 9.75)
-					ui.Row(c).Wrap().Gap(6.5).Children(func() {
+				// border-t: the hairline between a card's rows, edge to edge.
+				sgRuleLine(c, p).Margin(0, -sgCardPadX)
+				ui.Column(c).Gap(sgFieldY).Children(func() {
+					ui.Column(c).Gap(sgTextY).Children(func() {
+						ui.Text(c, T("settings.webSearch.cookieManagement", "Cookie Management")).FontSize(textSm).FontWeight(500).
+							LineHeight(lhSm).TextColor(p.Foreground)
+						sDesc(c, p, T("settings.webSearch.cookieManagementDesc", ""), 0)
+					})
+					ui.Row(c).Wrap().Gap(sgInlineX).Children(func() {
 						btn := func(key string, v g5Variant, icon *ui.SVG, label string) bool {
 							return g5Button(c.Key(key), p, g5Btn{v: v, sm: true, icon: icon, iconGap: 4.875, disabled: st.busy}, label).Clicked() && !st.busy
 						}
@@ -133,7 +135,7 @@ func (a *App) settingsWebSearch(c *ui.Context, p *theme.Palette) {
 								fg = ui.Hex("#ff6467")
 							}
 						}
-						ui.Row(c).Gap(6.5).AlignItems(ui.Center).Margin(9.75, 0, 0, 0).Children(func() {
+						ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 							if icon != nil {
 								ui.Icon(c, icon).Size(13, 13).TextColor(fg).Shrink(0)
 							}
@@ -143,11 +145,10 @@ func (a *App) settingsWebSearch(c *ui.Context, p *theme.Palette) {
 				})
 			})
 		})
-		sCard(c.Key("ws-fetch"), p, func() {
-			sH3(c, p, T("settings.webSearch.webFetchBrowser", "WebFetch Browser"), 13)
-			sStack(c, 13, func() {
+		sgSection(c.Key("ws-fetch"), p, T("settings.webSearch.webFetchBrowser", "WebFetch Browser"), func() {
+			sCard(c, p, func() {
 				webSearchText(c, p, T("settings.webSearch.webFetchBrowserDesc", ""))
-				ui.Row(c).Gap(6.5).Children(func() {
+				ui.Row(c).Gap(sgInlineX).Children(func() {
 					in := g5Input(c.Key("ws-url"), p, &st.url, "https://example.com").Grow(1)
 					open := in.Submitted()
 					if g5Button(c.Key("ws-url-open"), p, g5Btn{v: g5Outline}, T("settings.webSearch.openWebFetchBrowser", "Open Browser")).Clicked() {

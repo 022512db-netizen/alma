@@ -33,7 +33,7 @@ func (a *App) n1TeamDefaultModel(c *ui.Context, p *theme.Palette, last bool) {
 	body := func() {
 		ui.Column(c).MaxWidth(n1TeamMaxW).Children(func() { a.n1TeamModelCombo(c, p, st) })
 		ui.Text(c, T("team.settings.defaultModelHint", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
-			TextAlign(ui.Start).Margin(6.5, 0, 0, 0)
+			TextAlign(ui.Start).Margin(sgFieldY, 0, 0, 0)
 	}
 	teamSection(c.Key("n1-s-defmodel"), p, last, T("team.settings.defaultModel", "Default model"), "", nil, body)
 }
@@ -63,7 +63,7 @@ func (a *App) n1TeamModelCombo(c *ui.Context, p *theme.Palette, st *n1TeamModelS
 		picked = &opts[len(opts)-1]
 	}
 	if st.loading && len(opts) == 1 {
-		b := ui.ButtonBase(c.Key("n1-tm-loading")).Height(swControlH).Padding(0, 11.7).Gap(6.5).Radius(swCardRadius).AlignItems(ui.Center).
+		b := ui.ButtonBase(c.Key("n1-tm-loading")).Height(swControlH).Padding(0, sgInputPadX).Gap(sgIconX).Radius(swCardRadius).AlignItems(ui.Center).
 			Label(T("common.loading", "Loading...")).Disabled(true)
 		agOutlineLook(b, p)
 		b.Children(func() {
@@ -80,7 +80,7 @@ func (a *App) n1TeamModelCombo(c *ui.Context, p *theme.Palette, st *n1TeamModelS
 	if picked != nil {
 		display = picked.label
 	}
-	trig := ui.ButtonBase(c.Key("n1-tm-trigger")).Height(swControlH).Padding(0, 9.75).Gap(4.875).Radius(swCardRadius).
+	trig := ui.ButtonBase(c.Key("n1-tm-trigger")).Height(swControlH).Padding(0, sgInputPadX).Gap(sgIconX).Radius(swCardRadius).
 		Border(1, p.Input).AlignItems(ui.Center).Label(display).Disabled(st.loading)
 	if p.Dark {
 		bg := p.Input.Alpha(0.3)

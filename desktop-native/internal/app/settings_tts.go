@@ -154,7 +154,7 @@ func (a *App) ttsVoiceRow(c *ui.Context, p *theme.Palette, st *ttsState, v ttsVo
 
 	sRowOf(c, p, sRowSpec{title: T(v.labelKey, v.label),
 		badge: func() {
-			pill := ui.Row(c).Gap(3.25).AlignItems(ui.Center).Padding(1.625, 6.5).Radius(9.5)
+			pill := ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Padding(sgChipPadY, sgChipPadX).Radius(9.5)
 			if installed {
 				fg := g5Green600
 				if p.Dark {
@@ -181,7 +181,7 @@ func (a *App) ttsVoiceRow(c *ui.Context, p *theme.Palette, st *ttsState, v ttsVo
 						label = fmt.Sprintf("%d%%", int(percent))
 					}
 				}
-				ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 					g5Spinner(c, 9.75, p.MutedForeground)
 					ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 				})
@@ -227,7 +227,7 @@ func (a *App) ttsVoiceRow(c *ui.Context, p *theme.Palette, st *ttsState, v ttsVo
 						detail += " · " + sp
 					}
 				}
-				ui.Column(c).Gap(3.25).Children(func() {
+				ui.Column(c).Gap(sgTextY).Children(func() {
 					pct := percent
 					if hasDL && dl.loading {
 						pct = 100

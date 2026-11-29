@@ -61,7 +61,7 @@ func (a *App) hoSettingsBlock(c *ui.Context, p *theme.Palette, mr *mobileRelaySt
 	xs := func(s string, fg ui.Color) ui.Element {
 		return ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
 	}
-	ui.Column(c.Key("ho-block")).Gap(9.75).Padding(9.75).Radius(swCardRadius).Border(1, p.Border).Children(func() {
+	ui.Column(c.Key("ho-block")).Gap(sgFieldY).Padding(sgListItemPad).Radius(swCardRadius).Border(1, p.Border).Children(func() {
 		ui.Text(c, T("remoteHandoff.title", "Continue projects on another computer")).
 			FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 		xs(T("remoteHandoff.description", "Enable Remote Access and end-to-end encryption on your original host, then paste its pairing link here. A separate window uses that host's projects, conversations, models, skills and MCP. Uploads go to the host; downloads go to this PC. The host must stay online."), p.MutedForeground)
@@ -80,7 +80,7 @@ func (a *App) hoSettingsBlock(c *ui.Context, p *theme.Palette, mr *mobileRelaySt
 		g5Input(c.Key("ho-link"), p, &st.link, ph).Password().Label(ph)
 
 		if st.canRemem {
-			ui.Column(c).Gap(9.75).Children(func() {
+			ui.Column(c).Gap(sgFieldY).Children(func() {
 				if szHoCheckbox(c.Key("ho-remember"), p, T("remoteHandoff.remember", "Remember this host on this computer"), st.remember) {
 					st.remember = !st.remember
 				}
@@ -146,7 +146,7 @@ func (a *App) hoHostRow(c *ui.Context, p *theme.Palette, st *hoState, mr *mobile
 	if divider { // divide-y
 		ui.Box(c).Height(1).Background(p.Border)
 	}
-	ui.Row(c).AlignItems(ui.Center).Gap(9.75).Padding(6.5, 6.5, 6.5, 9.75).Children(func() {
+	ui.Row(c).AlignItems(ui.Center).Gap(sgListItemPad).Padding(sgIconX, sgIconX, sgIconX, sgListItemPad).Children(func() {
 		ui.Icon(c, hoMonitor).Size(15, 15).TextColor(p.MutedForeground).Shrink(0)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			ui.Text(c, h.Label).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")

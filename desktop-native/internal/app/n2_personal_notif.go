@@ -119,7 +119,7 @@ func (a *App) n2PersonalRouting(c *ui.Context, p *theme.Palette, st *d6State, ov
 		status = notif.Status
 	}
 	// div.space-y-3
-	ui.Column(c.Key("n2-notif")).Gap(9.75).Children(func() {
+	ui.Column(c.Key("n2-notif")).Gap(sgStackY).Children(func() {
 		if d6SwitchRow(c.Key("n2-notif-switch"), p, T("settings.personal.routeNotifications", "Route Mac notifications through the main conversation"),
 			T("settings.personal.routeNotificationsHint", "Notifications from other apps, batched per app. Most are only noted; ones that need you are passed on."), r.Notifications) {
 			a.n2SetRouteNotifications(st, r, !r.Notifications)
@@ -129,7 +129,7 @@ func (a *App) n2PersonalRouting(c *ui.Context, p *theme.Palette, st *d6State, ov
 		}
 		if status == "needs_access" {
 			// flex items-center gap-3 rounded-md bg-muted/50 px-3 py-2
-			ui.Row(c.Key("n2-notif-access")).AlignItems(ui.Center).Gap(9.75).Radius(radiusMd).Background(p.Muted.Alpha(0.5)).Padding(6.5, 9.75).Children(func() {
+			ui.Row(c.Key("n2-notif-access")).AlignItems(ui.Center).Gap(sgInlineX).Radius(radiusMd).Background(p.Muted.Alpha(0.5)).Padding(sgFieldY, sgListItemPad).Children(func() {
 				d6Xs(c, p, T("settings.personal.notificationsAccess", "Alma needs Full Disk Access to read notifications. Turn it on for Alma in System Settings, then check again.")).
 					Grow(1).Basis(0).MinWidth(0)
 				if d6SmButton(c.Key("n2-open-settings"), p, btnOutline, T("settings.personal.openSettings", "Open System Settings"), false).Shrink(0).Clicked() {
@@ -152,16 +152,16 @@ func (a *App) n2PersonalRouting(c *ui.Context, p *theme.Palette, st *d6State, ov
 		}
 		// rounded-md border; the header px-3 pt-2; divide-y rows px-3 py-2.
 		ui.Column(c.Key("n2-notif-apps")).Radius(radiusMd).BorderWidth(1, 1, 1, 1).BorderColor(p.Border).Children(func() {
-			d6Xs(c, p, T("settings.personal.notificationApps", "Apps (switch off to mute)")).Padding(6.5, 9.75, 0, 9.75)
+			d6Xs(c, p, T("settings.personal.notificationApps", "Apps (switch off to mute)")).Padding(sgFieldY, sgListItemPad, 0, sgListItemPad)
 			for i, x := range apps {
-				row := ui.Row(c.Key("n2-app-"+x.BundleID)).AlignItems(ui.Center).Gap(9.75).Padding(6.5, 9.75)
+				row := ui.Row(c.Key("n2-app-"+x.BundleID)).AlignItems(ui.Center).Gap(sgRowGapX).Padding(sgFieldY, sgListItemPad)
 				if i > 0 {
 					row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
 				}
 				on := !slices.Contains(r.MutedApps, x.BundleID)
 				row.Children(func() {
 					// The label: clicking the name toggles too.
-					t := ui.ButtonBase(c.Key("label")).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Gap(9.75).Label(x.App).Children(func() {
+					t := ui.ButtonBase(c.Key("label")).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Gap(sgInlineX).Label(x.App).Children(func() {
 						d6Sm(c, p, x.App).MaxLines(1).Ellipsis("…").Grow(1).Basis(0).MinWidth(0)
 						if x.Count > 0 {
 							d6Xs(c, p, strconv.Itoa(x.Count)).FontFeatures("tnum").Shrink(0)

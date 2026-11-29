@@ -94,14 +94,14 @@ func (a *App) d6PersonaCard(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
 	sCard(c.Key("d6-persona"), p, func() {
 		d6H3(c, p, T("settings.personal.persona", "Persona & memory"))
-		d6Divided(c, p, 9.75, len(d6PersonaItems), func(i int, first bool) {
+		d6Divided(c, p, len(d6PersonaItems), func(i int, first bool) {
 			it := d6PersonaItems[i]
-			row := ui.Row(c.Key("d6-persona-"+it.key)).AlignItems(ui.Center).Gap(13).Padding(6.5, 0)
+			row := ui.Row(c.Key("d6-persona-"+it.key)).AlignItems(ui.Center).Gap(sgRowGapX).Padding(sgFieldY, 0)
 			if !first {
 				row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
 			}
 			row.Children(func() {
-				ui.Row(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Gap(6.5).Children(func() {
+				ui.Row(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Gap(sgInlineX).Children(func() {
 					d6Sm(c, p, T("settings.personal."+it.key, it.en)).Shrink(0)
 					name := it.name
 					if it.dir {
@@ -225,11 +225,11 @@ func (a *App) d6PastList(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	T := i18n.T
-	ui.Column(c.Key("d6-past")).Margin(13, 0, 0, 0).Children(func() {
+	ui.Column(c.Key("d6-past")).Gap(sgTextY).Children(func() {
 		d6Xs(c, p, T("settings.personal.past", "Past conversations"))
-		d6Divided(c, p, 3.25, len(past), func(i int, first bool) {
+		d6Divided(c, p, len(past), func(i int, first bool) {
 			pt := past[i]
-			row := ui.Row(c.Key("d6-past-"+pt.ThreadID)).AlignItems(ui.Center).Gap(9.75).Padding(6.5, 0)
+			row := ui.Row(c.Key("d6-past-"+pt.ThreadID)).AlignItems(ui.Center).Gap(sgInlineX).Padding(sgFieldY, 0)
 			if !first {
 				row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
 			}

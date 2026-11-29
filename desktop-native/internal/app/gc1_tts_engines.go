@@ -205,8 +205,8 @@ func (a *App) gc1EngineSection(c *ui.Context, p *theme.Palette, s *settingsWindo
 			selected = &e.Engines[i]
 		}
 	}
-	ui.Column(c).Gap(6.5).Children(func() {
-		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(13).Children(func() {
+	ui.Column(c).Gap(sgFieldY).Children(func() {
+		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
 			ui.Text(c, T("settings.readAloud.engine", "Voice engine")).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
 			// SelectTrigger w-40; disabled: opacity-50, no input.
 			box := ui.Box(c).Width(130).Shrink(0)
@@ -264,11 +264,11 @@ func (a *App) gc1EngineRow(c *ui.Context, p *theme.Palette, st *gc1TtsState, inf
 		}()
 	}
 
-	ui.Column(c).Padding(6.5, 9.75).Radius(swCardRadius).Border(1, p.Border.Alpha(0.5)).Children(func() {
-		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(9.75).Children(func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).Padding(sgRowPadY, sgListItemPad).Radius(swCardRadius).Border(1, p.Border.Alpha(0.5)).Children(func() {
+		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
+			ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, gc1EngineLabel(id)).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
-				pill := ui.Row(c).Gap(3.25).AlignItems(ui.Center).Padding(1.625, 6.5).Radius(9.5)
+				pill := ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Padding(sgChipPadY, sgChipPadX).Radius(9.5)
 				if info.Installed {
 					fg := g5Green600
 					if p.Dark {
@@ -288,14 +288,14 @@ func (a *App) gc1EngineRow(c *ui.Context, p *theme.Palette, st *gc1TtsState, inf
 					})
 				}
 			})
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 				switch {
 				case installing != nil:
 					label := fmt.Sprintf("%d%%", percent)
 					if installing.Phase == "runtime" {
 						label = T("settings.readAloud.starting", "Starting…")
 					}
-					ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 						g5Spinner(c, 9.75, p.MutedForeground)
 						ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 					})
@@ -337,7 +337,7 @@ func (a *App) gc1EngineRow(c *ui.Context, p *theme.Palette, st *gc1TtsState, inf
 			})
 		})
 		if installing != nil {
-			ui.Column(c).Gap(3.25).Margin(6.5, 0, 0, 0).Children(func() {
+			ui.Column(c).Gap(sgTextY).Margin(sgFieldY, 0, 0, 0).Children(func() {
 				runtime := installing.Phase == "runtime"
 				pct := float32(percent)
 				if runtime {
@@ -351,7 +351,7 @@ func (a *App) gc1EngineRow(c *ui.Context, p *theme.Palette, st *gc1TtsState, inf
 			})
 		} else if msg := st.errs[id]; msg != "" {
 			ui.Text(c, msg).FontSize(11).LineHeight(15.7143/11).TextColor(p.Destructive).TextAlign(ui.Start).
-				MaxLines(3).Ellipsis("…").Margin(6.5, 0, 0, 0)
+				MaxLines(3).Ellipsis("…").Margin(sgFieldY, 0, 0, 0)
 		}
 	})
 }
@@ -384,14 +384,14 @@ func (a *App) gc1ReferenceVoice(c *ui.Context, p *theme.Palette, s *settingsWind
 		gc1TtsSet(s, map[string]any{"cosyvoice": cv})
 	}
 
-	ui.Column(c).Gap(6.5).Padding(6.5, 9.75).Radius(swCardRadius).Border(1, p.Border.Alpha(0.5)).Children(func() {
-		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(9.75).Children(func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
+	ui.Column(c).Gap(sgFieldY).Padding(sgRowPadY, sgListItemPad).Radius(swCardRadius).Border(1, p.Border.Alpha(0.5)).Children(func() {
+		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
+			ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
 				ui.Text(c, T("settings.readAloud.referenceVoice", "Reference voice")).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Shrink(0)
 				ui.Text(c, fileName).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start).
 					MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 			})
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Shrink(0).Children(func() {
+			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() {
 				icon, spin := gc1IconUpload, false
 				if st.uploading {
 					icon, spin = siTtsLoaderCircle, true

@@ -160,7 +160,7 @@ func (a *App) settingsWhisper(c *ui.Context, p *theme.Palette) {
 		}
 		sGroup(c.Key("whisper-models"), p, T("settings.whisper.availableModels", "Available Models"), func() {
 			if !st.poll.done {
-				ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Padding(26, 0).Children(func() {
+				ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Padding(sgDEmptyY, 0).Children(func() {
 					g5Spinner(c, 19.5, g5Gray400)
 				})
 				return
@@ -223,12 +223,12 @@ func (a *App) whisperRow(c *ui.Context, p *theme.Palette, st *whisperState, w wh
 			if ws.downloading {
 				ui.Column(c).Children(func() {
 					g5Progress(c, p, 4.875, float32(ws.progress), false)
-					ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(3.25, 0, 0, 0).Children(func() {
+					ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(sgTextY, 0, 0, 0).Children(func() {
 						xs := func(s string, col ui.Color) {
 							ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(col)
 						}
 						xs(fmt.Sprintf("%d%%", int(math.Round(ws.progress))), p.MutedForeground)
-						ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+						ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 							if ws.speed != 0 {
 								xs(whisperBytes(ws.speed)+"/s", p.MutedForeground)
 								xs("•", g5Gray400)
@@ -241,7 +241,7 @@ func (a *App) whisperRow(c *ui.Context, p *theme.Palette, st *whisperState, w wh
 				})
 			}
 			if ws.err != "" {
-				ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, siWhisperCircleAlert).Size(9.75, 9.75).TextColor(g5Red500)
 					ui.Text(c, T("settings.whisper.downloadFailed", "Download failed")+": "+ws.err).FontSize(textXs).LineHeight(lhXs).TextColor(g5Red500)
 				})
@@ -253,7 +253,7 @@ func (a *App) whisperRow(c *ui.Context, p *theme.Palette, st *whisperState, w wh
 // whisperBadge is the px-1.5 py-0.5 text-[10px] font-medium bg-primary/10
 // text-primary rounded "Recommended" badge.
 func whisperBadge(c *ui.Context, p *theme.Palette) {
-	ui.Box(c).Padding(1.625, 4.875).Radius(3.25).Background(p.Primary.Alpha(0.1)).Children(func() {
+	ui.Box(c).Padding(sgChipPadY, sgChipPadX).Radius(3.25).Background(p.Primary.Alpha(0.1)).Children(func() {
 		ui.Text(c, "Recommended").FontSize(10).FontWeight(500).LineHeight(1.5).TextColor(p.Primary)
 	})
 }

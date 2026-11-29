@@ -25,7 +25,7 @@ func (a *App) y1LanFirewallHint(c *ui.Context, p *theme.Palette, fw *api.N1Mobil
 	}
 	st := &a.n1.mr
 	// rounded-md border bg-muted/50 px-3 py-2 text-xs muted space-y-2
-	ui.Column(c.Key("y1-winfw")).Gap(6.5).Padding(6.5, 9.75).Radius(swCardRadius).Border(1, p.Border).Background(p.Muted.Alpha(0.5)).Children(func() {
+	ui.Column(c.Key("y1-winfw")).Gap(sgFieldY).Padding(sgFieldY, sgListItemPad).Radius(swCardRadius).Border(1, p.Border).Background(p.Muted.Alpha(0.5)).Children(func() {
 		ui.Text(c, i18n.T("settings.mobileRelay.windowsFirewallHint",
 			"Windows Firewall blocks TCP {{port}} on this network, so a phone on the same Wi-Fi goes through the relay. Allow it to connect directly (needs administrator approval):",
 			"port", strconv.Itoa(fw.Port))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start)

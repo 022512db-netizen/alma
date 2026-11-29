@@ -37,8 +37,8 @@ func (a *App) gd1RemoteLaunchFields(c *ui.Context, p *theme.Palette, hostCount i
 	if !st.mounted {
 		st.mounted, st.startedClientOnly = true, cur.ClientOnly
 	}
-	ui.Column(c.Key("gd1-launch")).Gap(9.75).Children(func() {
-		ui.Row(c.Key("gd1-open")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(13).Children(func() {
+	ui.Column(c.Key("gd1-launch")).Gap(sgFieldY).Children(func() {
+		ui.Row(c.Key("gd1-open")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgRowGapX).Children(func() {
 			ui.Text(c, T("remoteHandoff.launch", "On launch, open")).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
 			opts := []selOpt{
 				{gd1OpenLastRemote, T("remoteHandoff.launchLastRemote", "The host I was last in")},
@@ -57,14 +57,14 @@ func (a *App) gd1RemoteLaunchFields(c *ui.Context, p *theme.Palette, hostCount i
 			})
 		})
 		needsHost := hostCount == 0 && !cur.ClientOnly
-		ui.Row(c.Key("gd1-client-only")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(13).Children(func() {
+		ui.Row(c.Key("gd1-client-only")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgRowGapX).Children(func() {
 			ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
 				ui.Text(c, T("remoteHandoff.clientOnly", "Use this computer only as a client")).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
 				hint := T("remoteHandoff.clientOnlyHint", "Alma here runs no agents or local services and connects straight to a remembered host.")
 				if needsHost {
 					hint = T("remoteHandoff.clientOnlyNeedsHost", "Remember a host first.")
 				}
-				ui.Text(c, hint).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start).Margin(1.625, 0, 0, 0) // mt-0.5
+				ui.Text(c, hint).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start).Margin(sgTextY, 0, 0, 0) // mt-0.5
 			})
 			wrap := ui.Box(c).Shrink(0)
 			if needsHost {
@@ -79,7 +79,7 @@ func (a *App) gd1RemoteLaunchFields(c *ui.Context, p *theme.Palette, hostCount i
 			}
 		})
 		if cur.ClientOnly != st.startedClientOnly {
-			ui.Row(c.Key("gd1-restart")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(13).Radius(radiusMd).Background(p.Muted).Padding(6.5, 9.75).Children(func() {
+			ui.Row(c.Key("gd1-restart")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgRowGapX).Radius(radiusMd).Background(p.Muted).Padding(sgFieldY, sgListItemPad).Children(func() {
 				ui.Text(c, T("remoteHandoff.restartToApply", "Restart Alma to apply")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start)
 				if g5Button(c.Key("gd1-restart-now"), p, g5Btn{v: g5Outline, sm: true}, T("remoteHandoff.restart", "Restart now")).Clicked() {
 					a.gd1Relaunch(gd1Argv()[1:])
