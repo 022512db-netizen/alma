@@ -92,9 +92,19 @@ final class HerdrShotsUITests: XCTestCase {
             shot("prompt-\(name)-collapsed-\(style)")
             let toggle = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show all' OR label BEGINSWITH '展开全部'")).firstMatch
             if toggle.waitForExistence(timeout: 3) {
+                let question = app.staticTexts["Do you want to proceed?"].firstMatch
+                let top = question.frame.minY
                 toggle.tap()
                 sleep(1)
                 shot("prompt-\(name)-expanded-\(style)")
+                // Unfolded, the card grows up to the header (the clipped one
+                // has room to); one already there keeps its place and scrolls.
+                if name == "clipped" {
+                    XCTAssertLessThan(question.frame.minY, top - 40, "the card didn't grow")
+                } else {
+                    XCTAssertLessThanOrEqual(question.frame.minY, top + 1, "the card shrank")
+                }
+                XCTAssertGreaterThan(question.frame.minY, app.buttons.firstMatch.frame.maxY - 1, "the card went under the header")
                 XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label IN {'Show less', '收起'}")).firstMatch.exists)
             } else {
                 print("SHOTS: \(file) fits in 12 lines, no Show all")

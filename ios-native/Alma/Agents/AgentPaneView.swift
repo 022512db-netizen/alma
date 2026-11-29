@@ -610,6 +610,8 @@ private struct AgentChatView: View {
     @State private var answered: PendingPrompt?
     /// Why the last answer didn't reach the Mac, for the banner coming back.
     @State private var notSent: String?
+    /// Where the header ends, on screen: a prompt card grows up to it.
+    @State private var headerBottom: CGFloat?
     @State private var viewport: CGFloat = 0
     /// Bumped by the composer on each send.
     @State private var sentCount = 0
@@ -749,6 +751,12 @@ private struct AgentChatView: View {
                 transcript
             }
         }
+        // The header's bottom edge, on screen: a prompt card grows up to it.
+        // The transcript may start below the header or reach under it, and
+        // either way its top inset still names the header's height.
+        .onGeometryChange(for: CGFloat.self) { max($0.frame(in: .global).minY, $0.safeAreaInsets.top).rounded() } action: {
+            headerBottom = $0
+        }
         .bottomBand {
             // Glass that floats over the transcript, as in Alma's own chats.
             VStack(spacing: 0) {
@@ -783,6 +791,7 @@ private struct AgentChatView: View {
                         } onChat: {
                             composerFocus += 1
                         }
+                        .environment(\.promptCeiling, headerBottom)
                         .transition(.floatUp)
                     } else if showsWorking || !subagents.isEmpty {
                         if planShown, let plan {
@@ -1754,6 +1763,12 @@ private struct PromptContextView: View {
     }
 }
 
+extension EnvironmentValues {
+    /// Where the header ends, on screen: a prompt card grows up to it and
+    /// no further. Nil where nothing measures it.
+    @Entry var promptCeiling: CGFloat? = nil
+}
+
 /// The command a permission asks to run, monospaced and wrapped, never cut
 /// short without saying so: past `collapsed` lines it folds, with a toggle
 /// that says how many there are. A command whose start is above the screen
@@ -1768,9 +1783,9 @@ private struct PromptCommandView: View {
     @State private var fullHeight: CGFloat = 0
     @State private var shownHeight: CGFloat = 0
 
-    /// Folded, it shows this many lines; unfolded it keeps that height and
-    /// scrolls through the rest, since a prompt card with several choices
-    /// already reaches the top of a phone's screen.
+    /// Folded, it shows this many lines; unfolded, all of them: the card
+    /// grows up to the header, and past it its body scrolls
+    /// (`AgentPromptBanner`), never this box on its own.
     static let collapsed = 12
 
     static func lineHeight(_ style: UIFont.TextStyle) -> CGFloat {
@@ -1806,10 +1821,7 @@ private struct PromptCommandView: View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return Group {
             if expanded {
-                ScrollView(.vertical) { text.fixedSize(horizontal: false, vertical: true) }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .scrollIndicatorsFlash(onAppear: true)
-                    .frame(height: max(shownHeight, 1) + (clipped ? Self.lineHeight(.footnote) : 0))
+                text.fixedSize(horizontal: false, vertical: true)
             } else {
                 text.lineLimit(Self.collapsed)
             }
@@ -1897,6 +1909,20 @@ private struct AgentPromptBanner: View {
 
     /// The question as shown and answered: the screen's, in the transcript's words.
     private var prompt: PendingPrompt? { parsed?.aligned(with: pending) }
+    @Environment(\.promptCeiling) private var ceiling
+    /// What the question is about, laid out whole, and as tall as it is shown.
+    @State private var aboutHeight: CGFloat = 0
+    @State private var aboutShown: CGFloat = 0
+    /// The card's top edge, on screen.
+    @State private var cardTop: CGFloat?
+
+    /// The card grows (a command shown whole) until it reaches the header,
+    /// a strip short of it; past that, what it is about scrolls, the
+    /// question and its choices staying put.
+    private var aboutFrame: CGFloat {
+        guard let ceiling, let cardTop else { return aboutHeight }
+        return min(aboutHeight, max(160, (aboutShown + cardTop - ceiling - 12).rounded(.down)))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -1946,12 +1972,21 @@ private struct AgentPromptBanner: View {
                     .lineLimit(2)
                     .transition(.opacity)
             }
-            if let edit = pendingEdit {
-                EditPreview(tool: edit)
-                    .transition(.opacity)
-            } else if let context = prompt?.context {
-                PromptContextView(context: context) { showScreen = true }
-                    .transition(.opacity)
+            if pendingEdit != nil || prompt?.context != nil {
+                ScrollView(.vertical) {
+                    Group {
+                        if let edit = pendingEdit {
+                            EditPreview(tool: edit)
+                        } else if let context = prompt?.context {
+                            PromptContextView(context: context) { showScreen = true }
+                        }
+                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { aboutHeight = $0 }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: aboutFrame)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { if abs(aboutShown - $0) >= 1 { aboutShown = $0 } }
+                .transition(.opacity)
             }
             if let prompt, let approval = Self.approval(prompt) {
                 approvalRow(approval, in: prompt)
@@ -2024,6 +2059,11 @@ private struct AgentPromptBanner: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(14)
         .floatingChrome(RoundedRectangle(cornerRadius: 24, style: .continuous), interactive: false)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { top in
+            // Whole points, settling: the card's top and its body's height move
+            // together, and a fraction carried between them never settled.
+            if cardTop.map({ abs($0 - top) >= 1 }) ?? true { cardTop = top }
+        }
         .padding(.horizontal, Theme.Spacing.gutter)
         .sensoryFeedback(trigger: prompt?.question) { _, new in new == nil ? nil : .warning }
         .sheet(isPresented: $showScreen) {
