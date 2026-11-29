@@ -129,7 +129,8 @@ func (a *App) brIabClearViewport(b brIabTarget) (int, any) {
 // brIabWebView is the tab's web view element: at the panel's size, or at
 // the agent's emulated viewport (bp_view.go, and bp_iab.go's parked page).
 func (a *App) brIabWebView(c *ui.Context, key string, t *bpTab, parked bool) ui.Element {
-	a.k3LiveMounted(t) // k3_iablive.go
+	a.k3LiveMounted(t)    // k3_iablive.go
+	t.seenAt = time.Now() // bp_sleep.go
 	vp := brIabVpOf(t.id)
 	if vp == nil || vp.cdp {
 		if parked {

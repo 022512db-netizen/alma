@@ -6,12 +6,19 @@ package app
 // off-screen agent opens a tab in it (ArtifactSidebar onOpenTab) and when
 // the user leaves a workspace whose agent has a tab; one that falls off
 // the end has its parked web view unmounted (BackgroundAgentBrowsers).
+// So does one whose agent left the browser alone for bpHiddenTTL
+// (bp_sleep.go): a parked page held its WebContent process for days after
+// the agent was done with it (X: @PZzJMtKm1y73207).
 
-import "sync"
+import (
+	"sync"
+	"time"
+)
 
 type c4State struct {
-	agentWs []string // most recent last, ≤ bpMaxBgAgentViews
-	lastFg  string   // the foreground workspace key last frame
+	agentWs []string             // most recent last, ≤ bpMaxBgAgentViews
+	lastFg  string               // the foreground workspace key last frame
+	agentAt map[string]time.Time // key -> the agent's last browser action there
 
 	restore c4RestoreState // c4_restore.go
 	pip     c4PipState     // c4_pip.go
@@ -64,11 +71,47 @@ func (a *App) c4FgKey() string {
 // (br_iab.go brIabNavigate): off screen, the workspace becomes the most
 // recent background browser.
 func (a *App) c4AgentTouch(key string) {
+	a.c4AgentSeen(key)
 	if key == "" || key == a.c4FgKey() {
 		return
 	}
 	s := a.c4S()
 	s.agentWs = c4WithAgentWs(s.agentWs, key)
+}
+
+// c4AgentSeen notes the agent acting in key's browser (any IAB request).
+func (a *App) c4AgentSeen(key string) {
+	if key == "" {
+		return
+	}
+	s := a.c4S()
+	if s.agentAt == nil {
+		s.agentAt = map[string]time.Time{}
+	}
+	s.agentAt[key] = time.Now()
+}
+
+// c4AgentIdle drops from the list the workspaces whose agent has not
+// touched the browser for bpHiddenTTL, and tells when the next one is due
+// (zero: none).
+func (a *App) c4AgentIdle(now time.Time) (next time.Time) {
+	s := a.c4S()
+	keep := s.agentWs[:0]
+	for _, k := range s.agentWs {
+		at := s.agentAt[k]
+		if at.IsZero() {
+			at = now
+			a.c4AgentSeen(k)
+		}
+		if due := at.Add(bpHiddenTTL); !now.Before(due) {
+			continue
+		} else if next.IsZero() || due.Before(next) {
+			next = due
+		}
+		keep = append(keep, k)
+	}
+	s.agentWs = keep
+	return next
 }
 
 // c4ParkAllowed reports whether key's agent page may stay parked
@@ -82,6 +125,9 @@ func (a *App) c4ParkAllowed(key string, w *bpWs) bool {
 		s.lastFg = fg
 		if pw := a.bpS().ws[prev]; prev != "" && pw != nil && pw.agent != "" {
 			s.agentWs = c4WithAgentWs(s.agentWs, prev)
+			if s.agentAt[prev].IsZero() {
+				a.c4AgentSeen(prev)
+			}
 		}
 	}
 	if key == bpNoWorkspace || key == s.lastFg {

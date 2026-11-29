@@ -259,6 +259,14 @@ func (a *App) brIabBound() []brIabTarget {
 
 // brIabResolve is IabManager.resolve (UI thread).
 func (a *App) brIabResolve(ws string) (brIabTarget, error) {
+	b, err := a.brIabResolve1(ws)
+	if err == nil {
+		a.c4AgentSeen(b.key) // c4_agentcap.go: the agent still uses this page
+	}
+	return b, err
+}
+
+func (a *App) brIabResolve1(ws string) (brIabTarget, error) {
 	bound := a.brIabBound()
 	if ws != "" {
 		for _, b := range bound {

@@ -44,10 +44,12 @@ type bpTab struct {
 	creating bool
 	offs     []func()
 	loadSeq  int
-	loaded   string // the URL last handed to LoadURL
-	failed   string // the URL whose load failed, while its error page shows (bp_loaderr.go)
-	painted  bool   // a navigation of view committed: until then WebKit snapshots it solid white (bp_pip.go)
-	netErr   string // a remote chat's tab couldn't reach its computer (rc_net.go)
+	loaded   string    // the URL last handed to LoadURL
+	failed   string    // the URL whose load failed, while its error page shows (bp_loaderr.go)
+	painted  bool      // a navigation of view committed: until then WebKit snapshots it solid white (bp_pip.go)
+	netErr   string    // a remote chat's tab couldn't reach its computer (rc_net.go)
+	seenAt   time.Time // a frame last showed view (bp_sleep.go)
+	audible  bool      // the page plays sound (bp_sleep.go keeps it)
 }
 
 // bpWs is a WorkspaceBrowserState.
@@ -130,6 +132,8 @@ type bpState struct {
 	envDelP presence
 
 	pip bpPipState
+
+	sleep bpSleepState // bp_sleep.go
 
 	nextID int
 	seq    int
@@ -567,7 +571,7 @@ func (a *App) bpEnsureView(w *bpWs, t *bpTab) {
 				v.Destroy()
 				return
 			}
-			t.view, t.viewEnv, t.painted = v, env, false
+			t.view, t.viewEnv, t.painted, t.seenAt = v, env, false, time.Now()
 			x3ProxyAuth(v.Page()) // x3_webproxy.go: setupProxyAuth
 			a.bpWire(w, t)
 			a.bpLoad(t, u)
@@ -655,6 +659,13 @@ func (a *App) bpWire(w *bpWs, t *bpTab) {
 		pg.OnRenderProcessGone(func(string) { // render-process-gone stops loading
 			a.update(func() { t.loading = false })
 		}),
+		pg.OnAudibleChanged(func(on bool) { // bp_sleep.go: a page playing sound stays
+			a.update(func() {
+				if t.view == v {
+					t.audible = on
+				}
+			})
+		}),
 	)
 	a.c4WireTab(w, t, refresh) // c4_browser.go: in-page navigation, downloads
 	a.bpWireCert(t)            // bp_cert.go: a local server's self-signed certificate
@@ -679,7 +690,7 @@ func (a *App) bpDropView(t *bpTab) {
 		v := t.view
 		go v.Destroy()
 	}
-	t.view, t.loaded, t.loading, t.painted = nil, "", false, false
+	t.view, t.loaded, t.loading, t.painted, t.audible = nil, "", false, false, false
 }
 
 // bpNavigate sends the tab to u.

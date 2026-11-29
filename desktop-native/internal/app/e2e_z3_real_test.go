@@ -22,6 +22,7 @@ import (
 
 var z3RealView *mygo.WebView
 var z3RealSess *mygo.Session
+var z3RealWin *mygo.Window // bp_sleep_z3real_test.go
 
 func TestMain(m *testing.M) {
 	code := 1
@@ -43,6 +44,7 @@ func TestMain(m *testing.M) {
 			return
 		}
 		view = v
+		z3RealWin = win
 		win.Invalidate()
 		z3RealView = v
 		go func() {
