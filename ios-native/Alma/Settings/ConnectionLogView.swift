@@ -54,7 +54,7 @@ struct ConnectionLogView: View {
                     List {
                         ForEach(entries) { e in
                             Row(entry: e)
-                                .listRowInsets(EdgeInsets(top: 6, leading: Theme.Spacing.gutter, bottom: 6, trailing: Theme.Spacing.gutter))
+                                .listRowInsets(EdgeInsets(top: SettingsGrid.plainRowPadY, leading: SettingsGrid.pageMarginX, bottom: SettingsGrid.plainRowPadY, trailing: SettingsGrid.pageMarginX))
                                 .listRowSeparator(.hidden)
                                 .listRowBackground(Color.clear)
                                 .id(e.id)
@@ -122,12 +122,12 @@ struct ConnectionLogView: View {
         let entry: LogEntry
 
         var body: some View {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: SettingsGrid.plainRowGapY) {
+                HStack(spacing: SettingsGrid.plainRowGapX) {
                     Text(LogStore.stamp.string(from: entry.at))
                     Text(entry.category)
-                        .padding(.horizontal, 5).padding(.vertical, 1)
-                        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 4))
+                        .padding(.horizontal, SettingsGrid.tagPadX).padding(.vertical, SettingsGrid.tagPadY)
+                        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: SettingsGrid.tagRadius))
                 }
                 .font(.caption2.monospaced())
                 .foregroundStyle(Theme.Text.tertiary)

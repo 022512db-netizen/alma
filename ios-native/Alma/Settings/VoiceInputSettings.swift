@@ -88,8 +88,8 @@ struct VoiceInputSettings: View {
                             for m in engine.models where downloads.status(m) == .missing { downloads.start(m) }
                         }
                     } label: {
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: SettingsGrid.rowGapX) {
+                            VStack(alignment: .leading, spacing: SettingsGrid.subtitleGapY) {
                                 Text(engine.title)
                                     .font(.body)
                                     .foregroundStyle(Theme.Text.primary)
@@ -98,7 +98,7 @@ struct VoiceInputSettings: View {
                                     .foregroundStyle(Theme.Text.secondary)
                                     .multilineTextAlignment(.leading)
                             }
-                            Spacer(minLength: 8)
+                            Spacer(minLength: SettingsGrid.trailingMinX)
                             Image(systemName: "checkmark")
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(Theme.accent)
@@ -142,6 +142,7 @@ struct VoiceInputSettings: View {
                 }
             }
         }
+        .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Theme.Surface.grouped)
         .listRowBackground(Theme.Surface.cell)
@@ -173,7 +174,7 @@ struct VoiceInputSettings: View {
                 downloads.start(m)
             }
         case .downloading(let fraction):
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: SettingsGrid.stackGapY) {
                 HStack {
                     Text("Downloading…")
                     Spacer()

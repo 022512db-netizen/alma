@@ -46,41 +46,41 @@ fun DesktopUpdateRows(app: AppModel) {
     u.current?.let { current ->
         IosRow {
             T("Alma on the Computer", IosFont.body, Theme.Text.primary, maxLines = 1)
-            Spacer(Modifier.width(16.dp).weight(1f))
+            Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
             T(current, IosFont.body, Sys.secondaryLabel, maxLines = 1)
         }
     }
     when {
         app.desktopRestarting != null -> IosRow {
             Spinner(SpinnerSize.small)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(SettingsGrid.inlineGapX))
             T("Restarting to Update…", IosFont.body, Sys.secondaryLabel, maxLines = 1)
         }
         u.ready -> IosRow(onClick = if (asking) null else ({ Haptics.selection(); confirming = true })) {
             T("Restart to Update", IosFont.body, if (asking) Sys.tertiaryLabel else Theme.accent, maxLines = 1)
-            Spacer(Modifier.width(16.dp).weight(1f))
+            Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
             u.version?.let { T(it, IosFont.body, Sys.secondaryLabel, maxLines = 1) }
         }
         u.available -> IosRow(onClick = { Haptics.selection(); app.downloadDesktopUpdate() }) {
             T("Download Update", IosFont.body, Theme.accent, maxLines = 1)
-            Spacer(Modifier.width(16.dp).weight(1f))
+            Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
             u.version?.let { T(it, IosFont.body, Sys.secondaryLabel, maxLines = 1) }
         }
         u.downloading -> IosRow {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(SettingsGrid.stackGapY)) {
                 Row {
                     T("Downloading Update", IosFont.body, Theme.Text.primary, maxLines = 1)
-                    Spacer(Modifier.width(16.dp).weight(1f))
+                    Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
                     u.percent?.let { T("${it.toInt()}%", IosFont.body, Sys.secondaryLabel, maxLines = 1) }
                 }
-                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Sys.gray5)) {
+                Box(Modifier.fillMaxWidth().height(SettingsGrid.progressH).clip(RoundedCornerShape(SettingsGrid.progressRadius)).background(Sys.gray5)) {
                     Box(Modifier.fillMaxWidth(((u.percent ?: 0.0) / 100).toFloat().coerceIn(0f, 1f)).fillMaxHeight().background(Theme.accent))
                 }
             }
         }
         u.canCheck -> IosRow(onClick = if (u.checking) null else ({ Haptics.selection(); app.scope.launch { checkError = app.checkDesktopUpdate() } })) {
             T("Check for Updates", IosFont.body, if (u.checking) Sys.tertiaryLabel else Theme.accent, maxLines = 1)
-            Spacer(Modifier.width(16.dp).weight(1f))
+            Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
             if (u.checking) Spinner(SpinnerSize.small)
             else if (u.upToDate) T("Up to Date", IosFont.body, Sys.secondaryLabel, maxLines = 1)
         }

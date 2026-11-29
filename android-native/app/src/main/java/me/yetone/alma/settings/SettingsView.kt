@@ -158,7 +158,7 @@ private fun SettingsRoot(
     Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
         Column(
             Modifier.fillMaxSize().glassSource().verticalScroll(rememberScrollState())
-                .padding(top = 11.dp + 54.dp + 5.7.dp).iosBottomSafeArea(),
+                .padding(top = SettingsGrid.sheetTop + SettingsGrid.navBarH + SettingsGrid.rootTop).iosBottomSafeArea(),
         ) {
             IosSection(
                 header = if (pairings.size > 1) "Your Devices" else "Your Device",
@@ -176,19 +176,19 @@ private fun SettingsRoot(
                                     app.switchTo(p.id)
                                 }
                             },
-                            separatorInset = 56.dp,
+                            separatorInset = SettingsGrid.iconRowRuleInset,
                         ) {
-                            Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.width(SettingsGrid.iconWidth), contentAlignment = Alignment.Center) {
                                 Sym("desktopcomputer", 17.dp, Sys.secondaryLabel)
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Spacer(Modifier.width(SettingsGrid.rowGapX))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SettingsGrid.subtitleGapY)) {
                                 T(p.title, IosFont.body, Theme.Text.primary, maxLines = 1)
                                 if (active) StatusText(app)
                                 else T("Paired ${dateOnly(p.pairedAt)}", IosFont.footnote, Sys.secondaryLabel, maxLines = 1)
                             }
                             // HStack(spacing: 12) around Spacer(minLength: 8).
-                            Spacer(Modifier.width(if (active) 32.dp else 20.dp))
+                            Spacer(Modifier.width(if (active) SettingsGrid.checkGapX else SettingsGrid.trailingGapX))
                             if (active) Sym("checkmark", 15.dp, Theme.accent)
                         }
                     }
@@ -214,7 +214,7 @@ private fun SettingsRoot(
                 // Automatic: the LAN, then Tailscale, then the relay (iOS: Settings → Advanced).
                 IosSection(header = "Connection route") {
                     var routePref by remember { mutableStateOf(me.yetone.alma.relay.RoutePreference.current) }
-                    Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 15.5.dp, bottom = 14.5.dp)) {
+                    Box(Modifier.fillMaxWidth().padding(SettingsGrid.pickerRowPadding)) {
                         SegmentedPicker(
                             me.yetone.alma.relay.RoutePreference.entries.toList(), routePref,
                             {
@@ -253,9 +253,9 @@ private fun SettingsRoot(
 
             IosSection(footer = "herdr opens on the agent you had open last.") {
                 var launch by remember { mutableStateOf(me.yetone.alma.support.Defaults.string(LaunchPage.KEY) ?: LaunchPage.HOME) }
-                IosRow(separator = false, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
+                IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
                     T("Open at Launch", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
-                    Box(Modifier.width(160.dp)) {
+                    Box(Modifier.width(SettingsGrid.inlinePickerW)) {
                         SegmentedPicker(
                             listOf(LaunchPage.HOME, LaunchPage.HERDR), launch,
                             { if (it == LaunchPage.HERDR) "herdr" else "Alma" },
@@ -267,7 +267,7 @@ private fun SettingsRoot(
 
             IosSection(header = "Appearance") {
                 // iOS: a 61pt row, the control's top 15pt in (equal-size shots).
-                Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 15.5.dp, bottom = 14.5.dp)) {
+                Box(Modifier.fillMaxWidth().padding(SettingsGrid.pickerRowPadding)) {
                     SegmentedPicker(
                         listOf("system", "light", "dark"), Appearance.raw,
                         { when (it) { "light" -> "Light"; "dark" -> "Dark"; else -> "System" } },
@@ -277,7 +277,7 @@ private fun SettingsRoot(
             }
 
             IosSection(header = "Language") {
-                Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 15.5.dp, bottom = 14.5.dp)) {
+                Box(Modifier.fillMaxWidth().padding(SettingsGrid.pickerRowPadding)) {
                     SegmentedPicker(
                         listOf(L10n.SYSTEM, L10n.EN, L10n.ZH), L10n.choice,
                         { when (it) { L10n.EN -> "English"; L10n.ZH -> "简体中文"; else -> "System" } },
@@ -296,7 +296,7 @@ private fun SettingsRoot(
                 Labeled("Font", fontTitle, disclosure = true) { push(SettingsPage.FONT) }
                 Labeled("Color scheme", schemeTitle, disclosure = true) { push(SettingsPage.SCHEME) }
                 // Same switch as the one at the end of the terminal strip (51189ba8).
-                IosRow(separator = false, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
+                IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
                     T("Line input", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                     IosToggle(me.yetone.alma.artifacts.TerminalInput.lineMode, { me.yetone.alma.artifacts.TerminalInput.setLineMode(it) })
                 }
@@ -307,7 +307,7 @@ private fun SettingsRoot(
             // display, as before (iOS: Settings → Advanced).
             val fitError = me.yetone.alma.artifacts.ScreenFitPhone.error
             IosSection(header = "Remote screen", footer = if (me.yetone.alma.artifacts.ScreenFitPhone.on) fitError else null) {
-                IosRow(separator = false, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
+                IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
                     T("Fit to phone screen", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                     IosToggle(me.yetone.alma.artifacts.ScreenFitPhone.on, { me.yetone.alma.artifacts.ScreenFitPhone.set(it) })
                 }
@@ -315,7 +315,7 @@ private fun SettingsRoot(
 
             IosSection(header = "Voice", footer = "When you hold to talk, she answers out loud. Her speaker reads any reply.") {
                 Labeled("Engine", DictationEngine.current.title, disclosure = true) { push(SettingsPage.VOICE) }
-                IosRow(separator = false, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
+                IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
                     T("Read Alma's replies aloud", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                     IosToggle(me.yetone.alma.chat.VoiceOut.autoRead, { me.yetone.alma.chat.VoiceOut.autoRead = it })
                 }
@@ -388,9 +388,9 @@ private fun VersionRow() {
         }),
         anchor,
     ) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxSize().padding(horizontal = SettingsGrid.cardPadX), verticalAlignment = Alignment.CenterVertically) {
             T("Version", IosFont.body, Theme.Text.primary, maxLines = 1)
-            Spacer(Modifier.width(16.dp).weight(1f))
+            Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
             T(Platform.versionString, IosFont.body, Theme.Text.primary, maxLines = 1)
         }
     }
@@ -435,14 +435,14 @@ internal fun LiveTranslateSection() {
     val lt = me.yetone.alma.chat.LiveTranslator
     LaunchedEffect(Unit) { lt.refreshModel() }
     IosSection(header = "Live translation", footer = lt.model?.line) {
-        Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 15.5.dp, bottom = 14.5.dp)) {
+        Box(Modifier.fillMaxWidth().padding(SettingsGrid.pickerRowPadding)) {
             SegmentedPicker(
                 me.yetone.alma.chat.LiveMode.entries.toList(), lt.mode,
                 { it.label },
                 { lt.choose(it) },
             )
         }
-        ListSeparator(Modifier.padding(horizontal = 16.dp))
+        ListSeparator(Modifier.padding(horizontal = SettingsGrid.cardPadX))
         LiveLangRow("Translate from", lt.source, me.yetone.alma.chat.LiveLang.sources, separator = true) { lt.setLanguages(it, lt.target) }
         LiveLangRow("Translate into", lt.target, me.yetone.alma.chat.LiveLang.targets, separator = lt.same) { lt.setLanguages(lt.source, it) }
         if (lt.same) {
@@ -460,15 +460,15 @@ private fun LiveLangRow(title: String, code: String, langs: List<me.yetone.alma.
         IosRow(onClick = { open = true }, separator = separator) {
             T(title, IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
             T(me.yetone.alma.chat.LiveLang.name(code), IosFont.body, Sys.secondaryLabel, maxLines = 1)
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(SettingsGrid.menuGlyphGapX))
             Sym("chevron.up.chevron.down", IosFont.footnote, Sys.secondaryLabel)
         }
         IosMenu(
             open, { open = false },
             langs.map { l -> MenuItem(l.name, checked = l.code == code) { pick(l.code) } },
-            offset = androidx.compose.ui.unit.DpOffset((-12).dp, 48.dp),
+            offset = androidx.compose.ui.unit.DpOffset(SettingsGrid.rowMenuOffsetX, SettingsGrid.rowMenuOffsetY),
             alignment = Alignment.TopEnd,
-            width = 200.dp,
+            width = SettingsGrid.rowMenuW,
         )
     }
 }
@@ -485,10 +485,10 @@ private fun Labeled(
 ) {
     IosRow(onClick = onClick, separator = separator) {
         T(title, IosFont.body, Theme.Text.primary, maxLines = 1)
-        Spacer(Modifier.width(16.dp).weight(1f))
+        Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
         T(value, IosFont.body, if (valueColor == Color.Unspecified) Theme.Text.primary else valueColor, maxLines = 1)
         if (disclosure) {
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(SettingsGrid.accessoryGapX))
             Disclosure()
         }
     }
@@ -525,10 +525,9 @@ private fun SettingsPageScaffold(title: String, content: @Composable ColumnScope
     Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
         Column(
             Modifier.fillMaxSize().glassSource().verticalScroll(rememberScrollState())
-                .padding(top = 11.dp + 54.dp + 8.dp).iosBottomSafeArea(),
+                .padding(top = SettingsGrid.sheetTop + SettingsGrid.navBarH + SettingsGrid.pushedTop).iosBottomSafeArea(),
         ) {
-            // A header-less first section sits lower on iOS (measured 32pt), as in VoiceInputSettings.
-            Spacer(Modifier.height(32.dp))
+            // A header-less first section sits lower on iOS (measured), as in VoiceInputSettings.
             content()
         }
         NavBar(
@@ -561,7 +560,7 @@ private fun TerminalFontPicker() {
                 ) {
                     // 5.33, not 5: JetBrains Mono's line sits a pixel short of
                     // SF Mono's, and rows pitched 70.3pt against iOS's 70.7.
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.33.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SettingsGrid.monoSampleGapY)) {
                         T(face.title, IosFont.body, Theme.Text.primary, maxLines = 1)
                         T(
                             TerminalFont.sample,
@@ -570,7 +569,7 @@ private fun TerminalFontPicker() {
                         )
                     }
                     // HStack(spacing: 12) around Spacer(minLength: 8): 32pt before the check.
-                    Spacer(Modifier.width(32.dp))
+                    Spacer(Modifier.width(SettingsGrid.checkGapX))
                     Sym("checkmark", IosFont.body.semibold, Theme.accent, Modifier.alpha(if (face == selected) 1f else 0f))
                 }
             }
@@ -596,16 +595,16 @@ private fun TerminalSchemePicker() {
                 TerminalScheme.choice = value
             },
             separator = separator,
-            separatorInset = 98.dp,
+            separatorInset = SettingsGrid.swatchRowRuleInset,
         ) {
             SchemeSwatch(preview)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Spacer(Modifier.width(SettingsGrid.rowGapX))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SettingsGrid.subtitleGapY)) {
                 T(title, IosFont.body, Theme.Text.primary, maxLines = 1)
                 if (subtitle != null) T(subtitle, IosFont.caption, Theme.Text.secondary, maxLines = 1)
             }
             // HStack(spacing: 12) around Spacer(minLength: 8): 32pt before the check.
-            Spacer(Modifier.width(32.dp))
+            Spacer(Modifier.width(SettingsGrid.checkGapX))
             Sym("checkmark", IosFont.body.semibold, Theme.accent, Modifier.alpha(if (choice == value) 1f else 0f))
         }
     }
@@ -638,18 +637,18 @@ private fun TerminalSchemePicker() {
 /** A scheme at a glance: its page with a prompt line and the six accents. */
 @Composable
 private fun SchemeSwatch(scheme: TerminalScheme) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(SettingsGrid.Swatch.radius)
     Column(
-        Modifier.size(66.dp, 38.dp).clip(shape).background(scheme.backgroundColor)
-            .border(0.5.dp, Theme.Surface.separator, shape)
-            .padding(horizontal = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+        Modifier.size(SettingsGrid.Swatch.width, SettingsGrid.Swatch.height).clip(shape).background(scheme.backgroundColor)
+            .border(SettingsGrid.Swatch.border, Theme.Surface.separator, shape)
+            .padding(horizontal = SettingsGrid.Swatch.padX),
+        verticalArrangement = Arrangement.spacedBy(SettingsGrid.Swatch.lineGapY, Alignment.CenterVertically),
     ) {
         T("❯ ls", sysFont(9, FontWeight.Medium, mono = true), scheme.foregroundColor, maxLines = 1)
         // Six dots and their gaps run 51pt, a point past the padding; SwiftUI
         // lets them overhang rather than squeeze the last one.
-        Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            scheme.accents.forEach { c -> Box(Modifier.size(6.dp).clip(CircleShape).background(c)) }
+        Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(SettingsGrid.Swatch.dotGapX)) {
+            scheme.accents.forEach { c -> Box(Modifier.size(SettingsGrid.Swatch.dot).clip(CircleShape).background(c)) }
         }
     }
 }

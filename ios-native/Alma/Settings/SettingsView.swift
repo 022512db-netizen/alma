@@ -64,12 +64,12 @@ struct SettingsView: View {
                             dismiss()
                             app.switchTo(p.id)
                         } label: {
-                            HStack(spacing: 12) {
+                            HStack(spacing: SettingsGrid.rowGapX) {
                                 Image(systemName: "desktopcomputer")
                                     .font(.system(size: 17))
                                     .foregroundStyle(.secondary)
-                                    .frame(width: 24)
-                                VStack(alignment: .leading, spacing: 2) {
+                                    .frame(width: SettingsGrid.iconWidth)
+                                VStack(alignment: .leading, spacing: SettingsGrid.subtitleGapY) {
                                     Text(p.title).foregroundStyle(Theme.Text.primary).lineLimit(1)
                                     if p.id == app.pairing?.id {
                                         statusText.font(.footnote).lineLimit(1)
@@ -78,7 +78,7 @@ struct SettingsView: View {
                                             .font(.footnote).foregroundStyle(.secondary)
                                     }
                                 }
-                                Spacer(minLength: 8)
+                                Spacer(minLength: SettingsGrid.trailingMinX)
                                 if p.id == app.pairing?.id {
                                     Image(systemName: "checkmark")
                                         .font(.system(size: 15, weight: .semibold))
@@ -241,6 +241,7 @@ struct SettingsView: View {
                     NavigationLink("Connection log") { ConnectionLogView() }
                 }
             }
+            .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(Theme.Surface.grouped)
             .listRowBackground(Theme.Surface.cell)
@@ -295,8 +296,8 @@ private struct TerminalFontPicker: View {
                         Haptics.selection()
                         TerminalFont.current = face
                     } label: {
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: SettingsGrid.rowGapX) {
+                            VStack(alignment: .leading, spacing: SettingsGrid.sampleGapY) {
                                 Text(face.title)
                                     .font(.body)
                                     .foregroundStyle(Theme.Text.primary)
@@ -305,7 +306,7 @@ private struct TerminalFontPicker: View {
                                     .foregroundStyle(Theme.Text.secondary)
                                     .lineLimit(1)
                             }
-                            Spacer(minLength: 8)
+                            Spacer(minLength: SettingsGrid.trailingMinX)
                             Image(systemName: "checkmark")
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(Theme.accent)
@@ -319,6 +320,7 @@ private struct TerminalFontPicker: View {
                 Text("Every face has the Nerd Font symbols, so a prompt that draws icons on your computer draws them here too.")
             }
         }
+        .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Theme.Surface.grouped)
         .listRowBackground(Theme.Surface.cell)
@@ -355,6 +357,7 @@ private struct TerminalSchemePicker: View {
                 }
             }
         }
+        .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Theme.Surface.grouped)
         .listRowBackground(Theme.Surface.cell)
@@ -373,9 +376,9 @@ private struct TerminalSchemePicker: View {
             Haptics.selection()
             TerminalScheme.choice = value
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: SettingsGrid.rowGapX) {
                 SchemeSwatch(scheme: preview)
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: SettingsGrid.subtitleGapY) {
                     Text(title)
                         .font(.body)
                         .foregroundStyle(Theme.Text.primary)
@@ -386,7 +389,7 @@ private struct TerminalSchemePicker: View {
                             .lineLimit(1)
                     }
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: SettingsGrid.trailingMinX)
                 Image(systemName: "checkmark")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Theme.accent)
@@ -403,20 +406,20 @@ private struct SchemeSwatch: View {
     let scheme: TerminalScheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: SettingsGrid.Swatch.lineGapY) {
             Text("\u{276F} ls")
                 .font(.system(size: 9, weight: .medium, design: .monospaced))
                 .foregroundStyle(Color(uiColor: scheme.foregroundColor))
-            HStack(spacing: 3) {
+            HStack(spacing: SettingsGrid.Swatch.dotGapX) {
                 ForEach(Array(scheme.accents.enumerated()), id: \.offset) { _, color in
-                    Circle().fill(Color(uiColor: color)).frame(width: 6, height: 6)
+                    Circle().fill(Color(uiColor: color)).frame(width: SettingsGrid.Swatch.dot, height: SettingsGrid.Swatch.dot)
                 }
             }
         }
-        .padding(.horizontal, 8)
-        .frame(width: 66, height: 38, alignment: .leading)
-        .background(Color(uiColor: scheme.backgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.Surface.separator, lineWidth: 0.5))
+        .padding(.horizontal, SettingsGrid.Swatch.padX)
+        .frame(width: SettingsGrid.Swatch.width, height: SettingsGrid.Swatch.height, alignment: .leading)
+        .background(Color(uiColor: scheme.backgroundColor), in: RoundedRectangle(cornerRadius: SettingsGrid.Swatch.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: SettingsGrid.Swatch.radius, style: .continuous).strokeBorder(Theme.Surface.separator, lineWidth: 0.5))
     }
 }
 
@@ -448,7 +451,7 @@ private struct LiveLanguageRows: View {
 private struct LiveTranslateFooter: View {
     var body: some View {
         let lt = LiveTranslator.shared
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: SettingsGrid.footerGapY) {
             if lt.same {
                 Text("Source and target are the same language, so nothing is translated")
                     .foregroundStyle(.red)

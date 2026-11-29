@@ -64,7 +64,7 @@ struct DesktopUpdateRows: View {
                 LabeledContent("Alma on the Computer", value: current)
             }
             if app.desktopRestarting != nil {
-                HStack(spacing: 8) {
+                HStack(spacing: SettingsGrid.inlineGapX) {
                     ProgressView().controlSize(.small)
                     Text("Restarting to Update…").foregroundStyle(.secondary)
                 }
@@ -104,7 +104,7 @@ struct DesktopUpdateRows: View {
                     }
                 }
             } else if u.downloading {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: SettingsGrid.stackGapY) {
                     HStack {
                         Text("Downloading Update")
                         Spacer()

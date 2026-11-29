@@ -82,7 +82,7 @@ fun ConnectionLogView(app: AppModel) {
 
     Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
         Column(Modifier.fillMaxSize()) {
-            Spacer(Modifier.height(54.dp))
+            Spacer(Modifier.height(SettingsGrid.navBarH))
             if (entries.isEmpty()) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     ContentUnavailable("Nothing logged yet", "waveform.path", "Connection and send activity shows up here.")
@@ -99,7 +99,7 @@ fun ConnectionLogView(app: AppModel) {
                     items(entries, key = { it.id }) { e ->
                         // A plain List row: the 6pt insets plus ~1.5pt more each side, and
                         // a one-line entry still takes the 52pt row (measured on iOS 26).
-                        Row(e, Modifier.padding(horizontal = Theme.Spacing.gutter, vertical = 7.5.dp).heightIn(min = 37.dp))
+                        Row(e, Modifier.padding(horizontal = SettingsGrid.pagePadX, vertical = SettingsGrid.plainRowPadY).heightIn(min = SettingsGrid.plainRowMinH))
                     }
                 }
             }
@@ -150,12 +150,12 @@ fun ConnectionLogView(app: AppModel) {
 
 @Composable
 private fun Row(entry: LogEntry, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
-        androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SettingsGrid.plainRowGapY, Alignment.CenterVertically)) {
+        androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(SettingsGrid.plainRowGapX), verticalAlignment = Alignment.CenterVertically) {
             T(LogStore.stamp.format(entry.at), IosFont.caption2.monospaced, Theme.Text.tertiary, maxLines = 1)
             T(
                 entry.category, IosFont.caption2.monospaced, Theme.Text.tertiary,
-                Modifier.clip(RoundedCornerShape(4.dp)).background(Theme.Surface.code).padding(horizontal = 5.dp, vertical = 1.dp),
+                Modifier.clip(RoundedCornerShape(SettingsGrid.tagRadius)).background(Theme.Surface.code).padding(horizontal = SettingsGrid.tagPadX, vertical = SettingsGrid.tagPadY),
                 maxLines = 1,
             )
         }

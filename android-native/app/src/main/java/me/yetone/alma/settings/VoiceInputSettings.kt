@@ -116,10 +116,9 @@ fun VoiceInputSettings() {
     Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
         Column(
             Modifier.fillMaxSize().glassSource().verticalScroll(rememberScrollState())
-                .padding(top = 11.dp + 54.dp + 8.dp).iosBottomSafeArea(),
+                .padding(top = SettingsGrid.sheetTop + SettingsGrid.navBarH + SettingsGrid.pushedTop).iosBottomSafeArea(),
         ) {
-            // A header-less first section sits lower on iOS (measured 32pt).
-            Spacer(Modifier.height(32.dp))
+            // A header-less first section sits lower on iOS (measured).
             IosSection {
                 val engines = DictationEngine.entries
                 engines.forEachIndexed { i, engine ->
@@ -134,12 +133,12 @@ fun VoiceInputSettings() {
                         },
                         separator = i < engines.lastIndex,
                     ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SettingsGrid.subtitleGapY)) {
                             T(engine.title, IosFont.body, Theme.Text.primary)
                             T(engine.subtitle, IosFont.footnote, Theme.Text.secondary)
                         }
                         // HStack(spacing: 12) around Spacer(minLength: 8): 32pt before the check.
-                        Spacer(Modifier.width(32.dp))
+                        Spacer(Modifier.width(SettingsGrid.checkGapX))
                         Sym("checkmark", IosFont.body.semibold, Theme.accent, Modifier.alpha(if (engine == selected) 1f else 0f))
                     }
                 }
@@ -202,7 +201,7 @@ private fun ModelRows(m: ASRModel, onRemove: () -> Unit) {
             ButtonRow("Download (${byteCount(m.downloadSize)})", separator = false) { ASRDownloads.start(m) }
         is ASRDownloads.Status.Downloading -> {
             IosRow {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SettingsGrid.stackGapY)) {
                     Row {
                         T("Downloading…", IosFont.body, Theme.Text.primary, Modifier.weight(1f))
                         T("${(status.fraction * 100).toInt()}%", IosFont.body, Theme.Text.secondary)
@@ -266,7 +265,7 @@ private fun FieldRow(
 /** `ProgressView(value:)`: a 4pt capsule track, filled in the tint. */
 @Composable
 private fun ProgressBar(fraction: Double) {
-    Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Sys.gray5)) {
+    Box(Modifier.fillMaxWidth().height(SettingsGrid.progressH).clip(RoundedCornerShape(SettingsGrid.progressRadius)).background(Sys.gray5)) {
         Box(Modifier.fillMaxWidth(fraction.toFloat().coerceIn(0f, 1f)).fillMaxHeight().background(Theme.accent))
     }
 }

@@ -611,22 +611,22 @@ fun IosSection(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = SettingsGrid.pagePadX)) {
         if (header != null) {
             // iOS 26 section headers: headline-sized, sentence case (measured 17pt;
             // 20.5pt from the text's centre to the card).
-            T(header, IosFont.headline, Theme.Text.primary, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.5.dp, top = 8.5.dp))
+            T(header, IosFont.headline, Theme.Text.primary, Modifier.padding(start = SettingsGrid.cardPadX, end = SettingsGrid.cardPadX, bottom = SettingsGrid.headerBottom, top = SettingsGrid.headerTop))
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(LocalSectionFill.current ?: Theme.Surface.cell), content = content)
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(SettingsGrid.cardRadius)).background(LocalSectionFill.current ?: Theme.Surface.cell), content = content)
         if (footer != null) {
             // iOS inherits RootView's foreground (Theme.Text.primary) here, not
             // secondaryLabel; 16pt pitch, and the next header follows closer.
             // 7.67: with Inter on SF's metrics the footnote sets 0.2pt higher
             // in its line; footers measured 0.4-1.2pt above iOS at 7.
-            T(footer, IosFont.footnote.pitch(16.sp), Theme.Text.primary, Modifier.padding(start = 16.dp, end = 16.dp, top = 7.67.dp))
+            T(footer, IosFont.footnote.pitch(16.sp), Theme.Text.primary, Modifier.padding(start = SettingsGrid.cardPadX, end = SettingsGrid.cardPadX, top = SettingsGrid.footerTop))
         }
         // Measured in Settings: card to card is 58pt across a header on iOS 26.
-        Spacer(Modifier.height(if (footer != null) 6.83.dp else 18.2.dp))
+        Spacer(Modifier.height(if (footer != null) SettingsGrid.sectionGapAfterFooter else SettingsGrid.sectionGap))
     }
 }
 
@@ -641,8 +641,8 @@ fun IosRow(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     separator: Boolean = true,
-    separatorInset: Dp = 16.dp,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 15.dp),
+    separatorInset: Dp = SettingsGrid.cardPadX,
+    contentPadding: PaddingValues = SettingsGrid.rowPadding,
     content: @Composable RowScope.() -> Unit,
 ) {
     var pressed by remember { mutableStateOf(false) }
@@ -655,7 +655,7 @@ fun IosRow(
     val bg by animateColorAsState(if (pressed) Sys.gray4 else Color.Transparent, tween(if (pressed) 0 else 250), label = "row")
     Box(modifier.fillMaxWidth().background(bg)) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            Modifier.fillMaxWidth().heightIn(min = SettingsGrid.rowMinH)
                 .then(
                     if (onClick != null) Modifier.androidxCombined(source, onClick, onLongClick) else Modifier
                 )
@@ -664,7 +664,7 @@ fun IosRow(
             content = content,
         )
         if (separator) {
-            ListSeparator(Modifier.align(Alignment.BottomStart).padding(start = separatorInset, end = 16.dp))
+            ListSeparator(Modifier.align(Alignment.BottomStart).padding(start = separatorInset, end = SettingsGrid.cardPadX))
         }
     }
 }
