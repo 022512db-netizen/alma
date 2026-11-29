@@ -403,6 +403,9 @@ const isWindowClosed = (e: unknown) =>
 export function captureErrorFor(e: unknown): { message: string; code?: string; retryable?: boolean } {
     const raw = e instanceof Error ? e.message : String(e);
     if (e instanceof Error && e.name === 'DisplayAsleepError') return { message: raw, code: 'display_asleep' };
+    // Windows behind its lock screen (the native app's NativeScreenError):
+    // its own words, which say to unlock it at the computer (Discord: sukkk).
+    if ((e as { code?: unknown } | null)?.code === 'locked') return { message: raw, code: 'locked' };
     if (e instanceof ComputerUseError) {
         const retryable = e.retryable;
         switch (e.code) {

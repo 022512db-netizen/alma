@@ -4,6 +4,7 @@ package app
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -11,6 +12,7 @@ import (
 	"runtime"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -27,6 +29,10 @@ const (
 var (
 	slwUser32 = syscall.NewLazyDLL("user32.dll")
 	slwGdi32  = syscall.NewLazyDLL("gdi32.dll")
+	slwWtsapi = syscall.NewLazyDLL("wtsapi32.dll")
+
+	slwWTSQuerySessionInformationW = slwWtsapi.NewProc("WTSQuerySessionInformationW")
+	slwWTSFreeMemory               = slwWtsapi.NewProc("WTSFreeMemory")
 
 	slwEnumDisplayMonitors     = slwUser32.NewProc("EnumDisplayMonitors")
 	slwGetMonitorInfoW         = slwUser32.NewProc("GetMonitorInfoW")
@@ -102,7 +108,15 @@ func slwMonitor(id *int64) (slwRect, error) {
 
 // slwCheckDesktop is errSlwLocked when the input desktop is not the user's
 // Default one (Winlogon's lock screen, the secure desktop of a UAC prompt).
+//
+// A locked session counts too, though its input desktop is still Default:
+// the lock screen's curtain (LockApp, the time and the date) is drawn there,
+// so it captures, but Windows drops the input sent to it, and the password
+// box behind it is on Winlogon's desktop (Discord: sukkk).
 func slwCheckDesktop() error {
+	if slwSessionLocked() {
+		return errSlwLocked
+	}
 	const desktopReadObjects = 0x0001
 	h, _, _ := slwOpenInputDesktop.Call(0, 0, desktopReadObjects)
 	if h == 0 {
@@ -119,6 +133,56 @@ func slwCheckDesktop() error {
 		return errSlwLocked
 	}
 	return nil
+}
+
+var (
+	slwLockMu     sync.Mutex
+	slwLockAt     time.Time
+	slwLockCached bool
+)
+
+// slwSessionLocked: this session is behind the lock screen (WTSSessionInfoEx's
+// SessionFlags), asked at most every half second, as a picture is taken
+// several times a second.
+func slwSessionLocked() bool {
+	slwLockMu.Lock()
+	defer slwLockMu.Unlock()
+	if time.Since(slwLockAt) < 500*time.Millisecond {
+		return slwLockCached
+	}
+	slwLockAt = time.Now()
+	slwLockCached = slwQuerySessionLocked()
+	return slwLockCached
+}
+
+func slwQuerySessionLocked() bool {
+	if slwWTSQuerySessionInformationW.Find() != nil {
+		return false
+	}
+	const (
+		currentServer    = 0
+		currentSession   = 0xFFFFFFFF
+		wtsSessionInfoEx = 25
+		sessionStateLock = 0
+	)
+	var buf *byte
+	var n uint32
+	r, _, _ := slwWTSQuerySessionInformationW.Call(currentServer, currentSession, wtsSessionInfoEx,
+		uintptr(unsafe.Pointer(&buf)), uintptr(unsafe.Pointer(&n)))
+	if r == 0 || buf == nil {
+		return false
+	}
+	defer slwWTSFreeMemory.Call(uintptr(unsafe.Pointer(buf)))
+	// WTSINFOEXW: DWORD Level, then the level-1 union, 8-aligned (it holds
+	// LARGE_INTEGERs): SessionId at 8, SessionState at 12, SessionFlags at 16.
+	if n < 20 {
+		return false
+	}
+	b := unsafe.Slice(buf, 20)
+	if binary.LittleEndian.Uint32(b[0:4]) != 1 {
+		return false
+	}
+	return int32(binary.LittleEndian.Uint32(b[16:20])) == sessionStateLock
 }
 
 type slwBitmapInfoHeader struct {
