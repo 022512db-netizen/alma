@@ -80,8 +80,15 @@ struct ThreadsView: View {
         // An agent's notification opens it over the agents list.
         // The agents' indexes, opened from the agents page's menu, too.
         let overAgents = id.hasPrefix(AgentRoute.panePrefix) || id == AgentRoute.spaces || id == AgentRoute.allAgents || id == AgentRoute.boards || id == AgentRoute.archived || id.hasPrefix(AgentRoute.archivedPrefix)
-        let target = overAgents ? [AgentRoute.home, id] : [id]
+        let target = overAgents ? [AgentRoute.home, id] : overList(id)
         if path != target { path = target }
+    }
+    /// The stack for a chat opened while the chat list is showing. On a
+    /// phone whose home is Alma's conversation the list is a page over it:
+    /// the chat goes over the list, so Back returns to Recents, Projects or
+    /// GTD, not to home (Discord: deentu). Elsewhere the chat takes the stack.
+    private func overList(_ id: String) -> [String] {
+        personalHomeShown && !Self.folds && path.first == PersonalRoute.threads ? [PersonalRoute.threads, id] : [id]
     }
     /// The stack for a requested page that is already on it: up to and
     /// including that page, the pages under it kept. nil when it isn't open.
@@ -251,7 +258,7 @@ struct ThreadsView: View {
         Haptics.impact(.light)
         // Whatever was open beside the list on an iPad gives way; on a
         // phone the list only shows with nothing open.
-        path = [app.newDraftThread(workspaceId: workspaceId, noProject: noProject)]
+        path = overList(app.newDraftThread(workspaceId: workspaceId, noProject: noProject))
     }
 
     /// A new chat in a group's card: its project, or no project at all.

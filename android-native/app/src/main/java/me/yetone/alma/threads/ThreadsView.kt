@@ -152,6 +152,15 @@ fun ThreadsView(app: AppModel) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
+    /** The stack for a chat opened while the chat list is showing. On a
+     *  phone whose home is Alma's conversation the list is a page over it:
+     *  the chat goes over the list, so Back returns to Recents, Projects or
+     *  GTD, not to home (Discord: deentu). As iOS's `overList`. */
+    fun overList(id: String): List<String> {
+        val list = me.yetone.alma.personal.PersonalRoute.THREADS
+        return if (personalHome && path.ids.firstOrNull() == list) listOf(list, id) else listOf(id)
+    }
+
     fun openRequestedThread() {
         val id = app.requestedThreadId ?: return
         app.requestedThreadId = null
@@ -186,7 +195,7 @@ fun ThreadsView(app: AppModel) {
         }
         val overAgents = id.startsWith(AgentRoute.PANE_PREFIX) || id == AgentRoute.SPACES || id == AgentRoute.ALL_AGENTS ||
             id == AgentRoute.BOARDS || id.startsWith(AgentRoute.BOARD_PREFIX)
-        val target = if (overAgents) listOf(AgentRoute.HOME, id) else listOf(id)
+        val target = if (overAgents) listOf(AgentRoute.HOME, id) else overList(id)
         if (path.ids != target) path.set(target)
     }
     LaunchedEffect(app.requestedThreadId) { openRequestedThread() }
@@ -301,8 +310,9 @@ fun ThreadsView(app: AppModel) {
      *  the computer's default project take it. */
     fun newChat(workspaceId: String?, noProject: Boolean = false) {
         Haptics.impact(Haptics.Impact.Light)
-        // The draft replaces whatever was open, as iOS's `path = [draft]`.
-        path.set(listOf(app.newDraftThread(workspaceId, noProject)))
+        // The draft replaces whatever was open, over the list when the list
+        // is a page (as iOS's `overList`).
+        path.set(overList(app.newDraftThread(workspaceId, noProject)))
     }
 
     fun copyReference(t: ChatThread) {
