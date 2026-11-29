@@ -346,6 +346,10 @@ func NewScreenLiveOn(b *Backend, window, display int, quality *ScreenQuality, on
 // SetQuality holds the video to q from now on.
 func (l *ScreenLive) SetQuality(q ScreenQuality) { l.rtc.setQuality(q.msg()) }
 
+// SetBackground tells the host nobody looks at the screen (true) or
+// someone does again: unseen, the video drops to a few frames a second.
+func (l *ScreenLive) SetBackground(b bool) { l.rtc.setBackground(b) }
+
 func parseDisplays(v any) []ScreenDisplay {
 	arr, _ := v.([]any)
 	var out []ScreenDisplay

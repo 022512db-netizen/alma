@@ -303,3 +303,31 @@ func TestScreenLiveMouseMode(t *testing.T) {
 	h.send(context.Background(), map[string]any{"type": "pointer", "phone": false})
 	rtcWaitFor(t, "remote pointer", 3*time.Second, func() bool { return !l.State().LocalPointer })
 }
+
+// A minimized window: the host is told nobody looks (rtc_quality
+// background) once, and again when someone does (starryard).
+func TestRTCScreenBackground(t *testing.T) {
+	rtcUseDecoder(t, false)
+	rtcWatchdog = 20 * time.Second
+	h := newRTCFakeHost(t, "/ws/screen", map[string]any{"type": "status", "bound": true, "width": 64, "height": 48})
+	l := NewScreenLive(h.backend(), nil, nil)
+	defer l.Close()
+	rtcWaitFor(t, "video", 20*time.Second, func() bool { return l.State().Video }, h)
+	l.SetBackground(false)
+	l.SetBackground(true)
+	l.SetBackground(true)
+	rtcWaitFor(t, "background", 3*time.Second, func() bool { return h.count("rtc_quality") == 1 })
+	l.SetBackground(false)
+	rtcWaitFor(t, "foreground", 3*time.Second, func() bool { return h.count("rtc_quality") == 2 })
+	h.mu.Lock()
+	var bg []any
+	for _, m := range h.got {
+		if m["type"] == "rtc_quality" {
+			bg = append(bg, m["background"])
+		}
+	}
+	h.mu.Unlock()
+	if len(bg) != 2 || bg[0] != true || bg[1] != false {
+		t.Fatalf("background messages %v", bg)
+	}
+}

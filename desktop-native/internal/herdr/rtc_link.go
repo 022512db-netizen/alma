@@ -44,6 +44,10 @@ type rtcLink struct {
 	// quality is the viewer's preset, sent with each rtc_start (nil: the
 	// host's default).
 	quality map[string]any
+	// background: nobody is looking (the window is minimized); the host
+	// sends 5 fps until it is false again (rtc_quality background, as the
+	// phone in the background).
+	background bool
 	// hevc asks a host for HEVC 4:4:4 where this Mac plays it (a remote
 	// screen; a simulator's host has no such encoder).
 	hevc bool
@@ -98,6 +102,30 @@ func (k *rtcLink) setQuality(q map[string]any) {
 	}
 }
 
+// setBackground tells the host whether anyone looks at the video; an
+// rtc_start resets it there, so sendStart says it again.
+func (k *rtcLink) setBackground(b bool) {
+	k.mu.Lock()
+	changed := k.background != b
+	k.background = b
+	playing := k.peer != nil
+	k.mu.Unlock()
+	if changed && playing {
+		k.sock.send(map[string]any{"type": "rtc_quality", "background": b})
+	}
+}
+
+// sendStart asks for video, then for the background rate when nobody looks.
+func (k *rtcLink) sendStart() {
+	k.sock.send(k.startMsg())
+	k.mu.Lock()
+	bg := k.background
+	k.mu.Unlock()
+	if bg {
+		k.sock.send(map[string]any{"type": "rtc_quality", "background": true})
+	}
+}
+
 // started: the screen went live; ask for video when there is none.
 func (k *rtcLink) started() {
 	k.mu.Lock()
@@ -107,7 +135,7 @@ func (k *rtcLink) started() {
 	}
 	k.mu.Unlock()
 	if ok {
-		k.sock.send(k.startMsg())
+		k.sendStart()
 	}
 }
 
@@ -257,7 +285,7 @@ func (k *rtcLink) retry() {
 		k.mu.Lock()
 		k.attempts++
 		k.mu.Unlock()
-		k.sock.send(k.startMsg())
+		k.sendStart()
 	})
 	k.timers[t] = struct{}{}
 }

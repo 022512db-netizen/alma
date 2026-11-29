@@ -152,8 +152,11 @@ func (a *App) hdtStartSweep() {
 		t := time.NewTicker(5 * time.Second)
 		defer t.Stop()
 		for range t.C {
+			// Asked here, off the UI's turn: the window answers on the
+			// main thread.
+			hidden := a.win != nil && a.win.IsMinimized()
 			done := make(chan bool, 1)
-			a.update(func() { done <- a.hdtSweep() })
+			a.update(func() { done <- a.hdtSweep(hidden) })
 			if !<-done {
 				return
 			}
@@ -162,7 +165,12 @@ func (a *App) hdtStartSweep() {
 }
 
 // hdtSweep closes the unbuilt; false when nothing is left to watch.
-func (a *App) hdtSweep() bool {
+// hidden: the window is minimized. Windows and Linux go on drawing a
+// minimized window, so another computer's screen stays built there; its
+// video drops to the background rate until the window comes back, as on
+// the phone (starryard: an unwatched remote desktop kept using the
+// network).
+func (a *App) hdtSweep(hidden bool) bool {
 	s := a.hdt()
 	gen := s.gen
 	s.gen++
@@ -176,7 +184,9 @@ func (a *App) hdtSweep() bool {
 		if v.seen < gen {
 			v.live.Close()
 			delete(s.remotes, k)
+			continue
 		}
+		v.live.SetBackground(hidden)
 	}
 	for k, v := range s.browsers {
 		if v.seen < gen {
