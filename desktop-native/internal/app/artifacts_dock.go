@@ -447,12 +447,16 @@ func (a *App) artTabBar(c *ui.Context, p *theme.Palette, s *artState, winW, effW
 	// px-3, or windowChromeRightPadding where the window's own controls
 	// sit over the dock's top-right corner (gwmine_controls.go).
 	padR := float32(9.75)
+	ctl := false // the window's controls end this row (gwmCtlDivider)
 	if v := a.gwmChromeRightPadding(p.Dark); v > 0 {
-		padR = v
+		padR, ctl = v, true
 	}
 	// The strip's room: the dock less the padding, the border, the
 	// Outputs & Sources slot and the pin and close buttons.
 	right := float32(22.75*2) + a.srcResourcesDockSlotW()
+	if ctl {
+		right += gwmCtlDividerW
+	}
 	if a.current != "" {
 		right += 22.75
 	}
@@ -544,8 +548,15 @@ func (a *App) artTabBar(c *ui.Context, p *theme.Palette, s *artState, winW, effW
 			a.artSetFill(!filled)
 		}
 		close := ghostIcon{w: 22.75, h: 22.75, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(0.5)}
-		if close.build(c.Key("art-dock-close"), p, artIX, i18n.T("common.close", "Close")).Clicked() {
+		cicon := artIX
+		if ctl { // beside the window's ×: the panel's own glyph, then a divider
+			cicon = hdtIconPanelRightClose
+		}
+		if close.build(c.Key("art-dock-close"), p, cicon, i18n.T("common.close", "Close")).Clicked() {
 			a.artSetOpen(false)
+		}
+		if ctl {
+			gwmCtlDivider(c, p)
 		}
 	})
 }

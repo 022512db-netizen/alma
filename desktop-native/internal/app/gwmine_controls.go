@@ -159,6 +159,18 @@ func (a *App) gwmChromeRightPadding(dark bool) float32 {
 	return 84.5
 }
 
+// gwmCtlDividerW is the room gwmCtlDivider takes.
+const gwmCtlDividerW float32 = 6.5 + 1 + 6.5
+
+// gwmCtlDivider ends a header whose right end meets the window's own
+// controls (gwmChromeRightPadding > 0): a hairline with a gap each side,
+// so a panel's close no longer sits flush against minimize, where it
+// read as one more of the window's buttons (Discord: starryard — on
+// Windows, closing the side panel closed the window).
+func gwmCtlDivider(c *ui.Context, p *theme.Palette) {
+	ui.Box(c.Key("gwm-ctl-div")).Width(1).Height(15).Margin(0, 6.5, 0, 6.5).Shrink(0).Background(p.Border).PassThrough()
+}
+
 // gwmRetroControlsRoom is the room of gwmWin98Controls at the window's top
 // right: its 6px inset, 4px right margin, three 16px buttons with 2px
 // before close, and a 6px gap before what sits left of it.

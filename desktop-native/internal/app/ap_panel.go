@@ -445,6 +445,9 @@ func (a *App) apHeader(c *ui.Context, p *theme.Palette, s *apState, art *apArtif
 			if a.apIconBtn(c.Key("ap-close"), p, apIX, i18n.T("common.close", "Close"), false, ui.Color{}).Clicked() {
 				s.open, s.full = false, false
 			}
+			if !gwmBareCorner() {
+				gwmCtlDivider(c, p) // apart from the window's own close
+			}
 		})
 	})
 }
