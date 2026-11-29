@@ -9,8 +9,9 @@ package app
 //
 // Workspaces live in settings.ui.sidebarSpaces as [{id, name, projects}]
 // (the servers keep ui's keys as given); which one is picked is this
-// window's, like the project scope. On a remote chat the list is the
-// host's projects, so workspaces (this computer's) step aside.
+// window's, like the project scope. On a remote chat they are the
+// host's (rcHostUIKeys), like its projects: workspaces made on that
+// computer show and are edited there (Discord: jym).
 
 import (
 	"fmt"
@@ -41,10 +42,7 @@ var (
 
 // ux72Spaces are the saved workspaces, in order.
 func (a *App) ux72Spaces() []ux72Space {
-	if a.settingsTree == nil {
-		return nil
-	}
-	u, _ := a.settingsTree["ui"].(map[string]any)
+	u := a.sbUI()
 	raw, _ := u[ux72UIKey].([]any)
 	var out []ux72Space
 	for _, r := range raw {
@@ -75,7 +73,7 @@ func (a *App) ux72Save(sps []ux72Space) {
 		}
 		raw = append(raw, map[string]any{"id": sp.ID, "name": sp.Name, "projects": ps})
 	}
-	a.sbSaveLocalUI(map[string]any{ux72UIKey: raw})
+	a.sbSaveUI(map[string]any{ux72UIKey: raw})
 	a.ux72Changed()
 }
 
@@ -86,13 +84,13 @@ func (a *App) ux72Changed() {
 	}
 }
 
-// ux72Cur is the picked workspace, nil for none (or on a remote chat).
+// ux72Cur is the picked workspace, nil for none (or one of another computer's).
 func (a *App) ux72Cur() *ux72Space {
 	if !ux72Loaded {
 		ux72Loaded = true
 		ux72Active, _ = cvLocalGet(ux72Key)
 	}
-	if ux72Active == "" || a.rcRemote() {
+	if ux72Active == "" {
 		return nil
 	}
 	for _, sp := range a.ux72Spaces() {

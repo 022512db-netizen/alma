@@ -163,12 +163,10 @@ func (a *App) ux42Items(q string) []string {
 	var ids []string
 	if strings.TrimSpace(q) == "" {
 		ids = append(ids, "")
-		if !a.rcRemote() {
-			for _, sp := range a.ux72Spaces() {
-				ids = append(ids, "space:"+sp.ID)
-			}
-			ids = append(ids, "+new")
+		for _, sp := range a.ux72Spaces() {
+			ids = append(ids, "space:"+sp.ID)
 		}
+		ids = append(ids, "+new")
 	}
 	for _, ws := range a.ux42Projects(q) {
 		ids = append(ids, ws.ID)
@@ -300,7 +298,7 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 							return
 						}
 						// ux73: a project in another workspace says which.
-						if isProject && !a.rcRemote() {
+						if isProject {
 							if in := a.ux72SpaceOf(id); in != "" && (cur == nil || cur.ID != in) {
 								tag, _ := clipChars(names[in].Name, 10)
 								ui.Text(c, tag).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Shrink(0)
@@ -312,7 +310,7 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 						}
 						ui.Icon(c, luCheck).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(op)
 					})
-					if isProject && it.RightClicked() && len(names) > 0 && !a.rcRemote() {
+					if isProject && it.RightClicked() && len(names) > 0 {
 						st.menu = id
 					}
 					if isProject && st.menu == id {

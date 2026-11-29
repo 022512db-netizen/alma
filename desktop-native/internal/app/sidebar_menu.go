@@ -652,7 +652,7 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 					s.wsMenu = nil
 				}
 			}
-			if sps := a.ux72Spaces(); len(sps) > 0 && !a.rcRemote() { // ux72_spaces.go: move to a workspace
+			if sps := a.ux72Spaces(); len(sps) > 0 { // ux72_spaces.go: move to a workspace
 				if canOpen {
 					menuSeparator(c, p)
 				}

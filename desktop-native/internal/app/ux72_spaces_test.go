@@ -330,3 +330,51 @@ func TestUx72NewChatLandsInThePickedWorkspace(t *testing.T) {
 		t.Fatal("adopted with no workspace picked")
 	}
 }
+
+// A remote chat's workspaces are its host's: the Mac driving a Windows
+// Alma showed none of the workspaces made on Windows, and made new ones
+// in its own settings (Discord: jym).
+func TestUx72SpacesOnRemoteChatAreTheHosts(t *testing.T) {
+	old := cvLocalPath
+	dir := t.TempDir()
+	cvLocalPath = func() string { return filepath.Join(dir, "ls.json") }
+	t.Cleanup(func() {
+		cvLocalPath = old
+		ux39Scope, ux39Loaded = "", false
+		ux72Active, ux72Loaded = "", false
+		ux42 = ux42State{}
+	})
+	ux39Scope, ux39Loaded = "", true
+	ux72Active, ux72Loaded = "", true
+
+	r := New()
+	r.settingsTree = map[string]any{"ui": map[string]any{ux72UIKey: []any{
+		map[string]any{"id": "mac", "name": "Mac space", "projects": []any{"m"}},
+	}}}
+	k := New()
+	k.rc.parent = r
+	k.rcSync()
+	k.rcApplyHostUI(map[string]any{ux72UIKey: []any{
+		map[string]any{"id": "win", "name": "Windows space", "projects": []any{"w"}},
+	}, "panelWidth": 300})
+	if sps := k.ux72Spaces(); len(sps) != 1 || sps[0].ID != "win" || sps[0].Projects[0] != "w" {
+		t.Fatalf("remote chat workspaces: %+v", sps)
+	}
+	if items := k.ux42Items(""); len(items) < 3 || items[1] != "space:win" || items[2] != "+new" {
+		t.Fatalf("remote picker items: %v", items)
+	}
+	k.ux72Select("win")
+	if cur := k.ux72Cur(); cur == nil || cur.Name != "Windows space" {
+		t.Fatalf("picked remote workspace: %+v", cur)
+	}
+	if cur := r.ux72Cur(); cur != nil {
+		t.Fatalf("this computer picked another computer's workspace: %+v", cur)
+	}
+	id := k.ux72Create("New on Windows")
+	if sps := k.ux72Spaces(); len(sps) != 2 || sps[1].ID != id {
+		t.Fatalf("created on the host: %+v", sps)
+	}
+	if sps := r.ux72Spaces(); len(sps) != 1 || sps[0].ID != "mac" {
+		t.Fatalf("this computer's workspaces changed: %+v", sps)
+	}
+}

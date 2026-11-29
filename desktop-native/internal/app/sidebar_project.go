@@ -1045,7 +1045,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 		case h.Clicked():
 			a.sbProjToggle(g.id)
 		}
-		if h.RightClicked() && (g.ws != nil || g.id == sbUncat && len(a.ux72Spaces()) > 0 && !a.rcRemote()) {
+		if h.RightClicked() && (g.ws != nil || g.id == sbUncat && len(a.ux72Spaces()) > 0) {
 			b := h.Bounds()
 			x, y, _ := h.PointerPosition()
 			s.wsMenu = &sbWsMenuState{wsID: g.id, x: b.X + x, y: b.Y + y}
