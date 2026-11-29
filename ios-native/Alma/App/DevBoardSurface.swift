@@ -141,6 +141,12 @@ final class FakeBoardBackend: Backend, @unchecked Sendable {
             card("c8", "done", "Ship relay 1.4", chat: ("p2", "gone", "")),
             card("c9", "todo", "Rewrite the hero copy", board: "b_site"),
         ]
+        // Files on the first card: two pictures and a PDF, served below.
+        cards[0]["attachments"] = .array(DevBoardFiles.all.map { f in
+            ["id": .string(f.id), "name": .string(f.name), "path": .string("/Users/me/Library/Application Support/alma/boards/b_alma/attachments/c1/\(f.name)"),
+             "kind": .string(f.mime.hasPrefix("image/") ? "image" : "file"), "bytes": .number(Double(f.data.count)), "mime": .string(f.mime),
+             "addedAt": "2026-11-29T09:00:00.000Z"]
+        })
     }
 
     // MARK: Views of the state, as the Mac answers
@@ -220,6 +226,13 @@ final class FakeBoardBackend: Backend, @unchecked Sendable {
         }
         guard path.hasPrefix("/api/boards"), !old else { return HTTPResponse(status: 404, headers: [:], body: Data("Cannot \(method) \(path)".utf8)) }
         try? await Task.sleep(for: .milliseconds(120))
+        // GET /api/boards/cards/:c/attachments/:a[?thumb=…]: the file (a
+        // thumbnail is the file itself here; the phone shrinks it).
+        let route = path.split(separator: "?").first.map(String.init) ?? path
+        if method == "GET", route.contains("/attachments/"), let a = route.split(separator: "/").last {
+            guard let f = DevBoardFiles.all.first(where: { $0.id == a }) else { return error(404, "not_found", "No file \(a)") }
+            return HTTPResponse(status: 200, headers: ["content-type": f.mime], body: f.data)
+        }
         let input = body.flatMap { JSONValue.parse($0) } ?? [:]
         let parts = path.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }.dropFirst(2) // api, boards
         let p = Array(parts)
@@ -339,6 +352,88 @@ final class FakeBoardBackend: Backend, @unchecked Sendable {
     }
 
     func shutdown() async {}
+}
+
+/// The fixture's card files, drawn once.
+enum DevBoardFiles {
+    struct File: Sendable {
+        let id: String
+        let name: String
+        let mime: String
+        let data: Data
+    }
+
+    static let all: [File] = [
+        File(id: "a_icon", name: "icon-light.png", mime: "image/png", data: icon()),
+        File(id: "a_home", name: "home-screen-dark.png", mime: "image/png", data: homeScreen()),
+        File(id: "a_spec", name: "Icon Composer notes.pdf", mime: "application/pdf", data: pdf()),
+    ]
+
+    /// The light app icon on a 1024 canvas.
+    private static func icon() -> Data {
+        let size = CGSize(width: 1024, height: 1024)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).pngData { ctx in
+            let cg = ctx.cgContext
+            UIColor(red: 0.94, green: 0.95, blue: 0.97, alpha: 1).setFill()
+            cg.fill(CGRect(origin: .zero, size: size))
+            let rect = CGRect(x: 112, y: 112, width: 800, height: 800)
+            cg.saveGState()
+            UIBezierPath(roundedRect: rect, cornerRadius: 180).addClip()
+            let colors = [UIColor(red: 0.42, green: 0.55, blue: 1, alpha: 1).cgColor, UIColor(red: 0.62, green: 0.36, blue: 0.98, alpha: 1).cgColor]
+            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 1]) {
+                cg.drawLinearGradient(g, start: CGPoint(x: rect.minX, y: rect.minY), end: CGPoint(x: rect.maxX, y: rect.maxY), options: [])
+            }
+            cg.restoreGState()
+            let config = UIImage.SymbolConfiguration(pointSize: 420, weight: .semibold)
+            if let glyph = UIImage(systemName: "sparkles", withConfiguration: config)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
+                glyph.draw(in: CGRect(x: rect.midX - glyph.size.width / 2, y: rect.midY - glyph.size.height / 2, width: glyph.size.width, height: glyph.size.height))
+            }
+        }
+    }
+
+    /// A dark Home Screen with the icon among others.
+    private static func homeScreen() -> Data {
+        let size = CGSize(width: 1179, height: 2556)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).pngData { ctx in
+            let cg = ctx.cgContext
+            let colors = [UIColor(red: 0.08, green: 0.09, blue: 0.16, alpha: 1).cgColor, UIColor(red: 0.18, green: 0.10, blue: 0.26, alpha: 1).cgColor]
+            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 1]) {
+                cg.drawLinearGradient(g, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
+            }
+            let tints: [UIColor] = [.systemGray, .systemGreen, .systemBlue, .systemOrange, .systemPink, .systemTeal, .systemIndigo, .systemYellow]
+            for i in 0..<20 {
+                let col = i % 4, row = i / 4
+                let rect = CGRect(x: 96 + CGFloat(col) * 262, y: 260 + CGFloat(row) * 300, width: 200, height: 200)
+                (i == 5 ? UIColor(red: 0.30, green: 0.32, blue: 0.40, alpha: 1) : tints[i % tints.count].withAlphaComponent(0.55)).setFill()
+                UIBezierPath(roundedRect: rect, cornerRadius: 46).fill()
+                if i == 5 {
+                    let config = UIImage.SymbolConfiguration(pointSize: 96, weight: .semibold)
+                    if let glyph = UIImage(systemName: "sparkles", withConfiguration: config)?.withTintColor(UIColor(red: 0.62, green: 0.56, blue: 1, alpha: 1), renderingMode: .alwaysOriginal) {
+                        glyph.draw(at: CGPoint(x: rect.midX - glyph.size.width / 2, y: rect.midY - glyph.size.height / 2))
+                    }
+                }
+            }
+            UIColor.white.withAlphaComponent(0.16).setFill()
+            UIBezierPath(roundedRect: CGRect(x: 64, y: 2230, width: 1051, height: 250), cornerRadius: 80).fill()
+        }
+    }
+
+    /// One page of notes.
+    private static func pdf() -> Data {
+        let page = CGRect(x: 0, y: 0, width: 612, height: 792)
+        return UIGraphicsPDFRenderer(bounds: page).pdfData { ctx in
+            ctx.beginPage()
+            let title: [NSAttributedString.Key: Any] = [.font: UIFont.boldSystemFont(ofSize: 24)]
+            let body: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 13)]
+            NSString(string: "Dark and tinted icons").draw(at: CGPoint(x: 56, y: 64), withAttributes: title)
+            NSString(string: "Open AppIcon.icon in Icon Composer, add a Dark appearance, and give the glyph layer a lighter fill. Keep the background layer transparent so the system draws the dark backdrop; check the tinted mode on a Home Screen with a wallpaper.")
+                .draw(in: CGRect(x: 56, y: 110, width: 500, height: 200), withAttributes: body)
+        }
+    }
 }
 
 /// /ws/threads: quiet until the board changes.

@@ -461,6 +461,17 @@ struct BoardCardRow: View {
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if !card.attachments.isEmpty {
+                    HStack(spacing: 2) {
+                        Image(systemName: "paperclip")
+                        Text(card.attachments.count, format: .number)
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Text.tertiary)
+                    .fixedSize()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text("\(card.attachments.count) files"))
+                }
                 if card.needsYou { NeedsYouBadge() }
             }
             if let error = card.error {

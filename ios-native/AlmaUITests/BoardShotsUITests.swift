@@ -126,6 +126,34 @@ final class BoardShotsUITests: XCTestCase {
         shot("card-needs-you")
     }
 
+    /// A card with files: a paperclip on the board, thumbnails and a file
+    /// row on its page, a picture full screen, the PDF in the preview.
+    func testCardFiles() throws {
+        let app = launch()
+        let row = card(app, "Add a dark variant of the app icon")
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the board didn't open")
+        XCTAssertTrue(row.label.contains("3 files"), "no file count on the card: \(row.label)")
+        sleep(1)
+        shot("board-files")
+        row.tap()
+        let thumb = app.buttons["home-screen-dark.png"].firstMatch
+        XCTAssertTrue(thumb.waitForExistence(timeout: 5), "no thumbnails on the card's page")
+        XCTAssertTrue(app.buttons["Icon Composer notes.pdf"].firstMatch.exists, "no PDF row")
+        sleep(2)
+        shot("card-files")
+        thumb.tap()
+        let counter = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Image 2 of 2'")).firstMatch
+        XCTAssertTrue(counter.waitForExistence(timeout: 5), "the viewer didn't open on the second picture")
+        sleep(2)
+        shot("image-viewer")
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(thumb.waitForExistence(timeout: 5), "the viewer didn't close")
+        app.buttons["Icon Composer notes.pdf"].firstMatch.tap()
+        sleep(3)
+        XCTAssertGreaterThanOrEqual(app.buttons.matching(identifier: "Done").count, 2, "the PDF didn't open")
+        shot("file-preview")
+    }
+
     func testNoBoards() throws {
         let app = launch(["ALMA_DEV_BOARD_EMPTY": "1"])
         XCTAssertTrue(app.staticTexts["No boards"].firstMatch.waitForExistence(timeout: 30))

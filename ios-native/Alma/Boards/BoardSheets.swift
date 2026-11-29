@@ -155,6 +155,7 @@ struct BoardCardDetail: View {
     @State private var busy = false
     @State private var error: String?
     @State private var confirmingDelete = false
+    @State private var lightbox = Lightbox()
 
     private var card: BoardCard? { app.boards.card(cardID) }
 
@@ -185,6 +186,11 @@ struct BoardCardDetail: View {
                 Text(card?.chat == nil ? "It is removed from the board." : "It is removed from the board. Its chat stays open.")
             }
         }
+        .environment(lightbox)
+        .fullScreenCover(item: $lightbox.item) { item in
+            ImageLightboxView(item: item, dismiss: { lightbox.item = nil })
+                .environment(app)
+        }
         .presentationDetents([.large])
         .onAppear(perform: load)
     }
@@ -199,6 +205,7 @@ struct BoardCardDetail: View {
                 TextField("What to do", text: $detail, axis: .vertical)
                     .lineLimit(3...14)
             }
+            BoardAttachmentsSection(card: card, lightbox: lightbox)
             // A card waiting on you says so where its chat is, and the one
             // button there answers it.
             if let e = card.error {

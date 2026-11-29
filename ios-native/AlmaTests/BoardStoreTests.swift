@@ -48,6 +48,31 @@ final class BoardStoreTests: XCTestCase {
         XCTAssertEqual(state("gone"), .closed)
     }
 
+    /// A card's files decode with their kind and size; a Mac whose Alma
+    /// predates them sends none, which is an empty list.
+    func testAttachmentsDecode() throws {
+        guard case .object(var c) = Self.card("c", "todo") else { return XCTFail() }
+        XCTAssertEqual(BoardCard(.object(c))?.attachments, [])
+        c["attachments"] = [
+            ["id": "a_1", "name": "shot.png", "path": "/u/boards/b1/attachments/c/shot.png", "kind": "image", "bytes": 1_234_567, "mime": "image/png", "addedAt": "2026-11-29T09:00:00.000Z"],
+            ["id": "a_2", "name": "spec.pdf", "path": "/u/boards/b1/attachments/c/spec.pdf", "kind": "file", "bytes": 2048, "addedAt": "2026-11-29T09:01:00.000Z"],
+            ["name": "no id"],
+        ]
+        let card = try XCTUnwrap(BoardCard(.object(c)))
+        XCTAssertEqual(card.attachments.map(\.id), ["a_1", "a_2"])
+        let shot = card.attachments[0], spec = card.attachments[1]
+        XCTAssertTrue(shot.isImage)
+        XCTAssertEqual(shot.name, "shot.png")
+        XCTAssertEqual(shot.path, "/u/boards/b1/attachments/c/shot.png")
+        XCTAssertEqual(shot.bytes, 1_234_567)
+        XCTAssertEqual(shot.mime, "image/png")
+        XCTAssertFalse(spec.isImage)
+        XCTAssertNil(spec.mime)
+        XCTAssertEqual(spec.size, ByteCountFormatter.string(fromByteCount: 2048, countStyle: .file))
+        XCTAssertEqual(BoardAPI.attachmentPath(card: "c_1", "a_1", thumb: 512), "/api/boards/cards/c_1/attachments/a_1?thumb=512")
+        XCTAssertEqual(BoardAPI.attachmentPath(card: "c_1", "a_1"), "/api/boards/cards/c_1/attachments/a_1")
+    }
+
     /// What Alma adds under a card's task splits off at the marker, and a
     /// message without it stays whole.
     func testBoardContextSplit() {

@@ -97,6 +97,32 @@ struct BoardChat: Hashable, Sendable {
     }
 }
 
+/// A file on a card (docs/board.md, Attachments). It lives on the
+/// computer the server runs on; the phone only shows it, fetched through
+/// the backend: a thumbnail for an image, the file itself to open.
+struct BoardAttachment: Identifiable, Hashable, Sendable {
+    var id: String
+    var name: String
+    /// Where it is on the server's computer (what the card's chat opens).
+    var path: String
+    var isImage: Bool
+    var bytes: Int
+    var mime: String?
+
+    init?(_ j: JSONValue) {
+        guard let id = j["id"]?.string else { return nil }
+        self.id = id
+        name = j["name"]?.string ?? ""
+        path = j["path"]?.string ?? ""
+        isImage = j["kind"]?.string == "image"
+        bytes = j["bytes"]?.int ?? 0
+        mime = j["mime"]?.string.trimmedNonEmpty
+    }
+
+    /// "1.2 MB".
+    var size: String { ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) }
+}
+
 struct BoardCard: Identifiable, Hashable, Sendable {
     var id: String
     var boardId: String
@@ -111,6 +137,8 @@ struct BoardCard: Identifiable, Hashable, Sendable {
     var needsYou: Bool
     var lastReply: String?
     var error: String?
+    /// Oldest first; empty from a Mac whose Alma predates them.
+    var attachments: [BoardAttachment]
 
     init?(_ j: JSONValue) {
         guard let id = j["id"]?.string else { return nil }
@@ -127,6 +155,7 @@ struct BoardCard: Identifiable, Hashable, Sendable {
         needsYou = j["needsYou"]?.bool ?? false
         lastReply = j["lastReply"]?.string.trimmedNonEmpty
         error = j["error"]?.string.trimmedNonEmpty
+        attachments = (j["attachments"]?.array ?? []).compactMap(BoardAttachment.init)
     }
 
     /// What its chat is doing, as the card shows it.
@@ -250,6 +279,12 @@ struct BoardAPI: Sendable {
     func updateCard(_ id: String, _ fields: JSONValue) async throws -> (BoardCard?, String?) {
         let j = try await call("PATCH", "/api/boards/cards/\(Self.id(id))", fields)
         return (j["card"].flatMap(BoardCard.init), Self.message(j["error"]))
+    }
+
+    /// Where a card's file is fetched: the file, or a JPEG of an image whose
+    /// long side is at most `thumb` (256, 512 or 1024).
+    static func attachmentPath(card: String, _ attachment: String, thumb: Int? = nil) -> String {
+        "/api/boards/cards/\(id(card))/attachments/\(id(attachment))" + (thumb.map { "?thumb=\($0)" } ?? "")
     }
 
     func deleteCard(_ id: String) async throws {
