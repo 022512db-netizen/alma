@@ -41,7 +41,7 @@ import { HerdrPins } from './pins';
 import { HerdrArchive, pickArchivable, resumableAgentOf, type ArchivedChat, type ArchivePane, type ArchiveSettings } from './archive';
 import { HerdrPRs } from './prs';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
-import { backgroundWork, claimSweep, followKeepsAwake, herdrSharedDir, HerdrSleep, parsePs, pickSleepable, pidAlive, sideFolderMtime, sleepLimit, wakeTarget } from './sleep';
+import { AgentExits, backgroundWork, claimSweep, followKeepsAwake, herdrSharedDir, HerdrSleep, parsePs, pickSleepable, pidAlive, sideFolderMtime, sleepLimit, wakeTarget } from './sleep';
 import { alertText, type AlertSnapshot } from './alert-text';
 import { latestTurn, PaneTurnTitles, TurnTitles, type TurnSummarizer } from './turn-title';
 import { permissionPrompt } from './prompt';
@@ -456,6 +456,11 @@ export class HerdrService {
     /** When a sleeping pane was last missing from the snapshot. */
     private sleepMissing = new Map<string, number>();
     private sleepSweeping = false;
+    /** Agents that quit outside a sweep are shown asleep too (AgentExits). */
+    private readonly exits: AgentExits;
+    private exitsChecking = false;
+    /** Panes whose agent is being restarted on purpose (/api/herdr/restart-agent). */
+    readonly restarting = new Set<string>();
     /** Chats `alma herdr new` opened for a task (opened.ts; Go's task route adds to it too): their agents quit sooner once it is over. */
     readonly spawnedFile: string;
     /** When a spawned chat was last missing from the snapshot. */
@@ -538,6 +543,8 @@ export class HerdrService {
         this.sleep = new HerdrSleep(this.sharedDir ? path.join(this.sharedDir, 'sleeping.json') : null, this.sharedDir ? [path.join(options.dataDir, 'sleeping.json')] : []);
         this.spawnedFile = path.join(options.dataDir, SPAWNED_FILE);
         if (!session && process.env.ALMA_HERDR_SLEEP !== '0') setInterval(() => void this.sweepSleep(), 60_000).unref();
+        this.exits = new AgentExits(session ? null : path.join(options.dataDir, 'agents-seen.json'));
+        if (!session && process.env.ALMA_HERDR_SLEEP !== '0') setInterval(() => void this.noteAgentExits(), 5_000).unref();
         this.watches = new HerdrTaskWatches(options.onTaskStopped ? path.join(options.dataDir, 'task-watches.json') : null, Date.now, () =>
             this.followedChanged()
         );
@@ -1696,6 +1703,45 @@ export class HerdrService {
         return backgroundWork(parsePs(out), fg);
     }
 
+    /**
+     * A chat whose agent quit by itself (it exited or crashed, or was told
+     * to quit in its terminal) is put asleep as if a sweep had done it:
+     * the clients go on showing its chat, not the shell left in its pane,
+     * and the next message opens its session again (AgentExits).
+     */
+    async noteAgentExits(): Promise<number> {
+        if (this.exitsChecking || !this.hub.isOnline()) return 0;
+        const prefs = this.archive.settings();
+        if (!prefs.sleep_enabled && !prefs.reap_enabled) return 0;
+        this.exitsChecking = true;
+        try {
+            const panes = ((this.hub.currentSnapshot() as { panes?: Parameters<AgentExits['observe']>[0] } | null)?.panes ?? []).filter(
+                p => !this.remoteAddress(p.pane_id)
+            );
+            const { exited, needLaunch } = this.exits.observe(
+                panes,
+                Date.now(),
+                id => this.sleep.has(id) || this.sleepOps.has(id) || this.waking.has(id) || this.closing.has(id) || this.restarting.has(id)
+            );
+            for (const n of needLaunch) {
+                const seen = this.exits.get(n.pane_id);
+                if (!seen || !isResumable(seen.agent)) continue;
+                const launch = await launchOf((m, q, t) => this.callDirect(m, q, t), n.pane_id, seen.agent).catch(() => null);
+                if (launch) this.exits.setLaunch(n.pane_id, n.session, launch);
+            }
+            if (!exited.length || !this.maySweep()) return 0;
+            for (const e of exited) {
+                if (this.sleep.has(e.pane_id)) continue;
+                this.sleep.add(e);
+                console.log(`[herdr] ${e.pane_id}'s ${e.agent} quit by itself; asleep on ${e.agent_session.value}`);
+            }
+            this.hub.kick();
+            return exited.length;
+        } finally {
+            this.exitsChecking = false;
+        }
+    }
+
     /** Quits a chat's agent and keeps its tab; the first input wakes it (wakePane). */
     async sleepPane(paneId: string): Promise<void> {
         if (this.sleep.has(paneId) || this.waking.has(paneId)) return;
@@ -2690,8 +2736,10 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                 thenPrompt
             ).finally(() => {
                 restarting.delete(pane);
+                svc.restarting.delete(pane);
                 svc.hub.kick();
             });
+            svc.restarting.add(pane);
             restarting.set(pane, run);
         }
         try {

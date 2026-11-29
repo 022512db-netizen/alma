@@ -499,3 +499,199 @@ export function pidAlive(pid: number): boolean {
         return (err as NodeJS.ErrnoException)?.code === 'EPERM';
     }
 }
+
+/** What a pane's agent ran as, kept while it runs so a quit outside a sweep can still be shown asleep. */
+export interface SeenAgent {
+    tab_id: string;
+    workspace_id: string;
+    agent: string;
+    agent_session: { agent?: string; kind?: string; value: string };
+    /** Null until its launch (flags, folder) was read. */
+    args: string[] | null;
+    cwd: string | null;
+    terminal_title: string | null;
+}
+
+interface SeenPane {
+    pane_id: string;
+    tab_id: string;
+    workspace_id: string;
+    agent?: string | null;
+    agent_session?: { agent?: string; kind?: string; value?: string } | null;
+    foreground_cwd?: string | null;
+    cwd?: string | null;
+    terminal_title_stripped?: string | null;
+    sleeping?: boolean;
+}
+
+/** How long a pane's agent must stay gone before its chat counts as asleep: a restart starts it again sooner. */
+export const EXIT_GRACE_MS = 30_000;
+
+/**
+ * Chats whose agent quit without being put to sleep: it exited by itself,
+ * crashed, was told to quit in its terminal, or quit while Alma was not
+ * running. Their pane holds a shell, and without this the clients would
+ * show that shell where the chat was. Every resumable agent a pane runs is
+ * remembered (and kept on disk, for a quit while Alma is closed); one gone
+ * for EXIT_GRACE_MS is handed back as a sleeping pane, so its chat shows
+ * from its session file and the next message opens it again.
+ */
+export class AgentExits {
+    private seen = new Map<string, SeenAgent>();
+    private goneSince = new Map<string, number>();
+    private missingSince = new Map<string, number>();
+    private stamp = '';
+
+    constructor(private readonly file: string | null) {
+        this.seen = new Map(AgentExits.read(file));
+    }
+
+    get(paneId: string): SeenAgent | undefined {
+        return this.seen.get(paneId);
+    }
+
+    /** The launch of a running agent, read once per session (launchOf). */
+    setLaunch(paneId: string, session: string, launch: { flags: string[]; cwd: string | null }): void {
+        const s = this.seen.get(paneId);
+        if (!s || s.agent_session.value !== session) return;
+        s.args = launch.flags;
+        if (launch.cwd) s.cwd = launch.cwd;
+        this.save();
+    }
+
+    /**
+     * Looks at the panes now. Returns the panes whose agent is gone for
+     * good (to put asleep) and the running ones whose launch is still
+     * unread. `skip`: panes another step quits and starts on purpose
+     * (sleeping, waking, restarting, closing) or that already sleep.
+     */
+    observe(panes: SeenPane[], now: number, skip: (paneId: string) => boolean): { exited: SleepingPane[]; needLaunch: { pane_id: string; session: string }[] } {
+        const exited: SleepingPane[] = [];
+        const needLaunch: { pane_id: string; session: string }[] = [];
+        let changed = false;
+        // No panes at all: herdr is starting, not every tab closed.
+        if (panes.length) {
+            const ids = new Set(panes.map(p => p.pane_id));
+            for (const id of [...this.seen.keys()]) {
+                if (ids.has(id)) {
+                    this.missingSince.delete(id);
+                    continue;
+                }
+                const since = this.missingSince.get(id);
+                if (since === undefined) this.missingSince.set(id, now);
+                else if (now - since > 5 * 60_000) {
+                    this.seen.delete(id);
+                    this.missingSince.delete(id);
+                    this.goneSince.delete(id);
+                    changed = true;
+                }
+            }
+        }
+        for (const p of panes) {
+            if (p.sleeping) {
+                this.goneSince.delete(p.pane_id);
+                continue;
+            }
+            if (p.agent) {
+                this.goneSince.delete(p.pane_id);
+                const agent = resumableAgentOf(p as ArchivePane);
+                const value = p.agent_session?.value;
+                if (!agent || !value) continue;
+                const prev = this.seen.get(p.pane_id);
+                const sameSession = prev?.agent_session.value === value && prev.agent === agent;
+                const title = p.terminal_title_stripped || null;
+                const next: SeenAgent = {
+                    tab_id: p.tab_id,
+                    workspace_id: p.workspace_id,
+                    agent,
+                    agent_session: { ...(p.agent_session ?? {}), value },
+                    args: sameSession ? prev.args : null,
+                    cwd: sameSession && prev.cwd ? prev.cwd : p.foreground_cwd || p.cwd || null,
+                    terminal_title: title ?? (sameSession ? prev.terminal_title : null),
+                };
+                if (!prev || JSON.stringify(prev) !== JSON.stringify(next)) {
+                    this.seen.set(p.pane_id, next);
+                    changed = true;
+                }
+                if (next.args === null) needLaunch.push({ pane_id: p.pane_id, session: value });
+                continue;
+            }
+            const s = this.seen.get(p.pane_id);
+            if (!s) continue;
+            if (skip(p.pane_id)) {
+                this.goneSince.delete(p.pane_id);
+                continue;
+            }
+            const since = this.goneSince.get(p.pane_id);
+            if (since === undefined) {
+                this.goneSince.set(p.pane_id, now);
+                continue;
+            }
+            if (now - since < EXIT_GRACE_MS) continue;
+            exited.push({
+                pane_id: p.pane_id,
+                tab_id: p.tab_id || s.tab_id,
+                workspace_id: p.workspace_id || s.workspace_id,
+                agent: s.agent,
+                agent_session: { ...s.agent_session },
+                args: s.args ?? [],
+                cwd: s.cwd,
+                terminal_title: s.terminal_title,
+                slept_at: now,
+                asleep: true,
+            });
+            this.seen.delete(p.pane_id);
+            this.goneSince.delete(p.pane_id);
+            changed = true;
+        }
+        if (changed) this.save();
+        return { exited, needLaunch };
+    }
+
+    private save(): void {
+        if (!this.file) return;
+        try {
+            fs.mkdirSync(path.dirname(this.file), { recursive: true });
+            const body = JSON.stringify({ panes: Object.fromEntries(this.seen) });
+            if (body === this.stamp) return;
+            const tmp = `${this.file}.${process.pid}.tmp`;
+            fs.writeFileSync(tmp, body);
+            fs.renameSync(tmp, this.file);
+            this.stamp = body;
+        } catch {
+            /* lasts this run */
+        }
+    }
+
+    private static read(file: string | null): [string, SeenAgent][] {
+        if (!file) return [];
+        try {
+            const v = JSON.parse(fs.readFileSync(file, 'utf8')) as { panes?: Record<string, unknown> };
+            const out: [string, SeenAgent][] = [];
+            for (const [id, raw] of Object.entries(v?.panes ?? {})) {
+                const o = (raw ?? {}) as Record<string, unknown>;
+                const s = (o.agent_session ?? {}) as Record<string, unknown>;
+                if (typeof o.agent !== 'string' || !o.agent || typeof s.value !== 'string' || !s.value) continue;
+                out.push([
+                    id,
+                    {
+                        tab_id: typeof o.tab_id === 'string' ? o.tab_id : '',
+                        workspace_id: typeof o.workspace_id === 'string' ? o.workspace_id : '',
+                        agent: o.agent,
+                        agent_session: {
+                            ...(typeof s.agent === 'string' ? { agent: s.agent } : {}),
+                            ...(typeof s.kind === 'string' ? { kind: s.kind } : {}),
+                            value: s.value,
+                        },
+                        args: Array.isArray(o.args) ? o.args.filter((a): a is string => typeof a === 'string') : null,
+                        cwd: typeof o.cwd === 'string' ? o.cwd : null,
+                        terminal_title: typeof o.terminal_title === 'string' ? o.terminal_title : null,
+                    },
+                ]);
+            }
+            return out;
+        } catch {
+            return [];
+        }
+    }
+}

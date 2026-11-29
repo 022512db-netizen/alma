@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
 
-import { backgroundWork, claimSweep, FOLLOWED_AWAKE_MS, followKeepsAwake, herdrSharedDir, HerdrSleep, SWEEP_HOLD_MS, parsePs, pickSleepable, sideFolderMtime, sleepLimit, wakeTarget, type SleepingPane } from './sleep';
+import { AgentExits, backgroundWork, EXIT_GRACE_MS, claimSweep, FOLLOWED_AWAKE_MS, followKeepsAwake, herdrSharedDir, HerdrSleep, SWEEP_HOLD_MS, parsePs, pickSleepable, sideFolderMtime, sleepLimit, wakeTarget, type SleepingPane } from './sleep';
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-sleep-')), 'sleeping.json');
 
@@ -319,5 +319,102 @@ describe('claimSweep', () => {
         expect(claimSweep(f, { pid: 1, primary: true }, 1_000, live)).toBe(true);
         expect(claimSweep(f, { pid: 2, primary: false }, 2_000, pid => pid !== 1)).toBe(true);
         expect(claimSweep(f, { pid: 3, primary: false }, 2_000 + SWEEP_HOLD_MS + 1, live)).toBe(true);
+    });
+});
+
+describe('AgentExits', () => {
+    const pane = (over: Record<string, unknown> = {}) => ({
+        pane_id: 'p1',
+        tab_id: 't1',
+        workspace_id: 'w1',
+        agent: 'claude' as string | null,
+        agent_session: { agent: 'claude', kind: 'id', value: 's1' } as { agent?: string; kind?: string; value?: string } | null,
+        foreground_cwd: '/proj',
+        terminal_title_stripped: 'Fix the bug',
+        ...over,
+    });
+    const shell = (over: Record<string, unknown> = {}) => pane({ agent: null, agent_session: null, terminal_title_stripped: 'yetone@hq: ~/proj', ...over });
+    const no = () => false;
+
+    it('puts a chat asleep once its agent stays gone past the grace, with what it ran', () => {
+        const x = new AgentExits(null);
+        expect(x.observe([pane()], 0, no)).toEqual({ exited: [], needLaunch: [{ pane_id: 'p1', session: 's1' }] });
+        x.setLaunch('p1', 's1', { flags: ['--model', 'opus'], cwd: '/proj/sub' });
+        expect(x.observe([pane()], 1_000, no).needLaunch).toEqual([]);
+        expect(x.observe([shell()], 2_000, no).exited).toEqual([]);
+        expect(x.observe([shell()], 2_000 + EXIT_GRACE_MS - 1, no).exited).toEqual([]);
+        const { exited } = x.observe([shell()], 2_000 + EXIT_GRACE_MS, no);
+        expect(exited).toEqual([
+            {
+                pane_id: 'p1',
+                tab_id: 't1',
+                workspace_id: 'w1',
+                agent: 'claude',
+                agent_session: { agent: 'claude', kind: 'id', value: 's1' },
+                args: ['--model', 'opus'],
+                cwd: '/proj/sub',
+                terminal_title: 'Fix the bug',
+                slept_at: 2_000 + EXIT_GRACE_MS,
+                asleep: true,
+            },
+        ]);
+        // Handed over once: the sleeping record carries it from here.
+        expect(x.observe([shell()], 10 * EXIT_GRACE_MS, no).exited).toEqual([]);
+    });
+
+    it('leaves an agent restarted within the grace alone', () => {
+        const x = new AgentExits(null);
+        x.observe([pane()], 0, no);
+        x.observe([shell()], 1_000, no);
+        x.observe([pane()], 2_000, no);
+        expect(x.observe([shell()], 3_000, no).exited).toEqual([]);
+        expect(x.observe([shell()], 3_000 + EXIT_GRACE_MS - 1, no).exited).toEqual([]);
+    });
+
+    it('never takes a pane another step quits on purpose, nor one already shown asleep', () => {
+        const x = new AgentExits(null);
+        x.observe([pane()], 0, no);
+        x.observe([shell()], 1_000, () => true);
+        expect(x.observe([shell()], 1_000 + 2 * EXIT_GRACE_MS, () => true).exited).toEqual([]);
+        expect(x.observe([shell({ sleeping: true, agent: 'claude' })], 1_000 + 4 * EXIT_GRACE_MS, no).exited).toEqual([]);
+    });
+
+    it('ignores plain shells and agents with no session to open again', () => {
+        const x = new AgentExits(null);
+        x.observe([shell(), pane({ pane_id: 'p2', agent_session: null }), pane({ pane_id: 'p3', agent: 'gemini', agent_session: { value: 'g' } })], 0, no);
+        const later = [shell(), shell({ pane_id: 'p2' }), shell({ pane_id: 'p3' })];
+        x.observe(later, 1_000, no);
+        expect(x.observe(later, 1_000 + EXIT_GRACE_MS, no).exited).toEqual([]);
+    });
+
+    it('remembers running agents across restarts, so one that quit while Alma was closed still sleeps', () => {
+        const file = tmp().replace('sleeping.json', 'agents-seen.json');
+        const x = new AgentExits(file);
+        x.observe([pane()], 0, no);
+        x.setLaunch('p1', 's1', { flags: [], cwd: '/proj' });
+        const again = new AgentExits(file);
+        expect(again.get('p1')?.agent_session.value).toBe('s1');
+        again.observe([shell()], 5_000, no);
+        expect(again.observe([shell()], 5_000 + EXIT_GRACE_MS, no).exited.map(e => [e.pane_id, e.agent_session.value, e.args])).toEqual([['p1', 's1', []]]);
+    });
+
+    it('forgets a pane whose tab closed, but not while herdr shows no panes at all', () => {
+        const x = new AgentExits(null);
+        x.observe([pane()], 0, no);
+        x.observe([], 1_000, no);
+        x.observe([], 10 * 60_000, no);
+        expect(x.get('p1')).toBeDefined();
+        x.observe([pane({ pane_id: 'p2' })], 10 * 60_000, no);
+        x.observe([pane({ pane_id: 'p2' })], 16 * 60_000, no);
+        expect(x.get('p1')).toBeUndefined();
+    });
+
+    it('reads a new session in the same pane as a new launch', () => {
+        const x = new AgentExits(null);
+        x.observe([pane()], 0, no);
+        x.setLaunch('p1', 's1', { flags: ['--x'], cwd: '/a' });
+        expect(x.observe([pane({ agent_session: { agent: 'claude', kind: 'id', value: 's2' } })], 1_000, no).needLaunch).toEqual([{ pane_id: 'p1', session: 's2' }]);
+        x.setLaunch('p1', 's1', { flags: ['--stale'], cwd: null });
+        expect(x.get('p1')?.args).toBeNull();
     });
 });
