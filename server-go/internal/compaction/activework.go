@@ -562,9 +562,12 @@ func EnsureActiveWork(summary string, src ActiveWorkSources) string {
 		if !priorSingle[labelOf(line)] {
 			return false
 		}
-		for _, a := range ownByLabel[labelOf(line)] {
+		own := ownByLabel[labelOf(line)]
+		for _, a := range own {
 			if !strings.Contains(needle, a) {
-				return true
+				// ...and only with a newer value of the shape of each one
+				// it lost: another worktree is not an update.
+				return updatesValues(awFactAtoms(needle), own)
 			}
 		}
 		return false

@@ -36,6 +36,7 @@
 2. **写作规则**（`SUMMARY_RULES`）：每行是可执行/可核对的事实；硬事实逐字放进反引号；每件事只写一次，别处只写 handle；工具输出只留结论和决定性的一行；解决了的问题要么进 Done 一行、要么进 ✗、要么删；"开始了但没看到结束"的一律算未完成；长度跟着内容走（通常 300–1,200 词，上限 2,500），砍的时候先砍完成的历史和 Context。
 3. **代码保证结构和硬事实**（`electron/compaction-checkpoint.ts` / Go `checkpoint.go`，共用 `testdata/checkpoint_cases.json`）：`finalizeSummary` 把四个标题固定成一份、按顺序、空的写 None；合并时上一份摘要的 Constraints 行、Hard facts 行，如果其逐字值在新摘要里不见了，且新摘要没有同标签的更新，就放回去。所以一条事实一旦进了摘要，后面压缩多少次都不会丢。两个限制：
    - "同标签算更新"只认两边各只有一行的标签。`- path: …` 这种标签下有十几行的是列表，新摘要多一条 `path:` 不代表旧的那条被取代——Sonnet 4.5 第三轮因此丢了 `…/electron/voice/cosy.ts`。`ensureActiveWork` 用同一条规则（`singleLabels`）。
+   - 单行标签也只有在新行给旧行丢掉的每个标识符都带来一个同形的新值时才算更新（`updatesValues`：`0.4.1285` → `0.4.1289` 算）。Sonnet 4.5 第二轮写了一行 `- Worktrees: \`~/dev/wt/alma-voice-fix\`, …`，旧行里没合并的 `~/dev/wt/alma-ticket-export` 就被当成"已更新"而丢了。
    - 放回的 Constraints 行不能是问句，也不能是"帮我…一下"这种一次性请求；不带规则词的规则（"不用开 PR，直接部署到 main"）照样放回。
 4. **标识符清单**（`electron/compaction-identifiers.ts` / Go `identifiers.go`，共用 `testdata/identifier_cases.json`）：代码从对话里找出所有像 handle 的 `code span` 和 URL，每个只列一次、带最后一次出现的那一行，附在对话后面的 `<identifiers>` 块里，让模型逐个判断是否属于未完成的工作，而不是靠自己在几十万字里找。
 5. **补漏（gap pass，`electron/compaction-gaps.ts` / Go `gaps.go`，共用 `testdata/gap_cases.json`）**：清单放进同一次调用也还是会漏（Sonnet 首轮 7/24，见下），所以摘要写完后由代码列出它没逐字包含的东西——上一份摘要和本段对话里的标识符（工具调用/结果行除外）、用户写的 4–200 字的短句（system-reminder 除外，最多最近 80 条）——再发一次短调用，让模型对每一项只判断 keep / drop，并给 keep 的标识符写一行。保留的标识符进 Hard facts，保留的用户原话加引号进 Constraints，都经 `finalizeSummary` 写入。代码兜底的几条规则：
@@ -51,6 +52,9 @@
      - 说某条用户原话"已在 Constraints"的，Constraints 里得真有一行覆盖它 60% 以上的内容；长期规则（要 / 别 / 一定 / always / never，`STANDING`，不含"帮我…一下"这类一次性请求）不能以"已处理"为由删——Sonnet 4.5 把"截图要带整个窗口和侧边栏"判成"handled, screenshots taken"——只能是已收录或用户撤回（`RETRACTED`）。
    - 调用失败或回答不可用时，按模式找到的硬事实（分支、pane、build、版本、commit，`gapBackstop`）原样补进 Hard facts——补漏这一步失败，也不丢硬事实。上一份摘要 Hard facts 里已有的值不在此列（`finalizeSummary` 会放回，或按同标签的新值淘汰）。
    - 最后一次出现时说"还没完"的项，之后再没被点名，就没有任何东西能证明它结束了：只认"被同一种东西的更新值取代"（理由引用之后出现的新值，且形状相同——数字串折叠后一致，build 对 build、`MAS-…` 对 `MAS-…`，`REPLACED_CLAIM` + `shapeOf`）。Sonnet 4.5 以"chat closed per note (`w2:p6W`)"——另一个 pane 被回收——为由删掉"它还在跑"的 `w3:p2K`；又以"MAS submission superseded by iOS 1.69 APPROVED"删掉还在审核的 Mac App Store 提交 `MAS-4471-2201`——iOS 版本取代不了 Mac 的提交；
+   - 引用的 handle 得是关于这一项的：同形的新值，或者在摘要/对话的某一行里和该项一起出现（"把 `voice-latency` 合进 main：commit `c27a63067`"）。0.4.1289 发出后补跑 Sonnet 4.5，它以"Branch merged to main as `88c1aa1b6`"删掉了没合并的 `ticket-export-v2`——`88c1aa1b6` 真实存在、也比分支晚出现，但那是输入栏点击修复的 commit。代价是"回归测试跑完了"这种没点名的结束说明不再能删掉 `w4:p7M`：多留一行，不丢一行；
+   - 答案的每一行可以先回显该项再给结论（Sonnet 4.5 写成 `[7] identifier \`ticket-export-v2\` — drop — …`），解析器照样认；原来整段判成 UNPARSED，兜底只补模式匹配到的值，丢了 `wear-v0.9.2`、`plugin-sdk-v2.3.0`；
+   - 上一份摘要里还没结束的字段（In progress / Not done / Promised / Waiting on / First next action）点到的标识符（`GapItem.open`），只有在有关于它的证据（引用了同一项的 handle），或者它最后一次出现的那行写着已结束时，才能删。Flash 以"仅一次 CI run 链接，任务已在 note"删掉了 Waiting on 里的 `…/runs/19877123456`——那条链接在 Waiting on 里，不在 Hard facts 下，`finalizeSummary` 不会放回。"还没完 / 已结束"的判断看的是该项最后一次出现的那行（对话里"`w5:p1A` 已完成"能结束上一份摘要的 In progress），留下的行去掉字段名（`**Waiting on:**`）；
    - 理由说"已合并 / 已完成 / done / merged"（`END_CLAIM`）却不引用任何 handle 的，除非该项自己那一行就写着结束了（`ITEM_ENDED`：已发布 / 发布了 / merged，比 `END_CLAIM` 严：上一轮摘要把"npm 发布还在排队"改写成"npm 发布 `plugin-sdk-v2.3.0`"，名词"发布"不等于发了，Flash 第三轮据此以"npm release finished."删掉了它），否则按 keep 处理——Sonnet 4.5 以"branch work completed and merged"删掉了从没合并的 `ticket-export-v2`。GAP_SYSTEM 也改成要求 drop 写出证明它结束的 handle；
    - 该项最后一次出现的那一行是否"还没完"（`OPEN_CLAIM`）也认"还没 / 还未 / 还差 / 待验证 / not merged"：Sonnet 4.5 把"`relay-1.3.4` 已部署到 staging，生产还没切"以"deployed to staging, not tracked"删掉，原来的词表只认"还在 / 尚未"。
    - 用户短句只取陈述句，问句（以 ？/ 吗 / 呢 结尾）不进候选；保留的用户原话要读起来像长期规则（`ruleLike`：一定 / 别 / 不用 / 默认 / 以后 / always / never…，且不是问句、不是"帮我…一下"这种一次性请求）才进 Constraints。Flash 和 GPT-6 第三轮的 Constraints 原来有 38–51 行，大半是功能需求、bug 报告、问句和用户转述的别人的话。
@@ -88,7 +92,7 @@
 
 旧版一次压缩丢 13–17 条，三轮后丢 14–19 条（其中有用户的规则"发版之前先在 mac2 上跑一遍 e2e""截图要带整个窗口和侧边栏"）。新版字数随内容增长（第一轮约 1,800–2,500 词，第三轮约 4,600–6,600 词），每一行是一条事实。
 
-Sonnet 4.5（kiro）在大用例上超出上下文或被限流，只跑完了部分用例；它在这些用例里犯的错（另一个 pane 关闭当证据、iOS 1.69 当作取代 Mac 提交、无证据的"merged"、"还没切"、标签列表当更新）都已写成 `gap_cases.json` / `checkpoint_cases.json` 的共享向量，TS 和 Go 两端逐字一致。Sonnet 5.5 账户余额不足，没法再跑。
+Sonnet 4.5（kiro）在大用例上超出上下文或被限流，只跑完了部分用例；它在这些用例里犯的错（另一个 pane 关闭当证据、iOS 1.69 当作取代 Mac 提交、无证据的"merged"、别的修复的 commit 当作分支合并的证据、"还没切"、标签列表当更新）都已写成 `gap_cases.json` / `checkpoint_cases.json` 的共享向量，TS 和 Go 两端逐字一致。Sonnet 5.5 账户余额不足，没法再跑。第二版（0.4.1290）之后 Sonnet 4.5 第一轮两种模式都是 8/8；第二轮丢的 3 条（回显格式判成 UNPARSED 丢了 2 条，同标签的另一个 worktree 当作更新丢了 1 条）用回放确认都保住了，之后 kiro 的月度请求额度用完，没能再跑完整三轮。Flash 在第二版评测里还丢过一次 Waiting on 里的 CI 链接，由"上一份摘要里没结束的项"那条规则修复；上表 Flash / GPT-6 两行是加上全部规则之后重跑的结果。Flash 第三轮有一次把同一句用户原话同时写进 Original request 和 Constraints（dup 1），不丢东西，没有为此加规则。
 
 ## 教训
 

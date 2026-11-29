@@ -18,7 +18,7 @@
  * and lengths are code points, so the two ports agree byte for byte.
  */
 import { extractHardFacts, parseActiveWork } from './active-work';
-import { QUESTION, ruleLike } from './compaction-checkpoint';
+import { QUESTION, ruleLike, shapeOf } from './compaction-checkpoint';
 import { extractIdentifiers, looksLikeHandle } from './compaction-identifiers';
 
 export interface GapItem {
@@ -27,7 +27,14 @@ export interface GapItem {
     line: string;
     /** The note names it only shortened (its tail, ~ for the home folder): kept whatever the answer says. */
     abbreviated?: true;
+    /** The previous summary's open work (In progress, Not done, Promised, Waiting on, First next action) names it: dropped only with evidence. */
+    open?: true;
 }
+
+/** An Active work field label at the start of a line: "**Waiting on:** ". */
+const FIELD_LABEL = /^\*\*[^*\n]+\*\*[ \t]*:?[ \t]*/;
+/** The fields of an Active work block that hold work not finished yet. */
+const OPEN_FIELDS = ['inProgress', 'notDone', 'promises', 'waiting', 'next'] as const;
 
 /** At most this many user lines (the latest win); identifiers are capped by extractIdentifiers. */
 export const MAX_GAP_RULES = 80;
@@ -86,10 +93,19 @@ function lastLineOf(text: string, value: string): string {
 export function gapCandidates(transcript: string, note: string, previousSummary: string | null): GapItem[] {
     const ids: GapItem[] = [];
     const listed = new Set<string>();
+    const prev = parseActiveWork(previousSummary);
+    const openWork = prev ? OPEN_FIELDS.map(k => prev.fields[k] ?? '').join('\n') : '';
+    const item = (value: string, line: string): GapItem => ({
+        kind: 'id',
+        value,
+        line,
+        ...(abbreviated(value, note) ? { abbreviated: true as const } : {}),
+        ...(openWork.includes(value) ? { open: true as const } : {}),
+    });
     for (const i of [...(previousSummary ? extractIdentifiers(previousSummary) : []), ...extractIdentifiers(transcript)]) {
         if (TOOL_LINE.test(i.line) || note.includes(i.value) || listed.has(i.value)) continue;
         listed.add(i.value);
-        ids.push(abbreviated(i.value, note) ? { kind: 'id', value: i.value, line: i.line, abbreviated: true } : { kind: 'id', value: i.value, line: i.line });
+        ids.push(item(i.value, i.line));
     }
     for (const text of [previousSummary ?? '', transcript]) {
         for (const f of extractHardFacts(text)) {
@@ -98,7 +114,7 @@ export function gapCandidates(transcript: string, note: string, previousSummary:
             const line = lastLineOf(text, f.value);
             if (TOOL_LINE.test(line)) continue;
             listed.add(f.value);
-            ids.push(abbreviated(f.value, note) ? { kind: 'id', value: f.value, line, abbreviated: true } : { kind: 'id', value: f.value, line });
+            ids.push(item(f.value, line));
         }
     }
     const rules: GapItem[] = [];
@@ -216,7 +232,8 @@ export function gapBackstop(items: GapItem[], transcript: string, previousSummar
  * summary comes back as it was), else the identifier and its mention.
  */
 function factLine(it: GapItem): string {
-    const bare = trimSpaces(it.line.replace(/^[ \t]*([-*]|[0-9]+\.)[ \t]+/, ''));
+    // A line of the previous summary's Active work keeps its words, not its field label.
+    const bare = trimSpaces(it.line.replace(/^[ \t]*([-*]|[0-9]+\.)[ \t]+/, '').replace(FIELD_LABEL, ''));
     return bare.includes(`\`${it.value}\``) ? bare : `\`${it.value}\` — ${it.line}`;
 }
 
@@ -226,7 +243,9 @@ export function gapRequest(note: string, items: GapItem[]): string {
     return `<note>\n${note}\n</note>\n\n<items>\n${list.join('\n')}\n</items>`;
 }
 
-const VERDICT = /^\[?([0-9]+)\]?[ \t]*[:.)]?[ \t]*(keep|drop)\b[ \t]*[—:-]*[ \t]*(.*)$/i;
+// The number, then keep/drop, after an echo of the item when the model
+// writes one: "[7] identifier `ticket-export-v2` — drop — …" (Sonnet 4.5).
+const VERDICT = /^\[?([0-9]+)\]?[ \t]*[:.)]?[ \t]*(?:[^\n]*?[ \t][—:-]+[ \t]*)?(keep|drop)\b[ \t]*[—:-]*[ \t]*(.*)$/i;
 /** A drop reason that says the note already carries the user line. */
 const CARRIED_CLAIM = /constraint|carrie[sd]|already (?:in|listed|noted|recorded|covered|captured)|in (?:the )?note|已(?:在|有|收录|记录|列)|收录|约束/i;
 /**
@@ -245,8 +264,15 @@ const END_CLAIM = /\b(?:merged|completed?|done|finished|closed|shipped|released|
  * it happened.
  */
 const ITEM_ENDED = /\b(?:merged|completed|done|finished|closed|shipped|released|landed|resolved|fixed)\b|已(?:经)?(?:合并|合入|完成|关闭|发布|上线|修复|解决)|(?:合并|合入|完成|关闭|发布|上线|修复|解决)了|✅|✓/i;
-/** An identifier with its digit runs collapsed: `MAS-4471-2201` → `mas-0-0`, a newer value of the same thing has the same shape. */
-const shapeOf = (s: string) => s.toLowerCase().replace(/\d+/g, '0');
+/** Whether some line of `text` that holds `a` also holds `b`. */
+function onOneLine(text: string, a: string, b: string): boolean {
+    for (let i = text.indexOf(a); i >= 0; i = text.indexOf(a, i + a.length)) {
+        const start = text.lastIndexOf('\n', i) + 1;
+        const end = text.indexOf('\n', i);
+        if (text.slice(start, end < 0 ? text.length : end).includes(b)) return true;
+    }
+    return false;
+}
 /** A drop reason that admits it does not know: GAP_SYSTEM says keep then. */
 const UNSURE_CLAIM = /\b(?:not mentioned|never mentioned|no (?:later |further |new )?(?:mention|evidence|update|news)|unknown|unclear|uncertain|not sure)\b|未提及|没(?:有)?(?:再)?提|未知|不清楚|不确定|不明/i;
 /**
@@ -316,18 +342,32 @@ function dropProven(item: GapItem, reason: string, note: string, source: string)
     const at = source.lastIndexOf(item.value);
     const latestLine = at < 0 ? 0 : source.lastIndexOf('\n', at) + 1;
     const isFresh = (t: string) => item.line.includes(t) || !source.includes(t) || source.lastIndexOf(t) >= latestLine;
-    const fresh = cited.some(isFresh);
+    // Evidence is about this item: a newer value of the same shape, or a
+    // handle named on one line with it ("合并 `x-v3`，commit `abc1234`"). A
+    // real commit of some other fix is not ("Branch merged to main as
+    // `88c1aa1b6`", the input-bar fix, dropped the unmerged `ticket-export-v2`).
+    const tied = (t: string) => shapeOf(t) === shapeOf(item.value) || item.line.includes(t) || onOneLine(note, item.value, t) || onOneLine(source, item.value, t);
+    const fresh = cited.some(t => isFresh(t) && tied(t));
     if (UNSURE_CLAIM.test(reason)) return false;
     if (item.kind === 'id') {
         if (cited.length && !fresh) return false;
+        // Open work the previous summary handed over ("Waiting on: docs CI
+        // `…/runs/19877123456`") leaves only with evidence about it: a handle
+        // tied to it, or its latest line saying it ended. "仅一次 CI run 链接，
+        // 任务已在 note" dropped the run the next step was waiting for.
+        const latestEnd = source.indexOf('\n', latestLine);
+        const latest = at < 0 ? item.line : source.slice(latestLine, latestEnd < 0 ? source.length : latestEnd);
+        // Its own line or its latest mention says it ended.
+        const ended = [item.line, latest].some(l => ITEM_ENDED.test(l) || NO_LONGER.test(l));
+        if (item.open && !fresh && !ended) return false;
         // Its latest mention says it is still open and nothing later names it:
         // only a newer value of the same thing (same shape: build for build)
         // that replaced it ends it. Another pane closing is not this one, and
         // iOS `1.69` approved does not replace the Mac App Store submission.
         const replaced = REPLACED_CLAIM.test(reason) && cited.some(t => isFresh(t) && shapeOf(t) === shapeOf(item.value));
-        if (OPEN_CLAIM.test(item.line) && !NO_LONGER.test(item.line) && !replaced) return false;
+        if (OPEN_CLAIM.test(latest) && !NO_LONGER.test(latest) && !replaced) return false;
         // "Merged" or "done" cites what shows it, unless the item's own line does.
-        if (!cited.length && END_CLAIM.test(reason) && !ITEM_ENDED.test(item.line) && !NO_LONGER.test(item.line)) return false;
+        if (!cited.length && END_CLAIM.test(reason) && !ended) return false;
         return !OPEN_CLAIM.test(reason) || NO_LONGER.test(reason);
     }
     if (CARRIED_CLAIM.test(reason)) return carried(item.value, note);

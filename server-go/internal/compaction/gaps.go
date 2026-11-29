@@ -23,6 +23,10 @@ type GapItem struct {
 	// Abbreviated: the note names it only shortened (its tail, ~ for the
 	// home folder); kept whatever the answer says.
 	Abbreviated bool `json:"abbreviated,omitempty"`
+	// Open: the previous summary's open work (In progress, Not done,
+	// Promised, Waiting on, First next action) names it; dropped only with
+	// evidence.
+	Open bool `json:"open,omitempty"`
 }
 
 var gapHome = regexp.MustCompile(`^/(?:Users|home)/[^/]+(/.*)$`)
@@ -172,7 +176,7 @@ var (
 	gapToolLine = regexp.MustCompile(`^(call:|result:|error:|\[Tool:|\[Message sent-at)`)
 	gapRole     = regexp.MustCompile(`^(USER|ASSISTANT|SYSTEM|TOOL)(?: \(continued\))?:$`)
 	gapBullet   = regexp.MustCompile(`^[-*>][ \t]+`)
-	gapVerdict  = regexp.MustCompile(`(?i)^\[?([0-9]+)\]?[ \t]*[:.)]?[ \t]*(keep|drop)\b[ \t]*[—:-]*[ \t]*(.*)$`)
+	gapVerdict  = regexp.MustCompile(`(?i)^\[?([0-9]+)\]?[ \t]*[:.)]?[ \t]*(?:[^\n]*?[ \t][—:-]+[ \t]*)?(keep|drop)\b[ \t]*[—:-]*[ \t]*(.*)$`)
 )
 
 // gapCarriesValue is carriesValue: v is value, or value is a whole path
@@ -211,7 +215,9 @@ func gapLastLine(text, value string) string {
 // gapFactLine is factLine: the mention line when it has the identifier in a
 // code span, else the identifier and its mention.
 func gapFactLine(it GapItem) string {
-	bare := trimASCIISpaces(awBulletRE.ReplaceAllLiteralString(strings.TrimLeft(it.Line, " \t"), ""))
+	// A line of the previous summary's Active work keeps its words, not its
+	// field label.
+	bare := trimASCIISpaces(gapFieldLabel.ReplaceAllLiteralString(awBulletRE.ReplaceAllLiteralString(strings.TrimLeft(it.Line, " \t"), ""), ""))
 	if strings.Contains(bare, "`"+it.Value+"`") {
 		return bare
 	}
@@ -248,6 +254,15 @@ func GapBackstop(items []GapItem, transcript, previousSummary string) []string {
 func GapCandidates(transcript, note, previousSummary string) []GapItem {
 	var ids []GapItem
 	listed := map[string]bool{}
+	openWork := ""
+	if prev := parseActiveWork(previousSummary); prev != nil {
+		for _, k := range []int{awInProgress, awNotDone, awPromises, awWaiting, awNext} {
+			openWork += prev.fields.v[k] + "\n"
+		}
+	}
+	item := func(value, line string) GapItem {
+		return GapItem{Kind: "id", Value: value, Line: line, Abbreviated: abbreviated(value, note), Open: strings.Contains(openWork, value)}
+	}
 	var all []Identifier
 	if previousSummary != "" {
 		all = append(all, ExtractIdentifiers(previousSummary, MaxIdentifiers)...)
@@ -258,7 +273,7 @@ func GapCandidates(transcript, note, previousSummary string) []GapItem {
 			continue
 		}
 		listed[i.Value] = true
-		ids = append(ids, GapItem{Kind: "id", Value: i.Value, Line: i.Line, Abbreviated: abbreviated(i.Value, note)})
+		ids = append(ids, item(i.Value, i.Line))
 	}
 	for _, text := range []string{previousSummary, transcript} {
 		for _, f := range ExtractHardFacts(text) {
@@ -272,7 +287,7 @@ func GapCandidates(transcript, note, previousSummary string) []GapItem {
 				continue
 			}
 			listed[f.Value] = true
-			ids = append(ids, GapItem{Kind: "id", Value: f.Value, Line: line, Abbreviated: abbreviated(f.Value, note)})
+			ids = append(ids, item(f.Value, line))
 		}
 	}
 	var rules []GapItem
@@ -333,6 +348,9 @@ var (
 	// work still open, which is not the evidence of an end GapSystem asks for.
 	gapOpenClaim = regexp.MustCompile(`(?i)\b(?:still|pending|waiting|blocked|in progress|not yet|not (?:merged|deployed|released|switched|verified|tested)|unverified|unchecked|queued)\b|仍|还在|还没|还未|还差|尚未|未完成|未核|未合|未上线|未发|待(?:验证|合并|发布|上线|确认|审)|等待|阻塞|排队`)
 	gapNoLonger  = regexp.MustCompile(`(?i)\bno longer\b|不再`)
+	// gapFieldLabel is FIELD_LABEL: an Active work field label at the start
+	// of a line.
+	gapFieldLabel = regexp.MustCompile(`^\*\*[^*\n]+\*\*[ \t]*:?[ \t]*`)
 	// gapReplacedClaim is REPLACED_CLAIM: a newer value replaced it.
 	gapReplacedClaim = regexp.MustCompile(`(?i)\b(?:superseded|replaced|newer|obsolete)\b|取代|替代|替换|新版`)
 	// gapEndClaim is END_CLAIM: a drop reason that says the work ended.
@@ -399,6 +417,32 @@ func gapCarried(line, note string) bool {
 	return false
 }
 
+// gapOnOneLine is onOneLine: whether some line of text that holds a also
+// holds b.
+func gapOnOneLine(text, a, b string) bool {
+	if a == "" {
+		return false
+	}
+	for from := 0; ; {
+		i := strings.Index(text[from:], a)
+		if i < 0 {
+			return false
+		}
+		i += from
+		start := strings.LastIndex(text[:i], "\n") + 1
+		end := strings.Index(text[i:], "\n")
+		if end < 0 {
+			end = len(text)
+		} else {
+			end += i
+		}
+		if strings.Contains(text[start:end], b) {
+			return true
+		}
+		from = i + len(a)
+	}
+}
+
 // gapShape is shapeOf: the identifier with its digit runs collapsed.
 func gapShape(s string) string { return gapDigits.ReplaceAllString(strings.ToLower(s), "0") }
 
@@ -432,10 +476,17 @@ func gapDropProven(it GapItem, reason, note, source string) bool {
 	isFresh := func(t string) bool {
 		return strings.Contains(it.Line, t) || !strings.Contains(source, t) || strings.LastIndex(source, t) >= latestLine
 	}
+	// Evidence is about this item: a newer value of the same shape, or a
+	// handle named on one line with it (see TS).
+	tied := func(t string) bool {
+		return gapShape(t) == gapShape(it.Value) || strings.Contains(it.Line, t) || gapOnOneLine(note, it.Value, t) || gapOnOneLine(source, it.Value, t)
+	}
 	fresh, replaced := false, false
 	for _, t := range cited {
-		if isFresh(t) {
+		if isFresh(t) && tied(t) {
 			fresh = true
+		}
+		if isFresh(t) {
 			// shapeOf: a newer value of the same thing has the same shape.
 			if gapShape(t) == gapShape(it.Value) {
 				replaced = true
@@ -450,14 +501,35 @@ func gapDropProven(it GapItem, reason, note, source string) bool {
 		if len(cited) > 0 && !fresh {
 			return false
 		}
+		// Open work the previous summary handed over leaves only with
+		// evidence about it (see TS).
+		latest := it.Line
+		if strings.Contains(source, it.Value) {
+			end := strings.Index(source[latestLine:], "\n")
+			if end < 0 {
+				latest = source[latestLine:]
+			} else {
+				latest = source[latestLine : latestLine+end]
+			}
+		}
+		// Its own line or its latest mention says it ended.
+		ended := false
+		for _, l := range []string{it.Line, latest} {
+			if gapItemEnded.MatchString(l) || gapNoLonger.MatchString(l) {
+				ended = true
+			}
+		}
+		if it.Open && !fresh && !ended {
+			return false
+		}
 		// Latest mention still open: only a newer value of the same shape
 		// that replaced it ends it (see TS).
-		if gapOpenClaim.MatchString(it.Line) && !gapNoLonger.MatchString(it.Line) && !replaced {
+		if gapOpenClaim.MatchString(latest) && !gapNoLonger.MatchString(latest) && !replaced {
 			return false
 		}
 		// An end claim cites the handle that shows it, unless the item's
 		// own line does.
-		if len(cited) == 0 && gapEndClaim.MatchString(reason) && !gapItemEnded.MatchString(it.Line) && !gapNoLonger.MatchString(it.Line) {
+		if len(cited) == 0 && gapEndClaim.MatchString(reason) && !ended {
 			return false
 		}
 		return !gapOpenClaim.MatchString(reason) || gapNoLonger.MatchString(reason)

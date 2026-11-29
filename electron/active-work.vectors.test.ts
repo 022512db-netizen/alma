@@ -88,6 +88,16 @@ const cases: Case[] = [
         },
     },
     {
+        name: 'a same-label line updates a prior fact only with a newer value of each identifier it lost',
+        summary: '## Active work\n- **Hard facts (verbatim):**\n  - Worktrees: `~/dev/wt/alma-voice-fix`, `~/dev/wt/alma-composer-align`\n  - Desktop release: `0.4.1289`',
+        src: {
+            previous: '## Active work\n- **Hard facts (verbatim):**\n  - Worktrees: `~/dev/wt/alma-ticket-export`, `~/dev/wt/alma-composer-align`\n  - Desktop release: `0.4.1285`',
+            persisted: null,
+            formatted: '',
+            todos: [],
+        },
+    },
+    {
         name: 'many facts',
         summary: 'x',
         src: {

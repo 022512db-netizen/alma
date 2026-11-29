@@ -148,5 +148,12 @@
   "previous": "## Active work\n- **Original request:** ship\n- **Hard facts (verbatim):**\n  - path: `/Users/me/dev/wt/alma-voice-fix/electron/voice/cosy.ts`\n  - path: `~/dev/shots/herdr-card/`\n  - Desktop release: `0.4.1277`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
   "want": "## Active work\n- **Original request:** ship\n- **Hard facts (verbatim):**\n  - path: `~/dev/shots/herdr-card/`\n  - path: `~/dev/pd-evidence/`\n  - Desktop release: `0.4.1285`\n  - path: `/Users/me/dev/wt/alma-voice-fix/electron/voice/cosy.ts`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
   "restored": 1
+ },
+ {
+  "name": "a line under the same label updates the old one only with a newer value of the shape of each identifier it lost: another worktree is not one, a newer release is",
+  "summary": "## Active work\n- **Hard facts (verbatim):**\n  - Worktrees: `~/dev/wt/alma-voice-fix` (voice latency), `~/dev/wt/alma-composer-align` (merged)\n  - Desktop release: `0.4.1289`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "## Active work\n- **Hard facts (verbatim):**\n  - Worktrees: `~/dev/wt/alma-ticket-export` (not merged), `~/dev/wt/alma-composer-align` (merged)\n  - Desktop release: `0.4.1285`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "want": "## Active work\n- **Hard facts (verbatim):**\n  - Worktrees: `~/dev/wt/alma-voice-fix` (voice latency), `~/dev/wt/alma-composer-align` (merged)\n  - Desktop release: `0.4.1289`\n  - Worktrees: `~/dev/wt/alma-ticket-export` (not merged), `~/dev/wt/alma-composer-align` (merged)\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "restored": 1
  }
 ]

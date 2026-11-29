@@ -91,6 +91,21 @@ export function hardTokens(line: string): string[] {
     return out;
 }
 
+/** An identifier with its digit runs collapsed: `MAS-4471-2201` → `mas-0-0`, a newer value of the same thing has the same shape. */
+export const shapeOf = (s: string) => s.toLowerCase().replace(/\d+/g, '0');
+
+/**
+ * Whether `now`, a line under the label of `old`, updates it: each value
+ * `old` names that `now` lacks has a newer one of its shape in `now`
+ * (`0.4.1285` → `0.4.1289`). "- Worktrees: `~/dev/wt/alma-voice-fix`" does
+ * not update "- Worktrees: `~/dev/wt/alma-ticket-export`": that worktree is
+ * another one, and the first is still open.
+ */
+export function updatesValues(oldValues: string[], nowValues: string[]): boolean {
+    const lost = oldValues.filter(v => !nowValues.includes(v));
+    return lost.every(v => nowValues.some(n => !oldValues.includes(n) && shapeOf(n) === shapeOf(v)));
+}
+
 /** "- Desktop release: `0.4.1277`" → "desktop release"; '' when the line has no plain label. */
 export function labelOf(line: string): string {
     const body = line.replace(BULLET, '');
@@ -150,16 +165,21 @@ export function singleLabels(lines: string[]): Set<string> {
 
 /**
  * Lines of `prev` missing from `summary` and not updated: `current` has a line
- * under the same label, a label each side uses once (singleLabels).
+ * under the same label, a label each side uses once (singleLabels), and when
+ * the old line names identifiers, the new one has a newer value of each it
+ * lost (updatesValues).
  */
 function dropped(prev: string[], current: string[], summary: string, tokensOf: (line: string) => string[]): string[] {
     const was = singleLabels(prev);
     const now = singleLabels(current);
+    const nowByLabel = new Map(current.map(line => [labelOf(line), line] as const));
     return prev.filter(line => {
         const tokens = tokensOf(line);
         if (!tokens.length || tokens.every(t => summary.includes(t))) return false;
         const label = labelOf(line);
-        return !(label && was.has(label) && now.has(label));
+        if (!(label && was.has(label) && now.has(label))) return true;
+        const hard = hardTokens(line);
+        return hard.length > 0 && !updatesValues(hard, hardTokens(nowByLabel.get(label)!));
     });
 }
 

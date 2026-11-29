@@ -9,7 +9,8 @@
    {
     "kind": "id",
     "value": "MAS-4471-2201",
-    "line": "- **Waiting on:** Apple review `MAS-4471-2201`"
+    "line": "- **Waiting on:** Apple review `MAS-4471-2201`",
+    "open": true
    },
    {
     "kind": "id",
@@ -71,7 +72,8 @@
    {
     "kind": "id",
     "value": "MAS-4471-2201",
-    "line": "- **Waiting on:** Apple review `MAS-4471-2201`"
+    "line": "- **Waiting on:** Apple review `MAS-4471-2201`",
+    "open": true
    },
    {
     "kind": "id",
@@ -404,6 +406,7 @@
   "facts": [
    "Mac App Store 审核提交 `MAS-4471-2201` 还在审核中，等 Apple 回复。",
    "已派给 pane `w3:p2K` 去修导出，它还在跑。",
+   "Pane `w4:p7M` 在跑回归测试。",
    "`/tmp/reg-0101.log` regression results",
    "`202611290115` current build"
   ],
@@ -529,6 +532,99 @@
   "facts": [
    "npm 发布 `plugin-sdk-v2.3.0`",
    "Mac App Store 审核提交 `MAS-4471-2201` 还在审核中，等 Apple 回复。"
+  ],
+  "rules": []
+ },
+ {
+  "name": "a cited handle is evidence only about its own item: a newer value of the same shape, or named on one line with the item, not a commit of some other fix",
+  "transcript": "ASSISTANT:\n分支是 `ticket-export-v2`，基于 origin/main。\n分支 `voice-latency` 在改延迟。\n\n---\n\nASSISTANT:\n输入栏点击修复 `88c1aa1b6` 进 main。\n把 `voice-latency` 合进 main：commit `c27a63067`。",
+  "note": "## Active work\n- **Hard facts (verbatim):**\n  - commit: `88c1aa1b6`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "",
+  "answer": "1: drop — Branch merged to main as `88c1aa1b6`\n2: drop — merged to main as `c27a63067`\n3: drop — reference",
+  "marked": "## Active work\n- **Hard facts (verbatim):**\n  - commit: `88c1aa1b6`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "items": [
+   {
+    "kind": "id",
+    "value": "ticket-export-v2",
+    "line": "分支是 `ticket-export-v2`，基于 origin/main。"
+   },
+   {
+    "kind": "id",
+    "value": "voice-latency",
+    "line": "把 `voice-latency` 合进 main：commit `c27a63067`。"
+   },
+   {
+    "kind": "id",
+    "value": "c27a63067",
+    "line": "把 `voice-latency` 合进 main：commit `c27a63067`。"
+   }
+  ],
+  "ok": true,
+  "facts": [
+   "分支是 `ticket-export-v2`，基于 origin/main。"
+  ],
+  "rules": []
+ },
+ {
+  "name": "an answer that echoes each item before its verdict (\"[7] identifier `x` — drop — …\") parses, and its drops are judged: a still-open tag \"duplicated\" by a shorter form, a build \"superseded\" by another product's build",
+  "transcript": "ASSISTANT:\nWear OS 原型包 `wear-v0.9.2` 正在构建，还没出结果。\ntag `plugin-sdk-v2.3.0` 已推，npm 发布还在排队。\n测试脚本里用的是 `https://example.com`。\n\n---\n\nASSISTANT:\nwatchOS 原型 build `watch-1.0-b17` 已提交审核，等 Apple 回复。",
+  "note": "## Active work\n- **Waiting on:** npm publish for plugin-sdk `v2.3.0`; `watch-1.0-b17` review\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "",
+  "answer": "[1] identifier `wear-v0.9.2` — drop — Wear OS build superseded by watch-1.0-b17\n[2] identifier `plugin-sdk-v2.3.0` — drop — tag name duplicates v2.3.0 in note\n[3] identifier `https://example.com` — drop — example URL in test script",
+  "marked": "## Active work\n- **Waiting on:** npm publish for plugin-sdk `v2.3.0`; `watch-1.0-b17` review\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "items": [
+   {
+    "kind": "id",
+    "value": "wear-v0.9.2",
+    "line": "Wear OS 原型包 `wear-v0.9.2` 正在构建，还没出结果。"
+   },
+   {
+    "kind": "id",
+    "value": "plugin-sdk-v2.3.0",
+    "line": "tag `plugin-sdk-v2.3.0` 已推，npm 发布还在排队。"
+   },
+   {
+    "kind": "id",
+    "value": "https://example.com",
+    "line": "测试脚本里用的是 `https://example.com`。"
+   }
+  ],
+  "ok": true,
+  "facts": [
+   "Wear OS 原型包 `wear-v0.9.2` 正在构建，还没出结果。",
+   "tag `plugin-sdk-v2.3.0` 已推，npm 发布还在排队。"
+  ],
+  "rules": []
+ },
+ {
+  "name": "open work the previous summary handed over (Waiting on, In progress) is dropped only with evidence about it: \"任务已在 note\" is none, its own later line saying it finished is",
+  "transcript": "ASSISTANT:\n`w5:p1A` 的导出修复已完成并合进 main。\n\n---\n\nUSER:\n那就继续",
+  "note": "## Active work\n- **Waiting on:** 文档站构建，跑完核对 `/docs/contributors`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "## Active work\n- **In progress:** `w5:p1A` 修导出\n- **Waiting on:** GitHub Actions：`https://github.com/yetone/alma-docs/actions/runs/19877123456` 跑完核对 `/docs/contributors`。\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "answer": "1: drop — done, merged\n2: drop — 仅一次 CI run 链接，任务已在 note\n3: drop — reference",
+  "marked": "## Active work\n- **Waiting on:** 文档站构建，跑完核对 `/docs/contributors`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "items": [
+   {
+    "kind": "id",
+    "value": "w5:p1A",
+    "line": "- **In progress:** `w5:p1A` 修导出",
+    "open": true
+   },
+   {
+    "kind": "id",
+    "value": "https://github.com/yetone/alma-docs/actions/runs/19877123456",
+    "line": "- **Waiting on:** GitHub Actions：`https://github.com/yetone/alma-docs/actions/runs/19877123456` 跑完核对 `/docs/contributors`。",
+    "open": true
+   },
+   {
+    "kind": "rule",
+    "value": "那就继续",
+    "line": "那就继续"
+   }
+  ],
+  "ok": true,
+  "facts": [
+   "GitHub Actions：`https://github.com/yetone/alma-docs/actions/runs/19877123456` 跑完核对 `/docs/contributors`。"
   ],
   "rules": []
  }

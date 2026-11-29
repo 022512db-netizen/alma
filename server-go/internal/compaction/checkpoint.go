@@ -208,8 +208,44 @@ func singleLabels(lines []string) map[string]bool {
 	return out
 }
 
+// updatesValues is updatesValues (TS): each value of old that now lacks has
+// a newer one of its shape in now.
+func updatesValues(old, now []string) bool {
+	has := func(list []string, v string) bool {
+		for _, x := range list {
+			if x == v {
+				return true
+			}
+		}
+		return false
+	}
+	for _, v := range old {
+		if has(now, v) {
+			continue
+		}
+		ok := false
+		for _, n := range now {
+			if !has(old, n) && gapShape(n) == gapShape(v) {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// dropped is dropped (TS): lines of prev missing from summary and not
+// updated by a line of current under the same single label that has a newer
+// value of each identifier the old line lost.
 func dropped(prev, current []string, summary string, tokensOf func(string) []string) []string {
 	was, now := singleLabels(prev), singleLabels(current)
+	nowByLabel := map[string]string{}
+	for _, line := range current {
+		nowByLabel[labelOf(line)] = line
+	}
 	var out []string
 	for _, line := range prev {
 		tokens := tokensOf(line)
@@ -227,7 +263,10 @@ func dropped(prev, current []string, summary string, tokensOf func(string) []str
 			continue
 		}
 		if lb := labelOf(line); lb != "" && was[lb] && now[lb] {
-			continue
+			hard := HardTokens(line)
+			if len(hard) == 0 || updatesValues(hard, HardTokens(nowByLabel[lb])) {
+				continue
+			}
 		}
 		out = append(out, line)
 	}

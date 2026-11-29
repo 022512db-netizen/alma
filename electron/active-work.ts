@@ -34,7 +34,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { sanitizeThreadId } from './compaction-archive';
-import { labelOf, singleLabels } from './compaction-checkpoint';
+import { labelOf, singleLabels, updatesValues } from './compaction-checkpoint';
 
 export const ACTIVE_WORK_HEADING = '## Active work';
 
@@ -384,8 +384,12 @@ export function ensureActiveWork(summary: string, src: ActiveWorkSources): strin
         const label = labelOf(line);
         if (single.has(label)) ownByLabel.set(label, factAtoms(factNeedle(line)));
     }
-    const updated = (line: string, needle: string) =>
-        priorSingle.has(labelOf(line)) && (ownByLabel.get(labelOf(line)) ?? []).some(a => !needle.includes(a));
+    // ...and only with a newer value of the shape of each one it lost
+    // (updatesValues): another worktree under "Worktrees:" is not an update.
+    const updated = (line: string, needle: string) => {
+        const own = ownByLabel.get(labelOf(line)) ?? [];
+        return priorSingle.has(labelOf(line)) && own.some(a => !needle.includes(a)) && updatesValues(factAtoms(needle), own);
+    };
     const summarizerLeftFactsOut = ownFacts === undefined || ownFacts === FALLBACK.facts || NONE_RE.test(ownFacts);
     const extracted = summarizerLeftFactsOut ? [...extractHardFacts(src.previous ?? ''), ...extractHardFacts(src.formatted)] : [];
     const appended: string[] = [];
