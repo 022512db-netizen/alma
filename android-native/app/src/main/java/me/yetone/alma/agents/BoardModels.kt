@@ -106,6 +106,37 @@ data class BoardChat(
     }
 }
 
+/** A file on a card (docs/board.md, Attachments). It lives on the computer
+ *  the server runs on; the phone only shows it, fetched through the backend:
+ *  a thumbnail for an image, the file itself to open. */
+data class BoardAttachment(
+    val id: String,
+    val name: String,
+    /** Where it is on the server's computer (what the card's chat opens). */
+    val path: String = "",
+    val isImage: Boolean = false,
+    val bytes: Long = 0,
+    val mime: String? = null,
+) {
+    /** "1.2 MB". */
+    val size: String get() = me.yetone.alma.support.ByteCount.file(bytes)
+
+    companion object {
+        fun from(j: JsonValue?): BoardAttachment? {
+            val id = j?.get("id")?.string ?: return null
+            return BoardAttachment(
+                id, j["name"]?.string ?: "", j["path"]?.string ?: "", j["kind"]?.string == "image",
+                j["bytes"]?.long ?: 0, j["mime"]?.string?.takeIf { it.isNotBlank() },
+            )
+        }
+
+        /** Where a card's file is fetched: the file, or a JPEG of an image
+         *  whose long side is at most [thumb] (256, 512 or 1024). */
+        fun route(card: String, attachment: String, thumb: Int? = null): String =
+            "/api/boards/cards/${enc(card)}/attachments/${enc(attachment)}" + (thumb?.let { "?thumb=$it" } ?: "")
+    }
+}
+
 data class BoardCard(
     val id: String,
     val boardId: String,
@@ -121,6 +152,8 @@ data class BoardCard(
     val lastReply: String? = null,
     val error: String? = null,
     val updatedAt: Instant? = null,
+    /** Oldest first; empty from a computer whose Alma predates them. */
+    val attachments: List<BoardAttachment> = emptyList(),
 ) {
     /** The pane to open, unless it was closed. */
     val openPane: String? get() = chat?.takeIf { it.status != BoardChatStatus.Gone }?.paneId
@@ -135,6 +168,7 @@ data class BoardCard(
                 AgentKind.of(j["agent"]?.string), BoardChat.from(j["chat"]), j["needsYou"]?.bool ?: false,
                 j["lastReply"]?.string?.trim()?.takeIf { it.isNotEmpty() }, j["error"]?.string?.takeIf { it.isNotBlank() },
                 Iso.parse(j["updatedAt"]?.string),
+                j["attachments"]?.array?.mapNotNull { BoardAttachment.from(it) } ?: emptyList(),
             )
         }
     }

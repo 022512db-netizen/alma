@@ -92,4 +92,41 @@ class BoardModelsTest {
         assertEquals(3, d.removing("b").cards.size)
         assertEquals(2, d.removing("b").board.counts.doing)
     }
+
+    /** A card's files as the computer lists them; an older computer sends
+     *  none, and an entry without an id is skipped. */
+    @Test fun parsesAttachments() {
+        val c = card(
+            "c1", "todo", 0.0,
+            "attachments" to JsonValue.Arr(
+                listOf(
+                    JsonValue.of(
+                        "id" to "a_1", "name" to "shot.png", "path" to "/Users/me/Alma/boards/b1/attachments/c1/shot.png",
+                        "kind" to "image", "bytes" to 1_234_567, "mime" to "image/png", "addedAt" to "2026-11-29T10:00:00.000Z",
+                    ),
+                    JsonValue.of("id" to "a_2", "name" to "spec.pdf", "path" to "/x/spec.pdf", "kind" to "file", "bytes" to 2048),
+                    JsonValue.of("name" to "no id"),
+                ),
+            ),
+        )
+        assertEquals(listOf("a_1", "a_2"), c.attachments.map { it.id })
+        val img = c.attachments[0]
+        assertTrue(img.isImage)
+        assertEquals("shot.png", img.name)
+        assertEquals("/Users/me/Alma/boards/b1/attachments/c1/shot.png", img.path)
+        assertEquals(1_234_567L, img.bytes)
+        assertEquals("image/png", img.mime)
+        assertEquals("1.2 MB", img.size)
+        val pdf = c.attachments[1]
+        assertEquals(false, pdf.isImage)
+        assertNull(pdf.mime)
+        assertEquals("2 KB", pdf.size)
+        assertEquals(emptyList<BoardAttachment>(), card("c2", "todo", 0.0).attachments)
+        assertEquals(emptyList<BoardAttachment>(), card("c3", "todo", 0.0, "attachments" to null).attachments)
+    }
+
+    @Test fun attachmentRoutes() {
+        assertEquals("/api/boards/cards/c_1/attachments/a_2", BoardAttachment.route("c_1", "a_2"))
+        assertEquals("/api/boards/cards/c_1/attachments/a_2?thumb=512", BoardAttachment.route("c_1", "a_2", thumb = 512))
+    }
 }

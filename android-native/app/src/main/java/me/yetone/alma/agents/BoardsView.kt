@@ -14,6 +14,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,12 +46,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -60,10 +67,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.LocalApp
+import me.yetone.alma.chat.ImageLightboxView
+import me.yetone.alma.chat.Lightbox
 import me.yetone.alma.design.*
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.ImageCache
 import kotlin.math.roundToInt
 
 // MARK: - The list of boards
@@ -391,7 +401,7 @@ internal fun BoardScreen(
     val openCard = d?.cards?.firstOrNull { it.id == ui.open }
     if (openCard != null) {
         CardSheet(
-            openCard, snapshot,
+            openCard, snapshot, api,
             onDismiss = { ui.open = null },
             save = { fields -> call("Couldn't save the card") { a -> landed(a.updateCard(openCard.id, fields)) } },
             move = { to -> move(openCard, to) },
@@ -721,7 +731,10 @@ private fun CardFace(card: BoardCard, modifier: Modifier, lifted: Boolean) {
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Raw(card.title.ifBlank { "Untitled" }, IosFont.callout.medium, Theme.Text.primary, maxLines = 3)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Raw(card.title.ifBlank { "Untitled" }, IosFont.callout.medium, Theme.Text.primary, Modifier.weight(1f), maxLines = 3)
+            if (card.attachments.isNotEmpty()) FileCount(card.attachments.size)
+        }
         val chat = card.chat
         if (chat != null) ChatLine(chat, card.needsYou) else if (card.needsYou) NeedsYouBadge(null)
         val preview = when {
@@ -736,6 +749,20 @@ private fun CardFace(card: BoardCard, modifier: Modifier, lifted: Boolean) {
                 Raw(e, IosFont.footnote, Sys.red, maxLines = 3)
             }
         }
+    }
+}
+
+/** A paperclip and how many files the card holds. */
+@Composable
+private fun FileCount(n: Int) {
+    val label = me.yetone.alma.support.L10n.tr("$n files")
+    Row(
+        Modifier.padding(top = 2.dp).semantics(mergeDescendants = true) { contentDescription = label },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Sym("paperclip", 12.dp, Theme.Text.tertiary)
+        Text("$n", color = Theme.Text.tertiary, style = IosFont.footnote, maxLines = 1)
     }
 }
 
@@ -808,6 +835,7 @@ private fun Raw(text: String, style: TextStyle, color: Color, modifier: Modifier
 private fun CardSheet(
     card: BoardCard,
     snapshot: HerdrSnapshot,
+    api: AlmaApi?,
     onDismiss: () -> Unit,
     save: (Map<String, Any?>) -> Unit,
     move: (BoardColumn) -> Unit,
@@ -826,6 +854,8 @@ private fun CardSheet(
     var note by remember(card.id) { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var sendError by remember { mutableStateOf<String?>(null) }
+    val lightbox = remember { Lightbox() }
+    lightbox.gallery = { card.attachments.filter { it.isImage }.map { BoardAttachment.route(card.id, it.id) } }
 
     fun changes(): Map<String, Any?> = buildMap<String, Any?> {
         if (title.trim() != card.title && title.isNotBlank()) put("title", title.trim())
@@ -850,6 +880,7 @@ private fun CardSheet(
                 IosRow { FormField(title, { title = it }, "Title") }
                 IosRow(separator = false) { FormArea(body, { body = it }, "What should the agent do?", minHeight = 88.dp) }
             }
+            if (card.attachments.isNotEmpty()) CardFiles(card, api, lightbox)
             val chat = card.chat
             if (chat != null) {
                 IosSection(header = "Chat") {
@@ -958,6 +989,115 @@ private fun CardSheet(
             IosSection {
                 IosRow(onClick = delete, separator = false) { ActionLabel("Delete Card", "trash", Theme.Text.destructive) }
             }
+        }
+    }
+    val shown = lightbox.item
+    FullScreenCover(shown != null, onDismiss = { lightbox.item = null }, darkTop = true) {
+        if (shown != null) ImageLightboxView(shown, dismiss = { lightbox.item = null }, api = api)
+    }
+}
+
+// MARK: A card's files
+
+/** The card's files, read-only (they are added on the computer): images as
+ *  thumbnails a tap opens full screen, other files as rows a tap downloads
+ *  and opens in the app that views them. */
+@Composable
+private fun CardFiles(card: BoardCard, api: AlmaApi?, lightbox: Lightbox) {
+    val images = card.attachments.filter { it.isImage }
+    val files = card.attachments.filter { !it.isImage }
+    IosSection(header = "Files") {
+        if (images.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                images.forEach { a -> key(a.id) { AttachmentThumb(card.id, a, api, lightbox) } }
+            }
+            if (files.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(0.5.dp).background(Sys.separator))
+        }
+        files.forEachIndexed { i, a -> key(a.id) { AttachmentRow(card.id, a, api, separator = i < files.lastIndex) } }
+    }
+}
+
+private val ThumbHeight = 104.dp
+
+/** An image on the card at `?thumb=512`; the viewer then loads the file itself. */
+@Composable
+private fun AttachmentThumb(cardId: String, a: BoardAttachment, api: AlmaApi?, lightbox: Lightbox) {
+    val url = BoardAttachment.route(cardId, a.id, thumb = 512)
+    var image by remember(url) { mutableStateOf(ImageCache.cached(url)) }
+    var failed by remember(url) { mutableStateOf(false) }
+    LaunchedEffect(url, api) {
+        if (image != null || api == null) return@LaunchedEffect
+        image = ImageCache.image(url, api)
+        failed = image == null
+    }
+    val img = image
+    val aspect = img?.let { (it.width.toFloat() / it.height.coerceAtLeast(1)).coerceIn(0.6f, 1.8f) } ?: 1f
+    Box(
+        Modifier.height(ThumbHeight).aspectRatio(aspect)
+            .clip(RoundedCornerShape(12.dp)).background(Theme.Surface.code)
+            .semantics { contentDescription = a.name }
+            .pressable(enabled = img != null) { img?.let { lightbox.show(it, BoardAttachment.route(cardId, a.id)) } },
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            img != null -> Image(img.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            failed -> Sym("photo", 17.dp, Sys.tertiaryLabel)
+            else -> Spinner()
+        }
+    }
+}
+
+/** A file that isn't an image: its kind's icon, name and size. A tap fetches
+ *  it into the cache and hands it to the app that views it. */
+@Composable
+private fun AttachmentRow(cardId: String, a: BoardAttachment, api: AlmaApi?, separator: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember(a.id) { mutableStateOf(false) }
+    var error by remember(a.id) { mutableStateOf<String?>(null) }
+    val name = a.name.ifBlank { "file" }
+    IosRow(
+        Modifier.semantics { contentDescription = name },
+        onClick = if (busy) null else ({
+            val backend = api?.backend
+            if (backend == null) {
+                error = "Couldn't open"
+                Haptics.notify(Haptics.Notify.Error)
+            } else {
+                busy = true
+                error = null
+                scope.launch {
+                    try {
+                        val route = BoardAttachment.route(cardId, a.id)
+                        HerdrSent.open(context, HerdrSent.downloadFrom(context, backend, route, "boards/$cardId/${a.id}/$name"))
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        error = if (e is AgentError) e.message else ErrorText.of(e, "Couldn't open")
+                        Haptics.notify(Haptics.Notify.Error)
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
+        }),
+        separator = separator,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Sym(me.yetone.alma.artifacts.FileKind.of(name, isDirectory = false).symbol, IosFont.title3, Theme.accent)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(name, color = Theme.Text.primary, style = IosFont.body, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            val e = error
+            if (e != null) T(e, IosFont.footnote, Sys.red, maxLines = 2)
+            else Text(a.size, color = Theme.Text.secondary, style = IosFont.footnote, maxLines = 1)
+        }
+        if (busy) {
+            Spacer(Modifier.width(8.dp))
+            Spinner(16.dp)
         }
     }
 }
