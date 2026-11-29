@@ -178,4 +178,46 @@ describe('Herdr Core setup', () => {
         expect(await s.install()).toBe(false);
         expect(s.state()).toEqual({ phase: 'missing', error: 'curl: (6) Could not resolve host' });
     });
+
+    describe('a core that outlived its login session', () => {
+        // `id -un` from Alma, then from inside the core (hc exec), then the restart.
+        const lookups = (own: string, core: string): Run => async (file, args) => {
+            if (file === '/usr/bin/id') return { stdout: own, stderr: '' };
+            if (args[0] === 'exec') return { stdout: core, stderr: '' };
+            return { stdout: '', stderr: '' };
+        };
+
+        it('restarts it from the login shell when its programs see a bare uid (ssh: No user exists for uid 501)', async () => {
+            const { s, run } = setup({ files: [BIN], run: lookups('u\n', '501\n') });
+            expect(await s.repairLostSession()).toBe(true);
+            expect(run.mock.calls[1]).toEqual([BIN, ['exec', '/usr/bin/id -un'], expect.anything()]);
+            expect(run.mock.calls[2][0]).toBe('/bin/zsh');
+            expect(run.mock.calls[2][1]).toEqual(['-ilc', `exec '${BIN}' server restart`]);
+        });
+
+        it('leaves a healthy core alone', async () => {
+            const { s, run } = setup({ files: [BIN], run: lookups('u\n', 'u\n') });
+            expect(await s.repairLostSession()).toBe(false);
+            expect(run).toHaveBeenCalledTimes(2);
+        });
+
+        it("doesn't restart from an Alma that lost its session too: the new core would land in the same one", async () => {
+            const { s, run } = setup({ files: [BIN], run: lookups('501\n', '501\n') });
+            expect(await s.repairLostSession()).toBe(false);
+            expect(run).toHaveBeenCalledTimes(1);
+        });
+
+        it('only checks on macOS, and not when the probe fails', async () => {
+            expect(await setup({ files: [BIN], platform: 'linux', run: lookups('u', '501') }).s.repairLostSession()).toBe(false);
+            const failing = setup({
+                files: [BIN],
+                run: async file => {
+                    if (file === '/usr/bin/id') return { stdout: 'u', stderr: '' };
+                    throw new Error('no core');
+                },
+            });
+            expect(await failing.s.repairLostSession()).toBe(false);
+            expect(failing.run).toHaveBeenCalledTimes(2);
+        });
+    });
 });

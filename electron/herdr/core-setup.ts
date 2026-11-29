@@ -205,6 +205,33 @@ export class HerdrCoreSetup {
         return this.track('starting', () => this.startWith(bin));
     }
 
+    /**
+     * macOS: restarts a running core that outlived its login session; true
+     * when it did. The core detaches from launchd, so after the user logs
+     * out and back in it keeps the old session's bootstrap port, which
+     * nothing answers any more. Every program it starts then fails to look
+     * the user up: `id -un` prints the bare uid, and ssh stops with "No user
+     * exists for uid 501", so git fetch and push in a Herdr terminal fail
+     * until the core restarts. Alma's own lookup has to work first: a
+     * restart from a dead session would only land in it again.
+     */
+    async repairLostSession(): Promise<boolean> {
+        if (this.platform !== 'darwin' || this.pending) return false;
+        const bin = this.binary();
+        if (!bin) return false;
+        const bareUid = (out: string) => /^\d+$/.test(out.trim());
+        try {
+            const own = await this.run('/usr/bin/id', ['-un'], { timeout: 5_000, env: this.env });
+            if (!own.stdout.trim() || bareUid(own.stdout)) return false;
+            const core = await this.run(bin, ['exec', '/usr/bin/id -un'], { timeout: 10_000, env: this.env });
+            if (!bareUid(core.stdout)) return false;
+        } catch {
+            return false;
+        }
+        console.warn('[herdr] Herdr Core outlived its login session (its programs cannot look the user up); restarting it');
+        return this.track('starting', () => this.startWith(bin, 'restart'));
+    }
+
     private track(phase: 'installing' | 'starting', work: () => Promise<void>): Promise<boolean> {
         this.busy = phase;
         this.error = undefined;
@@ -236,18 +263,18 @@ export class HerdrCoreSetup {
      * core hands its environment to every terminal it opens, and Alma's own
      * (opened from the Dock) has no PATH to the user's claude or codex.
      */
-    private async startWith(bin: string): Promise<void> {
+    private async startWith(bin: string, verb: 'start' | 'restart' = 'start'): Promise<void> {
         if (this.platform === 'win32') {
-            await this.run(bin, ['server', 'start'], { timeout: 30_000, env: this.env });
+            await this.run(bin, ['server', verb], { timeout: 30_000, env: this.env });
             return;
         }
         const shell = this.env.SHELL && path.isAbsolute(this.env.SHELL) ? this.env.SHELL : '/bin/zsh';
         const quoted = `'${bin.replace(/'/g, `'\\''`)}'`;
         try {
-            await this.run(shell, ['-ilc', `exec ${quoted} server start`], { timeout: 30_000, env: this.env, noTerminal: true });
+            await this.run(shell, ['-ilc', `exec ${quoted} server ${verb}`], { timeout: 30_000, env: this.env, noTerminal: true });
         } catch (err) {
             // A login shell that fails (a broken rc file, no such shell) shouldn't keep herdr down.
-            await this.run(bin, ['server', 'start'], { timeout: 30_000, env: this.env }).catch(() => {
+            await this.run(bin, ['server', verb], { timeout: 30_000, env: this.env }).catch(() => {
                 throw err;
             });
         }

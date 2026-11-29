@@ -628,6 +628,8 @@ export class HerdrService {
         if (this.setup && process.env.ALMA_HERDR_AUTOSTART !== '0') {
             void this.hub.check().then(online => {
                 if (!online && this.setup!.binary()) void this.ensureOnline();
+                // A core left from before a logout can't run git over ssh (repairLostSession).
+                else if (online && this.hub.backends().core) void this.setup!.repairLostSession();
             });
         }
     }
