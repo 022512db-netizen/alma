@@ -174,7 +174,8 @@ func entryIsDir(dir string, e os.DirEntry) bool {
 	if e.IsDir() {
 		return true
 	}
-	if e.Type()&os.ModeSymlink == 0 {
+	// A Windows junction is ModeIrregular, not ModeSymlink, since Go 1.23.
+	if e.Type()&(os.ModeSymlink|os.ModeIrregular) == 0 {
 		return false
 	}
 	st, err := os.Stat(filepath.Join(dir, e.Name()))

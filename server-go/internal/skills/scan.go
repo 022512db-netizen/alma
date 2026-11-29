@@ -88,7 +88,10 @@ func scanDirDepth(dir, source string, depth int) []*jsonx.Object {
 	for _, e := range entries {
 		skillDir := filepath.Join(dir, e.Name())
 		isDir := e.IsDir()
-		if !isDir && e.Type()&os.ModeSymlink != 0 {
+		// A Windows junction (mklink /J, what Magpie links skills with) is
+		// ModeIrregular since Go 1.23, not ModeSymlink: Node's readdir calls it
+		// a link and follows it, so Go follows it too.
+		if !isDir && e.Type()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 			st, err := os.Stat(skillDir)
 			if err != nil {
 				continue

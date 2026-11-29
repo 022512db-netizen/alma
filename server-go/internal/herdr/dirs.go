@@ -141,7 +141,7 @@ func listFolders(dir string, hidden bool, home string) (*folderListing, *dirsErr
 		}
 		if e.IsDir() {
 			dirs = append(dirs, name)
-		} else if e.Type()&os.ModeSymlink != 0 {
+		} else if e.Type()&(os.ModeSymlink|os.ModeIrregular) != 0 { // a junction is ModeIrregular on Windows
 			if st, err := os.Stat(filepath.Join(p, name)); err == nil && st.IsDir() {
 				linked = append(linked, name)
 			}
