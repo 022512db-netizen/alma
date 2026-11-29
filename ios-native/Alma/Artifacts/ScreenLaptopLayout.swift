@@ -135,9 +135,17 @@ private struct ScreenLaptopPostureReader: ViewModifier {
 
     func body(content: Content) -> some View {
         observingHinge(content)
-            .onGeometryChange(for: Geometry.self) { g in
-                Geometry(size: g.size, divisions: ScreenLaptopPosture.divisions(in: g))
-            } action: { geometry = $0 }
+            // Measured under the keyboard: the hinge stays where it is when
+            // the keyboard comes up. Measured above it, the room left
+            // (466×373 on a Duo) had no hinge in it and was wider than
+            // tall, so a fold with the keyboard up never made the laptop.
+            .background {
+                Color.clear
+                    .onGeometryChange(for: Geometry.self) { g in
+                        Geometry(size: g.size, divisions: ScreenLaptopPosture.divisions(in: g))
+                    } action: { geometry = $0 }
+                    .ignoresSafeArea(.keyboard)
+            }
             // The first answer at once (the page opens as the phone is),
             // every later one once it has held.
             .onChange(of: laptop, initial: true) { _, now in
