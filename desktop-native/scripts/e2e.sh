@@ -37,7 +37,9 @@ go)
 	;;
 esac
 pid=$!
-trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null; rm -rf "$sandbox"' EXIT
+# The server ends itself with SIGKILL on macOS (electron/headless/hard-exit.ts),
+# so wait reports 137; under set -e that would replace the suite's status.
+trap 'kill $pid 2>/dev/null; wait $pid 2>/dev/null || true; rm -rf "$sandbox"' EXIT
 i=0
 until curl -fs "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; do
 	i=$((i + 1))
