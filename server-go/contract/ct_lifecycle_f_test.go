@@ -145,7 +145,18 @@ func lifecycleF5Check(t *testing.T, from int) {
 		return
 	}
 	first, http := "row first pushed by Go", "POST /__alma_go/turn/row"
-	if lifecycleF5InGo() {
+	if lifecycleF5InGo() && lifecycleLocalRowInGo() {
+		// G7d step 2: Go writes the first row itself; nothing is pushed.
+		eventually(t, 10*time.Second, "assistant row written in Go", func() bool {
+			return b27Count(t, from, "[turn-row] thread ", ": assistant row ", " written in Go") == 1
+		})
+		if k := b27Count(t, from, first); k != 0 {
+			t.Errorf("%d row first push(es) with the row written in Go", k)
+		}
+		if k := b27Count(t, from, http); k != 0 {
+			t.Errorf("%d /turn/row request(s) with F5 on", k)
+		}
+	} else if lifecycleF5InGo() {
 		eventually(t, 10*time.Second, "row first pushed by Go", func() bool { return b27Count(t, from, first) == 1 })
 		if k := b27Count(t, from, http); k != 0 {
 			t.Errorf("%d /turn/row request(s) with F5 on", k)
@@ -153,6 +164,12 @@ func lifecycleF5Check(t *testing.T, from int) {
 	} else if k := b27Count(t, from, "pushed by Go", "] turn ", ": row "); k != 0 {
 		t.Errorf("%d pushed row line(s) with F5 off", k)
 	}
+}
+
+// lifecycleLocalRowInGo: G7d step 2 writes the turn's assistant row in Go
+// (turns.localRowInGo).
+func lifecycleLocalRowInGo() bool {
+	return os.Getenv("ALMA_NODE_GEN_LOCAL_ROW") != "1"
 }
 
 func lifecycleF6InGo() bool {
