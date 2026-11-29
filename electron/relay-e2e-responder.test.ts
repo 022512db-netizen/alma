@@ -11,6 +11,7 @@ vi.mock('./user-question', () => ({ subscribeUserQuestions: () => () => {}, goUs
 const { RelayE2EResponder, RESPONSE_WINDOW_BYTES } = await import('./relay-e2e-responder');
 
 const BODY_BYTES = 1024 * 1024;
+const PAGE = Buffer.from(JSON.stringify({ items: Array.from({ length: 400 }, (_, i) => ({ id: `m${i}`, text: 'tool output line '.repeat(20) })) }));
 let server: http.Server;
 let lastEtagRequest: http.IncomingHttpHeaders = {};
 let port = 0;
@@ -29,6 +30,9 @@ beforeAll(async () => {
                 res.writeHead(200, { 'content-type': 'application/json', etag: 'W/"v1"' });
                 res.end('{"thread":true}');
             }
+        } else if (req.url === '/page') {
+            res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'content-length': String(PAGE.byteLength) });
+            res.end(PAGE);
         } else if (req.url === '/big') {
             res.writeHead(200, { 'content-type': 'application/octet-stream' });
             res.end(Buffer.alloc(BODY_BYTES, 7));
@@ -156,3 +160,37 @@ describe('RelayE2EResponder conditional requests', () => {
     });
 });
 
+
+describe('RelayE2EResponder gzip', () => {
+    const body = (frames: Record<string, unknown>[], id: string) =>
+        Buffer.concat(frames.filter(f => f.t === 'hchunk' && f.id === id).map(f => Buffer.from(f.b as Uint8Array)));
+    const head = (frames: Record<string, unknown>[], id: string) =>
+        frames.find(f => f.t === 'hres' && f.id === id)?.headers as Record<string, string>;
+
+    it('packs a JSON answer for a phone that asks, and only then', async () => {
+        const { gunzipSync } = await import('node:zlib');
+        const { phone, responder, frames, ended } = await connect(false);
+        await phone.sendFrame({ t: 'hreq', id: 'g1', method: 'GET', path: '/page', headers: { 'x-alma-gzip': '1' } });
+        await phone.sendFrame({ t: 'hreq', id: 'g2', method: 'GET', path: '/page', headers: {} });
+        await until(() => ended('g1') && ended('g2'));
+        expect(head(frames, 'g1')['content-encoding']).toBe('gzip');
+        expect(Number(head(frames, 'g1')['content-length'])).toBe(body(frames, 'g1').byteLength);
+        expect(body(frames, 'g1').byteLength).toBeLessThan(PAGE.byteLength / 4);
+        expect(gunzipSync(body(frames, 'g1')).equals(PAGE)).toBe(true);
+        expect(head(frames, 'g2')['content-encoding']).toBeUndefined();
+        expect(body(frames, 'g2').equals(PAGE)).toBe(true);
+        responder.destroy();
+    });
+
+    it('leaves small, unsized and binary answers as they are', async () => {
+        const { gzipsAnswer } = await import('./relay-e2e-responder');
+        const json = { 'content-type': 'application/json', 'content-length': '100000' };
+        expect(gzipsAnswer(true, json)).toBe(true);
+        expect(gzipsAnswer(false, json)).toBe(false);
+        expect(gzipsAnswer(true, { ...json, 'content-length': '200' })).toBe(false);
+        expect(gzipsAnswer(true, { 'content-type': 'application/json' })).toBe(false);
+        expect(gzipsAnswer(true, { ...json, 'content-encoding': 'br' })).toBe(false);
+        expect(gzipsAnswer(true, { ...json, 'content-type': 'text/event-stream' })).toBe(false);
+        expect(gzipsAnswer(true, { ...json, 'content-type': 'image/png' })).toBe(false);
+    });
+});

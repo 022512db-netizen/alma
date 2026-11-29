@@ -246,7 +246,8 @@ final class RelayBackend: Backend, @unchecked Sendable {
     static let resendWindow: Duration = .seconds(30)
 
     func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
-        let headers = identity?.headers(headers) ?? headers
+        var headers = identity?.headers(headers) ?? headers
+        headers[Self.gzipHeader] = "1"
         let tunnel = tunnel
         let shutDown = shutDown
         let response = try await Self.deliver(
@@ -256,10 +257,44 @@ final class RelayBackend: Backend, @unchecked Sendable {
             connect: { try await tunnel.connect() }
         ) {
             let (head, stream) = try await tunnel.request(method: method, path: path, headers: headers, body: body)
-            return HTTPResponse(status: head.status, headers: head.headers, body: try await Self.readBody(stream))
+            return try Self.unpacked(HTTPResponse(status: head.status, headers: head.headers, body: try await Self.readBody(stream)))
         }
         identity?.inspect(response)
         return response
+    }
+
+    /// Asks the computer to gzip a whole JSON or text answer: nothing in the
+    /// tunnel is compressed otherwise, and a Herdr chat page is half a
+    /// megabyte of JSON that gzip makes a fifth of (Discord: Sloan). An older
+    /// Alma ignores it and answers as before. Android RelayBackend the same.
+    static let gzipHeader = "x-alma-gzip"
+
+    /// The answer as the server wrote it: a gzipped body unpacked, its
+    /// encoding and length dropped from the headers.
+    static func unpacked(_ r: HTTPResponse) throws -> HTTPResponse {
+        guard let key = r.headers.keys.first(where: { $0.caseInsensitiveCompare("content-encoding") == .orderedSame }),
+              r.headers[key]?.lowercased() == "gzip" else { return r }
+        guard let body = gunzip(r.body) else { throw URLError(.cannotDecodeContentData) }
+        let headers = r.headers.filter { k, _ in
+            k.caseInsensitiveCompare("content-encoding") != .orderedSame && k.caseInsensitiveCompare("content-length") != .orderedSame
+        }
+        var out = HTTPResponse(status: r.status, headers: headers, body: body)
+        out.interrupted = r.interrupted
+        return out
+    }
+
+    /// A gzip member: skip its header, inflate the raw deflate stream.
+    static func gunzip(_ data: Data) -> Data? {
+        let b = [UInt8](data)
+        guard b.count > 18, b[0] == 0x1f, b[1] == 0x8b, b[2] == 8 else { return nil }
+        let flags = b[3]
+        var i = 10
+        if flags & 0x04 != 0, i + 2 <= b.count { i += 2 + (Int(b[i]) | Int(b[i + 1]) << 8) }
+        if flags & 0x08 != 0 { while i < b.count, b[i] != 0 { i += 1 }; i += 1 }
+        if flags & 0x10 != 0 { while i < b.count, b[i] != 0 { i += 1 }; i += 1 }
+        if flags & 0x02 != 0 { i += 2 }
+        guard i < b.count - 8 else { return nil }
+        return try? (Data(b[i..<(b.count - 8)]) as NSData).decompressed(using: .zlib) as Data
     }
 
     /// Runs `attempt` and, when the link drops under it, again on the next

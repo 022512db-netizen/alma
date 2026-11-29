@@ -11,6 +11,8 @@
 // frames on the bridged tunnel socket.
 
 import WebSocket from 'ws';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import { E2ESession } from '../src/lib/relayE2E/session';
 import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../src/lib/handoffApprovals';
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
@@ -46,6 +48,31 @@ const LAN_INFO_PATH = '/__alma_lan__';
 const BODY_ACK_BYTES = 256 * 1024;
 /** Answered in-process from a whole body; a streamed body for them is gathered first, up to this. */
 const SMALL_BODY_LIMIT = 64 * 1024;
+
+const gzipAsync = promisify(gzip);
+/** The request header a phone sends to take a whole answer gzipped. */
+export const GZIP_REQUEST_HEADER = 'x-alma-gzip';
+/** Below this an answer goes as it is: the saving wouldn't pay for the work. */
+const GZIP_MIN_BYTES = 8 * 1024;
+/** Above this it goes as it is too: it is read whole before it is packed. */
+const GZIP_MAX_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Whether an answer is packed for a phone that asked (`x-alma-gzip: 1`):
+ * nothing goes through the tunnel compressed, and a Herdr chat page of 60
+ * turns is 0.5 MB of JSON that gzip makes a fifth of — on a slow network the
+ * phone waited for all of it, and a big tab timed out (Discord: Sloan). Only
+ * an answer with a known length, JSON or text, and not already encoded: a
+ * stream (events, a live body) has to arrive as it is written.
+ */
+export function gzipsAnswer(asked: boolean, headers: Record<string, string>): boolean {
+    if (!asked || headers['content-encoding']) return false;
+    const length = Number(headers['content-length']);
+    if (!Number.isFinite(length) || length < GZIP_MIN_BYTES || length > GZIP_MAX_BYTES) return false;
+    const type = (headers['content-type'] ?? '').toLowerCase();
+    if (type.startsWith('text/event-stream')) return false;
+    return type.startsWith('application/json') || type.startsWith('text/');
+}
 /**
  * With a phone that acknowledges what it has received (`rw: 1`), at most this
  * much response body is on its way at once, over every request together.
@@ -295,6 +322,24 @@ export class RelayE2EResponder {
         });
     }
 
+    /** Sends a piece of a response body; false once it has no reader. */
+    private async sendBody(id: string, value: Uint8Array): Promise<boolean> {
+        if (!this.httpAborts.has(id)) return false;
+        for (let offset = 0; offset < value.length; offset += CHUNK_SIZE) {
+            // Wait for room before each chunk: the sealed frames
+            // of other responses (a snapshot, a screen read) then
+            // queue behind at most a few chunks of this body, not
+            // all of it, and a slow uplink can't buffer megabytes.
+            await this.waitForWindow(id);
+            await this.drain();
+            if (this.destroyed || !this.httpAborts.has(id)) return false;
+            const chunk = value.subarray(offset, offset + CHUNK_SIZE);
+            if (this.session.usesResponseWindow()) this.unackedResponse += chunk.byteLength;
+            await this.session.sendFrame({ t: 'hchunk', id, b: chunk });
+        }
+        return true;
+    }
+
     private async proxyHttp(req: HttpRequestFrame): Promise<void> {
         const { id } = req;
         const controller = new AbortController();
@@ -305,8 +350,13 @@ export class RelayE2EResponder {
         const streamed = req.stream && hasBody ? this.openStreamedBody(id) : null;
         try {
             const headers: Record<string, string> = {};
+            let wantsGzip = false;
             for (const [key, value] of Object.entries(req.headers || {})) {
                 const k = key.toLowerCase();
+                if (k === GZIP_REQUEST_HEADER) {
+                    wantsGzip = value === '1';
+                    continue;
+                }
                 if (k === 'host' || k === 'connection' || k === 'content-length' || k === 'accept-encoding' || k === 'x-alma-phone-proof') continue;
                 if (typeof value === 'string') headers[k] = value;
             }
@@ -351,25 +401,26 @@ export class RelayE2EResponder {
                 if (k === 'connection' || k === 'keep-alive' || k === 'transfer-encoding') return;
                 resHeaders[k] = value;
             });
-            this.send({ t: 'hres', id, status: response.status, headers: resHeaders });
-
-            if (response.body) {
-                const reader = response.body.getReader();
-                for (;;) {
-                    const { done, value } = await reader.read();
-                    if (done) break;
-                    if (!this.httpAborts.has(id)) return;
-                    for (let offset = 0; offset < value.length; offset += CHUNK_SIZE) {
-                        // Wait for room before each chunk: the sealed frames
-                        // of other responses (a snapshot, a screen read) then
-                        // queue behind at most a few chunks of this body, not
-                        // all of it, and a slow uplink can't buffer megabytes.
-                        await this.waitForWindow(id);
-                        await this.drain();
-                        if (this.destroyed || !this.httpAborts.has(id)) return;
-                        const chunk = value.subarray(offset, offset + CHUNK_SIZE);
-                        if (this.session.usesResponseWindow()) this.unackedResponse += chunk.byteLength;
-                        await this.session.sendFrame({ t: 'hchunk', id, b: chunk });
+            if (response.body && gzipsAnswer(wantsGzip, resHeaders)) {
+                const raw = Buffer.from(await response.arrayBuffer());
+                if (!this.httpAborts.has(id)) return;
+                const packed = await gzipAsync(raw);
+                if (!this.httpAborts.has(id)) return;
+                const smaller = packed.byteLength < raw.byteLength;
+                if (smaller) {
+                    resHeaders['content-encoding'] = 'gzip';
+                    resHeaders['content-length'] = String(packed.byteLength);
+                }
+                this.send({ t: 'hres', id, status: response.status, headers: resHeaders });
+                if (!(await this.sendBody(id, smaller ? packed : raw))) return;
+            } else {
+                this.send({ t: 'hres', id, status: response.status, headers: resHeaders });
+                if (response.body) {
+                    const reader = response.body.getReader();
+                    for (;;) {
+                        const { done, value } = await reader.read();
+                        if (done) break;
+                        if (!(await this.sendBody(id, value))) return;
                     }
                 }
             }

@@ -7,10 +7,12 @@ package mobilerelay
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -356,6 +358,8 @@ func (r *Responder) openHTTPRequestLocked(req *jsonx.Object) func() {
 		path = "undefined"
 	}
 	headers := requestHeaders(req.Val("headers"))
+	wantsGzip := headers.Get(GzipRequestHeader) == "1"
+	headers.Del(GzipRequestHeader)
 	inline, _ := req.Val("b").([]byte)
 	return func() {
 		defer func() {
@@ -434,6 +438,19 @@ func (r *Responder) openHTTPRequestLocked(req *jsonx.Object) func() {
 			status, resHeaders, resBody = resp.StatusCode, responseHeaders(resp.Header), resp.Body
 		}
 		defer resBody.Close()
+		if GzipsAnswer(wantsGzip, resHeaders) {
+			raw, err := io.ReadAll(resBody)
+			if err != nil {
+				herr(terminated)
+				return
+			}
+			if packed := gzipBytes(raw); len(packed) < len(raw) {
+				resHeaders.Set("content-encoding", "gzip")
+				resHeaders.Set("content-length", strconv.Itoa(len(packed)))
+				raw = packed
+			}
+			resBody = io.NopCloser(bytes.NewReader(raw))
+		}
 		r.send(frameOf("t", "hres", "id", rawID, "status", float64(status), "headers", resHeaders))
 		buf := make([]byte, chunkSize)
 		for {
@@ -591,4 +608,50 @@ func (r *Responder) maxMessage() int {
 		return tunnelMaxMessage
 	}
 	return tunnelMaxMessage / 4 * 3
+}
+
+// GzipRequestHeader is the request header a phone sends to take a whole
+// answer gzipped (electron/relay-e2e-responder.ts).
+const GzipRequestHeader = "x-alma-gzip"
+
+const (
+	gzipMinBytes = 8 * 1024
+	gzipMaxBytes = 64 * 1024 * 1024
+)
+
+// GzipsAnswer is whether an answer is packed for a phone that asked: nothing
+// goes through the tunnel compressed, and a Herdr chat page of 60 turns is
+// 0.5 MB of JSON that gzip makes a fifth of (Discord: Sloan). Only an answer
+// with a known length, JSON or text, and not already encoded: a stream has
+// to arrive as it is written.
+func GzipsAnswer(asked bool, h *jsonx.Object) bool {
+	if !asked || h == nil {
+		return false
+	}
+	get := func(k string) string {
+		if _, ok := h.Get(k); !ok {
+			return ""
+		}
+		return jsonx.ToString(h.Val(k))
+	}
+	if get("content-encoding") != "" {
+		return false
+	}
+	n, err := strconv.Atoi(get("content-length"))
+	if err != nil || n < gzipMinBytes || n > gzipMaxBytes {
+		return false
+	}
+	t := strings.ToLower(get("content-type"))
+	if strings.HasPrefix(t, "text/event-stream") {
+		return false
+	}
+	return strings.HasPrefix(t, "application/json") || strings.HasPrefix(t, "text/")
+}
+
+func gzipBytes(b []byte) []byte {
+	var out bytes.Buffer
+	w := gzip.NewWriter(&out)
+	_, _ = w.Write(b)
+	_ = w.Close()
+	return out.Bytes()
 }

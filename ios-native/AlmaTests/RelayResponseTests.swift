@@ -51,4 +51,17 @@ final class RelayResponseTests: XCTestCase {
         }
         XCTAssertLessThan(ResponseAcks.step, 256 * 1024)
     }
+
+    /// A whole answer may come gzipped (`x-alma-gzip: 1`, Discord: Sloan);
+    /// the caller sees it as the server wrote it. Android RelayGzipTest too.
+    func testAGzippedAnswerIsUnpacked() throws {
+        let packed = Data(base64Encoded: "H4sIAAAAAAACE6tWyixJzS1Wsoo21DHSMY6trR4VGBUYFSBfAAA/4pNVUgMAAA==")!
+        let r = try RelayBackend.unpacked(HTTPResponse(status: 200, headers: ["content-type": "application/json", "content-encoding": "gzip", "content-length": "\(packed.count)"], body: packed))
+        XCTAssertEqual(String(decoding: r.body, as: UTF8.self), String(repeating: #"{"items":[1,2,3]}"#, count: 50))
+        XCTAssertNil(r.headers["content-encoding"])
+        XCTAssertNil(r.headers["content-length"])
+        XCTAssertEqual(r.headers["content-type"], "application/json")
+        let plain = HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: Data("{}".utf8))
+        XCTAssertEqual(try RelayBackend.unpacked(plain).body, plain.body)
+    }
 }

@@ -308,14 +308,30 @@ class RelayBackend(origin: URI, code: String) : Backend {
             alive = { !closed },
             connect = { tunnel.connect() },
         ) {
-            val (head, stream) = tunnel.request(method, path, headers, body)
-            HttpResponse(head.status, head.headers, stream.readAll())
+            val (head, stream) = tunnel.request(method, path, headers + (GZIP_HEADER to "1"), body)
+            unpacked(HttpResponse(head.status, head.headers, stream.readAll()))
         }
     }
 
     companion object {
         /** How long a request cut off by a dropped link keeps trying for a new one. */
         const val RESEND_WINDOW_MS = 30_000L
+
+        /** Asks the computer to gzip a whole JSON or text answer: nothing in
+         *  the tunnel is compressed otherwise, and a Herdr chat page is half a
+         *  megabyte of JSON that gzip makes a fifth of (Discord: Sloan). An
+         *  older Alma ignores it and answers as before. */
+        const val GZIP_HEADER = "x-alma-gzip"
+
+        /** The answer as the server wrote it: a gzipped body unpacked, its
+         *  encoding and length dropped from the headers. */
+        fun unpacked(r: HttpResponse): HttpResponse {
+            val key = r.headers.keys.firstOrNull { it.equals("content-encoding", ignoreCase = true) } ?: return r
+            if (!r.headers[key].equals("gzip", ignoreCase = true)) return r
+            val body = java.util.zip.GZIPInputStream(r.body.inputStream()).use { it.readBytes() }
+            val headers = r.headers.filterKeys { !it.equals("content-encoding", ignoreCase = true) && !it.equals("content-length", ignoreCase = true) }
+            return HttpResponse(r.status, headers, body, r.interrupted)
+        }
     }
 
     override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?): Pair<RelayResponseHead, TunnelBody> {
