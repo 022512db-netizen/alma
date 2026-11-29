@@ -143,7 +143,7 @@ struct ScreenFullView: View {
                                fills: !(shownLaptop || deckShown), underTop: barTop,
                                onRooms: { rooms = $0 }) {
                 content.opacity(pictureOpacity)
-            }
+            } side: { deckSide($0) }
         }
         .onScreenLaptopPosture { now in
             guard hostFolded == nil else { return }
@@ -175,6 +175,13 @@ struct ScreenFullView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { topBarBottom = $0 }
                 .modifier(ScreenLaptopReach(progress: progress, reach: reach))
                 .opacity(veil)
+                // Folded, the bar is on the deck beside the trackpad: over
+                // the lid it covered the top of the Mac's screen (a Duo
+                // half folded, 2026-11-29). It goes as the deck lights.
+                .opacity(barOnDeck ? 0 : 1)
+                .allowsHitTesting(!barOnDeck)
+                .accessibilityHidden(barOnDeck)
+                .animation(M.enter.animation(barOnDeck ? M.darkOut : M.lightIn), value: barOnDeck)
         }
         .overlay(alignment: .bottom) {
             VStack(spacing: 0) {
@@ -560,110 +567,16 @@ struct ScreenFullView: View {
     /// sideways, while the Screen tab's (no glass) always did (Discord: jym).
     private var topBar: some View {
         HStack(spacing: 8) {
-            Button(action: close) {
-                Image(systemName: "xmark")
-                    .font(.footnote.weight(.semibold))
-                    .frame(width: 30, height: 30)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.pressable)
-            .foregroundStyle(Theme.Text.primary)
-            .floatingChrome(Circle(), interactive: false)
-            .accessibilityLabel("Close")
+            closeButton
 
             Spacer(minLength: 0)
 
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(live.bound ? Theme.accent : Theme.Text.tertiary)
-                    .frame(width: 6, height: 6)
-                // Whole or not at all: upright, the bar's buttons leave it
-                // a few letters, and "15…" says nothing the dot doesn't.
-                ViewThatFits(in: .horizontal) {
-                    Text(statusText)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.Text.secondary)
-                        .lineLimit(1)
-                        .contentTransition(.opacity)
-                        .animation(Motion.snappy, value: live.clipboardNotice)
-                        .animation(Motion.snappy, value: live.windowClosedNotice)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            guard live.link != nil else { return }
-                            Haptics.selection()
-                            withAnimation(Motion.snappy) { linkDetail.toggle() }
-                        }
-                        .accessibilityAddTraits(live.link != nil ? .isButton : [])
-                    Color.clear.frame(width: 0, height: 0)
-                        .accessibilityLabel(statusText)
-                }
-                if zoom.scale > 1 {
-                    Button {
-                        Haptics.selection()
-                        withAnimation(Motion.snappy) { zoom = PageZoom() }
-                    } label: { Text("1×").font(.footnote.weight(.medium)) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Theme.Text.primary)
-                }
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 30)
-            .floatingChrome(Capsule(), interactive: false)
+            statusPill
 
             Spacer(minLength: 0)
 
-            if live.windowsSupported {
-                ScreenTargetButton(live: live, floating: true) { live.openTargetPicker(on: .fullScreen) }
-                    .layoutPriority(1)
-            } else if live.displays.count > 1 {
-                ScreenDisplayMenu(live: live, side: 30)
-                    .floatingChrome(Circle(), interactive: false)
-            }
-
-            if horizontal != .regular, !laptop {
-                Button(action: turn) {
-                    Image(systemName: landscape ? "rectangle.portrait.rotate" : "rectangle.landscape.rotate")
-                        .font(.footnote.weight(.semibold))
-                        .frame(width: 30, height: 30)
-                        .contentShape(Circle())
-            }
-            .buttonStyle(.pressable)
-            .foregroundStyle(Theme.Text.primary)
-            .floatingChrome(Circle(), interactive: false)
-            .accessibilityLabel(landscape ? "Turn upright" : "Turn sideways")
-            }
-
-            if live.bound {
-                ScreenMouseModeButton(live: live, floating: true)
-            }
-
-            ScreenMicButton(live: live, prominent: true)
-                .floatingChrome(Circle(), interactive: false)
-
-            Button {
-                Haptics.selection()
-                if laptop {
-                    laptopChoice = false
-                } else {
-                    withAnimation(Motion.snappy) { keysShown = !showsKeys }
-                }
-            } label: {
-                Image(systemName: showsKeys || laptop ? "keyboard.chevron.compact.down" : "keyboard")
-                    .font(.footnote.weight(.semibold))
-                    .frame(width: 30, height: 30)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.pressable)
-            .foregroundStyle(Theme.Text.primary)
-            .floatingChrome(Circle(), interactive: false)
-            .disabled(!live.bound && !laptop)
-            .accessibilityLabel(showsKeys || laptop ? "Hide keys" : "Show keys")
-            // Long press: the laptop layout by hand (an iPad, a Duo held flat).
-            .contextMenu {
-                Toggle(isOn: Binding(get: { laptop }, set: { laptopChoice = $0 })) {
-                    Label("Laptop layout", systemImage: "laptopcomputer")
-                }
-            }
+            targetControl
+            toggleButtons
         }
         // With nothing above it (sideways, the status bar hidden), the bar
         // met the screen's top edge 6 points down and the end buttons sat in
@@ -672,6 +585,184 @@ struct ScreenFullView: View {
         .padding(.top, barTopInset == 0 ? 12 : 6)
         .padding(.bottom, 6)
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { barTopInset = $0 }
+    }
+
+    /// The bar on the deck, folded: close and the status left of the
+    /// trackpad, Control and the toggles two by two right of it, as a
+    /// laptop keeps its controls below the screen rather than on it.
+    @ViewBuilder private func deckSide(_ edge: HorizontalEdge) -> some View {
+        if edge == .leading {
+            VStack(alignment: .leading, spacing: 6) {
+                closeButton
+                deckStatus
+            }
+        } else {
+            VStack(alignment: .trailing, spacing: 6) {
+                HStack(spacing: 6) {
+                    targetControlCompact
+                    if live.bound { ScreenMouseModeButton(live: live, floating: true) }
+                }
+                HStack(spacing: 6) {
+                    micButton
+                    keysButton
+                }
+            }
+        }
+    }
+
+    /// The bar is on the deck: the keys are lit and have room for it.
+    private var barOnDeck: Bool {
+        rooms.barOnDeck && deckShown && (lit || (openedByFold && !landedOnce))
+    }
+
+    private var closeButton: some View {
+        Button(action: close) {
+            Image(systemName: "xmark")
+                .font(.footnote.weight(.semibold))
+                .frame(width: 30, height: 30)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.pressable)
+        .foregroundStyle(Theme.Text.primary)
+        .floatingChrome(Circle(), interactive: false)
+        .accessibilityLabel("Close")
+    }
+
+    private var statusPill: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(live.bound ? Theme.accent : Theme.Text.tertiary)
+                .frame(width: 6, height: 6)
+            // Whole or not at all: upright, the bar's buttons leave it
+            // a few letters, and "15…" says nothing the dot doesn't.
+            ViewThatFits(in: .horizontal) {
+                Text(statusText)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .lineLimit(1)
+                    .contentTransition(.opacity)
+                    .animation(Motion.snappy, value: live.clipboardNotice)
+                    .animation(Motion.snappy, value: live.windowClosedNotice)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        guard live.link != nil else { return }
+                        Haptics.selection()
+                        withAnimation(Motion.snappy) { linkDetail.toggle() }
+                    }
+                    .accessibilityAddTraits(live.link != nil ? .isButton : [])
+                Color.clear.frame(width: 0, height: 0)
+                    .accessibilityLabel(statusText)
+            }
+            if zoom.scale > 1 {
+                Button {
+                    Haptics.selection()
+                    withAnimation(Motion.snappy) { zoom = PageZoom() }
+                } label: { Text("1×").font(.footnote.weight(.medium)) }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.Text.primary)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 30)
+        .floatingChrome(Capsule(), interactive: false)
+    }
+
+    /// The status under the close button: its parts a line each, to fit
+    /// the narrow room ("1920 × 1080", "417 kbit/s"); the detail, longer,
+    /// is the bar's.
+    private var deckStatus: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Circle()
+                .fill(live.bound ? Theme.accent : Theme.Text.tertiary)
+                .frame(width: 6, height: 6)
+            // One line per part: a size shrinks to fit, it never wraps.
+            VStack(alignment: .leading, spacing: 1) {
+                ForEach(Array(statusText.components(separatedBy: " · ").enumerated()), id: \.offset) { _, part in
+                    Text(part)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+            }
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(Theme.Text.secondary)
+            .contentTransition(.opacity)
+        }
+        .padding(.leading, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(statusText)
+    }
+
+    @ViewBuilder private var targetControl: some View {
+        if live.windowsSupported {
+            ScreenTargetButton(live: live, floating: true) { live.openTargetPicker(on: .fullScreen) }
+                .layoutPriority(1)
+        } else if live.displays.count > 1 {
+            ScreenDisplayMenu(live: live, side: 30)
+                .floatingChrome(Circle(), interactive: false)
+        }
+    }
+
+    @ViewBuilder private var targetControlCompact: some View {
+        if live.windowsSupported {
+            ScreenTargetButton(live: live, floating: true, compact: true) { live.openTargetPicker(on: .fullScreen) }
+        } else if live.displays.count > 1 {
+            ScreenDisplayMenu(live: live, side: 30)
+                .floatingChrome(Circle(), interactive: false)
+        }
+    }
+
+    @ViewBuilder private var toggleButtons: some View {
+        if horizontal != .regular, !laptop {
+            Button(action: turn) {
+                Image(systemName: landscape ? "rectangle.portrait.rotate" : "rectangle.landscape.rotate")
+                    .font(.footnote.weight(.semibold))
+                    .frame(width: 30, height: 30)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.pressable)
+            .foregroundStyle(Theme.Text.primary)
+            .floatingChrome(Circle(), interactive: false)
+            .accessibilityLabel(landscape ? "Turn upright" : "Turn sideways")
+        }
+
+        if live.bound {
+            ScreenMouseModeButton(live: live, floating: true)
+        }
+
+        micButton
+        keysButton
+    }
+
+    private var micButton: some View {
+        ScreenMicButton(live: live, prominent: true)
+            .floatingChrome(Circle(), interactive: false)
+    }
+
+    private var keysButton: some View {
+        Button {
+            Haptics.selection()
+            if laptop {
+                laptopChoice = false
+            } else {
+                withAnimation(Motion.snappy) { keysShown = !showsKeys }
+            }
+        } label: {
+            Image(systemName: showsKeys || laptop ? "keyboard.chevron.compact.down" : "keyboard")
+                .font(.footnote.weight(.semibold))
+                .frame(width: 30, height: 30)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.pressable)
+        .foregroundStyle(Theme.Text.primary)
+        .floatingChrome(Circle(), interactive: false)
+        .disabled(!live.bound && !laptop)
+        .accessibilityLabel(showsKeys || laptop ? "Hide keys" : "Show keys")
+        // Long press: the laptop layout by hand (an iPad, a Duo held flat).
+        .contextMenu {
+            Toggle(isOn: Binding(get: { laptop }, set: { laptopChoice = $0 })) {
+                Label("Laptop layout", systemImage: "laptopcomputer")
+            }
+        }
     }
 
     @ViewBuilder private var bottomBar: some View {

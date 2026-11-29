@@ -420,6 +420,9 @@ struct ScreenLaptopReach: ViewModifier, Animatable {
 struct ScreenLaptopRooms: Equatable {
     var full: CGRect = .zero
     var clearAt: Double = 0.5
+    /// The deck has room beside its trackpad for the page's bar: folded,
+    /// the bar goes there, off the picture.
+    var barOnDeck = false
 }
 
 // MARK: - Layout
@@ -428,7 +431,9 @@ struct ScreenLaptopRooms: Equatable {
 /// hinge, the keyboard and trackpad below. Unfolded, `screen` has the whole
 /// room. The screen keeps its place in the tree either way, so the live
 /// picture in it is never rebuilt (a rebuilt video view shows black).
-struct ScreenLaptopLayout<Screen: View>: View {
+/// `side` is the page's bar, split for either side of the trackpad: on a
+/// laptop the lid is all screen, its controls are on the deck.
+struct ScreenLaptopLayout<Screen: View, Side: View>: View {
     let live: ScreenLiveModel
     /// Laid out as the laptop, the screen in the top half: only once the
     /// fold is at rest there. On the way, the screen keeps the whole room
@@ -456,6 +461,7 @@ struct ScreenLaptopLayout<Screen: View>: View {
     var underTop: CGFloat? = nil
     var onRooms: (ScreenLaptopRooms) -> Void = { _ in }
     @ViewBuilder let screen: () -> Screen
+    @ViewBuilder let side: (HorizontalEdge) -> Side
 
     /// Holds the phone's keyboard claim, so no bar under this page raises
     /// the software keyboard over these keys.
@@ -501,14 +507,17 @@ struct ScreenLaptopLayout<Screen: View>: View {
             let from = origin.map { $0.offsetBy(dx: -global.minX, dy: -global.minY) } ?? full
             let metrics = ScreenLaptopMetrics(size: deck.size)
             let keysTop = deck.minY + metrics.top
+            let deckBottom = folded ? g.safeAreaInsets.bottom : deckInset
+            let holdsBar = ScreenLaptopMetrics(size: CGSize(width: deck.width, height: max(0, deck.height - deckBottom))).holdsBar
             let clear = from.maxY <= keysTop || from.maxY <= lid.maxY
                 ? 0 : (from.maxY - keysTop) / (from.maxY - lid.maxY)
             let rooms = ScreenLaptopRooms(full: full.offsetBy(dx: global.minX, dy: global.minY),
-                                          clearAt: min(max(Double(clear), ScreenLaptopMotion.lightFloor), 0.9))
+                                          clearAt: min(max(Double(clear), ScreenLaptopMotion.lightFloor), 0.9),
+                                          barOnDeck: holdsBar)
             ZStack(alignment: .top) {
                 if deckShown || deckReady {
-                    ScreenLaptopDeck(live: live, picture: lid.size, bottomInset: folded ? g.safeAreaInsets.bottom : deckInset,
-                                     lit: lit && deckShown)
+                    ScreenLaptopDeck(live: live, picture: lid.size, bottomInset: deckBottom,
+                                     lit: lit && deckShown, side: side)
                         .frame(width: deck.width, height: deck.height)
                         .offset(x: deck.minX, y: deck.minY)
                         .opacity(deckShown ? 1 : 0)
@@ -584,11 +593,13 @@ struct ScreenLaptopLayout<Screen: View>: View {
 /// room (a short half keeps only the keys; the picture is a trackpad too).
 /// They light up like a backlight: row by row from the hinge, the trackpad
 /// last; they go dark together.
-private struct ScreenLaptopDeck: View {
+private struct ScreenLaptopDeck<Side: View>: View {
     let live: ScreenLiveModel
     let picture: CGSize
     let bottomInset: CGFloat
     let lit: Bool
+    /// The page's bar, either side of the trackpad, when there is room.
+    let side: (HorizontalEdge) -> Side
 
     var body: some View {
         GeometryReader { g in
@@ -596,9 +607,20 @@ private struct ScreenLaptopDeck: View {
             VStack(spacing: m.gap) {
                 ScreenLaptopKeyboard(live: live, metrics: m, lit: lit)
                 if let pad = m.trackpad {
-                    ScreenLaptopTrackpad(live: live, picture: picture)
-                        .frame(width: pad.width, height: pad.height)
-                        .modifier(ScreenLaptopBacklight(lit: lit, order: ScreenLaptopKeys.rows.count))
+                    HStack(spacing: m.gap) {
+                        if m.holdsBar {
+                            side(.leading)
+                                .frame(width: m.padSide, height: pad.height, alignment: .topLeading)
+                        }
+                        ScreenLaptopTrackpad(live: live, picture: picture)
+                            .frame(width: pad.width, height: pad.height)
+                        if m.holdsBar {
+                            side(.trailing)
+                                .frame(width: m.padSide, height: pad.height, alignment: .topTrailing)
+                        }
+                    }
+                    .modifier(ScreenLaptopBacklight(lit: lit, order: ScreenLaptopKeys.rows.count))
+                    .accessibilityHidden(!lit)
                 }
             }
             .padding(.top, m.top)

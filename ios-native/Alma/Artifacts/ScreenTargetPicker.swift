@@ -16,6 +16,8 @@ struct ScreenTargetButton: View {
     let live: ScreenLiveModel
     /// On the full-screen page's floating chrome rather than the status line.
     var floating = false
+    /// The glyph alone, a round button (the laptop's deck, beside the trackpad).
+    var compact = false
     let action: () -> Void
 
     var body: some View {
@@ -24,28 +26,37 @@ struct ScreenTargetButton: View {
             Log.view.info("screen: Control pressed (\(floating ? "full screen" : "page"))")
             action()
         } label: {
-            HStack(spacing: 6) {
+            if compact {
                 glyph
-                Text(label)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(Theme.Text.secondary)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.Text.primary)
+                    .frame(width: 30, height: 30)
+                    .contentShape(Circle())
+            } else {
+                HStack(spacing: 6) {
+                    glyph
+                    Text(label)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(Theme.Text.secondary)
+                }
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(Theme.Text.primary)
+                .padding(.leading, 8)
+                .padding(.trailing, 10)
+                .frame(height: floating ? 30 : 26)
+                .background {
+                    if !floating { Capsule().fill(Theme.Surface.composer) }
+                }
+                .contentShape(Capsule())
+                .animation(Motion.snappy, value: label)
             }
-            .font(.footnote.weight(.medium))
-            .foregroundStyle(Theme.Text.primary)
-            .padding(.leading, 8)
-            .padding(.trailing, 10)
-            .frame(height: floating ? 30 : 26)
-            .background {
-                if !floating { Capsule().fill(Theme.Surface.composer) }
-            }
-            .contentShape(Capsule())
-            .animation(Motion.snappy, value: label)
         }
         .buttonStyle(.pressable)
-        .floatingChrome(Capsule(), interactive: false, when: floating)
+        .floatingChrome(Capsule(), interactive: false, when: floating && !compact)
+        .floatingChrome(Circle(), interactive: false, when: compact)
         .accessibilityLabel("Control")
         .accessibilityValue(label)
         .accessibilityHint("Choose the whole desktop or one window")

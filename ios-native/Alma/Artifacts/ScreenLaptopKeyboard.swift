@@ -158,6 +158,19 @@ struct ScreenLaptopMetrics: Equatable {
     }
 
     func width(_ units: CGFloat) -> CGFloat { units * unit - spacing }
+
+    /// The room either side of the trackpad, within the keyboard's width.
+    var padSide: CGFloat {
+        trackpad.map { max(0, ((keyboardWidth - $0.width) / 2 - gap).rounded(.down)) } ?? 0
+    }
+
+    /// The least room beside the trackpad for the page's bar: two round
+    /// buttons across and two down, 6 apart (a Duo's half leaves 88×95,
+    /// 67 wide in the simulator's narrower window).
+    static let barSide: CGFloat = 66
+
+    /// The page's bar sits either side of the trackpad, off the lid.
+    var holdsBar: Bool { padSide >= Self.barSide && (trackpad?.height ?? 0) >= Self.barSide }
 }
 
 // MARK: - Keyboard
