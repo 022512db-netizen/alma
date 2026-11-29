@@ -63,7 +63,7 @@ func (a *App) x3WebProxyChanged() {
 	if a.rcRemote() {
 		return // rc_net.go: a remote chat's sessions browse through its computer
 	}
-	p := x3ProxyOf(fxNetProxyGet())
+	p := x3ProxyOf(x3BrowserProxyGet())
 	x3ProxyLast.Lock()
 	same := x3ProxyLast.set && x3ProxyLast.p == p
 	x3ProxyLast.p, x3ProxyLast.set = p, true
@@ -88,7 +88,7 @@ func x3SessionProxy(sess *mygo.Session) {
 	p, set := x3ProxyLast.p, x3ProxyLast.set
 	x3ProxyLast.Unlock()
 	if !set {
-		p = x3ProxyOf(fxNetProxyGet())
+		p = x3ProxyOf(x3BrowserProxyGet())
 	}
 	x3ApplyProxy(sess, p)
 }
@@ -113,7 +113,7 @@ func x3ApplyProxy(sess *mygo.Session, p mygo.Proxy) {
 // Anything else is cancelled, as Electron does with no login handler.
 func x3ProxyAuth(pg *mygo.Page) {
 	pg.SetAuthHandler(func(req mygo.AuthRequest) mygo.AuthResponse {
-		return x3ProxyAnswer(fxNetProxyGet(), req)
+		return x3ProxyAnswer(x3BrowserProxyGet(), req)
 	})
 }
 

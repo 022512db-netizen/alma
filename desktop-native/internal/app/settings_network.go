@@ -19,16 +19,20 @@ import (
 func init() {
 	settingsPages["network"] = (*App).settingsNetwork
 	for k, v := range map[string]any{
-		"network.proxy.enabled":     false,
-		"network.proxy.type":        "http",
-		"network.proxy.host":        "",
-		"network.proxy.port":        float64(8080),
-		"network.timeout":           float64(30000),
-		"network.retryAttempts":     float64(3),
-		"network.llmTimeout":        float64(300000),
-		"network.streamIdleTimeout": float64(0),
-		"network.requestLog":        false,
-		"network.preferIpv4":        false,
+		"network.proxy.enabled":       false,
+		"network.proxy.type":          "http",
+		"network.proxy.host":          "",
+		"network.proxy.port":          float64(8080),
+		"network.timeout":             float64(30000),
+		"network.retryAttempts":       float64(3),
+		"network.llmTimeout":          float64(300000),
+		"network.streamIdleTimeout":   float64(0),
+		"network.requestLog":          false,
+		"network.preferIpv4":          false,
+		"network.browserProxy.custom": false,
+		"network.browserProxy.type":   "direct",
+		"network.browserProxy.host":   "",
+		"network.browserProxy.port":   float64(8080),
 	} {
 		settingsDefaults[k] = v
 	}
@@ -37,9 +41,14 @@ func init() {
 // netSPage is the section's own state: the proxy test in flight and its
 // result.
 type netSPage struct {
+	proxy, browser netSTest
+	timeout        float64 // the slider's value, ms, read from the setting each frame
+}
+
+// netSTest is one proxy form's test: in flight, and its result.
+type netSTest struct {
 	testing bool
 	result  *api.NetSProxyResult
-	timeout float64 // the slider's value, ms, read from the setting each frame
 }
 
 // netSLabelLH is the line box of a text-sm span inside a block whose
@@ -59,12 +68,21 @@ func (a *App) settingsNetwork(c *ui.Context, p *theme.Palette) {
 				enabled := s.on("network.proxy.enabled")
 				if sCheckbox(c.Key("proxy-enabled"), p, T("settings.network.enableProxy", "Enable Proxy"), enabled, false) {
 					if enabled {
-						st.result = nil
+						st.proxy.result = nil
 					}
 					s.set("network.proxy.enabled", !enabled)
 				}
 				if enabled {
-					a.netSProxyBlock(c, p, st)
+					a.netSProxyBlock(c, p, &st.proxy, "network.proxy")
+				}
+				// The in-app browser's own proxy (fx_relayproxy.go).
+				custom := s.on("network.browserProxy.custom")
+				if sCheckbox(c.Key("browser-proxy"), p, T("settings.network.browserProxy", "Separate proxy for the in-app browser"), custom, false) {
+					st.browser.result = nil
+					s.set("network.browserProxy.custom", !custom)
+				}
+				if custom {
+					a.netSProxyBlock(c, p, &st.browser, "network.browserProxy")
 				}
 			})
 		})
@@ -160,44 +178,57 @@ func (a *App) settingsNetwork(c *ui.Context, p *theme.Palette) {
 
 // netSProxyBlock is the indented proxy form: space-y-4 border-l-2
 // border-blue-200 pl-4 ml-2.
-func (a *App) netSProxyBlock(c *ui.Context, p *theme.Palette, st *netSPage) {
+// prefix is the settings path of the proxy it edits: network.proxy, or
+// network.browserProxy, whose types add "direct" (no proxy).
+func (a *App) netSProxyBlock(c *ui.Context, p *theme.Palette, st *netSTest, prefix string) {
 	s := &a.sw
 	T := i18n.T
 	edge := ui.Hex("#bfdbfe")
 	if p.Dark {
 		edge = ui.Hex("#bfdbfe").Alpha(0.35)
 	}
-	system := s.str("network.proxy.type") == "system"
-	ui.Column(c.Key("proxy-block")).Gap(13).Margin(0, 0, 0, 6.5).Padding(0, 0, 0, 13).
+	browser := prefix == "network.browserProxy"
+	typ := s.str(prefix + ".type")
+	system := typ == "system"
+	direct := browser && typ == "direct"
+	ui.Column(c.Key(prefix+"-block")).Gap(13).Margin(0, 0, 0, 6.5).Padding(0, 0, 0, 13).
 		BorderWidth(0, 0, 0, 2).BorderColor(edge).Children(func() {
 		ui.Column(c).Children(func() {
 			sFieldLabel(c, p, T("settings.network.proxyType", "Proxy Type"))
-			opts := []selOpt{
+			var opts []selOpt
+			if browser {
+				opts = append(opts, selOpt{"direct", T("settings.network.proxyTypeDirect", "No proxy")})
+			}
+			opts = append(opts, []selOpt{
 				{"http", "HTTP"}, {"https", "HTTPS"}, {"socks5", "SOCKS5"},
 				{"system", T("settings.network.proxyTypeSystem", "Follow system proxy")},
-			}
-			if v, ok := netSNativeSelect(c, p, "proxy-type", s.str("network.proxy.type"), opts); ok {
-				s.set("network.proxy.type", v)
+			}...)
+			if v, ok := netSNativeSelect(c, p, prefix+"-type", typ, opts); ok {
+				st.result = nil
+				s.set(prefix+".type", v)
 			}
 			if system {
 				sDesc(c, p, T("settings.network.proxyTypeSystemHint", ""), 0).Margin(6.5, 0, 0, 0)
 			}
 		})
+		if direct {
+			return
+		}
 		if !system {
 			netSGrid2(c, func() {
 				sFieldLabel(c, p, T("settings.network.proxyServer", "Proxy Server"))
-				s.netSInput(c, p, "network.proxy.host", T("settings.networkUi.hostPlaceholder", "e.g. 127.0.0.1"), false, false)
+				s.netSInput(c, p, prefix+".host", T("settings.networkUi.hostPlaceholder", "e.g. 127.0.0.1"), false, false)
 			}, func() {
 				sFieldLabel(c, p, T("settings.network.port", "Port"))
-				s.netSNumber(c, p, "network.proxy.port", T("settings.network.port", "Port"), T("settings.networkUi.portPlaceholder", "e.g. 8080"), 1, 65535, 1)
+				s.netSNumber(c, p, prefix+".port", T("settings.network.port", "Port"), T("settings.networkUi.portPlaceholder", "e.g. 8080"), 1, 65535, 1)
 			})
 			user, pass := T("settings.network.username", "Username"), T("settings.network.password", "Password")
 			netSGrid2(c, func() {
 				sFieldLabel(c, p, user)
-				s.netSInput(c, p, "network.proxy.username", user, false, true)
+				s.netSInput(c, p, prefix+".username", user, false, true)
 			}, func() {
 				sFieldLabel(c, p, pass)
-				s.netSInput(c, p, "network.proxy.password", pass, true, true)
+				s.netSInput(c, p, prefix+".password", pass, true, true)
 			})
 		}
 		ui.Row(c).Gap(9.75).AlignItems(ui.Center).Children(func() {
@@ -205,9 +236,9 @@ func (a *App) netSProxyBlock(c *ui.Context, p *theme.Palette, st *netSPage) {
 			if st.testing {
 				label = T("settings.network.testingProxy", "Testing...")
 			}
-			off := st.testing || (!system && (s.str("network.proxy.host") == "" || s.num("network.proxy.port") == 0))
-			if sButton(c.Key("test-proxy"), p, btnOutlineSm, label, off).Clicked() && !off {
-				a.netSTestProxy(st)
+			off := st.testing || (!system && (s.str(prefix+".host") == "" || s.num(prefix+".port") == 0))
+			if sButton(c.Key("test-"+prefix), p, btnOutlineSm, label, off).Clicked() && !off {
+				a.netSTestProxy(st, prefix)
 			}
 			if r := st.result; r != nil {
 				netSResult(c, p, r)
@@ -253,16 +284,20 @@ func netSResult(c *ui.Context, p *theme.Palette, r *api.NetSProxyResult) {
 
 // netSTestProxy is handleTestProxy: the proxy as it is edited goes to
 // /api/settings/test-proxy.
-func (a *App) netSTestProxy(st *netSPage) {
+func (a *App) netSTestProxy(st *netSTest, prefix string) {
 	s := &a.sw
+	enabled := s.on(prefix + ".enabled")
+	if prefix == "network.browserProxy" {
+		enabled = true // its block shows only with a proxy type
+	}
 	proxy := map[string]any{
-		"enabled": s.on("network.proxy.enabled"),
-		"type":    s.str("network.proxy.type"),
-		"host":    s.str("network.proxy.host"),
-		"port":    s.num("network.proxy.port"),
+		"enabled": enabled,
+		"type":    s.str(prefix + ".type"),
+		"host":    s.str(prefix + ".host"),
+		"port":    s.num(prefix + ".port"),
 	}
 	for _, k := range []string{"username", "password"} {
-		if v := s.str("network.proxy." + k); v != "" {
+		if v := s.str(prefix + "." + k); v != "" {
 			proxy[k] = v
 		}
 	}

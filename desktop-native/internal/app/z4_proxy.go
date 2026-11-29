@@ -53,7 +53,7 @@ type z4Forwarder struct {
 }
 
 var z4Fwd = sync.OnceValue(func() *z4Forwarder {
-	f, err := z4StartForwarder("127.0.0.1:0", fxNetProxyGet)
+	f, err := z4StartForwarder("127.0.0.1:0", x3BrowserProxyGet)
 	if err != nil {
 		log.Printf("[browser-env] proxy forwarder: %v", err)
 		return nil

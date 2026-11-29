@@ -1711,6 +1711,8 @@
             "enableProxy": "Enable Proxy",
             "proxyType": "Proxy Type",
             "proxyTypeSystem": "Follow system proxy",
+            "browserProxy": "Separate proxy for the in-app browser",
+            "proxyTypeDirect": "No proxy",
             "proxyTypeSystemHint": "Uses whatever proxy the system (or its PAC script) reports for each address, like a browser does — so a desktop proxy catches Alma without TUN/enhanced mode.",
             "proxyServer": "Proxy Server",
             "port": "Port",

@@ -26,11 +26,37 @@ func fxNetProxyGet() herdr.RemoteProxySettings {
 // normalizeProxySettings does.
 func fxNetSetProxy(network json.RawMessage) {
 	var n struct {
-		Proxy map[string]any `json:"proxy"`
+		Proxy        map[string]any `json:"proxy"`
+		BrowserProxy map[string]any `json:"browserProxy"`
 	}
 	_ = json.Unmarshal(network, &n)
 	s := fxNormProxy(n.Proxy)
 	fxNetProxy.Store(&s)
+	fxBrowserProxy.Store(fxNormBrowserProxy(n.BrowserProxy))
+}
+
+// The in-app browser's own proxy, network.browserProxy: with custom on, the
+// web views browse through it rather than through Alma's (Reported by jym
+// on Discord: a proxy for the model APIs and another for browsing). Its
+// type "direct" is no proxy.
+var fxBrowserProxy atomic.Pointer[herdr.RemoteProxySettings]
+
+func fxNormBrowserProxy(m map[string]any) *herdr.RemoteProxySettings {
+	if c, _ := m["custom"].(bool); !c {
+		return nil
+	}
+	s := fxNormProxy(m)
+	s.Enabled = m["type"] != "direct"
+	return &s
+}
+
+// x3BrowserProxyGet is the proxy the in-app browser goes through: its own
+// when one is set, otherwise Settings → Network's.
+func x3BrowserProxyGet() herdr.RemoteProxySettings {
+	if p := fxBrowserProxy.Load(); p != nil {
+		return *p
+	}
+	return fxNetProxyGet()
 }
 
 func fxNormProxy(m map[string]any) herdr.RemoteProxySettings {
