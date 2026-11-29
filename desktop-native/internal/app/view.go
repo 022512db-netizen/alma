@@ -96,7 +96,8 @@ func (a *App) View(c *ui.Context) {
 			a.artDock(c, p)
 		})
 		a.sbChrome(c, p)
-		if a.current != "" && a.backendErr == "" {
+		// The dock's rail, on a herdr chat too (hd_art.go): its one way in.
+		if (a.current != "" || a.artOwner() != "") && a.backendErr == "" {
 			a.toolRail(c, p)
 		}
 		// src_overlays.go: citation popover, reference HoverCard, message jump

@@ -4749,8 +4749,8 @@
         "noProject": "请先打开一个项目里的对话"
     },
     "artifactsUi": {
-        "dockOpen": "打开工作区面板",
-        "dockClose": "关闭工作区面板",
+        "dockFill": "铺满窗口",
+        "dockRestore": "收回（Esc）",
         "hdUnavailable": "无法从这里打开这条对话的文件夹。",
         "changeKind": {
             "code": "代码",

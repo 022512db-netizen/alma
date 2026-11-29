@@ -61,13 +61,21 @@ func TestE2EOutPanel(t *testing.T) {
 				opened = append(opened, path)
 				return nil
 			}
-			hdcE2EFixture = outPanelFixture
-			t.Cleanup(func() { hdcIsFile, edOpenAt, hdcE2EFixture = old, oldOpen, nil })
+			hdcE2EFixture, hdcE2EDock = outPanelFixture, true
+			t.Cleanup(func() { hdcIsFile, edOpenAt, hdcE2EFixture, hdcE2EDock = old, oldOpen, nil, false })
 			e := hdcE2ESetup(t, dark)
 			tt := e.tt
-			artPrefSet(hdcOutPref, true)
 			e.cur = "p2"
 			tt.Frame()
+			// Outputs is a tab of the chat's dock, as Alma Chat's: the
+			// header's own Outputs and subtasks panel is gone. The fixture's
+			// folder is not on this computer, so the dock has no workspace:
+			// Outputs needs none.
+			e.until(t, "the dock", func() bool { return e.a.artS().hd && e.a.artOwner() == "hd:local:p2" })
+			e.a.artSetTab(artTabOutputs)
+			e.a.artSetOpen(true)
+			tt.Frame()
+			e.idle(800 * time.Millisecond) // the dock slides open; its content shows once it is there
 			e.until(t, "outputs panel", func() bool { return tt.HasText("Outputs 4") && tt.HasText("index.html") })
 			// Newest first: the Edit moved launch-notes.md up; it is the preview.
 			for _, s := range []string{"launch-notes.md", "docs/report", "Today", "Attach", "+6", "app-1.0.zip", "listing.md", "docs/store"} {
@@ -138,53 +146,5 @@ func TestE2EOutPanel(t *testing.T) {
 			}
 			shot(t, tt, "out-subtasks-"+scheme)
 		})
-	}
-}
-
-// The panel slides in and out: part way through, its contents sit right of
-// where they settle; settled closed, it is gone; settled open, back.
-func TestE2EOutPanelSlides(t *testing.T) {
-	old := hdcIsFile
-	hdcIsFile = func(p string) bool { return strings.HasPrefix(p, "/Users/me/alma/docs/") }
-	hdcE2EFixture = outPanelFixture
-	t.Cleanup(func() { hdcIsFile, hdcE2EFixture = old, nil })
-	e := hdcE2ESetup(t, false)
-	tt := e.tt
-	artPrefSet(hdcOutPref, true)
-	e.cur = "p2"
-	tt.Frame()
-	e.until(t, "outputs panel", func() bool { return tt.HasText("Outputs 4") })
-	tt.Advance(500 * time.Millisecond)
-	tt.Frame()
-	x0 := e.find(t, "Outputs 4").X
-	step := func(d time.Duration) {
-		for end := d; end > 0; end -= 16 * time.Millisecond {
-			tt.Advance(16 * time.Millisecond)
-		}
-		tt.Frame()
-	}
-
-	artPrefSet(hdcOutPref, false)
-	tt.Frame()
-	step(64 * time.Millisecond)
-	if r := tt.FindAll("Outputs 4"); len(r) == 0 || r[0].X <= x0+4 {
-		t.Fatalf("closing: not sliding (settled at %v, now %v)", x0, r)
-	}
-	shot(t, tt, "out-slide-closing")
-	step(400 * time.Millisecond)
-	if tt.HasText("Outputs 4") {
-		t.Fatal("closed: the panel is still there")
-	}
-
-	artPrefSet(hdcOutPref, true)
-	tt.Frame()
-	step(64 * time.Millisecond)
-	if r := tt.FindAll("Outputs 4"); len(r) == 0 || r[0].X <= x0+4 {
-		t.Fatalf("opening: not sliding (settles at %v, now %v)", x0, r)
-	}
-	shot(t, tt, "out-slide-opening")
-	step(400 * time.Millisecond)
-	if r := e.find(t, "Outputs 4"); r.X != x0 {
-		t.Fatalf("opened: at %v, not %v", r.X, x0)
 	}
 }

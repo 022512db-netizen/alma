@@ -334,9 +334,6 @@ func (a *App) artSetOpen(open bool) {
 	s.open = open
 	if s.hd {
 		artPrefSet(artHdOpenPref, open)
-		if open && hdcOutOpen() {
-			artPrefSet(hdcOutPref, false) // one panel at the right at a time
-		}
 	}
 	a.c1ArtOpenChanged(open) // c1_art_session.go
 	// Content mounts 50ms after opening and unmounts 300ms after closing,

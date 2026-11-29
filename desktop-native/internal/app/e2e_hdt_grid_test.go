@@ -196,7 +196,7 @@ func hdtGridRun(t *testing.T, mode string, deaf bool) {
 		pl := a.palette(c)
 		a.w3Begin(pl, nil)
 		cgDocRoot(ui.Box(c).Fill().Background(pl.Background)).Children(func() {
-			ui.Column(c.Key("hdtg-main")).Fill().Padding(39, 0, 0, 266).Children(func() { a.hdsPage(c, pl) })
+			a.hdE2EPage(c, pl, "hdtg-main")
 			a.hdsSidebar(c, pl, 1)
 		})
 	}

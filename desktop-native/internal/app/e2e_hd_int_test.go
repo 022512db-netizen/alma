@@ -176,18 +176,18 @@ func TestE2EHdIntegrated(t *testing.T) {
 	for _, scheme := range []string{"light", "dark"} {
 		a.themeSetting = scheme
 		tt.SetDark(scheme == "dark")
-		if err := tt.Click("Chat"); err != nil {
-			t.Fatal(err)
-		}
+		a.artSetOpen(false)
 		away()
 		e.idle(1200 * time.Millisecond)
+		e.wait(t, "the chat, the dock closed", func() bool { return tt.HasText("sorts by last seen (p3)") && !a.artS().open })
 		shot(t, tt, "hdint-chat-"+scheme)
 
+		// The agent's screen is the dock's Terminal tab (the header has no
+		// Chat | Terminal of its own): p3's folder is not on this computer,
+		// so the dock has no workspace and the agent is its one session.
 		if err := tt.Click("Terminal"); err != nil {
 			t.Fatal(err)
 		}
-		// The chat fades out before the screen mounts; the tester clock
-		// only moves with idle.
 		e.idle(600 * time.Millisecond)
 		e.wait(t, "p3's screen", func() bool {
 			st := a.hdt().screens[herdr.LocalHostID+"|p3"]

@@ -229,7 +229,7 @@ func hdNewTabRunWith(t *testing.T, h *hdNewTabHost, before func(*testing.T, *art
 		pl := a.palette(c)
 		a.w3Begin(pl, nil)
 		cgDocRoot(ui.Box(c).Fill().Background(pl.Background)).Children(func() {
-			ui.Column(c.Key("hdnt-main")).Fill().Padding(39, 0, 0, 266).Children(func() { a.hdsPage(c, pl) })
+			a.hdE2EPage(c, pl, "hdnt-main")
 			a.hdsSidebar(c, pl, 1)
 		})
 	}
@@ -255,7 +255,7 @@ func hdNewTabRunWith(t *testing.T, h *hdNewTabHost, before func(*testing.T, *art
 		t.Fatalf("%v; texts: %s", err, strings.Join(tt.Texts(), " | "))
 	}
 	e.idle(300 * time.Millisecond)
-	// The menu's Terminal, not the pane header's Chat | Terminal.
+	// The menu's Terminal, not the dock rail's.
 	picked := false
 	for _, r := range tt.FindAll("Terminal") {
 		if r.X < 266 {

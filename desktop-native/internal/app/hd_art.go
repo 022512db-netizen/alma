@@ -11,8 +11,10 @@ package app
 //
 // Files, Commit, Terminal and Browser read the workspace as for a thread.
 // Changes, which for a thread lists its file writes, lists what the chat's
-// own tool calls wrote and edited. Tools, Outputs (herdr has its panel) and
-// Mentions are thread things, left out.
+// own tool calls wrote and edited, and Outputs the files and subagents its
+// tool calls made. Terminal has the agent's own terminal first (hd_term.go).
+// Tools and Mentions are thread things, left out. The dock opens from the
+// rail, as a thread's.
 
 import (
 	"context"
@@ -79,6 +81,13 @@ func artHdNew() *artState {
 	s := &artState{hd: true, tab: artTabFiles, width: artDefaultWidth, explorerW: artExplorerDefault}
 	s.railPinned = artPrefBool("alma:artifact-rail-pinned", true)
 	s.open = artPrefBool(artHdOpenPref, false)
+	// The chat's Outputs panel of before is the dock's Outputs tab now:
+	// left open, the dock opens on it once.
+	if artPrefBool(hdcOutPref, false) {
+		artPrefSet(hdcOutPref, false)
+		artPrefSet(artHdOpenPref, true)
+		s.open, s.tab = true, artTabOutputs
+	}
 	s.contentVisible = s.open
 	return s
 }
@@ -189,7 +198,7 @@ func (a *App) artHdBind(owner string) {
 // artHdTab is whether a tab is in a herdr chat's dock.
 func artHdTab(id string) bool {
 	switch id {
-	case artTabTools, artTabOutputs, artTabMentions:
+	case artTabTools, artTabMentions:
 		return false
 	}
 	return true
@@ -208,8 +217,7 @@ var artHdTabs = func() []artTab {
 
 // artHdFrame keeps the Changes tab's rows, the chat's own writes and
 // edits, in step with the chat (worked out again only when its tool calls
-// change), and puts the herdr Outputs panel away while the dock is open:
-// one panel at the right at a time.
+// change).
 func (a *App) artHdFrame() {
 	s := a.artS()
 	if !s.hd || s.threadID == "" || s.threadID != a.artOwner() {
@@ -347,23 +355,6 @@ func (a *App) artHdUnavailable(c *ui.Context, p *theme.Palette, msg string) {
 	ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Padding(13).Children(func() {
 		ui.Text(c, msg).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Center)
 	})
-}
-
-// artHdToggle is the herdr header's dock button.
-func (a *App) artHdToggle(c *ui.Context, p *theme.Palette) {
-	s := a.artS()
-	if !s.hd {
-		return
-	}
-	g := ghostIcon{w: 26, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}
-	label := i18n.T("artifactsUi.dockOpen", "Open workspace panel")
-	if s.open {
-		g.fg = p.Foreground
-		label = i18n.T("artifactsUi.dockClose", "Close workspace panel")
-	}
-	if g.build(c.Key("hdc-dock-toggle"), p, artIFolderTree, label).Clicked() {
-		a.artToggle()
-	}
 }
 
 // artHdSend sends text to the herdr chat owner is, as its composer would.

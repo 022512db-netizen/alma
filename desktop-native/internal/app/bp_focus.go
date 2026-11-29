@@ -37,15 +37,27 @@ func (a *App) bpFocusActive() bool {
 		// Closing the dock ends focus mode (it is not persisted).
 		b.focusMode = false
 	}
+	if b.focusMode && artIsHd(b.focusOwner) && (a.artOwner() != b.focusOwner || a.cvRoute() != b.focusRoute) {
+		// A herdr chat's fill is that pane's: another pane (a shell's
+		// screen is in the main area, a new tab's before herdr lists it)
+		// opens beside its dock.
+		b.focusMode = false
+	}
 	return b.focusMode
 }
 
 // bpSetFocus enters or leaves focus mode; the composer starts as a pill.
 func (a *App) bpSetFocus(on bool) {
 	b := a.bpS()
-	b.focusMode = on
+	b.focusMode, b.focusOwner, b.focusRoute = on, a.artOwner(), a.cvRoute()
 	b.fcExpanded, b.fcHidden = false, false
 }
+
+// artSetFill is the dock tab bar's fill button: focus mode, for every tab
+// and for a herdr chat's dock as for a thread's. The browser's toolbar had
+// a button of its own for it, and a herdr chat's Terminal a second way to
+// a full-size terminal; the one button replaces both.
+func (a *App) artSetFill(on bool) { a.bpSetFocus(on) }
 
 // bpFocusDockWidth is resolveDockWidth in focus mode: all the width the
 // main sidebar leaves.
@@ -112,7 +124,9 @@ func (a *App) bpFocusPulse() (current string, recent []string) {
 
 // bpFloating draws the floating composer stack while focus mode is on.
 func (a *App) bpFloating(c *ui.Context, p *theme.Palette) {
-	if !a.bpFocusActive() {
+	// A herdr chat's dock fills without it: its composer is the chat's,
+	// and what fills there is mostly the agent's terminal, typed into.
+	if !a.bpFocusActive() || a.current == "" {
 		return
 	}
 	b := a.bpS()

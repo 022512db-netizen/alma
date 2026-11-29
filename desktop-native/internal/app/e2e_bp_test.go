@@ -3,6 +3,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -62,7 +63,20 @@ func TestE2EBpBrowser(t *testing.T) {
 			e.idle(800 * time.Millisecond)
 
 			t3.loading = false
-			a.bpSetFocus(true)
+			// The dock tab bar's fill button, the one way to fill for every
+			// tab (the browser's toolbar has no focus button of its own).
+			if tt.HasText("Focus mode (full-width preview)") {
+				t.Error("the browser toolbar still has its own focus button")
+			}
+			tt.Move(600, 300)
+			e.idle(300 * time.Millisecond)
+			shot(t, tt, name("b6b-fill-button"))
+			if err := tt.Click("Fill the window"); err != nil {
+				t.Fatalf("%v; texts: %s", err, strings.Join(tt.Texts(), " | "))
+			}
+			if !a.bpFocusActive() {
+				t.Fatal("the fill button did not fill")
+			}
 			tt.Move(600, 300)
 			e.idle(1200 * time.Millisecond)
 			shot(t, tt, name("b7-focus-pill"))
@@ -83,7 +97,9 @@ func TestE2EBpBrowser(t *testing.T) {
 			tt.Move(640, 810)
 			e.idle(1000 * time.Millisecond)
 			shot(t, tt, name("b10-focus-tucked"))
-			a.bpSetFocus(false)
+			if err := tt.Click("Restore (Esc)"); err != nil {
+				t.Fatalf("%v; texts: %s", err, strings.Join(tt.Texts(), " | "))
+			}
 			e.idle(1000 * time.Millisecond)
 			if a.bpFocusActive() {
 				t.Fatal("focus mode did not end")

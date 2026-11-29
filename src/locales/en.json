@@ -4759,8 +4759,8 @@
         "noProject": "Open a chat in a project first"
     },
     "artifactsUi": {
-        "dockOpen": "Open workspace panel",
-        "dockClose": "Close workspace panel",
+        "dockFill": "Fill the window",
+        "dockRestore": "Restore (Esc)",
         "hdUnavailable": "This chat's folder can't be opened from here.",
         "changeKind": {
             "code": "Code",

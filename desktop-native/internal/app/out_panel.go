@@ -659,64 +659,9 @@ func (a *App) hdcOutputs(ps *hdcPaneSt, items []herdr.ChatItem) ([]outFile, []ou
 	return st.files, st.tasks
 }
 
+// hdcOutPref was the herdr chat's own Outputs panel, open or not; the
+// dock's Outputs tab took its place (hd_art.go reads it once).
 const hdcOutPref = "herdr.outputsPanel"
-
-// hdcOutOpen is whether herdr chats show the panel, kept across launches.
-func hdcOutOpen() bool { return artPrefBool(hdcOutPref, false) }
-
-// The panel's slide: in on a strong ease-out, out a little faster.
-const (
-	hdcOutInDur  = 240 * time.Millisecond
-	hdcOutOutDur = 180 * time.Millisecond
-)
-
-type hdcOutVKey struct{}
-
-// hdcOutSlide is how far the panel is in, 0 to 1, kept on the pane's row.
-func hdcOutSlide(root ui.Element, open bool) float32 {
-	if open {
-		return root.AnimateWith(hdcOutVKey{}, 1, hdcOutInDur, hdcEaseOut)
-	}
-	return root.AnimateWith(hdcOutVKey{}, 0, hdcOutOutDur, hdcEaseOut)
-}
-
-// hdcOutputsPanel is the panel at the right of a herdr chat, v of the way
-// in. The chat takes its new width once, as the panel is opened or
-// closed, and the panel only moves: laying a long chat out again at each
-// width of a slide took longer than a frame (TestE2EOutPanelSlideCost).
-// Opening, the panel's slot is there at once and the panel slides into
-// it; closing (over), the slot is gone and the panel slides off over the
-// chat's right edge, clipped there.
-func (a *App) hdcOutputsPanel(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPaneSt, v float32, over bool) {
-	st := s.store.State()
-	items := herdr.WithCommandEchoes(st.Items, st.Queued, ps.echoes)
-	files, tasks := a.hdcOutputs(ps, items)
-	panel := func() {
-		e := ui.Column(c.Key("hdc-out-content")).Width(outPanelW).Shrink(0).FillHeight().MinHeight(0).
-			Background(p.Background).BorderWidth(0, 0, 0, 1).BorderColor(p.Border)
-		if over {
-			e.Absolute().Top(0).Bottom(0).Right(0)
-		}
-		if v < 1 {
-			e.Translate(outPanelW*(1-v), 0).Opacity(v)
-		}
-		e.Children(func() {
-			a.outPanel(c, p, &ps.out, files, tasks, outOps{
-				attach: func(f outFile) {
-					d := s.draft(ps.key)
-					d.text = outMention(d.text, f.rel)
-					d.caret, d.focus = len([]rune(d.text)), true
-				},
-				reveal: func(f outFile) { a.rcReveal(f.abs) },
-			})
-		})
-	}
-	if over {
-		ui.Box(c.Key("hdc-out-over")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Clip().IgnoreInput(true).Children(panel)
-		return
-	}
-	ui.Column(c.Key("hdc-out")).Width(outPanelW).Shrink(0).FillHeight().MinHeight(0).Clip().Children(panel)
-}
 
 // outMention puts @path at the end of text, a space apart.
 func outMention(text, path string) string {
@@ -820,6 +765,10 @@ func outParseTime(s string) time.Time {
 
 // artOutputsTab is the dock's Outputs tab.
 func (a *App) artOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
+	if s.hd {
+		a.artHdOutputsTab(c, p, s)
+		return
+	}
 	var files []outFile
 	var tasks []outTask
 	if ts := a.states[s.threadID]; ts != nil && ts.data != nil {
@@ -828,6 +777,34 @@ func (a *App) artOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 	ui.Column(c.Key("art-outputs")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		a.outPanel(c, p, &s.outputs, files, tasks, outOps{
 			attach: func(f outFile) { a.artMentionPath(s, f.rel) },
+			reveal: func(f outFile) { a.rcReveal(f.abs) },
+		})
+	})
+}
+
+// artHdOutputsTab is the Outputs tab of a herdr chat's dock: the chat's
+// files and subagents; a file goes into the chat's composer.
+func (a *App) artHdOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
+	var files []outFile
+	var tasks []outTask
+	hs := a.hdcSt()
+	sel := a.hdcSelection()
+	var ps *hdcPaneSt
+	if sel != nil && hs.store != nil && hs.key == sel.HostID+":"+sel.Pane.ID {
+		ps = hs.pane(sel)
+		st := hs.store.State()
+		files, tasks = a.hdcOutputs(ps, herdr.WithCommandEchoes(st.Items, st.Queued, ps.echoes))
+	}
+	ui.Column(c.Key("art-outputs")).Grow(1).FillWidth().MinHeight(0).Children(func() {
+		a.outPanel(c, p, &s.outputs, files, tasks, outOps{
+			attach: func(f outFile) {
+				if sel == nil || ps == nil {
+					return
+				}
+				d := hs.draft(ps.key)
+				d.text = outMention(d.text, f.rel)
+				d.caret, d.focus = len([]rune(d.text)), true
+			},
 			reveal: func(f outFile) { a.rcReveal(f.abs) },
 		})
 	})

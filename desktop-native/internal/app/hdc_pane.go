@@ -44,6 +44,13 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 	// herdr forgets the session for a moment while a restart has the agent
 	// quit: stay on the chat through it.
 	chatCapable := pane.OpensAsChat() || restart.Running()
+	// A chat's terminal is the agent's session in the dock's Terminal tab
+	// (hd_term.go); only a pane with no folder, and so no dock, still
+	// switches its main area between the two.
+	if chatCapable && ps.mode == "screen" && pane.Cwd != "" {
+		ps.mode = "chat"
+		a.hdcShowAgentTerm()
+	}
 	current := ps.mode
 	if current == "" {
 		current = "screen"
@@ -57,8 +64,9 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 
 	tp := a.hdtPaneOf(sel)
 	root := ui.Row(c.Key("hdc-root")).Grow(1).FillWidth().FillHeight().MinHeight(0)
-	outOpen := current == "chat" && hdcOutOpen()
-	outV := hdcOutSlide(root, outOpen)
+	if r := a.hdcRailPad(root); r > 0 {
+		root.Padding(0, r, 0, 0)
+	}
 	root.Children(func() {
 		ui.Column(c.Key("hdc-main")).Grow(1).FillHeight().MinHeight(0).MinWidth(0).Children(func() {
 			a.hdcHeader(c, p, sel, ps, restart, chatCapable, current)
@@ -91,16 +99,7 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 					a.hdtScreen(c.Key("hdc-screen-"+pane.ID), p, tp)
 				}
 			})
-			// Closing, the panel slides off over the chat, which already
-			// has its width back.
-			if !outOpen && outV > 0.002 {
-				a.hdcOutputsPanel(c, p, s, ps, outV, true)
-			}
 		})
-		// out_panel.go: outputs and subtasks, sliding in and out.
-		if outOpen {
-			a.hdcOutputsPanel(c, p, s, ps, outV, false)
-		}
 		// The docked simulator sits right of the pane column (PaneView).
 		a.hdtSimulatorDock(c.Key("hdc-dock"), p, tp)
 	})
@@ -186,7 +185,10 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 				a.navigate(herdr.PaneRoute(sel.HostID, sel.Siblings[i].ID)) // n3b: a Link, which asks for no focus
 			}
 		}
-		if chatCapable {
+		// Outputs and subtasks, Files, Changes, the shells and the agent's own
+		// terminal are the dock's (hd_art.go, hd_term.go), opened from its
+		// rail as a thread's: the header has no second way to them.
+		if chatCapable && pane.Cwd == "" {
 			on := 0
 			if current == "screen" {
 				on = 1
@@ -194,22 +196,6 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 			labels := []string{i18n.T("herdr.pane.chat", "Chat"), i18n.T("herdr.pane.screen", "Terminal")}
 			if i := hdcSegments(c, p, "hdc-mode", i18n.T("herdr.pane.view", "View"), labels, nil, on, false); i >= 0 {
 				ps.mode = []string{"chat", "screen"}[i]
-			}
-		}
-		if sel.Pane.Cwd != "" {
-			a.artHdToggle(c, p) // hd_art.go: the workspace panel, as a thread's
-		}
-		if current == "chat" {
-			open := hdcOutOpen()
-			g := ghostIcon{w: 26, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}
-			if open {
-				g.fg = p.Foreground
-			}
-			if g.build(c.Key("hdc-out-toggle"), p, outIPanel, i18n.T("outputs.toggle", "Outputs and subtasks")).Clicked() {
-				artPrefSet(hdcOutPref, !open)
-				if !open && a.artS().open {
-					a.artSetOpen(false) // one panel at the right at a time
-				}
 			}
 		}
 		a.hdtSimulatorButton(c.Key("hdc-sim"), p, a.hdtPaneOf(sel))

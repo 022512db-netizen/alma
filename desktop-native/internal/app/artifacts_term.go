@@ -71,6 +71,9 @@ type artTermState struct {
 	pasteReq   bool
 	metrics    artTermMetrics
 	close      artTermCloseAsk // ux60_term_close.go
+	// agentWant asks for the herdr agent's own terminal (hd_term.go) once
+	// the sessions are loaded: a load starts by clearing active.
+	agentWant bool
 }
 
 func (st *artTermState) bind(a *App, s *artState) {
@@ -175,7 +178,7 @@ func (st *artTermState) load(a *App, s *artState) {
 					st.add(a, r.ID, r.Name).project = true
 				}
 			}
-			if len(st.sessions) > 0 && st.activeSession() == nil {
+			if len(st.sessions) > 0 && st.activeSession() == nil && st.active != artTermAgentID {
 				st.active = st.sessions[0].id
 			}
 			st.counter = max(st.counter, len(rows))
@@ -470,15 +473,22 @@ func (a *App) artTerminalTab(c *ui.Context, p *theme.Palette, s *artState, visib
 	if !visible {
 		return
 	}
+	agent, agentName := a.artHdAgentTerm(s) // hd_term.go: a herdr chat's agent
+	a.artHdAgentPick(s, agent)
+	onAgent := agent != nil && st.active == artTermAgentID
 	ss := st.activeSession()
-	if ss == nil && len(st.sessions) > 0 {
+	if ss == nil && !onAgent && len(st.sessions) > 0 {
 		st.active = st.sessions[0].id
 		ss = st.sessions[0]
 	}
 	ui.Column(c.Key("art-term")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		a.artTermToolbar(c, p, s, ss)
+		a.artTermToolbar(c, p, s, ss, agent, agentName)
 		a.artTermCloseDialog(c, p, s) // ux60_term_close.go
 		ui.Column(c.Key("art-term-area")).Grow(1).FillWidth().MinHeight(0).Background(p.Background).Clip().Children(func() {
+			if onAgent {
+				a.artHdAgentScreen(c, p, s, agent)
+				return
+			}
 			if ss == nil {
 				a.artTermEmpty(c, p, s)
 				return
@@ -495,13 +505,19 @@ func (a *App) artTerminalTab(c *ui.Context, p *theme.Palette, s *artState, visib
 const artTermTextNudge = 0.5
 
 // artTermToolbar is the session strip: tabs, +, status and Restart.
-func (a *App) artTermToolbar(c *ui.Context, p *theme.Palette, s *artState, active *artTermSession) {
+func (a *App) artTermToolbar(c *ui.Context, p *theme.Palette, s *artState, active *artTermSession, agent *hdtPane, agentName string) {
 	st := &s.term
 	// h-9 is 29.25; Chromium snaps its bottom edge down to the device pixel
 	// and the native layout rounds it up, so 29 lands the border where it does.
 	ui.Row(c.Key("art-term-bar")).FillWidth().Height(29).Shrink(0).Padding(0, 3.25).AlignItems(ui.Center).
 		Background(p.Muted.Alpha(0.3)).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(1.625).Clip().Children(func() {
+			if agent != nil {
+				a.artHdAgentTab(c.Key("tt-agent"), p, s, agent, agentName) // hd_term.go
+			}
+			if !a.artReady() {
+				return // a herdr chat's agent alone (hd_term.go)
+			}
 			var kill string
 			for _, ss := range st.sessions {
 				if a.artTermTabButton(c.Key("tt-"+ss.id), p, ss, ss == active) {

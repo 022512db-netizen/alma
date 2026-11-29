@@ -169,9 +169,10 @@ func TestE2EHdArtifacts(t *testing.T) {
 			e.cur = "p2"
 			tt.Frame()
 			e.until(t, "p2's transcript", func() bool { return tt.HasText("Say bye in main as well.") })
-			// The route follows once the herdr host is connected; the toggle
-			// is drawn on the frame after that.
-			e.until(t, "the dock toggle", func() bool { return tt.HasText("Open workspace panel") })
+			// The route follows once the herdr host is connected; the rail
+			// is drawn on the frame after that. It is the dock's one way in:
+			// the header has no Chat | Terminal, no panel buttons.
+			e.until(t, "the dock's rail", func() bool { return tt.HasText("Outputs") && tt.HasText("Changes") })
 			s := a.artS()
 			if !s.hd {
 				t.Fatal("the herdr page's dock is not the herdr state")
@@ -179,7 +180,15 @@ func TestE2EHdArtifacts(t *testing.T) {
 			if s.open {
 				t.Fatal("the dock starts open")
 			}
-			if err := tt.Click("Open workspace panel"); err != nil {
+			for _, gone := range []string{"Open workspace panel", "Outputs and subtasks", "View"} {
+				if tt.HasText(gone) {
+					t.Errorf("the header still has %q", gone)
+				}
+			}
+			tt.Move(640, 5)
+			e.idle(800 * time.Millisecond)
+			shot(t, tt, name("closed"))
+			if err := tt.Click("Files"); err != nil {
 				t.Fatalf("%v; texts: %s", err, strings.Join(tt.Texts(), " | "))
 			}
 			e.until(t, "p2's workspace", func() bool { return s.open && !s.binding && s.wsID != "" && s.threadID == "hd:local:p2" })
@@ -229,6 +238,43 @@ func TestE2EHdArtifacts(t *testing.T) {
 				e.idle(1200 * time.Millisecond)
 				return ss
 			}
+			// Outputs: what the chat wrote, as the chat's panel listed it.
+			a.artSetTab(artTabOutputs)
+			e.until(t, "p2's outputs", func() bool {
+				for _, x := range tt.Texts() {
+					if strings.HasPrefix(x, "Outputs ") {
+						return tt.HasText("new-file.txt")
+					}
+				}
+				return false
+			})
+			tt.Move(640, 5)
+			e.idle(800 * time.Millisecond)
+			shot(t, tt, name("outputs"))
+
+			// The agent's own terminal is the Terminal tab's first session.
+			a.artSetTab(artTabTerminal)
+			e.until(t, "the agent's session", func() bool { return s.term.active == artTermAgentID && tt.HasText("Claude") })
+			e.until(t, "the agent's screen", func() bool {
+				st := a.hdt().screens["local|p2"]
+				return st != nil && st.focused
+			})
+			tt.Move(640, 5)
+			e.idle(800 * time.Millisecond)
+			shot(t, tt, name("agent"))
+			// Fill: the dock takes the content area; Restore gives it back.
+			if err := tt.Click("Fill the window"); err != nil {
+				t.Fatalf("%v; texts: %s", err, strings.Join(tt.Texts(), " | "))
+			}
+			e.until(t, "filled", func() bool { return a.bpFocusActive() && !tt.HasText("Say bye in main as well.") })
+			tt.Move(640, 5)
+			e.idle(800 * time.Millisecond)
+			shot(t, tt, name("agent-filled"))
+			if err := tt.Click("Restore (Esc)"); err != nil {
+				t.Fatalf("%v; texts: %s", err, strings.Join(tt.Texts(), " | "))
+			}
+			e.until(t, "restored", func() bool { return !a.bpFocusActive() && tt.HasText("Say bye in main as well.") })
+
 			ssA := termIn(cwdA)
 			tt.Move(640, 5)
 			e.idle(500 * time.Millisecond)

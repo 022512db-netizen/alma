@@ -214,6 +214,9 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 			ui.Column(c.Key("art-dock-content")).Width(max(cw-1, 0)).FillHeight().Shrink(0).Clip().Children(func() {
 				a.artTabBar(c, p, s, winW, effW)
 				if !a.artReady() {
+					if a.artHdUnbound(c, p, s) { // hd_term.go
+						return
+					}
 					if s.hd && s.hdErr != "" {
 						a.artHdUnavailable(c, p, s.hdErr) // hd_art.go
 						return
@@ -449,7 +452,7 @@ func (a *App) artTabBar(c *ui.Context, p *theme.Palette, s *artState, winW, effW
 	}
 	// The strip's room: the dock less the padding, the border, the
 	// Outputs & Sources slot and the pin and close buttons.
-	right := float32(22.75) + a.srcResourcesDockSlotW()
+	right := float32(22.75*2) + a.srcResourcesDockSlotW()
 	if a.current != "" {
 		right += 22.75
 	}
@@ -529,6 +532,16 @@ func (a *App) artTabBar(c *ui.Context, p *theme.Palette, s *artState, winW, effW
 			if b.Clicked() {
 				artSetThreadPinned(a.current, !pinned)
 			}
+		}
+		// Fill and restore (bp_focus.go): the dock takes the content area.
+		filled := a.bpFocusActive()
+		fill := ghostIcon{w: 22.75, h: 22.75, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(0.5)}
+		ficon, flabel := bpIMaximize2, i18n.T("artifactsUi.dockFill", "Fill the window")
+		if filled {
+			ficon, flabel = bpIMinimize2, i18n.T("artifactsUi.dockRestore", "Restore (Esc)")
+		}
+		if fill.build(c.Key("art-dock-fill"), p, ficon, flabel).Clicked() {
+			a.artSetFill(!filled)
 		}
 		close := ghostIcon{w: 22.75, h: 22.75, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(0.5)}
 		if close.build(c.Key("art-dock-close"), p, artIX, i18n.T("common.close", "Close")).Clicked() {

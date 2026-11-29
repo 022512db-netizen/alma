@@ -476,13 +476,6 @@ func (a *App) bpBar(c *ui.Context, p *theme.Palette, s *artState, w *bpWs, t *bp
 					ui.Icon(c, icon).Size(9.75, 9.75).Absolute().Left(6.5).Top(4.875).IgnoreInput(true).TextColor(ifg)
 				}
 			})
-			fl, fi := i18n.T("artifactsUi.focusMode", "Focus mode (full-width preview)"), bpIMaximize2
-			if b.focusMode {
-				fl, fi = i18n.T("artifactsUi.exitFocusMode", "Exit focus mode (Esc)"), bpIMinimize2
-			}
-			if a.bpBtn(c, p, "bp-focus", fi, fl, true, false) {
-				a.bpSetFocus(!b.focusMode)
-			}
 			if a.bpBtn(c, p, "bp-clip", bpIPaperclip, i18n.T("references.scratch.addPage", "Add the whole page as a reference"), hasPage, false) {
 				a.bpAddPage(t)
 			}

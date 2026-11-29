@@ -20,7 +20,25 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
+
+// hdE2EPage is the herdr page right of a 266-wide sidebar as the window
+// lays it out: the page, its dock beside it (filling the area in fill
+// mode, as main() steps aside), and the dock's rail.
+func (a *App) hdE2EPage(c *ui.Context, pl *theme.Palette, key string) {
+	ui.Row(c.Key(key)).Fill().AlignItems(ui.Stretch).Padding(0, 0, 0, 266).Children(func() {
+		if a.bpFocusActive() {
+			a.hdcFillFrame()
+		} else {
+			ui.Column(c.Key(key+"-page")).Grow(1).MinWidth(0).Padding(39, 0, 0, 0).Children(func() { a.hdsPage(c, pl) })
+		}
+		a.artDock(c, pl)
+	})
+	if a.artOwner() != "" {
+		a.toolRail(c, pl)
+	}
+}
 
 // hdcFakeSubagent, when set, is what /api/herdr/subagent answers (a
 // func(*http.Request) any answers each request).
@@ -324,11 +342,18 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 		cgDocRoot(ui.Box(c).Fill().Background(pl.Background)).Children(func() {
 			if hdcE2EDock {
 				ui.Row(c.Key("hdc-e2e-row")).Fill().AlignItems(ui.Stretch).Padding(0, 0, 0, 266).Children(func() {
-					ui.Column(c.Key("hdc-e2e-main")).Grow(1).MinWidth(0).Padding(39, 0, 0, 0).Children(func() {
-						a.hdcPane(c, pl)
-					})
+					if a.bpFocusActive() { // the dock fills, as main() steps aside
+						a.hdcFillFrame()
+					} else {
+						ui.Column(c.Key("hdc-e2e-main")).Grow(1).MinWidth(0).Padding(39, 0, 0, 0).Children(func() {
+							a.hdcPane(c, pl)
+						})
+					}
 					a.artDock(c, pl)
 				})
+				if a.artOwner() != "" {
+					a.toolRail(c, pl) // the dock's rail, as view.go draws it
+				}
 			} else {
 				ui.Column(c.Key("hdc-e2e-main")).Fill().Padding(39, 0, 0, 266).Children(func() {
 					a.hdcPane(c, pl)

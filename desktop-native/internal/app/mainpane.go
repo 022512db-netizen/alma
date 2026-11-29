@@ -20,6 +20,7 @@ import (
 
 func (a *App) main(c *ui.Context, p *theme.Palette) {
 	if a.bpFocusActive() { // bp_focus.go: the dock has the area, the composer floats
+		a.hdcFillFrame() // hd_term.go
 		return
 	}
 	// Layout.tsx's flex-1 min-w-0 overflow-hidden: without MinWidth(0) the
