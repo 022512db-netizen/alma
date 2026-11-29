@@ -25,9 +25,10 @@ import (
 // area, so a wide window does not stretch the rows past reading width;
 // below that every page is as wide as the window lets it be.
 const (
-	sgPagePadX = 20  // content area's sides → the cards' outer edges
-	sgPagePadY = 20  // content area's top → the first card; last card → bottom
-	sgPageMaxW = 880 // the page column's widest (cards' outer width)
+	sgPagePadX   = 20  // content area's sides → the cards' outer edges
+	sgPagePadY   = 20  // content area's top → the first card; last card → bottom
+	sgPageMaxW   = 880 // the page column's widest (cards' outer width)
+	sgHeaderPadY = 13  // the section header's top and bottom (its title is swTitleLH tall)
 
 	sgCardGap  = 16 // one card, section or page-level block → the next
 	sgTitleGap = 8  // a section title → its card

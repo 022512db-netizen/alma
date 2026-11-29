@@ -489,6 +489,8 @@ const (
 	swTitleSize   = 14.625 // text-lg
 	swTitleLH     = 22.75
 	swCardRadius  = 12 // .settings-shell .rounded-* override
+	swSearchIcon  = 13 // the sidebar search field's magnifier
+	swClearIcon   = 12 // and its clear button
 	swCardPad     = 16.25
 	swCardGap     = 19.5
 	swControlH    = 29.25
@@ -563,7 +565,7 @@ func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
 		card.Background(ui.Hex("#ffffff").Alpha(0.8)).Border(1, ui.RGBA(255, 255, 255, 0.3))
 	}
 	card.Children(func() {
-		drag := ui.Row(c).Height(39).Shrink(0).DragWindow().Justify(ui.End).AlignItems(ui.Center).Padding(0, 13, 0, 0)
+		drag := ui.Row(c).Height(39).Shrink(0).DragWindow().Justify(ui.End).AlignItems(ui.Center).Padding(0, sgStep12, 0, 0)
 		if a.rcRemote() { // whose settings these are (rc_settings.go)
 			drag.Children(func() {
 				ui.Text(c, a.rcHostName()).FontSize(textXs).LineHeight(lhXs).FontWeight(500).
@@ -571,12 +573,12 @@ func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
 			})
 		}
 		// macOS System Settings-style search over the section list.
-		ui.Box(c).Padding(0, 9.75, 6.5, 9.75).Shrink(0).Children(func() {
+		ui.Box(c).Padding(0, sgStep10, sgStep6, sgStep10).Shrink(0).Children(func() {
 			ui.Box(c).Children(func() {
 				in := ui.TextInputBase(c, &s.search).PlainSelection().Placeholder(i18n.T("settings.searchSettings", "Search")).
 					PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
 					Height(22.75).Radius(swCardRadius).Background(p.Muted.Alpha(0.7)).BorderWidth(0).
-					Padding(0, 22.75, 0, 26)
+					Padding(0, sgStep4+swClearIcon+sgStep6, 0, sgStep8+swSearchIcon+sgStep4) // the clear button; the search icon
 				if s.srch.focus {
 					s.srch.focus = false
 					in.Focus()
@@ -585,14 +587,14 @@ func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
 				if in.Focused() {
 					in.InsetShadow(0, 0, 0, 2, p.Ring.Alpha(0.4))
 				}
-				ui.Icon(c, siSearch).Size(13, 13).TextColor(p.MutedForeground).Absolute().Left(8.125).Top(4.875).PassThrough()
+				ui.Icon(c, siSearch).Size(swSearchIcon, swSearchIcon).TextColor(p.MutedForeground).Absolute().Left(sgStep8).Top(4.875).PassThrough()
 				if s.search != "" {
-					x := ui.ButtonBase(c).Absolute().Right(4.875).Top(5.375).Size(12, 12).Label(i18n.T("common.clear", "Clear"))
+					x := ui.ButtonBase(c).Absolute().Right(sgStep4).Top(5.375).Size(swClearIcon, swClearIcon).Label(i18n.T("common.clear", "Clear"))
 					fg := p.MutedForeground
 					if x.Hovered() {
 						fg = p.Foreground
 					}
-					x.Children(func() { ui.Icon(c, siX).Size(12, 12).TextColor(fg) })
+					x.Children(func() { ui.Icon(c, siX).Size(swClearIcon, swClearIcon).TextColor(fg) })
 					if x.Clicked() {
 						s.search = ""
 					}
@@ -619,7 +621,7 @@ func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
 	if t.icon == nil {
 		h = 39.5 // the OpenClaw image is 20 tall
 	}
-	b := ui.ButtonBase(c.Key("nav-"+t.id)).Height(h).Padding(0, 19.5).Gap(9.75).AlignItems(ui.Center).Label(name)
+	b := ui.ButtonBase(c.Key("nav-"+t.id)).Height(h).Padding(0, sgPagePadX).Gap(sgStep10).AlignItems(ui.Center).Label(name)
 	fg := p.SidebarForeground
 	switch {
 	case active:
@@ -673,9 +675,9 @@ func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
 		// buttons sit over its right end on Windows and Linux, so it keeps
 		// clear of them and holds nothing there: Restore defaults is the
 		// active nav row's ↺ (Discord: Malpl3naInk, Been).
-		ui.Row(c).Shrink(0).Padding(13, 19.5+c.TitleBar().Right, 13, 19.5).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).
+		ui.Row(c).Shrink(0).Padding(sgHeaderPadY, sgPagePadX+c.TitleBar().Right, sgHeaderPadY, sgPagePadX).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).
 			AlignItems(ui.Center).Justify(ui.SpaceBetween).DragWindow().Hidden(w3On()).Children(func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Height(swTitleLH).Children(func() {
+			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Height(swTitleLH).Children(func() {
 				if cur.icon != nil {
 					ui.Icon(c, cur.icon).Size(swNavIcon, swNavIcon).TextColor(p.Foreground)
 				} else if cur.id != "" {
@@ -737,16 +739,16 @@ func (a *App) settingsTabBoundary(c *ui.Context, p *theme.Palette, tab string, p
 // message text-sm font-medium, the error text-xs mono muted truncate, and
 // an outline sm Try again.
 func (a *App) settingsTabError(c *ui.Context, p *theme.Palette, e string) {
-	ui.Row(c.Key("tab-error")).Padding(13).Radius(8.125).Border(1, p.Destructive.Alpha(.2)).Background(p.Destructive.Alpha(.05)).
-		Gap(9.75).AlignItems(ui.Start).Children(func() {
-		ui.Icon(c, a1iCircleAlert).Size(16.25, 16.25).Shrink(0).Margin(1.625, 0, 0, 0).TextColor(p.Destructive)
+	ui.Row(c.Key("tab-error")).Padding(sgCardPadY, sgCardPadX).Radius(sgRadius).Border(sgRule, p.Destructive.Alpha(.2)).Background(p.Destructive.Alpha(.05)).
+		Gap(sgStep10).AlignItems(ui.Start).Children(func() {
+		ui.Icon(c, a1iCircleAlert).Size(16.25, 16.25).Shrink(0).Margin(sgStep2, 0, 0, 0).TextColor(p.Destructive)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			ui.Text(c, i18n.T("settings.tabRenderError", "This settings page failed to load. The error has been reported.")).
 				FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).TextAlign(ui.Start)
-			ui.Text(c, e).Margin(3.25, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).Font(theme.FontMono).MaxLines(1).
+			ui.Text(c, e).Margin(sgStep4, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).Font(theme.FontMono).MaxLines(1).
 				TextColor(p.MutedForeground).TextAlign(ui.Start)
-			ui.Row(c).Margin(9.75, 0, 0, 0).Children(func() {
-				if g5Button(c.Key("retry"), p, g5Btn{v: g5Outline, sm: true, icon: a1iRotateCcw, iconSize: 11.375, iconGap: 4.875}, "Try again").Clicked() {
+			ui.Row(c).Margin(sgStep10, 0, 0, 0).Children(func() {
+				if g5Button(c.Key("retry"), p, g5Btn{v: g5Outline, sm: true, icon: a1iRotateCcw, iconSize: 11.375, iconGap: sgStep4}, "Try again").Clicked() {
 					delete(settingsTabErrs, a)
 				}
 			})
