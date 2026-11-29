@@ -230,12 +230,32 @@ export function extractHardFacts(text: string): HardFact[] {
         .map(e => e.fact);
 }
 
-/** A fact line of a block's "Hard facts" field, reduced to the text to look for. */
+/** A fact line of a block's "Hard facts" field without its bullet. */
+function factLine(line: string): string {
+    return trimJS(trimJS(line).replace(/^([-*]|[0-9]+\.)[ \t]+/, ''));
+}
+
+/** A fact line reduced to the text to look for. */
 function factNeedle(line: string): string {
-    let s = trimJS(line).replace(/^([-*]|[0-9]+\.)[ \t]+/, '');
-    s = trimJS(s);
+    let s = factLine(line);
     if (s.length >= 2 && s.startsWith('`') && s.endsWith('`')) s = s.slice(1, -1);
     return trimJS(s);
+}
+
+/**
+ * The identifiers in a fact line: its `code` spans, and its ASCII words of 4+
+ * characters with a digit or a slash (paths, ids, build numbers, timestamps).
+ * A line the model rewrote is covered when every identifier is still there;
+ * carrying the old wording too would grow the field at every compaction.
+ */
+function factAtoms(needle: string): string[] {
+    const atoms: string[] = [];
+    for (const m of needle.matchAll(/`([^`\n]+)`/g)) atoms.push(m[1]);
+    for (const m of needle.replace(/`[^`\n]+`/g, ' ').matchAll(/[!-~]+/g)) {
+        const word = m[0].replace(/^[("'[{<]+/, '').replace(/[)"'\]}>,.;:!?]+$/, '');
+        if (word.length >= 4 && /[0-9/]/.test(word)) atoms.push(word);
+    }
+    return atoms;
 }
 
 // ---------------------------------------------------------------------------
@@ -337,23 +357,26 @@ export function ensureActiveWork(summary: string, src: ActiveWorkSources): strin
     }
 
     // Hard facts: the previous blocks' fact lines, then the transcript's.
-    const candidates: string[] = [];
+    const candidates: { needle: string; line: string }[] = [];
     const priorFacts = [persisted?.fields.facts, previous?.fields.facts].filter((v): v is string => typeof v === 'string');
     for (const value of priorFacts) {
         for (const line of value.split('\n')) {
             const needle = factNeedle(line);
-            if (needle && !NONE_RE.test(needle)) candidates.push(needle);
+            if (needle && !NONE_RE.test(needle)) candidates.push({ needle, line: factLine(line) });
         }
     }
     const extracted = [...extractHardFacts(src.previous ?? ''), ...extractHardFacts(src.formatted)];
     const appended: string[] = [];
     const seen = new Set<string>();
     const present = (needle: string) => blockText().includes(needle) || rest.includes(needle) || appended.some(line => line.includes(needle));
-    for (const needle of candidates) {
+    for (const { needle, line } of candidates) {
         if (appended.length >= MAX_APPENDED_FACTS) break;
         if (seen.has(needle)) continue;
         seen.add(needle);
-        if (!present(needle)) appended.push(`- \`${needle}\``);
+        if (present(needle)) continue;
+        const atoms = factAtoms(needle);
+        if (atoms.length > 0 && atoms.every(present)) continue;
+        appended.push(`- ${line}`);
     }
     for (const fact of extracted) {
         if (appended.length >= MAX_APPENDED_FACTS) break;

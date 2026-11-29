@@ -173,6 +173,26 @@ describe('parseActiveWork / ensureActiveWork', () => {
         expect(ensureActiveWork(out, src({ formatted }))).toBe(out);
     });
 
+    it('does not carry an old wording of a fact line the summarizer rewrote (the field must not grow every round)', () => {
+        const line1 = '消息时间：2026-11-29T15:00:30.165Z（= 2026-11-29 23:00:30 Sun Asia/Shanghai, UTC+08:00）';
+        const line2 = `${line1}；2026-11-29T15:00:45.457Z（"好，做第 2 步。"）`;
+        const line3 = `${line2}；2026-11-29T15:01:12.977Z（咖啡）`;
+        const block = (lines: string[]) => `## Active work\n- **Original request:** six steps\n- **Hard facts (verbatim):**\n${lines.map(l => `  - ${l}`).join('\n')}`;
+        const kept = ['`分支 aw-e2e-branch`', '约束：`每一步只做一步，做完就停`', '只在用户要求时推进'];
+        let previous = ensureActiveWork(block([...kept, line1]), src({}));
+        for (const next of [line2, line3]) {
+            // The summarizer rewrote the time line and dropped the other three.
+            previous = ensureActiveWork(block([next]), src({ previous }));
+            const facts = parseActiveWork(previous)!.fields.facts!;
+            expect(facts.split('\n').filter(l => l.includes('消息时间'))).toEqual([`- ${next}`]);
+            for (const l of kept) expect(facts).toContain(`- ${l}`);
+            expect(ensureActiveWork(previous, src({ previous }))).toBe(previous);
+        }
+        // A rewrite that loses an identifier keeps the old line, as written.
+        const lossy = ensureActiveWork(block(['消息时间：2026-11-29T15:00:30.165Z']), src({ previous }));
+        expect(parseActiveWork(lossy)!.fields.facts).toContain(`- ${line3}`);
+    });
+
     it('renders the resume hint as an internal reminder carrying the block', () => {
         const block = activeWorkBlockOf(ensureActiveWork('## Active work\n- **First next action:** run the Go tests', src()));
         const hint = resumeHint(block, 'latest ask');

@@ -316,12 +316,45 @@ func ExtractHardFacts(text string) []HardFact {
 	return out
 }
 
+// awFactLine is a fact line of a block's "Hard facts" field without its bullet.
+func awFactLine(line string) string {
+	return jsTrim(awBulletRE.ReplaceAllLiteralString(jsTrim(line), ""))
+}
+
+// awFactNeedle is a fact line reduced to the text to look for.
 func awFactNeedle(line string) string {
-	s := jsTrim(awBulletRE.ReplaceAllLiteralString(jsTrim(line), ""))
+	s := awFactLine(line)
 	if len(s) >= 2 && strings.HasPrefix(s, "`") && strings.HasSuffix(s, "`") {
 		s = s[1 : len(s)-1]
 	}
 	return jsTrim(s)
+}
+
+var (
+	awCodeSpanRE   = regexp.MustCompile("`([^`\n]+)`")
+	awASCIIWordRE  = regexp.MustCompile(`[!-~]+`)
+	awWordLeadRE   = regexp.MustCompile(`^[("'\[{<]+`)
+	awWordTrailRE  = regexp.MustCompile(`[)"'\]}>,.;:!?]+$`)
+	awAtomSignalRE = regexp.MustCompile(`[0-9/]`)
+)
+
+// awFactAtoms are the identifiers in a fact line: its `code` spans, and its
+// ASCII words of 4+ characters with a digit or a slash (paths, ids, build
+// numbers, timestamps). A line the model rewrote is covered when every
+// identifier is still there; carrying the old wording too would grow the
+// field at every compaction.
+func awFactAtoms(needle string) []string {
+	var atoms []string
+	for _, m := range awCodeSpanRE.FindAllStringSubmatch(needle, -1) {
+		atoms = append(atoms, m[1])
+	}
+	for _, w := range awASCIIWordRE.FindAllString(awCodeSpanRE.ReplaceAllLiteralString(needle, " "), -1) {
+		w = awWordTrailRE.ReplaceAllLiteralString(awWordLeadRE.ReplaceAllLiteralString(w, ""), "")
+		if len(w) >= 4 && awAtomSignalRE.MatchString(w) {
+			atoms = append(atoms, w)
+		}
+	}
+	return atoms
 }
 
 // ---------------------------------------------------------------------------
@@ -493,14 +526,15 @@ func EnsureActiveWork(summary string, src ActiveWorkSources) string {
 		appendTo(awDone, missingDone)
 	}
 
-	var candidates []string
+	type candidate struct{ needle, line string }
+	var candidates []candidate
 	for _, p := range []*awParsed{persisted, previous} {
 		if p == nil || !p.fields.set[awFacts] {
 			continue
 		}
 		for _, line := range strings.Split(p.fields.v[awFacts], "\n") {
 			if n := awFactNeedle(line); n != "" && !awNoneRE.MatchString(n) {
-				candidates = append(candidates, n)
+				candidates = append(candidates, candidate{n, awFactLine(line)})
 			}
 		}
 	}
@@ -519,16 +553,27 @@ func EnsureActiveWork(summary string, src ActiveWorkSources) string {
 		}
 		return false
 	}
-	for _, n := range candidates {
+	for _, c := range candidates {
 		if len(appended) >= maxAppendedFacts {
 			break
 		}
-		if seen[n] {
+		if seen[c.needle] {
 			continue
 		}
-		seen[n] = true
-		if !present(n) {
-			appended = append(appended, "- `"+n+"`")
+		seen[c.needle] = true
+		if present(c.needle) {
+			continue
+		}
+		atoms := awFactAtoms(c.needle)
+		covered := len(atoms) > 0
+		for _, a := range atoms {
+			if !present(a) {
+				covered = false
+				break
+			}
+		}
+		if !covered {
+			appended = append(appended, "- "+c.line)
 		}
 	}
 	for _, fact := range extracted {

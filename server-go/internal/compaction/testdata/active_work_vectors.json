@@ -75,7 +75,7 @@
           }
         ]
       },
-      "out": "## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n  - [todo: pending] a\n  b\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** run tests\n- **Hard facts (verbatim):**\n  x\n  - `branch active-work`\n  - `worktree ~/dev/wt/alma-active-work`\n\n# End\nafter"
+      "out": "## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n  - [todo: pending] a\n  b\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** run tests\n- **Hard facts (verbatim):**\n  x\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work\n\n# End\nafter"
     },
     {
       "name": "fixed point input",
@@ -92,6 +92,17 @@
         ]
       },
       "out": "## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n  - [todo: pending] Port Go\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** `go test ./internal/compaction/`\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work\n  - `pane w2:p6K`\n  - `commit 1a2b3c4`\n  - `commit 0123abcd`\n  - `version v0.4.1277`\n  - `build 202611261442`\n  - `CI run 1234567`\n  - `version 0.4.1278`\n  - `pane %12`\n\n## Notes\n\nSome preface the model wrote.\n\n## Conversation Summary\n\n### 1. Primary Request and Intent\nFix it."
+    },
+    {
+      "name": "rewritten fact lines",
+      "summary": "## Active work\n- **Hard facts (verbatim):**\n  - 时间：2026-11-29T15:00:30.165Z, (UTC+08:00)；还有 2026-11-29T15:01:12.977Z\n  - see `/tmp/a b` and ver 1.2",
+      "src": {
+        "previous": "## Active work\n- **Hard facts (verbatim):**\n  - 时间：2026-11-29T15:00:30.165Z（UTC+08:00）\n  - `old wrapped 2026-11-29T15:00:30.165Z`\n  - see `/tmp/a b` (“x”)\n  - lost `/tmp/c` here\n  * plain words only\n  1. [v9.9.9] and 2026-01-01",
+        "persisted": null,
+        "formatted": "",
+        "todos": []
+      },
+      "out": "## Active work\n- **Original request:** Not recorded by the summarizer: the latest user message (kept verbatim after this summary) is the current request.\n- **Done:** None recorded.\n- **In progress:** None recorded.\n- **Not done (priority order):** Not recorded by the summarizer: re-read the original request and the archive, and check what is still missing before acting.\n- **Promised, not yet delivered:** None recorded.\n- **Waiting on:** None recorded.\n- **First next action:** Re-read the original request, check what is already done, then continue with the first unfinished item. Do not start over.\n- **Hard facts (verbatim):**\n  - 时间：2026-11-29T15:00:30.165Z, (UTC+08:00)；还有 2026-11-29T15:01:12.977Z\n  - see `/tmp/a b` and ver 1.2\n  - lost `/tmp/c` here\n  - plain words only\n  - [v9.9.9] and 2026-01-01"
     },
     {
       "name": "many facts",

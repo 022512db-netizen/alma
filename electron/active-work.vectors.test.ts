@@ -78,6 +78,16 @@ const cases: Case[] = [
         src: { previous: null, persisted: null, formatted: transcript, todos: [{ content: 'Port Go', status: 'pending' }] },
     },
     {
+        name: 'rewritten fact lines',
+        summary: '## Active work\n- **Hard facts (verbatim):**\n  - 时间：2026-11-29T15:00:30.165Z, (UTC+08:00)；还有 2026-11-29T15:01:12.977Z\n  - see `/tmp/a b` and ver 1.2',
+        src: {
+            previous: '## Active work\n- **Hard facts (verbatim):**\n  - 时间：2026-11-29T15:00:30.165Z（UTC+08:00）\n  - `old wrapped 2026-11-29T15:00:30.165Z`\n  - see `/tmp/a b` (“x”)\n  - lost `/tmp/c` here\n  * plain words only\n  1. [v9.9.9] and 2026-01-01',
+            persisted: null,
+            formatted: '',
+            todos: [],
+        },
+    },
+    {
         name: 'many facts',
         summary: 'x',
         src: {
