@@ -52,12 +52,25 @@ func (a *App) w1MerAnnotate(c *ui.Context, p *theme.Palette, s *apState, art *ap
 		a.azMerPanelAnnotate(c, p, mc.d, art.content)
 		return
 	}
-	if a.current == "" || !mc.ready || mc.err != "" {
+	if !mc.ready || mc.err != "" {
 		return
 	}
 	code := art.content
-	ui.Box(c.Key("az-mer-sep")).Size(1, 13).Margin(0, 1.625).Background(p.Border).Shrink(0)
 	label := i18n.T("chat.mermaidAnnotate.buttonTitle", "Annotate & Edit")
+	if a.current == "" {
+		// dock: a herdr chat has no Alma thread to post the redraw to —
+		// shown dimmed with why, as polMerToolbar's (art_conv.go).
+		if a.artHdMode() {
+			_, why := a.artConv().supports(artActAnnotate)
+			ui.Box(c.Key("az-mer-sep")).Size(1, 13).Margin(0, 1.625).Background(p.Border).Shrink(0)
+			b := ui.ButtonBase(c.Key("az-mer-ann")).Size(22.75, 22.75).Radius(radiusMd).Label(label).
+				Justify(ui.Center).AlignItems(ui.Center)
+			b.Children(func() { ui.Icon(c, polWand2).Size(13, 13).TextColor(p.MutedForeground) })
+			a.artUnsupported(b, why)
+		}
+		return
+	}
+	ui.Box(c.Key("az-mer-sep")).Size(1, 13).Margin(0, 1.625).Background(p.Border).Shrink(0)
 	key := polMerHash(code)
 	if a.pol().merBusy[key] {
 		b := ui.ButtonBase(c.Key("az-mer-ann")).Size(22.75, 22.75).Radius(radiusMd).Label(label).Tooltip(label).Disabled(true).
