@@ -156,3 +156,61 @@ export function isImageInputRejection(errorText: string): boolean {
     if (/\b1210\b/.test(errorText)) return true;
     return /image|vision|multi-?modal|content\.?type|图片|图像|视觉/i.test(errorText);
 }
+
+/**
+ * Models whose endpoint refused image input this session, whatever their
+ * capabilities (or a user override) claim. Without this a wrong `vision: true`
+ * re-sends the same image on every later turn and the thread never answers
+ * again (Z.AI glm-5.3 with a stale vision override: 400 code 1210 forever).
+ *
+ * A refusal that only rests on a status (a 400 on images sent on trust to a
+ * model no catalog vouches for) is a suspicion, not proof: any malformed
+ * request answers 400. The image-free retry settles it — if it fails the same
+ * way, the images were not the cause and the model gets them again. Before,
+ * one unrelated 400 kept a model blind until Alma restarted, even after the
+ * user turned vision on (Discord: cheer, alma-releases#68). Editing a model's
+ * options forgets its refusal too.
+ */
+export class ImageRejectionMemory {
+    private readonly rejecting = new Set<string>();
+    /** Rejected on a status alone; the next attempt without images decides. */
+    private readonly suspected = new Set<string>();
+
+    has(model: string): boolean {
+        return this.rejecting.has(model);
+    }
+
+    /** `proven`: the provider's error said images were the problem. */
+    reject(model: string, proven: boolean): void {
+        this.rejecting.add(model);
+        if (proven) this.suspected.delete(model);
+        else this.suspected.add(model);
+    }
+
+    /**
+     * An attempt on `model` failed with `status`. When it sent no images and
+     * the refusal is only suspected, a malformed-request status again clears
+     * it: the images were not what the endpoint refused.
+     */
+    attemptFailed(model: string, sentImages: boolean, status: number | undefined): boolean {
+        if (sentImages || !this.suspected.has(model) || !isMalformedRequestStatus(status)) return false;
+        this.suspected.delete(model);
+        this.rejecting.delete(model);
+        return true;
+    }
+
+    /** An attempt on `model` went through without images: the suspicion holds. */
+    attemptSucceeded(model: string): void {
+        this.suspected.delete(model);
+    }
+
+    forget(model: string): void {
+        this.rejecting.delete(model);
+        this.suspected.delete(model);
+    }
+}
+
+/** 400 / 413 / 415 / 422: the endpoint refused the request's content, not the caller or the load. */
+export function isMalformedRequestStatus(status: number | undefined): boolean {
+    return status === 400 || status === 413 || status === 415 || status === 422;
+}

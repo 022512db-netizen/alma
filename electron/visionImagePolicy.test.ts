@@ -1,6 +1,6 @@
 import type { ModelMessage } from 'ai';
 import { describe, expect, it } from 'vitest';
-import { isImageInputRejection, messagesContainImages, stripImagesForNonVisionModel } from './visionImagePolicy';
+import { ImageRejectionMemory, isImageInputRejection, messagesContainImages, stripImagesForNonVisionModel } from './visionImagePolicy';
 
 const toolImageMessage = (block: Record<string, unknown>): ModelMessage =>
     ({
@@ -95,5 +95,44 @@ describe('messagesContainImages / isImageInputRejection', () => {
         expect(isImageInputRejection('Invalid content type: image_url is not supported by this model')).toBe(true);
         expect(isImageInputRejection('Invalid API key')).toBe(false);
         expect(isImageInputRejection('')).toBe(false);
+    });
+});
+
+describe('ImageRejectionMemory (Discord: cheer, alma-releases#68)', () => {
+    const M = 'deepseek:deepseek-flash';
+
+    it('clears a status-only refusal when the image-free retry fails the same way', () => {
+        const mem = new ImageRejectionMemory();
+        mem.reject(M, false);
+        expect(mem.has(M)).toBe(true);
+        expect(mem.attemptFailed(M, false, 400)).toBe(true);
+        expect(mem.has(M)).toBe(false);
+    });
+
+    it('keeps a status-only refusal the image-free retry got through', () => {
+        const mem = new ImageRejectionMemory();
+        mem.reject(M, false);
+        mem.attemptSucceeded(M);
+        expect(mem.attemptFailed(M, false, 400)).toBe(false);
+        expect(mem.has(M)).toBe(true);
+    });
+
+    it('keeps a refusal whose error named the images, and one an outage interrupted', () => {
+        const mem = new ImageRejectionMemory();
+        mem.reject(M, true);
+        expect(mem.attemptFailed(M, false, 400)).toBe(false);
+        expect(mem.has(M)).toBe(true);
+
+        const other = 'p:m';
+        mem.reject(other, false);
+        expect(mem.attemptFailed(other, false, 503)).toBe(false);
+        expect(mem.has(other)).toBe(true);
+    });
+
+    it('forgets a model whose options the user edited', () => {
+        const mem = new ImageRejectionMemory();
+        mem.reject(M, true);
+        mem.forget(M);
+        expect(mem.has(M)).toBe(false);
     });
 });

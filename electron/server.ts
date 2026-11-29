@@ -557,7 +557,14 @@ import {
 } from './thinkingBinding';
 import { dropHollowAssistantModelMessages, dropHollowAssistantUIMessages } from './assistant-content';
 import { steeredPrompt } from './steerFold';
-import { IMAGE_INPUT_REJECTED, isImageInputRejection, messagesContainImages, stripImagesForNonVisionModel } from './visionImagePolicy';
+import {
+    IMAGE_INPUT_REJECTED,
+    ImageRejectionMemory,
+    isImageInputRejection,
+    isMalformedRequestStatus,
+    messagesContainImages,
+    stripImagesForNonVisionModel,
+} from './visionImagePolicy';
 import { mcpClientManager, buildMCPToolId, toDnsFormat } from './mcp-client';
 import { mcpOAuthManager, captureNextAuthorizationUrl, setOAuthServerPort } from './mcp-oauth-service';
 
@@ -1423,13 +1430,8 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
 }
 
 
-/**
- * Models whose endpoint rejected image input this session, whatever their
- * capabilities (or a user override) claim. Without this a wrong `vision: true`
- * re-sends the same image on every later turn and the thread never answers
- * again (Z.AI glm-5.3 with a stale vision override: 400 code 1210 forever).
- */
-const imageRejectingModels = new Set<string>();
+/** Models whose endpoint refused image input this session (visionImagePolicy.ts). */
+const imageRejectingModels = new ImageRejectionMemory();
 
 /**
  * What the provider said, without our own context: formatGenerationError also
@@ -1460,10 +1462,6 @@ function providerStatusCode(error: unknown): number | undefined {
     return enriched.lastError !== undefined && enriched.lastError !== error ? providerStatusCode(enriched.lastError) : undefined;
 }
 
-/** 400 / 413 / 415 / 422: the endpoint refused the request's content, not the caller or the load. */
-function isMalformedRequestStatus(status: number | undefined): boolean {
-    return status === 400 || status === 413 || status === 415 || status === 422;
-}
 
 /**
  * Check if an error is retryable (network errors, rate limits, server errors).
@@ -12418,6 +12416,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         try {
             const providerId = req.params.id;
             const { models, availableModels } = req.body;
+            // The user edited these models' options (say, turned vision on): an
+            // image refusal remembered this session no longer overrides them.
+            if (Array.isArray(availableModels)) {
+                for (const m of availableModels as unknown[]) {
+                    const id = m && typeof m === 'object' && 'capabilityOverrides' in m ? (m as { id?: unknown }).id : undefined;
+                    if (typeof id === 'string') imageRejectingModels.forget(`${providerId}:${id}`);
+                }
+            }
 
             if (!models || !Array.isArray(models)) {
                 return res.status(400).json({ error: 'Models array is required' });
@@ -28067,13 +28073,19 @@ ${memoryList}`;
 
     /** IMAGE_INPUT_REJECTED when this attempt sent inline images and the provider refused them (remembered per model). */
     private imageRejectionError(model: string, attempt: TurnAttempt, error: unknown): Error | null {
+        const status = providerStatusCode(error);
+        if (imageRejectingModels.attemptFailed(model, attempt.sentImages, status)) {
+            console.warn(`[Vision] ${model} failed the same way without images; they were not the cause, sending them again`);
+        }
         if (!attempt.sentImages || imageRejectingModels.has(model)) return null;
         // Images sent on trust to a model no catalog vouches for: any request
         // the endpoint calls malformed may be them, whatever its wording, and
-        // costs at most one image-free retry (visionImagePolicy.ts).
-        const malformed = attempt.imagesUnconfirmed && isMalformedRequestStatus(providerStatusCode(error));
-        if (!malformed && !isImageInputRejection(providerErrorText(error))) return null;
-        imageRejectingModels.add(model);
+        // costs at most one image-free retry (visionImagePolicy.ts). Only a
+        // suspicion: the retry without them confirms or clears it.
+        const proven = isImageInputRejection(providerErrorText(error));
+        const malformed = attempt.imagesUnconfirmed && isMalformedRequestStatus(status);
+        if (!malformed && !proven) return null;
+        imageRejectingModels.reject(model, proven);
         console.warn(`[Vision] ${model} rejected image input; retrying with images withheld for the rest of this session`);
         return new Error(IMAGE_INPUT_REJECTED);
     }
@@ -28194,6 +28206,8 @@ ${memoryList}`;
 
     private finalizeTurn(turn: TurnContext, attempt: TurnAttempt, prepared: PreparedTurnRequest, outcome: StreamTurnOutcome): void {
         const { threadId, model, opts, thinkingBindingRejectionError } = turn;
+        // A turn that went through confirms a suspected image refusal (visionImagePolicy.ts).
+        if (!turn.capturedStreamError) imageRejectingModels.attemptSucceeded(model);
         const {
             providerId,
             modelId,

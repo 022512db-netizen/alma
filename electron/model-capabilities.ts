@@ -517,13 +517,15 @@ const DEFAULT_CAPABILITIES: ModelCapabilities = {
  * gate reads undefined as "cannot see".
  *
  * Match only families that are vision-capable across the board and leave the
- * rest undefined. Undefined keeps tool-result images (Read / screenshots) off,
+ * rest undefined. DeepSeek's flash models see images, its pro ones don't
+ * (models.dev; Discord: cheer, alma-releases#68) — a host in China often
+ * cannot reach models.dev, so the name has to say it. Undefined keeps tool-result images (Read / screenshots) off,
  * but the user's own attached images still go to the model (visionImagePolicy.ts);
  * only an explicit `vision: false` withholds those. A user whose model is
  * missing here can turn it on with a per-model capability override.
  */
 const VISION_MODEL_NAME_PATTERN =
-    /(?:gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-4-vision|gpt-5|(?:^|\/)o3(?:-pro)?(?:-\d{4}-\d{2}-\d{2})?$|(?:^|\/)o4-mini|claude-3|claude-4|claude-opus|claude-sonnet|claude-haiku|gemini-|grok-4|llama-?4|vision|pixtral|qwen[\w.-]*-?vl|qwen3\.5|qwen[\w.-]*omni|(?:^|[-_\/])omni(?:[-_.]|$)|glm-\d+(?:\.\d+)?v|kimi-k2\.5|doubao[\w.-]*seed|minimax-vl|(?:^|\/)step-(?:[\d.]+[a-z]?v|r1-v|3(?:$|[-.]))|(?:^|[-_\/])vl(?:[-_.]|$)|internvl|llava|minicpm-v|mistral-(?:small|medium)-3)/i;
+    /(?:gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-4-vision|gpt-5|(?:^|\/)o3(?:-pro)?(?:-\d{4}-\d{2}-\d{2})?$|(?:^|\/)o4-mini|claude-3|claude-4|claude-opus|claude-sonnet|claude-haiku|gemini-|grok-4|llama-?4|vision|pixtral|qwen[\w.-]*-?vl|qwen3\.5|qwen[\w.-]*omni|(?:^|[-_\/])omni(?:[-_.]|$)|glm-\d+(?:\.\d+)?v|kimi-k2\.5|doubao[\w.-]*seed|minimax-vl|(?:^|\/)step-(?:[\d.]+[a-z]?v|r1-v|3(?:$|[-.]))|(?:^|[-_\/])vl(?:[-_.]|$)|internvl|llava|minicpm-v|mistral-(?:small|medium)-3|deepseek-(?:v[\d.]+-)?flash)/i;
 
 function inferVisionFromModelId(modelId: string): boolean | undefined {
     return VISION_MODEL_NAME_PATTERN.test(modelId) ? true : undefined;

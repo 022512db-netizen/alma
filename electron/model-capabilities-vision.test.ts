@@ -45,11 +45,13 @@ describe('vision from the model name', () => {
         'step-1v-8k',
         'step-1.5v-mini',
         'step-r1-v-mini',
+        'deepseek-flash',
+        'deepseek-v4-flash',
     ])('%s can see', async id => {
         expect((await caps.getModelCapabilities(id)).vision).toBe(true);
     });
 
-    it.each(['o3-mini', 'deepseek-chat', 'glm-4.6', 'kimi-k2', 'qwen3-coder-plus', 'minimax-m2', 'step-2-16k', 'doubao-1.5-pro-32k'])(
+    it.each(['o3-mini', 'deepseek-chat', 'deepseek-v4-pro', 'glm-4.6', 'kimi-k2', 'qwen3-coder-plus', 'minimax-m2', 'step-2-16k', 'doubao-1.5-pro-32k'])(
         '%s stays unknown',
         async id => {
             expect((await caps.getModelCapabilities(id)).vision).toBeUndefined();
