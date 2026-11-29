@@ -202,3 +202,9 @@
 "Quote selection" = "引用选中内容";
 "Select a passage" = "选择一段文字";
 "Added to the message as a reference" = "已作为参考加入消息";
+
+/* Herdr: a permission prompt's card (agents/AgentPaneView.kt PromptCommand);
+   src/locales herdr.prompt.command / showAll / showLess. */
+"Command" = "命令";
+"Show all %lld lines" = "展开全部（%lld 行）";
+"Show less" = "收起";

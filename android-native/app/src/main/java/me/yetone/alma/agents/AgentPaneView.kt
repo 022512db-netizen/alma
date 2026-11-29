@@ -72,6 +72,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
@@ -1514,39 +1515,26 @@ private fun RestartChip(title: String, symbol: String, action: () -> Unit) {
 /** What a pending question is about: the tool, what it does, the command
  *  and any warning, read off the panel above the question. */
 @Composable
-private fun PromptContextView(context: PendingPrompt.Context, showAll: () -> Unit) {
-    var copyMenu by remember { mutableStateOf(false) }
+internal fun PromptContextView(context: PendingPrompt.Context, showAll: () -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        T(context.title, IosFont.caption.semibold, Theme.Text.secondary)
+        val command = context.command
+        // A panel whose title is off the top of the screen still says what it holds.
+        val title = context.title.ifEmpty { if (command != null) "Command" else "" }
+        if (title.isNotEmpty()) T(title, IosFont.caption.semibold, Theme.Text.secondary)
         context.detail.forEach { T(it, IosFont.footnote, Theme.Text.primary) }
-        context.command?.let { command ->
-            val anchor = rememberContextMenuAnchor()
-            Box {
-                T(
-                    command, IosFont.footnote.monospaced, Theme.Text.primary,
-                    Modifier.fillMaxWidth()
-                        .contextMenuAnchor(anchor)
-                        .clip(RoundedCornerShape(10.dp))
-                        .pressable(scale = 1f, onLongClick = {
-                            Haptics.impact(Haptics.Impact.Medium)
-                            copyMenu = true
-                        }) { showAll() }
-                        .background(Theme.Text.primary.copy(alpha = 0.06f))
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                        .semantics { contentDescription = "Shows the screen" },
-                    maxLines = 6, overflow = TextOverflow.Ellipsis,
-                )
-                IosContextMenu(
-                    copyMenu, { copyMenu = false },
-                    listOf(MenuItem("Copy", symbol = "doc.on.doc") { me.yetone.alma.artifacts.Pasteboard.string = command }),
-                    anchor, previewShape = RoundedCornerShape(10.dp),
-                ) {
-                    T(
-                        command, IosFont.footnote.monospaced, Theme.Text.primary,
-                        Modifier.fillMaxSize().background(Theme.Text.primary.copy(alpha = 0.06f)).padding(horizontal = 10.dp, vertical = 8.dp),
-                        maxLines = 6, overflow = TextOverflow.Ellipsis,
-                    )
-                }
+        if (command != null) PromptCommand(command, context.clipped && !context.fromCall, showAll)
+        // The screen's own rows, when they read as no panel.
+        context.raw?.let { raw ->
+            val lineHeight = with(LocalDensity.current) { IosFont.footnote.lineHeight.toDp() }
+            Box(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Theme.Text.primary.copy(alpha = 0.06f))
+                    .heightIn(max = lineHeight * PROMPT_COMMAND_LINES + 16.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                androidx.compose.material3.Text(raw, style = IosFont.footnote.monospaced, color = Theme.Text.secondary)
             }
         }
         context.notes.forEach { note ->
@@ -1554,6 +1542,89 @@ private fun PromptContextView(context: PendingPrompt.Context, showAll: () -> Uni
                 Sym("exclamationmark.triangle", IosFont.caption, Theme.Text.secondary)
                 T(note, IosFont.caption, Theme.Text.secondary)
             }
+        }
+    }
+}
+
+/** The keys line under a prompt's choices, as the screen says it. */
+@Composable
+internal fun PromptHints(hints: String) {
+    androidx.compose.material3.Text(
+        hints, Modifier.padding(horizontal = 4.dp),
+        style = IosFont.caption2, color = Theme.Text.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** A command shows this many rows until it is opened up. */
+private const val PROMPT_COMMAND_LINES = 12
+
+/** The command a prompt asks about, whole: wrapped, never cut off unseen.
+ *  A long one shows its first [PROMPT_COMMAND_LINES] rows and opens up
+ *  under "Show all". `cutAbove`: its start is above the top of the screen. */
+@Composable
+private fun PromptCommand(command: String, cutAbove: Boolean, showAll: () -> Unit) {
+    var copyMenu by remember { mutableStateOf(false) }
+    var expanded by remember(command) { mutableStateOf(false) }
+    /** Rows it takes laid out whole, and where the last row shown closed ends. */
+    var rows by remember(command) { mutableStateOf(0) }
+    var cut by remember(command) { mutableStateOf<Float?>(null) }
+    val style = IosFont.footnote.monospaced
+    val density = LocalDensity.current
+    val anchor = rememberContextMenuAnchor()
+    val longest = (LocalConfiguration.current.screenHeightDp * 0.5f).dp
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box {
+            Column(
+                Modifier.fillMaxWidth()
+                    .contextMenuAnchor(anchor)
+                    .clip(RoundedCornerShape(10.dp))
+                    .pressable(scale = 1f, onLongClick = {
+                        Haptics.impact(Haptics.Impact.Medium)
+                        copyMenu = true
+                    }) { showAll() }
+                    .background(Theme.Text.primary.copy(alpha = 0.06f))
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .semantics { contentDescription = "Shows the screen" },
+            ) {
+                if (cutAbove) androidx.compose.material3.Text("⋯", style = style, color = Theme.Text.secondary)
+                val shown = cut
+                val box = when {
+                    expanded -> Modifier.heightIn(max = longest).verticalScroll(rememberScrollState())
+                    shown != null -> Modifier.height(with(density) { shown.toDp() }).clipToBounds()
+                    else -> Modifier
+                }
+                Box(Modifier.fillMaxWidth().then(box)) {
+                    androidx.compose.material3.Text(
+                        command, Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true),
+                        style = style, color = Theme.Text.primary,
+                        onTextLayout = { r ->
+                            rows = r.lineCount
+                            cut = if (r.lineCount > PROMPT_COMMAND_LINES) r.getLineBottom(PROMPT_COMMAND_LINES - 1) else null
+                        },
+                    )
+                }
+            }
+            IosContextMenu(
+                copyMenu, { copyMenu = false },
+                listOf(MenuItem("Copy", symbol = "doc.on.doc") { me.yetone.alma.artifacts.Pasteboard.string = command }),
+                anchor, previewShape = RoundedCornerShape(10.dp),
+            ) {
+                androidx.compose.material3.Text(
+                    command,
+                    Modifier.fillMaxSize().background(Theme.Text.primary.copy(alpha = 0.06f)).padding(horizontal = 10.dp, vertical = 8.dp),
+                    style = style, color = Theme.Text.primary,
+                    maxLines = PROMPT_COMMAND_LINES, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (cut != null) {
+            // The command's own lines when it has that many, else the rows it wraps to.
+            val lines = command.split("\n").size.takeIf { it > PROMPT_COMMAND_LINES } ?: rows
+            T(
+                if (expanded) "Show less" else "Show all $lines lines",
+                IosFont.caption.semibold, Theme.accent,
+                Modifier.pressable { expanded = !expanded }.padding(vertical = 2.dp),
+            )
         }
     }
 }
@@ -1871,6 +1942,7 @@ private fun AgentPromptBanner(
                     T(submit.first, IosFont.subheadline.semibold, Theme.Surface.background)
                 }
             }
+            p.hints?.let { PromptHints(it) }
         }
     }
 

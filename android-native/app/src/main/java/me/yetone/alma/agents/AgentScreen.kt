@@ -411,6 +411,8 @@ data class PendingPrompt(
     val context: Context? = null,
     /** The short tag over the question (an AskUserQuestion's `header`). */
     val header: String? = null,
+    /** The keys line under the choices ("Esc to cancel · Tab to amend"). */
+    val hints: String? = null,
 ) {
     /** What the question is about, from the panel above it: the tool, what
      *  it does and the command, so "Do you want to proceed?" isn't asked blind. */
@@ -422,6 +424,14 @@ data class PendingPrompt(
         val command: String? = null,
         /** "Dangerous rm operation not ruled out …". */
         val notes: List<String> = emptyList(),
+        /** The panel runs past the top of the screen, so its title and the
+         *  start of its command aren't on it (a command taller than the pane). */
+        val clipped: Boolean = false,
+        /** What the screen shows above the question, as it shows it, when it
+         *  reads as none of the above. The user still sees what they answer. */
+        val raw: String? = null,
+        /** The command is the transcript's ([aligned]), not the screen's. */
+        val fromCall: Boolean = false,
     )
 
     /** The same question with the same options, each ticked as before;
@@ -486,17 +496,31 @@ data class PendingPrompt(
             )
         }
         // A command waiting for permission: the call has it whole.
+        // Compared without spaces, since the screen wraps it; a command taller
+        // than the screen shows only its end, so it is found inside the call's.
         val ctx = context
-        val seen = ctx?.command?.let(::squeezed)
+        val seen = ctx?.command?.let(::bare)?.let(::codePoints)
         if (ctx != null && !seen.isNullOrEmpty()) {
             for (call in calls.asReversed()) {
                 if (call.name != "Bash") continue
                 val command = call.string("command") ?: continue
-                val whole = squeezed(command)
-                val n = minOf(24, seen.length, whole.length)
-                if (n < 4 || seen.take(n) != whole.take(n)) continue
+                val whole = codePoints(bare(command))
+                if (ctx.clipped) {
+                    val n = minOf(32, seen.size)
+                    if (n < 8 || !whole.joinToString("").contains(seen.take(n).joinToString(""))) continue
+                } else {
+                    val n = minOf(24, seen.size, whole.size)
+                    if (n < 4 || seen.take(n) != whole.take(n)) continue
+                }
                 val description = call.string("description")?.takeIf { it.isNotEmpty() }
-                return copy(context = ctx.copy(command = command, detail = description?.let { listOf(it) } ?: ctx.detail))
+                return copy(
+                    context = ctx.copy(
+                        command = command,
+                        fromCall = true,
+                        title = ctx.title.ifEmpty { "Bash command" },
+                        detail = description?.let { listOf(it) } ?: ctx.detail,
+                    ),
+                )
             }
         }
         return this
@@ -530,6 +554,11 @@ data class PendingPrompt(
 
         private fun squeezed(s: String): String = s.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
 
+        /** `s` without its whitespace. */
+        private fun bare(s: String): String = s.filterNot { it.isWhitespace() }
+
+        private fun codePoints(s: String): List<String> = s.codePoints().toArray().map { String(Character.toChars(it)) }
+
         /** Whether a label read off the screen starts as the transcript's does. */
         private fun sameStart(word: String, seen: String): Boolean {
             val a = squeezed(word)
@@ -546,12 +575,20 @@ data class PendingPrompt(
 
         /** The last numbered list (1, 2, …) on screen, and the line above it. */
         fun parse(screen: String): PendingPrompt? {
-            var raw = screen.split("\n").takeLast(40)
+            // The choices are among the last 40 rows; what they are about may
+            // reach the top of the screen (a long command), so the whole
+            // screen is kept.
+            var whole = screen.split("\n")
+            val off = maxOf(0, whole.size - 40)
+            var raw = whole.subList(off, whole.size)
             // A panel beside the prompt (Claude Code's diff view) shares its rows:
             // keep only what is left of the divider.
             // Newer versions draw it by its background alone, with no edge.
             val divider = dividerColumn(raw) ?: panelColumn(raw)
-            if (divider != null) raw = raw.map { prefix(it, divider) }
+            if (divider != null) {
+                whole = whole.map { prefix(it, divider) }
+                raw = whole.subList(off, whole.size)
+            }
             val lines = raw.map { it.trim { c -> c in frameChars } }
             var best: Triple<Int, List<Option>, Submit?>? = null
             var current = ArrayList<Option>()
@@ -591,7 +628,10 @@ data class PendingPrompt(
             }
             var prompt = PendingPrompt(question, bst.second)
             val q = lines.subList(0, bst.first).indexOfLast { it == question }
-            if (q >= 0) prompt = prompt.copy(context = context(raw, q))
+            if (q >= 0) prompt = prompt.copy(context = context(whole, off + q))
+            // The keys line under the choices.
+            val h = hintRow(raw)
+            if (h > bst.first) prompt = prompt.copy(hints = trimFrame(raw[h]))
             val s = bst.third
             if (s != null) prompt = prompt.copy(submit = s.label to s.after)
             if (s?.selected == true) {
@@ -603,82 +643,230 @@ data class PendingPrompt(
             return prompt
         }
 
-        /** The panel between the rule above the question and the question:
+        /** What the question at row `q` is about, from the rows above it, read
+         *  by their shape rather than their count: up to the rule that opens
+         *  the panel (─ or ╭), or to the top of the screen when the panel is
+         *  taller than it ([Context.clipped]). In it, blocks part at blank and
+         *  dashed (╌) rows, and a block's rows are either quoted (│) or not:
          *
          *      ──────────────────────────────
-         *       Bash command · from the fork agent
+         *       Bash command · from the fork agent       title, then detail rows
          *       Clone plugins repo and fetch PR heads
          *      ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
          *       │ cd ~/x && git clone -q https://github.com/a/plugins
-         *       │ plugins-rr && git log --oneline -1
+         *       │ plugins-rr && git log --oneline -1     the command: the first quoted block
          *      ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
-         *       │ Dangerous rm operation not ruled out
+         *       │ Dangerous rm operation not ruled out   notes: whatever follows it
          *
          *       Do you want to proceed?
          *
-         *  or the older box, with the command indented under the title. */
+         *  or the older box, with the command indented under the title. When
+         *  none of this fits, [Context.raw] keeps the rows as the screen shows
+         *  them. Port of desktop-native/internal/herdr/prompt_context.go. */
         fun context(raw: List<String>, q: Int): Context? {
-            val rule = setOf('─', '━', '═', '╭', '╮')
+            val rule = "─━═╭╮"
             var i = q - 1
-            while (i >= 0 && q - i <= 30) {
+            while (i >= 0) {
                 val t = raw[i].trim()
-                if (t.isNotEmpty() && t.all { it in rule }) break
+                if (t.isNotEmpty() && allIn(t, rule)) break
                 i -= 1
             }
-            if (i < 0 || q - i > 30) return null
-            val boxed = raw[i].trim().startsWith("╭")
+            val clipped = i < 0
+            val region = raw.subList(i + 1, q)
+            var boxed = !clipped && raw[i].trim().startsWith("╭")
+            if (clipped) {
+                // A box whose top is off the screen: its rows end in │ too.
+                boxed = region.isNotEmpty()
+                var seen = false
+                for (l in region) {
+                    val t = l.trim()
+                    if (t.isEmpty()) continue
+                    seen = true
+                    if (!t.startsWith("│") || !t.endsWith("│") || t.codePointCount(0, t.length) < 2) {
+                        boxed = false
+                        break
+                    }
+                }
+                boxed = boxed && seen
+            }
+            // Where the panel's rows wrap: a column short of its rules' width
+            // (or, with none, the screen's).
+            var width = 0
+            for (l in raw.subList(maxOf(i, 0), q)) {
+                val t = l.trim()
+                if (t.isNotEmpty() && allIn(t, "─━═╭╮╌┄┈╍")) width = maxOf(width, cellsOf(l.trimEnd(' ')))
+            }
+            if (width == 0) width = raw.maxOfOrNull { cellsOf(it.trimEnd(' ')) } ?: 0
+            width -= 1
 
-            // Paragraphs, split at blank and dashed lines; quoted ones are `│ …`.
-            class Block(val quoted: Boolean, val indented: Boolean, val lines: MutableList<String>)
+            /** A row's words, frame and quote bar gone, and where they end on
+             *  screen, in cells. */
+            class Row(val text: String, val cells: Int)
+            class Block(val quoted: Boolean, val indented: Boolean, val rows: MutableList<Row>)
             val blocks = ArrayList<Block>()
             var open = false
-            for (r in raw.subList(i + 1, q)) {
-                var line = r
+            for (r in region) {
+                var line = r.trimEnd(' ')
+                var edge = width
+                var indented = line.startsWith("   ")
                 if (boxed) {
-                    line = line.trim()
-                    if (line.startsWith("│")) line = line.substring(1)
-                    if (line.endsWith("│")) line = line.dropLast(1)
+                    val lead = line.length - line.trimStart(' ').length
+                    line = line.substring(lead).removePrefix("│")
+                    if (line.endsWith("│")) {
+                        line = line.removeSuffix("│")
+                        edge = width - 2
+                    }
+                    indented = line.startsWith("   ")
+                    line = " ".repeat(lead + 1) + line.trimEnd(' ')
                 }
                 val t = line.trim()
-                if (t.isEmpty() || t.all { it in "╌┄┈╍" }) {
+                if (t.isEmpty() || allIn(t, "╌┄┈╍")) {
                     open = false
                     continue
                 }
                 val quoted = t.startsWith("│")
-                val text = if (quoted) t.substring(1).trim() else t
-                val indented = line.takeWhile { it == ' ' }.length >= 3
+                // The bar and the one space after it; the rest is the text's
+                // own indent (a heredoc's, a script's).
+                val text = if (quoted) t.removePrefix("│").removePrefix(" ") else t
+                val row = Row(text, cellsOf(line) + (width - edge))
                 val last = blocks.lastOrNull()
                 if (open && last != null && last.quoted == quoted) {
-                    last.lines.add(text)
+                    last.rows.add(row)
                 } else {
-                    blocks.add(Block(quoted, indented, mutableListOf(text)))
+                    blocks.add(Block(quoted, indented, mutableListOf(row)))
                     open = true
                 }
             }
-            val head = blocks.firstOrNull() ?: return null
-            if (head.quoted) return null
-            val title = head.lines.firstOrNull() ?: return null
-            // The terminal wrapped a command at its width, between words.
-            val join: (List<String>) -> String = { if (title.contains("command", ignoreCase = true)) it.joinToString(" ") else it.joinToString("\n") }
-            val detail = head.lines.drop(1).toMutableList()
+            // Rows the terminal wrapped go back together, and the line breaks
+            // the text has stay: a row ends where the text did when the next
+            // row's first word would have fit after it. A word too long for a
+            // row is cut at the edge (a path, a run of CJK): it goes back
+            // together without a space.
+            fun unwrap(rows: List<Row>): MutableList<String> {
+                val out = ArrayList<String>()
+                for ((k, r) in rows.withIndex()) {
+                    if (k > 0) {
+                        val prev = rows[k - 1]
+                        if (prev.cells + 1 + firstWordCells(r.text) > width) {
+                            val full = prev.cells + cellsOf(graphemes(r.text).firstOrNull() ?: "") > width
+                            val sep = if (full && lastWordCells(prev.text) + firstWordCells(r.text) > width - 4) "" else " "
+                            out[out.size - 1] = out.last() + sep + r.text
+                            continue
+                        }
+                    }
+                    out.add(r.text)
+                }
+                return out
+            }
+            fun lines(b: Block) = unwrap(b.rows).joinToString("\n")
+            fun prose(b: Block) = b.rows.joinToString(" ") { it.text.trim() }
+            fun rawText(): Context? {
+                val text = screenText(region)
+                if (text.isEmpty()) return null
+                return Context("", clipped = clipped, raw = text)
+            }
+            if (blocks.isEmpty()) return null
+            var title = ""
+            val detail = ArrayList<String>()
             val notes = ArrayList<String>()
-            val command: String
-            val rest = blocks.drop(1)
+            var rest: List<Block> = blocks
+            if (!clipped || !blocks[0].quoted && !(boxed && blocks[0].indented)) {
+                if (blocks[0].quoted) return rawText()
+                val head = unwrap(blocks[0].rows)
+                if (clipped) {
+                    // The top of the screen is part of something taller: no title.
+                    detail += head
+                } else {
+                    title = head[0]
+                    detail += head.drop(1)
+                }
+                rest = blocks.drop(1)
+            }
             val c = rest.indexOfFirst { it.quoted }
+            val command: String
             if (c >= 0) {
-                command = join(rest[c].lines)
-                for (b in rest.subList(0, c)) detail.add(b.lines.joinToString(" "))
-                for (b in rest.subList(c + 1, rest.size)) notes.add(b.lines.joinToString(" "))
+                command = lines(rest[c])
+                for (b in rest.subList(0, c)) detail.add(prose(b))
+                for (b in rest.subList(c + 1, rest.size)) notes.add(prose(b))
             } else if (boxed && rest.firstOrNull()?.indented == true) {
                 // The box: the command, then what it does.
                 val first = rest.first()
-                command = first.lines[0]
-                detail += first.lines.drop(1)
-                for (b in rest.drop(1)) notes.add(b.lines.joinToString(" "))
+                if (clipped) {
+                    // The box's top is gone, and with it where the command began.
+                    command = lines(first)
+                } else {
+                    command = first.rows[0].text
+                    for (r in first.rows.drop(1)) detail.add(r.text)
+                }
+                for (b in rest.drop(1)) notes.add(prose(b))
             } else {
-                return null
+                return rawText()
             }
-            return Context(title, detail, command, notes)
+            return Context(title, detail, command, notes, clipped = clipped)
+        }
+
+        private fun allIn(s: String, set: String) = s.all { it in set }
+
+        private fun cellsOf(s: String) = graphemes(s).sumOf { TerminalCells.width(it) }
+
+        /** How wide `s`'s first word is, up to a space: the unit the
+         *  terminal's word wrap moves to the next row (a run of CJK is one too). */
+        private fun firstWordCells(s: String): Int {
+            var n = 0
+            for (g in graphemes(s)) {
+                if (g.isBlank()) break
+                n += TerminalCells.width(g)
+            }
+            return n
+        }
+
+        /** How wide `s`'s last word is. */
+        private fun lastWordCells(s: String): Int {
+            var n = 0
+            for (g in graphemes(s).asReversed()) {
+                if (g.isBlank()) break
+                n += TerminalCells.width(g)
+            }
+            return n
+        }
+
+        /** Rows as the screen shows them, less the indent they share and the
+         *  blank rows around them. */
+        private fun screenText(rows: List<String>): String {
+            var lo = 0
+            var hi = rows.size
+            while (lo < hi && rows[lo].isBlank()) lo += 1
+            while (hi > lo && rows[hi - 1].isBlank()) hi -= 1
+            if (lo == hi) return ""
+            val body = rows.subList(lo, hi)
+            val indent = body.filter { it.isNotBlank() }.minOf { it.length - it.trimStart(' ').length }
+            return body.joinToString("\n") { r ->
+                val l = r.trimEnd(' ')
+                if (l.length >= indent) l.substring(indent) else ""
+            }
+        }
+
+        private fun trimFrame(s: String) = s.trim { it == '│' || it == '┃' || it == '║' || it.isWhitespace() }
+
+        /** The key hints under a dialog, in Claude Code's words and pi's. */
+        private val hint = Regex("""(?i)(\b(enter|return)\b|⏎|↵)\s*(to\s+)?(select|confirm|continue|submit|choose|toggle)\b|\besc(ape)?\b\s*(to\s+)?(cancel|go back|back|close|dismiss|exit|skip)\b""")
+        /** A hint in brackets belongs to a status line, not to a dialog's
+         *  keys: "⠋ Thinking... (Enter/Esc to cancel)". */
+        private val paren = Regex("""\([^()]*\)""")
+
+        /** The row of the key hints under the last rows on screen, or -1. */
+        private fun hintRow(lines: List<String>): Int {
+            var seen = 0
+            var i = lines.size - 1
+            while (i >= 0 && seen < 6) {
+                val t = trimFrame(lines[i])
+                if (t.isNotEmpty()) {
+                    seen += 1
+                    if (hint.containsMatchIn(paren.replace(t, ""))) return i
+                }
+                i -= 1
+            }
+            return -1
         }
 
         /** The display column of a vertical divider that most rows cross with

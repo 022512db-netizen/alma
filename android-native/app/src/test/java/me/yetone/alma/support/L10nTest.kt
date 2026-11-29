@@ -24,6 +24,7 @@ class L10nTest {
         assertEquals("运行了 4 条命令", t.lookup("ran 4 commands"))
         assertEquals("运行了 1 条命令", t.lookup("ran 1 command"))
         assertEquals("正在控制 Safari：Docs", t.lookup("Controlling Safari: Docs"))
+        assertEquals("展开全部（29 行）", t.lookup("Show all 29 lines"))
     }
 
     @Test fun curlyApostrophesMatchStraightKeys() {
