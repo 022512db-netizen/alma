@@ -563,17 +563,20 @@ internal data class ScreenPictureArea(
         }
 
         /** Upright in mouse mode, fitting the phone: the picture takes the
-         *  page from its top edge down to the least pad, and the Mac's
-         *  display is made at that shape. (A split at the Mac's shape asked
+         *  page from the top bar's bottom (`top`) down to the least pad, and
+         *  the Mac's display is made at that shape, so the bar covers none
+         *  of it (the top bar over the Mac's menu bar, iOS photo, a Duo half
+         *  folded, 2026-11-30). (A split at the Mac's shape asked
          *  the Mac for the shape it already had: the display never left
          *  16:10, black bars and all.) It is laid out to `steadyFloor`,
          *  where the keys began before the keyboard came up: the keyboard
          *  covers the pad, it doesn't reshape the Mac's display. */
-        fun fitted(width: Float, floor: Float, steadyFloor: Float): ScreenPictureArea? {
+        fun fitted(width: Float, floor: Float, steadyFloor: Float, top: Float): ScreenPictureArea? {
             if (width <= 2 * GAP) return null
-            val picture = kotlin.math.floor(steadyFloor - GAP - MIN_PAD - GAP)
+            val y = maxOf(0f, top)
+            val picture = kotlin.math.floor(steadyFloor - GAP - MIN_PAD - GAP - y)
             if (picture < 100f) return null
-            return split(0f, picture, floor)
+            return split(y, picture, floor)
         }
 
         private fun split(top: Float, picture: Float, floor: Float): ScreenPictureArea {

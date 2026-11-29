@@ -41,19 +41,19 @@ final class ScreenPictureAreaTests: XCTestCase {
         XCTAssertNil(ScreenPictureArea.shaped(page: CGSize(width: 0, height: 874), aspect: 1.6, barBottom: 104, floor: 760))
     }
 
-    /// Fitting the phone the picture starts at the screen's top edge,
-    /// whatever the bar's height: the bar floats over it.
-    func testFittingThePhoneThePictureTakesThePageFromTheTopDownToTheLeastPad() throws {
-        let s = try XCTUnwrap(ScreenPictureArea.fitted(page: CGSize(width: 402, height: 874), floor: 760, steadyFloor: 760))
-        XCTAssertEqual(s.picture, CGRect(x: 0, y: 0, width: 402, height: 760 - 12 - 140 - 12))
+    /// Fitting the phone the picture starts at the top bar's bottom: the
+    /// Mac's display is made at what shows, so no bar covers its menu bar.
+    func testFittingThePhoneThePictureTakesThePageFromTheBarDownToTheLeastPad() throws {
+        let s = try XCTUnwrap(ScreenPictureArea.fitted(page: CGSize(width: 402, height: 874), top: 104, floor: 760, steadyFloor: 760))
+        XCTAssertEqual(s.picture, CGRect(x: 0, y: 104, width: 402, height: 760 - 12 - 140 - 12 - 104))
         XCTAssertEqual(s.below?.height, ScreenPictureArea.minPad)
         XCTAssertEqual(s.below?.minY, s.picture.maxY + ScreenPictureArea.gap)
     }
 
     func testFittingTheKeyboardCoversThePadNotThePicture() throws {
         let page = CGSize(width: 402, height: 874)
-        let flat = try XCTUnwrap(ScreenPictureArea.fitted(page: page, floor: 760, steadyFloor: 760))
-        let typing = try XCTUnwrap(ScreenPictureArea.fitted(page: page, floor: 420, steadyFloor: 760))
+        let flat = try XCTUnwrap(ScreenPictureArea.fitted(page: page, top: 104, floor: 760, steadyFloor: 760))
+        let typing = try XCTUnwrap(ScreenPictureArea.fitted(page: page, top: 104, floor: 420, steadyFloor: 760))
         XCTAssertEqual(typing.picture, flat.picture)
         XCTAssertNil(typing.below)
     }
@@ -63,14 +63,37 @@ final class ScreenPictureAreaTests: XCTestCase {
     /// or not there, whatever the keyboard leaves of it.
     func testFittingNeverASliverOfAPad() throws {
         for floor in stride(from: CGFloat(300), through: 760, by: 1) {
-            let s = try XCTUnwrap(ScreenPictureArea.fitted(page: CGSize(width: 466, height: 951), floor: floor, steadyFloor: 760))
-            XCTAssertEqual(s.picture.height, 760 - 12 - 140 - 12)
+            let s = try XCTUnwrap(ScreenPictureArea.fitted(page: CGSize(width: 466, height: 951), top: 100, floor: floor, steadyFloor: 760))
+            XCTAssertEqual(s.picture.height, 760 - 12 - 140 - 12 - 100)
             if let pad = s.below { XCTAssertGreaterThanOrEqual(pad.height, ScreenPictureArea.minPad) }
         }
     }
 
     func testFittingNoSplitWithoutRoom() {
-        XCTAssertNil(ScreenPictureArea.fitted(page: CGSize(width: 402, height: 874), floor: 250, steadyFloor: 250))
-        XCTAssertNil(ScreenPictureArea.fitted(page: CGSize(width: 20, height: 874), floor: 760, steadyFloor: 760))
+        XCTAssertNil(ScreenPictureArea.fitted(page: CGSize(width: 402, height: 874), top: 0, floor: 250, steadyFloor: 250))
+        XCTAssertNil(ScreenPictureArea.fitted(page: CGSize(width: 20, height: 874), top: 0, floor: 760, steadyFloor: 760))
+    }
+
+    /// Fitting the phone as a laptop: the lid below the top bar.
+    func testFittingTheLidStartsUnderTheBar() {
+        let a = ScreenPictureArea.underBar(page: CGSize(width: 466, height: 440), top: 92)
+        XCTAssertEqual(a.picture, CGRect(x: 0, y: 92, width: 466, height: 348))
+        XCTAssertNil(a.below)
+    }
+
+    /// Fitting the phone flat or sideways: between the bars, clear of the
+    /// camera's side, the same off both sides only if the insets are.
+    func testFittingThePageIsBetweenTheBarsAndClearOfTheSides() {
+        let a = ScreenPictureArea.clear(page: CGSize(width: 874, height: 402), top: 56, floor: 340, left: 62, right: 62)
+        XCTAssertEqual(a.picture, CGRect(x: 62, y: 56, width: 750, height: 284))
+        XCTAssertNil(a.below)
+    }
+
+    /// The display a Mac makes for a room (desktop-native's SlVDSize): the
+    /// short side doubled within 720...1200, even edges, the room's shape.
+    func testTheStandInMacMakesTheDisplayAsTheMacDoes() {
+        XCTAssertEqual(ScreenLiveModel.macDisplaySize(CGSize(width: 466, height: 382)), CGSize(width: 932, height: 764))
+        XCTAssertEqual(ScreenLiveModel.macDisplaySize(CGSize(width: 750, height: 284)), CGSize(width: 1900, height: 720))
+        XCTAssertEqual(ScreenLiveModel.macDisplaySize(CGSize(width: 1180, height: 760)), CGSize(width: 1862, height: 1200))
     }
 }

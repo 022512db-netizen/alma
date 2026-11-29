@@ -2,11 +2,9 @@ import XCTest
 
 /// "Fit to phone screen" on an iPhone Duo, half-folded (the laptop layout)
 /// and flat (the picture over a trackpad): the Mac's display is made at the
-/// shape of the room the picture has, so the picture fills it to the
-/// screen's top edge and both sides. The top bar floats over it: its height
-/// is its own padding, not a band of black above the picture (photo,
-/// 2026-11-29 16:52; "the top is still not filled", 16:57). Shots and rects
-/// go to DESIGN_SHOTS_DIR when it is set.
+/// shape of the room the picture has, so the picture fills it from the top
+/// bar down and to both sides (photos, 2026-11-29 and 11-30). Shots and
+/// rects go to DESIGN_SHOTS_DIR when it is set.
 @MainActor
 final class ScreenFoldFitUITests: XCTestCase {
     override func setUp() { continueAfterFailure = true }
@@ -89,9 +87,9 @@ final class ScreenFoldFitUITests: XCTestCase {
              + (folded ? " keys top \(Int(keys.minY))" : "") + " pad \(pad.map(Self.text) ?? "none")")
         save(tag)
         guard fit else { return }
-        // The picture reaches the screen's top edge (under the status bar
-        // and the floating top bar) and both its sides.
-        XCTAssertEqual(picture.minY, window.minY, accuracy: 1, "\(tag): a band of black above the picture \(picture)")
+        // The picture starts below the top bar (the Mac's display is made
+        // at what shows: ScreenCanvasFitUITests) and reaches both sides.
+        XCTAssertGreaterThanOrEqual(picture.minY, bar.maxY, "\(tag): the top bar over the picture \(picture)")
         XCTAssertEqual(picture.minX, window.minX, accuracy: 1, "\(tag): an edge of black at the left \(picture)")
         XCTAssertEqual(picture.maxX, window.maxX, accuracy: 1, "\(tag): an edge of black at the right \(picture)")
         if folded {

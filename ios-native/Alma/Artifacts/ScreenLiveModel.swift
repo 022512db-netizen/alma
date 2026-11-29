@@ -233,6 +233,9 @@ final class ScreenLiveModel: Identifiable {
     private(set) var phoneDisplayOffered = false
     /// The picture is that display.
     private(set) var phoneDisplayShown = false
+    /// The room last told the Mac to make its display at ("Fit to phone
+    /// screen"): what the picture's container measured, less the bars.
+    private(set) var phoneCanvasTold: CGSize?
     /// The shape the picture is still laid out at while it moves onto, or
     /// off, the phone's display: the old shape until a frame of the new one
     /// is drawn, so the stage never shows the old picture stretched, or a
@@ -1061,11 +1064,26 @@ final class ScreenLiveModel: Identifiable {
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard let self else { return }
-            let size = want ?? CGSize(width: 1512, height: 982)
+            let size = want.map(Self.macDisplaySize) ?? CGSize(width: 1512, height: 982)
             handle(["type": "status", "bound": true, "width": .number(Double(size.width)), "height": .number(Double(size.height)),
                     "displayId": 1, "windows": true, "mode": "jpeg", "phoneDisplay": .bool(want != nil)])
             frame = Self.debugDesktop(size)
         }
+    }
+
+    /// The display a Mac makes for a phone room `canvas` (points), as
+    /// desktop-native's SlVDSize does: the short side twice the phone's,
+    /// 720 to 1200, the long one at the phone's ratio, no edge over 2048,
+    /// both even. The stand-in Mac answers with it, so a UI test sees the
+    /// rounding a real one has.
+    nonisolated static func macDisplaySize(_ canvas: CGSize) -> CGSize {
+        guard canvas.width > 0, canvas.height > 0 else { return .zero }
+        let short = min(canvas.width, canvas.height), long = max(canvas.width, canvas.height)
+        let ratio = long / short
+        var s = min(max(short * 2, 720), 1200), l = s * ratio
+        if l > 2048 { s = 2048 / ratio; l = 2048 }
+        func even(_ v: CGFloat) -> CGFloat { CGFloat(max(2, Int(v + 0.5) & ~1)) }
+        return canvas.width <= canvas.height ? CGSize(width: even(s), height: even(l)) : CGSize(width: even(l), height: even(s))
     }
 
     /// A stand-in desktop `size` points: a menu bar across the top, two
@@ -1532,6 +1550,7 @@ final class ScreenLiveModel: Identifiable {
         if let want {
             msg["size"] = ["w": .number(Double(want.width)), "h": .number(Double(want.height))]
         }
+        phoneCanvasTold = want
         Log.view.info("screen: fit to phone \(want.map { "\(Int($0.width))×\(Int($0.height))" } ?? "off")")
         sendOnSocket(.object(msg))
         #if DEBUG

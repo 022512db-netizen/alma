@@ -13,6 +13,8 @@ func SlVirtualDisplaysAvailable() bool { return false }
 
 func SlVDOnline(uint32) bool { return false }
 
+func SlVDAnyOnline() bool { return false }
+
 func SlVDWake() {}
 
 const SlVDHelperArg = "--virtual-display-helper"

@@ -38,22 +38,22 @@ class ScreenPictureAreaTest {
         assertNull(ScreenPictureArea.shaped(0f, 640f, 1.6f, 0f))
     }
 
-    /** Fitting the phone the picture starts at the screen's top edge,
-     *  whatever the bar's height: the bar floats over it (a band of black
-     *  above the picture, 2026-11-29). */
+    /** Fitting the phone the picture starts at the top bar's bottom: the
+     *  Mac's display is made at what shows, so the bar covers none of it
+     *  (the top bar over the Mac's menu bar, 2026-11-30). */
     @Test
-    fun fittingThePhoneThePictureTakesThePageFromTheTopDownToTheLeastPad() {
-        val s = ScreenPictureArea.fitted(412f, 700f, 700f)!!
-        assertEquals(0f, s.pictureTop, 0.01f)
-        assertEquals(700f - 12f - 140f - 12f, s.pictureHeight, 0.01f)
-        assertEquals(s.pictureHeight + 12f, s.belowTop, 0.01f)
+    fun fittingThePhoneThePictureTakesThePageFromTheBarDownToTheLeastPad() {
+        val s = ScreenPictureArea.fitted(412f, 700f, 700f, 80f)!!
+        assertEquals(80f, s.pictureTop, 0.01f)
+        assertEquals(700f - 12f - 140f - 12f - 80f, s.pictureHeight, 0.01f)
+        assertEquals(s.pictureTop + s.pictureHeight + 12f, s.belowTop, 0.01f)
         assertEquals(140f, s.padHeight!!, 0.01f)
     }
 
     @Test
     fun fittingTheKeyboardCoversThePadNotThePicture() {
-        val up = ScreenPictureArea.fitted(412f, 400f, 700f)!!
-        assertEquals(ScreenPictureArea.fitted(412f, 700f, 700f)!!.pictureHeight, up.pictureHeight, 0.01f)
+        val up = ScreenPictureArea.fitted(412f, 400f, 700f, 80f)!!
+        assertEquals(ScreenPictureArea.fitted(412f, 700f, 700f, 80f)!!.pictureHeight, up.pictureHeight, 0.01f)
         assertNull(up.padHeight)
     }
 
@@ -62,15 +62,15 @@ class ScreenPictureAreaTest {
     @Test
     fun fittingNeverASliverOfAPad() {
         for (h in 250..700) {
-            val s = ScreenPictureArea.fitted(466f, h.toFloat(), 700f)!!
+            val s = ScreenPictureArea.fitted(466f, h.toFloat(), 700f, 80f)!!
             s.padHeight?.let { assertTrue(it >= ScreenPictureArea.MIN_PAD) }
         }
     }
 
     @Test
     fun fittingNoSplitWithoutRoom() {
-        assertNull(ScreenPictureArea.fitted(412f, 250f, 250f))
-        assertNull(ScreenPictureArea.fitted(20f, 700f, 700f))
+        assertNull(ScreenPictureArea.fitted(412f, 250f, 250f, 0f))
+        assertNull(ScreenPictureArea.fitted(20f, 700f, 700f, 0f))
     }
 
     /** Half folded: the lid from the screen's top edge down to the fold, the

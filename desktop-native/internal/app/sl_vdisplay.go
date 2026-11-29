@@ -299,11 +299,17 @@ func slVDWaitGone(id uint32) {
 		}
 		return !herdr.SlVDOnline(id)
 	}
-	if wait(1500 * time.Millisecond) {
-		return
+	if !wait(1500 * time.Millisecond) {
+		herdr.SlVDWake()
+		if !wait(3 * time.Second) {
+			log.Printf("[screen-live] phone display %d: still listed after its helper went", id)
+			return
+		}
 	}
-	herdr.SlVDWake()
-	if !wait(3 * time.Second) {
-		log.Printf("[screen-live] phone display %d: still listed after its helper went", id)
+	// A Mac with no display of its own had only this one: WindowServer
+	// makes its placeholder again a moment later, and the windows go back
+	// (SlVDRestore) onto that, not into no display at all.
+	for end := time.Now().Add(3 * time.Second); !herdr.SlVDAnyOnline() && time.Now().Before(end); {
+		time.Sleep(50 * time.Millisecond)
 	}
 }

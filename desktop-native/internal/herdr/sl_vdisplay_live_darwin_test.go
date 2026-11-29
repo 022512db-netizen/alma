@@ -412,3 +412,107 @@ func TestSlVDLiveBesideAnotherAppsDisplay(t *testing.T) {
 		unchanged(fmt.Sprintf("round %d, off", round), after, 0)
 	}
 }
+
+// TestSlVDLiveAlone: on a Mac with no display of its own (WindowServer's
+// placeholder only, as a MacBook with its lid closed and no remote-desktop
+// app connected: HQ, 2026-11-30), the phone's display is made, becomes the
+// desktop at the phone's shape, takes over at a new shape, and when it
+// goes the placeholder comes back. ALMA_VD_ALONE="<w> <h>" is the phone's
+// canvas (points).
+func TestSlVDLiveAlone(t *testing.T) {
+	args := os.Getenv("ALMA_VD_ALONE")
+	if args == "" {
+		t.Skip(`ALMA_VD_ALONE="<w> <h>" makes a real display on a Mac with none of its own`)
+	}
+	if err := slLoadVD(); err != nil {
+		t.Fatal(err)
+	}
+	if !slVDHeadless() {
+		t.Skip("this Mac has a display of its own")
+	}
+	var pw, ph float64
+	fmt.Sscan(args, &pw, &ph)
+	placeholder := slVD.mainID()
+	pb := slVD.bounds(placeholder)
+	t.Logf("before: placeholder %d %.0f×%.0f, online %v", placeholder, pb.W, pb.H, slOnline())
+	check := func(name string, info SlVirtualDisplayInfo, w, h int) {
+		t.Helper()
+		if info.Width != float64(w) || info.Height != float64(h) || info.Scale != 2 {
+			t.Errorf("%s: %+v, want %d×%d at 2×", name, info, w, h)
+		}
+		if fw, fpw := slVDLiveFreshMode(t, info.ID); fw != w || fpw != 2*w {
+			t.Errorf("%s: mode %d points / %d pixels wide, want %d / %d", name, fw, fpw, w, 2*w)
+		}
+		var seen slVDSeen
+		for end := time.Now().Add(4 * time.Second); time.Now().Before(end); time.Sleep(300 * time.Millisecond) {
+			if s, ok := slVDLook(); ok {
+				seen = s
+			}
+		}
+		if seen.Main != info.ID {
+			t.Errorf("%s: main %d, want the phone's %d (the Mac's desktop): %+v", name, seen.Main, info.ID, seen)
+		}
+		for _, d := range seen.Displays {
+			if slVD.vendor(d.ID) == slVDPlaceholderVendor {
+				t.Errorf("%s: the placeholder %d still listed: %+v", name, d.ID, seen)
+			}
+		}
+		cw, ch := slVDLiveCapture(t, info.ID)
+		if cw*h != ch*w {
+			t.Errorf("%s: capture %d×%d is not the display's shape %d×%d", name, cw, ch, w, h)
+		}
+		fmt.Printf("ALONE %s: canvas %.0f×%.0f (%.4f) -> display %.0f×%.0f (%.4f) at %.0f,%.0f, %d× , main %v, capture %d×%d\n",
+			name, pw, ph, pw/ph, info.Width, info.Height, info.Width/info.Height, info.X, info.Y, int(info.Scale), seen.Main == info.ID, cw, ch)
+	}
+	w, h := SlVDSize(pw, ph)
+	cmd, in, sc, info := slVDLiveHelper(t, fmt.Sprintf("%g %g 0", pw, ph))
+	check("first", info, w, h)
+	// The keys bar shown, or the phone opened out: another shape takes
+	// another display, which takes over (slVDMgr's way).
+	nw, nh := SlVDSize(pw, ph-60)
+	fmt.Fprintf(in, "{\"w\":%g,\"h\":%g}\n", pw, ph-60)
+	if !sc.Scan() {
+		t.Fatal("no answer")
+	}
+	var re slVDLiveLine
+	_ = json.Unmarshal(sc.Bytes(), &re)
+	if re.Error != ErrSlVDShape.Error() {
+		t.Errorf("a new shape answered %s, want ErrSlVDShape", sc.Bytes())
+	}
+	cmd2, in2, _, info2 := slVDLiveHelper(t, fmt.Sprintf("%g %g 1", pw, ph-60))
+	SlVDHandOver(info.ID, info2.ID)
+	in.Close()
+	_ = cmd.Wait()
+	for end := time.Now().Add(4 * time.Second); time.Now().Before(end) && SlVDOnline(info.ID); {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if SlVDOnline(info.ID) {
+		t.Errorf("the first %d still there", info.ID)
+	}
+	pw0, ph0 := pw, ph
+	ph = ph - 60
+	check("took over", info2, nw, nh)
+	pw, ph = pw0, ph0
+	start := time.Now()
+	in2.Close()
+	_ = cmd2.Wait()
+	back := false
+	for end := time.Now().Add(6 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if !SlVDOnline(info2.ID) && SlVDAnyOnline() {
+			back = true
+			break
+		}
+	}
+	if !back {
+		t.Fatalf("after the last went: online %v", slOnline())
+	}
+	if s, ok := slVDLook(); ok {
+		t.Logf("after (%v): %+v", time.Since(start), s)
+		fmt.Printf("ALONE after: displays %+v main %d, %v after close\n", s.Displays, s.Main, time.Since(start).Round(time.Millisecond))
+		for _, d := range s.Displays {
+			if slVD.vendor(d.ID) == slVDVendor {
+				t.Errorf("one of ours still listed: %+v", s)
+			}
+		}
+	}
+}

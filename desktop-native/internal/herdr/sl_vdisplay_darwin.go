@@ -80,9 +80,17 @@ package herdr
 //     display's stage as it was. Mission Control shows it as one more
 //     display. Nothing of that outlives the display.
 //   - Displays already there stay as they are: it is one more display,
-//     never a mirror; a Mac with no monitor at all (its only display
-//     WindowServer's headless placeholder) is refused, since the new
-//     display would replace that placeholder as the Mac's desktop.
+//     never a mirror.
+//   - A Mac with no monitor at all (its only display WindowServer's
+//     1920×1080 placeholder, as a MacBook with its lid closed has with no
+//     remote-desktop app connected) gets the display as its only one:
+//     WindowServer drops the placeholder for it, so the Mac's desktop is
+//     the phone's shape, which is what the phone came for. Nothing is
+//     placed or kept beside anything (alone): there is nothing beside.
+//     When it goes WindowServer makes the placeholder again, and Alma puts
+//     the windows back on it (SlVDRestore). It used to be refused, and the
+//     phone showed the placeholder's 1920×1080 with bars above and below
+//     (HQ, a Duo half folded, 2026-11-30).
 //   - Turning it off (or the phone going) takes away only this display:
 //     the helper exits, macOS drops what it set for this process
 //     (kCGConfigureForAppOnly), and nothing else was ever set.
@@ -284,19 +292,23 @@ func SlVDOnline(id uint32) bool {
 	return false
 }
 
-// slVDHeadless says whether the Mac's only displays are WindowServer's
-// made-up one (no monitor, no other virtual display).
+// slVDHeadless says whether the Mac has no display of its own: its only
+// displays are WindowServer's made-up one, or ours (one taking over from
+// another at a new shape, on such a Mac).
 func slVDHeadless() bool {
-	ids := slOnline()
-	if len(ids) == 0 {
-		return true
-	}
-	for _, id := range ids {
-		if slVD.vendor(id) != slVDPlaceholderVendor {
+	for _, id := range slOnline() {
+		if v := slVD.vendor(id); v != slVDPlaceholderVendor && v != slVDVendor {
 			return false
 		}
 	}
 	return true
+}
+
+// SlVDAnyOnline says whether the Mac lists a display at all: on a Mac with
+// no monitor, WindowServer's placeholder comes back a moment after ours
+// went, and windows put back before it has nowhere to go.
+func SlVDAnyOnline() bool {
+	return slLoadVD() == nil && len(slOnline()) > 0
 }
 
 // SlVDWake lights the displays, as a key press would: a display taken
@@ -343,6 +355,9 @@ type slVDisplay struct {
 	// own is the Mac's main display from before this one came: macOS
 	// often makes the new display the main one (place puts that back).
 	own uint32
+	// alone: the Mac has no display of its own (slVDHeadless), so this one
+	// is its desktop: placed beside nothing, main as it should be.
+	alone bool
 	mu  sync.Mutex // place: the stdin loop's and keepPlaced's
 }
 
@@ -351,10 +366,7 @@ func slNewVDisplay(w, h, slot int) (*slVDisplay, error) {
 	if err := slLoadVD(); err != nil {
 		return nil, err
 	}
-	if slVDHeadless() {
-		return nil, errors.New("headless: this Mac has no display of its own; the new one would replace its desktop")
-	}
-	d := &slVDisplay{slot: slot, own: slVDOwnMain()}
+	d := &slVDisplay{slot: slot, own: slVDOwnMain(), alone: slVDHeadless()}
 	var err error
 	slPool(func() {
 		sel := objc.RegisterName
@@ -552,7 +564,9 @@ func (d *slVDisplay) place() {
 		return
 	}
 	d.with2x(d.w, d.h, func(m uintptr) { slVD.configMode(cfg, d.id, m, 0) })
-	if slVD.origin(cfg, d.id, int32(x), int32(y)) != 0 {
+	// Alone, it is the desktop: where it is is macOS's to say (the
+	// origin), only its 2× mode is set.
+	if !d.alone && slVD.origin(cfg, d.id, int32(x), int32(y)) != 0 {
 		slVD.cancel(cfg)
 		return
 	}
@@ -578,6 +592,9 @@ const slVDFixes = 3
 // desktop on it), and that is put back (place). ErrSlVDMain when it won't
 // stay; nil too when a look can't be had (no telling).
 func (d *slVDisplay) settle() error {
+	if d.alone {
+		return nil // main, as it should be: nothing to put beside
+	}
 	const hold = 2 * time.Second
 	fixes := 0
 	since := time.Now()
@@ -606,6 +623,9 @@ func (d *slVDisplay) settle() error {
 // most (slVDFixes), then it leaves it, and says so (native.log): never a
 // silent give-up, never a fix by moving another display.
 func (d *slVDisplay) keepPlaced(stop <-chan struct{}) {
+	if d.alone {
+		return
+	}
 	for fixes := 0; fixes < slVDFixes; {
 		select {
 		case <-stop:
@@ -1010,6 +1030,10 @@ func (d *slVDisplay) close() {
 	SlVDWake()
 	// The windows on it onto the Mac's own, none left on a display that is
 	// going; by where the displays are now (this process's view is old).
-	slVDMoveOver(seenBounds(d.id), seenBounds(d.own))
+	// Alone there is none yet: the placeholder comes once this one has
+	// gone, and Alma puts the windows back there (SlVDRestore).
+	if !d.alone {
+		slVDMoveOver(seenBounds(d.id), seenBounds(d.own))
+	}
 	d.release()
 }

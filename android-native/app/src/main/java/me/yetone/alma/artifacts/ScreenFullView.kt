@@ -199,7 +199,7 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             val split = if (ScreenPointerMode.mouse && live.hasPicture &&
                 !landscape && tabletop == null && (fits || zoom.scale <= 1f)
             ) {
-                if (fits) ScreenPictureArea.fitted(maxWidth.value, maxHeight.value, steadyHeight)
+                if (fits) ScreenPictureArea.fitted(maxWidth.value, maxHeight.value, steadyHeight, barBottom)
                 else ScreenPictureArea.shaped(maxWidth.value, maxHeight.value, aspect, barBottom)
             } else null
             var lastSplit by remember { mutableStateOf(split) }
@@ -213,7 +213,16 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             val roomWidth = maxWidth.value
             // Same node either way, only its height changes: the picture is
             // never rebuilt as the pad comes and goes.
-            Box(Modifier.fillMaxWidth().then(if (split != null) Modifier.padding(top = split.pictureTop.dp).height(split.pictureHeight.dp) else Modifier.fillMaxSize())) {
+            // Fitting the phone, the Mac's display is made at what shows:
+            // below the top bar and clear of the sides' insets (the keys bar
+            // is below this room already), so no bar covers the Mac's menu
+            // bar or Dock (iOS photo, a Duo half folded, 2026-11-30).
+            Box(Modifier.fillMaxWidth().then(
+                if (split != null) Modifier.padding(top = split.pictureTop.dp).height(split.pictureHeight.dp)
+                else if (fits) Modifier.padding(top = barBottom.dp)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).fillMaxSize()
+                else Modifier.fillMaxSize(),
+            )) {
                 ScreenContent(live, zoom) { zoom = it }
             }
             androidx.compose.animation.AnimatedVisibility(split?.padHeight != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
