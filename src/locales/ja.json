@@ -5394,7 +5394,10 @@
             "you": "あなた",
             "away": "離席中",
             "online": "オンライン",
-            "loading": "読み込み中"
+            "loading": "読み込み中",
+            "rename": "名前を変更",
+            "nickname": "ニックネームを設定",
+            "clearNickname": "ニックネームを消去"
         },
         "invite": {
             "relayOffHint": "招待リンクは Alma リレーを経由するので、どこからでも開けます。",

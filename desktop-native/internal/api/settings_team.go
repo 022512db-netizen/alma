@@ -121,6 +121,12 @@ func (c *Client) TeamUpdateMe(ctx context.Context, name, email string) error {
 	return c.do(ctx, "PUT", "/api/team/me", map[string]any{"name": name, "email": email}, nil)
 }
 
+// TeamRenameMe changes only your name on the team (PUT /api/team/me
+// without email, which would clear it).
+func (c *Client) TeamRenameMe(ctx context.Context, name string) error {
+	return c.do(ctx, "PUT", "/api/team/me", map[string]any{"name": name}, nil)
+}
+
 func (c *Client) TeamMembers(ctx context.Context) (*TeamMembers, error) {
 	var out TeamMembers
 	if err := c.do(ctx, "GET", "/api/team/members", nil, &out); err != nil {

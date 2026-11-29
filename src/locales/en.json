@@ -5520,7 +5520,10 @@
             "you": "you",
             "away": "away",
             "online": "online",
-            "loading": "loading"
+            "loading": "loading",
+            "rename": "Rename",
+            "nickname": "Set Nickname",
+            "clearNickname": "Clear Nickname"
         },
         "invite": {
             "relayOffHint": "Invite links go through the Alma relay so they open from anywhere.",

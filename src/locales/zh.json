@@ -5510,7 +5510,10 @@
             "you": "你",
             "away": "离开",
             "online": "在线",
-            "loading": "加载中"
+            "loading": "加载中",
+            "rename": "修改名称",
+            "nickname": "设置备注",
+            "clearNickname": "清除备注"
         },
         "invite": {
             "relayOffHint": "邀请链接通过 Alma 中继，在任何地方都能打开。",

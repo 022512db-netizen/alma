@@ -73,6 +73,12 @@ type cvTeamHit struct {
 type cvTeamState struct {
 	ts teamState // the Settings → Team helpers: avatars, copy, people
 
+	// A member's name being edited (team_nicknames.go): yours renames you,
+	// another's sets their nickname here.
+	memEdit, memEditText string
+	memEditFocus         bool
+	memMenu              bzMenu
+
 	entered      bool
 	status       *api.TeamStatus
 	counts       *api.CVTeamStatusCounts
@@ -568,8 +574,8 @@ func cvTeamAuthorOf(m *api.CVTeamMessage) string {
 	if m.Role == "assistant" {
 		return "Alma"
 	}
-	if m.Metadata.TeamAuthor != nil {
-		return m.Metadata.TeamAuthor.Name
+	if au := m.Metadata.TeamAuthor; au != nil {
+		return teamShownName(au.MemberID, au.Name)
 	}
 	return i18n.T("team.common.someone", "")
 }
@@ -2272,9 +2278,21 @@ func (a *App) cvTeamMembers(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 					if hover {
 						e.Background(p.Muted.Alpha(0.4))
 					}
+					a.cvTeamMemberMenu(c, st, e, r.id, r.name, r.me)
 					e.Children(func() {
 						a.teamAvatar(c, &st.ts, r.name, r.avatar, 24)
-						ui.Text(c, r.name).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+						if st.memEdit == r.id {
+							a.cvTeamMemberEdit(c, p, st, r.id, r.name, r.me)
+							return
+						}
+						shown := r.name
+						if !r.me {
+							shown = teamShownName(r.id, r.name)
+						}
+						nt := ui.Text(c, shown).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+						if shown != r.name {
+							nt.Tooltip(r.name)
+						}
 						teamPresence(c, p, r.online)
 						tag := ""
 						switch {
@@ -2318,6 +2336,7 @@ func (a *App) cvTeamMembers(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 			a.cvTeamInviteBlock(c, p, st)
 		}
 	})
+	st.memMenu.draw(c, p, "tm-mem-menu")
 }
 
 func (a *App) cvTeamInviteRun(st *cvTeamState, kind string, fn func(client *api.Client) error) {
