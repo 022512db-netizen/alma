@@ -60,26 +60,27 @@ func (a *App) dataSRearviewCard(c *ui.Context, p *theme.Palette, st *dataSState)
 		a.dataSLoadRearview(st)
 	}
 	sCard(c, p, func() {
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Margin(0, 0, 3.25, 0).Children(func() {
-			ui.Icon(c, siDataMilestone).Size(18, 18).TextColor(p.Foreground).Shrink(0)
-			ui.Text(c, T("settings.data.rearview.title", "Rearview")).FontSize(swTitleSize).FontWeight(500).
-				LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
-			if st.rvStatus != nil && st.rvStatus.PendingMilestoneAck {
-				ui.Box(c).Size(6.5, 6.5).Radius(3.25).Background(ui.Hex("#fb2c36")).Shrink(0)
-			}
-			if st.rvStatus != nil {
-				// Badge variant="secondary" text-xs.
-				ui.Row(c).Padding(1.625, 8.125).Radius(999).Border(1, ui.Transparent).Background(p.Secondary).Shrink(0).
-					Children(func() {
-						ui.Text(c, T("settings.data.rearview.count", "{{count}} trails", "count", strconv.Itoa(st.rvStatus.Count))).
-							FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(p.SecondaryFg).NoWrap()
-					})
-			}
+		ui.Column(c).Gap(sgTextY).Children(func() {
+			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, siDataMilestone).Size(18, 18).TextColor(p.Foreground).Shrink(0)
+				ui.Text(c, T("settings.data.rearview.title", "Rearview")).FontSize(swTitleSize).FontWeight(500).
+					LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
+				if st.rvStatus != nil && st.rvStatus.PendingMilestoneAck {
+					ui.Box(c).Size(6.5, 6.5).Radius(3.25).Background(ui.Hex("#fb2c36")).Shrink(0)
+				}
+				if st.rvStatus != nil {
+					// Badge variant="secondary" text-xs.
+					ui.Row(c).Padding(sgChipPadY, sgChipPadX).Radius(999).Border(1, ui.Transparent).Background(p.Secondary).Shrink(0).
+						Children(func() {
+							ui.Text(c, T("settings.data.rearview.count", "{{count}} trails", "count", strconv.Itoa(st.rvStatus.Count))).
+								FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(p.SecondaryFg).NoWrap()
+						})
+				}
+			})
+			ui.Text(c, T("settings.data.rearview.description", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 		})
-		ui.Text(c, T("settings.data.rearview.description", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
-			Margin(0, 0, 9.75, 0)
 		if len(st.rvEntries) > 0 {
-			ui.Column(c).Gap(1.625).Padding(6.5).Radius(swCardRadius).Background(p.Muted.Alpha(0.4)).Margin(0, 0, 9.75, 0).
+			ui.Column(c).Gap(sgTextY).Padding(sgIconX).Radius(swCardRadius).Background(p.Muted.Alpha(0.4)).
 				Children(func() {
 					for _, e := range st.rvEntries {
 						ui.Text(c, e.T+" "+e.C+" "+e.M).Font(theme.FontMono).FontSize(11).LineHeight(1.625).
@@ -87,7 +88,7 @@ func (a *App) dataSRearviewCard(c *ui.Context, p *theme.Palette, st *dataSState)
 					}
 				})
 		}
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 			icon := siDataSnowflake
 			if st.freezing {
 				icon = siDataLoader2
@@ -97,7 +98,7 @@ func (a *App) dataSRearviewCard(c *ui.Context, p *theme.Palette, st *dataSState)
 				count = st.rvStatus.Count
 			}
 			if dataSBtn(c.Key("dataS-freeze"), p, dataSBtnOpts{v: dataSBtnOutline, label: T("settings.data.rearview.freeze", "Freeze snapshot"),
-				icon: icon, iconSize: 13, spin: st.freezing, h: 26, px: 8.45, gap: 4.875, iconGapExtra: 4.875,
+				icon: icon, iconSize: 13, spin: st.freezing, h: 26, px: sgE8, gap: sgE4, iconGapExtra: sgE4,
 				disabled: st.freezing || count == 0}).Shrink(0).Clicked() {
 				a.dataSFreeze(st)
 			}
@@ -105,7 +106,7 @@ func (a *App) dataSRearviewCard(c *ui.Context, p *theme.Palette, st *dataSState)
 		})
 		if st.frozenPath != "" {
 			ui.Text(c, st.frozenPath).Font(theme.FontMono).FontSize(11).LineHeight(1.5).TextColor(ui.Hex("#009966")).
-				Margin(6.5, 0, 0, 0).Selectable()
+				Selectable()
 		}
 	})
 }
@@ -257,22 +258,24 @@ func (a *App) dataSConfigCard(c *ui.Context, p *theme.Palette, st *dataSState, s
 		return // if (!draft) return null
 	}
 	sCard(c.Key("dataS-card-"+spec.id), p, func() {
-		ui.Row(c).Height(26).Gap(6.5).AlignItems(ui.Center).Margin(0, 0, 3.25, 0).Children(func() {
-			ui.Icon(c, spec.icon).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
-			ui.Text(c, T(spec.title, spec.fallbackTitle)).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-			if cd.saving > 0 {
-				ui.Text(c, T("common.saving", "Saving…")).FontSize(11).LineHeight(czDenLH()).TextColor(p.MutedForeground)
-			}
-			ui.Box(c).Grow(1)
-			if dataSBtn(c.Key("reset"), p, dataSBtnOpts{v: dataSBtnGhost, label: T(spec.reset, "Reset"), icon: siDataRotateCcw, iconSize: 13,
-				h: 26, px: 8.45, gap: 3.25, fs: textXs, lh: lhXs, fg: p.MutedForeground, hasFg: true}).Shrink(0).Clicked() {
-				if cd.doc.Defaults != nil {
-					cd.drafts = map[string]*string{}
-					a.dataSSaveCfg(cd, spec.path, dataSCloneMap(cd.doc.Defaults))
+		ui.Column(c).Gap(sgTextY).Children(func() {
+			ui.Row(c).Height(26).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, spec.icon).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
+				ui.Text(c, T(spec.title, spec.fallbackTitle)).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
+				if cd.saving > 0 {
+					ui.Text(c, T("common.saving", "Saving…")).FontSize(11).LineHeight(czDenLH()).TextColor(p.MutedForeground)
 				}
-			}
+				ui.Box(c).Grow(1)
+				if dataSBtn(c.Key("reset"), p, dataSBtnOpts{v: dataSBtnGhost, label: T(spec.reset, "Reset"), icon: siDataRotateCcw, iconSize: 13,
+					h: 26, px: sgE8, gap: sgE4, fs: textXs, lh: lhXs, fg: p.MutedForeground, hasFg: true}).Shrink(0).Clicked() {
+					if cd.doc.Defaults != nil {
+						cd.drafts = map[string]*string{}
+						a.dataSSaveCfg(cd, spec.path, dataSCloneMap(cd.doc.Defaults))
+					}
+				}
+			})
+			ui.Text(c, T(spec.desc, "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 		})
-		ui.Text(c, T(spec.desc, "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, 0, 9.75, 0)
 		spec.body(a, c, p, cd, spec)
 	})
 }
@@ -280,7 +283,7 @@ func (a *App) dataSConfigCard(c *ui.Context, p *theme.Palette, st *dataSState, s
 // dataSCfgSwitch is a label.flex.items-start.gap-2 around a Switch and
 // its text-xs title over the block hint; it saves path on toggle.
 func (a *App) dataSCfgSwitch(c *ui.Context, p *theme.Palette, cd *dataSCfgCard, spec *dataSCfgSpec, path, title, hint string, disabled bool) {
-	ui.Row(c.Key("sw-" + path)).Gap(6.5).AlignItems(ui.Start).Children(func() {
+	ui.Row(c.Key("sw-" + path)).Gap(sgFieldY).AlignItems(ui.Start).Children(func() {
 		on := dataSCfgBool(cd.doc.Config, path)
 		wrap := ui.Box(c).Shrink(0)
 		if disabled {
@@ -308,7 +311,7 @@ func (a *App) dataSCfgNum(c *ui.Context, p *theme.Palette, cd *dataSCfgCard, spe
 	if spec.id == "crystal" {
 		lo = 1
 	}
-	ui.Row(c.Key("num-" + path)).Gap(3.25).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("num-" + path)).Gap(sgETight).AlignItems(ui.Center).Children(func() {
 		if label != "" {
 			ui.Text(c, label).FontSize(11).LineHeight(czDenLH()).TextColor(p.MutedForeground.Alpha(0.7))
 		}
@@ -321,7 +324,7 @@ func (a *App) dataSCfgNum(c *ui.Context, p *theme.Palette, cd *dataSCfgCard, spe
 		if !cd.focus[path] {
 			*d = dataSNumString(dataSCfgGet(cd.doc.Config, path))
 		}
-		in := dataSInput(c, p, "in", d, "", p.Foreground).Width(w).Padding(0, 4.875).Radius(swCardRadius).TextAlign(ui.Center)
+		in := dataSInput(c, p, "in", d, "", p.Foreground).Width(w).Padding(0, sgETight).Radius(swCardRadius).TextAlign(ui.Center)
 		a2NumberStep(in, lo, 1e9, func(n float64) { *d = strconv.FormatFloat(n, 'f', -1, 64) }) // a2_shortcuts.go
 		if in.Changed() {
 			*d = strings.Map(func(r rune) rune {
@@ -346,20 +349,20 @@ func (a *App) dataSCfgNum(c *ui.Context, p *theme.Palette, cd *dataSCfgCard, spe
 
 func (a *App) dataSCrystalBody(c *ui.Context, p *theme.Palette, cd *dataSCfgCard, spec *dataSCfgSpec) {
 	T := i18n.T
-	ui.Column(c).Gap(9.75).Children(func() {
+	ui.Column(c).Gap(sgStackY).Children(func() {
 		a.dataSCfgSwitch(c, p, cd, spec, "passiveEnabled", T("crystal.settings.passive", ""), T("crystal.settings.passiveHint", ""), false)
 		a.dataSCfgSwitch(c, p, cd, spec, "semanticScanEnabled", T("crystal.settings.semantic", ""), T("crystal.settings.semanticHint", ""), false)
-		ui.Column(c).Gap(6.5).BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.6)).Padding(9.75, 0, 0, 0).Children(func() {
+		ui.Column(c).Gap(sgFieldY).BorderWidth(sgRule, 0, 0, 0).BorderColor(p.Border.Alpha(0.6)).Padding(sgStackY, 0, 0, 0).Children(func() {
 			ui.Text(c, T("crystal.settings.gatesHint", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 			for _, which := range []string{"contour", "nucleus"} {
-				ui.Row(c.Key("gate-" + which)).Gap(6.5).AlignItems(ui.Center).Children(func() {
+				ui.Row(c.Key("gate-" + which)).Gap(sgFieldY).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, T("crystal.settings."+which, which)).Width(52).Shrink(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 					for _, f := range []string{"count", "turns", "spread"} {
 						a.dataSCfgNum(c, p, cd, spec, which+"."+f, T("crystal.settings."+f, f), 45.5)
 					}
 				})
 			}
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(sgFieldY).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, T("crystal.settings.dormant", "Dormant")).Width(52).Shrink(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 				a.dataSCfgNumInput(c, p, cd, spec, "dormantDays", 52)
 				ui.Text(c, T("crystal.settings.days", "")).FontSize(11).LineHeight(czDenLH()).TextColor(p.MutedForeground.Alpha(0.7))
@@ -379,13 +382,13 @@ func (a *App) dataSCfgNumInput(c *ui.Context, p *theme.Palette, cd *dataSCfgCard
 func (a *App) dataSBriefBody(c *ui.Context, p *theme.Palette, cd *dataSCfgCard, spec *dataSCfgSpec) {
 	T := i18n.T
 	enabled := dataSCfgBool(cd.doc.Config, "enabled")
-	ui.Column(c).Gap(9.75).Children(func() {
+	ui.Column(c).Gap(sgStackY).Children(func() {
 		a.dataSCfgSwitch(c, p, cd, spec, "enabled", T("threadBrief.settings.enabled", ""), T("threadBrief.settings.enabledHint", ""), false)
 		a.dataSCfgSwitch(c, p, cd, spec, "autoTodo", T("threadBrief.settings.autoTodo", ""), T("threadBrief.settings.autoTodoHint", ""), !enabled)
 		a.dataSCfgSwitch(c, p, cd, spec, "projectSuggestions", T("threadBrief.settings.projectSuggestions", ""),
 			T("threadBrief.settings.projectSuggestionsHint", ""), !enabled)
 		row := func(key, label string, fields [][2]string) {
-			ui.Row(c.Key(key)).Wrap().Gap(9.75).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key(key)).Wrap().Gap(sgStackY).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, label).Width(65).Shrink(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 				for _, f := range fields {
 					a.dataSCfgNum(c, p, cd, spec, f[0], f[1], 52)

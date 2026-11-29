@@ -72,11 +72,11 @@ func (a *App) settingsPermissions(c *ui.Context, p *theme.Palette) {
 	}
 	c.After(permPollEvery - now.Sub(st.probed))
 
-	root := ui.Column(c.Key("permissions-page")).Gap(19.5)
+	root := ui.Column(c.Key("permissions-page"))
 	mount := ui.Local(root, permMount{}, func() permMount { return permMount{} })
 	root.Children(func() {
 		sCard(c.Key("permissions"), p, func() {
-			ui.Column(c).Gap(3.25).Children(func() {
+			ui.Column(c).Gap(sgTextY).Children(func() {
 				ui.Text(c, T("settings.permissions.heading", "System permissions")).FontSize(swTitleSize).FontWeight(500).
 					LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
 				for _, k := range []string{"intro", "local"} {
@@ -92,7 +92,7 @@ func (a *App) settingsPermissions(c *ui.Context, p *theme.Palette) {
 func (a *App) permChecklist(c *ui.Context, p *theme.Palette, st *permState, mount *permMount) {
 	T := i18n.T
 	muted := func(s string) {
-		ui.Text(c, s).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Padding(13, 0)
+		ui.Text(c, s).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Padding(sgStackY, 0)
 	}
 	d := st.data
 	if d == nil {
@@ -120,14 +120,14 @@ func (a *App) permChecklist(c *ui.Context, p *theme.Palette, st *permState, moun
 	divider := p.Border.Alpha(0.6)
 	ui.Column(c).Children(func() {
 		for i, it := range d.items {
-			row := ui.Row(c.Key(it.key)).AlignItems(ui.Start).Gap(9.75).Padding(13, 0)
+			row := ui.Row(c.Key(it.key)).AlignItems(ui.Start).Gap(sgEControlX).Padding(sgStackY, 0)
 			if i > 0 {
-				row.BorderWidth(1, 0, 0, 0).BorderColor(divider)
+				row.BorderWidth(sgRule, 0, 0, 0).BorderColor(divider)
 			}
 			row.Children(func() { a.permRow(c, p, st, it) })
 		}
 		if all {
-			ui.Row(c).AlignItems(ui.Center).Gap(6.5).Padding(13, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(divider).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(sgIconX).Padding(sgStackY, 0, 0, 0).BorderWidth(sgRule, 0, 0, 0).BorderColor(divider).Children(func() {
 				ui.Icon(c, siCheck).Size(13, 13).TextColor(p.MutedForeground)
 				ui.Text(c, T("settings.permissions.allSet", "All set.")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 			})
@@ -155,11 +155,11 @@ func (a *App) permRow(c *ui.Context, p *theme.Palette, st *permState, it permIte
 			fg = artGEmerald400
 		}
 	}
-	box := ui.Box(c).Size(22.75, 22.75).Margin(1.625, 0, 0, 0).Shrink(0).Radius(swCardRadius).Background(p.Muted).
+	box := ui.Box(c).Size(22.75, 22.75).Margin(sgENudgeY, 0, 0, 0).Shrink(0).Radius(swCardRadius).Background(p.Muted).
 		Justify(ui.Center).AlignItems(ui.Center)
 	fg = fadeColor(box, fgKey{}, fg, hoverDuration) // transition-colors
 	box.Children(func() { ui.Icon(c, icon).Size(13, 13).TextColor(fg) })
-	ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(1.625).Children(func() {
+	ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(sgTextY).Children(func() {
 		ui.Text(c, T("settings.permissions.items."+it.key+".label", it.key)).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
 		ui.Text(c, T("settings.permissions.items."+it.key+".description", "")).FontSize(textXs).LineHeight(1.625).TextColor(p.MutedForeground)
 	})

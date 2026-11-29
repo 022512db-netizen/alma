@@ -34,7 +34,7 @@ func (a *App) ux25Reclaim(c *ui.Context, p *theme.Palette) {
 		}()
 	}
 	T := i18n.T
-	ui.Row(c.Key("ux25-reclaim")).Gap(13).AlignItems(ui.Center).Justify(ui.SpaceBetween).Margin(13, 0, 0, 0).Children(func() {
+	ui.Row(c.Key("ux25-reclaim")).Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 		label := T("settings.data.database", "Database")
 		if st.bytes > 0 {
 			label += " · " + aboutBytes(st.bytes)

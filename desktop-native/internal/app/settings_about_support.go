@@ -118,7 +118,7 @@ func (a *App) supportDialog(c *ui.Context, p *theme.Palette, open *bool, st *sup
 				panel.Children(func() {
 					ui.Scroll(c).Children(func() {
 						a.supHeader(c, p, st)
-						ui.Column(c).Padding(0, 19.5, 19.5, 19.5).Children(func() {
+						ui.Column(c).Padding(0, sgDialogPad, sgDialogPad, sgDialogPad).Children(func() {
 							if st.preview != nil {
 								a.supPreviewPane(c, p, st)
 							} else {
@@ -181,11 +181,11 @@ func (a *App) supHeader(c *ui.Context, p *theme.Palette, st *supState) {
 	if p.Dark {
 		titleC, descC = ui.Hex("#e5e7eb"), ui.Hex("#9ca3af")
 	}
-	ui.Column(c).Padding(16.25, 16.25, 6.5, 16.25).Gap(4.875).Children(func() {
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).Padding(sgDialogPad, sgDialogPad, sgFieldY, sgDialogPad).Gap(sgE4).Children(func() {
+		ui.Row(c).Gap(sgE6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, T("support.title", "Alma Official Support")).FontSize(13).FontWeight(500).LineHeight(1).
 				LetterSpacing(-0.325).TextColor(titleC)
-			badge := ui.Row(c.Key("sup-badge")).Gap(3.25).AlignItems(ui.Center).Padding(1.625, 6.5).Radius(999).
+			badge := ui.Row(c.Key("sup-badge")).Gap(sgE4).AlignItems(ui.Center).Padding(sgE2, sgE6).Radius(999).
 				Border(1, p.Border.Alpha(0.5))
 			badge.Children(func() {
 				ui.Icon(c, siAbShieldCheck).Size(10, 10).TextColor(p.MutedForeground)
@@ -206,8 +206,8 @@ func (a *App) supTooltip(c *ui.Context, p *theme.Palette, st *supState, anchor u
 		return
 	}
 	ui.Overlay(c, func() {
-		tip := ui.Box(c.Key("sup-tip")).AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(6, 0, 0, 0).
-			MaxWidth(234).Padding(4.875, 9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
+		tip := ui.Box(c.Key("sup-tip")).AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(sgE6, 0, 0, 0).
+			MaxWidth(234).Padding(sgE4, sgE10).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
 			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
 		st.tipPres.radix(tip, hover, 0, -slide, 0.5, 0)
 		tip.Children(func() {
@@ -225,22 +225,22 @@ func (a *App) supChat(c *ui.Context, p *theme.Palette, st *supState) {
 		st.lastLen, st.itemsSeen = n, len(st.items)
 		st.scroll.Y = math.MaxFloat32
 	}
-	ui.Scroll(c.Key("sup-list")).TrackScroll(&st.scroll).MaxHeight(min(wh*0.52, 420)).Margin(0, -6.5).Padding(0, 6.5).Children(func() {
+	ui.Scroll(c.Key("sup-list")).TrackScroll(&st.scroll).MaxHeight(min(wh*0.52, 420)).Margin(0, -sgE6).Padding(0, sgE6).Children(func() {
 		if len(st.items) == 0 {
-			ui.Column(c).MinHeight(168).AlignItems(ui.Center).Justify(ui.Center).Gap(8.125).Children(func() {
+			ui.Column(c).MinHeight(sgESupportEmptyH).AlignItems(ui.Center).Justify(ui.Center).Gap(sgE8).Children(func() {
 				ui.Icon(c, siAbShieldCheck).Size(18, 18).TextColor(p.MutedForeground.Alpha(0.4))
 				ui.Text(c, T("support.greeting", "")).FontSize(textXs).LineHeight(1.625).TextAlign(ui.Center).
 					MaxWidth(257.9).TextColor(p.MutedForeground)
 			})
 			return
 		}
-		ui.Column(c).Gap(9.75).Padding(6.5, 0).Children(func() {
+		ui.Column(c).Gap(sgE10).Padding(sgE6, 0).Children(func() {
 			for i, it := range st.items {
 				ic := c.Key(i)
 				switch it.role {
 				case "notice":
-					ui.Row(ic).Gap(4.875).AlignItems(ui.Start).Children(func() {
-						ui.Icon(c, siAbWifiOff).Size(11, 11).Shrink(0).Margin(3, 0, 0, 0).TextColor(p.MutedForeground)
+					ui.Row(ic).Gap(sgE4).AlignItems(ui.Start).Children(func() {
+						ui.Icon(c, siAbWifiOff).Size(11, 11).Shrink(0).Margin(sgE2, 0, 0, 0).TextColor(p.MutedForeground)
 						ui.Text(c, it.text).FontSize(11).LineHeight(1.625).TextColor(p.MutedForeground).Grow(1).Basis(0)
 					})
 				case "defense":
@@ -256,7 +256,7 @@ func (a *App) supChat(c *ui.Context, p *theme.Palette, st *supState) {
 							a.supMarkdownTheme(p, st)
 							markdown.View(c, supCJKStrong(it.text), &st.md)
 						} else if st.streaming && i == len(st.items)-1 {
-							dot := ui.Box(c).Size(4.875, 4.875).Radius(999).Background(p.MutedForeground.Alpha(0.6)).Margin(5.7, 0, 0, 0)
+							dot := ui.Box(c).Size(4.875, 4.875).Radius(999).Background(p.MutedForeground.Alpha(0.6)).Margin(sgE6, 0, 0, 0)
 							// animate-pulse: opacity 1 → .5 → 1 over 2s, cubic-bezier(.4,0,.6,1).
 							t := dot.Loop("pulse", 2*time.Second, ui.Linear)
 							dot.Opacity(1 - 0.5*supPulse(t))
@@ -311,8 +311,8 @@ func supDefense(c *ui.Context, p *theme.Palette, severity, text string, py float
 	if py == 6.5 {
 		lh = lhXs // the terminated banner is text-xs without leading-relaxed
 	}
-	return ui.Row(c).Gap(4.875).AlignItems(ui.Start).Radius(8.125).Border(1, edge).Background(bg).Padding(py, 8.125).Children(func() {
-		ui.Icon(c, siAbShieldAlert).Size(13, 13).Shrink(0).Margin(2, 0, 0, 0).TextColor(fg)
+	return ui.Row(c).Gap(sgE4).AlignItems(ui.Start).Radius(8.125).Border(1, edge).Background(bg).Padding(py, sgE8).Children(func() {
+		ui.Icon(c, siAbShieldAlert).Size(13, 13).Shrink(0).Margin(sgE2, 0, 0, 0).TextColor(fg)
 		ui.Text(c, text).FontSize(textXs).LineHeight(lh).TextColor(fg).Grow(1).Basis(0)
 	})
 }
@@ -323,7 +323,7 @@ type supFieldKey struct{}
 // the textarea (Enter sends, Shift+Enter breaks) and the send button.
 func (a *App) supComposer(c *ui.Context, p *theme.Palette, st *supState) {
 	T := i18n.T
-	box := ui.Row(c.Key("sup-composer")).Margin(9.75, 0, 0, 0).AlignItems(ui.End).Gap(3.25).Padding(4.875).Radius(13)
+	box := ui.Row(c.Key("sup-composer")).Margin(sgE10, 0, 0, 0).AlignItems(ui.End).Gap(sgE4).Padding(sgE4).Radius(13)
 	focused := box.FocusWithin()
 	edge, bg := p.Border.Alpha(0.6), p.Muted.Alpha(0.25)
 	if focused {
@@ -352,7 +352,7 @@ func (a *App) supComposer(c *ui.Context, p *theme.Palette, st *supState) {
 		a.supClipPopover(c, p, st, clip)
 
 		send := func(text string) { a.supSend(st, text) }
-		ui.TextAreaBase(c.Key("sup-input"), &st.input).Lines(1, 5).Grow(1).Basis(0).Padding(4.875).
+		ui.TextAreaBase(c.Key("sup-input"), &st.input).Lines(1, 5).Grow(1).Basis(0).Padding(sgE4).
 			FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
 			Placeholder(T("support.inputPlaceholder", "Describe your problem... (Enter to send)")).PlaceholderColor(p.MutedForeground).
 			Background(ui.Transparent).BorderWidth(0).
@@ -400,16 +400,16 @@ func (a *App) supClipPopover(c *ui.Context, p *theme.Palette, st *supState, anch
 	}
 	open := st.clipOpen
 	ui.PopoverBase(c, anchor, &shown, func(panel ui.Element) {
-		panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 4, 0).
-			Width(169).Padding(3.25).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
+		panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, sgE4, 0).
+			Width(169).Padding(sgE4).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
 			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
 		st.clipPres.radix(panel, open, 0, slide, 0, 1)
 		panel.Children(func() {
 			ui.Text(c, T("support.exportsTitle", "Share evidence (preview first)")).FontSize(11).LineHeight(1.4).
-				TextColor(p.MutedForeground).Padding(4.875, 6.5)
+				TextColor(p.MutedForeground).Padding(sgE4, sgE6)
 			for _, kind := range supKinds {
 				label := T("support.export_"+kind, kind)
-				it := ui.ButtonBase(c.Key("sup-kind-"+kind)).Padding(4.875, 6.5).Radius(radiusMd).AlignItems(ui.Center).Label(label)
+				it := ui.ButtonBase(c.Key("sup-kind-"+kind)).Padding(sgE4, sgE6).Radius(radiusMd).AlignItems(ui.Center).Label(label)
 				if it.Hovered() {
 					it.Background(p.Muted)
 				}
@@ -462,14 +462,14 @@ func (a *App) supPreviewPane(c *ui.Context, p *theme.Palette, st *supState) {
 	title := T("support.export_"+pv.kind, pv.kind)
 	ui.Column(c).Children(func() {
 		ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-		ui.Text(c, T("support.exportPreviewHint", "")).FontSize(11).LineHeight(1.625).TextColor(p.MutedForeground).Margin(0, 0, 6.5, 0)
+		ui.Text(c, T("support.exportPreviewHint", "")).FontSize(11).LineHeight(1.625).TextColor(p.MutedForeground).Margin(0, 0, sgE6, 0)
 		const lh = 18.48
 		maxH := min(wh*0.46, 380)
 		maxLines := max(3, int((maxH-15)/lh))
-		ui.TextAreaBase(c.Key("sup-preview"), &pv.text).Lines(3, maxLines).MinHeight(78).MaxHeight(maxH).
+		ui.TextAreaBase(c.Key("sup-preview"), &pv.text).Lines(3, maxLines).MinHeight(sgEPreviewMinH).MaxHeight(maxH).
 			Padding(6.5, 9.75).Radius(8.125).Border(1, p.Input).Background(ui.Transparent).
 			Font(theme.FontMono).FontSize(textSm).LineHeight(lh / textSm).TextColor(p.Foreground)
-		ui.Row(c).Margin(9.75, 0, 0, 0).Justify(ui.End).Gap(6.5).Children(func() {
+		ui.Row(c).Margin(sgE10, 0, 0, 0).Justify(ui.End).Gap(sgE6).Children(func() {
 			if supSmallButton(c.Key("sup-cancel"), p, false, T("common.cancel", "Cancel")).Clicked() {
 				st.preview = nil
 			}
@@ -486,7 +486,7 @@ func (a *App) supPreviewPane(c *ui.Context, p *theme.Palette, st *supState) {
 
 // supSmallButton is Button size="sm" (h-8 → 26, px-3), ghost or primary.
 func supSmallButton(c *ui.Context, p *theme.Palette, primary bool, label string) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, 9.75).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(label)
+	b := ui.ButtonBase(c).Height(26).Padding(0, sgE10).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(label)
 	polDenBtn(b, 26, false) // ui.density, size sm (cz)
 	fg := p.Foreground
 	if primary {

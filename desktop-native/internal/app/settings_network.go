@@ -60,11 +60,11 @@ func (a *App) settingsNetwork(c *ui.Context, p *theme.Palette) {
 	st := pageState[netSPage](s, "network")
 	T := i18n.T
 	sec := T("settings.network.seconds", "seconds")
-	ui.Column(c).Gap(19.5).Children(func() {
+	sgStack(c, func() {
 		// Proxy Settings
 		a2Card("settings-network-proxy", c.Key("proxy"), p, func() { // a2_anchor.go
-			sH3(c, p, T("settings.network.proxySettings", "Proxy Settings"), 13)
-			sStack(c, 13, func() {
+			sH3(c, p, T("settings.network.proxySettings", "Proxy Settings"), 0)
+			sStack(c, sgStackY, func() {
 				enabled := s.on("network.proxy.enabled")
 				if sCheckbox(c.Key("proxy-enabled"), p, T("settings.network.enableProxy", "Enable Proxy"), enabled, false) {
 					if enabled {
@@ -89,20 +89,20 @@ func (a *App) settingsNetwork(c *ui.Context, p *theme.Palette) {
 
 		// Prefer IPv4
 		sCard(c.Key("ipv4"), p, func() {
-			sH3(c, p, T("settings.network.preferIpv4", "Prefer IPv4"), 13)
+			sH3(c, p, T("settings.network.preferIpv4", "Prefer IPv4"), 0)
 			s.netSCheckRow(c, p, "network.preferIpv4", T("settings.network.preferIpv4", "Prefer IPv4"),
 				T("settings.network.preferIpv4Desc", ""), ui.Center)
 		})
 
 		// Network Parameters
 		a2Card("settings-network-parameters", c.Key("params"), p, func() { // a2_anchor.go
-			sH3(c, p, T("settings.network.networkParameters", "Network Parameters"), 13)
-			sStack(c, 13, func() {
+			sH3(c, p, T("settings.network.networkParameters", "Network Parameters"), 0)
+			sStack(c, sgStackY, func() {
 				ui.Column(c).Children(func() {
 					st.timeout = s.num("network.timeout")
 					label := T("settings.network.requestTimeout", "Request Timeout") + ": " +
 						strconv.FormatFloat(st.timeout/1000, 'f', -1, 64) + " " + sec
-					sLabel(c, p, label).Margin(0, 0, 6.5, 0)
+					sLabel(c, p, label).Margin(0, 0, sgFieldY, 0)
 					if netSSlider(c, p, "timeout", T("settings.network.requestTimeout", "Request Timeout"), &st.timeout, 5000, 120000, 5000) {
 						s.set("network.timeout", st.timeout)
 					}
@@ -111,34 +111,34 @@ func (a *App) settingsNetwork(c *ui.Context, p *theme.Palette) {
 				ui.Column(c).Children(func() {
 					sFieldLabel(c, p, T("settings.network.retryAttempts", "Retry Attempts"))
 					s.netSNumber(c, p, "network.retryAttempts", T("settings.network.retryAttempts", "Retry Attempts"), "", 0, 10, 1)
-					sDesc(c, p, T("settings.network.retryAttemptsDesc", ""), 0).Margin(3.25, 0, 0, 0)
+					sDesc(c, p, T("settings.network.retryAttemptsDesc", ""), 0).Margin(sgTextY, 0, 0, 0)
 				})
 				ui.Column(c).Children(func() {
 					sFieldLabel(c, p, T("settings.network.customUserAgent", "Custom User Agent"))
 					s.netSInput(c, p, "network.userAgent", T("settings.network.customUserAgentPlaceholder", ""), false, false)
-					sDesc(c, p, T("settings.network.customUserAgentDesc", ""), 0).Margin(3.25, 0, 0, 0)
+					sDesc(c, p, T("settings.network.customUserAgentDesc", ""), 0).Margin(sgTextY, 0, 0, 0)
 				})
 				ui.Column(c).Children(func() {
 					sFieldLabel(c, p, T("settings.network.caCertPath", "CA Certificate Path"))
 					s.netSInput(c, p, "network.caCertPath", T("settings.network.caCertPathPlaceholder", ""), false, false)
-					sDesc(c, p, T("settings.network.caCertPathDesc", ""), 0).Margin(3.25, 0, 0, 0)
+					sDesc(c, p, T("settings.network.caCertPathDesc", ""), 0).Margin(sgTextY, 0, 0, 0)
 				})
 			})
 		})
 
 		// LLM Timeouts: seconds in the field, ms in the setting.
 		a2Card("settings-network-llm", c.Key("llm"), p, func() { // a2_anchor.go
-			sH3(c, p, T("settings.network.llmTimeouts", "LLM Timeouts"), 13)
-			sStack(c, 13, func() {
+			sH3(c, p, T("settings.network.llmTimeouts", "LLM Timeouts"), 0)
+			sStack(c, sgStackY, func() {
 				ui.Column(c).Children(func() {
 					sFieldLabel(c, p, T("settings.network.llmTimeout", "LLM Timeout"))
 					s.netSNumber(c, p, "network.llmTimeout", T("settings.network.llmTimeout", "LLM Timeout"), "", 0, 3600, 1000)
-					sDesc(c, p, T("settings.network.llmTimeoutDesc", ""), 0).Margin(3.25, 0, 0, 0)
+					sDesc(c, p, T("settings.network.llmTimeoutDesc", ""), 0).Margin(sgTextY, 0, 0, 0)
 				})
 				ui.Column(c).Children(func() {
 					sFieldLabel(c, p, T("settings.network.streamIdleTimeout", "Stream Idle Timeout"))
 					s.netSNumber(c, p, "network.streamIdleTimeout", T("settings.network.streamIdleTimeout", "Stream Idle Timeout"), "", 0, 3600, 1000)
-					sDesc(c, p, T("settings.network.streamIdleTimeoutDesc", ""), 0).Margin(3.25, 0, 0, 0)
+					sDesc(c, p, T("settings.network.streamIdleTimeoutDesc", ""), 0).Margin(sgTextY, 0, 0, 0)
 				})
 				s.netSCheckRow(c, p, "network.requestLog", T("settings.network.requestLog", "Request Log"),
 					T("settings.network.requestLogDesc", ""), ui.Start)
@@ -148,8 +148,8 @@ func (a *App) settingsNetwork(c *ui.Context, p *theme.Palette) {
 		// Remote computers: the roads a remote computer's tunnel may take
 		// (fx_remoteroutes.go). The last road left on can't be switched off.
 		a2Card("settings-network-remote-routes", c.Key("routes"), p, func() { // a2_anchor.go
-			sH3(c, p, T("settings.network.remoteRoutes", "Remote computers"), 13)
-			sStack(c, 9.75, func() {
+			sH3(c, p, T("settings.network.remoteRoutes", "Remote computers"), 0)
+			sStack(c, sgFieldY, func() {
 				keys := []string{"lan", "tailnet", "relay"}
 				on := map[string]bool{}
 				n := 0
@@ -191,8 +191,8 @@ func (a *App) netSProxyBlock(c *ui.Context, p *theme.Palette, st *netSTest, pref
 	typ := s.str(prefix + ".type")
 	system := typ == "system"
 	direct := browser && typ == "direct"
-	ui.Column(c.Key(prefix+"-block")).Gap(13).Margin(0, 0, 0, 6.5).Padding(0, 0, 0, 13).
-		BorderWidth(0, 0, 0, 2).BorderColor(edge).Children(func() {
+	ui.Column(c.Key(prefix+"-block")).Gap(sgStackY).Margin(0, 0, 0, sgEIndentX).Padding(0, 0, 0, sgEIndentPadX).
+		BorderWidth(0, 0, 0, sgEIndentRule).BorderColor(edge).Children(func() {
 		ui.Column(c).Children(func() {
 			sFieldLabel(c, p, T("settings.network.proxyType", "Proxy Type"))
 			var opts []selOpt
@@ -208,7 +208,7 @@ func (a *App) netSProxyBlock(c *ui.Context, p *theme.Palette, st *netSTest, pref
 				s.set(prefix+".type", v)
 			}
 			if system {
-				sDesc(c, p, T("settings.network.proxyTypeSystemHint", ""), 0).Margin(6.5, 0, 0, 0)
+				sDesc(c, p, T("settings.network.proxyTypeSystemHint", ""), 0).Margin(sgFieldY, 0, 0, 0)
 			}
 		})
 		if direct {
@@ -231,7 +231,7 @@ func (a *App) netSProxyBlock(c *ui.Context, p *theme.Palette, st *netSTest, pref
 				s.netSInput(c, p, prefix+".password", pass, true, true)
 			})
 		}
-		ui.Row(c).Gap(9.75).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 			label := T("settings.network.testProxy", "Test Proxy")
 			if st.testing {
 				label = T("settings.network.testingProxy", "Testing...")
@@ -249,7 +249,7 @@ func (a *App) netSProxyBlock(c *ui.Context, p *theme.Palette, st *netSTest, pref
 
 // netSGrid2 is grid grid-cols-2 gap-4 of two columns.
 func netSGrid2(c *ui.Context, left, right func()) {
-	ui.Row(c).Gap(13).AlignItems(ui.Start).Children(func() {
+	ui.Row(c).Gap(sgStackY).AlignItems(ui.Start).Children(func() {
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(left)
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(right)
 	})
@@ -265,7 +265,7 @@ func netSResult(c *ui.Context, p *theme.Palette, r *api.NetSProxyResult) {
 			lat = strconv.FormatInt(*r.LatencyMs, 10)
 		}
 		col := ui.Hex("#16a34a")
-		ui.Row(c).AlignItems(ui.Center).Gap(3.25).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(sgTextY).Children(func() {
 			ui.Text(c, T("settings.network.testProxySuccess", "Proxy OK · {{latency}} ms {{ip}}", "latency", lat, "ip", r.IP)).
 				FontSize(textSm).LineHeight(lhSm).TextColor(col)
 			if r.CountryFlag != "" {
@@ -329,7 +329,7 @@ func (a *App) netSTestProxy(st *netSTest, prefix string) {
 // the checkbox aligned to align.
 func (s *settingsWindow) netSCheckRow(c *ui.Context, p *theme.Palette, path, label, desc string, align ui.Align) {
 	on := s.on(path)
-	row := ui.ButtonBase(c.Key("check-" + path)).Gap(9.75).AlignItems(align).Label(label)
+	row := ui.ButtonBase(c.Key("check-" + path)).Gap(sgEControlX).AlignItems(align).Label(label)
 	row.Children(func() {
 		box := ui.Box(c).Size(13, 13).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
 			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))

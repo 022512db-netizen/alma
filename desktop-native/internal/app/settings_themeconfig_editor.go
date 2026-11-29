@@ -164,7 +164,7 @@ func (a *App) tcEditorDialog(c *ui.Context, p *theme.Palette, st *tcPageState) {
 		// window shorter than the editor kept it from overflowing past the
 		// top, under the traffic lights (Lifesign).
 		panel := ui.Column(c.Key("tc-editor-panel")).Absolute().Left((ww-w)/2).Top(wh/2).Width(w).MaxHeight(wh*0.9).
-			Padding(16.25).Gap(9.75).Radius(12.125).Border(1, edge).Background(bg).
+			Padding(16.25).Gap(sgE10).Radius(12.125).Border(1, edge).Background(bg).
 			Shadow(n1DlgShadow(p.Dark)).TransformOrigin(0.5, 0.5)
 		if h := panel.Bounds().H; h > 0 {
 			panel.Top(max(0, (wh-h)/2))
@@ -175,7 +175,7 @@ func (a *App) tcEditorDialog(c *ui.Context, p *theme.Palette, st *tcPageState) {
 		}
 		panel.Children(func() {
 			// Header
-			ui.Column(c).Gap(4.875).Shrink(0).Children(func() {
+			ui.Column(c).Gap(sgE4).Shrink(0).Children(func() {
 				title := T("settings.themeEditor.createTitle", "Create Custom Theme")
 				desc := T("settings.themeEditor.createDescription", "Design your own color scheme with 30 UI colors and 16 syntax highlighting colors.")
 				if e.editing != nil {
@@ -187,12 +187,12 @@ func (a *App) tcEditorDialog(c *ui.Context, p *theme.Palette, st *tcPageState) {
 			})
 			// Body
 			ui.Scroll(c.Key("tc-editor-body")).Grow(1).Shrink(1).MinHeight(0).FillWidth().Children(func() {
-				ui.Row(c).Gap(13).AlignItems(ui.Start).Children(func() {
+				ui.Row(c).Gap(sgE12).AlignItems(ui.Start).Children(func() {
 					ui.Column(c).Grow(1).Shrink(1).Width(0).Children(func() {
 						a.tcEditorLeft(c, p, e)
 					})
 					ui.Column(c).Width(260).Shrink(0).Children(func() {
-						tcLabel(c, p, T("settings.themeEditor.preview", "Preview")).Margin(0, 0, 6.5, 0)
+						tcLabel(c, p, T("settings.themeEditor.preview", "Preview")).Margin(0, 0, sgE6, 0)
 						name := e.displayName
 						if name == "" {
 							name = "Preview"
@@ -202,7 +202,7 @@ func (a *App) tcEditorDialog(c *ui.Context, p *theme.Palette, st *tcPageState) {
 				})
 			})
 			// Footer
-			ui.Row(c).Gap(6.5).Justify(ui.End).Shrink(0).Children(func() {
+			ui.Row(c).Gap(sgE6).Justify(ui.End).Shrink(0).Children(func() {
 				if sButton(c.Key("tc-ed-cancel"), p, btnOutline, T("common.cancel", "Cancel"), false).Clicked() {
 					closeIt()
 				}
@@ -222,9 +222,9 @@ func (a *App) tcEditorLeft(c *ui.Context, p *theme.Palette, e *tcEditor) {
 	T := i18n.T
 	fg := tcDlgFg(p)
 	// Basic info
-	ui.Grid(c).Columns(2).Gap(9.75).Margin(0, 0, 13, 0).Children(func() {
+	ui.Grid(c).Columns(2).Gap(sgE10).Margin(0, 0, sgE12, 0).Children(func() {
 		ui.Column(c).Children(func() {
-			tcLabel(c, p, T("settings.themeEditor.displayName", "Display Name")).Margin(0, 0, 9.75, 0)
+			tcLabel(c, p, T("settings.themeEditor.displayName", "Display Name")).Margin(0, 0, sgE10, 0)
 			in := ui.TextInputBase(c.Key("tc-ed-name"), &e.displayName).Placeholder("My Custom Theme").
 				PlaceholderColor(p.MutedForeground.Alpha(0.6)).TextColor(fg).FontSize(textSm).LineHeight(lhSm).
 				Height(swControlH).Radius(radiusMd).Border(1, p.Input).Background(ui.Transparent).
@@ -238,7 +238,7 @@ func (a *App) tcEditorLeft(c *ui.Context, p *theme.Palette, e *tcEditor) {
 			mpRing(in, p, in.Focused()) // mp_settings.go: the border snaps, the ring fades
 		})
 		ui.Column(c).AlignItems(ui.Start).Children(func() {
-			tcLabel(c, p, T("settings.themeEditor.type", "Type")).Margin(0, 0, 9.75, 0)
+			tcLabel(c, p, T("settings.themeEditor.type", "Type")).Margin(0, 0, sgE10, 0)
 			if v, ok := tcSelect(c.Key("tc-ed-type"), p, &e.typeSel, e.typ, "", 0, []tcSelItem{
 				{value: "dark", label: T("settings.themeEditor.dark", "Dark")},
 				{value: "light", label: T("settings.themeEditor.light", "Light")},
@@ -270,8 +270,8 @@ func (a *App) tcEditorLeft(c *ui.Context, p *theme.Palette, e *tcEditor) {
 func (a *App) tcStyleSection(c *ui.Context, p *theme.Palette, e *tcEditor) {
 	T := i18n.T
 	fg := tcDlgFg(p)
-	ui.Column(c).Margin(13, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Padding(9.75, 0, 0, 0).Gap(9.75).Children(func() {
-		h := ui.ButtonBase(c.Key("head")).AlignItems(ui.Center).Gap(6.5).Label(T("settings.themeEditor.style", "Style"))
+	ui.Column(c).Margin(sgE12, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Padding(sgE10, 0, 0, 0).Gap(sgE10).Children(func() {
+		h := ui.ButtonBase(c.Key("head")).AlignItems(ui.Center).Gap(sgE6).Label(T("settings.themeEditor.style", "Style"))
 		h.Children(func() {
 			ic := siTcChevronRight
 			if e.styleOpen {
@@ -286,9 +286,9 @@ func (a *App) tcStyleSection(c *ui.Context, p *theme.Palette, e *tcEditor) {
 		if !e.styleOpen {
 			return
 		}
-		ui.Grid(c).Columns(3).Gap(9.75).Children(func() {
+		ui.Grid(c).Columns(3).Gap(sgE10).Children(func() {
 			ui.Column(c).AlignItems(ui.Stretch).Children(func() {
-				tcLabel(c, p, T("settings.themeEditor.windowStyle", "Window")).Margin(0, 0, 6.5, 0)
+				tcLabel(c, p, T("settings.themeEditor.windowStyle", "Window")).Margin(0, 0, sgE6, 0)
 				if v, ok := tcSelect(c.Key("tc-chrome"), p, &e.chromeSel, e.style.chrome+"·", "", 0, []tcSelItem{
 					{value: "·", label: T("settings.themeEditor.windowModern", "Modern")},
 					{value: "win98·", label: "Windows 98"},
@@ -300,7 +300,7 @@ func (a *App) tcStyleSection(c *ui.Context, p *theme.Palette, e *tcEditor) {
 				}
 			})
 			ui.Column(c).AlignItems(ui.Stretch).Children(func() {
-				tcLabel(c, p, T("settings.themeEditor.corners", "Corners")).Margin(0, 0, 6.5, 0)
+				tcLabel(c, p, T("settings.themeEditor.corners", "Corners")).Margin(0, 0, sgE6, 0)
 				cur := "rounded"
 				if e.style.square || e.style.chrome != "" {
 					cur = "square"
@@ -313,10 +313,10 @@ func (a *App) tcStyleSection(c *ui.Context, p *theme.Palette, e *tcEditor) {
 				}
 			})
 			ui.Column(c).Children(func() {
-				tcLabel(c, p, T("settings.themeEditor.font", "Font")).Margin(0, 0, 6.5, 0)
+				tcLabel(c, p, T("settings.themeEditor.font", "Font")).Margin(0, 0, sgE6, 0)
 				in := ui.TextInputBase(c.Key("tc-font"), &e.style.font).Placeholder(T("settings.themeEditor.fontSystem", "System")).
 					PlaceholderColor(p.MutedForeground.Alpha(0.6)).TextColor(fg).FontSize(textSm).LineHeight(lhSm).
-					Height(swControlH).Radius(radiusMd).Border(1, p.Input).Background(ui.Transparent).Padding(0, 9.75)
+					Height(swControlH).Radius(radiusMd).Border(1, p.Input).Background(ui.Transparent).Padding(0, sgE10)
 				if p.Dark {
 					in.Background(p.Input.Alpha(0.3))
 				}
@@ -335,8 +335,8 @@ func (a *App) tcStyleSection(c *ui.Context, p *theme.Palette, e *tcEditor) {
 func (a *App) tcBgRow(c *ui.Context, p *theme.Palette, e *tcEditor) {
 	T := i18n.T
 	ui.Column(c).AlignItems(ui.Stretch).Children(func() {
-		tcLabel(c, p, T("settings.themeEditor.background", "Background")).Margin(0, 0, 6.5, 0)
-		ui.Row(c).AlignItems(ui.Center).Gap(6.5).Children(func() {
+		tcLabel(c, p, T("settings.themeEditor.background", "Background")).Margin(0, 0, sgE6, 0)
+		ui.Row(c).AlignItems(ui.Center).Gap(sgE6).Children(func() {
 			if e.style.bg != "" {
 				if bm := tcBgBitmap(e.style.bg, func() { a.update(func() {}) }); bm != nil {
 					ui.Image(c.Key("thumb"), bm).Fit(ui.Cover).Size(48, 30).Radius(radiusMd).Border(1, p.Border)
@@ -382,19 +382,19 @@ func (a *App) tcBgPick(e *tcEditor) {
 func (a *App) tcSimpleMode(c *ui.Context, p *theme.Palette, e *tcEditor) {
 	T := i18n.T
 	fg := tcDlgFg(p)
-	ui.Column(c.Key("tc-simple")).Gap(13).Children(func() {
+	ui.Column(c.Key("tc-simple")).Gap(sgE12).Children(func() {
 		ui.Text(c, T("settings.themeEditor.simpleModeDesc", "Pick 4 colors and we'll generate a complete theme for you.")).
 			FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 		ui.Column(c).Children(func() {
-			tcLabel(c, p, T("settings.themeEditor.presets", "Quick Start Presets")).Margin(0, 0, 6.5, 0)
-			ui.Row(c).Wrap().Gap(6.5).Children(func() {
+			tcLabel(c, p, T("settings.themeEditor.presets", "Quick Start Presets")).Margin(0, 0, sgE6, 0)
+			ui.Row(c).Wrap().Gap(sgE6).Children(func() {
 				for _, pr := range tcPresets {
 					cols := pr.dark
 					if e.typ == "light" {
 						cols = pr.light
 					}
-					b := ui.ButtonBase(c.Key("preset-"+pr.key)).Height(28).Padding(0, 9.75).Radius(radiusMd).
-						Border(1, p.Border).AlignItems(ui.Center).Gap(6.5).Label(pr.name)
+					b := ui.ButtonBase(c.Key("preset-"+pr.key)).Height(28).Padding(0, sgE10).Radius(radiusMd).
+						Border(1, p.Border).AlignItems(ui.Center).Gap(sgE6).Label(pr.name)
 					if b.Hovered() {
 						b.Background(p.Muted.Alpha(0.5))
 					} else {
@@ -402,7 +402,7 @@ func (a *App) tcSimpleMode(c *ui.Context, p *theme.Palette, e *tcEditor) {
 					}
 					b.Transition(colorFade(hoverDuration))
 					b.Children(func() {
-						ui.Row(c).Gap(1.625).Children(func() {
+						ui.Row(c).Gap(sgE2).Children(func() {
 							for _, h := range []string{cols.background, cols.accent, cols.secondary} {
 								ui.Box(c).Size(9.75, 9.75).Radius(radiusSm).Background(tcC(h))
 							}
@@ -418,7 +418,7 @@ func (a *App) tcSimpleMode(c *ui.Context, p *theme.Palette, e *tcEditor) {
 				}
 			})
 		})
-		ui.Grid(c).Columns(2).Gap(13).Children(func() {
+		ui.Grid(c).Columns(2).Gap(sgE12).Children(func() {
 			fields := []struct {
 				key, label, desc string
 				val              *string
@@ -429,7 +429,7 @@ func (a *App) tcSimpleMode(c *ui.Context, p *theme.Palette, e *tcEditor) {
 				{"secondary", T("settings.themeEditor.secondaryColor", "Secondary"), T("settings.themeEditor.secondaryColorDesc", "Success states, info"), &e.simple.secondary},
 			}
 			for _, f := range fields {
-				ui.Column(c.Key("simple-" + f.key)).Gap(4.875).Children(func() {
+				ui.Column(c.Key("simple-" + f.key)).Gap(sgE4).Children(func() {
 					tcLabel(c, p, f.label)
 					tcXs(c, p, f.desc)
 					if v, ok := e.colorPicker(c, p, "simple-"+f.key, *f.val, 0); ok {
@@ -440,7 +440,7 @@ func (a *App) tcSimpleMode(c *ui.Context, p *theme.Palette, e *tcEditor) {
 		})
 		ui.Text(c, T("settings.themeEditor.switchToAdvanced", "Switch to Advanced mode to fine-tune individual colors.")).
 			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
-			BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Padding(9.75, 0, 0, 0)
+			BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Padding(sgE10, 0, 0, 0)
 	})
 }
 
@@ -465,7 +465,7 @@ func (a *App) tcAdvancedMode(c *ui.Context, p *theme.Palette, e *tcEditor) {
 	for _, t := range tcThemesOf("light") {
 		items = append(items, tcSelItem{value: t.name, label: t.displayName})
 	}
-	ui.Row(c).Margin(0, 0, 9.75, 0).Children(func() {
+	ui.Row(c).Margin(0, 0, sgE10, 0).Children(func() {
 		if v, ok := tcSelect(c.Key("tc-ed-clone"), p, &e.cloneSel, e.clone, T("settings.themeEditor.selectTheme", "Select a theme to clone..."), 0, items); ok {
 			if src := tcThemes[v]; src != nil {
 				e.clone = v
@@ -483,16 +483,16 @@ func (a *App) tcAdvancedMode(c *ui.Context, p *theme.Palette, e *tcEditor) {
 			groups, vals = tcBase16Groups, e.base16
 		}
 		ui.Scroll(c.Key("tc-groups-" + e.tab)).Height(280).Children(func() {
-			ui.Column(c).Gap(9.75).Padding(0, 9.75, 0, 0).Children(func() {
+			ui.Column(c).Gap(sgE10).Padding(0, sgE10, 0, 0).Children(func() {
 				for _, g := range groups {
 					a.tcColorGroup(c.Key(g.title), p, e, g, vals)
 				}
 			})
 		})
 	case "import":
-		ui.Column(c.Key("tc-import")).Gap(9.75).Children(func() {
+		ui.Column(c.Key("tc-import")).Gap(sgE10).Children(func() {
 			ui.Column(c).Children(func() {
-				tcLabel(c, p, T("settings.themeEditor.importLua", "Import from NvChad Lua")).Margin(0, 0, 9.75, 0)
+				tcLabel(c, p, T("settings.themeEditor.importLua", "Import from NvChad Lua")).Margin(0, 0, sgE10, 0)
 				// x2_textarea.go: the resizer
 				ta := x2TaArea(c.Key("tc-import-text"), p, &e.importText, 104).
 					Placeholder(T("settings.themeEditor.importPlaceholder", "Paste your NvChad theme Lua code here...")).
@@ -506,7 +506,7 @@ func (a *App) tcAdvancedMode(c *ui.Context, p *theme.Palette, e *tcEditor) {
 					ta.BorderColor(p.Ring)
 				}
 				mpRing(ta, p, ta.Focused()) // mp_settings.go: the border snaps, the ring fades
-				ui.Row(c).Margin(6.5, 0, 0, 0).Children(func() {
+				ui.Row(c).Margin(sgE6, 0, 0, 0).Children(func() {
 					if tcButton(c.Key("tc-import-btn"), p, tcBtnPrimarySm, siTcUpload, T("settings.themeEditor.importButton", "Import"), strings.TrimSpace(e.importText) == "").Clicked() {
 						if b30, b16, typ, ok := tcParseLua(e.importText); ok {
 							e.base30, e.base16, e.typ = b30, b16, typ
@@ -517,9 +517,9 @@ func (a *App) tcAdvancedMode(c *ui.Context, p *theme.Palette, e *tcEditor) {
 					}
 				})
 			})
-			ui.Column(c).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Padding(9.75, 0, 0, 0).Children(func() {
+			ui.Column(c).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Padding(sgE10, 0, 0, 0).Children(func() {
 				tcLabel(c, p, T("settings.themeEditor.exportJSON", "Export as JSON"))
-				tcXs(c, p, T("settings.themeEditor.exportDescription", "Copy the theme configuration as JSON to your clipboard.")).Margin(0, 0, 6.5, 0)
+				tcXs(c, p, T("settings.themeEditor.exportDescription", "Copy the theme configuration as JSON to your clipboard.")).Margin(0, 0, sgE6, 0)
 				ui.Row(c).Children(func() {
 					icon, label := siTcCopy, T("settings.themeEditor.copyJSON", "Copy to Clipboard")
 					if a.ux21Copied(c, "tc-export") {
@@ -557,9 +557,9 @@ func (a *App) tcColorGroup(c *ui.Context, p *theme.Palette, e *tcEditor, g tcCol
 		}
 		return "#000000"
 	}
-	ui.Column(c).Background(p.Card).Border(1, p.Muted).Radius(12.125).Padding(16.25).Gap(19.5).
+	ui.Column(c).Background(p.Card).Border(1, p.Muted).Radius(12.125).Padding(sgE16).Gap(sgE20).
 		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, 0.1)).Children(func() {
-		h := ui.ButtonBase(c.Key("head")).Column().Padding(9.75, 13).Gap(4.875).AlignItems(ui.Stretch).Label(g.title)
+		h := ui.ButtonBase(c.Key("head")).Column().Padding(sgE10, sgE12).Gap(sgE4).AlignItems(ui.Stretch).Label(g.title)
 		if h.Hovered() {
 			h.Background(p.Muted.Alpha(0.5))
 		} else {
@@ -568,7 +568,7 @@ func (a *App) tcColorGroup(c *ui.Context, p *theme.Palette, e *tcEditor, g tcCol
 		h.Transition(colorFade(hoverDuration))
 		h.Children(func() {
 			ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(sgE6).AlignItems(ui.Center).Children(func() {
 					ic := siTcChevronDown
 					if !expanded {
 						ic = siTcChevronRight
@@ -576,7 +576,7 @@ func (a *App) tcColorGroup(c *ui.Context, p *theme.Palette, e *tcEditor, g tcCol
 					ui.Icon(c, ic).Size(13, 13).TextColor(p.MutedForeground)
 					ui.Text(c, g.title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.CardForeground)
 				})
-				ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(sgE4).AlignItems(ui.Center).Children(func() {
 					for i, k := range g.keys {
 						if i >= 6 {
 							break
@@ -589,7 +589,7 @@ func (a *App) tcColorGroup(c *ui.Context, p *theme.Palette, e *tcEditor, g tcCol
 				})
 			})
 			if g.desc != "" {
-				tcXs(c, p, g.desc).Margin(3.25, 0, 0, 19.5)
+				tcXs(c, p, g.desc).Margin(sgE4, 0, 0, sgE20)
 			}
 		})
 		if h.Clicked() {
@@ -598,9 +598,9 @@ func (a *App) tcColorGroup(c *ui.Context, p *theme.Palette, e *tcEditor, g tcCol
 		if !expanded {
 			return
 		}
-		ui.Column(c).Padding(0, 13, 9.75, 13).Gap(3.25).Children(func() {
+		ui.Column(c).Padding(0, sgCardPadX, sgCardPadY, sgCardPadX).Gap(sgE4).Children(func() {
 			for _, k := range g.keys {
-				ui.Row(c.Key(k)).Padding(3.25, 0).Gap(9.75).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
+				ui.Row(c.Key(k)).Padding(sgE4, 0).Gap(sgE10).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, k).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
 					if v, ok := e.colorPicker(c, p, e.tab+"-"+k, val(k), 104); ok {
 						vals[k] = v
@@ -674,40 +674,40 @@ func tcThemePreview(c *ui.Context, name, typ string, b30, b16 map[string]string)
 	}
 	codeBg := pick("base00", "black")
 	ui.Column(c.Key("tc-preview")).Width(260).Radius(8.125).Border(1, v.border).Clip().Background(v.background).Children(func() {
-		ui.Row(c).Padding(6.5, 9.75).Gap(6.5).AlignItems(ui.Center).Background(v.sidebar).
+		ui.Row(c).Padding(sgE6, sgE10).Gap(sgE6).AlignItems(ui.Center).Background(v.sidebar).
 			BorderWidth(0, 0, 1, 0).BorderColor(v.border).Children(func() {
-			ui.Row(c).Gap(4.875).Children(func() {
+			ui.Row(c).Gap(sgE4).Children(func() {
 				for _, col := range []ui.Color{ui.RGBA(239, 68, 68, 0.8), ui.RGBA(234, 179, 8, 0.8), ui.RGBA(34, 197, 94, 0.8)} {
 					ui.Box(c).Size(9.75, 9.75).Radius(4.875).Background(col)
 				}
 			})
-			ui.Text(c, name).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(v.sidebarFg).Margin(0, 0, 0, 6.5).MaxLines(1).Ellipsis("…")
+			ui.Text(c, name).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(v.sidebarFg).Margin(0, 0, 0, sgE6).MaxLines(1).Ellipsis("…")
 		})
 		ui.Row(c).Height(169).AlignItems(ui.Stretch).Children(func() {
 			ui.Column(c).Width(78).Shrink(0).Background(v.sidebar).BorderWidth(0, 1, 0, 0).BorderColor(v.sidebarBorder).
-				Padding(6.5).Gap(3.25).Children(func() {
-				ui.Text(c, "Selected Item").FontSize(textXs).LineHeight(lhXs).Padding(3.25, 6.5).Radius(3.25).
+				Padding(6.5).Gap(sgE4).Children(func() {
+				ui.Text(c, "Selected Item").FontSize(textXs).LineHeight(lhXs).Padding(sgE4, sgE6).Radius(3.25).
 					Background(v.sidebarAccent).TextColor(v.sidebarAccFg)
-				ui.Text(c, "Menu Item 1").FontSize(textXs).LineHeight(lhXs).Padding(3.25, 6.5).TextColor(v.sidebarFg)
-				ui.Text(c, "Menu Item 2").FontSize(textXs).LineHeight(lhXs).Padding(3.25, 6.5).TextColor(v.sidebarFg)
+				ui.Text(c, "Menu Item 1").FontSize(textXs).LineHeight(lhXs).Padding(sgE4, sgE6).TextColor(v.sidebarFg)
+				ui.Text(c, "Menu Item 2").FontSize(textXs).LineHeight(lhXs).Padding(sgE4, sgE6).TextColor(v.sidebarFg)
 			})
-			ui.Column(c).Grow(1).Shrink(1).Width(0).Padding(9.75, 9.75, 13, 9.75).Background(v.background).Clip().Children(func() {
-				ui.Column(c).Radius(radiusMd).Border(1, v.border).Padding(9.75).Margin(0, 0, 9.75, 0).Background(v.card).Children(func() {
-					ui.Text(c, "Card Title").FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(v.cardFg).Margin(0, 0, 3.25, 0)
+			ui.Column(c).Grow(1).Shrink(1).Width(0).Padding(sgE10, sgE10, sgE12, sgE10).Background(v.background).Clip().Children(func() {
+				ui.Column(c).Radius(radiusMd).Border(1, v.border).Padding(sgE10).Margin(0, 0, sgE10, 0).Background(v.card).Children(func() {
+					ui.Text(c, "Card Title").FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(v.cardFg).Margin(0, 0, sgE4, 0)
 					ui.Text(c, "This is muted text content.").FontSize(textXs).LineHeight(lhXs).TextColor(v.mutedFg)
 				})
-				ui.Row(c).Wrap().Gap(6.5).Margin(0, 0, 9.75, 0).Children(func() {
+				ui.Row(c).Wrap().Gap(sgE6).Margin(0, 0, sgE10, 0).Children(func() {
 					for _, b := range []struct {
 						label string
 						bg    ui.Color
 						hex   string
 					}{{"Primary", v.primary, v.primaryHex}, {"Secondary", v.secondary, v.secondaryHex}, {"Delete", v.destructive, v.destructiveHex}} {
-						ui.Text(c, b.label).FontSize(textXs).LineHeight(lhXs).Padding(3.25, 9.75).Radius(3.25).
+						ui.Text(c, b.label).FontSize(textXs).LineHeight(lhXs).Padding(sgE4, sgE10).Radius(3.25).
 							Background(b.bg).TextColor(fgOn(b.hex))
 					}
 				})
 				mono := theme.FontMono
-				ui.Box(c).Radius(3.25).Padding(6.5).Background(codeBg).Children(func() {
+				ui.Box(c).Radius(3.25).Padding(sgE6).Background(codeBg).Children(func() {
 					ui.RichText(c,
 						ui.Span{Text: "const ", Font: mono, Size: textXs, Color: pick("base0E", "purple")},
 						ui.Span{Text: "message", Font: mono, Size: textXs, Color: pick("base08", "red")},
@@ -733,11 +733,11 @@ type tcTabFgKey struct{}
 // tcTabs is a TabsList of equal triggers (grid w-full grid-cols-n).
 func tcTabs(c *ui.Context, p *theme.Palette, cur string, iconGap float32, tabs []tcTab) (string, bool) {
 	picked, ok := "", false
-	ui.Grid(c).Columns(len(tabs)).Height(32.5).Padding(3.25).Radius(7.375).Background(p.Muted).Children(func() {
+	ui.Grid(c).Columns(len(tabs)).Height(32.5).Padding(sgE4).Radius(7.375).Background(p.Muted).Children(func() {
 		for _, t := range tabs {
 			active := t.value == cur
 			b := ui.ButtonBase(c.Key(t.value)).Height(26).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).
-				Gap(iconGap).Padding(0, 9.75).Label(t.label)
+				Gap(iconGap).Padding(0, sgE10).Label(t.label)
 			fg := p.MutedForeground
 			if active {
 				fg = p.Foreground
@@ -777,8 +777,8 @@ func tcSelect(c *ui.Context, p *theme.Palette, st *selectState, value, placehold
 			cur, isPh = o.label, false
 		}
 	}
-	trig := ui.ButtonBase(c.Key("trigger")).Height(swControlH).Padding(6.5, 9.75).Radius(radiusMd).
-		Border(1, p.Input).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6.5).Label(cur).
+	trig := ui.ButtonBase(c.Key("trigger")).Height(swControlH).Padding(sgE6, sgE10).Radius(radiusMd).
+		Border(1, p.Input).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgE6).Label(cur).
 		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	if width > 0 {
 		trig.Width(width)
@@ -816,11 +816,11 @@ func tcSelect(c *ui.Context, p *theme.Palette, st *selectState, value, placehold
 	}
 	open := st.open
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
-		panel.Margin(4+3.25, 0, 0, 0)
+		panel.Margin(sgE4+sgE4, 0, 0, 0)
 		_, wh := c.Size()
 		ab := trig.Bounds()
 		maxH := max(120, wh-(ab.Y+ab.H+7.25)-13)
-		panel.MinWidth(max(ab.W, 104)).MaxHeight(maxH).Padding(3.25).Radius(radiusMd).Clip().
+		panel.MinWidth(max(ab.W, 104)).MaxHeight(maxH).Padding(sgE4).Radius(radiusMd).Clip().
 			Background(p.Popover).Border(1, p.Border).
 			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
 		if h := panel.Bounds().H; h > 0 {
@@ -836,13 +836,13 @@ func tcSelect(c *ui.Context, p *theme.Palette, st *selectState, value, placehold
 				for i, o := range items {
 					if o.header {
 						ui.Text(c.Key("h-"+o.label), o.label).FontSize(textXs).FontWeight(600).LineHeight(lhXs).
-							TextColor(p.MutedForeground).Padding(3.25, 6.5).Margin(o.mt, 0, 0, 0)
+							TextColor(p.MutedForeground).Padding(sgE4, sgE6).Margin(o.mt, 0, 0, 0)
 						continue
 					}
 					checked := o.value == value
-					it := ui.ButtonBase(c.Key(o.value)).Height(26).Padding(0, 26, 0, 6.5).Radius(radiusSm).AlignItems(ui.Center).Label(o.label)
+					it := ui.ButtonBase(c.Key(o.value)).Height(26).Padding(0, sgEMenuCheckX, 0, sgE6).Radius(radiusSm).AlignItems(ui.Center).Label(o.label)
 					if i < len(items)-1 {
-						it.Margin(0, 0, 1.625, 0)
+						it.Margin(0, 0, sgE2, 0)
 					}
 					hi, ch := float32(0.15), float32(0.2)
 					if p.Dark {
@@ -969,7 +969,7 @@ func (e *tcEditor) colorPicker(c *ui.Context, p *theme.Palette, key, value strin
 	}
 	col := tcC(value)
 	fg := tcDlgFg(p)
-	trig := ui.ButtonBase(c.Key("pick-"+key)).Height(26).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).
+	trig := ui.ButtonBase(c.Key("pick-"+key)).Height(26).Padding(0, sgE6).Gap(sgE6).AlignItems(ui.Center).
 		Radius(radiusMd).Border(1, p.Input).Background(p.Background).Label(value)
 	if w > 0 {
 		trig.Width(w)
@@ -996,10 +996,10 @@ func (e *tcEditor) colorPicker(c *ui.Context, p *theme.Palette, key, value strin
 	}
 	open := pk.open
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
-		panel.Margin(4, 0, 0, 0)
+		panel.Margin(sgE4, 0, 0, 0)
 		_, wh := c.Size()
 		ab := trig.Bounds()
-		panel.Padding(9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).Gap(9.75).Column().
+		panel.Padding(sgE10).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).Gap(sgE10).Column().
 			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
 		if h := panel.Bounds().H; h > 0 {
 			pk.ph = h
@@ -1047,9 +1047,9 @@ func (e *tcEditor) colorPicker(c *ui.Context, p *theme.Palette, key, value strin
 					tcPointer(c, float32(pk.h/360)*200, 12, 28, 24, tcC(hue))
 				})
 			})
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(sgE6).AlignItems(ui.Center).Children(func() {
 				ui.Box(c).Size(26, 26).Shrink(0).Radius(3.25).Border(1, p.Border).Background(tcC(pk.hex))
-				in := ui.TextInputBase(c.Key("hex"), &pk.input).Width(167.5).Height(26).Padding(0, 9.75).
+				in := ui.TextInputBase(c.Key("hex"), &pk.input).Width(167.5).Height(26).Padding(0, sgE10).
 					Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(fg).
 					Radius(radiusMd).Border(1, p.Input).Background(p.Background)
 				if in.Focused() {

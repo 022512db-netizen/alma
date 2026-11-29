@@ -122,7 +122,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 	// px is a w-[78] number field with "px" after it.
 	px := func(path, label string, lo, hi float64) func() {
 		return func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(sgE6).AlignItems(ui.Center).Children(func() {
 				ui.Column(c).Width(78).Shrink(0).Children(func() {
 					s.netSNumber(c, p, path, label, "", lo, hi, 1)
 				})
@@ -186,7 +186,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 				{"gtd", T("settings.ui.sidebarGtd", "GTD")},
 			}, siUiFolderKanban, siUiList, siUiLayoutGrid)
 			if mode == "gtd" {
-				ui.Column(c.Key("labels")).Padding(0, 13, 9.75, 13).Children(func() {
+				ui.Column(c.Key("labels")).Padding(0, sgCardPadX, sgCardPadY, sgCardPadX).Children(func() {
 					a.uiSLabelSection(c, p, st)
 				})
 			}

@@ -66,7 +66,7 @@ func (a *App) dataSDialog(c *ui.Context, p *theme.Palette, key string, pres *pre
 					panel.Scale(sc, sc).Opacity(v)
 				}
 				panel.Children(func() {
-					ui.Column(c).Padding(16.25, 16.25, 9.75, 16.25).Gap(4.875).Shrink(0).Children(func() {
+					ui.Column(c).Padding(sgDialogPad, sgDialogPad, sgStackY, sgDialogPad).Gap(sgE4).Shrink(0).Children(func() {
 						ui.Text(c, title).FontSize(titleSize).FontWeight(500).LineHeight(titleLH / titleSize).
 							LetterSpacing(-0.025 * titleSize).TextColor(tfg)
 						if desc != "" {
@@ -74,7 +74,7 @@ func (a *App) dataSDialog(c *ui.Context, p *theme.Palette, key string, pres *pre
 						}
 					})
 					body()
-					ui.Row(c).Padding(9.75, 16.25, 16.25, 16.25).Gap(6.5).Justify(ui.End).Shrink(0).Children(footer)
+					ui.Row(c).Padding(sgStackY, sgDialogPad, sgDialogPad, sgDialogPad).Gap(sgE6).Justify(ui.End).Shrink(0).Children(footer)
 				})
 			})
 		})
@@ -85,7 +85,7 @@ func (a *App) dataSDialog(c *ui.Context, p *theme.Palette, key string, pres *pre
 // inherited from the panel), with index.css's caption margin (which, with the field's space-y, sets the label off by 9.75).
 func dataSDlgLabel(c *ui.Context, p *theme.Palette, s string) ui.Element {
 	_, _, fg, _, _ := dataSDlgColors(p)
-	return ui.Text(c, s).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).Margin(0, 0, 4.875, 0)
+	return ui.Text(c, s).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).Margin(0, 0, sgE4, 0)
 }
 
 // ---- AlertDialog ----
@@ -116,19 +116,19 @@ func (a *App) dataSAlert(c *ui.Context, p *theme.Palette, key string, pres *pres
 				// Radix centres it with top-50% translate-y-[-50%]: it is laid
 				// out half its height lower than the flex centre puts it.
 				panel := ui.Column(c.Key("panel"))
-				panel.SnapLifted(panel.LayoutBounds().H/2).Width(416).Padding(19.5).Gap(13).Radius(8.125).Border(1, p.Border).Background(p.Background).
+				panel.SnapLifted(panel.LayoutBounds().H/2).Width(416).Padding(sgDialogPad).Gap(sgDialogGap).Radius(sgRadius).Border(1, p.Border).Background(p.Background).
 					Shadow(n1DlgShadow(p.Dark)).TransformOrigin(0.5, 0.5)
 				if v < 1 {
 					sc := .95 + .05*v
 					panel.Scale(sc, sc)
 				}
 				panel.Children(func() {
-					ui.Column(c).Gap(6.5).Children(func() {
+					ui.Column(c).Gap(sgE6).Children(func() {
 						ui.Text(c, title).FontSize(swTitleSize).FontWeight(600).LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
 						ui.Text(c, body).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 					})
-					ui.Row(c).Gap(6.5).Justify(ui.End).Children(func() {
-						if sButton(c, p, btnOutline, cancel, false).Padding(0, 13).Clicked() && open {
+					ui.Row(c).Gap(sgE6).Justify(ui.End).Children(func() {
+						if sButton(c, p, btnOutline, cancel, false).Padding(0, sgEButtonX).Clicked() && open {
 							onClose()
 						}
 						if dataSDestructiveButton(c, p, action).Clicked() && open {
@@ -146,7 +146,7 @@ func (a *App) dataSAlert(c *ui.Context, p *theme.Palette, key string, pres *pres
 // border-destructive bg-transparent text-destructive, filling with
 // hover:bg-destructive hover:text-white.
 func dataSDestructiveButton(c *ui.Context, p *theme.Palette, label string) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Padding(0, 13).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
+	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgEButtonX).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
 		Label(label).Border(1, p.Destructive).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	fg := p.Destructive
 	if b.Hovered() {
@@ -167,7 +167,7 @@ func dataSDestructiveButton(c *ui.Context, p *theme.Palette, label string) ui.El
 // foreground/60; focused, border-ring with the 3px ring/50 ring inset.
 func dataSInput(c *ui.Context, p *theme.Palette, key string, v *string, placeholder string, fg ui.Color) ui.Element {
 	in := ui.TextInputBase(c.Key(key), v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
-		TextColor(fg).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Padding(0, 9.75).Radius(6.125).
+		TextColor(fg).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Padding(0, sgE10).Radius(6.125).
 		Border(1, p.Input).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))

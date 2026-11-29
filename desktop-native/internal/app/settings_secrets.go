@@ -64,29 +64,33 @@ func (a *App) settingsSecrets(c *ui.Context, p *theme.Palette) {
 	if !st.loaded && !st.loading {
 		a.secSLoad(st)
 	}
-	sStack(c, 13, func() {
-		ui.Column(c).Children(func() {
-			ui.Text(c, T("settings.secrets.title", "Secrets")).FontSize(13).FontWeight(500).LineHeight(1.5).TextColor(p.Foreground)
-			ui.Text(c, T("settings.secrets.description", "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
-		})
-		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, T("settings.secrets.cliHint", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(1)
-			if secSAddButton(c, p, T("settings.secrets.add", "Add secret")).Clicked() {
-				st.editing, st.name, st.value, st.note, st.env, st.show = "", "", "", "", true, false
-				st.dlgOpen = true
-			}
+	sgStack(c, func() {
+		sgInset(c, func() {
+			ui.Column(c).Gap(sgStackY).Children(func() {
+				ui.Column(c).Gap(sgTextY).Children(func() {
+					ui.Text(c, T("settings.secrets.title", "Secrets")).FontSize(13).FontWeight(500).LineHeight(1.5).TextColor(p.Foreground)
+					ui.Text(c, T("settings.secrets.description", "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+				})
+				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
+					ui.Text(c, T("settings.secrets.cliHint", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(1)
+					if secSAddButton(c, p, T("settings.secrets.add", "Add secret")).Clicked() {
+						st.editing, st.name, st.value, st.note, st.env, st.show = "", "", "", "", true, false
+						st.dlgOpen = true
+					}
+				})
+			})
 		})
 		if len(st.list) == 0 {
-			ui.Column(c).Padding(32.5, 0).Gap(6.5).AlignItems(ui.Center).Radius(swCardRadius).
-				Border(1, p.Border).BorderStyle(ui.BorderDashed).Children(func() {
+			sgCardBox(c, p).Padding(sgEEmptyY, sgCardPadX).Gap(sgIconX).AlignItems(ui.Center).
+				BorderStyle(ui.BorderDashed).Background(ui.Transparent).NoShadow().Children(func() {
 				ui.Icon(c, siSec16KeyRound).Size(20, 20).TextColor(p.MutedForeground)
 				ui.Text(c, T("settings.secrets.empty", "No secrets yet.")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 			})
 		} else {
-			ui.Column(c).Radius(swCardRadius).Border(1, p.Border).Children(func() {
+			sgCardBox(c, p).Children(func() {
 				for i := range st.list {
 					if i > 0 {
-						ui.Box(c).Height(1).Background(p.Border)
+						sgRuleLine(c, p)
 					}
 					a.secSRow(c, p, st, st.list[i])
 				}
@@ -100,7 +104,7 @@ func (a *App) settingsSecrets(c *ui.Context, p *theme.Palette) {
 
 // secSAddButton is Button size="sm" className="gap-1.5" with a Plus.
 func secSAddButton(c *ui.Context, p *theme.Palette, label string) ui.Element {
-	b := ui.ButtonBase(c.Key("secS-add")).Height(26).Padding(0, 8.5).Radius(swCardRadius).Gap(4.875).AlignItems(ui.Center).
+	b := ui.ButtonBase(c.Key("secS-add")).Height(26).Padding(0, sgE8).Radius(swCardRadius).Gap(sgE4).AlignItems(ui.Center).
 		Label(label).Shrink(0).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	bg := p.Primary
 	if b.Hovered() {
@@ -115,10 +119,10 @@ func secSAddButton(c *ui.Context, p *theme.Palette, label string) ui.Element {
 
 func (a *App) secSRow(c *ui.Context, p *theme.Palette, st *secSState, s api.SecretMeta) {
 	T := i18n.T
-	ui.Row(c.Key("secS-row-"+s.Name)).Padding(8.125, 9.75).Gap(9.75).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("secS-row-"+s.Name)).Padding(sgRowPadY, sgCardPadX).MinHeight(sgRowH).Gap(sgEControlX).AlignItems(ui.Center).Children(func() {
 		ui.Icon(c, siSec16KeyRound).Size(16, 16).Shrink(0).TextColor(p.MutedForeground)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY).Children(func() {
+			ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, s.Name).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
 				if !s.Encrypted {
 					ui.Icon(c, siSecShieldAlert).Size(12, 12).TextColor(ui.Hex(secSAmber)).
@@ -129,7 +133,7 @@ func (a *App) secSRow(c *ui.Context, p *theme.Palette, st *secSState, s api.Secr
 				ui.Text(c, *s.Note).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 			}
 		})
-		ui.Row(c).Gap(4.875).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Shrink(0).Children(func() {
 			label := T("settings.secrets.envOff", "env: off")
 			if s.Env {
 				label = T("settings.secrets.envOn", "env: on")
@@ -198,9 +202,9 @@ func (a *App) secSDialog(c *ui.Context, p *theme.Palette, st *secSState) {
 	a.dataSDialog(c, p, secSDlgKey, &st.dlgPres, st.dlgOpen, 364, title, 13, 13,
 		T("settings.secrets.envInjectHint", ""), closeDlg,
 		func() {
-			ui.Column(c).Padding(6.5, 19.5).Gap(13).Children(func() {
+			ui.Column(c).Padding(sgE6, sgDialogPad).Gap(sgStackY).Children(func() {
 				if st.editing == "" {
-					ui.Column(c).Gap(4.875).Children(func() {
+					ui.Column(c).Gap(sgE4).Children(func() {
 						dataSDlgLabel(c, p, T("settings.secrets.name", "Name"))
 						in := dataSInput(c, p, "secS-name", &st.name, T("settings.secrets.namePlaceholder", "GH_TOKEN"), fg).
 							Font(theme.FontMono).AutoFocus()
@@ -210,9 +214,9 @@ func (a *App) secSDialog(c *ui.Context, p *theme.Palette, st *secSState) {
 						ui.Text(c, T("settings.secrets.nameHint", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 					})
 				}
-				ui.Column(c).Gap(4.875).Children(func() {
+				ui.Column(c).Gap(sgE4).Children(func() {
 					dataSDlgLabel(c, p, T("settings.secrets.value", "Value"))
-					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(sgE6).AlignItems(ui.Center).Children(func() {
 						in := ux23Mask(dataSInput(c, p, "secS-value", &st.value, T("settings.secrets.valuePlaceholder", "Paste the token…"), fg), st.show).Grow(1).MinWidth(0)
 						if st.editing != "" {
 							in.AutoFocus()
@@ -220,7 +224,7 @@ func (a *App) secSDialog(c *ui.Context, p *theme.Palette, st *secSState) {
 						ux23Reveal(c, p, &st.show, swControlH)
 					})
 				})
-				ui.Column(c).Gap(4.875).Children(func() {
+				ui.Column(c).Gap(sgE4).Children(func() {
 					dataSDlgLabel(c, p, T("settings.secrets.note", "Note"))
 					dataSInput(c, p, "secS-note", &st.note, T("settings.secrets.notePlaceholder", ""), fg)
 				})

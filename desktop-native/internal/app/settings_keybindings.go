@@ -212,7 +212,7 @@ func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig,
 		}
 	}
 	spec.control = func() {
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Shrink(0).Children(func() {
 			shown := value
 			fg := p.Foreground
 			switch {
@@ -222,7 +222,7 @@ func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig,
 				shown = T("settings.keybindings.unassigned", "Unassigned")
 				fg = p.MutedForeground
 			}
-			f := ui.Box(c.Key("field")).Size(104, swControlH).Padding(0, 9.75).Radius(swCardRadius).Clip().
+			f := ui.Box(c.Key("field")).Size(104, swControlH).Padding(0, sgInputPadX).Radius(swCardRadius).Clip().
 				Justify(ui.Center).AlignItems(ui.Center).Focusable().Label(label).Value(shown).Cursor(ui.CursorPointer).
 				Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 			border := p.Input
@@ -350,10 +350,9 @@ func kbSTips(c *ui.Context, p *theme.Palette) {
 	if p.Dark {
 		border, bg, title, text = ui.RGBA(81, 162, 255, 0.4), ui.RGBA(43, 127, 255, 0.15), ui.Hex("#dbeafe"), ui.Hex("#dbeafe").Alpha(0.8)
 	}
-	ui.Column(c).Padding(swCardPad).Gap(swCardGap).Radius(swCardRadius).Border(1, border).Background(bg).
-		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, 0.1)).Children(func() {
-		ui.Text(c, T("settings.keybindings.tips.title", "Tips")).FontSize(13).FontWeight(500).LineHeight(czDenLH()).TextColor(title).Margin(0, 0, 6.5, 0)
-		ui.Column(c).Gap(3.25).Children(func() {
+	sgCardBox(c, p).Padding(sgPadY(), sgCardPadX).Gap(sgFieldY).Border(sgRule, border).Background(bg).Children(func() {
+		ui.Text(c, T("settings.keybindings.tips.title", "Tips")).FontSize(13).FontWeight(500).LineHeight(czDenLH()).TextColor(title)
+		ui.Column(c).Gap(sgTextY).Children(func() {
 			for _, k := range [][2]string{
 				{"clickField", "Click on a keybinding field and press the desired key combination"},
 				{"useModifiers", "Use Cmd (⌘) on macOS or Ctrl on Windows/Linux for system shortcuts"},

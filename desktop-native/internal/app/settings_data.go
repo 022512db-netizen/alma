@@ -145,7 +145,7 @@ func (a *App) settingsData(c *ui.Context, p *theme.Palette) {
 	if !st.cloudLoaded && !st.cloudLoading {
 		a.dataSLoadCloud(st)
 	}
-	sStack(c, 19.5, func() {
+	sgStack(c, func() {
 		a.dataSCloudCard(c, p, st)
 		a.dataSManageCard(c, p, st)
 		a.dataSRearviewCard(c, p, st)
@@ -161,22 +161,22 @@ func (a *App) settingsData(c *ui.Context, p *theme.Palette) {
 func (a *App) dataSCloudCard(c *ui.Context, p *theme.Palette, st *dataSState) {
 	T := i18n.T
 	sCard(c, p, func() {
-		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Start).Gap(13).Children(func() {
+		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Start).Gap(sgRowGapX).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, siDataCloud).Size(16.25, 16.25).TextColor(p.Foreground)
 					ui.Text(c, T("settings.data.cloudSync", "Cloud Sync")).FontSize(swTitleSize).FontWeight(500).
 						LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
 				})
 				ui.Text(c, T("settings.data.enableCloudSyncDesc", "")).FontSize(textSm).LineHeight(lhSm).
-					TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
+					TextColor(p.MutedForeground).Margin(sgTextY, 0, 0, 0)
 				if st.cloudDir != "" {
-					ui.Text(c, st.cloudDir).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(6.5, 0, 0, 0)
+					ui.Text(c, st.cloudDir).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(sgFieldY, 0, 0, 0)
 				}
 				ui.Text(c, "⚠️ "+T("settings.data.experimentalFeature", "Experimental Feature")).FontSize(textXs).LineHeight(lhXs).
-					TextColor(p.MutedForeground).Margin(6.5, 0, 0, 0)
+					TextColor(p.MutedForeground).Margin(sgFieldY, 0, 0, 0)
 			})
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Shrink(0).Children(func() {
+			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() {
 				label := T("settings.data.enableCloudSync", "Enable Cloud Sync")
 				v := dataSBtnPrimary
 				if st.cloudEnabled {
@@ -208,8 +208,8 @@ func (a *App) dataSCloudCard(c *ui.Context, p *theme.Palette, st *dataSState) {
 func (a *App) dataSManageCard(c *ui.Context, p *theme.Palette, st *dataSState) {
 	T := i18n.T
 	sCard(c, p, func() {
-		sH3(c, p, T("settings.data.dataManagement", "Data Management"), 13)
-		ui.Row(c).Gap(13).Children(func() {
+		sH3(c, p, T("settings.data.dataManagement", "Data Management"), 0)
+		ui.Row(c).Gap(sgStackY).Children(func() {
 			big := func(key string, icon *ui.SVG, label string, busy bool) bool {
 				if busy {
 					icon = siDataLoader2
@@ -243,12 +243,12 @@ func (a *App) dataSExportDialog(c *ui.Context, p *theme.Palette, st *dataSState)
 		T("settings.data.selectExportData", "Select Data to Export"), 16.25, 22.75,
 		T("settings.data.selectExportDataDesc", ""), closeFn,
 		func() {
-			ui.Column(c).Padding(6.5, 16.25).MinHeight(0).Shrink(1).Children(func() {
-				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(0, 0, 13, 0).Children(func() {
+			ui.Column(c).Padding(sgE6, sgDialogPad).MinHeight(0).Shrink(1).Children(func() {
+				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(0, 0, sgE12, 0).Children(func() {
 					ui.Text(c, fmt.Sprintf("%d / %d %s", selected, len(dataSExportKeys), T("settings.data.selected", "selected"))).
 						FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-					ui.Row(c).Gap(6.5).Children(func() {
-						small := dataSBtnOpts{v: dataSBtnGhost, h: 26, px: 9.75, fs: textXs, lh: lhXs}
+					ui.Row(c).Gap(sgE6).Children(func() {
+						small := dataSBtnOpts{v: dataSBtnGhost, h: 26, px: sgE10, fs: textXs, lh: lhXs}
 						small.label = T("settings.data.selectAll", "Select All")
 						if dataSBtn(c.Key("dataS-all"), p, small).Clicked() {
 							st.exclude = map[string]bool{}
@@ -262,7 +262,7 @@ func (a *App) dataSExportDialog(c *ui.Context, p *theme.Palette, st *dataSState)
 					})
 				})
 				ui.Scroll(c.Key("dataS-export-list")).MaxHeight(360).Shrink(1).Children(func() {
-					ui.Column(c).Gap(6.5).Children(func() {
+					ui.Column(c).Gap(sgE6).Children(func() {
 						for _, k := range dataSExportKeys {
 							if dataSExportOption(c.Key("opt-"+k.key), p, k.icon,
 								T("settings.data.exportOption."+k.key, k.key),
@@ -290,7 +290,7 @@ type dataSOptBgKey struct{}
 // dataSExportOption is one section of the picker: an icon tile, the
 // label over its truncated description and the round check.
 func dataSExportOption(c *ui.Context, p *theme.Palette, icon *ui.SVG, label, desc string, on bool) ui.Element {
-	b := ui.ButtonBase(c).Padding(9.75).Gap(9.75).AlignItems(ui.Center).Radius(8.125).Label(label)
+	b := ui.ButtonBase(c).Padding(sgE10).Gap(sgE10).AlignItems(ui.Center).Radius(8.125).Label(label)
 	bg, border := p.Background, p.Border
 	if on {
 		border = p.Primary
@@ -533,7 +533,7 @@ func dataSBtn(c *ui.Context, p *theme.Palette, o dataSBtnOpts) ui.Element {
 	}
 	var b ui.Element
 	if o.col {
-		b = ui.ButtonBase(c).Column().Padding(5.2, o.px).Gap(o.gap)
+		b = ui.ButtonBase(c).Column().Padding(sgE6, o.px).Gap(o.gap)
 	} else {
 		b = ui.ButtonBase(c).Height(o.h).Padding(0, o.px).Gap(o.gap + o.iconGapExtra)
 	}

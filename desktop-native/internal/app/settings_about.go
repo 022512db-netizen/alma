@@ -98,7 +98,7 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 		u.status, u.detail = "idle", ""
 	}
 
-	ui.Column(c.Key("about-page")).Gap(19.5).Children(func() {
+	sgStack(c.Key("about-page"), func() {
 		// Official support.
 		aboutCard(c.Key("support"), p, func() {
 			aboutHeader(c, p, func() {
@@ -120,14 +120,14 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 				aboutAuthorLine(c, p, T("settings.about.description", "Alma is a polished desktop orchestrator for AI providers, crafted by <author>yetone</author>."))
 			})
 			aboutSection(c, func() {
-				ui.Column(c).Gap(13).Children(func() {
+				ui.Column(c).Gap(sgStackY).Children(func() {
 					if img := aboutBadge(); img != nil {
 						w, h := ui.ImageSize(img)
 						ui.Image(c, img).Size(26*w/h, 26).AlignSelf(ui.Start).Tooltip("Fable 5 Verified")
 					}
 					ui.Column(c).Children(func() {
 						aboutMuted(c, p, T("settings.about.version", "Current version"))
-						ui.Row(c).AlignItems(ui.Center).Gap(6.5).Children(func() {
+						ui.Row(c).AlignItems(ui.Center).Gap(sgIconX).Children(func() {
 							ui.Text(c, aboutVersion()).FontSize(16.25).FontWeight(600).LineHeight(22.75 / 16.25).TextColor(p.Foreground)
 							a.ux24CopyVersion(c, p, st) // ux24_version.go
 						})
@@ -137,7 +137,7 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 						aboutValue(c, p, aboutStatusMessage(u))
 						aboutProgress(c, p, u)
 						if u.downloadErr != "" {
-							ui.Text(c, u.downloadErr).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Margin(6.5, 0, 0, 0)
+							ui.Text(c, u.downloadErr).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Margin(sgFieldY, 0, 0, 0)
 						}
 					})
 					// A manual check shows what the new version brings, every
@@ -145,7 +145,7 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 					if u.pending != nil && u.status != "update-not-available" && u.status != "idle" {
 						if notes := cvReleaseNotes(u.pending.Notes); notes != "" {
 							ui.Column(c).Children(func() {
-								aboutMuted(c, p, T("updater.changelog", "What's New")).Margin(0, 0, 3.25, 0)
+								aboutMuted(c, p, T("updater.changelog", "What's New")).Margin(0, 0, sgTextY, 0)
 								ui.Scroll(c.Key("about-notes")).MaxHeight(260).Children(func() {
 									cvUpdNotes(c, p, notes)
 								})
@@ -163,13 +163,13 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 				})
 			})
 			// CardFooter justify-between.
-			ui.Row(c).Padding(0, sgCardPadX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				ui.Box(c).Children(func() {
+			ui.Row(c).Padding(0, sgCardPadX).Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+				ui.Box(c).Shrink(1).MinWidth(0).Children(func() {
 					if !supported {
 						aboutMuted(c, p, T("settings.about.unsupportedHint", "Auto-update is only available on packaged macOS & Windows builds."))
 					}
 				})
-				ui.Row(c).Gap(6.5).Children(func() { a.aboutButtons(c, p, st, u, supported) })
+				ui.Row(c).Gap(sgInlineX).Shrink(0).Children(func() { a.aboutButtons(c, p, st, u, supported) })
 			})
 		})
 
@@ -227,8 +227,8 @@ func aboutSection(c *ui.Context, fn func()) ui.Element {
 // CardDescription.
 func aboutHeader(c *ui.Context, p *theme.Palette, icon func(), title string, desc func()) {
 	aboutSection(c, func() {
-		ui.Column(c).Gap(4.875).Children(func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Gap(sgEHeadY).Children(func() {
+			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				if icon != nil {
 					icon()
 				}
@@ -323,7 +323,7 @@ func aboutProgress(c *ui.Context, p *theme.Palette, u *aboutUpdate) {
 	if determinate && u.transferred > 0 {
 		percent = math.Min(100, float64(u.transferred)/float64(u.total)*100)
 	}
-	ui.Column(c).Margin(6.5, 0, 0, 0).Gap(3.25).Children(func() {
+	ui.Column(c).Margin(sgFieldY, 0, 0, 0).Gap(sgTextY).Children(func() {
 		track := ui.Box(c.Key("about-progress")).Height(6.5).Radius(3.25).Clip().Background(p.Secondary)
 		track.Children(func() {
 			w := track.Bounds().W
@@ -442,7 +442,7 @@ func (a *App) aboutButtons(c *ui.Context, p *theme.Palette, st *aboutPage, u *ab
 // aboutIconButton is a default-size Button with a leading 13px icon
 // (gap-1.5), spinning when spin.
 func aboutIconButton(c *ui.Context, p *theme.Palette, v btnVariant, icon *ui.SVG, spin bool, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Padding(0, 11.7).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(4.875).
+	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgEButtonX).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).
 		Label(label).Disabled(disabled)
 	hovered := b.Hovered() && !disabled
 	fg := p.PrimaryForeground
@@ -589,18 +589,18 @@ func (a *App) aboutRestartDialog(c *ui.Context, p *theme.Palette, st *aboutPage,
 			// The panel's own absolute layer paints it above the overlay.
 			ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().PassThrough().Children(func() {
 				ww, _ := c.Size()
-				panel := ui.Column(c).Width(min(416, ww)).Gap(13).Padding(19.5).Radius(8.125).Border(1, p.Border).Background(p.Background).
+				panel := ui.Column(c).Width(min(416, ww)).Gap(sgDialogGap).Padding(sgDialogPad).Radius(sgRadius).Border(sgRule, p.Border).Background(p.Background).
 					Shadow(n1DlgShadow(p.Dark))
 				v := st.restartPres.progress(panel, open, dialogDuration, cssEase)
 				sc := .95 + .05*v
 				panel.Opacity(v).Scale(sc, sc)
 				panel.Children(func() {
-					ui.Column(c).Gap(6.5).Children(func() {
+					ui.Column(c).Gap(sgEHeadY).Children(func() {
 						ui.Text(c, T("updater.restartConfirm.title", "Restart to Apply Update?")).FontSize(swTitleSize).FontWeight(600).
 							LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
 						ui.Text(c, T("updater.restartConfirm.description", "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 					})
-					ui.Row(c).Justify(ui.End).Gap(6.5).Children(func() {
+					ui.Row(c).Justify(ui.End).Gap(sgInlineX).Children(func() {
 						if sButton(c.Key("later"), p, btnOutline, T("updater.restartConfirm.later", "Later"), false).Clicked() {
 							st.restartOpen = false
 						}

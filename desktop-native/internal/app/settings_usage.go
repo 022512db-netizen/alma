@@ -55,13 +55,12 @@ var (
 	usSFuchsia500 = ui.Hex("#e12afb")
 )
 
-// Geometry of the shadcn Card the section is built from at the density.
+// Geometry of the shadcn Card the section is built from: the settings
+// grid's (settings_grid.go).
 const (
-	usSCardPadY   = 16.25 // py-6
-	usSCardPadX   = 29.25 // CardHeader / CardContent px-6
-	usSCardGap    = 19.5  // gap-6
-	usSSectionGap = 19.5  // space-y-6
-	usSGridGap    = 13    // gap-4
+	usSCardPadX = sgCardPadX // CardHeader / CardContent
+	usSCardGap  = sgStackY   // a Card's header → its content
+	usSGridGap  = sgCardGap  // the summary cards, as the page's
 )
 
 // usSPeriods are the period menu's values, in its order.
@@ -94,34 +93,40 @@ func (a *App) settingsUsage(c *ui.Context, p *theme.Palette) {
 	switch {
 	case data == nil && err == nil:
 		// isLoading: the Loader2 spinner, centered in h-64.
-		ui.Row(c).Height(208).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			ic := ui.Icon(c, siUsLoaderCircle).Size(26, 26).TextColor(p.MutedForeground)
-			ic.Rotate(spinDeg(ic, "spin", time.Second))
+		sgBlock(c, func() {
+			ui.Row(c).Height(208).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				ic := ui.Icon(c, siUsLoaderCircle).Size(26, 26).TextColor(p.MutedForeground)
+				ic.Rotate(spinDeg(ic, "spin", time.Second))
+			})
 		})
 		return
 	case err != nil: // a2: `if (error)` comes before the data, as UsageSettings.tsx:259
-		ui.Row(c).Height(208).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, T("common.error", "Error")+": "+err.Error()).FontSize(13).LineHeight(czDenLH()).TextColor(p.Destructive)
+		sgBlock(c, func() {
+			ui.Row(c).Height(208).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, T("common.error", "Error")+": "+err.Error()).FontSize(13).LineHeight(czDenLH()).TextColor(p.Destructive)
+			})
 		})
 		return
 	}
-	ui.Column(c).Gap(usSSectionGap).Children(func() {
+	sgStack(c, func() {
 		// Period Selector
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			sH3(c, p, T("settings.usage.title", "Usage"), 0).Grow(1)
-			a.ux25UsageFilter(c, p, st) // ux25_usagefilter.go
-			ui.Box(c).Width(180).Margin(0, 0, 0, 9.75).Children(func() {
-				opts := []selOpt{
-					{"day", T("settings.usage.today", "Today")},
-					{"week", T("settings.usage.thisWeek", "This Week")},
-					{"month", T("settings.usage.thisMonth", "This Month")},
-					{"year", T("settings.usage.thisYear", "This Year")},
-					{"all", T("settings.usage.allTime", "All Time")},
-				}
-				if v, ok := a.sw.sSelect(c, p, "usage-period", st.period, opts); ok && v != st.period {
-					st.period = v
-					a.usSFetchStats(st, v, false)
-				}
+		sgInset(c, func() {
+			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+				sH3(c, p, T("settings.usage.title", "Usage"), 0).Grow(1)
+				a.ux25UsageFilter(c, p, st) // ux25_usagefilter.go
+				ui.Box(c).Width(180).Margin(0, 0, 0, sgInlineX).Children(func() {
+					opts := []selOpt{
+						{"day", T("settings.usage.today", "Today")},
+						{"week", T("settings.usage.thisWeek", "This Week")},
+						{"month", T("settings.usage.thisMonth", "This Month")},
+						{"year", T("settings.usage.thisYear", "This Year")},
+						{"all", T("settings.usage.allTime", "All Time")},
+					}
+					if v, ok := a.sw.sSelect(c, p, "usage-period", st.period, opts); ok && v != st.period {
+						st.period = v
+						a.usSFetchStats(st, v, false)
+					}
+				})
 			})
 		})
 		a.usSMigrationBanner(c, p, st)
@@ -144,8 +149,8 @@ func (a *App) settingsUsage(c *ui.Context, p *theme.Palette) {
 		}
 		if data.Summary.MessageCount == 0 {
 			usSCardBox(c.Key("empty"), p, usSCardGap).Children(func() {
-				ui.Column(c).Padding(39, usSCardPadX).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					ui.Icon(c, siUsMessageSquare).Size(39, 39).TextColor(p.MutedForeground).Margin(0, 0, 13, 0)
+				ui.Column(c).Padding(sgEEmptyLgY, usSCardPadX).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+					ui.Icon(c, siUsMessageSquare).Size(39, 39).TextColor(p.MutedForeground).Margin(0, 0, sgStackY, 0)
 					ui.Text(c, T("settings.usage.noData", "No usage data")).FontSize(swTitleSize).FontWeight(500).LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
 					ui.Text(c, T("settings.usage.noDataDesc", "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 				})
@@ -309,19 +314,14 @@ func usSLocale(n float64) string {
 // shell's #f8fafc in light), a 1px border, 12px corners, shadow-sm and
 // py-6, its children gap apart. Its header and content add px-6.
 func usSCardBox(c *ui.Context, p *theme.Palette, gap float32) ui.Element {
-	bg := p.Card
-	if !p.Dark {
-		bg = ui.Hex("#f8fafc")
-	}
-	return ui.Column(c).Padding(usSCardPadY, 0).Gap(gap).Radius(swCardRadius).Border(1, p.Border).Background(bg).
-		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, 0.1))
+	return sgCardBox(c, p).Padding(sgPadY(), 0).Gap(gap)
 }
 
 // usSCard is a Card with a CardHeader (CardTitle over CardDescription)
 // and a CardContent built by fn.
 func usSCard(c *ui.Context, p *theme.Palette, title, desc string, fn func()) ui.Element {
 	return usSCardBox(c, p, usSCardGap).Children(func() {
-		ui.Column(c).Padding(0, usSCardPadX).Gap(4.875).Children(func() {
+		ui.Column(c).Padding(0, usSCardPadX).Gap(sgEHeadY).Children(func() {
 			ui.Text(c, title).FontSize(13).FontWeight(600).LineHeight(1).TextColor(p.Foreground)
 			ui.Text(c, desc).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 		})
@@ -341,8 +341,8 @@ func (a *App) usSMigrationBanner(c *ui.Context, p *theme.Palette, st *usSState) 
 	if !running {
 		edge, tint = p.Destructive, p.Destructive
 	}
-	usSCardBox(c.Key("migration"), p, usSCardGap).Border(1, edge.Alpha(0.2)).Background(tint.Alpha(0.05)).Children(func() {
-		ui.Row(c).Padding(13, usSCardPadX).Gap(9.75).AlignItems(ui.Center).Children(func() {
+	usSCardBox(c.Key("migration"), p, usSCardGap).Border(sgRule, edge.Alpha(0.2)).Background(tint.Alpha(0.05)).Children(func() {
+		ui.Row(c).Padding(0, usSCardPadX).Gap(sgEControlX).AlignItems(ui.Center).Children(func() {
 			if running {
 				ic := ui.Icon(c, siUsRefreshCw).Size(16.25, 16.25).TextColor(usSBlue500)
 				ic.Rotate(spinDeg(ic, "spin", time.Second))
@@ -352,16 +352,16 @@ func (a *App) usSMigrationBanner(c *ui.Context, p *theme.Palette, st *usSState) 
 					ui.Text(c, T("settings.usage.migratingData", "")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 					// Progress h-2 mt-2: bg-secondary, a bg-primary indicator.
 					pct := float32(min(max(m.Percentage, 0), 100)) / 100
-					ui.Box(c).Height(6.5).Margin(6.5, 0, 0, 0).Radius(3.25).Clip().Background(p.Secondary).Children(func() {
+					ui.Box(c).Height(6.5).Margin(sgFieldY, 0, 0, 0).Radius(3.25).Clip().Background(p.Secondary).Children(func() {
 						ui.Box(c).Height(6.5).WidthPercent(pct * 100).Background(p.Primary)
 					})
 					ui.Text(c, fmt.Sprintf("%s / %s (%s%%)", usSLocale(m.Progress), usSLocale(m.Total), strconv.FormatFloat(m.Percentage, 'f', -1, 64))).
-						FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
+						FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(sgTextY, 0, 0, 0)
 					return
 				}
 				ui.Text(c, T("settings.usage.migrationFailed", "")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Destructive)
 				if m.Error != "" {
-					ui.Text(c, m.Error).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
+					ui.Text(c, m.Error).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(sgTextY, 0, 0, 0)
 				}
 			})
 		})
@@ -395,32 +395,34 @@ func (a *App) usSSummary(c *ui.Context, p *theme.Palette, st *usSState, d *api.U
 		{siUsDatabase, T("settings.usage.cacheRead", "Cache Read"), usSFormatNumber(s.TotalCachedTokens), nil},
 		{siUsDatabase, T("settings.usage.cacheWrite", "Cache Write"), usSFormatNumber(s.TotalCacheWriteTokens), nil},
 	}
-	ui.Column(c).Gap(usSGridGap).Children(func() {
-		for r := 0; r < len(cells); r += 3 {
-			ui.Row(c.Key(r)).Gap(usSGridGap).AlignItems(ui.Stretch).Children(func() {
-				for _, it := range cells[r : r+3] {
-					usSCardBox(c.Key(it.label), p, 3.25).Grow(1).Basis(0).MinWidth(0).Children(func() {
-						// CardHeader: a grid with an empty second row, gap-1.5.
-						ui.Row(c).Padding(0, usSCardPadX).Height(16.25 + 4.875).AlignItems(ui.Start).Children(func() {
-							ui.Row(c).Gap(6.5).AlignItems(ui.Center).Height(16.25).Children(func() {
-								ui.Icon(c, it.icon).Size(13, 13).TextColor(p.MutedForeground)
-								ui.Text(c, it.label).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+	sgBlock(c, func() {
+		ui.Column(c).Gap(usSGridGap).Children(func() {
+			for r := 0; r < len(cells); r += 3 {
+				ui.Row(c.Key(r)).Gap(usSGridGap).AlignItems(ui.Stretch).Children(func() {
+					for _, it := range cells[r : r+3] {
+						usSCardBox(c.Key(it.label), p, sgETight).Grow(1).Basis(0).MinWidth(0).Children(func() {
+							// CardHeader: a grid with an empty second row, gap-1.5.
+							ui.Row(c).Padding(0, usSCardPadX).Height(16.25 + 4.875).AlignItems(ui.Start).Children(func() {
+								ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Height(16.25).Children(func() {
+									ui.Icon(c, it.icon).Size(13, 13).TextColor(p.MutedForeground)
+									ui.Text(c, it.label).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+								})
+							})
+							ui.Column(c).Padding(0, usSCardPadX).Children(func() {
+								ui.Text(c, it.value).FontSize(19.5).FontWeight(700).LineHeight(26.0 / 19.5).TextColor(p.Foreground)
+								if len(it.notes) > 0 {
+									ui.Column(c).Margin(sgTextY, 0, 0, 0).Gap(sgTextY).Children(func() {
+										for _, n := range it.notes {
+											ui.Text(c, n).FontSize(11).LineHeight(1.375).TextColor(p.MutedForeground)
+										}
+									})
+								}
 							})
 						})
-						ui.Column(c).Padding(0, usSCardPadX).Children(func() {
-							ui.Text(c, it.value).FontSize(19.5).FontWeight(700).LineHeight(26.0 / 19.5).TextColor(p.Foreground)
-							if len(it.notes) > 0 {
-								ui.Column(c).Margin(3.25, 0, 0, 0).Gap(1.625).Children(func() {
-									for _, n := range it.notes {
-										ui.Text(c, n).FontSize(11).LineHeight(1.375).TextColor(p.MutedForeground)
-									}
-								})
-							}
-						})
-					})
-				}
-			})
-		}
+					}
+				})
+			}
+		})
 	})
 }
 
@@ -441,10 +443,10 @@ func (a *App) usSBreakdown(c *ui.Context, p *theme.Palette, st *usSState, d *api
 	if len(prov) == 0 && len(model) == 0 {
 		return
 	}
-	ui.Column(c).Gap(usSSectionGap).Children(func() {
+	sgStack(c, func() {
 		if len(prov) > 0 {
 			usSCard(c.Key("by-provider"), p, T("settings.usage.byProvider", "Usage by Provider"), T("settings.usage.byProviderDesc", ""), func() {
-				ui.Column(c).Gap(19.5).Children(func() {
+				ui.Column(c).Gap(sgCardGap).Children(func() {
 					usSDonut(c, p, prov)
 					a.usSBars(c, p, st, "prov", prov[:min(len(prov), 5)], usSMaxCost(prov))
 				})
@@ -533,7 +535,7 @@ func (a *App) usSTable(c *ui.Context, p *theme.Palette, st *usSState, rows []api
 				}
 				r.Children(func() {
 					for j := range heads {
-						cell := ui.Row(c.Key(j)).Width(widths[j]).Shrink(0).Padding(6.5, 9.75).AlignItems(ui.Center)
+						cell := ui.Row(c.Key(j)).Width(widths[j]).Shrink(0).Padding(sgE6, sgE10).AlignItems(ui.Center)
 						if j >= 2 {
 							cell.Justify(ui.End)
 						}
@@ -619,8 +621,8 @@ func usSRadixTip(c *ui.Context, p *theme.Palette, pres *presence, open bool, anc
 	w := usSBalance(c, text, textXs, inner, th)
 	boxW := min(tw, inner) + 19.5 + 2
 	ui.Overlay(c, func() {
-		panel := ui.Column(c.Key("radix-tip")).AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).Margin(0, 6, 0, 0).
-			Width(boxW).Padding(4.875, 9.75).Radius(radiusMd).Border(1, p.Border).Background(p.Popover).PassThrough().
+		panel := ui.Column(c.Key("radix-tip")).AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).Margin(0, sgE6, 0, 0).
+			Width(boxW).Padding(sgE4, sgE10).Radius(radiusMd).Border(1, p.Border).Background(p.Popover).PassThrough().
 			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
 		pres.radix(panel, open, slide, 0, 1, 0.5)
 		panel.Children(func() {

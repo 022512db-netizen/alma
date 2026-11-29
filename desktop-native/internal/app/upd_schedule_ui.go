@@ -34,7 +34,7 @@ func (a *App) aboutUpdatePrefs(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
 	g, _ := s.get("general").(map[string]any)
 	pr := updPrefsOf(g)
-	ui.Column(c.Key("about-updates")).Gap(8.125).Children(func() {
+	sgStack(c.Key("about-updates"), func() {
 		sGroup(c.Key("updates"), p, "", func() {
 			a2Mark(c, p, "settings-about-update-schedule", sRowOf(c.Key("schedule"), p, sRowSpec{
 				title: T("settings.about.schedule.title", "Check for updates"),
