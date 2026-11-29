@@ -33,6 +33,12 @@ type PromptContext struct {
 	Detail  []string `json:"detail"`
 	Command *string  `json:"command"`
 	Notes   []string `json:"notes"`
+	// Clipped: the panel runs past the top of the screen, so its title and
+	// the start of its command aren't on it (a command taller than the pane).
+	Clipped bool `json:"clipped,omitempty"`
+	// Raw: what the screen shows above the question, as it shows it, when
+	// it reads as none of the above. The user still sees what they answer.
+	Raw *string `json:"raw,omitempty"`
 	// FromCall: the command is the transcript's (AlignPrompt), not the
 	// screen's.
 	FromCall bool `json:"-"`
@@ -58,6 +64,8 @@ type PendingPrompt struct {
 	// an answer moves the cursor; Cancel: Esc dismisses it.
 	Bare   bool
 	Cancel bool
+	// Hints: the keys line under the choices ("Esc to cancel · Tab to amend").
+	Hints *string
 }
 
 // RowOfOption is rowOfOption.
@@ -138,7 +146,7 @@ func SamePrompt(a, b *PendingPrompt) bool {
 	jb, _ := json.Marshal(b.Context)
 	oa, _ := json.Marshal(a.Options)
 	ob, _ := json.Marshal(b.Options)
-	return IsSameQuestion(a, b) && a.Cursor == b.Cursor && strPtrEq(a.Header, b.Header) && string(ja) == string(jb) && string(oa) == string(ob)
+	return IsSameQuestion(a, b) && a.Cursor == b.Cursor && strPtrEq(a.Header, b.Header) && strPtrEq(a.Hints, b.Hints) && string(ja) == string(jb) && string(oa) == string(ob)
 }
 
 // MoveKeys is moveKeys.
@@ -159,7 +167,6 @@ var (
 	rePromptClosing = regexp.MustCompile(`^([❯›>]\s*)?(Submit|Next)(\s{3,}.*)?$`)
 	rePromptBox     = regexp.MustCompile(`^\[([ xX✓✔☒])\]\s+`)
 	reIndented3     = regexp.MustCompile(`^ {3}`)
-	reHasCommand    = regexp.MustCompile(`(?i)command`)
 )
 
 func trimFrame(s string) string {
@@ -178,20 +185,22 @@ func allIn(s, set string) bool {
 // ParsePrompt is parsePrompt: the last numbered list on screen and the line
 // above it. screen has no escapes.
 func ParsePrompt(screen string) *PendingPrompt {
-	raw := strings.Split(screen, "\n")
-	if len(raw) > 40 {
-		raw = raw[len(raw)-40:]
-	}
+	// The choices are among the last 40 rows; what they are about may reach
+	// the top of the screen (a long command), so the whole screen is kept.
+	whole := strings.Split(screen, "\n")
+	off := max(0, len(whole)-40)
+	raw := whole[off:]
 	d, ok := DividerColumn(raw)
 	if !ok {
 		d, ok = PanelColumn(raw)
 	}
 	if ok {
-		cut := make([]string, len(raw))
-		for i, l := range raw {
+		cut := make([]string, len(whole))
+		for i, l := range whole {
 			cut[i] = prefixColumns(l, d)
 		}
-		raw = cut
+		whole = cut
+		raw = whole[off:]
 	}
 	lines := make([]string, len(raw))
 	for i, l := range raw {
@@ -270,7 +279,7 @@ func ParsePrompt(screen string) *PendingPrompt {
 		}
 	}
 	if q >= 0 {
-		p.Context = promptContext(raw, q)
+		p.Context = promptContext(whole, off+q)
 	}
 	if best.submit != nil {
 		p.Submit = &PromptSubmit{Label: best.submit.label, Row: best.submit.after}
@@ -278,6 +287,10 @@ func ParsePrompt(screen string) *PendingPrompt {
 	// Esc dismisses it when the keys under it say so: the banner's ×.
 	if h := hintRow(raw); h >= 0 {
 		p.Cancel = reEsc.MatchString(reParen.ReplaceAllString(trimFrame(raw[h]), ""))
+		if h > best.start {
+			hints := trimFrame(raw[h])
+			p.Hints = &hints
+		}
 	}
 	if best.submit != nil && best.submit.selected {
 		p.Cursor = best.submit.after
@@ -297,90 +310,6 @@ func chatItoa(n int) string {
 		return string(rune('0' + n))
 	}
 	return string(rune('0'+n/10)) + string(rune('0'+n%10))
-}
-
-func promptContext(raw []string, q int) *PromptContext {
-	i := q - 1
-	for i >= 0 && q-i <= 30 {
-		t := strings.TrimSpace(raw[i])
-		if t != "" && allIn(t, "─━═╭╮") {
-			break
-		}
-		i--
-	}
-	if i < 0 || q-i > 30 {
-		return nil
-	}
-	boxed := strings.HasPrefix(strings.TrimSpace(raw[i]), "╭")
-	type block struct {
-		quoted, indented bool
-		lines            []string
-	}
-	var blocks []*block
-	open := false
-	for _, line := range raw[i+1 : q] {
-		if boxed {
-			line = strings.TrimSpace(line)
-			line = strings.TrimPrefix(line, "│")
-			line = strings.TrimSuffix(line, "│")
-		}
-		t := strings.TrimSpace(line)
-		if t == "" || allIn(t, "╌┄┈╍") {
-			open = false
-			continue
-		}
-		quoted := strings.HasPrefix(t, "│")
-		text := t
-		if quoted {
-			text = strings.TrimSpace(strings.TrimPrefix(t, "│"))
-		}
-		indented := reIndented3.MatchString(line)
-		if open && len(blocks) > 0 && blocks[len(blocks)-1].quoted == quoted {
-			last := blocks[len(blocks)-1]
-			last.lines = append(last.lines, text)
-		} else {
-			blocks = append(blocks, &block{quoted, indented, []string{text}})
-			open = true
-		}
-	}
-	if len(blocks) == 0 || blocks[0].quoted || len(blocks[0].lines) == 0 {
-		return nil
-	}
-	head := blocks[0]
-	title := head.lines[0]
-	sep := "\n"
-	if reHasCommand.MatchString(title) {
-		sep = " "
-	}
-	ctx := &PromptContext{Title: title, Detail: append([]string{}, head.lines[1:]...), Notes: []string{}}
-	rest := blocks[1:]
-	c := -1
-	for k, b := range rest {
-		if b.quoted {
-			c = k
-			break
-		}
-	}
-	if c >= 0 {
-		cmd := strings.Join(rest[c].lines, sep)
-		ctx.Command = &cmd
-		for _, b := range rest[:c] {
-			ctx.Detail = append(ctx.Detail, strings.Join(b.lines, " "))
-		}
-		for _, b := range rest[c+1:] {
-			ctx.Notes = append(ctx.Notes, strings.Join(b.lines, " "))
-		}
-	} else if boxed && len(rest) > 0 && rest[0].indented {
-		cmd := rest[0].lines[0]
-		ctx.Command = &cmd
-		ctx.Detail = append(ctx.Detail, rest[0].lines[1:]...)
-		for _, b := range rest[1:] {
-			ctx.Notes = append(ctx.Notes, strings.Join(b.lines, " "))
-		}
-	} else {
-		return nil
-	}
-	return ctx
 }
 
 // DividerColumn is dividerColumn.

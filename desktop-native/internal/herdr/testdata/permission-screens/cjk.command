@@ -1,0 +1,1 @@
+printf "%s\t%s\n" "名字" "一个很长很长的中文说明，用来测试窄面板里自动换行之后的命令是否还能完整地解析出来" | awk -F"\t" '{ print $2 "\t" $1 }' | sed -e "s/说明/描述/g" -e "s/测试/验证/g" > /tmp/claude-501/narrow-out.txt; python3 -c "import sys; print(len(open(\"/tmp/claude-501/narrow-out.txt\").read()))"

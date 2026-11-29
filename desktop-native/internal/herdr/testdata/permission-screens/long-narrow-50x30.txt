@@ -1,0 +1,30 @@
+ │ /Users/someone/projects/a-very-long-directory-
+ │ name/with/many/nested/levels/and/a/file-name-t
+ │ hat-goes-on.txt
+ │ EOF
+ │ awk -F' ' '{ printf "%-20s|%s\n", $1, $2 }'
+ │ /tmp/claude-501/long-out.tsv | sed -e
+ │ 's/说明/描述/g' -e 's#/Users/someone#~#g' |
+ │ tee /tmp/claude-501/long-out.txt | wc -c; test
+ │ -s /tmp/claude-501/long-out.txt && test -s
+ │ /tmp/claude-501/long-out.txt && test -s
+ │ /tmp/claude-501/long-out.txt && test -s
+ │ /tmp/claude-501/long-out.txt && test -s
+ │ /tmp/claude-501/long-out.txt && test -s
+ │ /tmp/claude-501/long-out.txt && rm -f
+ │ /tmp/claude-501/long-out.tsv
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ sed command contains operations that require
+ │ explicit approval (e.g., write commands,
+ │ execute commands)
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to
+      "/tmp/claude-501" and "//tmp/claude-501/**"
+      from this project
+   3. Yes, and switch to auto mode · auto mode
+      handles these prompts for you
+   4. No
+
+ Esc to cancel · Tab to amend

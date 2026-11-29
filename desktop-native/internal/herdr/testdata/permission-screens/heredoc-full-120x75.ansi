@@ -1,0 +1,75 @@
+
+[38;5;174m ▐[48;5;16m▛███▛█[39m[49m   [1mClaude Code[0m [38;5;246mv2.1.325[39m
+[38;5;174m▝▜[48;5;16m█████[49m█▀[39m  [38;5;246mOpus 5.5 with high effort · Claude Ultra[39m
+[38;5;174m ▝▝   ▝▝ [39m  [38;5;246m/Volumes/My External Disk 2TB Media/dev/wt/prompt-repro[39m
+
+
+[38;5;246m[48;5;237m❯ [38;5;231mRead cmd.txt, then run its whole text exactly as written as ONE Bash tool call (the command is the file's full text [39m
+  [38;5;231mverbatim — do not save it to a script, do not split it, do not change it). Do nothing else.[39m
+
+[38;5;246m[49m⏺[39m Running the cmd.txt script verbatim
+[38;5;246m  ⎿  $ python3 - <<'EOF'[39m
+     [38;5;246mimport re[39m
+     [38;5;246mp = "internal/gui/assets/app.js"[39m
+     [38;5;246ms = open(p).read()[39m
+     [38;5;246mdef sub(a, b):[39m
+     [38;5;246mglobal s[39m
+     [38;5;246ms = s.replace(a, b, 1)[39m
+     [38;5;246msub(''' if (loads[k] == null && at > k.indexOf("/") + 1) k = k.slice(0, at);[39m
+     [38;5;246mreturn [loads[k], loads["@each"]?.[k]];[39m
+     [38;5;246m}[39m
+     [38;5;246m''',''' if (loads[k] == null && at > k.indexOf("/")…[39m
+
+[38;5;153m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m [1m[38;5;153mBash command[0m
+ [1mTip: auto mode handles these prompts for you — choose "switch to auto mode" below[0m
+ [38;5;246mRun the cmd.txt script verbatim[39m
+[38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+[39m [2m│[0m python3 - <<'EOF'
+ [2m│[0m import re
+ [2m│[0m p = "internal/gui/assets/app.js"
+ [2m│[0m s = open(p).read()
+ [2m│[0m def sub(a, b):
+ [2m│[0m     global s
+ [2m│[0m     s = s.replace(a, b, 1)
+ [2m│[0m sub('''  if (loads[k] == null && at > k.indexOf("/") + 1) k = k.slice(0, at);
+ [2m│[0m   return [loads[k], loads["@each"]?.[k]];
+ [2m│[0m }
+ [2m│[0m ''','''  if (loads[k] == null && at > k.indexOf("/") + 1) k = k.slice(0, at);
+ [2m│[0m   return [loads[k], loads["@each"]?.[k]];
+ [2m│[0m }
+ [2m│[0m // tagFor: ref's tag as its plugin gave it since it listed it ("@tags",
+ [2m│[0m // magpie.tag; "" for none), a model@size's its model's, else listed's
+ [2m│[0m function tagFor(ref, listed) {
+ [2m│[0m   const tags = modelLoads["@tags"] || {}, k = (ref || "").toLowerCase(), at = k.lastIndexOf("@");
+ [2m│[0m   return tags[k] ?? (at > k.indexOf("/") + 1 ? tags[k.slice(0, at)] : null) ?? listed;
+ [2m│[0m }
+ [2m│[0m ''')
+ [2m│[0m # picker
+ [2m│[0m sub('''    if (pick.modelPicker && o.tag) words.append(modelTag(o.tag));''','''    const mt = pick.modelPicker &&
+ [2m│[0m modelTag(tagFor(o.ref, o.tag));
+ [2m│[0m     if (mt) words.append(mt);''')
+ [2m│[0m # editor chips
+ [2m│[0m sub('''      if (m.tag) c.append(modelTag(m.tag));''','''      const mt = modelTag(tagFor(p.id + "/" + m.id,
+ [2m│[0m m.tag));
+ [2m│[0m       if (mt) c.append(mt);''')
+ [2m│[0m open(p,"w").write(s)
+ [2m│[0m EOF
+ [2m│[0m grep -n "^  const draw = () => {" internal/gui/assets/app.js | awk -F: '$1>11700'
+[38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+[39m This command requires approval
+
+ Do you want to proceed?
+ [38;5;153m❯[39m [38;5;246m1. [38;5;153mYes[39m
+   [38;5;246m2. [39mYes, and don't ask again for [1mpython3 -[0m and [1mawk -F: '$1>11700'[0m commands in [1m/Volumes/My External Disk 2TB [0m
+      [1mMedia/dev/wt/prompt-repro[0m
+   [38;5;246m3. [39mYes, and switch to auto mode[38;5;246m · auto mode handles these prompts for you[39m
+   [38;5;246m4. [39mNo
+
+ [38;5;246mEsc to cancel · Tab to amend[39m
+
+
+
+
+
+

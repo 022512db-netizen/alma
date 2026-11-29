@@ -97,22 +97,34 @@ func AlignPrompt(p *PendingPrompt, calls []ToolCall) *PendingPrompt {
 		out.Question = &q
 	}
 	// A command waiting for permission: the call has it whole.
+	// Compared without spaces, since the screen wraps it; a command taller
+	// than the screen shows only its end, so it is found inside the call's.
 	if p.Context != nil && p.Context.Command != nil {
-		seen := alignSqueezed(*p.Context.Command)
-		for k := len(calls) - 1; k >= 0 && seen != ""; k-- {
+		seen := []rune(alignBare(*p.Context.Command))
+		for k := len(calls) - 1; k >= 0 && len(seen) > 0; k-- {
 			call := calls[k]
 			if call.Name != "Bash" {
 				continue
 			}
 			command, _ := call.Input["command"].(string)
-			whole := alignSqueezed(command)
-			n := min(24, len([]rune(seen)), len([]rune(whole)))
-			if n < 4 || string([]rune(seen)[:n]) != string([]rune(whole)[:n]) {
-				continue
+			whole := alignBare(command)
+			if p.Context.Clipped {
+				n := min(32, len(seen))
+				if n < 8 || !strings.Contains(whole, string(seen[:n])) {
+					continue
+				}
+			} else {
+				n := min(24, len(seen), len([]rune(whole)))
+				if n < 4 || string(seen[:n]) != string([]rune(whole)[:n]) {
+					continue
+				}
 			}
 			ctx := *p.Context
 			ctx.Command = &command
 			ctx.FromCall = true
+			if ctx.Title == "" {
+				ctx.Title = "Bash command"
+			}
 			if d, _ := call.Input["description"].(string); d != "" {
 				ctx.Detail = []string{d}
 			}
@@ -134,6 +146,9 @@ func alignLabels(q map[string]any) []string {
 }
 
 func alignSqueezed(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// alignBare is s without its whitespace.
+func alignBare(s string) string { return strings.Join(strings.Fields(s), "") }
 
 // alignSameStart: whether a label read off the screen starts as the
 // transcript's does.

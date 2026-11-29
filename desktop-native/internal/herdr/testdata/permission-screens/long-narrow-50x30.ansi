@@ -1,0 +1,30 @@
+ [2m│[0m /Users/someone/projects/a-very-long-directory-
+ [2m│[0m name/with/many/nested/levels/and/a/file-name-t
+ [2m│[0m hat-goes-on.txt
+ [2m│[0m EOF
+ [2m│[0m awk -F' ' '{ printf "%-20s|%s\n", $1, $2 }'
+ [2m│[0m /tmp/claude-501/long-out.tsv | sed -e
+ [2m│[0m 's/说明/描述/g' -e 's#/Users/someone#~#g' |
+ [2m│[0m tee /tmp/claude-501/long-out.txt | wc -c; test
+ [2m│[0m -s /tmp/claude-501/long-out.txt && test -s
+ [2m│[0m /tmp/claude-501/long-out.txt && test -s
+ [2m│[0m /tmp/claude-501/long-out.txt && test -s
+ [2m│[0m /tmp/claude-501/long-out.txt && test -s
+ [2m│[0m /tmp/claude-501/long-out.txt && test -s
+ [2m│[0m /tmp/claude-501/long-out.txt && rm -f
+ [2m│[0m /tmp/claude-501/long-out.tsv
+[38;5;239m╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+[39m [2m│[0m sed command contains operations that require
+ [2m│[0m explicit approval (e.g., write commands,
+ [2m│[0m execute commands)
+
+ Do you want to proceed?
+ [38;5;153m❯[39m [38;5;246m1. [38;5;153mYes[39m
+   [38;5;246m2. [39mYes, and always allow access to
+      [1m"/tmp/claude-501"[0m and [1m"//tmp/claude-501/**"[0m
+      from this project
+   [38;5;246m3. [39mYes, and switch to auto mode[38;5;246m · auto mode [39m
+      [38;5;246mhandles these prompts for you[39m
+   [38;5;246m4. [39mNo
+
+ [38;5;246mEsc to cancel · Tab to amend[39m
