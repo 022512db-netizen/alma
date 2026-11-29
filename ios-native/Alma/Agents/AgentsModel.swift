@@ -691,15 +691,16 @@ final class AgentsModel {
         return res["read"]?["text"]?.string ?? ""
     }
 
-    /// Opens a tab in the workspace, starts the agent in it and returns
-    /// its pane once the snapshot shows it, so a page can open on it.
+    /// Opens a tab in the workspace, starts the agent in it (nil: the tab
+    /// stays a plain terminal) and returns its pane once the snapshot
+    /// shows it, so a page can open on it.
     @discardableResult
-    func newAgentTab(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind = .claude) async throws -> String? {
+    func newAgentTab(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind? = .claude) async throws -> String? {
         var params: [String: JSONValue] = ["workspace_id": .string(workspace.id), "focus": false]
         if let cwd { params["cwd"] = .string(cwd) }
         let res = try await rpc("tab.create", params)
         guard let paneID = Self.first("pane_id", in: res) else { return nil }
-        start(agent, in: paneID)
+        if let agent { start(agent, in: paneID) }
         for _ in 0..<40 where snapshot.pane(paneID) == nil {
             try await Task.sleep(for: .milliseconds(100))
         }

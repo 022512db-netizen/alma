@@ -656,14 +656,15 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         return res["read"]?.get("text")?.string ?: ""
     }
 
-    /** Opens a tab in the workspace, starts the agent in it and returns
-     *  its pane once the snapshot shows it, so a page can open on it. */
-    suspend fun newAgentTab(workspace: HerdrWorkspace, cwd: String?, agent: AgentKind = AgentKind.Claude): String? {
+    /** Opens a tab in the workspace, starts the agent in it (none: the
+     *  tab stays a plain terminal) and returns its pane once the snapshot
+     *  shows it, so a page can open on it. */
+    suspend fun newAgentTab(workspace: HerdrWorkspace, cwd: String?, agent: AgentKind? = AgentKind.Claude): String? {
         val params = mutableMapOf<String, Any?>("workspace_id" to workspace.id, "focus" to false)
         if (cwd != null) params["cwd"] = cwd
         val res = rpc("tab.create", params)
         val paneID = first("pane_id", res) ?: return null
-        start(agent, paneID)
+        if (agent != null) start(agent, paneID)
         for (i in 0 until 40) {
             if (snapshot.pane(paneID) != null) break
             delay(100)

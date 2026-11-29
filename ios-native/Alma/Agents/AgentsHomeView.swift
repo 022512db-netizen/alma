@@ -1195,6 +1195,9 @@ struct AgentsHomeView: View {
                         Button { start(agent, in: ws, snapshot: snapshot) } label: { Label(agent.title, image: agent.menuImage) }
                     }
                 }
+                Section {
+                    Button("Terminal", systemImage: "terminal") { start(nil, in: ws, snapshot: snapshot) }
+                }
             }
         } else {
             Menu("New Tab", systemImage: "plus") {
@@ -1211,14 +1214,26 @@ struct AgentsHomeView: View {
                         }
                     }
                 }
+                Section {
+                    Menu {
+                        Section("Open Terminal in") {
+                            ForEach(snapshot.workspaces) { ws in
+                                Button(ws.label, systemImage: "folder") { start(nil, in: ws, snapshot: snapshot) }
+                            }
+                        }
+                    } label: {
+                        Label("Terminal", systemImage: "terminal")
+                    }
+                }
             }
             .disabled(snapshot.workspaces.isEmpty)
         }
     }
 
-    /// Starts the agent in a new tab, in the folder of the workspace's
-    /// first tab, then opens it as soon as the Mac reports the pane.
-    private func start(_ agent: AgentKind, in ws: HerdrWorkspace, snapshot: HerdrSnapshot) {
+    /// Starts the agent (nil: a plain terminal) in a new tab, in the folder
+    /// of the workspace's first tab, then opens it as soon as the Mac
+    /// reports the pane.
+    private func start(_ agent: AgentKind?, in ws: HerdrWorkspace, snapshot: HerdrSnapshot) {
         guard let agents = app.agents, starting == nil else { return }
         let cwd = snapshot.tabs(in: ws).first.flatMap { snapshot.panes(in: $0).first?.cwd }
         Haptics.impact(.light)

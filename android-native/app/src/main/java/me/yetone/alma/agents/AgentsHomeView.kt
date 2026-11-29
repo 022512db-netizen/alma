@@ -314,9 +314,10 @@ fun AgentsHomeView(workspaceID: String? = null) {
         lastNeeds = now
     }
 
-    /** Starts the agent in a new tab, in the folder of the workspace's
-     *  first tab, then opens it as soon as the Mac reports the pane. */
-    fun start(agent: AgentKind, ws: HerdrWorkspace) {
+    /** Starts the agent (none: a plain terminal) in a new tab, in the
+     *  folder of the workspace's first tab, then opens it as soon as the
+     *  Mac reports the pane. */
+    fun start(agent: AgentKind?, ws: HerdrWorkspace) {
         val model = app.agents ?: return
         if (starting != null) return
         val cwd = snapshot.tabs(ws).firstOrNull()?.let { snapshot.panes(it).firstOrNull()?.cwd }
@@ -642,7 +643,8 @@ fun AgentsHomeView(workspaceID: String? = null) {
                             // agent is a nested `Menu` of the spaces.
                             if (ws != null) {
                                 listOf(MenuItem.Header("New Tab in ${ws.label}")) +
-                                    (agents?.startable ?: AgentKind.entries).map { agent -> MenuItem(agent.title, icon = { AgentMenuMark(agent) }) { start(agent, ws) } }
+                                    (agents?.startable ?: AgentKind.entries).map { agent -> MenuItem(agent.title, icon = { AgentMenuMark(agent) }) { start(agent, ws) } } +
+                                    listOf(MenuItem.Divider, MenuItem("Terminal", "terminal") { start(null, ws) })
                             } else {
                                 listOf(MenuItem.Header("New Tab")) + (agents?.startable ?: AgentKind.entries).map { agent ->
                                     MenuItem(
@@ -651,7 +653,14 @@ fun AgentsHomeView(workspaceID: String? = null) {
                                         children = listOf(MenuItem.Header("Start ${agent.title} in")) +
                                             snapshot.workspaces.map { w -> MenuItem(w.label, "folder") { start(agent, w) } },
                                     )
-                                }
+                                } + listOf(
+                                    MenuItem.Divider,
+                                    MenuItem(
+                                        "Terminal", "terminal",
+                                        children = listOf(MenuItem.Header("Open Terminal in")) +
+                                            snapshot.workspaces.map { w -> MenuItem(w.label, "folder") { start(null, w) } },
+                                    ),
+                                )
                             },
                             offset = DpOffset(0.dp, (-1).dp),
                             alignment = Alignment.TopEnd,
