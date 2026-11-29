@@ -6347,6 +6347,10 @@ export class DatabaseService {
         return res.changes > 0;
     }
 
+    crystalRemoveMaterial(crystalId: string, materialId: number): boolean {
+        return this.crystalDb().prepare('DELETE FROM crystal_materials WHERE crystal_id = ? AND id = ?').run(crystalId, materialId).changes > 0;
+    }
+
     crystalListMaterials(crystalId: string): CrystalMaterialRow[] {
         return this.crystalDb().prepare('SELECT * FROM crystal_materials WHERE crystal_id = ? ORDER BY created_at ASC').all(crystalId) as CrystalMaterialRow[];
     }

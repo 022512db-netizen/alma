@@ -527,6 +527,7 @@ type PjCrystalMaterial struct {
 	Ref       map[string]any `json:"ref"`
 	Source    string         `json:"source"`
 	CreatedAt string         `json:"created_at"`
+	Preview   string         `json:"preview,omitempty"` // a turn's message text
 }
 
 type PjCrystalDetail struct {
@@ -591,8 +592,17 @@ func (c *Client) PjEditChecklist(ctx context.Context, id, field string, e PjChec
 	return c.do(ctx, http.MethodPut, pjCr(id)+"/checklist", map[string]any{"field": field, "value": e.Value, "sources": e.Sources, "conflict": e.Conflict}, nil)
 }
 
-func (c *Client) PjPrefillCrystal(ctx context.Context, id string) error {
-	return c.pjSlow(2*time.Minute).do(ctx, http.MethodPost, pjCr(id)+"/prefill", nil, nil)
+// PjPrefillCrystal returns the fields the clerk filled.
+func (c *Client) PjPrefillCrystal(ctx context.Context, id string) ([]string, error) {
+	var out struct {
+		Filled []string `json:"filled"`
+	}
+	err := c.pjSlow(2*time.Minute).do(ctx, http.MethodPost, pjCr(id)+"/prefill", nil, &out)
+	return out.Filled, err
+}
+
+func (c *Client) PjRemoveMaterial(ctx context.Context, id string, mid int) error {
+	return c.do(ctx, http.MethodDelete, pjCr(id)+"/material/"+strconv.Itoa(mid), nil, nil)
 }
 
 func (c *Client) PjConfirmCrystal(ctx context.Context, id, name string) error {

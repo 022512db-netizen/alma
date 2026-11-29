@@ -9194,7 +9194,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     if (!parsed) return null;
                     const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
                     if (!aiModel) return null;
-                    const result = await generateText({ model: aiModel, system, prompt, abortSignal: AbortSignal.timeout(30000) });
+                    // 60s: a reasoning tool model takes longer than 30s on a
+                    // prefill's 30 materials, and timing out read as "no model".
+                    const result = await generateText({ model: aiModel, system, prompt, abortSignal: AbortSignal.timeout(60000) });
                     return result.text?.trim() || null;
                 } catch (err) {
                     console.warn('[Crystal] small-model call failed:', err instanceof Error ? err.message : err);

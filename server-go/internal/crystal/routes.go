@@ -5,7 +5,9 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
@@ -311,7 +313,11 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) 
 		if err != nil {
 			return httpx.ErrDefer
 		}
-		materials = append(materials, event("id", float64(m.ID), "crystal_id", m.CrystalID, "kind", m.Kind, "ref", ref, "source", m.Source, "created_at", m.CreatedAt))
+		o := event("id", float64(m.ID), "crystal_id", m.CrystalID, "kind", m.Kind, "ref", ref, "source", m.Source, "created_at", m.CreatedAt)
+		if p := materialPreview(ctx, db, m.Kind, ref); p != "" {
+			o.Set("preview", p)
+		}
+		materials = append(materials, o)
 	}
 	var term *termRow
 	if c.TermID != nil && *c.TermID != "" {
@@ -632,6 +638,62 @@ func (s *Service) postMaterial(w http.ResponseWriter, r *http.Request, body []by
 	return nil
 }
 
+// materialPreview is Node's preview: a turn material's message text, its
+// whitespace collapsed, cut at 200 UTF-16 units.
+func materialPreview(ctx context.Context, db querier, kind string, ref any) string {
+	if kind != "turn" {
+		return ""
+	}
+	o, _ := jsonx.AsObject(ref)
+	if o == nil {
+		return ""
+	}
+	anchor, _ := o.Val("anchorId").(string)
+	if anchor == "" {
+		return ""
+	}
+	text, _, ok := getMessageText(ctx, db, anchor)
+	if !ok {
+		return ""
+	}
+	return slice16(jsonx.TrimJS(wsRun.ReplaceAllString(text, " ")), 200)
+}
+
+var wsRun = regexp.MustCompile(`\s+`)
+
+// deleteMaterial removes a material the user judged unrelated.
+func (s *Service) deleteMaterial(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	ctx := r.Context()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, err := s.load(ctx, router.Param(r, "id"))
+	if err != nil {
+		return err
+	}
+	if c == nil {
+		return plain(w, r, 404, "not found")
+	}
+	mid, err := strconv.ParseInt(router.Param(r, "mid"), 10, 64)
+	if err != nil {
+		return plain(w, r, 400, "bad material id")
+	}
+	db, _ := s.db()
+	removed, err := removeMaterial(ctx, db, c.ID, mid)
+	if err != nil {
+		return err
+	}
+	if removed {
+		c.UpdatedAt = now()
+		if err := putCrystal(ctx, db, c); err != nil {
+			return err
+		}
+	}
+	out := jsonx.NewObject()
+	out.Set("removed", removed)
+	httpx.JSON(w, r, 200, out)
+	return nil
+}
+
 const prefillSystemTail = "每个字段输出 {\"value\": \"...\", \"sources\": [\"tag\", ...]}，sources 必须引用给出的材料 tag，且只引用真正支持该 value 的材料。\n" +
 	"材料不足以填写的字段输出 null，绝不编造。\n" +
 	"只输出一个 JSON 对象，键为字段名。不要任何解释。"
@@ -741,9 +803,8 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 	if err != nil || !got || raw == "" {
 		return plain(w, r, 503, "no model available for prefill")
 	}
-	pv, perr := jsonx.Parse([]byte(stripFence(raw)))
-	parsed, isObj := jsonx.AsObject(pv)
-	if perr != nil || !isObj {
+	parsed := parsePrefillJSON(raw)
+	if parsed == nil {
 		return plain(w, r, 502, "model gave no usable answer")
 	}
 	valid := map[string]bool{}
@@ -909,5 +970,23 @@ func (s *Service) cancel(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return err
 	}
 	httpx.JSON(w, r, 200, c.object())
+	return nil
+}
+
+// parsePrefillJSON is Node's: the answer bare or fenced, else its outermost
+// {...} (tool models often wrap the JSON in a sentence). nil: no object.
+func parsePrefillJSON(raw string) *jsonx.Object {
+	cleaned := stripFence(raw)
+	if v, err := jsonx.Parse([]byte(cleaned)); err == nil {
+		o, _ := jsonx.AsObject(v)
+		return o
+	}
+	a, b := strings.Index(cleaned, "{"), strings.LastIndex(cleaned, "}")
+	if a >= 0 && b > a {
+		if v, err := jsonx.Parse([]byte(cleaned[a : b+1])); err == nil {
+			o, _ := jsonx.AsObject(v)
+			return o
+		}
+	}
 	return nil
 }

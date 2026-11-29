@@ -78,6 +78,7 @@ func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/crystal/:id/type", Group, true, s.postType)
 	r.Handle(http.MethodPut, "/api/crystal/:id/checklist", Group, true, s.putChecklist)
 	r.Handle(http.MethodPost, "/api/crystal/:id/material", Group, true, s.postMaterial)
+	r.Handle(http.MethodDelete, "/api/crystal/:id/material/:mid", Group, true, s.deleteMaterial)
 	r.Handle(http.MethodPost, "/api/crystal/:id/prefill", Group, false, s.prefill)
 	r.Handle(http.MethodGet, "/api/crystal/:id/validate", Group, false, s.validate)
 	r.Handle(http.MethodPost, "/api/crystal/:id/confirm", Group, true, s.confirm)

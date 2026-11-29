@@ -1,8 +1,10 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -355,19 +357,7 @@ func (a *App) pjCrystalDialog(c *ui.Context, p *theme.Palette) {
 								pjSmall(c, T("crystal.noMaterials", "No materials yet."), p.MutedForeground.Alpha(0.7)).Padding(0, 3.25)
 							}
 							for _, m := range d.Materials {
-								auto := ""
-								if m.Source == "auto" {
-									auto = "·auto"
-								}
-								ref := ""
-								for _, k := range []string{"anchorId", "bundleId", "text"} {
-									if v, ok := m.Ref[k]; ok && v != nil {
-										ref = fmt.Sprint(v)
-										break
-									}
-								}
-								ui.Text(c, "["+m.Kind+auto+"] "+ref).Padding(0, 3.25).Font(theme.FontMono).FontSize(11).LineHeight(1.4).
-									TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+								a.pjMaterialRow(c.Key(fmt.Sprint("m", m.ID)), p, d.ID, m, !formal, run)
 							}
 						})
 					})
@@ -506,7 +496,22 @@ func (a *App) pjCrystalChecklist(c *ui.Context, p *theme.Palette, d *api.PjCryst
 				if b.Clicked() {
 					st.prefilling = true
 					id := d.ID
-					run(func(cl *api.Client) error { _ = cl.PjPrefillCrystal(a.ctx, id); return nil }, func() { st.prefilling = false }) // fa5: no model / no materials — fields stay manual, no toast
+					none := false
+					// The fields stay manual on a failure, but it says why
+					// (Discord: jym, AI 预填点了无效).
+					run(func(cl *api.Client) error {
+						filled, err := cl.PjPrefillCrystal(a.ctx, id)
+						if err != nil {
+							return errors.New(pjPrefillMsg(err))
+						}
+						none = len(filled) == 0
+						return nil
+					}, func() {
+						st.prefilling = false
+						if none {
+							a.showToast(T("crystal.prefillNone", "Nothing in the materials fits the empty fields."))
+						}
+					})
 				}
 			}
 		})
@@ -577,4 +582,87 @@ func (a *App) pjCrystalChecklist(c *ui.Context, p *theme.Palette, d *api.PjCryst
 			}
 		})
 	})
+}
+
+// pjPrefillMsg says why the clerk drafted nothing.
+func pjPrefillMsg(err error) string {
+	T := i18n.T
+	switch pjErr(err) {
+	case "set a type first":
+		return T("crystal.prefillNeedType", "Pick a type first.")
+	case "no materials to draw from", "materials have no readable text":
+		return T("crystal.prefillNoText", "The materials have no text to draw from.")
+	case "no model available for prefill":
+		return T("crystal.prefillNoModel", "The tool model gave no answer (not set, or it timed out). Check the tool model in Settings → Models.")
+	case "model gave no usable answer":
+		return T("crystal.prefillBadAnswer", "The tool model's answer couldn't be read. Try again, or pick another tool model.")
+	}
+	return pjErr(err)
+}
+
+// pjMaterialRow is one material: what it says (a turn's message text, else
+// its thread's title), opening its message on click; × removes one that is
+// unrelated (Discord: jym, 形成材料无法点进去查看、无法筛选).
+func (a *App) pjMaterialRow(c *ui.Context, p *theme.Palette, crystalID string, m api.PjCrystalMaterial, editable bool, run func(func(*api.Client) error, func())) {
+	threadID, _ := m.Ref["threadId"].(string)
+	anchorID, _ := m.Ref["anchorId"].(string)
+	label := m.Preview
+	if label == "" {
+		if t := a.threadByID(threadID); t != nil && t.Title != "" {
+			label = t.Title
+		}
+	}
+	if label == "" {
+		for _, k := range []string{"text", "anchorId", "bundleId"} {
+			if v, ok := m.Ref[k]; ok && v != nil {
+				label = fmt.Sprint(v)
+				break
+			}
+		}
+	}
+	kind := m.Kind
+	if m.Source == "auto" {
+		kind += "·auto"
+	}
+	canOpen := threadID != "" && a.threadByID(threadID) != nil
+	ui.Row(c).AlignItems(ui.Start).Gap(1.625).Children(func() {
+		b := ui.ButtonBase(c.Key("open")).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Start).Gap(4.875).
+			Radius(radiusSm).Padding(1.625, 3.25).Disabled(!canOpen).Label(label)
+		hot := b.Hovered() && canOpen
+		if hot {
+			b.Background(p.Muted.Alpha(0.5))
+		}
+		b.Children(func() {
+			ui.Text(c, kind).Font(theme.FontMono).FontSize(10).LineHeight(1.54).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
+			fg := p.MutedForeground
+			if hot {
+				fg = p.Foreground
+			}
+			ui.Text(c, label).FontSize(11).LineHeight(1.4).TextColor(fg).MaxLines(2).Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+		})
+		if b.Clicked() {
+			a.pjCrystalClose()
+			a.pjOpenMessage(threadID, anchorID)
+		}
+		if editable {
+			if pjIconBtn(c.Key("rm"), p, pjiX, 10, i18n.T("crystal.removeMaterial", "Remove material"), false).Clicked() {
+				id := m.ID
+				run(func(cl *api.Client) error { return cl.PjRemoveMaterial(a.ctx, crystalID, id) }, nil)
+			}
+		}
+	})
+}
+
+// pjOpenMessage opens threadID and scrolls to anchorID once it has loaded
+// (the crew panel's jump; with no anchor it only opens the thread).
+func (a *App) pjOpenMessage(threadID, anchorID string) {
+	if threadID == "" {
+		return
+	}
+	if anchorID != "" {
+		a.crew.jump = &cvCrewJumpReq{thread: threadID, root: anchorID, resolved: true, deadline: time.Now().Add(5 * time.Second)}
+	}
+	if a.current != threadID {
+		a.navigate(threadID)
+	}
 }

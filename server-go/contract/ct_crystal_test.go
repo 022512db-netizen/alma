@@ -465,6 +465,18 @@ func TestCtCrystalMaterialAndPrefill(t *testing.T) {
 		t.Fatalf("note material = %v", mats)
 	}
 
+	// route: DELETE /api/crystal/:id/material/:mid — an unrelated material
+	// goes; a second delete finds nothing.
+	bm := ctMaterialOf(mats, "bundle")
+	bid, _ := dig(bm, "id").(float64)
+	assertShape(t, "remove bundle", c.del(base+"/material/"+jsonNum(bid)).Want(200).Obj(), obj{"removed": true})
+	assertShape(t, "remove bundle again", c.del(base+"/material/"+jsonNum(bid)).Want(200).Obj(), obj{"removed": false})
+	assertShape(t, "remove bad id", c.del(base+"/material/x").Want(400).Obj(), obj{"error": "bad material id"})
+	c.del("/api/crystal/" + esc(uniq("cry")) + "/material/1").Want(404)
+	if n := len(c.get(base).Want(200).Obj()["materials"].([]any)); n != 2 {
+		t.Fatalf("materials after remove = %d, want 2", n)
+	}
+
 	// No model: 503.
 	ctPatchSettings(t, c, map[string]any{"toolModel": map[string]any{"model": "ct-none:none"}})
 	assertShape(t, "prefill no model", c.post(base+"/prefill", nil).Want(503).Obj(), obj{"error": "no model available for prefill"})
@@ -486,7 +498,7 @@ func TestCtCrystalMaterialAndPrefill(t *testing.T) {
 	llm.Once(func(r *mockllm.Request) bool {
 		return strings.Contains(string(r.Body), "The sky is blue on clear days.")
 	},
-		mockllm.Reply{Text: "```json\n" + string(answer) + "\n```"})
+		mockllm.Reply{Text: "好的，预填如下：\n```json\n" + string(answer) + "\n```"}) // prose around the JSON still reads
 	pf := c.post(base+"/prefill", nil).Want(200).Obj()
 	assertShape(t, "prefill", pf, obj{"checklist": "object", "filled": arr{"statement"}})
 	if len(pf["filled"].([]any)) != 1 {

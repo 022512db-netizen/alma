@@ -76,7 +76,7 @@ func (c *Client) CrystalTurns(ctx context.Context, threadID string) (*CrystalTur
 }
 
 // CrystalSmallText is op 'small-text': crystalSmallText(system, prompt),
-// the tool model's generateText with its 30 s timeout. ok is false for
+// the tool model's generateText with its 60 s timeout. ok is false for
 // Node's null (no tool model, or the call failed).
 func (c *Client) CrystalSmallText(ctx context.Context, system, prompt string) (string, bool, error) {
 	body := jsonx.NewObject()
@@ -86,7 +86,7 @@ func (c *Client) CrystalSmallText(ctx context.Context, system, prompt string) (s
 	if id := llmsession.From(ctx); id != "" {
 		body.Set("threadId", id) // Node runs the call in this chat's llm-session (goCallSession)
 	}
-	o, err := c.crystal(ctx, 45*time.Second, body)
+	o, err := c.crystal(ctx, 75*time.Second, body)
 	if err != nil {
 		return "", false, err
 	}

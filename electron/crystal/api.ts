@@ -116,7 +116,14 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
     app.get('/api/crystal/:id', (req: Request, res: Response) => {
         const crystal = databaseService.crystalGet(req.params.id);
         if (!crystal) return res.status(404).json({ error: 'not found' });
-        const materials = databaseService.crystalListMaterials(crystal.id).map(m => ({ ...m, ref: JSON.parse(m.ref) }));
+        // preview: a turn material's message text, so the list says what it
+        // is and the user can tell an unrelated one to remove.
+        const materials = databaseService.crystalListMaterials(crystal.id).map(m => {
+            const ref = JSON.parse(m.ref);
+            const anchor = m.kind === 'turn' && ref && typeof ref === 'object' && typeof ref.anchorId === 'string' ? ref.anchorId : '';
+            const preview = anchor ? turnText(anchor).replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+            return preview ? { ...m, ref, preview } : { ...m, ref };
+        });
         const term = crystal.term_id ? databaseService.crystalGetTerm(crystal.term_id) : undefined;
         let validation = null;
         try {
@@ -200,6 +207,20 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
         res.json({ added });
     });
 
+    // Remove a material the user judged unrelated (auto ones included).
+    app.delete('/api/crystal/:id/material/:mid', (req: Request, res: Response) => {
+        const crystal = databaseService.crystalGet(req.params.id);
+        if (!crystal) return res.status(404).json({ error: 'not found' });
+        const mid = Number(req.params.mid);
+        if (!Number.isInteger(mid)) return res.status(400).json({ error: 'bad material id' });
+        const removed = databaseService.crystalRemoveMaterial(crystal.id, mid);
+        if (removed) {
+            crystal.updated_at = new Date().toISOString();
+            databaseService.crystalPut(crystal);
+        }
+        res.json({ removed });
+    });
+
     /**
      * LLM prefill — the clerk drafts, with sources, into EMPTY fields only.
      * Returns the draft; nothing is approved and the user edits before any
@@ -221,12 +242,7 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
             if (m.kind === 'note' && ref.text) {
                 sources.push({ tag: `note:${m.id}`, text: ref.text.slice(0, 400) });
             } else if (m.kind === 'turn' && ref.threadId && ref.anchorId) {
-                const msg = databaseService.getMessageById(ref.anchorId);
-                const text = msg
-                    ? (msg.message.parts ?? [])
-                          .map(p => ((p as { type?: string; text?: string }).type === 'text' ? (p as { text?: string }).text : ''))
-                          .join(' ')
-                    : '';
+                const text = turnText(ref.anchorId);
                 if (text.trim()) sources.push({ tag: `turn:${ref.anchorId}`, text: text.slice(0, 400) });
             }
         }
@@ -247,13 +263,7 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
         try {
             const raw = await deps.generateSmallText(system, prompt);
             if (!raw) return res.status(503).json({ error: 'no model available for prefill' });
-            const cleaned = raw.replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
-            let parsed: Record<string, { value?: string; sources?: string[] } | null> | null = null;
-            try {
-                parsed = JSON.parse(cleaned);
-            } catch {
-                // Not JSON: answered below as a bad upstream reply, not a 500.
-            }
+            const parsed = parsePrefillJSON(raw) as Record<string, { value?: string; sources?: string[] } | null> | null;
             if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
                 return res.status(502).json({ error: 'model gave no usable answer' });
             }
@@ -306,4 +316,38 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
             fail(res, err);
         }
     });
+}
+
+/** turnText is a stored message's text parts joined, '' when it is gone. */
+function turnText(anchorId: string): string {
+    const msg = databaseService.getMessageById(anchorId);
+    return msg
+        ? (msg.message.parts ?? [])
+              .map(p => ((p as { type?: string; text?: string }).type === 'text' ? (p as { text?: string }).text : ''))
+              .join(' ')
+        : '';
+}
+
+/**
+ * parsePrefillJSON reads the clerk's answer: bare JSON, fenced JSON, or JSON
+ * with a sentence around it (tool models often add one) — the outermost
+ * {...} is tried when the whole text is not JSON.
+ */
+export function parsePrefillJSON(raw: string): unknown {
+    const cleaned = raw.replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
+    try {
+        return JSON.parse(cleaned);
+    } catch {
+        /* fall through */
+    }
+    const a = cleaned.indexOf('{');
+    const b = cleaned.lastIndexOf('}');
+    if (a >= 0 && b > a) {
+        try {
+            return JSON.parse(cleaned.slice(a, b + 1));
+        } catch {
+            /* not JSON */
+        }
+    }
+    return null;
 }

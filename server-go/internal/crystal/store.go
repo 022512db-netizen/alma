@@ -271,6 +271,16 @@ func addMaterial(ctx context.Context, q querier, crystalID, kind, ref, source st
 	return n > 0, nil
 }
 
+// removeMaterial is crystalRemoveMaterial.
+func removeMaterial(ctx context.Context, q querier, crystalID string, id int64) (bool, error) {
+	res, err := q.ExecContext(ctx, `DELETE FROM crystal_materials WHERE crystal_id = ? AND id = ?`, crystalID, id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
 // materialRow is CrystalMaterialRow.
 type materialRow struct {
 	ID                                      int64

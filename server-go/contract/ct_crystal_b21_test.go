@@ -130,6 +130,7 @@ func TestCtCrystalPassivePipeline(t *testing.T) {
 	s = strings.ReplaceAll(s, nid, "<nucleus>")
 	s = strings.ReplaceAll(s, seedID, "<seed>")
 	s = strings.ReplaceAll(s, seedName, "<seed name>")
+	s = strings.ReplaceAll(s, strings.ToUpper(seedName), "<SEED NAME>") // a material's preview quotes the turn
 	s = strings.ReplaceAll(s, tid, "<thread>")
 	s = strings.ReplaceAll(s, term, "<term>")
 	s = strings.ReplaceAll(s, str(got["term_id"]), "<term_id>")
