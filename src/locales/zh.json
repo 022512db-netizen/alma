@@ -5570,6 +5570,7 @@
             "hostHint": "成员通过邀请链接加入——可以经由 Alma 中继从任何地方加入，也可以通过局域网加入。",
             "stopHosting": "停止托管",
             "shownAsOrganizer": "将显示为组织者",
+            "teamNameLabel": "团队名称",
             "emailLabel": "邮箱，用于 Gravatar 头像",
             "staysOnMachine": "只保存在这台电脑上",
             "staysOnMachineLong": "只保存在这台电脑上——团队只能看到头像",
