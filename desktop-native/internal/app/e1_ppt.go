@@ -14,10 +14,15 @@ import (
 // submit (queued while a turn runs) and the composer is cleared as
 // clearComposerAfterSubmit does; with no model the request (the pick's
 // summary) is staged in the composer, focused, with a toast. The pick is
-// cleared either way, as submitDesignEdit does.
+// cleared either way, as submitDesignEdit does. In a herdr chat's dock
+// it goes to the pane's agent instead.
 func (a *App) e1PptSubmit(st *c1ArtPptState, content, note string) {
 	key := a.current
 	st.clearPick()
+	if x := a.artConv(); x.herdr() {
+		x.ask(content) // art_conv.go: to the herdr chat's agent, which picks no Alma model
+		return
+	}
 	if a.pickModel() == "" {
 		a.draft[key] = note
 		k := key

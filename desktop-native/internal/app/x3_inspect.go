@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	xdraw "golang.org/x/image/draw"
 )
@@ -103,6 +104,10 @@ func x3PickCard(el *bpPickEl) (src, sh string) {
 // bpInspectPicked). The page work and uploads run off the UI thread.
 func (a *App) x3InspectSubmit(t *bpTab, items []bpPickEl) {
 	key, url, title, v, cl := a.current, t.url, t.title, t.view, a.client
+	if x := a.artConv(); x.herdr() {
+		a.x3InspectHerdr(x, v, items, url, title) // art_conv.go: the herdr chat's composer
+		return
+	}
 	if v == nil {
 		a.cmpSubmit(key, bpPickMessage(items, url, title))
 		return
@@ -110,21 +115,7 @@ func (a *App) x3InspectSubmit(t *bpTab, items []bpPickEl) {
 	token := time.Now().UnixMilli()
 	go func() {
 		pg := v.Page()
-		for i := range items {
-			if items[i].Kind == "region" {
-				continue
-			}
-			r, err := z4Provenance(pg, i, url) // z4_inspect.go: cross-origin sheets
-			if s, ok := r.(string); ok && err == nil {
-				var prov struct {
-					CSSRules    []x3CSSRule `json:"cssRules"`
-					InlineStyle string      `json:"inlineStyle"`
-				}
-				if json.Unmarshal([]byte(s), &prov) == nil {
-					items[i].x3.cssRules, items[i].x3.inlineStyle = prov.CSSRules, prov.InlineStyle
-				}
-			}
-		}
+		x3Provenance(pg, items, url)
 		// The overlay tore itself down before reporting; let that paint.
 		_, _ = pg.Eval(brIabPaintJS)
 		inner, _ := pg.Eval(`window.innerWidth`)
@@ -168,6 +159,60 @@ func (a *App) x3InspectSubmit(t *bpTab, items []bpPickEl) {
 			}
 			a.cmpSubmit(key, bpPickMessage(items, url, title))
 		})
+	}()
+}
+
+// x3Provenance gives each element pick its matched CSS rules and inline
+// style (off the UI thread).
+func x3Provenance(pg z4Evaler, items []bpPickEl, url string) {
+	for i := range items {
+		if items[i].Kind == "region" {
+			continue
+		}
+		r, err := z4Provenance(pg, i, url) // z4_inspect.go: cross-origin sheets
+		if s, ok := r.(string); ok && err == nil {
+			var prov struct {
+				CSSRules    []x3CSSRule `json:"cssRules"`
+				InlineStyle string      `json:"inlineStyle"`
+			}
+			if json.Unmarshal([]byte(s), &prov) == nil {
+				items[i].x3.cssRules, items[i].x3.inlineStyle = prov.CSSRules, prov.InlineStyle
+			}
+		}
+	}
+}
+
+// x3InspectHerdr is a pick in a herdr chat's dock: the block and its
+// region shots staged in the pane's composer, the shots going up to the
+// pane's computer as its own attachments do. The agent reads files, not
+// Alma's upload URLs, so the element cards carry no shot.
+func (a *App) x3InspectHerdr(x artConv, v *mygo.WebView, items []bpPickEl, url, title string) {
+	if v == nil {
+		x.stage(bpPickMessage(items, url, title), nil)
+		return
+	}
+	token := time.Now().UnixMilli()
+	go func() {
+		pg := v.Page()
+		x3Provenance(pg, items, url)
+		_, _ = pg.Eval(brIabPaintJS)
+		inner, _ := pg.Eval(`window.innerWidth`)
+		var shot image.Image
+		if raw, err := v.CapturePage(); err == nil {
+			shot, _ = png.Decode(bytes.NewReader(raw))
+		}
+		cssW, _ := inner.(float64)
+		pngs := map[string][]byte{}
+		for i := range items {
+			if items[i].Kind != "region" || shot == nil {
+				continue
+			}
+			if b := x3CropShot(shot, cssW, items[i].Rect, 1600); b != nil {
+				pngs[fmt.Sprintf("region-pick-%d-%d.png", token, i+1)] = b
+				items[i].x3.regionShot = true
+			}
+		}
+		a.update(func() { x.stage(bpPickMessage(items, url, title), pngs) })
 	}()
 }
 

@@ -496,11 +496,16 @@ func (a *App) artGPostMergeDialog(c *ui.Context, p *theme.Palette, s *artState) 
 							FontSize(textSm).LineHeight(lhSm).TextColor(dfg).Wrap()
 					})
 					ui.Column(c).Padding(13, 19.5).Gap(6.5).Children(func() {
+						x := a.artConvOf(s) // art_conv.go: a herdr chat's dock deletes nothing
 						opt := func(action string, icon *ui.SVG, title string, desc func()) {
 							on := st.postMergeBusy == action
+							ok, why := x.supports(artPostMergeAct(action))
 							b := ui.ButtonBase(c.Key("pm-"+action)).Justify(ui.Start).FillWidth().Padding(9.75, 13).Gap(9.75).AlignItems(ui.Center).
 								Radius(radiusXl).Label(title).Disabled(busy)
-							artGOutlineBg(p, b, b.Hovered() && !busy)
+							artGOutlineBg(p, b, b.Hovered() && !busy && ok)
+							if !ok {
+								a.artUnsupported(b, why)
+							}
 							// m3: disabled:opacity-50 is Disabled's own half alpha (mygo ownAlpha); an Opacity here dimmed it twice
 							b.Transition(colorFade(hoverDuration))
 							b.Children(func() {
@@ -510,10 +515,10 @@ func (a *App) artGPostMergeDialog(c *ui.Context, p *theme.Palette, s *artState) 
 									desc()
 								})
 							})
-							if b.Clicked() && !busy {
+							if ok && b.Clicked() && !busy {
 								st.postMergeBusy, st.postMergeErr = action, ""
 								a.artGGo(s, func(cl *api.Client, ws string) func() {
-									err := cl.ArtWorktreeCleanup(a.ctx, ws, action)
+									err := x.cleanupWorktree(cl, ws, action)
 									return func() {
 										st.postMergeBusy = ""
 										if err != nil {

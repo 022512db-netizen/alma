@@ -490,19 +490,26 @@ func (a *App) artImageView(c *ui.Context, p *theme.Palette, s *artState) {
 		if ghost.build(c.Key("rot"), p, artFIRotateCcw, i18n.T("imagePreview.reset", "Reset")).Clicked() {
 			v.zoom, v.panX, v.panY = 0, 0, 0
 		}
-		if s.threadID != "" && !s.hd && a.client != nil { // canAnnotate: the dock has a thread
+		canAnnotate := s.threadID != "" && !s.hd && a.client != nil // the dock has a thread
+		if canAnnotate || s.hd {                                    // a herdr chat's: shown, with why it can't (art_conv.go)
 			ui.Box(c).Width(1).Height(13).Margin(0, 3.25).Background(p.Border.Alpha(0.5)).Shrink(0)
 			an := ui.ButtonBase(c.Key("annotate")).Height(26).Padding(0, 9.75).Gap(4.875).AlignItems(ui.Center).Radius(radiusMd).
-				Shrink(0).Tooltip(i18n.T("chat.imageAnnotate.buttonTitle", "Mark up the image and let AI edit it"))
+				Shrink(0)
 			polDenBtn(an, 26, false) // ui.density, size sm (cz)
-			if an.Hovered() {
-				an.Background(p.Muted)
+			if canAnnotate {
+				an.Tooltip(i18n.T("chat.imageAnnotate.buttonTitle", "Mark up the image and let AI edit it"))
+				if an.Hovered() {
+					an.Background(p.Muted)
+				}
+			} else {
+				_, why := a.artConvOf(s).supports(artActAnnotate)
+				a.artUnsupported(an, why)
 			}
 			an.Children(func() {
 				ui.Icon(c, artFIWandSparkles).Size(11.375, 11.375).TextColor(p.Foreground)
 				ui.Text(c, i18n.T("chat.imageAnnotate.button", "Annotate & Edit")).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).NoWrap()
 			})
-			if an.Clicked() {
+			if canAnnotate && an.Clicked() {
 				a.w1AnnotateImage(c, s) // w1_files.go
 			}
 		}

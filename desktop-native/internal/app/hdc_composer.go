@@ -253,17 +253,35 @@ func (a *App) hdcSend(ps *hdcPaneSt, d *hdcDraft, message string, onSent func(st
 	d.sending, d.err = true, ""
 	interrupt := d.interrupt
 	d.interrupt = false
+	text, atts := d.text, d.atts
+	d.text, d.atts, d.caret = "", nil, 0
+	a.hdcPrompt(ps, message, interrupt, func(err error) {
+		d.sending = false
+		if err != nil {
+			d.err = err.Error()
+			if d.text == "" && len(d.atts) == 0 {
+				d.text, d.atts, d.caret = text, atts, utf8.RuneCountInString(text)
+			}
+			return
+		}
+		onSent(message)
+	})
+}
+
+// hdcPrompt sends message to the pane's agent: shown in the chat at once
+// (taken back if it fails), done on the UI thread with the result. It
+// leaves the composer alone, so a send that comes from elsewhere (the
+// dock's Create PR, Fix with AI) keeps what is being typed.
+func (a *App) hdcPrompt(ps *hdcPaneSt, message string, interrupt bool, done func(error)) {
 	b, pane := ps.sel.Backend, ps.sel.Pane.ID
 	// Shown the moment it's sent (chat_sending.go), even in a new chat
 	// whose agent has written no transcript yet. A slash command isn't:
-	// it shows as its echo or on the terminal (onSent).
+	// it shows as its echo or on the terminal.
 	store, pending := a.hdcSt().store, ""
 	if store != nil && store.Backend == b && store.PaneID == pane && !strings.HasPrefix(strings.TrimSpace(message), "/") {
 		pending = store.Send(message)
 		ps.following = true
 	}
-	text, atts := d.text, d.atts
-	d.text, d.atts, d.caret = "", nil, 0
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		if interrupt {
@@ -274,21 +292,14 @@ func (a *App) hdcSend(ps *hdcPaneSt, d *hdcDraft, message string, onSent func(st
 		err := b.Prompt(ctx, pane, message)
 		cancel()
 		a.update(func() {
-			d.sending = false
-			if err != nil {
-				d.err = err.Error()
-				if pending != "" {
-					store.Unsend(pending)
-				}
-				if d.text == "" && len(d.atts) == 0 {
-					d.text, d.atts, d.caret = text, atts, utf8.RuneCountInString(text)
-				}
-				return
-			}
 			if pending != "" {
-				store.Sent(pending)
+				if err != nil {
+					store.Unsend(pending)
+				} else {
+					store.Sent(pending)
+				}
 			}
-			onSent(message)
+			done(err)
 		})
 	}()
 }

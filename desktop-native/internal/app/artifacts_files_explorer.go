@@ -330,10 +330,10 @@ func (a *App) artRowMenu(c *ui.Context, m *ui.Menu, s *artState, n *api.ArtFileN
 	st := &s.files
 	dir := n.Type == "directory"
 	if m.Item(i18n.T("references.actions.referenceFile", "Mention in chat")).Chosen() {
-		a.w1ReferenceInChat(s, n) // w1_explorer.go: a reference token at the caret
+		a.artConvOf(s).mention(n) // art_conv.go: Alma's reference token (w1_explorer.go), or @path in a herdr chat
 	}
 	if m.Item(i18n.T("references.scratch.add", "Add as reference")).Chosen() {
-		a.apAddFileScratch(s, n) // ap_scratch.go
+		a.artConvOf(s).reference(n) // art_conv.go: Alma's scratch (ap_scratch.go), or a herdr attachment
 	}
 	m.Separator()
 	if m.Item(i18n.T("fileExplorer.contextMenu.copy", "Copy")).Chosen() {
@@ -382,8 +382,15 @@ func artRevealLabel() string {
 	return i18n.T("fileExplorer.contextMenu.revealInExplorer", "Reveal in File Explorer")
 }
 
+// artRevealHook, set by tests, takes the path Reveal would show.
+var artRevealHook func(string)
+
 // artRevealInFolder shows wsPath/rel in the file manager.
 func (a *App) artRevealInFolder(wsPath, rel string) {
+	if artRevealHook != nil && wsPath != "" {
+		artRevealHook(rcJoin(wsPath, rel))
+		return
+	}
 	if !mygo.App.IsReady() || wsPath == "" {
 		return
 	}

@@ -61,6 +61,13 @@ func (a *App) polMerToolbar(c *ui.Context, p *theme.Palette, d *merDiagram, code
 		a.polMerExpand(code, dark)
 	}
 	if a.current == "" {
+		if a.artHdMode() { // a herdr chat: shown, with why it can't (art_conv.go)
+			_, why := a.artConv().supports(artActAnnotate)
+			b := ui.ButtonBase(c).Size(19.5, 19.5).Radius(3.25).Label(i18n.T("chat.mermaidAnnotate.buttonTitle", "Annotate & Edit")).
+				Justify(ui.Center).AlignItems(ui.Center)
+			b.Children(func() { ui.Icon(c, polWand2).Size(11.375, 11.375).TextColor(p.MutedForeground) })
+			a.artUnsupported(b, why)
+		}
 		return
 	}
 	st := a.pol()

@@ -6183,6 +6183,13 @@
         "quote": {
             "refAdded": "Added to the message as a reference",
             "refFull": "This message already has {{count}} attachments"
+        },
+        "dock": {
+            "noAnnotate": "Annotate & Edit is for Alma chats: it redraws the image with Alma's model and posts it to the thread. A Herdr agent has no Alma thread to post to.",
+            "noDeleteWorktree": "Not in a Herdr chat: the agent is working in this worktree. Remove it from a terminal once the agent is done with it.",
+            "noArchiveThread": "Not in a Herdr chat: it has no Alma conversations to archive, and its worktree is where the agent works.",
+            "chatGone": "That Herdr chat is no longer open, so nothing was added.",
+            "staged": "Added to the message — press Return to send it to the agent"
         }
     },
     "themePicker": {
