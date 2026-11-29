@@ -378,6 +378,10 @@
             "indicatorMessages": "{{count}} messages summarized",
             "indicatorTokens": "saved ~{{saved}} tokens"
         },
+        "recovery": {
+            "chip": "Picked up where it left off",
+            "detail": "Alma restarted while this task was running, so it continued from where it stopped. Nothing you need to do."
+        },
         "compact": {
             "success": "Compacted {{count}} messages, saved ~{{tokens}} tokens",
             "error": "Failed to compact context",

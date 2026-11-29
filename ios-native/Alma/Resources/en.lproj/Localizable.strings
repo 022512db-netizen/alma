@@ -12,3 +12,5 @@
 "Something on the Mac kept making the phone's display its main one (a remote-desktop app, perhaps). Alma put it back 3 times, then stopped, so the Mac's own display is shown." = "Something on the Mac kept making the phone's display its main one (a remote-desktop app, perhaps). Alma put it back 3 times, then stopped, so the Mac's own display is shown.";
 "The Mac's Alma is too old to put the display beside another app's virtual display (a remote-desktop app's). Update Alma on the Mac." = "The Mac's Alma is too old to put the display beside another app's virtual display (a remote-desktop app's). Update Alma on the Mac.";
 "The Mac couldn't make the display: %@" = "The Mac couldn't make the display: %@";
+"Picked up where it left off" = "Picked up where it left off";
+"Alma restarted while this task was running, so it continued from where it stopped. Nothing you need to do." = "Alma restarted while this task was running, so it continued from where it stopped. Nothing you need to do.";

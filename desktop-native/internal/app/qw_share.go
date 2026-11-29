@@ -114,7 +114,7 @@ func (a *App) qwShareOpen(id string) {
 	s.msgs = s.msgs[:0]
 	s.sel = map[string]bool{}
 	for _, m := range ts.data.Messages {
-		if r := m.Role(); r == "user" || r == "assistant" {
+		if r := m.Role(); (r == "user" || r == "assistant") && !recoveryInjected(&m) {
 			s.msgs = append(s.msgs, m)
 			s.sel[m.ID] = true
 		}

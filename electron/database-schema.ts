@@ -314,6 +314,7 @@ export interface ChatMessageMetadata {
     };
     // Context compaction metadata
     isCompactionIndicator?: boolean; // True if this message is a compaction indicator
+    isRecoveryInjected?: boolean; // Startup recovery's injected user turn: clients show a chip, never the text
     isCompactionSummary?: boolean; // True if this message contains the summary of compacted messages (legacy, no longer used)
     isCompacted?: boolean; // True if this message has been compacted (should be skipped when sending to LLM)
     compactedPartsBefore?: number; // Parts [0, n) of this row were folded into a summary; the rest is still live

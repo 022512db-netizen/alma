@@ -377,6 +377,10 @@
             "indicatorMessages": "{{count}}件を要約",
             "indicatorTokens": "約{{saved}}トークン節約"
         },
+        "recovery": {
+            "chip": "中断したところから再開しました",
+            "detail": "タスクの途中で Alma が再起動したため、中断したところから自動的に続けました。操作は不要です。"
+        },
         "compact": {
             "success": "{{count}}件のメッセージを圧縮、約{{tokens}}トークンを節約",
             "error": "コンテキストの圧縮に失敗しました",

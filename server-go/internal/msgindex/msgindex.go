@@ -45,16 +45,65 @@ func Text(msg any) string {
 		}
 	}
 	var texts []string
+	first := true
 	for _, p := range segs {
 		po, isObj := jsonx.AsObject(p)
 		if !isObj || po.Val("type") != "text" {
 			continue
 		}
-		if t, isStr := po.Val("text").(string); isStr && t != "" {
+		t, isStr := po.Val("text").(string)
+		if first && m.Val("role") == "user" && isStr && IsRecoveryText(t) {
+			return "" // a startup-recovery injection: nothing in it is the user's to find
+		}
+		first = false
+		if isStr && t != "" {
 			texts = append(texts, t)
 		}
 	}
 	return strings.Join(texts, "\n")
+}
+
+// recoveryPrefixes are the envelopes of startup recovery's injected user
+// turn (src/lib/recoveryMessage.ts RECOVERY_TEXT_PREFIXES).
+var recoveryPrefixes = []string{
+	"[System: The app was restarted while you were in the middle of a task",
+	"[System: The app was restarted mid-task",
+}
+
+// IsRecoveryInjected is isRecoveryInjected over a parsed message and its
+// row metadata (nil when unknown).
+func IsRecoveryInjected(msg, meta any) bool {
+	m, isObj := jsonx.AsObject(msg)
+	if !isObj || m.Val("role") != "user" {
+		return false
+	}
+	if md, ok := jsonx.AsObject(meta); ok && (md.Val("isRecoveryInjected") == true || md.Val("source") == "recovery") {
+		return true
+	}
+	segs, isArr := m.Val("parts").([]any)
+	if !isArr {
+		segs, _ = m.Val("content").([]any)
+	}
+	for _, p := range segs {
+		if po, ok := jsonx.AsObject(p); ok && po.Val("type") == "text" {
+			t, _ := po.Val("text").(string)
+			return IsRecoveryText(t)
+		}
+	}
+	if t, ok := m.Val("content").(string); ok {
+		return IsRecoveryText(t)
+	}
+	return false
+}
+
+// IsRecoveryText is isRecoveryText.
+func IsRecoveryText(s string) bool {
+	for _, p := range recoveryPrefixes {
+		if strings.HasPrefix(s, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // TextFromJSON is extractTextFromMessageJson: "" for JSON that does not

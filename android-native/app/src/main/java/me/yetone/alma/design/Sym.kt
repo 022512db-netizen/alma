@@ -56,6 +56,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "chevron.up" -> SymIcons.ChevronUp
     "chevron.left.forwardslash.chevron.right" -> SymIcons.CodeXml
     "arrow.clockwise" -> SymIcons.RotateCw
+    "arrow.counterclockwise" -> SymIcons.RotateCcw
     "arrow.clockwise.circle" -> SymIcons.RotateCwCircle
     "trash" -> SymIcons.Trash
     "square.and.arrow.up" -> SymIcons.Share

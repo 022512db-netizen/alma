@@ -240,6 +240,7 @@ fun ChatView(
     val holdsWidget = remember(messages) { messages.any { m -> m.parts.any { it.widgetHTML != null } } }
     val personalChat = LocalPersonalChat.current
     val folds = remember(messages, model.isGenerating) { TurnFold.turns(messages, model.isGenerating) }
+    val recoveryRepeats = remember(messages) { RecoveryMessage.repeats(messages) }
     val stamps = remember(messages, personalChat) { if (personalChat) PersonalStamp.stamped(messages.filterNot { it.isSilentReply || it.isHiddenRepeat }) else emptySet() }
     val imeVisible = WindowInsets.isImeVisible
 
@@ -662,7 +663,7 @@ fun ChatView(
                 ) {
                     items(head, key = { it.id }) { m ->
                         Box(Modifier.replyFlash(flash?.takeIf { it.messageId == m.id }?.token)) {
-                            MessageRow(m, false, model.isGenerating, stamped = m.id in stamps, turnFold = folds[m.id].orEmpty())
+                            MessageRow(m, false, model.isGenerating, stamped = m.id in stamps, turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats)
                         }
                     }
                     item(TAIL_KEY) {
@@ -692,7 +693,7 @@ fun ChatView(
                                         Box(Modifier.onGloballyPositioned { c ->
                                             memo.tailOffsets[m.id] = (c.positionInRoot().y - memo.tailTop).toInt()
                                         }.replyFlash(flash?.takeIf { it.messageId == m.id }?.token)) {
-                                            MessageRow(m, m.id == lastId, model.isGenerating, stamped = m.id in stamps, turnFold = folds[m.id].orEmpty())
+                                            MessageRow(m, m.id == lastId, model.isGenerating, stamped = m.id in stamps, turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats)
                                         }
                                     }
                                 }

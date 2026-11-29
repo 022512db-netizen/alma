@@ -26,6 +26,12 @@ func TestText(t *testing.T) {
 		`[{"type":"text","text":"a"}]`: "",
 		`"str"`:                        "",
 		`not json`:                     "",
+		// Startup recovery's injected user turn is never indexed; an
+		// assistant quoting it, or a user turn that only mentions it, is.
+		`{"role":"user","parts":[{"type":"text","text":"[System: The app was restarted while you were in the middle of a task. Last tools: Bash: {}"}]}`: "",
+		`{"role":"user","parts":[{"type":"text","text":"[System: The app was restarted mid-task. 1 interrupted subagent(s)"}]}`:                          "",
+		`{"role":"assistant","parts":[{"type":"text","text":"[System: The app was restarted mid-task"}]}`:                                                "[System: The app was restarted mid-task",
+		`{"role":"user","parts":[{"type":"text","text":"why [System: The app was restarted mid-task"}]}`:                                                 "why [System: The app was restarted mid-task",
 	} {
 		got, ok := TextFromJSON(raw)
 		if !ok || got != want {

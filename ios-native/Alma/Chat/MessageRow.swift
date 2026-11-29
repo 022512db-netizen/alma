@@ -13,6 +13,8 @@ struct MessageRow: View, Equatable {
     /// A user message's turn: the activity segments of the replies to it,
     /// which its fold-all button folds or opens (TurnFold).
     var turnFold: [TurnFold.Segment] = []
+    /// A startup recovery right after another: its chip is already drawn.
+    var recoveryRepeat = false
 
     var body: some View {
         if message.isSilentReply(streaming: isLast && generating && !message.isPostedWhole) || message.isHiddenRepeat {
@@ -40,6 +42,9 @@ struct MessageRow: View, Equatable {
         } else if message.role == .user, message.metadata.raw["personalNudge"]?.bool == true {
             // The Mac reminding Alma to keep a promise: not something the user said.
             EmptyView()
+        } else if message.isRecoveryInjected {
+            // Startup recovery's envelope (RecoveryMessage.swift): a chip, never the text.
+            if recoveryRepeat { EmptyView() } else { RecoveryRow() }
         } else if message.metadata.isCompactionIndicator {
             CompactionRow(message: message)
         } else {

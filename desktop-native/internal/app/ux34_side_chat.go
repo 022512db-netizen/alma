@@ -217,7 +217,7 @@ func ux34Transcript(msgs []api.Message) (text, question, lastID string) {
 	for i := range msgs {
 		m := &msgs[i]
 		t := strings.TrimSpace(messageText(m))
-		if t == "" {
+		if t == "" || recoveryInjected(m) {
 			continue
 		}
 		who := "Assistant"

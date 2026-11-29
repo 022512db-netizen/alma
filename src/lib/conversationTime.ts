@@ -1,3 +1,5 @@
+import { isRecoveryText } from './recoveryMessage';
+
 export interface ConversationChronology {
     firstUserMessageAt: string | null;
     lastUserMessageAt: string | null;
@@ -36,11 +38,11 @@ export function messageSendTime(row: { createdAt?: string; timestamp?: string })
 
 export function isUserParticipation(row: TimeRow): boolean {
     if (row.message.role !== 'user' || row.parentToolCallId || row.metadata?.isCompactionIndicator) return false;
-    if (row.metadata?.automated || ['cron', 'heartbeat', 'system', 'loop', 'goal', 'background-resume', 'auto'].includes(String(row.metadata?.source)))
+    if (row.metadata?.automated || ['cron', 'heartbeat', 'system', 'loop', 'goal', 'background-resume', 'auto', 'recovery'].includes(String(row.metadata?.source)))
         return false;
     // Older jobs predate source metadata; their injected envelope is explicit.
     const first = row.message.parts?.find(part => part.type === 'text')?.text;
-    return typeof first !== 'string' || !first.startsWith('[System Event - CronJob "');
+    return typeof first !== 'string' || !(first.startsWith('[System Event - CronJob "') || isRecoveryText(first));
 }
 
 export function conversationChronology(rows: TimeRow[]): ConversationChronology {

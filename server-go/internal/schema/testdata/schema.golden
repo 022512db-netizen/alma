@@ -1138,5 +1138,6 @@ migration mcp_oauth_tokens_remove_fk_v1
 migration provider_models_to_ids_v2
 migration remove_no_output_notices_v2
 migration unbounded_imagen_image_output_v1
+fts_metadata recovery_purged=1
 fts_metadata version=6
 gallery_cache_meta schema_version=2

@@ -42,6 +42,8 @@ import { collectWebSearchResults } from '@/lib/webSearchUtils';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { CompactionDivider } from '@/components/CompactionDivider';
+import { RecoveryDivider } from '@/components/RecoveryDivider';
+import { isRecoveryInjected } from '@/lib/recoveryMessage';
 import { cn } from '@/lib/utils';
 import { ContextInjectIcon } from '@/components/icons/ContextInjectIcon';
 import { messageSendTime } from '@/lib/conversationTime';
@@ -3036,6 +3038,8 @@ const ChatMessageCardBody = memo(function ChatMessageCardBody({
     const isCompactionSummary = message.metadata?.isCompactionSummary === true;
     // The personal agent reminding Alma to keep a promise: not something the user said.
     const isPersonalNudge = message.message.role === 'user' && (message.metadata as Record<string, unknown> | undefined)?.personalNudge === true;
+    // Startup recovery's injected turn: a chip, never the envelope and its tool JSON.
+    const isRecovery = isRecoveryInjected(message.message, message.metadata as Record<string, unknown> | undefined);
 
     useEffect(() => {
         const onDocClick = (e: MouseEvent) => {
@@ -3627,6 +3631,10 @@ const ChatMessageCardBody = memo(function ChatMessageCardBody({
     // Hide compaction summary messages (they're only for AI context)
     if (isCompactionSummary || isPersonalNudge) {
         return null;
+    }
+
+    if (isRecovery) {
+        return <RecoveryDivider />;
     }
 
     // Render compaction indicator as a refined divider (click-to-expand summary)

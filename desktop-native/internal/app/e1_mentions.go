@@ -198,7 +198,7 @@ func e1MentionTurns(msgs []api.Message) ([]e1MentionRow, int) {
 	var rows []e1MentionRow
 	for i := range msgs {
 		m := &msgs[i]
-		if m.ParentToolCallID != nil || strings.HasPrefix(m.Message.ID, "genfail-") || strings.HasPrefix(m.ID, "genfail-") {
+		if m.ParentToolCallID != nil || strings.HasPrefix(m.Message.ID, "genfail-") || strings.HasPrefix(m.ID, "genfail-") || recoveryInjected(m) {
 			continue
 		}
 		var parts []string

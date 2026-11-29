@@ -54,7 +54,7 @@ func (a *App) n3aRow(c *ui.Context, p *theme.Palette, ts *threadState, row ui.El
 	s := a.n3aS()
 	ctKeepFocus(row) // ct_cite.go: a cite's jump may have focused the row
 	a.n3aFlashRow(c, p, ts, row, m.ID)
-	if msgMetaBool(m, "isCompactionSummary") || msgMetaBool(m, "isCompactionIndicator") {
+	if msgMetaBool(m, "isCompactionSummary") || msgMetaBool(m, "isCompactionIndicator") || recoveryInjected(m) {
 		return
 	}
 	id, threadID := m.ID, ts.id

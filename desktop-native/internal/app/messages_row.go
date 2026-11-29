@@ -205,6 +205,12 @@ func (a *App) msgRow(c *ui.Context, p *theme.Palette, ts *threadState, msgs []ap
 		a.msgCompaction(c, p, m)
 		return
 	}
+	if recoveryInjected(m) { // recovery_chip.go: never the injected text
+		if recoveryChipShown(msgs, i) {
+			a.msgRecovery(c, p, m)
+		}
+		return
+	}
 	a.w4TeamAuthor(c, p, m)            // w4_team.go: a teammate's post says who
 	a.n3aReplyQuote(c, p, ts, msgs, m) // n3a_reply.go: 95ca25c0 the quote a reply carries
 	if m.Role() == "user" {

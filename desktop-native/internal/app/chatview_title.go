@@ -216,6 +216,11 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 	n := 0
 	if ts != nil && ts.data != nil {
 		n = len(ts.data.Messages) + ts.lt.earlier // lt_window.go: the whole path
+		for i := range ts.data.Messages {
+			if recoveryInjected(&ts.data.Messages[i]) { // recovery_chip.go: not a message anyone sent
+				n--
+			}
+		}
 	}
 	ws := a.cvThreadWorkspace()
 	row := ui.Row(c.Key("cv-meta")).Width(cvMetaW).Height(cvMetaH).Clip().Justify(ui.Center).AlignItems(ui.Center).Gap(4.875)

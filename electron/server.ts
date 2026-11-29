@@ -21,6 +21,7 @@ import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, 
 import { noticesForModel, parseThreadNotice, threadNoticeMessage, threadNoticeNoContext, ThreadNoticeError } from './threadNotice';
 import { lastReplyOnPath, parseThreadSend, threadRunStatus, threadSendContext, ThreadSendError, TurnOutcomeLog, type ThreadActivity } from './threadFanout';
 import { isUserParticipation, messageOriginMetadata } from '../src/lib/conversationTime';
+import { isRecoveryInjected } from '../src/lib/recoveryMessage';
 import { normalizeReplyTo, replyContextText, withNormalizedReplyTo } from '../src/lib/messageReply';
 import { normalizeVoiceNote, voiceOf, voiceReplyPolicy, withNormalizedVoice, type VoiceNote } from './personal/voiceNote';
 import { prepareVoiceAudio } from './personal/voiceAudio';
@@ -24336,6 +24337,8 @@ English only. Match the storage format. No quotes around output.`,
             this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: true });
 
             // Extract conversation content for title generation
+            // A startup-recovery injection says nothing about the topic.
+            messages = messages.filter(m => !isRecoveryInjected(m));
             const picked = opts?.from !== undefined && messages.length > 6
                 ? [...messages.slice(0, 2), ...messages.slice(-4)]
                 : messages.slice(0, 4); // Use first few messages for context
@@ -24442,6 +24445,8 @@ Do NOT include any explanation, just output the title directly.${custom ? `\n\nT
      */
     private threadTitleGoChain = new Map<string, Promise<void>>();
     private scheduleThreadTitleGeneration(threadId: string, messages: UIMessage[], options?: { applyFallback?: boolean }): void {
+        messages = messages.filter(m => !isRecoveryInjected(m));
+        if (messages.length === 0) return;
         if (!goTitleOn() || this.threadTitleGenerationInFlight.has(threadId)) {
             this.scheduleThreadTitleGenerationInNode(threadId, messages, options);
             return;
@@ -33926,7 +33931,8 @@ ${memoryList}`;
                 startTurn: (id, model, message) =>
                     this.generateChatResponse(id, model, message, {
                         source: 'recovery',
-                        userMessageMetadata: { source: 'recovery', automated: true },
+                        // isRecoveryInjected: clients draw a chip, never this text (src/lib/recoveryMessage.ts).
+                        userMessageMetadata: { source: 'recovery', automated: true, isRecoveryInjected: true },
                     }),
             });
             if (outcome === 'started') {

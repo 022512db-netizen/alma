@@ -3,6 +3,7 @@ package schema
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode"
 
@@ -51,14 +52,60 @@ func (m *migrator) createFtsTable() {
                 )
             `)
 		currentVersion := m.ftsVersion()
-		if isNewTable || currentVersion < ftsVersion {
+		needsRebuild := isNewTable || currentVersion < ftsVersion
+		if needsRebuild {
 			if !m.rebuildFtsIndex() {
 				m.leave("rebuildFtsIndex")
 				return
 			}
 			m.must(`INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('version', ?)`, "6")
 		}
+		// Once: startup-recovery injections indexed before msgindex.Text
+		// kept them out leave the index (purgeRecoveryFromFts).
+		if len(m.strings(`SELECT 1 FROM fts_metadata WHERE key = 'recovery_purged'`)) == 0 {
+			if !needsRebuild {
+				m.purgeRecoveryFromFts()
+			}
+			m.must(`INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('recovery_purged', '1')`)
+		}
 	}, func() { m.log("Error creating FTS table") })
+}
+
+// purgeRecoveryFromFts mirrors purgeRecoveryFromFts.
+func (m *migrator) purgeRecoveryFromFts() {
+	rows, err := m.conn.QueryContext(m.ctx, `SELECT id, message, metadata FROM chat_messages
+                 WHERE metadata LIKE '%"source":"recovery"%' OR message LIKE '%[System: The app was restarted%'`)
+	if err != nil {
+		panic(migErr{err})
+	}
+	var drop []string
+	for rows.Next() {
+		var id, msg, meta sql.NullString
+		if err := rows.Scan(&id, &msg, &meta); err != nil {
+			rows.Close()
+			panic(migErr{err})
+		}
+		mv, err := jsonx.Parse([]byte(msg.String))
+		if err != nil {
+			continue
+		}
+		var md any
+		if meta.Valid && meta.String != "" {
+			if md, err = jsonx.Parse([]byte(meta.String)); err != nil {
+				continue
+			}
+		}
+		if msgindex.IsRecoveryInjected(mv, md) {
+			drop = append(drop, id.String)
+		}
+	}
+	rows.Close()
+	for _, id := range drop {
+		m.must(`DELETE FROM messages_fts WHERE message_id = ?`, id)
+	}
+	if len(drop) > 0 {
+		m.log(fmt.Sprintf("removed %d startup-recovery message(s) from the search index", len(drop)))
+	}
 }
 
 // errLeave aborts a step Go cannot do as Node would; its transaction is

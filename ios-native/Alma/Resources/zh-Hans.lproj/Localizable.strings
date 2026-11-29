@@ -1345,3 +1345,5 @@
 "the tool model" = "工具模型";
 "the tool model (picked automatically)" = "工具模型，自动选择";
 "No model to translate with: set a tool model" = "没有可用的翻译模型：请先设置工具模型";
+"Picked up where it left off" = "已从上次中断处继续";
+"Alma restarted while this task was running, so it continued from where it stopped. Nothing you need to do." = "任务进行中 Alma 重启了，已自动从中断处接着做，无需操作。";

@@ -136,6 +136,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
@@ -190,13 +191,18 @@ private val androidx.compose.ui.text.TextStyle.tabular get() = copy(fontFeatureS
  * to it, which its fold-all button folds or opens (TurnFold).
  */
 @Composable
-fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamped: Boolean = false, turnFold: List<TurnFold.Segment> = emptyList()) {
+fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamped: Boolean = false, turnFold: List<TurnFold.Segment> = emptyList(), recoveryRepeat: Boolean = false) {
     if (message.isSilentReply(streaming = isLast && generating && !message.isPostedWhole) || message.isHiddenRepeat) {
         // A reply of just "（无输出）" says nothing (a background run's
         // notice, or a turn the model answered with only that; held back
         // while it streams, so it never shows and then vanishes), and a
         // reply the Mac marked as restating the one before it says it
         // twice: show nothing.
+        return
+    } else if (message.isRecoveryInjected) {
+        // Startup recovery's envelope (RecoveryMessage.kt): one chip for a
+        // run of them, never the text.
+        if (!recoveryRepeat) RecoveryRow()
         return
     } else if (stamped) {
         Column(verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap)) {
@@ -284,6 +290,53 @@ private fun CompactionRow(message: ChatMessage) {
 @Composable
 private fun CompactionSeam(modifier: Modifier) {
     Box(modifier.height(1.dp).background(Theme.Surface.separator))
+}
+
+/**
+ * The compaction seam's twin: "Picked up where it left off", a line of
+ * explanation on tap, never the injected text (RecoveryMessage.kt).
+ */
+@Composable
+internal fun RecoveryRow() {
+    var open by remember { mutableStateOf(false) }
+    val turn by animateFloatAsState(if (open) 180f else 0f, tween(200), label = "recovery-chevron")
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            CompactionSeam(Modifier.weight(1f))
+            CompositionLocalProvider(LocalContentColor provides Theme.Text.secondary) {
+                Row(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(Theme.Surface.code)
+                        .pressable(scale = 1f, dim = 0.5f) {
+                            Haptics.selection()
+                            open = !open
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Sym("arrow.counterclockwise", IosFont.caption.medium)
+                    T("Picked up where it left off", IosFont.caption.semibold, maxLines = 1)
+                    Sym("chevron.down", IosFont.caption2.semibold, Theme.Text.tertiary, Modifier.rotate(turn))
+                }
+            }
+            CompactionSeam(Modifier.weight(1f))
+        }
+        AnimatedVisibility(open, enter = fadeIn(tween(200)), exit = fadeOut(tween(150))) {
+            T(
+                "Alma restarted while this task was running, so it continued from where it stopped. Nothing you need to do.",
+                IosFont.caption,
+                Theme.Text.secondary,
+                modifier = Modifier.widthIn(max = 420.dp).clip(RoundedCornerShape(10.dp)).background(Theme.Surface.code.copy(alpha = 0.5f)).padding(horizontal = 12.dp, vertical = 8.dp),
+                align = TextAlign.Center,
+            )
+        }
+    }
 }
 
 /** 3,882,723 → "3.9M tokens"; 1,657 → "1.7K tokens". */

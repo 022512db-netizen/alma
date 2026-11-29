@@ -14,6 +14,7 @@ import imageSize from 'image-size';
 import { extractInlineReferences, formatMessageUri, formatReferenceUri } from '../src/lib/references/core';
 import { AIHUBMIX_OPENAI_BASE_URL, isLegacyAihubmixBaseURL } from '../src/lib/aihubmix';
 import { conversationChronology, isUserParticipation } from '../src/lib/conversationTime';
+import { isRecoveryInjected } from '../src/lib/recoveryMessage';
 import { TEMPORAL_INDEX_MIGRATION } from './references/temporalIndex';
 import { indexMessageTimeClues, TIME_CLUES_MIGRATION } from './references/timeClues';
 import { TEAM_TIME_CLUES_MIGRATION } from './references/teamTimeClues';
@@ -2980,9 +2981,41 @@ export class DatabaseService {
                 // Update version
                 this.sqlite.prepare("INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('version', ?)").run(String(FTS_VERSION));
             }
+
+            // Once: startup-recovery injections indexed before they were kept
+            // out (extractTextFromMessageObject) leave the index. A rebuild
+            // above already left them out.
+            if (!this.sqlite.prepare("SELECT 1 FROM fts_metadata WHERE key = 'recovery_purged'").get()) {
+                if (!needsRebuild) this.purgeRecoveryFromFts();
+                this.sqlite.prepare("INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('recovery_purged', '1')").run();
+            }
         } catch (err) {
             console.error('Error creating FTS table:', err);
         }
+    }
+
+    /** Drops startup-recovery injections from the FTS index (see isRecoveryInjected). */
+    purgeRecoveryFromFts(): number {
+        if (!this.sqlite) return 0;
+        const rows = this.sqlite
+            .prepare(
+                `SELECT id, message, metadata FROM chat_messages
+                 WHERE metadata LIKE '%"source":"recovery"%' OR message LIKE '%[System: The app was restarted%'`
+            )
+            .all() as Array<{ id: string; message: string; metadata: string | null }>;
+        const drop = this.sqlite.prepare('DELETE FROM messages_fts WHERE message_id = ?');
+        let purged = 0;
+        for (const row of rows) {
+            try {
+                if (!isRecoveryInjected(JSON.parse(row.message), row.metadata ? JSON.parse(row.metadata) : null)) continue;
+            } catch {
+                continue;
+            }
+            drop.run(row.id);
+            purged++;
+        }
+        if (purged) console.log(`[FTS] removed ${purged} startup-recovery message(s) from the search index`);
+        return purged;
     }
 
     /**
@@ -3042,7 +3075,10 @@ export class DatabaseService {
      * the message embeds base64 images.
      */
     private extractTextFromMessageObject(msg: unknown): string {
-        const m = msg as { parts?: unknown; content?: unknown } | null;
+        const m = msg as { role?: unknown; parts?: unknown; content?: unknown } | null;
+        // A startup-recovery injection is the server talking to the model:
+        // nothing in it is the user's to find (search, hits, references).
+        if (isRecoveryInjected(m)) return '';
         const segments =
             (Array.isArray(m?.parts) ? (m.parts as Array<{ type: string; text?: string }>) : undefined) ||
             (Array.isArray(m?.content) ? (m.content as Array<{ type: string; text?: string }>) : undefined);
