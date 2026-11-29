@@ -268,6 +268,61 @@ func findWithinTurnPartSplit(msgs []any, tokens []int, keepStart int, target flo
 	return best, nil
 }
 
+// findCarryOverReplySplit is context-compactor's: the reply a new message
+// answers stays live (its last step with text), so a short answer to it
+// ("先测试 1") still has something to refer to after the turn before folds.
+func findCarryOverReplySplit(msgs []any, tokens []int, keepStart int, target float64) (*uiSplit, error) {
+	if !(target > 0) {
+		return nil, nil
+	}
+	last := len(msgs) - 1
+	if last < 1 || keepStart != last {
+		return nil, nil
+	}
+	if ts, err := isTurnStart(msgs[last]); err != nil || !ts {
+		return nil, err
+	}
+	j := last - 1
+	if uiRole(msgs[j]) != "assistant" {
+		return nil, nil
+	}
+	parts, ok := uiParts(msgs[j])
+	if !ok || !hasAssistantContentParts(parts) {
+		return nil, nil
+	}
+	hasText := func(slice []any) bool {
+		for _, part := range slice {
+			if p, ok := jsonx.AsObject(part); ok && p.Val("type") == "text" {
+				if t, ok := p.Val("text").(string); ok && jsonx.TrimJS(t) != "" {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	partIndex := -1
+	for p := len(parts) - 1; p >= 1; p-- {
+		if o, ok := jsonx.AsObject(parts[p]); ok && o.Val("type") == "step-start" && hasText(parts[p:]) {
+			partIndex = p
+			break
+		}
+	}
+	if partIndex < 0 {
+		if !hasText(parts) {
+			return nil, nil
+		}
+		partIndex = 0
+	}
+	tail, err := estimateUIParts(parts[partIndex:])
+	if err != nil {
+		return nil, err
+	}
+	if float64(tail+tokens[last]) > keptBudgetOf(target) {
+		return nil, nil
+	}
+	return &uiSplit{messageIndex: j, partIndex: partIndex, turnStartIndex: j, fits: true}, nil
+}
+
 // isSummaryCarrier is context-compactor's.
 func isSummaryCarrier(m any) (bool, error) {
 	if uiRole(m) != "user" {
@@ -608,6 +663,11 @@ func planUICompaction(in *UICompactInput) (*uiPlan, error) {
 	split, err := findWithinTurnPartSplit(msgs, tokens, keepStart, in.Target)
 	if err != nil {
 		return nil, err
+	}
+	if split == nil {
+		if split, err = findCarryOverReplySplit(msgs, tokens, keepStart, in.Target); err != nil {
+			return nil, err
+		}
 	}
 	pl.foldAll = shouldFoldEntireTail(msgs, tokens, keepStart, split, in.Target)
 	if keepStart == 0 && split == nil && !pl.foldAll {

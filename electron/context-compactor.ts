@@ -1123,6 +1123,49 @@ export function findWithinTurnPartSplit(messages: UIMessage[], keepStartIndex: n
 }
 
 /**
+ * The reply a new message answers stays live. When the budget leaves only the
+ * new user message (the turn before it was one long agentic exchange), the
+ * plain split folds that turn's final answer into the summary too — and a
+ * short reply to it ("先测试 1", "yes, the second one") reaches the model with
+ * nothing to refer to: it went digging through the archive to learn what "1"
+ * meant. Keep the last step of the previous assistant row that carries text
+ * (its tool steps still fold), when it fits the budget beside the new ask.
+ * Returned as a split with no turn user to keep (turnStartIndex points at the
+ * assistant row itself, which is never a turn start).
+ */
+export function findCarryOverReplySplit(
+    messages: UIMessage[],
+    keepStartIndex: number,
+    targetTokenLimit: number | undefined,
+    estimate: (message: UIMessage) => number
+): WithinTurnPartSplit | null {
+    if (!targetTokenLimit || targetTokenLimit <= 0) return null;
+    const last = messages.length - 1;
+    // Pre-send only: the kept tail is exactly the new ask, and the row before it is the reply.
+    if (last < 1 || keepStartIndex !== last || !isTurnStart(messages[last])) return null;
+    const j = last - 1;
+    const reply = messages[j];
+    if (reply.role !== 'assistant' || !Array.isArray(reply.parts) || !hasAssistantContentParts(reply.parts)) return null;
+    const parts = reply.parts;
+    const hasText = (slice: UIMessage['parts']) => slice.some(p => p?.type === 'text' && typeof (p as { text?: unknown }).text === 'string' && (p as { text: string }).text.trim() !== '');
+    let partIndex = -1;
+    for (let p = parts.length - 1; p >= 1; p--) {
+        if (parts[p]?.type === 'step-start' && hasText(parts.slice(p))) {
+            partIndex = p;
+            break;
+        }
+    }
+    if (partIndex < 0) {
+        if (!hasText(parts)) return null;
+        partIndex = 0;
+    }
+    const keptBudget = Math.max(Math.floor(targetTokenLimit * 0.8), 1);
+    const tailTokens = estimate({ ...reply, parts: parts.slice(partIndex) }) + estimate(messages[last]);
+    if (tailTokens > keptBudget) return null;
+    return { messageIndex: j, partIndex, turnStartIndex: j, fits: true };
+}
+
+/**
  * Whether a stored-side compaction has to fold the ENTIRE history — the final
  * turn included — into the summary to get back under the window.
  *
@@ -1177,7 +1220,9 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
     // pre-send compaction "succeeds" while the effective context is still 5x the
     // window (513% after a manual compact, measured on a user's thread). Fold the
     // leading part-steps of that turn into the summary and persist the boundary.
-    const split = findWithinTurnPartSplit(messages, keepStartIndex, targetTokenLimit);
+    const split =
+        findWithinTurnPartSplit(messages, keepStartIndex, targetTokenLimit) ??
+        findCarryOverReplySplit(messages, keepStartIndex, targetTokenLimit, estimateMessageTokens);
 
     // When even that leaves the final (complete) turn over budget, the summary
     // has to stand in for the whole exchange; see shouldFoldEntireTail.

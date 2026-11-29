@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { streamText } from 'ai';
 import type { ModelMessage, UIMessage } from 'ai';
+import { estimateMessageTokens } from './token-counter';
 
 import {
     capSummaryInput,
@@ -10,6 +11,7 @@ import {
     compactModelMessages,
     estimateModelMessagesTokens,
     findWithinTurnPartSplit,
+    findCarryOverReplySplit,
     shouldFoldEntireTail,
     compactionTargetTokenLimit,
     wireToEstimateRatio,
@@ -572,6 +574,48 @@ describe('findWithinTurnPartSplit', () => {
         expect(split!.turnStartIndex).toBe(2);
         expect(messages[3].parts[split!.partIndex].type).toBe('step-start');
         expect(split!.partIndex).toBeGreaterThan(0);
+    });
+});
+
+describe('findCarryOverReplySplit', () => {
+    // 2026-11-29 report: the assistant ended a long agentic turn with options
+    // "1 / 2", the user answered "先测试 1", and the pre-send compaction folded
+    // the whole previous turn — the model had to search the archive for "1".
+    const options = asUIMessage({
+        id: 'a1',
+        role: 'assistant',
+        parts: [...Array.from({ length: 40 }, (_, n) => toolStep(n)).flat(), { type: 'step-start' }, { type: 'text', text: '1. OTA unpack 2. fastboot. I lean to 1 — which one?' }],
+    });
+    const history = [userMsg('u0', 'earlier'), asUIMessage({ id: 'a0', role: 'assistant', parts: [{ type: 'text', text: 'ok' }] }), userMsg('u1', 'investigate'), options, userMsg('u2', '先测试 1')];
+
+    it('keeps the final step of the reply the new message answers', () => {
+        const keep = getBudgetAwareKeepIndex(history, 2, 1_500);
+        expect(keep).toBe(4);
+        expect(findWithinTurnPartSplit(history, keep, 1_500)).toBeNull();
+        const split = findCarryOverReplySplit(history, keep, 1_500, estimateMessageTokens);
+        expect(split).not.toBeNull();
+        expect(split!.messageIndex).toBe(3);
+        expect(split!.turnStartIndex).toBe(3);
+        expect(history[3].parts[split!.partIndex].type).toBe('step-start');
+        expect(history[3].parts.slice(split!.partIndex).some(p => p.type === 'text')).toBe(true);
+        expect(history[3].parts.slice(split!.partIndex).some(p => p.type.startsWith('tool-'))).toBe(false);
+    });
+
+    it('does nothing when the previous turn is still kept, or after a complete turn', () => {
+        expect(findCarryOverReplySplit(history, 2, 100_000, estimateMessageTokens)).toBeNull();
+        expect(findCarryOverReplySplit(history.slice(0, 4), 2, 1_500, estimateMessageTokens)).toBeNull();
+    });
+
+    it('compactContext keeps that reply live, head folded, without keeping its turn user', async () => {
+        streamTextMock.mockImplementation(() => mockSummary('## Conversation Summary'));
+        const result = await compactContext(history, '', { keepRecentMessages: 2, targetTokenLimit: 1_500, model: {} as never });
+        expect(result.success).toBe(true);
+        const ids = result.compactedMessages.map(m => m.id);
+        expect(ids.slice(-2)).toEqual(['a1', 'u2']);
+        expect(result.compactedMessageIds).toEqual(['u0', 'a0', 'u1']);
+        expect(result.partialCompactions?.[0]?.messageId).toBe('a1');
+        const kept = result.compactedMessages.find(m => m.id === 'a1')!;
+        expect(kept.parts.some(p => p.type === 'text' && (p as { text: string }).text.includes('which one'))).toBe(true);
     });
 });
 
