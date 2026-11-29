@@ -764,7 +764,12 @@
             "saving": "Saving skill...",
             "created": "New",
             "updated": "Updated",
-            "viewSkill": "View Skill"
+            "viewSkill": "View Skill",
+            "suggestedTitle": "Suggested Skill",
+            "create": "Create Skill",
+            "update": "Update Skill",
+            "preview": "Preview",
+            "hidePreview": "Hide"
         },
         "herdrChat": {
             "started": "New herdr chat",

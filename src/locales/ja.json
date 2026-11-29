@@ -731,7 +731,12 @@
             "saving": "スキルを保存中...",
             "created": "新規",
             "updated": "更新",
-            "viewSkill": "スキルを表示"
+            "viewSkill": "スキルを表示",
+            "suggestedTitle": "スキルの提案",
+            "create": "スキルを作成",
+            "update": "スキルを更新",
+            "preview": "プレビュー",
+            "hidePreview": "閉じる"
         },
         "herdrChat": {
             "started": "新しい herdr チャット",

@@ -762,7 +762,12 @@
             "saving": "正在保存技能...",
             "created": "新建",
             "updated": "更新",
-            "viewSkill": "查看技能"
+            "viewSkill": "查看技能",
+            "suggestedTitle": "建议提取技能",
+            "create": "创建技能",
+            "update": "更新技能",
+            "preview": "预览",
+            "hidePreview": "收起"
         },
         "herdrChat": {
             "started": "新的 herdr 对话",
