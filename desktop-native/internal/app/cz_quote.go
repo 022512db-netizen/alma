@@ -13,6 +13,7 @@ package app
 //     original.
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -180,6 +182,12 @@ func (a *App) czQuoteTranslateButton(c *ui.Context, p *theme.Palette, pop *tkQuo
 	}
 }
 
+// czTranslateSegments is the server's translateSegments; e2e tests answer
+// it themselves, as no model is set up there.
+var czTranslateSegments = func(cl *api.Client, ctx context.Context, segs []string, target string) ([]string, error) {
+	return cl.MsgTranslateSegments(ctx, segs, target)
+}
+
 // czTranslate is translateRange over the popup's selection: each selected
 // paragraph (or line) part goes as a segment; the replies replace the parts
 // where they stand, and the popup goes.
@@ -205,7 +213,7 @@ func (a *App) czTranslate(pop *tkQuotePopup) {
 	q.busy = true
 	target := msgTargetLanguageName(a.msgTranslateTarget())
 	go func() {
-		out, err := client.MsgTranslateSegments(ctx, segs, target)
+		out, err := czTranslateSegments(client, ctx, segs, target)
 		a.update(func() {
 			q.busy = false
 			if pop.sig == sig {

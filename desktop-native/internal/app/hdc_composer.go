@@ -68,6 +68,9 @@ type hdcDraft struct {
 	// cite: the passage Quote or Reply put over the text (hdc_cite.go);
 	// citeShown, the last one, while its card folds away.
 	cite, citeShown *hdcCite
+	// quote: lines of a file the dock's preview quoted (hd_quote.go),
+	// over the text as Alma's quote card.
+	quote *tkQuote
 }
 
 var hdcAttSeq int
@@ -300,7 +303,7 @@ func (d *hdcDraft) canSend() bool {
 			return false
 		}
 	}
-	return strings.TrimSpace(d.text) != "" || len(d.atts) > 0
+	return strings.TrimSpace(d.text) != "" || len(d.atts) > 0 || d.quote != nil
 }
 
 // hdcSubmit quotes a path with a space in it, so it stays one path.
@@ -310,12 +313,15 @@ func (a *App) hdcSubmit(ps *hdcPaneSt, d *hdcDraft, onSent func(string)) {
 		return
 	}
 	typed, box := d.text, ps.key
-	cite := d.cite
+	cite, quote := d.cite, d.quote
 	sent := onSent
 	onSent = func(msg string) {
 		hdcHistory.Add(box, typed) // Up brings it back (composer_history.go)
 		if cite != nil && d.cite == cite {
 			d.cite = nil
+		}
+		if quote != nil && d.quote == quote {
+			d.quote = nil
 		}
 		sent(msg)
 	}
@@ -337,6 +343,9 @@ func (a *App) hdcSubmit(ps *hdcPaneSt, d *hdcDraft, onSent func(string)) {
 	if cite != nil { // hdc_cite.go: the passage as a Markdown quote in front
 		msg = hdcCiteSend(cite.ct.Text, msg)
 		hdcCiteSent(ps, cite)
+	}
+	if quote != nil { // hd_quote.go: the file's lines, quoted in front
+		msg = hdQuoteSend(quote, msg)
 	}
 	a.hdcSend(ps, d, msg, onSent)
 }
@@ -411,7 +420,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	col.Children(func() {
 		// AnimatePresence: a chip going away fades out over LEAVE.
 		var sugs []string
-		if suggestion != "" && d.text == "" && len(d.atts) == 0 && d.cite == nil {
+		if suggestion != "" && d.text == "" && len(d.atts) == 0 && d.cite == nil && d.quote == nil {
 			sugs = []string{suggestion}
 		}
 		for _, k := range hdcKeepOn(c, col, sugs, func(s string) string { return s }, hdcLeaveD) {
@@ -424,6 +433,9 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		}
 		if d.err != "" {
 			ui.Text(c.Key("err"), d.err).FontSize(12).TextColor(p.Destructive).Padding(0, 3.25).TextAlign(ui.Start).FillWidth()
+		}
+		if q := d.quote; q != nil { // hd_quote.go: the preview's quote, as Alma's composer shows it
+			a.tkQuoteCardOf(c, p, q, 0, func() { d.quote, d.focus = nil, true })
 		}
 		card := ui.Column(c.Key("card")).FillWidth()
 		cardR := n1ConcentricRadius(c, card.Bounds(), 14) // concentric with the window's corner

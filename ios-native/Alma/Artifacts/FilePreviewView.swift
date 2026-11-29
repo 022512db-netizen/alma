@@ -26,6 +26,10 @@ struct FilePreviewView: View {
     @State private var loading = true
     @State private var showSource = false
     @State private var copied = false
+    /// In an agent's Files: a passage of this file for the agent's
+    /// composer, picked in FileQuoteSheet.
+    @Environment(\.herdrFileQuote) private var fileQuote
+    @State private var quoting = false
     /// A temp copy under the file's own name, so the share sheet can hand
     /// it to another app (e.g. a `.conf` straight into Surge).
     @State private var shareURL: URL?
@@ -92,6 +96,16 @@ struct FilePreviewView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                if fileQuote != nil, let content, !content.tooLarge, !content.content.isEmpty {
+                    Button {
+                        Haptics.selection()
+                        quoting = true
+                    } label: { Image(systemName: "text.quote") }
+                    .accessibilityLabel("Quote selection")
+                    .accessibilityIdentifier("fileQuote.open")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 if isMarkdown || isPage, content != nil {
                     Button {
                         Haptics.selection()
@@ -130,6 +144,11 @@ struct FilePreviewView: View {
         }
         .task(id: path) { await load() }
         .onChange(of: ws.version(of: path)) { _, _ in Task { await load(quiet: true) } }
+        .sheet(isPresented: $quoting) {
+            if let fileQuote, let content {
+                FileQuoteSheet(text: content.content, path: path, onPick: fileQuote)
+            }
+        }
     }
 
     private func imageBody(_ image: UIImage) -> some View {

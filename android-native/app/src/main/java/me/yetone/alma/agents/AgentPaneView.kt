@@ -133,6 +133,8 @@ fun AgentPaneView(paneID: String) {
     val simulators = rememberSimulatorLaunch()
     /** The pane's working folder, browsed read-only. */
     var files by remember { mutableStateOf<AgentFilesModel?>(null) }
+    /** A passage picked in Files, on its way to the chat's composer. */
+    var fileQuote by remember { mutableStateOf<AgentFileQuote?>(null) }
     var titleMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     /** The pull request asked about before a merge. */
@@ -238,7 +240,7 @@ fun AgentPaneView(paneID: String) {
                                     me.yetone.alma.markdown.LocalOpenOnComputer provides onComputer,
                                     androidx.compose.ui.platform.LocalUriHandler provides uris,
                                 ) {
-                                    AgentChatView(app, agents, pane, lightbox, findRequest) { mode = AgentPaneMode.Screen }
+                                    AgentChatView(app, agents, pane, lightbox, findRequest, fileQuote, onFileQuote = { fileQuote = it }) { mode = AgentPaneMode.Screen }
                                 }
                             }
                             AgentPaneMode.Screen -> AgentScreenView(
@@ -372,7 +374,15 @@ fun AgentPaneView(paneID: String) {
             PRMergeDialog(agents, merging) { merging = it }
             files?.let { f ->
                 IosSheet({ files = null }) {
-                    AgentFilesSheet(f, pane.cwd?.let { lastPathComponent(it) } ?: "Files") { files = null }
+                    // Only a pane with a chat has a composer to take it.
+                    val pick: ((AgentFileQuote) -> Unit)? = if (pane.opensInChat) { q ->
+                        files = null
+                        mode = AgentPaneMode.Chat
+                        fileQuote = q
+                    } else null
+                    androidx.compose.runtime.CompositionLocalProvider(LocalHerdrFileQuote provides pick) {
+                        AgentFilesSheet(f, pane.cwd?.let { lastPathComponent(it) } ?: "Files") { files = null }
+                    }
                 }
             }
         } else {
@@ -467,7 +477,14 @@ val AgentStatus.color: Color
 private const val bottomSlackDp = 60
 
 @Composable
-private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, lightbox: Lightbox, findRequest: Int = 0, showScreen: () -> Unit) {
+private fun AgentChatView(
+    app: AppModel, agents: AgentsModel, pane: HerdrPane, lightbox: Lightbox, findRequest: Int = 0,
+    /** A passage picked in the pane's Files (AgentFileQuote): a quote goes
+     *  over the composer, a reference beside its files. */
+    fileQuote: AgentFileQuote? = null,
+    onFileQuote: (AgentFileQuote?) -> Unit = {},
+    showScreen: () -> Unit,
+) {
     val model = remember(pane.id) { agents.chatModel(pane.id) }
     /** The find bar (AgentFind.kt): open, what it looks for, the matches in
      *  the loaded chat and the current one. Open for a headless run:
@@ -510,6 +527,15 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
                 AgentQuote(Cite("c7", pane.id, passage, "…so nothing was missing there. ", " the framework didn't have."), passage)
             } else null
         )
+    }
+    // Quote from Files: over the composer, as a passage quoted from a
+    // message; a reference is the composer's to take.
+    LaunchedEffect(fileQuote?.token) {
+        val q = fileQuote ?: return@LaunchedEffect
+        if (q.kind != AgentFileQuote.Kind.Quote) return@LaunchedEffect
+        quote = q.agentQuote(pane.id)
+        composerFocus += 1
+        onFileQuote(null)
     }
     /** The plan's steps, unfolded from its pill. Open for a headless run:
      *  ALMA_DEV_PLAN_OPEN=1. */
@@ -886,6 +912,8 @@ private fun AgentChatView(app: AppModel, agents: AgentsModel, pane: HerdrPane, l
                 restoredPrompt = restoredPrompt,
                 quote = quote,
                 onQuote = { quote = it },
+                fileReference = fileQuote?.takeIf { it.kind == AgentFileQuote.Kind.Reference },
+                onFileReference = { onFileQuote(null) },
             ) { message ->
                 if (pane.commandShowsOnScreen(message)) showScreen()
                 suggestion = null
@@ -1884,6 +1912,10 @@ private fun AgentComposer(
     /** The passage the message quotes; it goes on top as a blockquote. */
     quote: AgentQuote? = null,
     onQuote: (AgentQuote?) -> Unit = {},
+    /** A passage of a file in the pane's folder to add as a reference
+     *  (AgentFileQuote): a `path:line` tile beside the composer's files. */
+    fileReference: AgentFileQuote? = null,
+    onFileReference: () -> Unit = {},
     onSent: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -1921,6 +1953,15 @@ private fun AgentComposer(
         if (attachments.isEmpty()) attachments.addAll(draft.second)
     }
     LaunchedEffect(text) { AgentComposerDrafts.saveText(agents.pairingId, pane.id, text) }
+    LaunchedEffect(fileReference?.token) {
+        val r = fileReference ?: return@LaunchedEffect
+        onFileReference()
+        if (attachments.none { it.path == r.place }) {
+            attachments.add(ComposerAttachment(null, r.tileName).apply { path = r.place })
+        }
+        notice = "Added to the message as a reference"
+        draftFocus += 1
+    }
     LaunchedEffect(restoredPrompt) {
         val prompt = restoredPrompt ?: return@LaunchedEffect
         // In front of anything typed meanwhile: it was written first.

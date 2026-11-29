@@ -70,3 +70,37 @@ final class HerdrQuoteTests: XCTestCase {
         XCTAssertTrue(back.map { CiteMark.marks($0, inMarkdown: answer.text!) || ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 18 } ?? false)
     }
 }
+
+/// A passage picked in an agent's Files (AgentFileQuote, FileQuoteSheet):
+/// the lines it covers, and what the pane's composer gets for each action.
+@MainActor
+final class AgentFileQuoteTests: XCTestCase {
+    private let notes = "# Release notes\n\nRun the hard labor skill before shipping a build.\n\nKeep the changelog short.\n"
+
+    private func range(_ s: String) -> NSRange { (notes as NSString).range(of: s) }
+
+    func testLines() {
+        XCTAssertTrue(AgentFileQuote.lines(of: range("Run the hard labor"), in: notes) == (3, 3))
+        XCTAssertTrue(AgentFileQuote.lines(of: range("Keep the changelog short.\n"), in: notes) == (5, 5), "a trailing line break is not the next line")
+        XCTAssertTrue(AgentFileQuote.lines(of: range("build.\n\nKeep"), in: notes) == (3, 5))
+        XCTAssertTrue(AgentFileQuote.lines(of: range("# Release"), in: notes) == (1, 1))
+    }
+
+    func testQuoteReadsAsTheDesktopSendsIt() {
+        let q = AgentFileQuote(kind: .quote, path: "NOTES.md", start: 3, end: 3, text: "Run the hard labor skill before shipping a build.")
+        let quote = q.agentQuote(paneID: "p3")
+        XCTAssertEqual(quote.cite.threadId, "p3")
+        XCTAssertEqual(quote.cite.messageId, "", "a file's passage has no message to jump to")
+        XCTAssertEqual(HerdrQuote.compose(quote.text, message: "Why before shipping?"),
+                       "> Run the hard labor skill before shipping a build.\n>\n> — NOTES.md:3\n\nWhy before shipping?")
+    }
+
+    func testReferenceTile() {
+        let one = AgentFileQuote(kind: .reference, path: "docs/NOTES.md", start: 5, end: 5, text: "Keep the changelog short.")
+        XCTAssertEqual(one.place, "docs/NOTES.md:5")
+        XCTAssertEqual(one.tileName, "NOTES.md L5")
+        let span = AgentFileQuote(kind: .reference, path: "SKILL.md", start: 158, end: 160, text: "…")
+        XCTAssertEqual(span.place, "SKILL.md:158-160")
+        XCTAssertEqual(span.tileName, "SKILL.md L158-160")
+    }
+}

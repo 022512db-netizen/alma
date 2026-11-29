@@ -384,8 +384,11 @@ class AppModel {
 
     /** Tests: talk to [b] as the paired computer, with no pairing or socket. */
     @androidx.annotation.VisibleForTesting
-    internal fun useBackendForTesting(b: Backend) {
+    internal fun useBackendForTesting(b: Backend, asBackend: Boolean = false) {
         api = AlmaApi(b)
+        // [asBackend]: also as [backend], for what reads the computer
+        // through it (an agent's Files).
+        if (asBackend) backend = b
     }
 
     /** Tests: [a] as the paired computer's agents. */

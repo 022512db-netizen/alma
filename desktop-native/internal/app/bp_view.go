@@ -632,6 +632,10 @@ func init() {
 // ---- scratch references ----
 
 func (a *App) bpScratch(in api.BpScratchInput) {
+	if d := a.hdQuoteDraft(); d != nil {
+		a.hdQuoteScratch(d, in) // a herdr chat: its pane's composer (hd_quote.go)
+		return
+	}
 	if a.client == nil {
 		return
 	}

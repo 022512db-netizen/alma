@@ -1348,3 +1348,8 @@
 "No model to translate with: set a tool model" = "没有可用的翻译模型：请先设置工具模型";
 "Picked up where it left off" = "已从上次中断处继续";
 "Alma restarted while this task was running, so it continued from where it stopped. Nothing you need to do." = "任务进行中 Alma 重启了，已自动从中断处接着做，无需操作。";
+"Quote" = "引用";
+"Add as Reference" = "添加为参考";
+"Quote selection" = "引用选中内容";
+"Select a passage" = "选择一段文字";
+"Added to the message as a reference" = "已作为参考加入消息";

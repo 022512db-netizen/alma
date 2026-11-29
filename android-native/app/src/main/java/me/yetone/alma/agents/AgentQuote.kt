@@ -419,3 +419,68 @@ fun citeMarker(cite: Cite, color: Color, level: () -> Float): TextMarker = TextM
     val r = cite.markRange(t.plain) ?: return@TextMarker emptyList()
     listOfNotNull(t.mark(r.first, r.last + 1, color, 4.dp, 2.dp, 1.dp, level))
 }
+
+/**
+ * A passage picked in the pane's Files preview ([AgentFileQuoteSheet]), on
+ * its way to the pane's composer, as the desktop's dock sends it: Quote
+ * goes over the composer and on top of the message as a blockquote ending
+ * with where it is from; Add as Reference is a `path:line` file tile, sent
+ * in front of the message like the composer's other files (the agent
+ * works in that folder and reads the lines itself).
+ * Port of AgentFileQuote in Agents/AgentQuote.swift.
+ */
+data class AgentFileQuote(
+    val kind: Kind,
+    /** The file, relative to the pane's folder. */
+    val path: String,
+    /** 1-based, inclusive. */
+    val start: Int,
+    val end: Int,
+    val text: String,
+    val token: String = java.util.UUID.randomUUID().toString(),
+) {
+    enum class Kind { Quote, Reference }
+
+    private fun lines() = if (end > start) "$start-$end" else "$start"
+
+    /** "NOTES.md:3", "NOTES.md:3-5". */
+    val place: String get() = if (start > 0) "$path:${lines()}" else path
+
+    /** A reference tile's name: "NOTES.md L5", "SKILL.md L158-160". */
+    val tileName: String
+        get() {
+            val n = path.substringAfterLast('/')
+            return if (start > 0) "$n L${lines()}" else n
+        }
+
+    /** The quote over the composer. Its text ends with where it is from,
+     *  so the message reads "> passage", ">", "> — NOTES.md:3", then what
+     *  was typed: the desktop's hdQuoteSend. */
+    fun agentQuote(paneID: String): AgentQuote {
+        val passage = text.trim()
+        return AgentQuote(Cite("", paneID, Cite.kept(passage)), "$passage\n\n— $place")
+    }
+
+    companion object {
+        /** The lines a selection [from] until [to] (UTF-16, in [text])
+         *  covers: 1-based, a trailing line break not counted as the next
+         *  line. */
+        fun lines(text: String, from: Int, to: Int): Pair<Int, Int> {
+            val a = from.coerceIn(0, text.length)
+            var b = to.coerceIn(a, text.length)
+            while (b > a && text[b - 1] == '\n') b--
+            fun line(at: Int): Int {
+                var n = 1
+                for (i in 0 until at) if (text[i] == '\n') n++
+                return n
+            }
+            val start = line(a)
+            return start to (if (b > a) line(b - 1) else start)
+        }
+    }
+}
+
+/** Quote a passage of a file in the pane's folder, or add it as a
+ *  reference (the Files sheet's preview); null where there is no pane
+ *  composer, and the preview offers neither. */
+val LocalHerdrFileQuote = compositionLocalOf<((AgentFileQuote) -> Unit)?> { null }

@@ -143,6 +143,9 @@ class AgentFilesModel(val paneID: String, private val backend: Backend) {
 fun AgentFilesSheet(model: AgentFilesModel, title: String, onDismiss: () -> Unit) {
     val path = remember { NavPath() }
     val lightbox = remember { Lightbox() }
+    /** A file's text, for the page that picks a passage of it to quote. */
+    val quoting = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+    val fileQuote = LocalHerdrFileQuote.current
     LaunchedEffect(model) { model.loadFiles() }
 
     CompositionLocalProvider(LocalLightbox provides lightbox) {
@@ -155,7 +158,15 @@ fun AgentFilesSheet(model: AgentFilesModel, title: String, onDismiss: () -> Unit
                         val p = id.removePrefix("folder:")
                         AgentFilesPage(p.substringAfterLast('/')) { AgentFolderBody(model, p) }
                     }
-                    id.startsWith("file:") -> AgentFilePreview(model, id.removePrefix("file:"))
+                    id.startsWith("file:") -> AgentFilePreview(model, id.removePrefix("file:")) { p, text ->
+                        quoting[p] = text
+                        path.push("quote:$p")
+                    }
+                    id.startsWith("quote:") -> {
+                        val p = id.removePrefix("quote:")
+                        val text = quoting[p]
+                        if (text != null && fileQuote != null) AgentFileQuotePage(p, text, fileQuote)
+                    }
                 }
             },
         )
@@ -247,7 +258,8 @@ private fun AgentFolderBody(model: AgentFilesModel, folder: String?) {
 
 /** One file, read-only: source, rendered Markdown, or an image. */
 @Composable
-private fun AgentFilePreview(model: AgentFilesModel, path: String) {
+private fun AgentFilePreview(model: AgentFilesModel, path: String, onQuote: (String, String) -> Unit) {
+    val fileQuote = LocalHerdrFileQuote.current
     val context = LocalContext.current
     val lightbox = LocalLightbox.current
     val scope = rememberCoroutineScope()
@@ -284,6 +296,17 @@ private fun AgentFilePreview(model: AgentFilesModel, path: String) {
     AgentFilesPage(
         name,
         trailing = {
+            val c = content
+            // In an agent's Files: a passage of this file for the agent's
+            // composer, picked on the next page.
+            if (fileQuote != null && c != null && !c.tooLarge && c.content.isNotEmpty()) {
+                NavButtonGroup {
+                    NavGroupIcon("text.quote", contentDescription = "Quote selection") {
+                        Haptics.selection()
+                        onQuote(path, c.content)
+                    }
+                }
+            }
             if (isMarkdown && content != null) {
                 NavButtonGroup {
                     NavGroupIcon(

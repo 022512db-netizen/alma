@@ -56,6 +56,9 @@ var hdcFakePRs = `{"prs":{` +
 // hdcE2EFixture, when set, changes the fixture hdcE2ESetup serves.
 var hdcE2EFixture func(*hdcFixture)
 
+// hdcE2ERPC, when set, hears each RPC the fake herdr host is sent.
+var hdcE2ERPC func(method string, params map[string]any)
+
 type hdcFixture struct {
 	Snapshot struct {
 		Panes []struct {
@@ -141,6 +144,9 @@ func hdcFakeHerdr(t *testing.T, fx *hdcFixture, more ...func(*http.ServeMux)) *h
 			Params map[string]any `json:"params"`
 		}
 		json.NewDecoder(r.Body).Decode(&req)
+		if hdcE2ERPC != nil {
+			hdcE2ERPC(req.Method, req.Params)
+		}
 		if req.Method == "pane.read" {
 			id, _ := req.Params["pane_id"].(string)
 			text := fx.Screens[id]
@@ -191,6 +197,9 @@ var hdcE2EChatPush chan []byte
 // hdcE2EDock puts the artifacts dock right of the pane, as the window's
 // row does (view.go).
 var hdcE2EDock bool
+
+// hdcE2EToasts draws the window's toasts over it all.
+var hdcE2EToasts bool
 
 // hdcFakeArchive is what /api/herdr/archive answers; set, the events
 // socket says the host has archived chats (hds_archive.go).
@@ -365,6 +374,9 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 				a.post(func() { a.hdsReplace(route) })
 			}
 			a.hdsSidebar(c, pl, 1)
+			if hdcE2EToasts {
+				a.toastCards(c, pl) // as view.go draws them
+			}
 		})
 	}
 	a.sbInit() // the sidebar's width, as the window's first frame sets it

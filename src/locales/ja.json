@@ -6033,6 +6033,10 @@
             "web_other": "ページを {{count}} 件参照",
             "agent_other": "サブエージェントを {{count}} 件実行",
             "other_other": "ほか {{count}} ステップ"
+        },
+        "quote": {
+            "refAdded": "参考としてメッセージに追加しました",
+            "refFull": "このメッセージにはすでに {{count}} 個の添付があります"
         }
     },
     "themePicker": {

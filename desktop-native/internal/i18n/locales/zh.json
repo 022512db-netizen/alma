@@ -6149,6 +6149,10 @@
             "web_other": "查了 {{count}} 个网页",
             "agent_other": "派出 {{count}} 个子代理",
             "other_other": "另外 {{count}} 步"
+        },
+        "quote": {
+            "refAdded": "已作为参考附到消息",
+            "refFull": "这条消息已有 {{count}} 个附件"
         }
     },
     "themePicker": {

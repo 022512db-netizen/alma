@@ -316,24 +316,42 @@ func (a *App) tkQuotePopupView(c *ui.Context, p *theme.Palette, s *artState) {
 			return b.Clicked()
 		}
 		pop.Children(func() {
-			if button("quote", tkQuoteIcon, i18n.T("references.actions.quoteSelection", "Quote selection")) {
-				a.tkSetQuote(&tkQuote{filePath: q.path, content: q.text, start: q.start, end: q.end})
+			// A herdr chat's dock: no Alma thread (threadID is ""), so
+			// each lands in the pane's own composer (hd_quote.go); with
+			// neither, there is nowhere to put them and they are not shown.
+			hd := a.hdQuoteDraft()
+			composer := threadID != "" || hd != nil
+			if composer && button("quote", tkQuoteIcon, i18n.T("references.actions.quoteSelection", "Quote selection")) {
+				fq := &tkQuote{filePath: q.path, content: q.text, start: q.start, end: q.end}
 				done()
+				if hd != nil {
+					a.hdQuoteFile(hd, fq)
+				} else {
+					a.tkSetQuote(fq)
+				}
 			}
-			if button("scratch", luPaperclip, i18n.T("references.scratch.add", "Add as reference")) {
-				text := q.text
+			if composer && button("scratch", luPaperclip, i18n.T("references.scratch.add", "Add as reference")) {
+				text, path, start, end := q.text, q.path, q.start, q.end
 				done()
-				a.msgScratchText(text, threadID)
+				if hd != nil {
+					a.hdQuoteRef(hd, path, start, end)
+				} else {
+					a.msgScratchText(text, threadID)
+				}
 			}
 			a.czQuoteTranslateButton(c, p, q) // 「翻译」 (cz_quote.go)
 			for i, act := range actions {
-				if button(fmt.Sprintf("act-%d", i), msgIcMessageSquareQuote, act.label) {
+				if composer && button(fmt.Sprintf("act-%d", i), msgIcMessageSquareQuote, act.label) {
 					msg := msgQuickAsk(act.prompt, q.text)
 					if where := tkQuoteWhere(q.path, q.start, q.end); where != "" {
 						msg += "\n\n— " + where
 					}
 					done()
-					a.msgQuickSend(threadID, msg)
+					if hd != nil {
+						a.hdQuoteAsk(hd, msg)
+					} else {
+						a.msgQuickSend(threadID, msg)
+					}
 				}
 			}
 			if q.start > 0 {
@@ -367,6 +385,10 @@ func tkQuoteWhere(path string, start, end int) string {
 // tkSetQuote sets the quote and focuses the composer (Chat's effect on
 // fileQuote).
 func (a *App) tkSetQuote(q *tkQuote) {
+	if d := a.hdQuoteDraft(); d != nil && q != nil {
+		a.hdQuoteFile(d, q) // a herdr chat: its pane's composer (hd_quote.go)
+		return
+	}
 	a.tk.quote = q
 	a.tk.quoteFocus = q != nil
 }
@@ -410,10 +432,14 @@ const tkQuoteMaxLines = 4
 
 // tkQuoteCard is QuoteDisplay above the composer.
 func (a *App) tkQuoteCard(c *ui.Context, p *theme.Palette) {
-	q := a.tk.quote
-	if q == nil {
-		return
+	if q := a.tk.quote; q != nil {
+		a.tkQuoteCardOf(c, p, q, 6.5, func() { a.tk.quote = nil })
 	}
+}
+
+// tkQuoteCardOf is q's card, gap over what comes under it; × calls remove.
+// A herdr chat's composer shows its file quotes with it too (hd_quote.go).
+func (a *App) tkQuoteCardOf(c *ui.Context, p *theme.Palette, q *tkQuote, gap float32, remove func()) {
 	bg := p.Muted.Mix(p.Background, .2) // color-mix(muted 80%, background)
 	if p.Dark {
 		bg = p.Muted.Mix(p.Background, .7) // color-mix(muted 30%, background)
@@ -430,7 +456,7 @@ func (a *App) tkQuoteCard(c *ui.Context, p *theme.Palette) {
 	// number too wide for it grows the gutter.
 	gutter := max((float32(numW)+1.5)*adv, float32(len(strconv.Itoa(startN+shown-1)))*adv+19.5)
 
-	card := ui.Column(c.Key("tk-quote-card")).FillWidth().Margin(0, 0, 6.5, 0).Radius(8.125).
+	card := ui.Column(c.Key("tk-quote-card")).FillWidth().Margin(0, 0, gap, 0).Radius(8.125).
 		Border(1, p.Border.Alpha(.6)).Background(bg).Clip()
 	// animate-in slide-in-from-bottom-2 fade-in duration-200
 	if !q.entered {
@@ -449,6 +475,9 @@ func (a *App) tkQuoteCard(c *ui.Context, p *theme.Palette) {
 			ui.Text(c, i18n.T("common.quote", "Quote")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).
 				TextColor(p.Foreground.Alpha(.8)).NoWrap()
 			ui.Row(c).Margin(0, 0, 0, 0).Grow(1).Shrink(1).MinWidth(0).Justify(ui.End).Gap(4.875).AlignItems(ui.Center).Children(func() {
+				if q.filePath == "" {
+					return // a passage from no file (a herdr chat's browser or chat): no source
+				}
 				ui.Icon(c, tkFileCode).Size(9.75, 9.75).TextColor(p.MutedForeground).Shrink(0)
 				ui.Text(c, q.filePath).Font(theme.FontMono).FontSize(11).LineHeight(1.4).TextColor(p.MutedForeground). // text-[11px]: px, not rem
 																	MaxLines(1).MaxWidth(300).Shrink(1).MinWidth(0).Tooltip(q.filePath)
@@ -470,7 +499,7 @@ func (a *App) tkQuoteCard(c *ui.Context, p *theme.Palette) {
 			}
 			x.Children(func() { ui.Icon(c, tkX).Size(11.375, 11.375).TextColor(fg) })
 			if x.Clicked() {
-				a.tk.quote = nil
+				remove()
 			}
 		})
 		ui.Column(c).FillWidth().Padding(3.25, 0).Children(func() {

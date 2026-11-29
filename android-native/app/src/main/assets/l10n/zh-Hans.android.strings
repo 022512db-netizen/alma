@@ -197,3 +197,8 @@
 "the tool model" = "工具模型";
 "the tool model (picked automatically)" = "工具模型，自动选择";
 "No model to translate with: set a tool model" = "没有可用的翻译模型：请先设置工具模型";
+"Quote" = "引用";
+"Add as Reference" = "添加为参考";
+"Quote selection" = "引用选中内容";
+"Select a passage" = "选择一段文字";
+"Added to the message as a reference" = "已作为参考加入消息";

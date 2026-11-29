@@ -30,6 +30,8 @@ struct AgentPaneView: View {
     @State private var simulatorsShown = false
     @State private var simulator: SimulatorDevice?
     @State private var files: AgentFilesModel?
+    /// A passage picked in Files, on its way to the chat's composer.
+    @State private var fileQuote: AgentFileQuote?
     /// Bumped to open the chat's find bar.
     @State private var findRequest = 0
     @State private var merging: PRTarget?
@@ -65,7 +67,7 @@ struct AgentPaneView: View {
             Group {
                 switch current {
                 case .chat:
-                    AgentChatView(agents: agents, pane: pane, findRequest: findRequest) { withAnimation(Motion.snappy) { mode = .screen } }
+                    AgentChatView(agents: agents, pane: pane, findRequest: findRequest, fileQuote: $fileQuote) { withAnimation(Motion.snappy) { mode = .screen } }
                         .id(pane.id).transition(.blurReplace)
                         // A tapped link opens in the phone's browser; the
                         // message's long-press menu can open it on the
@@ -181,6 +183,12 @@ struct AgentPaneView: View {
             #endif
             .sheet(item: $files) { files in
                 AgentFilesSheet(model: files, title: pane.cwd.map { ($0 as NSString).lastPathComponent } ?? String(localized: "Files"))
+                    // Only a pane with a chat has a composer to take it.
+                    .environment(\.herdrFileQuote, pane.opensInChat ? { q in
+                        self.files = nil
+                        withAnimation(Motion.snappy) { mode = .chat }
+                        fileQuote = q
+                    } : nil)
             }
             .alert("Couldn't open the link on the computer", isPresented: Binding(get: { linkError != nil }, set: { if !$0 { linkError = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -684,13 +692,17 @@ private struct AgentChatView: View {
 
     /// Bumped by the page's Find in Chat.
     let findRequest: Int
+    /// A passage picked in the pane's Files (AgentFileQuote): a quote goes
+    /// over the composer, a reference beside its files.
+    @Binding var fileQuote: AgentFileQuote?
     /// Flips the page to the pane's screen.
     let showScreen: () -> Void
 
-    init(agents: AgentsModel, pane: HerdrPane, findRequest: Int = 0, showScreen: @escaping () -> Void) {
+    init(agents: AgentsModel, pane: HerdrPane, findRequest: Int = 0, fileQuote: Binding<AgentFileQuote?> = .constant(nil), showScreen: @escaping () -> Void) {
         self.agents = agents
         self.pane = pane
         self.findRequest = findRequest
+        self._fileQuote = fileQuote
         self.showScreen = showScreen
         _model = State(initialValue: agents.chatModel(for: pane.id))
         #if DEBUG
@@ -810,7 +822,7 @@ private struct AgentChatView: View {
                     }
                     AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
                                   suggestion: pane.agentStatus == .working || pane.agentStatus == .blocked ? nil : suggestion,
-                                  focusRequest: composerFocus, restoredPrompt: restoredPrompt, quote: $quote) { message in
+                                  focusRequest: composerFocus, restoredPrompt: restoredPrompt, quote: $quote, fileReference: $fileQuote) { message in
                         if pane.commandShowsOnScreen(message) { showScreen() }
                         suggestion = nil
                         sentCount += 1
@@ -861,6 +873,14 @@ private struct AgentChatView: View {
             .accessibilityHidden(true)
         }
         .onChange(of: findRequest) { openFind() }
+        // Quote from Files: over the composer, as a passage quoted from a
+        // message; a reference is the composer's to take.
+        .onChange(of: fileQuote?.token, initial: true) {
+            guard let q = fileQuote, q.kind == .quote else { return }
+            withAnimation(Motion.snappy) { quote = q.agentQuote(paneID: pane.id) }
+            composerFocus += 1
+            fileQuote = nil
+        }
         .onChange(of: findKey) { old, new in refind(queryChanged: old.query != new.query || old.open != new.open) }
         .task(id: app.connectionGeneration) {
             guard let backend = app.backend else { return }
@@ -2219,6 +2239,9 @@ private struct AgentComposer: View {
     var restoredPrompt: RestoredPrompt? = nil
     /// The passage the message quotes; it goes on top as a blockquote.
     var quote: Binding<AgentQuote?> = .constant(nil)
+    /// A passage of a file in the pane's folder to add as a reference
+    /// (AgentFileQuote): a `path:line` tile beside the composer's files.
+    var fileReference: Binding<AgentFileQuote?> = .constant(nil)
     var onSent: (String) -> Void = { _ in }
 
     /// Carries an image annotated in the viewer to this field.
@@ -2474,6 +2497,15 @@ private struct AgentComposer: View {
                 }
             }
             #endif
+        }
+        .onChange(of: fileReference.wrappedValue?.token, initial: true) {
+            guard let r = fileReference.wrappedValue, r.kind == .reference else { return }
+            fileReference.wrappedValue = nil
+            if !attachments.contains(where: { $0.path == r.place }) {
+                withAnimation(Motion.snappy) { attachments.append(Attachment(name: r.tileName, path: r.place)) }
+            }
+            notice = String(localized: "Added to the message as a reference")
+            draftFocus += 1
         }
         .onChange(of: restoredPrompt) { _, prompt in
             guard let prompt else { return }

@@ -76,6 +76,58 @@ enum HerdrQuote {
     }
 }
 
+/// A passage picked in the pane's Files preview (FileQuoteSheet), on its
+/// way to the pane's composer, as the desktop's dock sends it: Quote goes
+/// over the composer and on top of the message as a blockquote ending with
+/// where it is from; Add as Reference is a `path:line` file tile, sent in
+/// front of the message like the composer's other files (the agent works
+/// in that folder and reads the lines itself).
+struct AgentFileQuote: Equatable {
+    enum Kind: Equatable { case quote, reference }
+    let token = UUID()
+    var kind: Kind
+    /// The file, relative to the pane's folder.
+    var path: String
+    /// 1-based, inclusive.
+    var start: Int
+    var end: Int
+    var text: String
+
+    /// "NOTES.md:3", "NOTES.md:3-5".
+    var place: String { start > 0 ? path + ":" + (end > start ? "\(start)-\(end)" : "\(start)") : path }
+    /// A reference tile's name: "NOTES.md L5", "SKILL.md L158-160".
+    var tileName: String {
+        let n = (path as NSString).lastPathComponent
+        return start > 0 ? n + " L" + (end > start ? "\(start)-\(end)" : "\(start)") : n
+    }
+
+    /// The quote over the composer. Its text ends with where it is from,
+    /// so the message reads "> passage", ">", "> — NOTES.md:3", then what
+    /// was typed: the desktop's hdQuoteSend.
+    func agentQuote(paneID: String) -> AgentQuote {
+        let passage = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shown = passage.count > Cite.textMax ? String(passage.prefix(Cite.textMax - 1)) + "…" : passage
+        return AgentQuote(cite: Cite(messageId: "", threadId: paneID, text: shown), text: passage + "\n\n— " + place)
+    }
+
+    /// The lines a selection (UTF-16, in `text`) covers: 1-based, a
+    /// trailing line break not counted as the next line.
+    static func lines(of range: NSRange, in text: String) -> (start: Int, end: Int) {
+        let ns = text as NSString
+        let loc = min(max(range.location, 0), ns.length)
+        var endLoc = min(loc + max(range.length, 0), ns.length)
+        while endLoc > loc, ns.character(at: endLoc - 1) == 10 { endLoc -= 1 }
+        func line(_ at: Int) -> Int {
+            var n = 1
+            var i = 0
+            while i < at { if ns.character(at: i) == 10 { n += 1 }; i += 1 }
+            return n
+        }
+        let start = line(loc)
+        return (start, endLoc > loc ? line(endLoc - 1) : start)
+    }
+}
+
 /// A cite's jump in an agent's chat: the cite, and a token so the same
 /// card tapped twice jumps again.
 struct AgentCiteJump: Equatable {
@@ -88,4 +140,8 @@ extension EnvironmentValues {
     @Entry var herdrQuote: ((AgentQuote) -> Void)? = nil
     /// The cite of each message in the chat that quotes, by its id.
     @Entry var herdrCites: [String: Cite] = [:]
+    /// Quote a passage of a file in the pane's folder, or add it as a
+    /// reference (the Files sheet's preview); nil where there is no pane
+    /// composer, and the preview offers neither.
+    @Entry var herdrFileQuote: ((AgentFileQuote) -> Void)? = nil
 }

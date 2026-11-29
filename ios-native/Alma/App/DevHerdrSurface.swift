@@ -262,6 +262,9 @@ enum DevHerdrFixture {
     }
 
     /// The chat of the agent asking to run a command.
+    /// The one file in a pane's folder (`/api/herdr/files`).
+    static let notes = "# Release notes\n\nRun the hard labor skill before shipping a build.\n\nKeep the changelog short.\n\n这一段是中文说明，发布之前请先跑一遍测试。\n"
+
     static var chat: JSONValue {
         [
             "start": 0, "end": 4000,
@@ -630,9 +633,28 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 ["name": "tf", "description": "Build and upload to TestFlight", "source": "command"],
                 ["name": "skill:design-mockups", "description": "Render before/after mockups in the simulator", "source": "skill"],
             ]]
+        } else if path.hasPrefix("/api/herdr/files/content") {
+            // The pane's folder (AgentFilesModel): one Markdown file, for
+            // Quote and Add as Reference from its preview.
+            let file = URLComponents(string: path)?.queryItems?.first { $0.name == "path" }?.value ?? ""
+            guard file == "NOTES.md" else { return HTTPResponse(status: 404, headers: ["content-type": "application/json"], body: Data(#"{"error":"Not found"}"#.utf8)) }
+            json = ["content": .string(DevHerdrFixture.notes), "language": "markdown", "size": .number(Double(DevHerdrFixture.notes.utf8.count))]
+        } else if path.hasPrefix("/api/herdr/files/binary") {
+            return HTTPResponse(status: 200, headers: ["content-type": "text/markdown"], body: Data(DevHerdrFixture.notes.utf8))
+        } else if path.hasPrefix("/api/herdr/files") {
+            json = ["files": [["name": "NOTES.md", "path": "NOTES.md", "type": "file", "size": .number(Double(DevHerdrFixture.notes.utf8.count))]]]
         } else if path.hasPrefix("/api/herdr/rpc") {
             let method = body.flatMap { JSONValue.parse($0) }?["method"]?.string
             let params = body.flatMap { JSONValue.parse($0) }?["params"]
+            // What the agent was sent, one JSON string a line, for a UI
+            // test on the Mac to read back: ALMA_DEV_HERDR_PROMPT_LOG.
+            if method == "agent.prompt", let log = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_PROMPT_LOG"], !log.isEmpty,
+               let text = params?["text"]?.string, let line = try? JSONEncoder().encode(text) {
+                lock.withLock {
+                    if !FileManager.default.fileExists(atPath: log) { FileManager.default.createFile(atPath: log, contents: nil) }
+                    if let h = FileHandle(forWritingAtPath: log) { h.seekToEndOfFile(); h.write(line + Data("\n".utf8)); try? h.close() }
+                }
+            }
             let paneID = params?["pane_id"]?.string ?? ""
             var screen = paneID == "p9" ? DevHerdrFixture.agyScreen : paneID == "p1" ? (trust ? DevHerdrFixture.trustScreen : edit ? DevHerdrFixture.editScreen : DevHerdrFixture.screen) : ""
             // What the phone typed, echoed as a shell would: a line per

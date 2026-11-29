@@ -444,6 +444,10 @@ func (a *App) msgSelPill(c *ui.Context, p *theme.Palette, st *msgSelToolbar, ts 
 // msgQuickSend is the composer's pendingComposerSend: sent as is into an
 // empty composer, else put under the draft.
 func (a *App) msgQuickSend(threadID, text string) {
+	if hd := a.hdQuoteDraft(); threadID == "" && hd != nil {
+		a.hdQuoteAsk(hd, text) // a herdr chat: its pane's agent (hd_quote.go)
+		return
+	}
 	if d := a.draft[threadID]; strings.TrimSpace(d) != "" {
 		a.draft[threadID] = strings.TrimRight(d, " \t\r\n") + "\n" + text
 		return
@@ -453,6 +457,10 @@ func (a *App) msgQuickSend(threadID, text string) {
 
 // msgScratchText is 「加入参考」 for selected text.
 func (a *App) msgScratchText(text, threadID string) {
+	if hd := a.hdQuoteDraft(); threadID == "" && hd != nil {
+		a.hdQuoteFile(hd, &tkQuote{content: text}) // herdr has no scratch references: it is a quote
+		return
+	}
 	a.mxAddScratch("text", "", api.PjScratchPayload{Text: text}, threadID)
 }
 

@@ -6174,6 +6174,10 @@
             "agent_other": "ran {{count}} subagents",
             "other_one": "{{count}} other step",
             "other_other": "{{count}} other steps"
+        },
+        "quote": {
+            "refAdded": "Added to the message as a reference",
+            "refFull": "This message already has {{count}} attachments"
         }
     },
     "themePicker": {
