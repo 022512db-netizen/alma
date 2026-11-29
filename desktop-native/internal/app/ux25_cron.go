@@ -161,95 +161,23 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 		a.cronLoad(st)
 	}
 	if !st.loaded {
-		ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Padding(39, 0).Children(func() {
-			ic := ui.Icon(c, siLoaderCircle).Size(26, 26).TextColor(p.MutedForeground)
-			g4Spin(ic, ic)
-		})
+		sgSpinner(c, p, 26)
 		return
 	}
 	now := time.Now()
-	ui.Column(c).Gap(9.75).Children(func() {
+	sgStack(c, func() {
 		if st.err != "" {
-			g4Sm(c, st.err, p.Destructive)
+			sgInset(c, func() { g4Sm(c, st.err, p.Destructive) })
 		}
 		if len(st.jobs) == 0 && st.err == "" {
-			ui.Column(c).AlignItems(ui.Center).Padding(39, 0).Children(func() {
-				ui.Icon(c, snClock).Size(40, 40).TextColor(p.MutedForeground).Opacity(0.5).Margin(0, 0, 13, 0)
-				g4Text(c, T("settings.cron.empty", "No scheduled tasks"), 13, dnLH(13), 0, p.Foreground).Margin(0, 0, 6.5, 0)
+			sgEmpty(c, func() {
+				sgEmptyIcon(c, p, snClock, 40)
+				g4Text(c, T("settings.cron.empty", "No scheduled tasks"), 13, dnLH(13), 0, p.Foreground).Margin(0, 0, sgEmptyTextY, 0)
 				g4Xs(c, T("settings.cron.emptyHint", "Ask the agent to do something on a schedule, such as \"every morning at 9, summarize my inbox\"."), p.MutedForeground).TextAlign(ui.Center).MaxWidth(340)
 			})
 			return
 		}
-		for i := range st.jobs {
-			j := st.jobs[i]
-			a2Mark(c, p, "settings-cron-"+j.ID, sCard(c.Key("cron-"+j.ID), p, func() {
-				ui.Row(c).Gap(13).AlignItems(ui.Center).Children(func() {
-					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3.25).Children(func() {
-						fg := p.Foreground
-						if !j.Enabled {
-							fg = p.MutedForeground
-						}
-						g4Text(c, j.Name, textSm, 16.25, 500, fg).MaxLines(1).Ellipsis("…")
-						meta := cronSchedule(j)
-						if j.NextRunAt != nil {
-							if t := sbParseTime(*j.NextRunAt); t.After(now) {
-								meta += " · " + T("settings.cron.nextRun", "Next run in {{time}}", "time", sbFormatDistance(t, now))
-							}
-						}
-						if j.LastRunAt != nil {
-							if t := sbParseTime(*j.LastRunAt); !t.IsZero() {
-								meta += " · " + T("settings.cron.lastRun", "Last run {{time}} ago", "time", sbFormatDistance(t, now))
-							}
-						} else {
-							meta += " · " + T("settings.cron.neverRun", "Not run yet")
-						}
-						g4Xs(c, meta, p.MutedForeground).MaxLines(1).Ellipsis("…")
-						if r := cronResult(j); r != "" {
-							g4Xs(c, r, p.MutedForeground).MaxLines(1).Ellipsis("…").Opacity(0.8)
-						}
-					})
-					o := g4B{v: g4Outline, sm: true, icon: siChatPlay, label: T("settings.cron.runNow", "Run now"), disabled: st.running[j.ID]}
-					if st.running[j.ID] {
-						o.icon, o.spin = siLoaderCircle, true
-					}
-					if g4Btn(c.Key("cron-run-"+j.ID), p, o).Clicked() {
-						a.cronRun(st, j.ID)
-					}
-					hb := g4B{v: g4Outline, sm: true, icon: sbIClock, iconOnly: true, tip: T("settings.cron.history", "Recent runs")}
-					if st.open[j.ID] {
-						hb.v = g4Secondary
-					}
-					if j.RunCount > 0 && g4Btn(c.Key("cron-hist-"+j.ID), p, hb).Clicked() {
-						st.open[j.ID] = !st.open[j.ID]
-						if st.open[j.ID] {
-							a.cronLoadRuns(st, j.ID)
-						}
-					}
-					if tid := cronThread(j); tid != "" {
-						if g4Btn(c.Key("cron-open-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: siMemMessageSquare, iconOnly: true,
-							tip: T("settings.cron.openThread", "Open conversation")}).Clicked() {
-							a.d6OpenThread(tid)
-						}
-					}
-					if j.ExecutionMode == "main" && g4Btn(c.Key("cron-move-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: hdtIconArrowLeftRight,
-						iconOnly: true, tip: T("settings.cron.move", "Move to another conversation")}).Clicked() {
-						st.moveID, st.moveQ = j.ID, ""
-						st.move.open = true
-					}
-					if g4Btn(c.Key("cron-del-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: luTrash2, iconOnly: true,
-						tip: T("common.delete", "Delete")}).Clicked() {
-						st.delID = j.ID
-						st.del.open = true
-					}
-					if sSwitch(c.Key("cron-on-"+j.ID), p, j.Name, j.Enabled) {
-						a.cronToggle(st, i)
-					}
-				})
-				if st.open[j.ID] {
-					a.cronRunsView(c, p, st.runs[j.ID], now)
-				}
-			})) // a Settings search hit names the job (settings_search.go)
-		}
+		sgList(c, func() { a.cronJobs(c, p, st, now) })
 	})
 
 	a.cronMoveDialog(c, p, st)
@@ -266,6 +194,81 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 			}
 		})
 	})
+}
+
+// cronJobs is the scheduled tasks, a card each.
+func (a *App) cronJobs(c *ui.Context, p *theme.Palette, st *cronState, now time.Time) {
+	T := g4T
+	for i := range st.jobs {
+		j := st.jobs[i]
+		a2Mark(c, p, "settings-cron-"+j.ID, sCard(c.Key("cron-"+j.ID), p, func() {
+			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY).Margin(0, sgRowGapX-sgInlineX, 0, 0).Children(func() {
+					fg := p.Foreground
+					if !j.Enabled {
+						fg = p.MutedForeground
+					}
+					g4Text(c, j.Name, textSm, 16.25, 500, fg).MaxLines(1).Ellipsis("…")
+					meta := cronSchedule(j)
+					if j.NextRunAt != nil {
+						if t := sbParseTime(*j.NextRunAt); t.After(now) {
+							meta += " · " + T("settings.cron.nextRun", "Next run in {{time}}", "time", sbFormatDistance(t, now))
+						}
+					}
+					if j.LastRunAt != nil {
+						if t := sbParseTime(*j.LastRunAt); !t.IsZero() {
+							meta += " · " + T("settings.cron.lastRun", "Last run {{time}} ago", "time", sbFormatDistance(t, now))
+						}
+					} else {
+						meta += " · " + T("settings.cron.neverRun", "Not run yet")
+					}
+					g4Xs(c, meta, p.MutedForeground).MaxLines(1).Ellipsis("…")
+					if r := cronResult(j); r != "" {
+						g4Xs(c, r, p.MutedForeground).MaxLines(1).Ellipsis("…").Opacity(0.8)
+					}
+				})
+				o := g4B{v: g4Outline, sm: true, icon: siChatPlay, label: T("settings.cron.runNow", "Run now"), disabled: st.running[j.ID]}
+				if st.running[j.ID] {
+					o.icon, o.spin = siLoaderCircle, true
+				}
+				if g4Btn(c.Key("cron-run-"+j.ID), p, o).Clicked() {
+					a.cronRun(st, j.ID)
+				}
+				hb := g4B{v: g4Outline, sm: true, icon: sbIClock, iconOnly: true, tip: T("settings.cron.history", "Recent runs")}
+				if st.open[j.ID] {
+					hb.v = g4Secondary
+				}
+				if j.RunCount > 0 && g4Btn(c.Key("cron-hist-"+j.ID), p, hb).Clicked() {
+					st.open[j.ID] = !st.open[j.ID]
+					if st.open[j.ID] {
+						a.cronLoadRuns(st, j.ID)
+					}
+				}
+				if tid := cronThread(j); tid != "" {
+					if g4Btn(c.Key("cron-open-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: siMemMessageSquare, iconOnly: true,
+						tip: T("settings.cron.openThread", "Open conversation")}).Clicked() {
+						a.d6OpenThread(tid)
+					}
+				}
+				if j.ExecutionMode == "main" && g4Btn(c.Key("cron-move-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: hdtIconArrowLeftRight,
+					iconOnly: true, tip: T("settings.cron.move", "Move to another conversation")}).Clicked() {
+					st.moveID, st.moveQ = j.ID, ""
+					st.move.open = true
+				}
+				if g4Btn(c.Key("cron-del-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: luTrash2, iconOnly: true,
+					tip: T("common.delete", "Delete")}).Clicked() {
+					st.delID = j.ID
+					st.del.open = true
+				}
+				if sSwitch(c.Key("cron-on-"+j.ID), p, j.Name, j.Enabled) {
+					a.cronToggle(st, i)
+				}
+			})
+			if st.open[j.ID] {
+				a.cronRunsView(c, p, st.runs[j.ID], now)
+			}
+		})) // a Settings search hit names the job (settings_search.go)
+	}
 }
 
 // cronRunsLimit is how many runs a card shows.
@@ -288,14 +291,14 @@ func (a *App) cronLoadRuns(st *cronState, id string) {
 // its conversation opens it (Discord: a run's conversation could not be
 // found — an isolated run writes into a "⏰ Cron" thread the sidebar hides).
 func (a *App) cronRunsView(c *ui.Context, p *theme.Palette, runs []api.CronRunRecord, now time.Time) {
-	ui.Column(c).Gap(4.875).Margin(9.75, 0, 0, 0).Padding(9.75, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
+	ui.Column(c).Gap(sgChipGap).Padding(sgStackY, 0, 0, 0).BorderWidth(sgRule, 0, 0, 0).BorderColor(p.Border).Children(func() {
 		if runs == nil {
 			ic := ui.Icon(c, siLoaderCircle).Size(13, 13).TextColor(p.MutedForeground)
 			g4Spin(ic, ic)
 			return
 		}
 		for _, r := range runs {
-			row := ui.Row(c.Key("run-"+r.ID)).Gap(8.125).AlignItems(ui.Center).Padding(3.25, 6.5).Radius(radiusSm)
+			row := ui.Row(c.Key("run-"+r.ID)).Gap(sgInlineX).AlignItems(ui.Center).Padding(sgCodePadY, sgCodePadX).Radius(sgCodeRadius)
 			if r.ThreadID != "" {
 				row.Cursor(ui.CursorPointer).Tooltip(g4T("settings.cron.openThread", "Open conversation"))
 				if row.Hovered() {

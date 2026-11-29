@@ -174,10 +174,7 @@ func (a *App) settingsHooks(c *ui.Context, p *theme.Palette) {
 		a.hkLoad(st)
 	}
 	if !st.loaded {
-		ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Padding(39, 0).Children(func() {
-			ic := ui.Icon(c, siLoaderCircle).Size(26, 26).TextColor(p.MutedForeground)
-			g4Spin(ic, ic)
-		})
+		sgSpinner(c, p, 26)
 		return
 	}
 	cfg := &st.edit
@@ -186,20 +183,20 @@ func (a *App) settingsHooks(c *ui.Context, p *theme.Palette) {
 		totalRules += len(cfg.Rules[ev])
 	}
 
-	ui.Column(c).Gap(13).Children(func() {
+	sgStack(c, func() {
 		// Header
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Padding(0, 13, 0, 0).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Children(func() {
+		sgToolbar(c, func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(sgChipIconX).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 				if len(cfg.Events) == 0 {
 					g4Sm(c, T("settings.hooks.noHooks", "No hooks configured"), p.MutedForeground)
 				} else {
 					g4Sm(c, T("settings.hooks.hooksCount", "", "count", len(cfg.Events)), p.MutedForeground)
 				}
 				if totalRules > 0 {
-					g4Sm(c, fmt.Sprintf("(%d %s)", totalRules, T("settings.hooks.rules", "rule(s)")), p.MutedForeground).Margin(0, 0, 0, 3.25)
+					g4Sm(c, fmt.Sprintf("(%d %s)", totalRules, T("settings.hooks.rules", "rule(s)")), p.MutedForeground)
 				}
 			})
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() {
 				if st.dirty {
 					if g4Btn(c.Key("hk-discard"), p, g4B{v: g4Outline, sm: true, px: 9.75, label: "Discard"}).Clicked() {
 						st.edit, st.dirty = st.cfg.Clone(), false
@@ -223,29 +220,28 @@ func (a *App) settingsHooks(c *ui.Context, p *theme.Palette) {
 			})
 		})
 
-		// Protocol hint
-		g4Xs(c, T("settings.hooks.protocol", ""), p.MutedForeground).Margin(0, 13, 0, 0)
-
-		// Config file path
-		if st.path != "" {
-			ui.Box(c).Padding(3.25, 6.5).Radius(3.25).Background(p.Muted).Children(func() {
-				g4Xs(c, st.path, p.MutedForeground).Font(theme.FontMono).MaxLines(1).Ellipsis("…")
-			})
-		}
+		// Protocol hint, and the config file's path under it: text in line
+		// with the cards' text.
+		sgInset(c, func() {
+			g4Xs(c, T("settings.hooks.protocol", ""), p.MutedForeground)
+			if st.path != "" {
+				ui.Box(c).Padding(sgCodePadY, sgCodePadX).Radius(sgCodeRadius).Background(p.Muted).AlignSelf(ui.Start).Shrink(1).MinWidth(0).Children(func() {
+					g4Xs(c, st.path, p.MutedForeground).Font(theme.FontMono).MaxLines(1).Ellipsis("…")
+				})
+			}
+		}).Gap(sgFieldY)
 
 		if len(cfg.Events) == 0 {
-			ui.Column(c).AlignItems(ui.Center).Padding(39, 0).Children(func() {
-				ui.Icon(c, siHKWebhook).Size(48, 48).TextColor(p.MutedForeground).Opacity(0.5).Margin(0, 0, 13, 0)
-				g4Text(c, T("settings.hooks.noHooksHint", ""), 13, dnLH(13), 0, p.MutedForeground).Margin(0, 0, 6.5, 0)
+			sgEmpty(c, func() {
+				sgEmptyIcon(c, p, siHKWebhook, 48)
+				g4Text(c, T("settings.hooks.noHooksHint", ""), 13, dnLH(13), 0, p.MutedForeground).Margin(0, 0, sgEmptyTextY, 0)
 				g4Xs(c, T("settings.hooks.addHooksHint", ""), p.MutedForeground)
 			})
 		} else {
-			ui.Scroll(c.Key("hk-list")).Height(460).Children(func() {
-				ui.Column(c).Gap(6.5).Padding(0, 13, 0, 0).Children(func() {
-					for _, ev := range cfg.Events {
-						a.hkEventCard(c.Key("ev-"+ev), p, st, ev)
-					}
-				})
+			sgList(c, func() {
+				for _, ev := range cfg.Events {
+					a.hkEventCard(c.Key("ev-"+ev), p, st, ev)
+				}
 			})
 		}
 
@@ -260,7 +256,7 @@ func (a *App) settingsHooks(c *ui.Context, p *theme.Palette) {
 			if st.newEvent != "" && !hkHas(avail, st.newEvent) {
 				st.newEvent = ""
 			}
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Padding(0, 13, 0, 0).Children(func() {
+			sgToolbar(c, func() {
 				ui.Box(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 					if v, ok := a.hkEventSelect(c, p, st, avail); ok {
 						st.newEvent = v
@@ -317,17 +313,17 @@ func (a *App) hkEventCard(c *ui.Context, p *theme.Palette, st *hkState, ev strin
 	open := st.expanded[ev]
 	rules := st.edit.Rules[ev]
 	sCard(c, p, func() {
-		ui.Column(c).Padding(0, 13).Margin(0, 0, 4.875, 0).Children(func() {
-			h := ui.ButtonBase(c.Key("hk-trig")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Label(ev)
+		ui.Column(c).Children(func() {
+			h := ui.ButtonBase(c.Key("hk-trig")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgInlineX).Label(ev)
 			rot := float32(0)
 			if open {
 				rot = 180
 			}
 			rot = fadeValue(h, hkChevKey{}, rot, hoverDuration)
 			h.Children(func() {
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
 					ui.Icon(c, siHKChevronDown).Size(14, 14).TextColor(p.Foreground).Rotate(rot)
-					ui.Box(c).Padding(1.625, 4.875).Radius(3.25).Background(p.Muted).Children(func() {
+					ui.Box(c).Padding(sgChipPadY, sgCodePadX).Radius(sgCodeRadius).Background(p.Muted).Children(func() {
 						g4Text(c, ev, textXs, 13, 600, p.Foreground).Font(theme.FontMono).MaxLines(1)
 					})
 					g4Sm(c, hkLabel(ev), p.MutedForeground).MaxLines(1)
@@ -340,20 +336,20 @@ func (a *App) hkEventCard(c *ui.Context, p *theme.Palette, st *hkState, ev strin
 			if !open {
 				return
 			}
-			ui.Column(c).Padding(9.75, 13, 0, 13).Children(func() {
-				ui.Column(c).Gap(6.5).Children(func() {
+			ui.Column(c).Padding(sgStackY, 0, 0, 0).Gap(sgFieldY).Children(func() {
+				ui.Column(c).Gap(sgFieldY).Children(func() {
 					for ri := range rules {
 						a.hkRule(c.Key(strconv.Itoa(ri)), p, st, ev, ri)
 					}
 				})
 				if g4Btn(c.Key("hk-add-rule"), p, g4B{v: g4Outline, sm: true, icon: siHKPlus, gap: 8.125, fs: textXs,
-					label: T("settings.hooks.addRule", "Add Rule")}).Margin(6.5, 0, 0, 0).AlignSelf(ui.Start).Clicked() {
+					label: T("settings.hooks.addRule", "Add Rule")}).AlignSelf(ui.Start).Clicked() {
 					st.edit.Rules[ev] = append(st.edit.Rules[ev], api.HKRule{Matcher: hkStr(".*"), Hooks: []api.HKCommand{}})
 					hkTouch(st)
 				}
 			})
 		})
-	}).Gap(6.5)
+	})
 }
 
 func hkStr(s string) *string { return &s }
@@ -371,7 +367,7 @@ func hkInput(c *ui.Context, p *theme.Palette, v *string, placeholder string, mon
 // hkTrash is the ghost size="icon" h-7 w-7 delete button: Trash2 12 in
 // muted-foreground, red-500 on hover.
 func hkTrash(c *ui.Context, p *theme.Palette, label string) bool {
-	d := ui.ButtonBase(c).Size(22.75, 22.75).Radius(swCardRadius).Center().Label(label).Shrink(0)
+	d := ui.ButtonBase(c).Size(sgIconBtn, sgIconBtn).Radius(sgCodeRadius).Center().Label(label).Shrink(0)
 	fg := p.MutedForeground
 	if d.Hovered() {
 		fg = g4Red500
@@ -388,8 +384,8 @@ func (a *App) hkRule(c *ui.Context, p *theme.Palette, st *hkState, ev string, ri
 	T := g4T
 	rule := &st.edit.Rules[ev][ri]
 	hint := hkHint(ev)
-	ui.Column(c).Gap(6.5).Padding(9.75).Border(1, p.Border).Radius(3.25).Children(func() {
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).Gap(sgNestGap).Padding(sgNestPad).Border(sgRule, p.Border).Radius(sgNestRadius).Children(func() {
+		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 				var in ui.Element
 				if rule.Matcher != nil {
@@ -406,7 +402,7 @@ func (a *App) hkRule(c *ui.Context, p *theme.Palette, st *hkState, ev string, ri
 					hkTouch(st)
 				}
 				if hint != "" {
-					g4Xs(c, T("settings.hooks.matcherHint", "")+": "+hint, p.MutedForeground).Margin(3.25, 0, 0, 0)
+					g4Xs(c, T("settings.hooks.matcherHint", "")+": "+hint, p.MutedForeground).Margin(sgChipGap, 0, 0, 0)
 				}
 			})
 			g4Badge(c, p, g4BadgeSecondary, fmt.Sprintf("%d %s", len(rule.Hooks), T("settings.hooks.commands", "command(s)")), nil)
@@ -416,9 +412,9 @@ func (a *App) hkRule(c *ui.Context, p *theme.Palette, st *hkState, ev string, ri
 			}
 		})
 		// Commands
-		ui.Column(c).Gap(4.875).Padding(0, 0, 0, 6.5).Children(func() {
+		ui.Column(c).Gap(sgChipGap).Padding(0, 0, 0, sgIconX).Children(func() {
 			if len(rule.Hooks) == 0 {
-				g4Xs(c, T("settings.hooks.noCommands", ""), p.MutedForeground).Italic().Padding(3.25, 0)
+				g4Xs(c, T("settings.hooks.noCommands", ""), p.MutedForeground).Italic().Padding(sgCodePadY, 0)
 				return
 			}
 			for ci := range rule.Hooks {
@@ -439,7 +435,7 @@ func (a *App) hkRule(c *ui.Context, p *theme.Palette, st *hkState, ev string, ri
 func (a *App) hkCommand(c *ui.Context, p *theme.Palette, st *hkState, ev string, ri, ci int) {
 	T := g4T
 	cmd := &st.edit.Rules[ev][ri].Hooks[ci]
-	ui.Row(c).Gap(6.5).AlignItems(ui.Center).Padding(6.5).Radius(3.25).Background(p.Muted.Alpha(0.3)).Children(func() {
+	ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Padding(sgIconX).Radius(sgCodeRadius).Background(p.Muted.Alpha(0.3)).Children(func() {
 		ui.Icon(c, siHKTerminal).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
 		in := hkInput(c.Key("command"), p, &cmd.Command, T("settings.hooks.commandHint", ""), true).Grow(1).Shrink(1).MinWidth(0)
 		if in.Changed() {
@@ -525,8 +521,8 @@ func (a *App) hkEventSelect(c *ui.Context, p *theme.Palette, st *hkState, avail 
 	s := &a.sw
 	ss := s.selState("hk-event")
 	T := g4T
-	trig := ui.ButtonBase(c.Key("hk-event")).Height(swControlH).Padding(6.5, 9.75).Radius(swCardRadius).
-		Border(1, p.Input).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6.5).
+	trig := ui.ButtonBase(c.Key("hk-event")).Height(swControlH).Padding(0, sgInputPadX).Radius(swCardRadius).
+		Border(sgRule, p.Input).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgIconX).
 		Label(T("settings.hooks.selectEvent", "Select hook event")).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	if p.Dark {
 		bg := p.Input.Alpha(0.3)
@@ -628,7 +624,7 @@ func (a *App) hkEventSelect(c *ui.Context, p *theme.Palette, st *hkState, avail 
 
 // hkEventItem is an item's text: the mono event, then its muted label.
 func hkEventItem(c *ui.Context, p *theme.Palette, ev string) {
-	ui.Row(c).AlignItems(ui.Center).Gap(12.9).MinWidth(0).Children(func() {
+	ui.Row(c).AlignItems(ui.Center).Gap(sgStackY).MinWidth(0).Children(func() {
 		g4Xs(c, ev, p.Foreground).Font(theme.FontMono).MaxLines(1)
 		g4Xs(c, hkLabel(ev), p.MutedForeground).MaxLines(1)
 	})

@@ -313,7 +313,7 @@ func (a *App) brOaMCPBadge(c *ui.Context, p *theme.Palette, st *mcState, s api.M
 		o.spin = true
 		mcBadge(c, o)
 	case b.err != "":
-		ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(sgChipGap).AlignItems(ui.Center).Children(func() {
 			mcBadge(c, mcB{fg: ui.Hex("#ffffff"), bg: p.Destructive, label: T("settings.mcp.oauth.error", "Auth Error"), icon: brOaIShieldX, isz: 12}).Tooltip(b.err)
 			if brOaSmallBtn(c.Key("retry"), p, btnOutline, brOaILogIn, false, T("settings.mcp.oauth.retry", "Retry"), false, 19.5).Clicked() {
 				a.brOaMCStart(b, s.ID, s.Config.URL)
@@ -330,7 +330,7 @@ func (a *App) brOaMCPBadge(c *ui.Context, p *theme.Palette, st *mcState, s api.M
 		}
 		mcBadge(c, mcGreen(p, T("settings.mcp.oauth.authorized", "Authorized"), brOaIShieldCheck)).Tooltip(tip)
 	case b.status != nil && b.status.NeedsReauth:
-		ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(sgChipGap).AlignItems(ui.Center).Children(func() {
 			mcBadge(c, mcB{fg: brOaAmber600.Alpha(0.8), border: brOaAmber600.Alpha(0.3), label: T("settings.mcp.oauth.needsReauth", "Needs Re-auth"), icon: brOaIShieldAlert, isz: 12}).
 				Tooltip(T("settings.mcp.oauth.needsReauthHint", "OAuth token expired or invalid"))
 			if brOaSmallBtn(c.Key("reauth"), p, btnOutline, brOaILogIn, false, T("settings.mcp.oauth.reauthorize", "Re-authorize"), false, 19.5).Clicked() {

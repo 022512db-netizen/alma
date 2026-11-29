@@ -63,15 +63,15 @@ func (a *App) n1SkillFoldersCard(c *ui.Context, p *theme.Palette) {
 		return // settings && onUpdate
 	}
 	sCard(c, p, func() {
-		ui.Column(c).Gap(4.875).Padding(0, 13, 9.75, 13).Children(func() {
+		ui.Column(c).Gap(sgTextY).Children(func() {
 			g4Text(c, i18n.T("settings.skills.folders.title", "Skill folders from other tools"), textSm, 16.25, 600, p.Foreground)
 			g4Xs(c, i18n.T("settings.skills.folders.description", ""), p.MutedForeground)
 		})
-		ui.Column(c).Gap(6.5).Padding(0, 13).Children(func() {
+		ui.Column(c).Gap(sgFieldY).Children(func() {
 			for _, f := range n1SkillFolders {
 				label := i18n.T(f.key, f.fb)
 				on := a.n1SkillFolderOn(f.source)
-				ui.Row(c.Key("n1-skf-" + f.folder)).AlignItems(ui.Center).Gap(9.75).Children(func() {
+				ui.Row(c.Key("n1-skf-" + f.folder)).AlignItems(ui.Center).Gap(sgInlineX).Children(func() {
 					g4Sm(c, label, p.Foreground).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start)
 					// The chip keeps its width (shrink-0) up to max-w-[200px].
 					ui.Box(c).Shrink(0).Children(func() { g4PathChip(c, p, f.path, 200) })
@@ -88,5 +88,5 @@ func (a *App) n1SkillFoldersCard(c *ui.Context, p *theme.Palette) {
 				})
 			}
 		})
-	}).Margin(0, 13, 0, 0)
+	})
 }

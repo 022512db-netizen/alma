@@ -125,7 +125,7 @@ func cuRelative(iso *string) string {
 
 // cuBox is the rounded-md border-border/60 bg-muted/N px-3 py-2 panel.
 func cuBox(c *ui.Context, p *theme.Palette, wash float32) ui.Element {
-	return ui.Row(c).Padding(6.5, 9.75).Radius(swCardRadius).Border(1, p.Border.Alpha(0.6)).Background(p.Muted.Alpha(wash))
+	return ui.Row(c).Padding(sgTilePad, sgNotePad).Radius(sgNestRadius).Border(sgRule, p.Border.Alpha(0.6)).Background(p.Muted.Alpha(wash))
 }
 
 // cuStatusIcon is CheckCircle2 text-green-500 or XCircle text-destructive.
@@ -150,20 +150,22 @@ func (a *App) settingsComputerUse(c *ui.Context, p *theme.Palette) {
 	}
 	available := st.helper != nil && st.helper.Available
 
-	ui.Column(c).Gap(13).Children(func() {
+	sgStack(c, func() {
 		sCard(c, p, func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, siCUCpu).Size(13, 13).TextColor(p.MutedForeground)
-				g4Text(c, g4T("settings.computerUse.title", "Computer Use"), 13, dnLH(13), 500, p.Foreground)
+			ui.Column(c).Gap(sgTextY).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, siCUCpu).Size(13, 13).TextColor(p.MutedForeground)
+					g4Text(c, g4T("settings.computerUse.title", "Computer Use"), 13, dnLH(13), 500, p.Foreground)
+				})
+				g4Rich(c, textSm, 16.25, p.MutedForeground,
+					g4T("settings.computerUse.desc1", ""), "`Alma Computer Use.app`", g4T("settings.computerUse.desc2", ""))
 			})
-			g4Rich(c, textSm, 16.25, p.MutedForeground,
-				g4T("settings.computerUse.desc1", ""), "`Alma Computer Use.app`", g4T("settings.computerUse.desc2", ""))
 
 			// Helper status
-			ui.Column(c).Gap(6.5).Children(func() {
+			ui.Column(c).Gap(sgFieldY).Children(func() {
 				cuCaption(c, p, g4T("settings.computerUse.helperSection", "Helper"))
-				cuBox(c, p, 0.3).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+				cuBox(c, p, 0.3).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgInlineX).Children(func() {
+					ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 						cuStatusIcon(c, p, available)
 						path := g4T("settings.computerUse.helperPathMissing", "(not found — run `pnpm build:computer-use`)")
 						if st.helper != nil && st.helper.HelperPath != nil {
@@ -178,9 +180,9 @@ func (a *App) settingsComputerUse(c *ui.Context, p *theme.Palette) {
 			})
 
 			// Permissions
-			ui.Column(c).Gap(6.5).Children(func() {
+			ui.Column(c).Gap(sgFieldY).Children(func() {
 				cuCaption(c, p, g4T("settings.computerUse.permissionsSection", "Permissions"))
-				ui.Row(c).Gap(6.5).Children(func() {
+				ui.Row(c).Gap(sgInlineX).Children(func() {
 					perm := func(label string, ok bool) {
 						cuBox(c, p, 0.3).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 							g4Sm(c, label, p.Foreground)
@@ -191,16 +193,15 @@ func (a *App) settingsComputerUse(c *ui.Context, p *theme.Palette) {
 					perm(g4T("settings.computerUse.screenRecording", "Screen Recording"), st.perms != nil && st.perms.ScreenRecording)
 				})
 				if st.perms != nil && st.perms.FocusGuard != nil && st.perms.FocusGuard.ArmFailures > 0 {
-					ui.Row(c).Gap(6.5).AlignItems(ui.Start).Padding(6.5, 9.75).Radius(swCardRadius).
-						Border(1, p.Destructive.Alpha(0.4)).Background(p.Destructive.Alpha(0.1)).Children(func() {
-						ui.Icon(c, siCUShieldAlert).Size(11.375, 11.375).TextColor(p.Destructive).Margin(1.625, 0, 0, 0).Shrink(0)
-						ui.Column(c).Gap(1.625).Shrink(1).MinWidth(0).Children(func() {
+					sgNote(c, p.Destructive.Alpha(0.4), p.Destructive.Alpha(0.1)).Children(func() {
+						ui.Icon(c, siCUShieldAlert).Size(11.375, 11.375).TextColor(p.Destructive).Margin(sgNoteIconY, 0, 0, 0).Shrink(0)
+						ui.Column(c).Gap(sgTextY).Shrink(1).MinWidth(0).Children(func() {
 							g4Text(c, g4T("settings.computerUse.focusGuardTitle", "Focus protection is not active"), textXs, 13, 500, p.Destructive)
 							g4Xs(c, g4T("settings.computerUse.focusGuardBody", ""), p.Destructive.Alpha(0.9))
 						})
 					})
 				}
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Margin(3.25, 0, 0, 0).Children(func() {
+				ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Wrap().Children(func() {
 					icon := siCUShieldCheck
 					if st.granting {
 						icon = siLoaderCircle
@@ -235,7 +236,7 @@ func (a *App) settingsComputerUse(c *ui.Context, p *theme.Palette) {
 			})
 
 			// Toggles
-			ui.Column(c).Gap(9.75).Children(func() {
+			ui.Column(c).Gap(sgFieldY).Children(func() {
 				strict := s.get("computerUseStrictApproval") == true
 				logging := s.get("computerUseActionLogging") == true
 				pip := s.get("computerUsePipEnabled") != false
@@ -257,12 +258,12 @@ func (a *App) settingsComputerUse(c *ui.Context, p *theme.Palette) {
 					}
 				}
 			})
-		}).Gap(32.5)
+		})
 
 		// Approvals
 		sCard(c, p, func() {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgInlineX).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, siCUShieldCheck).Size(13, 13).TextColor(p.MutedForeground)
 					g4Text(c, g4T("settings.computerUse.approvedApps", "Approved apps"), 13, dnLH(13), 500, p.Foreground)
 					g4Xs(c, fmt.Sprintf("(%d)", len(st.approvals)), p.MutedForeground)
@@ -278,9 +279,9 @@ func (a *App) settingsComputerUse(c *ui.Context, p *theme.Palette) {
 			}
 			ui.Column(c).Children(func() {
 				for i, ap := range st.approvals {
-					row := ui.Row(c.Key(ap.BundleID)).Padding(6.5, 0).AlignItems(ui.Center).Justify(ui.SpaceBetween)
+					row := ui.Row(c.Key(ap.BundleID)).Padding(sgRowPadY, 0).Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween)
 					if i > 0 {
-						row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.6))
+						row.BorderWidth(sgRule, 0, 0, 0).BorderColor(p.Border.Alpha(0.6))
 					}
 					row.Children(func() {
 						ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
@@ -291,7 +292,7 @@ func (a *App) settingsComputerUse(c *ui.Context, p *theme.Palette) {
 							g4Sm(c, name, p.Foreground)
 							g4Xs(c, ap.BundleID, p.MutedForeground).Font(theme.FontMono)
 						})
-						ui.Row(c).Gap(9.75).AlignItems(ui.Center).Shrink(0).Children(func() {
+						ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() {
 							g4Xs(c, g4T("settings.computerUse.usedLast", "{{count}}× used · last {{last}}",
 								"count", ap.UseCount, "last", cuRelative(ap.LastUsedAt)), p.MutedForeground)
 							if g4Btn(c.Key("revoke"), p, g4B{v: g4Danger, sm: true, icon: siCUTrash2, iconSize: 11.375, gap: 9.75,
@@ -302,7 +303,7 @@ func (a *App) settingsComputerUse(c *ui.Context, p *theme.Palette) {
 					})
 				}
 			})
-		}).Gap(29.25)
+		})
 	})
 
 	a.g4Modal(c, p, "cu-revoke", &st.revoke, true, func(panel ui.Element) {
@@ -326,13 +327,13 @@ func (a *App) settingsComputerUse(c *ui.Context, p *theme.Palette) {
 // description, the Switch at the right. It reports a toggle.
 func cuToggle(c *ui.Context, p *theme.Palette, icon *ui.SVG, title, desc string, on bool) bool {
 	toggled := false
-	cuBox(c, p, 0.2).AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(13).Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+	cuBox(c, p, 0.2).AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(sgRowGapX).Children(func() {
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY).Children(func() {
+			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, icon).Size(11.375, 11.375).TextColor(p.Foreground).Shrink(0)
 				g4Text(c, title, textSm, 16.25, 500, p.Foreground)
 			})
-			g4Xs(c, desc, p.MutedForeground).Margin(1.625, 0, 0, 0)
+			g4Xs(c, desc, p.MutedForeground)
 		})
 		toggled = sSwitch(c, p, title, on)
 	})

@@ -24,16 +24,18 @@ func (a *App) settingsMCP(c *ui.Context, p *theme.Palette) {
 		st.asked = true
 		a.mcLoad(st)
 	}
-	_, wh := c.Size()
-	root := ui.Column(c).Height(wh - 145)
-	// The custom Dialog's backdrop-blur-[3px] is g4Modal's shade (it
-	// covers the whole window, as Electron's fixed overlay does).
-	root.Children(func() {
+	// The page's pieces sit on the page column (sgPage), sgCardGap apart:
+	// the heading, the tab strip, the toolbar and the list. The custom
+	// Dialog's backdrop-blur-[3px] is g4Modal's shade (it covers the whole
+	// window, as Electron's fixed overlay does).
+	sgInset(c, func() {
 		sH3(c, p, T("settings.mcp.title", "MCP Servers"), 0).Shrink(0)
 		g4Sm(c, T("settings.mcp.description", "Manage Model Context Protocol (MCP) servers for extended AI capabilities"), p.MutedForeground).Shrink(0)
+	}).Gap(sgTextY)
 
-		// TabsList grid-cols-2
-		ui.Row(c).Margin(19.5, 0, 0, 0).Padding(3.25).Radius(7.375).Background(p.Muted).AlignItems(ui.Center).Shrink(0).Children(func() {
+	// TabsList grid-cols-2
+	sgBlock(c, func() {
+		sgTabs(c, p).Children(func() {
 			if mcTrigger(c.Key("mc-tab-market"), p, siMCStore, T("settings.mcp.marketplace", "Marketplace"), st.tab == "marketplace") {
 				st.tab = "marketplace"
 			}
@@ -41,21 +43,19 @@ func (a *App) settingsMCP(c *ui.Context, p *theme.Palette) {
 				st.tab = "installed"
 			}
 		})
-		ui.Column(c).Margin(13, 0, 0, 0).Grow(1).MinHeight(0).Children(func() {
-			if st.tab == "installed" {
-				a.mcInstalledTab(c, p, st)
-			} else {
-				a.mcMarketTab(c, p, st)
-			}
-		})
 	})
+	if st.tab == "installed" {
+		a.mcInstalledTab(c, p, st)
+	} else {
+		a.mcMarketTab(c, p, st)
+	}
 	a.mcDialogs(c, p, st)
 }
 
 // mcTrigger is a TabsTrigger filling half the grid: icon 16, gap-2,
 // centered.
 func mcTrigger(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, active bool) bool {
-	b := ui.ButtonBase(c).Height(26).Padding(4.875, 9.75).Radius(4.125).Gap(6.5).AlignItems(ui.Center).Justify(ui.Center).
+	b := ui.ButtonBase(c).Height(26).Padding(sgTabPadY, sgTabPadX).Radius(sgTabRadius).Gap(sgIconX).AlignItems(ui.Center).Justify(ui.Center).
 		Grow(1).Basis(0).Label(label)
 	fg := p.MutedForeground
 	if active {
@@ -90,7 +90,7 @@ type mcB struct {
 }
 
 func mcBadge(c *ui.Context, o mcB) ui.Element {
-	b := ui.Row(c).Padding(1.625, 8.125).Radius(999).AlignItems(ui.Center).Gap(3.25).Shrink(0).Border(1, o.border).Background(o.bg)
+	b := ui.Row(c).Padding(sgChipPadY, sgChipPadX).Radius(999).AlignItems(ui.Center).Gap(sgChipIconX).Shrink(0).Border(1, o.border).Background(o.bg)
 	return b.Children(func() {
 		if o.icon != nil {
 			ic := ui.Icon(c, o.icon).Size(o.isz, o.isz).TextColor(o.fg).Shrink(0)
@@ -134,8 +134,8 @@ func (a *App) mcAddServerBtn(c *ui.Context, p *theme.Palette, st *mcState) {
 func (a *App) mcMarketTab(c *ui.Context, p *theme.Palette, st *mcState) {
 	T := g4T
 	if st.mkErr != "" { // MCPMarketplace: an SWR error replaces the list
-		ui.Column(c).AlignItems(ui.Center).Padding(39, 0).Gap(13).Children(func() {
-			g4Sm(c, T("settings.mcp.fetchError", "Failed to fetch MCP marketplace"), g4Red500)
+		sgEmpty(c, func() {
+			g4Sm(c, T("settings.mcp.fetchError", "Failed to fetch MCP marketplace"), g4Red500).Margin(0, 0, sgEmptyIconY, 0)
 			if g4Btn(c.Key("mc-retry"), p, g4B{v: g4Outline, icon: siMCRefreshCw, gap: 9.75, px: 11.7,
 				label: T("common.refresh", "Refresh")}).Clicked() {
 				a.mcLoadMarket(st)
@@ -143,11 +143,11 @@ func (a *App) mcMarketTab(c *ui.Context, p *theme.Palette, st *mcState) {
 		})
 		return
 	}
-	ui.Row(c).Gap(9.75).AlignItems(ui.Center).Padding(0, 13, 0, 0).Shrink(0).Children(func() {
+	sgToolbar(c, func() {
 		ui.Box(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			g4Input(c.Key("mc-search"), p, &st.search, T("settings.mcp.searchPlaceholder", "Search MCP servers...")).
-				Padding(3.25, 9.75, 3.25, 29.25)
-			ui.Icon(c, siMCSearch).Size(13, 13).TextColor(p.MutedForeground).Absolute().Left(9.75).Top((swControlH - 13) / 2)
+				Padding(sgInputPadY, sgInputPadX, sgInputPadY, sgInputPadX+13+sgIconX)
+			ui.Icon(c, siMCSearch).Size(13, 13).TextColor(p.MutedForeground).Absolute().Left(sgInputPadX).Top((swControlH - 13) / 2)
 		})
 		ui.Column(c).Width(180).Shrink(0).Children(func() {
 			opts := []selOpt{{"all", T("settings.mcp.allCategories", "All Categories")}}
@@ -172,25 +172,20 @@ func (a *App) mcMarketTab(c *ui.Context, p *theme.Palette, st *mcState) {
 		a.mcAddServerBtn(c, p, st)
 	})
 	if st.mkLoading && len(st.market) == 0 {
-		ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Padding(39, 0).Children(func() {
-			ic := ui.Icon(c, siLoaderCircle).Size(26, 26).TextColor(p.MutedForeground)
-			g4Spin(ic, ic)
-		})
+		sgSpinner(c, p, 26)
 		return
 	}
 	list := mcFiltered(st)
-	ui.Scroll(c.Key("mc-mlist")).Margin(13, 0, 0, 0).Height(400).Shrink(0).Children(func() {
-		ui.Column(c).Gap(9.75).Padding(0, 13, 0, 0).Children(func() {
-			if len(list) == 0 {
-				ui.Row(c).Justify(ui.Center).Padding(39, 0).Children(func() {
-					g4Sm(c, T("settings.mcp.noServersFound", "No MCP servers found"), p.MutedForeground)
-				})
-				return
-			}
-			for _, s := range list {
-				a.mcMarketCard(c.Key("mk-"+s.ID), p, st, s)
-			}
+	if len(list) == 0 {
+		sgEmpty(c, func() {
+			g4Sm(c, T("settings.mcp.noServersFound", "No MCP servers found"), p.MutedForeground)
 		})
+		return
+	}
+	sgList(c, func() {
+		for _, s := range list {
+			a.mcMarketCard(c.Key("mk-"+s.ID), p, st, s)
+		}
 	})
 }
 
@@ -198,44 +193,41 @@ func (a *App) mcMarketCard(c *ui.Context, p *theme.Palette, st *mcState, s api.M
 	T := g4T
 	installed := mcInstalled(st, s.Name)
 	sCard(c, p, func() {
-		ui.Row(c).AlignItems(ui.Start).Justify(ui.SpaceBetween).Padding(0, 13).Children(func() {
-			ui.Column(c).Gap(1.625).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).MinWidth(0).Children(func() {
-					g4Text(c, s.Name, 13, 19.5, 600, p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
-					if s.Verified {
-						mcBadge(c, mcSecondary(p, T("settings.mcp.verified", "Verified"), siMCCircleCheckBig, 12))
-					}
-					if s.Featured {
-						g4Badge(c, p, g4BadgeDefault, T("settings.mcp.featured", "Featured"), nil)
-					}
-				})
-				ui.Row(c).AlignItems(ui.Center).Children(func() {
-					g4Xs(c, T("settings.mcp.by", "by")+" "+s.Author, p.MutedForeground).MaxLines(1)
-					if s.Category != "" {
-						g4Xs(c, "• "+s.Category, p.MutedForeground).MaxLines(1).Margin(0, 0, 0, 6.5)
-					}
-				})
-			})
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Margin(0, 0, 0, 6.5).Shrink(0).Children(func() {
-				if s.URL != "" {
-					if mcIconBtn(c.Key("mk-ext"), p, siMCExternalLink, T("settings.mcp.viewDocs", "View Documentation"), ui.Color{}, false, false).Clicked() {
-						openExternalWeb(s.URL)
-					}
+		sgCardHead(c, func() {
+			ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).MinWidth(0).Children(func() {
+				g4Text(c, s.Name, 13, 19.5, 600, p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+				if s.Verified {
+					mcBadge(c, mcSecondary(p, T("settings.mcp.verified", "Verified"), siMCCircleCheckBig, 12))
 				}
-				if installed {
-					mcBadge(c, mcGreen(p, T("settings.mcp.installed", "Installed"), siMCCircleCheckBig))
-					return
-				}
-				if g4Btn(c.Key("mk-inst"), p, g4B{v: g4Primary, sm: true, icon: siMCDownload, gap: 8.125,
-					label: T("settings.mcp.install", "Install")}).Clicked() {
-					a.mcOpenInstall(st, s)
+				if s.Featured {
+					g4Badge(c, p, g4BadgeDefault, T("settings.mcp.featured", "Featured"), nil)
 				}
 			})
+			ui.Row(c).AlignItems(ui.Center).Children(func() {
+				g4Xs(c, T("settings.mcp.by", "by")+" "+s.Author, p.MutedForeground).MaxLines(1)
+				if s.Category != "" {
+					g4Xs(c, "• "+s.Category, p.MutedForeground).MaxLines(1).Margin(0, 0, 0, sgBadgeX)
+				}
+			})
+		}, func() {
+			if s.URL != "" {
+				if mcIconBtn(c.Key("mk-ext"), p, siMCExternalLink, T("settings.mcp.viewDocs", "View Documentation"), ui.Color{}, false, false).Clicked() {
+					openExternalWeb(s.URL)
+				}
+			}
+			if installed {
+				mcBadge(c, mcGreen(p, T("settings.mcp.installed", "Installed"), siMCCircleCheckBig))
+				return
+			}
+			if g4Btn(c.Key("mk-inst"), p, g4B{v: g4Primary, sm: true, icon: siMCDownload, gap: 8.125,
+				label: T("settings.mcp.install", "Install")}).Clicked() {
+				a.mcOpenInstall(st, s)
+			}
 		})
-		ui.Column(c).Padding(0, 13).Gap(6.5).Children(func() {
+		ui.Column(c).Gap(sgFieldY).Children(func() {
 			g4Sm(c, s.Description, p.MutedForeground).MaxLines(2).Ellipsis("…")
 			if len(s.Tags) > 0 {
-				ui.Row(c).Wrap().Gap(3.25).Children(func() {
+				ui.Row(c).Wrap().Gap(sgChipGap).Children(func() {
 					for i, t := range s.Tags {
 						if i == 5 {
 							g4Badge(c, p, g4BadgeOutline, "+"+strconv.Itoa(len(s.Tags)-5), nil)
@@ -246,7 +238,7 @@ func (a *App) mcMarketCard(c *ui.Context, p *theme.Palette, st *mcState, s api.M
 				})
 			}
 		})
-	}).Gap(14.625)
+	})
 }
 
 // ---- Installed ----
@@ -254,16 +246,16 @@ func (a *App) mcMarketCard(c *ui.Context, p *theme.Palette, st *mcState, s api.M
 func (a *App) mcInstalledTab(c *ui.Context, p *theme.Palette, st *mcState) {
 	T := g4T
 	if !st.loaded { // MCPInstalledServers isLoading
-		a2Spinner(c, p, 26, 39)
+		sgSpinner(c, p, 26)
 		return
 	}
-	ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Padding(0, 13, 0, 0).Height(swControlH).Shrink(0).Children(func() {
+	sgToolbar(c, func() {
 		head := T("settings.mcp.serversCount", "{{count}} server(s) installed", "count", len(st.servers))
 		if len(st.servers) == 0 {
 			head = T("settings.mcp.noServersInstalled", "No MCP servers installed")
 		}
-		g4Sm(c, head, p.MutedForeground)
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+		g4Sm(c, head, p.MutedForeground).Grow(1).Shrink(1).MinWidth(0)
+		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() {
 			if len(st.resources) > 0 {
 				if g4Btn(c.Key("mc-res"), p, g4B{v: g4Outline, px: 11.7, icon: siMCFolderOpen, gap: 9.75,
 					label: T("settings.mcp.viewResources", "Resources") + " (" + strconv.Itoa(len(st.resources)) + ")"}).Clicked() {
@@ -273,10 +265,10 @@ func (a *App) mcInstalledTab(c *ui.Context, p *theme.Palette, st *mcState) {
 			}
 			a.mcAddServerBtn(c, p, st)
 		})
-	})
+	}).Height(swControlH)
 	if len(st.servers) == 0 {
-		ui.Column(c).AlignItems(ui.Center).Padding(39, 0).Children(func() {
-			ui.Icon(c, siMCServer).Size(39, 39).TextColor(p.MutedForeground).Opacity(0.5).Margin(0, 0, 13, 0)
+		sgEmpty(c, func() {
+			sgEmptyIcon(c, p, siMCServer, 39)
 			g4Text(c, T("settings.mcp.noServersHint", "Install servers from the Marketplace or add one manually"), 13, 18.2, 0, p.MutedForeground)
 		})
 		return
@@ -285,12 +277,10 @@ func (a *App) mcInstalledTab(c *ui.Context, p *theme.Palette, st *mcState) {
 	for _, r := range st.resources {
 		resCount[r.ServerName]++
 	}
-	ui.Scroll(c.Key("mc-ilist")).Margin(13, 0, 0, 0).Height(400).Shrink(0).Children(func() {
-		ui.Column(c).Gap(9.75).Padding(0, 13, 0, 0).Children(func() {
-			for _, s := range st.servers {
-				a.mcServerCard(c.Key("sv-"+s.ID), p, st, s, resCount[s.Name])
-			}
-		})
+	sgList(c, func() {
+		for _, s := range st.servers {
+			a.mcServerCard(c.Key("sv-"+s.ID), p, st, s, resCount[s.Name])
+		}
 	})
 }
 
@@ -314,8 +304,8 @@ func (a *App) mcServerCard(c *ui.Context, p *theme.Palette, st *mcState, s api.M
 	T := g4T
 	busy := st.reconnecting[s.Name]
 	sCard(c, p, func() {
-		ui.Column(c).Padding(0, 13).Gap(3.25).Children(func() {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).MinWidth(0).Children(func() {
+		ui.Column(c).Gap(sgTextY).Children(func() {
+			ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).MinWidth(0).Children(func() {
 				g4Text(c, s.Name, 13, 19.5, 600, p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 				mcStatusBadge(c, p, s.Status)
 				if nres > 0 {
@@ -327,9 +317,9 @@ func (a *App) mcServerCard(c *ui.Context, p *theme.Palette, st *mcState, s api.M
 				g4Xs(c, s.Description, p.MutedForeground)
 			}
 		})
-		ui.Column(c).Padding(0, 13).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6.5).Children(func() {
-				ui.Box(c).Padding(3.25, 6.5).Radius(3.25).Background(p.Muted).MaxWidth(654.5 * 0.6).Shrink(1).MinWidth(0).Children(func() {
+		ui.Column(c).Gap(sgFieldY).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgInlineX).Children(func() {
+				ui.Box(c).Padding(sgCodePadY, sgCodePadX).Radius(sgCodeRadius).Background(p.Muted).MaxWidth(654.5 * 0.6).Shrink(1).MinWidth(0).Children(func() {
 					var spans []ui.Span
 					if s.Config.IsStdio() {
 						spans = append(spans, ui.Span{Text: s.Config.Command, Font: theme.FontMono, Size: textXs, Color: p.Foreground})
@@ -341,7 +331,7 @@ func (a *App) mcServerCard(c *ui.Context, p *theme.Palette, st *mcState, s api.M
 					}
 					ui.RichText(c, spans...).FontSize(textXs).LineHeight(13 / textXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 				})
-				ui.Row(c).Gap(3.25).AlignItems(ui.Center).Shrink(0).Children(func() {
+				ui.Row(c).Gap(sgChipGap).AlignItems(ui.Center).Shrink(0).Children(func() {
 					if s.Status != "connected" {
 						ic := siMCPlugZap
 						if busy {
@@ -366,12 +356,11 @@ func (a *App) mcServerCard(c *ui.Context, p *theme.Palette, st *mcState, s api.M
 				})
 			})
 			if s.LastError != "" {
-				ui.Row(c).Margin(6.5, 0, 0, 0).Padding(6.5).Radius(3.25).Background(g4Red500.Alpha(0.1)).Border(1, g4Red500.Alpha(0.2)).
-					Gap(4.875).AlignItems(ui.Start).Children(func() {
-					ui.Icon(c, siMCCircleAlert).Size(12, 12).TextColor(g4Red500).Margin(1.625, 0, 0, 0).Shrink(0)
+				sgNote(c, g4Red500.Alpha(0.2), g4Red500.Alpha(0.1)).Children(func() {
+					ui.Icon(c, siMCCircleAlert).Size(12, 12).TextColor(g4Red500).Margin(sgNoteIconY, 0, 0, 0).Shrink(0)
 					g4Xs(c, s.LastError, g4Red500).Shrink(1).MinWidth(0)
 				})
 			}
 		})
-	}).Gap(11.375)
+	})
 }

@@ -57,37 +57,32 @@ func (a *App) settingsAppshots(c *ui.Context, p *theme.Palette) {
 	supported := st.snap.supported
 	spin := st.warming || st.pending != nil
 
-	ui.Column(c).Gap(19.5).Children(func() {
+	sgStack(c, func() {
 		// Hero
 		sCard(c, p, func() {
-			ui.Box(c).Size(39, 39).Radius(swCardRadius).Background(p.Primary.Alpha(0.1)).Center().Shrink(0).Children(func() {
-				ui.Icon(c, siASHCamera).Size(24, 24).TextColor(p.Primary)
+			ui.Row(c).Gap(sgStackY).AlignItems(ui.Start).Children(func() {
+				ui.Box(c).Size(39, 39).Radius(sgNestRadius).Background(p.Primary.Alpha(0.1)).Center().Shrink(0).Children(func() {
+					ui.Icon(c, siASHCamera).Size(24, 24).TextColor(p.Primary)
+				})
+				ui.Column(c).Gap(sgTextY).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+					g4Text(c, T("settings.appshots.heroTitle", ""), 13, 16.25, 500, p.Foreground)
+					g4Rich(c, textSm, 16.25, p.MutedForeground,
+						T("settings.appshots.heroDesc1", ""), "**"+T("settings.appshots.heroDescStrong", "")+"**", T("settings.appshots.heroDesc2", ""))
+				})
 			})
-			ui.Column(c).Gap(3.25).MinWidth(0).Children(func() {
-				g4Text(c, T("settings.appshots.heroTitle", ""), 13, 16.25, 500, p.Foreground)
-				g4Rich(c, textSm, 16.25, p.MutedForeground,
-					T("settings.appshots.heroDesc1", ""), "**"+T("settings.appshots.heroDescStrong", "")+"**", T("settings.appshots.heroDesc2", ""))
-			})
-		}).Gap(9.75).AlignItems(ui.Start)
+		})
 
 		if !supported {
 			sCard(c, p, func() {
-				ui.Icon(c, siASShieldAlert).Size(18, 18).TextColor(g4Amber600).Margin(1.625, 0, 0, 0).Shrink(0)
-				g4Sm(c, T("settings.appshots.unsupportedNotice", ""), p.MutedForeground)
-			}).Gap(9.75).AlignItems(ui.Start).Border(1, g4Amber500.Alpha(0.4)).Background(g4Amber500.Alpha(0.05))
+				ui.Row(c).Gap(sgStackY).AlignItems(ui.Start).Children(func() {
+					ui.Icon(c, siASShieldAlert).Size(18, 18).TextColor(g4Amber600).Margin(sgNoteIconY, 0, 0, 0).Shrink(0)
+					g4Sm(c, T("settings.appshots.unsupportedNotice", ""), p.MutedForeground).Shrink(1)
+				})
+			}).Border(sgRule, g4Amber500.Alpha(0.4)).Background(g4Amber500.Alpha(0.05))
 		}
 
-		sCard(c, p, func() {
-			row := func(i int, left func(), right func()) {
-				r := ui.Row(c).AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(13).Padding(13)
-				if i > 0 {
-					r.BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
-				}
-				r.Children(func() {
-					ui.Column(c).Gap(3.25).Grow(1).Shrink(1).MinWidth(0).Children(left)
-					right()
-				})
-			}
+		sGroup(c, p, "", func() {
+			row := func(_ int, left, right func()) { sgRowFree(c, p, left, right) }
 			// Hotkey
 			row(0, func() {
 				g4Text(c, T("settings.appshots.hotkey", "Hotkey"), textSm, 16.25, 500, p.Foreground)
@@ -160,7 +155,7 @@ func (a *App) settingsAppshots(c *ui.Context, p *theme.Palette) {
 					}()
 				}
 			})
-		}).Gap(19.5)
+		})
 	})
 }
 
@@ -168,15 +163,15 @@ func (a *App) settingsAppshots(c *ui.Context, p *theme.Palette) {
 // (disabled:opacity-50, no list), with the optional Loader2 12
 // opacity-60 spinner before the value.
 func g4SelectTrigger(c *ui.Context, p *theme.Palette, label string, spin, disabled bool) ui.Element {
-	trig := ui.ButtonBase(c).Height(swControlH).Padding(6.5, 9.75).Radius(swCardRadius).
-		Border(1, p.Input).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6.5).Label(label).Disabled(disabled).
+	trig := ui.ButtonBase(c).Height(swControlH).Padding(0, sgInputPadX).Radius(swCardRadius).
+		Border(sgRule, p.Input).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgIconX).Label(label).Disabled(disabled).
 		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	// disabled:opacity-50 is mygo's Disabled (paint.go halves it).
 	if p.Dark {
 		trig.Background(p.Input.Alpha(0.3))
 	}
 	trig.Children(func() {
-		ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(sgChipIconX).AlignItems(ui.Center).Children(func() {
 			if spin {
 				g4Spin(trig, ui.Icon(c, siLoaderCircle).Size(9.75, 9.75).TextColor(p.Foreground).Opacity(0.6))
 			}

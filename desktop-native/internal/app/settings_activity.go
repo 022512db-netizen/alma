@@ -419,7 +419,7 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 	enabled := activityBool(cfg, "enabled", false)
 	now := c.Now()
 
-	page := ui.Column(c.Key("activity-page")).Gap(13)
+	page := ui.Column(c.Key("activity-page")).Gap(sgCardGap) // sgStack, kept as an element for g3Mounted
 	if g3Mounted(page) {
 		// The SWR hooks revalidate on mount.
 		a.activityFetchStatus(st, nil)
@@ -456,9 +456,9 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 	page.Children(func() {
 		// Hero: the switch and live status.
 		sCard(c, p, func() {
-			ui.Row(c).AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(13).Children(func() {
-				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(sgRowGapX).Children(func() {
+				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(sgTextY).Children(func() {
+					ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, siActivity17Activity).Size(18, 18).TextColor(fg).Shrink(0)
 						ui.Text(c, T("settings.activityRecorder.title", "Activity Recorder")).FontSize(13).FontWeight(600).LineHeight(1.5).TextColor(fg)
 						if running {
@@ -468,9 +468,9 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 							activityPill(c, p, false, T("settings.activityRecorder.screenLocked", "screen locked"))
 						}
 					})
-					ui.Text(c, activityDesc(runtime.GOOS)).FontSize(textSm).LineHeight(lhSm).TextColor(muted).Margin(3.25, 0, 0, 0)
+					ui.Text(c, activityDesc(runtime.GOOS)).FontSize(textSm).LineHeight(lhSm).TextColor(muted)
 				})
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Shrink(0).Children(func() {
+				ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() {
 					if st.toggling {
 						sp := ui.Box(c.Key("spin"))
 						sp.Children(func() {
@@ -489,10 +489,10 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 				})
 			})
 			if st.toggleErr != "" {
-				ui.Text(c, st.toggleErr).FontSize(textXs).LineHeight(lhXs).TextColor(activityRed(p)).Margin(6.5, 0, 0, 0)
+				ui.Text(c, st.toggleErr).FontSize(textXs).LineHeight(lhXs).TextColor(activityRed(p))
 			}
 			if enabled {
-				ui.Row(c).Gap(9.75).Margin(13, 0, 0, 0).Children(func() {
+				ui.Row(c).Gap(sgInlineX).Children(func() {
 					sessions := 0
 					if status != nil && status.SessionCount != nil {
 						sessions = *status.SessionCount
@@ -510,8 +510,8 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 					activityStat(c, p, siActivityZap, T("settings.activityRecorder.statCurrentSession", "Current session"), cur)
 					activityStat(c, p, siActivityFocus, T("settings.activityRecorder.statFrontApp", "Front app"), front)
 				})
-				ui.Column(c).Margin(9.75, 0, 0, 0).Children(func() {
-					ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(0, 0, 3.25, 0).Children(func() {
+				ui.Column(c).Gap(sgChipGap).Children(func() {
+					ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgInlineX).Children(func() {
 						ui.RichText(c).FontSize(textXs).LineHeight(lhXs).TextColor(muted).Children(func() {
 							ui.Text(c, T("settings.activityRecorder.storageUsedLabel", "Storage used:")+" ")
 							ui.Text(c, activityBytes(totalBytes)).FontWeight(500).TextColor(fg)
@@ -539,7 +539,7 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 						a.activityFetchPerms(st)
 					}
 				})
-				ui.Column(c).Gap(6.5).Margin(9.75, 0, 0, 0).Children(func() {
+				ui.Column(c).Gap(sgFieldY).Children(func() {
 					detail := pm.ScreenRecording
 					if activityPermRow(c.Key("perm-screen"), p, T("settings.activityRecorder.screenRecording", "Screen Recording"), pm.ScreenRecording == "granted", detail) {
 						a.activityOpenPerm(st, "screen")
@@ -558,7 +558,7 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 		// Capture.
 		sCard(c, p, func() {
 			activityH4(c, fg, siActivity17Zap, T("settings.activityRecorder.captureSection", "Capture"))
-			ui.Column(c).Gap(9.75).Margin(9.75, 0, 0, 0).Children(func() {
+			ui.Column(c).Gap(sgStackY).Children(func() {
 				type field struct {
 					key, label, hint string
 					def, lo, hi      float64
@@ -572,7 +572,7 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 					{"jpegQuality", T("settings.activityRecorder.jpegQualityLabel", ""), T("settings.activityRecorder.jpegQualityHint", ""), 55, 30, 95},
 				}
 				for i := 0; i < len(fields); i += 2 {
-					ui.Row(c).Gap(9.75).AlignItems(ui.Start).Children(func() {
+					ui.Row(c).Gap(sgFieldX).AlignItems(ui.Start).Children(func() {
 						for _, f := range fields[i : i+2] {
 							ui.Column(c.Key(f.key)).Grow(1).Basis(0).MinWidth(0).Children(func() {
 								if n, ok := a.activityNumberField(c, p, st, f.key, f.label, f.hint, activityNum(cfg, f.key, f.def), f.lo, f.hi, !enabled); ok {
@@ -597,8 +597,8 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 				if v, ok := activitySwitchRow(c.Key("input"), p, T("settings.activityRecorder.inputMonitorLabel", ""), T("settings.activityRecorder.inputMonitorHint", ""), activityBool(cfg, "enableInputMonitor", true), !enabled); ok {
 					a.activityUpdate(map[string]any{"enableInputMonitor": v})
 				}
-				grid := ui.Row(c.Key("ocr-grid")).Gap(9.75).AlignItems(ui.Start).Margin(13, 0, 0, 0)
-				col := (grid.LayoutBounds().W - 2*9.75) / 3
+				grid := ui.Row(c.Key("ocr-grid")).Gap(sgFieldX).AlignItems(ui.Start)
+				col := (grid.LayoutBounds().W - 2*sgFieldX) / 3
 				grid.Children(func() {
 					ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 						activityFieldLabel(c, p, T("settings.activityRecorder.ocrLanguagesLabel", ""))
@@ -626,43 +626,46 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 				})
 				// The user's own redaction rules, on top of the built-in keys /
 				// tokens / cards (piiRedactor.ts): one regex per line.
-				ui.Column(c.Key("redact")).Margin(13, 0, 0, 0).Children(func() {
+				ui.Column(c.Key("redact")).Children(func() {
 					activityFieldLabel(c, p, T("settings.activityRecorder.ocrRedactLabel", "Redaction rules"))
 					rules := strings.Join(activityList(cfg, "ocrRedactRules"), "\n")
 					if !st.rulesFocus {
 						st.rules = rules
 					}
-					ta := x2TaGrip(c.Key("rules"), p, 52, func() ui.Element {
-						return ui.TextAreaBase(c, &st.rules).Lines(1, 1000).MinHeight(52).Padding(6.5, 9.75)
+					ta := x2TaGrip(c.Key("rules"), p, sgAreaH, func() ui.Element {
+						return ui.TextAreaBase(c, &st.rules).Lines(1, 1000).MinHeight(sgAreaH).Padding(sgAreaPadY, sgInputPadX)
 					}) // x2_textarea.go
 					g3Field(ta, p, "1[3-9]\\d{9}\n\\d{17}[\\dXx]").Radius(swCardRadius).Font(theme.FontMono).Disabled(!enabled)
 					st.rulesFocus = ta.Focused()
 					if ta.Changed() {
 						a.activityUpdate(map[string]any{"ocrRedactRules": activitySplit(st.rules, activityNewline)})
 					}
-					sDesc(c, p, T("settings.activityRecorder.ocrRedactHint", "One regular expression per line. Matching text is replaced with [REDACTED] before it is saved."), 0).Margin(3.25, 0, 0, 0)
+					sDesc(c, p, T("settings.activityRecorder.ocrRedactHint", "One regular expression per line. Matching text is replaced with [REDACTED] before it is saved."), 0).Margin(sgChipGap, 0, 0, 0)
 				})
 			})
 		}
 
 		// Privacy: sensitive apps.
 		sCard(c, p, func() {
-			activityH4(c, fg, siActivity17ShieldAlert, T("settings.activityRecorder.sensitiveAppsSection", "Sensitive apps (never captured)"))
-			sDesc(c, p, activitySensitiveAppsHint(runtime.GOOS), 0).Margin(3.25, 0, 0, 0)
+			activityHead(c, fg, siActivity17ShieldAlert, T("settings.activityRecorder.sensitiveAppsSection", "Sensitive apps (never captured)"), func() {
+				sDesc(c, p, activitySensitiveAppsHint(runtime.GOOS), 0)
+			})
 			apps := strings.Join(activityList(cfg, "sensitiveApps"), "\n")
 			if !st.appsFocus {
 				st.apps = apps
 			}
-			ta := x2TaGrip(c.Key("apps"), p, 52, func() ui.Element { return ui.TextAreaBase(c, &st.apps).Lines(1, 1000).MinHeight(52).Padding(6.5, 9.75) }) // x2_textarea.go
+			ta := x2TaGrip(c.Key("apps"), p, sgAreaH, func() ui.Element {
+				return ui.TextAreaBase(c, &st.apps).Lines(1, 1000).MinHeight(sgAreaH).Padding(sgAreaPadY, sgInputPadX)
+			}) // x2_textarea.go
 			g3Field(ta, p, activitySensitiveAppsPlaceholder(runtime.GOOS)).Radius(swCardRadius).
-				Font(theme.FontMono).Margin(6.5, 0, 0, 0).Disabled(!enabled)
+				Font(theme.FontMono).Disabled(!enabled)
 			// Apps dragged from Finder land here as their bundle IDs.
 			if enabled {
 				if files := ta.DroppedFiles(); len(files) > 0 {
 					a.activityAddApps(st, files)
 				}
 				if ta.FileDragOver() {
-					ta.Border(1, p.Ring)
+					ta.Border(sgRule, p.Ring)
 				}
 			}
 			st.appsFocus = ta.Focused()
@@ -670,7 +673,7 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 				a.activityUpdate(map[string]any{"sensitiveApps": activitySplit(st.apps, activityNewline)})
 			}
 			if runtime.GOOS == "darwin" { // it reads a .app's bundle ID
-				ui.Row(c.Key("apps-add")).Margin(6.5, 0, 0, 0).Children(func() {
+				ui.Row(c.Key("apps-add")).Children(func() {
 					if g3SmallIconButton(c, p, false, siPromptsPlus, 13, T("settings.activityRecorder.addApp", "Add App…"), !enabled).Clicked() {
 						a.activityPickApps(st)
 					}
@@ -681,7 +684,7 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 		// Storage quota.
 		sCard(c, p, func() {
 			activityH4(c, fg, siActivity17Database, T("settings.activityRecorder.storageQuotaSection", "Storage quota"))
-			ui.Row(c).Gap(9.75).AlignItems(ui.Start).Margin(9.75, 0, 0, 0).Children(func() {
+			ui.Row(c).Gap(sgFieldX).AlignItems(ui.Start).Children(func() {
 				ui.Column(c.Key("max")).Grow(1).Basis(0).MinWidth(0).Children(func() {
 					mb := math.Round(maxBytes / (1024 * 1024))
 					if n, ok := a.activityNumberField(c, p, st, "maxStorageMB", T("settings.activityRecorder.maxStorageLabel", ""), T("settings.activityRecorder.maxStorageHint", ""), mb, 100, 200_000, !enabled); ok {
@@ -697,7 +700,7 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 					g3ShellInput(c.Key("dir-in"), p, &dir, "").ReadOnly(true).Font(theme.FontMono)
 				})
 			})
-			ui.Text(c, T("settings.activityRecorder.tieringHint", "")).FontSize(11).LineHeight(czDenLH()).TextColor(muted.Alpha(0.8)).Margin(6.5, 0, 0, 0)
+			ui.Text(c, T("settings.activityRecorder.tieringHint", "")).FontSize(11).LineHeight(czDenLH()).TextColor(muted.Alpha(0.8))
 		})
 
 		// Recent sessions.
@@ -705,7 +708,7 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 			sCard(c, p, func() {
 				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 					activityH4(c, fg, siActivity17Clock, T("settings.activityRecorder.recentSessions", "Recent sessions"))
-					ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(sgChipGap).AlignItems(ui.Center).Children(func() {
 						if st.failed > 0 || st.retrying {
 							n := fmt.Sprint(st.failed)
 							if st.failed >= activityFailedLimit {
@@ -721,7 +724,7 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 						}
 					})
 				})
-				ui.Column(c).Gap(6.5).Margin(9.75, 0, 0, 0).Children(func() {
+				ui.Column(c).Gap(sgFieldY).Children(func() {
 					for _, ss := range st.sessions {
 						if activitySessionRow(c.Key(ss.ID), p, ss, now, st.analyzing[ss.ID]) {
 							a.activityReanalyze(st, ss.ID)
@@ -733,11 +736,12 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 
 		// Danger zone.
 		danger := sCard(c, p, func() {
-			activityH4(c, p.Destructive, siActivity17Trash2, T("settings.activityRecorder.dangerZone", "Danger zone"))
-			sDesc(c, p, T("settings.activityRecorder.dangerZoneHint", ""), 0).Margin(3.25, 0, 0, 0)
+			activityHead(c, p.Destructive, siActivity17Trash2, T("settings.activityRecorder.dangerZone", "Danger zone"), func() {
+				sDesc(c, p, T("settings.activityRecorder.dangerZoneHint", ""), 0)
+			})
 			disabled := st.clearing || status == nil || (status.SessionCount != nil && *status.SessionCount == 0)
-			b := ui.ButtonBase(c.Key("clear")).Height(26).Padding(0, 9.75).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-				Gap(4.875).Margin(9.75, 0, 0, 0).Label(T("settings.activityRecorder.clearAllData", "Clear all activity data")).Disabled(disabled)
+			b := ui.ButtonBase(c.Key("clear")).Height(26).Padding(0, sgInputPadX).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
+				Gap(sgIconX).Label(T("settings.activityRecorder.clearAllData", "Clear all activity data")).Disabled(disabled)
 			polDenBtn(b, 26, false) // ui.density, size sm (cz)
 			g3OutlineLook(b, p, true, disabled)
 			col := g3OutlineFg(b, p, true, disabled)
@@ -748,16 +752,16 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 					ui.Icon(c, siActivityTrash2).Size(13, 13).TextColor(col)
 				}
 				ui.Text(c, T("settings.activityRecorder.clearAllData", "Clear all activity data")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
-					TextColor(col).Margin(0, 0, 0, 3.25)
+					TextColor(col)
 			})
 			if b.Clicked() && !disabled {
 				st.confirm = true
 			}
 		})
-		danger.Border(1, p.Destructive.Alpha(0.3))
+		danger.Border(sgRule, p.Destructive.Alpha(0.3))
 
 		if running {
-			sDesc(c, p, T("settings.activityRecorder.runningFooter", ""), 0)
+			sgInset(c, func() { sDesc(c, p, T("settings.activityRecorder.runningFooter", ""), 0) })
 		}
 	})
 
@@ -811,7 +815,7 @@ func activityPill(c *ui.Context, p *theme.Palette, recording bool, label string)
 			fg = ui.Hex("#ffb900")
 		}
 	}
-	pill := ui.Row(c).Gap(3.25).AlignItems(ui.Center).Padding(1.625, 6.5).Radius(999).Background(bg)
+	pill := ui.Row(c).Gap(sgChipIconX).AlignItems(ui.Center).Padding(sgChipPadY, sgChipPadX).Radius(999).Background(bg)
 	pill.Children(func() {
 		if recording {
 			// animate-pulse: opacity 1 → .5 → 1 over 2s, cubic-bezier(.4,0,.6,1).
@@ -834,28 +838,37 @@ func activityPill(c *ui.Context, p *theme.Palette, recording bool, label string)
 // activityStat is Stat: a rounded-md border-border/60 p-2 box, its xs
 // muted icon and label over a text-sm font-medium value.
 func activityStat(c *ui.Context, p *theme.Palette, icon *ui.SVG, label, value string) {
-	ui.Column(c).Grow(1).Basis(0).MinWidth(0).Padding(6.5).Radius(swCardRadius).Border(1, p.Border.Alpha(0.6)).Children(func() {
-		ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).Grow(1).Basis(0).MinWidth(0).Padding(sgTilePad).Radius(sgNestRadius).Border(sgRule, p.Border.Alpha(0.6)).Gap(sgTextY).Children(func() {
+		ui.Row(c).Gap(sgChipIconX).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icon).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
 			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 		})
-		ui.Text(c, value).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Margin(1.625, 0, 0, 0)
+		ui.Text(c, value).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
 	})
 }
 
 // activityH4 is h4.flex.items-center.gap-2.text-sm.font-semibold with its
 // 16px, 1.7-stroke icon.
 func activityH4(c *ui.Context, fg ui.Color, icon *ui.SVG, label string) {
-	ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 		ui.Icon(c, icon).Size(16, 16).TextColor(fg).Shrink(0)
 		ui.Text(c, label).FontSize(textSm).FontWeight(600).LineHeight(lhSm).TextColor(fg)
+	})
+}
+
+// activityHead is a card's activityH4 over its description (desc),
+// sgTextY apart.
+func activityHead(c *ui.Context, fg ui.Color, icon *ui.SVG, label string, desc func()) {
+	ui.Column(c).Gap(sgTextY).Children(func() {
+		activityH4(c, fg, icon, label)
+		desc()
 	})
 }
 
 // activityFieldLabel is label.text-xs.font-medium.text-muted-foreground
 // over an Input's mt-1.
 func activityFieldLabel(c *ui.Context, p *theme.Palette, s string) {
-	ui.Text(c, s).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, 0, 9.75, 0)
+	ui.Text(c, s).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, 0, sgFieldY, 0)
 }
 
 // activityNumberField is the tab's NumberField: label, NumberInput and
@@ -870,7 +883,7 @@ func (a *App) activityNumberField(c *ui.Context, p *theme.Palette, st *activityS
 	activityFieldLabel(c, p, label)
 	n, ok := g3NumberInput(c.Key(key+"-in"), p, d, value, lo, hi, true, disabled)
 	if hint != "" {
-		ui.Text(c, hint).FontSize(11).LineHeight(czDenLH()).TextColor(p.MutedForeground.Alpha(0.8)).Margin(1.625, 0, 0, 0)
+		ui.Text(c, hint).FontSize(11).LineHeight(czDenLH()).TextColor(p.MutedForeground.Alpha(0.8)).Margin(sgTextY, 0, 0, 0)
 	}
 	return n, ok
 }
@@ -879,8 +892,8 @@ func (a *App) activityNumberField(c *ui.Context, p *theme.Palette, st *activityS
 // (in its 13px parent's 18.2px line) over an xs muted hint, and a Switch.
 func activitySwitchRow(c *ui.Context, p *theme.Palette, label, hint string, on, disabled bool) (bool, bool) {
 	toggled := false
-	ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(9.75, 0, 0, 0).Children(func() {
-		ui.Column(c).Children(func() {
+	ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
+		ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
 			ui.Text(c, label).FontSize(textSm).LineHeight(dnLH(13) / textSm).TextColor(p.Foreground)
 			ui.Text(c, hint).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 		})
@@ -898,7 +911,7 @@ func activitySwitchRow(c *ui.Context, p *theme.Palette, label, hint string, on, 
 // activityGhostIcon is Button size="sm" variant="ghost" holding a 14px
 // icon (has-[>svg]:px-2.5).
 func activityGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, 8.125).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
+	b := ui.ButtonBase(c).Height(26).Padding(0, sgTinyPad).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
 	polDenBtn(b, 26, false) // ui.density, size sm (cz)
 	if b.Hovered() {
 		b.Background(p.Muted.Alpha(0.5))
@@ -910,7 +923,7 @@ func activityGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG) ui.Element
 // activityGhostText is a ghost sm button with an icon and a label; busy
 // spins the icon and disables it.
 func activityGhostText(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, busy bool) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, 8.125).Radius(swCardRadius).Gap(4.875).AlignItems(ui.Center).Shrink(0).Label(label).Disabled(busy)
+	b := ui.ButtonBase(c).Height(26).Padding(0, sgTinyPad).Radius(swCardRadius).Gap(sgIconX).AlignItems(ui.Center).Shrink(0).Label(label).Disabled(busy)
 	polDenBtn(b, 26, false) // ui.density, size sm (cz)
 	if b.Hovered() && !busy {
 		b.Background(p.Muted.Alpha(0.5))
@@ -930,8 +943,8 @@ func activityGhostText(c *ui.Context, p *theme.Palette, icon *ui.SVG, label stri
 // System Settings" button.
 func activityPermRow(c *ui.Context, p *theme.Palette, label string, granted bool, detail string) bool {
 	clicked := false
-	ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Padding(6.5).Radius(swCardRadius).Border(1, p.Border.Alpha(0.6)).Children(func() {
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgInlineX).Padding(sgTilePad).Radius(sgNestRadius).Border(sgRule, p.Border.Alpha(0.6)).Children(func() {
+		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 			if granted {
 				ui.Icon(c, siActivityShieldCheck).Size(15, 15).TextColor(ui.Hex("#00bc7d"))
 			} else {
@@ -942,14 +955,14 @@ func activityPermRow(c *ui.Context, p *theme.Palette, label string, granted bool
 		})
 		if !granted {
 			open := i18n.T("settings.activityRecorder.openSystemSettings", "Open System Settings")
-			b := ui.ButtonBase(c.Key("open")).Height(26).Padding(0, 8.125).Radius(swCardRadius).Gap(4.875).AlignItems(ui.Center).Label(open)
+			b := ui.ButtonBase(c.Key("open")).Height(26).Padding(0, sgTinyPad).Radius(swCardRadius).Gap(sgIconX).AlignItems(ui.Center).Shrink(0).Label(open)
 			polDenBtn(b, 26, false) // ui.density, size sm (cz)
 			if b.Hovered() {
 				b.Background(p.Muted.Alpha(0.5))
 			}
 			b.Transition(colorFade(hoverDuration)).Children(func() {
 				ui.Icon(c, siActivityExternalLink).Size(13, 13).TextColor(p.Foreground)
-				ui.Text(c, open).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).Margin(0, 0, 0, 3.25)
+				ui.Text(c, open).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 			})
 			clicked = b.Clicked()
 		}
@@ -964,7 +977,7 @@ func activityPermRow(c *ui.Context, p *theme.Palette, label string, granted bool
 func activitySessionRow(c *ui.Context, p *theme.Palette, s api.ActivitySession, now time.Time, analyzing bool) bool {
 	T := i18n.T
 	clicked := false
-	row := ui.Row(c).Padding(6.5).Gap(6.5).AlignItems(ui.Start).Radius(swCardRadius).Border(1, p.Border.Alpha(0.6))
+	row := ui.Row(c).Padding(sgTilePad).Gap(sgInlineX).AlignItems(ui.Start).Radius(sgNestRadius).Border(sgRule, p.Border.Alpha(0.6))
 	failed := s.AnalysisStatus == "failed"
 	row.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() { activitySessionText(c, p, s, now, failed) })
@@ -1007,15 +1020,15 @@ func activitySessionText(c *ui.Context, p *theme.Palette, s api.ActivitySession,
 	}
 	meta := T("settings.activityRecorder.sessionMeta", "{{when}} · {{duration}} · {{snapshots}} snapshots · {{events}} events",
 		"when", activityRelative(s.StartedAt, now), "duration", dur, "snapshots", s.SnapshotCount, "events", s.EventCount)
-	ui.Text(c, meta).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Margin(1.625, 0, 0, 0)
+	ui.Text(c, meta).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Margin(sgTextY, 0, 0, 0)
 	if failed {
 		msg := T("settings.activityRecorder.analysisFailed", "Analysis failed")
 		if s.AnalysisError != nil && *s.AnalysisError != "" {
 			msg += ": " + *s.AnalysisError
 		}
-		ui.Text(c, msg).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).MaxLines(2).Margin(1.625, 0, 0, 0)
+		ui.Text(c, msg).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).MaxLines(2).Margin(sgTextY, 0, 0, 0)
 	} else if s.AnalysisDescription != nil && *s.AnalysisDescription != "" {
-		ui.Text(c, *s.AnalysisDescription).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(0.8)).MaxLines(2).Margin(1.625, 0, 0, 0)
+		ui.Text(c, *s.AnalysisDescription).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(0.8)).MaxLines(2).Margin(sgTextY, 0, 0, 0)
 	}
 }
 

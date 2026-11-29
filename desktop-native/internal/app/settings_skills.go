@@ -211,10 +211,7 @@ func (a *App) settingsSkills(c *ui.Context, p *theme.Palette) {
 	}
 	if !st.loaded {
 		// isLoading: Loader2 h-8 w-8 centred in py-12.
-		ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Padding(39, 0).Children(func() {
-			ic := ui.Icon(c, siLoaderCircle).Size(26, 26).TextColor(p.MutedForeground)
-			g4Spin(ic, ic)
-		})
+		sgSpinner(c, p, 26)
 		return
 	}
 	// "/" (outside a text field) or ⌘F focuses the search.
@@ -234,18 +231,18 @@ func (a *App) settingsSkills(c *ui.Context, p *theme.Palette) {
 		}
 	}
 
-	ui.Column(c).Gap(13).Children(func() {
+	sgStack(c, func() {
 		a.skExtraction(c, p)
 		a.n1SkillFoldersCard(c, p) // n1: other tools' skill folders (a38188b1)
 
 		// Header
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Margin(0, 13, 0, 0).Children(func() {
+		sgToolbar(c, func() {
 			if len(st.skills) == 0 {
-				g4Sm(c, T("settings.skills.noSkills", "No skills found"), p.MutedForeground)
+				g4Sm(c, T("settings.skills.noSkills", "No skills found"), p.MutedForeground).Grow(1).Shrink(1).MinWidth(0)
 			} else {
-				g4Sm(c, T("settings.skills.skillsCount", "", "count", len(st.skills)), p.MutedForeground)
+				g4Sm(c, T("settings.skills.skillsCount", "", "count", len(st.skills)), p.MutedForeground).Grow(1).Shrink(1).MinWidth(0)
 			}
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() {
 				if g4Btn(c.Key("sk-refresh"), p, g4B{v: g4Outline, sm: true, icon: siSKRefreshCw, gap: 8.125, spin: st.refreshing,
 					label: T("settings.skills.refresh", "Refresh"), disabled: st.refreshing}).Clicked() {
 					a.skRefresh(st)
@@ -259,47 +256,48 @@ func (a *App) settingsSkills(c *ui.Context, p *theme.Palette) {
 
 		// Search
 		if len(st.skills) > 0 {
-			ui.Box(c).Margin(0, 13, 0, 0).Children(func() {
+			sgBlock(c, func() {
 				in := g4Input(c.Key("sk-search"), p, &st.query, T("settings.skills.searchPlaceholder", "")).
-					Padding(3.25, 9.75, 3.25, 26).FocusBind(&st.focus, 1)
+					Padding(sgInputPadY, sgInputPadX, sgInputPadY, sgInputPadX+14+sgIconX).FocusBind(&st.focus, 1)
 				_ = in
-				ui.Icon(c, siSKSearch).Size(14, 14).TextColor(p.MutedForeground).Absolute().Left(8.125).Top((swControlH - 14) / 2)
+				ui.Icon(c, siSKSearch).Size(14, 14).TextColor(p.MutedForeground).Absolute().Left(sgInputPadX).Top((swControlH - 14) / 2)
 				if st.query != "" {
-					g4Xs(c, fmt.Sprintf("%d/%d", total, len(st.skills)), p.MutedForeground).Absolute().Right(6.5).Top((swControlH - 13) / 2)
+					g4Xs(c, fmt.Sprintf("%d/%d", total, len(st.skills)), p.MutedForeground).Absolute().Right(sgInputPadX).Top((swControlH - 13) / 2)
 				}
 			})
 		}
 
 		if len(st.skills) == 0 {
-			ui.Column(c).AlignItems(ui.Center).Padding(39, 0).Children(func() {
-				ui.Icon(c, siSKSparkles).Size(48, 48).TextColor(p.MutedForeground).Opacity(0.5).Margin(0, 0, 13, 0)
-				g4Text(c, T("settings.skills.noSkillsHint", ""), 13, 18.2, 0, p.MutedForeground).Margin(0, 0, 6.5, 0)
+			sgEmpty(c, func() {
+				sgEmptyIcon(c, p, siSKSparkles, 48)
+				g4Text(c, T("settings.skills.noSkillsHint", ""), 13, 18.2, 0, p.MutedForeground).Margin(0, 0, sgEmptyTextY, 0)
 				g4Xs(c, T("settings.skills.addSkillsHint", ""), p.MutedForeground)
 			})
 		} else {
-			ui.Scroll(c.Key("sk-list")).Height(500).Children(func() {
-				ui.Column(c).Gap(19.5).Padding(0, 13, 0, 0).Children(func() {
-					if q != "" && total == 0 {
-						ui.Column(c).AlignItems(ui.Center).Padding(26, 0).Children(func() {
-							ui.Icon(c, siSKSearch).Size(32, 32).TextColor(p.MutedForeground).Opacity(0.5).Margin(0, 0, 6.5, 0)
-							g4Sm(c, T("settings.skills.noResults", ""), p.MutedForeground)
-						})
-					}
-					for i, src := range skSources {
-						if len(groups[i]) == 0 {
-							continue
+			sgBlock(c, func() {
+				ui.Column(c).Children(func() {
+					sgStack(c, func() {
+						if q != "" && total == 0 {
+							ui.Column(c).AlignItems(ui.Center).Padding(sgEmptyPadY, 0).Children(func() {
+								sgEmptyIcon(c, p, siSKSearch, 32)
+								g4Sm(c, T("settings.skills.noResults", ""), p.MutedForeground)
+							})
 						}
-						ui.Column(c.Key("sk-sec-" + src.src)).Gap(6.5).Children(func() {
-							ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+						for i, src := range skSources {
+							if len(groups[i]) == 0 {
+								continue
+							}
+							sgListGroup(c.Key("sk-sec-"+src.src), func() {
 								ui.Icon(c, src.icon).Size(14, 14).TextColor(p.MutedForeground)
 								g4Text(c, T(src.key, src.fb), textSm, 16.25, 500, p.MutedForeground)
 								g4Badge(c, p, g4BadgeSecondary, strconv.Itoa(len(groups[i])), nil)
+							}, func() {
+								for _, sk := range groups[i] {
+									a.skCard(c.Key(sk.ID), p, st, sk)
+								}
 							})
-							for _, sk := range groups[i] {
-								a.skCard(c.Key(sk.ID), p, st, sk)
-							}
-						})
-					}
+						}
+					})
 				})
 			})
 		}
@@ -333,25 +331,22 @@ func (a *App) skCard(c *ui.Context, p *theme.Palette, st *skState, sk api.SKSkil
 	T := g4T
 	open := st.expanded == sk.ID
 	sCard(c, p, func() {
-		ui.Row(c).AlignItems(ui.Start).Justify(ui.SpaceBetween).Padding(0, 13).Margin(0, 0, 4.875, 0).Children(func() {
-			ui.Column(c).Gap(3.25).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).MinWidth(0).Children(func() {
-					g4Text(c, sk.Name, textSm, 16.25, 600, p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
-					if sk.License != "" {
-						g4Badge(c, p, g4BadgeOutline, sk.License, nil)
-					}
-				})
-				g4Xs(c, sk.Description, p.MutedForeground).MaxLines(2).Ellipsis("…")
-			})
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Margin(0, 0, 0, 6.5).Shrink(0).Children(func() {
-				if sSwitch(c, p, sk.Name, sk.Enabled) {
-					a.skToggle(st, sk.ID, !sk.Enabled)
+		sgCardHead(c, func() {
+			ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).MinWidth(0).Children(func() {
+				g4Text(c, sk.Name, textSm, 16.25, 600, p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+				if sk.License != "" {
+					g4Badge(c, p, g4BadgeOutline, sk.License, nil)
 				}
 			})
+			g4Xs(c, sk.Description, p.MutedForeground).MaxLines(2).Ellipsis("…")
+		}, func() {
+			if sSwitch(c, p, sk.Name, sk.Enabled) {
+				a.skToggle(st, sk.ID, !sk.Enabled)
+			}
 		})
-		ui.Column(c).Padding(0, 13).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				b := ui.ButtonBase(c.Key("sk-view")).Height(19.5).Padding(0, 8.125).Radius(swCardRadius).AlignItems(ui.Center).
+		ui.Column(c).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgInlineX).Children(func() {
+				b := ui.ButtonBase(c.Key("sk-view")).Height(sgTinyBtn).Padding(0, sgTinyPad).Radius(sgCodeRadius).AlignItems(ui.Center).
 					Label(T("settings.skills.viewContent", "View Content")).Shrink(0)
 				if b.Hovered() {
 					b.Background(p.Muted.Alpha(0.5))
@@ -363,7 +358,7 @@ func (a *App) skCard(c *ui.Context, p *theme.Palette, st *skState, sk api.SKSkil
 				}
 				rot = fadeValue(b, skChevKey{}, rot, hoverDuration)
 				b.Children(func() {
-					ui.Icon(c, siSKChevronDown).Size(13, 13).TextColor(p.MutedForeground).Rotate(rot).Margin(0, 8.125, 0, 0)
+					ui.Icon(c, siSKChevronDown).Size(13, 13).TextColor(p.MutedForeground).Rotate(rot).Margin(0, sgTinyPad, 0, 0)
 					g4Text(c, T("settings.skills.viewContent", "View Content"), textXs, 13, 500, p.MutedForeground)
 				})
 				if b.Clicked() {
@@ -374,10 +369,10 @@ func (a *App) skCard(c *ui.Context, p *theme.Palette, st *skState, sk api.SKSkil
 						a.skLoadContent(st, sk.ID)
 					}
 				}
-				ui.Row(c).Gap(3.25).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+				ui.Row(c).Gap(sgChipGap).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 					g4PathChip(c, p, sk.Path, 240)
 					if sk.Source == "personal" {
-						d := ui.ButtonBase(c.Key("sk-trash")).Size(19.5, 19.5).Radius(swCardRadius).Center().Label(T("common.delete", "Delete")).Shrink(0)
+						d := ui.ButtonBase(c.Key("sk-trash")).Size(sgTinyBtn, sgTinyBtn).Radius(sgCodeRadius).Center().Label(T("common.delete", "Delete")).Shrink(0)
 						fg := p.MutedForeground
 						if d.Hovered() {
 							fg = g4Red500
@@ -393,10 +388,10 @@ func (a *App) skCard(c *ui.Context, p *theme.Palette, st *skState, sk api.SKSkil
 				})
 			})
 			if open {
-				box := ui.Box(c).Margin(6.5, 0, 0, 0).Radius(3.25).Background(p.Muted.Alpha(0.5)).MaxHeight(200).Clip()
+				box := ui.Box(c).Margin(sgFieldY, 0, 0, 0).Radius(sgNestRadius).Background(p.Muted.Alpha(0.5)).MaxHeight(200).Clip()
 				box.Children(func() {
 					ui.Scroll(c.Key("sk-content")).MaxHeight(200).Children(func() {
-						ui.Box(c).Padding(9.75).Children(func() {
+						ui.Box(c).Padding(sgNestPad).Children(func() {
 							if st.loading == sk.ID {
 								ic := ui.Icon(c, siLoaderCircle).Size(13, 13).TextColor(p.MutedForeground)
 								g4Spin(ic, ic)
@@ -412,7 +407,7 @@ func (a *App) skCard(c *ui.Context, p *theme.Palette, st *skState, sk api.SKSkil
 				})
 			}
 		})
-	}).Gap(6.5)
+	})
 }
 
 // skExtraction is the Auto Skill Extraction card (Card mr-4): the
@@ -445,8 +440,8 @@ func (a *App) skExtraction(c *ui.Context, p *theme.Palette) {
 		s.set("skillExtraction", m)
 	}
 	sCard(c, p, func() {
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Padding(0, 13, 9.75, 13).Margin(0, 0, 4.875, 0).Children(func() {
-			ui.Column(c).Gap(3.25).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgRowGapX).Children(func() {
+			ui.Column(c).Gap(sgTextY).Shrink(1).MinWidth(0).Children(func() {
 				g4Text(c, T("settings.skills.extraction.title", ""), textSm, 16.25, 600, p.Foreground)
 				g4Xs(c, T("settings.skills.extraction.description", ""), p.MutedForeground)
 			})
@@ -455,7 +450,7 @@ func (a *App) skExtraction(c *ui.Context, p *theme.Palette) {
 			}
 		})
 		if enabled {
-			ui.Column(c).Gap(6.5).Padding(0, 13).Children(func() {
+			ui.Column(c).Gap(sgFieldY).Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 					g4Text(c, T("settings.skills.extraction.minToolCalls", ""), textXs, 13, 500, p.MutedForeground)
 					g4Xs(c, strconv.Itoa(int(minCalls)), p.Foreground).FontWeight(500)
@@ -466,7 +461,7 @@ func (a *App) skExtraction(c *ui.Context, p *theme.Palette) {
 				g4Text(c, T("settings.skills.extraction.minToolCallsHint", ""), 11, dnLH(11), 0, p.MutedForeground)
 				// autoSave: off (the default) leaves an extracted skill a
 				// suggestion its message's card creates or dismisses.
-				ui.Row(c).AlignItems(ui.Center).Gap(6.5).Margin(6.5, 0, 0, 0).Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Gap(sgIconX).Margin(sgFieldY, 0, 0, 0).Children(func() {
 					lbl := T("settings.skills.extraction.autoSave", "")
 					if g4CheckBox(c.Key("sk-autosave"), p, lbl, autoSave) {
 						update("autoSave", !autoSave)
@@ -475,7 +470,7 @@ func (a *App) skExtraction(c *ui.Context, p *theme.Palette) {
 				})
 			})
 		}
-	}).Margin(0, 13, 0, 0)
+	})
 }
 
 // g4CheckBox is the bare Radix Checkbox: size-4 (13), 4px corners,
