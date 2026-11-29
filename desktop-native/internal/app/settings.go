@@ -193,9 +193,14 @@ func settingsMatch(t settingsTab, query string) bool {
 // showSettings opens the Settings window on tab (or keeps its tab when
 // empty), or brings it forward when it is open.
 func (a *App) showSettings(tab, anchor string) {
-	if a.rc.parent != nil { // Settings are this computer's (rc_host.go)
-		a.rc.parent.showSettings(tab, anchor)
-		return
+	if a.rc.parent != nil { // the host's Settings (rc_settings.go)
+		t, ok := a.rcSettingsTab(tab)
+		if !ok {
+			a.rc.parent.showSettings(tab, anchor)
+			return
+		}
+		tab = t
+		go a.rcLoadSettings() // read again each time: the host may have changed them
 	}
 	if tab != "" {
 		a.settingsTab = tab
@@ -216,13 +221,19 @@ func (a *App) openSettingsWindow() {
 		return // headless: SettingsView is driven by the tests
 	}
 	a.sw.opening = true
-	a.c3LoginSync(true) // c3_login.go: the login item as the OS has it
+	if a.rc.parent == nil {
+		a.c3LoginSync(true) // c3_login.go: the login item as the OS has it
+	}
 	// Not from inside a frame: the main window's Update runs it next.
 	go a.win.Update(func() {
 		a.sw.opening = false
 		mac := runtime.GOOS == "darwin"
+		title := "Settings"
+		if a.rcRemote() {
+			title += " — " + a.rcHostName()
+		}
 		opts := mygo.WindowOptions{
-			Title: "Settings", Width: 980, Height: 740, MinWidth: 600, MinHeight: 640,
+			Title: title, Width: 980, Height: 740, MinWidth: 600, MinHeight: 640,
 			TitleBarStyle:   mygo.TitleBarHidden,
 			BackgroundColor: "light-dark(#ffffff, #282c34)",
 			CornerRadius:    VbWindowCornerRadius(), // SettingsWindow.tsx rounded-[26px] on macOS
@@ -442,6 +453,10 @@ func (a *App) settingsAutosave(c *ui.Context) {
 
 // applySettings takes a saved settings tree into the main window's state.
 func (a *App) applySettings(tree map[string]any) {
+	if a.rc.parent != nil { // saved on the host (rc_settings.go)
+		a.rcAdoptSettings(tree)
+		return
+	}
 	a.settingsTree, _ = deepCopy(tree).(map[string]any)
 	a.sw.base = reflect.ValueOf(a.settingsTree).Pointer()
 	a.sbApplySettings(a.settingsTree)
@@ -491,14 +506,14 @@ func (a *App) SettingsView(c *ui.Context) {
 	a.uiSApply(c)
 	s := &a.sw
 	a.w3Begin(p, s.win) // w3_retro.go
-	s.begin(a.settingsTree)
+	s.begin(a.swTree())
 	if s.tab == "" {
 		s.tab = a.settingsTab
 		if s.tab == "" {
 			s.tab = "general"
 		}
 	}
-	if !settingsTabShown(s.tab) { // a macOS-only section asked for elsewhere
+	if !a.swTabShown(s.tab) { // a macOS-only section asked for elsewhere
 		s.tab = "general"
 	}
 	if c.Shortcut(0, ui.KeyEscape) && !s.anySelectOpen() && !a.w7PlSettingsModalOpen() {
@@ -548,7 +563,13 @@ func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
 		card.Background(ui.Hex("#ffffff").Alpha(0.8)).Border(1, ui.RGBA(255, 255, 255, 0.3))
 	}
 	card.Children(func() {
-		ui.Box(c).Height(39).Shrink(0).DragWindow()
+		drag := ui.Row(c).Height(39).Shrink(0).DragWindow().Justify(ui.End).AlignItems(ui.Center).Padding(0, 13, 0, 0)
+		if a.rcRemote() { // whose settings these are (rc_settings.go)
+			drag.Children(func() {
+				ui.Text(c, a.rcHostName()).FontSize(textXs).LineHeight(lhXs).FontWeight(500).
+					TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").MaxWidth(swSidebarW - 90).PassThrough()
+			})
+		}
 		// macOS System Settings-style search over the section list.
 		ui.Box(c).Padding(0, 9.75, 6.5, 9.75).Shrink(0).Children(func() {
 			ui.Box(c).Children(func() {

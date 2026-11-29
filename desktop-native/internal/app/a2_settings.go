@@ -43,7 +43,7 @@ func (a *App) a2St() *a2State { return pageState[a2State](&a.sw, "a2") }
 // (true); then it fires the section's re-entry hook when the tab changed
 // and takes the tab's #anchor.
 func (a *App) a2PageEnter(c *ui.Context, p *theme.Palette, tab string) bool {
-	if a.settingsTree == nil {
+	if a.swTree() == nil {
 		a2Loading(c, p)
 		return true
 	}

@@ -92,7 +92,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 				T("settings.general.keepAwake", "Keep the computer awake while agents work"), "", false) // ux22_awake.go
 			s.toggleRow(c, p, "settings-general-quick-chat", "general.quickChatHideOnBlur",
 				T("settings.quickChat.hideOnBlur", "Hide quick chat on blur"), "", false)
-			if mac {
+			if mac && !a.rcRemote() { // this computer's ⌘Q
 				label := T("settings.window.confirmQuit", "Hold ⌘Q or press it twice to quit")
 				a2Mark(c, p, "settings-general-confirm-quit", sRow(c.Key("confirm-quit"), p, label, "", func() {
 					if sSwitch(c, p, label, a.qhOn()) {
@@ -104,9 +104,17 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 
 		sGroup(c.Key("system"), p, T("settings.generalGroups.system", "System"), func() {
 			lang := i18n.Language() // a2: getCurrentLanguage(), the live language
+			// On a remote chat: the host's language, not this window's.
+			if a.rcRemote() {
+				if v := s.str("general.language"); v != "" {
+					lang = v
+				}
+			}
 			a2Mark(c, p, "settings-general-language", sRow(c.Key("language"), p, T("settings.language", "Language"), "", func() {
 				if v, ok := s.rowSelect(c, p, "language", lang, uiLanguages); ok {
-					i18n.SetLanguage(v) // changeLanguage: live
+					if !a.rcRemote() {
+						i18n.SetLanguage(v) // changeLanguage: live
+					}
 					s.set("general.language", v)
 					a.invalidateAll()
 				}
@@ -137,7 +145,9 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 				} {
 					if appIconChoice(c.Key("icon-"+ic.key), p, ic.key, ic.label, s.str("general.appIcon") == ic.key) {
 						s.set("general.appIcon", ic.key)
-						setAppIcon(ic.key)
+						if !a.rcRemote() {
+							setAppIcon(ic.key)
+						}
 					}
 				}
 			}))

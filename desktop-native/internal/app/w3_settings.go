@@ -61,7 +61,7 @@ func (a *App) w3SettingsStrip(c *ui.Context, p *theme.Palette) {
 			Size(150, 22).Margin(0, 6, 2, 0).Padding(2, 6).Shrink(0).Background(t.highlight).BorderWidth(0)
 		w3Field(in)
 		for _, tab := range settingsTabs {
-			if settingsTabShown(tab.id) && settingsMatch(tab, s.search) {
+			if a.swTabShown(tab.id) && settingsMatch(tab, s.search) {
 				a.w3SettingsTab(c, tab)
 			}
 		}

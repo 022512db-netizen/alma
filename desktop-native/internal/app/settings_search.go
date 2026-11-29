@@ -56,14 +56,14 @@ func (a *App) settingsNavList(c *ui.Context, p *theme.Palette) {
 			ui.Box(c.Key(gi)).Height(9.75)
 		}
 		for _, id := range g.ids {
-			if t, ok := settingsTabByID(id); ok && settingsTabShown(id) {
+			if t, ok := settingsTabByID(id); ok && a.swTabShown(id) {
 				listed[id] = true
 				a.settingsNavRow(c, p, t)
 			}
 		}
 	}
 	for _, t := range settingsTabs { // a section added later still shows
-		if !listed[t.id] && settingsTabShown(t.id) {
+		if !listed[t.id] && a.swTabShown(t.id) {
 			a.settingsNavRow(c, p, t)
 		}
 	}
@@ -190,7 +190,7 @@ func deepAnchor(it paletteDeepItem) string {
 func (a *App) settingsIndex() []settingsHit {
 	var out []settingsHit
 	add := func(h settingsHit, kw ...string) {
-		if !settingsTabShown(h.tab) {
+		if !a.swTabShown(h.tab) {
 			return
 		}
 		pageName := ""

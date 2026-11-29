@@ -1,0 +1,114 @@
+package app
+
+// A remote chat's Settings: with the Alma side on another computer,
+// Settings opens that computer's settings (jym: the sidebar connected to
+// B, Settings still edited this one). The remote chat gets its own
+// Settings window, read from and saved to the host's alma-server through
+// its client, listing only the sections that live on the host: models,
+// providers, agents, tools, memory and the like. What belongs to this
+// computer's app (the window, theme, keys, updates, capture, network)
+// stays in this computer's Settings.
+
+import (
+	"encoding/json"
+	"log"
+)
+
+// rcSettingsTabs are the sections a remote chat's Settings lists.
+var rcSettingsTabs = map[string]bool{
+	"general": true, "providers": true, "agents": true, "channels": true,
+	"git": true, "chat": true, "imageGen": true, "prompts": true,
+	"memory": true, "mcp": true, "skills": true, "plugins": true,
+	"hooks": true, "cron": true, "people": true, "websearch": true,
+	"secrets": true, "personal": true, "permissions": true, "usage": true,
+}
+
+// swTabShown is settingsTabShown for a's Settings window: on a remote
+// chat, only rcSettingsTabs.
+func (a *App) swTabShown(id string) bool {
+	if a.rc.parent != nil && !rcSettingsTabs[id] {
+		return false
+	}
+	return settingsTabShown(id)
+}
+
+// swTree is the settings a's Settings window edits: the host's on a
+// remote chat (nil until read), this computer's otherwise.
+func (a *App) swTree() map[string]any {
+	if a.rc.parent != nil {
+		return a.rc.settings
+	}
+	return a.settingsTree
+}
+
+// rcSettingsTab is the section a remote chat's Settings opens on, or
+// false when it is not the host's (About, Keybindings…): this computer's
+// Settings opens instead.
+func (a *App) rcSettingsTab(tab string) (string, bool) {
+	if a.client == nil || (tab != "" && !rcSettingsTabs[tab]) {
+		return "", false
+	}
+	if tab == "" && a.settingsTab != "" && !rcSettingsTabs[a.settingsTab] {
+		tab = "general"
+	}
+	return tab, true
+}
+
+// rcLoadSettings reads the host's whole settings tree for its Settings
+// window.
+func (a *App) rcLoadSettings() {
+	c := a.client
+	if c == nil {
+		return
+	}
+	s, err := c.Settings(a.ctx)
+	if err != nil {
+		log.Printf("remote settings: %v", err)
+		return
+	}
+	tree := map[string]any{}
+	for k, raw := range s {
+		var v any
+		if json.Unmarshal(raw, &v) == nil {
+			tree[k] = v
+		}
+	}
+	w7NormalizeTree(tree)
+	a.update(func() {
+		if a.sw.dirty() {
+			return // an edit not written yet stays; its save brings the tree
+		}
+		a.rcAdoptSettings(tree)
+	})
+}
+
+// rcAdoptSettings takes a tree the host has (read, or just saved): the
+// Settings window's copy, and what of it the chat reads (its models,
+// the sidebar's host keys).
+func (a *App) rcAdoptSettings(tree map[string]any) {
+	// A new tree: the window's copy is taken from it again (begin)
+	// unless an edit is waiting.
+	a.rc.settings, _ = deepCopy(tree).(map[string]any)
+	if chat, ok := tree["chat"].(map[string]any); ok {
+		if m, ok := chat["defaultModel"].(string); ok {
+			a.defaultModel = m
+		}
+	}
+	if fav, ok := tree["favoriteModels"].([]any); ok {
+		a.favoriteModel = a.favoriteModel[:0:0]
+		for _, f := range fav {
+			if s, ok := f.(string); ok {
+				a.favoriteModel = append(a.favoriteModel, s)
+			}
+		}
+	}
+	if u, ok := tree["ui"].(map[string]any); ok {
+		a.rcApplyHostUI(u)
+	}
+	if a.sw.win != nil {
+		a.sw.win.Invalidate()
+	}
+	if a.win != nil {
+		a.win.Invalidate()
+	}
+}

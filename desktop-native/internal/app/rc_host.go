@@ -9,8 +9,8 @@ package app
 // another's; the window shows the picked computer's App in place of this
 // computer's on the Alma side, and the Herdr side stays this App's.
 //
-// What belongs to this computer stays with the local App: Settings, the
-// menus and tray, global shortcuts, plugins, the in-app browser,
+// What belongs to this computer stays with the local App: its Settings
+// (the host's open from the remote chat, rc_settings.go), the menus and tray, global shortcuts, plugins, the in-app browser,
 // updates, capture, analytics. A remote chat hands those to its parent
 // (rcRoot).
 
@@ -58,6 +58,10 @@ type rcState struct {
 	// its settings.ui), read when its chat connects. Its sidebar reads
 	// and saves these, not this computer's.
 	ui map[string]any
+
+	// On a remote chat: the host's whole settings, which its Settings
+	// window edits (rc_settings.go); nil until read.
+	settings map[string]any
 }
 
 // rcHostUIKeys are the settings.ui keys a remote chat's sidebar keeps on
@@ -249,6 +253,9 @@ func (a *App) rcForget(id string) {
 	r := a.rcRoot()
 	if k := r.rc.kids[id]; k != nil {
 		delete(r.rc.kids, id)
+		if k.sw.win != nil {
+			k.sw.win.Close() // its Settings were that computer's
+		}
 		k.Close()
 	}
 	if r.rc.sel == id {
