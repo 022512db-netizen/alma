@@ -115,11 +115,12 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	if screen {
-		if sel.Host != nil && sel.Host.Remote && sel.Store != nil {
+		// This computer's screen too, from its own server.
+		if sel.Host != nil && sel.Store != nil && sel.Store.Backend != nil {
 			a.hdsRemoteScreen(c, p, sel)
 			return
 		}
-		hdsEmpty(c, p, hdsEMonitorX, false, i18n.T("herdr.remoteScreen.thisComputer", "This is the computer you're on"), "")
+		connecting()
 		return
 	}
 	if paneID != "" {

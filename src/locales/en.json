@@ -5950,6 +5950,7 @@
             "typing": "Typing goes there",
             "unavailable": "Can't see {{name}}'s screen",
             "unavailableDetail": "Open Alma on that Mac and allow Screen Recording and Accessibility.",
+            "unavailableDetailHere": "Allow Screen Recording and Accessibility for Alma in System Settings → Privacy & Security.",
             "thisComputer": "This is the computer you're on",
             "more": "Screen options",
             "quality": "Quality",

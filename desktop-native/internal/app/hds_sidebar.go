@@ -438,18 +438,24 @@ func (a *App) hdsRemoteDesktopButton(c *ui.Context, p *theme.Palette, sel hdsSel
 
 // remoteDesktopButton is Remote Desktop beside a computer chip (Herdr's
 // and the Alma side's): one click or ⌘⇧D opens that computer's whole
-// screen on the Herdr side, and it reports the open. Only for another
-// computer, since this one's screen is the one in front of the user;
-// while that computer is away it stays, dimmed, and says so (a disabled
-// button would show no tip).
+// screen on the Herdr side, and it reports the open. A nil host is this
+// computer. This computer's is always there and never dimmed: its screen
+// comes from its own server, and what keeps a picture away (Screen
+// Recording not allowed) the screen page says. Another computer's dims
+// while that computer is away, and says so (a disabled button would show
+// no tip).
 func (a *App) remoteDesktopButton(c *ui.Context, p *theme.Palette, key string, host *herdr.Host, store *herdr.Store) bool {
-	if host == nil || !host.Remote {
-		return false
+	id := herdr.LocalHostID
+	if host != nil {
+		id = host.ID
 	}
-	online := false
-	if store != nil {
-		st := store.State()
-		online = st.Connected && st.Live
+	online := true
+	if host != nil && host.Remote {
+		online = false
+		if store != nil {
+			st := store.State()
+			online = st.Connected && st.Live
+		}
 	}
 	tip := hdsRemoteDesktopTip()
 	if !online {
@@ -459,7 +465,7 @@ func (a *App) remoteDesktopButton(c *ui.Context, p *theme.Palette, key string, h
 		Justify(ui.Center).AlignItems(ui.Center)
 	szTitleTip(c, p, b, tip) // z6: title=, the system tooltip
 	fg := p.Foreground.Alpha(0.45)
-	if online && (b.Hovered() || a.rcRoot().cvRoute() == herdr.ScreenRoute(host.ID)) {
+	if online && (b.Hovered() || a.rcRoot().cvRoute() == herdr.ScreenRoute(id)) {
 		b.Background(p.Muted)
 		fg = p.Foreground
 	}
@@ -470,7 +476,7 @@ func (a *App) remoteDesktopButton(c *ui.Context, p *theme.Palette, key string, h
 	}
 	b.Children(func() { ui.Icon(c, hdsIMonitor).Size(15, 15).TextColor(fg) })
 	if online && (b.Clicked() || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyD)) {
-		a.rcRoot().navigate(herdr.ScreenRoute(host.ID))
+		a.rcRoot().navigate(herdr.ScreenRoute(id))
 		return true
 	}
 	return false

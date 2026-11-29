@@ -5818,6 +5818,7 @@
             "typing": "キー入力は相手側へ",
             "unavailable": "{{name}} の画面を表示できません",
             "unavailableDetail": "その Mac で Alma を開き、画面収録とアクセシビリティを許可してください。",
+            "unavailableDetailHere": "「システム設定 → プライバシーとセキュリティ」で Alma に画面収録とアクセシビリティを許可してください。",
             "thisComputer": "いま使っているコンピュータです",
             "more": "画面のオプション",
             "quality": "画質",

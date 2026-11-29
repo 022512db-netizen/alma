@@ -150,8 +150,8 @@ func (a *App) hdtOpenRemoteScreen(sel *hdcSel) {
 	a.navigate(herdr.ScreenRoute(sel.HostID))
 }
 
-// hdsRemoteScreen is the /agents/<host>/screen page of a remote computer
-// (RemoteScreen); back returns to where it was opened from.
+// hdsRemoteScreen is the /agents/<host>/screen page of a computer, this
+// one included (RemoteScreen); back returns to where it was opened from.
 func (a *App) hdsRemoteScreen(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	g := a.hdg()
 	key := sel.Host.ID + "\x00screen"
@@ -160,7 +160,7 @@ func (a *App) hdsRemoteScreen(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		tp = &hdtPane{}
 		g.panes[key] = tp
 	}
-	tp.HostID, tp.HostName, tp.Remote, tp.Backend = sel.Host.ID, hdsHostName(sel.Host), true, sel.Store.Backend
+	tp.HostID, tp.HostName, tp.Remote, tp.Backend = sel.Host.ID, hdsHostName(sel.Host), sel.Host.Remote, sel.Store.Backend
 	hostID := sel.Host.ID
 	a.hdtRemoteScreen(c.Key("hds-remote-"+hostID), p, tp, func() {
 		if a.canGoBack() {

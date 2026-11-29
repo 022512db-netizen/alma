@@ -3,9 +3,9 @@
 package app
 
 // Remote Desktop beside the sidebar's computer chip, against a remembered
-// computer (a fake remote Alma through the relay): it opens that
-// computer's whole screen without opening the chip's menu, and dims while
-// the computer is away; this computer has none.
+// computer (a fake remote Alma through the relay) and this computer: it
+// opens that computer's whole screen without opening the chip's menu; a
+// remote one's dims while that computer is away, this computer's never.
 
 import (
 	"context"
@@ -42,11 +42,23 @@ func TestE2EHdsRemoteDesktop(t *testing.T) {
 	hoStoreFn = func() *hoStore { return s }
 	defer func() { hoStoreFn = prev }()
 
-	// The other computer: herdr from hdsFakeHerdr, its screen from hdvFakeHost.
-	local := hdsFakeHerdr(t)
-	herdrURL, _ := url.Parse(hdsFakeHerdr(t))
+	// Screens from hdvFakeHost. This computer: herdr from hdsFakeHerdr, its
+	// screen at its own server's /ws/screen.
 	screen, _ := hdvFakeHost(t, hdtLoadFixtures(t))
 	screenURL, _ := url.Parse(screen.URL)
+	localHerdrURL, _ := url.Parse(hdsFakeHerdr(t))
+	toLocalHerdr, toLocalScreen := httputil.NewSingleHostReverseProxy(localHerdrURL), httputil.NewSingleHostReverseProxy(screenURL)
+	localSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ws/screen" {
+			toLocalScreen.ServeHTTP(w, r)
+			return
+		}
+		toLocalHerdr.ServeHTTP(w, r)
+	}))
+	t.Cleanup(localSrv.Close)
+	local := localSrv.URL
+	// The other computer: herdr from another hdsFakeHerdr, the same screens.
+	herdrURL, _ := url.Parse(hdsFakeHerdr(t))
 	// Its chat (the Alma side's remote chat) is the e2e server's.
 	chatURL, _ := url.Parse(base)
 	toHerdr, toScreen := httputil.NewSingleHostReverseProxy(herdrURL), httputil.NewSingleHostReverseProxy(screenURL)
@@ -89,13 +101,79 @@ func TestE2EHdsRemoteDesktop(t *testing.T) {
 	})
 	a.navigate(herdr.PaneRoute(herdr.LocalHostID, "p2"))
 	e.wait(t, "local chat", func() bool { return tt.HasText("Terminal") })
-	e.idle(800 * time.Millisecond)
-	tt.Move(900, 780)
-	e.idle(200 * time.Millisecond)
-	shot(t, tt, "remotedesk-local")
-	if _, ok := tt.Find(hdsRemoteDesktopTip()); ok {
-		t.Fatal("Remote Desktop beside this computer")
+
+	// This computer (Host.Remote false): the button beside This Mac, lit,
+	// and it opens this computer's own screen.
+	if sel := a.hdsSelected(); sel.Host == nil || sel.Host.Remote || sel.Host.ID != herdr.LocalHostID {
+		t.Fatalf("not on this computer: %+v", sel.Host)
 	}
+	here := hdsHostName(nil)
+	e.wait(t, "local button", func() bool { _, ok := tt.Find(hdsRemoteDesktopTip()); return ok })
+	chip, _ := tt.Find(here)
+	btn, _ := tt.Find(hdsRemoteDesktopTip())
+	if btn.X < chip.X+chip.W || btn.Y > chip.Y+chip.H || btn.Y+btn.H < chip.Y {
+		t.Fatalf("this computer: Remote Desktop %v isn't beside the chip %v", btn, chip)
+	}
+	if _, ok := tt.Find(hdsRemoteDesktopAwayTip(here)); ok {
+		t.Fatal("this computer's Remote Desktop says it isn't connected")
+	}
+	for _, dark := range []bool{false, true} {
+		tt.SetDark(dark)
+		scheme := "light"
+		if dark {
+			scheme = "dark"
+		}
+		tt.Move(900, 780)
+		e.idle(800 * time.Millisecond)
+		tt.Move(btn.X+btn.W/2, btn.Y+btn.H/2)
+		e.idle(1500 * time.Millisecond)
+		shot(t, tt, "remotedesk-local-"+scheme)
+	}
+	if err := tt.Click(hdsRemoteDesktopTip()); err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, "this computer's screen", func() bool {
+		st := a.hdt().remotes[herdr.LocalHostID]
+		return a.cvRoute() == herdr.ScreenRoute(herdr.LocalHostID) && st != nil && st.live != nil && st.live.State().StillSeq > 0
+	})
+	if a.hds.hostMenu {
+		t.Fatal("this computer's Remote Desktop opened the computer menu")
+	}
+	e.idle(1200 * time.Millisecond)
+	tt.Move(1270, 810)
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, "remotedesk-local-screen-dark")
+	// ⌘⇧D from this computer's chat.
+	a.navigate(herdr.PaneRoute(herdr.LocalHostID, "p2"))
+	e.wait(t, "back in this computer's chat", func() bool { return a.cvRoute() == herdr.PaneRoute(herdr.LocalHostID, "p2") })
+	e.idle(500 * time.Millisecond)
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyD)
+	e.wait(t, "this computer: shortcut", func() bool { return a.cvRoute() == herdr.ScreenRoute(herdr.LocalHostID) })
+	// The Alma side on this computer's chat: beside This Mac there too.
+	if err := tt.Click("Alma"); err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, "Alma side, this computer", func() bool {
+		_, ok := tt.Find(hdsRemoteDesktopTip())
+		return a.rcFront() == a && ok && !strings.HasPrefix(a.cvRoute(), "/agents/")
+	})
+	chip, _ = tt.Find(here)
+	btn, _ = tt.Find(hdsRemoteDesktopTip())
+	if btn.X < chip.X+chip.W || btn.Y > chip.Y+chip.H || btn.Y+btn.H < chip.Y {
+		t.Fatalf("Alma side, this computer: Remote Desktop %v isn't beside the chip %v", btn, chip)
+	}
+	tt.SetDark(false)
+	tt.Move(900, 780)
+	e.idle(800 * time.Millisecond)
+	tt.Move(btn.X+btn.W/2, btn.Y+btn.H/2)
+	e.idle(1500 * time.Millisecond)
+	shot(t, tt, "remotedesk-local-alma-light")
+	if err := tt.Click(hdsRemoteDesktopTip()); err != nil {
+		t.Fatal(err)
+	}
+	e.wait(t, "Alma side: this computer's screen", func() bool { return a.cvRoute() == herdr.ScreenRoute(herdr.LocalHostID) })
+	a.navigate(herdr.PaneRoute(herdr.LocalHostID, "p2"))
+	e.wait(t, "back on this computer", func() bool { return a.cvRoute() == herdr.PaneRoute(herdr.LocalHostID, "p2") })
 
 	// Remember the other computer.
 	a.hdmOpenAdd()
@@ -115,8 +193,8 @@ func TestE2EHdsRemoteDesktop(t *testing.T) {
 		_, ok := tt.Find(hdsRemoteDesktopTip())
 		return ok && tt.HasText("Terminal")
 	})
-	chip, _ := tt.Find("hq")
-	btn, _ := tt.Find(hdsRemoteDesktopTip())
+	chip, _ = tt.Find("hq")
+	btn, _ = tt.Find(hdsRemoteDesktopTip())
 	if btn.X < chip.X+chip.W || btn.Y > chip.Y+chip.H || btn.Y+btn.H < chip.Y {
 		t.Fatalf("Remote Desktop %v isn't beside the chip %v", btn, chip)
 	}

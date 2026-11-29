@@ -281,6 +281,9 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 					ui.Text(c, i18n.T("herdr.remoteScreen.unavailable", "Can't see {{name}}'s screen", "name", pane.HostName)).
 						FontSize(14).FontWeight(500).TextColor(p.Foreground).TextAlign(ui.Center)
 					detail := ls.Error
+					if detail == "" && !pane.Remote {
+						detail = i18n.T("herdr.remoteScreen.unavailableDetailHere", "Allow Screen Recording and Accessibility for Alma in System Settings → Privacy & Security.")
+					}
 					if detail == "" {
 						detail = i18n.T("herdr.remoteScreen.unavailableDetail", "Open Alma on that Mac and allow Screen Recording and Accessibility.")
 					}
