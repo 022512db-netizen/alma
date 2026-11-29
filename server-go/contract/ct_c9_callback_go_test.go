@@ -174,7 +174,21 @@ func TestC9CompactionSummaryCallback(t *testing.T) {
 	if ans["success"] != true {
 		t.Fatalf("compact M: %v", ans)
 	}
-	ws.waitFor(mark, 10*time.Second, "context_usage_update", func(m map[string]any) bool {
+	// The compaction's gauge follows its context_compacted. A seed turn's end
+	// gauge is sent from an async lookup and can land after mark, so waiting
+	// for any context_usage_update of M can return before the compaction's
+	// broadcasts arrive (it did on a loaded host).
+	ws.waitFor(mark, 10*time.Second, "context_compacted", func(m map[string]any) bool {
+		return m["type"] == "context_compacted" && dig(m, "data", "threadId") == tidM
+	})
+	at := mark
+	for i, m := range ws.since(mark) {
+		if m["type"] == "context_compacted" && dig(m, "data", "threadId") == tidM {
+			at = mark + i + 1
+			break
+		}
+	}
+	ws.waitFor(at, 10*time.Second, "context_usage_update", func(m map[string]any) bool {
 		return m["type"] == "context_usage_update" && dig(m, "data", "threadId") == tidM
 	})
 	var evs []map[string]any
