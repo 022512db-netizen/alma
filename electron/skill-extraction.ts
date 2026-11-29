@@ -25,10 +25,21 @@ export interface ExtractedSkill {
     action: 'created' | 'updated';
 }
 
+// An extracted skill not saved yet (skillExtraction.autoSave off): the
+// message's card creates it or dismisses it.
+export interface SuggestedSkill {
+    suggested: true;
+    name: string;
+    description: string;
+    content: string;
+    existingPath: string;
+    action: 'created' | 'updated';
+}
+
 export interface SkillExtractionProgress {
-    stage: 'analyzing' | 'extracting' | 'saving' | 'done' | 'skipped';
+    stage: 'analyzing' | 'extracting' | 'saving' | 'done' | 'skipped' | 'suggested';
     message: string;
-    extractedSkill?: ExtractedSkill;
+    extractedSkill?: ExtractedSkill | SuggestedSkill;
 }
 
 export interface SkillExtractionResult {

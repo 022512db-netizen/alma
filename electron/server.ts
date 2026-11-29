@@ -142,7 +142,7 @@ import { registerHerdrComputerRoutes } from './herdr/computers';
 import { HERDR_REMOTE_PREFIX, handleHerdrRemoteSocket, registerHerdrRemoteRoutes } from './herdr-remote';
 import { defaultHerdrAgent } from './herdr/default-agent';
 import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
-import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort } from './database-schema';
+import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort, ChatMessageMetadata } from './database-schema';
 import { shouldSendVoiceSmart, textToSpeech } from './channels/tts-utils';
 import * as sherpaTts from './tts/sherpa/engine';
 import { MLX_ENGINES, MLX_ENGINE_IDS, engineInstalled, engineOverride, isMlxEngineId, mlxSupported } from './tts/mlx/engines';
@@ -457,6 +457,7 @@ import {
     buildConversationSummary,
     isToolCallPart,
     type SkillExtractionProgress,
+    type SuggestedSkill,
 } from './skill-extraction';
 import { generateSuggestionsWithToolModel } from './suggestion-generator';
 import { extractEndResources } from './end-resource-extractor';
@@ -24510,8 +24511,8 @@ Do NOT include any explanation, just output the title directly.${custom ? `\n\nT
 
     // ─── Auto Skill Extraction ─────────────────────────────────────────────
     // Analyzes completed conversations for reusable patterns and extracts them as skills
-    private getSkillExtractionSettings(): { enabled: boolean; minToolCalls: number } {
-        const defaults = { enabled: true, minToolCalls: 5 };
+    private getSkillExtractionSettings(): { enabled: boolean; minToolCalls: number; autoSave: boolean } {
+        const defaults = { enabled: true, minToolCalls: 5, autoSave: false };
         const settingsResult = databaseService.getSettings();
         if (!settingsResult) return defaults;
         try {
@@ -24519,6 +24520,8 @@ Do NOT include any explanation, just output the title directly.${custom ? `\n\nT
             return {
                 enabled: parsed.skillExtraction?.enabled ?? defaults.enabled,
                 minToolCalls: parsed.skillExtraction?.minToolCalls ?? defaults.minToolCalls,
+                // Only an explicit true saves without asking (server-go's skillAutoSave).
+                autoSave: parsed.skillExtraction?.autoSave === true,
             };
         } catch {
             return defaults;
@@ -24628,6 +24631,36 @@ Do NOT include any explanation, just output the title directly.${custom ? `\n\nT
             if (!skillContent) {
                 console.log('[SkillExtraction] Failed to generate skill content');
                 databaseService.updateMessageMetadata(messageStorageId, analysisMetadata);
+                return;
+            }
+
+            // Phase 4, unless the user saves extracted skills automatically
+            // (skillExtraction.autoSave): a suggestion on the message, which its
+            // card creates or dismisses (POST /api/skill-suggestions/:id, in
+            // server-go); nothing is written to the skills folder until then.
+            // Same as server-go/internal/afterturn/skillextract.go — a turn Go
+            // hands back here must not save behind the user's back either
+            // (Discord: Lifesign).
+            if (!settings.autoSave) {
+                const suggestion: SuggestedSkill = {
+                    suggested: true,
+                    name: analysis.skillName,
+                    description: analysis.skillDescription,
+                    content: skillContent,
+                    existingPath: existingSkillPath ?? '',
+                    action: existingSkillPath ? 'updated' : 'created',
+                };
+                const updatedMsg = databaseService.updateMessageMetadata(messageStorageId, {
+                    ...analysisMetadata,
+                    // Not the saved-skill shape the legacy schema types: no id/path yet.
+                    extractedSkill: { ...suggestion } as unknown as NonNullable<ChatMessageMetadata['extractedSkill']>,
+                });
+                if (updatedMsg) {
+                    const updatedMsgForBroadcast = this.extractAndPersistImages(updatedMsg);
+                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsgForBroadcast));
+                }
+                onProgress({ stage: 'suggested', message: `Suggested skill: ${analysis.skillName}`, extractedSkill: suggestion });
+                console.log(`[SkillExtraction] Suggested skill "${analysis.skillName}"`);
                 return;
             }
 
