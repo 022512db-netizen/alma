@@ -144,7 +144,7 @@ func g3SmallIconButton(c *ui.Context, p *theme.Palette, primary bool, icon *ui.S
 	} else {
 		b.Border(1, p.Border)
 		if hovered {
-			b.Background(p.Accent)
+			b.Background(hoverFill(p))
 		}
 	}
 	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
@@ -314,7 +314,7 @@ func g3OutlineLook(b ui.Element, p *theme.Palette, destructive, disabled bool) {
 	default:
 		b.Border(1, p.Border)
 		if hovered {
-			b.Background(p.Accent)
+			b.Background(hoverFill(p))
 		}
 	}
 }

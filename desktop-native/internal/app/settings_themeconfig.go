@@ -720,20 +720,20 @@ func tcButton(c *ui.Context, p *theme.Palette, k tcBtnKind, icon *ui.SVG, label 
 		} else {
 			b.Border(1, p.Border).Background(ui.Transparent)
 			if hov {
-				b.Background(p.Accent)
+				b.Background(hoverFill(p))
 			}
 		}
 		b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	case tcBtnGhostIcon, tcBtnGhostDestructive:
 		if hov {
-			b.Background(p.Accent)
+			b.Background(hoverFill(p))
 		} else {
 			b.Background(ui.Transparent)
 		}
 		if k == tcBtnGhostDestructive {
 			fg = p.Destructive
 		} else if hov {
-			fg = p.AccentForeground
+			fg = hoverText(p)
 		}
 	case tcBtnDestructive:
 		b.Border(1, p.Destructive)

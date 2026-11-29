@@ -125,7 +125,7 @@ func artGOutlineBg(p *theme.Palette, b ui.Element, hov bool) {
 	} else {
 		b.Border(1, p.Border)
 		if hov {
-			b.Background(p.Accent)
+			b.Background(hoverFill(p))
 		}
 	}
 	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))

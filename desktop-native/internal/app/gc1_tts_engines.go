@@ -440,7 +440,7 @@ func gc1IconXs(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) ui.E
 	} else {
 		b.Border(1, p.Border).Background(p.Background)
 		if b.Hovered() {
-			b.Background(p.Accent)
+			b.Background(hoverFill(p))
 		}
 	}
 	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))

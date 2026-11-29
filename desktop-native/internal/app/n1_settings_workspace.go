@@ -151,10 +151,7 @@ func n1WsIconBtn(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, fg
 	b := ui.ButtonBase(c).Size(size, size).Shrink(0).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
 	bg := ui.Transparent
 	if b.Hovered() {
-		bg = p.Accent
-		if p.Dark {
-			bg = p.Accent.Alpha(0.5)
-		}
+		bg = hoverFill(p)
 		if hoverFg != (ui.Color{}) {
 			fg = hoverFg
 		}

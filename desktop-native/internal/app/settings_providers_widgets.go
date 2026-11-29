@@ -286,7 +286,7 @@ func provIconBtn(c *ui.Context, p *theme.Palette, icon *ui.SVG, iconSize float32
 	} else {
 		b.Background(p.Background).Border(1, p.Border).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 		if hov {
-			b.Background(p.Accent)
+			b.Background(hoverFill(p))
 		}
 	}
 	b.Transition(colorFade(hoverDuration))
@@ -565,7 +565,7 @@ func (a *App) provPickList(c *ui.Context, p *theme.Palette, pop *provPop, trig u
 						pop.hi = i
 					}
 					if i == pop.hi {
-						row.Background(p.Accent)
+						row.Background(hoverFill(p))
 					}
 					row.Children(func() {
 						if it.check {

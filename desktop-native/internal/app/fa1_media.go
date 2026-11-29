@@ -14,12 +14,9 @@ func (a *App) fa1DataDownload(c *ui.Context, p *theme.Palette, name, url string)
 	b := ui.ButtonBase(c).Padding(3.25).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).Shrink(0)
 	fg := p.Foreground
 	if b.Hovered() {
-		bg := p.Accent
-		if p.Dark {
-			bg = p.Accent.Alpha(0.5)
-		}
+		bg := hoverFill(p)
 		b.Background(bg)
-		fg = p.AccentForeground
+		fg = hoverText(p)
 	}
 	b.Transition(colorFade(hoverDuration))
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)

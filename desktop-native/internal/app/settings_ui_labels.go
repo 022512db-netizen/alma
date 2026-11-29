@@ -76,7 +76,7 @@ func (a *App) uiSLabelSection(c *ui.Context, p *theme.Palette, st *uiSPage) {
 			} else {
 				b.Border(1, p.Border)
 				if b.Hovered() {
-					b.Background(p.Accent)
+					b.Background(hoverFill(p))
 				}
 			}
 			b.Transition(colorFade(hoverDuration)).Children(func() {
@@ -407,7 +407,7 @@ func uiSAlertButton(c *ui.Context, p *theme.Palette, label string, destructive b
 			bg = p.Input.Alpha(0.5)
 		}
 	case b.Hovered():
-		bg = p.Accent
+		bg = hoverFill(p)
 	}
 	b.Background(fadeColor(b, uiSDelBtnKey{}, bg, hoverDuration)).Border(1, border)
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)

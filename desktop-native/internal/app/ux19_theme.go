@@ -304,10 +304,7 @@ func (a *App) thList(c *ui.Context, p *theme.Palette, items []thItem) {
 		s.list.ScrollIntoView(s.sel)
 	}
 	cur := a.ux19CurrentTheme(s.dark)
-	selBg := p.Accent
-	if p.Dark {
-		selBg = p.Muted
-	}
+	selBg := hoverFill(p)
 	ui.List(c.Key("th-list"), &s.list, len(items), func(i int) {
 		it := items[i]
 		lc := c.Key(i)

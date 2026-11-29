@@ -1056,15 +1056,12 @@ func cvTeamGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string
 	b := ui.ButtonBase(c).Size(size, size).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).Shrink(0)
 	fg := p.MutedForeground
 	if b.Hovered() {
-		bg := p.Accent
-		if p.Dark {
-			bg = p.Accent.Alpha(0.5)
-		}
+		bg := hoverFill(p)
 		b.Background(bg)
 		if hoverFg {
 			fg = p.Foreground
 		} else {
-			fg = p.AccentForeground
+			fg = hoverText(p)
 		}
 	}
 	b.Transition(colorFade(hoverDuration))
@@ -1399,10 +1396,7 @@ func (a *App) cvTeamSearchBox(c *ui.Context, p *theme.Palette, st *cvTeamState) 
 			b := ui.ButtonBase(c.Key("tm-search-x")).Size(19.5, 19.5).Margin(0, -3.25, 0, 0).Radius(radiusMd).
 				Justify(ui.Center).AlignItems(ui.Center).Label(T("team.header.clearSearch", "")).Shrink(0)
 			if b.Hovered() {
-				bg := p.Accent
-				if p.Dark {
-					bg = p.Accent.Alpha(0.5)
-				}
+				bg := hoverFill(p)
 				b.Background(bg)
 			}
 			if b.Clicked() {
@@ -2439,10 +2433,7 @@ func (a *App) cvTeamInviteBlock(c *ui.Context, p *theme.Palette, st *cvTeamState
 					b := ui.ButtonBase(c.Key("tm-copy-again")).Size(19.5, 19.5).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
 						Label(label).Tooltip(label).Shrink(0)
 					if b.Hovered() {
-						b.Background(p.Accent)
-						if p.Dark {
-							b.Background(p.Accent.Alpha(0.5))
-						}
+						b.Background(hoverFill(p))
 					}
 					b.Transition(colorFade(hoverDuration))
 					if b.Clicked() {

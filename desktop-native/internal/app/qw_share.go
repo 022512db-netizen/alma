@@ -564,7 +564,7 @@ func qwShareButton(c *ui.Context, p *theme.Palette, primary, sm bool, icon *ui.S
 		} else {
 			b.Background(p.Background).Border(1, p.Border)
 			if hovered {
-				b.Background(p.Accent)
+				b.Background(hoverFill(p))
 			}
 		}
 		b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))

@@ -219,7 +219,7 @@ func chGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, fg
 		Label(label).Tooltip(label).Disabled(disabled)
 	col := fg
 	if b.Hovered() && !disabled {
-		b.Background(p.Accent)
+		b.Background(hoverFill(p))
 		col = hoverFg
 	}
 	col = fadeColor(b, fgKey{}, col, hoverDuration)

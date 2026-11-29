@@ -682,7 +682,7 @@ func cmpWsFooterButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label stri
 	} else {
 		b.Border(1, p.Border)
 		if hovered {
-			b.Background(p.Accent)
+			b.Background(hoverFill(p))
 		}
 	}
 	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))

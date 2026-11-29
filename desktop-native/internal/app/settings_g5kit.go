@@ -91,7 +91,7 @@ func g5Button(c *ui.Context, p *theme.Palette, o g5Btn, label string) ui.Element
 		} else {
 			b.Border(1, p.Border)
 			if hovered {
-				b.Background(p.Accent)
+				b.Background(hoverFill(p))
 			}
 		}
 		b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
@@ -386,7 +386,7 @@ func g5DialogButton(c *ui.Context, p *theme.Palette, primary bool, label string)
 	} else {
 		b.Border(1, p.Border)
 		if b.Hovered() {
-			b.Background(p.Accent)
+			b.Background(hoverFill(p))
 		}
 	}
 	b.Transition(colorFade(hoverDuration))

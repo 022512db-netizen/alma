@@ -458,10 +458,7 @@ func (a *App) teamCopyLine(c *ui.Context, p *theme.Palette, st *teamState, value
 		b := ui.ButtonBase(c.Key("copy")).Size(19.5, 19.5).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
 			Label(label).Shrink(0)
 		if b.Hovered() {
-			b.Background(p.Accent)
-			if p.Dark {
-				b.Background(p.Accent.Alpha(0.5))
-			}
+			b.Background(hoverFill(p))
 		}
 		b.Transition(colorFade(hoverDuration))
 		if b.Clicked() {

@@ -345,7 +345,7 @@ func cvUpdButton(c *ui.Context, p *theme.Palette, key string, v btnVariant, icon
 		fg = p.Foreground
 		b.Border(1, p.Border).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 		if hovered {
-			b.Background(p.Accent)
+			b.Background(hoverFill(p))
 		} else {
 			b.Background(p.Background)
 		}

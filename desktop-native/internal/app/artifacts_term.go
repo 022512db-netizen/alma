@@ -605,11 +605,7 @@ func artTermGhostBtn(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string
 	b := ui.ButtonBase(c).Size(22.75, 22.75).Shrink(0).Radius(radiusXl).Justify(ui.Center).AlignItems(ui.Center).
 		Label(label).Tooltip(label)
 	if b.Hovered() {
-		if p.Dark {
-			b.Background(p.Accent.Alpha(0.5))
-		} else {
-			b.Background(p.Accent)
-		}
+		b.Background(hoverFill(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	b.Children(func() { ui.Icon(c, icon).Size(9.75, 9.75).TextColor(p.Foreground) })

@@ -386,7 +386,7 @@ func (a *App) sbGtdBatchBar(c *ui.Context, p *theme.Palette) {
 			}
 			b.Border(1, p.Input)
 		} else if b.Hovered() {
-			bg = p.Accent
+			bg = hoverFill(p)
 		}
 		b.Background(bg).Transition(colorFade(hoverDuration))
 		b.Children(func() {

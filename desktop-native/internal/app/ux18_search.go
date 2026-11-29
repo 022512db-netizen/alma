@@ -545,10 +545,7 @@ func (a *App) psList(c *ui.Context, p *theme.Palette, ms []psMatch, rows []psRow
 			}
 		}
 	}
-	selBg := p.Accent
-	if p.Dark {
-		selBg = p.Muted
-	}
+	selBg := hoverFill(p)
 	numFg := p.MutedForeground.Alpha(0.7)
 	ui.List(c.Key("ps-list"), &s.list, len(rows), func(i int) {
 		r := rows[i]

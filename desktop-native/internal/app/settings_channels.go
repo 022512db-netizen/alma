@@ -1057,7 +1057,7 @@ func (a *App) chModelPopover(c *ui.Context, p *theme.Palette, pk *chModelPick, t
 					si++
 					it := ui.ButtonBase(c.Key(fmt.Sprint("r", i))).Padding(sgMenuItemPadY, sgMenuItemPadX).Gap(sgIconX).Radius(radiusSm).AlignItems(ui.Center).Label(r.opt.label)
 					if idx == pk.hi {
-						it.Background(p.Accent)
+						it.Background(hoverFill(p))
 					}
 					if it.Hovered() && pk.hi != idx {
 						pk.hi = idx
@@ -1415,7 +1415,7 @@ func (a *App) chChannelCombo(c *ui.Context, p *theme.Palette, b *chBindState, av
 					n++
 					it := ui.ButtonBase(c.Key("k-"+ch.ExternalChatID)).Padding(sgMenuItemPadY, sgMenuItemPadX).Gap(sgIconX).Radius(radiusSm).AlignItems(ui.Center).Label(ch.Label)
 					if it.Hovered() {
-						it.Background(p.Accent)
+						it.Background(hoverFill(p))
 					}
 					it.Children(func() {
 						op := float32(0)

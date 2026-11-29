@@ -332,11 +332,7 @@ func kbSGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) u
 	fg := p.MutedForeground
 	if b.Hovered() {
 		fg = p.Foreground
-		if p.Dark {
-			b.Background(p.Accent.Alpha(0.5))
-		} else {
-			b.Background(p.Accent)
-		}
+		b.Background(hoverFill(p))
 	}
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 	b.Transition(colorFade(hoverDuration))

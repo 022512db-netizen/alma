@@ -306,7 +306,7 @@ func qwPaOutline(b ui.Element, p *theme.Palette) {
 	} else {
 		b.Border(1, p.Border)
 		if h {
-			b.Background(p.Accent)
+			b.Background(hoverFill(p))
 		}
 	}
 	b.Transition(colorFade(hoverDuration))

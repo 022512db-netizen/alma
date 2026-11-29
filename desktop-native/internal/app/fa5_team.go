@@ -35,10 +35,7 @@ func fa5TeamGhost(c *ui.Context, p *theme.Palette, icon *ui.SVG, label, tip stri
 	b := ui.ButtonBase(c).Size(size, size).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(tip).Shrink(0).Disabled(disabled)
 	fg := p.MutedForeground
 	if b.Hovered() && !disabled {
-		bg := p.Accent
-		if p.Dark {
-			bg = p.Accent.Alpha(0.5)
-		}
+		bg := hoverFill(p)
 		b.Background(bg)
 		fg = p.Foreground
 	}

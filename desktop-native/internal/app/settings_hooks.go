@@ -371,7 +371,7 @@ func hkTrash(c *ui.Context, p *theme.Palette, label string) bool {
 	fg := p.MutedForeground
 	if d.Hovered() {
 		fg = g4Red500
-		d.Background(p.Accent)
+		d.Background(hoverFill(p))
 	}
 	d.Transition(colorFade(hoverDuration))
 	d.Children(func() { ui.Icon(c, siHKTrash2).Size(13, 13).TextColor(fadeColor(d, g4BtnFgKey{}, fg, hoverDuration)) })
