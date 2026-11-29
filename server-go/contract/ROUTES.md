@@ -319,49 +319,49 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | GET | `/api/heartbeat/config` | heartbeat | electron/server.ts:9363 | TestCtHeartbeatConfig |
 | PUT | `/api/heartbeat/config` | heartbeat | electron/server.ts:9367 | TestCtHeartbeatConfig |
 | GET | `/api/heartbeat/status` | heartbeat | electron/server.ts:9375 | TestCtHeartbeatConfig |
-| GET | `/api/herdr/agents` | herdr | electron/herdr/index.ts:2903 |  |
-| POST | `/api/herdr/answer` | herdr | electron/herdr/index.ts:2701 | TestCtHerdrB88, TestCtHerdrTaskAnswerRestart |
-| GET | `/api/herdr/archive` | herdr | electron/herdr/index.ts:2395 |  |
-| POST | `/api/herdr/archive` | herdr | electron/herdr/index.ts:2439 |  |
-| DELETE | `/api/herdr/archive/:id` | herdr | electron/herdr/index.ts:2493 |  |
-| POST | `/api/herdr/archive/reopen` | herdr | electron/herdr/index.ts:2452 |  |
-| PUT | `/api/herdr/archive/settings` | herdr | electron/herdr/index.ts:2401 |  |
-| GET | `/api/herdr/chat` | herdr | electron/herdr/index.ts:2789 | TestCtHerdrChatB83, TestCtHerdrTranscripts |
-| POST | `/api/herdr/close` | herdr | electron/herdr/index.ts:2632 |  |
-| GET | `/api/herdr/commands` | herdr | electron/herdr/index.ts:2909 | TestCtHerdrTranscripts |
+| GET | `/api/herdr/agents` | herdr | electron/herdr/index.ts:2908 |  |
+| POST | `/api/herdr/answer` | herdr | electron/herdr/index.ts:2706 | TestCtHerdrB88, TestCtHerdrTaskAnswerRestart |
+| GET | `/api/herdr/archive` | herdr | electron/herdr/index.ts:2400 |  |
+| POST | `/api/herdr/archive` | herdr | electron/herdr/index.ts:2444 |  |
+| DELETE | `/api/herdr/archive/:id` | herdr | electron/herdr/index.ts:2498 |  |
+| POST | `/api/herdr/archive/reopen` | herdr | electron/herdr/index.ts:2457 |  |
+| PUT | `/api/herdr/archive/settings` | herdr | electron/herdr/index.ts:2406 |  |
+| GET | `/api/herdr/chat` | herdr | electron/herdr/index.ts:2794 | TestCtHerdrChatB83, TestCtHerdrTranscripts |
+| POST | `/api/herdr/close` | herdr | electron/herdr/index.ts:2637 |  |
+| GET | `/api/herdr/commands` | herdr | electron/herdr/index.ts:2914 | TestCtHerdrTranscripts |
 | GET | `/api/herdr/computers` | herdr | electron/herdr/computers.ts:67 | TestCtHerdrComputers |
-| GET | `/api/herdr/dirs` | herdr | electron/herdr/index.ts:2857 | TestCtHerdrDirs |
-| POST | `/api/herdr/dirs` | herdr | electron/herdr/index.ts:2866 | TestCtHerdrDirs |
-| GET | `/api/herdr/file` | herdr | electron/herdr/index.ts:2876 | TestCtHerdrFileEdges, TestCtHerdrUploadAndFile |
-| GET | `/api/herdr/files` | herdr | electron/herdr/index.ts:2952 | TestCtHerdrTranscripts |
-| GET | `/api/herdr/files/binary` | herdr | electron/herdr/index.ts:2979 | TestCtHerdrTranscripts |
-| GET | `/api/herdr/files/content` | herdr | electron/herdr/index.ts:2965 | TestCtHerdrTranscripts |
-| POST | `/api/herdr/follow` | herdr | electron/herdr/index.ts:2665 | TestCtHerdrB88, TestCtHerdrFollow |
-| GET | `/api/herdr/image/:name` | herdr | electron/herdr/index.ts:2843 | TestCtHerdrImage, TestCtHerdrTranscripts |
-| GET | `/api/herdr/info` | herdr | electron/herdr/index.ts:2360 | TestCtHerdrB88, TestCtHerdrInfoOffline |
-| DELETE | `/api/herdr/live-activity` | herdr | electron/herdr/index.ts:2538 | TestCtHerdrB88, TestCtHerdrLiveActivity |
-| PUT | `/api/herdr/live-activity` | herdr | electron/herdr/index.ts:2529 | TestCtHerdrB88, TestCtHerdrLiveActivity |
-| GET | `/api/herdr/mutes` | herdr | electron/herdr/index.ts:2500 | TestCtHerdrMutes |
-| PUT | `/api/herdr/mutes` | herdr | electron/herdr/index.ts:2504 | TestCtHerdrMutes |
-| POST | `/api/herdr/open-url` | herdr | electron/herdr/index.ts:2556 | TestCtHerdrB100 |
-| GET | `/api/herdr/pins` | herdr | electron/herdr/index.ts:2514 | TestCtHerdrPins |
-| PUT | `/api/herdr/pins` | herdr | electron/herdr/index.ts:2518 | TestCtHerdrPins |
-| POST | `/api/herdr/pr/merge` | herdr | electron/herdr/index.ts:2931 | TestCtHerdrPRs |
-| GET | `/api/herdr/prs` | herdr | electron/herdr/index.ts:2923 | TestCtHerdrPRs |
-| POST | `/api/herdr/put` | herdr | electron/herdr/index.ts:2999 |  |
-| POST | `/api/herdr/restart-agent` | herdr | electron/herdr/index.ts:2746 | TestCtHerdrB88, TestCtHerdrTaskAnswerRestart |
-| POST | `/api/herdr/rpc` | herdr | electron/herdr/index.ts:2543 | TestCtHerdrRPC, TestCtHerdrRPCB33 |
-| GET | `/api/herdr/search` | herdr | electron/herdr/index.ts:2779 |  |
-| GET | `/api/herdr/setup` | herdr | electron/herdr/index.ts:2373 | TestCtHerdrB100 |
-| POST | `/api/herdr/setup/install` | herdr | electron/herdr/index.ts:2377 | TestCtHerdrB100 |
-| POST | `/api/herdr/setup/start` | herdr | electron/herdr/index.ts:2383 | TestCtHerdrB100 |
-| POST | `/api/herdr/sleep` | herdr | electron/herdr/index.ts:2417 |  |
-| GET | `/api/herdr/sleeping` | herdr | electron/herdr/index.ts:2414 |  |
-| GET | `/api/herdr/subagent` | herdr | electron/herdr/index.ts:2824 | TestCtHerdrChatB83, TestCtHerdrTranscripts |
-| POST | `/api/herdr/task` | herdr | electron/herdr/index.ts:2604 | TestCtHerdrB88, TestCtHerdrTaskAnswerRestart |
-| POST | `/api/herdr/upload` | herdr | electron/herdr/index.ts:3034 | TestCtHerdrUploadAndFile |
-| POST | `/api/herdr/wake` | herdr | electron/herdr/index.ts:2427 |  |
-| GET | `/api/herdr/workspaces` | herdr | electron/herdr/index.ts:2593 | TestCtHerdrB88, TestCtHerdrInfoOffline |
+| GET | `/api/herdr/dirs` | herdr | electron/herdr/index.ts:2862 | TestCtHerdrDirs |
+| POST | `/api/herdr/dirs` | herdr | electron/herdr/index.ts:2871 | TestCtHerdrDirs |
+| GET | `/api/herdr/file` | herdr | electron/herdr/index.ts:2881 | TestCtHerdrFileEdges, TestCtHerdrUploadAndFile |
+| GET | `/api/herdr/files` | herdr | electron/herdr/index.ts:2957 | TestCtHerdrTranscripts |
+| GET | `/api/herdr/files/binary` | herdr | electron/herdr/index.ts:2984 | TestCtHerdrTranscripts |
+| GET | `/api/herdr/files/content` | herdr | electron/herdr/index.ts:2970 | TestCtHerdrTranscripts |
+| POST | `/api/herdr/follow` | herdr | electron/herdr/index.ts:2670 | TestCtHerdrB88, TestCtHerdrFollow |
+| GET | `/api/herdr/image/:name` | herdr | electron/herdr/index.ts:2848 | TestCtHerdrImage, TestCtHerdrTranscripts |
+| GET | `/api/herdr/info` | herdr | electron/herdr/index.ts:2365 | TestCtHerdrB88, TestCtHerdrInfoOffline |
+| DELETE | `/api/herdr/live-activity` | herdr | electron/herdr/index.ts:2543 | TestCtHerdrB88, TestCtHerdrLiveActivity |
+| PUT | `/api/herdr/live-activity` | herdr | electron/herdr/index.ts:2534 | TestCtHerdrB88, TestCtHerdrLiveActivity |
+| GET | `/api/herdr/mutes` | herdr | electron/herdr/index.ts:2505 | TestCtHerdrMutes |
+| PUT | `/api/herdr/mutes` | herdr | electron/herdr/index.ts:2509 | TestCtHerdrMutes |
+| POST | `/api/herdr/open-url` | herdr | electron/herdr/index.ts:2561 | TestCtHerdrB100 |
+| GET | `/api/herdr/pins` | herdr | electron/herdr/index.ts:2519 | TestCtHerdrPins |
+| PUT | `/api/herdr/pins` | herdr | electron/herdr/index.ts:2523 | TestCtHerdrPins |
+| POST | `/api/herdr/pr/merge` | herdr | electron/herdr/index.ts:2936 | TestCtHerdrPRs |
+| GET | `/api/herdr/prs` | herdr | electron/herdr/index.ts:2928 | TestCtHerdrPRs |
+| POST | `/api/herdr/put` | herdr | electron/herdr/index.ts:3004 |  |
+| POST | `/api/herdr/restart-agent` | herdr | electron/herdr/index.ts:2751 | TestCtHerdrB88, TestCtHerdrTaskAnswerRestart |
+| POST | `/api/herdr/rpc` | herdr | electron/herdr/index.ts:2548 | TestCtHerdrRPC, TestCtHerdrRPCB33 |
+| GET | `/api/herdr/search` | herdr | electron/herdr/index.ts:2784 |  |
+| GET | `/api/herdr/setup` | herdr | electron/herdr/index.ts:2378 | TestCtHerdrB100 |
+| POST | `/api/herdr/setup/install` | herdr | electron/herdr/index.ts:2382 | TestCtHerdrB100 |
+| POST | `/api/herdr/setup/start` | herdr | electron/herdr/index.ts:2388 | TestCtHerdrB100 |
+| POST | `/api/herdr/sleep` | herdr | electron/herdr/index.ts:2422 |  |
+| GET | `/api/herdr/sleeping` | herdr | electron/herdr/index.ts:2419 |  |
+| GET | `/api/herdr/subagent` | herdr | electron/herdr/index.ts:2829 | TestCtHerdrChatB83, TestCtHerdrTranscripts |
+| POST | `/api/herdr/task` | herdr | electron/herdr/index.ts:2609 | TestCtHerdrB88, TestCtHerdrTaskAnswerRestart |
+| POST | `/api/herdr/upload` | herdr | electron/herdr/index.ts:3039 | TestCtHerdrUploadAndFile |
+| POST | `/api/herdr/wake` | herdr | electron/herdr/index.ts:2432 |  |
+| GET | `/api/herdr/workspaces` | herdr | electron/herdr/index.ts:2598 | TestCtHerdrB88, TestCtHerdrInfoOffline |
 | USE | `/api/herdr-remote/` | herdr-remote | electron/herdr-remote/index.ts:240 | TestCtHerdrRemoteGo, TestCtHerdrRemoteUnknownPath |
 | GET | `/api/hooks` | hooks | electron/server.ts:8698 | TestCtHooksB33, TestCtHooksConfig |
 | PUT | `/api/hooks` | hooks | electron/server.ts:8699 | TestCtHooksB33, TestCtHooksConfig |
@@ -890,9 +890,9 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | WS | `/ws/debug-sse` | ws | electron/server.ts:22448 | TestCtSmallWsG9DebugSSE, TestWsDebugSSEStreamsTurnDiagnostics, TestWsSilentBroadcastChannels |
 | WS | `/ws/handoff/tool-approvals` | ws | electron/relay-e2e-responder.ts:32 (+3) | TestCtToolApprovalApprove, TestWsHandoffUserQuestions |
 | WS | `/ws/handoff/user-questions` | ws | electron/relay-e2e-responder.ts:33 (+3) | TestWsHandoffUserQuestions |
-| WS | `/ws/herdr` | ws | electron/herdr/index.ts:3086 | TestWsHerdrOffline |
-| WS | `/ws/herdr/chat` | ws | electron/herdr/index.ts:3091 | TestWsHerdrOffline |
-| WS | `/ws/herdr/screen` | ws | electron/herdr/index.ts:3096 | TestWsHerdrOffline |
+| WS | `/ws/herdr` | ws | electron/herdr/index.ts:3091 | TestWsHerdrOffline |
+| WS | `/ws/herdr/chat` | ws | electron/herdr/index.ts:3096 | TestWsHerdrOffline |
+| WS | `/ws/herdr/screen` | ws | electron/herdr/index.ts:3101 | TestWsHerdrOffline |
 | WS | `/ws/iab-host` | ws | electron/server.ts:22633 (+1) | TestCtIabHostB66, TestCtIabHostIdleG23, TestIabNativeHostForwarding, TestIabNativeHostReplaced, TestWsIabHostRelay |
 | WS | `/ws/iab-rtc-bridge` | ws | electron/server.ts:22630 | TestIabRtcBridgeToken, TestWsIabRtcBridgeBadToken |
 | WS | `/ws/iab/:rest` | ws | electron/server.ts:22652 (+1) | TestCtIabHostB66, TestCtIabHostIdleG23, TestIabLiveRelayedToHost, TestIabLiveSocket, TestWsIabHostRelay, TestWsIabNoHost |

@@ -2177,6 +2177,11 @@ export function herdrB88ForGo() {
         followed: () => svc.watches.all().map(w => w.paneId),
         call: (method: string, params: unknown, timeoutMs?: number) => svc.call(method, params, timeoutMs),
         kick: () => svc.hub.kick(),
+        /** POST /api/herdr/restart-agent in Go: the pane's agent exit is the restart's, not one to note (noteAgentExits). */
+        restarting: (pane: string, on: boolean) => {
+            if (on) svc.restarting.add(pane);
+            else svc.restarting.delete(pane);
+        },
         /** GET /api/herdr/prs and POST /api/herdr/pr/merge (Go's herdr/prs.go): this computer's panes and their folders. */
         localPanes: () => svc.localPaneCwds(),
         localCwdOf: (pane: string) => svc.localCwdOf(pane),

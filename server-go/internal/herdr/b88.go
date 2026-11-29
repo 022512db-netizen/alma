@@ -170,6 +170,17 @@ func (h *hubSession) kick() {
 	}
 }
 
+// markRestarting is the restarting op: Node's svc.restarting add or
+// delete. An older Node answers it 400; nothing else depends on it.
+func (h *hubSession) markRestarting(pane string, on bool) {
+	args := jsonx.NewObject()
+	args.Set("pane", pane)
+	args.Set("on", on)
+	if _, _, err := h.s.Hub(h.ctx, "restarting", args); err != nil {
+		log.Printf("[herdr] restarting %s: %v", pane, err)
+	}
+}
+
 func (h *hubSession) snapshot() (any, error) {
 	o, err := h.op("snapshot", nil, false)
 	if err != nil {
@@ -903,10 +914,14 @@ func (s *Service) restartAgentRoute(w http.ResponseWriter, r *http.Request, body
 		s.restarting[pane] = run
 		h := s.session(r)
 		go func() {
+			// Node's watcher keeps the agent's exit for the restart, not
+			// for noteAgentExits (svc.restarting).
+			h.markRestarting(pane, true)
 			run.session, run.err = h.restartAgent(pane, then)
 			s.restartMu.Lock()
 			delete(s.restarting, pane)
 			s.restartMu.Unlock()
+			h.markRestarting(pane, false)
 			if !errors.Is(run.err, errHubDefer) {
 				h.kick()
 			}

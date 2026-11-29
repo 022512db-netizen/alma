@@ -30,6 +30,7 @@ describe('herdr service state for the Go herdr routes (B88)', () => {
             throw new Error('socket closed');
         },
         kick: () => log.push(['kick']),
+        restarting: (pane: string, on: boolean) => log.push(['restarting', pane, on]),
         watch: w => log.push(['watch', w]),
         unwatch: p => log.push(['unwatch', p]),
         follows: () => true,
@@ -118,10 +119,12 @@ describe('herdr service state for the Go herdr routes (B88)', () => {
         expect(await json({ op: 'watch', watch })).toEqual({ found: true });
         expect(await json({ op: 'unwatch', pane: 'p1' })).toEqual({ found: true });
         expect(await json({ op: 'kick' })).toEqual({ found: true });
+        expect(await json({ op: 'restarting', pane: 'p1', on: true })).toEqual({ found: true });
+        expect(await json({ op: 'restarting', pane: 'p1', on: false })).toEqual({ found: true });
         expect(await json({ op: 'activity', token: 'ab', environment: 'development' })).toEqual({ found: true });
         expect(await json({ op: 'activity-off' })).toEqual({ found: true });
         expect(await json({ op: 'activity-off', token: 'ab' })).toEqual({ found: true });
-        expect(log).toEqual([['watch', watch], ['unwatch', 'p1'], ['kick'], ['activity', 'ab', 'development'], ['activity-off', undefined], ['activity-off', 'ab']]);
+        expect(log).toEqual([['watch', watch], ['unwatch', 'p1'], ['kick'], ['restarting', 'p1', true], ['restarting', 'p1', false], ['activity', 'ab', 'development'], ['activity-off', undefined], ['activity-off', 'ab']]);
     });
 
     it('names the follower and the turn attachments', async () => {

@@ -12,6 +12,7 @@
 //          {error: {rpc, code, message, text}}: rpc for a HerdrRpcError,
 //          message is err.message, text is String(err)
 // kick                                svc.hub.kick()
+// restarting {pane, on}               svc.restarting add (on) or delete: a restart Go runs
 // watch {watch} / unwatch {pane}      the followed chats
 // follower {thread} → {stops, follower}  (follower null for an empty thread)
 // attachments {thread, message?} → {has:false} | {has:true, attachments} | {has:true, error}
@@ -72,6 +73,10 @@ export function registerB88GoBridge(
             }
             case 'kick':
                 svc.kick();
+                return res.json({ found: true });
+            case 'restarting':
+                if (typeof b.pane !== 'string' || typeof b.on !== 'boolean') return bad();
+                svc.restarting(b.pane, b.on);
                 return res.json({ found: true });
             case 'watch': {
                 const w = asRecord(b.watch);

@@ -20572,6 +20572,6 @@ An audit of what Node gained since the Go ports it mirrors:
   server answered them 404 while Node was idle. ROUTES.md had gone stale
   with nothing to catch it: TestCtNodeRouteTable now runs
   `scripts/routes.sh --check` first.
-- Left: herdr restart-agent in Go does not tell Node the pane is
-  restarting (`svc.restarting`, electron/herdr/index.ts), so Node's
-  watcher may report one exit during a restart. Low.
+- herdr restart-agent in Go marks the pane in Node's `svc.restarting` for
+  the run (bridge op `restarting {pane, on}`), so noteAgentExits does not
+  take the restart's exit for an agent that quit and put it to sleep.

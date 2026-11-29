@@ -376,8 +376,20 @@ func TestB88Restart(t *testing.T) {
 	delete(f.fail, "call pane.get")
 	f.calls["pane.get"] = func(*jsonx.Object) (any, *jsonx.Object) { return nil, rpcE("pane_not_found", "no pane p1") }
 	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/restart-agent", `{"pane_id":"p1"}`, 200), `{"error":{"code":"pane_not_found","message":"no pane p1"}}`)
-	if !strings.HasSuffix(f.ops(), "call pane.get,kick") {
+	// Node's svc.restarting holds the pane for the run (noteAgentExits).
+	if !strings.HasSuffix(f.ops(), "restarting,call pane.get,restarting,kick") {
 		t.Fatal(f.ops())
+	}
+	var marks []string
+	f.mu.Lock()
+	for i, k := range f.log {
+		if k == "restarting" {
+			marks = append(marks, js(f.args[i]))
+		}
+	}
+	f.mu.Unlock()
+	if n := len(marks); n < 2 || marks[n-2] != `{"pane":"p1","on":true}` || marks[n-1] != `{"pane":"p1","on":false}` {
+		t.Fatalf("restarting %v", marks)
 	}
 }
 
