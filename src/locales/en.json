@@ -6115,7 +6115,10 @@
         "prompt": {
             "waiting": "Waiting for you",
             "typeSomething": "Type something",
-            "changed": "The question changed on the computer. Nothing was sent."
+            "changed": "The question changed on the computer. Nothing was sent.",
+            "command": "Command",
+            "showAll": "Show all {{count}} lines",
+            "showLess": "Show less"
         },
         "screen": {
             "loading": "Reading the screen…",

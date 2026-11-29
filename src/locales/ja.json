@@ -5982,7 +5982,10 @@
         "prompt": {
             "waiting": "あなたの応答待ち",
             "typeSomething": "入力する",
-            "changed": "コンピュータ側で質問が変わりました。何も送信していません。"
+            "changed": "コンピュータ側で質問が変わりました。何も送信していません。",
+            "command": "コマンド",
+            "showAll": "すべて表示（{{count}} 行）",
+            "showLess": "折りたたむ"
         },
         "screen": {
             "loading": "画面を読み込み中…",
