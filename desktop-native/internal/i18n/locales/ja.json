@@ -3529,6 +3529,7 @@
             "markRead": "既読にする",
             "markUnreadN": "未読にする（{{count}}）",
             "markReadN": "既読にする（{{count}}）",
+            "markAllRead": "すべて既読にする",
             "shareWithTeam": "チームと共有",
             "stopSharingWithTeam": "チームとの共有を停止",
             "sharedWithTeam": "チームと共有しました",
@@ -4605,8 +4606,8 @@
         "noProject": "先にプロジェクト内のチャットを開いてください"
     },
     "artifactsUi": {
-        "dockOpen": "ワークスペースパネルを開く",
-        "dockClose": "ワークスペースパネルを閉じる",
+        "dockFill": "ウィンドウいっぱいに表示",
+        "dockRestore": "元に戻す（Esc）",
         "hdUnavailable": "このチャットのフォルダはここから開けません。",
         "changeKind": {
             "code": "コード",
@@ -5125,6 +5126,12 @@
         "type_project": "プロジェクト",
         "checklist": "固定チェックリスト",
         "prefill": "AI 下書き（承認はしない）",
+        "prefillNone": "空の項目に入れられる内容が材料にありません。",
+        "prefillNeedType": "先にタイプを選んでください。",
+        "prefillNoText": "材料に使えるテキストがありません。",
+        "prefillNoModel": "ツールモデルから応答がありません（未設定またはタイムアウト）。設定 → モデル でツールモデルを確認してください。",
+        "prefillBadAnswer": "ツールモデルの応答を読み取れませんでした。再試行するか、別のツールモデルを選んでください。",
+        "removeMaterial": "材料を削除",
         "fieldMissing": "内容または出典が未記入",
         "fieldConflict": "未解決の衝突",
         "markConflict": "衝突をマーク",

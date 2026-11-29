@@ -3638,6 +3638,7 @@
             "markRead": "Mark as Read",
             "markUnreadN": "Mark as Unread ({{count}})",
             "markReadN": "Mark as Read ({{count}})",
+            "markAllRead": "Mark All as Read",
             "shareWithTeam": "Share with team",
             "stopSharingWithTeam": "Stop sharing with team",
             "sharedWithTeam": "Shared with the team",
@@ -4759,8 +4760,8 @@
         "noProject": "Open a chat in a project first"
     },
     "artifactsUi": {
-        "dockOpen": "Open workspace panel",
-        "dockClose": "Close workspace panel",
+        "dockFill": "Fill the window",
+        "dockRestore": "Restore (Esc)",
         "hdUnavailable": "This chat's folder can't be opened from here.",
         "changeKind": {
             "code": "Code",
@@ -5279,6 +5280,12 @@
         "type_project": "Project",
         "checklist": "Fixed checklist",
         "prefill": "AI prefill (draft only)",
+        "prefillNone": "Nothing in the materials fits the empty fields.",
+        "prefillNeedType": "Pick a type first.",
+        "prefillNoText": "The materials have no text to draw from.",
+        "prefillNoModel": "The tool model gave no answer (not set, or it timed out). Check the tool model in Settings → Models.",
+        "prefillBadAnswer": "The tool model's answer couldn't be read. Try again, or pick another tool model.",
+        "removeMaterial": "Remove material",
         "fieldMissing": "missing value or source",
         "fieldConflict": "unresolved conflict",
         "markConflict": "Mark conflict",
