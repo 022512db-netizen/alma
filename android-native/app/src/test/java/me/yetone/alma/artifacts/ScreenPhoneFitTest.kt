@@ -99,11 +99,55 @@ class ScreenPhoneFitTest {
 
     @Test fun foldingOverAndOverWaitsForTheHandToRest() {
         val f = ScreenPhoneFit()
+        f.canvas = phone
+        // Nothing made lately: told a moment after a change.
         assertEquals(ScreenPhoneFit.CALM_HOLD_MS, f.hold(0))
-        assertEquals(ScreenPhoneFit.CALM_HOLD_MS, f.hold(1000))
-        assertEquals(ScreenPhoneFit.BUSY_HOLD_MS, f.hold(2000))
-        assertEquals(ScreenPhoneFit.BUSY_HOLD_MS, f.hold(3000))
-        // Rested past the window: a moment again.
-        assertEquals(ScreenPhoneFit.CALM_HOLD_MS, f.hold(20000))
+        assertEquals(ScreenPhoneFit.Ask(phone), f.ask(on = true, offered = true, nowMs = 0))
+        // A new shape a second after the Mac made a display: it holds a while.
+        assertEquals(ScreenPhoneFit.BUSY_HOLD_MS, f.hold(1000))
+        // Still on the move after that, though the display is older: still.
+        assertEquals(ScreenPhoneFit.BUSY_HOLD_MS, f.hold(4500))
+        // The hand still for a few seconds: a moment again.
+        assertEquals(ScreenPhoneFit.CALM_HOLD_MS, f.hold(9000))
+        // Turning it off makes no display: it doesn't count.
+        assertEquals(ScreenPhoneFit.Ask(null), f.ask(on = false, offered = true, nowMs = 9500))
+        assertEquals(ScreenPhoneFit.CALM_HOLD_MS, f.hold(10000))
+    }
+
+    /** The Duo on mac2 (iOS e2e, 2026-11-29): folded into the laptop and held
+     *  8s, then opened and folded five times a second apart, left folded.
+     *  The Mac made 13 displays for it; it should make one per rest. */
+    @Test fun theDuoFoldedFiveTimesMakesADisplayPerRest() {
+        val tab = Size(450f, 389f); val sides = Size(382f, 678f)
+        val lid = Size(382f, 334f); val flat = Size(466f, 678f)
+        val trace = mutableListOf(0L to tab, 11000L to sides, 11100L to lid, 20000L to sides, 20380L to flat)
+        var t = 21700L
+        repeat(5) {
+            trace += listOf(t to sides, t + 300 to lid); t += 1650
+            trace += listOf(t to sides, t + 380 to flat); t += 1650
+        }
+        trace += listOf(t to sides, t + 300 to lid)
+        val told = replay(trace)
+        assertEquals(listOf(tab, lid, flat, lid), told.map { it.second })
+        assertTrue(told.last().first > t + 300 + 2900)
+    }
+
+    /** Plays shapes through ScreenPhoneFit as ScreenLiveModel does (the first
+     *  at once, each later one after its hold, a newer one starting the hold
+     *  again), on a made-up clock: what the Mac was told, and when. */
+    private fun replay(trace: List<Pair<Long, Size>>): List<Pair<Long, Size>> {
+        val f = ScreenPhoneFit(); val stage = Any()
+        val told = mutableListOf<Pair<Long, Size>>()
+        var due: Long? = null
+        fun fire(at: Long) { f.ask(on = true, offered = true, nowMs = at)?.size?.let { told += at to it } }
+        for ((at, size) in trace) {
+            due?.let { if (it <= at) { fire(it); due = null } }
+            val first = f.canvas == null
+            f.note(size, stage) ?: continue
+            if (first) { fire(at); continue }
+            due = at + f.hold(at)
+        }
+        due?.let { fire(it) }
+        return told
     }
 }

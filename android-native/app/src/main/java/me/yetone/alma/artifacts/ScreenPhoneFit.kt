@@ -60,8 +60,11 @@ class ScreenPhoneFit {
      *  one under it. iOS: ScreenPhoneFit.rooms. */
     data class Room(val id: Any, val size: Size)
     val rooms = mutableListOf<Room>()
-    /** When the shape last changed (ms), for [hold]. */
-    private val changes = mutableListOf<Long>()
+    /** For [hold]: when the Mac was last told a shape (ms), when the shape
+     *  last changed, and whether the hand is still on the move. */
+    var lastSendMs: Long? = null
+    private var lastChangeMs: Long? = null
+    private var busy = false
 
     /** [id]'s stage has this room (rounded; nothing under 100×100): the new
      *  canvas when that changes it. */
@@ -89,32 +92,36 @@ class ScreenPhoneFit {
     /** How long a new shape holds before the Mac is told (ms). Each new
      *  shape is a new display there (macOS fixes a display's shape when it
      *  comes), so a phone folded and opened over and over waits for the
-     *  hand to rest instead of rebuilding the display at every turn: a
-     *  moment normally, longer once the shape changed twice in a few
-     *  seconds. Whatever it ends at is told. */
+     *  hand to rest instead of rebuilding the display at every turn. A
+     *  moment normally (one fold passes several rooms in a breath); a shape
+     *  that comes within a few seconds of the Mac making a display, or while
+     *  the shape is still on the move after that, has to hold a while.
+     *  Whatever it ends at is told. iOS: ScreenPhoneFit.hold. */
     fun hold(nowMs: Long): Long {
-        changes.removeAll { nowMs - it >= BUSY_WINDOW_MS }
-        val busy = changes.size >= 2
-        changes.add(nowMs)
+        val sentLately = lastSendMs?.let { nowMs - it < BUSY_WINDOW_MS } ?: false
+        val moving = busy && (lastChangeMs?.let { nowMs - it < BUSY_WINDOW_MS } ?: false)
+        busy = sentLately || moving
+        lastChangeMs = nowMs
         return if (busy) BUSY_HOLD_MS else CALM_HOLD_MS
     }
     /** What this socket was last told (null: nothing yet). */
     var sent: Ask? = null
 
     /** What to send now, if anything, noting it sent. */
-    fun ask(on: Boolean, offered: Boolean): Ask? {
+    fun ask(on: Boolean, offered: Boolean, nowMs: Long = System.currentTimeMillis()): Ask? {
         if (!offered) return null
         if (on && canvas == null) return null // the stage isn't up yet: it says
         val want = Ask(if (on) canvas else null)
         if (sent == null && want.size == null) return null // off already: the Mac starts off
         if (sent == want) return null
         sent = want
+        if (want.size != null) lastSendMs = nowMs
         return want
     }
 
     companion object {
-        const val CALM_HOLD_MS = 400L
-        const val BUSY_HOLD_MS = 1500L
+        const val CALM_HOLD_MS = 600L
+        const val BUSY_HOLD_MS = 3000L
         const val BUSY_WINDOW_MS = 4000L
 
         /** [reason] before it is translated. */

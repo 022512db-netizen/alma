@@ -68,15 +68,62 @@ final class ScreenPhoneFitTests: XCTestCase {
     }
 
     func testFoldingOverAndOverWaitsForTheHandToRest() {
-        var f = ScreenPhoneFit()
+        var f = ScreenPhoneFit(canvas: phone)
         let t0 = Date()
-        // Folded, then opened: told a moment after each.
-        XCTAssertEqual(f.hold(now: t0), ScreenPhoneFit.calmHold)
-        XCTAssertEqual(f.hold(now: t0.addingTimeInterval(1)), ScreenPhoneFit.calmHold)
-        // And again, and again: each waits longer than the hand rests at either end.
-        for i in 2..<10 { XCTAssertEqual(f.hold(now: t0.addingTimeInterval(Double(i))), ScreenPhoneFit.busyHold) }
-        // Left alone a while: a moment again.
-        XCTAssertEqual(f.hold(now: t0.addingTimeInterval(20)), ScreenPhoneFit.calmHold)
+        func at(_ s: TimeInterval) -> Date { t0.addingTimeInterval(s) }
+        // Nothing made lately: told a moment after a change.
+        XCTAssertEqual(f.hold(now: at(0)), ScreenPhoneFit.calmHold)
+        XCTAssertNotNil(f.ask(on: true, offered: true, now: at(0)))
+        // A new shape a second after the Mac made a display: it holds a while.
+        XCTAssertEqual(f.hold(now: at(1)), ScreenPhoneFit.busyHold)
+        // Still on the move after that, though the display is older: still.
+        XCTAssertEqual(f.hold(now: at(4.5)), ScreenPhoneFit.busyHold)
+        // The hand still for a few seconds: a moment again.
+        XCTAssertEqual(f.hold(now: at(9)), ScreenPhoneFit.calmHold)
+        // Turning it off makes no display: it doesn't count.
+        XCTAssertEqual(f.ask(on: false, offered: true, now: at(9.5)), .some(nil))
+        XCTAssertEqual(f.hold(now: at(10)), ScreenPhoneFit.calmHold)
+    }
+
+    /// The Duo on mac2 (e2e, 2026-11-29): the Screen tab with the keyboard
+    /// up, folded into the laptop and held 8s, then opened and folded five
+    /// times a second apart, left folded. Each fold passes the page's
+    /// rooms (sides, then the lid) in a breath. The Mac made 13 displays
+    /// for it; it should make one per shape the hand rested on.
+    func testTheDuoFoldedFiveTimesMakesADisplayPerRest() {
+        let tab = CGSize(width: 450, height: 389), sides = CGSize(width: 382, height: 678)
+        let lid = CGSize(width: 382, height: 334), flat = CGSize(width: 466, height: 678)
+        var trace: [(TimeInterval, CGSize)] = [(0, tab), (11, sides), (11.1, lid), (20, sides), (20.38, flat)]
+        var t = 21.7
+        for _ in 0..<5 {
+            trace += [(t, sides), (t + 0.3, lid)]; t += 1.65
+            trace += [(t, sides), (t + 0.38, flat)]; t += 1.65
+        }
+        trace += [(t, sides), (t + 0.3, lid)]
+        let told = Self.replay(trace)
+        XCTAssertEqual(told.map(\.1), [tab, lid, flat, lid])
+        XCTAssertGreaterThan(told.last!.0, t + 0.3 + 2.9) // after the hand rested
+    }
+
+    /// Plays shapes through ScreenPhoneFit as ScreenLiveModel does (the
+    /// first at once, each later one after its hold, a newer one starting
+    /// the hold again), on a made-up clock: what the Mac was told, and when.
+    static func replay(_ trace: [(TimeInterval, CGSize)]) -> [(TimeInterval, CGSize)] {
+        let t0 = Date(timeIntervalSince1970: 0), stage = UUID()
+        var f = ScreenPhoneFit(), told: [(TimeInterval, CGSize)] = [], due: TimeInterval?
+        func fire(_ at: TimeInterval) {
+            if case .some(.some(let s)) = f.ask(on: true, offered: true, now: t0.addingTimeInterval(at)) { told.append((at, s)) }
+        }
+        for (at, size) in trace {
+            if let d = due, d <= at { fire(d); due = nil }
+            let first = f.canvas == nil
+            guard f.note(size, from: stage) != nil else { continue }
+            if first { fire(at); continue }
+            let h = f.hold(now: t0.addingTimeInterval(at))
+            due = at + Double(h.components.seconds) + Double(h.components.attoseconds) / 1e18
+        }
+        if let d = due { fire(d) }
+        return told
     }
 
     func testANewSocketAsksAgain() {

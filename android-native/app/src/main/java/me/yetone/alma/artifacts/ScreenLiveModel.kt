@@ -318,8 +318,10 @@ class ScreenLiveModel(private val app: AppModel) {
      *  doesn't reshape the Mac's display). The first is told at once, a
      *  change once it has held still (a turn, a fold, a resize). */
     fun notePhoneCanvas(room: Size, stage: Any) {
-        val first = phoneFit.canvas == null
-        if (phoneFit.note(room, stage) == null) return
+        val first = phoneFit.canvas == null; val back = phoneFit.rooms.isEmpty()
+        // A stage telling again after none did holds too, even at the shape
+        // it had: that shape's hold went with the room.
+        if (phoneFit.note(room, stage) == null && !(back && phoneFit.rooms.isNotEmpty())) return
         reportPhoneCanvas(first)
     }
 
@@ -327,23 +329,30 @@ class ScreenLiveModel(private val app: AppModel) {
     fun dropPhoneCanvas(stage: Any) {
         val next = phoneFit.drop(stage)
         // None left telling: a shape still waiting is one already left.
-        if (phoneFit.rooms.isEmpty()) { phoneReport?.cancel(); return }
+        if (phoneFit.rooms.isEmpty()) { phoneReport?.cancel(); phoneReport = null; return }
         if (next != null) reportPhoneCanvas(false)
     }
 
     private fun reportPhoneCanvas(first: Boolean) {
         phoneReport?.cancel()
+        phoneReport = null
         if (first) { syncPhoneDisplay(); return }
         val hold = phoneFit.hold(System.currentTimeMillis())
         phoneReport = app.scope.launch {
             delay(hold)
+            phoneReport = null
             syncPhoneDisplay()
         }
     }
 
     /** Tells the Mac what the setting wants, if it changed since it was last told. */
     private fun syncPhoneDisplay() {
-        if (!connected || !bound) return
+        // A shape waiting out its hold is told when the hold ends: told now,
+        // by the Mac's answer to the shape before (a status) or the setting's
+        // flow, the hold would hold nothing (iOS: syncPhoneDisplay).
+        // Nor while no stage tells its room (the fold between the page and
+        // the lid): the shape left is one the hand already left.
+        if (phoneReport != null || (ScreenFitPhone.on && phoneFit.rooms.isEmpty()) || !connected || !bound) return
         val ask = phoneFit.ask(ScreenFitPhone.on, phoneDisplayOffered) ?: return
         val size = ask.size
         Log.view.info("screen: fit to phone ${size?.let { "${it.width.toInt()}×${it.height.toInt()}" } ?: "off"}")
