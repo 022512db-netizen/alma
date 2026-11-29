@@ -16,3 +16,21 @@ func TestClaudeLocalCommandClearAliases(t *testing.T) {
 		t.Errorf("ClaudeLocalCommand(/status) = %q, want status", got)
 	}
 }
+
+// A codex pane herdr names no process for (Windows) still shows "/status"
+// on its screen: its session says codex (Discord: sukkk, 2026-11-29).
+func TestCommandShowsOnScreenBySession(t *testing.T) {
+	p := ChatPane{SessionAgent: "codex", SessionKind: "id"}
+	if !p.CommandShowsOnScreen("/status") {
+		t.Fatal("codex session: /status should show on the screen")
+	}
+	if p.CommandShowsOnScreen("hello /status") {
+		t.Fatal("a message is not a command")
+	}
+	if (ChatPane{SessionAgent: "claude"}).CommandShowsOnScreen("/status") {
+		t.Fatal("claude records its commands")
+	}
+	if (ChatPane{SessionAgent: "claude"}).ClaudeLocalCommand("/cost") != "cost" {
+		t.Fatal("claude session: /cost is a local command")
+	}
+}

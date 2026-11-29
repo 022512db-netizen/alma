@@ -62,3 +62,17 @@ func TestOmpSlashCommands(t *testing.T) {
 		t.Error("omp's built-ins list /tree, which opens a full-screen view")
 	}
 }
+
+// agy's "/" offers its own commands, as its terminal does (Discord: sukkk,
+// 2026-11-29: typing "/" in an agy chat showed nothing).
+func TestAgySlashCommands(t *testing.T) {
+	got := MatchSlashCommands(MergeSlashCommands(BuiltinSlashCommands(SlashAgent("agy", "agy")), nil), "")
+	if len(got) < 40 {
+		t.Fatalf("agy has %d commands", len(got))
+	}
+	for _, want := range []string{"model", "compact", "resume", "goal", "plan", "skills"} {
+		if m := MatchSlashCommands(got, want); len(m) == 0 || m[0].Name != want {
+			t.Errorf("/%s: %v", want, m)
+		}
+	}
+}

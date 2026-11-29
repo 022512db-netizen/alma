@@ -99,6 +99,58 @@ var ompCommands = []SlashCommand{
 	builtin("quit", "Quit omp"),
 }
 
+// agyCommands are Antigravity CLI's own (agy 1.5.20's "/" list); its
+// skills follow them in agy's list but are each user's own.
+var agyCommands = []SlashCommand{
+	builtin("add-dir", "Add a directory to the workspace"),
+	builtin("agents", "List available custom agents"),
+	builtin("artifact", "View and review artifacts"),
+	builtin("btw", "Ask a side question without interrupting the current task"),
+	builtin("changelog", "Show release notes and changes"),
+	builtin("clear", "Clear conversation and start a new one"),
+	builtin("codesearch", "Search code in the workspace (usage: /codesearch <query>)"),
+	builtin("config", "Open settings panel"),
+	builtin("context", "Visualize current context usage"),
+	builtin("copy", "Copy the last planner response to the clipboard, the n-th with '/copy n', or the /btw answer with '/copy btw'"),
+	builtin("credits", "Show remaining G1 credits and purchase link"),
+	builtin("diff", "View uncommitted changes and per-turn diffs"),
+	builtin("effort", "Set the reasoning effort"),
+	builtin("exit", "Exit the CLI"),
+	builtin("feedback", "Submit qualitative feedback to improve the agent"),
+	builtin("fork", "Create a branch of the current conversation at this point, optionally specifying a project ID to fork into"),
+	builtin("help", "Show available commands and keybindings"),
+	builtin("hooks", "Manage hook configurations for tool events"),
+	builtin("keybindings", "Set custom keybindings"),
+	builtin("logout", "Log out"),
+	builtin("mcp", "Manage MCP servers"),
+	builtin("model", "Set a model, or run a single prompt on another model"),
+	builtin("open", "Open a file or view opened/edited files"),
+	builtin("permissions", "Manage tool permissions"),
+	builtin("plugin", "Manage, discover, install, uninstall, enable, and disable plugins"),
+	builtin("projects", "Create and edit projects"),
+	builtin("record", "Dictate a prompt using your microphone"),
+	builtin("remote-control", "Turn on remote control for this session (off to disable)"),
+	builtin("rename", "Rename the current conversation"),
+	builtin("resume", "Browse and resume past conversations"),
+	builtin("rewind", "Rewind conversation to a previous message"),
+	builtin("skills", "List available skills"),
+	builtin("statusline", "Toggle the statusline"),
+	builtin("tasks", "View background tasks"),
+	builtin("thinking", "Toggle streaming the model's full thinking in the transcript"),
+	builtin("title", "Toggle custom terminal window title"),
+	builtin("usage", "View model quota usage"),
+	builtin("voice", "Dictate a prompt or talk with the agent by voice"),
+	builtin("goal", "Run until the specified goal is completely finished."),
+	builtin("compact", "Compact the conversation now (summarize history to free up the context window)."),
+	builtin("schedule", "Run an instruction on a recurring schedule or as a one-time timer."),
+	builtin("browser", "Invoke a browser agent for web tasks."),
+	builtin("plan", "Plan carefully before executing a task."),
+	builtin("grill-me", "Interview me to align on a plan."),
+	builtin("teamwork", "Invoke a team of agents to autonomously tackle large projects."),
+	builtin("learn", "Reflect on recent successes or corrections to capture reusable skills or rules."),
+	builtin("boost", "Invoke the Boost multi-agent orchestrator for complex tasks."),
+}
+
 // SlashAgent is whose commands a pane's "/" list shows: its session's
 // agent, or omp's for an omp, whose session is given out as pi's.
 func SlashAgent(agent, sessionAgent string) string {
@@ -122,6 +174,8 @@ func BuiltinSlashCommands(agent string) []SlashCommand {
 		return piCommands
 	case "omp":
 		return ompCommands
+	case "agy":
+		return agyCommands
 	}
 	return nil
 }

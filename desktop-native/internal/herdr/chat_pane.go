@@ -113,12 +113,18 @@ var (
 
 // CommandShowsOnScreen is commandShowsOnScreen.
 func (p ChatPane) CommandShowsOnScreen(message string) bool {
-	return (p.Agent == "pi" || p.Agent == "omp" || p.Agent == "codex" || p.Agent == "agy") && reShowsOnScreen.MatchString(strings.TrimLeftFunc(message, unicode.IsSpace))
+	// Whose agent it is, as the "/" list reads it: herdr may not name the
+	// process (Windows), while the session still says codex (Discord: sukkk).
+	switch SlashAgent(p.Agent, p.SessionAgent) {
+	case "pi", "omp", "codex", "agy":
+		return reShowsOnScreen.MatchString(strings.TrimLeftFunc(message, unicode.IsSpace))
+	}
+	return false
 }
 
 // ClaudeLocalCommand is claudeLocalCommand; "" when it isn't one.
 func (p ChatPane) ClaudeLocalCommand(message string) string {
-	if p.Agent != "claude" {
+	if SlashAgent(p.Agent, p.SessionAgent) != "claude" {
 		return ""
 	}
 	m := reLocalCommand.FindStringSubmatch(strings.TrimSpace(message))
