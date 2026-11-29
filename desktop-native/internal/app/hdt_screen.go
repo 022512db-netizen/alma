@@ -945,14 +945,23 @@ func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent
 	case ui.InputScroll:
 		atTop := st.scrollY <= 0
 		atBottom := st.maxY-st.scrollY < 2
-		if herdr.WheelGoesToApp(pane.Agent, pane.Scrollback) && st.history == nil {
+		// A program that asked for the mouse with no lines above its screen
+		// (a full-screen TUI: agy, vim, htop) takes the wheel as in any
+		// terminal, at the pointer's cell; loading history there showed
+		// nothing, so a trackpad could not scroll it at all.
+		tracked := st.wheelTracked(pane.Scrollback)
+		if (tracked || herdr.WheelGoesToApp(pane.Agent, pane.Scrollback)) && st.history == nil {
 			edge := (ev.DY < 0 && atTop) || (ev.DY > 0 && atBottom)
 			if edge {
 				st.wheelRest += ev.DY
 				n := int(st.wheelRest / herdr.WheelNotchPx)
 				if n != 0 {
 					st.wheelRest -= float32(n) * herdr.WheelNotchPx
-					a.hdtSend(st, herdr.TerminalInput{Text: herdr.WheelInput(n)})
+					if tracked {
+						a.hdtWheelReport(st, n, ev)
+					} else {
+						a.hdtSend(st, herdr.TerminalInput{Text: herdr.WheelInput(n)})
+					}
 				}
 				return true
 			}
@@ -1033,6 +1042,38 @@ func (a *App) hdtMouseReport(st *hdtScreenState, kind herdr.MouseEvent, button i
 	if b := herdr.MouseInput(*st.appMouse, kind, button, col, row, mods); b != "" {
 		a.hdtSend(st, herdr.TerminalInput{Text: b})
 	}
+}
+
+// hdtWheelReport sends the program n wheel notches (up for a negative n,
+// at most 10) at the pointer's cell, in the encoding it asked for.
+func (a *App) hdtWheelReport(st *hdtScreenState, n int, ev ui.InputEvent) {
+	if st.appMouse == nil {
+		return
+	}
+	col, row, ok := st.mouseCell(ev.X, ev.Y)
+	if !ok { // over the padding: the top-left cell
+		col, row = 1, 1
+	}
+	mods := herdr.MouseMods{Shift: ev.Mods&ui.Shift != 0, Alt: ev.Mods&ui.Alt != 0, Ctrl: ev.Mods&ui.Ctrl != 0}
+	if b := hdtWheelText(*st.appMouse, n, col, row, mods); b != "" {
+		a.hdtSend(st, herdr.TerminalInput{Text: b})
+	}
+}
+
+// wheelTracked says whether the wheel goes to the program as mouse
+// reports: it asked for the mouse and herdr keeps no lines above its screen.
+func (st *hdtScreenState) wheelTracked(scrollback *int) bool {
+	return st.appMouse != nil && scrollback != nil && *scrollback == 0
+}
+
+// hdtWheelText is n wheel notches (up for a negative n, at most 10) at a
+// cell, as m's program asked for them.
+func hdtWheelText(m herdr.TerminalMouse, n, col, row int, mods herdr.MouseMods) string {
+	btn := 65
+	if n < 0 {
+		btn, n = 64, -n
+	}
+	return strings.Repeat(herdr.MouseInput(m, herdr.MousePress, btn, col, row, mods), min(n, 10))
 }
 
 // hdtMouseDown gives a press to a program that takes the mouse (a TUI's

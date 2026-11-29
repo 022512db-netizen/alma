@@ -34,3 +34,24 @@ func TestHdtMouseTakes(t *testing.T) {
 		t.Fatal("buttons")
 	}
 }
+
+func TestHdtWheelToTrackingProgram(t *testing.T) {
+	zero, some := 0, 120
+	st := &hdtScreenState{}
+	if st.wheelTracked(&zero) {
+		t.Fatal("no mouse asked for: the view scrolls")
+	}
+	st.appMouse = &herdr.TerminalMouse{Tracking: "press", SGR: true}
+	if !st.wheelTracked(&zero) || st.wheelTracked(&some) || st.wheelTracked(nil) {
+		t.Fatal("only a full-screen program (no scrollback) takes the wheel")
+	}
+	if got := hdtWheelText(*st.appMouse, -2, 5, 7, herdr.MouseMods{}); got != "\x1b[<64;5;7M\x1b[<64;5;7M" {
+		t.Fatalf("up %q", got)
+	}
+	if got := hdtWheelText(herdr.TerminalMouse{Tracking: "press"}, 1, 1, 1, herdr.MouseMods{}); got != "\x1b[M"+string([]byte{32 + 65, 33, 33}) {
+		t.Fatalf("x10 down %q", got)
+	}
+	if got := hdtWheelText(*st.appMouse, 50, 1, 1, herdr.MouseMods{}); len(got) != 10*len("\x1b[<65;1;1M") {
+		t.Fatalf("capped %d", len(got))
+	}
+}
