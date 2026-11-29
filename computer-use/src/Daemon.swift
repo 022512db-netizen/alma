@@ -840,6 +840,20 @@ final class Daemon {
             case .menuAction:
                 return ["pressed": combo, "delivered": true, "via": delivery.rawValue]
             case .suppressed:
+                // The owner is known and greyed out: say which, so the
+                // caller learns the command is unavailable, not merely that
+                // nothing was posted (Been: a background app's disabled
+                // File › Save came back as "no ENABLED menu item").
+                if let path = disabledMenu {
+                    return [
+                        "pressed": combo,
+                        "delivered": false,
+                        "menu_disabled": path,
+                        "delivery_note": "its menu item \"\(path)\" is disabled, so the command is unavailable right now "
+                            + "and nothing was posted. Act on the element directly or report this to the user; "
+                            + "NEVER bring the app to the foreground to force it.",
+                    ]
+                }
                 return [
                     "pressed": combo,
                     "delivered": false,

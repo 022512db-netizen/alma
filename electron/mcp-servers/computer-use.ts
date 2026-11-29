@@ -816,6 +816,12 @@ server.registerTool(
                 delivery_note?: string;
                 menu_disabled?: string;
             };
+            if (res?.delivered === false && res.menu_disabled) {
+                return respond(
+                    `NOT delivered: ${args.key} was not sent — its menu item "${res.menu_disabled}" is disabled, so the command is unavailable right now. Do not report success.`,
+                    target
+                );
+            }
             if (res?.delivered === false) {
                 const note = res.delivery_note ?? 'the target app did not accept the key event';
                 return respond(`NOT delivered: pressed ${args.key} was suppressed — ${note}`, target);
@@ -1048,6 +1054,12 @@ server.registerTool(
                 menu_disabled?: string;
             };
             const target = normalizeTarget({ bundle: args.app });
+            if (res?.delivered === false && res.menu_disabled) {
+                return respond(
+                    `NOT delivered: ${args.key} was not sent — its menu item "${res.menu_disabled}" is disabled, so the command is unavailable right now. Do not report success.`,
+                    target
+                );
+            }
             if (res?.delivered === false) {
                 const note = res.delivery_note ?? 'the target app did not accept the key event';
                 return respond(`NOT delivered: pressed ${args.key} was suppressed — ${note}`, target);
