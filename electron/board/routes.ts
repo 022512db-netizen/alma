@@ -79,6 +79,9 @@ export function registerBoardRoutes(app: Application, boards: BoardService): voi
             return { attachment: boards.stageAttachment(name, data, req.get('content-type') ?? undefined) };
         })
     );
+    // Files live under the data dir, which is often a dot folder (~/.config/alma): send asks for dotfiles: 'allow'
+    // or it answers 404 for every one.
+    const SEND_OPTS = { dotfiles: 'allow' as const };
     // A card's file (?thumb=256|512|1024: a JPEG of an image that size, else the file itself).
     app.get('/api/boards/cards/:cardId/attachments/:attachmentId', async (req: Request, res: Response) => {
         try {
@@ -90,12 +93,12 @@ export function registerBoardRoutes(app: Application, boards: BoardService): voi
                 const thumb = out ? await thumbnail(a.path, out, size) : null;
                 if (thumb) {
                     res.setHeader('Cache-Control', 'private, max-age=86400');
-                    return res.type('image/jpeg').sendFile(thumb);
+                    return res.type('image/jpeg').sendFile(thumb, SEND_OPTS);
                 }
             }
             res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(a.name)}`);
             if (a.mime) res.type(a.mime);
-            res.sendFile(a.path);
+            res.sendFile(a.path, SEND_OPTS);
         } catch (err) {
             if (err instanceof BoardError) return res.status(err.status).json({ error: { code: err.code, message: err.message } });
             res.status(500).json({ error: { code: 'internal', message: err instanceof Error ? err.message : String(err) } });

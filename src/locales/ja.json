@@ -6109,6 +6109,16 @@
             "moveFailed": "カードを移動できませんでした：{{error}}",
             "sendFailed": "送信できませんでした：{{error}}",
             "deleteFailed": "削除できませんでした：{{error}}"
+        },
+        "files": {
+            "add": "ファイルを追加",
+            "tooMany": "カードに添付できるのは {{n}} 件までです。",
+            "tooBig": "{{name}} は 50 MB を超えています。",
+            "failed": "{{name}} を追加できませんでした：{{error}}",
+            "removeFailed": "ファイルを削除できませんでした：{{error}}",
+            "openFailed": "{{name}} を開けませんでした",
+            "prev": "前へ",
+            "next": "次へ"
         }
     }
 }

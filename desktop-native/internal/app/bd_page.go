@@ -189,6 +189,7 @@ func (a *App) bdPage(c *ui.Context, p *theme.Palette) {
 	a.bdDeleteBoardDialog(c, p)
 	a.bdCardDialog(c, p)
 	a.bdDeleteCardDialog(c, p)
+	a.bdLightbox(c, p) // bd_files.go: a card's image, over all of it
 }
 
 func (a *App) bdNoBoards(c *ui.Context, p *theme.Palette) {
@@ -460,6 +461,7 @@ func (a *App) bdCardTile(c *ui.Context, p *theme.Palette, cd *bdCard) {
 				ui.Text(c, cd.Error).Grow(1).MinWidth(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
 			})
 		}
+		a.bdTileFiles(c, p, cd) // bd_files.go
 		if cd.Column == "review" && cd.LastReply != "" {
 			ui.Text(c, bdOneLine(cd.LastReply)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
 		}
@@ -510,10 +512,13 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 	}
 	submit := func() {
 		title := strings.TrimSpace(f.name)
-		if title == "" || f.busy {
+		if title == "" || f.busy || f.uploading() {
 			return
 		}
 		body := map[string]any{"title": title}
+		if ids := f.staged(); len(ids) > 0 {
+			body["attach"] = ids
+		}
 		if s := strings.TrimSpace(f.body); s != "" {
 			body["body"] = s
 		}
@@ -542,15 +547,23 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 	if box.Shortcut(0, ui.KeyEscape) { // anywhere in the composer
 		cancel()
 	}
+	// Files: dropped on the composer, pasted into it, or picked.
+	bdDropRing(box, p, box.FileDragOver())
+	if paths := box.DroppedFiles(); len(paths) > 0 {
+		a.bdAddFiles(st, f, bdPathFiles(paths), 0, nil)
+	}
+	paste := func(string) bool { return a.bdPaste(st, f, 0, nil) }
 	box.Children(func() {
 		in := g3Input(c.Key("bd-add-title"), p, &f.name, i18n.T("board.cardTitle", "Title"))
+		in.OnPaste(paste)
 		if g3Mounted(box) {
 			in.Focus()
 		}
 		if in.Submitted() {
 			submit()
 		}
-		g3Textarea(c.Key("bd-add-body"), p, &f.body, i18n.T("board.cardBody", "Details"), 6)
+		g3Textarea(c.Key("bd-add-body"), p, &f.body, i18n.T("board.cardBody", "Details"), 6).OnPaste(paste)
+		a.bdComposerFiles(c, p, f)
 		a.bdAdvanced(c, p, "bd-add-adv", &f.adv, func() {
 			a.bdPlaceField(c, p, "bd-add-place", f, true)
 			bdAgentChips(c, p, "bd-add-agent", &f.agent)
@@ -560,11 +573,16 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 		}
 		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
 			if g4Btn(c.Key("bd-add-ok"), p, g4B{v: g4Primary, sm: true, label: i18n.T("board.addCard", "Add card"), spin: f.busy,
-				disabled: strings.TrimSpace(f.name) == "" || f.busy}).Clicked() {
+				disabled: strings.TrimSpace(f.name) == "" || f.busy || f.uploading()}).Clicked() {
 				submit()
 			}
 			if g4Btn(c.Key("bd-add-cancel"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("common.cancel", "Cancel")}).Clicked() {
 				cancel()
+			}
+			ui.Box(c).Grow(1)
+			if g4Btn(c.Key("bd-add-file"), p, g4B{v: g4Ghost, sm: true, icon: bdIClip, iconSize: 13, iconOnly: true, fg: p.MutedForeground,
+				tip: i18n.T("board.files.add", "Add files")}).Clicked() {
+				a.bdPickFiles(func(paths []string) { a.bdAddFiles(st, f, bdPathFiles(paths), 0, nil) })
 			}
 		})
 	})

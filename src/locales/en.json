@@ -6250,6 +6250,16 @@
             "moveFailed": "Couldn't move the card: {{error}}",
             "sendFailed": "Couldn't send: {{error}}",
             "deleteFailed": "Couldn't delete: {{error}}"
+        },
+        "files": {
+            "add": "Add files",
+            "tooMany": "A card holds up to {{n}} files.",
+            "tooBig": "{{name}} is over 50 MB.",
+            "failed": "Couldn't add {{name}}: {{error}}",
+            "removeFailed": "Couldn't remove the file: {{error}}",
+            "openFailed": "Couldn't open {{name}}",
+            "prev": "Previous",
+            "next": "Next"
         }
     }
 }

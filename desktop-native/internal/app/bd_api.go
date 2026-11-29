@@ -78,6 +78,8 @@ type bdCard struct {
 	UpdatedAt  string  `json:"updatedAt"`
 	StartedAt  string  `json:"startedAt"`
 	FinishedAt string  `json:"finishedAt"`
+
+	Attachments []bdAttachment `json:"attachments"` // bd_files.go
 }
 
 // bdForm is the board form (new board, board settings) and the card form
@@ -91,6 +93,7 @@ type bdForm struct {
 	busy                     bool
 	err                      string
 	placeSel                 selectState // the place Select (bd_page.go)
+	ups                      []*bdUp     // files going up (bd_files.go)
 }
 
 type bdState struct {
@@ -139,6 +142,15 @@ type bdState struct {
 	delCard    bool
 	delPres    presence
 	acting     string // the action under way in the details
+
+	// the card's files (bd_files.go): pictures fetched, the image open
+	// over the page (lbCard, lbID) and the one shown while it leaves
+	pics        map[string]*cvTeamPic
+	lbCard      string
+	lbID        string
+	lbShown     bdAttachment
+	lbShownCard string
+	lbPres      presence
 }
 
 type bdRect struct{ y, h float32 }

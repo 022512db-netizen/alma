@@ -392,8 +392,18 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 			}
 		})
 	}
+	// Files: dropped anywhere on the details, pasted into its text, or
+	// picked; each is the card's once it has arrived.
+	cardID := cd.ID
+	up := func(u *bdUp) { a.bdAttachUp(st, cardID, u) }
+	paste := func(string) bool { return cardID != "" && a.bdPaste(st, f, len(cd.Attachments), up) }
 	bdDialog(c, p, "bd-card-dlg", &st.detailPres, open, close, 520, func() {
-		ui.Column(c).Gap(11.375).Padding(16.25, 19.5, 6.5, 19.5).Children(func() {
+		body := ui.Column(c.Key("bd-det-body-col")).Gap(11.375).Padding(16.25, 19.5, 6.5, 19.5).Radius(radiusXl)
+		bdDropRing(body, p, body.FileDragOver())
+		if paths := body.DroppedFiles(); len(paths) > 0 && cardID != "" {
+			a.bdAddFiles(st, f, bdPathFiles(paths), len(cd.Attachments), up)
+		}
+		body.Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Box(c).Height(20).Padding(0, 7).Radius(10).Background(p.Foreground.Alpha(.06)).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 					ui.Text(c, bdColumnTitle(cd.Column)).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Foreground.Alpha(.8)).NoWrap()
@@ -406,8 +416,14 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 				}
 			})
 			title := g3Input(c.Key("bd-det-title"), p, &f.name, i18n.T("board.cardTitle", "Title"))
-			title.FontSize(13).FontWeight(500)
-			g3Textarea(c.Key("bd-det-body"), p, &f.body, i18n.T("board.cardBody", "Details"), 10)
+			title.FontSize(13).FontWeight(500).OnPaste(paste)
+			g3Textarea(c.Key("bd-det-body"), p, &f.body, i18n.T("board.cardBody", "Details"), 10).OnPaste(paste)
+			if cardID != "" {
+				a.bdCardFiles(c, p, cd, up) // bd_files.go
+				if f.err != "" {
+					g4Xs(c, f.err, p.Destructive)
+				}
+			}
 			if cd.Error != "" {
 				ui.Row(c).Gap(6.5).AlignItems(ui.Start).Padding(8, 9.75).Radius(8).Background(p.Destructive.Alpha(.08)).Children(func() {
 					ui.Icon(c, bdIAlert).Size(13, 13).Margin(1.5, 0, 0, 0).Shrink(0).TextColor(p.Destructive)
