@@ -338,7 +338,7 @@ func TestE2EHdtScreenClipboard(t *testing.T) {
 			if i := strings.Index(string(rw.text), "README.md"); i >= 0 {
 				i = len([]rune(string(rw.text)[:i])) + 3
 				x := hdtPadX - st.scrollX + (rw.xs[i]+rw.xs[i+1])/2
-				y := hdtPadTop - st.scrollY + (float32(r)+0.5)*st.metrics.lh
+				y := st.top - st.scrollY + (float32(r)+0.5)*st.metrics.lh
 				tt.ClickAt(x, y)
 				tt.ClickAt(x, y)
 				hdtSettle(p, tt, 200*time.Millisecond)

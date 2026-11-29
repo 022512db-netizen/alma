@@ -8,7 +8,7 @@ import (
 )
 
 func TestHdtMouseCell(t *testing.T) {
-	st := &hdtScreenState{cellW: 8, metrics: hdtMetrics{lh: 16}, mouseCols: 80, mouseRows: 24}
+	st := &hdtScreenState{cellW: 8, metrics: hdtMetrics{lh: 16}, top: hdtPadTop, mouseCols: 80, mouseRows: 24}
 	col, row, ok := st.mouseCell(hdtPadX+8*11+1, hdtPadTop+16*2+1)
 	if !ok || col != 12 || row != 3 {
 		t.Fatalf("cell %d,%d %v", col, row, ok)

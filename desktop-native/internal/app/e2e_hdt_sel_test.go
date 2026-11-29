@@ -37,7 +37,7 @@ func TestE2EHdtScreenSel(t *testing.T) {
 			if i := strings.Index(string(rw.text), sub); i >= 0 {
 				i = len([]rune(string(rw.text)[:i])) + k
 				x := hdtPadX - st.scrollX + (rw.xs[i]+rw.xs[i+1])/2
-				y := hdtPadTop - st.scrollY + (float32(r)+0.5)*st.metrics.lh
+				y := st.top - st.scrollY + (float32(r)+0.5)*st.metrics.lh
 				return x, y, r
 			}
 		}

@@ -51,11 +51,19 @@ func TestE2EHdtScreenMouse(t *testing.T) {
 	})
 	st := a.hdt().screens[pane.HostID+"|"+pane.ID]
 	a.hdt().rightToApp = false
+	// On the screen's rows: a short screen sits at the view's bottom.
+	y0 := st.top + 3.5*st.metrics.lh
+	y1 := y0 + 2.5*st.metrics.lh
+	// The read leaves the grid's blank last rows out; the grid, not the
+	// text, ends at the view's bottom.
+	if end := st.top + float32(st.mouseRows)*st.metrics.lh + hdtPadBottom; end < st.viewH-0.5 || end > st.viewH+0.5 {
+		t.Errorf("the %d-row grid ends at %.1f, the view at %.1f (%d rows of text)", st.mouseRows, end, st.viewH, len(st.rows))
+	}
 
-	tt.Press(200, 300)
-	tt.Move(260, 300)
-	tt.Move(300, 340)
-	tt.Release(300, 340)
+	tt.Press(200, y0)
+	tt.Move(260, y0)
+	tt.Move(300, y1)
+	tt.Release(300, y1)
 	p.until(t, "press, drag and release reported", 5*time.Second, tt, func() bool {
 		return has("\x1b[<0;", "M") && has("\x1b[<32;", "M") && has("\x1b[<0;", "m")
 	})
@@ -66,14 +74,14 @@ func TestE2EHdtScreenMouse(t *testing.T) {
 
 	// Shift selects instead.
 	n := len(sent())
-	tt.ClickAtWith(ui.Shift, 200, 300)
+	tt.ClickAtWith(ui.Shift, 200, y0)
 	hdtSettle(p, tt, 300*time.Millisecond)
 	if len(sent()) != n {
 		t.Errorf("a Shift-click went to the program: %q", sent()[n:])
 	}
 
 	// A right-click opens the menu, with the opt-in.
-	tt.RightClickAt(200, 300)
+	tt.RightClickAt(200, y0)
 	hdtSettle(p, tt, 200*time.Millisecond)
 	menu := tt.Menu()
 	if !slices.Contains(menu, "Send right-clicks to the program") {
@@ -91,7 +99,7 @@ func TestE2EHdtScreenMouse(t *testing.T) {
 		t.Error("the opt-in was not kept")
 	}
 	tt.CloseMenu()
-	tt.RightClickAt(200, 300)
+	tt.RightClickAt(200, y0)
 	p.until(t, "a right-click reported", 5*time.Second, tt, func() bool { return has("\x1b[<2;", "M") })
 	if m := tt.Menu(); len(m) > 0 {
 		t.Errorf("the menu opened with right-clicks going to the program: %q", m)

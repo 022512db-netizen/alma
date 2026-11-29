@@ -141,8 +141,8 @@ func (st *hdtScreenState) ga1Follow(viewH float32) bool {
 		first, last = x.from, min(x.to, len(st.rows)-1)
 	}
 	lh := st.metrics.lh
-	top := hdtPadTop + float32(first)*lh
-	bottom := hdtPadTop + float32(last+1)*lh
+	top := st.top + float32(first)*lh
+	bottom := st.top + float32(last+1)*lh
 	if to, ok := ga1ScrollToShow(top, bottom, st.scrollY, viewH, lh); ok {
 		st.scrollY = hdtClamp(to, 0, st.maxY)
 	}

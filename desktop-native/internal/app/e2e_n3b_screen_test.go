@@ -157,7 +157,7 @@ func n3bCursorBox(t *testing.T, st *hdtScreenState) ui.Rect {
 	for i, rw := range st.rows {
 		for _, ru := range rw.runs {
 			if ru.style.Cursor {
-				return ui.Rect{X: hdtPadX - st.scrollX + ru.x, Y: hdtPadTop - st.scrollY + float32(i)*m.lh + m.half, W: ru.w, H: m.asc + m.desc}
+				return ui.Rect{X: hdtPadX - st.scrollX + ru.x, Y: st.top - st.scrollY + float32(i)*m.lh + m.half, W: ru.w, H: m.asc + m.desc}
 			}
 		}
 	}

@@ -326,6 +326,9 @@ type hdtScreenState struct {
 	metrics  hdtMetrics
 	contentW float32
 	contentH float32
+	// top is where the first row starts: hdtPadTop, or lower when the
+	// rows are fewer than the view holds (hdtScreen).
+	top float32
 	// The background a full-screen app paints its screen with, carried to
 	// the view's edges, and the text color on it (herdr.ScreenBackground);
 	// paintOK false: the view's own.
@@ -375,7 +378,7 @@ func (a *App) hdtScreenFor(pane *hdtPane) *hdtScreenState {
 		if st != nil {
 			st.close()
 		}
-		st = &hdtScreenState{backend: pane.Backend, paneID: pane.ID, pinned: true, keepFromBottom: -1, cache: map[string]*hdtRow{}}
+		st = &hdtScreenState{backend: pane.Backend, paneID: pane.ID, top: hdtPadTop, pinned: true, keepFromBottom: -1, cache: map[string]*hdtRow{}}
 		ctx, cancel := context.WithCancel(context.Background())
 		_ = ctx
 		st.cancelHistories = cancel
@@ -567,6 +570,19 @@ func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 		}
 		m := st.metrics
 		st.contentH = hdtPadTop + float32(len(st.rows))*m.lh + hdtPadBottom
+		st.top = hdtPadTop
+		// A pane shorter than the view (the old herdr's panes keep the size
+		// of herdr's own window) sits at the bottom, as a terminal's last
+		// rows do: the program's input box and status line are where the
+		// view ends, the room left over above them. The grid's blank last
+		// rows, which the read leaves out, count as rows.
+		if len(st.rows) > 0 {
+			grid := hdtPadTop + float32(len(st.rows)+max(0, fs.Rows-st.rawLines))*m.lh + hdtPadBottom
+			if gap := b.H - grid; gap > 0 {
+				st.top += gap
+				st.contentH = b.H
+			}
+		}
 		st.maxY = max(0, st.contentH-b.H)
 		st.maxX = 0
 		if s.mode == "original" {
@@ -659,7 +675,7 @@ func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 				pt.Fill(r, paintBg, 0) // the scroller's own background: under its padding and gutter too
 			}
 			pt.Clip(ui.Rect{X: r.X, Y: r.Y, W: r.W - z6cbGutterW(), H: r.H}, 0, func() { // z6: not under the gutter
-				hdtPaintOn(pt, p, paintFg, rows, m, r.X+hdtPadX-st.scrollX, r.Y+hdtPadTop-st.scrollY, r, sel, look.at(pt))
+				hdtPaintOn(pt, p, paintFg, rows, m, r.X+hdtPadX-st.scrollX, r.Y+st.top-st.scrollY, r, sel, look.at(pt))
 			})
 			hdtPaintBar(pt, p, st, r)
 		})
@@ -782,7 +798,7 @@ func (st *hdtScreenState) pos(x, y float32) [2]int {
 	if len(st.rows) == 0 || m.lh <= 0 {
 		return [2]int{0, 0}
 	}
-	cy := y + st.scrollY - hdtPadTop
+	cy := y + st.scrollY - st.top
 	r := int(math.Floor(float64(cy / m.lh)))
 	if r < 0 {
 		return [2]int{0, 0}
@@ -1010,7 +1026,7 @@ func (st *hdtScreenState) mouseCell(x, y float32) (col, row int, ok bool) {
 		return 0, 0, false
 	}
 	col = int(math.Floor(float64((x+st.scrollX-hdtPadX)/st.cellW))) + 1
-	row = int(math.Floor(float64((y+st.scrollY-hdtPadTop)/st.metrics.lh))) + 1
+	row = int(math.Floor(float64((y+st.scrollY-st.top)/st.metrics.lh))) + 1
 	if col < 1 || row < 1 {
 		return 0, 0, false
 	}

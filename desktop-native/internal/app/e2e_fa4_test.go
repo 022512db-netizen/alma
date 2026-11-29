@@ -84,7 +84,7 @@ func TestE2EFa4HdtClipboard(t *testing.T) {
 	at := func(st *hdtScreenState, r, k int) (float32, float32) {
 		rw := st.rows[r]
 		x := hdtPadX - st.scrollX + (rw.xs[k]+rw.xs[k+1])/2
-		y := hdtPadTop - st.scrollY + (float32(r)+0.5)*st.metrics.lh
+		y := st.top - st.scrollY + (float32(r)+0.5)*st.metrics.lh
 		return x, y
 	}
 	for _, scheme := range []string{"light", "dark"} {

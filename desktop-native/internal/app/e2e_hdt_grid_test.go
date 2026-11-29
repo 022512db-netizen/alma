@@ -183,11 +183,20 @@ func TestE2EHdtGridFitsTheView(t *testing.T) {
 	}
 	// What the view showed before: the pane kept herdr-core's 200×120.
 	t.Run("host at 200x120", func(t *testing.T) { hdtGridRun(t, "fit", true) })
+	// The old herdr: its own window sizes the pane, here shorter than the
+	// view. The rows sit at the bottom, the status line where the view
+	// ends, not 25 rows of blank under it.
+	t.Run("host at 113x20", func(t *testing.T) { hdtGridRunAt(t, "fit", 113, 20) })
 }
 
 func hdtGridRun(t *testing.T, mode string, deaf bool) {
+	hdtGridRunAt(t, mode, map[bool]int{true: 200, false: 200}[deaf], map[bool]int{true: 120, false: 120}[deaf], deaf)
+}
+
+func hdtGridRunAt(t *testing.T, mode string, cols0, rows0 int, deafs ...bool) {
+	deaf := len(deafs) == 0 || deafs[0]
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
-	h := &hdtGridHost{cols: 200, rows: 120, deaf: deaf}
+	h := &hdtGridHost{cols: cols0, rows: rows0, deaf: deaf}
 	fake := hdtGridFake(t, h)
 	p := &pump{ch: make(chan func(), 4096)}
 	a := New()
@@ -244,7 +253,7 @@ func hdtGridRun(t *testing.T, mode string, deaf bool) {
 	lh := st.metrics.lh
 	// Where row i is in the view, top and bottom.
 	at := func(i int) (float32, float32) {
-		y := hdtPadTop + float32(i)*lh - st.scrollY
+		y := st.top + float32(i)*lh - st.scrollY
 		return y, y + lh
 	}
 	top, status := hdtGridRow(st, "TUI-TOP"), hdtGridRow(st, fmt.Sprintf("STATUS-LINE %dx%d", cols, rows))
@@ -258,6 +267,22 @@ func hdtGridRun(t *testing.T, mode string, deaf bool) {
 		mode, asked, cols, rows, len(st.rows), st.metrics.size, lh, st.viewW, st.viewH, viewport, st.contentH, st.maxY, st.scrollY, top, status, st0, st1, widest)
 	if len(asked) == 0 {
 		t.Fatalf("the view never sent its grid")
+	}
+	if deaf && rows0 < 120 {
+		if st.maxY != 0 || st.scrollY != 0 {
+			t.Errorf("%d rows scroll: maxY %.2f scrollY %.2f", rows, st.maxY, st.scrollY)
+		}
+		if want := st.viewH - hdtPadBottom; st1 < want-0.5 || st1 > want+0.5 {
+			t.Errorf("the status line ends at %.1f, want the view's bottom %.1f", st1, want)
+		}
+		if t0, _ := at(top); t0 <= hdtPadTop {
+			t.Errorf("the first row is at %.1f, the top: the room is under the rows", t0)
+		}
+		// A click lands on the row drawn there.
+		if pos := st.pos(hdtPadX+2, (st0+st1)/2); pos[0] != status {
+			t.Errorf("a click on the status line is row %d, want %d", pos[0], status)
+		}
+		return
 	}
 	if deaf {
 		// The bug: 120 rows do not fit, so the status line is below the view.

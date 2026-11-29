@@ -140,7 +140,7 @@ func TestZ6WScreenDoubleClick(t *testing.T) {
 		}
 		return rw
 	}
-	st := &hdtScreenState{rows: []*hdtRow{mk("hello world"), mk("🙂 中文字符")}, metrics: hdtMetrics{lh: lh}}
+	st := &hdtScreenState{rows: []*hdtRow{mk("hello world"), mk("🙂 中文字符")}, metrics: hdtMetrics{lh: lh}, top: hdtPadTop}
 	y := func(r int) float32 { return hdtPadTop + float32(r)*lh + lh/2 }
 	x := func(i int, f float32) float32 { return hdtPadX + (float32(i)+f)*cw }
 	for _, c := range []struct {

@@ -138,7 +138,7 @@ func TestE2EGa1ScreenFollow(t *testing.T) {
 		hdtSettle(p, tt, 60*time.Millisecond)
 	}
 	lh := s.metrics.lh
-	top := hdtPadTop + 16*lh // row 16 holds the selection (row 0 is the title)
+	top := s.top + 16*lh // row 16 holds the selection (row 0 is the title)
 	if top < s.scrollY || top+lh > s.scrollY+s.viewH {
 		t.Fatalf("selection at %v..%v, view %v..%v", top, top+lh, s.scrollY, s.scrollY+s.viewH)
 	}
@@ -168,8 +168,8 @@ func TestE2EGa1PaintedRows(t *testing.T) {
 		img := tt.Image()
 		// Down the middle of the painted run: one color, no seams between rows.
 		x := int((hdtPadX + 10*hdtCell(a.n3bFace().family)*m.size) * scale)
-		y0 := int((hdtPadTop - s.scrollY + 0.5*m.lh) * scale)
-		y1 := int((hdtPadTop - s.scrollY + 5.5*m.lh) * scale)
+		y0 := int((s.top - s.scrollY + 0.5*m.lh) * scale)
+		y1 := int((s.top - s.scrollY + 5.5*m.lh) * scale)
 		want := img.RGBAAt(x, y0)
 		for y := y0; y <= y1; y++ {
 			if c := img.RGBAAt(x, y); !ga1Same(c, want) {
