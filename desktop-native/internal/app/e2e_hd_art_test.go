@@ -240,14 +240,8 @@ func TestE2EHdArtifacts(t *testing.T) {
 			}
 			// Outputs: what the chat wrote, as the chat's panel listed it.
 			a.artSetTab(artTabOutputs)
-			e.until(t, "p2's outputs", func() bool {
-				for _, x := range tt.Texts() {
-					if strings.HasPrefix(x, "Outputs ") {
-						return tt.HasText("new-file.txt")
-					}
-				}
-				return false
-			})
+			// One "Outputs" heading now (out_panel.go), no "Outputs N" tab.
+			e.until(t, "p2's outputs", func() bool { return s.tab == artTabOutputs && tt.HasText("new-file.txt") })
 			tt.Move(640, 5)
 			e.idle(800 * time.Millisecond)
 			shot(t, tt, name("outputs"))

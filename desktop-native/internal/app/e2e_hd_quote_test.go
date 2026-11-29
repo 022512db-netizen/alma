@@ -108,7 +108,7 @@ func TestE2EHdQuote(t *testing.T) {
 			selectLine := func(text string) {
 				t.Helper()
 				line := e.find(t, text)
-				for i := 0; i < 2; i++ {
+				for i := 0; i < 3; i++ { // a triple click takes the line (a double click, a word)
 					tt.Press(line.X+40, line.Y+line.H/2)
 					tt.Release(line.X+40, line.Y+line.H/2)
 					e.idle(40 * time.Millisecond)
