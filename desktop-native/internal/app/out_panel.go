@@ -1,11 +1,15 @@
 package app
 
-// The Outputs and Subtasks panel, beside a chat (Alma's and a herdr
-// agent's alike): the files the conversation wrote or edited, newest first
-// and grouped by day, with a preview of the one picked and a way to attach
-// it to the composer; and the subagents it started, each with its state.
+// The Outputs panel, beside a chat (Alma's and a herdr agent's alike): the
+// files the conversation wrote or edited, newest first and grouped by day,
+// with a preview of the one picked and a way to attach it to the composer.
+// Its subagents' outputs are not a second row of tabs inside the tab: a
+// picker beside the one heading, there only when a subagent was started,
+// shows a subagent's own files (else its answer) in the same place.
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"sort"
@@ -45,6 +49,44 @@ type outTask struct {
 	running, failed bool
 	at              time.Time
 	open            func()
+	// output reads what it made, its transcript's files kept in m; nil
+	// when there is no way to.
+	output func(m *outSubMemo) outTaskOut
+}
+
+// outTaskOut is a subagent's outputs, shown in place of the conversation's.
+type outTaskOut struct {
+	files   []outFile
+	result  string // its answer, shown when it wrote no files
+	loading bool   // its transcript is not in yet
+}
+
+// outSubMemo keeps the picked subagent's files, worked out again only when
+// its transcript changes.
+type outSubMemo struct {
+	key   string
+	sig   uint64
+	built bool
+	memo  outMemo
+	links outLinkMemo
+	files []outFile
+}
+
+// get is the files of key's transcript at sig, built by fill when either
+// changed.
+func (m *outSubMemo) get(key string, sig uint64, cwd string, local bool, fill func(col *outCollector, memo *outMemo, links *outLinkMemo)) []outFile {
+	if m.built && m.key == key && m.sig == sig {
+		return m.files
+	}
+	if m.key != key {
+		*m = outSubMemo{}
+	}
+	col := outCollector{cwd: cwd, home: hdcHome()}
+	fill(&col, &m.memo, &m.links)
+	m.memo.sweep()
+	m.links.sweep()
+	m.key, m.sig, m.built, m.files = key, sig, true, col.list(cwd, local)
+	return m.files
 }
 
 // outCallRes is what one tool call changed.
@@ -176,7 +218,10 @@ func (o *outCollector) list(cwd string, local bool) []outFile {
 
 // outPanelSt is one panel's own state.
 type outPanelSt struct {
-	tab    int    // 0 outputs, 1 subtasks
+	task   string // the subagent whose outputs are shown; "" is the conversation's own
+	pick   bool   // the picker's menu is open
+	pickP  presence
+	sub    outSubMemo
 	sel    string // the picked file's path; "" is the newest
 	scroll ui.ScrollState
 
@@ -195,31 +240,144 @@ type outOps struct {
 	reveal func(f outFile) // nil when files are not on this computer
 }
 
-// outPanel draws the panel's contents, filling the box it is given.
+// outPanel draws the panel's contents, filling the box it is given: one
+// heading, with the picker of whose outputs beside it when there is a
+// choice, over the outputs picked.
 func (a *App) outPanel(c *ui.Context, p *theme.Palette, st *outPanelSt, files []outFile, tasks []outTask, ops outOps) {
+	t := outPicked(st, tasks)
 	ui.Column(c.Key("out-panel")).Grow(1).FillWidth().FillHeight().MinHeight(0).Padding(9.75, 9.75, 0, 9.75).Gap(9.75).Children(func() {
-		labels := []string{
-			outCount(i18n.T("outputs.files", "Outputs"), len(files)),
-			outCount(i18n.T("outputs.subtasks", "Subtasks"), len(tasks)),
-		}
-		ui.Row(c.Key("seg")).FillWidth().Shrink(0).Children(func() {
-			if i := hdcSegments(c, p, "out-seg", i18n.T("outputs.title", "Outputs"), labels, nil, st.tab, true); i >= 0 {
-				st.tab = i
+		ui.Row(c.Key("head")).FillWidth().Height(25.25).Shrink(0).AlignItems(ui.Center).Gap(6.5).Children(func() {
+			ui.Text(c, i18n.T("outputs.title", "Outputs")).Grow(1).Shrink(1).MinWidth(0).Padding(0, 0, 0, 6.5).
+				FontSize(textSm).LineHeight(lhSm).FontWeight(600).TextColor(p.Foreground).SingleLine().Ellipsis("…").TextAlign(ui.Start)
+			if outPickerShown(tasks) {
+				a.outPicker(c, p, st, tasks, t)
 			}
 		})
-		if st.tab == 1 {
-			a.outTasks(c, p, st, tasks)
+		if t == nil {
+			a.outFiles(c, p, st, files, ops)
 			return
 		}
-		a.outFiles(c, p, st, files, ops)
+		a.outTaskOutputs(c, p, st, t, ops)
 	})
 }
 
-func outCount(label string, n int) string {
-	if n == 0 {
-		return label
+// outPickerShown: the picker is there only when there is more than one
+// output to choose from, the conversation's own and a subagent's.
+func outPickerShown(tasks []outTask) bool { return len(tasks) > 0 }
+
+// outPicked is the subagent whose outputs are shown; nil is the
+// conversation's own (as it is once the picked one is gone).
+func outPicked(st *outPanelSt, tasks []outTask) *outTask {
+	if st.task == "" {
+		return nil
 	}
-	return label + " " + strconv.Itoa(n)
+	for i := range tasks {
+		if tasks[i].id == st.task {
+			return &tasks[i]
+		}
+	}
+	return nil
+}
+
+// outPicker is the heading's quiet menu button: the outputs shown, and a
+// menu of the conversation's own and each subagent's.
+func (a *App) outPicker(c *ui.Context, p *theme.Palette, st *outPanelSt, tasks []outTask, cur *outTask) {
+	label := i18n.T("outputs.main", "Main")
+	if cur != nil {
+		label = cur.title
+	}
+	b := ui.ButtonBase(c.Key("out-pick")).Shrink(1).MinWidth(0).MaxWidth(190).Height(24).Padding(0, 4.875, 0, 6.5).Gap(4.875).
+		Radius(radiusSm).AlignItems(ui.Center).Label(i18n.T("outputs.pick", "Show outputs of") + ": " + label)
+	if b.Hovered() || st.pick {
+		b.Background(p.Foreground.Alpha(.06))
+	}
+	b.Transition(colorFade(hoverDuration))
+	if b.Clicked() {
+		st.pick = !st.pick
+	}
+	b.Children(func() {
+		if cur != nil {
+			outTaskState(c, p, cur, 12)
+		}
+		ui.Text(c, label).Shrink(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
+		ui.Icon(c, luChevronDown).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
+	})
+	hdsPopover(c, p, b, &st.pick, &st.pickP, 236, true, func() {
+		pick := func(id string) {
+			if st.pick {
+				st.task, st.sel, st.pick = id, "", false
+			}
+		}
+		if outPickItem(c.Key("main"), p, func() { ui.Icon(c, outIPanel).Size(13, 13).Shrink(0).TextColor(p.MutedForeground) },
+			i18n.T("outputs.main", "Main"), cur == nil).Clicked() {
+			pick("")
+		}
+		hdsPopSep(c, p)
+		hdsSection(c, p, i18n.T("outputs.subagents", "Subagents"), 3.25)
+		for i := range tasks {
+			t := &tasks[i]
+			if outPickItem(c.Key("t:"+t.id), p, func() { outTaskState(c, p, t, 13) }, t.title, cur != nil && cur.id == t.id).Clicked() {
+				pick(t.id)
+			}
+		}
+	})
+}
+
+// outPickItem is hdsPopItem with a check on the one shown.
+func outPickItem(c *ui.Context, p *theme.Palette, icon func(), label string, on bool) ui.Element {
+	b := ui.ButtonBase(c).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(label)
+	if b.Hovered() {
+		b.Background(p.Muted)
+	}
+	return b.Children(func() {
+		icon()
+		ui.Text(c, label).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
+			MaxLines(1).Ellipsis("…")
+		if on {
+			ui.Icon(c, luCheck).Size(13, 13).Shrink(0).TextColor(p.Foreground)
+		}
+	})
+}
+
+// outTaskState is a subagent's state: working, failed or done.
+func outTaskState(c *ui.Context, p *theme.Palette, t *outTask, size float32) {
+	switch {
+	case t.running:
+		msgSpin(c, size, p.MutedForeground)
+	case t.failed:
+		ui.Icon(c, luCircleX).Size(size, size).Shrink(0).TextColor(msgRed(p))
+	default:
+		ui.Icon(c, hdciCircleCheck).Size(size, size).Shrink(0).TextColor(msgGreen(p))
+	}
+}
+
+// outTaskOutputs is the picked subagent's outputs: its files as the
+// conversation's are shown, else its answer.
+func (a *App) outTaskOutputs(c *ui.Context, p *theme.Palette, st *outPanelSt, t *outTask, ops outOps) {
+	var out outTaskOut
+	if t.output != nil {
+		out = t.output(&st.sub)
+	}
+	working := func() {
+		ui.Column(c.Key("empty")).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Gap(6.5).Padding(0, 0, 40, 0).Children(func() {
+			msgSpin(c, 14, p.MutedForeground)
+			ui.Text(c, i18n.T("outputs.working", "Working…")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+		})
+	}
+	switch {
+	case len(out.files) > 0:
+		a.outFiles(c, p, st, out.files, ops)
+	case out.loading:
+		working()
+	case out.result != "":
+		ui.Scroll(c.Key("out-result")).Grow(1).FillWidth().MinHeight(0).TrackScroll(&st.scroll).Children(func() {
+			ui.Text(c, out.result).FillWidth().Padding(0, 6.5, 9.75, 6.5).FontSize(textSm).LineHeight(1.6).TextColor(p.Foreground).TextAlign(ui.Start)
+		})
+	case t.running:
+		working()
+	default:
+		outEmpty(c, p, i18n.T("outputs.noFiles", "No files yet"))
+	}
 }
 
 func outEmpty(c *ui.Context, p *theme.Palette, text string) {
@@ -511,66 +669,6 @@ func outButton(c *ui.Context, p *theme.Palette, label string, primary bool) ui.E
 	return b
 }
 
-// ---- subtasks ----
-
-func (a *App) outTasks(c *ui.Context, p *theme.Palette, st *outPanelSt, tasks []outTask) {
-	if len(tasks) == 0 {
-		outEmpty(c, p, i18n.T("outputs.noSubtasks", "No subtasks yet"))
-		return
-	}
-	running := false
-	for _, t := range tasks {
-		running = running || t.running
-	}
-	if running {
-		c.After(time.Second) // the stopwatches
-	}
-	ui.Scroll(c.Key("out-tasks")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().Padding(0, 0, 9.75, 0).Children(func() {
-			for i := range tasks {
-				a.outTaskRow(c.Key("t:"+tasks[i].id), p, &tasks[i])
-			}
-		})
-	})
-}
-
-func (a *App) outTaskRow(c *ui.Context, p *theme.Palette, t *outTask) {
-	b := ui.ButtonBase(c).FillWidth().MinHeight(46).Padding(6.5, 6.5).Gap(9.75).Radius(8).AlignItems(ui.Center).Label(t.title)
-	if t.open == nil {
-		b.Disabled(true)
-	} else if b.Hovered() {
-		b.Background(p.Foreground.Alpha(.035))
-	}
-	b.Transition(colorFade(hoverDuration))
-	if b.Clicked() && t.open != nil {
-		t.open()
-	}
-	b.Children(func() {
-		ui.Box(c.Key("st")).Size(29.25, 29.25).Shrink(0).Radius(8).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			switch {
-			case t.running:
-				msgSpin(c, 14, p.MutedForeground)
-			case t.failed:
-				ui.Icon(c, luCircleX).Size(15, 15).TextColor(msgRed(p))
-			default:
-				ui.Icon(c, hdciCircleCheck).Size(15, 15).TextColor(msgGreen(p))
-			}
-		})
-		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-			ui.Text(c, t.title).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).SingleLine().Ellipsis("…").TextAlign(ui.Start)
-			if t.kind != "" {
-				ui.Text(c, t.kind).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").TextAlign(ui.Start)
-			}
-		})
-		switch {
-		case t.running && !t.at.IsZero():
-			ui.Text(c, hdcStopwatch(time.Since(t.at))).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.MutedForeground).Shrink(0)
-		case !t.at.IsZero():
-			ui.Text(c, t.at.Local().Format("15:04")).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.MutedForeground).Shrink(0)
-		}
-	})
-}
-
 // ---- herdr ----
 
 // outSig folds a value into a running FNV-1a signature.
@@ -584,14 +682,9 @@ func outSig(h uint64, s string, n int) uint64 {
 	return (h ^ uint64(n)) * 1099511628211
 }
 
-// hdcOutputs reads a herdr chat's files and subagents, worked out again
-// only when its tool calls change.
-func (a *App) hdcOutputs(ps *hdcPaneSt, items []herdr.ChatItem) ([]outFile, []outTask) {
-	cwd, local := "", false
-	if ps.sel != nil {
-		cwd, local = ps.sel.Pane.Cwd, !ps.sel.Remote
-	}
-	st := &ps.out
+// hdcOutSig is a herdr transcript's signature: it changes when a reply's
+// text or a tool call does.
+func hdcOutSig(cwd string, local bool, items []herdr.ChatItem) uint64 {
 	sig := outSig(0, cwd, len(items))
 	for i := range items {
 		if it := &items[i]; it.Kind == herdr.KindAssistant && local {
@@ -607,17 +700,17 @@ func (a *App) hdcOutputs(ps *hdcPaneSt, items []herdr.ChatItem) ([]outFile, []ou
 			sig = outSig(sig, it.ID, n)
 		}
 	}
-	if st.built && st.sig == sig {
-		return st.files, st.tasks
-	}
-	home := hdcHome()
-	col := outCollector{cwd: cwd, home: home}
-	var tasks []outTask
+	return sig
+}
+
+// hdcCollect reads a herdr transcript's files into col, the chat's and a
+// subagent's alike; task, when set, is told of each subagent it started.
+func hdcCollect(col *outCollector, memo *outMemo, links *outLinkMemo, items []herdr.ChatItem, local bool, task func(it *herdr.ChatItem)) {
 	for i := range items {
 		it := &items[i]
-		if it.Kind == herdr.KindAssistant && local && cwd != "" {
+		if it.Kind == herdr.KindAssistant && local && col.cwd != "" {
 			// The files the reply links are its outputs too.
-			for _, abs := range st.links.links(it.ID, it.Text, cwd, home) {
+			for _, abs := range links.links(it.ID, it.Text, col.cwd, col.home) {
 				col.link(abs, it.Time, "")
 			}
 			continue
@@ -632,24 +725,48 @@ func (a *App) hdcOutputs(ps *hdcPaneSt, items []herdr.ChatItem) ([]outFile, []ou
 			}
 		}
 		if hdcIsSubagent(t) {
-			title, ok := hdcStr(t.Input["description"])
-			if !ok {
-				title = t.Summary
+			if task != nil {
+				task(it)
 			}
-			if title == "" {
-				title = i18n.T("herdr.subagent.title", "Subagent")
-			}
-			kind, _ := hdcStr(t.Input["subagent_type"])
-			tasks = append(tasks, outTask{id: it.ID, title: title, kind: kind, running: hdcIsRunningSubagent(it), failed: t.IsError,
-				at: it.Time, open: func() { a.hdcOpenSubagent(ps, t) }})
 			continue
 		}
 		n := len(t.Input) * 2
 		if t.IsError {
 			n++
 		}
-		col.add(st.memo.eval(it.ID, n, func() *herdr.ToolCall { return t }), it.Time, "")
+		col.add(memo.eval(it.ID, n, func() *herdr.ToolCall { return t }), it.Time, "")
 	}
+}
+
+// hdcOutputs reads a herdr chat's files and subagents, worked out again
+// only when its tool calls change.
+func (a *App) hdcOutputs(ps *hdcPaneSt, items []herdr.ChatItem) ([]outFile, []outTask) {
+	cwd, local := "", false
+	if ps.sel != nil {
+		cwd, local = ps.sel.Pane.Cwd, !ps.sel.Remote
+	}
+	st := &ps.out
+	sig := hdcOutSig(cwd, local, items)
+	if st.built && st.sig == sig {
+		return st.files, st.tasks
+	}
+	col := outCollector{cwd: cwd, home: hdcHome()}
+	var tasks []outTask
+	hdcCollect(&col, &st.memo, &st.links, items, local, func(it *herdr.ChatItem) {
+		t := it.Tool
+		title, ok := hdcStr(t.Input["description"])
+		if !ok {
+			title = t.Summary
+		}
+		if title == "" {
+			title = i18n.T("herdr.subagent.title", "Subagent")
+		}
+		kind, _ := hdcStr(t.Input["subagent_type"])
+		running := hdcIsRunningSubagent(it)
+		tasks = append(tasks, outTask{id: it.ID, title: title, kind: kind, running: running, failed: t.IsError,
+			at: it.Time, open: func() { a.hdcOpenSubagent(ps, t) },
+			output: func(m *outSubMemo) outTaskOut { return a.hdcSubOutputs(ps, t, running, cwd, local, m) }})
+	})
 	st.memo.sweep()
 	st.links.sweep()
 	for i, j := 0, len(tasks)-1; i < j; i, j = i+1, j-1 {
@@ -657,6 +774,77 @@ func (a *App) hdcOutputs(ps *hdcPaneSt, items []herdr.ChatItem) ([]outFile, []ou
 	}
 	st.built, st.sig, st.files, st.tasks = true, sig, col.list(cwd, local), tasks
 	return st.files, st.tasks
+}
+
+// hdcOutSub is the transcript of the subagent the Outputs panel shows,
+// followed every two seconds while it runs (as its dialog does).
+type hdcOutSub struct {
+	id       string
+	phase    string // loading | ready | missing | outdated | failed
+	finished bool
+	items    []herdr.ChatItem
+}
+
+// hdcSubOutputs is a herdr subagent's outputs: the files its own
+// transcript wrote, else its answer.
+func (a *App) hdcSubOutputs(ps *hdcPaneSt, t *herdr.ToolCall, running bool, cwd string, local bool, m *outSubMemo) outTaskOut {
+	sel := ps.sel
+	if sel == nil || sel.Backend == nil {
+		return outTaskOut{result: hdcSubResult(t)}
+	}
+	d := ps.outSub
+	if d == nil || d.id != t.ID {
+		d = &hdcOutSub{id: t.ID, phase: "loading"}
+		ps.outSub = d
+	}
+	paneID, toolID := sel.Pane.ID, t.ID
+	ps.effect("out-sub", paneID+"|"+toolID, func(ctx context.Context) {
+		for ctx.Err() == nil {
+			r := sel.Backend.Subagent(ctx, paneID, toolID)
+			if ctx.Err() != nil {
+				return
+			}
+			a.update(func() {
+				if ps.outSub != d {
+					return
+				}
+				switch {
+				case r.Phase == "ready":
+					d.items, d.finished, d.phase = r.Items, r.Finished, "ready"
+				case d.phase != "ready":
+					d.phase = r.Phase
+				}
+			})
+			if r.Done || (r.Phase == "ready" && r.Finished) {
+				return
+			}
+			if !hdcSleep(ctx, 2*time.Second) {
+				return
+			}
+		}
+	})
+	files := m.get("hd:"+toolID, hdcOutSig(cwd, local, d.items), cwd, local, func(col *outCollector, memo *outMemo, links *outLinkMemo) {
+		hdcCollect(col, memo, links, d.items, local, nil)
+	})
+	return outTaskOut{files: files, result: hdcSubResult(t), loading: d.phase == "loading"}
+}
+
+// hdcSubResult is a finished subagent's answer.
+func hdcSubResult(t *herdr.ToolCall) string {
+	if !t.Done || !t.HasResult {
+		return ""
+	}
+	return strings.TrimSpace(t.Result)
+}
+
+// hdcOutSubStop stops following a subagent's transcript once the panel
+// shows the chat's own outputs again.
+func hdcOutSubStop(ps *hdcPaneSt) {
+	if ps.outSub == nil {
+		return
+	}
+	ps.outSub = nil
+	ps.effect("out-sub", "", func(context.Context) {})
 }
 
 // hdcOutPref was the herdr chat's own Outputs panel, open or not; the
@@ -677,6 +865,62 @@ func outMention(text, path string) string {
 
 // ---- Alma ----
 
+// artOutSig folds a message's parts into a running signature: it changes
+// when a reply's text or a tool part does.
+func artOutSig(sig uint64, id string, assistant bool, parts []api.Part) uint64 {
+	sig = outSig(sig, id, len(parts))
+	for j := range parts {
+		if pt := &parts[j]; pt.IsTool() {
+			sig = outSig(sig, pt.State, len(pt.Input))
+		} else if pt.Type == "text" && assistant {
+			sig = outSig(sig, "t", len(pt.Text))
+		}
+	}
+	return sig
+}
+
+// artCollect reads one message's parts into col, the chat's and a
+// subagent's transcript alike: keyed by key, the files credited to the
+// chat's message msgID; task, when set, is told of each Task call.
+func artCollect(col *outCollector, memo *outMemo, links *outLinkMemo, key, msgID string, assistant bool, parts []api.Part, at time.Time, task func(key string, pt *api.Part)) {
+	for j := range parts {
+		pt := &parts[j]
+		if pt.Type == "text" && assistant && col.cwd != "" {
+			// The files the reply links are its outputs too.
+			for _, abs := range links.links(key+"#"+strconv.Itoa(j), pt.Text, col.cwd, col.home) {
+				col.link(abs, at, msgID)
+			}
+			continue
+		}
+		if !pt.IsTool() {
+			continue
+		}
+		name := msgToolName(pt)
+		callKey := pt.ToolCallID
+		if callKey == "" {
+			callKey = key + "#" + strconv.Itoa(j)
+		}
+		switch name {
+		case "Task":
+			if task != nil {
+				task(callKey, pt)
+			}
+		case "Write", "Edit", "MultiEdit", "apply_patch":
+			failed := pt.State == "output-error" || pt.ErrorText != ""
+			if artToolActive(pt.State) {
+				continue // still streaming in
+			}
+			n := len(pt.Input) * 2
+			if failed {
+				n++
+			}
+			col.add(memo.eval(callKey, n, func() *herdr.ToolCall {
+				return &herdr.ToolCall{Name: name, Input: msgInput(pt), IsError: failed}
+			}), at, msgID)
+		}
+	}
+}
+
 // artOutputs reads an Alma chat's files and subagents from its tool parts,
 // worked out again only when they change.
 func (a *App) artOutputs(s *artState, msgs []api.Message) ([]outFile, []outTask) {
@@ -684,70 +928,33 @@ func (a *App) artOutputs(s *artState, msgs []api.Message) ([]outFile, []outTask)
 	sig := outSig(0, s.wsPath, len(msgs))
 	for i := range msgs {
 		m := &msgs[i]
-		sig = outSig(sig, m.ID, len(m.Message.Parts))
-		for j := range m.Message.Parts {
-			if pt := &m.Message.Parts[j]; pt.IsTool() {
-				sig = outSig(sig, pt.State, len(pt.Input))
-			} else if pt.Type == "text" && m.Role() == "assistant" {
-				sig = outSig(sig, "t", len(pt.Text))
-			}
-		}
+		sig = artOutSig(sig, m.ID, m.Role() == "assistant", m.Message.Parts)
 	}
 	if st.built && st.sig == sig {
 		return st.files, st.tasks
 	}
-	home := hdcHome()
-	col := outCollector{cwd: s.wsPath, home: home}
+	col := outCollector{cwd: s.wsPath, home: hdcHome()}
 	var tasks []outTask
-	threadID := s.threadID
+	threadID, wsPath := s.threadID, s.wsPath
 	for i := range msgs {
 		m := &msgs[i]
 		at := outParseTime(m.CreatedAt)
-		for j := range m.Message.Parts {
-			pt := &m.Message.Parts[j]
-			if pt.Type == "text" && m.Role() == "assistant" && s.wsPath != "" {
-				// The files the reply links are its outputs too.
-				for _, abs := range st.links.links(m.ID+"#"+strconv.Itoa(j), pt.Text, s.wsPath, home) {
-					col.link(abs, at, m.ID)
-				}
-				continue
+		msgID := m.ID
+		artCollect(&col, &st.memo, &st.links, m.ID, m.ID, m.Role() == "assistant", m.Message.Parts, at, func(key string, pt *api.Part) {
+			in := msgInput(pt)
+			title, _ := hdcStr(in["description"])
+			if title == "" {
+				title = i18n.T("herdr.subagent.title", "Subagent")
 			}
-			if !pt.IsTool() {
-				continue
+			kind, _ := hdcStr(in["subagent_type"])
+			if kind == "" {
+				kind, _ = hdcStr(in["agent_id"])
 			}
-			name := msgToolName(pt)
-			key := pt.ToolCallID
-			if key == "" {
-				key = m.ID + "#" + strconv.Itoa(j)
-			}
-			switch name {
-			case "Task":
-				in := msgInput(pt)
-				title, _ := hdcStr(in["description"])
-				if title == "" {
-					title = i18n.T("herdr.subagent.title", "Subagent")
-				}
-				kind, _ := hdcStr(in["subagent_type"])
-				if kind == "" {
-					kind, _ = hdcStr(in["agent_id"])
-				}
-				msgID := m.ID
-				tasks = append(tasks, outTask{id: key, title: title, kind: kind, running: artToolActive(pt.State),
-					failed: pt.State == "output-error", at: at, open: func() { a.srcJumpTo(threadID, msgID) }})
-			case "Write", "Edit", "MultiEdit", "apply_patch":
-				failed := pt.State == "output-error" || pt.ErrorText != ""
-				if artToolActive(pt.State) {
-					continue // still streaming in
-				}
-				n := len(pt.Input) * 2
-				if failed {
-					n++
-				}
-				col.add(st.memo.eval(key, n, func() *herdr.ToolCall {
-					return &herdr.ToolCall{Name: name, Input: msgInput(pt), IsError: failed}
-				}), at, m.ID)
-			}
-		}
+			callID, output := pt.ToolCallID, pt.Output
+			tasks = append(tasks, outTask{id: key, title: title, kind: kind, running: artToolActive(pt.State),
+				failed: pt.State == "output-error", at: at, open: func() { a.srcJumpTo(threadID, msgID) },
+				output: func(m *outSubMemo) outTaskOut { return a.artSubOutputs(threadID, msgID, callID, output, wsPath, at, m) }})
+		})
 	}
 	st.memo.sweep()
 	st.links.sweep()
@@ -756,6 +963,43 @@ func (a *App) artOutputs(s *artState, msgs []api.Message) ([]outFile, []outTask)
 	}
 	st.built, st.sig, st.files, st.tasks = true, sig, col.list(s.wsPath, true), tasks
 	return st.files, st.tasks
+}
+
+// artSubOutputs is an Alma subagent's outputs: the files its own runs
+// (else the ACP calls made under it) wrote, else its answer.
+func (a *App) artSubOutputs(threadID, msgID, callID string, output json.RawMessage, wsPath string, at time.Time, m *outSubMemo) outTaskOut {
+	a.msgSubEnsure(threadID)
+	res := msgTaskResult(output)
+	type run struct {
+		id    string
+		parts []api.Part
+	}
+	var runs []run
+	if callID != "" {
+		for _, r := range a.msgTaskRuns(callID, res.taskID) {
+			runs = append(runs, run{r.key, msgSubParts(r.acc.Msg.Message.Parts, r.streaming)})
+		}
+		if ts := a.states[threadID]; len(runs) == 0 && ts != nil && ts.data != nil {
+			for i := range ts.data.Messages {
+				if pm := &ts.data.Messages[i]; pm.ID == msgID {
+					if kids := msgAcpChildren(pm, callID); len(kids) > 0 {
+						runs = append(runs, run{"acp:" + callID, msgSubParts(kids, false)})
+					}
+					break
+				}
+			}
+		}
+	}
+	sig := outSig(0, wsPath, len(runs))
+	for _, r := range runs {
+		sig = artOutSig(sig, r.id, true, r.parts)
+	}
+	files := m.get("alma:"+callID, sig, wsPath, true, func(col *outCollector, memo *outMemo, links *outLinkMemo) {
+		for _, r := range runs {
+			artCollect(col, memo, links, r.id, msgID, true, r.parts, at, nil)
+		}
+	})
+	return outTaskOut{files: files, result: strings.TrimSpace(res.result)}
 }
 
 func outParseTime(s string) time.Time {
@@ -794,6 +1038,9 @@ func (a *App) artHdOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 		ps = hs.pane(sel)
 		st := hs.store.State()
 		files, tasks = a.hdcOutputs(ps, herdr.WithCommandEchoes(st.Items, st.Queued, ps.echoes))
+		if outPicked(&s.outputs, tasks) == nil {
+			hdcOutSubStop(ps)
+		}
 	}
 	ui.Column(c.Key("art-outputs")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		a.outPanel(c, p, &s.outputs, files, tasks, outOps{

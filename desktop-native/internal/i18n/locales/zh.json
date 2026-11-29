@@ -6203,6 +6203,10 @@
         "noSubtasks": "还没有子任务",
         "earlier": "更早",
         "attach": "附加到输入框",
+        "main": "主输出",
+        "subagents": "子 agent",
+        "pick": "查看谁的产物",
+        "working": "进行中…",
         "toggle": "产物与子任务"
     },
     "board": {

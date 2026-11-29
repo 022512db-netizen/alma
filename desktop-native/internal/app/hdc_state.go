@@ -73,6 +73,7 @@ type hdcPaneSt struct {
 	subCalls  []herdr.ToolCall
 	chatCalls []herdr.ToolCall
 	out       outPanelSt // out_panel.go
+	outSub    *hdcOutSub // out_panel.go: the subagent the Outputs panel shows
 	swarm     hdcSwarmSt // hdc_swarm.go
 	board     hdcBoardSt // bd_chatlink.go: the card the chat works on
 

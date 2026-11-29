@@ -6228,6 +6228,10 @@
         "noSubtasks": "No subtasks yet",
         "earlier": "Earlier",
         "attach": "Attach",
+        "main": "Main",
+        "subagents": "Subagents",
+        "pick": "Show outputs of",
+        "working": "Working…",
         "toggle": "Outputs and subtasks"
     },
     "board": {
