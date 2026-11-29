@@ -73,6 +73,7 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	s := a.msgState()
 	a.applyMarkdownTheme(p)
 	dollar := truthy(a.settingAt("chat.singleDollarTextMath"))
+	defer func() { s.prose.Around = a.ltAround(&s.prose, p) }() // lt_live.go: live translation
 	if s.mdReady && s.mdDark == p.Dark && s.mdDollar == dollar {
 		return s
 	}
@@ -418,6 +419,7 @@ func (a *App) msgHoverActions(c *ui.Context, p *theme.Palette, ts *threadState, 
 		a.ux24ReplyButton(c, p, ts, m, btn) // ux24_reply.go
 		a.w4CopyButton(c, p, btn, m)        // w4_text.go: completion text; hidden when empty
 		a.msgReadAloud(c, p, btn, m)
+		a.ltButton(c, p, btn) // lt_live.go: Original → Bilingual → Translation
 		rb := btn
 		rb.disabled = a.pickModel() == ""
 		if rb.build(c, p, luRotateCcw, a1RegenLabel(rb.disabled)).Clicked() && !rb.disabled {

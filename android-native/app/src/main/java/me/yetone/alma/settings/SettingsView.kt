@@ -286,6 +286,17 @@ private fun SettingsRoot(
                 }
             }
 
+            // chat/LiveTranslate.kt: agents' English replies, in Chinese as they stream.
+            IosSection(header = "Live translation") {
+                Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 15.5.dp, bottom = 14.5.dp)) {
+                    SegmentedPicker(
+                        me.yetone.alma.chat.LiveMode.entries.toList(), me.yetone.alma.chat.LiveTranslator.mode,
+                        { it.label },
+                        { me.yetone.alma.chat.LiveTranslator.choose(it) },
+                    )
+                }
+            }
+
             IosSection(
                 header = "Terminal",
                 footer = "Type a whole line on the phone and send it with Return, for slow connections. Off, every key goes to the computer as you press it, for programs like vim.",

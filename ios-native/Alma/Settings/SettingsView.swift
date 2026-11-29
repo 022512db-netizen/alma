@@ -150,6 +150,17 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                 }
                 Section {
+                    // Chat/LiveTranslate.swift: agents' English replies, in
+                    // Chinese as they stream.
+                    Picker("Agent replies", selection: Bindable(LiveTranslator.shared).mode) {
+                        ForEach(LiveMode.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("settings.liveTranslate")
+                } header: {
+                    Text("Live translation")
+                }
+                Section {
                     NavigationLink {
                         TerminalFontPicker()
                     } label: {

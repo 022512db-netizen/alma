@@ -58,6 +58,7 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 	}
 	// Keyed as Alma's own: a retro theme or a base46 swap restyles it too.
 	gen := a.x2ThemeGen(p)
+	defer func() { m.reply.Around = a.ltAround(&m.reply, p) }() // lt_live.go: live translation
 	if m.ready && m.dark == p.Dark && m.retro == w3Cur.name && m.gen == gen && m.base == s.prose.Theme {
 		return m
 	}
@@ -278,7 +279,9 @@ func (a *App) hdcItemView(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *he
 	case herdr.KindUser:
 		a.hdcUserBubble(c, p, ps, it)
 	case herdr.KindAssistant:
-		a.hdcAssistant(c, p, ps, it.ID, it.Text, hdcRevealing(ps, it.ID))
+		// The last item while the agent works may still grow (lt_live.go).
+		growing, _ := hdcThinkLive(ps, it)
+		a.ltHolding(growing, func() { a.hdcAssistant(c, p, ps, it.ID, it.Text, hdcRevealing(ps, it.ID)) })
 	case herdr.KindThinking:
 		hdcThinking(c, p, ps, it)
 	case herdr.KindTool:

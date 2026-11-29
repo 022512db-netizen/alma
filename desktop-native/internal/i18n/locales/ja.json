@@ -4605,6 +4605,9 @@
         "noProject": "先にプロジェクト内のチャットを開いてください"
     },
     "artifactsUi": {
+        "dockOpen": "ワークスペースパネルを開く",
+        "dockClose": "ワークスペースパネルを閉じる",
+        "hdUnavailable": "このチャットのフォルダはここから開けません。",
         "changeKind": {
             "code": "コード",
             "tests": "テスト",
@@ -6107,5 +6110,17 @@
             "sendFailed": "送信できませんでした：{{error}}",
             "deleteFailed": "削除できませんでした：{{error}}"
         }
+    },
+    "liveTranslate": {
+        "title": "リアルタイム翻訳",
+        "mode": {
+            "title": "エージェントの返答",
+            "original": "原文",
+            "translation": "訳文",
+            "bilingual": "対訳"
+        },
+        "target": "リアルタイム翻訳の言語",
+        "model": "リアルタイム翻訳のモデル",
+        "modelDesc": "小さく速いモデルで十分です"
     }
 }

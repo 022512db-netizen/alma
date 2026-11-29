@@ -1028,6 +1028,7 @@ private struct AssistantRow: View {
             // What streams in flows in (RevealMarkdown); a reply already
             // there when the row is built shows at once.
             RevealMarkdown(text: MessageText.stripToolPlaceholderLines(text), streaming: streaming && p.state == "streaming", fromStart: false)
+                .environment(\.liveTranslatable, true) // LiveTranslate.swift
         case .reasoning(let parts):
             let stamped = parts.compactMap(\.reasoningDuration)
             // Some providers (DeepSeek through OpenAI-compatible proxies) close
@@ -1056,6 +1057,7 @@ private struct AssistantRow: View {
             WidgetView(part: p, html: html)
         case .completion(let p):
             MarkdownText(text: p.completionResult ?? "", streaming: streaming && p.state == "input-streaming")
+                .environment(\.liveTranslatable, true)
         case .question(let p):
             QuestionCard(part: p.withThread(message.threadId))
         case .image(let p):
@@ -1251,6 +1253,13 @@ struct MessageMenu: View {
             Button(action: onSelect) { Label("Select Text", systemImage: "character.cursor.ibeam") }
         }
         ShareLink(item: text) { Label("Share", systemImage: "square.and.arrow.up") }
+        // Chat/LiveTranslate.swift: every agent reply, not just this one.
+        Picker(selection: Bindable(LiveTranslator.shared).mode) {
+            ForEach(LiveMode.allCases, id: \.self) { Text($0.label).tag($0) }
+        } label: {
+            Label("Live translation", systemImage: "character.bubble")
+        }
+        .pickerStyle(.menu)
     }
 }
 

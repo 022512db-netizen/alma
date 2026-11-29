@@ -380,14 +380,27 @@ fun MarkdownText(text: String, streaming: Boolean = false) {
                     is MdKind.Details -> DetailsBlockView(kind.summary, block.text, live)
                     MdKind.Footnotes -> FootnotesView(block.text)
                     MdKind.Prose -> {
-                        val doc = if (streaming) remember(block.text) { MarkdownParse.parse(block.text) } else MdCache.doc(block.text)
-                        // Per block, not on the stack: one selection host per block keeps long replies cheap.
-                        if (selectable) SelectionContainer { MdChildren(doc, MdCtx(depth = 0)) } else MdChildren(doc, MdCtx(depth = 0))
+                        // chat/LiveTranslate.kt: its translation under it or
+                        // in its place, in the chats that ask for it.
+                        me.yetone.alma.chat.LiveProse(block.text, live, render = { md, muted -> LiveTranslationText(md, muted, selectable) }) {
+                            val doc = if (streaming) remember(block.text) { MarkdownParse.parse(block.text) } else MdCache.doc(block.text)
+                            // Per block, not on the stack: one selection host per block keeps long replies cheap.
+                            if (selectable) SelectionContainer { MdChildren(doc, MdCtx(depth = 0)) } else MdChildren(doc, MdCtx(depth = 0))
+                        }
                     }
                 }
             }
         }
     }
+    }
+}
+
+/** A live translation (chat/LiveTranslate.kt); muted: under its original, quieter. */
+@Composable
+private fun LiveTranslationText(text: String, muted: Boolean, selectable: Boolean) {
+    val doc = MdCache.doc(text)
+    CompositionLocalProvider(LocalContentColor provides if (muted) Sys.secondaryLabel else Sys.label) {
+        if (selectable) SelectionContainer { MdChildren(doc, MdCtx(depth = 0)) } else MdChildren(doc, MdCtx(depth = 0))
     }
 }
 

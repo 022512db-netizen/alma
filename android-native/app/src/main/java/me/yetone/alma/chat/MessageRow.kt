@@ -1195,7 +1195,9 @@ private fun GroupView(
             // A personal-agent notice links its run with a mention; the bar
             // below the text opens it instead.
             val raw = if (message.metadata.raw["personal"]?.get("type")?.string == null) group.p.text else PersonalNoticeText.stripRunLink(group.p.text)
-            MarkdownText(MessageText.stripToolPlaceholderLines(raw), streaming && group.p.state == "streaming")
+            androidx.compose.runtime.CompositionLocalProvider(LocalLiveTranslatable provides true) {
+                MarkdownText(MessageText.stripToolPlaceholderLines(raw), streaming && group.p.state == "streaming")
+            }
         }
         is Group.Reasoning -> {
             val stamped = group.ps.mapNotNull { it.reasoningDuration }
@@ -1226,7 +1228,9 @@ private fun GroupView(
             ApprovalCards(group.ps)
         }
         is Group.Widget -> WidgetView(group.p, group.html)
-        is Group.Completion -> MarkdownText(group.p.completionResult ?: "", streaming && group.p.state == "input-streaming")
+        is Group.Completion -> androidx.compose.runtime.CompositionLocalProvider(LocalLiveTranslatable provides true) {
+            MarkdownText(group.p.completionResult ?: "", streaming && group.p.state == "input-streaming")
+        }
         is Group.Question -> QuestionCard(group.p.withThread(message.threadId))
         is Group.Image -> RemoteImage(group.p.url ?: "")
     }
@@ -1334,6 +1338,10 @@ fun MessageMenu(text: String, onSelect: (() -> Unit)? = null): List<MenuItem> {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
             runCatching { context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         })
+        // chat/LiveTranslate.kt: every agent reply, not just this one.
+        add(MenuItem("Live translation", "globe", subtitle = LiveTranslator.mode.label, children = LiveMode.entries.map { m ->
+            MenuItem(m.label, checked = LiveTranslator.mode == m) { LiveTranslator.choose(m) }
+        }))
     }
 }
 

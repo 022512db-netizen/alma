@@ -18,6 +18,7 @@ object Log {
     val relay = LogChannel("relay")
     val socket = LogChannel("socket")
     val chat = LogChannel("chat")
+    val translate = LogChannel("translate")
     val app = LogChannel("app")
     val view = LogChannel("view")
 

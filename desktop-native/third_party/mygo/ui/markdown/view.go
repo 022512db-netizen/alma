@@ -117,6 +117,12 @@ type Options struct {
 	// Block, when set, is asked first for each block, and builds it in
 	// its place when it returns true.
 	Block func(c *ui.Context, d *parser.Document, i int) bool
+	// Around, when set, builds each top-level block of a View or Stream
+	// (not of a nested one) in a column of its own: it calls build to
+	// make the block as the view would, and may add before or after it,
+	// or show something else in its place (alma patch: live translation,
+	// a translation under or in place of each paragraph).
+	Around func(c *ui.Context, d *parser.Document, i int, build func())
 	// Replace, when set, is asked of each paragraph, heading and cell
 	// (block i, whose text reads text) as it is built: when it returns ok,
 	// the runes [Start, End) of text show as Build makes them, in place,
@@ -451,6 +457,14 @@ func (st *viewState) blockRange(c *ui.Context, from, to int, top0 bool, tight bo
 				el = st.block(c, j, tight, base)
 				st.html = nil
 				st.fadeIn(el, b)
+			}
+		}
+		if around := st.o.Around; around != nil && top0 && st.nest == nil {
+			inner := build
+			build = func() {
+				box := ui.Column(c).AlignSelf(ui.Stretch)
+				box.Children(func() { around(c, d, j, inner) })
+				el = box
 			}
 		}
 		if align != ui.Start {

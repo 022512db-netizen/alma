@@ -6261,5 +6261,17 @@
             "prev": "Previous",
             "next": "Next"
         }
+    },
+    "liveTranslate": {
+        "title": "Live translation",
+        "mode": {
+            "title": "Agent replies",
+            "original": "Original",
+            "translation": "Translation",
+            "bilingual": "Bilingual"
+        },
+        "target": "Live translation language",
+        "model": "Live translation model",
+        "modelDesc": "A small, fast model is plenty"
     }
 }

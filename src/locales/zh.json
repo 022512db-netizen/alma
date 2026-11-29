@@ -6236,5 +6236,17 @@
             "prev": "上一张",
             "next": "下一张"
         }
+    },
+    "liveTranslate": {
+        "title": "实时翻译",
+        "mode": {
+            "title": "Agent 回复",
+            "original": "原文",
+            "translation": "译文",
+            "bilingual": "双语对照"
+        },
+        "target": "实时翻译语言",
+        "model": "实时翻译模型",
+        "modelDesc": "小而快的模型就够用"
     }
 }

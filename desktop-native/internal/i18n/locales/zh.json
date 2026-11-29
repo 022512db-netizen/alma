@@ -4749,6 +4749,9 @@
         "noProject": "请先打开一个项目里的对话"
     },
     "artifactsUi": {
+        "dockOpen": "打开工作区面板",
+        "dockClose": "关闭工作区面板",
+        "hdUnavailable": "无法从这里打开这条对话的文件夹。",
         "changeKind": {
             "code": "代码",
             "tests": "测试",
@@ -6223,5 +6226,17 @@
             "sendFailed": "无法发送：{{error}}",
             "deleteFailed": "无法删除：{{error}}"
         }
+    },
+    "liveTranslate": {
+        "title": "实时翻译",
+        "mode": {
+            "title": "Agent 回复",
+            "original": "原文",
+            "translation": "译文",
+            "bilingual": "双语对照"
+        },
+        "target": "实时翻译语言",
+        "model": "实时翻译模型",
+        "modelDesc": "小而快的模型就够用"
     }
 }

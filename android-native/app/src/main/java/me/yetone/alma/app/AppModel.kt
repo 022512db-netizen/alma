@@ -393,6 +393,7 @@ class AppModel {
         if (backend != null) return
         val b: Backend = if (pairing.link.e2e) RelayBackend(pairing.link.target, pairing.link.code) else DirectBackend(pairing.link.target)
         backend = b
+        me.yetone.alma.chat.LiveTranslator.attach(b)
         route = null
         lastRoute = null
         if (b is RelayBackend) {
@@ -467,6 +468,7 @@ class AppModel {
         approvalSocket = null
         pendingApprovals = emptyList()
         backend = null
+        me.yetone.alma.chat.LiveTranslator.attach(null)
         route = null
         api = null
         // The conversations stay with their computer: what was still on its

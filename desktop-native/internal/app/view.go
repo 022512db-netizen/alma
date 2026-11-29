@@ -79,6 +79,7 @@ func (a *App) View(c *ui.Context) {
 	a.x2ThemeSync(p)
 	a.uiSApply(c)
 	a.mpFrame(c) // mp_messages.go: the thread panes' fades
+	a.ltFrame()  // lt_live.go: live translation's queue
 	a.polDenSync()
 	a.shortcuts(c)
 	a.sbShortcuts(c)

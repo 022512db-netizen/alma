@@ -106,6 +106,8 @@ var chatAdvancedAnchors = map[string]bool{
 	"settings-chat-browser-pip-top": true,
 	"settings-chat-hashline-edit":   true,
 	"settings-chat-unpicked-skills": true,
+	"settings-chat-live-target":     true, // lt_settings.go
+	"settings-chat-live-model":      true,
 }
 
 // ChatSettings.tsx as grouped rows (after T3Code's settings): Responses,
@@ -131,6 +133,7 @@ func (a *App) settingsChat(c *ui.Context, p *theme.Palette) {
 				T("settings.chatShort.openLinks", "Cmd/Ctrl+click still opens the system browser"), false, nil)
 			chatSelectRow(c, p, s, "chat.followUpBehavior", "settings.chat.followUpBehavior", "queue", "steer")
 		})
+		a.chatLiveTranslate(c.Key("live-translate"), p) // lt_settings.go
 		sGroup(c.Key("tools"), p, T("settings.groups.tools", "Tools"), func() {
 			chatSelectRow(c, p, s, "chat.defaultToolSelection", "settings.chat.defaultToolSelection")
 			chatSelectRow(c, p, s, "chat.defaultSkillSelection", "settings.chat.defaultSkillSelection")
@@ -217,6 +220,7 @@ func chatSliderRow(c *ui.Context, p *theme.Palette, anchor, title, desc, shown s
 func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	T := i18n.T
+	a.chatLiveTranslateAdvanced(c, p) // lt_settings.go
 	temp := chatNum(s, "chat.temperature", 0.7)
 	chatSliderRow(c, p, "settings-chat-temperature", T("settings.chat.temperature", "Temperature"),
 		T("settings.chatShort.temperature", "Lower is steadier, higher is more creative"), g2Num(temp), temp, 0, 2, 0.1,

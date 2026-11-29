@@ -259,6 +259,14 @@ export interface AppSettings {
         model?: string; // Tool model for fast operations like title generation (format: providerId:modelId)
     };
 
+    // Live translation of agent output (Alma Chat + Herdr Chat, every client).
+    // mode 'original' (default) is off: no requests at all.
+    liveTranslation?: {
+        mode?: 'original' | 'translation' | 'bilingual';
+        target?: string; // 'zh-Hans' (default), 'zh-Hant', 'ja', 'ko', 'en', …
+        model?: string; // providerId:modelId; empty = the tool model
+    };
+
     // Vision model settings (opt-in fallback for non-vision main models)
     visionModel: {
         // Master toggle. Default off: when disabled, the main model is treated as

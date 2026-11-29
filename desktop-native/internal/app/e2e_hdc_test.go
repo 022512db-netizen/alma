@@ -140,6 +140,18 @@ func hdcFakeHerdr(t *testing.T, fx *hdcFixture, more ...func(*http.ServeMux)) *h
 			return
 		}
 		defer c.CloseNow()
+		if hdcE2EChatPush != nil && r.URL.Query().Get("pane") == "p1" {
+			for {
+				select {
+				case m := <-hdcE2EChatPush:
+					if c.Write(r.Context(), websocket.MessageText, m) != nil {
+						return
+					}
+				case <-r.Context().Done():
+					return
+				}
+			}
+		}
 		<-r.Context().Done()
 	})
 	srv := httptest.NewServer(mux)
@@ -153,6 +165,10 @@ var hdcE2ESnapshot func(string) string
 // hdcE2ESnapPush, when set, takes later snapshots for the sidebar's
 // socket to send, as herdr does when a pane opens or closes.
 var hdcE2ESnapPush chan string
+
+// hdcE2EChatPush, when set, takes messages for p1's chat socket to send:
+// a reply growing as the agent streams it.
+var hdcE2EChatPush chan []byte
 
 // hdcE2EDock puts the artifacts dock right of the pane, as the window's
 // row does (view.go).
@@ -304,6 +320,7 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 	view := func(c *ui.Context) {
 		pl := a.palette(c)
 		a.w3Begin(pl, nil) // the retro themes, as view.go reads them
+		a.ltFrame()        // live translation's per-frame work, as view.go does
 		cgDocRoot(ui.Box(c).Fill().Background(pl.Background)).Children(func() {
 			if hdcE2EDock {
 				ui.Row(c.Key("hdc-e2e-row")).Fill().AlignItems(ui.Stretch).Padding(0, 0, 0, 266).Children(func() {

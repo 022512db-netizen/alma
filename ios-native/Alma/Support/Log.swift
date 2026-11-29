@@ -13,6 +13,7 @@ enum Log {
     static let relay = LogChannel("relay")
     static let socket = LogChannel("socket")
     static let chat = LogChannel("chat")
+    static let translate = LogChannel("translate")
     static let app = LogChannel("app")
     static let view = LogChannel("view")
     static let dictation = LogChannel("dictation")

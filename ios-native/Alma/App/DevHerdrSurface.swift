@@ -15,6 +15,7 @@ import SwiftUI
 /// ALMA_DEV_HERDR_ARCHIVED=open: the Archived page opens; =0: none archived.
 /// ALMA_DEV_HERDR_MANY=1: dozens of chats over two months, with times.
 /// ALMA_DEV_HERDR_ANSWERED=1: no chat waits on you; one old one finished.
+/// ALMA_DEV_TRANSLATE_URL=<alma-server>: live translation is asked of it.
 struct DevHerdrSurface: View {
     @AppEnvironment private var app
     @State private var path: [String] = []
@@ -499,6 +500,19 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         // A chat read before the link dropped: ALMA_DEV_HERDR_KEEP_CHAT=1.
         let keep = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_KEEP_CHAT"] == "1" && (path.hasPrefix("/api/herdr/chat") || path.hasPrefix("/api/herdr/rpc"))
         guard reachable || keep else { throw URLError(.timedOut) }
+        // Live translation goes to a real Alma (ALMA_DEV_TRANSLATE_URL); without
+        // one the stand-in answers as an older Mac does.
+        if path.hasPrefix("/api/translate/live") {
+            guard let base = ProcessInfo.processInfo.environment["ALMA_DEV_TRANSLATE_URL"], let url = URL(string: base + path) else {
+                return HTTPResponse(status: 404, headers: [:], body: Data())
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = method
+            req.httpBody = body
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            return HTTPResponse(status: (resp as? HTTPURLResponse)?.statusCode ?? 502, headers: ["content-type": "application/json"], body: data)
+        }
         let edit = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_APPROVAL"] == "edit"
         // ALMA_DEV_HERDR_APPROVAL=trust: Claude in a new folder asks to trust
         // it before it has a session, so there is no chat yet.

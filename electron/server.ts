@@ -195,6 +195,7 @@ import { ptcStats, useGoPtcStats } from './tools/ptcStats';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos, getTodosForThread, mirrorTodoUpdate } from './tools/todoState';
 import * as planWeave from './plan-weave';
 import { registerReferenceRoutes } from './references/api';
+import { registerLiveTranslateRoutes, type LiveTranslateSettings } from './live-translate';
 import { invalidateResolveCache as invalidateReferenceResolveCache } from './references/registry'; // go-bridge(refs)
 import { secretsService } from './services/secretsService';
 import { getVitals } from './services/vitalsService';
@@ -9131,6 +9132,30 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 return null;
             }
         };
+        // Live translation of agent output (Alma Chat + Herdr Chat). The
+        // translation model is Settings → Chat → Live translation's, else the
+        // tool model; blocks are cached in live_translations by content.
+        registerLiveTranslateRoutes(this.app, {
+            sqlite: () => databaseService.getSqlite(),
+            settings: () => {
+                try {
+                    const row = databaseService.getSettings();
+                    const parsed = row ? JSON.parse(row.settingsData) : null;
+                    return (parsed?.liveTranslation ?? {}) as LiveTranslateSettings;
+                } catch {
+                    return {};
+                }
+            },
+            generate: async (model, system, prompt, signal) => {
+                const chosen = model || (await getEffectiveToolModel()).model;
+                const parsed = chosen ? parseModelString(chosen) : null;
+                if (!parsed) return { text: null, model: null };
+                const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+                if (!aiModel) return { text: null, model: chosen };
+                const result = await generateText({ model: aiModel, system, prompt, abortSignal: signal });
+                return { text: result.text?.trim() || null, model: chosen };
+            },
+        });
         registerReferenceRoutes(this.app, {
             broadcast: (type, data) => this.broadcastThreadSync(type, data),
             generateSmallText: referenceSmallText,

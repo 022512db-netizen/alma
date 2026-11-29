@@ -121,8 +121,9 @@ func (a *App) ux58Footer(c *ui.Context, p *theme.Palette, id string, e ux58End, 
 		acts.Children(func() {
 			ux58Time(c, p, e.at)
 			a.ux58Copy(c, p, "ux58:"+id, e.text)
+			btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
+			a.ltButton(c, p, btn) // lt_live.go: Original → Bilingual → Translation
 			if reply != nil {
-				btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
 				if btn.build(c.Key("ux58-reply"), p, n3aIcReply, i18n.T("chat.reply.action", "Reply")).Clicked() {
 					reply()
 				}

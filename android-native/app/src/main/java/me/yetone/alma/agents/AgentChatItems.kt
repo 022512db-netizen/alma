@@ -272,7 +272,8 @@ private fun AssistantText(text: String, id: String = "") {
     val items = MessageMenu(text) { selecting = true }
     // A long press is the message's menu (Copy, Select Text, Share), so the
     // markdown hosts no selection of its own; Select Text picks any part.
-    CompositionLocalProvider(LocalMarkdownSelectable provides false) {
+    // chat/LiveTranslate.kt: an agent's reply may show its translation.
+    CompositionLocalProvider(LocalMarkdownSelectable provides false, me.yetone.alma.chat.LocalLiveTranslatable provides true) {
         Column(Modifier.fillMaxWidth().contextMenuAnchor(anchor).longPressMenu { menu = true }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MarkdownText(text)
             HerdrMedia.imagePaths(text).forEach { key(it) { RemoteImage(HerdrMedia.url(it)) } }

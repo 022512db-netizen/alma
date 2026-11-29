@@ -23,7 +23,9 @@ final class AppModel {
     private(set) var pairing: Pairing?
     /// Every paired Mac, in the order they were paired.
     private(set) var pairings: [Pairing] = []
-    private(set) var backend: (any Backend)?
+    private(set) var backend: (any Backend)? {
+        didSet { LiveTranslator.shared.attach(backend) } // Chat/LiveTranslate.swift
+    }
     private(set) var api: AlmaAPI?
 
     /// Tests: answer requests from `backend` without pairing or a socket.

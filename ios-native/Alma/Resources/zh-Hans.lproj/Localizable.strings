@@ -1335,3 +1335,8 @@
 "Something on the Mac kept making the phone's display its main one (a remote-desktop app, perhaps). Alma put it back 3 times, then stopped, so the Mac's own display is shown." = "Mac 上有程序（可能是远程桌面软件）一直把手机显示器设成主显示器。Alma 改回了 3 次都被改掉，就停了下来，先显示 Mac 自己的屏幕。";
 "The Mac's Alma is too old to put the display beside another app's virtual display (a remote-desktop app's). Update Alma on the Mac." = "Mac 上的 Alma 版本太旧，遇到别的程序的虚拟显示器（比如远程桌面软件的）不会建手机显示器。请更新 Mac 上的 Alma。";
 "The Mac couldn't make the display: %@" = "Mac 未能创建显示器：%@";
+"Live translation" = "实时翻译";
+"Agent replies" = "Agent 回复";
+"Original" = "原文";
+"Translation" = "译文";
+"Bilingual" = "双语对照";

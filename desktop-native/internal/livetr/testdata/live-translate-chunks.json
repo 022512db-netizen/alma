@@ -1,0 +1,272 @@
+[
+  {
+    "name": "paragraphs",
+    "streaming": false,
+    "source": "I looked at the failing test first.\nIt fails because the mock is stale.\n\nNext, I updated the fixture.",
+    "blocks": [
+      {
+        "text": "I looked at the failing test first.\nIt fails because the mock is stale.",
+        "done": true,
+        "translate": true
+      },
+      {
+        "text": "Next, I updated the fixture.",
+        "done": true,
+        "translate": true
+      }
+    ]
+  },
+  {
+    "name": "code fence kept out",
+    "streaming": false,
+    "source": "Run this:\n\n```bash\nnpm test -- --watch\necho done\n```\n\nThen the suite passes.",
+    "blocks": [
+      {
+        "text": "Run this:",
+        "done": true,
+        "translate": true
+      },
+      {
+        "text": "Then the suite passes.",
+        "done": true,
+        "translate": true
+      }
+    ]
+  },
+  {
+    "name": "fence without blank line",
+    "streaming": false,
+    "source": "Here is the patch:\n```go\nfunc main() {}\n```\nIt compiles now.",
+    "blocks": [
+      {
+        "text": "Here is the patch:",
+        "done": true,
+        "translate": true
+      },
+      {
+        "text": "It compiles now.",
+        "done": true,
+        "translate": true
+      }
+    ]
+  },
+  {
+    "name": "streaming last block unfinished",
+    "streaming": true,
+    "source": "The first paragraph is complete.\n\nThe second one is still being wri",
+    "blocks": [
+      {
+        "text": "The first paragraph is complete.",
+        "done": true,
+        "translate": true
+      },
+      {
+        "text": "The second one is still being wri",
+        "done": false,
+        "translate": true
+      }
+    ]
+  },
+  {
+    "name": "streaming after blank line",
+    "streaming": true,
+    "source": "The first paragraph is complete.\n\n",
+    "blocks": [
+      {
+        "text": "The first paragraph is complete.",
+        "done": true,
+        "translate": true
+      }
+    ]
+  },
+  {
+    "name": "streaming open fence",
+    "streaming": true,
+    "source": "Let me write the file.\n\n```ts\nexport const a = 1;\n",
+    "blocks": [
+      {
+        "text": "Let me write the file.",
+        "done": true,
+        "translate": true
+      }
+    ]
+  },
+  {
+    "name": "headings and lists",
+    "streaming": false,
+    "source": "## What changed\n- Fixed the race in the scheduler\n  so jobs no longer run twice\n- Added a regression test\n1. Build the app\n2) Run it",
+    "blocks": [
+      {
+        "text": "## What changed",
+        "done": true,
+        "translate": true
+      },
+      {
+        "text": "- Fixed the race in the scheduler\n  so jobs no longer run twice",
+        "done": true,
+        "translate": true
+      },
+      {
+        "text": "- Added a regression test",
+        "done": true,
+        "translate": true
+      },
+      {
+        "text": "1. Build the app",
+        "done": true,
+        "translate": true
+      },
+      {
+        "text": "2) Run it",
+        "done": true,
+        "translate": true
+      }
+    ]
+  },
+  {
+    "name": "streaming heading done",
+    "streaming": true,
+    "source": "## Summary\nThe fix is",
+    "blocks": [
+      {
+        "text": "## Summary",
+        "done": true,
+        "translate": true
+      },
+      {
+        "text": "The fix is",
+        "done": false,
+        "translate": true
+      }
+    ]
+  },
+  {
+    "name": "quote",
+    "streaming": false,
+    "source": "> Note: this only affects macOS.\n> Windows is fine.\n\nDone.",
+    "blocks": [
+      {
+        "text": "> Note: this only affects macOS.\n> Windows is fine.",
+        "done": true,
+        "translate": true
+      },
+      {
+        "text": "Done.",
+        "done": true,
+        "translate": true
+      }
+    ]
+  },
+  {
+    "name": "skips",
+    "streaming": false,
+    "source": "| a | b |\n|---|---|\n| 1 | 2 |\n\n---\n\n`npm run build`\n\n/Users/me/project/src/main.go\n\nError: ENOENT: no such file or directory\n\nTypeError: x is undefined\n    at foo (src/a.ts:12:3)\n\n已经修好了，测试全部通过。\n\nOK",
+    "blocks": [
+      {
+        "text": "`npm run build`",
+        "done": true,
+        "translate": false
+      },
+      {
+        "text": "/Users/me/project/src/main.go",
+        "done": true,
+        "translate": false
+      },
+      {
+        "text": "Error: ENOENT: no such file or directory",
+        "done": true,
+        "translate": false
+      },
+      {
+        "text": "TypeError: x is undefined\n    at foo (src/a.ts:12:3)",
+        "done": true,
+        "translate": false
+      },
+      {
+        "text": "已经修好了，测试全部通过。",
+        "done": true,
+        "translate": false
+      },
+      {
+        "text": "OK",
+        "done": true,
+        "translate": false
+      }
+    ]
+  },
+  {
+    "name": "inline code inside prose",
+    "streaming": false,
+    "source": "I changed `parseConfig()` in `src/config.ts` so it reads the new field.",
+    "blocks": [
+      {
+        "text": "I changed `parseConfig()` in `src/config.ts` so it reads the new field.",
+        "done": true,
+        "translate": true
+      }
+    ]
+  },
+  {
+    "name": "tilde fence and nested backticks",
+    "streaming": false,
+    "source": "~~~\n```\nnot a fence end\n```\n~~~\nAfter the block.",
+    "blocks": [
+      {
+        "text": "After the block.",
+        "done": true,
+        "translate": true
+      }
+    ]
+  },
+  {
+    "name": "crlf free trailing spaces",
+    "streaming": false,
+    "source": "   \n\nLeading blank lines are ignored.   \n\n\n",
+    "blocks": [
+      {
+        "text": "Leading blank lines are ignored.",
+        "done": true,
+        "translate": true
+      }
+    ]
+  },
+  {
+    "name": "prose that starts with Error",
+    "streaming": false,
+    "source": "Error handling is now in one place.\n\nWarning: deprecated flag --foo\n\nerror[E0382]: borrow of moved value",
+    "blocks": [
+      {
+        "text": "Error handling is now in one place.",
+        "done": true,
+        "translate": true
+      },
+      {
+        "text": "Warning: deprecated flag --foo",
+        "done": true,
+        "translate": false
+      },
+      {
+        "text": "error[E0382]: borrow of moved value",
+        "done": true,
+        "translate": false
+      }
+    ]
+  },
+  {
+    "name": "mixed cjk",
+    "streaming": false,
+    "source": "我改了 the parser so it handles empty input.\n\n修复了 bug",
+    "blocks": [
+      {
+        "text": "我改了 the parser so it handles empty input.",
+        "done": true,
+        "translate": true
+      },
+      {
+        "text": "修复了 bug",
+        "done": true,
+        "translate": false
+      }
+    ]
+  }
+]

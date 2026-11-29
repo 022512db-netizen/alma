@@ -41,3 +41,21 @@ func (c *Client) MsgTranslateSegments(ctx context.Context, segments []string, ta
 	}
 	return out.Translations, nil
 }
+
+// LiveTranslation is what POST /api/translate/live answers: one entry per
+// segment, "" where it could not be had, and how many came from the
+// server's cache.
+type LiveTranslation struct {
+	Translations []*string `json:"translations"`
+	Hits         int       `json:"hits"`
+	Model        string    `json:"model"`
+}
+
+// LiveTranslate translates finished blocks of an agent's reply into the
+// live-translation target (settings liveTranslation), from the server's
+// cache when it has them.
+func (c *Client) LiveTranslate(ctx context.Context, segments []string) (LiveTranslation, error) {
+	var out LiveTranslation
+	err := c.do(ctx, "POST", "/api/translate/live", map[string]any{"segments": segments}, &out)
+	return out, err
+}

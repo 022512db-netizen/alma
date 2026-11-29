@@ -6120,5 +6120,17 @@
             "prev": "前へ",
             "next": "次へ"
         }
+    },
+    "liveTranslate": {
+        "title": "リアルタイム翻訳",
+        "mode": {
+            "title": "エージェントの返答",
+            "original": "原文",
+            "translation": "訳文",
+            "bilingual": "対訳"
+        },
+        "target": "リアルタイム翻訳の言語",
+        "model": "リアルタイム翻訳のモデル",
+        "modelDesc": "小さく速いモデルで十分です"
     }
 }

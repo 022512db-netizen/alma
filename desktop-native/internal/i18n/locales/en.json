@@ -4759,6 +4759,9 @@
         "noProject": "Open a chat in a project first"
     },
     "artifactsUi": {
+        "dockOpen": "Open workspace panel",
+        "dockClose": "Close workspace panel",
+        "hdUnavailable": "This chat's folder can't be opened from here.",
         "changeKind": {
             "code": "Code",
             "tests": "Tests",
@@ -6248,5 +6251,17 @@
             "sendFailed": "Couldn't send: {{error}}",
             "deleteFailed": "Couldn't delete: {{error}}"
         }
+    },
+    "liveTranslate": {
+        "title": "Live translation",
+        "mode": {
+            "title": "Agent replies",
+            "original": "Original",
+            "translation": "Translation",
+            "bilingual": "Bilingual"
+        },
+        "target": "Live translation language",
+        "model": "Live translation model",
+        "modelDesc": "A small, fast model is plenty"
     }
 }

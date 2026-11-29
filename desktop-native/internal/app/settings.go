@@ -50,6 +50,7 @@ type settingsWindow struct {
 
 	toolPick, visionPick modelPick
 	skillPick            modelPick // Chat → Tools: chat.skillModel
+	ltPick               modelPick // Chat → Advanced: liveTranslation.model (lt_settings.go)
 	providers            []api.Provider
 	providersAsked       bool
 
