@@ -34,6 +34,7 @@ If you are the chat a card started, your first message ends in a `[Board context
 alma board new "Alma 0.5" --workspace alma                    # or --cwd ~/code/app for a folder with no herdr workspace
 alma board add "Alma 0.5" "Fix login timeout" --body "The login form times out after 5s on slow networks. Make it 30s and add a test. Done = tests pass and it is committed."
 alma board add "Alma 0.5" "RSS feed" --body "…" --run          # --run starts it now, even with auto-run off
+alma board add "Alma 0.5" "Match the mock" --body "…" --attach ~/Desktop/mock.png --attach spec.pdf   # files its chat gets by absolute path
 ```
 
 - One card = one task a coding agent can finish on its own. Split a big ask into cards that don't step on each other (different files or features); keep dependent steps in one card, or add the later card after the earlier one is done.
@@ -48,6 +49,7 @@ alma board run <card>                 # start it now (same as moving it into doi
 alma board move <card> doing|review|done|todo
 alma board send <card> "<more work>"  # a Review card isn't right yet: its chat gets the note, the card goes back to In progress
 alma board edit <card> --title "…" --body "…"
+alma board edit <card> --attach shot.png --detach <file id>   # file ids: alma board card <card>
 alma board rm <card>
 alma board set "<board>" --parallel 3 --follow on
 ```

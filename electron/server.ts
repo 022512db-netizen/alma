@@ -134,7 +134,7 @@ import {
 import { agentSkillsOn } from './herdr/send-skill';
 import { cronDueSoon, selfUpdater, startSelfUpdater } from './headless/self-update';
 import { BoardService } from './board/board';
-import { registerBoardRoutes } from './board/routes';
+import { BOARD_UPLOAD_PATH, registerBoardRoutes } from './board/routes';
 import { SwarmService } from './swarm/swarm';
 import { registerSwarmRoutes } from './swarm/routes';
 import { registerHerdrComputerRoutes } from './herdr/computers';
@@ -5548,7 +5548,7 @@ export class APIServer {
         // Increase payload size limit for image uploads (50MB)
         // herdr's uploads (and the tunnel to another computer's) read the raw
         // bytes themselves: a .json file must not arrive parsed.
-        const rawBody = (req: express.Request) => req.path === '/api/herdr/upload' || req.path.startsWith(HERDR_REMOTE_PREFIX);
+        const rawBody = (req: express.Request) => req.path === '/api/herdr/upload' || req.path === BOARD_UPLOAD_PATH || req.path.startsWith(HERDR_REMOTE_PREFIX);
         const jsonBody = express.json({ limit: '50mb' });
         const formBody = express.urlencoded({ limit: '50mb', extended: true });
         this.app.use((req, res, next) => (rawBody(req) ? next() : jsonBody(req, res, next)));

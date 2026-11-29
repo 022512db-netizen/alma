@@ -768,11 +768,11 @@ Usage:
   alma board new <name> [--workspace W|--cwd D] [--agent A] [--parallel N] [--follow]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand)
   alma board show <board>              Its cards by column: To do, In progress, Review, Done
   alma board card [<card>]             One card in full: its board, column, chat, history (no id: the card this herdr chat works on)
-  alma board add <board> <title> [--body B] [--run]   Add a card to To do (--run: start it now)
+  alma board add <board> <title> [--body B] [--attach FILE]… [--run]   Add a card to To do (--attach: images/files its chat gets by path; --run: start it now)
   alma board move <card> <todo|doing|review|done> [--index N]   Move a card; into doing starts its chat
   alma board run <card> [--pane P]     Start a card now (a new chat, or continue free chat P)
   alma board send <card> <text>        Send a card's chat more work; the card goes back to In progress
-  alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd D] [--agent A]
+  alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd D] [--agent A] [--attach FILE]… [--detach ID]…
   alma board rm <card> | alma board delete <board>
   alma board set <board> [--name N] [--workspace W] [--cwd D] [--agent A] [--parallel N] [--follow on|off]
   alma personal                        Personal agent: main conversation, today's spend, waiting approvals
@@ -5336,6 +5336,51 @@ Environment:
             rest.splice(i, 1);
             return true;
         };
+        // A flag given several times (--attach a.png --attach b.pdf): every value, in order.
+        const flags = name => {
+            const out = [];
+            for (let i = rest.indexOf(name); i >= 0; i = rest.indexOf(name)) {
+                const v = rest[i + 1];
+                rest.splice(i, 2);
+                if (v !== undefined) out.push(v);
+            }
+            return out;
+        };
+        // Files go up as bytes, so they reach the computer the board's chats run on even when this CLI talks to another one.
+        const upload = async files => {
+            const ids = [];
+            for (const f of files) {
+                const file = _path.resolve(f.replace(/^~(?=$|\/)/, _os.homedir()));
+                let data;
+                try {
+                    if (!_fs.statSync(file).isFile()) throw new Error('not a file');
+                    data = _fs.readFileSync(file);
+                } catch (err) {
+                    console.error(`Error: can't read ${f}: ${err.message}`);
+                    process.exit(1);
+                }
+                let resp;
+                try {
+                    resp = await fetch(`${BASE_URL}/api/boards/attachments?name=${encodeURIComponent(_path.basename(file))}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/octet-stream' },
+                        body: data,
+                    });
+                } catch (err) {
+                    console.error(describeConnectError(err));
+                    process.exit(1);
+                }
+                const o = await resp.json().catch(() => null);
+                if (!o || !o.attachment) {
+                    console.error(`Error: uploading ${f} failed: ${o?.error?.message ?? `HTTP ${resp.status}${resp.status === 404 ? ' (this Alma has no card files yet; update it)' : ''}`}`);
+                    process.exit(1);
+                }
+                ids.push(o.attachment.id);
+            }
+            return ids;
+        };
+        const sizeText = n => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+        const filesLines = c => (Array.isArray(c.attachments) ? c.attachments.map(a => `  ${a.id}  ${a.kind === 'image' ? '🖼' : '📄'} ${a.name} (${sizeText(a.bytes)})  ${a.path}`) : []);
         const call = async (method, p, body) => {
             let resp;
             try {
@@ -5366,7 +5411,7 @@ Environment:
             const st = c.needsYou ? 'WAITS ON THE USER' : c.chat.status;
             return `  [${c.chat.paneId} ${c.chat.agent} ${st}${c.chat.title ? ` — ${c.chat.title}` : ''}]`;
         };
-        const cardLine = c => `  ${c.id}  ${c.title}${chatLine(c)}${c.error ? `\n          error: ${c.error}` : ''}`;
+        const cardLine = c => `  ${c.id}  ${c.title}${c.attachments?.length ? `  📎${c.attachments.length}` : ''}${chatLine(c)}${c.error ? `\n          error: ${c.error}` : ''}`;
         const where = b => [b.workspace && `workspace ${b.workspace}`, b.cwd && `folder ${b.cwd}`].filter(Boolean).join(', ') || 'no workspace or folder set';
         const boardLine = b =>
             `${b.id}  "${b.name}"  ${b.counts.todo} to do · ${b.counts.doing} in progress${b.counts.needsYou ? ` (${b.counts.needsYou} waiting on the user)` : ''} · ${b.counts.review} to review · ${b.counts.done} done   (${where(b)}${b.parallel ? `, runs ${b.parallel} at a time` : ''}${b.follow ? ', followed by the personal agent' : ''})`;
@@ -5443,6 +5488,7 @@ Environment:
             else console.log('Chat:  not started');
             if (c.error) console.log(`Error: ${c.error}`);
             console.log(`\nTask:\n${c.body && c.body.trim() ? `${c.title}\n\n${c.body.trim()}` : c.title}`);
+            if (c.attachments?.length) console.log(`\nFiles (${c.attachments.length}, on the computer this card's chat runs on — read them by path):\n${filesLines(c).join('\n')}`);
             if (c.lastReply) console.log(`\nLast reply:\n${c.lastReply}`);
             if (Array.isArray(c.history) && c.history.length) {
                 console.log('\nHistory:');
@@ -5465,15 +5511,18 @@ Environment:
         if (sub === 'add') {
             const body = flag('--body');
             const run = has('--run');
+            const files = flags('--attach');
             const opts = placeOpts();
             const [boardQ, ...words] = rest;
             const title = words.join(' ').trim();
             if (!boardQ || !title) {
-                console.error('Usage: alma board add <board> "<title>" [--body "<what to do, and what done means>"] [--run]');
+                console.error('Usage: alma board add <board> "<title>" [--body "<what to do, and what done means>"] [--attach <file>]… [--run]');
                 process.exit(1);
             }
-            const o = await call('POST', `/api/boards/${enc(boardQ)}/cards`, { title, body, column: run ? 'doing' : 'todo', ...opts });
+            const attach = files.length ? await upload(files) : undefined;
+            const o = await call('POST', `/api/boards/${enc(boardQ)}/cards`, { title, body, column: run ? 'doing' : 'todo', attach, ...opts });
             showCard(o, 'Added');
+            if (o.card.attachments?.length) console.log(filesLines(o.card).join('\n'));
             return;
         }
         if (sub === 'move') {
@@ -5512,14 +5561,18 @@ Environment:
         if (sub === 'edit') {
             const title = flag('--title');
             const body = flag('--body');
+            const files = flags('--attach');
+            const detach = flags('--detach');
             const opts = placeOpts();
             const card = rest[0];
             if (!card) {
-                console.error('Usage: alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd DIR] [--agent A]');
+                console.error('Usage: alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd DIR] [--agent A] [--attach <file>]… [--detach <file id>]…');
                 process.exit(1);
             }
-            const o = await call('PATCH', `/api/boards/cards/${enc(card)}`, { title, body, ...opts });
+            const attach = files.length ? await upload(files) : undefined;
+            const o = await call('PATCH', `/api/boards/cards/${enc(card)}`, { title, body, attach, detach: detach.length ? detach : undefined, ...opts });
             showCard(o, 'Edited');
+            if (files.length || detach.length) console.log(o.card.attachments?.length ? filesLines(o.card).join('\n') : '  (no files)');
             return;
         }
         if (sub === 'rm' || sub === 'remove') {

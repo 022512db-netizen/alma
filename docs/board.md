@@ -56,11 +56,14 @@ GET    /api/boards/by-pane/:paneId      → { card, board }               (the c
 PATCH  /api/boards/:boardId             { name?, workspace?, cwd?, agent?, parallel?, follow? } → { board }
 DELETE /api/boards/:boardId             → { ok: true }                 (its cards too; chats are left alone)
 
-POST   /api/boards/:boardId/cards       { title, body?, column?, workspace?, cwd?, agent? } → { card, error? }
-PATCH  /api/boards/cards/:cardId        { title?, body?, column?, index?, workspace?, cwd?, agent? } → { card, error? }
+POST   /api/boards/:boardId/cards       { title, body?, column?, workspace?, cwd?, agent?, attach?: [id] } → { card, error? }
+PATCH  /api/boards/cards/:cardId        { title?, body?, column?, index?, workspace?, cwd?, agent?, attach?: [id], detach?: [id] } → { card, error? }
 DELETE /api/boards/cards/:cardId        → { ok: true }
 POST   /api/boards/cards/:cardId/run    { pane? } → { card, error? }   start now (a new chat, or continue free chat `pane`)
 POST   /api/boards/cards/:cardId/send   { text } → { card, error? }    send its chat a follow-up ("not yet: …"); card → doing
+
+POST   /api/boards/attachments?name=<file name>   raw bytes (any Content-Type, ≤ 50 MB) → { attachment }   (staged, see Attachments)
+GET    /api/boards/cards/:cardId/attachments/:attachmentId[?thumb=256|512|1024]   the file (thumb: a JPEG of an image, long side ≤ that)
 ```
 
 Bodies that start work may carry `thread_id` (the CLI sends `ALMA_THREAD_ID`):
@@ -115,7 +118,37 @@ the column changes, unchanged otherwise. A PATCH that moves a card into
   `GET /api/boards/by-pane/:paneId`.
 - `history` (only from `GET /api/boards/cards/:cardId` and `by-pane`, never in
   a board's card list): up to 40 events, oldest first,
-  `{ at, event: created|moved|started|sent|error, from?, to?, paneId?, note? }`.
+  `{ at, event: created|moved|started|sent|attached|detached|error, from?, to?, paneId?, note? }`.
+- `attachments`: always a list (empty for a card without files), oldest first,
+  `{ id: "a_…", name, path, kind: "image"|"file", bytes, mime?, addedAt }`.
+
+### Attachments
+
+A card holds up to 30 files (images, PDFs, anything), each ≤ 50 MB. They live on
+the computer the server runs on, in `<userData>/boards/<boardId>/attachments/<cardId>/<name>`
+(`path` is that absolute path; a second file of the same name gets `name-2.ext`).
+
+- **Upload first, then claim.** A client sends the bytes to
+  `POST /api/boards/attachments?name=…` and gets `{ attachment: { id, name, kind, bytes, mime? } }`,
+  waiting in `<userData>/boards/.staging/` (dropped after a day unclaimed). The card's
+  POST or PATCH names it in `attach: [id]`, which moves it into the card's folder. So a
+  new card arrives with its files: auto-run can never start it before they are there.
+  A bad or already-claimed id fails the whole request (400) and changes nothing.
+- `detach: [id]` on a PATCH removes files (and deletes them from disk). Deleting a card or
+  board deletes its folder.
+- A pasted image comes without a name: the server names it from its bytes
+  (`image.png`, `image.jpg`, …) and gives a name with no image extension one.
+- **The chat gets them by path.** `taskText(card)` — the task a card's chat is sent,
+  and the text above the board context — ends with
+  `Attached files (N) — open each by its absolute path; look at the images:` and one
+  `` - `<path>` (image|file, <size>) `` line per file. A board's herdr is always the herdr
+  of the computer the server runs on (`boardHerdrHost`), and files always travel as bytes
+  (the CLI and the apps upload them; nothing sends a client's own path), so those paths are
+  on the agent's own computer, also when the CLI or the desktop talks to another computer's
+  Alma (the tunnel's `/api/alma-remote/…` prefix carries the upload unchanged). Files added
+  after a chat started are not sent to it by themselves: `alma board send` (or a new start) does.
+- Clients show `?thumb=` for an image on the card (the server falls back to the file itself
+  when it can't draw one, e.g. HEIC) and open the file for a full view.
 
 ## Live updates
 
@@ -140,11 +173,11 @@ alma board new "<name>" [--workspace W | --cwd DIR] [--agent A] [--parallel N (d
 alma board show <board>                      its cards by column (board = id or name)
 alma board card [<card>]                     one card in full: board, column, chat, history, other open cards
                                              (no id, inside a herdr chat: the card that chat works on)
-alma board add <board> "<title>" [--body "…"] [--run]
+alma board add <board> "<title>" [--body "…"] [--attach FILE]… [--run]   (--attach uploads the file to the card)
 alma board move <card> <todo|doing|review|done> [--index N]
 alma board run <card> [--pane P]             start it now
 alma board send <card> "<follow-up>"         send its chat more work; back to doing
-alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd DIR] [--agent A]
+alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd DIR] [--agent A] [--attach FILE]… [--detach ID]…
 alma board rm <card>
 alma board delete <board>
 alma board set <board> [--parallel N] [--follow on|off] [--workspace W] [--cwd DIR] [--agent A] [--name N]

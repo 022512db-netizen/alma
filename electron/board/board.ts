@@ -47,7 +47,7 @@ export interface CardChat {
 /** One thing that happened to a card: `alma board card` shows them, so its chat can find its way back. */
 export interface CardEvent {
     at: string;
-    /** created | moved | started | sent | error */
+    /** created | moved | started | sent | attached | detached | error */
     event: string;
     from?: Column;
     to?: Column;
@@ -55,6 +55,17 @@ export interface CardEvent {
     paneId?: string;
     /** What was sent, the error, or why it moved (clipped). */
     note?: string;
+}
+
+/** A file the person added to a card; `path` is absolute, on the computer this server (and so the card's herdr chat) runs on. */
+export interface CardAttachment {
+    id: string;
+    name: string;
+    path: string;
+    kind: 'image' | 'file';
+    bytes: number;
+    mime?: string;
+    addedAt: string;
 }
 
 export interface Card {
@@ -76,6 +87,8 @@ export interface Card {
     finishedAt?: string;
     /** Newest last, at most HISTORY_MAX; only `card()` hands it out. */
     history?: CardEvent[];
+    /** Files added to the card, oldest first (a card from before attachments has none). */
+    attachments?: CardAttachment[];
 }
 
 /** A card as clients get it: its chat's live status, and whether it waits on the person. */
@@ -115,6 +128,95 @@ interface SnapPane {
     terminal_title_stripped?: string | null;
 }
 
+/** A card holds at most this many files, each at most ATTACH_MAX_BYTES (the upload route's limit too). */
+export const ATTACH_MAX = 30;
+export const ATTACH_MAX_BYTES = 50 * 1024 * 1024;
+/** An upload no card claimed within this long is dropped. */
+const STAGING_TTL_MS = 24 * 60 * 60 * 1000;
+
+const IMAGE_TYPES: Record<string, string> = {
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    heic: 'image/heic',
+    heif: 'image/heif',
+    bmp: 'image/bmp',
+    tif: 'image/tiff',
+    tiff: 'image/tiff',
+    svg: 'image/svg+xml',
+};
+const FILE_TYPES: Record<string, string> = {
+    pdf: 'application/pdf',
+    txt: 'text/plain; charset=utf-8',
+    md: 'text/markdown; charset=utf-8',
+    log: 'text/plain; charset=utf-8',
+    csv: 'text/csv; charset=utf-8',
+    json: 'application/json',
+    html: 'text/html; charset=utf-8',
+    zip: 'application/zip',
+    mp4: 'video/mp4',
+    mov: 'video/quicktime',
+    mp3: 'audio/mpeg',
+    wav: 'audio/wav',
+};
+
+/** What an image's first bytes say it is (a pasted screenshot comes with no name to tell). */
+export function sniffImage(head: Buffer): string | null {
+    if (head.length >= 8 && head.readUInt32BE(0) === 0x89504e47) return 'png';
+    if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'jpg';
+    const ascii = (a: number, b: number) => head.subarray(a, b).toString('latin1');
+    if (head.length >= 6 && (ascii(0, 6) === 'GIF87a' || ascii(0, 6) === 'GIF89a')) return 'gif';
+    if (head.length >= 12 && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'webp';
+    if (head.length >= 12 && ascii(4, 8) === 'ftyp' && /^(heic|heix|hevc|mif1|msf1)$/.test(ascii(8, 12))) return 'heic';
+    return null;
+}
+
+const extOf = (name: string) => path.extname(name).slice(1).toLowerCase();
+
+/** A file name that stays one plain name in the card's folder: no folders, no control characters, an image's extension when it lacks one. */
+export function attachmentName(raw: unknown, sniffed: string | null): string {
+    let name = typeof raw === 'string' ? raw : '';
+    name = name.replace(/\\/g, '/');
+    name = name.slice(name.lastIndexOf('/') + 1);
+    name = name.replace(/[\x00-\x1f\x7f]/g, '').trim();
+    if (!name || name === '.' || name === '..') name = sniffed ? 'image' : 'file';
+    if (sniffed && !IMAGE_TYPES[extOf(name)]) name = `${name}.${sniffed}`;
+    if (name.length > 120) {
+        const ext = path.extname(name).slice(0, 16);
+        name = `${name.slice(0, 120 - ext.length)}${ext}`;
+    }
+    return name;
+}
+
+/** `name` in `dir` unless one is there already: then "name-2.ext", "name-3.ext", … */
+function freeName(dir: string, name: string): string {
+    if (!fs.existsSync(path.join(dir, name))) return name;
+    const ext = path.extname(name);
+    const stem = name.slice(0, name.length - ext.length);
+    for (let i = 2; ; i++) {
+        const n = `${stem}-${i}${ext}`;
+        if (!fs.existsSync(path.join(dir, n))) return n;
+    }
+}
+
+function moveFile(from: string, to: string): void {
+    try {
+        fs.renameSync(from, to);
+    } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err;
+        fs.copyFileSync(from, to);
+        fs.rmSync(from, { force: true });
+    }
+}
+
+function idList(v: unknown, field: string): string[] {
+    if (v === undefined || v === null) return [];
+    if (!Array.isArray(v) || v.some(x => typeof x !== 'string')) throw new BoardError(400, 'bad_request', `${field} is a list of attachment ids`);
+    return [...new Set((v as string[]).map(x => x.trim()).filter(Boolean))];
+}
+
 const newId = (prefix: string) => `${prefix}_${randomBytes(4).readUInt32BE(0).toString(36).padStart(6, '0').slice(-6)}`;
 const nowIso = () => new Date().toISOString();
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -151,10 +253,31 @@ function setOptional<T extends object>(o: T, key: keyof T, v: string | null | un
     else (o as Record<keyof T, unknown>)[key] = v;
 }
 
-/** The card itself, as the person wrote it. */
-export function taskText(card: Pick<Card, 'title' | 'body'>): string {
+/** "2.4 MB": a size as people read it. */
+export function sizeText(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    const units = ['KB', 'MB', 'GB'];
+    let n = bytes / 1024;
+    let i = 0;
+    while (n >= 1024 && i < units.length - 1) {
+        n /= 1024;
+        i++;
+    }
+    return `${n >= 10 ? Math.round(n) : n.toFixed(1)} ${units[i]}`;
+}
+
+/** The card's files, one per line by absolute path: the chat runs on this computer, so it opens them where they are. */
+export function attachmentsText(attachments: readonly Pick<CardAttachment, 'name' | 'path' | 'kind' | 'bytes'>[] | undefined): string {
+    if (!attachments?.length) return '';
+    const lines = attachments.map(a => `- \`${a.path}\` (${a.kind === 'image' ? 'image' : 'file'}, ${sizeText(a.bytes)})`);
+    return `Attached files (${attachments.length}) — open each by its absolute path${attachments.some(a => a.kind === 'image') ? '; look at the images' : ''}:\n${lines.join('\n')}`;
+}
+
+/** The card itself, as the person wrote it, with the files they attached. */
+export function taskText(card: Pick<Card, 'title' | 'body'> & { attachments?: Card['attachments'] }): string {
     const body = card.body.trim();
-    return body ? `${card.title.trim()}\n\n${body}` : card.title.trim();
+    const files = attachmentsText(card.attachments);
+    return [card.title.trim(), body, files].filter(Boolean).join('\n\n');
 }
 
 /**
@@ -175,7 +298,7 @@ const SIBLINGS_MAX = 15;
  * `cards` is the board's cards (this one included); `column` is where the card stands once its chat starts.
  */
 export function cardPrompt(
-    card: Pick<Card, 'id' | 'title' | 'body' | 'workspace' | 'cwd' | 'agent'>,
+    card: Pick<Card, 'id' | 'title' | 'body' | 'workspace' | 'cwd' | 'agent' | 'attachments'>,
     board: Pick<Board, 'id' | 'name' | 'workspace' | 'cwd' | 'agent' | 'parallel'>,
     cards: Pick<Card, 'id' | 'title' | 'column'>[],
     column: Column,
@@ -223,6 +346,11 @@ export function sendText(card: Pick<Card, 'id' | 'title'>, board: Pick<Board, 'i
 export interface BoardServiceOptions {
     /** The JSON file boards live in; null keeps them in memory (tests). */
     file: string | null;
+    /**
+     * Where cards' files go: `<dir>/<boardId>/attachments/<cardId>/<name>`, uploads waiting for their card in
+     * `<dir>/.staging/<id>/`. Defaults to `boards/` beside `file`; null (with no file) = attachments refused.
+     */
+    attachmentsDir?: string | null;
     herdr: () => BoardHerdrHost | null;
     /** A board (or, with no id, the list) changed: clients refetch. */
     changed: (boardId?: string) => void;
@@ -241,8 +369,12 @@ export class BoardService {
     /** Each board's last-seen chat statuses and titles: a turn title changes with no status change, and the board shows it. */
     private seen = new Map<string, string>();
 
+    private readonly filesDir: string | null;
+
     constructor(private readonly options: BoardServiceOptions) {
+        this.filesDir = options.attachmentsDir !== undefined ? options.attachmentsDir : options.file ? path.join(path.dirname(options.file), 'boards') : null;
         this.load();
+        this.pruneStaging();
     }
 
     /** Follows herdr: chats' status changes move their cards. */
@@ -342,7 +474,8 @@ export class BoardService {
     }
 
     private cardView(c: Card, panes: Map<string, SnapPane> | null): CardView {
-        const { chat, ...rest } = c;
+        const { chat, ...fields } = c;
+        const rest = { ...fields, attachments: c.attachments ?? [] };
         if (!chat) return { ...rest, needsYou: false };
         // herdr down: the chat's state is unknown, not gone.
         const pane = panes?.get(chat.paneId);
@@ -414,6 +547,10 @@ export class BoardService {
         const board = this.findBoard(idOrName);
         this.boards = this.boards.filter(b => b !== board);
         this.cards = this.cards.filter(c => c.boardId !== board.id);
+        if (this.filesDir) {
+            this.removeDir(path.join(this.filesDir, board.id));
+            this.removeDir(path.join(this.filesDir, '.thumbs', board.id));
+        }
         this.save();
         this.options.changed();
         this.options.changed(board.id);
@@ -441,6 +578,7 @@ export class BoardService {
         setOptional(card, 'cwd', optional(input.cwd, 'cwd'));
         setOptional(card, 'agent', agentOf(input.agent));
         this.log(card, { event: 'created', to: card.column });
+        this.claim(card, this.staged(card, idList(input.attach, 'attach')));
         this.cards.push(card);
         this.save();
         this.options.changed(board.id);
@@ -460,6 +598,10 @@ export class BoardService {
             index = Number(input.index);
             if (!Number.isInteger(index) || index < 0) throw new BoardError(400, 'bad_request', 'index is a whole number from 0');
         }
+        const detach = idList(input.detach, 'detach');
+        const staged = this.staged(card, idList(input.attach, 'attach'), card.attachments?.filter(a => detach.includes(a.id)).length);
+        this.detach(card, detach);
+        this.claim(card, staged);
         if (title) card.title = title;
         const body = text(input.body, 'body');
         if (body !== undefined) card.body = body;
@@ -488,6 +630,8 @@ export class BoardService {
     deleteCard(id: string): void {
         const card = this.findCard(id);
         this.cards = this.cards.filter(c => c !== card);
+        this.removeDir(this.cardDir(card));
+        this.removeDir(this.thumbDir(card));
         this.renumber(card.boardId, card.column);
         this.save();
         this.options.changed(card.boardId);
@@ -733,6 +877,133 @@ export class BoardService {
         if (h.length > HISTORY_MAX) h.splice(0, h.length - HISTORY_MAX);
     }
 
+    // ── Attachments ────────────────────────────────────────────────
+
+    private dirs(): string {
+        if (!this.filesDir) throw new BoardError(400, 'unsupported', 'this Alma keeps no files for cards');
+        return this.filesDir;
+    }
+
+    private cardDir(card: Pick<Card, 'id' | 'boardId'>): string | null {
+        return this.filesDir ? path.join(this.filesDir, card.boardId, 'attachments', card.id) : null;
+    }
+
+    private thumbDir(card: Pick<Card, 'id' | 'boardId'>): string | null {
+        return this.filesDir ? path.join(this.filesDir, '.thumbs', card.boardId, card.id) : null;
+    }
+
+    private removeDir(dir: string | null): void {
+        if (!dir) return;
+        try {
+            fs.rmSync(dir, { recursive: true, force: true });
+        } catch (err) {
+            console.warn('[board] removing files failed:', err instanceof Error ? err.message : err);
+        }
+    }
+
+    /** An upload waiting for its card (`attach: [id]` on a card's POST or PATCH claims it): files arrive before the card that runs them. */
+    stageAttachment(rawName: unknown, data: Buffer, mime?: string): Omit<CardAttachment, 'path'> {
+        const root = this.dirs();
+        if (!data.length) throw new BoardError(400, 'bad_request', 'the file is empty');
+        if (data.length > ATTACH_MAX_BYTES) throw new BoardError(413, 'too_large', `a file is at most ${sizeText(ATTACH_MAX_BYTES)}`);
+        this.pruneStaging();
+        const sniffed = sniffImage(data.subarray(0, 16));
+        const name = attachmentName(rawName, sniffed);
+        const ext = extOf(name);
+        const kind: CardAttachment['kind'] = sniffed || IMAGE_TYPES[ext] ? 'image' : 'file';
+        const type = (sniffed && IMAGE_TYPES[sniffed]) || IMAGE_TYPES[ext] || FILE_TYPES[ext] || (mime && /^[\w.+-]+\/[\w.+-]+/.test(mime) ? mime.split(';')[0] : undefined);
+        const id = newId('a');
+        const dir = path.join(root, '.staging', id);
+        fs.mkdirSync(path.join(dir, 'f'), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'f', name), data);
+        const meta = { id, name, kind, bytes: data.length, ...(type ? { mime: type } : {}), addedAt: nowIso() };
+        fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta));
+        return meta;
+    }
+
+    /** Staged uploads `ids`, every one found (or a 400) before anything moves; `leaving` = files the same edit removes. */
+    private staged(card: Card, ids: string[], leaving = 0): { dir: string; meta: Omit<CardAttachment, 'path'> }[] {
+        if (!ids.length) return [];
+        const root = this.dirs();
+        if ((card.attachments?.length ?? 0) - leaving + ids.length > ATTACH_MAX) throw new BoardError(400, 'too_many', `a card holds at most ${ATTACH_MAX} files`);
+        return ids.map(id => {
+            if (!/^a_[0-9a-z]+$/.test(id)) throw new BoardError(400, 'bad_request', `no uploaded file ${id}`);
+            const dir = path.join(root, '.staging', id);
+            try {
+                const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')) as Omit<CardAttachment, 'path'>;
+                if (!fs.existsSync(path.join(dir, 'f', meta.name))) throw new Error('gone');
+                return { dir, meta };
+            } catch {
+                throw new BoardError(400, 'bad_request', `no uploaded file ${id} (upload it again)`);
+            }
+        });
+    }
+
+    /** Moves staged uploads into the card's folder. */
+    private claim(card: Card, staged: { dir: string; meta: Omit<CardAttachment, 'path'> }[]): void {
+        if (!staged.length) return;
+        const target = this.cardDir(card)!;
+        fs.mkdirSync(target, { recursive: true });
+        const added: CardAttachment[] = [];
+        for (const { dir, meta } of staged) {
+            const name = freeName(target, meta.name);
+            const to = path.join(target, name);
+            moveFile(path.join(dir, 'f', meta.name), to);
+            this.removeDir(dir);
+            added.push({ ...meta, name, path: to, bytes: fs.statSync(to).size, addedAt: nowIso() });
+        }
+        card.attachments = [...(card.attachments ?? []), ...added];
+        this.log(card, { event: 'attached', note: added.map(a => a.name).join(', ') });
+    }
+
+    private detach(card: Card, ids: string[]): void {
+        if (!ids.length || !card.attachments?.length) return;
+        const gone = card.attachments.filter(a => ids.includes(a.id));
+        if (!gone.length) return;
+        const dir = this.cardDir(card);
+        for (const a of gone) {
+            // Only files in the card's own folder are ours to delete.
+            if (dir && path.dirname(a.path) === dir) fs.rmSync(a.path, { force: true });
+        }
+        this.removeDir(this.thumbDir(card));
+        card.attachments = card.attachments.filter(a => !ids.includes(a.id));
+        if (!card.attachments.length) delete card.attachments;
+        this.log(card, { event: 'detached', note: gone.map(a => a.name).join(', ') });
+    }
+
+    /** One of a card's files, still on disk. */
+    attachment(cardId: string, attachmentId: string): CardAttachment {
+        const card = this.findCard(cardId);
+        const a = card.attachments?.find(x => x.id === attachmentId.trim());
+        if (!a || !fs.existsSync(a.path)) throw new BoardError(404, 'not_found', `card ${card.id} has no file ${attachmentId}`);
+        return a;
+    }
+
+    /** Where a small JPEG of a card's image goes (`size` px on its long side), for clients to show on the card. */
+    thumbPath(cardId: string, attachmentId: string, size: number): string | null {
+        const card = this.findCard(cardId);
+        const dir = this.thumbDir(card);
+        return dir ? path.join(dir, `${attachmentId}-${size}.jpg`) : null;
+    }
+
+    /** Drops uploads no card claimed within STAGING_TTL_MS. */
+    private pruneStaging(): void {
+        if (!this.filesDir) return;
+        const root = path.join(this.filesDir, '.staging');
+        let entries: string[];
+        try {
+            entries = fs.readdirSync(root);
+        } catch {
+            return;
+        }
+        const cutoff = (this.options.now?.() ?? Date.now()) - STAGING_TTL_MS;
+        for (const e of entries) {
+            try {
+                if (fs.statSync(path.join(root, e)).mtimeMs < cutoff) fs.rmSync(path.join(root, e), { recursive: true, force: true });
+            } catch {}
+        }
+    }
+
     // ── Order ──────────────────────────────────────────────────────
 
     /** Puts a card at `index` of `column` (the bottom when moved there without one) and renumbers both columns. */
@@ -763,6 +1034,11 @@ export class BoardService {
             this.boards = Array.isArray(raw.boards) ? raw.boards.filter(b => b?.id && b.name) : [];
             const ids = new Set(this.boards.map(b => b.id));
             this.cards = Array.isArray(raw.cards) ? raw.cards.filter(c => c?.id && ids.has(c.boardId) && (COLUMNS as readonly string[]).includes(c.column)) : [];
+            for (const c of this.cards) {
+                if (c.attachments === undefined) continue;
+                c.attachments = Array.isArray(c.attachments) ? c.attachments.filter(a => a?.id && a.name && a.path) : [];
+                if (!c.attachments.length) delete c.attachments;
+            }
         } catch (err) {
             if ((err as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[board] reading boards failed:', err instanceof Error ? err.message : err);
         }
