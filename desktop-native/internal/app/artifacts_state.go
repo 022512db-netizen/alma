@@ -82,14 +82,19 @@ type artState struct {
 
 	// thread / workspace binding
 	lastCurrent string // a.current last frame
-	threadID    string // the thread the workspace is bound for
-	wsID        string
-	wsPath      string
-	wsArtifacts bool
-	wsHidden    bool // showHiddenFiles
-	bindSeq     int
-	binding     bool
-	bindTried   time.Time
+	switchClose bool   // the close is a thread switch's, not the person's
+	// fillTipHold keeps the fill button's tip down from a toggle until the
+	// pointer leaves it; widthSettled: the dock's width is at its target.
+	fillTipHold  bool
+	widthSettled bool
+	threadID     string // the thread the workspace is bound for
+	wsID         string
+	wsPath       string
+	wsArtifacts  bool
+	wsHidden     bool // showHiddenFiles
+	bindSeq      int
+	binding      bool
+	bindTried    time.Time
 
 	// badges
 	git        *api.ArtGitStatus
@@ -374,7 +379,9 @@ func (a *App) artThreadSwitch() {
 			a.artSetOpen(true)
 		}
 	} else if s.open {
+		s.switchClose = true
 		a.artSetOpen(false)
+		s.switchClose = false
 	}
 	a.artBind(a.current)
 }

@@ -2190,6 +2190,10 @@
                 "label": "Toggle Workspace Panel",
                 "description": "Open or close the panel with the terminal, changes and preview"
             },
+            "toggleDockFill": {
+                "label": "Fill With Workspace Panel",
+                "description": "Let the workspace panel fill the window, or restore it to its width"
+            },
             "toggleTerminal": {
                 "label": "Toggle Terminal",
                 "description": "Open the panel on Terminal, or close it"
@@ -4772,7 +4776,7 @@
     },
     "artifactsUi": {
         "dockFill": "Fill the window",
-        "dockRestore": "Restore (Esc)",
+        "dockRestore": "Restore",
         "hdUnavailable": "This chat's folder can't be opened from here.",
         "changeKind": {
             "code": "Code",
@@ -5520,7 +5524,10 @@
             "you": "you",
             "away": "away",
             "online": "online",
-            "loading": "loading"
+            "loading": "loading",
+            "rename": "Rename",
+            "nickname": "Set Nickname",
+            "clearNickname": "Clear Nickname"
         },
         "invite": {
             "relayOffHint": "Invite links go through the Alma relay so they open from anywhere.",

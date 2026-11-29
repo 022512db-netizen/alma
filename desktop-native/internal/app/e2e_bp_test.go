@@ -71,7 +71,7 @@ func TestE2EBpBrowser(t *testing.T) {
 			tt.Move(600, 300)
 			e.idle(300 * time.Millisecond)
 			shot(t, tt, name("b6b-fill-button"))
-			if err := tt.Click("Fill the window"); err != nil {
+			if err := tt.Click(a.artFillLabel(false)); err != nil {
 				t.Fatalf("%v; texts: %s", err, strings.Join(tt.Texts(), " | "))
 			}
 			if !a.bpFocusActive() {
@@ -97,7 +97,7 @@ func TestE2EBpBrowser(t *testing.T) {
 			tt.Move(640, 810)
 			e.idle(1000 * time.Millisecond)
 			shot(t, tt, name("b10-focus-tucked"))
-			if err := tt.Click("Restore (Esc)"); err != nil {
+			if err := tt.Click(a.artFillLabel(true)); err != nil {
 				t.Fatalf("%v; texts: %s", err, strings.Join(tt.Texts(), " | "))
 			}
 			e.idle(1000 * time.Millisecond)

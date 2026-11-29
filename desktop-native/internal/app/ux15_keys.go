@@ -24,7 +24,8 @@ import (
 //     ⌘⌥A lists the color themes to try on the window (theme.select);
 //   - ⌘⌥N opens a new chat with no project (chat.newWithoutProject);
 //   - ⌘J, ⌘D and ⌘⇧J open the dock on Terminal, Changes and Preview, or
-//     close it, and ⌘⌥B opens or closes it (terminal.toggle, diff.toggle,
+//     close it, and ⌘⌥B opens or closes it, and ⌘⌥F fills the window
+//     with it or restores it (terminal.toggle, diff.toggle,
 //     preview.toggle, rightPanel.toggle), and ⌘P finds a file there
 //     (filePicker.toggle), and ⌘⇧G opens its branch picker
 //     (composer.branch);
@@ -93,6 +94,9 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	}
 	if !a.pal.open && a.palKey(c, "toggleArtifacts") {
 		a.ux17DockToggle() // ux17_dock.go
+	}
+	if !a.pal.open && a.palKey(c, "toggleDockFill") {
+		a.ux17DockFill() // ux17_dock.go
 	}
 	if !a.pal.open && a.palKey(c, "toggleTerminal") {
 		a.ux17DockTab(artTabTerminal)

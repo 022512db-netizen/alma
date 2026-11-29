@@ -102,8 +102,7 @@ type bpState struct {
 	inspectTab string
 
 	focusMode     bool
-	focusOwner    string // the dock owner focus mode was entered for (bp_focus.go)
-	focusRoute    string // and the route it was on
+	focusLoaded   bool // focusMode read from artFillPref
 	fcExpanded    bool
 	fcHidden      bool
 	fcHeight      float32

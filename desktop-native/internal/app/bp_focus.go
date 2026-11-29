@@ -30,26 +30,48 @@ type bpFcWKey struct{}
 type bpFcYKey struct{}
 type bpFcHKey struct{}
 
-// bpFocusActive: focus mode only counts while the dock is open on a thread.
+// artFillPref keeps the dock filled across restarts: one setting for
+// Alma Chat's dock and Herdr Chat's, as the dock's width is one.
+const artFillPref = "alma:artifact-dock-filled"
+
+// bpFocusActive: focus mode only counts while the dock is open on a thread
+// or a herdr chat with a folder. It is a preference, as the width is: a
+// chat without a dock, or the dock closed by a thread switch, leaves it
+// as it was, and the next dock opens filled. Only Restore (the button, its
+// shortcut, Esc) or the person closing the dock ends it.
 func (a *App) bpFocusActive() bool {
-	b := a.bpS()
-	if b.focusMode && (!a.artS().open || a.artOwner() == "") {
-		// Closing the dock ends focus mode (it is not persisted).
-		b.focusMode = false
+	if !a.bpFocusPref() || !a.artS().open || a.artOwner() == "" {
+		return false
 	}
-	if b.focusMode && artIsHd(b.focusOwner) && (a.artOwner() != b.focusOwner || a.cvRoute() != b.focusRoute) {
-		// A herdr chat's fill is that pane's: another pane (a shell's
-		// screen is in the main area, a new tab's before herdr lists it)
-		// opens beside its dock.
-		b.focusMode = false
+	if a.artHdMode() {
+		// A computer's screen has the herdr page to itself.
+		if _, _, screen := hdsRouteOf(a.cvRoute()); screen {
+			return false
+		}
+	}
+	return true
+}
+
+// bpFocusPref is the fill setting, whether or not a dock is on screen.
+func (a *App) bpFocusPref() bool {
+	b := a.bpS()
+	if !b.focusLoaded {
+		b.focusLoaded = true
+		b.focusMode = artPrefBool(artFillPref, false)
 	}
 	return b.focusMode
 }
 
 // bpSetFocus enters or leaves focus mode; the composer starts as a pill.
+// The dock's own width (s.width, the one dragged) is never touched: Restore
+// lays the dock out at it again.
 func (a *App) bpSetFocus(on bool) {
 	b := a.bpS()
-	b.focusMode, b.focusOwner, b.focusRoute = on, a.artOwner(), a.cvRoute()
+	b.focusLoaded = true
+	if b.focusMode != on {
+		artPrefSet(artFillPref, on)
+	}
+	b.focusMode = on
 	b.fcExpanded, b.fcHidden = false, false
 }
 
@@ -57,7 +79,31 @@ func (a *App) bpSetFocus(on bool) {
 // and for a herdr chat's dock as for a thread's. The browser's toolbar had
 // a button of its own for it, and a herdr chat's Terminal a second way to
 // a full-size terminal; the one button replaces both.
-func (a *App) artSetFill(on bool) { a.bpSetFocus(on) }
+func (a *App) artSetFill(on bool) {
+	a.bpSetFocus(on)
+	a.artS().fillTipHold = true // artifacts_dock.go
+}
+
+// artFillLabel is the fill button's name and tooltip, with its keys:
+// the shortcut (toggleDockFill) both ways, and Esc to restore.
+func (a *App) artFillLabel(filled bool) string {
+	keys := ""
+	if v, ok := a.palBinding("toggleDockFill"); ok {
+		keys = kbLabel(v)
+	}
+	if !filled {
+		l := i18n.T("artifactsUi.dockFill", "Fill the window")
+		if keys != "" {
+			l += " (" + keys + ")"
+		}
+		return l
+	}
+	l := i18n.T("artifactsUi.dockRestore", "Restore")
+	if keys != "" {
+		return l + " (" + keys + " / Esc)"
+	}
+	return l + " (Esc)"
+}
 
 // bpFocusDockWidth is resolveDockWidth in focus mode: all the width the
 // main sidebar leaves.
@@ -65,14 +111,14 @@ func (a *App) bpFocusDockWidth(winW float32) (float32, bool) {
 	if !a.bpFocusActive() {
 		return 0, false
 	}
-	return max(0, winW-a.artSidebarOccupied()), true
+	return max(0, winW-a.artSidebarOccupied()-a.artPanelW()), true
 }
 
 // bpFocusBox is focusComposerBox: the floating composer's width and centre.
 func (a *App) bpFocusBox(winW float32, collapsed bool) (w, centerX float32) {
 	left := float32(0)
 	if a.sidebarShown {
-		left = a.sidebarWidth
+		left = a.sbLaidW()
 	}
 	areaW := max(0, winW-left)
 	if collapsed {

@@ -2087,6 +2087,10 @@
                 "label": "ワークスペースパネルの切り替え",
                 "description": "ターミナル・変更・プレビューのパネルを開閉します"
             },
+            "toggleDockFill": {
+                "label": "ワークスペースパネルを全体表示",
+                "description": "ワークスペースパネルをウィンドウいっぱいに広げるか、元の幅に戻します"
+            },
             "toggleTerminal": {
                 "label": "ターミナルの切り替え",
                 "description": "パネルをターミナルで開く、または閉じます"
@@ -4618,7 +4622,7 @@
     },
     "artifactsUi": {
         "dockFill": "ウィンドウいっぱいに表示",
-        "dockRestore": "元に戻す（Esc）",
+        "dockRestore": "元に戻す",
         "hdUnavailable": "このチャットのフォルダはここから開けません。",
         "changeKind": {
             "code": "コード",

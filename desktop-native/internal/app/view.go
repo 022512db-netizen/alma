@@ -177,6 +177,7 @@ type ghostIcon struct {
 	dim                float32       // resting opacity (hover:opacity-100); 0 = none
 	dur                time.Duration // transition duration; 0 = Button's 150ms
 	scale              float32       // transform scale; 0 = 1
+	noTip              bool          // the label names it, with no tooltip
 }
 
 func (g ghostIcon) build(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) ui.Element {
@@ -184,7 +185,10 @@ func (g ghostIcon) build(c *ui.Context, p *theme.Palette, icon *ui.SVG, label st
 	if h == 0 {
 		h = g.w
 	}
-	b := ui.ButtonBase(c).Size(g.w, h).Radius(g.radius).Label(label).Tooltip(label).Disabled(g.disabled).Justify(ui.Center).AlignItems(ui.Center)
+	b := ui.ButtonBase(c).Size(g.w, h).Radius(g.radius).Label(label).Disabled(g.disabled).Justify(ui.Center).AlignItems(ui.Center)
+	if !g.noTip {
+		b.Tooltip(label)
+	}
 	fg := g.fg
 	hovered := b.Hovered() && !g.disabled
 	if hovered {

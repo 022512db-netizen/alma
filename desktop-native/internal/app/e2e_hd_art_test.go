@@ -263,14 +263,14 @@ func TestE2EHdArtifacts(t *testing.T) {
 			e.idle(800 * time.Millisecond)
 			shot(t, tt, name("agent"))
 			// Fill: the dock takes the content area; Restore gives it back.
-			if err := tt.Click("Fill the window"); err != nil {
+			if err := tt.Click(a.artFillLabel(false)); err != nil {
 				t.Fatalf("%v; texts: %s", err, strings.Join(tt.Texts(), " | "))
 			}
 			e.until(t, "filled", func() bool { return a.bpFocusActive() && !tt.HasText("Say bye in main as well.") })
 			tt.Move(640, 5)
 			e.idle(800 * time.Millisecond)
 			shot(t, tt, name("agent-filled"))
-			if err := tt.Click("Restore (Esc)"); err != nil {
+			if err := tt.Click(a.artFillLabel(true)); err != nil {
 				t.Fatalf("%v; texts: %s", err, strings.Join(tt.Texts(), " | "))
 			}
 			e.until(t, "restored", func() bool { return !a.bpFocusActive() && tt.HasText("Say bye in main as well.") })

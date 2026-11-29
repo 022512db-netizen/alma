@@ -54,12 +54,26 @@ func (s *artState) tabs() []artTab {
 func (t artTab) title() string { return i18n.T(t.key, t.label) }
 
 // artSidebarOccupied is sidebarOccupied: the main sidebar card plus its
-// 10px overhang, 0 while collapsed.
+// 10px overhang (none under a retro theme), 0 while collapsed. It is the
+// width sbLayer gives the sidebar: the stale a.sidebarWidth (260 whatever
+// the sidebar was dragged to) made the filled dock wider than the room
+// left by a wider sidebar, and the window cut its tab bar's restore and
+// close buttons off.
 func (a *App) artSidebarOccupied() float32 {
 	if !a.sidebarShown {
 		return 0
 	}
-	return a.sidebarWidth + 10
+	w := a.sbLaidW()
+	return w3Num(w+10, w)
+}
+
+// sbLaidW is the sidebar's width as sbLayer lays it out (settings.ui.
+// sidebarWidth, dragged), a.sidebarWidth before the sidebar has one.
+func (a *App) sbLaidW() float32 {
+	if a.sb.width > 0 {
+		return a.sb.width
+	}
+	return a.sidebarWidth
 }
 
 // artManualMax is dockManualMaxWidth (the legacy artifact panel's width is
@@ -111,10 +125,18 @@ func (a *App) artSyncWidth() {
 	}
 }
 
-// artSaveWidth persists the width (setWidth's settings write).
+// artSaveWidth persists the width (setWidth's settings write). Alma Chat's
+// dock and Herdr Chat's are one dock with one width: both take it.
 func (a *App) artSaveWidth(w float32) {
 	s := a.artS()
 	s.width = w
+	artStatesMu.Lock()
+	for _, o := range []*artState{artStates[a], artHdStates[a]} {
+		if o != nil && o != s {
+			o.width, o.widthFromSet = w, true
+		}
+	}
+	artStatesMu.Unlock()
 	if a.settingsTree != nil {
 		if u, ok := a.settingsTree["ui"].(map[string]any); ok {
 			u["artifactPanelWidth"] = float64(w)
@@ -185,6 +207,7 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 	if w < minW {
 		w = minW
 	}
+	s.widthSettled = w > target-0.5 && w < target+0.5
 	op := float32(0)
 	if open {
 		op = 1
@@ -288,10 +311,13 @@ func sbDividerHint() string {
 func (a *App) artResizeHandle(c *ui.Context, p *theme.Palette, s *artState, winW float32, open bool) {
 	h := ui.Box(c.Key("art-resize")).Absolute().Left(0).Top(0).Bottom(0).Width(3.25).
 		Cursor(ui.CursorResizeColumn)
-	if open && !s.resizing {
+	// Filled, the dock has no edge to drag: its width is the one it goes
+	// back to on Restore.
+	filled := a.bpFocusActive()
+	if open && !s.resizing && !filled {
 		szTitleTip(c, p, h, sbDividerHint())
 	}
-	if !open {
+	if !open || filled {
 		h.IgnoreInput(true)
 	}
 	switch {
@@ -300,11 +326,11 @@ func (a *App) artResizeHandle(c *ui.Context, p *theme.Palette, s *artState, winW
 	case h.Hovered():
 		h.Background(p.Primary.Alpha(0.2))
 	}
-	if h.DoubleClicked() {
+	if h.DoubleClicked() && !filled {
 		s.resizing, s.snapping = false, false
 		a.artSaveWidth(artDefaultWidth)
 	}
-	if dx, _, ok := h.Dragged(); ok && open {
+	if dx, _, ok := h.Dragged(); ok && open && !filled {
 		if !s.resizing {
 			s.resizing = true
 			s.resizeStartW = a.artEffectiveWidth(winW)
@@ -537,14 +563,23 @@ func (a *App) artTabBar(c *ui.Context, p *theme.Palette, s *artState, winW, effW
 				artSetThreadPinned(a.current, !pinned)
 			}
 		}
-		// Fill and restore (bp_focus.go): the dock takes the content area.
+		// Fill and restore (bp_focus.go): the dock takes the content area;
+		// filled, the same button gives the chat its room back.
 		filled := a.bpFocusActive()
-		fill := ghostIcon{w: 22.75, h: 22.75, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(0.5)}
-		ficon, flabel := bpIMaximize2, i18n.T("artifactsUi.dockFill", "Fill the window")
+		// The toggle's tip stays away until the pointer leaves the button:
+		// as the dock grows or shrinks the button slides out from under the
+		// pointer and back, which brought the other state's tip back up
+		// over it, and the first Esc only closed that tip.
+		fill := ghostIcon{w: 22.75, h: 22.75, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(0.5), noTip: s.fillTipHold}
+		ficon := bpIMaximize2
 		if filled {
-			ficon, flabel = bpIMinimize2, i18n.T("artifactsUi.dockRestore", "Restore (Esc)")
+			ficon = bpIMinimize2
 		}
-		if fill.build(c.Key("art-dock-fill"), p, ficon, flabel).Clicked() {
+		fb := fill.build(c.Key("art-dock-fill"), p, ficon, a.artFillLabel(filled))
+		if s.fillTipHold && s.widthSettled && !fb.Hovered() {
+			s.fillTipHold = false
+		}
+		if fb.Clicked() {
 			a.artSetFill(!filled)
 		}
 		close := ghostIcon{w: 22.75, h: 22.75, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted.Alpha(0.5)}

@@ -22,7 +22,7 @@ func (a *App) sbCramped(winW float32) bool {
 	if winW <= 0 || !s.open || a.current == "" || a.bpFocusActive() {
 		return false
 	}
-	return winW-(a.sidebarWidth+10)-artMinWidth-a.artPanelW() < artMinChatColumn
+	return winW-(a.sbLaidW()+10)-artMinWidth-a.artPanelW() < artMinChatColumn
 }
 
 // sbNarrowCollapse hides the sidebar when the window becomes cramped (the

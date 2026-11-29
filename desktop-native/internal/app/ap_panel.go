@@ -290,7 +290,7 @@ func (a *App) apSaveWidth(w float32) {
 func (a *App) apMaxWidth(winW float32) float32 {
 	side := float32(0)
 	if a.sidebarShown {
-		side = a.sidebarWidth
+		side = a.sbLaidW()
 	}
 	return max(320, winW-side)
 }

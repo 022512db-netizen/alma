@@ -244,13 +244,14 @@ func (a *App) c1ArtOpenChanged(open bool) {
 	s := a.artS()
 	cs := a.c1Art()
 	if open {
-		if !a.bpS().focusMode {
+		if !a.bpFocusPref() {
 			a.c1ArtEnsureWidth()
 		}
 		return
 	}
-	// Focus mode only means something while the dock is on screen.
-	if a.bpS().focusMode {
+	// The person closing the dock ends focus mode; a thread switch's close
+	// keeps it for the next dock.
+	if a.bpFocusPref() && !s.switchClose {
 		a.bpSetFocus(false)
 	}
 	cs.saveAt = time.Time{}

@@ -35,6 +35,22 @@ func (a *App) ux17DockToggle() {
 	a.artToggle()
 }
 
+// ux17DockFill is ⌘⌥F (toggleDockFill): the fill button's key. On a chat
+// whose dock is closed it opens the dock filled.
+func (a *App) ux17DockFill() {
+	if a.artOwner() == "" { // a thread, or a herdr chat with a folder (hd_art.go)
+		return
+	}
+	if a.bpFocusActive() {
+		a.artSetFill(false)
+		return
+	}
+	if !a.artS().open {
+		a.artSetOpen(true)
+	}
+	a.artSetFill(true)
+}
+
 // ux17FilePicker is ⌘P: the Files tab with the filter focused, or, when
 // that is already up, closed.
 func (a *App) ux17FilePicker() {

@@ -2188,6 +2188,10 @@
                 "label": "切换工作区面板",
                 "description": "打开或关闭含终端、变更和预览的面板"
             },
+            "toggleDockFill": {
+                "label": "工作区面板铺满窗口",
+                "description": "让工作区面板铺满窗口，或还原到原来的宽度"
+            },
             "toggleTerminal": {
                 "label": "切换终端",
                 "description": "在终端页打开面板，或关闭它"
@@ -4762,7 +4766,7 @@
     },
     "artifactsUi": {
         "dockFill": "铺满窗口",
-        "dockRestore": "收回（Esc）",
+        "dockRestore": "还原",
         "hdUnavailable": "无法从这里打开这条对话的文件夹。",
         "changeKind": {
             "code": "代码",
@@ -5510,7 +5514,10 @@
             "you": "你",
             "away": "离开",
             "online": "在线",
-            "loading": "加载中"
+            "loading": "加载中",
+            "rename": "修改名称",
+            "nickname": "设置备注",
+            "clearNickname": "清除备注"
         },
         "invite": {
             "relayOffHint": "邀请链接通过 Alma 中继，在任何地方都能打开。",
