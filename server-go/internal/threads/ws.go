@@ -556,9 +556,17 @@ func (s *Service) Broadcast(ctx context.Context, typ string, data any, partTypes
 		s.localBroadcast(typ, data) // G7 part 6: Go's hub, Node idle
 		return nil
 	}
-	return s.Channel.SendUpstream(ctx, jsonx.Marshal(broadcastEnvelope{
-		Type: "__alma_go", Op: "broadcast", Payload: broadcastPayload{Type: typ, Data: data}, PartTypes: partTypes,
-	}))
+	return s.Channel.SendUpstream(ctx, broadcastFrame(typ, data, partTypes))
+}
+
+// broadcastFrame is Broadcast's envelope for Node. The data is written by
+// jsonx first: a *jsonx.Object (a row Go reread for message_added /
+// message_updated) has no MarshalJSON, and encoding/json, which writes the
+// envelope struct, would send it as {}.
+func broadcastFrame(typ string, data any, partTypes []string) []byte {
+	return jsonx.Marshal(broadcastEnvelope{
+		Type: "__alma_go", Op: "broadcast", Payload: broadcastPayload{Type: typ, Data: json.RawMessage(jsonx.Marshal(data))}, PartTypes: partTypes,
+	})
 }
 
 // taskEventEnvelope is one progress event of a Task subagent run Go drives

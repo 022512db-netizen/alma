@@ -18982,6 +18982,11 @@ the goldens are byte-identical in go, go-proxy and claim).
       TestMarkPartsStopped, TestTotalAnnotatedReasoningSeconds,
       TestAppendInsertOptions, TestTurnInsertRequest,
       TestInsertAndStopTurnAssistant; vitest row() touch `insert`.
+      The first gate run (mac1, 2026-11-30) went red in 43 turn tests: the
+      rows' message_added / message_updated reached clients as data {} —
+      threads.Broadcast put the *jsonx.Object row in a struct encoding/json
+      writes, and it has no MarshalJSON. broadcastFrame now writes the data
+      with jsonx first (TestBroadcastFrameObjectData).
       Numbers: RESULTS2
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
