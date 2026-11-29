@@ -60,7 +60,7 @@ var errFinalizeDecline = errors.New("finalize stays in Node")
 // finalizeGo runs finalizeTurn's read, settle and write for o, and marks o
 // (FinalizeByGo) when it did. It leaves o alone whenever Node must do it.
 func (t *turn) finalizeGo(o *nodebridge.TurnOutcome, abortReason string) {
-	if o == nil || !o.TraceByGo || abortReason != "" || !finalizeInGo() || t.isAborted() || o.MessageStorageID == "" {
+	if o == nil || !o.TraceByGo || abortReason != "" || !finalizeInGo() || t.isAborted() || o.MessageStorageID == "" || t.nodeLess() {
 		return
 	}
 	fb, ok := t.r.Bridge.(finalizeBridge)

@@ -19012,6 +19012,72 @@ the goldens are byte-identical in go, go-proxy and claim).
       with ALMA_CT_G21_NO_TURN_WAKE=1 Feishu/Discord still red (1 wake,
       generate_response: steps 3-5). Sabotage: no message_added 30
       reds, not on the path 37, stop keeps streaming 4.
+    - (d) step 2, part 3 (2026-11-30, Node base bbe1e4839; local Bridge:
+      the non-tool calls). turns/localbridge.go answers the Bridge for a
+      turn Node holds no side of (TurnPrepareResponse.NodeLess, set by the
+      idle entry only: no turn has it yet, so this is the answer set the
+      idle path will use). Every runner call site goes through t.bridge().
+      In Go for such a turn:
+      - TurnRow touch: Go's abort flag; with insert, the insert options
+        Go tracks (unknown → ErrNodeLess, so Node's op would be needed).
+        The other row ops are already Go's (parts 1 and 2); one that
+        falls through is ErrNodeLess. No row/finish push (rowPush and
+        finishPush are false).
+      - TurnSteering: aborted; the peek is the registry's queue; a take
+        Go's fold refused folds nothing and leaves the steers queued
+        ("[local-bridge] … left queued"; the next turn takes them: step 4).
+      - TurnTrace: the step into Go's op, the signatures into Go's
+        thinking ledger (the step's hash, else hashSystemPrompt), the
+        stream error's recordError (a provider object decoded from
+        RawError: "Object"/[object Object], no rejection), and
+        recordStreamError's recordRejection at onError time:
+        turnprep.RecordRejection writes <DataDir>/context-limits.json as
+        contextLimits.ts persist does (smallest kept, acceptedAt kept, key
+        order kept, 2-space JSON), with Node's "[AutoCompact] … rejected
+        N tokens" line. ObservedLimits (the compaction's window) reads it.
+      - TurnAbort (the 4 h cap): ABORT_REASONS checked, Node's
+        "[Watchdog] Generation for thread … exceeded its limit (…)" line,
+        t.localAbortReason (bt.abortReason); the runner aborts the turn as
+        before, and releaseStoppedTurn's finalize (aborted, fallback
+        source abort) of Go's op is finishTrace's once the stream ended
+        (traceAbortReason: on the turn's goroutine, since a fold moves
+        the bubble the watchdog's goroutine would read).
+      - Skipped as Node-only memory: openToolContext, finalizeGo's
+        finalize window, the end state (endStateByGo false,
+        turnEndState ErrNodeLess), RetryByGo.
+      Still Node's (ErrNodeLess, or a Node call): TurnTool, TurnToolResult
+      and TurnValidate past nativeValidate, and the tool bridges (Bash,
+      PTC, Task, TaskRun, ACP, plugin fetch): a turn with tools still
+      needs Node (step 3 of the tools). TurnFinish and end-state, the
+      finalize, the retry shell and settleTurnEnd (step 4); broadcasts
+      and the fence (step 3); the pre-send state handover (dropped with a
+      log: no Node table to take it). The idle entry must not mark a turn
+      NodeLess until those are Go's or the turn needs none of them.
+      Shadows: the trace/abort/steering answers to a turn Node holds are
+      acks whose effects live in Node's memory, so a shadow of them has
+      nothing to compare. The one effect Go can read back is the
+      rejection ledger: for a turn Node holds, turnFinish computes Go's
+      expected rejectedAt (turnprep.ExpectRejection over the file before
+      the finish) and reads the file after Node's finish wrote it:
+      "[GoLimits] turn … agrees with Node" or "[GoLimits] mismatch".
+      Kill switch: ALMA_NODE_GEN_LOCAL_BRIDGE=1 (also
+      ALMA_NODE_GEN_LOCAL_ROW / ALMA_NODE_GEN_OWNER /
+      ALMA_NODE_GEN_REGISTRY): the runner's Bridge, and no shadow.
+      Drift: none in the mirrored handlers (go-turn-bridge.ts abort /
+      trace / steering, contextLimits.ts recordRejection / persist,
+      server.ts recordContextRejection / finalizeTraceAborted) between
+      08aa3f2ad and bbe1e4839 (that range touches electron/tools/
+      taskOutput.ts only).
+      Tests: turnprep TestApplyRejectionGuards, TestRecordRejectionFile,
+      TestRecordRejectionNoFile; turns TestLocalBridgeKillSwitch,
+      TestLocalBridgeNodeOnly, TestLocalBridgeTouch,
+      TestLocalBridgeSteering, TestLocalBridgeTrace, TestLocalBridgeAbort,
+      TestLocalBridgeKillSwitchCalls, TestRejectionShadow (a Node Bridge
+      that fails the test on any call). Sabotage: ApplyRejection keeping
+      the larger rejection turns TestApplyRejectionGuards,
+      TestLocalBridgeTrace and TestRejectionShadow red; traceAbortReason
+      dropping the watchdog's reason turns TestLocalBridgeAbort red.
+      Numbers: RESULTS3
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after

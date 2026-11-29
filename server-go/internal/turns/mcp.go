@@ -154,7 +154,7 @@ func (t *turn) cleanJSONInNode(ctx context.Context, name string, input any, res 
 	if err != nil || input == nil || jsjson.IsUndefined(input) {
 		in = json.RawMessage("{}")
 	}
-	resp, err := t.r.Bridge.TurnToolResult(ctx, nodebridge.TurnToolResultRequest{TurnID: t.p.TurnID, ToolCallID: toolCallID, ToolName: name, Input: in, Result: res, Rearview: t.takeRearview()})
+	resp, err := t.bridge().TurnToolResult(ctx, nodebridge.TurnToolResultRequest{TurnID: t.p.TurnID, ToolCallID: toolCallID, ToolName: name, Input: in, Result: res, Rearview: t.takeRearview()})
 	if err != nil {
 		return nil, true, err
 	}

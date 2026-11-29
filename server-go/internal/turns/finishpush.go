@@ -23,7 +23,7 @@ func finishPushInGo() bool {
 
 // finishPush: this turn's finish and end state are pushes.
 func (t *turn) finishPush() bool {
-	return finishPushInGo() && t.r.PushCall != nil && t.p.FinishPush
+	return finishPushInGo() && t.r.PushCall != nil && t.p.FinishPush && !t.nodeLess()
 }
 
 // turnFinish is the turn's /turn/finish, or its push.
@@ -32,18 +32,26 @@ func (t *turn) turnFinish(ctx context.Context, req nodebridge.TurnFinishRequest)
 	// no trace) hands the state over here.
 	req.Presend = t.takePresendState()
 	req.ContextRejection = t.takeContextRejection()
+	// G7 (d) step 2 part 3: Go's recordRejection against Node's.
+	shadow := t.startRejectionShadow(req.ContextRejection)
 	if !t.finishPush() {
-		return t.r.Bridge.TurnFinish(ctx, req)
+		resp, err := t.bridge().TurnFinish(ctx, req)
+		shadow.check(err)
+		return resp, err
 	}
 	var out nodebridge.TurnFinishResponse
 	if err := t.r.PushCall(ctx, "finish", req, &out); err != nil {
 		return nil, err
 	}
+	shadow.check(nil)
 	return &out, nil
 }
 
 // turnEndState is the turn's /turn/end-state, or its push.
 func (t *turn) turnEndState(ctx context.Context, req nodebridge.TurnEndStateRequest) (*nodebridge.TurnEndStateResponse, error) {
+	if t.nodeLess() {
+		return nil, ErrNodeLess
+	}
 	if !t.finishPush() {
 		return t.r.Bridge.(endStater).TurnEndState(ctx, req)
 	}

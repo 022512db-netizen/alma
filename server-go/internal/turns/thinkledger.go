@@ -258,6 +258,12 @@ func (t *turn) noteContextRejection(rejected float64) {
 	if rejected <= 0 {
 		return
 	}
+	if t.nodeLess() {
+		// No finish frame reaches a Node: recordRejection in Go, at onError
+		// as streamTurn's was.
+		t.recordRejectionLocal(rejected)
+		return
+	}
 	t.presendMu.Lock()
 	if t.contextRejection == 0 || rejected < t.contextRejection {
 		t.contextRejection = rejected

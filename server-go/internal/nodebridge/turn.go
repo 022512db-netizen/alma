@@ -547,8 +547,13 @@ type TurnPrepareResponse struct {
 	GenerationRequestedAtMs float64 `json:"generationRequestedAtMs,omitempty"`
 	// GoClock (G7 part 6, TurnBeginInGo): Go stamped GenerationRequestedAtMs
 	// at its own stream start (the runner's turn_run), not Node's wire value.
-	GoClock bool       `json:"-"`
-	Tools   []TurnTool `json:"tools,omitempty"`
+	GoClock bool `json:"-"`
+	// NodeLess (G7 (d) step 2 part 3, turns/localbridge.go): Node holds no
+	// side of this turn (the idle entry composed it in Go), so the runner's
+	// Bridge calls are answered in Go and a call only Node can answer
+	// fails with turns.ErrNodeLess. Never on the wire.
+	NodeLess bool       `json:"-"`
+	Tools    []TurnTool `json:"tools,omitempty"`
 
 	// B3 stream settings (GoStreamSettings): the inactivity tiers and the
 	// request headers Node's streamTurn would send.

@@ -478,6 +478,9 @@ func (t *turn) openToolContext() {
 		log.Printf("[tool-context] turn %s: contexts left to Node's first tool", t.p.TurnID)
 		return
 	}
+	if t.nodeLess() {
+		return // no Node tool will run on this turn's contexts
+	}
 	op, ok := t.r.Bridge.(toolContextOpener)
 	if !ok {
 		return
@@ -860,6 +863,9 @@ type turn struct {
 	// contextRejection (G4a): the smallest context-window rejection a stream
 	// error named, for the finish frame (under presendMu).
 	contextRejection float64
+	// localAbortReason (localbridge.go): a Node-less turn's watchdog reason,
+	// bt.abortReason.
+	localAbortReason string
 }
 
 func (t *turn) abort() {
@@ -945,7 +951,7 @@ func (t *turn) run() {
 		log.Printf("[turns] turn %s exceeded %v, aborting", p.TurnID, maxGenerationTime)
 		// Node's watchdog: the reason, then the turn's controller (its tools stop too).
 		ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
-		if err := t.r.Bridge.TurnAbort(ctx, nodebridge.TurnAbortRequest{TurnID: p.TurnID, Reason: "max_generation_time"}); err != nil {
+		if err := t.bridge().TurnAbort(ctx, nodebridge.TurnAbortRequest{TurnID: p.TurnID, Reason: "max_generation_time"}); err != nil {
 			log.Printf("[turns] turn %s: abort in Node: %v", p.TurnID, err)
 		}
 		cancel()
@@ -977,7 +983,7 @@ func (t *turn) run() {
 	t.retryState = retryStateFrom(p)
 	rs := t.retryState
 	req.RetryState = &rs
-	if _, ok := t.r.Bridge.(retrier); ok && retryInGo() {
+	if _, ok := t.r.Bridge.(retrier); ok && retryInGo() && !t.nodeLess() {
 		req.RetryByGo = true
 	}
 	if q := t.r.SteerQueue; q != nil {
@@ -1027,7 +1033,7 @@ func (t *turn) run() {
 			req.AbortReason = "tool_execution_timeout"
 		}
 	}
-	t.finishTrace(outcome, req.AbortReason)
+	t.finishTrace(outcome, t.traceAbortReason(req.AbortReason))
 	// The 4 h cap may not abort a turn whose finalize Go writes: Node defers
 	// stops through the window, and a cap that already fired keeps it Node's.
 	if stopMax() {
@@ -1626,7 +1632,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			} else if q := t.r.SteerQueue; q != nil {
 				take.Queue = q(p.ThreadID)
 			}
-			sr, err := t.r.Bridge.TurnSteering(sctx, take)
+			sr, err := t.bridge().TurnSteering(sctx, take)
 			scancel()
 			switch {
 			case err != nil:
@@ -1992,7 +1998,7 @@ func (t *turn) steeringPending() bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), stepsTimeout)
 	defer cancel()
-	resp, err := t.r.Bridge.TurnSteering(ctx, nodebridge.TurnSteeringRequest{TurnID: t.p.TurnID})
+	resp, err := t.bridge().TurnSteering(ctx, nodebridge.TurnSteeringRequest{TurnID: t.p.TurnID})
 	if err != nil {
 		return false
 	}
@@ -2331,7 +2337,7 @@ func (t *turn) execInNode(name string, input any, opts ai.ToolExecutionOptions) 
 		in = json.RawMessage("{}")
 	}
 	msgs, _ := json.Marshal(opts.Messages)
-	resp, err := t.r.Bridge.TurnTool(ctx, nodebridge.TurnToolRequest{TurnID: t.p.TurnID, ToolCallID: opts.ToolCallID, ToolName: name, Input: in, Messages: msgs, Validated: true, Rearview: t.takeRearview()})
+	resp, err := t.bridge().TurnTool(ctx, nodebridge.TurnToolRequest{TurnID: t.p.TurnID, ToolCallID: opts.ToolCallID, ToolName: name, Input: in, Messages: msgs, Validated: true, Rearview: t.takeRearview()})
 	if err != nil {
 		return nil, err
 	}
@@ -2372,7 +2378,7 @@ func (t *turn) validate(toolName string, v any) (any, error) {
 	}
 	ctx, cancel := context.WithTimeout(t.ctx, bridgeCallTimeout)
 	defer cancel()
-	resp, err := t.r.Bridge.TurnValidate(ctx, nodebridge.TurnValidateRequest{TurnID: t.p.TurnID, ToolName: toolName, Input: in})
+	resp, err := t.bridge().TurnValidate(ctx, nodebridge.TurnValidateRequest{TurnID: t.p.TurnID, ToolName: toolName, Input: in})
 	if err != nil {
 		return nil, err
 	}
@@ -2816,7 +2822,7 @@ func (t *turn) recordTraceStep(s *ai.StepResult) {
 		req.State = t.stepState(sigs, req.SystemHash)
 	}
 	req.Presend = t.takePresendState()
-	if err := t.r.Bridge.TurnTrace(ctx, req); err != nil {
+	if err := t.bridge().TurnTrace(ctx, req); err != nil {
 		t.restorePresendState(req.Presend)
 		log.Printf("[turns] turn %s: trace step: %v", t.p.TurnID, err)
 	}
@@ -2903,7 +2909,7 @@ func (t *turn) onStreamError(err any) {
 		// whole of recordStreamError stays Node's.
 	}
 	req.Presend = t.takePresendState()
-	if e := t.r.Bridge.TurnTrace(ctx, req); e != nil {
+	if e := t.bridge().TurnTrace(ctx, req); e != nil {
 		t.restorePresendState(req.Presend)
 		log.Printf("[turns] turn %s: trace error: %v", t.p.TurnID, e)
 	}

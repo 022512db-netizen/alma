@@ -23,14 +23,14 @@ func rowPushInGo() bool {
 
 // rowPush: this turn's row ops are pushes.
 func (t *turn) rowPush() bool {
-	return rowPushInGo() && t.r.PushCall != nil && t.p.RowPush
+	return rowPushInGo() && t.r.PushCall != nil && t.p.RowPush && !t.nodeLess()
 }
 
 // turnRow is the turn's /turn/row, or its push.
 func (t *turn) turnRow(ctx context.Context, req nodebridge.TurnRowRequest) (*nodebridge.TurnRowResponse, error) {
 	req.Presend = t.takePresendState()
 	if !t.rowPush() {
-		out, err := t.r.Bridge.TurnRow(ctx, req)
+		out, err := t.bridge().TurnRow(ctx, req)
 		if err != nil {
 			t.restorePresendState(req.Presend)
 		}
