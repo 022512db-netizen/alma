@@ -6,6 +6,7 @@ import (
 	"iter"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -111,6 +112,57 @@ func TestGenerateSummaryText(t *testing.T) {
 	m = &summaryModel{replies: []summaryReply{{err: errors.New("HTTP 500")}}}
 	if _, err = generateSummaryText(ctx, m, req); err == nil || len(m.calls) != 1 {
 		t.Fatalf("error %v", err)
+	}
+}
+
+// TestGenerateSummaryTextGapPass: a checkpoint-shaped summary gets the gap
+// pass — kept identifiers under Hard facts, kept user lines under
+// Constraints — and an unusable or failed gap call keeps it as written.
+func TestGenerateSummaryTextGapPass(t *testing.T) {
+	transcript := "USER:\n端口 `23017` 给 e2e 专用，分支 `x-v2`\n发版之前先在 mac2 上跑一遍 e2e\n好的继续"
+	req, ok := compaction.SummarizationRequest(transcript, "")
+	if !ok || req.Transcript != transcript {
+		t.Fatal("request")
+	}
+	ctx := context.Background()
+	note := "## Active work\n- **Original request:** Ship it.\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone"
+	items := compaction.GapCandidates(transcript, note, "")
+	var answer []string
+	for n, it := range items {
+		switch {
+		case it.Value == "23017":
+			answer = append(answer, strconv.Itoa(n+1)+": keep — e2e-only port `23017`, in use")
+		case strings.Contains(it.Value, "mac2"):
+			answer = append(answer, strconv.Itoa(n+1)+": keep —")
+		default:
+			answer = append(answer, strconv.Itoa(n+1)+": drop — an example, not work")
+		}
+	}
+	m := &summaryModel{replies: []summaryReply{{text: note, finish: "stop"}, {text: strings.Join(answer, "\n"), finish: "stop"}}}
+	got, err := generateSummaryText(ctx, m, req)
+	if err != nil || len(m.calls) != 2 {
+		t.Fatalf("%v after %d calls", err, len(m.calls))
+	}
+	if system, user := promptText(m.calls[1]); system != compaction.GapSystem || user != compaction.GapRequest(note, items) {
+		t.Fatalf("gap prompt %q", user)
+	}
+	if !strings.Contains(got, "- **Hard facts (verbatim):**\n  - e2e-only port `23017`, in use") || strings.Contains(got, "x-v2") ||
+		!strings.Contains(got, "## Constraints\n- \"发版之前先在 mac2 上跑一遍 e2e\"") || strings.Contains(got, "好的继续") {
+		t.Fatalf("gap pass:\n%s", got)
+	}
+
+	m = &summaryModel{replies: []summaryReply{{text: note, finish: "stop"}, {text: "K1 D", finish: "stop"}}}
+	if got, _ = generateSummaryText(ctx, m, req); got != note {
+		t.Fatalf("unusable answer: %q", got)
+	}
+	m = &summaryModel{replies: []summaryReply{{text: note, finish: "stop"}, {err: errors.New("HTTP 500")}}}
+	if got, err = generateSummaryText(ctx, m, req); err != nil || got != note {
+		t.Fatalf("failed gap call: %q %v", got, err)
+	}
+	// No transcript (a caller-built request): no gap call.
+	m = &summaryModel{replies: []summaryReply{{text: note, finish: "stop"}}}
+	if got, _ = generateSummaryText(ctx, m, compaction.Request{Instructions: "I", Prompt: "P"}); got != note || len(m.calls) != 1 {
+		t.Fatalf("no transcript: %d calls", len(m.calls))
 	}
 }
 

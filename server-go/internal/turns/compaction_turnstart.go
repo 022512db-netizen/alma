@@ -126,7 +126,8 @@ func (r *Runner) planCompactFrom(threadID string, in *TurnStartInput, msgs []any
 		id := in.Summary.Node
 		log.Printf("[compactcallback] thread %s: Go compacts, Node makes the summary call (%s:%s)", threadID, in.Summary.ProviderID, in.Summary.ModelID)
 		return ui, func(ctx context.Context, req compaction.Request) (string, error) {
-			return r.NodeSummary(ctx, id, req.Instructions, req.Prompt)
+			// Node reads transcript only for its gap pass.
+			return r.NodeSummary(ctx, id, req.Instructions, req.Prompt, req.GapSource(), req.PreviousSummary)
 		}, true
 	}
 	// go-bridge(session admission): Node builds a summary model with the

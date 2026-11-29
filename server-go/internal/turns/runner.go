@@ -201,7 +201,7 @@ type Runner struct {
 	// it registered under id (nodebridge.Client.CompactSummarize), for a
 	// compaction Go runs whose summary model only Node builds. nil: such a
 	// compaction stays in Node.
-	NodeSummary func(ctx context.Context, id, instructions, prompt string) (string, error)
+	NodeSummary func(ctx context.Context, id, instructions, prompt, transcript, previousSummary string) (string, error)
 	// SubagentModel replaces the subagent run's model (tests).
 	SubagentModel func(*SubagentRequest) (provider.LanguageModel, error)
 	// SubagentPrompt (go-bridge(subagent prompt)) builds a subagent run's

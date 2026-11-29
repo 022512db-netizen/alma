@@ -1,0 +1,152 @@
+[
+ {
+  "name": "no known heading: returned as is",
+  "summary": "## ct-c3-summary",
+  "previous": "",
+  "want": "## ct-c3-summary",
+  "restored": 0
+ },
+ {
+  "name": "old nine-section layout: returned as is",
+  "summary": "## Conversation Summary\n\n### 1. Primary Request and Intent\nInspect the repo.",
+  "previous": "## Active work\n- **Original request:** \"把压缩重做\" (2026-11-29)\n- **Done:**\n  - Desktop shipped `0.4.1277`\n- **In progress:** `w2:p7J` — fold fill — running — `alma herdr read --pane w2:p7J`\n- **Not done (priority order):**\n  1. P0 release\n- **Promised, not yet delivered:** None\n- **Waiting on:** None\n- **First next action:** None — wait for the user.\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-phone-display`\n  - iOS build: `202611291738`\n  - Archive: `/Users/me/.config/alma/compaction-archive/mw10y977w8iyg5jy4ig/0003-2026-11-29T13-21-05-848Z.md`\n  - Old probe: `~/dev/wt/vd-probe`\n  - Host: mac2\n\n## Constraints\n- \"Alma 相关的任务不用开 PR，直接部署到 main 分支\" (2026-11-20)\n- 「打包发版不要排队」 (2026-11-21)\n- “never ask whether to release” (2026-11-22)\n\n## Decisions\n- ✗ sandbox-exec egress guard — blocked LAN — don't retry\n\n## Context\n### Compaction\n- Archives live under `~/.config/alma/compaction-archive/`",
+  "want": "## Conversation Summary\n\n### 1. Primary Request and Intent\nInspect the repo.",
+  "restored": 0
+ },
+ {
+  "name": "reordered, numbered and missing headings; unknown folded into Context, empty unknown dropped",
+  "summary": "Preamble line.\n\n## 3. Decisions:\n- keep it — simple\n\n## active WORK\n- **Original request:** \"fix it\"\n\n## Notes\n\n## Extra\nkept",
+  "previous": "",
+  "want": "Preamble line.\n\n## Active work\n- **Original request:** \"fix it\"\n\n## Constraints\nNone\n\n## Decisions\n- keep it — simple\n\n## Context\n### Extra\nkept",
+  "restored": 0
+ },
+ {
+  "name": "duplicate heading bodies are joined",
+  "summary": "## Context\n### A\n- one\n\n## Context\n### B\n- two",
+  "previous": "",
+  "want": "## Active work\nNone\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\n### A\n- one\n\n### B\n- two",
+  "restored": 0
+ },
+ {
+  "name": "merge dropped constraints and hard facts: restored; updated label and retired value not",
+  "summary": "## Active work\n- **Original request:** \"把压缩重做\" (2026-11-29)\n- **Done:**\n  - Desktop shipped `0.4.1277`\n- **In progress:** `w2:p7J` — fold fill — running — `alma herdr read --pane w2:p7J`\n- **Not done (priority order):**\n  1. P0 release\n- **Promised, not yet delivered:** None\n- **Waiting on:** None\n- **First next action:** None — wait for the user.\n- **Hard facts (verbatim):**\n  - iOS build: `202611300101`\n- **Notes:** retired: `~/dev/wt/vd-probe` — removed\n\n## Constraints\n- \"Alma 相关的任务不用开 PR，直接部署到 main 分支\" (2026-11-20)",
+  "previous": "## Active work\n- **Original request:** \"把压缩重做\" (2026-11-29)\n- **Done:**\n  - Desktop shipped `0.4.1277`\n- **In progress:** `w2:p7J` — fold fill — running — `alma herdr read --pane w2:p7J`\n- **Not done (priority order):**\n  1. P0 release\n- **Promised, not yet delivered:** None\n- **Waiting on:** None\n- **First next action:** None — wait for the user.\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-phone-display`\n  - iOS build: `202611291738`\n  - Archive: `/Users/me/.config/alma/compaction-archive/mw10y977w8iyg5jy4ig/0003-2026-11-29T13-21-05-848Z.md`\n  - Old probe: `~/dev/wt/vd-probe`\n  - Host: mac2\n\n## Constraints\n- \"Alma 相关的任务不用开 PR，直接部署到 main 分支\" (2026-11-20)\n- 「打包发版不要排队」 (2026-11-21)\n- “never ask whether to release” (2026-11-22)\n\n## Decisions\n- ✗ sandbox-exec egress guard — blocked LAN — don't retry\n\n## Context\n### Compaction\n- Archives live under `~/.config/alma/compaction-archive/`",
+  "want": "## Active work\n- **Original request:** \"把压缩重做\" (2026-11-29)\n- **Done:**\n  - Desktop shipped `0.4.1277`\n- **In progress:** `w2:p7J` — fold fill — running — `alma herdr read --pane w2:p7J`\n- **Not done (priority order):**\n  1. P0 release\n- **Promised, not yet delivered:** None\n- **Waiting on:** None\n- **First next action:** None — wait for the user.\n- **Hard facts (verbatim):**\n  - iOS build: `202611300101`\n  - Worktree: `~/dev/wt/alma-phone-display`\n  - Archive: `/Users/me/.config/alma/compaction-archive/mw10y977w8iyg5jy4ig/0003-2026-11-29T13-21-05-848Z.md`\n  - Host: mac2\n- **Notes:** retired: `~/dev/wt/vd-probe` — removed\n\n## Constraints\n- \"Alma 相关的任务不用开 PR，直接部署到 main 分支\" (2026-11-20)\n- 「打包发版不要排队」 (2026-11-21)\n- “never ask whether to release” (2026-11-22)\n\n## Decisions\nNone\n\n## Context\nNone",
+  "restored": 5
+ },
+ {
+  "name": "Active work None: a Hard facts field is added",
+  "summary": "## Active work\nNone\n\n## Constraints\nNone",
+  "previous": "## Active work\n- **Original request:** \"把压缩重做\" (2026-11-29)\n- **Done:**\n  - Desktop shipped `0.4.1277`\n- **In progress:** `w2:p7J` — fold fill — running — `alma herdr read --pane w2:p7J`\n- **Not done (priority order):**\n  1. P0 release\n- **Promised, not yet delivered:** None\n- **Waiting on:** None\n- **First next action:** None — wait for the user.\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-phone-display`\n  - iOS build: `202611291738`\n  - Archive: `/Users/me/.config/alma/compaction-archive/mw10y977w8iyg5jy4ig/0003-2026-11-29T13-21-05-848Z.md`\n  - Old probe: `~/dev/wt/vd-probe`\n  - Host: mac2\n\n## Constraints\n- \"Alma 相关的任务不用开 PR，直接部署到 main 分支\" (2026-11-20)\n- 「打包发版不要排队」 (2026-11-21)\n- “never ask whether to release” (2026-11-22)\n\n## Decisions\n- ✗ sandbox-exec egress guard — blocked LAN — don't retry\n\n## Context\n### Compaction\n- Archives live under `~/.config/alma/compaction-archive/`",
+  "want": "## Active work\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-phone-display`\n  - iOS build: `202611291738`\n  - Archive: `/Users/me/.config/alma/compaction-archive/mw10y977w8iyg5jy4ig/0003-2026-11-29T13-21-05-848Z.md`\n  - Old probe: `~/dev/wt/vd-probe`\n  - Host: mac2\n\n## Constraints\n- \"Alma 相关的任务不用开 PR，直接部署到 main 分支\" (2026-11-20)\n- 「打包发版不要排队」 (2026-11-21)\n- “never ask whether to release” (2026-11-22)\n\n## Decisions\nNone\n\n## Context\nNone",
+  "restored": 8
+ },
+ {
+  "name": "Hard facts None inline: replaced by restored lines",
+  "summary": "## Active work\n- **Original request:** \"把压缩重做\" (2026-11-29)\n- **Done:**\n  - Desktop shipped `0.4.1277`\n- **In progress:** `w2:p7J` — fold fill — running — `alma herdr read --pane w2:p7J`\n- **Not done (priority order):**\n  1. P0 release\n- **Promised, not yet delivered:** None\n- **Waiting on:** None\n- **First next action:** None — wait for the user.\n- **Hard facts (verbatim):** None",
+  "previous": "## Active work\n- **Original request:** \"把压缩重做\" (2026-11-29)\n- **Done:**\n  - Desktop shipped `0.4.1277`\n- **In progress:** `w2:p7J` — fold fill — running — `alma herdr read --pane w2:p7J`\n- **Not done (priority order):**\n  1. P0 release\n- **Promised, not yet delivered:** None\n- **Waiting on:** None\n- **First next action:** None — wait for the user.\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-phone-display`\n  - iOS build: `202611291738`\n  - Archive: `/Users/me/.config/alma/compaction-archive/mw10y977w8iyg5jy4ig/0003-2026-11-29T13-21-05-848Z.md`\n  - Old probe: `~/dev/wt/vd-probe`\n  - Host: mac2\n\n## Constraints\n- \"Alma 相关的任务不用开 PR，直接部署到 main 分支\" (2026-11-20)\n- 「打包发版不要排队」 (2026-11-21)\n- “never ask whether to release” (2026-11-22)\n\n## Decisions\n- ✗ sandbox-exec egress guard — blocked LAN — don't retry\n\n## Context\n### Compaction\n- Archives live under `~/.config/alma/compaction-archive/`",
+  "want": "## Active work\n- **Original request:** \"把压缩重做\" (2026-11-29)\n- **Done:**\n  - Desktop shipped `0.4.1277`\n- **In progress:** `w2:p7J` — fold fill — running — `alma herdr read --pane w2:p7J`\n- **Not done (priority order):**\n  1. P0 release\n- **Promised, not yet delivered:** None\n- **Waiting on:** None\n- **First next action:** None — wait for the user.\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-phone-display`\n  - iOS build: `202611291738`\n  - Archive: `/Users/me/.config/alma/compaction-archive/mw10y977w8iyg5jy4ig/0003-2026-11-29T13-21-05-848Z.md`\n  - Old probe: `~/dev/wt/vd-probe`\n  - Host: mac2\n\n## Constraints\n- \"Alma 相关的任务不用开 PR，直接部署到 main 分支\" (2026-11-20)\n- 「打包发版不要排队」 (2026-11-21)\n- “never ask whether to release” (2026-11-22)\n\n## Decisions\nNone\n\n## Context\nNone",
+  "restored": 8
+ },
+ {
+  "name": "Hard facts inline value kept as a sub-line",
+  "summary": "## Active work\n- **Original request:** \"把压缩重做\" (2026-11-29)\n- **Done:**\n  - Desktop shipped `0.4.1277`\n- **In progress:** `w2:p7J` — fold fill — running — `alma herdr read --pane w2:p7J`\n- **Not done (priority order):**\n  1. P0 release\n- **Promised, not yet delivered:** None\n- **Waiting on:** None\n- **First next action:** None — wait for the user.\n- **Hard facts (verbatim):** Branch: `compaction-quality`",
+  "previous": "## Active work\n- **Hard facts (verbatim):**\n  - Host: `mac1`",
+  "want": "## Active work\n- **Original request:** \"把压缩重做\" (2026-11-29)\n- **Done:**\n  - Desktop shipped `0.4.1277`\n- **In progress:** `w2:p7J` — fold fill — running — `alma herdr read --pane w2:p7J`\n- **Not done (priority order):**\n  1. P0 release\n- **Promised, not yet delivered:** None\n- **Waiting on:** None\n- **First next action:** None — wait for the user.\n- **Hard facts (verbatim):**\n  - Branch: `compaction-quality`\n  - Host: `mac1`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "restored": 1
+ },
+ {
+  "name": "Hard facts not last: restored lines stay in the field",
+  "summary": "## Active work\n- **Original request:** x\n- **Hard facts (verbatim):**\n  - Branch: `a`\n- **Waiting on:** CI",
+  "previous": "## Active work\n- **Hard facts (verbatim):**\n  - Branch: `a`\n  - Run: `19911234567`",
+  "want": "## Active work\n- **Original request:** x\n- **Hard facts (verbatim):**\n  - Branch: `a`\n  - Run: `19911234567`\n- **Waiting on:** CI\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "restored": 1
+ },
+ {
+  "name": "no Hard facts field: one is added",
+  "summary": "## Active work\n- **Original request:** x",
+  "previous": "## Active work\n- **Hard facts (verbatim):**\n  - Port：`23017`",
+  "want": "## Active work\n- **Original request:** x\n- **Hard facts (verbatim):**\n  - Port：`23017`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "restored": 1
+ },
+ {
+  "name": "nothing dropped: nothing restored",
+  "summary": "## Active work\n- **Original request:** \"把压缩重做\" (2026-11-29)\n- **Done:**\n  - Desktop shipped `0.4.1277`\n- **In progress:** `w2:p7J` — fold fill — running — `alma herdr read --pane w2:p7J`\n- **Not done (priority order):**\n  1. P0 release\n- **Promised, not yet delivered:** None\n- **Waiting on:** None\n- **First next action:** None — wait for the user.\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-phone-display`\n  - iOS build: `202611291738`\n  - Archive: `/Users/me/.config/alma/compaction-archive/mw10y977w8iyg5jy4ig/0003-2026-11-29T13-21-05-848Z.md`\n  - Old probe: `~/dev/wt/vd-probe`\n  - Host: mac2\n\n## Constraints\n- \"Alma 相关的任务不用开 PR，直接部署到 main 分支\" (2026-11-20)\n- 「打包发版不要排队」 (2026-11-21)\n- “never ask whether to release” (2026-11-22)\n\n## Decisions\n- ✗ sandbox-exec egress guard — blocked LAN — don't retry\n\n## Context\n### Compaction\n- Archives live under `~/.config/alma/compaction-archive/`",
+  "previous": "## Active work\n- **Original request:** \"把压缩重做\" (2026-11-29)\n- **Done:**\n  - Desktop shipped `0.4.1277`\n- **In progress:** `w2:p7J` — fold fill — running — `alma herdr read --pane w2:p7J`\n- **Not done (priority order):**\n  1. P0 release\n- **Promised, not yet delivered:** None\n- **Waiting on:** None\n- **First next action:** None — wait for the user.\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-phone-display`\n  - iOS build: `202611291738`\n  - Archive: `/Users/me/.config/alma/compaction-archive/mw10y977w8iyg5jy4ig/0003-2026-11-29T13-21-05-848Z.md`\n  - Old probe: `~/dev/wt/vd-probe`\n  - Host: mac2\n\n## Constraints\n- \"Alma 相关的任务不用开 PR，直接部署到 main 分支\" (2026-11-20)\n- 「打包发版不要排队」 (2026-11-21)\n- “never ask whether to release” (2026-11-22)\n\n## Decisions\n- ✗ sandbox-exec egress guard — blocked LAN — don't retry\n\n## Context\n### Compaction\n- Archives live under `~/.config/alma/compaction-archive/`",
+  "want": "## Active work\n- **Original request:** \"把压缩重做\" (2026-11-29)\n- **Done:**\n  - Desktop shipped `0.4.1277`\n- **In progress:** `w2:p7J` — fold fill — running — `alma herdr read --pane w2:p7J`\n- **Not done (priority order):**\n  1. P0 release\n- **Promised, not yet delivered:** None\n- **Waiting on:** None\n- **First next action:** None — wait for the user.\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-phone-display`\n  - iOS build: `202611291738`\n  - Archive: `/Users/me/.config/alma/compaction-archive/mw10y977w8iyg5jy4ig/0003-2026-11-29T13-21-05-848Z.md`\n  - Old probe: `~/dev/wt/vd-probe`\n  - Host: mac2\n\n## Constraints\n- \"Alma 相关的任务不用开 PR，直接部署到 main 分支\" (2026-11-20)\n- 「打包发版不要排队」 (2026-11-21)\n- “never ask whether to release” (2026-11-22)\n\n## Decisions\n- ✗ sandbox-exec egress guard — blocked LAN — don't retry\n\n## Context\n### Compaction\n- Archives live under `~/.config/alma/compaction-archive/`",
+  "restored": 0
+ },
+ {
+  "name": "CRLF input",
+  "summary": "## Active work\r\n- **Hard facts (verbatim):**\r\n  - Branch: `compaction-quality`\r\n",
+  "previous": "## Active work\r\n- **Hard facts (verbatim):**\r\n  - Branch: `compaction-quality`\r\n  - Host: `mac2`\r\n",
+  "want": "## Active work\n- **Hard facts (verbatim):**\n  - Branch: `compaction-quality`\n  - Host: `mac2`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "restored": 1
+ },
+ {
+  "name": "gap pass items: facts under an inline None Hard facts, rules into an empty Constraints",
+  "summary": "## Active work\n- **Original request:** \"把压缩重做\"\n- **First next action:** `go test ./internal/compaction`\n- **Hard facts (verbatim):** None\n\n## Constraints\nNone\n\n## Decisions\n- Gap pass after the summary\n\n## Context\nNone",
+  "previous": "",
+  "facts": [
+   "e2e-only port `23017`",
+   "`x-v2` — branch not merged"
+  ],
+  "rules": [
+   "\"发版之前先在 mac2 上跑一遍 e2e。\""
+  ],
+  "want": "## Active work\n- **Original request:** \"把压缩重做\"\n- **First next action:** `go test ./internal/compaction`\n- **Hard facts (verbatim):**\n  - e2e-only port `23017`\n  - `x-v2` — branch not merged\n\n## Constraints\n- \"发版之前先在 mac2 上跑一遍 e2e。\"\n\n## Decisions\n- Gap pass after the summary\n\n## Context\nNone",
+  "restored": 0
+ },
+ {
+  "name": "gap pass items next to restored ones: a note with no Hard facts field and a merge",
+  "summary": "## Active work\n- **Original request:** Ship it.\n\n## Constraints\n- \"直接部署到 main 分支\"\n\n## Context\n- tests pass",
+  "previous": "## Active work\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-x`\n\n## Constraints\n- \"回复用户时用中文\"",
+  "facts": [
+   "Apple review `MAS-4471-2201` pending"
+  ],
+  "rules": [
+   "\"截图要带整个窗口和侧边栏\""
+  ],
+  "want": "## Active work\n- **Original request:** Ship it.\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-x`\n  - Apple review `MAS-4471-2201` pending\n\n## Constraints\n- \"直接部署到 main 分支\"\n- \"回复用户时用中文\"\n- \"截图要带整个窗口和侧边栏\"\n\n## Decisions\nNone\n\n## Context\n- tests pass",
+  "restored": 2
+ },
+ {
+  "name": "a bullet wrapped whole in backticks is unwrapped, its doubled spans made single, in the summary and the previous",
+  "summary": "## Active work\n- **Waiting on:** docs CI\n- **Hard facts (verbatim):**\n  - `- Proxy port: `127.0.0.1:17883``\n  - `- e2e port: ``23017``（e2e only）`\n\n## Constraints\n- `- \"截图要带整个窗口和侧边栏\" (2026-11-26)`\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "## Active work\n- **Hard facts (verbatim):**\n  - `- Proxy port: ``127.0.0.1:17883```\n  - `- Backup: ``/tmp/egress-backup/```\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "want": "## Active work\n- **Waiting on:** docs CI\n- **Hard facts (verbatim):**\n  - Proxy port: `127.0.0.1:17883`\n  - e2e port: `23017`（e2e only）\n  - Backup: `/tmp/egress-backup/`\n\n## Constraints\n- \"截图要带整个窗口和侧边栏\" (2026-11-26)\n\n## Decisions\nNone\n\n## Context\nNone",
+  "restored": 1
+ },
+ {
+  "name": "a line already in Hard facts or Constraints is not added again, from the previous summary or the gap pass, and the gap pass's repeats count once",
+  "summary": "## Active work\n- **Hard facts (verbatim):**\n  - 排队脚本: `/tmp/wait_vd.sh`、`/tmp/card_ping.sh`\n\n## Constraints\n- \"截图要带整个窗口和侧边栏\" (2026-11-26)\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "## Active work\n- **Hard facts (verbatim):**\n  - 排队脚本: `/tmp/wait_vd.sh`、`/tmp/card_ping.sh`\n  - Backup: `/tmp/egress-backup/`\n\n## Constraints\n- \"截图要带整个窗口和侧边栏\" (2026-11-26)\n\n## Decisions\nNone\n\n## Context\nNone",
+  "facts": [
+   "排队脚本: `/tmp/wait_vd.sh`、`/tmp/card_ping.sh`",
+   "Backup: `/tmp/egress-backup/`",
+   "Pane: `w2:p9Q`",
+   "Pane: `w2:p9Q`"
+  ],
+  "rules": [
+   "\"截图要带整个窗口和侧边栏\" (2026-11-26)",
+   "\"别再用 sandbox-exec\"",
+   "\"别再用 sandbox-exec\""
+  ],
+  "want": "## Active work\n- **Hard facts (verbatim):**\n  - 排队脚本: `/tmp/wait_vd.sh`、`/tmp/card_ping.sh`\n  - Backup: `/tmp/egress-backup/`\n  - Pane: `w2:p9Q`\n\n## Constraints\n- \"截图要带整个窗口和侧边栏\" (2026-11-26)\n- \"别再用 sandbox-exec\"\n\n## Decisions\nNone\n\n## Context\nNone",
+  "restored": 1
+ },
+ {
+  "name": "a merge puts back the previous Constraints lines it dropped, a rule without a rule word too, but not a question or a one-step request",
+  "summary": "## Active work\nNone\n\n## Constraints\n- \"标注的时候默认是画笔\" (2026-11-26)\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "## Active work\nNone\n\n## Constraints\n- \"回复用户时用中文\" (2026-11-29)\n- \"Alma 相关的任务不用开 PR，直接部署到 main 分支\" (2026-11-20)\n- \"以后记住：发版之前先在 mac2 上跑一遍 e2e\" (2026-11-26)\n- \"e2e 专用的 alma-server 固定在端口 `23017`，别的测试不要占。\" (2026-11-26)\n- \"标注的时候默认是画笔\" (2026-11-26)\n- \"Always run pnpm, never npm\" (2026-11-20)\n- \"以后帮我回收一下跑完的 chat\" (2026-11-27)\n- \"把卡片发给我。\" (date unknown)\n- \"测试一下是否修复成功\" (date unknown)\n- \"这个不是产物侧栏，这个是message导航栏呀。\" (2026-11-28)\n- \"看看你启动的那几个 herdr ，他老是说连不上\" (date unknown)\n- \"这个你修了吗？不要让任务一直卡着\" (2026-11-26)\n- \"你的出发点错了，这是一种反击手段，同时还对普通用户有益。\" (2026-11-28)\n\n## Decisions\nNone\n\n## Context\nNone",
+  "want": "## Active work\nNone\n\n## Constraints\n- \"标注的时候默认是画笔\" (2026-11-26)\n- \"回复用户时用中文\" (2026-11-29)\n- \"Alma 相关的任务不用开 PR，直接部署到 main 分支\" (2026-11-20)\n- \"以后记住：发版之前先在 mac2 上跑一遍 e2e\" (2026-11-26)\n- \"e2e 专用的 alma-server 固定在端口 `23017`，别的测试不要占。\" (2026-11-26)\n- \"Always run pnpm, never npm\" (2026-11-20)\n- \"以后帮我回收一下跑完的 chat\" (2026-11-27)\n- \"把卡片发给我。\" (date unknown)\n- \"这个不是产物侧栏，这个是message导航栏呀。\" (2026-11-28)\n- \"看看你启动的那几个 herdr ，他老是说连不上\" (date unknown)\n- \"你的出发点错了，这是一种反击手段，同时还对普通用户有益。\" (2026-11-28)\n\n## Decisions\nNone\n\n## Context\nNone",
+  "restored": 10
+ },
+ {
+  "name": "a label on several lines names a list: a new line under it is another item, and a dropped one comes back; a label on one line each side is an update",
+  "summary": "## Active work\n- **Original request:** ship\n- **Hard facts (verbatim):**\n  - path: `~/dev/shots/herdr-card/`\n  - path: `~/dev/pd-evidence/`\n  - Desktop release: `0.4.1285`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "## Active work\n- **Original request:** ship\n- **Hard facts (verbatim):**\n  - path: `/Users/me/dev/wt/alma-voice-fix/electron/voice/cosy.ts`\n  - path: `~/dev/shots/herdr-card/`\n  - Desktop release: `0.4.1277`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "want": "## Active work\n- **Original request:** ship\n- **Hard facts (verbatim):**\n  - path: `~/dev/shots/herdr-card/`\n  - path: `~/dev/pd-evidence/`\n  - Desktop release: `0.4.1285`\n  - path: `/Users/me/dev/wt/alma-voice-fix/electron/voice/cosy.ts`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "restored": 1
+ }
+]

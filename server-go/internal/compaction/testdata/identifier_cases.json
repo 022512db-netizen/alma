@@ -1,0 +1,155 @@
+[
+ {
+  "name": "spans and URLs, latest mention wins, oldest first",
+  "text": "USER:\n看 `~/dev/wt/alma-fold-fill` 和分支 `fold-fill-v2`\n\nASSISTANT:\n流水线 https://github.com/yetone/alma-releases/actions/runs/19877123456。\nbuild `202611261804` 上传了\n`~/dev/wt/alma-fold-fill` 合并了",
+  "want": [
+   {
+    "value": "fold-fill-v2",
+    "line": "看 `~/dev/wt/alma-fold-fill` 和分支 `fold-fill-v2`"
+   },
+   {
+    "value": "https://github.com/yetone/alma-releases/actions/runs/19877123456",
+    "line": "流水线 https://github.com/yetone/alma-releases/actions/runs/19877123456。"
+   },
+   {
+    "value": "202611261804",
+    "line": "build `202611261804` 上传了"
+   },
+   {
+    "value": "~/dev/wt/alma-fold-fill",
+    "line": "`~/dev/wt/alma-fold-fill` 合并了"
+   }
+  ],
+  "checklist": "\n\n<identifiers>\n- `fold-fill-v2` — 看 `~/dev/wt/alma-fold-fill` 和分支 `fold-fill-v2`\n- `https://github.com/yetone/alma-releases/actions/runs/19877123456` — 流水线 https://github.com/yetone/alma-releases/actions/runs/19877123456。\n- `202611261804` — build `202611261804` 上传了\n- `~/dev/wt/alma-fold-fill` — `~/dev/wt/alma-fold-fill` 合并了\n</identifiers>"
+ },
+ {
+  "name": "not handles: words, commands with spaces, one char, hash without digits",
+  "text": "`foo` `go test ./...` `x` `deadbeef` `Active work` `fdefa46ea` `52c8ed9`",
+  "want": [
+   {
+    "value": "fdefa46ea",
+    "line": "`foo` `go test ./...` `x` `deadbeef` `Active work` `fdefa46ea` `52c8ed9`"
+   },
+   {
+    "value": "52c8ed9",
+    "line": "`foo` `go test ./...` `x` `deadbeef` `Active work` `fdefa46ea` `52c8ed9`"
+   }
+  ],
+  "checklist": "\n\n<identifiers>\n- `fdefa46ea` — `foo` `go test ./...` `x` `deadbeef` `Active work` `fdefa46ea` `52c8ed9`\n- `52c8ed9` — `foo` `go test ./...` `x` `deadbeef` `Active work` `fdefa46ea` `52c8ed9`\n</identifiers>"
+ },
+ {
+  "name": "pane ids, tags, versions, ports, hosts",
+  "text": "pane `w3:p2K`, tag `android-v5.41`, `v0.4.1263`, port `23017`, host `mac1.local`, `relay-1.3.4`",
+  "want": [
+   {
+    "value": "w3:p2K",
+    "line": "pane `w3:p2K`, tag `android-v5.41`, `v0.4.1263`, port `23017`, host `mac1.local`, `relay-1.3.4`"
+   },
+   {
+    "value": "android-v5.41",
+    "line": "pane `w3:p2K`, tag `android-v5.41`, `v0.4.1263`, port `23017`, host `mac1.local`, `relay-1.3.4`"
+   },
+   {
+    "value": "v0.4.1263",
+    "line": "pane `w3:p2K`, tag `android-v5.41`, `v0.4.1263`, port `23017`, host `mac1.local`, `relay-1.3.4`"
+   },
+   {
+    "value": "23017",
+    "line": "pane `w3:p2K`, tag `android-v5.41`, `v0.4.1263`, port `23017`, host `mac1.local`, `relay-1.3.4`"
+   },
+   {
+    "value": "mac1.local",
+    "line": "pane `w3:p2K`, tag `android-v5.41`, `v0.4.1263`, port `23017`, host `mac1.local`, `relay-1.3.4`"
+   },
+   {
+    "value": "relay-1.3.4",
+    "line": "pane `w3:p2K`, tag `android-v5.41`, `v0.4.1263`, port `23017`, host `mac1.local`, `relay-1.3.4`"
+   }
+  ],
+  "checklist": "\n\n<identifiers>\n- `w3:p2K` — pane `w3:p2K`, tag `android-v5.41`, `v0.4.1263`, port `23017`, host `mac1.local`, `relay-1.3.4`\n- `android-v5.41` — pane `w3:p2K`, tag `android-v5.41`, `v0.4.1263`, port `23017`, host `mac1.local`, `relay-1.3.4`\n- `v0.4.1263` — pane `w3:p2K`, tag `android-v5.41`, `v0.4.1263`, port `23017`, host `mac1.local`, `relay-1.3.4`\n- `23017` — pane `w3:p2K`, tag `android-v5.41`, `v0.4.1263`, port `23017`, host `mac1.local`, `relay-1.3.4`\n- `mac1.local` — pane `w3:p2K`, tag `android-v5.41`, `v0.4.1263`, port `23017`, host `mac1.local`, `relay-1.3.4`\n- `relay-1.3.4` — pane `w3:p2K`, tag `android-v5.41`, `v0.4.1263`, port `23017`, host `mac1.local`, `relay-1.3.4`\n</identifiers>"
+ },
+ {
+  "name": "URL ends before closing punctuation and quotes",
+  "text": "见（https://alma.now/docs/a）和「https://x.dev/b」, \"https://y.dev/c\", https://z.dev/d; https://w.dev/e.",
+  "want": [
+   {
+    "value": "https://alma.now/docs/a",
+    "line": "见（https://alma.now/docs/a）和「https://x.dev/b」, \"https://y.dev/c\", https://z.dev/d; https://w.dev/e."
+   },
+   {
+    "value": "https://x.dev/b",
+    "line": "见（https://alma.now/docs/a）和「https://x.dev/b」, \"https://y.dev/c\", https://z.dev/d; https://w.dev/e."
+   },
+   {
+    "value": "https://y.dev/c",
+    "line": "见（https://alma.now/docs/a）和「https://x.dev/b」, \"https://y.dev/c\", https://z.dev/d; https://w.dev/e."
+   },
+   {
+    "value": "https://z.dev/d",
+    "line": "见（https://alma.now/docs/a）和「https://x.dev/b」, \"https://y.dev/c\", https://z.dev/d; https://w.dev/e."
+   },
+   {
+    "value": "https://w.dev/e",
+    "line": "见（https://alma.now/docs/a）和「https://x.dev/b」, \"https://y.dev/c\", https://z.dev/d; https://w.dev/e."
+   }
+  ],
+  "checklist": "\n\n<identifiers>\n- `https://alma.now/docs/a` — 见（https://alma.now/docs/a）和「https://x.dev/b」, \"https://y.dev/c\", https://z.dev/d; https://w.dev/e.\n- `https://x.dev/b` — 见（https://alma.now/docs/a）和「https://x.dev/b」, \"https://y.dev/c\", https://z.dev/d; https://w.dev/e.\n- `https://y.dev/c` — 见（https://alma.now/docs/a）和「https://x.dev/b」, \"https://y.dev/c\", https://z.dev/d; https://w.dev/e.\n- `https://z.dev/d` — 见（https://alma.now/docs/a）和「https://x.dev/b」, \"https://y.dev/c\", https://z.dev/d; https://w.dev/e.\n- `https://w.dev/e` — 见（https://alma.now/docs/a）和「https://x.dev/b」, \"https://y.dev/c\", https://z.dev/d; https://w.dev/e.\n</identifiers>"
+ },
+ {
+  "name": "long line cut by code points",
+  "text": "进度：很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀 `~/dev/wt/alma-long`",
+  "want": [
+   {
+    "value": "~/dev/wt/alma-long",
+    "line": "进度：很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀…"
+   }
+  ],
+  "checklist": "\n\n<identifiers>\n- `~/dev/wt/alma-long` — 进度：很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀很长的说明😀…\n</identifiers>"
+ },
+ {
+  "name": "CRLF and tabs",
+  "text": "\t- worktree `~/dev/wt/a-b`\r\n\t- branch `a-b`  \r\n",
+  "want": [
+   {
+    "value": "~/dev/wt/a-b",
+    "line": "- worktree `~/dev/wt/a-b`"
+   },
+   {
+    "value": "a-b",
+    "line": "- branch `a-b`"
+   }
+  ],
+  "checklist": "\n\n<identifiers>\n- `~/dev/wt/a-b` — - worktree `~/dev/wt/a-b`\n- `a-b` — - branch `a-b`\n</identifiers>"
+ },
+ {
+  "name": "cap keeps the latest",
+  "text": "`a-1` `b-2` `c-3` `d-4`",
+  "max": 3,
+  "want": [
+   {
+    "value": "b-2",
+    "line": "`a-1` `b-2` `c-3` `d-4`"
+   },
+   {
+    "value": "c-3",
+    "line": "`a-1` `b-2` `c-3` `d-4`"
+   },
+   {
+    "value": "d-4",
+    "line": "`a-1` `b-2` `c-3` `d-4`"
+   }
+  ]
+ },
+ {
+  "name": "empty",
+  "text": "USER:\nhello\n\nASSISTANT:\nhi",
+  "want": [],
+  "checklist": ""
+ },
+ {
+  "name": "emoji span length",
+  "text": "`😀😀` `x😀`",
+  "want": [],
+  "checklist": ""
+ }
+]

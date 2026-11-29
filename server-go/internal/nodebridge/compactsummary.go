@@ -41,12 +41,19 @@ func (e *SummaryError) JSString() string {
 }
 
 // CompactSummarize asks Node for one generateSummaryText call; no deadline
-// of its own (the call carries its 300 s request timeout).
-func (c *Client) CompactSummarize(ctx context.Context, id, instructions, prompt string) (string, error) {
+// of its own (the call carries its 300 s request timeout). transcript and
+// previousSummary, when not "", are what the gap pass checks against.
+func (c *Client) CompactSummarize(ctx context.Context, id, instructions, prompt, transcript, previousSummary string) (string, error) {
 	body := jsonx.NewObject()
 	body.Set("id", id)
 	body.Set("instructions", instructions)
 	body.Set("prompt", prompt)
+	if transcript != "" {
+		body.Set("transcript", transcript)
+	}
+	if previousSummary != "" {
+		body.Set("previousSummary", previousSummary)
+	}
 	v, err := c.callWith(ctx, turnHTTP, CompactSummaryPath, body)
 	if err != nil {
 		return "", err

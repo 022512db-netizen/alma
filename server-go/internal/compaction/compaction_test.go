@@ -17,6 +17,43 @@ func tsTemplate(t *testing.T, s string) string {
 	return strings.ReplaceAll(s, "\n", `\n`)
 }
 
+// tsConstTemplate is the value of `const NAME = `...`;` in src: a template
+// literal whose only escapes are \`, \\ and \$ and whose only
+// substitutions are ${OTHER} constants declared the same way.
+func tsConstTemplate(t *testing.T, src, name string) string {
+	t.Helper()
+	head := "const " + name + " = `"
+	i := strings.Index(src, head)
+	if i < 0 {
+		t.Fatalf("no %s in the TS source", name)
+	}
+	body := src[i+len(head):]
+	var b strings.Builder
+	for k := 0; k < len(body); k++ {
+		switch c := body[k]; {
+		case c == '\\':
+			k++
+			if k == len(body) || !strings.ContainsRune("`\\$", rune(body[k])) {
+				t.Fatalf("%s: an escape the check does not model", name)
+			}
+			b.WriteByte(body[k])
+		case c == '`':
+			return b.String()
+		case c == '$' && strings.HasPrefix(body[k:], "${"):
+			end := strings.IndexByte(body[k:], '}')
+			if end < 0 {
+				t.Fatalf("%s: unterminated ${", name)
+			}
+			b.WriteString(tsConstTemplate(t, src, body[k+2:k+end]))
+			k += end
+		default:
+			b.WriteByte(c)
+		}
+	}
+	t.Fatalf("%s: unterminated template", name)
+	return ""
+}
+
 // TestPromptsMatchTS: compaction_prompts.json is what context-compactor.ts
 // has (regenerate with scripts/gen-compaction-prompts.sh).
 func TestPromptsMatchTS(t *testing.T) {
@@ -27,10 +64,7 @@ func TestPromptsMatchTS(t *testing.T) {
 	src := string(raw)
 	p := Text()
 	for name, s := range map[string]string{"COMPACTION_SYSTEM_PROMPT": p.System, "COMPACTION_UPDATE_SYSTEM_PROMPT": p.Update} {
-		if strings.ContainsAny(s, "`\\") || strings.Contains(s, "${") {
-			t.Fatalf("%s needs escaping", name)
-		}
-		if !strings.Contains(src, "const "+name+" = `"+s+"`;") {
+		if tsConstTemplate(t, src, name) != s {
 			t.Errorf("%s differs from the TS source", name)
 		}
 	}
@@ -49,7 +83,7 @@ func TestPromptsMatchTS(t *testing.T) {
 	check := func(name, prompt string, args []string) {
 		rest := build
 		pieces := []string{prompt}
-		for _, a := range []string{previousSlot, formattedSlot} {
+		for _, a := range []string{previousSlot, formattedSlot, identifiersSlot} {
 			var next []string
 			for _, piece := range pieces {
 				next = append(next, strings.Split(piece, a)...)
@@ -73,8 +107,8 @@ func TestPromptsMatchTS(t *testing.T) {
 			}
 		}
 	}
-	check("firstPrompt", p.FirstPrompt, []string{"${formattedMessages}"})
-	check("mergePrompt", p.MergePrompt, []string{"${clipForSummary(previousSummary, MAX_SUMMARY_INPUT_TEXT_LENGTH)}", "${formattedMessages}"})
+	check("firstPrompt", p.FirstPrompt, []string{"${formattedMessages}", "${identifierChecklist(formattedMessages)}"})
+	check("mergePrompt", p.MergePrompt, []string{"${clipForSummary(previousSummary, MAX_SUMMARY_INPUT_TEXT_LENGTH)}", "${formattedMessages}", "${identifierChecklist(formattedMessages)}"})
 	if !strings.Contains(build, "instructions: COMPACTION_UPDATE_SYSTEM_PROMPT,") || !strings.Contains(build, "instructions: COMPACTION_SYSTEM_PROMPT,") {
 		t.Error("buildSummarizationRequest's instructions moved")
 	}

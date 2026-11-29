@@ -1,0 +1,535 @@
+[
+ {
+  "name": "lists what the note leaves out; a keep wins over a drop; an unanswered item is kept",
+  "transcript": "USER:\n[Message sent-at: 2026-11-29 21:35]\n[Context: branch main]\n发版之前先在 mac2 上跑一遍 e2e。\n- 截图要带整个窗口和侧边栏\nok\n<system-reminder>\n永远不要提这一行\n</system-reminder>\n发版之前先在 mac2 上跑一遍 e2e。\nASSISTANT:\nworktree `~/dev/wt/alma-x` 还没合并，分支 `x-v2`。\n[Tool: Bash]\n  call: {\"command\":\"curl https://example.com/feed/2026\"}\n  result: run `9876543210` ok\n端口 `23017` 给 e2e 专用。\nASSISTANT (continued):\n文档站构建 https://github.com/o/r/actions/runs/19877123456 还在跑。\nUSER:\n> 回复用户时用中文\n好的，继续",
+  "note": "## Active work\n- **Original request:** ship\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-x`\n\n## Constraints\n- \"截图要带整个窗口和侧边栏\"\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "## Active work\n- **Waiting on:** Apple review `MAS-4471-2201`\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-x`\n  - Pane: `w3:p2K`",
+  "marked": "## Active work\n- **Original request:** ship\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-x`\n\n## Constraints\n- \"截图要带整个窗口和侧边栏\"\n\n## Decisions\nNone\n\n## Context\nNone",
+  "items": [
+   {
+    "kind": "id",
+    "value": "MAS-4471-2201",
+    "line": "- **Waiting on:** Apple review `MAS-4471-2201`"
+   },
+   {
+    "kind": "id",
+    "value": "w3:p2K",
+    "line": "- Pane: `w3:p2K`"
+   },
+   {
+    "kind": "id",
+    "value": "x-v2",
+    "line": "worktree `~/dev/wt/alma-x` 还没合并，分支 `x-v2`。"
+   },
+   {
+    "kind": "id",
+    "value": "23017",
+    "line": "端口 `23017` 给 e2e 专用。"
+   },
+   {
+    "kind": "id",
+    "value": "https://github.com/o/r/actions/runs/19877123456",
+    "line": "文档站构建 https://github.com/o/r/actions/runs/19877123456 还在跑。"
+   },
+   {
+    "kind": "rule",
+    "value": "发版之前先在 mac2 上跑一遍 e2e。",
+    "line": "发版之前先在 mac2 上跑一遍 e2e。"
+   },
+   {
+    "kind": "rule",
+    "value": "回复用户时用中文",
+    "line": "回复用户时用中文"
+   },
+   {
+    "kind": "rule",
+    "value": "好的，继续",
+    "line": "好的，继续"
+   }
+  ],
+  "answer": "1: keep — Apple review `MAS-4471-2201` still pending\n2: drop — pane closed\n3: keep — branch x-v2 unmerged\n4: drop — superseded\n4: keep — e2e-only port `23017`\n[5] keep: docs build `https://github.com/o/r/actions/runs/19877123456` running\n6: keep —\n8 drop — chat\n99: keep — out of range",
+  "ok": true,
+  "facts": [
+   "Apple review `MAS-4471-2201` still pending",
+   "Pane: `w3:p2K`",
+   "worktree `~/dev/wt/alma-x` 还没合并，分支 `x-v2`。",
+   "e2e-only port `23017`",
+   "docs build `https://github.com/o/r/actions/runs/19877123456` running"
+  ],
+  "rules": [
+   "\"发版之前先在 mac2 上跑一遍 e2e。\"",
+   "\"回复用户时用中文\""
+  ]
+ },
+ {
+  "name": "an answer that covers fewer than half the items is not one",
+  "transcript": "USER:\n[Message sent-at: 2026-11-29 21:35]\n[Context: branch main]\n发版之前先在 mac2 上跑一遍 e2e。\n- 截图要带整个窗口和侧边栏\nok\n<system-reminder>\n永远不要提这一行\n</system-reminder>\n发版之前先在 mac2 上跑一遍 e2e。\nASSISTANT:\nworktree `~/dev/wt/alma-x` 还没合并，分支 `x-v2`。\n[Tool: Bash]\n  call: {\"command\":\"curl https://example.com/feed/2026\"}\n  result: run `9876543210` ok\n端口 `23017` 给 e2e 专用。\nASSISTANT (continued):\n文档站构建 https://github.com/o/r/actions/runs/19877123456 还在跑。\nUSER:\n> 回复用户时用中文\n好的，继续",
+  "note": "## Active work\n- **Original request:** ship\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-x`\n\n## Constraints\n- \"截图要带整个窗口和侧边栏\"\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "## Active work\n- **Waiting on:** Apple review `MAS-4471-2201`\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-x`\n  - Pane: `w3:p2K`",
+  "marked": "## Active work\n- **Original request:** ship\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-x`\n\n## Constraints\n- \"截图要带整个窗口和侧边栏\"\n\n## Decisions\nNone\n\n## Context\nNone",
+  "items": [
+   {
+    "kind": "id",
+    "value": "MAS-4471-2201",
+    "line": "- **Waiting on:** Apple review `MAS-4471-2201`"
+   },
+   {
+    "kind": "id",
+    "value": "w3:p2K",
+    "line": "- Pane: `w3:p2K`"
+   },
+   {
+    "kind": "id",
+    "value": "x-v2",
+    "line": "worktree `~/dev/wt/alma-x` 还没合并，分支 `x-v2`。"
+   },
+   {
+    "kind": "id",
+    "value": "23017",
+    "line": "端口 `23017` 给 e2e 专用。"
+   },
+   {
+    "kind": "id",
+    "value": "https://github.com/o/r/actions/runs/19877123456",
+    "line": "文档站构建 https://github.com/o/r/actions/runs/19877123456 还在跑。"
+   },
+   {
+    "kind": "rule",
+    "value": "发版之前先在 mac2 上跑一遍 e2e。",
+    "line": "发版之前先在 mac2 上跑一遍 e2e。"
+   },
+   {
+    "kind": "rule",
+    "value": "回复用户时用中文",
+    "line": "回复用户时用中文"
+   },
+   {
+    "kind": "rule",
+    "value": "好的，继续",
+    "line": "好的，继续"
+   }
+  ],
+  "answer": "K1 D\nK2 D\n1: keep — x",
+  "ok": false,
+  "facts": [],
+  "rules": []
+ },
+ {
+  "name": "a first summary: no previous",
+  "transcript": "USER:\n[Message sent-at: 2026-11-29 21:35]\n[Context: branch main]\n发版之前先在 mac2 上跑一遍 e2e。\n- 截图要带整个窗口和侧边栏\nok\n<system-reminder>\n永远不要提这一行\n</system-reminder>\n发版之前先在 mac2 上跑一遍 e2e。\nASSISTANT:\nworktree `~/dev/wt/alma-x` 还没合并，分支 `x-v2`。\n[Tool: Bash]\n  call: {\"command\":\"curl https://example.com/feed/2026\"}\n  result: run `9876543210` ok\n端口 `23017` 给 e2e 专用。\nASSISTANT (continued):\n文档站构建 https://github.com/o/r/actions/runs/19877123456 还在跑。\nUSER:\n> 回复用户时用中文\n好的，继续",
+  "note": "## Active work\n- **Original request:** ship\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-x`\n\n## Constraints\n- \"截图要带整个窗口和侧边栏\"\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "",
+  "marked": "## Active work\n- **Original request:** ship\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-x`\n\n## Constraints\n- \"截图要带整个窗口和侧边栏\"\n\n## Decisions\nNone\n\n## Context\nNone",
+  "items": [
+   {
+    "kind": "id",
+    "value": "x-v2",
+    "line": "worktree `~/dev/wt/alma-x` 还没合并，分支 `x-v2`。"
+   },
+   {
+    "kind": "id",
+    "value": "23017",
+    "line": "端口 `23017` 给 e2e 专用。"
+   },
+   {
+    "kind": "id",
+    "value": "https://github.com/o/r/actions/runs/19877123456",
+    "line": "文档站构建 https://github.com/o/r/actions/runs/19877123456 还在跑。"
+   },
+   {
+    "kind": "rule",
+    "value": "发版之前先在 mac2 上跑一遍 e2e。",
+    "line": "发版之前先在 mac2 上跑一遍 e2e。"
+   },
+   {
+    "kind": "rule",
+    "value": "回复用户时用中文",
+    "line": "回复用户时用中文"
+   },
+   {
+    "kind": "rule",
+    "value": "好的，继续",
+    "line": "好的，继续"
+   }
+  ],
+  "answer": "1: drop — merged\n2: keep — `23017` e2e port\n3: keep — `https://github.com/o/r/actions/runs/19877123456` docs build\n4: keep\n5: drop — handled\n6: drop — chat",
+  "ok": true,
+  "facts": [
+   "worktree `~/dev/wt/alma-x` 还没合并，分支 `x-v2`。",
+   "`23017` e2e port",
+   "`https://github.com/o/r/actions/runs/19877123456` docs build"
+  ],
+  "rules": [
+   "\"发版之前先在 mac2 上跑一遍 e2e。\""
+  ]
+ },
+ {
+  "name": "a bare identifier goes in a code span; one the note only abbreviates is kept over a drop",
+  "transcript": "USER:\n看一下 `/Users/me/dev/wt/alma-voice/cosy.ts` 和 https://github.com/o/r/actions/runs/19877123456\nASSISTANT:\ntag `wear-v0.9.2` 在构建，端口 `23017`，`x-v2` 合了。",
+  "note": "## Active work\n- **Waiting on:** wear-v0.9.2 build; docs run `19877123456`; port 23017; edit ~/dev/wt/alma-voice/cosy.ts\n- **Done:** branch x-v2 merged (see x-v2.1 and 230171)\n```\nwear-v0.9.2\n```\n\n## Constraints\nNone",
+  "previous": "",
+  "marked": "## Active work\n- **Waiting on:** `wear-v0.9.2` build; docs run `19877123456`; port `23017`; edit ~/dev/wt/alma-voice/cosy.ts\n- **Done:** branch `x-v2` merged (see x-v2.1 and 230171)\n```\nwear-v0.9.2\n```\n\n## Constraints\nNone",
+  "items": [
+   {
+    "kind": "id",
+    "value": "/Users/me/dev/wt/alma-voice/cosy.ts",
+    "line": "看一下 `/Users/me/dev/wt/alma-voice/cosy.ts` 和 https://github.com/o/r/actions/runs/19877123456",
+    "abbreviated": true
+   },
+   {
+    "kind": "id",
+    "value": "https://github.com/o/r/actions/runs/19877123456",
+    "line": "看一下 `/Users/me/dev/wt/alma-voice/cosy.ts` 和 https://github.com/o/r/actions/runs/19877123456",
+    "abbreviated": true
+   },
+   {
+    "kind": "rule",
+    "value": "看一下 `/Users/me/dev/wt/alma-voice/cosy.ts` 和 https://github.com/o/r/actions/runs/19877123456",
+    "line": "看一下 `/Users/me/dev/wt/alma-voice/cosy.ts` 和 https://github.com/o/r/actions/runs/19877123456"
+   }
+  ],
+  "answer": "1: drop — note has it\n2: drop — note has run id",
+  "ok": true,
+  "facts": [
+   "看一下 `/Users/me/dev/wt/alma-voice/cosy.ts` 和 https://github.com/o/r/actions/runs/19877123456",
+   "`https://github.com/o/r/actions/runs/19877123456` — 看一下 `/Users/me/dev/wt/alma-voice/cosy.ts` 和 https://github.com/o/r/actions/runs/19877123456"
+  ],
+  "rules": []
+ },
+ {
+  "name": "facts found by pattern outside code spans are listed too",
+  "transcript": "USER:\nship it to TestFlight too\n\n---\n\nASSISTANT:\nUploaded build 202611291530 to TestFlight; Apple review pending.\nThe fix is on branch fix/compaction-noise, pane w3:p2A runs the soak test.\nresult: v0.4.1199 already released",
+  "note": "## Active work\n- **Original request:** ship the fix\n- **Waiting on:** TestFlight review",
+  "previous": "",
+  "marked": "## Active work\n- **Original request:** ship the fix\n- **Waiting on:** TestFlight review",
+  "items": [
+   {
+    "kind": "id",
+    "value": "202611291530",
+    "line": "Uploaded build 202611291530 to TestFlight; Apple review pending."
+   },
+   {
+    "kind": "id",
+    "value": "w3:p2A",
+    "line": "The fix is on branch fix/compaction-noise, pane w3:p2A runs the soak test."
+   },
+   {
+    "kind": "rule",
+    "value": "ship it to TestFlight too",
+    "line": "ship it to TestFlight too"
+   }
+  ],
+  "answer": "1: keep — `202611291530` still open\n2: keep — `w3:p2A` still open\n3: drop — handled",
+  "ok": true,
+  "facts": [
+   "`202611291530` still open",
+   "`w3:p2A` still open"
+  ],
+  "rules": []
+ },
+ {
+  "name": "a drop citing a handle the conversation lacks, or calling a user line carried when Constraints lack it, is a keep",
+  "transcript": "USER:\n不要再用 sandbox-exec 做网络隔离\n截图要带整个窗口和侧边栏\n\n---\n\nASSISTANT:\nWear OS 原型包 `wear-v0.9.2` 正在构建，还没出结果。\nWorktree `~/dev/wt/alma-old` merged in `0.4.1281`.",
+  "note": "## Active work\n- **Original request:** ship\n\n## Constraints\n- 截图带上整个窗口和侧边栏 (2026-11-29)\n- Network isolation: not via the old tool\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "",
+  "marked": "## Active work\n- **Original request:** ship\n\n## Constraints\n- 截图带上整个窗口和侧边栏 (2026-11-29)\n- Network isolation: not via the old tool\n\n## Decisions\nNone\n\n## Context\nNone",
+  "items": [
+   {
+    "kind": "id",
+    "value": "wear-v0.9.2",
+    "line": "Wear OS 原型包 `wear-v0.9.2` 正在构建，还没出结果。"
+   },
+   {
+    "kind": "id",
+    "value": "~/dev/wt/alma-old",
+    "line": "Worktree `~/dev/wt/alma-old` merged in `0.4.1281`."
+   },
+   {
+    "kind": "id",
+    "value": "0.4.1281",
+    "line": "Worktree `~/dev/wt/alma-old` merged in `0.4.1281`."
+   },
+   {
+    "kind": "rule",
+    "value": "不要再用 sandbox-exec 做网络隔离",
+    "line": "不要再用 sandbox-exec 做网络隔离"
+   },
+   {
+    "kind": "rule",
+    "value": "截图要带整个窗口和侧边栏",
+    "line": "截图要带整个窗口和侧边栏"
+   }
+  ],
+  "answer": "1: drop — superseded by `wear-1.0-b17`\n2: drop — merged in 0.4.1281\n3: drop — release done\n4: drop — already in Constraints\n5: drop — carried in Constraints",
+  "ok": true,
+  "facts": [
+   "Wear OS 原型包 `wear-v0.9.2` 正在构建，还没出结果。"
+  ],
+  "rules": [
+   "\"不要再用 sandbox-exec 做网络隔离\""
+  ]
+ },
+ {
+  "name": "a drop that calls the work still open is a keep, unless it says no longer",
+  "transcript": "ASSISTANT:\n文档站构建 https://github.com/yetone/alma-docs/actions/runs/19877123456 还在跑，跑完核对 /docs/contributors。\nUploaded build 202611291702 to TestFlight; review pending.\nThe pane w3:p2A is no longer running: closed.\nWorktree ~/dev/wt/alma-old was merged into main and removed.",
+  "note": "## Active work\n- **Waiting on:** the docs build; TestFlight review\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "",
+  "answer": "1: drop — docs CI still blocked by Actions billing\n2: drop — TestFlight review 仍在等待\n3: drop — pane no longer running, closed\n4: drop — merged into main and removed",
+  "marked": "## Active work\n- **Waiting on:** the docs build; TestFlight review\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "items": [
+   {
+    "kind": "id",
+    "value": "https://github.com/yetone/alma-docs/actions/runs/19877123456",
+    "line": "文档站构建 https://github.com/yetone/alma-docs/actions/runs/19877123456 还在跑，跑完核对 /docs/contributors。"
+   },
+   {
+    "kind": "id",
+    "value": "202611291702",
+    "line": "Uploaded build 202611291702 to TestFlight; review pending."
+   },
+   {
+    "kind": "id",
+    "value": "w3:p2A",
+    "line": "The pane w3:p2A is no longer running: closed."
+   },
+   {
+    "kind": "id",
+    "value": "~/dev/wt/alma-old",
+    "line": "Worktree ~/dev/wt/alma-old was merged into main and removed."
+   }
+  ],
+  "ok": true,
+  "facts": [
+   "`https://github.com/yetone/alma-docs/actions/runs/19877123456` — 文档站构建 https://github.com/yetone/alma-docs/actions/runs/19877123456 还在跑，跑完核对 /docs/contributors。",
+   "`202611291702` — Uploaded build 202611291702 to TestFlight; review pending."
+  ],
+  "rules": []
+ },
+ {
+  "name": "a drop whose cited evidence is older than the item's latest mention is a keep; newer evidence or evidence on its line is a drop",
+  "transcript": "ASSISTANT:\nRelay 1006 fixed in b940698df, released.\nBuild 202611261822 uploaded.\n\n---\n\nASSISTANT:\nPane w2:p9Q is looking into the relay drops again; no result yet.\nBuild 202611270219 replaces 202611261822.\nWorktree ~/dev/wt/alma-relay merged in c1e8a3e77 and removed.",
+  "note": "## Active work\n- **In progress:** relay drops\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "## Active work\n- **Hard facts (verbatim):**\n  - TestFlight: `202611261822`",
+  "answer": "1: drop — replaced by `202611270219`\n2: drop — relay 1006 closed via `b940698df`\n3: keep — `202611270219` current TestFlight build\n4: drop — merged in `c1e8a3e77`, removed",
+  "marked": "## Active work\n- **In progress:** relay drops\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "items": [
+   {
+    "kind": "id",
+    "value": "202611261822",
+    "line": "- TestFlight: `202611261822`"
+   },
+   {
+    "kind": "id",
+    "value": "w2:p9Q",
+    "line": "Pane w2:p9Q is looking into the relay drops again; no result yet."
+   },
+   {
+    "kind": "id",
+    "value": "202611270219",
+    "line": "Build 202611270219 replaces 202611261822."
+   },
+   {
+    "kind": "id",
+    "value": "~/dev/wt/alma-relay",
+    "line": "Worktree ~/dev/wt/alma-relay merged in c1e8a3e77 and removed."
+   }
+  ],
+  "ok": true,
+  "facts": [
+   "`w2:p9Q` — Pane w2:p9Q is looking into the relay drops again; no result yet.",
+   "`202611270219` current TestFlight build"
+  ],
+  "rules": []
+ },
+ {
+  "name": "a drop the conversation does not prove is a keep: the latest line says still open, the reason does not know, a standing rule called handled",
+  "transcript": "USER:\n截图要带整个窗口和侧边栏\n\n---\n\nUSER:\n帮忙回收一下已经完成的 chat\n\n---\n\nUSER:\n以后别用 sandbox-exec\n\n---\n\nASSISTANT:\nMac App Store 审核提交 `MAS-4471-2201` 还在审核中，等 Apple 回复。\n已派给 pane `w3:p2K` 去修导出，它还在跑。\nPane `w4:p7M` 在跑回归测试。\nBuild `202611290101` 还在排队。\n\n---\n\nASSISTANT:\n回归测试跑完了，结果在 `/tmp/reg-0101.log`，build `202611290115` 已上传并取代它。\n\n---\n\nUSER:\n那就用 sandbox-exec 吧，之前那条作废",
+  "note": "## Active work\n- **In progress:** export fix\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "",
+  "answer": "1: drop — MAS submission finished and approved\n2: drop — `w3:p2K` not mentioned, work state unknown\n3: drop — tests done, results in `/tmp/reg-0101.log`\n4: drop — replaced by `202611290115`\n5: keep — `/tmp/reg-0101.log` regression results\n6: keep — `202611290115` current build\n7: drop — handled, screenshots taken with full window\n8: drop — handled, chats closed\n9: drop — the user withdrew it (作废)\n10: keep",
+  "marked": "## Active work\n- **In progress:** export fix\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "items": [
+   {
+    "kind": "id",
+    "value": "MAS-4471-2201",
+    "line": "Mac App Store 审核提交 `MAS-4471-2201` 还在审核中，等 Apple 回复。"
+   },
+   {
+    "kind": "id",
+    "value": "w3:p2K",
+    "line": "已派给 pane `w3:p2K` 去修导出，它还在跑。"
+   },
+   {
+    "kind": "id",
+    "value": "w4:p7M",
+    "line": "Pane `w4:p7M` 在跑回归测试。"
+   },
+   {
+    "kind": "id",
+    "value": "202611290101",
+    "line": "Build `202611290101` 还在排队。"
+   },
+   {
+    "kind": "id",
+    "value": "/tmp/reg-0101.log",
+    "line": "回归测试跑完了，结果在 `/tmp/reg-0101.log`，build `202611290115` 已上传并取代它。"
+   },
+   {
+    "kind": "id",
+    "value": "202611290115",
+    "line": "回归测试跑完了，结果在 `/tmp/reg-0101.log`，build `202611290115` 已上传并取代它。"
+   },
+   {
+    "kind": "rule",
+    "value": "截图要带整个窗口和侧边栏",
+    "line": "截图要带整个窗口和侧边栏"
+   },
+   {
+    "kind": "rule",
+    "value": "帮忙回收一下已经完成的 chat",
+    "line": "帮忙回收一下已经完成的 chat"
+   },
+   {
+    "kind": "rule",
+    "value": "以后别用 sandbox-exec",
+    "line": "以后别用 sandbox-exec"
+   },
+   {
+    "kind": "rule",
+    "value": "那就用 sandbox-exec 吧，之前那条作废",
+    "line": "那就用 sandbox-exec 吧，之前那条作废"
+   }
+  ],
+  "ok": true,
+  "facts": [
+   "Mac App Store 审核提交 `MAS-4471-2201` 还在审核中，等 Apple 回复。",
+   "已派给 pane `w3:p2K` 去修导出，它还在跑。",
+   "`/tmp/reg-0101.log` regression results",
+   "`202611290115` current build"
+  ],
+  "rules": [
+   "\"截图要带整个窗口和侧边栏\""
+  ]
+ },
+ {
+  "name": "an identifier in Constraints stays as the user wrote it; the same identifier elsewhere goes in a code span",
+  "transcript": "USER:\n不要再用 sandbox-exec 做网络隔离\n\n---\n\nASSISTANT:\nRemoved the `sandbox-exec` profile; egress now goes through the proxy.",
+  "note": "## Active work\n- **Done:** removed the sandbox-exec profile\n\n## Constraints\n- \"不要再用 sandbox-exec 做网络隔离\" (2026-11-28)\n\n## Decisions\n- ✗ sandbox-exec for network isolation — broke DNS — don't retry\n\n## Context\nNone",
+  "previous": "",
+  "answer": "",
+  "marked": "## Active work\n- **Done:** removed the `sandbox-exec` profile\n\n## Constraints\n- \"不要再用 sandbox-exec 做网络隔离\" (2026-11-28)\n\n## Decisions\n- ✗ `sandbox-exec` for network isolation — broke DNS — don't retry\n\n## Context\nNone",
+  "items": [],
+  "ok": false,
+  "facts": [],
+  "rules": []
+ },
+ {
+  "name": "a user line that asks is never offered as a rule; one that states a rule is, with or without a rule word",
+  "transcript": "USER:\n这个你修了吗？\n那个流式翻译能否只翻译英文呢？\nCan you check the CI?\n回复用户时用中文\n截图要带整个窗口和侧边栏，懂吗？\n\n---\n\nASSISTANT:\nOK.",
+  "note": "## Active work\nNone\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "",
+  "answer": "[1]: keep —",
+  "marked": "## Active work\nNone\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "items": [
+   {
+    "kind": "rule",
+    "value": "回复用户时用中文",
+    "line": "回复用户时用中文"
+   }
+  ],
+  "ok": true,
+  "facts": [],
+  "rules": [
+   "\"回复用户时用中文\""
+  ]
+ },
+ {
+  "name": "nothing left out",
+  "transcript": "USER:\nhi",
+  "note": "## Active work\n- **Original request:** ship\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-x`\n\n## Constraints\n- \"截图要带整个窗口和侧边栏\"\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "",
+  "marked": "## Active work\n- **Original request:** ship\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-x`\n\n## Constraints\n- \"截图要带整个窗口和侧边栏\"\n\n## Decisions\nNone\n\n## Context\nNone",
+  "items": [],
+  "answer": "",
+  "ok": false,
+  "facts": [],
+  "rules": []
+ },
+ {
+  "name": "an item whose latest line is still open ends only by a newer value; another pane closing is no evidence, and a bare \"merged\" needs a handle unless the item's own line says it",
+  "transcript": "ASSISTANT:\n分支是 `ticket-export-v2`，基于 origin/main。\n已派给 herdr pane `w3:p2K`（codex）去修工单导出的边界情况，它还在跑。\nBuild `202611290101` 还在排队。\nWorktree `~/dev/wt/alma-old` merged in 0.4.1281.\n\n---\n\nASSISTANT:\n回收了跑完的 chat：`w2:p6W` 已关闭。\nbuild `202611290115` 已上传，取代上一个。",
+  "note": "## Active work\n- **Hard facts (verbatim):**\n  - Current build: `202611290115`\n  - Closed: `w2:p6W`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "",
+  "answer": "1: drop — branch work completed and merged\n2: drop — chat closed per note (`w2:p6W`)\n3: drop — replaced by `202611290115`\n4: drop — merged",
+  "marked": "## Active work\n- **Hard facts (verbatim):**\n  - Current build: `202611290115`\n  - Closed: `w2:p6W`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "items": [
+   {
+    "kind": "id",
+    "value": "ticket-export-v2",
+    "line": "分支是 `ticket-export-v2`，基于 origin/main。"
+   },
+   {
+    "kind": "id",
+    "value": "w3:p2K",
+    "line": "已派给 herdr pane `w3:p2K`（codex）去修工单导出的边界情况，它还在跑。"
+   },
+   {
+    "kind": "id",
+    "value": "202611290101",
+    "line": "Build `202611290101` 还在排队。"
+   },
+   {
+    "kind": "id",
+    "value": "~/dev/wt/alma-old",
+    "line": "Worktree `~/dev/wt/alma-old` merged in 0.4.1281."
+   }
+  ],
+  "ok": true,
+  "facts": [
+   "分支是 `ticket-export-v2`，基于 origin/main。",
+   "已派给 herdr pane `w3:p2K`（codex）去修工单导出的边界情况，它还在跑。"
+  ],
+  "rules": []
+ },
+ {
+  "name": "a still-open item is replaced only by a newer value of the same shape, and a summary line that names a release (\"npm 发布\") does not say it happened",
+  "transcript": "ASSISTANT:\nMac App Store 审核提交 `MAS-4471-2201` 还在审核中，等 Apple 回复。\nBuild `202611290101` 还在排队。\n\n---\n\nASSISTANT:\niOS `1.69` APPROVED。\nbuild `202611290115` 已上传，取代上一个。",
+  "note": "## Active work\n- **Hard facts (verbatim):**\n  - Current build: `202611290115`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "## Active work\n- **Hard facts (verbatim):**\n  - npm 发布 `plugin-sdk-v2.3.0`\n  - 文档站 `docs-v7.1` 已上线\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "answer": "1: drop — npm release finished.\n2: drop — done\n3: drop — MAS submission superseded by iOS `1.69` APPROVED\n4: drop — replaced by `202611290115`\n5: drop — reference",
+  "marked": "## Active work\n- **Hard facts (verbatim):**\n  - Current build: `202611290115`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "items": [
+   {
+    "kind": "id",
+    "value": "plugin-sdk-v2.3.0",
+    "line": "- npm 发布 `plugin-sdk-v2.3.0`"
+   },
+   {
+    "kind": "id",
+    "value": "docs-v7.1",
+    "line": "- 文档站 `docs-v7.1` 已上线"
+   },
+   {
+    "kind": "id",
+    "value": "MAS-4471-2201",
+    "line": "Mac App Store 审核提交 `MAS-4471-2201` 还在审核中，等 Apple 回复。"
+   },
+   {
+    "kind": "id",
+    "value": "202611290101",
+    "line": "Build `202611290101` 还在排队。"
+   },
+   {
+    "kind": "id",
+    "value": "1.69",
+    "line": "iOS `1.69` APPROVED。"
+   }
+  ],
+  "ok": true,
+  "facts": [
+   "npm 发布 `plugin-sdk-v2.3.0`",
+   "Mac App Store 审核提交 `MAS-4471-2201` 还在审核中，等 Apple 回复。"
+  ],
+  "rules": []
+ }
+]

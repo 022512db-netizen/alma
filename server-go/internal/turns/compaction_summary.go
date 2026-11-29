@@ -63,9 +63,59 @@ func streamSummary(ctx context.Context, m provider.LanguageModel, instructions, 
 	return text, finish, nil
 }
 
-// generateSummaryText is context-compactor.ts generateSummaryText: one
-// retry without the analysis pass when the output limit cut the reply.
+// generateSummaryText is context-compactor.ts generateSummaryText: the
+// summary of req, its gaps closed when req carries a transcript.
 func generateSummaryText(ctx context.Context, m provider.LanguageModel, req compaction.Request) (string, error) {
+	summary, err := generateSummaryBody(ctx, m, req)
+	if err != nil || req.Transcript == "" {
+		return summary, err
+	}
+	return closeGaps(ctx, m, summary, req.GapSource(), req.PreviousSummary), nil
+}
+
+// closeGaps is context-compactor.ts closeGaps: the gap pass on a
+// checkpoint-shaped summary; a failed or unusable gap call keeps it plus
+// the hard facts found by pattern (compaction.GapBackstop).
+func closeGaps(ctx context.Context, m provider.LanguageModel, written, transcript, previous string) string {
+	if compaction.Trim(written) == "" || !compaction.IsCheckpoint(written) {
+		return written
+	}
+	// Identifiers written bare go in code spans first: the next merge only
+	// sees code spans and URLs.
+	summary := compaction.MarkIdentifiers(written, transcript, previous)
+	items := compaction.GapCandidates(transcript, summary, previous)
+	if len(items) == 0 {
+		return summary
+	}
+	backstop := func() string {
+		facts := compaction.GapBackstop(items, transcript, previous)
+		if len(facts) == 0 {
+			return summary
+		}
+		out, _ := compaction.FinalizeSummaryWith(summary, "", facts, nil)
+		return out
+	}
+	text, _, err := streamSummary(ctx, m, compaction.GapSystem, compaction.GapRequest(summary, items))
+	if err != nil {
+		log.Printf("[ContextCompactor] Gap pass failed (%v); keeping the summary and the pattern-found facts", err)
+		return backstop()
+	}
+	facts, rules, ok := compaction.GapVerdict(items, text, summary, previous+"\n"+transcript)
+	if !ok {
+		log.Printf("[ContextCompactor] Gap pass answer unusable (%d items); keeping the summary and the pattern-found facts", len(items))
+		return backstop()
+	}
+	if len(facts) == 0 && len(rules) == 0 {
+		return summary
+	}
+	log.Printf("[ContextCompactor] Gap pass: %d items left out, kept %d fact(s) and %d rule(s)", len(items), len(facts), len(rules))
+	out, _ := compaction.FinalizeSummaryWith(summary, "", facts, rules)
+	return out
+}
+
+// generateSummaryBody is context-compactor.ts generateSummaryBody: one
+// retry without the analysis pass when the output limit cut the reply.
+func generateSummaryBody(ctx context.Context, m provider.LanguageModel, req compaction.Request) (string, error) {
 	text, finish, err := streamSummary(ctx, m, req.Instructions, req.Prompt)
 	if err != nil {
 		return "", err
@@ -112,6 +162,7 @@ func (c *midTurnCompaction) answerSummary(ctx context.Context, resp *nodebridge.
 		out.Node = true
 		return out
 	}
+	req.Source = resp.Source
 	// streamSummary passes no abortSignal: a stopped turn's summary call
 	// runs to its end, as Node's does.
 	text, err := c.summarize(context.WithoutCancel(ctx), req)
@@ -124,5 +175,15 @@ func (c *midTurnCompaction) answerSummary(ctx context.Context, resp *nodebridge.
 		return out
 	}
 	out.Text = &text
+	return out
+}
+
+// checkpointShape is context-compactor.ts checkpointShape: FinalizeSummary,
+// logged when it had to put hard facts back.
+func checkpointShape(summary, previous string) string {
+	out, restored := compaction.FinalizeSummary(summary, previous)
+	if restored > 0 {
+		log.Printf("[ContextCompactor] Summary dropped %d Constraints/Facts line(s) of the previous one; restored", restored)
+	}
 	return out
 }

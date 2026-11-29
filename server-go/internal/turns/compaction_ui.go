@@ -789,6 +789,8 @@ func planUICompaction(in *UICompactInput) (*uiPlan, error) {
 	if !ok {
 		return nil, errEstimate{}
 	}
+	req.Source = pl.active.WithPersisted(pl.fullFormatted)
+	smaller.Source = req.Source
 	pl.request, pl.smaller = &req, &smaller
 	return pl, nil
 }
@@ -884,6 +886,7 @@ func (pl *uiPlan) run(ctx context.Context, sum uiSummarizer) *UICompactResult {
 	if jsonx.TrimJS(summary) == "" {
 		return pl.failed("Generated summary is empty")
 	}
+	summary = checkpointShape(summary, pl.previousSummary)
 	summary = pl.active.Complete(summary, pl.previousSummary, pl.fullFormatted)
 	summary = compaction.WithArchiveBlock(summary, refs)
 	sm, ack := summaryUIMessage(summary), summaryAckUIMessage()

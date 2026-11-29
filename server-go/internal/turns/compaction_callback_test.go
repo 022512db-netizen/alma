@@ -28,7 +28,7 @@ func TestC9PlanViaNode(t *testing.T) {
 	type call struct{ id, instructions, prompt string }
 	var calls []call
 	var answer func(n int) (string, error)
-	r := &Runner{NodeSummary: func(ctx context.Context, id, instructions, prompt string) (string, error) {
+	r := &Runner{NodeSummary: func(ctx context.Context, id, instructions, prompt, transcript, previousSummary string) (string, error) {
 		calls = append(calls, call{id, instructions, prompt})
 		return answer(len(calls))
 	}}
@@ -85,7 +85,7 @@ func TestC9PlanViaNodeRefuses(t *testing.T) {
 	if _, _, ok := (&Runner{}).planCompactInput("t", c9Input("s1"), "[AutoCompact]"); ok {
 		t.Fatal("no callback: Node compacts")
 	}
-	r := &Runner{NodeSummary: func(context.Context, string, string, string) (string, error) { return "", nil }}
+	r := &Runner{NodeSummary: func(context.Context, string, string, string, string, string) (string, error) { return "", nil }}
 	if _, _, ok := r.planCompactInput("t", c9Input(""), "[AutoCompact]"); ok {
 		t.Fatal("neither a provider nor a Node model: Node compacts")
 	}

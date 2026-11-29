@@ -262,6 +262,7 @@ func (c *midTurnCompaction) plan(messages, tools []ai.ModelMessage, v gateVerdic
 		if !ok {
 			return nil, false
 		}
+		req.Source = pl.active.WithPersisted(pl.fullFormatted)
 		pl.request = &req
 	}
 
@@ -396,6 +397,7 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 		failure = "Generated summary is empty"
 	}
 	if failure == "" {
+		summary = checkpointShape(summary, pl.previousSummary)
 		summary = pl.active.Complete(summary, pl.previousSummary, pl.fullFormatted)
 		summary = compaction.WithArchiveBlock(summary, refs)
 		list, omitted, total, err := build(summary)

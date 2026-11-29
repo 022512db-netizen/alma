@@ -1819,12 +1819,14 @@ type TurnCompactResponse struct {
 	Kind string `json:"kind"`
 	// "summarize" (C3): the summary call buildSummarizationRequest's
 	// arguments (PreviousSummary nil = none).
-	SummaryID         string           `json:"summaryId,omitempty"`
-	FormattedMessages string           `json:"formattedMessages,omitempty"`
-	PreviousSummary   *string          `json:"previousSummary,omitempty"`
-	Messages          json.RawMessage  `json:"messages,omitempty"`
-	StaleSignatures   []string         `json:"staleSignatures,omitempty"`
-	State             TurnCompactState `json:"state"`
+	SummaryID         string  `json:"summaryId,omitempty"`
+	FormattedMessages string  `json:"formattedMessages,omitempty"`
+	PreviousSummary   *string `json:"previousSummary,omitempty"`
+	// Source is the transcript uncapped, the gap pass's ("" = FormattedMessages).
+	Source          string           `json:"source,omitempty"`
+	Messages        json.RawMessage  `json:"messages,omitempty"`
+	StaleSignatures []string         `json:"staleSignatures,omitempty"`
+	State           TurnCompactState `json:"state"`
 }
 
 // TurnCompact runs prepareStep's compaction for one step of a Go turn.

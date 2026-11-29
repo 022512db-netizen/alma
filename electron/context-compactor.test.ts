@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { streamText } from 'ai';
 import type { ModelMessage, UIMessage } from 'ai';
 import { estimateMessageTokens } from './token-counter';
+import { SUMMARY_SECTIONS } from './compaction-checkpoint';
 
 import {
     capSummaryInput,
@@ -584,9 +585,19 @@ describe('findCarryOverReplySplit', () => {
     const options = asUIMessage({
         id: 'a1',
         role: 'assistant',
-        parts: [...Array.from({ length: 40 }, (_, n) => toolStep(n)).flat(), { type: 'step-start' }, { type: 'text', text: '1. OTA unpack 2. fastboot. I lean to 1 — which one?' }],
+        parts: [
+            ...Array.from({ length: 40 }, (_, n) => toolStep(n)).flat(),
+            { type: 'step-start' },
+            { type: 'text', text: '1. OTA unpack 2. fastboot. I lean to 1 — which one?' },
+        ],
     });
-    const history = [userMsg('u0', 'earlier'), asUIMessage({ id: 'a0', role: 'assistant', parts: [{ type: 'text', text: 'ok' }] }), userMsg('u1', 'investigate'), options, userMsg('u2', '先测试 1')];
+    const history = [
+        userMsg('u0', 'earlier'),
+        asUIMessage({ id: 'a0', role: 'assistant', parts: [{ type: 'text', text: 'ok' }] }),
+        userMsg('u1', 'investigate'),
+        options,
+        userMsg('u2', '先测试 1'),
+    ];
 
     it('keeps the final step of the reply the new message answers', () => {
         const keep = getBudgetAwareKeepIndex(history, 2, 1_500);
@@ -892,6 +903,130 @@ describe('compactContext — summarizer output limit', () => {
         const call = streamTextMock.mock.calls[0][0] as { prompt: string };
         expect(call.prompt).toContain('OLD BODY');
         expect(call.prompt).not.toContain('old scratch');
+    });
+
+    it('ends the request with the identifier checklist of the transcript', async () => {
+        streamTextMock.mockImplementation(() => mockSummary('## Active work\nNone'));
+        const messages = [userMsg('u1', 'worktree `~/dev/wt/alma-fold-fill`, pane `w3:p2K`'), giantAssistant('a1', 3), userMsg('u2', 'next')];
+        await compactContext(messages, '', { targetTokenLimit: 100_000, keepRecentMessages: 1, model: {} as never });
+        const prompt = (streamTextMock.mock.calls[0][0] as { prompt: string }).prompt;
+        const block = prompt.slice(prompt.lastIndexOf('</conversation>'));
+        expect(block).toMatch(/^<\/conversation>\n\n<identifiers>\n[\s\S]*\n<\/identifiers>$/);
+        expect(block).toContain('- `~/dev/wt/alma-fold-fill` — ');
+        expect(block).toContain('- `w3:p2K` — ');
+    });
+
+    it('asks for the checkpoint skeleton, every heading in order, in both prompts', async () => {
+        streamTextMock.mockImplementation(() => mockSummary('## Goal\nX'));
+        const messages = [userMsg('u1', 'go'), giantAssistant('a1', 3), userMsg('u2', 'next')];
+        await compactContext(messages, '', { targetTokenLimit: 100_000, keepRecentMessages: 1, model: {} as never });
+        const carrier = asUIMessage({
+            id: 'ind1',
+            role: 'user',
+            parts: [{ type: 'text', text: '<context_from_earlier_conversation>\n## Goal\nY\n</context_from_earlier_conversation>' }],
+            metadata: { isCompactionSummary: true },
+        });
+        await compactContext([carrier, asUIMessage({ id: 'a0', role: 'assistant', parts: [{ type: 'text', text: 'ok' }] }), ...messages], '', {
+            targetTokenLimit: 100_000,
+            keepRecentMessages: 1,
+            model: {} as never,
+        });
+        const systems = streamTextMock.mock.calls.map(c => (c[0] as { instructions: string }).instructions);
+        expect(systems[0]).toContain('You are writing a context checkpoint');
+        expect(systems[1]).toContain('You are updating a context checkpoint');
+        for (const system of systems) {
+            let at = 0;
+            for (const name of SUMMARY_SECTIONS) {
+                const i = system.indexOf(`\n## ${name}\n`, at);
+                expect(i, name).toBeGreaterThanOrEqual(0);
+                at = i + 1;
+            }
+        }
+    });
+
+    it('puts back a standing rule or fact a merge dropped, and keeps the skeleton', async () => {
+        streamTextMock.mockImplementation(() =>
+            mockSummary(
+                '## Context\n- tests pass\n\n## Active work\n- **Original request:** Ship it.\n- **First next action:** `go test ./...`\n- **Hard facts (verbatim):**\n  - iOS build: `202611300101`'
+            )
+        );
+        const previous =
+            '## Active work\n- **Original request:** Ship it.\n- **Hard facts (verbatim):**\n  - iOS build: `202611291738`\n  - Worktree: `~/dev/wt/alma-compaction-quality`\n\n## Constraints\n- "直接部署到 main 分支" (2026-11-20)';
+        const carrier = asUIMessage({
+            id: 'ind1',
+            role: 'user',
+            parts: [{ type: 'text', text: `<context_from_earlier_conversation>\n${previous}\n</context_from_earlier_conversation>` }],
+            metadata: { isCompactionSummary: true },
+        });
+        const messages = [
+            carrier,
+            asUIMessage({ id: 'a0', role: 'assistant', parts: [{ type: 'text', text: 'ok' }] }),
+            userMsg('u1', 'go'),
+            giantAssistant('a1', 3),
+        ];
+        const result = await compactContext(messages, '', { targetTokenLimit: 100_000, keepRecentMessages: 1, model: {} as never });
+        const headings = result.summary
+            .split('\n')
+            .filter(l => l.startsWith('## '))
+            .map(l => l.slice(3));
+        expect(headings.slice(0, SUMMARY_SECTIONS.length)).toEqual([...SUMMARY_SECTIONS]);
+        expect(result.summary).toContain('- "直接部署到 main 分支" (2026-11-20)');
+        expect(result.summary).toContain('  - Worktree: `~/dev/wt/alma-compaction-quality`');
+        // Updated under the same label: the new value wins, the old one is not put back.
+        expect(result.summary).toContain('`202611300101`');
+        expect(result.summary).not.toContain('`202611291738`');
+    });
+
+    it('closes the gaps the summary left: kept identifiers under Hard facts, kept user lines under Constraints', async () => {
+        streamTextMock
+            .mockImplementationOnce(() =>
+                mockSummary('## Active work\n- **Original request:** Ship it.\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone')
+            )
+            .mockImplementationOnce(options => {
+                // Keep the port and the release rule, drop everything else.
+                const items = [...String((options as { prompt: string }).prompt).matchAll(/^\[(\d+)\] (.*)$/gm)];
+                const answer = items.map(([, n, item]) =>
+                    item.startsWith('identifier `23017`')
+                        ? `${n}: keep — e2e-only port \`23017\`, in use`
+                        : item.includes('mac2')
+                          ? `${n}: keep —`
+                          : `${n}: drop — an example, not work`
+                );
+                return mockSummary(answer.join('\n'));
+            });
+        const messages = [
+            userMsg('u1', '端口 `23017` 给 e2e 专用，分支 `x-v2`\n发版之前先在 mac2 上跑一遍 e2e\n好的继续'),
+            giantAssistant('a1', 3),
+            userMsg('u2', 'next'),
+        ];
+        const result = await compactContext(messages, '', { targetTokenLimit: 100_000, keepRecentMessages: 1, model: {} as never });
+        expect(streamTextMock).toHaveBeenCalledTimes(2);
+        const gap = streamTextMock.mock.calls[1][0] as { instructions: string; prompt: string };
+        expect(gap.instructions).toContain('You audit a handoff note.');
+        expect(gap.prompt).toMatch(/^\[\d+\] identifier `23017` — /m);
+        expect(gap.prompt).toMatch(/^\[\d+\] user line: 好的继续$/m);
+        expect(result.summary).toContain('- **Hard facts (verbatim):**\n  - e2e-only port `23017`, in use');
+        expect(result.summary).not.toContain('x-v2');
+        expect(result.summary).toContain('## Constraints\n- "发版之前先在 mac2 上跑一遍 e2e"');
+        expect(result.summary).not.toContain('好的继续');
+    });
+
+    it('keeps the summary and the pattern-found facts when the gap answer is not one or the gap call fails', async () => {
+        const note = '## Active work\n- **Original request:** Ship it.\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone';
+        const messages = [userMsg('u1', '端口 `23017` 给 e2e 专用，分支 `x-v2`\nTestFlight build 202611291530 等审核'), giantAssistant('a1', 3), userMsg('u2', 'next')];
+        streamTextMock.mockImplementationOnce(() => mockSummary(note)).mockImplementationOnce(() => mockSummary('K1 D'));
+        const unusable = (await compactContext(messages, '', { targetTokenLimit: 100_000, keepRecentMessages: 1, model: {} as never })).summary;
+        streamTextMock.mockReset();
+        streamTextMock.mockImplementationOnce(() => mockSummary(note)).mockImplementationOnce(() => mockSummaryFailure(new Error('gap down')));
+        const failed = await compactContext(messages, '', { targetTokenLimit: 100_000, keepRecentMessages: 1, model: {} as never });
+        expect(failed.success).toBe(true);
+        for (const summary of [unusable, failed.summary]) {
+            expect(summary).toContain('- **Original request:** Ship it.');
+            // The build is found by pattern and comes back unjudged; the port is only an identifier.
+            expect(summary).toContain('`202611291530` — TestFlight build 202611291530 等审核');
+            expect(summary).not.toContain('23017');
+        }
+        expect(failed.summary).toBe(unusable);
     });
 });
 

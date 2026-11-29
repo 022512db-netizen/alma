@@ -31,7 +31,7 @@
         "formatted": "USER:\n[Message sent-at: 2026-11-29 21:35]\n这个任务你 context 压缩之后，竟然就不做了吗？太过分了\n在 pane w2:p6K 里看\n\n---\n\nASSISTANT:\ngit worktree add -b active-work ~/dev/wt/alma-active-work origin/main\n[active-work 1a2b3c4] wip\nPushed 0123abcd to main, tag v0.4.1277; build 202611261442\n\n---\n\nASSISTANT:\nhttps://github.com/yetone/alma/actions/runs/19876543210 and Run ID: 1234567; 发版 0.4.1278; pane %12\n\n---\n\nUSER:\n<system-reminder>\nnot the user\n</system-reminder>",
         "todos": []
       },
-      "out": "## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** `go test ./internal/compaction/`\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work\n  - `pane w2:p6K`\n  - `commit 1a2b3c4`\n  - `commit 0123abcd`\n  - `version v0.4.1277`\n  - `build 202611261442`\n  - `CI run 1234567`\n  - `version 0.4.1278`\n  - `pane %12`\n\n## Notes\n\nSome preface the model wrote.\n\n## Conversation Summary\n\n### 1. Primary Request and Intent\nFix it."
+      "out": "## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** `go test ./internal/compaction/`\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work\n\n## Notes\n\nSome preface the model wrote.\n\n## Conversation Summary\n\n### 1. Primary Request and Intent\nFix it."
     },
     {
       "name": "todos and persisted",
@@ -79,7 +79,7 @@
     },
     {
       "name": "fixed point input",
-      "summary": "## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n  - [todo: pending] Port Go\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** `go test ./internal/compaction/`\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work\n  - `pane w2:p6K`\n  - `commit 1a2b3c4`\n  - `commit 0123abcd`\n  - `version v0.4.1277`\n  - `build 202611261442`\n  - `CI run 1234567`\n  - `version 0.4.1278`\n  - `pane %12`\n\n## Notes\n\nSome preface the model wrote.\n\n## Conversation Summary\n\n### 1. Primary Request and Intent\nFix it.",
+      "summary": "## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n  - [todo: pending] Port Go\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** `go test ./internal/compaction/`\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work\n\n## Notes\n\nSome preface the model wrote.\n\n## Conversation Summary\n\n### 1. Primary Request and Intent\nFix it.",
       "src": {
         "previous": null,
         "persisted": null,
@@ -91,7 +91,7 @@
           }
         ]
       },
-      "out": "## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n  - [todo: pending] Port Go\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** `go test ./internal/compaction/`\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work\n  - `pane w2:p6K`\n  - `commit 1a2b3c4`\n  - `commit 0123abcd`\n  - `version v0.4.1277`\n  - `build 202611261442`\n  - `CI run 1234567`\n  - `version 0.4.1278`\n  - `pane %12`\n\n## Notes\n\nSome preface the model wrote.\n\n## Conversation Summary\n\n### 1. Primary Request and Intent\nFix it."
+      "out": "## Active work\n- **Original request:** \"修压缩后丢任务\" — make it a mechanism\n- **Done:**\n  1. Node side, commit 8cbf7f224\n     with details\n  2. tests green\n- **In progress:** porting to Go\n- **Not done (priority order):**\n  1. Go port\n  2. release\n  - [todo: pending] Port Go\n- **Promised, not yet delivered:** None\n- **Waiting on:** CI run 19876543210\n- **First next action:** `go test ./internal/compaction/`\n- **Hard facts (verbatim):**\n  - `branch active-work`\n  - worktree ~/dev/wt/alma-active-work\n\n## Notes\n\nSome preface the model wrote.\n\n## Conversation Summary\n\n### 1. Primary Request and Intent\nFix it."
     },
     {
       "name": "rewritten fact lines",

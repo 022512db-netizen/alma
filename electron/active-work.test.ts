@@ -166,10 +166,11 @@ describe('parseActiveWork / ensureActiveWork', () => {
             .join('\n\n---\n\n');
         const facts = extractHardFacts(formatted).map(f => f.value);
         for (const value of Object.values(FACTS)) expect(facts).toContain(value);
-        const out = ensureActiveWork(`## Active work\n- **Hard facts (verbatim):** branch \`${FACTS.branch}\``, src({ formatted }));
+        // The summarizer wrote no Hard facts: the transcript's are appended.
+        const out = ensureActiveWork(`## Active work\n- **Done:** pushed branch \`${FACTS.branch}\``, src({ formatted }));
         expectFactsVerbatim(out);
-        // The branch the summarizer kept is not repeated.
-        expect(parseActiveWork(out)!.fields.facts!.match(/branch/g)).toHaveLength(1);
+        // The branch the summary already names is not repeated.
+        expect(parseActiveWork(out)!.fields.facts).not.toContain(`branch ${FACTS.branch}`);
         expect(ensureActiveWork(out, src({ formatted }))).toBe(out);
     });
 
@@ -191,6 +192,21 @@ describe('parseActiveWork / ensureActiveWork', () => {
         // A rewrite that loses an identifier keeps the old line, as written.
         const lossy = ensureActiveWork(block(['消息时间：2026-11-29T15:00:30.165Z']), src({ previous }));
         expect(parseActiveWork(lossy)!.fields.facts).toContain(`- ${line3}`);
+    });
+
+    it('leaves the transcript facts to the gap pass when the summarizer wrote Hard facts, but keeps the previous block\'s', () => {
+        const formatted = noisyThread(2)
+            .map(m => `${m.role.toUpperCase()}:\n${(m.parts[0] as { text: string }).text}`)
+            .join('\n\n---\n\n');
+        const previous = '## Active work\n- **Hard facts (verbatim):**\n  - Port `23017` is the e2e port\n  - `w9:p1Z`';
+        const out = ensureActiveWork('## Active work\n- **Hard facts (verbatim):**\n  - e2e port: `23017`', src({ formatted, previous }));
+        const facts = parseActiveWork(out)!.fields.facts!;
+        for (const value of Object.values(FACTS)) expect(facts).not.toContain(value);
+        // A reworded line with the same value is not added again; a lost one comes back as written.
+        expect(facts.match(/23017/g)).toHaveLength(1);
+        expect(facts).toContain('- `w9:p1Z`');
+        expect(facts).not.toContain('``');
+        expect(ensureActiveWork(out, src({ formatted, previous }))).toBe(out);
     });
 
     it('renders the resume hint as an internal reminder carrying the block', () => {

@@ -230,7 +230,7 @@ export interface GoTurnHost {
             threadId: string;
             turnHistoryModelCount: number;
             heartbeat: () => void;
-            summarize?: (formattedMessages: string, previousSummary: string | null) => Promise<string | null>;
+            summarize?: (formattedMessages: string, previousSummary: string | null, source?: string) => Promise<string | null>;
         },
         state: StepCompactionState,
         input: StepCompactionInput
@@ -2137,18 +2137,19 @@ export class GoTurnBridge {
         // C3: Go makes the summary call. compactModelMessages parks on it and
         // this call answers "summarize"; Go's next call (compactSummary)
         // brings the summary and gets the compaction's own response.
-        let ask: ((q: { id: string; formattedMessages: string; previousSummary: string | null }) => void) | undefined;
-        const asked = new Promise<{ id: string; formattedMessages: string; previousSummary: string | null }>(resolve => (ask = resolve));
+        let ask: ((q: { id: string; formattedMessages: string; previousSummary: string | null; source?: string }) => void) | undefined;
+        const asked = new Promise<{ id: string; formattedMessages: string; previousSummary: string | null; source?: string }>(resolve => (ask = resolve));
         let final: Promise<BridgeResponse> | undefined;
         const goSummary = body.goSummary === true && compactSummaryInGo(bt.prepared);
         const summarize = goSummary
-            ? (formattedMessages: string, previousSummary: string | null): Promise<string | null> => {
+            ? (formattedMessages: string, previousSummary: string | null, source?: string): Promise<string | null> => {
                   if (bt.pendingSummary || this.turns.get(bt.id) !== bt) return Promise.resolve(null);
-                  if (!wellFormed(formattedMessages) || (previousSummary !== null && !wellFormed(previousSummary))) return Promise.resolve(null);
+                  if (!wellFormed(formattedMessages) || (previousSummary !== null && !wellFormed(previousSummary)) || (source !== undefined && !wellFormed(source)))
+                      return Promise.resolve(null);
                   return new Promise<string | null>((resolve, reject) => {
                       const id = crypto.randomUUID();
                       bt.pendingSummary = { id, resolve, reject, final: () => final! };
-                      ask!({ id, formattedMessages, previousSummary });
+                      ask!({ id, formattedMessages, previousSummary, ...(source !== undefined ? { source } : {}) });
                   });
               }
             : undefined;
@@ -2180,6 +2181,7 @@ export class GoTurnBridge {
                 summaryId: first.q.id,
                 formattedMessages: first.q.formattedMessages,
                 ...(first.q.previousSummary !== null ? { previousSummary: first.q.previousSummary } : {}),
+                ...(first.q.source !== undefined ? { source: first.q.source } : {}),
                 state: wireState(),
             },
         };

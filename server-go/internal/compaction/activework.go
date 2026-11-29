@@ -526,6 +526,8 @@ func EnsureActiveWork(summary string, src ActiveWorkSources) string {
 		appendTo(awDone, missingDone)
 	}
 
+	// The transcript's facts only when the summarizer wrote none (see
+	// active-work.ts).
 	type candidate struct{ needle, line string }
 	var candidates []candidate
 	for _, p := range []*awParsed{persisted, previous} {
@@ -538,7 +540,39 @@ func EnsureActiveWork(summary string, src ActiveWorkSources) string {
 			}
 		}
 	}
-	extracted := append(ExtractHardFacts(src.Previous), ExtractHardFacts(src.Formatted)...)
+	// A prior line was updated when a line of the summary's own facts under
+	// the same label has an identifier it lacks (see active-work.ts).
+	// A label either side puts on several lines names a list: no update
+	// (singleLabels).
+	var ownLines, priorLines []string
+	if own != nil && own.fields.set[awFacts] {
+		ownLines = strings.Split(own.fields.v[awFacts], "\n")
+	}
+	for _, c := range candidates {
+		priorLines = append(priorLines, c.line)
+	}
+	single, priorSingle := singleLabels(ownLines), singleLabels(priorLines)
+	ownByLabel := map[string][]string{}
+	for _, line := range ownLines {
+		if l := labelOf(line); single[l] {
+			ownByLabel[l] = awFactAtoms(awFactNeedle(line))
+		}
+	}
+	updated := func(line, needle string) bool {
+		if !priorSingle[labelOf(line)] {
+			return false
+		}
+		for _, a := range ownByLabel[labelOf(line)] {
+			if !strings.Contains(needle, a) {
+				return true
+			}
+		}
+		return false
+	}
+	var extracted []HardFact
+	if own == nil || !own.fields.set[awFacts] || own.fields.v[awFacts] == awFallback[awFacts] || awNoneRE.MatchString(own.fields.v[awFacts]) {
+		extracted = append(ExtractHardFacts(src.Previous), ExtractHardFacts(src.Formatted)...)
+	}
 	var appended []string
 	seen := map[string]bool{}
 	bt = blockText()
@@ -562,6 +596,9 @@ func EnsureActiveWork(summary string, src ActiveWorkSources) string {
 		}
 		seen[c.needle] = true
 		if present(c.needle) {
+			continue
+		}
+		if updated(c.line, c.needle) {
 			continue
 		}
 		atoms := awFactAtoms(c.needle)

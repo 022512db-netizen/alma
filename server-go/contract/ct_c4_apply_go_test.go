@@ -190,7 +190,7 @@ func TestC4MidTurnCompactionApply(t *testing.T) {
 	r := &c4Rec{t: t, labels: map[string]string{}}
 	isSummary := func(q *mockllm.Request) bool {
 		b := string(q.Body)
-		return q.Stream && (strings.Contains(b, "You are compacting a long conversation") || strings.Contains(b, "You are UPDATING an existing conversation summary"))
+		return q.Stream && (strings.Contains(b, "You are writing a context checkpoint") || strings.Contains(b, "You are updating a context checkpoint"))
 	}
 	bash := func(id, echo string) mockllm.ToolCall {
 		return mockllm.ToolCall{ID: id, Name: "Bash", Args: `{"command":"echo ` + echo + `","description":"contract test"}`}

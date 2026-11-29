@@ -17,9 +17,10 @@
  *    filling a field the summarizer dropped from, in order: the persisted
  *    active-work.md, the previous summary's block, the todo list, the latest
  *    user message. Open todos the block does not mention are appended to
- *    "Not done"; hard facts (branches, worktree paths, pane ids, build numbers,
- *    CI run ids, versions, commits) found in the transcript or the previous
- *    block and missing from the summary are appended verbatim.
+ *    "Not done"; the previous blocks' hard facts missing from the summary are
+ *    appended verbatim, and, when the summarizer wrote no hard facts at all,
+ *    those found in the transcript (branches, worktree paths, pane ids, build
+ *    numbers, CI run ids, versions, commits).
  * 2. The result is written to ~/.config/alma/threads/<id>/active-work.md, and
  *    the todo list to todos.json beside it on every TodoWrite, so a crash or a
  *    restart loses neither; the next compaction reads both first.
@@ -33,6 +34,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { sanitizeThreadId } from './compaction-archive';
+import { labelOf, singleLabels } from './compaction-checkpoint';
 
 export const ACTIVE_WORK_HEADING = '## Active work';
 
@@ -356,7 +358,11 @@ export function ensureActiveWork(summary: string, src: ActiveWorkSources): strin
         fields.done = blank('done') ? lines : `${fields.done}\n${lines}`;
     }
 
-    // Hard facts: the previous blocks' fact lines, then the transcript's.
+    // Hard facts: the previous blocks' fact lines, then the transcript's. The
+    // transcript's only when the summarizer wrote none: a summary with its own
+    // hard facts has had the left-out identifiers audited (compaction-gaps.ts),
+    // and appending every one the pattern finds brings back retired builds,
+    // versions and panes by the dozen (postmortem/358).
     const candidates: { needle: string; line: string }[] = [];
     const priorFacts = [persisted?.fields.facts, previous?.fields.facts].filter((v): v is string => typeof v === 'string');
     for (const value of priorFacts) {
@@ -365,7 +371,23 @@ export function ensureActiveWork(summary: string, src: ActiveWorkSources): strin
             if (needle && !NONE_RE.test(needle)) candidates.push({ needle, line: factLine(line) });
         }
     }
-    const extracted = [...extractHardFacts(src.previous ?? ''), ...extractHardFacts(src.formatted)];
+    const ownFacts = own?.fields.facts;
+    // A prior line was updated when a line of the summary's own facts under the
+    // same label has an identifier it lacks (a new value: finalizeSummary's
+    // rule); a rewrite that only lost identifiers does not replace it. A label
+    // either side puts on several lines names a list: no update (singleLabels).
+    const ownLines = (ownFacts ?? '').split('\n');
+    const single = singleLabels(ownLines);
+    const priorSingle = singleLabels(candidates.map(c => c.line));
+    const ownByLabel = new Map<string, string[]>();
+    for (const line of ownLines) {
+        const label = labelOf(line);
+        if (single.has(label)) ownByLabel.set(label, factAtoms(factNeedle(line)));
+    }
+    const updated = (line: string, needle: string) =>
+        priorSingle.has(labelOf(line)) && (ownByLabel.get(labelOf(line)) ?? []).some(a => !needle.includes(a));
+    const summarizerLeftFactsOut = ownFacts === undefined || ownFacts === FALLBACK.facts || NONE_RE.test(ownFacts);
+    const extracted = summarizerLeftFactsOut ? [...extractHardFacts(src.previous ?? ''), ...extractHardFacts(src.formatted)] : [];
     const appended: string[] = [];
     const seen = new Set<string>();
     const present = (needle: string) => blockText().includes(needle) || rest.includes(needle) || appended.some(line => line.includes(needle));
@@ -374,6 +396,7 @@ export function ensureActiveWork(summary: string, src: ActiveWorkSources): strin
         if (seen.has(needle)) continue;
         seen.add(needle);
         if (present(needle)) continue;
+        if (updated(line, needle)) continue;
         const atoms = factAtoms(needle);
         if (atoms.length > 0 && atoms.every(present)) continue;
         appended.push(`- ${line}`);

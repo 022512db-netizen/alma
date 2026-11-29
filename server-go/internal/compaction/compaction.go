@@ -31,8 +31,9 @@ type Prompts struct {
 
 // The placeholders the generator calls buildSummarizationRequest with.
 const (
-	formattedSlot = "\x00FORMATTED\x00"
-	previousSlot  = "\x00PREVIOUS\x00"
+	formattedSlot   = "\x00FORMATTED\x00"
+	previousSlot    = "\x00PREVIOUS\x00"
+	identifiersSlot = "\x00IDENTIFIERS\x00"
 )
 
 // MaxSummaryInputTextLength is MAX_SUMMARY_INPUT_TEXT_LENGTH: the clip
@@ -51,10 +52,26 @@ var prompts = func() Prompts {
 func Text() Prompts { return prompts }
 
 // Request is a summariser call's instructions (the system prompt) and
-// prompt (its one user message).
+// prompt (its one user message), with what the gap pass checks the reply
+// against: the transcript the prompt carries ("" for no gap pass) and the
+// previous summary a merge folds in.
 type Request struct {
-	Instructions string
-	Prompt       string
+	Instructions    string
+	Prompt          string
+	Transcript      string
+	PreviousSummary string
+	// Source is the transcript uncapped (SummaryRequest.source; "" =
+	// Transcript): the gap pass checks the note against it.
+	Source string
+}
+
+// GapSource is what the gap pass checks the note against: Source, else
+// Transcript.
+func (r Request) GapSource() string {
+	if r.Source != "" {
+		return r.Source
+	}
+	return r.Transcript
 }
 
 // SummarizationRequest is buildSummarizationRequest: the first summary of
@@ -68,17 +85,22 @@ func SummarizationRequest(formattedMessages, previousSummary string) (Request, b
 		if !ok {
 			return Request{}, false
 		}
-		return Request{Instructions: prompts.Update, Prompt: fill(prompts.MergePrompt, map[string]string{previousSlot: prev, formattedSlot: formattedMessages})}, true
+		return Request{Instructions: prompts.Update, Prompt: fill(prompts.MergePrompt, map[string]string{previousSlot: prev, formattedSlot: formattedMessages, identifiersSlot: IdentifierChecklist(formattedMessages)}),
+			Transcript: formattedMessages, PreviousSummary: previousSummary}, true
 	}
-	return Request{Instructions: prompts.System, Prompt: fill(prompts.FirstPrompt, map[string]string{formattedSlot: formattedMessages})}, true
+	return Request{Instructions: prompts.System, Prompt: fill(prompts.FirstPrompt, map[string]string{formattedSlot: formattedMessages, identifiersSlot: IdentifierChecklist(formattedMessages)}),
+		Transcript: formattedMessages}, true
 }
 
 // RetryRequest is generateSummaryText's second attempt after the model's
 // output limit cut the first: no analysis pass and a hard length cap.
 func RetryRequest(r Request) Request {
 	return Request{
-		Instructions: r.Instructions + prompts.RetryInstructionsSuffix,
-		Prompt:       strings.Replace(r.Prompt, prompts.RetryPromptFrom, prompts.RetryPromptTo, 1),
+		Instructions:    r.Instructions + prompts.RetryInstructionsSuffix,
+		Prompt:          strings.Replace(r.Prompt, prompts.RetryPromptFrom, prompts.RetryPromptTo, 1),
+		Transcript:      r.Transcript,
+		PreviousSummary: r.PreviousSummary,
+		Source:          r.Source,
 	}
 }
 

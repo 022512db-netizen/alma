@@ -9294,7 +9294,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 return res.json(thrown(new Error('Summary model is no longer available')));
             }
             try {
-                res.json({ text: await generateSummaryText(model, { instructions: b.instructions, prompt: b.prompt }) });
+                const transcript = typeof b.transcript === 'string' ? b.transcript : undefined;
+                const previousSummary = typeof b.previousSummary === 'string' ? b.previousSummary : null;
+                res.json({ text: await generateSummaryText(model, { instructions: b.instructions, prompt: b.prompt, transcript, previousSummary }) });
             } catch (err) {
                 res.json(thrown(err));
             }
@@ -29113,7 +29115,7 @@ ${memoryList}`;
             turnHistoryModelCount: number;
             heartbeat: () => void;
             /** go-bridge(compaction) C3: the summary call, made by the Go turn (CompactionOptions.summarize). */
-            summarize?: (formattedMessages: string, previousSummary: string | null) => Promise<string | null>;
+            summarize?: (formattedMessages: string, previousSummary: string | null, source?: string) => Promise<string | null>;
         },
         state: StepCompactionState,
         input: StepCompactionInput
