@@ -172,7 +172,7 @@ func g5TextLink(c *ui.Context, p *theme.Palette, label string) ui.Element {
 // transition-[color,box-shadow].
 func g5Input(c *ui.Context, p *theme.Palette, v *string, placeholder string) ui.Element {
 	in := ui.TextInputBase(c, v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
-		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Padding(0, 9.75).
+		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Padding(0, sgStep10).
 		Radius(swCardRadius).Border(1, p.Input).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).MinWidth(0)
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))
@@ -194,7 +194,7 @@ func g5Textarea(c *ui.Context, p *theme.Palette, v *string, placeholder string, 
 		return x2TaGrip(c, p, minH, func() ui.Element { return g5Textarea(c, p, v, placeholder, minH).Lines(1, 1000) })
 	}
 	in := ui.TextAreaBase(c, v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground).
-		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).MinHeight(minH).Padding(6.5, 9.75).
+		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).MinHeight(minH).Padding(sgStep6, sgStep10).
 		Radius(swCardRadius).Border(1, p.Input).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))
@@ -337,7 +337,7 @@ func g5AlertDialog(c *ui.Context, p *theme.Palette, st *g5Alert, title, desc, ca
 		bg := ui.Box(c.Key("g5-alert-bg")).Absolute().Left(0).Top(0).Size(ww, wh).Background(ui.RGBA(0, 0, 0, 0.5))
 		bg.Opacity(st.bg.progress(bg, open, radixDuration, cssEase))
 		const w = 416
-		panel := ui.Column(c.Key("g5-alert")).Absolute().Width(w).Left((ww-w)/2).Padding(19.5).Gap(13).
+		panel := ui.Column(c.Key("g5-alert")).Absolute().Width(w).Left((ww-w)/2).Padding(sgStep20).Gap(sgStep12).
 			Radius(8.125).Background(p.Background).Border(1, p.Border).
 			Shadow(n1DlgShadow(p.Dark))
 		// top-[50%] translate-y-[-50%]: centered on its own height.
@@ -350,11 +350,11 @@ func g5AlertDialog(c *ui.Context, p *theme.Palette, st *g5Alert, title, desc, ca
 		sc := .95 + .05*v
 		panel.TransformOrigin(.5, .5).Opacity(v).Scale(sc, sc)
 		panel.Children(func() {
-			ui.Column(c).Gap(6.5).Children(func() {
+			ui.Column(c).Gap(sgStep6).Children(func() {
 				ui.Text(c, title).FontSize(14.625).FontWeight(600).LineHeight(22.75 / 14.625).TextColor(p.Foreground)
 				ui.Text(c, desc).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 			})
-			ui.Row(c).Justify(ui.End).Gap(6.5).Children(func() {
+			ui.Row(c).Justify(ui.End).Gap(sgStep6).Children(func() {
 				if g5DialogButton(c.Key("cancel"), p, false, cancel).Clicked() && open {
 					st.open = false
 				}
@@ -373,7 +373,7 @@ func g5AlertDialog(c *ui.Context, p *theme.Palette, st *g5Alert, title, desc, ca
 // g5DialogButton is a default-size Button outside the Settings density
 // (h-9, px-4): outline or primary.
 func g5DialogButton(c *ui.Context, p *theme.Palette, primary bool, label string) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Padding(0, 13).Radius(12).Justify(ui.Center).AlignItems(ui.Center).Label(label).
+	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgStep12).Radius(12).Justify(ui.Center).AlignItems(ui.Center).Label(label).
 		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	fg := p.Foreground
 	if primary {

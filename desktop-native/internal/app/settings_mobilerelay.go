@@ -436,7 +436,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 				desc = T("settings.mobileRelay.pairDescriptionE2E",
 					"Scan with your phone camera to open Alma and connect over an encrypted channel. The QR code carries the secret key, so show it only to your own phone.")
 			}
-			sgDHead(c, p, siMobileRelayQrCode, T("settings.mobileRelay.pairTitle", "Pair your phone"), desc)
+			sgIconHead(c, p, siMobileRelayQrCode, T("settings.mobileRelay.pairTitle", "Pair your phone"), desc)
 			sStack(c, sgStackY, func() {
 				// n1: a1b65834 removable phones (was mobileRelayPhonesList), e5602717 firewall hint
 				a.n1PairedPhones(c, p, status.Phones, a.n1MRRefresh(st))

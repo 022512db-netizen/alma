@@ -307,7 +307,7 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 					}
 				})
 			if len(d.customs) == 0 {
-				ui.Box(c).Padding(sgEEmptyY, 0).Radius(sgRadius).Border(sgRule, p.Border).BorderStyle(ui.BorderDashed).Children(func() {
+				ui.Box(c).Padding(sgEmptyPadY, 0).Radius(sgRadius).Border(sgRule, p.Border).BorderStyle(ui.BorderDashed).Children(func() {
 					ui.Text(c, T("settings.themeConfig.noCustomThemes", "No custom themes yet. Click 'Create Theme' to get started.")).
 						FontSize(13).LineHeight(czDenLH()).TextColor(p.MutedForeground).TextAlign(ui.Center).FillWidth()
 				})
@@ -320,7 +320,7 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 					}
 					ui.Column(c.Key(key)).Children(func() {
 						tcSectionTitle(c, p, icon, title, sgFieldY)
-						ui.Grid(c).Columns(3).Gap(sgETileGap).Children(func() {
+						ui.Grid(c).Columns(3).Gap(sgSwatchGap).Children(func() {
 							for _, t := range list {
 								act := a.tcCustomCard(c.Key(t.ID), p, t, cur == "custom:"+t.Name)
 								switch act {
@@ -365,7 +365,7 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 						}
 						ui.Column(c.Key(key)).Children(func() {
 							tcSectionTitle(c, p, icon, title, sgFieldY)
-							ui.Grid(c).Columns(4).Gap(sgETileGap).Children(func() {
+							ui.Grid(c).Columns(4).Gap(sgSwatchGap).Children(func() {
 								for _, t := range list {
 									if tcPluginCard(c.Key(t.ID), p, t, pluginID == t.ID).Clicked() {
 										a.tcApplyPlugin(t.ID)
@@ -398,7 +398,7 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 				sel = ""
 			}
 			sCard(c.Key("tc-"+mode), p, func() {
-				sgEHead(c, p, title, desc)
+				sgHead(c, p, title, desc)
 				if picked, ok := a.tcThemeSection(c, p, mode, icon, sub, sel, customSel, st.search); ok {
 					var v any
 					if picked != "" {
@@ -511,11 +511,11 @@ func (a *App) tcThemeSection(c *ui.Context, p *theme.Palette, mode string, icon 
 	picked, ok := "", false
 	ui.Column(c).Children(func() {
 		tcSectionTitle(c, p, icon, title, sgFieldY)
-		ui.Grid(c).Columns(4).Gap(sgETileGap).Children(func() {
+		ui.Grid(c).Columns(4).Gap(sgSwatchGap).Children(func() {
 			defSel := selected == "" && !customSel
 			def := tcCardBase(c.Key("default"), p, defSel)
 			def.Label(i18n.T("settings.themeConfig.default", "Default (Built-in)")).Children(func() {
-				ui.Row(c).Gap(sgTight).Margin(0, 0, sgETileY, 0).Children(func() {
+				ui.Row(c).Gap(sgTight).Margin(0, 0, sgSwatchY, 0).Children(func() {
 					for i := 0; i < 3; i++ {
 						ui.Box(c).Size(13, 13).Radius(radiusSm).Border(1, p.MutedForeground.Alpha(0.5)).BorderStyle(ui.BorderDashed)
 					}
@@ -549,7 +549,7 @@ func (a *App) tcThemeSection(c *ui.Context, p *theme.Palette, mode string, icon 
 		})
 		if len(list) == 0 && search != "" {
 			ui.Text(c, i18n.T("settings.themeConfig.noThemesFound", "No themes found matching your search.")).
-				FontSize(13).LineHeight(czDenLH()).TextColor(p.MutedForeground).TextAlign(ui.Center).FillWidth().Padding(sgEEmptyY, 0)
+				FontSize(13).LineHeight(czDenLH()).TextColor(p.MutedForeground).TextAlign(ui.Center).FillWidth().Padding(sgEmptyPadY, 0)
 		}
 	})
 	return picked, ok
@@ -561,7 +561,7 @@ type tcCardKey struct{}
 // ring and tint when selected, hover:border-primary/50 and, unselected,
 // hover:bg-muted/50, with transition-all.
 func tcCardBase(c *ui.Context, p *theme.Palette, selected bool) ui.Element {
-	b := ui.ButtonBase(c).Column().Padding(sgETilePad).Radius(swCardRadius).AlignItems(ui.Stretch).Justify(ui.Start)
+	b := ui.ButtonBase(c).Column().Padding(sgSwatchPad).Radius(swCardRadius).AlignItems(ui.Stretch).Justify(ui.Start)
 	hov := b.Hovered()
 	border := p.Border
 	bg := ui.Transparent
@@ -581,7 +581,7 @@ func tcCardBase(c *ui.Context, p *theme.Palette, selected bool) ui.Element {
 
 // tcSwatches is the row of w-4 h-4 rounded-sm swatches, gap-1, mb-2.
 func tcSwatches(c *ui.Context, colors []string, edge ui.Color, mt float32) {
-	ui.Row(c).Gap(sgTight).Margin(mt, 0, sgETileY, 0).Clip().Children(func() {
+	ui.Row(c).Gap(sgTight).Margin(mt, 0, sgSwatchY, 0).Clip().Children(func() {
 		for i, col := range colors {
 			if i >= 6 {
 				break
@@ -615,7 +615,7 @@ func (a *App) tcCustomCard(c *ui.Context, p *theme.Palette, t api.CustomTheme, s
 	card := tcCardBase(c, p, selected)
 	card.Label(t.DisplayName).Children(func() {
 		v := tcMap(t.Type, t.Base30)
-		ui.Row(c).Gap(sgTight).Margin(0, 0, sgETileY, 0).Children(func() {
+		ui.Row(c).Gap(sgTight).Margin(0, 0, sgSwatchY, 0).Children(func() {
 			for i, col := range []ui.Color{v.background, v.primary, tcC(t.Base30["green"]), tcC(t.Base30["red"]), tcC(t.Base30["purple"])} {
 				ui.Box(c.Key(i)).Size(13, 13).Radius(radiusSm).Border(1, p.Border).Background(col)
 			}
@@ -625,7 +625,7 @@ func (a *App) tcCustomCard(c *ui.Context, p *theme.Palette, t api.CustomTheme, s
 			ui.Text(c, i18n.T("settings.themeUi.basedOn", "Based on: {{name}}", "name", t.BasedOn)).
 				FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
 		}
-		ui.Row(c).Gap(sgTight).Margin(sgETileY, 0, 0, 0).Children(func() {
+		ui.Row(c).Gap(sgTight).Margin(sgSwatchY, 0, 0, 0).Children(func() {
 			edit := tcButton(c.Key("edit"), p, tcBtnGhostIcon, siTcPencil, i18n.T("common.edit", "Edit"), false)
 			del := tcButton(c.Key("delete"), p, tcBtnGhostDestructive, siTcTrash2, i18n.T("common.delete", "Delete"), false)
 			inner = edit.Hovered() || del.Hovered()
@@ -655,7 +655,7 @@ func tcPluginCard(c *ui.Context, p *theme.Palette, t api.PluginTheme, selected b
 			ui.Icon(c, siTcPlug).Size(8.125, 8.125).TextColor(p.MutedForeground)
 			ui.Text(c, i18n.T("settings.themeUi.pluginBadge", "Plugin")).FontSize(10).LineHeight(1.5).TextColor(p.MutedForeground)
 		})
-		tcSwatches(c, t.PreviewColors, ui.RGBA(0, 0, 0, 0.1), sgEBadgeY)
+		tcSwatches(c, t.PreviewColors, ui.RGBA(0, 0, 0, 0.1), sgSwatchBadgeY)
 		tcCardName(c, p, t.DisplayName)
 		if t.Author != "" {
 			ui.Text(c, i18n.T("settings.themeUi.byAuthor", "by {{author}}", "author", t.Author)).
@@ -815,7 +815,7 @@ func (a *App) tcDeleteDialog(c *ui.Context, p *theme.Palette, st *tcPageState) {
 		sc := .95 + .05*v
 		panel.Opacity(v).Scale(sc, sc)
 		panel.Children(func() {
-			ui.Column(c).Gap(sgEHeadY).Children(func() {
+			ui.Column(c).Gap(sgDialogTextY).Children(func() {
 				ui.Text(c, i18n.T("settings.themeEditor.deleteTitle", "Delete Custom Theme")).FontSize(swTitleSize).FontWeight(600).
 					LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
 				ui.Text(c, i18n.T("settings.themeEditor.deleteDescription", "Are you sure you want to delete \"{{name}}\"? This action cannot be undone.", "name", st.delTheme.DisplayName)).

@@ -227,7 +227,7 @@ func aboutSection(c *ui.Context, fn func()) ui.Element {
 // CardDescription.
 func aboutHeader(c *ui.Context, p *theme.Palette, icon func(), title string, desc func()) {
 	aboutSection(c, func() {
-		ui.Column(c).Gap(sgEHeadY).Children(func() {
+		ui.Column(c).Gap(sgDialogTextY).Children(func() {
 			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				if icon != nil {
 					icon()
@@ -595,7 +595,7 @@ func (a *App) aboutRestartDialog(c *ui.Context, p *theme.Palette, st *aboutPage,
 				sc := .95 + .05*v
 				panel.Opacity(v).Scale(sc, sc)
 				panel.Children(func() {
-					ui.Column(c).Gap(sgEHeadY).Children(func() {
+					ui.Column(c).Gap(sgDialogTextY).Children(func() {
 						ui.Text(c, T("updater.restartConfirm.title", "Restart to Apply Update?")).FontSize(swTitleSize).FontWeight(600).
 							LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
 						ui.Text(c, T("updater.restartConfirm.description", "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)

@@ -75,6 +75,7 @@ const (
 	sgStep12 = 12
 	sgStep16 = 16
 	sgStep20 = 20
+	sgStep24 = 24
 )
 
 // sgCardBG is a settings card's fill.
@@ -160,6 +161,245 @@ func sgPadY() float32 {
 		return sgCardPadY * 1.5
 	}
 	return sgCardPadY
+}
+
+// The pieces of particular pages: forms, lists, tables, menus, tabs,
+// notices and empty states. Every page that draws one uses its name here.
+const (
+	// Forms and text.
+	sgTight        = 4                                   // the tightest step: an icon beside a small label, small text stacked tight, a tag's sides
+	sgHintY        = 6                                   // a field → the hint under it
+	sgFieldsY      = 16                                  // one labelled field → the next, inside a card (a form's fields)
+	sgFieldX       = 12                                  // fields side by side in a card (the Activity Recorder's number fields)
+	sgInputPadY    = 3                                   // a text field's top and bottom (its height is swControlH)
+	sgInputIcon    = 16                                  // a leading icon in an input
+	sgInputIconPad = sgInputPadX + sgInputIcon + sgIconX // an input's text start after its leading icon
+	sgSearchInsetX = 32                                  // a search input's left side, room for its icon
+	sgAreaH        = 52                                  // a multi-line text field's least height
+	sgAreaPadY     = 6                                   // its top and bottom (its sides are sgInputPadX)
+	sgIndentX      = 24                                  // an option nested under a checkbox: the box and its gap
+	sgNudgeY       = 2                                   // an icon dropped to sit on its text's first line
+	sgDialogTextY  = 6                                   // a dialog's title → its description
+
+	// An indented sub-form under the option that opens it (a proxy's
+	// fields under Enable Proxy): a rule sgSubformX in from the card's
+	// text, the fields sgSubformPadX past the rule.
+	sgSubformX    = 6
+	sgSubformRule = 2
+	sgSubformPadX = 12
+
+	// Lists and tables.
+	sgListGap      = 8   // one item card of a list on the page → the next (an MCP server, a skill, a plugin, a hook, a task)
+	sgCardListGap  = 10  // one item of a list inside a card → the next
+	sgCellPadX     = 12  // a table cell → the next column
+	sgCellPadY     = 6   // a table row's top and bottom
+	sgScrollGutter = 10  // a scrolling card body's right side, room for the scroll bar
+	sgSplitListW   = 208 // the providers list beside the provider's card
+	sgHeadMinW     = 180 // a card header's title before its buttons wrap below it
+	sgCheckBadge   = 16  // the check on a selected choice's corner
+	sgSelected     = 2   // a choice's border when it can be selected (an app icon)
+
+	// Empty and loading states.
+	sgEmptyPadY     = 24  // an empty or loading state's top and bottom, inside a card
+	sgEmptyPageY    = 40  // a page-wide empty, loading or error state's top and bottom
+	sgEmptyIconY    = 12  // an empty state's icon → its text
+	sgEmptyTextY    = 6   // an empty state's text → the line under it
+	sgLoadingH      = 208 // a card still loading its rows
+	sgSupportEmptyH = 168 // the support chat's empty state
+	sgPreviewMinH   = 78  // the support export preview's least height
+
+	// Popovers and menus.
+	sgMenuGap      = 4 // a popover → the trigger it hangs from
+	sgMenuItemPadX = 6 // a menu item's sides
+	sgMenuItemPadY = 4 // a menu item's top and bottom
+
+	// Chips, tags, dots and code.
+	sgChipGap    = 4 // chips and tags side by side (and their wrapped rows)
+	sgChipIconX  = 4 // a chip's icon → its label
+	sgTagRadius  = 4 // a tag's, a bar's corners
+	sgPill       = 999
+	sgDot        = 8 // a status dot
+	sgDotSm      = 6 // a small status dot
+	sgCodePadX   = 6 // an inline code box's sides (a server's command, a path, an event key)
+	sgCodePadY   = 3 // its top and bottom
+	sgCodeRadius = 4 // its corners
+
+	// Tab strips.
+	sgTabsPad    = 3  // a tab strip's inset around its tabs
+	sgTabsRadius = 7  // a tab strip's corners
+	sgTabPadX    = 10 // a tab's sides
+	sgTabPadY    = 5  // a tab's top and bottom
+	sgTabRadius  = 4  // a tab's corners: sgTabsRadius - sgTabsPad
+
+	// Boxes inside a card.
+	sgNotePad      = 10 // a notice inside or under a card (an error, a hint): its padding
+	sgNoteRadius   = 6  // its corners
+	sgNoteIconY    = 2  // its icon's drop, so the icon sits on the first line
+	sgNestPad      = 10 // a box nested in a card (a hook's rule, an expanded detail): its padding
+	sgNestGap      = 8  // the pieces inside it
+	sgNestRadius   = 6  // its corners
+	sgTilePad      = 8  // a small bordered tile in a card (a stat, a permission, a session)
+	sgSwatchGap    = 10 // the theme tiles of the Color Scheme grid
+	sgSwatchPad    = 10 // a theme tile's inside
+	sgSwatchY      = 6  // the lines of a theme tile
+	sgSwatchBadgeY = 16 // room above a theme tile's swatches for the badge over them
+
+	// Small buttons.
+	sgButtonIconPadX = 8  // a small button's sides when it leads with an icon
+	sgTinyBtn        = 20 // a text-xs ghost button's height (View Content, the trash can)
+	sgTinyPad        = 8  // its sides
+	sgIconBtn        = 23 // a card's icon-only button (a plugin's or a hook's trash can)
+
+	// Charts and gauges.
+	sgBarGap       = 1   // the bars of a chart
+	sgHalf         = 0.5 // a heatmap cell's nudge onto the pixel grid
+	sgRtkGaugeLift = 39  // the Token Savings gauge's figure, raised into its arc
+
+	// sgChromeH is what the window spends above a settings page's scroll
+	// area (the section header and the window's top), so a page that fills
+	// the window's height (Providers) knows its own.
+	sgChromeH = 49.75 + 56.25
+)
+
+// ---- pieces ----
+
+// sgHead is a card's heading: its title over its description, sgTextY
+// apart, as one piece of the card's stack.
+func sgHead(c *ui.Context, p *theme.Palette, title, desc string) ui.Element {
+	return ui.Column(c).Gap(sgTextY).Children(func() {
+		sH3(c, p, title, 0)
+		if desc != "" {
+			sDesc(c, p, desc, 0)
+		}
+	})
+}
+
+// sgIconHead is a card's header: its icon and title, the description under
+// them sgFieldY apart.
+func sgIconHead(c *ui.Context, p *theme.Palette, icon *ui.SVG, title, desc string) ui.Element {
+	return ui.Column(c).Gap(sgFieldY).Children(func() {
+		g5Hdr(c, p, icon, title, sgInlineX)
+		if desc != "" {
+			sDesc(c, p, desc, 0)
+		}
+	})
+}
+
+// sgRowsCard is a card whose header (a title and its description) sits
+// over rows drawn with sRowOf, ruled like an sGroup's: the header is
+// sgCardPadX in, like the rows' text, and a hairline parts it from them.
+func sgRowsCard(c *ui.Context, p *theme.Palette, head, rows func()) ui.Element {
+	return sgCardBox(c, p).Children(func() {
+		prev, n := sGroupRows, 0
+		if head != nil {
+			ui.Column(c).Padding(sgPadY(), sgCardPadX, sgRowPadY, sgCardPadX).Gap(sgTight).Children(head)
+			n = 1
+		}
+		sGroupRows = &n
+		rows()
+		sGroupRows = prev
+	})
+}
+
+// sgList is a page-level list of item cards, sgListGap apart: one block
+// spanning the page column.
+func sgList(c *ui.Context, fn func()) ui.Element {
+	return sgBlock(c, fn).Gap(sgListGap)
+}
+
+// sgFillList is a list that fills the rest of a window-sized page and
+// scrolls in place under the page's pinned controls (the plugins lists):
+// one block spanning the page column, its scroll inside it.
+func sgFillList(c *ui.Context, key string, fn func()) ui.Element {
+	return sgBlock(c, func() {
+		ui.Scroll(c.Key(key)).Grow(1).MinHeight(0).Children(fn)
+	}).Grow(1).MinHeight(0)
+}
+
+// sgToolbar is a page-level row of controls (a search field, a select,
+// buttons) spanning the page column: its first control starts on the
+// cards' left edge and its last ends on their right edge. It returns the
+// row, so a caller can justify it.
+func sgToolbar(c *ui.Context, fn func()) ui.Element {
+	var row ui.Element
+	sgBlock(c, func() {
+		row = ui.Row(c).AlignItems(ui.Center).Gap(sgInlineX).Children(fn)
+	})
+	return row
+}
+
+// sgEmpty is an empty, loading or error state on the page column: a
+// centred column sgEmptyPageY from what is above and below it.
+func sgEmpty(c *ui.Context, fn func()) ui.Element {
+	return sgBlock(c, func() {
+		ui.Column(c).AlignItems(ui.Center).Padding(sgEmptyPageY, 0).Children(fn)
+	})
+}
+
+// sgSpinner is a page (or a list) still loading: the spinner, size big,
+// in an sgEmpty.
+func sgSpinner(c *ui.Context, p *theme.Palette, size float32) ui.Element {
+	return sgEmpty(c, func() {
+		ic := ui.Icon(c, siLoaderCircle).Size(size, size).TextColor(p.MutedForeground)
+		g4Spin(ic, ic)
+	})
+}
+
+// sgEmptyIcon is an empty state's faded icon, sgEmptyIconY over its text.
+func sgEmptyIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, size float32) ui.Element {
+	return ui.Icon(c, icon).Size(size, size).TextColor(p.MutedForeground).Opacity(0.5).Margin(0, 0, sgEmptyIconY, 0)
+}
+
+// sgGroupHead is the heading of a group in a list (the skills of one
+// source, the plugins of one kind): an icon, its label and a count, in
+// line with the cards' text.
+func sgGroupHead(c *ui.Context, fn func()) ui.Element {
+	return ui.Row(c).Padding(0, sgRule+sgCardPadX).Gap(sgIconX).AlignItems(ui.Center).Children(fn)
+}
+
+// sgListGroup is a group in a list: its heading over its cards, sgTitleGap
+// under the heading and sgListGap between the cards.
+func sgListGroup(c *ui.Context, head, fn func()) ui.Element {
+	return sgMark(sgProbeSection, ui.Column(c).Gap(sgTitleGap)).Children(func() {
+		sgGroupHead(c, head)
+		ui.Column(c).Gap(sgListGap).Children(fn)
+	})
+}
+
+// sgTabs is a tab strip (Radix TabsList): the muted box, sgTabsPad round
+// its tabs.
+func sgTabs(c *ui.Context, p *theme.Palette) ui.Element {
+	return ui.Row(c).Padding(sgTabsPad).Radius(sgTabsRadius).Background(p.Muted).AlignItems(ui.Center)
+}
+
+// sgNote is a notice box (an error, a hint): an icon beside its text,
+// sgNotePad inside its border.
+func sgNote(c *ui.Context, border, bg ui.Color) ui.Element {
+	return ui.Row(c).Padding(sgNotePad).Radius(sgNoteRadius).Border(sgRule, border).Background(bg).Gap(sgIconX).AlignItems(ui.Start)
+}
+
+// sgRowFree is a row of the group (sGroup) being drawn whose title column
+// is free-form (left: a title, its hints, an error) beside its control
+// (right): sRow's padding, height, hairline and probes.
+func sgRowFree(c *ui.Context, p *theme.Palette, left, right func()) ui.Element {
+	sgRowRule(c, p)
+	return ui.Column(c).Padding(sgRowPadY, sgCardPadX).Justify(ui.Center).MinHeight(sgRowH).Children(func() {
+		ui.Row(c).Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween).MinHeight(swControlH).Children(func() {
+			sgMark(sgProbeRowText, ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY)).Children(left)
+			sgMark(sgProbeRowCtl, ui.Row(c).Shrink(0).Gap(sgIconX).AlignItems(ui.Center).Justify(ui.End)).Children(right)
+		})
+	})
+}
+
+// sgCardHead is an item card's head: its title column (grown) beside
+// its controls (right), sgRowGapX apart.
+func sgCardHead(c *ui.Context, left, right func()) ui.Element {
+	return ui.Row(c).AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(sgRowGapX).Children(func() {
+		ui.Column(c).Gap(sgTextY).Grow(1).Shrink(1).MinWidth(0).Children(left)
+		if right != nil {
+			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(right)
+		}
+	})
 }
 
 // ---- probe ----

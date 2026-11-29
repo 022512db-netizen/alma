@@ -70,7 +70,7 @@ type netSRingKey struct{}
 // field (dark: input/30), placeholder muted-foreground/60, and the
 // focus-visible border-ring + 3px ring/50 (transition 150ms).
 func netSInputStyle(in ui.Element, p *theme.Palette) ui.Element {
-	in.Height(swControlH).Padding(0, 9.75).Radius(swCardRadius).
+	in.Height(swControlH).Padding(0, sgStep10).Radius(swCardRadius).
 		FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
 		PlaceholderColor(p.MutedForeground.Alpha(0.6)).
 		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
@@ -221,7 +221,7 @@ func netSSlider(c *ui.Context, p *theme.Palette, key, label string, value *float
 // netSScale is the slider's flex justify-between text-xs muted scale,
 // mt-1.
 func netSScale(c *ui.Context, p *theme.Palette, labels ...string) {
-	ui.Row(c).Justify(ui.SpaceBetween).Margin(3.25, 0, 0, 0).Children(func() {
+	ui.Row(c).Justify(ui.SpaceBetween).Margin(sgStep4, 0, 0, 0).Children(func() {
 		for _, l := range labels {
 			ui.Text(c, l).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 		}
@@ -243,8 +243,8 @@ func netSNativeSelect(c *ui.Context, p *theme.Palette, id, value string, opts []
 		border = ui.Hex("#4b5563")
 	}
 	picked, ok := "", false
-	b := ui.ButtonBase(c.Key("nsel-"+id)).Height(33).Padding(2, 2, 0, 13.6).Radius(swCardRadius).
-		Border(1, border).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6.5).Label(cur)
+	b := ui.ButtonBase(c.Key("nsel-"+id)).Height(33).Padding(sgStep2, sgStep2, 0, sgStep12).Radius(swCardRadius).
+		Border(1, border).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgStep6).Label(cur)
 	if p.Dark {
 		b.Background(ui.Hex("#3b3b3b"))
 	} else {

@@ -79,12 +79,12 @@ func (a *App) settingsPeople(c *ui.Context, p *theme.Palette) {
 
 	sgStack(c, func() {
 		sCard(c.Key("people-hdr"), p, func() {
-			sgDHead(c, p, siPeopleUsers, T("settings.people.title", "People Profiles"), T("settings.people.description", ""))
+			sgIconHead(c, p, siPeopleUsers, T("settings.people.title", "People Profiles"), T("settings.people.description", ""))
 			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Start).Children(func() {
 				ui.Box(c).Grow(1).MinWidth(0).Children(func() {
 					g5Input(c, p, &st.search, T("settings.people.searchPlaceholder", "Search people...")).
-						PaddingStart(sgDInputIconPad).FillWidth()
-					ui.Icon(c, siPeopleSearch).Size(sgDIcon, sgDIcon).TextColor(p.MutedForeground).Absolute().Left(sgInputPadX).Top((swControlH - sgDIcon) / 2).IgnoreInput(true)
+						PaddingStart(sgInputIconPad).FillWidth()
+					ui.Icon(c, siPeopleSearch).Size(sgInputIcon, sgInputIcon).TextColor(p.MutedForeground).Absolute().Left(sgInputPadX).Top((swControlH - sgInputIcon) / 2).IgnoreInput(true)
 				})
 				if g5Button(c.Key("add"), p, g5Btn{v: g5Primary, sm: true, icon: siPeoplePlus, iconGap: 3.25}, T("settings.people.addPerson", "Add Person")).Clicked() {
 					st.editing = &peopleEdit{}
@@ -104,9 +104,9 @@ func (a *App) settingsPeople(c *ui.Context, p *theme.Palette) {
 			switch {
 			case !st.loaded:
 				ui.Text(c, T("settings.people.loading", "Loading...")).FontSize(13).LineHeight(czDenLH()).TextColor(p.MutedForeground).
-					TextAlign(ui.Center).FillWidth().Padding(sgDEmptyY, 0)
+					TextAlign(ui.Center).FillWidth().Padding(sgEmptyPadY, 0)
 			case len(filtered) == 0:
-				ui.Column(c).AlignItems(ui.Center).Padding(sgDEmptyY, 0).Children(func() {
+				ui.Column(c).AlignItems(ui.Center).Padding(sgEmptyPadY, 0).Children(func() {
 					fg := g5Gray300
 					if p.Dark {
 						fg = g5Gray600

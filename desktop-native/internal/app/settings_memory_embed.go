@@ -356,7 +356,7 @@ func (a *App) memEmbedPopover(c *ui.Context, p *theme.Palette, st *memState, tri
 				si := 0
 				for i, r := range rows {
 					if r.header != "" {
-						ui.Row(c.Key(fmt.Sprint("h", i))).Height(25.75).Padding(0, sgIconX).Gap(sgHintY).AlignItems(ui.Center).Children(func() {
+						ui.Row(c.Key(fmt.Sprint("h", i))).Height(25.75).Padding(0, sgIconX).Gap(sgTight).AlignItems(ui.Center).Children(func() {
 							if r.local {
 								ui.Icon(c, siMemHardDrive).Size(13, 13).TextColor(p.MutedForeground)
 							} else {

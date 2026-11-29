@@ -164,7 +164,7 @@ func (a *App) tcEditorDialog(c *ui.Context, p *theme.Palette, st *tcPageState) {
 		// window shorter than the editor kept it from overflowing past the
 		// top, under the traffic lights (Lifesign).
 		panel := ui.Column(c.Key("tc-editor-panel")).Absolute().Left((ww-w)/2).Top(wh/2).Width(w).MaxHeight(wh*0.9).
-			Padding(16.25).Gap(sgStep10).Radius(12.125).Border(1, edge).Background(bg).
+			Padding(sgStep16).Gap(sgStep10).Radius(12.125).Border(1, edge).Background(bg).
 			Shadow(n1DlgShadow(p.Dark)).TransformOrigin(0.5, 0.5)
 		if h := panel.Bounds().H; h > 0 {
 			panel.Top(max(0, (wh-h)/2))
@@ -228,7 +228,7 @@ func (a *App) tcEditorLeft(c *ui.Context, p *theme.Palette, e *tcEditor) {
 			in := ui.TextInputBase(c.Key("tc-ed-name"), &e.displayName).Placeholder("My Custom Theme").
 				PlaceholderColor(p.MutedForeground.Alpha(0.6)).TextColor(fg).FontSize(textSm).LineHeight(lhSm).
 				Height(swControlH).Radius(radiusMd).Border(1, p.Input).Background(ui.Transparent).
-				Padding(0, 9.75).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+				Padding(0, sgStep10).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 			if p.Dark {
 				in.Background(p.Input.Alpha(0.3))
 			}
@@ -497,7 +497,7 @@ func (a *App) tcAdvancedMode(c *ui.Context, p *theme.Palette, e *tcEditor) {
 				ta := x2TaArea(c.Key("tc-import-text"), p, &e.importText, 104).
 					Placeholder(T("settings.themeEditor.importPlaceholder", "Paste your NvChad theme Lua code here...")).
 					PlaceholderColor(p.MutedForeground).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(fg).
-					Padding(6.5, 9.75).Radius(radiusMd).Border(1, p.Input).Background(ui.Transparent).
+					Padding(sgStep6, sgStep10).Radius(radiusMd).Border(1, p.Input).Background(ui.Transparent).
 					Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 				if p.Dark {
 					ta.Background(p.Input.Alpha(0.3))
@@ -685,7 +685,7 @@ func tcThemePreview(c *ui.Context, name, typ string, b30, b16 map[string]string)
 		})
 		ui.Row(c).Height(169).AlignItems(ui.Stretch).Children(func() {
 			ui.Column(c).Width(78).Shrink(0).Background(v.sidebar).BorderWidth(0, 1, 0, 0).BorderColor(v.sidebarBorder).
-				Padding(6.5).Gap(sgStep4).Children(func() {
+				Padding(sgStep6).Gap(sgStep4).Children(func() {
 				ui.Text(c, "Selected Item").FontSize(textXs).LineHeight(lhXs).Padding(sgStep4, sgStep6).Radius(3.25).
 					Background(v.sidebarAccent).TextColor(v.sidebarAccFg)
 				ui.Text(c, "Menu Item 1").FontSize(textXs).LineHeight(lhXs).Padding(sgStep4, sgStep6).TextColor(v.sidebarFg)

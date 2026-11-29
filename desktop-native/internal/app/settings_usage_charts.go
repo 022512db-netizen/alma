@@ -243,7 +243,7 @@ func (a *App) usSHeatmap(c *ui.Context, p *theme.Palette, st *usSState, data []a
 						ui.Text(c, "Less").FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).Margin(0, sgStep6, 0, 0)
 						for i, col := range colors {
 							ui.Box(c.Key(i)).Size(usSBlock, usSBlock).Children(func() {
-								block("s", col).Margin(-sgEHalf, 0, 0, -sgEHalf)
+								block("s", col).Margin(-sgHalf, 0, 0, -sgHalf)
 							})
 						}
 						ui.Text(c, "More").FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).Margin(0, 0, 0, sgStep6)
@@ -265,7 +265,7 @@ func (a *App) usSAreaChart(c *ui.Context, p *theme.Palette, st *usSState, data [
 	for _, d := range data {
 		maxCost = max(maxCost, d.Cost)
 	}
-	ui.Row(c.Key("area")).Height(200).Gap(sgEBarGap).AlignItems(ui.End).Children(func() {
+	ui.Row(c.Key("area")).Height(200).Gap(sgBarGap).AlignItems(ui.End).Children(func() {
 		for _, d := range data {
 			h := float32(d.Cost / maxCost * 200)
 			bar := ui.Box(c.Key(d.Date)).Grow(1).Basis(0).MinWidth(0).Height(h)

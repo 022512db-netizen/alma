@@ -236,12 +236,12 @@ func (a *App) chEmailAccounts(c *ui.Context, p *theme.Palette, em *chEmailState)
 	T := i18n.T
 	f := &em.form
 	chCard(c, p, sgStackY, func() {
-		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgListGap).Children(func() {
+		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgCardListGap).Children(func() {
 			ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
 				chH3Icon(c, p, siChMail, T("channels.email.title", "Email Accounts"))
 				ui.Text(c, T("channels.email.description", "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Margin(sgTextY, 0, 0, 0)
 			})
-			if wsButton(c.Key("add-acc"), p, btnOutline, siChPlus, sgHintY, T("channels.email.addAccount", "Add account"), 26, false, false).Clicked() {
+			if wsButton(c.Key("add-acc"), p, btnOutline, siChPlus, sgTight, T("channels.email.addAccount", "Add account"), 26, false, false).Clicked() {
 				if em.showAdd && em.editingID == "" {
 					em.showAdd = false
 				} else {
@@ -250,7 +250,7 @@ func (a *App) chEmailAccounts(c *ui.Context, p *theme.Palette, em *chEmailState)
 			}
 		})
 		if em.showAdd {
-			ui.Column(c.Key("em-form")).Gap(sgListGap).Padding(sgStackY).Radius(swCardRadius).Border(1, p.Border).Children(func() {
+			ui.Column(c.Key("em-form")).Gap(sgCardListGap).Padding(sgStackY).Radius(swCardRadius).Border(1, p.Border).Children(func() {
 				field := func(key string, v *string, ph string, w float32) ui.Element {
 					in := g2Input(c.Key(key), p, v, ph, 0)
 					if w > 0 {
@@ -272,8 +272,8 @@ func (a *App) chEmailAccounts(c *ui.Context, p *theme.Palette, em *chEmailState)
 						})
 					})
 				}
-				ui.Column(c).Gap(sgListGap).Children(func() {
-					ui.Row(c).Gap(sgListGap).Children(func() {
+				ui.Column(c).Gap(sgCardListGap).Children(func() {
+					ui.Row(c).Gap(sgCardListGap).Children(func() {
 						field("name", &f.name, T("channels.email.accountName", "Account name"), 0)
 						prev := f.email
 						in := field("email", &f.email, "you@example.com", 0)
@@ -281,11 +281,11 @@ func (a *App) chEmailAccounts(c *ui.Context, p *theme.Palette, em *chEmailState)
 							f.chEmailFill()
 						}
 					})
-					ui.Row(c).Gap(sgListGap).Children(func() {
+					ui.Row(c).Gap(sgCardListGap).Children(func() {
 						hostRow("imap", &f.imapHost, &f.imapPort, "imap.example.com", "993", &f.imapTLS)
 						hostRow("smtp", &f.smtpHost, &f.smtpPort, "smtp.example.com", "465", &f.smtpTLS)
 					})
-					ui.Row(c).Gap(sgListGap).Children(func() {
+					ui.Row(c).Gap(sgCardListGap).Children(func() {
 						field("user", &f.username, T("channels.email.username", "Username"), 0)
 						field("pass", &f.password, T("channels.email.password", "Password"), 0).Password()
 					})
@@ -294,7 +294,7 @@ func (a *App) chEmailAccounts(c *ui.Context, p *theme.Palette, em *chEmailState)
 				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 					busy := em.formBusy != ""
 					noPass := f.password == "" && em.editingID == ""
-					if wsButton(c.Key("test"), p, btnOutline, nil, sgHintY, T("channels.email.test", "Test connection"), 26,
+					if wsButton(c.Key("test"), p, btnOutline, nil, sgTight, T("channels.email.test", "Test connection"), 26,
 						busy || f.email == "" || noPass, em.formBusy == "test").Clicked() {
 						a.chEmailTest(em)
 					}
@@ -302,11 +302,11 @@ func (a *App) chEmailAccounts(c *ui.Context, p *theme.Palette, em *chEmailState)
 					if em.editingID != "" {
 						saveLabel = T("common.save", "Save")
 					}
-					if wsButton(c.Key("save"), p, btnPrimary, nil, sgHintY, saveLabel, 26,
+					if wsButton(c.Key("save"), p, btnPrimary, nil, sgTight, saveLabel, 26,
 						busy || f.email == "" || noPass || f.imapHost == "" || f.smtpHost == "", em.formBusy == "save").Clicked() {
 						a.chEmailSave(em)
 					}
-					if em.editingID != "" && wsButton(c.Key("cancel"), p, btnGhost, nil, sgHintY, T("common.cancel", "Cancel"), 26, busy, false).Clicked() {
+					if em.editingID != "" && wsButton(c.Key("cancel"), p, btnGhost, nil, sgTight, T("common.cancel", "Cancel"), 26, busy, false).Clicked() {
 						em.form, em.editingID, em.showAdd, em.formError, em.formResult = chNewEmailForm(), "", false, "", ""
 					}
 					if em.formResult != "" {
@@ -346,7 +346,7 @@ func (a *App) chEmailAccountRow(c *ui.Context, p *theme.Palette, em *chEmailStat
 			a.update(func() { a.chEmailLoadAccounts(em) })
 		}()
 	}
-	ui.Row(c).Gap(sgListGap).AlignItems(ui.Center).Padding(sgListItemPad).Radius(swCardRadius).Border(1, p.Border).Children(func() {
+	ui.Row(c).Gap(sgCardListGap).AlignItems(ui.Center).Padding(sgListItemPad).Radius(swCardRadius).Border(1, p.Border).Children(func() {
 		dot := p.MutedForeground.Alpha(0.4)
 		switch acc.Status {
 		case "connected":
@@ -540,7 +540,7 @@ func (a *App) chEmailInbox(c *ui.Context, p *theme.Palette, em *chEmailState) {
 			ui.Text(c, T("channels.email.inboxEmpty", "Nothing here.")).Padding(sgEmptyPadY, 0).TextAlign(ui.Center).
 				FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 		default:
-			ui.Column(c).Gap(sgHintY).Children(func() {
+			ui.Column(c).Gap(sgTight).Children(func() {
 				for _, it := range em.inbox {
 					a.chEmailItem(c.Key("item-"+it.ID), p, em, it)
 				}
@@ -643,7 +643,7 @@ func (a *App) chEmailDetail(c *ui.Context, p *theme.Palette, em *chEmailState, i
 			if p.Dark {
 				bg = ui.Hex("#451a03").Alpha(0.2)
 			}
-			ui.Column(c.Key("draft")).Gap(sgHintY).Padding(sgInlineX).Radius(radiusMd).Border(1, ui.Hex("#fcd34d").Alpha(0.6)).Background(bg).Children(func() {
+			ui.Column(c.Key("draft")).Gap(sgTight).Padding(sgInlineX).Radius(radiusMd).Border(1, ui.Hex("#fcd34d").Alpha(0.6)).Background(bg).Children(func() {
 				ui.Text(c, T("channels.email.draftTo", "To: {{to}}", "to", strings.Join(d.Draft.To, ", "))+" — "+d.Draft.Subject).
 					FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground)
 				ui.Scroll(c.Key("draft-body")).MaxHeight(104).Children(func() {
@@ -654,10 +654,10 @@ func (a *App) chEmailDetail(c *ui.Context, p *theme.Palette, em *chEmailState, i
 					if busy {
 						icon = nil
 					}
-					if wsButton(c.Key("send"), p, btnPrimary, icon, sgHintY, T("channels.email.confirmSend", "Confirm & send"), 26, busy, busy).Clicked() && !busy && client != nil {
+					if wsButton(c.Key("send"), p, btnPrimary, icon, sgTight, T("channels.email.confirmSend", "Confirm & send"), 26, busy, busy).Clicked() && !busy && client != nil {
 						a.chEmailItemAction(em, id, func() error { return client.CHEmailSendDraft(a.ctx, id) })
 					}
-					if wsButton(c.Key("discard"), p, btnGhost, siChX, sgHintY, T("channels.email.discardDraft", "Discard draft"), 26, busy, false).Clicked() && !busy && client != nil {
+					if wsButton(c.Key("discard"), p, btnGhost, siChX, sgTight, T("channels.email.discardDraft", "Discard draft"), 26, busy, false).Clicked() && !busy && client != nil {
 						a.chEmailItemAction(em, id, func() error { return client.CHEmailClearDraft(a.ctx, id) })
 					}
 				})

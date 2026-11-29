@@ -557,9 +557,9 @@ func (a *App) hkEventSelect(c *ui.Context, p *theme.Palette, st *hkState, avail 
 	}
 	open := ss.open
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
-		panel.Margin(4+3.25, 0, 0, 0)
+		panel.Margin(sgMenuOffset, 0, 0, 0)
 		tw := trig.Bounds().W
-		panel.MinWidth(max(tw+2, 104)).MaxHeight(300).Padding(3.25).Radius(radiusMd).Clip().
+		panel.MinWidth(max(tw+2, 104)).MaxHeight(300).Padding(sgStep4).Radius(radiusMd).Clip().
 			Background(p.Popover).Border(1, p.Border).
 			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
 		_, wh := c.Size()
@@ -587,9 +587,9 @@ func (a *App) hkEventSelect(c *ui.Context, p *theme.Palette, st *hkState, avail 
 		panel.Children(func() {
 			ui.Scroll(c).Children(func() {
 				for i, v := range avail {
-					it := ui.ButtonBase(c.Key(v)).Padding(4.875, 26, 4.875, 6.5).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Start).Label(v)
+					it := ui.ButtonBase(c.Key(v)).Padding(sgMenuItemPadY, sgMenuCheckX, sgMenuItemPadY, sgMenuItemPadX).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Start).Label(v)
 					if i < len(avail)-1 {
-						it.Margin(0, 0, 1.625, 0)
+						it.Margin(0, 0, sgStep2, 0)
 					}
 					if it.Hovered() {
 						st.hl = i

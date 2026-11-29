@@ -71,7 +71,7 @@ func (a *App) settingsNavList(c *ui.Context, p *theme.Palette) {
 
 // settingsNavHeading is a group's muted text-xs heading.
 func settingsNavHeading(c *ui.Context, p *theme.Palette, label string) {
-	ui.Text(c, label).Padding(13, 19.5, 3.25, 19.5).FontSize(textXs).LineHeight(lhXs).FontWeight(500).
+	ui.Text(c, label).Padding(sgStep12, sgStep20, sgStep4, sgStep20).FontSize(textXs).LineHeight(lhXs).FontWeight(500).
 		TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 }
 
@@ -370,11 +370,11 @@ func (a *App) settingsResults(c *ui.Context, p *theme.Palette) {
 		s.srch.sel = 0
 	}
 	if len(s.srch.hits) == 0 {
-		ui.Text(c, i18n.T("settings.noSettingsFound", "No settings found")).Padding(13, 19.5).
+		ui.Text(c, i18n.T("settings.noSettingsFound", "No settings found")).Padding(sgStep12, sgStep20).
 			FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).TextAlign(ui.Start)
 		return
 	}
-	ui.Column(c).Padding(0, 0, 6.5, 0).Children(func() {
+	ui.Column(c).Padding(0, 0, sgStep6, 0).Children(func() {
 		for i, h := range s.srch.hits {
 			a.settingsResultRow(c.Key("hit-"+h.id), p, h, i == s.srch.sel)
 		}
@@ -384,7 +384,7 @@ func (a *App) settingsResults(c *ui.Context, p *theme.Palette) {
 
 func (a *App) settingsResultRow(c *ui.Context, p *theme.Palette, h settingsHit, sel bool) {
 	s := &a.sw
-	b := ui.ButtonBase(c).Padding(6.5, 19.5).Gap(1.625).Column().AlignItems(ui.Stretch).Label(h.title)
+	b := ui.ButtonBase(c).Padding(sgStep6, sgStep20).Gap(sgStep2).Column().AlignItems(ui.Stretch).Label(h.title)
 	fg := p.SidebarForeground
 	if sel || b.Hovered() {
 		b.Background(p.SidebarAccent)

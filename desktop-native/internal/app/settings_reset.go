@@ -293,7 +293,7 @@ func sResetButton(c *ui.Context, p *theme.Palette) ui.Element {
 
 // sBadge is a small muted pill after a row's title ("Custom", a size).
 func sBadge(c *ui.Context, p *theme.Palette, text string, fg, bg ui.Color) {
-	ui.Box(c).Padding(0, 4.875).Radius(4).Background(bg).Shrink(0).Children(func() {
+	ui.Box(c).Padding(0, sgStep4).Radius(4).Background(bg).Shrink(0).Children(func() {
 		ui.Text(c, text).FontSize(10.5).FontWeight(500).LineHeight(1.5).TextColor(fg).NoWrap()
 	})
 }
@@ -311,10 +311,10 @@ func sSegmented(c *ui.Context, p *theme.Palette, id, value string, opts []selOpt
 	if p.Dark {
 		track = p.Input.Alpha(0.5)
 	}
-	ui.Row(c.Key("seg-" + id)).Padding(2.4375).Gap(1.625).Radius(radiusMd + 1).Background(track).Shrink(0).Children(func() {
+	ui.Row(c.Key("seg-" + id)).Padding(sgStep2).Gap(sgStep2).Radius(radiusMd + 1).Background(track).Shrink(0).Children(func() {
 		for i, o := range opts {
 			on := o.value == value
-			b := ui.ButtonBase(c.Key(o.value)).Height(swControlH-4.875).Padding(0, 9.75).Radius(radiusMd - 1).Gap(4.875).
+			b := ui.ButtonBase(c.Key(o.value)).Height(swControlH-4.875).Padding(0, sgStep10).Radius(radiusMd - 1).Gap(sgStep4).
 				Justify(ui.Center).AlignItems(ui.Center).Label(o.label).Selected(on)
 			fg := p.MutedForeground
 			switch {

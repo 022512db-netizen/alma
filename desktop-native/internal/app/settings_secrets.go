@@ -81,7 +81,7 @@ func (a *App) settingsSecrets(c *ui.Context, p *theme.Palette) {
 			})
 		})
 		if len(st.list) == 0 {
-			sgCardBox(c, p).Padding(sgEEmptyY, sgCardPadX).Gap(sgIconX).AlignItems(ui.Center).
+			sgCardBox(c, p).Padding(sgEmptyPadY, sgCardPadX).Gap(sgIconX).AlignItems(ui.Center).
 				BorderStyle(ui.BorderDashed).Background(ui.Transparent).NoShadow().Children(func() {
 				ui.Icon(c, siSec16KeyRound).Size(20, 20).TextColor(p.MutedForeground)
 				ui.Text(c, T("settings.secrets.empty", "No secrets yet.")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)

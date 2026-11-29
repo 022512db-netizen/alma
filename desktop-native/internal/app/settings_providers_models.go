@@ -442,7 +442,7 @@ func (a *App) provModelList(c *ui.Context, p *theme.Palette, st *provState, prov
 		ui.Column(c).Children(func() {
 			for i, m := range models {
 				mid := provMID(m)
-				row := ui.Row(c.Key("row-"+mid)).Height(48).Padding(sgIconX, sgListItemPad).Gap(sgListGap).AlignItems(ui.Center)
+				row := ui.Row(c.Key("row-"+mid)).Height(48).Padding(sgIconX, sgListItemPad).Gap(sgCardListGap).AlignItems(ui.Center)
 				if i < len(models)-1 {
 					row.BorderWidth(0, 0, 1, 0).BorderColor(p.Border)
 				}
@@ -478,7 +478,7 @@ func (a *App) provModelRow(c *ui.Context, p *theme.Palette, st *provState, prov 
 				})
 			}
 		})
-		ui.Row(c).Gap(sgHintY).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(sgTight).AlignItems(ui.Center).Children(func() {
 			for _, b := range badges {
 				if b.key == "context" {
 					ui.Text(c.Key(b.key), b.label).FontSize(10).LineHeight(1.4).TextColor(p.MutedForeground.Alpha(0.7)).Tooltip(b.tooltip)
@@ -1107,7 +1107,7 @@ func (a *App) provOptsCaps(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 		differs = true
 	}
 	muted := p.MutedForeground
-	ui.Column(c.Key("caps")).Gap(sgListGap).Children(func() {
+	ui.Column(c.Key("caps")).Gap(sgCardListGap).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Height(19.5).Children(func() {
 			sLabel(c, p, provT("settings.providersUi.modelCapabilities"))
 			if differs {
@@ -1143,7 +1143,7 @@ func (a *App) provOptsCaps(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 			{"reasoning", provT("settings.providersUi.capReasoning"), siProvBrain},
 			{"embedding", provT("settings.providersUi.capEmbedding"), siProvDatabase},
 		}
-		ui.Grid(c.Key("capgrid")).Columns(2).Gap(sgListGap).Children(func() {
+		ui.Grid(c.Key("capgrid")).Columns(2).Gap(sgCardListGap).Children(func() {
 			for _, r := range rows {
 				ui.Row(c.Key(r.key)).AlignItems(ui.Center).Justify(ui.SpaceBetween).Padding(sgIconX).Radius(radiusMd).Background(p.Muted.Alpha(0.5)).Children(func() {
 					ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
@@ -1163,7 +1163,7 @@ func (a *App) provOptsCaps(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 		if provBool(d.caps["reasoning"]) {
 			a.provOptsLevels(c, p, d)
 		}
-		ui.Grid(c.Key("numgrid")).Columns(2).Gap(sgListGap).Children(func() {
+		ui.Grid(c.Key("numgrid")).Columns(2).Gap(sgCardListGap).Children(func() {
 			num := func(key string, text *string, ex string) {
 				ui.Column(c.Key(key)).Gap(sgTextY).Children(func() {
 					label := provT("settings.providersUi." + key)
@@ -1184,12 +1184,12 @@ func (a *App) provOptsCaps(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 			num("contextWindow", &d.ctxText, "e.g., 128000")
 			num("maxOutputTokens", &d.maxText, "e.g., 4096")
 		})
-		ui.Column(c.Key("pricing")).Gap(sgHintY).Margin(sgTextY, 0, 0, 0).Children(func() {
+		ui.Column(c.Key("pricing")).Gap(sgTight).Margin(sgTextY, 0, 0, 0).Children(func() {
 			ui.Row(c).AlignItems(ui.End).Justify(ui.SpaceBetween).Children(func() {
 				ui.Text(c, provT("settings.providersUi.pricing")).FontSize(textXs).LineHeight(lhXs).TextColor(muted)
 				ui.Text(c, provT("settings.providersUi.pricingUnit")).FontSize(11).LineHeight(1.4).TextColor(muted.Alpha(0.7))
 			})
-			ui.Grid(c.Key("pgrid")).Columns(4).Gap(sgListGap).Children(func() {
+			ui.Grid(c.Key("pgrid")).Columns(4).Gap(sgCardListGap).Children(func() {
 				for _, k := range provPricingKeys {
 					txt := d.priceText[k]
 					ui.Column(c.Key(k)).Gap(sgTextY).MinWidth(0).Children(func() {
@@ -1215,14 +1215,14 @@ func (a *App) provOptsCaps(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 func (a *App) provOptsLevels(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 	muted := p.MutedForeground
 	edit := d.editLevels()
-	ui.Column(c.Key("levels")).Gap(sgHintY).Children(func() {
-		ui.Row(c).AlignItems(ui.End).Justify(ui.SpaceBetween).Gap(sgListGap).Children(func() {
+	ui.Column(c.Key("levels")).Gap(sgTight).Children(func() {
+		ui.Row(c).AlignItems(ui.End).Justify(ui.SpaceBetween).Gap(sgCardListGap).Children(func() {
 			ui.Text(c, provT("settings.providersUi.reasoningLevels")).FontSize(textXs).LineHeight(lhXs).TextColor(muted)
 			if provSameLevels(edit, d.autoLevels()) {
 				ui.Text(c, provT("settings.providersUi.autoSuffix")).FontSize(10).LineHeight(1.4).TextColor(muted.Alpha(0.6))
 			}
 		})
-		ui.Row(c.Key("chips")).Gap(sgHintY).Wrap().Children(func() {
+		ui.Row(c.Key("chips")).Gap(sgTight).Wrap().Children(func() {
 			for _, l := range provLevels {
 				on := provIdx(edit, l) >= 0
 				dis := on && len(edit) == 1

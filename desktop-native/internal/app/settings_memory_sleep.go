@@ -412,7 +412,7 @@ func (a *App) memSleepCard(c *ui.Context, p *theme.Palette, st *memState) {
 			}
 			if sl.running && sl.progress != nil {
 				pr := sl.progress
-				ui.Column(c).Padding(sgListItemPad).Radius(swCardRadius).Border(1, p.Primary.Alpha(0.2)).Background(p.Primary.Alpha(0.05)).Gap(sgHintY).Children(func() {
+				ui.Column(c).Padding(sgListItemPad).Radius(swCardRadius).Border(1, p.Primary.Alpha(0.2)).Background(p.Primary.Alpha(0.05)).Gap(sgTight).Children(func() {
 					ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 						memSpinner(c, 9.75, p.Primary.Alpha(0.8))
 						ui.Text(c, T("settings.memory.sleep.progressTitle", "Running sleep cycle")).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Primary.Alpha(0.8))
@@ -467,7 +467,7 @@ func (a *App) memSleepCard(c *ui.Context, p *theme.Palette, st *memState) {
 			// Daily time.
 			ui.Row(c).Gap(sgStackY).AlignItems(ui.Start).Children(func() {
 				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					ui.Row(c).Gap(sgHintY).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(sgTight).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, siMemClock).Size(11.375, 11.375).TextColor(p.Foreground)
 						sLabel(c, p, T("settings.memory.sleep.time", "Sleep time"))
 					})
@@ -562,7 +562,7 @@ func (a *App) memSleepLastRun(c *ui.Context, p *theme.Palette, st *memState, lr 
 						b.Background(p.Muted.Alpha(0.5))
 					}
 					b.Transition(colorFade(hoverDuration)).Children(func() {
-						ui.Icon(c, siMemRotateCcw).Size(9.75, 9.75).Margin(0, sgTextY+sgHintY, 0, 0).TextColor(p.Foreground)
+						ui.Icon(c, siMemRotateCcw).Size(9.75, 9.75).Margin(0, sgTextY+sgTight, 0, 0).TextColor(p.Foreground)
 						ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground)
 					})
 					if b.Clicked() && !st.sl.running {
@@ -687,17 +687,17 @@ func (a *App) memSleepArchive(c *ui.Context, p *theme.Palette, st *memState) {
 		}
 		for _, e := range sl.archive {
 			ui.Column(c.Key("a"+e.ID)).Padding(sgListItemPad).Radius(swCardRadius).Border(1, p.Border.Alpha(0.4)).Background(p.Muted.Alpha(0.2)).Children(func() {
-				ui.Row(c).Gap(sgListGap).Justify(ui.SpaceBetween).AlignItems(ui.Start).Children(func() {
+				ui.Row(c).Gap(sgCardListGap).Justify(ui.SpaceBetween).AlignItems(ui.Start).Children(func() {
 					ui.Text(c, e.Content).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).Basis(0).MinWidth(0)
 					label := T("settings.memory.sleep.restore", "Restore")
-					b := memButton(c.Key("restore"), p, memBtnGhost, memBtnSize{22.75, 4.875}, siMemRotateCcw, sgTextY-sgHintY, false, label, false).Tooltip(label)
+					b := memButton(c.Key("restore"), p, memBtnGhost, memBtnSize{22.75, 4.875}, siMemRotateCcw, sgTextY-sgTight, false, label, false).Tooltip(label)
 					if b.Clicked() {
 						a.memSleepRestore(st, e.ID)
 					}
 				})
 				ui.Row(c).Wrap().Gap(sgIconX).AlignItems(ui.Center).Margin(sgIconX, 0, 0, 0).Children(func() {
 					reason := T("settings.memory.sleep.reason."+e.ArchivedReason, e.ArchivedReason)
-					ui.Box(c).Padding(sgChipPadY, sgHintY).Radius(4).Border(1, p.Border.Alpha(0.6)).Children(func() { meta(reason) })
+					ui.Box(c).Padding(sgChipPadY, sgTight).Radius(4).Border(1, p.Border.Alpha(0.6)).Children(func() { meta(reason) })
 					meta(memDate(e.ArchivedAt))
 					if e.MergedInto != "" {
 						final, depth := memFollowChain(sl.chain, e.MergedInto)

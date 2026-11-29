@@ -540,7 +540,7 @@ func (a *App) settingsProviders(c *ui.Context, p *theme.Palette) {
 // provHeader is the search Input (pl-10, Search icon left-3) and the
 // two ml-auto buttons, mb-6.
 func (a *App) provHeader(c *ui.Context, p *theme.Palette, st *provState) {
-	sgMark(sgProbeBlock, ui.Row(c.Key("prov-header")).Shrink(0).Gap(sgListGap).AlignItems(ui.Center)).Children(func() {
+	sgMark(sgProbeBlock, ui.Row(c.Key("prov-header")).Shrink(0).Gap(sgCardListGap).AlignItems(ui.Center)).Children(func() {
 		ui.Box(c.Key("prov-search")).Basis(208).Shrink(1).MinWidth(104).MaxWidth(208).Children(func() {
 			ph := i18n.T("settings.providers.searchProvidersPlaceholder", "Search providers...")
 			in := provInput(c.Key("prov-search-in"), p, &st.search, ph)
@@ -555,7 +555,7 @@ func (a *App) provHeader(c *ui.Context, p *theme.Palette, st *provState) {
 				Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).Label(label)
 			outlineSurface(b, p)
 			b.Children(func() {
-				ui.Icon(c, siProvTerminal).Size(13, 13).Margin(0, sgHintY, 0, 0).TextColor(p.Foreground)
+				ui.Icon(c, siProvTerminal).Size(13, 13).Margin(0, sgTight, 0, 0).TextColor(p.Foreground)
 				ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
 			})
 			if b.Clicked() {
@@ -593,7 +593,7 @@ type provTrigBgKey struct{}
 // (transition-all 150ms; no hover style).
 func (a *App) provTrigger(c *ui.Context, p *theme.Palette, st *provState, it provSideItem) bool {
 	active := st.active == it.id
-	b := ui.ButtonBase(c).Padding(sgListItemPad).Radius(swCardRadius).AlignItems(ui.Center).Gap(sgListGap).Label(it.label)
+	b := ui.ButtonBase(c).Padding(sgListItemPad).Radius(swCardRadius).AlignItems(ui.Center).Gap(sgCardListGap).Label(it.label)
 	bg, border, fg := ui.RGBA(255, 255, 255, 0.7), p.Border, p.MutedForeground
 	if p.Dark {
 		bg = p.Background
@@ -646,7 +646,7 @@ func provListBadge(c *ui.Context, p *theme.Palette, s string) {
 // "Plugins" word a link to the Plugins tab.
 func (a *App) provPluginHint(c *ui.Context, p *theme.Palette) {
 	hint := i18n.T("settings.providers.pluginHint", "Can't find a provider? Install the plugin from the Plugins page first.")
-	ui.Row(c.Key("prov-hint")).Shrink(0).Gap(sgHintY).AlignItems(ui.Start).Padding(sgInlineX, sgListItemPad).
+	ui.Row(c.Key("prov-hint")).Shrink(0).Gap(sgTight).AlignItems(ui.Start).Padding(sgInlineX, sgListItemPad).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.5)).Children(func() {
 		ui.Icon(c, siProvInfo).Size(11.375, 11.375).Shrink(0).Margin(sgChipPadY, 0, 0, 0).TextColor(p.MutedForeground)
 		idx := strings.Index(hint, "Plugins")

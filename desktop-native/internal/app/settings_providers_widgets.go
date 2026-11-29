@@ -196,7 +196,7 @@ var provCodeCopiedAt = map[string]time.Time{}
 // check for a moment. A bare one left the user selecting it by hand.
 func provCode(c *ui.Context, p *theme.Palette, s string) ui.Element {
 	kc := c.Key("code:" + s)
-	b := ui.ButtonBase(kc).Padding(0, sgTextY).Gap(sgHintY).Radius(radiusXs).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+	b := ui.ButtonBase(kc).Padding(0, sgTextY).Gap(sgTight).Radius(radiusXs).AlignItems(ui.Center).Cursor(ui.CursorPointer).
 		Label(i18n.T("common.copy", "Copy"))
 	if b.Clicked() {
 		c.WriteClipboard(s)
@@ -336,7 +336,7 @@ func provVersionHint(c *ui.Context, p *theme.Palette, raw string) {
 	if p.Dark {
 		col = spAmber400
 	}
-	ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Margin(sgHintY, 0, 0, 0).Children(func() {
+	ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Margin(sgTight, 0, 0, 0).Children(func() {
 		ui.Text(c, "💡").Shrink(0).FontSize(textXs).LineHeight(lhXs)
 		ui.RichText(c).Grow(1).MinWidth(0).FontSize(textXs).LineHeight(lhXs).TextColor(col).Children(func() {
 			ui.Text(c, provT("settings.providersUi.versionHintBefore")+" ")

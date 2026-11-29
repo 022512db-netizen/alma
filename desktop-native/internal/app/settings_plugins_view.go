@@ -526,7 +526,7 @@ func (a *App) plMarketTab(c *ui.Context, p *theme.Palette, st *plState) {
 	}
 	sgBlock(c, func() {
 		g4Input(c.Key("pl-search"), p, &st.search, T("settings.plugins.searchPlugins", "Search plugins...")).
-			Padding(sgInputPadY, sgInputPadX, sgInputPadY, sgInputPadX+16+sgIconX)
+			Padding(sgInputPadY, sgInputPadX, sgInputPadY, sgInputIconPad)
 		ui.Icon(c, siPLSearch).Size(16, 16).TextColor(p.MutedForeground).Absolute().Left(sgInputPadX).Top((swControlH - 16) / 2)
 	}).Shrink(0)
 	a.plMarketList(c, p, st)

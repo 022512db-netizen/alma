@@ -149,7 +149,7 @@ func (a *App) settingsUsage(c *ui.Context, p *theme.Palette) {
 		}
 		if data.Summary.MessageCount == 0 {
 			usSCardBox(c.Key("empty"), p, usSCardGap).Children(func() {
-				ui.Column(c).Padding(sgEEmptyLgY, usSCardPadX).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Column(c).Padding(sgEmptyPageY, usSCardPadX).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 					ui.Icon(c, siUsMessageSquare).Size(39, 39).TextColor(p.MutedForeground).Margin(0, 0, sgStackY, 0)
 					ui.Text(c, T("settings.usage.noData", "No usage data")).FontSize(swTitleSize).FontWeight(500).LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
 					ui.Text(c, T("settings.usage.noDataDesc", "")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
@@ -321,7 +321,7 @@ func usSCardBox(c *ui.Context, p *theme.Palette, gap float32) ui.Element {
 // and a CardContent built by fn.
 func usSCard(c *ui.Context, p *theme.Palette, title, desc string, fn func()) ui.Element {
 	return usSCardBox(c, p, usSCardGap).Children(func() {
-		ui.Column(c).Padding(0, usSCardPadX).Gap(sgEHeadY).Children(func() {
+		ui.Column(c).Padding(0, usSCardPadX).Gap(sgDialogTextY).Children(func() {
 			ui.Text(c, title).FontSize(13).FontWeight(600).LineHeight(1).TextColor(p.Foreground)
 			ui.Text(c, desc).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 		})

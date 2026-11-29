@@ -146,7 +146,7 @@ func (a *App) mcMarketTab(c *ui.Context, p *theme.Palette, st *mcState) {
 	sgToolbar(c, func() {
 		ui.Box(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			g4Input(c.Key("mc-search"), p, &st.search, T("settings.mcp.searchPlaceholder", "Search MCP servers...")).
-				Padding(sgInputPadY, sgInputPadX, sgInputPadY, sgInputPadX+13+sgIconX)
+				Padding(sgInputPadY, sgInputPadX, sgInputPadY, sgInputIconPad)
 			ui.Icon(c, siMCSearch).Size(13, 13).TextColor(p.MutedForeground).Absolute().Left(sgInputPadX).Top((swControlH - 13) / 2)
 		})
 		ui.Column(c).Width(180).Shrink(0).Children(func() {

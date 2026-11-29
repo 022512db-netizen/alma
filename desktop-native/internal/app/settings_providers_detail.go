@@ -285,7 +285,7 @@ func (a *App) provAPIKeyField(c *ui.Context, p *theme.Palette, st *provState, pr
 		if !ok {
 			return
 		}
-		ui.Column(c.Key("keylink")).Margin(sgHintY, 0, 0, 0).Children(func() {
+		ui.Column(c.Key("keylink")).Margin(sgTight, 0, 0, 0).Children(func() {
 			ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Wrap().Children(func() {
 				ui.Text(c, provT("settings.providersUi.getApiKeyFrom")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 				if provTextLink(c.Key("link"), p, link[1], true).Clicked() {
@@ -369,7 +369,7 @@ func (a *App) provOAuthStub(c *ui.Context, p *theme.Palette, st *provState, prov
 	authed := prov.APIKey != ""
 	ui.Column(c.Key("oauth")).Padding(sgStackY).Gap(sgIconX).Radius(swCardRadius).Border(1, p.Border).Children(func() {
 		if authed {
-			ui.Row(c).Gap(sgListGap).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			ui.Row(c).Gap(sgCardListGap).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, siProvCheckCircle2).Size(13, 13).TextColor(spEmerald600)
 					sLabel(c, p, i18n.T(ns+"authenticated", "Authenticated"))
@@ -473,7 +473,7 @@ func (a *App) provTypeFields(c *ui.Context, p *theme.Palette, st *provState, pro
 	case "opencode-go":
 		baseField(provT("settings.providersUi.baseUrl"), "https://opencode.ai/inference/go/v1", provT("settings.providersUi.opencodeEndpointHint"))
 	case "cloudflare-ai-gateway":
-		ui.Column(c.Key("cf")).Gap(sgListGap).Children(func() {
+		ui.Column(c.Key("cf")).Gap(sgCardListGap).Children(func() {
 			base := prov.BaseURL
 			provField(c, p, "acc", provT("settings.providersUi.accountId"), func() {
 				a.provDebounced(c, p, st, "cf-acc-"+id, provMatch(provCFAccount, base), "your-account-id", false, func(v string) {
@@ -576,7 +576,7 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 		})
 	}
 	ui.Column(c.Key("cmd")).Children(func() {
-		ui.Row(c).Gap(sgHintY).AlignItems(ui.Center).Margin(0, 0, sgIconX, 0).Children(func() {
+		ui.Row(c).Gap(sgTight).AlignItems(ui.Center).Margin(0, 0, sgIconX, 0).Children(func() {
 			ui.Icon(c, siProvTerminal).Size(13, 13).TextColor(p.Foreground)
 			sLabel(c, p, provT("settings.providersUi.command"))
 		})
@@ -587,7 +587,7 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 			}
 			patch(map[string]any{"acpCommand": val}, func(x *api.ProvConfig) { x.AcpCommand = v })
 		})
-		provHintText(c, p, provT("settings.providersUi.cliCommandHint")).Margin(sgHintY, 0, 0, 0)
+		provHintText(c, p, provT("settings.providersUi.cliCommandHint")).Margin(sgTight, 0, 0, 0)
 	})
 	provField(c, p, "args", provT("settings.providersUi.argumentsLabel"), func() {
 		a.provDebounced(c, p, st, "args-"+id, strings.Join(prov.AcpArgs, " "), argsPh, false, func(v string) {
@@ -597,7 +597,7 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 			}
 			patch(map[string]any{"acpArgs": args}, func(x *api.ProvConfig) { x.AcpArgs = args })
 		})
-		provHintText(c, p, provT("settings.providersUi.argsHint")).Margin(sgHintY, 0, 0, 0)
+		provHintText(c, p, provT("settings.providersUi.argsHint")).Margin(sgTight, 0, 0, 0)
 	})
 	if methods := a2ACPAuthMethods(prov.AcpCommand, models != nil); len(methods) > 0 { // a2_settings.go
 		provField(c, p, "auth", provT("settings.providersUi.authenticationMethod"), func() {
@@ -620,7 +620,7 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 				}
 				patch(map[string]any{"acpAuthMethodId": val}, func(x *api.ProvConfig) { x.AcpAuthMethodID = v })
 			}
-			provHintText(c, p, desc).Margin(sgHintY, 0, 0, 0)
+			provHintText(c, p, desc).Margin(sgTight, 0, 0, 0)
 		})
 	}
 	if prov.AcpCommand == "agy-acp" {
@@ -653,7 +653,7 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 			if prov.AcpAPIProviderID != "" {
 				hint = provT(linkedKey)
 			}
-			provHintText(c, p, hint).Margin(sgHintY, 0, 0, 0)
+			provHintText(c, p, hint).Margin(sgTight, 0, 0, 0)
 			if len(list) == 0 {
 				provNote(c, p, provT(emptyKey))
 			}
@@ -713,7 +713,7 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 					}
 				})
 			})
-			provHintText(c, p, provT("settings.providersUi.selectMcpServersHint")).Margin(sgHintY, 0, 0, 0)
+			provHintText(c, p, provT("settings.providersUi.selectMcpServersHint")).Margin(sgTight, 0, 0, 0)
 		})
 	}
 	if models != nil {
@@ -744,11 +744,11 @@ func (a *App) provModelMapping(c *ui.Context, p *theme.Palette, st *provState, p
 		{"haikuModel", "settings.providersUi.haikuModel", "settings.providersUi.selectHaikuModel"},
 		{"subagentModel", "settings.providersUi.subagentModel", "settings.providersUi.selectSubagentModel"},
 	}
-	ui.Column(c.Key("mapping")).Padding(sgListItemPad).Gap(sgListGap).Radius(swCardRadius).Border(1, p.Border).Background(p.Muted.Alpha(0.3)).Children(func() {
+	ui.Column(c.Key("mapping")).Padding(sgListItemPad).Gap(sgCardListGap).Radius(swCardRadius).Border(1, p.Border).Background(p.Muted.Alpha(0.3)).Children(func() {
 		sLabel(c, p, provT("settings.providersUi.modelMapping"))
 		ui.Text(c, provT("settings.providersUi.mapClaudeTiers", "name", linked.Name)).Margin(-sgTextY, 0, 0, 0).
 			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
-		ui.Grid(c.Key("grid")).Columns(2).Gap(sgListGap).Children(func() {
+		ui.Grid(c.Key("grid")).Columns(2).Gap(sgCardListGap).Children(func() {
 			for i, f := range fields {
 				cell := ui.Column(c.Key(f[0]))
 				if i == 4 {
@@ -841,7 +841,7 @@ func (a *App) provCustomCard(c *ui.Context, p *theme.Palette, st *provState, pro
 			if v, ok := a.provFitSelect(c, p, "prov-format-"+id, format, provAPIFormats); ok && v != format {
 				patch(map[string]any{"apiFormat": v}, func(x *api.ProvConfig) { x.APIFormat = v })
 			}
-			provHintText(c, p, provT("settings.providersUi.apiFormatHint")).Margin(sgHintY, 0, 0, 0)
+			provHintText(c, p, provT("settings.providersUi.apiFormatHint")).Margin(sgTight, 0, 0, 0)
 		})
 		if format == "openai-chat" {
 			if provSwitchRow(c.Key("maxtok"), p, provT("settings.providersUi.useMaxCompletionTokens"), provT("settings.providersUi.maxCompletionTokensHint"), prov.UseMaxCompletionTokens, false) {
@@ -866,7 +866,7 @@ func (a *App) provCustomCard(c *ui.Context, p *theme.Palette, st *provState, pro
 				}
 				patch(map[string]any{"customHeaders": val}, func(x *api.ProvConfig) { x.CustomHeaders = v })
 			})
-			provHintText(c, p, provT("settings.providersUi.customHeadersHint")).Margin(sgHintY, 0, 0, 0)
+			provHintText(c, p, provT("settings.providersUi.customHeadersHint")).Margin(sgTight, 0, 0, 0)
 		})
 		a.provModelsSection(c, p, st, prov, provModelsCfg{
 			title: provT("settings.providersUi.models"), fetch: true, search: true, headerMb: sgFieldY,

@@ -156,10 +156,10 @@ func (a *App) brOaMCPAddRow(c *ui.Context, p *theme.Palette, f *mcForm) {
 		return
 	}
 	T := g4T
-	ui.Row(c.Key("br-oa-mc-auth")).Margin(6.5, 0, 0, 0).Padding(8.125).Radius(8.125).Border(1, p.Border).Background(p.Background).
-		Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(6.5).Children(func() {
+	ui.Row(c.Key("br-oa-mc-auth")).Margin(sgStep6, 0, 0, 0).Padding(sgStep8).Radius(8.125).Border(1, p.Border).Background(p.Background).
+		Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgStep6).Children(func() {
 		if s.completed {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(sgStep6).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, brOaICircleCheck).Size(14, 14).TextColor(spEmerald600)
 				g4Text(c, T("settings.mcp.oauth.authorized", "Authorized"), textXs, 13, 500, spEmerald600)
 			})
@@ -181,7 +181,7 @@ func (a *App) brOaMCPAddRow(c *ui.Context, p *theme.Palette, f *mcForm) {
 
 // brOaSmallBtn is Button size=sm with a text-xs label at height h.
 func brOaSmallBtn(c *ui.Context, p *theme.Palette, v btnVariant, icon *ui.SVG, spin bool, label string, disabled bool, h float32) ui.Element {
-	b := ui.ButtonBase(c).Height(h).Padding(0, 6.5).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(4.875).
+	b := ui.ButtonBase(c).Height(h).Padding(0, sgStep6).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(sgStep4).
 		Label(label).Disabled(disabled).Shrink(0)
 	hov := b.Hovered() && !disabled
 	fg := p.Foreground

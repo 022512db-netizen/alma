@@ -491,8 +491,6 @@ const (
 	swCardRadius  = 12 // .settings-shell .rounded-* override
 	swSearchIcon  = 13 // the sidebar search field's magnifier
 	swClearIcon   = 12 // and its clear button
-	swCardPad     = 16.25
-	swCardGap     = 19.5
 	swControlH    = 29.25
 	swSidebarRMac = 19.5 // calc(26px - 0.5rem)
 )

@@ -245,7 +245,7 @@ func chIconLabel(c *ui.Context, p *theme.Palette, icon *ui.SVG, size float32, la
 // text-xs mt-0.5 description, and the Switch. It reports a toggle.
 func chSwitchRow(c *ui.Context, p *theme.Palette, label, desc string, on bool, icon *ui.SVG) bool {
 	var clicked bool
-	ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgListGap).Children(func() {
+	ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgCardListGap).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			if icon != nil {
 				chIconLabel(c, p, icon, 14, label)
@@ -440,7 +440,7 @@ func (a *App) chTelegram(c *ui.Context, p *theme.Palette, st *chState) {
 						if st.tgDetecting {
 							label = T("settings.telegram.detecting", "Detecting...")
 						}
-						if wsButton(c.Key("detect"), p, btnOutline, nil, sgHintY, label, 26, token == "" || st.tgDetecting, st.tgDetecting).Clicked() {
+						if wsButton(c.Key("detect"), p, btnOutline, nil, sgTight, label, 26, token == "" || st.tgDetecting, st.tgDetecting).Clicked() {
 							a.chDetectUsers(st, token)
 						}
 					})
@@ -496,7 +496,7 @@ func (a *App) chTelegramToken(c *ui.Context, p *theme.Palette, st *chState) {
 			if st.tgTestOK {
 				fg, icon = chGreen, siChCircleCheck
 			}
-			ui.Row(c).Gap(sgHintY).AlignItems(ui.Center).Margin(sgListItemPad, 0, 0, 0).Children(func() {
+			ui.Row(c).Gap(sgTight).AlignItems(ui.Center).Margin(sgListItemPad, 0, 0, 0).Children(func() {
 				ui.Icon(c, icon).Size(12, 12).Shrink(0).TextColor(fg)
 				ui.Text(c, st.tgTestMsg).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
 			})
@@ -649,7 +649,7 @@ func (a *App) chCleanup(c *ui.Context, p *theme.Palette, st *chState) {
 				if st.scanStatus == "clearing" {
 					label = T("settings.telegram.clearing", "Clearing...")
 				}
-				if wsButton(c, p, btnOutline, nil, sgHintY, label, 26, busy, busy).Clicked() && !busy {
+				if wsButton(c, p, btnOutline, nil, sgTight, label, 26, busy, busy).Clicked() && !busy {
 					a.chClearInactive(st, true)
 				}
 			})
@@ -917,7 +917,7 @@ func (a *App) chModelCombo(c *ui.Context, p *theme.Palette, st *chState, section
 			display = m.label
 		}
 	}
-	trig := ui.ButtonBase(c.Key("model-trigger")).Height(swControlH).Padding(0, sgListItemPad).Gap(sgHintY).Radius(swCardRadius).
+	trig := ui.ButtonBase(c.Key("model-trigger")).Height(swControlH).Padding(0, sgListItemPad).Gap(sgTight).Radius(swCardRadius).
 		AlignItems(ui.Center).AlignSelf(ui.Start).Label(display)
 	fg := p.Foreground.Alpha(0.8)
 	if trig.Hovered() {
@@ -1209,7 +1209,7 @@ func (a *App) chBindings(c *ui.Context, p *theme.Palette, st *chState, platform,
 				}
 			})
 			id := strings.TrimSpace(b.input)
-			if wsButton(c.Key("bind-add"), p, btnOutline, siChPlus, sgHintY, T("common.add", "Add"), swControlH, id == "" || b.workspace == "", false).Clicked() {
+			if wsButton(c.Key("bind-add"), p, btnOutline, siChPlus, sgTight, T("common.add", "Add"), swControlH, id == "" || b.workspace == "", false).Clicked() {
 				if _, dup := bindings[id]; id != "" && b.workspace != "" && !dup {
 					next := map[string]string{}
 					for k, v := range bindings {
@@ -1317,7 +1317,7 @@ func chSelect(c *ui.Context, p *theme.Palette, b *chBindState, value string, opt
 			ui.Scroll(c).Children(func() {
 				for i, o := range opts {
 					checked := o.value == value
-					it := ui.ButtonBase(c.Key(o.value)).Height(26).Padding(0, sgMenuTrailX, 0, sgMenuItemPadX).Radius(radiusSm).AlignItems(ui.Center).Label(o.label)
+					it := ui.ButtonBase(c.Key(o.value)).Height(26).Padding(0, sgMenuCheckX, 0, sgMenuItemPadX).Radius(radiusSm).AlignItems(ui.Center).Label(o.label)
 					if i < len(opts)-1 {
 						it.Margin(0, 0, sgChipPadY, 0)
 					}

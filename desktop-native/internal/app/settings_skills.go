@@ -258,7 +258,7 @@ func (a *App) settingsSkills(c *ui.Context, p *theme.Palette) {
 		if len(st.skills) > 0 {
 			sgBlock(c, func() {
 				in := g4Input(c.Key("sk-search"), p, &st.query, T("settings.skills.searchPlaceholder", "")).
-					Padding(sgInputPadY, sgInputPadX, sgInputPadY, sgInputPadX+14+sgIconX).FocusBind(&st.focus, 1)
+					Padding(sgInputPadY, sgInputPadX, sgInputPadY, sgInputIconPad).FocusBind(&st.focus, 1)
 				_ = in
 				ui.Icon(c, siSKSearch).Size(14, 14).TextColor(p.MutedForeground).Absolute().Left(sgInputPadX).Top((swControlH - 14) / 2)
 				if st.query != "" {
@@ -278,7 +278,7 @@ func (a *App) settingsSkills(c *ui.Context, p *theme.Palette) {
 				ui.Column(c).Children(func() {
 					sgStack(c, func() {
 						if q != "" && total == 0 {
-							ui.Column(c).AlignItems(ui.Center).Padding(sgEmptyPadY, 0).Children(func() {
+							ui.Column(c).AlignItems(ui.Center).Padding(sgEmptyPageY, 0).Children(func() {
 								sgEmptyIcon(c, p, siSKSearch, 32)
 								g4Sm(c, T("settings.skills.noResults", ""), p.MutedForeground)
 							})

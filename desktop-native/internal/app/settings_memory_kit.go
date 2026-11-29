@@ -200,16 +200,16 @@ func (t memTint) text700(p *theme.Palette) ui.Color {
 // memErrorBox is the p-3 rounded-lg border-red-500/30 bg-red-500/10 box
 // with an AlertTriangle and text-sm red text.
 func memErrorBox(c *ui.Context, p *theme.Palette, msg string) {
-	ui.Row(c).Padding(9.75).Radius(swCardRadius).Border(1, memRed.c500.Alpha(0.3)).Background(memRed.c500.Alpha(0.1)).
-		Gap(6.5).AlignItems(ui.Start).Children(func() {
-		ui.Icon(c, siMemTriangleAlert).Size(13, 13).TextColor(memRed.c500).Shrink(0).Margin(1.625, 0, 0, 0)
+	ui.Row(c).Padding(sgStep10).Radius(swCardRadius).Border(1, memRed.c500.Alpha(0.3)).Background(memRed.c500.Alpha(0.1)).
+		Gap(sgStep6).AlignItems(ui.Start).Children(func() {
+		ui.Icon(c, siMemTriangleAlert).Size(13, 13).TextColor(memRed.c500).Shrink(0).Margin(sgStep2, 0, 0, 0)
 		ui.Text(c, msg).FontSize(textSm).LineHeight(lhSm).TextColor(memRed.text600(p)).Grow(1).Basis(0).MinWidth(0)
 	})
 }
 
 // memPanel is the embedding card's mt-4 p-4 rounded-lg status panel.
 func memPanel(c *ui.Context, bg, edge ui.Color, fn func()) {
-	ui.Column(c).Margin(13, 0, 0, 0).Padding(13).Radius(swCardRadius).Background(bg).Border(1, edge).Children(fn)
+	ui.Column(c).Margin(sgStep12, 0, 0, 0).Padding(sgStep12).Radius(swCardRadius).Background(bg).Border(1, edge).Children(fn)
 }
 
 // memDate is new Date(s).toLocaleString() in en-US.
@@ -249,7 +249,7 @@ func memNum(v any, def float64) float64 {
 // memAlertAction is AlertDialogAction: the default Button outside the
 // settings shell (h-9 px-4, rounded-md, bg-primary).
 func memAlertAction(c *ui.Context, p *theme.Palette, label string) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Padding(0, 13).Radius(12.125).Justify(ui.Center).AlignItems(ui.Center).Label(label)
+	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgStep12).Radius(12.125).Justify(ui.Center).AlignItems(ui.Center).Label(label)
 	bg := p.Primary
 	if b.Hovered() {
 		bg = p.Primary.Alpha(0.9)
@@ -263,7 +263,7 @@ func memAlertAction(c *ui.Context, p *theme.Palette, label string) ui.Element {
 // memToggle is the sleep card's flex items-center gap-1 text-xs
 // text-muted-foreground hover:text-foreground disclosure button.
 func memToggle(c *ui.Context, p *theme.Palette, key string, icons []*ui.SVG, label string) bool {
-	b := ui.ButtonBase(c.Key(key)).Gap(3.25).AlignItems(ui.Center).AlignSelf(ui.Start).Label(label)
+	b := ui.ButtonBase(c.Key(key)).Gap(sgStep4).AlignItems(ui.Center).AlignSelf(ui.Start).Label(label)
 	fg := p.MutedForeground
 	if b.Hovered() {
 		fg = p.Foreground

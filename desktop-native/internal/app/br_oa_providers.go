@@ -251,7 +251,7 @@ func brOaBox(c *ui.Context, p *theme.Palette, muted bool, gap float32, fn func()
 // brOaInfo is the "rounded-lg border p-4 bg-muted/30" intro card.
 func brOaInfo(c *ui.Context, p *theme.Palette, icon *ui.SVG, iconCol ui.Color, title, desc string) {
 	ui.Column(c.Key("info")).Padding(sgStackY).Radius(swCardRadius).Border(1, p.Border).Background(p.Muted.Alpha(0.3)).Children(func() {
-		ui.Row(c).Gap(sgListGap).AlignItems(ui.Start).Children(func() {
+		ui.Row(c).Gap(sgCardListGap).AlignItems(ui.Start).Children(func() {
 			ui.Icon(c, icon).Size(16.25, 16.25).TextColor(iconCol).Margin(sgChipPadY, 0, 0, 0).Shrink(0)
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 				ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).Wrap()
@@ -703,7 +703,7 @@ func (a *App) brOaCopFlow(c *ui.Context, p *theme.Palette, st *provState, s *brO
 		case "getting_token":
 			brOaLoading(c, p, "token", brOaCopT("completingAuth", "Completing authorization..."), false)
 		case "error":
-			ui.Column(c.Key("error")).Gap(sgListGap).Children(func() {
+			ui.Column(c.Key("error")).Gap(sgCardListGap).Children(func() {
 				msg := s.err
 				if msg == "" {
 					msg = brOaCopT("authError", "Authentication failed")
@@ -730,7 +730,7 @@ func brOaStepHead(c *ui.Context, p *theme.Palette, title, badge string) {
 }
 
 func (a *App) brOaCopAccountRow(c *ui.Context, p *theme.Palette, acc api.BrOaCopilotAccount, active, picker bool, onPick, onRemove func()) {
-	row := ui.ButtonBase(c).Padding(sgListItemPad).Gap(sgListGap).Radius(8.125).AlignItems(ui.Center).Label("@" + acc.Username)
+	row := ui.ButtonBase(c).Padding(sgListItemPad).Gap(sgCardListGap).Radius(8.125).AlignItems(ui.Center).Label("@" + acc.Username)
 	hov := row.Hovered()
 	switch {
 	case picker && active:
@@ -776,7 +776,7 @@ func (a *App) brOaCopView(c *ui.Context, p *theme.Palette, st *provState, s *brO
 	if s.authed && s.linked != nil {
 		ui.Column(c.Key("authed")).Gap(sgStackY).Children(func() {
 			brOaBox(c.Key("card"), p, true, 9.75, func() {
-				ui.Row(c).Gap(sgListGap).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(sgCardListGap).AlignItems(ui.Center).Children(func() {
 					brOaAvatar(c, p, 32.5, s.linked.Avatar)
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 						brOaAuthedBadge(c, p, brOaCopT("authenticated", "Authenticated"))
@@ -1104,7 +1104,7 @@ func (a *App) brOaClView(c *ui.Context, p *theme.Palette, st *provState, s *brOa
 		ui.Column(c.Key("authed")).Gap(sgStackY).Children(func() {
 			ui.Row(c.Key("card")).Padding(sgStackY).Gap(sgStackY).AlignItems(ui.Center).Radius(swCardRadius).
 				Border(1, p.Border.Alpha(0.5)).Background(p.Muted.Alpha(0.3)).Children(func() {
-				ui.Row(c).Gap(sgListGap).AlignItems(ui.Center).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+				ui.Row(c).Gap(sgCardListGap).AlignItems(ui.Center).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 					ui.Box(c).Size(32.5, 32.5).Radius(999).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).
 						Gradient(brOaOrange4, brOaOrange6, 135).Children(func() {
 						ui.Icon(c, brOaISparkles).Size(16.25, 16.25).TextColor(ui.Hex("#ffffff"))
@@ -1153,7 +1153,7 @@ func (a *App) brOaClView(c *ui.Context, p *theme.Palette, st *provState, s *brOa
 						ui.Text(c, brOaClT("loadingQuota", "Loading quota...")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 					})
 				case q != nil && (q.FiveHour != nil || q.SevenDay != nil):
-					ui.Column(c.Key("rows")).Gap(sgListGap).Children(func() {
+					ui.Column(c.Key("rows")).Gap(sgCardListGap).Children(func() {
 						rows := []struct {
 							label string
 							w     *api.BrOaClaudeQuotaWindow
@@ -1168,7 +1168,7 @@ func (a *App) brOaClView(c *ui.Context, p *theme.Palette, st *provState, s *brOa
 								continue
 							}
 							w := r.w
-							ui.Column(c.Key(fmt.Sprint("q", i))).Gap(sgHintY).Children(func() {
+							ui.Column(c.Key(fmt.Sprint("q", i))).Gap(sgTight).Children(func() {
 								ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 									ui.Text(c, r.label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 									ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
@@ -1237,7 +1237,7 @@ func (a *App) brOaClView(c *ui.Context, p *theme.Palette, st *provState, s *brOa
 				})
 			})
 		case "error":
-			ui.Column(c.Key("error")).Gap(sgListGap).Children(func() {
+			ui.Column(c.Key("error")).Gap(sgCardListGap).Children(func() {
 				msg := s.err
 				if msg == "" {
 					msg = brOaClT("authError", "Authentication failed")

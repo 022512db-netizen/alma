@@ -23,7 +23,7 @@ type g2RingKey struct{}
 // limit > 0 is maxLength.
 func g2Input(c *ui.Context, p *theme.Palette, value *string, placeholder string, limit int) ui.Element {
 	in := ui.TextInputBase(c, value).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
-		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Padding(3.25, 9.75).
+		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Padding(sgStep4, sgStep10).
 		Radius(swCardRadius).Border(1, p.Input)
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))
@@ -210,7 +210,7 @@ func g2RadioDot(c *ui.Context, p *theme.Palette, on, focus bool) ui.Element {
 // g2Badge is Badge: rounded-md px-2 py-0.5 text-xs font-medium, with
 // the given colors (outline when bg is transparent).
 func g2Badge(c *ui.Context, label string, fg, bg, border ui.Color) ui.Element {
-	b := ui.Row(c).Padding(1.625, 6.5).Radius(radiusMd).AlignItems(ui.Center).Gap(3.25).Shrink(0).Border(1, border)
+	b := ui.Row(c).Padding(sgStep2, sgStep6).Radius(radiusMd).AlignItems(ui.Center).Gap(sgStep4).Shrink(0).Border(1, border)
 	if bg != (ui.Color{}) {
 		b.Background(bg)
 	}
@@ -255,7 +255,7 @@ func (d *g2Dialog) show(c *ui.Context, p *theme.Palette, maxW float32, fn func()
 			dismissed = true
 		}
 		back.Children(func() {
-			panel := ui.Column(c.Key("g2-dialog"+d.id)).Role(ui.RoleDialog).FillWidth().MaxWidth(maxW).Margin(0, 13).MaxHeightPercent(90).
+			panel := ui.Column(c.Key("g2-dialog"+d.id)).Role(ui.RoleDialog).FillWidth().MaxWidth(maxW).Margin(0, sgStep12).MaxHeightPercent(90).
 				Radius(swCardRadius).Clip()
 			if p.Dark {
 				panel.Background(ui.Hex("#262626")).Border(1, ui.Hex("#404040").Alpha(0.5)).
@@ -280,8 +280,8 @@ func (d *g2Dialog) show(c *ui.Context, p *theme.Palette, maxW float32, fn func()
 // px-5 pt-5 pb-3, space-y-1.5, a text-base font-medium leading-none
 // gray-700 title over a text-sm gray-500 description.
 func g2DialogHeader(c *ui.Context, p *theme.Palette, title, desc string, icon func()) {
-	ui.Column(c).Padding(16.25, 16.25, 9.75, 16.25).Gap(4.875).Shrink(0).Children(func() {
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).Padding(sgStep16, sgStep16, sgStep10, sgStep16).Gap(sgStep4).Shrink(0).Children(func() {
+		ui.Row(c).Gap(sgStep6).AlignItems(ui.Center).Children(func() {
 			if icon != nil {
 				icon()
 			}
@@ -304,7 +304,7 @@ func g2DialogHeader(c *ui.Context, p *theme.Palette, title, desc string, icon fu
 // g2DialogFooter is DialogFooter: sm:flex-row sm:justify-end
 // sm:space-x-2 px-5 pb-5 pt-3.
 func g2DialogFooter(c *ui.Context, fn func()) {
-	ui.Row(c).Padding(9.75, 16.25, 16.25, 16.25).Gap(6.5).Justify(ui.End).AlignItems(ui.Center).Shrink(0).Children(fn)
+	ui.Row(c).Padding(sgStep10, sgStep16, sgStep16, sgStep16).Gap(sgStep6).Justify(ui.End).AlignItems(ui.Center).Shrink(0).Children(fn)
 }
 
 // g2Spinner is a 13px (or size) Loader2 animate-spin.

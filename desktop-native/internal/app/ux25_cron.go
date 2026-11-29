@@ -433,14 +433,14 @@ func (a *App) cronMoveDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 			a.cronMove(st, st.moveID, targets[0].ID)
 		}
 		if len(targets) == 0 {
-			g4Sm(c, T("settings.cron.moveEmpty", "No conversations"), p.MutedForeground).Padding(6.5, 0)
+			g4Sm(c, T("settings.cron.moveEmpty", "No conversations"), p.MutedForeground).Padding(sgStep6, 0)
 			return
 		}
 		ui.Scroll(c.Key("cron-move-list")).MaxHeight(300).Shrink(1).Children(func() {
-			ui.Column(c).Gap(1.625).Children(func() {
+			ui.Column(c).Gap(sgStep2).Children(func() {
 				for _, t := range targets {
 					title := sbTitle(t)
-					it := ui.ButtonBase(c.Key("cron-mvt-"+t.ID)).Padding(6.5, 8.125).Radius(radiusMd).AlignItems(ui.Center).Label(title)
+					it := ui.ButtonBase(c.Key("cron-mvt-"+t.ID)).Padding(sgStep6, sgStep8).Radius(radiusMd).AlignItems(ui.Center).Label(title)
 					if it.Hovered() {
 						it.Background(p.Muted)
 					}

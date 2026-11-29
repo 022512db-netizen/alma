@@ -564,7 +564,7 @@ func (a *App) memEmbedPanels(c *ui.Context, p *theme.Palette, st *memState) {
 	}
 	failPanel := func(title, detail string, retry bool) {
 		memPanel(c, memRed.c500.Alpha(0.1), memRed.c500.Alpha(0.3), func() {
-			ui.Row(c).Gap(sgListGap).AlignItems(ui.Start).Children(func() {
+			ui.Row(c).Gap(sgCardListGap).AlignItems(ui.Start).Children(func() {
 				ui.Icon(c, siMemTriangleAlert).Size(16.25, 16.25).Shrink(0).Margin(sgChipPadY, 0, 0, 0).TextColor(memRed.c500)
 				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 					ui.Text(c, title).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(memRed.text600(p))
@@ -572,7 +572,7 @@ func (a *App) memEmbedPanels(c *ui.Context, p *theme.Palette, st *memState) {
 						xs(detail, muted).Margin(sgTextY, 0, 0, 0)
 					}
 					if retry {
-						b := memButton(c.Key("retry"), p, memBtnOutline, memBtnSm, siMemRefreshCw, sgIconX-sgHintY, false, T("settings.memory.retry", "Retry"), false).
+						b := memButton(c.Key("retry"), p, memBtnOutline, memBtnSm, siMemRefreshCw, sgIconX-sgTight, false, T("settings.memory.retry", "Retry"), false).
 							Margin(sgListItemPad, 0, 0, 0).AlignSelf(ui.Start)
 						if b.Clicked() {
 							a.memRebuild(st)
@@ -587,7 +587,7 @@ func (a *App) memEmbedPanels(c *ui.Context, p *theme.Palette, st *memState) {
 		if st.startingRebuild {
 			icon, label = siMemLoader2, T("settings.memory.starting", "Starting...")
 		}
-		b := memButton(c.Key("rebuild"), p, memBtnOutline, memBtnSm, icon, sgIconX-sgHintY, st.startingRebuild, label, st.startingRebuild)
+		b := memButton(c.Key("rebuild"), p, memBtnOutline, memBtnSm, icon, sgIconX-sgTight, st.startingRebuild, label, st.startingRebuild)
 		if extra != nil {
 			extra(b)
 		}
@@ -604,7 +604,7 @@ func (a *App) memEmbedPanels(c *ui.Context, p *theme.Palette, st *memState) {
 		case "downloading":
 			primaryPanel(func() {
 				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(0, 0, sgIconX, 0).Children(func() {
-					ui.Row(c).Gap(sgHintY).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(sgTight).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, siMemDownload).Size(13, 13).TextColor(p.Primary.Alpha(0.8))
 						ui.Text(c, T("settings.memory.downloadingModel", "Downloading model…")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Primary.Alpha(0.8))
 					})
@@ -616,7 +616,7 @@ func (a *App) memEmbedPanels(c *ui.Context, p *theme.Palette, st *memState) {
 				})
 				memProgress(c, p, d.Progress)
 				if d.LoadedBytes != nil && d.TotalBytes != nil && *d.TotalBytes > 0 {
-					xs(activityBytes(*d.LoadedBytes)+" / "+activityBytes(*d.TotalBytes), muted).Margin(sgHintY, 0, 0, 0)
+					xs(activityBytes(*d.LoadedBytes)+" / "+activityBytes(*d.TotalBytes), muted).Margin(sgTight, 0, 0, 0)
 				}
 			})
 		case "loading":
@@ -637,7 +637,7 @@ func (a *App) memEmbedPanels(c *ui.Context, p *theme.Palette, st *memState) {
 	switch {
 	case st.needsRebuild && idle:
 		memPanel(c, memYellow.c500.Alpha(0.1), memYellow.c500.Alpha(0.3), func() {
-			ui.Row(c).Gap(sgListGap).AlignItems(ui.Start).Children(func() {
+			ui.Row(c).Gap(sgCardListGap).AlignItems(ui.Start).Children(func() {
 				ui.Icon(c, siMemTriangleAlert).Size(16.25, 16.25).Shrink(0).Margin(sgChipPadY, 0, 0, 0).TextColor(memYellow.c500)
 				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 					ui.Text(c, T("settings.memory.embeddingModelChanged", "Embedding model has changed")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(memYellow.text600(p))
@@ -670,7 +670,7 @@ func (a *App) memEmbedPanels(c *ui.Context, p *theme.Palette, st *memState) {
 			}
 			memProgress(c, p, pct)
 			ui.Row(c).Justify(ui.End).Margin(sgIconX, 0, 0, 0).Children(func() {
-				if memButton(c.Key("cancel"), p, memBtnGhost, memBtnSm, siMemX, sgTextY-sgHintY, false, T("settings.memory.cancel", "Cancel"), false).Clicked() {
+				if memButton(c.Key("cancel"), p, memBtnGhost, memBtnSm, siMemX, sgTextY-sgTight, false, T("settings.memory.cancel", "Cancel"), false).Clicked() {
 					a.memCancelRebuild()
 				}
 			})
@@ -832,7 +832,7 @@ func (a *App) memListCard(c *ui.Context, p *theme.Palette, st *memState) {
 				ui.Text(c, T("settings.memory.noMemories", "")).FontSize(13).LineHeight(czDenLH()).TextAlign(ui.Center).TextColor(muted)
 			})
 		default:
-			ui.Column(c).Gap(sgListGap).Children(func() {
+			ui.Column(c).Gap(sgCardListGap).Children(func() {
 				for _, m := range st.memories {
 					a.memItem(c, p, st, m)
 				}
@@ -853,7 +853,7 @@ func (a *App) memItem(c *ui.Context, p *theme.Palette, st *memState, m api.Memor
 	}
 	ui.Column(c.Key("m"+m.ID)).Padding(sgStackY).Radius(swCardRadius).Background(bg).Border(1, edge).Children(func() {
 		if st.editID == m.ID {
-			sStack(c, sgListGap, func() {
+			sStack(c, sgCardListGap, func() {
 				g3Textarea(c.Key("edit"), p, &st.editText, "", 0).MinHeight(80).Radius(swCardRadius)
 				ui.Row(c).Gap(sgIconX).Justify(ui.End).Children(func() {
 					x := memButton(c.Key("x"), p, memBtnGhost, memBtnSm, siMemX, 0, false, "", false)

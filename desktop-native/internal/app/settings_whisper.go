@@ -160,7 +160,7 @@ func (a *App) settingsWhisper(c *ui.Context, p *theme.Palette) {
 		}
 		sGroup(c.Key("whisper-models"), p, T("settings.whisper.availableModels", "Available Models"), func() {
 			if !st.poll.done {
-				ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Padding(sgDEmptyY, 0).Children(func() {
+				ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Padding(sgEmptyPadY, 0).Children(func() {
 					g5Spinner(c, 19.5, g5Gray400)
 				})
 				return

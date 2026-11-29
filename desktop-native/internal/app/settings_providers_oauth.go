@@ -394,7 +394,7 @@ func (a *App) provPluginCard(c *ui.Context, p *theme.Palette, st *provState, pro
 // provAccounts is the Multi-Account section.
 func (a *App) provAccounts(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig) {
 	id := prov.ID
-	ui.Column(c.Key("accounts")).Gap(sgListGap).Children(func() {
+	ui.Column(c.Key("accounts")).Gap(sgCardListGap).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 			sLabel(c, p, provT("settings.providersUi.connectedAccounts", "num", len(prov.Accounts)))
 			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
@@ -432,7 +432,7 @@ func (a *App) provAccountRow(c *ui.Context, p *theme.Palette, st *provState, pro
 	id := prov.ID
 	ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Padding(sgListItemPad).Radius(swCardRadius).Border(1, p.Border).
 		Background(p.Muted.Alpha(0.3)).Children(func() {
-		ui.Row(c).Gap(sgListGap).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
+		ui.Row(c).Gap(sgCardListGap).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
 			if !a2Avatar(c, acc.AvatarURL, 26) { // a2_avatar.go: AvatarImage, else the fallback
 				ui.Box(c).Size(26, 26).Radius(13).Background(p.Primary.Alpha(0.1)).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Children(func() {
 					ui.Icon(c, siProvUser).Size(13, 13).TextColor(p.Foreground)
@@ -506,7 +506,7 @@ func (a *App) provQuotaLine(c *ui.Context, p *theme.Palette, st *provState, acc 
 				ui.Row(c.Key(m.Name)).Gap(sgIconX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 					ui.Text(c, strings.TrimPrefix(m.Name, "models/")).MaxWidth(130).FontSize(textXs).LineHeight(lhXs).
 						TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Tooltip(m.Name)
-					ui.Row(c).Gap(sgHintY).AlignItems(ui.Center).Shrink(0).Children(func() {
+					ui.Row(c).Gap(sgTight).AlignItems(ui.Center).Shrink(0).Children(func() {
 						ui.Text(c, fmt.Sprintf("%v%%", m.Percentage)).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(provQuotaColor(m.Percentage))
 						ui.Text(c, provQuotaTime(m.ResetTime)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 					})

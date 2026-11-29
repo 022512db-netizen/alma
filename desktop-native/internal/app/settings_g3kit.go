@@ -88,7 +88,7 @@ func g3DialogHeader(c *ui.Context, p *theme.Palette, title string) {
 	if p.Dark {
 		fg = ui.Hex("#e5e7eb")
 	}
-	ui.Column(c).Padding(16.25, 16.25, 9.75, 16.25).Children(func() {
+	ui.Column(c).Padding(sgStep16, sgStep16, sgStep10, sgStep16).Children(func() {
 		ui.Text(c, title).FontSize(13).FontWeight(500).LineHeight(1).LetterSpacing(-0.325).TextColor(fg)
 	})
 }
@@ -96,7 +96,7 @@ func g3DialogHeader(c *ui.Context, p *theme.Palette, title string) {
 // g3DialogFooter is DialogFooter: sm:flex-row sm:justify-end sm:space-x-2
 // px-5 pb-5 pt-3.
 func g3DialogFooter(c *ui.Context, fn func()) {
-	ui.Row(c).Padding(9.75, 16.25, 16.25, 16.25).Justify(ui.End).Gap(6.5).Children(fn)
+	ui.Row(c).Padding(sgStep10, sgStep16, sgStep16, sgStep16).Justify(ui.End).Gap(sgStep6).Children(fn)
 }
 
 // ---- Buttons ----
@@ -105,8 +105,8 @@ func g3DialogFooter(c *ui.Context, fn func()) {
 // ghost with the dialog's text color, destructive (bg-destructive
 // text-white hover:bg-destructive/90).
 func g3Button(c *ui.Context, p *theme.Palette, destructive bool, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Padding(0, 11.7).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-		Gap(6.5).Label(label).Disabled(disabled)
+	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgStep12).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
+		Gap(sgStep6).Label(label).Disabled(disabled)
 	polDenBtn(b, swControlH, label == "")
 	hovered := b.Hovered() && !disabled
 	fg := g3DialogFg(p)
@@ -130,8 +130,8 @@ func g3Button(c *ui.Context, p *theme.Palette, destructive bool, label string, d
 // shrinking to has-[>svg]:px-2.5) holding an icon then a label, gap-1.5.
 // primary is the default variant, else outline.
 func g3SmallIconButton(c *ui.Context, p *theme.Palette, primary bool, icon *ui.SVG, iconSize float32, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, 8.45).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-		Gap(4.875).Label(label).Disabled(disabled)
+	b := ui.ButtonBase(c).Height(26).Padding(0, sgStep8).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
+		Gap(sgStep4).Label(label).Disabled(disabled)
 	hovered := b.Hovered() && !disabled
 	fg := p.Foreground
 	if primary {
@@ -195,7 +195,7 @@ func g3Field(e ui.Element, p *theme.Palette, placeholder string) ui.Element {
 
 // g3Input is Input: h-9 (29.25) px-3 py-1.
 func g3Input(c *ui.Context, p *theme.Palette, value *string, placeholder string) ui.Element {
-	in := ui.TextInputBase(c, value).Height(swControlH).Padding(0, 9.75)
+	in := ui.TextInputBase(c, value).Height(swControlH).Padding(0, sgStep10)
 	polDenInput(in, swControlH)
 	return g3Field(in, p, placeholder)
 }
@@ -206,7 +206,7 @@ func g3Textarea(c *ui.Context, p *theme.Palette, value *string, placeholder stri
 	if !x2TaInner { // x2_textarea.go: the resizer; 0 lines: as tall as its text
 		return x2TaGrip(c, p, 52, func() ui.Element { return g3Textarea(c, p, value, placeholder, x2TaLines(maxLines)) })
 	}
-	ta := ui.TextAreaBase(c, value).Lines(1, maxLines).MinHeight(52).Padding(6.5, 9.75)
+	ta := ui.TextAreaBase(c, value).Lines(1, maxLines).MinHeight(52).Padding(sgStep6, sgStep10)
 	return g3Field(ta, p, placeholder)
 }
 
@@ -262,7 +262,7 @@ func g3AlertDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, 
 			w := min(float32(g3AlertW), ww)
 			panel := ui.Column(c.Key("panel"))
 			h := panel.LayoutBounds().H
-			panel.Absolute().Left((ww-w)/2).Top((wh-h)/2).SnapLifted(h/2).Width(w).Padding(19.5).Gap(13).Radius(8.125).
+			panel.Absolute().Left((ww-w)/2).Top((wh-h)/2).SnapLifted(h/2).Width(w).Padding(sgStep20).Gap(sgStep12).Radius(8.125).
 				Border(1, p.Border).Background(p.Background).
 				Shadow(n1DlgShadow(p.Dark)).
 				TransformOrigin(0.5, 0.5)
@@ -271,11 +271,11 @@ func g3AlertDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, 
 				panel.Opacity(v).Scale(sc, sc)
 			}
 			panel.Children(func() {
-				ui.Column(c).Gap(6.5).Children(func() {
+				ui.Column(c).Gap(sgStep6).Children(func() {
 					ui.Text(c, title).FontSize(swTitleSize).FontWeight(600).LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
 					ui.Text(c, desc).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 				})
-				ui.Row(c).Justify(ui.End).Gap(6.5).Children(footer)
+				ui.Row(c).Justify(ui.End).Gap(sgStep6).Children(footer)
 			})
 		})
 	})
@@ -285,7 +285,7 @@ func g3AlertDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, 
 // the outline destructive button: Button default size outside the
 // settings shell (h-9, px-4, rounded-md at 12.125).
 func g3AlertButton(c *ui.Context, p *theme.Palette, destructive bool, label string) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Padding(0, 13).Radius(12.125).Justify(ui.Center).AlignItems(ui.Center).Label(label)
+	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgStep12).Radius(12.125).Justify(ui.Center).AlignItems(ui.Center).Label(label)
 	polDenBtn(b, swControlH, false)
 	g3OutlineLook(b, p, destructive, false)
 	return b.Children(func() {

@@ -155,7 +155,7 @@ func (a *App) permRow(c *ui.Context, p *theme.Palette, st *permState, it permIte
 			fg = artGEmerald400
 		}
 	}
-	box := ui.Box(c).Size(22.75, 22.75).Margin(sgENudgeY, 0, 0, 0).Shrink(0).Radius(swCardRadius).Background(p.Muted).
+	box := ui.Box(c).Size(22.75, 22.75).Margin(sgNudgeY, 0, 0, 0).Shrink(0).Radius(swCardRadius).Background(p.Muted).
 		Justify(ui.Center).AlignItems(ui.Center)
 	fg = fadeColor(box, fgKey{}, fg, hoverDuration) // transition-colors
 	box.Children(func() { ui.Icon(c, icon).Size(13, 13).TextColor(fg) })

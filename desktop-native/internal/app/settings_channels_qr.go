@@ -171,7 +171,7 @@ func chStatusCard(c *ui.Context, p *theme.Palette, s *api.CHBridgeStatus, tx chS
 	}
 	chCard(c, p, sgStackY, func() {
 		chHeader(c, p, siChActivity, 20, sgInlineX, tx.title, 0)
-		ui.Column(c).Gap(sgListGap).Children(func() {
+		ui.Column(c).Gap(sgCardListGap).Children(func() {
 			row(tx.connection, func() {
 				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 					col, label := chRed, tx.stopped
@@ -333,7 +333,7 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 					case connected:
 						a.chFeishuConnected(c, p, fs, brand, brandName, region)
 					case phase == "pending_scan" && fs.conn.QRDataURL != "":
-						ui.Column(c).Gap(sgListGap).AlignItems(ui.Center).Children(func() {
+						ui.Column(c).Gap(sgCardListGap).AlignItems(ui.Center).Children(func() {
 							img := ui.Box(c).Size(169, 169).Radius(7.375).Border(1, p.Border).Background(ui.Hex("#ffffff")).Clip()
 							img.Children(func() {
 								if src := fs.qr.image(fs.conn.QRDataURL); src != nil {
@@ -357,7 +357,7 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 							}
 						})
 					case inFlight:
-						ui.Column(c).Gap(sgListGap).AlignItems(ui.Center).Padding(sgStackY, 0).Children(func() {
+						ui.Column(c).Gap(sgCardListGap).AlignItems(ui.Center).Padding(sgStackY, 0).Children(func() {
 							box := ui.Box(c).Size(20, 20)
 							box.Children(func() { g2Spinner(c, box, 20, p.MutedForeground) })
 							hint := hints[phase]
@@ -370,7 +370,7 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 							}
 						})
 					default:
-						ui.Column(c).Gap(sgListGap).AlignItems(ui.Center).Padding(sgIconX, 0).Children(func() {
+						ui.Column(c).Gap(sgCardListGap).AlignItems(ui.Center).Padding(sgIconX, 0).Children(func() {
 							ui.Text(c, "扫描一个二维码即可连接，无需手动创建应用或填写任何密钥").FontSize(textSm).LineHeight(lhSm).
 								TextColor(p.MutedForeground).TextAlign(ui.Center)
 							if phase == "error" && fs.conn != nil && fs.conn.Error != "" {
@@ -380,7 +380,7 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 							if phase == "error" {
 								icon, label = siChRefreshCw, "重新生成二维码"
 							}
-							if wsButton(c.Key("start"), p, btnPrimary, icon, sgHintY, label, 26, fs.connecting, fs.connecting).Clicked() && !fs.connecting {
+							if wsButton(c.Key("start"), p, btnPrimary, icon, sgTight, label, 26, fs.connecting, fs.connecting).Clicked() && !fs.connecting {
 								a.chFeishuStart(fs, brand)
 							}
 						})
@@ -428,7 +428,7 @@ func (a *App) chFeishuConnected(c *ui.Context, p *theme.Palette, fs *chFeishuSta
 	if fs.conn.CLIVersion != "" {
 		line += " · lark-cli v" + fs.conn.CLIVersion
 	}
-	ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgListGap).Children(func() {
+	ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgCardListGap).Children(func() {
 		ui.Column(c).MinWidth(0).Shrink(1).Children(func() {
 			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				chDot(c, chGreen)
@@ -578,11 +578,11 @@ func (a *App) chWeixin(c *ui.Context, p *theme.Palette, st *chState) {
 						})
 						return
 					}
-					ui.Column(c).Gap(sgListGap).AlignItems(ui.Center).Children(func() {
+					ui.Column(c).Gap(sgCardListGap).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, T("settings.weixin.scanQrHint", "Scan QR code with WeChat to log in")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 						q := wx.qrCode
 						refresh := func(label string) {
-							b := wsButton(c.Key("qr-refresh"), p, btnOutline, siChRefreshCw, sgHintY, label, 26, wx.qrLoading, false)
+							b := wsButton(c.Key("qr-refresh"), p, btnOutline, siChRefreshCw, sgTight, label, 26, wx.qrLoading, false)
 							if b.Clicked() && !wx.qrLoading {
 								a.chWeixinFetchQR(wx, true)
 							}

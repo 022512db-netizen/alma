@@ -278,7 +278,7 @@ func (a *App) persPastSub(c *ui.Context, p *theme.Palette, fs func(ui.Element) u
 		if title == "" {
 			title = api.NewThreadTitle
 		}
-		b := ui.ButtonBase(c.Key("past-"+pt.ThreadID)).MinHeight(26).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(title).Margin(0, 0, 1.625, 0).FocusRing(false)
+		b := ui.ButtonBase(c.Key("past-"+pt.ThreadID)).MinHeight(26).Radius(radiusSm).Padding(sgStep4, sgStep6).Gap(sgStep6).AlignItems(ui.Center).Label(title).Margin(0, 0, sgStep2, 0).FocusRing(false)
 		fs(b)
 		if b.Hovered() || b.FocusVisible() {
 			b.Background(p.Muted)

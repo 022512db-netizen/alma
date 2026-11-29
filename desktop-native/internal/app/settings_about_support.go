@@ -227,7 +227,7 @@ func (a *App) supChat(c *ui.Context, p *theme.Palette, st *supState) {
 	}
 	ui.Scroll(c.Key("sup-list")).TrackScroll(&st.scroll).MaxHeight(min(wh*0.52, 420)).Margin(0, -sgStep6).Padding(0, sgStep6).Children(func() {
 		if len(st.items) == 0 {
-			ui.Column(c).MinHeight(sgESupportEmptyH).AlignItems(ui.Center).Justify(ui.Center).Gap(sgStep8).Children(func() {
+			ui.Column(c).MinHeight(sgSupportEmptyH).AlignItems(ui.Center).Justify(ui.Center).Gap(sgStep8).Children(func() {
 				ui.Icon(c, siAbShieldCheck).Size(18, 18).TextColor(p.MutedForeground.Alpha(0.4))
 				ui.Text(c, T("support.greeting", "")).FontSize(textXs).LineHeight(1.625).TextAlign(ui.Center).
 					MaxWidth(257.9).TextColor(p.MutedForeground)
@@ -247,7 +247,7 @@ func (a *App) supChat(c *ui.Context, p *theme.Palette, st *supState) {
 					supDefense(ic, p, it.severity, it.text, 4.875)
 				case "user":
 					ui.Box(ic).AlignSelf(ui.End).MaxWidth(0.85*st.listWidth()).Radius(13, 13, 6.125, 13).Background(p.Muted).
-						Padding(6.5, 11.375).Children(func() {
+						Padding(sgStep6, sgStep12).Children(func() {
 						ui.Text(c, it.text).FontSize(textSm).LineHeight(1.625).TextColor(p.Foreground).Selectable()
 					})
 				default:
@@ -268,7 +268,7 @@ func (a *App) supChat(c *ui.Context, p *theme.Palette, st *supState) {
 	})
 	if st.terminated != "" {
 		supDefense(c.Key("sup-term"), p, "terminate", T("support.terminated", "Session terminated: {{reason}}", "reason", st.terminated), 6.5).
-			Margin(9.75, 0, 0, 0)
+			Margin(sgStep10, 0, 0, 0)
 		return
 	}
 	a.supComposer(c, p, st)
@@ -466,8 +466,8 @@ func (a *App) supPreviewPane(c *ui.Context, p *theme.Palette, st *supState) {
 		const lh = 18.48
 		maxH := min(wh*0.46, 380)
 		maxLines := max(3, int((maxH-15)/lh))
-		ui.TextAreaBase(c.Key("sup-preview"), &pv.text).Lines(3, maxLines).MinHeight(sgEPreviewMinH).MaxHeight(maxH).
-			Padding(6.5, 9.75).Radius(8.125).Border(1, p.Input).Background(ui.Transparent).
+		ui.TextAreaBase(c.Key("sup-preview"), &pv.text).Lines(3, maxLines).MinHeight(sgPreviewMinH).MaxHeight(maxH).
+			Padding(sgStep6, sgStep10).Radius(8.125).Border(1, p.Input).Background(ui.Transparent).
 			Font(theme.FontMono).FontSize(textSm).LineHeight(lh / textSm).TextColor(p.Foreground)
 		ui.Row(c).Margin(sgStep10, 0, 0, 0).Justify(ui.End).Gap(sgStep6).Children(func() {
 			if supSmallButton(c.Key("sup-cancel"), p, false, T("common.cancel", "Cancel")).Clicked() {

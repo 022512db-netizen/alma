@@ -199,7 +199,7 @@ const (
 // g4Badge is Badge: rounded-full border px-2.5 py-0.5 text-xs
 // font-semibold (8.125 sides, 1.625 top and bottom at the density).
 func g4Badge(c *ui.Context, p *theme.Palette, v g4BadgeV, s string, icon *ui.SVG) ui.Element {
-	b := ui.Row(c).Padding(1.625, 8.125).Radius(999).AlignItems(ui.Center).Gap(3.25).Shrink(0)
+	b := ui.Row(c).Padding(sgStep2, sgStep8).Radius(999).AlignItems(ui.Center).Gap(sgStep4).Shrink(0)
 	fg := p.Foreground
 	switch v {
 	case g4BadgeDefault:
@@ -230,7 +230,7 @@ func g4Badge(c *ui.Context, p *theme.Palette, v g4BadgeV, s string, icon *ui.SVG
 func g4Input(c *ui.Context, p *theme.Palette, v *string, placeholder string) ui.Element {
 	in := ui.TextInputBase(c, v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
 		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Radius(swCardRadius).
-		Border(1, p.Input).Padding(3.25, 9.75).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		Border(1, p.Input).Padding(sgStep4, sgStep10).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))
 	}
@@ -245,7 +245,7 @@ func g4Input(c *ui.Context, p *theme.Palette, v *string, placeholder string) ui.
 func g4Area(c *ui.Context, p *theme.Palette, v *string, placeholder string) ui.Element {
 	in := ui.TextAreaBase(c, v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
 		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).MinHeight(52).Radius(swCardRadius).
-		Border(1, p.Input).Padding(6.5, 9.75).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		Border(1, p.Input).Padding(sgStep6, sgStep10).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))
 	}
@@ -287,7 +287,7 @@ func g4ElideStart(c *ui.Context, s, font string, size, w float32) (string, bool)
 func g4PathChip(c *ui.Context, p *theme.Palette, path string, maxW float32) ui.Element {
 	inner := maxW - 9.75
 	shown, cut := g4ElideStart(c, path, theme.FontMono, textXs, inner)
-	b := ui.Box(c).Padding(1.625, 4.875).Radius(3.25).Background(p.Muted).MaxWidth(maxW).Shrink(1).MinWidth(0)
+	b := ui.Box(c).Padding(sgStep2, sgStep4).Radius(3.25).Background(p.Muted).MaxWidth(maxW).Shrink(1).MinWidth(0)
 	if cut {
 		// truncate fills max-w; dir=rtl puts the text at the end.
 		b.Width(maxW).Tooltip(path)
@@ -376,7 +376,7 @@ func (a *App) g4Modal(c *ui.Context, p *theme.Palette, id string, d *g4Dlg, aler
 				sc := .95 + .05*v
 				panel.Opacity(v).Scale(sc, sc).TransformOrigin(.5, .5)
 				if alert {
-					panel.Padding(19.5).Gap(13).Radius(swCardRadius).Border(1, p.Border).Background(p.Background).
+					panel.Padding(sgStep20).Gap(sgStep12).Radius(swCardRadius).Border(1, p.Border).Background(p.Background).
 						Shadow(n1DlgShadow(p.Dark))
 				} else {
 					bg, bd := ui.Hex("#ffffff"), ui.RGB(229, 231, 235).Alpha(0.6)
@@ -395,7 +395,7 @@ func (a *App) g4Modal(c *ui.Context, p *theme.Palette, id string, d *g4Dlg, aler
 // g4AlertHeader is AlertDialogHeader: the text-lg font-semibold title over
 // the text-sm muted description, space-y-2.
 func g4AlertHeader(c *ui.Context, p *theme.Palette, title string, desc func()) {
-	ui.Column(c).Gap(6.5).Children(func() {
+	ui.Column(c).Gap(sgStep6).Children(func() {
 		g4Text(c, title, swTitleSize, swTitleLH, 600, p.Foreground)
 		if desc != nil {
 			desc()
@@ -405,7 +405,7 @@ func g4AlertHeader(c *ui.Context, p *theme.Palette, title string, desc func()) {
 
 // g4AlertFooter is AlertDialogFooter: buttons at the end, space-x-2.
 func g4AlertFooter(c *ui.Context, fn func()) {
-	ui.Row(c).Justify(ui.End).Gap(6.5).Children(fn)
+	ui.Row(c).Justify(ui.End).Gap(sgStep6).Children(fn)
 }
 
 // g4DlgHeader is the custom DialogHeader: px-5 pt-5 pb-3 space-y-1.5, a
@@ -416,7 +416,7 @@ func g4DlgHeader(c *ui.Context, p *theme.Palette, title, desc string) {
 	if p.Dark {
 		tc, dc = ui.RGB(229, 231, 235), ui.RGB(156, 163, 175)
 	}
-	ui.Column(c).Padding(16.25, 16.25, 9.75, 16.25).Gap(4.875).Children(func() {
+	ui.Column(c).Padding(sgStep16, sgStep16, sgStep10, sgStep16).Gap(sgStep4).Children(func() {
 		g4Text(c, title, 13, 13, 500, tc)
 		if desc != "" {
 			g4Sm(c, desc, dc)
@@ -427,7 +427,7 @@ func g4DlgHeader(c *ui.Context, p *theme.Palette, title, desc string) {
 // g4DlgFooter is the custom DialogFooter: px-5 pb-5 pt-3, at the end,
 // space-x-2.
 func g4DlgFooter(c *ui.Context, fn func()) ui.Element {
-	return ui.Row(c).Padding(9.75, 16.25, 16.25, 16.25).Justify(ui.End).Gap(6.5).Children(fn)
+	return ui.Row(c).Padding(sgStep10, sgStep16, sgStep16, sgStep16).Justify(ui.End).Gap(sgStep6).Children(fn)
 }
 
 // g4Rich is a paragraph of spans: text, with `code` spans set in the

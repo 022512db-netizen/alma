@@ -191,8 +191,8 @@ func (a *App) netSProxyBlock(c *ui.Context, p *theme.Palette, st *netSTest, pref
 	typ := s.str(prefix + ".type")
 	system := typ == "system"
 	direct := browser && typ == "direct"
-	ui.Column(c.Key(prefix+"-block")).Gap(sgStackY).Margin(0, 0, 0, sgEIndentX).Padding(0, 0, 0, sgEIndentPadX).
-		BorderWidth(0, 0, 0, sgEIndentRule).BorderColor(edge).Children(func() {
+	ui.Column(c.Key(prefix+"-block")).Gap(sgStackY).Margin(0, 0, 0, sgSubformX).Padding(0, 0, 0, sgSubformPadX).
+		BorderWidth(0, 0, 0, sgSubformRule).BorderColor(edge).Children(func() {
 		ui.Column(c).Children(func() {
 			sFieldLabel(c, p, T("settings.network.proxyType", "Proxy Type"))
 			var opts []selOpt

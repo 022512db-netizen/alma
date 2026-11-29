@@ -165,7 +165,7 @@ func (a *App) wsConfirmFolder(st *wsState) {
 // wsListButton is a full-width list button: rounded, hover:bg-muted,
 // transition-colors (active keeps the hover background).
 func wsListButton(c *ui.Context, p *theme.Palette, label string, py, gap, radius float32, active bool) ui.Element {
-	b := ui.ButtonBase(c).FillWidth().Padding(py, 6.5).Gap(gap).AlignItems(ui.Center).Radius(radius).Label(label).
+	b := ui.ButtonBase(c).FillWidth().Padding(py, sgStep6).Gap(gap).AlignItems(ui.Center).Radius(radius).Label(label).
 		Transition(colorFade(hoverDuration))
 	if active || b.Hovered() {
 		b.Background(p.Muted)
@@ -184,10 +184,10 @@ func (a *App) wsPickerDialog(c *ui.Context, p *theme.Palette, st *wsState) {
 		g2DialogHeader(c, p, title, desc, func() {
 			ui.Icon(c, siWsServer).Size(13, 13).Shrink(0).TextColor(dialogTitleFg(p))
 		})
-		ui.Column(c).Padding(3.25, 19.5).Gap(9.75).Children(func() {
+		ui.Column(c).Padding(sgStep4, sgStep20).Gap(sgStep10).Children(func() {
 			if pk.err != "" {
 				ui.Text(c, pk.err).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).
-					Padding(6.5, 9.75).Radius(radiusMd).Border(1, p.Destructive.Alpha(0.4)).Background(p.Destructive.Alpha(0.05))
+					Padding(sgStep6, sgStep10).Radius(radiusMd).Border(1, p.Destructive.Alpha(0.4)).Background(p.Destructive.Alpha(0.05))
 			}
 			if pk.active == nil {
 				a.wsPickerHosts(c, p, pk)
@@ -227,7 +227,7 @@ func dialogTitleFg(p *theme.Palette) ui.Color {
 func (a *App) wsPickerHosts(c *ui.Context, p *theme.Palette, pk *wsPickerState) {
 	T := i18n.T
 	ui.Scroll(c.Key("ws-picker-hosts")).MaxHeight(320).Children(func() {
-		ui.Column(c).Gap(3.25).Children(func() {
+		ui.Column(c).Gap(sgStep4).Children(func() {
 			for _, h := range pk.hosts {
 				h := h
 				b := wsListButton(c.Key("h-"+h.ID), p, h.Name, 6.5, 8.125, radiusMd, false)
@@ -242,7 +242,7 @@ func (a *App) wsPickerHosts(c *ui.Context, p *theme.Palette, pk *wsPickerState) 
 			}
 			if len(pk.cfgHosts) > 0 {
 				ui.Text(c, strings.ToUpper(T("workspace.remote.fromSshConfig", "From ~/.ssh/config"))).FontSize(11).FontWeight(500).
-					LineHeight(16.5/11).LetterSpacing(0.025*11).TextColor(p.MutedForeground).Padding(6.5, 6.5, 3.25, 6.5)
+					LineHeight(16.5/11).LetterSpacing(0.025*11).TextColor(p.MutedForeground).Padding(sgStep6, sgStep6, sgStep4, sgStep6)
 				for _, ch := range pk.cfgHosts {
 					ch := ch
 					b := wsListButton(c.Key("cfg-"+ch.Alias), p, ch.Alias, 6.5, 8.125, radiusMd, false)
@@ -271,10 +271,10 @@ func (a *App) wsPickerHosts(c *ui.Context, p *theme.Palette, pk *wsPickerState) 
 			}
 			if len(pk.hosts) == 0 && len(pk.cfgHosts) == 0 && !pk.manual {
 				ui.Text(c, T("workspace.remote.noHosts", "")).FontSize(textXs).LineHeight(lhXs).TextAlign(ui.Center).
-					TextColor(p.MutedForeground).Padding(13, 6.5)
+					TextColor(p.MutedForeground).Padding(sgStep12, sgStep6)
 			}
 			if pk.manual {
-				ui.Row(c).Gap(6.5).AlignItems(ui.Center).Padding(6.5, 6.5, 0, 6.5).Children(func() {
+				ui.Row(c).Gap(sgStep6).AlignItems(ui.Center).Padding(sgStep6, sgStep6, 0, sgStep6).Children(func() {
 					in := g2Input(c.Key("ws-manual"), p, &pk.manualText, "user@host", 0).Height(26).Grow(1).AutoFocus()
 					submit := func() {
 						t := strings.TrimSpace(pk.manualText)
@@ -292,7 +292,7 @@ func (a *App) wsPickerHosts(c *ui.Context, p *theme.Palette, pk *wsPickerState) 
 				})
 				return
 			}
-			b := ui.ButtonBase(c.Key("ws-add-manual")).FillWidth().Padding(6.5).Gap(8.125).AlignItems(ui.Center).Radius(radiusMd).
+			b := ui.ButtonBase(c.Key("ws-add-manual")).FillWidth().Padding(sgStep6).Gap(sgStep8).AlignItems(ui.Center).Radius(radiusMd).
 				Label(T("workspace.remote.addHost", "Add host manually...")).Transition(colorFade(hoverDuration))
 			fg := p.MutedForeground
 			if b.Hovered() {
@@ -312,7 +312,7 @@ func (a *App) wsPickerHosts(c *ui.Context, p *theme.Palette, pk *wsPickerState) 
 
 func (a *App) wsPickerBrowse(c *ui.Context, p *theme.Palette, pk *wsPickerState) {
 	host := *pk.active
-	ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Gap(sgStep4).AlignItems(ui.Center).Children(func() {
 		if wsSquareGhost(c, p, siWsArrowLeft, i18n.T("common.back", "Back"), false).Clicked() {
 			pk.active, pk.browse, pk.err = nil, nil, ""
 			pk.seq++
@@ -341,7 +341,7 @@ func (a *App) wsPickerBrowse(c *ui.Context, p *theme.Palette, pk *wsPickerState)
 			})
 			return
 		}
-		ui.Column(c).Padding(3.25).Gap(1.625).Children(func() {
+		ui.Column(c).Padding(sgStep4).Gap(sgStep2).Children(func() {
 			b := pk.browse
 			if b != nil && b.Parent != nil {
 				parent := *b.Parent
@@ -385,7 +385,7 @@ func (a *App) wsPickerBrowse(c *ui.Context, p *theme.Palette, pk *wsPickerState)
 			}
 			if n == 0 && (b == nil || b.Parent == nil) {
 				ui.Text(c, i18n.T("workspace.remote.emptyDirectory", "No subdirectories")).FontSize(textXs).LineHeight(lhXs).
-					TextAlign(ui.Center).TextColor(p.MutedForeground).Padding(13, 6.5)
+					TextAlign(ui.Center).TextColor(p.MutedForeground).Padding(sgStep12, sgStep6)
 			}
 		})
 	})
@@ -542,21 +542,21 @@ func (a *App) wsPinsDialog(c *ui.Context, p *theme.Palette, st *wsState) {
 			T("workspace.pins.description", ""), func() {
 				ui.Icon(c, siWsPin).Size(16, 16).Shrink(0).TextColor(dialogTitleFg(p))
 			})
-		col := ui.Column(c).Padding(0, 19.5, 19.5, 19.5).Gap(9.75)
+		col := ui.Column(c).Padding(0, sgStep20, sgStep20, sgStep20).Gap(sgStep10)
 		col.Children(func() {
 			if ps.loading {
-				ui.Row(c).Padding(19.5, 0).Justify(ui.Center).Children(func() { g2Spinner(c, col, 13, p.MutedForeground) })
+				ui.Row(c).Padding(sgStep20, 0).Justify(ui.Center).Children(func() { g2Spinner(c, col, 13, p.MutedForeground) })
 				return
 			}
 			if len(ps.pins) == 0 {
 				ui.Text(c, T("workspace.pins.empty", "")).FontSize(textSm).LineHeight(lhSm).TextAlign(ui.Center).
-					TextColor(p.MutedForeground).Padding(6.5, 0)
+					TextColor(p.MutedForeground).Padding(sgStep6, 0)
 			} else {
 				sStack(c, 3.25, func() {
 					for _, pin := range ps.pins {
 						pin := pin
 						kind := strings.SplitN(strings.TrimPrefix(pin.URI, "alma://"), "/", 2)[0]
-						ui.Row(c.Key("pin-"+pin.URI)).Padding(4.875, 8.125).Gap(6.5).AlignItems(ui.Center).Radius(radiusMd).Border(1, p.Border).Children(func() {
+						ui.Row(c.Key("pin-"+pin.URI)).Padding(sgStep4, sgStep8).Gap(sgStep6).AlignItems(ui.Center).Radius(radiusMd).Border(1, p.Border).Children(func() {
 							ui.Icon(c, wsKindIcon(kind)).Size(14, 14).Shrink(0).TextColor(p.MutedForeground)
 							ui.Text(c, pin.Label).Grow(1).Shrink(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
 							ui.Text(c, pin.URI).Shrink(1).MaxWidth(143).Font(theme.FontMono).FontSize(11).LineHeight(16.5 / 11).
@@ -623,7 +623,7 @@ func (a *App) wsPinsDialog(c *ui.Context, p *theme.Palette, st *wsState) {
 			})
 			if len(vis) > 0 {
 				ui.Scroll(c.Key("ws-pins-results")).MaxHeight(182).Radius(radiusMd).Border(1, p.Border).Children(func() {
-					ui.Column(c).Padding(3.25).Gap(1.625).Children(func() {
+					ui.Column(c).Padding(sgStep4).Gap(sgStep2).Children(func() {
 						for i, r := range vis {
 							i, r := i, r
 							b := wsListButton(c.Key("r-"+r.URI), p, r.Title, 4.875, 6.5, 3.25, i == ps.active)
