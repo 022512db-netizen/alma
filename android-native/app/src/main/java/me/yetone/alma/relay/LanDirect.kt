@@ -12,6 +12,8 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -348,10 +350,19 @@ object LanProbe {
         return null
     }
 
-    /** The LAN [LanCandidates.hosts] first, over [lanRoads]; when none
-     *  answers, the tailnet addresses through the VPN. `lanOnly` leaves the
-     *  tailnet out (it was slower than the relay a moment ago). Why each
-     *  candidate failed goes into [failures] ("host: reason"), for the log. */
+    /** A tailnet address is a road through the internet, often across an
+     *  ocean or through Tailscale's DERP: its TCP connect can take most of a
+     *  second where a LAN host answers in a few ms, so it gets its own,
+     *  longer wait (never shorter than the LAN one). */
+    const val TAILNET_PROBE_TIMEOUT = 2_500L
+
+    fun tailnetTimeout(lanTimeoutMs: Long): Long = maxOf(lanTimeoutMs, TAILNET_PROBE_TIMEOUT)
+
+    /** The LAN [LanCandidates.hosts] over [lanRoads], and beside them the
+     *  tailnet addresses through the VPN; a LAN host that answers wins.
+     *  `lanOnly` leaves the tailnet out (it was slower than the relay a
+     *  moment ago). Why each candidate failed goes into [failures]
+     *  ("host: reason"), for the log. */
     suspend fun reach(
         c: LanCandidates,
         net: NetworkSnapshot,
@@ -360,17 +371,41 @@ object LanProbe {
         failures: MutableList<String>? = null,
     ): Reach? {
         val roads = lanRoads(net.network, net.vpn)
-        firstOnRoads(roads) { n ->
-            val p = firstReachable(c, n, timeoutMs)
-            if (p.answer == null) failures?.addAll(p.describe(if (roads.size > 1 && n == net.vpn) "via the VPN" else null))
-            p.answer
-        }?.let { (a, n) -> return Reach(a.host, n, address = a.address) }
-        if (lanOnly) return null
-        val vpn = net.vpn ?: return null
-        if (c.tailnet.isEmpty()) return null
-        val p = firstReachable(c.copy(hosts = c.tailnet), vpn, timeoutMs)
-        if (p.answer == null) failures?.addAll(p.describe("tailnet"))
-        return p.answer?.let { Reach(it.host, vpn, tailnet = true, address = it.address) }
+        val vpn = net.vpn
+        val tailnet: (suspend () -> Reach?)? = if (lanOnly || vpn == null || c.tailnet.isEmpty()) null else {
+            {
+                val p = firstReachable(c.copy(hosts = c.tailnet), vpn, tailnetTimeout(timeoutMs))
+                if (p.answer == null) failures?.let { f -> synchronized(f) { f.addAll(p.describe("tailnet")) } }
+                p.answer?.let { Reach(it.host, vpn, tailnet = true, address = it.address) }
+            }
+        }
+        return lanBeforeTailnet(
+            lan = {
+                firstOnRoads(roads) { n ->
+                    val p = firstReachable(c, n, timeoutMs)
+                    if (p.answer == null) failures?.let { f -> synchronized(f) { f.addAll(p.describe(if (roads.size > 1 && n == net.vpn) "via the VPN" else null)) } }
+                    p.answer
+                }?.let { (a, n) -> Reach(a.host, n, address = a.address) }
+            },
+            tailnet = tailnet,
+        )
+    }
+
+    /** [lan] and [tailnet] at once: a LAN answer is taken as soon as it
+     *  comes, a tailnet one once the LAN has none. The tailnet used to be
+     *  probed only after every LAN road had timed out, and with the LAN's
+     *  short wait, so away from home it lost to a relay that then failed
+     *  (X: tokensflow). */
+    suspend fun <R : Any> lanBeforeTailnet(lan: suspend () -> R?, tailnet: (suspend () -> R?)?): R? {
+        if (tailnet == null) return lan()
+        return coroutineScope {
+            val far = async { tailnet() }
+            val near = lan()
+            if (near != null) {
+                far.cancel()
+                near
+            } else far.await()
+        }
     }
 
     /** The host that answered, and the address it answered on (a `.local`
@@ -422,8 +457,12 @@ object LanProbe {
                 if (left.decrementAndGet() == 0) winner.complete(null)
             }
         }
-        val answer = withTimeoutOrNull(timeoutMs) { winner.await() }
-        scope.cancel()
+        val answer = try {
+            withTimeoutOrNull(timeoutMs) { winner.await() }
+        } finally {
+            // Also when the caller gave up on this round (a LAN host beat the tailnet).
+            scope.cancel()
+        }
         val why = LinkedHashMap<String, String>()
         if (answer == null) for (h in hosts) why[h] = failures[h] ?: "no answer in ${timeoutMs}ms"
         return Probed(answer, why)

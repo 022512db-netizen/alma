@@ -250,7 +250,10 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         const val TUNNEL_PROBE_TIMEOUT = 1_500L
         const val TUNNEL_HANDSHAKE_TIMEOUT = 6_000L
         fun probeTimeout(net: NetworkSnapshot): Long = if (net.tunnelOnly) TUNNEL_PROBE_TIMEOUT else LAN_PROBE_TIMEOUT
-        fun handshakeTimeout(net: NetworkSnapshot): Long = if (net.tunnelOnly) TUNNEL_HANDSHAKE_TIMEOUT else LAN_HANDSHAKE_TIMEOUT
+        /** A tailnet handshake crosses the internet (often an ocean, or a
+         *  DERP relay) even from Wi-Fi, so it gets the tunnel's longer wait. */
+        fun handshakeTimeout(net: NetworkSnapshot, tailnet: Boolean = false): Long =
+            if (tailnet || net.tunnelOnly) TUNNEL_HANDSHAKE_TIMEOUT else LAN_HANDSHAKE_TIMEOUT
         const val LAN_UPGRADE_INTERVAL = 60_000L
         /** The first looks for the Mac nearby come sooner than the interval. */
         val LAN_UPGRADE_DELAYS = listOf(10_000L, 20_000L, 30_000L)
@@ -414,18 +417,26 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         // (They used to run in turn: every connect paid for the direct try
         // first, and after the Mac restarted the phone sat on it while the
         // relay was the road that would answer.)
+        // No direct dial in the race: the first time the relay fails, the
+        // direct road is tried after all ([RelayFallback]).
+        val fallback = if (plan.direct == null) fallbackPlan(net) else null
+        val relayDown = CompletableDeferred<Unit>()
         val log = mutableListOf<String>()
-        val results = Channel<RaceResult>(2)
+        val results = Channel<RaceResult>(3)
         var winner: Link? = null
         var relayFailure: Throwable? = null
         coroutineScope {
             val jobs = mutableListOf<Job>()
             val direct = plan.direct
             if (direct != null && net != null) jobs += launch { results.send(RaceResult.Direct(dialDirect(myEpoch, net, direct))) }
+            if (fallback != null && net != null) jobs += launch {
+                relayDown.await()
+                results.send(RaceResult.Fallback(dialFallback(myEpoch, net, fallback)))
+            }
             jobs += launch {
                 results.send(
                     try {
-                        RaceResult.Relay(dialRelay(myEpoch), null)
+                        RaceResult.Relay(dialRelay(myEpoch) { relayDown.complete(Unit) }, null)
                     } catch (e: RelayDialFailure) {
                         RaceResult.Relay(null, e)
                     },
@@ -441,12 +452,24 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                         log += "direct ${r.link.reach?.host ?: "?"} ok in ${took}ms"
                         winner = r.link
                     } else log += "direct failed in ${took}ms"
+                    is RaceResult.Fallback -> if (r.link != null) {
+                        log += "direct fallback ${r.link.reach?.host ?: "?"} ok in ${took}ms"
+                        winner = r.link
+                    } else log += "direct fallback failed in ${took}ms"
                     is RaceResult.Relay -> if (r.link != null) {
                         log += "relay ok in ${took}ms"
                         winner = r.link
                     } else {
-                        log += "relay failed in ${took}ms"
                         relayFailure = r.failure
+                        if (fallback != null && net != null) {
+                            // Only a relay that is down sends the connect to the
+                            // fallback; a replaced pairing or a teardown ends it.
+                            if (relayDown.isCompleted && r.failure is RelayDialFailure.Down) log += "relay failed in ${took}ms, direct fallback still dialing"
+                            else {
+                                log += "relay failed in ${took}ms"
+                                if (!relayDown.isCompleted) open -= 1 else open = 0
+                            }
+                        } else log += "relay failed in ${took}ms"
                     }
                 }
             }
@@ -457,6 +480,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 val late = results.tryReceive().getOrNull() ?: break
                 when (late) {
                     is RaceResult.Direct -> late.link?.let { it.ws.cancel(); log += "direct also ok (closed)" }
+                    is RaceResult.Fallback -> late.link?.let { it.ws.cancel(); log += "direct fallback also ok (closed)" }
                     is RaceResult.Relay -> late.link?.let { it.ws.cancel(); log += "relay also ok (closed)" }
                 }
             }
@@ -477,6 +501,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
 
     private sealed class RaceResult {
         class Direct(val link: Link?) : RaceResult()
+        /** The direct road tried after the relay failed (no direct dial raced it). */
+        class Fallback(val link: Link?) : RaceResult()
         class Relay(val link: Link?, val failure: Throwable?) : RaceResult()
     }
 
@@ -556,7 +582,8 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             null
         }
 
-    private suspend fun dialRelay(myEpoch: Int): Link {
+    /** [onFailure] hears every failed attempt, the first one before any retry. */
+    private suspend fun dialRelay(myEpoch: Int, onFailure: () -> Unit = {}): Link {
         val url = relayURL ?: throw RelayDialFailure.InvalidPairing()
         var attempt = 0
         while (true) {
@@ -564,6 +591,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 return dial(url, TunnelRoute.Relay, RELAY_HANDSHAKE_TIMEOUT, null)
             } catch (e: DialError.Unreachable) {
                 if (epoch != myEpoch || !currentCoroutineContext().isActive) throw RelayDialFailure.Cancelled()
+                onFailure()
                 if (attempt < DIAL_RETRY_DELAYS.size) {
                     Log.relay.info("tunnel dial failed (status ${e.status ?: "none"}): ${e.cause?.message}; retrying")
                     try {
@@ -581,6 +609,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 throw RelayDialFailure.Replaced()
             } catch (e: DialError.Failed) {
                 if (epoch != myEpoch) throw RelayDialFailure.Cancelled()
+                onFailure()
                 throw RelayDialFailure.Down(e.message ?: "Relay tunnel closed")
             } catch (e: Throwable) {
                 // Cancelled: by a teardown, or the direct road won the race.
@@ -612,7 +641,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         if (epoch != myEpoch || !currentCoroutineContext().isActive) return null
         val url = candidates.url(reach.dialHost) ?: return null
         return try {
-            val l = dial(url, TunnelRoute.Direct, handshakeTimeout(net), net.copy(network = reach.network)).also { it.tailnet = reach.tailnet; it.reach = reach }
+            val l = dial(url, TunnelRoute.Direct, handshakeTimeout(net, reach.tailnet), net.copy(network = reach.network)).also { it.tailnet = reach.tailnet; it.reach = reach }
             lanFailures.remove(net.key)
             if (reach.tailnet && !RouteChoice.preferTailnet(l.rttMs, relayRtt(net))) {
                 Log.relay.info("route: relay (tailnet $host answers in ${l.rttMs}ms, the relay in ${relayRtt(net)}ms)")
@@ -628,6 +657,42 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             if (plan.remembered != null) RouteMemory.forget(code, net.key)
             noteLanFailure(net)
             if (reach.tailnet) benchTailnet(net, null)
+            null
+        }
+    }
+
+    /** What the relay failing on this connect falls back to, if anything. */
+    private fun fallbackPlan(net: NetworkSnapshot?): RelayFallback.Plan? {
+        val pref = RoutePreference.current
+        return RelayFallback.plan(net, LanCandidateStore.load(code), pref.allowsDirect, pref.allowsTailnet)
+    }
+
+    /** The direct road tried because the relay failed on a connect that
+     *  raced none ([fallbackPlan]). Null when the Mac doesn't answer there either. */
+    private suspend fun dialFallback(myEpoch: Int, net: NetworkSnapshot, plan: RelayFallback.Plan): Link? {
+        val started = now()
+        val candidates = plan.candidates
+        if (epoch != myEpoch || !currentCoroutineContext().isActive) return null
+        Log.relay.info("route: the relay failed; trying direct (${(candidates.hosts + candidates.tailnet).joinToString(", ")}:${candidates.port}) on $net")
+        val why = mutableListOf<String>()
+        val reach = LanProbe.reach(candidates, net, probeTimeout(net), lanOnly = plan.lanOnly, failures = why)
+        if (reach == null) {
+            if (currentCoroutineContext().isActive) Log.relay.info("route: no direct answer either, probed in ${now() - started}ms: ${why.joinToString("; ")}")
+            return null
+        }
+        val host = reach.host
+        if (epoch != myEpoch || !currentCoroutineContext().isActive) return null
+        val url = candidates.url(reach.dialHost) ?: return null
+        return try {
+            val l = dial(url, TunnelRoute.Direct, handshakeTimeout(net, reach.tailnet), net.copy(network = reach.network)).also { it.tailnet = reach.tailnet; it.reach = reach }
+            lanFailures.remove(net.key)
+            // The relay is down: a tailnet slower than it is still the faster road.
+            if (reach.tailnet) tailnetSlow.remove(net.key)
+            Log.relay.info("route: direct via $host:${candidates.port} after the relay failed, in ${now() - started}ms (rtt ${l.rttMs}ms${if (reach.tailnet) ", tailnet" else ""})")
+            l
+        } catch (e: Throwable) {
+            if (epoch != myEpoch || e is CancellationException || !currentCoroutineContext().isActive) return null
+            Log.relay.info("route: direct handshake with $host after the relay failed: ${describeError(e)}")
             null
         }
     }
@@ -1037,7 +1102,7 @@ class RelayTunnel(private val origin: URI, private val code: String) {
             if (epoch != myEpoch) return
             val url = candidates.url(reach.dialHost) ?: return
             val l = try {
-                dial(url, TunnelRoute.Direct, handshakeTimeout(net), net.copy(network = reach.network)).also { it.tailnet = reach.tailnet; it.reach = reach }
+                dial(url, TunnelRoute.Direct, handshakeTimeout(net, reach.tailnet), net.copy(network = reach.network)).also { it.tailnet = reach.tailnet; it.reach = reach }
             } catch (e: Throwable) {
                 if (epoch != myEpoch) return
                 Log.relay.info("direct check ($trigger): handshake with $host failed: ${describeError(e)}")

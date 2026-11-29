@@ -351,27 +351,79 @@ struct DirectProbePlan: Equatable {
     }
 }
 
+extension DirectProbePlan {
+    /// The relay failed on a connect that raced no direct dial: what to try
+    /// before giving up. The memories that kept the direct road out of the
+    /// race (the relay was the road last time, direct failed a moment ago,
+    /// the tailnet was slower than the relay) choose between two roads; with
+    /// the relay down only one is left. Only the Settings switches count.
+    /// Before this a relay that failed at once (X: tokensflow, "relay failed
+    /// in 28ms") ended the connect without the tailnet ever being tried.
+    static func afterRelayFailure(_ net: NetworkSnapshot, _ c: LanCandidates, allowsTailnet: Bool) -> DirectProbePlan? {
+        guard let plan = make(net, c, tailnetSlow: !allowsTailnet) else { return nil }
+        let tailnet = plan.lanOnly ? [] : plan.candidates.tailnet
+        return plan.candidates.hosts.isEmpty && tailnet.isEmpty ? nil : plan
+    }
+}
+
 enum LanProbe {
     /// The first candidate host that accepts a TCP connection within
     /// `timeout`, all tried at once. A host on another network, a Mac that
     /// is off and a denied Local Network permission all come back nil.
     /// `overCellular`: the phone reaches its LAN only through a VPN riding
     /// cellular, so the probe may use it.
-    /// The LAN `hosts` are tried first; the `tailnet` ones only when none of
-    /// them answers.
+    /// A LAN host that answers wins over a `tailnet` one.
     static func firstReachable(_ c: LanCandidates, timeout: Duration, overCellular: Bool = false) async -> String? {
         await reach(c, timeout: timeout, overCellular: overCellular)?.host
+    }
+
+    /// A tailnet address is a road through the internet, often across an
+    /// ocean or through Tailscale's DERP: its TCP connect can take most of a
+    /// second where a LAN host answers in a few ms, so it gets its own,
+    /// longer wait (never shorter than the LAN one).
+    static let tailnetProbeTimeout: Duration = .milliseconds(2500)
+
+    static func tailnetTimeout(lan timeout: Duration) -> Duration {
+        max(timeout, tailnetProbeTimeout)
     }
 
     /// `firstReachable`, telling a LAN host from a tailnet one. `lanOnly`
     /// leaves the tailnet out (it was slower than the relay a moment ago,
     /// or the question is whether the Mac is on this very network).
+    /// The tailnet is probed beside the LAN hosts, not after them, so a
+    /// phone away from home doesn't wait out the LAN timeout first; a LAN
+    /// host that answers within its timeout still wins.
     static func reach(_ c: LanCandidates, timeout: Duration, overCellular: Bool = false, lanOnly: Bool = false) async -> LanReach? {
-        if let host = await firstReachable(c.hosts, port: c.port, timeout: timeout, overCellular: overCellular) {
-            return LanReach(host: host, tailnet: false)
+        let tailnet = lanOnly ? [] : c.tailnet
+        let tailnetWait = tailnetTimeout(lan: timeout)
+        return await withTaskGroup(of: LanReach.self) { group in
+            var lanPending = !c.hosts.isEmpty
+            if lanPending {
+                group.addTask {
+                    // A miss is reported too (an empty host), so the wait on the tailnet can end.
+                    await firstReachable(c.hosts, port: c.port, timeout: timeout, overCellular: overCellular)
+                        .map { LanReach(host: $0, tailnet: false) } ?? LanReach(host: "", tailnet: false)
+                }
+            }
+            if !tailnet.isEmpty {
+                group.addTask {
+                    await firstReachable(tailnet, port: c.port, timeout: tailnetWait, overCellular: overCellular)
+                        .map { LanReach(host: $0, tailnet: true) } ?? LanReach(host: "", tailnet: true)
+                }
+            }
+            var tailnetHit: LanReach?
+            for await r in group {
+                if !r.tailnet {
+                    lanPending = false
+                    if !r.host.isEmpty { group.cancelAll(); return r }
+                    if let tailnetHit { group.cancelAll(); return tailnetHit }
+                } else if !r.host.isEmpty {
+                    if !lanPending { group.cancelAll(); return r }
+                    tailnetHit = r
+                }
+            }
+            return tailnetHit
         }
-        guard !lanOnly, !c.tailnet.isEmpty, !Task.isCancelled else { return nil }
-        return await firstReachable(c.tailnet, port: c.port, timeout: timeout, overCellular: overCellular).map { LanReach(host: $0, tailnet: true) }
     }
 
     private static func firstReachable(_ hosts: [String], port: Int, timeout: Duration, overCellular: Bool) async -> String? {

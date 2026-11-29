@@ -125,6 +125,66 @@ final class LanDirectTests: XCTestCase {
         XCTAssertEqual(home, LanReach(host: "localhost", tailnet: false))
     }
 
+    func testARelayFailureFallsBackToDirect() {
+        // X: tokensflow — the relay was the road last time on this network, so
+        // the connect dialed it alone; it failed in 28ms and the tailnet,
+        // which answered, was never tried.
+        let c = LanCandidates(port: 23019, hosts: ["mac.local"], tailnet: ["100.101.1.2"])
+        let wifi = snap([(.wifi, "en0")], lan: true, tunnel: false)
+        XCTAssertEqual(DirectProbePlan.afterRelayFailure(wifi, c, allowsTailnet: true), DirectProbePlan(candidates: c, overCellular: false, lanOnly: false))
+        XCTAssertEqual(DirectProbePlan.afterRelayFailure(wifi, c, allowsTailnet: false)?.lanOnly, true, "Settings: LAN only")
+        XCTAssertNil(DirectProbePlan.afterRelayFailure(wifi, LanCandidates(port: 23019, hosts: [], tailnet: ["100.101.1.2"]), allowsTailnet: false), "nothing left to try")
+
+        let cell = snap([(.other, "utun5"), (.cellular, "pdp_ip0")], lan: false, tunnel: false)
+        let away = DirectProbePlan.afterRelayFailure(cell, c, allowsTailnet: true)
+        XCTAssertEqual(away?.candidates.hosts, [], "away from home only the tailnet can answer")
+        XCTAssertEqual(away?.candidates.tailnet, ["100.101.1.2"])
+        XCTAssertEqual(away?.overCellular, true)
+        XCTAssertNil(DirectProbePlan.afterRelayFailure(cell, c, allowsTailnet: false))
+        XCTAssertNil(DirectProbePlan.afterRelayFailure(cell, LanCandidates(port: 23019, hosts: ["mac.local"]), allowsTailnet: true))
+
+        let vpn = snap([(.other, "utun3"), (.cellular, "pdp_ip0")], lan: false, tunnel: true)
+        XCTAssertEqual(DirectProbePlan.afterRelayFailure(vpn, c, allowsTailnet: true)?.overCellular, true)
+        let offline = snap([(.cellular, "pdp_ip0")], lan: false, tunnel: false, satisfied: false)
+        XCTAssertNil(DirectProbePlan.afterRelayFailure(offline, c, allowsTailnet: true))
+    }
+
+    func testTheTailnetGetsLongerWaits() {
+        XCTAssertEqual(LanProbe.tailnetTimeout(lan: .milliseconds(700)), .milliseconds(2500))
+        XCTAssertEqual(LanProbe.tailnetTimeout(lan: .seconds(4)), .seconds(4), "never shorter than the LAN wait")
+        let wifi = snap([(.wifi, "en0")], lan: true, tunnel: false)
+        XCTAssertEqual(RelayTunnel.handshakeTimeout(wifi, tailnet: false), .seconds(3))
+        XCTAssertEqual(RelayTunnel.handshakeTimeout(wifi, tailnet: true), .seconds(6), "a tailnet from Wi-Fi still crosses the internet")
+        let cell = snap([(.other, "utun5"), (.cellular, "pdp_ip0")], lan: false, tunnel: false)
+        XCTAssertEqual(RelayTunnel.handshakeTimeout(cell, tailnet: true), .seconds(6))
+    }
+
+    func testTheTailnetIsProbedBesideTheLan() async throws {
+        let listener = try NWListener(using: .tcp, on: .any)
+        listener.newConnectionHandler = { $0.cancel() }
+        let ready = expectation(description: "listening")
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        listener.start(queue: .global())
+        defer { listener.cancel() }
+        await fulfillment(of: [ready], timeout: 5)
+        let port = Int(try XCTUnwrap(listener.port?.rawValue))
+        // Both answer: the LAN host wins even when the tailnet is listed first.
+        let both = await LanProbe.reach(LanCandidates(port: port, hosts: ["localhost"], tailnet: ["127.0.0.1"]), timeout: .milliseconds(400))
+        XCTAssertEqual(both, LanReach(host: "localhost", tailnet: false))
+        // No LAN host to wait for: the tailnet answer is taken at once.
+        let started = ContinuousClock.now
+        let tailnetOnly = await LanProbe.reach(LanCandidates(port: port, hosts: [], tailnet: ["127.0.0.1"]), timeout: .milliseconds(400))
+        XCTAssertEqual(tailnetOnly, LanReach(host: "127.0.0.1", tailnet: true))
+        XCTAssertLessThan(ContinuousClock.now - started, .milliseconds(350))
+        // The LAN host never answers: the tailnet, probed meanwhile, is taken
+        // once the LAN wait is over, not after a second probe round.
+        let away = LanCandidates(port: port, hosts: ["192.0.2.1"], tailnet: ["127.0.0.1"])
+        let t0 = ContinuousClock.now
+        let reach = await LanProbe.reach(away, timeout: .milliseconds(400))
+        XCTAssertEqual(reach, LanReach(host: "127.0.0.1", tailnet: true))
+        XCTAssertLessThan(ContinuousClock.now - t0, .milliseconds(1200))
+    }
+
     // MARK: RouteMemory
 
     func testRouteMemoryKeepsTheLastRoadPerNetwork() {

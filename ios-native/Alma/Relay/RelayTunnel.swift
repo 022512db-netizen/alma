@@ -404,6 +404,10 @@ actor RelayTunnel {
         let plan = directPlan(net)
         Log.relay.info("tunnel dialing (epoch \(myEpoch)) on \(net?.description ?? "no network"): \(plan.note)")
 
+        // No direct dial in the race: the first time the relay fails, the
+        // direct road is tried after all (see `DirectProbePlan.afterRelayFailure`).
+        let fallback: DirectProbePlan? = plan.direct == nil ? fallbackPlan(net) : nil
+        let (relayFailures, relayFailureSignal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
         var log: [String] = []
         let winner: Link
         do {
@@ -411,10 +415,18 @@ actor RelayTunnel {
                 if let direct = plan.direct, let net {
                     group.addTask { .direct(await self.dialDirect(epoch: myEpoch, net: net, plan: direct)) }
                 }
-                group.addTask {
-                    do { return .relay(.success(try await self.dialRelay(epoch: myEpoch))) } catch { return .relay(.failure(error)) }
+                if let fallback, let net {
+                    group.addTask {
+                        var waiting = relayFailures.makeAsyncIterator()
+                        guard await waiting.next() != nil, !Task.isCancelled else { return .fallbackUnused }
+                        return .fallback(await self.dialFallback(epoch: myEpoch, net: net, plan: fallback))
+                    }
                 }
-                var directOpen = plan.direct != nil
+                group.addTask {
+                    defer { relayFailureSignal.finish() }
+                    do { return .relay(.success(try await self.dialRelay(epoch: myEpoch, onFailure: { relayFailureSignal.yield() }))) } catch { return .relay(.failure(error)) }
+                }
+                var directOpen = plan.direct != nil || fallback != nil
                 var relayFailure: Error?
                 var won: Link?
                 while won == nil, let result = try await group.next() {
@@ -427,13 +439,25 @@ actor RelayTunnel {
                         log.append("direct failed in \(took.ms)")
                         directOpen = false
                         if let relayFailure { throw relayFailure }
+                    case .fallback(let link?):
+                        log.append("direct fallback \(link.host ?? "?") ok in \(took.ms)")
+                        won = link
+                    case .fallback(nil):
+                        log.append("direct fallback failed in \(took.ms)")
+                        directOpen = false
+                        if let relayFailure { throw relayFailure }
+                    case .fallbackUnused:
+                        // The relay ended without being down (it connected, or the pairing was replaced).
+                        directOpen = plan.direct != nil && directOpen
                     case .relay(.success(let link)):
                         log.append("relay ok in \(took.ms)")
                         won = link
                     case .relay(.failure(let error)):
-                        log.append("relay failed in \(took.ms)")
+                        log.append(plan.direct == nil && directOpen && Self.relayIsDown(error) ? "relay failed in \(took.ms), direct fallback still dialing" : "relay failed in \(took.ms)")
                         relayFailure = error
-                        if !directOpen { throw error }
+                        // Only a relay that is down sends the connect to the
+                        // fallback; a replaced pairing or a teardown ends it.
+                        if !directOpen || (plan.direct == nil && !Self.relayIsDown(error)) { throw error }
                     }
                 }
                 group.cancelAll()
@@ -442,7 +466,9 @@ actor RelayTunnel {
                     switch late {
                     case .direct(let link?): link.cancel(); log.append("direct also ok (closed)")
                     case .relay(.success(let link)): link.cancel(); log.append("relay also ok (closed)")
-                    case .direct(nil): log.append("direct cancelled")
+                    case .fallback(let link?): link.cancel(); log.append("direct fallback also ok (closed)")
+                    case .direct(nil), .fallback(nil): log.append("direct cancelled")
+                    case .fallbackUnused: break
                     case .relay(.failure): log.append("relay cancelled")
                     }
                 }
@@ -465,7 +491,23 @@ actor RelayTunnel {
 
     private enum RaceResult: Sendable {
         case direct(Link?)
+        /// The direct road tried after the relay failed (no direct dial raced it).
+        case fallback(Link?)
+        /// The relay ended without failing, so the fallback never dialed.
+        case fallbackUnused
         case relay(Result<Link, Error>)
+    }
+
+    /// What the relay failing on this connect falls back to, if anything.
+    private func fallbackPlan(_ net: NetworkSnapshot?) -> DirectProbePlan? {
+        let pref = RoutePreference.current
+        guard pref.allowsDirect, let net, let candidates = LanCandidateStore.load(code: code) else { return nil }
+        return DirectProbePlan.afterRelayFailure(net, candidates, allowsTailnet: pref.allowsTailnet)
+    }
+
+    private static func relayIsDown(_ error: Error) -> Bool {
+        if case .down? = error as? RelayDialFailure { return true }
+        return false
     }
 
     /// Whether this connect races a direct dial, and why (for the log).
@@ -511,7 +553,8 @@ actor RelayTunnel {
     /// dropped dials back in within seconds, so try again briefly before
     /// giving up. Surfaced raw, a refused upgrade reads as iOS's "There was
     /// a bad response from the server." and says nothing.
-    private func dialRelay(epoch myEpoch: Int) async throws -> Link {
+    /// `onFailure` hears every failed attempt, the first one before any retry.
+    private func dialRelay(epoch myEpoch: Int, onFailure: (@Sendable () -> Void)? = nil) async throws -> Link {
         guard let url = relayURL else { throw RelayDialFailure.invalidPairing }
         relayDialEpoch = myEpoch
         var attempt = 0
@@ -520,6 +563,7 @@ actor RelayTunnel {
                 return try await dial(url, route: .relay, timeout: Self.relayHandshakeTimeout)
             } catch DialError.unreachable(let status, let error) {
                 guard epoch == myEpoch, !Task.isCancelled else { throw RelayDialFailure.cancelled }
+                onFailure?()
                 if attempt < Self.dialRetryDelays.count {
                     Log.relay.info("tunnel dial failed (status \(status.map(String.init) ?? "none")): \(error.localizedDescription); retrying")
                     try? await Task.sleep(for: Self.dialRetryDelays[attempt])
@@ -533,6 +577,7 @@ actor RelayTunnel {
                 throw RelayDialFailure.replaced
             } catch DialError.failed(let reason) {
                 guard epoch == myEpoch else { throw RelayDialFailure.cancelled }
+                onFailure?()
                 throw RelayDialFailure.down(reason)
             } catch {
                 // Cancelled: by a teardown, or the direct road won the race.
@@ -603,7 +648,7 @@ actor RelayTunnel {
         let host = reach.host
         guard epoch == myEpoch, !Task.isCancelled, let url = candidates.url(host: host) else { return nil }
         do {
-            var link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net), overCellular: net.tunnelOnly)
+            var link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net, tailnet: reach.tailnet), overCellular: net.tunnelOnly)
             link.tailnet = reach.tailnet
             link.host = host
             lanFailures[net.key] = nil
@@ -629,8 +674,38 @@ actor RelayTunnel {
         net.tunnelOnly || net.tailnetOnly ? tunnelProbeTimeout : lanProbeTimeout
     }
 
-    private static func handshakeTimeout(_ net: NetworkSnapshot) -> Duration {
-        net.tunnelOnly || net.tailnetOnly ? tunnelHandshakeTimeout : lanHandshakeTimeout
+    /// A tailnet handshake crosses the internet (often an ocean, or a DERP
+    /// relay) even from Wi-Fi, so it gets the tunnel's longer wait.
+    static func handshakeTimeout(_ net: NetworkSnapshot, tailnet: Bool) -> Duration {
+        tailnet || net.tunnelOnly || net.tailnetOnly ? tunnelHandshakeTimeout : lanHandshakeTimeout
+    }
+
+    /// The direct road tried because the relay failed on a connect that
+    /// raced none (`fallbackPlan`). Nil when the Mac doesn't answer there either.
+    private func dialFallback(epoch myEpoch: Int, net: NetworkSnapshot, plan: DirectProbePlan) async -> Link? {
+        let started = ContinuousClock.now
+        guard epoch == myEpoch, !Task.isCancelled else { return nil }
+        Log.relay.info("route: the relay failed; trying direct (\(plan.candidates.allHosts.joined(separator: ", ")):\(plan.candidates.port))")
+        guard let reach = await LanProbe.reach(plan.candidates, timeout: Self.probeTimeout(net), overCellular: plan.overCellular, lanOnly: plan.lanOnly) else {
+            if !Task.isCancelled { Log.relay.info("route: no direct answer either, probed in \((ContinuousClock.now - started).ms)") }
+            return nil
+        }
+        let host = reach.host
+        guard epoch == myEpoch, !Task.isCancelled, let url = plan.candidates.url(host: host) else { return nil }
+        do {
+            var link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net, tailnet: reach.tailnet), overCellular: plan.overCellular)
+            link.tailnet = reach.tailnet
+            link.host = host
+            lanFailures[net.key] = nil
+            // The relay is down: a tailnet slower than it is still the faster road.
+            if reach.tailnet { tailnetSlow[net.key] = nil }
+            Log.relay.info("route: direct via \(host):\(plan.candidates.port) after the relay failed, in \((ContinuousClock.now - started).ms) (rtt \(link.rtt)\(reach.tailnet ? ", tailnet" : ""))")
+            return link
+        } catch {
+            guard epoch == myEpoch, !Task.isCancelled else { return nil }
+            Log.relay.info("route: direct handshake with \(host) after the relay failed: \(Self.describe(error))")
+            return nil
+        }
     }
 
     private func noteLanFailure(_ net: NetworkSnapshot) {
@@ -1116,7 +1191,7 @@ actor RelayTunnel {
         guard epoch == myEpoch, let url = candidates.url(host: host) else { return }
         var link: Link
         do {
-            link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net), overCellular: plan.overCellular)
+            link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net, tailnet: reach.tailnet), overCellular: plan.overCellular)
             link.host = host
         } catch {
             guard epoch == myEpoch else { return }

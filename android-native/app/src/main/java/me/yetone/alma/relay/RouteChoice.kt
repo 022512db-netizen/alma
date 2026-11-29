@@ -21,3 +21,24 @@ object RouteChoice {
     fun relayClearlyFaster(directRttMs: Long, relayRttMs: Long): Boolean =
         directRttMs > relayRttMs * SWITCH_BACK_MARGIN
 }
+
+/**
+ * The relay failed on a connect that raced no direct dial. The memories
+ * that kept the direct road out of the race (the relay was the road last
+ * time, direct failed a moment ago, the tailnet was slower than the relay, a
+ * VPN on cellular) choose between two roads; with the relay down only one is
+ * left, so only the Settings switches count. Before this a relay that
+ * failed at once ended the connect without the tailnet ever being tried
+ * (X: tokensflow, iOS "relay failed in 28ms").
+ */
+object RelayFallback {
+    data class Plan(val candidates: LanCandidates, val lanOnly: Boolean)
+
+    fun plan(net: NetworkSnapshot?, c: LanCandidates?, allowsDirect: Boolean, allowsTailnet: Boolean): Plan? {
+        // Off Wi-Fi with no VPN the phone reaches neither the LAN nor the
+        // tailnet (Tailscale on Android is a VPN).
+        if (!allowsDirect || net == null || !net.local || c == null) return null
+        if (c.hosts.isEmpty() && (!allowsTailnet || c.tailnet.isEmpty())) return null
+        return Plan(c, lanOnly = !allowsTailnet)
+    }
+}
