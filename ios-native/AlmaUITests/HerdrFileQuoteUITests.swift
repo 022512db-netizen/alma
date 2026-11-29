@@ -119,4 +119,50 @@ final class HerdrFileQuoteUITests: XCTestCase {
         sleep(2)
         shot("herdr-file-quote-6-reference-sent")
     }
+
+    /// Add to Chat on a file's menu in an agent's Files: `@path` goes into
+    /// the pane's composer and to the agent with the message, as the
+    /// desktop's Mention in chat does.
+    func testAddToChat() throws {
+        try? FileManager.default.removeItem(atPath: log)
+        let app = open(select: "")
+        if !app.staticTexts["Raise the deployment target to iOS 17."].firstMatch.waitForExistence(timeout: 30) {
+            shot("herdr-add-to-chat-no-chat")
+        }
+        sleep(2)
+        let browse = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Browse Files")).firstMatch
+        if !browse.exists {
+            let more = app.buttons["More"].firstMatch
+            XCTAssertTrue(more.waitForExistence(timeout: 10), "the pane's More menu")
+            more.tap()
+            XCTAssertTrue(browse.waitForExistence(timeout: 5), "Browse Files")
+        }
+        browse.tap()
+        let file = app.staticTexts["NOTES.md"].firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 15), "NOTES.md in the pane's folder")
+        sleep(1)
+        file.press(forDuration: 1.2)
+        let add = app.buttons["Add to Chat"].firstMatch
+        if !add.waitForExistence(timeout: 5) {
+            shot("herdr-add-to-chat-no-item")
+            print(app.debugDescription)
+        }
+        XCTAssertTrue(add.exists, "Add to Chat on the file's menu")
+        shot("herdr-add-to-chat-1-menu")
+        add.tap()
+        XCTAssertTrue(app.buttons["Send"].firstMatch.waitForExistence(timeout: 10), "back at the pane's composer")
+        sleep(1)
+        shot("herdr-add-to-chat-2-composer")
+        app.typeText("Summarize it.")
+        sleep(1)
+        app.buttons["Send"].firstMatch.tap()
+        let sent = expectation(for: NSPredicate { _, _ in
+            guard let p = self.prompts().last else { return false }
+            return p.hasPrefix("@") && p.hasSuffix("NOTES.md Summarize it.")
+        }, evaluatedWith: nil)
+        wait(for: [sent], timeout: 15)
+        print("SENT:", prompts().last ?? "")
+        sleep(2)
+        shot("herdr-add-to-chat-3-sent")
+    }
 }
