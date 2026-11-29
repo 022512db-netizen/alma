@@ -2018,7 +2018,7 @@ struct ToolDetailSheet: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Self.codeRows(text)) { row in
-                            Text(row.text).fixedSize(horizontal: true, vertical: false)
+                            Text(CodeURL.linked(row.text, color: tint ?? Theme.Text.primary)).fixedSize(horizontal: true, vertical: false)
                         }
                     }
                     .font(.code)

@@ -685,6 +685,15 @@ private fun Link.faviconHost(): String? {
     return WebLinks.host(destination ?: return null)
 }
 
+private fun Node.insideLink(): Boolean {
+    var p = parent
+    while (p != null) {
+        if (p is Link) return true
+        p = p.parent
+    }
+    return false
+}
+
 private val htmlTag = Regex("""^<(/?)([a-zA-Z][a-zA-Z0-9-]*)([^>]*?)(/?)>$""")
 private val hrefAttr = Regex("""href\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
 
@@ -717,7 +726,13 @@ private fun AnnotatedString.Builder.inlines(parent: Node, accent: Color, codeBg:
         when (n) {
             is org.commonmark.node.Text -> append(breakAfterHyphens(if (wasAfterBr) n.literal.trimStart(' ') else n.literal))
             // `.code { FontFamilyVariant(.monospaced); FontSize(.em(0.9)); BackgroundColor(inlineCode) }`
-            is Code -> withStyle(SpanStyle(fontFamily = Mono, letterSpacing = MonoTracking, fontSize = 0.9.em, background = codeBg)) { append(n.literal) }
+            is Code -> {
+                val style = SpanStyle(fontFamily = Mono, letterSpacing = MonoTracking, fontSize = 0.9.em, background = codeBg)
+                // Code that is wholly an address opens, still code (CodeUrl).
+                val url = if (n.insideLink()) null else CodeUrl.url(n.literal)
+                if (url != null) withLink(LinkAnnotation.Url(url, CodeUrl.linkStyles)) { withStyle(style) { append(n.literal) } }
+                else withStyle(style) { append(n.literal) }
+            }
             is Emphasis -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { inlines(n, accent, codeBg, needs) }
             is StrongEmphasis -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { inlines(n, accent, codeBg, needs) }
             is Strikethrough -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { inlines(n, accent, codeBg, needs) }

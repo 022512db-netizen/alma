@@ -342,7 +342,7 @@ struct FootnotesView: View {
             Markdown(MarkdownCache.content(text))
                 .markdownTheme(.almaFootnotes)
                 .markdownInlineImageProvider(AlmaInlineImageProvider())
-                .textSelection(.enabled)
+                .modifier(SelectableUnlessLinked(linked: MarkdownCache.hasLink(text)))
         }
     }
 }

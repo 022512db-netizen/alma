@@ -16,7 +16,8 @@ import (
 )
 
 const tsCodeLinkText = "The dev server is up at `http://localhost:5173/` and the API at `127.0.0.1:8080`, or `http://127.0.0.1:3000/app`.\n\n" +
-	"Read the docs at `https://example.com/docs/getting-started` and the notes in `notes.txt`."
+	"Read the docs at `https://example.com/docs/getting-started` and the notes in `notes.txt`.\n\n" +
+	"On the LAN it is `my.local:8788` (`http://10.0.0.111:8788/`); `curl http://x` stays code."
 
 func TestE2ETsCodeLinks(t *testing.T) {
 	for _, dark := range []bool{false, true} {
@@ -45,7 +46,7 @@ func TestE2ETsCodeLinks(t *testing.T) {
 			shot(t, tt, "ts-codelink-"+artScheme(dark)+"-rest")
 
 			// Chips: the two local addresses, labelled without the scheme.
-			for _, u := range []string{"http://localhost:5173/", "http://127.0.0.1:3000/app"} {
+			for _, u := range []string{"http://localhost:5173/", "http://127.0.0.1:3000/app", "http://127.0.0.1:8080"} {
 				if r := cs.rects[tsPreviewScheme+u]; !(r.W > 0) {
 					t.Errorf("%s: no chip", u)
 				}
@@ -58,8 +59,15 @@ func TestE2ETsCodeLinks(t *testing.T) {
 			if !tsIsLink(tt, "https://example.com/docs/getting-started") {
 				t.Errorf("https address: not a link")
 			}
-			if tsIsLink(tt, "127.0.0.1:8080") {
-				t.Errorf("127.0.0.1:8080: a link")
+			// codeurl.go: a LAN address, with or without its scheme, is a
+			// link; code with more in it is not.
+			for _, c := range []string{"my.local:8788", "http://10.0.0.111:8788/"} {
+				if !tsIsLink(tt, c) {
+					t.Errorf("%s: not a link", c)
+				}
+			}
+			if tsIsLink(tt, "curl http://x") {
+				t.Errorf("curl http://x: a link")
 			}
 			if !tsIsLink(tt, "notes.txt") {
 				t.Errorf("notes.txt: not a link")
@@ -83,6 +91,11 @@ func TestE2ETsCodeLinks(t *testing.T) {
 				t.Errorf("chip hover after leaving = %v", cs.hov[chip])
 			}
 			shot(t, tt, "ts-codelink-"+artScheme(dark)+"-hover-url")
+			if l, ok := tt.Find("my.local:8788"); ok {
+				tt.Move(l.X+l.W/2, l.Y+l.H/2)
+				e.idle(400 * time.Millisecond)
+				shot(t, tt, "ts-codelink-"+artScheme(dark)+"-hover-lan")
+			}
 
 			// The chip opens the dock on Preview and starts the server.
 			if s.open {

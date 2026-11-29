@@ -300,6 +300,20 @@ enum DevHerdrFixture {
         ]
     }
 
+    /// A chat (p3, ALMA_DEV_HERDR_CODEURL=1) whose answer and command
+    /// output name the server's addresses in code: those open, the rest
+    /// stays code (CodeURL).
+    static var codeURLChat: JSONValue {
+        [
+            "start": 0, "end": 4000,
+            "items": [
+                ["id": "u1", "kind": "user", "time": iso(900), "text": "Start the preview server so I can open it from my phone."],
+                ["id": "t1", "kind": "tool", "time": iso(880), "tool": ["id": "k1", "name": "Bash", "done": true, "input": ["command": "pnpm dev --host", "description": "Start the preview server"], "result": "VITE ready in 412 ms\n  ➜  Local:   http://localhost:8788/\n  ➜  Network: http://10.0.0.111:8788/ (my.local:8788)\n  logs in ~/logs/yield.log"]],
+                ["id": "a1", "kind": "assistant", "time": iso(860), "text": "已启动，在手机上打开：\n\n- `http://10.0.0.111:8788/`\n- `http://my.local:8788/`\n- 或者 `my.local:8788`，本机是 `localhost:3000`\n\n不会变成链接的：`curl http://x`、`~/path/to/file`、`*:8788`、`0.0.0.0:8788`、`app.py:3`。"],
+            ],
+        ]
+    }
+
     /// When the app started, for fixtures that change as time passes.
     static let launched = Date.now
 
@@ -593,7 +607,8 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             let cite = pane == "p3" && ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CITE"] == "1"
             let sent = pane == "p3" && ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SENT"] == "1"
             let mermaid = pane == "p3" && ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_MERMAID"] == "1"
-            let page = mermaid ? DevHerdrFixture.mermaidChat : pane == "p9" ? DevHerdrFixture.agyChat : pane == "p4" ? DevHerdrFixture.workingChat : cite ? DevHerdrFixture.citeChat : sent ? DevHerdrFixture.sentChat : edit ? DevHerdrFixture.editChat : DevHerdrFixture.chat
+            let codeURL = pane == "p3" && ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CODEURL"] == "1"
+            let page = codeURL ? DevHerdrFixture.codeURLChat : mermaid ? DevHerdrFixture.mermaidChat : pane == "p9" ? DevHerdrFixture.agyChat : pane == "p4" ? DevHerdrFixture.workingChat : cite ? DevHerdrFixture.citeChat : sent ? DevHerdrFixture.sentChat : edit ? DevHerdrFixture.editChat : DevHerdrFixture.chat
             var out: [String: JSONValue] = ["page": page, "session_id": .string("s-" + pane)]
             if pane == "p4", ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_QUEUED"] == "1" {
                 out["queued"] = [["id": "q1", "text": "Then run the whole UI suite once."]]

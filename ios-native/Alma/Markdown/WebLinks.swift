@@ -114,6 +114,12 @@ enum WebLinks {
             let whole = ns.substring(with: m.range)
             if whole.hasPrefix("!") {
                 out += whole
+            } else if m.range(at: 2).location != NSNotFound, m.range.location > 0,
+                      ns.substring(with: NSRange(location: m.range.location - 1, length: 1)) == "(" {
+                // <…> as a link's destination, the text before it split off
+                // as code (CodeURL.linkCode's [`my.local:8788`](<http://…>)):
+                // a mark here would be written into the destination.
+                out += whole
             } else if m.range(at: 1).location != NSNotFound || m.range(at: 2).location != NSNotFound {
                 let group = m.range(at: 1).location != NSNotFound ? m.range(at: 1) : m.range(at: 2)
                 if let url = URL(string: ns.substring(with: group)), let host = host(of: url) {

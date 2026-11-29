@@ -977,10 +977,10 @@ private struct ToolDetail: View {
                 Text(path).font(.caption.monospaced()).foregroundStyle(Theme.Text.secondary).textSelection(.enabled)
             }
             if let result = tool.result, !result.isEmpty, tool.name != "TodoWrite" {
-                let text = Text(result)
+                let text = Text(CodeURL.linked(result, color: tool.isError ? Theme.Text.destructive : Theme.Text.secondary))
                     .font(.terminalFace(size: 12))
                     .foregroundStyle(tool.isError ? Theme.Text.destructive : Theme.Text.secondary)
-                    .textSelection(.enabled)
+                    .modifier(SelectableUnlessLinked(linked: !CodeURL.words(in: result).isEmpty))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 // Short output takes its own height; a ScrollView alone
                 // would always take the whole 260pt and leave a gap.
@@ -990,6 +990,7 @@ private struct ToolDetail: View {
                 }
                 .frame(maxHeight: 260)
                 .fixedSize(horizontal: false, vertical: true)
+                .modifier(LoopbackOpensOnComputer())
             }
         }
     }

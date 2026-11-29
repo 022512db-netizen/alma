@@ -133,6 +133,7 @@ private fun DevMessageSurfaces(screen: String) {
                 }
             }
         }
+        if (screen == "msgcodeurl") DevCodeUrlChat()
         if (screen == "msgpreview") {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -142,4 +143,34 @@ private fun DevMessageSurfaces(screen: String) {
         }
     }
     if (screen == "msgselect") SelectTextSheet(ANSWER) {}
+}
+
+/** An agent's answer and a command's output naming the server's addresses
+ *  in code (ALMA_DEV_SCREEN=msgcodeurl): those open, the rest stays code
+ *  (CodeUrl). iOS's ALMA_DEV_HERDR_CODEURL chat. */
+@Composable
+private fun DevCodeUrlChat() {
+    val items = remember {
+        listOf(
+            me.yetone.alma.support.JsonValue.of("id" to "u1", "kind" to "user", "text" to "Start the preview server so I can open it from my phone."),
+            me.yetone.alma.support.JsonValue.of(
+                "id" to "t1", "kind" to "tool",
+                "tool" to me.yetone.alma.support.JsonValue.of(
+                    "id" to "k1", "name" to "Bash", "done" to true,
+                    "input" to me.yetone.alma.support.JsonValue.of("command" to "pnpm dev --host", "description" to "Start the preview server"),
+                    "result" to "VITE ready in 412 ms\n  ➜  Local:   http://localhost:8788/\n  ➜  Network: http://10.0.0.111:8788/ (my.local:8788)\n  logs in ~/logs/yield.log",
+                ),
+            ),
+            me.yetone.alma.support.JsonValue.of(
+                "id" to "a1", "kind" to "assistant",
+                "text" to "已启动，在手机上打开：\n\n- `http://10.0.0.111:8788/`\n- `http://my.local:8788/`\n- 或者 `my.local:8788`，本机是 `localhost:3000`\n\n不会变成链接的：`curl http://x`、`~/path/to/file`、`*:8788`、`0.0.0.0:8788`、`app.py:3`。",
+            ),
+        ).mapNotNull { me.yetone.alma.agents.HerdrChatItem.from(it) }
+    }
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        items.forEach { me.yetone.alma.agents.AgentChatItemView(it) }
+    }
 }

@@ -978,7 +978,8 @@ private fun ToolDetail(tool: HerdrToolCall, modifier: Modifier = Modifier) {
         if (!result.isNullOrEmpty() && tool.name != "TodoWrite") {
             Box(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
                 SelectionContainer {
-                    T(result, terminalFace(12f), if (tool.isError) Theme.Text.destructive else Theme.Text.secondary, Modifier.fillMaxWidth())
+                    val linked = remember(result) { me.yetone.alma.markdown.CodeUrl.linked(result) }
+                    androidx.compose.material3.Text(linked, Modifier.fillMaxWidth(), color = if (tool.isError) Theme.Text.destructive else Theme.Text.secondary, style = terminalFace(12f))
                 }
             }
         }

@@ -226,7 +226,18 @@ fun AgentPaneView(paneID: String) {
                                         }
                                     }
                                 }
-                                androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.markdown.LocalOpenOnComputer provides onComputer) {
+                                // A loopback address (localhost:3000) means nothing on
+                                // the phone: a tap opens it on the computer.
+                                val uris = remember(system, onComputer) {
+                                    object : androidx.compose.ui.platform.UriHandler {
+                                        override fun openUri(uri: String) =
+                                            if (me.yetone.alma.markdown.CodeUrl.isLoopback(uri)) onComputer(uri) else system.openUri(uri)
+                                    }
+                                }
+                                androidx.compose.runtime.CompositionLocalProvider(
+                                    me.yetone.alma.markdown.LocalOpenOnComputer provides onComputer,
+                                    androidx.compose.ui.platform.LocalUriHandler provides uris,
+                                ) {
                                     AgentChatView(app, agents, pane, lightbox, findRequest) { mode = AgentPaneMode.Screen }
                                 }
                             }

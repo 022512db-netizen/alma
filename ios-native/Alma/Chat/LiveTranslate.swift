@@ -551,7 +551,7 @@ private struct LiveTranslationText: View {
         // In the theme: a text style outside it is overwritten by the theme's.
         let md = Markdown(MarkdownCache.content(text))
             .markdownTheme(muted ? Self.muted : .alma)
-            .textSelection(.enabled)
+            .modifier(SelectableUnlessLinked(linked: MarkdownCache.hasLink(text)))
         if muted {
             md
                 .padding(.leading, 10)

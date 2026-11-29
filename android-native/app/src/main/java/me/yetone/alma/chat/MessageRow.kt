@@ -2242,7 +2242,11 @@ private fun CodeSection(title: String, text: String, tint: Color? = null) {
         ) {
             Column(Modifier.padding(12.dp)) {
                 val color = tint ?: Sys.label
-                rows.forEach { row -> T(row, IosFont.code, color, maxLines = 1, overflow = TextOverflow.Clip, softWrap = false) }
+                rows.forEach { row ->
+                    // Its addresses open (CodeUrl), in the output's colour.
+                    val linked = remember(row) { me.yetone.alma.markdown.CodeUrl.linked(row) }
+                    androidx.compose.material3.Text(linked, color = color, style = IosFont.code, maxLines = 1, overflow = TextOverflow.Clip, softWrap = false)
+                }
             }
         }
     }

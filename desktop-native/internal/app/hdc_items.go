@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -45,6 +46,8 @@ type hdcMd struct {
 	note      markdown.Options
 	user      markdown.Options
 	dialogRes markdown.Options
+	// codeURLs are the addresses code links to (codeurl.go).
+	codeURLs sync.Map
 }
 
 var hdcMds = map[*App]*hdcMd{}
@@ -70,13 +73,23 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 		if a.hdcOpenFileLink(url) { // hdc_filelinks.go: a file here opens in the editor
 			return true
 		}
-		openExternal(url)
+		openCodeURL(url)
 		return true
+	}
+	// codeurl.go: code that is wholly an address (`http://10.0.0.111:8788/`,
+	// `my.local:8788`) is a link, still code, underlined under the pointer.
+	codeLink := func(code string) (string, string) {
+		u := codeURL(code)
+		if u != "" {
+			m.codeURLs.Store(u, true)
+		}
+		return u, ""
 	}
 	derive := func(o *markdown.Options, size, lh float32, fg ui.Color) {
 		msgCopyOptions(o, &s.prose)
 		o.LinkIcon, o.LinkLabel = s.prose.LinkIcon, s.prose.LinkLabel
 		o.OnLinkClick = click
+		o.CodeLink = codeLink
 		th := *s.prose.Theme
 		// The prose's list room is in rems (ems at the 13px body): keep it
 		// in pixels at this size.
@@ -90,6 +103,16 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 		th.LineHeight = lh
 		th.Text, th.Strong = fg, fg
 		o.Theme = &th
+		// The link keeps code's color, not a link's.
+		code := th.Code
+		if code.A == 0 {
+			code = th.Text
+		}
+		o.LinkElement = func(dest string, l ui.Element) {
+			if _, ok := m.codeURLs.Load(dest); ok {
+				l.TextColor(code).DecorationColor(code.Alpha(.6))
+			}
+		}
 	}
 	// .alma-prose sets line-height 1.6 over the wrappers' leading.
 	// Alma's message size (13px; Font Size zooms the window), not a size
@@ -878,7 +901,7 @@ func (a *App) hdcToolDetail(c *ui.Context, p *theme.Palette, t *herdr.ToolCall) 
 				fg = p.Destructive
 			}
 			ui.Scroll(c.Key("result")).MaxHeight(260).Children(func() {
-				ui.Text(c, t.Result).Font(theme.FontMono).FontSize(12).LineHeight(1.625).TextColor(fg).Selectable()
+				monoLinked(c, p, t.Result, 12, 1.625, fg) // codeurl.go
 			})
 		}
 	})

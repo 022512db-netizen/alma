@@ -111,7 +111,7 @@ func (a *App) msgBashBare(c *ui.Context, p *theme.Palette, pt *api.Part) {
 					if cut > 0 {
 						mono(i18n.T("toolBlock.earlierOutput", "… {{size}} earlier output not shown", "size", w6FormatBytes(cut)), p.MutedForeground.Alpha(.7))
 					}
-					mono(shown, p.MutedForeground)
+					monoLinked(c, p, shown, textXs, lhXs, p.MutedForeground) // codeurl.go
 				})
 			})
 		}

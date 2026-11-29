@@ -31,21 +31,21 @@ var tsPreviewURL = regexp.MustCompile(`(?i)^https?://(?:localhost|127\.0\.0\.1|0
 // parsePreviewUrl's chip first, then INLINE_CODE_URL's link, whose
 // address it notes for its element's look.
 func (a *App) tsCodeAddress(code string) string {
-	t := strings.TrimSpace(code)
+	// codeurl.go: a bare host:port (localhost:3000, my.local:8788) is
+	// its http:// address.
+	t := codeURL(code)
 	switch {
 	case t == "":
 		return ""
 	case len(t) <= 256 && tsPreviewURL.MatchString(t):
 		return tsPreviewScheme + t
-	case tsCodeURL.MatchString(t):
-		s := a.tsCodeS()
-		if len(s.urls) > 1024 {
-			clear(s.urls)
-		}
-		s.urls[t] = true
-		return t
 	}
-	return ""
+	s := a.tsCodeS()
+	if len(s.urls) > 1024 {
+		clear(s.urls)
+	}
+	s.urls[t] = true
+	return t
 }
 
 // tsPreviewLabel is the chip's label: the address without its scheme and
@@ -110,7 +110,15 @@ func (a *App) tsCodeLinkOptions(p *theme.Palette, o *markdown.Options) {
 		}
 		if a.tsCodeS().urls[dest] {
 			// InlineCodeLink: decoration-primary/40 (a link elsewhere to
-			// the same address takes it too).
+			// the same address takes it too), the text code's own color,
+			// not a link's (codeurl.go).
+			if th := o.Theme; th != nil {
+				code := th.Code
+				if code.A == 0 {
+					code = th.Text
+				}
+				l.TextColor(code)
+			}
 			l.DecorationColor(p.Primary.Alpha(.4))
 		}
 		if prevEl != nil {
