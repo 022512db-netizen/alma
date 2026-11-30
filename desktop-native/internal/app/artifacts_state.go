@@ -142,6 +142,14 @@ type artState struct {
 	hdErr       string // the pane's folder could not be resolved
 	hdCwd       string
 	hdWritesSig uint64
+	// The folder the chat's agent works in now (hd_workdir.go), for
+	// hdWantOwner; hdBad the ones that could not be opened, hdTrees the
+	// project's worktrees.
+	hdWant      string
+	hdWantOwner string
+	hdWantSig   uint64
+	hdBad       map[string]bool
+	hdTrees     []string
 	hdTerms     map[string]artHdTerm // chats with terminals, by owner (artHdReap)
 	hdReapAt    time.Time
 }

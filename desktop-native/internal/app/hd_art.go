@@ -210,7 +210,7 @@ func (a *App) artHdBind(owner string) {
 	seq := s.bindSeq
 	s.binding, s.hdErr = true, ""
 	s.bindTried = time.Now()
-	cwd := sel.Pane.Cwd
+	cwd := a.artHdDir(s, sel) // hd_workdir.go: the worktree the agent went on in
 	host := ""
 	if cl != nil {
 		host = sel.HostID // a remote pane: its browser tabs go through it
@@ -226,6 +226,15 @@ func (a *App) artHdBind(owner string) {
 			s.binding = false
 			if err != nil || ws == nil || ws.ID == "" {
 				var he *api.Error
+				if cwd != sel.Pane.Cwd && errors.As(err, &he) && (he.Status == 404 || he.Status == 400) {
+					// The worktree is gone (removed when the work was done): the pane's folder.
+					if s.hdBad == nil {
+						s.hdBad = map[string]bool{}
+					}
+					s.hdBad[cwd] = true
+					a.artHdBind(owner)
+					return
+				}
 				if errors.As(err, &he) && (he.Status == 404 || he.Status == 400) {
 					// The folder is gone, or the computer's Alma predates the route.
 					s.hdErr = i18n.T("artifactsUi.hdUnavailable", "This chat's folder can't be opened from here.")
@@ -249,6 +258,8 @@ func (a *App) artHdBind(owner string) {
 			s.wsArtifacts, s.wsHidden = false, false
 			s.git, s.fileWrites, s.preview = nil, nil, nil
 			s.hdWritesSig = 0
+			s.hdTrees = nil
+			a.artHdLoadTrees(s, ws.ID) // hd_workdir.go
 			s.pollAt = time.Time{}
 			if t := artSavedTab(ws.ID); t != "" && artHdTab(t) {
 				s.tab = t
@@ -292,7 +303,9 @@ func (a *App) artHdFrame() {
 	if sel == nil || hs.store == nil || hs.key != sel.HostID+":"+sel.Pane.ID {
 		return
 	}
-	items := hs.store.State().Items
+	cs := hs.store.State()
+	a.artHdFollow(s, sel, cs) // hd_workdir.go
+	items := cs.Items
 	sig := outSig(0, s.threadID+"\x00"+sel.Pane.Cwd, len(items))
 	for i := range items {
 		if it := &items[i]; it.Kind == herdr.KindTool && it.Tool != nil {
