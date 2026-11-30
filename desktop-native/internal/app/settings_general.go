@@ -699,7 +699,7 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 						st.hi = idx
 					}
 					wrap.Children(func() {
-						inner := ui.Row(c).Grow(1).Padding(0, sgIconX).Gap(sgIconX).AlignItems(ui.Center).Radius(radiusSm)
+						inner := ui.Row(c).Grow(1).AlignSelf(ui.Stretch).Padding(0, sgIconX).Gap(sgIconX).AlignItems(ui.Center).Radius(radiusSm) // h-full: ButtonBase centres its children, so the highlight would only cover the text line
 						switch {
 						case hi:
 							inner.Background(p.Muted.Alpha(0.5))

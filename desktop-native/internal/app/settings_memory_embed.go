@@ -383,7 +383,7 @@ func (a *App) memEmbedPopover(c *ui.Context, p *theme.Palette, st *memState, tri
 					}
 					sel := r.opt != nil && r.opt.value == eff
 					wrap.Children(func() {
-						inner := ui.Row(c).Grow(1).Padding(0, sgIconX).Gap(sgIconX).AlignItems(ui.Center).Radius(radiusSm)
+						inner := ui.Row(c).Grow(1).AlignSelf(ui.Stretch).Padding(0, sgIconX).Gap(sgIconX).AlignItems(ui.Center).Radius(radiusSm) // h-full: ButtonBase centres its children, so the highlight would only cover the text line
 						if hi { // cmdk's data-selected: bg-primary/15, dark /25
 							a := float32(0.15)
 							if p.Dark {

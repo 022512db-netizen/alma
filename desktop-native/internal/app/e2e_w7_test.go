@@ -333,6 +333,19 @@ func TestE2EW7Pickers(t *testing.T) {
 	}
 	h.theme("dark")
 	shot(t, h.tt, "w7-toolpick-search-dark")
+	// The highlight fills its 36pt row (React's `flex h-full`), not just
+	// the text line: 4pt below the row's top, the highlighted ds-chat is
+	// tinted where the plain ds-reasoner shows the panel.
+	if hr, ok := h.tt.Find("ds-chat"); !ok || hr.H < 30 {
+		t.Errorf("ds-chat row box = %+v %v, want the 36pt row", hr, ok)
+	} else if pr, ok := h.tt.Find("ds-reasoner"); ok {
+		img := h.tt.Image()
+		sc := float32(img.Bounds().Dx()) / 980 // the tester's width in DIPs
+		x := int((hr.X + hr.W/2) * sc)
+		if c0, c1 := img.RGBAAt(x, int((hr.Y+4)*sc)), img.RGBAAt(x, int((pr.Y+4)*sc)); c0 == c1 {
+			t.Errorf("highlight does not reach the row's top: %v at both rows", c0)
+		}
+	}
 	st.open = false
 	h.theme("light")
 	h.settle(300 * time.Millisecond)
