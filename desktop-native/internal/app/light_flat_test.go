@@ -67,3 +67,23 @@ func TestRowMenuHoverIsPill(t *testing.T) {
 		t.Fatalf("dark row-menu hover %v, want --pill #2d2d33", got)
 	}
 }
+
+// A dialog's backdrop in the light look is Magpie's .modal wash, .28
+// black at most; dark keeps the deeper one, and a non-black tint is kept.
+func TestLightScrimIsMagpieModal(t *testing.T) {
+	defer func(v bool) { ui.FlatShadows = v }(ui.FlatShadows)
+	ui.FlatShadows = true
+	if got := lightScrim(ui.RGBA(0, 0, 0, 0.5)); got.A != 71 {
+		t.Fatalf("light scrim alpha %d, want 71 (.28)", got.A)
+	}
+	if got := lightScrim(ui.RGBA(0, 0, 0, 0.1)); got.A != 26 {
+		t.Fatalf("a lighter wash was deepened to %d", got.A)
+	}
+	if w := ui.RGBA(255, 255, 255, 0.6); lightScrim(w) != w {
+		t.Fatal("a white frost tint was changed")
+	}
+	ui.FlatShadows = false
+	if got := lightScrim(ui.RGBA(0, 0, 0, 0.5)); got.A != 128 {
+		t.Fatalf("dark scrim changed to %d", got.A)
+	}
+}

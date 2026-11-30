@@ -111,7 +111,7 @@ func (a *App) dataSAlert(c *ui.Context, p *theme.Palette, key string, pres *pres
 			onClose()
 		}
 		root.Children(func() {
-			ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(ui.RGBA(0, 0, 0, 0.5))
+			ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(lightScrim(ui.RGBA(0, 0, 0, 0.5)))
 			ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Justify(ui.Center).AlignItems(ui.Center).PassThrough().Children(func() {
 				// Radix centres it with top-50% translate-y-[-50%]: it is laid
 				// out half its height lower than the flex centre puts it.

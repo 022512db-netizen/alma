@@ -802,7 +802,7 @@ func (a *App) tcDeleteDialog(c *ui.Context, p *theme.Palette, st *tcPageState) {
 		}
 	}
 	tcModal(c, "tc-delete", &st.delPres, st.delOpen, true, closeIt, func(e ui.Element) {
-		e.Background(ui.RGBA(0, 0, 0, 0.5))
+		e.Background(lightScrim(ui.RGBA(0, 0, 0, 0.5)))
 	}, func(v float32) {
 		w := min(float32(416), ww-26)
 		panel := ui.Column(c.Key("tc-delete-panel")).Absolute().Left((ww-w)/2).Top(wh/2).Width(w).

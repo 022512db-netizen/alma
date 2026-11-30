@@ -576,7 +576,7 @@ func (a *App) aboutRestartDialog(c *ui.Context, p *theme.Palette, st *aboutPage,
 			st.restartOpen = false
 		}
 		root.Children(func() {
-			back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(ui.RGBA(0, 0, 0, 0.5))
+			back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(lightScrim(ui.RGBA(0, 0, 0, 0.5)))
 			if st.restartPres.entering {
 				back.Jump(presenceKey{}, 0)
 			}

@@ -69,3 +69,18 @@ func menuHover(p *theme.Palette) ui.Color {
 	}
 	return rowHover(p)
 }
+
+// lightScrimA is Magpie's .modal backdrop, rgba(0,0,0,.28), of 255.
+const lightScrimA uint8 = 71
+
+// lightScrim is a dialog's backdrop tint as the light look draws it: a
+// black wash no deeper than Magpie's .modal, so a palette or a confirm
+// dims the white window rather than sinking it into grey. Dark keeps its
+// own, and a tint that is not a black wash (a frosted panel's) is left be.
+func lightScrim(tint ui.Color) ui.Color {
+	if !ui.FlatShadows || tint.R > 24 || tint.G > 24 || tint.B > 24 {
+		return tint
+	}
+	tint.A = min(tint.A, lightScrimA)
+	return tint
+}

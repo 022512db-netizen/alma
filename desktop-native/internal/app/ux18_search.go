@@ -390,7 +390,7 @@ func (a *App) projectSearch(c *ui.Context, p *theme.Palette) {
 			}
 		}
 		root.Children(func() {
-			back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(ui.RGBA(0, 0, 0, 0.4))
+			back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(lightScrim(ui.RGBA(0, 0, 0, 0.4)))
 			if back.Clicked() {
 				a.ux18CloseSearch()
 			}

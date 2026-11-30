@@ -12,6 +12,7 @@ import (
 // must not sit inside a group opacity (a backdrop material can't), so the
 // dialogs fade their panel, not their root.
 func dnFrostFade(e ui.Element, v, radius float32, tint ui.Color) {
+	tint = lightScrim(tint)
 	switch {
 	case v <= 0:
 	case v >= 1:

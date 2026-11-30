@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
@@ -38,6 +39,19 @@ func TestMagpieLookShots(t *testing.T) {
 			os.WriteFile(dir+"/mg-"+name+"-"+mode+".png", b.Bytes(), 0o644)
 		}
 		shot("main")
+		// The rest of the light look: the dock, a picker, the palette.
+		a.artToggle()
+		shot("dock")
+		a.artToggle()
+		if r, ok := tt.Find("Model: " + narrowModel); ok {
+			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			shot("model")
+			tt.Key(0, ui.KeyEscape)
+		}
+		a.openPalette()
+		shot("palette")
+		tt.Key(0, ui.KeyEscape)
+		shot("main2")
 		if r, ok := tt.Find("Magpie design tokens"); ok {
 			tt.Move(r.X+r.W/2, r.Y+r.H/2)
 		}

@@ -334,7 +334,7 @@ func g5AlertDialog(c *ui.Context, p *theme.Palette, st *g5Alert, title, desc, ca
 	acted := false
 	ww, wh := c.Size()
 	ui.Overlay(c, func() {
-		bg := ui.Box(c.Key("g5-alert-bg")).Absolute().Left(0).Top(0).Size(ww, wh).Background(ui.RGBA(0, 0, 0, 0.5))
+		bg := ui.Box(c.Key("g5-alert-bg")).Absolute().Left(0).Top(0).Size(ww, wh).Background(lightScrim(ui.RGBA(0, 0, 0, 0.5)))
 		bg.Opacity(st.bg.progress(bg, open, radixDuration, cssEase))
 		const w = 416
 		panel := ui.Column(c.Key("g5-alert")).Absolute().Width(w).Left((ww-w)/2).Padding(sgStep20).Gap(sgStep12).

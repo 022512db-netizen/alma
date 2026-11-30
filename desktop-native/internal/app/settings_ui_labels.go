@@ -338,7 +338,7 @@ func (a *App) uiSDeleteDialog(c *ui.Context, p *theme.Palette, st *uiSPage) {
 	ui.Overlay(c, func() {
 		back := ui.Box(c.Key("label-delete-back")).Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true)
 		v = l.delPres.progress(back, open, dialogDuration, twDefault)
-		back.Background(ui.RGBA(0, 0, 0, 0.5)).Opacity(v)
+		back.Background(lightScrim(ui.RGBA(0, 0, 0, 0.5))).Opacity(v)
 	})
 	ui.Overlay(c, func() {
 		root := ui.Column(c.Key("label-delete")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal().

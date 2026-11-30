@@ -1187,6 +1187,7 @@ func (f frosted) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 // frost gives e bg-*/N backdrop-blur-*: the tint alone while an ancestor
 // is translucent (a backdrop root, where Chrome's blur sees nothing).
 func frost(e ui.Element, blur bool, radius float32, tint ui.Color) {
+	tint = lightScrim(tint)
 	if blur {
 		e.Material(frosted{glass.Blur{Radius: radius}, tint})
 	} else {
