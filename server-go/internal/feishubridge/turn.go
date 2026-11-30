@@ -17,13 +17,16 @@ type gen struct {
 	accumulatedText string
 	// countedText is, per assistant message, the text already in
 	// accumulatedText (a full frame adds only what its deltas did not).
-	countedText   map[string]string
-	toolStatus    int
-	completed     bool
-	responseSent  bool
-	hadToolCalls  bool
-	isGroupChat   bool
-	inTopic       bool // the user wrote in a group topic: every reply stays in it
+	countedText  map[string]string
+	toolStatus   int
+	completed    bool
+	responseSent bool
+	hadToolCalls bool
+	isGroupChat  bool
+	inTopic      bool // the user wrote in a group topic: every reply stays in it
+	// opensTopic (replyInThread): the reply opens a topic on the user's
+	// plain group message; the topic a send returns is bound to the thread.
+	opensTopic    bool
 	earlySentText string
 	lastActivity  int64
 	// typingReactionID is the "Typing" reaction on the user's message while
@@ -110,6 +113,13 @@ func mappingUserID(isGroup bool, userID, topicID string) string {
 	return "group"
 }
 
+// newTopicMappingUserID is feishuNewTopicMappingUserId: a plain group
+// message answered in a new topic is its own conversation until the reply's
+// topic id is known.
+func newTopicMappingUserID(messageID string) string {
+	return "group:msg:" + messageID
+}
+
 // defaultModels is the brand's default model and the effective default
 // (the brand's, else the chat's).
 func (b *Bot) defaultModels(settings *jsonx.Object) (any, any) {
@@ -144,10 +154,17 @@ func (b *Bot) handleMessage(m inboundMessage) {
 func (b *Bot) turn(m inboundMessage) error {
 	isGroupChat := m.isGroup
 	text := m.text
-	brandDefault, defaultModel := b.defaultModels(b.settings())
+	settings := b.settings()
+	brandDefault, defaultModel := b.defaultModels(settings)
+	// replyInThread: a plain group message is answered in a topic opened on
+	// it, a conversation of its own (Discord: closedai777).
+	opensTopic := isGroupChat && m.topicID == "" && m.userMessageID != "" && get(settings, b.platform, "replyInThread") == true
 
 	// A group topic is its own conversation.
 	mappingUser := mappingUserID(isGroupChat, m.userID, m.topicID)
+	if opensTopic {
+		mappingUser = newTopicMappingUserID(m.userMessageID)
+	}
 	channelWorkspaceID, err := b.workspace(m.chatID)
 	if err != nil {
 		return err
@@ -205,7 +222,8 @@ func (b *Bot) turn(m inboundMessage) error {
 		userMessageID:   m.userMessageID,
 		userMessageText: text,
 		isGroupChat:     isGroupChat,
-		inTopic:         isGroupChat && m.topicID != "",
+		inTopic:         isGroupChat && (m.topicID != "" || opensTopic),
+		opensTopic:      opensTopic,
 	}
 	b.mu.Lock()
 	// Clear the dedup guard so generation_completed is not skipped.

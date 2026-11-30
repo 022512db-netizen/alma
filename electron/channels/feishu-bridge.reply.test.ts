@@ -1,10 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ messages: vi.fn() }));
-vi.mock('./feishu-bot', () => ({ FeishuBot: class {}, feishuMappingUserId: vi.fn() }));
+const mocks = vi.hoisted(() => ({ messages: vi.fn(), setActiveThread: vi.fn() }));
+vi.mock('./feishu-bot', () => ({
+    FeishuBot: class {},
+    feishuMappingUserId: (g: boolean, u: string, t?: string) => (g ? (t ? `group:topic:${t}` : 'group') : u),
+    feishuNewTopicMappingUserId: (id: string) => `group:msg:${id}`,
+}));
 vi.mock('./lark-cli-manager', () => ({ getLarkCliManager: vi.fn() }));
-vi.mock('./channel-mapping', () => ({ channelMappingService: {}, getWorkspaceIdForChannel: vi.fn() }));
+vi.mock('./channel-mapping', () => ({ channelMappingService: { setActiveThread: mocks.setActiveThread }, getWorkspaceIdForChannel: vi.fn() }));
 vi.mock('../database-sqlite', () => ({ databaseService: { getMessagesByThreadId: mocks.messages, getSettings: () => null } }));
 import { FeishuBridge } from './feishu-bridge';
 
@@ -80,5 +84,17 @@ describe('Feishu reply assembly', () => {
         expect(bot.sendMessageWithOutcome).toHaveBeenCalledWith('c1', 'Done and', 'om_u', true);
         expect(bot.sendPhoto).toHaveBeenCalledWith('c1', img, undefined, 'om_u', true);
         expect(bot.sendFile).toHaveBeenCalledWith('c1', xls, undefined, 'om_u', true);
+    });
+});
+
+describe('Feishu reply in a new topic (replyInThread)', () => {
+    it('binds the topic the reply opened to the turn\'s thread', async () => {
+        const { b, bot, firstRow, complete } = fixture();
+        Object.assign(b.activeGenerations.get('t1'), { isGroupChat: true, inTopic: true, opensTopic: true, userMessageId: 'om_u' });
+        bot.sendMessageWithOutcome.mockResolvedValue({ delivery: 'sent', threadId: 'omt_new' } as never);
+        firstRow('Answer.');
+        await complete();
+        expect(bot.sendMessageWithOutcome).toHaveBeenCalledWith('c1', 'Answer.', 'om_u', true);
+        expect(mocks.setActiveThread).toHaveBeenCalledWith(expect.any(String), 'c1', 'group:topic:omt_new', 't1');
     });
 });

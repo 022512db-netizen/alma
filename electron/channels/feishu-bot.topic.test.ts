@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, expect, it, vi } from 'vitest';
 import { FeishuBot, feishuMappingUserId, feishuTopicId } from './feishu-bot';
 
@@ -92,10 +93,18 @@ describe('FeishuBot.sendMessageWithOutcome in a topic', () => {
         for (const call of api.mock.calls) expect(call[1]).toBe('/open-apis/im/v1/messages/om_9/reply');
     });
 
+    it('replies in the thread, and tells the topic it landed in', async () => {
+        const api = vi.fn(async (_method: string, _path: string, _body?: unknown) => ({ message_id: 'om_r', thread_id: 'omt_7' }));
+        const outcome = await botWithApi(api).sendMessageWithOutcome('oc_1', 'hi', 'om_9', true);
+        expect((api.mock.calls[0][2] as any).data.reply_in_thread).toBe(true);
+        expect(outcome).toEqual({ messageId: 'om_r', delivery: 'sent', threadId: 'omt_7' });
+    });
+
     it('outside a topic, only the first chunk is a reply', async () => {
         const api = vi.fn(async (_method: string, _path: string, _body?: unknown) => ({ message_id: 'om_r' }));
         await botWithApi(api).sendMessageWithOutcome('oc_1', 'a'.repeat(25_000), 'om_9');
         expect(api.mock.calls[0][1]).toBe('/open-apis/im/v1/messages/om_9/reply');
         expect(api.mock.calls[1][1]).toBe('/open-apis/im/v1/messages');
+        expect((api.mock.calls[0][2] as any).data.reply_in_thread).toBeUndefined();
     });
 });

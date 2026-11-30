@@ -144,10 +144,16 @@ func (b *Bot) handleMessageDelta(threadID, messageID string, deltas []any) {
 			// (in the user's topic when they wrote in one).
 			if g.toolStatus == 1 {
 				if early := jsonx.TrimJS(g.accumulatedText); early != "" {
-					ch, mid, inTopic := g.channelID, g.userMessageID, g.inTopic
+					ch, mid, inTopic, opens := g.channelID, g.userMessageID, g.inTopic, g.opensTopic
 					go func() {
 						if inTopic {
-							b.sendMessage(ch, early, mid, true)
+							if opens {
+								if _, topic, err := b.sendMessageWithTopic(ch, early, mid, true); err == nil {
+									b.bindOpenedTopic(g, topic)
+								}
+							} else {
+								b.sendMessage(ch, early, mid, true)
+							}
 						} else {
 							b.sendMessage(ch, early, "", false)
 						}
@@ -297,10 +303,11 @@ func (b *Bot) deliver(g *gen, threadID string) (attempted bool, err error) {
 			replyTo = g.userMessageID
 		}
 		attempted = true
-		outcome, err := b.sendMessageWithOutcome(g.channelID, cleanedText, replyTo, g.inTopic)
+		outcome, topic, err := b.sendMessageWithTopic(g.channelID, cleanedText, replyTo, g.inTopic)
 		if err != nil {
 			return true, err
 		}
+		b.bindOpenedTopic(g, topic)
 		// Only a definite rejection may be retried: after a timeout the
 		// message may already be in the chat, and a resend duplicates it.
 		if outcome == "failed" && replyTo != "" {

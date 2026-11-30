@@ -387,6 +387,10 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 					}
 				})
 				a.chModelField(c.Key("fs-model"), p, st, brand, "默认模型", brandName+" 对话使用的 AI 模型。未设置时使用全局默认模型。", "选择模型...")
+				// A group @ answered in a topic of its own (Discord: closedai777).
+				if thr := s.on(brand + ".replyInThread"); chSwitchRow(c, p, "群聊用话题回复", "群里 @ 机器人时在话题里回复，每个话题是一段独立对话", thr, nil) {
+					chUpdate(s, brand, "replyInThread", !thr)
+				}
 				other := "与 Lark（国际版）的连接相互独立，可同时使用。"
 				if isLark {
 					other = "与飞书（中国版）的连接相互独立，可同时使用。"

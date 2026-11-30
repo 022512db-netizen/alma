@@ -52,7 +52,7 @@ func (b *Bot) botCall(method string, args ...any) (any, error) {
 // sendMessage is FeishuBot.sendMessage(chatId, text, replyTo?, inTopic?):
 // the sent message's id ("" for none). It never throws in Node.
 func (b *Bot) sendMessage(chatID, text, replyTo string, inTopic bool) string {
-	if id, _, ok := b.goSend(chatID, text, replyTo, inTopic); ok {
+	if id, _, _, ok := b.goSend(chatID, text, replyTo, inTopic); ok {
 		return id
 	}
 	args := []any{chatID, text}
@@ -70,8 +70,15 @@ func (b *Bot) sendMessage(chatID, text, replyTo string, inTopic bool) string {
 // went — 'sent', 'failed' (a definite rejection before any chunk landed) or
 // 'unknown'.
 func (b *Bot) sendMessageWithOutcome(chatID, text, replyTo string, inTopic bool) (string, error) {
-	if _, delivery, ok := b.goSend(chatID, text, replyTo, inTopic); ok {
-		return delivery, nil
+	delivery, _, err := b.sendMessageWithTopic(chatID, text, replyTo, inTopic)
+	return delivery, err
+}
+
+// sendMessageWithTopic is sendMessageWithOutcome with the outcome's
+// threadId: the topic the reply landed in, when it was sent in one.
+func (b *Bot) sendMessageWithTopic(chatID, text, replyTo string, inTopic bool) (delivery, topic string, err error) {
+	if _, delivery, topic, ok := b.goSend(chatID, text, replyTo, inTopic); ok {
+		return delivery, topic, nil
 	}
 	args := []any{chatID, text}
 	if replyTo != "" || inTopic {
@@ -79,7 +86,26 @@ func (b *Bot) sendMessageWithOutcome(chatID, text, replyTo string, inTopic bool)
 	}
 	v, err := b.botCall("sendMessageWithOutcome", args...)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return str(get(v, "delivery")), nil
+	return str(get(v, "delivery")), str(get(v, "threadId")), nil
+}
+
+// bindOpenedTopic is FeishuBridge.bindOpenedTopic: the topic a reply opened
+// (replyInThread) gets the turn's thread, so what the user writes in it
+// next continues that conversation.
+func (b *Bot) bindOpenedTopic(g *gen, topic string) {
+	if topic == "" {
+		return
+	}
+	b.mu.Lock()
+	opens := g.opensTopic
+	g.opensTopic = false
+	b.mu.Unlock()
+	if !opens {
+		return
+	}
+	if err := b.setActiveThread(g.channelID, mappingUserID(true, "", topic), g.threadID); err != nil {
+		b.logf("bind opened topic: %v", err)
+	}
 }

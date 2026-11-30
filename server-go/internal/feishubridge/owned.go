@@ -385,10 +385,13 @@ func (s *Service) ChatSend(_ context.Context, platform string, req *jsonx.Object
 
 // ── the bot's media sends (feishu-bot.ts sendMedia / sendPhoto / sendFile) ──
 
-func (b *Bot) sendMedia(chatID, filePath, flag, replyTo string) (any, error) {
+func (b *Bot) sendMedia(chatID, filePath, flag, replyTo string, inTopic bool) (any, error) {
 	target := []string{"+messages-send", "--chat-id", chatID}
 	if replyTo != "" {
 		target = []string{"+messages-reply", "--message-id", replyTo}
+		if inTopic {
+			target = append(target, "--reply-in-thread")
+		}
 	}
 	args := append(append([]string{"im"}, target...), flag, filepath.Base(filePath), "--as", "bot")
 	return b.tr.shortcut(args, filepath.Dir(filePath))
@@ -396,7 +399,7 @@ func (b *Bot) sendMedia(chatID, filePath, flag, replyTo string) (any, error) {
 
 // sendPhoto is FeishuBot.sendPhoto: the message id ("" for none).
 func (b *Bot) sendPhoto(chatID, filePath, caption, replyTo string, inTopic bool) string {
-	data, err := b.sendMedia(chatID, filePath, "--image", replyTo)
+	data, err := b.sendMedia(chatID, filePath, "--image", replyTo, inTopic)
 	if err != nil {
 		b.tr.log(b.tr.logTag+" sendPhoto error:", errMsg(err))
 		return ""
@@ -415,7 +418,7 @@ func (b *Bot) sendPhoto(chatID, filePath, caption, replyTo string, inTopic bool)
 // sendFile is FeishuBot.sendFile: on a failed upload, the name as text.
 func (b *Bot) sendFile(chatID, filePath, caption, replyTo string, inTopic bool) string {
 	name := filepath.Base(filePath)
-	data, err := b.sendMedia(chatID, filePath, "--file", replyTo)
+	data, err := b.sendMedia(chatID, filePath, "--file", replyTo, inTopic)
 	if err != nil {
 		b.tr.log(b.tr.logTag+" sendFile error:", errMsg(err))
 		text := "📎 " + name

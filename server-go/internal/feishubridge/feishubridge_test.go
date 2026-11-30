@@ -32,6 +32,7 @@ type fakeRT struct {
 	calls    []string
 	outcomes []string
 	settings string
+	topic    string // the threadId a sendMessageWithOutcome reply landed in
 }
 
 func (f *fakeRT) rt(_ context.Context, body *jsonx.Object) (*jsonx.Object, error) {
@@ -53,6 +54,9 @@ func (f *fakeRT) rt(_ context.Context, body *jsonx.Object) (*jsonx.Object, error
 				d, f.outcomes = f.outcomes[0], f.outcomes[1:]
 			}
 			result = obj("messageId", "om_1", "delivery", d)
+			if f.topic != "" {
+				result = obj("messageId", "om_1", "delivery", d, "threadId", f.topic)
+			}
 		}
 	} else {
 		f.calls = append(f.calls, call)

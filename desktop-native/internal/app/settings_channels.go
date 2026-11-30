@@ -86,8 +86,8 @@ func (st *chState) bind(key string) *chBindState {
 var chDefaults = map[string]map[string]any{
 	"telegram": {"enabled": false, "botToken": "", "allowedUserIds": []any{}, "defaultModel": ""},
 	"discord":  {"enabled": false, "botToken": "", "allowedGuildIds": []any{}, "allowedChannelIds": []any{}, "defaultModel": ""},
-	"feishu":   {"enabled": false, "defaultModel": ""},
-	"lark":     {"enabled": false, "defaultModel": ""},
+	"feishu":   {"enabled": false, "defaultModel": "", "replyInThread": false},
+	"lark":     {"enabled": false, "defaultModel": "", "replyInThread": false},
 	"weixin":   {"enabled": false, "defaultModel": ""},
 }
 

@@ -80,10 +80,15 @@ func mdContent(text string) (string, bool) {
 
 // sendChunk sends one chunk as a post, or as text when it is too big for
 // one or the post is refused (a Markdown the md element will not take).
-func (b *Bot) sendChunk(chatID, replyTo, c string) (any, error) {
+// inThread: a reply goes in replyTo's thread, opening one on a plain message.
+func (b *Bot) sendChunk(chatID, replyTo, c string, inThread bool) (any, error) {
 	send := func(msgType, content string) (any, error) {
 		if replyTo != "" {
-			return b.api("POST", "/open-apis/im/v1/messages/"+replyTo+"/reply", nil, obj("msg_type", msgType, "content", content))
+			body := obj("msg_type", msgType, "content", content)
+			if inThread {
+				body = obj("msg_type", msgType, "content", content, "reply_in_thread", true)
+			}
+			return b.api("POST", "/open-apis/im/v1/messages/"+replyTo+"/reply", nil, body)
 		}
 		return b.api("POST", "/open-apis/im/v1/messages", obj("receive_id_type", "chat_id"),
 			obj("receive_id", chatID, "msg_type", msgType, "content", content))
@@ -99,10 +104,11 @@ func (b *Bot) sendChunk(chatID, replyTo, c string) (any, error) {
 	return send("text", textContent(c))
 }
 
-// goSend is sendMessageWithOutcome: ok=false when Node is to send it.
-func (b *Bot) goSend(chatID, text, replyTo string, inTopic bool) (messageID, delivery string, ok bool) {
+// goSend is sendMessageWithOutcome: ok=false when Node is to send it;
+// topic is the thread the reply landed in, when it was sent in one.
+func (b *Bot) goSend(chatID, text, replyTo string, inTopic bool) (messageID, delivery, topic string, ok bool) {
 	if !b.sendsInGo() {
-		return "", "", false
+		return "", "", "", false
 	}
 	var chunks []string
 	var line string
@@ -112,12 +118,12 @@ func (b *Bot) goSend(chatID, text, replyTo string, inTopic bool) (messageID, del
 	} else {
 		chunks, ok = feishu.SplitText(text)
 		if !ok {
-			return "", "", false
+			return "", "", "", false
 		}
 		// The bookkeeping line is text.substring(0, 200); a cut through a pair
 		// (a lone half Go cannot carry) leaves the send to Node.
 		if line, ok = chanops.Cut16(text, 200); !ok {
-			return "", "", false
+			return "", "", "", false
 		}
 	}
 	var sent any
@@ -128,25 +134,28 @@ func (b *Bot) goSend(chatID, text, replyTo string, inTopic bool) (messageID, del
 		// Only the first chunk is a reply; the rest follow as plain
 		// messages, except in a topic, where they all stay in it.
 		if replyTo != "" && (i == 0 || inTopic) {
-			d, err = b.sendChunk(chatID, replyTo, c)
+			d, err = b.sendChunk(chatID, replyTo, c, inTopic)
 		} else {
-			d, err = b.sendChunk(chatID, "", c)
+			d, err = b.sendChunk(chatID, "", c, false)
 		}
 		if err != nil {
 			b.logf("sendMessage error: %v", err)
 			var rej *feishu.RejectedError
 			if sentChunks == 0 && errors.As(err, &rej) {
-				return str(sent), "failed", true
+				return str(sent), "failed", topic, true
 			}
-			return str(sent), "unknown", true
+			return str(sent), "unknown", topic, true
 		}
 		sentChunks++
 		if id := get(d, "message_id"); jsonx.Truthy(id) {
 			sent = id
 		}
+		if t := str(get(d, "thread_id")); t != "" {
+			topic = t
+		}
 	}
 	b.ledger.reply(chatID, line, sent)
-	return str(sent), "sent", true
+	return str(sent), "sent", topic, true
 }
 
 // addReaction is FeishuBot.addReaction: the reaction's id ("" for none).

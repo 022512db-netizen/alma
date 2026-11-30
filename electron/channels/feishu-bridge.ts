@@ -13,7 +13,14 @@ import * as path from 'path';
 import * as os from 'os';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import { FeishuBot, feishuMappingUserId, transcribeFeishuAudioLocal, type FeishuSettings } from './feishu-bot';
+import {
+    FeishuBot,
+    feishuMappingUserId,
+    feishuNewTopicMappingUserId,
+    transcribeFeishuAudioLocal,
+    type FeishuSendOutcome,
+    type FeishuSettings,
+} from './feishu-bot';
 import { getLarkCliManager, type FeishuBrand } from './lark-cli-manager';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { addBridgeDeltaText, addBridgeFrameText, bridgeDeltaText, toBridgeMessageDelta } from './bridgeEvents';
@@ -57,6 +64,11 @@ interface ActiveGeneration {
     isGroupChat?: boolean;
     /** The user wrote in a group topic: every reply stays in that topic. */
     inTopic?: boolean;
+    /**
+     * replyInThread: the reply opens a topic on the user's plain group
+     * message; the topic's id, once a send returns it, is bound to this thread.
+     */
+    opensTopic?: boolean;
     startTime?: number;
     /** "Typing" emoji reaction on the user's message while generating (Feishu has no typing API) */
     typingReactionId?: string;
@@ -429,6 +441,16 @@ export class FeishuBridge {
         }
     }
 
+    /**
+     * The topic a reply opened (replyInThread) gets the turn's Alma thread,
+     * so what the user writes in it next continues that conversation.
+     */
+    private bindOpenedTopic(gen: ActiveGeneration, outcome: FeishuSendOutcome | undefined): void {
+        if (!gen.opensTopic || !outcome?.threadId) return;
+        gen.opensTopic = false;
+        channelMappingService.setActiveThread(this.platform, gen.channelId, feishuMappingUserId(true, '', outcome.threadId), gen.threadId);
+    }
+
     private async handleMessage(
         channelId: string,
         userId: string,
@@ -448,11 +470,15 @@ export class FeishuBridge {
         try {
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-            const feishuDefaultModel = (this.platform === 'lark' ? settings?.lark?.defaultModel : settings?.feishu?.defaultModel) as string | undefined;
+            const brandSettings = (this.platform === 'lark' ? settings?.lark : settings?.feishu) as Partial<FeishuSettings> | undefined;
+            const feishuDefaultModel = brandSettings?.defaultModel;
             const defaultModel = feishuDefaultModel || settings?.chat?.defaultModel;
+            // replyInThread: a plain group message is answered in a topic
+            // opened on it, a conversation of its own (Discord: closedai777).
+            const opensTopic = isGroupChat && !topicId && !!userMessageId && brandSettings?.replyInThread === true;
 
             // A group topic is its own conversation (feishuMappingUserId).
-            const mappingUserId = feishuMappingUserId(isGroupChat, userId, topicId);
+            const mappingUserId = opensTopic ? feishuNewTopicMappingUserId(userMessageId!) : feishuMappingUserId(isGroupChat, userId, topicId);
             const channelWorkspaceId = getWorkspaceIdForChannel(this.platform, channelId);
             // eslint-disable-next-line prefer-const
             let { threadId, isNew } = await channelMappingService.getOrCreateMapping(this.platform, channelId, mappingUserId, defaultModel, channelWorkspaceId);
@@ -556,7 +582,8 @@ export class FeishuBridge {
                 generationTimer,
                 earlySentText: '',
                 isGroupChat,
-                inTopic: isGroupChat && !!topicId,
+                inTopic: isGroupChat && (!!topicId || opensTopic),
+                opensTopic,
             });
 
             // Typing indicator: Feishu has no typing API for bots, so react with
@@ -921,7 +948,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                     const earlyText = gen.accumulatedText.trim();
                     if (earlyText) {
                         (gen.inTopic
-                            ? this.bot?.sendMessage(gen.channelId, earlyText, gen.userMessageId, true)
+                            ? this.bot?.sendMessageWithOutcome(gen.channelId, earlyText, gen.userMessageId, true).then(o => this.bindOpenedTopic(gen, o))
                             : this.bot?.sendMessage(gen.channelId, earlyText)
                         )?.catch(() => {});
                         gen.earlySentText = earlyText;
@@ -1119,6 +1146,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                 const replyTo = gen.isGroupChat ? gen.userMessageId : undefined;
                 textDeliveryAttempted = true;
                 const outcome = await this.bot?.sendMessageWithOutcome(gen.channelId, cleanedText, replyTo, gen.inTopic);
+                this.bindOpenedTopic(gen, outcome);
                 // Only a definite rejection may be retried: after a timeout the
                 // message may already be in the chat, and a resend duplicates it.
                 if (outcome?.delivery === 'failed' && replyTo) {

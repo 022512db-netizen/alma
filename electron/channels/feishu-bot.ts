@@ -36,6 +36,12 @@ export interface FeishuSettings {
     /** @deprecated Not needed in WebSocket mode */
     encryptKey?: string;
     defaultModel?: string;
+    /**
+     * A group message that @s Alma is answered in a topic (话题) opened on
+     * it, each its own Alma conversation, instead of a reply in the group's
+     * stream (Discord: closedai777).
+     */
+    replyInThread?: boolean;
 }
 
 interface GroupMessage {
@@ -69,7 +75,12 @@ export class LarkApiRejectedError extends Error {}
  * `unknown` covers a lark-cli timeout or an unreadable response: the message
  * may already be in the chat, so resending it would post a duplicate.
  */
-export type FeishuSendOutcome = { messageId: string | null; delivery: 'sent' | 'failed' | 'unknown' };
+export type FeishuSendOutcome = {
+    messageId: string | null;
+    delivery: 'sent' | 'failed' | 'unknown';
+    /** The topic the reply landed in, when it was sent in one. */
+    threadId?: string;
+};
 
 /**
  * The topic (话题 / thread) a group message belongs to: Feishu's `thread_id`,
@@ -91,6 +102,15 @@ export function feishuTopicId(message: { thread_id?: unknown } | null | undefine
 export function feishuMappingUserId(isGroup: boolean, userId: string, topicId?: string): string {
     if (!isGroup) return userId;
     return topicId ? `group:topic:${topicId}` : 'group';
+}
+
+/**
+ * The mapping key of a plain group message answered in a new topic
+ * (`replyInThread`): its own conversation until the reply's topic id is
+ * known, when the topic's key is bound to the same Alma thread.
+ */
+export function feishuNewTopicMappingUserId(messageId: string): string {
+    return `group:msg:${messageId}`;
 }
 
 /** How a group message's text carries @所有人. */
@@ -666,10 +686,12 @@ export class FeishuBot {
      * its raw marks (Discord: closedai777). Text when it is too big for a
      * post (30 KB) or the post is refused.
      */
-    private async sendChunk(chatId: string, replyTo: string | undefined, chunk: string): Promise<any> {
+    private async sendChunk(chatId: string, replyTo: string | undefined, chunk: string, inThread?: boolean): Promise<any> {
         const send = (msgType: string, content: string) =>
             replyTo
-                ? this.api('POST', `/open-apis/im/v1/messages/${replyTo}/reply`, { data: { msg_type: msgType, content } })
+                ? this.api('POST', `/open-apis/im/v1/messages/${replyTo}/reply`, {
+                      data: { msg_type: msgType, content, ...(inThread ? { reply_in_thread: true } : {}) },
+                  })
                 : this.api('POST', '/open-apis/im/v1/messages', {
                       params: { receive_id_type: 'chat_id' },
                       data: { receive_id: chatId, msg_type: msgType, content },
@@ -688,26 +710,29 @@ export class FeishuBot {
 
     /**
      * `inTopic`: the reply belongs to a topic (thread), so every chunk is sent
-     * as a reply to `replyToMessageId` — a plain message would land in the
-     * group's main stream, or open a new topic in a topic group.
+     * as a reply to `replyToMessageId` in its thread — a plain message would
+     * land in the group's main stream, or open a new topic in a topic group;
+     * to a plain group message, it opens a topic on it.
      */
     async sendMessageWithOutcome(chatId: string, text: string, replyToMessageId?: string, inTopic?: boolean): Promise<FeishuSendOutcome> {
         const chunks = this.splitTextForSend(text);
         let sentMessageId: string | null = null;
+        let threadId: string | undefined;
         let sentChunks = 0;
         try {
             for (let i = 0; i < chunks.length; i++) {
                 let data: any;
                 // Only the first chunk is sent as a reply; the rest follow as plain
                 // messages, except in a topic, where they all stay in it.
-                data = await this.sendChunk(chatId, replyToMessageId && (i === 0 || inTopic) ? replyToMessageId : undefined, chunks[i]);
+                data = await this.sendChunk(chatId, replyToMessageId && (i === 0 || inTopic) ? replyToMessageId : undefined, chunks[i], inTopic);
                 sentChunks++;
                 sentMessageId = data?.message_id || sentMessageId;
+                threadId = feishuTopicId(data) || threadId;
             }
         } catch (err) {
             this.log(`${this.logTag} sendMessage error:`, err instanceof Error ? err.message : err);
             const failed = sentChunks === 0 && err instanceof LarkApiRejectedError;
-            return { messageId: sentMessageId, delivery: failed ? 'failed' : 'unknown' };
+            return { messageId: sentMessageId, delivery: failed ? 'failed' : 'unknown', threadId };
         }
 
         try {
@@ -715,7 +740,7 @@ export class FeishuBot {
         } catch (err) {
             this.log(`${this.logTag} sendMessage bookkeeping error:`, err instanceof Error ? err.message : err);
         }
-        return { messageId: sentMessageId, delivery: 'sent' };
+        return { messageId: sentMessageId, delivery: 'sent', threadId };
     }
 
     /** go-bridge(b95): sendMessageWithOutcome's bookkeeping for a send the Go server made. */
@@ -735,17 +760,19 @@ export class FeishuBot {
      * lark-cli's send of a local image or file (`flag` --image/--file), as a
      * reply to `replyToMessageId` when given: a topic's attachments must be
      * replies to a message in it, or they land in the group (opening a new
-     * topic in a topic group). Paths are cwd-relative, so it runs in the
-     * file's directory.
+     * topic in a topic group); `inTopic` keeps it in the thread. Paths are
+     * cwd-relative, so it runs in the file's directory.
      */
-    private sendMedia(chatId: string, filePath: string, flag: '--image' | '--file', replyToMessageId?: string): Promise<any> {
-        const target = replyToMessageId ? ['+messages-reply', '--message-id', replyToMessageId] : ['+messages-send', '--chat-id', chatId];
+    private sendMedia(chatId: string, filePath: string, flag: '--image' | '--file', replyToMessageId?: string, inTopic?: boolean): Promise<any> {
+        const target = replyToMessageId
+            ? ['+messages-reply', '--message-id', replyToMessageId, ...(inTopic ? ['--reply-in-thread'] : [])]
+            : ['+messages-send', '--chat-id', chatId];
         return this.shortcut(['im', ...target, flag, path.basename(filePath), '--as', 'bot'], { cwd: path.dirname(filePath) });
     }
 
     async sendPhoto(chatId: string, filePath: string, caption?: string, replyToMessageId?: string, inTopic?: boolean): Promise<string | null> {
         try {
-            const data = await this.sendMedia(chatId, filePath, '--image', replyToMessageId);
+            const data = await this.sendMedia(chatId, filePath, '--image', replyToMessageId, inTopic);
 
             // 如果有 caption，额外发送文字消息
             if (caption) {
@@ -763,7 +790,7 @@ export class FeishuBot {
     async sendFile(chatId: string, filePath: string, caption?: string, replyToMessageId?: string, inTopic?: boolean): Promise<string | null> {
         const fileName = path.basename(filePath);
         try {
-            const data = await this.sendMedia(chatId, filePath, '--file', replyToMessageId);
+            const data = await this.sendMedia(chatId, filePath, '--file', replyToMessageId, inTopic);
 
             if (caption) {
                 await this.sendMessage(chatId, caption, replyToMessageId, inTopic);

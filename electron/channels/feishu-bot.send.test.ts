@@ -110,8 +110,8 @@ describe('FeishuBot.sendPhoto / sendFile', () => {
         const { bot, shortcut } = botWithShortcut();
         await bot.sendPhoto('oc_1', '/tmp/x/chart.png', undefined, 'om_u', true);
         await bot.sendFile('oc_1', '/tmp/x/table.xlsx', undefined, 'om_u', true);
-        expect(shortcut.mock.calls[0][0]).toEqual(['im', '+messages-reply', '--message-id', 'om_u', '--image', 'chart.png', '--as', 'bot']);
-        expect(shortcut.mock.calls[1][0]).toEqual(['im', '+messages-reply', '--message-id', 'om_u', '--file', 'table.xlsx', '--as', 'bot']);
+        expect(shortcut.mock.calls[0][0]).toEqual(['im', '+messages-reply', '--message-id', 'om_u', '--reply-in-thread', '--image', 'chart.png', '--as', 'bot']);
+        expect(shortcut.mock.calls[1][0]).toEqual(['im', '+messages-reply', '--message-id', 'om_u', '--reply-in-thread', '--file', 'table.xlsx', '--as', 'bot']);
         expect(shortcut.mock.calls[0][1]).toEqual({ cwd: '/tmp/x' });
     });
 
