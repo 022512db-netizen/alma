@@ -80,6 +80,11 @@ func TestHdcSentFiles(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", tc.cmd, got, tc.want)
 		}
 	}
+	if got := hdcSentCalls(call(`alma send widget "/tmp/w/sales.html" Q3 sales && alma send file /tmp/r.pdf`)); !reflect.DeepEqual(got, []hdcSent{
+		{path: "/tmp/w/sales.html", widget: true, title: "Q3 sales"}, {path: "/tmp/r.pdf"},
+	}) {
+		t.Errorf("a widget and a file: got %+v", got)
+	}
 	failed := call(`alma send file /tmp/r.pdf`)
 	failed.IsError = true
 	if got := hdcSentFiles(failed); got != nil {

@@ -117,6 +117,7 @@ func TestSentFiles(t *testing.T) {
 		{`echo alma send file /tmp/a.pdf`, nil},
 		{`alma send text hello`, nil},
 		{`alma send file --chat c1 /tmp/a.pdf`, []string{"/tmp/a.pdf"}},
+		{`alma send widget "/tmp/w/chart.html" "Downloads"`, []string{"/tmp/w/chart.html"}},
 	} {
 		if got := SentFiles(tc.cmd); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: got %v want %v", tc.cmd, got, tc.want)

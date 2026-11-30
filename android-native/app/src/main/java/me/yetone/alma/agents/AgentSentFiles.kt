@@ -1,7 +1,8 @@
-// The files an agent sends the user with `alma send file|photo …`
+// The files an agent sends the user with `alma send file|photo|widget …`
 // (electron/herdr/send-skill.ts) show under its steps as the desktop shows
 // them (desktop-native/internal/app/hdc_filecards.go, hdcSentCards): a
-// picture as a picture, any other file as a card that opens it. The
+// picture as a picture, a widget's page drawn as Alma's chat draws
+// widgetRenderer, any other file as a card that opens it. The
 // computer serves them from GET /api/herdr/sent, and only a path one of the
 // pane's own finished `alma send` calls names
 // (server-go/internal/herdr/sent.go).
@@ -18,7 +19,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
@@ -37,6 +42,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.chat.FileChip
+import me.yetone.alma.chat.WidgetPlaceholder
+import me.yetone.alma.chat.WidgetView
+import me.yetone.alma.design.IosFont
+import me.yetone.alma.design.Theme
 import me.yetone.alma.design.pressable
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.support.ErrorText
@@ -46,13 +55,22 @@ import me.yetone.alma.support.RemoteImage
 import java.io.File
 
 object HerdrSent {
+    /** One file an `alma send` gave the user; a widget's is a page to
+     *  draw, titled by the words after its path. */
+    data class Sent(val path: String, val widget: Boolean = false, val title: String = "")
+
     /** The files a finished, successful shell call sent the user. */
-    fun files(tool: HerdrToolCall?): List<String> {
+    fun files(tool: HerdrToolCall?): List<String> = sends(tool).map { it.path }
+
+    /** What a finished, successful shell call sent the user, in order. */
+    fun sends(tool: HerdrToolCall?): List<Sent> {
         if (tool == null || !tool.done || tool.isError || tool.name != "Bash") return emptyList()
-        return files(tool.string("command") ?: return emptyList())
+        return sends(tool.string("command") ?: return emptyList())
     }
 
-    private val kinds = setOf("file", "document", "doc", "photo", "image", "audio", "music", "video")
+    fun files(cmd: String): List<String> = sends(cmd).map { it.path }
+
+    private val kinds = setOf("file", "document", "doc", "photo", "image", "audio", "music", "video", "widget")
     private val ops = setOf("&&", "||", ";", "|")
 
     /**
@@ -60,10 +78,10 @@ object HerdrSent {
      * order: absolute paths, and `~/…` ones as written (the computer
      * expands them). Reads a command as SentFiles does on the computer.
      */
-    fun files(cmd: String): List<String> {
+    fun sends(cmd: String): List<Sent> {
         if (!cmd.contains("send")) return emptyList()
         val words = shellWords(cmd)
-        val out = ArrayList<String>()
+        val out = ArrayList<Sent>()
         var i = 0
         while (i + 2 < words.size) {
             val w = words[i]
@@ -72,6 +90,7 @@ object HerdrSent {
             if ((w != "alma" && !w.endsWith("/alma")) || words[at + 1] != "send") continue
             if (at > 0 && words[at - 1] !in ops) continue // a command, not a word of another's
             if (words[at + 2] !in kinds) continue
+            val widget = words[at + 2] == "widget"
             var j = at + 3
             while (j < words.size) {
                 val a = words[j]
@@ -80,8 +99,13 @@ object HerdrSent {
                     j += 2
                     continue
                 }
-                if (a.startsWith("~/")) out.add(a)
-                else if (a.startsWith("/")) out.add(clean(a))
+                val path = when {
+                    a.startsWith("~/") -> a
+                    a.startsWith("/") -> clean(a)
+                    else -> break
+                }
+                val title = if (widget) words.drop(j + 1).takeWhile { it !in ops }.joinToString(" ") else ""
+                out.add(Sent(path, widget, title))
                 break
             }
         }
@@ -233,19 +257,72 @@ object HerdrSent {
 }
 
 /** Under a group of steps, the files its calls sent: pictures as
- *  pictures, other files as cards. */
+ *  pictures, widgets drawn, other files as cards. */
 @Composable
-fun AgentSentFiles(files: List<String>) {
+fun AgentSentFiles(sent: List<HerdrSent.Sent>) {
     val pane = LocalHerdrPaneID.current ?: return
-    val images = files.filter { HerdrSent.isImage(it) }
-    val others = files.filter { !HerdrSent.isImage(it) }
+    val images = sent.filter { !it.widget && HerdrSent.isImage(it.path) }.map { it.path }
+    val others = sent.filter { it.widget || !HerdrSent.isImage(it.path) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (images.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 images.forEach { key(it) { RemoteImage(HerdrSent.url(pane, it), 200.dp) } }
             }
         }
-        others.forEach { key(it) { SentFileCard(HerdrSent.url(pane, it), it) } }
+        others.forEach {
+            key(it.path) {
+                if (it.widget) AgentSentWidget(pane, it.path, it.title)
+                else SentFileCard(HerdrSent.url(pane, it.path), it.path)
+            }
+        }
+    }
+}
+
+/** Pages as last fetched, so a row scrolled back shows at once. */
+private val sentPages = HashMap<String, String>()
+
+/**
+ * A page the agent sent with `alma send widget`, brought over from the
+ * computer and drawn as Alma's chat draws a widgetRenderer call. Its
+ * sendPrompt goes to the pane's agent. A page that can't be had or drawn
+ * stays a file card.
+ */
+@Composable
+fun AgentSentWidget(pane: String, path: String, title: String) {
+    val app = LocalApp.current
+    val sendPrompt = LocalHerdrSendPrompt.current
+    val route = HerdrSent.url(pane, path)
+    var html by remember(route) { mutableStateOf(sentPages[route]) }
+    var asFile by remember(route) { mutableStateOf(false) }
+    LaunchedEffect(route) {
+        val backend = app?.backend ?: return@LaunchedEffect
+        // Fetched again each time it shows: the chat shows what the file holds now.
+        try {
+            val r = backend.get(route)
+            val page = if (r.isOK) r.body.toString(Charsets.UTF_8) else ""
+            if (page.isEmpty()) {
+                if (html == null) asFile = true
+                return@LaunchedEffect
+            }
+            sentPages[route] = page
+            html = page
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            if (html == null) asFile = true
+        }
+    }
+    if (asFile) {
+        SentFileCard(route, path)
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (title.isNotEmpty()) {
+            Text(title, style = IosFont.footnote.copy(fontWeight = FontWeight.Medium), color = Theme.Text.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val page = html
+        if (page == null) WidgetPlaceholder()
+        else WidgetView(null, page, onPrompt = sendPrompt) { SentFileCard(route, path) }
     }
 }
 

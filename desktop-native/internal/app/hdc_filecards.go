@@ -181,9 +181,26 @@ func (a *App) hdcFileCard(c *ui.Context, p *theme.Palette, abs string) {
 // ---- alma send ----
 
 // hdcSentFiles is the files a finished shell call sent the user with
-// `alma send file|photo …` (electron/herdr/send-skill.ts teaches agents
-// in herdr panes to): absolute paths, in order.
+// `alma send file|photo|widget …` (electron/herdr/send-skill.ts teaches
+// agents in herdr panes to): absolute paths, in order.
 func hdcSentFiles(t *herdr.ToolCall) []string {
+	var out []string
+	for _, s := range hdcSentCalls(t) {
+		out = append(out, s.path)
+	}
+	return out
+}
+
+// hdcSent is one file an `alma send` gave the user; a widget's is a page
+// the chat draws (hdc_widget.go), titled by the words after its path.
+type hdcSent struct {
+	path   string
+	widget bool
+	title  string
+}
+
+// hdcSentCalls is what a finished shell call sent, in order.
+func hdcSentCalls(t *herdr.ToolCall) []hdcSent {
 	if t == nil || !t.Done || t.IsError || t.Name != "Bash" {
 		return nil
 	}
@@ -192,7 +209,7 @@ func hdcSentFiles(t *herdr.ToolCall) []string {
 		return nil
 	}
 	words := hdcShellWords(cmd)
-	var out []string
+	var out []hdcSent
 	for i := 0; i+2 < len(words); i++ {
 		w := words[i]
 		if (w != "alma" && !strings.HasSuffix(w, "/alma")) || words[i+1] != "send" {
@@ -206,10 +223,11 @@ func hdcSentFiles(t *herdr.ToolCall) []string {
 			}
 		}
 		switch words[i+2] {
-		case "file", "document", "doc", "photo", "image", "audio", "music", "video":
+		case "file", "document", "doc", "photo", "image", "audio", "music", "video", "widget":
 		default:
 			continue
 		}
+		widget := words[i+2] == "widget"
 		for j := i + 3; j < len(words); j++ {
 			a := words[j]
 			if a == "&&" || a == "||" || a == ";" || a == "|" {
@@ -225,13 +243,23 @@ func hdcSentFiles(t *herdr.ToolCall) []string {
 				}
 			}
 			if filepath.IsAbs(a) {
-				out = append(out, filepath.Clean(a))
+				s := hdcSent{path: filepath.Clean(a), widget: widget}
+				if widget {
+					var title []string
+					for k := j + 1; k < len(words) && !hdcShellOp(words[k]); k++ {
+						title = append(title, words[k])
+					}
+					s.title = strings.Join(title, " ")
+				}
+				out = append(out, s)
 			}
 			break
 		}
 	}
 	return out
 }
+
+func hdcShellOp(w string) bool { return w == "&&" || w == "||" || w == ";" || w == "|" }
 
 // hdcShellWords splits a command line as a shell would its words: quotes
 // and backslashes, with && || ; | and newlines words of their own.
@@ -294,10 +322,10 @@ func hdcShellWords(s string) []string {
 // hdcSentCards shows, under a group of steps, the files its calls sent:
 // pictures as pictures, other files as cards.
 func (a *App) hdcSentCards(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, g []herdr.ChatItem) {
-	var files []string
+	var files []hdcSent
 	for i := range g {
 		if g[i].Kind == herdr.KindTool {
-			files = append(files, hdcSentFiles(g[i].Tool)...)
+			files = append(files, hdcSentCalls(g[i].Tool)...)
 		}
 	}
 	if len(files) == 0 || ps.sel == nil {
@@ -307,8 +335,12 @@ func (a *App) hdcSentCards(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, g []h
 		ps.sentFiles = map[string]bool{}
 	}
 	ui.Column(c.Key("hdc-sent")).Gap(6.5).FillWidth().Children(func() {
-		for _, abs := range files {
+		for _, s := range files {
+			abs := s.path
 			ps.sentFiles[abs] = true
+			if s.widget && !ps.sel.Remote && a.hdcWidget(c, p, ps, s) { // hdc_widget.go
+				continue
+			}
 			if msgFileKind(abs) == "image" {
 				a.hdcImage(c, p, ps, abs, 260, ui.Rect{})
 				continue

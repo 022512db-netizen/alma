@@ -36,6 +36,21 @@ final class HerdrChatDesignShotsUITests: XCTestCase {
         sleep(1)
     }
 
+    /// A page the agent sent with `alma send widget`, drawn in the chat; its
+    /// button's sendPrompt goes to the agent as the user's message.
+    func testSentWidgetShots() throws {
+        try XCTSkipIf(dir == nil, "no DESIGN_SHOTS_DIR")
+        let app = open(true, ["ALMA_DEV_HERDR_OPEN": "p3", "ALMA_DEV_HERDR_SENT": "1"], wait: "Sent you the release notes as a PDF, and the downloads chart.")
+        let button = app.webViews.buttons["By version"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 15), "the widget isn't drawn")
+        XCTAssertTrue(app.staticTexts["Downloads by platform"].firstMatch.exists, "no title")
+        shot("8w-sent-widget")
+        button.tap()
+        XCTAssertTrue(app.staticTexts["Break the macOS downloads down by version"].firstMatch.waitForExistence(timeout: 10), "sendPrompt didn't reach the chat")
+        sleep(1)
+        shot("8w-sent-widget-prompted")
+    }
+
     /// Files the agent sent with `alma send`: a card for the PDF, the
     /// picture, and the PDF opened; a card for one gone since says so.
     func testSentFilesShots() throws {

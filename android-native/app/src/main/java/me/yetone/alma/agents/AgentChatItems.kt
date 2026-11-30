@@ -120,7 +120,7 @@ fun AgentChatGroupView(group: AgentChatGroup, held: Boolean = false) {
         return
     }
     // What its calls sent with `alma send` shows under the group, folded or not.
-    val sent = remember(group.items) { group.items.flatMap { HerdrSent.files(it.tool) }.distinct() }
+    val sent = remember(group.items) { group.items.flatMap { HerdrSent.sends(it.tool) }.distinctBy { it.path } }
     if (sent.isEmpty()) {
         AgentStepsGroup(group.items, held)
         return

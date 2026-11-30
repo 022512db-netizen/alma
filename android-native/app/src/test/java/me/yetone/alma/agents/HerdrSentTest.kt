@@ -32,6 +32,14 @@ class HerdrSentTest {
         }
     }
 
+    @Test fun widget() {
+        assertEquals(
+            listOf(HerdrSent.Sent("/tmp/w/sales.html", true, "Q3 sales"), HerdrSent.Sent("/tmp/r.pdf")),
+            HerdrSent.sends("alma send widget \"/tmp/w/sales.html\" Q3 sales && alma send file /tmp/r.pdf"),
+        )
+        assertEquals(listOf("/tmp/w/chart.html"), HerdrSent.files("alma send widget '/tmp/w/chart.html'"))
+    }
+
     @Test fun shellWords() {
         assertEquals(listOf("a", "&&", "b c", "|", "d", ";", "e", "||", "f", "&", "g"), HerdrSent.shellWords("""a&&"b c"|d;e || f & g"""))
         assertEquals(listOf("one", "two"), HerdrSent.shellWords("one \\\ntwo"))

@@ -75,8 +75,19 @@ private object WidgetDocumentCache {
     fun key(html: String, dark: Boolean): String = "${if (dark) "d" else "l"}${html.hashCode()}"
 }
 
+/**
+ * [part] is the widgetRenderer call, shown as its tool row where the page
+ * can't be drawn; a page a herdr agent sent (AgentSentWidget) has none and
+ * gives its own [fallback]. [onPrompt] takes the page's sendPrompt; null,
+ * the chat's thread does.
+ */
 @Composable
-fun WidgetView(part: Part, html: String) {
+fun WidgetView(
+    part: Part?,
+    html: String,
+    onPrompt: ((String) -> Unit)? = null,
+    fallback: @Composable () -> Unit = { if (part != null) ToolGroupRow(listOf(part)) },
+) {
     val app = LocalApp.current
     val thread = LocalThread.current
     val dark = LocalDark.current
@@ -96,7 +107,13 @@ fun WidgetView(part: Part, html: String) {
             }
             "send-prompt" -> {
                 val text = message["text"]?.string
-                if (text.isNullOrEmpty() || thread == null) return
+                if (text.isNullOrEmpty()) return
+                if (onPrompt != null) {
+                    Haptics.impact(Haptics.Impact.Light)
+                    onPrompt(text)
+                    return
+                }
+                if (thread == null) return
                 Haptics.impact(Haptics.Impact.Light)
                 scope.launch { thread.send(text, emptyList()) }
             }
@@ -106,8 +123,8 @@ fun WidgetView(part: Part, html: String) {
 
     val doc = document
     when {
-        unsupported -> ToolGroupRow(listOf(part))
-        doc != null -> WidgetFrame(key, doc, { handle(it) }) { ToolGroupRow(listOf(part)) }
+        unsupported -> fallback()
+        doc != null -> WidgetFrame(key, doc, { handle(it) }, fallback)
         else -> WidgetPlaceholder()
     }
 
@@ -172,7 +189,7 @@ internal fun WidgetFrame(key: String, document: String, onMessage: (JsonValue) -
 }
 
 @Composable
-private fun WidgetPlaceholder() {
+internal fun WidgetPlaceholder() {
     Box(
         Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(14.dp)).background(Theme.Surface.code),
         contentAlignment = Alignment.Center,

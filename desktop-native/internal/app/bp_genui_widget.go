@@ -50,8 +50,10 @@ window.postMessage = function(d, o) {
 type bpgWidget struct {
 	a      *App
 	key    string
-	thread string
+	thread string // what it belongs to: a thread id, or hdcWidgetOwner's "hdc:" pane
 	built  time.Time
+	// prompt takes the page's send-prompt (a herdr pane's agent); nil, the thread's composer.
+	prompt func(string)
 
 	view     *mygo.WebView
 	creating bool
@@ -84,6 +86,12 @@ var bpgPhrases = func() []string {
 
 // bpWidget is WidgetRenderer.
 func (a *App) bpWidget(c *ui.Context, p *theme.Palette, key string, in *bpgInput, streaming bool) {
+	a.bpWidgetFor(c, p, key, in, streaming, a.current, nil)
+}
+
+// bpWidgetFor is WidgetRenderer for owner (kept while it is on screen),
+// its send-prompt going to prompt when that is not nil.
+func (a *App) bpWidgetFor(c *ui.Context, p *theme.Palette, key string, in *bpgInput, streaming bool, owner string, prompt func(string)) {
 	st := a.bpg()
 	w := st.widgets[key]
 	if w == nil {
@@ -92,7 +100,7 @@ func (a *App) bpWidget(c *ui.Context, p *theme.Palette, key string, in *bpgInput
 		a.bpgStartSweep()
 	}
 	w.built = time.Now()
-	w.thread = a.current
+	w.thread, w.prompt = owner, prompt
 	w.html = in.html
 	w.sync(p, streaming)
 
@@ -415,7 +423,11 @@ func (w *bpgWidget) drain(v *mygo.WebView) {
 				}
 			case "send-prompt":
 				if t := strings.TrimSpace(m.Text); t != "" {
-					w.a.send(t)
+					if w.prompt != nil {
+						w.prompt(t)
+					} else {
+						w.a.send(t)
+					}
 				}
 			}
 		}
@@ -463,8 +475,9 @@ func (a *App) bpgStartSweep() {
 // bpgSweep reports whether the sweeper may stop.
 func (a *App) bpgSweep() bool {
 	st := a.bpg()
+	herdr := a.hdcWidgetOwner() // hdc_widget.go
 	for k, w := range st.widgets {
-		if w.thread != a.current && time.Since(w.built) > bpgSweepIdle {
+		if w.thread != a.current && (herdr == "" || w.thread != herdr) && time.Since(w.built) > bpgSweepIdle {
 			w.destroy()
 			delete(st.widgets, k)
 			delete(st.inputs, k)

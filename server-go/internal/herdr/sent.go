@@ -1,8 +1,8 @@
 package herdr
 
 // GET /api/herdr/sent?pane=&path= — a file an agent in a herdr pane sent
-// the user with `alma send file|photo …` (electron/herdr/send-skill.ts),
-// for the phone to open from its card. Only a path that a finished,
+// the user with `alma send file|photo|widget …` (electron/herdr/send-skill.ts),
+// for the phone to open from its card or draw as a widget. Only a path that a finished,
 // successful `alma send` in the pane's own transcript names is served, so
 // the route hands out nothing an agent did not send. The desktop reads
 // the same calls in desktop-native/internal/app/hdc_filecards.go.
@@ -147,7 +147,7 @@ func expandHome(p string) string {
 }
 
 // SentFiles is the files a shell command sends the user with
-// `alma send file|photo …`: absolute paths, in order. It reads a command
+// `alma send file|photo|widget …`: absolute paths, in order. It reads a command
 // as hdcSentFiles does on the desktop and as the phones do.
 func SentFiles(cmd string) []string {
 	if !strings.Contains(cmd, "send") {
@@ -168,7 +168,7 @@ func SentFiles(cmd string) []string {
 			}
 		}
 		switch words[i+2] {
-		case "file", "document", "doc", "photo", "image", "audio", "music", "video":
+		case "file", "document", "doc", "photo", "image", "audio", "music", "video", "widget":
 		default:
 			continue
 		}

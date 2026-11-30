@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -70,4 +71,47 @@ func TestE2EHdcSentFile(t *testing.T) {
 		t.Fatalf("%d cards, want 1", n)
 	}
 	shot(t, tt, "hdc-sentfile")
+}
+
+// TestE2EHdcSentWidget: a page the agent sent with `alma send widget` is
+// drawn in the chat under its steps, titled, as a widgetRenderer call is
+// in Alma's own chat, not shown as a file card.
+func TestE2EHdcSentWidget(t *testing.T) {
+	dir := t.TempDir()
+	page := filepath.Join(dir, "downloads.html")
+	os.WriteFile(page, []byte(`<style>.n{font:600 28px var(--font-sans);color:var(--foreground)}</style><div class="n" id="n">0</div><button onclick="n.textContent=+n.textContent+1">Add one</button>`), 0o644)
+	hdcE2EFixture = func(fx *hdcFixture) {
+		ts := time.Now().UTC().Format(time.RFC3339)
+		items := []any{
+			map[string]any{"id": "u1", "kind": "user", "text": "画个计数器给我看看。", "time": ts},
+			map[string]any{"id": "t1", "kind": "tool", "time": ts, "tool": map[string]any{
+				"id": "t1", "name": "Bash", "summary": "alma send widget", "done": true,
+				"result": "✅ Sent it", "input": map[string]any{"command": `alma send widget "` + page + `" "Counter"`}}},
+			map[string]any{"id": "a1", "kind": "assistant", "time": ts, "text": "计数器在上面，点按钮加一。"},
+		}
+		var chat map[string]any
+		json.Unmarshal(fx.Chats["p2"], &chat)
+		chat["page"] = map[string]any{"start": 0, "end": len(items), "items": items}
+		fx.Chats["p2"], _ = json.Marshal(chat)
+	}
+	t.Cleanup(func() { hdcE2EFixture = nil })
+	e := hdcE2ESetup(t, true)
+	tt := e.tt
+	e.cur = "p2"
+	tt.Frame()
+	e.until(t, "the reply", func() bool { return tt.HasText("计数器在上面，点按钮加一。") })
+	e.until(t, "the widget's title", func() bool { return tt.HasText("Counter") })
+	if tt.HasText("downloads.html") {
+		t.Fatal("the widget shows as a file card")
+	}
+	var w *bpgWidget
+	for k, x := range e.a.bpg().widgets {
+		if strings.HasPrefix(k, "hdc-widget:") {
+			w = x
+		}
+	}
+	if w == nil || !strings.HasPrefix(w.thread, "hdc:") || w.prompt == nil || !strings.Contains(w.html, "Add one") {
+		t.Fatalf("the widget: %+v", w)
+	}
+	shot(t, tt, "hdc-sentwidget")
 }

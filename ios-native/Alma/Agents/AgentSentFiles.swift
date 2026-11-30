@@ -1,28 +1,46 @@
 // The files an agent in a herdr pane sends the user with `alma send
-// file|photo …` (electron/herdr/send-skill.ts) show under the steps that
-// sent them, as on the desktop (desktop-native/internal/app/hdc_filecards.go):
-// a picture for an image, otherwise a card that opens the file. The Mac
+// file|photo|widget …` (electron/herdr/send-skill.ts) show under the steps
+// that sent them, as on the desktop (desktop-native/internal/app/hdc_filecards.go):
+// a picture for an image, a widget's page drawn as Alma's chat draws
+// widgetRenderer, otherwise a card that opens the file. The Mac
 // serves only what a finished call in the pane's own transcript sent
 // (GET /api/herdr/sent, server-go/internal/herdr/sent.go).
 
 import SwiftUI
 
 enum HerdrSent {
+    /// One file an `alma send` gave the user; a widget's is a page to
+    /// draw, titled by the words after its path.
+    struct Sent: Hashable {
+        var path: String
+        var widget = false
+        var title = ""
+    }
+
     /// The files a finished, successful shell call sent, in order.
     static func files(_ tool: HerdrToolCall) -> [String] {
+        sends(tool).map(\.path)
+    }
+
+    /// What a finished, successful shell call sent, in order.
+    static func sends(_ tool: HerdrToolCall) -> [Sent] {
         guard tool.done, !tool.isError, tool.name == "Bash", let cmd = tool.string("command") else { return [] }
-        return files(command: cmd)
+        return sends(command: cmd)
+    }
+
+    static func files(command cmd: String) -> [String] {
+        sends(command: cmd).map(\.path)
     }
 
     /// The files a shell command sends with `alma send file|photo …`: the
     /// paths as written when absolute or `~/…` (the Mac expands `~`), in
-    /// order. Reads a command as SentFiles in server-go and hdcSentFiles on
+    /// order. Reads a command as SentFiles in server-go and hdcSentCalls on
     /// the desktop do.
-    static func files(command cmd: String) -> [String] {
+    static func sends(command cmd: String) -> [Sent] {
         guard cmd.contains("send") else { return [] }
         let words = shellWords(cmd)
         let ops: Set<String> = ["&&", "||", ";", "|"]
-        var out: [String] = []
+        var out: [Sent] = []
         var i = 0
         while i + 2 < words.count {
             defer { i += 1 }
@@ -31,9 +49,10 @@ enum HerdrSent {
             // A command, not a word of another's.
             if i > 0, !ops.contains(words[i - 1]) { continue }
             switch words[i + 2] {
-            case "file", "document", "doc", "photo", "image", "audio", "music", "video": break
+            case "file", "document", "doc", "photo", "image", "audio", "music", "video", "widget": break
             default: continue
             }
+            let widget = words[i + 2] == "widget"
             var j = i + 3
             while j < words.count {
                 let a = words[j]
@@ -42,7 +61,13 @@ enum HerdrSent {
                     j += 2
                     continue
                 }
-                if isAbsolute(a) { out.append(a) }
+                if isAbsolute(a) {
+                    var sent = Sent(path: a, widget: widget)
+                    if widget {
+                        sent.title = words[(j + 1)...].prefix { !ops.contains($0) }.joined(separator: " ")
+                    }
+                    out.append(sent)
+                }
                 break
             }
         }
@@ -171,11 +196,14 @@ struct AgentSentFiles: View {
 
     var body: some View {
         var seen = Set<String>()
-        let files = tools.flatMap(HerdrSent.files).filter { seen.insert($0).inserted }
+        let files = tools.flatMap(HerdrSent.sends).filter { seen.insert($0.path).inserted }
         if let paneID, !files.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(files, id: \.self) { path in
-                    if FileKind.isImage(HerdrSent.name(path)) {
+                ForEach(files, id: \.path) { sent in
+                    let path = sent.path
+                    if sent.widget {
+                        AgentSentWidget(paneID: paneID, path: path, title: sent.title)
+                    } else if FileKind.isImage(HerdrSent.name(path)) {
                         RemoteImage(url: HerdrSent.url(pane: paneID, path: path))
                     } else {
                         SentFileCard(name: HerdrSent.name(path), route: HerdrSent.url(pane: paneID, path: path))
@@ -183,6 +211,69 @@ struct AgentSentFiles: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// A page the agent sent with `alma send widget`, brought over from the Mac
+/// and drawn as Alma's chat draws a widgetRenderer call. Its sendPrompt goes
+/// to the pane's agent. A page that can't be had or drawn stays a file card.
+struct AgentSentWidget: View {
+    let paneID: String
+    let path: String
+    let title: String
+    @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.herdrSendPrompt) private var sendPrompt
+    @State private var html: String?
+    @State private var asFile = false
+
+    /// Pages as last fetched, so a row scrolled back shows at once.
+    @MainActor private static var pages: [String: String] = [:]
+
+    private var route: String { HerdrSent.url(pane: paneID, path: path) }
+
+    var body: some View {
+        Group {
+            if asFile {
+                SentFileCard(name: HerdrSent.name(path), route: route)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    if !title.isEmpty {
+                        Text(title)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Theme.Text.secondary)
+                            .lineLimit(1)
+                    }
+                    if let html {
+                        WidgetView(html: html, onPrompt: sendPrompt) { asFile = true }
+                    } else {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(Theme.Surface.code)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 120)
+                            .overlay { ProgressView() }
+                    }
+                }
+            }
+        }
+        .task(id: route) { await load() }
+    }
+
+    private func load() async {
+        if let page = Self.pages[route] { html = page }
+        guard let backend = app?.backend else { return }
+        do {
+            // Fetched again each time it shows: the chat shows what the file holds now.
+            let data = try await HerdrSent.fetch(backend, route: route)
+            guard let page = String(data: data, encoding: .utf8), !page.isEmpty else {
+                asFile = true
+                return
+            }
+            Self.pages[route] = page
+            html = page
+        } catch is CancellationError {
+        } catch {
+            if html == nil { asFile = true }
         }
     }
 }

@@ -7937,6 +7937,7 @@ Environment:
         }
         if (!subcmd || (!actualFilePath && !(isVoice && voiceText))) {
             console.error('Usage: alma send <photo|file|audio|video|voice> [--chat <chatId> | --thread <threadId>] <filePath> [caption]');
+            console.error('       alma send widget "/absolute/path/widget.html" [title]   (a live page in the herdr chat)');
             console.error('       alma send text [--platform weixin|telegram|discord|feishu|lark] [--chat <chatId>] "<text>"   (the text as is)');
             console.error('       alma send voice [--thread <threadId>] --text "words to say"   (read out with your voice, GUI threads)');
             console.error('Reads ALMA_CHAT_ID / ALMA_THREAD_ID from environment (set automatically by Alma during tool execution).');
@@ -7969,8 +7970,25 @@ Environment:
                 console.error(`❌ Use the file's absolute path: alma send ${subcmd} "${abs}"`);
                 process.exit(1);
             }
+            if (subcmd.toLowerCase() === 'widget') {
+                // The herdr chat reads the file and draws it inline, as widgetRenderer.
+                if (!/\.html?$/i.test(abs)) {
+                    console.error('❌ A widget is an .html file: write the page into one, then send that.');
+                    process.exit(1);
+                }
+                if (st.size > 1024 * 1024) {
+                    console.error('❌ The widget is over 1 MB. Load libraries from a CDN instead of pasting them in.');
+                    process.exit(1);
+                }
+                console.log(`✅ Sent ${_path.basename(abs)} to the user: their Alma chat draws it as a live widget.`);
+                return;
+            }
             console.log(`✅ Sent ${_path.basename(abs)} to the user: it shows in their Alma chat as a file they can open.`);
             return;
+        }
+        if ((subcmd || '').toLowerCase() === 'widget') {
+            console.error('❌ `alma send widget` works in a Herdr pane. In an Alma chat, draw it with the widgetRenderer tool.');
+            process.exit(1);
         }
         if (!targetMode) {
             console.error('❌ No target found. Set ALMA_CHAT_ID / ALMA_THREAD_ID, or use --chat <chatId> / --thread <threadId>.');

@@ -29,8 +29,14 @@ private final class WidgetDocumentCache {
 }
 
 struct WidgetView: View {
-    let part: Part
+    /// The widgetRenderer call, shown as its tool row on a Mac that can't
+    /// render widgets; nil for a page a herdr agent sent (AgentSentWidget).
+    var part: Part? = nil
     let html: String
+    /// Takes the page's sendPrompt; nil, the chat's thread does.
+    var onPrompt: ((String) -> Void)? = nil
+    /// Told when the Mac can't render widgets, for a stand-in of the caller's.
+    var onUnsupported: (() -> Void)? = nil
     @AppEnvironment private var app
     @Environment(ThreadModel.self) private var thread: ThreadModel?
     @Environment(\.colorScheme) private var scheme
@@ -43,7 +49,7 @@ struct WidgetView: View {
     var body: some View {
         Group {
             if unsupported {
-                ToolGroupRow(parts: [part])
+                if let part { ToolGroupRow(parts: [part]) }
             } else if let document {
                 WidgetWebView(document: document) { message in
                     handle(message)
@@ -68,7 +74,7 @@ struct WidgetView: View {
 
     private func load() async {
         let cache = WidgetDocumentCache.shared
-        if cache.unsupported.contains(key) { unsupported = true; return }
+        if cache.unsupported.contains(key) { unsupported = true; onUnsupported?(); return }
         height = cache.heights[key] ?? 0
         if let doc = cache.documents[key] { document = doc; return }
         guard let api = app.api else { return }
@@ -77,7 +83,7 @@ struct WidgetView: View {
             let r = try await api.backend.post("/api/generative-ui/document", json: body)
             guard r.isOK, let doc = r.json?["document"]?.string else {
                 // 404 = a Mac from before the endpoint existed: keep the plain tool row.
-                if r.status == 404 { cache.unsupported.insert(key); unsupported = true }
+                if r.status == 404 { cache.unsupported.insert(key); unsupported = true; onUnsupported?() }
                 return
             }
             cache.documents[key] = doc
@@ -100,7 +106,13 @@ struct WidgetView: View {
                   ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
             UIApplication.shared.open(url)
         case "send-prompt":
-            guard let text = message["text"] as? String, !text.isEmpty, let thread else { return }
+            guard let text = message["text"] as? String, !text.isEmpty else { return }
+            if let onPrompt {
+                Haptics.impact(.light)
+                onPrompt(text)
+                return
+            }
+            guard let thread else { return }
             Haptics.impact(.light)
             Task { await thread.send(text: text, files: []) }
         default:

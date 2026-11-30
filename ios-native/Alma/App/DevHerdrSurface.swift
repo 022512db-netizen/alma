@@ -400,13 +400,51 @@ enum DevHerdrFixture {
                 ["id": "f4", "kind": "user", "time": iso(300), "text": "Export the release notes as a PDF and send it to me, with the downloads chart."],
                 ["id": "f5", "kind": "tool", "time": iso(280), "tool": ["id": "m2", "name": "Bash", "done": true, "input": ["command": "pandoc NOTES.md -o \"/Users/me/alma/out/Release notes 0.4.670.pdf\"", "description": "Export the notes"], "result": ""]],
                 ["id": "f6", "kind": "tool", "time": iso(260), "tool": ["id": "m3", "name": "Bash", "done": true, "input": ["command": "alma send file \"/Users/me/alma/out/Release notes 0.4.670.pdf\" && alma send photo ~/alma/out/downloads.png", "description": "Send the notes and the chart"], "result": "Sent."]],
+                ["id": "f6w", "kind": "tool", "time": iso(250), "tool": ["id": "m4", "name": "Bash", "done": true, "input": ["command": "alma send widget /Users/me/alma/out/downloads.html \"Downloads by platform\"", "description": "Send a live chart"], "result": "Sent."]],
                 ["id": "f7", "kind": "assistant", "time": iso(240), "text": "Sent you the release notes as a PDF, and the downloads chart."],
             ],
         ]
     }
 
+    /// The page sentChat sends with `alma send widget`: bars and a button
+    /// that asks the agent for more (sendPrompt).
+    static let sentWidget = """
+    <style>
+    .w { font-family: var(--font-sans); color: var(--foreground); display: grid; gap: 10px; }
+    .row { display: grid; grid-template-columns: 64px 1fr 48px; align-items: center; gap: 8px; font-size: 13px; }
+    .bar { height: 10px; border-radius: 5px; background: var(--chart-1); }
+    .n { color: var(--muted-foreground); text-align: right; font-variant-numeric: tabular-nums; }
+    button { justify-self: start; font: inherit; font-size: 13px; padding: 6px 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--card); color: var(--foreground); }
+    </style>
+    <div class="w">
+      <div class="row"><span>macOS</span><div class="bar" style="width:92%"></div><span class="n">18.4k</span></div>
+      <div class="row"><span>Windows</span><div class="bar" style="width:61%;background:var(--chart-2)"></div><span class="n">12.2k</span></div>
+      <div class="row"><span>Linux</span><div class="bar" style="width:24%;background:var(--chart-3)"></div><span class="n">4.8k</span></div>
+      <div class="row"><span>iOS</span><div class="bar" style="width:47%;background:var(--chart-4)"></div><span class="n">9.4k</span></div>
+      <button onclick="sendPrompt('Break the macOS downloads down by version')">By version</button>
+    </div>
+    """
+
+    /// A stand-in for the Mac's widget document (server-go/internal/genui):
+    /// the page with the theme's variables, sendPrompt, and its height.
+    static func widgetDocument(_ html: String, dark: Bool) -> String {
+        let fg = dark ? "#e6e8eb" : "#1c1f24", muted = dark ? "#9aa1ab" : "#6b7280", card = dark ? "#23272e" : "#ffffff", border = dark ? "#353a42" : "#e3e6ea"
+        return """
+        <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+        :root { --foreground: \(fg); --muted-foreground: \(muted); --card: \(card); --border: \(border); --radius: 8px;
+          --chart-1: #3b82f6; --chart-2: #10b981; --chart-3: #f59e0b; --chart-4: #8b5cf6; --chart-5: #ef4444;
+          --font-sans: -apple-system, system-ui, sans-serif; }
+        html, body { margin: 0; background: transparent; }
+        </style></head><body>\(html)<script>
+        function sendPrompt(text) { window.parent.postMessage({ type: 'send-prompt', text: text }, '*'); }
+        new ResizeObserver(function () { window.parent.postMessage({ type: 'widget-resize', height: document.documentElement.scrollHeight }, '*'); }).observe(document.body);
+        </script></body></html>
+        """
+    }
+
     /// What `/api/herdr/sent` answers for the files sentChat sent.
     static func sentFile(_ path: String) -> Data? {
+        if path.hasSuffix(".html") { return Data(sentWidget.utf8) }
         if path.hasSuffix(".pdf") {
             let page = CGRect(x: 0, y: 0, width: 612, height: 792)
             return UIGraphicsPDFRenderer(bounds: page).pdfData { c in
@@ -652,7 +690,11 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             // Only what sentChat sent and is still there; the build is gone.
             let file = URLComponents(string: path)?.queryItems?.first { $0.name == "path" }?.value ?? ""
             guard let data = DevHerdrFixture.sentFile(file) else { return HTTPResponse(status: 404, headers: [:], body: Data()) }
-            return HTTPResponse(status: 200, headers: ["content-type": file.hasSuffix(".pdf") ? "application/pdf" : "image/png"], body: data)
+            let type = file.hasSuffix(".pdf") ? "application/pdf" : file.hasSuffix(".html") ? "text/html" : "image/png"
+            return HTTPResponse(status: 200, headers: ["content-type": type], body: data)
+        } else if path.hasPrefix("/api/generative-ui/document") {
+            let req = body.flatMap { JSONValue.parse($0) }
+            json = ["document": .string(DevHerdrFixture.widgetDocument(req?["html"]?.string ?? "", dark: req?["isDark"]?.bool ?? false))]
         } else if path.hasPrefix("/api/herdr/subagent") {
             json = ["page": ["start": 0, "end": 2, "items": [
                 ["id": "s1", "kind": "user", "time": .string(Date.now.addingTimeInterval(-60).ISO8601Format()), "text": "Find every menu test"],

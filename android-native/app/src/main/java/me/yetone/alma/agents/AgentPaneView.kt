@@ -487,6 +487,7 @@ private fun AgentChatView(
     showScreen: () -> Unit,
 ) {
     val model = remember(pane.id) { agents.chatModel(pane.id) }
+    val latestPane by rememberUpdatedState(pane)
     /** The find bar (AgentFind.kt): open, what it looks for, the matches in
      *  the loaded chat and the current one. Open for a headless run:
      *  ALMA_DEV_HERDR_FIND=<query>. */
@@ -515,6 +516,25 @@ private fun AgentChatView(
     var composerFocus by remember { mutableIntStateOf(0) }
     /** Bumped by the composer on each send. */
     var sentCount by remember { mutableIntStateOf(0) }
+    /** A widget's sendPrompt, sent as the composer sends: shown at once,
+     *  taken back only when it surely never went. One lambda per chat, so
+     *  the transcript under it isn't redrawn whenever this view is. */
+    val sendPrompt: (String) -> Unit = remember(model) {
+        { text ->
+            val shown = model.send(text)
+            sentCount += 1
+            pageScope.launch {
+                val outcome = try {
+                    HerdrSendOutcome.of(agents.prompt(latestPane, text))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    HerdrSendOutcome.of(e)
+                }
+                if (outcome is HerdrSendOutcome.NotSent) model.unsend(shown) else model.sent(shown, pageScope)
+            }
+        }
+    }
     /** What Claude Code offers to send next, read off its prompt line. */
     var suggestion by remember { mutableStateOf<String?>(null) }
     /** The prompt a Stop gave back, on its way to the message field. */
@@ -782,15 +802,17 @@ private fun AgentChatView(
                 Box(Modifier.fillMaxSize().padding(top = top, bottom = insetDp), contentAlignment = Alignment.Center) {
                     ContentUnavailable("Couldn't load the chat", "wifi.exclamationmark", phase.message)
                 }
-            else -> AgentTranscript(
-                app, model, restart, sentCount, top, insetDp, working = showsWorking || pane.agentStatus == AgentStatus.Blocked,
-                onQuote = { q ->
-                    quote = q
-                    composerFocus += 1
-                },
-                find = find,
-                onBlur = { runCatching { keyFocus.requestFocus() } },
-            )
+            else -> CompositionLocalProvider(LocalHerdrSendPrompt provides sendPrompt) {
+                AgentTranscript(
+                    app, model, restart, sentCount, top, insetDp, working = showsWorking || pane.agentStatus == AgentStatus.Blocked,
+                    onQuote = { q ->
+                        quote = q
+                        composerFocus += 1
+                    },
+                    find = find,
+                    onBlur = { runCatching { keyFocus.requestFocus() } },
+                )
+            }
         }
 
         // Glass that floats over the transcript, as in Alma's own chats.

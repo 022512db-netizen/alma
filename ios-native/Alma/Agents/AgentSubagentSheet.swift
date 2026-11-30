@@ -13,6 +13,9 @@ extension EnvironmentValues {
     /// the card came and went with the card: the transcript rebuilds it as
     /// the turn streams, so a tap there often opened nothing.
     @Entry var openHerdrSubagent: ((HerdrToolCall) -> Void)? = nil
+    /// Sends text to the pane's agent as the user's message: a widget's
+    /// `sendPrompt` (AgentSentWidget).
+    @Entry var herdrSendPrompt: ((String) -> Void)? = nil
 }
 
 @MainActor

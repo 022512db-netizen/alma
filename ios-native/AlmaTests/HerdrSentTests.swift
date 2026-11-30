@@ -29,6 +29,12 @@ final class HerdrSentTests: XCTestCase {
         XCTAssertEqual(HerdrSent.files(command: "xalma send file /tmp/a.pdf"), [])
     }
 
+    func testWidget() {
+        XCTAssertEqual(HerdrSent.sends(command: "alma send widget \"/tmp/w/sales.html\" Q3 sales && alma send file /tmp/r.pdf"),
+                       [HerdrSent.Sent(path: "/tmp/w/sales.html", widget: true, title: "Q3 sales"), HerdrSent.Sent(path: "/tmp/r.pdf")])
+        XCTAssertEqual(HerdrSent.files(command: "alma send widget '/tmp/w/chart.html'"), ["/tmp/w/chart.html"])
+    }
+
     func testShellWords() {
         XCTAssertEqual(HerdrSent.shellWords(#"a "b \"c\" \$d \e" 'f\g'"#), ["a", #"b "c" $d \e"#, #"f\g"#])
         XCTAssertEqual(HerdrSent.shellWords("a&&b||c;d|e&f\ng"), ["a", "&&", "b", "||", "c", ";", "d", "|", "e", "&", "f", ";", "g"])

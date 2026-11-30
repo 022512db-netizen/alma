@@ -163,7 +163,7 @@ func SyncAgentSkills(on bool, dirs []string) []string {
 // SendSkill is send-skill.ts SEND_SKILL.
 const SendSkill = "---\n" +
 	"name: alma-send-file\n" +
-	"description: \"Send a file to the user in the Alma chat when you run inside a Herdr pane (HERDR_ENV, HERDR_PANE_ID or HC_TERMINAL_ID is set). Use it whenever the user asks you to send, share, give or show them a file, or when you made something for them to have: a PDF, document, spreadsheet, slide deck, image, archive, audio or video. The file shows in their chat as a card they can open, on their computer or their phone. Never email the file, upload it somewhere, or only print its path instead.\"\n" +
+	"description: \"Send a file to the user in the Alma chat when you run inside a Herdr pane (HERDR_ENV, HERDR_PANE_ID or HC_TERMINAL_ID is set). Use it whenever the user asks you to send, share, give or show them a file, or when you made something for them to have: a PDF, document, spreadsheet, slide deck, image, archive, audio or video. The file shows in their chat as a card they can open, on their computer or their phone. Never email the file, upload it somewhere, or only print its path instead. Also use it to show the user something live in their chat (a chart, a diagram, a small interactive tool) with `alma send widget`.\"\n" +
 	"allowed-tools:\n" +
 	"  - Bash\n" +
 	"---\n" +
@@ -184,7 +184,31 @@ const SendSkill = "---\n" +
 	"  what you sent; there is no need to repeat the path.\n" +
 	"- If `alma` is not found, run `~/.local/bin/alma` instead.\n" +
 	"- Do not mail the file, upload it to a file host, or open it in Finder to\n" +
-	"  deliver it: `alma send file` is how the user receives files here.\n"
+	"  deliver it: `alma send file` is how the user receives files here.\n" +
+	"\n" +
+	"## Show a live widget\n" +
+	"\n" +
+	"When a picture explains it better than words (a chart, a diagram, a small\n" +
+	"calculator or simulation), write it as one HTML file and run:\n" +
+	"\n" +
+	"```bash\n" +
+	"alma send widget \"/absolute/path/to/widget.html\" \"Title\"\n" +
+	"```\n" +
+	"\n" +
+	"- The chat draws the page inline, sized to its content and in the app's\n" +
+	"  theme, on the computer and on the phone.\n" +
+	"- Write a fragment: no `<!DOCTYPE>`, `<html>`, `<head>` or `<body>`.\n" +
+	"  Put styles in a `<style>` and code in a `<script>`. Leave the outer\n" +
+	"  background transparent.\n" +
+	"- Take colours from the app so it fits light and dark: `var(--foreground)`,\n" +
+	"  `var(--muted-foreground)`, `var(--background)`, `var(--card)`,\n" +
+	"  `var(--border)`, `var(--primary)`, `var(--chart-1)` to\n" +
+	"  `var(--chart-5)`, `var(--radius)`, `var(--font-sans)`, `var(--font-mono)`.\n" +
+	"- Scripts may load libraries from cdnjs.cloudflare.com, cdn.jsdelivr.net,\n" +
+	"  unpkg.com or esm.sh. Keep everything else in the file.\n" +
+	"- A button can ask you for more: `sendPrompt(\"…\")` sends the text to you\n" +
+	"  as the user's next message.\n" +
+	"- Give each widget a new file name; the chat shows what the file holds now.\n"
 
 // SwarmSkill is electron/swarm/skill.ts SWARM_SKILL.
 const SwarmSkill = "---\n" +

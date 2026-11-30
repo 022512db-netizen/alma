@@ -1229,6 +1229,20 @@ private struct AgentChatView: View {
             .environment(\.herdrPaneID, model.paneID)
             .environment(\.herdrArrivedAt, model.arrivedAt)
             .environment(\.openHerdrSubagent) { openSubagent = $0 }
+            .environment(\.herdrSendPrompt) { [agents, pane, model] text in
+                // As the composer sends: shown at once, taken back only when it surely never went.
+                let shown = model.send(text)
+                following = true
+                Task {
+                    let outcome: HerdrSendOutcome
+                    do {
+                        outcome = .of(try await agents.prompt(pane, text))
+                    } catch {
+                        outcome = .of(error)
+                    }
+                    if case .notSent = outcome { model.unsend(shown) } else { model.sent(shown) }
+                }
+            }
             #if DEBUG
             .task {
                 // A row at the top, the rest running under the composer:

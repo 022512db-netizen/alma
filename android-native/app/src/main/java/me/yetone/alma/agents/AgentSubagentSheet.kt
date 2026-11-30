@@ -60,6 +60,10 @@ import kotlin.coroutines.coroutineContext
 /** The herdr pane whose chat is on screen, so a subagent's card can ask for its transcript. */
 val LocalHerdrPaneID = staticCompositionLocalOf<String?> { null }
 
+/** Sends text to the pane's agent as the user's message: a widget's
+ *  `sendPrompt` (AgentSentWidget). */
+val LocalHerdrSendPrompt = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
 class AgentSubagentModel(val paneID: String, val toolID: String) {
     sealed class Phase {
         data object Loading : Phase()
