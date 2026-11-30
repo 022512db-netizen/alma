@@ -108,6 +108,8 @@ func TestModels(t *testing.T) {
 	eq([]string{CompactTokens(950), CompactTokens(1000), CompactTokens(1234), CompactTokens(135280), CompactTokens(1_200_000)}, []string{"950", "1k", "1.2k", "135k", "1.2M"})
 	eq(ClaudeSuggestion("some output\r\n────\r\n❯ \x1b[2mrun the tests\x1b[0m\r\n────\r\n"), "run the tests")
 	eq(ClaudeSuggestion("❯ hello there\r\n"), "")
+	// Herdr Core's repaint: "\x1b[0;2m" for dim (real line from hc 0.1.16).
+	eq(ClaudeSuggestion("────\n❯ \x1b[0;2m继续\x1b[0m\n────"), "继续")
 	eq(*AgentStatusLineOf("❯ B这界面是啥?\n\n✳ Compacting conversation… (40s · ↓ 2.6k tokens)\n\n────────\n❯ \n────────\n  Opus 5.5 │ magpie (main*)\n"), StatusLine{"Compacting conversation…", 40_000, true})
 	eq(*AgentStatusLineOf("· Beaming… (3m 12s · ↓ 911 tok     │6 files changed\n  ⎿  Tip: run /remote-control       │x\n\n─────────│────\n❯               │…builder.yml"), StatusLine{"Beaming…", 192_000, true})
 	// Box drawing sharing the spinner row (366e3475).

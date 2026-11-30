@@ -716,7 +716,8 @@ object ClaudeInput {
 /** The prompt Claude Code suggests next. It draws it as dim text on an
  *  empty prompt line (`❯ ` then SGR 2), which the transcript never sees. */
 object ClaudeSuggestion {
-    private val dim = Regex("(?:\u001b\\[0m)?\u001b\\[2m([^\u001b]+)\u001b\\[0m\\s*")
+    // Herdr Core's repaint writes dim as "ESC[0;2m".
+    private val dim = Regex("(?:\u001b\\[0m)?\u001b\\[(?:0;)?2m([^\u001b]+)\u001b\\[0m\\s*")
 
     fun parse(ansi: String): String? {
         val lines = ansi.split(Regex("\r\n|\n|\r")).filter { it.isNotEmpty() }

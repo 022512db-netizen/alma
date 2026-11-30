@@ -432,7 +432,9 @@ func hasImageExt(r []rune) bool {
 	return false
 }
 
-var reSuggestion = regexp.MustCompile(`^(?:\x1b\[0m)?\x1b\[2m([^\x1b]+)\x1b\[0m\s*$`)
+// Herdr Core (without its own ansi read) repaints each run of cells as
+// "\x1b[0;<sgr>m", so dim comes as "\x1b[0;2m" there, not "\x1b[2m".
+var reSuggestion = regexp.MustCompile(`^(?:\x1b\[0m)?\x1b\[(?:0;)?2m([^\x1b]+)\x1b\[0m\s*$`)
 
 // ClaudeSuggestion is claudeSuggestion: the dim text on an empty prompt line.
 func ClaudeSuggestion(ansi string) string {

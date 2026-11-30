@@ -677,7 +677,8 @@ enum ClaudeSuggestion {
             guard line.hasPrefix("❯\u{a0}") || line.hasPrefix("❯ ") else { continue }
             let rest = line.dropFirst(2)
             // Only dim text: anything the user typed draws in plain colors.
-            guard let m = rest.wholeMatch(of: /(?:\e\[0m)?\e\[2m([^\e]+)\e\[0m\s*/) else { return nil }
+            // Herdr Core's repaint writes dim as "\e[0;2m".
+            guard let m = rest.wholeMatch(of: /(?:\e\[0m)?\e\[(?:0;)?2m([^\e]+)\e\[0m\s*/) else { return nil }
             let text = String(m.output.1).trimmingCharacters(in: .whitespaces)
             return text.isEmpty ? nil : text
         }

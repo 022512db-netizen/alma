@@ -390,6 +390,11 @@ final class ClaudeSuggestionTests: XCTestCase {
         XCTAssertEqual(ClaudeSuggestion.parse(ansi: screen), "run the tests")
     }
 
+    func testHerdrCoreDim() {
+        // Herdr Core's repaint draws dim as "\e[0;2m" (hc 0.1.16).
+        XCTAssertEqual(ClaudeSuggestion.parse(ansi: "────\n❯ \u{1B}[0;2m继续\u{1B}[0m\n────"), "继续")
+    }
+
     func testTypedTextIsNoSuggestion() {
         XCTAssertNil(ClaudeSuggestion.parse(ansi: "❯ hello there\r\n"))
     }
