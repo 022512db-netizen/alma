@@ -349,8 +349,11 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 
 func (a *App) hdtRemoteSurface(c *ui.Context, p *theme.Palette, st *hdtRemoteState, fw, fh, x, y float32) {
 	sf := ui.Box(c).Absolute().Left(x).Top(y).Size(fw, fh).Radius(6).Clip().Background(ui.RGB(0, 0, 0)).
-		Focusable().FocusRing(false).InputMethod(true).Label(i18n.T("herdr.remoteScreen.title", "Remote Screen"))
-	if !st.live.State().LocalPointer {
+		Label(i18n.T("herdr.remoteScreen.title", "Remote Screen"))
+	if !st.self {
+		sf.Focusable().FocusRing(false).InputMethod(true)
+	}
+	if !st.self && !st.live.State().LocalPointer {
 		// That computer's cursor is in the picture and is the pointer:
 		// this one's, over it too, would make two.
 		sf.Cursor(ui.CursorNone)
@@ -363,11 +366,11 @@ func (a *App) hdtRemoteSurface(c *ui.Context, p *theme.Palette, st *hdtRemoteSta
 		sf.Shadow(0, 0, 0, 0.5, ring)
 	}
 	sf.Shadow(0, 10, 30, -12, ui.RGBA(0, 0, 0, 0.25))
-	if st.focusReq {
-		st.focusReq = false
+	if st.focusReq && !st.self {
 		sf.Focus()
 	}
-	st.focused = sf.Focused()
+	st.focusReq = false
+	st.focused = !st.self && sf.Focused()
 	caret := ui.Rect{X: fw / 2, Y: fh / 2, W: 1, H: 16}
 	if st.clicked {
 		caret = ui.Rect{X: st.clickAt.X, Y: st.clickAt.Y - 8, W: 1, H: 16}
@@ -379,11 +382,32 @@ func (a *App) hdtRemoteSurface(c *ui.Context, p *theme.Palette, st *hdtRemoteSta
 			pt.Clip(r, 6, func() { pt.Image(img, r, ui.FillBox) })
 		}
 	})
-	live := st.live
+	if !st.self {
+		sf.HandleInput(hdtRemoteInput(st, st.live, fw, fh))
+	}
+}
+
+// hdtRemoteDriver is what the surface drives there (a *herdr.ScreenLive).
+type hdtRemoteDriver interface {
+	Pointer(action string, x, y float64)
+	Scroll(x, y, dx, dy float64)
+	Key(key string)
+	Text(text string)
+}
+
+// hdtRemoteInput turns the surface's input into input there. This
+// computer's own screen takes none: a move there warps the real cursor
+// to the matching spot, out of the picture, so the mouse could never get
+// in (X: @Xezn_w); a click or key would land on Alma's window in front
+// and come back as another, without end. It is only watched.
+func hdtRemoteInput(st *hdtRemoteState, live hdtRemoteDriver, fw, fh float32) func(ui.InputEvent) bool {
 	at := func(x, y float32) (float64, float64) {
 		return hdtFrac(x / max(fw, 1)), hdtFrac(y / max(fh, 1))
 	}
-	sf.HandleInput(func(ev ui.InputEvent) bool {
+	return func(ev ui.InputEvent) bool {
+		if st.self {
+			return false
+		}
 		switch ev.Kind {
 		case ui.InputPointerDown:
 			st.clickAt, st.clicked = ui.Point{X: ev.X, Y: ev.Y}, true
@@ -471,5 +495,5 @@ func (a *App) hdtRemoteSurface(c *ui.Context, p *theme.Palette, st *hdtRemoteSta
 			}
 		}
 		return false
-	})
+	}
 }
