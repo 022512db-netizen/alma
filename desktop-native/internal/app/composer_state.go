@@ -87,7 +87,9 @@ type cmpState struct {
 	modelHi   int
 	modelPres presence
 	modelH    float32
-	modelKbd  bool // the highlight moved by key: scroll it into view
+	modelKbd  bool           // the highlight moved by key: scroll it into view
+	modelList ui.ListState   // the picker's rows: only those in view are built
+	modelRows []cmpModelItem // what modelList shows, for its Key
 	effortP   cmpHover
 	effortIn  bool
 	capsIn    bool

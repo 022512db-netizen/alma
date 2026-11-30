@@ -232,31 +232,57 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 			kbd := a.cmp.modelKbd
 			a.cmp.modelKbd = false
 			listH := float32(math.Min(float64(len(items))*45, 300))
-			ui.Scroll(c).Height(listH).Children(func() {
-				ui.Column(c).Padding(3.25).Children(func() {
-					for i, it := range items {
-						if it.m == nil {
-							a.cmpModelHeader(c.Key(fmt.Sprint("h", i, it.header)), p, it)
-							continue
-						}
-						sec := "p:"
-						if it.fav {
-							sec = "f:"
-						}
-						row := a.cmpModelRow(c.Key(sec+it.m.Key()), p, key, it, it.m.Key() == cur, i == hi)
-						if row.Hovered() && !kbd {
-							for j, s := range sel {
-								if s == i && a.cmp.modelHi != j {
-									a.cmp.modelHi = j
-								}
+			// A List, not a Scroll of every row: with a few hundred models
+			// (OpenRouter) building them all each frame made the picker lag.
+			a.cmp.modelRows = items
+			a.cmp.modelList.Key = func(i int) any {
+				if i >= len(a.cmp.modelRows) {
+					return i
+				}
+				if it := a.cmp.modelRows[i]; it.m != nil {
+					if it.fav {
+						return "f:" + it.m.Key()
+					}
+					return "p:" + it.m.Key()
+				}
+				return fmt.Sprint("h", i, a.cmp.modelRows[i].header)
+			}
+			if kbd && hi >= 0 {
+				a.cmp.modelList.ScrollIntoView(hi)
+			}
+			ui.List(c.Key("model-list"), &a.cmp.modelList, len(items), func(i int) {
+				if i >= len(items) {
+					return
+				}
+				it := items[i]
+				top, bottom := float32(0), float32(0)
+				if i == 0 {
+					top = 3.25
+				}
+				if i == len(items)-1 {
+					bottom = 3.25
+				}
+				if it.m == nil {
+					hc := c.Key(fmt.Sprint("h", i, it.header))
+					ui.Column(hc).FillWidth().Padding(top, 3.25, bottom, 3.25).Children(func() { a.cmpModelHeader(hc, p, it) })
+					return
+				}
+				sec := "p:"
+				if it.fav {
+					sec = "f:"
+				}
+				rc := c.Key(sec + it.m.Key())
+				ui.Column(rc).FillWidth().Padding(top, 3.25, bottom, 3.25).Children(func() {
+					row := a.cmpModelRow(rc, p, key, it, it.m.Key() == cur, i == hi)
+					if row.Hovered() && !kbd {
+						for j, s := range sel {
+							if s == i && a.cmp.modelHi != j {
+								a.cmp.modelHi = j
 							}
-						}
-						if kbd && i == hi {
-							row.ScrollIntoView()
 						}
 					}
 				})
-			})
+			}).Height(listH).FillWidth()
 		})
 	})
 	if open && !shown {
