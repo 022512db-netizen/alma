@@ -893,6 +893,7 @@ Usage:
   alma group <list|history|search|send|send-photo> ...   Telegram group chats
   alma discord <servers|list|history|send|send-photo|send-file|dm|sticker|delete> ...   Discord channels
   alma feishu <send|send-photo> <chatId> ...   Feishu chats
+  alma weixin <status|list|send|send-photo|send-file> ...   WeChat chats (the user id is …@im.wechat)
   alma ignore <add|remove|list> [userId]   Users Alma ignores on chat channels
   alma team [status|host|join|invite|members|revoke|leave|relay|policy|channels|share] ...   Share Alma with a team
   alma mission <create|list|status|start|assign|progress|activate|complete|cancel|log> ...   Multi-agent missions
@@ -7052,6 +7053,82 @@ Environment:
             process.exit(1);
         }
         process.exit(0);
+    }
+
+    // ── WeChat ─────────────────────────────────────────────────────────
+    // As `alma feishu` / `alma discord`: send to a WeChat chat by id, from a
+    // cron job or another chat (Discord: smithereens).
+    if (cmd === 'weixin' || cmd === 'wechat') {
+        const subcmd = args[1];
+        const usage = () => {
+            console.error('Usage: alma weixin status');
+            console.error('       alma weixin list                                  (chats the bot has talked in)');
+            console.error('       alma weixin send <userId> "<message>"             (the text as is)');
+            console.error('       alma weixin send-photo <userId> <filePath> [caption]');
+            console.error('       alma weixin send-file <userId> <filePath> [caption]');
+            console.error('The user id is the WeChat chat id (…@im.wechat); `alma weixin list` shows them.');
+            process.exit(1);
+        };
+        const post = async (url, body) => {
+            let resp;
+            try {
+                resp = await fetch(`${BASE_URL}${url}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body),
+                });
+            } catch (err) {
+                console.error(describeConnectError(err));
+                process.exit(1);
+            }
+            const out = await resp.json().catch(() => ({}));
+            if (!resp.ok || !out?.ok) {
+                const why = out?.error || `HTTP ${resp.status}`;
+                const hint = /not active/i.test(why) ? ' (is WeChat set up and logged in? Settings → Channels)' : '';
+                console.error(`❌ Not sent: ${why}${hint}`);
+                process.exit(1);
+            }
+            return out;
+        };
+        if (subcmd === 'status') {
+            const st = await api('GET', '/api/weixin/status');
+            console.log(st?.running ? (st?.loggedIn ? '🟢 WeChat bot running, logged in' : '🟡 WeChat bot running, not logged in') : '⚪ WeChat bot not running');
+            process.exit(0);
+        }
+        if (subcmd === 'list') {
+            const r = await api('GET', '/api/channels/weixin');
+            const channels = r?.channels || [];
+            if (!channels.length) console.log('No WeChat chats yet.');
+            for (const c of channels) {
+                console.log(c.label && c.label !== c.externalChatId ? `  ${c.externalChatId}  ${c.label}` : `  ${c.externalChatId}`);
+            }
+            process.exit(0);
+        }
+        const chatId = args[2];
+        if (subcmd === 'send') {
+            const text = args.slice(3).join(' ').replace(/\\n/g, '\n');
+            if (!chatId || !text.trim()) usage();
+            const out = await post(`/api/chat/${encodeURIComponent(chatId)}/send-text`, { text, platform: 'weixin' });
+            console.log(`✅ Sent to WeChat ${chatId}${out.messageId != null ? ` (message ${out.messageId})` : ''}`);
+            process.exit(0);
+        }
+        if (subcmd === 'send-photo' || subcmd === 'send-file') {
+            const filePath = args[3];
+            if (!chatId || !filePath) usage();
+            const pathMod = await import('path');
+            const fs = await import('fs');
+            const abs = pathMod.default.resolve(filePath);
+            if (!fs.existsSync(abs)) {
+                console.error(`❌ No such file: ${filePath}`);
+                process.exit(1);
+            }
+            const caption = args.slice(4).join(' ') || undefined;
+            const route = subcmd === 'send-photo' ? 'send-photo' : 'send-document';
+            await post(`/api/chat/${encodeURIComponent(chatId)}/${route}`, { filePath: abs, caption });
+            console.log(`✅ ${subcmd === 'send-photo' ? 'Photo' : 'File'} sent to WeChat ${chatId}`);
+            process.exit(0);
+        }
+        usage();
     }
 
     // ── Group Chat History ─────────────────────────────────────────────

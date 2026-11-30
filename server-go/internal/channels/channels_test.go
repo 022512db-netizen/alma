@@ -39,7 +39,11 @@ func TestList(t *testing.T) {
 	if s := string(jsonx.Marshal(routetest.Obj(t, reg, "GET", "/api/channels/lark", "", 200))); s != `{"channels":[]}` {
 		t.Fatalf("lark %s", s)
 	}
-	if s := string(jsonx.Marshal(routetest.Obj(t, reg, "GET", "/api/channels/weixin", "", 400))); s != `{"error":"Invalid platform"}` {
+	// `alma weixin list` (Discord: smithereens).
+	if s := string(jsonx.Marshal(routetest.Obj(t, reg, "GET", "/api/channels/weixin", "", 200))); s != `{"channels":[]}` {
 		t.Fatalf("weixin %s", s)
+	}
+	if s := string(jsonx.Marshal(routetest.Obj(t, reg, "GET", "/api/channels/slack", "", 400))); s != `{"error":"Invalid platform"}` {
+		t.Fatalf("slack %s", s)
 	}
 }

@@ -209,7 +209,7 @@ func TestPlatformValueTypes(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO channel_mappings VALUES ('b', CAST('discord' AS BLOB), 'blob1', 'u', 't', 1, 'x', 'x')`); err != nil {
 		t.Fatal(err)
 	}
-	for chat, want := range map[string]string{"dc1": "discord", "oc_f": "feishu", "oc_l": "lark", "wx1": "weixin", "777": "telegram", "sl1": "telegram", "none": "telegram", "blob1": "telegram"} {
+	for chat, want := range map[string]string{"dc1": "discord", "oc_f": "feishu", "oc_l": "lark", "wx1": "weixin", "777": "telegram", "sl1": "telegram", "none": "telegram", "blob1": "telegram", "o9x@im.wechat": "weixin"} {
 		if got := Platform(context.Background(), db, chat); got != want {
 			t.Errorf("%s: %s, want %s", chat, got, want)
 		}

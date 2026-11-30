@@ -4256,6 +4256,9 @@ export class APIServer {
         } catch {
             // ignore lookup errors
         }
+        // A WeChat user id with no mapping yet is still WeChat's: Telegram
+        // ids are numbers (Discord: smithereens, `alma weixin send-photo`).
+        if (chatId.endsWith('@im.wechat')) return 'weixin';
         return 'telegram';
     }
 
@@ -7236,7 +7239,7 @@ export class APIServer {
         this.app.get('/api/channels/:platform', (req, res) => {
             try {
                 const platform = req.params.platform;
-                if (!['telegram', 'discord', 'feishu', 'lark'].includes(platform)) {
+                if (!['telegram', 'discord', 'feishu', 'lark', 'weixin'].includes(platform)) {
                     return res.status(400).json({ error: 'Invalid platform' });
                 }
                 const channels = databaseService.getDistinctChannels(platform);

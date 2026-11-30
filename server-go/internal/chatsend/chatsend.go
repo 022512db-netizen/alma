@@ -161,18 +161,23 @@ func body(r *http.Request, raw []byte, over bool) (*jsonx.Object, bool) {
 const platformSQL = `SELECT platform FROM channel_mappings WHERE external_chat_id = ? AND is_active = 1 LIMIT 1`
 
 // Platform is detectPlatformForChatId: the active mapping's platform when
-// it is discord, feishu, lark or weixin, else telegram (a lookup error
-// included, as Node swallows it).
+// it is discord, feishu, lark or weixin; else weixin for a WeChat user id
+// (…@im.wechat), else telegram (a lookup error included, as Node swallows
+// it).
 func Platform(ctx context.Context, db *sql.DB, chatID string) string {
 	var v any
-	if err := db.QueryRowContext(ctx, platformSQL, chatID).Scan(&v); err != nil {
-		return "telegram"
-	}
-	if p, ok := v.(string); ok {
-		switch p {
-		case "discord", "feishu", "lark", "weixin":
-			return p
+	if err := db.QueryRowContext(ctx, platformSQL, chatID).Scan(&v); err == nil {
+		if p, ok := v.(string); ok {
+			switch p {
+			case "discord", "feishu", "lark", "weixin":
+				return p
+			}
 		}
+	}
+	// A WeChat user id with no mapping yet is still WeChat's: Telegram ids
+	// are numbers (Discord: smithereens, `alma weixin send-photo`).
+	if strings.HasSuffix(chatID, "@im.wechat") {
+		return "weixin"
 	}
 	return "telegram"
 }
