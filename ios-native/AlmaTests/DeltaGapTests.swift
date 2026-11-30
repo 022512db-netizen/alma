@@ -69,4 +69,16 @@ final class DeltaGapTests: XCTestCase {
         XCTAssertEqual(acc.message.parts[1].state, "output-available")
         XCTAssertFalse(acc.isStalled)
     }
+
+    /// Discord (Asty): message_added was lost, so only deltas came; the fetched row is the base.
+    func testARowFetchedAfterAMissedAddContinuesTheStream() {
+        let early = (1...20).map { delta($0, " x") }
+        var acc = DeltaAccumulator(message: message("Let me"))
+        acc.adopt(early, row: message("Let me x x"))
+        XCTAssertFalse(acc.isStalled)
+        XCTAssertEqual(acc.message.parts[0].text, "Let me x x")
+        XCTAssertFalse(acc.apply([delta(20, " dup")]))
+        XCTAssertTrue(acc.apply([delta(21, " more")]))
+        XCTAssertEqual(acc.message.parts[0].text, "Let me x x more")
+    }
 }

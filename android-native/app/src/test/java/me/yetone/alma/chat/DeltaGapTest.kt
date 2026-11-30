@@ -72,4 +72,16 @@ class DeltaGapTest {
         assertEquals("output-available", acc.message.parts[1].state)
         assertFalse(acc.isStalled)
     }
+
+    /** Discord (Asty): message_added was lost, so only deltas came; the fetched row is the base. */
+    @Test fun aRowFetchedAfterAMissedAddContinuesTheStream() {
+        val early = (1..20).map { delta(it, " x") }
+        val acc = DeltaAccumulator(message("Let me"))
+        acc.adopt(early, message("Let me x x"))
+        assertFalse(acc.isStalled)
+        assertEquals("Let me x x", acc.message.parts[0].text)
+        assertFalse(acc.apply(listOf(delta(20, " dup"))))
+        assertTrue(acc.apply(listOf(delta(21, " more"))))
+        assertEquals("Let me x x more", acc.message.parts[0].text)
+    }
 }

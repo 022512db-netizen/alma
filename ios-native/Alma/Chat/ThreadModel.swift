@@ -457,6 +457,15 @@ final class ThreadModel {
             for m in merged where accumulators[m.id] != nil {
                 accumulators[m.id]?.reconcile(snapshot: m, authoritative: true)
             }
+            // Rows streaming in whose message_added was missed: the fetch
+            // brought them, with the deltas buffered for them behind.
+            for m in merged where accumulators[m.id] == nil {
+                guard let early = earlyDeltas.removeValue(forKey: m.id) else { continue }
+                var acc = DeltaAccumulator(message: m)
+                acc.adopt(early, row: m)
+                accumulators[m.id] = acc
+                replace(acc.message)
+            }
             if let changed = generatingChangedAt, changed > requestedAt {
                 // A live event (or a send) moved the flag while this was in flight.
             } else if serverSays {
@@ -1201,6 +1210,15 @@ final class ThreadModel {
                     accumulators[id] = DeltaAccumulator(message: existing)
                 } else {
                     earlyDeltas[id, default: []].append(contentsOf: deltas)
+                    // A stream sends only deltas: a message_added lost while
+                    // the socket was down (a long compaction) left the reply
+                    // missing for the whole turn (Discord: Asty). Past a
+                    // reordering's worth, fetch the row.
+                    if (earlyDeltas[id]?.count ?? 0) >= 20, Date().timeIntervalSince(lastGapResync) > 3 {
+                        lastGapResync = Date()
+                        Log.chat.info("deltas for unseen …\(id.suffix(6)): resync")
+                        resync()
+                    }
                     break
                 }
             }

@@ -146,6 +146,8 @@ class ThreadModel private constructor(
         const val RESYNC_TAIL = 40
         /** A refetch for a delta gap: only the streamed reply is needed. */
         const val GAP_TAIL = 4
+        /** Deltas for a row never added, past which it is fetched (as [DeltaAccumulator.isStalled]). */
+        const val EARLY_DELTAS_FETCH = 20
 
         /** A new chat opens instantly; the server row is created behind it,
          *  or, `lazy`, only when something needs it there (the first send). */
@@ -415,6 +417,16 @@ class ThreadModel private constructor(
             messages = r.messages
             earlierCount = earlier
             takeServerPath(t.activePath, r.activePath)
+            // Rows streaming in whose message_added was missed: the fetch
+            // brought them, with the deltas buffered for them behind.
+            for (id in earlyDeltas.keys.toList()) {
+                if (accumulators.containsKey(id)) continue
+                val row = r.messages.firstOrNull { it.id == id } ?: continue
+                val acc = DeltaAccumulator(row)
+                acc.adopt(earlyDeltas.remove(id) ?: emptyList(), row)
+                accumulators[id] = acc
+                replace(acc.message)
+            }
             // A stream written after the request is ahead of this snapshot.
             val gap = gapIds
             gapIds = emptySet()
@@ -1067,7 +1079,16 @@ class ThreadModel private constructor(
                 if (acc == null) {
                     val existing = messages.firstOrNull { it.id == id }
                     if (existing == null) {
-                        earlyDeltas.getOrPut(id) { mutableListOf() }.addAll(deltas)
+                        val early = earlyDeltas.getOrPut(id) { mutableListOf() }
+                        early.addAll(deltas)
+                        // A stream sends only deltas: a message_added lost
+                        // while the socket was down (a long compaction) left
+                        // the reply missing for the whole turn (Discord:
+                        // Asty). Past a reordering's worth, fetch the row.
+                        if (early.size >= EARLY_DELTAS_FETCH && loadJob?.isActive != true && gapResync.due(id)) {
+                            Log.chat.info("deltas for unseen …${id.takeLast(6)}: fetching the row (#${gapResync.count(id)})")
+                            gapResyncNow(setOf(id))
+                        }
                         return
                     }
                     acc = DeltaAccumulator(existing)

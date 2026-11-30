@@ -141,6 +141,17 @@ class DeltaAccumulator(message: ChatMessage) {
         return false
     }
 
+    /**
+     * A streaming row whose message_added never came (the socket was down
+     * when it went out: Discord, Asty, after a long compaction), first seen
+     * in a fetch. The deltas buffered for it wait as behind a gap, and the
+     * fetched row steps over them, as [reconcile] does for any gap.
+     */
+    fun adopt(early: List<MessageDelta>, row: ChatMessage) {
+        for (d in early) if (d.type != "tool_output_streaming") pending[d.seq] = d
+        reconcile(row, authoritative = true)
+    }
+
     /** message_updated / message_sync: merge when ahead, replace when the snapshot is ahead. */
     fun reconcile(snapshot: ChatMessage, authoritative: Boolean) {
         val accText = parts.sumOf { it.text.length }
