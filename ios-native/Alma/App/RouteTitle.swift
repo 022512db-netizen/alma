@@ -168,6 +168,18 @@ private struct TitleRoom: UIViewRepresentable {
     final class Probe: UIView {
         var report: ((CGFloat?) -> Void)?
         private var reported: CGFloat??
+        /// A measure waits for the page's move to end.
+        private var awaiting = false
+
+        /// The move the bar's page is in, if any (up the responder chain).
+        private var transitionCoordinator: UIViewControllerTransitionCoordinator? {
+            var next: UIResponder? = self
+            while let r = next {
+                if let vc = r as? UIViewController, let c = vc.transitionCoordinator { return c }
+                next = r.next
+            }
+            return nil
+        }
         /// Clear of the glass around a group of buttons, as far as the
         /// bar keeps its own title from them.
         private static let gap: CGFloat = 16
@@ -199,6 +211,22 @@ private struct TitleRoom: UIViewRepresentable {
             guard window != nil,
                   let bar = sequence(first: superview, next: { $0?.superview }).lazy.compactMap({ $0 as? UINavigationBar }).first,
                   let item = bar.topItem else { return }
+            // Mid-push or mid-pop (a swipe back held halfway) the bar's
+            // top item is the other page's, and its buttons and back
+            // button were measured as this title's: the computer's name on
+            // the screen being swiped back to was cut short, then let out
+            // again, and slid about under the finger (Discord: Been).
+            // Measure once the move has settled.
+            if let move = transitionCoordinator {
+                if !awaiting {
+                    awaiting = true
+                    move.animate(alongsideTransition: nil) { [weak self] _ in
+                        self?.awaiting = false
+                        self?.measureSoon()
+                    }
+                }
+                return
+            }
             let leading = item.leadingItemGroups.flatMap(\.barButtonItems) + (item.leftBarButtonItems ?? [])
             let trailing = item.trailingItemGroups.flatMap(\.barButtonItems) + (item.rightBarButtonItems ?? [])
             // Only buttons laid out in the bar, level with the title, flank
