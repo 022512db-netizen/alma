@@ -50,7 +50,7 @@ import { permissionPrompt } from './prompt';
 import { HerdrScreenStream, screenSizeRequest } from './screen';
 import { launchUrl, openableUrl, openUrlHere } from './open-url';
 import { forgetOpened, markOpened, pruneOpened, readOpened, SPAWNED_FILE, SPAWNED_MAX } from './opened';
-import { findWorkspace, listWorkspaces, sendTask, taskLine, type TaskAgent, type TaskResult } from './task';
+import { coreFirst, homeWorkspace, listWorkspaces, sendTask, taskLine, type TaskAgent, type TaskResult } from './task';
 import { agentSkillDirs, installManagedSkill, installSendSkill, removeManagedSkill, SEND_SKILL_NAME } from './send-skill';
 import { PiLiveFollow, piSessionIdOf, syncPiLiveExtension } from './pi-live';
 import { SWARM_SKILL, SWARM_SKILL_NAME } from '../swarm/skill';
@@ -705,8 +705,9 @@ export class HerdrService {
 
     /**
      * Calls whichever herdr has the pane, tab or workspace: herdr-core's IDs
-     * start with `hc:`. A new workspace goes to the old herdr while it runs,
-     * else to Herdr.app, or where `backend: 'hc'` says.
+     * start with `hc:`. A new workspace goes to Herdr Core whenever it runs
+     * (the old herdr is being moved out of), to the old herdr only when Herdr
+     * Core is down or `backend: 'herdr'` asks for it.
      */
     call(method: string, params: unknown, timeoutMs = 10_000): Promise<unknown> {
         // Typing into a sleeping chat wakes its agent first (sleep.ts).
@@ -731,7 +732,8 @@ export class HerdrService {
             const on = this.hub.backends();
             const toCore =
                 isCoreCall(p, name => this.core!.hasAgent(name)) ||
-                ((method === 'workspace.create' || method === 'ping') && (backend === 'hc' || (!on.herdr && on.core)));
+                (method === 'workspace.create' && (backend === 'hc' || (on.core && backend !== 'herdr'))) ||
+                (method === 'ping' && (backend === 'hc' || (!on.herdr && on.core)));
             if (toCore) return this.core.call(method, p, timeoutMs);
         }
         return this.client.call(method, p, timeoutMs);
@@ -1573,9 +1575,8 @@ export class HerdrService {
         // Open again already (by hand, or asleep in some tab): only the list entry goes.
         const open = panes.some(p => p.agent_session?.value === chat.session) || this.sleep.list().some(e => e.agent_session.value === chat.session);
         if (!open) {
-            const all = listWorkspaces(this.hub.currentSnapshot());
             const where = chat.cwd || chat.folder || undefined;
-            const ws = all.find(w => w.workspace_id === chat.workspace_id) ?? (where ? findWorkspace(all, where) : undefined);
+            const ws = homeWorkspace(this.hub.currentSnapshot(), chat.workspace_id, where);
             const result = await sendTask(
                 {
                     call: (m, p, t) => this.callDirect(m, p, t),
@@ -2688,9 +2689,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (!(await svc.ensureOnline()))
             return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
         try {
-            const all = listWorkspaces(svc.hub.currentSnapshot());
             const where = chat.cwd || chat.folder || undefined;
-            const ws = all.find(w => w.workspace_id === chat.workspace_id) ?? (where ? findWorkspace(all, where) : undefined);
+            const ws = homeWorkspace(svc.hub.currentSnapshot(), chat.workspace_id, where);
             const result = await sendTask(
                 {
                     call: (m, p, t) => svc.call(m, p, t),
@@ -2838,7 +2838,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         await svc.ensureOnline();
         if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
         const followed = new Set(svc.watches.all().map(w => w.paneId));
-        const workspaces = listWorkspaces(svc.hub.currentSnapshot()).map(w => ({
+        const workspaces = coreFirst(listWorkspaces(svc.hub.currentSnapshot())).map(w => ({
             ...w,
             chats: w.chats.map(c => (followed.has(c.pane_id) ? { ...c, followed: true } : c)),
         }));

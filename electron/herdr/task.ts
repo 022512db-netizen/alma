@@ -11,6 +11,7 @@
 import { HerdrRpcError } from './client';
 import { parsePrompt } from '../../src/lib/herdr/prompt';
 import { trustPrompt } from './prompt';
+import { isCoreId } from './core-snapshot';
 
 export type TaskAgent = 'claude' | 'codex' | 'pi';
 
@@ -286,12 +287,30 @@ export function blockedText(pane: string): string {
     return `${pane} is waiting on the user (\`alma herdr answer --pane ${pane}\` answers its screen). To only show the user where it is, run \`alma herdr card --pane ${pane}\`; to hand work over, pick a free chat or open a new one`;
 }
 
+/**
+ * Herdr Core's workspaces ahead of the old herdr's: a project in both (being
+ * moved) gets its new chats in Herdr Core when found by name or folder.
+ */
+export function coreFirst(all: WorkspaceSummary[]): WorkspaceSummary[] {
+    return [...all.filter(w => isCoreId(w.workspace_id)), ...all.filter(w => !isCoreId(w.workspace_id))];
+}
+
+/**
+ * Where a chat goes back to: its own workspace, but the Herdr Core one of the
+ * same name when its own is the old herdr's; else the one holding its folder.
+ */
+export function homeWorkspace(snapshot: unknown, workspaceId: string | undefined, folder: string | undefined): WorkspaceSummary | undefined {
+    const all = coreFirst(listWorkspaces(snapshot));
+    const own = workspaceId ? all.find(w => w.workspace_id === workspaceId) : undefined;
+    return (own && !isCoreId(own.workspace_id) ? findWorkspace(all, own.label) : own) ?? (folder ? findWorkspace(all, folder) : undefined);
+}
+
 export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskResult> {
     const text = req.text.trim();
     // A new chat may open with no task: the user asked only to open a workspace or chat.
     if (!text && req.pane) throw new HerdrRpcError('bad_request', 'the task is empty');
     const agent: TaskAgent = req.agent ?? 'claude';
-    const all = listWorkspaces(snap(deps));
+    const all = coreFirst(listWorkspaces(snap(deps)));
 
     // Continue a chat.
     if (req.pane) {

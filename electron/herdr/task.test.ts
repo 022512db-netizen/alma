@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HerdrRpcError } from './client';
-import { findWorkspace, listWorkspaces, sendTask, taskLine, trustYes, type TaskDeps } from './task';
+import { coreFirst, findWorkspace, homeWorkspace, listWorkspaces, sendTask, taskLine, trustYes, type TaskDeps } from './task';
 
 function snapshot() {
     return {
@@ -240,5 +240,38 @@ describe('sendTask', () => {
         await expect(sendTask(deps, { text: 'x' })).rejects.toMatchObject({ code: 'bad_request' });
         await expect(sendTask(deps, { text: 'x', workspace: 'nope' })).rejects.toMatchObject({ code: 'not_found' });
         await expect(sendTask(deps, { text: '  ', pane: 'w2:p1' })).rejects.toMatchObject({ code: 'bad_request' });
+    });
+
+    it('a project in both herdrs gets its new chat in Herdr Core, found by name or folder', async () => {
+        const { deps, calls } = fakeDeps();
+        const snap = deps.snapshot() as Record<string, unknown[]>;
+        snap.workspaces.push({ workspace_id: 'hc:spA', label: 'alma' });
+        snap.panes.push({ pane_id: 'hc:pA', workspace_id: 'hc:spA', tab_id: 'hc:tA', cwd: '/Users/me/code/alma' });
+        await sendTask(deps, { text: '', workspace: 'alma' });
+        await sendTask(deps, { text: '', cwd: '/Users/me/code/alma' });
+        expect(calls.filter(c => c.method === 'tab.create').map(c => c.params.workspace_id)).toEqual(['hc:spA', 'hc:spA']);
+    });
+});
+
+describe('coreFirst / homeWorkspace', () => {
+    const snap = {
+        workspaces: [
+            { workspace_id: 'w2', label: 'alma' },
+            { workspace_id: 'w5', label: 'blog' },
+            { workspace_id: 'hc:spA', label: 'alma' },
+        ],
+        panes: [],
+        tabs: [],
+    };
+
+    it('lists Herdr Core first, keeping each side in order', () => {
+        expect(coreFirst(listWorkspaces(snap)).map(w => w.workspace_id)).toEqual(['hc:spA', 'w2', 'w5']);
+    });
+
+    it("sends a chat back to Herdr Core's workspace of the same name, not the old herdr's", () => {
+        expect(homeWorkspace(snap, 'w2', undefined)?.workspace_id).toBe('hc:spA');
+        expect(homeWorkspace(snap, 'hc:spA', undefined)?.workspace_id).toBe('hc:spA');
+        // Only on the old herdr: it stays there.
+        expect(homeWorkspace(snap, 'w5', undefined)?.workspace_id).toBe('w5');
     });
 });
