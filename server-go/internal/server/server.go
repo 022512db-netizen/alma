@@ -879,6 +879,14 @@ func New(cfg Config) *Server {
 				}
 				return ths.FailureNotice(ctx, threadID, uiID, text, push)
 			}
+			// G7 (d) step 4 part 2: a Node-less turn's live-only compaction.
+			tr.PersistLiveCompaction = func(ctx context.Context, w turns.LiveCompactionWrite) bool {
+				push := func(ctx context.Context, typ string, data any) error {
+					return s.Threads.Broadcast(ctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
+				}
+				return ths.PersistLiveCompaction(ctx, threadshttp.LiveCompaction{ThreadID: w.ThreadID, BubbleID: w.BubbleID, Live: w.Live,
+					HistoryUIIDs: w.HistoryUIIDs, TurnStartedAtMs: w.TurnStartedAtMs, Truncated: w.Truncated, Text: w.Text}, push)
+			}
 			tr.EstimateContext = func(ctx context.Context, threadID, systemPrompt string) (float64, error) {
 				db := s.DB()
 				if db == nil {

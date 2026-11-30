@@ -311,3 +311,55 @@ func TestLocalFinishGenDelete(t *testing.T) {
 		t.Fatal("a Node-less turn's generation is Go's to delete")
 	}
 }
+
+// TestLocalFinishLiveCompaction: a successful Node-less turn with a
+// live-only compaction writes it (threadshttp.PersistLiveCompaction) with
+// the finish state's history ids and the turn's start; a pre-send
+// compaction's survivors replace them; a steering fold, a captured stream
+// error or no start time write nothing.
+func TestLocalFinishLiveCompaction(t *testing.T) {
+	live := json.RawMessage(`{"summary":"S","originalTokens":9000,"compactedTokens":1000,"compactedCount":2,"anchorToolCallId":"c1","keepFromStep":1}`)
+	run := func(set func(tr *turn)) []LiveCompactionWrite {
+		tr, _, _, _, _ := localFinishTurn(t)
+		tr.p.ThreadID = "th"
+		tr.p.TurnStartedAtMs = 1767225600000
+		tr.p.UIMessagesForCompaction = json.RawMessage(`[{"id":"u1","role":"user"},{"id":"a1","role":"assistant"}]`)
+		var got []LiveCompactionWrite
+		tr.r.PersistLiveCompaction = func(_ context.Context, w LiveCompactionWrite) bool {
+			got = append(got, w)
+			return true
+		}
+		if set != nil {
+			set(tr)
+		}
+		o := &nodebridge.TurnOutcome{MessageStorageID: "th--a", TotalUsage: usageJSON(5000), LiveCompaction: live,
+			AllSteps: json.RawMessage(`[{"finishReason":"stop"}]`)}
+		if _, err := (localBridge{tr}).TurnFinish(context.Background(), nodebridge.TurnFinishRequest{Outcome: o}); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := run(nil)
+	if len(got) != 1 {
+		t.Fatalf("writes %d", len(got))
+	}
+	w := got[0]
+	if w.ThreadID != "th" || w.BubbleID != "th--a" || strings.Join(w.HistoryUIIDs, ",") != "u1,a1" || w.TurnStartedAtMs != 1767225600000 ||
+		w.Truncated || w.Live.Val("keepFromStep") != float64(1) {
+		t.Fatalf("%+v", w)
+	}
+	if txt := w.Text(3); txt != compactionIndicatorText(3, 9000, 1000, false) {
+		t.Fatal(txt)
+	}
+	if got := run(func(tr *turn) { tr.presendUIIDs = []string{"a1"} }); len(got) != 1 || strings.Join(got[0].HistoryUIIDs, ",") != "a1" {
+		t.Fatalf("pre-send survivors: %+v", got)
+	}
+	for name, set := range map[string]func(*turn){
+		"steers folded": func(tr *turn) { tr.steerFolded = true },
+		"no start":      func(tr *turn) { tr.p.TurnStartedAtMs = 0 },
+	} {
+		if got := run(set); len(got) != 0 {
+			t.Errorf("%s wrote", name)
+		}
+	}
+}

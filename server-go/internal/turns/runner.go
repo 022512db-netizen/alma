@@ -227,8 +227,11 @@ type Runner struct {
 	// FailureNotice writes an automated turn's failure notice row
 	// (threadshttp.FailureNotice): its index and message_added; false:
 	// nothing was written.
-	FailureNotice   func(ctx context.Context, threadID, uiID string, text any) bool
-	EstimateContext func(ctx context.Context, threadID, systemPrompt string) (float64, error)
+	FailureNotice func(ctx context.Context, threadID, uiID string, text any) bool
+	// PersistLiveCompaction writes a Node-less turn's live-only compaction
+	// at its end (threadshttp.PersistLiveCompaction); false: nothing written.
+	PersistLiveCompaction func(ctx context.Context, w LiveCompactionWrite) bool
+	EstimateContext       func(ctx context.Context, threadID, systemPrompt string) (float64, error)
 	// HostZone is Intl's resolvedOptions().timeZone as Node reads it
 	// (threadshttp.HostZone), for the memory step's hostZone.
 	HostZone func() string

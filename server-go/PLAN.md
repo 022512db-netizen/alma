@@ -19168,6 +19168,37 @@ the goldens are byte-identical in go, go-proxy and claim).
       cut), TestJS16Value, TestIsAutomatedFailureNoticeSource,
       TestLocalErrorEndFailureNotice, TestWriteFailureNotice,
       TestLocalFinishCapturedNotice. Numbers: see part 3's gate.
+    - (d) step 4, part 2b (2026-11-30, Node base e8eaf44f3: server.ts
+      persistLiveCompactionAtTurnEnd / persistLiveCompactionRows and
+      finalizeTurn's call; database-sqlite.ts updateMessageMetadata).
+      liveCompaction's persist: threadshttp.PersistLiveCompaction, in one
+      writeTx (rule 9). keepFromPart is the earlier of the kept tail's
+      first step (stepStarts[keepFromStep]) and its first tool call's
+      step (walked back to a step-start); neither: Node's warning,
+      nothing written. Rows on the active path (no array: every row),
+      not the bubble, not already compacted, whose uiId (the id with the
+      first "<thread>--" removed) is in the history, or an indicator
+      created at or after the turn's start, get {isCompacted: true}
+      (updateMessageMetadata's spread merge, usage spread too, updated_at
+      now); the bubble gets compactedPartsBefore when > 0. The indicator
+      `compaction-<ms>` (Node's metadata keys in order,
+      compactionTruncated only when the summary is a truncation) goes
+      in with parent and depth from activePath and is appended to it.
+      After commit: message_updated for each marked row, the indicator's
+      index and message_added (Node's notice-added when Go can't), Node's
+      log line. A lone surrogate in a row to rewrite writes nothing (a
+      gap). The turn side (localSuccess): only with a storage id, no
+      captured error and no abort, as Node; history is the finish
+      state's ids (a pre-send compaction's survivors when one ran); a
+      steering fold (Node pushed the steers onto that array) or a
+      missing turnStartedAtMs stays a gap. Node broadcasts inside its
+      transaction; Go after the commit, which a reader can't tell apart.
+      Still part 2: the retry shell, image rows, the finalize declines,
+      the watchdog's stopGeneration, the reference visit, acceptance
+      without token details.
+      Tests: TestPersistLiveCompaction (marks, path filter, this turn's
+      indicator, step vs tool anchor, truncated, no anchor, surrogate),
+      TestLocalFinishLiveCompaction.
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after

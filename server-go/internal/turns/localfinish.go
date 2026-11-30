@@ -279,8 +279,8 @@ func (t *turn) localSuccess(ctx context.Context, o *nodebridge.TurnOutcome, capt
 			log.Printf("[local-finish] turn %s: message_updated: %v", p.TurnID, err)
 		}
 	}
-	if len(o.LiveCompaction) > 0 && string(o.LiveCompaction) != "null" && captured == nil {
-		localGap(t, "the live compaction is not persisted")
+	if len(o.LiveCompaction) > 0 && string(o.LiveCompaction) != "null" && o.MessageStorageID != "" && captured == nil && !t.isAborted() {
+		t.persistLiveCompaction(ctx, o)
 	}
 
 	u, uwhy := readUsageNums(o.TotalUsage)
@@ -533,4 +533,52 @@ func (t *turn) localEndState(req nodebridge.TurnEndStateRequest) *nodebridge.Tur
 		out.FollowUpModel = modelString(t.p)
 	}
 	return out
+}
+
+// persistLiveCompaction is finalizeTurn's persistLiveCompactionAtTurnEnd
+// (threadshttp.PersistLiveCompaction): history is uiMessagesForCompaction's
+// ids, the turn's start the one Node's finalize reads.
+func (t *turn) persistLiveCompaction(ctx context.Context, o *nodebridge.TurnOutcome) {
+	p := t.p
+	v, err := jsonx.Parse(o.LiveCompaction)
+	live, ok := jsonx.AsObject(v)
+	if err != nil || !ok {
+		localGap(t, "the live compaction is not an object")
+		return
+	}
+	if t.r.PersistLiveCompaction == nil || p.TurnStartedAtMs <= 0 {
+		localGap(t, "the live compaction is not persisted")
+		return
+	}
+	// uiMessagesForCompaction's ids as finish reads them: a pre-send
+	// compaction's survivors; a steering fold pushed the steers onto that
+	// array in Node, which Go does not track.
+	if t.steerFolded {
+		localGap(t, "the live compaction is not persisted (steers folded into its history)")
+		return
+	}
+	history := nodebridge.FinishStateFrom(p).UIMessageIDs
+	if t.presendUIIDs != nil {
+		history = t.presendUIIDs
+	}
+	summary, _ := live.Val("summary").(string)
+	truncated := isTruncationSummary(summary)
+	orig, _ := live.Val("originalTokens").(float64)
+	comp, _ := live.Val("compactedTokens").(float64)
+	t.r.PersistLiveCompaction(ctx, LiveCompactionWrite{
+		ThreadID: p.ThreadID, BubbleID: o.MessageStorageID, Live: live, HistoryUIIDs: history,
+		TurnStartedAtMs: p.TurnStartedAtMs, Truncated: truncated,
+		Text: func(count int) string { return compactionIndicatorText(count, orig, comp, truncated) },
+	})
+}
+
+// LiveCompactionWrite is what threadshttp.PersistLiveCompaction writes (its
+// fields, see there).
+type LiveCompactionWrite struct {
+	ThreadID, BubbleID string
+	Live               *jsonx.Object
+	HistoryUIIDs       []string
+	TurnStartedAtMs    float64
+	Truncated          bool
+	Text               func(count int) string
 }
