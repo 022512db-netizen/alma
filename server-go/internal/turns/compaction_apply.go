@@ -356,6 +356,12 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 	f := jsonx.FormatNumber
 	log.Printf("[AutoCompact:prepareStep] Step %d: current=%s (heuristic %s), previous=%s, wire/estimate=%s, trigger=%s, contextWindow=%s, outputReserve=%s; initiating compaction...",
 		o.StepNumber, f(v.current), f(pl.rawEstimate), f(v.measured), strconv.FormatFloat(pl.ratio, 'f', 2, 64), f(v.trigger), f(cw), f(c.gate.reserve()))
+	// The gauge showed the previous request; the trigger also prices the
+	// tool results that step returned. Show the gauge the number that fired,
+	// or it reads 65% while "compacting at 80%" (Discord: tangcuyu).
+	if cu, ok := pendingContextUsage(a.threadID, v.current, cw); ok {
+		c.broadcast("context_usage_update", cu)
+	}
 	c.broadcast("context_compaction_started", jsjson.Obj("threadId", a.threadID, "messageCount", len(pl.all), "duringMultiTurn", true))
 
 	progress := func(stage, msg string) { log.Printf("[AutoCompact:prepareStep] %s: %s", stage, msg) }

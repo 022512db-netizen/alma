@@ -213,12 +213,18 @@ func (a *App) cvOnEvent(ev api.Event) {
 		var d struct {
 			Success               bool `json:"success"`
 			CompactedMessageCount int  `json:"compactedMessageCount"`
+			DuringMultiTurn       bool `json:"duringMultiTurn"`
 		}
 		_ = json.Unmarshal(ev.Data, &d)
 		a.cv.compacting = false
 		if d.Success && d.CompactedMessageCount > 0 {
 			a.cv.overflowPending = false
-			a.fetchContextUsage(a.current, a.pickModel())
+			// Mid-turn, the context_usage_update right after this carries the
+			// compacted size; GET context-usage would answer from the last
+			// saved reply (before this turn) and overwrite it.
+			if !d.DuringMultiTurn {
+				a.fetchContextUsage(a.current, a.pickModel())
+			}
 		}
 	}
 }

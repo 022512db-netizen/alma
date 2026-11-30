@@ -63,3 +63,23 @@ func TestEmptyStep(t *testing.T) {
 		}
 	}
 }
+
+// TestPendingContextUsage: when a mid-turn compaction starts, the gauge is
+// shown the size that fired it (the previous request plus the tool results
+// it returned), not the previous request alone — it read 65% (323,411 of
+// 500,000) under "compacts at 80%" while compacting (Discord: tangcuyu).
+func TestPendingContextUsage(t *testing.T) {
+	cu, ok := pendingContextUsage("th", 323411+77000+50, 500000)
+	b, _ := json.Marshal(cu)
+	if want := `{"threadId":"th","usagePercent":80.1,"totalTokens":400461,"contextWindow":500000}`; !ok || string(b) != want {
+		t.Fatalf("got %s (ok=%v), want %s", b, ok, want)
+	}
+	for _, c := range []struct {
+		id              string
+		current, window float64
+	}{{"", 1, 1}, {"th", 0, 500000}, {"th", 1000, 0}} {
+		if _, ok := pendingContextUsage(c.id, c.current, c.window); ok {
+			t.Errorf("%+v: got an update, want none", c)
+		}
+	}
+}

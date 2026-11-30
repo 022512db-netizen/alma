@@ -31,6 +31,18 @@ func stepContextUsage(threadID string, u ai.Usage, window *float64) (any, bool) 
 	return jsjson.Obj("threadId", threadID, "usagePercent", percent, "totalTokens", total, "contextWindow", *window), true
 }
 
+// pendingContextUsage is the context_usage_update for the request a mid-turn
+// compaction is about to shrink: the previous request's measured size plus
+// the tool results it returned (what the trigger compared). ok is false
+// without a window or a size.
+func pendingContextUsage(threadID string, current, window float64) (any, bool) {
+	if threadID == "" || window <= 0 || current <= 0 {
+		return nil, false
+	}
+	percent := math.Round(current / window * 100 * 10) / 10
+	return jsjson.Obj("threadId", threadID, "usagePercent", percent, "totalTokens", current, "contextWindow", window), true
+}
+
 // emptyStep: a step that answered nothing (no text, reasoning, tool call or
 // file). The turn retries it or gives up on it, and the reply is never
 // saved, so its usage is not the thread's context: the gauge keeps what it

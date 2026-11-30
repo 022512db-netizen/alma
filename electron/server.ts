@@ -29278,6 +29278,18 @@ ${memoryList}`;
                 `trigger=${thresholdTokens}, contextWindow=${contextWindow}, outputReserve=${outputReserve}; initiating compaction...`
         );
 
+        // The gauge showed the previous request; the trigger also priced the
+        // tool results that step returned. Show it the number that fired, or
+        // it reads 65% while "compacting at 80%" (Discord: tangcuyu).
+        if (contextWindow > 0 && estimatedCurrentTokens > 0) {
+            broadcastThreadSync('context_usage_update', {
+                threadId,
+                usagePercent: Math.round((estimatedCurrentTokens / contextWindow) * 100 * 10) / 10,
+                totalTokens: estimatedCurrentTokens,
+                contextWindow,
+            });
+        }
+
         // Broadcast compaction start via websocket
         broadcastThreadSync('context_compaction_started', {
             threadId,
