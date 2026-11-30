@@ -15,8 +15,8 @@ import (
 
 // bpgChartColors is CHART_COLORS.
 var bpgChartColors = []ui.Color{
-	ui.Hex("#3b82f6"), ui.Hex("#8b5cf6"), ui.Hex("#ec4899"), ui.Hex("#f59e0b"),
-	ui.Hex("#10b981"), ui.Hex("#06b6d4"), ui.Hex("#f97316"),
+	ui.Hex("#728aaf"), ui.Hex("#857daa"), ui.Hex("#b38094"), ui.Hex("#c8a986"),
+	ui.Hex("#7ba791"), ui.Hex("#7aa9b6"), ui.Hex("#bf927c"),
 }
 
 // bpgPie is a pie's geometry and tooltips, derived once per input.

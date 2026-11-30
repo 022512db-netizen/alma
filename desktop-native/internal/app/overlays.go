@@ -92,30 +92,32 @@ func (a *App) goForward() {
 // menuPanel styles a popover panel the way Alma's DropdownMenuContent
 // looks: bg-popover, 1px border, rounded-md, p-1, shadow-md.
 func menuPanel(panel ui.Element, p *theme.Palette, w float32) ui.Element {
-	return w3Menu(panel.Width(w).Padding(3.25).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-		Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))) // w3_retro.go
+	// Magpie's .pop.row-menu: 11 round, 4 in, a 1px --line edge over
+	// --pop-bg's frosted white, and --shadow under it.
+	return w3Menu(panel.Width(w).Padding(4).Gap(1).Radius(mgPopRadius).Background(p.Popover.Alpha(popAlpha(p))).BackdropBlur(24).Border(1, p.Border).
+		FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))) // w3_retro.go
 }
 
-// menuItem is DropdownMenuItem: 26px, rounded-sm, icon 14 + text-sm,
-// hover bg-muted.
+// menuItem is Magpie's .pop li: 30 high, 7 round, 8 in, a 16 icon 9 from
+// 12.5px text, --sel under the pointer.
 func menuItem(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, fg ui.Color) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Radius(radiusSm).PaddingStart(6.5).PaddingEnd(6.5).Gap(6.5).AlignItems(ui.Center).Label(label)
+	b := ui.ButtonBase(c).Height(mgRowH).Radius(mgRowRadius).PaddingStart(8).PaddingEnd(8).Gap(9).AlignItems(ui.Center).Label(label)
 	if b.Hovered() {
-		b.Background(p.Muted)
+		b.Background(menuHover(p))
 		fg = w3MenuHover(b, fg) // w3_retro.go
 	}
 	return b.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).Size(14, 14).TextColor(fg)
+			ui.Icon(c, icon).Size(15, 15).TextColor(fg)
 		}
-		ui.Text(c, label).Grow(1).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…")
+		ui.Text(c, label).Grow(1).TextAlign(ui.Start).FontSize(mgTextMenu).LineHeight(1.4).TextColor(fg).MaxLines(1).Ellipsis("…")
 	})
 }
 
 // menuSeparator is -mx-1 my-1 h-px. Its 3.25 top margin collapses with
 // the preceding item's mb-0.5 (1.625), so only the difference is added.
 func menuSeparator(c *ui.Context, p *theme.Palette) {
-	ui.Box(c).Height(1).Margin(3.25-1.625, -3.25, 3.25, -3.25).Background(p.Border)
+	ui.Box(c).Height(1).Margin(3, -4, 3, -4).Background(lineSoft(p)) // --line-2
 }
 
 // ---- sidebar row context menu ----

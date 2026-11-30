@@ -177,17 +177,17 @@ func (a *App) brOaLegacy(c *ui.Context, p *theme.Palette, st *provState, prov *a
 // ---- shared widgets ----
 
 var (
-	brOaRed600   = ui.Hex("#e7000b")
-	brOaRed400   = ui.Hex("#ff6467")
-	brOaOrange   = ui.Hex("#ff6900")
-	brOaOrange4  = ui.Hex("#ff8904")
-	brOaOrange6  = ui.Hex("#f54900")
-	brOaYellow   = ui.Hex("#f0b100")
-	brOaRed500   = ui.Hex("#fb2c36")
-	brOaEmerald5 = ui.Hex("#00bc7d")
-	brOaGreen600 = ui.Hex("#00a63e")
-	brOaEmerald4 = ui.Hex("#00d492")
-	brOaAmber600 = ui.Hex("#e17100")
+	brOaRed600   = ui.Hex("#a46f67")
+	brOaRed400   = ui.Hex("#c28e8b")
+	brOaOrange   = ui.Hex("#c0907b")
+	brOaOrange4  = ui.Hex("#c79f83")
+	brOaOrange6  = ui.Hex("#b48172")
+	brOaYellow   = ui.Hex("#c9b48b")
+	brOaRed500   = ui.Hex("#b37c77")
+	brOaEmerald5 = ui.Hex("#7da991")
+	brOaGreen600 = ui.Hex("#729675")
+	brOaEmerald4 = ui.Hex("#8dbba3")
+	brOaAmber600 = ui.Hex("#b28a71")
 )
 
 // brOaBtn is Button with a leading icon at height h (h-9 = 29.25, sm =
@@ -265,7 +265,7 @@ func brOaInfo(c *ui.Context, p *theme.Palette, icon *ui.SVG, iconCol ui.Color, t
 func brOaErrBox(c *ui.Context, p *theme.Palette, msg string) {
 	border, bg, fg := ui.Hex("#ffc9c9"), ui.Hex("#fef2f2"), brOaRed600
 	if p.Dark {
-		border, bg, fg = ui.Hex("#9f0712"), ui.Hex("#460809").Alpha(0.3), brOaRed400
+		border, bg, fg = ui.Hex("#744843"), ui.Hex("#3e1f1c").Alpha(0.3), brOaRed400
 	}
 	ui.Column(c.Key("err")).Padding(sgStackY).Radius(swCardRadius).Border(1, border).Background(bg).Children(func() {
 		ui.Text(c, msg).FontSize(textSm).LineHeight(lhSm).TextColor(fg).Wrap()
@@ -751,7 +751,7 @@ func (a *App) brOaCopAccountRow(c *ui.Context, p *theme.Palette, acc api.BrOaCop
 			col := p.MutedForeground
 			if rb.Hovered() {
 				col = p.Destructive
-				rb.Background(p.Muted.Alpha(0.5))
+				rb.Background(rowHover(p))
 			}
 			rb.Children(func() { ui.Icon(c, brOaILogOut).Size(9.75, 9.75).TextColor(col) })
 			if rb.Clicked() {
@@ -1128,7 +1128,7 @@ func (a *App) brOaClView(c *ui.Context, p *theme.Palette, st *provState, s *brOa
 					rb := ui.ButtonBase(c.Key("refresh")).Size(22.75, 22.75).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
 						Label(i18n.T("common.refresh", "Refresh")).Disabled(s.loadingQuota)
 					if rb.Hovered() && !s.loadingQuota {
-						rb.Background(p.Muted.Alpha(0.5))
+						rb.Background(rowHover(p))
 					}
 					if s.loadingQuota {
 						rb.Opacity(0.5)

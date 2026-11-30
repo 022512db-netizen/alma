@@ -30,9 +30,9 @@ func (a *App) w4CopyButton(c *ui.Context, p *theme.Palette, btn ghostIcon, m *ap
 	cb, icon := btn, luCopy
 	cb.dur = 200 * time.Millisecond
 	if copied {
-		cb.fg, cb.scale, icon = ui.Hex("#16a34a"), 1.1, luCheck
+		cb.fg, cb.scale, icon = ui.Hex("#709476"), 1.1, luCheck
 		if p.Dark {
-			cb.fg = ui.Hex("#4ade80")
+			cb.fg = ui.Hex("#9ac3a4")
 		}
 	}
 	if cb.build(c, p, icon, i18n.T("chat.messageMenu.copy", "Copy")).Clicked() {

@@ -993,15 +993,15 @@ func (a *App) msgToolRow(c *ui.Context, p *theme.Palette, r msgRowLabel, open bo
 			e.Shrink(0).AlignSelf(ui.Center)
 		}
 		if r.running {
-			dot := ui.Column(c).Size(4.875, 4.875).Radius(999).Background(ui.Hex("#fe9a00").Alpha(.8))
+			dot := ui.Column(c).Size(4.875, 4.875).Radius(999).Background(ui.Hex("#cba887").Alpha(.8))
 			mark(dot, 4.875)
 			dot.Opacity(g5Pulse(dot)) // d4: animate-pulse's curve, cubic-bezier(.4,0,.6,1)
 		}
 		if r.waiting {
-			mark(ui.Icon(c, luCircleAlert).Size(9.75, 9.75).TextColor(ui.Hex("#fe9a00").Alpha(.9)), 9.75)
+			mark(ui.Icon(c, luCircleAlert).Size(9.75, 9.75).TextColor(ui.Hex("#cba887").Alpha(.9)), 9.75)
 		}
 		if r.err {
-			mark(ui.Icon(c, msgIcCircleX).Size(9.75, 9.75).TextColor(ui.Hex("#fb2c36").Alpha(.8)), 9.75)
+			mark(ui.Icon(c, msgIcCircleX).Size(9.75, 9.75).TextColor(ui.Hex("#b37c77").Alpha(.8)), 9.75)
 		}
 		verbFg := p.Foreground.Alpha(.85)
 		if r.err {
@@ -1010,7 +1010,7 @@ func (a *App) msgToolRow(c *ui.Context, p *theme.Palette, r msgRowLabel, open bo
 		ui.Text(c, r.verb).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(verbFg).Shrink(0).NoWrap()
 		ui.Text(c, r.object).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Grow(1).Shrink(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 		if r.waiting {
-			ui.Text(c, i18n.T("activity.needsApproval", "Needs your OK")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(ui.Hex("#fe9a00")).Shrink(0).NoWrap()
+			ui.Text(c, i18n.T("activity.needsApproval", "Needs your OK")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(ui.Hex("#cba887")).Shrink(0).NoWrap()
 		}
 		if r.diff {
 			ui.Row(c).Shrink(0).AlignItems(ui.Baseline).Children(func() {
@@ -1041,23 +1041,23 @@ func (a *App) msgToolRow(c *ui.Context, p *theme.Palette, r msgRowLabel, open bo
 // red-400/green-400, which glared on a dark chat.
 func msgRed(p *theme.Palette) ui.Color {
 	if p.Dark {
-		return ui.Hex("#e08484")
+		return ui.Hex("#be9392")
 	}
-	return ui.Hex("#c24a45")
+	return ui.Hex("#9b6e6a")
 }
 
 func msgEmerald(p *theme.Palette) ui.Color {
 	if p.Dark {
-		return ui.Hex("#00d492")
+		return ui.Hex("#8dbba3")
 	}
-	return ui.Hex("#009966")
+	return ui.Hex("#668e79")
 }
 
 func msgGreen(p *theme.Palette) ui.Color {
 	if p.Dark {
-		return ui.Hex("#6cbf8e")
+		return ui.Hex("#8db19a")
 	}
-	return ui.Hex("#2f8a57")
+	return ui.Hex("#62846d")
 }
 
 // ---- CollapseRegion ----

@@ -102,7 +102,7 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 		// Official support.
 		aboutCard(c.Key("support"), p, func() {
 			aboutHeader(c, p, func() {
-				ui.Icon(c, siAbShieldCheck).Size(17, 17).Shrink(0).TextColor(ui.Hex("#009966")) // text-emerald-600
+				ui.Icon(c, siAbShieldCheck).Size(17, 17).Shrink(0).TextColor(ui.Hex("#668e79")) // text-emerald-600
 			}, T("support.entryTitle", "Official Support (zero-permission)"), func() {
 				aboutDesc(c, p, T("support.entryDescription", ""))
 			})

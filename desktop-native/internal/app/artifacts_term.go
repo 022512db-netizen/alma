@@ -565,7 +565,7 @@ func (a *App) artTermTabButton(c *ui.Context, p *theme.Palette, ss *artTermSessi
 		b.Background(p.Background)
 		fg = p.Foreground
 	case b.Hovered():
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 		fg = p.Foreground
 	}
 	b.Transition(colorFade(hoverDuration))

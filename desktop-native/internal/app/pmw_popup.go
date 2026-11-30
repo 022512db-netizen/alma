@@ -268,8 +268,8 @@ func (a *App) pmwView(c *ui.Context) {
 		m.bubHover = hovered
 		wrap.Children(func() {
 			bubble := ui.Column(c).Width(w).Padding(pmPad, pmPad, 6.5, pmPad).Gap(pmPad).Radius(8.125).
-				Background(p.Popover).Border(1, p.Border.Alpha(0.6)).
-				Shadow(0, 3, 10, 0, ui.RGBA(0, 0, 0, 0.32)).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.2))
+				Background(p.Popover).Border(1, p.Border).
+				FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 			bubble.Children(func() {
 				a.pmContent(c, p, open, retro)
 				al := pmwArrowLeft(s.trig, s.winX, w, s.pmwZoom())

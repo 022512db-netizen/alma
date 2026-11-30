@@ -109,8 +109,7 @@ func (a *App) artRail(c *ui.Context, p *theme.Palette) {
 	}
 	rail.Absolute().Right(panelW+12).Top(45.5).AlignItems(ui.Center).
 		Padding(4.875, 3.25).Gap(1.625).
-		Background(p.Background.Alpha(0.95)).Border(1, p.Border.Alpha(0.6)).Radius(radiusXl).
-		Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1))
+		Background(p.Background.Alpha(0.95)).Border(1, p.Border).Radius(radiusXl) // a hairline, no shadow
 	if x != 0 {
 		rail.Translate(x, 0)
 	}
@@ -175,7 +174,7 @@ func (a *App) artRailButton(c *ui.Context, p *theme.Palette, s *artState, t artT
 		running := t.id == artTabPreview && s.preview != nil && s.preview.Status == "running"
 		if running {
 			ui.Box(c).Absolute().Top(3.25).Right(3.25).Size(6.5, 6.5).Radius(3.25).
-				Background(ui.RGB(0x10, 0xb9, 0x81)).Shadow(0, 0, 6, 0, ui.RGBA(16, 185, 129, 0.6))
+				Background(ui.RGB(0x10, 0xb9, 0x81)).Shadow(0, 0, 6, 0, ui.RGBA(123, 167, 145, 0.6))
 		}
 		if n := artTabCount(s, t.id); n > 0 {
 			bg, fg := p.Primary, p.PrimaryForeground
@@ -259,7 +258,7 @@ func artTip(c *ui.Context, p *theme.Palette, anchor ui.Element, label string) {
 	mrTipBase(c, anchor, "art:"+label, 1, 0.5, slide, 0, func(tip ui.Element) { // mr_tips.go: enter and exit
 		tip.AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).MarginEnd(6.2).
 			Padding(4.875, 9.75).Radius(6.125).Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		tip.Children(func() {
 			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground).NoWrap()
 		})

@@ -263,9 +263,9 @@ func (a *App) findMD(o *markdown.Options, id, part string) func() {
 // text) stays legible.
 func findColors(dark bool) (all, current, fg ui.Color) {
 	if dark {
-		return ui.Hex("#f59e0b").Alpha(0.3), ui.Hex("#f97316").Alpha(0.75), ui.Color{}
+		return ui.Hex("#c8a986").Alpha(0.3), ui.Hex("#bf927c").Alpha(0.75), ui.Color{}
 	}
-	return ui.Hex("#fde68a"), ui.Hex("#fb923c"), ui.Hex("#1c1917")
+	return ui.Hex("#e3d9b3"), ui.Hex("#c9a388"), ui.Hex("#1c1917")
 }
 
 func (a *App) findHighlight(d *parser.Document, i int, text string) []markdown.Highlight {
@@ -332,7 +332,7 @@ func (a *App) findBarView(c *ui.Context, p *theme.Palette, right float32, placeh
 	f := &a.find
 	bar := ui.Row(c.Key("find-bar")).Absolute().Top(6.5).Right(right).Width(300).Padding(3.25, 3.25, 3.25, 9.75).Gap(1.625).
 		AlignItems(ui.Center).Radius(radiusXl).Background(p.Popover).Border(1, p.Border).
-		Shadow(0, 4, 12, -2, ui.RGBA(0, 0, 0, 0.12))
+		FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 	// Cmd+F is pressed many times a day: the bar shows at once.
 	bar.Children(func() {
 		ui.Icon(c, luSearch).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)

@@ -163,7 +163,7 @@ func secSIconButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string,
 	b := ui.ButtonBase(c).Size(19.5, 19.5).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
 		Label(label).Tooltip(label)
 	if b.Hovered() {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() { ui.Icon(c, icon).Size(13, 13).TextColor(fg) })

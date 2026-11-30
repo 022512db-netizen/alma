@@ -135,9 +135,9 @@ func (a *App) w6Result(c *ui.Context, p *theme.Palette, pt *api.Part, out string
 					fade(26)
 				})
 				footer(func() {
-					amber := ui.Hex("#e17100")
+					amber := ui.Hex("#b28a71")
 					if p.Dark {
-						amber = ui.Hex("#ffb900")
+						amber = ui.Hex("#d3bb93")
 					}
 					ui.Text(c, "⚠ Large output: "+size).FontSize(textXs).LineHeight(lhXs).TextColor(amber)
 				}, "Show full output (may be slow)")

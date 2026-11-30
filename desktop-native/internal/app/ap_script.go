@@ -121,7 +121,7 @@ func (a *App) apScriptRenderer(c *ui.Context, p *theme.Palette, s *apState, art 
 		r = &apScriptRun{state: "idle"}
 		s.script[art.id] = r
 	}
-	red := ui.Hex("#ef4444")
+	red := ui.Hex("#b17d78")
 	ui.Column(c.Key("ap-script")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		// flex items-center gap-2 p-2 border-b border-border bg-muted/30
 		ui.Row(c.Key("bar")).Shrink(0).FillWidth().AlignItems(ui.Center).Gap(6.5).Padding(6.5).
@@ -154,7 +154,7 @@ func (a *App) apScriptRenderer(c *ui.Context, p *theme.Palette, s *apState, art 
 					ic := ui.Icon(c, apILoader2).Size(13, 13).TextColor(p.MutedForeground)
 					ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
 				case "completed":
-					ui.Icon(c, apICheckCircle).Size(13, 13).TextColor(ui.Hex("#22c55e"))
+					ui.Icon(c, apICheckCircle).Size(13, 13).TextColor(ui.Hex("#87ae8d"))
 				case "error":
 					ui.Icon(c, apIAlertCircle).Size(13, 13).TextColor(red)
 				}

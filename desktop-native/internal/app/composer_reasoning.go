@@ -97,7 +97,7 @@ func cmpAction(c *ui.Context, p *theme.Palette, label string, disabled bool) ui.
 	b := ui.ButtonBase(c).Height(26).MinWidth(26).PaddingX(4.875).Gap(4.875).Radius(radiusMd).
 		Justify(ui.Center).AlignItems(ui.Center).Label(label).Disabled(disabled)
 	if b.Hovered() && !disabled {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	return b
@@ -190,7 +190,7 @@ func (a *App) cmpEffortRow(c *ui.Context, p *theme.Palette, key, o string, sel, 
 	row := ui.ButtonBase(c).Margin(0, -6.5).Padding(4.875, 6.5).Gap(9.75).Radius(radiusMd).AlignItems(ui.Start).
 		Label(cmpEffortLabel[o]).Disabled(disabled)
 	if row.Hovered() {
-		row.Background(p.Muted.Alpha(0.5))
+		row.Background(rowHover(p))
 	}
 	row.Transition(colorFade(hoverDuration)).Children(func() {
 		cmpCheckBox(c, p, sel)

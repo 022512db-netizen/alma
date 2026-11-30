@@ -173,7 +173,7 @@ func g5TextLink(c *ui.Context, p *theme.Palette, label string) ui.Element {
 func g5Input(c *ui.Context, p *theme.Palette, v *string, placeholder string) ui.Element {
 	in := ui.TextInputBase(c, v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
 		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Padding(0, sgStep10).
-		Radius(swCardRadius).Border(1, p.Input).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).MinWidth(0)
+		Radius(radiusMd).Border(1, p.Input).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).MinWidth(0)
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))
 	}
@@ -195,7 +195,7 @@ func g5Textarea(c *ui.Context, p *theme.Palette, v *string, placeholder string, 
 	}
 	in := ui.TextAreaBase(c, v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground).
 		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).MinHeight(minH).Padding(sgStep6, sgStep10).
-		Radius(swCardRadius).Border(1, p.Input).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		Radius(radiusMd).Border(1, p.Input).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))
 	}
@@ -275,25 +275,25 @@ func g5Dot(c *ui.Context, col ui.Color) ui.Element {
 
 // g5Tailwind colors the tabs use (Tailwind v4's oklch palette as sRGB).
 var (
-	g5Red500    = ui.Hex("#fb2c36")
-	g5Green500  = ui.Hex("#00c950")
-	g5Green600  = ui.Hex("#00a63e")
-	g5Green400  = ui.Hex("#05df72")
-	g5Yellow500 = ui.Hex("#f0b100")
-	g5Yellow600 = ui.Hex("#d08700")
-	g5Yellow400 = ui.Hex("#fdc700")
-	g5Amber500  = ui.Hex("#fe9a00")
-	g5Amber600  = ui.Hex("#e17100")
+	g5Red500    = ui.Hex("#b37c77")
+	g5Green500  = ui.Hex("#88b08d")
+	g5Green600  = ui.Hex("#729675")
+	g5Green400  = ui.Hex("#96c1a0")
+	g5Yellow500 = ui.Hex("#c9b48b")
+	g5Yellow600 = ui.Hex("#ae9371")
+	g5Yellow400 = ui.Hex("#d6c499")
+	g5Amber500  = ui.Hex("#cba887")
+	g5Amber600  = ui.Hex("#b28a71")
 	g5Gray50    = ui.Hex("#f9fafb")
 	g5Gray300   = ui.Hex("#d1d5dc")
 	g5Gray400   = ui.Hex("#99a1af")
 	g5Gray600   = ui.Hex("#4a5565")
 	g5Gray800   = ui.Hex("#1e2939")
-	g5Blue500   = ui.Hex("#2b7fff")
-	g5Blue600   = ui.Hex("#155dfc")
-	g5Indigo500 = ui.Hex("#615fff")
-	g5Purple500 = ui.Hex("#ad46ff")
-	g5Orange500 = ui.Hex("#ff6900")
+	g5Blue500   = ui.Hex("#7089b0")
+	g5Blue600   = ui.Hex("#60769f")
+	g5Indigo500 = ui.Hex("#747ba8")
+	g5Purple500 = ui.Hex("#927eab")
+	g5Orange500 = ui.Hex("#c0907b")
 )
 
 // g5Card is sCard with Card's own p-* overridden (the density keeps

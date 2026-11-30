@@ -24,7 +24,7 @@ type g2RingKey struct{}
 func g2Input(c *ui.Context, p *theme.Palette, value *string, placeholder string, limit int) ui.Element {
 	in := ui.TextInputBase(c, value).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
 		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Padding(sgStep4, sgStep10).
-		Radius(swCardRadius).Border(1, p.Input)
+		Radius(radiusMd).Border(1, p.Input)
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))
 	} else {

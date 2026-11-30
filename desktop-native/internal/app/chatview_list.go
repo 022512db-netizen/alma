@@ -372,8 +372,8 @@ func (a *App) cvTimelineCard(c *ui.Context, p *theme.Palette, src cvTlSrc, i int
 	var card ui.Element
 	wrap.Children(func() {
 		// Built inside wrap, so wrap lays it out (pol_timeline.go).
-		card = ui.Column(c).Width(cvTlCardW).Padding(11.375).Radius(13).Background(p.Popover).Border(1, p.Border.Alpha(0.7)).
-			Shadow(0, 20, 25, -5, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 8, 10, -6, ui.RGBA(0, 0, 0, 0.1)).Clip().Cursor(ui.CursorPointer)
+		card = ui.Column(c).Width(cvTlCardW).Padding(11.375).Radius(13).Background(p.Popover).Border(1, p.Border).
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p)).Clip().Cursor(ui.CursorPointer)
 		card.Children(func() {
 			if ts != nil {
 				selClick = a.polTlSelectBtn(c, p, ts, turns, i)

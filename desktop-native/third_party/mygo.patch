@@ -36128,13 +36128,43 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/transfer/z3_fileurl.go third
 +	h := strings.ToLower(strings.TrimSuffix(host, "."))
 +	return h == "localhost" || strings.HasSuffix(h, ".localhost")
 +}
-diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/api_gen.go third_party/mygo/ui/api_gen.go
---- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/api_gen.go	2026-11-02 03:31:10
-+++ third_party/mygo/ui/api_gen.go	2026-11-06 04:32:45
-@@ -515,6 +515,18 @@
- 		return 0, 0
- 	}
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/api_gen.go	2026-11-21 18:03:25
++++ third_party/mygo/ui/api_gen.go	2026-11-30 23:35:11
+@@ -348,6 +348,19 @@
+ 	return _ctx.Locale()
+ }
+ 
++// LoopFrame asks for the next frame of an endless animation a view draws
++// itself, a shimmer or a sprite stepping for as long as something works,
++// as Loop and Spin do for theirs: at 30 frames a second (10 behind another
++// app), on the grid every window's loops share, rather than one a refresh
++// as AnimationFrame. Call it in every frame while it plays.
++func (_handle *Context) LoopFrame() {
++	_ctx := _handle.build()
++	if _ctx == nil {
++		return
++	}
++	_ctx.LoopFrame()
++}
++
+ // MeasureText returns the size spans of text take as Painter.RichText draws
+ // them, wrapping lines at width DIPs (none for 0), to lay out what depends
+ // on it while building.
+@@ -517,6 +530,31 @@
  	return _ctx.Size()
+ }
+ 
++// StrayText returns the text typed since the last frame where nothing
++// took it: no field had the keyboard focus, or the focus was in text
++// that only selects. A view can send it on to the field it belongs in,
++// as a chat sends typing in its messages to its composer; once read, the
++// frame's text is gone. It is empty behind a dialog.
++func (_handle *Context) StrayText() string {
++	_ctx := _handle.build()
++	if _ctx == nil {
++		return ""
++	}
++	return _ctx.StrayText()
 +}
 +
 +// TextFocused reports whether the keyboard focus is in an editable text
@@ -36147,10 +36177,12 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/api_gen.go third_party/my
 +		return false
 +	}
 +	return _ctx.TextFocused()
- }
- 
++}
++
  // Theme returns the theme of the frame: the light or dark theme following
-@@ -605,6 +617,18 @@
+ // the system's appearance, unless SetTheme replaced it. While the children
+ // of a Themed build, it is the Themed's theme.
+@@ -605,6 +643,18 @@
  	return _ctx.Vibrancy()
  }
  
@@ -36169,10 +36201,12 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/api_gen.go third_party/my
  func (_handle *Context) WriteClipboard(s string) {
  	_ctx := _handle.build()
  	if _ctx == nil {
-@@ -2949,6 +2973,27 @@
+@@ -2947,6 +2997,27 @@
+ 	_ctx := _node.c
+ 	_ = _ctx
  	return wrapElement(_node.AutoFocus())
- }
- 
++}
++
 +// BackdropBlur blurs what was painted under the element by sigma DIPs, the
 +// standard deviation of a Gaussian, as CSS's backdrop-filter: blur() does:
 +// within the element's box, rounded by its Radius, what is behind shows
@@ -36192,12 +36226,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/api_gen.go third_party/my
 +	_ctx := _node.c
 +	_ = _ctx
 +	return wrapElement(_node.BackdropBlur(sigma))
-+}
-+
+ }
+ 
  // BackfaceHidden hides the element, and takes it from the pointer, while
- // its 3D transform turns its back to the viewer, as CSS's
- // backface-visibility: hidden: the two faces of a card turning over, the
-@@ -3102,7 +3147,8 @@
+@@ -3102,7 +3173,8 @@
  	return wrapElement(_node.BorderStartWidth(v))
  }
  
@@ -36207,7 +36239,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/api_gen.go third_party/my
  func (_handle Element) BorderStyle(s BorderStyle) Element {
  	_node := _handle.node()
  	if _node == nil {
-@@ -3230,6 +3276,19 @@
+@@ -3230,6 +3302,19 @@
  	return wrapElement(_node.CaretWidth(width))
  }
  
@@ -36227,7 +36259,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/api_gen.go third_party/my
  // Center centers the children along and across the main axis.
  func (_handle Element) Center() Element {
  	_node := _handle.node()
-@@ -3815,6 +3874,23 @@
+@@ -3815,6 +3900,23 @@
  	_ctx := _node.c
  	_ = _ctx
  	return wrapElement(_node.Draw(fn))
@@ -36251,12 +36283,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/api_gen.go third_party/my
  }
  
  // DrawObjects paints the inline objects of a text (Span.ObjectWidth)
-@@ -3895,6 +3971,18 @@
- 	_ctx := _node.c
- 	_ = _ctx
+@@ -3897,6 +3999,18 @@
  	return wrapElement(_node.Ellipsis(s))
-+}
-+
+ }
+ 
 +// EllipsisWords ends text that MaxLines cuts after its last whole word
 +// that fits, as -webkit-line-clamp does, instead of mid-word.
 +func (_handle Element) EllipsisWords() Element {
@@ -36267,10 +36297,32 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/api_gen.go third_party/my
 +	_ctx := _node.c
 +	_ = _ctx
 +	return wrapElement(_node.EllipsisWords())
++}
++
+ func (_handle Element) End(v float32) Element {
+ 	_node := _handle.node()
+ 	if _node == nil {
+@@ -4024,6 +4138,19 @@
+ 	return wrapElement(_node.Focus())
  }
  
- func (_handle Element) End(v float32) Element {
-@@ -4438,8 +4526,8 @@
++// FocusFromKeyboard gives the element the keyboard focus as Tab would,
++// its focus ring showing: for a key that moves the focus between parts
++// of the window, as F6.
++func (_handle Element) FocusFromKeyboard() Element {
++	_node := _handle.node()
++	if _node == nil {
++		return Element{}
++	}
++	_ctx := _node.c
++	_ = _ctx
++	return wrapElement(_node.FocusFromKeyboard())
++}
++
+ // FocusGroup makes the elements inside the element that take the focus one
+ // stop of Tab, as the controls of a toolbar, a radio group or a tab list
+ // are: Tab moves the focus into the group, to the element of it that had
+@@ -4438,8 +4565,8 @@
  // InsetShadow adds an inner box shadow, as CSS's box-shadow: inset: offset
  // by x and y, blurred by blur and grown inward by spread DIPs. It shows
  // only inside the box's padding edge, within its border and rounded
@@ -36281,10 +36333,12 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/api_gen.go third_party/my
  func (_handle Element) InsetShadow(x float32, y float32, blur float32, spread float32, c Color) Element {
  	_node := _handle.node()
  	if _node == nil {
-@@ -4718,6 +4806,19 @@
+@@ -4716,6 +4843,19 @@
+ 	_ctx := _node.c
+ 	_ = _ctx
  	return _node.Loop(key, period, ease)
- }
- 
++}
++
 +// M3DisabledUndimmed keeps a disabled element at its own opacity: Disabled
 +// still takes its clicks and focus, but the look is the caller's, as for a
 +// CSS button whose disabled state has no opacity-50.
@@ -36296,12 +36350,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/api_gen.go third_party/my
 +	_ctx := _node.c
 +	_ = _ctx
 +	return wrapElement(_node.M3DisabledUndimmed())
-+}
-+
+ }
+ 
  // Margin sets the space around the element, as Padding does. Auto
- // margins take the free space on their side.
- func (_handle Element) Margin(v ...float32) Element {
-@@ -4871,6 +4972,19 @@
+@@ -4871,6 +5011,19 @@
  	return wrapElement(_node.Menu(build))
  }
  
@@ -36321,7 +36373,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/api_gen.go third_party/my
  func (_handle Element) MinHeight(v float32) Element {
  	_node := _handle.node()
  	if _node == nil {
-@@ -4941,6 +5055,18 @@
+@@ -4941,6 +5094,18 @@
  	return wrapElement(_node.Modal())
  }
  
@@ -36340,12 +36392,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/api_gen.go third_party/my
  // NoWrap keeps each line of the element's text whole, breaking it only at
  // newlines, even where it overflows the element.
  func (_handle Element) NoWrap() Element {
-@@ -5312,6 +5438,18 @@
- 	_ctx := _node.c
- 	_ = _ctx
+@@ -5314,6 +5479,18 @@
  	return wrapElement(_node.Radius(r...))
-+}
-+
+ }
+ 
 +// ForceRadius rounds the corners as Radius does, even under a theme's
 +// SquareCorners: for the few shapes a square theme still rounds.
 +func (_handle Element) ForceRadius(r ...float32) Element {
@@ -36356,13 +36406,34 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/api_gen.go third_party/my
 +	_ctx := _node.c
 +	_ = _ctx
 +	return wrapElement(_node.ForceRadius(r...))
- }
- 
++}
++
  // Range tells assistive technology the range and the value of a slider,
-@@ -5790,6 +5928,21 @@
- 	return wrapElement(_node.Skew(x, y))
+ // progress bar, meter or stepper of your own: value, from lo to hi. Step
+ // tells it how far the keys move the value.
+@@ -5714,6 +5891,16 @@
+ 	_ctx := _node.c
+ 	_ = _ctx
+ 	return _node.Settled(key)
++}
++
++// FloatShadow is Shadow for what floats over the window (a menu, a
++// popover): kept while FlatShadows is set, as a flat theme still lifts them.
++func (_handle Element) FloatShadow(x float32, y float32, blur float32, spread float32, c Color) Element {
++	_node := _handle.node()
++	if _node == nil {
++		return Element{}
++	}
++	return wrapElement(_node.FloatShadow(x, y, blur, spread, c))
  }
  
+ // Shadow adds a box shadow, offset by x and y, blurred by blur and grown by
+@@ -5788,6 +5975,36 @@
+ 	_ctx := _node.c
+ 	_ = _ctx
+ 	return wrapElement(_node.Skew(x, y))
++}
++
 +// SnapLifted tells that the element is where a CSS translate of -dy DIPs
 +// moves it from dy lower, as a dialog centered by translate(-50%, -50%):
 +// Chromium rounds the text of such an element to whole pixels where it is
@@ -36378,10 +36449,23 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/api_gen.go third_party/my
 +	return wrapElement(_node.SnapLifted(dy))
 +}
 +
++// Spin returns the angle of a loading spinner that turns once every
++// period, for Rotate; key tells its turn apart as Loop's does. While the
++// desktop asks for less motion (Preferences.ReduceMotion), the spinner
++// stands still at 0 and asks for no frames, as CSS's
++// motion-safe:animate-spin.
++func (_handle Element) Spin(key any, period time.Duration) float32 {
++	_node := _handle.node()
++	if _node == nil {
++		return 0
++	}
++	_ctx := _node.c
++	_ = _ctx
++	return _node.Spin(key, period)
+ }
+ 
  // Spring returns a value following target with a spring, as AnimateTo
- // does with Animation{Spring: options}: Smooth's spring without options.
- func (_handle Element) Spring(key any, target float32, options ...SpringOptions) float32 {
-@@ -5851,6 +6004,23 @@
+@@ -5851,6 +6068,23 @@
  	_ctx := _node.c
  	_ = _ctx
  	return wrapElement(_node.Strikethrough())
@@ -36405,7 +36489,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/api_gen.go third_party/my
  }
  
  // Stripes draws stripes of c over the background, width DIPs wide with
-@@ -5913,6 +6083,17 @@
+@@ -5913,6 +6147,17 @@
  	_ctx := _node.c
  	_ = _ctx
  	return wrapElement(_node.TextBackground(c))
@@ -36423,7 +36507,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/api_gen.go third_party/my
  }
  
  // TextCaret has the element take text from the system's input methods
-@@ -6222,7 +6403,7 @@
+@@ -6222,7 +6467,7 @@
  	return wrapElement(_node.WavyUnderline())
  }
  
@@ -37234,9 +37318,8 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/effect.go third_party/myg
  		// The subtree in e's own space, moved to the bitmap's corner:
  		// positions shift, and the transforms of those transformed lose
  		// e's own, as a layer of e's content.
-diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/mygo/ui/element.go
---- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go	2026-11-02 03:31:10
-+++ third_party/mygo/ui/element.go	2026-11-09 10:30:23
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go	2026-11-21 18:03:25
++++ third_party/mygo/ui/element.go	2026-11-30 23:35:11
 @@ -3,6 +3,7 @@
  import (
  	"math"
@@ -37339,7 +37422,39 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  )
  
  // LinearGradient blends colors along a line across a box, as CSS's
-@@ -821,8 +847,15 @@
+@@ -686,10 +712,23 @@
+ 	c := e.c
+ 	saved := c.parent
+ 	c.parent = e
++	// A panic in fn that a caller recovers (an app's error boundary around
++	// a row or a list) must not leave what follows built inside e.
++	done := false
++	defer func() {
++		if !done {
++			c.parent = saved
++		}
++	}()
+ 	if t := e.themed; t != nil {
+ 		// As Toolbar flips c.buttons for its controls.
+ 		outer, window := c.theme, c.window
+ 		c.theme = t
++		defer func() {
++			if !done {
++				c.theme = outer
++			}
++		}()
+ 		fn()
+ 		if outer == window {
+ 			// SetTheme called inside themes what follows the scope.
+@@ -699,6 +738,7 @@
+ 	} else {
+ 		fn()
+ 	}
++	done = true
+ 	c.parent = saved
+ 	if e.kind == kindText && e.first != nil {
+ 		e.inlineText()
+@@ -821,8 +861,15 @@
  // indicators of custom controls such as a code editor, and is not inherited.
  func (e *node) Scrollbars(visible bool) *node { e.hideScrollbars = !visible; return e }
  
@@ -37357,10 +37472,11 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  
  // Height sets the height in DIPs.
  func (e *node) Height(v float32) *node { e.height = px(v); return e }
-@@ -1176,6 +1209,19 @@
+@@ -1175,6 +1222,19 @@
+ // an element with an Effect draws through it instead. Hit testing, focus
  // and accessibility do not change: only what shows.
  func (e *node) Blur(sigma float32) *node { e.blur = max(sigma, 0); return e }
- 
++
 +// BackdropBlur blurs what was painted under the element by sigma DIPs, the
 +// standard deviation of a Gaussian, as CSS's backdrop-filter: blur() does:
 +// within the element's box, rounded by its Radius, what is behind shows
@@ -37373,11 +37489,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
 +// it only when what is under it changes. Package plugins/glass draws it
 +// (RegisterBackdropBlur); without it linked, nothing is blurred.
 +func (e *node) BackdropBlur(sigma float32) *node { e.backdrop = max(sigma, 0); return e }
-+
+ 
  // Stripes draws stripes of c over the background, width DIPs wide with
  // gap DIPs between them, running at angle degrees clockwise from upwards:
- // 0 draws vertical stripes, 90 horizontal ones, and 45 slanting ones like
-@@ -1208,7 +1254,8 @@
+@@ -1208,7 +1268,8 @@
  // BorderColor sets the color of the border.
  func (e *node) BorderColor(c Color) *node { e.borderC = c; return e }
  
@@ -37387,7 +37502,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  func (e *node) BorderStyle(s BorderStyle) *node { e.borderStyle = s; return e }
  
  // Dividers draws a line width DIPs thick in color c between each two
-@@ -1235,6 +1282,22 @@
+@@ -1235,6 +1296,10 @@
  // Radius rounds the corners: one radius for all, or top-left, top-right,
  // bottom-right and bottom-left.
  func (e *node) Radius(r ...float32) *node {
@@ -37395,6 +37510,17 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
 +		e.radius = [4]float32{}
 +		return e
 +	}
+ 	switch len(r) {
+ 	case 1:
+ 		e.radius = [4]float32{r[0], r[0], r[0], r[0]}
+@@ -1243,20 +1308,54 @@
+ 	}
+ 	return e
+ }
++
++// ForceRadius rounds the corners as Radius does, even under a theme's
++// SquareCorners: for the few shapes a square theme still rounds.
++func (e *node) ForceRadius(r ...float32) *node {
 +	switch len(r) {
 +	case 1:
 +		e.radius = [4]float32{r[0], r[0], r[0], r[0]}
@@ -37404,23 +37530,36 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
 +	return e
 +}
 +
-+// ForceRadius rounds the corners as Radius does, even under a theme's
-+// SquareCorners: for the few shapes a square theme still rounds.
-+func (e *node) ForceRadius(r ...float32) *node {
- 	switch len(r) {
- 	case 1:
- 		e.radius = [4]float32{r[0], r[0], r[0], r[0]}
-@@ -1252,11 +1315,18 @@
- 	return e
- }
++// FlatShadows, while set, makes Shadow drop every blurred outer shadow: a
++// flat theme parts its surfaces by hairlines and fills, not shadows. A
++// shadow with no blur (a ring drawn by spread) is kept.
++var FlatShadows bool
  
+ // Shadow adds a box shadow, offset by x and y, blurred by blur and grown by
+ // spread DIPs. As CSS's box-shadow, it shows only outside the box: a
+ // translucent background does not show it through.
+ func (e *node) Shadow(x, y, blur, spread float32, c Color) *node {
++	if FlatShadows && blur > 0 {
++		return e
++	}
+ 	e.shadows = append(e.shadows, shadow{x, y, blur, spread, c, false})
++	return e
++}
++
++// FloatShadow is Shadow for what floats over the window (a menu, a
++// popover): kept while FlatShadows is set, as a flat theme still lifts them.
++func (e *node) FloatShadow(x, y, blur, spread float32, c Color) *node {
++	e.shadows = append(e.shadows, shadow{x, y, blur, spread, c, false})
++	return e
++}
++
 +// NoShadow drops the shadows, outer and inner, added so far, so that a
 +// later style (a theme's flat chrome) can replace them.
 +func (e *node) NoShadow() *node {
 +	e.shadows = e.shadows[:0]
-+	return e
-+}
-+
+ 	return e
+ }
+ 
  // InsetShadow adds an inner box shadow, as CSS's box-shadow: inset: offset
  // by x and y, blurred by blur and grown inward by spread DIPs. It shows
  // only inside the box's padding edge, within its border and rounded
@@ -37431,7 +37570,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  func (e *node) InsetShadow(x, y, blur, spread float32, c Color) *node {
  	e.shadows = append(e.shadows, shadow{x, y, blur, spread, c, true})
  	return e
-@@ -1434,6 +1504,10 @@
+@@ -1434,6 +1533,10 @@
  // Ellipsis sets what ends text that MaxLines or SingleLine cuts, "…" by
  // default.
  func (e *node) Ellipsis(s string) *node { e.ellipsis = s; return e }
@@ -37442,7 +37581,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go third_party/my
  
  // Label names the element for assistive technology and for finding it in
  // tests, when its text does not.
-@@ -1450,6 +1524,11 @@
+@@ -1450,6 +1553,11 @@
  	return e
  }
  

@@ -114,7 +114,7 @@ func (a *App) msgMemoryPopover(c *ui.Context, p *theme.Palette, m *api.Message, 
 	ui.Overlay(c, func() {
 		panel := ui.Column(c.Key("msg-memory-pop-"+m.ID)).Absolute().Left(left).Top(mid-h/2).Width(w).MaxHeight(msgMemMaxH).
 			Radius(radiusXl).Border(1, p.Border.Alpha(.8)).Background(p.Popover).Clip().
-			Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		if b := panel.LayoutBounds(); b.H > 0 {
 			st.memH = b.H
 		} else {
@@ -143,9 +143,9 @@ func (a *App) msgMemoryPopover(c *ui.Context, p *theme.Palette, m *api.Message, 
 		panel.Children(func() {
 			ui.Scroll(c.Key("scroll")).Shrink(1).MinHeight(0).Children(func() {
 				first := true
-				emerald, red := ui.Hex("#059669"), ui.Hex("#dc2626")
+				emerald, red := ui.Hex("#648c79"), ui.Hex("#a16e67")
 				if p.Dark {
-					emerald, red = ui.Hex("#34d399"), ui.Hex("#f87171")
+					emerald, red = ui.Hex("#8fbca5"), ui.Hex("#c2918e")
 				}
 				section := func(icon *ui.SVG, title string, fg ui.Color, items []msgMemoryItem, dot ui.Color, struck bool) {
 					if len(items) == 0 {
@@ -168,7 +168,7 @@ func (a *App) msgMemoryPopover(c *ui.Context, p *theme.Palette, m *api.Message, 
 									ui.Box(c).Absolute().Left(0).Top(.45*13).Size(2.4375, 2.4375).Radius(2).Background(dot)
 									if struck {
 										ui.RichText(c, ui.Span{Text: it.Content, Color: p.MutedForeground, Strikethrough: true,
-											DecorationColor: ui.Hex("#ef4444").Alpha(.3)}).FontSize(textXs).LineHeight(1.5)
+											DecorationColor: ui.Hex("#b17d78").Alpha(.3)}).FontSize(textXs).LineHeight(1.5)
 									} else {
 										ui.Text(c, it.Content).FontSize(textXs).LineHeight(1.5).TextColor(p.Foreground.Alpha(.75))
 									}
@@ -178,8 +178,8 @@ func (a *App) msgMemoryPopover(c *ui.Context, p *theme.Palette, m *api.Message, 
 					})
 				}
 				section(msgIcBrain, i18n.T("chat.messageMenu.usedMemories", "Used Memories"), p.MutedForeground, used, p.MutedForeground.Alpha(.4), false)
-				section(msgIcWand2, i18n.T("chat.messageMenu.createdMemories", "Created Memories"), emerald, created, ui.Hex("#10b981").Alpha(.5), false)
-				section(luTrash2, i18n.T("chat.messageMenu.deletedMemories", "Deleted Memories"), red, deleted, ui.Hex("#ef4444").Alpha(.5), true)
+				section(msgIcWand2, i18n.T("chat.messageMenu.createdMemories", "Created Memories"), emerald, created, ui.Hex("#7ba791").Alpha(.5), false)
+				section(luTrash2, i18n.T("chat.messageMenu.deletedMemories", "Deleted Memories"), red, deleted, ui.Hex("#b17d78").Alpha(.5), true)
 			})
 		})
 	})

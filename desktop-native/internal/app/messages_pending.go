@@ -243,7 +243,7 @@ func (a *App) msgDecisionRow(c *ui.Context, p *theme.Palette, d *api.ApprovalRes
 		if d.Action == "deny" || d.Action == "deny_with_reason" {
 			ui.Icon(c, msgIcShieldAlert).Size(9.75, 9.75).TextColor(p.Destructive).Shrink(0)
 		} else {
-			ui.Icon(c, luCheck).Size(9.75, 9.75).TextColor(ui.Hex("#00bc7d")).Shrink(0)
+			ui.Icon(c, luCheck).Size(9.75, 9.75).TextColor(ui.Hex("#7da991")).Shrink(0)
 		}
 		ui.Text(c, msgDecisionLabel(d.Action)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 		if d.Reason != "" {

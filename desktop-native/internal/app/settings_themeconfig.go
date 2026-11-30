@@ -269,7 +269,7 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 		sgBlock(c.Key("tc-search"), func() {
 			in := ui.TextInputBase(c, &st.search).Placeholder(T("settings.themeConfig.searchPlaceholder", "Search themes...")).
 				PlaceholderColor(p.MutedForeground.Alpha(0.6)).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
-				Height(swControlH).Radius(swCardRadius).Border(1, p.Input).Background(ui.Transparent).
+				Height(swControlH).Radius(radiusMd).Border(1, p.Input).Background(ui.Transparent).
 				Padding(0, sgInputPadX, 0, swControlH).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 			if p.Dark {
 				in.Background(p.Input.Alpha(0.3))

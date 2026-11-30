@@ -307,7 +307,7 @@ func (a *App) ux34Header(c *ui.Context, p *theme.Palette, sideID string) {
 	if !ready {
 		fg = fg.Alpha(0.5)
 	} else if b.Hovered() {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 		fg = p.Foreground
 	}
 	b.Transition(colorFade(150 * time.Millisecond)).Children(func() {

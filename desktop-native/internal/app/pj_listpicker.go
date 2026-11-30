@@ -44,7 +44,7 @@ func pjPopPanel(panel ui.Element, p *theme.Palette, pres *presence, open bool, w
 	panel.Margin(4, 0, 0, 0)
 	pres.radix(panel, open, 0, -slide, 0, 0)
 	panel.Width(w).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
-		Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+		FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 }
 
 // pjSearchRow is the popover's search input (h-8 text-xs) with arrow-key

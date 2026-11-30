@@ -53,22 +53,26 @@ const (
 	artRCount
 )
 
+// artCodeLight / artCodeDark are the code colours with no base46 scheme
+// picked: one-light / one-dark-pro's roles in quiet, low-chroma inks
+// (sage strings, mist-blue calls, lavender keywords, sand types, dusty
+// rose for tags and deletions) instead of their saturated pinks and cyans.
 var artCodeLight = [artRCount]string{
-	artRText: "#383a42", artRPunct: "#383a42", artRKeyword: "#a626a4", artRFunction: "#4078f2",
-	artRString: "#50a14f", artRComment: "#a0a1a7", artROperator: "#0184bc", artRProperty: "#e45649",
-	artRDecl: "#986801", artRObject: "#383a42", artRVariable: "#383a42", artRType: "#c18401",
-	artRNumber: "#986801", artRConstant: "#0184bc", artRTag: "#e45649", artRAttribute: "#986801",
-	artREscape: "#0184bc", artRMeta: "#4078f2", artRHeading: "#e45649", artRLink: "#4078f2",
-	artRCode: "#50a14f", artRInserted: "#50a14f", artRDeleted: "#e45649",
+	artRText: "#3a3c42", artRPunct: "#6b6e75", artRKeyword: "#7a619e", artRFunction: "#46698f",
+	artRString: "#527c58", artRComment: "#9b9ea5", artROperator: "#4a7b7d", artRProperty: "#94604f",
+	artRDecl: "#87693a", artRObject: "#3a3c42", artRVariable: "#3a3c42", artRType: "#87693a",
+	artRNumber: "#956a45", artRConstant: "#4a7b7d", artRTag: "#985f60", artRAttribute: "#87693a",
+	artREscape: "#4a7b7d", artRMeta: "#46698f", artRHeading: "#985f60", artRLink: "#46698f",
+	artRCode: "#527c58", artRInserted: "#527c58", artRDeleted: "#985f60",
 }
 
 var artCodeDark = [artRCount]string{
-	artRText: "#abb2bf", artRPunct: "#abb2bf", artRKeyword: "#c678dd", artRFunction: "#61afef",
-	artRString: "#98c379", artRComment: "#7f848e", artROperator: "#56b6c2", artRProperty: "#e06c75",
-	artRDecl: "#e5c07b", artRObject: "#e5c07b", artRVariable: "#e06c75", artRType: "#e5c07b",
-	artRNumber: "#d19a66", artRConstant: "#d19a66", artRTag: "#e06c75", artRAttribute: "#d19a66",
-	artREscape: "#56b6c2", artRMeta: "#61afef", artRHeading: "#e06c75", artRLink: "#61afef",
-	artRCode: "#98c379", artRInserted: "#98c379", artRDeleted: "#e06c75",
+	artRText: "#c8cad0", artRPunct: "#8d9098", artRKeyword: "#b3a6cf", artRFunction: "#9db6d1",
+	artRString: "#a9c3a4", artRComment: "#6d7078", artROperator: "#9cbcbc", artRProperty: "#cbb39f",
+	artRDecl: "#d3bf96", artRObject: "#d3bf96", artRVariable: "#c8cad0", artRType: "#d3bf96",
+	artRNumber: "#cfa587", artRConstant: "#cfa587", artRTag: "#c99d9d", artRAttribute: "#cfa587",
+	artREscape: "#9cbcbc", artRMeta: "#9db6d1", artRHeading: "#c99d9d", artRLink: "#9db6d1",
+	artRCode: "#a9c3a4", artRInserted: "#a9c3a4", artRDeleted: "#c99d9d",
 }
 
 func artKindRole(k editor.TokenKind) artRole {

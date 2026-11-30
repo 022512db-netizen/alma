@@ -130,7 +130,7 @@ func (a *App) polTlBar(c *ui.Context, p *theme.Palette, ts *threadState, turns [
 	}
 	ui.Row(c.Key(polTlBarKey{})).Absolute().Right(cvTlRight).Top(trackBottom+6.5).AlignItems(ui.Center).Gap(3.25).
 		Padding(3.25, 3.25, 3.25, 8.125).Radius(999).Background(p.Popover.Alpha(0.95)).Border(1, p.Border.Alpha(0.7)).
-		Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1)).
+		FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p)).
 		BackdropBlur(12).
 		Children(func() {
 			if textBtn(polTlBarKey{1}, T("references.timeline.createSnippet", "Create snippet ({{count}})", "count", n)) {

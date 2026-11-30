@@ -168,9 +168,9 @@ func d6BudgetString(v *float64) string {
 // d6Amber is text-amber-600 dark:text-amber-400.
 func d6Amber(p *theme.Palette) ui.Color {
 	if p.Dark {
-		return ui.Hex("#ffb900")
+		return ui.Hex("#d3bb93")
 	}
-	return ui.Hex("#e17100")
+	return ui.Hex("#b28a71")
 }
 
 // d6SmButton is Button size="sm" in any variant: h-8 (26), px-3.

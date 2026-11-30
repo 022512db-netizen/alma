@@ -24,8 +24,8 @@ func init() {
 	settingsPages["channels"] = (*App).settingsChannels
 }
 
-var chBlue = ui.Hex("#3b82f6")  // text-blue-500
-var chGreen = ui.Hex("#22c55e") // text-green-500
+var chBlue = ui.Hex("#728aaf")  // text-blue-500
+var chGreen = ui.Hex("#87ae8d") // text-green-500
 
 // chState is the Channels section's own state.
 type chState struct {
@@ -310,7 +310,7 @@ func chEyeButton(c *ui.Context, p *theme.Palette, shown bool) bool {
 	}
 	b := ui.ButtonBase(c).Size(22.8, 22.8).Shrink(0).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label("Toggle token")
 	if b.Hovered() {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	b.Children(func() { ui.Icon(c, icon).Size(13, 13).TextColor(p.Foreground) })
@@ -998,7 +998,7 @@ func (a *App) chModelPopover(c *ui.Context, p *theme.Palette, pk *chModelPick, t
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		panel.Margin(sgMenuGap, 0, 0, 0)
 		panel.Width(300).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		_, wh := c.Size()
 		ab := trig.Bounds()
 		if h := panel.Bounds().H; h > 0 {
@@ -1233,7 +1233,7 @@ func (a *App) chBindings(c *ui.Context, p *theme.Palette, st *chState, platform,
 						del := ui.ButtonBase(c).Size(19.5, 19.5).Shrink(0).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label("Remove binding")
 						fg := p.MutedForeground
 						if del.Hovered() {
-							del.Background(p.Muted.Alpha(0.5))
+							del.Background(rowHover(p))
 							fg = p.Destructive
 						}
 						fg = fadeColor(del, fgKey{}, fg, hoverDuration)
@@ -1302,7 +1302,7 @@ func chSelect(c *ui.Context, p *theme.Palette, b *chBindState, value string, opt
 		panel.Margin(sgMenuGap+sgTextY, 0, 0, 0)
 		panel.MinWidth(trig.Bounds().W).MaxHeight(300).Padding(sgTextY).Radius(radiusMd).Clip().
 			Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		_, wh := c.Size()
 		ab := trig.Bounds()
 		if h := panel.Bounds().H; h > 0 {
@@ -1389,7 +1389,7 @@ func (a *App) chChannelCombo(c *ui.Context, p *theme.Palette, b *chBindState, av
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		panel.Margin(sgMenuGap, 0, 0, 0)
 		panel.Width(trig.Bounds().W).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		b.chanPres.radix(panel, open, 0, -slide, 0, 0)
 		panel.Children(func() {
 			ui.Row(c).Padding(0, sgListItemPad).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {

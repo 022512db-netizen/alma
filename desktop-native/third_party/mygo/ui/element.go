@@ -1321,10 +1321,25 @@ func (e *node) ForceRadius(r ...float32) *node {
 	return e
 }
 
+// FlatShadows, while set, makes Shadow drop every blurred outer shadow: a
+// flat theme parts its surfaces by hairlines and fills, not shadows. A
+// shadow with no blur (a ring drawn by spread) is kept.
+var FlatShadows bool
+
 // Shadow adds a box shadow, offset by x and y, blurred by blur and grown by
 // spread DIPs. As CSS's box-shadow, it shows only outside the box: a
 // translucent background does not show it through.
 func (e *node) Shadow(x, y, blur, spread float32, c Color) *node {
+	if FlatShadows && blur > 0 {
+		return e
+	}
+	e.shadows = append(e.shadows, shadow{x, y, blur, spread, c, false})
+	return e
+}
+
+// FloatShadow is Shadow for what floats over the window (a menu, a
+// popover): kept while FlatShadows is set, as a flat theme still lifts them.
+func (e *node) FloatShadow(x, y, blur, spread float32, c Color) *node {
 	e.shadows = append(e.shadows, shadow{x, y, blur, spread, c, false})
 	return e
 }

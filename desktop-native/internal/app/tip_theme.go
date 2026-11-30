@@ -16,7 +16,7 @@ func themeTip(c *ui.Context, p *theme.Palette, anchor ui.Element, label string) 
 	mrTipBase(c, anchor, "tip:"+label, 0.5, 1, 0, slide, func(tip ui.Element) { // mr_tips.go: enter and exit
 		tip.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 6, 0).MaxWidth(320).
 			Padding(4.875, 9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		tip.Children(func() {
 			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground)
 		})

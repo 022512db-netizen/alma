@@ -162,7 +162,7 @@ func (a *App) srcRefCardPopover(c *ui.Context, p *theme.Palette) {
 		panel.AttachTo(anchor, ui.AnchorBottomStart, ui.AnchorTopStart).Margin(6, 0, 0, 0)
 		rc.pres.radix(panel, open, 0, -slide, 0, 0)
 		panel.Width(340).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		rc.cardHovered = panel.Hovered()
 		panel.Children(func() {
 			ui.Column(c).FillWidth().Children(func() {

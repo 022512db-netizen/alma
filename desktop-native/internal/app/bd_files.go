@@ -400,7 +400,7 @@ func bdAddSlot(c *ui.Context, p *theme.Palette, key string, size float32) bool {
 		Label(label).Cursor(ui.CursorPointer)
 	fg := p.MutedForeground
 	if b.Hovered() {
-		b.Background(p.Foreground.Alpha(.04))
+		b.Background(rowHover(p))
 		fg = p.Foreground
 	}
 	b.Transition(colorFade(hoverDuration))

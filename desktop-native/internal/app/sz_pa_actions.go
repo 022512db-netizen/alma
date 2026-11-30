@@ -171,7 +171,7 @@ func szPaEffortRow(c *ui.Context, p *theme.Palette, o string, sel bool) bool {
 	row := ui.ButtonBase(c).Margin(0, -6.5).Padding(4.875, 6.5).Gap(9.75).Radius(radiusMd).AlignItems(ui.Start).
 		Label(cmpEffortLabel[o])
 	if row.Hovered() {
-		row.Background(p.Muted.Alpha(0.5))
+		row.Background(rowHover(p))
 	}
 	row.Transition(colorFade(hoverDuration)).Children(func() {
 		cmpCheckBox(c, p, sel)

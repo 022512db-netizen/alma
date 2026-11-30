@@ -29,17 +29,17 @@ type (
 func cvGaugeTier(p *theme.Palette, pct float64) ui.Color {
 	switch {
 	case pct >= 90 && p.Dark:
-		return ui.Hex("#ef4444")
+		return ui.Hex("#b17d78")
 	case pct >= 90:
-		return ui.Hex("#dc2626")
+		return ui.Hex("#a16e67")
 	case pct >= 75 && p.Dark:
-		return ui.Hex("#f97316")
+		return ui.Hex("#bf927c")
 	case pct >= 75:
-		return ui.Hex("#ea580c")
+		return ui.Hex("#b18270")
 	case pct >= 50 && p.Dark:
-		return ui.Hex("#eab308")
+		return ui.Hex("#c7b48b")
 	case pct >= 50:
-		return ui.Hex("#ca8a04")
+		return ui.Hex("#ac9371")
 	}
 	return p.MutedForeground.Alpha(0.6)
 }
@@ -105,7 +105,7 @@ func (a *App) cvGauge(c *ui.Context, p *theme.Palette, b ui.Element, u *api.Cont
 		panel.AttachTo(b, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 4, 0)
 		a.cv.gaugePres.radix(panel, open, 0, slide, 0, 1)
 		panel.Width(cvGaugeW).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		panel.Children(func() {
 			ui.Column(c).Padding(9.75, 11.375, 4.875, 11.375).Children(func() {
 				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Start).Children(func() {
@@ -159,7 +159,7 @@ func (a *App) cvGauge(c *ui.Context, p *theme.Palette, b ui.Element, u *api.Cont
 				cb := ui.ButtonBase(c).Height(26).Radius(radiusXl).Justify(ui.Center).AlignItems(ui.Center).Gap(4.875).Label(label).Disabled(busy)
 				polDenBtn(cb, 26, false) // ui.density, size sm (cz)
 				if cb.Hovered() && !busy {
-					cb.Background(p.Muted.Alpha(0.5))
+					cb.Background(rowHover(p))
 				}
 				cb.Transition(colorFade(hoverDuration))
 				cb.Children(func() {

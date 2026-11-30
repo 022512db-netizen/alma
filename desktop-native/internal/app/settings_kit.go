@@ -79,36 +79,30 @@ func sButton(c *ui.Context, p *theme.Palette, v btnVariant, label string, disabl
 	if v == btnOutlineSm {
 		h, px = 26, sgButtonSmX
 	}
-	b := ui.ButtonBase(c).Height(h).Padding(0, px).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).
+	b := ui.ButtonBase(c).Height(h).Padding(0, px).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).
 		Label(label).Disabled(disabled)
 	polDenBtn(b, h, false) // ui.density (sx)
 	hovered := b.Hovered() && !disabled
 	fg := p.Foreground
-	switch v {
+	switch v { // Magpie's .text.primary, .ag-add and .text: fills, no edge, no shadow
 	case btnPrimary:
 		bg := p.Primary
 		if hovered {
-			bg = p.Primary.Alpha(0.9)
+			bg = p.Primary.Mix(ui.Hex("#ffffff"), 0.08) // filter: brightness(1.08)
 		}
-		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Background(bg)
 		fg = p.PrimaryForeground
 	case btnOutline, btnOutlineSm:
-		if p.Dark {
-			bg := p.Input.Alpha(0.3)
-			if hovered {
-				bg = p.Input.Alpha(0.5)
-			}
-			b.Background(bg).Border(1, p.Input)
-		} else {
-			b.Border(1, p.Border)
-			if hovered {
-				b.Background(hoverFill(p))
-			}
-		}
-		b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
-	case btnGhost:
+		bg := p.Muted // --pill
 		if hovered {
-			b.Background(p.Muted.Alpha(0.5))
+			bg = p.Accent // --pill-hover
+		}
+		b.Background(bg)
+	case btnGhost:
+		fg = mgCtlFg(p)
+		if hovered {
+			b.Background(p.Muted)
+			fg = p.Foreground
 		}
 	}
 	// mygo's Disabled paints the element at half opacity, which is
@@ -120,24 +114,18 @@ func sButton(c *ui.Context, p *theme.Palette, v btnVariant, label string, disabl
 	})
 }
 
-// sIconButton is Button variant="outline" holding one 13px icon, w×h.
+// sIconButton is Magpie's .icon: no ground until the pointer is on it,
+// then --pill, the glyph --muted turning --fg.
 func sIconButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, w, h float32) ui.Element {
-	b := ui.ButtonBase(c).Size(w, h).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
-	if p.Dark {
-		bg := p.Input.Alpha(0.3)
-		if b.Hovered() {
-			bg = p.Input.Alpha(0.5)
-		}
-		b.Background(bg).Border(1, p.Input)
-	} else {
-		b.Border(1, p.Border)
-		if b.Hovered() {
-			b.Background(hoverFill(p))
-		}
+	b := ui.ButtonBase(c).Size(w, h).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
+	fg := p.MutedForeground
+	if b.Hovered() {
+		b.Background(p.Muted)
+		fg = p.Foreground
 	}
-	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
-	w3Button(b, btnOutline, b.Hovered(), b.Pressed(), p.Foreground) // w3_retro.go
-	return b.Children(func() { ui.Icon(c, icon).Size(13, 13).TextColor(p.Foreground) })
+	b.Transition(colorFade(hoverDuration))
+	fg = w3Button(b, btnOutline, b.Hovered(), b.Pressed(), fg) // w3_retro.go
+	return b.Children(func() { ui.Icon(c, icon).Size(15, 15).TextColor(fg) })
 }
 
 // ---- Switch ----
@@ -301,7 +289,7 @@ func (s *settingsWindow) sSelect(c *ui.Context, p *theme.Palette, id, value stri
 		tw := trig.Bounds().W
 		panel.MinWidth(max(tw, 104)).MaxHeight(300).Padding(sgStep4).Radius(radiusMd).Clip().
 			Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		_, wh := c.Size()
 		ab := trig.Bounds()
 		if h := panel.Bounds().H; h > 0 {

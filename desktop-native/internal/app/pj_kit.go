@@ -196,7 +196,7 @@ func pjGhostSm(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, disa
 	polDenBtn(b, 26, false) // ui.density, size sm (cz)
 	fg := p.MutedForeground
 	if b.Hovered() && !disabled {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 		fg = p.Foreground
 	}
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)

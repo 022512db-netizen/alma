@@ -279,7 +279,7 @@ func szEmojiPicker(c *ui.Context, st *szEmojiState, o szEmojiOpts, pick func(str
 	szEmojiLoad()
 	szEmojiCheck(c)
 	bg, labelBG := ui.Hex("#ffffff"), ui.Hex("#ffffffe6")
-	text, searchBG, searchFocusBG, highlight := ui.Hex("#858585"), ui.Hex("#f6f6f6"), ui.Hex("#f6f6f6"), ui.Hex("#007aeb")
+	text, searchBG, searchFocusBG, highlight := ui.Hex("#858585"), ui.Hex("#f6f6f6"), ui.Hex("#f6f6f6"), ui.Hex("#6682a6")
 	hoverBG, border := ui.Hex("#e5f0fa"), ui.Hex("#e7e7e7")
 	inactiveRow, activeRow, timesRow, magRow := 0, 3, 0, 0
 	if o.Dark {

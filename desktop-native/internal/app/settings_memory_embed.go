@@ -303,7 +303,7 @@ func (a *App) memEmbedPopover(c *ui.Context, p *theme.Palette, st *memState, tri
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		panel.Margin(sgMenuGap, 0, 0, 0)
 		panel.Width(trig.Bounds().W).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		_, wh := c.Size()
 		ab := trig.Bounds()
 		if h := panel.Bounds().H; h > 0 {

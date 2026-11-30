@@ -13,10 +13,10 @@ import (
 
 // Tailwind v4's emerald.
 var (
-	plEmerald400 = ui.Hex("#00d492")
+	plEmerald400 = ui.Hex("#8dbba3")
 	plEmerald500 = ui.RGB(0, 188, 125)
 	plEmerald600 = ui.RGB(0, 153, 102)
-	plAmber400   = ui.Hex("#ffb900")
+	plAmber400   = ui.Hex("#d3bb93")
 )
 
 type plChevKey struct{}
@@ -366,7 +366,7 @@ func (a *App) plCard(c *ui.Context, p *theme.Palette, st *plState, pl api.PLPlug
 					b := ui.ButtonBase(c.Key("pl-view")).Height(sgTinyBtn).Padding(0, sgTinyPad).Radius(sgCodeRadius).AlignItems(ui.Center).
 						Label(T("settings.plugins.viewDetails", "View Details")).Shrink(0)
 					if b.Hovered() || open {
-						b.Background(p.Muted.Alpha(0.5))
+						b.Background(rowHover(p))
 					}
 					b.Transition(colorFade(hoverDuration))
 					rot := float32(0)
@@ -411,7 +411,7 @@ func (a *App) plCard(c *ui.Context, p *theme.Palette, st *plState, pl api.PLPlug
 						fg := p.MutedForeground
 						if d.Hovered() {
 							fg = g4Red500
-							d.Background(p.Muted.Alpha(0.5))
+							d.Background(rowHover(p))
 						}
 						d.Transition(colorFade(hoverDuration))
 						d.Children(func() { ui.Icon(c, siPLTrash2).Size(13, 13).TextColor(fadeColor(d, g4BtnFgKey{}, fg, hoverDuration)) })

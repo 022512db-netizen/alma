@@ -48,11 +48,11 @@ type usSState struct {
 
 // The Electron build's colors, as Tailwind v4 resolves them in sRGB.
 var (
-	usSBlue500    = ui.Hex("#2b7fff")
-	usSCyan500    = ui.Hex("#00b8db")
-	usSIndigo500  = ui.Hex("#615fff")
-	usSViolet500  = ui.Hex("#8e51ff")
-	usSFuchsia500 = ui.Hex("#e12afb")
+	usSBlue500    = ui.Hex("#7089b0")
+	usSCyan500    = ui.Hex("#7cabb9")
+	usSIndigo500  = ui.Hex("#747ba8")
+	usSViolet500  = ui.Hex("#857ba9")
+	usSFuchsia500 = ui.Hex("#a986ae")
 )
 
 // Geometry of the shadcn Card the section is built from: the settings
@@ -531,7 +531,7 @@ func (a *App) usSTable(c *ui.Context, p *theme.Palette, st *usSState, rows []api
 					r.BorderWidth(0, 0, 1, 0).BorderColor(p.Border)
 				}
 				if !head && r.Hovered() {
-					r.Background(p.Muted.Alpha(0.5))
+					r.Background(rowHover(p))
 				}
 				r.Children(func() {
 					for j := range heads {
@@ -623,7 +623,7 @@ func usSRadixTip(c *ui.Context, p *theme.Palette, pres *presence, open bool, anc
 	ui.Overlay(c, func() {
 		panel := ui.Column(c.Key("radix-tip")).AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).Margin(0, sgStep6, 0, 0).
 			Width(boxW).Padding(sgStep4, sgStep10).Radius(radiusMd).Border(1, p.Border).Background(p.Popover).PassThrough().
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		pres.radix(panel, open, slide, 0, 1, 0.5)
 		panel.Children(func() {
 			ui.Text(c, text).Width(w).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground)

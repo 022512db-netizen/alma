@@ -314,7 +314,7 @@ func (a *App) cvDateSections(c *ui.Context, p *theme.Palette, d *cvDate) {
 	more := func(on bool) {
 		if on {
 			cvMuted(c, p, i18n.T("dateReference.moreSources", "More sources exist; this list is not complete coverage."), textSm, lhSm).
-				TextColor(ui.Hex("#d97706")).Margin(6.5, 0, 0, 0)
+				TextColor(ui.Hex("#b08b70")).Margin(6.5, 0, 0, 0)
 		}
 	}
 	a.cvH2After(c, p, i18n.T("dateReference.conversations", "Conversations with messages in this range"), 0)

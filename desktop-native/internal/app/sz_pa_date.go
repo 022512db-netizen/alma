@@ -165,7 +165,7 @@ func szPaSegText(k, v int) string {
 // segment with.
 func szPaHighlight(p *theme.Palette) ui.Color {
 	if p.Dark {
-		return ui.RGBA(63, 99, 139, 1)
+		return ui.RGBA(78, 99, 123, 1)
 	}
 	return ui.RGBA(179, 215, 255, 1)
 }
@@ -173,9 +173,9 @@ func szPaHighlight(p *theme.Palette) ui.Color {
 // szPaAccent is Chromium's form-control accent (the popup's selection).
 func szPaAccent(p *theme.Palette) ui.Color {
 	if p.Dark {
-		return ui.Hex("#99c8ff")
+		return ui.Hex("#a7bfdc")
 	}
-	return ui.Hex("#0075ff")
+	return ui.Hex("#6882aa")
 }
 
 // szPaDateInput renders the field editing *v.

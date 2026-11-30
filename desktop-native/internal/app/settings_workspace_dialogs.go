@@ -396,7 +396,7 @@ func wsSquareGhost(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, 
 	b := ui.ButtonBase(c).Size(22.75, 22.75).Shrink(0).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
 		Label(label).Disabled(disabled).Transition(colorFade(hoverDuration))
 	if b.Hovered() && !disabled {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	// disabled:opacity-50 is mygo's Disabled (paint.go halves it).
 	return b.Children(func() { ui.Icon(c, icon).Size(13, 13).TextColor(p.Foreground) })
@@ -565,7 +565,7 @@ func (a *App) wsPinsDialog(c *ui.Context, p *theme.Palette, st *wsState) {
 								Label(T("common.delete", "Delete")).Transition(colorFade(hoverDuration))
 							fg := p.MutedForeground
 							if b.Hovered() {
-								b.Background(p.Muted.Alpha(0.5))
+								b.Background(rowHover(p))
 								fg = p.Destructive
 							}
 							b.Children(func() { ui.Icon(c, siWsX).Size(10.5625, 10.5625).TextColor(fg) })

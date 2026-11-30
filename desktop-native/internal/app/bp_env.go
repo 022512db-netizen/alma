@@ -315,7 +315,7 @@ func (a *App) bpCookieButton(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab)
 		panel.AttachTo(btn, ui.AnchorBottomStart, ui.AnchorTopStart).Margin(4, 0, 0, 0)
 		b.cookiePres.radix(panel, open, 0, -slide, 0, 0)
 		panel.Width(234).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).Clip().
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		panel.Children(func() {
 			a.bpEnvSection(c, p, w, t)
 			if !cookies {

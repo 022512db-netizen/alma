@@ -229,7 +229,7 @@ func g4Badge(c *ui.Context, p *theme.Palette, v g4BadgeV, s string, icon *ui.SVG
 // focus ring 3px ring/50.
 func g4Input(c *ui.Context, p *theme.Palette, v *string, placeholder string) ui.Element {
 	in := ui.TextInputBase(c, v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
-		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Radius(swCardRadius).
+		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Radius(radiusMd).
 		Border(1, p.Input).Padding(sgStep4, sgStep10).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))
@@ -244,7 +244,7 @@ func g4Input(c *ui.Context, p *theme.Palette, v *string, placeholder string) ui.
 // g4Area is Textarea: min-h-16 px-3 py-2.
 func g4Area(c *ui.Context, p *theme.Palette, v *string, placeholder string) ui.Element {
 	in := ui.TextAreaBase(c, v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
-		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).MinHeight(52).Radius(swCardRadius).
+		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).MinHeight(52).Radius(radiusMd).
 		Border(1, p.Input).Padding(sgStep6, sgStep10).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))

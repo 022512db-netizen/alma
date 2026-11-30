@@ -98,9 +98,9 @@ func fxEmojiNavRing(c *ui.Context, st *szEmojiState, i int, dark bool) {
 	if !st.fxNav.on(st.Q) || st.fxNav.i != i+1 {
 		return
 	}
-	col := ui.Hex("#6aa8de")
+	col := ui.Hex("#86a3be")
 	if dark {
-		col = ui.Hex("#3271b7")
+		col = ui.Hex("#5e7794")
 	}
 	ui.Box(c.Key("fxring")).Absolute().Top(-2).Left(-2).Size(34, 34).Radius(17).Border(2, col).PassThrough()
 }

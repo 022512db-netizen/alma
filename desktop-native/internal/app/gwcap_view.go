@@ -151,7 +151,7 @@ func gwcToolBtn(c *ui.Context, p *theme.Palette, fg ui.Color, icon *ui.SVG, labe
 		b.Background(p.Muted)
 		fg = p.Foreground
 	case b.Hovered() && !disabled:
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	// m3: disabled:opacity-50 is Disabled's own half alpha (mygo ownAlpha); an Opacity here dimmed it twice
 	b.Transition(colorFade(hoverDuration))
@@ -902,7 +902,7 @@ func (a *App) gwcPicker(c *ui.Context, p *theme.Palette, trig ui.Element, pk *gw
 			panel.AttachTo(trig, ui.AnchorTopRight, ui.AnchorBottomRight).Margin(0, 0, 4, 0)
 		}
 		panel.Padding(9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).Gap(9.75).Column().
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		if h := panel.Bounds().H; h > 0 {
 			pk.ph = h
 		}

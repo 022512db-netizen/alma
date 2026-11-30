@@ -36,7 +36,7 @@ func fa3ShikiBg(dark bool) ui.Color {
 		return ui.Hex(w2B16Light["base00"])
 	}
 	if dark {
-		return ui.Hex("#282c34")
+		return ui.Hex("#1d1e21")
 	}
 	return ui.Hex("#fafafa")
 }

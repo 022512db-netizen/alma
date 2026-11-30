@@ -199,7 +199,7 @@ func (a *App) whisperRow(c *ui.Context, p *theme.Palette, st *whisperState, w wh
 				fg := p.MutedForeground
 				if b.Hovered() {
 					fg = p.Destructive
-					b.Background(p.Muted.Alpha(0.5))
+					b.Background(rowHover(p))
 				}
 				fg = fadeColor(b, g5BtnFgKey{}, fg, hoverDuration)
 				b.Transition(colorFade(hoverDuration)).Children(func() {

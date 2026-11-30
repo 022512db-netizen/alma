@@ -336,7 +336,7 @@ func (a *App) artChangesTab(c *ui.Context, p *theme.Palette, s *artState) {
 			Label(i18n.T("common.refresh", "Refresh"))
 		fg := muted70
 		if rb.Hovered() {
-			rb.Background(p.Muted.Alpha(0.5))
+			rb.Background(rowHover(p))
 			fg = p.MutedForeground
 		}
 		rb.Transition(colorFade(hoverDuration))
@@ -398,7 +398,7 @@ func (a *App) artDiffItem(c *ui.Context, p *theme.Palette, s *artState, f *artDi
 		b := ui.ButtonBase(c.Key("row")).Justify(ui.Start).FillWidth().Padding(6.5, 9.75).Gap(6.5).AlignItems(ui.Center).Label(f.path).MinWidth(0)
 		switch {
 		case b.Hovered():
-			b.Background(p.Muted.Alpha(0.5))
+			b.Background(rowHover(p))
 		case open:
 			b.Background(p.Muted.Alpha(0.3))
 		}

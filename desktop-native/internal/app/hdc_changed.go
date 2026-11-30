@@ -202,7 +202,7 @@ func (a *App) hdcChangedStat(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id 
 	b := ui.ButtonBase(c.Key("chg-stat")).Height(iconBtn).Padding(0, 4.875, 0, 6.5).Radius(radiusXl).Gap(4.875).AlignItems(ui.Center).
 		Label(label + " +" + strconv.Itoa(add) + " −" + strconv.Itoa(del))
 	if b.Hovered() || shown {
-		b.Background(p.Muted.Alpha(.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	if b.Clicked() {
@@ -257,7 +257,7 @@ func (a *App) hdcChangedCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id 
 				row := ui.Row(c.Key("row")).FillWidth().Height(28).Padding(0, 6.5, 0, 0).AlignItems(ui.Center)
 				hovered := row.Hovered()
 				if hovered {
-					row.Background(p.Muted.Alpha(.5))
+					row.Background(rowHover(p))
 				}
 				row.Children(func() {
 					t := ui.ButtonBase(c.Key("toggle")).Grow(1).MinWidth(0).FillHeight().Padding(0, 0, 0, 9.75).Gap(6.5).AlignItems(ui.Center).Justify(ui.Start).Label(base)
@@ -303,7 +303,7 @@ func (a *App) hdcChangedCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id 
 		if len(shown) < len(files) {
 			more := ui.Row(c.Key("more")).Height(26).Padding(0, 9.75).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 			if more.Hovered() {
-				more.Background(p.Muted.Alpha(.5))
+				more.Background(rowHover(p))
 			}
 			if more.Clicked() {
 				if a.hdcChangedAll == nil {

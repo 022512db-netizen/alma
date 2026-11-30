@@ -45,7 +45,7 @@ func hdtPopover(c *ui.Context, p *theme.Palette, trig ui.Element, open *bool, pr
 		}
 		panel.Margin(4, 0, 0, 0).Width(w).Padding(pad).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
 			TextColor(p.PopoverForeground).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		ox := float32(0)
 		if end {
 			ox = 1

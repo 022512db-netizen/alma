@@ -426,7 +426,7 @@ func (a *App) spTooltip(c *ui.Context, p *theme.Palette, anchor ui.Element, key 
 	}
 	ui.Overlay(c, func() {
 		tip := ui.Row(c.Key(key)).Padding(4.875, 9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).AlignItems(ui.Center).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1)).PassThrough().
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p)).PassThrough().
 			AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 6, 0)
 		t.pres.radix(tip, t.open, 0, slide, 0.5, 1)
 		tip.Children(func() {

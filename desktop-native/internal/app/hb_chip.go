@@ -258,8 +258,8 @@ var (
 	hbZinc400  = ui.Hex("#9f9fa9")
 	hbZinc500  = ui.Hex("#71717b")
 	hbBlue200  = ui.Hex("#bedbff")
-	hbBlue400  = ui.Hex("#51a2ff")
-	hbBlue500  = ui.Hex("#2b7fff")
+	hbBlue400  = ui.Hex("#84a0c2")
+	hbBlue500  = ui.Hex("#7089b0")
 	hbWhite10  = ui.RGBA(255, 255, 255, 0.1)
 	hbModalBg  = ui.RGBA(28, 28, 30, 0.94)
 	hbModalDim = ui.RGBA(0, 0, 0, 0.35)
@@ -297,7 +297,7 @@ func (a *App) hbModal(c *ui.Context, p *theme.Palette) {
 			ui.Row(c).FillWidth().Radius(9.75).Border(1, hbWhite10).Background(ui.RGBA(255, 255, 255, 0.05)).Clip().
 				Padding(9.75, 9.75, 9.75, 9.75).Gap(9.75).AlignItems(ui.Center).Children(func() {
 				ui.Box(c).Size(29.25, 29.25).Shrink(0).Radius(6.5).Background(hbBlue500.Alpha(0.15)).
-					InsetShadow(0, 0, 0, 1, ui.RGBA(59, 130, 246, 0.25)).Center().Children(func() {
+					InsetShadow(0, 0, 0, 1, ui.RGBA(114, 138, 175, 0.25)).Center().Children(func() {
 					ui.Icon(c, hbIAccessibility).Size(16.25, 16.25).TextColor(hbBlue400)
 				})
 				ui.Column(c).Grow(1).MinWidth(0).Children(func() {

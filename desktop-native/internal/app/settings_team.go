@@ -31,8 +31,8 @@ func init() {
 var (
 	teamInviteLinkRE = regexp.MustCompile(`^https?://\S+#\S+$`)
 	teamGravatarRE   = regexp.MustCompile(`^[a-f0-9]{64}$`)
-	teamTints        = []ui.Color{ui.Hex("#d78f83"), ui.Hex("#c29e61"), ui.Hex("#86b37d"), ui.Hex("#56b6bb"), ui.Hex("#84a6dd"), ui.Hex("#be92c8")}
-	teamOnline       = ui.Hex("#3fc168") // oklch(0.72 0.17 150)
+	teamTints        = []ui.Color{ui.Hex("#be9790"), ui.Hex("#b29f80"), ui.Hex("#92aa8d"), ui.Hex("#7eacae"), ui.Hex("#91a3c1"), ui.Hex("#b098b5")}
+	teamOnline       = ui.Hex("#87ad8e") // oklch(0.72 0.17 150)
 )
 
 type teamState struct {
@@ -870,7 +870,7 @@ func (a *App) teamMemberRow(c *ui.Context, p *theme.Palette, st *teamState, name
 	row := ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Padding(sgIconX, sgInlineX).Margin(0, -sgInlineX).Radius(swCardRadius)
 	hover := row.Hovered()
 	if hover {
-		row.Background(p.Muted.Alpha(0.4))
+		row.Background(rowHover(p))
 	}
 	row.Children(func() {
 		av := a.teamAvatar(c.Key("av"), st, name, avatar, 22)
@@ -1096,7 +1096,7 @@ func (a *App) teamPolicy(c *ui.Context, p *theme.Palette, st *teamState, last bo
 			teamField(c.Key("f-topics"), p, T("team.settings.topicsLabel", ""), func() {
 				ta := ui.TextAreaBase(c.Key("tm-topics"), &st.topicsText).Placeholder("onboarding\nalma://project/…").
 					PlaceholderColor(p.MutedForeground.Alpha(0.6)).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
-					MinHeight(2*16.25+13+2).Padding(sgFieldY, sgInputPadX).Radius(swCardRadius).Border(1, p.Input)
+					MinHeight(2*16.25+13+2).Padding(sgFieldY, sgInputPadX).Radius(radiusMd).Border(1, p.Input)
 				if p.Dark {
 					ta.Background(p.Input.Alpha(0.3))
 				}

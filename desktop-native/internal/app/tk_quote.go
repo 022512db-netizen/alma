@@ -279,7 +279,7 @@ func (a *App) tkQuotePopupView(c *ui.Context, p *theme.Palette, s *artState) {
 	ui.Overlay(c, func() {
 		pop := ui.Row(c.Key("tk-quote-popup")).Absolute().Top(top).Left(left).Wrap().AlignItems(ui.Stretch).
 			Radius(radiusMd).Border(1, p.Border).Background(p.Popover).Clip().Role(ui.RoleToolbar).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		if capW > 0 {
 			pop.MaxWidth(capW)
 		}

@@ -54,7 +54,7 @@ const (
 
 var (
 	tdEaseOut = ui.CubicBezier(.23, 1, .32, 1)
-	tdAmber   = ui.Hex("#f59e0b")
+	tdAmber   = ui.Hex("#c8a986")
 )
 
 type (
@@ -294,7 +294,7 @@ func (a *App) tdQuiet(c *ui.Context, p *theme.Palette, seg int, rows []api.Today
 	fg := p.MutedForeground
 	if b.Hovered() {
 		fg = p.Foreground
-		b.Background(p.Muted.Alpha(.5))
+		b.Background(rowHover(p))
 	}
 	fg = fadeColor(b, tdFgKey{}, fg, hoverDuration)
 	rot := b.AnimateWith(tdChevKey{}, boolf(open), 200*time.Millisecond, tdEaseOut)
@@ -317,14 +317,14 @@ func (a *App) tdQuiet(c *ui.Context, p *theme.Palette, seg int, rows []api.Today
 func tdStatusFg(p *theme.Palette, status string) ui.Color {
 	if status == "failed" {
 		if p.Dark {
-			return ui.Hex("#cf8b74")
+			return ui.Hex("#b89386")
 		}
-		return ui.Hex("#a65a45")
+		return ui.Hex("#926d62")
 	}
 	if p.Dark {
-		return ui.Hex("#fbbf24")
+		return ui.Hex("#d3bf95")
 	}
-	return ui.Hex("#d97706")
+	return ui.Hex("#b08b70")
 }
 
 // tdDetail is a row's second line. A failure is said in the reader's

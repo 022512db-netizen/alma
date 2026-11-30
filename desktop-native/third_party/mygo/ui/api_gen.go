@@ -5893,6 +5893,16 @@ func (_handle Element) Settled(key any) bool {
 	return _node.Settled(key)
 }
 
+// FloatShadow is Shadow for what floats over the window (a menu, a
+// popover): kept while FlatShadows is set, as a flat theme still lifts them.
+func (_handle Element) FloatShadow(x float32, y float32, blur float32, spread float32, c Color) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	return wrapElement(_node.FloatShadow(x, y, blur, spread, c))
+}
+
 // Shadow adds a box shadow, offset by x and y, blurred by blur and grown by
 // spread DIPs. As CSS's box-shadow, it shows only outside the box: a
 // translucent background does not show it through.

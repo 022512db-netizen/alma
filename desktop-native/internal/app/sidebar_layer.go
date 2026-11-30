@@ -26,8 +26,8 @@ type (
 )
 
 var (
-	sbSky   = ui.Hex("#38bdf8") // sky-400
-	sbAmber = ui.Hex("#f59e0b") // amber-500
+	sbSky   = ui.Hex("#88b1c8") // sky-400
+	sbAmber = ui.Hex("#c8a986") // amber-500
 
 	// sbIStarFill is Lucide's Star filled (fill-current).
 	sbIStarFill = lucide(`<path fill="currentColor" d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/>`)
@@ -94,6 +94,10 @@ func (a *App) sbLayer(c *ui.Context, p *theme.Palette) {
 		ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(s.fv.layerW + sbClipOut).Clip().Children(func() {
 			a.sidebar(c, p, op)
 		})
+		if !w3On() { // sbFlat's hairline, where the sidebar meets the chat
+			ui.Box(c.Key("sbRule")).Absolute().Left(min(s.fv.layerW, w) + sidebarMargin - 1).Top(0).Bottom(0).Width(1).
+				Background(p.SidebarBorder).Opacity(op).IgnoreInput(true)
+		}
 	})
 }
 
@@ -240,4 +244,18 @@ func (a *App) sbSaveWidth(w float32) {
 		return
 	}
 	a.sbSaveUI(map[string]any{"sidebarWidth": w})
+}
+
+// sbFlat lays the sidebar flat against the window's left edge in its own
+// quiet tint: no floating card and no shadow, whose grey smudge read as
+// dirt on a light window. A hairline (sbLayer's sbRule) parts it from the
+// chat. Its content keeps its place: the margin the card floated in
+// becomes padding.
+func sbFlat(card ui.Element, p *theme.Palette, w float32) {
+	if w3On() {
+		return
+	}
+	card.Left(0).Top(0).Bottom(0).Width(w+sidebarMargin).
+		Padding(sidebarMargin, 0, sidebarMargin, sidebarMargin).
+		Radius(0).Border(0, ui.Transparent).NoShadow().Background(p.Sidebar)
 }

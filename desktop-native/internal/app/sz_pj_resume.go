@@ -327,7 +327,7 @@ func (a *App) szPjResumeHeader(c *ui.Context, p *theme.Palette, r *szPjResume, s
 				if on {
 					bg, fg, icon = g5Amber500.Alpha(0.15), g5Amber600, cmpStarFill
 					if p.Dark {
-						fg = ui.Hex("#ffb900")
+						fg = ui.Hex("#d3bb93")
 					}
 				} else if b.Hovered() {
 					fg = p.Foreground

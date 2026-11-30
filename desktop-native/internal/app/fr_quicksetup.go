@@ -151,7 +151,7 @@ func (a *App) frQsKeyRow(c *ui.Context, p *theme.Palette, st *frQsState) {
 				b.Background(p.Muted).Border(1, p.Foreground.Alpha(0.25))
 				fg = p.Foreground
 			case b.Hovered():
-				b.Background(p.Muted.Alpha(0.5)).Border(1, ui.Transparent)
+				b.Background(rowHover(p)).Border(1, ui.Transparent)
 				fg = p.Foreground
 			default:
 				b.Border(1, ui.Transparent)

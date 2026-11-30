@@ -159,7 +159,7 @@ func (a *App) peopleRow(c *ui.Context, p *theme.Palette, st *peopleState, pp api
 		box.Children(func() {
 			btn := ui.ButtonBase(c.Key("toggle")).Gap(sgListItemPad).AlignItems(ui.Center).Padding(sgListItemPad).Label(pp.Name).FillWidth()
 			if btn.Hovered() {
-				btn.Background(p.Muted.Alpha(0.5))
+				btn.Background(rowHover(p))
 			}
 			btn.Transition(colorFade(hoverDuration)).Children(func() {
 				icon := siPeopleChevronRight
@@ -300,10 +300,10 @@ func peopleBadges(c *ui.Context, p *theme.Palette, fm api.PersonFrontmatter) {
 		return light
 	}
 	if fm.TelegramID != "" {
-		bs = append(bs, badge{siPeopleSend, "TG", g5Blue500, pick(g5Blue600, ui.Hex("#51a2ff"))})
+		bs = append(bs, badge{siPeopleSend, "TG", g5Blue500, pick(g5Blue600, ui.Hex("#84a0c2"))})
 	}
 	if fm.DiscordID != "" || fm.DiscordUsername != "" {
-		bs = append(bs, badge{siPeopleMessageCircle, "Discord", g5Indigo500, pick(ui.Hex("#4f39f6"), ui.Hex("#7c86ff"))})
+		bs = append(bs, badge{siPeopleMessageCircle, "Discord", g5Indigo500, pick(ui.Hex("#626995"), ui.Hex("#8b92bb"))})
 	}
 	if fm.FeishuID != "" {
 		bs = append(bs, badge{siPeopleMessageCircle, "Feishu", g5Green500, pick(g5Green600, g5Green400)})

@@ -80,7 +80,7 @@ func (a *App) artHdAgentTab(c *ui.Context, p *theme.Palette, s *artState, agent 
 		b.Background(p.Background)
 		fg = p.Foreground
 	case b.Hovered():
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 		fg = p.Foreground
 	}
 	b.Transition(colorFade(hoverDuration))

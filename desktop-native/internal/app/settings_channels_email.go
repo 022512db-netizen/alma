@@ -17,9 +17,9 @@ import (
 // form) and the inbox card with its status filter, expandable items and
 // draft confirm-send.
 
-var chEmerald = ui.Hex("#059669")  // text-emerald-600
-var chEmerald5 = ui.Hex("#10b981") // bg-emerald-500
-var chAmber = ui.Hex("#d97706")    // text-amber-600
+var chEmerald = ui.Hex("#648c79")  // text-emerald-600
+var chEmerald5 = ui.Hex("#7ba791") // bg-emerald-500
+var chAmber = ui.Hex("#b08b70")    // text-amber-600
 
 type chEmailForm struct {
 	name, email, imapHost, imapPort, smtpHost, smtpPort, username, password string
@@ -643,7 +643,7 @@ func (a *App) chEmailDetail(c *ui.Context, p *theme.Palette, em *chEmailState, i
 			if p.Dark {
 				bg = ui.Hex("#451a03").Alpha(0.2)
 			}
-			ui.Column(c.Key("draft")).Gap(sgTight).Padding(sgInlineX).Radius(radiusMd).Border(1, ui.Hex("#fcd34d").Alpha(0.6)).Background(bg).Children(func() {
+			ui.Column(c.Key("draft")).Gap(sgTight).Padding(sgInlineX).Radius(radiusMd).Border(1, ui.Hex("#dacca2").Alpha(0.6)).Background(bg).Children(func() {
 				ui.Text(c, T("channels.email.draftTo", "To: {{to}}", "to", strings.Join(d.Draft.To, ", "))+" — "+d.Draft.Subject).
 					FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground)
 				ui.Scroll(c.Key("draft-body")).MaxHeight(104).Children(func() {

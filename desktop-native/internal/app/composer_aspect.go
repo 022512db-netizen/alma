@@ -107,7 +107,7 @@ func (a *App) cmpAspectRow(c *ui.Context, p *theme.Palette, o string, sel, disab
 	}
 	row := ui.ButtonBase(c).Padding(4.875, 6.5).Gap(6.5).Radius(radiusMd).AlignItems(ui.Center).Label(label).Disabled(disabled)
 	if row.Hovered() && !disabled {
-		row.Background(p.Muted.Alpha(0.5))
+		row.Background(rowHover(p))
 	}
 	fg := p.Foreground
 	if sel {

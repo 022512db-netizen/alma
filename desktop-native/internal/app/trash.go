@@ -270,7 +270,7 @@ func (a *App) trashRow(c *ui.Context, p *theme.Palette, t api.TrashedThread, now
 	busy := s.busy[t.ID]
 	row := ui.Row(c.Key(t.ID)).FillWidth().Gap(9.75).Padding(6.5, 6.5).Radius(swCardRadius).AlignItems(ui.Center)
 	if row.Hovered() {
-		row.Background(p.Muted.Alpha(0.5))
+		row.Background(rowHover(p))
 	}
 	row.Transition(colorFade(hoverDuration))
 	row.Children(func() {

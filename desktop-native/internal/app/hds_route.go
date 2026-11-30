@@ -261,8 +261,8 @@ func hdsShortTime(t, now int64) string {
 }
 
 var (
-	hdsOrange500  = ui.Hex("#f97316")
-	hdsEmerald500 = ui.Hex("#10b981")
+	hdsOrange500  = ui.Hex("#bf927c")
+	hdsEmerald500 = ui.Hex("#7ba791")
 )
 
 // hdsStatusDot is StatusDot: 7px (5.69), orange with a ping while

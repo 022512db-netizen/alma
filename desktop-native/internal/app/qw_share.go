@@ -814,7 +814,7 @@ func (a *App) qwShareToast(c *ui.Context, p *theme.Palette, s *qwShare) {
 		op = float32(left) / float32(200*time.Millisecond)
 	}
 	ui.Row(c.Key("sh-toast")).Absolute().Right(13).Bottom(13).Width(290).Padding(13).Gap(6.5).Radius(radiusMd+2).
-		Background(p.Popover).Border(1, p.Border).Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.1)).Opacity(op).AlignItems(ui.Center).
+		Background(p.Popover).Border(1, p.Border).FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p)).Opacity(op).AlignItems(ui.Center).
 		Children(func() {
 			ui.Text(c, s.toast).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.PopoverForeground).Grow(1)
 		})

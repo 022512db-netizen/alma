@@ -442,9 +442,9 @@ func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outF
 	b := ui.ButtonBase(c).FillWidth().Height(42).Padding(0, 6.5).Gap(9.75).Radius(8).AlignItems(ui.Center).Label(name)
 	switch {
 	case on:
-		b.Background(p.Foreground.Alpha(.06))
+		b.Background(p.Foreground.Alpha(.09))
 	case b.Hovered():
-		b.Background(p.Foreground.Alpha(.035))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	if b.Clicked() {
@@ -496,13 +496,13 @@ func outKind(name string) (label string, kind int) {
 func outTint(p *theme.Palette, kind int) ui.Color {
 	switch kind {
 	case 1:
-		return ui.Hex("#14b8a6")
+		return ui.Hex("#78a9a0")
 	case 2:
-		return ui.Hex("#f97316")
+		return ui.Hex("#bf927c")
 	case 3:
-		return ui.Hex("#3b82f6")
+		return ui.Hex("#728aaf")
 	case 4:
-		return ui.Hex("#eab308")
+		return ui.Hex("#c7b48b")
 	}
 	return p.MutedForeground
 }
@@ -513,7 +513,7 @@ func outBadge(c *ui.Context, p *theme.Palette, name string, size float32) {
 	tint := outTint(p, kind)
 	fg := tint
 	if kind == 4 && !p.Dark {
-		fg = ui.Hex("#a16207")
+		fg = ui.Hex("#8d7156")
 	}
 	fs := float32(8.5)
 	if len(label) > 3 {

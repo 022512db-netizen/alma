@@ -345,7 +345,7 @@ func (a *App) hdtRemoteBrowserTabs(c *ui.Context, p *theme.Palette, st *hdtBrows
 			case active:
 				chip.Background(p.Muted)
 			case chip.Hovered():
-				chip.Background(p.Muted.Alpha(0.5))
+				chip.Background(rowHover(p))
 			}
 			if chip.Clicked() && !active {
 				st.live.ViewTab(t.ID)

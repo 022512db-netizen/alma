@@ -202,7 +202,7 @@ func (a *App) cmpStashBar(c *ui.Context, p *theme.Palette, key string, text *str
 			fg := p.MutedForeground
 			if b.Hovered() {
 				fg = p.Foreground
-				b.Background(p.Muted.Alpha(.5))
+				b.Background(rowHover(p))
 			}
 			b.Transition(colorFade(hoverDuration))
 			b.Children(func() {

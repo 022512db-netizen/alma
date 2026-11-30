@@ -463,7 +463,7 @@ func (a *App) bpBar(c *ui.Context, p *theme.Palette, s *artState, w *bpWs, t *bp
 				}
 				icon, ifg := bpIGlobe, p.MutedForeground
 				if strings.HasPrefix(t.url, "https://") {
-					icon, ifg = bpILock, ui.Hex("#22c55e")
+					icon, ifg = bpILock, ui.Hex("#87ae8d")
 				}
 				if a.rcRemote() || w.host != "" {
 					// rc_net.go: pages load through the chat's computer.

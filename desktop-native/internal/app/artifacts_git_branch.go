@@ -149,7 +149,7 @@ func (a *App) artGBranchPicker(c *ui.Context, p *theme.Palette, s *artState, bra
 	b := ui.ButtonBase(c.Key("art-git-branch")).Height(22.75).Padding(0, 8.125).Gap(4.875).Radius(radiusXl).
 		AlignItems(ui.Center).Shrink(0).Label(name)
 	if b.Hovered() || st.branchOpen {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	b.Children(func() {
@@ -176,7 +176,7 @@ func (a *App) artGBranchPicker(c *ui.Context, p *theme.Palette, s *artState, bra
 		panel.AttachTo(b, ui.AnchorBottomStart, ui.AnchorTopStart).Margin(4, 0, 0, 0)
 		st.branchPres.radix(panel, open, 0, -slide, 0, 0)
 		panel.Width(208).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).Clip().
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		panel.Children(func() {
 			ui.Row(c).FillWidth().Padding(6.5).Gap(4.875).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				create := func() {

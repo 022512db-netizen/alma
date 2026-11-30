@@ -264,7 +264,7 @@ func netSResult(c *ui.Context, p *theme.Palette, r *api.NetSProxyResult) {
 		if r.LatencyMs != nil {
 			lat = strconv.FormatInt(*r.LatencyMs, 10)
 		}
-		col := ui.Hex("#16a34a")
+		col := ui.Hex("#709476")
 		ui.Row(c).AlignItems(ui.Center).Gap(sgTextY).Children(func() {
 			ui.Text(c, T("settings.network.testProxySuccess", "Proxy OK · {{latency}} ms {{ip}}", "latency", lat, "ip", r.IP)).
 				FontSize(textSm).LineHeight(lhSm).TextColor(col)
@@ -279,7 +279,7 @@ func netSResult(c *ui.Context, p *theme.Palette, r *api.NetSProxyResult) {
 		msg = *r.Error
 	}
 	ui.Text(c, T("settings.network.testProxyFailed", "Proxy failed: {{message}}", "message", msg)).
-		FontSize(textSm).LineHeight(lhSm).TextColor(ui.Hex("#dc2626")).MaxLines(2).Shrink(1)
+		FontSize(textSm).LineHeight(lhSm).TextColor(ui.Hex("#a16e67")).MaxLines(2).Shrink(1)
 }
 
 // netSTestProxy is handleTestProxy: the proxy as it is edited goes to

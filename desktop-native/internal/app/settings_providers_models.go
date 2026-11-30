@@ -448,7 +448,7 @@ func (a *App) provModelList(c *ui.Context, p *theme.Palette, st *provState, prov
 				}
 				hov := row.Hovered()
 				if hov {
-					row.Background(p.Muted.Alpha(0.5))
+					row.Background(rowHover(p))
 				}
 				if !row.InView() {
 					row.Children(func() {})
@@ -505,7 +505,7 @@ func (a *App) provModelRow(c *ui.Context, p *theme.Palette, st *provState, prov 
 		star := ui.ButtonBase(c.Key("star")).Size(19.5, 19.5).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(tip).Tooltip(tip)
 		sh := star.Hovered()
 		if sh {
-			star.Background(p.Muted.Alpha(0.5))
+			star.Background(rowHover(p))
 		}
 		if !starred && !hov {
 			star.Opacity(0)
@@ -545,7 +545,7 @@ func provRowIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, tip string, dest
 	}
 	h := b.Hovered()
 	if h {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	return b.Children(func() {
 		col := p.MutedForeground
@@ -1115,7 +1115,7 @@ func (a *App) provOptsCaps(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 				b := ui.ButtonBase(c.Key("reset")).Height(19.5).Padding(0, sgIconX).Radius(radiusMd).Gap(sgTextY).AlignItems(ui.Center).Label(label)
 				h := b.Hovered()
 				if h {
-					b.Background(p.Muted.Alpha(0.5))
+					b.Background(rowHover(p))
 				}
 				b.Children(func() {
 					col := muted

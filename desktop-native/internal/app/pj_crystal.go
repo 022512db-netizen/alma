@@ -106,7 +106,7 @@ func (a *App) pjCrystalDock(c *ui.Context, p *theme.Palette) {
 		panel.AttachTo(b, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 4, 0)
 		st.pres.radix(panel, open, 0, slide, 0, 1)
 		panel.Width(208).Padding(6.5).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		panel.Children(func() { a.pjDockBody(c, p) })
 	})
 	if open && !shown {
@@ -483,7 +483,7 @@ func (a *App) pjCrystalChecklist(c *ui.Context, p *theme.Palette, d *api.PjCryst
 				b := ui.ButtonBase(c.Key("prefill")).Height(19.5).Padding(0, 6.5).Gap(3.25).Radius(swCardRadius).AlignItems(ui.Center).
 					Label(T("crystal.prefill", "AI prefill (draft only)")).Disabled(dis)
 				if b.Hovered() && !dis {
-					b.Background(p.Muted.Alpha(0.5))
+					b.Background(rowHover(p))
 				}
 				b.Children(func() {
 					if st.prefilling {
@@ -535,7 +535,7 @@ func (a *App) pjCrystalChecklist(c *ui.Context, p *theme.Palette, d *api.PjCryst
 							ui.Text(c, T("crystal.fieldMissing", "missing value or source")).FontSize(10).TextColor(p.MutedForeground.Alpha(0.7))
 						}
 						if conflicted[field] {
-							amber := ui.Hex("#d97706")
+							amber := ui.Hex("#b08b70")
 							ui.Row(c).AlignItems(ui.Center).Gap(1.625).Children(func() {
 								ui.Icon(c, pjiAlertTriangle).Size(10, 10).TextColor(amber)
 								ui.Text(c, T("crystal.fieldConflict", "unresolved conflict")).FontSize(10).TextColor(amber)
@@ -630,7 +630,7 @@ func (a *App) pjMaterialRow(c *ui.Context, p *theme.Palette, crystalID string, m
 			Radius(radiusSm).Padding(1.625, 3.25).Disabled(!canOpen).Label(label)
 		hot := b.Hovered() && canOpen
 		if hot {
-			b.Background(p.Muted.Alpha(0.5))
+			b.Background(rowHover(p))
 		}
 		b.Children(func() {
 			ui.Text(c, kind).Font(theme.FontMono).FontSize(10).LineHeight(1.54).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)

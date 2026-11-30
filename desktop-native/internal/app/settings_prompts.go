@@ -254,11 +254,11 @@ func (a *App) settingsPrompts(c *ui.Context, p *theme.Palette) {
 func (a *App) promptsList(c *ui.Context, p *theme.Palette, st *promptsState) {
 	edge, hoverBg, dragBg := ui.Hex("#e5e7eb"), ui.Hex("#f9fafb"), ui.Hex("#f3f4f6")
 	grip, gripHover, mono := ui.Hex("#99a1af"), ui.Hex("#4a5565"), ui.Hex("#99a1af")
-	red, redHover, redBg := ui.Hex("#fb2c36"), ui.Hex("#e7000b"), ui.Hex("#fef2f2")
+	red, redHover, redBg := ui.Hex("#b37c77"), ui.Hex("#a46f67"), ui.Hex("#fef2f2")
 	if p.Dark {
 		edge, hoverBg, dragBg = ui.Hex("#404040"), ui.Hex("#262626").Alpha(0.5), ui.Hex("#262626")
 		gripHover = ui.Hex("#d1d5dc")
-		redBg = ui.Hex("#460809").Alpha(0.2)
+		redBg = ui.Hex("#3e1f1c").Alpha(0.2)
 	}
 	anyDragging := false
 	ui.Column(c).Gap(sgIconX).Children(func() {
@@ -361,7 +361,7 @@ func (a *App) promptsDialogs(c *ui.Context, p *theme.Palette, st *promptsState) 
 				}
 			})
 			if st.err != "" {
-				ui.Text(c, st.err).FontSize(textSm).LineHeight(lhSm).TextColor(ui.Hex("#fb2c36"))
+				ui.Text(c, st.err).FontSize(textSm).LineHeight(lhSm).TextColor(ui.Hex("#b37c77"))
 			}
 		})
 		g3DialogFooter(c, func() {

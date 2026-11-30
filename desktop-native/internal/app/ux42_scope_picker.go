@@ -206,7 +206,7 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		panel.Margin(0, 0, 4, 0)
 		panel.Width(234).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		st.pres.radix(panel, open, 0, slide, 0, 1)
 		panel.Children(func() {
 			ui.Row(c).Padding(0, 9.75).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
@@ -357,7 +357,7 @@ func (a *App) ux42SpaceMenu(c *ui.Context, p *theme.Palette, row ui.Element, pro
 	ui.PopoverBase(c, row, &shown, func(panel ui.Element) {
 		panel.AttachTo(row, ui.AnchorEnd, ui.AnchorStart).MarginStart(6)
 		panel.Width(176).Padding(3.25).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		panel.Children(func() {
 			ui.Text(c, i18n.T("sidebar.contextMenu.spaceMove", "Workspace")).Padding(4.875, 6.5).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground)
 			for _, sp := range a.ux72Spaces() {

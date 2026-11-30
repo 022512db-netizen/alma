@@ -159,7 +159,7 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 				AlignItems(ui.Center).Label(pane.ConversationTitle())
 			szTitleTip(c, p, b, hdcSubtitle(pane)) // z6: title=, the system tooltip
 			if b.Hovered() || ps.menuOpen {
-				b.Background(p.Foreground.Alpha(.04))
+				b.Background(rowHover(p))
 			}
 			b.Transition(colorFade(hoverDuration))
 			b.Children(title)

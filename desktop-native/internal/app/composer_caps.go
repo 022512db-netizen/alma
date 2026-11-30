@@ -50,8 +50,8 @@ var (
 		}
 		return cmpFramerEase(u)
 	}
-	cmpEmerald = ui.RGBA(5, 150, 105, 0.7) // text-emerald-600/70
-	cmpRed500  = ui.RGBA(239, 68, 68, 1)
+	cmpEmerald = ui.RGBA(100, 140, 121, 0.7) // text-emerald-600/70
+	cmpRed500  = ui.RGBA(177, 125, 120, 1)
 )
 
 var cmpToolIcons = map[string]*ui.SVG{
@@ -481,7 +481,7 @@ func (a *App) cmpToolRow(c *ui.Context, p *theme.Palette, key string, sel cmpSel
 	row := ui.ButtonBase(c).Margin(0, -6.5).Padding(4.875, 6.5).Gap(9.75).Radius(radiusMd).AlignItems(ui.Start).
 		Label(t.label).Disabled(disabled)
 	if row.Hovered() && !disabled {
-		row.Background(p.Muted.Alpha(0.5))
+		row.Background(rowHover(p))
 	}
 	row.Transition(colorFade(hoverDuration)).Children(func() {
 		cmpCheckBox(c, p, checked)
@@ -510,7 +510,7 @@ func (a *App) cmpToolCell(c *ui.Context, p *theme.Palette, key string, sel cmpSe
 		cell.Background(p.Primary.Alpha(0.2)).Shadow(0, 0, 0, 1, p.Primary.Alpha(0.3))
 	}
 	if cell.Hovered() && !disabled {
-		cell.Background(p.Muted.Alpha(0.5))
+		cell.Background(rowHover(p))
 	}
 	cell.Transition(colorFade(rowDuration))
 	fg = fadeColor(cell, fgKey{}, fg, rowDuration)
@@ -597,7 +597,7 @@ func (a *App) cmpCapsMCP(c *ui.Context, p *theme.Palette, key string, disabled b
 	ui.Column(c).Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
 		hdr := ui.Row(c).AlignItems(ui.Center).Padding(0, 13, 0, 0)
 		if hdr.Hovered() {
-			hdr.Background(p.Muted.Alpha(0.5))
+			hdr.Background(rowHover(p))
 		}
 		hdr.Transition(colorFade(hoverDuration)).Children(func() {
 			tg := ui.ButtonBase(c).Grow(1).Padding(8.125, 0, 8.125, 13).Gap(4.875).Justify(ui.Start).AlignItems(ui.Center).
@@ -623,7 +623,7 @@ func (a *App) cmpCapsMCP(c *ui.Context, p *theme.Palette, key string, disabled b
 					Label(rl).Disabled(a.cmp.capsRefresh)
 				a.mrTooltip(c, p, rb, "mcp-refresh", mrBottom, 0, !a.cmp.capsRefresh, func() { mrTipText(c, p, rl) }) // mr_tips.go
 				if rb.Hovered() && !a.cmp.capsRefresh {
-					rb.Background(p.Muted.Alpha(0.5))
+					rb.Background(rowHover(p))
 				}
 				spin := a.cmp.capsRefresh
 				rb.Transition(colorFade(hoverDuration)).Children(func() {
@@ -728,7 +728,7 @@ func (a *App) cmpMCPRow(c *ui.Context, p *theme.Palette, key string, s api.MCSer
 	row := ui.Row(c).Gap(8.125).Padding(4.875, 6.5).Radius(radiusMd).AlignItems(ui.Center)
 	switch {
 	case row.Hovered():
-		row.Background(p.Muted.Alpha(0.5))
+		row.Background(rowHover(p))
 	case on:
 		row.Background(p.Muted.Alpha(0.6))
 	}
@@ -928,7 +928,7 @@ func (a *App) cmpSkillsPanel(c *ui.Context, p *theme.Palette, key string, sel cm
 func (a *App) cmpSkillRow(c *ui.Context, p *theme.Palette, key string, sel cmpSel, s api.SKSkill, checked, disabled bool) {
 	row := ui.ButtonBase(c).Padding(4.875, 6.5).Gap(6.5).Radius(3.25).AlignItems(ui.Start).Label(s.Name).Disabled(disabled)
 	if row.Hovered() && !disabled {
-		row.Background(p.Muted.Alpha(0.5))
+		row.Background(rowHover(p))
 	}
 	row.Children(func() {
 		ui.Box(c).Margin(1.625, 0, 0, 0).Children(func() { cmpCheckBox(c, p, checked) })

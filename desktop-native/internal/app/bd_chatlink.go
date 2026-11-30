@@ -169,7 +169,7 @@ func (a *App) hdcBoardCrumb(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hd
 			Gap(4.875).AlignItems(ui.Center).Label(i18n.T("board.openBoard", "Open board {{name}}", "name", bd.Name))
 		fg := p.MutedForeground
 		if b.Hovered() {
-			b.Background(p.Foreground.Alpha(.04))
+			b.Background(rowHover(p))
 			fg = p.Foreground
 		}
 		b.Transition(colorFade(hoverDuration))
@@ -198,7 +198,7 @@ func (a *App) hdcBoardContext(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it
 		fg = p.MutedForeground
 	}
 	if b.Hovered() {
-		b.Background(p.Foreground.Alpha(.04))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)

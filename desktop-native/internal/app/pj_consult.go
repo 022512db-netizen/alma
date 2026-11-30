@@ -290,7 +290,7 @@ func (a *App) pjConsultPane(c *ui.Context, p *theme.Palette, ws *api.Workspace) 
 						Label(lbl).Tooltip(T("projectCard.consult.draftTitle", "")).Disabled(disabled)
 					fg := p.MutedForeground
 					if b.Hovered() && !disabled {
-						b.Background(p.Muted.Alpha(0.5))
+						b.Background(rowHover(p))
 						fg = p.Foreground
 					}
 					b.Children(func() {
@@ -313,10 +313,10 @@ func (a *App) pjConsultPane(c *ui.Context, p *theme.Palette, ws *api.Workspace) 
 			ui.Row(c).Margin(4.875, 0, 0, 0).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 				hasDraft := st.dirty || st.cfgEditing
 				ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
-					dot := ui.Hex("#10b981").Alpha(0.8)
+					dot := ui.Hex("#7ba791").Alpha(0.8)
 					lbl := T("projectCard.consult.seesSaved", "Sees the saved card")
 					if hasDraft {
-						dot, lbl = ui.Hex("#f59e0b"), T("projectCard.consult.seesDraft", "Sees your unsaved draft")
+						dot, lbl = ui.Hex("#c8a986"), T("projectCard.consult.seesDraft", "Sees your unsaved draft")
 					}
 					ui.Box(c).Size(4.875, 4.875).Radius(2.5).Background(dot)
 					ui.Text(c, lbl).FontSize(8.9375).TextColor(p.MutedForeground)

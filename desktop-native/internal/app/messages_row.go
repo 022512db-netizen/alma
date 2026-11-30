@@ -639,12 +639,12 @@ func (a *App) msgResourceCard(c *ui.Context, p *theme.Palette, r msgResource) {
 }
 
 func (a *App) msgLocationBadge(c *ui.Context, p *theme.Palette, loc string) {
-	dot, key, fb := ui.Hex("#fe9a00"), "chat.endResource.locationTemp", "Temp"
+	dot, key, fb := ui.Hex("#cba887"), "chat.endResource.locationTemp", "Temp"
 	switch loc {
 	case "project":
-		dot, key, fb = ui.Hex("#2b7fff"), "chat.endResource.locationProject", "Project"
+		dot, key, fb = ui.Hex("#7089b0"), "chat.endResource.locationProject", "Project"
 	case "global":
-		dot, key, fb = ui.Hex("#8e51ff"), "chat.endResource.locationGlobal", "Global"
+		dot, key, fb = ui.Hex("#857ba9"), "chat.endResource.locationGlobal", "Global"
 	}
 	ui.Row(c).Shrink(0).Gap(3.25).AlignItems(ui.Center).Radius(999).Border(1, p.Border).
 		Background(p.Foreground.Alpha(.04)).Padding(2, 4.875).Children(func() {

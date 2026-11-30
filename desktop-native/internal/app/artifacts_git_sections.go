@@ -302,7 +302,7 @@ func (a *App) artGFileItem(c *ui.Context, p *theme.Palette, s *artState, f api.A
 	row := ui.Row(c).FillWidth().Padding(3.25, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).MinWidth(0)
 	hov := row.Hovered()
 	if hov {
-		row.Background(p.Muted.Alpha(0.5))
+		row.Background(rowHover(p))
 	}
 	row.Transition(colorFade(hoverDuration))
 	if busy {
@@ -449,7 +449,7 @@ func (a *App) artGStashRow(c *ui.Context, p *theme.Palette, s *artState, sh api.
 	row := ui.Row(c).FillWidth().Padding(4.875, 6.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).MinWidth(0)
 	hov := row.Hovered()
 	if hov {
-		row.Background(p.Muted.Alpha(0.5))
+		row.Background(rowHover(p))
 	}
 	row.Children(func() {
 		msg := sh.Message
@@ -508,7 +508,7 @@ func (a *App) artGStashPush(c *ui.Context, p *theme.Palette, s *artState) {
 	b := ui.ButtonBase(c.Key("art-git-stash-add")).Size(26, 16.25).Radius(radiusXl).Justify(ui.Center).AlignItems(ui.Center).
 		Label(label).Tooltip(label).Shrink(0)
 	if b.Hovered() || st.stashPop {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	b.Children(func() { ui.Icon(c, artGIPlus).Size(9.75, 9.75).TextColor(p.Foreground) })
@@ -545,7 +545,7 @@ func (a *App) artGStashPush(c *ui.Context, p *theme.Palette, s *artState) {
 		panel.AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd).Margin(4, 0, 0, 0)
 		st.stashPres.radix(panel, open, 0, -slide, 1, 0)
 		panel.Width(208).Padding(6.5).Gap(6.5).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		panel.Children(func() {
 			in := artGInput(c.Key("art-git-stashmsg"), p, &st.stashMsg, i18n.T("artifactsUi.stashMessagePlaceholder", "Stash message (optional)"), 22.75).
 				FillWidth().OnSubmit(push)
@@ -597,7 +597,7 @@ func (a *App) artGHistory(c *ui.Context, p *theme.Palette, s *artState) {
 					mb := ui.ButtonBase(c.Key("more")).FillWidth().Height(22.75).Radius(radiusXl).Justify(ui.Center).AlignItems(ui.Center).
 						Label(label).Disabled(st.histBusy)
 					if mb.Hovered() {
-						mb.Background(p.Muted.Alpha(0.5))
+						mb.Background(rowHover(p))
 					}
 					mb.Children(func() {
 						if st.histBusy {
@@ -626,7 +626,7 @@ func (a *App) artGCommitItem(c *ui.Context, p *theme.Palette, s *artState, cm ap
 	case st.selCommit == cm.Hash:
 		b.Background(p.Primary.Alpha(0.1))
 	case b.Hovered():
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	b.Children(func() {

@@ -29,6 +29,6 @@ func mpRing(e ui.Element, p *theme.Palette, focused bool) {
 		v = 1
 	}
 	if v = fadeValue(e, mpRingKey{}, v, hoverDuration); v > 0 {
-		e.InsetShadow(0, 0, 0, 3, p.Ring.Alpha(0.5*v))
+		e.FloatShadow(0, 0, 0, 3, p.Ring.Alpha(0.22*v)) // Magpie: 0 0 0 3px accent 22%
 	}
 }

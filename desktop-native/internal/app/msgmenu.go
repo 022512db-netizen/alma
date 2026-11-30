@@ -116,13 +116,13 @@ func metaString(m *api.Message, key string) string {
 func turnEndColor(p *theme.Palette, r string) ui.Color {
 	switch r {
 	case "stop", "end_turn", "STOP", "stop_sequence":
-		return ui.Hex("#10b981") // emerald-500
+		return ui.Hex("#7ba791") // emerald-500
 	case "length", "max_tokens", "MAX_TOKENS":
-		return ui.Hex("#f59e0b") // amber-500
+		return ui.Hex("#c8a986") // amber-500
 	case "tool_calls", "tool_use", "function_call":
-		return ui.Hex("#0ea5e9") // sky-500
+		return ui.Hex("#779eb8") // sky-500
 	case "content_filter", "SAFETY", "RECITATION":
-		return ui.Hex("#f97316") // orange-500
+		return ui.Hex("#bf927c") // orange-500
 	case "error":
 		return p.Destructive
 	}
@@ -201,9 +201,9 @@ func (a *App) messageMenu(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 	counts := a1CountLabels(usedMem, tools, skills) // a1_main.go
 	hasUsage := len(msgUsageRows(m)) > 0            // w4: no item without usage rows
 	turnEnd := metaString(m, "turnEndReason")
-	green := ui.Hex("#16a34a")
+	green := ui.Hex("#709476")
 	if p.Dark {
-		green = ui.Hex("#4ade80")
+		green = ui.Hex("#9ac3a4")
 	}
 	hover := p.Muted.Alpha(.5)
 	close := func() { a.msgMenu = "" }
@@ -215,7 +215,7 @@ func (a *App) messageMenu(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 	ui.Overlay(c, func() {
 		panel := ui.Column(c.Key("message-menu")).Absolute().Left(left).Top(top).MinWidth(msgMenuMinW).
 			Radius(radiusXl).Border(1, p.Border).Background(p.Popover.Alpha(.95)).Clip().
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		if b := panel.Bounds(); b.H > 0 {
 			a.msgMenuH, a.a1().menuW = b.H, b.W // a1_main.go
 		}

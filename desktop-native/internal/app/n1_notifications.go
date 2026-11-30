@@ -131,9 +131,9 @@ func n1NtStatusView(c *ui.Context, p *theme.Palette, st *n1NtStatus, cta string,
 			dot := p.Foreground
 			switch st.Tone {
 			case "done":
-				dot = ui.Hex("#30b25b")
+				dot = ui.Hex("#7ca182")
 			case "attention":
-				dot = ui.Hex("#f0a020")
+				dot = ui.Hex("#c6a986")
 			}
 			ui.Row(c).AlignItems(ui.Center).Gap(3.25).Opacity(op).Children(func() {
 				ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(dot)

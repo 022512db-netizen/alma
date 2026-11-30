@@ -15,29 +15,31 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// Tailwind v4 colors the git views tint with.
+// The git views' tints: Tailwind's families (400 lighter for a dark
+// theme, 600/700 deeper for a light one), taken down to quiet,
+// low-chroma tones so status letters, counts and diff rows don't shout.
 var (
-	artGYellow500  = ui.Hex("#f0b100")
-	artGGray400    = ui.Hex("#99a1af")
-	artGGray500    = ui.Hex("#6a7282")
-	artGGreen500   = ui.Hex("#00c950")
-	artGRed500     = ui.Hex("#fb2c36")
-	artGBlue500    = ui.Hex("#2b7fff")
-	artGBlue400    = ui.Hex("#51a2ff")
-	artGOrange500  = ui.Hex("#ff6900")
-	artGEmerald400 = ui.Hex("#00d492")
-	artGEmerald500 = ui.Hex("#00bc7d")
-	artGEmerald600 = ui.Hex("#009966")
-	artGEmerald700 = ui.Hex("#007a55")
-	artGSky400     = ui.Hex("#00bcff")
-	artGSky600     = ui.Hex("#0084d1")
-	artGRose400    = ui.Hex("#ff637e")
-	artGRose500    = ui.Hex("#ff2056")
-	artGRose600    = ui.Hex("#ec003f")
-	artGRose700    = ui.Hex("#c70036")
-	artGViolet400  = ui.Hex("#a684ff")
-	artGViolet600  = ui.Hex("#7f22fe")
-	artGAmber500   = ui.Hex("#fe9a00")
+	artGYellow500  = ui.Hex("#bfa36f")
+	artGGray400    = ui.Hex("#9a9da4")
+	artGGray500    = ui.Hex("#74777e")
+	artGGreen500   = ui.Hex("#74a688")
+	artGRed500     = ui.Hex("#c47e7e")
+	artGBlue500    = ui.Hex("#7491b0")
+	artGBlue400    = ui.Hex("#93abc6")
+	artGOrange500  = ui.Hex("#c38f68")
+	artGEmerald400 = ui.Hex("#94c2a8")
+	artGEmerald500 = ui.Hex("#74a688")
+	artGEmerald600 = ui.Hex("#558a6c")
+	artGEmerald700 = ui.Hex("#436f57")
+	artGSky400     = ui.Hex("#94b5c9")
+	artGSky600     = ui.Hex("#557d96")
+	artGRose400    = ui.Hex("#d49a9a")
+	artGRose500    = ui.Hex("#c47e7e")
+	artGRose600    = ui.Hex("#a96365")
+	artGRose700    = ui.Hex("#8d5053")
+	artGViolet400  = ui.Hex("#aba0c8")
+	artGViolet600  = ui.Hex("#76699b")
+	artGAmber500   = ui.Hex("#c49a62")
 )
 
 // artGStatus is GitFileItem's statusIcons / statusColors.
@@ -137,7 +139,7 @@ func artGIconBtn(c *ui.Context, p *theme.Palette, w, h float32, icon *ui.SVG, is
 	b := ui.ButtonBase(c).Size(w, h).Radius(radiusXl).Justify(ui.Center).AlignItems(ui.Center).
 		Label(label).Tooltip(label).Disabled(disabled).Shrink(0)
 	if b.Hovered() && !disabled {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() { artGIcon(c, icon, isz, fg, spin) })

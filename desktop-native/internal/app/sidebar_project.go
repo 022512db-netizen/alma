@@ -37,8 +37,8 @@ const (
 var (
 	sbIChevronUp  = lucide(`<path d="m18 15-6-6-6 6"/>`)
 	sbIPuzzle     = lucide(`<path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"/>`)
-	sbVioletLight = ui.Hex("#8b5cf6") // violet-500
-	sbVioletDark  = ui.Hex("#a78bfa") // violet-400
+	sbVioletLight = ui.Hex("#857daa") // violet-500
+	sbVioletDark  = ui.Hex("#a098c1") // violet-400
 	// sbIMerged is MergedThreadBadge's glyph (a 16-unit box).
 	sbIMerged = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="3.5" r="1.6"/><circle cx="8" cy="12.5" r="1.6"/><path d="M8 5.1V10.9"/><path d="M12.5 5.1C12.5 7.5 10 8 8 8" stroke-linecap="round"/><circle cx="12.5" cy="3.5" r="1.6"/></svg>`))
 )
@@ -560,6 +560,7 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 		Clip()
 	sbCardShadow(card, p)
 	w3ProjCard(card) // w3_retro.go: the flush Explorer pane
+	sbFlat(card, p, a.sb.width)
 	if op < 1 {
 		card.Opacity(op)
 	}
@@ -986,7 +987,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 				if g.proposal {
 					dot := sbAmber.Alpha(0.85)
 					if p.Dark {
-						dot = ui.Hex("#fbbf24").Alpha(0.85)
+						dot = ui.Hex("#d3bf95").Alpha(0.85)
 					}
 					pb := ui.ButtonBase(c.Key("prop")).Size(9.75, 18).Justify(ui.Center).AlignItems(ui.Center).Label(i18n.T("projectCard.proposalWaiting", "A proposal is waiting")).Shrink(0)
 					pb.Children(func() { ui.Box(c).Size(6, 6).Radius(3).Background(dot) })

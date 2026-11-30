@@ -233,9 +233,9 @@ func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig,
 				f.Background(p.Input.Alpha(0.3))
 			}
 			if recording {
-				border = ui.Hex("#3b82f6") // border-blue-500
+				border = ui.Hex("#728aaf") // border-blue-500
 				if p.Dark {
-					f.Background(ui.RGBA(30, 58, 138, 0.3)) // dark:bg-blue-900/30
+					f.Background(ui.RGBA(55, 69, 99, 0.3)) // dark:bg-blue-900/30
 				} else {
 					f.Background(ui.Hex("#eff6ff")) // bg-blue-50
 				}

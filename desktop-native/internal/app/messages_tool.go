@@ -207,7 +207,7 @@ func (a *App) msgDiffBare(c *ui.Context, p *theme.Palette, pt *api.Part, name st
 	} else {
 		lines = msgLineDiff(msgStr(in["old_string"]), msgStr(in["new_string"]))
 	}
-	red, green := ui.Hex("#ef4444").Alpha(.15), ui.Hex("#22c55e").Alpha(.15)
+	red, green := ui.Hex("#b17d78").Alpha(.15), ui.Hex("#87ae8d").Alpha(.15)
 	ui.Column(c).Padding(3.25, 0).Children(func() {
 		ui.Column(c).Radius(radiusMd).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Clip().Children(func() {
 			ui.Column(c).Children(func() {

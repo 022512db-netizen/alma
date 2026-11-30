@@ -644,7 +644,7 @@ func (r *qwPaRunner) titleBar(c *ui.Context, p *theme.Palette) {
 		fg := p.MutedForeground.Alpha(0.6)
 		if b.Hovered() {
 			fg = p.Foreground
-			b.Background(p.Muted.Alpha(0.5))
+			b.Background(rowHover(p))
 		}
 		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 		b.Transition(colorFade(hoverDuration)).Children(func() { ui.Icon(c, qwPaX).Size(14, 14).TextColor(fg) })
@@ -755,7 +755,7 @@ func (r *qwPaRunner) uploader(c *ui.Context, p *theme.Palette, ph api.QwPaPlaceh
 		case over:
 			z.Border(2, p.Primary).Background(p.Primary.Alpha(0.05))
 		case z.Hovered():
-			z.Border(2, p.Primary.Alpha(0.5)).Background(p.Muted.Alpha(0.5))
+			z.Border(2, p.Primary.Alpha(0.5)).Background(rowHover(p))
 		}
 		z.BorderStyle(ui.BorderDashed).Transition(colorFade(hoverDuration))
 		if d := z.DroppedFiles(); len(d) > 0 {
@@ -830,7 +830,7 @@ func (r *qwPaRunner) uploader(c *ui.Context, p *theme.Palette, ph api.QwPaPlaceh
 					add := ui.ButtonBase(c.Key("add")).Size(sz, sz).Radius(qwPaRadiusLg).Border(2, p.MutedForeground.Alpha(0.25)).BorderStyle(ui.BorderDashed).
 						Justify(ui.Center).AlignItems(ui.Center).Gap(3.25).Label(T("promptApps.runner.addMore", "Add more"))
 					if add.Hovered() {
-						add.Border(2, p.Primary.Alpha(0.5)).Background(p.Muted.Alpha(0.5))
+						add.Border(2, p.Primary.Alpha(0.5)).Background(rowHover(p))
 					}
 					add.BorderStyle(ui.BorderDashed).Children(func() {
 						ui.Icon(c, qwPaPlus).Size(19.5, 19.5).TextColor(p.MutedForeground)

@@ -559,7 +559,7 @@ func (a *App) memSleepLastRun(c *ui.Context, p *theme.Palette, st *memState, lr 
 					label := T("settings.memory.sleep.retry", "Retry")
 					b := ui.ButtonBase(c.Key("retry")).Height(19.5).Padding(0, sgIconX).Radius(swCardRadius).AlignItems(ui.Center).Label(label).Disabled(st.sl.running)
 					if b.Hovered() && !st.sl.running {
-						b.Background(p.Muted.Alpha(0.5))
+						b.Background(rowHover(p))
 					}
 					b.Transition(colorFade(hoverDuration)).Children(func() {
 						ui.Icon(c, siMemRotateCcw).Size(9.75, 9.75).Margin(0, sgTextY+sgTight, 0, 0).TextColor(p.Foreground)

@@ -195,7 +195,7 @@ func qwPaGhost(c *ui.Context, p *theme.Palette, icon *ui.SVG, iconSize, box floa
 		b.Tooltip(label)
 	}
 	if b.Hovered() && !disabled {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	if disabled {
 		b.Opacity(0.3)
@@ -209,7 +209,7 @@ func qwPaGhost(c *ui.Context, p *theme.Palette, icon *ui.SVG, iconSize, box floa
 func qwPaSmallGhost(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) ui.Element {
 	b := ui.ButtonBase(c).Height(22.75).Padding(0, 8.45).Radius(swCardRadius).Gap(3.25).AlignItems(ui.Center).Label(label).Shrink(0)
 	if b.Hovered() {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() {

@@ -309,7 +309,7 @@ func (a *App) cronRunsView(c *ui.Context, p *theme.Palette, runs []api.CronRunRe
 				}
 			}
 			row.Children(func() {
-				dot, text := ui.Hex("#22c55e"), ""
+				dot, text := ui.Hex("#87ae8d"), ""
 				errText := ""
 				if r.Error != nil {
 					errText = *r.Error

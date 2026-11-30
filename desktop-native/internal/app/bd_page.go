@@ -118,7 +118,7 @@ func (a *App) bdEntry(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	if active {
 		fg = p.Foreground
 	} else if b.Hovered() {
-		b.Background(p.Foreground.Alpha(0.035))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(150 * time.Millisecond))
 	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)

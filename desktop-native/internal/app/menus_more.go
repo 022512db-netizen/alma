@@ -177,9 +177,9 @@ func (a *App) palMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element) {
 			a.pmScheduleClose(c) // onMouseLeave: scheduleClose
 		}
 		m.bubHover = hovered
-		panel.Width(w).Padding(pmPad, pmPad, 6.5, pmPad).Gap(pmPad).Radius(8.125).
-			Background(p.Popover).Border(1, p.Border.Alpha(0.6)).
-			Shadow(0, 3, 10, 0, ui.RGBA(0, 0, 0, 0.32)).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.2))
+		panel.Width(w).Padding(pmPad, pmPad, 6.5, pmPad).Gap(pmPad).Radius(mgPopRadius).
+			Background(p.Popover.Alpha(popAlpha(p))).BackdropBlur(24).Border(1, p.Border).
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		panel.Children(func() {
 			a.pmContent(c, p, open, retro)
 			// The arrow: left clamped EDGE_PAD inside the bubble, bottom
@@ -315,10 +315,10 @@ func (a *App) palSetExternal(on bool) {
 	pmLocalSet("alma-show-external-threads", on)
 }
 
-// pmItemLook is Button variant="ghost": hover:bg-muted/50, transition-all.
+// pmItemLook is a menu row: menuHover's wash (Magpie's --sel), fading in.
 func pmItemLook(b ui.Element, p *theme.Palette) {
 	if b.Hovered() {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(menuHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 }
@@ -374,7 +374,7 @@ func (a *App) pmModeSwitch(c *ui.Context, p *theme.Palette) {
 				fg := p.MutedForeground
 				switch {
 				case on:
-					ring := ui.RGBA(0, 0, 0, 0.04)
+					ring := p.Foreground.Alpha(0.09) // a hairline: no shadow to lift it
 					if p.Dark {
 						ring = ui.RGBA(255, 255, 255, 0.06)
 					}

@@ -396,7 +396,7 @@ func (a *App) projectSearch(c *ui.Context, p *theme.Palette) {
 			}
 			panel := ui.Column(c.Key("ps-panel")).Absolute().Left((ww-pw)/2).Top(wh*0.15).Width(pw).Height(ph).
 				Radius(palRadius).Clip().Background(p.Popover).TextColor(p.PopoverForeground).
-				Border(1, p.Border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).TransformOrigin(0.5, 0.5)
+				Border(1, p.Border).FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p)).TransformOrigin(0.5, 0.5)
 			if v < 1 {
 				sc := .95 + .05*v
 				panel.Scale(sc, sc)

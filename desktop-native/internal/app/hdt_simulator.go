@@ -838,7 +838,7 @@ func (a *App) hdtSimulatorDock(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 		ui.Row(c).Height(39).Shrink(0).AlignItems(ui.Center).Gap(3.25).Padding(0, 8.125, 0, 9.75).Children(func() {
 			tb := ui.ButtonBase(c).MinWidth(0).Shrink(1).Margin(0, 0, 0, -3.25).Padding(3.25, 4.875).Radius(radiusMd).Label(name)
 			if tb.Hovered() {
-				tb.Background(p.Foreground.Alpha(0.04))
+				tb.Background(rowHover(p))
 			}
 			tb.Children(func() {
 				ui.Text(c, name).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).TextColor(p.Foreground).MaxLines(1)

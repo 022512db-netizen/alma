@@ -191,7 +191,7 @@ func hdtRemoteWorkspaces(c *ui.Context, p *theme.Palette, st *hdtRemoteState, ls
 			case w.Active:
 				b.Background(p.Muted)
 			case b.Hovered():
-				b.Background(p.Muted.Alpha(0.5))
+				b.Background(rowHover(p))
 			}
 			b.Transition(colorFade(hoverDuration))
 			z6Title(c, p, b, tip)

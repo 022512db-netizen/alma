@@ -149,7 +149,7 @@ func (a *App) msgMenuDetailBuild(c *ui.Context, p *theme.Palette, m *api.Message
 	ui.Overlay(c, func() {
 		box := ui.Column(c.Key("msg-detail-"+kind)).Absolute().Left(left).Top(top).Width(w).MaxHeight(wh-24*.8125).
 			Radius(radiusXl).Border(1, p.Border).Background(p.Popover.Alpha(.95)).Clip().
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		if h == 0 {
 			box.Opacity(0) // measured first, as the DOM measures before it paints
 			c.Invalidate()

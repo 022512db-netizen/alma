@@ -80,7 +80,7 @@ func (a *App) hdcQuoteBar(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	ui.Overlay(c, func() {
 		pill := ui.Row(c.Key("hdc-quote")).Absolute().Top(top).Left(left).AlignItems(ui.Stretch).
 			Radius(radiusMd).Border(1, p.Border).Background(p.Popover).Clip().Role(ui.RoleToolbar).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		if b := pill.LayoutBounds(); b.W > 0 {
 			st.w = b.W
 		} else {

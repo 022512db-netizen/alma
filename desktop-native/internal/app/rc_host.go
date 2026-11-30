@@ -411,7 +411,7 @@ func (a *App) rcHostBar(c *ui.Context, p *theme.Palette) {
 			szTitleTip(c, p, b, look.text)
 		}
 		if b.Hovered() || r.rc.menu {
-			b.Background(p.Foreground.Alpha(0.04))
+			b.Background(rowHover(p))
 		}
 		b.Transition(colorFade(hoverDuration))
 		b.Children(func() {

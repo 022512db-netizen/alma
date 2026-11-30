@@ -449,7 +449,7 @@ func (a *App) cvSuggestionDialog(c *ui.Context, p *theme.Palette, t *cvIndT) {
 				Label(i18n.T("projectSuggestion.notNow", "Not now"))
 			polDenBtn(nb, 26, false) // ui.density, size sm (cz)
 			if nb.Hovered() {
-				nb.Background(p.Muted.Alpha(0.5))
+				nb.Background(rowHover(p))
 			}
 			nb.Transition(colorFade(hoverDuration))
 			nb.Children(func() {

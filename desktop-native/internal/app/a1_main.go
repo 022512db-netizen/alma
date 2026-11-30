@@ -670,7 +670,7 @@ func a1KbdTip(c *ui.Context, p *theme.Palette, anchor ui.Element, label, keys st
 	mrTipBase(c, anchor, "a1kbd:"+label, 0.5, 0, 0, -slide, func(tip ui.Element) { // mr_tips.go: enter and exit
 		tip.AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(6, 0, 0, 0).
 			Padding(4.875, 9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		tip.Children(func() {
 			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground).NoWrap()

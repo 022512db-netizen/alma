@@ -316,7 +316,7 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 							cwd := cwd
 							b := ui.ButtonBase(c.Key("cwd:"+cwd)).FillWidth().Height(22.75).Gap(6.5).Radius(radiusMd).Padding(0, 6.5).AlignItems(ui.Center).Label(cwd)
 							if b.Hovered() {
-								b.Background(p.Muted.Alpha(0.5))
+								b.Background(rowHover(p))
 							}
 							b.Children(func() {
 								// 480 dialog − 2×19.5 padding − 2×6.5 row padding − check icon + gap.
@@ -419,7 +419,7 @@ func (a *App) hdsSessionTitles(c *ui.Context, p *theme.Palette, titles []string,
 		for i, t := range titles {
 			b := ui.ButtonBase(c.Key(i)).Height(29.25).Padding(0, 8.125).Radius(swCardRadius).AlignItems(ui.Center).Label(t)
 			if b.Hovered() {
-				b.Background(p.Muted.Alpha(0.5))
+				b.Background(rowHover(p))
 			}
 			b.Transition(colorFade(hoverDuration))
 			b.Gap(8.125).Children(func() {

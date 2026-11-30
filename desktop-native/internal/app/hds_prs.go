@@ -181,7 +181,7 @@ func (a *App) hdsPRFor(sel hdsSel, tabID string) (hdsPR, herdr.Pane, bool) {
 	return hdsPR{}, herdr.Pane{}, false
 }
 
-var hdsRed500 = ui.Hex("#ef4444")
+var hdsRed500 = ui.Hex("#b17d78")
 
 // hdsPRTint: green when the checks passed, red when they failed, orange
 // while they run, violet once merged, grey for a draft or a closed one.
@@ -206,7 +206,7 @@ func hdsPRMerged(p *theme.Palette) ui.Color {
 	if p.Dark {
 		return ui.Hex("#9E94C2")
 	}
-	return ui.Hex("#786BA3")
+	return ui.Hex("#7b7494")
 }
 
 // hdsPRBadge is `#N` on a row.

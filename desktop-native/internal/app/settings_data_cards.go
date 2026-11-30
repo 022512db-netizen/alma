@@ -66,7 +66,7 @@ func (a *App) dataSRearviewCard(c *ui.Context, p *theme.Palette, st *dataSState)
 				ui.Text(c, T("settings.data.rearview.title", "Rearview")).FontSize(swTitleSize).FontWeight(500).
 					LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
 				if st.rvStatus != nil && st.rvStatus.PendingMilestoneAck {
-					ui.Box(c).Size(6.5, 6.5).Radius(3.25).Background(ui.Hex("#fb2c36")).Shrink(0)
+					ui.Box(c).Size(6.5, 6.5).Radius(3.25).Background(ui.Hex("#b37c77")).Shrink(0)
 				}
 				if st.rvStatus != nil {
 					// Badge variant="secondary" text-xs.
@@ -105,7 +105,7 @@ func (a *App) dataSRearviewCard(c *ui.Context, p *theme.Palette, st *dataSState)
 			ui.Text(c, T("settings.data.rearview.freezeHint", "")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(1)
 		})
 		if st.frozenPath != "" {
-			ui.Text(c, st.frozenPath).Font(theme.FontMono).FontSize(11).LineHeight(1.5).TextColor(ui.Hex("#009966")).
+			ui.Text(c, st.frozenPath).Font(theme.FontMono).FontSize(11).LineHeight(1.5).TextColor(ui.Hex("#668e79")).
 				Selectable()
 		}
 	})

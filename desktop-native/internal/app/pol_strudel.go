@@ -489,9 +489,9 @@ func (a *App) polStrudelBlock(c *ui.Context, b *markdown.CodeBlockView, code str
 			if (playing || loading) && s.view != nil {
 				strip.Children(func() { ui.WebView(c, s.view).Grow(1) })
 			} else {
-				idle := ui.RGBA(80, 161, 79, 0.15)
+				idle := ui.RGBA(121, 150, 119, 0.15)
 				if dark {
-					idle = ui.RGBA(152, 195, 121, 0.15)
+					idle = ui.RGBA(162, 182, 149, 0.15)
 				}
 				strip.Draw(func(pt *ui.Painter, r ui.Rect) {
 					const n = 32

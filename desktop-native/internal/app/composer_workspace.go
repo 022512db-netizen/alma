@@ -24,9 +24,9 @@ type (
 )
 
 var (
-	cmpAmber500 = ui.RGBA(245, 158, 11, 1)
-	cmpAmber600 = ui.RGBA(217, 119, 6, 1)
-	cmpAmber400 = ui.RGBA(251, 191, 36, 1)
+	cmpAmber500 = ui.RGBA(200, 169, 134, 1)
+	cmpAmber600 = ui.RGBA(176, 139, 112, 1)
+	cmpAmber400 = ui.RGBA(211, 191, 149, 1)
 )
 
 // cmpWsState is the selector's data, shared by every composer.
@@ -479,7 +479,7 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 			rl := i18n.T("workspace.refresh", "Refresh")
 			rb := ui.ButtonBase(c).Size(22.75, 22.75).Radius(radiusXl).Justify(ui.Center).AlignItems(ui.Center).Label(rl).Disabled(w.refreshing)
 			if rb.Hovered() && !w.refreshing {
-				rb.Background(p.Muted.Alpha(0.5))
+				rb.Background(rowHover(p))
 			}
 			spin := w.refreshing
 			rb.Transition(colorFade(hoverDuration)).Children(func() {
@@ -545,7 +545,7 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 			}
 			rb := ui.ButtonBase(c).Height(19.5).Padding(0, 6.5).Radius(radiusMd).Gap(3.25).AlignItems(ui.Center).Label(label).Disabled(w.reconnect)
 			if rb.Hovered() && !w.reconnect {
-				rb.Background(p.Muted.Alpha(0.5))
+				rb.Background(rowHover(p))
 				fg = cmpAmber500
 			}
 			spin := w.reconnect
@@ -638,7 +638,7 @@ func (a *App) cmpWsRow(c *ui.Context, p *theme.Palette, icon *ui.SVG, name, tag,
 	row := ui.ButtonBase(c).Gap(6.5).Padding(4.875, 6.5).Radius(radiusMd).AlignItems(ui.Center).Label(name)
 	switch {
 	case row.Hovered():
-		row.Background(p.Muted.Alpha(0.5))
+		row.Background(rowHover(p))
 	case selected:
 		row.Background(p.Muted.Alpha(0.6))
 	}

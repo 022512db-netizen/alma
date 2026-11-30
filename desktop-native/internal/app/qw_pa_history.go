@@ -145,7 +145,7 @@ func qwPaHistCard(c *ui.Context, p *theme.Palette, a *App, h *qwPaHist, ex api.Q
 	T := i18n.T
 	card := ui.Column(c).Border(1, p.Border).Radius(qwPaRadiusLg).Padding(9.75).Gap(6.5)
 	if card.Hovered() {
-		card.Background(p.Muted.Alpha(0.3))
+		card.Background(rowHover(p))
 	}
 	card.Transition(colorFade(hoverDuration))
 	card.Children(func() {
@@ -238,7 +238,7 @@ func qwPaSmBtn(c *ui.Context, p *theme.Palette, icon *ui.SVG, title string, fg u
 		Label(title).Tooltip(title).Disabled(disabled).Shrink(0)
 	polDenBtn(b, 26, false) // ui.density, size sm (cz)
 	if b.Hovered() && !disabled {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() {

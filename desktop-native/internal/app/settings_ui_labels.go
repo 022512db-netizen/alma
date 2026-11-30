@@ -127,7 +127,7 @@ func (a *App) uiSLabelSection(c *ui.Context, p *theme.Palette, st *uiSPage) {
 func uiSGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, fg ui.Color) bool {
 	b := ui.ButtonBase(c).Size(22.75, 22.75).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(label)
 	if b.Hovered() {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration)).Children(func() {
 		ui.Icon(c, icon).Size(13, 13).TextColor(fg)

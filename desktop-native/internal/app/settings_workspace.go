@@ -438,16 +438,16 @@ func (a *App) wsVisible(st *wsState) []api.WSWorkspace {
 
 // wsErrorBox is the deleteError alert: red-50 box, AlertCircle, X.
 func wsErrorBox(c *ui.Context, p *theme.Palette, st *wsState) {
-	fg, bg, bd := ui.Hex("#dc2626"), ui.Hex("#fef2f2"), ui.Hex("#fecaca")
+	fg, bg, bd := ui.Hex("#a16e67"), ui.Hex("#fef2f2"), ui.Hex("#fecaca")
 	if p.Dark {
-		fg, bg, bd = ui.Hex("#f87171"), ui.Hex("#450a0a").Alpha(0.3), ui.Hex("#991b1b")
+		fg, bg, bd = ui.Hex("#c2918e"), ui.Hex("#3e1f1d").Alpha(0.3), ui.Hex("#734843")
 	}
 	ui.Row(c).Margin(0, 0, sgStackY, 0).Padding(sgListItemPad).Radius(sgRadius).Border(sgRule, bd).Background(bg).Gap(sgIconX).AlignItems(ui.Start).Children(func() {
 		ui.Icon(c, siWsCircleAlert).Size(16, 16).Shrink(0).TextColor(fg).Margin(sgTextY, 0, 0, 0)
 		ui.Text(c, st.deleteErr).Grow(1).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
 		b := ui.ButtonBase(c).Size(19.5, 19.5).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(i18n.T("common.close", "Close"))
 		if b.Hovered() {
-			b.Background(p.Muted.Alpha(0.5))
+			b.Background(rowHover(p))
 		}
 		b.Children(func() { ui.Icon(c, siWsX).Size(14, 14).TextColor(fg) })
 		if b.Clicked() {
@@ -607,7 +607,7 @@ func (a *App) wsBranchInput(c *ui.Context, p *theme.Palette, st *wsState, w api.
 	}
 	in := ui.TextInputBase(c.Key("ws-branch-"+w.ID), v).Placeholder(i18n.T("workspace.autoWorktreeBaseBranch", "Base Branch")).
 		PlaceholderColor(p.MutedForeground.Alpha(0.6)).TextColor(p.Foreground).FontSize(textXs).LineHeight(lhXs).
-		Size(91, 19.5).Padding(0, sgInputPadX).Radius(swCardRadius).Border(sgRule, p.Input).Margin(0, sgInlineX, 0, 0).
+		Size(91, 19.5).Padding(0, sgInputPadX).Radius(radiusMd).Border(sgRule, p.Input).Margin(0, sgInlineX, 0, 0).
 		Tooltip(i18n.T("workspace.autoWorktreeBaseBranchDescription", `Optional. e.g. "develop" or "feat/abc". If left empty, the remote default branch will be used.`))
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))
@@ -677,7 +677,7 @@ func wsGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, fg
 		b.Tooltip(label)
 	}
 	if b.Hovered() {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 		if hoverFg != (ui.Color{}) {
 			fg = hoverFg
 		}
@@ -784,7 +784,7 @@ func (a *App) wsHostRow(c *ui.Context, p *theme.Palette, st *wsState, h api.WSRe
 		dot, title := p.MutedForeground.Alpha(0.4), T("workspace.remote.notChecked", "Not checked")
 		switch status {
 		case "connected":
-			dot, title = ui.Hex("#10b981"), T("workspace.remote.connected", "Connected")
+			dot, title = ui.Hex("#7ba791"), T("workspace.remote.connected", "Connected")
 		case "error":
 			dot, title = p.Destructive, T("workspace.remote.connectionFailed", "Connection failed")
 		}

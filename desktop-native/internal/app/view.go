@@ -11,22 +11,23 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// Geometry measured from the Electron renderer at its compact density
-// (root font 13px), in CSS px = DIPs (scripts/reference.mjs).
+// Geometry is Magpie's (magpie internal/gui/assets/app.css), in CSS px =
+// DIPs: 13px body at line-height 1.4, 12.5px controls, 11px fine print,
+// 26px icon buttons and 7px row corners (mg_tokens.go has the rest).
 const (
-	textSm   = 11.375 // text-sm
-	textXs   = 9.75   // text-xs
-	textBody = 13     // message text
-	lhSm     = 16.25 / textSm
-	lhXs     = 13 / textXs
+	textSm   = 12.5 // .pop li, .seg button, a control's words
+	textXs   = 11   // .row .sub, group labels
+	textBody = 13   // body, message text
+	lhSm     = 1.4
+	lhXs     = 15.5 / textXs
 
-	radiusXl = 12.125 // rounded-xl (ghost icon buttons, rows)
-	radiusMd = 6.125  // rounded-md
-	radiusSm = 4.125
-	radiusXs = 3.25
+	radiusXl = 12 // .list, a card
+	radiusMd = 7  // a row, an icon button
+	radiusSm = 6
+	radiusXs = 4
 
-	iconBtn  = 22.75 // size="icon": 1.75rem
-	iconSize = 13
+	iconBtn  = 26 // .icon
+	iconSize = 15
 
 	sidebarW      = 256
 	sidebarMargin = 8.125 // m-2.5
@@ -50,6 +51,7 @@ func (a *App) palette(c *ui.Context) *theme.Palette {
 	case "light":
 		dark = false
 	}
+	ui.FlatShadows = !dark // light: hairlines and fills part the surfaces, no shadows
 	if tp, tu := a.tcPalette(dark); tp != nil {
 		c.SetTheme(a.uiSTheme(tu))
 		a.applyMarkdownTheme(tp)

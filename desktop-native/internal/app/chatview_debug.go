@@ -74,21 +74,21 @@ const (
 
 var (
 	cvdcText    = ui.Hex("#e5e5e5")
-	cvdcGreen   = ui.Hex("#4ade80")
-	cvdcYellow  = ui.Hex("#facc15")
-	cvdcBlue    = ui.Hex("#60a5fa")
+	cvdcGreen   = ui.Hex("#9ac3a4")
+	cvdcYellow  = ui.Hex("#d6c79b")
+	cvdcBlue    = ui.Hex("#89a2c3")
 	cvdcGray    = ui.Hex("#6b7280")
-	cvdcRed     = ui.Hex("#ef4444")
+	cvdcRed     = ui.Hex("#b17d78")
 	cvdcMuted   = ui.Hex("#888888")
 	cvdcDim     = ui.Hex("#555555")
 	cvdcWhite   = ui.Hex("#ffffff")
 	cvdcBlack   = ui.Hex("#000000")
-	cvdcSky     = ui.Hex("#38bdf8")
+	cvdcSky     = ui.Hex("#88b1c8")
 	cvdcPre     = ui.Hex("#a3a3a3")
 	cvdcLine    = ui.RGBA(255, 255, 255, 0.1)
-	cvdcBufBg   = ui.RGBA(250, 204, 21, 0.1)
-	cvdcInjBg   = ui.RGBA(239, 68, 68, 0.08)
-	cvdcDeltaBg = ui.RGBA(56, 189, 248, 0.06)
+	cvdcBufBg   = ui.RGBA(214, 199, 155, 0.1)
+	cvdcInjBg   = ui.RGBA(177, 125, 120, 0.08)
+	cvdcDeltaBg = ui.RGBA(136, 177, 200, 0.06)
 	cvdcFaint   = ui.RGBA(255, 255, 255, 0.05)
 	cvdcGrid    = ui.RGBA(255, 255, 255, 0.06)
 	cvdcTabOn   = ui.RGBA(255, 255, 255, 0.15)
@@ -108,29 +108,29 @@ var cvDbgTriggers = []struct {
 }{
 	{"auto-content", cvdcGreen},
 	{"auto-resume", cvdcBlue},
-	{"raf-follow", ui.Hex("#a78bfa")},
+	{"raf-follow", ui.Hex("#a098c1")},
 	{"initial", cvdcYellow},
 	{"user-scroll", cvdcText},
 	{"scroll-end", cvdcGray},
-	{"imperative", ui.Hex("#f472b6")},
-	{"state-change", ui.Hex("#fb923c")},
+	{"imperative", ui.Hex("#c294a9")},
+	{"state-change", ui.Hex("#c9a388")},
 }
 
 var cvDbgEventColors = map[string]ui.Color{
 	"response.output_item.added":             cvdcGreen,
-	"response.output_item.done":              ui.Hex("#22c55e"),
-	"response.reasoning_summary_text.delta":  ui.Hex("#a78bfa"),
-	"response.reasoning_summary_text.done":   ui.Hex("#8b5cf6"),
+	"response.output_item.done":              ui.Hex("#87ae8d"),
+	"response.reasoning_summary_text.delta":  ui.Hex("#a098c1"),
+	"response.reasoning_summary_text.done":   ui.Hex("#857daa"),
 	"response.content_part.added":            cvdcBlue,
-	"response.content_part.done":             ui.Hex("#3b82f6"),
+	"response.content_part.done":             ui.Hex("#728aaf"),
 	"response.output_text.delta":             cvdcText,
 	"response.output_text.done":              cvdcPre,
-	"response.function_call_arguments.delta": ui.Hex("#fbbf24"),
-	"response.function_call_arguments.done":  ui.Hex("#f59e0b"),
-	"response.created":                       ui.Hex("#f472b6"),
-	"response.completed":                     ui.Hex("#ec4899"),
-	"response.done":                          ui.Hex("#ec4899"),
-	"response.in_progress":                   ui.Hex("#fb923c"),
+	"response.function_call_arguments.delta": ui.Hex("#d3bf95"),
+	"response.function_call_arguments.done":  ui.Hex("#c8a986"),
+	"response.created":                       ui.Hex("#c294a9"),
+	"response.completed":                     ui.Hex("#b38094"),
+	"response.done":                          ui.Hex("#b38094"),
+	"response.in_progress":                   ui.Hex("#c9a388"),
 	"chat.completion.chunk":                  ui.Hex("#94a3b8"),
 	"[DONE]":                                 cvdcRed,
 }
@@ -237,7 +237,7 @@ func (a *App) cvDebugToggle(c *ui.Context, p *theme.Palette, home bool) {
 	ui.Overlay(c, func() {
 		el := ui.Row(c.Key("cv-dbg-tip")).AttachTo(b, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 6, 0).
 			Padding(4.875, 9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).AlignItems(ui.Center).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1)).PassThrough()
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p)).PassThrough()
 		cvDbg.tip.pres.radix(el, cvDbg.tip.open, 0, slide, 0.5, 1)
 		el.Children(func() {
 			ui.Text(c, tip).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground)

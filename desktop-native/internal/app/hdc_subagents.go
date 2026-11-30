@@ -271,7 +271,7 @@ func (a *App) hdcSubagentCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t 
 			Label(title).Transition(colorFade(hoverDuration))
 		szTitleTip(c, p, b, i18n.T("herdr.subagent.openLog", "Open the subagent's log"))
 		if b.Hovered() {
-			b.Background(p.Muted.Alpha(.5))
+			b.Background(rowHover(p))
 		}
 		b.Children(func() {
 			ui.Icon(c, hdciUsers).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)

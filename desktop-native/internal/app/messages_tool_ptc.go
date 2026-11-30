@@ -121,7 +121,7 @@ func (a *App) msgPtcList(c *ui.Context, p *theme.Palette, key string, calls []ms
 	})
 }
 
-func msgAmber() ui.Color { return ui.Hex("#f59e0b").Alpha(.8) }
+func msgAmber() ui.Color { return ui.Hex("#c8a986").Alpha(.8) }
 
 // msgPtcRow is PtcCallRow: the status mark, the name, the duration and
 // tokens, a truncated error, and the chevron; open, the args and result.
@@ -131,7 +131,7 @@ func (a *App) msgPtcRow(c *ui.Context, p *theme.Palette, key string, k *msgPtcCa
 	has := k.Args != "" || k.ResultPreview != "" || k.Error != ""
 	b := ui.ButtonBase(c).Padding(4.875, 9.75).Gap(6.5).AlignItems(ui.Center).Label(k.Name)
 	if has && b.Hovered() {
-		b.Background(p.Muted.Alpha(.5))
+		b.Background(rowHover(p))
 	}
 	if has && b.Clicked() {
 		s.open[key] = !open
@@ -240,13 +240,13 @@ func (a *App) msgScriptResult(c *ui.Context, p *theme.Palette, pt *api.Part, r *
 	ui.Column(c).Padding(13).Gap(6.5).Children(func() {
 		ui.Row(c).Wrap().Gap(6.5).AlignItems(ui.Center).Children(func() {
 			a.msgSectionTitle(c, p, "toolBlock.result", "Result")
-			fg, bg, icon, label := msgEmerald(p), ui.Hex("#10b981").Alpha(.1), msgIcCircleCheck, "Success"
+			fg, bg, icon, label := msgEmerald(p), ui.Hex("#7ba791").Alpha(.1), msgIcCircleCheck, "Success"
 			if !ok {
 				code := 1
 				if r.ExitCode != nil {
 					code = *r.ExitCode
 				}
-				fg, bg, icon, label = msgRed(p), ui.Hex("#ef4444").Alpha(.1), msgIcCircleX, fmt.Sprintf("Exit %d", code)
+				fg, bg, icon, label = msgRed(p), ui.Hex("#b17d78").Alpha(.1), msgIcCircleX, fmt.Sprintf("Exit %d", code)
 			}
 			ui.Row(c).Gap(3.25).AlignItems(ui.Center).Padding(1.625, 6.5).Radius(99).Background(bg).Children(func() {
 				ui.Icon(c, icon).Size(9.75, 9.75).TextColor(fg)

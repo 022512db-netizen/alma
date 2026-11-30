@@ -727,7 +727,7 @@ func (a *App) hdcTeammate(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *he
 	ui.Column(c.Key("mate")).FillWidth().Radius(10).Border(1, p.Border.Alpha(.7)).Background(p.Muted.Alpha(.35)).Clip().Children(func() {
 		b := ui.ButtonBase(c.Key("btn")).FillWidth().MinWidth(0).Gap(6.5).AlignItems(ui.Center).Padding(6.5, 9.75).Transition(colorFade(hoverDuration))
 		if b.Hovered() {
-			b.Background(p.Muted.Alpha(.5))
+			b.Background(rowHover(p))
 		}
 		b.Children(func() {
 			ui.Icon(c, hdciMessageSquare).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)
@@ -813,7 +813,7 @@ func (a *App) hdcCode(c *ui.Context, p *theme.Palette, code, lang string) {
 // hdcDiff is EditToolDiff: the change as numbered lines, red out, green in.
 func hdcDiff(c *ui.Context, p *theme.Palette, oldS, newS, path string) {
 	lines := msgLineDiff(oldS, newS)
-	red, green := ui.Hex("#ef4444").Alpha(.15), ui.Hex("#22c55e").Alpha(.15)
+	red, green := ui.Hex("#b17d78").Alpha(.15), ui.Hex("#87ae8d").Alpha(.15)
 	ui.Column(c).FillWidth().Radius(radiusMd).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Clip().Children(func() {
 		if path != "" {
 			ui.Row(c).Padding(4.875, 8.125).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(.6)).Children(func() {
@@ -942,7 +942,7 @@ func (a *App) hdcToolCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *her
 	ui.Column(c.Key("tool:"+t.ID)).FillWidth().Radius(10).Border(1, edge).Background(p.Muted.Alpha(.35)).Clip().Children(func() {
 		b := ui.ButtonBase(c.Key("btn")).FillWidth().MinWidth(0).Gap(6.5).AlignItems(ui.Center).Padding(6.5, 9.75).Transition(colorFade(hoverDuration))
 		if b.Hovered() {
-			b.Background(p.Muted.Alpha(.5))
+			b.Background(rowHover(p))
 		}
 		b.Children(func() {
 			ui.Icon(c, hdcToolIcon(t.Name)).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)

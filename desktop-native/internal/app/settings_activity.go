@@ -523,7 +523,7 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 					w := fadeValue(bar, fgKey{}, float32(pct), hoverDuration)
 					bar.Children(func() {
 						if w > 0 {
-							ui.Box(c).Height(6.5).Radius(3.25).Background(ui.Hex("#2b7fff")).WidthPercent(w)
+							ui.Box(c).Height(6.5).Radius(3.25).Background(ui.Hex("#7089b0")).WidthPercent(w)
 						}
 					})
 				})
@@ -635,7 +635,7 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 					ta := x2TaGrip(c.Key("rules"), p, sgAreaH, func() ui.Element {
 						return ui.TextAreaBase(c, &st.rules).Lines(1, 1000).MinHeight(sgAreaH).Padding(sgAreaPadY, sgInputPadX)
 					}) // x2_textarea.go
-					g3Field(ta, p, "1[3-9]\\d{9}\n\\d{17}[\\dXx]").Radius(swCardRadius).Font(theme.FontMono).Disabled(!enabled)
+					g3Field(ta, p, "1[3-9]\\d{9}\n\\d{17}[\\dXx]").Radius(radiusMd).Font(theme.FontMono).Disabled(!enabled)
 					st.rulesFocus = ta.Focused()
 					if ta.Changed() {
 						a.activityUpdate(map[string]any{"ocrRedactRules": activitySplit(st.rules, activityNewline)})
@@ -657,7 +657,7 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 			ta := x2TaGrip(c.Key("apps"), p, sgAreaH, func() ui.Element {
 				return ui.TextAreaBase(c, &st.apps).Lines(1, 1000).MinHeight(sgAreaH).Padding(sgAreaPadY, sgInputPadX)
 			}) // x2_textarea.go
-			g3Field(ta, p, activitySensitiveAppsPlaceholder(runtime.GOOS)).Radius(swCardRadius).
+			g3Field(ta, p, activitySensitiveAppsPlaceholder(runtime.GOOS)).Radius(radiusMd).
 				Font(theme.FontMono).Disabled(!enabled)
 			// Apps dragged from Finder land here as their bundle IDs.
 			if enabled {
@@ -798,9 +798,9 @@ func (a *App) activityOpenPerm(st *activityState, which string) {
 // activityRed is text-red-600 dark:text-red-400.
 func activityRed(p *theme.Palette) ui.Color {
 	if p.Dark {
-		return ui.Hex("#ff6467")
+		return ui.Hex("#c28e8b")
 	}
-	return ui.Hex("#e7000b")
+	return ui.Hex("#a46f67")
 }
 
 type activityPulseKey struct{}
@@ -808,11 +808,11 @@ type activityPulseKey struct{}
 // activityPill is the hero's "recording" (red, with a pulsing dot) or
 // "screen locked" (amber, with a lock) rounded-full badge.
 func activityPill(c *ui.Context, p *theme.Palette, recording bool, label string) {
-	bg, fg := ui.Hex("#fb2c36").Alpha(0.1), activityRed(p)
+	bg, fg := ui.Hex("#b37c77").Alpha(0.1), activityRed(p)
 	if !recording {
-		bg, fg = ui.Hex("#fe9a00").Alpha(0.1), ui.Hex("#e17100")
+		bg, fg = ui.Hex("#cba887").Alpha(0.1), ui.Hex("#b28a71")
 		if p.Dark {
-			fg = ui.Hex("#ffb900")
+			fg = ui.Hex("#d3bb93")
 		}
 	}
 	pill := ui.Row(c).Gap(sgChipIconX).AlignItems(ui.Center).Padding(sgChipPadY, sgChipPadX).Radius(999).Background(bg)
@@ -827,7 +827,7 @@ func activityPill(c *ui.Context, p *theme.Palette, recording bool, label string)
 			} else {
 				o = .5 + .5*e((t-.5)*2)
 			}
-			ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(ui.Hex("#fb2c36")).Opacity(o)
+			ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(ui.Hex("#b37c77")).Opacity(o)
 		} else {
 			ui.Icon(c, siActivityLock).Size(11, 11).TextColor(fg)
 		}
@@ -914,7 +914,7 @@ func activityGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG) ui.Element
 	b := ui.ButtonBase(c).Height(26).Padding(0, sgTinyPad).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
 	polDenBtn(b, 26, false) // ui.density, size sm (cz)
 	if b.Hovered() {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() { ui.Icon(c, icon).Size(14, 14).TextColor(p.Foreground) })
@@ -926,7 +926,7 @@ func activityGhostText(c *ui.Context, p *theme.Palette, icon *ui.SVG, label stri
 	b := ui.ButtonBase(c).Height(26).Padding(0, sgTinyPad).Radius(swCardRadius).Gap(sgIconX).AlignItems(ui.Center).Shrink(0).Label(label).Disabled(busy)
 	polDenBtn(b, 26, false) // ui.density, size sm (cz)
 	if b.Hovered() && !busy {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() {
@@ -946,9 +946,9 @@ func activityPermRow(c *ui.Context, p *theme.Palette, label string, granted bool
 	ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgInlineX).Padding(sgTilePad).Radius(sgNestRadius).Border(sgRule, p.Border.Alpha(0.6)).Children(func() {
 		ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 			if granted {
-				ui.Icon(c, siActivityShieldCheck).Size(15, 15).TextColor(ui.Hex("#00bc7d"))
+				ui.Icon(c, siActivityShieldCheck).Size(15, 15).TextColor(ui.Hex("#7da991"))
 			} else {
-				ui.Icon(c, siActivityShieldAlert).Size(15, 15).TextColor(ui.Hex("#fe9a00"))
+				ui.Icon(c, siActivityShieldAlert).Size(15, 15).TextColor(ui.Hex("#cba887"))
 			}
 			ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
 			ui.Text(c, "("+detail+")").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
@@ -958,7 +958,7 @@ func activityPermRow(c *ui.Context, p *theme.Palette, label string, granted bool
 			b := ui.ButtonBase(c.Key("open")).Height(26).Padding(0, sgTinyPad).Radius(swCardRadius).Gap(sgIconX).AlignItems(ui.Center).Shrink(0).Label(open)
 			polDenBtn(b, 26, false) // ui.density, size sm (cz)
 			if b.Hovered() {
-				b.Background(p.Muted.Alpha(0.5))
+				b.Background(rowHover(p))
 			}
 			b.Transition(colorFade(hoverDuration)).Children(func() {
 				ui.Icon(c, siActivityExternalLink).Size(13, 13).TextColor(p.Foreground)
@@ -986,7 +986,7 @@ func activitySessionRow(c *ui.Context, p *theme.Palette, s api.ActivitySession, 
 			b := ui.ButtonBase(c.Key("reanalyze")).Size(22, 22).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
 				Label(label).Disabled(analyzing)
 			if b.Hovered() && !analyzing {
-				b.Background(p.Muted.Alpha(0.5))
+				b.Background(rowHover(p))
 			}
 			b.Transition(colorFade(hoverDuration)).Children(func() {
 				if analyzing {

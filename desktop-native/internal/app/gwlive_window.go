@@ -115,7 +115,7 @@ func (a *App) gwlOpenLiveCoding(code string) {
 		opts := mygo.WindowOptions{
 			Title: "Live Coding - Alma", Width: 900, Height: 700, MinWidth: 600, MinHeight: 500,
 			TitleBarStyle:   mygo.TitleBarHidden,
-			BackgroundColor: "light-dark(#ffffff, #282c34)",
+			BackgroundColor: "light-dark(#ffffff, #1d1e21)",
 			Content:         ui.View(a.GwlView),
 		}
 		if runtime.GOOS == "darwin" {
@@ -356,7 +356,7 @@ func gwlOutline(b ui.Element, p *theme.Palette, hovered bool) {
 func gwlGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, is float32) ui.Element {
 	b := ui.ButtonBase(c).Size(iconBtn, iconBtn).Radius(radiusXl).Justify(ui.Center).AlignItems(ui.Center).Label(label)
 	if b.Hovered() {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() {
@@ -660,7 +660,7 @@ func (a *App) gwlTooltip(c *ui.Context, p *theme.Palette, t *cvTip, anchor ui.El
 	}
 	ui.Overlay(c, func() {
 		tip := ui.Row(c.Key(key)).Padding(4.875, 9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).AlignItems(ui.Center).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1)).PassThrough()
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p)).PassThrough()
 		if top {
 			tip.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 6, 0)
 			t.pres.radix(tip, t.open, 0, slide, 0.5, 1)

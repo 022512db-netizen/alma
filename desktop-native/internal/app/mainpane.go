@@ -364,7 +364,7 @@ func (a *App) toolBlock(c *ui.Context, p *theme.Palette, pt *api.Part) {
 	ui.Column(c).Margin(0, 0, 9.75, 0).Radius(radiusXl).Border(1, p.CodeBlockEdge).Background(p.Card).Clip().Children(func() {
 		h := ui.ButtonBase(c).Height(29.3).PaddingX(9.75).Gap(6.5).AlignItems(ui.Center).Label(pt.Tool())
 		if h.Hovered() {
-			h.Background(p.Muted.Alpha(0.5))
+			h.Background(rowHover(p))
 		}
 		if h.Clicked() {
 			a.openTools[key] = !open
@@ -500,9 +500,9 @@ func (a *App) assistantActions(c *ui.Context, p *theme.Palette, ts *threadState,
 		cb, icon := btn, luCopy
 		cb.dur = 200 * time.Millisecond
 		if copied {
-			cb.fg, cb.scale, icon = ui.Hex("#16a34a"), 1.1, luCheck
+			cb.fg, cb.scale, icon = ui.Hex("#709476"), 1.1, luCheck
 			if p.Dark {
-				cb.fg = ui.Hex("#4ade80")
+				cb.fg = ui.Hex("#9ac3a4")
 			}
 		}
 		if cb.build(c, p, icon, i18n.T("chat.messageMenu.copy", "Copy")).Clicked() {

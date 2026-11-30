@@ -208,7 +208,7 @@ func (a *App) supTooltip(c *ui.Context, p *theme.Palette, st *supState, anchor u
 	ui.Overlay(c, func() {
 		tip := ui.Box(c.Key("sup-tip")).AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(sgStep6, 0, 0, 0).
 			MaxWidth(234).Padding(sgStep4, sgStep10).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		st.tipPres.radix(tip, hover, 0, -slide, 0.5, 0)
 		tip.Children(func() {
 			ui.Text(c, text).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground)
@@ -300,11 +300,11 @@ func supDefense(c *ui.Context, p *theme.Palette, severity, text string, py float
 	fg := p.Destructive
 	edge, bg := p.Destructive.Alpha(0.25), p.Destructive.Alpha(0.05)
 	if severity != "terminate" {
-		amber := ui.Hex("#f59e0b")
+		amber := ui.Hex("#c8a986")
 		edge, bg = amber.Alpha(0.25), amber.Alpha(0.05)
-		fg = ui.Hex("#d97706")
+		fg = ui.Hex("#b08b70")
 		if p.Dark {
-			fg = ui.Hex("#fbbf24")
+			fg = ui.Hex("#d3bf95")
 		}
 	}
 	lh := float32(1.625)
@@ -339,7 +339,7 @@ func (a *App) supComposer(c *ui.Context, p *theme.Palette, st *supState) {
 			clip.Background(p.Muted.Alpha(0.5))
 			fg = p.Foreground
 		case clip.Hovered():
-			clip.Background(p.Muted.Alpha(0.5))
+			clip.Background(rowHover(p))
 			fg = p.Foreground
 		}
 		clip.Transition(colorFade(hoverDuration))
@@ -402,7 +402,7 @@ func (a *App) supClipPopover(c *ui.Context, p *theme.Palette, st *supState, anch
 	ui.PopoverBase(c, anchor, &shown, func(panel ui.Element) {
 		panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, sgStep4, 0).
 			Width(169).Padding(sgStep4).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		st.clipPres.radix(panel, open, 0, slide, 0, 1)
 		panel.Children(func() {
 			ui.Text(c, T("support.exportsTitle", "Share evidence (preview first)")).FontSize(11).LineHeight(1.4).
@@ -497,7 +497,7 @@ func supSmallButton(c *ui.Context, p *theme.Palette, primary bool, label string)
 		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 		fg = p.PrimaryForeground
 	} else if b.Hovered() {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() {

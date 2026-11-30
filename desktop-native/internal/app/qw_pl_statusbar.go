@@ -105,7 +105,7 @@ func (a *App) qwPlStatusItem(c *ui.Context, p *theme.Palette, it qwPlStatusItem)
 		// TooltipContent side top, sideOffset 6, slide-in-from-bottom-2.
 		tip := ui.Row(c.Key("qw-pl-tip-"+it.ID)).AttachTo(span, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 6, 0).
 			Padding(4.875, 9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).MaxWidth(260).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1)).PassThrough()
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p)).PassThrough()
 		t.pres.radix(tip, t.open, 0, slide, 0.5, 1)
 		tip.Children(func() {
 			ui.Text(c, it.Tooltip).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground)

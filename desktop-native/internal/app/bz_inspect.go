@@ -54,7 +54,7 @@ func (a *App) bzPickRow(c *ui.Context, p *theme.Palette, card, row ui.Element, s
 	row.Radius(bzRadiusLg).Transition(colorFade(hoverDuration))
 	if row.Hovered() {
 		if sel != "" {
-			row.Background(p.Muted.Alpha(0.5))
+			row.Background(rowHover(p))
 		}
 		a.bzHighlight(card.ID(), key, sel, r)
 	}

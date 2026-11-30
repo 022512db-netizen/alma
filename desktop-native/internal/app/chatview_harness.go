@@ -279,9 +279,9 @@ func cvHarnessStatus(p *theme.Palette, status string) (*ui.SVG, ui.Color) {
 		return cvciCheckCircle2, p.MutedForeground
 	case "failed":
 		if p.Dark {
-			return cvciXCircle, ui.Hex("#f87171")
+			return cvciXCircle, ui.Hex("#c2918e")
 		}
-		return cvciXCircle, ui.Hex("#ef4444")
+		return cvciXCircle, ui.Hex("#b17d78")
 	case "active":
 		return cvciLoader2, p.MutedForeground
 	case "skipped":
@@ -308,7 +308,7 @@ func (a *App) cvHarnessSprint(c *ui.Context, p *theme.Palette, mv *cvCrewMV, sv 
 	jumpLabel := i18n.T("chat.crew.jumpToWork", "View in thread")
 	row := ui.Row(c.Key(sv.s.ID)).Gap(9.75).AlignItems(ui.Stretch)
 	a.cvCrewFadeIn(c, row, time.Duration(index)*80*time.Millisecond)
-	red := ui.Hex("#ef4444")
+	red := ui.Hex("#b17d78")
 	row.Children(func() {
 		ui.Column(c).Shrink(0).AlignItems(ui.Center).Padding(1.625, 0, 0, 0).Children(func() {
 			icon, col := cvHarnessStatus(p, sv.s.Status)
@@ -327,7 +327,7 @@ func (a *App) cvHarnessSprint(c *ui.Context, p *theme.Palette, mv *cvCrewMV, sv 
 			hb := ui.ButtonBase(c).AlignItems(ui.Center).Gap(9.75).Padding(6.5).Radius(cvCrewRadiusLg)
 			hov := hb.Hovered()
 			if hov {
-				hb.Background(p.Muted.Alpha(0.3))
+				hb.Background(rowHover(p))
 			}
 			hb.Transition(colorFade(hoverDuration))
 			var jump ui.Element
@@ -381,7 +381,7 @@ func (a *App) cvHarnessSprint(c *ui.Context, p *theme.Palette, mv *cvCrewMV, sv 
 									cr := &sv.crit[k]
 									r := ui.ButtonBase(c.Key(cr.id)).AlignItems(ui.Start).Gap(6.5).Radius(radiusMd).Padding(1.625, 3.25).Label(jumpLabel)
 									if r.Hovered() {
-										r.Background(p.Muted.Alpha(0.4))
+										r.Background(rowHover(p))
 									}
 									r.Transition(colorFade(hoverDuration))
 									r.Children(func() {
@@ -433,7 +433,7 @@ func (a *App) cvHarnessAttemptCard(c *ui.Context, p *theme.Palette, sv *cvHarnes
 	ui.Column(c.Key(ev.key)).Children(func() {
 		b := ui.ButtonBase(c).AlignItems(ui.Center).Gap(8.125).Padding(4.875, 3.25).Radius(radiusMd)
 		if b.Hovered() {
-			b.Background(p.Muted.Alpha(0.3))
+			b.Background(rowHover(p))
 		}
 		b.Transition(colorFade(hoverDuration))
 		b.Children(func() {

@@ -584,7 +584,7 @@ func (a *App) pjClueRow(c *ui.Context, p *theme.Palette, cl *api.PjClue, today, 
 		row.BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.5))
 	}
 	if row.Hovered() {
-		row.Background(p.Muted.Alpha(0.5))
+		row.Background(rowHover(p))
 	}
 	row.Transition(colorFade(hoverDuration))
 	row.Children(func() {
@@ -593,7 +593,7 @@ func (a *App) pjClueRow(c *ui.Context, p *theme.Palette, cl *api.PjClue, today, 
 		link.Children(func() {
 			dot := ui.Box(c).Size(4.875, 4.875).Radius(2.5).Shrink(0).Margin(7.3, 0, 0, 0)
 			if !cl.Seen && pjCoversDay(*cl, today) {
-				dot.Background(ui.Hex("#fb2c36")).Label(T("timeClues.unreadOne", "Unseen clue"))
+				dot.Background(ui.Hex("#b37c77")).Label(T("timeClues.unreadOne", "Unseen clue"))
 			}
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 				before, expr, after := pjExcerptParts(*cl)
@@ -684,7 +684,7 @@ func (a *App) pjScheduledRow(c *ui.Context, p *theme.Palette, t *api.PjScheduled
 		b.BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.5))
 	}
 	if b.Hovered() {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	b.Children(func() {
@@ -768,7 +768,7 @@ func (a *App) pjRangePopover(c *ui.Context, p *theme.Palette, trig ui.Element, t
 		panel.AttachTo(trig, ui.AnchorBottomStart, ui.AnchorTopStart).Margin(4.875, 0, 0, 0)
 		st.customPres.radix(panel, open, 0, -slide, 0, 0)
 		panel.Padding(9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		panel.Children(func() {
 			m, _ := time.Parse("2006-01", st.month)
 			ui.Row(c).AlignItems(ui.Center).Gap(3.25).Padding(0, 0, 0, 3.25).Children(func() {
@@ -837,10 +837,10 @@ func (a *App) pjRangePopover(c *ui.Context, p *theme.Palette, trig ui.Element, t
 								if mk := st.marks[date]; mk != 0 {
 									ui.Row(c).Absolute().Left(0).Right(0).Bottom(1).Justify(ui.Center).Gap(2.4).Children(func() {
 										if mk&1 != 0 {
-											ui.Box(c).Size(2.4, 2.4).Radius(1.2).Background(ui.Hex("#00a6f4").Alpha(0.8))
+											ui.Box(c).Size(2.4, 2.4).Radius(1.2).Background(ui.Hex("#7aa0bc").Alpha(0.8))
 										}
 										if mk&2 != 0 {
-											ui.Box(c).Size(2.4, 2.4).Radius(1.2).Background(ui.Hex("#00bc7d").Alpha(0.8))
+											ui.Box(c).Size(2.4, 2.4).Radius(1.2).Background(ui.Hex("#7da991").Alpha(0.8))
 										}
 									})
 								}

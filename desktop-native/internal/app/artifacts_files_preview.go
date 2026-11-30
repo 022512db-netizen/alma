@@ -60,10 +60,10 @@ func (a *App) artPreview(c *ui.Context, p *theme.Palette, s *artState) {
 	case v.kind == artKindText && v.content != nil:
 		if v.content.Truncated {
 			ui.Row(c.Key("art-pv-trunc")).Shrink(0).FillWidth().Padding(4.875, 9.75).
-				Background(ui.Hex("#f59e0b").Alpha(0.1)).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-				fg := ui.Hex("#d97706")
+				Background(ui.Hex("#c8a986").Alpha(0.1)).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+				fg := ui.Hex("#b08b70")
 				if p.Dark {
-					fg = ui.Hex("#fbbf24")
+					fg = ui.Hex("#d3bf95")
 				}
 				ui.Text(c, w1TruncatedNotice(v.content.Size)).
 					FontSize(11).LineHeight(1.4).TextColor(fg)
@@ -131,7 +131,7 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 				cb := ui.ButtonBase(c.Key("pv-cancel")).Radius(radiusMd).Padding(1.625, 6.5).Shrink(0)
 				cfg := p.MutedForeground
 				if cb.Hovered() {
-					cb.Background(p.Muted.Alpha(0.5))
+					cb.Background(rowHover(p))
 					cfg = p.Foreground
 				}
 				cb.Children(func() {
@@ -162,7 +162,7 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 					Tooltip(i18n.T("artifactsUi.editFile", "Edit this file (Cmd/Ctrl+S to save)"))
 				efg := p.MutedForeground
 				if eb.Hovered() {
-					eb.Background(p.Muted.Alpha(0.5))
+					eb.Background(rowHover(p))
 					efg = p.Foreground
 				}
 				eb.Children(func() {
@@ -224,7 +224,7 @@ func (a *App) artMdSegment(c *ui.Context, p *theme.Palette, s *artState) {
 				b.Background(p.Muted)
 				fg = p.Foreground
 			case b.Hovered():
-				b.Background(p.Muted.Alpha(0.5))
+				b.Background(rowHover(p))
 			}
 			b.Children(func() {
 				ui.Icon(c, icon).Size(9.75, 9.75).TextColor(fg)
@@ -393,24 +393,24 @@ func artGithubColor(r artRole, dark bool) ui.Color {
 	switch r {
 	case artRKeyword, artROperator:
 		if dark {
-			return ui.Hex("#f97583")
+			return ui.Hex("#c49496")
 		}
-		return ui.Hex("#d73a49")
+		return ui.Hex("#a37170")
 	case artRDecl, artRNumber, artRConstant, artRProperty:
 		if dark {
-			return ui.Hex("#79b8ff")
+			return ui.Hex("#97b1d0")
 		}
-		return ui.Hex("#005cc5")
+		return ui.Hex("#4c6385")
 	case artRFunction, artRType:
 		if dark {
-			return ui.Hex("#b392f0")
+			return ui.Hex("#a89cc2")
 		}
-		return ui.Hex("#6f42c1")
+		return ui.Hex("#6d638b")
 	case artRString:
 		if dark {
-			return ui.Hex("#9ecbff")
+			return ui.Hex("#a9c1de")
 		}
-		return ui.Hex("#032f62")
+		return ui.Hex("#24364f")
 	case artRComment:
 		if dark {
 			return ui.Hex("#6a737d")

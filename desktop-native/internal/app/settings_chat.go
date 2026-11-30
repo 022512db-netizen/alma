@@ -363,7 +363,7 @@ func chatWith(m map[string]any, k string, v any) map[string]any {
 func chatGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, size, iconSize float32) ui.Element {
 	b := ui.ButtonBase(c).Size(size, size).Shrink(0).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label)
 	if b.Hovered() {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() { ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(p.Foreground) })

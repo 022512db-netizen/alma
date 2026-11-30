@@ -155,7 +155,7 @@ func pjGhostBtn(c *ui.Context, p *theme.Palette, label string, disabled, small b
 	b := ui.ButtonBase(c).Height(26).Padding(0, 9.75).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(label).Disabled(disabled)
 	polDenBtn(b, 26, false)
 	if b.Hovered() && !disabled {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() {

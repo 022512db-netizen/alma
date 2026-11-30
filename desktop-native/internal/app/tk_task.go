@@ -433,9 +433,9 @@ func tkTaskBadge(c *ui.Context, p *theme.Palette, state string, streaming, runni
 		})
 	case state == "output-available" || state == "approval-responded":
 		ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
-			fg := ui.Hex("#00bc7d").Alpha(.7) // emerald-500/70
+			fg := ui.Hex("#7da991").Alpha(.7) // emerald-500/70
 			if p.Dark {
-				fg = ui.Hex("#00d492").Alpha(.6) // emerald-400/60
+				fg = ui.Hex("#8dbba3").Alpha(.6) // emerald-400/60
 			}
 			ui.Icon(c, msgIcCircleCheck).Size(11.375, 11.375).TextColor(fg).Shrink(0)
 			if state == "output-available" {
@@ -445,9 +445,9 @@ func tkTaskBadge(c *ui.Context, p *theme.Palette, state string, streaming, runni
 			}
 		})
 	case state == "output-error" || state == "output-denied":
-		fg := ui.Hex("#fb2c36").Alpha(.8) // red-500/80
+		fg := ui.Hex("#b37c77").Alpha(.8) // red-500/80
 		if p.Dark {
-			fg = ui.Hex("#ff6467").Alpha(.7) // red-400/70
+			fg = ui.Hex("#c28e8b").Alpha(.7) // red-400/70
 		}
 		ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, msgIcCircleX).Size(11.375, 11.375).TextColor(fg).Shrink(0)

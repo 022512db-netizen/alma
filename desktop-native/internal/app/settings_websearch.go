@@ -130,9 +130,9 @@ func (a *App) settingsWebSearch(c *ui.Context, p *theme.Palette) {
 								fg = g5Green400
 							}
 						case webSearchError:
-							fg, icon = ui.Hex("#e7000b"), siWebSearchCircleAlert
+							fg, icon = ui.Hex("#a46f67"), siWebSearchCircleAlert
 							if p.Dark {
-								fg = ui.Hex("#ff6467")
+								fg = ui.Hex("#c28e8b")
 							}
 						}
 						ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {

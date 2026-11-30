@@ -95,7 +95,7 @@ func (a *App) settingsImageGen(c *ui.Context, p *theme.Palette) {
 						sDesc(c, p, T("settings.imageGen.loadError", ""), 0).TextColor(p.Destructive).Margin(sgHintY, 0, 0, 0)
 					}
 					if current != "" && len(models) > 0 && !known {
-						sDesc(c, p, T("settings.imageGen.unavailable", "")+" "+current, 0).TextColor(ui.Hex("#f59e0b")).Margin(sgHintY, 0, 0, 0)
+						sDesc(c, p, T("settings.imageGen.unavailable", "")+" "+current, 0).TextColor(ui.Hex("#c8a986")).Margin(sgHintY, 0, 0, 0)
 					}
 					sDesc(c, p, T("settings.imageGen.description", ""), 0).Margin(sgHintY, 0, 0, 0)
 				})

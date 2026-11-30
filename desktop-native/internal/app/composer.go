@@ -87,8 +87,8 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		form.Background(p.Background)
 	}
 	a.w8ComposerDrop(p, form, key, home, dragOver, &text) // w8_dnd.go: a dragged reference → @ mention
-	// PromptInput's shadow-sm, on the hero form too (m3: the ref's home form has it)
-	form.Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, 0.1))
+	// No shadow: its hairline border parts it from the chat (a grey
+	// smudge under it read as dirt on a light window).
 	form.Transition(colorFade(150 * time.Millisecond))
 	w3Composer(form)                   // w3_retro.go: the textarea is the retro field
 	z6rComposerDrag(form, p, dragOver) // z6: keep the drop tint (z6r_chrome.go)
@@ -576,7 +576,7 @@ func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, sho
 	b := ui.ButtonBase(c).Height(29.3).Radius(radiusMd).PaddingStart(9.7).PaddingEnd(9.8).AlignItems(ui.Center).Label("Model: " + label).MinWidth(0).Shrink(1)
 	fg := p.Foreground.Alpha(0.8)
 	if b.Hovered() || a.cmp.modelOpen {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 		fg = p.Foreground
 	}
 	b.Transition(colorFade(150 * time.Millisecond)).Children(func() {

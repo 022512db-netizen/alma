@@ -346,9 +346,9 @@ func qwPlActionButton(c *ui.Context, p *theme.Palette, warning bool, label strin
 		bg = p.Primary.Alpha(0.9)
 	}
 	if warning {
-		bg, fg = ui.Hex("#f0b100"), ui.Hex("#ffffff")
+		bg, fg = ui.Hex("#c9b48b"), ui.Hex("#ffffff")
 		if b.Hovered() {
-			bg = ui.Hex("#d08700")
+			bg = ui.Hex("#ae9371")
 		}
 	}
 	b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))

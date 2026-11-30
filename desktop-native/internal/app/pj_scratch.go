@@ -424,7 +424,7 @@ func (a *App) pjScratchRow(c *ui.Context, p *theme.Palette, it api.PjScratch, no
 				if left >= 0 {
 					label = T("references.scratch.minutesLeft", "{{count}} min left", "count", left)
 					if left <= 3 {
-						fg = ui.Hex("#fb2c36")
+						fg = ui.Hex("#b37c77")
 					}
 				}
 				ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg).Shrink(0).FontFeatures("tnum")

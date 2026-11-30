@@ -175,10 +175,10 @@ func memProgress(c *ui.Context, p *theme.Palette, pct float64) {
 type memTint struct{ c500, c600, c700, c400 ui.Color }
 
 var (
-	memRed     = memTint{ui.Hex("#fb2c36"), ui.Hex("#e7000b"), ui.Hex("#c10007"), ui.Hex("#ff6467")}
-	memAmber   = memTint{ui.Hex("#fe9a00"), ui.Hex("#e17100"), ui.Hex("#bb4d00"), ui.Hex("#ffb900")}
-	memEmerald = memTint{ui.Hex("#00bc7d"), ui.Hex("#009966"), ui.Hex("#007a55"), ui.Hex("#00d492")}
-	memYellow  = memTint{ui.Hex("#f0b100"), ui.Hex("#d08700"), ui.Hex("#a65f00"), ui.Hex("#fdc700")}
+	memRed     = memTint{ui.Hex("#b37c77"), ui.Hex("#a46f67"), ui.Hex("#8f5e56"), ui.Hex("#c28e8b")}
+	memAmber   = memTint{ui.Hex("#cba887"), ui.Hex("#b28a71"), ui.Hex("#966d5b"), ui.Hex("#d3bb93")}
+	memEmerald = memTint{ui.Hex("#7da991"), ui.Hex("#668e79"), ui.Hex("#517765"), ui.Hex("#8dbba3")}
+	memYellow  = memTint{ui.Hex("#c9b48b"), ui.Hex("#ae9371"), ui.Hex("#8f7156"), ui.Hex("#d6c499")}
 )
 
 // text-{c}-600 dark:text-{c}-400.

@@ -14,7 +14,7 @@ package app
 // h-auto multi-line row) and gap at the current density; compact returns
 // the measured compact geometry unchanged.
 func p1DenRow() (h, padStart, padY, gap float32) {
-	h, padStart, padY, gap = 29.3, 11.7, 5.2, 4.875
+	h, padStart, padY, gap = mgRowH, 8, 5.2, 4.875 // Magpie's sidebar row: 30 high, 8 in
 	d, _ := polDensity.Load().(string)
 	t, ok := polDenTable[d]
 	if !ok || d == "compact" {

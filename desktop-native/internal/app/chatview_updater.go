@@ -468,11 +468,11 @@ func (a *App) cvUpdaterDialog(c *ui.Context, p *theme.Palette) {
 						cvUpdProgress(c, p, u)
 					}
 					if downloaded {
-						fg := ui.Hex("#059669")
+						fg := ui.Hex("#648c79")
 						if p.Dark {
-							fg = ui.Hex("#34d399")
+							fg = ui.Hex("#8fbca5")
 						}
-						cvUpdNotice(c, ui.Hex("#10b981").Alpha(0.1), fg, cvaiCircleCheck, i18n.T("updater.downloadComplete", "Download complete! Ready to install."))
+						cvUpdNotice(c, ui.Hex("#7ba791").Alpha(0.1), fg, cvaiCircleCheck, i18n.T("updater.downloadComplete", "Download complete! Ready to install."))
 					}
 					if downloadErr != "" {
 						cvUpdNotice(c, p.Destructive.Alpha(0.1), p.Destructive, cvaiCircleAlert, downloadErr)

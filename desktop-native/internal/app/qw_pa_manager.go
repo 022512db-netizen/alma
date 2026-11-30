@@ -81,7 +81,7 @@ func (a *App) qwPaRows(c *ui.Context, p *theme.Palette, s *qwPaState) {
 			row := ui.Row(c.Key(app.ID)).Gap(9.75).Padding(9.75, 0).AlignItems(ui.Center).Radius(radiusMd).Label(app.Name)
 			dragged := s.dragID == app.ID
 			if row.Hovered() || dragged {
-				row.Background(p.Muted.Alpha(0.3))
+				row.Background(rowHover(p))
 			}
 			if dragged {
 				row.Opacity(0.5)

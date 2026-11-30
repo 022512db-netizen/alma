@@ -199,7 +199,7 @@ func (a *App) artGPRSection(c *ui.Context, p *theme.Palette, s *artState) {
 	}
 	green := tone(artGEmerald600, artGEmerald400.Alpha(0.8))
 	red := tone(artGRose600, artGRose400.Alpha(0.8))
-	amber := tone(ui.Hex("#e17100"), ui.Hex("#ffb900").Alpha(0.8))
+	amber := tone(ui.Hex("#b28a71"), ui.Hex("#d3bb93").Alpha(0.8))
 	card(func() {
 		// Header
 		ui.Row(c.Key("hdr")).FillWidth().Padding(8.125, 11.375).Gap(6.5).AlignItems(ui.Center).
@@ -212,7 +212,7 @@ func (a *App) artGPRSection(c *ui.Context, p *theme.Palette, s *artState) {
 			case "OPEN":
 				bc = artGEmerald500
 			case "MERGED":
-				bc = ui.Hex("#8e51ff")
+				bc = ui.Hex("#857ba9")
 			default:
 				bc = artGRose500
 			}
@@ -324,7 +324,7 @@ func (a *App) artGFixCI(c *ui.Context, p *theme.Palette, s *artState, red ui.Col
 	b := ui.ButtonBase(c.Key("art-git-fixci")).Gap(3.25).AlignItems(ui.Center).Label(i18n.T("artifactsUi.fix", "Fix")).Disabled(on)
 	fg := red
 	if b.Hovered() && !on {
-		fg = tone2(p, artGRose500, ui.Hex("#ffa1ad").Alpha(0.8))
+		fg = tone2(p, artGRose500, ui.Hex("#d8acb0").Alpha(0.8))
 	}
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 	b.Children(func() {
@@ -728,7 +728,7 @@ func (a *App) artGConflictItem(c *ui.Context, p *theme.Palette, s *artState, f a
 	box.Children(func() {
 		b := ui.ButtonBase(c.Key("trig")).Justify(ui.Start).FillWidth().Padding(6.5, 9.75).Gap(6.5).AlignItems(ui.Center).Label(f.Path)
 		if b.Hovered() {
-			b.Background(p.Muted.Alpha(0.5))
+			b.Background(rowHover(p))
 		}
 		skip := false
 		b.Children(func() {
@@ -756,7 +756,7 @@ func (a *App) artGConflictItem(c *ui.Context, p *theme.Palette, s *artState, f a
 			wb := ui.ButtonBase(c.Key("wand")).Height(19.5).Padding(0, 6.5).Radius(radiusXl).AlignItems(ui.Center).
 				Label(i18n.T("artifactsUi.clickWandToResolve", "Click the wand icon to resolve this conflict with AI")).Disabled(on).Shrink(0)
 			if wb.Hovered() && !on {
-				wb.Background(p.Muted.Alpha(0.5))
+				wb.Background(rowHover(p))
 				skip = true
 			}
 			wb.Children(func() { artGIcon(c, artGIWandSparkles, 9.75, p.Foreground, on) })

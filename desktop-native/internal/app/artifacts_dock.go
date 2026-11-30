@@ -561,7 +561,7 @@ func (a *App) artTabBar(c *ui.Context, p *theme.Palette, s *artState, winW, effW
 			}
 			b := g.build(c.Key("art-dock-pin"), p, icon, label)
 			if pinned && !b.Hovered() {
-				b.Background(p.Muted.Alpha(0.5))
+				b.Background(rowHover(p))
 			}
 			if b.Clicked() {
 				artSetThreadPinned(a.current, !pinned)
@@ -680,7 +680,7 @@ func (a *App) artTabButton(c *ui.Context, p *theme.Palette, s *artState, t artTa
 		fg = p.Foreground
 	case b.Hovered():
 		fg = p.Foreground
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	if active && a.f6.tabReq { // F6 (ux19_focus.go)
 		a.f6.tabReq = false
@@ -713,7 +713,7 @@ func (a *App) artMoreTabs(c *ui.Context, p *theme.Palette, s *artState, folded [
 		on = b
 	case b.Hovered():
 		fg = p.Foreground
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
@@ -731,7 +731,7 @@ func (a *App) artMoreTabs(c *ui.Context, p *theme.Palette, s *artState, folded [
 		panel.AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd).Margin(6, 0, 0, 0)
 		s.tabMenuPres.radix(panel, open, 0, -slide, 1, 0)
 		panel.MinWidth(117).Padding(3.25).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		panel.Children(func() {
 			for _, t := range folded {
 				active := s.tab == t.id
@@ -744,7 +744,7 @@ func (a *App) artMoreTabs(c *ui.Context, p *theme.Palette, s *artState, folded [
 					row.Background(p.Muted)
 				case row.Hovered():
 					rfg = p.Foreground
-					row.Background(p.Muted.Alpha(0.5))
+					row.Background(rowHover(p))
 				}
 				row.Transition(colorFade(hoverDuration))
 				rfg = fadeColor(row, fgKey{}, rfg, hoverDuration)

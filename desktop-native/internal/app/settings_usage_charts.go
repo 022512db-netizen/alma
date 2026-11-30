@@ -94,8 +94,8 @@ const (
 )
 
 var (
-	usSHeatLight = []ui.Color{ui.Hex("#ebedf0"), ui.Hex("#9be9a8"), ui.Hex("#40c463"), ui.Hex("#30a14e"), ui.Hex("#216e39")}
-	usSHeatDark  = []ui.Color{ui.Hex("#161b22"), ui.Hex("#0e4429"), ui.Hex("#006d32"), ui.Hex("#26a641"), ui.Hex("#39d353")}
+	usSHeatLight = []ui.Color{ui.Hex("#ebedf0"), ui.Hex("#b2d3b7"), ui.Hex("#89af8e"), ui.Hex("#729476"), ui.Hex("#48664e")}
+	usSHeatDark  = []ui.Color{ui.Hex("#161b22"), ui.Hex("#0e4429"), ui.Hex("#44644b"), ui.Hex("#749776"), ui.Hex("#92b994")}
 	usSMonths    = []string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
 )
 
@@ -303,7 +303,7 @@ func usSMaxCost(bars []usSBar) float64 {
 	return m
 }
 
-var usSDonutColors = []ui.Color{ui.Hex("#3b82f6"), ui.Hex("#06b6d4"), ui.Hex("#6366f1"), ui.Hex("#8b5cf6"), ui.Hex("#d946ef")}
+var usSDonutColors = []ui.Color{ui.Hex("#728aaf"), ui.Hex("#7aa9b6"), ui.Hex("#757ca7"), ui.Hex("#857daa"), ui.Hex("#a986ae")}
 
 // usSDonut is SimpleDonutChart: a w-32 conic-gradient disc over its
 // wrapping legend, nothing while every cost is 0.

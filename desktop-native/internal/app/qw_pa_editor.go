@@ -264,7 +264,7 @@ func (a *App) qwPaEdBasics(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 					polDenBtn(b, 26, false) // ui.density, size sm (cz)
 					fg := p.MutedForeground
 					if b.Hovered() {
-						b.Background(p.Muted.Alpha(0.5))
+						b.Background(rowHover(p))
 						fg = p.Foreground
 					}
 					b.Transition(colorFade(hoverDuration)).Children(func() { ui.Icon(c, qwPaTrash2).Size(14, 14).TextColor(fg) })
@@ -358,9 +358,9 @@ func qwPaShortcutField(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 		f.Background(p.Input.Alpha(0.3))
 	}
 	if ed.recording {
-		border = ui.Hex("#3b82f6")
+		border = ui.Hex("#728aaf")
 		if p.Dark {
-			f.Background(ui.RGBA(30, 58, 138, 0.2)) // dark:bg-blue-900/20
+			f.Background(ui.RGBA(55, 69, 99, 0.2)) // dark:bg-blue-900/20
 		} else {
 			f.Background(ui.Hex("#eff6ff"))
 		}
@@ -456,7 +456,7 @@ func (a *App) qwPaModelCombo(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 	trig := ui.ButtonBase(c.Key("model-trig")).Height(29.3).Radius(radiusMd).PaddingStart(9.7).PaddingEnd(9.8).AlignItems(ui.Center).
 		Label(label).MaxWidth(320)
 	if trig.Hovered() || ed.modelOpen {
-		trig.Background(p.Muted.Alpha(0.5))
+		trig.Background(rowHover(p))
 		if fg != p.MutedForeground {
 			fg = p.Foreground
 		}
@@ -536,7 +536,7 @@ func qwPaPopover(c *ui.Context, p *theme.Palette, trig ui.Element, open *bool, p
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		panel.Margin(5, 0, 0, 0).Width(w).Padding(13).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
 			TextColor(p.PopoverForeground).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		pres.radix(panel, isOpen, 0, -slide, 0.5, 0)
 		fn(panel)
 	})
@@ -658,7 +658,7 @@ func (a *App) qwPaPlaceholderEditor(c *ui.Context, p *theme.Palette, ed *qwPaEdi
 			if ph.Name == "" {
 				// disabled:opacity-50 comes from Disabled
 			} else if ins.Hovered() {
-				ins.Background(p.Muted.Alpha(0.5))
+				ins.Background(rowHover(p))
 			}
 			ins.Children(func() { ui.Text(c, "Insert").FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground) })
 			if ins.Clicked() && ph.Name != "" {

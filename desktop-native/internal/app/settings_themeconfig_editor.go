@@ -396,7 +396,7 @@ func (a *App) tcSimpleMode(c *ui.Context, p *theme.Palette, e *tcEditor) {
 					b := ui.ButtonBase(c.Key("preset-"+pr.key)).Height(28).Padding(0, sgStep10).Radius(radiusMd).
 						Border(1, p.Border).AlignItems(ui.Center).Gap(sgStep6).Label(pr.name)
 					if b.Hovered() {
-						b.Background(p.Muted.Alpha(0.5))
+						b.Background(rowHover(p))
 					} else {
 						b.Background(ui.Transparent)
 					}
@@ -561,7 +561,7 @@ func (a *App) tcColorGroup(c *ui.Context, p *theme.Palette, e *tcEditor, g tcCol
 		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, 0.1)).Children(func() {
 		h := ui.ButtonBase(c.Key("head")).Column().Padding(sgStep10, sgStep12).Gap(sgStep4).AlignItems(ui.Stretch).Label(g.title)
 		if h.Hovered() {
-			h.Background(p.Muted.Alpha(0.5))
+			h.Background(rowHover(p))
 		} else {
 			h.Background(ui.Transparent)
 		}
@@ -822,7 +822,7 @@ func tcSelect(c *ui.Context, p *theme.Palette, st *selectState, value, placehold
 		maxH := max(120, wh-(ab.Y+ab.H+7.25)-13)
 		panel.MinWidth(max(ab.W, 104)).MaxHeight(maxH).Padding(sgStep4).Radius(radiusMd).Clip().
 			Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		if h := panel.Bounds().H; h > 0 {
 			st.h = h
 		}
@@ -1000,7 +1000,7 @@ func (e *tcEditor) colorPicker(c *ui.Context, p *theme.Palette, key, value strin
 		_, wh := c.Size()
 		ab := trig.Bounds()
 		panel.Padding(sgStep10).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).Gap(sgStep10).Column().
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		if h := panel.Bounds().H; h > 0 {
 			pk.ph = h
 		}

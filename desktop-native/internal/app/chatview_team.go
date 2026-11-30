@@ -1163,7 +1163,7 @@ func (a *App) cvTeamChannelRow(c *ui.Context, p *theme.Palette, st *cvTeamState,
 		b.Background(p.Muted)
 		fg, glyph = p.Foreground, p.MutedForeground
 	case b.Hovered():
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 		fg = p.Foreground
 	}
 	b.Transition(colorFade(hoverDuration))
@@ -1197,7 +1197,7 @@ func (a *App) cvTeamAddChannel(c *ui.Context, p *theme.Palette, st *cvTeamState)
 			Radius(radiusMd).AlignItems(ui.Center)
 		fg := p.MutedForeground.Alpha(0.7)
 		if b.Hovered() {
-			b.Background(p.Muted.Alpha(0.5))
+			b.Background(rowHover(p))
 			fg = p.Foreground
 		}
 		b.Transition(colorFade(hoverDuration))
@@ -1446,7 +1446,7 @@ func (a *App) cvTeamMembersToggle(c *ui.Context, p *theme.Palette, st *cvTeamSta
 		fg = p.Foreground
 	}
 	if b.Hovered() {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
@@ -1781,7 +1781,7 @@ func (a *App) cvTeamArchivedNote(c *ui.Context, p *theme.Palette, st *cvTeamStat
 		b := ui.ButtonBase(c.Key("tm-reopen")).Label("Reopen").Padding(3.25, 6.5).Radius(radiusMd).Shrink(0)
 		fg := p.MutedForeground
 		if b.Hovered() {
-			b.Background(p.Muted.Alpha(0.5))
+			b.Background(rowHover(p))
 			fg = p.Foreground
 		}
 		b.Transition(colorFade(hoverDuration))
@@ -2115,7 +2115,7 @@ func (a *App) cvTeamComposerKey(st *cvTeamState, k ui.TextKey) bool {
 func (a *App) cvTeamMentionList(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 	h := 2 + 6.5 + float32(len(st.cands))*22.75
 	ui.Column(c.Key("tm-mentions")).Absolute().Left(9.75).Top(-(h+6.5)).MinWidth(130).Padding(3.25).Radius(8.125).
-		Border(1, p.Border).Background(p.Popover).Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).
+		Border(1, p.Border).Background(p.Popover).FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p)).
 		Label(i18n.T("team.composer.mentionCandidates", "")).Children(func() {
 		for i, cand := range st.cands {
 			b := ui.ButtonBase(c.Key("m-"+cand)).Label(cand).Padding(3.25, 6.5).Gap(6.5).Radius(radiusMd).AlignItems(ui.Center)
@@ -2171,7 +2171,7 @@ func (a *App) cvTeamAskToggle(c *ui.Context, p *theme.Palette, st *cvTeamState) 
 		fg = p.Foreground
 	}
 	if b.Hovered() {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
@@ -2270,7 +2270,7 @@ func (a *App) cvTeamMembers(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 					e := ui.Row(c.Key("mem-"+r.id)).Height(29.25).Padding(0, 6.5).Gap(8.125).Radius(radiusMd).AlignItems(ui.Center)
 					hover := e.Hovered()
 					if hover {
-						e.Background(p.Muted.Alpha(0.4))
+						e.Background(rowHover(p))
 					}
 					a.cvTeamMemberMenu(c, st, e, r.id, r.name, r.me)
 					e.Children(func() {

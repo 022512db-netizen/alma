@@ -39,14 +39,14 @@ type rtkState struct {
 
 // Tailwind v4's palette, as the tab's classes name it.
 var (
-	rtkEmerald = ui.Hex("#00bc7d")
-	rtkCyan    = ui.Hex("#00b8db")
-	rtkBlue    = ui.Hex("#2b7fff")
-	rtkViolet  = ui.Hex("#8e51ff")
-	rtkFuchsia = ui.Hex("#e12afb")
-	rtkAmber   = ui.Hex("#fe9a00")
-	rtkRose    = ui.Hex("#ff2056")
-	rtkTeal    = ui.Hex("#00bba7")
+	rtkEmerald = ui.Hex("#7da991")
+	rtkCyan    = ui.Hex("#7cabb9")
+	rtkBlue    = ui.Hex("#7089b0")
+	rtkViolet  = ui.Hex("#857ba9")
+	rtkFuchsia = ui.Hex("#a986ae")
+	rtkAmber   = ui.Hex("#cba887")
+	rtkRose    = ui.Hex("#b57d7f")
+	rtkTeal    = ui.Hex("#7aaba1")
 )
 
 func (a *App) rtkFetch(st *rtkState, mounted bool) {

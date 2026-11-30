@@ -46,9 +46,9 @@ func (a *App) msgMenuTraceRollback(c *ui.Context, p *theme.Palette, ts *threadSt
 		rb := &a.msgState().rollback
 		col, icon := fg, luUndo2
 		if rb.doneID == m.ID && c.Now().Before(rb.doneUntil) {
-			col, icon = ui.Hex("#16a34a"), luCheck
+			col, icon = ui.Hex("#709476"), luCheck
 			if p.Dark {
-				col = ui.Hex("#4ade80")
+				col = ui.Hex("#9ac3a4")
 			}
 		}
 		if a.msgMenuItem(c, p, "rollback", icon, i18n.T("chat.messageMenu.rollback", "Rollback Files"), col, hover, true, nil).Clicked() {

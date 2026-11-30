@@ -251,7 +251,7 @@ func (a *App) cvTeamPaneHeader(c *ui.Context, p *theme.Palette, st *cvTeamState,
 				if pn.sharing {
 					b.Opacity(0.5)
 				} else if b.Hovered() {
-					b.Background(p.Muted.Alpha(0.5))
+					b.Background(rowHover(p))
 				}
 				b.Transition(colorFade(hoverDuration))
 				b.Children(func() {

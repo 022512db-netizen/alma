@@ -349,7 +349,7 @@ func (a *App) skCard(c *ui.Context, p *theme.Palette, st *skState, sk api.SKSkil
 				b := ui.ButtonBase(c.Key("sk-view")).Height(sgTinyBtn).Padding(0, sgTinyPad).Radius(sgCodeRadius).AlignItems(ui.Center).
 					Label(T("settings.skills.viewContent", "View Content")).Shrink(0)
 				if b.Hovered() {
-					b.Background(p.Muted.Alpha(0.5))
+					b.Background(rowHover(p))
 				}
 				b.Transition(colorFade(hoverDuration))
 				rot := float32(0)
@@ -376,7 +376,7 @@ func (a *App) skCard(c *ui.Context, p *theme.Palette, st *skState, sk api.SKSkil
 						fg := p.MutedForeground
 						if d.Hovered() {
 							fg = g4Red500
-							d.Background(p.Muted.Alpha(0.5))
+							d.Background(rowHover(p))
 						}
 						d.Transition(colorFade(hoverDuration))
 						d.Children(func() { ui.Icon(c, siSKTrash2).Size(13, 13).TextColor(fadeColor(d, g4BtnFgKey{}, fg, hoverDuration)) })

@@ -271,7 +271,7 @@ func (a *App) n3aReactButton(c *ui.Context, p *theme.Palette, m *api.Message, g 
 		panel.AttachTo(b, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 4, 0)
 		pres.radix(panel, open, 0, slide, .5, 1)
 		panel.Radius(999).Padding(3.25).Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		panel.Children(func() {
 			ui.Row(c).Gap(1.625).AlignItems(ui.Center).Label(label).Children(func() {
 				for _, e := range n3aQuickReactions {

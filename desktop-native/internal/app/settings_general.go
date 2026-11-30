@@ -624,7 +624,7 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		panel.Margin(sgTight, 0, 0, 0)
 		panel.Width(trig.Bounds().W).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		_, wh := c.Size()
 		ab := trig.Bounds()
 		if h := panel.Bounds().H; h > 0 {
@@ -783,12 +783,12 @@ func (a *App) testToolModel(st *modelPick, model string) {
 // a 13px status icon beside the verdict, the picked tools, time and price.
 func toolTestCard(c *ui.Context, p *theme.Palette, st *modelPick) {
 	T := i18n.T
-	amberIcon, amberText := ui.Hex("#d97706").Alpha(0.7), ui.Hex("#b45309").Alpha(0.9)
-	greenIcon, greenText := ui.Hex("#059669").Alpha(0.7), ui.Hex("#047857").Alpha(0.9)
+	amberIcon, amberText := ui.Hex("#b08b70").Alpha(0.7), ui.Hex("#946e5a").Alpha(0.9)
+	greenIcon, greenText := ui.Hex("#648c79").Alpha(0.7), ui.Hex("#4f7665").Alpha(0.9)
 	redIcon, redText := p.Destructive.Alpha(0.7), p.Destructive.Alpha(0.9)
 	if p.Dark {
-		amberIcon, amberText = ui.Hex("#f59e0b").Alpha(0.7), ui.Hex("#f59e0b").Alpha(0.8)
-		greenIcon, greenText = ui.Hex("#10b981").Alpha(0.7), ui.Hex("#10b981").Alpha(0.8)
+		amberIcon, amberText = ui.Hex("#c8a986").Alpha(0.7), ui.Hex("#c8a986").Alpha(0.8)
+		greenIcon, greenText = ui.Hex("#7ba791").Alpha(0.7), ui.Hex("#7ba791").Alpha(0.8)
 		redText = p.Destructive.Alpha(0.8)
 	}
 	r := st.result

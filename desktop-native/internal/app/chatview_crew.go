@@ -503,16 +503,16 @@ func (a *App) cvCrewReserve() float32 {
 
 func cvCrewGreen(p *theme.Palette) ui.Color {
 	if p.Dark {
-		return ui.Hex("#34d399")
+		return ui.Hex("#8fbca5")
 	}
-	return ui.Hex("#059669")
+	return ui.Hex("#648c79")
 }
 
 func cvCrewRed(p *theme.Palette) ui.Color {
 	if p.Dark {
-		return ui.Hex("#f87171")
+		return ui.Hex("#c2918e")
 	}
-	return ui.Hex("#dc2626")
+	return ui.Hex("#a16e67")
 }
 
 // cvCrewTone is missionStatusTone / runStatusTone.
@@ -610,7 +610,7 @@ func (a *App) cvCrewPill(c *ui.Context, p *theme.Palette) {
 		// Electron's open-50/100 frames put the panel 0.74 px further right.
 		s.pres.radix(panel, open, 0, -slide, 1, 0)
 		panel.Width(w).Radius(28).Background(p.Popover).Border(1, p.Border).Clip().
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		panel.Children(func() {
 			ui.Column(c).Padding(13, 16.25).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.6)).Children(func() {
 				ui.Text(c, label).FontSize(textBody).LineHeight(1.5).FontWeight(600).TextColor(p.Foreground)
@@ -748,7 +748,7 @@ func cvCrewCount(c *ui.Context, p *theme.Palette, n, label string) {
 func (a *App) cvCrewCard(c *ui.Context, p *theme.Palette, mv *cvCrewMV, it *cvCrewItem, jumpLabel string) {
 	card := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Padding(4.875, 6.5).Margin(0, -6.5, 0, 0).Radius(cvCrewRadiusLg).Label(jumpLabel).Cursor(ui.CursorPointer)
 	if card.Hovered() {
-		card.Background(p.Muted.Alpha(0.5))
+		card.Background(rowHover(p))
 	}
 	card.Transition(colorFade(hoverDuration))
 	jumped := false

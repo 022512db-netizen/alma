@@ -318,7 +318,7 @@ func (a *App) cvTodoList(c *ui.Context, p *theme.Palette, id string, t *cvIndT, 
 				Margin(0, -6.5).Padding(3.25, 6.5).Radius(3.25).Label(i18n.T("chat.todo.progress", "{{completed}} out of {{total}} tasks completed",
 				"completed", strconv.Itoa(done), "total", strconv.Itoa(len(todos))))
 			if b.Hovered() {
-				b.Background(p.Muted.Alpha(0.5))
+				b.Background(rowHover(p))
 			}
 			b.Transition(colorFade(hoverDuration))
 			if b.Clicked() {
@@ -351,7 +351,7 @@ func (a *App) cvTodoList(c *ui.Context, p *theme.Palette, id string, t *cvIndT, 
 				Shrink(0).Label(i18n.T("chat.todo.clear", "Clear todo list")).Tooltip(i18n.T("chat.todo.clear", "Clear todo list"))
 			fg := p.MutedForeground
 			if x.Hovered() {
-				x.Background(p.Muted.Alpha(0.5))
+				x.Background(rowHover(p))
 				fg = p.Foreground
 			}
 			x.Transition(colorFade(hoverDuration))
@@ -415,16 +415,16 @@ func (a *App) cvIndFetchPlan(id string, force bool) {
 
 func cvIndAmber(p *theme.Palette) ui.Color {
 	if p.Dark {
-		return ui.Hex("#ffb900")
+		return ui.Hex("#d3bb93")
 	}
-	return ui.Hex("#fe9a00")
+	return ui.Hex("#cba887")
 }
 
 func cvIndRed(p *theme.Palette) ui.Color {
 	if p.Dark {
-		return ui.Hex("#ff6467").Alpha(0.7)
+		return ui.Hex("#c28e8b").Alpha(0.7)
 	}
-	return ui.Hex("#fb2c36").Alpha(0.8)
+	return ui.Hex("#b37c77").Alpha(0.8)
 }
 
 func (a *App) cvPlanWeave(c *ui.Context, p *theme.Palette, t *cvIndT, generating bool) {
@@ -457,7 +457,7 @@ func (a *App) cvPlanWeave(c *ui.Context, p *theme.Palette, t *cvIndT, generating
 	cvIndCard(c, p, "cvind-plan").Children(func() {
 		b := ui.ButtonBase(c.Key("cvind-plan-head")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Padding(9.75, 13).Label(pl.Title)
 		if b.Hovered() {
-			b.Background(p.Muted.Alpha(0.5))
+			b.Background(rowHover(p))
 		}
 		b.Transition(colorFade(hoverDuration))
 		if b.Clicked() {
@@ -476,12 +476,12 @@ func (a *App) cvPlanWeave(c *ui.Context, p *theme.Palette, t *cvIndT, generating
 			cvIndChevron(c, p, open)
 		})
 		if fb := pl.OpenFeedback; fb != nil {
-			fg := ui.Hex("#e17100")
+			fg := ui.Hex("#b28a71")
 			if p.Dark {
-				fg = ui.Hex("#ffb900").Alpha(0.9)
+				fg = ui.Hex("#d3bb93").Alpha(0.9)
 			}
 			ui.Row(c).AlignItems(ui.Center).Gap(6.5).Padding(4.875, 13).BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.3)).
-				Background(ui.Hex("#fe9a00").Alpha(0.1)).Children(func() {
+				Background(ui.Hex("#cba887").Alpha(0.1)).Children(func() {
 				ui.Icon(c, cviiTriangleAlert).Size(11.375, 11.375).TextColor(fg).Shrink(0)
 				cvIndText(c, i18n.T("chat.plan.feedbackOpen", "Rework requested by review {{ref}}", "ref", fb.SourceRef), textXs, 13, fg).
 					MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
@@ -505,7 +505,7 @@ func (a *App) cvPlanTask(c *ui.Context, p *theme.Palette, task *api.CVIndPlanTas
 			case "done":
 				dot.Background(p.Primary)
 			case "in_progress":
-				dot.Background(ui.Hex("#fe9a00").Alpha(0.8))
+				dot.Background(ui.Hex("#cba887").Alpha(0.8))
 				cvIndPulse(dot)
 			case "ready":
 				dot.Background(p.MutedForeground.Alpha(0.6))
@@ -536,9 +536,9 @@ func (a *App) cvPlanBlock(c *ui.Context, p *theme.Palette, bl *api.CVIndPlanBloc
 		switch bl.Status {
 		case "done":
 			if bl.Outcome == "max_cycles" {
-				col := ui.Hex("#fe9a00").Alpha(0.8)
+				col := ui.Hex("#cba887").Alpha(0.8)
 				if p.Dark {
-					col = ui.Hex("#ffb900").Alpha(0.7)
+					col = ui.Hex("#d3bb93").Alpha(0.7)
 				}
 				icon(cviiTriangleAlert, col)
 			} else {

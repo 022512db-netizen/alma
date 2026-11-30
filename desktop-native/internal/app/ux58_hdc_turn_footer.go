@@ -77,9 +77,9 @@ func (a *App) ux58Copy(c *ui.Context, p *theme.Palette, key, text string) {
 	btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5), dur: 200 * time.Millisecond}
 	icon := luCopy
 	if a.ux21Copied(c, key) {
-		btn.fg, btn.scale, icon = ui.Hex("#16a34a"), 1.1, luCheck
+		btn.fg, btn.scale, icon = ui.Hex("#709476"), 1.1, luCheck
 		if p.Dark {
-			btn.fg = ui.Hex("#4ade80")
+			btn.fg = ui.Hex("#9ac3a4")
 		}
 	}
 	if btn.build(c.Key(key), p, icon, i18n.T("chat.messageMenu.copy", "Copy")).Clicked() {

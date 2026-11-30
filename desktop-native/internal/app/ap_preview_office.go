@@ -685,7 +685,7 @@ func (a *App) apZipRow(c *ui.Context, p *theme.Palette, z *apZip, n *apZipNode, 
 				ch = apIChevronDown
 			}
 			ui.Icon(c, ch).Size(11.375, 11.375).TextColor(p.MutedForeground)
-			ui.Icon(c, apIFolder).Size(11.375, 11.375).TextColor(ui.Hex("#3b82f6"))
+			ui.Icon(c, apIFolder).Size(11.375, 11.375).TextColor(ui.Hex("#728aaf"))
 		} else {
 			ui.Icon(c, apIFile).Size(11.375, 11.375).TextColor(p.MutedForeground)
 		}
@@ -993,9 +993,9 @@ func (a *App) apPptView(c *ui.Context, p *theme.Palette, pv *apPrev) {
 		// flex h-10 items-center gap-2 border-b border-border/70 px-3
 		ui.Row(c.Key("head")).Shrink(0).FillWidth().Height(32.5).Padding(0, 9.75).Gap(6.5).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.7)).Children(func() {
-			ui.Box(c.Key("badge")).Size(19.5, 19.5).Radius(radiusMd).Background(ui.Hex("#f97316").Alpha(0.15)).
+			ui.Box(c.Key("badge")).Size(19.5, 19.5).Radius(radiusMd).Background(ui.Hex("#bf927c").Alpha(0.15)).
 				Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Children(func() {
-				ui.Icon(c, apIFileText).Size(11.375, 11.375).TextColor(ui.Hex("#f97316"))
+				ui.Icon(c, apIFileText).Size(11.375, 11.375).TextColor(ui.Hex("#bf927c"))
 			})
 			ui.Text(c, name).FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(p.Foreground).
 				Grow(1).MinWidth(0).SingleLine()

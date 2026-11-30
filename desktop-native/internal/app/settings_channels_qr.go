@@ -18,8 +18,8 @@ import (
 // WeixinSettings.tsx: the QR-connect bot cards, the bridge status card
 // and their workspace bindings.
 
-var chYellow = ui.Hex("#eab308") // text-yellow-500
-var chRed = ui.Hex("#fb2c36")    // bg-red-500 (oklch 0.637 0.237 25.331)
+var chYellow = ui.Hex("#c7b48b") // text-yellow-500
+var chRed = ui.Hex("#b37c77")    // bg-red-500 (oklch 0.637 0.237 25.331)
 
 // chPoll is a refreshInterval / setInterval: due once its interval has
 // passed since the last fetch, waking the frame loop for the next one.

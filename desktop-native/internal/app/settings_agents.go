@@ -242,7 +242,7 @@ func (a *App) agRosterItem(c *ui.Context, p *theme.Palette, pr agProfile, select
 	case selected:
 		it.Background(p.Muted)
 	case it.Hovered():
-		it.Background(p.Muted.Alpha(0.5))
+		it.Background(rowHover(p))
 	}
 	it.Transition(colorFade(hoverDuration))
 	it.Children(func() {
@@ -273,7 +273,7 @@ func agTextArea(c *ui.Context, p *theme.Palette, value *string, minH float32) ui
 	if !x2TaInner { // x2_textarea.go: the resizer
 		return x2TaGrip(c, p, minH, func() ui.Element { return agTextArea(c, p, value, minH) })
 	}
-	ta := ui.TextAreaBase(c, value).Lines(1, 1000).MinHeight(minH).Padding(sgIconX, sgInputPadX).Radius(swCardRadius).Border(sgRule, p.Input).
+	ta := ui.TextAreaBase(c, value).Lines(1, 1000).MinHeight(minH).Padding(sgIconX, sgInputPadX).Radius(radiusMd).Border(sgRule, p.Input).
 		FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).PlaceholderColor(p.MutedForeground)
 	if p.Dark {
 		ta.Background(p.Input.Alpha(0.3))

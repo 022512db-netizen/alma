@@ -184,7 +184,7 @@ func lzMarkBoxes(c *ui.Context, idx int, st *editor.State, start, end int, textX
 		w := float32(lzColumns(text[c0:c1], st.TabSize)) * cw
 		y := lineTop(ln) + (lh-lzMarkH)/2
 		ui.Box(c.Key([3]any{"lz-mark", idx, ln})).Absolute().Left(x0-lzOutline).Top(y-lzOutline).Width(w+2*lzOutline).Height(lzMarkH+2*lzOutline).
-			Border(lzOutline, ui.RGBA(152, 195, 121, 1)).Radius(2 + lzOutline).PassThrough()
+			Border(lzOutline, ui.RGBA(162, 182, 149, 1)).Radius(2 + lzOutline).PassThrough()
 	}
 }
 

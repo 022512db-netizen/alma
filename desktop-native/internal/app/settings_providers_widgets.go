@@ -16,16 +16,16 @@ import (
 
 // Tailwind colors the TSX names directly.
 var (
-	spEmerald600 = ui.Hex("#009966")
-	spRed600     = ui.Hex("#e7000b")
-	spRed500     = ui.Hex("#fb2c36")
-	spAmber600   = ui.Hex("#e17100")
-	spAmber500   = ui.Hex("#fe9a00")
-	spAmber400   = ui.Hex("#ffb900")
-	spGreen500   = ui.Hex("#00c950")
+	spEmerald600 = ui.Hex("#668e79")
+	spRed600     = ui.Hex("#a46f67")
+	spRed500     = ui.Hex("#b37c77")
+	spAmber600   = ui.Hex("#b28a71")
+	spAmber500   = ui.Hex("#cba887")
+	spAmber400   = ui.Hex("#d3bb93")
+	spGreen500   = ui.Hex("#88b08d")
 	spGray600    = ui.Hex("#4a5565")
-	spEmerald400 = ui.Hex("#00d492")
-	spRose400    = ui.Hex("#ff637e")
+	spEmerald400 = ui.Hex("#8dbba3")
+	spRose400    = ui.Hex("#c28e93")
 )
 
 // provInput is Input: h-9 (29.25 at the density), the settings shell's
@@ -34,7 +34,7 @@ var (
 func provInput(c *ui.Context, p *theme.Palette, v *string, placeholder string) ui.Element {
 	in := ui.TextInputBase(c, v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
 		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Padding(sgTextY, sgListItemPad).
-		Radius(swCardRadius).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		Radius(radiusMd).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	bg := ui.Transparent
 	if p.Dark {
 		bg = p.Input.Alpha(0.3)
@@ -53,7 +53,7 @@ func provTextarea(c *ui.Context, p *theme.Palette, v *string, placeholder string
 		return x2TaGrip(c, p, 65, func() ui.Element { return provTextarea(c, p, v, placeholder, 1, 1000, mono).MinHeight(65) })
 	}
 	in := ui.TextAreaBase(c, v).Lines(minLines, maxLines).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
-		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Padding(sgIconX, sgListItemPad).Radius(swCardRadius).
+		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Padding(sgIconX, sgListItemPad).Radius(radiusMd).
 		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	if mono {
 		// font-mono text-xs, though Textarea's own md:text-sm wins.
@@ -517,7 +517,7 @@ func (a *App) provPickList(c *ui.Context, p *theme.Palette, pop *provPop, trig u
 			panel.Margin(sgMenuGap, 0, 0, tb.W-width)
 		}
 		panel.Width(width).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		ox := float32(0)
 		if alignEnd {
 			ox = 1
@@ -895,7 +895,7 @@ func (a *App) provIconPicker(c *ui.Context, p *theme.Palette, st *provState, id,
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		w := max(trig.Bounds().W, 243.75)
 		panel.Margin(sgMenuGap, 0, 0, 0).Width(w).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		pop.pres.radix(panel, open, 0, -slide, 0, 0)
 		panel.Children(func() {
 			ui.Row(c).Padding(0, sgListItemPad).Gap(sgIconX).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {

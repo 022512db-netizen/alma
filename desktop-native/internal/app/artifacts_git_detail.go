@@ -464,7 +464,7 @@ func (a *App) artGStatList(c *ui.Context, p *theme.Palette, s *artState, files [
 			b := ui.ButtonBase(fc).Justify(ui.Start).FillWidth().Padding(3.25, 9.75).Gap(6.5).AlignItems(ui.Center).Label(f.path).MinWidth(0)
 			hov := b.Hovered()
 			if hov {
-				b.Background(p.Muted.Alpha(0.5))
+				b.Background(rowHover(p))
 			}
 			b.Transition(colorFade(hoverDuration))
 			b.Children(func() {

@@ -24,3 +24,38 @@ func hoverText(p *theme.Palette) ui.Color {
 	}
 	return p.AccentForeground
 }
+
+// rowHover is a list row's hover wash: visible on a glass popover as on
+// a card, where a 3–4% wash of the text colour vanished.
+func rowHover(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return p.Foreground.Alpha(0.09) // Magpie's --pill on --card
+	}
+	return p.Foreground.Alpha(0.06)
+}
+
+// popShade and popShadeNear are Magpie's --shadow for what floats over the
+// window (a menu, a popover): a wide soft fall and a close one, kept by a
+// flat theme (FloatShadow) as nothing else parts a menu from what is under it.
+func popShade(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return ui.RGBA(0, 0, 0, 0.55)
+	}
+	return ui.RGBA(20, 22, 30, 0.16)
+}
+
+func popShadeNear(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return ui.RGBA(0, 0, 0, 0.3)
+	}
+	return ui.RGBA(20, 22, 30, 0.06)
+}
+
+// menuHover is a menu or picker row under the pointer: Magpie's --sel, the
+// accent's faint wash, where a list row in a card takes rowHover's grey.
+func menuHover(p *theme.Palette) ui.Color {
+	if p.Sel.A != 0 {
+		return p.Sel
+	}
+	return rowHover(p)
+}

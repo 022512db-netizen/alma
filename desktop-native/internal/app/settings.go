@@ -492,7 +492,7 @@ const (
 	swCardRadius  = 12 // .settings-shell .rounded-* override
 	swSearchIcon  = 13 // the sidebar search field's magnifier
 	swClearIcon   = 12 // and its clear button
-	swControlH    = 29.25
+	swControlH    = 27 // Magpie's .editor input
 	swSidebarRMac = 19.5 // calc(26px - 0.5rem)
 )
 
@@ -576,7 +576,7 @@ func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
 			ui.Box(c).Children(func() {
 				in := ui.TextInputBase(c, &s.search).PlainSelection().Placeholder(i18n.T("settings.searchSettings", "Search")).
 					PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
-					Height(22.75).Radius(swCardRadius).Background(p.Muted.Alpha(0.7)).BorderWidth(0).
+					Height(22.75).Radius(radiusMd).Background(p.Muted.Alpha(0.7)).BorderWidth(0).
 					Padding(0, sgStep4+swClearIcon+sgStep6, 0, sgStep8+swSearchIcon+sgStep4) // the clear button; the search icon
 				if s.srch.focus {
 					s.srch.focus = false

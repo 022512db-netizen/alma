@@ -880,7 +880,7 @@ func (a *App) hdcSwarmTaskRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, m 
 	b := ui.ButtonBase(c).FillWidth().AlignItems(ui.Center).Gap(9.75).Padding(7.3125, 9.75).Radius(11.375).Label(m.Name)
 	szTitleTip(c, p, b, i18n.T("herdr.swarm.openChat", "Open {{name}}'s chat", "name", m.Name))
 	if b.Hovered() {
-		b.Background(p.Muted.Alpha(.55))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	b.Children(func() {
@@ -1298,7 +1298,7 @@ func (a *App) hdcSwarmMemberRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, 
 	}
 	hover := row.Hovered()
 	if hover && !killed {
-		row.Background(p.Muted.Alpha(.5))
+		row.Background(rowHover(p))
 	}
 	row.Transition(colorFade(hoverDuration))
 	row.Children(func() {

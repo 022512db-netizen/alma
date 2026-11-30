@@ -167,7 +167,7 @@ func (a *App) hoHostRow(c *ui.Context, p *theme.Palette, st *hoState, mr *mobile
 			Label(forget)
 		szTitleTip(c, p, b, forget) // title=: the system tooltip (sz_handoff.go)
 		if b.Hovered() {
-			b.Background(p.Muted.Alpha(0.5))
+			b.Background(rowHover(p))
 		}
 		b.Transition(colorFade(hoverDuration)).Children(func() {
 			ui.Icon(c, hoX).Size(14, 14).TextColor(p.MutedForeground)

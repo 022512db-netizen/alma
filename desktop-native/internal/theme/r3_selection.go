@@ -9,7 +9,16 @@ import (
 // r3Selection is index.css's ::selection: the primary color in oklch with
 // lightness +0.08, chroma ×0.82 at alpha 0.48 (.dark: +0.06, ×0.88, 0.42).
 func r3Selection(p *Palette) ui.Color {
+	if p.Sel.A != 0 {
+		return p.Sel
+	}
 	l, c, h := r3Oklch(p.Primary)
+	if c < 0.06 { // an ink, white or slate primary: a quiet mist-blue wash
+		if p.Dark {
+			return ui.Oklch(0.5, 0.045, 250).Alpha(0.5)
+		}
+		return ui.Oklch(0.88, 0.035, 250).Alpha(0.7)
+	}
 	if p.Dark {
 		return ui.Oklch(l+0.06, c*0.88, h).Alpha(0.42)
 	}

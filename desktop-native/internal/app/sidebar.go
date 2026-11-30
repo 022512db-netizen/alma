@@ -38,6 +38,7 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 		Clip()
 	sbCardShadow(card, p)
 	w3Card(card) // w3_retro.go: the flush Explorer pane
+	sbFlat(card, p, a.sb.width)
 	if op < 1 {
 		card.Opacity(op)
 	}
@@ -197,7 +198,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 		}
 	}
 	denH, denPS, denPY, denGap := p1DenRow() // p1: ui.density (p1_density.go)
-	row := ui.ButtonBase(c.Key(id)).Radius(radiusXl).PaddingStart(denPS).PaddingEnd(4.8).Gap(denGap).AlignItems(ui.Center).Label(title).Margin(0, 0, float32(math.Round(float64(denH+3.25)))-denH, 0)
+	row := ui.ButtonBase(c.Key(id)).Radius(mgRowRadius).PaddingStart(denPS).PaddingEnd(4.8).Gap(denGap).AlignItems(ui.Center).Label(title).Margin(0, 0, float32(math.Round(float64(denH+3.25)))-denH, 0)
 	if x.any() {
 		row.MinHeight(denH).PaddingY(denPY) // py-2 (5.2 under the UI density) h-auto: the row grows with its second lines
 		// The virtualizer measures the pb-1 wrapper by offsetHeight, a
@@ -220,13 +221,13 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 	}
 	switch {
 	case active:
-		row.Background(p.Secondary).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		sbOnLook(row, p) // Magpie's open page: a card lifted by --seg-edge
 	case menuOpen || hovered:
-		row.Background(p.Muted.Alpha(0.5))
+		row.Background(sbHoverFill(p))
 	}
-	fg := p.SidebarForeground.Alpha(0.8)
+	fg := p.SidebarForeground
 	if active {
-		fg = p.SecondaryFg
+		fg = p.SidebarAccFg
 	}
 	fg = w3SideRow(c, row, active, fg) // w3_retro.go
 	row.Transition(colorFade(rowDuration))
@@ -248,7 +249,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 				a.sbRenameInput(c, p, id, title, fg)
 			} else {
 				tt := ui.Text(c, m1TitleText(c, id, title)).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
-					FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(fg)
+					FontSize(mgText).LineHeight(lhSm).FontWeight(sbRowWeight(active)).TextColor(fg)
 				m1TitleDecorate(c, p, tt, id, title, false, false) // m1_title.go: thinking shimmer, typewriter caret
 				a.gwcRedact(tt, fg, gwcBar)
 				if !menuOpen && !(a.sb.sz.rowOpen && a.sb.sz.rowMenu == id) { // a menu over the row: no card beside it

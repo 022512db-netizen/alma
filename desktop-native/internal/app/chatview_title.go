@@ -73,7 +73,7 @@ func (a *App) cvNavButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, back bo
 	b := ui.ButtonBase(c).Size(iconBtn, iconBtn).Radius(radiusXl).Label(label).Disabled(!enabled).Justify(ui.Center).AlignItems(ui.Center)
 	hovered := b.Hovered() && enabled
 	if hovered {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(cvNavDur))
 	o := float32(0.6)

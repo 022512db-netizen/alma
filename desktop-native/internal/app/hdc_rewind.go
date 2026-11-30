@@ -365,7 +365,7 @@ func hdcRewindOptions(c *ui.Context, p *theme.Palette, rw *hdcRewindSt, pt herdr
 			if on {
 				row.Background(p.Muted.Alpha(0.7))
 			} else if row.Hovered() {
-				row.Background(p.Muted.Alpha(0.4))
+				row.Background(rowHover(p))
 			}
 			row.Transition(colorFade(hoverDuration))
 			row.Children(func() {

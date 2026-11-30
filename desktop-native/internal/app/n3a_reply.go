@@ -138,7 +138,7 @@ func (a *App) n3aMenuDraw(c *ui.Context, p *theme.Palette, ts *threadState, row 
 	ui.Overlay(c, func() {
 		panel := ui.Column(c.Key("n3a-reply-menu")).Absolute().Left(left).Top(top).MinWidth(n3aMenuW).Padding(3.25).
 			Radius(radiusXl).Border(1, p.Border).Background(p.Popover.Alpha(.95)).Clip().
-			Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1))
+			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
 		if entering {
 			panel.Jump(n3aMenuKey{}, 0)
 		}
@@ -178,7 +178,7 @@ func (a *App) n3aMenuItem(c *ui.Context, p *theme.Palette, key string, icon *ui.
 		Gap(6.5).AlignItems(ui.Center).Justify(ui.Start).Label(label)
 	b.Transition(colorFade(hoverDuration))
 	if b.Hovered() {
-		b.Background(p.Muted.Alpha(.5))
+		b.Background(rowHover(p))
 	}
 	return b.Children(func() {
 		ui.Icon(c, icon).Size(11.375, 11.375).Shrink(0).TextColor(fg)

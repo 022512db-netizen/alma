@@ -446,9 +446,9 @@ func pjPrimarySmIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string
 
 func pjAmber(p *theme.Palette) ui.Color {
 	if p.Dark {
-		return ui.Hex("#fbbf24")
+		return ui.Hex("#d3bf95")
 	}
-	return ui.Hex("#d97706")
+	return ui.Hex("#b08b70")
 }
 
 func (a *App) pjProjectCardDialog(c *ui.Context, p *theme.Palette) {
@@ -708,7 +708,7 @@ func (a *App) pjStarredSection(c *ui.Context, p *theme.Palette, ws *api.Workspac
 	}
 	ui.Column(c.Key("starred")).Children(func() {
 		ui.Row(c).Gap(4.875).AlignItems(ui.Center).Margin(0, 0, 9.75, 0).Children(func() {
-			ui.Icon(c, pjiStar).Size(12, 12).TextColor(ui.Hex("#f59e0b"))
+			ui.Icon(c, pjiStar).Size(12, 12).TextColor(ui.Hex("#c8a986"))
 			szPjLabel(c, p, i18n.T("projectCard.starred", "Added threads"))
 		})
 		ui.Column(c).Margin(0, -6.5).Children(func() {

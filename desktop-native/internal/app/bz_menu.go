@@ -74,7 +74,7 @@ func (m *bzMenu) draw(c *ui.Context, p *theme.Palette, key string) {
 			panel = ui.Column(c.Key(key)).MinWidth(143).Padding(3.25).Radius(radiusMd).
 				Background(p.Popover).Border(1, p.Border)
 		}
-		panel.Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 2, 4, -2, ui.RGBA(0, 0, 0, 0.1)).Role(ui.RoleMenu)
+		panel.FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p)).Role(ui.RoleMenu)
 		x, y := m.place(panel.LayoutBounds(), area, ww, wh)
 		panel.Absolute().Left(x).Top(y)
 		if pb := panel.LayoutBounds(); pb.W <= 0 {
@@ -151,7 +151,7 @@ func bzBlurItem(c *ui.Context, p *theme.Palette, i int, it bzMenuItem, last bool
 		b.Margin(0, 0, 1.625, 0)
 	}
 	if b.Hovered() {
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(rowHover(p))
 	}
 	return b.Children(func() {
 		if it.icon != nil {

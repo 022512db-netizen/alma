@@ -184,8 +184,8 @@ func igParse(src string) (*igDoc, string) {
 
 // igPalette is @antv/infographic's default palette.
 var igPalette = []ui.Color{
-	ui.Hex("#1783FF"), ui.Hex("#00C9C9"), ui.Hex("#F0884D"), ui.Hex("#D580FF"),
-	ui.Hex("#7863FF"), ui.Hex("#60C42D"), ui.Hex("#BD8F24"), ui.Hex("#FF80CA"),
+	ui.Hex("#6f8bb1"), ui.Hex("#83b7b6"), ui.Hex("#c39a85"), ui.Hex("#b59bc4"),
+	ui.Hex("#7f7fad"), ui.Hex("#91af87"), ui.Hex("#a79470"), ui.Hex("#cb9fb6"),
 }
 
 func igColor(i int) ui.Color { return igPalette[i%len(igPalette)] }
