@@ -136,6 +136,9 @@ final class ScreenCanvasFitUITests: XCTestCase {
              + " | Δw \(String(format: "%.1f", c.width - picture.width)) Δh \(String(format: "%.1f", c.height - picture.height))"
              + " margins L/R \(String(format: "%.1f/%.1f", marginX.0, marginX.1)) T/B \(String(format: "%.1f/%.1f", marginY.0, marginY.1))"
              + " | top bar button bottom \(String(format: "%.1f", bar.maxY))")
+        // Every stage on screen, for when the one taken is not the one drawn.
+        let stages = app.otherElements.matching(identifier: "screen.stage").allElementsBoundByIndex.filter { $0.exists }
+        note("\(tag): stages " + stages.map { "\(Self.text($0.frame)) [\(($0.value as? String) ?? "")]" }.joined(separator: " ; "))
         save(tag)
         XCTAssertEqual(told.width, c.width, accuracy: 1, "\(tag): told \(told) for a container \(c)")
         XCTAssertEqual(told.height, c.height, accuracy: 1, "\(tag): told \(told) for a container \(c)")

@@ -1062,12 +1062,16 @@ struct ScreenStage: View {
                 .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
                 .clipped()
                 .overlay(alignment: .top) { ScreenFrozenBadge(frozen: live.frozen != nil).padding(.top, 10) }
-                .background(Color.black)
+                // A view, not a colour: a colour background runs into the
+                // safe area its box touches. Fitted sideways with the keys
+                // bar, the box (749.9 of a 750 room) met both sides' edges
+                // and the picture's element grew to the screen's 874.
+                .background { Color.black }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Computer screen")
                 .accessibilityIdentifier("screen.stage")
                 #if DEBUG
-                .accessibilityValue("video link \(live.debugVideoLinks)\(tellsCanvas ? " tells canvas" : "")")
+                .accessibilityValue("video link \(live.debugVideoLinks) room \(VideoLog.text(room.size)) laid \(VideoLog.text(g.room)) fit \(VideoLog.text(fit)) viewport \(VideoLog.text(viewport)) zoom \(String(format: "%.3f", zoom.scale)) aspect \(String(format: "%.4f", aspect))\(tellsCanvas ? " tells canvas" : "")")
                 #endif
                 .frame(width: g.room.width, height: g.room.height)
                 .offset(y: -g.lift)

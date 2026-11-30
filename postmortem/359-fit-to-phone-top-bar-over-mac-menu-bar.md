@@ -51,3 +51,6 @@ Duo 半折叠、全屏远程桌面，状态显示 `1920×1080`：Mac 没有按�
 - **UI 测试取元素要取对那个**：Screen 页签的 stage 留在全屏页下面，同 identifier；按位置猜（最上面 / 可点）会取错，
   要给真正在用的那个打标记。
 - **「稳定」的尺寸不能再被当前尺寸裁一刀**：`min(steady, current)` 等于没有 steady。
+- **颜色背景会伸进安全区**：`.background(Color.black)` 是 ShapeStyle 背景，默认 `ignoresSafeAreaEdges: .all`。
+  iPhone 横屏开键盘条时画面 749.9pt 宽、正好贴住左右安全区边缘，背景和画面的无障碍元素一起被撑到整屏 874pt，
+  UI 测试读到的 picture frame 比容器宽 124pt（画面像素本身没出界）。舞台的背景改用 `.background { Color.black }`。
