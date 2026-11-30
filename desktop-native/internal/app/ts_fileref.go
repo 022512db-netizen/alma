@@ -30,13 +30,20 @@ var (
 	tsExt         = regexp.MustCompile(`\.[A-Za-z][A-Za-z0-9]{0,7}$`)
 	tsNonFilename = regexp.MustCompile("[<>\"|?*`]")
 	tsCodeURL     = regexp.MustCompile(`^https?://\S+$`)
+	// tsBareDomain is a host name ending in a web top-level domain that is
+	// not also a common file extension (course.educg.net, www.example.com):
+	// its "extension" is the domain's, so its shape alone names no file.
+	tsBareDomain = regexp.MustCompile(`(?i)^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|net|org|cn|edu|gov|io|dev|app|ai|co|me|xyz|top|uk|jp|de|fr|ru|tech|site|tv|now|cloud|online|biz|us|hk|tw|kr|eu|gg|fm|page|link|work|space|shop|store|blog|news|wiki|email|tools)$`)
 )
 
 // tsLooksLikeFilePath is looksLikeFilePath: a path-shaped string whose
-// last segment has a letter-initial extension.
+// last segment has a letter-initial extension. A bare domain name is not
+// one (Discord: sukkk): `course.educg.net` in a reply is a site, and its
+// click said "course.educg.net is not in this workspace"; a file that
+// really has such a name still links through the workspace's tree.
 func tsLooksLikeFilePath(raw string) bool {
 	s := tsLineSuffix.ReplaceAllString(strings.TrimSpace(raw), "")
-	if s == "" || len([]rune(s)) > 256 || tsCodeish.MatchString(s) {
+	if s == "" || len([]rune(s)) > 256 || tsCodeish.MatchString(s) || tsBareDomain.MatchString(s) {
 		return false
 	}
 	base := s
