@@ -208,6 +208,7 @@ func (a *App) tsMdOptions(p *theme.Palette, s *msgUIState) {
 // tsFileRefElement styles and wires a file reference's link: rounded,
 // hover bg-primary/10 with the link's underline, and the click.
 func (a *App) tsFileRefElement(p *theme.Palette, raw string, l ui.Element) {
+	l.LinkTarget(tsFileRefScheme + raw) // its right-click menu (ts_fileref_menu.go), not the message's
 	if l.Hovered() {
 		l.Background(p.Primary.Alpha(.1))
 	}

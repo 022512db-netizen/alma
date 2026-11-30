@@ -84,6 +84,37 @@ func TestE2ETsFileRef(t *testing.T) {
 				t.Fatal(err)
 			}
 			e.wait(t, "not-found toast", func() bool { return tt.HasText("missing.md is not in this workspace") })
+
+			// A right-click on one is the file's menu, not the message's
+			// Reply/Copy (Discord: Sloan): Show in Finder reveals the
+			// workspace's file the name resolves to.
+			var revealed []string
+			pm, pe, pa := ui.LinkMenu, ui.EditMenu, menusApp
+			t.Cleanup(func() { ui.LinkMenu, ui.EditMenu, menusApp, tsFileRefRevealHook = pm, pe, pa, nil })
+			menusApp = a
+			menusContextMenu() // SetupSystem's, which needs a running app
+			tsFileRefRevealHook = func(p string) { revealed = append(revealed, p) }
+			if err := tt.RightClick("notes.txt"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			menu := tt.Menu()
+			if len(menu) < 3 || menu[0] != "Preview in sidebar" || menu[2] != "Copy path" {
+				t.Fatalf("file reference menu: %q", menu)
+			}
+			for _, it := range menu {
+				if it == "Reply" {
+					t.Fatalf("the message's Reply in the file reference's menu: %q", menu)
+				}
+			}
+			t.Logf("file reference menu: %q", menu)
+			if err := tt.ChooseMenuItem(menu[1]); err != nil {
+				t.Fatal(err)
+			}
+			e.wait(t, "revealed", func() bool { return len(revealed) == 1 })
+			if want := rcJoin(s.wsPath, "docs/notes.txt"); revealed[0] != want {
+				t.Fatalf("revealed %q, want %q", revealed[0], want)
+			}
 		})
 	}
 }

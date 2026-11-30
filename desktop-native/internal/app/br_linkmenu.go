@@ -36,6 +36,11 @@ var (
 // computer's browser.
 func brLinkMenu() {
 	ui.LinkMenu = func(url string) []ui.LinkMenuItem {
+		if a := menusApp; a != nil {
+			if items, ok := a.tsFileRefMenu(url); ok { // ts_fileref_menu.go: a file a reply names
+				return items
+			}
+		}
 		cp := ui.LinkMenuItem{Label: i18n.T("chat.linkMenu.copy", "Copy Link"), Run: func() { brLinkCopy(url) }}
 		if a := menusApp; a != nil && a.win != nil && brWebLink(url) {
 			items := []ui.LinkMenuItem{
