@@ -339,14 +339,11 @@ func kbSGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) u
 	return b.Children(func() { ui.Icon(c, icon).Size(13, 13).TextColor(fg) })
 }
 
-// kbSTips is the blue Tips card.
+// kbSTips is the Tips card: a plain card, so it doesn't outshout the list.
 func kbSTips(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
-	border, bg, title, text := ui.Hex("#bfdbfe"), ui.Hex("#eff6ff").Alpha(0.9), ui.Hex("#1c398e"), ui.Hex("#193cb8")
-	if p.Dark {
-		border, bg, title, text = ui.RGBA(81, 162, 255, 0.4), ui.RGBA(43, 127, 255, 0.15), ui.Hex("#dbeafe"), ui.Hex("#dbeafe").Alpha(0.8)
-	}
-	sgCardBox(c, p).Padding(sgPadY(), sgCardPadX).Gap(sgFieldY).Border(sgRule, border).Background(bg).Children(func() {
+	title, text := p.Foreground, p.MutedForeground
+	sgCardBox(c, p).Padding(sgPadY(), sgCardPadX).Gap(sgFieldY).Children(func() {
 		ui.Text(c, T("settings.keybindings.tips.title", "Tips")).FontSize(13).FontWeight(500).LineHeight(czDenLH()).TextColor(title)
 		ui.Column(c).Gap(sgTextY).Children(func() {
 			for _, k := range [][2]string{

@@ -612,6 +612,15 @@ func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
 
 type navIconKey struct{}
 
+// swNavFill is how much of the text colour the open section's row is
+// filled with.
+func swNavFill(p *theme.Palette) float32 {
+	if p.Dark {
+		return 0.1
+	}
+	return 0.07
+}
+
 func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
 	s := &a.sw
 	active := s.tab == t.id
@@ -624,15 +633,13 @@ func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
 	fg := p.SidebarForeground
 	switch {
 	case active:
-		alpha := float32(0.1)
-		if p.Dark {
-			alpha = 0.2
-		}
-		b.Background(p.Primary.Alpha(alpha)).BorderWidth(0, 2, 0, 0).BorderColor(p.Primary)
-		fg = p.Primary
+		// The open section reads by a quiet fill, not the accent colour;
+		// hover is half of it.
+		b.Background(p.Foreground.Alpha(swNavFill(p)))
+		fg = p.Foreground
 	case b.Hovered():
-		b.Background(p.SidebarAccent)
-		fg = p.SidebarAccFg
+		b.Background(p.Foreground.Alpha(swNavFill(p) / 2))
+		fg = p.Foreground
 	}
 	// transition-colors, and the icon's transition-opacity duration-200.
 	b.Transition(colorFade(hoverDuration))

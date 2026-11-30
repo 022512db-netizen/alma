@@ -248,10 +248,12 @@ func (a *App) settingsRestoreDefaults(c *ui.Context, p *theme.Palette, tab strin
 	label := i18n.T("settings.reset.restoreDefaults", "Restore defaults")
 	b := ui.ButtonBase(c.Key("restore-defaults")).Size(22.75, 22.75).Shrink(0).Radius(radiusMd).
 		Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
-	fg := p.Primary
+	fg := p.MutedForeground
 	if b.Hovered() {
-		b.Background(p.Primary.Alpha(0.15))
+		fg = p.Foreground
+		b.Background(p.Foreground.Alpha(0.08))
 	}
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 	b.Transition(colorFade(hoverDuration)).Children(func() {
 		ui.Icon(c, siKbRotateCcw).Size(13, 13).TextColor(fg)
 	})
