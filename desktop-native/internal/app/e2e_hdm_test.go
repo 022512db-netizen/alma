@@ -174,58 +174,70 @@ func TestE2EHdmComputers(t *testing.T) {
 		if math.Abs(float64(done.H-28)) > 0.5 {
 			t.Errorf("Done is %.1fpt tall, want 28", done.H)
 		}
-		// Tab goes round the dialog's controls only: the row, its trash,
-		// Done — never the sidebar or the chat behind.
-		inside := []string{"Studio", "Forget", "Done"}
-		var order []string
-		for i := 0; i < 7; i++ {
-			tt.Key(0, ui.KeyTab)
-			e.idle(60 * time.Millisecond)
-			// The row first: Focused("Forget") also holds while the row
-			// around the trash has the focus.
-			at := ""
-			for _, l := range inside {
-				if tt.Focused(l) {
-					at = l
-					break
+		// Modal behaviour, in both themes: Tab stays inside, Escape and a
+		// press on the backdrop close it.
+		for _, d := range []bool{false, true} {
+			tt.SetDark(d)
+			themed := func(n string) string { return map[bool]string{false: "light-", true: "dark-"}[d] + n }
+			if d {
+				openManage("dark")
+			}
+			// Tab goes round the dialog's controls only: the row, its trash,
+			// Done — never the sidebar or the chat behind.
+			inside := []string{"Studio", "Forget", "Done"}
+			var order []string
+			for i := 0; i < 7; i++ {
+				tt.Key(0, ui.KeyTab)
+				e.idle(60 * time.Millisecond)
+				// The row first: Focused("Forget") also holds while the row
+				// around the trash has the focus.
+				at := ""
+				for _, l := range inside {
+					if tt.Focused(l) {
+						at = l
+						break
+					}
+				}
+				if at == "" {
+					t.Fatalf("Tab %d left the dialog (order so far %v)", i+1, order)
+				}
+				order = append(order, at)
+				if at == "Forget" && i < 3 {
+					shot(t, tt, themed("5c-focus-trash"))
 				}
 			}
-			if at == "" {
-				t.Fatalf("Tab %d left the dialog (order so far %v)", i+1, order)
+			t.Logf("focus order: %v", order)
+			for _, l := range inside {
+				if !strings.Contains(strings.Join(order, " "), l) {
+					t.Errorf("Tab never reached %q: %v", l, order)
+				}
 			}
-			order = append(order, at)
-			if at == "Forget" && i < 3 {
-				shot(t, tt, name("5c-focus-trash"))
+			tt.Key(ui.Shift, ui.KeyTab)
+			e.idle(60 * time.Millisecond)
+			if !tt.Focused("Studio") && !tt.Focused("Forget") && !tt.Focused("Done") {
+				t.Error("Shift-Tab left the dialog")
 			}
-		}
-		t.Logf("focus order: %v", order)
-		for _, l := range inside {
-			if !strings.Contains(strings.Join(order, " "), l) {
-				t.Errorf("Tab never reached %q: %v", l, order)
+			// Escape closes it.
+			tt.Key(0, ui.KeyEscape)
+			e.idle(500 * time.Millisecond)
+			if a.hds.hdm.managing {
+				t.Error("Escape left Computers open")
 			}
+			shot(t, tt, themed("5d-esc-closed"))
+			// The backdrop takes a press: on the chip behind it, the press
+			// closes the dialog and does not reach the chip.
+			openManage("backdrop")
+			tt.ClickAt(chip.X+chip.W/2, chip.Y+chip.H/2)
+			e.idle(500 * time.Millisecond)
+			if a.hds.hdm.managing {
+				t.Error("a press on the backdrop left Computers open")
+			}
+			if a.hds.hostMenu {
+				t.Error("a press on the backdrop reached the chip behind it (its menu opened)")
+			}
+			shot(t, tt, themed("5e-backdrop-closed"))
 		}
-		tt.Key(ui.Shift, ui.KeyTab)
-		e.idle(60 * time.Millisecond)
-		if !tt.Focused("Studio") && !tt.Focused("Forget") && !tt.Focused("Done") {
-			t.Error("Shift-Tab left the dialog")
-		}
-		// Escape closes it.
-		tt.Key(0, ui.KeyEscape)
-		e.idle(500 * time.Millisecond)
-		if a.hds.hdm.managing {
-			t.Error("Escape left Computers open")
-		}
-		// The backdrop takes a press: on the chip behind it, the press
-		// closes the dialog and does not reach the chip.
-		openManage("backdrop")
-		tt.ClickAt(chip.X+chip.W/2, chip.Y+chip.H/2)
-		e.idle(500 * time.Millisecond)
-		if a.hds.hdm.managing {
-			t.Error("a press on the backdrop left Computers open")
-		}
-		if a.hds.hostMenu {
-			t.Error("a press on the backdrop reached the chip behind it (its menu opened)")
-		}
+		tt.SetDark(false)
 		openManage("look")
 		for _, d := range []bool{false, true} {
 			tt.SetDark(d)
