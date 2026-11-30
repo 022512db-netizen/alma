@@ -437,7 +437,7 @@ func (a *App) rcHostBar(c *ui.Context, p *theme.Palette) {
 			}
 		}
 		a.rcHostMenu(c, p, b, st)
-		r.hdmManage(c, p, b, "rc", st.Hosts, r.rcSelect)
+		r.hdmManage(c, p, "rc", st.Hosts, r.rcSelect)
 		var store *herdr.Store
 		if cur != nil {
 			store, _ = r.hdsWatch(cur.ID)

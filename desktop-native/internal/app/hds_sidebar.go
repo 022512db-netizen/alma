@@ -251,7 +251,7 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			s.hostMenu = !s.hostMenu
 		}
 		a.hdsHostMenu(c, p, b, sel)
-		a.hdmManage(c, p, b, "hds", sel.Hosts.Hosts, func(id string) {
+		a.hdmManage(c, p, "hds", sel.Hosts.Hosts, func(id string) {
 			s.reg.Select(id)
 			a.navigate("/agents")
 		})

@@ -9,6 +9,7 @@ package app
 
 import (
 	"context"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -123,20 +124,109 @@ func TestE2EHdmComputers(t *testing.T) {
 			t.Errorf("tunnel %+v", st)
 		}
 
-		// Computers: a popover of rows, each a button that opens its
+		// Computers: a modal dialog of rows, each a button that opens its
 		// computer, the name text (not a field) until Rename….
 		click("Studio")
 		e.idle(500 * time.Millisecond)
 		click("This Mac") // back to this computer, so a row's press shows
 		e.wait(t, "local again", func() bool { return a.hds.reg.State().Selected == herdr.LocalHostID })
 		e.idle(600 * time.Millisecond)
-		click("This Mac")
-		e.idle(500 * time.Millisecond)
-		click("Manage computers…")
-		e.idle(600 * time.Millisecond)
-		if !a.hds.hdm.managing {
-			t.Fatal("Manage did not open")
+		chip, ok := tt.Find("This Mac")
+		if !ok {
+			t.Fatal("no chip")
 		}
+		openManage := func(why string) {
+			t.Helper()
+			click("This Mac")
+			e.idle(500 * time.Millisecond)
+			click("Manage computers…")
+			e.idle(600 * time.Millisecond)
+			if !a.hds.hdm.managing {
+				t.Fatalf("Manage did not open (%s)", why)
+			}
+		}
+		openManage("first")
+		// A dialog, not a popover by the chip: centred in the window, with
+		// the title, the row and Done inside a 340pt panel.
+		title := tt.FindAll("Computers")
+		var done ui.Rect // the button, not its text
+		okDone := false
+		for _, r := range tt.FindAll("Done") {
+			if r.H > done.H {
+				done, okDone = r, true
+			}
+		}
+		if len(title) == 0 || !okDone {
+			t.Fatalf("Computers dialog: title %v, Done %v", title, okDone)
+		}
+		ti := title[len(title)-1]
+		const winW, winH = 1280, 820
+		if mid := ti.X + (done.X+done.W-ti.X)/2; mid < winW/2-4 || mid > winW/2+4 {
+			t.Errorf("the dialog is not centred: spans %.0f…%.0f, middle %.0f", ti.X, done.X+done.W, mid)
+		}
+		// 340 less the padding and the panel's 1pt border.
+		if w := done.X + done.W - ti.X; w < hdmManageW-2*hdmManagePad-4 || w > hdmManageW-2*hdmManagePad {
+			t.Errorf("content width %.0f, want %d", w, hdmManageW-2*hdmManagePad)
+		}
+		if ti.Y < winH/4 || done.Y > winH*3/4 {
+			t.Errorf("the dialog is not centred vertically: %.0f…%.0f", ti.Y, done.Y+done.H)
+		}
+		if math.Abs(float64(done.H-28)) > 0.5 {
+			t.Errorf("Done is %.1fpt tall, want 28", done.H)
+		}
+		// Tab goes round the dialog's controls only: the row, its trash,
+		// Done — never the sidebar or the chat behind.
+		inside := []string{"Studio", "Forget", "Done"}
+		var order []string
+		for i := 0; i < 7; i++ {
+			tt.Key(0, ui.KeyTab)
+			e.idle(60 * time.Millisecond)
+			// The row first: Focused("Forget") also holds while the row
+			// around the trash has the focus.
+			at := ""
+			for _, l := range inside {
+				if tt.Focused(l) {
+					at = l
+					break
+				}
+			}
+			if at == "" {
+				t.Fatalf("Tab %d left the dialog (order so far %v)", i+1, order)
+			}
+			order = append(order, at)
+			if at == "Forget" && i < 3 {
+				shot(t, tt, name("5c-focus-trash"))
+			}
+		}
+		t.Logf("focus order: %v", order)
+		for _, l := range inside {
+			if !strings.Contains(strings.Join(order, " "), l) {
+				t.Errorf("Tab never reached %q: %v", l, order)
+			}
+		}
+		tt.Key(ui.Shift, ui.KeyTab)
+		e.idle(60 * time.Millisecond)
+		if !tt.Focused("Studio") && !tt.Focused("Forget") && !tt.Focused("Done") {
+			t.Error("Shift-Tab left the dialog")
+		}
+		// Escape closes it.
+		tt.Key(0, ui.KeyEscape)
+		e.idle(500 * time.Millisecond)
+		if a.hds.hdm.managing {
+			t.Error("Escape left Computers open")
+		}
+		// The backdrop takes a press: on the chip behind it, the press
+		// closes the dialog and does not reach the chip.
+		openManage("backdrop")
+		tt.ClickAt(chip.X+chip.W/2, chip.Y+chip.H/2)
+		e.idle(500 * time.Millisecond)
+		if a.hds.hdm.managing {
+			t.Error("a press on the backdrop left Computers open")
+		}
+		if a.hds.hostMenu {
+			t.Error("a press on the backdrop reached the chip behind it (its menu opened)")
+		}
+		openManage("look")
 		for _, d := range []bool{false, true} {
 			tt.SetDark(d)
 			e.idle(300 * time.Millisecond)
@@ -242,7 +332,17 @@ func TestE2EHdmComputers(t *testing.T) {
 		if st, _ := hdmRemote().Status(id); st.State == herdr.TunnelReady {
 			t.Errorf("forgotten host's tunnel still open: %+v", st)
 		}
-		a.hds.hdm.managing = false
+		// With the last other computer gone there is nothing to list: the
+		// dialog closes, and the chip's menu offers no Manage again.
+		if a.hds.hdm.managing {
+			t.Error("Computers stayed open with no other computer")
+		}
+		click("This Mac")
+		e.idle(500 * time.Millisecond)
+		if tt.HasText("Manage computers…") {
+			t.Error("with this computer alone again, the chip's menu offers Manage computers…")
+		}
+		tt.Key(0, ui.KeyEscape)
 		e.idle(500 * time.Millisecond)
 	}
 }

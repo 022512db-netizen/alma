@@ -5763,7 +5763,8 @@
             "forgetTitle": "Forget {{name}}?",
             "forgetDescription": "You'll need its pairing link to add it again.",
             "rename": "Rename…",
-            "forgetMenu": "Forget…"
+            "forgetMenu": "Forget…",
+            "done": "Done"
         },
         "rename": {
             "placeholder": "Name",

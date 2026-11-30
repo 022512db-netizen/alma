@@ -5748,7 +5748,8 @@
             "forgetTitle": "移除 {{name}}？",
             "forgetDescription": "之后需要它的配对链接才能再次添加。",
             "rename": "重命名…",
-            "forgetMenu": "移除…"
+            "forgetMenu": "移除…",
+            "done": "完成"
         },
         "rename": {
             "placeholder": "名称",

@@ -2,8 +2,8 @@ package app
 
 // HerdrDialogs' AddComputerDialog (origin src/components/herdr/
 // HerdrDialogs.tsx): add a computer from the pairing link its Alma shows
-// in Settings › Mobile; and Computers, the popover that renames, forgets
-// and opens remembered ones.
+// in Settings › Mobile; and Computers, the dialog that opens, renames
+// and forgets remembered ones.
 
 import (
 	"strings"
@@ -144,18 +144,22 @@ func (a *App) hdmAddDialog(c *ui.Context, p *theme.Palette) {
 	})
 }
 
-// hdmManage is Manage computers…: a popover under the computer chip that
-// opened it ("hds", herdr's sidebar, or "rc", the Alma side), as narrow as
-// a menu, a row per remembered computer: its name as text, how it is
-// reached under it. A press on a row opens that computer; its context
-// menu renames it in place or forgets it; the trash shows while the
-// pointer is on the row. Forgetting asks first. Escape or a press outside
-// closes it. This computer is not in it (it can't be forgotten), and with
-// no other computer the chip's menu has no Manage item.
+// hdmManage is Manage computers…: a modal dialog, centred over a dimmed,
+// inert window (msgDialog: Escape or a press on the backdrop closes it,
+// Tab stays inside), opened from the computer chip's menu ("hds", herdr's
+// sidebar, or "rc", the Alma side). Inside: the title, a 44pt row per
+// remembered computer — its name as text, how it is reached under it —
+// and Done. A press on a row opens that computer and closes the dialog;
+// its context menu renames it in place or forgets it; the trash shows
+// while the pointer is on the row, and forgetting asks first. This
+// computer is not in it (it can't be forgotten); with no other computer
+// the chip's menu has no Manage item, and forgetting the last one closes
+// the dialog.
 //
-// It was a 480pt dialog with a description and a Close button, every
-// name an always-there text field that read as a form (2026-11-30).
-func (a *App) hdmManage(c *ui.Context, p *theme.Palette, anchor ui.Element, from string, hosts []herdr.Host, pick func(id string)) {
+// It was a 480pt dialog whose names were always-there text fields
+// (a form), then a popover under the chip (2026-11-30); it is a dialog
+// again, styled as one.
+func (a *App) hdmManage(c *ui.Context, p *theme.Palette, from string, hosts []herdr.Host, pick func(id string)) {
 	m := &a.hds.hdm
 	if m.manageFrom != from {
 		return
@@ -166,30 +170,45 @@ func (a *App) hdmManage(c *ui.Context, p *theme.Palette, anchor ui.Element, from
 			remote = append(remote, h)
 		}
 	}
-	was := m.managing
-	hdsPopover(c, p, anchor, &m.managing, &m.managePres, hdmManageW, false, func() {
-		ui.Column(c.Key("hdm-manage")).FillWidth().Padding(4.75).Children(func() {
-			ui.Text(c, i18n.T("herdr.manage.title", "Computers")).FillWidth().Padding(0, 8, 6, 8).FontSize(11.5).LineHeight(1.5).
-				FontWeight(500).TextColor(p.MutedForeground).TextAlign(ui.Start)
-			if len(remote) == 0 {
-				ui.Text(c, i18n.T("herdr.manage.empty", "No other computers yet.")).FillWidth().Padding(6, 8, 10, 8).FontSize(textSm).
-					LineHeight(lhSm).TextColor(p.MutedForeground).TextAlign(ui.Start)
-			}
-			for i := range remote {
-				a.hdmComputerRow(c, p, remote[i], pick)
-			}
+	if m.managing && len(remote) == 0 && !m.forgetting {
+		m.managing = false // the last other computer is gone: nothing to list
+	}
+	closeIt := func() {
+		if m.renaming != "" {
+			m.renaming = "" // Escape while renaming puts the name back
+			return
+		}
+		m.managing = false
+	}
+	msgDialog(c, p, "hdm-manage", &m.managePres, m.managing, closeIt, hdmManageW, func() {
+		ui.Column(c.Key("hdm-manage")).FillWidth().Padding(hdmManagePad).Gap(12).Children(func() {
+			ui.Text(c, i18n.T("herdr.manage.title", "Computers")).FillWidth().FontSize(17).FontWeight(600).
+				LineHeight(22.0 / 17).TextAlign(ui.Start)
+			// The rows' hover fill reaches 8pt past the text on both sides,
+			// so the icon lines up with the title.
+			ui.Column(c.Key("rows")).Width(hdmManageW-2-2*hdmManagePad+16).Margin(0, -8).Children(func() {
+				for i := range remote {
+					a.hdmComputerRow(c, p, remote[i], pick)
+				}
+			})
+			ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
+				done := g4Btn(c.Key("done"), p, g4B{v: g4Outline, label: i18n.T("herdr.manage.done", "Done"), h: 28, fs: 13, px: 12})
+				if done.Clicked() && m.managing {
+					m.managing = false
+				}
+			})
 		})
 	})
-	if was && m.forgetting {
-		m.managing = true // a press on the Forget alert over it is not outside it
-	}
 	if !m.managing {
 		m.renaming = ""
 	}
 }
 
-// hdmManageW is the Computers popover's width: a name and its route.
-const hdmManageW = 340
+// hdmManageW is the Computers dialog's width, hdmManagePad its padding.
+const (
+	hdmManageW   = 340
+	hdmManagePad = 16
+)
 
 // hdmComputerRow is a computer in Computers: 44pt, the whole row a button
 // that opens it, the name text until Rename… makes it a field (saved on
@@ -252,12 +271,15 @@ func (a *App) hdmComputerRow(c *ui.Context, p *theme.Palette, h herdr.Host, pick
 		// The trash, there while the pointer is on the row.
 		forget := i18n.T("herdr.manage.forget", "Forget")
 		b := g4Btn(c.Key("forget-"+h.ID), p, g4B{v: g4Ghost, sm: true, icon: hdsITrash2, iconSize: 13, px: 6, iconOnly: true, tip: forget})
+		// Also there while the row or the trash has the keyboard focus, so
+		// Tab never lands on an invisible button.
+		keyed := !editing && (row.FocusVisible() || b.Focused())
 		show := float32(0)
-		if hover {
+		if hover || keyed {
 			show = 1
 		}
 		b.Opacity(fadeValue(b, "show", show, hoverDuration))
-		if b.Clicked() && hover {
+		if b.Clicked() && (hover || keyed) {
 			m.forgetting, m.forgetHost = true, h
 		}
 	})
@@ -267,7 +289,8 @@ func (a *App) hdmComputerRow(c *ui.Context, p *theme.Palette, h herdr.Host, pick
 	}
 }
 
-// hdmForgetDialog is the Forget AlertDialog over Manage computers.
+// hdmForgetDialog is the Forget AlertDialog over Computers, built after
+// it so it sits on top and Escape closes it first.
 func (a *App) hdmForgetDialog(c *ui.Context, p *theme.Palette) {
 	m := &a.hds.hdm
 	h := m.forgetHost
