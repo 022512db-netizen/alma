@@ -7,6 +7,9 @@ package me.yetone.alma.chat
 // desktop already paid for is free here. LiveTranslateTest runs the shared
 // golden file against it.
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,12 +31,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import me.yetone.alma.design.Motion
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.JsonValue
@@ -206,8 +211,9 @@ object LiveTranslator {
     private const val MAX_IN_FLIGHT = 2
     private const val RETRY_MS = 120_000L
 
+    // Set by choose; the unit tests set it directly (no Defaults there).
     var mode by mutableStateOf(LiveMode.of(runCatching { Defaults.string(MODE_KEY) }.getOrNull()))
-        private set
+        internal set
 
     /**
      * The languages, the computer's (Settings → Chat → Live translation there
@@ -235,6 +241,11 @@ object LiveTranslator {
      * language, not the source): never asked again, shown as they are.
      */
     private val skip = HashSet<String>()
+    /**
+     * Blocks asked for (queued or in a batch out) with nothing back yet, as
+     * state: [isTranslating] reads it while a view draws.
+     */
+    private val asking = mutableStateMapOf<String, Unit>()
 
     private val scope = MainScope()
     private var backend: Backend? = null
@@ -314,6 +325,7 @@ object LiveTranslator {
         var failed = 0
         for ((i, t) in texts.withIndex()) {
             val tr = translations.getOrNull(i)
+            asking.remove(t)
             when {
                 skipped.getOrNull(i) == true -> { skip += t; none++ }
                 !tr.isNullOrEmpty() -> got[t] = tr
@@ -324,6 +336,13 @@ object LiveTranslator {
     }
 
     fun isSkipped(text: String) = text in skip
+
+    /**
+     * Asked for and on its way: the original shimmers until its translation
+     * comes back. Not while it is still being written (it isn't asked for
+     * yet), nor once it failed or needs no translating.
+     */
+    fun isTranslating(text: String) = asking.containsKey(text) && !got.containsKey(text) && text !in skip
 
     /** Not translated, skipped, on its way, or failed a moment ago. */
     internal fun needsAsking(t: String, now: Long = System.currentTimeMillis()): Boolean {
@@ -346,7 +365,7 @@ object LiveTranslator {
         for (t in texts) {
             interest[t] = (interest[t] ?: 0) + 1
             if (got.containsKey(t)) { hits++; continue }
-            if (needsAsking(t)) queue += t
+            if (needsAsking(t)) { queue += t; asking[t] = Unit }
         }
         if (hits > 0) Log.translate.debug("$hits block(s) from this session's cache, no request")
         scheduleFlush()
@@ -367,12 +386,13 @@ object LiveTranslator {
                 Log.translate.info("cancelled a batch of ${b.first.size} block(s) no longer on screen")
             }
         }
+        asking.keys.filter { it !in queue && it !in pending }.forEach { asking.remove(it) }
     }
 
     private fun dropAll() {
         flushJob?.cancel(); flushJob = null
         batches.values.forEach { it.second.cancel() }
-        batches.clear(); queue.clear(); pending.clear()
+        batches.clear(); queue.clear(); pending.clear(); asking.clear()
     }
 
     private fun scheduleFlush() {
@@ -407,7 +427,7 @@ object LiveTranslator {
         val job = scope.launch {
             val r = withTimeoutOrNull(30_000) { runCatching { b.post("/api/translate/live", request(texts, src, dst)) }.getOrNull() }
             if (batches.remove(id) == null) return@launch
-            texts.forEach { pending.remove(it) }
+            texts.forEach { pending.remove(it); asking.remove(it) }
             // The languages changed while it was out: it was for the old ones.
             if (backend !== b || source != src || target != dst) return@launch
             if (r?.status == 404) {
@@ -458,20 +478,49 @@ fun LiveProse(text: String, live: Boolean, render: @Composable (String, Boolean)
         onDispose { LiveTranslator.release(wanted) }
     }
     val got = wanted.mapNotNull { t -> LiveTranslator.got[t]?.let { t to it } }.toMap()
+    // A translation fades in only when it came while the block was on
+    // screen: one already in the session's store when the block was first
+    // seen (a chat opened again) is just there. New languages start over.
+    val stored = remember(LiveTranslator.source, LiveTranslator.target) { HashMap<String, Boolean>() }
+    for (t in wanted) stored.getOrPut(t) { LiveTranslator.got.containsKey(t) }
+    val fresh = got.keys.any { stored[it] == false }
     if (mode == LiveMode.Translation && got.isNotEmpty()) {
-        render(LiveCompose.replacing(text, blocks, got), false)
+        LiveFadeIn(fresh) { render(LiveCompose.replacing(text, blocks, got), false) }
         return
     }
+    // On its way to the computer: the original shimmers, a little dimmed,
+    // and comes back to full when the translation is in (or failed). The dim
+    // waits out the batch delay and a quick cached answer, as on desktop, so
+    // a fast translation never flashes; the band only runs over dimmed text.
+    val translating = wanted.any { LiveTranslator.isTranslating(it) }
+    val rest by animateFloatAsState(
+        if (translating) TRANSLATING_REST else 1f,
+        if (translating) tween(250, delayMillis = 450, easing = Motion.enter) else tween(150, easing = Motion.enter),
+        label = "liveRest",
+    )
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        original()
+        Box(Modifier.shimmer(translating && rest < 0.999f, rest)) { original() }
         if (mode == LiveMode.Bilingual && got.isNotEmpty()) {
-            Row(Modifier.height(IntrinsicSize.Min)) {
-                Box(Modifier.width(2.dp).fillMaxHeight().background(me.yetone.alma.design.Sys.secondaryLabel.copy(alpha = 0.25f), RoundedCornerShape(1.dp)))
-                Box(Modifier.padding(start = 10.dp)) { render(LiveCompose.joined(blocks, got), true) }
+            LiveFadeIn(fresh) {
+                Row(Modifier.height(IntrinsicSize.Min)) {
+                    Box(Modifier.width(2.dp).fillMaxHeight().background(me.yetone.alma.design.Sys.secondaryLabel.copy(alpha = 0.25f), RoundedCornerShape(1.dp)))
+                    Box(Modifier.padding(start = 10.dp)) { render(LiveCompose.joined(blocks, got), true) }
+                }
             }
         }
     }
 }
+
+/** A translation coming in: opacity only, no movement. */
+@Composable
+private fun LiveFadeIn(fade: Boolean, content: @Composable () -> Unit) {
+    val alpha = remember { Animatable(if (fade) 0f else 1f) }
+    LaunchedEffect(Unit) { alpha.animateTo(1f, tween(220, easing = Motion.enter)) }
+    Box(Modifier.graphicsLayer { this.alpha = alpha.value }) { content() }
+}
+
+/** The original's opacity while it is being translated: dimmed, still easy to read. */
+private const val TRANSLATING_REST = 0.55f
 
 /** Puts translations into a reply's prose. */
 object LiveCompose {

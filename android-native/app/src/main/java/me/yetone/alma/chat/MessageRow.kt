@@ -2316,10 +2316,14 @@ private fun T(text: String, style: androidx.compose.ui.text.TextStyle, color: Co
  * A highlight that sweeps across the text, like the desktop's
  * `.shimmer-text`. The band moves inside the text's own frame and the text
  * masks it there.
+ *
+ * [rest] below 1: text at full colour (a paragraph being translated,
+ * chat/LiveTranslate.kt) rests at that opacity, and the band brings it
+ * back up as it passes; with Reduce Motion, or not [active], it only rests.
  */
-fun Modifier.shimmer(active: Boolean): Modifier = composed {
+fun Modifier.shimmer(active: Boolean, rest: Float = 1f): Modifier = composed {
     val reduceMotion = LocalReduceMotion.current
-    if (!active || reduceMotion) return@composed this
+    if (!active || reduceMotion) return@composed if (rest < 1f) graphicsLayer { alpha = rest } else this
     /** Seconds per sweep, the desktop's `shimmerTextSweep` period. */
     val period = 2000
     // 30 fps, and read only where it is drawn: a sweep that runs as long as
@@ -2341,10 +2345,16 @@ fun Modifier.shimmer(active: Boolean): Modifier = composed {
             val band = max(size.width * 0.4f, 32.dp.toPx())
             // Fully off the leading edge to fully off the trailing one.
             val x = -band + phaseState.floatValue * (size.width + band)
-            drawRect(
-                Brush.horizontalGradient(listOf(Color.Transparent, highlight, Color.Transparent), startX = x, endX = x + band),
-                blendMode = BlendMode.SrcAtop,
-            )
+            if (rest < 1f) {
+                // The text's own colour, kept at `rest` off the band.
+                val dim = Color.Black.copy(alpha = rest)
+                drawRect(Brush.horizontalGradient(listOf(dim, Color.Black, dim), startX = x, endX = x + band), blendMode = BlendMode.DstIn)
+            } else {
+                drawRect(
+                    Brush.horizontalGradient(listOf(Color.Transparent, highlight, Color.Transparent), startX = x, endX = x + band),
+                    blendMode = BlendMode.SrcAtop,
+                )
+            }
         }
 }
 

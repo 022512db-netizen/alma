@@ -175,4 +175,116 @@ class LiveTranslateShotTest {
             rule.runOnUiThread { LiveTranslator.adopt(was.first, was.second); L10n.set(was.third) }
         }
     }
+
+    /**
+     * While a reply is on its way to the computer: the originals shimmer
+     * (`-translating`, twice, the band further along; `-reduced`: Reduce
+     * Motion, dimmed only), then the translation fades in (`-arriving`, part
+     * way; `-translated`). Against a stand-in computer that holds the batch
+     * until told, so it needs no Alma.
+     */
+    @Test fun translatingThenTranslated() {
+        val bilingual = "The sidebar re-sorted the whole list whenever a thread stopped streaming, even on a reset.\n\n" +
+            "Now it only re-sorts on a real turn change, and a test covers the reset case.\n"
+        val replacing = "The upload failed because the token had expired while the file was still being read.\n\n" +
+            "It now refreshes the token first and retries the upload once.\n"
+        val zh = mapOf(
+            "The sidebar re-sorted the whole list whenever a thread stopped streaming, even on a reset." to "每当线程停止流式输出时，侧边栏都会把整个列表重新排序，即使是重置也一样。",
+            "Now it only re-sorts on a real turn change, and a test covers the reset case." to "现在只在真正的回合切换时才重新排序，并且有测试覆盖了重置的情况。",
+            "The upload failed because the token had expired while the file was still being read." to "上传失败，是因为文件还在读取时令牌已经过期。",
+            "It now refreshes the token first and retries the upload once." to "现在会先刷新令牌，再重试一次上传。",
+        )
+        val server = HeldBackend(zh)
+        LiveTranslator.attach(server)
+        var reply by mutableStateOf(bilingual)
+        var dark by mutableStateOf(false)
+        var reduce by mutableStateOf(false)
+        val was = LiveTranslator.mode
+        rule.runOnUiThread { LiveTranslator.mode = LiveMode.Bilingual }
+        // The clock moves only when told: the shimmer never lets the UI idle.
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            CompositionLocalProvider(LocalDark provides dark, me.yetone.alma.design.LocalReduceMotion provides reduce) {
+                val items = listOf(
+                    HerdrChatItem("u1", HerdrChatItem.Kind.User, "Why does the sidebar jump?", emptyList(), null, false),
+                    HerdrChatItem("a1", HerdrChatItem.Kind.Assistant, reply, emptyList(), null, false),
+                )
+                Column(
+                    Modifier.fillMaxSize().background(Theme.Surface.background)
+                        .padding(top = 48.dp, bottom = 24.dp, start = 16.dp, end = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) { AgentChatGroup.grouping(items).forEach { AgentChatGroupView(it) } }
+            }
+        }
+        val dir = InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir("lt-shots")!!
+        fun save(name: String) {
+            rule.waitForIdle()
+            val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
+            File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        fun until(what: String, cond: () -> Boolean) {
+            val end = System.currentTimeMillis() + 20_000
+            while (true) {
+                var ok = false
+                rule.runOnUiThread { ok = cond() }
+                if (ok) return
+                check(System.currentTimeMillis() < end) { "timed out: $what" }
+                rule.mainClock.advanceTimeByFrame()
+                Thread.sleep(30)
+            }
+        }
+        fun blocks() = LiveChunks.blocks(reply, false).filter { it.translate }.map { it.text }
+        try {
+            for ((mode, text) in listOf(LiveMode.Bilingual to bilingual, LiveMode.Translation to replacing)) {
+                val name = mode.name.lowercase()
+                rule.runOnUiThread { LiveTranslator.mode = mode; reply = text; server.hold() }
+                until("$name asked") { server.waiting >= 1 && blocks().all { LiveTranslator.isTranslating(it) } }
+                // Past the dim's 450ms wait and 250ms ease, counted from the request.
+                rule.mainClock.advanceTimeBy(900)
+                save("android-lt-$name-translating-light")
+                rule.mainClock.advanceTimeBy(500)
+                save("android-lt-$name-translating-light-2")
+                dark = true
+                rule.mainClock.advanceTimeBy(300)
+                save("android-lt-$name-translating-dark")
+                dark = false
+                reduce = true
+                rule.mainClock.advanceTimeBy(300)
+                save("android-lt-$name-translating-reduced-light")
+                reduce = false
+                rule.mainClock.advanceTimeBy(300)
+                server.answer()
+                until("$name translated") { blocks().all { LiveTranslator.got.containsKey(it) } }
+                rule.mainClock.advanceTimeByFrame()
+                rule.mainClock.advanceTimeBy(64)
+                save("android-lt-$name-arriving-light")
+                rule.mainClock.advanceTimeBy(600)
+                save("android-lt-$name-translated-light")
+                check(blocks().none { LiveTranslator.isTranslating(it) }) { "still translating after the answer" }
+            }
+        } finally {
+            rule.runOnUiThread { LiveTranslator.mode = was; LiveTranslator.attach(null) }
+        }
+    }
+
+    /** A computer that holds each translation batch until [answer]. */
+    private class HeldBackend(private val zh: Map<String, String>) : me.yetone.alma.networking.Backend {
+        @Volatile var waiting = 0
+        private var gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fun hold() { gate = kotlinx.coroutines.CompletableDeferred(); waiting = 0 }
+        fun answer() { gate.complete(Unit) }
+        override val displayName = "held"
+        override val isEncrypted = false
+        override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): me.yetone.alma.networking.HttpResponse {
+            if (method != "POST" || path != "/api/translate/live") return me.yetone.alma.networking.HttpResponse(404, emptyMap(), ByteArray(0))
+            val segments = me.yetone.alma.support.JsonValue.parse(body!!)!!["segments"]!!.array!!.map { it.string!! }
+            waiting++
+            gate.await()
+            val out = me.yetone.alma.support.JsonValue.Obj(mapOf("translations" to me.yetone.alma.support.JsonValue.Arr(segments.map { me.yetone.alma.support.JsonValue.Str(zh[it] ?: it) })))
+            return me.yetone.alma.networking.HttpResponse(200, emptyMap(), out.encoded())
+        }
+        override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?) = throw UnsupportedOperationException()
+        override suspend fun socket(path: String) = throw UnsupportedOperationException()
+        override suspend fun shutdown() {}
+    }
 }

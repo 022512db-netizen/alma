@@ -1,5 +1,15 @@
 package me.yetone.alma.chat
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import me.yetone.alma.networking.Backend
+import me.yetone.alma.networking.HttpResponse
 import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -69,6 +79,59 @@ class LiveTranslateTest {
             "修好了侧边栏的闪烁。\n\n我先确认了一下：只在流式输出结束时出现。\n\nAll tests pass now.",
             LiveCompose.replacing(text, blocks, got),
         )
+    }
+
+    /** A block is "translating" from want until its answer, a failure, or
+     *  release; the original shimmers meanwhile (LiveProse). */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun translatingFromWantUntilAnswered() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val was = LiveTranslator.mode
+        try {
+            val server = HeldBackend()
+            LiveTranslator.attach(server)
+            LiveTranslator.mode = LiveMode.Bilingual
+            val texts = listOf("Translating one, the answer.", "Translating two, a failure.", "Translating three, already Chinese.")
+            texts.forEach { assertFalse(LiveTranslator.isTranslating(it)) }
+
+            LiveTranslator.want(texts)
+            texts.forEach { assertTrue("queued: $it", LiveTranslator.isTranslating(it)) }
+            // The batch goes out and waits on the server: still translating.
+            advanceTimeBy(300)
+            runCurrent()
+            assertEquals(1, server.asked)
+            texts.forEach { assertTrue("in flight: $it", LiveTranslator.isTranslating(it)) }
+
+            LiveTranslator.take(texts, listOf("翻译一。", null, null), listOf(false, false, true))
+            texts.forEach { assertFalse("answered: $it", LiveTranslator.isTranslating(it)) }
+
+            // A block that goes off screen before it is sent stops too.
+            val gone = listOf("Translating four, scrolled away.")
+            LiveTranslator.want(gone)
+            assertTrue(LiveTranslator.isTranslating(gone[0]))
+            LiveTranslator.release(gone)
+            assertFalse(LiveTranslator.isTranslating(gone[0]))
+        } finally {
+            // Drops the batch still out, quietly (release would log it).
+            LiveTranslator.attach(null)
+            LiveTranslator.mode = was
+            Dispatchers.resetMain()
+        }
+    }
+
+    /** A server that holds every request until the test is over. */
+    private class HeldBackend : Backend {
+        var asked = 0
+        override val displayName = "held"
+        override val isEncrypted = false
+        override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
+            if (method == "POST") { asked++; awaitCancellation() }
+            return HttpResponse(404, emptyMap(), ByteArray(0))
+        }
+        override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?) = throw UnsupportedOperationException()
+        override suspend fun socket(path: String) = throw UnsupportedOperationException()
+        override suspend fun shutdown() {}
     }
 
     @Test
