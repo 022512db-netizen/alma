@@ -40,7 +40,13 @@ describe('resolveTaskInputs', () => {
             fromCaller: true,
         });
         await expect(resolveTaskInputs({ agent_id: 'nope' })).rejects.toThrow('Managed agent "nope" is unavailable or disabled.');
-        await expect(resolveTaskInputs({ model: 'gpt' })).rejects.toThrow('Model "gpt" is not available.');
+        // A model the caller made up runs on the conversation's model (Discord: Lifesign).
+        await expect(resolveTaskInputs({ model: 'gpt' })).resolves.toEqual({
+            managedAgent: null,
+            subagentType: undefined,
+            model: undefined,
+            fromCaller: false,
+        });
     });
 
     it("throws Go's error text and sends the call's inputs", async () => {

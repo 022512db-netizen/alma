@@ -57,10 +57,6 @@ func rig(t *testing.T, agents string) *Resolver {
 
 const customAgents = `{"profiles":[{"id":"developer","name":"Dev","model":"  oa:pinned  ","reasoningEffort":"high"},{"id":"ghost","name":"Ghost","enabled":false},{"id":"explorer","name":"Explorer","executionMode":"Explore"}]}`
 
-const (
-	modelHelp = ` is not available. Use "providerId:modelId" with a configured provider/model, or omit the model to inherit the conversation model.`
-)
-
 func TestResolve(t *testing.T) {
 	for _, tc := range []struct {
 		name, agents string
@@ -104,15 +100,15 @@ func TestResolve(t *testing.T) {
 			want: Result{SubagentType: "coder", Model: "oa:pinned"}, agent: &Agent{ID: "developer", Name: "Dev", ExecutionMode: "coder", ReasoningEffort: "high"}},
 		{name: "model ok", in: Input{SubagentType: "Explore", Model: "  oa:gpt-x "}, want: Result{SubagentType: "Explore", Model: "oa:gpt-x", FromCaller: true}},
 		{name: "blank model", in: Input{SubagentType: "Explore", Model: "   "}, want: Result{SubagentType: "Explore"}},
-		{name: "no provider", in: Input{Model: " nope:m"}, errText: `Model " nope:m"` + modelHelp},
-		{name: "no colon", in: Input{Model: "gpt-4o"}, errText: `Model "gpt-4o"` + modelHelp},
-		{name: "empty model id", in: Input{Model: "oa:"}, errText: `Model "oa:"` + modelHelp},
-		{name: "disabled provider", in: Input{Model: "off:m"}, errText: `Model "off:m"` + modelHelp},
-		{name: "short plugin id", in: Input{Model: "plugin:a:b"}, errText: `Model "plugin:a:b"` + modelHelp},
+		{name: "no provider", in: Input{Model: " nope:m"}, want: Result{}},
+		{name: "no colon", in: Input{Model: "gpt-4o"}, want: Result{}},
+		{name: "empty model id", in: Input{Model: "oa:"}, want: Result{}},
+		{name: "disabled provider", in: Input{Model: "off:m"}, want: Result{}},
+		{name: "short plugin id", in: Input{Model: "plugin:a:b"}, want: Result{}},
 		{name: "plugin", in: Input{Model: "plugin:a:b:m"}, node: true},
 		{name: "copilot", in: Input{Model: "cp:m"}, node: true},
 		{name: "unknown type", in: Input{Model: "odd:m"}, node: true},
-		{name: "azure without base", in: Input{Model: "az:m"}, errText: `Model "az:m"` + modelHelp},
+		{name: "azure without base", in: Input{Model: "az:m"}, want: Result{}},
 		{name: "azure", in: Input{Model: "az2:m"}, want: Result{Model: "az2:m", FromCaller: true}},
 		{name: "custom", in: Input{Model: "cu:m"}, want: Result{Model: "cu:m", FromCaller: true}},
 		{name: "custom model body", in: Input{Model: "cu:x"}, node: true},

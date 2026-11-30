@@ -46,7 +46,7 @@ async function resolveInputs(input: Body, boundaryThreadId: string | undefined) 
         if (boundaryError) throw new Error(boundaryError);
     }
     const subagentType = (managedAgent?.executionMode || subagent_type) as SubagentType;
-    const { model: effectiveModel, fromCaller } = resolveTaskModel(model, managedAgent?.model);
+    let { model: effectiveModel, fromCaller } = resolveTaskModel(model, managedAgent?.model);
     if (model && !fromCaller && model.trim() !== effectiveModel) {
         console.log(`[Task] Agent "${agent_id}" is pinned to "${effectiveModel}"; ignoring requested model "${model}"`);
     }
@@ -59,9 +59,12 @@ async function resolveInputs(input: Body, boundaryThreadId: string | undefined) 
               })
             : null;
         if (!resolved) {
-            throw new Error(
-                `Model "${model}" is not available. Use "providerId:modelId" with a configured provider/model, or omit the model to inherit the conversation model.`
-            );
+            // The calling model picked a model the person never set up (an invented
+            // "gpt-6.1-sol", a bare id): it is only a cost hint, so the agent runs on the
+            // conversation's model rather than the whole delegation failing (Discord: Lifesign).
+            console.warn(`[Task] Requested model "${model}" is not available; inheriting the conversation model`);
+            effectiveModel = undefined;
+            fromCaller = false;
         }
     }
     return {

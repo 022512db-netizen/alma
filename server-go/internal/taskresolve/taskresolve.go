@@ -17,6 +17,7 @@ import (
 	"database/sql"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"regexp"
@@ -184,7 +185,12 @@ func (r *Resolver) Resolve(ctx context.Context, in Input) (res *Result, errText 
 			return nil, "", ErrNode
 		}
 		if !ok {
-			return nil, `Model "` + in.Model + `" is not available. Use "providerId:modelId" with a configured provider/model, or omit the model to inherit the conversation model.`, nil
+			// The calling model picked a model the person never set up (an
+			// invented "gpt-6.1-sol", a bare id): the choice is only a cost
+			// hint, so the agent runs on the conversation's model rather than
+			// the whole delegation failing (Discord: Lifesign).
+			log.Printf("[Task] requested model %q is not available; inheriting the conversation model", in.Model)
+			res.Model, res.FromCaller = "", false
 		}
 	}
 	return res, "", nil

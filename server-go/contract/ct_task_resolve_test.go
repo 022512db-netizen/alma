@@ -25,14 +25,14 @@ func TestCtTaskResolve(t *testing.T) {
 		map[string]any{"id": pinned, "name": "CT Pinned", "executionMode": "general-purpose", "model": "  " + model + " "},
 	}}})
 
-	const modelHelp = ` is not available. Use "providerId:modelId" with a configured provider/model, or omit the model to inherit the conversation model.`
 	for _, tc := range []struct {
 		name, args, errText string
 	}{
 		{name: "unknown agent", args: `"agent_id":"ct-no-such-agent"`, errText: `Managed agent "ct-no-such-agent" is unavailable or disabled.`},
-		{name: "missing model", args: `"subagent_type":"general-purpose","model":"ct-missing-provider:nope"`,
-			errText: `Model "ct-missing-provider:nope"` + modelHelp},
-		{name: "no colon", args: `"subagent_type":"general-purpose","model":"gpt-ct-nope"`, errText: `Model "gpt-ct-nope"` + modelHelp},
+		// A model the calling model made up runs on the conversation's
+		// model instead of failing the delegation (Discord: Lifesign).
+		{name: "missing model", args: `"subagent_type":"general-purpose","model":"ct-missing-provider:nope"`},
+		{name: "no colon", args: `"subagent_type":"general-purpose","model":"gpt-ct-nope"`},
 		{name: "explicit model", args: `"subagent_type":"general-purpose","model":"` + model + `"`},
 		{name: "pin ignores request", args: `"agent_id":"` + pinned + `","model":"ct-missing-provider:nope"`},
 	} {
@@ -91,7 +91,7 @@ func TestCtTaskResolve(t *testing.T) {
 				t.Errorf("tool result lacks the subagent's answer")
 			}
 			if strings.Contains(body, " is not available. Use ") {
-				t.Errorf("the pin's model was checked: %s", body)
+				t.Errorf("a model was refused: %s", body)
 			}
 		})
 	}

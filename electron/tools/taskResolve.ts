@@ -143,10 +143,8 @@ async function resolveTaskInputsLocally({ agent_id, subagent_type, model, thread
     };
     logIgnoredModel({ agent_id, model }, resolved);
 
-    // An explicitly requested model must actually exist. The executor used to fall back to
-    // the parent conversation model silently (noted only in the task's JSONL log), so a
-    // typo'd or nonexistent model name still "passed" — the caller never learned their
-    // model choice was ignored.
+    // An explicitly requested model is checked here, so the task record and the executor
+    // agree on which model runs: one that does not resolve is dropped for the conversation's.
     if (fromCaller && effectiveModel) {
         const parsed = parseModelString(effectiveModel);
         const resolvedModel = parsed
@@ -156,9 +154,11 @@ async function resolveTaskInputsLocally({ agent_id, subagent_type, model, thread
               })
             : null;
         if (!resolvedModel) {
-            throw new Error(
-                `Model "${model}" is not available. Use "providerId:modelId" with a configured provider/model, or omit the model to inherit the conversation model.`
-            );
+            // The calling model picked a model the person never set up (an invented
+            // "gpt-6.1-sol", a bare id): it is only a cost hint, so the agent runs on the
+            // conversation's model rather than the whole delegation failing (Discord: Lifesign).
+            console.warn(`[Task] Requested model "${model}" is not available; inheriting the conversation model`);
+            return { ...resolved, model: undefined, fromCaller: false };
         }
     }
     return resolved;
