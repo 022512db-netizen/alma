@@ -107,9 +107,14 @@ func (a *App) artHdAgentScreen(c *ui.Context, p *theme.Palette, s *artState, age
 }
 
 // hdcShowAgentTerm opens the agent's terminal: the dock's Terminal tab on
-// the agent, filling the content area. It is what "Show terminal" does in
-// the chat (a command's bubble, a failed restart, the composer's ! mode).
-// false when the pane has no dock (no folder).
+// the agent, beside the chat. It is what "Show terminal" does in the chat
+// (a command's bubble, a failed restart, the composer's ! mode, a command
+// such as codex's /status that only draws on the agent's screen). It never
+// fills the window: fill is the person's saved choice, and filling here
+// saved it for every chat after, so a Herdr chat opened on its terminal
+// with the conversation and header hidden and the floating composer over
+// the agent's screen (Discord: sukkk). false when the pane has no dock (no
+// folder).
 func (a *App) hdcShowAgentTerm() bool {
 	s := a.artS()
 	if !s.hd || a.artOwner() == "" {
@@ -119,7 +124,6 @@ func (a *App) hdcShowAgentTerm() bool {
 	a.artSetOpen(true)
 	s.term.agentWant = true // artHdAgentPick, once the sessions are in
 	s.term.active, s.term.focusReq = artTermAgentID, true
-	a.artSetFill(true)
 	return true
 }
 

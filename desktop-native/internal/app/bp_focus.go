@@ -31,8 +31,11 @@ type bpFcYKey struct{}
 type bpFcHKey struct{}
 
 // artFillPref keeps the dock filled across restarts: one setting for
-// Alma Chat's dock and Herdr Chat's, as the dock's width is one.
-const artFillPref = "alma:artifact-dock-filled"
+// Alma Chat's dock and Herdr Chat's, as the dock's width is one. -v2: up
+// to 0.4.1337 a Herdr chat's "Show terminal" (and a command that only
+// draws on the agent's screen) saved it on without anyone asking, so the
+// old key starts everyone unfilled once.
+const artFillPref = "alma:artifact-dock-filled-v2"
 
 // bpFocusActive: focus mode only counts while the dock is open on a thread
 // or a herdr chat with a folder. It is a preference, as the width is: a
