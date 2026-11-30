@@ -232,7 +232,7 @@ func (a *App) gwMasonry(width float32) {
 }
 
 func (a *App) gwGalleryView(c *ui.Context) {
-	p := a.palette(c)
+	p := canvasPalette(a.palette(c)) // Magpie: content on white, grey only for the side nav
 	g := &a.gw().gal
 	mac := gwMac()
 	ui.Column(c).Fill().Background(p.Background).Children(func() {

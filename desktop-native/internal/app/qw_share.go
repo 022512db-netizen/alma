@@ -582,7 +582,7 @@ func qwShareButton(c *ui.Context, p *theme.Palette, primary, sm bool, icon *ui.S
 
 // qwShareView is the Share window's root.
 func (a *App) qwShareView(c *ui.Context) {
-	p := a.palette(c)
+	p := canvasPalette(a.palette(c)) // Magpie: content on white, grey only for the side nav
 	a.uiSApply(c)
 	s := a.qw.share
 	if s == nil {

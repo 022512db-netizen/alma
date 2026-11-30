@@ -298,7 +298,7 @@ func (a *App) qwQcKeys(c *ui.Context) {
 
 // qwQcView is the Quick Chat window's root.
 func (a *App) qwQcView(c *ui.Context) {
-	p := a.palette(c)
+	p := canvasPalette(a.palette(c)) // the conversation pane's white, as in the main window
 	a.uiSApply(c)
 	a.qwQcKeys(c)
 	q := a.qwQcSelf()
