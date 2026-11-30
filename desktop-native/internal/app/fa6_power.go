@@ -79,6 +79,7 @@ func (a *App) fa6PowerStart(client *api.Client) {
 	}
 	s.cancel = cancel
 	s.mu.Unlock()
+	uiStallWatchStart() // ui_stall_watch.go
 	if mygo.App.IsReady() {
 		fa6PowerEventsOnce.Do(func() {
 			for _, ev := range []struct {

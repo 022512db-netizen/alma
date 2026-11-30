@@ -10,6 +10,7 @@ import (
 	"context"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -95,46 +96,75 @@ func tsResolveFileRef(raw string, tree []*api.ArtFileNode, ws string) string {
 	if cand == "" || len(tree) == 0 {
 		return ""
 	}
-	var list []string
+	ix := tsTreeIndexOf(tree)
+	if _, ok := ix.exact[cand]; ok {
+		return cand
+	}
+	if p := ix.suffix[cand]; p != "" {
+		return p // "" also when it is ambiguous
+	}
+	if _, ok := ix.suffix[cand]; ok {
+		return ""
+	}
+	return ix.folded[tsFoldPath(cand)]
+}
+
+// tsTreeIndex is a tree's files for tsResolveFileRef: the paths, and the
+// one path each "/"-bounded suffix ends (as is and folded; "" when more
+// than one does). Every inline code span of a reply asked the tree, and
+// each ask walked it, copying and NFC-folding all its paths: in a
+// workspace of 20,000 files a long reply's code spans held the UI thread
+// for seconds and Windows said Alma was not responding (Discord: Sloan).
+type tsTreeIndex struct {
+	exact          map[string]struct{}
+	suffix, folded map[string]string
+}
+
+var tsTreeCache struct {
+	mu    sync.Mutex
+	first *api.ArtFileNode
+	n     int
+	ix    *tsTreeIndex
+}
+
+// tsTreeIndexOf is tree's index, built once per tree (a new tree is a new
+// slice: artSetTree, c1ArtStreamTree).
+func tsTreeIndexOf(tree []*api.ArtFileNode) *tsTreeIndex {
+	c := &tsTreeCache
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ix != nil && c.first == tree[0] && c.n == len(tree) {
+		return c.ix
+	}
+	ix := &tsTreeIndex{exact: map[string]struct{}{}, suffix: map[string]string{}, folded: map[string]string{}}
+	add := func(m map[string]string, p, key string) {
+		for i := 0; i < len(key); i++ {
+			if key[i] != '/' {
+				continue
+			}
+			k := key[i+1:]
+			if q, ok := m[k]; ok && q != p {
+				m[k] = "" // ambiguous
+			} else if !ok {
+				m[k] = p
+			}
+		}
+	}
 	var walk func([]*api.ArtFileNode)
 	walk = func(ns []*api.ArtFileNode) {
 		for _, n := range ns {
 			if n.Type == "file" {
-				list = append(list, strings.ReplaceAll(n.Path, `\`, "/"))
+				p := strings.ReplaceAll(n.Path, `\`, "/")
+				ix.exact[p] = struct{}{}
+				add(ix.suffix, p, p)
+				add(ix.folded, p, tsFoldPath(p))
 			}
 			walk(n.Children)
 		}
 	}
 	walk(tree)
-	unique := func(fold bool) string {
-		suffix := "/" + cand
-		if fold {
-			suffix = "/" + tsFoldPath(cand)
-		}
-		match := ""
-		for _, p := range list {
-			q := p
-			if fold {
-				q = tsFoldPath(p)
-			}
-			if strings.HasSuffix(q, suffix) {
-				if match != "" {
-					return "" // ambiguous
-				}
-				match = p
-			}
-		}
-		return match
-	}
-	for _, p := range list {
-		if p == cand {
-			return p
-		}
-	}
-	if p := unique(false); p != "" {
-		return p
-	}
-	return unique(true)
+	c.first, c.n, c.ix = tree[0], len(tree), ix
+	return ix
 }
 
 // tsMdOptions makes inline code naming a file a link in the reply's
