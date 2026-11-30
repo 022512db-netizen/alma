@@ -193,7 +193,9 @@ func hdcFace(c *ui.Context, key string, size, phase float32) {
 		name := "subagent-face-" + string(rune('0'+face)) + ".png"
 		if src := hdcAsset(name); src != nil {
 			hdcFaceShadow(c, name, size)
-			ui.Image(c, src).Size(size, size).Fit(ui.FillBox)
+			// Absolute as its shadow is: a positioned box paints over the
+			// flow, so a face left in it lay under its own shadow, greyed.
+			ui.Image(c, src).Absolute().Left(0).Top(0).Size(size, size).Fit(ui.FillBox)
 		}
 	})
 }
