@@ -19,16 +19,25 @@ interface FakePane {
 }
 
 /** The old herdr and Herdr Core, enough of each for a move. */
-function world(opts: { panes: FakePane[]; workspaces: { workspace_id: string; label: string }[]; tabs: { tab_id: string; workspace_id: string; label?: string }[]; coreStartFails?: boolean }) {
+function world(opts: {
+    panes: FakePane[];
+    workspaces: { workspace_id: string; label: string }[];
+    tabs: { tab_id: string; workspace_id: string; label?: string }[];
+    coreStartFails?: boolean;
+    /** Snapshot reads a new Herdr Core pane shows with a stand-in tab (hc:new-…) before the layout has it. */
+    standIn?: number;
+}) {
     const panes = opts.panes.map(p => ({ ...p }));
     const workspaces = opts.workspaces.map(w => ({ ...w }));
     const tabs = opts.tabs.map(t => ({ ...t }));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- params as each method gets them
     const calls: { method: string; params: any }[] = [];
     const moved: MigrateMoved[] = [];
     const states: MigrateState[] = [];
     const held = new Set<string>();
     const forgotten: string[] = [];
     let n = 0;
+    const pending = new Map<string, number>();
     const pane = (id: string) => {
         const p = panes.find(x => x.pane_id === id);
         if (!p) throw new HerdrRpcError('pane_not_found', id);
@@ -40,6 +49,7 @@ function world(opts: { panes: FakePane[]; workspaces: { workspace_id: string; la
         tabs.push(tab);
         const p: FakePane = { pane_id: `hc:p${n}`, tab_id: tab.tab_id, workspace_id: ws, cwd };
         panes.push(p);
+        if (opts.standIn) pending.set(p.pane_id, opts.standIn);
         return p.pane_id;
     };
     const closeTab = (id: string) => {
@@ -48,18 +58,30 @@ function world(opts: { panes: FakePane[]; workspaces: { workspace_id: string; la
         if (t >= 0) tabs.splice(t, 1);
     };
     const deps: MigrateDeps = {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a fake: each method reads its own params
         async call(method, params: any) {
             calls.push({ method, params });
             switch (method) {
                 case 'pane.get': {
                     const p = pane(params.pane_id);
-                    return { pane: { pane_id: p.pane_id, agent: p.agent ?? null, foreground_cwd: p.cwd, agent_session: p.session ? { agent: p.agent, value: p.session } : null } };
+                    return {
+                        pane: {
+                            pane_id: p.pane_id,
+                            agent: p.agent ?? null,
+                            foreground_cwd: p.cwd,
+                            agent_session: p.session ? { agent: p.agent, value: p.session } : null,
+                        },
+                    };
                 }
                 case 'pane.process_info': {
                     const p = pane(params.pane_id);
                     const fg = p.agent ? 200 : p.program ? 300 : 100;
                     return {
-                        process_info: { shell_pid: 100, foreground_process_group_id: fg, foreground_processes: [{ pid: fg, argv: p.agent ? (p.argv ?? [p.agent]) : ['zsh'], cwd: p.cwd }] },
+                        process_info: {
+                            shell_pid: 100,
+                            foreground_process_group_id: fg,
+                            foreground_processes: [{ pid: fg, argv: p.agent ? (p.argv ?? [p.agent]) : ['zsh'], cwd: p.cwd }],
+                        },
                     };
                 }
                 case 'pane.send_keys': {
@@ -94,7 +116,8 @@ function world(opts: { panes: FakePane[]; workspaces: { workspace_id: string; la
                     return { root_pane: { pane_id: open(params.workspace_id, params.cwd) } };
                 case 'tab.rename': {
                     const t = tabs.find(x => x.tab_id === params.tab_id);
-                    if (t) t.label = params.label;
+                    if (!t) throw new HerdrRpcError('tab_not_found', params.tab_id);
+                    t.label = params.label;
                     return { ok: true };
                 }
                 case 'tab.close':
@@ -119,7 +142,11 @@ function world(opts: { panes: FakePane[]; workspaces: { workspace_id: string; la
         snapshot: () => ({
             workspaces,
             tabs,
-            panes: panes.map(p => ({ ...p, agent_session: p.session ? { agent: p.agent, value: p.session } : null })),
+            panes: panes.map(p => {
+                const left = pending.get(p.pane_id) ?? 0;
+                if (left > 0) pending.set(p.pane_id, left - 1);
+                return { ...p, tab_id: left > 0 ? `hc:new-${p.pane_id}` : p.tab_id, agent_session: p.session ? { agent: p.agent, value: p.session } : null };
+            }),
         }),
         kick() {},
         asleep: id => {
@@ -144,7 +171,16 @@ const twoTabs = (coreStartFails = false) =>
             { tab_id: 'w1:t2', workspace_id: 'w1' },
         ],
         panes: [
-            { pane_id: 'w1:p1', tab_id: 'w1:t1', workspace_id: 'w1', cwd: '/proj', agent: 'claude', agent_status: 'idle', session: 's1', argv: ['claude', '--model', 'opus', '--resume', 's1'] },
+            {
+                pane_id: 'w1:p1',
+                tab_id: 'w1:t1',
+                workspace_id: 'w1',
+                cwd: '/proj',
+                agent: 'claude',
+                agent_status: 'idle',
+                session: 's1',
+                argv: ['claude', '--model', 'opus', '--resume', 's1'],
+            },
             { pane_id: 'w1:p2', tab_id: 'w1:t2', workspace_id: 'w1', cwd: '/proj/web' },
         ],
     });
@@ -169,8 +205,23 @@ describe('migrationPlan', () => {
         expect(plan).toHaveLength(1);
         expect(plan[0].panes.map(p => p.pane_id)).toEqual(['w1:p2', 'w1:p1', 'w1:p3']);
         expect(plan[0].panes[1]).toMatchObject({ tab_label: 'one', session: 's1', split: true });
+        // A split's panes each get a tab, after the old one's name; a numbered tab has none.
+        expect(plan[0].panes[2]).toMatchObject({ tab_label: 'one 2', split: true });
+        expect(migrationPlan({ ...snap, tabs: [{ tab_id: 'w1:t2', workspace_id: 'w1', label: '2', number: 2 }] })[0].panes[0].tab_label).toBe('');
         expect(legacyCount(snap)).toBe(3);
         expect(legacyCount({ panes: [{ pane_id: 'hc:p1' }], workspaces: [{ workspace_id: 'hc:w1' }] })).toBe(0);
+    });
+
+    it('leaves out the bare shell the old herdr opens once its last workspace closes', () => {
+        const lone = (pane: object, tab: object = {}) => ({
+            workspaces: [{ workspace_id: 'w3', label: '~' }],
+            tabs: [{ tab_id: 'w3:t1', workspace_id: 'w3', label: '1', number: 1, ...tab }],
+            panes: [{ pane_id: 'w3:p1', tab_id: 'w3:t1', workspace_id: 'w3', ...pane }],
+        });
+        expect(legacyCount(lone({}))).toBe(0);
+        // An agent, or a tab with a name of its own, is a chat to move.
+        expect(legacyCount(lone({ agent: 'claude', agent_session: { value: 's' } }))).toBe(1);
+        expect(legacyCount(lone({}, { label: 'notes' }))).toBe(1);
     });
 });
 
@@ -223,7 +274,9 @@ describe('migrate', () => {
             ['w1:p4', 'unsupported'],
         ]);
         // The ones left keep running where they were, untouched.
-        expect(w.calls.filter(c => c.params?.pane_id && ['w1:p1', 'w1:p2', 'w1:p3', 'w1:p4'].includes(c.params.pane_id) && c.method !== 'pane.process_info')).toEqual([]);
+        expect(
+            w.calls.filter(c => c.params?.pane_id && ['w1:p1', 'w1:p2', 'w1:p3', 'w1:p4'].includes(c.params.pane_id) && c.method !== 'pane.process_info')
+        ).toEqual([]);
         // The old workspace stays for them.
         expect(w.workspaces.map(x => x.workspace_id)).toEqual(['w1', 'hc:w1']);
     });
@@ -255,6 +308,32 @@ describe('migrate', () => {
         expect(w.forgotten).toEqual(['w1:p1']);
     });
 
+    it("names a tab once Herdr Core's layout has it, and joins the workspace an earlier move made", async () => {
+        const w = world({
+            workspaces: [
+                { workspace_id: 'w1', label: 'alma' },
+                { workspace_id: 'hc:w0', label: 'alma' },
+            ],
+            tabs: [
+                { tab_id: 'w1:t1', workspace_id: 'w1', label: 'pair' },
+                { tab_id: 'hc:t0', workspace_id: 'hc:w0', label: 'moved before' },
+            ],
+            panes: [
+                { pane_id: 'w1:p1', tab_id: 'w1:t1', workspace_id: 'w1', cwd: '/a' },
+                { pane_id: 'w1:p2', tab_id: 'w1:t1', workspace_id: 'w1', cwd: '/b' },
+                { pane_id: 'hc:p0', tab_id: 'hc:t0', workspace_id: 'hc:w0', cwd: '/a' },
+            ],
+            standIn: 3,
+        });
+        await migrate(w.deps, migrationPlan(w.deps.snapshot()));
+        expect(w.calls.some(c => c.method === 'workspace.create')).toBe(false);
+        expect(w.moved.map(m => [m.to_workspace, m.to_tab])).toEqual([
+            ['hc:w0', 'hc:t1'],
+            ['hc:w0', 'hc:t2'],
+        ]);
+        expect(w.tabs.filter(t => t.workspace_id === 'hc:w0').map(t => t.label)).toEqual(['moved before', 'pair', 'pair 2']);
+    });
+
     it('keeps a split tab until its last pane has moved', async () => {
         const w = world({
             workspaces: [{ workspace_id: 'w1', label: 'alma' }],
@@ -267,5 +346,6 @@ describe('migrate', () => {
         await migrate(w.deps, migrationPlan(w.deps.snapshot()));
         expect(w.calls.filter(c => /close/.test(c.method)).map(c => c.method)).toEqual(['pane.close', 'tab.close', 'workspace.close']);
         expect(w.panes.map(p => p.cwd)).toEqual(['/a', '/b']);
+        expect(w.calls.filter(c => c.method === 'tab.rename').map(c => c.params.label)).toEqual(['pair', 'pair 2']);
     });
 });

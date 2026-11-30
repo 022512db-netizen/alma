@@ -39,6 +39,7 @@ interface SnapTab {
     tab_id: string;
     workspace_id: string;
     label?: string | null;
+    number?: number | null;
 }
 
 interface Snap {
@@ -58,7 +59,11 @@ export interface MovePane {
     pane_id: string;
     tab_id: string;
     workspace_id: string;
-    /** The tab's own name, when it was given one. */
+    /**
+     * The name its Herdr Core tab takes: the old tab's, when it was given
+     * one. Herdr Core holds one terminal a tab, so a split's panes each get
+     * a tab, named after the old one: "pair", "pair 2".
+     */
     tab_label: string;
     /** What the clients call the chat. */
     title: string;
@@ -127,32 +132,49 @@ export function migrationPlan(snapshot: unknown): MoveWorkspace[] {
     const tabs = new Map((s.tabs ?? []).map(t => [t.tab_id, t]));
     const perTab = new Map<string, number>();
     for (const p of panes) perTab.set(p.tab_id, (perTab.get(p.tab_id) ?? 0) + 1);
+    const seenInTab = new Map<string, number>();
+    // The old herdr names an unnamed tab by its number; Herdr Core names its own.
+    const given = (t: SnapTab | undefined) => {
+        const label = t?.label?.trim() || '';
+        return label && label !== String(t?.number ?? '') ? label : '';
+    };
     const out: MoveWorkspace[] = [];
     for (const ws of s.workspaces ?? []) {
         if (!ws?.workspace_id || isCoreId(ws.workspace_id)) continue;
         // Tabs in their order in the workspace, panes in theirs.
         const order = (s.tabs ?? []).filter(t => t.workspace_id === ws.workspace_id).map(t => t.tab_id);
-        const mine = panes
-            .filter(p => p.workspace_id === ws.workspace_id)
-            .sort((a, b) => order.indexOf(a.tab_id) - order.indexOf(b.tab_id));
+        const mine = panes.filter(p => p.workspace_id === ws.workspace_id).sort((a, b) => order.indexOf(a.tab_id) - order.indexOf(b.tab_id));
         if (!mine.length) continue;
         out.push({
             workspace_id: ws.workspace_id,
             label: ws.label || '',
-            panes: mine.map(p => ({
-                pane_id: p.pane_id,
-                tab_id: p.tab_id,
-                workspace_id: p.workspace_id,
-                tab_label: tabs.get(p.tab_id)?.label || '',
-                title: p.turn_title || p.terminal_title_stripped || tabs.get(p.tab_id)?.label || p.pane_id,
-                agent: p.agent || null,
-                status: p.agent_status || null,
-                session: p.agent_session?.value || null,
-                cwd: p.foreground_cwd || p.cwd || null,
-                sleeping: !!p.sleeping,
-                split: (perTab.get(p.tab_id) ?? 0) > 1,
-            })),
+            panes: mine.map(p => {
+                const nth = (seenInTab.get(p.tab_id) ?? 0) + 1;
+                seenInTab.set(p.tab_id, nth);
+                const label = given(tabs.get(p.tab_id));
+                return {
+                    pane_id: p.pane_id,
+                    tab_id: p.tab_id,
+                    workspace_id: p.workspace_id,
+                    tab_label: label && nth > 1 ? `${label.slice(0, 56)} ${nth}` : label,
+                    title: p.turn_title || p.terminal_title_stripped || tabs.get(p.tab_id)?.label || p.pane_id,
+                    agent: p.agent || null,
+                    status: p.agent_status || null,
+                    session: p.agent_session?.value || null,
+                    cwd: p.foreground_cwd || p.cwd || null,
+                    sleeping: !!p.sleeping,
+                    split: (perTab.get(p.tab_id) ?? 0) > 1,
+                };
+            }),
         });
+    }
+    // The old herdr opens a workspace of its own once its last one closes:
+    // one bare shell, nothing to move. Counted, it kept the note up for good,
+    // and moving it only had the old herdr open another.
+    if (out.length === 1 && out[0].panes.length === 1) {
+        const p = out[0].panes[0];
+        const own = (s.tabs ?? []).filter(t => t.workspace_id === out[0].workspace_id);
+        if (!p.agent && !p.sleeping && !p.tab_label && own.length <= 1) return [];
     }
     return out;
 }
@@ -173,15 +195,36 @@ function firstPane(v: unknown): string | undefined {
     return o?.root_pane?.pane_id ?? o?.pane?.pane_id;
 }
 
-/** The tab a new pane landed in, once the snapshot has it. */
+/**
+ * The tab a new pane landed in, once the snapshot has it. Until Herdr Core's
+ * layout holds the terminal, the snapshot gives it a stand-in tab
+ * (`hc:new-<address>`, core-snapshot.ts) that nothing can rename or pin.
+ */
 async function tabOf(deps: MigrateDeps, pane: string): Promise<string | null> {
+    let seen: string | null = null;
     for (let i = 0; i < 30; i++) {
         const found = ((deps.snapshot() as Snap | null)?.panes ?? []).find(p => p.pane_id === pane);
-        if (found) return found.tab_id;
+        if (found && !STAND_IN.test(found.tab_id)) return found.tab_id;
+        seen = found?.tab_id ?? seen;
         deps.kick();
         await deps.sleep(200);
     }
-    return null;
+    return seen;
+}
+
+const STAND_IN = /^hc:new-/;
+
+/** Names the tab, again a few times while Herdr Core's layout catches up. */
+async function nameTab(deps: MigrateDeps, tab: string, label: string): Promise<void> {
+    for (let i = 0; i < 5; i++) {
+        try {
+            await deps.call('tab.rename', { tab_id: tab, label: label.slice(0, 60) });
+            return;
+        } catch {
+            deps.kick();
+            await deps.sleep(300);
+        }
+    }
 }
 
 /** A shell with nothing running in front of it. */
@@ -224,8 +267,19 @@ export async function migrate(deps: MigrateDeps, plan: MoveWorkspace[]): Promise
                 spare = null;
                 return p;
             }
+            const name = ws.label || cwd?.split('/').pop() || 'workspace';
             if (!target) {
-                const made = await deps.call('workspace.create', { label: ws.label || cwd?.split('/').pop() || 'workspace', cwd: cwd ?? undefined, focus: false, backend: 'hc' });
+                // Moved before: its chats join the workspace that move made.
+                const found = ((deps.snapshot() as Snap | null)?.workspaces ?? []).find(w => isCoreId(w.workspace_id) && w.label === name);
+                if (found) target = found.workspace_id;
+            }
+            if (!target) {
+                const made = await deps.call('workspace.create', {
+                    label: name,
+                    cwd: cwd ?? undefined,
+                    focus: false,
+                    backend: 'hc',
+                });
                 target = (made as { workspace?: { workspace_id?: string } })?.workspace?.workspace_id ?? null;
                 const root = firstPane(made);
                 if (!target || !root) throw new HerdrRpcError('open_failed', 'Herdr Core opened no workspace');
@@ -301,13 +355,14 @@ export async function migrate(deps: MigrateDeps, plan: MoveWorkspace[]): Promise
                 } catch (err) {
                     // Opened again where it was: a failed move loses nothing.
                     if (pane) spare = pane;
-                    if (launch && quitHere) await startSession(deps, p.pane_id, launch).catch(e => log(`migrate ${p.pane_id}: reopening here failed: ${errText(e)}`));
+                    if (launch && quitHere)
+                        await startSession(deps, p.pane_id, launch).catch(e => log(`migrate ${p.pane_id}: reopening here failed: ${errText(e)}`));
                     skip(p, 'failed', errText(err));
                     continue;
                 }
 
                 const tab = await tabOf(deps, pane);
-                if (tab && p.tab_label && !p.split) await deps.call('tab.rename', { tab_id: tab, label: p.tab_label.slice(0, 60) }).catch(() => {});
+                if (tab && p.tab_label) await nameTab(deps, tab, p.tab_label);
                 deps.moved({ from_pane: p.pane_id, from_tab: p.tab_id, from_workspace: p.workspace_id, to_pane: pane, to_tab: tab, to_workspace: target! });
                 if (p.sleeping) deps.forgetAsleep(p.pane_id);
                 // The old tab goes with its last pane; a split's other panes keep it.
