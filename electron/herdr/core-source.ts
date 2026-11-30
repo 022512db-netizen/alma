@@ -202,6 +202,35 @@ export function parseEtime(raw: string): number | null {
 }
 
 /** Moves `list[from]` to `offset`, counted as a list's onMove counts it: before the item is taken out. */
+/**
+ * The workspaces with the tabs of those sharing a name put into the one of
+ * them holding the most (the first, on a tie), the others gone; null when no
+ * name is taken twice. Unnamed ones stay apart.
+ */
+export function foldSameNamed(spaces: Layout): Layout | null {
+    const lead = new Map<string, Space>();
+    for (const s of spaces) {
+        if (!s.name) continue;
+        const l = lead.get(s.name);
+        if (!l || (s.tabs?.length ?? 0) > (l.tabs?.length ?? 0)) lead.set(s.name, s);
+    }
+    if ([...lead.values()].length === spaces.filter(s => s.name).length) return null;
+    const out: Layout = [];
+    const folded = new Map<Space, Space>();
+    for (const s of spaces) {
+        const l = s.name ? lead.get(s.name)! : s;
+        if (l !== s) continue;
+        const copy = { ...s, tabs: [...(s.tabs ?? [])] };
+        folded.set(s, copy);
+        out.push(copy);
+    }
+    for (const s of spaces) {
+        const l = s.name ? lead.get(s.name)! : s;
+        if (l !== s) folded.get(l)!.tabs!.push(...(s.tabs ?? []));
+    }
+    return out;
+}
+
 function moveTo<T>(list: T[], from: number, offset: number): T[] {
     const out = [...list];
     const [item] = out.splice(from, 1);
@@ -1416,6 +1445,23 @@ export class HerdrCoreSource {
 
     private layout(): Promise<{ value: HerdrAppLayout | null; version: number }> {
         return this.client.call('doc.get', { name: LAYOUT_DOC }, 5_000) as Promise<{ value: HerdrAppLayout | null; version: number }>;
+    }
+
+    /**
+     * Makes the workspaces sharing a name one (foldSameNamed): a move from
+     * the old herdr in Alma 0.4.1324 made a new one each time it was asked,
+     * so one project showed several times. Says how many went.
+     */
+    async foldSameNamed(): Promise<number> {
+        const spaces = (await this.layout()).value?.spaces ?? [];
+        if (!foldSameNamed(spaces)) return 0;
+        return this.editLayout(now => {
+            const next = foldSameNamed(now);
+            if (!next) return 0;
+            const gone = now.length - next.length;
+            now.splice(0, now.length, ...next);
+            return gone;
+        });
     }
 
     /** Changes the window: read, change, write if nobody wrote meanwhile, else again. */

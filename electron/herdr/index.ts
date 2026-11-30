@@ -570,7 +570,11 @@ export class HerdrService {
         this.spawnedFile = path.join(options.dataDir, SPAWNED_FILE);
         this.migrateAutoFile = session ? null : path.join(options.dataDir, 'herdr-migrate-auto');
         this.migrateAuto = !!this.migrateAutoFile && fs.existsSync(this.migrateAutoFile);
-        if (!session) setInterval(() => void this.migrateSettled(), 60_000).unref();
+        if (!session)
+            setInterval(() => {
+                void this.foldSameNamed();
+                void this.migrateSettled();
+            }, 60_000).unref();
         if (!session && process.env.ALMA_HERDR_SLEEP !== '0') setInterval(() => void this.sweepSleep(), 60_000).unref();
         this.exits = new AgentExits(session ? null : path.join(options.dataDir, 'agents-seen.json'));
         if (!session && process.env.ALMA_HERDR_SLEEP !== '0') setInterval(() => void this.noteAgentExits(), 5_000).unref();
@@ -1858,6 +1862,14 @@ export class HerdrService {
         this.announceMigrate();
     }
 
+    /** Herdr Core's workspaces of one name made one (core-source.ts foldSameNamed). */
+    async foldSameNamed(): Promise<number> {
+        if (!this.core || this.migrationRun || !this.hub.backends().core) return 0;
+        const gone = await this.core.foldSameNamed().catch(() => 0);
+        if (gone) console.log(`[herdr] folded ${gone} Herdr Core workspaces into one of the same name`);
+        return gone;
+    }
+
     /**
      * Once the user asked to move into Herdr Core, the old herdr's chats
      * that were at work then move by themselves, each once it has settled:
@@ -1958,6 +1970,7 @@ export class HerdrService {
             }
         })().finally(() => {
             this.migrationRun = null;
+            void this.foldSameNamed();
             this.hub.kick();
         });
         this.migrationRun = run;
