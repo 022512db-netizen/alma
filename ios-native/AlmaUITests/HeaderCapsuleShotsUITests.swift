@@ -100,6 +100,57 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
         try cancelledBackSwipe(under: "c3", name: "chat")
     }
 
+    /// A chat swiped all the way back to the list over Alma's home: the
+    /// list's back button, gear and title come in as one leading group
+    /// (Discord: Been, "< 键貌似被分离出来了，体感上应该跟着标题一起走"),
+    /// in that order, the title clear of the trailing glass. With
+    /// DESIGN_SHOTS_DIR, `swiping` marks the finger down for a host-side
+    /// screenshot loop.
+    func testListHeaderAfterSwipeBack() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        // Been's way in: Alma's home, its Chats button, a chat from the list.
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_THREADS_PERSONAL": "1"]
+        app.launch()
+        let chats = app.buttons.matching(NSPredicate(format: "label IN {'Chats and search', '对话和搜索'}")).firstMatch
+        XCTAssertTrue(chats.waitForExistence(timeout: 15), "no Chats button on Alma's home")
+        chats.tap()
+        let row = app.staticTexts["Why is Friday's TestFlight build missing"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the list didn't open")
+        row.tap()
+        sleep(3)
+        note("swipe-back before texts: \(barTexts(app))")
+        let window = app.windows.firstMatch
+        let marker = dir.map { URL(fileURLWithPath: $0).appendingPathComponent("swiping") }
+        if let marker { FileManager.default.createFile(atPath: marker.path, contents: Data("back-1".utf8)) }
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 2)
+        if let marker { try? FileManager.default.removeItem(at: marker) }
+        sleep(3)
+        let bar = app.navigationBars.firstMatch
+        let gear = bar.buttons.matching(NSPredicate(format: "label IN {'Settings', '设置'}")).firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 10), "not back on the list")
+        let back = bar.buttons.element(boundBy: 0)
+        note("swipe-back after texts: \(barTexts(app)) back \(back.frame) gear \(gear.frame) buttons \(bar.buttons.allElementsBoundByIndex.map { "\($0.label)@\(Int($0.frame.minX))" })")
+        shot("list-after-swipe-back")
+        let screen = window.frame
+        let title = bar.buttons.allElementsBoundByIndex
+            .filter { $0.exists && screen.intersects($0.frame) && $0.frame.minX > gear.frame.maxX - 1 && $0.frame.width > 30 }
+            .max { $0.frame.width < $1.frame.width }
+        guard let title else { return XCTFail("no title in the list's bar") }
+        let trailing = bar.buttons.allElementsBoundByIndex
+            .filter { $0.exists && screen.intersects($0.frame) && $0.frame.minX > title.frame.maxX }
+            .map { $0.frame.minX }.min() ?? screen.maxX
+        XCTAssertGreaterThan(back.frame.maxX, 0)
+        XCTAssertLessThan(back.frame.maxX, gear.frame.minX + 1, "the back button is not first")
+        XCTAssertLessThan(gear.frame.maxX, title.frame.minX + 1, "the title is not after the gear")
+        // One group: the title follows the gear, not centred apart from it.
+        XCTAssertLessThan(title.frame.minX - gear.frame.maxX, 32, "the title stands apart from back and gear")
+        XCTAssertLessThan(title.frame.maxX, trailing, "the title runs under the trailing glass")
+        XCTAssertEqual(title.frame.midY, gear.frame.midY, accuracy: 3, "the title is off the gear's line")
+    }
+
     private func cancelledBackSwipe(under: String?, name: String) throws {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]

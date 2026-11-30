@@ -770,7 +770,11 @@ struct ThreadsView: View {
         // switches to another one (or pairs one more).
         // Beside the Duo's rail the buttons go down the side and leave the
         // top strip to the title, or the top of the screen stands blank.
-        .routeTitle(app.switcherTitle ?? (personalHomeShown ? String(localized: "Chats") : "Alma"), menuShown: true, inHeading: split) {
+        // Over Alma's home the list has a back button: the title stands
+        // beside it and the gear so a swipe back from a chat brings them
+        // in as one (see RouteTitle.leading).
+        .routeTitle(app.switcherTitle ?? (personalHomeShown ? String(localized: "Chats") : "Alma"), menuShown: true, inHeading: split,
+                    leading: personalHomeShown && !split) {
             MacSwitcherItems { addingMac = true }
         }
         .navigationBarTitleDisplayMode(.inline)

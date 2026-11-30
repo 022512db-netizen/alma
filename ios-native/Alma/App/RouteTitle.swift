@@ -22,19 +22,53 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
     var headingGone = false
     /// A line under the title: how the link to the Mac stands.
     var subtitle: String?
+    /// The title is a leading bar item, after the back button and the
+    /// leading buttons, instead of the principal one. During a back swipe
+    /// iOS 26 moves the bar's leading group and its principal item apart:
+    /// on a page swiped back to, the back button and the gear came in
+    /// together while the title trailed behind at its own pace (Discord:
+    /// Been, "< 键貌似被分离出来了，体感上应该跟着标题一起走"). As a
+    /// leading item it goes with them.
+    var leading = false
     /// The width left between the bar's buttons, once measured.
     @State private var room: CGFloat?
+
+    private var onLeading: Bool { leading && !inHeading }
+
+    private var centred: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            // A menu's label takes its full width whatever the bar offers,
+            // and ran on under the buttons: a long name is cut to the room
+            // between them instead.
+            principal
+                .background(TitleRoom { room = $0 })
+        }
+    }
 
     func body(content: Content) -> some View {
         content
             .navigationTitle(title)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    // A menu's label takes its full width whatever the
-                    // bar offers, and ran on under the buttons: a long
-                    // name is cut to the room between them instead.
-                    principal
-                        .background(TitleRoom { room = $0 })
+                if #available(iOS 26.0, *) {
+                    if onLeading {
+                        // Its own text, not a glass button beside the gear.
+                        // A leading item is offered next to no width: the
+                        // title takes its own, capped by the room measured.
+                        ToolbarItem(placement: .topBarLeading) {
+                            principal
+                                .fixedSize(horizontal: true, vertical: false)
+                                .background(TitleRoom(fromOwnEdge: true) { room = $0 })
+                        }
+                        .sharedBackgroundVisibility(.hidden)
+                        // Holds the middle, or the bar draws the title there.
+                        ToolbarItem(placement: .principal) {
+                            Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+                        }
+                    } else {
+                        centred
+                    }
+                } else {
+                    centred
                 }
             }
     }
@@ -151,11 +185,15 @@ private struct WidthCap: Layout {
 /// bar centres a title that fits and slides one that doesn't into the gap,
 /// so the whole gap is the title's.
 private struct TitleRoom: UIViewRepresentable {
+    /// The title is itself a leading item: its room runs from its own
+    /// leading edge to the trailing buttons.
+    var fromOwnEdge = false
     let report: (CGFloat?) -> Void
 
     func makeUIView(context: Context) -> Probe {
         let probe = Probe()
         probe.report = report
+        probe.fromOwnEdge = fromOwnEdge
         return probe
     }
 
@@ -167,6 +205,7 @@ private struct TitleRoom: UIViewRepresentable {
 
     final class Probe: UIView {
         var report: ((CGFloat?) -> Void)?
+        var fromOwnEdge = false
         private var reported: CGFloat??
         /// A measure waits for the page's move to end.
         private var awaiting = false
@@ -247,7 +286,11 @@ private struct TitleRoom: UIViewRepresentable {
             }
             let right = frames(trailing).map(\.minX).min()
             var room: CGFloat?
-            if left != nil || right != nil {
+            if fromOwnEdge {
+                // Its own item is among the leading ones: start at the title.
+                let edge = right ?? bar.bounds.maxX - bar.layoutMargins.right
+                room = max(0, (edge - title.minX - Self.gap).rounded(.down))
+            } else if left != nil || right != nil {
                 let gap = (right ?? bar.bounds.maxX - bar.layoutMargins.right) - (left ?? bar.layoutMargins.left)
                 room = max(0, (gap - 2 * Self.gap).rounded(.down))
             }
@@ -327,7 +370,8 @@ extension View {
     /// The same, the title opening `menu` while `menuShown`.
     /// `headingGone` puts it back in the bar, small, once the heading has
     /// scrolled away.
-    func routeTitle<M: View>(_ title: String, menuShown: Bool, inHeading: Bool = false, headingGone: Bool = false, mark: String? = nil, subtitle: String? = nil, @ViewBuilder menu: @escaping () -> M) -> some View {
-        modifier(RouteTitle(title: title, menuShown: menuShown, menu: menu, inHeading: inHeading, mark: mark, headingGone: headingGone, subtitle: subtitle))
+    /// `leading` puts it beside the back button (iOS 26), see `RouteTitle.leading`.
+    func routeTitle<M: View>(_ title: String, menuShown: Bool, inHeading: Bool = false, headingGone: Bool = false, mark: String? = nil, subtitle: String? = nil, leading: Bool = false, @ViewBuilder menu: @escaping () -> M) -> some View {
+        modifier(RouteTitle(title: title, menuShown: menuShown, menu: menu, inHeading: inHeading, mark: mark, headingGone: headingGone, subtitle: subtitle, leading: leading))
     }
 }
