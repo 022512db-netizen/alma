@@ -150,4 +150,19 @@ class ScreenPhoneFitTest {
         due?.let { fire(it) }
         return told
     }
+
+    @Test
+    fun theDisplaySizeKeepsTheShapeWithMoreRoom() {
+        val lid = Size(466f, 526f)
+        assertEquals(lid, ScreenFitSize.Larger.points(lid))
+        assertEquals(Size(606f, 684f), ScreenFitSize.Balanced.points(lid))
+        assertEquals(Size(746f, 842f), ScreenFitSize.More.points(lid))
+        // A big tablet stays within the Mac's 4096-pixel display at 2×.
+        assertEquals(Size(2000f, 1500f), ScreenFitSize.More.points(Size(1376f, 1032f)))
+        // A new size is a new ask for the same canvas.
+        val f = ScreenPhoneFit().apply { canvas = lid }
+        assertEquals(ScreenPhoneFit.Ask(lid), f.ask(on = true, offered = true, size = ScreenFitSize.Larger))
+        assertEquals(ScreenPhoneFit.Ask(Size(606f, 684f)), f.ask(on = true, offered = true, size = ScreenFitSize.Balanced))
+        assertNull(f.ask(on = true, offered = true, size = ScreenFitSize.Balanced))
+    }
 }

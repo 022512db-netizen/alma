@@ -343,6 +343,16 @@ private fun SettingsRoot(
                     T("Fit to phone screen", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                     IosToggle(me.yetone.alma.artifacts.ScreenFitPhone.on, { me.yetone.alma.artifacts.ScreenFitPhone.set(it) })
                 }
+                if (me.yetone.alma.artifacts.ScreenFitPhone.on) {
+                    // Nimvo's sizes: the same shape, more or less room (iOS: Display size).
+                    Box(Modifier.fillMaxWidth().padding(SettingsGrid.pickerRowPadding)) {
+                        SegmentedPicker(
+                            me.yetone.alma.artifacts.ScreenFitSize.entries.toList(), me.yetone.alma.artifacts.ScreenFitPhone.size,
+                            { it.title },
+                            { me.yetone.alma.artifacts.ScreenFitPhone.chooseSize(it) },
+                        )
+                    }
+                }
             }
 
             IosSection(header = "Voice", footer = "When you hold to talk, she answers out loud. Her speaker reads any reply.") {

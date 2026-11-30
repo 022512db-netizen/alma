@@ -205,10 +205,12 @@ struct ScreenPhoneFit: Equatable {
     var sent: CGSize??
 
     /// What to send now, if anything (.some(nil): off), noting it sent.
-    mutating func ask(on: Bool, offered: Bool, now: Date = Date()) -> CGSize?? {
+    /// `size`: how much room the display gives (Settings), as Nimvo's
+    /// Larger text / Balanced / More space: the same shape, more points.
+    mutating func ask(on: Bool, offered: Bool, size: ScreenFitSize = .larger, now: Date = Date()) -> CGSize?? {
         guard offered else { return nil }
         if on, canvas == nil { return nil } // the stage isn't up yet: it says
-        let want: CGSize? = on ? canvas : nil
+        let want: CGSize? = on ? canvas.map { size.points(for: $0) } : nil
         if sent == nil, want == nil { return nil } // off already: the Mac starts off
         if let sent, sent == want { return nil }
         sent = .some(want)
@@ -228,6 +230,31 @@ struct ScreenPhoneFit: Equatable {
         let want = display.width / display.height
         return abs(px.width / px.height - want) / want < 0.03
     }
+}
+
+/// The room the phone's display gives, as Nimvo's sizes: the display
+/// always has the phone's shape; a bigger one shows the Mac's text
+/// smaller and fits more windows.
+enum ScreenFitSize: String, CaseIterable, Sendable {
+    case larger, balanced, more
+
+    var factor: CGFloat {
+        switch self {
+        case .larger: 1
+        case .balanced: 1.3
+        case .more: 1.6
+        }
+    }
+
+    /// The display's points for a picture of `canvas` points. The Mac's
+    /// display is at most 4096 pixels on a side at 2× (sl_vdisplay.go).
+    func points(for canvas: CGSize) -> CGSize {
+        guard canvas.width > 0, canvas.height > 0 else { return canvas }
+        let f = min(factor, Self.maxPoints / max(canvas.width, canvas.height))
+        return CGSize(width: (canvas.width * f).rounded(), height: (canvas.height * f).rounded())
+    }
+
+    static let maxPoints: CGFloat = 2000
 }
 
 /// The page a Control picker is drawn on.
@@ -394,13 +421,18 @@ final class ScreenLiveModel: Identifiable {
     static let naturalScrollKey = "screen.naturalScroll"
     /// "Fit to phone screen" (Settings): the Mac shows the phone a display it
     /// makes at the phone's shape, an extra one beside its own, so the
-    /// picture fills the phone instead of sitting in black bars. Off by
-    /// default; the Mac takes the display away when it goes off or the
-    /// phone leaves (electron/screen-phone-display.ts).
+    /// picture fills the phone instead of sitting in black bars. On by
+    /// default, as Nimvo makes its display the moment the phone connects;
+    /// the Mac takes the display away when it goes off or the phone leaves
+    /// (electron/screen-phone-display.ts).
     static let fitPhoneKey = "screen.fitPhone"
+    static let fitPhoneDefault = true
     /// Why the Mac couldn't, the last time it was asked (Settings shows it).
     static let fitPhoneErrorKey = "screen.fitPhoneError"
-    static var fitPhone: Bool { UserDefaults.standard.bool(forKey: fitPhoneKey) }
+    static var fitPhone: Bool { UserDefaults.standard.object(forKey: fitPhoneKey) as? Bool ?? fitPhoneDefault }
+    /// How much room the phone's display gives (ScreenFitSize's raw value).
+    static let fitSizeKey = "screen.fitPhoneSize"
+    static var fitSize: ScreenFitSize { UserDefaults.standard.string(forKey: fitSizeKey).flatMap(ScreenFitSize.init) ?? .balanced }
     #if DEBUG
     private static var devFlipStarted = false
     #endif
@@ -1583,7 +1615,7 @@ final class ScreenLiveModel: Identifiable {
         // sent each fold's shape a third of a second after the last.
         // Nor while no stage tells its room (the fold between the page and
         // the lid): the shape left is one the hand already left.
-        guard phoneReport == nil, !(Self.fitPhone && phoneFit.rooms.isEmpty), connected, bound, case .some(let want) = phoneFit.ask(on: Self.fitPhone, offered: phoneDisplayOffered) else { return }
+        guard phoneReport == nil, !(Self.fitPhone && phoneFit.rooms.isEmpty), connected, bound, case .some(let want) = phoneFit.ask(on: Self.fitPhone, offered: phoneDisplayOffered, size: Self.fitSize) else { return }
         var msg: [String: JSONValue] = ["type": "phone_display"]
         if let want {
             msg["size"] = ["w": .number(Double(want.width)), "h": .number(Double(want.height))]

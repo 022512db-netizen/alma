@@ -14,7 +14,8 @@ struct SettingsView: View {
     @AppStorage(DictationEngine.defaultsKey) private var dictationEngineRaw = DictationEngine.alma.rawValue
     @AppStorage(VoiceOut.autoReadKey) private var voiceOutAutoRead = false
     @AppStorage(ScreenLiveModel.naturalScrollKey) private var screenNaturalScroll = true
-    @AppStorage(ScreenLiveModel.fitPhoneKey) private var screenFitPhone = false
+    @AppStorage(ScreenLiveModel.fitPhoneKey) private var screenFitPhone = ScreenLiveModel.fitPhoneDefault
+    @AppStorage(ScreenLiveModel.fitSizeKey) private var screenFitSize = ScreenFitSize.balanced.rawValue
     @AppStorage(ScreenLiveModel.fitPhoneErrorKey) private var screenFitPhoneError: String?
     @AppStorage(ComposerPrefs.keepKeyboardKey) private var keepKeyboardAfterSend = false
     @AppStorage(RoutePreference.defaultsKey) private var routePreference: RoutePreference = .automatic
@@ -261,6 +262,15 @@ struct SettingsView: View {
                         }
                         .tint(Theme.accent)
                         .accessibilityIdentifier("settings.fitPhone")
+                        if screenFitPhone {
+                            // Nimvo's sizes: the same shape, more or less room.
+                            Picker("Display size", selection: $screenFitSize) {
+                                Text("Larger text").tag(ScreenFitSize.larger.rawValue)
+                                Text("Balanced").tag(ScreenFitSize.balanced.rawValue)
+                                Text("More space").tag(ScreenFitSize.more.rawValue)
+                            }
+                            .accessibilityIdentifier("settings.fitPhoneSize")
+                        }
                         Picker("Connection route", selection: $routePreference) {
                             Text("Automatic").tag(RoutePreference.automatic)
                             Text("Skip Tailscale").tag(RoutePreference.noTailnet)

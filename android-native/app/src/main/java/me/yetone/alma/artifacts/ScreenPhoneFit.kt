@@ -11,15 +11,27 @@ import me.yetone.alma.support.L10n
 
 /** "Fit to phone screen" (Settings): the Mac shows the phone a display it
  *  makes at the phone's shape, an extra one beside its own, so the picture
- *  fills the phone instead of sitting in black bars. Off by default; the Mac
+ *  fills the phone instead of sitting in black bars. On by default; the Mac
  *  takes the display away when it goes off or the phone leaves
  *  (electron/screen-phone-display.ts). iOS: ScreenLiveModel.fitPhoneKey. */
 object ScreenFitPhone {
     const val KEY = "screen.fitPhone"
     const val ERROR_KEY = "screen.fitPhoneError"
 
-    var on by mutableStateOf(Defaults.bool(KEY))
+    const val SIZE_KEY = "screen.fitPhoneSize"
+
+    /** On by default, as Nimvo makes its display the moment the phone
+     *  connects (iOS: ScreenLiveModel.fitPhoneDefault). */
+    var on by mutableStateOf(if (Defaults.contains(KEY)) Defaults.bool(KEY) else true)
         private set
+    /** How much room the display gives (iOS: ScreenFitSize). */
+    var size by mutableStateOf(Defaults.string(SIZE_KEY)?.let { k -> ScreenFitSize.entries.firstOrNull { it.key == k } } ?: ScreenFitSize.Balanced)
+        private set
+
+    fun chooseSize(value: ScreenFitSize) {
+        size = value
+        Defaults.set(SIZE_KEY, value.key)
+    }
     /** Why the Mac couldn't, the last time it was asked (Settings shows it). */
     var error by mutableStateOf(Defaults.string(ERROR_KEY))
         private set
@@ -40,6 +52,27 @@ object ScreenFitPhone {
 
 
     val unsupported: String get() = L10n.tr("This computer can't make a display at the phone's shape. It needs a Mac with the latest Alma.")
+}
+
+/** The room the phone's display gives, as Nimvo's sizes: always the phone's
+ *  shape; a bigger one shows the Mac's text smaller and fits more windows.
+ *  iOS: ScreenFitSize. */
+enum class ScreenFitSize(val key: String, val factor: Float, val title: String) {
+    Larger("larger", 1f, "Larger text"),
+    Balanced("balanced", 1.3f, "Balanced"),
+    More("more", 1.6f, "More space");
+
+    /** The display's points for a picture of [canvas] points; the Mac's
+     *  display is at most 4096 pixels on a side at 2× (sl_vdisplay.go). */
+    fun points(canvas: Size): Size {
+        if (canvas.width <= 0f || canvas.height <= 0f) return canvas
+        val f = minOf(factor, MAX_POINTS / maxOf(canvas.width, canvas.height))
+        return Size((canvas.width * f).roundToInt().toFloat(), (canvas.height * f).roundToInt().toFloat())
+    }
+
+    companion object {
+        const val MAX_POINTS = 2000f
+    }
 }
 
 /** What "Fit to phone screen" has told the Mac on this socket, and what to
@@ -108,10 +141,10 @@ class ScreenPhoneFit {
     var sent: Ask? = null
 
     /** What to send now, if anything, noting it sent. */
-    fun ask(on: Boolean, offered: Boolean, nowMs: Long = System.currentTimeMillis()): Ask? {
+    fun ask(on: Boolean, offered: Boolean, size: ScreenFitSize = ScreenFitSize.Larger, nowMs: Long = System.currentTimeMillis()): Ask? {
         if (!offered) return null
         if (on && canvas == null) return null // the stage isn't up yet: it says
-        val want = Ask(if (on) canvas else null)
+        val want = Ask(if (on) canvas?.let { size.points(it) } else null)
         if (sent == null && want.size == null) return null // off already: the Mac starts off
         if (sent == want) return null
         sent = want

@@ -380,7 +380,7 @@ class ScreenLiveModel(private val app: AppModel) {
         // Nor while no stage tells its room (the fold between the page and
         // the lid): the shape left is one the hand already left.
         if (phoneReport != null || (ScreenFitPhone.on && phoneFit.rooms.isEmpty()) || !connected || !bound) return
-        val ask = phoneFit.ask(ScreenFitPhone.on, phoneDisplayOffered) ?: return
+        val ask = phoneFit.ask(ScreenFitPhone.on, phoneDisplayOffered, ScreenFitPhone.size) ?: return
         val size = ask.size
         Log.view.info("screen: fit to phone ${size?.let { "${it.width.toInt()}×${it.height.toInt()}" } ?: "off"}")
         sendOnSocket(
@@ -687,7 +687,7 @@ class ScreenLiveModel(private val app: AppModel) {
         lastError = null
         socketLoop = app.scope.launch {
             // "Fit to phone screen" switched in Settings while the screen is open.
-            launch { androidx.compose.runtime.snapshotFlow { ScreenFitPhone.on }.collect { syncPhoneDisplay() } }
+            launch { androidx.compose.runtime.snapshotFlow { ScreenFitPhone.on to ScreenFitPhone.size }.collect { syncPhoneDisplay() } }
             var attempt = 0
             while (isActive) {
                 try {

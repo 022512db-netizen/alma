@@ -163,4 +163,20 @@ final class ScreenPhoneFitTests: XCTestCase {
         XCTAssertTrue(ScreenPhoneFit.drawn(CGSize(width: 1572, height: 3408), fits: vd))
         XCTAssertTrue(ScreenPhoneFit.drawn(CGSize(width: 786, height: 1702), fits: vd))
     }
+
+    func testTheDisplaySizeKeepsTheShapeWithMoreRoom() {
+        let lid = CGSize(width: 466, height: 526)
+        XCTAssertEqual(ScreenFitSize.larger.points(for: lid), lid)
+        XCTAssertEqual(ScreenFitSize.balanced.points(for: lid), CGSize(width: 606, height: 684))
+        XCTAssertEqual(ScreenFitSize.more.points(for: lid), CGSize(width: 746, height: 842))
+        // A big iPad stays within the Mac's 4096-pixel display at 2×.
+        let pad = ScreenFitSize.more.points(for: CGSize(width: 1376, height: 1032))
+        XCTAssertEqual(pad.width, 2000)
+        XCTAssertEqual(pad.height, 1500)
+        // A new size is a new ask for the same canvas.
+        var f = ScreenPhoneFit(canvas: lid)
+        XCTAssertEqual(f.ask(on: true, offered: true, size: .larger), .some(lid))
+        XCTAssertEqual(f.ask(on: true, offered: true, size: .balanced), .some(CGSize(width: 606, height: 684)))
+        XCTAssertNil(f.ask(on: true, offered: true, size: .balanced))
+    }
 }

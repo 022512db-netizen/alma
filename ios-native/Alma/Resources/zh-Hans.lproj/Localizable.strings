@@ -1328,6 +1328,9 @@
 /* Fit to phone screen (remote desktop) */
 "Fit to phone screen" = "适配手机屏幕";
 "Remote screen" = "远程屏幕";
+"Display size" = "显示器大小";
+"Larger text" = "大字";
+"More space" = "更多空间";
 "Another phone is using it. Turn this off and on again to take it back." = "另一台手机正在使用。关掉再打开即可收回。";
 "This computer can't make a display at the phone's shape. It needs a Mac with the latest Alma." = "这台电脑无法创建手机形状的显示器，需要装有最新版 Alma 的 Mac。";
 "The Mac has no screen of its own to put the display beside." = "这台 Mac 没有自己的屏幕，无法在旁边加显示器。";

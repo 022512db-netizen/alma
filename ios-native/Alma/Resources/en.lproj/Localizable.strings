@@ -6,6 +6,10 @@
 /* Fit to phone screen (remote desktop) */
 "Fit to phone screen" = "Fit to phone screen";
 "Remote screen" = "Remote screen";
+"Display size" = "Display size";
+"Larger text" = "Larger text";
+"Balanced" = "Balanced";
+"More space" = "More space";
 "Another phone is using it. Turn this off and on again to take it back." = "Another phone is using it. Turn this off and on again to take it back.";
 "This computer can't make a display at the phone's shape. It needs a Mac with the latest Alma." = "This computer can't make a display at the phone's shape. It needs a Mac with the latest Alma.";
 "The Mac has no screen of its own to put the display beside." = "The Mac has no screen of its own to put the display beside.";

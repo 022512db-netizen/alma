@@ -127,7 +127,7 @@ struct ScreenFullView: View {
     private var padWanted: Bool {
         live.mouseMode && !landscape && !shownLaptop && !deckShown && (fitsPhone || zoom.scale <= 1.001)
     }
-    @AppStorage(ScreenLiveModel.fitPhoneKey) private var fitPhone = false
+    @AppStorage(ScreenLiveModel.fitPhoneKey) private var fitPhone = ScreenLiveModel.fitPhoneDefault
     /// "Fit to phone screen" is on and the Mac can make the display.
     private var fitsPhone: Bool { fitPhone && live.phoneDisplayOffered }
 
