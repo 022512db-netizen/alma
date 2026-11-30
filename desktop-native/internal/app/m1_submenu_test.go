@@ -139,6 +139,7 @@ func TestM1SubMenuStaysAfterIdle(t *testing.T) {
 	trig := sn[len(sn)-1]
 	tt.Move(trig.X+trig.W/2, trig.Y+trig.H/2)
 	frames()
+	frames() // the popover's settle is magpie's .42s (mgPopDur): sample after it
 	if a.sb.subOpen != "snooze" {
 		t.Fatalf("hovering Snooze opened %q", a.sb.subOpen)
 	}
