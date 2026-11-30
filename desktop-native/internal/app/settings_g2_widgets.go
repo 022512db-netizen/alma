@@ -132,6 +132,53 @@ func g2NumberField(s *settingsWindow, c *ui.Context, p *theme.Palette, key strin
 	return out, changed
 }
 
+// g2DecimalField is g2NumberField for an amount with cents (a cost cap in
+// USD): the draft applies live once it is a number in [lo, hi]; blur or
+// Enter rounds it to cents and clamps it, or reverts it when empty.
+func g2DecimalField(s *settingsWindow, c *ui.Context, p *theme.Palette, key string, value, lo, hi float64) (float64, bool) {
+	st := pageState[map[string]*g2NumState](s, "g2-dec")
+	if *st == nil {
+		*st = map[string]*g2NumState{}
+	}
+	ns := (*st)[key]
+	if ns == nil {
+		ns = &g2NumState{}
+		(*st)[key] = ns
+	}
+	cents := func(v float64) float64 { return math.Round(v*100) / 100 }
+	shown := g2Num(cents(value))
+	if !ns.focused || !ns.inited {
+		ns.draft, ns.inited = shown, true
+	}
+	parse := func(t string) (float64, bool) {
+		t = strings.TrimPrefix(strings.TrimSpace(t), "$")
+		n, err := strconv.ParseFloat(t, 64)
+		return n, err == nil && !math.IsNaN(n) && !math.IsInf(n, 0)
+	}
+	in := g2Input(c.Key("dec-"+key), p, &ns.draft, "", 0)
+	out, changed := value, false
+	if in.Changed() {
+		if n, ok := parse(ns.draft); ok && n >= lo && n <= hi && cents(n) != cents(value) {
+			out, changed = cents(n), true
+		}
+	}
+	focused := in.Focused()
+	if in.Submitted() || (ns.focused && !focused) {
+		n, ok := parse(ns.draft)
+		if !ok {
+			ns.draft = shown
+		} else {
+			n = cents(min(hi, max(lo, n)))
+			ns.draft = g2Num(n)
+			if n != cents(value) {
+				out, changed = n, true
+			}
+		}
+	}
+	ns.focused = focused
+	return out, changed
+}
+
 type g2ThumbRingKey struct{}
 
 // g2Slider is the shadcn Slider (Radix): a 4.875 bg-muted track, its

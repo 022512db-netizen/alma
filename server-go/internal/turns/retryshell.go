@@ -86,6 +86,9 @@ func classifyRetry(e *nodebridge.TurnError, now time.Time) retryBranch {
 // error (IMAGE_INPUT_REJECTED / THINKING_BINDING_REJECTED are Node's own
 // rethrows, never Go's message).
 func isRetryableTurnError(e *nodebridge.TurnError) bool {
+	if e.Name == turnLimitErrorName {
+		return false // the person's own cap (runlimits.go)
+	}
 	msg := e.Message
 	if msg == "IMAGE_INPUT_REJECTED" || msg == "THINKING_BINDING_REJECTED" {
 		return true

@@ -554,6 +554,14 @@ func New(cfg Config) *Server {
 		tr.Remote = s.remoteFS
 		tr.Questions = s.Questions
 		tr.Approvals = s.Approvals
+		// runlimits.go: the cost cap prices a turn's steps as the usage page does.
+		tr.Pricing = func(ctx context.Context, model string) any {
+			_, pricing, _, err := s.usagePricer(ctx, []string{model}, nil)
+			if err != nil || len(pricing) == 0 {
+				return nil
+			}
+			return pricing[0]
+		}
 		tr.Tasks = s.taskMirror
 		// go-bridge(taskresolve): the native Task resolves its inputs here
 		// instead of in Node's `begin`; ALMA_NODE_TASK_RESOLVE=1 keeps Node's.

@@ -140,6 +140,8 @@ var settingsExtra = []struct {
 	{"chat", "settings-chat-browser-pip-top", "settings.chat.browserPipAboveApps", "Keep picture-in-picture above other apps", "pip picture browser floating always on top other apps 置顶 悬浮 最前 前面", ""},
 	{"chat", "settings-chat-sound-preset", "settings.chatUi.soundPreset", "Sound Preset", "sound preset synth", ""},
 	{"chat", "settings-chat-sound-volume", "settings.chatUi.volume", "Volume", "sound volume", ""},
+	{"chat", "settings-chat-max-turn-minutes", "settings.chat.maxTurnMinutes", "Turn time limit (minutes)", "run limit turn time minutes duration cap stop 运行限制 时长 上限 分钟", ""},
+	{"chat", "settings-chat-max-turn-cost", "settings.chat.maxTurnCostUsd", "Turn cost limit (USD)", "run limit turn cost usd dollars credits budget cap stop 运行限制 费用 上限 美元 预算", ""},
 	{"chat", "settings-chat-compact-threshold", "settings.chat.autoCompact.threshold", "Compaction Threshold", "compact threshold context", ""},
 	{"chat", "settings-chat-compact-keep", "settings.chat.autoCompact.keepRecentMessages", "Keep Recent Turns", "compact keep recent turns", ""},
 	{"chat", "settings-chat-compact-model", "settings.chat.autoCompact.summaryModel", "Compaction model", "compact summary model", ""},

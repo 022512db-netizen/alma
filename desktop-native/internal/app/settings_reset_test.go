@@ -248,6 +248,8 @@ var movedSearchCases = []searchCase{
 	{"inactive", "chat", "settings-chat-auto-settle", ""},
 	{"temperature", "chat", "settings-chat-temperature", ""},
 	{"max tokens", "chat", "settings-chat-max-tokens", ""},
+	{"turn time limit", "chat", "settings-chat-max-turn-minutes", ""},
+	{"turn cost limit", "chat", "settings-chat-max-turn-cost", ""},
 	{"single dollar", "chat", "settings-chat-single-dollar", ""},
 	{"infographic", "chat", "settings-chat-infographic", ""},
 	{"picture-in-picture", "chat", "settings-chat-browser-pip", ""},

@@ -186,6 +186,10 @@ type Runner struct {
 	// Approvals is the Go server's tool approval dispatcher, for native
 	// Bash's gate (bash_gate.go). nil: the gate stays in Node.
 	Approvals *toolapproval.Dispatcher
+	// Pricing (runlimits.go) is a model's ModelPricing for "provider:model"
+	// (nil: unknown), for the turn's cost cap; unset, only the time cap
+	// applies.
+	Pricing func(ctx context.Context, model string) any
 	// PTC is the Go server's run_script session host (G3c step 4); nil
 	// leaves the session to Node (the bridge's ptc ops).
 	PTC PTCHost
@@ -1250,6 +1254,8 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			return stripUnpersistedResponseItemIDs(m, statelessKeys)
 		})
 	}
+	// Run limits (runlimits.go): the turn's time and cost caps.
+	limits := t.runLimits()
 	for {
 		compaction.startCall()
 		current = dropHollowAssistantModelMessages(stripUnpersistedResponseItemIDs(current, statelessKeys))
@@ -1267,6 +1273,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			geminiCompletion,
 			func([]*ai.StepResult) bool { return t.steeringPending() },
 		)
+		if limits != nil {
+			stopWhen = append(stopWhen, limits.reached)
+		}
 		streamCtx := iterCtx
 		if acpHost != nil {
 			// A fresh agent session gets the whole history flattened into one
@@ -1617,6 +1626,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 
 		steps := awaitSteps(result)
 		compaction.endCall(steps)
+		limits.endCall(steps)
 
 		// Steering: fold the user's mid-turn messages in, continue in a new bubble.
 		if t.steeringPending() {
@@ -1646,6 +1656,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				t.mu.Unlock()
 				t.resetTimings()
 				t.steerFolded = true
+				limits.restart()
 				log.Printf("[turns] turn %s: folded %d steering message(s); continuing", p.TurnID, len(steers))
 				iterCancel()
 				continue
@@ -1694,10 +1705,17 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				t.mu.Unlock()
 				t.resetTimings()
 				t.steerFolded = true
+				limits.restart()
 				log.Printf("[turns] turn %s: folded %d steering message(s); continuing", p.TurnID, len(steers))
 				iterCancel()
 				continue
 			}
+		}
+
+		if msg := limits.message(); msg != "" {
+			log.Printf("[turns] turn %s: run limit reached, ending the turn", p.TurnID)
+			iterCancel()
+			return nil, &nodebridge.TurnError{Message: msg, Name: turnLimitErrorName}
 		}
 
 		// ACP: a denied tool can end the agent's turn with nothing to say;

@@ -20,6 +20,8 @@ func init() {
 	for k, v := range map[string]any{
 		"chat.temperature":                    0.7,
 		"chat.maxTokens":                      2048.0,
+		"chat.maxTurnMinutes":                 0.0,
+		"chat.maxTurnCostUsd":                 0.0,
 		"chat.streamResponse":                 true,
 		"chat.showTokenUsage":                 true,
 		"chat.enableMarkdown":                 true,
@@ -98,15 +100,17 @@ var (
 
 // chatAdvancedAnchors are the rows inside Chat's Advanced fold.
 var chatAdvancedAnchors = map[string]bool{
-	"settings-chat-temperature":     true,
-	"settings-chat-max-tokens":      true,
-	"settings-chat-single-dollar":   true,
-	"settings-chat-infographic":     true,
-	"settings-chat-browser-pip":     true,
-	"settings-chat-browser-pip-top": true,
-	"settings-chat-hashline-edit":   true,
-	"settings-chat-unpicked-skills": true,
-	"settings-chat-live-model":      true, // lt_settings.go
+	"settings-chat-temperature":      true,
+	"settings-chat-max-tokens":       true,
+	"settings-chat-max-turn-minutes": true,
+	"settings-chat-max-turn-cost":    true,
+	"settings-chat-single-dollar":    true,
+	"settings-chat-infographic":      true,
+	"settings-chat-browser-pip":      true,
+	"settings-chat-browser-pip-top":  true,
+	"settings-chat-hashline-edit":    true,
+	"settings-chat-unpicked-skills":  true,
+	"settings-chat-live-model":       true, // lt_settings.go
 }
 
 // ChatSettings.tsx as grouped rows (after T3Code's settings): Responses,
@@ -230,6 +234,25 @@ func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 			ui.Box(c).Width(104).Children(func() {
 				if v, ok := g2NumberField(s, c, p, "maxTokens", int(chatNum(s, "chat.maxTokens", 2048)), 1, 8192); ok {
 					s.set("chat.maxTokens", float64(v))
+				}
+			})
+		}}))
+	// Run limits (server-go turns/runlimits.go, Discord: Lifesign): 0 = none.
+	a2Mark(c, p, "settings-chat-max-turn-minutes", sRowOf(c.Key("max-turn-minutes"), p, sRowSpec{
+		title: T("settings.chat.maxTurnMinutes", "Turn time limit (minutes)"), desc: T("settings.chat.runLimitDesc", "0 = no limit"), reset: s.resetFor("chat.maxTurnMinutes"),
+		control: func() {
+			ui.Box(c).Width(104).Children(func() {
+				if v, ok := g2NumberField(s, c, p, "maxTurnMinutes", int(chatNum(s, "chat.maxTurnMinutes", 0)), 0, 1440); ok {
+					s.set("chat.maxTurnMinutes", float64(v))
+				}
+			})
+		}}))
+	a2Mark(c, p, "settings-chat-max-turn-cost", sRowOf(c.Key("max-turn-cost"), p, sRowSpec{
+		title: T("settings.chat.maxTurnCostUsd", "Turn cost limit (USD)"), desc: T("settings.chat.runLimitDesc", "0 = no limit"), reset: s.resetFor("chat.maxTurnCostUsd"),
+		control: func() {
+			ui.Box(c).Width(104).Children(func() {
+				if v, ok := g2DecimalField(s, c, p, "maxTurnCostUsd", chatNum(s, "chat.maxTurnCostUsd", 0), 0, 10000); ok {
+					s.set("chat.maxTurnCostUsd", v)
 				}
 			})
 		}}))
