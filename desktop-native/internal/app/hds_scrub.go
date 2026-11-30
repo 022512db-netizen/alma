@@ -22,9 +22,11 @@ import (
 )
 
 const (
-	hdsScrubAllW  = 92
-	hdsScrubColW  = 30
-	hdsScrubHeadH = 26
+	hdsScrubAllW  = 128
+	hdsScrubColW  = 28
+	hdsScrubGap   = 4
+	hdsScrubHeadH = 22
+	hdsScrubPad   = 6
 	// hdsScrubMin is how many settled chats make the list long enough to
 	// need the scrubber.
 	hdsScrubMin = 12
@@ -213,13 +215,26 @@ func (a *App) hdsScrubFrame(c *ui.Context, hb ui.Rect) ui.Rect {
 	sc := &a.hds.scrub
 	g := sc.grid
 	_, winH := c.Size()
-	w := float32(hdsScrubAllW+(len(g.Cols)-1)*hdsScrubColW) + 8
+	head := hdsScrubHead(g)
+	w := hdsScrubColX(len(g.Cols)) + hdsScrubPad
+	if len(g.Cols) == 1 {
+		w = hdsScrubPad*2 + hdsScrubAllW
+	}
 	rows := float32(max(len(g.Rows), 1))
-	sc.rowH = min(32, max(18, (winH-80-hdsScrubHeadH)/rows))
-	ht := hdsScrubHeadH + sc.rowH*rows + 8
+	sc.rowH = min(28, max(18, (winH-80-head)/rows))
+	ht := 2*hdsScrubPad + head + sc.rowH*rows
 	y := hb.Y + hb.H/2 - ht/2
 	y = max(8, min(y, winH-ht-8))
 	return ui.Rect{X: hb.X + hb.W + 10, Y: y, W: w, H: min(ht, winH-16)}
+}
+
+// hdsScrubHead is the header's height: project names over their columns,
+// none when the times are the only column.
+func hdsScrubHead(g hdsScrubGrid) float32 {
+	if len(g.Cols) > 1 {
+		return hdsScrubHeadH
+	}
+	return 0
 }
 
 // hdsScrubHit is the cell under the pointer: the row by height, the column
@@ -229,29 +244,39 @@ func hdsScrubHit(g hdsScrubGrid, f ui.Rect, rowH, x, y float32) (row, col int) {
 	if rowH <= 0 || len(g.Cols) == 0 {
 		return -1, 0
 	}
-	r := int(math.Floor(float64((y - f.Y - hdsScrubHeadH - 4) / rowH)))
-	from := x - f.X - 4
+	r := int(math.Floor(float64((y - f.Y - hdsScrubPad - hdsScrubHead(g)) / rowH)))
+	from := x - f.X - hdsScrubColX(1)
 	col = 0
-	if from > hdsScrubAllW {
-		col = min(len(g.Cols)-1, 1+int((from-hdsScrubAllW)/hdsScrubColW))
+	if from >= 0 && len(g.Cols) > 1 {
+		col = min(len(g.Cols)-1, 1+int(from/hdsScrubColW))
 	}
 	return g.nearestFilled(r, col), col
 }
 
-// hdsScrubColX is a column's left edge in the panel.
+// hdsScrubColX is a column's left edge in the panel: the times, then the
+// projects after a gap.
 func hdsScrubColX(c int) float32 {
 	if c == 0 {
-		return 4
+		return hdsScrubPad
 	}
-	return 4 + hdsScrubAllW + float32(c-1)*hdsScrubColW
+	return hdsScrubPad + hdsScrubAllW + hdsScrubGap + float32(c-1)*hdsScrubColW
 }
 
+// hdsScrubPanel reads like a menu: a row per stretch of time with its
+// count, the row under the pointer lit across the panel, and a small heat
+// square per project where that project had chats.
 func (a *App) hdsScrubPanel(c *ui.Context, p *theme.Palette, g hdsScrubGrid, open bool) {
 	sc := &a.hds.scrub
 	f := sc.frame
-	peak := float32(max(g.maxCount(), 1))
+	head := hdsScrubHead(g)
+	peak := 1
+	for _, r := range g.Counts {
+		for ci := 1; ci < len(r); ci++ {
+			peak = max(peak, r[ci])
+		}
+	}
 	row, col := sc.shownR, sc.shown
-	panel := ui.Box(c.Key("hds-scrub-panel")).Absolute().Left(f.X).Top(f.Y).Size(f.W, f.H).Radius(14).Clip().PassThrough().
+	panel := ui.Box(c.Key("hds-scrub-panel")).Absolute().Left(f.X).Top(f.Y).Size(f.W, f.H).Radius(12).Clip().PassThrough().
 		BackdropBlur(24)
 	d := hdcLeaveD
 	if open {
@@ -260,66 +285,84 @@ func (a *App) hdsScrubPanel(c *ui.Context, p *theme.Palette, g hdsScrubGrid, ope
 	v := sc.pres.progress(panel, open, d, hdcEaseOut)
 	s := .95 + .05*v
 	panel.TransformOrigin(0, .5).Opacity(v).Scale(s, s)
-	bg, ring := p.Popover.Alpha(.92), p.Border.Alpha(.7)
+	bg, ring, lit := p.Popover.Alpha(.92), p.Border.Alpha(.7), p.Foreground.Alpha(.07)
 	shadow := ui.RGBA(0, 0, 0, .18)
 	if p.Dark {
-		bg, ring = p.Muted.Alpha(.92), p.Input.Alpha(.7)
+		bg, ring, lit = p.Muted.Alpha(.92), p.Input.Alpha(.7), p.Foreground.Alpha(.1)
 		shadow = ui.RGBA(0, 0, 0, .5)
 	}
 	panel.Background(bg).Border(1, ring).Shadow(0, 6, 18, 0, shadow)
 	accent := p.Primary
+	rowY := func(ri int) float32 { return hdsScrubPad + head + float32(ri)*sc.rowH }
 	panel.Children(func() {
+		if row >= 0 && row < len(g.Rows) {
+			band := ui.Box(c.Key("lit")).Absolute().Left(hdsScrubPad).Top(rowY(row)).Size(f.W-2*hdsScrubPad, sc.rowH).Radius(6).Background(lit)
+			band.Transition(ui.ElementTransition{Animation: &ui.Animation{Duration: 90 * time.Millisecond, Ease: hdcEaseInOut}})
+		}
 		for ci, cl := range g.Cols {
 			x0 := hdsScrubColX(ci)
-			w := float32(hdsScrubColW)
-			title := hdsShortName(cl.Title)
-			if ci == 0 {
-				w, title = hdsScrubAllW, cl.Title
-			}
 			on := ci == col
-			hfg := p.MutedForeground
-			if on {
-				hfg = p.Foreground
-			}
-			ht := ui.Text(c.Key("h"+strconv.Itoa(ci)), title).FontSize(10.5).TextColor(hfg).MaxLines(1).TextAlign(ui.Center).
-				Absolute().Left(x0 + 1).Top(2).Width(w - 2).Height(hdsScrubHeadH).LineHeight(hdsScrubHeadH / 10.5)
-			if on {
-				ht.FontWeight(700)
+			if head > 0 {
+				hfg := p.MutedForeground
+				if on {
+					hfg = p.Foreground
+				}
+				if ci == 0 {
+					ui.Text(c.Key("h0"), cl.Title).FontSize(10.5).TextColor(hfg).MaxLines(1).
+						Absolute().Left(x0 + 8).Top(hdsScrubPad).Width(hdsScrubAllW - 16).Height(head).LineHeight(head / 10.5)
+				} else {
+					ui.Text(c.Key("h"+strconv.Itoa(ci)), hdsShortName(cl.Title)).FontSize(10.5).TextColor(hfg).MaxLines(1).TextAlign(ui.Center).
+						Absolute().Left(x0).Top(hdsScrubPad).Width(hdsScrubColW).Height(head).LineHeight(head / 10.5)
+				}
 			}
 			for ri, rw := range g.Rows {
 				n := g.Counts[ri][ci]
-				y0 := hdsScrubHeadH + 4 + float32(ri)*sc.rowH
-				cell := ui.Row(c.Key("c"+strconv.Itoa(ri)+"-"+strconv.Itoa(ci))).Absolute().Left(x0+1.5).Top(y0+1.5).
-					Size(w-3, sc.rowH-3).Radius(5).AlignItems(ui.Center)
-				if n > 0 {
-					cell.Background(accent.Alpha(.18 + .62*float32(n)/peak))
-				}
-				if ri == row && ci == col {
-					cell.Border(1.5, p.Foreground)
-				}
+				y0 := rowY(ri)
+				key := c.Key("c" + strconv.Itoa(ri) + "-" + strconv.Itoa(ci))
 				if ci == 0 {
-					cell.Padding(0, 6).Children(func() {
-						t := ui.Text(c, rw.Title).FontSize(11.5).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
-						if ri == row {
+					fg := p.Foreground
+					if n == 0 {
+						fg = p.MutedForeground
+					}
+					ui.Row(key).Absolute().Left(x0).Top(y0).Size(hdsScrubAllW, sc.rowH).Padding(0, 8).Gap(8).AlignItems(ui.Center).Children(func() {
+						t := ui.Text(c, rw.Title).Grow(1).FontSize(12.5).TextColor(fg).MaxLines(1).Ellipsis("…")
+						if ri == row && col == 0 {
 							t.FontWeight(600)
 						}
+						if n > 0 {
+							ui.Text(c, strconv.Itoa(n)).FontSize(11.5).FontFeatures("tnum").TextColor(p.MutedForeground).NoWrap()
+						}
 					})
+					continue
 				}
+				cell := ui.Box(key).Absolute().Left(x0).Top(y0).Size(hdsScrubColW, sc.rowH).Justify(ui.Center).AlignItems(ui.Center)
+				cell.Children(func() {
+					if n == 0 {
+						ui.Box(c.Key("dot")).Size(3, 3).Radius(1.5).Background(p.MutedForeground.Alpha(.3))
+						return
+					}
+					sz := min(sc.rowH-10, hdsScrubColW-10)
+					sq := ui.Box(c.Key("sq")).Size(sz, sz).Radius(4).Background(accent.Alpha(.3 + .7*float32(n)/float32(peak)))
+					if ri == row && on {
+						sq.Border(1.5, p.Foreground)
+					}
+				})
 			}
 		}
 	})
-	if row < 0 || row >= len(g.Rows) || col >= len(g.Cols) {
+	if col <= 0 || row < 0 || row >= len(g.Rows) || col >= len(g.Cols) {
 		return
 	}
-	// The bubble, beyond the panel's far side, level with the row.
+	// On a project, the bubble beyond the panel's far side names it in
+	// full (its header holds a short name), level with the row.
 	n := g.Counts[row][col]
-	text := g.Cols[col].Title + " · " + g.Rows[row].Title + " · " + i18n.T("herdr.scrub.chats", "{{count}} chats", "count", strconv.Itoa(n))
-	y := f.Y + hdsScrubHeadH + 4 + (float32(row)+.5)*sc.rowH - 15
-	bub := ui.Row(c.Key("hds-scrub-bubble")).Absolute().Left(f.X+f.W+10).Top(y).Height(30).Radius(15).Padding(0, 12).
+	text := g.Cols[col].Title + " · " + i18n.T("herdr.scrub.chats", "{{count}} chats", "count", strconv.Itoa(n))
+	y := f.Y + rowY(row) + sc.rowH/2 - 14
+	bub := ui.Row(c.Key("hds-scrub-bubble")).Absolute().Left(f.X+f.W+8).Top(y).Height(28).Radius(14).Padding(0, 11).
 		AlignItems(ui.Center).PassThrough().BackdropBlur(24).Background(bg).Border(1, ring).Shadow(0, 3, 10, 0, shadow).Opacity(v)
-	bub.Transition(ui.ElementTransition{Animation: &ui.Animation{Duration: 120 * time.Millisecond, Ease: hdcEaseInOut}})
+	bub.Transition(ui.ElementTransition{Animation: &ui.Animation{Duration: 90 * time.Millisecond, Ease: hdcEaseInOut}})
 	bub.Children(func() {
-		ui.Text(c, text).FontSize(12.5).FontWeight(600).TextColor(p.Foreground).NoWrap()
+		ui.Text(c, text).FontSize(12).FontWeight(500).TextColor(p.Foreground).NoWrap()
 	})
 }
 

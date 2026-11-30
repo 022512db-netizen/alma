@@ -250,8 +250,8 @@ func hdsLongE2E(t *testing.T, dark bool, scheme string) {
 	tt.Press(hx, hy)
 	hdtSettle(p, tt, 120*time.Millisecond)
 	f := a.hds.scrub.frame
-	tx := f.X + 4 + hdsScrubAllW + hdsScrubColW/2
-	ty := f.Y + hdsScrubHeadH + a.hds.scrub.rowH*(float32(len(a.hds.scrub.grid.Rows))-1.5)
+	tx := f.X + hdsScrubColX(1) + hdsScrubColW/2
+	ty := f.Y + hdsScrubPad + hdsScrubHead(a.hds.scrub.grid) + a.hds.scrub.rowH*(float32(len(a.hds.scrub.grid.Rows))-1.5)
 	for i := 1; i <= 8; i++ {
 		k := float32(i) / 8
 		tt.Move(hx+(tx-hx)*k, hy+(ty-hy)*k)
@@ -276,6 +276,31 @@ func hdsLongE2E(t *testing.T, dark bool, scheme string) {
 		t.Fatalf("landed chat %q (%s) not in view: %q", cv, want, tt.Texts())
 	}
 	shot(t, tt, "hds-long-landed-"+scheme)
+
+	// Inside one project the times are the only column: no header, and
+	// the counts sit in the rows rather than in a bubble.
+	if g := a.hds.scrub.grid; !a.hds.scrub.on || len(g.Cols) != 1 {
+		t.Fatalf("one project's scrubber: on %v, %d columns", a.hds.scrub.on, len(g.Cols))
+	}
+	hb = a.hds.scrub.handle
+	hx, hy = hb.X+hb.W/2, hb.Y+hb.H/2
+	tt.Press(hx, hy)
+	hdtSettle(p, tt, 120*time.Millisecond)
+	f = a.hds.scrub.frame
+	tx, ty = f.X+40, f.Y+hdsScrubPad+a.hds.scrub.rowH*1.5
+	for i := 1; i <= 6; i++ {
+		k := float32(i) / 6
+		tt.Move(hx+(tx-hx)*k, hy+(ty-hy)*k)
+		hdtSettle(p, tt, 30*time.Millisecond)
+	}
+	hdtSettle(p, tt, 400*time.Millisecond)
+	if !a.hds.scrub.active || a.hds.scrub.row < 0 || a.hds.scrub.col != 0 {
+		t.Fatalf("one-column scrubber not on a row: active %v row %d col %d", a.hds.scrub.active, a.hds.scrub.row, a.hds.scrub.col)
+	}
+	shot(t, tt, "hds-long-scrub1-"+scheme)
+	tt.Release(tx, ty)
+	hdtSettle(p, tt, 1200*time.Millisecond)
+	away()
 
 	// Back to all projects; search: "migration" by name, then by content.
 	a.hdsSetProject(herdr.LocalHostID, "")
