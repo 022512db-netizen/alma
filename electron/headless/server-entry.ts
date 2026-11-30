@@ -73,6 +73,12 @@ async function serve(options: CliOptions) {
     process.on('uncaughtException', err => console.error('[alma-server] uncaughtException:', err));
     try {
         const { APIServer } = await import('../server.js');
+        // What earlier runs learned about real context windows (a model that
+        // already hit its ceiling must not have to hit it again after a
+        // restart). The desktop main process loaded it until the Electron shell
+        // was retired (c9c4da5c3); since then nothing read or wrote the file.
+        const [{ initContextLimits }, { app }] = await Promise.all([import('../contextLimits.js'), import('./electron-shim.js')]);
+        initContextLimits(app.getPath('userData'));
         const server = new APIServer(options.port);
         runningServer = server;
         const actualPort = await server.start();
