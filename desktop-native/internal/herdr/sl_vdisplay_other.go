@@ -37,3 +37,5 @@ func SlVDSnapshot() SlVDWindows { return nil }
 func SlVDRestore(SlVDWindows) {}
 
 func SlVDHandOver(_, _ uint32) {}
+
+func SlVDBringFront(uint32) {}

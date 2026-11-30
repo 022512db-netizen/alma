@@ -61,6 +61,9 @@ type slVDMgr struct {
 	// display came, put back once the last has gone.
 	snapshot func() herdr.SlVDWindows
 	restore  func(herdr.SlVDWindows)
+	// bringFront moves the frontmost window onto a new display, run
+	// off the lock (it waits for the display to come online).
+	bringFront func(id uint32)
 	// later runs f after the server has moved its video (the old
 	// display's going).
 	later func(f func())
@@ -86,12 +89,13 @@ const slVDHandOverDelay = 1500 * time.Millisecond
 
 func newSlVDMgr() *slVDMgr {
 	return &slVDMgr{
-		spawn:    slVDSpawn,
-		gone:     slVDWaitGone,
-		handOver: herdr.SlVDHandOver,
-		snapshot: herdr.SlVDSnapshot,
-		restore:  herdr.SlVDRestore,
-		later:    func(f func()) { time.AfterFunc(slVDHandOverDelay, f) },
+		spawn:      slVDSpawn,
+		gone:       slVDWaitGone,
+		handOver:   herdr.SlVDHandOver,
+		snapshot:   herdr.SlVDSnapshot,
+		restore:    herdr.SlVDRestore,
+		bringFront: func(id uint32) { go herdr.SlVDBringFront(id) },
+		later:      func(f func()) { time.AfterFunc(slVDHandOverDelay, f) },
 	}
 }
 
@@ -149,6 +153,7 @@ func (m *slVDMgr) request(id string, w, h float64) map[string]any {
 		return reply
 	}
 	m.owner, m.proc, m.info, m.slot = id, proc, info, 0
+	m.bringFront(info.ID)
 	return m.answer(reply, info)
 }
 

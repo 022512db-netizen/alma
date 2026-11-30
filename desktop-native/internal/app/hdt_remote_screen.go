@@ -7,6 +7,7 @@ package app
 import (
 	"math"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -93,14 +94,20 @@ func (a *App) hdtRemoteFor(pane *hdtPane) *hdtRemoteState {
 	return st
 }
 
+// hdtShieldSupported: where hdtShieldSelf does anything (a var for tests).
+var hdtShieldSupported = runtime.GOOS != "windows"
+
 // hdtShieldSelf keeps Alma's window out of the picture while this
 // computer's own screen is shown in it: otherwise the picture holds the
 // window holding the picture, a hall of mirrors (X: @Xezn_w). The
 // window stays on the screen in front of the user; only captures leave it
-// out (WDA_EXCLUDEFROMCAPTURE on Windows, sharingType none on macOS).
+// out (sharingType none on macOS). Not on Windows: there the display
+// affinity can take the whole window off the screen as well, taskbar
+// button and all still there, and the page that would turn it off again
+// is inside the window nobody can see any more (Discord: Sloan).
 func (a *App) hdtShieldSelf(on bool) {
 	s := a.hdt()
-	if s.selfShield == on || a.win == nil {
+	if s.selfShield == on || a.win == nil || !hdtShieldSupported {
 		return
 	}
 	s.selfShield = on

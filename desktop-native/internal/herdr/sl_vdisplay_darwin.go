@@ -921,6 +921,53 @@ func slVDMoveOver(vd, to slCGRect) {
 	}
 }
 
+// SlVDBringFront moves the Mac's frontmost window onto display id,
+// filling it under its menu bar, unless a window is there already: a new
+// display is empty, and the phone it was made for would see only the
+// wallpaper (Discord: emmm). SlVDRestore puts the window back once the
+// display goes. Waits up to slVDSettle for the display to come online.
+func SlVDBringFront(id uint32) {
+	if slLoadVD() != nil {
+		return
+	}
+	for end := time.Now().Add(slVDSettle); !SlVDOnline(id); time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(end) {
+			return
+		}
+	}
+	slVDBringFront(slVD.bounds(id))
+}
+
+// slVDSettle bounds SlVDBringFront's wait for a new display.
+const slVDSettle = 4 * time.Second
+
+// slVDFrontToMove picks, from windows front to back (the window list's
+// order), the one SlVDBringFront moves onto the display at to: none when
+// a window is on it already, else the frontmost of a real size (not a
+// palette or a small panel).
+func slVDFrontToMove(wins []slVDWindow, to slCGRect) (slVDWindow, bool) {
+	for _, w := range wins {
+		if slInside(w.bounds, to) {
+			return slVDWindow{}, false
+		}
+	}
+	for _, w := range wins {
+		if w.bounds.W >= 320 && w.bounds.H >= 240 {
+			return w, true
+		}
+	}
+	return slVDWindow{}, false
+}
+
+func slVDBringFront(to slCGRect) {
+	if !slVD.axTrusted() {
+		return
+	}
+	if w, ok := slVDFrontToMove(slVDWindows(), to); ok {
+		slVDMoveWindowsOf(w.pid, map[uint32]slCGRect{w.id: {to.X, to.Y + 25, to.W, to.H - 25}})
+	}
+}
+
 // SlVDWindows is where the Mac's windows were (SlVDSnapshot).
 type SlVDWindows []slVDWindow
 

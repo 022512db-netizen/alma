@@ -36,6 +36,7 @@ type fakeVD struct {
 	restored int
 	pending  []func()
 	failed   error
+	fronted  []uint32
 }
 
 func newFakeVD() *fakeVD {
@@ -49,11 +50,12 @@ func newFakeVD() *fakeVD {
 			f.procs = append(f.procs, p)
 			return p, herdr.SlVirtualDisplayInfo{ID: p.id, X: 1512, Y: -1704, Width: w * 2, Height: h * 2, Scale: 2}, nil
 		},
-		gone:     func(id uint32) { f.gone = append(f.gone, id) },
-		handOver: func(from, to uint32) { f.moved = append(f.moved, [2]uint32{from, to}) },
-		snapshot: func() herdr.SlVDWindows { return nil },
-		restore:  func(herdr.SlVDWindows) { f.restored++ },
-		later:    func(fn func()) { f.pending = append(f.pending, fn) },
+		gone:       func(id uint32) { f.gone = append(f.gone, id) },
+		handOver:   func(from, to uint32) { f.moved = append(f.moved, [2]uint32{from, to}) },
+		snapshot:   func() herdr.SlVDWindows { return nil },
+		restore:    func(herdr.SlVDWindows) { f.restored++ },
+		bringFront: func(id uint32) { f.fronted = append(f.fronted, id) },
+		later:      func(fn func()) { f.pending = append(f.pending, fn) },
 	}
 	return f
 }
@@ -214,5 +216,21 @@ func TestSlBridgeAnswersVDisplay(t *testing.T) {
 	<-out
 	if !f.procs[0].closed {
 		t.Fatal("the socket went, the display stayed")
+	}
+}
+
+// A new display gets the frontmost window, so the phone sees more than
+// the wallpaper (Discord: emmm); a new shape's display takes over the
+// windows by handOver instead.
+func TestSlVDNewDisplayGetsTheFrontWindow(t *testing.T) {
+	f := newFakeVD()
+	f.m.request("s1", 390, 844)
+	if len(f.fronted) != 1 || f.fronted[0] != f.procs[0].id {
+		t.Fatalf("fronted %v, want [%d]", f.fronted, f.procs[0].id)
+	}
+	f.m.request("s1", 390, 844) // the same shape again: no move
+	f.m.request("s1", 844, 390) // a turn: a new display, windows handed over
+	if len(f.fronted) != 1 {
+		t.Fatalf("fronted %v after resize/turn, want one", f.fronted)
 	}
 }
