@@ -92,6 +92,50 @@ enum ScreenFill {
                       width: CGFloat(last + 1 - first) / k, height: CGFloat(bottom + 1 - top) / k)
     }
 
+    /// The stand-in Mac's picture as drawn, to the pixel: the box round
+    /// its orange edge (ScreenLiveModel.debugDesktop strokes one round
+    /// the whole display), in the window's points. Nil when none shows.
+    static func edged(_ app: XCUIApplication, in room: CGRect) -> CGRect? {
+        let window = app.windows.firstMatch.frame
+        guard window.width > 0, let cg = XCUIScreen.main.screenshot().image.cgImage else { return nil }
+        let w = cg.width, h = cg.height
+        let turned = (window.width > window.height) != (w > h)
+        let k = CGFloat(turned ? h : w) / window.width
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let drew: Bool = px.withUnsafeMutableBytes { buf in
+            guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drew else { return nil }
+        let left = XCUIDevice.shared.orientation != .landscapeRight
+        func at(_ x: Int, _ y: Int) -> Int {
+            guard turned else { return (y * w + x) * 4 }
+            return left ? (x * w + (w - 1 - y)) * 4 : ((h - 1 - x) * w + y) * 4
+        }
+        let ww = turned ? h : w, wh = turned ? w : h
+        let r = room.insetBy(dx: -4, dy: -4).offsetBy(dx: -window.minX, dy: -window.minY)
+        let x0 = max(0, Int((r.minX * k).rounded())), x1 = min(ww, Int((r.maxX * k).rounded()))
+        let y0 = max(0, Int((r.minY * k).rounded())), y1 = min(wh, Int((r.maxY * k).rounded()))
+        guard x1 > x0, y1 > y0 else { return nil }
+        var minX = Int.max, minY = Int.max, maxX = -1, maxY = -1
+        px.withUnsafeBufferPointer { p in
+            for y in y0..<y1 {
+                for x in x0..<x1 {
+                    let i = at(x, y)
+                    let (rr, g, b) = (Int(p[i]), Int(p[i + 1]), Int(p[i + 2]))
+                    guard rr > 200, g > 80, g < 180, b < 70 else { continue }
+                    minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+                }
+            }
+        }
+        guard maxX > minX, maxY > minY else { return nil }
+        return CGRect(x: CGFloat(minX) / k + window.minX, y: CGFloat(minY) / k + window.minY,
+                      width: CGFloat(maxX + 1 - minX) / k, height: CGFloat(maxY + 1 - minY) / k)
+    }
+
     /// Every stage's frame (h: hittable), for a failure message.
     static func stages(_ app: XCUIApplication) -> String {
         app.otherElements.matching(identifier: "screen.stage").allElementsBoundByIndex

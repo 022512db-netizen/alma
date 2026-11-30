@@ -150,6 +150,27 @@ class ScreenPhoneFit {
             return abs(old.width / old.height - new.width / new.height) > 0.01f
         }
 
+        /** The shape the picture is laid out at: the display's, unless the
+         *  picture drawn (w×h pixels) is plainly another shape (the Mac
+         *  still naming a display that went): then the picture's own, so
+         *  the box is the picture as drawn and a touch is the fraction of
+         *  what is seen. (A Duo half folded, 2026-11-30: a 1200×1268 status
+         *  over a 16:9 picture.) */
+        fun pictureAspect(display: Size, w: Int, h: Int): Float {
+            val known = display.width > 0 && display.height > 0
+            if (w > 0 && h > 0 && (!known || !drawn(w, h, display))) return w.toFloat() / h
+            return if (known) display.width / display.height else 16f / 9f
+        }
+
+        /** `p` (display points) as the 0…1 fraction of the display the Mac
+         *  takes, to four places (a fifth of a pixel on a 2048-wide display). */
+        fun fraction(p: androidx.compose.ui.geometry.Offset, display: Size): Pair<Double, Double>? {
+            if (display.width <= 0 || display.height <= 0) return null
+            val fx = (p.x / display.width).toDouble().coerceIn(0.0, 1.0)
+            val fy = (p.y / display.height).toDouble().coerceIn(0.0, 1.0)
+            return Math.rint(fx * 10_000) / 10_000 to Math.rint(fy * 10_000) / 10_000
+        }
+
         /** A frame of w×h pixels is of the display's shape (to 3%: the capture rounds to even pixels). */
         fun drawn(w: Int, h: Int, display: Size): Boolean {
             if (w <= 0 || h <= 0 || display.width <= 0 || display.height <= 0) return false

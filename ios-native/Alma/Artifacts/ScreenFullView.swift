@@ -944,7 +944,12 @@ struct ScreenFullView: View {
                 .onChange(of: Self.probe(told: live.phoneCanvasTold, display: live.displaySize, container: area.picture), initial: true) { [picture = area.picture] _, _ in
                     guard fitsPhone else { return }
                     let drawn = ScreenStage.pictureRect(aspect, in: picture, scale: 1)
-                    Log.view.info("screen fit: told \(live.phoneCanvasTold.map(VideoLog.text) ?? "-") mac \(VideoLog.text(live.displaySize)) picture \(Self.text(drawn)) container \(Self.text(picture))")
+                    // The five in the order they follow from each other:
+                    // the container, the room told, the display the Mac
+                    // made (and the frames it sends), the picture drawn,
+                    // and the box touches are taken as fractions of (the
+                    // picture: one rect, ScreenStage's).
+                    Log.view.info("screen fit: container \(Self.text(picture)) told \(live.phoneCanvasTold.map(VideoLog.text) ?? "-") mac \(VideoLog.text(live.displaySize)) frames \(live.drawnPictureSize.map(VideoLog.text) ?? "-") picture \(Self.text(drawn)) touch \(Self.text(drawn))")
                 }
             }
         } else {

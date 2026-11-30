@@ -27,13 +27,20 @@ export interface PhoneDisplayBridge {
     readonly virtualDisplays: boolean;
     /** Makes, or reshapes, the display for a phone of w×h points; 0×0 takes it away (null). */
     virtualDisplay(key: string, width: number, height: number): Promise<VirtualDisplayInfo | null>;
+    /** `gone`: the native app closed and its displays with it; `back`: it can make them again. */
+    onVirtualDisplays?(gone: () => void, back: () => void): () => void;
 }
 
 /** The one showing it. */
 export interface PhoneDisplayHolder {
-    /** Another phone took the display: show what was shown before. */
-    lost(): Promise<void> | void;
+    /** The display is no longer this one's (another phone took it, or the Mac's app that made it closed): show what was shown before, saying `why`. */
+    lost(why?: string): Promise<void> | void;
+    /** The Mac's app is back after taking the display away with it: ask for it again. */
+    regain?(): void;
 }
+
+/** What the phone is told when the native app went and took its display along. */
+export const PHONE_DISPLAY_GONE = "The Mac's Alma app closed and took the phone's display with it";
 
 /** A phone's size in points from {w, h}, or null (absent, or not a size a phone has). */
 export function parsePhoneSize(v: unknown): { w: number; h: number } | null {
@@ -51,7 +58,39 @@ export class PhoneDisplays {
     // Every id it has had: the Mac's list may still show one just taken away.
     private ids = new Set<number>();
 
-    constructor(private readonly bridge: PhoneDisplayBridge) {}
+    // The one whose display went with the native app: asked again once it is back.
+    private orphan: { key: string; holder: PhoneDisplayHolder } | null = null;
+
+    constructor(private readonly bridge: PhoneDisplayBridge) {
+        bridge.onVirtualDisplays?.(
+            () => void this.op(() => this.gone()),
+            () => {
+                const o = this.orphan;
+                this.orphan = null;
+                if (o) o.holder.regain?.();
+            }
+        );
+    }
+
+    /**
+     * The native app closed (quit, crashed): the display is gone. Its
+     * holder goes back to what showed before, at once: a picture of the
+     * Mac's own display laid out (and aimed at) as the phone's gone one was
+     * the 2026-11-30 Duo bug: 1200×1268 on the status, a 16:9 desktop in
+     * its top, clicks landing elsewhere.
+     */
+    private async gone(): Promise<void> {
+        const prev = this.owner;
+        this.owner = null;
+        this.info = null;
+        if (!prev) return;
+        this.orphan = prev;
+        try {
+            await prev.holder.lost(PHONE_DISPLAY_GONE);
+        } catch (e) {
+            console.warn('[screen-live] phone display gone:', e instanceof Error ? e.message : e);
+        }
+    }
 
     get available(): boolean {
         return this.bridge.virtualDisplays;
@@ -74,13 +113,19 @@ export class PhoneDisplays {
     /** Makes (or reshapes) the display for `key`'s phone of w×h points. */
     show(key: string, holder: PhoneDisplayHolder, w: number, h: number): Promise<VirtualDisplayInfo> {
         return this.op(async () => {
-            if (!this.bridge.virtualDisplays) throw new Error("unsupported: this Mac can't make a virtual display");
+            if (!this.bridge.virtualDisplays) {
+                // Asked while the Mac's app is away (restarting): asked
+                // again once it is back.
+                this.orphan = { key, holder };
+                throw new Error("unsupported: this Mac can't make a virtual display");
+            }
+            this.orphan = null;
             const prev = this.owner;
             if (prev && prev.key !== key) {
                 // Its video leaves the display before the display goes.
                 this.owner = null;
                 try {
-                    await prev.holder.lost();
+                    await prev.holder.lost('Another phone is showing its own display');
                 } catch (e) {
                     console.warn('[screen-live] phone display handover:', e instanceof Error ? e.message : e);
                 }
@@ -105,6 +150,7 @@ export class PhoneDisplays {
     /** Takes `key`'s display away (and waits until the Mac has let it go). */
     hide(key: string): Promise<void> {
         return this.op(async () => {
+            if (this.orphan?.key === key) this.orphan = null;
             if (this.owner?.key !== key) return;
             this.owner = null;
             this.info = null;

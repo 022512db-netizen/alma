@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { VirtualDisplayInfo } from './iab-rtc-bridge';
-import { parsePhoneSize, PhoneDisplays, type PhoneDisplayBridge } from './screen-phone-display';
+import { parsePhoneSize, PHONE_DISPLAY_GONE, PhoneDisplays, type PhoneDisplayBridge } from './screen-phone-display';
 
 function fakeBridge(fail?: string) {
     const calls: string[] = [];
@@ -68,6 +68,63 @@ describe('PhoneDisplays', () => {
         await Promise.all([d.show('a', h, 393, 852), d.hide('a'), d.show('a', h, 393, 600)]);
         expect(b.calls).toEqual(['a 393x852', 'a 0x0', 'a 393x600']);
         expect(d.current?.height).toBe(1200);
+    });
+});
+
+describe('PhoneDisplays when the Mac app goes', () => {
+    function bridgeWithLife() {
+        const b = fakeBridge() as ReturnType<typeof fakeBridge> & { goneFn?: () => void; backFn?: () => void };
+        b.onVirtualDisplays = (gone, back) => {
+            b.goneFn = gone;
+            b.backFn = back;
+            return () => undefined;
+        };
+        return b;
+    }
+
+    it('tells the holder at once, forgets the display, and asks again once the app is back', async () => {
+        const b = bridgeWithLife();
+        const d = new PhoneDisplays(b);
+        const holder = { lost: vi.fn(), regain: vi.fn() };
+        await d.show('a', holder, 669, 707);
+        expect(d.isPhoneDisplay(7)).toBe(true);
+        // The native app crashed (Alma 0.4.1325, 2026-11-30 17:08:24).
+        (b as { virtualDisplays: boolean }).virtualDisplays = false;
+        b.goneFn!();
+        await d.hide('nobody'); // the queue has run
+        expect(holder.lost).toHaveBeenCalledWith(PHONE_DISPLAY_GONE);
+        expect(d.current).toBeNull();
+        expect(d.isPhoneDisplay(7)).toBe(false);
+        // No removal is sent to an app that is gone.
+        expect(b.calls).toEqual(['a 669x707']);
+        (b as { virtualDisplays: boolean }).virtualDisplays = true;
+        b.backFn!();
+        expect(holder.regain).toHaveBeenCalledOnce();
+        // Only once.
+        b.backFn!();
+        expect(holder.regain).toHaveBeenCalledOnce();
+    });
+
+    it('a phone that asked while the app was away is asked again once it is back', async () => {
+        const b = bridgeWithLife();
+        (b as { virtualDisplays: boolean }).virtualDisplays = false;
+        const d = new PhoneDisplays(b);
+        const holder = { lost: vi.fn(), regain: vi.fn() };
+        await expect(d.show('a', holder, 669, 494)).rejects.toThrow(/unsupported/);
+        (b as { virtualDisplays: boolean }).virtualDisplays = true;
+        b.backFn!();
+        expect(holder.regain).toHaveBeenCalledOnce();
+    });
+
+    it('a phone that turned it off, or left, is not asked again', async () => {
+        const b = bridgeWithLife();
+        const d = new PhoneDisplays(b);
+        const holder = { lost: vi.fn(), regain: vi.fn() };
+        await d.show('a', holder, 669, 707);
+        b.goneFn!();
+        await d.hide('a');
+        b.backFn!();
+        expect(holder.regain).not.toHaveBeenCalled();
     });
 });
 

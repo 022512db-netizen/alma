@@ -168,6 +168,20 @@ private class VideoTextureView(context: Context) : TextureView(context), Texture
 data class PageZoom(val scale: Float = 1f, val offset: Offset = Offset.Zero)
 
 object PageTouchSurface {
+    /** The page point under `p`, a point in the box (`viewport`) showing
+     *  the page drawn `size` big at 1×, through `zoom`: the touch's fraction
+     *  of the picture as drawn, times the page's size. `perAxis` takes the
+     *  fraction across and down each on its own (a picture stretched to its
+     *  box: the Mac's screen), else one scale both ways, the width's (a web
+     *  page taller than its box). */
+    fun pagePoint(p: Offset, viewport: Size, size: Size, pageSize: Size, zoom: PageZoom, perAxis: Boolean): Offset {
+        val x = (p.x.coerceIn(0f, max(0f, viewport.width)) - zoom.offset.x) / zoom.scale
+        val y = (p.y.coerceIn(0f, max(0f, viewport.height)) - zoom.offset.y) / zoom.scale
+        val kx = if (size.width > 0 && pageSize.width > 0) pageSize.width / size.width else 1f
+        val ky = if (!perAxis) kx else if (size.height > 0 && pageSize.height > 0) pageSize.height / size.height else 1f
+        return Offset(x.coerceIn(0f, max(0f, size.width)) * kx, y.coerceIn(0f, max(0f, size.height)) * ky)
+    }
+
     sealed class Event {
         data class Tap(val at: Offset) : Event()
         /** A finger held still, then lifted without moving (the Mac
@@ -239,6 +253,9 @@ fun PageTouchSurface(
     mouse: Boolean = false,
     /** A flicked drag keeps scrolling after the finger lifts (the browser). */
     momentum: Boolean = false,
+    /** The page is drawn stretched to the box, each way on its own
+     *  (PageTouchSurface.pagePoint): the Mac's screen. */
+    perAxis: Boolean = false,
     onEvent: (PageTouchSurface.Event) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -251,6 +268,7 @@ fun PageTouchSurface(
     val pageS = rememberUpdatedState(pageSize)
     val viewportS = rememberUpdatedState(viewport ?: size)
     val originS = rememberUpdatedState(origin)
+    val perAxisS = rememberUpdatedState(perAxis)
     val zoomS = rememberUpdatedState(zoom)
     val onZoomS = rememberUpdatedState(onZoom)
     val onEventS = rememberUpdatedState(onEvent)
@@ -259,7 +277,7 @@ fun PageTouchSurface(
     val glide = remember { arrayOfNulls<Job>(1) }
 
     Box(
-        modifier.then(if (mouse) Modifier.mouseInput(sizeS, pageS, viewportS, originS, zoomS, onEventS) else Modifier).pointerInput(longPress, tapDrag, mouse, momentum) {
+        modifier.then(if (mouse) Modifier.mouseInput(sizeS, pageS, viewportS, originS, zoomS, onEventS, perAxisS) else Modifier).pointerInput(longPress, tapDrag, mouse, momentum) {
             val density = this.density
             awaitEachGesture {
                 // The zoom as this gesture last set it: the parent's state
@@ -276,11 +294,8 @@ fun PageTouchSurface(
                 // A finger's place in the box's own dp.
                 fun at(c: PointerInputChange): Offset = c.position / density - origin
 
-                fun pagePoint(p: Offset): Offset {
-                    val x = (p.x.coerceIn(0f, viewport.width) - z.offset.x) / z.scale
-                    val y = (p.y.coerceIn(0f, viewport.height) - z.offset.y) / z.scale
-                    return Offset(x.coerceIn(0f, max(0f, size.width)) * pageScale, y.coerceIn(0f, max(0f, size.height)) * pageScale)
-                }
+                fun pagePoint(p: Offset): Offset =
+                    PageTouchSurface.pagePoint(p, viewport, size, pageS.value, z, perAxisS.value)
 
                 fun clamp(offset: Offset, scale: Float) = Offset(
                     min(0f, max(viewport.width - size.width * scale, offset.x)),
@@ -482,6 +497,7 @@ private fun Modifier.mouseInput(
     originS: androidx.compose.runtime.State<Offset>,
     zoomS: androidx.compose.runtime.State<PageZoom>,
     onEventS: androidx.compose.runtime.State<(PageTouchSurface.Event) -> Unit>,
+    perAxisS: androidx.compose.runtime.State<Boolean>,
 ): Modifier = this.pointerHoverIcon(PointerIcon(android.view.PointerIcon.TYPE_NULL)).pointerInput(Unit) {
     var left = false
     awaitPointerEventScope {
@@ -494,10 +510,7 @@ private fun Modifier.mouseInput(
             val z = zoomS.value
             val pageScale = if (size.width > 0 && pageS.value.width > 0) pageS.value.width / size.width else 1f
             val p = ch.position / density - originS.value
-            val at = Offset(
-                ((p.x.coerceIn(0f, viewport.width) - z.offset.x) / z.scale).coerceIn(0f, max(0f, size.width)) * pageScale,
-                ((p.y.coerceIn(0f, viewport.height) - z.offset.y) / z.scale).coerceIn(0f, max(0f, size.height)) * pageScale,
-            )
+            val at = PageTouchSurface.pagePoint(p, viewport, size, pageS.value, z, perAxisS.value)
             val send = onEventS.value
             when (e.type) {
                 PointerEventType.Press -> {

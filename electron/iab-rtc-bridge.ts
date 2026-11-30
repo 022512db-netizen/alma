@@ -613,6 +613,7 @@ class IabRtcBridgeHost {
                 this.nativeCodecs = Array.isArray(m.codecs) ? m.codecs.filter((c): c is string => typeof c === 'string') : [];
                 this.nativeMotion = m.motion === true;
                 this.nativeVirtualDisplay = m.virtualDisplay === true;
+                if (this.nativeVirtualDisplay) for (const fn of [...this.vdBackListeners]) fn();
                 return;
             }
             if (this.native !== ws) return;
@@ -624,6 +625,9 @@ class IabRtcBridgeHost {
             this.failSessions('native bridge closed', s => s.native);
             // The native app takes the phone's display away with the socket.
             this.answerVirtualDisplays({ error: 'native bridge closed' });
+            // ...and the one already showing (it quit, or crashed): whoever
+            // shows it is told, never left showing a display that is gone.
+            for (const fn of [...this.vdGoneListeners]) fn();
         });
     }
 
@@ -774,6 +778,23 @@ class IabRtcBridgeHost {
             return;
         }
         this.onBridgeObject(m);
+    }
+
+    private vdGoneListeners = new Set<() => void>();
+    private vdBackListeners = new Set<() => void>();
+
+    /**
+     * `gone` runs when the native app's socket closes (its displays went
+     * with it), `back` when a native app that can make them is ready again.
+     * Answers the unsubscribe.
+     */
+    onVirtualDisplays(gone: () => void, back: () => void): () => void {
+        this.vdGoneListeners.add(gone);
+        this.vdBackListeners.add(back);
+        return () => {
+            this.vdGoneListeners.delete(gone);
+            this.vdBackListeners.delete(back);
+        };
     }
 
     /** Whether the bridge can make the display at the phone's shape (the native app on macOS). */

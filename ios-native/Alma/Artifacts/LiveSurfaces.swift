@@ -311,6 +311,21 @@ struct PageTouchSurface: UIViewRepresentable {
 
     static let maxScale: CGFloat = 4
 
+    /// The page point under `p`, a point in the box (`viewport`) showing
+    /// the page drawn `size` big at 1×, through `zoom` (its scale and the
+    /// page's offset in the box): the touch's fraction of the picture as
+    /// it is drawn, times the page's size. `perAxis` takes the fraction
+    /// across and down each on its own (a picture stretched to its box),
+    /// else one scale both ways, the width's.
+    nonisolated static func pagePoint(_ p: CGPoint, viewport: CGSize, size: CGSize, pageSize: CGSize,
+                                      zoom: PageZoom, perAxis: Bool) -> CGPoint {
+        let x = (min(max(p.x, 0), viewport.width) - zoom.offset.width) / zoom.scale
+        let y = (min(max(p.y, 0), viewport.height) - zoom.offset.height) / zoom.scale
+        let kx = size.width > 0 && pageSize.width > 0 ? pageSize.width / size.width : 1
+        let ky = perAxis ? (size.height > 0 && pageSize.height > 0 ? pageSize.height / size.height : 1) : kx
+        return CGPoint(x: min(max(x, 0), size.width) * kx, y: min(max(y, 0), size.height) * ky)
+    }
+
     let size: CGSize
     let pageSize: CGSize
     @Binding var zoom: PageZoom
@@ -341,6 +356,12 @@ struct PageTouchSurface: UIViewRepresentable {
     /// Touch: a flick keeps scrolling after the finger lifts (a web page;
     /// off for the Mac's screen, whose apps scroll with their own).
     var momentum = false
+    /// The page is drawn stretched to the box (`size`), each way on its
+    /// own: a point is the same fraction of the page across and down as it
+    /// is of the box. (The Mac's screen: a finger lands where it is seen
+    /// even when the box and the display it shows differ in shape.) Off,
+    /// one scale both ways (a web page taller than its box).
+    var perAxis = false
     let onEvent: (Event) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -402,6 +423,7 @@ struct PageTouchSurface: UIViewRepresentable {
         c.tapDrag = tapDrag
         c.mouse = mouse
         c.momentum = momentum
+        c.perAxis = perAxis
         c.configure(longPress: longPress)
     }
 
@@ -417,6 +439,7 @@ struct PageTouchSurface: UIViewRepresentable {
         var tapDrag = false
         var mouse = false
         var momentum = false
+        var perAxis = false
         var fingerRecognizers: [UIGestureRecognizer] = []
         var mouseRecognizers: [UIGestureRecognizer] = []
         /// Where the iPad's own pointer last was over the page.
@@ -493,10 +516,8 @@ struct PageTouchSurface: UIViewRepresentable {
 
         /// The page pixel under a box point, through the zoom.
         private func pagePoint(_ p: CGPoint) -> CGPoint {
-            let z = zoom.wrappedValue
-            let x = (min(max(p.x, 0), viewport.width) - z.offset.width) / z.scale
-            let y = (min(max(p.y, 0), viewport.height) - z.offset.height) / z.scale
-            return CGPoint(x: min(max(x, 0), size.width) * pageScale, y: min(max(y, 0), size.height) * pageScale)
+            PageTouchSurface.pagePoint(p, viewport: viewport, size: size, pageSize: pageSize,
+                                       zoom: zoom.wrappedValue, perAxis: perAxis)
         }
 
         /// The page always covers the viewport: its corner never comes

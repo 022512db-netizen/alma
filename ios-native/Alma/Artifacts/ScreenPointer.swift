@@ -18,11 +18,16 @@ struct ScreenCursor: View {
     /// The picture at 1× and how it is zoomed, as the stage lays it out.
     let fit: CGSize
     let zoom: PageZoom
+    /// On the stage that tells the Mac its canvas (the one in front; the
+    /// Screen tab's stays under the full page), for a UI test to tell
+    /// the two pointers apart.
+    var front = true
 
     var body: some View {
         let size = live.displaySize
         let k = size.width > 0 ? fit.width / size.width * zoom.scale : 0
-        let x = live.cursor.x * k + zoom.offset.width, y = live.cursor.y * k + zoom.offset.height
+        let at = Self.spot(live.cursor, display: size, fit: fit, zoom: zoom)
+        let x = at.x, y = at.y
         Group {
             if let shape = live.cursorShape {
                 // The Mac's own cursor at the Mac's size, in the picture's scale.
@@ -33,6 +38,7 @@ struct ScreenCursor: View {
                     .frame(width: shape.size.width * s, height: shape.size.height * s)
                     .offset(x: x - shape.hotSpot.x * s, y: y - shape.hotSpot.y * s)
                     .accessibilityIdentifier("screen.cursorShape")
+                    .accessibilityValue(front ? "front" : "under")
             } else {
                 // Before the Mac says, its standard arrow.
                 ArrowCursor(height: ArrowShape.height * Self.size(k: k, zoom: zoom.scale, scale: 1, height: ArrowShape.height))
@@ -42,6 +48,17 @@ struct ScreenCursor: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(!Self.exposed)
+    }
+
+    /// Where Mac point `p` is drawn in the stage's box: its fraction of
+    /// the display across and down, each on its own, of the picture as
+    /// laid out — the fraction a click there sends (PageTouchSurface's
+    /// perAxis). One scale both ways (the width's) drew the pointer off
+    /// the spot it clicked whenever the picture wasn't the display's shape.
+    nonisolated static func spot(_ p: CGPoint, display: CGSize, fit: CGSize, zoom: PageZoom) -> CGPoint {
+        guard display.width > 0, display.height > 0 else { return CGPoint(x: zoom.offset.width, y: zoom.offset.height) }
+        return CGPoint(x: p.x / display.width * fit.width * zoom.scale + zoom.offset.width,
+                       y: p.y / display.height * fit.height * zoom.scale + zoom.offset.height)
     }
 
     /// Phone points per Mac point of the cursor: the picture's (`k`, its

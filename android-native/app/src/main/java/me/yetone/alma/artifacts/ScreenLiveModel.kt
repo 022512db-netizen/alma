@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.time.Instant
@@ -377,7 +378,19 @@ class ScreenLiveModel(private val app: AppModel) {
     }
 
     /** A frame of w×h pixels was drawn: one at the new shape ends the hold. */
+    /** The size of the picture last drawn (pixels): the video's frames,
+     *  or the still's. Its shape is what the stage lays out and aims
+     *  touches at (ScreenPhoneFit.pictureAspect). */
+    var drawnPixels by mutableStateOf(IntSize.Zero)
+        private set
+
     fun noteDrawn(w: Int, h: Int) {
+        if (w != drawnPixels.width || h != drawnPixels.height) {
+            drawnPixels = IntSize(w, h)
+            if (shapeHold == null && !ScreenPhoneFit.drawn(w, h, displaySize)) {
+                Log.view.info("screen video: frames ${w}x$h are not the ${displaySize.width.toInt()}x${displaySize.height.toInt()} display's shape; laid out and aimed at as drawn")
+            }
+        }
         if (shapeHold == null || !ScreenPhoneFit.drawn(w, h, displaySize)) return
         releaseShape()
     }
@@ -1255,12 +1268,7 @@ class ScreenLiveModel(private val app: AppModel) {
         app.scope.launch { try { socket.send(msg.text) } catch (_: Throwable) {} }
     }
 
-    private fun fraction(p: Offset): Pair<Double, Double>? {
-        if (displaySize.width <= 0 || displaySize.height <= 0) return null
-        val fx = (p.x / displaySize.width).toDouble().coerceIn(0.0, 1.0)
-        val fy = (p.y / displaySize.height).toDouble().coerceIn(0.0, 1.0)
-        return Math.rint(fx * 10_000) / 10_000 to Math.rint(fy * 10_000) / 10_000
-    }
+    private fun fraction(p: Offset): Pair<Double, Double>? = ScreenPhoneFit.fraction(p, displaySize)
 
     /** A tap lands as a left click (two quick ones make a double click on
      *  the Mac, which counts them itself). */

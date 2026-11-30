@@ -960,6 +960,10 @@ final class ScreenLiveModel: Identifiable {
     private(set) var debugClicks = 0
     /// Scroll steps sent (`scroll` and `scroll_to`), the same way.
     private(set) var debugScrolls = 0
+    /// Where the last click went, as the fraction of the display sent and
+    /// the display's size then: a UI test taps the picture's corners and
+    /// middle and checks each lands within 2 of the Mac's pixels.
+    private(set) var debugLastClick = ""
 
     /// ALMA_DEV_SCREEN_TAP_RED=1: a tap turns the stand-in Mac's picture
     /// red, sent as a few frames and then nothing, as a still Mac does
@@ -1008,6 +1012,14 @@ final class ScreenLiveModel: Identifiable {
     private func debugTapped() {}
     private func debugScrolled() {}
     #endif
+
+    private func debugClicked(_ p: CGPoint) {
+        #if DEBUG
+        if let f = Self.fraction(p, of: displaySize) {
+            debugLastClick = String(format: "%.4f,%.4f in %.0fx%.0f #%d", f.x, f.y, displaySize.width, displaySize.height, debugClicks + 1)
+        }
+        #endif
+    }
 
     #if DEBUG
     /// Feed a message as if the Mac had sent it (screenshot runs).
@@ -1427,6 +1439,7 @@ final class ScreenLiveModel: Identifiable {
         guard rtcAttempts < 3 else { return }
         rtcAttempts += 1
         videoReady = false
+        videoPixels = .zero
         rtcState = "connecting"
         let peer = BrowserRTC { [weak self] event in
             guard let self else { return }
@@ -1608,8 +1621,24 @@ final class ScreenLiveModel: Identifiable {
 
     /// A frame of `size` pixels was drawn: one at the new shape ends the hold.
     func noteDrawn(_ size: CGSize) {
+        videoPixels = size
+        if shapeHold == nil, !ScreenPhoneFit.drawn(size, fits: displaySize) {
+            Log.view.info("screen video: frames \(VideoLog.text(size)) are not the \(VideoLog.text(displaySize)) display's shape; laid out and aimed at as drawn")
+        }
         guard shapeHold != nil, ScreenPhoneFit.drawn(size, fits: displaySize) else { return }
         releaseShape()
+    }
+
+    /// The size of the video's frames as drawn (pixels), zero before one.
+    private(set) var videoPixels: CGSize = .zero
+
+    /// The picture's own size as it is drawn: the video's frames while
+    /// they show, else the still's. (Its shape is what the stage lays out
+    /// and aims touches at: the 2026-11-30 Duo showed a 16:9 Mac in a box
+    /// laid out at a 1200×1268 display the Mac's status still named.)
+    var drawnPictureSize: CGSize? {
+        if rtcActive, videoPixels.width > 0, videoPixels.height > 0 { return videoPixels }
+        return frame?.size
     }
 
     private func releaseShape() {
@@ -1666,6 +1695,7 @@ final class ScreenLiveModel: Identifiable {
         videoTrack = nil
         audioTrack = nil
         videoReady = false
+        videoPixels = .zero
         link = nil
         rtcState = had ? state : "idle"
         if had { sendOnSocket(["type": "rtc_stop"]) }
@@ -1836,10 +1866,16 @@ final class ScreenLiveModel: Identifiable {
     }
 
     private func fraction(_ p: CGPoint) -> (JSONValue, JSONValue)? {
-        guard displaySize.width > 0, displaySize.height > 0 else { return nil }
-        let fx = min(max(p.x / displaySize.width, 0), 1)
-        let fy = min(max(p.y / displaySize.height, 0), 1)
-        return (.number((fx * 10_000).rounded() / 10_000), .number((fy * 10_000).rounded() / 10_000))
+        Self.fraction(p, of: displaySize).map { (.number($0.x), .number($0.y)) }
+    }
+
+    /// `p` (display points) as the 0…1 fraction of the display the Mac
+    /// takes, to four places (a fifth of a pixel on a 2048-wide display).
+    nonisolated static func fraction(_ p: CGPoint, of display: CGSize) -> CGPoint? {
+        guard display.width > 0, display.height > 0 else { return nil }
+        let fx = min(max(p.x / display.width, 0), 1)
+        let fy = min(max(p.y / display.height, 0), 1)
+        return CGPoint(x: (fx * 10_000).rounded() / 10_000, y: (fy * 10_000).rounded() / 10_000)
     }
 
     /// A tap lands as a left click (two quick ones make a double click on
@@ -1849,6 +1885,7 @@ final class ScreenLiveModel: Identifiable {
         dropPendingMove()
         guard let (x, y) = fraction(p) else { return }
         send(["type": "pointer", "action": "click", "x": x, "y": y])
+        debugClicked(p)
         debugTapped()
     }
 

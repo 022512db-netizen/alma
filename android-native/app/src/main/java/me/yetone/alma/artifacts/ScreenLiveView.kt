@@ -843,10 +843,12 @@ fun ScreenStage(
 ) {
     // The old shape while the picture moves to a display of another
     // (ScreenLiveModel.shapeHold), then eased into the new one.
-    val size = live.shapeHold ?: live.displaySize
-    val frame = live.frame
-    val target = if (size.width > 0 && size.height > 0) size.width / size.height
-    else frame?.let { it.width.toFloat() / maxOf(it.height, 1) } ?: (16f / 9f)
+    // Outside a hold, the display's shape unless the picture drawn is
+    // plainly another (ScreenPhoneFit.pictureAspect).
+    val hold = live.shapeHold
+    val drawn = live.drawnPixels.takeIf { it.width > 0 } ?: live.frame?.let { androidx.compose.ui.unit.IntSize(it.width, it.height) }
+    val target = if (hold != null && hold.width > 0 && hold.height > 0) hold.width / hold.height
+    else ScreenPhoneFit.pictureAspect(live.displaySize, drawn?.width ?: 0, drawn?.height ?: 0)
     val shape = remember { androidx.compose.animation.core.Animatable(target) }
     val morphs = live.shapeMorphs
     val seenMorphs = remember { intArrayOf(morphs) }
@@ -932,13 +934,13 @@ fun ScreenStage(
                 if (ScreenPointerMode.mouse && live.phoneDrawsPointer) {
                     // The phone as a trackpad: the pointer drawn where the
                     // Mac's is, in the box's own points.
-                    val page = live.displaySize
-                    val perPoint = if (page.width > 0) fit.width / page.width else 0f
-                    val c = live.cursor
-                    ScreenCursor(Offset(c.x * perPoint * zoom.scale + zoom.offset.x, c.y * perPoint * zoom.scale + zoom.offset.y), live.cursorShape)
+                    ScreenCursor(screenCursorSpot(live.cursor, live.displaySize, fit, zoom), live.cursorShape)
                 }
                 if (tapMarks.isNotEmpty() && live.displaySize.width > 0) {
-                    ScreenTapMarks(tapMarks.toList(), fit.width / live.displaySize.width * zoom.scale, zoom.offset)
+                    ScreenTapMarks(
+                        tapMarks.toList(), fit.width / live.displaySize.width * zoom.scale, zoom.offset,
+                        perPointDown = if (live.displaySize.height > 0) fit.height / live.displaySize.height * zoom.scale else null,
+                    )
                 }
             }
             // One touch view over the whole room, the box at `origin` in it,
@@ -980,6 +982,7 @@ fun ScreenStage(
                 longPress = true,
                 tapDrag = true,
                 mouse = true,
+                perAxis = true,
                 onEvent = { event ->
                     when (event) {
                         is PageTouchSurface.Event.Tap -> {
@@ -1016,6 +1019,16 @@ fun ScreenStage(
  *  middle, as the stage centres it. */
 internal fun screenStageOrigin(viewport: Size, room: Size): Offset =
     Offset((room.width - viewport.width) / 2f, (room.height - viewport.height) / 2f)
+
+/** Where Mac point `p` is drawn in the stage's box (dp): its fraction of
+ *  the display across and down, each on its own, of the picture as laid
+ *  out — the fraction a click there sends (PageTouchSurface's perAxis).
+ *  One scale both ways (the width's) drew the pointer off the spot it
+ *  clicked whenever the picture wasn't the display's shape. */
+internal fun screenCursorSpot(p: Offset, display: Size, fit: Size, zoom: PageZoom): Offset {
+    if (display.width <= 0 || display.height <= 0) return zoom.offset
+    return Offset(p.x / display.width * fit.width * zoom.scale + zoom.offset.x, p.y / display.height * fit.height * zoom.scale + zoom.offset.y)
+}
 
 /** The picture at 1×: as wide as the room allows, or as tall (dp). */
 internal fun screenStageFit(aspect: Float, room: Size): Size {

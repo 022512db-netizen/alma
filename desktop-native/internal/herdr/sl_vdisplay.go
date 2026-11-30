@@ -91,3 +91,14 @@ const SlVDSlots = 2
 // ErrSlVDShape: the display has no mode of the shape asked; it takes a
 // new display (macOS fixes a display's modes when it comes).
 var ErrSlVDShape = errors.New("CGVirtualDisplay: no mode of that shape; it needs a new display")
+
+// SlVDOnMain runs f on the app's main thread, without waiting for it (the
+// app sets it: mygo's main loop). Accessibility on this process's own
+// windows is no IPC: AppKit answers it on the calling thread, and moving
+// an NSWindow off the main thread is fatal ("Must only be used from the
+// main thread"). Alma 0.4.1325 died that way at 17:08:24 on 2026-11-30:
+// a fold's new shape handed the old phone display's windows over 1.5 s
+// later from a timer goroutine, its own window among them; the phone's
+// display went with the app, and the phone went on showing (and aiming
+// at) a display that was gone.
+var SlVDOnMain func(f func())

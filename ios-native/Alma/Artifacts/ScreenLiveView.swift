@@ -1003,10 +1003,21 @@ struct ScreenStage: View {
     /// The desktop's shape (width over height); the old one while the
     /// picture moves to a display of another shape (ScreenLiveModel.shapeHold).
     @MainActor static func aspect(of live: ScreenLiveModel) -> CGFloat {
-        let size = live.shapeHold ?? live.displaySize
-        return size.width > 0 && size.height > 0
-            ? size.width / size.height
-            : (live.frame.map { $0.size.width / max($0.size.height, 1) } ?? 16 / 9)
+        if let hold = live.shapeHold, hold.width > 0, hold.height > 0 { return hold.width / hold.height }
+        return pictureAspect(display: live.displaySize, drawn: live.drawnPictureSize)
+    }
+
+    /// The shape the picture is laid out at: the display's, unless the
+    /// picture drawn is plainly another shape (the Mac still naming a
+    /// display that went, frames of the one before): then the picture's
+    /// own, so the box is the picture as drawn, no black in it, and a
+    /// touch is the fraction of what is seen.
+    nonisolated static func pictureAspect(display: CGSize, drawn: CGSize?) -> CGFloat {
+        let known = display.width > 0 && display.height > 0
+        if let drawn, drawn.width > 0, drawn.height > 0, !known || !ScreenPhoneFit.drawn(drawn, fits: display) {
+            return drawn.width / drawn.height
+        }
+        return known ? display.width / display.height : 16 / 9
     }
 
     /// Where the picture shows in a `room` the stage fills (the box it
@@ -1049,10 +1060,11 @@ struct ScreenStage: View {
                                height: Self.whole(fit.height * zoom.scale, displayScale))
                         .offset(x: zoom.offset.width, y: zoom.offset.height)
                     if live.mouseMode, live.phoneDrawsPointer {
-                        ScreenCursor(live: live, fit: fit, zoom: zoom)
+                        ScreenCursor(live: live, fit: fit, zoom: zoom, front: tellsCanvas)
                     }
                     if !tapMarks.isEmpty, live.displaySize.width > 0 {
-                        ScreenTapMarks(marks: tapMarks, k: fit.width / live.displaySize.width * zoom.scale, offset: zoom.offset)
+                        ScreenTapMarks(marks: tapMarks, k: fit.width / live.displaySize.width * zoom.scale,
+                                       ky: live.displaySize.height > 0 ? fit.height / live.displaySize.height * zoom.scale : nil, offset: zoom.offset)
                             .frame(width: viewport.width, height: viewport.height)
                     }
                 }
@@ -1121,12 +1133,15 @@ struct ScreenStage: View {
                         VStack {
                             Text(verbatim: "clicks \(live.debugClicks)").accessibilityIdentifier("screen.debugClicks")
                             Text(verbatim: "scrolls \(live.debugScrolls)").accessibilityIdentifier("screen.debugScrolls")
+                            if tellsCanvas {
+                                Text(verbatim: "click \(live.debugLastClick)").accessibilityIdentifier("screen.debugLastClick")
+                            }
                         }
                         .font(.system(size: 4)).opacity(0.01).allowsHitTesting(false)
                         #endif
                         PageTouchSurface(size: fit, pageSize: live.displaySize, zoom: $zoom, viewport: viewport, origin: origin,
                                          covered: g.covered, longPress: true, pointer: live.mouseMode ? { live.cursor } : nil,
-                                         tapDrag: true, mouse: true, onEvent: handle)
+                                         tapDrag: true, mouse: true, perAxis: true, onEvent: handle)
                         if live.mouseMode, live.bound, fit.width > 0 {
                             // Along the screen's right edge, where the thumb
                             // looks for it, beside the box above the

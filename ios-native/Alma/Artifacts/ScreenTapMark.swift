@@ -26,8 +26,9 @@ struct ScreenTapMark: Identifiable {
 /// animation: the stage turns animations off for everything under it.
 struct ScreenTapMarks: View {
     let marks: [ScreenTapMark]
-    /// Page point → stage point.
+    /// Page point → stage point, across and down.
     let k: CGFloat
+    var ky: CGFloat? = nil
     let offset: CGSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -38,7 +39,7 @@ struct ScreenTapMarks: View {
                     let t = min(max(timeline.date.timeIntervalSince(mark.born) / ScreenTapMark.life, 0), 1)
                     // Strong ease-out: it is there at once, then settles.
                     let e = 1 - pow(1 - t, 3)
-                    let c = CGPoint(x: mark.page.x * k + offset.width, y: mark.page.y * k + offset.height)
+                    let c = CGPoint(x: mark.page.x * k + offset.width, y: mark.page.y * (ky ?? k) + offset.height)
                     let r = reduceMotion ? 16 : 10 + 10 * e
                     let alpha = 1 - t
                     // The centre dot, gone before the ring.

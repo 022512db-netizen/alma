@@ -855,6 +855,37 @@ func slVDMoveWindows(pid int32, frames map[uint32]slCGRect) {
 	}
 }
 
+// slVDMainWait bounds the wait for the main thread: the main loop may be
+// busy (or quitting) while the display's queue holds a lock it needs.
+const slVDMainWait = 2 * time.Second
+
+// slVDMoveWindowsFn is slVDMoveWindows (a stand-in in tests).
+var slVDMoveWindowsFn = slVDMoveWindows
+
+// slVDMoveWindowsOf moves pid's windows: another app's from here, this
+// app's own on the main thread (waited for, up to slVDMainWait), or not at
+// all where there is no main loop to run them on (the helper process has
+// no windows of its own).
+func slVDMoveWindowsOf(pid int32, frames map[uint32]slCGRect) {
+	if pid != int32(os.Getpid()) {
+		slVDMoveWindowsFn(pid, frames)
+		return
+	}
+	onMain := SlVDOnMain
+	if onMain == nil {
+		return
+	}
+	done := make(chan struct{})
+	onMain(func() {
+		defer close(done)
+		slVDMoveWindowsFn(pid, frames)
+	})
+	select {
+	case <-done:
+	case <-time.After(slVDMainWait):
+	}
+}
+
 // SlVDHandOver moves the windows on display from onto display to: the
 // phone's display at its new shape takes over from the old one with them.
 func SlVDHandOver(from, to uint32) {
@@ -886,7 +917,7 @@ func slVDMoveOver(vd, to slCGRect) {
 		byPid[w.pid][w.id] = f
 	}
 	for pid, frames := range byPid {
-		slVDMoveWindows(pid, frames)
+		slVDMoveWindowsOf(pid, frames)
 	}
 }
 
@@ -932,7 +963,7 @@ func slVDRestore(before []slVDWindow) {
 		byPid[w.pid][w.id] = f
 	}
 	for pid, frames := range byPid {
-		slVDMoveWindows(pid, frames)
+		slVDMoveWindowsOf(pid, frames)
 	}
 }
 

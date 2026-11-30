@@ -25,8 +25,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
+
+// The phone display's window moves reach this app's own windows on the
+// main thread (herdr.SlVDOnMain): posted, never run from the caller's.
+func init() {
+	herdr.SlVDOnMain = func(f func()) { go mygo.RunOnMain(f) }
+}
 
 // slVDProc is one helper process.
 type slVDProc interface {

@@ -30,7 +30,7 @@ internal data class ScreenTapMark(
 
 /** The rings over the stage. `perPoint` takes a page point to dp in the box. */
 @Composable
-internal fun ScreenTapMarks(marks: List<ScreenTapMark>, perPoint: Float, offset: Offset, modifier: Modifier = Modifier) {
+internal fun ScreenTapMarks(marks: List<ScreenTapMark>, perPoint: Float, offset: Offset, modifier: Modifier = Modifier, perPointDown: Float? = null) {
     val now = remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(marks) {
         while (marks.isNotEmpty()) withFrameMillis { now.longValue = System.currentTimeMillis() }
@@ -40,7 +40,7 @@ internal fun ScreenTapMarks(marks: List<ScreenTapMark>, perPoint: Float, offset:
             val t = ((now.longValue - mark.born).toFloat() / ScreenTapMark.LIFE_MS).coerceIn(0f, 1f)
             // Strong ease-out: there at once, then settling.
             val e = 1f - (1f - t).pow(3)
-            val c = Offset((mark.page.x * perPoint + offset.x) * density, (mark.page.y * perPoint + offset.y) * density)
+            val c = Offset((mark.page.x * perPoint + offset.x) * density, (mark.page.y * (perPointDown ?: perPoint) + offset.y) * density)
             val alpha = 1f - t
             val r = (10f + 10f * e) * density
             drawCircle(Color.White.copy(alpha = 0.9f * alpha), radius = 4.5f * (1f - t) * density, center = c)

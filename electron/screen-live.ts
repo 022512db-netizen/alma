@@ -1258,10 +1258,20 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         if (rtc && rtcArgs) void startRtc(rtcArgs.relayOnly, rtcArgs.audio, rtcArgs.hevc444);
     };
     const phoneKey = `screen-${diagId}`;
-    const phoneHolder = { lost: () => leavePhoneDisplay('Another phone is showing its own display') };
+    /** The shape the phone last asked for (null: off), asked again if the Mac's app took the display away and came back. */
+    let phoneWant: { w: number; h: number } | null = null;
+    const phoneHolder = {
+        lost: (why?: string) => leavePhoneDisplay(why ?? 'Another phone is showing its own display'),
+        regain: () => {
+            if (closed || !phoneWant || phoneShown) return;
+            console.log(`[screen-live] phone display: the Mac's app is back, asking again for a ${phoneWant.w}×${phoneWant.h} phone`);
+            void setPhoneDisplay(phoneWant);
+        },
+    };
     let phoneOps: Promise<void> = Promise.resolve();
     /** Shows the phone's display for a picture of `size` points, or (null) the Mac's own again. */
     const setPhoneDisplay = (size: { w: number; h: number } | null) => {
+        phoneWant = size;
         phoneOps = phoneOps
             .then(async () => {
                 if (closed) return;
@@ -1699,11 +1709,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         ownScreen?.close();
         if (powerSaveBlocker.isStarted(sleepBlocker)) powerSaveBlocker.stop(sleepBlocker);
         stopRtc('closed');
-        // The phone's display goes with its phone, at once.
-        if (phoneShown) {
-            phoneShown = null;
-            void phoneDisplays.hide(phoneKey);
-        }
+        // The phone's display goes with its phone, at once (and one the
+        // Mac's app took along isn't asked for again).
+        phoneWant = null;
+        phoneShown = null;
+        void phoneDisplays.hide(phoneKey);
         void fs.unlink(tmpPath).catch(() => undefined);
     });
 }

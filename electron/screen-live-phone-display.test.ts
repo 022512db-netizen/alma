@@ -15,6 +15,8 @@ const h = vi.hoisted(() => {
         displays: [mac] as Array<typeof mac>,
         vdFail: '' as string,
         vdCalls: [] as string[],
+        vdGone: null as null | (() => void),
+        vdBack: null as null | (() => void),
         sessions: [] as Array<{ opts: Record<string, any>; updates: Record<string, unknown>[]; closed: boolean }>,
     };
     return { mac, state };
@@ -33,6 +35,11 @@ vi.mock('./iab-rtc-bridge', () => ({
         videoCodecs: ['video/H264'],
         motion: false,
         virtualDisplays: true,
+        onVirtualDisplays(gone: () => void, back: () => void) {
+            h.state.vdGone = gone;
+            h.state.vdBack = back;
+            return () => undefined;
+        },
         async virtualDisplay(key: string, w: number, hh: number) {
             h.state.vdCalls.push(`${key.replace(/\d+/, 'N')} ${w}x${hh}`);
             if (w === 0) return null;
@@ -215,6 +222,38 @@ describe('Fit to phone screen (screen-live)', () => {
         expect(h.state.sessions[1].opts.source).toMatchObject({ kind: 'display', id: 'screen:77:0' });
         ws.emit('close');
         await settle();
+    });
+
+    // 2026-11-30: the native app crashed mid-reshape and the phone kept a
+    // 1200×1268 status (and aimed its taps at it) over a picture of the
+    // Mac's own 16:9 display.
+    it('leaves a display the Mac app took with it, says so, and asks again once it is back', async () => {
+        const { ws, s } = await connected();
+        ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+        await settle();
+        h.state.displays = [h.mac, { ...h.mac, id: 77, label: 'Alma Phone', internal: false }];
+        expect(ws.lastStatus()).toMatchObject({ phoneDisplay: true, displayId: 77, width: 786, height: 1704 });
+
+        // The app goes, and its display with it.
+        h.state.displays = [h.mac];
+        h.state.vdGone!();
+        await settle();
+        expect(ws.lastStatus()).toMatchObject({ phoneDisplay: false, displayId: 1, width: 1512, height: 982 });
+        expect(ws.lastStatus().phoneDisplayError).toMatch(/closed/);
+        expect(s.updates.at(-1)).toMatchObject({ display: 1 });
+        expect(phoneDisplays.current).toBeNull();
+        // Nothing is asked of an app that is gone.
+        expect(h.state.vdCalls).toEqual(['screen-N 393x852']);
+
+        // Back: the same shape is asked for again.
+        h.state.vdBack!();
+        await settle();
+        expect(h.state.vdCalls).toEqual(['screen-N 393x852', 'screen-N 393x852']);
+        expect(ws.lastStatus()).toMatchObject({ phoneDisplay: true, displayId: 77, width: 786, height: 1704 });
+        expect(ws.lastStatus().phoneDisplayError).toBeUndefined();
+        ws.emit('close');
+        await settle();
+        expect(phoneDisplays.current).toBeNull();
     });
 
     it('a second phone takes it over; the first goes back to its own display', async () => {
