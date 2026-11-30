@@ -164,9 +164,13 @@ func (t *turn) localTurnFinish(ctx context.Context, b localBridge, req nodebridg
 			// A stop: its path wrote the end state (Node's { ok, aborted }).
 			return &nodebridge.TurnFinishResponse{OK: true, Aborted: true}
 		}
-		// The watchdog: no stop path ends a Node-less turn, so the end
-		// state is written here.
-		localGap(t, "the watchdog abort ends the turn without Node's stopGeneration")
+		// The watchdog: Node's cap aborts the controller without
+		// stopGeneration. streamTurn's exit settles the stopped row (the
+		// `stopped` op, in Go) and the trace (finishTrace, the reason);
+		// finalize is skipped; generateChatResponse's settleTurnEnd then
+		// resets the thread, which here is the end state (endGeneration,
+		// isGenerating false, thread_generating) and Go's settle.
+		log.Printf("Generation was aborted for thread: %s, skipping post-processing", t.p.ThreadID)
 		if t.localTakenOver() {
 			return &nodebridge.TurnFinishResponse{OK: true}
 		}

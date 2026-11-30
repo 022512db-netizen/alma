@@ -1,10 +1,13 @@
 package turns
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -283,9 +286,15 @@ func TestLocalFinishAborted(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr2.abort()
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	defer log.SetOutput(os.Stderr)
 	resp, err = (localBridge{tr2}).TurnFinish(context.Background(), nodebridge.TurnFinishRequest{})
 	if err != nil || resp.Aborted || resp.EndState != "local:tu" {
 		t.Fatal("the watchdog's end is written here", resp, err)
+	}
+	if out := buf.String(); !strings.Contains(out, "Generation was aborted for thread: th, skipping post-processing") || strings.Contains(out, "gap:") {
+		t.Fatal(out)
 	}
 }
 

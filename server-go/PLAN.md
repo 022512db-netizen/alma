@@ -19194,11 +19194,25 @@ the goldens are byte-identical in go, go-proxy and claim).
       missing turnStartedAtMs stays a gap. Node broadcasts inside its
       transaction; Go after the commit, which a reader can't tell apart.
       Still part 2: the retry shell, image rows, the finalize declines,
-      the watchdog's stopGeneration, the reference visit, acceptance
-      without token details.
+      the reference visit, acceptance without token details.
       Tests: TestPersistLiveCompaction (marks, path filter, this turn's
       indicator, step vs tool anchor, truncated, no anchor, surrogate),
       TestLocalFinishLiveCompaction.
+    - (d) step 4, part 2c (2026-11-30, Node base e8eaf44f3: server.ts
+      streamTurn's 4 h afterActive and its abort exit, settleTurnEndNow;
+      go-turn-bridge.ts abort / onTurnAborted). The "watchdog's
+      stopGeneration" gap was a mislabel: Node's cap sets the reason and
+      aborts the controller, never stopGeneration. streamTurn's exit
+      settles the stopped row and finalizes the trace aborted with the
+      reason, skips finalize, and settleTurnEnd's safety net resets the
+      thread. A Node-less turn already does each: the `stopped` op in Go,
+      finishTrace with traceAbortReason, the end state (endGeneration,
+      isGenerating false, thread_generating) and Go's settle (aborted: no
+      follow-up). The branch now logs Node's "Generation was aborted for
+      thread: X, skipping post-processing" instead of a gap. The one
+      difference: Node's net writes only when the thread is still marked
+      generating; Go's end state writes regardless (a redundant
+      thread_generating false at most). Test: TestLocalFinishAborted.
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after
