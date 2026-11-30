@@ -207,7 +207,7 @@ func (a *App) hdcWorkingBar(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, acti
 		ui.Row(c.Key("lbl")).Grow(1).MinWidth(0).Children(func() {
 			hdcShimmer(c, p, "shim", label, 13).Grow(1).LineHeight(1.4) // m1: flex-1, the band spans the bar; m2: the reference's 18.2
 		})
-		ui.Text(c, hdcStopwatch(time.Since(start))).FontSize(12).LineHeight(1.4).FontFeatures("tnum").TextColor(p.MutedForeground).Shrink(0)
+		mgRoll(c, "sw", hdcStopwatch(time.Since(start)), 12, 1.4, p.MutedForeground) // mg_roll.go: the clock rolls
 		stop := i18n.T("common.stop", "Stop")
 		b := ui.ButtonBase(c.Key("stop")).Shrink(0).AlignItems(ui.Center).Gap(3.25).Radius(9999).Padding(3.25, 8.125).Label(stop)
 		bg := p.Muted

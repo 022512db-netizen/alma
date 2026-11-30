@@ -6,6 +6,8 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,11 +69,17 @@ func TestReasoningFoldsWhenAnswerStarts(t *testing.T) {
 		user := mustMsg("u1", "user", "Design the settings page", 0)
 		asst := mustMsg("a1", "assistant", "", 1)
 		asst.Message.Parts = []api.Part{rfPart(t, `{"type":"reasoning","text":"`+rfThought+`","state":"streaming"}`)}
+		asst.CreatedAt = time.Now().Add(-12 * time.Second).UTC().Format(time.RFC3339Nano)
 		ts.data.Messages = []api.Message{user, asst}
 		tt := ui.NewTester(a.View, 900, 640)
 		tt.SetScale(2)
 		tt.SetDark(dark)
 		rfFrames(tt, 30)
+
+		// The live header carries the turn's clock (mg_roll.go).
+		if all := strings.Join(tt.Texts(), ""); !regexp.MustCompile(`Thinking\d{2,3}s`).MatchString(all) {
+			t.Fatalf("%s: the live header has no clock: %q", scheme, tt.Texts())
+		}
 
 		// Thinking: open, and its header closes it.
 		if !tt.HasText(rfThought) {

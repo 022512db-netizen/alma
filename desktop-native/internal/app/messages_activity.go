@@ -773,6 +773,15 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 					}
 					verb, rest := msgPhaseLabelHeld(m, &phases[idx], true, 0, a.msgHeld)
 					a.msgLabel(c, p, verb, rest, p.Foreground, liveActive)
+					if liveActive {
+						// The turn's clock, always on while it works: how
+						// long this has been going reads at a glance.
+						since := ui.Local(lb, msgLiveSinceKey{}, func() time.Time { return msgLiveSince(m, time.Now()) })
+						if d := time.Since(*since); d >= time.Second {
+							hdcTick(c, *since)
+							mgRoll(c, "clock", msgElapsed(d), textSm, lhSm, p.MutedForeground.Alpha(.8))
+						}
+					}
 					ic := ui.Icon(c, msgIcChevronDown).Size(11.375, 11.375).Shrink(0).TextColor(p.MutedForeground.Alpha(.6))
 					ic.Opacity(fadeValue(ic, "op", boolf(lb.Hovered() || !railOpen), hoverDuration))
 					ic.Rotate(180 * fadeValue(ic, "rot", boolf(railOpen), hoverDuration))
@@ -1121,4 +1130,29 @@ func (a *App) msgCollapse(c *ui.Context, key string, open bool, body func()) {
 // msgHeld reports whether a pending approval waits on the call.
 func (a *App) msgHeld(pt *api.Part) bool {
 	return pt.ToolCallID != "" && a.msgApprovalFor(pt.ToolCallID) != nil
+}
+
+type msgLiveSinceKey struct{}
+
+// msgLiveSince is when the live turn began: its row's createdAt, unless
+// that is missing or implausible (a clock apart, a reused row), then now.
+func msgLiveSince(m *api.Message, now time.Time) time.Time {
+	for _, s := range []string{m.CreatedAt, m.Timestamp} {
+		if t, err := time.Parse(time.RFC3339Nano, s); err == nil && !t.After(now.Add(5*time.Second)) && now.Sub(t) < 6*time.Hour {
+			return t
+		}
+	}
+	return now
+}
+
+// msgElapsed is a live turn's clock: 12s, 1m 05s, 1h 02m.
+func msgElapsed(d time.Duration) string {
+	s := max(0, int(d/time.Second))
+	switch {
+	case s < 60:
+		return fmt.Sprintf("%ds", s)
+	case s < 3600:
+		return fmt.Sprintf("%dm %02ds", s/60, s%60)
+	}
+	return fmt.Sprintf("%dh %02dm", s/3600, (s%3600)/60)
 }
