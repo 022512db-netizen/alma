@@ -27,7 +27,7 @@ func (a *App) gwlHelp(c *ui.Context, p *theme.Palette, s *gwlState) {
 		} else {
 			root.PassThrough()
 		}
-		v := s.helpPres.progress(root, open, dialogDuration, twDefault)
+		v := s.helpPres.progress(root, open, dialogDuration, cssEaseOut)
 		if open && root.OverlayShortcut(0, ui.KeyEscape) {
 			closeIt()
 		}
@@ -50,10 +50,7 @@ func (a *App) gwlHelp(c *ui.Context, p *theme.Palette, s *gwlState) {
 			h := panel.LayoutBounds().H
 			panel.Absolute().Left((ww-w)/2).Top((wh-h)/2).Width(w).MaxHeight(wh*0.8).Radius(radiusXl).Border(1, edge).Background(bg).
 				TextColor(fg).Shadow(n1DlgShadow(p.Dark, shadow)).TransformOrigin(0.5, 0.5).Clip()
-			if v < 1 {
-				sc := .95 + .05*v
-				panel.Opacity(v).Scale(sc, sc)
-			}
+			s.helpPres.dialogPanel(panel, open)
 			panel.Children(func() {
 				ui.Column(c).Padding(19.5, 19.5, 13, 19.5).Gap(4.875).Shrink(0).Children(func() {
 					ui.Text(c, i18n.T("liveCoding.helpTitle", "Live Coding Help")).FontSize(13).FontWeight(500).LineHeight(1).LetterSpacing(-0.325).TextColor(titleFg)

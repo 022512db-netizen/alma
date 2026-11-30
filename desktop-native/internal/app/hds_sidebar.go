@@ -241,13 +241,13 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			szTitleTip(c, p, b, look.text) // z6: title=, the system tooltip
 		}
 		if b.Hovered() || s.hostMenu {
-			b.Background(p.Foreground.Alpha(0.04))
+			b.Background(hdsPick(sbHoverFill(p), p.Foreground.Alpha(0.04)))
 		}
 		b.Transition(colorFade(hoverDuration))
 		b.Children(func() {
-			ui.Text(c, hdsHostName(sel.Host)).FontSize(13.5).FontWeight(600).LineHeight(18.9 / 13.5).TextColor(p.Foreground).
+			ui.Text(c, hdsHostName(sel.Host)).FontSize(w3Num(mgText, 13.5)).FontWeight(int(w3Num(500, 600))).LineHeight(18.9 / 13.5).TextColor(p.Foreground).
 				MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…")
-			ui.Icon(c, hdsIChevronDown).Size(12, 12).Shrink(0).TextColor(p.Foreground.Alpha(0.45))
+			ui.Icon(c, hdsIChevronDown).Size(w3Num(11, 12), w3Num(11, 12)).Shrink(0).TextColor(hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45)))
 		})
 		if b.Clicked() {
 			s.hostMenu = !s.hostMenu
@@ -265,7 +265,7 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 
 		// Unread: shows while something is, or while it is on.
 		if unread > 0 || s.unreadOnly {
-			u := ui.ButtonBase(c.Key("hds-unread")).Height(18).MinWidth(18).Shrink(0).Gap(4).Radius(999).Padding(0, 6).
+			u := ui.ButtonBase(c.Key("hds-unread")).Height(w3Num(22, 18)).MinWidth(18).Shrink(0).Gap(4).Radius(w3Num(6, 999)).Padding(0, 6).
 				Margin(0, 2, 0, 0).Justify(ui.Center).AlignItems(ui.Center).Label(i18n.T("herdr.sidebar.unread", "Unread"))
 			if s.unreadOnly {
 				szTitleTip(c, p, u, i18n.T("herdr.sidebar.showAll", "Show all")) // z6: title=, the system tooltip
@@ -275,6 +275,12 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			hov := u.Hovered()
 			fg, bell := p.Foreground.Alpha(0.45), p.Foreground.Alpha(0.45)
 			switch {
+			case !w3On(): // bare words in --muted; on, the --pill a pressed .icon wears
+				fg, bell = p.MutedForeground, p.MutedForeground
+				if s.unreadOnly || hov {
+					u.Background(sbHoverFill(p))
+					fg, bell = p.Foreground, p.Foreground
+				}
 			case s.unreadOnly:
 				u.Background(p.Foreground.Alpha(0.1))
 				fg, bell = p.Foreground, p.Foreground
@@ -339,17 +345,17 @@ func (a *App) hdsSpaceSwitcher(c *ui.Context, p *theme.Palette, sel hdsSel, proj
 		Transition(ui.ElementTransition{Duration: hdsEnter, Ease: hdsEaseOut,
 			Enter: &ui.Motion{Opacity: 0, Y: 4, Animation: &hdsEnterAnim}, Exit: &ui.Motion{Opacity: 0, Y: 4, Animation: &hdsLeaveAnim}}).
 		Children(func() {
-			ui.Text(c, "/").Shrink(0).FontSize(13.5).LineHeight(18.9 / 13.5).TextColor(p.Foreground.Alpha(0.25))
+			ui.Text(c, "/").Shrink(0).FontSize(w3Num(mgText, 13.5)).LineHeight(18.9 / 13.5).TextColor(hdsPick(lineSoft(p).Mix(p.MutedForeground, .5), p.Foreground.Alpha(0.25)))
 			b := ui.ButtonBase(c.Key("hds-space-btn")).Height(28).MinWidth(0).Shrink(1).Gap(4).Radius(6).Padding(0, 6).AlignItems(ui.Center).
 				Label(label)
 			if b.Hovered() || s.spaceMenu {
-				b.Background(p.Foreground.Alpha(0.04))
+				b.Background(hdsPick(sbHoverFill(p), p.Foreground.Alpha(0.04)))
 			}
 			b.Transition(colorFade(hoverDuration))
 			b.Children(func() {
-				ui.Text(c, label).FontSize(13.5).FontWeight(500).LineHeight(18.9 / 13.5).TextColor(p.Foreground.Alpha(0.75)).
+				ui.Text(c, label).FontSize(w3Num(mgText, 13.5)).FontWeight(int(w3Num(400, 500))).LineHeight(18.9 / 13.5).TextColor(hdsPick(mgCtlFg(p), p.Foreground.Alpha(0.75))).
 					TextAlign(ui.Start).MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…")
-				ui.Icon(c, hdsIChevronDown).Size(12, 12).Shrink(0).TextColor(p.Foreground.Alpha(0.45))
+				ui.Icon(c, hdsIChevronDown).Size(w3Num(11, 12), w3Num(11, 12)).Shrink(0).TextColor(hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45)))
 			})
 			if b.Clicked() {
 				s.spaceMenu = !s.spaceMenu
@@ -410,10 +416,10 @@ func (a *App) hdsSpaceSwitcher(c *ui.Context, p *theme.Palette, sel hdsSel, proj
 // Loader2.
 func (a *App) hdsIconButton(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, label string, disabled, spin, open bool) ui.Element {
 	// z6: no shadcn tip (More has none; New tab its title=)
-	b := ui.ButtonBase(c.Key(key)).Size(26, 26).Shrink(0).Radius(8.125).Label(label).Disabled(disabled).
+	b := ui.ButtonBase(c.Key(key)).Size(mgIconBtn, mgIconBtn).Shrink(0).Radius(w3Num(mgRowRadius, 8.125)).Label(label).Disabled(disabled).
 		Justify(ui.Center).AlignItems(ui.Center)
 	hov := b.Hovered() && !disabled
-	fg := p.Foreground.Alpha(0.45)
+	fg := hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45))
 	if hov || open {
 		b.Background(p.Muted)
 		fg = p.Foreground
@@ -1089,9 +1095,16 @@ func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *he
 		ui.Column(c.Key("ws:" + ws.ID)).Shrink(0).Transition(a.hdsGroupMotion()).Children(func() {
 			if project != nil {
 				ui.Box(c).Height(8).Shrink(0)
-			} else {
+			} else if w3On() {
 				ui.Text(c, ws.Label).Shrink(0).Padding(top, 8, 5, 8).FontSize(11.5).LineHeight(17.0 / 11.5).
 					TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+			} else if s.byWorkspace { // .nav-gl: padding 14px 8px 4px
+				hdsGroupLabel(c, p, ws.Label, p.MutedForeground).Shrink(0).Padding(top, 8, 4, 8)
+			} else {
+				// Under Settled's own .nav-gl a space is a step down: 400,
+				// no tracking, fainter, so the two don't read as peers.
+				ui.Text(c, ws.Label).Shrink(0).Padding(top-4, 8, 2, 8).FontSize(mgTextLabel).LineHeight(1.43).
+					TextColor(p.MutedForeground.Alpha(0.75)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 			}
 			var tabIDs []string
 			for _, t := range snap.SpaceTabs(ws) {
@@ -1114,7 +1127,7 @@ func (a *App) hdsWorkspaceBar(c *ui.Context, p *theme.Palette, sel hdsSel, selec
 			}
 		}
 	}
-	bar := ui.Row(c.Key("hds-chips")).Shrink(0).Wrap().Gap(6).Padding(2, 0)
+	bar := ui.Row(c.Key("hds-chips")).Shrink(0).Wrap().Gap(w3Num(2, 6)).Padding(2, 0)
 	if r := bar.LayoutBounds(); r.H > 0 { // last frame's; laid out once, it is where the header looks
 		a.hds.barBottom, a.hds.barIn = r.Y+r.H, true
 	}
@@ -1132,10 +1145,22 @@ func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Wor
 	if ws != nil {
 		id, label = ws.ID, ws.Label
 	}
-	b := ui.ButtonBase(c.Key("chip:" + id)).Height(26).MinWidth(0).Shrink(1).Radius(999).Label(label)
+	retro := w3On()
+	// Magpie: words in --ctl-fg on nothing, --fg on --pill hovered; the
+	// chosen one is the open page's card. Retro keeps the filled pills.
+	radius := w3Num(mgRowRadius, 999)
+	b := ui.ButtonBase(c.Key("chip:" + id)).Height(26).MinWidth(0).Shrink(1).Radius(radius).Label(label)
 	hov := b.Hovered()
 	fg := p.Foreground.Alpha(0.75)
 	switch {
+	case !retro && on:
+		fg = p.Foreground
+	case !retro:
+		fg = mgCtlFg(p)
+		if hov {
+			fg = p.Foreground
+			b.Background(sbHoverFill(p))
+		}
 	case on:
 		fg = p.Background
 	case hov:
@@ -1159,7 +1184,9 @@ func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Wor
 		ui.Text(c, label).Shrink(1).MinWidth(0).FontSize(12.5).FontWeight(500).LineHeight(1.4).TextColor(fg).MaxLines(1).Ellipsis("…")
 		if muted {
 			bc := p.Foreground.Alpha(0.4)
-			if on {
+			if !retro {
+				bc = p.MutedForeground
+			} else if on {
 				bc = p.Background.Alpha(0.7)
 			}
 			ui.Icon(c, hdsIBellOff).Size(11, 11).Shrink(0).TextColor(bc)
@@ -1168,12 +1195,18 @@ func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Wor
 	b.Children(func() {
 		// Absolute children paint over the ones in flow: the label is a
 		// layer over the pill, sized by an invisible copy in flow.
-		ui.Row(c.Key("room")).MinWidth(0).Shrink(1).Height(26).Gap(5).Padding(0, 11).AlignItems(ui.Center).Invisible().Children(content)
+		pad := w3Num(9, 11)
+		ui.Row(c.Key("room")).MinWidth(0).Shrink(1).Height(26).Gap(5).Padding(0, pad).AlignItems(ui.Center).Invisible().Children(content)
 		if on {
-			ui.Box(c.Key("pill")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(999).Background(p.Foreground).PassThrough().
+			pill := ui.Box(c.Key("pill")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(radius).PassThrough().
 				Transition(ui.ElementTransition{Animation: &hdsSpring, Match: hdsChipMatch{}})
+			if retro {
+				pill.Background(p.Foreground)
+			} else {
+				sbOnLook(pill, p)
+			}
 		}
-		ui.Row(c.Key("fg")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Gap(5).Padding(0, 11).AlignItems(ui.Center).PassThrough().Children(content)
+		ui.Row(c.Key("fg")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Gap(5).Padding(0, pad).AlignItems(ui.Center).PassThrough().Children(content)
 	})
 	if b.Clicked() && sel.Host != nil {
 		a.hdsSetProject(sel.Host.ID, id)
@@ -1205,7 +1238,7 @@ func (a *App) hdsNeedsYou(c *ui.Context, p *theme.Palette, sel hdsSel, needs []h
 	// 0 to auto): a fold inside is Reveal's alone. Animating every size
 	// change made it chase Reveal's spring and still be settling, a few
 	// DIPs too tall, long after (the drag shot sat ~5 DIPs low).
-	ny := ui.Column(c.Key("needs-you")).Shrink(0).Clip().Padding(7, 0, 0, 0).Margin(0, 0, 2, 0).
+	ny := ui.Column(c.Key("needs-you")).Shrink(0).Clip().Padding(w3Num(10, 7), 0, 0, 0).Margin(0, 0, 2, 0).
 		Transition(ui.ElementTransition{Animation: &hdsSpring, Colors: true, Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{}})
 	if r := ny.LayoutBounds(); r.H > 0 { // last frame's: the queue pill stands in once scrolled past
 		s.nyBottom, s.nyIn = r.Y+r.H, true
@@ -1238,14 +1271,14 @@ func (a *App) hdsNeedsYou(c *ui.Context, p *theme.Palette, sel hdsSel, needs []h
 						if s.needsYouAll {
 							label = i18n.T("sidebar.gtd.showLess", "Show less")
 						}
-						b := ui.ButtonBase(c.Key("ny-more")).FillWidth().Shrink(0).Height(28).Radius(7).Padding(0, 8).AlignItems(ui.Center).Label(label)
-						fg := p.Foreground.Alpha(0.45)
+						b := ui.ButtonBase(c.Key("ny-more")).FillWidth().Shrink(0).Height(w3Num(26, 28)).Radius(mgRowRadius).Padding(0, 8).AlignItems(ui.Center).Label(label)
+						fg := hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45))
 						if b.Hovered() {
-							fg = p.Foreground.Alpha(0.7)
+							fg = hdsPick(p.Foreground, p.Foreground.Alpha(0.7))
 						}
 						fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
 						b.Children(func() {
-							ui.Text(c.Key("ny-more-t"), label).FontSize(11.5).LineHeight(17.0 / 11.5).TextColor(fg)
+							ui.Text(c.Key("ny-more-t"), label).FontSize(hdsSubFs()).LineHeight(17.0 / 11.5).TextColor(fg)
 						})
 						if b.Clicked() {
 							s.needsYouAll = !s.needsYouAll
@@ -1448,13 +1481,20 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 		task = snip.text
 	}
 	status := hdsRowStatus(cv)
-	b := ui.ButtonBase(c.Key("btn")).FillWidth().Shrink(0).Gap(8).Radius(7).Padding(0, 8).Label(cv.Title)
+	// Magpie's .nav-sub rows are one line: what the agent is on goes in
+	// the tooltip, and only a search's snippet (what it found) or a retro
+	// look keeps a second line.
+	var tip []string
+	if task != "" && snip.text == "" && !w3On() {
+		tip = append(tip, task)
+		task = ""
+	}
+	b := ui.ButtonBase(c.Key("btn")).FillWidth().Shrink(0).Gap(w3Num(9, 8)).Radius(mgRowRadius).Padding(0, 8).Label(cv.Title)
 	if task != "" {
 		b.MinHeight(32).Padding(5, 8).AlignItems(ui.Start)
 	} else {
-		b.Height(32).AlignItems(ui.Center)
+		b.Height(w3Num(mgRowH, 32)).AlignItems(ui.Center)
 	}
-	var tip []string
 	if showProject && space != "" {
 		tip = append(tip, space)
 	}
@@ -1467,9 +1507,15 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 	// An open context menu is modal: nothing under it is hovered.
 	hov := b.Hovered() && s.ctxMenu == nil
 	fg := p.Foreground.Alpha(0.78)
-	if active {
+	switch {
+	case !w3On(): // .nav-sub > button: --ctl-fg, --fg hovered or open; no ground but .nav-hl
+		fg = mgCtlFg(p)
+		if active || hov && s.drag == nil {
+			fg = p.Foreground
+		}
+	case active:
 		fg = p.Foreground
-	} else if hov && s.drag == nil {
+	case hov && s.drag == nil:
 		b.Background(p.Foreground.Alpha(0.035))
 	}
 	retroActive := active && w3On()
@@ -1489,7 +1535,7 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 	}
 	b.Children(func() {
 		if active && !retroActive {
-			ui.Box(c.Key("hl")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(7).Background(p.Foreground.Alpha(0.07)).PassThrough().
+			ui.Box(c.Key("hl")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(mgRowRadius).Background(mgNavHl(p)).PassThrough().
 				Transition(ui.ElementTransition{Animation: &hdsSpring, Match: hdsRowMatch{}})
 		}
 		m := hdsAgentMark(c, p, agent, true, !active)
@@ -1498,9 +1544,12 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 		}
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			t := a.hdsTitleFont(ui.Text(c, cv.Title), cv.Title).FontSize(textSm).LineHeight(lhSm).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
-			if cv.Unread {
+			switch {
+			case cv.Unread:
 				t.FontWeight(600).TextColor(p.Foreground)
-			} else {
+			case active && !w3On():
+				t.FontWeight(sbRowWeight(true)).TextColor(fg)
+			default:
 				t.TextColor(fg)
 			}
 			if snip.text != "" {
@@ -1540,15 +1589,16 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			case string(herdr.StatusBlocked):
 				ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
 					hdsStatusDot(c, p, herdr.StatusBlocked, "row:"+cv.RowID())
-					ui.Text(c, i18n.T("herdr.sidebar.needsInput", "Needs input")).FontSize(11.5).LineHeight(1.5).TextColor(p.Foreground.Alpha(0.55)).NoWrap()
+					ui.Text(c, i18n.T("herdr.sidebar.needsInput", "Needs input")).FontSize(hdsSubFs()).LineHeight(1.5).TextColor(hdsPick(mgCtlFg(p), p.Foreground.Alpha(0.55))).NoWrap()
 				})
 			case string(herdr.StatusWorking):
-				hdsSpin(ui.Icon(c, hdsILoader2).Size(12, 12).TextColor(p.Foreground.Alpha(0.4)).Label(i18n.T("herdr.sidebar.working", "Working…")))
+				hdsSpin(ui.Icon(c, hdsILoader2).Size(12, 12).TextColor(hdsPick(p.MutedForeground, p.Foreground.Alpha(0.4))).Label(i18n.T("herdr.sidebar.working", "Working…")))
 			case string(herdr.StatusDone):
 				hdsStatusDot(c, p, herdr.StatusDone)
 			default:
 				if cv.Time != 0 {
-					ui.Text(c, hdsShortTime(cv.Time, now)).FontSize(11.5).LineHeight(1.5).FontFeatures("tnum").TextColor(p.Foreground.Alpha(0.28)).NoWrap()
+					// .nav-sub em: 11px --muted, tabular.
+					ui.Text(c, hdsShortTime(cv.Time, now)).FontSize(hdsSubFs()).LineHeight(1.5).FontFeatures("tnum").TextColor(hdsPick(p.MutedForeground, p.Foreground.Alpha(0.28))).NoWrap()
 				}
 			}
 		})
@@ -1589,7 +1639,7 @@ func hdsAccWidth(c *ui.Context, rows []herdr.Conversation, now int64) float32 {
 			w = max(w, 12)
 		default:
 			if cv.Time != 0 {
-				tw, _ := c.MeasureText(0, ui.Span{Text: hdsShortTime(cv.Time, now), Size: 11.5})
+				tw, _ := c.MeasureText(0, ui.Span{Text: hdsShortTime(cv.Time, now), Size: hdsSubFs()})
 				// Tabular digits run a little wider than the measured ones.
 				w = max(w, tw+1)
 			}

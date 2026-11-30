@@ -404,7 +404,7 @@ func (a *App) cvUpdaterDialog(c *ui.Context, p *theme.Palette) {
 
 	ui.Overlay(c, func() {
 		root := ui.Box(c.Key("cv-updater")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal()
-		v := st.updPres.progress(root, open, dialogDuration, twDefault)
+		v := st.updPres.progress(root, open, dialogDuration, cssEaseOut)
 		if open && root.OverlayShortcut(0, ui.KeyEscape) {
 			onClose()
 		}
@@ -429,10 +429,7 @@ func (a *App) cvUpdaterDialog(c *ui.Context, p *theme.Palette) {
 				} else {
 					panel.Shadow(n1DlgShadow(p.Dark))
 				}
-				if v < 1 {
-					sc := .95 + .05*v
-					panel.Scale(sc, sc).Opacity(v)
-				}
+				st.updPres.dialogPanel(panel, open)
 				panel.Children(func() {
 					// Header: px-5 pt-5 pb-4.
 					ui.Column(c).Padding(16.25, 16.25, 13, 16.25).Shrink(0).Children(func() {

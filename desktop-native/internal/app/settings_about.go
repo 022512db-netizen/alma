@@ -591,9 +591,8 @@ func (a *App) aboutRestartDialog(c *ui.Context, p *theme.Palette, st *aboutPage,
 				ww, _ := c.Size()
 				panel := ui.Column(c).Width(min(416, ww)).Gap(sgDialogGap).Padding(sgDialogPad).Radius(sgRadius).Border(sgRule, p.Border).Background(p.Background).
 					Shadow(n1DlgShadow(p.Dark))
-				v := st.restartPres.progress(panel, open, dialogDuration, cssEase)
-				sc := .95 + .05*v
-				panel.Opacity(v).Scale(sc, sc)
+				st.restartPres.progress(panel, open, dialogDuration, cssEaseOut)
+				st.restartPres.dialogPanel(panel, open)
 				panel.Children(func() {
 					ui.Column(c).Gap(sgDialogTextY).Children(func() {
 						ui.Text(c, T("updater.restartConfirm.title", "Restart to Apply Update?")).FontSize(swTitleSize).FontWeight(600).

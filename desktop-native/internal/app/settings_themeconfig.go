@@ -774,7 +774,7 @@ func tcModal(c *ui.Context, key string, pres *presence, open bool, escape bool, 
 	}
 	ui.Overlay(c, func() {
 		root := ui.Box(c.Key(key)).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal()
-		v := pres.progress(root, open, dialogDuration, twDefault)
+		v := pres.progress(root, open, dialogDuration, cssEaseOut)
 		if root.OverlayShortcut(0, ui.KeyEscape) && open && escape {
 			close()
 		}
@@ -811,8 +811,7 @@ func (a *App) tcDeleteDialog(c *ui.Context, p *theme.Palette, st *tcPageState) {
 		if h := panel.Bounds().H; h > 0 {
 			panel.Top((wh - h) / 2)
 		}
-		sc := .95 + .05*v
-		panel.Opacity(v).Scale(sc, sc)
+		st.delPres.dialogPanel(panel, st.delOpen)
 		panel.Children(func() {
 			ui.Column(c).Gap(sgDialogTextY).Children(func() {
 				ui.Text(c, i18n.T("settings.themeEditor.deleteTitle", "Delete Custom Theme")).FontSize(swTitleSize).FontWeight(600).

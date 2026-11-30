@@ -42,7 +42,7 @@ func (a *App) dataSDialog(c *ui.Context, p *theme.Palette, key string, pres *pre
 	bg, border, fg, tfg, dfg := dataSDlgColors(p)
 	ui.Overlay(c, func() {
 		root := ui.Box(c.Key(key)).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal()
-		v := pres.progress(root, open, dialogDuration, twDefault)
+		v := pres.progress(root, open, dialogDuration, cssEaseOut)
 		if open && root.OverlayShortcut(0, ui.KeyEscape) {
 			onClose()
 		}
@@ -61,10 +61,7 @@ func (a *App) dataSDialog(c *ui.Context, p *theme.Palette, key string, pres *pre
 				} else {
 					panel.Shadow(n1DlgShadow(p.Dark))
 				}
-				if v < 1 {
-					sc := .95 + .05*v
-					panel.Scale(sc, sc).Opacity(v)
-				}
+				pres.dialogPanel(panel, open)
 				panel.Children(func() {
 					ui.Column(c).Padding(sgDialogPad, sgDialogPad, sgStackY, sgDialogPad).Gap(sgStep4).Shrink(0).Children(func() {
 						ui.Text(c, title).FontSize(titleSize).FontWeight(500).LineHeight(titleLH / titleSize).
@@ -103,7 +100,7 @@ func (a *App) dataSAlert(c *ui.Context, p *theme.Palette, key string, pres *pres
 	acted := false
 	ui.Overlay(c, func() {
 		root := ui.Box(c.Key(key)).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal()
-		v := pres.progress(root, open, dialogDuration, cssEase)
+		v := pres.progress(root, open, dialogDuration, cssEaseOut)
 		if v < 1 {
 			root.Opacity(v)
 		}
@@ -118,10 +115,7 @@ func (a *App) dataSAlert(c *ui.Context, p *theme.Palette, key string, pres *pres
 				panel := ui.Column(c.Key("panel"))
 				panel.SnapLifted(panel.LayoutBounds().H/2).Width(416).Padding(sgDialogPad).Gap(sgDialogGap).Radius(sgRadius).Border(1, p.Border).Background(p.Background).
 					Shadow(n1DlgShadow(p.Dark)).TransformOrigin(0.5, 0.5)
-				if v < 1 {
-					sc := .95 + .05*v
-					panel.Scale(sc, sc)
-				}
+				pres.dialogPanel(panel, open)
 				panel.Children(func() {
 					ui.Column(c).Gap(sgStep6).Children(func() {
 						ui.Text(c, title).FontSize(swTitleSize).FontWeight(600).LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)

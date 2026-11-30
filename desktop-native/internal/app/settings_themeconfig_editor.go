@@ -169,10 +169,7 @@ func (a *App) tcEditorDialog(c *ui.Context, p *theme.Palette, st *tcPageState) {
 		if h := panel.Bounds().H; h > 0 {
 			panel.Top(max(0, (wh-h)/2))
 		}
-		if v < 1 {
-			sc := .95 + .05*v
-			panel.Opacity(v).Scale(sc, sc)
-		}
+		st.edPres.dialogPanel(panel, st.edOpen)
 		panel.Children(func() {
 			// Header
 			ui.Column(c).Gap(sgStep4).Shrink(0).Children(func() {

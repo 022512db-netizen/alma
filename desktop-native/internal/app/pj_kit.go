@@ -103,7 +103,7 @@ func pjDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open 
 		} else {
 			root.PassThrough()
 		}
-		v := pres.progress(root, open, dialogDuration, twDefault)
+		v := pres.progress(root, open, dialogDuration, cssEaseOut)
 		if open && onClose != nil && root.OverlayShortcut(0, ui.KeyEscape) {
 			onClose()
 		}
@@ -131,10 +131,7 @@ func pjDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open 
 			}
 			panel.Absolute().Left((ww-w)/2).Top(top).Width(w).MaxHeight(maxH).Radius(radiusXl).Border(1, edge).Background(bg).
 				TextColor(fg).Shadow(n1DlgShadow(p.Dark, shadow)).TransformOrigin(0.5, 0.5).Clip()
-			if v < 1 {
-				sc := .95 + .05*v
-				panel.Opacity(v).Scale(sc, sc)
-			}
+			pres.dialogPanel(panel, open)
 			panel.Children(fn)
 		})
 	})

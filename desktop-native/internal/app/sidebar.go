@@ -142,7 +142,12 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 				}
 			}
 		}
-		ui.List(c, &a.threadList, len(rows), func(i int) {
+		g := &a.sb.glide
+		g.begin(p, mgRowRadius) // the sliding selection (mg_glide.go)
+		if !collapsed {
+			a.sb.glideIn = g
+		}
+		list := ui.List(c, &a.threadList, len(rows), func(i int) {
 			if i >= len(rows) {
 				return
 			}
@@ -162,10 +167,24 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 				a.threadRow(c, p, t, collapsed)
 			})
 		}).Grow(1).TrackScroll(&mo.simpleScroll)
+		a.sb.glideIn = nil
+		if !collapsed {
+			g.end(list)
+		}
 		if !collapsed {
 			sbScrollFades(c, p, &mo.simpleScroll, sbSimpleFadeH, 1, sbSimpleFadeDur)
 		}
 	})
+}
+
+// sbGlideRow reports row to the list's sliding selection when one is
+// building (mg_glide.go): glide, the row draws no card of its own when
+// open; under, the shape is (or is going) under it.
+func (a *App) sbGlideRow(row ui.Element, active bool) (glide, under bool) {
+	if a.sb.glideIn == nil || !glideOn() {
+		return false, false
+	}
+	return true, a.sb.glideIn.row(row, active)
 }
 
 // sbTitle is a thread's display title.
@@ -219,9 +238,12 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 	if !renaming && !collapsed {
 		a.w8ThreadDrag(row, id, title) // w8_dnd.go: threadDragProps
 	}
+	glide, under := a.sbGlideRow(row, active)
 	switch {
-	case active:
+	case under: // the list's sliding selection (mg_glide.go)
+	case active && !glide:
 		sbOnLook(row, p) // Magpie's open page: a card lifted by --seg-edge
+	case active:
 	case menuOpen || hovered:
 		row.Background(sbHoverFill(p))
 	}

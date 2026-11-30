@@ -249,7 +249,7 @@ func cvDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open 
 		} else {
 			root.PassThrough()
 		}
-		v := pres.progress(root, open, dialogDuration, twDefault)
+		v := pres.progress(root, open, dialogDuration, cssEaseOut)
 		if open && root.OverlayShortcut(0, ui.KeyEscape) {
 			onClose()
 		}
@@ -270,10 +270,7 @@ func cvDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open 
 			h := panel.LayoutBounds().H
 			panel.Absolute().Left((ww-w)/2).Top((wh-h)/2).Width(w).MaxHeight(wh*0.85).Radius(radiusXl).Border(1, edge).Background(bg).
 				TextColor(fg).Shadow(n1DlgShadow(p.Dark, shadow)).TransformOrigin(0.5, 0.5).Clip()
-			if v < 1 {
-				sc := .95 + .05*v
-				panel.Opacity(v).Scale(sc, sc)
-			}
+			pres.dialogPanel(panel, open)
 			panel.Children(func() {
 				ui.Scroll(c.Key("scroll")).Shrink(1).MinHeight(0).Children(fn)
 			})

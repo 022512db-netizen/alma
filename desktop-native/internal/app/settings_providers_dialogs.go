@@ -42,7 +42,7 @@ func (a *App) provDialog(c *ui.Context, p *theme.Palette, key string, pres *pres
 	pw := min(maxW, ww-26)
 	ui.Overlay(c, func() {
 		root := ui.Box(c.Key(key)).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal()
-		v := pres.progress(root, *open, dialogDuration, twDefault)
+		v := pres.progress(root, *open, dialogDuration, cssEaseOut)
 		if root.OverlayShortcut(0, ui.KeyEscape) {
 			*open = false
 		}
@@ -64,10 +64,7 @@ func (a *App) provDialog(c *ui.Context, p *theme.Palette, key string, pres *pres
 					// Radix focuses the content, not its first input: the panel
 					// takes the focus the modal moves in, without a ring.
 					Focusable().FocusRing(false)
-				if v < 1 {
-					sc := .95 + .05*v
-					panel.Scale(sc, sc).Opacity(v)
-				}
+				pres.dialogPanel(panel, *open)
 				panel.Children(func() {
 					ui.Scroll(c.Key("panel-scroll")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 						ui.Column(c).Children(func() {

@@ -352,7 +352,7 @@ func (a *App) g4Modal(c *ui.Context, p *theme.Palette, id string, d *g4Dlg, aler
 				}
 				var v, ov float32
 				if alert {
-					v = d.pres.progress(panel, open, dialogDuration, cssEase)
+					v = d.pres.progress(panel, open, dialogDuration, cssEaseOut)
 					if d.pres.entering {
 						panel.Jump(g4OverlayKey{}, 0)
 					}
@@ -363,7 +363,7 @@ func (a *App) g4Modal(c *ui.Context, p *theme.Palette, id string, d *g4Dlg, aler
 					ov = panel.AnimateWith(g4OverlayKey{}, t, radixDuration, cssEase)
 					shade.Background(ui.RGBA(0, 0, 0, 0.5*ov))
 				} else {
-					v = d.pres.progress(panel, open, dialogDuration, twDefault)
+					v = d.pres.progress(panel, open, dialogDuration, cssEaseOut)
 					// bg-black/30 backdrop-blur-[3px] over the whole window
 					// (sidebar and header too). Frosted once settled, as the
 					// other settings dialogs (frost) do; a plain fade before.
@@ -372,8 +372,7 @@ func (a *App) g4Modal(c *ui.Context, p *theme.Palette, id string, d *g4Dlg, aler
 						d.open = false
 					}
 				}
-				sc := .95 + .05*v
-				panel.Opacity(v).Scale(sc, sc).TransformOrigin(.5, .5)
+				d.pres.dialogPanel(panel, open)
 				if alert {
 					panel.Padding(sgStep20).Gap(sgStep12).Radius(swCardRadius).Border(1, p.Border).Background(p.Background).
 						Shadow(n1DlgShadow(p.Dark))

@@ -95,7 +95,7 @@ func (a *App) supportDialog(c *ui.Context, p *theme.Palette, open *bool, st *sup
 			if isOpen {
 				target = 1
 			}
-			bv := back.AnimateWith(supBackKey{}, target, dialogDuration, twDefault)
+			bv := back.AnimateWith(supBackKey{}, target, dialogDuration, cssEaseOut)
 			dnFrostFade(back, bv, 3, ui.RGBA(0, 0, 0, 0.3)) // dn_modal.go
 			if back.Clicked() && isOpen {
 				*open = false
@@ -110,11 +110,8 @@ func (a *App) supportDialog(c *ui.Context, p *theme.Palette, open *bool, st *sup
 			ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().PassThrough().Children(func() {
 				panel := ui.Column(c.Key("support-panel")).Width(min(600, ww-26)).MaxHeight(wh*0.9).Radius(radiusXl).Clip().
 					Border(1, border).Background(bg).Shadow(n1DlgShadow(p.Dark))
-				v := st.pres.progress(panel, isOpen, dialogDuration, twDefault)
-				if v < 1 {
-					sc := .95 + .05*v
-					panel.Opacity(v).Scale(sc, sc)
-				}
+				st.pres.progress(panel, isOpen, dialogDuration, cssEaseOut)
+				st.pres.dialogPanel(panel, isOpen)
 				panel.Children(func() {
 					ui.Scroll(c).Children(func() {
 						a.supHeader(c, p, st)

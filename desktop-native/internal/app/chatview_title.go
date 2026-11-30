@@ -76,6 +76,7 @@ func (a *App) cvNavButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, back bo
 		b.Background(rowHover(p))
 	}
 	b.Transition(colorFade(cvNavDur))
+	mgPress(b, .9, b.Pressed() && enabled)
 	o := float32(0.6)
 	switch {
 	case !enabled:

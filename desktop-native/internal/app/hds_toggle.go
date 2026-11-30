@@ -185,11 +185,16 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, agents, side bool, lab
 				return
 			}
 			bd.Absolute().Left(lw+4.875).Top((lh-13)/2).MinWidth(13).Height(13).Padding(0, 3.25).Radius(6.5).
-				Background(p.Foreground.Alpha(0.08)).Justify(ui.Center).AlignItems(ui.Center).
+				Justify(ui.Center).AlignItems(ui.Center).
 				TransformOrigin(.5, .5).Scale(.75+.25*v, .75+.25*v).Opacity(v)
+			nc := p.MutedForeground // a count is bare --muted figures (Magpie has no count chips)
+			if w3On() {
+				bd.Background(p.Foreground.Alpha(0.08))
+				nc = p.Foreground.Alpha(0.8)
+			}
 			bd.Children(func() {
 				ui.Text(c, strconv.Itoa(*shown)).FontSize(10).FontWeight(600).LineHeight(1.3).
-					TextColor(p.Foreground.Alpha(0.8)).FontFeatures("tnum").NoWrap()
+					TextColor(nc).FontFeatures("tnum").NoWrap()
 			})
 		})
 	})

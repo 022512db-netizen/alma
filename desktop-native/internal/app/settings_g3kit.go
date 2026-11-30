@@ -40,7 +40,7 @@ func g3Dialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open 
 		} else {
 			root.PassThrough()
 		}
-		v := pres.progress(root, open, dialogDuration, twDefault)
+		v := pres.progress(root, open, dialogDuration, cssEaseOut)
 		if open && root.OverlayShortcut(0, ui.KeyEscape) {
 			onClose()
 		}
@@ -64,10 +64,7 @@ func g3Dialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open 
 			h := panel.LayoutBounds().H
 			panel.Absolute().Left((ww-w)/2).Top((wh-h)/2).Width(w).MaxHeight(wh*0.9).Radius(radiusXl).Border(1, edge).Background(bg).
 				TextColor(fg).Shadow(n1DlgShadow(p.Dark, shadow)).TransformOrigin(0.5, 0.5).Clip()
-			if v < 1 {
-				sc := .95 + .05*v
-				panel.Scale(sc, sc).Opacity(v)
-			}
+			pres.dialogPanel(panel, open)
 			panel.Children(fn)
 		})
 	})
@@ -245,7 +242,7 @@ func g3AlertDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, 
 		} else {
 			root.PassThrough()
 		}
-		v := pres.progress(root, open, dialogDuration, cssEase)
+		pres.progress(root, open, dialogDuration, cssEaseOut)
 		target := float32(0)
 		if open {
 			target = 1
@@ -253,7 +250,7 @@ func g3AlertDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, 
 		if pres.entering {
 			root.Jump(g3OverlayKey{}, 0)
 		}
-		ov := root.AnimateWith(g3OverlayKey{}, target, radixDuration, cssEase)
+		ov := root.AnimateWith(g3OverlayKey{}, target, dialogDuration, cssEaseOut)
 		if open && root.OverlayShortcut(0, ui.KeyEscape) {
 			onCancel()
 		}
@@ -266,10 +263,7 @@ func g3AlertDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, 
 				Border(1, p.Border).Background(p.Background).
 				Shadow(n1DlgShadow(p.Dark)).
 				TransformOrigin(0.5, 0.5)
-			if v < 1 {
-				sc := .95 + .05*v
-				panel.Opacity(v).Scale(sc, sc)
-			}
+			pres.dialogPanel(panel, open)
 			panel.Children(func() {
 				ui.Column(c).Gap(sgStep6).Children(func() {
 					ui.Text(c, title).FontSize(swTitleSize).FontWeight(600).LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)

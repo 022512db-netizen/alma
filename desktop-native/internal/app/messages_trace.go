@@ -403,7 +403,7 @@ func msgAlertDialog(c *ui.Context, p *theme.Palette, key string, pres *presence,
 		} else {
 			root.PassThrough()
 		}
-		v := pres.progress(root, open, dialogDuration, cssEase)
+		pres.progress(root, open, dialogDuration, cssEaseOut)
 		target := float32(0)
 		if open {
 			target = 1
@@ -411,7 +411,7 @@ func msgAlertDialog(c *ui.Context, p *theme.Palette, key string, pres *presence,
 		if pres.entering {
 			root.Jump(g3OverlayKey{}, 0)
 		}
-		ov := root.AnimateWith(g3OverlayKey{}, target, radixDuration, cssEase)
+		ov := root.AnimateWith(g3OverlayKey{}, target, dialogDuration, cssEaseOut)
 		if open && root.OverlayShortcut(0, ui.KeyEscape) {
 			onCancel()
 		}
@@ -424,10 +424,7 @@ func msgAlertDialog(c *ui.Context, p *theme.Palette, key string, pres *presence,
 				Border(1, p.Border).Background(p.Background).
 				Shadow(n1DlgShadow(p.Dark)).
 				TransformOrigin(0.5, 0.5)
-			if v < 1 {
-				sc := .95 + .05*v
-				panel.Opacity(v).Scale(sc, sc)
-			}
+			pres.dialogPanel(panel, open)
 			panel.Children(func() {
 				ui.Column(c).Gap(6.5).Children(func() {
 					ui.Text(c, title).FontSize(swTitleSize).FontWeight(600).LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
@@ -458,7 +455,7 @@ func msgDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open
 		} else {
 			root.PassThrough()
 		}
-		v := pres.progress(root, open, dialogDuration, twDefault)
+		v := pres.progress(root, open, dialogDuration, cssEaseOut)
 		if open && root.OverlayShortcut(0, ui.KeyEscape) {
 			onClose()
 		}
@@ -482,10 +479,7 @@ func msgDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open
 			if h == 0 {
 				c.After(time.Millisecond) // centred from the next frame's layout
 			}
-			if v < 1 {
-				sc := .95 + .05*v
-				panel.Opacity(v).Scale(sc, sc)
-			}
+			pres.dialogPanel(panel, open)
 			panel.Children(func() {
 				ui.Scroll(c.Key("scroll")).Shrink(1).MinHeight(0).Children(fn)
 			})

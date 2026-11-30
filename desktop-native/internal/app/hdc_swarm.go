@@ -564,7 +564,7 @@ func (a *App) hdcSwarmPanel(c *ui.Context, p *theme.Palette, ps *hdcPaneSt) {
 		} else {
 			root.PassThrough()
 		}
-		v := st.pres.progress(root, st.open, dialogDuration, hdcEaseOut)
+		v := st.pres.progress(root, st.open, dialogDuration, cssEaseOut)
 		if st.open && root.OverlayShortcut(0, ui.KeyEscape) {
 			close()
 		}
@@ -583,10 +583,7 @@ func (a *App) hdcSwarmPanel(c *ui.Context, p *theme.Palette, ps *hdcPaneSt) {
 			}
 			panel := ui.Column(c.Key("panel")).Absolute().Left((ww-w)/2).Top((wh-h)/2).Width(w).Height(h).Radius(radiusXl).
 				Border(1, edge).Background(bg).TextColor(p.Foreground).Shadow(0, 8, 24, -8, shadow).TransformOrigin(.5, .5).Clip()
-			if v < 1 {
-				sc := .95 + .05*v
-				panel.Opacity(v).Scale(sc, sc)
-			}
+			st.pres.dialogPanel(panel, st.open)
 			panel.Children(func() {
 				a.hdcSwarmHead(c, p, ps, s)
 				ui.Column(c.Key("body")).FillWidth().Grow(1).MinHeight(0).Children(func() {

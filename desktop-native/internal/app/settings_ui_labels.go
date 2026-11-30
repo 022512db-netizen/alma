@@ -194,7 +194,7 @@ func (a *App) uiSLabelDialog(c *ui.Context, p *theme.Palette, st *uiSPage) {
 	var v float32
 	ui.Overlay(c, func() {
 		back := ui.Box(c.Key("label-dialog-back")).Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true)
-		v = l.pres.progress(back, open, dialogDuration, twDefault)
+		v = l.pres.progress(back, open, dialogDuration, cssEaseOut)
 		dnFrostFade(back, v, 3, ui.RGBA(0, 0, 0, 0.3)) // dn_modal.go
 	})
 	ui.Overlay(c, func() {
@@ -210,10 +210,9 @@ func (a *App) uiSLabelDialog(c *ui.Context, p *theme.Palette, st *uiSPage) {
 				bg, border = ui.Hex("#262626"), ui.Hex("#404040").Alpha(0.5)
 				title, desc, label = ui.Hex("#e5e7eb"), ui.Hex("#9ca3af"), ui.Hex("#e5e7eb")
 			}
-			sc := .95 + .05*v
 			panel := ui.Column(c.Key("panel")).Width(400).Radius(12.125).Background(bg).Border(1, border).
-				Shadow(n1DlgShadow(p.Dark)).
-				TransformOrigin(0.5, 0.5).Scale(sc, sc).Opacity(v)
+				Shadow(n1DlgShadow(p.Dark))
+			l.pres.dialogPanel(panel, open)
 			// A press outside the panel (on the overlay) closes it; the
 			// backdrop's own Clicked would also see presses on the panel.
 			if open && panel.PressedOutside() {
@@ -337,7 +336,7 @@ func (a *App) uiSDeleteDialog(c *ui.Context, p *theme.Palette, st *uiSPage) {
 	var v float32
 	ui.Overlay(c, func() {
 		back := ui.Box(c.Key("label-delete-back")).Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true)
-		v = l.delPres.progress(back, open, dialogDuration, twDefault)
+		v = l.delPres.progress(back, open, dialogDuration, cssEaseOut)
 		back.Background(lightScrim(ui.RGBA(0, 0, 0, 0.5))).Opacity(v)
 	})
 	ui.Overlay(c, func() {
@@ -347,13 +346,13 @@ func (a *App) uiSDeleteDialog(c *ui.Context, p *theme.Palette, st *uiSPage) {
 			l.delShow = false
 		}
 		root.Children(func() {
-			sc := .95 + .05*v
 			// Radix centres it with top-50% translate-y-[-50%]: it is laid
 			// out half its height lower than the flex centre puts it.
 			panel := ui.Column(c.Key("panel"))
 			panel.SnapLifted(panel.LayoutBounds().H/2).Width(416).Padding(sgDialogPad).Gap(sgDialogGap).Radius(sgRadius).Border(1, p.Border).Background(p.Background).
-				Shadow(n1DlgShadow(p.Dark)).
-				TransformOrigin(0.5, 0.5).Scale(sc, sc).Opacity(v).Children(func() {
+				Shadow(n1DlgShadow(p.Dark))
+			l.delPres.dialogPanel(panel, open)
+			panel.Children(func() {
 				ui.Column(c).Gap(sgStep6).Children(func() {
 					ui.Text(c, T(fa1LabelDelKey(l, "deleteLabelTitle"), "Delete Label")).FontSize(14.625).FontWeight(600).
 						LineHeight(22.75 / 14.625).TextColor(p.Foreground)

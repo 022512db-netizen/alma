@@ -10,12 +10,12 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// The collapse motion, measured off Electron frame by frame: the
-// persistent sidebar layer narrows over 300ms, the main pane's margin and
-// the card's opacity run 500ms, all on ease-in-out (cubic-bezier(.4,0,.2,1)).
+// The collapse motion is magpie's sidebar morph (--morph-t .32s,
+// --morph-ease cubic-bezier(.42,0,.58,1)): the layer, the main pane's
+// margin and the card's opacity move as one.
 const (
-	sbLayerDur = 300 * time.Millisecond
-	sbMainDur  = 500 * time.Millisecond
+	sbLayerDur = 320 * time.Millisecond
+	sbMainDur  = 320 * time.Millisecond
 	sbClipOut  = 60 // the layer's clip-path inset(0 -60px …): the card's shadow
 )
 
@@ -73,7 +73,7 @@ func (a *App) sbLayer(c *ui.Context, p *theme.Palette) {
 		if s.resizing {
 			return outer.Jump(key, target)
 		}
-		return outer.AnimateWith(key, target, d, twEaseInOut)
+		return outer.AnimateWith(key, target, d, mgMorphEase)
 	}
 	var mainT, layerT, opT float32
 	if open {
@@ -185,6 +185,7 @@ func (a *App) sbIconButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label 
 	if hovered {
 		b.Background(p.Muted)
 	}
+	mgPress(b, .9, b.Pressed())
 	o := float32(0.6)
 	if hovered {
 		o = 1

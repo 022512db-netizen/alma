@@ -29,6 +29,8 @@ type settingsWindow struct {
 	m2SelRadius float32 // m2: sSelect trigger radius when not swCardRadius
 	win         *mygo.Window
 	opening     bool
+	viewTab     string   // the page view-in last played for
+	glide       navGlide // the nav's sliding selection
 
 	base   uintptr        // the settingsTree local was copied from
 	local  map[string]any // the edited copy of the settings
@@ -616,11 +618,10 @@ func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
 		Gap(mgNavGap).AlignItems(ui.Center).Label(name)
 	fg, ic := p.SidebarForeground, p.MutedForeground
 	switch {
-	case active:
+	case w3On() && active: // the retro looks keep their own selected row
 		sbOnLook(b, p)
 		fg, ic = p.Foreground, p.Foreground
-	case b.Pressed():
-		b.Background(p.Foreground.Alpha(0.1))
+	case s.glide.row(b, active) || active: // the sliding selection is under it (mg_glide.go)
 		fg, ic = p.Foreground, p.Foreground
 	case b.Hovered():
 		b.Background(sbHoverFill(p))
@@ -673,7 +674,13 @@ func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
 		})
 		a.w3SettingsStrip(c, p) // w3_settings.go
 		ui.Scroll(c.Key("settings-content-" + s.tab)).Grow(1).Children(func() {
-			ui.Column(c).Padding(sgPagePadY, sgPagePadX).Children(func() {
+			page := ui.Column(c).Padding(sgPagePadY, sgPagePadX)
+			if s.viewTab != s.tab {
+				s.viewTab = s.tab
+				page.Jump(viewInKey{}, 0)
+			}
+			mgViewIn(page)
+			page.Children(func() {
 				sgPage(c, func() { a.settingsTabContent(c, p, s.tab) })
 			})
 		})

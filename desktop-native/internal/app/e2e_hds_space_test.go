@@ -18,7 +18,9 @@ import (
 
 func TestE2EHdsSpaceSwitcher(t *testing.T) {
 	fake := hdsFakeHerdr(t)
-	a, p, tt := hdtE2E(t, 280, 190, func(a *App, c *ui.Context, pal *theme.Palette) {
+	// Short enough that one space's one-line rows (30 high) still scroll
+	// past the chips.
+	a, p, tt := hdtE2E(t, 280, 140, func(a *App, c *ui.Context, pal *theme.Palette) {
 		if a.hds.reg == nil {
 			return
 		}
@@ -58,7 +60,7 @@ func TestE2EHdsSpaceSwitcher(t *testing.T) {
 		return false
 	}
 	scrollTo := func(y float32) {
-		tt.Scroll(140, 150, 0, y-a.hds.navScroll.Y)
+		tt.Scroll(140, 110, 0, y-a.hds.navScroll.Y)
 		hdtSettle(p, tt, 400*time.Millisecond)
 	}
 

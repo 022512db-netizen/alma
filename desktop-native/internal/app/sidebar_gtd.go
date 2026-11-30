@@ -283,7 +283,10 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 		gtdBefore := s.gtdMenu
 		area := ui.Column(c.Key("sbGtdArea")).Grow(1).MinHeight(0)
 		area.Children(func() {
-			ui.List(c, &s.gtdList, len(s.gtdItems), func(i int) {
+			g := &s.gtdGlide
+			g.begin(p, mgRowRadius) // the sliding selection (mg_glide.go)
+			s.glideIn = g
+			list := ui.List(c, &s.gtdList, len(s.gtdItems), func(i int) {
 				if i < len(s.gtdItems) {
 					// The virtualizer measures each item rounded
 					// (Math.round of its border box) and stacks them at
@@ -298,6 +301,8 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 					})
 				}
 			}).Grow(1).TrackScroll(&s.mo.gtdScroll)
+			s.glideIn = nil
+			g.end(list)
 			a.sbGtdSticky(c, p)
 		})
 		if area.RightClicked() && s.menu == menuBefore && s.gtdMenu == gtdBefore {
@@ -526,11 +531,14 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 		if a.sb.mo.hl == id {
 			row.Shadow(0, 0, 0, 2, p.Primary.Alpha(0.5)) // ring-2 ring-primary/50
 		}
+		glide, under := a.sbGlideRow(row, active && !on)
 		switch {
 		case on:
 			row.Background(p.Primary.Alpha(0.2))
-		case active: // Magpie: the open one lifted white on its ring
+		case under: // the list's sliding selection (mg_glide.go)
+		case active && !glide: // Magpie: the open one lifted white on its ring
 			sbOnLook(row, p)
+		case active:
 		case hovered || menuOpen:
 			row.Background(sbHoverFill(p))
 		}

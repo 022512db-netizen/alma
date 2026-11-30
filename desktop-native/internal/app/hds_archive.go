@@ -237,16 +237,20 @@ func (a *App) hdsArchivedRow(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	label := i18n.T("herdr.archive.title", "Archived chats")
 	h := ui.ButtonBase(c.Key("hds-archived")).FillWidth().Gap(6).Radius(6).Padding(3, 8).Margin(7, 0, 0, 0).AlignItems(ui.Center).Label(label)
-	fg := p.Foreground.Alpha(0.45)
+	fg := hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45))
 	if h.Hovered() {
-		fg = p.Foreground.Alpha(0.7)
+		fg = hdsPick(mgCtlFg(p), p.Foreground.Alpha(0.7))
 	}
 	fg = fadeColor(h, fgKey{}, fg, 150*time.Millisecond)
 	h.Children(func() {
-		ui.Icon(c, artGIArchive).Size(12, 12).Shrink(0).TextColor(fg)
-		ui.Text(c, label).FontSize(11.5).FontWeight(600).LineHeight(17.0 / 11.5).TextColor(fg)
+		ui.Icon(c, artGIArchive).Size(w3Num(11, 12), w3Num(11, 12)).Shrink(0).TextColor(fg)
+		if w3On() {
+			ui.Text(c, label).FontSize(11.5).FontWeight(600).LineHeight(17.0 / 11.5).TextColor(fg)
+		} else {
+			hdsGroupLabel(c, p, label, fg) // .nav-gl
+		}
 		ui.Box(c).Grow(1)
-		ui.Text(c, strconv.Itoa(n)).FontSize(11.5).LineHeight(17.0 / 11.5).FontFeatures("tnum").TextColor(fg)
+		ui.Text(c, strconv.Itoa(n)).FontSize(hdsSubFs()).LineHeight(17.0 / 11.5).FontFeatures("tnum").TextColor(fg)
 	})
 	if h.Clicked() {
 		a.hdsOpenArchive(sel)

@@ -19,6 +19,12 @@ type sbState struct {
 	sz     ux28Snooze // ux28_snooze.go: snoozed threads
 	inited bool
 
+	// The thread lists' sliding selections (mg_glide.go), one a mode: the
+	// modes cross-fade, built together. glideIn is the one whose list is
+	// building its rows.
+	glide, gtdGlide, projGlide navGlide
+	glideIn                    *navGlide
+
 	// width is settings.ui.sidebarWidth (200–500); resizing drags it.
 	width        float32
 	widthSaved   float32

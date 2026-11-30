@@ -48,6 +48,13 @@ func settingsTabByID(id string) (settingsTab, bool) {
 
 // settingsNavList draws the grouped section list.
 func (a *App) settingsNavList(c *ui.Context, p *theme.Palette) {
+	list := ui.Column(c.Key("nav-list"))
+	a.sw.glide.begin(p, mgRowRadius) // the sliding selection (mg_glide.go)
+	list.Children(func() { a.settingsNavRows(c, p) })
+	a.sw.glide.end(list)
+}
+
+func (a *App) settingsNavRows(c *ui.Context, p *theme.Palette) {
 	listed := map[string]bool{}
 	for gi, g := range settingsNavGroups {
 		if g.key != "" {

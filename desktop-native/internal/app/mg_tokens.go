@@ -9,15 +9,17 @@ import (
 // Magpie's geometry (magpie internal/gui/assets/app.css), the one design
 // language Alma draws in: CSS px are DIPs.
 const (
-	mgText       = 13   // body, sidebar rows
-	mgTextMenu   = 12.5 // .pop li, .seg button
-	mgTextSub    = 11.5 // .row .sub, side-gw
-	mgTextLabel  = 11   // .nav-gl group labels
-	mgRowH       = 30   // .pop li, a sidebar row
-	mgRowRadius  = 7
-	mgPopRadius  = 11 // .pop
-	mgCardRadius = 12 // .list
-	mgIconBtn    = 26 // .icon
+	mgText         = 13   // body, sidebar rows
+	mgTextMenu     = 12.5 // .pop li, .seg button
+	mgTextSub      = 11.5 // .row .sub, side-gw
+	mgTextLabel    = 11   // .nav-gl group labels
+	mgRowH         = 30   // .pop li, a sidebar row
+	mgRowRadius    = 7
+	mgNavSubH      = 28 // .nav-sub > button (26), and a line's air
+	mgNavSubRadius = 6
+	mgPopRadius    = 11 // .pop
+	mgCardRadius   = 12 // .list
+	mgIconBtn      = 26 // .icon
 )
 
 // popAlpha is --pop-bg's opacity: frosted, over BackdropBlur(24).

@@ -95,10 +95,24 @@ func (x sbExtra) simpleRowH() float32 {
 // the 43.9 minimum.
 func (x sbExtra) projRowH(sub bool) float32 {
 	const line = 1 + 10*1.4286
-	h := float32(2*(1+5.2) + 16.25)
-	if sub {
-		h += line
+	if w3On() { // the retro trees keep the two-line row
+		h := float32(2*(1+5.2) + 16.25)
+		if sub {
+			h += line
+		}
+		if x.partner != "" {
+			h += line
+		}
+		if x.approvals > 0 {
+			h += line
+		}
+		if x.questions > 0 {
+			h += line
+		}
+		return max(h, 43.9)
 	}
+	// Magpie's .nav-sub: one line, the time at its end.
+	h := float32(mgNavSubH)
 	if x.partner != "" {
 		h += line
 	}
@@ -108,7 +122,7 @@ func (x sbExtra) projRowH(sub bool) float32 {
 	if x.questions > 0 {
 		h += line
 	}
-	return max(h, 43.9)
+	return h
 }
 
 // sbPartnerLine is ThreadSplitPartnerLine: mt-px, text-[10px]

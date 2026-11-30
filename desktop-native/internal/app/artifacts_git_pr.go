@@ -468,7 +468,7 @@ func (a *App) artGPostMergeDialog(c *ui.Context, p *theme.Palette, s *artState) 
 	bg, border, fg, tfg, dfg := dataSDlgColors(p)
 	ui.Overlay(c, func() {
 		root := ui.Box(c.Key("art-git-postmerge")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal()
-		v := st.postMergePres.progress(root, open, dialogDuration, twDefault)
+		v := st.postMergePres.progress(root, open, dialogDuration, cssEaseOut)
 		if open && root.OverlayShortcut(0, ui.KeyEscape) {
 			closeDlg()
 		}
@@ -485,10 +485,7 @@ func (a *App) artGPostMergeDialog(c *ui.Context, p *theme.Palette, s *artState) 
 				} else {
 					panel.Shadow(n1DlgShadow(p.Dark))
 				}
-				if v < 1 {
-					sc := .95 + .05*v
-					panel.Opacity(v).Scale(sc, sc)
-				}
+				st.postMergePres.dialogPanel(panel, open)
 				panel.Children(func() {
 					ui.Column(c).Padding(16.25, 16.25, 9.75, 16.25).Gap(4.875).Children(func() {
 						ui.Text(c, i18n.T("artifactsUi.prMerged", "PR #{{number}} Merged", "number", st.postMergeNum)).

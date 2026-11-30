@@ -334,7 +334,7 @@ func g5AlertDialog(c *ui.Context, p *theme.Palette, st *g5Alert, title, desc, ca
 	ww, wh := c.Size()
 	ui.Overlay(c, func() {
 		bg := ui.Box(c.Key("g5-alert-bg")).Absolute().Left(0).Top(0).Size(ww, wh).Background(lightScrim(ui.RGBA(0, 0, 0, 0.5)))
-		bg.Opacity(st.bg.progress(bg, open, radixDuration, cssEase))
+		bg.Opacity(st.bg.progress(bg, open, dialogDuration, cssEaseOut)) // magpie's veil
 		const w = 416
 		panel := ui.Column(c.Key("g5-alert")).Absolute().Width(w).Left((ww-w)/2).Padding(sgStep20).Gap(sgStep12).
 			Radius(8.125).Background(p.Background).Border(1, p.Border).
@@ -345,9 +345,8 @@ func g5AlertDialog(c *ui.Context, p *theme.Palette, st *g5Alert, title, desc, ca
 			h = 145
 		}
 		panel.Top((wh - h) / 2)
-		v := st.pres.progress(panel, open, dialogDuration, cssEase)
-		sc := .95 + .05*v
-		panel.TransformOrigin(.5, .5).Opacity(v).Scale(sc, sc)
+		st.pres.progress(panel, open, dialogDuration, cssEaseOut)
+		st.pres.dialogPanel(panel, open)
 		panel.Children(func() {
 			ui.Column(c).Gap(sgStep6).Children(func() {
 				ui.Text(c, title).FontSize(14.625).FontWeight(600).LineHeight(22.75 / 14.625).TextColor(p.Foreground)

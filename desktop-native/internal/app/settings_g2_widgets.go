@@ -294,7 +294,7 @@ func (d *g2Dialog) show(c *ui.Context, p *theme.Palette, maxW float32, fn func()
 		if !open {
 			back.PassThrough()
 		}
-		v := d.pres.progress(back, open, dialogDuration, twDefault)
+		v := d.pres.progress(back, open, dialogDuration, cssEaseOut)
 		dnFrostFade(back, v, 3, ui.RGBA(0, 0, 0, 0.3)) // dn_modal.go: bg-black/30 backdrop-blur-[3px]
 		back.Center()
 		if open && (back.Clicked() || back.OverlayShortcut(0, ui.KeyEscape)) {
@@ -310,8 +310,7 @@ func (d *g2Dialog) show(c *ui.Context, p *theme.Palette, maxW float32, fn func()
 				panel.Background(ui.Hex("#ffffff")).Border(1, ui.Hex("#e5e7eb").Alpha(0.6)).
 					Shadow(n1DlgShadow(p.Dark))
 			}
-			sc := .95 + .05*v
-			panel.Opacity(v).Scale(sc, sc)
+			d.pres.dialogPanel(panel, open)
 			// Presses on the panel stay in it.
 			panel.Children(fn)
 		})

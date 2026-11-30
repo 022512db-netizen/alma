@@ -108,6 +108,7 @@ func sButton(c *ui.Context, p *theme.Palette, v btnVariant, label string, disabl
 	// mygo's Disabled paints the element at half opacity, which is
 	// disabled:opacity-50; another Opacity here would dim it to a quarter.
 	fg = w3Button(b, v, hovered, b.Pressed() && !disabled, fg) // w3_retro.go
+	mgPress(b, .96, b.Pressed() && !disabled)
 	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() {
 		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
@@ -125,6 +126,7 @@ func sIconButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, w,
 	}
 	b.Transition(colorFade(hoverDuration))
 	fg = w3Button(b, btnOutline, b.Hovered(), b.Pressed(), fg) // w3_retro.go
+	mgPress(b, .9, b.Pressed())
 	return b.Children(func() { ui.Icon(c, icon).Size(15, 15).TextColor(fg) })
 }
 

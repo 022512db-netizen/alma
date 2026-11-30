@@ -216,6 +216,11 @@ func hdsPRBadge(c *ui.Context, p *theme.Palette, pr hdsPR) ui.Element {
 	if pr.State == "MERGED" {
 		bg = tint.Alpha(0.1)
 	}
+	if !w3On() { // Magpie has no chips: the number alone, in its state's tint
+		return ui.Row(c.Key("pr")).Shrink(0).AlignItems(ui.Center).Height(16).Children(func() {
+			ui.Text(c, "#"+strconv.Itoa(pr.Number)).FontSize(mgTextLabel).FontWeight(500).LineHeight(16.0 / 11).FontFeatures("tnum").TextColor(tint).NoWrap()
+		})
+	}
 	return ui.Row(c.Key("pr")).Shrink(0).AlignItems(ui.Center).Height(16).Padding(0, 5).Radius(8).Background(bg).Children(func() {
 		ui.Text(c, "#"+strconv.Itoa(pr.Number)).FontSize(10.5).FontWeight(600).LineHeight(16.0 / 10.5).FontFeatures("tnum").TextColor(tint).NoWrap()
 	})

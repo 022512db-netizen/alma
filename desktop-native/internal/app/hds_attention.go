@@ -185,7 +185,7 @@ func (a *App) hdsFoldSection(c *ui.Context, p *theme.Palette, key, label string,
 	s := &a.hds
 	t := a.hdsGroupMotion()
 	t.Enter, t.Exit = &ui.Motion{Collapse: true}, &ui.Motion{}
-	ui.Column(c.Key("sec:"+key)).Shrink(0).Clip().Padding(7, 0, 0, 0).Margin(0, 0, 2, 0).Transition(t).Children(func() {
+	ui.Column(c.Key("sec:"+key)).Shrink(0).Clip().Padding(w3Num(10, 7), 0, 0, 0).Margin(0, 0, 2, 0).Transition(t).Children(func() {
 		if a.hdsFoldHead(c, p, key, label, count, blocked, *folded) {
 			*folded = !*folded
 			hdsPrefFlag(pref, *folded)
@@ -197,22 +197,34 @@ func (a *App) hdsFoldSection(c *ui.Context, p *theme.Palette, key, label string,
 }
 
 // hdsFoldHead is a section's header: its name, its count while folded, and
-// a chevron. It reports a click.
+// a chevron. It reports a click. Modern looks draw it as Magpie's .nav-gl
+// (11px, 500, --muted), the chevron only while hovered or folded.
 func (a *App) hdsFoldHead(c *ui.Context, p *theme.Palette, key, label string, count int, blocked, folded bool) bool {
-	h := ui.ButtonBase(c.Key(key+"-head")).FillWidth().Gap(6).Radius(6).Padding(3, 8).AlignItems(ui.Center).Label(label)
+	retro := w3On()
+	h := ui.ButtonBase(c.Key(key+"-head")).FillWidth().Gap(6).Radius(6).Padding(w3Num(4, 3), 8).AlignItems(ui.Center).Label(label)
+	hov := h.Hovered()
 	fg := p.Foreground.Alpha(0.45)
-	if h.Hovered() {
+	if !retro {
+		fg = p.MutedForeground
+		if hov {
+			fg = mgCtlFg(p)
+		}
+	} else if hov {
 		fg = p.Foreground.Alpha(0.7)
 	}
 	fg = fadeColor(h, fgKey{}, fg, 150*time.Millisecond)
 	h.Children(func() {
-		ui.Text(c, label).FontSize(11.5).FontWeight(600).LineHeight(17.0 / 11.5).TextColor(fg)
+		if retro {
+			ui.Text(c, label).FontSize(11.5).FontWeight(600).LineHeight(17.0 / 11.5).TextColor(fg)
+		} else {
+			hdsGroupLabel(c, p, label, fg)
+		}
 		if folded {
 			ui.Row(c.Key(key + "-count")).Gap(5).AlignItems(ui.Center).Transition(hdsPop(.8)).Children(func() {
 				if blocked {
 					hdsStatusDot(c, p, herdr.StatusBlocked, key+"-count")
 				}
-				ui.Text(c, strconv.Itoa(count)).FontSize(11.5).LineHeight(17.0 / 11.5).FontFeatures("tnum").TextColor(fg)
+				ui.Text(c, strconv.Itoa(count)).FontSize(hdsSubFs()).LineHeight(17.0 / 11.5).FontFeatures("tnum").TextColor(fg)
 			})
 		}
 		ui.Box(c).Grow(1)
@@ -220,9 +232,19 @@ func (a *App) hdsFoldHead(c *ui.Context, p *theme.Palette, key, label string, co
 		if folded {
 			rot = -90
 		}
-		ic := ui.Icon(c.Key(key+"-chev"), hdsIChevronDown).Size(12, 12).Shrink(0).TextColor(fg)
+		sz := w3Num(11, 12)
+		ic := ui.Icon(c.Key(key+"-chev"), hdsIChevronDown).Size(sz, sz).Shrink(0).TextColor(fg)
 		if rot = ic.AnimateWith(hdsChevronKey{}, rot, 200*time.Millisecond, twEaseOut); rot != 0 {
 			ic.Rotate(rot)
+		}
+		if !retro { // an action shows on hover only; folded, it says so
+			o := float32(0)
+			if hov || folded {
+				o = 1
+			}
+			if o = ic.AnimateWith(hdsDimKey{}, o, 150*time.Millisecond, twEaseOut); o < 1 {
+				ic.Opacity(o)
+			}
 		}
 	})
 	return h.Clicked()
