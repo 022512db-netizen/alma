@@ -41,6 +41,7 @@ import { HerdrPins } from './pins';
 import { HerdrArchive, resumableAgentOf, type ArchivedChat, type ArchivePane, type ArchiveSettings } from './archive';
 import { HerdrPRs } from './prs';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
+import { OngoingScan } from './keep-going';
 import { AgentExits, backgroundWork, claimSweep, followKeepsAwake, herdrSharedDir, HerdrSleep, parsePs, pickSleepable, pidAlive, sideFolderMtime, sleepLimit, wakeTarget } from './sleep';
 import { alertText, type AlertSnapshot } from './alert-text';
 import { latestTurn, PaneTurnTitles, TurnTitles, type TurnSummarizer } from './turn-title';
@@ -449,6 +450,9 @@ export class HerdrService {
     private restoring = false;
     /** Panes the sleep sweep found waiting on the person's answer. */
     private awaitingAnswer = new Set<string>();
+    /** Panes the sleep sweep found with a loop or goal of their own still going (keep-going.ts). */
+    private goingOn = new Set<string>();
+    private readonly ongoing = new OngoingScan();
     /** Chats whose agent was quit to free the computer; the tab stays (sleep.ts). */
     readonly sleep: HerdrSleep;
     /** What the servers on this herdr share (sleeping chats, the sweep claim); null under a test's session. */
@@ -999,6 +1003,26 @@ export class HerdrService {
      */
     private async recheckAwaitingAnswer(): Promise<void> {
         for (const id of [...this.awaitingAnswer]) if (!(await this.waitsOnAnswer(id))) this.awaitingAnswer.delete(id);
+    }
+
+    /** Chats found with a loop or goal still going stay awake until it is over, like those waiting on an answer. */
+    private async recheckGoingOn(): Promise<void> {
+        for (const id of [...this.goingOn]) if (!(await this.goesOn(id))) this.goingOn.delete(id);
+    }
+
+    /** Whether the pane's agent has a loop still scheduled or a goal not yet reached (keep-going.ts). */
+    private async goesOn(paneId: string): Promise<boolean> {
+        const p = this.paneSession(paneId);
+        const agent = p?.agent_session?.agent ?? p?.agent ?? '';
+        if (agent !== 'claude' && agent !== 'codex') return false;
+        await this.prepareTranscript(paneId);
+        const found = this.transcriptFor(paneId);
+        if ('error' in found || found.transcript.format !== agent) return false;
+        try {
+            return this.ongoing.of(agent, found.transcript.path, found.sessionId) !== null;
+        } catch {
+            return false;
+        }
     }
 
     private async waitsOnAnswer(paneId: string): Promise<boolean> {
@@ -1635,6 +1659,7 @@ export class HerdrService {
         this.sleepSweeping = true;
         try {
             await this.recheckAwaitingAnswer();
+            await this.recheckGoingOn();
             const snapshot = this.hub.currentSnapshot();
             const now = Date.now();
             const rule = {
@@ -1656,13 +1681,19 @@ export class HerdrService {
                     this.closing.has(p.pane_id) ||
                     this.waking.has(p.pane_id) ||
                     this.sleep.has(p.pane_id) ||
-                    this.awaitingAnswer.has(p.pane_id),
+                    this.awaitingAnswer.has(p.pane_id) ||
+                    this.goingOn.has(p.pane_id),
             });
             let n = 0;
             for (const c of picks) {
                 // Quitting the agent would cancel the question it asked.
                 if (await this.waitsOnAnswer(c.pane.pane_id)) {
                     this.awaitingAnswer.add(c.pane.pane_id);
+                    continue;
+                }
+                // Quitting it would end its loop (a session cron, a wakeup) or stall its goal.
+                if (await this.goesOn(c.pane.pane_id)) {
+                    this.goingOn.add(c.pane.pane_id);
                     continue;
                 }
                 try {

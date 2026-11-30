@@ -1,0 +1,176 @@
+import Database from 'better-sqlite3';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { codexGoalStatus, codexHomeOf, CRON_ONE_SHOT_MS, CRON_RECURRING_MAX_MS, GOAL_STALE_MS, OngoingScan } from './keep-going';
+
+let dir: string;
+beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'keep-going-'));
+});
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+const T0 = Date.parse('2026-11-30T10:00:00.000Z');
+const iso = (ms: number) => new Date(ms).toISOString();
+
+const goal = (at: number, a: Record<string, unknown>) => ({ type: 'attachment', timestamp: iso(at), attachment: { type: 'goal_status', ...a } });
+const use = (at: number, id: string, name: string, input: Record<string, unknown>) => ({
+    type: 'assistant',
+    timestamp: iso(at),
+    message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] },
+});
+const result = (at: number, id: string, content: unknown, isError = false) => ({
+    type: 'user',
+    timestamp: iso(at),
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }] },
+});
+
+function write(file: string, lines: unknown[], append = false) {
+    const text = lines.map(l => JSON.stringify(l) + '\n').join('');
+    if (append) fs.appendFileSync(file, text);
+    else fs.writeFileSync(file, text);
+}
+
+describe('Claude Code', () => {
+    it('keeps a chat with a goal not yet met, until it is met or cleared', () => {
+        const file = path.join(dir, 's.jsonl');
+        const scan = new OngoingScan();
+        write(file, [goal(T0, { met: false, sentinel: true, condition: '全部做完' })]);
+        expect(scan.of('claude', file, 's', T0 + 3_600_000)).toBe('goal');
+        write(file, [goal(T0 + 1, { met: false, condition: '全部做完', reason: 'PR still open' })], true);
+        expect(scan.of('claude', file, 's', T0 + 3_600_000)).toBe('goal');
+        // `/goal clear` writes a sentinel with met: true.
+        write(file, [goal(T0 + 2, { met: true, sentinel: true, condition: '全部做完' })], true);
+        expect(scan.of('claude', file, 's', T0 + 3_600_000)).toBeNull();
+        write(file, [goal(T0 + 3, { met: false, sentinel: true, condition: 'next' })], true);
+        expect(scan.of('claude', file, 's', T0 + 60_000)).toBe('goal');
+        // Left behind for a week: no longer kept awake.
+        expect(scan.of('claude', file, 's', T0 + 3 + GOAL_STALE_MS)).toBeNull();
+        write(file, [goal(T0 + 4, { met: false, failed: true, condition: 'next' })], true);
+        expect(scan.of('claude', file, 's', T0 + 60_000)).toBeNull();
+    });
+
+    it('keeps a /loop while its next wakeup is still to come', () => {
+        const file = path.join(dir, 's.jsonl');
+        const scan = new OngoingScan();
+        write(file, [use(T0, 'w1', 'ScheduleWakeup', { delaySeconds: 1800, prompt: '/loop check CI' }), result(T0, 'w1', 'Scheduled')]);
+        expect(scan.of('claude', file, 's', T0 + 25 * 60_000)).toBe('loop');
+        expect(scan.of('claude', file, 's', T0 + 39 * 60_000)).toBe('loop');
+        // Not called again by then: the loop is over.
+        expect(scan.of('claude', file, 's', T0 + 41 * 60_000)).toBeNull();
+        write(file, [use(T0 + 30 * 60_000, 'w2', 'ScheduleWakeup', { delaySeconds: 3600 })], true);
+        expect(scan.of('claude', file, 's', T0 + 80 * 60_000)).toBe('loop');
+        write(file, [use(T0 + 31 * 60_000, 'w3', 'ScheduleWakeup', { stop: true })], true);
+        expect(scan.of('claude', file, 's', T0 + 32 * 60_000)).toBeNull();
+    });
+
+    it('drops a wakeup the tool refused', () => {
+        const file = path.join(dir, 's.jsonl');
+        write(file, [use(T0, 'w1', 'ScheduleWakeup', { delaySeconds: 600 }), result(T0, 'w1', 'not in /loop', true)]);
+        expect(new OngoingScan().of('claude', file, 's', T0 + 60_000)).toBeNull();
+    });
+
+    it('keeps a chat with a cron job until it is cancelled or expires', () => {
+        const file = path.join(dir, 's.jsonl');
+        const scan = new OngoingScan();
+        write(file, [
+            use(T0, 'c1', 'CronCreate', { cron: '*/10 * * * *', prompt: 'check', recurring: true }),
+            result(T0, 'c1', [
+                {
+                    type: 'text',
+                    text: 'Scheduled recurring job 3f2a91bc (every 10 minutes). Next run: 10:10. Session-only (not written to disk, dies when Claude exits). Auto-expires after 7 days. Use CronDelete to cancel sooner.',
+                },
+            ]),
+        ]);
+        expect(scan.of('claude', file, 's', T0 + 2 * 24 * 3_600_000)).toBe('loop');
+        expect(scan.of('claude', file, 's', T0 + CRON_RECURRING_MAX_MS + 1)).toBeNull();
+        write(file, [use(T0 + 5, 'd1', 'CronDelete', { id: '3f2a91bc' }), result(T0 + 5, 'd1', 'Cancelled job 3f2a91bc.')], true);
+        expect(scan.of('claude', file, 's', T0 + 60_000)).toBeNull();
+    });
+
+    it('counts a one-time job as coming for a while only, and a failed create not at all', () => {
+        const file = path.join(dir, 's.jsonl');
+        write(file, [
+            use(T0, 'c1', 'CronCreate', { cron: '30 14 30 11 *', prompt: 'remind', recurring: false }),
+            result(T0, 'c1', 'Scheduled one-shot task 77aa01 (Nov 30 at 2:30pm). It will fire once then auto-delete.'),
+            use(T0, 'c2', 'CronCreate', { cron: 'bad' }),
+            result(T0, 'c2', 'Invalid cron expression', true),
+        ]);
+        const scan = new OngoingScan();
+        expect(scan.of('claude', file, 's', T0 + 60_000)).toBe('loop');
+        expect(scan.of('claude', file, 's', T0 + CRON_ONE_SHOT_MS + 1)).toBeNull();
+    });
+
+    it('reads only what was added, a line cut mid-write included, and starts over on a rewritten file', () => {
+        const file = path.join(dir, 's.jsonl');
+        const scan = new OngoingScan();
+        write(file, [use(T0, 'x', 'Bash', { command: 'ls' })]);
+        expect(scan.of('claude', file, 's', T0)).toBeNull();
+        const line = JSON.stringify(goal(T0, { met: false, condition: '目标：全部通过' }));
+        const bytes = Buffer.from(line + '\n');
+        const cut = bytes.indexOf(Buffer.from('标')) + 1; // inside a character
+        fs.appendFileSync(file, bytes.subarray(0, cut));
+        expect(scan.of('claude', file, 's', T0)).toBeNull();
+        fs.appendFileSync(file, bytes.subarray(cut));
+        expect(scan.of('claude', file, 's', T0)).toBe('goal');
+        write(file, [use(T0, 'y', 'Bash', {})]);
+        expect(scan.of('claude', file, 's', T0)).toBeNull();
+    });
+
+    it('has nothing to say about another agent or a missing file', () => {
+        const scan = new OngoingScan();
+        expect(scan.of('claude', path.join(dir, 'gone.jsonl'), 's')).toBeNull();
+        const file = path.join(dir, 'p.jsonl');
+        write(file, [goal(T0, { met: false, condition: 'x' })]);
+        expect(scan.of('pi', file, 's')).toBeNull();
+    });
+});
+
+describe('Codex', () => {
+    const rolloutIn = (home: string) => {
+        const d = path.join(home, 'sessions', '2026', '11', '30');
+        fs.mkdirSync(d, { recursive: true });
+        return path.join(d, 'rollout-2026-11-30T10-00-00-019a.jsonl');
+    };
+
+    it('finds the Codex home of a rollout', () => {
+        const home = path.join(dir, '.codex');
+        expect(codexHomeOf(rolloutIn(home))).toBe(home);
+        expect(codexHomeOf(path.join(dir, 'elsewhere.jsonl'))).toBeNull();
+    });
+
+    it("reads the thread's goal from goals_1.sqlite", () => {
+        const home = path.join(dir, '.codex');
+        const file = rolloutIn(home);
+        write(file, [{ type: 'session_meta', payload: { id: 't1' } }]);
+        const db = new Database(path.join(home, 'goals_1.sqlite'));
+        db.exec(
+            "CREATE TABLE thread_goals (thread_id TEXT PRIMARY KEY NOT NULL, goal_id TEXT NOT NULL, objective TEXT NOT NULL, status TEXT NOT NULL, token_budget INTEGER, tokens_used INTEGER NOT NULL DEFAULT 0, time_used_seconds INTEGER NOT NULL DEFAULT 0, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL)"
+        );
+        db.pragma('journal_mode = WAL');
+        const set = db.prepare("INSERT OR REPLACE INTO thread_goals VALUES (?, 'g', 'ship it', ?, NULL, 0, 0, 0, ?)");
+        set.run('t1', 'active', T0);
+        const scan = new OngoingScan();
+        expect(codexGoalStatus(home, 't1')).toEqual({ status: 'active', at: T0 });
+        expect(scan.of('codex', file, 't1', T0 + 60_000)).toBe('goal');
+        expect(scan.of('codex', file, 'other', T0 + 60_000)).toBeNull();
+        expect(scan.of('codex', file, 't1', T0 + GOAL_STALE_MS)).toBeNull();
+        set.run('t1', 'paused', T0);
+        expect(scan.of('codex', file, 't1', T0 + 60_000)).toBeNull();
+        set.run('t1', 'complete', T0);
+        expect(scan.of('codex', file, 't1', T0 + 60_000)).toBeNull();
+        db.close();
+    });
+
+    it("follows the rollout's thread_goal_updated where there is no goals database", () => {
+        const home = path.join(dir, '.codex');
+        const file = rolloutIn(home);
+        const scan = new OngoingScan();
+        const ev = (status: string) => ({ timestamp: iso(T0), type: 'event_msg', payload: { type: 'thread_goal_updated', thread_id: 't1', goal: { objective: 'x', status } } });
+        write(file, [ev('active')]);
+        expect(scan.of('codex', file, 't1', T0 + 60_000)).toBe('goal');
+        write(file, [ev('complete')], true);
+        expect(scan.of('codex', file, 't1', T0 + 60_000)).toBeNull();
+    });
+});
