@@ -52,6 +52,15 @@ func popShadeNear(p *theme.Palette) ui.Color {
 	return ui.RGBA(20, 22, 30, 0.06)
 }
 
+// rowMenuHover is an action menu's row under the pointer (the sidebar's
+// More menu): Magpie's .row-menu hovers in --pill, a neutral grey.
+func rowMenuHover(p *theme.Palette) ui.Color {
+	if p.Sel.A != 0 {
+		return p.Muted
+	}
+	return rowHover(p)
+}
+
 // menuHover is a menu or picker row under the pointer: Magpie's --sel, the
 // accent's faint wash, where a list row in a card takes rowHover's grey.
 func menuHover(p *theme.Palette) ui.Color {

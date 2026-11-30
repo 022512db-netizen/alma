@@ -315,10 +315,11 @@ func (a *App) palSetExternal(on bool) {
 	pmLocalSet("alma-show-external-threads", on)
 }
 
-// pmItemLook is a menu row: menuHover's wash (Magpie's --sel), fading in.
+// pmItemLook is a menu row: Magpie's .row-menu .rm-item, whose hover is the
+// neutral --pill (--sel's accent wash is a picker's chosen row), fading in.
 func pmItemLook(b ui.Element, p *theme.Palette) {
 	if b.Hovered() {
-		b.Background(menuHover(p))
+		b.Background(rowMenuHover(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 }

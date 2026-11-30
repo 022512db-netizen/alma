@@ -56,3 +56,14 @@ func TestLightCanvasPalette(t *testing.T) {
 		t.Fatal("dark must draw the pane in its own palette")
 	}
 }
+
+// The More menu is Magpie's .row-menu: its row hovers in the neutral
+// --pill, not --sel's accent wash (a picker's chosen row).
+func TestRowMenuHoverIsPill(t *testing.T) {
+	if got := rowMenuHover(paletteLight); got != ui.Hex("#f1f1f4") {
+		t.Fatalf("light row-menu hover %v, want --pill #f1f1f4", got)
+	}
+	if got := rowMenuHover(paletteDark); got != ui.Hex("#2d2d33") {
+		t.Fatalf("dark row-menu hover %v, want --pill #2d2d33", got)
+	}
+}
