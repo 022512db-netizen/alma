@@ -101,6 +101,14 @@ func (t *turn) writeEndState(resp *nodebridge.TurnFinishResponse) {
 			req.Written = true
 		}
 	}
+	if t.localNotice != nil {
+		// G7 (d) step 4 part 2: a Node-less automated turn's failure notice.
+		if ok {
+			t.writeFailureNotice(ctx, t.localNotice)
+		} else {
+			localGap(t, "the end state was not written: the automated turn's failure notice is not written")
+		}
+	}
 	if ok && len(resp.GenerationError) > 0 {
 		if err := t.r.Threads.Broadcast(ctx, "generation_error", resp.GenerationError, nil); err != nil {
 			log.Printf("[turns] go turn %s: generation_error: %v (Node sends it)", t.p.TurnID, err)

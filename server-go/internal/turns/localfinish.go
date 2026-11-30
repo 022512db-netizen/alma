@@ -23,11 +23,15 @@ package turns
 //     half: with a follow-up, Go drops the steering queue (SteerDrop) and
 //     starts the follow-up on the turn's model.
 //
-// Part 2 (logged "[local-finish] gap: …", nothing is sent in its place):
+// Part 2, done: the captured error's formatGenerationError text
+// (formaterror.go) and the automated turn's failure notice (cron,
+// background-resume, steering-followup, team: writeFailureNotice, between
+// the end state and generation_error on the error path, after the captured
+// branch's generation_error on the other).
+//
+// Part 2, left (logged "[local-finish] gap: …", nothing is sent in its place):
 // the retry shell (an error ends the turn; Node's would retry a retryable
-// one), the captured error's formatGenerationError text (the public
-// message is sent), the automated turn's failure notice, the live
-// compaction's persist, a row with images (no message_updated), a row
+// one), the live compaction's persist, a row with images (no message_updated), a row
 // Go's finalize declined, and the stop of a Node-less turn (the stop path
 // still asks Node). The idle entry does not mark a turn NodeLess until
 // those are Go's or the turn needs none of them (step 5).
@@ -40,6 +44,7 @@ import (
 	"log"
 	"math"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -178,6 +183,7 @@ func (t *turn) localTurnFinish(ctx context.Context, b localBridge, req nodebridg
 // localErrorEnd is finalizeTurnError's terminal end (no retry: part 2).
 func (t *turn) localErrorEnd(e *nodebridge.TurnError) *nodebridge.TurnFinishResponse {
 	resp := &nodebridge.TurnFinishResponse{OK: true}
+	t.localNotice = nil
 	if t.localTakenOver() {
 		return resp // the thread is a newer turn's: no error over it
 	}
@@ -186,15 +192,31 @@ func (t *turn) localErrorEnd(e *nodebridge.TurnError) *nodebridge.TurnFinishResp
 		return resp
 	}
 	localGap(t, "the error ends the turn without the retry shell")
-	resp.GenerationError = jsonx.Marshal(t.localErrorPayload(e))
-	t.localFailureNoticeGap()
+	g, pub := t.localErrorPayload(e)
+	resp.GenerationError = jsonx.Marshal(g)
+	if src := t.localSource(); isAutomatedFailureNoticeSource(src) {
+		// Node's end state, then the notice, then generation_error
+		// (writeEndState).
+		t.localNotice = failureNoticeText(src, valueJS16(pub.Val("message")))
+	}
 	return resp
 }
 
-// localErrorPayload is finalizeTurnError's generationError.
-func (t *turn) localErrorPayload(e *nodebridge.TurnError) *jsonx.Object {
-	p := t.p
+// localErrorPayload is finalizeTurnError's generationError, and the
+// public error it carries.
+func (t *turn) localErrorPayload(e *nodebridge.TurnError) (*jsonx.Object, *jsonx.Object) {
 	pub := publicGenerationError(e, time.Now())
+	o := t.localErrorHead()
+	o.Set("providerId", t.p.ProviderID)
+	o.Set("error", pub.Val("message"))
+	o.Set("details", pub)
+	return o, pub
+}
+
+// localErrorHead is the generation_error fields both of Node's paths send
+// first: threadId, source, cronRunId, cronAttemptId, model.
+func (t *turn) localErrorHead() *jsonx.Object {
+	p := t.p
 	o := jsonx.NewObject()
 	o.Set("threadId", p.ThreadID)
 	if f := p.GoEntered; f != nil {
@@ -209,17 +231,24 @@ func (t *turn) localErrorPayload(e *nodebridge.TurnError) *jsonx.Object {
 		}
 	}
 	o.Set("model", modelString(p))
-	o.Set("providerId", p.ProviderID)
-	o.Set("error", pub.Val("message"))
-	o.Set("details", pub)
 	return o
 }
 
-func (t *turn) localFailureNoticeGap() {
-	if f := t.p.GoEntered; f != nil && f.HasSource {
-		if src, _ := f.Source.(string); src == "cron" || src == "heartbeat" || src == "recovery" {
-			localGap(t, "the automated turn's failure notice is not written")
-		}
+// writeFailureNotice is persistGenerationFailureNoticeForAutomatedTurn
+// past its source check: the notice row (genfail-<ms>, appended to the
+// active path, metadata turnEndReason 'error'), the rearview's End '!',
+// message_added.
+func (t *turn) writeFailureNotice(ctx context.Context, text js16) {
+	if t.r.FailureNotice == nil {
+		localGap(t, "the automated turn's failure notice is not written")
+		return
+	}
+	uiID := "genfail-" + strconv.FormatInt(time.Now().UnixMilli(), 10)
+	if !t.r.FailureNotice(ctx, t.p.ThreadID, uiID, text.Value()) {
+		return
+	}
+	if t.r.Rearview != nil {
+		t.r.Rearview.End(t.rearviewKey(), rearviewFail)
 	}
 }
 
@@ -364,14 +393,18 @@ func (t *turn) localSuccess(ctx context.Context, o *nodebridge.TurnOutcome, capt
 	}
 
 	if captured != nil {
-		if t.localTakenOver() {
-			return resp
+		// finalizeTurn's captured branch, before its takeover check: the
+		// formatted error (no providerId, no details), then the notice.
+		localGap(t, "the captured error ends the turn without the retry shell")
+		text := formatCapturedError(captured)
+		g := t.localErrorHead()
+		g.Set("error", text.Value())
+		if err := t.r.Threads.Broadcast(ctx, "generation_error", jsonx.Marshal(g), nil); err != nil {
+			log.Printf("[local-finish] turn %s: generation_error: %v", p.TurnID, err)
 		}
-		localGap(t, "the captured error ends the turn without the retry shell (public message, not formatGenerationError)")
-		resp.GenerationError = jsonx.Marshal(t.localErrorPayload(captured))
-		t.localFailureNoticeGap()
-		resp.EndState = t.localEndStateID()
-		return resp
+		if src := t.localSource(); isAutomatedFailureNoticeSource(src) {
+			t.writeFailureNotice(ctx, failureNoticeText(src, text))
+		}
 	}
 	if !t.localTakenOver() {
 		resp.EndState = t.localEndStateID()

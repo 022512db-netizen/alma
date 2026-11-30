@@ -220,10 +220,14 @@ type Runner struct {
 	// BroadcastRow the finalized row as message_updated sends it (nil: a
 	// row Go does not broadcast), EstimateContext the turn-end estimate
 	// of the thread's context (no inputTokens).
-	Rearview        RearviewLedger
-	ReplyNotify     func(threadID, messageID, overview string)
-	SteerDrop       func(threadID string)
-	BroadcastRow    func(ctx context.Context, rowID string) *jsonx.Object
+	Rearview     RearviewLedger
+	ReplyNotify  func(threadID, messageID, overview string)
+	SteerDrop    func(threadID string)
+	BroadcastRow func(ctx context.Context, rowID string) *jsonx.Object
+	// FailureNotice writes an automated turn's failure notice row
+	// (threadshttp.FailureNotice): its index and message_added; false:
+	// nothing was written.
+	FailureNotice   func(ctx context.Context, threadID, uiID string, text any) bool
 	EstimateContext func(ctx context.Context, threadID, systemPrompt string) (float64, error)
 	// HostZone is Intl's resolvedOptions().timeZone as Node reads it
 	// (threadshttp.HostZone), for the memory step's hostZone.
@@ -882,6 +886,9 @@ type turn struct {
 	// localAbortReason (localbridge.go): a Node-less turn's watchdog reason,
 	// bt.abortReason.
 	localAbortReason string
+	// localNotice (localfinish.go): a Node-less automated turn's failure
+	// notice, written between its end state and its generation_error.
+	localNotice js16
 }
 
 func (t *turn) abort() {

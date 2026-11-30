@@ -872,6 +872,13 @@ func New(cfg Config) *Server {
 			tr.TurnRows = ths // G7 (d) step 2: the assistant row's first/stopped ops
 			// G7 (d) step 4: a Node-less turn's message_updated and estimate.
 			tr.BroadcastRow = ths.TurnAssistantForBroadcast
+			// G7 (d) step 4 part 2: an automated Node-less turn's failure notice.
+			tr.FailureNotice = func(ctx context.Context, threadID, uiID string, text any) bool {
+				push := func(ctx context.Context, typ string, data any) error {
+					return s.Threads.Broadcast(ctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
+				}
+				return ths.FailureNotice(ctx, threadID, uiID, text, push)
+			}
 			tr.EstimateContext = func(ctx context.Context, threadID, systemPrompt string) (float64, error) {
 				db := s.DB()
 				if db == nil {
