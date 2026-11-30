@@ -35,7 +35,8 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 	collapsed := !a.sidebarShown
 	card := ui.Column(c.Key("sbCard")).Absolute().Left(sidebarMargin).Top(sidebarMargin).Bottom(sidebarMargin).Width(a.sb.width).
 		Background(p.Card).Border(1, p.CardEdge).Radius(n1WindowCardRadius()).
-		Shadow(0, 8, 32, -12, p.CardShadow).Clip()
+		Clip()
+	sbCardShadow(card, p)
 	w3Card(card) // w3_retro.go: the flush Explorer pane
 	if op < 1 {
 		card.Opacity(op)
@@ -508,4 +509,18 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(b[i:])
+}
+
+// sbCardShadow lifts a floating sidebar card off the window: a hairline
+// contact shadow under a short, faint ambient one. The old single
+// 0 8 32 -12 slate/0.35 laid a ~30pt grey haze over the white main pane
+// next to the card and pooled in the 8pt window gutter, where the window
+// edge cut it off — it read as dirt, not depth. This one is gone within
+// the gutter. Before w3Card, whose flat retro chrome drops it.
+func sbCardShadow(card ui.Element, p *theme.Palette) {
+	if p.Dark {
+		card.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.25)).Shadow(0, 6, 16, -8, ui.RGBA(0, 0, 0, 0.35))
+		return
+	}
+	card.Shadow(0, 1, 2, 0, ui.RGBA(15, 23, 42, 0.04)).Shadow(0, 6, 16, -8, ui.RGBA(15, 23, 42, 0.07))
 }

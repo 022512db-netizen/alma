@@ -557,7 +557,8 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 	}
 	card := ui.Column(c.Key("sbCard")).Absolute().Left(sidebarMargin).Top(sidebarMargin).Bottom(sidebarMargin).Width(s.width).
 		Background(p.Card).Border(1, p.CardEdge).Radius(n1WindowCardRadius()).
-		Shadow(0, 8, 32, -12, p.CardShadow).Clip()
+		Clip()
+	sbCardShadow(card, p)
 	w3ProjCard(card) // w3_retro.go: the flush Explorer pane
 	if op < 1 {
 		card.Opacity(op)

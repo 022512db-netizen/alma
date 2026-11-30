@@ -27,7 +27,7 @@ type Palette struct {
 
 	// Measured from the Electron renderer (scripts/reference.mjs).
 	CardEdge      ui.Color // the floating sidebar's and rail's 1px edge
-	CardShadow    ui.Color // the floating sidebar's 0 8 32 -12 shadow
+	CardShadow    ui.Color // a floating pill's shadow (the sidebar card: sbCardShadow)
 	RowFg         ui.Color // an unselected sidebar row's title
 	CodeBlockBg   ui.Color
 	CodeBlockEdge ui.Color

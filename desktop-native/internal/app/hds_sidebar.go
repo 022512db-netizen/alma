@@ -145,7 +145,8 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 	sel := a.hdsSelected()
 	card := ui.Column(c.Key("hdsCard")).Absolute().Left(sidebarMargin).Top(sidebarMargin).Bottom(sidebarMargin).Width(a.sb.width).
 		Background(p.Card).Border(1, p.CardEdge).Radius(n1WindowCardRadius()). // concentric with the window on every macOS (was 26-sidebarMargin)
-		Shadow(0, 8, 32, -12, p.CardShadow).Clip()
+		Clip()
+	sbCardShadow(card, p)
 	w3Card(card) // w3_retro.go: the flush Explorer pane, as Alma's own sidebar
 	if op < 1 {
 		card.Opacity(op)
