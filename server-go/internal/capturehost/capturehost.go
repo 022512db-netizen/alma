@@ -25,6 +25,7 @@ package capturehost
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -352,6 +353,49 @@ func (s *Service) capture(w http.ResponseWriter, r *http.Request, body []byte, o
 }
 
 // drop forgets h here and in Node (if host === h) host = null.
+// ErrNoHost: no native app has registered with Go (none runs, or Node
+// holds the registration).
+var ErrNoHost = errors.New("the Alma app's screen capture is not registered")
+
+// ScreenShot is nativeScreenShot for the primary display: the native
+// app's JPEG (POST <url>/screen/shot), its long edge at most maxWidth,
+// without the pointer. Windows and Linux X11 serve it (sl_winscreen.go,
+// sl_x11screen.go); the headless server has no screen of its own there.
+func (s *Service) ScreenShot(ctx context.Context, maxWidth int, quality float64) ([]byte, error) {
+	s.mu.Lock()
+	h := s.host
+	s.mu.Unlock()
+	if h == nil {
+		return nil, ErrNoHost
+	}
+	body := fmt.Sprintf(`{"maxWidth":%d,"quality":%s,"cursor":false}`, maxWidth, strconv.FormatFloat(quality, 'f', -1, 64))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.url+"/screen/shot", strings.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set(TokenHeader, h.token)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := s.client().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode != http.StatusOK {
+		var b struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(data, &b) == nil && b.Error != "" {
+			return nil, errors.New(b.Error)
+		}
+		return nil, fmt.Errorf("the Alma app failed (%d)", res.StatusCode)
+	}
+	return data, nil
+}
+
 func (s *Service) nodeUp() bool { return s.NodeUp == nil || s.NodeUp() }
 
 // postKeepAwake is postKeepAwake() with no blockers started: what an

@@ -650,3 +650,56 @@ func TestBindErrorsMatchNode(t *testing.T) {
 		t.Fatal("row written")
 	}
 }
+
+// Off macOS the native app's /screen/shot is the screen (Discord:
+// bennyshi2020): before it, Windows recorded sessions with no frames.
+func TestHostShotOffMacOS(t *testing.T) {
+	var asked []int
+	var mu sync.Mutex
+	h := newHarness(t, nil, func(o *Options) {
+		o.GOOS = "windows"
+		o.HostShot = func(ctx context.Context, maxWidth int, quality float64) ([]byte, error) {
+			mu.Lock()
+			asked = append(asked, maxWidth)
+			mu.Unlock()
+			p, err := o.Shot(ctx, filepath.Join(t.TempDir(), "x.jpg"), maxWidth, quality)
+			if err != nil {
+				return nil, err
+			}
+			return os.ReadFile(p)
+		}
+	})
+	h.r.Start()
+	h.settle()
+	h.clock.advance(120 * time.Second)
+	h.settle()
+	files := h.rows(`SELECT file_path FROM activity_snapshots`)
+	if len(files) == 0 {
+		t.Fatalf("no snapshot; logs: %v", h.logs)
+	}
+	for _, f := range files {
+		if b, err := os.ReadFile(f); err != nil || len(b) < 2 || b[0] != 0xff || b[1] != 0xd8 {
+			t.Fatalf("snapshot %s is not the app's JPEG (%v)", f, err)
+		}
+	}
+	if !h.logged(hostCaptureLog) || h.logged(errNoScreenSource) {
+		t.Fatalf("logs: %v", h.logs)
+	}
+	mu.Lock()
+	n := len(asked)
+	mu.Unlock()
+	if n == 0 {
+		t.Fatal("the app was never asked")
+	}
+	// The app gone: the frame is skipped, with why.
+	h.r.mu.Lock()
+	h.r.opt.HostShot = func(context.Context, int, float64) ([]byte, error) {
+		return nil, fmt.Errorf("the Alma app's screen capture is not registered")
+	}
+	h.r.mu.Unlock()
+	h.clock.advance(120 * time.Second)
+	h.settle()
+	if !h.logged(errNoScreenSource + " (the Alma app's screen capture is not registered)") {
+		t.Fatalf("logs: %v", h.logs)
+	}
+}

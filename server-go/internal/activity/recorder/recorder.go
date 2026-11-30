@@ -51,6 +51,7 @@ const (
 	swiftCompileTimeout          = 120 * time.Second
 	errNoScreenSource            = "no screen source available"
 	nativeCaptureLog             = "[ActivityRecorder] using native ScreenCaptureKit daemon for capture"
+	hostCaptureLog               = "[ActivityRecorder] capturing through the Alma app"
 	compareCaptureQuality        = 0.4
 	inputMonitorAccessibilityMsg = "[ActivityRecorder] input monitor died — grant Accessibility permission in System Settings > Privacy & Security > Accessibility"
 )
@@ -113,6 +114,10 @@ type Options struct {
 	// answers the path it wrote. ShotAvailable is isAvailable().
 	Shot          func(ctx context.Context, out string, maxWidth int, quality float64) (string, error)
 	ShotAvailable func() bool
+	// HostShot is the native desktop app's JPEG of the primary display
+	// (capturehost's /screen/shot), off macOS: the headless server has no
+	// screen to capture there.
+	HostShot func(ctx context.Context, maxWidth int, quality float64) ([]byte, error)
 	// OCRBinary, InputMonitorBinary and BrowserTabBinary stand in for the
 	// compiled Swift helpers (tests); empty compiles them with swiftc.
 	OCRBinary, InputMonitorBinary, BrowserTabBinary string
@@ -191,6 +196,7 @@ type Recorder struct {
 	visualIdleTicks     int
 	captureInFlight     bool
 	useNative           int8 // 0 unknown, 1 in use, -1 unavailable
+	hostShotLogged      bool
 	snapshotsSinceOcr   int
 	screenLocked        bool
 	front               frontmost
@@ -1078,6 +1084,7 @@ func (r *Recorder) capture(trigger string, compareFirst bool, ts float64) (err e
 func (r *Recorder) captureScreen(compareOnly bool) (*bitmap, string, error) {
 	r.mu.Lock()
 	native := r.shouldTryNative()
+	hostShot := r.opt.GOOS != "darwin" && r.opt.HostShot != nil && r.cfg.captureFormatIsJPGStr
 	quality := math.Max(0.1, math.Min(1, r.cfg.jpegQuality/100))
 	tmp := r.captureTmpDir()
 	r.mu.Unlock()
@@ -1091,8 +1098,47 @@ func (r *Recorder) captureScreen(compareOnly bool) (*bitmap, string, error) {
 		r.mu.Unlock()
 		r.logf("[ActivityRecorder] native capture unavailable, falling back to desktopCapturer: %v", err)
 	}
+	if hostShot {
+		return r.captureViaHost(compareOnly, quality, tmp)
+	}
 	// The headless server's desktopCapturer lists no screen.
 	return nil, "", errors.New(errNoScreenSource)
+}
+
+// captureViaHost is the native app's frame, as the daemon's is taken.
+func (r *Recorder) captureViaHost(compareOnly bool, quality float64, tmp string) (*bitmap, string, error) {
+	maxWidth := fullCaptureMaxLongEdge
+	if compareOnly {
+		maxWidth = max(cmpWidth, cmpHeight)
+		quality = compareCaptureQuality
+	}
+	ctx, cancel := context.WithTimeout(r.ctx, 15*time.Second)
+	defer cancel()
+	data, err := r.opt.HostShot(ctx, maxWidth, quality)
+	if err != nil {
+		return nil, "", fmt.Errorf("%s (%v)", errNoScreenSource, err)
+	}
+	img := decodeImage(data)
+	if img == nil {
+		return nil, "", fmt.Errorf("%s (the Alma app's picture did not decode)", errNoScreenSource)
+	}
+	r.mu.Lock()
+	if !r.hostShotLogged {
+		r.hostShotLogged = true
+		r.logf("%s", hostCaptureLog)
+	}
+	r.mu.Unlock()
+	if compareOnly {
+		return img, "", nil
+	}
+	if err := os.MkdirAll(tmp, 0o755); err != nil {
+		return nil, "", err
+	}
+	out := filepath.Join(tmp, "cap-"+randomUUID()[:8]+".jpg")
+	if err := os.WriteFile(out, data, 0o644); err != nil {
+		return nil, "", err
+	}
+	return img, out, nil
 }
 
 func (r *Recorder) captureViaNativeDaemon(compareOnly bool, quality float64, tmp string) (*bitmap, string, error) {
@@ -1338,18 +1384,28 @@ func (r *Recorder) pollFrontmostWindow() {
 		defer cancel()
 		var out string
 		var err error
-		if r.opt.FocusPoll != nil {
+		native := false
+		if r.opt.FocusPoll == nil && p == "win32" {
+			out, native, err = frontmostAppNative() // focus_windows.go
+		}
+		switch {
+		case native:
+		case r.opt.FocusPoll != nil:
 			out, err = r.opt.FocusPoll(ctx)
-		} else if p == "win32" {
+		case p == "win32":
 			cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", winFrontmostScriptB64)
 			var so, se strings.Builder
 			cmd.Stdout, cmd.Stderr = &so, &se
 			err = cmd.Run()
 			out = so.String()
-			if err != nil && se.Len() > 0 {
-				err = errors.New(se.String())
+			// Its stderr may be the CLIXML of a progress stream, not why it
+			// failed: a killed probe says it did not answer in time.
+			if se := strings.TrimSpace(se.String()); err != nil && ctx.Err() != nil {
+				err = fmt.Errorf("no answer within %v", focusPollTimeout)
+			} else if err != nil && se != "" && !strings.HasPrefix(se, "#< CLIXML") {
+				err = errors.New(se)
 			}
-		} else {
+		default:
 			out, err = runOut(ctx, "xdotool", "getactivewindow", "getwindowname")
 		}
 		r.mu.Lock()

@@ -281,3 +281,37 @@ func TestIdleRegistration(t *testing.T) {
 		`{"path":"`+esc(filepath.Join(s2.TempDir(), "Alma 2026-03-04 at 05.06.07.png"))+`","bytes":7}`)
 	_ = f2
 }
+
+func TestScreenShot(t *testing.T) {
+	s := &Service{}
+	if _, err := s.ScreenShot(context.Background(), 1920, 0.7); !errors.Is(err, ErrNoHost) {
+		t.Fatalf("no host: %v", err)
+	}
+	var got map[string]any
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/screen/shot" || r.Header.Get(TokenHeader) != "tok-0123456789abcdef" {
+			http.Error(w, "no", 403)
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		if got["maxWidth"] == 64.0 {
+			w.WriteHeader(500)
+			_, _ = io.WriteString(w, `{"error":"Windows is showing its lock screen","code":"locked"}`)
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write([]byte{0xff, 0xd8, 0xff, 0xd9})
+	}))
+	defer app.Close()
+	s.host = &host{url: app.URL, token: "tok-0123456789abcdef"}
+	b, err := s.ScreenShot(context.Background(), 1920, 0.7)
+	if err != nil || len(b) != 4 || b[0] != 0xff {
+		t.Fatalf("shot: %v %v", b, err)
+	}
+	if got["maxWidth"] != 1920.0 || got["quality"] != 0.7 || got["cursor"] != false {
+		t.Fatalf("request: %v", got)
+	}
+	if _, err := s.ScreenShot(context.Background(), 64, 0.4); err == nil || err.Error() != "Windows is showing its lock screen" {
+		t.Fatalf("error: %v", err)
+	}
+}

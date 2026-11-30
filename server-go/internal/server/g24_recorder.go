@@ -37,6 +37,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/activity"
 	"github.com/yetone/alma/server-go/internal/activity/recorder"
+	"github.com/yetone/alma/server-go/internal/capturehost"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -148,6 +149,13 @@ func (s *Server) goRecorder(ctx context.Context) (*recorder.Recorder, error) {
 			return cu.ShotDisplay(out, maxWidth, quality)
 		},
 		ShotAvailable: cu.Available,
+		// Off macOS the native app takes the picture (Discord: bennyshi2020).
+		HostShot: func(ctx context.Context, maxWidth int, quality float64) ([]byte, error) {
+			if s.Capture == nil {
+				return nil, capturehost.ErrNoHost
+			}
+			return s.Capture.ScreenShot(ctx, maxWidth, quality)
+		},
 		DailySummary: func(ctx context.Context, key string) error {
 			if err := s.Activity.DailySummary(ctx, key); errors.Is(err, activity.ErrDeferred) {
 				return recorder.ErrSummaryDeferred

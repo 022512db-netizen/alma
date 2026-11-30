@@ -26,6 +26,7 @@
 
 import { execFile, spawn, ChildProcess } from 'child_process';
 import { desktopCapturer, nativeImage, powerMonitor, screen as electronScreen } from '../headless/electron-shim';
+import { hasNativeHost, nativeScreenShot } from '../window-capture-native-host';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -1261,8 +1262,35 @@ export class ActivityRecorderService {
                 console.warn('[ActivityRecorder] native capture unavailable, falling back to desktopCapturer:', err instanceof Error ? err.message : err);
             }
         }
+        if ((process.platform === 'win32' || process.platform === 'linux') && this.config.captureFormat === 'jpg' && hasNativeHost()) {
+            return this.captureViaNativeHost(opts);
+        }
         return { image: await this.captureViaDesktopCapturer(opts), jpegPath: null };
     }
+
+    /** The native desktop app's JPEG of the primary display (its capture
+     *  host's /screen/shot): the headless server lists no screen of its own
+     *  on Windows and Linux (Discord: bennyshi2020). */
+    private async captureViaNativeHost(opts: { compareOnly?: boolean }): Promise<{ image: Electron.NativeImage; jpegPath: string | null }> {
+        const maxWidth = opts.compareOnly ? Math.max(CMP_SIZE.width, CMP_SIZE.height) : FULL_CAPTURE_MAX_LONG_EDGE;
+        const quality = opts.compareOnly ? 0.4 : Math.max(0.1, Math.min(1, this.config.jpegQuality / 100));
+        const shot = await nativeScreenShot({ maxWidth, quality, cursor: false });
+        const buf = Buffer.from(shot.data, 'base64');
+        const image = nativeImage.createFromBuffer(buf);
+        if (image.isEmpty()) throw new Error("no screen source available (the Alma app's picture did not decode)");
+        if (!this.hostCaptureLogged) {
+            this.hostCaptureLogged = true;
+            console.log('[ActivityRecorder] capturing through the Alma app');
+        }
+        if (opts.compareOnly) return { image, jpegPath: null };
+        const dir = this.captureTmpDir();
+        await fs.promises.mkdir(dir, { recursive: true });
+        const outPath = path.join(dir, `cap-${randomUUID().slice(0, 8)}.jpg`);
+        await fs.promises.writeFile(outPath, buf);
+        return { image, jpegPath: outPath };
+    }
+
+    private hostCaptureLogged = false;
 
     private shouldTryNativeCapture(): boolean {
         if (this.useNativeCapture === false) return false;
@@ -1414,12 +1442,14 @@ export class ActivityRecorderService {
                         if (err) {
                             if (!this.focusPollWarned) {
                                 this.focusPollWarned = true;
-                                console.warn(
-                                    '[ActivityRecorder] Windows frontmost-window poll failed:',
-                                    String(stderr || err.message)
-                                        .trim()
-                                        .slice(0, 400)
-                                );
+                                // stderr may be a progress stream's CLIXML, not why it failed.
+                                const se = String(stderr || '').trim();
+                                const why = (err as { killed?: boolean }).killed
+                                    ? 'no answer within 2.5s'
+                                    : se && !se.startsWith('#< CLIXML')
+                                      ? se
+                                      : err.message;
+                                console.warn('[ActivityRecorder] Windows frontmost-window poll failed:', why.trim().slice(0, 400));
                             }
                         } else if (stdout) {
                             const name = stdout.trim();
