@@ -78,11 +78,16 @@ type ltChunks struct {
 }
 
 type ltStore struct {
-	client      *api.Client
-	got         map[string]string
-	seen        map[string]ltSeen
-	queue       []string
-	pending     map[string]bool
+	client  *api.Client
+	got     map[string]string
+	seen    map[string]ltSeen
+	queue   []string
+	pending map[string]bool
+	// lt_motion.go, on the frame clock (c.Now): since, when a block still
+	// being translated was first drawn so; arrived, when a translation that
+	// came by a request was first drawn (zero until then).
+	since       map[string]time.Time
+	arrived     map[string]time.Time
 	failed      map[string]time.Time
 	skip        map[string]bool // the server: not to translate
 	langs       string          // source>target the store holds
@@ -134,6 +139,8 @@ func (st *ltStore) reset() {
 	st.seen = map[string]ltSeen{}
 	st.queue = nil
 	st.pending = map[string]bool{}
+	st.since = map[string]time.Time{}
+	st.arrived = map[string]time.Time{}
 	st.failed = map[string]time.Time{}
 	st.skip = map[string]bool{}
 	st.batches = map[int]*ltBatch{}
@@ -264,6 +271,16 @@ func (a *App) ltFrame() {
 				delete(st.docs, d)
 			}
 		}
+		for t := range st.since {
+			if !st.pending[t] {
+				delete(st.since, t)
+			}
+		}
+		for t := range st.arrived {
+			if st.seen[t].frame < st.frame-120 {
+				delete(st.arrived, t)
+			}
+		}
 	}
 	for id, b := range st.batches {
 		if !st.abandoned(b.texts) {
@@ -325,13 +342,48 @@ func (a *App) ltBlock(c *ui.Context, p *theme.Palette, o *markdown.Options, d *p
 	}
 	st.want(a, pieces)
 	got := 0
+	// since: the earliest ask of a block still being translated; arrived:
+	// the newest translation that came while on screen (lt_motion.go).
+	var since, arrived time.Time
+	now := c.Now()
 	for _, pc := range pieces {
-		if _, ok := st.got[pc.Text]; ok {
+		t := pc.Text
+		if _, ok := st.got[t]; ok {
 			got++
+			if at, ok := st.arrived[t]; ok {
+				if at.IsZero() {
+					at = now
+					st.arrived[t] = at
+				}
+				if now.Sub(at) >= ltFadeIn {
+					delete(st.arrived, t)
+				} else if at.After(arrived) {
+					arrived = at
+				}
+			}
+		}
+		if !st.pending[t] {
+			delete(st.since, t)
+			continue
+		}
+		at, ok := st.since[t]
+		if !ok {
+			at = now
+			st.since[t] = at
+		}
+		if since.IsZero() || at.Before(since) {
+			since = at
 		}
 	}
+	// The original, in a box of its own whatever comes, so its dim eases
+	// out on the same element it eased in on.
+	original := func() {
+		box := ui.Column(c.Key("lt-src")).AlignSelf(ui.Stretch)
+		box.Children(build)
+		ltShimmering(c, box, since)
+	}
 	if got == 0 {
-		build()
+		original()
 		return
 	}
 	lo := st.optsFor(o, p)
@@ -346,10 +398,16 @@ func (a *App) ltBlock(c *ui.Context, p *theme.Palette, o *markdown.Options, d *p
 			}
 			out = append(out[:pc.Start-l0], append([]string{ltIndent(lines[pc.Start], t)}, out[pc.End-l0+1:]...)...)
 		}
-		markdown.View(c.Key("lt-tr"), strings.Join(out, "\n"), &lo.plain)
+		tr := ui.Column(c.Key("lt-tr-box")).AlignSelf(ui.Stretch)
+		tr.Children(func() { markdown.View(c.Key("lt-tr"), strings.Join(out, "\n"), &lo.plain) })
+		if since.IsZero() {
+			ltFade(c, tr, arrived)
+		} else {
+			ltShimmering(c, tr, since) // a list with items still to come
+		}
 		return
 	}
-	build()
+	original()
 	var sb strings.Builder
 	prevItem := false
 	for _, pc := range pieces {
@@ -368,7 +426,9 @@ func (a *App) ltBlock(c *ui.Context, p *theme.Palette, o *markdown.Options, d *p
 		sb.WriteString(ltIndent(lines[pc.Start], t))
 		prevItem = item
 	}
-	ui.Row(c.Key("lt-bi")).AlignSelf(ui.Stretch).Margin(4, 0, 0, 0).Gap(9).Children(func() {
+	bi := ui.Row(c.Key("lt-bi")).AlignSelf(ui.Stretch).Margin(4, 0, 0, 0).Gap(9)
+	ltFade(c, bi, arrived)
+	bi.Children(func() {
 		ui.Column(c).Width(2).Shrink(0).AlignSelf(ui.Stretch).Radius(1).Background(p.MutedForeground.Alpha(.28))
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			markdown.View(c.Key("lt-bi-md"), sb.String(), &lo.muted)
@@ -575,6 +635,7 @@ func (a *App) ltSend(texts []string) {
 				}
 				if err == nil && i < len(r.Translations) && r.Translations[i] != nil && strings.TrimSpace(*r.Translations[i]) != "" {
 					st.got[t] = *r.Translations[i]
+					st.arrived[t] = time.Time{} // fades in when next drawn
 					continue
 				}
 				st.failed[t] = time.Now()
