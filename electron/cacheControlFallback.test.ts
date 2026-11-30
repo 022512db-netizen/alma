@@ -72,3 +72,52 @@ describe('cache_control fallback (Discord: dalek, Mistral through Magpie)', () =
         expect(calls).toBe(1);
     });
 });
+
+describe('cache_control refused inside a stream (Discord: dalek, Magpie keeping the connection alive)', () => {
+    beforeEach(() => resetCacheControlRefusals());
+
+    const sse = (text: string) =>
+        new Response(
+            new ReadableStream({
+                start(c) {
+                    const enc = new TextEncoder();
+                    // a keep-alive comment first, then the event split across chunks
+                    c.enqueue(enc.encode(': keep-alive\n\n'));
+                    c.enqueue(enc.encode(text.slice(0, 7)));
+                    c.enqueue(enc.encode(text.slice(7)));
+                    c.close();
+                },
+            }),
+            { status: 200, headers: { 'content-type': 'text/event-stream' } }
+        );
+
+    it('resends without the marker when the first event is an error naming it', async () => {
+        const sent: string[] = [];
+        const f = (async (_i: unknown, init?: RequestInit) => {
+            const b = String(init?.body);
+            sent.push(b);
+            if (b.includes('cache_control')) {
+                return sse(
+                    'data: {"error":{"message":"Remote magpie: Mistral: {\\"detail\\":[{\\"loc\\":[\\"body\\",\\"messages\\",0,\\"system\\",\\"cache_control\\"],\\"msg\\":\\"Extra inputs are not permitted\\"}]} (HTTP 422)","type":"api_error"}}\n\n'
+                );
+            }
+            return sse('data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n');
+        }) as typeof fetch;
+        const res = await wrapFetchWithCacheControlFallback(f)(URL_, { method: 'POST', body: body() });
+        expect(sent).toHaveLength(2);
+        expect(sent[1]).not.toContain('cache_control');
+        expect(await res.text()).toContain('"content":"hi"');
+    });
+
+    it('hands a stream that answers back whole, marker kept', async () => {
+        const sent: string[] = [];
+        const text = 'data: {"choices":[{"delta":{"content":"cache_control is fine"}}]}\n\ndata: [DONE]\n\n';
+        const f = (async (_i: unknown, init?: RequestInit) => {
+            sent.push(String(init?.body));
+            return sse(text);
+        }) as typeof fetch;
+        const res = await wrapFetchWithCacheControlFallback(f)(URL_, { method: 'POST', body: body() });
+        expect(sent).toHaveLength(1);
+        expect(await res.text()).toBe(': keep-alive\n\n' + text);
+    });
+});

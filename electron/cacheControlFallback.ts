@@ -45,6 +45,65 @@ export function stripCacheControl(body: Record<string, unknown>): boolean {
     return found;
 }
 
+/** The first `data:` line of an event stream, once a whole one has arrived. */
+function firstDataLine(text: string): string | undefined {
+    const end = text.lastIndexOf('\n');
+    if (end < 0) return undefined;
+    for (const line of text.slice(0, end).split('\n')) {
+        const t = line.replace(/\r$/, '');
+        if (t.startsWith('data:')) return t.slice(5).trim();
+    }
+    return undefined;
+}
+
+/**
+ * Reads an event stream up to its first event: whether that event is an
+ * error naming cache_control, and else the response, unchanged to its reader.
+ */
+async function peekStreamError(res: Response): Promise<{ refused: boolean; res: Response }> {
+    if (!res.body || !/text\/event-stream/i.test(res.headers.get('content-type') ?? '')) return { refused: false, res };
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    const dec = new TextDecoder();
+    let text = '';
+    let first: string | undefined;
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        text += dec.decode(value, { stream: true });
+        first = firstDataLine(text);
+        if (first !== undefined || text.length > 1 << 16) break;
+    }
+    if (first !== undefined && /cache_control/i.test(first)) {
+        let isError = false;
+        try {
+            const ev = JSON.parse(first) as Record<string, unknown>;
+            isError = !!ev && typeof ev === 'object' && ('error' in ev || ev.type === 'error');
+        } catch {
+            isError = /"error"/.test(first);
+        }
+        if (isError) {
+            reader.cancel().catch(() => {});
+            return { refused: true, res };
+        }
+    }
+    const body = new ReadableStream<Uint8Array>({
+        start(c) {
+            for (const ch of chunks) c.enqueue(ch);
+        },
+        async pull(c) {
+            const { done, value } = await reader.read();
+            if (done) c.close();
+            else c.enqueue(value);
+        },
+        cancel(reason) {
+            return reader.cancel(reason);
+        },
+    });
+    return { refused: false, res: new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers }) };
+}
+
 export function wrapFetchWithCacheControlFallback(baseFetch: typeof fetch): typeof fetch {
     return async (input, init) => {
         if (typeof init?.body !== 'string') return baseFetch(input, init);
@@ -60,6 +119,16 @@ export function wrapFetchWithCacheControlFallback(baseFetch: typeof fetch): type
             return stripCacheControl(bodyObj) ? baseFetch(input, { ...init, body: JSON.stringify(bodyObj) }) : baseFetch(input, init);
         }
         const res = await baseFetch(input, init);
+        if (res.ok && init.body.includes('cache_control')) {
+            // A relay that opened its stream before the upstream answered
+            // (Magpie, keeping the connection alive) sends the upstream's 4xx
+            // as the stream's first event, under a 200 (Discord: dalek).
+            const peeked = await peekStreamError(res);
+            if (!peeked.refused) return peeked.res;
+            stripCacheControl(bodyObj);
+            refused.add(key);
+            return baseFetch(input, { ...init, body: JSON.stringify(bodyObj) });
+        }
         if (res.ok || res.status < 400 || res.status >= 500) return res;
         const errText = await res
             .clone()

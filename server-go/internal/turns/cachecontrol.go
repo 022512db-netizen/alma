@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strings"
 	"sync"
 
 	"github.com/yetone/alma/server-go/ai/providerutils"
@@ -50,6 +51,16 @@ func CacheControlFallback(next providerutils.FetchFunc) providerutils.FetchFunc 
 			return next(withBody(req, raw))
 		}
 		res, err := next(withBody(req.Clone(req.Context()), raw))
+		if err == nil && res.StatusCode >= 200 && res.StatusCode < 300 && bytes.Contains(raw, cacheControlField) {
+			// A relay that opened its stream before the upstream answered
+			// (Magpie, keeping the connection alive) sends the upstream's
+			// 4xx as the stream's first event, under a 200 (Discord: dalek).
+			if !streamRefusesCacheControl(res) || !stripCacheControl(o) {
+				return res, nil
+			}
+			cacheControlRefuse(key)
+			return next(withBody(req.Clone(req.Context()), jsonx.Marshal(o)))
+		}
 		if err != nil || res.StatusCode < 400 || res.StatusCode >= 500 {
 			return res, err
 		}
@@ -66,6 +77,56 @@ func CacheControlFallback(next providerutils.FetchFunc) providerutils.FetchFunc 
 }
 
 var cacheControlRe = regexp.MustCompile(`(?i)cache_control`)
+
+var cacheControlField = []byte("cache_control")
+
+// streamRefusesCacheControl reads an event stream up to its first event:
+// true (the body closed) when that event is an error naming cache_control;
+// else the body is left to its reader as it came.
+func streamRefusesCacheControl(res *http.Response) bool {
+	if res.Body == nil || !strings.Contains(strings.ToLower(res.Header.Get("Content-Type")), "text/event-stream") {
+		return false
+	}
+	var head []byte
+	var first []byte
+	found := false
+	buf := make([]byte, 4096)
+	for !found && len(head) <= 1<<16 {
+		n, rerr := res.Body.Read(buf)
+		head = append(head, buf[:n]...)
+		if end := bytes.LastIndexByte(head, '\n'); end >= 0 {
+			for _, line := range bytes.Split(head[:end], []byte("\n")) {
+				line = bytes.TrimSuffix(line, []byte("\r"))
+				if d, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+					first, found = bytes.TrimSpace(d), true
+					break
+				}
+			}
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	if found && cacheControlRe.Match(first) {
+		isError := false
+		if v, err := jsonx.Parse(first); err == nil {
+			if ev, ok := jsonx.AsObject(v); ok {
+				isError = ev.Has("error") || ev.Val("type") == "error"
+			}
+		} else {
+			isError = bytes.Contains(first, []byte(`"error"`))
+		}
+		if isError {
+			res.Body.Close()
+			return true
+		}
+	}
+	res.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(head), res.Body), res.Body}
+	return false
+}
 
 var (
 	cacheControlMu       sync.Mutex

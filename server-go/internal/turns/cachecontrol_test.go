@@ -226,3 +226,33 @@ func TestCacheControlFallbackWiring(t *testing.T) {
 		}
 	}
 }
+
+// TestCacheControlRefusedInStream: Magpie, keeping the connection alive,
+// sends Mistral's 422 as the first event of a 200 stream (Discord: dalek).
+func TestCacheControlRefusedInStream(t *testing.T) {
+	resetCacheControlRefusals()
+	t.Cleanup(resetCacheControlRefusals)
+	var bodies []string
+	f := CacheControlFallback(func(req *http.Request) (*http.Response, error) {
+		b, _ := io.ReadAll(req.Body)
+		bodies = append(bodies, string(b))
+		sse := ": keep-alive\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n"
+		if strings.Contains(string(b), "cache_control") && !strings.Contains(string(b), "takes-it") {
+			sse = ": keep-alive\n\ndata: {\"error\":{\"message\":\"Remote magpie: Mistral: " + strings.ReplaceAll(ccRefusal, `"`, `\"`) + " (HTTP 422)\",\"type\":\"api_error\"}}\n\n"
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(sse)), Request: req}, nil
+	})
+	body := func(model string) string {
+		return `{"model":"` + model + `","messages":[{"role":"system","content":"s","cache_control":{"type":"ephemeral"}},{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}]}`
+	}
+	st, text := ccPost(t, f, "https://gw.example/v1/chat/completions", body("m"))
+	if st != 200 || len(bodies) != 2 || strings.Contains(bodies[1], "cache_control") || !strings.Contains(text, `"content":"ok"`) {
+		t.Fatalf("refused in stream: status %d, %d requests, last %q, answer %q", st, len(bodies), bodies[len(bodies)-1], text)
+	}
+	// a stream that answers is handed back whole, the marker kept
+	bodies = nil
+	_, text = ccPost(t, f, "https://gw.example/v1/chat/completions", body("takes-it"))
+	if len(bodies) != 1 || !strings.Contains(bodies[0], "cache_control") || !strings.HasPrefix(text, ": keep-alive\n\ndata: {\"choices\"") || !strings.HasSuffix(text, "[DONE]\n\n") {
+		t.Fatalf("answering stream: %d requests, answer %q", len(bodies), text)
+	}
+}
