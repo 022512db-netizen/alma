@@ -266,6 +266,45 @@ type ScreenLiveState struct {
 	// first), empty where it can't choose; DisplayID is the one shown.
 	Displays  []ScreenDisplay
 	DisplayID int
+	// Workspaces are the shown monitor's workspaces (Hyprland, Sway), in
+	// the bar's order; empty where the desktop has none to switch.
+	Workspaces []ScreenWorkspace
+}
+
+// ScreenWorkspace is one of the shown monitor's workspaces: ID is what
+// Workspace switches to it with, Apps its windows' apps.
+type ScreenWorkspace struct {
+	ID, Name string
+	Active   bool
+	Apps     []string
+}
+
+func parseWorkspaces(v any) []ScreenWorkspace {
+	arr, _ := v.([]any)
+	var out []ScreenWorkspace
+	for _, x := range arr {
+		m, ok := x.(map[string]any)
+		if !ok {
+			continue
+		}
+		w := ScreenWorkspace{Active: m["active"] == true}
+		w.ID, _ = m["id"].(string)
+		w.Name, _ = m["name"].(string)
+		if w.ID == "" {
+			continue
+		}
+		if w.Name == "" {
+			w.Name = w.ID
+		}
+		apps, _ := m["apps"].([]any)
+		for _, a := range apps {
+			if s, ok := a.(string); ok && s != "" {
+				w.Apps = append(w.Apps, s)
+			}
+		}
+		out = append(out, w)
+	}
+	return out
 }
 
 // ScreenDisplay is one of the remote computer's screens.
@@ -446,6 +485,9 @@ func (l *ScreenLive) receive(msg map[string]any) {
 			}
 			l.rtc.started()
 		}
+	case "workspaces":
+		ws := parseWorkspaces(msg["workspaces"])
+		l.set(func(st *ScreenLiveState) { st.Workspaces = ws })
 	case "pointer":
 		local := msg["phone"] == true
 		l.set(func(st *ScreenLiveState) { st.LocalPointer = local })
@@ -501,6 +543,13 @@ func (l *ScreenLive) Text(text string) { l.rtc.input(map[string]any{"type": "tex
 
 // Key presses a key by name, as "cmd+shift+left".
 func (l *ScreenLive) Key(key string) { l.rtc.input(map[string]any{"type": "key", "key": key}) }
+
+// Workspace shows one of the monitor's workspaces (an ID from Workspaces).
+func (l *ScreenLive) Workspace(id string) {
+	if l.sock != nil {
+		l.sock.send(map[string]any{"type": "workspace", "id": id})
+	}
+}
 
 // Clipboard sets the clipboard there; paste pastes it too.
 func (l *ScreenLive) Clipboard(text string, paste bool) {

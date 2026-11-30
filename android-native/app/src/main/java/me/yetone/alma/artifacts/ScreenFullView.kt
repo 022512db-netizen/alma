@@ -232,6 +232,9 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             } else if (live.displays.size > 1) {
                 ScreenDisplayMenu(live, side = 30.dp, modifier = Modifier.floatingChrome(CircleShape, tint = OverBlackGlass))
             }
+            if (live.bound && live.workspaces.size > 1) {
+                ScreenWorkspaceMenu(live, side = 30.dp, floating = true, modifier = Modifier.floatingChrome(CircleShape, tint = OverBlackGlass))
+            }
 
             if (live.hasPicture) {
                 ChromeCircle(

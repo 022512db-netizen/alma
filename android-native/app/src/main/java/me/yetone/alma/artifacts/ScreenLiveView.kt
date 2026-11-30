@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -228,6 +229,7 @@ private fun ScreenStatusLine(
         // one only its monitors, when it has several.
         if (live.windowsSupported) ScreenTargetPill(live, onClick = onPickTarget)
         else if (live.displays.size > 1) ScreenDisplayMenu(live)
+        if (live.bound && live.workspaces.size > 1) ScreenWorkspaceMenu(live)
         if (live.rtcActive) ScreenQualityMenu(live)
         if (live.hasPicture) ScreenPointerModeButton(live)
         if (live.audioTrack != null) ScreenSoundButton(live)
@@ -368,6 +370,48 @@ fun ScreenDisplayMenu(live: ScreenLiveModel, side: Dp = 28.dp, modifier: Modifie
                 }
             },
             // iOS 26 grows the menu over its button.
+            alignment = Alignment.TopEnd,
+        )
+    }
+}
+
+// MARK: - Workspaces
+
+/** The shown monitor's workspaces (Hyprland, Sway), like the bar on that
+ *  desk: the label is the one on screen, the menu switches to another. */
+@Composable
+fun ScreenWorkspaceMenu(live: ScreenLiveModel, side: Dp = 28.dp, floating: Boolean = false, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val current = live.workspaces.firstOrNull { it.active }
+    Box(modifier) {
+        Box(
+            Modifier.defaultMinSize(minWidth = side, minHeight = side)
+                .clickable(remember { MutableInteractionSource() }, null) { open = true }
+                .semanticsLabel("Workspace"),
+            contentAlignment = Alignment.Center,
+        ) {
+            val label = Modifier.padding(horizontal = if (floating) 10.dp else 4.dp)
+            Box(
+                if (floating) label
+                else label.border(1.dp, Theme.Text.secondary.copy(alpha = 0.5f), RoundedCornerShape(6.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
+            ) {
+                T(current?.name ?: "–", IosFont.footnote.semibold, Theme.Text.primary, maxLines = 1)
+            }
+        }
+        IosMenu(
+            open, { open = false },
+            live.workspaces.map { w ->
+                MenuItem(
+                    w.name,
+                    checked = w.active,
+                    subtitle = w.apps.takeIf { it.isNotEmpty() }?.joinToString(", "),
+                ) {
+                    if (!w.active) {
+                        Haptics.selection()
+                        live.showWorkspace(w.id)
+                    }
+                }
+            },
             alignment = Alignment.TopEnd,
         )
     }

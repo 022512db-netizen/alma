@@ -711,6 +711,14 @@ struct ScreenFullView: View {
             ScreenDisplayMenu(live: live, side: 30)
                 .floatingChrome(Circle(), interactive: false)
         }
+        workspaceControl
+    }
+
+    @ViewBuilder private var workspaceControl: some View {
+        if live.bound, live.workspaces.count > 1 {
+            ScreenWorkspaceMenu(live: live, side: 30, floating: true)
+                .floatingChrome(Capsule(), interactive: false)
+        }
     }
 
     @ViewBuilder private var targetControlCompact: some View {
@@ -720,6 +728,7 @@ struct ScreenFullView: View {
             ScreenDisplayMenu(live: live, side: 30)
                 .floatingChrome(Circle(), interactive: false)
         }
+        workspaceControl
     }
 
     @ViewBuilder private var toggleButtons: some View {

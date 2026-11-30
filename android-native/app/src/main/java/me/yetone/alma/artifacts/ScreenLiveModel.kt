@@ -79,6 +79,28 @@ internal object Pasteboard {
     fun removeListener(l: ClipboardManager.OnPrimaryClipChangedListener) { cm?.removePrimaryClipChangedListener(l) }
 }
 
+/** One of the shown monitor's workspaces (Hyprland, Sway), as the bar on
+ *  that desk has them: `id` is what switching to it takes. */
+data class ScreenWorkspace(
+    val id: String,
+    val name: String,
+    val active: Boolean,
+    /** Its windows' apps, most recently used first. */
+    val apps: List<String>,
+) {
+    companion object {
+        fun from(json: JsonValue): ScreenWorkspace? {
+            val id = json["id"]?.string?.takeIf { it.isNotEmpty() } ?: return null
+            return ScreenWorkspace(
+                id = id,
+                name = json["name"]?.string?.takeIf { it.isNotEmpty() } ?: id,
+                active = json["active"]?.bool ?: false,
+                apps = json["apps"]?.array?.mapNotNull { it.string?.takeIf { s -> s.isNotEmpty() } }.orEmpty(),
+            )
+        }
+    }
+}
+
 /** One of the computer's monitors, as the Mac/PC offers it for the picker. */
 data class ScreenDisplayChoice(
     val id: Int,
@@ -211,6 +233,10 @@ class ScreenLiveModel(private val app: AppModel) {
         private set
     /** The monitor the phone asked for; null follows the computer's own pick. */
     private var chosenDisplayId: Int? = null
+    /** The shown monitor's workspaces (a Linux desktop on Hyprland or Sway);
+     *  empty where there are none to switch. */
+    var workspaces: List<ScreenWorkspace> by mutableStateOf(emptyList())
+        private set
     /** The window the phone asked for; null is the whole display. Kept
      *  across reconnects and the lock screen (which hides the window), and
      *  dropped when the Mac says it closed. */
@@ -863,6 +889,10 @@ class ScreenLiveModel(private val app: AppModel) {
                 if (json["id"]?.string != cursorShape?.id) ScreenCursorShape.from(json)?.let { cursorShape = it }
             }
             "windows" -> receiveWindows(json)
+            "workspaces" -> {
+                val list = json["workspaces"]?.array?.mapNotNull(ScreenWorkspace::from).orEmpty()
+                if (list != workspaces) workspaces = list
+            }
             "scroll_info" -> ScreenScrollInfo.from(json).let { if (it != scrollInfo) scrollInfo = it }
             "error" -> handleError(json["message"]?.string, json["code"]?.string)
             "clipboard" -> {
@@ -1545,6 +1575,11 @@ class ScreenLiveModel(private val app: AppModel) {
 
     private fun sendText(text: String) {
         send(JsonValue.of("type" to "text", "text" to text))
+    }
+
+    /** Show another of the monitor's workspaces (Hyprland, Sway). */
+    fun showWorkspace(id: String) {
+        sendOnSocket(JsonValue.of("type" to "workspace", "id" to id))
     }
 
     /** A key or combo in the helper's spelling: "Enter", "Escape", "cmd+c",

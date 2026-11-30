@@ -38,6 +38,25 @@ struct ScreenDisplayChoice: Identifiable, Equatable {
     }
 }
 
+/// One of the shown monitor's workspaces (Hyprland, Sway), as the bar on
+/// that desk has them: `id` is what switching to it takes.
+struct ScreenWorkspace: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let active: Bool
+    /// Its windows' apps, most recently used first.
+    let apps: [String]
+
+    init?(_ json: JSONValue) {
+        guard let id = json["id"]?.string, !id.isEmpty else { return nil }
+        self.id = id
+        let name = json["name"]?.string ?? ""
+        self.name = name.isEmpty ? id : name
+        active = json["active"]?.bool ?? false
+        apps = json["apps"]?.array?.compactMap { $0.string }.filter { !$0.isEmpty } ?? []
+    }
+}
+
 /// The window the picture is, as the Mac's `status` names it.
 struct ScreenWindowInfo: Equatable {
     let id: Int
@@ -249,6 +268,9 @@ final class ScreenLiveModel: Identifiable {
     private(set) var displays: [ScreenDisplayChoice] = []
     /// The monitor the phone asked for; nil follows the computer's own pick.
     @ObservationIgnored private var chosenDisplayId: Int?
+    /// The shown monitor's workspaces (a Linux desktop on Hyprland or Sway);
+    /// empty where there are none to switch.
+    private(set) var workspaces: [ScreenWorkspace] = []
 
     // Window targets: the phone may watch and drive one app's window
     // instead of the whole desktop (`?window=` on the socket). Input
@@ -1301,6 +1323,9 @@ final class ScreenLiveModel: Identifiable {
             link = ScreenLinkStats(json)
         case "windows":
             receiveWindows(json)
+        case "workspaces":
+            let list = json["workspaces"]?.array?.compactMap(ScreenWorkspace.init) ?? []
+            if list != workspaces { workspaces = list }
         case "unlock_result":
             finishUnlock(json)
         case "focus":
@@ -2078,6 +2103,11 @@ final class ScreenLiveModel: Identifiable {
         let combo = modifiers.isActive ? RemoteKeyMap.join(name, adding: modifiers.held) : name
         modifiers.consume()
         send(["type": "key", "key": .string(combo)])
+    }
+
+    /// Show another of the monitor's workspaces (Hyprland, Sway).
+    func show(workspace id: String) {
+        sendOnSocket(["type": "workspace", "id": .string(id)])
     }
 
     /// A combo exactly as given, bar modifiers aside: auto-repeat of a held

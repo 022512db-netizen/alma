@@ -195,6 +195,9 @@ struct ScreenLiveView: View {
             } else if live.displays.count > 1 {
                 ScreenDisplayMenu(live: live)
             }
+            if live.bound, live.workspaces.count > 1 {
+                ScreenWorkspaceMenu(live: live)
+            }
             if live.rtcActive {
                 ScreenQualityMenu(live: live)
             }
@@ -477,6 +480,56 @@ struct ScreenDisplayMenu: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("Display")
+    }
+}
+
+// MARK: - Workspaces
+
+/// The shown monitor's workspaces (Hyprland, Sway), like the bar on that
+/// desk: the label is the one on screen, the menu switches to another.
+struct ScreenWorkspaceMenu: View {
+    let live: ScreenLiveModel
+    var side: CGFloat = 28
+    var floating = false
+
+    var body: some View {
+        let current = live.workspaces.first(where: \.active)
+        Menu {
+            Picker("Workspace", selection: Binding(
+                get: { current?.id ?? "" },
+                set: { id in
+                    guard id != current?.id else { return }
+                    Haptics.selection()
+                    live.show(workspace: id)
+                }
+            )) {
+                ForEach(live.workspaces) { w in
+                    VStack {
+                        Text(verbatim: w.name)
+                        if !w.apps.isEmpty { Text(verbatim: w.apps.joined(separator: ", ")) }
+                    }
+                    .tag(w.id)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Text(verbatim: current?.name ?? "–")
+                .font(.footnote.weight(.semibold).monospacedDigit())
+                .lineLimit(1)
+                .foregroundStyle(Theme.Text.primary)
+                .padding(.horizontal, 6)
+                .frame(minWidth: side, minHeight: side)
+                .background {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Theme.Text.secondary.opacity(floating ? 0 : 0.5), lineWidth: 1)
+                        .padding(4)
+                }
+                .contentShape(Rectangle())
+                .contentTransition(.numericText())
+                .animation(Motion.snappy, value: current?.id)
+        }
+        .accessibilityLabel("Workspace")
+        .accessibilityValue(Text(verbatim: current?.name ?? ""))
     }
 }
 

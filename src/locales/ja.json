@@ -5857,6 +5857,8 @@
             "qHD": "HD",
             "qNative": "ネイティブ",
             "display": "ディスプレイ",
+            "workspace": "ワークスペース {{name}}",
+            "workspaceApps": "ワークスペース {{name}}：{{apps}}",
             "sendKeys": "キーを送信",
             "appSwitcher": "アプリ切り替え (⌘Tab)",
             "spotlight": "Spotlight (⌘Space)",

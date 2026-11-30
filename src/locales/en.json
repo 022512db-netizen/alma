@@ -5989,6 +5989,8 @@
             "qHD": "HD",
             "qNative": "Native",
             "display": "Display",
+            "workspace": "Workspace {{name}}",
+            "workspaceApps": "Workspace {{name}}: {{apps}}",
             "sendKeys": "Send Keys",
             "appSwitcher": "App Switcher (⌘Tab)",
             "spotlight": "Spotlight (⌘Space)",

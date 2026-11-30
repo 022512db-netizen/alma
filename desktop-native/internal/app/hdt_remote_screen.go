@@ -270,6 +270,9 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 					TextColor(p.Foreground).MaxLines(1).MinWidth(0)
 			})
 			ui.Box(c).Grow(1)
+			if ready && st.window == 0 {
+				hdtRemoteWorkspaces(c, p, st, ls)
+			}
 			if st.window != 0 {
 				// One window shows: the way out to the whole screen.
 				tip := i18n.T("herdr.remoteBrowser.wholeScreen", "Show the whole screen")

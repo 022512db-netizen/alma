@@ -316,3 +316,91 @@ describe('waking Hyprland monitors', async () => {
         expect(hyprDpmsOnArgs('eDP-1')[1][1]).toMatch(/action = "on", monitor = "eDP-1"/);
     });
 });
+
+describe('workspaces (Hyprland, Sway)', async () => {
+    const { parseHyprWorkspaces, hyprWorkspaceArgs, switchHyprWorkspace, parseSwayWorkspaces, swayWorkspaceArgs } = await import('./screen-linux');
+
+    // Two monitors: DP-1 shows 2 (1 and 2 live there), HDMI-A-1 shows 4.
+    const workspaces = JSON.stringify([
+        { id: 2, name: '2', monitor: 'DP-1', windows: 2 },
+        { id: 1, name: '1', monitor: 'DP-1', windows: 1 },
+        { id: 4, name: '4', monitor: 'HDMI-A-1', windows: 1 },
+        { id: -98, name: 'special:magic', monitor: 'DP-1', windows: 1 },
+        { id: -1337, name: 'chat', monitor: 'DP-1', windows: 0 },
+    ]);
+    const monitors = JSON.stringify([
+        { name: 'DP-1', activeWorkspace: { id: 2, name: '2' } },
+        { name: 'HDMI-A-1', activeWorkspace: { id: 4, name: '4' } },
+    ]);
+    const clients = JSON.stringify([
+        { class: 'Alacritty', workspace: { id: 2 }, focusHistoryID: 3, mapped: true },
+        { class: 'chromium', workspace: { id: 2 }, focusHistoryID: 0, mapped: true },
+        { class: 'chromium', workspace: { id: 2 }, focusHistoryID: 5, mapped: true },
+        { class: 'org.gnome.Nautilus', workspace: { id: 1 }, focusHistoryID: 1, mapped: true },
+        { class: 'Spotify', workspace: { id: 4 }, focusHistoryID: 2, mapped: true },
+        { class: 'obsidian', workspace: { id: -98 }, focusHistoryID: 4, mapped: true },
+    ]);
+
+    it('lists the shown monitor’s workspaces by number, each with its apps, the scratchpad left out', () => {
+        expect(parseHyprWorkspaces(workspaces, monitors, clients, 'DP-1')).toEqual([
+            { id: '1', name: '1', active: false, apps: ['org.gnome.Nautilus'] },
+            { id: '2', name: '2', active: true, apps: ['chromium', 'Alacritty'] },
+            { id: 'name:chat', name: 'chat', active: false, apps: [] },
+        ]);
+        expect(parseHyprWorkspaces(workspaces, monitors, clients, 'HDMI-A-1')).toEqual([{ id: '4', name: '4', active: true, apps: ['Spotify'] }]);
+    });
+
+    it('switches with the classic dispatcher, or the Lua one on a Lua config (Omarchy 4)', async () => {
+        expect(hyprWorkspaceArgs('3')).toEqual([
+            ['dispatch', 'workspace', '3'],
+            ['dispatch', 'hl.dsp.focus({ workspace = 3 })'],
+        ]);
+        expect(hyprWorkspaceArgs('name:chat')[1]).toEqual(['dispatch', 'hl.dsp.focus({ workspace = "name:chat" })']);
+
+        const calls: string[][] = [];
+        const lua = async (args: string[]) => {
+            calls.push(args);
+            if (args[1].startsWith('hl.dsp.focus(')) return 'ok';
+            throw Object.assign(new Error('Command failed'), { stdout: `error: ')' expected near '3'` });
+        };
+        await switchHyprWorkspace('3', lua);
+        expect(calls).toEqual(hyprWorkspaceArgs('3'));
+        // The next switch goes straight to the form that worked.
+        await switchHyprWorkspace('1', lua);
+        expect(calls.slice(2)).toEqual([['dispatch', 'hl.dsp.focus({ workspace = 1 })']]);
+        await expect(switchHyprWorkspace('1', async () => 'error: no such workspace')).rejects.toThrow(/workspace 1/);
+    });
+
+    it('reads Sway’s workspaces and the apps in each from the tree', () => {
+        const ws = JSON.stringify([
+            { num: 2, name: '2:web', visible: true, focused: true, output: 'eDP-1' },
+            { num: 1, name: '1', visible: false, focused: false, output: 'eDP-1' },
+            { num: 3, name: '3', visible: true, focused: false, output: 'HDMI-A-1' },
+            { num: -1, name: '__i3_scratch', visible: false, output: '__i3' },
+        ]);
+        const tree = JSON.stringify({
+            type: 'root',
+            nodes: [
+                {
+                    type: 'output',
+                    name: 'eDP-1',
+                    nodes: [
+                        { type: 'workspace', name: '1', nodes: [{ type: 'con', app_id: 'foot', nodes: [] }], floating_nodes: [] },
+                        {
+                            type: 'workspace',
+                            name: '2:web',
+                            nodes: [{ type: 'con', nodes: [{ type: 'con', app_id: 'firefox' }, { type: 'con', app_id: null, window_properties: { class: 'Code' } }] }],
+                            floating_nodes: [{ type: 'floating_con', app_id: 'pavucontrol' }],
+                        },
+                    ],
+                },
+            ],
+        });
+        expect(parseSwayWorkspaces(ws, tree, 'eDP-1')).toEqual([
+            { id: '1', name: '1', active: false, apps: ['foot'] },
+            { id: '2:web', name: '2:web', active: true, apps: ['firefox', 'Code', 'pavucontrol'] },
+        ]);
+        expect(swayWorkspaceArgs('2:web')).toEqual(['workspace', '"2:web"']);
+        expect(swayWorkspaceArgs('a "b"')).toEqual(['workspace', '"a \\"b\\""']);
+    });
+});

@@ -5973,6 +5973,8 @@
             "qHD": "高清",
             "qNative": "原始",
             "display": "显示器",
+            "workspace": "工作区 {{name}}",
+            "workspaceApps": "工作区 {{name}}：{{apps}}",
             "sendKeys": "发送按键",
             "appSwitcher": "切换应用 (⌘Tab)",
             "spotlight": "聚焦搜索 (⌘空格)",

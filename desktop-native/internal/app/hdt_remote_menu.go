@@ -8,6 +8,7 @@ package app
 import (
 	"fmt"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -170,3 +171,43 @@ func (a *App) hdtRemoteMenuButton(c *ui.Context, p *theme.Palette, pane *hdtPane
 }
 
 const hdtRemoteStatsPref = "herdr-remote-screen-stats"
+
+// hdtRemoteWorkspaces is the shown monitor's workspaces (Hyprland, Sway) as
+// a row of buttons, like the bar on that desk: the one on screen marked, a
+// click shows another. Nothing where the desktop has none.
+func hdtRemoteWorkspaces(c *ui.Context, p *theme.Palette, st *hdtRemoteState, ls herdr.ScreenLiveState) {
+	if len(ls.Workspaces) < 2 || st.live == nil {
+		return
+	}
+	ui.Row(c).AlignItems(ui.Center).Gap(2).Shrink(0).Children(func() {
+		for _, w := range ls.Workspaces {
+			tip := i18n.T("herdr.remoteScreen.workspace", "Workspace {{name}}", "name", w.Name)
+			if len(w.Apps) > 0 {
+				tip = i18n.T("herdr.remoteScreen.workspaceApps", "Workspace {{name}}: {{apps}}", "name", w.Name, "apps", strings.Join(w.Apps, ", "))
+			}
+			b := ui.ButtonBase(c.Key("ws-"+w.ID)).Height(22.75).MinWidth(22.75).MaxWidth(120).Padding(0, 6.5).
+				Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Label(tip)
+			switch {
+			case w.Active:
+				b.Background(p.Muted)
+			case b.Hovered():
+				b.Background(p.Muted.Alpha(0.5))
+			}
+			b.Transition(colorFade(hoverDuration))
+			z6Title(c, p, b, tip)
+			if b.Clicked() && !w.Active {
+				st.live.Workspace(w.ID)
+			}
+			fg := p.MutedForeground
+			if w.Active {
+				fg = p.Foreground
+			} else if len(w.Apps) == 0 {
+				fg = p.MutedForeground.Alpha(0.6)
+			}
+			name := w.Name
+			b.Children(func() {
+				ui.Text(c, name).FontSize(12).FontWeight(500).TextColor(fg).MaxLines(1).MinWidth(0)
+			})
+		}
+	})
+}

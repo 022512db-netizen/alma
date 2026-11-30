@@ -49,6 +49,24 @@ export interface LinuxScreen {
     windows?(args: { icons: boolean; thumbWidth: number }): Promise<ScreenWindowListing[]>;
     shotWindow?(args: { windowId: number; maxWidth: number; quality: number; cursor?: boolean }): Promise<IabFrame & { window: ScreenWindowPlace }>;
     focusWindow?(windowId: number): Promise<void>;
+    /**
+     * The workspaces of the monitor being shown (Hyprland, Sway): the phone's
+     * buttons for switching, as the bar on the computer has them. Null where
+     * the compositor has none to tell.
+     */
+    workspaces?(displayId?: number): Promise<ScreenWorkspace[] | null>;
+    switchWorkspace?(id: string): Promise<void>;
+}
+
+/** A workspace on the shown monitor, as the phone's switcher draws it. */
+export interface ScreenWorkspace {
+    /** What switching to it takes (switchWorkspace's argument). */
+    id: string;
+    name: string;
+    /** The one on screen now. */
+    active: boolean;
+    /** Its windows' apps, most recently used first, each once. */
+    apps: string[];
 }
 
 /** A window in the phone's picker (the macOS helper's screen_windows row). */
@@ -262,6 +280,120 @@ export async function wakeHyprOutputs(names: string[], hyprctl: (args: string[])
     }
 }
 
+/** Hyprland's special (scratchpad) workspaces stay off the switcher, as on its bar. */
+const hyprSpecial = (name: unknown) => typeof name === 'string' && name.startsWith('special:');
+
+/**
+ * `hyprctl -j workspaces`, `-j monitors` and `-j clients` → the workspaces on
+ * one monitor, by number, each with its apps. Named workspaces (negative ids)
+ * switch by `name:…`.
+ */
+export function parseHyprWorkspaces(workspacesJson: string, monitorsJson: string, clientsJson: string, output: string): ScreenWorkspace[] {
+    const list: unknown = JSON.parse(workspacesJson);
+    const monitors: unknown = JSON.parse(monitorsJson);
+    const clients: unknown = JSON.parse(clientsJson);
+    if (!Array.isArray(list)) return [];
+    const monitor = Array.isArray(monitors) ? monitors.find(m => m && m.name === output) : undefined;
+    const activeId = monitor?.activeWorkspace?.id;
+    const windows = (Array.isArray(clients) ? clients : [])
+        .filter(c => c && typeof c === 'object' && c.mapped !== false && c.workspace && typeof c.workspace.id === 'number')
+        .sort((a, b) => (Number(a.focusHistoryID) || 0) - (Number(b.focusHistoryID) || 0));
+    return list
+        .filter(w => w && typeof w.id === 'number' && typeof w.name === 'string' && !hyprSpecial(w.name) && w.monitor === output)
+        .sort((a, b) => (a.id > 0 && b.id > 0 ? a.id - b.id : a.id > 0 ? -1 : b.id > 0 ? 1 : a.name.localeCompare(b.name)))
+        .map(w => ({
+            id: w.id > 0 ? String(w.id) : `name:${w.name}`,
+            name: w.name,
+            active: w.id === activeId,
+            apps: [
+                ...new Set(
+                    windows
+                        .filter(c => c.workspace.id === w.id)
+                        .map(c => String(c.class || c.initialClass || c.title || ''))
+                        .filter(Boolean)
+                ),
+            ],
+        }));
+}
+
+/**
+ * `hyprctl dispatch` argv that shows a workspace (an id from
+ * parseHyprWorkspaces): the classic dispatcher, then the Lua one for a
+ * Hyprland on a Lua config (Omarchy 4), as hyprDpmsOnArgs.
+ */
+export function hyprWorkspaceArgs(id: string): string[][] {
+    const lua = /^\d+$/.test(id) ? id : JSON.stringify(id);
+    return [
+        ['dispatch', 'workspace', id],
+        ['dispatch', `hl.dsp.focus({ workspace = ${lua} })`],
+    ];
+}
+
+/** Which of hyprWorkspaceArgs' forms worked last. */
+let hyprWorkspaceForm = 0;
+
+export async function switchHyprWorkspace(id: string, hyprctl: (args: string[]) => Promise<string>): Promise<void> {
+    const forms = hyprWorkspaceArgs(id);
+    const order = [hyprWorkspaceForm, ...forms.keys()].filter((f, i, a) => a.indexOf(f) === i);
+    let last = '';
+    for (const f of order) {
+        const out = await hyprctl(forms[f]).catch((e: Error & { stdout?: unknown }) => `${e.stdout ?? ''} ${e.message}`);
+        if (out.trim() === 'ok') {
+            hyprWorkspaceForm = f;
+            return;
+        }
+        last = out.trim();
+    }
+    throw new Error(`hyprctl couldn't switch to workspace ${id}: ${last}`);
+}
+
+/** `swaymsg -r -t get_workspaces` and `-t get_tree` → the workspaces on one output, each with its apps. */
+export function parseSwayWorkspaces(workspacesJson: string, treeJson: string, output: string): ScreenWorkspace[] {
+    const list: unknown = JSON.parse(workspacesJson);
+    if (!Array.isArray(list)) return [];
+    const apps = new Map<string, string[]>();
+    const collect = (node: SwayNode, into: string[]) => {
+        const kids = [...(node.nodes ?? []), ...(node.floating_nodes ?? [])];
+        if (kids.length === 0 && node.type !== 'workspace') {
+            const app = node.app_id || node.window_properties?.class;
+            if (app && !into.includes(app)) into.push(app);
+        }
+        for (const k of kids) collect(k, into);
+    };
+    const walk = (node: SwayNode) => {
+        if (node.type === 'workspace' && typeof node.name === 'string') {
+            const into: string[] = [];
+            collect(node, into);
+            apps.set(node.name, into);
+            return;
+        }
+        for (const k of node.nodes ?? []) walk(k);
+    };
+    try {
+        walk(JSON.parse(treeJson) as SwayNode);
+    } catch {
+        // No tree: the workspaces without their apps.
+    }
+    return list
+        .filter(w => w && typeof w.name === 'string' && !w.name.startsWith('__i3') && w.output === output)
+        .sort((a, b) => (Number(a.num) >= 0 && Number(b.num) >= 0 ? a.num - b.num : Number(b.num) - Number(a.num)))
+        .map(w => ({ id: w.name, name: w.name, active: w.visible === true, apps: apps.get(w.name) ?? [] }));
+}
+
+interface SwayNode {
+    type?: string;
+    name?: string;
+    app_id?: string | null;
+    window_properties?: { class?: string };
+    nodes?: SwayNode[];
+    floating_nodes?: SwayNode[];
+}
+
+/** `swaymsg` argv that shows a workspace by name. */
+export function swayWorkspaceArgs(name: string): string[] {
+    return ['workspace', `"${name.replace(/(["\\])/g, '\\$1')}"`];
+}
+
 /** `hyprctl cursorpos` → the cursor in the layout's logical pixels. */
 export function parseCursorPos(text: string): { x: number; y: number } | null {
     const m = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(text);
@@ -312,21 +444,64 @@ export function matchOutputs<D extends { id: number; bounds: Rect }>(displays: D
     return out;
 }
 
+/** A compositor query's output, or null when it failed or timed out. */
+function readTool(tool: string, args: string[]): Promise<string | null> {
+    return new Promise(resolve => {
+        execFile(tool, args, { timeout: 2_000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => resolve(err ? null : String(stdout)));
+    });
+}
+
 function compositorOutputs(): Promise<CompositorOutput[] | null> {
-    const read = (tool: string, args: string[], parse: (json: string) => CompositorOutput[]) =>
-        new Promise<CompositorOutput[] | null>(resolve => {
-            execFile(tool, args, { timeout: 2_000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
-                if (err) return resolve(null);
-                try {
-                    resolve(parse(String(stdout)));
-                } catch {
-                    resolve(null);
-                }
-            });
-        });
+    const read = async (tool: string, args: string[], parse: (json: string) => CompositorOutput[]) => {
+        const out = await readTool(tool, args);
+        if (out === null) return null;
+        try {
+            return parse(out);
+        } catch {
+            return null;
+        }
+    };
     if (process.env.HYPRLAND_INSTANCE_SIGNATURE) return read('hyprctl', ['-j', 'monitors'], parseHyprMonitors);
     if (process.env.SWAYSOCK) return read('swaymsg', ['-r', '-t', 'get_outputs'], parseSwayOutputs);
     return Promise.resolve(null);
+}
+
+/** The workspaces on the monitor showing `displayId` (the focused one when unknown), on Hyprland or Sway. */
+export async function linuxWorkspaces(displayId?: number): Promise<ScreenWorkspace[] | null> {
+    const hypr = !!process.env.HYPRLAND_INSTANCE_SIGNATURE;
+    if (!hypr && !process.env.SWAYSOCK) return null;
+    const outputs = await compositorOutputs();
+    if (!outputs || outputs.length === 0) return null;
+    const matched = matchOutputs(screen.getAllDisplays(), outputs);
+    const output = (displayId !== undefined ? matched.get(displayId) : undefined) ?? outputs.find(o => o.focused) ?? outputs[0];
+    try {
+        if (hypr) {
+            const [ws, mons, clients] = await Promise.all([
+                readTool('hyprctl', ['-j', 'workspaces']),
+                readTool('hyprctl', ['-j', 'monitors']),
+                readTool('hyprctl', ['-j', 'clients']),
+            ]);
+            if (ws === null || mons === null) return null;
+            return parseHyprWorkspaces(ws, mons, clients ?? '[]', output.name);
+        }
+        const [ws, tree] = await Promise.all([readTool('swaymsg', ['-r', '-t', 'get_workspaces']), readTool('swaymsg', ['-r', '-t', 'get_tree'])]);
+        if (ws === null) return null;
+        return parseSwayWorkspaces(ws, tree ?? '{}', output.name);
+    } catch {
+        return null;
+    }
+}
+
+/** Show a workspace (an id from linuxWorkspaces). */
+export async function switchLinuxWorkspace(id: string): Promise<void> {
+    if (process.env.HYPRLAND_INSTANCE_SIGNATURE) {
+        return switchHyprWorkspace(id, args => run('hyprctl', args, { buffer: true }).then(String));
+    }
+    if (process.env.SWAYSOCK) {
+        await run('swaymsg', swayWorkspaceArgs(id));
+        return;
+    }
+    throw new Error('This desktop has no workspaces to switch');
 }
 
 /**
@@ -613,6 +788,8 @@ function waylandScreen(first: VirtualPointer): LinuxScreen {
             return { data: jpeg.toString('base64'), ...size };
         },
         displays: linuxDisplays,
+        workspaces: linuxWorkspaces,
+        switchWorkspace: switchLinuxWorkspace,
         // grim leaves the pointer out of every shot (it draws it only with
         // -c): in mouse mode the phone draws its own, or there was none.
         honorsCursor: true,

@@ -143,6 +143,8 @@ const SUMMARY_LOG_MS = 30_000;
 const INPUT_DRY_RUN = process.env.ALMA_SCREEN_INPUT_DRY_RUN === '1';
 /** How often the keyboard focus is looked at between the phone's own clicks. */
 const FOCUS_POLL_MS = 1_500;
+/** How often the shown monitor's workspaces are read (a keyboard shortcut on the desk switches them too). */
+const WORKSPACE_POLL_MS = 1_500;
 /** Clipboard text longer than this stays on the machine it was copied on. */
 const CLIPBOARD_MAX_CHARS = 64 * 1024;
 const CLIPBOARD_POLL_MS = 1000;
@@ -490,6 +492,11 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     let focusChecking = false;
     let lastFocus: { editable: boolean; secure: boolean } | null = null;
     const focusFollowups: NodeJS.Timeout[] = [];
+    // The shown monitor's workspaces (Hyprland, Sway): the phone draws a
+    // button for each and switches with one tap, like the bar on the desk.
+    let workspaceTimer: NodeJS.Timeout | null = null;
+    let workspaceChecking = false;
+    let lastWorkspaces = '[]';
     // The routine look waits while the phone is busy driving: it shares the
     // helper with the moves, and a pointer must never stutter for it.
     let lastInputAt = 0;
@@ -976,6 +983,44 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         }, FOCUS_POLL_MS);
     };
 
+    // ---- workspaces (Linux: Hyprland, Sway) ----
+    /** Tell the phone the shown monitor's workspaces when they change (or always, `force`). */
+    const checkWorkspaces = async (force = false) => {
+        const list = ownScreen?.workspaces;
+        if (closed || !list || workspaceChecking) return;
+        workspaceChecking = true;
+        let next: Awaited<ReturnType<typeof list>>;
+        try {
+            next = await list(displayId);
+        } catch {
+            next = null;
+        } finally {
+            workspaceChecking = false;
+        }
+        if (closed || !next) return;
+        const sig = JSON.stringify(next);
+        if (sig === lastWorkspaces && !force) return;
+        lastWorkspaces = sig;
+        send({ type: 'workspaces', workspaces: next });
+    };
+    const watchWorkspaces = () => {
+        if (workspaceTimer || !ownScreen?.workspaces) return;
+        void checkWorkspaces(true);
+        workspaceTimer = setInterval(() => void checkWorkspaces(), WORKSPACE_POLL_MS);
+    };
+    const switchWorkspace = (id: string) => {
+        const sw = ownScreen?.switchWorkspace;
+        if (!sw) return;
+        if (INPUT_DRY_RUN) {
+            console.log('[screen-live] dry-run workspace', JSON.stringify({ id }));
+            return;
+        }
+        inputQueue = inputQueue
+            .then(() => sw(id))
+            .then(() => checkWorkspaces())
+            .catch(e => sendError(`Couldn't switch workspace: ${e instanceof Error ? e.message : String(e)}`, true));
+    };
+
     // ---- lock screen (macOS) ----
     const checkLock = async (wake = false) => {
         if (closed || ownGrabs || !helper) return;
@@ -1103,6 +1148,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         switch (msg.type) {
             case 'windows':
                 void listWindows();
+                break;
+            case 'workspace':
+                if (typeof msg.id === 'string' && msg.id) switchWorkspace(msg.id);
                 break;
             case 'clipboard':
                 acceptClipboard(msg);
@@ -1564,6 +1612,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             windowId = undefined;
             sendStatus();
             schedule(0);
+            watchWorkspaces();
         });
     } else if (process.platform !== 'darwin') {
         sendStatus({ bound: false, error: 'Screen streaming is only available on macOS, Windows and Linux' });
@@ -1699,6 +1748,10 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         if (focusTimer) {
             clearInterval(focusTimer);
             focusTimer = null;
+        }
+        if (workspaceTimer) {
+            clearInterval(workspaceTimer);
+            workspaceTimer = null;
         }
         for (const t of focusFollowups.splice(0)) clearTimeout(t);
         setCursorHiddenBy(cursorClaim, false);
