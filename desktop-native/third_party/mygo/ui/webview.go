@@ -98,6 +98,7 @@ type placedWebView struct {
 	v           NativeWebView
 	frame, clip platform.RectF
 	covers      []platform.RectF
+	inert       bool
 }
 
 // webViewPlacements returns where the frame shows its web views, in the
@@ -116,8 +117,23 @@ func (rt *engine) webViewPlacements() []placedWebView {
 			// The inert one went first: this one takes its place.
 			out = slices.DeleteFunc(out, func(o placedWebView) bool { return o.v == wp.v })
 		}
-		out = append(out, placedWebView{v: wp.v, frame: rectF(wp.frame), clip: rectF(wp.clip), covers: wp.covers(rt.hits)})
+		out = append(out, placedWebView{v: wp.v, frame: rectF(wp.frame), clip: rectF(wp.clip), covers: wp.covers(rt.hits), inert: wp.inert})
 	}
+	// The ones faded out go under the rest (alma patch): the host stacks
+	// the native views in this order under the content, which cuts a
+	// hole only where a web view shows, so one faded out but placed after
+	// a shown one showed its page through that one's hole. An agent's page
+	// parked off screen (drawn after the dock) showed over the browser of
+	// the workspace switched to, where the two overlapped (Discord: Melvin).
+	slices.SortStableFunc(out, func(a, b placedWebView) int {
+		switch {
+		case a.inert == b.inert:
+			return 0
+		case a.inert:
+			return -1
+		}
+		return 1
+	})
 	rt.webOut = out
 	return out
 }

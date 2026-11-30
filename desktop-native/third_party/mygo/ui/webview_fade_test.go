@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/internal/surface"
 )
 
-type fakeWebView struct{}
+type fakeWebView struct{ _ int } // not zero-size: two must have two addresses
 
 func (*fakeWebView) SurfaceWebView(*surface.Conn) platform.WebView { return nil }
 
@@ -56,6 +56,35 @@ func TestFadedOutWebViewTakesNoPointer(t *testing.T) {
 	tt.Frame()
 	if v := tt.WebViewAt(100, 100); v != NativeWebView(parked) {
 		t.Fatalf("WebViewAt(100, 100) at opacity 1 = %v, want the web view", v)
+	}
+}
+
+// A web view faded out is placed under the ones shown, whatever the
+// order they are drawn in: the host stacks the native views as placed,
+// and the content's hole for the shown one showed the faded one's page
+// where the two overlapped (Discord: Melvin, an agent's parked page over
+// the browser of the workspace switched to).
+func TestFadedOutWebViewPlacedUnderShown(t *testing.T) {
+	shown, parked := &fakeWebView{}, &fakeWebView{}
+	tt := NewTester(func(c *Context) {
+		Box(c.Key("panel")).Absolute().Left(300).Top(0).Size(500, 600).Children(func() {
+			WebView(c.Key("panel-wv"), shown).Fill()
+		})
+		Box(c.Key("park")).Absolute().Left(60).Top(60).Size(500, 400).PassThrough().IgnoreInput(true).Opacity(0).Children(func() {
+			WebView(c.Key("park-wv"), parked).Fill()
+		})
+	}, 800, 600)
+	tt.Frame()
+
+	var order []NativeWebView
+	for _, v := range tt.h.webViews {
+		order = append(order, v.v)
+	}
+	if len(order) != 2 || order[0] != NativeWebView(parked) || order[1] != NativeWebView(shown) {
+		t.Fatalf("placed %v, want the faded-out web view first (under), then the shown one", order)
+	}
+	if v := tt.WebViewAt(400, 200); v != NativeWebView(shown) {
+		t.Fatalf("WebViewAt(400, 200) = %v, want the shown web view", v)
 	}
 }
 
