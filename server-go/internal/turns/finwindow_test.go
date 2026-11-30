@@ -169,3 +169,48 @@ func TestFinalizeIngredients(t *testing.T) {
 		t.Fatalf("aborted: %+v %v", got, err)
 	}
 }
+
+// TestFinalizeIngredientsLocal (G7 (d) step 4): a Node-less turn (no
+// bridge) takes the begin's ingredients, with each unfinished tool part's
+// side-channel result from Go's store as Node's answer carries it; stale
+// selections, no store, and an output whose key order was lost stay gaps.
+func TestFinalizeIngredientsLocal(t *testing.T) {
+	r := &Runner{}
+	tt := gateTurn(r, "l", true)
+	row := &finalizeRow{toolCallIDs: []string{"c1", "c2", "c3"}}
+	if got, err := tt.finalizeIngredients(context.Background(), nil, row); got != nil || err != errFinalizeDecline {
+		t.Fatalf("no store: %+v %v", got, err)
+	}
+	r.SideChannel = func(id string) (any, bool, bool) {
+		switch id {
+		case "c1":
+			return map[string]any{"stdout": "ok"}, false, true
+		case "c2":
+			return "boom", true, true
+		}
+		return nil, false, false
+	}
+	got, err := tt.finalizeIngredients(context.Background(), nil, row)
+	if err != nil || got == nil || *got.PerfOffsetMs != 1.5 || string(got.Selections) != `{"usedMemories":[]}` {
+		t.Fatalf("local: %+v %v", got, err)
+	}
+	if s := string(got.SideChannel); s != `{"c1":{"output":{"stdout":"ok"},"isError":false},"c2":{"output":"boom","isError":true}}` {
+		t.Errorf("side channel: %s", s)
+	}
+	if tt.p.FinalizeWindow.SideChannel != nil {
+		t.Error("the begin's window was changed")
+	}
+	// No tool parts: the begin's, no side channel.
+	if got, _ := tt.finalizeIngredients(context.Background(), nil, &finalizeRow{}); got == nil || got.SideChannel != nil {
+		t.Fatalf("no tool parts: %+v", got)
+	}
+	r.SideChannel = func(string) (any, bool, bool) { return map[string]any{"a": 1, "b": 2}, false, true }
+	if got, _ := tt.finalizeIngredients(context.Background(), nil, row); got != nil {
+		t.Fatalf("key order lost: %+v", got)
+	}
+	r.SideChannel = func(string) (any, bool, bool) { return nil, false, false }
+	tt.selectionsChanged = true
+	if got, _ := tt.finalizeIngredients(context.Background(), nil, &finalizeRow{}); got != nil {
+		t.Fatalf("stale selections: %+v", got)
+	}
+}

@@ -39,6 +39,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -148,8 +149,12 @@ func (t *turn) finalizeIngredients(ctx context.Context, fb finalizeBridge, row *
 		return &r, nil
 	}
 	if fb == nil {
-		localGap(t, fmt.Sprintf("finalize: ingredients are Node's (tool parts %d, selections changed %v)", len(row.toolCallIDs), stale))
-		return nil, errFinalizeDecline
+		r, why := t.localIngredients(row, stale)
+		if why != "" {
+			localGap(t, "finalize: "+why)
+			return nil, errFinalizeDecline
+		}
+		return r, nil
 	}
 	log.Printf("[turns] turn %s: finalize ingredients from Node (tool parts %d, selections changed %v)", t.p.TurnID, len(row.toolCallIDs), stale)
 	resp, err := fb.TurnFinalize(ctx, nodebridge.TurnFinalizeRequest{TurnID: t.p.TurnID, ToolCallIDs: row.toolCallIDs, IngredientsOnly: true, State: t.finishState()})
@@ -161,6 +166,76 @@ func (t *turn) finalizeIngredients(ctx context.Context, fb finalizeBridge, row *
 		return nil, nil
 	}
 	return resp, nil
+}
+
+// localIngredients is finalizeIngredients for a Node-less turn (G7 (d)
+// step 4): the begin's, with getSideChannelToolResult per unfinished tool
+// part from Go's store (Runner.SideChannel), as Node's answer carries it
+// ({output, isError} per id that has one). why: Node's (selections a Node
+// tool changed, no timing base, no store, an output whose key order Go's
+// ACP parse lost).
+func (t *turn) localIngredients(row *finalizeRow, stale bool) (*nodebridge.TurnFinalizeResponse, string) {
+	fw := t.p.FinalizeWindow
+	switch {
+	case stale:
+		return nil, "ingredients are Node's (selections changed)"
+	case fw.PerfOffsetMs == nil || fw.GenerationRequestedAt == nil:
+		return nil, "ingredients are Node's (no timing base)"
+	case len(row.toolCallIDs) > 0 && t.r.SideChannel == nil:
+		return nil, fmt.Sprintf("ingredients are Node's (tool parts %d, no side channel)", len(row.toolCallIDs))
+	}
+	r := *fw
+	if len(row.toolCallIDs) == 0 {
+		return &r, ""
+	}
+	side := jsonx.NewObject()
+	for _, id := range row.toolCallIDs {
+		out, isErr, ok := t.r.SideChannel(id)
+		if !ok {
+			continue
+		}
+		if keyOrderLost(out) {
+			return nil, "a side-channel output whose key order Go lost"
+		}
+		res := jsonx.NewObject()
+		if out != nil {
+			b, err := jsjson.Marshal(out)
+			if err != nil {
+				return nil, "a side-channel output that is not JSON"
+			}
+			v, err := jsonx.Parse(b)
+			if err != nil {
+				return nil, "a side-channel output that is not JSON"
+			}
+			res.Set("output", v)
+		}
+		res.Set("isError", isErr)
+		side.Set(id, res)
+	}
+	r.SideChannel = jsonx.Marshal(side)
+	return &r, ""
+}
+
+// keyOrderLost: v holds a Go map of 2+ keys (JSON.parse's order is gone).
+func keyOrderLost(v any) bool {
+	switch x := v.(type) {
+	case map[string]any:
+		if len(x) > 1 {
+			return true
+		}
+		for _, e := range x {
+			if keyOrderLost(e) {
+				return true
+			}
+		}
+	case []any:
+		for _, e := range x {
+			if keyOrderLost(e) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // finalizeRow is the assistant row as finalizeTurn's getMessageById reads it.

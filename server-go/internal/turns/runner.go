@@ -235,7 +235,11 @@ type Runner struct {
 	// PersistLiveCompaction writes a Node-less turn's live-only compaction
 	// at its end (threadshttp.PersistLiveCompaction); false: nothing written.
 	PersistLiveCompaction func(ctx context.Context, w LiveCompactionWrite) bool
-	EstimateContext       func(ctx context.Context, threadID, systemPrompt string) (float64, error)
+	// SideChannel is getSideChannelToolResult for a Node-less turn's
+	// finalize: the result an ACP agent reported only through
+	// tool_call_update (acphost's store); nil: Node holds them.
+	SideChannel     func(toolCallID string) (output any, isError, ok bool)
+	EstimateContext func(ctx context.Context, threadID, systemPrompt string) (float64, error)
 	// HostZone is Intl's resolvedOptions().timeZone as Node reads it
 	// (threadshttp.HostZone), for the memory step's hostZone.
 	HostZone func() string

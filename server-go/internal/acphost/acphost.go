@@ -385,6 +385,12 @@ func (h *Host) recordWindow(key string, window int) {
 	}
 }
 
+// SideChannelResult is getSideChannelToolResult(id) from the host's store.
+func (h *Host) SideChannelResult(toolCallID string) (output any, isError, ok bool) {
+	r, ok := h.side.Get(toolCallID)
+	return r.Output, r.IsError, ok
+}
+
 // onToolResult is handleACPToolExecutionResult.
 func (h *Host) onToolResult(r acpsession.ToolExecutionResult) {
 	if r.Status == "permission-denied" {

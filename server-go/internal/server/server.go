@@ -880,6 +880,14 @@ func New(cfg Config) *Server {
 			tr.TurnRows = ths // G7 (d) step 2: the assistant row's first/stopped ops
 			// G7 (d) step 4: a Node-less turn's message_updated and estimate.
 			tr.BroadcastRow = ths.TurnAssistantForBroadcast
+			// G7 (d) step 4 part 2: a Node-less turn's side-channel tool
+			// results (Go's ACP host; Node's when Node owns the agents).
+			tr.SideChannel = func(id string) (any, bool, bool) {
+				if s.ACP == nil {
+					return nil, false, false
+				}
+				return s.ACP.SideChannelResult(id)
+			}
 			// G7 (d) step 4 part 2: an automated Node-less turn's failure notice.
 			tr.FailureNotice = func(ctx context.Context, threadID, uiID string, text any) bool {
 				push := func(ctx context.Context, typ string, data any) error {
