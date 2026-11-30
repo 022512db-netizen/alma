@@ -27654,6 +27654,9 @@ ${memoryList}`;
                     modelSupportsReasoning = caps.reasoning;
                 }
                 modelReasoningLevels = overrides?.reasoningLevels ?? caps?.reasoningLevels;
+                // A gateway's own service tiers (gateway-model-hints): Fast
+                // goes on as service_tier through the provider's fetch.
+                modelServiceTiers = overrides?.serviceTiers ?? caps?.serviceTiers;
             }
             // Fall back to global capability detection (models.dev) if no overrides
             if (!modelSupportsImageOutput) {

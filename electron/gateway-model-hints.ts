@@ -30,6 +30,17 @@ function levelsOf(raw: unknown): string[] {
     return KNOWN_LEVELS.filter(l => listed.has(l));
 }
 
+/** `["priority"]` or Codex-style `[{ id: "priority" }, …]` (magpie's `service_tiers`). */
+function tiersOf(raw: unknown): string[] {
+    if (!Array.isArray(raw)) return [];
+    const out: string[] = [];
+    for (const t of raw) {
+        const id = typeof t === 'string' ? t : t && typeof t === 'object' ? (t as { id?: unknown }).id : undefined;
+        if (typeof id === 'string' && id && !out.includes(id)) out.push(id);
+    }
+    return out;
+}
+
 export function applyGatewayModelHints(base: ModelCapabilities, item: unknown): ModelCapabilities {
     if (!item || typeof item !== 'object') return base;
     const m = item as Record<string, unknown>;
@@ -37,11 +48,14 @@ export function applyGatewayModelHints(base: ModelCapabilities, item: unknown): 
     const reasoning = base.reasoning === true || m.reasoning === true || m.supports_reasoning === true || levels.length > 0;
     const contextWindow = positive(m.context_window, m.context_length, m.max_input_tokens, m.max_context_length);
     const maxOutputTokens = positive(m.max_output_tokens, m.max_completion_tokens);
+    // 'priority' puts Fast in the composer (Discord: Lifesign).
+    const serviceTiers = tiersOf(m.service_tiers);
     return {
         ...base,
         ...(reasoning ? { reasoning: true } : {}),
         ...(levels.length > 0 ? { reasoningLevels: levels } : {}),
         ...(contextWindow ? { contextWindow } : {}),
         ...(maxOutputTokens ? { maxOutputTokens } : {}),
+        ...(serviceTiers.length > 0 ? { serviceTiers } : {}),
     };
 }

@@ -16,11 +16,11 @@ export const ALMA_RETRY_ATTEMPTS_HEADER = 'x-alma-retry-attempts';
 export const ALMA_ACTIVITY_KEY_HEADER = 'x-alma-activity-key';
 
 /**
- * The chat's Fast-mode choice for a plugin provider whose model offers the
- * priority service tier. Unlike the hints above this one is NOT consumed by
- * the network layer: it is addressed to the provider plugin's own fetch
- * (e.g. OpenAI Codex Auth), which sets `service_tier` on the body and removes
- * the header. It is sent only for models that list 'priority', so providers
+ * The chat's Fast-mode choice for a model that offers the priority service
+ * tier. A provider plugin's own fetch (e.g. OpenAI Codex Auth) sets
+ * `service_tier` on the body and removes the header; for a provider row (a
+ * gateway listing `service_tiers`) the network layer does the same
+ * (applyServiceTierHint). It is sent only for models that list 'priority', so providers
  * that never read it never see it. The AI SDK's own `serviceTier` option is no
  * use here: it drops the field for model ids it does not recognize (gpt-6-*).
  */
@@ -30,4 +30,25 @@ export function serviceTierHeader(serviceTiers: readonly string[] | undefined, f
     // No choice on the chat: send nothing, and the plugin's own default applies.
     if (!serviceTiers?.includes('priority') || fastMode == null) return {};
     return { [ALMA_SERVICE_TIER_HEADER]: fastMode ? 'priority' : 'default' };
+}
+
+/**
+ * Consumes the service-tier hint: removes the header and, for 'priority',
+ * sets `service_tier` on a JSON request body that names a model and no tier
+ * of its own. Answers the body to send (the same one when nothing changed).
+ */
+export function applyServiceTierHint(headers: Headers, body: unknown): unknown {
+    const tier = headers.get(ALMA_SERVICE_TIER_HEADER);
+    if (tier === null) return body;
+    headers.delete(ALMA_SERVICE_TIER_HEADER);
+    if (tier !== 'priority' || typeof body !== 'string') return body;
+    try {
+        const parsed = JSON.parse(body) as unknown;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return body;
+        const o = parsed as Record<string, unknown>;
+        if (typeof o.model !== 'string' || o.service_tier !== undefined) return body;
+        return JSON.stringify({ ...o, service_tier: tier });
+    } catch {
+        return body;
+    }
 }

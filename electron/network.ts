@@ -9,7 +9,7 @@ import type * as tlsTypes from 'node:tls';
 import { resolveCaCertPath, loadCaBundle } from './services/customCa';
 import { buildProxyUrl, createProxyNodeAgent } from './nodeProxyAgent';
 import { magpieAgentUserAgent } from './magpie-agent';
-import { ALMA_ACTIVITY_KEY_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER } from './network-hints';
+import { ALMA_ACTIVITY_KEY_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER, applyServiceTierHint } from './network-hints';
 export { ALMA_ACTIVITY_KEY_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER } from './network-hints';
 
 /**
@@ -830,6 +830,13 @@ export function withLLMRequestDefaults(fetchImpl: typeof fetch): typeof fetch {
         const own = init as FetchOverrides;
         const headers = new Headers(init.headers ?? undefined);
         const next: RequestInit & FetchOverrides = { ...init };
+        // Fast on a provider row's model: service_tier on the body, the hint
+        // never sent upstream.
+        const body = applyServiceTierHint(headers, init.body);
+        if (body !== init.body || init.headers !== undefined) {
+            next.headers = headers;
+            next.body = body as BodyInit | null | undefined;
+        }
         if (own.almaTimeoutMs === undefined && !headers.has(ALMA_TIMEOUT_HEADER)) next.almaTimeoutMs = getNetworkSettings().llmTimeout;
         if (own.almaRetryAttempts === undefined && !headers.has(ALMA_RETRY_ATTEMPTS_HEADER)) next.almaRetryAttempts = 0;
         return fetchImpl(input, next);

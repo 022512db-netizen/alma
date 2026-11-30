@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -16,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 // The fetch a chat turn's provider uses (B4): Node's networkFetch with
@@ -29,6 +32,7 @@ const (
 	requestLogMaxBytes  = 5 * 1024 * 1024
 	hintTimeoutHeader   = "X-Alma-Timeout-Ms"
 	hintRetryHeader     = "X-Alma-Retry-Attempts"
+	hintServiceTier     = "X-Alma-Service-Tier"
 )
 
 // normalizeLlmTimer: 0 stays 0, anything else is clamped into [10s, 1h]; NaN falls back.
@@ -175,6 +179,9 @@ func LLMFetch(o LLMFetchOptions) func(*http.Request) (*http.Response, error) {
 			req.Header.Del(hintTimeoutHeader)
 			req.Header.Del(hintRetryHeader)
 		}
+		if req.Header.Get(hintServiceTier) != "" {
+			req = withServiceTier(req)
+		}
 		if timeoutMs <= 0 {
 			timeoutMs = 0
 		} else {
@@ -295,4 +302,33 @@ func (o LLMFetchOptions) logRequest(prefix, rest string) {
 	if _, err := f.WriteString(stamped + "\n"); err != nil {
 		log.Printf("[net] request log write failed: %v", err)
 	}
+}
+
+// withServiceTier is network-hints.ts applyServiceTierHint: the hint is
+// taken off and, for "priority", service_tier goes on a JSON body that
+// names a model and no tier of its own (Fast on a gateway's model).
+func withServiceTier(req *http.Request) *http.Request {
+	tier := req.Header.Get(hintServiceTier)
+	req = req.Clone(req.Context())
+	req.Header.Del(hintServiceTier)
+	if tier != "priority" || req.Body == nil || req.Body == http.NoBody {
+		return req
+	}
+	raw, err := io.ReadAll(req.Body)
+	req.Body.Close()
+	body := raw
+	if err == nil {
+		if v, perr := jsonx.Parse(raw); perr == nil {
+			if o, ok := jsonx.AsObject(v); ok {
+				if _, named := o.Val("model").(string); named && !o.Has("service_tier") {
+					o.Set("service_tier", tier)
+					body = jsonx.Marshal(o)
+				}
+			}
+		}
+	}
+	req.Body = io.NopCloser(bytes.NewReader(body))
+	req.ContentLength = int64(len(body))
+	req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(body)), nil }
+	return req
 }

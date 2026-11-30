@@ -67,6 +67,25 @@ func levelsOf(raw any) []any {
 // nullish is JS `v ?? fallback`'s test (JSON null and absent both are).
 func nullish(o *jsonx.Object, k string) any { return o.Val(k) }
 
+// tiersOf is gateway-model-hints.ts tiersOf: ["priority"] or
+// [{"id":"priority"}, …], deduplicated, in order.
+func tiersOf(raw any) []any {
+	xs, _ := raw.([]any)
+	var out []any
+	seen := map[string]bool{}
+	for _, x := range xs {
+		id, _ := x.(string)
+		if o, ok := jsonx.AsObject(x); ok {
+			id, _ = o.Val("id").(string)
+		}
+		if id != "" && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // applyGatewayModelHints is electron/gateway-model-hints.ts for an object item.
 func applyGatewayModelHints(base *jsonx.Object, item *jsonx.Object) *jsonx.Object {
 	if item == nil {
@@ -92,6 +111,9 @@ func applyGatewayModelHints(base *jsonx.Object, item *jsonx.Object) *jsonx.Objec
 	}
 	if hasMO {
 		out.Set("maxOutputTokens", mo)
+	}
+	if tiers := tiersOf(item.Val("service_tiers")); len(tiers) > 0 {
+		out.Set("serviceTiers", tiers)
 	}
 	return out
 }

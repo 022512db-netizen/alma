@@ -32,4 +32,11 @@ describe('applyGatewayModelHints', () => {
     it('reads supports_reasoning and context_length', () => {
         expect(applyGatewayModelHints({}, { id: 'x', supports_reasoning: true, context_length: 200_000 })).toEqual({ reasoning: true, contextWindow: 200_000 });
     });
+
+    it('takes a gateway\'s service tiers, as ids or Codex-style objects (Fast)', () => {
+        expect(applyGatewayModelHints({}, { id: 'auto/gpt-6.2-astra', service_tiers: [{ id: 'priority', name: 'Fast' }, 'priority', 'flex'] })).toEqual({
+            serviceTiers: ['priority', 'flex'],
+        });
+        expect(applyGatewayModelHints({}, { id: 'x', service_tiers: [] })).toEqual({});
+    });
 });

@@ -443,6 +443,11 @@ func (s *Server) turnStreamInputs(ctx context.Context, db *sql.DB, providerID, m
 		o, _ := jsonx.AsObject(v)
 		in.IdleTimeout = turnprep.StreamIdleTimeout(o)
 	}
+	if modelHasTiers(row, modelID) {
+		// Node sends Fast's tier hint for it (prepareTurnRequest's
+		// modelServiceTiers); Go's part names none yet.
+		return nil, "a model with service tiers"
+	}
 	var why string
 	if in.Reasoning, why = s.modelCap(ctx, row, modelID, "reasoning"); why != "" {
 		return nil, why
@@ -454,6 +459,27 @@ func (s *Server) turnStreamInputs(ctx context.Context, db *sql.DB, providerID, m
 // (key "reasoning" / "imageOutput"): the stored model's capabilityOverrides,
 // then its capabilities, then supportsReasoning / supportsImageOutput under
 // the provider's type (openai when unset).
+// modelHasTiers: the row's model lists service tiers, in its
+// capabilityOverrides or capabilities (a gateway's service_tiers).
+func modelHasTiers(row *jsonx.Object, modelID string) bool {
+	models, _ := row.Val("availableModels").([]any)
+	for _, m := range models {
+		mo, ok := jsonx.AsObject(m)
+		if !ok || mo.Val("id") != modelID {
+			continue
+		}
+		for _, k := range []string{"capabilityOverrides", "capabilities"} {
+			if c, ok := jsonx.AsObject(mo.Val(k)); ok {
+				if t, ok := c.Val("serviceTiers").([]any); ok && len(t) > 0 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return false
+}
+
 func (s *Server) modelCap(ctx context.Context, row *jsonx.Object, modelID, key string) (bool, string) {
 	v := any(nil)
 	if models, ok := row.Val("availableModels").([]any); ok {
