@@ -53,7 +53,7 @@ var settingsResetPaths = map[string][]string{
 		"security.autoApproveToolRequests", "security.askOnlyForHighRiskCommands", "general.quickChatHideOnBlur", "general.autoStart",
 		"general.minimizeToTray", "general.closeToTray", "general.analyticsEnabled", "general.startMinimized",
 		"general.hideDockIcon", "general.dockIconWithWindows", "general.hideTrayIcon", "general.quickChatInjectScreenContext",
-		"general.quickChatClickThroughDefault", "general.herdrNotifications", "general.notificationSound",
+		"general.quickChatClickThroughDefault", "general.herdrNotifications", "general.notificationSound", "general.notificationsStay",
 		"general.translateTo", "general.keepAwakeWhileAgentsWork", "general.herdrSkipPermissions",
 		"general.installAgentSkills",
 	},

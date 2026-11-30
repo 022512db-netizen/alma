@@ -5721,6 +5721,7 @@
             "settingTitle": "通知",
             "sound": "通知提示音",
             "soundDesc": "通知出现时播放提示音。",
+            "stay": "通知常驻，不自动消失",
             "setting": "智能体提问或完成时通知",
             "settingDesc": "herdr 中的智能体需要你回复或完成一轮任务时，显示桌面通知。如果智能体本身（例如 Claude Code）已经会通知你，可以关闭。"
         },

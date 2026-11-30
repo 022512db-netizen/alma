@@ -92,6 +92,7 @@ type qwNtItem struct {
 	life      time.Duration // the auto-dismiss duration; 0 = never
 	left      time.Duration // what is left of it (paused while hovered)
 	tick      time.Time
+	kept      bool // stays only by Settings > General's switch (d1NotificationsStay)
 	exiting   bool
 	exitX     float32 // where the swipe-out starts
 	dragRaw   float32 // the pointer's offset in this drag (framer's info.offset.x)
@@ -194,6 +195,8 @@ func (a *App) qwNtNotify(n qwNtNotification) string {
 	it := &qwNtItem{id: fmt.Sprintf("n%d-%d", time.Now().UnixMilli(), m.seq), n: n, cardH: qwNtCardH}
 	switch {
 	case n.Sticky:
+	case a.d1NotificationsStay(): // Settings > General (Discord: Sloan)
+		it.kept = true
 	case n.AutoDismiss > 0:
 		it.life = n.AutoDismiss
 	default:
@@ -201,6 +204,17 @@ func (a *App) qwNtNotify(n qwNtNotification) string {
 	}
 	it.left = it.life
 	m.queue = append(m.queue, it)
+	// A card kept on screen gives way to a newer one when the stack is
+	// full (one card on Windows): the newest is always in sight. One the
+	// pointer is on, or one that waits for an answer, stays.
+	if it.kept && len(m.visible) >= qwNtMaxVisible {
+		for _, v := range m.visible { // oldest first
+			if v.kept && !v.hovered && !v.exiting {
+				a.qwNtDismiss(v, v.x)
+				break
+			}
+		}
+	}
 	a.qwNtPump()
 	return it.id
 }

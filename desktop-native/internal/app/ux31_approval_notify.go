@@ -50,6 +50,7 @@ func (a *App) ux31ApprovalShown(s *msgPendState, r api.ApprovalRequest) {
 		OnClick: func() {
 			a.menusShowWindow()
 			a.navigate(threadID)
+			a.ntFollowThread(threadID) // nt_follow.go
 		},
 		OnAction: func(act string) {
 			resp := api.ApprovalResponse{Action: "deny"}
@@ -89,6 +90,7 @@ func (a *App) ux31QuestionShown(s *msgPendState, q api.QuestionRequest) {
 		OnClick: func() {
 			a.menusShowWindow()
 			a.navigate(threadID)
+			a.ntFollowThread(threadID) // nt_follow.go
 		},
 		OnDismiss: func() { delete(ux31Cards, rid) },
 	})

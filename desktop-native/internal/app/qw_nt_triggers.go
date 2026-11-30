@@ -199,6 +199,7 @@ func (a *App) qwNtReplyNotification(threadID, messageID, overview string) {
 				OnClick: func() {
 					a.menusShowWindow()
 					a.navigate(threadID)
+					a.ntFollowThread(threadID) // nt_follow.go
 				},
 			})
 		})

@@ -233,6 +233,7 @@ func (a *App) hdsAlert(al herdr.Alert) {
 				return
 			}
 			a.navigate(path)
+			a.ntFollowAgent(path) // nt_follow.go
 		})
 	}}
 	if al.StatusLabel != "" {

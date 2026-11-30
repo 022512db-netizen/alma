@@ -16,6 +16,8 @@ func (s *settingsWindow) d1HerdrNotifyRows(c *ui.Context, p *theme.Palette) {
 		T("herdr.notify.setting", "Notify when an agent asks or finishes"), "", false)
 	s.toggleRow(c, p, "settings-general-notification-sound", "general.notificationSound",
 		T("herdr.notify.sound", "Notification sound"), "", false)
+	s.toggleRow(c, p, "settings-general-notifications-stay", "general.notificationsStay",
+		T("herdr.notify.stay", "Keep notifications on screen"), "", false)
 }
 
 // d1HerdrNotificationsEnabled is herdrNotificationsEnabled: the saved
@@ -39,4 +41,13 @@ func (a *App) d1NotificationSoundEnabled() bool {
 	}
 	v, ok := g["notificationSound"].(bool)
 	return !ok || v
+}
+
+// d1NotificationsStay is the saved general.notificationsStay, default
+// off: every notification card stays until it is clicked or closed,
+// instead of leaving after 5s (Discord: Sloan).
+func (a *App) d1NotificationsStay() bool {
+	g, _ := a.settingsTree["general"].(map[string]any)
+	v, _ := g["notificationsStay"].(bool)
+	return v
 }
