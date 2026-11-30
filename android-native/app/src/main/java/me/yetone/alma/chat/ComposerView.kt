@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.animation.core.animateDpAsState
@@ -1261,9 +1262,13 @@ fun ComposerView(model: ThreadModel) {
                             add(MenuItem(current?.name ?: "Model", "cpu") { showModelPicker = true })
                         }
                     },
-                    // iOS opens the menu over the button, bottoms level.
+                    // Above the button, so the field and what is typed stay in
+                    // sight; the keyboard stays up while it is open (X: @Xezn_w).
                     alignment = Alignment.BottomEnd,
+                    offset = DpOffset(0.dp, (-44).dp),
+                    focusable = false,
                 )
+                BackHandler(enabled = showMenu) { showMenu = false }
                 if (showModelPicker) {
                     ModelPickerView(model.thread?.id, model.thread?.model, model.thread?.reasoningEffort) { showModelPicker = false }
                 }

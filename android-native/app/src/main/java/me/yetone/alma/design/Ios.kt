@@ -733,6 +733,13 @@ fun IosMenu(
     width: Dp = 250.dp,
     /** The glyphs' colour: the accent unless the menu wears `.tint(...)`. */
     tint: Color? = null,
+    /**
+     * Whether the menu takes the window's focus. A focusable popup takes it
+     * from the text field, and the keyboard drops before the menu shows; a
+     * composer's menu leaves it up, as iOS does (X: @Xezn_w). A tap outside
+     * still closes either; Back needs the caller's BackHandler when false.
+     */
+    focusable: Boolean = true,
 ) {
     if (!expanded) return
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -759,7 +766,7 @@ fun IosMenu(
     Popup(
         popupPositionProvider = remember(alignment, placed, bleedPx, gapPx, upward) { MenuPosition(alignment, placed, bleedPx, gapPx, upward) },
         onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true, clippingEnabled = false),
+        properties = PopupProperties(focusable = focusable, clippingEnabled = false),
     ) {
         var shown by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { shown = true }
