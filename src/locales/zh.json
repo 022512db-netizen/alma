@@ -375,6 +375,7 @@
             "savedTokens": "节省了约 {{tokens}} 个 token",
             "indicatorTitle": "上下文已压缩",
             "indicatorMessages": "{{count}} 条消息已摘要",
+            "indicatorTruncated": "{{count}} 条早前消息未经摘要被移除",
             "indicatorTokens": "节省约 {{saved}} tokens"
         },
         "recovery": {

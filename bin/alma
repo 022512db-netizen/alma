@@ -627,6 +627,7 @@ Usage:
   alma thread create <title> [--project <id>]  Create a new thread (optionally in a project)
   alma thread delete <id>              Delete a thread
   alma thread rename [--thread <id>] <title>  Rename a thread (default: this thread, $ALMA_THREAD_ID)
+  alma react <emoji> [--message <id>] [--remove]  React to the user's latest message in this conversation
   alma thread search <query> [--project <id>] [--json]  Discover threads with project metadata
   alma thread compact <id>             Compact a thread's context
   alma thread messages <id> [limit] [--full] [--offset n] [--json]  Read message page (default: 80-char previews)
@@ -7986,6 +7987,48 @@ Environment:
             console.error('❌ Send failed:', err.message || err);
             process.exit(1);
         }
+        return;
+    }
+
+    // Alma's own chat: put an emoji on the user's message, as a person would
+    // (X: @Xezn_w). Marked as Alma's (by: 'assistant'), so the user's own
+    // reactions are never replaced, and --remove takes back only hers.
+    if (cmd === 'react') {
+        const rest = args.slice(1);
+        const remove = rest.includes('--remove');
+        const at = rest.indexOf('--message');
+        const explicit = at >= 0 ? rest[at + 1] : null;
+        const emoji = rest.filter((a, i) => !a.startsWith('--') && (at < 0 || i !== at + 1))[0];
+        if (!emoji) {
+            console.error('Usage: alma react <emoji> [--message <id>] [--remove]');
+            process.exit(1);
+        }
+        let messageId = explicit;
+        if (!messageId) {
+            const threadId = process.env.ALMA_THREAD_ID;
+            if (!threadId) {
+                console.error('No ALMA_THREAD_ID: run inside an Alma conversation, or pass --message <id>.');
+                process.exit(1);
+            }
+            const rows = await api('GET', `/api/threads/${encodeURIComponent(threadId)}/messages?limit=20`);
+            for (let i = (Array.isArray(rows) ? rows.length : 0) - 1; i >= 0; i--) {
+                const row = rows[i];
+                let msg = row;
+                try {
+                    msg = typeof row.message === 'string' ? JSON.parse(row.message) : row.message || row;
+                } catch {}
+                const meta = (typeof row.metadata === 'string' ? (() => { try { return JSON.parse(row.metadata); } catch { return {}; } })() : row.metadata) || {};
+                if (((msg && msg.role) || row.role) !== 'user' || meta.personalNudge || meta.isCompactionSummary) continue;
+                messageId = row.id;
+                break;
+            }
+            if (!messageId) {
+                console.error('No user message to react to in this conversation.');
+                process.exit(1);
+            }
+        }
+        await api('POST', `/api/messages/${encodeURIComponent(messageId)}/reactions`, { emoji, op: remove ? 'remove' : 'add', by: 'assistant' });
+        console.log(`${remove ? 'Removed' : 'Reacted'} ${emoji} ${remove ? 'from' : 'on'} message ${messageId}`);
         return;
     }
 

@@ -375,6 +375,7 @@
             "savedTokens": "約{{tokens}}トークンを節約",
             "indicatorTitle": "コンテキスト圧縮済み",
             "indicatorMessages": "{{count}}件を要約",
+            "indicatorTruncated": "以前の{{count}}件を要約なしで削除",
             "indicatorTokens": "約{{saved}}トークン節約"
         },
         "recovery": {

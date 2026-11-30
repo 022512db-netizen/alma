@@ -1,6 +1,6 @@
 ---
 name: reactions
-description: React to a message with an emoji. Works on Telegram, Discord, and Feishu.
+description: React to a message with an emoji. Works in Alma's own chat, Telegram, Discord, and Feishu.
 allowed-tools:
     - Bash
 ---
@@ -8,6 +8,18 @@ allowed-tools:
 # Reactions Skill
 
 React to a message with an emoji reaction. Platform is auto-detected from the current chat context.
+
+## Alma's own chat
+
+In a conversation in the Alma app (desktop, phone), react to the user's latest message:
+
+```bash
+alma react 🎉
+alma react 👍 --message MESSAGE_ID   # a specific message
+alma react 🎉 --remove               # take your reaction back
+```
+
+The reaction shows as yours; the user's own reactions are never replaced.
 
 ## Telegram
 

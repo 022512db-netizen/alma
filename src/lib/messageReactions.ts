@@ -39,13 +39,20 @@ export function normalizeReactions(value: unknown): MessageReaction[] {
  * absent one returns the list unchanged (same contents), so a retried request
  * never flips the state back. Returns null when an add would exceed the cap.
  */
-export function applyReactionOp(current: unknown, emoji: string, op: ReactionOp, now: string = new Date().toISOString()): MessageReaction[] | null {
+export function applyReactionOp(
+    current: unknown,
+    emoji: string,
+    op: ReactionOp,
+    now: string = new Date().toISOString(),
+    by?: 'assistant'
+): MessageReaction[] | null {
     const list = normalizeReactions(current);
     const has = list.some(r => r.emoji === emoji);
-    if (op === 'remove') return has ? list.filter(r => r.emoji !== emoji) : list;
+    // Alma (`alma react`, X: @Xezn_w) takes back only a reaction she put there, never the user's.
+    if (op === 'remove') return list.some(r => r.emoji === emoji && (by !== 'assistant' || r.by === 'assistant')) ? list.filter(r => r.emoji !== emoji) : list;
     if (has) return list;
     if (list.length >= MAX_REACTIONS_PER_MESSAGE) return null;
-    return [...list, { emoji, reactedAt: now }];
+    return [...list, { emoji, reactedAt: now, ...(by === 'assistant' ? { by } : {}) }];
 }
 
 /**

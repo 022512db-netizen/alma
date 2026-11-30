@@ -376,6 +376,7 @@
             "savedTokens": "Saved ~{{tokens}} tokens",
             "indicatorTitle": "Context Compacted",
             "indicatorMessages": "{{count}} messages summarized",
+            "indicatorTruncated": "{{count}} earlier messages removed without a summary",
             "indicatorTokens": "saved ~{{saved}} tokens"
         },
         "recovery": {

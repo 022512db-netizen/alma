@@ -439,9 +439,8 @@ func localeNumber(f float64) string {
 func (t *turn) presendPersist(ctx context.Context, threadID string, res *UICompactResult, orig float64, rows []any) error {
 	marks, dbIDs := presendMarks(threadID, res, rows)
 	comp := float64(res.CompactedTokenCount)
-	text := "---\n\n🗜️ **Context Compacted**\n\n" + strconv.Itoa(res.CompactedMessageCount) +
-		" earlier messages were summarized to save context space.\nTokens: " + localeNumber(orig) + " → " + localeNumber(comp) +
-		" (saved ~" + localeNumber(orig-comp) + ")\n\n---"
+	truncated := isTruncationResult(res)
+	text := compactionIndicatorText(res.CompactedMessageCount, orig, comp, truncated)
 	indicator := uiTextMessage("compaction-"+strconv.FormatInt(time.Now().UnixMilli(), 10), "assistant", text)
 	idsAny := make([]any, len(dbIDs))
 	for i, id := range dbIDs {
@@ -454,6 +453,9 @@ func (t *turn) presendPersist(ctx context.Context, threadID string, res *UICompa
 	meta.Set("compactionSummary", res.Summary)
 	meta.Set("originalTokens", orig)
 	meta.Set("compactedTokens", comp)
+	if truncated {
+		meta.Set("compactionTruncated", true)
+	}
 	indicatorID, _ := indicator.Val("id").(string)
 	rowID := threadID + "--" + indicatorID
 	row := jsonx.NewObject()
@@ -686,3 +688,32 @@ func orUnknown(s string) string {
 // broadcastData is a jsonx value as Broadcast's data: its envelope is a
 // struct (encoding/json), which would write a *jsonx.Object as {}.
 func broadcastData(o *jsonx.Object) json.RawMessage { return json.RawMessage(jsonx.Marshal(o)) }
+
+// isTruncationResult is compaction-truncation.ts's: the result dropped
+// messages without an AI summary (fallbackCompaction's notice row, or a
+// deterministic fallback's summary). The divider says so (X: @Xezn_w).
+func isTruncationResult(res *UICompactResult) bool {
+	if len(res.Head) > 0 {
+		var head struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(res.Head[0], &head) == nil && strings.HasPrefix(head.ID, "truncation-notice-") {
+			return true
+		}
+	}
+	return isTruncationSummary(res.Summary)
+}
+
+func isTruncationSummary(summary string) bool {
+	return strings.Contains(summary, "were removed without an AI summary") || strings.Contains(summary, "Automatic AI summarization failed")
+}
+
+// compactionIndicatorText is compaction-truncation.ts's divider text.
+func compactionIndicatorText(count int, orig, comp float64, truncated bool) string {
+	what := strconv.Itoa(count) + " earlier messages were summarized to save context space."
+	if truncated {
+		what = strconv.Itoa(count) + " earlier messages were removed without an AI summary (the summary model failed) to save context space."
+	}
+	return "---\n\n🗜️ **Context Compacted**\n\n" + what + "\nTokens: " + localeNumber(orig) + " → " + localeNumber(comp) +
+		" (saved ~" + localeNumber(orig-comp) + ")\n\n---"
+}

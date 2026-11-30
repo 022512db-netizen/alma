@@ -266,6 +266,8 @@ import type {
     ToolOutputStreamingDelta,
 } from './streaming-delta-types';
 import { nativeKindOnPlatform, nativeToolsOff } from './tools/nativeTool';
+import { CutOffStreak, cutOffStopMessage } from './cutOffStreak';
+import { compactionIndicatorText, isTruncationResult, isTruncationSummary } from './compaction-truncation';
 import { runWithWorkspaceAsync, runWithWorkspace, enterWorkspace, setHashlineEnabled, isHashlineEnabled, setWorkspaceHostLookup, getWorkspaceHostId, getWorkspaceRoot, DEFAULT_WORKSPACE_ROOT } from './tools/utils';
 import { presentationIconOrderIsCodeUnitOrder } from './presentations/iconCatalog';
 import * as remoteHostService from './remote/remoteHostService';
@@ -15994,13 +15996,20 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
         // Create and add compaction indicator message (shows in the chat as a divider)
         // Store the summary in the indicator's metadata so LLM can use it
+        // A summary-model failure drops the messages without a summary: the divider says so (X: @Xezn_w).
+        const truncated = isTruncationResult(compactionResult);
         const compactionIndicatorMessage: UIMessage = {
             id: `compaction-${Date.now()}`,
             role: 'assistant',
             parts: [
                 {
                     type: 'text',
-                    text: `---\n\n🗜️ **Context Compacted**\n\n${compactionResult.compactedMessageCount} earlier messages were summarized to save context space.\nTokens: ${compactionResult.originalTokenCount.toLocaleString()} → ${compactionResult.compactedTokenCount.toLocaleString()} (saved ~${(compactionResult.originalTokenCount - compactionResult.compactedTokenCount).toLocaleString()})\n\n---`,
+                    text: compactionIndicatorText(
+                        compactionResult.compactedMessageCount,
+                        compactionResult.originalTokenCount,
+                        compactionResult.compactedTokenCount,
+                        truncated
+                    ),
                 },
             ],
         };
@@ -16019,6 +16028,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 compactionSummary: compactionResult.summary, // Store summary for LLM context
                 originalTokens: compactionResult.originalTokenCount,
                 compactedTokens: compactionResult.compactedTokenCount,
+                ...(truncated ? { compactionTruncated: true } : {}),
             }
         );
 
@@ -16206,6 +16216,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         }
 
         const compactedMessageCount = compactedDbIds.length;
+        const liveTruncated = isTruncationSummary(live.summary);
         const [indicatorDbMsg] = databaseService.addMessage(
             threadId,
             {
@@ -16214,7 +16225,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 parts: [
                     {
                         type: 'text',
-                        text: `---\n\n🗜️ **Context Compacted**\n\n${compactedMessageCount} earlier messages were summarized to save context space.\nTokens: ${live.originalTokens.toLocaleString()} → ${live.compactedTokens.toLocaleString()} (saved ~${(live.originalTokens - live.compactedTokens).toLocaleString()})\n\n---`,
+                        text: compactionIndicatorText(compactedMessageCount, live.originalTokens, live.compactedTokens, liveTruncated),
                     },
                 ],
             },
@@ -16228,6 +16239,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     originalTokens: live.originalTokens,
                     compactedTokens: live.compactedTokens,
                     liveTurnMessageId: bubbleDbId,
+                    ...(liveTruncated ? { compactionTruncated: true } : {}),
                 },
             }
         );
@@ -17363,7 +17375,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     private async setMessageReaction(req: express.Request, res: express.Response) {
         try {
             const { messageId } = req.params;
-            const { emoji, op } = (req.body ?? {}) as { emoji?: unknown; op?: unknown };
+            // by 'assistant': Alma reacting from a turn (`alma react`, X: @Xezn_w).
+            const { emoji, op, by } = (req.body ?? {}) as { emoji?: unknown; op?: unknown; by?: unknown };
             const { isValidReactionEmoji, applyReactionOp } = await import('../src/lib/messageReactions');
             if (!isValidReactionEmoji(emoji)) return res.status(400).json({ error: 'Invalid emoji' });
             if (op !== 'add' && op !== 'remove') return res.status(400).json({ error: "op must be 'add' or 'remove'" });
@@ -17371,7 +17384,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const existing = databaseService.getMessageById(messageId);
             if (!existing) return res.status(404).json({ error: 'Message not found' });
 
-            const next = applyReactionOp(existing.metadata?.reactions, emoji, op);
+            const next = applyReactionOp(existing.metadata?.reactions, emoji, op, undefined, by === 'assistant' ? 'assistant' : undefined);
             if (!next) return res.status(409).json({ error: 'Too many reactions on this message' });
 
             const updated = databaseService.updateMessageMetadata(messageId, { reactions: next });
@@ -27285,8 +27298,15 @@ ${memoryList}`;
                                 }
                             } catch (compactError) {
                                 console.error('[AutoCompact] Compaction failed, using fallback:', compactError);
-                                // Use fallback: simple message truncation (aggressive to avoid repeated compaction loops)
-                                compactionResult = fallbackCompaction(messagesWithMemory, systemPrompt, 1, threadId);
+                                // Use fallback: simple message truncation. Keep the configured recent
+                                // turns when they fit the target (a summary-model hiccup should not cut
+                                // the thread down to its last turn, X: @Xezn_w); one turn otherwise,
+                                // so the next turn does not compact again.
+                                const roomy = fallbackCompaction(messagesWithMemory, systemPrompt, keepRecentMessages, threadId);
+                                compactionResult =
+                                    keepRecentMessages > 1 && roomy.compactedMessageCount > 0 && roomy.compactedTokenCount <= targetTokenLimit
+                                        ? roomy
+                                        : fallbackCompaction(messagesWithMemory, systemPrompt, 1, threadId);
                                 const savedTokens = compactionResult.originalTokenCount - compactionResult.compactedTokenCount;
                                 if (compactionResult.compactedMessageCount > 0 && savedTokens > 0) {
                                     messagesWithMemory = compactionResult.compactedMessages;
@@ -29398,6 +29418,17 @@ ${memoryList}`;
                 const staleSignatures = signaturesInModelMessages(truncatedMessages);
                 thinkingBindingLedger.invalidate(staleSignatures);
                 console.log(`[AutoCompact:prepareStep] Fallback: truncated to ${truncatedMessages.length} messages`);
+                // context_compaction_started went out above: close it, and say the
+                // earlier messages were dropped rather than summarized (X: @Xezn_w).
+                broadcastThreadSync('context_compacted', {
+                    threadId,
+                    compactedMessageCount: fallbackKeepIndex,
+                    originalTokens: totalTokens,
+                    compactedTokens: estimateModelMessagesTokens(truncatedMessages, useWireSafeBinaryCompactionEstimate),
+                    success: true,
+                    truncated: true,
+                    duringMultiTurn: true,
+                });
                 state.lastCompactionStep = stepNumber;
                 state.allowOneExtraStep = true;
                 state.rewroteModelList = true;
@@ -29529,6 +29560,8 @@ ${memoryList}`;
         // conversation back and keep going, bounded to avoid a true runaway.
         let autoContinueCount = 0;
         let announcedContinues = 0;
+        // Cut-off tool calls in a row (cutOffStreak.ts): the same cut, retried, stops.
+        const cutOffStreak = new CutOffStreak();
         // When a continuation (AutoContinue / AttemptCompletion reminder) re-enters
         // the loop it streams into the SAME assistant bubble (same uiMessageId), but
         // readUIMessageStream starts from an empty message, so the throttled DB
@@ -30919,6 +30952,10 @@ ${memoryList}`;
                 // The stream died inside a tool call's arguments: no call, no result,
                 // nothing above fires for finishReason 'other' with zero calls.
                 const cutOffTool = findCutOffToolInput(lastStreamedParts);
+                if (cutOffStreak.exceeded(cutOffTool)) {
+                    console.warn(`[AutoContinue] ${cutOffTool} call cut off ${cutOffStreak.count} times in a row — stopping for thread ${threadId}`);
+                    throw new Error(cutOffStopMessage(cutOffTool!, cutOffStreak.count));
+                }
                 const stoppedUnfinished = stoppedMidTools || truncated || unfinishedTools || (unrecognisedStop && toolCalls > 0) || !!cutOffTool;
                 const announced =
                     !stoppedUnfinished &&
@@ -40607,7 +40644,13 @@ ${result.logs}
                 // A herdr follow-up's thread goes in the project its follow named (Discord: lioders).
                 const { projectId, ...metadata } = meta as Record<string, unknown> & { projectId?: unknown };
                 const project = typeof projectId === 'string' && projectId ? databaseService.getWorkspaceById(projectId) : undefined;
-                const thread = databaseService.createThread(title, model, (project ?? databaseService.getOrCreateDefaultWorkspace()).id);
+                // A dispatched job works where the conversation that dispatched it
+                // does, not in workspaces/default (X: @Xezn_w).
+                const run = (metadata as { personalRun?: { kind?: string; parentThreadId?: string | null } }).personalRun;
+                const parentWs =
+                    !project && run?.kind === 'dispatch' && run.parentThreadId ? databaseService.getThreadById(run.parentThreadId)?.workspaceId : null;
+                const inherited = parentWs ? databaseService.getWorkspaceById(parentWs) : undefined;
+                const thread = databaseService.createThread(title, model, (project ?? inherited ?? databaseService.getOrCreateDefaultWorkspace()).id);
                 const updated =
                     databaseService.updateThread(thread.id, { metadata: { ...((thread.metadata ?? {}) as Record<string, unknown>), ...metadata } }) ?? thread;
                 this.broadcastThreadSync('thread_created', updated);

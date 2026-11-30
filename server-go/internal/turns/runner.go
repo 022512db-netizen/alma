@@ -1161,6 +1161,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		autoContinues int
 		maxAutoCont   = maxAutoContinue()
 		announced     int
+		cutStreak     int
 		prevReasoning bool
 		acpDenials    int
 		// firstWaiting is a first row held for the next chunk (firstRowWaits).
@@ -1709,6 +1710,19 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			last = steps[len(steps)-1]
 		}
 		cut := findCutOffToolInput(lastRaw)
+		// Where streamTurn asks (cutOffStreak.exceeded): only when it could continue.
+		if acpHost == nil && !geminiCompletion && last != nil && autoContinues < maxAutoCont && !t.isAborted() {
+			if cut == "" {
+				cutStreak = 0
+			} else {
+				cutStreak++
+			}
+		}
+		if cut != "" && cutStreak > maxCutOffContinues {
+			log.Printf("[turns] turn %s: %s call cut off %d times in a row, stopping", p.TurnID, cut, cutStreak)
+			iterCancel()
+			return nil, &nodebridge.TurnError{Message: cutOffStopMessage(cut, cutStreak), Name: "Error"}
+		}
 		announces := tools != nil && len(tools.Tools) > 0 && announced < maxAnnouncedContinues && announcedNextStep(last)
 		if acpHost == nil && !geminiCompletion && last != nil && autoContinues < maxAutoCont && (shouldAutoContinue(last, cut) || announces) {
 			autoContinues++
@@ -1832,6 +1846,18 @@ func copyMap[K comparable](m map[K]float64) map[K]float64 {
 
 // maxAnnouncedContinues caps announcedNextStep's continuations in a turn.
 const maxAnnouncedContinues = 2
+
+// maxCutOffContinues is MAX_CUT_OFF_CONTINUES (electron/cutOffStreak.ts): a
+// tool call cut off in transit is issued again this many times in a row, and
+// the next cut ends the turn with cutOffStopMessage — a provider that cuts a
+// long call once cuts it again, and ten re-writes of an 8–12 KB Bash call
+// helped nobody (X: @Xezn_w).
+const maxCutOffContinues = 2
+
+// cutOffStopMessage is cutOffStopMessage (electron/cutOffStreak.ts).
+func cutOffStopMessage(tool string, times int) string {
+	return "The " + tool + " call was cut off " + strconv.Itoa(times) + " times in a row while the model was still writing its arguments: the provider ended the reply mid-call each time, so Alma stopped retrying. Ask for the work in smaller steps (a long script as a file written in parts), or try another model or provider."
+}
 
 const announcedNudge = "Your message ended by announcing your next step, but you made no tool call, so that step never ran. Carry it out now with your tools; if there is nothing left to do, say so in one sentence."
 

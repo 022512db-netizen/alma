@@ -61,8 +61,10 @@ func normalizeReactions(v any) []any {
 	return out
 }
 
-// applyReaction is applyReactionOp; ok=false where it returns null (the cap).
-func applyReaction(current any, emoji, op, now string) ([]any, bool) {
+// applyReaction is applyReactionOp; ok=false where it returns null (the
+// cap). by "assistant" is Alma reacting (`alma react`): she takes back only
+// a reaction she put there.
+func applyReaction(current any, emoji, op, now, by string) ([]any, bool) {
 	list := normalizeReactions(current)
 	at := -1
 	for i, r := range list {
@@ -72,7 +74,7 @@ func applyReaction(current any, emoji, op, now string) ([]any, bool) {
 		}
 	}
 	if op == "remove" {
-		if at < 0 {
+		if at < 0 || by == "assistant" && list[at].(*jsonx.Object).Val("by") != "assistant" {
 			return list, true
 		}
 		return append(list[:at:at], list[at+1:]...), true
@@ -86,6 +88,9 @@ func applyReaction(current any, emoji, op, now string) ([]any, bool) {
 	r := jsonx.NewObject()
 	r.Set("emoji", emoji)
 	r.Set("reactedAt", now)
+	if by == "assistant" {
+		r.Set("by", "assistant")
+	}
 	return append(list, r), true
 }
 
@@ -154,6 +159,7 @@ func (s *Service) setReaction(w http.ResponseWriter, r *http.Request, body []byt
 		return nil
 	}
 	op, _ := in.Val("op").(string)
+	by, _ := in.Val("by").(string)
 	if op != "add" && op != "remove" {
 		httpx.Error(w, r, http.StatusBadRequest, "op must be 'add' or 'remove'")
 		return nil
@@ -181,7 +187,7 @@ func (s *Service) setReaction(w http.ResponseWriter, r *http.Request, body []byt
 			reactions = o.Val("reactions")
 		}
 		now := dbrow.Now()
-		next, ok := applyReaction(reactions, emoji, op, now)
+		next, ok := applyReaction(reactions, emoji, op, now, by)
 		if !ok {
 			full = true
 			return errDefer

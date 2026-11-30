@@ -32,6 +32,16 @@ describe('applyReactionOp', () => {
         expect(applyReactionOp(gone, '👍', 'remove')).toEqual([]);
     });
 
+    it("marks Alma's reaction as hers and never takes back the user's (alma react, X: @Xezn_w)", () => {
+        const mine = applyReactionOp([{ emoji: '👍', reactedAt: T }], '🎉', 'add', T, 'assistant')!;
+        expect(mine).toEqual([
+            { emoji: '👍', reactedAt: T },
+            { emoji: '🎉', reactedAt: T, by: 'assistant' },
+        ]);
+        expect(applyReactionOp(mine, '👍', 'remove', T, 'assistant')).toEqual(mine);
+        expect(applyReactionOp(mine, '🎉', 'remove', T, 'assistant')).toEqual([{ emoji: '👍', reactedAt: T }]);
+    });
+
     it('keeps the other reactions when one is removed', () => {
         const list = [
             { emoji: '👍', reactedAt: T },

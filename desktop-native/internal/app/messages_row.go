@@ -286,7 +286,11 @@ func (a *App) msgCompaction(c *ui.Context, p *theme.Palette, m *api.Message) {
 				ui.Icon(c, msgIcFoldVertical).Size(9.75, 9.75).TextColor(p.Primary)
 				t(i18n.T("chat.autoCompact.indicatorTitle", "Context Compacted"), p.MutedForeground)
 			})
-			if count > 0 {
+			if count > 0 && msgMetaBool(m, "compactionTruncated") {
+				// The summary model failed and the older messages were dropped: say so (X: @Xezn_w).
+				t("•", p.Border)
+				t(i18n.T("chat.autoCompact.indicatorTruncated", "{{count}} earlier messages removed without a summary", "count", count), p.Destructive)
+			} else if count > 0 {
 				t("•", p.Border)
 				t(i18n.T("chat.autoCompact.indicatorMessages", "{{count}} messages summarized", "count", count), p.MutedForeground)
 			}
