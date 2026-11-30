@@ -65,6 +65,23 @@ describe('Claude Code', () => {
         expect(scan.of('claude', file, 's', T0 + 32 * 60_000)).toBeNull();
     });
 
+    it("follows the session's own note of what it has armed: an interrupt cancels the wakeup", () => {
+        // As Claude Code 2.1.327 wrote it: /loop scheduled a wakeup, then Esc cancelled it.
+        const file = path.join(dir, 's.jsonl');
+        const scan = new OngoingScan();
+        const carry = (at: number, a: Record<string, unknown>) => ({ type: 'attachment', timestamp: iso(at), attachment: { type: 'session_cron_carry', tasks: [], ...a } });
+        write(file, [use(T0, 'w1', 'ScheduleWakeup', { delaySeconds: 1800 }), result(T0, 'w1', 'Next wakeup scheduled for 15:22:00 (in 1830s).')]);
+        expect(scan.of('claude', file, 's', T0 + 60_000)).toBe('loop');
+        write(file, [carry(T0 + 60_000, {}), { type: 'user', timestamp: iso(T0 + 60_000), message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } }], true);
+        expect(scan.of('claude', file, 's', T0 + 2 * 60_000)).toBeNull();
+        // The note lists the crons and the wakeup still armed.
+        write(file, [carry(T0 + 3 * 60_000, { tasks: [{ id: 'ab12', cron: '*/5 * * * *', prompt: 'p', createdAt: T0, recurring: true }] })], true);
+        expect(scan.of('claude', file, 's', T0 + 4 * 60_000)).toBe('loop');
+        write(file, [carry(T0 + 5 * 60_000, { wakeup: { scheduledFor: iso(T0 + 50 * 60_000) } })], true);
+        expect(scan.of('claude', file, 's', T0 + 45 * 60_000)).toBe('loop');
+        expect(scan.of('claude', file, 's', T0 + 61 * 60_000)).toBeNull();
+    });
+
     it('drops a wakeup the tool refused', () => {
         const file = path.join(dir, 's.jsonl');
         write(file, [use(T0, 'w1', 'ScheduleWakeup', { delaySeconds: 600 }), result(T0, 'w1', 'not in /loop', true)]);

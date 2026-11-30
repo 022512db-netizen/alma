@@ -7,7 +7,10 @@
 // - Claude Code: `/goal` writes a `goal_status` attachment on every check
 //   (`met`/`failed` end it; `/goal clear` writes one with `met: true`). `/loop`
 //   is a ScheduleWakeup the agent calls again each round, or a CronCreate job
-//   no CronDelete has cancelled (recurring jobs expire after 7 days).
+//   no CronDelete has cancelled (recurring jobs expire after 7 days). Claude
+//   Code also notes what the session has armed in a `session_cron_carry`
+//   attachment (its crons, its next wakeup), which wins over the calls before
+//   it: an interrupt (Esc) cancels the pending wakeup with no call at all.
 // - Codex: `/goal` keeps the thread's goal in `<CODEX_HOME>/goals_1.sqlite`
 //   (thread_goals.status 'active' while it runs); its rollout's
 //   `thread_goal_updated` events say the same where that database can't be read.
@@ -76,13 +79,26 @@ function timeOf(line: { timestamp?: unknown }): number {
     return Number.isFinite(t) ? t : Date.now();
 }
 
+/** A time as Claude Code writes one: ms since the epoch or an ISO string. */
+function msOf(v: unknown): number | null {
+    const t = typeof v === 'number' ? v : typeof v === 'string' ? (/^\d+$/.test(v) ? Number(v) : Date.parse(v)) : NaN;
+    return Number.isFinite(t) && t > 0 ? t : null;
+}
+
 /** Folds one Claude Code transcript line into the state. */
 export function foldClaudeLine(s: ClaudeState, raw: string): void {
-    if (!raw.includes('goal_status') && !raw.includes('ScheduleWakeup') && !raw.includes('Cron') && !(s.pending.size && raw.includes('tool_result'))) return;
+    if (!raw.includes('goal_status') && !raw.includes('ScheduleWakeup') && !raw.includes('Cron') && !raw.includes('session_cron_carry') && !(s.pending.size && raw.includes('tool_result'))) return;
     let line: {
         type?: string;
         timestamp?: unknown;
-        attachment?: { type?: string; met?: unknown; failed?: unknown; condition?: unknown };
+        attachment?: {
+            type?: string;
+            met?: unknown;
+            failed?: unknown;
+            condition?: unknown;
+            tasks?: unknown;
+            wakeup?: { scheduledFor?: unknown } | null;
+        };
         message?: { content?: unknown };
     };
     try {
@@ -94,6 +110,18 @@ export function foldClaudeLine(s: ClaudeState, raw: string): void {
         const a = line.attachment;
         s.goal = a.met === true || a.failed === true || typeof a.condition !== 'string' || !a.condition ? null : a.condition;
         s.goalAt = timeOf(line);
+        return;
+    }
+    if (line.type === 'attachment' && line.attachment?.type === 'session_cron_carry') {
+        const a = line.attachment;
+        const at = timeOf(line);
+        s.crons = new Map();
+        for (const t of Array.isArray(a.tasks) ? (a.tasks as { id?: unknown; createdAt?: unknown; recurring?: unknown }[]) : []) {
+            if (!t || typeof t.id !== 'string') continue;
+            s.crons.set(t.id, { at: msOf(t.createdAt) ?? at, recurring: t.recurring === true });
+        }
+        s.wakeupDue = msOf(a.wakeup?.scheduledFor);
+        s.wakeupCall = null;
         return;
     }
     const content = line.message?.content;
