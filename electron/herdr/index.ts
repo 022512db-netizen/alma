@@ -42,6 +42,7 @@ import { HerdrArchive, resumableAgentOf, type ArchivedChat, type ArchivePane, ty
 import { HerdrPRs } from './prs';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
 import { OngoingScan } from './keep-going';
+import { legacyCount, migrate, migrationPlan, type MigrateState } from './migrate';
 import { AgentExits, backgroundWork, claimSweep, followKeepsAwake, herdrSharedDir, HerdrSleep, parsePs, pickSleepable, pidAlive, sideFolderMtime, sleepLimit, wakeTarget } from './sleep';
 import { alertText, type AlertSnapshot } from './alert-text';
 import { latestTurn, PaneTurnTitles, TurnTitles, type TurnSummarizer } from './turn-title';
@@ -468,6 +469,11 @@ export class HerdrService {
     private exitsChecking = false;
     /** Panes whose agent is being restarted on purpose (/api/herdr/restart-agent). */
     readonly restarting = new Set<string>();
+    /** The move into Herdr Core under way or last done (migrate.ts). */
+    private migration: MigrateState | null = null;
+    private migrationRun: Promise<MigrateState> | null = null;
+    /** The `migrate` message last sent, to send it only when it changes. */
+    private migrateSent = '';
     /** Chats `alma herdr new` opened for a task (opened.ts; Go's task route adds to it too): their agents quit sooner once it is over. */
     readonly spawnedFile: string;
     /** When a spawned chat was last missing from the snapshot. */
@@ -535,7 +541,12 @@ export class HerdrService {
               });
         if (!session) readLoginShellEnv();
         this.hub = new HerdrHub(this.client, this.core);
-        this.setup = session ? null : new HerdrCoreSetup({ onChange: () => this.hub.announce() });
+        this.setup = session ? null : new HerdrCoreSetup({
+                  onChange: () => {
+                      this.hub.announce();
+                      this.announceMigrate();
+                  },
+              });
         if (this.setup) this.hub.setSetup(() => this.setup!.state());
         this.images = new HerdrImageStore(path.join(options.dataDir, 'images'));
         this.turnTitles = options.summarizeTurn ? new TurnTitles(options.summarizeTurn, undefined, path.join(options.dataDir, 'turn-titles.json')) : null;
@@ -613,6 +624,7 @@ export class HerdrService {
                 this.statusChanged(message.change);
             }
             if (message.type === 'snapshot') {
+                this.announceMigrate();
                 this.noteUse(message.snapshot);
                 this.nameNewPanes(message.snapshot);
                 this.activity.update(message.snapshot);
@@ -1799,6 +1811,99 @@ export class HerdrService {
         }
     }
 
+    /** Herdr Core as a move into it sees it: `running`, or its setup phase. */
+    coreStatus(): string {
+        if (!this.core || !this.setup) return 'unsupported';
+        if (this.hub.backends().core) return 'running';
+        return this.setup.state().phase;
+    }
+
+    migrateMessage(): HerdrHubMessage {
+        return {
+            type: 'migrate',
+            legacy: this.hub.isOnline() ? legacyCount(this.hub.currentSnapshot()) : 0,
+            core: this.coreStatus(),
+            ...(this.migration ? { state: this.migration } : {}),
+        };
+    }
+
+    /** Sends `migrate` when what it says has changed. */
+    announceMigrate(): void {
+        const m = this.migrateMessage();
+        const json = JSON.stringify(m);
+        if (json === this.migrateSent) return;
+        this.migrateSent = json;
+        this.hub.notify(m);
+    }
+
+    /**
+     * Moves the old herdr's chats into Herdr Core (migrate.ts), installing
+     * or starting Herdr Core first when it isn't running. One move at a
+     * time; asked again while one runs, it is that one.
+     */
+    migrateToCore(): Promise<MigrateState> {
+        if (this.migrationRun) return this.migrationRun;
+        const run = (async (): Promise<MigrateState> => {
+            const begin: MigrateState = { running: true, total: legacyCount(this.hub.currentSnapshot()), done: 0, moved: 0, skipped: [] };
+            this.migration = begin;
+            this.announceMigrate();
+            try {
+                if (!this.core || !this.setup) throw new HerdrRpcError('unsupported', 'Herdr Core is not available here');
+                if (!this.hub.backends().core) {
+                    const ok = this.setup.binary() ? await this.setup.start() : await this.setup.install();
+                    if (!ok || !(await this.waitCore())) throw new HerdrRpcError('herdr_unavailable', this.setup.state().error || "Herdr Core didn't start");
+                }
+                const deps = this.directDeps();
+                const done = await migrate(
+                    {
+                        ...deps,
+                        snapshot: () => this.hub.currentSnapshot(),
+                        kick: () => this.hub.kick(),
+                        asleep: id => {
+                            const e = this.sleep.get(id);
+                            if (!e?.asleep || !e.agent_session.value || !isResumable(e.agent)) return null;
+                            return { agent: e.agent, session: e.agent_session.value, flags: e.args, cwd: e.cwd };
+                        },
+                        forgetAsleep: id => void this.sleep.remove(id),
+                        background: async id => (await this.backgroundOf(id)).map(p => p.command),
+                        holding: (id, on) => {
+                            if (on) this.restarting.add(id);
+                            else this.restarting.delete(id);
+                        },
+                        moved: m => {
+                            this.lastUsed.delete(m.from_pane);
+                            this.hub.notify({ type: 'moved', moved: m });
+                        },
+                        progress: state => {
+                            this.migration = state;
+                            this.announceMigrate();
+                        },
+                    },
+                    migrationPlan(this.hub.currentSnapshot())
+                );
+                return done;
+            } catch (err) {
+                this.migration = { ...(this.migration ?? begin), running: false, current: undefined, error: err instanceof Error ? err.message : String(err), finished_at: Date.now() };
+                this.announceMigrate();
+                throw err;
+            }
+        })().finally(() => {
+            this.migrationRun = null;
+            this.hub.kick();
+        });
+        this.migrationRun = run;
+        return run;
+    }
+
+    /** Waits up to 15s for Herdr Core to answer. */
+    private async waitCore(): Promise<boolean> {
+        for (let i = 0; i < 30; i++) {
+            if ((await this.hub.check()) && this.hub.backends().core) return true;
+            await new Promise(r => setTimeout(r, 500));
+        }
+        return false;
+    }
+
     /** Quits a chat's agent and keeps its tab; the first input wakes it (wakePane). */
     async sleepPane(paneId: string): Promise<void> {
         if (this.sleep.has(paneId) || this.waking.has(paneId)) return;
@@ -2540,6 +2645,19 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         res.json({ ok: removed });
     });
 
+    // Moving the old herdr's chats into Herdr Core (migrate.ts): where it
+    // stands, and starting it. The move runs on; /ws/herdr says how it goes.
+    app.get('/api/herdr/migrate', (_req: Request, res: Response) => {
+        res.json(svc.migrateMessage());
+    });
+
+    app.post('/api/herdr/migrate', (_req: Request, res: Response) => {
+        if (svc.coreStatus() === 'unsupported') return res.status(400).json({ error: { code: 'unsupported', message: 'Herdr Core is not available here' } });
+        if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
+        svc.migrateToCore().catch(err => console.warn(`[herdr] moving into Herdr Core failed: ${err instanceof Error ? err.message : err}`));
+        res.json(svc.migrateMessage());
+    });
+
     // Workspaces and tabs whose agents don't buzz the phone.
     app.get('/api/herdr/mutes', (_req: Request, res: Response) => {
         res.json(svc.mutes.list());
@@ -3181,6 +3299,7 @@ function serveEvents(svc: HerdrService, ws: WebSocket, phone: boolean, deltas: b
     initial.forEach(send);
     send({ type: 'pins', tabs: svc.pins.list() });
     send({ type: 'archived', count: svc.archive.count() });
+    send(svc.migrateMessage());
     svc.hub.kick();
     const stopPing = keepAlive(ws);
     ws.on('close', () => {

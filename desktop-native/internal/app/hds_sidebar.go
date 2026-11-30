@@ -967,6 +967,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	act := sel.Activity.State()
 	list := a.hdsConversations(sel, &act, pid) // a swarm's workers Under its coordinator
+	a.hdsFollowMove(sel) // a chat moved into Herdr Core stays open (hds_migrate.go)
 	activeTab := ""
 	if pane := snap.FindPane(hdsActivePane(sel, a.cvRoute())); pane != nil {
 		activeTab = herdr.ConversationRowID(snap, pane.ID)
@@ -1026,6 +1027,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		a.hdsFound(c, p, sel, q, pins, all, project == nil, activeTab, now.UnixMilli()) // hds_search.go
 		return
 	}
+	a.hdsMigrateNote(c, p, sel) // the old herdr's chats can move into Herdr Core
 	if len(pinned) > 0 {
 		a.hdsPinnedSection(c, p, sel, pinned, project == nil, activeTab, now.UnixMilli())
 	}

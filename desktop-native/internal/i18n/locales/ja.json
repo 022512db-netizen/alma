@@ -375,6 +375,7 @@
             "savedTokens": "約{{tokens}}トークンを節約",
             "indicatorTitle": "コンテキスト圧縮済み",
             "indicatorMessages": "{{count}}件を要約",
+            "indicatorTruncated": "以前の{{count}}件を要約なしで削除",
             "indicatorTokens": "約{{saved}}トークン節約"
         },
         "recovery": {
@@ -5605,6 +5606,7 @@
             "settingTitle": "通知",
             "sound": "通知音",
             "soundDesc": "通知が表示されたときにチャイムを鳴らします。",
+            "stay": "通知を画面に残す",
             "setting": "エージェントが質問・完了したら通知",
             "settingDesc": "herdr のエージェントが入力を求めたり作業を終えたりしたときに、デスクトップ通知を表示します。エージェント自身（Claude Code など）が通知する場合はオフにしてください。"
         },
@@ -5770,6 +5772,20 @@
             "start": "herdr を起動",
             "installing": "Herdr Core をインストール中…",
             "starting": "herdr を起動中…"
+        },
+        "migrate": {
+            "prompt": "{{count}} 件のチャットが旧 herdr にあります",
+            "why": "Herdr Core ではターミナルがウィンドウに合わせて広がります。各チャットは会話を引き継いで開き直されます。",
+            "start": "Herdr Core に移行",
+            "again": "残りを移行",
+            "moving": "Herdr Core に移行中… {{done}}/{{total}}",
+            "done": "{{count}} 件を Herdr Core に移行しました",
+            "error": "Herdr Core に移行できませんでした",
+            "left": "{{count}} 件は残りました。アイドルになれば移行できます：",
+            "busy": "作業中",
+            "running": "プログラム実行中",
+            "unsupported": "セッションを開き直せません",
+            "failed": "移行できませんでした"
         },
         "empty": {
             "connecting": "接続中…",

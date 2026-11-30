@@ -5773,6 +5773,20 @@
             "installing": "Herdr Core をインストール中…",
             "starting": "herdr を起動中…"
         },
+        "migrate": {
+            "prompt": "{{count}} 件のチャットが旧 herdr にあります",
+            "why": "Herdr Core ではターミナルがウィンドウに合わせて広がります。各チャットは会話を引き継いで開き直されます。",
+            "start": "Herdr Core に移行",
+            "again": "残りを移行",
+            "moving": "Herdr Core に移行中… {{done}}/{{total}}",
+            "done": "{{count}} 件を Herdr Core に移行しました",
+            "error": "Herdr Core に移行できませんでした",
+            "left": "{{count}} 件は残りました。アイドルになれば移行できます：",
+            "busy": "作業中",
+            "running": "プログラム実行中",
+            "unsupported": "セッションを開き直せません",
+            "failed": "移行できませんでした"
+        },
         "empty": {
             "connecting": "接続中…",
             "unreachable": "{{name}} に接続できません",

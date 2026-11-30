@@ -1,0 +1,204 @@
+package herdr
+
+// Moving the old herdr's chats into Herdr Core (electron/herdr/migrate.ts).
+// The host's Alma does the moving and says how it goes on /ws/herdr:
+// {"type":"migrate"} for where it stands, {"type":"moved"} for each chat
+// that moved, with its old ids and new ones. Here the pins and mutes move
+// with it, before the old tab closes, so a pinned chat stays pinned.
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+// MigrateSkipped is a chat that stayed in the old herdr, and why:
+// "busy" (at work, waiting on the user, or running background work),
+// "running" (a shell running a program), "unsupported" (an agent that
+// can't open its session again) or "failed".
+type MigrateSkipped struct {
+	PaneID  string
+	Title   string
+	Reason  string
+	Message string
+}
+
+// Migration is where moving into Herdr Core stands on a host. Known is
+// false against an Alma that can't move chats.
+type Migration struct {
+	Known bool
+	// Legacy is how many chats the old herdr holds.
+	Legacy int
+	// Core is "running", or Herdr Core's setup phase (SetupPhase).
+	Core string
+	// Started: a move ran or runs since the host's Alma started.
+	Started  bool
+	Running  bool
+	Total    int
+	Done     int
+	Moved    int
+	Current  string
+	Skipped  []MigrateSkipped
+	Error    string
+	Finished bool
+}
+
+// CanStart: there is something to move and Herdr Core can run here.
+func (m Migration) CanStart() bool {
+	return m.Known && !m.Running && m.Legacy > 0 && m.Core != "" && m.Core != string(SetupUnsupported)
+}
+
+func parseMigration(j map[string]any) Migration {
+	m := Migration{Known: true}
+	n, _ := jnum(j, "legacy")
+	m.Legacy = n
+	m.Core, _ = j["core"].(string)
+	if st, ok := j["state"].(map[string]any); ok {
+		m.Started = true
+		m.Running = st["running"] == true
+		m.Total, _ = jnum(st, "total")
+		m.Done, _ = jnum(st, "done")
+		m.Moved, _ = jnum(st, "moved")
+		m.Current, _ = st["current"].(string)
+		m.Error, _ = st["error"].(string)
+		_, m.Finished = st["finished_at"].(float64)
+		if l, ok := st["skipped"].([]any); ok {
+			for _, x := range l {
+				o, _ := x.(map[string]any)
+				if o == nil {
+					continue
+				}
+				s := MigrateSkipped{}
+				s.PaneID, _ = o["pane_id"].(string)
+				s.Title, _ = o["title"].(string)
+				s.Reason, _ = o["reason"].(string)
+				s.Message, _ = o["message"].(string)
+				m.Skipped = append(m.Skipped, s)
+			}
+		}
+	}
+	return m
+}
+
+// Moved is a chat that moved into Herdr Core.
+type Moved struct {
+	FromPane, FromTab, FromWorkspace string
+	ToPane, ToTab, ToWorkspace       string
+}
+
+func parseMoved(j map[string]any) (Moved, bool) {
+	o, _ := j["moved"].(map[string]any)
+	if o == nil {
+		return Moved{}, false
+	}
+	var m Moved
+	m.FromPane, _ = o["from_pane"].(string)
+	m.FromTab, _ = o["from_tab"].(string)
+	m.FromWorkspace, _ = o["from_workspace"].(string)
+	m.ToPane, _ = o["to_pane"].(string)
+	m.ToTab, _ = o["to_tab"].(string)
+	m.ToWorkspace, _ = o["to_workspace"].(string)
+	return m, m.FromPane != "" && m.ToPane != ""
+}
+
+// MovedTo is the pane a chat moved to, or "".
+func (st State) MovedTo(pane string) string {
+	seen := map[string]bool{}
+	to := st.Moves[pane]
+	// A chat moved twice ends where it ended.
+	for to != "" && st.Moves[to] != "" && !seen[to] {
+		seen[to] = true
+		to = st.Moves[to]
+	}
+	return to
+}
+
+// takeMoved notes a move and moves the chat's pin and mutes after it:
+// the new tab takes the old one's place among the pins.
+func (s *Store) takeMoved(m Moved) {
+	var pins []string
+	repin := false
+	muteTab, muteWs := false, false
+	s.update(func(st *State) {
+		next := make(map[string]string, len(st.Moves)+1)
+		for k, v := range st.Moves {
+			next[k] = v
+		}
+		next[m.FromPane] = m.ToPane
+		st.Moves = next
+		if m.ToTab == "" {
+			return
+		}
+		for _, id := range st.Pins {
+			if id == m.FromTab {
+				id, repin = m.ToTab, true
+			}
+			if !contains(pins, id) {
+				pins = append(pins, id)
+			}
+		}
+		if repin {
+			st.Pins = pins
+		}
+		muteTab = st.MutedTabs[m.FromTab] && !st.MutedTabs[m.ToTab]
+		muteWs = m.ToWorkspace != "" && st.Muted[m.FromWorkspace] && !st.Muted[m.ToWorkspace]
+	})
+	if !repin && !muteTab && !muteWs {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if repin {
+			_ = s.SetPins(ctx, pins)
+		}
+		if muteTab {
+			_ = s.setMuted(ctx, map[string]any{"tab": m.ToTab, "muted": true})
+		}
+		if muteWs {
+			_ = s.setMuted(ctx, map[string]any{"workspace": m.ToWorkspace, "muted": true})
+		}
+	}()
+}
+
+func contains(l []string, s string) bool {
+	for _, x := range l {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// Migrate has the host's Alma move the old herdr's chats into Herdr Core,
+// installing or starting Herdr Core first. It returns once the move has
+// begun; /ws/herdr says how it goes.
+func (s *Store) Migrate(ctx context.Context) error {
+	s.update(func(st *State) {
+		m := st.Migration
+		m.Started, m.Running, m.Done, m.Moved, m.Total, m.Skipped, m.Error, m.Finished = true, true, 0, 0, m.Legacy, nil, "", false
+		st.Migration = m
+	})
+	r, err := s.Backend.Post(ctx, "/api/herdr/migrate", map[string]any{})
+	if err == nil && r.OK {
+		if j := jobj(r.JSON); j["type"] == "migrate" {
+			s.update(func(st *State) { st.Migration = parseMigration(j) })
+		}
+		return nil
+	}
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	} else if e := jobj(jobj(r.JSON)["error"]); e != nil {
+		msg, _ = e["message"].(string)
+	}
+	if msg == "" {
+		msg = fmt.Sprintf("The computer answered with HTTP %d.", r.Status)
+	}
+	s.update(func(st *State) {
+		m := st.Migration
+		m.Running, m.Error, m.Finished = false, msg, true
+		st.Migration = m
+	})
+	return &AgentError{msg}
+}

@@ -2,6 +2,7 @@ import os from 'os';
 import { HerdrClient, socketPresent } from './client';
 import { mergeSnapshots, type coreSnapshot } from './core-snapshot';
 import type { HerdrSetupState } from './core-setup';
+import type { MigrateMoved, MigrateState } from './migrate';
 
 /** An agent moving between lifecycle states, e.g. working → blocked. */
 export interface HerdrStatusChange {
@@ -24,7 +25,16 @@ export type HerdrHubMessage =
     /** The pinned chats, in pin order: on connect and whenever they change. */
     | { type: 'pins'; tabs: string[] }
     /** How many chats are archived (archive.ts): on connect and whenever it changes. */
-    | { type: 'archived'; count: number };
+    | { type: 'archived'; count: number }
+    /**
+     * Moving the old herdr's chats into Herdr Core (migrate.ts): how many
+     * the old herdr holds, how far Herdr Core is from running (`running`,
+     * or a setup phase), and the move under way or last done. On connect
+     * and whenever any of it changes.
+     */
+    | { type: 'migrate'; legacy: number; core: string; state?: MigrateState }
+    /** A chat moved into Herdr Core: its old ids and new ones. */
+    | { type: 'moved'; moved: MigrateMoved };
 
 interface SnapPane {
     pane_id: string;

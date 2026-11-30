@@ -5905,6 +5905,20 @@
             "installing": "Installing Herdr Core…",
             "starting": "Starting herdr…"
         },
+        "migrate": {
+            "prompt": "{{count}} chats are on the old herdr",
+            "why": "Herdr Core fits each terminal to the window. Each chat reopens with its conversation.",
+            "start": "Move to Herdr Core",
+            "again": "Move the rest",
+            "moving": "Moving to Herdr Core… {{done}}/{{total}}",
+            "done": "Moved {{count}} to Herdr Core",
+            "error": "Couldn't move to Herdr Core",
+            "left": "{{count}} stayed; they can move once they're idle:",
+            "busy": "at work",
+            "running": "running a program",
+            "unsupported": "can't reopen its session",
+            "failed": "didn't move"
+        },
         "empty": {
             "connecting": "Connecting…",
             "unreachable": "Can't reach {{name}}",

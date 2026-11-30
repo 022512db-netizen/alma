@@ -375,6 +375,7 @@
             "savedTokens": "节省了约 {{tokens}} 个 token",
             "indicatorTitle": "上下文已压缩",
             "indicatorMessages": "{{count}} 条消息已摘要",
+            "indicatorTruncated": "{{count}} 条早前消息未经摘要被移除",
             "indicatorTokens": "节省约 {{saved}} tokens"
         },
         "recovery": {
@@ -5721,6 +5722,7 @@
             "settingTitle": "通知",
             "sound": "通知提示音",
             "soundDesc": "通知出现时播放提示音。",
+            "stay": "通知常驻，不自动消失",
             "setting": "智能体提问或完成时通知",
             "settingDesc": "herdr 中的智能体需要你回复或完成一轮任务时，显示桌面通知。如果智能体本身（例如 Claude Code）已经会通知你，可以关闭。"
         },
@@ -5886,6 +5888,20 @@
             "start": "启动 herdr",
             "installing": "正在安装 Herdr Core…",
             "starting": "正在启动 herdr…"
+        },
+        "migrate": {
+            "prompt": "{{count}} 个对话还在旧版 herdr",
+            "why": "Herdr Core 的终端会撑满窗口。每个对话都会带着原来的会话重新打开。",
+            "start": "迁移到 Herdr Core",
+            "again": "迁移剩下的",
+            "moving": "正在迁移到 Herdr Core… {{done}}/{{total}}",
+            "done": "已迁移 {{count}} 个到 Herdr Core",
+            "error": "迁移到 Herdr Core 失败",
+            "left": "{{count}} 个留在原处，空闲后可再迁移：",
+            "busy": "正在工作",
+            "running": "正在运行程序",
+            "unsupported": "无法重开会话",
+            "failed": "未能迁移"
         },
         "empty": {
             "connecting": "正在连接…",

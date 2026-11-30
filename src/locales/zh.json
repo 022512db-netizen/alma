@@ -5889,6 +5889,20 @@
             "installing": "正在安装 Herdr Core…",
             "starting": "正在启动 herdr…"
         },
+        "migrate": {
+            "prompt": "{{count}} 个对话还在旧版 herdr",
+            "why": "Herdr Core 的终端会撑满窗口。每个对话都会带着原来的会话重新打开。",
+            "start": "迁移到 Herdr Core",
+            "again": "迁移剩下的",
+            "moving": "正在迁移到 Herdr Core… {{done}}/{{total}}",
+            "done": "已迁移 {{count}} 个到 Herdr Core",
+            "error": "迁移到 Herdr Core 失败",
+            "left": "{{count}} 个留在原处，空闲后可再迁移：",
+            "busy": "正在工作",
+            "running": "正在运行程序",
+            "unsupported": "无法重开会话",
+            "failed": "未能迁移"
+        },
         "empty": {
             "connecting": "正在连接…",
             "unreachable": "无法连接 {{name}}",

@@ -241,6 +241,10 @@ type State struct {
 	// /api/herdr/agents); nil when it can't tell or is an older Alma, and
 	// the menus list every kind.
 	Installed []AgentKind
+	// Migration is where moving the old herdr's chats into Herdr Core
+	// stands (migrate.go); Moves maps each pane that moved to its new one.
+	Migration Migration
+	Moves     map[string]string
 }
 
 // How /api/herdr/info is retried while the host can't be reached; vars so
@@ -530,6 +534,13 @@ func (s *Store) apply(j map[string]any) {
 	case "archived":
 		n, _ := jnum(j, "count")
 		s.update(func(st *State) { st.CanArchive, st.Archived = true, n })
+	case "migrate":
+		m := parseMigration(j)
+		s.update(func(st *State) { st.Migration = m })
+	case "moved":
+		if m, ok := parseMoved(j); ok {
+			s.takeMoved(m)
+		}
 	default:
 		// Status changes reach the user through the snapshot.
 		if !s.State().Connected {

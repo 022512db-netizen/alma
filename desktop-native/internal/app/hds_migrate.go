@@ -1,0 +1,149 @@
+package app
+
+// The note at the top of the agents list while the old herdr still holds
+// chats: one line and a button that moves them into Herdr Core
+// (herdr/migrate.go). While it moves, how far it is; once it is done, what
+// stayed behind and why, until the user closes the note.
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"strconv"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+	"github.com/egoist/mygo/ui"
+)
+
+// hdsMigrateShown says whether the note shows for this host's state.
+func hdsMigrateShown(m herdr.Migration, closed bool) bool {
+	if !m.Known || m.Core == string(herdr.SetupUnsupported) || m.Core == "" {
+		return false
+	}
+	if m.Running {
+		return true
+	}
+	if closed {
+		return false
+	}
+	return m.Legacy > 0 || (m.Started && m.Finished)
+}
+
+// hdsMigrateWhy is a reason a chat stayed, in the user's words.
+func hdsMigrateWhy(reason string) string {
+	switch reason {
+	case "busy":
+		return i18n.T("herdr.migrate.busy", "at work")
+	case "running":
+		return i18n.T("herdr.migrate.running", "running a program")
+	case "unsupported":
+		return i18n.T("herdr.migrate.unsupported", "can't reopen its session")
+	}
+	return i18n.T("herdr.migrate.failed", "didn't move")
+}
+
+// hdsFollowMove shows a moved chat's new pane in place of its old one.
+func (a *App) hdsFollowMove(sel hdsSel) {
+	if sel.Host == nil {
+		return
+	}
+	pane := hdsActivePane(sel, a.cvRoute())
+	if pane == "" || sel.State.Snapshot.FindPane(pane) != nil {
+		return
+	}
+	if to := sel.State.MovedTo(pane); to != "" && sel.State.Snapshot.FindPane(to) != nil {
+		a.hdsReplace(herdr.PaneRoute(sel.Host.ID, to))
+	}
+}
+
+func (a *App) hdsMigrateNote(c *ui.Context, p *theme.Palette, sel hdsSel) {
+	if sel.Host == nil || sel.Store == nil {
+		return
+	}
+	s := &a.hds
+	m := sel.State.Migration
+	if !hdsMigrateShown(m, s.migrateClosed[sel.Host.ID]) {
+		return
+	}
+	store := sel.Store
+	host := sel.Host.ID
+	start := func() {
+		go func() {
+			if err := store.Migrate(context.Background()); err != nil {
+				log.Printf("herdr: moving into Herdr Core: %v", err)
+			}
+		}()
+	}
+	closeIt := func() {
+		if s.migrateClosed == nil {
+			s.migrateClosed = map[string]bool{}
+		}
+		s.migrateClosed[host] = true
+	}
+	muted := p.MutedForeground
+	ui.Column(c.Key("hds-migrate")).Shrink(0).Margin(4, 0, 6, 0).Padding(9, 10).Gap(3).Radius(8).
+		Background(p.Muted.Alpha(0.5)).Border(1, p.Border).Transition(hdsItem()).Children(func() {
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Start).Children(func() {
+			var title string
+			switch {
+			case m.Running:
+				hdsSpin(ui.Icon(c, hdsILoader2).Size(12, 12).Shrink(0).Margin(2.5, 0, 0, 0).TextColor(muted))
+				title = i18n.T("herdr.migrate.moving", "Moving to Herdr Core… {{done}}/{{total}}",
+					"done", strconv.Itoa(m.Done), "total", strconv.Itoa(m.Total))
+			case m.Started && m.Finished && m.Error != "":
+				title = i18n.T("herdr.migrate.error", "Couldn't move to Herdr Core")
+			case m.Started && m.Finished:
+				title = i18n.T("herdr.migrate.done", "Moved {{count}} to Herdr Core", "count", strconv.Itoa(m.Moved))
+			default:
+				title = i18n.T("herdr.migrate.prompt", "{{count}} chats are on the old herdr", "count", strconv.Itoa(m.Legacy))
+			}
+			ui.Text(c, title).Grow(1).FontSize(12).FontWeight(500).LineHeight(1.45).TextColor(p.Foreground)
+			if !m.Running {
+				x := ui.ButtonBase(c.Key("hds-migrate-x")).Size(18, 18).Radius(5).AlignItems(ui.Center).Justify(ui.Center).
+					Label(i18n.T("common.close", "Close"))
+				fg := muted
+				if x.Hovered() {
+					fg = p.Foreground
+				}
+				x.Children(func() { ui.Icon(c, hdsIX).Size(11, 11).TextColor(fg) })
+				if x.Clicked() {
+					closeIt()
+				}
+			}
+		})
+		detail := ""
+		switch {
+		case m.Running && m.Current != "":
+			detail = m.Current
+		case m.Started && m.Finished && m.Error != "":
+			detail = m.Error
+		case m.Started && m.Finished && len(m.Skipped) > 0:
+			detail = i18n.T("herdr.migrate.left", "{{count}} stayed; they can move once they're idle:", "count", strconv.Itoa(len(m.Skipped)))
+		case !m.Started:
+			detail = i18n.T("herdr.migrate.why", "Herdr Core fits each terminal to the window. Each chat reopens with its conversation.")
+		}
+		if detail != "" {
+			ui.Text(c, detail).FontSize(textXs).LineHeight(1.5).TextColor(muted).MaxLines(3).Ellipsis("…")
+		}
+		if !m.Running && m.Finished {
+			for i, sk := range m.Skipped {
+				if i == 4 {
+					ui.Text(c, fmt.Sprintf("+%d", len(m.Skipped)-i)).FontSize(textXs).LineHeight(1.5).TextColor(muted)
+					break
+				}
+				ui.Text(c, sk.Title+" · "+hdsMigrateWhy(sk.Reason)).FontSize(textXs).LineHeight(1.5).TextColor(muted).MaxLines(1).Ellipsis("…")
+			}
+		}
+		if !m.Running && m.CanStart() {
+			label := i18n.T("herdr.migrate.start", "Move to Herdr Core")
+			if m.Started {
+				label = i18n.T("herdr.migrate.again", "Move the rest")
+			}
+			if g4Btn(c, p, g4B{v: g4Outline, sm: true, label: label}).Margin(6, 0, 0, 0).Clicked() {
+				start()
+			}
+		}
+	})
+}
