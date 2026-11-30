@@ -1635,7 +1635,7 @@ private fun move(steps: Int): List<String> = List(abs(steps)) { if (steps < 0) "
 
 /** The agent's pending question and its choices, as buttons. */
 @Composable
-private fun AgentPromptBanner(
+internal fun AgentPromptBanner(
     agents: AgentsModel,
     pane: HerdrPane,
     /** Why the answer before didn't reach the computer. */

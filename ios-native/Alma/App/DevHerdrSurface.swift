@@ -487,6 +487,32 @@ enum DevHerdrFixture {
      Enter to confirm · Esc to cancel
     """
 
+    /// ALMA_DEV_HERDR_APPROVAL=ask: Claude Code's AskUserQuestion of two
+    /// questions, the first open, then the second once the first is answered.
+    static let askScreens = ["""
+     ←  ☐ Database  ☐ Tests  ✔ Submit  →
+
+    Which database should the sync use?
+
+    ❯ 1. SQLite
+      2. Postgres
+      3. Type something.
+      4. Chat about this
+
+    Enter to select · Tab/Arrow keys to navigate · Esc to cancel
+    """, """
+     ←  ☒ Database  ☐ Tests  ✔ Submit  →
+
+    Run the tests before each sync?
+
+    ❯ 1. Every time
+      2. Never
+      3. Type something.
+      4. Chat about this
+
+    Enter to select · Tab/Arrow keys to navigate · Esc to cancel
+    """]
+
     /// The terminal while Claude Code asks to run it.
     static let screen = """
     ╭────────────────────────────────────────────────────────────────────────╮
@@ -520,6 +546,11 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     /// Wheel turns a pane got (ALMA_DEV_HERDR_FULLSCREEN=1: p1 scrolls
     /// itself), shown on its screen as "wheel ↑n ↓m".
     private var wheel: [String: (up: Int, down: Int)] = [:]
+    /// ALMA_DEV_HERDR_APPROVAL=ask|ask-mac: which of p1's two questions it
+    /// asks, and when its screen was first read (ask-mac: the first is
+    /// answered in the Mac's terminal 5s on).
+    private var askStage = 0
+    private var askFirstRead: Date?
     private let lock = NSLock()
 
     var displayName: String { "Mac mini" }
@@ -656,6 +687,28 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 }
             }
             let paneID = params?["pane_id"]?.string ?? ""
+            let ask = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_APPROVAL"] ?? ""
+            if paneID == "p1", ask == "ask" || ask == "ask-mac" {
+                let stage = lock.withLock { () -> Int in
+                    let keys = method == "pane.send_keys" ? params?["keys"]?.array ?? [] : []
+                    if keys.contains(where: { $0.string == "enter" }) || (method == "pane.send_text" && params?["text"]?.string?.first?.isNumber == true) {
+                        askStage = 1
+                    }
+                    if method == "pane.read" {
+                        let first = askFirstRead ?? Date()
+                        askFirstRead = first
+                        if ask == "ask-mac", Date().timeIntervalSince(first) > 5 { askStage = 1 }
+                    }
+                    return askStage
+                }
+                let text = DevHerdrFixture.askScreens[stage]
+                let rows = text.components(separatedBy: "\n")
+                let cursor: JSONValue = ["row": .number(Double(rows.firstIndex { $0.contains("❯") } ?? 0)), "col": 2, "visible": true]
+                json = method == "pane.read" ? ["result": ["read": ["text": .string(text), "cursor": cursor]]]
+                    : method == "pane.get" ? ["result": ["pane": ["pane_id": .string(paneID), "agent": "claude", "scroll": ["max_offset_from_bottom": 0, "offset_from_bottom": 0, "viewport_rows": 37]]]]
+                    : ["result": .null]
+                return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: json.encoded())
+            }
             // ALMA_DEV_HERDR_SCREEN: p1's screen as given (a permission-screens
             // fixture, from HerdrShotsUITests).
             let given = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SCREEN"]
