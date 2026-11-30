@@ -337,7 +337,7 @@ func (a *App) cvTeamStrip(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 						Children(func() { cvLoadingOrb(c, p, 16).Label(i18n.T("team.composer.uploading", "")) })
 				}
 				rm := ui.ButtonBase(c.Key("rm")).Label(at.label).Absolute().Right(-4.875).Top(-4.875).Size(16.25, 16.25).
-					Radius(8.125).Border(1, p.Border).Background(p.Background).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).
+					Radius(8.125).Border(1, p.Border).Background(p.Background).
 					Justify(ui.Center).AlignItems(ui.Center)
 				op := fadeValue(rm, "op", cvTeamB2f(hover || rm.Focused()), hoverDuration)
 				rm.Opacity(op)

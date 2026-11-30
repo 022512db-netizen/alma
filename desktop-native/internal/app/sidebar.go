@@ -365,7 +365,7 @@ func (a *App) deleteButton(c *ui.Context, p *theme.Palette, id string) bool {
 	mpFadePresence(b, rowDuration) // mp_tips.go: opacity-0 → group-hover:opacity-100, 200ms
 	hovered := b.Hovered()
 	if armed {
-		b.Label(i18n.T("common.confirmDelete", "Click again to confirm")).Tooltip(i18n.T("common.confirmDelete", "Click again to confirm")).PaddingX(4.875).Gap(3.25).Background(p.Destructive).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Label(i18n.T("common.confirmDelete", "Click again to confirm")).Tooltip(i18n.T("common.confirmDelete", "Click again to confirm")).PaddingX(4.875).Gap(3.25).Background(p.Destructive)
 		b.Children(func() {
 			ui.Icon(c, luTrash2).Size(12, 12).TextColor(colorWhite)
 			ui.Text(c, i18n.T("common.delete", "Delete")).FontSize(10.5).FontWeight(500).LineHeight(1).TextColor(colorWhite).NoWrap()

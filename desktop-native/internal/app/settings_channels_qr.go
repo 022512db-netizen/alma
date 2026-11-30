@@ -108,7 +108,7 @@ func chDangerXs(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, dis
 		fg = ui.Hex("#ffffff")
 	}
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
+	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() {
 		ui.Icon(c, icon).Size(9.75, 9.75).TextColor(fg)
 		ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(fg).MaxLines(1)

@@ -63,8 +63,7 @@ const t2ShareTitleLH float32 = 1.75 / 1.125
 func t2ShareCheckbox(c *ui.Context, p *theme.Palette, label string, on bool) bool {
 	row := ui.ButtonBase(c).Gap(6.5).AlignItems(ui.Center).Label(label).AlignSelf(ui.Start)
 	row.Children(func() {
-		box := ui.Box(c).Size(13, 13).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
-			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		box := ui.Box(c).Size(13, 13).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
 		if on {
 			box.Background(p.Primary).Border(1, p.Primary)
 		} else {

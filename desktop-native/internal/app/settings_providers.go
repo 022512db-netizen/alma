@@ -574,7 +574,7 @@ func (a *App) provHeader(c *ui.Context, p *theme.Palette, st *provState) {
 func (a *App) provSidebar(c *ui.Context, p *theme.Palette, st *provState, items []provSideItem) {
 	sgCardBox(c.Key("prov-list"), p).Width(sgSplitListW).Shrink(0).MinHeight(0).Clip().Children(func() {
 		ui.Scroll(c.Key("prov-list-scroll")).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(sgIconX).Gap(sgIconX).Children(func() {
+			ui.Column(c).Padding(sgStep6).Gap(mgListGap).Children(func() {
 				for _, it := range items {
 					if a.provTrigger(c.Key("prov-tab-"+it.id), p, st, it) {
 						st.active = it.id
@@ -586,24 +586,22 @@ func (a *App) provSidebar(c *ui.Context, p *theme.Palette, st *provState, items 
 	})
 }
 
-type provTrigBgKey struct{}
-
-// provTrigger is one TabsTrigger: px-3 py-3 rounded-lg border
-// bg-white/70, active border-primary bg-primary/10 shadow-sm text-foreground
-// (transition-all 150ms; no hover style).
+// provTrigger is one TabsTrigger, drawn as a Magpie list row.
 func (a *App) provTrigger(c *ui.Context, p *theme.Palette, st *provState, it provSideItem) bool {
 	active := st.active == it.id
-	b := ui.ButtonBase(c).Padding(sgListItemPad).Radius(swCardRadius).AlignItems(ui.Center).Gap(sgCardListGap).Label(it.label)
-	bg, border, fg := ui.RGBA(255, 255, 255, 0.7), p.Border, p.MutedForeground
-	if p.Dark {
-		bg = p.Background
+	// Magpie's list row: no edge; --pill under the pointer, the chosen one
+	// on --pill-hover in --fg at 500.
+	b := ui.ButtonBase(c).Height(mgRowH+2).Padding(0, sgStep8).Radius(mgRowRadius).AlignItems(ui.Center).Gap(sgCardListGap).Label(it.label)
+	bg, fg := ui.Transparent, p.SecondaryFg
+	switch {
+	case active:
+		bg, fg = p.Accent, p.Foreground
+	case b.Hovered():
+		bg = p.Muted
 	}
-	if active {
-		bg, border, fg = p.Primary.Alpha(0.1), p.Primary, p.Foreground
-		b.Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, 0.1))
-	}
-	b.Background(bg).Border(1, border).Transition(colorFade(hoverDuration))
+	b.Background(bg).Transition(colorFade(hoverDuration))
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	weight := sbRowWeight(active)
 	var icon string
 	if it.inst != nil {
 		icon = it.inst.Icon
@@ -612,7 +610,7 @@ func (a *App) provTrigger(c *ui.Context, p *theme.Palette, st *provState, it pro
 	b.Children(func() {
 		provLogo(c, p, it.ptype, icon, 16.25, p.Foreground.Alpha(0.6))
 		ui.Row(c).Grow(1).MinWidth(0).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, it.label).FontSize(textSm).FontWeight(600).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").Shrink(1)
+			ui.Text(c, it.label).FontSize(mgText).FontWeight(weight).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").Shrink(1)
 			switch it.kind {
 			case "custom":
 				ui.Box(c).Grow(1)

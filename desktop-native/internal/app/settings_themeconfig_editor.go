@@ -228,7 +228,7 @@ func (a *App) tcEditorLeft(c *ui.Context, p *theme.Palette, e *tcEditor) {
 			in := ui.TextInputBase(c.Key("tc-ed-name"), &e.displayName).Placeholder("My Custom Theme").
 				PlaceholderColor(p.MutedForeground.Alpha(0.6)).TextColor(fg).FontSize(textSm).LineHeight(lhSm).
 				Height(swControlH).Radius(radiusMd).Border(1, p.Input).Background(ui.Transparent).
-				Padding(0, sgStep10).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+				Padding(0, sgStep10)
 			if p.Dark {
 				in.Background(p.Input.Alpha(0.3))
 			}
@@ -497,8 +497,7 @@ func (a *App) tcAdvancedMode(c *ui.Context, p *theme.Palette, e *tcEditor) {
 				ta := x2TaArea(c.Key("tc-import-text"), p, &e.importText, 104).
 					Placeholder(T("settings.themeEditor.importPlaceholder", "Paste your NvChad theme Lua code here...")).
 					PlaceholderColor(p.MutedForeground).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(fg).
-					Padding(sgStep6, sgStep10).Radius(radiusMd).Border(1, p.Input).Background(ui.Transparent).
-					Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+					Padding(sgStep6, sgStep10).Radius(radiusMd).Border(1, p.Input).Background(ui.Transparent)
 				if p.Dark {
 					ta.Background(p.Input.Alpha(0.3))
 				}
@@ -778,8 +777,7 @@ func tcSelect(c *ui.Context, p *theme.Palette, st *selectState, value, placehold
 		}
 	}
 	trig := ui.ButtonBase(c.Key("trigger")).Height(swControlH).Padding(sgStep6, sgStep10).Radius(radiusMd).
-		Border(1, p.Input).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgStep6).Label(cur).
-		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		Border(1, p.Input).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgStep6).Label(cur)
 	if width > 0 {
 		trig.Width(width)
 	} else if width < 0 {

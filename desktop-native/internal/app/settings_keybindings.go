@@ -223,8 +223,7 @@ func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig,
 				fg = p.MutedForeground
 			}
 			f := ui.Box(c.Key("field")).Size(104, swControlH).Padding(0, sgInputPadX).Radius(swCardRadius).Clip().
-				Justify(ui.Center).AlignItems(ui.Center).Focusable().Label(label).Value(shown).Cursor(ui.CursorPointer).
-				Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+				Justify(ui.Center).AlignItems(ui.Center).Focusable().Label(label).Value(shown).Cursor(ui.CursorPointer)
 			border := p.Input
 			if conflict != "" {
 				border = p.Destructive.Alpha(0.7)

@@ -444,7 +444,7 @@ func (a *App) artBrowserOutline(c *ui.Context, p *theme.Palette, icon *ui.SVG, l
 func (a *App) artBrowserIdle(c *ui.Context, p *theme.Palette, s *artState) {
 	ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Background(p.Background).Children(func() {
 		ui.Row(c).Size(65, 65).Radius(16.25).Gradient(p.Muted.Alpha(0.8), p.Muted.Alpha(0.4), 135).
-			Border(1, p.Border.Alpha(0.5)).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).
+			Border(1, p.Border.Alpha(0.5)).
 			Margin(0, 0, 13, 0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 			ui.Icon(c, artXIGlobe).Size(26, 26).Opacity(0.4).TextColor(p.MutedForeground)
 		})

@@ -552,7 +552,7 @@ func qwShareButton(c *ui.Context, p *theme.Palette, primary, sm bool, icon *ui.S
 		if hovered {
 			bg = p.Primary.Alpha(0.9)
 		}
-		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Background(bg)
 		fg = p.PrimaryForeground
 	} else {
 		if p.Dark {
@@ -567,7 +567,6 @@ func qwShareButton(c *ui.Context, p *theme.Palette, primary, sm bool, icon *ui.S
 				b.Background(hoverFill(p))
 			}
 		}
-		b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	}
 	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() {
@@ -660,8 +659,7 @@ func (a *App) qwShareRow(c *ui.Context, p *theme.Palette, s *qwShare, m *api.Mes
 	}
 	row.Transition(colorFade(hoverDuration))
 	row.Children(func() {
-		box := ui.Box(c).Size(13, 13).Radius(4).Margin(1.6, 0, 0, 0).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
-			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		box := ui.Box(c).Size(13, 13).Radius(4).Margin(1.6, 0, 0, 0).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
 		if on {
 			box.Background(p.Primary).Border(1, p.Primary)
 		} else {
@@ -758,7 +756,7 @@ func (a *App) qwSharePreview(c *ui.Context, p *theme.Palette, s *qwShare) {
 						if b.Hovered() {
 							bg = p.Secondary.Alpha(0.8)
 						}
-						b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
+						b.Background(bg).Transition(colorFade(hoverDuration))
 						b.Children(func() { ui.Icon(c, icon).Size(11.375, 11.375).TextColor(p.SecondaryFg) })
 						return b.Clicked()
 					}

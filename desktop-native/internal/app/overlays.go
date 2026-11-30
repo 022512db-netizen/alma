@@ -211,7 +211,7 @@ func (a *App) sidebarModeSwitch(c *ui.Context, p *theme.Palette) {
 				fg := p.MutedForeground
 				switch {
 				case on:
-					b.Background(p.Background).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+					b.Background(p.Background)
 					fg = p.Foreground
 				case b.Hovered():
 					fg = p.Foreground
@@ -370,8 +370,7 @@ func (a *App) toolModelReminder(c *ui.Context, p *theme.Palette) {
 				// (and foreground text) win over the className's primary tints.
 				fg, edge, hover := p.Primary, p.Primary.Alpha(0.3), p.Primary.Alpha(0.1)
 				b := ui.ButtonBase(c).Height(26).Padding(0, 9.75).Radius(radiusXl).
-					AlignItems(ui.Center).Margin(9.75, 0, 0, 0).Label(i18n.T("settings.toolModel.configure", "Configure")).AlignSelf(ui.Start).
-					Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+					AlignItems(ui.Center).Margin(9.75, 0, 0, 0).Label(i18n.T("settings.toolModel.configure", "Configure")).AlignSelf(ui.Start)
 				if p.Dark {
 					fg, edge, hover = p.Foreground, p.Input, p.Input.Alpha(0.5)
 					b.Background(p.Input.Alpha(0.3))

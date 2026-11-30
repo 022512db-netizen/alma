@@ -704,7 +704,7 @@ func wsButton(c *ui.Context, p *theme.Palette, v btnVariant, icon *ui.SVG, iconG
 		if b.Hovered() && !disabled {
 			bg = p.Primary.Alpha(0.9)
 		}
-		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
+		b.Background(bg).Transition(colorFade(hoverDuration))
 		fg = p.PrimaryForeground
 	} else {
 		outlineSurface(b, p)
@@ -739,8 +739,7 @@ func (a *App) wsHostsCard(c *ui.Context, p *theme.Palette, st *wsState) {
 		})
 		ui.Column(c).Margin(0, 0, sgStackY, 0).Children(func() {
 			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-				in := g2Input(c.Key("ws-new-host"), p, &st.newHost, "user@host", 0).Font(theme.FontMono).Grow(1).Shrink(1).MaxWidth(312).
-					Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+				in := g2Input(c.Key("ws-new-host"), p, &st.newHost, "user@host", 0).Font(theme.FontMono).Grow(1).Shrink(1).MaxWidth(312)
 				if in.Submitted() {
 					a.wsAddHost(st)
 				}

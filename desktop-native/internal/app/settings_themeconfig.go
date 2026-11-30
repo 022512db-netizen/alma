@@ -270,7 +270,7 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 			in := ui.TextInputBase(c, &st.search).Placeholder(T("settings.themeConfig.searchPlaceholder", "Search themes...")).
 				PlaceholderColor(p.MutedForeground.Alpha(0.6)).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
 				Height(swControlH).Radius(radiusMd).Border(1, p.Input).Background(ui.Transparent).
-				Padding(0, sgInputPadX, 0, swControlH).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+				Padding(0, sgInputPadX, 0, swControlH)
 			if p.Dark {
 				in.Background(p.Input.Alpha(0.3))
 			}
@@ -708,7 +708,7 @@ func tcButton(c *ui.Context, p *theme.Palette, k tcBtnKind, icon *ui.SVG, label 
 		if hov {
 			bg = p.Primary.Alpha(0.9)
 		}
-		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Background(bg)
 		fg = p.PrimaryForeground
 	case tcBtnOutline, tcBtnOutlineSm:
 		if p.Dark {
@@ -723,7 +723,6 @@ func tcButton(c *ui.Context, p *theme.Palette, k tcBtnKind, icon *ui.SVG, label 
 				b.Background(hoverFill(p))
 			}
 		}
-		b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	case tcBtnGhostIcon, tcBtnGhostDestructive:
 		if hov {
 			b.Background(hoverFill(p))

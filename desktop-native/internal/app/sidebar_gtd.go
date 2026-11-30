@@ -379,7 +379,7 @@ func (a *App) sbGtdBatchBar(c *ui.Context, p *theme.Palette) {
 	ui.Box(c.Key("sbGtdBatch")).Shrink(0).Padding(6.5).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Background(p.Muted.Alpha(0.5)).Children(func() {
 		label := i18n.T("sidebar.gtd.batchActions", "Batch Actions")
 		b := ui.ButtonBase(c.Key("btn")).MinHeight(26).Radius(radiusXl).Padding(3.9, 9.75).Gap(6.5).Justify(ui.Center).AlignItems(ui.Center).Label(label).
-			Border(1, p.Border).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+			Border(1, p.Border)
 		bg := ui.Color{}
 		if p.Dark {
 			bg = p.Input.Alpha(0.3)
@@ -428,8 +428,7 @@ func (a *App) sbGtdItemView(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 	case sbGKSection:
 		box := ui.Box(c.Key(it.key)).Padding(3.25, 9.75)
 		box.Children(func() {
-			ui.Text(c, strings.ToUpper(it.title)).FontSize(10).FontWeight(600).LetterSpacing(0.5).LineHeight(1.43).
-				TextColor(p.MutedForeground.Alpha(0.6)).NoWrap()
+			sbSectionTitle(c, p, it.title) // Magpie's .nav-gl
 		})
 		if it.sec == "labels" && box.RightClicked() {
 			b := box.Bounds()
@@ -466,13 +465,16 @@ func (a *App) sbGtdItemView(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 // sbGtdHeader is a collapsible header: chevron, the icon or a label's
 // dot, the title and the count; muted, foreground on hover.
 func (a *App) sbGtdHeader(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
-	b := ui.ButtonBase(c.Key(it.key)).Padding(4.875, 9.75).Gap(6.5).AlignItems(ui.Center).Label(it.title)
+	// Magpie's side-nav row: --fg-2, --pill and --fg under the pointer;
+	// the 6.5 margin keeps the words where the old full-bleed row had them.
+	b := ui.ButtonBase(c.Key(it.key)).Margin(0, 6.5).Padding(4.875, 3.25).Radius(mgRowRadius).Gap(6.5).AlignItems(ui.Center).Label(it.title)
 	if it.color == "" {
-		b.Padding(4.375, 9.75, 5.375, 9.75) // the 24-DIP slot centres 0.5 higher
+		b.Padding(4.375, 3.25, 5.375, 3.25) // the 24-DIP slot centres 0.5 higher
 	}
-	fg := p.MutedForeground
+	fg := p.SidebarForeground
 	if b.Hovered() {
 		fg = p.Foreground
+		b.Background(sbHoverFill(p))
 	}
 	b.Transition(colorFade(hoverDuration))
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
@@ -481,17 +483,17 @@ func (a *App) sbGtdHeader(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 		if it.open {
 			ch = sbIChevronDown
 		}
-		ui.Icon(c, ch).Size(12, 12).TextColor(fg).Shrink(0)
+		ui.Icon(c, ch).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
 		switch {
 		case it.color != "":
 			ui.Box(c).Size(9.75, 9.75).Radius(4.875).Background(ui.Hex(it.color)).Shrink(0)
 		case it.amber:
 			ui.Icon(c, it.icon).Size(14, 14).TextColor(sbAmber.Alpha(0.5)).Shrink(0)
 		default:
-			ui.Icon(c, it.icon).Size(14, 14).TextColor(fg).Shrink(0)
+			ui.Icon(c, it.icon).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
 		}
 		ui.Text(c, it.title).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg)
-		ui.Text(c, strconv.Itoa(it.count)).FontSize(10).LineHeight(1.3).FontFeatures("tnum").TextColor(fg).NoWrap()
+		ui.Text(c, strconv.Itoa(it.count)).FontSize(10).LineHeight(1.3).FontFeatures("tnum").TextColor(p.MutedForeground).NoWrap()
 	})
 	if b.Clicked() {
 		a.sbGtdToggle(it.sec)
@@ -515,7 +517,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 	active := a.current == id && !sel
 	menuOpen := a.sb.menu != nil && a.sb.menu.threadID == id && (a.sb.menu.inst == nil || a.sb.menu.inst == it.key)
 	ui.Box(c.Key(it.key)).PaddingX(6.5).Children(func() {
-		row := ui.ButtonBase(c.Key("row")).MinHeight(29.25).Radius(radiusXl).Padding(5.2, 11.7, 5.2, 11.7).Gap(6.5) // m3: py-2 is 5.2 both sides (ref text y 111.3 in a 103.8 row)
+		row := ui.ButtonBase(c.Key("row")).MinHeight(29.25).Radius(mgRowRadius).Padding(5.2, 11.7, 5.2, 11.7).Gap(6.5) // m3: py-2 is 5.2 both sides (ref text y 111.3 in a 103.8 row)
 		row.AlignItems(ui.Center).Label(title)
 		if !renaming && !sel {
 			a.w8ThreadDrag(row, id, title) // w8_dnd.go: threadDragProps
@@ -527,12 +529,16 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 		switch {
 		case on:
 			row.Background(p.Primary.Alpha(0.2))
-		case active:
-			row.Background(p.Muted)
+		case active: // Magpie: the open one lifted white on its ring
+			sbOnLook(row, p)
 		case hovered || menuOpen:
-			row.Background(p.Muted.Alpha(0.5))
+			row.Background(sbHoverFill(p))
 		}
 		row.Transition(colorFade(hoverDuration))
+		tfg := p.SidebarForeground
+		if active {
+			tfg = p.Foreground
+		}
 		row.Children(func() {
 			switch {
 			case sel && on:
@@ -552,7 +558,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 				a.sbRenameInput(c, p, id, title, p.Foreground)
 			} else {
 				a.gwcRedact(ui.Text(c, title).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
-					FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground), p.Foreground, gwcBar)
+					FontSize(textSm).LineHeight(lhSm).FontWeight(sbRowWeight(active)).TextColor(tfg), tfg, gwcBar)
 				if tag, ok := a.sbProjectTag(c, p, t); ok && (a.generating[id] || a.unread[id]) {
 					tag.MarginEnd(9.75) // clear of the spinner/dot at right-3
 				}

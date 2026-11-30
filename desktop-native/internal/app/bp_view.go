@@ -175,7 +175,7 @@ func (a *App) bpTabChip(c *ui.Context, p *theme.Palette, s *artState, w *bpWs, t
 	hover := chip.Hovered()
 	switch {
 	case active:
-		chip.Background(p.Background).Border(1, p.Border).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		chip.Background(p.Background).Border(1, p.Border)
 	case hover:
 		chip.Background(p.Muted.Alpha(0.6))
 	}

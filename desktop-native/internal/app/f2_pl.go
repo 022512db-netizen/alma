@@ -306,7 +306,7 @@ func (a *App) f2PlPickManyModal(c *ui.Context, p *theme.Palette) {
 					on := st.checked[i]
 					row.Children(func() {
 						box := ui.Box(c).Size(13, 13).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
-							Margin(2.5, 0, 0, 0).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+							Margin(2.5, 0, 0, 0)
 						if on {
 							box.Background(p.Primary).Border(1, p.Primary)
 						} else {

@@ -28,8 +28,8 @@ const (
 	sbProjCountW   = 39.25 // the trailing slot: the two hover buttons
 	sbProjChevDur  = 250 * time.Millisecond
 	sbPinChevDur   = 200 * time.Millisecond
-	sbProjTitleFs  = 11.375
-	sbProjSubFs    = 10
+	sbProjTitleFs  = 12.5 // Magpie's .nav-sub
+	sbProjSubFs    = 10.5
 	sbProjSubLh    = 14.29
 	sbProjHeaderFs = 12.5
 )
@@ -555,6 +555,9 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 	if p.Dark {
 		divider, foot = ui.RGBA(255, 255, 255, 0.06), ui.RGBA(255, 255, 255, 0.06)
 	}
+	if !w3On() { // Magpie's side-nav: no rule under the toolbar, as Simple and GTD
+		divider = ui.Transparent
+	}
 	card := ui.Column(c.Key("sbCard")).Absolute().Left(sidebarMargin).Top(sidebarMargin).Bottom(sidebarMargin).Width(s.width).
 		Background(p.Card).Border(1, p.CardEdge).Radius(n1WindowCardRadius()).
 		Clip()
@@ -605,15 +608,16 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 	})
 }
 
-// sbSectionTitle is PINNED / PROJECTS: 10.5px semibold, uppercase,
-// tracking-widest, muted/70.
+// sbSectionTitle is Pinned / Projects: Magpie's .nav-gl, 11px at 500,
+// .04em, --muted, in the words' own case.
 func sbSectionTitle(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return ui.Text(c, strings.ToUpper(s)).FontSize(10.5).FontWeight(600).LetterSpacing(1.05).LineHeight(1.43).
-		TextColor(p.MutedForeground.Alpha(0.7)).NoWrap()
+	return ui.Text(c, s).FontSize(mgTextLabel).FontWeight(500).LetterSpacing(0.44).LineHeight(1.43).
+		TextColor(p.MutedForeground).NoWrap()
 }
 
 func sbCountBadge(c *ui.Context, p *theme.Palette, s string, fg ui.Color) ui.Element {
-	return ui.Box(c).Radius(4).Background(z6rChip(p.Foreground.Alpha(0.05))).Padding(1, 4.875).Children(func() {
+	// A count is bare --faint figures (Magpie has no count chips).
+	return ui.Box(c).Radius(4).Background(z6rChip(ui.Transparent)).Padding(1, 4.875).Children(func() {
 		ui.Text(c, s).FontSize(10).FontWeight(500).LineHeight(1.43).FontFeatures("tnum").TextColor(fg).NoWrap()
 	})
 }
@@ -857,6 +861,7 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 		a.sbProjMotion(c, box, it, g.id)
 		a.sbmoRowMotion(c, box, t.ID, a.sbGhostAt(it.ti), float32(math.Round(float64(h+3.25))))
 		box.Children(func() {
+			sbNavSubRule(c, p)
 			switch g := a.sbGhostAt(it.ti); {
 			case a.selectMode:
 				a.sbProjSelectRow(c, p, t)
@@ -906,21 +911,29 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 	}
 }
 
+// sbNavSubRule is Magpie's .nav-sub edge: a 1px --line-2 rule down the
+// left of a project's threads, under its header's chevron. Retro themes
+// draw their own tree rail.
+func sbNavSubRule(c *ui.Context, p *theme.Palette) {
+	if w3On() {
+		return
+	}
+	ui.Box(c.Key("navsub")).Absolute().Left(12).Top(0).Bottom(0).Width(1).Background(lineSoft(p)).PassThrough()
+}
+
 // sbGroupHeader is a project's header: chevron, tile, name, the count
 // that turns into the card and new-thread buttons on hover.
 func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 	s := &a.sb
 	closed := s.projCollapsed[g.id] || s.mo.closeID == g.id
 	a.sbmoHeaderBox(c, g, ui.Box(c.Key(sbProjItemKey{sbPKHeader, g.id})).Padding(0, 0, w3Num(3, 3.25), 0)).Children(func() {
-		h := ui.ButtonBase(c.Key("hdr")).Height(w3Num(26, 23.5)).Radius(8.125).PaddingX(6.5).Gap(4.875).AlignItems(ui.Center).Label(g.name)
+		h := ui.ButtonBase(c.Key("hdr")).Height(w3Num(26, 23.5)).Radius(mgRowRadius).PaddingX(6.5).Gap(4.875).AlignItems(ui.Center).Label(g.name)
 		hov := h.Hovered() // z6: Height 23.5 under retro: borderless 3+17.5+3
-		switch {
-		case !closed:
-			h.Border(1, p.Border.Alpha(0.2)).Background(p.Foreground.Alpha(0.03))
-		case hov:
-			h.Border(1, p.Border.Alpha(0.2)).Background(p.Foreground.Alpha(0.025))
-		default:
-			h.Border(1, ui.Color{})
+		// Magpie's side-nav row: no edge and no ground, --pill under the
+		// pointer, open or shut alike.
+		h.Border(1, ui.Color{})
+		if hov {
+			h.Background(sbHoverFill(p))
 		}
 		a.sbmoStickyStyle(h, p)
 		a.w8ProjHeaderDrag(h, g) // w8_dnd.go: project reorder
@@ -939,15 +952,10 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 				ch.Rotate(ch.AnimateWith(sbChevKey{}, rot, sbProjChevDur, twEaseOut))
 				tile := ui.Box(c).Size(18, 18).Radius(6).Shrink(0).Justify(ui.Center).AlignItems(ui.Center)
 				w3TreeGlyphs(c, ch, tile, closed) // w3_tree.go: [+] box and Folder98
-				tfg := p.MutedForeground.Alpha(0.8)
+				tfg := p.MutedForeground
 				img := a.ux55Image(g.ws) // ux55_project_favicon.go: a picture goes without the tile
-				switch {
-				case img != nil:
-				case g.ws != nil:
-					tile.Background(p.Foreground.Alpha(0.04)).Border(1, p.Foreground.Alpha(0.08))
-				default:
-					tile.Background(p.Primary.Alpha(0.08)).Border(1, p.Primary.Alpha(0.15))
-					tfg = p.Primary.Alpha(0.7)
+				if img == nil {
+					tile.Radius(5).Background(p.Card).Border(1, lineSoft(p)) // a white chip on --line-2
 				}
 				tile.Children(func() {
 					if img != nil {
@@ -961,7 +969,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 					}
 				})
 				ui.Text(c, g.name).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.4).
-					FontWeight(500).LetterSpacing(0.125).TextColor(p.Foreground.Alpha(0.85))
+					FontWeight(500).TextColor(p.SidebarForeground)
 				if g.remote {
 					ui.Icon(c, sbIServer).Size(10, 10).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)
 				}
@@ -1003,7 +1011,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 			slot.Children(func() {
 				if ho < 1 {
 					ui.Row(c).Opacity(1 - ho).Children(func() {
-						sbCountBadge(c, p, strconv.Itoa(len(g.threads)), p.MutedForeground.Alpha(0.7)).Padding(0, 4.875).Background(z6rChip(p.Foreground.Alpha(0.045)))
+						sbCountBadge(c, p, strconv.Itoa(len(g.threads)), p.MutedForeground.Alpha(0.7)).Padding(0, 4.875)
 					})
 				}
 				if ho > 0 {
@@ -1063,20 +1071,20 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 	renaming := a.renaming == id
 	active := a.current == id
 	menuOpen := a.sb.menu != nil && a.sb.menu.threadID == id
-	row := ui.ButtonBase(c.Key("row")).MinHeight(43.9).Radius(8.125).Border(1, ui.Color{}).PaddingY(5.2).PaddingStart(11.6).PaddingEnd(11.6).AlignItems(ui.Center).Label(title)
+	row := ui.ButtonBase(c.Key("row")).MinHeight(43.9).Radius(mgRowRadius).Border(1, ui.Color{}).PaddingY(5.2).PaddingStart(11.6).PaddingEnd(11.6).AlignItems(ui.Center).Label(title)
 	a.sbFleeting(c, row, id)
 	if !renaming {
 		a.w8ThreadDrag(row, id, title) // w8_dnd.go: threadDragProps
 	}
 	hovered := row.Hovered()
-	switch {
+	switch { // Magpie: the open one lifted white on its ring, --pill under the pointer
 	case active:
-		row.Background(p.Muted.Alpha(0.6))
+		sbOnLook(row, p)
 	case hovered || menuOpen:
-		row.Background(p.Muted.Alpha(0.5))
+		row.Background(sbHoverFill(p))
 	}
 	row.Transition(colorFade(200 * time.Millisecond))
-	fg := p.SidebarForeground.Alpha(0.8)
+	fg := p.SidebarForeground
 	if active {
 		fg = p.Foreground
 	}
@@ -1093,8 +1101,8 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 				if renaming {
 					a.sbRenameInput(c, p, id, title, fg)
 				} else {
-					a.gwcRedact(ui.Text(c, title).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(lhSm).
-						FontWeight(500).LetterSpacing(0.0625).TextColor(fg), fg, gwcBar)
+					a.gwcRedact(ui.Text(c, title).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(16.25/sbProjTitleFs).
+						FontWeight(sbRowWeight(active)).TextColor(fg), fg, gwcBar)
 					a.sbDraftPen(c, p, id, 12)
 				}
 				if it.merged {
@@ -1108,7 +1116,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 			if it.sub != "" { // fa1_diffstats.go: the line ends in DiffStatsBadge
 				a.fa1ProjSubLine(c, p, id, it.sub, func() ui.Element {
 					return ui.Text(c, it.sub).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
-						FontSize(sbProjSubFs).LineHeight(1.429).FontWeight(z6rActiveWeight(active)).LetterSpacing(0.1).TextColor(p.MutedForeground.Alpha(0.55)).
+						FontSize(sbProjSubFs).LineHeight(sbProjSubLh / sbProjSubFs).FontWeight(z6rActiveWeight(active)).TextColor(p.MutedForeground.Alpha(0.8)).
 						Tooltip(it.tip)
 				})
 			}

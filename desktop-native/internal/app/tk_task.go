@@ -526,7 +526,6 @@ func (a *App) tkResumeRow(c *ui.Context, p *theme.Palette, taskID string) {
 				b.Background(hoverFill(p))
 			}
 		}
-		b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 		b.Children(func() {
 			if busy {
 				ic := ui.Icon(c, msgIcLoaderCircle).Size(13, 13).TextColor(p.Foreground).Margin(0, 6.5, 0, 0)

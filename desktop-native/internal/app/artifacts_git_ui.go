@@ -93,7 +93,7 @@ func artGBtnG(c *ui.Context, p *theme.Palette, k artGBtnKind, h, px, gap float32
 		if hov {
 			bg = p.Primary.Alpha(0.9)
 		}
-		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Background(bg)
 		fg = p.PrimaryForeground
 	case artGOutline:
 		artGOutlineBg(p, b, hov)
@@ -130,7 +130,6 @@ func artGOutlineBg(p *theme.Palette, b ui.Element, hov bool) {
 			b.Background(hoverFill(p))
 		}
 	}
-	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 }
 
 // artGIconBtn is a ghost icon-only Button: w×h, rounded-xl, the icon at
@@ -171,7 +170,7 @@ var artGIMinus = lucide(`<path d="M5 12h14"></path>`)
 // of which some are on: filled, with a minus for the check.
 func artGCheckbox3(c *ui.Context, p *theme.Palette, on, mixed, disabled bool, label string) bool {
 	b := ui.ButtonBase(c).Size(11.375, 11.375).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
-		Label(label).Disabled(disabled).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Role(ui.RoleCheckBox)
+		Label(label).Disabled(disabled).Role(ui.RoleCheckBox)
 	if mixed {
 		b.Mixed()
 	} else {

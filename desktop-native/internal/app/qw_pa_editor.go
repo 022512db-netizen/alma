@@ -232,7 +232,7 @@ func (a *App) qwPaEdBasics(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 			ui.Column(c).Gap(6.5).Shrink(0).Children(func() {
 				sLabel(c, p, T("promptApps.editor.icon", "Icon")).LineHeight(1)
 				trig := ui.ButtonBase(c.Key("emoji")).Size(45.5, swControlH).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-					Label(T("promptApps.editor.icon", "Icon")).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+					Label(T("promptApps.editor.icon", "Icon"))
 				qwPaOutline(trig, p)
 				trig.Children(func() { polTwemoji(c, ed.icon, 19.5) }) // Twemoji (pol_twemoji.go)
 				if trig.Clicked() {
@@ -352,7 +352,7 @@ func qwPaShortcutField(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 	// m2: rounded-md, as the editor's other controls.
 	f := ui.Box(c.Key("shortcut")).Size(130, swControlH).Padding(0, 9.75).Radius(radiusMd).Clip().
 		Justify(ui.Center).AlignItems(ui.Center).Focusable().Label(T("promptApps.editor.shortcut", "Global Shortcut")).Value(shown).
-		Cursor(ui.CursorPointer).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		Cursor(ui.CursorPointer)
 	border := p.Input
 	if p.Dark {
 		f.Background(p.Input.Alpha(0.3))

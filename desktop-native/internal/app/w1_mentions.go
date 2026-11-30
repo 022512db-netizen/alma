@@ -114,7 +114,7 @@ func w1BusyButton(c *ui.Context, p *theme.Palette, destructive bool, label strin
 		if b.Hovered() && !busy {
 			bg = p.Primary.Alpha(0.9)
 		}
-		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
+		b.Background(bg).Transition(colorFade(hoverDuration))
 		fg = p.PrimaryForeground
 	}
 	return b.Children(func() {

@@ -132,32 +132,67 @@ func sIconButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, w,
 
 type switchThumbKey struct{}
 
-// sSwitch is the Radix Switch: a 35.75×19.5 pill (h-6 w-11 at the
-// density, border-2 transparent), bg-primary checked and bg-input not,
-// with a 16.25 bg-background shadow-lg thumb that slides 16.25 in 150ms.
+// sSwitch is Magpie's .lib-switch: a 32×19 track, --line when off and
+// --fg when on, with a 15px white knob 2px inside that slides 13 over.
 // It reports whether it was toggled.
 func sSwitch(c *ui.Context, p *theme.Palette, label string, on bool) bool {
-	b := ui.ButtonBase(c).Size(35.75, 19.5).Radius(9.75).Padding(sgSwitchInset).Justify(ui.Start).AlignItems(ui.Center).Label(label).Shrink(0)
-	if z6rSwitch(c, b, on) { // z6: the retro switch (z6r_controls.go)
+	b := ui.ButtonBase(c).Label(label).Shrink(0)
+	if w3On() { // the retro switch keeps its own well (z6r_controls.go)
+		b.Size(35.75, 19.5).Radius(9.75).Padding(sgSwitchInset).Justify(ui.Start).AlignItems(ui.Center)
+		z6rSwitch(c, b, on)
 		return b.Clicked()
 	}
-	bg := p.Input
+	b.Size(mgSwitchW, mgSwitchH)
+	return mgSwitch(c, p, b, on, mgSwitchH, mgSwitchKnob)
+}
+
+// mgSwitch draws Magpie's switch into b, a button already w wide and h
+// tall: --line off and --fg on, a white knob 2px inside sliding to the far
+// end. Every switch in every window is this one (a small one is 28×16).
+func mgSwitch(c *ui.Context, p *theme.Palette, b ui.Element, on bool, h, knobD float32) bool {
+	inset := (h - knobD) / 2
+	b.Radius(h / 2).Padding(inset).Justify(ui.Start).AlignItems(ui.Center)
+	bg := p.Border
+	if p.Dark {
+		bg = p.Accent // --line is too near the card in the dark look
+	}
+	knob := ui.Hex("#ffffff")
 	if on {
-		bg = p.Primary
+		bg = p.Foreground
+		knob = p.Card
+		if p.Dark {
+			knob = p.Background
+		}
 	}
 	b.Background(bg).Transition(colorFade(hoverDuration))
 	x := float32(0)
 	if on {
-		x = 16.25
+		x = b.Bounds().W - 2*inset - knobD
+		if x <= 0 { // the first frame, before layout
+			x = knobD * 13 / 15
+		}
 	}
 	x = fadeValue(b, switchThumbKey{}, x, hoverDuration)
 	b.Children(func() {
-		ui.Box(c).Size(16.25, 16.25).Radius(8.125).Background(p.Background).
-			Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1)).
-			Translate(x, 0)
+		ui.Box(c).Size(knobD, knobD).Radius(knobD/2).Background(knob).
+			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.25)).Translate(x, 0)
 	})
 	return b.Clicked()
 }
+
+// Magpie's switch and pick, in every window.
+const (
+	mgSwitchW    = 32
+	mgSwitchH    = 19
+	mgSwitchKnob = 15
+	mgPickH      = 24 // .proto.pick
+	mgPickRadius = 7
+	mgPickPadL   = 9  // .proto.pick: padding 0 6 0 9
+	mgNavGap     = 9  // .side-nav a: gap 9
+	mgCrumbGap   = 7  // the crumb header: icon to title
+	mgListGap    = 1  // a list of nav rows
+	mgNavGlTop   = 14 // .nav-gl: room above a group label
+)
 
 // ---- Checkbox ----
 
@@ -170,8 +205,7 @@ func sCheckbox(c *ui.Context, p *theme.Palette, label string, on, dim bool) bool
 		row.Opacity(0.5)
 	}
 	row.Children(func() {
-		box := ui.Box(c).Size(sgCheckBox, sgCheckBox).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
-			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		box := ui.Box(c).Size(sgCheckBox, sgCheckBox).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
 		if on {
 			box.Background(p.Primary).Border(1, p.Primary)
 		} else {
@@ -246,20 +280,20 @@ func (s *settingsWindow) sSelect(c *ui.Context, p *theme.Palette, id, value stri
 			cur = o.label
 		}
 	}
-	r := float32(swCardRadius)
+	// Magpie's .proto.pick: no edge, the --pill ground, --pill-hover and
+	// --fg while the pointer is on it or its list is open.
+	r := float32(mgPickRadius)
 	if s.m2SelRadius > 0 { // m2: outside .settings-shell
-		r = s.m2SelRadius
+		r = min(s.m2SelRadius, mgPickRadius)
 	}
-	trig := ui.ButtonBase(c.Key("select-"+id)).Height(swControlH).Padding(sgIconX, sgInputPadX).Radius(r).
-		Border(1, p.Input).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgIconX).Label(cur).
-		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
-	if p.Dark {
-		bg := p.Input.Alpha(0.3)
-		if trig.Hovered() {
-			bg = p.Input.Alpha(0.5)
-		}
-		trig.Background(bg)
+	trig := ui.ButtonBase(c.Key("select-"+id)).Height(mgPickH).Padding(0, sgStep6, 0, mgPickPadL).Radius(r).
+		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgIconX).Label(cur)
+	hot := trig.Hovered() || st.open
+	bg, fg := p.Muted, p.SecondaryFg
+	if hot {
+		bg, fg = p.Accent, p.Foreground
 	}
+	trig.Background(bg).Transition(colorFade(hoverDuration))
 	z6rSelect(trig) // z6: the retro white field (z6r_controls.go)
 	trig.Children(func() {
 		if st.spin {
@@ -267,12 +301,12 @@ func (s *settingsWindow) sSelect(c *ui.Context, p *theme.Palette, id, value stri
 		}
 		// data-[placeholder]:text-muted-foreground: Radix items can't have an
 		// empty value, so an empty value is always the SelectValue placeholder.
-		fg := p.Foreground
+		tc := fg
 		if value == "" {
-			fg = p.MutedForeground
+			tc = p.MutedForeground
 		}
-		ui.Text(c, cur).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").Grow(1).TextAlign(ui.Start)
-		ui.Icon(c, siChevronDown).Size(13, 13).TextColor(p.MutedForeground).Opacity(0.5)
+		ui.Text(c, cur).FontSize(12).LineHeight(1.35).TextColor(tc).MaxLines(1).Ellipsis("…").Grow(1).TextAlign(ui.Start)
+		ui.Icon(c, siChevronDown).Size(12, 12).TextColor(fg).Opacity(0.7)
 	})
 	if trig.Clicked() {
 		st.open = !st.open
@@ -308,15 +342,10 @@ func (s *settingsWindow) sSelect(c *ui.Context, p *theme.Palette, id, value stri
 					if i < len(opts)-1 {
 						it.Margin(0, 0, sgStep2, 0)
 					}
-					hi, ch := float32(0.15), float32(0.2)
-					if p.Dark {
-						hi, ch = 0.25, 0.3
-					}
-					switch {
-					case it.Hovered():
-						it.Background(p.Primary.Alpha(hi))
-					case checked:
-						it.Background(p.Primary.Alpha(ch))
+					// Magpie's .row-menu: the row under the pointer is --pill;
+					// the chosen one says so by its check alone.
+					if it.Hovered() {
+						it.Background(rowMenuHover(p))
 					}
 					it.Transition(colorFade(hoverDuration))
 					it.Children(func() {

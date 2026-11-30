@@ -220,8 +220,7 @@ func (a *App) cmpEffortRow(c *ui.Context, p *theme.Palette, key, o string, sel, 
 
 // cmpCheckBox is the Radix Checkbox box (size-4, rounded 4px).
 func cmpCheckBox(c *ui.Context, p *theme.Palette, on bool) {
-	box := ui.Box(c).Size(13, 13).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
-		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+	box := ui.Box(c).Size(13, 13).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
 	if on {
 		box.Background(p.Primary).Border(1, p.Primary)
 	} else {
@@ -237,23 +236,9 @@ func cmpCheckBox(c *ui.Context, p *theme.Palette, on bool) {
 	})
 }
 
-// cmpSwitch is the h-5 w-9 Switch with a size-4 thumb.
+// cmpSwitch is Magpie's small switch (.lib-tool .lib-switch): 28×16, a
+// 12px knob.
 func cmpSwitch(c *ui.Context, p *theme.Palette, label string, on, disabled bool) bool {
-	b := ui.ButtonBase(c).Size(29.25, 16.25).Radius(8.125).Padding(1).Justify(ui.Start).AlignItems(ui.Center).Label(label).Shrink(0).Disabled(disabled)
-	bg := p.Input
-	if on {
-		bg = p.Primary
-	}
-	b.Background(bg).Transition(colorFade(hoverDuration))
-	x := float32(0)
-	if on {
-		x = 13
-	}
-	x = fadeValue(b, switchThumbKey{}, x, hoverDuration)
-	b.Children(func() {
-		ui.Box(c).Size(13, 13).Radius(6.5).Background(p.Background).
-			Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1)).
-			Translate(x, 0)
-	})
-	return b.Clicked() && !disabled
+	b := ui.ButtonBase(c).Size(28, 16).Label(label).Shrink(0).Disabled(disabled)
+	return mgSwitch(c, p, b, on, 16, 12) && !disabled
 }

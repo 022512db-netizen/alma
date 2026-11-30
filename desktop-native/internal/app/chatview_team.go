@@ -1014,7 +1014,7 @@ func (a *App) cvTeamLanding(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 // cvTeamOutlineButton is Button size="sm" variant="outline".
 func cvTeamOutlineButton(c *ui.Context, p *theme.Palette, label string, busy, disabled bool) bool {
 	b := ui.ButtonBase(c).Label(label).Height(26).Padding(0, 9.75).Gap(4.875).Radius(radiusMd).AlignItems(ui.Center).
-		Justify(ui.Center).Border(1, p.Border).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Shrink(0).Disabled(disabled)
+		Justify(ui.Center).Border(1, p.Border).Shrink(0).Disabled(disabled)
 	polDenBtn(b, 26, false) // ui.density, size sm (cz)
 	bg := p.Background
 	if p.Dark {
@@ -1913,8 +1913,7 @@ func (a *App) cvTeamComposer(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 	ui.Row(c.Key("tm-composer")).Shrink(0).Padding(6.5, 19.5, 16.25, 19.5).Justify(ui.Center).Children(func() {
 		wrap := ui.Column(c).Grow(1).MaxWidth(624).MinWidth(0)
 		wrap.Children(func() {
-			box := ui.Column(c).Border(1, p.Border).Background(p.Background).
-				Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Clip()
+			box := ui.Column(c).Border(1, p.Border).Background(p.Background).Clip()
 			box.Radius(n1ConcentricRadius(c, box.Bounds(), 18.875)) // concentric with the window's corner
 			if c.Focused(st.composer) {
 				box.BorderColor(p.Foreground.Alpha(0.2))

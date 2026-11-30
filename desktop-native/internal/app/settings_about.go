@@ -459,7 +459,7 @@ func aboutIconButton(c *ui.Context, p *theme.Palette, v btnVariant, icon *ui.SVG
 			b.Background(hoverFill(p))
 		}
 	}
-	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
+	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() {
 		if icon != nil {
 			ic := ui.Icon(c, icon).Size(13, 13).TextColor(fg)

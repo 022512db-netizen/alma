@@ -1150,7 +1150,7 @@ func (a *App) teamPolicy(c *ui.Context, p *theme.Palette, st *teamState, last bo
 // teamRadio is RadioGroupItem: size-4 rounded-full border-input
 // shadow-xs, a size-2 fill-primary dot when checked.
 func teamRadio(c *ui.Context, p *theme.Palette, on bool) ui.Element {
-	r := ui.Box(c).Size(13, 13).Radius(6.5).Border(1, p.Input).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).
+	r := ui.Box(c).Size(13, 13).Radius(6.5).Border(1, p.Input).
 		Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
 	if p.Dark {
 		r.Background(p.Input.Alpha(0.3))

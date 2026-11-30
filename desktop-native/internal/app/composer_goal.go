@@ -134,8 +134,7 @@ func (a *App) cmpGoalField(c *ui.Context, p *theme.Palette, label string, v *str
 	ui.Column(c).Gap(4.875).Children(func() {
 		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Foreground)
 		in := ui.TextInputBase(c, v).Placeholder(ph).PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).
-			FontSize(textSm).LineHeight(lhSm).Height(29.25).Padding(0, 9.75).Radius(radiusMd).Border(1, p.Input).
-			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).MinWidth(0).
+			FontSize(textSm).LineHeight(lhSm).Height(29.25).Padding(0, 9.75).Radius(radiusMd).Border(1, p.Input).MinWidth(0).
 			OnTextKey(func(k ui.TextKey) bool {
 				if k.Key == ui.KeyEnter && k.Mods == 0 {
 					submit()
@@ -171,7 +170,7 @@ func cmpGoalButton(c *ui.Context, p *theme.Palette, label string, primary, disab
 		if hov {
 			bg = p.Primary.Alpha(0.9)
 		}
-		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Background(bg)
 		fg = p.PrimaryForeground
 	} else if hov {
 		b.Background(p.Muted)

@@ -1,6 +1,8 @@
 package app
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/theme"
@@ -31,14 +33,14 @@ const (
 	sgHeaderPadY = 13  // the section header's top and bottom (its title is swTitleLH tall)
 
 	sgCardGap  = 16 // one card, section or page-level block → the next
-	sgTitleGap = 8  // a section title → its card
-	sgCardPadX = 16 // a card's edge → its text and controls, both sides
+	sgTitleGap = 6  // a section title → its card
+	sgCardPadX = 14 // a card's edge → its text and controls, both sides: Magpie's .row.pref
 	sgCardPadY = 12 // a card's edge → its first and last line
-	sgRadius   = 10 // a card's corners (and a row's hover fill)
+	sgRadius   = 12 // a card's corners (and a row's hover fill): Magpie's .list
 	sgRule     = 1  // a card's border and the hairline between its rows
 
-	sgRowH    = 44 // a row's least height (a title beside its control)
-	sgRowPadY = 7  // a row's top and bottom: (sgRowH - swControlH) / 2, rounded down
+	sgRowH    = 48 // a row's least height (a title beside its control): Magpie's .row
+	sgRowPadY = 8  // a row's top and bottom (Magpie's .row.pref)
 	sgRowGapX = 20 // a row's title → its control
 	sgStackY  = 12 // between pieces stacked inside a card or a row (a field below a title)
 	sgFieldY  = 8  // a field's label → the field
@@ -78,19 +80,16 @@ const (
 	sgStep24 = 24
 )
 
-// sgCardBG is a settings card's fill.
+// sgCardBG is a settings card's fill: Magpie's .list, --card (white in
+// the light look) on the window's --bg.
 func sgCardBG(p *theme.Palette) ui.Color {
-	if !p.Dark {
-		return ui.Hex("#f8fafc") // :root:not(.dark) .settings-shell { --card }
-	}
 	return p.Card
 }
 
 // sgCardBox is a settings card's frame: fill, border, corners and shadow,
 // no padding and no gap. Every card on a settings page is this box.
 func sgCardBox(c *ui.Context, p *theme.Palette) ui.Element {
-	return sgMark(sgProbeCard, w3Etched(ui.Column(c).Radius(sgRadius).Border(sgRule, p.Border).Background(sgCardBG(p)).
-		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)))) // w3_retro.go
+	return sgMark(sgProbeCard, w3Etched(ui.Column(c).Radius(sgRadius).Border(sgRule, p.Border).Background(sgCardBG(p)))) // w3_retro.go
 }
 
 // sgCard is a card holding free-form content: sgCardPadX in from its
@@ -124,12 +123,20 @@ func sgSection(c *ui.Context, p *theme.Palette, title string, fn func()) ui.Elem
 	})
 }
 
-// sgSectionTitle is a section's title: 13px semibold, sgRule+sgCardPadX
-// in, so it starts where the card's text does.
+// sgSectionTitle is a section's title: Magpie's .row-head .label, 11px
+// semibold capitals spaced .05em in --muted, sitting just inside the
+// card's edge, a quiet caption over the card rather than a heading.
 func sgSectionTitle(c *ui.Context, p *theme.Palette, title string) ui.Element {
-	return ui.Text(c, title).Padding(0, sgRule+sgCardPadX).FontSize(13).FontWeight(600).LineHeight(1.5).TextColor(p.Foreground).
-		TextAlign(ui.Start)
+	return ui.Text(c, strings.ToUpper(title)).Padding(sgTitlePadY, sgTitlePadX, 0, sgTitlePadX).FontSize(11).FontWeight(600).
+		LetterSpacing(.05 * 11).LineHeight(1.4).TextColor(p.MutedForeground).TextAlign(ui.Start)
 }
+
+// A section title's insets: Magpie's .label sits 2px in from the card's
+// edge, low in its 26px .row-head, so it reads as the card's caption.
+const (
+	sgTitlePadX = 2
+	sgTitlePadY = 6
+)
 
 // sgBlock is page-level content that is not a card (a list, a table, a
 // chart, a full-width button): it spans the page column, the cards'

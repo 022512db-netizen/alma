@@ -308,7 +308,7 @@ func (a *App) gwlPlayButton(c *ui.Context, p *theme.Palette, s *gwlState) {
 		if hovered {
 			bg = p.Accent.Alpha(0.9)
 		}
-		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Background(bg)
 		fg = p.AccentForeground
 	} else {
 		gwlOutline(b, p, hovered)
@@ -348,7 +348,6 @@ func gwlOutline(b ui.Element, p *theme.Palette, hovered bool) {
 			b.Background(hoverFill(p))
 		}
 	}
-	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 }
 
 // gwlGhostIcon is Button variant="ghost" size="icon": 22.75 square,

@@ -38,7 +38,7 @@ func g2Input(c *ui.Context, p *theme.Palette, value *string, placeholder string,
 }
 
 // g2FocusRing is focus-visible:border-ring focus-visible:ring-[3px]
-// ring-ring/50 over shadow-xs, fading in 150ms.
+// Magpie's accent edge and 3px 22% accent ring, fading in 150ms.
 func g2FocusRing(e ui.Element, p *theme.Palette, focused bool) {
 	g2FocusRingAt(e, p, focused, false)
 }
@@ -50,14 +50,13 @@ func g2FocusRingAt(e ui.Element, p *theme.Palette, focused, outer bool) {
 		e.BorderColor(p.Ring)
 	}
 	v = fadeValue(e, g2RingKey{}, v, hoverDuration)
-	e.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	if v > 0 {
 		// index.css: text controls draw the ring inside the border
 		// (--tw-ring-inset); other controls keep it outside.
 		if outer {
-			e.Shadow(0, 0, 0, 3, p.Ring.Alpha(0.5*v))
+			e.Shadow(0, 0, 0, 3, p.Ring.Alpha(0.22*v))
 		} else {
-			e.InsetShadow(0, 0, 0, 3, p.Ring.Alpha(0.5*v))
+			e.InsetShadow(0, 0, 0, 3, p.Ring.Alpha(0.22*v))
 		}
 	}
 	if outer { // mp_settings.go: a text control's border snaps (transition-[color,box-shadow])

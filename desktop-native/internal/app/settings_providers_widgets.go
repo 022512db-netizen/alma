@@ -34,7 +34,7 @@ var (
 func provInput(c *ui.Context, p *theme.Palette, v *string, placeholder string) ui.Element {
 	in := ui.TextInputBase(c, v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
 		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Padding(sgTextY, sgListItemPad).
-		Radius(radiusMd).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		Radius(radiusMd)
 	bg := ui.Transparent
 	if p.Dark {
 		bg = p.Input.Alpha(0.3)
@@ -53,8 +53,7 @@ func provTextarea(c *ui.Context, p *theme.Palette, v *string, placeholder string
 		return x2TaGrip(c, p, 65, func() ui.Element { return provTextarea(c, p, v, placeholder, 1, 1000, mono).MinHeight(65) })
 	}
 	in := ui.TextAreaBase(c, v).Lines(minLines, maxLines).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
-		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Padding(sgIconX, sgListItemPad).Radius(radiusMd).
-		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Padding(sgIconX, sgListItemPad).Radius(radiusMd)
 	if mono {
 		// font-mono text-xs, though Textarea's own md:text-sm wins.
 		in.Font(theme.FontMono)
@@ -282,9 +281,9 @@ func provIconBtn(c *ui.Context, p *theme.Palette, icon *ui.SVG, iconSize float32
 		if hov {
 			bg = p.Input.Alpha(0.5)
 		}
-		b.Background(bg).Border(1, p.Input).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Background(bg).Border(1, p.Input)
 	} else {
-		b.Background(p.Background).Border(1, p.Border).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Background(p.Background).Border(1, p.Border)
 		if hov {
 			b.Background(hoverFill(p))
 		}

@@ -189,7 +189,7 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 		Margin(0, 0, 6.5, 0).Border(1, p.Border.Alpha(.5)).Label(name)
 	switch {
 	case active:
-		card.Background(p.Secondary).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		card.Background(p.Secondary)
 	case menuOpen || card.Hovered():
 		card.Background(p.Muted.Alpha(0.6))
 	default:

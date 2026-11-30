@@ -523,7 +523,7 @@ func (a *App) hkEventSelect(c *ui.Context, p *theme.Palette, st *hkState, avail 
 	T := g4T
 	trig := ui.ButtonBase(c.Key("hk-event")).Height(swControlH).Padding(0, sgInputPadX).Radius(swCardRadius).
 		Border(sgRule, p.Input).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgIconX).
-		Label(T("settings.hooks.selectEvent", "Select hook event")).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		Label(T("settings.hooks.selectEvent", "Select hook event"))
 	if p.Dark {
 		bg := p.Input.Alpha(0.3)
 		if trig.Hovered() {

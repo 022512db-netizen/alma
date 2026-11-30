@@ -47,8 +47,7 @@ func (a *App) artGCommitBox(c *ui.Context, p *theme.Palette, s *artState) {
 			ta := ui.TextAreaBase(c.Key("art-git-msg"), &st.msg).Lines(3, 12).MinHeight(72).FillWidth().
 				Placeholder(i18n.T("artifactsUi.commitMessagePlaceholder", "Commit message...")).PlaceholderColor(p.MutedForeground).
 				TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
-				Padding(6.5, 29.25, 6.5, 9.75).Radius(radiusMd).Border(1, p.Input).
-				Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Disabled(st.committing || st.generating).
+				Padding(6.5, 29.25, 6.5, 9.75).Radius(radiusMd).Border(1, p.Input).Disabled(st.committing || st.generating).
 				Label(i18n.T("artifactsUi.commitMessagePlaceholder", "Commit message..."))
 			if st.committing || st.generating {
 				ta.Opacity(0.5) // disabled:opacity-50 (w2: read-only while the AI message generates)
@@ -107,8 +106,7 @@ func (a *App) artGCommitBox(c *ui.Context, p *theme.Palette, s *artState) {
 			label = i18n.T("artifactsUi.committing", "Committing...")
 		}
 		b := ui.ButtonBase(c.Key("art-git-commit-btn")).FillWidth().Height(26).Padding(3.9, 9.75).Radius(radiusXl).
-			Justify(ui.Center).AlignItems(ui.Center).Label(label).Disabled(!canCommit).
-			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+			Justify(ui.Center).AlignItems(ui.Center).Label(label).Disabled(!canCommit)
 		polDenBtn(b, 26, false) // ui.density, size sm (cz)
 		bg := p.Primary
 		if b.Hovered() && canCommit {

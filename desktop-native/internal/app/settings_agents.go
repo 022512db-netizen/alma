@@ -132,7 +132,7 @@ func agOutlineLook(b ui.Element, p *theme.Palette) {
 			b.Background(hoverFill(p))
 		}
 	}
-	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
+	b.Transition(colorFade(hoverDuration))
 }
 
 // agOverview is the switches that govern the whole crew.

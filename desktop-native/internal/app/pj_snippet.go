@@ -136,7 +136,7 @@ func pjPrimaryBtn(c *ui.Context, p *theme.Palette, label string, disabled, spinn
 	if b.Hovered() && !disabled {
 		bg = p.Primary.Alpha(0.9)
 	}
-	b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
+	b.Background(bg).Transition(colorFade(hoverDuration))
 	return b.Children(func() {
 		if spinning {
 			pjSpinner(c, 11.375, p.PrimaryForeground)

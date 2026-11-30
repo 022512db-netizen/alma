@@ -66,7 +66,7 @@ func (a *App) uiSLabelSection(c *ui.Context, p *theme.Palette, st *uiSPage) {
 			sLabel(c, p, T("settings.ui.manageLabels", "Manage Labels"))
 			add := T("settings.ui.addLabel", "Add Label")
 			b := ui.ButtonBase(c.Key("add")).Height(26).Padding(0, sgStep8).Gap(sgStep4).Radius(swCardRadius).
-				AlignItems(ui.Center).Label(add).Shrink(0).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+				AlignItems(ui.Center).Label(add).Shrink(0)
 			if p.Dark {
 				bg := p.Input.Alpha(0.3)
 				if b.Hovered() {
@@ -392,8 +392,7 @@ func (a *App) uiSDeleteDialog(c *ui.Context, p *theme.Palette, st *uiSPage) {
 // destructive AlertDialogAction: h-9, px-4, 12px corners, filling with
 // destructive and turning white on hover.
 func uiSAlertButton(c *ui.Context, p *theme.Palette, label string, destructive bool) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgButtonX).Radius(12.125).Justify(ui.Center).AlignItems(ui.Center).Label(label).
-		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgButtonX).Radius(12.125).Justify(ui.Center).AlignItems(ui.Center).Label(label)
 	fg, bg, border := p.Foreground, ui.Transparent, p.Border
 	switch {
 	case destructive:

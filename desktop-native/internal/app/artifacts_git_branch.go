@@ -24,7 +24,7 @@ func artGInput(c *ui.Context, p *theme.Palette, v *string, placeholder string, h
 func artGInputSz(c *ui.Context, p *theme.Palette, v *string, placeholder string, h, fs, lh float32) ui.Element {
 	in := ui.TextInputBase(c, v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
 		TextColor(p.Foreground).FontSize(fs).LineHeight(lh).Height(h).Padding(0, 9.75).Radius(radiusMd).
-		Border(1, p.Input).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).MinWidth(0)
+		Border(1, p.Input).MinWidth(0)
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))
 	}

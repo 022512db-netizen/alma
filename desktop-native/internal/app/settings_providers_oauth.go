@@ -41,7 +41,7 @@ func provBtn(c *ui.Context, p *theme.Palette, v btnVariant, icon *ui.SVG, spin b
 		if hov {
 			bg = p.Primary.Alpha(0.9)
 		}
-		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Background(bg)
 		fg = p.PrimaryForeground
 	case btnOutline, btnOutlineSm:
 		outlineSurface(b, p)

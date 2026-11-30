@@ -120,7 +120,7 @@ func g4Btn(c *ui.Context, p *theme.Palette, o g4B) ui.Element {
 		if hovered {
 			bg = p.Primary.Alpha(0.9)
 		}
-		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Background(bg)
 		fg = p.PrimaryForeground
 	case g4Outline:
 		if p.Dark {
@@ -135,9 +135,8 @@ func g4Btn(c *ui.Context, p *theme.Palette, o g4B) ui.Element {
 				b.Background(hoverFill(p))
 			}
 		}
-		b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	case g4Danger:
-		b.Border(1, p.Destructive).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Border(1, p.Destructive)
 		fg = p.Destructive
 		if hovered {
 			b.Background(p.Destructive)
@@ -148,7 +147,7 @@ func g4Btn(c *ui.Context, p *theme.Palette, o g4B) ui.Element {
 		if hovered {
 			bg = p.Secondary.Alpha(0.8)
 		}
-		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Background(bg)
 		fg = p.SecondaryFg
 	case g4Ghost:
 		if hovered {
@@ -230,7 +229,7 @@ func g4Badge(c *ui.Context, p *theme.Palette, v g4BadgeV, s string, icon *ui.SVG
 func g4Input(c *ui.Context, p *theme.Palette, v *string, placeholder string) ui.Element {
 	in := ui.TextInputBase(c, v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
 		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Radius(radiusMd).
-		Border(1, p.Input).Padding(sgStep4, sgStep10).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		Border(1, p.Input).Padding(sgStep4, sgStep10)
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))
 	}
@@ -245,7 +244,7 @@ func g4Input(c *ui.Context, p *theme.Palette, v *string, placeholder string) ui.
 func g4Area(c *ui.Context, p *theme.Palette, v *string, placeholder string) ui.Element {
 	in := ui.TextAreaBase(c, v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
 		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).MinHeight(52).Radius(radiusMd).
-		Border(1, p.Input).Padding(sgStep6, sgStep10).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		Border(1, p.Input).Padding(sgStep6, sgStep10)
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))
 	}

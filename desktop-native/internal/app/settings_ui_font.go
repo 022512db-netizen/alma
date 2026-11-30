@@ -40,31 +40,26 @@ type uiSTrigBgKey struct{}
 func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiSCombo, shown, font, current string, sysDefault bool, bundled []string, pick func(string)) {
 	T := i18n.T
 	disabled := st.fontsLoading
-	trig := ui.ButtonBase(c.Key("trigger")).Height(swControlH).Padding(0, sgStep10).Radius(swCardRadius).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Label(shown).Border(1, p.Border).
-		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
-	bg, fg := ui.Transparent, p.Foreground
-	if p.Dark {
-		bg = p.Input.Alpha(0.3)
-	}
-	if trig.Hovered() && !disabled {
-		if p.Dark {
-			bg = p.Input.Alpha(0.5)
-		} else {
-			bg, fg = p.Accent, p.AccentForeground
-		}
+	// Magpie's .proto.pick, as sSelect draws it: no edge, the --pill
+	// ground, --pill-hover and --fg while hovered or open.
+	trig := ui.ButtonBase(c.Key("trigger")).Height(mgPickH).Padding(0, sgStep6, 0, mgPickPadL).Radius(mgPickRadius).
+		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgIconX).Label(shown)
+	bg, fg := p.Muted, p.SecondaryFg
+	if (trig.Hovered() || cb.open) && !disabled {
+		bg, fg = p.Accent, p.Foreground
 	}
 	trig.Background(fadeColor(trig, uiSTrigBgKey{}, bg, hoverDuration))
 	fg = fadeColor(trig, fgKey{}, fg, hoverDuration)
+	z6rSelect(trig)
 	if disabled {
 		trig.Opacity(0.5)
 	}
 	trig.Children(func() {
-		t := ui.Text(c, shown).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0).TextAlign(ui.Start)
+		t := ui.Text(c, shown).FontSize(12).LineHeight(1.35).TextColor(fg).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0).TextAlign(ui.Start)
 		if f := uiSFontName(font); f != "" {
 			t.Font(f)
 		}
-		ui.Icon(c, siUiChevronsUpDown).Size(13, 13).Shrink(0).Margin(0, 0, 0, sgStep6).TextColor(fg).Opacity(0.5)
+		ui.Icon(c, siUiChevronsUpDown).Size(12, 12).Shrink(0).TextColor(fg).Opacity(0.7)
 	})
 	if trig.Clicked() && !disabled {
 		cb.open = !cb.open

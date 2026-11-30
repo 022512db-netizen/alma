@@ -538,7 +538,7 @@ func (a *App) cvSuggAccept(t *cvIndT) {
 func cvField(e ui.Element, p *theme.Palette, placeholder string) ui.Element {
 	border := p.Input
 	e.Radius(radiusMd).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).TextColor(p.Foreground).
-		FontSize(textSm).LineHeight(lhSm).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		FontSize(textSm).LineHeight(lhSm)
 	if e.FocusVisible() {
 		border = p.Ring
 		e.InsetShadow(0, 0, 0, 3, p.Ring.Alpha(0.5))

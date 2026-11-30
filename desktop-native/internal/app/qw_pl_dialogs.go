@@ -351,7 +351,7 @@ func qwPlActionButton(c *ui.Context, p *theme.Palette, warning bool, label strin
 			bg = ui.Hex("#ae9371")
 		}
 	}
-	b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
+	b.Background(bg).Transition(colorFade(hoverDuration))
 	return b.Children(func() {
 		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
 	})

@@ -53,7 +53,7 @@ func (a *App) settingsNavList(c *ui.Context, p *theme.Palette) {
 		if g.key != "" {
 			settingsNavHeading(c.Key(gi), p, i18n.T(g.key, g.fallback))
 		} else if gi > 0 {
-			ui.Box(c.Key(gi)).Height(9.75)
+			ui.Box(c.Key(gi)).Height(sgStep10)
 		}
 		for _, id := range g.ids {
 			if t, ok := settingsTabByID(id); ok && a.swTabShown(id) {
@@ -69,10 +69,11 @@ func (a *App) settingsNavList(c *ui.Context, p *theme.Palette) {
 	}
 }
 
-// settingsNavHeading is a group's muted text-xs heading.
+// settingsNavHeading is Magpie's .nav-gl: an 11px --muted group label at
+// 500, spaced .04em, 14 above and 4 below, in line with the rows' icons.
 func settingsNavHeading(c *ui.Context, p *theme.Palette, label string) {
-	ui.Text(c, label).Padding(sgStep12, sgStep20, sgStep4, sgStep20).FontSize(textXs).LineHeight(lhXs).FontWeight(500).
-		TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+	ui.Text(c, label).Padding(mgNavGlTop, sgStep10+sgStep8, sgStep4, sgStep10+sgStep8).FontSize(mgTextLabel).LineHeight(1.3).FontWeight(500).
+		LetterSpacing(.04 * mgTextLabel).TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 }
 
 // ---- search ----

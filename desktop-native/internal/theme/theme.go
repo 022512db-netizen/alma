@@ -40,24 +40,25 @@ type Palette struct {
 
 // Light is Magpie's light look, token for token (magpie
 // internal/gui/assets/app.css :root): a pale grey window with white cards,
-// hairlines in place of shadows, graphite text and one indigo for what acts.
+// hairlines in place of shadows, graphite text, and a softer graphite for what acts
+// (no hue at all, not Magpie's indigo).
 func Light() *Palette {
 	return &Palette{
 		Background: ui.Hex("#f4f4f6"), Foreground: ui.Hex("#1c1c21"), // --bg, --fg
 		Card: ui.Hex("#ffffff"), CardForeground: ui.Hex("#1c1c21"), // --card
 		Popover: ui.Hex("#ffffff"), PopoverForeground: ui.Hex("#1c1c21"), // --pop-bg
-		Primary: ui.Hex("#4f46e5"), PrimaryForeground: ui.Hex("#ffffff"), // --accent, --accent-fg
+		Primary: ui.Hex("#45474e"), PrimaryForeground: ui.Hex("#ffffff"), // --accent, --accent-fg
 		Secondary: ui.Hex("#f1f1f4"), SecondaryFg: ui.Hex("#4b4b53"), // --pill, --fg-2
 		Muted: ui.Hex("#f1f1f4"), MutedForeground: ui.Hex("#85858d"), // --pill, --muted
 		Accent: ui.Hex("#e9e9ee"), AccentForeground: ui.Hex("#1c1c21"), // --pill-hover
 		Destructive: ui.Hex("#d64545"),                                                    // --red
-		Border:      ui.Hex("#e3e3e8"), Input: ui.Hex("#e3e3e8"), Ring: ui.Hex("#4f46e5"), // --line, --accent
+		Border:      ui.Hex("#e3e3e8"), Input: ui.Hex("#e3e3e8"), Ring: ui.Hex("#45474e"), // --line, --accent
 		Sidebar: ui.Hex("#f4f4f6"), SidebarForeground: ui.Hex("#4b4b53"), // --bg, --fg-2
 		SidebarAccent: ui.Hex("#ffffff"), SidebarAccFg: ui.Hex("#1c1c21"), // the open page: --card
 		SidebarBorder: ui.Hex("#e3e3e8"),
 		ChatUserBg:    ui.Hex("#ffffff"), ChatUserFg: ui.Hex("#1c1c21"),
 		Scrollbar: ui.Hex("#b9b9c2"), // --faint
-		Sel:       ui.Hex("#ecebfb"), // --sel
+		Sel:       ui.Hex("#ececef"), // --sel
 		CardEdge:  ui.Hex("#e3e3e8"), CardShadow: ui.RGBA(20, 22, 30, 0.16),
 		RowFg:       ui.Hex("#4b4b53"),
 		CodeBlockBg: ui.Hex("#f9f9fb"), CodeBlockEdge: ui.Hex("#ececf0"), // --card-2, --line-2
@@ -73,18 +74,18 @@ func Dark() *Palette {
 		Background: ui.Hex("#1a1a1e"), Foreground: ui.Hex("#ededf1"),
 		Card: ui.Hex("#232327"), CardForeground: ui.Hex("#ededf1"),
 		Popover: ui.Hex("#26262b"), PopoverForeground: ui.Hex("#ededf1"),
-		Primary: ui.Hex("#a5b4fc"), PrimaryForeground: ui.Hex("#14142a"),
+		Primary: ui.Hex("#c6c8ce"), PrimaryForeground: ui.Hex("#17181b"),
 		Secondary: ui.Hex("#2d2d33"), SecondaryFg: ui.Hex("#b9b9c1"),
 		Muted: ui.Hex("#2d2d33"), MutedForeground: ui.Hex("#8b8b94"),
 		Accent: ui.Hex("#36363d"), AccentForeground: ui.Hex("#ededf1"),
 		Destructive: ui.Hex("#f28b82"),
-		Border:      ui.Hex("#333339"), Input: ui.Hex("#333339"), Ring: ui.Hex("#a5b4fc"),
+		Border:      ui.Hex("#333339"), Input: ui.Hex("#333339"), Ring: ui.Hex("#c6c8ce"),
 		Sidebar: ui.Hex("#1a1a1e"), SidebarForeground: ui.Hex("#b9b9c1"),
 		SidebarAccent: ui.Hex("#232327"), SidebarAccFg: ui.Hex("#ededf1"),
 		SidebarBorder: ui.Hex("#333339"),
 		ChatUserBg:    ui.Hex("#232327"), ChatUserFg: ui.Hex("#ededf1"),
 		Scrollbar: ui.Hex("#56565f"),
-		Sel:       ui.Hex("#33345a"),
+		Sel:       ui.Hex("#2f3035"),
 		CardEdge:  ui.Hex("#333339"), CardShadow: ui.RGBA(0, 0, 0, 0.55),
 		RowFg:       ui.Hex("#b9b9c1"),
 		CodeBlockBg: ui.Hex("#1f1f23"), CodeBlockEdge: ui.Hex("#2c2c32"),

@@ -164,8 +164,7 @@ func (a *App) settingsAppshots(c *ui.Context, p *theme.Palette) {
 // opacity-60 spinner before the value.
 func g4SelectTrigger(c *ui.Context, p *theme.Palette, label string, spin, disabled bool) ui.Element {
 	trig := ui.ButtonBase(c).Height(swControlH).Padding(0, sgInputPadX).Radius(swCardRadius).
-		Border(sgRule, p.Input).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgIconX).Label(label).Disabled(disabled).
-		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		Border(sgRule, p.Input).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgIconX).Label(label).Disabled(disabled)
 	// disabled:opacity-50 is mygo's Disabled (paint.go halves it).
 	if p.Dark {
 		trig.Background(p.Input.Alpha(0.3))

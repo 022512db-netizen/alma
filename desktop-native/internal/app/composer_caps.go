@@ -242,14 +242,14 @@ func cmpPillButton(c *ui.Context, p *theme.Palette, variant, label string, fs fl
 		if hovered {
 			bg = p.Primary.Alpha(0.9)
 		}
-		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Background(bg)
 		fg = p.PrimaryForeground
 	case "secondary":
 		bg := p.Secondary
 		if hovered {
 			bg = p.Secondary.Alpha(0.8)
 		}
-		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Background(bg)
 		fg = p.SecondaryFg
 	case "outline":
 		if p.Dark {
@@ -264,7 +264,6 @@ func cmpPillButton(c *ui.Context, p *theme.Palette, variant, label string, fs fl
 				b.Background(hoverFill(p))
 			}
 		}
-		b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	default: // ghost
 		if hovered {
 			b.Background(p.Muted.Alpha(0.5))

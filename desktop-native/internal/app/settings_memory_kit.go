@@ -107,14 +107,14 @@ func memButton(c *ui.Context, p *theme.Palette, v memBtnVariant, sz memBtnSize, 
 		if hovered {
 			bg = p.Primary.Alpha(0.9)
 		}
-		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Background(bg)
 		fg = p.PrimaryForeground
 	case memBtnDestructive:
 		bg := p.Destructive
 		if hovered {
 			bg = p.Destructive.Alpha(0.9)
 		}
-		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Background(bg)
 		fg = ui.Hex("#ffffff")
 	case memBtnOutline:
 		if p.Dark {
@@ -129,7 +129,6 @@ func memButton(c *ui.Context, p *theme.Palette, v memBtnVariant, sz memBtnSize, 
 				b.Background(hoverFill(p))
 			}
 		}
-		b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	case memBtnGhost:
 		if hovered {
 			b.Background(p.Muted.Alpha(0.5))
@@ -254,7 +253,7 @@ func memAlertAction(c *ui.Context, p *theme.Palette, label string) ui.Element {
 	if b.Hovered() {
 		bg = p.Primary.Alpha(0.9)
 	}
-	b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
+	b.Background(bg).Transition(colorFade(hoverDuration))
 	return b.Children(func() {
 		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.PrimaryForeground).MaxLines(1)
 	})

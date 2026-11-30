@@ -443,7 +443,7 @@ func gc1IconXs(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) ui.E
 			b.Background(hoverFill(p))
 		}
 	}
-	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
+	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() { ui.Icon(c, icon).Size(9.75, 9.75).TextColor(p.Foreground) })
 }
 

@@ -331,8 +331,7 @@ func (s *settingsWindow) netSCheckRow(c *ui.Context, p *theme.Palette, path, lab
 	on := s.on(path)
 	row := ui.ButtonBase(c.Key("check-" + path)).Gap(sgCheckX).AlignItems(align).Label(label)
 	row.Children(func() {
-		box := ui.Box(c).Size(13, 13).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
-			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		box := ui.Box(c).Size(13, 13).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
 		if on {
 			box.Background(p.Primary).Border(1, p.Primary)
 		} else {

@@ -520,7 +520,7 @@ func outlineSurface(b ui.Element, p *theme.Palette) {
 			b.Background(hoverFill(p))
 		}
 	}
-	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
+	b.Transition(colorFade(hoverDuration))
 }
 
 func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig ui.Element, models []api.Model, value, eff string, vision bool) {

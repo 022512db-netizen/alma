@@ -115,7 +115,7 @@ func g3Button(c *ui.Context, p *theme.Palette, destructive bool, label string, d
 		if hovered {
 			bg = p.Destructive.Alpha(0.9)
 		}
-		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Background(bg)
 		fg = ui.Hex("#ffffff")
 	} else if hovered {
 		b.Background(p.Muted.Alpha(0.5))
@@ -147,7 +147,7 @@ func g3SmallIconButton(c *ui.Context, p *theme.Palette, primary bool, icon *ui.S
 			b.Background(hoverFill(p))
 		}
 	}
-	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
+	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() {
 		if icon != nil {
 			ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(fg).Shrink(0)
@@ -179,7 +179,7 @@ func g3GhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, iconSize float32
 func g3Field(e ui.Element, p *theme.Palette, placeholder string) ui.Element {
 	border := p.Input
 	e.Radius(radiusMd).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).TextColor(p.Foreground).
-		FontSize(textSm).LineHeight(lhSm).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		FontSize(textSm).LineHeight(lhSm)
 	if e.Focused() {
 		border = p.Ring
 		// p3: index.css draws text controls' focus ring inset
@@ -298,7 +298,7 @@ func g3AlertButton(c *ui.Context, p *theme.Palette, destructive bool, label stri
 // bg-transparent text-destructive hover:bg-destructive hover:text-white".
 func g3OutlineLook(b ui.Element, p *theme.Palette, destructive, disabled bool) {
 	hovered := b.Hovered() && !disabled
-	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
+	b.Transition(colorFade(hoverDuration))
 	switch {
 	case destructive:
 		b.Border(1, p.Destructive)

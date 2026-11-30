@@ -105,7 +105,7 @@ func (a *App) settingsSecrets(c *ui.Context, p *theme.Palette) {
 // secSAddButton is Button size="sm" className="gap-1.5" with a Plus.
 func secSAddButton(c *ui.Context, p *theme.Palette, label string) ui.Element {
 	b := ui.ButtonBase(c.Key("secS-add")).Height(26).Padding(0, sgStep8).Radius(swCardRadius).Gap(sgStep4).AlignItems(ui.Center).
-		Label(label).Shrink(0).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		Label(label).Shrink(0)
 	bg := p.Primary
 	if b.Hovered() {
 		bg = p.Primary.Alpha(0.9)

@@ -375,7 +375,7 @@ func (a *App) supComposer(c *ui.Context, p *theme.Palette, st *supState) {
 		if sb.Hovered() && !disabled {
 			sbg = p.Primary.Alpha(0.9)
 		}
-		sb.Background(sbg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
+		sb.Background(sbg).Transition(colorFade(hoverDuration))
 		sb.Children(func() {
 			if st.streaming {
 				ic := ui.Icon(c, siAbLoader2).Size(13, 13).TextColor(p.PrimaryForeground)
@@ -494,7 +494,7 @@ func supSmallButton(c *ui.Context, p *theme.Palette, primary bool, label string)
 		if b.Hovered() {
 			bg = p.Primary.Alpha(0.9)
 		}
-		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Background(bg)
 		fg = p.PrimaryForeground
 	} else if b.Hovered() {
 		b.Background(rowHover(p))

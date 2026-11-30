@@ -147,7 +147,7 @@ func (a *App) dataSAlert(c *ui.Context, p *theme.Palette, key string, pres *pres
 // hover:bg-destructive hover:text-white.
 func dataSDestructiveButton(c *ui.Context, p *theme.Palette, label string) ui.Element {
 	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgButtonX).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-		Label(label).Border(1, p.Destructive).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		Label(label).Border(1, p.Destructive)
 	fg := p.Destructive
 	if b.Hovered() {
 		b.Background(p.Destructive)
@@ -168,7 +168,7 @@ func dataSDestructiveButton(c *ui.Context, p *theme.Palette, label string) ui.El
 func dataSInput(c *ui.Context, p *theme.Palette, key string, v *string, placeholder string, fg ui.Color) ui.Element {
 	in := ui.TextInputBase(c.Key(key), v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
 		TextColor(fg).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Padding(0, sgStep10).Radius(6.125).
-		Border(1, p.Input).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		Border(1, p.Input)
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))
 	} else {

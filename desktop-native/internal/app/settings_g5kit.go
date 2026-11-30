@@ -79,7 +79,7 @@ func g5Button(c *ui.Context, p *theme.Palette, o g5Btn, label string) ui.Element
 		if hovered {
 			bg = p.Primary.Alpha(0.9)
 		}
-		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Background(bg)
 		fg = p.PrimaryForeground
 	case g5Outline:
 		if p.Dark {
@@ -94,13 +94,12 @@ func g5Button(c *ui.Context, p *theme.Palette, o g5Btn, label string) ui.Element
 				b.Background(hoverFill(p))
 			}
 		}
-		b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
 	case g5Ghost:
 		if hovered {
 			b.Background(p.Muted.Alpha(0.5))
 		}
 	case g5DestructiveOutline:
-		b.Border(1, p.Destructive).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Border(1, p.Destructive)
 		fg = p.Destructive
 		if hovered {
 			b.Background(p.Destructive)
@@ -111,7 +110,7 @@ func g5Button(c *ui.Context, p *theme.Palette, o g5Btn, label string) ui.Element
 		if hovered {
 			bg = p.Destructive.Alpha(0.9)
 		}
-		b.Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		b.Background(bg)
 		fg = ui.Hex("#ffffff")
 	}
 	if o.fg != nil {
@@ -173,7 +172,7 @@ func g5TextLink(c *ui.Context, p *theme.Palette, label string) ui.Element {
 func g5Input(c *ui.Context, p *theme.Palette, v *string, placeholder string) ui.Element {
 	in := ui.TextInputBase(c, v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground.Alpha(0.6)).
 		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).Height(swControlH).Padding(0, sgStep10).
-		Radius(radiusMd).Border(1, p.Input).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).MinWidth(0)
+		Radius(radiusMd).Border(1, p.Input).MinWidth(0)
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))
 	}
@@ -195,7 +194,7 @@ func g5Textarea(c *ui.Context, p *theme.Palette, v *string, placeholder string, 
 	}
 	in := ui.TextAreaBase(c, v).Placeholder(placeholder).PlaceholderColor(p.MutedForeground).
 		TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).MinHeight(minH).Padding(sgStep6, sgStep10).
-		Radius(radiusMd).Border(1, p.Input).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		Radius(radiusMd).Border(1, p.Input)
 	if p.Dark {
 		in.Background(p.Input.Alpha(0.3))
 	}
@@ -373,8 +372,7 @@ func g5AlertDialog(c *ui.Context, p *theme.Palette, st *g5Alert, title, desc, ca
 // g5DialogButton is a default-size Button outside the Settings density
 // (h-9, px-4): outline or primary.
 func g5DialogButton(c *ui.Context, p *theme.Palette, primary bool, label string) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgStep12).Radius(12).Justify(ui.Center).AlignItems(ui.Center).Label(label).
-		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgStep12).Radius(12).Justify(ui.Center).AlignItems(ui.Center).Label(label)
 	fg := p.Foreground
 	if primary {
 		bg := p.Primary

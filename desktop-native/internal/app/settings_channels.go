@@ -290,7 +290,7 @@ func chDangerButton(c *ui.Context, p *theme.Palette, label string, h float32, di
 		fg = ui.Hex("#ffffff")
 	}
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
+	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() {
 		switch {
 		case spin:
@@ -1266,7 +1266,7 @@ func chSelect(c *ui.Context, p *theme.Palette, b *chBindState, value string, opt
 		}
 	}
 	trig := ui.ButtonBase(c).Height(swControlH).Padding(sgIconX, sgListItemPad).Radius(swCardRadius).AlignSelf(ui.Start).
-		Border(1, p.Input).AlignItems(ui.Center).Gap(sgIconX).Label(cur).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		Border(1, p.Input).AlignItems(ui.Center).Gap(sgIconX).Label(cur)
 	if p.Dark {
 		bg := p.Input.Alpha(0.3)
 		if trig.Hovered() {

@@ -477,8 +477,7 @@ func (a *App) skExtraction(c *ui.Context, p *theme.Palette) {
 // border-foreground/50, checked bg-primary with the size-3.5 Check. It
 // reports a toggle.
 func g4CheckBox(c *ui.Context, p *theme.Palette, label string, on bool) bool {
-	box := ui.ButtonBase(c).Size(13, 13).Radius(4).Center().Shrink(0).Label(label).
-		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+	box := ui.ButtonBase(c).Size(13, 13).Radius(4).Center().Shrink(0).Label(label)
 	if on {
 		box.Background(p.Primary).Border(1, p.Primary)
 	} else {

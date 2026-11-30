@@ -324,7 +324,7 @@ func (a *App) c1ArtPptSub(c *ui.Context, p *theme.Palette, pv *apPrev, total int
 		switch {
 		case st.design:
 			fg = p.PrimaryForeground
-			b.Background(p.Primary).BorderColor(p.Primary.Alpha(0.5)).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+			b.Background(p.Primary).BorderColor(p.Primary.Alpha(0.5))
 		case b.Hovered():
 			fg = p.Foreground
 		}

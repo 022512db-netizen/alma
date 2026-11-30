@@ -685,7 +685,7 @@ func cmpWsFooterButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label stri
 			b.Background(hoverFill(p))
 		}
 	}
-	b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(colorFade(hoverDuration))
+	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() {
 		ui.Icon(c, icon).Size(13, 13).TextColor(p.Foreground).Margin(0, 6.5, 0, 0)
 		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
@@ -783,27 +783,8 @@ func (a *App) cmpWsHomeReset() {
 	w.homeSet, w.homeID, w.homeTree, w.homeArtifs, w.defaultsFor = false, nil, nil, false, ""
 }
 
-type cmpWsThumbKey struct{}
-
-// cmpWsSwitch is ui/switch.tsx: h-6 w-11 with a 2px transparent border
-// and an h-5 thumb that slides translate-x-5.
+// cmpWsSwitch is Magpie's switch, disabled at Disabled's half alpha.
 func cmpWsSwitch(c *ui.Context, p *theme.Palette, label string, on, disabled bool) bool {
-	b := ui.ButtonBase(c).Size(35.75, 19.5).Radius(9.75).Padding(1.625).Justify(ui.Start).AlignItems(ui.Center).
-		Label(label).Shrink(0).Disabled(disabled)
-	bg := p.Input
-	if on {
-		bg = p.Primary
-	}
-	b.Background(bg).Transition(colorFade(hoverDuration)) // disabled:opacity-50 is Disabled's own half alpha (m3: was dimmed twice)
-	x := float32(0)
-	if on {
-		x = 16.25
-	}
-	x = fadeValue(b, cmpWsThumbKey{}, x, hoverDuration)
-	b.Children(func() {
-		ui.Box(c).Size(16.25, 16.25).Radius(8.125).Background(p.Background).
-			Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1)).
-			Translate(x, 0)
-	})
-	return b.Clicked() && !disabled
+	b := ui.ButtonBase(c).Size(mgSwitchW, mgSwitchH).Label(label).Shrink(0).Disabled(disabled)
+	return mgSwitch(c, p, b, on, mgSwitchH, mgSwitchKnob) && !disabled
 }

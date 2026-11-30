@@ -195,7 +195,7 @@ func szPaDateInput(c *ui.Context, p *theme.Palette, v *string) {
 	}
 	order := szPaDateOrder()
 	box := ui.Row(c.Key("date")).Focusable().Height(swControlH).Padding(0, 9.75).Radius(swCardRadius).
-		Border(1, p.Input).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)).AlignItems(ui.Center).FillWidth().MinWidth(0).
+		Border(1, p.Input).AlignItems(ui.Center).FillWidth().MinWidth(0).
 		Label(i18n.T("promptApps.runner.date", "Date"))
 	if p.Dark {
 		box.Background(p.Input.Alpha(0.3))

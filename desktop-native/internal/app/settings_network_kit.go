@@ -72,8 +72,7 @@ type netSRingKey struct{}
 func netSInputStyle(in ui.Element, p *theme.Palette) ui.Element {
 	in.Height(swControlH).Padding(0, sgStep10).Radius(swCardRadius).
 		FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
-		PlaceholderColor(p.MutedForeground.Alpha(0.6)).
-		Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+		PlaceholderColor(p.MutedForeground.Alpha(0.6))
 	bg := ui.Transparent
 	if p.Dark {
 		bg = p.Input.Alpha(0.3)

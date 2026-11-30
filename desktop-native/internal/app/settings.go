@@ -483,16 +483,17 @@ func (a *App) applySettings(tree map[string]any) {
 
 // Measured from the Electron Settings window (ref light-s-general).
 const (
-	swSidebarW    = 200
-	swGutter      = 6.5  // m-2
-	swNavH        = 37.5 // py-3 around the 18px icon
-	swNavIcon     = 18
+	swSidebarW    = 212 // Magpie's side-nav
+	swGutter      = 0
+	swNavH        = mgRowH
+	swNavIcon     = 15     // .side-nav button svg
+	swSearchH     = 26     // .sess-filter
 	swTitleSize   = 14.625 // text-lg
 	swTitleLH     = 22.75
-	swCardRadius  = 12 // .settings-shell .rounded-* override
-	swSearchIcon  = 13 // the sidebar search field's magnifier
-	swClearIcon   = 12 // and its clear button
-	swControlH    = 27 // Magpie's .editor input
+	swCardRadius  = 12   // .settings-shell .rounded-* override
+	swSearchIcon  = 13   // the sidebar search field's magnifier
+	swClearIcon   = 12   // and its clear button
+	swControlH    = 27   // Magpie's .editor input
 	swSidebarRMac = 19.5 // calc(26px - 0.5rem)
 )
 
@@ -551,19 +552,9 @@ func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
 		return // w3_settings.go: the tab strip has the sections
 	}
 	s := &a.sw
-	card := ui.Column(c).Width(swSidebarW).Shrink(0).Margin(swGutter).Clip().
-		Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1))
-	if mac {
-		card.Radius(n1WindowCardRadiusSm()) // n1: c1aaeb42 (was swSidebarRMac)
-	} else {
-		card.Radius(swCardRadius)
-	}
-	if p.Dark {
-		card.Background(p.Background.Mix(p.Sidebar, 0.8)).Border(1, ui.RGBA(255, 255, 255, 0.2))
-	} else {
-		// Flat: no shadow lifts it (ui.FlatShadows), the --line hairline edges it.
-		card.Background(ui.Hex("#ffffff").Alpha(0.8)).Border(1, p.Border)
-	}
+	// Magpie's side-nav: flat on the window's --bg, parted from the page by
+	// one hairline, the open section a white row (no floating card, no shadow).
+	card := ui.Column(c).Width(swSidebarW).Shrink(0).Background(p.Sidebar).BorderWidth(0, 0.5, 0, 0).BorderColor(p.Border)
 	card.Children(func() {
 		drag := ui.Row(c).Height(39).Shrink(0).DragWindow().Justify(ui.End).AlignItems(ui.Center).Padding(0, sgStep12, 0, 0)
 		if a.rcRemote() { // whose settings these are (rc_settings.go)
@@ -572,24 +563,25 @@ func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
 					TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").MaxWidth(swSidebarW - 90).PassThrough()
 			})
 		}
-		// macOS System Settings-style search over the section list.
-		ui.Box(c).Padding(0, sgStep10, sgStep6, sgStep10).Shrink(0).Children(func() {
+		// Magpie's .sess-filter over the section list: a white field with a
+		// hairline edge, the accent edge and a soft ring while typing.
+		ui.Box(c).Padding(0, sgStep10, sgStep8, sgStep10).Shrink(0).Children(func() {
 			ui.Box(c).Children(func() {
 				in := ui.TextInputBase(c, &s.search).PlainSelection().Placeholder(i18n.T("settings.searchSettings", "Search")).
-					PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
-					Height(22.75).Radius(radiusMd).Background(p.Muted.Alpha(0.7)).BorderWidth(0).
-					Padding(0, sgStep4+swClearIcon+sgStep6, 0, sgStep8+swSearchIcon+sgStep4) // the clear button; the search icon
+					PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(12.5).LineHeight(1.3).
+					Height(swSearchH).Radius(mgRowRadius).Background(p.Card).Border(1, p.Border).
+					Padding(0, sgStep4+swClearIcon+sgStep6, 0, sgStep8+swSearchIcon+sgStep6) // the clear button; the search icon
 				if s.srch.focus {
 					s.srch.focus = false
 					in.Focus()
 				}
 				a.settingsSearchInputKeys(in) // settings_search.go
 				if in.Focused() {
-					in.InsetShadow(0, 0, 0, 2, p.Ring.Alpha(0.4))
+					in.Border(1, p.Ring).Shadow(0, 0, 0, 3, p.Ring.Alpha(0.22))
 				}
-				ui.Icon(c, siSearch).Size(swSearchIcon, swSearchIcon).TextColor(p.MutedForeground).Absolute().Left(sgStep8).Top(4.875).PassThrough()
+				ui.Icon(c, siSearch).Size(swSearchIcon, swSearchIcon).TextColor(p.MutedForeground).Absolute().Left(sgStep8 + 1).Top((swSearchH - swSearchIcon) / 2).PassThrough()
 				if s.search != "" {
-					x := ui.ButtonBase(c).Absolute().Right(sgStep4).Top(5.375).Size(swClearIcon, swClearIcon).Label(i18n.T("common.clear", "Clear"))
+					x := ui.ButtonBase(c).Absolute().Right(sgStep6).Top((swSearchH-swClearIcon)/2).Size(swClearIcon, swClearIcon).Label(i18n.T("common.clear", "Clear"))
 					fg := p.MutedForeground
 					if x.Hovered() {
 						fg = p.Foreground
@@ -613,55 +605,38 @@ func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
 
 type navIconKey struct{}
 
-// swNavFill is how much of the text colour the open section's row is
-// filled with.
-func swNavFill(p *theme.Palette) float32 {
-	if p.Dark {
-		return 0.1
-	}
-	return 0.07
-}
-
+// settingsNavRow is Magpie's side-nav row: 30 tall, 13px --fg-2 with a
+// 15px --muted icon; --pill under the pointer; the open section a white
+// row with a hairline ring, its name at 500 and its icon --fg.
 func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
 	s := &a.sw
 	active := s.tab == t.id
 	name := t.name()
-	h := float32(swNavH)
-	if t.icon == nil {
-		h = 39.5 // the OpenClaw image is 20 tall
-	}
-	// Magpie's nav row: inset from the card's sides and rounded, so the open
-	// section is a soft pill, not a band cut square by the card's edges; the
-	// icon and name stay where they were.
-	b := ui.ButtonBase(c.Key("nav-"+t.id)).Height(h).Margin(0, sgStep8).Padding(0, sgPagePadX-sgStep8).Radius(mgRowRadius).
-		Gap(sgStep10).AlignItems(ui.Center).Label(name)
-	fg := p.SidebarForeground
+	b := ui.ButtonBase(c.Key("nav-"+t.id)).Height(swNavH).Margin(0, sgStep10).Padding(0, sgStep8).Radius(mgRowRadius).
+		Gap(mgNavGap).AlignItems(ui.Center).Label(name)
+	fg, ic := p.SidebarForeground, p.MutedForeground
 	switch {
 	case active:
-		// The open section reads by a quiet fill, not the accent colour;
-		// hover is half of it.
-		b.Background(p.Foreground.Alpha(swNavFill(p)))
-		fg = p.Foreground
+		sbOnLook(b, p)
+		fg, ic = p.Foreground, p.Foreground
+	case b.Pressed():
+		b.Background(p.Foreground.Alpha(0.1))
+		fg, ic = p.Foreground, p.Foreground
 	case b.Hovered():
-		b.Background(p.Foreground.Alpha(swNavFill(p) / 2))
-		fg = p.Foreground
+		b.Background(sbHoverFill(p))
+		fg, ic = p.Foreground, p.Foreground
 	}
-	// transition-colors, and the icon's transition-opacity duration-200.
 	b.Transition(colorFade(hoverDuration))
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	op := float32(0.7)
-	if active {
-		op = 1
-	}
-	op = fadeValue(b, navIconKey{}, op, rowDuration)
+	ic = fadeColor(b, navIconKey{}, ic, hoverDuration)
 	b.Children(func() {
 		if t.icon != nil {
-			ui.Icon(c, t.icon).Size(swNavIcon, swNavIcon).TextColor(fg).Opacity(op)
+			ui.Icon(c, t.icon).Size(swNavIcon, swNavIcon).TextColor(ic)
 		} else {
-			ui.Image(c, theme.OpenClawIcon()).Size(18, 20).Opacity(op)
+			ui.Image(c, theme.OpenClawIcon()).Size(swNavIcon, swNavIcon*20/18)
 		}
-		ui.Text(c, name).Grow(1).TextAlign(ui.Start).FontSize(textSm).FontWeight(500).LineHeight(1.25).
-			LetterSpacing(-0.025 * textSm).TextColor(fg).MaxLines(1).Ellipsis("…")
+		ui.Text(c, name).Grow(1).TextAlign(ui.Start).FontSize(mgText).FontWeight(sbRowWeight(active)).LineHeight(1.25).
+			TextColor(fg).MaxLines(1).Ellipsis("…")
 		a.a2NavBadge(c, p, t.id) // a2_settings.go
 		if active {
 			a.settingsRestoreDefaults(c, p, t.id) // settings_reset.go
@@ -686,15 +661,14 @@ func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
 		// buttons sit over its right end on Windows and Linux, so it keeps
 		// clear of them and holds nothing there: Restore defaults is the
 		// active nav row's ↺ (Discord: Malpl3naInk, Been).
-		ui.Row(c).Shrink(0).Padding(sgHeaderPadY, sgPagePadX+c.TitleBar().Right, sgHeaderPadY, sgPagePadX).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).
+		ui.Row(c).Shrink(0).Padding(sgHeaderPadY, sgPagePadX+c.TitleBar().Right, sgHeaderPadY, sgPagePadX).
 			AlignItems(ui.Center).Justify(ui.SpaceBetween).DragWindow().Hidden(w3On()).Children(func() {
-			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Height(swTitleLH).Children(func() {
-				if cur.icon != nil {
-					ui.Icon(c, cur.icon).Size(swNavIcon, swNavIcon).TextColor(p.Foreground)
-				} else if cur.id != "" {
-					ui.Image(c, theme.OpenClawIcon()).Size(18, 20)
-				}
-				ui.Text(c, cur.name()).FontSize(swTitleSize).FontWeight(600).LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground)
+			// Magpie's .crumb: "Settings / General", the place in --muted,
+			// the slash --faint, the page at 600; no rule under it.
+			ui.Row(c).Gap(mgCrumbGap).AlignItems(ui.Center).Height(swTitleLH).Children(func() {
+				ui.Text(c, i18n.T("settings.title", "Settings")).FontSize(13.5).LineHeight(swTitleLH / 13.5).TextColor(p.MutedForeground).MaxLines(1)
+				ui.Text(c, "/").FontSize(13.5).LineHeight(swTitleLH / 13.5).TextColor(p.Scrollbar).MaxLines(1)
+				ui.Text(c, cur.name()).FontSize(13.5).FontWeight(600).LineHeight(swTitleLH / 13.5).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 			})
 		})
 		a.w3SettingsStrip(c, p) // w3_settings.go
