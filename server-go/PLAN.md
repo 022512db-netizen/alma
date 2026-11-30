@@ -18987,7 +18987,23 @@ the goldens are byte-identical in go, go-proxy and claim).
       threads.Broadcast put the *jsonx.Object row in a struct encoding/json
       writes, and it has no MarshalJSON. broadcastFrame now writes the data
       with jsonx first (TestBroadcastFrameObjectData).
-      Numbers: RESULTS2
+      Numbers (mac1, Node b762569b7): vet (+contract, windows) ok;
+      -race turns/nodebridge/threads ok; threadshttp/server/msgtree ok;
+      vitest go-turn-bridge + threadStateLedger 159/159; tsc 330 (4 in
+      go-turn-bridge.test.ts, none from this change). Wide set, 8 modes:
+      go1/go2/go3/kill/owner/claim/claim2 101 pass, go-proxy 100 + 1
+      skip; DISAGREES 0, vanish 0, panic 0, insert-options mismatches 0;
+      assistant rows written in Go 357-358 and stopped rows settled in Go
+      28 per Go mode (0 in kill/owner). Node goldens twice identical; vs
+      the tree 4 differ, none from this change: g3c_task_setup,
+      turn-hermes and turn-tools-builtin still carry the Bash
+      description from before 0042be08a (main never re-recorded them),
+      afterturn-memory-g5 a host locale ("<local> pm"). The Node run's
+      reds (G22 update status, the route table, G22 term spec) are
+      main's, not the turn's. Lazy: Feishu/Discord/G19 pass, 1 wake;
+      with ALMA_CT_G21_NO_TURN_WAKE=1 Feishu/Discord still red (1 wake,
+      generate_response: steps 3-5). Sabotage: no message_added 30
+      reds, not on the path 37, stop keeps streaming 4.
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after
