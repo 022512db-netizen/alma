@@ -17,7 +17,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -56,16 +58,22 @@ import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.floatingChrome
 import me.yetone.alma.design.semibold
-import me.yetone.alma.design.bold
+import me.yetone.alma.design.medium
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.L10n
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
-private val AllWidth = 92.dp
+private val AllWidth = 128.dp
 private val ColumnWidth = 30.dp
-private val HeaderHeight = 26.dp
+private val Gap = 4.dp
+private val Pad = 6.dp
+private val HeaderHeight = 22.dp
+
+/** Project names over their columns; none when the times are the only
+ *  column. */
+private fun scrubHead(grid: AgentScrubGrid): Dp = if (grid.columns.size > 1) HeaderHeight else 0.dp
 
 private data class ScrubCell(val row: Int, val column: Int)
 
@@ -98,26 +106,28 @@ internal fun AgentScrubber(
         val w = maxWidth
         val h = maxHeight
         val rows = max(grid.rows.size, 1)
-        val panelWidth = AllWidth + ColumnWidth * (grid.columns.size - 1) + 8.dp
-        val rowHeight = ((h - 80.dp - HeaderHeight) / rows).coerceIn(18.dp, 32.dp)
-        val fullHeight = HeaderHeight + rowHeight * grid.rows.size + 8.dp
+        val head = scrubHead(grid)
+        val projects = grid.columns.size - 1
+        val panelWidth = Pad * 2 + AllWidth + if (projects > 0) Gap + ColumnWidth * projects else 0.dp
+        val rowHeight = ((h - 80.dp - head) / rows).coerceIn(18.dp, 30.dp)
+        val fullHeight = Pad * 2 + head + rowHeight * grid.rows.size
         val panelHeight = min(fullHeight.value, (h - 16.dp).value).dp
         val panelX = w - panelWidth - 6.dp
         val panelY = max(8f, ((h - fullHeight) / 2).value).dp
 
-        /** The column's left edge inside the panel: every project at the
-         *  edge (with the times), then each project, the busiest nearest. */
-        fun columnX(c: Int): Dp = panelWidth - 4.dp - AllWidth - ColumnWidth * c
+        /** The column's left edge inside the panel: the times at the edge
+         *  (every project), then each project, the busiest nearest. */
+        fun columnX(c: Int): Dp = if (c == 0) panelWidth - Pad - AllWidth else panelWidth - Pad - AllWidth - Gap - ColumnWidth * c
 
         /** The cell under the finger (in this box's pixels): the row by
          *  height, the column by how far left of the edge; an empty cell
          *  gives way to the nearest one filled. */
         fun hit(p: Offset): ScrubCell? = with(density) {
             val g = currentGrid
-            val row = floor((p.y - (panelY + HeaderHeight + 4.dp).toPx()) / rowHeight.toPx()).toInt()
-            val fromEdge = (panelX + panelWidth - 4.dp).toPx() - p.x
-            val column = if (fromEdge <= AllWidth.toPx()) 0
-            else min(g.columns.size - 1, 1 + floor((fromEdge - AllWidth.toPx()) / ColumnWidth.toPx()).toInt())
+            val row = floor((p.y - (panelY + Pad + scrubHead(g)).toPx()) / rowHeight.toPx()).toInt()
+            val beyond = (panelX + panelWidth - Pad - AllWidth - Gap).toPx() - p.x
+            val column = if (beyond < 0 || g.columns.size < 2) 0
+            else min(g.columns.size - 1, 1 + floor(beyond / ColumnWidth.toPx()).toInt())
             g.nearestFilled(row, column)?.let { ScrubCell(it, column) }
         }
 
@@ -128,29 +138,30 @@ internal fun AgentScrubber(
             enter = fadeIn(enter) + scaleIn(enter, initialScale = 0.95f, transformOrigin = TransformOrigin(1f, 0.5f)),
             exit = fadeOut(tween(150, easing = Motion.enter)) + scaleOut(tween(150, easing = Motion.enter), targetScale = 0.95f, transformOrigin = TransformOrigin(1f, 0.5f)),
         ) {
-            ScrubPanel(grid, cell, panelWidth, panelHeight, rowHeight, ::columnX)
+            ScrubPanel(grid, cell, panelWidth, panelHeight, rowHeight, reduceMotion, ::columnX)
         }
 
-        // The bubble left of the panel: the project, the time, how many.
+        // On a project, the bubble left of the panel names it in full (its
+        // header holds a short name) with how many; on the times the row
+        // says it all.
         var lastCell by remember { mutableStateOf<ScrubCell?>(null) }
         cell?.let { lastCell = it }
         val shownCell = lastCell
-        if (shownCell != null && shownCell.row in grid.rows.indices && shownCell.column in grid.columns.indices) {
-            val centerY = panelY + HeaderHeight + 4.dp + rowHeight * (shownCell.row + 0.5f)
+        if (shownCell != null && shownCell.column > 0 && shownCell.row in grid.rows.indices && shownCell.column in grid.columns.indices) {
+            val centerY = panelY + Pad + head + rowHeight * (shownCell.row + 0.5f)
             val y by animateFloatAsState(centerY.value, if (reduceMotion) snap() else tween(120, easing = Motion.move), label = "scrub-bubble")
             AnimatedVisibility(
-                active && cell != null,
+                active && cell != null && cell!!.column > 0,
                 Modifier.offset(0.dp, y.dp - 20.dp).fillMaxWidth().height(40.dp),
                 enter = fadeIn(tween(150, easing = Motion.enter)),
                 exit = fadeOut(tween(120, easing = Motion.enter)),
             ) {
                 Box(Modifier.fillMaxSize()) {
                     val col = grid.columns[shownCell.column]
-                    val row = grid.rows[shownCell.row]
                     val n = grid.counts[shownCell.row][shownCell.column]
                     T(
-                        "${L10n.tr(col.title)} · ${L10n.tr(row.title)} · $n chats",
-                        IosFont.subheadline.semibold, Theme.Text.primary,
+                        L10n.tr("${col.title} · $n chats"),
+                        IosFont.subheadline.medium, Theme.Text.primary,
                         // Ends just left of the panel; a long one reaches over
                         // the panel's far edge rather than cut its words.
                         Modifier.layout { m, c ->
@@ -209,8 +220,9 @@ internal fun AgentScrubber(
     }
 }
 
-/** The grid: a column per project and one for every chat, a row per
- *  stretch of time, each cell as strong as it is full. */
+/** Reads like a menu: a row per stretch of time with its count, the row
+ *  under the finger lit across the panel, and a small heat square per
+ *  project where that project had chats. */
 @Composable
 private fun ScrubPanel(
     grid: AgentScrubGrid,
@@ -218,10 +230,14 @@ private fun ScrubPanel(
     width: Dp,
     height: Dp,
     rowHeight: Dp,
+    reduceMotion: Boolean,
     columnX: (Int) -> Dp,
 ) {
-    val peak = max(grid.maxCount, 1).toFloat()
+    val head = scrubHead(grid)
+    val peak = max(grid.counts.maxOfOrNull { r -> r.drop(1).maxOrNull() ?: 0 } ?: 0, 1).toFloat()
+    val square = min((rowHeight - 10.dp).value, (ColumnWidth - 12.dp).value).dp
     val shape = RoundedCornerShape(14.dp)
+    fun rowY(r: Int): Dp = Pad + head + rowHeight * r
     Box(
         Modifier.size(width, height)
             .shadow(18.dp, shape, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f))
@@ -230,37 +246,56 @@ private fun ScrubPanel(
         val accent = Theme.accent
         val primary = Theme.Text.primary
         val secondary = Theme.Text.secondary
+        if (cell != null) {
+            val y by animateFloatAsState(rowY(cell.row).value, if (reduceMotion) snap() else tween(90, easing = Motion.move), label = "scrub-lit")
+            Box(
+                Modifier.offset(Pad, y.dp).size(width - Pad * 2, rowHeight)
+                    .background(primary.copy(alpha = 0.08f), RoundedCornerShape(7.dp)),
+            )
+        }
         grid.columns.forEachIndexed { c, col ->
             val x0 = columnX(c)
-            val w = if (c == 0) AllWidth else ColumnWidth
             val onColumn = cell?.column == c
-            T(
-                if (c == 0) col.title else scrubShortName(col.title),
-                if (onColumn) IosFont.caption2.bold else IosFont.caption2,
-                if (onColumn) primary else secondary,
-                Modifier.offset(x0 + 1.dp, 2.dp).width(w - 2.dp).height(HeaderHeight).padding(top = 6.dp),
-                maxLines = 1,
-                align = TextAlign.Center,
-            )
+            if (head > 0.dp) {
+                T(
+                    if (c == 0) L10n.tr(col.title) else scrubShortName(col.title),
+                    if (onColumn) IosFont.caption2.semibold else IosFont.caption2,
+                    if (onColumn) primary else secondary,
+                    Modifier.offset(if (c == 0) x0 + 10.dp else x0, Pad).width(if (c == 0) AllWidth - 20.dp else ColumnWidth).height(head).padding(top = 5.dp),
+                    maxLines = 1,
+                    align = if (c == 0) TextAlign.Start else TextAlign.Center,
+                )
+            }
             grid.rows.forEachIndexed { r, row ->
                 val n = grid.counts[r][c]
-                val on = cell == ScrubCell(r, c)
-                val y0 = HeaderHeight + 4.dp + rowHeight * r
-                val cellShape = RoundedCornerShape(5.dp)
-                Box(
-                    Modifier.offset(x0 + 1.5.dp, y0 + 1.5.dp).size(w - 3.dp, rowHeight - 3.dp)
-                        .background(if (n == 0) Color.Transparent else accent.copy(alpha = 0.18f + 0.62f * n / peak), cellShape)
-                        .then(if (on) Modifier.border(1.5.dp, primary, cellShape) else Modifier),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (c == 0) {
+                val y0 = rowY(r)
+                if (c == 0) {
+                    Row(
+                        Modifier.offset(x0, y0).size(AllWidth, rowHeight).padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         T(
-                            row.title,
-                            if (cell?.row == r) IosFont.caption.semibold else IosFont.caption,
-                            primary,
-                            Modifier.padding(start = 6.dp),
+                            L10n.tr(row.title),
+                            if (cell?.row == r && onColumn) IosFont.footnote.semibold else IosFont.footnote,
+                            if (n == 0) secondary else primary,
+                            Modifier.weight(1f),
                             maxLines = 1,
                         )
+                        if (n > 0) T("$n", IosFont.caption.copy(fontFeatureSettings = "tnum"), secondary)
+                    }
+                } else {
+                    Box(Modifier.offset(x0, y0).size(ColumnWidth, rowHeight), contentAlignment = Alignment.Center) {
+                        if (n == 0) {
+                            Box(Modifier.size(3.dp).background(secondary.copy(alpha = 0.3f), CircleShape))
+                        } else {
+                            val sq = RoundedCornerShape(4.dp)
+                            Box(
+                                Modifier.size(square)
+                                    .background(accent.copy(alpha = 0.3f + 0.7f * n / peak), sq)
+                                    .then(if (cell == ScrubCell(r, c)) Modifier.border(1.5.dp, primary, sq) else Modifier),
+                            )
+                        }
                     }
                 }
             }

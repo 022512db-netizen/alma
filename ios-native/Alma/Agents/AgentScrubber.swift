@@ -15,9 +15,15 @@ struct AgentScrubber: View {
 
     private struct Cell: Equatable { var row: Int; var column: Int }
 
-    private static let allWidth: CGFloat = 92
+    private static let allWidth: CGFloat = 128
     private static let columnWidth: CGFloat = 30
-    private static let headerHeight: CGFloat = 26
+    private static let gap: CGFloat = 4
+    private static let pad: CGFloat = 6
+    private static let headerHeight: CGFloat = 22
+
+    /// Project names over their columns; none when the times are the only
+    /// column.
+    private var head: CGFloat { grid.columns.count > 1 ? Self.headerHeight : 0 }
 
     var body: some View {
         GeometryReader { box in
@@ -50,9 +56,10 @@ struct AgentScrubber: View {
     }
 
     private func layout(in size: CGSize) -> Layout {
-        let width = Self.allWidth + CGFloat(grid.columns.count - 1) * Self.columnWidth + 8
-        let rowHeight = min(32, max(18, (size.height - 80 - Self.headerHeight) / CGFloat(max(grid.rows.count, 1))))
-        let height = Self.headerHeight + rowHeight * CGFloat(grid.rows.count) + 8
+        let projects = CGFloat(grid.columns.count - 1)
+        let width = 2 * Self.pad + Self.allWidth + (projects > 0 ? Self.gap + projects * Self.columnWidth : 0)
+        let rowHeight = min(30, max(18, (size.height - 80 - head) / CGFloat(max(grid.rows.count, 1))))
+        let height = 2 * Self.pad + head + rowHeight * CGFloat(grid.rows.count)
         let y = max(8, (size.height - height) / 2)
         return Layout(frame: CGRect(x: size.width - width - 6, y: y, width: width, height: min(height, size.height - 16)), rowHeight: rowHeight)
     }
@@ -85,57 +92,92 @@ struct AgentScrubber: View {
     /// left of the edge; an empty cell gives way to the nearest one filled.
     private func hit(_ p: CGPoint, _ layout: Layout) -> Cell? {
         let f = layout.frame
-        let row = Int(((p.y - f.minY - Self.headerHeight - 4) / layout.rowHeight).rounded(.down))
-        let fromEdge = f.maxX - 4 - p.x
-        let column = fromEdge <= Self.allWidth ? 0 : min(grid.columns.count - 1, 1 + Int(((fromEdge - Self.allWidth) / Self.columnWidth).rounded(.down)))
+        let row = Int(((p.y - f.minY - Self.pad - head) / layout.rowHeight).rounded(.down))
+        let beyond = f.maxX - Self.pad - Self.allWidth - Self.gap - p.x
+        let column = beyond < 0 || grid.columns.count < 2 ? 0 : min(grid.columns.count - 1, 1 + Int((beyond / Self.columnWidth).rounded(.down)))
         guard let r = grid.nearestFilled(row: row, column: column) else { return nil }
         return Cell(row: r, column: column)
     }
 
-    /// Columns right to left: every project at the edge (with the times),
-    /// then each project, the busiest nearest.
+    /// Columns right to left: the times at the edge (every project), then
+    /// each project, the busiest nearest.
     private func x(ofColumn c: Int, _ f: CGRect) -> CGFloat {
-        c == 0 ? f.maxX - 4 - Self.allWidth : f.maxX - 4 - Self.allWidth - CGFloat(c) * Self.columnWidth
+        let times = f.maxX - Self.pad - Self.allWidth
+        return c == 0 ? times : times - Self.gap - CGFloat(c) * Self.columnWidth
     }
 
+    private func rowY(_ r: Int, _ layout: Layout) -> CGFloat {
+        layout.frame.minY + Self.pad + head + CGFloat(r) * layout.rowHeight
+    }
+
+    /// Reads like a menu: a row per stretch of time with its count, the row
+    /// under the finger lit across the panel, and a small heat square per
+    /// project where that project had chats.
     private func panel(_ layout: Layout) -> some View {
         let f = layout.frame
-        let peak = Double(max(grid.maxCount, 1))
+        let peak = Double(max(grid.counts.flatMap { $0.dropFirst() }.max() ?? 0, 1))
+        let square = min(layout.rowHeight - 10, Self.columnWidth - 12)
         return ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(.regularMaterial)
                 .frame(width: f.width, height: f.height)
                 .shadow(color: .black.opacity(0.18), radius: 18, y: 6)
                 .offset(x: f.minX, y: f.minY)
+            if let cell {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Theme.Text.primary.opacity(0.08))
+                    .frame(width: f.width - 2 * Self.pad, height: layout.rowHeight)
+                    .offset(x: f.minX + Self.pad, y: rowY(cell.row, layout))
+                    .animation(reduceMotion ? nil : .timingCurve(0.77, 0, 0.175, 1, duration: 0.09), value: cell)
+            }
             ForEach(Array(grid.columns.enumerated()), id: \.element.id) { c, col in
                 let x0 = x(ofColumn: c, f)
-                let w = c == 0 ? Self.allWidth : Self.columnWidth
-                Text(c == 0 ? col.title : Self.short(col.title))
-                    .font(.caption2.weight(cell?.column == c ? .bold : .regular))
-                    .foregroundStyle(cell?.column == c ? Theme.Text.primary : Theme.Text.secondary)
-                    .lineLimit(1)
-                    .frame(width: w - 2, height: Self.headerHeight)
-                    .offset(x: x0 + 1, y: f.minY + 2)
+                let onColumn = cell?.column == c
+                if head > 0 {
+                    Text(c == 0 ? col.title : Self.short(col.title))
+                        .font(.caption2.weight(onColumn ? .semibold : .regular))
+                        .foregroundStyle(onColumn ? Theme.Text.primary : Theme.Text.secondary)
+                        .lineLimit(1)
+                        .frame(width: c == 0 ? Self.allWidth - 20 : Self.columnWidth, height: head, alignment: c == 0 ? .leading : .center)
+                        .offset(x: c == 0 ? x0 + 10 : x0, y: f.minY + Self.pad)
+                }
                 ForEach(Array(grid.rows.enumerated()), id: \.element.id) { r, row in
                     let n = grid.counts[r][c]
-                    let on = cell == Cell(row: r, column: c)
-                    let y0 = f.minY + Self.headerHeight + 4 + CGFloat(r) * layout.rowHeight
-                    ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(n == 0 ? Color.clear : Theme.accent.opacity(0.18 + 0.62 * Double(n) / peak))
-                            .overlay {
-                                if on { RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.Text.primary, lineWidth: 1.5) }
-                            }
-                        if c == 0 {
+                    let y0 = rowY(r, layout)
+                    if c == 0 {
+                        HStack(spacing: 8) {
                             Text(row.title)
-                                .font(.caption.weight(cell?.row == r ? .semibold : .regular))
-                                .foregroundStyle(Theme.Text.primary)
+                                .font(.footnote.weight(cell?.row == r && onColumn ? .semibold : .regular))
+                                .foregroundStyle(n == 0 ? Theme.Text.secondary : Theme.Text.primary)
                                 .lineLimit(1)
-                                .padding(.leading, 6)
+                            Spacer(minLength: 0)
+                            if n > 0 {
+                                Text("\(n)")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(Theme.Text.secondary)
+                            }
                         }
+                        .padding(.horizontal, 10)
+                        .frame(width: Self.allWidth, height: layout.rowHeight)
+                        .offset(x: x0, y: y0)
+                    } else {
+                        ZStack {
+                            if n == 0 {
+                                Circle().fill(Theme.Text.secondary.opacity(0.3)).frame(width: 3, height: 3)
+                            } else {
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .fill(Theme.accent.opacity(0.3 + 0.7 * Double(n) / peak))
+                                    .overlay {
+                                        if cell == Cell(row: r, column: c) {
+                                            RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Theme.Text.primary, lineWidth: 1.5)
+                                        }
+                                    }
+                                    .frame(width: square, height: square)
+                            }
+                        }
+                        .frame(width: Self.columnWidth, height: layout.rowHeight)
+                        .offset(x: x0, y: y0)
                     }
-                    .frame(width: w - 3, height: layout.rowHeight - 3)
-                    .offset(x: x0 + 1.5, y: y0 + 1.5)
                 }
             }
         }
@@ -150,23 +192,27 @@ struct AgentScrubber: View {
         return wide ? s : s.prefix(1).uppercased() + s.dropFirst()
     }
 
+    /// On a project, the bubble left of the panel names it in full (its
+    /// header holds a short name); on the times the row says it all.
+    @ViewBuilder
     private func bubble(_ cell: Cell, _ layout: Layout) -> some View {
-        let f = layout.frame
-        let col = grid.columns[cell.column]
-        let row = grid.rows[cell.row]
-        let n = grid.counts[cell.row][cell.column]
-        let y = f.minY + Self.headerHeight + 4 + (CGFloat(cell.row) + 0.5) * layout.rowHeight
-        return Text("\(col.title) · \(row.title) · \(n) chats")
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Theme.Text.primary)
-            .lineLimit(1)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(Capsule().fill(.regularMaterial).shadow(color: .black.opacity(0.15), radius: 10, y: 3))
-            .fixedSize()
-            .frame(width: max(f.minX - 10, 0), alignment: .trailing)
-            .position(x: max(f.minX - 10, 0) / 2 + 2, y: y)
-            .allowsHitTesting(false)
-            .animation(reduceMotion ? nil : .timingCurve(0.77, 0, 0.175, 1, duration: 0.12), value: cell)
+        if cell.column > 0 {
+            let f = layout.frame
+            let col = grid.columns[cell.column]
+            let n = grid.counts[cell.row][cell.column]
+            let y = rowY(cell.row, layout) + layout.rowHeight / 2
+            Text("\(col.title) · \(n) chats")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.Text.primary)
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(Capsule().fill(.regularMaterial).shadow(color: .black.opacity(0.15), radius: 10, y: 3))
+                .fixedSize()
+                .frame(width: max(f.minX - 10, 0), alignment: .trailing)
+                .position(x: max(f.minX - 10, 0) / 2 + 2, y: y)
+                .allowsHitTesting(false)
+                .animation(reduceMotion ? nil : .timingCurve(0.77, 0, 0.175, 1, duration: 0.12), value: cell)
+        }
     }
 }
