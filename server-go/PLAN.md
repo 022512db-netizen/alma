@@ -19193,7 +19193,7 @@ the goldens are byte-identical in go, go-proxy and claim).
       steering fold (Node pushed the steers onto that array) or a
       missing turnStartedAtMs stays a gap. Node broadcasts inside its
       transaction; Go after the commit, which a reader can't tell apart.
-      Still part 2: the retry shell, image rows, the finalize declines,
+      Still part 2: the retry shell, the finalize declines,
       the reference visit, acceptance without token details.
       Tests: TestPersistLiveCompaction (marks, path filter, this turn's
       indicator, step vs tool anchor, truncated, no anchor, surrogate),
@@ -19213,6 +19213,25 @@ the goldens are byte-identical in go, go-proxy and claim).
       difference: Node's net writes only when the thread is still marked
       generating; Go's end state writes regardless (a redundant
       thread_generating false at most). Test: TestLocalFinishAborted.
+    - (d) step 4, part 2d (2026-11-30, Node base e8eaf44f3: server.ts
+      extractAndPersistImages, enrichMessageForBroadcast /
+      slimMessageForRenderer; rendererMessagePayload.ts
+      slimMessageImagesForRenderer / getFlatToolImageOutput). A row with
+      images got no message_updated from a Node-less turn (the finalize
+      broadcast, and the live-compaction marks, deferred any file part or
+      tool image). turnRowForBroadcast now sends one when
+      extractAndPersistImages would leave the row as it is, which it does
+      for the rows Go's stream op stores (persistUIMessageImages already
+      moved the images): every image part is on this server's gallery
+      cache URL or has neither a gallery file nor a data: URL, no other
+      file part carries a data: URL, and no tool output still has
+      image_base64. slimMessageImagesForRenderer then turns each flat tool
+      image whose gallery row `${id}-${n}` has a file on disk into
+      {...rest, image_url}. Still Node's: rows it would rewrite (stale
+      port, data: parts, base64 tool outputs), a gallery cache whose
+      schema_version is not 2 (ensureGalleryCacheReady rebuilds first),
+      mediaTypes that contain "image" without the image/ prefix. Test:
+      TestTurnRowForBroadcastImages.
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after

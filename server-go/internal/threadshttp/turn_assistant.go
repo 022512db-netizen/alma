@@ -174,7 +174,9 @@ func (s *Service) MarkReasoningDuration(ctx context.Context, rowID string, secon
 }
 
 // turnRowForBroadcast is enrichMessageForBroadcast(extractAndPersistImages(
-// getMessageById(id))) of an image-less row, nil for any other.
+// getMessageById(id))): an image-less row, or one with images
+// extractAndPersistImages leaves as it is (imageRowForBroadcast); nil for
+// any other.
 func (s *Service) turnRowForBroadcast(ctx context.Context, db *sql.DB, id string) *jsonx.Object {
 	var out *jsonx.Object
 	err := readTx(ctx, db, func(tx dbtx) error {
@@ -182,11 +184,17 @@ func (s *Service) turnRowForBroadcast(ctx context.Context, db *sql.DB, id string
 		if err != nil || row == nil {
 			return errDefer
 		}
-		if img, err := imageLike(row.Val("message")); err != nil || img {
+		img, err := imageLike(row.Val("message"))
+		if err != nil {
 			return errDefer
 		}
-		out, _, err = rereadForBroadcast(tx, id)
-		return err
+		if out, _, err = rereadForBroadcast(tx, id); err != nil {
+			return err
+		}
+		if img && !s.imageRowForBroadcast(tx, out) {
+			return errDefer
+		}
+		return nil
 	})
 	if err != nil {
 		return nil
@@ -197,7 +205,7 @@ func (s *Service) turnRowForBroadcast(ctx context.Context, db *sql.DB, id string
 // TurnAssistantForBroadcast (G7 (d) step 4) is finalizeTurn's
 // message_updated row for a Node-less turn: the stored row as
 // enrichMessageForBroadcast(extractAndPersistImages(...)) sends it, nil for
-// a row with images (extractAndPersistImages is Node's) or none.
+// a row whose images extractAndPersistImages would rewrite, or none.
 func (s *Service) TurnAssistantForBroadcast(ctx context.Context, rowID string) *jsonx.Object {
 	db, err := s.db()
 	if err != nil {

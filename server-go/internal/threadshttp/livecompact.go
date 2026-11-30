@@ -63,7 +63,7 @@ func (s *Service) PersistLiveCompaction(ctx context.Context, in LiveCompaction, 
 	}
 	for _, id := range marked {
 		// enrichMessageForBroadcast: tool parts (the bubble always has one)
-		// are turnRowForBroadcast's; a row with images stays a gap.
+		// and rows with images are turnRowForBroadcast's.
 		row, ok := s.enrichedRow(ctx, db, id)
 		if !ok {
 			row = s.turnRowForBroadcast(ctx, db, id)

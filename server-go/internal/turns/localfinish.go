@@ -278,7 +278,7 @@ func (t *turn) localSuccess(ctx context.Context, o *nodebridge.TurnOutcome, capt
 		localGap(t, "no row broadcast")
 	default:
 		if row := t.r.BroadcastRow(ctx, o.MessageStorageID); row == nil {
-			localGap(t, "the finalized row is not one Go broadcasts (images)")
+			localGap(t, "the finalized row is not one Go broadcasts (images extractAndPersistImages rewrites)")
 		} else if err := t.r.Threads.Broadcast(ctx, "message_updated", row, nil); err != nil {
 			log.Printf("[local-finish] turn %s: message_updated: %v", p.TurnID, err)
 		}
