@@ -189,7 +189,7 @@ func (a *App) hdsCloseDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hds
 						return
 					}
 					pane := sel.State.Snapshot.FindPane(shown)
-					if pane != nil && (pane.TabID == pd.tab.ID || pane.WorkspaceID == pd.ws.ID && pd.kind == "closeWorkspace") {
+					if pane != nil && (pane.TabID == pd.tab.ID || pd.ws.Has(pane.WorkspaceID) && pd.kind == "closeWorkspace") {
 						a.navigate("/agents")
 					}
 				})

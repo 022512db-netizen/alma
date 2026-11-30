@@ -2,8 +2,9 @@ package app
 
 // The note at the top of the agents list while the old herdr still holds
 // chats: one line and a button that moves them into Herdr Core
-// (herdr/migrate.go). While it moves, how far it is; once it is done, what
-// stayed behind and why, until the user closes the note.
+// (herdr/migrate.go). Once asked, the host moves the chats at work by
+// themselves as each settles, so the note says how many will still move and
+// which can't. Closed, it stays closed (alma.herdr.migrateClosed.<host>).
 
 import (
 	"context"
@@ -11,24 +12,32 @@ import (
 	"log"
 	"strconv"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
-	"github.com/egoist/mygo/ui"
 )
 
 // hdsMigrateShown says whether the note shows for this host's state.
 func hdsMigrateShown(m herdr.Migration, closed bool) bool {
-	if !m.Known || m.Core == string(herdr.SetupUnsupported) || m.Core == "" {
+	if closed || !m.Known || m.Core == string(herdr.SetupUnsupported) || m.Core == "" {
 		return false
 	}
-	if m.Running {
-		return true
+	return m.Running || m.Legacy > 0 || (m.Started && m.Finished)
+}
+
+// hdsMigrateClosed: the user closed the note about this host.
+func (s *hdsState) hdsMigrateClosed(host string) bool {
+	if v, ok := s.migrateClosed[host]; ok {
+		return v
 	}
-	if closed {
-		return false
+	var v string
+	artPrefGet("alma.herdr.migrateClosed."+host, &v)
+	if s.migrateClosed == nil {
+		s.migrateClosed = map[string]bool{}
 	}
-	return m.Legacy > 0 || (m.Started && m.Finished)
+	s.migrateClosed[host] = v == "1"
+	return v == "1"
 }
 
 // hdsMigrateWhy is a reason a chat stayed, in the user's words.
@@ -64,7 +73,7 @@ func (a *App) hdsMigrateNote(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	s := &a.hds
 	m := sel.State.Migration
-	if !hdsMigrateShown(m, s.migrateClosed[sel.Host.ID]) {
+	if !hdsMigrateShown(m, s.hdsMigrateClosed(sel.Host.ID)) {
 		return
 	}
 	store := sel.Store
@@ -77,11 +86,16 @@ func (a *App) hdsMigrateNote(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		}()
 	}
 	closeIt := func() {
-		if s.migrateClosed == nil {
-			s.migrateClosed = map[string]bool{}
-		}
 		s.migrateClosed[host] = true
+		artPrefSet("alma.herdr.migrateClosed."+host, "1")
 	}
+	// What is left: those that will move by themselves, and those that won't.
+	waiting := m.Waiting()
+	left := m.Skipped
+	if m.Auto {
+		left = m.Stuck
+	}
+	all := m.Started && m.Finished && m.Error == "" && m.Legacy == 0
 	muted := p.MutedForeground
 	ui.Column(c.Key("hds-migrate")).Shrink(0).Margin(4, 0, 6, 0).Padding(9, 10).Gap(3).Radius(8).
 		Background(p.Muted.Alpha(0.5)).Border(1, p.Border).Transition(hdsItem()).Children(func() {
@@ -94,6 +108,12 @@ func (a *App) hdsMigrateNote(c *ui.Context, p *theme.Palette, sel hdsSel) {
 					"done", strconv.Itoa(m.Done), "total", strconv.Itoa(m.Total))
 			case m.Started && m.Finished && m.Error != "":
 				title = i18n.T("herdr.migrate.error", "Couldn't move to Herdr Core")
+			case all:
+				title = i18n.T("herdr.migrate.all", "Every chat is on Herdr Core")
+			case waiting > 0:
+				title = i18n.T("herdr.migrate.waiting", "{{count}} chats will move to Herdr Core", "count", strconv.Itoa(waiting))
+			case m.Auto:
+				title = i18n.T("herdr.migrate.stuck", "{{count}} chats can't move to Herdr Core", "count", strconv.Itoa(len(left)))
 			case m.Started && m.Finished:
 				title = i18n.T("herdr.migrate.done", "Moved {{count}} to Herdr Core", "count", strconv.Itoa(m.Moved))
 			default:
@@ -119,6 +139,10 @@ func (a *App) hdsMigrateNote(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			detail = m.Current
 		case m.Started && m.Finished && m.Error != "":
 			detail = m.Error
+		case all || m.Running:
+		case waiting > 0:
+			detail = i18n.T("herdr.migrate.waitingWhy", "Each moves once it has been idle for a few minutes.")
+		case m.Auto:
 		case m.Started && m.Finished && len(m.Skipped) > 0:
 			detail = i18n.T("herdr.migrate.left", "{{count}} stayed; they can move once they're idle:", "count", strconv.Itoa(len(m.Skipped)))
 		case !m.Started:
@@ -127,16 +151,16 @@ func (a *App) hdsMigrateNote(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		if detail != "" {
 			ui.Text(c, detail).FontSize(textXs).LineHeight(1.5).TextColor(muted).MaxLines(3).Ellipsis("…")
 		}
-		if !m.Running && m.Finished {
-			for i, sk := range m.Skipped {
+		if !m.Running && !all && (m.Finished || m.Auto) {
+			for i, sk := range left {
 				if i == 4 {
-					ui.Text(c, fmt.Sprintf("+%d", len(m.Skipped)-i)).FontSize(textXs).LineHeight(1.5).TextColor(muted)
+					ui.Text(c, fmt.Sprintf("+%d", len(left)-i)).FontSize(textXs).LineHeight(1.5).TextColor(muted)
 					break
 				}
 				ui.Text(c, sk.Title+" · "+hdsMigrateWhy(sk.Reason)).FontSize(textXs).LineHeight(1.5).TextColor(muted).MaxLines(1).Ellipsis("…")
 			}
 		}
-		if !m.Running && m.CanStart() {
+		if !m.Running && !m.Auto && m.CanStart() {
 			label := i18n.T("herdr.migrate.start", "Move to Herdr Core")
 			if m.Started {
 				label = i18n.T("herdr.migrate.again", "Move the rest")

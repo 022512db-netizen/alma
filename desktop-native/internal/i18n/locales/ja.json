@@ -5785,7 +5785,11 @@
             "busy": "作業中",
             "running": "プログラム実行中",
             "unsupported": "セッションを開き直せません",
-            "failed": "移行できませんでした"
+            "failed": "移行できませんでした",
+            "all": "すべてのチャットが Herdr Core にあります",
+            "waiting": "{{count}} 件のチャットが Herdr Core に移ります",
+            "waitingWhy": "それぞれ数分間アイドルになると移ります。",
+            "stuck": "{{count}} 件のチャットは Herdr Core に移せません"
         },
         "empty": {
             "connecting": "接続中…",

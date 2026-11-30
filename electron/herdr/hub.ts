@@ -2,7 +2,7 @@ import os from 'os';
 import { HerdrClient, socketPresent } from './client';
 import { mergeSnapshots, type coreSnapshot } from './core-snapshot';
 import type { HerdrSetupState } from './core-setup';
-import type { MigrateMoved, MigrateState } from './migrate';
+import type { MigrateMoved, MigrateSkipped, MigrateState } from './migrate';
 
 /** An agent moving between lifecycle states, e.g. working → blocked. */
 export interface HerdrStatusChange {
@@ -29,10 +29,12 @@ export type HerdrHubMessage =
     /**
      * Moving the old herdr's chats into Herdr Core (migrate.ts): how many
      * the old herdr holds, how far Herdr Core is from running (`running`,
-     * or a setup phase), and the move under way or last done. On connect
-     * and whenever any of it changes.
+     * or a setup phase), and the move under way or last done. `auto`: the
+     * user asked, so each chat moves once it settles; `stuck`: those that
+     * won't move by themselves, and why. On connect and whenever any of it
+     * changes.
      */
-    | { type: 'migrate'; legacy: number; core: string; state?: MigrateState }
+    | { type: 'migrate'; legacy: number; core: string; state?: MigrateState; auto?: boolean; stuck?: MigrateSkipped[] }
     /** A chat moved into Herdr Core: its old ids and new ones. */
     | { type: 'moved'; moved: MigrateMoved };
 

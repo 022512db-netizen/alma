@@ -886,9 +886,14 @@ func (s *Store) RenameTab(ctx context.Context, t Tab, label string) error {
 	return err
 }
 
-// RenameWorkspace renames a workspace.
+// RenameWorkspace renames a workspace, and those folded into it.
 func (s *Store) RenameWorkspace(ctx context.Context, ws Workspace, label string) error {
 	_, err := s.RPC(ctx, "workspace.rename", map[string]any{"workspace_id": ws.ID, "label": label})
+	for _, id := range ws.Also {
+		if err == nil {
+			_, err = s.RPC(ctx, "workspace.rename", map[string]any{"workspace_id": id, "label": label})
+		}
+	}
 	return err
 }
 
@@ -898,9 +903,14 @@ func (s *Store) CloseTab(ctx context.Context, t Tab) error {
 	return err
 }
 
-// CloseWorkspace closes a workspace.
+// CloseWorkspace closes a workspace, and those folded into it.
 func (s *Store) CloseWorkspace(ctx context.Context, ws Workspace) error {
 	_, err := s.RPC(ctx, "workspace.close", map[string]any{"workspace_id": ws.ID})
+	for _, id := range ws.Also {
+		if err == nil {
+			_, err = s.RPC(ctx, "workspace.close", map[string]any{"workspace_id": id})
+		}
+	}
 	return err
 }
 

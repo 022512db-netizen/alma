@@ -42,7 +42,7 @@ import { HerdrArchive, resumableAgentOf, type ArchivedChat, type ArchivePane, ty
 import { HerdrPRs } from './prs';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
 import { OngoingScan } from './keep-going';
-import { legacyCount, migrate, migrationPlan, type MigrateState } from './migrate';
+import { legacyCount, migrate, migrationPlan, settledPlan, type MigrateSkipped, type MigrateState, type MoveWorkspace } from './migrate';
 import { AgentExits, backgroundWork, claimSweep, followKeepsAwake, herdrSharedDir, HerdrSleep, parsePs, pickSleepable, pidAlive, sideFolderMtime, sleepLimit, wakeTarget } from './sleep';
 import { alertText, type AlertSnapshot } from './alert-text';
 import { latestTurn, PaneTurnTitles, TurnTitles, type TurnSummarizer } from './turn-title';
@@ -474,6 +474,15 @@ export class HerdrService {
     private migrationRun: Promise<MigrateState> | null = null;
     /** The `migrate` message last sent, to send it only when it changes. */
     private migrateSent = '';
+    /**
+     * The user asked to move into Herdr Core: the chats that were at work
+     * then move once each settles (migrateSettled). Kept across restarts in
+     * this file while the old herdr holds chats; null under a test's session.
+     */
+    private readonly migrateAutoFile: string | null;
+    private migrateAuto = false;
+    /** Chats that couldn't move, by pane: not tried again by themselves. */
+    private migrateGaveUp = new Map<string, MigrateSkipped>();
     /** Chats `alma herdr new` opened for a task (opened.ts; Go's task route adds to it too): their agents quit sooner once it is over. */
     readonly spawnedFile: string;
     /** When a spawned chat was last missing from the snapshot. */
@@ -559,6 +568,9 @@ export class HerdrService {
         this.sharedDir = session ? null : (process.env.ALMA_HERDR_SHARED_DIR || herdrSharedDir());
         this.sleep = new HerdrSleep(this.sharedDir ? path.join(this.sharedDir, 'sleeping.json') : null, this.sharedDir ? [path.join(options.dataDir, 'sleeping.json')] : []);
         this.spawnedFile = path.join(options.dataDir, SPAWNED_FILE);
+        this.migrateAutoFile = session ? null : path.join(options.dataDir, 'herdr-migrate-auto');
+        this.migrateAuto = !!this.migrateAutoFile && fs.existsSync(this.migrateAutoFile);
+        if (!session) setInterval(() => void this.migrateSettled(), 60_000).unref();
         if (!session && process.env.ALMA_HERDR_SLEEP !== '0') setInterval(() => void this.sweepSleep(), 60_000).unref();
         this.exits = new AgentExits(session ? null : path.join(options.dataDir, 'agents-seen.json'));
         if (!session && process.env.ALMA_HERDR_SLEEP !== '0') setInterval(() => void this.noteAgentExits(), 5_000).unref();
@@ -1819,12 +1831,61 @@ export class HerdrService {
     }
 
     migrateMessage(): HerdrHubMessage {
+        const snap = this.hub.isOnline() ? this.hub.currentSnapshot() : null;
+        const here = new Set(((snap as { panes?: { pane_id: string }[] } | null)?.panes ?? []).map(p => p.pane_id));
+        const stuck = [...this.migrateGaveUp.values()].filter(s => here.has(s.pane_id));
         return {
             type: 'migrate',
-            legacy: this.hub.isOnline() ? legacyCount(this.hub.currentSnapshot()) : 0,
+            legacy: snap ? legacyCount(snap) : 0,
             core: this.coreStatus(),
             ...(this.migration ? { state: this.migration } : {}),
+            ...(this.migrateAuto ? { auto: true } : {}),
+            ...(stuck.length ? { stuck } : {}),
         };
+    }
+
+    private setMigrateAuto(on: boolean): void {
+        if (this.migrateAuto === on) return;
+        this.migrateAuto = on;
+        if (this.migrateAutoFile) {
+            try {
+                if (on) fs.writeFileSync(this.migrateAutoFile, '');
+                else fs.rmSync(this.migrateAutoFile, { force: true });
+            } catch (err) {
+                console.warn(`[herdr] ${this.migrateAutoFile}: ${err instanceof Error ? err.message : err}`);
+            }
+        }
+        this.announceMigrate();
+    }
+
+    /**
+     * Once the user asked to move into Herdr Core, the old herdr's chats
+     * that were at work then move by themselves, each once it has settled:
+     * not at work, not open in a view or in herdr's focus, and neither used
+     * nor written to for five minutes. Every minute; returns how many moved.
+     */
+    async migrateSettled(): Promise<number> {
+        if (!this.migrateAuto || this.migrationRun || !this.hub.isOnline() || !this.hub.backends().core) return 0;
+        const snap = this.hub.currentSnapshot();
+        if (!legacyCount(snap)) {
+            this.setMigrateAuto(false);
+            return 0;
+        }
+        const panes = new Map(((snap as { panes?: ArchivePane[] } | null)?.panes ?? []).map(p => [p.pane_id, p]));
+        const plan = settledPlan(migrationPlan(snap), {
+            now: Date.now(),
+            quietMs: 5 * 60_000,
+            lastActive: id => {
+                const p = panes.get(id);
+                if (!p) return null;
+                return Math.max(this.lastUsed.get(id) ?? 0, (p.agent && this.lastActive(p)) || 0);
+            },
+            inUse: id => !!panes.get(id)?.focused || this.viewers.has(id) || this.restarting.has(id) || this.sleepOps.has(id) || this.waking.has(id),
+            gaveUp: new Set(this.migrateGaveUp.keys()),
+        });
+        if (!plan.length || !this.maySweep()) return 0;
+        const done = await this.migrateToCore(plan).catch(() => null);
+        return done?.moved ?? 0;
     }
 
     /** Sends `migrate` when what it says has changed. */
@@ -1841,10 +1902,16 @@ export class HerdrService {
      * or starting Herdr Core first when it isn't running. One move at a
      * time; asked again while one runs, it is that one.
      */
-    migrateToCore(): Promise<MigrateState> {
+    migrateToCore(only?: MoveWorkspace[]): Promise<MigrateState> {
         if (this.migrationRun) return this.migrationRun;
+        // Asked by the user: what is at work now moves once it settles.
+        if (!only) {
+            this.migrateGaveUp.clear();
+            this.setMigrateAuto(true);
+        }
         const run = (async (): Promise<MigrateState> => {
-            const begin: MigrateState = { running: true, total: legacyCount(this.hub.currentSnapshot()), done: 0, moved: 0, skipped: [] };
+            const plan = only ?? migrationPlan(this.hub.currentSnapshot());
+            const begin: MigrateState = { running: true, total: plan.reduce((n, w) => n + w.panes.length, 0), done: 0, moved: 0, skipped: [] };
             this.migration = begin;
             this.announceMigrate();
             try {
@@ -1879,8 +1946,10 @@ export class HerdrService {
                             this.announceMigrate();
                         },
                     },
-                    migrationPlan(this.hub.currentSnapshot())
+                    plan
                 );
+                for (const sk of done.skipped) if (sk.reason === 'unsupported' || sk.reason === 'failed') this.migrateGaveUp.set(sk.pane_id, sk);
+                if (!legacyCount(this.hub.currentSnapshot())) this.setMigrateAuto(false);
                 return done;
             } catch (err) {
                 this.migration = { ...(this.migration ?? begin), running: false, current: undefined, error: err instanceof Error ? err.message : String(err), finished_at: Date.now() };

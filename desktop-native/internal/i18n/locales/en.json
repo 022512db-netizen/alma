@@ -5917,7 +5917,11 @@
             "busy": "at work",
             "running": "running a program",
             "unsupported": "can't reopen its session",
-            "failed": "didn't move"
+            "failed": "didn't move",
+            "all": "Every chat is on Herdr Core",
+            "waiting": "{{count}} chats will move to Herdr Core",
+            "waitingWhy": "Each moves once it has been idle for a few minutes.",
+            "stuck": "{{count}} chats can't move to Herdr Core"
         },
         "empty": {
             "connecting": "Connecting…",

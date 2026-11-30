@@ -114,7 +114,7 @@ func (a *App) hdsArchivePrefetch(sel hdsSel) {
 // hdsArchIn: whether an archived chat was in workspace w — by its id, or,
 // when herdr no longer has that id, by its label.
 func hdsArchIn(ch herdr.ArchivedChat, w *herdr.Workspace, snap *herdr.Snapshot) bool {
-	if ch.WorkspaceID != "" && ch.WorkspaceID == w.ID {
+	if ch.WorkspaceID != "" && w.Has(ch.WorkspaceID) {
 		return true
 	}
 	return ch.Workspace != "" && ch.Workspace == w.Label &&

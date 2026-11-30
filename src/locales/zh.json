@@ -5901,7 +5901,11 @@
             "busy": "正在工作",
             "running": "正在运行程序",
             "unsupported": "无法重开会话",
-            "failed": "未能迁移"
+            "failed": "未能迁移",
+            "all": "所有对话都已在 Herdr Core",
+            "waiting": "还有 {{count}} 个对话会移到 Herdr Core",
+            "waitingWhy": "每个对话空闲几分钟后会自己移过去。",
+            "stuck": "{{count}} 个对话无法移到 Herdr Core"
         },
         "empty": {
             "connecting": "正在连接…",

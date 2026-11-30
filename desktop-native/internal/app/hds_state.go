@@ -60,7 +60,7 @@ type hdsDrag struct {
 
 type hdsState struct {
 	// migrateClosed: the hosts whose note about moving into Herdr Core
-	// the user closed (hds_migrate.go), until Alma starts again.
+	// the user closed (hds_migrate.go), read once from the prefs.
 	migrateClosed map[string]bool
 	// accW is the width of the rows' trailing column this frame — the
 	// widest time, spinner or dot among them — so the marks before it (the

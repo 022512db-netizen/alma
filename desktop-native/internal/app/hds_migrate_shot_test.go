@@ -24,7 +24,8 @@ func TestHdsMigrateShown(t *testing.T) {
 		{herdr.Migration{Known: true, Legacy: 3, Core: "missing"}, false, true},
 		{herdr.Migration{Known: true, Legacy: 3, Core: "running"}, true, false},
 		{herdr.Migration{Known: true, Core: "running"}, false, false},
-		{herdr.Migration{Known: true, Core: "running", Started: true, Running: true}, true, true},
+		{herdr.Migration{Known: true, Core: "running", Started: true, Running: true}, true, false},
+		{herdr.Migration{Known: true, Legacy: 4, Core: "running", Auto: true}, false, true},
 		{herdr.Migration{Known: true, Core: "running", Started: true, Finished: true}, false, true},
 	} {
 		if got := hdsMigrateShown(c.m, c.closed); got != c.want {
@@ -47,6 +48,11 @@ func TestHdsMigrateShot(t *testing.T) {
 			{PaneID: "w1:p3", Title: "Port the server to Go", Reason: "busy"},
 			{PaneID: "w1:p9", Title: "pnpm dev", Reason: "running"},
 		}},
+		"waiting": {Known: true, Legacy: 5, Core: "running", Started: true, Finished: true, Auto: true, Total: 8, Done: 8, Moved: 3},
+		"stuck": {Known: true, Legacy: 1, Core: "running", Started: true, Finished: true, Auto: true, Stuck: []herdr.MigrateSkipped{
+			{PaneID: "w1:p1", Title: "agy chat", Reason: "unsupported"},
+		}},
+		"all": {Known: true, Core: "running", Started: true, Finished: true, Auto: true, Total: 1, Done: 1, Moved: 1},
 	}
 	for _, dark := range []bool{false, true} {
 		p, mode := theme.Light(), "light"
@@ -55,6 +61,7 @@ func TestHdsMigrateShot(t *testing.T) {
 		}
 		for name, m := range states {
 			a := &App{ctx: context.Background()}
+			a.hds.migrateClosed = map[string]bool{"h1": false}
 			sel := hdsSel{Store: &herdr.Store{}, Host: &herdr.Host{ID: "h1", Label: "hq"}, State: herdr.State{Migration: m}}
 			tt := ui.NewTester(func(c *ui.Context) {
 				ui.Column(c).FillWidth().FillHeight().Padding(8).Background(p.Background).Children(func() {
@@ -67,6 +74,25 @@ func TestHdsMigrateShot(t *testing.T) {
 			var buf bytes.Buffer
 			_ = png.Encode(&buf, tt.Image())
 			_ = os.WriteFile(dir+"/migrate-"+mode+"-"+name+".png", buf.Bytes(), 0o644)
+		}
+	}
+}
+
+// TestHdsMigrateTitle: once asked, the note says how many will still move
+// by themselves, then which can't, then that every chat is there.
+func TestHdsMigrateTitle(t *testing.T) {
+	cases := []struct {
+		m    herdr.Migration
+		want int
+	}{
+		{herdr.Migration{Auto: true, Legacy: 5}, 5},
+		{herdr.Migration{Auto: true, Legacy: 5, Stuck: []herdr.MigrateSkipped{{PaneID: "a"}, {PaneID: "b"}}}, 3},
+		{herdr.Migration{Auto: true, Legacy: 1, Stuck: []herdr.MigrateSkipped{{PaneID: "a"}}}, 0},
+		{herdr.Migration{Legacy: 5}, 0},
+	}
+	for _, c := range cases {
+		if got := c.m.Waiting(); got != c.want {
+			t.Errorf("%+v: waiting %d, want %d", c.m, got, c.want)
 		}
 	}
 }

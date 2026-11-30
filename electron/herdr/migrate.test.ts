@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { HerdrRpcError } from './client';
-import { legacyCount, migrate, migrationPlan, type MigrateDeps, type MigrateMoved, type MigrateState } from './migrate';
+import { legacyCount, migrate, migrationPlan, settledPlan, type MigrateDeps, type MigrateMoved, type MigrateState } from './migrate';
 import type { PaneLaunch } from './restart';
 
 interface FakePane {
@@ -225,7 +225,50 @@ describe('migrationPlan', () => {
     });
 });
 
+describe('settledPlan', () => {
+    it('keeps the chats that settled: none at work, in view, used lately or given up on', () => {
+        const snap = {
+            workspaces: [
+                { workspace_id: 'w1', label: 'alma' },
+                { workspace_id: 'w2', label: 'web' },
+            ],
+            tabs: ['w1:t1', 'w1:t2', 'w1:t3', 'w1:t4', 'w1:t5']
+                .map(tab_id => ({ tab_id, workspace_id: 'w1' }))
+                .concat([{ tab_id: 'w2:t1', workspace_id: 'w2' }]),
+            panes: [
+                { pane_id: 'w1:p1', tab_id: 'w1:t1', workspace_id: 'w1', agent: 'claude', agent_status: 'done' },
+                { pane_id: 'w1:p2', tab_id: 'w1:t2', workspace_id: 'w1', agent: 'claude', agent_status: 'working' },
+                { pane_id: 'w1:p3', tab_id: 'w1:t3', workspace_id: 'w1', agent: 'claude', agent_status: 'idle' },
+                { pane_id: 'w1:p4', tab_id: 'w1:t4', workspace_id: 'w1', agent: 'claude', agent_status: 'idle' },
+                { pane_id: 'w1:p5', tab_id: 'w1:t5', workspace_id: 'w1', agent: 'agy', agent_status: 'idle' },
+                { pane_id: 'w2:p1', tab_id: 'w2:t1', workspace_id: 'w2', agent: 'claude', agent_status: 'blocked' },
+            ],
+        };
+        const now = 10 * 60_000;
+        const plan = settledPlan(migrationPlan(snap), {
+            now,
+            quietMs: 5 * 60_000,
+            // p3 wrote a minute ago.
+            lastActive: id => (id === 'w1:p3' ? now - 60_000 : now - 6 * 60_000),
+            // p4 is open in a view.
+            inUse: id => id === 'w1:p4',
+            gaveUp: new Set(['w1:p5']),
+        });
+        expect(plan.map(w => [w.workspace_id, w.panes.map(p => p.pane_id)])).toEqual([['w1', ['w1:p1']]]);
+    });
+});
+
 describe('migrate', () => {
+    it('moves the settled chats only, and keeps the old workspace while others stay in it', async () => {
+        const w = twoTabs();
+        const plan = migrationPlan(w.deps.snapshot()).map(x => ({ ...x, panes: x.panes.filter(p => p.pane_id === 'w1:p1') }));
+        const done = await migrate(w.deps, plan);
+        expect(done).toMatchObject({ total: 1, moved: 1, skipped: [] });
+        expect(w.workspaces.map(x => x.workspace_id).sort()).toEqual(['hc:w1', 'w1']);
+        expect(w.panes.map(p => p.pane_id)).toContain('w1:p2');
+        expect(w.calls.some(c => c.method === 'workspace.close')).toBe(false);
+    });
+
     it("opens the agent's session in a Herdr Core tab of a workspace under the same name, then closes the old one", async () => {
         const w = twoTabs();
         const done = await migrate(w.deps, migrationPlan(w.deps.snapshot()));
@@ -332,6 +375,27 @@ describe('migrate', () => {
             ['hc:w0', 'hc:t2'],
         ]);
         expect(w.tabs.filter(t => t.workspace_id === 'hc:w0').map(t => t.label)).toEqual(['moved before', 'pair', 'pair 2']);
+    });
+
+    it('joins the fullest of several Herdr Core workspaces by that name', async () => {
+        const w = world({
+            workspaces: [
+                { workspace_id: 'w1', label: 'alma' },
+                { workspace_id: 'hc:w0', label: 'alma' },
+                { workspace_id: 'hc:w9', label: 'alma' },
+            ],
+            tabs: [
+                { tab_id: 'w1:t1', workspace_id: 'w1', label: 'pair' },
+                { tab_id: 'hc:t0', workspace_id: 'hc:w0', label: 'stray' },
+                { tab_id: 'hc:t8', workspace_id: 'hc:w9', label: 'a' },
+                { tab_id: 'hc:t9', workspace_id: 'hc:w9', label: 'b' },
+            ],
+            panes: [{ pane_id: 'w1:p1', tab_id: 'w1:t1', workspace_id: 'w1', cwd: '/a' }],
+            standIn: 3,
+        });
+        await migrate(w.deps, migrationPlan(w.deps.snapshot()));
+        expect(w.calls.some(c => c.method === 'workspace.create')).toBe(false);
+        expect(w.moved.map(m => m.to_workspace)).toEqual(['hc:w9']);
     });
 
     it('keeps a split tab until its last pane has moved', async () => {

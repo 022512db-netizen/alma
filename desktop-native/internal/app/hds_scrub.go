@@ -78,7 +78,11 @@ func (a *App) hdsScrubFeed(snap herdr.Snapshot, project *herdr.Workspace, settle
 	}
 	clear(sc.times)
 	for i, u := range units {
-		items[i] = hdsScrubItem{ID: u.Lead.RowID(), Space: u.Lead.Tab.WorkspaceID, Time: u.time()}
+		space := u.Lead.Tab.WorkspaceID
+		if w := snap.SpaceOf(space); w != nil {
+			space = w.ID
+		}
+		items[i] = hdsScrubItem{ID: u.Lead.RowID(), Space: space, Time: u.time()}
 		sc.times[items[i].ID] = items[i].Time
 	}
 	var spaces []herdr.Workspace

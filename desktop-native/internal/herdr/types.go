@@ -57,6 +57,14 @@ type Workspace struct {
 	ID       string
 	Label    string
 	TabCount int
+	// Also: the other workspaces of this name folded into this one
+	// (foldSpaces), whose tabs show under it.
+	Also []string
+}
+
+// Has: the tab of workspace id shows under w.
+func (w Workspace) Has(id string) bool {
+	return id == w.ID || contains(w.Also, id)
 }
 
 // Tab is a tab of a workspace: one conversation in the sidebar.
@@ -161,6 +169,7 @@ func ParseSnapshot(v any) Snapshot {
 		n, _ := jnum(w, "tab_count")
 		s.Workspaces = append(s.Workspaces, Workspace{ID: id, Label: label, TabCount: n})
 	}
+	s.Workspaces = foldSpaces(s.Workspaces)
 	for _, t := range jlist(j["tabs"]) {
 		id, ws := jstr(t, "tab_id"), jstr(t, "workspace_id")
 		if id == "" || ws == "" {
@@ -305,6 +314,71 @@ func ShortCwd(cwd string) string {
 	return cwd
 }
 
+// foldSpaces makes the old herdr's workspace and Herdr Core's of the same
+// name one, while its chats move from one to the other: the user sees one
+// project, not two. A name Herdr Core holds more than once (an early move
+// made a new workspace each time) folds too. The one standing for them is
+// Herdr Core's with the most tabs, in the place of the first of them.
+func foldSpaces(in []Workspace) []Workspace {
+	core := map[string]bool{}
+	for _, w := range in {
+		if strings.HasPrefix(w.ID, "hc:") {
+			core[w.Label] = true
+		}
+	}
+	lead := map[string]int{}
+	for i, w := range in {
+		if !core[w.Label] {
+			continue
+		}
+		j, ok := lead[w.Label]
+		if !ok || strings.HasPrefix(w.ID, "hc:") && (!strings.HasPrefix(in[j].ID, "hc:") || w.TabCount > in[j].TabCount) {
+			lead[w.Label] = i
+		}
+	}
+	out := make([]Workspace, 0, len(in))
+	at := map[string]int{}
+	for _, w := range in {
+		j, ok := lead[w.Label]
+		if !ok {
+			out = append(out, w)
+			continue
+		}
+		k, seen := at[w.Label]
+		if !seen {
+			k = len(out)
+			at[w.Label] = k
+			out = append(out, in[j])
+			out[k].Also, out[k].TabCount = nil, 0
+		}
+		out[k].TabCount += w.TabCount
+		if w.ID != out[k].ID {
+			out[k].Also = append(out[k].Also, w.ID)
+		}
+	}
+	return out
+}
+
+// SpaceOf is the workspace the tabs of workspace id show under, or nil.
+func (s Snapshot) SpaceOf(id string) *Workspace {
+	for i := range s.Workspaces {
+		if s.Workspaces[i].Has(id) {
+			return &s.Workspaces[i]
+		}
+	}
+	return nil
+}
+
+// SpaceTabs is the tabs that show under ws: its own, then those of the
+// workspaces folded into it.
+func (s Snapshot) SpaceTabs(ws Workspace) []Tab {
+	out := s.TabsOf(ws.ID)
+	for _, id := range ws.Also {
+		out = append(out, s.TabsOf(id)...)
+	}
+	return out
+}
+
 // TabsOf is the workspace's tabs in herdr's order.
 func (s Snapshot) TabsOf(workspaceID string) []Tab {
 	var out []Tab
@@ -347,14 +421,10 @@ func (s Snapshot) FindTab(id string) *Tab {
 	return nil
 }
 
-// FindWorkspace returns the workspace with id, or nil.
+// FindWorkspace returns the workspace with id, or the one it folded
+// into, or nil.
 func (s Snapshot) FindWorkspace(id string) *Workspace {
-	for i := range s.Workspaces {
-		if s.Workspaces[i].ID == id {
-			return &s.Workspaces[i]
-		}
-	}
-	return nil
+	return s.SpaceOf(id)
 }
 
 // PaneName is what to call a pane: its tab's name.

@@ -382,7 +382,7 @@ func (a *App) hdsSpaceSwitcher(c *ui.Context, p *theme.Palette, sel hdsSel, proj
 									return
 								}
 								for _, pn := range snap.Panes {
-									if pn.WorkspaceID == ws.ID && pn.Agent != "" && pn.AgentStatus == herdr.StatusBlocked {
+									if ws.Has(pn.WorkspaceID) && pn.Agent != "" && pn.AgentStatus == herdr.StatusBlocked {
 										hdsStatusDot(c, p, herdr.StatusBlocked, "space-dot-"+ws.ID)
 										break
 									}
@@ -967,7 +967,8 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	act := sel.Activity.State()
 	list := a.hdsConversations(sel, &act, pid) // a swarm's workers Under its coordinator
-	a.hdsFollowMove(sel) // a chat moved into Herdr Core stays open (hds_migrate.go)
+	// A chat moved into Herdr Core stays open (hds_migrate.go).
+	a.hdsFollowMove(sel)
 	activeTab := ""
 	if pane := snap.FindPane(hdsActivePane(sel, a.cvRoute())); pane != nil {
 		activeTab = herdr.ConversationRowID(snap, pane.ID)
@@ -1070,7 +1071,7 @@ func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *he
 	for _, ws := range spaces {
 		var items []herdr.Conversation
 		for _, cv := range shown {
-			if cv.Tab.WorkspaceID == ws.ID {
+			if ws.Has(cv.Tab.WorkspaceID) {
 				items = append(items, cv)
 			}
 		}
@@ -1091,7 +1092,7 @@ func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *he
 					TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 			}
 			var tabIDs []string
-			for _, t := range snap.TabsOf(ws.ID) {
+			for _, t := range snap.SpaceTabs(ws) {
 				tabIDs = append(tabIDs, t.ID)
 			}
 			a.hdsSpaceRows(c, p, sel, ws, items, tabIDs, project == nil, activeTab, now)
@@ -1106,7 +1107,9 @@ func (a *App) hdsWorkspaceBar(c *ui.Context, p *theme.Palette, sel hdsSel, selec
 	waiting := map[string]bool{}
 	for _, pn := range snap.Panes {
 		if pn.Agent != "" && pn.AgentStatus == herdr.StatusBlocked {
-			waiting[pn.WorkspaceID] = true
+			if w := snap.SpaceOf(pn.WorkspaceID); w != nil {
+				waiting[w.ID] = true
+			}
 		}
 	}
 	bar := ui.Row(c.Key("hds-chips")).Shrink(0).Wrap().Gap(6).Padding(2, 0)

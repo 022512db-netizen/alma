@@ -203,7 +203,7 @@ func n3aHoldsChat(snap herdr.Snapshot, ch n3aHerdrChat) bool {
 			continue
 		}
 		for _, ws := range snap.Workspaces {
-			if ws.ID == pn.WorkspaceID {
+			if ws.Has(pn.WorkspaceID) {
 				return ch.workspace == "" || ws.Label == ch.workspace
 			}
 		}

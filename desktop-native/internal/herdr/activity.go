@@ -397,6 +397,12 @@ func ConversationRowID(s Snapshot, paneID string) string {
 // all) narrows to one project.
 func Conversations(s Snapshot, a *ActivityState, workspaceID string) []Conversation {
 	var list []Conversation
+	var space *Workspace
+	if workspaceID != "" {
+		if space = s.SpaceOf(workspaceID); space == nil {
+			space = &Workspace{ID: workspaceID}
+		}
+	}
 	add := func(t Tab, p Pane, key, title string) {
 		tm := p.LastActive // the server's, when it says
 		if a != nil {
@@ -405,7 +411,7 @@ func Conversations(s Snapshot, a *ActivityState, workspaceID string) []Conversat
 		list = append(list, Conversation{Tab: t, Pane: p, Title: title, Key: key, Time: tm, Unread: IsUnread(a, p)})
 	}
 	for _, t := range s.Tabs {
-		if workspaceID != "" && t.WorkspaceID != workspaceID {
+		if space != nil && !space.Has(t.WorkspaceID) {
 			continue
 		}
 		p := PrimaryPane(s, t)
@@ -424,6 +430,9 @@ func Conversations(s Snapshot, a *ActivityState, workspaceID string) []Conversat
 	place := make(map[string]int, len(s.Workspaces))
 	for i, w := range s.Workspaces {
 		place[w.ID] = i
+		for _, id := range w.Also {
+			place[id] = i
+		}
 	}
 	at := func(c Conversation) int {
 		if i, ok := place[c.Tab.WorkspaceID]; ok {

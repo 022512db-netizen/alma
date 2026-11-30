@@ -184,6 +184,30 @@ export function legacyCount(snapshot: unknown): number {
     return migrationPlan(snapshot).reduce((n, w) => n + w.panes.length, 0);
 }
 
+/**
+ * The plan's chats that have settled, to move without asking again: none
+ * at work, none open in a view, none used or written to for `quietMs`. A
+ * chat that once couldn't move (`gaveUp`) isn't tried again by itself.
+ */
+export function settledPlan(
+    plan: MoveWorkspace[],
+    o: { now: number; quietMs: number; lastActive(paneId: string): number | null; inUse(paneId: string): boolean; gaveUp: ReadonlySet<string> }
+): MoveWorkspace[] {
+    return plan
+        .map(w => ({
+            ...w,
+            panes: w.panes.filter(
+                p =>
+                    !o.gaveUp.has(p.pane_id) &&
+                    p.status !== 'working' &&
+                    p.status !== 'blocked' &&
+                    !o.inUse(p.pane_id) &&
+                    o.now - (o.lastActive(p.pane_id) ?? 0) >= o.quietMs
+            ),
+        }))
+        .filter(w => w.panes.length);
+}
+
 /** The agent a pane's session opens with (omp's goes out as pi's). */
 function resumableOf(p: MovePane, sessionAgent?: string): string | null {
     if (p.agent === 'omp') return 'omp';
@@ -259,7 +283,8 @@ export async function migrate(deps: MigrateDeps, plan: MoveWorkspace[]): Promise
         // The shell a new workspace opens with, until a pane takes it.
         let spare: string | null = null;
         let movedHere = 0;
-        let goneHere = 0;
+        /** Panes of this workspace that moved or closed meanwhile. */
+        const handled = new Set<string>();
 
         const place = async (cwd: string | null): Promise<string> => {
             if (spare) {
@@ -270,7 +295,12 @@ export async function migrate(deps: MigrateDeps, plan: MoveWorkspace[]): Promise
             const name = ws.label || cwd?.split('/').pop() || 'workspace';
             if (!target) {
                 // Moved before: its chats join the workspace that move made.
-                const found = ((deps.snapshot() as Snap | null)?.workspaces ?? []).find(w => isCoreId(w.workspace_id) && w.label === name);
+                // Of several by that name, the one holding the most tabs.
+                const snap = deps.snapshot() as Snap | null;
+                const size = (id: string) => (snap?.tabs ?? []).filter(t => t.workspace_id === id).length;
+                const found = (snap?.workspaces ?? [])
+                    .filter(w => isCoreId(w.workspace_id) && w.label === name)
+                    .sort((a, b) => size(b.workspace_id) - size(a.workspace_id))[0];
                 if (found) target = found.workspace_id;
             }
             if (!target) {
@@ -296,7 +326,7 @@ export async function migrate(deps: MigrateDeps, plan: MoveWorkspace[]): Promise
             if (!live) {
                 // Closed in the meantime.
                 state.done++;
-                goneHere++;
+                handled.add(planned.pane_id);
                 continue;
             }
             const p: MovePane = {
@@ -372,6 +402,7 @@ export async function migrate(deps: MigrateDeps, plan: MoveWorkspace[]): Promise
                     .catch(err => log(`migrate ${p.pane_id}: closing the old one failed: ${errText(err)}`));
                 state.moved++;
                 movedHere++;
+                handled.add(p.pane_id);
                 log(`migrate ${p.pane_id} → ${pane}`);
             } catch (err) {
                 skip(p, 'failed', errText(err));
@@ -389,8 +420,11 @@ export async function migrate(deps: MigrateDeps, plan: MoveWorkspace[]): Promise
             const method = movedHere ? 'tab.close' : 'workspace.close';
             await deps.call(method, movedHere ? { tab_id: tab } : { workspace_id: target }).catch(() => {});
         }
-        // Every pane moved: the old workspace goes too.
-        if (movedHere && movedHere + goneHere === ws.panes.length) await deps.call('workspace.close', { workspace_id: ws.workspace_id }).catch(() => {});
+        // Every pane moved: the old workspace goes too. Asked by the
+        // workspace as it is now, not the plan: a plan of the settled chats
+        // only (settledPlan) leaves others in it.
+        const stays = ((deps.snapshot() as Snap | null)?.panes ?? []).some(x => x.workspace_id === ws.workspace_id && !handled.has(x.pane_id));
+        if (movedHere && !stays) await deps.call('workspace.close', { workspace_id: ws.workspace_id }).catch(() => {});
     }
 
     state.running = false;

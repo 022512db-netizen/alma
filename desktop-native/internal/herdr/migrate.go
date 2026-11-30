@@ -41,6 +41,10 @@ type Migration struct {
 	Skipped  []MigrateSkipped
 	Error    string
 	Finished bool
+	// Auto: the user asked, so the host moves each chat once it settles.
+	Auto bool
+	// Stuck: chats that won't move by themselves, and why.
+	Stuck []MigrateSkipped
 }
 
 // CanStart: there is something to move and Herdr Core can run here.
@@ -48,11 +52,21 @@ func (m Migration) CanStart() bool {
 	return m.Known && !m.Running && m.Legacy > 0 && m.Core != "" && m.Core != string(SetupUnsupported)
 }
 
+// Waiting is how many chats will still move by themselves.
+func (m Migration) Waiting() int {
+	if !m.Auto {
+		return 0
+	}
+	return max(m.Legacy-len(m.Stuck), 0)
+}
+
 func parseMigration(j map[string]any) Migration {
 	m := Migration{Known: true}
 	n, _ := jnum(j, "legacy")
 	m.Legacy = n
 	m.Core, _ = j["core"].(string)
+	m.Auto = j["auto"] == true
+	m.Stuck = parseSkipped(j["stuck"])
 	if st, ok := j["state"].(map[string]any); ok {
 		m.Started = true
 		m.Running = st["running"] == true
@@ -62,22 +76,27 @@ func parseMigration(j map[string]any) Migration {
 		m.Current, _ = st["current"].(string)
 		m.Error, _ = st["error"].(string)
 		_, m.Finished = st["finished_at"].(float64)
-		if l, ok := st["skipped"].([]any); ok {
-			for _, x := range l {
-				o, _ := x.(map[string]any)
-				if o == nil {
-					continue
-				}
-				s := MigrateSkipped{}
-				s.PaneID, _ = o["pane_id"].(string)
-				s.Title, _ = o["title"].(string)
-				s.Reason, _ = o["reason"].(string)
-				s.Message, _ = o["message"].(string)
-				m.Skipped = append(m.Skipped, s)
-			}
-		}
+		m.Skipped = parseSkipped(st["skipped"])
 	}
 	return m
+}
+
+func parseSkipped(v any) []MigrateSkipped {
+	l, _ := v.([]any)
+	var out []MigrateSkipped
+	for _, x := range l {
+		o, _ := x.(map[string]any)
+		if o == nil {
+			continue
+		}
+		s := MigrateSkipped{}
+		s.PaneID, _ = o["pane_id"].(string)
+		s.Title, _ = o["title"].(string)
+		s.Reason, _ = o["reason"].(string)
+		s.Message, _ = o["message"].(string)
+		out = append(out, s)
+	}
+	return out
 }
 
 // Moved is a chat that moved into Herdr Core.
