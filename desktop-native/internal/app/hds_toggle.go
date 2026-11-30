@@ -120,14 +120,14 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 			}
 			thumb.Translate(thumbAt*tw, 0)
 			ui.Row(c.Key("segs")).Absolute().Left(2).Top(2).Right(2).Bottom(2).Children(func() {
-				a.hdsSegment(c, p, agents, false, "Alma", hdsAlmaBM, almaUnread)
-				a.hdsSegment(c, p, agents, true, "Herdr", hdsHerdrBM, waiting)
+				a.hdsSegment(c, p, agents, false, "Alma", hdsAlmaIcon(), almaUnread)
+				a.hdsSegment(c, p, agents, true, "Herdr", hdsBitmapSource(hdsHerdrBM), waiting)
 			})
 		})
 	})
 }
 
-func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, agents, side bool, label string, icon *ui.Bitmap, badge int) {
+func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, agents, side bool, label string, icon ui.ImageSource, badge int) {
 	on := agents == side
 	b := ui.ButtonBase(c.Key(label)).Height(22.75).Grow(1).Basis(0).Justify(ui.Center).AlignItems(ui.Center).Gap(7).
 		Radius(8).Label(label)

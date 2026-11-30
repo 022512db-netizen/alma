@@ -55,6 +55,27 @@ func hdsBitmaps() {
 	})
 }
 
+// hdsAlmaIcon is the Alma segment's and an Alma chat row's portrait: the
+// app icon Settings → General → App Icon picked (theme.AlmaIcon), else
+// alma-icon.png. Before, both kept the default after a pick (Discord: Alex).
+func hdsAlmaIcon() ui.ImageSource {
+	if theme.AppIconKey() != "default" {
+		if img := theme.AlmaIcon(); img != nil {
+			return img
+		}
+	}
+	return hdsBitmapSource(hdsAlmaBM)
+}
+
+// hdsBitmapSource is bm as an image source, nil when bm is: a nil
+// *ui.Bitmap in the interface would not compare equal to nil.
+func hdsBitmapSource(bm *ui.Bitmap) ui.ImageSource {
+	if bm == nil {
+		return nil
+	}
+	return bm
+}
+
 // hdsCodexTinted is codex's silhouette in col: the mask's alpha, as CSS
 // mask-image paints bg-current through it.
 func hdsCodexTinted(col ui.Color) *ui.Bitmap {

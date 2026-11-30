@@ -202,8 +202,8 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	}
 	hdsBitmaps()
 	card.Children(func() {
-		if hdsAlmaBM != nil {
-			ui.Image(c, hdsAlmaBM).Size(22, 22).Radius(6.5).Shrink(0)
+		if icon := hdsAlmaIcon(); icon != nil {
+			ui.Image(c, icon).Size(22, 22).Radius(6.5).Shrink(0)
 		}
 		ui.Text(c, name).Grow(1).TextAlign(ui.Start).MaxLines(1).FontSize(textSm).LineHeight(lhSm).FontWeight(600).TextColor(fg)
 		switch {

@@ -8,6 +8,8 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // Chromium on macOS draws overlay scroll bars that show while a page
@@ -64,4 +66,4 @@ func setDockVisible(v bool) {
 // (menus_sys.go).
 func setTrayVisible(v bool) { menusSetTrayVisible(v) }
 func setAutoStart(v bool)   { menusSetAutoStart(v) }
-func setAppIcon(k string)   { menusSetAppIcon(k); go appIconSync(k, true) }
+func setAppIcon(k string)   { theme.SetAppIcon(k); menusSetAppIcon(k); go appIconSync(k, true) }

@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"math"
 	"sync"
+	"sync/atomic"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -64,8 +65,31 @@ var (
 	iconBmp  ui.ImageSource
 )
 
-// AlmaIcon is the 512×512 app avatar (src/assets/alma-icon.png).
+// appIconKey is Settings → General → App Icon's key (general.appIcon).
+var appIconKey atomic.Value
+
+// SetAppIcon picks the portrait AlmaIcon draws: the app icon Settings →
+// General → App Icon chose, as useAppIconSrc follows it.
+func SetAppIcon(key string) { appIconKey.Store(key) }
+
+// AppIconKey is the key SetAppIcon last set, "default" before it.
+func AppIconKey() string {
+	if k, _ := appIconKey.Load().(string); k != "" {
+		return k
+	}
+	return "default"
+}
+
+// AlmaIcon is the 512×512 app avatar (src/assets/alma-icon.png), or the
+// app icon picked in Settings when that is another one (useAppIconSrc):
+// the new chat's hero, Alma's avatar in team chats and notifications
+// follow the pick instead of keeping the default portrait.
 func AlmaIcon() ui.ImageSource {
+	if k := AppIconKey(); k != "default" {
+		if img := AppIcon(k); img != nil {
+			return img
+		}
+	}
 	iconOnce.Do(func() { iconBmp, _ = ui.DecodeImage(almaIcon) })
 	return iconBmp
 }
