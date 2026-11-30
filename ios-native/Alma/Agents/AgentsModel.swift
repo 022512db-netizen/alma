@@ -889,8 +889,11 @@ final class AgentsModel {
     }
 
     func setMuted(_ workspace: HerdrWorkspace, _ on: Bool) async throws {
-        let r = try await backend.put("/api/herdr/mutes", json: ["workspace": .string(workspace.id), "muted": .bool(on)])
-        guard r.isOK, takeMutes(r.json) else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
+        // A folded workspace's others go with it (HerdrSnapshot.fold).
+        for id in workspace.ids where id == workspace.id || muted?.contains(id) != on {
+            let r = try await backend.put("/api/herdr/mutes", json: ["workspace": .string(id), "muted": .bool(on)])
+            guard r.isOK, takeMutes(r.json) else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
+        }
         // Its agents' notifications already on the lock screen go too.
         if on { AgentNotifications.remove(panes: Set(snapshot.panes.filter { $0.workspaceID == workspace.id }.map(\.id))) }
     }

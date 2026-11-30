@@ -39,7 +39,17 @@ enum class AgentStatus(val raw: String) {
     }
 }
 
-data class HerdrWorkspace(val id: String, val label: String, val tabCount: Int) {
+data class HerdrWorkspace(
+    val id: String,
+    val label: String,
+    val tabCount: Int,
+    /** The other workspaces of this name folded into this one
+     *  (`HerdrSnapshot.fold`); their tabs and panes read as this one's. */
+    val also: List<String> = emptyList(),
+) {
+    /** Its id and those folded into it. */
+    val ids: List<String> get() = listOf(id) + also
+
     companion object {
         fun from(j: JsonValue): HerdrWorkspace? {
             val id = j["workspace_id"]?.string ?: return null
@@ -204,7 +214,7 @@ data class HerdrSnapshot(
     fun panes(tab: HerdrTab): List<HerdrPane> = panes.filter { it.tabID == tab.id }
     fun pane(id: String): HerdrPane? = panes.firstOrNull { it.id == id }
     fun tab(id: String): HerdrTab? = tabs.firstOrNull { it.id == id }
-    fun workspace(id: String): HerdrWorkspace? = workspaces.firstOrNull { it.id == id }
+    fun workspace(id: String): HerdrWorkspace? = workspaces.firstOrNull { it.id == id || id in it.also }
 
     /** What to call a pane: the tab's name when someone named it, else the
      *  terminal title's topic, else the latest turn's, else "Tab N" — as on
@@ -262,12 +272,54 @@ data class HerdrSnapshot(
     companion object {
         val empty = HerdrSnapshot()
 
-        fun from(j: JsonValue): HerdrSnapshot = HerdrSnapshot(
-            version = j["version"]?.string,
-            workspaces = (j["workspaces"]?.array ?: emptyList()).mapNotNull { HerdrWorkspace.from(it) },
-            tabs = (j["tabs"]?.array ?: emptyList()).mapNotNull { HerdrTab.from(it) },
-            panes = (j["panes"]?.array ?: emptyList()).mapNotNull { HerdrPane.from(it) },
-        )
+        fun from(j: JsonValue): HerdrSnapshot {
+            val (spaces, into) = fold((j["workspaces"]?.array ?: emptyList()).mapNotNull { HerdrWorkspace.from(it) })
+            return HerdrSnapshot(
+                version = j["version"]?.string,
+                workspaces = spaces,
+                tabs = (j["tabs"]?.array ?: emptyList()).mapNotNull { HerdrTab.from(it) }
+                    .map { t -> into[t.workspaceID]?.let { t.copy(workspaceID = it) } ?: t },
+                panes = (j["panes"]?.array ?: emptyList()).mapNotNull { HerdrPane.from(it) }
+                    .map { p -> into[p.workspaceID]?.let { p.copy(workspaceID = it) } ?: p },
+            )
+        }
+
+        /** The old herdr's workspace and Herdr Core's of the same name are
+         *  one project while its chats move from one to the other, as on the
+         *  Mac; so are the copies an early move made in Herdr Core. The one
+         *  standing for them is Herdr Core's with the most tabs, in the place
+         *  of the first. `into` maps each folded id to the one it went into. */
+        fun fold(list: List<HerdrWorkspace>): Pair<List<HerdrWorkspace>, Map<String, String>> {
+            fun core(w: HerdrWorkspace) = w.id.startsWith("hc:")
+            val named = list.filter(::core).map { it.label }.toSet()
+            val lead = mutableMapOf<String, HerdrWorkspace>()
+            for (w in list) {
+                if (w.label !in named) continue
+                val l = lead[w.label]
+                if (l == null || (core(w) && (!core(l) || w.tabCount > l.tabCount))) lead[w.label] = w
+            }
+            val out = mutableListOf<HerdrWorkspace>()
+            val at = mutableMapOf<String, Int>()
+            val into = mutableMapOf<String, String>()
+            for (w in list) {
+                val l = lead[w.label]
+                if (l == null) {
+                    out.add(w)
+                    continue
+                }
+                val k = at.getOrPut(w.label) {
+                    out.add(l.copy(also = emptyList(), tabCount = 0))
+                    out.size - 1
+                }
+                val cur = out[k]
+                out[k] = cur.copy(
+                    tabCount = cur.tabCount + w.tabCount,
+                    also = if (w.id != l.id) cur.also + w.id else cur.also,
+                )
+                if (w.id != l.id) into[w.id] = l.id
+            }
+            return out to into
+        }
     }
 }
 

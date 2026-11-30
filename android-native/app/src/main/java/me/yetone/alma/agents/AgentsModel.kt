@@ -840,8 +840,12 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     }
 
     suspend fun setMuted(workspace: HerdrWorkspace, on: Boolean) {
-        val r = backend.put("/api/herdr/mutes", JsonValue.of("workspace" to workspace.id, "muted" to on))
-        if (!r.isOK || !takeMutes(r.json)) throw AgentError("The computer answered with HTTP ${r.status}.")
+        // A folded workspace's others go with it (HerdrSnapshot.fold).
+        for (id in workspace.ids) {
+            if (id != workspace.id && (muted?.contains(id) == true) == on) continue
+            val r = backend.put("/api/herdr/mutes", JsonValue.of("workspace" to id, "muted" to on))
+            if (!r.isOK || !takeMutes(r.json)) throw AgentError("The computer answered with HTTP ${r.status}.")
+        }
         // Its agents' notifications already in the shade go too.
         if (on) AgentNotifications.remove(snapshot.panes.filter { it.workspaceID == workspace.id }.map { it.id }.toSet())
     }
@@ -971,7 +975,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         }
     }
 
-    fun isMuted(workspace: HerdrWorkspace): Boolean = muted?.contains(workspace.id) == true
+    fun isMuted(workspace: HerdrWorkspace): Boolean = workspace.ids.any { muted?.contains(it) == true }
     fun isMuted(tab: HerdrTab): Boolean = mutedTabs?.contains(tab.id) == true
 
     suspend fun rename(tab: HerdrTab, label: String) {

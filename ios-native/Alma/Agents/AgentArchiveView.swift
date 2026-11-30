@@ -46,9 +46,9 @@ struct HerdrArchivedChat: Identifiable, Equatable {
     /// Whether it was in `ws`: by id, or by label when herdr no longer has
     /// that id.
     func isIn(_ ws: HerdrWorkspace, of snapshot: HerdrSnapshot) -> Bool {
-        if !workspaceID.isEmpty, workspaceID == ws.id { return true }
+        if !workspaceID.isEmpty, ws.ids.contains(workspaceID) { return true }
         return !workspace.isEmpty && workspace == ws.label
-            && (workspaceID.isEmpty || !snapshot.workspaces.contains { $0.id == workspaceID })
+            && (workspaceID.isEmpty || snapshot.workspace(workspaceID) == nil)
     }
 
     /// The agents whose sessions open again, and so can be archived.
@@ -70,7 +70,7 @@ struct ArchivedChatsView: View {
         let agents = app.agents
         let archive = agents?.archive
         let snapshot = agents?.snapshot ?? .empty
-        let space = workspaceID.flatMap { id in snapshot.workspaces.first { $0.id == id } }
+        let space = workspaceID.flatMap { snapshot.workspace($0) }
         let groups = archive.map { Self.groups($0.chats, in: space, snapshot: snapshot) } ?? []
         List {
             if archive == nil {
@@ -139,7 +139,7 @@ struct ArchivedChatsView: View {
         var out = snapshot.workspaces.map { Group(key: "id:" + $0.id, label: $0.label, chats: []) }
         var at = Dictionary(uniqueKeysWithValues: out.enumerated().map { ($1.key, $0) })
         for chat in chats {
-            var key = "id:" + chat.workspaceID
+            var key = "id:" + (snapshot.workspace(chat.workspaceID)?.id ?? chat.workspaceID)
             if chat.workspaceID.isEmpty || at[key] == nil { key = "label:" + chat.workspace }
             if at[key] == nil {
                 at[key] = out.count

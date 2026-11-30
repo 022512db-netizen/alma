@@ -39,9 +39,9 @@ data class ArchivedChat(
     /** Whether it was in `ws`: by id, or by label when herdr no longer has
      *  that id. */
     fun isIn(ws: HerdrWorkspace, snapshot: HerdrSnapshot): Boolean {
-        if (workspaceID.isNotEmpty() && workspaceID == ws.id) return true
+        if (workspaceID.isNotEmpty() && workspaceID in ws.ids) return true
         return workspace.isNotEmpty() && workspace == ws.label &&
-            (workspaceID.isEmpty() || snapshot.workspaces.none { it.id == workspaceID })
+            (workspaceID.isEmpty() || snapshot.workspace(workspaceID) == null)
     }
 
     companion object {
@@ -111,7 +111,7 @@ fun archiveGroups(chats: List<ArchivedChat>, space: HerdrWorkspace?, snapshot: H
     snapshot.workspaces.forEach { labels["id:" + it.id] = it.label }
     val by = HashMap<String, MutableList<ArchivedChat>>()
     for (chat in chats) {
-        var key = "id:" + chat.workspaceID
+        var key = "id:" + (snapshot.workspace(chat.workspaceID)?.id ?: chat.workspaceID)
         if (chat.workspaceID.isEmpty() || key !in labels) key = "label:" + chat.workspace
         if (key !in labels) labels[key] = chat.workspace.ifEmpty { me.yetone.alma.support.L10n.tr("Other") }
         by.getOrPut(key) { mutableListOf() } += chat

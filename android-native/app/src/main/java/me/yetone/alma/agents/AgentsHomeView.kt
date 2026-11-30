@@ -200,7 +200,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
     LaunchedEffect(app.api) { if (app.boards.supported != true) app.boards.refresh(app.api) }
 
     /** The chosen workspace while it still exists. */
-    fun current(s: HerdrSnapshot): HerdrWorkspace? = s.workspaces.firstOrNull { it.id == (workspaceID ?: selected) }
+    fun current(s: HerdrSnapshot): HerdrWorkspace? = s.workspace(workspaceID ?: selected)
     // One workspace's archived count needs the list itself, read again
     // whenever the computer's total changes.
     val archivedTotal = app.agents?.archivedCount ?: 0
@@ -432,7 +432,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         if (!snapshot.knowsTimes || searching || byWorkspace || editing) return@run null
         val (_, settledAll) = AgentAttention.split(snapshot, snapshot.workspaces, chatSort, urgent, pin, agents?.pinned.orEmpty().toSet() + later.keys, nest)
         // One space's page: its own chats, with no project columns.
-        val tabs = if (workspaceID != null) settledAll.filter { it.workspaceID == workspaceID } else settledAll
+        val tabs = if (workspaceID != null) settledAll.filter { it.workspaceID == (snapshot.workspace(workspaceID)?.id ?: workspaceID) } else settledAll
         if (tabs.size < 12) return@run null
         val items = tabs.map { AgentScrubGrid.Item(it.id, it.workspaceID, snapshot.lastActive(it)) }
         val grid = AgentScrubGrid.of(
@@ -1272,7 +1272,7 @@ private fun WorkspaceBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         @Composable
-        fun chip(title: String, id: String, waiting: Boolean, item: MenuItem? = null) {
+        fun chip(title: String, id: String, waiting: Boolean, item: MenuItem? = null, isMuted: Boolean = id in muted) {
             val on = selected == id
             var shown by remember { mutableStateOf(false) }
             val anchor = rememberContextMenuAnchor()
@@ -1290,7 +1290,7 @@ private fun WorkspaceBar(
                     if (on) Theme.Surface.background else Theme.Text.primary,
                     maxLines = 1,
                 )
-                if (id in muted) Sym("bell.slash", IosFont.caption2, if (on) Theme.Surface.background else Theme.Text.secondary)
+                if (isMuted) Sym("bell.slash", IosFont.caption2, if (on) Theme.Surface.background else Theme.Text.secondary)
             }
             val margin = HomeMargin
             face(
@@ -1313,7 +1313,7 @@ private fun WorkspaceBar(
         chip("All", "", false)
         for (ws in snapshot.workspaces(spaceSort)) {
             key(ws.id) {
-                chip(ws.label, ws.id, snapshot.panes.any { it.workspaceID == ws.id && it.agentStatus == AgentStatus.Blocked }, menu(ws))
+                chip(ws.label, ws.id, snapshot.panes.any { it.workspaceID == ws.id && it.agentStatus == AgentStatus.Blocked }, menu(ws), ws.ids.any { it in muted })
             }
         }
     }
@@ -1794,7 +1794,7 @@ private fun HomeSeparator(modifier: Modifier = Modifier) =
  *  computer whose Alma can't (2bdb622a). */
 private fun muteItem(agents: AgentsModel?, ws: HerdrWorkspace, scope: kotlinx.coroutines.CoroutineScope): MenuItem? {
     val muted = agents?.muted ?: return null
-    val on = ws.id in muted
+    val on = ws.ids.any { it in muted }
     return MenuItem(if (on) "Unmute ${ws.label}" else "Mute ${ws.label}", if (on) "bell" else "bell.slash") {
         Haptics.selection()
         scope.launch {

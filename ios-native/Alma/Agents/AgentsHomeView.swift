@@ -994,7 +994,7 @@ struct AgentsHomeView: View {
         guard snapshot.knowsTimes else { return nil }
         let split = AgentAttention.split(snapshot, workspaces: snapshot.workspaces, sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(later.keys), under: swarmNest(snapshot))
         // One space's page: its own chats, with no project columns.
-        let tabs = workspaceID.map { id in split.settled.filter { $0.workspaceID == id } } ?? split.settled
+        let tabs = workspaceID.map { id in split.settled.filter { $0.workspaceID == (snapshot.workspace(id)?.id ?? id) } } ?? split.settled
         guard tabs.count >= 12 else { return nil }
         let items = tabs.map { AgentScrubGrid.Item(tabID: $0.id, workspaceID: $0.workspaceID, date: snapshot.lastActive(of: $0)) }
         let grid = AgentScrubGrid(items: items, workspaces: workspaceID == nil ? snapshot.workspaces : [], maxColumns: sidebarSelection != nil ? 4 : 6, now: clock)
@@ -1152,7 +1152,7 @@ struct AgentsHomeView: View {
     @ViewBuilder
     private func muteButton(_ ws: HerdrWorkspace) -> some View {
         if let agents = app.agents, let muted = agents.muted {
-            let on = muted.contains(ws.id)
+            let on = ws.ids.contains(where: muted.contains)
             Button(on ? "Unmute \(ws.label)" : "Mute \(ws.label)", systemImage: on ? "bell" : "bell.slash") {
                 Haptics.selection()
                 Task {
@@ -1259,7 +1259,7 @@ struct AgentsHomeView: View {
     }
 
     /// The chosen workspace while it still exists.
-    private func current(_ snapshot: HerdrSnapshot) -> HerdrWorkspace? { snapshot.workspaces.first { $0.id == (workspaceID ?? selected) } }
+    private func current(_ snapshot: HerdrSnapshot) -> HerdrWorkspace? { snapshot.workspace(workspaceID ?? selected) }
 
     private func shown(_ snapshot: HerdrSnapshot) -> [HerdrWorkspace] { current(snapshot).map { [$0] } ?? snapshot.workspaces(sortedBy: spaceSort) }
 
@@ -1608,7 +1608,7 @@ private struct WorkspaceBar<Menu: View>: View {
                 HStack(spacing: 8) {
                     chip(String(localized: "All"), id: "", waiting: false)
                     ForEach(snapshot.workspaces(sortedBy: spaceSort)) { ws in
-                        chip(ws.label, id: ws.id, waiting: snapshot.panes.contains { $0.workspaceID == ws.id && $0.agentStatus == .blocked })
+                        chip(ws.label, id: ws.id, muted: ws.ids.contains(where: muted.contains), waiting: snapshot.panes.contains { $0.workspaceID == ws.id && $0.agentStatus == .blocked })
                             .contextMenu { menu(ws) }
                     }
                 }
@@ -1623,7 +1623,7 @@ private struct WorkspaceBar<Menu: View>: View {
         }
     }
 
-    private func chip(_ title: String, id: String, waiting: Bool) -> some View {
+    private func chip(_ title: String, id: String, muted isMuted: Bool = false, waiting: Bool) -> some View {
         let on = selected == id
         return Button {
             Haptics.selection()
@@ -1632,7 +1632,7 @@ private struct WorkspaceBar<Menu: View>: View {
             HStack(spacing: 6) {
                 if waiting { AgentStatusDot(status: .blocked) }
                 Text(title).lineLimit(1)
-                if muted.contains(id) { Image(systemName: "bell.slash").font(.caption2).foregroundStyle(on ? Theme.Surface.background : Theme.Text.secondary) }
+                if isMuted { Image(systemName: "bell.slash").font(.caption2).foregroundStyle(on ? Theme.Surface.background : Theme.Text.secondary) }
             }
             .font(.subheadline.weight(on ? .semibold : .regular))
             .foregroundStyle(on ? Theme.Surface.background : Theme.Text.primary)

@@ -40,6 +40,11 @@ struct HerdrWorkspace: Identifiable, Hashable, Sendable {
     var id: String
     var label: String
     var tabCount: Int
+    /// The other workspaces of this name folded into this one
+    /// (`HerdrSnapshot.fold`); their tabs and panes read as this one's.
+    var also: [String] = []
+    /// Its id and those folded into it.
+    var ids: [String] { [id] + also }
 
     init?(_ j: JSONValue) {
         guard let id = j["workspace_id"]?.string else { return nil }
@@ -231,9 +236,56 @@ struct HerdrSnapshot: Equatable, Sendable {
 
     init(_ j: JSONValue) {
         version = j["version"]?.string
-        workspaces = (j["workspaces"]?.array ?? []).compactMap(HerdrWorkspace.init)
-        tabs = (j["tabs"]?.array ?? []).compactMap(HerdrTab.init)
-        panes = (j["panes"]?.array ?? []).compactMap(HerdrPane.init)
+        let (spaces, into) = Self.fold((j["workspaces"]?.array ?? []).compactMap(HerdrWorkspace.init))
+        workspaces = spaces
+        tabs = (j["tabs"]?.array ?? []).compactMap(HerdrTab.init).map { t in
+            var t = t
+            if let w = into[t.workspaceID] { t.workspaceID = w }
+            return t
+        }
+        panes = (j["panes"]?.array ?? []).compactMap(HerdrPane.init).map { p in
+            var p = p
+            if let w = into[p.workspaceID] { p.workspaceID = w }
+            return p
+        }
+    }
+
+    /// The old herdr's workspace and Herdr Core's of the same name are one
+    /// project while its chats move from one to the other, as on the Mac;
+    /// so are the copies an early move made in Herdr Core. The one standing
+    /// for them is Herdr Core's with the most tabs, in the place of the
+    /// first. `into` maps each folded id to the one it went into.
+    static func fold(_ list: [HerdrWorkspace]) -> (spaces: [HerdrWorkspace], into: [String: String]) {
+        func core(_ w: HerdrWorkspace) -> Bool { w.id.hasPrefix("hc:") }
+        let named = Set(list.filter(core).map(\.label))
+        var lead: [String: HerdrWorkspace] = [:]
+        for w in list where named.contains(w.label) {
+            guard let l = lead[w.label] else { lead[w.label] = w; continue }
+            if core(w), !core(l) || w.tabCount > l.tabCount { lead[w.label] = w }
+        }
+        var out: [HerdrWorkspace] = []
+        var at: [String: Int] = [:]
+        var into: [String: String] = [:]
+        for w in list {
+            guard let l = lead[w.label] else { out.append(w); continue }
+            let k: Int
+            if let i = at[w.label] {
+                k = i
+            } else {
+                k = out.count
+                at[w.label] = k
+                var first = l
+                first.also = []
+                first.tabCount = 0
+                out.append(first)
+            }
+            out[k].tabCount += w.tabCount
+            if w.id != l.id {
+                out[k].also.append(w.id)
+                into[w.id] = l.id
+            }
+        }
+        return (out, into)
     }
 
     /// In herdr's order, which is the order on screen. `number` can lag
@@ -248,7 +300,7 @@ struct HerdrSnapshot: Equatable, Sendable {
     }
     func pane(_ id: String) -> HerdrPane? { panes.first { $0.id == id } }
     func tab(_ id: String) -> HerdrTab? { tabs.first { $0.id == id } }
-    func workspace(_ id: String) -> HerdrWorkspace? { workspaces.first { $0.id == id } }
+    func workspace(_ id: String) -> HerdrWorkspace? { workspaces.first { $0.id == id || $0.also.contains(id) } }
 
     /// What to call a pane's conversation, as on the Mac: the tab's name when
     /// someone gave it one, else the topic in the terminal title, else what
