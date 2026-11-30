@@ -39,7 +39,30 @@ var (
 	paletteDark  = theme.Dark()
 	uiLight      = paletteLight.UI()
 	uiDark       = paletteDark.UI()
+
+	// paletteLightCanvas is the light palette over the conversation pane: as
+	// the ADEs of the day draw it (T3 Code, Orca, Paseo), the work sits on a
+	// white canvas beside a pale grey sidebar, parted by one hairline, with
+	// no shadow anywhere. Everything the pane lays on its own surface (the
+	// fades over the scroll, the composer, a code block's backing) reads
+	// Background, so it follows; the user's turn is the --pill grey, as
+	// white on white would vanish.
+	paletteLightCanvas = func() *theme.Palette {
+		q := *paletteLight
+		q.Background = ui.Hex("#ffffff")
+		q.ChatUserBg = ui.Hex("#f1f1f4") // --pill
+		return &q
+	}()
 )
+
+// canvasPalette is the palette the conversation pane draws in: the light
+// look's white canvas, any other palette (dark, a custom theme) as is.
+func canvasPalette(p *theme.Palette) *theme.Palette {
+	if p == paletteLight {
+		return paletteLightCanvas
+	}
+	return p
+}
 
 // palette resolves the theme setting against the system appearance.
 func (a *App) palette(c *ui.Context) *theme.Palette {
@@ -94,7 +117,7 @@ func (a *App) View(c *ui.Context) {
 		a.w3Root(c, p) // w3_retro.go: retro sidebar pane + title band
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 			a.sbLayer(c, p)
-			a.main(c, p)
+			a.main(c, canvasPalette(p))
 			a.apPanel(c, p) // ap_panel.go
 			a.artDock(c, p)
 		})

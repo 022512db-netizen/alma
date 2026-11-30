@@ -35,7 +35,11 @@ type hdcShadowImg struct {
 }
 
 // hdcFaceShadow draws face name's shadow behind it, in a box size wide.
+// A flat (light) theme draws none: the face's own ink outline holds it.
 func hdcFaceShadow(c *ui.Context, name string, size float32) {
+	if ui.FlatShadows {
+		return
+	}
 	sh := hdcShadowOf(name, size)
 	if sh.src == nil {
 		return

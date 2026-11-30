@@ -14,15 +14,21 @@ import (
 )
 
 // The default palettes stay quiet: no colour a status letter, a diff row
-// or a button wears is a loud, saturated one.
+// or a surface wears is a loud, saturated one. Primary and destructive are
+// Magpie's indigo and red, its only strong colours (app.css --accent, --red).
 func TestCalmPalettes(t *testing.T) {
 	sat := func(c ui.Color) float32 {
 		r, g, b := float32(c.R)/255, float32(c.G)/255, float32(c.B)/255
 		return max(r, g, b) - min(r, g, b) // chroma: Tailwind's 500s are 0.6–0.85
 	}
 	for _, p := range []*theme.Palette{theme.Light(), theme.Dark()} {
-		for name, c := range map[string]ui.Color{"primary": p.Primary, "accent": p.Accent, "destructive": p.Destructive, "border": p.Border} {
+		for name, c := range map[string]ui.Color{"accent": p.Accent, "border": p.Border, "background": p.Background, "card": p.Card, "sidebar": p.Sidebar} {
 			if s := sat(c); s > 0.36 {
+				t.Errorf("dark=%v %s %v saturation %.2f", p.Dark, name, c, s)
+			}
+		}
+		for name, c := range map[string]ui.Color{"primary": p.Primary, "destructive": p.Destructive} {
+			if s := sat(c); s > 0.65 {
 				t.Errorf("dark=%v %s %v saturation %.2f", p.Dark, name, c, s)
 			}
 		}

@@ -36129,7 +36129,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/transfer/z3_fileurl.go third
 +	return h == "localhost" || strings.HasSuffix(h, ".localhost")
 +}
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/api_gen.go	2026-11-21 18:03:25
-+++ third_party/mygo/ui/api_gen.go	2026-11-30 23:35:11
++++ third_party/mygo/ui/api_gen.go	2026-12-01 00:24:08
 @@ -348,6 +348,19 @@
  	return _ctx.Locale()
  }
@@ -36201,12 +36201,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/transfer/z3_fileurl.go third
  func (_handle *Context) WriteClipboard(s string) {
  	_ctx := _handle.build()
  	if _ctx == nil {
-@@ -2947,6 +2997,27 @@
- 	_ctx := _node.c
- 	_ = _ctx
+@@ -2949,6 +2999,27 @@
  	return wrapElement(_node.AutoFocus())
-+}
-+
+ }
+ 
 +// BackdropBlur blurs what was painted under the element by sigma DIPs, the
 +// standard deviation of a Gaussian, as CSS's backdrop-filter: blur() does:
 +// within the element's box, rounded by its Radius, what is behind shows
@@ -36226,9 +36224,11 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/transfer/z3_fileurl.go third
 +	_ctx := _node.c
 +	_ = _ctx
 +	return wrapElement(_node.BackdropBlur(sigma))
- }
- 
++}
++
  // BackfaceHidden hides the element, and takes it from the pointer, while
+ // its 3D transform turns its back to the viewer, as CSS's
+ // backface-visibility: hidden: the two faces of a card turning over, the
 @@ -3102,7 +3173,8 @@
  	return wrapElement(_node.BorderStartWidth(v))
  }
@@ -36259,12 +36259,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/transfer/z3_fileurl.go third
  // Center centers the children along and across the main axis.
  func (_handle Element) Center() Element {
  	_node := _handle.node()
-@@ -3815,6 +3900,23 @@
- 	_ctx := _node.c
- 	_ = _ctx
+@@ -3817,6 +3902,23 @@
  	return wrapElement(_node.Draw(fn))
-+}
-+
+ }
+ 
 +// DrawCaret paints the caret of a text input with fn, after its children
 +// as DrawOver paints: box is the input's box and caret where its caret is
 +// as laid out for the frame being painted, in the same coordinates, one DIP
@@ -36280,9 +36278,11 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/transfer/z3_fileurl.go third
 +	_ctx := _node.c
 +	_ = _ctx
 +	return wrapElement(_node.DrawCaret(fn))
- }
- 
++}
++
  // DrawObjects paints the inline objects of a text (Span.ObjectWidth)
+ // with p, after its glyphs: fn gets each one that shows, its rune in
+ // the text, the text elements' inside it included, and its box, in
 @@ -3897,6 +3999,18 @@
  	return wrapElement(_node.Ellipsis(s))
  }
@@ -36322,18 +36322,19 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/transfer/z3_fileurl.go third
  // FocusGroup makes the elements inside the element that take the focus one
  // stop of Tab, as the controls of a toolbar, a radio group or a tab list
  // are: Tab moves the focus into the group, to the element of it that had
-@@ -4438,8 +4565,8 @@
+@@ -4438,8 +4565,9 @@
  // InsetShadow adds an inner box shadow, as CSS's box-shadow: inset: offset
  // by x and y, blurred by blur and grown inward by spread DIPs. It shows
  // only inside the box's padding edge, within its border and rounded
 -// corners, above the background and below the content. Inner shadows
 -// stack in the order they are added, as outer ones do.
 +// corners, above the background and below the content. As in CSS, the
-+// first inner shadow added is painted on top.
++// first inner shadow added is painted on top. While FlatShadows is set, a
++// blurred one is dropped, as Shadow's.
  func (_handle Element) InsetShadow(x float32, y float32, blur float32, spread float32, c Color) Element {
  	_node := _handle.node()
  	if _node == nil {
-@@ -4716,6 +4843,19 @@
+@@ -4716,6 +4844,19 @@
  	_ctx := _node.c
  	_ = _ctx
  	return _node.Loop(key, period, ease)
@@ -36353,7 +36354,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/transfer/z3_fileurl.go third
  }
  
  // Margin sets the space around the element, as Padding does. Auto
-@@ -4871,6 +5011,19 @@
+@@ -4871,6 +5012,19 @@
  	return wrapElement(_node.Menu(build))
  }
  
@@ -36373,7 +36374,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/transfer/z3_fileurl.go third
  func (_handle Element) MinHeight(v float32) Element {
  	_node := _handle.node()
  	if _node == nil {
-@@ -4941,6 +5094,18 @@
+@@ -4941,6 +5095,18 @@
  	return wrapElement(_node.Modal())
  }
  
@@ -36392,7 +36393,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/transfer/z3_fileurl.go third
  // NoWrap keeps each line of the element's text whole, breaking it only at
  // newlines, even where it overflows the element.
  func (_handle Element) NoWrap() Element {
-@@ -5314,6 +5479,18 @@
+@@ -5314,6 +5480,18 @@
  	return wrapElement(_node.Radius(r...))
  }
  
@@ -36411,29 +36412,28 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/transfer/z3_fileurl.go third
  // Range tells assistive technology the range and the value of a slider,
  // progress bar, meter or stepper of your own: value, from lo to hi. Step
  // tells it how far the keys move the value.
-@@ -5714,6 +5891,16 @@
- 	_ctx := _node.c
- 	_ = _ctx
+@@ -5716,6 +5894,17 @@
  	return _node.Settled(key)
-+}
-+
+ }
+ 
 +// FloatShadow is Shadow for what floats over the window (a menu, a
-+// popover): kept while FlatShadows is set, as a flat theme still lifts them.
++// popover). While FlatShadows is set its blur is dropped too: a flat theme
++// edges a floating panel with its border.
 +func (_handle Element) FloatShadow(x float32, y float32, blur float32, spread float32, c Color) Element {
 +	_node := _handle.node()
 +	if _node == nil {
 +		return Element{}
 +	}
 +	return wrapElement(_node.FloatShadow(x, y, blur, spread, c))
- }
- 
- // Shadow adds a box shadow, offset by x and y, blurred by blur and grown by
-@@ -5788,6 +5975,36 @@
- 	_ctx := _node.c
- 	_ = _ctx
- 	return wrapElement(_node.Skew(x, y))
 +}
 +
+ // Shadow adds a box shadow, offset by x and y, blurred by blur and grown by
+ // spread DIPs. As CSS's box-shadow, it shows only outside the box: a
+ // translucent background does not show it through.
+@@ -5790,6 +5979,36 @@
+ 	return wrapElement(_node.Skew(x, y))
+ }
+ 
 +// SnapLifted tells that the element is where a CSS translate of -dy DIPs
 +// moves it from dy lower, as a dialog centered by translate(-50%, -50%):
 +// Chromium rounds the text of such an element to whole pixels where it is
@@ -36462,15 +36462,15 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/transfer/z3_fileurl.go third
 +	_ctx := _node.c
 +	_ = _ctx
 +	return _node.Spin(key, period)
- }
- 
- // Spring returns a value following target with a spring, as AnimateTo
-@@ -5851,6 +6068,23 @@
- 	_ctx := _node.c
- 	_ = _ctx
- 	return wrapElement(_node.Strikethrough())
 +}
 +
+ // Spring returns a value following target with a spring, as AnimateTo
+ // does with Animation{Spring: options}: Smooth's spring without options.
+ func (_handle Element) Spring(key any, target float32, options ...SpringOptions) float32 {
+@@ -5853,6 +6072,23 @@
+ 	return wrapElement(_node.Strikethrough())
+ }
+ 
 +// Sticky pins the element top DIPs below the top edge of the nearest
 +// scroll container around it while its parent scrolls past that edge, as
 +// CSS's position: sticky; top: <top>. It stays within its parent's
@@ -36486,15 +36486,15 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/transfer/z3_fileurl.go third
 +	_ctx := _node.c
 +	_ = _ctx
 +	return wrapElement(_node.Sticky(top))
- }
- 
- // Stripes draws stripes of c over the background, width DIPs wide with
-@@ -5913,6 +6147,17 @@
- 	_ctx := _node.c
- 	_ = _ctx
- 	return wrapElement(_node.TextBackground(c))
 +}
 +
+ // Stripes draws stripes of c over the background, width DIPs wide with
+ // gap DIPs between them, running at angle degrees clockwise from upwards:
+ // 0 draws vertical stripes, 90 horizontal ones, and 45 slanting ones like
+@@ -5915,6 +6151,17 @@
+ 	return wrapElement(_node.TextBackground(c))
+ }
+ 
 +// TextBoxes adds boxes to a text input for this frame.
 +func (_handle Element) TextBoxes(boxes ...TextBox) Element {
 +	_node := _handle.node()
@@ -36504,10 +36504,12 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/transfer/z3_fileurl.go third
 +	_ctx := _node.c
 +	_ = _ctx
 +	return wrapElement(_node.TextBoxes(boxes...))
- }
- 
++}
++
  // TextCaret has the element take text from the system's input methods
-@@ -6222,7 +6467,7 @@
+ // while it has the keyboard focus, with their composition at r, the caret,
+ // relative to the element's box: candidate windows show there. Its
+@@ -6222,7 +6469,7 @@
  	return wrapElement(_node.WavyUnderline())
  }
  
@@ -37319,7 +37321,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/effect.go third_party/myg
  		// positions shift, and the transforms of those transformed lose
  		// e's own, as a layer of e's content.
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go	2026-11-21 18:03:25
-+++ third_party/mygo/ui/element.go	2026-11-30 23:35:11
++++ third_party/mygo/ui/element.go	2026-12-01 00:24:08
 @@ -3,6 +3,7 @@
  import (
  	"math"
@@ -37472,11 +37474,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/effect.go third_party/myg
  
  // Height sets the height in DIPs.
  func (e *node) Height(v float32) *node { e.height = px(v); return e }
-@@ -1175,6 +1222,19 @@
- // an element with an Effect draws through it instead. Hit testing, focus
+@@ -1176,6 +1223,19 @@
  // and accessibility do not change: only what shows.
  func (e *node) Blur(sigma float32) *node { e.blur = max(sigma, 0); return e }
-+
+ 
 +// BackdropBlur blurs what was painted under the element by sigma DIPs, the
 +// standard deviation of a Gaussian, as CSS's backdrop-filter: blur() does:
 +// within the element's box, rounded by its Radius, what is behind shows
@@ -37489,9 +37490,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/effect.go third_party/myg
 +// it only when what is under it changes. Package plugins/glass draws it
 +// (RegisterBackdropBlur); without it linked, nothing is blurred.
 +func (e *node) BackdropBlur(sigma float32) *node { e.backdrop = max(sigma, 0); return e }
- 
++
  // Stripes draws stripes of c over the background, width DIPs wide with
  // gap DIPs between them, running at angle degrees clockwise from upwards:
+ // 0 draws vertical stripes, 90 horizontal ones, and 45 slanting ones like
 @@ -1208,7 +1268,8 @@
  // BorderColor sets the color of the border.
  func (e *node) BorderColor(c Color) *node { e.borderC = c; return e }
@@ -37513,11 +37515,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/effect.go third_party/myg
  	switch len(r) {
  	case 1:
  		e.radius = [4]float32{r[0], r[0], r[0], r[0]}
-@@ -1243,20 +1308,54 @@
- 	}
+@@ -1244,20 +1309,63 @@
  	return e
  }
-+
+ 
 +// ForceRadius rounds the corners as Radius does, even under a theme's
 +// SquareCorners: for the few shapes a square theme still rounds.
 +func (e *node) ForceRadius(r ...float32) *node {
@@ -37530,11 +37531,12 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/effect.go third_party/myg
 +	return e
 +}
 +
-+// FlatShadows, while set, makes Shadow drop every blurred outer shadow: a
-+// flat theme parts its surfaces by hairlines and fills, not shadows. A
-+// shadow with no blur (a ring drawn by spread) is kept.
++// FlatShadows, while set, makes Shadow, FloatShadow and InsetShadow drop
++// every blurred shadow: a flat theme parts its surfaces, floating ones
++// included, by hairlines and fills, not shadows. A shadow with no blur (a
++// ring drawn by spread, a focus ring, a bevel) is kept.
 +var FlatShadows bool
- 
++
  // Shadow adds a box shadow, offset by x and y, blurred by blur and grown by
  // spread DIPs. As CSS's box-shadow, it shows only outside the box: a
  // translucent background does not show it through.
@@ -37542,35 +37544,44 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/effect.go third_party/myg
 +	if FlatShadows && blur > 0 {
 +		return e
 +	}
- 	e.shadows = append(e.shadows, shadow{x, y, blur, spread, c, false})
-+	return e
-+}
-+
-+// FloatShadow is Shadow for what floats over the window (a menu, a
-+// popover): kept while FlatShadows is set, as a flat theme still lifts them.
-+func (e *node) FloatShadow(x, y, blur, spread float32, c Color) *node {
 +	e.shadows = append(e.shadows, shadow{x, y, blur, spread, c, false})
 +	return e
 +}
 +
++// FloatShadow is Shadow for what floats over the window (a menu, a
++// popover). While FlatShadows is set its blur is dropped too: a flat theme
++// edges a floating panel with its border.
++func (e *node) FloatShadow(x, y, blur, spread float32, c Color) *node {
++	if FlatShadows && blur > 0 {
++		return e
++	}
+ 	e.shadows = append(e.shadows, shadow{x, y, blur, spread, c, false})
+ 	return e
+ }
+ 
 +// NoShadow drops the shadows, outer and inner, added so far, so that a
 +// later style (a theme's flat chrome) can replace them.
 +func (e *node) NoShadow() *node {
 +	e.shadows = e.shadows[:0]
- 	return e
- }
- 
++	return e
++}
++
  // InsetShadow adds an inner box shadow, as CSS's box-shadow: inset: offset
  // by x and y, blurred by blur and grown inward by spread DIPs. It shows
  // only inside the box's padding edge, within its border and rounded
 -// corners, above the background and below the content. Inner shadows
 -// stack in the order they are added, as outer ones do.
 +// corners, above the background and below the content. As in CSS, the
-+// first inner shadow added is painted on top.
++// first inner shadow added is painted on top. While FlatShadows is set, a
++// blurred one is dropped, as Shadow's.
  func (e *node) InsetShadow(x, y, blur, spread float32, c Color) *node {
++	if FlatShadows && blur > 0 {
++		return e
++	}
  	e.shadows = append(e.shadows, shadow{x, y, blur, spread, c, true})
  	return e
-@@ -1434,6 +1533,10 @@
+ }
+@@ -1434,6 +1542,10 @@
  // Ellipsis sets what ends text that MaxLines or SingleLine cuts, "…" by
  // default.
  func (e *node) Ellipsis(s string) *node { e.ellipsis = s; return e }
@@ -37581,7 +37592,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/effect.go third_party/myg
  
  // Label names the element for assistive technology and for finding it in
  // tests, when its text does not.
-@@ -1450,6 +1553,11 @@
+@@ -1450,6 +1562,11 @@
  	return e
  }
  

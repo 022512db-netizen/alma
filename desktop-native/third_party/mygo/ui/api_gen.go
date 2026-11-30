@@ -4566,7 +4566,8 @@ func (_handle Element) InputMethod(on bool) Element {
 // by x and y, blurred by blur and grown inward by spread DIPs. It shows
 // only inside the box's padding edge, within its border and rounded
 // corners, above the background and below the content. As in CSS, the
-// first inner shadow added is painted on top.
+// first inner shadow added is painted on top. While FlatShadows is set, a
+// blurred one is dropped, as Shadow's.
 func (_handle Element) InsetShadow(x float32, y float32, blur float32, spread float32, c Color) Element {
 	_node := _handle.node()
 	if _node == nil {
@@ -5894,7 +5895,8 @@ func (_handle Element) Settled(key any) bool {
 }
 
 // FloatShadow is Shadow for what floats over the window (a menu, a
-// popover): kept while FlatShadows is set, as a flat theme still lifts them.
+// popover). While FlatShadows is set its blur is dropped too: a flat theme
+// edges a floating panel with its border.
 func (_handle Element) FloatShadow(x float32, y float32, blur float32, spread float32, c Color) Element {
 	_node := _handle.node()
 	if _node == nil {

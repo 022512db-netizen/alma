@@ -561,7 +561,8 @@ func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
 	if p.Dark {
 		card.Background(p.Background.Mix(p.Sidebar, 0.8)).Border(1, ui.RGBA(255, 255, 255, 0.2))
 	} else {
-		card.Background(ui.Hex("#ffffff").Alpha(0.8)).Border(1, ui.RGBA(255, 255, 255, 0.3))
+		// Flat: no shadow lifts it (ui.FlatShadows), the --line hairline edges it.
+		card.Background(ui.Hex("#ffffff").Alpha(0.8)).Border(1, p.Border)
 	}
 	card.Children(func() {
 		drag := ui.Row(c).Height(39).Shrink(0).DragWindow().Justify(ui.End).AlignItems(ui.Center).Padding(0, sgStep12, 0, 0)
@@ -629,7 +630,11 @@ func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
 	if t.icon == nil {
 		h = 39.5 // the OpenClaw image is 20 tall
 	}
-	b := ui.ButtonBase(c.Key("nav-"+t.id)).Height(h).Padding(0, sgPagePadX).Gap(sgStep10).AlignItems(ui.Center).Label(name)
+	// Magpie's nav row: inset from the card's sides and rounded, so the open
+	// section is a soft pill, not a band cut square by the card's edges; the
+	// icon and name stay where they were.
+	b := ui.ButtonBase(c.Key("nav-"+t.id)).Height(h).Margin(0, sgStep8).Padding(0, sgPagePadX-sgStep8).Radius(mgRowRadius).
+		Gap(sgStep10).AlignItems(ui.Center).Label(name)
 	fg := p.SidebarForeground
 	switch {
 	case active:

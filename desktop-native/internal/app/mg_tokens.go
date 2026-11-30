@@ -37,14 +37,15 @@ func lineSoft(p *theme.Palette) ui.Color {
 }
 
 // sbOnLook is Magpie's open page in the sidebar: --card on the sidebar's
-// --bg, lifted by --seg-edge (a hairline ring and a 1px fall).
+// --bg. Dark lifts it by --seg-edge (a top light and a 1px fall); light has
+// no shadow at all, only a hairline ring round the white.
 func sbOnLook(row ui.Element, p *theme.Palette) {
 	row.Background(p.SidebarAccent)
 	if p.Dark {
 		row.InsetShadow(0, 0.5, 0, 0, ui.RGBA(255, 255, 255, 0.08)).FloatShadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.3))
 		return
 	}
-	row.FloatShadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.14)).Shadow(0, 0, 0, 0.5, ui.RGBA(0, 0, 0, 0.08))
+	row.Shadow(0, 0, 0, 1, ui.RGBA(0, 0, 0, 0.07))
 }
 
 // sbHoverFill is a sidebar row under the pointer: --pill on --bg.

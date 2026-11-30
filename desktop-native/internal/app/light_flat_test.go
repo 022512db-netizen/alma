@@ -1,0 +1,58 @@
+package app
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// The light look has no shadow at all: a menu's FloatShadow and a blurred
+// inset one are dropped as Shadow's are, so the floor under a popover stays
+// the window's white; a zero-blur ring (a hairline, a focus ring) is kept.
+func TestLightLookDropsEveryBlurredShadow(t *testing.T) {
+	defer func(v bool) { ui.FlatShadows = v }(ui.FlatShadows)
+	shot := func(flat bool) (under, ring uint32) {
+		ui.FlatShadows = flat
+		tt := ui.NewTester(func(c *ui.Context) {
+			ui.Box(c).Size(200, 200).Background(ui.Hex("#ffffff")).Children(func() {
+				ui.Box(c).Absolute().Left(40).Top(40).Size(80, 60).Background(ui.Hex("#ffffff")).
+					FloatShadow(0, 16, 44, 0, ui.RGBA(0, 0, 0, 0.5)).FloatShadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.3))
+				ui.Box(c).Absolute().Left(150).Top(40).Size(30, 30).Background(ui.Hex("#ffffff")).
+					Shadow(0, 0, 0, 2, ui.RGBA(0, 0, 0, 1))
+			})
+		}, 200, 200)
+		tt.Frame()
+		img := tt.Image()
+		r, _, _, _ := img.At(80, 112).RGBA() // 12px under the panel
+		g, _, _, _ := img.At(149, 55).RGBA() // in the ring left of the small box
+		return r >> 8, g >> 8
+	}
+	if under, _ := shot(false); under > 240 {
+		t.Fatalf("without FlatShadows the panel cast nothing (%d): the probe is off", under)
+	}
+	under, ring := shot(true)
+	if under < 254 {
+		t.Fatalf("light look: a popover's FloatShadow still greys the window under it (%d)", under)
+	}
+	if ring > 40 {
+		t.Fatalf("light look dropped a zero-blur ring too (%d): hairlines and focus rings must stay", ring)
+	}
+}
+
+// The conversation pane draws on white in the light look, beside the pale
+// grey sidebar, and the user's turn is the pill grey so it still shows.
+func TestLightCanvasPalette(t *testing.T) {
+	q := canvasPalette(paletteLight)
+	if q.Background != ui.Hex("#ffffff") {
+		t.Fatalf("light canvas %v, want white", q.Background)
+	}
+	if q.ChatUserBg == q.Background {
+		t.Fatal("the user's turn is white on the white canvas")
+	}
+	if paletteLight.Background == q.Background || paletteLight.Sidebar == q.Background {
+		t.Fatal("the window and sidebar must stay the pale grey that parts them from the canvas")
+	}
+	if canvasPalette(paletteDark) != paletteDark {
+		t.Fatal("dark must draw the pane in its own palette")
+	}
+}

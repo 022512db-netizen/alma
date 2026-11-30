@@ -12,6 +12,9 @@ import (
 // weight of each rich text span and its underline, and an effect (a
 // backdrop blur) as the frame's pixels.
 func TestFa3RenderSVGShadowsSpans(t *testing.T) {
+	// A light palette built by an earlier test leaves shadows off.
+	defer func(v bool) { ui.FlatShadows = v }(ui.FlatShadows)
+	ui.FlatShadows = false
 	red, blue := ui.RGB(220, 20, 30), ui.RGB(10, 40, 200)
 	svg := string(ui.RenderSVG(func(c *ui.Context) {
 		ui.Column(c).Fill().Background(ui.RGB(255, 255, 255)).Padding(24).Children(func() {

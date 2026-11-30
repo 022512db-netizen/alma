@@ -95,7 +95,10 @@ func (a *App) sbLayer(c *ui.Context, p *theme.Palette) {
 			a.sidebar(c, p, op)
 		})
 		if !w3On() { // sbFlat's hairline, where the sidebar meets the chat
-			ui.Box(c.Key("sbRule")).Absolute().Left(min(s.fv.layerW, w) + sidebarMargin - 1).Top(0).Bottom(0).Width(1).
+			// Flush with the pane's edge (mainLeft is w+10): one sidebarMargin
+			// in left a 3px sliver of window grey between the hairline and
+			// the light look's white canvas.
+			ui.Box(c.Key("sbRule")).Absolute().Left(min(s.fv.layerW, w) + 10 - 1).Top(0).Bottom(0).Width(1).
 				Background(p.SidebarBorder).Opacity(op).IgnoreInput(true)
 		}
 	})

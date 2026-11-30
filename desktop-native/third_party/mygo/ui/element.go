@@ -1321,9 +1321,10 @@ func (e *node) ForceRadius(r ...float32) *node {
 	return e
 }
 
-// FlatShadows, while set, makes Shadow drop every blurred outer shadow: a
-// flat theme parts its surfaces by hairlines and fills, not shadows. A
-// shadow with no blur (a ring drawn by spread) is kept.
+// FlatShadows, while set, makes Shadow, FloatShadow and InsetShadow drop
+// every blurred shadow: a flat theme parts its surfaces, floating ones
+// included, by hairlines and fills, not shadows. A shadow with no blur (a
+// ring drawn by spread, a focus ring, a bevel) is kept.
 var FlatShadows bool
 
 // Shadow adds a box shadow, offset by x and y, blurred by blur and grown by
@@ -1338,8 +1339,12 @@ func (e *node) Shadow(x, y, blur, spread float32, c Color) *node {
 }
 
 // FloatShadow is Shadow for what floats over the window (a menu, a
-// popover): kept while FlatShadows is set, as a flat theme still lifts them.
+// popover). While FlatShadows is set its blur is dropped too: a flat theme
+// edges a floating panel with its border.
 func (e *node) FloatShadow(x, y, blur, spread float32, c Color) *node {
+	if FlatShadows && blur > 0 {
+		return e
+	}
 	e.shadows = append(e.shadows, shadow{x, y, blur, spread, c, false})
 	return e
 }
@@ -1355,8 +1360,12 @@ func (e *node) NoShadow() *node {
 // by x and y, blurred by blur and grown inward by spread DIPs. It shows
 // only inside the box's padding edge, within its border and rounded
 // corners, above the background and below the content. As in CSS, the
-// first inner shadow added is painted on top.
+// first inner shadow added is painted on top. While FlatShadows is set, a
+// blurred one is dropped, as Shadow's.
 func (e *node) InsetShadow(x, y, blur, spread float32, c Color) *node {
+	if FlatShadows && blur > 0 {
+		return e
+	}
 	e.shadows = append(e.shadows, shadow{x, y, blur, spread, c, true})
 	return e
 }

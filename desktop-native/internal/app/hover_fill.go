@@ -35,8 +35,9 @@ func rowHover(p *theme.Palette) ui.Color {
 }
 
 // popShade and popShadeNear are Magpie's --shadow for what floats over the
-// window (a menu, a popover): a wide soft fall and a close one, kept by a
-// flat theme (FloatShadow) as nothing else parts a menu from what is under it.
+// window (a menu, a popover) in dark: a wide soft fall and a close one. The
+// light look is flat (ui.FlatShadows drops a FloatShadow's blur): a menu
+// there is parted by its 1px border alone.
 func popShade(p *theme.Palette) ui.Color {
 	if p.Dark {
 		return ui.RGBA(0, 0, 0, 0.55)
