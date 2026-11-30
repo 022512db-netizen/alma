@@ -34,7 +34,9 @@ type hdtState struct {
 	sweep   bool
 	screens map[string]*hdtScreenState
 	remotes map[string]*hdtRemoteState
-	sims    map[string]*hdtSimState
+	// selfShield: Alma's window is kept out of captures (hdtShieldSelf).
+	selfShield bool
+	sims       map[string]*hdtSimState
 	// remoteWin is the window each computer's Remote Screen shows alone (a
 	// browser a link was opened in there), 0 or absent for the whole
 	// screen; remoteOpening is the link being opened there meanwhile.
@@ -187,6 +189,9 @@ func (a *App) hdtSweep(hidden bool) bool {
 			continue
 		}
 		v.live.SetBackground(hidden)
+	}
+	if !s.hdtSelfShown() {
+		a.hdtShieldSelf(false)
 	}
 	for k, v := range s.browsers {
 		if v.seen < gen {

@@ -97,7 +97,7 @@ const (
 	slwFrameHostClass       = "ApplicationFrameWindow"
 	slwFrameHostCoreWindow  = "Windows.UI.Core.CoreWindow"
 	slwDIBSentinel          = 0x01_9B_57_13 // BGRA 13 57 9B 01: no window draws alpha 1
-	slwSrcCopy, slwCaptBlt  = 0x00CC0020, 0x40000000
+	slwSrcCopy              = 0x00CC0020    // no CAPTUREBLT: it flickers the pointer (slwShot)
 	slwHalftone             = 4
 	slwDINormal             = 3
 	slwMaxProcessPathLength = 1024
@@ -496,7 +496,7 @@ func slwWindowPixels(h uintptr, frame slwRect, w, ht int, cursor bool) ([]byte, 
 	}
 	if !printed {
 		if slwCall(slwStretchBlt, dst, 0, 0, uintptr(w), uintptr(ht),
-			screen, uintptr(frame.Left), uintptr(frame.Top), uintptr(srcW), uintptr(srcH), slwSrcCopy|slwCaptBlt) == 0 {
+			screen, uintptr(frame.Left), uintptr(frame.Top), uintptr(srcW), uintptr(srcH), slwSrcCopy) == 0 {
 			if slwCheckDesktop() != nil {
 				return nil, errSlwLocked
 			}

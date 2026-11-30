@@ -163,6 +163,7 @@ func (a *App) hdsRemoteScreen(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	tp.HostID, tp.HostName, tp.Remote, tp.Backend = sel.Host.ID, hdsHostName(sel.Host), sel.Host.Remote, sel.Store.Backend
 	hostID := sel.Host.ID
 	a.hdtRemoteScreen(c.Key("hds-remote-"+hostID), p, tp, func() {
+		a.hdtCloseRemote(hostID)
 		if a.canGoBack() {
 			a.goBack()
 			return

@@ -258,11 +258,15 @@ func slwShot(req slwShotRequest) ([]byte, int, int, error) {
 	defer slwDeleteObject.Call(dib)
 	old, _, _ := slwSelectObject.Call(mem, dib)
 	defer slwSelectObject.Call(mem, old)
-	const halftone, srcCopy, captureBlt = 4, 0x00CC0020, 0x40000000
+	// No CAPTUREBLT: with it, every grab hides and redraws the pointer, so
+	// a screen streamed at video rate made the cursor flicker on the
+	// computer itself (X: @Xezn_w). The DWM composes layered windows into
+	// the screen a plain blit reads (Windows 8 and later).
+	const halftone, srcCopy = 4, 0x00CC0020
 	slwSetStretchBltMode.Call(mem, halftone)
 	slwSetBrushOrgEx.Call(mem, 0, 0, 0)
 	if r, _, err := slwStretchBlt.Call(mem, 0, 0, uintptr(w), uintptr(h),
-		screen, uintptr(mon.Left), uintptr(mon.Top), uintptr(srcW), uintptr(srcH), srcCopy|captureBlt); r == 0 {
+		screen, uintptr(mon.Left), uintptr(mon.Top), uintptr(srcW), uintptr(srcH), srcCopy); r == 0 {
 		if slwCheckDesktop() != nil {
 			return nil, 0, 0, errSlwLocked
 		}

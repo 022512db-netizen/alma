@@ -30,7 +30,9 @@ type hdtRemoteState struct {
 	composing bool
 	seen      uint64
 	live      *herdr.ScreenLive
-	backend   *herdr.Backend
+	// self: this computer's own screen, shown on it.
+	self    bool
+	backend *herdr.Backend
 	// window is the window live shows alone, 0 for the whole screen.
 	window int
 	// display is the display asked for (0: the main one); quality the
@@ -76,7 +78,7 @@ func (a *App) hdtRemoteFor(pane *hdtPane) *hdtRemoteState {
 			stats = artPrefBool(hdtRemoteStatsPref, false)
 		}
 		q := hdtRemoteQualityID()
-		st = &hdtRemoteState{backend: pane.Backend, window: want, display: disp, quality: q}
+		st = &hdtRemoteState{backend: pane.Backend, window: want, display: disp, quality: q, self: !pane.Remote}
 		st.stats.on = stats
 		st.live = herdr.NewScreenLiveOn(pane.Backend, want, disp, hdtRemoteQuality(q), a.hdtRedraw, func(text string) {
 			a.update(func() { st.clip, st.clipNew = text, true })
@@ -84,8 +86,48 @@ func (a *App) hdtRemoteFor(pane *hdtPane) *hdtRemoteState {
 		s.remotes[pane.HostID] = st
 	}
 	st.seen = s.gen
+	if st.self {
+		a.hdtShieldSelf(true)
+	}
 	a.hdtStartSweep()
 	return st
+}
+
+// hdtShieldSelf keeps Alma's window out of the picture while this
+// computer's own screen is shown in it: otherwise the picture holds the
+// window holding the picture, a hall of mirrors (X: @Xezn_w). The
+// window stays on the screen in front of the user; only captures leave it
+// out (WDA_EXCLUDEFROMCAPTURE on Windows, sharingType none on macOS).
+func (a *App) hdtShieldSelf(on bool) {
+	s := a.hdt()
+	if s.selfShield == on || a.win == nil {
+		return
+	}
+	s.selfShield = on
+	a.win.SetContentProtection(on)
+}
+
+// hdtSelfShown says whether a stream of this computer's own screen is open.
+func (s *hdtState) hdtSelfShown() bool {
+	for _, v := range s.remotes {
+		if v.self {
+			return true
+		}
+	}
+	return false
+}
+
+// hdtCloseRemote ends host's screen at once, as its page is left: the
+// sweep's few seconds would go on capturing a screen nobody looks at.
+func (a *App) hdtCloseRemote(hostID string) {
+	s := a.hdt()
+	if st := s.remotes[hostID]; st != nil {
+		st.live.Close()
+		delete(s.remotes, hostID)
+	}
+	if !s.hdtSelfShown() {
+		a.hdtShieldSelf(false)
+	}
 }
 
 // hdtStill is the latest still, decoded once per frame from the wire.
