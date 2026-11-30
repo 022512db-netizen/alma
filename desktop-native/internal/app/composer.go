@@ -61,8 +61,8 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	// Concentric with the window's corner (n1_wincorners.go); the hero
 	// sits mid-page and keeps the chat composer's radius.
 	fb := form.Bounds()
-	if home {
-		fb = ui.Rect{}
+	if home || !a.qwQuickChat() {
+		fb = ui.Rect{} // in the messages' column (mainpane.go): clear of the window's corner
 	}
 	formR := n1ConcentricRadius(c, fb, 18.875)
 	form.Radius(formR)

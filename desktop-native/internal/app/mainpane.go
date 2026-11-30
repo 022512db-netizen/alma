@@ -72,7 +72,11 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 				return
 			}
 			a.chat(c, p, ts)
-			a.cgRevealFade(c, ui.Column(c).Shrink(0).Padding(0, 9.1, 9.75, 9.75), cgRevInput).Children(func() { // cg_reveal.go; p1: pb-3 is 9.75 (was 9.8)
+			col := ui.Column(c).Shrink(0).Padding(0, 9.1, 9.75, 9.75) // p1: pb-3 is 9.75 (was 9.8)
+			if !a.qwQuickChat() {
+				cmpInColumn(col, a.t2ListPadR(col, ts, cgListPadR))
+			}
+			a.cgRevealFade(c, col, cgRevInput).Children(func() { // cg_reveal.go
 				a.a1GenErrorBanner(c, p, ts) // a1_main.go: first in the composer column, as in Chat.tsx
 				a.cvIndAbove(c, p, ts)       // chatview_indicators.go
 				a.msgAboveComposer(c, p, ts)
@@ -736,4 +740,29 @@ func chatLoadDetail(ts *threadState) string {
 		return i18n.T("chat.loadNoServer", "Alma's server isn't answering. It may be restarting.")
 	}
 	return e
+}
+
+// The composer stands in the messages' column, as T3 Code's does (its
+// composer and messages share one --chat-content-max-width): its left edge
+// on the rows' (so its text starts where a reply's does), its right edge on
+// a user bubble's, which follows the dock opening (listR is the list's
+// right padding, t2_listpad.go), and a pb-4 of air under it rather than
+// hugging the window's bottom corner.
+const (
+	cmpColPadL = cgListPadL + 19.5 // the list's inset and a row's px
+	cmpColPadR = 39                // a row's right px, past the list's
+	cmpColPadB = 13                // pb-4
+)
+
+// A narrow pane (a small window, the dock open, a wide sidebar) gives the
+// composer's toolbar the room instead: below 720 it keeps the old 9.75
+// insets, from 960 it stands in the column, and between it eases from one
+// to the other, so a resize never makes it jump.
+func cmpInColumn(col ui.Element, listR float32) {
+	f := float32(1)
+	if w := col.Bounds().W; w > 0 {
+		f = min(max((w-720)/240, 0), 1)
+	}
+	lerp := func(a, b float32) float32 { return a + (b-a)*f }
+	col.Padding(0, lerp(9.1, listR+cmpColPadR), lerp(9.75, cmpColPadB), lerp(9.75, cmpColPadL))
 }
