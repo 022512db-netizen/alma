@@ -404,7 +404,8 @@
             "files": "个文件",
             "clickToEdit": "点击编辑",
             "steerHint": "插话 — 立即把这条消息注入正在生成的回答",
-            "steerError": "插话失败，无法引导当前回答"
+            "steerError": "插话失败，无法引导当前回答",
+            "count_one": "{{count}} 条待发送消息"
         },
         "renderFailed": {
             "title": "这条消息无法显示。",
@@ -842,7 +843,17 @@
         },
         "modelSelectorError": "模型选择器出错",
         "denialReasonPlaceholder": "输入拒绝原因...",
-        "downloadFile": "下载文件"
+        "downloadFile": "下载文件",
+        "attachFiles": "添加文件",
+        "noModelFound": "未找到模型。",
+        "noModelsFound": "未找到模型",
+        "pluginCommand": "插件命令",
+        "pluginCommandUnavailable": "插件命令 API 不可用",
+        "searchModels": "搜索模型...",
+        "voice": {
+            "pause": "暂停",
+            "play": "播放"
+        }
     },
     "reasoning": {
         "thinking": "思考中...",
@@ -942,7 +953,38 @@
             "updatesBadge": "插件更新 ({{count}})",
             "sidebarBadge": "在侧边栏显示插件更新徽标",
             "updatesAvailable": "{{count}} 个插件有可用更新",
-            "updateAll": "全部更新"
+            "updateAll": "全部更新",
+            "browseMarketplace": "浏览插件市场，找找插件",
+            "browseMarketplaceBtn": "浏览插件市场",
+            "chooseFolder": "选择…",
+            "configuration": "配置",
+            "configurePluginDesc": "配置插件设置",
+            "gitUrl": "Git 仓库地址",
+            "gitUrlHint": "输入包含该插件的 GitHub 或 Git 仓库地址",
+            "install": "安装",
+            "installPlugin": "安装插件",
+            "installPluginDesc": "从 URL、NPM 或本地文件夹安装插件",
+            "installed": "已安装",
+            "installing": "安装中...",
+            "local": "本地",
+            "localPath": "本地文件夹路径",
+            "localPathHint": "选择一个文件夹，或粘贴它的路径——其中必须有插件的 manifest.json",
+            "marketplace": "插件市场",
+            "marketplaceError": "插件市场加载失败",
+            "noPluginsFound": "未找到插件",
+            "noPluginsHint": "还没有安装插件",
+            "noPluginsInCategory": "这个分类下没有插件",
+            "npmPackage": "NPM 包名",
+            "npmPackageHint": "输入要安装的 NPM 包名",
+            "openFolder": "打开文件夹",
+            "permissions": "权限",
+            "permissionsHint": "点击授予或撤销权限",
+            "refresh": "刷新",
+            "retry": "重试",
+            "searchPlugins": "搜索插件...",
+            "uninstallConfirmTitle": "卸载插件",
+            "update": "更新",
+            "viewDetails": "查看详情"
         },
         "title": "设置",
         "searchSettings": "搜索",
@@ -974,7 +1016,8 @@
         "appearance": {
             "light": "浅色",
             "dark": "深色",
-            "system": "跟随系统"
+            "system": "跟随系统",
+            "sidebarProject": "项目"
         },
         "appIcon": {
             "title": "应用图标",
@@ -997,7 +1040,8 @@
             "hideMenuBarIconDesc": "从菜单栏移除 Alma。仍可通过 Dock 图标和快速对话快捷键打开应用，因此不能与隐藏 Dock 图标同时启用",
             "hideTrayIcon": "隐藏系统托盘图标",
             "hideTrayIconDesc": "从系统托盘移除 Alma；仍可通过任务栏和快速对话快捷键打开应用",
-            "trayDescription": "启用时，点击关闭按钮将隐藏应用到系统托盘而不是退出"
+            "trayDescription": "启用时，点击关闭按钮将隐藏应用到系统托盘而不是退出",
+            "dockIconWithWindows": "有窗口打开时在程序坞中显示"
         },
         "quickChat": {
             "title": "快速对话",
@@ -1237,8 +1281,11 @@
                 "previewSkipped": "预览跳过：{{reason}}",
                 "previewClose": "关闭预览",
                 "restoreMergedNotice": "此条记忆曾被合并到一条仍在使用的合成记忆里：\"{{content}}\"。如果不再需要，可手动删除该合成项。",
-                "archiveChain": "→ {{visible}}（链深度 {{depth}}）"
-            }
+                "archiveChain": "→ {{visible}}（链深度 {{depth}}）",
+                "timePicker": "显示时间选择器"
+            },
+            "durabilitySwitch": "点击切换",
+            "updateFailed": "无法更新记忆"
         },
         "prompts": {
             "title": "快捷提示",
@@ -1611,7 +1658,15 @@
                 "promptPlaceholder": "随选中内容一起发出的提示语，如：解释一下这段是什么意思",
                 "add": "添加按钮"
             },
-            "hashlineEditLabel": "Hashline 编辑模式（实验性）"
+            "hashlineEditLabel": "Hashline 编辑模式（实验性）",
+            "listUnpickedSkills": {
+                "title": "列出未选中技能的名称",
+                "desc": "让 AI 能加载自动选择漏掉的技能"
+            },
+            "skillModel": {
+                "title": "技能模型",
+                "desc": "为每条消息挑选技能"
+            }
         },
         "ui": {
             "title": "用户界面",
@@ -2392,7 +2447,14 @@
             "remoteConfiguration": "远程配置",
             "endpointUrlDesc": "MCP 服务器的 HTTP 端点 URL",
             "failedAddServer": "添加服务器失败",
-            "failedSave": "保存失败"
+            "failedSave": "保存失败",
+            "binaryContent": "无法显示二进制内容",
+            "noResources": "没有可用的资源",
+            "resources": "MCP 资源",
+            "resourcesDescription": "浏览并查看已连接 MCP 服务器提供的资源",
+            "resourcesLabel": "个资源",
+            "selectResource": "选择要查看的资源",
+            "viewResources": "资源"
         },
         "themeConfig": {
             "title": "配色方案",
@@ -2541,7 +2603,10 @@
             "empty": "没有定时任务",
             "emptyHint": "让 Agent 按计划做事即可创建，例如“每天早上 9 点总结我的收件箱”。",
             "deleteTitle": "删除这个定时任务？",
-            "deleteDesc": "它不会再运行。已经写出的对话会保留。"
+            "deleteDesc": "它不会再运行。已经写出的对话会保留。",
+            "move": "移到其他对话",
+            "moveEmpty": "没有对话",
+            "moveSearch": "搜索对话"
         },
         "hooks": {
             "title": "钩子",
@@ -3531,7 +3596,14 @@
         "submit": "提交",
         "input": "输入",
         "saving": "保存中…",
-        "closeEsc": "关闭 (Esc)"
+        "closeEsc": "关闭 (Esc)",
+        "download": "下载",
+        "fullscreen": "全屏",
+        "mute": "静音",
+        "play": "播放",
+        "remove": "移除",
+        "retry": "重试",
+        "uninstall": "卸载"
     },
     "phone": {
         "drawer": {
@@ -3669,7 +3741,8 @@
             "incognito": "开启隐身模式",
             "disableIncognito": "关闭隐身模式",
             "selectMode": "选择模式",
-            "delete": "删除"
+            "delete": "删除",
+            "showInProject": "在项目中显示"
         },
         "pinned": {
             "title": "置顶",
@@ -3742,7 +3815,8 @@
             "working": "工作中...",
             "showAll": "显示全部 · 还有 {{count}} 条",
             "emptyProjects": "{{count}} 个空项目",
-            "showRecent": "只看最近"
+            "showRecent": "只看最近",
+            "noThreads": "还没有对话"
         },
         "hideExternalChats": "隐藏外部对话",
         "showExternalChats": "显示外部对话"
@@ -3822,7 +3896,9 @@
         "sourceAutoHint": "点击识别出的区域即可打码",
         "sourceDraw": "手动划选",
         "sourceDrawHint": "拖拽任意区域打码，识别区内也可以",
-        "regionHintDraw": "拖拽划选任意区域打码——识别块此时不抢指针"
+        "regionHintDraw": "拖拽划选任意区域打码——识别块此时不抢指针",
+        "hidden": "Alma 窗口已隐藏，请先显示它再试",
+        "minimized": "Alma 窗口已最小化，请先恢复它再试"
     },
     "liveCoding": {
         "title": "现场编程",
@@ -3990,7 +4066,11 @@
             "pasteToAdd": "从剪贴板粘贴以添加更多图片",
             "clickToReplace": "点击图片以替换",
             "retrying": "正在重试获取图片 ({{count}}/{{max}})...",
-            "maxRetriesReached": "达到最大重试次数后仍未生成图片"
+            "maxRetriesReached": "达到最大重试次数后仍未生成图片",
+            "date": "日期",
+            "dateClear": "清除",
+            "dateToday": "今天",
+            "showCalendar": "显示日期选择器"
         },
         "history": {
             "title": "历史记录",
@@ -4069,7 +4149,8 @@
         "noMatches": "没有匹配的文件",
         "collapseAll": "折叠全部文件夹",
         "expandAll": "展开全部文件夹",
-        "resultLimit": "仅显示前 {{count}} 个匹配项，请继续输入以缩小范围。"
+        "resultLimit": "仅显示前 {{count}} 个匹配项，请继续输入以缩小范围。",
+        "collapse": "收起文件浏览器"
     },
     "projectCard": {
         "brief": "这个项目是什么",
@@ -4263,7 +4344,9 @@
             "empty": "还没有置顶对象，在下方搜索并添加。",
             "searchPlaceholder": "搜索要置顶的对象（技能、Agent、文件、主机……）",
             "saving": "保存中…"
-        }
+        },
+        "autoWorktreeBaseBranch": "基础分支",
+        "refresh": "刷新"
     },
     "github": {
         "notInstalled": "GitHub CLI 未安装",
@@ -4387,7 +4470,8 @@
         "waiting": "等待你的回答…",
         "yourAnswer": "你的选择",
         "dismissed": "已取消",
-        "goToQuestion": "跳转到第 {{index}} 题"
+        "goToQuestion": "跳转到第 {{index}} 题",
+        "responseFailed": "无法提交你的回答，请重新连接后再试。"
     },
     "commandPalette": {
         "openBeside": "在侧边分屏打开",
@@ -4595,7 +4679,8 @@
         "resetScores": "重置成绩",
         "congratulations": "恭喜",
         "fastestTime": "你创造了{{level}}的最快纪录。",
-        "enterName": "请输入你的名字："
+        "enterName": "请输入你的名字：",
+        "seconds_one": "{{count}} 秒"
     },
     "activity": {
         "verbAsk": {
@@ -4685,7 +4770,8 @@
             "hideSteps": "收起步骤",
             "hideComposer": "隐藏输入框",
             "showComposer": "显示输入框"
-        }
+        },
+        "followingThread": "正在跟随对话"
     },
     "infographic": {
         "zoomIn": "放大",
@@ -5028,7 +5114,11 @@
         "externalFileHint": "该文件在项目目录之外。Agent 可以读取和修改它，但它不属于本项目：不会出现在 @文件 中，也不能在这里编辑。",
         "missingFileTitle": "文件已被移动或删除",
         "missingFileHint": "这个路径下已经没有它了。如果是被移动了，请在文件树里重新打开。",
-        "missingFileShowFiles": "显示文件树"
+        "missingFileShowFiles": "显示文件树",
+        "createBranch": "新建分支",
+        "deleteBranch": "删除分支",
+        "maximize": "最大化",
+        "selectModelFirst": "请先选择模型，再发送修改。"
     },
     "quickChat": {
         "selectModel": "选择模型...",
@@ -5652,7 +5742,8 @@
             "channelsHint": "每位成员都能看到所有频道。",
             "posts_other": "{{count}} 条消息",
             "newChannelPlaceholder": "新频道"
-        }
+        },
+        "title": "团队"
     },
     "remoteChat": {
         "fileFailed": "无法从 %[2]s 获取 %[1]q：%[3]v",
@@ -5833,7 +5924,8 @@
             "pinned": "已置顶",
             "searchChats": "搜索对话",
             "noMatches": "没有匹配的对话",
-            "queuePill": "{{blocked}} 个等你处理，{{done}} 个已完成"
+            "queuePill": "{{blocked}} 个等你处理，{{done}} 个已完成",
+            "mutedMark": "已静音"
         },
         "scrub": {
             "label": "按时间和项目跳转",
@@ -5973,6 +6065,8 @@
             "qHD": "高清",
             "qNative": "原始",
             "display": "显示器",
+            "workspace": "工作区 {{name}}",
+            "workspaceApps": "工作区 {{name}}：{{apps}}",
             "sendKeys": "发送按键",
             "appSwitcher": "切换应用 (⌘Tab)",
             "spotlight": "聚焦搜索 (⌘空格)",
@@ -6013,7 +6107,8 @@
             "back": "返回 (⌘⌫)",
             "homeAndroid": "主屏幕",
             "recents": "最近任务",
-            "power": "电源键"
+            "power": "电源键",
+            "resize": "调整大小"
         },
         "pane": {
             "chat": "对话",
@@ -6128,7 +6223,8 @@
             "changed": "电脑上的问题已经变了，没有发送任何内容。",
             "command": "命令",
             "showAll": "展开全部（{{count}} 行）",
-            "showLess": "收起"
+            "showLess": "收起",
+            "cancel": "取消（Esc）"
         },
         "screen": {
             "loading": "正在读取屏幕…",
@@ -6194,6 +6290,14 @@
             "staged": "已加入消息，按回车发给 agent",
             "sendFailed": "没能发给 agent：{{error}}",
             "stillSending": "上一条还在发送，等它发完再发这一条。"
+        },
+        "pr": {
+            "fixCI": "修复 CI",
+            "merge": "合并 PR…",
+            "mergeAction": "合并",
+            "mergeTitle": "合并拉取请求 #{{number}}？",
+            "merged": "已合并拉取请求 #{{number}}",
+            "open": "打开 PR #{{number}}"
         }
     },
     "themePicker": {
@@ -6221,7 +6325,12 @@
         "loadFailedUnknown": "页面没有加载出来。",
         "tryAgain": "重试",
         "remoteUnreachable": "无法通过 {{name}} 浏览网页",
-        "throughRemote": "通过 {{name}} 的网络访问"
+        "throughRemote": "通过 {{name}} 的网络访问",
+        "certTrust": "信任并加载",
+        "certTrustDetail": "只在你自己运行的服务器上信任它，比如本地开发服务器。Alma 在退出前都会对这个地址信任该证书。",
+        "certUntrusted": "{{origin}} 的证书不受信任",
+        "downloadFailed": "下载失败",
+        "downloaded": "已下载"
     },
     "outputs": {
         "files": "产物",
@@ -6332,5 +6441,28 @@
             "toolAuto": "工具模型，自动选择"
         },
         "noModel": "没有可用的翻译模型：请先设置工具模型"
+    },
+    "imagePreview": {
+        "dragToPan": "拖动以平移",
+        "reset": "重置",
+        "zoomIn": "放大",
+        "zoomOut": "缩小"
+    },
+    "mx": {
+        "saveImageFailed": "保存图片失败"
+    },
+    "mz": {
+        "showMore": "再显示 {{count}} 个",
+        "usedSources": "引用了 {{count}} 个来源"
+    },
+    "notifications": {
+        "openConversation": "打开对话"
+    },
+    "plugins": {
+        "working": "处理中…"
+    },
+    "streamdown": {
+        "copyTable": "复制表格",
+        "downloadTable": "下载表格"
     }
 }

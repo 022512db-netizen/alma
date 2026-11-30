@@ -404,7 +404,8 @@
             "files": "ファイル",
             "clickToEdit": "クリックして編集",
             "steerHint": "介入 — このメッセージを生成中の応答に今すぐ差し込みます",
-            "steerError": "現在の応答への介入に失敗しました"
+            "steerError": "現在の応答への介入に失敗しました",
+            "count_one": "{{count}} 件の待機中メッセージ"
         },
         "renderFailed": {
             "title": "このメッセージを表示できませんでした。",
@@ -802,7 +803,26 @@
         "queueMessage": "キューに追加",
         "queueMessageHint": "キューに追加 — 「介入」で今すぐ現在の応答に差し込むか、ターン終了後に自動送信",
         "crew": {
-            "jumpToWork": "スレッドで見る"
+            "jumpToWork": "スレッドで見る",
+            "attempt": "試行",
+            "completed": "完了",
+            "contract": "契約",
+            "contracting": "契約中",
+            "criteria": "基準",
+            "delegated": "委任済み",
+            "evaluating": "評価中",
+            "evaluation": "評価",
+            "failed": "失敗",
+            "generating": "構築中",
+            "handoff": "引き継ぎ",
+            "handoffs": "引き継ぎ",
+            "harnessMode": "スプリントハーネス",
+            "planning": "計画中",
+            "run": "実行",
+            "running": "実行中",
+            "spawned": "起動済み",
+            "summary": "{{missions}} 件のミッション、{{runs}} 回の実行、{{active}} 件が進行中",
+            "title": "クルー"
         },
         "permissionRequest": "権限リクエスト",
         "systemNote": "システムノート",
@@ -814,7 +834,17 @@
         },
         "modelSelectorError": "モデルセレクターエラー",
         "denialReasonPlaceholder": "拒否理由を入力...",
-        "downloadFile": "ファイルをダウンロード"
+        "downloadFile": "ファイルをダウンロード",
+        "attachFiles": "ファイルを添付",
+        "noModelFound": "モデルが見つかりません。",
+        "noModelsFound": "モデルが見つかりません",
+        "pluginCommand": "プラグインコマンド",
+        "pluginCommandUnavailable": "プラグインコマンド API は利用できません",
+        "searchModels": "モデルを検索...",
+        "voice": {
+            "pause": "一時停止",
+            "play": "再生"
+        }
     },
     "reasoning": {
         "thinking": "考え中...",
@@ -904,7 +934,49 @@
                     "label": "コーダー",
                     "desc": "実装中心：コードの変更、修正、検証。"
                 }
-            }
+            },
+            "addCustom": "カスタム",
+            "allowDelegation": "サブエージェント間の委任を許可",
+            "allowDelegationDesc": "ロスターをサブエージェントのプロンプトに注入し、ほかのスペシャリストに作業を引き継げるようにします。",
+            "availableForRouting": "ルーティング対象",
+            "availableForRoutingDesc": "無効なエージェントはロスターに残りますが、委任先にはなりません。",
+            "controlRingDesc": "アプリ全体でオーケストレーションを有効にし、起動したサブエージェントがほかのエージェントに自動で委任できるかを決めます。",
+            "delegatesTo": "委任先",
+            "delegatesToDesc": "これらのリンクは、スペシャリストのプロンプトで明示的な引き継ぎ候補になります。",
+            "deleteAgent": "エージェントを削除",
+            "disabledPill": "一時停止中",
+            "enabled": "管理エージェントを有効にする",
+            "enabledDesc": "管理されたクルーを Alma と Task のルーティングに公開します。",
+            "executionMode": "実行モード",
+            "focusAreas": "得意分野",
+            "focusAreasDesc": "専門分野を 1 行に 1 つずつ書くと、Alma がより確実に作業を振り分けられます。",
+            "modelDefaultsGroup": "デフォルト",
+            "name": "名前",
+            "noModels": "モデルが見つかりません",
+            "preferredModel": "優先モデル",
+            "preferredModelDesc": "空のままにすると、親の会話のモデルを引き継ぎます。",
+            "preferredModelEffortDesc": "推論モデルはここで思考レベルも指定できます。現在の動作を保つには、プロバイダーのデフォルトのままにしてください。",
+            "preferredModelPlaceholder": "親の会話のモデルを引き継ぐ",
+            "profileFast": "高速",
+            "profileFastDesc": "Fast ティアのあるモデルで有効です。デフォルトは概要の「サブエージェントで高速」に従います。",
+            "profileFastInherit": "サブエージェントのデフォルトを使用",
+            "prompt": "スペシャリストプロンプト",
+            "promptDesc": "Task の agent_id ルーティングでこのプロファイルが呼び出されたときに、この指示が注入されます。",
+            "reasoningEffortDefault": "プロバイダーのデフォルト",
+            "resetBuiltIn": "組み込みにリセット",
+            "restoreBuiltIns": "復元",
+            "rosterTitle": "クルー名簿",
+            "searchModels": "モデルを検索...",
+            "status": "利用可否",
+            "subagentFast": "サブエージェントで高速",
+            "subagentFastDesc": "Fast ティアのあるモデルで有効です。Fast はプランの上限を早く消費します。",
+            "subagentFastInherit": "チャットに従う",
+            "subagentFastOff": "オフ",
+            "subagentFastOn": "オン",
+            "summary": "ミッション概要",
+            "summaryDesc": "このエージェントが担当することを端的に 1 文で。",
+            "title": "エージェント",
+            "unavailableModelGroup": "利用不可"
         },
         "personal": {
             "unavailable": "パーソナルエージェントを利用できません。Alma を再起動してください。",
@@ -985,7 +1057,38 @@
             "updatesBadge": "プラグイン更新 ({{count}})",
             "sidebarBadge": "サイドバーにプラグイン更新バッジを表示",
             "updatesAvailable": "{{count}} 件のプラグインに更新があります",
-            "updateAll": "すべて更新"
+            "updateAll": "すべて更新",
+            "browseMarketplace": "マーケットプレイスでプラグインを探す",
+            "browseMarketplaceBtn": "マーケットプレイスを見る",
+            "chooseFolder": "選択…",
+            "configuration": "設定",
+            "configurePluginDesc": "プラグインの設定を構成",
+            "gitUrl": "Git リポジトリ URL",
+            "gitUrlHint": "プラグインを含む GitHub または Git リポジトリの URL を入力",
+            "install": "インストール",
+            "installPlugin": "プラグインをインストール",
+            "installPluginDesc": "URL、NPM、またはローカルフォルダーからプラグインをインストール",
+            "installed": "インストール済み",
+            "installing": "インストール中...",
+            "local": "ローカル",
+            "localPath": "ローカルフォルダーのパス",
+            "localPathHint": "フォルダーを選ぶか、パスを貼り付けてください。プラグインの manifest.json が含まれている必要があります",
+            "marketplace": "マーケットプレイス",
+            "marketplaceError": "マーケットプレイスを読み込めませんでした",
+            "noPluginsFound": "プラグインが見つかりません",
+            "noPluginsHint": "まだプラグインはインストールされていません",
+            "noPluginsInCategory": "このカテゴリにはプラグインがありません",
+            "npmPackage": "NPM パッケージ名",
+            "npmPackageHint": "インストールする NPM パッケージ名を入力",
+            "openFolder": "フォルダーを開く",
+            "permissions": "権限",
+            "permissionsHint": "クリックして権限を付与または取り消す",
+            "refresh": "更新",
+            "retry": "再試行",
+            "searchPlugins": "プラグインを検索...",
+            "uninstallConfirmTitle": "プラグインをアンインストール",
+            "update": "アップデート",
+            "viewDetails": "詳細を表示"
         },
         "title": "設定",
         "searchSettings": "検索",
@@ -1017,7 +1120,8 @@
         "appearance": {
             "light": "ライト",
             "dark": "ダーク",
-            "system": "システムに従う"
+            "system": "システムに従う",
+            "sidebarProject": "プロジェクト"
         },
         "appIcon": {
             "title": "アプリアイコン",
@@ -1040,7 +1144,8 @@
             "hideMenuBarIconDesc": "メニューバーから Alma を取り除きます。Dock アイコンとクイックチャットのショートカットからは引き続き開けるため、Dock アイコンの非表示とは併用できません",
             "hideTrayIcon": "システムトレイアイコンを非表示",
             "hideTrayIconDesc": "システムトレイから Alma を取り除きます。タスクバーとクイックチャットのショートカットからは引き続き開けます",
-            "trayDescription": "有効にすると、閉じるボタンをクリックした際に終了ではなくシステムトレイに隠します"
+            "trayDescription": "有効にすると、閉じるボタンをクリックした際に終了ではなくシステムトレイに隠します",
+            "dockIconWithWindows": "ウィンドウが開いている間は Dock に表示"
         },
         "openWindow": "設定ウィンドウを開く",
         "dataSecure": "すべての設定はリアルタイムでローカルに保存され、データは完全にプライベートで安全です。",
@@ -1275,8 +1380,11 @@
                 "previewSkipped": "プレビューをスキップ: {{reason}}",
                 "previewClose": "プレビューを閉じる",
                 "restoreMergedNotice": "このメモリは以前、現在もライブで存在するマージ済みエントリ「{{content}}」に統合されました。必要なければ手動で削除してください。",
-                "archiveChain": "→ {{visible}} (チェーン深度 {{depth}})"
-            }
+                "archiveChain": "→ {{visible}} (チェーン深度 {{depth}})",
+                "timePicker": "時刻ピッカーを表示"
+            },
+            "durabilitySwitch": "クリックで切り替え",
+            "updateFailed": "メモリを更新できませんでした"
         },
         "prompts": {
             "title": "プロンプト",
@@ -1510,7 +1618,16 @@
                 "promptPlaceholder": "選択内容と一緒に送るプロンプト（例：この部分の意味を説明して）",
                 "add": "ボタンを追加"
             },
-            "hashlineEditLabel": "Hashline 編集モード（実験的）"
+            "hashlineEditLabel": "Hashline 編集モード（実験的）",
+            "autoCollapseReasoning": "推論プロセスを自動で折りたたむ",
+            "listUnpickedSkills": {
+                "title": "選ばれなかったスキルを名前で一覧表示",
+                "desc": "自動選択で漏れたスキルを AI が読み込めるようにします"
+            },
+            "skillModel": {
+                "title": "スキルモデル",
+                "desc": "メッセージごとにスキルを選びます"
+            }
         },
         "ui": {
             "title": "ユーザーインターフェース",
@@ -2283,7 +2400,14 @@
             "remoteConfiguration": "リモート設定",
             "endpointUrlDesc": "MCP サーバーの HTTP エンドポイント URL",
             "failedAddServer": "サーバーの追加に失敗",
-            "failedSave": "保存に失敗"
+            "failedSave": "保存に失敗",
+            "binaryContent": "バイナリコンテンツは表示できません",
+            "noResources": "利用可能なリソースはありません",
+            "resources": "MCP リソース",
+            "resourcesDescription": "接続中の MCP サーバーのリソースを閲覧・表示します",
+            "resourcesLabel": "件のリソース",
+            "selectResource": "表示するリソースを選択",
+            "viewResources": "リソース"
         },
         "themeConfig": {
             "title": "カラースキーム",
@@ -2432,7 +2556,10 @@
             "empty": "スケジュールタスクはありません",
             "emptyHint": "エージェントに「毎朝 9 時に受信箱を要約して」のように頼むと作成されます。",
             "deleteTitle": "このスケジュールタスクを削除しますか？",
-            "deleteDesc": "今後は実行されません。作成済みのスレッドは残ります。"
+            "deleteDesc": "今後は実行されません。作成済みのスレッドは残ります。",
+            "move": "別の会話に移動",
+            "moveEmpty": "会話がありません",
+            "moveSearch": "会話を検索"
         },
         "hooks": {
             "title": "フック",
@@ -3289,6 +3416,10 @@
             "hashline": "編集は正確なテキストではなく LINE#HASH タグを参照",
             "autoCompact": "コンテキストが埋まると古いターンを要約",
             "keepRecent": "そのまま残す最近のターン数（2〜20）"
+        },
+        "quickChat": {
+            "hideOnBlur": "フォーカスが外れたらクイックチャットを隠す",
+            "title": "クイックチャット"
         }
     },
     "main": {
@@ -3422,7 +3553,14 @@
         "submit": "送信",
         "input": "入力",
         "saving": "保存中…",
-        "closeEsc": "閉じる (Esc)"
+        "closeEsc": "閉じる (Esc)",
+        "download": "ダウンロード",
+        "fullscreen": "全画面表示",
+        "mute": "ミュート",
+        "play": "再生",
+        "remove": "削除",
+        "retry": "再試行",
+        "uninstall": "アンインストール"
     },
     "phone": {
         "drawer": {
@@ -3562,7 +3700,8 @@
             "incognito": "シークレットモードを有効化",
             "disableIncognito": "シークレットモードを無効化",
             "selectMode": "選択モード",
-            "delete": "削除"
+            "delete": "削除",
+            "showInProject": "プロジェクトで表示"
         },
         "pinned": {
             "title": "ピン留め",
@@ -3635,7 +3774,8 @@
             "working": "作業中...",
             "showAll": "すべて表示 · 他 {{count}} 件",
             "emptyProjects": "空のプロジェクト {{count}} 件",
-            "showRecent": "最近のみ表示"
+            "showRecent": "最近のみ表示",
+            "noThreads": "まだスレッドはありません"
         }
     },
     "windowControls": {
@@ -3713,7 +3853,9 @@
         "sourceAutoHint": "検出された領域をクリックしてマスク",
         "sourceDraw": "手描き",
         "sourceDrawHint": "ドラッグで任意の領域をマスク（検出領域の一部も可）",
-        "regionHintDraw": "ドラッグで任意の領域をマスク — 検出領域は邪魔をしません"
+        "regionHintDraw": "ドラッグで任意の領域をマスク — 検出領域は邪魔をしません",
+        "hidden": "Alma のウィンドウが非表示です。表示してからもう一度お試しください",
+        "minimized": "Alma のウィンドウが最小化されています。元に戻してからもう一度お試しください"
     },
     "liveCoding": {
         "title": "ライブコーディング",
@@ -3881,7 +4023,11 @@
             "pasteToAdd": "クリップボードから貼り付けて画像を追加",
             "clickToReplace": "クリックして画像を置換",
             "retrying": "画像取得をリトライ中 ({{count}}/{{max}})...",
-            "maxRetriesReached": "最大リトライ回数に達しましたが画像が生成されませんでした"
+            "maxRetriesReached": "最大リトライ回数に達しましたが画像が生成されませんでした",
+            "date": "日付",
+            "dateClear": "クリア",
+            "dateToday": "今日",
+            "showCalendar": "日付ピッカーを表示"
         },
         "history": {
             "title": "履歴",
@@ -3960,7 +4106,8 @@
         "noMatches": "一致するファイルはありません",
         "collapseAll": "すべてのフォルダを折りたたむ",
         "expandAll": "すべてのフォルダを展開",
-        "resultLimit": "最初の {{count}} 件を表示しています。検索語を追加して絞り込んでください。"
+        "resultLimit": "最初の {{count}} 件を表示しています。検索語を追加して絞り込んでください。",
+        "collapse": "エクスプローラーを折りたたむ"
     },
     "projectCard": {
         "brief": "このプロジェクトとは",
@@ -4154,7 +4301,9 @@
             "empty": "まだピン留めがありません。下で検索して追加してください。",
             "searchPlaceholder": "ピン留めするオブジェクトを検索（スキル、エージェント、ファイルなど）",
             "saving": "保存中…"
-        }
+        },
+        "autoWorktreeBaseBranch": "ベースブランチ",
+        "refresh": "更新"
     },
     "github": {
         "notInstalled": "GitHub CLIがインストールされていません",
@@ -4229,7 +4378,8 @@
         "waiting": "回答を待っています…",
         "yourAnswer": "あなたの回答",
         "dismissed": "スキップ済み",
-        "goToQuestion": "質問{{index}}へ移動"
+        "goToQuestion": "質問{{index}}へ移動",
+        "responseFailed": "回答を送信できませんでした。再接続してもう一度お試しください。"
     },
     "commandPalette": {
         "openBeside": "横に分割して開く",
@@ -4437,7 +4587,8 @@
         "resetScores": "記録をリセット",
         "congratulations": "おめでとうございます",
         "fastestTime": "{{level}}の最速記録を達成しました。",
-        "enterName": "名前を入力してください："
+        "enterName": "名前を入力してください：",
+        "seconds_one": "{{count}} 秒"
     },
     "taskTool": {
         "pending": "待機中",
@@ -4541,7 +4692,8 @@
             "hideSteps": "ステップを隠す",
             "hideComposer": "コンポーザーを隠す",
             "showComposer": "コンポーザーを表示"
-        }
+        },
+        "followingThread": "スレッドを追跡中"
     },
     "infographic": {
         "zoomIn": "拡大",
@@ -4884,7 +5036,11 @@
         "externalFileHint": "このファイルはプロジェクトの外にあります。エージェントは読み書きできますが、プロジェクトの一部ではありません: @ には表示されず、ここでは編集できません。",
         "missingFileTitle": "ファイルは移動または削除されました",
         "missingFileHint": "このパスにはもうありません。移動された場合は、ファイルツリーから開き直してください。",
-        "missingFileShowFiles": "ファイルツリーを表示"
+        "missingFileShowFiles": "ファイルツリーを表示",
+        "createBranch": "ブランチを作成",
+        "deleteBranch": "ブランチを削除",
+        "maximize": "最大化",
+        "selectModelFirst": "先にモデルを選択してから、編集内容を送信してください。"
     },
     "quickChat": {
         "selectModel": "モデルを選択...",
@@ -5536,7 +5692,8 @@
             "channelsHint": "すべてのメンバーがすべてのチャンネルを見られます。",
             "posts_other": "{{count}} 件の投稿",
             "newChannelPlaceholder": "新しいチャンネル"
-        }
+        },
+        "title": "チーム"
     },
     "remoteChat": {
         "fileFailed": "%[2]s から %[1]q を取得できませんでした：%[3]v",
@@ -5717,7 +5874,8 @@
             "pinned": "ピン留め",
             "searchChats": "チャットを検索",
             "noMatches": "一致するチャットはありません",
-            "queuePill": "{{blocked}} 件が対応待ち、{{done}} 件が完了"
+            "queuePill": "{{blocked}} 件が対応待ち、{{done}} 件が完了",
+            "mutedMark": "ミュート中"
         },
         "scrub": {
             "label": "時間とプロジェクトで移動",
@@ -5899,7 +6057,8 @@
             "back": "戻る (⌘⌫)",
             "homeAndroid": "ホーム",
             "recents": "最近使ったアプリ",
-            "power": "電源ボタン"
+            "power": "電源ボタン",
+            "resize": "サイズ変更"
         },
         "pane": {
             "chat": "チャット",
@@ -6014,7 +6173,8 @@
             "changed": "コンピュータ側で質問が変わりました。何も送信していません。",
             "command": "コマンド",
             "showAll": "すべて表示（{{count}} 行）",
-            "showLess": "折りたたむ"
+            "showLess": "折りたたむ",
+            "cancel": "キャンセル（Esc）"
         },
         "screen": {
             "loading": "画面を読み込み中…",
@@ -6080,6 +6240,14 @@
             "staged": "メッセージに追加しました。Return でエージェントに送信します",
             "sendFailed": "エージェントに送れませんでした：{{error}}",
             "stillSending": "前のメッセージをまだ送信中です。送信が終わってから送ってください。"
+        },
+        "pr": {
+            "fixCI": "CI を修正",
+            "merge": "PR をマージ…",
+            "mergeAction": "マージ",
+            "mergeTitle": "プルリクエスト #{{number}} をマージしますか？",
+            "merged": "プルリクエスト #{{number}} をマージしました",
+            "open": "PR #{{number}} を開く"
         }
     },
     "themePicker": {
@@ -6107,7 +6275,12 @@
         "loadFailedUnknown": "ページを読み込めませんでした。",
         "tryAgain": "再試行",
         "remoteUnreachable": "{{name}} 経由でページを開けません",
-        "throughRemote": "{{name}} のネットワーク経由"
+        "throughRemote": "{{name}} のネットワーク経由",
+        "certTrust": "信頼して読み込む",
+        "certTrustDetail": "自分で運用しているサーバー（ローカル開発サーバーなど）の場合にのみ信頼してください。Alma は終了するまで、このアドレスに対してこの証明書を信頼します。",
+        "certUntrusted": "{{origin}} の証明書は信頼されていません",
+        "downloadFailed": "ダウンロードに失敗しました",
+        "downloaded": "ダウンロード済み"
     },
     "outputs": {
         "files": "成果物",
@@ -6218,5 +6391,28 @@
             "toolAuto": "ツールモデル・自動選択"
         },
         "noModel": "翻訳に使えるモデルがありません。ツールモデルを設定してください"
+    },
+    "imagePreview": {
+        "dragToPan": "ドラッグして移動",
+        "reset": "リセット",
+        "zoomIn": "拡大",
+        "zoomOut": "縮小"
+    },
+    "mx": {
+        "saveImageFailed": "画像を保存できませんでした"
+    },
+    "mz": {
+        "showMore": "さらに {{count}} 件表示",
+        "usedSources": "{{count}} 件のソースを使用"
+    },
+    "notifications": {
+        "openConversation": "会話を開く"
+    },
+    "plugins": {
+        "working": "処理中…"
+    },
+    "streamdown": {
+        "copyTable": "表をコピー",
+        "downloadTable": "表をダウンロード"
     }
 }

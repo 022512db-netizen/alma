@@ -844,7 +844,17 @@
         },
         "modelSelectorError": "Model selector error",
         "denialReasonPlaceholder": "Enter denial reason...",
-        "downloadFile": "Download file"
+        "downloadFile": "Download file",
+        "attachFiles": "Attach files",
+        "noModelFound": "No model found.",
+        "noModelsFound": "No models found",
+        "pluginCommand": "Plugin command",
+        "pluginCommandUnavailable": "Plugin commands API not available",
+        "searchModels": "Search models...",
+        "voice": {
+            "pause": "Pause",
+            "play": "Play"
+        }
     },
     "reasoning": {
         "thinking": "Thinking...",
@@ -944,7 +954,38 @@
             "updatesBadge": "Plugin updates ({{count}})",
             "sidebarBadge": "Show plugin update badge in the sidebar",
             "updatesAvailable": "{{count}} plugin update(s) available",
-            "updateAll": "Update All"
+            "updateAll": "Update All",
+            "browseMarketplace": "Browse the marketplace to find plugins",
+            "browseMarketplaceBtn": "Browse Marketplace",
+            "chooseFolder": "Choose…",
+            "configuration": "Configuration",
+            "configurePluginDesc": "Configure plugin settings",
+            "gitUrl": "Git Repository URL",
+            "gitUrlHint": "Enter a GitHub or Git repository URL containing the plugin",
+            "install": "Install",
+            "installPlugin": "Install Plugin",
+            "installPluginDesc": "Install a plugin from URL, NPM, or local folder",
+            "installed": "Installed",
+            "installing": "Installing...",
+            "local": "Local",
+            "localPath": "Local Folder Path",
+            "localPathHint": "Choose a folder, or paste its path — it must contain the plugin’s manifest.json",
+            "marketplace": "Marketplace",
+            "marketplaceError": "Failed to load marketplace",
+            "noPluginsFound": "No plugins found",
+            "noPluginsHint": "No plugins installed yet",
+            "noPluginsInCategory": "No plugins in this category",
+            "npmPackage": "NPM Package Name",
+            "npmPackageHint": "Enter the NPM package name to install",
+            "openFolder": "Open Folder",
+            "permissions": "Permissions",
+            "permissionsHint": "Click to grant or revoke permissions",
+            "refresh": "Refresh",
+            "retry": "Retry",
+            "searchPlugins": "Search plugins...",
+            "uninstallConfirmTitle": "Uninstall Plugin",
+            "update": "Update",
+            "viewDetails": "View Details"
         },
         "title": "Settings",
         "searchSettings": "Search",
@@ -976,7 +1017,8 @@
         "appearance": {
             "light": "Light",
             "dark": "Dark",
-            "system": "System"
+            "system": "System",
+            "sidebarProject": "Projects"
         },
         "appIcon": {
             "title": "App Icon",
@@ -999,7 +1041,8 @@
             "hideMenuBarIconDesc": "Removes Alma from the menu bar. The Dock icon and the Quick Chat shortcut still open the app, so this cannot be combined with hiding the Dock icon",
             "hideTrayIcon": "Hide system tray icon",
             "hideTrayIconDesc": "Removes Alma from the system tray; the taskbar and the Quick Chat shortcut still open the app",
-            "trayDescription": "When enabled, clicking the close button will hide the app to system tray instead of exiting"
+            "trayDescription": "When enabled, clicking the close button will hide the app to system tray instead of exiting",
+            "dockIconWithWindows": "Show in Dock while a window is open"
         },
         "quickChat": {
             "title": "Quick Chat",
@@ -1239,8 +1282,11 @@
                 "previewSkipped": "Preview skipped: {{reason}}",
                 "previewClose": "Dismiss preview",
                 "restoreMergedNotice": "This memory was previously folded into a merged entry that is still live: \"{{content}}\". You may want to delete that merged entry manually.",
-                "archiveChain": "→ {{visible}} (chain depth {{depth}})"
-            }
+                "archiveChain": "→ {{visible}} (chain depth {{depth}})",
+                "timePicker": "Show time picker"
+            },
+            "durabilitySwitch": "Click to switch",
+            "updateFailed": "Couldn't update the memory"
         },
         "prompts": {
             "title": "Prompts",
@@ -1613,7 +1659,15 @@
                 "promptPlaceholder": "Prompt sent with the selection, e.g. Explain what this means",
                 "add": "Add button"
             },
-            "hashlineEditLabel": "Hashline edit mode (experimental)"
+            "hashlineEditLabel": "Hashline edit mode (experimental)",
+            "listUnpickedSkills": {
+                "title": "List unpicked skills by name",
+                "desc": "Lets the AI load a skill auto selection missed"
+            },
+            "skillModel": {
+                "title": "Skill Model",
+                "desc": "Picks the skills for each message"
+            }
         },
         "ui": {
             "title": "User Interface",
@@ -2394,7 +2448,14 @@
             "remoteConfiguration": "Remote Configuration",
             "endpointUrlDesc": "The HTTP endpoint URL for the MCP server",
             "failedAddServer": "Failed to add server",
-            "failedSave": "Failed to save"
+            "failedSave": "Failed to save",
+            "binaryContent": "Binary content cannot be displayed",
+            "noResources": "No resources available",
+            "resources": "MCP Resources",
+            "resourcesDescription": "Browse and view resources from connected MCP servers",
+            "resourcesLabel": "resources",
+            "selectResource": "Select a resource to view",
+            "viewResources": "Resources"
         },
         "themeConfig": {
             "title": "Color Scheme",
@@ -2543,7 +2604,10 @@
             "empty": "No scheduled tasks",
             "emptyHint": "Ask the agent to do something on a schedule, such as \"every morning at 9, summarize my inbox\".",
             "deleteTitle": "Delete this scheduled task?",
-            "deleteDesc": "It won't run again. Threads it already wrote stay."
+            "deleteDesc": "It won't run again. Threads it already wrote stay.",
+            "move": "Move to another conversation",
+            "moveEmpty": "No conversations",
+            "moveSearch": "Search conversations"
         },
         "hooks": {
             "title": "Hooks",
@@ -3533,7 +3597,14 @@
         "submit": "Submit",
         "input": "Input",
         "saving": "Saving…",
-        "closeEsc": "Close (Esc)"
+        "closeEsc": "Close (Esc)",
+        "download": "Download",
+        "fullscreen": "Fullscreen",
+        "mute": "Mute",
+        "play": "Play",
+        "remove": "Remove",
+        "retry": "Retry",
+        "uninstall": "Uninstall"
     },
     "phone": {
         "drawer": {
@@ -3671,7 +3742,8 @@
             "incognito": "Enable Incognito",
             "disableIncognito": "Disable Incognito",
             "selectMode": "Select Mode",
-            "delete": "Delete"
+            "delete": "Delete",
+            "showInProject": "Show in Project"
         },
         "pinned": {
             "title": "Pinned",
@@ -3744,7 +3816,8 @@
             "working": "Working...",
             "showAll": "Show all · {{count}} more",
             "emptyProjects": "{{count}} empty projects",
-            "showRecent": "Show recent only"
+            "showRecent": "Show recent only",
+            "noThreads": "No threads yet"
         },
         "hideExternalChats": "Hide External Chats",
         "showExternalChats": "Show External Chats"
@@ -3824,7 +3897,9 @@
         "sourceAutoHint": "Click a detected area to mask it",
         "sourceDraw": "Draw",
         "sourceDrawHint": "Drag to mask any area, including part of a detected one",
-        "regionHintDraw": "Drag to mask any area — detected areas stay out of the way"
+        "regionHintDraw": "Drag to mask any area — detected areas stay out of the way",
+        "hidden": "The Alma window is hidden — show it and try again",
+        "minimized": "The Alma window is minimized — restore it and try again"
     },
     "liveCoding": {
         "title": "Live Coding",
@@ -3992,7 +4067,11 @@
             "pasteToAdd": "Paste from clipboard to add more images",
             "clickToReplace": "Click image to replace",
             "retrying": "Retrying for image ({{count}}/{{max}})...",
-            "maxRetriesReached": "No image generated after maximum retries"
+            "maxRetriesReached": "No image generated after maximum retries",
+            "date": "Date",
+            "dateClear": "Clear",
+            "dateToday": "Today",
+            "showCalendar": "Show date picker"
         },
         "history": {
             "title": "History",
@@ -4071,7 +4150,8 @@
         "noMatches": "No files match",
         "collapseAll": "Collapse all folders",
         "expandAll": "Expand all folders",
-        "resultLimit": "Showing the first {{count}} matches. Refine your search to narrow the results."
+        "resultLimit": "Showing the first {{count}} matches. Refine your search to narrow the results.",
+        "collapse": "Collapse explorer"
     },
     "projectCard": {
         "brief": "What this project is",
@@ -4265,7 +4345,9 @@
             "empty": "Nothing pinned yet. Search below to pin an object.",
             "searchPlaceholder": "Search objects to pin (skills, agents, files, hosts…)",
             "saving": "Saving…"
-        }
+        },
+        "autoWorktreeBaseBranch": "Base Branch",
+        "refresh": "Refresh"
     },
     "github": {
         "notInstalled": "GitHub CLI is not installed",
@@ -4389,7 +4471,8 @@
         "waiting": "Waiting for your answer…",
         "yourAnswer": "Your answer",
         "dismissed": "Dismissed",
-        "goToQuestion": "Go to question {{index}}"
+        "goToQuestion": "Go to question {{index}}",
+        "responseFailed": "Could not submit your answer. Please reconnect and try again."
     },
     "commandPalette": {
         "openBeside": "Open beside",
@@ -4695,7 +4778,8 @@
             "hideSteps": "Hide steps",
             "hideComposer": "Hide composer",
             "showComposer": "Show composer"
-        }
+        },
+        "followingThread": "Following the thread"
     },
     "infographic": {
         "zoomIn": "Zoom in",
@@ -5038,7 +5122,11 @@
         "externalFileHint": "This file lives outside the project. The agent can read and change it, but it is not part of the project: it will not appear under @, and it cannot be edited here.",
         "missingFileTitle": "This file was moved or deleted",
         "missingFileHint": "It is no longer at this path. If it was moved, open it again from the file tree.",
-        "missingFileShowFiles": "Show files"
+        "missingFileShowFiles": "Show files",
+        "createBranch": "Create branch",
+        "deleteBranch": "Delete branch",
+        "maximize": "Maximize",
+        "selectModelFirst": "Select a model first, then send your edits."
     },
     "quickChat": {
         "selectModel": "Select model...",
@@ -5667,7 +5755,8 @@
             "posts_one": "{{count}} post",
             "posts_other": "{{count}} posts",
             "newChannelPlaceholder": "new channel"
-        }
+        },
+        "title": "Team"
     },
     "remoteChat": {
         "fileFailed": "Couldn't get %[1]q from %[2]s: %[3]v",
@@ -5849,7 +5938,8 @@
             "pinned": "Pinned",
             "searchChats": "Search chats",
             "noMatches": "No matching chats",
-            "queuePill": "{{blocked}} waiting on you, {{done}} finished"
+            "queuePill": "{{blocked}} waiting on you, {{done}} finished",
+            "mutedMark": "Muted"
         },
         "scrub": {
             "label": "Jump by time and project",
@@ -6031,7 +6121,8 @@
             "back": "Back (⌘⌫)",
             "homeAndroid": "Home",
             "recents": "Recents",
-            "power": "Power"
+            "power": "Power",
+            "resize": "Resize"
         },
         "pane": {
             "chat": "Chat",
@@ -6147,7 +6238,8 @@
             "changed": "The question changed on the computer. Nothing was sent.",
             "command": "Command",
             "showAll": "Show all {{count}} lines",
-            "showLess": "Show less"
+            "showLess": "Show less",
+            "cancel": "Cancel (Esc)"
         },
         "screen": {
             "loading": "Reading the screen…",
@@ -6221,6 +6313,14 @@
             "staged": "Added to the message — press Return to send it to the agent",
             "sendFailed": "Couldn't send it to the agent: {{error}}",
             "stillSending": "The last message is still being sent. Send this one when it's through."
+        },
+        "pr": {
+            "fixCI": "Fix CI",
+            "merge": "Merge PR…",
+            "mergeAction": "Merge",
+            "mergeTitle": "Merge pull request #{{number}}?",
+            "merged": "Merged pull request #{{number}}",
+            "open": "Open PR #{{number}}"
         }
     },
     "themePicker": {
@@ -6248,7 +6348,12 @@
         "loadFailedUnknown": "The page didn't load.",
         "tryAgain": "Try Again",
         "remoteUnreachable": "Can't browse through {{name}}",
-        "throughRemote": "Through {{name}}'s network"
+        "throughRemote": "Through {{name}}'s network",
+        "certTrust": "Trust and Load",
+        "certTrustDetail": "Trust it only for a server you run, such as a local dev server. Alma trusts this certificate for this address until it quits.",
+        "certUntrusted": "{{origin}}'s certificate isn't trusted",
+        "downloadFailed": "Download failed",
+        "downloaded": "Downloaded"
     },
     "outputs": {
         "files": "Outputs",
@@ -6359,5 +6464,28 @@
             "toolAuto": "the tool model (picked automatically)"
         },
         "noModel": "No model to translate with: set a tool model"
+    },
+    "imagePreview": {
+        "dragToPan": "Drag to pan",
+        "reset": "Reset",
+        "zoomIn": "Zoom in",
+        "zoomOut": "Zoom out"
+    },
+    "mx": {
+        "saveImageFailed": "Failed to save image"
+    },
+    "mz": {
+        "showMore": "Show {{count}} more",
+        "usedSources": "Used {{count}} sources"
+    },
+    "notifications": {
+        "openConversation": "Open conversation"
+    },
+    "plugins": {
+        "working": "Working…"
+    },
+    "streamdown": {
+        "copyTable": "Copy table",
+        "downloadTable": "Download table"
     }
 }
