@@ -87,7 +87,8 @@ func (a *App) View(c *ui.Context) {
 	a.hdsBadgeSync()      // hds_state.go: the Dock badge counts threads that need you
 	a.bpS().shown = false // bp_view.go sets it while the browser shows
 
-	cgDocRoot(ui.Box(c).Fill().Background(p.Background)).Children(func() { // cg_align.go
+	uiFont, _ := a.uiSSetting("fontFamily").(string)
+	cgDocRootFont(ui.Box(c).Fill().Background(p.Background), uiSFontName(uiFont)).Children(func() { // cg_align.go
 		a.w3Root(c, p) // w3_retro.go: retro sidebar pane + title band
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 			a.sbLayer(c, p)

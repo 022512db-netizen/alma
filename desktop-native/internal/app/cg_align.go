@@ -61,10 +61,32 @@ var cgDocFonts = map[string]string{
 // cgDocRoot gives the window's root the document language and its font
 // stack for CJK languages. English keeps the window's own (the system
 // locale's), as before.
-func cgDocRoot(e ui.Element) ui.Element {
-	lang := cgDocLang()
-	if f := cgDocFonts[lang]; f != "" {
+func cgDocRoot(e ui.Element) ui.Element { return cgDocRootFont(e, "") }
+
+// cgDocRootFont is cgDocRoot with the User Interface font (ui.fontFamily,
+// "" for none) ahead of the CJK stack, as the theme's font it would
+// otherwise hide: with a Chinese or Japanese UI the stack is set on the
+// root, so every text without its own font — the sidebar, the composer,
+// the title bar, tool cards — took the system face and only messages
+// (which name the theme's font) followed the setting. The stack still
+// supplies what the chosen font lacks.
+func cgDocRootFont(e ui.Element, font string) ui.Element {
+	if lang, f := cgDocFont(font); f != "" {
 		e.Lang(lang).Font(f)
 	}
 	return e
+}
+
+// cgDocFont returns the document language and the root's font list for a
+// CJK UI with font first; "" leaves the root's font to the theme.
+func cgDocFont(font string) (lang, family string) {
+	lang = cgDocLang()
+	f := cgDocFonts[lang]
+	if f == "" {
+		return lang, ""
+	}
+	if font != "" {
+		f = font + ", " + f
+	}
+	return lang, f
 }
