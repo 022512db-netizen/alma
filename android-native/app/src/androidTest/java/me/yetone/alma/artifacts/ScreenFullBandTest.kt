@@ -32,18 +32,27 @@ import java.io.File
 class ScreenFullBandTest {
     @get:Rule val rule = createComposeRule()
 
-    private fun check(name: String, width: Int?, toggleKeys: Boolean = false) {
+    private fun check(name: String, width: Int?, toggleKeys: Boolean = false, tabletop: Boolean = false) {
         val app = AppModel()
         val live = ScreenLiveModel(app)
         live.debugReceive(JsonValue.of("type" to "status", "bound" to true, "width" to 1512, "height" to 982, "windows" to true))
         live.debugFrame(androidx.compose.ui.graphics.ImageBitmap(1512, 982))
         rule.setContent {
             CompositionLocalProvider(LocalApp provides app) {
-                Box(if (width != null) Modifier.width(width.dp).fillMaxHeight() else Modifier.fillMaxSize()) { ScreenFullView(live) {} }
+                // Propped half open: a fold across the window's middle.
+                val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+                val fold = if (tabletop) me.yetone.alma.support.Fold(
+                    androidx.compose.ui.geometry.Rect(0f, window.height / 2f, window.width.toFloat(), window.height / 2f),
+                    vertical = false, halfOpened = true, separating = true,
+                ) else null
+                CompositionLocalProvider(me.yetone.alma.support.LocalFold provides fold) {
+                    Box(if (width != null) Modifier.width(width.dp).fillMaxHeight() else Modifier.fillMaxSize()) { ScreenFullView(live) {} }
+                }
             }
         }
         rule.waitForIdle()
         bands(name)
+        if (tabletop) lidBar(name)
         if (toggleKeys) {
             // The keys bar shown, hidden, shown again: the picture fills
             // each room it is left, never the last one's.
@@ -87,6 +96,29 @@ class ScreenFullBandTest {
         }
     }
 
+    /** Tabletop with the keys out, the bar is the lid's top band, as on iOS
+     *  (ScreenLidBarUITests): close and the status at the left, the
+     *  toggles at the right, 44 or more tall, every one inside it, none on
+     *  the deck (photo, a Duo half folded, 2026-11-30 15:25). */
+    private fun lidBar(name: String) {
+        val bar = rule.onNodeWithTag("screen.topBar").fetchSemanticsNode().boundsInRoot
+        val picture = rule.onNodeWithTag("screen.pictureArea").fetchSemanticsNode().boundsInRoot
+        val status = rule.onNodeWithTag("screen.status", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val node = { label: String -> rule.onNode(androidx.compose.ui.test.hasContentDescription(label)).fetchSemanticsNode().boundsInRoot }
+        val close = node("Close"); val keys = node("Hide keys"); val mouse = node(pointerModeLabel(ScreenPointerMode.mouse))
+        val dp = { px: Float -> with(rule.density) { px.toDp().value } }
+        android.util.Log.i("Alma", "screen lid bar test $name: bar $bar (${dp(bar.height)}dp) picture $picture close $close status $status mouse $mouse keys $keys")
+        check(dp(bar.bottom - bar.top) >= 43.5f) { "$name: a band ${dp(bar.height)}dp tall" }
+        check(bar.bottom <= picture.top + 0.5f) { "$name: the bar $bar over the picture $picture" }
+        for ((label, b) in listOf("Close" to close, "status" to status, "mouse" to mouse, "keys" to keys)) {
+            check(b.top >= bar.top - 0.5f && b.bottom <= bar.bottom + 0.5f && b.left >= bar.left - 0.5f && b.right <= bar.right + 0.5f) { "$name: $label $b out of the bar $bar" }
+            check(b.bottom <= picture.top + 0.5f) { "$name: $label $b on the picture or the deck" }
+        }
+        check(status.left < bar.center.x && status.left - close.right <= with(rule.density) { 12.dp.toPx() }) { "$name: the status $status not beside Close $close" }
+        check(keys.left > bar.center.x && mouse.left > bar.center.x) { "$name: the toggles $mouse $keys not at the right" }
+    }
+
+    @Test fun tabletopBarIsTheLidsBand() = check("tabletop", null, tabletop = true)
     @Test fun barAbovePictureNarrow() = check("narrow", 340)
     @Test fun barAbovePictureWhole() = check("whole", null)
     @Test fun pictureFillsWithKeysShownAndHidden() = check("keys", null, toggleKeys = true)

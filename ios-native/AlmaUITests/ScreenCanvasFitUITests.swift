@@ -107,7 +107,11 @@ final class ScreenCanvasFitUITests: XCTestCase {
         // answers 0.3 s later, and the picture holds its old shape until a
         // frame of the new one: up to 20 s for all four to agree.
         for _ in 0..<40 {
-            if let p = probe(app), let s = stage(app, folded: folded) {
+            if let p = probe(app), let box = stage(app, folded: folded) {
+                // The stage's frame is its box before the lid's scale, wider
+                // than the lid when the picture is narrower than the page
+                // (the bar in the lid's band): then the picture as drawn.
+                let s = Self.fills(box, p.container) ? box : (ScreenFill.drawn(app, in: p.container) ?? box)
                 last = (p, s)
                 if let told = p.told, abs(told.width - p.container.width) <= 1, abs(told.height - p.container.height) <= 1,
                    p.mac.width > 0, p.mac.height > 0, told.height > 0,

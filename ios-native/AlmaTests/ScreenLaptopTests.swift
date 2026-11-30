@@ -123,19 +123,6 @@ final class ScreenLaptopTests: XCTestCase {
         XCTAssertLessThanOrEqual(used, 450)
     }
 
-    /// Half folded, the page's bar goes beside the trackpad, off the lid;
-    /// a half too narrow for it (a phone's, forced on) keeps it on top.
-    func testDuoHalfHoldsTheBarBesideTheTrackpad() throws {
-        // A Duo's half under the hinge (466 wide, its home indicator off).
-        for size in [CGSize(width: 382, height: 310), CGSize(width: 466, height: 310), CGSize(width: 669, height: 450), CGSize(width: 1366, height: 500)] {
-            let m = ScreenLaptopMetrics(size: size)
-            let pad = try XCTUnwrap(m.trackpad, "\(size)")
-            XCTAssertTrue(m.holdsBar, "\(size): side \(m.padSide)")
-            XCTAssertLessThanOrEqual(2 * (m.padSide + m.gap) + pad.width, m.keyboardWidth + 0.5)
-        }
-        XCTAssertFalse(ScreenLaptopMetrics(size: CGSize(width: 852, height: 170)).holdsBar)
-    }
-
     func testShortHalfKeepsOnlyTheKeys() {
         let m = ScreenLaptopMetrics(size: CGSize(width: 852, height: 170))
         XCTAssertNil(m.trackpad)

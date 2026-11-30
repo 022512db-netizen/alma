@@ -20,6 +20,30 @@ final class ScreenPictureAreaTests: XCTestCase {
         XCTAssertEqual(a.below, CGRect(x: 0, y: 470, width: 466, height: 481))
     }
 
+    /// Half folded with the keys lit, the bar is a band across the lid's
+    /// top edge: the picture's room starts at the band's bottom, the keys
+    /// stay where they were (photo, a Duo half folded, 2026-11-30 15:25).
+    func testHalfFoldedTheBarsBandTopsTheLid() {
+        let band = ScreenLidBand.height(content: 30)
+        XCTAssertEqual(band, 44)
+        let a = ScreenPictureArea.lid(page: CGSize(width: 466, height: 678), split: ScreenLaptopSplit(top: 334, gap: 18, bottom: 326), top: band)
+        XCTAssertEqual(a.picture, CGRect(x: 0, y: 44, width: 466, height: 290))
+        XCTAssertEqual(a.below, CGRect(x: 0, y: 352, width: 466, height: 326))
+        // A 16:9 Mac on a Duo's lid (466 across): 262 tall either way, so
+        // the band costs the picture nothing; it sits in the black.
+        XCTAssertLessThanOrEqual(466 * 9 / 16, a.picture.height)
+        // A band never takes the lid away.
+        XCTAssertEqual(ScreenPictureArea.lid(page: CGSize(width: 466, height: 678), split: ScreenLaptopSplit(top: 30, gap: 18, bottom: 630), top: 44).picture.height, 0)
+    }
+
+    /// The band is the bar's height and its margins, never under 44: a
+    /// larger text size widens it rather than spilling the status over.
+    func testTheLidBandFollowsItsContent() {
+        XCTAssertEqual(ScreenLidBand.height(content: 0), 44)
+        XCTAssertEqual(ScreenLidBand.height(content: 32), 44)
+        XCTAssertEqual(ScreenLidBand.height(content: 40.4), 53)
+    }
+
     /// The page is what the top bar leaves (it starts at the bar's bottom
     /// edge): the picture at its top, never under the bar.
     func testUprightAtTheMacsShapeThePictureAtThePagesTopAndAPadBelow() throws {

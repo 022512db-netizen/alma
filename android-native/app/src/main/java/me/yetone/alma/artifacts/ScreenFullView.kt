@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -176,11 +177,16 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
         // picture (the lid, the keys) has everything below its bottom edge,
         // whatever the insets. Floating over the picture, the bar sat right
         // over the Mac's menu bar and Chrome's tabs (iOS photo, a Duo half
-        // folded, 2026-11-29 21:45).
+        // folded, 2026-11-29 21:45). Tabletop with the keys out, the bar is
+        // the lid's top band, as on iOS: close and the status at the left,
+        // the toggles at the right, the band never under 44 (photo, a Duo
+        // half folded, 2026-11-30 15:25).
+        val lidBar = tabletop != null && showsKeys
         Row(
             Modifier.fillMaxWidth().testTag("screen.topBar")
                 .onSizeChanged { barBottom = with(density) { it.height.toDp().value } }
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .then(if (lidBar) Modifier.heightIn(min = 44.dp) else Modifier)
                 .padding(horizontal = Theme.Spacing.gutter, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -191,9 +197,9 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             // and gives way first: measured before the buttons after it, a
             // long status (an error, the link detail) took the whole row
             // upright and squeezed the buttons on its right out of sight.
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f), contentAlignment = if (lidBar) Alignment.CenterStart else Alignment.Center) {
                 Row(
-                    Modifier.widthIn(max = 520.dp).height(30.dp).floatingChrome(CircleShape, tint = OverBlackGlass).padding(horizontal = 12.dp),
+                    Modifier.testTag("screen.status").widthIn(max = 520.dp).height(30.dp).floatingChrome(CircleShape, tint = OverBlackGlass).padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {

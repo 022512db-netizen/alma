@@ -420,9 +420,6 @@ struct ScreenLaptopReach: ViewModifier, Animatable {
 struct ScreenLaptopRooms: Equatable {
     var full: CGRect = .zero
     var clearAt: Double = 0.5
-    /// The deck has room beside its trackpad for the page's bar: folded,
-    /// the bar goes there, off the picture.
-    var barOnDeck = false
 }
 
 // MARK: - Layout
@@ -431,9 +428,31 @@ struct ScreenLaptopRooms: Equatable {
 /// hinge, the keyboard and trackpad below. Unfolded, `screen` has the whole
 /// room. The screen keeps its place in the tree either way, so the live
 /// picture in it is never rebuilt (a rebuilt video view shows black).
-/// `side` is the page's bar, split for either side of the trackpad: on a
-/// laptop the lid is all screen, its controls are on the deck.
-struct ScreenLaptopLayout<Screen: View, Side: View>: View {
+/// The band across the lid's top edge that holds the page's bar, folded.
+enum ScreenLidBand {
+    /// The least band: a 30-point button and 7 above and below. Content
+    /// that needs more (a larger text size) widens it, so the picture
+    /// loses only what the bar takes.
+    static let least: CGFloat = 44
+    static let margin: CGFloat = 6
+    static func height(content: CGFloat) -> CGFloat {
+        max(least, (content + 2 * margin).rounded(.up))
+    }
+    /// The bar's ends from the lid's sides, clear of the screen's rounded
+    /// corners (the band is the screen's top edge).
+    static let edge: CGFloat = 20
+    /// Kept clear at the lid's top-right corner when the lid reaches the
+    /// window's edge: on a Duo the status (clock, Wi-Fi) is a pill there,
+    /// 74 wide, while the simulator gives it a column as a safe-area inset
+    /// (and the lid stops short of it).
+    static let statusCorner: CGFloat = 84
+}
+
+/// `bar` is the page's bar on the laptop: a band across the lid's top edge,
+/// in the black above the picture (the status bar's row), the picture
+/// aspect-fit below it down to the hinge; the deck keeps only the keys and
+/// the trackpad (photo, a Duo half folded, 2026-11-30 15:25).
+struct ScreenLaptopLayout<Screen: View, Bar: View>: View {
     let live: ScreenLiveModel
     /// Laid out as the laptop, the screen in the top half: only once the
     /// fold is at rest there. On the way, the screen keeps the whole room
@@ -463,9 +482,11 @@ struct ScreenLaptopLayout<Screen: View, Side: View>: View {
     /// Where the picture's room ends with the keyboard down (global), as
     /// ScreenStage takes it.
     var restBottom: CGFloat? = nil
+    /// The page's bar is in the lid's top band (`bar`), folded.
+    var barInLid = false
     var onRooms: (ScreenLaptopRooms) -> Void = { _ in }
     @ViewBuilder let screen: () -> Screen
-    @ViewBuilder let side: (HorizontalEdge) -> Side
+    @ViewBuilder let bar: () -> Bar
 
     /// Holds the phone's keyboard claim, so no bar under this page raises
     /// the software keyboard over these keys.
@@ -479,6 +500,12 @@ struct ScreenLaptopLayout<Screen: View, Side: View>: View {
     /// The bottom of the page's safe area (global): above the keyboard
     /// bar, and above the keyboard when it is up.
     @State private var visibleBottom: CGFloat?
+    /// The lid bar's own height, its buttons and status, without the band's
+    /// margins.
+    @State private var barContent: CGFloat = 30
+    /// The window's right edge (global): a lid that reaches it has the
+    /// Duo's status pill over its top-right corner.
+    @State private var windowMaxX: CGFloat = 0
 
     var body: some View {
         GeometryReader { g in
@@ -498,7 +525,9 @@ struct ScreenLaptopLayout<Screen: View, Side: View>: View {
                 size: g.size.height, bottomInset: g.safeAreaInsets.bottom, top: global.minY, visibleBottom: visibleBottom))
             // The lid and the keys under it, as the page's picture area
             // has them (the lid from the top bar's bottom edge).
-            let area = ScreenPictureArea.lid(page: g.size, split: split)
+            let band = folded && barInLid ? ScreenLidBand.height(content: barContent) : 0
+            let area = ScreenPictureArea.lid(page: g.size, split: split, top: band)
+            let corner = windowMaxX > 0 && windowMaxX - global.maxX < 1 ? ScreenLidBand.statusCorner : 0
             let lidRoom = area.picture.size
             let deck = area.below ?? .zero
             let room = folded ? lidRoom : fullRoom
@@ -510,17 +539,15 @@ struct ScreenLaptopLayout<Screen: View, Side: View>: View {
             let laid = Self.picture(aspect, room: open, steady: ScreenStage.rested(stageSteady, top: global.minY, restBottom: rest),
                                     zoom: zoom, width: room.width)
             let full = folded ? Self.picture(aspect, room: fullRoom, steady: fullRoom, zoom: zoom) : laid
-            let lid = Self.picture(aspect, room: lidRoom, steady: lidRoom, zoom: zoom)
+            let lid = Self.picture(aspect, room: lidRoom, steady: lidRoom, zoom: zoom).offsetBy(dx: 0, dy: area.picture.minY)
             let from = origin.map { $0.offsetBy(dx: -global.minX, dy: -global.minY) } ?? full
             let metrics = ScreenLaptopMetrics(size: deck.size)
             let keysTop = deck.minY + metrics.top
             let deckBottom = folded ? g.safeAreaInsets.bottom : deckInset
-            let holdsBar = ScreenLaptopMetrics(size: CGSize(width: deck.width, height: max(0, deck.height - deckBottom))).holdsBar
             let clear = from.maxY <= keysTop || from.maxY <= lid.maxY
                 ? 0 : (from.maxY - keysTop) / (from.maxY - lid.maxY)
             let rooms = ScreenLaptopRooms(full: full.offsetBy(dx: global.minX, dy: global.minY),
-                                          clearAt: min(max(Double(clear), ScreenLaptopMotion.lightFloor), 0.9),
-                                          barOnDeck: holdsBar)
+                                          clearAt: min(max(Double(clear), ScreenLaptopMotion.lightFloor), 0.9))
             ZStack(alignment: .top) {
                 #if DEBUG
                 // The lid the picture fills, top bar to hinge, for a UI test
@@ -541,7 +568,7 @@ struct ScreenLaptopLayout<Screen: View, Side: View>: View {
                 #endif
                 if deckShown || deckReady {
                     ScreenLaptopDeck(live: live, picture: lid.size, bottomInset: deckBottom,
-                                     lit: lit && deckShown, side: side)
+                                     lit: lit && deckShown)
                         .frame(width: deck.width, height: deck.height)
                         .offset(x: deck.minX, y: deck.minY)
                         .opacity(deckShown ? 1 : 0)
@@ -552,6 +579,19 @@ struct ScreenLaptopLayout<Screen: View, Side: View>: View {
                 screen()
                     .frame(width: g.size.width, height: room.height)
                     .modifier(ScreenLaptopLid(progress: progress, size: CGSize(width: g.size.width, height: room.height), laid: laid, from: from, to: lid))
+                // Over the screen, as the top bar is: whatever the picture
+                // draws past its room on the way stays under the bar.
+                if barInLid {
+                    bar()
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barContent = $0 }
+                        .padding(.leading, ScreenLidBand.edge)
+                        .padding(.trailing, ScreenLidBand.edge + corner)
+                        .frame(width: g.size.width, height: max(band, ScreenLidBand.least))
+                        .contentShape(Rectangle())
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("screen.topBar")
+                }
             }
             .frame(width: g.size.width, height: g.size.height, alignment: .top)
             .onChange(of: room, initial: true) { _, now in
@@ -560,6 +600,9 @@ struct ScreenLaptopLayout<Screen: View, Side: View>: View {
                 Log.view.info("screen full room: \(VideoLog.text(now)) in \(VideoLog.text(size)) at y \(String(format: "%.1f", global.minY)) visible to \(visibleBottom.map { String(format: "%.1f", $0) } ?? "-") insets top \(String(format: "%.1f", insets.top)) bottom \(String(format: "%.1f", insets.bottom))\(folded ? " folded" : "")")
             }
             .onChange(of: rooms, initial: true) { _, now in onRooms(now) }
+            .onChange(of: band, initial: true) { _, now in
+                if now > 0 { Log.view.info("screen lid bar: band \(String(format: "%.0f", now)) corner \(String(format: "%.0f", corner)) lid \(ScreenFullView.text(area.picture)) window right \(String(format: "%.0f", windowMaxX)) insets top \(String(format: "%.1f", insets.top)) trailing \(String(format: "%.1f", insets.trailing))") }
+            }
             .onChange(of: insets.bottom, initial: true) { _, inset in if folded { deckInset = inset } }
             .onChange(of: deckShown, initial: true) { [bottom = insets.bottom] _, now in if now { deckInset = bottom } }
         }
@@ -573,6 +616,11 @@ struct ScreenLaptopLayout<Screen: View, Side: View>: View {
         .background {
             Color.clear
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { visibleBottom = $0 }
+        }
+        .background {
+            Color.clear
+                .ignoresSafeArea()
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { windowMaxX = $0 }
         }
         .onChange(of: folded, initial: true) { _, now in
             if now {
@@ -615,13 +663,11 @@ struct ScreenLaptopLayout<Screen: View, Side: View>: View {
 /// room (a short half keeps only the keys; the picture is a trackpad too).
 /// They light up like a backlight: row by row from the hinge, the trackpad
 /// last; they go dark together.
-private struct ScreenLaptopDeck<Side: View>: View {
+private struct ScreenLaptopDeck: View {
     let live: ScreenLiveModel
     let picture: CGSize
     let bottomInset: CGFloat
     let lit: Bool
-    /// The page's bar, either side of the trackpad, when there is room.
-    let side: (HorizontalEdge) -> Side
 
     var body: some View {
         GeometryReader { g in
@@ -629,20 +675,10 @@ private struct ScreenLaptopDeck<Side: View>: View {
             VStack(spacing: m.gap) {
                 ScreenLaptopKeyboard(live: live, metrics: m, lit: lit)
                 if let pad = m.trackpad {
-                    HStack(spacing: m.gap) {
-                        if m.holdsBar {
-                            side(.leading)
-                                .frame(width: m.padSide, height: pad.height, alignment: .topLeading)
-                        }
-                        ScreenLaptopTrackpad(live: live, picture: picture)
-                            .frame(width: pad.width, height: pad.height)
-                        if m.holdsBar {
-                            side(.trailing)
-                                .frame(width: m.padSide, height: pad.height, alignment: .topTrailing)
-                        }
-                    }
-                    .modifier(ScreenLaptopBacklight(lit: lit, order: ScreenLaptopKeys.rows.count))
-                    .accessibilityHidden(!lit)
+                    ScreenLaptopTrackpad(live: live, picture: picture)
+                        .frame(width: pad.width, height: pad.height)
+                        .modifier(ScreenLaptopBacklight(lit: lit, order: ScreenLaptopKeys.rows.count))
+                        .accessibilityHidden(!lit)
                 }
             }
             .padding(.top, m.top)

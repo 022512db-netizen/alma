@@ -8,9 +8,6 @@ import XCTest
 final class ScreenLaptopShotsUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    /// ScreenLaptopMetrics.barSide plus the gap beside the trackpad.
-    static let barSide: CGFloat = 76
-
     func testLaptopLayout() throws {
         let env = ProcessInfo.processInfo.environment
         let app = XCUIApplication()
@@ -44,15 +41,11 @@ final class ScreenLaptopShotsUITests: XCTestCase {
         if pad.exists {
             XCTAssertLessThanOrEqual(app.buttons["laptop.key.space"].frame.maxY, pad.frame.minY + 1)
             XCTAssertLessThanOrEqual(pad.frame.maxY, app.windows.firstMatch.frame.maxY)
-            // With room beside the trackpad the page's bar is there, not
-            // over the top of the computer's screen.
-            let keys = app.buttons["laptop.key.`"].frame
-            if pad.frame.minX - keys.minX >= ScreenLaptopShotsUITests.barSide {
-                let close = try XCTUnwrap(app.buttons.matching(NSPredicate(format: "label == 'Close'"))
-                    .allElementsBoundByIndex.first { $0.isHittable }, "no Close")
-                XCTAssertGreaterThanOrEqual(close.frame.minY, pad.frame.minY - 1, "Close is over the screen (\(close.frame))")
-                XCTAssertLessThanOrEqual(close.frame.maxX, pad.frame.minX + 1)
-            }
+            // The deck is the keys and the trackpad only: the page's bar
+            // is in the lid's top band (ScreenLidBarUITests).
+            let close = try XCTUnwrap(app.buttons.matching(NSPredicate(format: "label == 'Close'"))
+                .allElementsBoundByIndex.first { $0.isHittable }, "no Close")
+            XCTAssertLessThanOrEqual(close.frame.maxY, app.buttons["laptop.key.`"].frame.minY, "Close is on the deck (\(close.frame))")
         }
         XCTAssertTrue(esc.exists)
 

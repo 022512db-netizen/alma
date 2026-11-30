@@ -142,11 +142,12 @@ struct ScreenFullView: View {
             // at its bottom edge. Floating over the picture, the bar sat
             // under a Duo's tall status bar, 70 points down, right over the
             // Mac's menu bar and Chrome's tabs (photo, 2026-11-29 21:45).
-            // Folded with room beside the trackpad, the bar is on the deck
-            // instead and its band goes: the lid is the Mac's screen from
-            // the top down to the hinge.
+            // Folded with the keys lit, the bar is a band across the lid's
+            // top edge instead (the layout's), in the black the status bar
+            // leaves there; the deck keeps only the keys and the trackpad
+            // (photo, a Duo half folded, 2026-11-30 15:25).
             VStack(spacing: 0) {
-                if !barOnDeck {
+                if !barOnLid {
                     topBar
                         .modifier(ScreenLaptopReach(progress: progress, reach: reach))
                         .opacity(veil)
@@ -160,11 +161,12 @@ struct ScreenFullView: View {
                                    deckShown: deckShown, deckReady: deckReady, lit: lit, zoom: zoom.scale,
                                    fills: !(shownLaptop || deckShown), underTop: barTop,
                                    restBottom: padWanted ? nil : restBottom,
+                                   barInLid: barOnLid,
                                    onRooms: { rooms = $0 }) {
                     content.opacity(pictureOpacity)
-                } side: { deckSide($0) }
+                } bar: { lidBar }
             }
-            .animation(M.enter.animation(barOnDeck ? M.darkOut : M.lightIn), value: barOnDeck)
+            .animation(M.enter.animation(barOnLid ? M.darkOut : M.lightIn), value: barOnLid)
         }
         .onScreenLaptopPosture { now in
             guard hostFolded == nil else { return }
@@ -598,32 +600,29 @@ struct ScreenFullView: View {
         .accessibilityIdentifier("screen.topBar")
     }
 
-    /// The bar on the deck, folded: close and the status left of the
-    /// trackpad, Control and the toggles two by two right of it, as a
-    /// laptop keeps its controls below the screen rather than on it.
-    @ViewBuilder private func deckSide(_ edge: HorizontalEdge) -> some View {
-        if edge == .leading {
-            VStack(alignment: .leading, spacing: 6) {
+    /// The bar in the lid's top band, folded: close and the status at the
+    /// left, Control and the toggles at the right, one row, vertically
+    /// centred in the band (ScreenLaptopLayout sizes and places it).
+    private var lidBar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
                 closeButton
                 deckStatus
             }
-        } else {
-            VStack(alignment: .trailing, spacing: 6) {
-                HStack(spacing: 6) {
-                    targetControlCompact
-                    if live.bound { ScreenMouseModeButton(live: live, floating: true) }
-                }
-                HStack(spacing: 6) {
-                    micButton
-                    keysButton
-                }
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                targetControlCompact
+                if live.bound { ScreenMouseModeButton(live: live, floating: true) }
+                micButton
+                keysButton
             }
         }
     }
 
-    /// The bar is on the deck: the keys are lit and have room for it.
-    private var barOnDeck: Bool {
-        rooms.barOnDeck && deckShown && (lit || (openedByFold && !landedOnce))
+    /// The bar is in the lid's top band: folded, the keys lit (or lighting
+    /// as the fold that opened the page lands).
+    private var barOnLid: Bool {
+        shownLaptop && deckShown && (lit || (openedByFold && !landedOnce))
     }
 
     private var closeButton: some View {
@@ -995,9 +994,11 @@ struct ScreenPictureArea: Equatable {
                                                  height: max(0, floor - y)), below: nil)
     }
 
-    /// Half folded: the lid above the hinge, the keys below it.
-    static func lid(page: CGSize, split: ScreenLaptopSplit) -> ScreenPictureArea {
-        ScreenPictureArea(picture: CGRect(x: 0, y: 0, width: page.width, height: split.top),
+    /// Half folded: the lid above the hinge, from `top` (the bar's band
+    /// across the lid's top edge), the keys below it.
+    static func lid(page: CGSize, split: ScreenLaptopSplit, top: CGFloat = 0) -> ScreenPictureArea {
+        let y = min(max(0, top), split.top)
+        return ScreenPictureArea(picture: CGRect(x: 0, y: y, width: page.width, height: split.top - y),
                           below: CGRect(x: 0, y: split.top + split.gap, width: page.width, height: split.bottom))
     }
 
