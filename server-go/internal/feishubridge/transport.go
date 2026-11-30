@@ -580,6 +580,21 @@ func (t *transport) handleConsumeEvent(v any) {
 	go t.b.recoverGo("consume event", func() { t.fetchAndHandle(ev, messageID) })
 }
 
+// feishuAtAll is how a group message's text carries @所有人.
+const feishuAtAll = "@_all"
+
+// groupAddressed reports whether a group message is for the bot: it @s the
+// bot, names Alma, or @s everyone. @所有人 arrives as the bare "@_all"
+// placeholder with no entry in mentions, and it includes the bot.
+func groupAddressed(ms []mention, botOpenID, text string) bool {
+	for _, m := range ms {
+		if (botOpenID != "" && m.openID == botOpenID) || m.name == "Alma" {
+			return true
+		}
+	}
+	return strings.Contains(strings.ToLower(text), "alma") || strings.Contains(text, feishuAtAll)
+}
+
 // mention is one of the message's mentions.
 type mention struct {
 	key    any // undefined → nil
@@ -788,16 +803,12 @@ func (t *transport) handleMessageEvent(e *event) {
 		topicID = s
 	}
 	if isGroup {
-		mentioned := false
-		for _, m := range e.mentions {
-			if (botOpenID != "" && m.openID == botOpenID) || m.name == "Alma" {
-				mentioned = true
-				break
-			}
-		}
-		nameMentioned := strings.Contains(strings.ToLower(text), "alma")
+		addressed := groupAddressed(e.mentions, botOpenID, text)
 		for _, m := range e.mentions {
 			text = jsonx.TrimJS(strings.Replace(text, undef(m.key, m.hasKey), "", 1))
+		}
+		if strings.Contains(text, feishuAtAll) {
+			text = jsonx.TrimJS(strings.ReplaceAll(text, feishuAtAll, ""))
 		}
 		senderName := userID
 		for _, m := range e.mentions {
@@ -813,7 +824,7 @@ func (t *transport) handleMessageEvent(e *event) {
 			line = "[media]"
 		}
 		t.b.ledger.add(chatID, obj("from", senderName, "text", chanops.Cut16Lossy(line, 500), "isBot", false, "messageId", messageID, "userId", userID))
-		if !mentioned && !nameMentioned {
+		if !addressed {
 			t.mu.Lock()
 			if _, ok := t.skipped[chatID]; !ok {
 				t.skippedOrder = append(t.skippedOrder, chatID)
@@ -906,7 +917,9 @@ func extractPostContent(c *jsonx.Object) (string, []string) {
 						parts = append(parts, jsonx.ToString(v))
 					}
 				case "at":
-					if v := o.Val("user_name"); jsonx.Truthy(v) {
+					if o.Val("user_id") == "all" {
+						parts = append(parts, feishuAtAll)
+					} else if v := o.Val("user_name"); jsonx.Truthy(v) {
 						parts = append(parts, "@"+jsonx.ToString(v))
 					}
 				case "img":

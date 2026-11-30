@@ -93,6 +93,9 @@ export function feishuMappingUserId(isGroup: boolean, userId: string, topicId?: 
     return topicId ? `group:topic:${topicId}` : 'group';
 }
 
+/** How a group message's text carries @所有人. */
+const FEISHU_AT_ALL = '@_all';
+
 export class FeishuBot {
     private readonly brand: FeishuBrand;
     private readonly manager: LarkCliManager;
@@ -426,18 +429,22 @@ export class FeishuBot {
             const mentions = message.mentions || [];
             const isMentioned = mentions.some((m: any) => m.id?.open_id === this.botOpenId || m.name === 'Alma');
             const isNameMentioned = text.toLowerCase().includes('alma');
+            // @所有人 arrives as the bare "@_all" placeholder with no entry in
+            // mentions; it addresses everyone in the group, the bot included.
+            const isAllMentioned = text.includes(FEISHU_AT_ALL);
 
             // 去除 @mention 标记
             for (const mention of mentions) {
                 text = text.replace(mention.key, '').trim();
             }
+            if (isAllMentioned) text = text.split(FEISHU_AT_ALL).join('').trim();
 
             const senderName = mentions.find((m: any) => m.id?.open_id === userId)?.name || userId;
 
             // 记录群聊历史
             this.addToGroupHistory(chatId, senderName, text || '[media]', false, undefined, userId, messageId);
 
-            if (!isMentioned && !isNameMentioned) {
+            if (!isMentioned && !isNameMentioned && !isAllMentioned) {
                 // 未被 @ 且未提到名字，不响应 — track as skipped for heartbeat patrol
                 if (!this.skippedMessages.has(chatId)) this.skippedMessages.set(chatId, []);
                 const skippedList = this.skippedMessages.get(chatId)!;
@@ -502,6 +509,7 @@ export class FeishuBot {
                 if (Array.isArray(line)) {
                     for (const item of line) {
                         if (item.tag === 'text' && item.text) parts.push(item.text);
+                        else if (item.tag === 'at' && item.user_id === 'all') parts.push(FEISHU_AT_ALL);
                         else if (item.tag === 'at' && item.user_name) parts.push(`@${item.user_name}`);
                         else if (item.tag === 'a' && item.text) parts.push(item.text);
                         else if (item.tag === 'img' && item.image_key) imageKeys.push(item.image_key);

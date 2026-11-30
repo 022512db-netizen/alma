@@ -329,3 +329,33 @@ func TestChatLogInGo(t *testing.T) {
 		t.Fatalf("switch: %v", got)
 	}
 }
+
+// Discord: SleepyJoe — "@所有人" in a group reached the bot as "@_all 测试"
+// with no mention of the bot, so it never answered.
+func TestGroupAddressedAtAll(t *testing.T) {
+	cases := []struct {
+		ms   []mention
+		text string
+		want bool
+	}{
+		{nil, "@_all 测试", true},
+		{nil, "测试", false},
+		{nil, "ask alma", true},
+		{[]mention{{openID: "ou_bot"}}, "@_user_1 hi", true},
+		{[]mention{{openID: "ou_other", name: "Bob"}}, "@_user_1 hi", false},
+	}
+	for _, c := range cases {
+		if got := groupAddressed(c.ms, "ou_bot", c.text); got != c.want {
+			t.Errorf("groupAddressed(%v, %q) = %v, want %v", c.ms, c.text, got, c.want)
+		}
+	}
+	v, err := jsonx.Parse([]byte(`{"content":[[{"tag":"at","user_id":"all","user_name":"所有人"},{"tag":"text","text":"测试"}]]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	post, _ := jsonx.AsObject(v)
+	text, _ := extractPostContent(post)
+	if text != "@_all 测试" || !groupAddressed(nil, "ou_bot", text) {
+		t.Errorf("rich-text @所有人 = %q, want it to address the bot", text)
+	}
+}
