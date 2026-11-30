@@ -506,6 +506,9 @@ struct ScreenLaptopLayout<Screen: View, Bar: View>: View {
     /// The window's right edge (global): a lid that reaches it has the
     /// Duo's status pill over its top-right corner.
     @State private var windowMaxX: CGFloat = 0
+    /// The height of a status bar spanning the window's whole top (an
+    /// iPhone's), else 0.
+    @State private var windowTop: CGFloat = 0
 
     var body: some View {
         GeometryReader { g in
@@ -525,9 +528,14 @@ struct ScreenLaptopLayout<Screen: View, Bar: View>: View {
                 size: g.size.height, bottomInset: g.safeAreaInsets.bottom, top: global.minY, visibleBottom: visibleBottom))
             // The lid and the keys under it, as the page's picture area
             // has them (the lid from the top bar's bottom edge).
-            let band = folded && barInLid ? ScreenLidBand.height(content: barContent) : 0
+            // A status bar across the whole top (an iPhone's) keeps its row:
+            // the band starts under it. A status that only takes a corner
+            // (the Duo's pill) or a column leaves the top edge to the band,
+            // and a lid reaching the window's right edge keeps the corner clear.
+            let barTop = folded && barInLid ? max(0, windowTop - global.minY) : 0
+            let corner = barTop == 0 && windowMaxX > 0 && windowMaxX - global.maxX < 1 ? ScreenLidBand.statusCorner : 0
+            let band = folded && barInLid ? barTop + ScreenLidBand.height(content: barContent) : 0
             let area = ScreenPictureArea.lid(page: g.size, split: split, top: band)
-            let corner = windowMaxX > 0 && windowMaxX - global.maxX < 1 ? ScreenLidBand.statusCorner : 0
             let lidRoom = area.picture.size
             let deck = area.below ?? .zero
             let room = folded ? lidRoom : fullRoom
@@ -587,10 +595,11 @@ struct ScreenLaptopLayout<Screen: View, Bar: View>: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barContent = $0 }
                         .padding(.leading, ScreenLidBand.edge)
                         .padding(.trailing, ScreenLidBand.edge + corner)
-                        .frame(width: g.size.width, height: max(band, ScreenLidBand.least))
+                        .frame(width: g.size.width, height: max(band - barTop, ScreenLidBand.least))
                         .contentShape(Rectangle())
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("screen.topBar")
+                        .padding(.top, barTop)
                 }
             }
             .frame(width: g.size.width, height: g.size.height, alignment: .top)
@@ -601,7 +610,7 @@ struct ScreenLaptopLayout<Screen: View, Bar: View>: View {
             }
             .onChange(of: rooms, initial: true) { _, now in onRooms(now) }
             .onChange(of: band, initial: true) { _, now in
-                if now > 0 { Log.view.info("screen lid bar: band \(String(format: "%.0f", now)) corner \(String(format: "%.0f", corner)) lid \(ScreenFullView.text(area.picture)) window right \(String(format: "%.0f", windowMaxX)) insets top \(String(format: "%.1f", insets.top)) trailing \(String(format: "%.1f", insets.trailing))") }
+                if now > 0 { Log.view.info("screen lid bar: band \(String(format: "%.0f", now)) corner \(String(format: "%.0f", corner)) lid \(ScreenFullView.text(area.picture)) window right \(String(format: "%.0f", windowMaxX)) status top \(String(format: "%.0f", windowTop)) insets top \(String(format: "%.1f", insets.top)) trailing \(String(format: "%.1f", insets.trailing))") }
             }
             .onChange(of: insets.bottom, initial: true) { _, inset in if folded { deckInset = inset } }
             .onChange(of: deckShown, initial: true) { [bottom = insets.bottom] _, now in if now { deckInset = bottom } }
@@ -618,9 +627,16 @@ struct ScreenLaptopLayout<Screen: View, Bar: View>: View {
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { visibleBottom = $0 }
         }
         .background {
+            // The window's own width, from UIKit: a view stretched past the
+            // safe area stops at the page's edge, short of the simulator's
+            // status column, and read as reaching the window.
             Color.clear
-                .ignoresSafeArea()
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { windowMaxX = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { _ in
+                    let window = ScreenFullView.keyWindow
+                    windowMaxX = window?.bounds.width ?? 0
+                    let status = window?.windowScene?.statusBarManager?.statusBarFrame ?? .zero
+                    windowTop = status.width >= windowMaxX - 1 && windowMaxX > 0 && status.minY < 1 && status.height >= 20 ? status.maxY : 0
+                }
         }
         .onChange(of: folded, initial: true) { _, now in
             if now {

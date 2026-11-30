@@ -86,12 +86,22 @@ final class ScreenLidBarUITests: XCTestCase {
         if let status {
             XCTAssertTrue(band.insetBy(dx: -0.5, dy: -0.5).contains(status.frame), "\(tag): the status \(status.frame) outside the bar \(band)")
         }
-        XCTAssertEqual(band.minY, window.minY, accuracy: 0.5, "\(tag): the bar \(band) is not at the top edge")
+        // At the top edge, or under a status bar across the top (an
+        // iPhone's; a Duo's status is a corner pill or, simulated, a column).
+        XCTAssertTrue(band.minY >= window.minY - 0.5 && band.minY <= window.minY + 70, "\(tag): the bar \(band) is not at the top")
         XCTAssertGreaterThanOrEqual(band.height, 43.5, "\(tag): a band \(band.height) tall")
         // Left group at the left, right group at the right.
         if let close = buttons.first(where: { $0.label == "Close" }), let keysButton = buttons.first(where: { $0.label == "Hide keys" }) {
             XCTAssertLessThan(close.frame.maxX, band.midX, "\(tag): Close \(close.frame) not at the left")
             XCTAssertGreaterThan(keysButton.frame.minX, band.midX, "\(tag): keys \(keysButton.frame) not at the right")
+            // The right group ends 20 from the band's end, and 84 more when
+            // the band takes the window's top right corner (the Duo's status
+            // pill there). Under an iPhone's status bar, or beside the
+            // simulated Duo's status column, the corner is free.
+            let reserve: CGFloat = window.maxX - band.maxX < 1 && band.minY - window.minY < 1 ? 84 : 0
+            XCTAssertEqual(keysButton.frame.maxX, band.maxX - 20 - reserve, accuracy: 1,
+                           "\(tag): keys \(keysButton.frame) not at the band's end \(band) (window \(window))")
+            XCTAssertEqual(close.frame.minX, band.minX + 20, accuracy: 1, "\(tag): Close \(close.frame) not at the band's start")
             // Centred in the band.
             XCTAssertEqual(close.frame.midY, band.midY, accuracy: 1, "\(tag): Close \(close.frame) off the band's middle \(band)")
         }

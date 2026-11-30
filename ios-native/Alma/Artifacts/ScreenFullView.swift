@@ -607,7 +607,8 @@ struct ScreenFullView: View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
                 closeButton
-                deckStatus
+                // The size and rate whole before the gap takes its share.
+                deckStatus.layoutPriority(1)
             }
             Spacer(minLength: 8)
             HStack(spacing: 6) {
@@ -816,7 +817,7 @@ struct ScreenFullView: View {
         keyWindow.map { $0.bounds.height - $0.safeAreaInsets.bottom }
     }
 
-    private static var keyWindow: UIWindow? {
+    static var keyWindow: UIWindow? {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows).first { $0.isKeyWindow }
     }
