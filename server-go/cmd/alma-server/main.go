@@ -30,6 +30,10 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	// The zone database, for a Windows install: it has no zoneinfo tree
+	// and no GOROOT, so time.LoadLocation("Asia/Shanghai") failed there
+	// and a cron job in that zone never ran (Discord: Asty).
+	_ "time/tzdata"
 
 	"github.com/yetone/alma/server-go/internal/gctune"
 	"github.com/yetone/alma/server-go/internal/nodechild"

@@ -165,6 +165,26 @@ export function getLocalTimezone(): string | undefined {
     }
 }
 
+function zoneAccepted(timezone: string): boolean {
+    try {
+        new Intl.DateTimeFormat('en-US', { timeZone: timezone }).format(new Date());
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * A job's timezone must be one this runtime can schedule in; the zone the
+ * machine itself is in always is, as local time.
+ */
+export function validateCronTimezone(timezone: unknown): void {
+    if (timezone === undefined || timezone === null || timezone === '') return;
+    if (typeof timezone !== 'string' || (timezone !== getLocalTimezone() && !zoneAccepted(timezone.trim()))) {
+        throw new Error(`Invalid timezone "${String(timezone)}": use an IANA name such as Asia/Shanghai or America/New_York`);
+    }
+}
+
 function applyDefaultCronTimezone(scheduleType: ScheduleType, payload?: CronJobPayload): CronJobPayload {
     const nextPayload = payload ? { ...payload } : {};
     if (scheduleType === 'cron' && !nextPayload.timezone) {
@@ -1291,13 +1311,26 @@ export class CronService {
                         options.timezone = job.payload.timezone;
                     }
 
-                    const cronJob = new Cron(cronStr, options, async () => {
+                    const run = async () => {
                         try {
                             await this.executeJob(job);
                         } catch (err) {
                             console.error(`[CronService] Cron job "${job.name}" error:`, err);
                         }
-                    });
+                    };
+                    let cronJob: Cron;
+                    try {
+                        cronJob = new Cron(cronStr, options, run);
+                    } catch (err) {
+                        // The runtime's Intl refused the zone the machine is in
+                        // (Windows, "Invalid time zone specified: Asia/Shanghai";
+                        // Discord: Asty): that zone is local time, so the job runs
+                        // on local time instead of never.
+                        if (!options.timezone || options.timezone !== getLocalTimezone()) throw err;
+                        console.warn(`[CronService] Timezone ${String(options.timezone)} refused for "${job.name}"; scheduling on local time:`, err);
+                        delete options.timezone;
+                        cronJob = new Cron(cronStr, options, run);
+                    }
                     this.activeJobs.set(job.id, cronJob);
                     console.log(
                         `[CronService] Scheduled cron "${job.name}" with pattern ${cronStr}${job.payload.timezone ? ` (TZ: ${job.payload.timezone})` : ''}`
@@ -1691,6 +1724,7 @@ export class CronService {
     }): CronJobRecord {
         getDeliveryPlatform(opts.payload);
         validateTimeoutSeconds(opts.payload?.timeoutSeconds);
+        validateCronTimezone(opts.payload?.timezone);
         if (opts.scheduleType === 'every') validateNativeInterval(parseInterval(opts.schedule));
         this.reloadJobsFromFile();
         const id = randomUUID();
@@ -1777,6 +1811,7 @@ export class CronService {
         if (!job) return null;
         getDeliveryPlatform({ ...job.payload, ...patch.payload });
         if (patch.payload && 'timeoutSeconds' in patch.payload) validateTimeoutSeconds(patch.payload.timeoutSeconds);
+        if (patch.payload && 'timezone' in patch.payload) validateCronTimezone(patch.payload.timezone);
 
         // Update allowed fields
         if ((patch.scheduleType ?? job.scheduleType) === 'every') validateNativeInterval(parseInterval(patch.schedule ?? job.schedule));

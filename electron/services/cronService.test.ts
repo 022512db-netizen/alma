@@ -867,3 +867,15 @@ describe('cron run time limit and failure notices', () => {
         expect(service.getJobRuns(job.id)[0].error).toMatch(/^Timed out after 10m .*generation stopped$/);
     });
 });
+
+describe('cron timezone validation', () => {
+    it('accepts IANA zones and an unset zone, refuses unknown ones', async () => {
+        const { validateCronTimezone } = await import('./cronService');
+        expect(() => validateCronTimezone(undefined)).not.toThrow();
+        expect(() => validateCronTimezone('')).not.toThrow();
+        expect(() => validateCronTimezone('Asia/Shanghai')).not.toThrow();
+        expect(() => validateCronTimezone('America/New_York')).not.toThrow();
+        expect(() => validateCronTimezone('Mars/Olympus_Mons')).toThrow(/Invalid timezone/);
+        expect(() => validateCronTimezone(42)).toThrow(/Invalid timezone/);
+    });
+});
