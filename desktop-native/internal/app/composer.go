@@ -534,6 +534,16 @@ func (a *App) cmpSubmitButton(c *ui.Context, p *theme.Palette, status string, di
 // compact 13px root): the narrowest toolbar that shows the model's label.
 const cmpToolbarLabelMin = 36 * 13
 
+// cmpChipLogoColor is a model chip's provider logo colour: a custom
+// provider's (its brand's icon, or blocks, with the "*") dimmed as
+// ProviderLogo's fallback is, Magpie's and the built-in ones' full.
+func cmpChipLogoColor(p *theme.Palette, ptype, picon string) ui.Color {
+	if ptype == "custom" && picon != provMagpieIconID {
+		return p.Foreground.Alpha(0.4)
+	}
+	return p.Foreground
+}
+
 // cmpModelChip is PromptInputModelCombobox's trigger: the provider logo,
 // the model's label and a chevron.
 func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, showLabel bool) {
@@ -572,15 +582,8 @@ func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, sho
 	b.Transition(colorFade(150 * time.Millisecond)).Children(func() {
 		if ptype == "" {
 			// m2: ProviderLogo draws nothing without a provider type.
-		} else if ptype == "custom" {
-			// ProviderLogo's fallback: blocks with the "*" mark.
-			ui.Box(c).Size(iconSize, iconSize).Children(func() {
-				ui.Icon(c, luBlocks).Size(iconSize, iconSize).TextColor(p.Foreground.Alpha(0.4))
-				ui.Text(c, "*").FontSize(11).FontWeight(700).LineHeight(1).TextColor(p.Foreground.Alpha(0.45)).
-					Absolute().Top(-4.875).Right(-3.25)
-			})
 		} else {
-			provLogo(c, p, ptype, picon, iconSize, p.Foreground)
+			provLogo(c, p, ptype, picon, iconSize, cmpChipLogoColor(p, ptype, picon))
 		}
 		// hidden @xl/toolbar:inline, the label and the chevron (kept without
 		// a logo, which would leave the button empty). Shown, the label is

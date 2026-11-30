@@ -465,14 +465,10 @@ func (a *App) qwPaModelCombo(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 	}
 	trig.Transition(colorFade(hoverDuration))
 	trig.Children(func() {
-		if ptype == "" || ptype == "custom" {
-			ui.Box(c).Size(iconSize, iconSize).Shrink(0).Children(func() {
-				ui.Icon(c, luBlocks).Size(iconSize, iconSize).TextColor(p.Foreground.Alpha(0.4))
-				ui.Text(c, "*").FontSize(11).FontWeight(700).LineHeight(1).TextColor(p.Foreground.Alpha(0.45)).
-					Absolute().Top(-4.875).Right(-3.25)
-			})
+		if ptype == "" {
+			provLogo(c, p, "custom", "", iconSize, cmpChipLogoColor(p, "custom", ""))
 		} else {
-			provLogo(c, p, ptype, picon, iconSize, p.Foreground)
+			provLogo(c, p, ptype, picon, iconSize, cmpChipLogoColor(p, ptype, picon))
 		}
 		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).MarginStart(5).MaxLines(1).Ellipsis("…").Shrink(1)
 		ui.Icon(c, luChevronDown).Size(iconSize, iconSize).TextColor(p.Foreground).Opacity(0.4).MarginStart(4.9).Shrink(0)
