@@ -362,6 +362,20 @@ describe('AgentExits', () => {
         expect(x.observe([shell()], 10 * EXIT_GRACE_MS, no).exited).toEqual([]);
     });
 
+    it('leaves the shell to a person who quit the agent at its terminal (Discord: doubl4door)', () => {
+        const x = new AgentExits(null);
+        x.observe([pane()], 0, no);
+        // Typed /quit a moment ago: the shell it leaves is theirs.
+        expect(x.observe([shell()], 1_000, no, () => true).exited).toEqual([]);
+        expect(x.get('p1')).toBeUndefined();
+        expect(x.observe([shell()], 1_000 + 10 * EXIT_GRACE_MS, no).exited).toEqual([]);
+        // A quit nobody was at the terminal for still shows the chat asleep.
+        const y = new AgentExits(null);
+        y.observe([pane()], 0, no);
+        y.observe([shell()], 1_000, no, () => false);
+        expect(y.observe([shell()], 1_000 + EXIT_GRACE_MS, no, () => false).exited).toHaveLength(1);
+    });
+
     it('leaves an agent restarted within the grace alone', () => {
         const x = new AgentExits(null);
         x.observe([pane()], 0, no);

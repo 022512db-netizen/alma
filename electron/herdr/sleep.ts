@@ -564,8 +564,17 @@ export class AgentExits {
      * good (to put asleep) and the running ones whose launch is still
      * unread. `skip`: panes another step quits and starts on purpose
      * (sleeping, waking, restarting, closing) or that already sleep.
+     * `atTerminal`: panes the person is at the terminal of (typed into it a
+     * moment ago, or has it open on a desktop): an agent gone from one was
+     * quit by them there (`/quit`, Ctrl-D), and the shell it leaves is what
+     * they want, so it is forgotten, not put asleep (Discord: doubl4door).
      */
-    observe(panes: SeenPane[], now: number, skip: (paneId: string) => boolean): { exited: SleepingPane[]; needLaunch: { pane_id: string; session: string }[] } {
+    observe(
+        panes: SeenPane[],
+        now: number,
+        skip: (paneId: string) => boolean,
+        atTerminal: (paneId: string) => boolean = () => false
+    ): { exited: SleepingPane[]; needLaunch: { pane_id: string; session: string }[] } {
         const exited: SleepingPane[] = [];
         const needLaunch: { pane_id: string; session: string }[] = [];
         let changed = false;
@@ -620,6 +629,12 @@ export class AgentExits {
             if (!s) continue;
             if (skip(p.pane_id)) {
                 this.goneSince.delete(p.pane_id);
+                continue;
+            }
+            if (atTerminal(p.pane_id)) {
+                this.seen.delete(p.pane_id);
+                this.goneSince.delete(p.pane_id);
+                changed = true;
                 continue;
             }
             const since = this.goneSince.get(p.pane_id);

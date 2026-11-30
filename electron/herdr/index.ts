@@ -313,6 +313,12 @@ const PING_MS = 20_000;
  */
 const CHAT_TICK_MS = 10_000;
 
+/**
+ * How long after someone typed into a pane an agent leaving it counts as
+ * their quit (`/quit`, Ctrl-D): the shell stays, not an asleep chat (atTerminal).
+ */
+export const TYPED_QUIT_MS = 60_000;
+
 /** The models a Claude session is configured with (see claude-models.ts), shared by the chat routes. */
 const claudeModels = new ClaudeModelConfigReader();
 
@@ -442,6 +448,10 @@ export class HerdrService {
     private writtenAt = new Map<string, { at: number; checked: number; key: string }>();
     /** Chat and screen streams open on each pane: someone has it in view. */
     private viewers = new Map<string, number>();
+    /** Desktop terminal views open on each pane (a screen stream that sized it). */
+    private terminalViews = new Map<string, number>();
+    /** When someone last typed into each pane (pane.send_text, send_keys …). */
+    private typedAt = new Map<string, number>();
     /** The sizes of terminal views that closed, held on (hold-park.ts). */
     private parkedHolds = new ParkedHolds();
     /** Panes being archived: the snapshot still shows them until the tab is gone. */
@@ -1399,6 +1409,37 @@ export class HerdrService {
         if (typeof paneId === 'string' && paneId) this.lastUsed.set(paneId, Date.now());
     }
 
+    /** Someone typed into a pane: what they quit there next is theirs (atTerminal). */
+    typed(paneId: unknown): void {
+        if (typeof paneId === 'string' && paneId) this.typedAt.set(paneId, Date.now());
+    }
+
+    /** A desktop's terminal view opened on a pane; call what it returns when it closes. */
+    viewingTerminal(paneId: string): () => void {
+        this.terminalViews.set(paneId, (this.terminalViews.get(paneId) ?? 0) + 1);
+        let open = true;
+        return () => {
+            if (!open) return;
+            open = false;
+            // A quit typed just before the view closed still counts (typedAt).
+            this.typed(paneId);
+            const n = (this.terminalViews.get(paneId) ?? 1) - 1;
+            if (n > 0) this.terminalViews.set(paneId, n);
+            else this.terminalViews.delete(paneId);
+        };
+    }
+
+    /**
+     * Whether the person is at a pane's terminal: its terminal is open on a
+     * desktop, or they typed into it in the last TYPED_QUIT_MS. An agent
+     * that leaves such a pane was quit by them, and the shell stays a shell.
+     */
+    atTerminal(paneId: string, now = Date.now()): boolean {
+        if (this.terminalViews.has(paneId)) return true;
+        const at = this.typedAt.get(paneId);
+        return at !== undefined && now - at <= TYPED_QUIT_MS;
+    }
+
     /** A chat or screen stream opened on a pane; call what it returns when it closes. */
     viewing(paneId: string): () => void {
         this.used(paneId);
@@ -1451,6 +1492,7 @@ export class HerdrService {
             if (agent && p.agent_session?.value && !this.closing.has(p.pane_id)) open.push({ agent, session: p.agent_session.value });
         }
         for (const id of this.lastUsed.keys()) if (!ids.has(id)) this.lastUsed.delete(id);
+        for (const [id, at] of this.typedAt) if (!ids.has(id) || now - at > TYPED_QUIT_MS) this.typedAt.delete(id);
         if (panes.length) this.pruneSleep(ids);
         for (const id of this.writtenAt.keys()) if (!ids.has(id)) this.writtenAt.delete(id);
         if (this.archive.forgetSessions(open)) this.archiveChanged();
@@ -1807,7 +1849,8 @@ export class HerdrService {
             const { exited, needLaunch } = this.exits.observe(
                 panes,
                 Date.now(),
-                id => this.sleep.has(id) || this.sleepOps.has(id) || this.waking.has(id) || this.closing.has(id) || this.restarting.has(id)
+                id => this.sleep.has(id) || this.sleepOps.has(id) || this.waking.has(id) || this.closing.has(id) || this.restarting.has(id),
+                id => this.atTerminal(id)
             );
             for (const n of needLaunch) {
                 const seen = this.exits.get(n.pane_id);
@@ -2316,6 +2359,7 @@ async function herdrPhoneCall(svc: HerdrService, method: string, params: unknown
                 if (INPUT_METHODS.has(method)) {
                     const pane = (params as { pane_id?: unknown } | null | undefined)?.pane_id;
                     svc.used(pane);
+                    svc.typed(pane);
                     nudgeScreens(pane);
                 }
             },
@@ -3647,10 +3691,12 @@ function serveScreenStream(svc: HerdrService, ws: WebSocket, url: URL): void {
     // until another view takes it (hold-park.ts), so a full-screen program's
     // last row is on screen. The phone sends none and only watches.
     let hold: HerdrCoreHold | null = null;
+    let terminal: (() => void) | null = null;
     ws.on('message', (data: unknown, isBinary: boolean) => {
         if (isBinary) return;
         const size = screenSizeRequest(String(data));
         if (!size) return;
+        terminal ??= svc.viewingTerminal(pane);
         if (hold && !hold.ended) hold.resize(size.cols, size.rows);
         else hold = svc.holdSize(pane, size.cols, size.rows);
         if (hold) stream.resized();
@@ -3661,6 +3707,7 @@ function serveScreenStream(svc: HerdrService, ws: WebSocket, url: URL): void {
     const stopPing = keepAlive(ws);
     ws.on('close', () => {
         if (hold) svc.parkHold(pane, hold);
+        terminal?.();
         stream.stop();
         streams.delete(stream);
         if (!streams.size && screenStreams.get(pane) === streams) screenStreams.delete(pane);
