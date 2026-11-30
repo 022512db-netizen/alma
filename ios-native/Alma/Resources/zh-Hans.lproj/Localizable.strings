@@ -1051,6 +1051,7 @@
 
 /* Batch 3: New Replies, ⌘K, the menu bar */
 "New Replies" = "新回复";
+"%lld new replies" = "%lld 条新回复";
 "Earlier" = "更早";
 "Mark as Read" = "标为已读";
 "Unread" = "未读";

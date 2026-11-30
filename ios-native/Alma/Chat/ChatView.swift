@@ -114,6 +114,31 @@ struct ChatView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.personalChat) private var personalChat
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dismiss) private var dismiss
+    /// Beside the back button on a phone: a dot and how many other chats
+    /// finished a reply since they were last read (New Replies), so work
+    /// done elsewhere shows from inside a chat (Discord: Been). Tapping it
+    /// goes back to the list, where they wait on top.
+    @ViewBuilder private var backReplies: some View {
+        let n = sizeClass == .compact && !OrientationLock.isDuo
+            ? app.unseenReplies.keys.filter { $0 != model.threadId }.count : 0
+        if n > 0 {
+            Button {
+                Haptics.selection()
+                dismiss()
+            } label: {
+                HStack(spacing: 4) {
+                    Circle().fill(Theme.accent).frame(width: 7, height: 7)
+                    Text(n > 99 ? "99+" : "\(n)")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.accent)
+                }
+            }
+            .accessibilityLabel(String(localized: "\(n) new replies"))
+        }
+    }
+
     private var titleButton: some View {
         // Amp's header: the name in a glass capsule, and under it the
         // project, the model and the pin as marked tokens.
@@ -1090,6 +1115,7 @@ struct ChatView: View {
             } else {
                 ToolbarItem(placement: .principal) { if !personalChat { titleButton } }
             }
+            ToolbarItem(placement: .topBarLeading) { backReplies }
             ToolbarItem(placement: .topBarTrailing) {
                 // Only once the chat has delegated: most never do.
                 if model.hasSubagentCalls {

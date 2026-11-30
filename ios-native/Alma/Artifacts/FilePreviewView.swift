@@ -371,9 +371,14 @@ private struct OfficeDocumentView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let view = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
-        view.isOpaque = false
-        view.backgroundColor = .secondarySystemBackground
-        view.scrollView.backgroundColor = .secondarySystemBackground
+        // A document is a white page, as Quick Look shows it: WebKit writes
+        // its text in the document's own (black) colours, so the transparent
+        // view over the dark-mode background read black on black
+        // (Discord: Been).
+        view.overrideUserInterfaceStyle = .light
+        view.isOpaque = true
+        view.backgroundColor = .white
+        view.scrollView.backgroundColor = .white
         view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
         return view
     }

@@ -890,7 +890,13 @@ fun ChatView(
                     }
                 },
                 leading = {
-                    if (nav?.canPop != false) NavCircleButton("chevron.left", "Back") { nav?.pop() }
+                    if (nav?.canPop != false) {
+                        NavCircleButton("chevron.left", "Back") { nav?.pop() }
+                        // Other chats' replies that ended since they were read
+                        // (New Replies), as iOS shows them (Discord: Been).
+                        val others = app.newReplies.unseen.keys.count { it != model.threadId }
+                        if (others > 0) BackRepliesCount(others) { nav?.pop() }
+                    }
                     SidebarBackButton()
                 },
                 trailing = {
@@ -1138,5 +1144,25 @@ internal fun PinOnTick(tick: Int, state: LazyListState, enabled: () -> Boolean, 
         if (seen[0] == tick) return@SideEffect
         seen[0] = tick
         if (enabled()) state.requestScrollToItem(index())
+    }
+}
+
+/**
+ * Beside the back button: a dot and how many other chats finished a reply
+ * since they were last read, so work done elsewhere shows from inside a
+ * chat. Tapping it goes back to the list, where they wait on top.
+ */
+@Composable
+private fun BackRepliesCount(count: Int, onClick: () -> Unit) {
+    Row(
+        Modifier.height(44.dp).floatingChrome(CircleShape)
+            .pressable { Haptics.selection(); onClick() }
+            .padding(horizontal = 14.dp)
+            .semantics { contentDescription = "$count new replies" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(Theme.accent))
+        T(if (count > 99) "99+" else "$count", IosFont.subheadline.semibold, Theme.accent)
     }
 }
