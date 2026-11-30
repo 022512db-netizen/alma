@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -20,10 +19,6 @@ func TestNodeServiceReason(t *testing.T) {
 		}
 		o, _ := jsonx.AsObject(v)
 		return o
-	}
-	autoAR := "activityRecorder" // headless Node with ALMA_NATIVE_BUNDLE=1 off Linux: on unless disabled
-	if runtime.GOOS == "linux" {
-		autoAR = ""
 	}
 	for _, c := range []struct {
 		st     string
@@ -42,7 +37,7 @@ func TestNodeServiceReason(t *testing.T) {
 		{`{"mobileRelay":{"enabled":true,"serverUrl":"","connectCode":"c"}}`, false, ""},
 		{`{"team":{"host":{"enabled":true}}}`, false, "team host"},
 		{`{"team":{"host":{"enabled":"yes"}}}`, false, ""},
-		{`{}`, true, autoAR},
+		{`{}`, true, ""}, // opt-in: no choice stored is off (X: @AnderLu29)
 		{`{"activityRecorder":{"enabled":false}}`, true, ""},
 		{`{"activityRecorder":{"enabled":true}}`, true, "activityRecorder"},
 	} {

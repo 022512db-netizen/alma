@@ -70,7 +70,7 @@ type activityState struct {
 // activityDefaults is defaultActivitySettings(), JSON-shaped.
 func activityDefaults() map[string]any {
 	return map[string]any{
-		"enabled":                  true,
+		"enabled":                  false, // opt-in (X: @AnderLu29)
 		"snapshotDebounceMs":       float64(8000),
 		"heartbeatIntervalMs":      float64(120_000),
 		"idleThresholdMs":          float64(30_000),

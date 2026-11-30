@@ -652,7 +652,7 @@ import { deliverTelegramCronResult } from './services/cronDelivery';
 import { ThreadArchiver } from './services/threadArchiver';
 import { agentTracingService } from './services/agentTracingService';
 import { ActivityRecorderService } from './services/activityRecorderService';
-import { mergeActivityRecorderSettings, shouldAutoStartActivityRecorder } from './services/activityRecorderPolicy';
+import { hasActivityRecords, legacyActivityRecorderOptIn, mergeActivityRecorderSettings, shouldAutoStartActivityRecorder } from './services/activityRecorderPolicy';
 import { ActivityStore } from './services/activityStore';
 import { ActivityAnalyzer, pushActivityMemory } from './services/activityAnalyzer';
 import { goAnalyzeSession } from './services/activityGoBridge';
@@ -41255,20 +41255,23 @@ Return a JSON array of 4-5 suggestion strings.`;
         try {
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-            const arConfig = settings?.activityRecorder;
-            // An untouched old sensitive-apps default (or Bitwarden's wrong id) is upgraded in place.
-            if (arConfig) {
+            let arConfig = settings?.activityRecorder;
+            if (legacyActivityRecorderOptIn(process.platform, arConfig, hasActivityRecords(databaseService.getSqlite()))) {
+                // Recording since the default-on days: written down as opted
+                // in, once, so the opt-in default doesn't switch it off.
+                arConfig = { ...(arConfig && typeof arConfig === 'object' ? arConfig : {}), enabled: true };
+                this.saveActivityRecorderConfig({ enabled: true }).catch(err => console.warn('[ActivityRecorder] settings upgrade failed:', err));
+            } else if (arConfig) {
+                // An untouched old sensitive-apps default (or Bitwarden's wrong id) is upgraded in place.
                 this.saveActivityRecorderConfig({}).catch(err => console.warn('[ActivityRecorder] settings upgrade failed:', err));
             }
-            // macOS/Windows default on (only explicit enabled=false opts out);
-            // Linux is opt-in — screen grabs there either spam the Wayland
-            // portal "Share screen" dialog or silently record the desktop.
+            // Opt-in: only an explicit enabled=true starts it (X: @AnderLu29).
             if (shouldAutoStartActivityRecorder(process.platform, arConfig)) {
                 this.ensureActivityServices();
                 this.activityRecorderService?.start();
                 this.activityAnalyzer?.start();
                 this.activityEmbedder?.start();
-                console.log(arConfig ? '[ActivityRecorder] Auto-started from settings' : '[ActivityRecorder] Auto-started (default for new installs)');
+                console.log('[ActivityRecorder] Auto-started from settings');
             }
         } catch (err) {
             console.error('[ActivityRecorder] Init error:', err);

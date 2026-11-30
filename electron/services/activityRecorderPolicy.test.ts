@@ -1,8 +1,12 @@
+import { createRequire } from 'node:module';
+
 import { describe, expect, it } from 'vitest';
 
 import {
     DEFAULT_SENSITIVE_APPS,
+    hasActivityRecords,
     isWaylandSession,
+    legacyActivityRecorderOptIn,
     mergeActivityRecorderSettings,
     screenCaptureWouldPrompt,
     shouldAutoStartActivityRecorder,
@@ -37,12 +41,15 @@ describe('screenCaptureWouldPrompt', () => {
 });
 
 describe('shouldAutoStartActivityRecorder', () => {
-    it('keeps default-on behavior for macOS and Windows', () => {
-        expect(shouldAutoStartActivityRecorder('darwin', undefined)).toBe(true);
-        expect(shouldAutoStartActivityRecorder('darwin', {})).toBe(true);
+    // X: @AnderLu29 — it recorded the screen and called the chat model in
+    // the background without ever being turned on.
+    it('is opt-in on macOS and Windows too', () => {
+        expect(shouldAutoStartActivityRecorder('darwin', undefined)).toBe(false);
+        expect(shouldAutoStartActivityRecorder('darwin', {})).toBe(false);
         expect(shouldAutoStartActivityRecorder('darwin', { enabled: true })).toBe(true);
         expect(shouldAutoStartActivityRecorder('darwin', { enabled: false })).toBe(false);
-        expect(shouldAutoStartActivityRecorder('win32', undefined)).toBe(true);
+        expect(shouldAutoStartActivityRecorder('win32', undefined)).toBe(false);
+        expect(shouldAutoStartActivityRecorder('win32', { enabled: true })).toBe(true);
         expect(shouldAutoStartActivityRecorder('win32', { enabled: false })).toBe(false);
     });
 
@@ -63,10 +70,36 @@ describe('shouldAutoStartActivityRecorder', () => {
 
     it('starts under the native desktop app, whose server is headless (alma-releases#434)', () => {
         const native = { ALMA_HEADLESS: '1', ALMA_NATIVE_BUNDLE: '1' };
-        expect(shouldAutoStartActivityRecorder('darwin', undefined, native)).toBe(true);
+        expect(shouldAutoStartActivityRecorder('darwin', undefined, native)).toBe(false);
         expect(shouldAutoStartActivityRecorder('darwin', { enabled: true }, native)).toBe(true);
         expect(shouldAutoStartActivityRecorder('darwin', { enabled: false }, native)).toBe(false);
         expect(shouldAutoStartActivityRecorder('linux', undefined, native)).toBe(false);
+    });
+});
+
+describe('legacyActivityRecorderOptIn', () => {
+    it('keeps a default-on install that has been recording on', () => {
+        expect(legacyActivityRecorderOptIn('darwin', undefined, true)).toBe(true);
+        expect(legacyActivityRecorderOptIn('darwin', { jpegQuality: 80 } as { enabled?: unknown }, true)).toBe(true);
+        expect(legacyActivityRecorderOptIn('win32', {}, true)).toBe(true);
+    });
+
+    it('reads whether the store holds a session', () => {
+        const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as { DatabaseSync: new (path: string) => any };
+        const db = new DatabaseSync(':memory:');
+        expect(hasActivityRecords(db)).toBe(false); // no table
+        db.exec('CREATE TABLE activity_sessions (id TEXT PRIMARY KEY)');
+        expect(hasActivityRecords(db)).toBe(false);
+        db.exec("INSERT INTO activity_sessions (id) VALUES ('s1')");
+        expect(hasActivityRecords(db)).toBe(true);
+        expect(hasActivityRecords(null)).toBe(false);
+    });
+
+    it('leaves a new install, an explicit choice, and Linux alone', () => {
+        expect(legacyActivityRecorderOptIn('darwin', undefined, false)).toBe(false);
+        expect(legacyActivityRecorderOptIn('darwin', { enabled: false }, true)).toBe(false);
+        expect(legacyActivityRecorderOptIn('darwin', { enabled: true }, true)).toBe(false);
+        expect(legacyActivityRecorderOptIn('linux', undefined, true)).toBe(false);
     });
 });
 

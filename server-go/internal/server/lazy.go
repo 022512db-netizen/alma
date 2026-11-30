@@ -257,6 +257,11 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	if _, ok := jsonx.AsObject(field(st, "activityRecorder")); ok && !s.recOwned() {
 		return "activityRecorder settings"
 	}
+	// A recorder from the default-on days with no choice stored: Node's
+	// initializeActivityRecorder writes it down as opted in and starts it.
+	if s.nativeRecorderInNode() && legacyRecorderOptIn(runtime.GOOS, nil, hasActivityRecords(ctx, db)) {
+		return "activityRecorder opt-in upgrade"
+	}
 	var one int
 	switch err := db.QueryRowContext(ctx, "SELECT 1 FROM team_membership WHERE id = 1").Scan(&one); err {
 	case nil:
@@ -352,16 +357,10 @@ func nodeServiceReason(st *jsonx.Object, native, feishuGo, discordGo bool) strin
 	if host, _ := jsonx.AsObject(field(sec("team"), "host")); field(host, "enabled") == true {
 		return "team host"
 	}
-	// shouldAutoStartActivityRecorder, for Node's headless entry.
-	ar := sec("activityRecorder")
-	if native {
-		if runtime.GOOS == "linux" {
-			if field(ar, "enabled") == true {
-				return "activityRecorder"
-			}
-		} else if ar == nil || field(ar, "enabled") != false {
-			return "activityRecorder"
-		}
+	// shouldAutoStartActivityRecorder, for Node's headless entry: opt-in
+	// everywhere (X: @AnderLu29).
+	if native && field(sec("activityRecorder"), "enabled") == true {
+		return "activityRecorder"
 	}
 	return ""
 }

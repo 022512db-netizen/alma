@@ -29,14 +29,17 @@ export function screenCaptureWouldPrompt(platform: NodeJS.Platform = process.pla
 /**
  * Whether the recorder should start automatically at app launch.
  *
- * macOS/Windows keep the historical default-on behavior (only an explicit
- * `enabled: false` opts out). Linux is opt-in: screen grabs either prompt on
- * every capture (Wayland) or silently record the whole desktop (X11), so the
- * user must explicitly turn the recorder on in settings. The headless server
- * never starts it, except under the native desktop app.
+ * Opt-in everywhere: only an explicit `enabled: true` starts it. It records
+ * the screen and analyzes what it saw with the chat model in the background,
+ * which nobody should find out about from their proxy log (X: @AnderLu29).
+ * Linux was opt-in first: screen grabs there either prompt on every capture
+ * (Wayland) or silently record the whole desktop (X11). An install from when
+ * macOS/Windows were default-on keeps recording through
+ * legacyActivityRecorderOptIn. The headless server never starts it, except
+ * under the native desktop app.
  */
 export function shouldAutoStartActivityRecorder(
-    platform: NodeJS.Platform,
+    _platform: NodeJS.Platform,
     arConfig: { enabled?: unknown } | null | undefined,
     env: Record<string, string | undefined> = process.env
 ): boolean {
@@ -45,8 +48,29 @@ export function shouldAutoStartActivityRecorder(
     // The native desktop app's server is headless too, but it runs on the
     // user's own desktop (ALMA_NATIVE_BUNDLE), as computer-use's does.
     if (env.ALMA_HEADLESS === '1' && env.ALMA_NATIVE_BUNDLE !== '1') return false;
-    if (platform === 'linux') return arConfig?.enabled === true;
-    return !(arConfig && arConfig.enabled === false);
+    return arConfig?.enabled === true;
+}
+
+/**
+ * True when an install from the default-on days should be written down as
+ * opted in (`enabled: true`, once): macOS/Windows, no explicit choice stored,
+ * and the recorder has recorded something — the user has been using it, so
+ * the new opt-in default must not quietly switch it off for them.
+ */
+export function legacyActivityRecorderOptIn(platform: NodeJS.Platform, arConfig: { enabled?: unknown } | null | undefined, hasRecords: boolean): boolean {
+    if (platform === 'linux') return false; // always opt-in there
+    if (typeof arConfig?.enabled === 'boolean') return false;
+    return hasRecords;
+}
+
+/** Whether the activity store holds any session: the recorder has recorded. */
+export function hasActivityRecords(sqlite: { prepare(sql: string): { get(): unknown } } | null | undefined): boolean {
+    if (!sqlite) return false;
+    try {
+        return sqlite.prepare('SELECT 1 FROM activity_sessions LIMIT 1').get() !== undefined;
+    } catch {
+        return false; // no table yet
+    }
 }
 
 /** Apps whose windows are never captured. Bundle ids as macOS reports them. */

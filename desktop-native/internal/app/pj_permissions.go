@@ -1,6 +1,7 @@
 package app
 
 import (
+	"log"
 	"runtime"
 
 	"github.com/egoist/mygo/ui"
@@ -16,6 +17,9 @@ type pjPermScreen struct {
 	shown   bool
 	pres    presence
 	st      permState
+	// recOn is the Activity Recorder switch: off unless turned on here or
+	// in Settings (X: @AnderLu29).
+	recOn bool
 }
 
 // pjPermGOOS is runtime.GOOS; the e2e test forces "darwin".
@@ -40,6 +44,8 @@ func (a *App) pjPermissionsGate(c *ui.Context, p *theme.Palette) {
 			o, _ := a.settingsTree["onboarding"].(map[string]any)
 			if pjPermAuto() && pjPermGOOS == "darwin" && !truthy(o["permissionsDismissed"]) {
 				s.shown = true
+				ar, _ := a.settingsTree["activityRecorder"].(map[string]any)
+				s.recOn = ar["enabled"] == true
 				a.cgRevealHide() // fr: hideAllImmediately; pjPermissionsDone reveals
 			}
 		}
@@ -74,6 +80,7 @@ func (a *App) pjPermissionsGate(c *ui.Context, p *theme.Palette) {
 					}
 				})
 				a.permChecklist(c, p, &s.st, mount)
+				a.pjRecorderRow(c, p, s)
 			})
 		})
 		// The footer spans the screen (outside max-w-lg): Continue sits at the right edge.
@@ -106,4 +113,58 @@ func (a *App) pjPermissionsDone() {
 	if cl := a.client; cl != nil {
 		go func() { _ = cl.UpdateSettings(a.ctx, map[string]any{"onboarding": next}) }()
 	}
+}
+
+// pjRecorderRow is the Activity Recorder's opt-in on the permissions step:
+// what it does (records the screen, analyzes it with the chat model in the
+// background) and a switch, off by default (X: @AnderLu29).
+func (a *App) pjRecorderRow(c *ui.Context, p *theme.Palette, s *pjPermScreen) {
+	T := i18n.T
+	ui.Row(c.Key("pj-recorder")).AlignItems(ui.Start).Gap(sgCheckX).Padding(sgStackY, 0).
+		BorderWidth(sgRule, 0, 0, 0).BorderColor(p.Border.Alpha(0.6)).Children(func() {
+		ui.Box(c).Size(22.75, 22.75).Margin(sgNudgeY, 0, 0, 0).Shrink(0).Radius(swCardRadius).Background(p.Muted).
+			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, siActivity17Activity).Size(13, 13).TextColor(p.MutedForeground)
+		})
+		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(sgTextY).Children(func() {
+			ui.Text(c, T("settings.activityRecorder.title", "Activity Recorder")).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
+			ui.Text(c, T("settings.permissions.activityRecorderHint", "")).FontSize(textXs).LineHeight(1.625).TextColor(p.MutedForeground).Wrap()
+		})
+		if sSwitch(c, p, T("settings.activityRecorder.title", "Activity Recorder"), s.recOn) {
+			a.pjSetRecorder(s, !s.recOn)
+		}
+	})
+}
+
+// pjSetRecorder stores the choice and starts or stops the recorder, as
+// the Settings page's switch does.
+func (a *App) pjSetRecorder(s *pjPermScreen, on bool) {
+	s.recOn = on
+	if a.settingsTree != nil {
+		ar, _ := a.settingsTree["activityRecorder"].(map[string]any)
+		next := map[string]any{}
+		for k, v := range ar {
+			next[k] = v
+		}
+		next["enabled"] = on
+		a.settingsTree["activityRecorder"] = next
+	}
+	cl := a.client
+	if cl == nil {
+		return
+	}
+	go func() {
+		if err := cl.ActivityRecorderUpdateConfig(a.ctx, map[string]any{"enabled": on}); err != nil {
+			log.Printf("[Onboarding] activity recorder config: %v", err)
+		}
+		var err error
+		if on {
+			err = cl.ActivityRecorderStart(a.ctx)
+		} else {
+			err = cl.ActivityRecorderStop(a.ctx)
+		}
+		if err != nil {
+			log.Printf("[Onboarding] activity recorder: %v", err)
+		}
+	}()
 }

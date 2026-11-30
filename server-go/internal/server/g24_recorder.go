@@ -26,6 +26,7 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log"
 	"os"
@@ -371,7 +372,22 @@ func (s *Server) recorderBoot(ctx context.Context) {
 		return
 	}
 	ar, isObj := jsonx.AsObject(field(st, "activityRecorder"))
-	if isObj {
+	if legacyRecorderOptIn(runtime.GOOS, ar, hasActivityRecords(ctx, s.DB())) {
+		// Recording since the default-on days: written down as opted in,
+		// once, so the opt-in default doesn't switch it off.
+		on := jsonx.NewObject()
+		on.Set("enabled", true)
+		if err := s.saveRecorderConfig(ctx, on); err != nil {
+			log.Printf("[ActivityRecorder] settings upgrade failed: %v", err)
+			return
+		}
+		if ar == nil {
+			ar = jsonx.NewObject()
+		} else {
+			ar = ar.Clone()
+		}
+		ar.Set("enabled", true)
+	} else if isObj {
 		if err := s.saveRecorderConfig(ctx, jsonx.NewObject()); err != nil {
 			log.Printf("[ActivityRecorder] settings upgrade failed: %v", err)
 		}
@@ -386,22 +402,40 @@ func (s *Server) recorderBoot(ctx context.Context) {
 	}
 	s.activityOwed.Store(true)
 	s.startStack(rec)
-	if isObj {
-		log.Printf("[ActivityRecorder] Auto-started from settings")
-	} else {
-		log.Printf("[ActivityRecorder] Auto-started (default for new installs)")
-	}
+	log.Printf("[ActivityRecorder] Auto-started from settings")
 }
 
-// recorderAutoStart is shouldAutoStartActivityRecorder(platform, ar).
+// recorderAutoStart is shouldAutoStartActivityRecorder(platform, ar):
+// opt-in everywhere, only an explicit enabled=true starts it. It records
+// the screen and analyzes it with the chat model in the background, which
+// nobody should find out about from their proxy log (X: @AnderLu29).
 func (s *Server) recorderAutoStart(ar *jsonx.Object) bool {
 	if s.nodeGetenv("ALMA_HEADLESS") == "1" && !s.nodeEnvOn("ALMA_NATIVE_BUNDLE") {
 		return false
 	}
-	if runtime.GOOS == "linux" {
-		return field(ar, "enabled") == true
+	return field(ar, "enabled") == true
+}
+
+// legacyRecorderOptIn is legacyActivityRecorderOptIn: macOS/Windows, no
+// explicit choice stored, and the recorder has recorded — an install from
+// the default-on days, written down as opted in.
+func legacyRecorderOptIn(goos string, ar *jsonx.Object, hasRecords bool) bool {
+	if goos == "linux" {
+		return false
 	}
-	return ar == nil || field(ar, "enabled") != false
+	if _, ok := field(ar, "enabled").(bool); ok {
+		return false
+	}
+	return hasRecords
+}
+
+// hasActivityRecords is hasActivityRecords: the store holds a session.
+func hasActivityRecords(ctx context.Context, db *sql.DB) bool {
+	if db == nil {
+		return false
+	}
+	var one int
+	return db.QueryRowContext(ctx, `SELECT 1 FROM activity_sessions LIMIT 1`).Scan(&one) == nil
 }
 
 // ── The embedder's schedule ──────────────────────────────────────

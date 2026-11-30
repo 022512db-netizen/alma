@@ -1853,6 +1853,7 @@
             "intro": "What Alma is allowed to see on this Mac. Each one can be changed any time in System Settings.",
             "onboardingIntro": "Alma needs a couple of system permissions to do its best work. Grant them now, or later from Settings — your call.",
             "local": "Everything stays on your machine. Alma only reads what it needs to answer your current question.",
+            "activityRecorderHint": "Records your screen and analyzes it with your chat model in the background. Off until you turn it on, here or later in Settings.",
             "checking": "Checking permissions…",
             "unknown": "Could not determine permission status.",
             "noneRequired": "No permissions are needed on {{platform}}.",
