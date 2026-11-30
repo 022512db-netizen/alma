@@ -87,6 +87,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -214,6 +215,7 @@ fun ComposerView(model: ThreadModel) {
     var field by remember { mutableStateOf(TextFieldValue("")) }
     var attachments by remember { mutableStateOf<List<ComposerAttachment>>(emptyList()) }
     var showMenu by remember { mutableStateOf(false) }
+    var showSendMenu by remember { mutableStateOf(false) }
     var showModelPicker by remember { mutableStateOf(false) }
     var showCamera by remember { mutableStateOf(false) }
     var attachError by remember { mutableStateOf<String?>(null) }
@@ -549,6 +551,25 @@ fun ComposerView(model: ThreadModel) {
         }
         heldWords = false
         app.scope.launch { model.send(t, files, replyTo = reply, voice = voice) }
+    }
+
+    /** Long press on Send while a reply runs: the message waits for the
+     *  reply to end, then goes out as a turn of its own (iOS's queueDraft). */
+    fun queueDraft() {
+        if (!(text.trim().isNotEmpty() || attachments.isNotEmpty())) return
+        val t = ComposerReferences.materialize(text.trim(), tokens)
+        val files = attachments.map { FileAttachment(it.mediaType, it.dataURL, it.filename) }
+        justSent = SentEcho(text.trim(), android.os.SystemClock.uptimeMillis())
+        ComposerHistory.alma.add(model.threadId, text.trim())
+        text = ""
+        tokens = emptyList()
+        attachments = emptyList()
+        if (draftKey != null) {
+            ComposerDrafts.save(model.pairingId, draftKey, "")
+            KeptAttachments.byThread.remove(KeptAttachments.key(model.pairingId, draftKey))
+        }
+        Haptics.impact(Haptics.Impact.Light)
+        model.enqueue(t, files)
     }
 
     // MARK: hold to talk
@@ -1013,6 +1034,15 @@ fun ComposerView(model: ThreadModel) {
             if (compaction != null) last = compaction
             last?.let { CompactionStrip(it) }
         }
+        for (q in model.queued) key(q.id) {
+            QueuedStrip(q.text.ifEmpty { "Attachment" }, sendNow = {
+                Haptics.impact(Haptics.Impact.Light)
+                app.scope.launch { model.sendQueued(q.id) }
+            }, remove = {
+                Haptics.selection()
+                model.unqueue(q.id)
+            })
+        }
         val tr = trigger
         AnimatedVisibility(tr is ComposerTrigger.Slash, enter = enterBottom, exit = exitBottom) {
             val q = (tr as? ComposerTrigger.Slash)?.query ?: ""
@@ -1259,9 +1289,22 @@ fun ComposerView(model: ThreadModel) {
                 enter = scaleIn(Motion.snappy(), 0.6f) + fadeIn(Motion.snappy()),
                 exit = scaleOut(Motion.snappy(), 0.6f) + fadeOut(Motion.snappy()),
             ) {
+                // A tap still steers the running reply; held, the message
+                // can wait for the reply to end instead (as on iOS).
+                val canQueue = model.isGenerating && canSend && !personalChat && model.editing == null
+                Box {
+                IosMenu(
+                    expanded = showSendMenu && canQueue,
+                    onDismiss = { showSendMenu = false },
+                    items = listOf(
+                        MenuItem("Send Now", "arrow.up") { primaryAction() },
+                        MenuItem("Send After This Reply", "clock") { queueDraft() },
+                    ),
+                    alignment = Alignment.BottomEnd,
+                )
                 Box(
                     Modifier.size(36.dp).clip(CircleShape).background(Theme.Personal.primary)
-                        .pressable { primaryAction() }
+                        .pressable(onLongClick = if (canQueue) ({ Haptics.impact(Haptics.Impact.Medium); showSendMenu = true }) else null) { primaryAction() }
                         .semantics { contentDescription = if (showsStop) "Stop" else if (model.isGenerating) "Send to the running reply" else "Send" },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1270,6 +1313,7 @@ fun ComposerView(model: ThreadModel) {
                         transitionSpec = { (scaleIn(Motion.snappy(), 0.5f) + fadeIn(Motion.snappy())) togetherWith (scaleOut(Motion.snappy(), 0.5f) + fadeOut(Motion.snappy())) },
                         label = "send-symbol",
                     ) { stop -> Sym(if (stop) "stop.fill" else "arrow.up.bold", sysFont(15, FontWeight.Bold), Theme.Personal.onPrimary) }
+                }
                 }
             }
         }
@@ -1338,6 +1382,32 @@ class ReferenceScope(query: String, kinds: List<ReferenceKindInfo>) {
             kind = null
             text = query.trim(' ', '\t')
         }
+    }
+}
+
+/** A message waiting for the running reply to end, in the editing and
+ *  reply banners' frame. Send now steers the running turn with it instead. */
+@Composable
+private fun QueuedStrip(text: String, sendNow: () -> Unit, remove: () -> Unit) {
+    Row(
+        Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = 6.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Theme.Surface.code)
+            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Sym("clock", IosFont.caption.semibold, Theme.accent)
+        Box(Modifier.weight(1f)) { T(text, IosFont.caption, Sys.secondaryLabel, maxLines = 1) }
+        Box(
+            Modifier.size(28.dp).pressable { sendNow() }.semantics { contentDescription = "Send now" },
+            contentAlignment = Alignment.Center,
+        ) { Sym("arrow.up", IosFont.caption.bold, Theme.accent) }
+        Box(
+            Modifier.size(28.dp).pressable { remove() }.semantics { contentDescription = "Remove from queue" },
+            contentAlignment = Alignment.Center,
+        ) { Sym("xmark", IosFont.caption.bold, Sys.secondaryLabel) }
     }
 }
 

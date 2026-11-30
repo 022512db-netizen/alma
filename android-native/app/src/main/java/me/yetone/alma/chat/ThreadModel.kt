@@ -537,6 +537,8 @@ class ThreadModel private constructor(
         editing = null
         val optimisticId = if (replacing == null) resendOf ?: "optimistic-${System.currentTimeMillis()}" else null
         val steer = isGenerating && replacing == null
+        // A new turn: whatever held the queue was about the one before.
+        if (!steer) holdQueue = false
         if (optimisticId != null) mergeLive(ChatMessage.optimistic(optimisticId, threadId, text, files, replyTo, voice?.let { if (java.io.File(it.localPath).exists()) it.local else it.server }))
         isGenerating = true
         lastError = null
@@ -945,7 +947,53 @@ class ThreadModel private constructor(
 
     suspend fun stop() {
         val socket = liveSocket ?: return
+        // A reply you stopped is not one to follow up on by itself: what
+        // waits behind it stays until you send it.
+        if (queued.isNotEmpty()) holdQueue = true
         runCatching { socket.stopGeneration(threadId) }
+    }
+
+    // Queue
+
+    /** A message held until the running reply ends (long press on Send),
+     *  as on iOS (Discord: tangcuyu). */
+    class QueuedSend(val text: String, val files: List<FileAttachment>) {
+        val id: String = java.util.UUID.randomUUID().toString()
+    }
+
+    /** Messages waiting for the running reply to end, oldest first. Each
+     *  goes out as its own turn once the one before it has finished. */
+    var queued by mutableStateOf<List<QueuedSend>>(emptyList()); private set
+    /** The reply was stopped by hand, or failed: the queue waits for the reader. */
+    private var holdQueue = false
+
+    fun enqueue(text: String, files: List<FileAttachment>) {
+        if (!isGenerating) {
+            app.scope.launch { send(text, files) }
+            return
+        }
+        queued = queued + QueuedSend(text, files)
+    }
+
+    fun unqueue(id: String) {
+        queued = queued.filter { it.id != id }
+    }
+
+    /** Out of the queue and sent now: into the running reply, if one is. */
+    suspend fun sendQueued(id: String) {
+        val q = queued.firstOrNull { it.id == id } ?: return
+        queued = queued.filter { it.id != id }
+        send(q.text, q.files)
+    }
+
+    /** The reply finished on its own: the next message in line goes out. */
+    private fun drainQueue() {
+        if (holdQueue) {
+            holdQueue = false
+            return
+        }
+        val next = queued.firstOrNull() ?: return
+        app.scope.launch { sendQueued(next.id) }
     }
 
     // Events
@@ -990,6 +1038,7 @@ class ThreadModel private constructor(
                     for (id in accumulators.keys.toList()) finalizeStreaming(id)
                     turnEndTick += 1
                     scheduleCacheSave()
+                    drainQueue()
                 }
             }
             "message_added" -> {
@@ -1079,6 +1128,8 @@ class ThreadModel private constructor(
             "generation_error" -> {
                 lastError = e.data["error"]?.string
                 isGenerating = false
+                // After a failed reply, what waits is the reader's to send.
+                if (queued.isNotEmpty()) holdQueue = true
             }
             "generation_completed" -> {
                 e.data["assistantMessageId"]?.string?.let { finalizeStreaming(it) }
