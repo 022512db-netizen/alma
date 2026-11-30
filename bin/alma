@@ -887,6 +887,7 @@ Usage:
   alma preview <start|stop|status|detect>   Live preview server for the workspace
 
   alma send <photo|file|audio|video|voice> [--chat <id> | --thread <id>] <path> [caption]   Send a file to a chat or thread
+  alma send text [--platform weixin|telegram|discord|feishu|lark] [--chat <id>] "<text>"   Send text as is to a channel chat (--file <path|-> for a file or stdin)
   alma chat <list|history|search>      Telegram chats Alma is in
   alma group <list|history|search|send|send-photo> ...   Telegram group chats
   alma discord <servers|list|history|send|send-photo|send-file|dm|sticker|delete> ...   Discord channels
@@ -7744,6 +7745,81 @@ Environment:
 
     // ── Message management ──────────────────────────────────────────────
     // ── Send files/photos/audio/video to current chat ──────────────
+    if (cmd === 'send' && (args[1] || '').toLowerCase() === 'text') {
+        // The text as is to a channel chat: no model, no file, newlines kept
+        // (Discord: smithereens — a WeChat notice had to go through a cron
+        // job, which the model rewrote).
+        const usage = () => {
+            console.error('Usage: alma send text [--platform weixin|telegram|discord|feishu|lark] [--chat <chatId>] "<text>"');
+            console.error('       alma send text [--platform p] [--chat <chatId>] --file <path|->   (the text from a file, or stdin)');
+            console.error('--chat defaults to ALMA_CHAT_ID (set when a channel message started this turn). For WeChat it is the user id (…@im.wechat).');
+            console.error('--platform defaults to the platform the chat id is linked to; a …@im.wechat id is WeChat.');
+            process.exit(1);
+        };
+        let chatId = process.env.ALMA_CHAT_ID || '';
+        let platform = '';
+        let file;
+        const words = [];
+        const rest = args.slice(2);
+        for (let i = 0; i < rest.length; i++) {
+            const t = rest[i];
+            if (t === '--chat' || t === '--platform' || t === '--file') {
+                if (rest[i + 1] === undefined) usage();
+                const v = rest[++i];
+                if (t === '--chat') chatId = v;
+                else if (t === '--platform') platform = v;
+                else file = v;
+                continue;
+            }
+            if (t === '--help' || t === '-h') usage();
+            words.push(t);
+        }
+        let text = words.join(' ');
+        if (file !== undefined) {
+            if (words.length) {
+                console.error('❌ Give the text either as an argument or with --file, not both.');
+                process.exit(1);
+            }
+            const fs = await import('fs');
+            try {
+                text = file === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(file, 'utf8');
+            } catch (e) {
+                console.error(`❌ Cannot read ${file === '-' ? 'stdin' : file}: ${e.message || e}`);
+                process.exit(1);
+            }
+        }
+        if (!text.trim()) usage();
+        if (!chatId) {
+            console.error('❌ No chat: pass --chat <chatId> (ALMA_CHAT_ID is not set outside a channel turn).');
+            process.exit(1);
+        }
+        const p = platform.trim().toLowerCase();
+        if (p && !['weixin', 'wechat', 'telegram', 'discord', 'feishu', 'lark'].includes(p)) {
+            console.error(`❌ Unknown platform: ${platform}. Use weixin, telegram, discord, feishu or lark.`);
+            process.exit(1);
+        }
+        let resp;
+        try {
+            resp = await fetch(`${BASE_URL}/api/chat/${encodeURIComponent(chatId)}/send-text`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(p ? { text, platform: p } : { text }),
+            });
+        } catch (err) {
+            console.error(describeConnectError(err));
+            process.exit(1);
+        }
+        const body = await resp.json().catch(() => ({}));
+        if (!resp.ok || !body?.ok) {
+            const why = body?.error || `HTTP ${resp.status}`;
+            const hint = /not active/i.test(why) ? ' (is the bot set up and logged in? Settings → Channels)' : '';
+            console.error(`❌ Not sent: ${why}${hint}`);
+            process.exit(1);
+        }
+        console.log(`✅ Sent text to ${chatId}${body.messageId != null ? ` (message ${body.messageId})` : ''}`);
+        return;
+    }
+
     if (cmd === 'send') {
         const subcmd = args[1]; // photo, file, audio, video, document, voice
         const sendArgs = args.slice(2);
@@ -7783,6 +7859,7 @@ Environment:
         }
         if (!subcmd || (!actualFilePath && !(isVoice && voiceText))) {
             console.error('Usage: alma send <photo|file|audio|video|voice> [--chat <chatId> | --thread <threadId>] <filePath> [caption]');
+            console.error('       alma send text [--platform weixin|telegram|discord|feishu|lark] [--chat <chatId>] "<text>"   (the text as is)');
             console.error('       alma send voice [--thread <threadId>] --text "words to say"   (read out with your voice, GUI threads)');
             console.error('Reads ALMA_CHAT_ID / ALMA_THREAD_ID from environment (set automatically by Alma during tool execution).');
             process.exit(1);
@@ -7874,7 +7951,7 @@ Environment:
         };
         const endpoint = typeMap[subcmd.toLowerCase()];
         if (!endpoint) {
-            console.error(`❌ Unknown type: ${subcmd}. Use: photo, file, audio, video, voice`);
+            console.error(`❌ Unknown type: ${subcmd}. Use: photo, file, audio, video, voice, text`);
             process.exit(1);
         }
         if (targetMode === 'thread' && endpoint !== 'send-photo' && endpoint !== 'send-document' && endpoint !== 'send-voice') {

@@ -316,7 +316,9 @@ func (s *Service) textToSpeech(text string) []byte {
 // left to Node.
 func (s *Service) ChatSend(ctx context.Context, req *jsonx.Object) (*jsonx.Object, bool) {
 	path, ok := req.Val("filePath").(string)
-	if !ok {
+	text, isText := req.Val("text").(string)
+	isText = isText && req.Val("kind") == "text"
+	if !ok && !isText {
 		return nil, false
 	}
 	t := s.LoggedInBot()
@@ -325,7 +327,9 @@ func (s *Service) ChatSend(ctx context.Context, req *jsonx.Object) (*jsonx.Objec
 	}
 	user := jsonx.ToString(req.Val("chatId"))
 	var err error
-	if req.Val("kind") == "voice" {
+	if isText {
+		err = t.SendText(ctx, user, text)
+	} else if req.Val("kind") == "voice" {
 		var audio []byte
 		if audio, err = weixinbot.ReadFile(path); err == nil {
 			err = t.SendVoice(ctx, user, audio)

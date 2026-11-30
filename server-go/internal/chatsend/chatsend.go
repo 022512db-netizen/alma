@@ -6,6 +6,7 @@
 //	POST /api/chat/:chatId/send-video
 //	POST /api/chat/:chatId/send-voice
 //	POST /api/chat/:chatId/send-audio   (Telegram only)
+//	POST /api/chat/:chatId/send-text    ({text, platform?}: the text as is)
 //
 // Go owns the route: the body checks, the platform a chat id belongs to
 // (detectPlatformForChatId's channel_mappings lookup),
@@ -27,6 +28,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"strings"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -80,6 +82,66 @@ func (s *Service) Register(r *router.Registry) {
 		})
 	}
 	r.Handle(http.MethodPost, "/api/chat/:chatId/send-audio", Group, true, s.audio)
+	r.Handle(http.MethodPost, "/api/chat/:chatId/send-text", Group, true, s.text)
+}
+
+// platforms are the ones a send-text may name.
+var platforms = map[string]bool{"telegram": true, "discord": true, "feishu": true, "lark": true, "weixin": true}
+
+// POST /api/chat/:chatId/send-text: {text, platform?} sends the text as it
+// is (no model, no file; newlines kept) — `alma send text`. A WeChat chat
+// was reachable by file only, so a plain notice went through a one-off
+// cron job and the model rewrote it (Discord: smithereens). platform names
+// the channel; left out, the chat's mapping decides, and a WeChat user id
+// (…@im.wechat) that has none is still WeChat's, not Telegram's.
+func (s *Service) text(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	if s.Send == nil || s.DB == nil {
+		return httpx.ErrDefer
+	}
+	in, ok := body(r, raw, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	text, _ := in.Val("text").(string)
+	if strings.TrimSpace(text) == "" {
+		httpx.Error(w, r, http.StatusBadRequest, "text required")
+		return nil
+	}
+	rawChat := router.Param(r, "chatId")
+	platform, _ := in.Val("platform").(string)
+	platform = strings.ToLower(strings.TrimSpace(platform))
+	if platform == "wechat" {
+		platform = "weixin"
+	}
+	if platform != "" && !platforms[platform] {
+		httpx.Error(w, r, http.StatusBadRequest, "Unknown platform: use telegram, discord, feishu, lark or weixin")
+		return nil
+	}
+	if platform == "" {
+		db := s.DB()
+		if db == nil {
+			return httpx.ErrDefer
+		}
+		platform = Platform(r.Context(), db, rawChat)
+		if platform == "telegram" && strings.HasSuffix(rawChat, "@im.wechat") {
+			platform = "weixin"
+		}
+	}
+	req := jsonx.NewObject()
+	req.Set("platform", platform)
+	req.Set("kind", "text")
+	if platform == "telegram" {
+		n, ok, deferIt := telegramChat(rawChat)
+		if deferIt || !ok {
+			httpx.Error(w, r, http.StatusBadRequest, "Invalid chatId")
+			return nil
+		}
+		req.Set("chatId", n)
+	} else {
+		req.Set("chatId", rawChat)
+	}
+	req.Set("text", text)
+	return s.send(w, r, platform, req)
 }
 
 // body is express.json's req.body: {} for an empty request, the object

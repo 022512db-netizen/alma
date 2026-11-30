@@ -1,5 +1,5 @@
 // go-bridge(chat-send, B93): Go serves POST /api/chat/:chatId/send-{photo,
-// document,video,voice,audio} (server-go/internal/chatsend): the body
+// document,video,voice,audio,text} (server-go/internal/chatsend): the body
 // checks, the platform lookup, WeChat's refusals and the chat id parse. The
 // bots live here, so Go hands this endpoint one decided send and gets back
 // whether that platform's bot is running and what the send returned or
@@ -16,17 +16,20 @@ export interface GoChatSendTelegram {
     sendGroupDocument(chatId: number, filePath: string, caption?: string): Promise<Id>;
     sendGroupVideo(chatId: number, filePath: string, caption?: string): Promise<Id>;
     sendGroupVoice(chatId: number, audio: Buffer): Promise<Id>;
+    sendGroupMessage(chatId: number, text: string): Promise<Id>;
 }
 
 export interface GoChatSendBot {
     sendPhoto(chatId: string, filePath: string, caption?: string): Promise<Id>;
     sendFile(chatId: string, filePath: string, caption?: string): Promise<Id>;
+    sendMessage(chatId: string, text: string): Promise<Id>;
 }
 
 /** The WeChat bot: a chat id is the user id; nothing comes back as a message id. */
 export interface GoChatSendWeixin {
     sendMediaMessage(userId: string, filePath: string, caption?: string): Promise<void>;
     sendVoiceMessage(userId: string, audio: Buffer): Promise<void>;
+    sendTextMessage(userId: string, text: string): Promise<void>;
 }
 
 export interface GoChatSendHost {
@@ -42,10 +45,16 @@ export interface GoChatSendHost {
 
 /** The send the server.ts routes make once their checks passed. */
 export async function chatSend(host: GoChatSendHost, b: Record<string, any>): Promise<{ inactive: true } | { sent: true; messageId?: Id }> {
-    const { platform, kind, chatId, filePath, caption } = b;
+    const { platform, kind, chatId, filePath, caption, text } = b;
     if (platform === 'discord' || platform === 'feishu' || platform === 'lark') {
         const bot = platform === 'discord' ? host.discord() : platform === 'lark' ? host.lark() : host.feishu();
         if (!bot) return { inactive: true };
+        if (kind === 'text') {
+            // The bridges' sendMessage answers null when nothing was sent.
+            const messageId = await bot.sendMessage(String(chatId), String(text));
+            if (messageId == null) throw new Error(`${platform} did not take the message (check the chat id and the bot's access)`);
+            return { sent: true, messageId };
+        }
         const messageId =
             kind === 'photo' ? await bot.sendPhoto(chatId, filePath, caption) : await bot.sendFile(chatId, filePath, kind === 'voice' ? undefined : caption);
         return { sent: true, messageId };
@@ -53,7 +62,8 @@ export async function chatSend(host: GoChatSendHost, b: Record<string, any>): Pr
     if (platform === 'weixin') {
         const wx = host.weixin?.();
         if (!wx) return { inactive: true };
-        if (kind === 'voice') await wx.sendVoiceMessage(String(chatId), await fs.readFile(filePath));
+        if (kind === 'text') await wx.sendTextMessage(String(chatId), String(text));
+        else if (kind === 'voice') await wx.sendVoiceMessage(String(chatId), await fs.readFile(filePath));
         else await wx.sendMediaMessage(String(chatId), filePath, caption);
         return { sent: true };
     }
@@ -61,6 +71,10 @@ export async function chatSend(host: GoChatSendHost, b: Record<string, any>): Pr
     if (!tg) return { inactive: true };
     let messageId: Id;
     switch (kind) {
+        case 'text':
+            messageId = await tg.sendGroupMessage(chatId, String(text));
+            if (messageId == null) throw new Error("Telegram did not take the message (check the chat id and the bot's access)");
+            break;
         case 'photo':
             messageId = await tg.sendGroupPhoto(chatId, filePath, caption);
             break;

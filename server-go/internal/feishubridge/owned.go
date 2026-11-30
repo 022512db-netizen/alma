@@ -339,6 +339,20 @@ func (s *Service) ChatSend(_ context.Context, platform string, req *jsonx.Object
 	if !s.cfg.BotInGo {
 		return nil, false
 	}
+	if text, ok := req.Val("text").(string); ok && req.Val("kind") == "text" {
+		present, b := s.ownedBot(platform)
+		if !present || b == nil {
+			return obj("inactive", true), true
+		}
+		delivery, err := b.sendMessageWithOutcome(jsonx.ToString(req.Val("chatId")), text, "", false)
+		if err != nil {
+			return obj("failed", true, "message", err.Error()), true
+		}
+		if delivery == "failed" {
+			return obj("failed", true, "message", "Feishu did not take the message (check the chat id and the bot's access)"), true
+		}
+		return obj("sent", true), true
+	}
 	path, ok := req.Val("filePath").(string)
 	if !ok {
 		return nil, false

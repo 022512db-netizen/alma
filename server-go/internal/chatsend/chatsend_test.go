@@ -215,3 +215,57 @@ func TestPlatformValueTypes(t *testing.T) {
 		}
 	}
 }
+
+// send-text: the text as is, the platform named or the chat's, a WeChat
+// user id WeChat's without a mapping (Discord: smithereens).
+func TestText(t *testing.T) {
+	reg, f := setup(t)
+	for _, c := range []struct{ path, body, msg string }{
+		{"/api/chat/12/send-text", `{}`, "text required"},
+		{"/api/chat/12/send-text", `{"text":"  \n"}`, "text required"},
+		{"/api/chat/12/send-text", `{"text":5}`, "text required"},
+		{"/api/chat/12/send-text", `{"text":"hi","platform":"slack"}`, "Unknown platform: use telegram, discord, feishu, lark or weixin"},
+		{"/api/chat/abc/send-text", `{"text":"hi"}`, "Invalid chatId"},
+		{"/api/chat/abc/send-text", `{"text":"hi","platform":"telegram"}`, "Invalid chatId"},
+	} {
+		o := routetest.Obj(t, reg, http.MethodPost, c.path, c.body, 400)
+		if o.Val("error") != c.msg {
+			t.Errorf("%s %s: %v, want %s", c.path, c.body, o.Val("error"), c.msg)
+		}
+	}
+	if len(f.reqs) != 0 {
+		t.Fatalf("checks reached Node: %v", f.reqs)
+	}
+	for _, c := range []struct{ path, body, req string }{
+		{"/api/chat/wx1/send-text", `{"text":"line 1\nline 2"}`,
+			`{"platform":"weixin","kind":"text","chatId":"wx1","text":"line 1\nline 2"}`},
+		{"/api/chat/o9abc%40im.wechat/send-text", `{"text":"hi"}`,
+			`{"platform":"weixin","kind":"text","chatId":"o9abc@im.wechat","text":"hi"}`},
+		{"/api/chat/anyone/send-text", `{"text":"hi","platform":"WeChat"}`,
+			`{"platform":"weixin","kind":"text","chatId":"anyone","text":"hi"}`},
+		{"/api/chat/dc1/send-text", `{"text":"hi"}`,
+			`{"platform":"discord","kind":"text","chatId":"dc1","text":"hi"}`},
+		{"/api/chat/oc_x/send-text", `{"text":"hi","platform":"lark"}`,
+			`{"platform":"lark","kind":"text","chatId":"oc_x","text":"hi"}`},
+		{"/api/chat/-100123/send-text", `{"text":"hi"}`,
+			`{"platform":"telegram","kind":"text","chatId":-100123,"text":"hi"}`},
+	} {
+		f.reqs = nil
+		o := routetest.Obj(t, reg, http.MethodPost, c.path, c.body, 200)
+		if got := jsonx.MarshalString(o); got != `{"ok":true,"messageId":42}` {
+			t.Errorf("%s: %s", c.path, got)
+		}
+		if len(f.reqs) != 1 || f.reqs[0] != c.req {
+			t.Errorf("%s: sent %v, want %s", c.path, f.reqs, c.req)
+		}
+	}
+	f.answer = func(*jsonx.Object) (*jsonx.Object, error) {
+		o := jsonx.NewObject()
+		o.Set("inactive", true)
+		return o, nil
+	}
+	o := routetest.Obj(t, reg, http.MethodPost, "/api/chat/wx1/send-text", `{"text":"hi"}`, 400)
+	if o.Val("error") != "WeChat bot not active" {
+		t.Errorf("inactive: %v", o.Val("error"))
+	}
+}

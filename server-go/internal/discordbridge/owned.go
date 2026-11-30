@@ -289,6 +289,17 @@ func (s *Service) ChatSend(_ context.Context, req *jsonx.Object) (*jsonx.Object,
 	if !s.BotInGo() {
 		return nil, false
 	}
+	if text, ok := req.Val("text").(string); ok && req.Val("kind") == "text" {
+		b := s.ownedBot()
+		if b == nil {
+			return obj("inactive", true), true
+		}
+		ids := b.ownSendParts(jsonx.ToString(req.Val("chatId")), text, "")
+		if ids == nil {
+			return obj("failed", true, "message", "Discord did not take the message (check the channel id and the bot's access)"), true
+		}
+		return obj("sent", true, "messageId", firstID(ids)), true
+	}
 	path, ok := req.Val("filePath").(string)
 	if !ok {
 		return nil, false

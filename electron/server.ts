@@ -8387,6 +8387,35 @@ export class APIServer {
             }
         });
 
+        // `alma send text`: the text as is (Go serves it; this is the route
+        // when Go's chat-send group is off).
+        this.app.post('/api/chat/:chatId/send-text', async (req, res) => {
+            try {
+                const rawChatId = req.params.chatId;
+                const text = typeof req.body?.text === 'string' ? req.body.text : '';
+                if (!text.trim()) return res.status(400).json({ error: 'text required' });
+                let platform = String(req.body?.platform ?? '').trim().toLowerCase();
+                if (platform === 'wechat') platform = 'weixin';
+                if (platform && !['telegram', 'discord', 'feishu', 'lark', 'weixin'].includes(platform))
+                    return res.status(400).json({ error: 'Unknown platform: use telegram, discord, feishu, lark or weixin' });
+                if (!platform) {
+                    platform = this.detectPlatformForChatId(rawChatId);
+                    if (platform === 'telegram' && rawChatId.endsWith('@im.wechat')) platform = 'weixin';
+                }
+                let chatId: string | number = rawChatId;
+                if (platform === 'telegram') {
+                    chatId = Number(rawChatId);
+                    if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
+                }
+                const r = await chatSend(this.chatSendHost(), { platform, kind: 'text', chatId, text });
+                const names: Record<string, string> = { telegram: 'Telegram', discord: 'Discord', feishu: 'Feishu', lark: 'Lark', weixin: 'WeChat' };
+                if ('inactive' in r) return res.status(400).json({ error: `${names[platform]} bot not active` });
+                res.json({ ok: true, ...(r.messageId != null ? { messageId: r.messageId } : {}) });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
         this.app.post('/api/chat/:chatId/send-voice', async (req, res) => {
             try {
                 const rawChatId = req.params.chatId;
