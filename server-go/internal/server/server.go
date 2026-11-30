@@ -961,7 +961,7 @@ func New(cfg Config) *Server {
 	}}
 	s.Providers = &providers.Service{DB: s.DB, Bridge: s.Bridge, Caps: s.Caps, NodeAddr: s.Child.Addr, WaitReady: s.waitReady, Admit: s.admitWS}
 	s.Providers.TestModel = func(providerID, modelID, typ, baseURL string) (provider.LanguageModel, error) { // B43
-		// testProvider's getAIModel call sends no llmRequestHints: networkFetch.
+		// testProvider's getAIModel call: withLLMRequestDefaults(networkFetch).
 		net := (&providers.Streamer{DB: s.DB, ResolveSystemProxy: s.Bridge.ResolveProxy}).FetchFunc()
 		return cr.CompletionModelWith(net, providerID, modelID, &nodebridge.TurnProvider{ID: providerID, Type: typ, BaseURL: baseURL})
 	}

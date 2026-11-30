@@ -159,21 +159,34 @@ export class ActivityAnalyzer {
         try {
             merged = this.mergePendingAdjacent();
             const pending = this.store.listSessions({ analysisStatus: 'pending', limit: 10 });
+            // A failure ends the pass: a model that timed out or errored on
+            // one session would do the same on the next, and a pass that
+            // kept going sent one doomed request after another in the
+            // background (X: @AnderLu29 — a 499 every ~30s). The rest wait
+            // for the next pass; the failed one for its backoff.
+            let stop = false;
             for (const session of pending) {
                 if (!session.endedAt) continue; // still open
                 processed++;
-                count(await this.attempt(session));
+                const outcome = await this.attempt(session);
+                count(outcome);
+                if (outcome === 'failed') {
+                    stop = true;
+                    break;
+                }
                 await this.pause();
             }
             // Failed sessions whose backoff has run out get another try, a
             // few per pass; after maxRetries they stay failed until the user
             // re-analyzes them (alma-releases#620).
-            const due = this.store.listRetryableFailedSessions(Date.now(), this.config.maxRetries, this.config.retriesPerPass);
+            const due = stop ? [] : this.store.listRetryableFailedSessions(Date.now(), this.config.maxRetries, this.config.retriesPerPass);
             for (const session of due) {
                 if (this.isUserActive?.()) break;
                 processed++;
                 retried++;
-                count(await this.attempt(session));
+                const outcome = await this.attempt(session);
+                count(outcome);
+                if (outcome === 'failed') break;
                 await this.pause();
             }
             if (processed || merged) {

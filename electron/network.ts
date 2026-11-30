@@ -814,6 +814,28 @@ function takeFetchHintHeaders(headers: Headers, init: FetchOverrides): FetchOver
     return overrides;
 }
 
+/**
+ * A model provider's fetch: a request that names no timeout or retry count of
+ * its own gets the LLM ones (Settings → Network → LLM timeout, no transport
+ * retries), as chat turns already ask for with their hint headers.
+ *
+ * Without it every other model call — the activity analyzer, suggestions,
+ * titles, summaries — ran under the general 30s header timer with 3 retries.
+ * A reasoning model answering a non-streaming call sends no header until it
+ * is done, so each attempt was cancelled at 30s (a 499 at the provider) and
+ * sent again, four times a call, every call (X: @AnderLu29).
+ */
+export function withLLMRequestDefaults(fetchImpl: typeof fetch): typeof fetch {
+    return (input, init = {}) => {
+        const own = init as FetchOverrides;
+        const headers = new Headers(init.headers ?? undefined);
+        const next: RequestInit & FetchOverrides = { ...init };
+        if (own.almaTimeoutMs === undefined && !headers.has(ALMA_TIMEOUT_HEADER)) next.almaTimeoutMs = getNetworkSettings().llmTimeout;
+        if (own.almaRetryAttempts === undefined && !headers.has(ALMA_RETRY_ATTEMPTS_HEADER)) next.almaRetryAttempts = 0;
+        return fetchImpl(input, next);
+    };
+}
+
 export type TransportTimeouts = { headersTimeout?: number; bodyTimeout?: number };
 
 /**

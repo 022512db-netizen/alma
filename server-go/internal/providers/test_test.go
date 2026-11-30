@@ -172,8 +172,9 @@ func TestProviderTestUnportedFetchDefers(t *testing.T) {
 	}
 }
 
-// FetchFunc sends through Net with networkFetch's retries: a 503 is asked
-// three more times before the SDK sees it.
+// FetchFunc is a model call: no transport retries (the SDK has its own),
+// so a 503 reaches the SDK after one request (X: @AnderLu29 — under
+// networkFetch's 3 retries a slow model was asked four times a call).
 func TestStreamerFetchFuncRetries(t *testing.T) {
 	r := newRig(t)
 	n := 0
@@ -189,8 +190,8 @@ func TestStreamerFetchFuncRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 	res.Body.Close()
-	if res.StatusCode != 503 || n != 4 {
-		t.Fatalf("status %d after %d requests, want 503 after 4", res.StatusCode, n)
+	if res.StatusCode != 503 || n != 1 {
+		t.Fatalf("status %d after %d requests, want 503 after 1", res.StatusCode, n)
 	}
 	get, _ := http.NewRequest("GET", r.url, nil)
 	if _, err := st.FetchFunc()(get); !errors.Is(err, ErrUnportedFetch) {

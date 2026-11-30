@@ -12,7 +12,7 @@ import { pickCustomUserAgent, forceCustomUserAgent } from './services/customUser
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createAzure } from '@ai-sdk/azure';
 import { type Provider } from './database-sqlite';
-import { networkFetch, wrapFetchWithProxy, wrapFetchWithOpenAIStreamFix } from './network';
+import { networkFetch, withLLMRequestDefaults, wrapFetchWithProxy, wrapFetchWithOpenAIStreamFix } from './network';
 import { authEndpoint } from './auth-endpoint';
 import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
@@ -28,7 +28,9 @@ import { wrapFetchWithStreamUsageFallback } from './streamUsageOption';
 import { wrapFetchWithCacheControlFallback } from './cacheControlFallback';
 import { wrapFetchWithGoogleThinkingLevelFallback } from './reasoning-provider-options';
 
-const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
+// Every provider below talks to a model: LLM timeout and retries unless the
+// call names its own (withLLMRequestDefaults).
+const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(withLLMRequestDefaults(networkFetch));
 
 // Cached Copilot SDK instances keyed by "providerId:accountId:baseURL"
 // Token is refreshed per-request inside the fetch wrapper, so the SDK can be long-lived.

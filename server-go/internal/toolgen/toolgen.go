@@ -432,7 +432,7 @@ func (s *Service) fetch(ua string) providerutils.FetchFunc {
 				hs = append(hs, [2]string{strings.ToLower(k), v})
 			}
 		}
-		res, err := s.Net.Net(req.Context(), providers.StreamRequest{URL: req.URL.String(), Headers: hs, Body: body})
+		res, err := s.Net.Net(req.Context(), providers.StreamRequest{URL: req.URL.String(), Headers: hs, Body: body, LLM: true})
 		if err != nil {
 			if providers.Unported(err) {
 				return nil, &errUnportedFetch{err}

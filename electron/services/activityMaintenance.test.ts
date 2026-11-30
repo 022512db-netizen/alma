@@ -224,6 +224,26 @@ describe('ActivityAnalyzer failed-session retry (#620)', () => {
         expect(row('old')).toEqual({ status: 'analyzed', attempts: 0, retryAt: null });
     });
 
+    // X: @AnderLu29 — a model that timed out on one session was sent the
+    // next one 3s later, and the next: a cancelled request every ~30s.
+    it('a failure ends the pass: the rest wait for the next one', async () => {
+        const { analyzer, delegate, add, row } = setup(['failed', 'analyzed', 'analyzed']);
+        add('a');
+        add('b');
+        add('old', 'failed', 1, Date.now() - 1000);
+        const r = await analyzer.runOnce();
+        expect(delegate).toHaveBeenCalledTimes(1);
+        expect(r).toMatchObject({ processed: 1, failed: 1, retried: 0 });
+        const pending = ['a', 'b'].filter(id => (row(id) as any).status === 'pending');
+        expect(pending).toHaveLength(1);
+        expect(row('old')).toMatchObject({ status: 'failed', attempts: 1 });
+
+        // The next pass goes on where this one stopped.
+        const r2 = await analyzer.runOnce();
+        expect(r2).toMatchObject({ analyzed: 2, failed: 0, retried: 1 });
+        expect((row(pending[0]) as any).status).toBe('analyzed');
+    });
+
     it('a throw before any write still ends as failed and counted, not pending forever', async () => {
         const { analyzer, add, row } = setup(['throw']);
         add('s1');

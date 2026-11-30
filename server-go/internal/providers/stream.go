@@ -48,6 +48,13 @@ type StreamRequest struct {
 	// per-request source; retries are clamped into [0, 10].
 	TimeoutMs *float64
 	Retries   *int
+	// LLM marks a model call (withLLMRequestDefaults): what TimeoutMs and
+	// Retries leave nil is network.llmTimeout and no retries, not the
+	// general 30s timer and 3 retries. A reasoning model answering a
+	// non-streaming call sends no header until it is done, so under the
+	// general timer every attempt was cancelled at 30s and sent again
+	// (X: @AnderLu29).
+	LLM bool
 }
 
 // StreamResponse is a response whose body is still to be read. Body is
@@ -160,12 +167,20 @@ func (s *Streamer) plan(ctx context.Context, plain bool, req StreamRequest) (*st
 			return nil, errUnported
 		}
 		p.retries = int(set.Retries)
+		timeoutMs := req.TimeoutMs
+		if req.LLM {
+			p.retries = 0
+			if timeoutMs == nil {
+				t := set.LLMTimeoutMs
+				timeoutMs = &t
+			}
+		}
 		if req.Retries != nil {
 			p.retries = int(jsClamp(float64(*req.Retries), 0, 10))
 		}
-		if req.TimeoutMs != nil {
+		if timeoutMs != nil {
 			p.perReq = true
-			if t := *req.TimeoutMs; t <= 0 || math.IsNaN(t) {
+			if t := *timeoutMs; t <= 0 || math.IsNaN(t) {
 				p.timeoutMs = 0
 			} else {
 				p.timeoutMs = jsClamp(t, 1000, maxLLMTimerMs)
@@ -406,9 +421,9 @@ type errUnportedSDKFetch struct{ err error }
 func (e *errUnportedSDKFetch) Error() string { return "netfetch: unported request: " + e.err.Error() }
 func (e *errUnportedSDKFetch) Unwrap() error { return ErrUnportedFetch }
 
-// FetchFunc is Net as an AI SDK fetch (networkFetch passed to a provider
-// with no request hints): the settings' User-Agent, retries and header
-// timeout. A request this port does not send (another method, an unported
+// FetchFunc is Net as an AI SDK fetch (getAIModel's provider fetch,
+// withLLMRequestDefaults(networkFetch)): the settings' User-Agent,
+// network.llmTimeout and no transport retries. A request this port does not send (another method, an unported
 // URL, header or proxy setting) fails before anything leaves with an
 // error matching ErrUnportedFetch.
 func (s *Streamer) FetchFunc() func(*http.Request) (*http.Response, error) {
@@ -436,7 +451,7 @@ func (s *Streamer) FetchFunc() func(*http.Request) (*http.Response, error) {
 				hs = append(hs, [2]string{strings.ToLower(k), v})
 			}
 		}
-		res, err := s.Net(req.Context(), StreamRequest{URL: req.URL.String(), Headers: hs, Body: body})
+		res, err := s.Net(req.Context(), StreamRequest{URL: req.URL.String(), Headers: hs, Body: body, LLM: true})
 		if err != nil {
 			if Unported(err) {
 				return nil, &errUnportedSDKFetch{err}

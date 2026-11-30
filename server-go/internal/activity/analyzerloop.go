@@ -206,6 +206,14 @@ func (a *AnalyzerLoop) RunOnce(ctx context.Context) (PassResult, error) {
 		}
 		r.Processed++
 		count(outcome)
+		if outcome == outcomeFailed {
+			// A failure ends the pass: a model that timed out or errored on
+			// one session would on the next too, and a pass that kept going
+			// sent one doomed request after another in the background
+			// (X: @AnderLu29 — a 499 every ~30s). The rest wait for the
+			// next pass; the failed one for its backoff.
+			return a.passDone(r), nil
+		}
 		if !a.pause(ctx) {
 			return r, ctx.Err()
 		}
@@ -225,15 +233,23 @@ func (a *AnalyzerLoop) RunOnce(ctx context.Context) (PassResult, error) {
 		r.Processed++
 		r.Retried++
 		count(outcome)
+		if outcome == outcomeFailed {
+			break
+		}
 		if !a.pause(ctx) {
 			return r, ctx.Err()
 		}
 	}
+	return a.passDone(r), nil
+}
+
+// passDone logs a pass that did anything.
+func (a *AnalyzerLoop) passDone(r PassResult) PassResult {
 	if r.Processed > 0 || r.Merged > 0 {
 		log.Printf("[ActivityAnalyzer] processed=%d analyzed=%d skipped=%d failed=%d retried=%d merged=%d",
 			r.Processed, r.Analyzed, r.Skipped, r.Failed, r.Retried, r.Merged)
 	}
-	return r, nil
+	return r
 }
 
 func (a *AnalyzerLoop) pause(ctx context.Context) bool {
