@@ -534,14 +534,21 @@ func (a *App) artTabBar(c *ui.Context, p *theme.Palette, s *artState, winW, effW
 	ui.Row(c.Key("art-tabbar")).FillWidth().Height(39).Shrink(0).AlignItems(ui.Center).
 		Padding(0, padR, 0, padL).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).MaxWidthPercent(100).AlignItems(ui.Center).Gap(artTabGap).Clip().Children(func() {
+			strip := ui.Row(c.Key("art-tabstrip")).MaxWidthPercent(100).AlignItems(ui.Center).Gap(artTabGap).Clip()
+			var on ui.Element
+			strip.Children(func() {
 				for _, t := range visible {
-					a.artTabButton(c, p, s, t)
+					if b := a.artTabButton(c, p, s, t); s.tab == t.id {
+						on = b
+					}
 				}
 				if len(folded) > 0 {
-					a.artMoreTabs(c, p, s, folded)
+					if b := a.artMoreTabs(c, p, s, folded); on == (ui.Element{}) {
+						on = b
+					}
 				}
 			})
+			a.artTabThumb(c, strip, p, s, on)
 		})
 		a.srcResourcesDockSlot(c, p) // src_resources.go: [data-dock-header-slot]
 		if a.current != "" {
@@ -615,7 +622,48 @@ func (a *App) artTabBody(c *ui.Context, p *theme.Palette, s *artState, t artTab,
 	}
 }
 
-func (a *App) artTabButton(c *ui.Context, p *theme.Palette, s *artState, t artTab) {
+// artTabThumb draws the open tab's fill behind the strip's buttons, from
+// their last layout: it slides from the tab left to the one opened, and
+// follows the tabs at once when they only move (the dock resized, the
+// labels folded to icons).
+func (a *App) artTabThumb(c *ui.Context, strip ui.Element, p *theme.Palette, s *artState, on ui.Element) {
+	r, sr := on.LayoutBounds(), strip.LayoutBounds()
+	if on == (ui.Element{}) || r.W <= 0 || sr.W <= 0 {
+		if on != (ui.Element{}) {
+			c.Invalidate() // laid out by the next frame
+		}
+		s.thumbFor = ""
+		return
+	}
+	x, w := r.X-sr.X, r.W
+	if s.thumbFor != s.tab {
+		// The first placement is where the tab is; a later tab slides.
+		s.thumbSliding = s.thumbFor != ""
+		s.thumbFor = s.tab
+	}
+	if s.thumbSliding {
+		tx, tw := x, w
+		x = strip.AnimateWith(artThumbXKey{}, tx, artThumbSlide, hdcEaseInOut)
+		w = strip.AnimateWith(artThumbWKey{}, tw, artThumbSlide, hdcEaseInOut)
+		s.thumbSliding = x != tx || w != tw
+	} else {
+		strip.Jump(artThumbXKey{}, x)
+		strip.Jump(artThumbWKey{}, w)
+	}
+	fill := p.Muted
+	strip.Draw(func(pa *ui.Painter, b ui.Rect) {
+		pa.Fill(ui.Rect{X: b.X + x, Y: r.Y - sr.Y + b.Y, W: w, H: r.H}, fill, radiusMd)
+	})
+}
+
+type artThumbXKey struct{}
+type artThumbWKey struct{}
+
+// artThumbSlide is how long the open tab's fill takes to move.
+const artThumbSlide = 220 * time.Millisecond
+
+// artTabButton is a tab; the open one's fill is the strip's (artTabThumb).
+func (a *App) artTabButton(c *ui.Context, p *theme.Palette, s *artState, t artTab) ui.Element {
 	active := s.tab == t.id
 	px := float32(8.125)
 	if s.compact {
@@ -630,7 +678,6 @@ func (a *App) artTabButton(c *ui.Context, p *theme.Palette, s *artState, t artTa
 	switch {
 	case active:
 		fg = p.Foreground
-		b.Background(p.Muted)
 	case b.Hovered():
 		fg = p.Foreground
 		b.Background(p.Muted.Alpha(0.5))
@@ -645,10 +692,12 @@ func (a *App) artTabButton(c *ui.Context, p *theme.Palette, s *artState, t artTa
 	if b.Clicked() {
 		a.artSetTab(t.id)
 	}
+	return b
 }
 
 // artMoreTabs is the "…" button and the popover of the folded tabs.
-func (a *App) artMoreTabs(c *ui.Context, p *theme.Palette, s *artState, folded []artTab) {
+// It returns the button when the open tab is one of the folded ones.
+func (a *App) artMoreTabs(c *ui.Context, p *theme.Palette, s *artState, folded []artTab) (on ui.Element) {
 	foldedActive := false
 	for _, t := range folded {
 		if t.id == s.tab {
@@ -661,7 +710,7 @@ func (a *App) artMoreTabs(c *ui.Context, p *theme.Palette, s *artState, folded [
 	switch {
 	case foldedActive:
 		fg = p.Foreground
-		b.Background(p.Muted)
+		on = b
 	case b.Hovered():
 		fg = p.Foreground
 		b.Background(p.Muted.Alpha(0.5))
@@ -710,6 +759,7 @@ func (a *App) artMoreTabs(c *ui.Context, p *theme.Palette, s *artState, folded [
 			s.tabMenuOpen = false
 		}
 	})
+	return
 }
 
 // artOpenChatFile is a chat's file link: an HTML page of the workspace

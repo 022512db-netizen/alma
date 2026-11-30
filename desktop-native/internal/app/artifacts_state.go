@@ -51,6 +51,10 @@ type artState struct {
 	// dock
 	open    bool
 	hovered bool // the pointer is over the open panel (last frame)
+	// thumbFor is the tab the tab strip's fill was last placed on, and
+	// thumbSliding whether it is still sliding there (artTabThumb).
+	thumbFor     string
+	thumbSliding bool
 	// what the Changes and Files tabs showed, by thread and by workspace
 	diffMem        map[string]artDiffMem
 	filesMem       map[string]map[string]bool
