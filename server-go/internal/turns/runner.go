@@ -40,6 +40,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/providerutils"
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/hermes"
+	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/tasks"
@@ -212,6 +213,21 @@ type Runner struct {
 	// (subagentprompt.Builder); an error keeps Node's systemPrompt. nil:
 	// Node's string is used.
 	SubagentPrompt func(ctx context.Context, input json.RawMessage) (string, error)
+	// G7 (d) step 4 (localfinish.go), a Node-less turn's finish:
+	// Rearview is the rearview ledger (nil: not Go's; the chain is not
+	// recorded), ReplyNotify the background reply notification,
+	// SteerDrop the registry's steering-queue delete (a follow-up's),
+	// BroadcastRow the finalized row as message_updated sends it (nil: a
+	// row Go does not broadcast), EstimateContext the turn-end estimate
+	// of the thread's context (no inputTokens).
+	Rearview        RearviewLedger
+	ReplyNotify     func(threadID, messageID, overview string)
+	SteerDrop       func(threadID string)
+	BroadcastRow    func(ctx context.Context, rowID string) *jsonx.Object
+	EstimateContext func(ctx context.Context, threadID, systemPrompt string) (float64, error)
+	// HostZone is Intl's resolvedOptions().timeZone as Node reads it
+	// (threadshttp.HostZone), for the memory step's hostZone.
+	HostZone func() string
 
 	subRuns sync.Map // run id → *subagentRun
 	// taskRuns: the subagent runs Go's own Task drives (task_run.go), task
@@ -944,6 +960,7 @@ func epochMsFine(tm time.Time) float64 { return float64(tm.UnixMicro()) / 1000 }
 func (t *turn) run() {
 	p := t.p
 	log.Printf("[turns] go turn %s thread %s started", p.TurnID, p.ThreadID)
+	t.beginLocalRearview()
 	t.startTrace()
 	t.openToolContext()
 	// 4 h of the turn's own time: a card left waiting on the user stops it.

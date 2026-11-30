@@ -193,3 +193,15 @@ func (s *Service) turnRowForBroadcast(ctx context.Context, db *sql.DB, id string
 	}
 	return out
 }
+
+// TurnAssistantForBroadcast (G7 (d) step 4) is finalizeTurn's
+// message_updated row for a Node-less turn: the stored row as
+// enrichMessageForBroadcast(extractAndPersistImages(...)) sends it, nil for
+// a row with images (extractAndPersistImages is Node's) or none.
+func (s *Service) TurnAssistantForBroadcast(ctx context.Context, rowID string) *jsonx.Object {
+	db, err := s.db()
+	if err != nil {
+		return nil
+	}
+	return s.turnRowForBroadcast(ctx, db, rowID)
+}

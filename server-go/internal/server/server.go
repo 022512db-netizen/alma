@@ -721,6 +721,10 @@ func New(cfg Config) *Server {
 			return e.Owner, e.TurnID, ok
 		}
 		tr.Starter = s.Threads
+		// G7 (d) step 4: a Node-less turn's follow-up drops the steers here.
+		tr.SteerDrop = gen.SteerDelete
+		tr.HostZone = threadshttp.HostZone
+		tr.ReplyNotify = s.replyNotify
 		// Lifecycle endgame F3: Go deletes a Go turn's generation at its end.
 		tr.EndGen = s.Threads.EndGeneration
 		tr.PushCall = s.Threads.PushTurnCall
@@ -866,6 +870,15 @@ func New(cfg Config) *Server {
 		s.Threads.SteerSave = ths.SaveSteerUser // G4b: a steer's row
 		if tr, ok := s.Threads.Turns.(*turns.Runner); ok && tr != nil {
 			tr.TurnRows = ths // G7 (d) step 2: the assistant row's first/stopped ops
+			// G7 (d) step 4: a Node-less turn's message_updated and estimate.
+			tr.BroadcastRow = ths.TurnAssistantForBroadcast
+			tr.EstimateContext = func(ctx context.Context, threadID, systemPrompt string) (float64, error) {
+				db := s.DB()
+				if db == nil {
+					return 0, errors.New("no database")
+				}
+				return threadshttp.EstimateTurnContextTokens(ctx, db, threadID, threadshttp.HostZone(), systemPrompt)
+			}
 		}
 	}
 	if s.Threads != nil {
@@ -1436,6 +1449,11 @@ func New(cfg Config) *Server {
 			return nil
 		}
 		log.Printf("[Rearview] the ledger is Go's")
+	}
+	if s.RearviewLedger != nil && s.Threads != nil {
+		if tr, ok := s.Threads.Turns.(*turns.Runner); ok && tr != nil {
+			tr.Rearview = s.RearviewLedger // G7 (d) step 4: a Node-less turn's chain
+		}
 	}
 	rv.Register(r)
 	s.Refs.Rearview = rv.SearchEntries        // B84

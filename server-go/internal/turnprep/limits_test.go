@@ -103,3 +103,28 @@ func TestRecordRejectionNoFile(t *testing.T) {
 		t.Fatal(want, changes)
 	}
 }
+
+func TestRecordAcceptance(t *testing.T) {
+	dir := limitsFile(t, `{"a:x":{"rejectedAt":9000,"updatedAt":1},"b:y":{"rejectedAt":3000,"acceptedAt":2500,"updatedAt":2}}`)
+	for _, c := range []struct {
+		key string
+		n   float64
+	}{{"", 5000}, {"a:x", 1000}, {"a:x", math.NaN()}, {"a:x", math.Inf(1)}, {"c:z", 5000}, {"b:y", 2500}, {"b:y", 2000}} {
+		if changed, err := RecordAcceptance(dir, c.key, c.n, 9); changed || err != nil {
+			t.Fatalf("%q %v: Node's recordAcceptance returns early", c.key, c.n)
+		}
+	}
+	if changed, err := RecordAcceptance(dir, "a:x", 7000, 42); !changed || err != nil {
+		t.Fatal(changed, err)
+	}
+	if changed, err := RecordAcceptance(dir, "b:y", 2600, 43); !changed || err != nil {
+		t.Fatal(changed, err)
+	}
+	want := "{\n  \"a:x\": {\n    \"rejectedAt\": 9000,\n    \"updatedAt\": 42,\n    \"acceptedAt\": 7000\n  },\n  \"b:y\": {\n    \"rejectedAt\": 3000,\n    \"acceptedAt\": 2600,\n    \"updatedAt\": 43\n  }\n}"
+	if got := readLimits(t, dir); got != want {
+		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
+	if changed, err := RecordAcceptance("", "a:x", 8000, 1); changed || err != nil {
+		t.Fatal("no data directory: nothing")
+	}
+}

@@ -53,6 +53,10 @@ type FinishFacts struct {
 	Window    float64
 	MaxOut    *float64
 	WindowWhy string
+	// HeartbeatQuiet (G7 (d) step 4): isQuietHeartbeatCompletion of a
+	// heartbeat turn's stored reply, as Go read it (nil: not read, the
+	// heartbeat completion is not built).
+	HeartbeatQuiet *bool
 }
 
 // finishAnswer is Go's build of the finish answer's parts.
@@ -161,11 +165,14 @@ func (t *turn) buildFinishAnswer(o *nodebridge.TurnOutcome, captured bool, facts
 	default:
 		e := p.GoEntered
 		src, _ := e.Source.(string)
-		if e.HasSource && src == "heartbeat" {
-			a.completedWhy = "a heartbeat turn (isQuietHeartbeatCompletion)"
-			break
-		}
 		quiet := false
+		if e.HasSource && src == "heartbeat" {
+			if facts.HeartbeatQuiet == nil {
+				a.completedWhy = "a heartbeat turn (isQuietHeartbeatCompletion)"
+				break
+			}
+			quiet = *facts.HeartbeatQuiet
+		}
 		// A routine's side thread is never shown, nor is the recovery turn
 		// that resumes it after a restart (cron follows that turn).
 		if e.HasSource && (src == "cron" || src == "recovery") {
@@ -241,16 +248,7 @@ func (t *turn) buildFinishAnswer(o *nodebridge.TurnOutcome, captured bool, facts
 			cache = *u.cacheRead
 		}
 		tokens := computeTotalContextTokens(*u.in, out, cache)
-		pct := 0.0
-		if w > 0 {
-			pct = tokens / w * 100
-		}
-		up := jsonx.NewObject()
-		up.Set("threadId", p.ThreadID)
-		up.Set("usagePercent", mathRound(pct*10)/10)
-		up.Set("totalTokens", tokens)
-		up.Set("contextWindow", w)
-		a.usageUpdate = up
+		a.usageUpdate = contextUsageUpdate(p.ThreadID, tokens, w)
 		enabled := false
 		if v, err := jsonx.Parse(p.AutoCompactSettings); err == nil {
 			if so, ok := jsonx.AsObject(v); ok {
@@ -324,8 +322,8 @@ func finishDiff(a, b []byte) string {
 // checkFinishAnswer compares Go's build of the finish answer with Node's
 // (resp), for a finish whose end state Node left to Go.
 func (t *turn) checkFinishAnswer(ctx context.Context, o *nodebridge.TurnOutcome, captured bool, resp *nodebridge.TurnFinishResponse, err error) {
-	if !finishAnswerInGo() || o == nil || err != nil || resp == nil || resp.Aborted || resp.EndState == "" {
-		return
+	if !finishAnswerInGo() || o == nil || err != nil || resp == nil || resp.Aborted || resp.EndState == "" || t.nodeLess() {
+		return // a Node-less turn's answer is Go's build (localfinish.go)
 	}
 	var facts *FinishFacts
 	if f := t.r.FinishFacts; f != nil {

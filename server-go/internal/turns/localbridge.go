@@ -23,7 +23,8 @@
 //     finalize (aborted, fallback source abort); the runner aborts the turn.
 //
 // Still only Node's (ErrNodeLess): TurnTool, TurnToolResult and TurnValidate
-// past nativeValidate (tools, step 3), TurnFinish and the end state (step 4).
+// past nativeValidate (tools, step 3). TurnFinish and the end state are
+// localfinish.go's (step 4).
 //
 // Kill switch: ALMA_NODE_GEN_LOCAL_BRIDGE=1 (also ALMA_NODE_GEN_LOCAL_ROW,
 // ALMA_NODE_GEN_OWNER, ALMA_NODE_GEN_REGISTRY): the runner's Bridge.
@@ -208,8 +209,12 @@ func (localBridge) TurnToolResult(context.Context, nodebridge.TurnToolResultRequ
 	return nil, ErrNodeLess
 }
 
-func (localBridge) TurnFinish(context.Context, nodebridge.TurnFinishRequest) (*nodebridge.TurnFinishResponse, error) {
-	return nil, ErrNodeLess
+// TurnFinish is finishTurn and finalizeTurn's tail (localfinish.go).
+func (b localBridge) TurnFinish(ctx context.Context, req nodebridge.TurnFinishRequest) (*nodebridge.TurnFinishResponse, error) {
+	if !b.t.localFinish() {
+		return nil, ErrNodeLess
+	}
+	return b.t.localTurnFinish(ctx, b, req), nil
 }
 
 func (localBridge) TurnValidate(context.Context, nodebridge.TurnValidateRequest) (*nodebridge.TurnValidateResponse, error) {

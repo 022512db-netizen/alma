@@ -20,7 +20,7 @@ func genDeleteInGo() bool {
 
 // genDeleteByGo: Go deletes this turn's generation at its end.
 func (t *turn) genDeleteByGo() bool {
-	return genDeleteInGo() && t.r.EndGen != nil && t.p.GenDelete
+	return genDeleteInGo() && t.r.EndGen != nil && (t.p.GenDelete || t.nodeLess())
 }
 
 // endGeneration is F3's delete, first thing in writeEndState.

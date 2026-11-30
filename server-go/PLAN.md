@@ -19078,6 +19078,45 @@ the goldens are byte-identical in go, go-proxy and claim).
       TestLocalBridgeTrace and TestRejectionShadow red; traceAbortReason
       dropping the watchdog's reason turns TestLocalBridgeAbort red.
       Numbers: RESULTS3
+    - (d) step 4, part 1 (2026-11-30, Node base ef34d8f69: no change to
+      the mirrored server.ts finalizeTurn / finishTurn /
+      fireBackgroundReplyNotification, contextLimits.ts recordAcceptance
+      or heartbeatReply.ts since 7a238b9fa). The finish of a Node-less
+      turn in Go: turns/localfinish.go answers TurnFinish and
+      TurnEndState from Go's own state, in Node's finalizeTurn order.
+      Kill switch ALMA_NODE_GEN_LOCAL_FINISH=1 (then a Node-less turn's
+      finish is ErrNodeLess, as before). In Go:
+      - The rearview ledger: Begin at run start ("turn:"+thread), the
+        tool visits (✓/! marks, rearview.ToolWaypoint names), the
+        provider visit when the mark isn't ✓, End.
+      - message_updated from the row Go wrote (TurnAssistantForBroadcast),
+        recordAcceptance (turnprep.RecordAcceptance, inputTokens > 1000,
+        only over an existing entry), the completed payload with quiet
+        (heartbeat: isQuietHeartbeatCompletion's HEARTBEAT_OK prefix or
+        suffix; cron/recovery: cronFor), context usage (the usage
+        update, or estimateTotalContextTokens when inputTokens is
+        missing; the AutoCompact overflow log in Node's format), title
+        and after-turn (memory time samples from LC_ALL/LC_MESSAGES/
+        LANG as Node's toLocaleTimeString prints them), the captured
+        error as generation_error, the takeover check, the end state
+        (follow-up: SteerDrop, then Go starts it).
+      - The reply notification: with no phone paired, nothing (the
+        headless server's only delivery is the phone push); otherwise
+        Node is woken and /__alma_go reply_notify carries the overview.
+      - gen delete and endStateByGo cover Node-less turns.
+      Gaps, each logged "[local-finish] gap" and left for part 2: the
+      retry shell; formatGenerationError text (the public message is
+      sent); the automated-turn failure notice; liveCompaction's
+      persist; image rows (no message_updated); finalize declines when
+      the begin's ingredients can't be used (tool parts, a stale
+      selection); a watchdog end without stopGeneration; the reference
+      visit at prompt build; acceptance without token details. Nothing
+      sets NodeLess yet (step 5 / the idle entry), so no turn takes this
+      path in the suites. Tests: turns/localfinish_test.go (kill switch,
+      success, provider mark, heartbeat quiet, isHeartbeatOKText, time
+      samples, error end, aborted, follow-up, gen delete),
+      turnprep TestRecordAcceptance, rearview waypoint tests.
+      Numbers: S4RESULTS
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after

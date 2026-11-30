@@ -32,6 +32,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log"
 	"math"
 	"os"
@@ -60,11 +61,22 @@ var errFinalizeDecline = errors.New("finalize stays in Node")
 // finalizeGo runs finalizeTurn's read, settle and write for o, and marks o
 // (FinalizeByGo) when it did. It leaves o alone whenever Node must do it.
 func (t *turn) finalizeGo(o *nodebridge.TurnOutcome, abortReason string) {
-	if o == nil || !o.TraceByGo || abortReason != "" || !finalizeInGo() || t.isAborted() || o.MessageStorageID == "" || t.nodeLess() {
+	if o == nil || !o.TraceByGo || abortReason != "" || !finalizeInGo() || t.isAborted() || o.MessageStorageID == "" {
 		return
 	}
-	fb, ok := t.r.Bridge.(finalizeBridge)
-	if !ok || t.r.DB == nil {
+	var fb finalizeBridge // nil: a Node-less turn (G7 (d) step 4), the begin's ingredients only
+	if t.nodeLess() {
+		if !t.localFinish() || t.p.FinalizeWindow == nil {
+			localGap(t, "finalize: no finalize window")
+			return
+		}
+	} else {
+		var ok bool
+		if fb, ok = t.r.Bridge.(finalizeBridge); !ok {
+			return
+		}
+	}
+	if t.r.DB == nil {
 		return
 	}
 	db := t.r.DB()
@@ -134,6 +146,10 @@ func (t *turn) finalizeIngredients(ctx context.Context, fb finalizeBridge, row *
 	if len(row.toolCallIDs) == 0 && !stale && fw.PerfOffsetMs != nil && fw.GenerationRequestedAt != nil {
 		r := *fw
 		return &r, nil
+	}
+	if fb == nil {
+		localGap(t, fmt.Sprintf("finalize: ingredients are Node's (tool parts %d, selections changed %v)", len(row.toolCallIDs), stale))
+		return nil, errFinalizeDecline
 	}
 	log.Printf("[turns] turn %s: finalize ingredients from Node (tool parts %d, selections changed %v)", t.p.TurnID, len(row.toolCallIDs), stale)
 	resp, err := fb.TurnFinalize(ctx, nodebridge.TurnFinalizeRequest{TurnID: t.p.TurnID, ToolCallIDs: row.toolCallIDs, IngredientsOnly: true, State: t.finishState()})

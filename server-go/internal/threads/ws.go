@@ -593,12 +593,20 @@ type replyNotifyEnvelope struct {
 	Op        string `json:"op"`
 	ThreadID  string `json:"threadId"`
 	MessageID string `json:"messageId"`
+	// Overview (G7 (d) step 4): a Node-less turn's almaNotificationOverview.
+	Overview string `json:"overview,omitempty"`
 }
 
 // PushReplyNotify asks Node for fireBackgroundReplyNotification(threadId,
 // messageId), in socket order after the row's message_added; not answered.
 func (s *Service) PushReplyNotify(ctx context.Context, threadID, messageID string) error {
-	return s.Channel.SendUpstream(ctx, jsonx.Marshal(replyNotifyEnvelope{Type: "__alma_go", Op: "reply_notify", ThreadID: threadID, MessageID: messageID}))
+	return s.PushReplyNotifyOverview(ctx, threadID, messageID, "")
+}
+
+// PushReplyNotifyOverview is PushReplyNotify with the turn's notification
+// overview (fireBackgroundReplyNotification's third argument; "" = none).
+func (s *Service) PushReplyNotifyOverview(ctx context.Context, threadID, messageID, overview string) error {
+	return s.Channel.SendUpstream(ctx, jsonx.Marshal(replyNotifyEnvelope{Type: "__alma_go", Op: "reply_notify", ThreadID: threadID, MessageID: messageID, Overview: overview}))
 }
 
 // PushSteerFolded sends a steering fold Go ran (G4b, turns/steerfold.go) to

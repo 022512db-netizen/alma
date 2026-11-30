@@ -22248,8 +22248,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 const e = env as Record<string, unknown>;
                 const threadId = e.threadId;
                 const messageId = e.messageId;
+                // G7 (d) step 4: a Node-less turn's almaNotificationOverview.
+                const overview = typeof e.overview === 'string' ? e.overview : undefined;
                 if (typeof threadId === 'string' && typeof messageId === 'string') {
-                    setImmediate(() => fireBackgroundReplyNotification(threadId, messageId));
+                    setImmediate(() => fireBackgroundReplyNotification(threadId, messageId, overview));
                 }
                 return;
             }

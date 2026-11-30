@@ -50,7 +50,10 @@ func (t *turn) turnFinish(ctx context.Context, req nodebridge.TurnFinishRequest)
 // turnEndState is the turn's /turn/end-state, or its push.
 func (t *turn) turnEndState(ctx context.Context, req nodebridge.TurnEndStateRequest) (*nodebridge.TurnEndStateResponse, error) {
 	if t.nodeLess() {
-		return nil, ErrNodeLess
+		if !t.localFinish() {
+			return nil, ErrNodeLess
+		}
+		return t.localEndState(req), nil
 	}
 	if !t.finishPush() {
 		return t.r.Bridge.(endStater).TurnEndState(ctx, req)

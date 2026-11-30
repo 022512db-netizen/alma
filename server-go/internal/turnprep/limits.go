@@ -102,3 +102,41 @@ func ExpectRejection(dataDir, modelKey string, rejected float64) (float64, bool)
 	r, _ := e.Val("rejectedAt").(float64)
 	return r, changed
 }
+
+// ApplyAcceptance is recordAcceptance over store (in place) — G7 (d) step 4,
+// a Node-less turn's finish: false when Node's would leave the store as it
+// is (no key, a size that is not a finite number above 1000, no entry for
+// the key, or an acceptance at or above it already).
+func ApplyAcceptance(store *jsonx.Object, modelKey string, accepted float64, nowMs int64) bool {
+	if modelKey == "" || math.IsNaN(accepted) || math.IsInf(accepted, 0) || accepted <= 1000 {
+		return false
+	}
+	e, ok := jsonx.AsObject(store.Val(modelKey))
+	if !ok {
+		return false
+	}
+	// (existing.acceptedAt ?? 0) >= acceptedTokens: NaN compares false.
+	if cur := jsonx.ToNumber(e.Val("acceptedAt")); cur >= accepted {
+		return false
+	}
+	// { ...existing, acceptedAt, updatedAt }: the file's keys in their
+	// order, an acceptedAt it lacked after them.
+	entry := e.Clone()
+	entry.Set("acceptedAt", accepted)
+	entry.Set("updatedAt", float64(nowMs))
+	store.Set(modelKey, entry)
+	return true
+}
+
+// RecordAcceptance is recordAcceptance + persist against the file (G7 (d)
+// step 4): false when nothing changed or there is no data directory.
+func RecordAcceptance(dataDir, modelKey string, accepted float64, nowMs int64) (bool, error) {
+	if dataDir == "" {
+		return false, nil
+	}
+	store := limitsStore(dataDir)
+	if !ApplyAcceptance(store, modelKey, accepted, nowMs) {
+		return false, nil
+	}
+	return true, os.WriteFile(filepath.Join(dataDir, "context-limits.json"), jsonx.MarshalIndent(store, "  "), 0o644)
+}

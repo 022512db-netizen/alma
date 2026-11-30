@@ -59,7 +59,11 @@ type endStater interface {
 
 // endStateByGo reports whether this turn's finish asks to write the end state.
 func (t *turn) endStateByGo() bool {
-	if !endStateInGo() || t.nodeLess() || t.r.Threads == nil || t.r.DB == nil || t.r.DB() == nil {
+	if t.nodeLess() {
+		// G7 (d) step 4: the end state of a Node-less turn is Go's alone.
+		return endStateInGo() && t.localFinish()
+	}
+	if !endStateInGo() || t.r.Threads == nil || t.r.DB == nil || t.r.DB() == nil {
 		return false
 	}
 	_, ok := t.r.Bridge.(endStater)

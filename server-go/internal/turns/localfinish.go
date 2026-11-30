@@ -1,0 +1,503 @@
+package turns
+
+// G7 (d) step 4 (PLAN.md "(d) handoff", "Step 4, the turn's tail without
+// Node"), part 1: the finish and the end state of a Node-less turn
+// (TurnPrepareResponse.NodeLess) in Go. Node's go-turn-bridge finishTurn
+// and finalizeTurn, past the row update Go already writes (finalize.go),
+// are answered here from Go's state:
+//
+//   - the rearview: the turn's chain (Begin at the start of run, the direct
+//     MCP calls' visits, the provider mark and End), on Go's ledger;
+//   - message_updated for the finalized row (TurnAssistantForBroadcast);
+//   - recordAcceptance (context-limits.json, turnprep.RecordAcceptance);
+//   - generation_completed and the turn-end context usage
+//     (buildFinishAnswer; with no inputTokens the estimate over the
+//     thread's effective messages, EstimateContext), quiet for a heartbeat
+//     all-clear or a routine's side thread;
+//   - the background reply notification (ReplyNotify) unless quiet or
+//     channel-mapped;
+//   - the title and the after-turn steps due (with the memory step, Node's
+//     host zone and toLocaleTimeString samples as this process's Node would
+//     write them);
+//   - the end state (EndState "local:<turn>"), and settleTurnEnd's Node
+//     half: with a follow-up, Go drops the steering queue (SteerDrop) and
+//     starts the follow-up on the turn's model.
+//
+// Part 2 (logged "[local-finish] gap: …", nothing is sent in its place):
+// the retry shell (an error ends the turn; Node's would retry a retryable
+// one), the captured error's formatGenerationError text (the public
+// message is sent), the automated turn's failure notice, the live
+// compaction's persist, a row with images (no message_updated), a row
+// Go's finalize declined, and the stop of a Node-less turn (the stop path
+// still asks Node). The idle entry does not mark a turn NodeLess until
+// those are Go's or the turn needs none of them (step 5).
+//
+// Kill switch ALMA_NODE_GEN_LOCAL_FINISH=1 (also ALMA_NODE_GEN_LOCAL_BRIDGE
+// and what implies it): TurnFinish is ErrNodeLess, as before.
+
+import (
+	"context"
+	"log"
+	"math"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/genreg"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/rearview"
+	"github.com/yetone/alma/server-go/internal/turnprep"
+)
+
+// localFinishInGo: G7 (d) step 4 part 1 is on.
+func localFinishInGo() bool {
+	return os.Getenv("ALMA_NODE_GEN_LOCAL_FINISH") != "1" && localBridgeInGo()
+}
+
+// localFinish: this Node-less turn's finish and end state are Go's.
+func (t *turn) localFinish() bool {
+	return t.nodeLess() && localFinishInGo() && t.r.Threads != nil && t.r.DB != nil && t.r.DB() != nil
+}
+
+// RearviewLedger is the rearview ledger's turn chain (rearview.Ledger).
+type RearviewLedger interface {
+	Begin(key, root, threadID string)
+	Visit(key, waypoint, mark string)
+	End(key, mark string)
+}
+
+func (t *turn) rearviewKey() string { return "turn:" + t.p.ThreadID }
+
+// beginLocalRearview is generateChatResponse's rearview.begin.
+func (t *turn) beginLocalRearview() {
+	if t.r.Rearview != nil && t.localFinish() {
+		t.r.Rearview.Begin(t.rearviewKey(), "turn", t.p.ThreadID)
+	}
+}
+
+// localToolVisits is visitRearviewForTools.
+func (t *turn) localToolVisits(visits []nodebridge.RearviewVisit) {
+	if t.r.Rearview == nil {
+		return
+	}
+	for _, v := range visits {
+		if v.Mark != rearviewOK && v.Mark != rearviewFail {
+			continue
+		}
+		if w := rearview.ToolWaypoint(v.Tool); w != "" {
+			t.r.Rearview.Visit(t.rearviewKey(), w, v.Mark)
+		}
+	}
+}
+
+// localProviderMark is finalizeTurn's provider boundary: a real finish
+// reason ✓, an error finish !, none at all ?.
+func (t *turn) localProviderMark(o *nodebridge.TurnOutcome) {
+	if t.r.Rearview == nil {
+		return
+	}
+	mark := rearviewOK
+	switch {
+	case o.TurnEndReason == nil:
+		mark = "?"
+	case lastStepFinishReason(o.AllSteps) == "error":
+		mark = rearviewFail
+	}
+	if mark != rearviewOK {
+		t.r.Rearview.Visit(t.rearviewKey(), "provider", mark)
+	}
+	t.r.Rearview.End(t.rearviewKey(), mark)
+}
+
+func lastStepFinishReason(raw []byte) string {
+	v, err := jsonx.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	steps, ok := v.([]any)
+	if !ok || len(steps) == 0 {
+		return ""
+	}
+	s, ok := jsonx.AsObject(steps[len(steps)-1])
+	if !ok {
+		return ""
+	}
+	r, _ := s.Val("finishReason").(string)
+	return r
+}
+
+// localTakenOver is threadTakenOverByAnotherGeneration: the registry holds
+// the thread for a generation other than this turn's.
+func (t *turn) localTakenOver() bool {
+	g := t.r.GenEntry
+	if g == nil {
+		return false
+	}
+	owner, turnID, held := g(t.p.ThreadID)
+	return held && (owner != genreg.OwnerGo || turnID != t.p.TurnID)
+}
+
+func (t *turn) localEndStateID() string { return "local:" + t.p.TurnID }
+
+func localGap(t *turn, what string) {
+	log.Printf("[local-finish] gap: turn %s thread %s: %s", t.p.TurnID, t.p.ThreadID, what)
+}
+
+func (t *turn) localTurnFinish(ctx context.Context, b localBridge, req nodebridge.TurnFinishRequest) *nodebridge.TurnFinishResponse {
+	b.dropPresend(req.Presend)
+	if req.ContextRejection > 0 {
+		t.recordRejectionLocal(req.ContextRejection)
+	}
+	t.localToolVisits(req.Rearview)
+	if t.isAborted() {
+		t.mu.Lock()
+		watchdog := t.localAbortReason != ""
+		t.mu.Unlock()
+		if !watchdog {
+			// A stop: its path wrote the end state (Node's { ok, aborted }).
+			return &nodebridge.TurnFinishResponse{OK: true, Aborted: true}
+		}
+		// The watchdog: no stop path ends a Node-less turn, so the end
+		// state is written here.
+		localGap(t, "the watchdog abort ends the turn without Node's stopGeneration")
+		if t.localTakenOver() {
+			return &nodebridge.TurnFinishResponse{OK: true}
+		}
+		return &nodebridge.TurnFinishResponse{OK: true, EndState: t.localEndStateID()}
+	}
+	o := req.Outcome
+	if o == nil {
+		return t.localErrorEnd(req.Error)
+	}
+	t.localProviderMark(o)
+	return t.localSuccess(ctx, o, req.CapturedError)
+}
+
+// localErrorEnd is finalizeTurnError's terminal end (no retry: part 2).
+func (t *turn) localErrorEnd(e *nodebridge.TurnError) *nodebridge.TurnFinishResponse {
+	resp := &nodebridge.TurnFinishResponse{OK: true}
+	if t.localTakenOver() {
+		return resp // the thread is a newer turn's: no error over it
+	}
+	resp.EndState = t.localEndStateID()
+	if e == nil || e.Name == "AbortError" {
+		return resp
+	}
+	localGap(t, "the error ends the turn without the retry shell")
+	resp.GenerationError = jsonx.Marshal(t.localErrorPayload(e))
+	t.localFailureNoticeGap()
+	return resp
+}
+
+// localErrorPayload is finalizeTurnError's generationError.
+func (t *turn) localErrorPayload(e *nodebridge.TurnError) *jsonx.Object {
+	p := t.p
+	pub := publicGenerationError(e, time.Now())
+	o := jsonx.NewObject()
+	o.Set("threadId", p.ThreadID)
+	if f := p.GoEntered; f != nil {
+		if f.HasSource {
+			o.Set("source", f.Source)
+		}
+		if f.HasCronRunID {
+			o.Set("cronRunId", f.CronRunID)
+		}
+		if f.HasCronAttemptID {
+			o.Set("cronAttemptId", f.CronAttemptID)
+		}
+	}
+	o.Set("model", modelString(p))
+	o.Set("providerId", p.ProviderID)
+	o.Set("error", pub.Val("message"))
+	o.Set("details", pub)
+	return o
+}
+
+func (t *turn) localFailureNoticeGap() {
+	if f := t.p.GoEntered; f != nil && f.HasSource {
+		if src, _ := f.Source.(string); src == "cron" || src == "heartbeat" || src == "recovery" {
+			localGap(t, "the automated turn's failure notice is not written")
+		}
+	}
+}
+
+func (t *turn) localSource() string {
+	if f := t.p.GoEntered; f != nil && f.HasSource {
+		s, _ := f.Source.(string)
+		return s
+	}
+	return ""
+}
+
+// localSuccess is finalizeTurn past the row update, for an outcome.
+func (t *turn) localSuccess(ctx context.Context, o *nodebridge.TurnOutcome, captured *nodebridge.TurnError) *nodebridge.TurnFinishResponse {
+	p := t.p
+	resp := &nodebridge.TurnFinishResponse{OK: true}
+
+	// message_updated for the row Go's finalize wrote.
+	switch {
+	case o.FinalizeByGo == nil:
+		localGap(t, "the row was not finalized in Go (no message_updated)")
+	case !o.FinalizeByGo.Written:
+	case t.r.BroadcastRow == nil:
+		localGap(t, "no row broadcast")
+	default:
+		if row := t.r.BroadcastRow(ctx, o.MessageStorageID); row == nil {
+			localGap(t, "the finalized row is not one Go broadcasts (images)")
+		} else if err := t.r.Threads.Broadcast(ctx, "message_updated", row, nil); err != nil {
+			log.Printf("[local-finish] turn %s: message_updated: %v", p.TurnID, err)
+		}
+	}
+	if len(o.LiveCompaction) > 0 && string(o.LiveCompaction) != "null" && captured == nil {
+		localGap(t, "the live compaction is not persisted")
+	}
+
+	u, uwhy := readUsageNums(o.TotalUsage)
+	if uwhy == "" && u.in != nil && *u.in != 0 {
+		out, cache := 0.0, 0.0
+		if u.out != nil {
+			out = *u.out
+		}
+		if u.cacheRead != nil {
+			cache = *u.cacheRead
+		}
+		total := computeTotalContextTokens(*u.in, out, cache)
+		if _, err := turnprep.RecordAcceptance(t.r.DataDir, p.ModelID, total, time.Now().UnixMilli()); err != nil {
+			log.Printf("[local-finish] turn %s: context-limits.json: %v", p.TurnID, err)
+		}
+	}
+
+	var facts *FinishFacts
+	if f := t.r.FinishFacts; f != nil {
+		facts = f(ctx, p)
+	}
+	src := t.localSource()
+	hbQuiet := false
+	if src == "heartbeat" && o.MessageStorageID != "" {
+		hbQuiet = isHeartbeatOKText(t.localReplyText(ctx, o.MessageStorageID))
+		if facts != nil {
+			facts.HeartbeatQuiet = &hbQuiet
+		}
+	}
+	a := t.buildFinishAnswer(o, captured != nil, facts)
+	if a.completed != nil {
+		resp.Completed = jsonx.Marshal(a.completed)
+	} else if a.completedWhy != "" {
+		localGap(t, "generation_completed: "+a.completedWhy)
+	}
+	switch {
+	case a.usageUpdate != nil:
+		cu := &nodebridge.TurnContextUsage{Update: jsonx.Marshal(a.usageUpdate)}
+		if a.usageOverflow != nil {
+			cu.Overflow = jsonx.Marshal(a.usageOverflow)
+			out, cache := 0.0, 0.0
+			if u.out != nil {
+				out = *u.out
+			}
+			if u.cacheRead != nil {
+				cache = *u.cacheRead
+			}
+			reserve := float64(outputTokenMax)
+			if facts.MaxOut != nil {
+				reserve = math.Min(*facts.MaxOut, outputTokenMax)
+			}
+			log.Printf("[AutoCompact] Post-response overflow detected: inputTokens=%s, outputTokens=%s, cacheRead=%s, contextWindow=%s, outputReserve=%s",
+				jsjson.FormatNumber(*u.in), jsjson.FormatNumber(out), jsjson.FormatNumber(cache),
+				jsjson.FormatNumber(facts.Window), jsjson.FormatNumber(reserve))
+		}
+		resp.ContextUsage = cu
+	case uwhy == "" && u.in == nil && facts != nil && facts.WindowWhy == "" && t.r.EstimateContext != nil:
+		tokens, err := t.r.EstimateContext(ctx, p.ThreadID, t.localSystemPrompt())
+		if err != nil {
+			log.Printf("[ContextUsage] Failed to calculate context usage: %v", err)
+			break
+		}
+		resp.ContextUsage = &nodebridge.TurnContextUsage{Update: jsonx.Marshal(contextUsageUpdate(p.ThreadID, tokens, facts.Window))}
+	default:
+		localGap(t, "context usage: "+a.usageWhy)
+	}
+
+	// fireBackgroundReplyNotification, unless quiet.
+	quiet := hbQuiet
+	if src == "cron" || src == "recovery" {
+		switch {
+		case facts == nil:
+			quiet = true
+			localGap(t, "no facts for the routine thread's quiet completion")
+		case facts.CronForWhy != "":
+			quiet = true
+			localGap(t, facts.CronForWhy)
+		default:
+			quiet = quiet || facts.CronFor
+		}
+	}
+	if o.MessageStorageID != "" && !quiet && t.r.ReplyNotify != nil {
+		switch {
+		case facts == nil || facts.ChannelWhy != "":
+			localGap(t, "the reply notification's channel check")
+		case facts.ChannelMapped:
+		default:
+			overview := ""
+			if o.AlmaNotificationOverview != nil {
+				overview = *o.AlmaNotificationOverview
+			}
+			t.r.ReplyNotify(p.ThreadID, o.MessageStorageID, overview)
+		}
+	}
+
+	if captured == nil && o.TitleByGo {
+		resp.TitleDue = true
+	}
+	if len(a.afterTurnSteps) > 0 && o.MessageStorageID != "" {
+		at := &nodebridge.TurnAfterTurn{MessageID: o.MessageStorageID, Steps: a.afterTurnSteps}
+		for _, s := range a.afterTurnSteps {
+			if s == "memory" {
+				if t.r.HostZone != nil {
+					at.HostZone = t.r.HostZone()
+				}
+				at.TimeSamples = nodeTimeSamples()
+			}
+		}
+		resp.AfterTurn = at
+	}
+
+	if captured != nil {
+		if t.localTakenOver() {
+			return resp
+		}
+		localGap(t, "the captured error ends the turn without the retry shell (public message, not formatGenerationError)")
+		resp.GenerationError = jsonx.Marshal(t.localErrorPayload(captured))
+		t.localFailureNoticeGap()
+		resp.EndState = t.localEndStateID()
+		return resp
+	}
+	if !t.localTakenOver() {
+		resp.EndState = t.localEndStateID()
+	}
+	return resp
+}
+
+func (t *turn) localSystemPrompt() string {
+	if st := t.finishState(); st != nil {
+		return st.SystemPrompt
+	}
+	return t.p.SystemPrompt
+}
+
+// contextUsageUpdate is the context_usage_update payload.
+func contextUsageUpdate(threadID string, tokens, window float64) *jsonx.Object {
+	pct := 0.0
+	if window > 0 {
+		pct = tokens / window * 100
+	}
+	up := jsonx.NewObject()
+	up.Set("threadId", threadID)
+	up.Set("usagePercent", mathRound(pct*10)/10)
+	up.Set("totalTokens", tokens)
+	up.Set("contextWindow", window)
+	return up
+}
+
+// localReplyText is replyTextOf(getMessageById(id).message).
+func (t *turn) localReplyText(ctx context.Context, id string) string {
+	var msg string
+	if err := t.r.DB().QueryRowContext(ctx, `SELECT message FROM chat_messages WHERE id = ?`, id).Scan(&msg); err != nil {
+		return ""
+	}
+	v, err := jsonx.Parse([]byte(msg))
+	if err != nil {
+		return ""
+	}
+	m, ok := jsonx.AsObject(v)
+	if !ok {
+		return ""
+	}
+	parts, _ := m.Val("parts").([]any)
+	var texts []string
+	for _, pv := range parts {
+		po, ok := jsonx.AsObject(pv)
+		if !ok {
+			continue
+		}
+		if typ, _ := po.Val("type").(string); typ != "text" {
+			continue
+		}
+		if s, ok := po.Val("text").(string); ok {
+			texts = append(texts, s)
+		}
+	}
+	return jsonx.TrimJS(strings.Join(texts, "\n"))
+}
+
+// isHeartbeatOKText is heartbeatReply.ts isHeartbeatOkText.
+func isHeartbeatOKText(text string) bool {
+	var b strings.Builder
+	space := false
+	for _, r := range jsonx.TrimJS(text) {
+		if jsonx.IsJSSpace(r) {
+			space = true
+			continue
+		}
+		if space {
+			b.WriteByte(' ')
+			space = false
+		}
+		b.WriteRune(r)
+	}
+	// /i without u folds only within ASCII for these letters.
+	s := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' {
+			return r - 'a' + 'A'
+		}
+		return r
+	}, b.String())
+	return strings.HasPrefix(s, "HEARTBEAT_OK") || strings.HasSuffix(s, "HEARTBEAT_OK")
+}
+
+// nodeTimeSamples is [04:05:06, 15:04:05].toLocaleTimeString() as Node
+// writes them under this process's locale (ICU reads LC_ALL, LC_MESSAGES,
+// LANG, the first set); nil where Go does not know the format (the memory
+// step then names its time samples as the reason it goes to Node).
+func nodeTimeSamples() []string {
+	loc := ""
+	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		if v := os.Getenv(k); v != "" {
+			loc = v
+			break
+		}
+	}
+	if i := strings.IndexAny(loc, ".@"); i >= 0 {
+		loc = loc[:i]
+	}
+	switch loc {
+	case "", "C", "POSIX", "en_US":
+		return []string{"4:05:06 AM", "3:04:05 PM"}
+	case "zh_CN", "en_GB", "de_DE", "fr_FR":
+		return []string{"04:05:06", "15:04:05"}
+	case "ja_JP":
+		return []string{"4:05:06", "15:04:05"}
+	}
+	return nil
+}
+
+// localEndState is /turn/end-state's answer for a Node-less turn: Node's
+// in-memory half of settleTurnEnd, in Go.
+func (t *turn) localEndState(req nodebridge.TurnEndStateRequest) *nodebridge.TurnEndStateResponse {
+	if !req.Written {
+		localGap(t, "the end state was not written")
+	}
+	s := req.Settle
+	if s == nil {
+		return &nodebridge.TurnEndStateResponse{OK: true, Settled: "node", Reason: "Node-less: no settle"}
+	}
+	out := &nodebridge.TurnEndStateResponse{OK: true, Settled: "go"}
+	if s.FollowUp {
+		if t.r.SteerDrop != nil {
+			t.r.SteerDrop(t.p.ThreadID)
+		}
+		out.FollowUpModel = modelString(t.p)
+	}
+	return out
+}
