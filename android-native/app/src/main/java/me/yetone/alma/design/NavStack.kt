@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -142,6 +143,8 @@ fun NavStack(
     CompositionLocalProvider(LocalNav provides path) {
         BoxWithConstraints(modifier.fillMaxSize().background(background)) {
             val width = with(LocalDensity.current) { maxWidth.toPx() }
+            val dark = LocalDark.current
+            val edge = Theme.Palette.border
             val layers = listOf<String?>(null) + shown
             val top = layers.size - 1
             layers.forEachIndexed { i, id ->
@@ -172,7 +175,16 @@ fun NavStack(
                                     else -> 0f
                                 }
                             }
-                            .then(if (i == top && top > 0) Modifier.shadow(if (p < 1f) 16.dp else 0.dp) else Modifier)
+                            // The page coming in: a shadow in dark; light casts
+                            // none (Magpie), a --line hairline at its edge.
+                            .then(
+                                if (i != top || top == 0) Modifier
+                                else if (dark) Modifier.shadow(if (p < 1f) 16.dp else 0.dp)
+                                else Modifier.drawWithContent {
+                                    drawContent()
+                                    if (progress.value < 1f) drawRect(edge, size = androidx.compose.ui.geometry.Size(1f, size.height))
+                                },
+                            )
                             .background(background),
                     ) {
                         // Each layer blurs only itself: with one shared state a

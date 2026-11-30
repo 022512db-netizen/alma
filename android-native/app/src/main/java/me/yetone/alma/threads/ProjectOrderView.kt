@@ -5,6 +5,7 @@
 
 package me.yetone.alma.threads
 
+import me.yetone.alma.design.lift
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -84,7 +85,7 @@ private fun ReorderList(items: List<Pair<String, String>>, onMove: (List<String>
                         translationY = if (isDragged) dragY else animShift
                         scaleX = lift; scaleY = lift
                     }
-                    .then(if (isDragged) Modifier.shadow(12.dp) else Modifier)
+                    .then(if (isDragged) Modifier.lift(12.dp) else Modifier)
                     .background(Theme.Surface.cell),
             ) {
                 Row(

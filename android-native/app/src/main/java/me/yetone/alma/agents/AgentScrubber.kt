@@ -92,7 +92,9 @@ private fun Modifier.scrubGlass(shape: Shape): Modifier = composed {
     val dark = LocalDark.current
     val state = LocalHaze.current
     val base = if (dark) Color(0xFF1B1E23) else Color.White
-    val lifted = this.softShadow(shape, if (dark) 0.3f else 0.08f, 24.dp, 8.dp).clip(shape)
+    // Light casts no shadow; a --line hairline parts it from the page.
+    val lifted = this.softShadow(shape, if (dark) 0.3f else 0f, 24.dp, 8.dp)
+        .then(if (dark) Modifier else Modifier.border(me.yetone.alma.design.hairlineWidth, Theme.Palette.border, shape)).clip(shape)
     val pane = if (state != null && state.hasSource) lifted.hazeEffect(
         state,
         HazeStyle(

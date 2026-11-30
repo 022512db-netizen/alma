@@ -577,9 +577,10 @@ private fun CommandCard(command: SlashCommand, time: java.time.Instant?, initial
     val card: @Composable (Modifier) -> Unit = { m ->
         Column(
             m.fillMaxWidth()
-                .softShadow(shape, 0.18f, 8.dp, 4.dp)
+                // Light: no shadow, the --line hairline (Magpie).
+                .softShadow(shape, if (me.yetone.alma.design.LocalDark.current) 0.18f else 0f, 8.dp, 4.dp)
                 .background(Theme.Surface.card, shape)
-                .border(0.5.dp, Color.White.copy(alpha = 0.07f), shape)
+                .border(0.5.dp, if (me.yetone.alma.design.LocalDark.current) Color.White.copy(alpha = 0.07f) else Theme.Palette.border, shape)
                 .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 13.dp)
                 .animateContentSize(Motion.settleSize),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -706,9 +707,10 @@ private fun BackgroundEventCard(event: BackgroundEvent, time: java.time.Instant?
     val card: @Composable (Modifier) -> Unit = { m ->
         Column(
             m.fillMaxWidth()
-                .softShadow(shape, 0.14f, 6.dp, 3.dp)
+                // Light: no shadow, the --line hairline (Magpie).
+                .softShadow(shape, if (me.yetone.alma.design.LocalDark.current) 0.14f else 0f, 6.dp, 3.dp)
                 .background(Theme.Surface.card, shape)
-                .border(0.5.dp, Color.White.copy(alpha = 0.07f), shape)
+                .border(0.5.dp, if (me.yetone.alma.design.LocalDark.current) Color.White.copy(alpha = 0.07f) else Theme.Palette.border, shape)
                 .padding(start = 12.dp, end = 14.dp, top = 11.dp, bottom = 11.dp)
                 .animateContentSize(Motion.settleSize),
             verticalArrangement = Arrangement.spacedBy(12.dp),

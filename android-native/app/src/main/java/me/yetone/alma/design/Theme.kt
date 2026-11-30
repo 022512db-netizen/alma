@@ -1,5 +1,8 @@
-// Design tokens, the port of Design/Theme.swift. Colours mirror the desktop
-// palette (src/index.css :root / .dark). iOS system colours (label, fills,
+// Design tokens, the port of Design/Theme.swift. Colours are Magpie's light
+// and dark looks, token for token, as the desktop draws them
+// (desktop-native/internal/theme: magpie internal/gui/assets/app.css): white
+// canvas, a pale grey for grouped pages, hairlines in place of shadows, and
+// graphite, not a hue, for what acts. iOS system colours (label, fills,
 // separators, tints) are reproduced in `Sys` so ported views keep the exact
 // values SwiftUI resolves for `.secondary`, `.tertiary`, `Color(.systemFill)`…
 
@@ -13,6 +16,12 @@ import androidx.compose.ui.unit.dp
 
 /** True while the app renders in dark mode (system or the Appearance setting). */
 val LocalDark = staticCompositionLocalOf { false }
+
+/**
+ * True under a conversation: Personal's page there is the white chat
+ * canvas (desktop's), not the pale grey --bg its other pages sit on.
+ */
+val LocalChatCanvas = androidx.compose.runtime.compositionLocalOf { false }
 
 /** A light/dark colour pair, like a CSS custom property that flips under `.dark`. */
 class Dyn(val light: Color, val dark: Color) {
@@ -28,7 +37,7 @@ fun dyn(light: Long, dark: Long) = Dyn(hex(light), hex(dark))
 fun dyn(light: Color, dark: Color) = Dyn(light, dark)
 
 object Theme {
-    /** Desktop `--primary`: teal in light mode, One Dark blue in dark mode. */
+    /** Magpie's graphite `--accent`: a soft ink in light, a pale one in dark. */
     val accent: Color @Composable @ReadOnlyComposable get() = Palette.primary
 
     object Palette {
@@ -50,21 +59,36 @@ object Theme {
 
     /** Raw pairs, for non-composable code (e.g. the window background). */
     object P {
-        val background = dyn(0xffffff, 0x282c34)
-        val foreground = dyn(0x1a1a1a, 0xdcdfe4)
-        val card = dyn(0xf8fafc, 0x21252b)
-        val popover = dyn(0xeef2f6, 0x21252b)
-        val primary = dyn(0x7299a0, 0x61afef)
-        val primaryForeground = dyn(0xf8fafc, 0x0c111a)
-        val secondary = dyn(0xe8ecf1, 0x3e4451)
-        val muted = dyn(0xf1f5f9, 0x3b404c)
-        val mutedForeground = dyn(0x64748b, 0x8b92a4)
-        val border = dyn(0xe2e8f0, 0x3e4451)
-        val input = dyn(0xe2e8f0, 0x4b5263)
-        val destructive = dyn(0xc45c5c, 0xb56b6f)
-        val chatUser = dyn(0x7299a0, 0x2f3643)
-        val chatUserForeground = dyn(0xf8fafc, 0xf6f8fb)
-        val surfaceCard = dyn(0xf2f4f7, 0x30353f)
+        /** The conversation canvas: white / --bg. */
+        val background = dyn(0xffffff, 0x1a1a1e)
+        val foreground = dyn(0x1c1c21, 0xededf1) // --fg
+        /** --card: a cell on a grouped page, a sheet's row. */
+        val card = dyn(0xffffff, 0x232327)
+        /** --bg: grouped pages (settings, pickers), the side column. */
+        val grouped = dyn(0xf4f4f6, 0x1a1a1e)
+        val popover = dyn(0xffffff, 0x26262b) // --pop-bg
+        val primary = dyn(0x45474e, 0xc6c8ce) // --accent (graphite)
+        val primaryForeground = dyn(0xffffff, 0x17181b)
+        val secondary = dyn(0xf1f1f4, 0x2d2d33) // --pill
+        val muted = dyn(0xf1f1f4, 0x2d2d33) // --pill
+        val pillHover = dyn(0xe9e9ee, 0x36363d) // --pill-hover
+        val mutedForeground = dyn(0x85858d, 0x8b8b94) // --muted
+        val fg2 = dyn(0x4b4b53, 0xb9b9c1) // --fg-2
+        val ctlFg = dyn(0x63636b, 0xa1a1aa) // --ctl-fg
+        val border = dyn(0xe3e3e8, 0x333339) // --line
+        val line2 = dyn(0xececf0, 0x2c2c32) // --line-2
+        val input = dyn(0xe3e3e8, 0x333339)
+        val destructive = dyn(0xd64545, 0xf28b82) // --red
+        val selection = dyn(0xececef, 0x2f3035) // --sel
+        /** The reader's own turn: the pill, ink on it, never a coloured bubble. */
+        val chatUser = dyn(0xf1f1f4, 0x2d2d33)
+        val chatUserForeground = dyn(0x1c1c21, 0xededf1)
+        /** A group card on the white list: --bg's grey, --card in dark. */
+        val surfaceCard = dyn(0xf4f4f6, 0x232327)
+        /** The picked row inside such a card. */
+        val surfaceCardPicked = dyn(0xe9e9ee, 0x2d2d33)
+        val codeBlock = dyn(0xf9f9fb, 0x1f1f23) // --card-2
+        val codeEdge = dyn(0xececf0, 0x2c2c32) // --line-2
     }
 
     object Bubble {
@@ -81,14 +105,21 @@ object Theme {
 
     object Surface {
         val background: Color @Composable @ReadOnlyComposable get() = Palette.background
-        /** Grouped lists (settings, pickers): the desktop sidebar tone. */
-        val grouped: Color @Composable @ReadOnlyComposable get() = Palette.card
-        val cell: Color @Composable @ReadOnlyComposable get() = Palette.background
+        /** Grouped lists (settings, pickers): Magpie's --bg. */
+        val grouped: Color @Composable @ReadOnlyComposable get() = P.grouped.value
+        /** A row on a grouped page: --card. */
+        val cell: Color @Composable @ReadOnlyComposable get() = Palette.card
         /** A card on the page background (the Projects list's groups). */
         val card: Color @Composable @ReadOnlyComposable get() = P.surfaceCard.value
+        /** The picked row inside a [card]. */
+        val cardPicked: Color @Composable @ReadOnlyComposable get() = P.surfaceCardPicked.value
         val composer: Color @Composable @ReadOnlyComposable get() = Palette.muted
         val code: Color @Composable @ReadOnlyComposable get() = Palette.muted
+        /** A fenced code block: --card-2 inside a --line-2 edge. */
+        val codeBlock: Color @Composable @ReadOnlyComposable get() = P.codeBlock.value
+        val codeEdge: Color @Composable @ReadOnlyComposable get() = P.codeEdge.value
         val separator: Color @Composable @ReadOnlyComposable get() = Palette.border
+        val selection: Color @Composable @ReadOnlyComposable get() = P.selection.value
         /**
          * An inline `code` span: a wash of the text colour, so it shows on
          * the white thread and on the grey personal page alike.
@@ -110,27 +141,33 @@ object Theme {
     }
 
     /**
-     * The personal look (home with Alma, Routines, About you): a cool grey
-     * page with frosted glass resting on it. Port of Theme.Personal.
+     * The personal look (home with Alma, Routines, About you): Magpie's grey
+     * page with solid white cards on it, each inside a hairline; no shadow in
+     * light. Port of Theme.Personal.
      */
     object Personal {
         object P {
-            val page = dyn(0xE4E7EC, 0x111317)
-            val ink = dyn(0x1D1D1F, 0xF2F3F5)
-            val muted = dyn(0x4C525B, 0xA3A9B2)
-            val mutedOnPage = dyn(0x3B424D, 0xB4BAC3)
+            val page = dyn(0xf4f4f6, 0x1a1a1e) // --bg
+            /** A conversation's ground: the chat canvas. */
+            val canvas = dyn(0xffffff, 0x1a1a1e)
+            val ink = dyn(0x1c1c21, 0xededf1) // --fg
+            val muted = dyn(0x4b4b53, 0xb9b9c1) // --fg-2
+            val mutedOnPage = dyn(0x4b4b53, 0xb9b9c1)
             /** The flat light-gray disc the mascot sits in. */
-            val mascotDisc = dyn(0xD5D8DD, 0x2C3038)
-            val glass = dyn(hex(0xFFFFFF, 0.66f), hex(0x262A31, 0.78f))
-            val glassLight = dyn(hex(0xFFFFFF, 0.42f), hex(0x262A31, 0.48f))
-            val glassEdge = dyn(hex(0xFFFFFF, 0.75f), hex(0xFFFFFF, 0.07f))
-            val shadow = dyn(hex(0x1F2D46, 0.08f), hex(0x000000, 0.35f))
-            val shadowNear = dyn(hex(0x1F2D46, 0.05f), hex(0x000000, 0.25f))
-            val well = dyn(hex(0xFFFFFF, 0.86f), hex(0xFFFFFF, 0.06f))
-            val chip = dyn(0xFFFFFF, 0x3A3F48)
-            val hairline = dyn(hex(0x3C465A, 0.15f), hex(0xFFFFFF, 0.08f))
-            val primary = dyn(0x1D1D1F, 0xF2F3F5)
-            val onPrimary = dyn(0xFFFFFF, 0x111317)
+            val mascotDisc = dyn(0xe9e9ee, 0x2d2d33)
+            /** A card: solid --card, not glass. */
+            val glass = dyn(0xffffff, 0x232327)
+            /** The reader's own bubble: the pill. */
+            val glassLight = dyn(0xf1f1f4, 0x2d2d33)
+            val glassEdge = dyn(0xe3e3e8, 0x333339) // --line
+            /** Light casts none (alpha 0 skips the draw); dark keeps a little depth. */
+            val shadow = dyn(hex(0x000000, 0f), hex(0x000000, 0.35f))
+            val shadowNear = dyn(hex(0x000000, 0f), hex(0x000000, 0.25f))
+            val well = dyn(0xf9f9fb, 0x1f1f23) // --card-2
+            val chip = dyn(0xffffff, 0x36363d)
+            val hairline = dyn(0xe3e3e8, 0x333339) // --line
+            val primary = dyn(0x45474e, 0xc6c8ce) // --accent
+            val onPrimary = dyn(0xffffff, 0x17181b)
             val graphite = dyn(0x24292F, 0x4A525C)
             /** A failed run's mark: a muted warm brick, never alarm red. */
             val rust = dyn(0xA65A45, 0xCF8B74)
@@ -138,7 +175,7 @@ object Theme {
             val ochre = dyn(0xB07A22, 0xD6A458)
         }
 
-        val page: Color @Composable @ReadOnlyComposable get() = P.page.value
+        val page: Color @Composable @ReadOnlyComposable get() = if (LocalChatCanvas.current) P.canvas.value else P.page.value
         val ink: Color @Composable @ReadOnlyComposable get() = P.ink.value
         val muted: Color @Composable @ReadOnlyComposable get() = P.muted.value
         val mutedOnPage: Color @Composable @ReadOnlyComposable get() = P.mutedOnPage.value

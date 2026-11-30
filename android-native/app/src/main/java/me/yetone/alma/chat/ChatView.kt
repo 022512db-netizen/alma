@@ -633,6 +633,7 @@ fun ChatView(
         LocalApp provides app,
         LocalThread provides model,
         LocalLightbox provides lightbox,
+        me.yetone.alma.design.LocalChatCanvas provides true,
         LocalAnswerAnchors provides answerAnchors,
         LocalUriHandler provides remember(ws, systemUris) { WorkspaceUriHandler(ws, systemUris) },
         LocalListScrolling provides { listState.isScrollInProgress },

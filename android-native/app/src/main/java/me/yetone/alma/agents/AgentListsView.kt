@@ -4,6 +4,7 @@
 
 package me.yetone.alma.agents
 
+import me.yetone.alma.design.lift
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -340,7 +341,7 @@ internal fun <T> AgentReorderRows(
                             translationY = if (isDragged) dragY else animShift
                             scaleX = lift; scaleY = lift
                         }
-                        .then(if (isDragged) Modifier.shadow(12.dp) else Modifier)
+                        .then(if (isDragged) Modifier.lift(12.dp) else Modifier)
                         .background(Theme.Surface.cell),
                 ) {
                     Row(

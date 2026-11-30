@@ -167,7 +167,7 @@ data class SheetGlass(
     val flat: Boolean = medium,
     /** Light, medium detent: the flat glass chrome. (238,240,242) over a
      *  grouped sheet; (231,231,231) over a floating [.medium, .large] card. */
-    val lightChrome: Color = Color(0xFFEEF0F2),
+    val lightChrome: Color = Color(0xFFF1F1F4), // --pill
     /** Large detent over a page with nothing scrolling under the bar (the
      *  file error page): iOS draws plain content glass there, measured
      *  (30,33,38) over (39,43,51) with a full 1pt (59,66,77) rim. */
@@ -192,14 +192,14 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
     if (lightSheet != null && lightSheet.medium) return@composed this.clip(shape).background(lightSheet.lightChrome)
     val sheet = if (dark && tint == null && state == null) LocalSheetGlass.current else null
     if (sheet != null && sheet.still && !sheet.flat) {
-        return@composed this.clip(shape).background(Color(0xFF1E2126)).border(1.dp, Color(0xFF3B424D), shape)
+        return@composed this.clip(shape).background(Color(0xFF232327)).border(1.dp, Color(0xFF333339), shape) // --card, --line
     }
     if (sheet != null) {
-        val fill = if (sheet.flat) Color(0xFF1F2125) else androidx.compose.ui.graphics.lerp(sheet.background, Color(0xFF303744), 0.28f)
+        val fill = if (sheet.flat) Color(0xFF232327) else androidx.compose.ui.graphics.lerp(sheet.background, Color(0xFF36363D), 0.28f)
         return@composed this.clip(shape).background(fill).then(
             // A full 1pt rim: measured on the Settings sheet's Done, peaking
             // (69,81,100) top, (65,78,94) bottom, (64,75,93) at the sides.
-            if (!sheet.flat) Modifier.border(1.dp, Color(0xFF434F60), shape)
+            if (!sheet.flat) Modifier.border(1.dp, Color(0xFF333339), shape)
             else Modifier,
         )
     }
@@ -214,11 +214,13 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
     // Toolbar glass is denser: over chat text iOS lifts only ~3 levels
     // (45,50,60), where a 0.62 tint let the blurred text through (53,59,69).
     // Light content glass (the agents chips) reads 253 on iOS, toolbar glass 255.
-    val base = if (!dark) (if (toolbar) Color.White else Color(0xFFFCFCFC)) else if (toolbar) Color(0xFF2A303A) else Color(0xFF181A1D)
+    // Magpie: --popover / --card-2 in dark, neutral greys (no blue cast).
+    val base = if (!dark) (if (toolbar) Color.White else Color(0xFFFCFCFC)) else if (toolbar) Color(0xFF26262B) else Color(0xFF1F1F23)
     // The lift, fitted on the light Recents toolbar and the Agents back
     // button (iOS 26), then swept against their edge profiles: ~9.5% black,
     // blur radius 37dp (Skia sigma = 0.577 * radius, ~21pt), dropped 12dp.
-    val clipped = this.softShadow(shape, if (dark) 0f else 0.095f, 37.dp, 12.dp).clip(shape)
+    // Magpie's light look casts no shadow: a hairline in --line (below) parts it.
+    val clipped = this.clip(shape)
     when {
         tint != null && tint.alpha >= 0.99f -> clipped.background(tint)
         state != null && !unsourced -> clipped.hazeEffect(
@@ -241,7 +243,7 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
         // No blur source: the colour the blurred page would have given.
         else -> clipped.background(
             tint ?: if (!dark) base.copy(alpha = if (unsourced) 1f else 0.94f)
-            else if (base == Color(0xFF181A1D)) Color(0xFF1E2126) else Color(0xFF2A2F39),
+            else if (base == Color(0xFF1F1F23)) Color(0xFF1F1F23) else Color(0xFF26262B),
         )
     }.then(
         // The rim: toolbar glass's reads (63,72,93) across its middle; content
@@ -257,7 +259,7 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
         else if (dark) Modifier.border(
             1.dp,
             Brush.verticalGradient(
-                if (toolbar) listOf(Color(0xFF47526B), Color(0xFF3A4253)) else listOf(Color(0xFF3A414D), Color(0xFF2F343D)),
+                if (toolbar) listOf(Color(0xFF3A3A41), Color(0xFF333339)) else listOf(Color(0xFF333339), Color(0xFF2C2C32)),
             ),
             shape,
         )
@@ -266,7 +268,7 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
         // tint shows as itself (the accent send button reads the accent).
         else if (tint != null && tint.alpha >= 0.99f) {
             if (tint.luminance() < 0.05f) Modifier.background(Color.White.copy(alpha = 0.1f), shape) else Modifier
-        } else Modifier.background(Color.White.copy(alpha = 0.25f), shape),
+        } else Modifier.background(Color.White.copy(alpha = 0.25f), shape).border(hairlineWidth, Theme.P.border.light, shape),
     )
 }
 

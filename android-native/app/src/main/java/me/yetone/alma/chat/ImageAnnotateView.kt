@@ -825,7 +825,7 @@ fun ImageAnnotateView(
                             .pressable { commitField() }
                             .semantics { contentDescription = "Done" },
                         contentAlignment = Alignment.Center,
-                    ) { Sym("checkmark", IosFont.footnote.bold, Color.White) }
+                    ) { Sym("checkmark", IosFont.footnote.bold, Theme.Palette.primaryForeground) }
                 }
             }
         }

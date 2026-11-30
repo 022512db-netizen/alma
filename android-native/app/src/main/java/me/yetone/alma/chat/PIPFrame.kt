@@ -6,6 +6,7 @@
 
 package me.yetone.alma.chat
 
+import me.yetone.alma.design.lift
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.background
@@ -140,7 +141,7 @@ fun PIPFrame(
                     .semantics { contentDescription = label },
             ) {
                 Box(
-                    Modifier.shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f))
+                    Modifier.lift(10.dp, shape, edge = false, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f))
                         .clip(shape)
                         .border(1.dp, Theme.Surface.separator, shape)
                         .clickable(remember { MutableInteractionSource() }, null) {

@@ -6,6 +6,7 @@
 
 package me.yetone.alma.agents
 
+import me.yetone.alma.design.lift
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -344,7 +345,7 @@ internal fun BoardScreen(
                     .offset { (drag.pointer - drag.grab - origin).let { IntOffset(it.x.roundToInt(), it.y.roundToInt()) } }
                     .width(with(density) { drag.width.toDp() })
                     .graphicsLayer { scaleX = 1.03f; scaleY = 1.03f; rotationZ = -1.2f }
-                    .shadow(14.dp, RoundedCornerShape(CardRadius), ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f)),
+                    .lift(14.dp, RoundedCornerShape(CardRadius), ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f)),
             ) { CardFace(held, Modifier, lifted = true) }
         }
         NavBar(
@@ -531,13 +532,13 @@ private fun ColumnTabs(selected: BoardColumn, counts: BoardCounts, drag: BoardDr
     val x by androidx.compose.animation.core.animateDpAsState(inner * (weights.take(i).sum() / total), Motion.snappy(), label = "tab-x")
     val w by androidx.compose.animation.core.animateDpAsState(inner * (weights[i] / total), Motion.snappy(), label = "tab-w")
     Box(
-        Modifier.fillMaxWidth().height(36.dp).clip(CircleShape).background(Sys.tertiaryFill)
+        Modifier.fillMaxWidth().height(36.dp).clip(CircleShape).background(Theme.Palette.secondary)
             .onGloballyPositioned { width = it.size.width }.padding(2.dp),
     ) {
         Box(
             Modifier.offset(x = x).width(w).fillMaxHeight()
-                .shadow(if (dark) 0.dp else 3.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.12f))
-                .clip(CircleShape).background(if (dark) Color(0xFF6F717B) else Color.White),
+                .lift(if (dark) 0.dp else 3.dp, CircleShape)
+                .clip(CircleShape).background(if (dark) Theme.P.pillHover.dark else Color.White),
         )
         Row(Modifier.fillMaxSize()) {
             BoardColumn.entries.forEachIndexed { at, c ->

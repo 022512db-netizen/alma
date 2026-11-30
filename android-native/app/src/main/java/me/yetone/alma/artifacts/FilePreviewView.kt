@@ -7,6 +7,7 @@
 
 package me.yetone.alma.artifacts
 
+import me.yetone.alma.design.lift
 import me.yetone.alma.design.iosBottomSafeArea
 import me.yetone.alma.design.iosBottomInset
 import android.content.ActivityNotFoundException
@@ -512,7 +513,7 @@ private fun PDFDocumentView(file: File) {
                 }
                 Box(
                     Modifier.fillMaxWidth().aspectRatio(w.toFloat() / max(1, h))
-                        .shadow(2.dp, RoundedCornerShape(0.dp)).background(Color.White),
+                        .lift(2.dp, RoundedCornerShape(0.dp)).background(Color.White),
                 ) {
                     bitmap?.let { Image(it.asImageBitmap(), contentDescription = "Page ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
                 }

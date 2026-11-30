@@ -3,6 +3,7 @@
 
 package me.yetone.alma.threads
 
+import me.yetone.alma.design.lift
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -738,7 +739,7 @@ private val cardShapeBottom = RoundedCornerShape(bottomStart = 26.dp, bottomEnd 
  *  on the dark one; its edge and its lift. */
 private object EntryCard {
     val fill = dyn(hex(0xFFFFFF, 1f), hex(0xFFFFFF, 0.06f))
-    val edge = dyn(hex(0x1F2D46, 0.09f), hex(0xFFFFFF, 0.09f))
+    val edge = dyn(hex(0xe3e3e8, 1f), hex(0xFFFFFF, 0.09f)) // --line
     val shadow = dyn(hex(0x1F2D46, 0.14f), hex(0x000000, 0.45f))
     val shape = RoundedCornerShape(20.dp)
 }
@@ -791,10 +792,10 @@ private fun PersonalEntryRow(
     val working = model?.isGenerating ?: thread?.isGenerating ?: false
     val chrome = if (inCards) {
         val shape = RoundedCornerShape(26.dp)
-        Modifier.clip(shape).background(if (picked) Theme.Surface.composer else Theme.Surface.card)
+        Modifier.clip(shape).background(if (picked) Theme.Surface.cardPicked else Theme.Surface.card)
     } else {
         val shape = EntryCard.shape
-        Modifier.shadow(3.dp, shape, ambientColor = EntryCard.shadow.value, spotColor = EntryCard.shadow.value)
+        Modifier.lift(3.dp, shape, ambientColor = EntryCard.shadow.value, spotColor = EntryCard.shadow.value, edge = false)
             // Picked, the card sits solid with an ink edge, as a raised chip does.
             .background(if (picked) Theme.Personal.chip else EntryCard.fill.value, shape)
             .border(if (picked) 1.dp else 0.5.dp, if (picked) Theme.Personal.ink.copy(alpha = 0.22f) else EntryCard.edge.value, shape)
@@ -870,7 +871,7 @@ private fun LazyListScope.footEntry(key: String, route: String, title: String, s
             // A card of its own under the projects, like a Section of one row.
             Box(
                 Modifier.padding(top = if (gapAbove) cardGap else 0.dp).padding(horizontal = gutter).fillMaxWidth().clip(RoundedCornerShape(26.dp))
-                    .background(if (selected) Theme.Surface.composer else Theme.Surface.card)
+                    .background(if (selected) Theme.Surface.cardPicked else Theme.Surface.card)
                     .pressableRow(onClick = open).padding(horizontal = gutter),
             ) { row(Modifier.padding(vertical = 12.dp)) }
         } else {
@@ -1280,7 +1281,7 @@ private fun Panel(
         Modifier.width(listWidth).fillMaxHeight()
             .navigationBarsPadding()
             .padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
-            .shadow(6.dp, RoundedCornerShape(26.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
+            .lift(6.dp, RoundedCornerShape(26.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
             .clip(RoundedCornerShape(26.dp))
             .background(Theme.Surface.grouped),
     ) {

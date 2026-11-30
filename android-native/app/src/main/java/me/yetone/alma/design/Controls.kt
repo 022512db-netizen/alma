@@ -54,13 +54,13 @@ fun <T> SegmentedPicker(options: List<T>, selection: T, label: (T) -> String, on
     val x by animateDpAsState(segment * index.coerceAtLeast(0), Motion.snappy(), label = "seg")
     val dark = LocalDark.current
     Box(
-        modifier.fillMaxWidth().height(31.dp).clip(CircleShape).background(Sys.tertiaryFill)
+        modifier.fillMaxWidth().height(31.dp).clip(CircleShape).background(Theme.Palette.secondary)
             .onSizeChanged { width = it.width }.padding(2.dp),
     ) {
         if (index >= 0) Box(
             Modifier.offset(x = x).width(segment).fillMaxHeight()
-                .shadow(if (dark) 0.dp else 3.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.12f))
-                .clip(CircleShape).background(if (dark) Color(0xFF6F717B) else Color.White),
+                .lift(if (dark) 0.dp else 3.dp, CircleShape)
+                .clip(CircleShape).background(if (dark) Theme.P.pillHover.dark else Color.White),
         )
         Row(Modifier.fillMaxSize()) {
             options.forEachIndexed { i, o ->

@@ -193,9 +193,9 @@ fun IosAlert(
                     .padding(horizontal = 44.dp)
                     .widthIn(max = 320.dp)
                     .fillMaxWidth()
-                    .shadow(30.dp, RoundedCornerShape(34.dp), ambientColor = Color.Black.copy(alpha = 0.2f))
+                    .lift(30.dp, RoundedCornerShape(34.dp), ambientColor = Color.Black.copy(alpha = 0.2f))
                     .clip(RoundedCornerShape(34.dp))
-                    .background(if (dark) Color(0xFF2C2C2E).copy(alpha = 0.97f) else Color(0xFFF7F7F7).copy(alpha = 0.97f))
+                    .background(Theme.Palette.popover)
                     .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 16.dp),
             ) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
@@ -271,10 +271,10 @@ fun IosConfirmationDialog(
                         .statusBarsPadding()
                         .padding(top = 10.dp)
                         .width(cardWidth)
-                        .shadow(30.dp, shape, ambientColor = Color.Black.copy(alpha = 0.2f))
+                        .lift(30.dp, shape, ambientColor = Color.Black.copy(alpha = 0.2f), edge = false)
                         .clip(shape)
-                        .background(if (dark) Color(0xFF181C1D) else Color(0xFFF7F7F7).copy(alpha = 0.97f))
-                        .border(1.dp, if (dark) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.06f), shape)
+                        .background(Theme.Palette.popover)
+                        .border(hairlineWidth, Theme.Palette.border, shape)
                         .clickable(remember { MutableInteractionSource() }, null) {}
                         .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 16.dp + PopoverTail),
                 ) {
@@ -690,7 +690,7 @@ fun IosToggle(checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = 
     ) {
         Box(
             Modifier.offset(x = x, y = 2.dp).size(width = 37.dp, height = 24.dp)
-                .shadow(2.dp, CircleShape).clip(CircleShape).background(Color.White),
+                .lift(2.dp, CircleShape).clip(CircleShape).background(Color.White),
         )
     }
 }
@@ -838,11 +838,10 @@ private fun MenuPanel(items: List<MenuItem>, width: Dp, onDismiss: () -> Unit, h
     var open by remember { mutableStateOf<MenuItem?>(null) }
     Column(
         Modifier.width(width)
-            .shadow(24.dp, RoundedCornerShape(26.dp), ambientColor = Color.Black.copy(alpha = 0.25f))
+            .lift(24.dp, RoundedCornerShape(26.dp), ambientColor = Color.Black.copy(alpha = 0.25f))
             .clip(RoundedCornerShape(26.dp))
-            // iOS 26's menu glass, measured dark over the (40,44,52)
-            // chat: (37,40,44) with a lighter 1pt rim (78,82,91 on top).
-            .background(if (dark) Color(0xFF25282C) else Color(0xFFF9F9F9).copy(alpha = 0.98f))
+            // Magpie's --popover; dark keeps a lighter 1pt rim.
+            .background(Theme.Palette.popover)
             .then(if (dark) Modifier.border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(26.dp)) else Modifier)
             .animateContentSize(iosSpring(0.3, 0.9))
             // Taller than the room it is given (a message's reactions and
@@ -1319,9 +1318,9 @@ fun ProminentButton(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // RootView sets `.foregroundStyle(Theme.Text.primary)` and the
-        // prominent style keeps it: #1A1A1A on the teal in light mode.
-        CompositionLocalProvider(LocalContentColor provides if (enabled) Theme.Text.primary else Sys.tertiaryLabel) { content() }
+        // On the graphite accent: Magpie's --on-accent (white light, near-black dark).
+        val fg = if (color == Theme.accent) Theme.Palette.primaryForeground else Theme.Text.primary
+        CompositionLocalProvider(LocalContentColor provides if (enabled) fg else Sys.tertiaryLabel) { content() }
     }
 }
 

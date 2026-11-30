@@ -295,7 +295,8 @@ fun PersonalHomeView(
     val slot: @Composable () -> Unit = { Spacer(Modifier.fillMaxWidth().height(headerHeight)) }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
-    CompositionLocalProvider(LocalApp provides app) {
+    // The Chat tab is a conversation: the white chat canvas under the header too.
+    CompositionLocalProvider(LocalApp provides app, me.yetone.alma.design.LocalChatCanvas provides (tab == PersonalTab.Chat)) {
         Box(Modifier.fillMaxSize().background(Theme.Personal.page)) {
             AnimatedContent(tab to threadId, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "personal-tab") { (t, id) ->
                 when (t) {

@@ -5,7 +5,6 @@
 
 package me.yetone.alma.chat
 
-import me.yetone.alma.personal.GlassWeight
 import me.yetone.alma.personal.LocalPersonalChat
 import me.yetone.alma.personal.PersonalBubble
 import me.yetone.alma.personal.PersonalRoutineCard
@@ -20,7 +19,6 @@ import me.yetone.alma.personal.PersonalSessionChips
 import me.yetone.alma.personal.PersonalSessionRef
 import me.yetone.alma.personal.isPostedWhole
 import me.yetone.alma.personal.PersonalNoticeText
-import me.yetone.alma.personal.personalGlass
 import me.yetone.alma.design.iosBottomSafeArea
 import me.yetone.alma.design.iosBottomInset
 import me.yetone.alma.design.ContextMenuAnchor
@@ -457,7 +455,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
                 // A voice message: the audio, its words under it.
                 Column(
                     Modifier
-                        .personalGlass(RoundedCornerShape(20.dp), GlassWeight.Light, shadow = false)
+                        .clip(RoundedCornerShape(20.dp)).background(Theme.Personal.glassLight)
                         .padding(start = 8.dp, end = 14.dp, top = 8.dp, bottom = if (parsed.plain.isEmpty()) 8.dp else 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -472,7 +470,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
                     IosFont.message,
                     Theme.Personal.ink,
                     Modifier
-                        .personalGlass(RoundedCornerShape(20.dp), GlassWeight.Light, shadow = false)
+                        .clip(RoundedCornerShape(20.dp)).background(Theme.Personal.glassLight)
                         .padding(horizontal = 15.dp, vertical = 10.dp),
                     skillIcon(Theme.Personal.ink),
                 )

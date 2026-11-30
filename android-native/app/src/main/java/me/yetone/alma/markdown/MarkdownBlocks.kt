@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.yetone.alma.design.Hairline
+import me.yetone.alma.design.hairlineWidth
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.sysFont
 import me.yetone.alma.design.LocalDark
@@ -922,12 +923,11 @@ fun CodeBlockView(source: String, streaming: Boolean = false) {
     Column(
         Modifier.fillMaxWidth()
             .clip(shape)
-            .background(Theme.Surface.code)
-            .border(1.dp, Theme.Surface.separator.copy(alpha = 0.5f), shape),
+            .background(Theme.Surface.codeBlock)
+            .border(hairlineWidth, Theme.Surface.codeEdge, shape),
     ) {
         Row(
             Modifier.fillMaxWidth()
-                .background(Theme.Surface.code.copy(alpha = 0.6f))
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

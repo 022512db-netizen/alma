@@ -4,6 +4,7 @@
 
 package me.yetone.alma.threads
 
+import me.yetone.alma.design.lift
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -92,7 +93,7 @@ fun ChatPalette(
     val shape = RoundedCornerShape(24.dp)
     Column(
         modifier.widthIn(max = 560.dp).fillMaxWidth()
-            .shadow(30.dp, shape, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f))
+            .lift(30.dp, shape, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f))
             .floatingChrome(shape)
             .onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false

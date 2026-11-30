@@ -386,6 +386,7 @@ internal fun SubagentFace(side: Dp, phase: Double = 0.0) {
         9 -> R.drawable.subagent_face9
         else -> R.drawable.subagent_face1
     }
+    val dark = me.yetone.alma.design.LocalDark.current
     Image(
         painterResource(res), null,
         Modifier.size(side).graphicsLayer {
@@ -394,7 +395,7 @@ internal fun SubagentFace(side: Dp, phase: Double = 0.0) {
             scaleY = stretch.toFloat()
             rotationZ = tilt.toFloat()
             translationY = (lift * side.toPx()).toFloat()
-            shadowElevation = 1.5.dp.toPx()
+            shadowElevation = if (dark) 1.5.dp.toPx() else 0f // Magpie's light look casts none
             ambientShadowColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.16f)
             spotShadowColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.16f)
         },
