@@ -187,6 +187,12 @@ func slLoadSCK() error {
 func init() {
 	slStartCapture = slStartSCK
 	slListSources = slListSCK
+	slMainDisplay = func() uint32 {
+		if slLoadVD() != nil {
+			return 0
+		}
+		return slVDOwnMain()
+	}
 }
 
 // slPool runs fn on one OS thread inside an autorelease pool.
@@ -459,7 +465,7 @@ func slStartSCK(o SlCaptureOptions) (SlCapture, error) {
 			}
 		}
 		if filter == 0 {
-			startErr = fmt.Errorf("ScreenCaptureKit: display %d / window %d not found", o.DisplayID, o.WindowID)
+			startErr = fmt.Errorf("ScreenCaptureKit: display %d / window %d not found: %w", o.DisplayID, o.WindowID, ErrSlSourceGone)
 			return
 		}
 		defer filter.Send(slSCK.sRelease)

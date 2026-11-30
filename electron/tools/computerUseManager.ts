@@ -303,13 +303,21 @@ export interface TypeTextArgs {
     show_cursor?: boolean;
 }
 
+/** The connections beside the shared one (ComputerUseManager.callLane). */
+type Lane = 'input' | 'aside';
+
 class ComputerUseManager {
     private child: ChildProcess | null = null;
     /** The one connection the main process shares; see computerUseConnection.ts. */
     private conn: DaemonConnection | null = null;
-    /** The phone's remote input, apart from the shared connection (callInput). */
-    private inputConn: DaemonConnection | null = null;
-    private inputConnecting: Promise<DaemonConnection | null> | null = null;
+    /**
+     * Connections apart from the shared one (callLane): 'input' for the
+     * phone's pointer and keys, 'aside' for the phone's scrollbar reads (an
+     * AX walk that can take seconds, and on the shared connection held up
+     * the screenshots behind it: "remote_scroll_info still running after
+     * 2000ms", the phone's picture frozen meanwhile).
+     */
+    private lanes = new Map<Lane, { conn: DaemonConnection | null; connecting: Promise<DaemonConnection | null> | null }>();
     private connecting: Promise<void> | null = null;
     private socketPath = defaultSocketPath();
     private appshotMonitorListeners = new Set<(e: AppshotMonitorEvent) => void>();
@@ -472,7 +480,7 @@ class ComputerUseManager {
         // Its own connection: the daemon answers one connection's requests
         // in turn, and on the shared one a scroll step waited out whatever
         // screenshot was being taken (the phone's scrollbar felt sticky).
-        return this.callInput('remote_input', args) as Promise<{
+        return this.callLane('input', 'remote_input', args) as Promise<{
             ok: boolean;
             display: { id: number; width: number; height: number };
             scroll?: RemoteScrollInfo | null;
@@ -484,7 +492,8 @@ class ComputerUseManager {
      * or window), for the phone's own to mirror; null where none is found.
      */
     async remoteScrollInfo(args: { x: number; y: number; display_id?: number; window_id?: number }): Promise<RemoteScrollInfo | null> {
-        const r = (await this.call('remote_scroll_info', args, 2000)) as { scroll?: RemoteScrollInfo | null };
+        // Its own connection: a slow AX walk holds up only the next scrollbar read.
+        const r = (await this.callLane('aside', 'remote_scroll_info', args, 2000)) as { scroll?: RemoteScrollInfo | null };
         return r?.scroll ?? null;
     }
 
@@ -677,23 +686,30 @@ class ComputerUseManager {
     }
 
     /**
-     * A request on the input lane: a second connection to the same daemon,
-     * so the phone's pointer and scroll never queue behind a capture or an
-     * AX walk on the shared one. The shared connection still vets and
-     * spawns the daemon; the lane falls back to it when it can't open.
+     * A request on a lane: another connection to the same daemon, so the
+     * phone's pointer and scroll ('input') and its scrollbar reads ('aside')
+     * never queue behind a capture or an AX walk on the shared one, nor
+     * behind each other. The shared connection still vets and spawns the
+     * daemon; a lane that can't open falls back to it.
      */
-    private async callInput(cmd: Cmd, args: object): Promise<unknown> {
-        if (process.platform !== 'darwin') return this.call(cmd, args);
+    private async callLane(name: Lane, cmd: Cmd, args: object, timeoutMs = REQUEST_TIMEOUT_MS): Promise<unknown> {
+        if (process.platform !== 'darwin') return this.call(cmd, args, timeoutMs);
         await this.ensureConnected();
-        const lane = await this.ensureInputLane().catch(() => null);
-        if (!lane) return this.send(cmd, args, REQUEST_TIMEOUT_MS);
-        return lane.request(cmd, args, { timeoutMs: REQUEST_TIMEOUT_MS });
+        const lane = await this.ensureLane(name).catch(() => null);
+        if (!lane) return this.send(cmd, args, timeoutMs);
+        return lane.request(cmd, args, { timeoutMs });
     }
 
-    private ensureInputLane(): Promise<DaemonConnection | null> {
-        if (this.inputConn?.usable) return Promise.resolve(this.inputConn);
-        if (this.inputConnecting) return this.inputConnecting;
-        this.inputConnecting = new Promise<DaemonConnection | null>(resolve => {
+    private ensureLane(name: Lane): Promise<DaemonConnection | null> {
+        let l = this.lanes.get(name);
+        if (!l) {
+            l = { conn: null, connecting: null };
+            this.lanes.set(name, l);
+        }
+        const lane = l;
+        if (lane.conn?.usable) return Promise.resolve(lane.conn);
+        if (lane.connecting) return lane.connecting;
+        lane.connecting = new Promise<DaemonConnection | null>(resolve => {
             const s = createConnection({ path: this.socketPath });
             s.once('error', () => {
                 s.removeAllListeners();
@@ -704,17 +720,17 @@ class ComputerUseManager {
                 s.removeAllListeners('error');
                 const conn: DaemonConnection = new DaemonConnection(s, {
                     onClose: () => {
-                        if (this.inputConn === conn) this.inputConn = null;
+                        if (lane.conn === conn) lane.conn = null;
                     },
                     log: line => process.stderr.write(line + '\n'),
                 });
-                this.inputConn = conn;
+                lane.conn = conn;
                 resolve(conn);
             });
         }).finally(() => {
-            this.inputConnecting = null;
+            lane.connecting = null;
         });
-        return this.inputConnecting;
+        return lane.connecting;
     }
 
     private async ensureConnected(): Promise<void> {
@@ -911,9 +927,11 @@ class ComputerUseManager {
         const conn = this.conn;
         this.conn = null;
         conn?.close({ code: 'helper_stopped', message: 'daemon stopped.' });
-        const lane = this.inputConn;
-        this.inputConn = null;
-        lane?.close({ code: 'helper_stopped', message: 'daemon stopped.' });
+        for (const lane of this.lanes.values()) {
+            const c = lane.conn;
+            lane.conn = null;
+            c?.close({ code: 'helper_stopped', message: 'daemon stopped.' });
+        }
         try {
             this.child?.kill('SIGTERM');
         } catch {

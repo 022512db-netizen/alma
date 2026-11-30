@@ -44,7 +44,9 @@ type slBridge struct {
 	// The OS's parts (fakes in tests).
 	newRTC  func(ice any, relayOnly bool, o herdr.Z4RTCOptions, h herdr.Z4RTCHandlers) (slRTC, error)
 	capture func(o herdr.SlCaptureOptions) (herdr.SlCapture, error)
-	newOpus func() (herdr.SlOpus, error)
+	// mainDisplay: where a capture whose display went away moves to.
+	mainDisplay func() uint32
+	newOpus     func() (herdr.SlOpus, error)
 	// now is the capture watchdog's clock (nil: time.Now; tests set it).
 	now         func() time.Time
 	manualWatch bool
@@ -136,10 +138,11 @@ func newSlBridge(send func(m map[string]any)) *slBridge {
 		newRTC: func(ice any, relayOnly bool, o herdr.Z4RTCOptions, h herdr.Z4RTCHandlers) (slRTC, error) {
 			return herdr.Z4NewRTCSendWith(ice, relayOnly, o, h)
 		},
-		capture: herdr.SlStartCapture,
-		newOpus: func() (herdr.SlOpus, error) { return herdr.SlNewOpus(herdr.SlOpusBitrate) },
-		sess:    map[string]*slBridgeSess{},
-		vd:      newSlVDMgr(),
+		capture:     herdr.SlStartCapture,
+		mainDisplay: herdr.SlMainDisplay,
+		newOpus:     func() (herdr.SlOpus, error) { return herdr.SlNewOpus(herdr.SlOpusBitrate) },
+		sess:        map[string]*slBridgeSess{},
+		vd:          newSlVDMgr(),
 	}
 }
 

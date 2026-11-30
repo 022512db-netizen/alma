@@ -96,7 +96,22 @@ type SlSource struct {
 var (
 	slStartCapture func(SlCaptureOptions) (SlCapture, error)
 	slListSources  func(screens, windows bool) ([]SlSource, error)
+	slMainDisplay  func() uint32
 )
+
+// ErrSlSourceGone: the display or window to capture is no longer there
+// (unplugged, or a virtual display taken away). Starting it again can't
+// help; the watchdog moves to the main display instead.
+const ErrSlSourceGone = slErr("the display or window is gone")
+
+// SlMainDisplay is the main display to fall back to (0 where unknown): a
+// real one, not a display of Alma's own.
+func SlMainDisplay() uint32 {
+	if slMainDisplay == nil {
+		return 0
+	}
+	return slMainDisplay()
+}
 
 const errSlNoCapture = slErr("no screen capture on this system")
 

@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -374,4 +375,53 @@ func TestSlWatchCloseDuringRestart(t *testing.T) {
 	close(gate)
 	slWaitFor(t, "the late capture", func() bool { return w.ncaps() == 2 })
 	slWaitFor(t, "the late capture to stop", func() bool { _, st := w.cap(1).state(); return st })
+}
+
+// TestSlWatchGoneDisplayMovesToTheMain: a display taken away under a live
+// connection (a virtual display gone, a monitor unplugged) was tried again
+// and again, "display 208 / window 0 not found; again in 8s", and the
+// phone sat on the last picture. The capture moves to the main display at
+// once, keeps capturing it on later restarts, and the server hears of it.
+func TestSlWatchGoneDisplayMovesToTheMain(t *testing.T) {
+	w := newSlWatchHarness(true)
+	w.b.mainDisplay = func() uint32 { return 7 }
+	inner := w.capFn
+	w.capFn = func(o herdr.SlCaptureOptions) (herdr.SlCapture, error) {
+		if o.DisplayID == 1 && w.ncaps() > 0 {
+			return nil, fmt.Errorf("ScreenCaptureKit: display 1 / window 0 not found: %w", herdr.ErrSlSourceGone)
+		}
+		return inner(o)
+	}
+	r := w.start(t)
+	s := w.sess()
+	w.cap(0).o.Stopped(errors.New("Failed to find any displays or windows to capture (-3815)"))
+	slWaitFor(t, "the move", func() bool { return w.ncaps() == 2 })
+	slWaitFor(t, "the restart", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return !s.w.restarting && s.cap != nil })
+	if got := w.cap(1).o.DisplayID; got != 7 {
+		t.Fatalf("now capturing display %d", got)
+	}
+	var src map[string]any
+	for _, m := range w.sent() {
+		if m["t"] == "source" && m["lost"] != nil {
+			src = m
+		}
+	}
+	if src == nil || src["display"] != float64(7) || src["lost"] != float64(1) || src["width"] != float64(2560) {
+		t.Fatalf("source %v; logs:\n%s", src, w.logs())
+	}
+	if !strings.Contains(w.logs(), "display 1 is gone: moving to display 7") || strings.Contains(w.logs(), "again in") {
+		t.Fatalf("logs:\n%s", w.logs())
+	}
+	r.mu.Lock()
+	l := append([]herdr.Z4RTCLimits(nil), r.limits...)
+	r.mu.Unlock()
+	if len(l) == 0 || l[len(l)-1].MaxW != 2560 {
+		t.Fatalf("limits %+v", l)
+	}
+	// A later restart keeps to the display it moved to.
+	w.cap(1).o.Stopped(nil)
+	slWaitFor(t, "the next restart", func() bool { return w.ncaps() == 3 })
+	if got := w.cap(2).o.DisplayID; got != 7 {
+		t.Fatalf("restarted on display %d", got)
+	}
 }

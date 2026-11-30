@@ -1492,8 +1492,18 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                         if (rtc !== session) return;
                         send({ type: 'rtc_ice', candidate });
                     },
-                    onSource: (kind, _w, _h, withSound, hidesCursor) => {
+                    onSource: (kind, _w, _h, withSound, hidesCursor, moved) => {
                         if (rtc !== session) return;
+                        if (moved && moved.lost === display.id && windowId === undefined) {
+                            // The display the video showed went away (unplugged, a virtual
+                            // display taken away): the bridge moved to another. Input and
+                            // the status follow it, so the phone isn't left on a frozen picture.
+                            console.warn(`[screen-live] display ${moved.lost} is gone: now display ${moved.display}`);
+                            displays = macDisplays();
+                            displayId = moved.display;
+                            display = displayInfo(displayId);
+                            sendStatus();
+                        }
                         rtcNative = kind === 'display';
                         videoHidesCursor = rtcNative && hidesCursor === true;
                         applyCursorPlan();

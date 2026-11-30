@@ -12,12 +12,18 @@ package app
 //     SlSampleClock) for slProbeAfter, or input from the phone that brought
 //     no new picture within slInputAnswer, is asked for one (Refresh);
 //   - a stream that still hands nothing slProbeAnswer after being asked is
-//     dead: it is stopped and started again, with the same options.
+//     dead: it is stopped and started again, with the same options;
+//   - a display that is gone (unplugged, a virtual display taken away) is
+//     not tried again and again: the capture moves to the main display at
+//     once and the server hears of it ({t:'source', display, lost}), where
+//     the phone froze on the last picture for good before.
 //
 // Each restart is logged ("watchdog: …") and counted in the session's
 // stats (captureRestarts), with the picture's age (captureAgeMs).
 
 import (
+	"errors"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -196,6 +202,15 @@ func (b *slBridge) restartCapture(s *slBridgeSess, gen int, why string) {
 			old.Stop()
 		}
 		cp, err := b.startCapture(s, o)
+		lost := uint32(0)
+		if err != nil && errors.Is(err, herdr.ErrSlSourceGone) && o.DisplayID != 0 && b.mainDisplay != nil {
+			if m := b.mainDisplay(); m != 0 && m != o.DisplayID {
+				b.log(s.id, fmt.Sprintf("watchdog: display %d is gone: moving to display %d", o.DisplayID, m))
+				lost = o.DisplayID
+				o.DisplayID, o.WindowID = m, 0
+				cp, err = b.startCapture(s, o)
+			}
+		}
 		now := b.clock()
 		s.mu.Lock()
 		w.restarting = false
@@ -216,12 +231,28 @@ func (b *slBridge) restartCapture(s *slBridgeSess, gen int, why string) {
 			return
 		}
 		s.cap = cp
+		if lost != 0 {
+			w.opts = o // restarts from here on capture the display it moved to
+		}
+		rtc := s.rtc
 		w.backoff, w.retryAt = 0, time.Time{}
 		// The new stream gets its own grace before it is asked.
 		w.frameAt = now
 		w.probeAfter = slProbeAfter
 		s.mu.Unlock()
 		b.log(s.id, "watchdog: capture restarted in "+slDur(time.Since(start)))
+		if lost == 0 {
+			return
+		}
+		cw, ch := cp.Size()
+		if rtc != nil {
+			rtc.SetLimits(herdr.Z4RTCLimits{MaxW: cw, MaxH: ch, FPS: o.FPS})
+		}
+		src := map[string]any{"t": "source", "id": s.id, "kind": "display", "audio": cp.Audio(), "width": cw, "height": ch, "display": o.DisplayID, "lost": lost}
+		if _, ok := cp.(herdr.SlCursorHider); ok {
+			src["hidesCursor"] = true
+		}
+		b.send(src)
 	}()
 }
 

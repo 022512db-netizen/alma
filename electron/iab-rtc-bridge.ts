@@ -32,7 +32,7 @@
  *                    {t:'vdisplay', id, displayId, x, y, width, height, scale} | {t:'vdisplay', id, removed} | {.., error}
  *                    (desktop-native app/sl_vdisplay.go)
  *   bridge -> main : {t:'ready', codecs, motion?, virtualDisplay?}   // motion: opens the negotiated 'motion' channel (id 100)
- *                    {t:'source', id, kind:'display'|'canvas', width?, height?, audio?, hidesCursor?}
+ *                    {t:'source', id, kind:'display'|'canvas', width?, height?, audio?, hidesCursor?, display?, lost?}
  *                    hidesCursor: the capture honours `cursor` (the native bridge; Chromium's always draws it)
  *                    {t:'offer', id, sdp} | {t:'ice', id, candidate}
  *                    {t:'state', id, state} | {t:'input', id, msg} | {t:'log', id?, message} | {t:'stats', id, message}
@@ -67,7 +67,15 @@ export interface RtcSessionHandlers {
      * hidesCursor: the capture leaves the Mac's cursor out of the picture when asked (`cursor: false`); the native
      * bridge's display capture does, Chromium's does not.
      */
-    onSource?(kind: 'display' | 'canvas', width?: number, height?: number, audio?: boolean, hidesCursor?: boolean): void;
+    /** `moved`: the capture's display went away and it moved to `moved.display` (the native bridge's watchdog). */
+    onSource?(
+        kind: 'display' | 'canvas',
+        width?: number,
+        height?: number,
+        audio?: boolean,
+        hidesCursor?: boolean,
+        moved?: { display: number; lost: number }
+    ): void;
     /** Encoder and link numbers every couple of seconds while the picture streams. */
     onStats?(stats: RtcLiveStats): void;
     /** The capture couldn't move to the display asked (update `display`): start the video again. */
@@ -895,7 +903,10 @@ class IabRtcBridgeHost {
                         typeof m.width === 'number' ? m.width : undefined,
                         typeof m.height === 'number' ? m.height : undefined,
                         m.audio === true,
-                        m.hidesCursor === true
+                        m.hidesCursor === true,
+                        typeof m.lost === 'number' && m.lost > 0 && typeof m.display === 'number' && m.display > 0
+                            ? { display: m.display, lost: m.lost }
+                            : undefined
                     );
                     break;
                 case 'retarget':
