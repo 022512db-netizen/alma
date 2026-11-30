@@ -125,9 +125,9 @@ func TestGoSends(t *testing.T) {
 	b.removeReaction("om_in", "rx_1")
 	got := log()
 	want := []string{
-		`--profile alma-feishu api POST /open-apis/im/v1/messages/om_in/reply --as bot --data {"msg_type":"text","content":"{\"text\":\"` + strings.Repeat("a", 20000) + `\"}"}`,
-		`--profile alma-feishu api POST /open-apis/im/v1/messages/om_in/reply --as bot --data {"msg_type":"text","content":"{\"text\":\"a\"}"}`,
-		`--profile alma-feishu api POST /open-apis/im/v1/messages --as bot --params {"receive_id_type":"chat_id"} --data {"receive_id":"oc_1","msg_type":"text","content":"{\"text\":\"plain\"}"}`,
+		`--profile alma-feishu api POST /open-apis/im/v1/messages/om_in/reply --as bot --data {"msg_type":"post","content":"{\"zh_cn\":{\"content\":[[{\"tag\":\"md\",\"text\":\"` + strings.Repeat("a", 20000) + `\"}]]}}"}`,
+		`--profile alma-feishu api POST /open-apis/im/v1/messages/om_in/reply --as bot --data {"msg_type":"post","content":"{\"zh_cn\":{\"content\":[[{\"tag\":\"md\",\"text\":\"a\"}]]}}"}`,
+		`--profile alma-feishu api POST /open-apis/im/v1/messages --as bot --params {"receive_id_type":"chat_id"} --data {"receive_id":"oc_1","msg_type":"post","content":"{\"zh_cn\":{\"content\":[[{\"tag\":\"md\",\"text\":\"plain\"}]]}}"}`,
 		`--profile alma-feishu api POST /open-apis/im/v1/messages/om_in/reactions --as bot --data {"reaction_type":{"emoji_type":"Typing"}}`,
 		`--profile alma-feishu api DELETE /open-apis/im/v1/messages/om_in/reactions/rx_1 --as bot`,
 	}

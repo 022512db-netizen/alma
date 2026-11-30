@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FeishuBot, LarkApiRejectedError } from './feishu-bot';
+import { FeishuBot, LarkApiRejectedError, feishuMarkdownPost } from './feishu-bot';
 
 // A bot without a lark-cli consumer: only the send path and a fake `api`.
 function botWithApi(api: ReturnType<typeof vi.fn>) {
@@ -27,8 +27,10 @@ describe('FeishuBot.sendMessageWithOutcome', () => {
     });
 
     it('reports failed only when Feishu rejected the request', async () => {
-        const api = vi.fn().mockRejectedValueOnce(new LarkApiRejectedError('API error 230002'));
+        // the post, then the text it falls back to
+        const api = vi.fn().mockRejectedValue(new LarkApiRejectedError('API error 230002'));
         expect((await botWithApi(api).sendMessageWithOutcome('oc_1', 'hi')).delivery).toBe('failed');
+        expect(api.mock.calls.map(c => c[2].data.msg_type)).toEqual(['post', 'text']);
     });
 
     it('reports unknown after a timeout, since the message may already be delivered', async () => {
@@ -37,7 +39,7 @@ describe('FeishuBot.sendMessageWithOutcome', () => {
     });
 
     it('reports unknown when a later chunk fails after the first was delivered', async () => {
-        const api = vi.fn().mockResolvedValueOnce({ message_id: 'om_1' }).mockRejectedValueOnce(new LarkApiRejectedError('rate limited'));
+        const api = vi.fn().mockResolvedValueOnce({ message_id: 'om_1' }).mockRejectedValue(new LarkApiRejectedError('rate limited'));
         const outcome = await botWithApi(api).sendMessageWithOutcome('oc_1', 'a'.repeat(25_000));
         expect(outcome).toEqual({ messageId: 'om_1', delivery: 'unknown' });
     });
@@ -117,5 +119,23 @@ describe('FeishuBot.sendPhoto / sendFile', () => {
         const { bot, shortcut } = botWithShortcut();
         await bot.sendFile('oc_1', '/tmp/x/table.xlsx');
         expect(shortcut.mock.calls[0][0]).toEqual(['im', '+messages-send', '--chat-id', 'oc_1', '--file', 'table.xlsx', '--as', 'bot']);
+    });
+});
+
+describe('feishuMarkdownPost', () => {
+    it('sends Markdown as a post Feishu renders, a heading as a bold line', async () => {
+        const api = vi.fn().mockResolvedValue({ message_id: 'om_1' });
+        await botWithApi(api).sendMessageWithOutcome('oc_1', '## Plan\n- **one**\n```sh\n# not a heading\n```');
+        expect(api.mock.calls[0][2].data.msg_type).toBe('post');
+        expect(JSON.parse(api.mock.calls[0][2].data.content)).toEqual({
+            zh_cn: { content: [[{ tag: 'md', text: '**Plan**\n- **one**\n```sh\n# not a heading\n```' }]] },
+        });
+    });
+
+    it('sends as text when the post is refused or too big', async () => {
+        const api = vi.fn().mockRejectedValueOnce(new LarkApiRejectedError('API error 230001')).mockResolvedValue({ message_id: 'om_2' });
+        expect(await botWithApi(api).sendMessageWithOutcome('oc_1', '`x`')).toEqual({ messageId: 'om_2', delivery: 'sent' });
+        expect(api.mock.calls[1][2].data).toEqual({ receive_id: 'oc_1', msg_type: 'text', content: JSON.stringify({ text: '`x`' }) });
+        expect(feishuMarkdownPost('中'.repeat(10_000))).toBeNull();
     });
 });

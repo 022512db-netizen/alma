@@ -653,6 +653,32 @@ export class FeishuBot {
     }
 
     /**
+     * One chunk as a post of one md element, which Feishu / Lark render (code
+     * blocks, bold, lists, links): sent as text, a reply's Markdown showed
+     * its raw marks (Discord: closedai777). Text when it is too big for a
+     * post (30 KB) or the post is refused.
+     */
+    private async sendChunk(chatId: string, replyTo: string | undefined, chunk: string): Promise<any> {
+        const send = (msgType: string, content: string) =>
+            replyTo
+                ? this.api('POST', `/open-apis/im/v1/messages/${replyTo}/reply`, { data: { msg_type: msgType, content } })
+                : this.api('POST', '/open-apis/im/v1/messages', {
+                      params: { receive_id_type: 'chat_id' },
+                      data: { receive_id: chatId, msg_type: msgType, content },
+                  });
+        const md = feishuMarkdownPost(chunk);
+        if (md) {
+            try {
+                return await send('post', md);
+            } catch (err) {
+                if (!(err instanceof LarkApiRejectedError)) throw err;
+                this.log(`${this.logTag} sendMessage: post refused, sent as text:`, err.message);
+            }
+        }
+        return send('text', JSON.stringify({ text: chunk }));
+    }
+
+    /**
      * `inTopic`: the reply belongs to a topic (thread), so every chunk is sent
      * as a reply to `replyToMessageId` — a plain message would land in the
      * group's main stream, or open a new topic in a topic group.
@@ -666,16 +692,7 @@ export class FeishuBot {
                 let data: any;
                 // Only the first chunk is sent as a reply; the rest follow as plain
                 // messages, except in a topic, where they all stay in it.
-                if (replyToMessageId && (i === 0 || inTopic)) {
-                    data = await this.api('POST', `/open-apis/im/v1/messages/${replyToMessageId}/reply`, {
-                        data: { msg_type: 'text', content: JSON.stringify({ text: chunks[i] }) },
-                    });
-                } else {
-                    data = await this.api('POST', '/open-apis/im/v1/messages', {
-                        params: { receive_id_type: 'chat_id' },
-                        data: { receive_id: chatId, msg_type: 'text', content: JSON.stringify({ text: chunks[i] }) },
-                    });
-                }
+                data = await this.sendChunk(chatId, replyToMessageId && (i === 0 || inTopic) ? replyToMessageId : undefined, chunks[i]);
                 sentChunks++;
                 sentMessageId = data?.message_id || sentMessageId;
             }
@@ -1185,4 +1202,31 @@ export async function transcribeFeishuAudioLocal(audioPath: string, modelId: str
     } finally {
         await fs.promises.rm(tmpWav, { force: true });
     }
+}
+
+/** A post's request may be 30 KB (a text message 150 KB). */
+const FEISHU_POST_MAX_BYTES = 28 * 1024;
+
+/**
+ * text as a post of one md element (server-go feishubridge mdContent): the
+ * md element has no headings, so outside code fences a heading is a bold
+ * line. null when it is too big for a post.
+ */
+export function feishuMarkdownPost(text: string): string | null {
+    let fence = '';
+    const lines = text.split('\n').map(l => {
+        const t = l.replace(/^ +/, '');
+        if (!fence && (t.startsWith('```') || t.startsWith('~~~'))) {
+            fence = t.slice(0, 3);
+            return l;
+        }
+        if (fence) {
+            if (t.startsWith(fence)) fence = '';
+            return l;
+        }
+        const m = /^#{1,6}[ \t]+(.+?)[ \t#]*$/.exec(l);
+        return m ? `**${m[1]}**` : l;
+    });
+    const content = JSON.stringify({ zh_cn: { content: [[{ tag: 'md', text: lines.join('\n') }]] } });
+    return Buffer.byteLength(content) <= FEISHU_POST_MAX_BYTES ? content : null;
 }

@@ -181,10 +181,10 @@ func TestOwnedMediaSends(t *testing.T) {
 	}
 	want := []string{
 		`--profile alma-feishu im +messages-send --chat-id oc_1 --image a.png --as bot`,
-		`--profile alma-feishu api POST /open-apis/im/v1/messages --as bot --params {"receive_id_type":"chat_id"} --data {"receive_id":"oc_1","msg_type":"text","content":"{\"text\":\"look\"}"}`,
+		`--profile alma-feishu api POST /open-apis/im/v1/messages --as bot --params {"receive_id_type":"chat_id"} --data {"receive_id":"oc_1","msg_type":"post","content":"{\"zh_cn\":{\"content\":[[{\"tag\":\"md\",\"text\":\"look\"}]]}}"}`,
 		`--profile alma-feishu im +messages-reply --message-id om_in --file b.pdf --as bot`,
 		`--profile alma-feishu im +messages-send --chat-id oc_1 --file b.pdf --as bot`,
-		`--profile alma-feishu api POST /open-apis/im/v1/messages --as bot --params {"receive_id_type":"chat_id"} --data {"receive_id":"oc_1","msg_type":"text","content":"{\"text\":\"cap\\n📎 b.pdf\"}"}`,
+		`--profile alma-feishu api POST /open-apis/im/v1/messages --as bot --params {"receive_id_type":"chat_id"} --data {"receive_id":"oc_1","msg_type":"post","content":"{\"zh_cn\":{\"content\":[[{\"tag\":\"md\",\"text\":\"cap\\n📎 b.pdf\"}]]}}"}`,
 	}
 	if got := log(); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("lark-cli calls:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
