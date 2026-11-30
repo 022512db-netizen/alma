@@ -432,16 +432,15 @@ struct CodeBlockView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(Theme.Surface.code.opacity(0.6))
-            Divider()
+            Theme.Surface.codeEdge.frame(height: 0.5)
             ScrollView(.horizontal, showsIndicators: false) {
                 HighlightedCode(code: p.code, language: p.lang, streaming: streaming)
                     .padding(12)
             }
         }
-        .background(Theme.Surface.code)
+        .background(Theme.Surface.codeBlock)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous).strokeBorder(Theme.Surface.separator.opacity(0.5)))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous).strokeBorder(Theme.Surface.codeEdge, lineWidth: 1))
     }
 }
 

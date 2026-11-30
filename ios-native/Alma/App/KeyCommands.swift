@@ -145,7 +145,7 @@ struct ChatPalette: View {
         }
         .frame(maxWidth: 560)
         .modifier(FloatingChrome(shape: RoundedRectangle(cornerRadius: 24, style: .continuous), interactive: false))
-        .shadow(color: .black.opacity(0.18), radius: 30, y: 12)
+        .shadow(color: Theme.shade(0.18), radius: 30, y: 12)
         .onKeyPress(.downArrow) { move(1, items.count); return .handled }
         .onKeyPress(.upArrow) { move(-1, items.count); return .handled }
         .onKeyPress(.escape) { onClose(); return .handled }

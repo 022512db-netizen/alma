@@ -38,7 +38,7 @@ struct TerminalTabView: View {
                         Haptics.selection()
                         Task { await ws.createTerminal() }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderedProminent).foregroundStyle(Theme.Palette.primaryForeground)
                     .tint(Theme.accent)
                 }
             } else {

@@ -406,7 +406,7 @@ private struct ReconnectingNote: View {
                 .background(Theme.Surface.background.opacity(0.72), in: Capsule())
                 .floatingChrome(Capsule(), interactive: false)
                 // Lifted off the messages that pass under it.
-                .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+                .shadow(color: Theme.shade(0.18), radius: 12, y: 4)
                 .contentShape(Capsule())
                 .onTapGesture { app.resume() }
                 .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.94, anchor: .top)))

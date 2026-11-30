@@ -312,7 +312,7 @@ struct AgentsHomeView: View {
                 } description: {
                     Text("Open a folder on your computer to start an agent in it.")
                 } actions: {
-                    Button("New Workspace") { creatingWorkspace = true }.buttonStyle(.borderedProminent)
+                    Button("New Workspace") { creatingWorkspace = true }.buttonStyle(.borderedProminent).foregroundStyle(Theme.Palette.primaryForeground)
                 }
             }
         }
@@ -1056,22 +1056,22 @@ struct AgentsHomeView: View {
             // close then landed on a row it had already dropped.
             .swipeActions(edge: .trailing) {
                 Button("Close", systemImage: "xmark") { closing = tab }
-                    .tint(.red)
-                pinButton(tab).tint(.orange)
-                archiveButton(tab, snapshot: snapshot).tint(.purple)
+                    .tint(Theme.Swipe.destructive)
+                pinButton(tab).tint(Theme.Swipe.pin)
+                archiveButton(tab, snapshot: snapshot).tint(Theme.Swipe.quiet)
             }
             // What you do with a chat that wants you: deal with it, or not yet.
             .swipeActions(edge: .leading) {
                 if later[tab.id] != nil {
                     Button("Back to List", systemImage: "arrow.uturn.backward") { setLater(tab, nil) }
-                        .tint(.indigo)
+                        .tint(Theme.Swipe.neutral)
                 } else {
                     if let waiting {
                         Button("Handled", systemImage: "checkmark") { handle(waiting) }
-                            .tint(.green)
+                            .tint(Theme.Swipe.done)
                     }
                     Button("Later", systemImage: "clock") { snoozing = tab }
-                        .tint(.indigo)
+                        .tint(Theme.Swipe.neutral)
                 }
             }
             .contextMenu {

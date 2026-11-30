@@ -264,7 +264,7 @@ struct DesktopUpdateNote: View {
                 .padding(.trailing, 18)
                 .padding(.vertical, 10)
                 .floatingChrome(Capsule(), interactive: true)
-                .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+                .shadow(color: Theme.shade(0.14), radius: 10, y: 4)
                 .padding(.top, 6)
                 .gesture(DragGesture(minimumDistance: 8).onEnded { g in
                     if g.translation.height < 0 { withAnimation(Motion.snappy) { shown = nil } }

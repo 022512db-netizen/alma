@@ -1,31 +1,37 @@
-// Design tokens. Flat, restrained: no gradients, no shadows beyond what
-// UIKit draws itself. Colours mirror the desktop app's palette
-// (src/index.css `:root` / `.dark`) so the phone reads as the same product,
-// while type and spacing stay system so Dynamic Type still applies.
+// Design tokens: Magpie's look, token for token (magpie
+// internal/gui/assets/app.css), as the desktop app draws it — white
+// canvas, a pale grey for what sits behind, hairlines in place of
+// shadows, graphite text and a graphite accent with no hue. Type and
+// spacing stay system so Dynamic Type still applies.
 
 import SwiftUI
 import UIKit
 
 enum Theme {
-    /// Desktop `--primary`: teal in light mode, One Dark blue in dark mode.
+    /// Magpie's `--accent` as Alma draws it: graphite, a soft silver in dark.
     static let accent = Color("AccentColor")
 
-    /// Raw desktop tokens. Prefer the semantic groups below at call sites.
+    /// Raw Magpie tokens. Prefer the semantic groups below at call sites.
     enum Palette {
-        static let background = dyn(0xffffff, 0x282c34)
-        static let foreground = dyn(0x1a1a1a, 0xdcdfe4)
-        static let card = dyn(0xf8fafc, 0x21252b)
-        static let popover = dyn(0xeef2f6, 0x21252b)
-        static let primary = dyn(0x7299a0, 0x61afef)
-        static let primaryForeground = dyn(0xf8fafc, 0x0c111a)
-        static let secondary = dyn(0xe8ecf1, 0x3e4451)
-        static let muted = dyn(0xf1f5f9, 0x3b404c)
-        static let mutedForeground = dyn(0x64748b, 0x8b92a4)
-        static let border = dyn(0xe2e8f0, 0x3e4451)
-        static let input = dyn(0xe2e8f0, 0x4b5263)
-        static let destructive = dyn(0xc45c5c, 0xb56b6f)
-        static let chatUser = dyn(0x7299a0, 0x2f3643)
-        static let chatUserForeground = dyn(0xf8fafc, 0xf6f8fb)
+        static let background = dyn(0xffffff, 0x1a1a1e) // the canvas; --bg in dark
+        static let foreground = dyn(0x1c1c21, 0xededf1) // --fg
+        static let foreground2 = dyn(0x4b4b53, 0xb9b9c1) // --fg-2
+        static let card = dyn(0xffffff, 0x232327) // --card
+        static let popover = dyn(0xffffff, 0x26262b) // --pop-bg
+        static let primary = dyn(0x45474e, 0xc6c8ce) // --accent
+        static let primaryForeground = dyn(0xffffff, 0x17181b) // --accent-fg
+        static let secondary = dyn(0xf1f1f4, 0x2d2d33) // --pill
+        static let muted = dyn(0xf1f1f4, 0x2d2d33) // --pill
+        static let pillHover = dyn(0xe9e9ee, 0x36363d) // --pill-hover
+        static let mutedForeground = dyn(0x85858d, 0x8b8b94) // --muted
+        static let control = dyn(0x63636b, 0xa1a1aa) // --ctl-fg
+        static let border = dyn(0xe3e3e8, 0x333339) // --line
+        static let line2 = dyn(0xececf0, 0x2c2c32) // --line-2
+        static let input = dyn(0xe3e3e8, 0x333339)
+        static let selection = dyn(0xececef, 0x2f3035) // --sel
+        static let destructive = dyn(0xd64545, 0xf28b82) // --red
+        static let chatUser = dyn(0xf1f1f4, 0x2d2d33) // the reader's turn: --pill
+        static let chatUserForeground = dyn(0x1c1c21, 0xededf1)
     }
 
     enum Bubble {
@@ -42,66 +48,88 @@ enum Theme {
 
     enum Surface {
         static let background = Palette.background
-        /// Grouped lists (settings, pickers): the desktop sidebar tone.
-        static let grouped = Palette.card
-        static let cell = Palette.background
-        /// A card on the page background (the Projects list's groups): one
-        /// step up from the page, quieter than the composer.
-        static let card = dyn(0xf2f4f7, 0x30353f)
+        /// Grouped lists (settings, pickers): Magpie's window grey, white
+        /// cells on it.
+        static let grouped = dyn(0xf4f4f6, 0x1a1a1e) // --bg
+        static let cell = Palette.card
+        /// A card on the white page (the Projects list's groups): the
+        /// window grey, a step back from the canvas.
+        static let card = dyn(0xf4f4f6, 0x232327)
         static let composer = Palette.muted
+        /// A quiet fill for chips, tool rows and placeholders: --pill.
         static let code = Palette.muted
+        /// A code block: --card-2 inside a --line-2 hairline.
+        static let codeBlock = dyn(0xf9f9fb, 0x1f1f23)
+        static let codeEdge = Palette.line2
         /// An inline `code` span: a wash of the text colour, so it shows on
-        /// the white thread and on the grey personal page alike (the muted
-        /// fill was the page's own grey there, and CJK code looked like prose).
-        static let inlineCode = dynA(0x1D1D1F, 0.075, 0xFFFFFF, 0.11)
+        /// the white thread and on the grey personal page alike.
+        static let inlineCode = dynA(0x1c1c21, 0.07, 0xffffff, 0.1)
         static let separator = Palette.border
     }
 
-    /// The personal-agent look (home, chat, routines, memory): one solid
-    /// cool-grey page, frosted cards on it, ink as the only accent. No
-    /// gradients; depth comes from the glass and a soft shadow.
-    enum Personal {
-        static let page = dyn(0xE4E7EC, 0x111317)
-        static let ink = dyn(0x1D1D1F, 0xF2F3F5)
-        /// Secondary text on a card.
-        static let muted = dyn(0x4C525B, 0xA3A9B2)
-        /// Secondary text straight on the page (a touch darker: no card under it).
-        static let mutedOnPage = dyn(0x3B424D, 0xB4BAC3)
-        /// The flat light-gray disc the mascot sits in.
-        static let mascotDisc = dyn(0xD5D8DD, 0x2C3038)
-        /// Card glass, and the lighter glass of the reader's own bubble.
-        static let glass = dynA(0xFFFFFF, 0.66, 0x262A31, 0.78)
-        static let glassLight = dynA(0xFFFFFF, 0.42, 0x262A31, 0.48)
-        static let glassEdge = dynA(0xFFFFFF, 0.75, 0xFFFFFF, 0.07)
-        static let shadow = dynA(0x1F2D46, 0.08, 0x000000, 0.35)
-        static let shadowNear = dynA(0x1F2D46, 0.05, 0x000000, 0.25)
-        /// A white well inside a card (numbers, short lists), and the
-        /// raised chip / selected segment.
-        static let well = dynA(0xFFFFFF, 0.86, 0xFFFFFF, 0.06)
-        static let chip = dynA(0xFFFFFF, 1, 0x3A3F48, 1)
-        static let hairline = dynA(0x3C465A, 0.15, 0xFFFFFF, 0.08)
-        /// Alma's card on top of the chat list: white on the white list,
-        /// a lighter step on the dark one; its edge and its lift.
-        static let entryCard = dynA(0xFFFFFF, 1, 0xFFFFFF, 0.06)
-        static let entryEdge = dynA(0x1F2D46, 0.09, 0xFFFFFF, 0.09)
-        static let entryShadowNear = dynA(0x1F2D46, 0.06, 0x000000, 0)
-        static let entryShadow = dynA(0x1F2D46, 0.07, 0x000000, 0.25)
-        /// The primary button: an ink capsule.
-        static let primary = dyn(0x1D1D1F, 0xF2F3F5)
-        static let onPrimary = dyn(0xFFFFFF, 0x111317)
+    /// Swipe actions: Magpie has no rainbow, so what isn't a warning is
+    /// graphite. Each is dark enough for the action's white label.
+    enum Swipe {
+        static let neutral = dyn(0x63636b, 0x4a4a52) // later, move, read, restore
+        static let quiet = dyn(0x85858d, 0x3f3f46) // archive
+        static let pin = dyn(0xc9923a, 0x9c7535) // pin, favorite
+        static let done = dyn(0x4f9a6b, 0x3f7d57) // handled, accept
+        static let destructive = dyn(0xd64545, 0xb44a45)
+    }
 
-        static let blue = Color(uiColor: UIColor(hex: 0x2F7BF6))
-        static let amber = Color(uiColor: UIColor(hex: 0xF0A531))
-        static let violet = Color(uiColor: UIColor(hex: 0x7A68DE))
-        static let graphite = dyn(0x24292F, 0x4A525C)
-        static let coral = Color(uiColor: UIColor(hex: 0xE3654A))
-        static let teal = Color(uiColor: UIColor(hex: 0x3FA796))
-        static let navy = Color(uiColor: UIColor(hex: 0x1D3E8A))
-        static let red = Color(uiColor: UIColor(hex: 0xE5534B))
+    /// No shadow in the light look: a hairline sets an edge. Dark keeps a
+    /// shadow where a floating thing needs lifting off what's under it.
+    static func shade(_ darkAlpha: Double) -> Color {
+        dynA(0x000000, 0, 0x000000, darkAlpha)
+    }
+
+    /// The personal-agent look (home, chat, routines, memory): the white
+    /// canvas, solid cards on it with a hairline edge, the reader's turn in
+    /// the pill grey, ink as the only accent. No glass, no shadow.
+    enum Personal {
+        static let page = dyn(0xffffff, 0x1a1a1e) // the canvas, as the chat pane on desktop
+        static let ink = dyn(0x1c1c21, 0xededf1) // --fg
+        /// Secondary text on a card.
+        static let muted = dyn(0x4b4b53, 0xb9b9c1) // --fg-2
+        /// Secondary text straight on the page.
+        static let mutedOnPage = dyn(0x4b4b53, 0xb9b9c1)
+        /// The flat disc the mascot sits in.
+        static let mascotDisc = dyn(0xe9e9ee, 0x2d2d33)
+        /// A card, and the reader's own bubble (a pill a step down).
+        static let glass = dyn(0xffffff, 0x232327) // --card
+        static let glassLight = dyn(0xf1f1f4, 0x2d2d33) // --pill: the user's turn
+        static let glassEdge = dyn(0xe3e3e8, 0x333339) // --line
+        static let shadow = Color.clear
+        static let shadowNear = Color.clear
+        /// A well inside a card (numbers, short lists), and the raised chip
+        /// / selected segment.
+        static let well = dyn(0xf4f4f6, 0x1f1f23)
+        static let chip = dyn(0xffffff, 0x36363d)
+        static let chipEdge = dyn(0xe3e3e8, 0x3c3c44)
+        static let hairline = dyn(0xe3e3e8, 0x333339) // --line
+        /// Alma's card on top of the chat list: white, its hairline edge.
+        static let entryCard = dyn(0xffffff, 0x232327)
+        static let entryEdge = dyn(0xe3e3e8, 0x333339)
+        static let entryShadowNear = Color.clear
+        static let entryShadow = Color.clear
+        /// The primary button: a graphite capsule (--accent).
+        static let primary = dyn(0x45474e, 0xc6c8ce)
+        static let onPrimary = dyn(0xffffff, 0x17181b)
+
+        /// What a tile is about: hues taken down a step, quiet beside the
+        /// graphite.
+        static let blue = dyn(0x5b7fbf, 0x6f8fcc)
+        static let amber = dyn(0xc9923a, 0xc99a4c)
+        static let violet = dyn(0x7e72c4, 0x8f84cf)
+        static let graphite = dyn(0x45474e, 0x5a5c63)
+        static let coral = dyn(0xc8705a, 0xcf7f6a)
+        static let teal = dyn(0x4e9a8c, 0x5ea597)
+        static let navy = dyn(0x3a4f80, 0x51679a)
+        static let red = dyn(0xc9574f, 0xd9685f)
         /// Something went wrong, said quietly: a warm brown-red, not an alarm.
-        static let rust = dyn(0xA65A45, 0xCF8B74)
+        static let rust = dyn(0xa65a45, 0xcf8b74)
         /// Waiting on the user: amber taken down a step.
-        static let ochre = dyn(0xB07A22, 0xD6A458)
+        static let ochre = dyn(0xb07a22, 0xd6a458)
     }
 
     enum Radius {

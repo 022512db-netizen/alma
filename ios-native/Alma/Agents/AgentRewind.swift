@@ -456,7 +456,7 @@ private struct AgentRewindOptions: View {
                 } else {
                     // The one that acts, apart from Cancel.
                     Button("Rewind") { run() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.borderedProminent).foregroundStyle(Theme.Palette.primaryForeground)
                         .disabled(mode == nil)
                 }
             }

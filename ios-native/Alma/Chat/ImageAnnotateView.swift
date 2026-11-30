@@ -688,7 +688,7 @@ struct ImageAnnotateView: View {
             Button(action: commitField) {
                 Image(systemName: "checkmark")
                     .font(.footnote.weight(.bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.Palette.primaryForeground)
                     .frame(width: 30, height: 30)
                     .background(Theme.accent, in: Circle())
             }

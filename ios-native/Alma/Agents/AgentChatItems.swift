@@ -619,8 +619,8 @@ private struct BackgroundEventCard: View {
         .padding(.vertical, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Surface.card, in: shape)
-        .overlay(shape.strokeBorder(.white.opacity(0.07), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
+        .overlay(shape.strokeBorder(Theme.Palette.line2, lineWidth: 0.5))
+        .shadow(color: Theme.shade(0.14), radius: 6, y: 3)
         // The button is never disabled when there is nothing to open: that
         // would grey the card out.
         .contextMenu {
@@ -744,8 +744,8 @@ private struct CommandCard: View {
             .padding(.bottom, 13)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.Surface.card, in: shape)
-            .overlay(shape.strokeBorder(.white.opacity(0.07), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
+            .overlay(shape.strokeBorder(Theme.Palette.line2, lineWidth: 0.5))
+            .shadow(color: Theme.shade(0.18), radius: 8, y: 4)
             .contentShape(shape)
         }
         .buttonStyle(.plain)

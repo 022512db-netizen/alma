@@ -38,7 +38,7 @@ struct PairingView: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: 50)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent).foregroundStyle(Theme.Palette.primaryForeground)
                 .buttonBorderShape(.roundedRectangle(radius: 14))
                 Button("Paste a pairing link") { pasting = true }
                     .font(.subheadline.weight(.medium))

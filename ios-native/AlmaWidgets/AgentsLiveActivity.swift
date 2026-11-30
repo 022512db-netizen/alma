@@ -163,7 +163,7 @@ private struct Counts: View {
     @ViewBuilder
     private var lines: some View {
         if state.blocked > 0 {
-            Text("\(state.blocked) waiting").foregroundStyle(.orange)
+            Text("\(state.blocked) waiting").foregroundStyle(Color.waiting)
         }
         if state.working > 0 {
             Text("\(state.working) working").foregroundStyle(.secondary)
@@ -182,9 +182,9 @@ extension AgentsActivityAttributes.ContentState.Agent {
 
     var tint: Color {
         switch status {
-        case "blocked": .orange
+        case "blocked": .waiting
         case "working": .primary
-        default: .green
+        default: .settled
         }
     }
 
@@ -218,7 +218,7 @@ extension AgentsActivityAttributes.ContentState {
         return [Agent(title: title, workspace: workspace, agent: agent, status: status)]
     }
 
-    var tint: Color { !active ? .green : blocked > 0 ? .orange : .cyan }
+    var tint: Color { !active ? .settled : blocked > 0 ? .waiting : .primary }
 
     var headline: String {
         let who = [workspace, agent].filter { !$0.isEmpty }.joined(separator: " · ")
@@ -233,4 +233,12 @@ extension AgentsActivityAttributes.ContentState {
         }
         return title.isEmpty || !active ? what : "\(what) — \(title)"
     }
+}
+
+/// The app's quiet status hues (Theme.Personal.amber, the session chip's
+/// done green), not the system's saturated orange and green: the
+/// activity is part of the same calm palette as the app.
+private extension Color {
+    static let waiting = Color(red: 0xd2 / 255, green: 0x9b / 255, blue: 0x46 / 255)
+    static let settled = Color(red: 0x5a / 255, green: 0xa8 / 255, blue: 0x78 / 255)
 }

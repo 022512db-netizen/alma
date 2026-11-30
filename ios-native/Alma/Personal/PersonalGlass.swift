@@ -1,7 +1,6 @@
-// The personal look's one material: frosted glass on the solid page, a
-// hairline of light on its edge and a soft shadow under it. Cards,
-// bubbles, the header controls and the composer all wear it, so the
-// screen reads as one surface with things resting on it.
+// The personal look's one material, Magpie's card: solid white on the grey
+// page, a hairline for its edge, no shadow. Cards, the header controls and
+// the composer all wear it; the reader's own bubble is a pill.
 
 import SwiftUI
 
@@ -16,21 +15,17 @@ private struct PersonalGlass<S: InsettableShape>: ViewModifier {
     let shape: S
     let weight: GlassWeight
     var shadow = true
-    @Environment(\.accessibilityReduceTransparency) private var solid
 
     func body(content: Content) -> some View {
         content.background {
-            ZStack {
-                if solid {
-                    shape.fill(Theme.Personal.chip)
-                } else {
-                    shape.fill(.ultraThinMaterial)
-                    shape.fill(weight == .regular ? Theme.Personal.glass : Theme.Personal.glassLight)
-                }
-                shape.strokeBorder(Theme.Personal.glassEdge, lineWidth: 0.5)
+            // Magpie's card: solid, a hairline for its edge, no shadow. The
+            // reader's own bubble is a pill, with no edge.
+            if weight == .regular {
+                shape.fill(Theme.Personal.glass)
+                    .overlay { shape.strokeBorder(Theme.Personal.glassEdge, lineWidth: 0.5) }
+            } else {
+                shape.fill(Theme.Personal.glassLight)
             }
-            .shadow(color: shadow ? Theme.Personal.shadowNear : .clear, radius: 1, y: 1)
-            .shadow(color: shadow ? Theme.Personal.shadow : .clear, radius: weight == .regular ? 15 : 10, y: weight == .regular ? 10 : 6)
         }
     }
 }
@@ -44,7 +39,7 @@ extension View {
     func personalChip<S: Shape>(_ shape: S) -> some View {
         background {
             shape.fill(Theme.Personal.chip)
-                .shadow(color: Theme.Personal.shadowNear.opacity(2), radius: 1.5, y: 1)
+                .overlay { shape.stroke(Theme.Personal.chipEdge, lineWidth: 0.5) }
         }
     }
 }

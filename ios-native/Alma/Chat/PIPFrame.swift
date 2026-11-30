@@ -55,7 +55,7 @@ struct PIPFrame<Picture: View>: View {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .strokeBorder(Theme.Surface.separator, lineWidth: 1)
                 }
-                .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+                .shadow(color: Theme.shade(0.18), radius: 10, y: 4)
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .onTapGesture {
                     Haptics.selection()

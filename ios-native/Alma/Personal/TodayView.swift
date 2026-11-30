@@ -485,7 +485,7 @@ private struct TodaySpanSwitch: View {
                         .background {
                             if on {
                                 Capsule().fill(Theme.Personal.chip)
-                                    .shadow(color: Theme.Personal.shadowNear.opacity(2), radius: 1.5, y: 1)
+                                    .overlay { Capsule().strokeBorder(Theme.Personal.chipEdge, lineWidth: 0.5) }
                                     .matchedGeometryEffect(id: "chip", in: chip)
                             }
                         }

@@ -1111,7 +1111,7 @@ struct DictationPill: View {
                     } else {
                         Image(systemName: sendSymbol)
                             .font(.footnote.weight(.bold))
-                            .foregroundStyle(prominent ? Color(white: 0.07) : .white)
+                            .foregroundStyle(prominent ? Color(white: 0.07) : Theme.Palette.primaryForeground)
                     }
                 }
                 .frame(width: 30, height: 30)

@@ -96,7 +96,8 @@ struct DevThreadsSurface: View {
                     ["type": "text", "text": .string(i % 2 == 0 ? "Why did the archive fail on CI this morning?" : "Can you retry it with the cache cleared?")],
                 ]]],
                 ["id": .string("a\(i)"), "threadId": .string(threadId), "createdAt": at, "message": ["role": "assistant", "parts": [
-                    ["type": "text", "text": .string(String(repeating: "The vendored SQLite framework had no slice for the new deployment target, so the linker skipped it and the archive step stopped there. ", count: 1 + i % 3))],
+                    ["type": "text", "text": .string(String(repeating: "The vendored SQLite framework had no slice for the new deployment target, so the linker skipped it and the archive step stopped there. ", count: 1 + i % 3)
+                        + (i == 7 ? "\n\nRebuild it for both slices, with `xcodebuild`:\n\n```sh\nxcodebuild -create-xcframework \\\n  -framework build/ios/SQLite.framework \\\n  -framework build/sim/SQLite.framework \\\n  -output Vendor/SQLite.xcframework\n```\n" : ""))],
                 ]]],
             ]
         }

@@ -1427,7 +1427,7 @@ extension ThreadsView {
         .listRowInsets(inCard ? Self.rowInsets : pageChatInsets)
         .listRowSeparator(inCard || duoSidebar(false) ? .hidden : .automatic, edges: .top)
         .listRowSeparator(.hidden, edges: .bottom)
-        .listRowBackground(inCard ? AnyView(path.first == id ? Theme.Surface.composer : Theme.Surface.card) : duoSidebar(false) ? AnyView(duoRowBackground(id)) : split ? nil : AnyView(Color.clear))
+        .listRowBackground(inCard ? AnyView(path.first == id ? Theme.Palette.pillHover : Theme.Surface.card) : duoSidebar(false) ? AnyView(duoRowBackground(id)) : split ? nil : AnyView(Color.clear))
         if inCard { Section { row } } else { row }
     }
 
@@ -1462,12 +1462,12 @@ extension ThreadsView {
                     Haptics.selection()
                     snoozing = t
                 } label: { Label("Later", systemImage: "clock") }
-                .tint(.indigo)
+                .tint(Theme.Swipe.neutral)
             } else {
                 Button {
                     setLater(t, nil)
                 } label: { Label("Back to List", systemImage: "arrow.uturn.backward") }
-                .tint(.indigo)
+                .tint(Theme.Swipe.neutral)
             }
         }
         .swipeActions(edge: .leading) {
@@ -1476,13 +1476,13 @@ extension ThreadsView {
                     Haptics.selection()
                     withAnimation(Motion.snappy) { app.markReplySeen(t.id) }
                 } label: { Label("Mark as Read", systemImage: "checkmark.message") }
-                .tint(Theme.accent)
+                .tint(Theme.Swipe.neutral)
             }
             Button {
                 Haptics.selection()
                 Task { await app.toggleFavorite(t) }
             } label: { Label(app.isFavorited(t) ? "Unfavorite" : "Favorite", systemImage: app.isFavorited(t) ? "star.slash" : "star") }
-            .tint(.orange)
+            .tint(Theme.Swipe.pin)
         }
         // In an iPad's sidebar the system draws the picked row's highlight.
         .listRowBackground(inCard ? AnyView(Theme.Surface.card) : duoSidebar(inCard) ? AnyView(duoRowBackground(t.id)) : split ? nil : AnyView(Color.clear))
@@ -2052,7 +2052,7 @@ struct PersonalEntryRow: View {
     /// the way a row in them is. Her own white card vanishes on the
     /// light page without its lift.
     static func groupCard(picked: Bool) -> some View {
-        picked ? Theme.Surface.composer : Theme.Surface.card
+        picked ? Theme.Palette.pillHover : Theme.Surface.card
     }
 
     private var working: Bool { model?.isGenerating ?? thread?.isGenerating ?? false }
@@ -2103,8 +2103,6 @@ struct PersonalEntryRow: View {
             if !inCards {
                 shape.fill(Theme.Personal.entryCard)
                     .overlay { shape.strokeBorder(Theme.Personal.entryEdge, lineWidth: 0.5) }
-                    .shadow(color: Theme.Personal.entryShadowNear, radius: 1, y: 0.5)
-                    .shadow(color: Theme.Personal.entryShadow, radius: 6, y: 3)
             }
         }
         // Picked, the card sits solid with an ink edge, as a raised chip

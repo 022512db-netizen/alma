@@ -240,7 +240,7 @@ private struct GlassMenuOverlay: View {
                     .frame(width: width)
                     .environment(\.glassMenuClose) { then in close(then) }
                     .floatingChrome(RoundedRectangle(cornerRadius: Self.corner, style: .continuous), interactive: false)
-                    .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
+                    .shadow(color: Theme.shade(0.18), radius: 24, y: 8)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
                     .scaleEffect(state.shown || reduceMotion ? 1 : 0.92, anchor: grows)
                     .opacity(state.shown ? 1 : 0)

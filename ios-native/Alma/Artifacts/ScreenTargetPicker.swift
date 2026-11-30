@@ -153,8 +153,9 @@ struct ScreenTargetPicker: View {
         .background {
             UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
                 .fill(Theme.Surface.background)
+                .overlay { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous).stroke(Theme.Surface.separator, lineWidth: 0.5) }
                 .ignoresSafeArea(edges: .bottom)
-                .shadow(color: .black.opacity(0.25), radius: 20, y: -2)
+                .shadow(color: Theme.shade(0.25), radius: 20, y: -2)
         }
         .offset(y: pull)
         .accessibilityElement(children: .contain)

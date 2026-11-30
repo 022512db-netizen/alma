@@ -108,7 +108,7 @@ struct BoardsView: View {
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button("Delete", systemImage: "trash", role: .destructive) { deleting = card }
                         Button("Move", systemImage: "arrow.right.square") { moving = card }
-                            .tint(.indigo)
+                            .tint(Theme.Swipe.neutral)
                     }
                     .contextMenu { cardMenu(card) }
             }
@@ -141,9 +141,9 @@ struct BoardsView: View {
     private func forwardSwipe(_ card: BoardCard) -> some View {
         switch card.column {
         case .todo:
-            Button("Start", systemImage: "play.fill") { run(card) }.tint(Theme.accent)
+            Button("Start", systemImage: "play.fill") { run(card) }.tint(Theme.Swipe.neutral)
         case .review:
-            Button("Accept", systemImage: "checkmark") { move(card.id, .done, nil) }.tint(.green)
+            Button("Accept", systemImage: "checkmark") { move(card.id, .done, nil) }.tint(Theme.Swipe.done)
         case .doing, .done:
             EmptyView()
         }
@@ -197,7 +197,7 @@ struct BoardsView: View {
             } description: {
                 Text("Write coding tasks as cards; each one runs in its own chat.")
             } actions: {
-                Button("New Board") { creatingBoard = true }.buttonStyle(.borderedProminent)
+                Button("New Board") { creatingBoard = true }.buttonStyle(.borderedProminent).foregroundStyle(Theme.Palette.primaryForeground)
             }
         } else if let error = store.loadError, store.cards.isEmpty {
             ContentUnavailableView {

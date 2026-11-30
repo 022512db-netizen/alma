@@ -52,7 +52,7 @@ struct BackgroundSessionsView: View {
                                 Haptics.selection()
                                 Task { await app.toggleFavorite(t) }
                             } label: { Label("Favorite", systemImage: "star") }
-                            .tint(.orange)
+                            .tint(Theme.Swipe.pin)
                         }
                     }
                 } footer: {

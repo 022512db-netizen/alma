@@ -654,7 +654,7 @@ private struct SwarmMembers: View {
                 .swipeActions(edge: .trailing) {
                     if canKill {
                         Button(String(localized: "swarm.killConfirm", defaultValue: "Kill"), systemImage: "xmark") { killing = m }
-                            .tint(.red)
+                            .tint(Theme.Swipe.destructive)
                     }
                 }
                 .contextMenu {

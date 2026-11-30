@@ -141,11 +141,11 @@ struct RecentlyDeletedView: View {
         }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button("Restore", systemImage: "arrow.uturn.backward") { restore(t) }
-                .tint(Theme.accent)
+                .tint(Theme.Swipe.neutral)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button("Delete Now", systemImage: "trash") { purging = t }
-                .tint(.red)
+                .tint(Theme.Swipe.destructive)
         }
         .contextMenu {
             Button("Restore", systemImage: "arrow.uturn.backward") { restore(t) }

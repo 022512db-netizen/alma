@@ -108,10 +108,10 @@ enum PersonalSessionPhase: Equatable {
     /// dot still reads on the near-black page.
     var color: Color {
         switch self {
-        case .running: Theme.dyn(0x2F7BF6, 0x5B9BFF)
-        case .done: Theme.dyn(0x2E9E5B, 0x46C27C)
-        case .failed: Theme.dyn(0xE5534B, 0xFF6F66)
-        case .waiting, .skipped, .idle: Theme.dyn(0x8C929B, 0x737A85)
+        case .running: Theme.dyn(0x5b7fbf, 0x7f9dd6)
+        case .done: Theme.dyn(0x4f9a6b, 0x67b583)
+        case .failed: Theme.dyn(0xc9574f, 0xe58a82)
+        case .waiting, .skipped, .idle: Theme.dyn(0x85858d, 0x8b8b94)
         }
     }
 }

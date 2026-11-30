@@ -89,11 +89,11 @@ struct ArchivedChatsView: View {
                         .disabled(reopening != nil)
                         .swipeActions(edge: .trailing) {
                             Button("Forget", systemImage: "trash") { forget(chat) }
-                                .tint(.red)
+                                .tint(Theme.Swipe.destructive)
                         }
                         .swipeActions(edge: .leading) {
                             Button("Reopen", systemImage: "arrow.uturn.backward") { reopen(chat) }
-                                .tint(.blue)
+                                .tint(Theme.Swipe.neutral)
                         }
                         .contextMenu {
                             Button("Reopen", systemImage: "arrow.uturn.backward") { reopen(chat) }

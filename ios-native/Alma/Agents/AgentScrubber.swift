@@ -126,7 +126,7 @@ struct AgentScrubber: View {
             Color.clear
                 .frame(width: f.width, height: f.height)
                 .floatingChrome(RoundedRectangle(cornerRadius: Self.radius, style: .continuous), interactive: false, clear: !Self.glass)
-                .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+                .shadow(color: Theme.shade(0.08), radius: 12, y: 4)
                 .offset(x: f.minX, y: f.minY)
             if let cell {
                 RoundedRectangle(cornerRadius: min(Self.radius - Self.pad, layout.rowHeight / 2), style: .continuous)
@@ -213,7 +213,7 @@ struct AgentScrubber: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .floatingChrome(Capsule(), interactive: false, clear: !Self.glass)
-                .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+                .shadow(color: Theme.shade(0.08), radius: 8, y: 3)
                 .fixedSize()
                 .frame(width: max(f.minX - 10, 0), alignment: .trailing)
                 .position(x: max(f.minX - 10, 0) / 2 + 2, y: y)

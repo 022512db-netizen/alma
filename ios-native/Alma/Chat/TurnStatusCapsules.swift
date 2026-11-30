@@ -87,7 +87,7 @@ private extension View {
     func capsuleChrome() -> some View {
         background(Theme.Surface.background.opacity(0.72), in: Capsule())
             .floatingChrome(Capsule(), interactive: false)
-            .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
+            .shadow(color: Theme.shade(0.12), radius: 10, y: 3)
     }
 }
 

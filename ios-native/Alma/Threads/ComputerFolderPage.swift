@@ -131,7 +131,7 @@ struct ComputerFolderPage: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent).foregroundStyle(Theme.Palette.primaryForeground)
                 .disabled(busy)
                 .padding(.horizontal, Theme.Spacing.gutter)
                 .padding(.bottom, 8)

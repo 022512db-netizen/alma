@@ -439,7 +439,7 @@ private struct SubagentFace: View {
                 }
             }
         }
-        .shadow(color: .black.opacity(0.16), radius: 1.5, y: 0.5)
+        .shadow(color: Theme.shade(0.16), radius: 1.5, y: 0.5)
         .accessibilityHidden(true)
     }
 
