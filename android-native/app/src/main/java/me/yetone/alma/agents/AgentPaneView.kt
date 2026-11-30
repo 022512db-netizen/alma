@@ -1674,7 +1674,12 @@ private fun AgentPromptBanner(
     suspend fun reread() {
         val text = try { agents.screen(pane, ansi = true) } catch (e: CancellationException) { throw e } catch (_: Throwable) { return }
         screen = text
-        parsed = PendingPrompt.parse(ANSIText.strip(text))
+        val next = PendingPrompt.parse(ANSIText.strip(text))
+        if (next == parsed) return
+        // Another question (the next of a few): nothing on it is chosen yet.
+        val old = parsed
+        if (old != null && next != null && !next.isSameQuestion(old)) chosen = null
+        parsed = next
     }
 
     /** Enter on `row`, or the option's number when the cursor can't be seen. */
@@ -1743,7 +1748,17 @@ private fun AgentPromptBanner(
                 val now = confirm(seen) ?: return@launch onNotSent(null)
                 try {
                     press(option.number, now.row(index), now)
-                    if (option.label.startsWith("Chat about this")) onChat()
+                    if (option.label.startsWith("Chat about this")) {
+                        onChat()
+                        return@launch
+                    }
+                    // One of a few questions: the agent moves on to the next
+                    // with its status unchanged, and a banner back before it
+                    // had gone still holds this one.
+                    for (d in longArrayOf(300, 700, 1500)) {
+                        delay(d)
+                        reread()
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
@@ -1783,6 +1798,17 @@ private fun AgentPromptBanner(
         repeat(2) {
             reread()
             delay(700)
+        }
+    }
+    // One of a few questions answered (here, or in the terminal on the
+    // computer) moves the agent on to the next with its status unchanged, so
+    // nothing above reads the screen again: read it now and then while the
+    // question shows. The banner coming back before it had quite gone keeps
+    // what it held, the question before and its tick, until this reads.
+    LaunchedEffect(pane.id) {
+        while (true) {
+            delay(2000)
+            reread()
         }
     }
     // `.sensoryFeedback(.warning)` when a question arrives.

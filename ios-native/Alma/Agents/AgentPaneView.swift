@@ -2086,6 +2086,17 @@ private struct AgentPromptBanner: View {
                 try? await Task.sleep(for: .milliseconds(700))
             }
         }
+        // One of a few questions answered (here, or in the terminal on the
+        // Mac) moves the agent on to the next with its status unchanged, so
+        // nothing above reads the screen again: read it now and then while
+        // the question shows.
+        .task(id: pane.id) {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                await reread()
+            }
+        }
     }
 
     /// A permission question (Yes / Yes, and don't ask again … / No) as
@@ -2190,7 +2201,13 @@ private struct AgentPromptBanner: View {
                     try await press(option.number, row: now.row(ofOption: index), in: now)
                     // Denied, Claude waits to be told what to do instead:
                     // the composer takes over, as for "Chat about this".
-                    if option.label.hasPrefix("Chat about this") || option.label.hasPrefix("No, and tell") { onChat() }
+                    if option.label.hasPrefix("Chat about this") || option.label.hasPrefix("No, and tell") { return onChat() }
+                    // One of a few questions: the agent moves on to the next
+                    // with its status unchanged.
+                    for ms in [300, 700, 1500] {
+                        try? await Task.sleep(for: .milliseconds(ms))
+                        await reread()
+                    }
                 } catch {
                     Haptics.notify(.error)
                     onNotSent(error.localizedDescription)
@@ -2311,7 +2328,13 @@ private struct AgentPromptBanner: View {
     private func reread() async {
         guard let text = try? await agents.screen(pane, ansi: true) else { return }
         screen = text
-        withAnimation(Motion.snappy) { parsed = PendingPrompt.parse(ANSIText.strip(text)) }
+        let next = PendingPrompt.parse(ANSIText.strip(text))
+        guard next != parsed else { return }
+        withAnimation(Motion.snappy) {
+            // Another question (the next of a few): nothing on it is chosen yet.
+            if let old = parsed, let next, !next.isSameQuestion(as: old) { chosen = nil }
+            parsed = next
+        }
     }
 }
 
