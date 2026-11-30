@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -43,6 +44,26 @@ func (p *para) textOf() string {
 		p.text, p.textOK = b.String(), true
 	}
 	return p.text
+}
+
+// labelOf returns the paragraph's text with the source of its emoji
+// objects, as 😀, in place of their U+FFFC (alma patch).
+func (p *para) labelOf(src string) string {
+	if !p.labelOK {
+		var b strings.Builder
+		r := 0
+		for _, c := range p.textOf() {
+			k, found := slices.BinarySearchFunc(p.objects, r, func(o mathObject, r int) int { return o.rune - r })
+			if found && c == '\uFFFC' && p.objects[k].src <= p.objects[k].end && p.objects[k].end <= len(src) {
+				b.WriteString(src[p.objects[k].src:p.objects[k].end])
+			} else {
+				b.WriteRune(c)
+			}
+			r++
+		}
+		p.label, p.labelOK = b.String(), true
+	}
+	return p.label
 }
 
 // replacePieces is ps with r in place: the runes [r.Start, r.End) cut out

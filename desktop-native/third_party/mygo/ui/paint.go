@@ -1593,6 +1593,15 @@ func (p *Painter) FocusRing(r Rect, radius [4]float32) {
 	p.fill(o, radius, Color{}, w, p.Theme().Focus)
 }
 
+// Alpha draws what fn draws at a, 0 to 1, times its opacity: an image
+// fading in with the text around it (alma patch).
+func (p *Painter) Alpha(a float32, fn func()) {
+	saved := p.opacity
+	p.opacity *= max(0, min(a, 1))
+	fn()
+	p.opacity = saved
+}
+
 // Clip restricts what fn draws to r.
 func (p *Painter) Clip(r Rect, radius float32, fn func()) {
 	saved := p.clip

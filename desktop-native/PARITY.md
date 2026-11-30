@@ -92,7 +92,7 @@ Legend: `[x]` done and verified on mac1 · `[~]` partial · `[ ]` not started.
     - [x] Mermaid (flowchart, sequence, state, class, ER, xychart + Expand/Annotate → artifact panel; drawn at the app's 16px→13 DIP scale like everything else), infographic, Strudel (inline play/stop + highlights)
   - [x] Images (context menu, Lightbox window, save, annotate), image edit card, picked elements card
     - [x] Favicons + short link labels; [n] citation chips + popovers; "Used N sources" (replies + WebSearch tool); ReferenceChip/AlmaLink + hover card; reference open scrolls/opens files (src_*.go, TestE2ESrc)
-    - [x] Attempt-completion, skill extraction card, system reminder; twemoji (bundled 14.0.2, CC-BY credit needed in notices)
+    - [x] Attempt-completion, skill extraction card, system reminder; twemoji (bundled jdecked 17.0.3, message text included, credited in THIRD_PARTY_NOTICES.md)
     - [x] Token usage display: nothing in Electron reads chat.showTokenUsage; streaming sound effects (pol_synth.go, cached WAVs)
 
 ## 4. Composer

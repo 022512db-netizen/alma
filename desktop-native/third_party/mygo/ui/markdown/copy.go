@@ -3,8 +3,10 @@ package markdown
 import (
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
+	"weak"
 
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
@@ -24,6 +26,58 @@ func (st *viewState) elem(id uint64) (elemInfo, bool) {
 		}
 	}
 	return elemInfo{}, false
+}
+
+// objectViews holds, by element ID, the view of each paragraph built
+// with objects, for PartText; weakly, so that a view gone is let go
+// (alma patch).
+var objectViews struct {
+	sync.Mutex
+	m     map[uint64]weak.Pointer[viewState]
+	added int
+}
+
+// noteObjects notes that the paragraph element id of st has objects.
+func noteObjects(id uint64, st *viewState) {
+	v := &objectViews
+	v.Lock()
+	defer v.Unlock()
+	if v.m == nil {
+		v.m = map[uint64]weak.Pointer[viewState]{}
+	}
+	if w, ok := v.m[id]; ok && w.Value() == st {
+		return
+	}
+	v.m[id] = weak.Make(st)
+	if v.added++; v.added > 4096 && v.added > 2*len(v.m) {
+		v.added = 0
+		for k, w := range v.m {
+			if w.Value() == nil {
+				delete(v.m, k)
+			}
+		}
+	}
+}
+
+// PartText returns the selected runes of a paragraph as copying them
+// gives them: the objects a View draws in place of text, as its emoji
+// and math (InlineEmoji, InlineMath), as their source, 😀 and $x$, not
+// U+FFFC. A part of other text is its runes (alma patch).
+func PartText(p ui.SelectedText) string {
+	if strings.ContainsRune(p.Text, '\uFFFC') {
+		v := &objectViews
+		v.Lock()
+		w, ok := v.m[p.ID]
+		v.Unlock()
+		if st := w.Value(); ok && st != nil {
+			if inf, ok := st.elem(p.ID); ok {
+				var b strings.Builder
+				st.writeText(&b, inf, p)
+				return b.String()
+			}
+		}
+	}
+	return runeSlice(p.Text, p.Start, p.End)
 }
 
 // copyText returns the text of the selected parts.

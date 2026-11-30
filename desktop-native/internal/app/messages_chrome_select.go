@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
@@ -87,10 +88,16 @@ func msgSelSig(s ui.TextSelection) string {
 	return b.String()
 }
 
-// msgSelPartText is the selected runes of p.
+// msgSelPartText is the selected runes of p, with the emoji and math a
+// message draws as objects as their text (markdown.PartText), not U+FFFC.
 func msgSelPartText(p ui.SelectedText) string {
 	r := []rune(p.Text)
 	a, b := min(max(p.Start, 0), len(r)), min(max(p.End, 0), len(r))
+	if strings.ContainsRune(p.Text, '\uFFFC') {
+		q := p
+		q.Start, q.End = a, b
+		return markdown.PartText(q)
+	}
 	return string(r[a:b])
 }
 

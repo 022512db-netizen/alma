@@ -37,6 +37,9 @@ type runMark struct {
 type mathObject struct {
 	rune, src, end int
 	draw           func(p *ui.Painter, r ui.Rect)
+	// alpha, when above 0, is the opacity it draws at: an emoji's as its
+	// text fades in (alma patch).
+	alpha float32
 }
 
 // para is what a paragraph, heading or cell shows.
@@ -55,18 +58,24 @@ type para struct {
 	// text is its text, once asked for (textOf).
 	text   string
 	textOK bool
+	// emoji tells objects of Options.InlineEmoji are among its objects,
+	// and label is its text with their emoji, once asked for (labelOf)
+	// (alma patch).
+	emoji   bool
+	label   string
+	labelOK bool
 }
 
 // spanStyle is the style inlines set as the builder descends.
 type spanStyle struct {
-	weight              int
-	italic, strike      bool
-	underline           bool
-	code                bool
-	sub                 bool
+	weight         int
+	italic, strike bool
+	underline      bool
+	code           bool
+	sub            bool
 	// sup raises the text, lower lowers it: superscripts, footnote
 	// references, subscripts (both with sub's smaller size).
-	sup, lower bool
+	sup, lower          bool
 	mark                bool
 	color               Color
 	size                float32
@@ -107,6 +116,8 @@ type spanBuilder struct {
 	codeLink func(code string) (dest, title string)
 	// image is Options.InlineImage.
 	image func(dest, alt string, size float32) (InlineObject, bool)
+	// emoji is Options.InlineEmoji (alma patch).
+	emoji func(text string, size float32) (start, end int, o InlineObject, ok bool)
 }
 
 // build makes the paragraph of block i, of base style s.
@@ -135,6 +146,57 @@ func (sb *spanBuilder) piece(link int) *piece {
 // add adds text, which comes from the source's [src, end) (exact when it
 // is those bytes), in style s.
 func (sb *spanBuilder) add(text string, src, end int, exact bool, s spanStyle, link int) {
+	if text == "" {
+		return
+	}
+	if sb.emoji != nil && exact && !s.code {
+		// Emoji Options.InlineEmoji draws, each an object of its own
+		// that copies as the emoji (alma patch).
+		size := sb.th.FontSize
+		if s.size != 0 {
+			size = s.size
+		}
+		if s.sub {
+			size *= 0.75
+		}
+		for text != "" {
+			a, z, o, ok := sb.emoji(text, size)
+			if !ok || a < 0 || z <= a || z > len(text) || !(o.Width > 0) {
+				break
+			}
+			sb.addText(text[:a], src, src+a, true, s, link)
+			sb.emojiObject(o, src+a, src+z, size, link)
+			text, src = text[z:], src+z
+		}
+		if text == "" {
+			return
+		}
+		end = src + len(text)
+	}
+	sb.addText(text, src, end, exact, s, link)
+}
+
+// emojiObject adds an emoji Options.InlineEmoji made object o of, the
+// source's [src, end), within text of size DIPs (alma patch).
+func (sb *spanBuilder) emojiObject(o InlineObject, src, end int, size float32, link int) {
+	p := sb.p
+	alpha := float32(0)
+	if sb.fade != nil {
+		if a := sb.fade(src); a < 1 {
+			alpha = max(a, 0.02)
+			p.fading = true
+		}
+	}
+	p.emoji = true
+	p.objects = append(p.objects, mathObject{rune: p.runes, src: src, end: end, draw: o.Draw, alpha: alpha})
+	pc := sb.piece(link)
+	pc.spans = append(pc.spans, ui.Span{Text: "\uFFFC", Size: size, ObjectWidth: o.Width, ObjectHeight: max(o.Height, 0), ObjectDescent: max(o.Depth, 0)})
+	p.marks = append(p.marks, runMark{rune: p.runes, src: src, end: end})
+	p.runes++
+}
+
+// addText is add for text with no emoji objects in it.
+func (sb *spanBuilder) addText(text string, src, end int, exact bool, s spanStyle, link int) {
 	if text == "" {
 		return
 	}

@@ -105,6 +105,14 @@ type Options struct {
 	// often as InlineMath: keep what it makes, and set Unsettled while its
 	// size may still change.
 	InlineImage func(dest, alt string, size float32) (InlineObject, bool)
+	// InlineEmoji, when set, may draw the emoji of text, outside code,
+	// as objects, as Twemoji: asked of each run of text, within text of
+	// size DIPs, it returns its first emoji, the bytes [start, end) of
+	// text, and the object to draw in its place, which copies as the
+	// emoji and fades in with its text; ok false when text has none. It
+	// is asked as often as InlineMath, of all text: answer text without
+	// emoji at once, and keep what it makes (alma patch).
+	InlineEmoji func(text string, size float32) (start, end int, o InlineObject, ok bool)
 	// ImageElement, when set, is told of the element of each image
 	// InlineImage made an object of outside a link, with its
 	// destination: to click, hover or give it a menu.
@@ -649,6 +657,7 @@ func (st *viewState) para(i int, base spanStyle) *para {
 	sb.object = st.o.LinkObject
 	sb.codeLink = st.o.CodeLink
 	sb.image = st.o.InlineImage
+	sb.emoji = st.o.InlineEmoji
 	sb.build(&pc.p, base)
 	return &pc.p
 }
@@ -694,6 +703,9 @@ func (st *viewState) paragraph(c *ui.Context, i int, base spanStyle) ui.Element 
 		})
 	}
 	disc := pre != nil && isDisc(pre)
+	if len(p.objects) > 0 {
+		noteObjects(el.ID(), st)
+	}
 	if objects := p.objects; len(objects) > 0 || disc {
 		// A list marker's runes come before the paragraph's own.
 		shift := 0
@@ -717,9 +729,21 @@ func (st *viewState) paragraph(c *ui.Context, i int, base spanStyle) ui.Element 
 				}
 			}
 			if k, ok := slices.BinarySearchFunc(objects, at, func(o mathObject, at int) int { return o.rune - at }); ok && objects[k].draw != nil {
-				objects[k].draw(pa, r)
+				if o := &objects[k]; o.alpha > 0 && o.alpha < 1 {
+					pa.Alpha(o.alpha, func() { o.draw(pa, r) })
+				} else {
+					o.draw(pa, r)
+				}
 			}
 		})
+		if p.emoji && !replaced && len(hs) == 0 {
+			// Assistive technology reads the emoji, not U+FFFC (alma patch).
+			lead := ""
+			if pre != nil && !disc {
+				lead = pre.Text
+			}
+			el.Label(lead + p.labelOf(st.doc.Source()))
+		}
 	}
 	st.note(el.ID(), i, -1)
 	if disc {

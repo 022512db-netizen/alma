@@ -414,6 +414,7 @@ func (a *App) mzUserOptions(p *theme.Palette) *markdown.Options {
 	o.Theme = &th
 	o.Math = func(c *ui.Context, tex string) { msgMathBlock(c, tex, textBody, fg, p.MutedForeground, theme.FontMono) }
 	o.InlineMath = msgInlineMath(fg)
+	o.InlineEmoji = msgInlineEmoji // pol_twemoji.go
 	o.LinkIcon, o.LinkLabel = nil, nil
 	o.LinkObject = func(dest, text string, size float32) (markdown.InlineObject, bool) {
 		key, uri, ok := mzURef(dest)

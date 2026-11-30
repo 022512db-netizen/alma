@@ -2,7 +2,7 @@ package app
 
 // Markdown extras for the assistant's prose (owned by the md fork): link
 // favicons and chips, math, Mermaid, infographic and Strudel blocks, and
-// the streaming word fade. Emoji stay the system's (twemoji: see gaps).
+// the streaming word fade, and Twemoji for emoji (pol_twemoji.go).
 
 import (
 	"time"
@@ -46,7 +46,9 @@ func (a *App) msgMdExtras(p *theme.Palette, s *msgUIState) {
 		size, fg := o.size, o.fg
 		o.o.Math = func(c *ui.Context, tex string) { msgMathBlock(c, tex, size, fg, p.MutedForeground, theme.FontMono) }
 		o.o.InlineMath = msgInlineMath(fg)
+		o.o.InlineEmoji = msgInlineEmoji // pol_twemoji.go: as MessageContent's twemoji.parse
 		o.o.LinkIcon, o.o.LinkLabel = icon, msgLinkLabel
 		o.o.Appear = m1MdAppear // m1_mdappear.go: blocks rise 4px as they stream in
 	}
+	s.summary.InlineEmoji = msgInlineEmoji
 }

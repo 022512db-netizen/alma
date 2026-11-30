@@ -4,9 +4,10 @@ Alma's native desktop app bundles the following third-party assets.
 
 ## Twemoji graphics
 
-Emoji graphics in `internal/app/pol_twemoji/` are from Twemoji
-(https://github.com/twitter/twemoji), Copyright (c) 2021 Twitter and other
-contributors.
+Emoji graphics in `internal/app/pol_twemoji/` are from Twemoji v17.0.3
+(https://github.com/jdecked/twemoji, the maintained fork of
+https://github.com/twitter/twemoji), Copyright (c) 2022–present Jason Sofonia
+& Justine De Caires, Copyright (c) 2014–2021 Twitter and other contributors.
 
 - Graphics are licensed under CC-BY 4.0: https://creativecommons.org/licenses/by/4.0/
   (see `internal/app/pol_twemoji/LICENSE-GRAPHICS`).
