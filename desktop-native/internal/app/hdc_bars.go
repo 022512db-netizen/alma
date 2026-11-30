@@ -116,6 +116,7 @@ func (a *App) hdcBarArea(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPa
 	}
 	if bar != "prompt" && ps.prompt.mounted {
 		ps.stopEffect("prompt-read")
+		ps.stopEffect("prompt-watch")
 		ps.prompt = hdcPromptSt{gen: ps.prompt.gen + 1}
 	}
 	if len(subagents) == 0 {
@@ -407,7 +408,9 @@ func (a *App) hdcPromptReread(ctx context.Context, ps *hdcPaneSt, gen int) {
 		pr.screen = text
 		if !herdr.SamePrompt(pr.prompt, next) {
 			if pr.prompt == nil || next == nil || !herdr.IsSameQuestion(pr.prompt, next) {
-				pr.kb = 0 // another question: the keyboard starts at its cursor
+				// Another question: the keyboard starts at its cursor, and
+				// nothing on it has been chosen yet.
+				pr.kb, pr.chosen = 0, ""
 			}
 			pr.prompt = next
 		}
@@ -492,6 +495,15 @@ func (a *App) hdcPromptChoose(ps *hdcPaneSt, index int, seen *herdr.PendingPromp
 			hdcPromptPress(ctx, sel, option.Number, now.RowOfOption(index), now)
 			if strings.HasPrefix(option.Label, "Chat about this") {
 				a.update(onChat)
+				return
+			}
+			// One of a few questions: the agent moves on to the next with
+			// its status unchanged, so nothing else reads the screen again.
+			for _, d := range []time.Duration{300, 700, 1500} {
+				if !hdcSleep(ctx, d*time.Millisecond) {
+					return
+				}
+				a.hdcPromptReread(ctx, ps, gen)
 			}
 		}()
 	}
@@ -595,6 +607,14 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 			for i := 0; i < 2 && ctx.Err() == nil; i++ {
 				a.hdcPromptReread(ctx, ps, gen)
 				hdcSleep(ctx, 700*time.Millisecond)
+			}
+		})
+		// Answered in the terminal, a question of a few moves on to the
+		// next with no change of status: the screen is read now and then
+		// while the question shows.
+		ps.effect("prompt-watch", sel.Pane.ID+"|"+itoa(gen), func(ctx context.Context) {
+			for hdcSleep(ctx, 2*time.Second) {
+				a.hdcPromptReread(ctx, ps, gen)
 			}
 		})
 	}

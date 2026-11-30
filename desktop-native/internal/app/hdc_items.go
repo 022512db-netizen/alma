@@ -930,6 +930,9 @@ func (a *App) hdcToolCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *her
 		a.hdcSubagentCard(c, p, ps, t)
 		return
 	}
+	if hdcIsAsk(t) && a.hdcAskCard(c, p, t) {
+		return
+	}
 	id := "tool:" + t.ID
 	open := hdcOpenAs(ps, id, func() bool { return !hdcIsSubagent(t) && hdcToolDefaultOpen(a.ux25ToolExpandMode(), t.Name) })
 	edge := p.Border.Alpha(.7)
@@ -1052,6 +1055,10 @@ func hdcStepsSummary(tools []*herdr.ToolCall) string {
 // read as two (hdcSubagentCard).
 func hdcIsStep(it herdr.ChatItem) bool {
 	if it.Kind == herdr.KindTool && it.Tool != nil && hdcIsSubagent(it.Tool) {
+		return false
+	}
+	// A question to the user stands on its own, as in Alma's chat.
+	if it.Kind == herdr.KindTool && hdcIsAsk(it.Tool) && hdcAskPart(it.Tool) != nil {
 		return false
 	}
 	return it.Kind == herdr.KindTool || it.Kind == herdr.KindThinking
