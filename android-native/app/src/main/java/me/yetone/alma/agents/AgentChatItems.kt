@@ -313,7 +313,12 @@ private fun UserBubble(item: HerdrChatItem) {
                 var menu by remember { mutableStateOf(false) }
                 val anchor = rememberContextMenuAnchor()
                 var selecting by remember { mutableStateOf(false) }
-                val items = MessageMenu(text) { selecting = true }
+                // A sent message the chat can go back to before (AgentRewind.kt);
+                // not one still on its way.
+                val rewind = LocalHerdrRewind.current?.takeIf { !item.id.startsWith("sending-") }
+                val items = MessageMenu(text) { selecting = true }.let { base ->
+                    if (rewind == null) base else base + MenuItem("Rewind to here", "arrow.uturn.backward") { rewind(item.id) }
+                }
                 // A quote on top reads as its card, the rest below it.
                 val cite = LocalHerdrCites.current[item.id]
                 val rest = if (cite == null) text else HerdrQuote.split(text)?.second ?: text

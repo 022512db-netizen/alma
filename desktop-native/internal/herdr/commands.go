@@ -163,8 +163,31 @@ func SlashAgent(agent, sessionAgent string) string {
 	return agent
 }
 
-// BuiltinSlashCommands is builtinSlashCommands.
+// RewindCommand is Alma's own /rewind (rewind.go): every agent's chat
+// has it, and Alma answers it rather than the agent's terminal.
+var RewindCommand = builtin("rewind", "Rewind the chat and its code to before a message")
+
+// IsRewindCommand tells a message that is just /rewind.
+func IsRewindCommand(message string) bool {
+	return strings.TrimSpace(message) == "/rewind"
+}
+
+// BuiltinSlashCommands is builtinSlashCommands, with Alma's /rewind.
 func BuiltinSlashCommands(agent string) []SlashCommand {
+	list := agentSlashCommands(agent)
+	if list == nil {
+		return nil
+	}
+	out := make([]SlashCommand, 0, len(list)+1)
+	for _, c := range list {
+		if c.Name != RewindCommand.Name {
+			out = append(out, c)
+		}
+	}
+	return append(out, RewindCommand)
+}
+
+func agentSlashCommands(agent string) []SlashCommand {
 	switch agent {
 	case "claude":
 		return claudeCommands

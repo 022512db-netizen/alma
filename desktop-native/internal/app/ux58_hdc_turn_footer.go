@@ -132,13 +132,20 @@ func (a *App) ux58Footer(c *ui.Context, p *theme.Palette, id string, e ux58End, 
 	})
 }
 
-// ux58UserActs is a sent message's Copy and time, on hover, under it.
-func (a *App) ux58UserActs(c *ui.Context, p *theme.Palette, it *herdr.ChatItem, hovered bool) {
+// ux58UserActs is a sent message's Copy, Rewind (hdc_rewind.go) and time,
+// on hover, under it.
+func (a *App) ux58UserActs(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem, hovered bool) {
 	key := "ux58u:" + it.ID
 	row := ui.Row(c.Key("ux58-user")).Height(iconBtn).Gap(3.25).AlignItems(ui.Center).Margin(-1.625, -3.25, 0, 0)
 	toolbarFade(row, hovered || a.ux21Copied(c, key))
 	row.Children(func() {
 		ux58Time(c, p, it.Time)
 		a.ux58Copy(c, p, key, hdcUserText(it.Text))
+		if ps != nil && hdcRewindable(ps.sel) && !strings.HasPrefix(it.ID, "sending:") {
+			btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
+			if btn.build(c.Key("ux58-rewind"), p, luRotateCcw, i18n.T("herdr.rewind.toHere", "Rewind to here")).Clicked() {
+				a.hdcOpenRewind(a.hdcSt(), ps, it.ID)
+			}
+		}
 	})
 }

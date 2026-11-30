@@ -324,6 +324,12 @@ func (d *hdcDraft) canSend() bool {
 
 // hdcSubmit quotes a path with a space in it, so it stays one path.
 func (a *App) hdcSubmit(ps *hdcPaneSt, d *hdcDraft, onSent func(string)) {
+	if herdr.IsRewindCommand(d.text) && len(d.atts) == 0 && hdcRewindable(ps.sel) {
+		// Alma's own /rewind (hdc_rewind.go), not the agent's terminal one.
+		d.text, d.caret, d.interrupt = "", 0, false
+		a.hdcOpenRewind(a.hdcSt(), ps, "")
+		return
+	}
 	if d.sending && strings.TrimSpace(d.text) != "" {
 		// Return again before the last send has gone: kept in the box.
 		a.showToast(i18n.T("herdr.dock.stillSending", "The last message is still being sent. Send this one when it's through."))

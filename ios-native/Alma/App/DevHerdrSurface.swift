@@ -15,6 +15,7 @@ import SwiftUI
 /// ALMA_DEV_HERDR_ARCHIVED=open: the Archived page opens; =0: none archived.
 /// ALMA_DEV_HERDR_MANY=1: dozens of chats over two months, with times.
 /// ALMA_DEV_HERDR_ANSWERED=1: no chat waits on you; one old one finished.
+/// Rewind's points, preview and rewind answer for every chat (rewindRoute).
 /// ALMA_DEV_TRANSLATE_URL=<alma-server>: live translation is asked of it.
 struct DevHerdrSurface: View {
     @AppEnvironment private var app
@@ -594,6 +595,41 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     var displayName: String { "Mac mini" }
     var isEncrypted: Bool { true }
 
+    /// The chat a pane shows, by the flags the run was started with.
+    private static func page(_ pane: String, edit: Bool) -> JSONValue {
+        let env = ProcessInfo.processInfo.environment
+        let cite = pane == "p3" && env["ALMA_DEV_HERDR_CITE"] == "1"
+        let sent = pane == "p3" && env["ALMA_DEV_HERDR_SENT"] == "1"
+        let mermaid = pane == "p3" && env["ALMA_DEV_HERDR_MERMAID"] == "1"
+        let codeURL = pane == "p3" && env["ALMA_DEV_HERDR_CODEURL"] == "1"
+        return codeURL ? DevHerdrFixture.codeURLChat : mermaid ? DevHerdrFixture.mermaidChat : pane == "p9" ? DevHerdrFixture.agyChat : pane == "p4" ? DevHerdrFixture.workingChat : cite ? DevHerdrFixture.citeChat : sent ? DevHerdrFixture.sentChat : edit ? DevHerdrFixture.editChat : DevHerdrFixture.chat
+    }
+
+    /// Rewind (AgentRewind.swift): every message the user sent in the
+    /// pane's chat is a point; the first has no snapshot of the code, so
+    /// only its conversation goes back. The code would change seven files.
+    /// A rewind takes a moment and gives the message back.
+    private func rewindRoute(_ method: String, _ path: String, body: JSONValue?, edit: Bool) -> JSONValue {
+        let query = URLComponents(string: path)?.queryItems ?? []
+        let pane = query.first { $0.name == "pane" }?.value ?? body?["pane_id"]?.string ?? "p1"
+        let users = (Self.page(pane, edit: edit)["items"]?.array ?? []).filter { $0["kind"]?.string == "user" }
+        if path.hasPrefix("/api/herdr/rewind/points") {
+            return ["supported": true, "conversation": true, "code": true, "agent": "claude",
+                    "points": .array(users.enumerated().map { i, item in
+                        ["id": item["id"] ?? "", "text": item["text"] ?? "", "time": item["time"] ?? .null, "code": .bool(i > 0),
+                         "modes": i > 0 ? ["both", "conversation", "code"] : ["conversation"]]
+                    })]
+        }
+        if path.hasPrefix("/api/herdr/rewind/preview") {
+            return ["changes": ["files": 7, "insertions": 42, "deletions": 18,
+                                "paths": ["project.yml", "scripts/build-sqlite.sh", "Alma/Chat/ChatView.swift", "Vendor/SQLite.xcframework/Info.plist", "Alma/App/AlmaApp.swift"]]]
+        }
+        let id = body?["message_id"]?.string
+        let said = users.first { $0["id"]?.string == id }?["text"]?.string ?? ""
+        return ["ok": true, "text": .string(said), "conversation": .bool(body?["mode"]?.string != "code"), "code": .bool(body?["mode"]?.string != "conversation"),
+                "files": 7, "session_id": .string("s-" + pane + "-rewound")]
+    }
+
     func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
         // A chat read before the link dropped: ALMA_DEV_HERDR_KEEP_CHAT=1.
         let keep = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_KEEP_CHAT"] == "1" && (path.hasPrefix("/api/herdr/chat") || path.hasPrefix("/api/herdr/rpc"))
@@ -674,14 +710,12 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             json = DevSwarmFixture.enabled && (pane == nil || pane == "p4") ? DevSwarmFixture.handle(method, path, body: body) : ["swarm": .null]
         } else if path.hasPrefix("/api/herdr/chat"), trust {
             json = ["error": ["code": "no_agent_session"]]
+        } else if path.hasPrefix("/api/herdr/rewind") {
+            if method == "POST" { try await Task.sleep(for: .seconds(1.5)) }
+            json = rewindRoute(method, path, body: body.flatMap { JSONValue.parse($0) }, edit: edit)
         } else if path.hasPrefix("/api/herdr/chat") {
             let pane = URLComponents(string: path)?.queryItems?.first { $0.name == "pane" }?.value ?? "p1"
-            let cite = pane == "p3" && ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CITE"] == "1"
-            let sent = pane == "p3" && ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SENT"] == "1"
-            let mermaid = pane == "p3" && ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_MERMAID"] == "1"
-            let codeURL = pane == "p3" && ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CODEURL"] == "1"
-            let page = codeURL ? DevHerdrFixture.codeURLChat : mermaid ? DevHerdrFixture.mermaidChat : pane == "p9" ? DevHerdrFixture.agyChat : pane == "p4" ? DevHerdrFixture.workingChat : cite ? DevHerdrFixture.citeChat : sent ? DevHerdrFixture.sentChat : edit ? DevHerdrFixture.editChat : DevHerdrFixture.chat
-            var out: [String: JSONValue] = ["page": page, "session_id": .string("s-" + pane)]
+            var out: [String: JSONValue] = ["page": Self.page(pane, edit: edit), "session_id": .string("s-" + pane)]
             if pane == "p4", ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_QUEUED"] == "1" {
                 out["queued"] = [["id": "q1", "text": "Then run the whole UI suite once."]]
             }

@@ -539,6 +539,10 @@ private fun AgentChatView(
     var suggestion by remember { mutableStateOf<String?>(null) }
     /** The prompt a Stop gave back, on its way to the message field. */
     var restoredPrompt by remember { mutableStateOf<RestoredPrompt?>(null) }
+    /** Rewind (AgentRewind.kt): from a message's menu or /rewind. */
+    val rewind = remember(pane.id) { AgentRewindState(pageScope) }
+    val canRewind = HerdrRewind.rewindable(pane)
+    val openRewind: (String?) -> Unit = { message -> rewind.open(agents.backend, pane.id, message) }
     /** The passage the message being written quotes. A quote waiting in the
      *  composer, for a headless run: ALMA_DEV_HERDR_QUOTE=1. */
     var quote by remember(pane.id) {
@@ -802,7 +806,7 @@ private fun AgentChatView(
                 Box(Modifier.fillMaxSize().padding(top = top, bottom = insetDp), contentAlignment = Alignment.Center) {
                     ContentUnavailable("Couldn't load the chat", "wifi.exclamationmark", phase.message)
                 }
-            else -> CompositionLocalProvider(LocalHerdrSendPrompt provides sendPrompt) {
+            else -> CompositionLocalProvider(LocalHerdrSendPrompt provides sendPrompt, LocalHerdrRewind provides if (canRewind) ({ id: String -> openRewind(id) }) else null) {
                 AgentTranscript(
                     app, model, restart, sentCount, top, insetDp, working = showsWorking || pane.agentStatus == AgentStatus.Blocked,
                     onQuote = { q ->
@@ -937,6 +941,7 @@ private fun AgentChatView(
                 onQuote = { quote = it },
                 fileReference = fileQuote?.takeIf { it.kind != AgentFileQuote.Kind.Quote },
                 onFileReference = { onFileQuote(null) },
+                onRewind = if (canRewind) ({ openRewind(null) }) else null,
             ) { message ->
                 if (pane.commandShowsOnScreen(message)) showScreen()
                 suggestion = null
@@ -947,6 +952,17 @@ private fun AgentChatView(
     }
     openSubagent?.let { tool ->
         AgentSubagentSheet(pane.id, tool) { openSubagent = null }
+    }
+    AgentRewindSheet(rewind) { mode, done ->
+        val notice = HerdrRewind.doneText(mode, done.files)
+        if (mode == HerdrRewind.CODE) {
+            restoredPrompt = RestoredPrompt("", replace = true, notice = notice)
+        } else {
+            // The agent goes on in a session cut before the message: the
+            // chat is read again from it, and the message is back to edit.
+            model.startOver()
+            restoredPrompt = RestoredPrompt(done.text, replace = true, notice = notice)
+        }
     }
 }
 
@@ -2037,6 +2053,9 @@ private fun AgentComposer(
      *  or a path from the Files list to mention, "@path " in the text. */
     fileReference: AgentFileQuote? = null,
     onFileReference: () -> Unit = {},
+    /** /rewind, sent or picked: Alma answers it (AgentRewind.kt), not the
+     *  agent. Null where the chat can't rewind. */
+    onRewind: (() -> Unit)? = null,
     onSent: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -2091,10 +2110,16 @@ private fun AgentComposer(
     }
     LaunchedEffect(restoredPrompt) {
         val prompt = restoredPrompt ?: return@LaunchedEffect
-        // In front of anything typed meanwhile: it was written first.
-        val typed = text.trim()
-        text = if (typed.isEmpty()) prompt.text else prompt.text + "\n" + typed
-        draftFocus += 1
+        prompt.notice?.let { error = null; notice = it }
+        if (prompt.replace) {
+            // A rewind's message: the field is what the chat went back to.
+            if (prompt.text.isNotEmpty()) text = prompt.text
+        } else {
+            // In front of anything typed meanwhile: it was written first.
+            val typed = text.trim()
+            text = if (typed.isEmpty()) prompt.text else prompt.text + "\n" + typed
+        }
+        if (prompt.text.isNotEmpty()) draftFocus += 1
     }
     val latestText by rememberUpdatedState(text)
     val latestQuote by rememberUpdatedState(quote)
@@ -2321,6 +2346,12 @@ private fun AgentComposer(
     }
 
     fun submit() {
+        // Alma's own /rewind opens its sheet; it never reaches the agent.
+        if (onRewind != null && attachments.isEmpty() && HerdrRewind.isCommand(text)) {
+            text = ""
+            onRewind()
+            return
+        }
         // A path with a space in it is quoted, so it stays one path.
         val paths = attachments.mapNotNull { it.path }.map { if (it.contains(" ")) "\"$it\"" else it }
         var message = text.trim()
@@ -2359,9 +2390,15 @@ private fun AgentComposer(
             LaunchedEffect(pane.id) {
                 if (commands == null) commands = AgentCommand.builtIn(pane.agent) + agents.commands(pane)
             }
-            SlashCommandList(AgentCommand.matching(last, commands ?: AgentCommand.builtIn(pane.agent))) { command ->
+            val all = commands ?: AgentCommand.builtIn(pane.agent)
+            SlashCommandList(AgentCommand.matching(last, if (onRewind != null) HerdrRewind.withCommand(all) else all)) { command ->
                 Haptics.selection()
-                text = "/${command.name} "
+                if (onRewind != null && command.name == HerdrRewind.command.name) {
+                    text = ""
+                    onRewind()
+                } else {
+                    text = "/${command.name} "
+                }
             }
         }
         val shownError = error
@@ -2574,8 +2611,10 @@ private fun Modifier.composerGlass(shape: androidx.compose.ui.graphics.Shape): M
     personalGlass(shape)
 
 /** A prompt the agent gave back when stopped. Each is its own, so the
- *  same words stopped twice still land. */
-class RestoredPrompt(val text: String)
+ *  same words stopped twice still land. A rewind's message [replace]s the
+ *  field, with a quiet [notice] under it (alone, when the code went back
+ *  and the chat didn't). */
+class RestoredPrompt(val text: String, val replace: Boolean = false, val notice: String? = null)
 
 /** The agent's slash commands above the field, narrowing as the name is typed. */
 @Composable

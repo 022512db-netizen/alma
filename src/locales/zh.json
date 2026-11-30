@@ -5755,6 +5755,25 @@
         }
     },
     "herdr": {
+        "rewind": {
+            "title": "回退",
+            "action": "回退",
+            "busy": "正在回退…",
+            "toHere": "回退到这里",
+            "modeBoth": "恢复代码和对话",
+            "modeChat": "恢复对话",
+            "modeCode": "恢复代码",
+            "checking": "正在检查代码…",
+            "noChanges": "从那时起代码没有变化。",
+            "changes": "{{count}} 个文件将恢复 (+{{add}} −{{del}})：{{paths}}",
+            "cannot": "无法回退到这条消息。",
+            "none": "这个对话还没有可以回退的地方。",
+            "remote": "暂时不能回退其他电脑上的对话。",
+            "gone": "这个对话的 Agent 已经不在运行了。",
+            "doneBoth": "已回退对话和代码，你的消息已放回输入框。",
+            "doneChat": "已回退对话，你的消息已放回输入框。",
+            "doneCode": "代码已恢复原样，{{count}} 个文件有变化。"
+        },
         "swarm": {
             "open": "打开 Swarm",
             "untitled": "Swarm",

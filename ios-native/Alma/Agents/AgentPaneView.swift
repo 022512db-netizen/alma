@@ -654,6 +654,10 @@ private struct AgentChatView: View {
     @State private var stopping = false
     /// The passage the message being written quotes.
     @State private var quote: AgentQuote?
+    /// Rewind (AgentRewind.swift): the sheet, and a rewind done on its way
+    /// to the composer.
+    @State private var rewinding: RewindRequest?
+    @State private var rewound: RewoundPrompt?
     /// A cite card tapped: the jump to its source, and the source's
     /// passage marked (or, not found there, the row lit) for a moment.
     @State private var citeJump: AgentCiteJump?
@@ -831,7 +835,8 @@ private struct AgentChatView: View {
                     }
                     AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
                                   suggestion: pane.agentStatus == .working || pane.agentStatus == .blocked ? nil : suggestion,
-                                  focusRequest: composerFocus, restoredPrompt: restoredPrompt, quote: $quote, fileReference: $fileQuote) { message in
+                                  focusRequest: composerFocus, restoredPrompt: restoredPrompt, quote: $quote, fileReference: $fileQuote,
+                                  rewindable: rewindable, rewound: rewound, onRewind: { rewinding = RewindRequest(messageID: nil) }) { message in
                         if pane.commandShowsOnScreen(message) { showScreen() }
                         suggestion = nil
                         sentCount += 1
@@ -913,6 +918,25 @@ private struct AgentChatView: View {
             .presentationDetents([.large])
             .swarmFormSizing()
         }
+        .sheet(item: $rewinding) { request in
+            if let backend = app.backend {
+                AgentRewindSheet(backend: backend, paneID: pane.id, messageID: request.messageID) { mode, done, messageID in
+                    // Claude Code's way: the message is back, to send again or
+                    // change; a quote it opened with back over the composer,
+                    // as it was sent.
+                    var text = mode == .code ? nil : done.text
+                    if let said = text, let split = HerdrQuote.split(said),
+                       let at = model.items.firstIndex(where: { $0.id == messageID }) {
+                        quote = AgentQuote(cite: HerdrQuote.cite(quote: split.quote, in: model.items[..<at], paneID: pane.id), text: split.quote)
+                        text = split.rest
+                    }
+                    rewound = RewoundPrompt(text: text, notice: HerdrRewind.notice(mode, files: done.files))
+                    // The chat goes on in a cut session; the stream says so,
+                    // and the chat starts over from it.
+                    if mode != .code { model.nudge() }
+                }
+            }
+        }
         .task(id: pane.agentStatus) { await readSuggestion() }
         .task(id: FailureKey(status: pane.agentStatus, last: model.items.last?.id, sending: model.sending.count)) { await readFailure() }
         .onChange(of: pane.agentStatus) { answered = nil; stopping = false }
@@ -944,6 +968,9 @@ private struct AgentChatView: View {
     #endif
 
     private var restart: AgentRestart? { agents.restarts[pane.id] }
+
+    /// Its messages can be rewound to (AgentRewind.swift), as on the desktop.
+    private var rewindable: Bool { app.backend != nil && HerdrRewind.rewindable(pane) }
 
     /// Where the new process starts: "Restarted · 18:32".
     @ViewBuilder
@@ -1189,6 +1216,7 @@ private struct AgentChatView: View {
                     withAnimation(Motion.snappy) { quote = q }
                     composerFocus += 1
                 })
+                .environment(\.herdrRewind, rewindable ? { id in rewinding = RewindRequest(messageID: id) } : nil)
                 .environment(\.citeJumper, CiteJumper(isListed: { [model] id in model.items.contains { $0.id == id } }) { cite in
                     citeJump = AgentCiteJump(cite: cite)
                 })
@@ -2423,6 +2451,12 @@ private struct AgentComposer: View {
     /// A passage of a file in the pane's folder to add as a reference
     /// (AgentFileQuote): a `path:line` tile beside the composer's files.
     var fileReference: Binding<AgentFileQuote?> = .constant(nil)
+    /// The chat can be rewound: /rewind opens Alma's own picker (onRewind)
+    /// instead of going to the agent.
+    var rewindable = false
+    /// A rewind done: its message comes back into the field.
+    var rewound: RewoundPrompt? = nil
+    var onRewind: () -> Void = {}
     var onSent: (String) -> Void = { _ in }
 
     /// Carries an image annotated in the viewer to this field.
@@ -2502,8 +2536,14 @@ private struct AgentComposer: View {
                 suggestionChip(suggestion).transition(.floatUp)
             }
             if let slash = slashQuery {
-                SlashCommandList(commands: AgentCommand.matching(slash, in: commands ?? AgentCommand.builtIn(pane.agent))) { command in
+                SlashCommandList(commands: AgentCommand.matching(slash, in: AgentCommand.withRewind(commands ?? AgentCommand.builtIn(pane.agent), rewindable))) { command in
                     Haptics.selection()
+                    if rewindable, command.name == AgentCommand.rewind.name {
+                        // Alma's own: it asks which message, nothing is sent.
+                        text = ""
+                        onRewind()
+                        return
+                    }
                     text = "/\(command.name) "
                 }
                 .padding(.horizontal, Theme.Spacing.gutter)
@@ -2702,6 +2742,14 @@ private struct AgentComposer: View {
             text = AgentFileQuote.mentioning(r.path, after: text)
             draftFocus += 1
         }
+        .onChange(of: rewound) { _, done in
+            guard let done else { return }
+            error = nil
+            notice = done.notice
+            guard let words = done.text, !words.isEmpty else { return }
+            text = words
+            draftFocus += 1
+        }
         .onChange(of: restoredPrompt) { _, prompt in
             guard let prompt else { return }
             // In front of anything typed meanwhile: it was written first.
@@ -2883,6 +2931,12 @@ private struct AgentComposer: View {
     #endif
 
     private func submit() {
+        if rewindable, attachments.isEmpty, AgentCommand.isRewind(text) {
+            // Alma's own /rewind (AgentRewind.swift), not the agent's terminal one.
+            text = ""
+            onRewind()
+            return
+        }
         // A path with a space in it is quoted, so it stays one path.
         let paths = attachments.compactMap(\.path).map { $0.contains(" ") ? "\"\($0)\"" : $0 }
         var message = text.trimmingCharacters(in: .whitespacesAndNewlines)

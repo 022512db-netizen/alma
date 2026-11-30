@@ -29,6 +29,8 @@ type hdcState struct {
 	panes map[string]*hdcPaneSt
 	// drafts: the composer's text and attachments, per host:pane.
 	drafts map[string]*hdcDraft
+	// rewind: the Rewind dialog (hdc_rewind.go).
+	rewind hdcRewindSt
 }
 
 var (

@@ -209,3 +209,33 @@
 "Command" = "命令";
 "Show all %lld lines" = "展开全部（%lld 行）";
 "Show less" = "收起";
+
+/* Herdr: rewind a chat to before one of the user's messages
+   (agents/AgentRewind.kt), as iOS's AgentRewind.swift and the desktop's
+   herdr.rewind.* strings. */
+"Rewind" = "回退";
+"Rewinding…" = "正在回退…";
+"Rewind to here" = "回退到这里";
+"Restore code and conversation" = "恢复代码和对话";
+"Restore conversation" = "恢复对话";
+"Restore code" = "恢复代码";
+"Checking the code…" = "正在检查代码…";
+"The code hasn't changed since then." = "从那时起代码没有变化。";
+"%lld files go back (+%lld −%lld): %@" = "%1$lld 个文件将恢复 (+%2$lld −%3$lld)：%4$@";
+"This message can't be rewound to." = "无法回退到这条消息。";
+"This chat has nothing to rewind to yet." = "这个对话还没有可以回退的地方。";
+"Chats on another computer can't be rewound yet." = "暂时不能回退其他电脑上的对话。";
+"This chat's agent isn't running any more." = "这个对话的 Agent 已经不在运行了。";
+"Rewound the conversation and the code. Your message is back in the box." = "已回退对话和代码，你的消息已放回输入框。";
+"Rewound the conversation. Your message is back in the box." = "已回退对话，你的消息已放回输入框。";
+"The code is back as it was. %lld files changed." = "代码已恢复原样，%lld 个文件有变化。";
+"Update Alma on that computer to rewind its chats." = "请更新那台电脑上的 Alma，才能回退它的对话。";
+"The agent is working. Stop it, then rewind." = "Agent 正在工作，先停止它再回退。";
+"There's no snapshot of the code from then." = "没有那个时候的代码快照。";
+"That message isn't in the chat any more." = "这条消息已经不在对话里了。";
+"This agent's chats can't be rewound." = "这个 Agent 的对话不能回退。";
+"This chat can't be rewound." = "这个对话不能回退。";
+"Couldn't reach the agent's terminal." = "连不上 Agent 的终端。";
+"Couldn't rewind." = "回退失败。";
+"Lost touch with the computer while rewinding. Check the chat." = "回退时和电脑断开了连接，请查看对话。";
+"Rewind the chat and its code to before a message" = "把对话和代码回退到某条消息之前";

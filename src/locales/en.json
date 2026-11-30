@@ -5768,6 +5768,25 @@
         }
     },
     "herdr": {
+        "rewind": {
+            "title": "Rewind",
+            "action": "Rewind",
+            "busy": "Rewinding…",
+            "toHere": "Rewind to here",
+            "modeBoth": "Restore code and conversation",
+            "modeChat": "Restore conversation",
+            "modeCode": "Restore code",
+            "checking": "Checking the code…",
+            "noChanges": "The code hasn't changed since then.",
+            "changes": "{{count}} files go back (+{{add}} −{{del}}): {{paths}}",
+            "cannot": "This message can't be rewound to.",
+            "none": "This chat has nothing to rewind to yet.",
+            "remote": "Chats on another computer can't be rewound yet.",
+            "gone": "This chat's agent isn't running any more.",
+            "doneBoth": "Rewound the conversation and the code. Your message is back in the box.",
+            "doneChat": "Rewound the conversation. Your message is back in the box.",
+            "doneCode": "The code is back as it was. {{count}} files changed."
+        },
         "swarm": {
             "open": "Open the swarm",
             "untitled": "Swarm",

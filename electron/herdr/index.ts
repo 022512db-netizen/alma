@@ -42,6 +42,8 @@ import { HerdrArchive, resumableAgentOf, type ArchivedChat, type ArchivePane, ty
 import { HerdrPRs } from './prs';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
 import { OngoingScan } from './keep-going';
+import { checkpointFor, HerdrCheckpoints, type CheckpointChanges } from './checkpoints';
+import { agyRewindKeys, agyRowMatches, agySelectedRow, checkpointWindow, forkClaude, forkCodex, forkPi, rewindPoints, type RewindMode, type RewindPoint } from './rewind';
 import { legacyCount, migrate, migrationPlan, settledPlan, type MigrateSkipped, type MigrateState, type MoveWorkspace } from './migrate';
 import { AgentExits, backgroundWork, claimSweep, followKeepsAwake, herdrSharedDir, HerdrSleep, parsePs, pickSleepable, pidAlive, sideFolderMtime, sleepLimit, wakeTarget } from './sleep';
 import { alertText, type AlertSnapshot } from './alert-text';
@@ -428,6 +430,30 @@ async function openFilesOf(pids: number[]): Promise<Map<number, string[]>> {
     return parseLsofFiles(text);
 }
 
+export interface HerdrRewindInfo {
+    supported: boolean;
+    reason?: string;
+    /** The conversation can go back (the agent can be reopened on a cut session, or rewinds itself). */
+    conversation: boolean;
+    /** Alma has snapshots of this chat's worktree. */
+    code: boolean;
+    agent?: string;
+    /** `modes`: what this message can be rewound by, best first. */
+    points: { id: string; text: string; time?: string; images?: RewindPoint['images']; code: boolean; modes: RewindMode[] }[];
+}
+
+export interface HerdrRewindResult {
+    ok: true;
+    /** The message rewound to, for the composer. */
+    text: string;
+    images?: RewindPoint['images'];
+    conversation: boolean;
+    code: boolean;
+    session_id?: string;
+    /** Files the code rewind changed. */
+    files?: number;
+}
+
 export class HerdrService {
     readonly client: HerdrClient;
     /** herdr-core, which the new Herdr.app runs on; its IDs start with `hc:`. */
@@ -479,6 +505,10 @@ export class HerdrService {
     private exitsChecking = false;
     /** Panes whose agent is being restarted on purpose (/api/herdr/restart-agent). */
     readonly restarting = new Set<string>();
+    /** Snapshots of the worktrees agents work in, for rewinding code (checkpoints.ts). */
+    readonly checkpoints: HerdrCheckpoints;
+    /** One rewind per pane at a time. */
+    private readonly rewinding = new Map<string, Promise<HerdrRewindResult>>();
     /** The move into Herdr Core under way or last done (migrate.ts). */
     private migration: MigrateState | null = null;
     private migrationRun: Promise<MigrateState> | null = null;
@@ -568,6 +598,7 @@ export class HerdrService {
               });
         if (this.setup) this.hub.setSetup(() => this.setup!.state());
         this.images = new HerdrImageStore(path.join(options.dataDir, 'images'));
+        this.checkpoints = new HerdrCheckpoints(path.join(options.dataDir, 'checkpoints'));
         this.turnTitles = options.summarizeTurn ? new TurnTitles(options.summarizeTurn, undefined, path.join(options.dataDir, 'turn-titles.json')) : null;
         this.mutes = new HerdrMutes(path.join(options.dataDir, 'muted-workspaces.json'));
         this.pins = new HerdrPins(path.join(options.dataDir, 'pinned-tabs.json'));
@@ -869,6 +900,7 @@ export class HerdrService {
         else if (change.to === 'blocked') this.nameTurnForActivity(change.pane_id, 0);
         // The list's line follows the turn: named as it starts, again once it ends.
         this.namePaneTurn(change.pane_id, change.to === 'working' ? 1_500 : 0);
+        this.checkpointAt(change);
         this.followTask(change);
         if (!this.phoneSeen || !this.options.onAgentNeedsYou) return;
         if (change.to !== 'blocked' && !(change.to === 'done' && change.from === 'working')) return;
@@ -2233,6 +2265,187 @@ export class HerdrService {
         if (!file) return { error: 'transcript_not_found' };
         return { transcript: new HerdrTranscript(file, this.images), sessionId: s.value };
     }
+
+    /**
+     * Snapshots a local chat's worktree as a turn starts and as it ends, so
+     * its code can be rewound to where it stood before any message.
+     */
+    private checkpointAt(change: HerdrStatusChange): void {
+        const start = change.to === 'working' && change.from !== 'working' && change.from !== 'blocked';
+        const end = (change.to === 'idle' || change.to === 'done') && (change.from === 'working' || change.from === 'blocked');
+        if (!start && !end) return;
+        if (this.remoteAddress(change.pane_id)) return;
+        const p = this.paneSession(change.pane_id);
+        const cwd = p?.foreground_cwd || p?.cwd;
+        if (!cwd || !p?.agent) return;
+        this.checkpoints.snapshot(cwd).catch(err => console.warn(`[herdr] checkpoint of ${cwd} failed: ${err instanceof Error ? err.message : err}`));
+    }
+
+    /** The agent kind a pane's rewind goes by: omp's sessions read as pi's. */
+    private rewindAgent(p: PaneSession): string | null {
+        return p.agent === 'omp' ? 'omp' : (p.agent_session?.agent ?? p.agent ?? null);
+    }
+
+    /** What a chat can be rewound to (GET /api/herdr/rewind/points). */
+    async rewindInfo(paneId: string): Promise<HerdrRewindInfo> {
+        const p = this.paneSession(paneId);
+        if (!p) return { supported: false, reason: 'pane_not_found', conversation: false, code: false, points: [] };
+        if (this.remoteAddress(paneId)) return { supported: false, reason: 'remote', conversation: false, code: false, points: [] };
+        const agent = this.rewindAgent(p);
+        const conversation = isResumable(agent) || agent === 'agy';
+        const t = this.transcriptFor(paneId);
+        if ('error' in t) return { supported: false, reason: t.error, conversation, code: false, points: [] };
+        const cwd = p.foreground_cwd || p.cwd || null;
+        const [points, list] = await Promise.all([Promise.resolve().then(() => rewindPoints(t.transcript)), cwd ? this.checkpoints.list(cwd) : []]);
+        const agy = agent === 'agy';
+        const out = points.map(pt => {
+            const w = checkpointWindow(pt);
+            const code = !!checkpointFor(list, w.after, w.before);
+            // agy puts back the files it changed itself, so it always rewinds both;
+            // its conversation alone needs a snapshot of the code to keep.
+            const modes: RewindMode[] = agy
+                ? ['both', ...(list.length ? (['conversation'] as const) : []), ...(code ? (['code'] as const) : [])]
+                : [...(conversation && code ? (['both'] as const) : []), ...(conversation ? (['conversation'] as const) : []), ...(code ? (['code'] as const) : [])];
+            return { id: pt.id, text: pt.text, time: pt.time, images: pt.images, code, modes };
+        });
+        return { supported: conversation || out.some(x => x.code), conversation, code: list.length > 0, agent: agent ?? undefined, points: out };
+    }
+
+    /** What rewinding the code to before a message would change (GET /api/herdr/rewind/preview). */
+    async rewindPreview(paneId: string, messageId: string): Promise<CheckpointChanges | null> {
+        const found = this.rewindTarget(paneId, messageId);
+        if (!found.cwd) return null;
+        const w = checkpointWindow(found.point);
+        const cp = checkpointFor(await this.checkpoints.list(found.cwd), w.after, w.before);
+        return cp ? this.checkpoints.changes(found.cwd, cp.tree) : null;
+    }
+
+    private rewindTarget(paneId: string, messageId: string) {
+        const p = this.paneSession(paneId);
+        if (!p) throw new HerdrRpcError('pane_not_found', 'no such pane');
+        if (this.remoteAddress(paneId)) throw new HerdrRpcError('unsupported', "chats on another computer can't be rewound yet");
+        const t = this.transcriptFor(paneId);
+        if ('error' in t) throw new HerdrRpcError(t.error, 'the chat has no session to rewind');
+        const points = rewindPoints(t.transcript);
+        const index = points.findIndex(x => x.id === messageId);
+        if (index < 0) throw new HerdrRpcError('message_not_found', 'that message is not in the chat any more');
+        return { p, agent: this.rewindAgent(p), transcript: t.transcript, points, index, point: points[index], cwd: p.foreground_cwd || p.cwd || null };
+    }
+
+    /**
+     * Rewinds a chat to before one of the user's messages
+     * (POST /api/herdr/rewind): the conversation, the code, or both. The
+     * conversation goes on in a new session cut before the message; the
+     * message comes back for the composer.
+     */
+    rewind(paneId: string, messageId: string, mode: RewindMode): Promise<HerdrRewindResult> {
+        let run = this.rewinding.get(paneId);
+        if (run) return run;
+        run = this.rewindNow(paneId, messageId, mode).finally(() => {
+            this.rewinding.delete(paneId);
+            this.restarting.delete(paneId);
+            this.hub.kick();
+        });
+        this.rewinding.set(paneId, run);
+        return run;
+    }
+
+    private async rewindNow(paneId: string, messageId: string, mode: RewindMode): Promise<HerdrRewindResult> {
+        const found = this.rewindTarget(paneId, messageId);
+        const { agent, point, cwd } = found;
+        const log = (m: string) => console.log(`[herdr] rewind ${paneId}: ${m}`);
+        const wantCode = mode !== 'conversation';
+        const wantChat = mode !== 'code';
+        if (this.paneStatus(paneId) === 'working') throw new HerdrRpcError('agent_busy', `${agent ?? 'the agent'} is working; stop it first`);
+        let tree: string | null = null;
+        if (wantCode) {
+            const w = checkpointWindow(point);
+            tree = cwd ? (checkpointFor(await this.checkpoints.list(cwd), w.after, w.before)?.tree ?? null) : null;
+            // agy puts its own edits back; a snapshot only adds what it didn't track.
+            if (!tree && !(agent === 'agy' && wantChat)) throw new HerdrRpcError('no_checkpoint', 'no snapshot of the code from then');
+        }
+        if (wantChat && !(isResumable(agent) || agent === 'agy')) throw new HerdrRpcError('unsupported_agent', `${agent ?? 'this agent'} can't be rewound`);
+        const result: HerdrRewindResult = { ok: true, text: point.text, images: point.images, conversation: wantChat, code: wantCode };
+
+        if (!wantChat) {
+            const r = await this.checkpoints.restore(cwd!, tree!);
+            log(`code back to ${tree} (${r.changes.files} files)`);
+            return { ...result, files: r.changes.files };
+        }
+
+        if (this.sleep.has(paneId)) await this.wakePane(paneId);
+
+        if (agent === 'agy') {
+            // agy rewinds its own conversation, and puts back the files it changed since.
+            const keep = mode === 'conversation' && cwd ? await this.checkpoints.snapshot(cwd) : null;
+            if (mode === 'conversation' && !keep) throw new HerdrRpcError('unsupported', "agy can only rewind its conversation together with its files here");
+            await this.agyRewind(paneId, found.points.length - found.index, point.text);
+            if (keep) await this.checkpoints.restore(cwd!, keep.tree);
+            else if (tree && cwd) await this.checkpoints.restore(cwd, tree);
+            log(`agy rewound ${found.points.length - found.index} back (${mode})`);
+            return result;
+        }
+
+        const file = found.transcript.path;
+        const fork = found.transcript.format === 'codex' ? forkCodex(file, point.at) : found.transcript.format === 'pi' ? forkPi(file, point.id) : forkClaude(file, point.at);
+        log(`${agent} forked ${path.basename(file)} → ${path.basename(fork.file)}`);
+        const deps: RestartDeps = {
+            call: (m, q, t) => this.call(m, q, t),
+            kill: (pid, signal) => process.kill(pid, signal),
+            sleep: ms => new Promise(r => setTimeout(r, ms)),
+            log,
+        };
+        this.restarting.add(paneId);
+        let launch: Awaited<ReturnType<typeof sleepAgent>>;
+        try {
+            launch = await sleepAgent(deps, paneId);
+        } catch (err) {
+            fs.rmSync(fork.file, { force: true });
+            throw err;
+        }
+        let files: number | undefined;
+        if (tree && cwd) files = (await this.checkpoints.restore(cwd, tree)).changes.files;
+        await startSession(deps, paneId, { ...launch, session: fork.session });
+        // The chat follows the new session now, not once the agent's hook says so.
+        const report =
+            agent === 'claude'
+                ? claudeSessionReport(paneId, fork.sessionId)
+                : agent === 'codex'
+                  ? { pane_id: paneId, source: 'herdr:codex', agent: 'codex', seq: Date.now() * 1_000_000, agent_session_id: fork.sessionId }
+                  : piSessionReport(paneId, fork.sessionId, Date.now(), agent === 'omp' ? 'omp' : 'pi');
+        await this.call('pane.report_agent_session', report, 2_000).catch(err => log(`naming the new session failed: ${err}`));
+        log(`${agent} reopened at ${fork.sessionId}${files !== undefined ? `, ${files} files back` : ''}`);
+        return { ...result, session_id: fork.sessionId, files };
+    }
+
+    /** Drives agy's own /rewind to the message `back` from the end, checking the row it lands on. */
+    private async agyRewind(paneId: string, back: number, text: string): Promise<void> {
+        const send = (keys: string[]) => this.call('pane.send_keys', { pane_id: paneId, keys });
+        const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
+        const screen = async () =>
+            String(((await this.call('pane.read', { pane_id: paneId, source: 'visible' })) as { read?: { text?: string } })?.read?.text ?? '');
+        await send(['ctrl+u']);
+        await this.call('pane.send_text', { pane_id: paneId, text: '/rewind' });
+        await pause(300);
+        await send(['enter']);
+        let row: string | null = null;
+        for (let waited = 0; waited < 4_000 && row === null; waited += 250) {
+            await pause(250);
+            row = agySelectedRow(await screen());
+        }
+        if (row === null) throw new HerdrRpcError('rewind_failed', "agy's rewind list didn't open");
+        await send(agyRewindKeys(back));
+        await pause(300);
+        row = agySelectedRow(await screen());
+        if (!row || !agyRowMatches(row, text)) {
+            await send(['escape']);
+            throw new HerdrRpcError('rewind_failed', "agy's rewind list doesn't show that message where expected");
+        }
+        await send(['enter']);
+        await pause(800);
+        // The composer gets the message; agy's own input box stays empty.
+        await send(['ctrl+u']);
+    }
 }
 
 /**
@@ -3059,6 +3272,42 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         } catch (err) {
             const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
             console.warn(`[herdr] restart ${pane} failed: ${e.code} ${e.message}`);
+            res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
+        }
+    });
+
+    // Rewinding a chat to before one of the user's messages, as Claude Code's /rewind (rewind.ts).
+    app.get('/api/herdr/rewind/points', async (req: Request, res: Response) => {
+        const pane = String(req.query.pane ?? '');
+        if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected ?pane=' } });
+        try {
+            await svc.prepareTranscript(pane);
+            res.json(await svc.rewindInfo(pane));
+        } catch (err) {
+            res.json({ supported: false, reason: 'failed', conversation: false, code: false, points: [], error: { code: 'failed', message: String(err) } });
+        }
+    });
+    app.get('/api/herdr/rewind/preview', async (req: Request, res: Response) => {
+        const pane = String(req.query.pane ?? '');
+        const message = String(req.query.message ?? '');
+        if (!pane || !message) return res.status(400).json({ error: { code: 'bad_request', message: 'expected ?pane=&message=' } });
+        try {
+            res.json({ changes: await svc.rewindPreview(pane, message) });
+        } catch (err) {
+            const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('failed', String(err));
+            res.json({ changes: null, error: { code: e.code, message: e.message } });
+        }
+    });
+    app.post('/api/herdr/rewind', async (req: Request, res: Response) => {
+        const pane = typeof req.body?.pane_id === 'string' ? req.body.pane_id : '';
+        const message = typeof req.body?.message_id === 'string' ? req.body.message_id : '';
+        const mode = req.body?.mode === 'conversation' || req.body?.mode === 'code' ? req.body.mode : 'both';
+        if (!pane || !message) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane_id, message_id, mode?}' } });
+        try {
+            res.json(await svc.rewind(pane, message, mode));
+        } catch (err) {
+            const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('rewind_failed', err instanceof Error ? err.message : String(err));
+            console.warn(`[herdr] rewind ${pane} failed: ${e.code} ${e.message}`);
             res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
         }
     });

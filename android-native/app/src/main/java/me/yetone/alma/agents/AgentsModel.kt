@@ -1245,6 +1245,19 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
      *  sent) that may mean a transcript now exists. */
     fun nudge() { nudges += 1 }
 
+    /** The stream [follow] reads, while it does. */
+    private var stream: BackendSocket? = null
+
+    /** The chat was rewound (AgentRewind.kt): the agent goes on in a session
+     *  cut before a message, so what's shown is read again from it, in
+     *  place of the rows past the cut. Ends the stream on the old session. */
+    fun startOver() {
+        mustReplace = true
+        nudge()
+        val s = stream ?: return
+        CoroutineScope(Dispatchers.IO).launch { runCatching { s.close() } }
+    }
+
     /** Waits for a nudge, or a while in case none comes, before asking the
      *  computer again; the snapshot already says when anything happens. */
     private suspend fun waitForNudge() {
@@ -1366,6 +1379,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         // messages: past this much silence it is dropped, and the reload
         // fills in what came meanwhile.
         var ticks = false
+        stream = s
         try {
             while (true) {
                 // A stream that never ticked: a Mac too old to tick, or one
@@ -1401,6 +1415,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             throw e
         } catch (_: Throwable) {
         } finally {
+            if (stream === s) stream = null
             withContext(NonCancellable + Dispatchers.IO) { runCatching { s.close() } }
         }
         return false

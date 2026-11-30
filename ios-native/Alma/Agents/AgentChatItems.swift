@@ -252,6 +252,8 @@ private struct UserBubble: View {
     let item: HerdrChatItem
     @State private var selecting = false
     @Environment(\.herdrCites) private var cites
+    /// Rewind to before this message (AgentRewind.swift), where the chat can be.
+    @Environment(\.herdrRewind) private var rewind
 
     var body: some View {
         HStack {
@@ -279,6 +281,12 @@ private struct UserBubble: View {
                         .background(Theme.Bubble.user, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
                         .contextMenu {
                             MessageMenu(text: text) { selecting = true }
+                            // Not one still on its way: the Mac has no id for it yet.
+                            if let rewind, !item.id.hasPrefix("sending-") {
+                                Section {
+                                    Button("Rewind to here", systemImage: "arrow.counterclockwise") { rewind(item.id) }
+                                }
+                            }
                         } preview: {
                             MessagePreview(text: text, user: true)
                         }

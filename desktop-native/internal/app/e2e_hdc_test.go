@@ -56,6 +56,9 @@ var hdcFakePRs = `{"prs":{` +
 // hdcE2EFixture, when set, changes the fixture hdcE2ESetup serves.
 var hdcE2EFixture func(*hdcFixture)
 
+// hdcE2EMux adds routes to the fake host.
+var hdcE2EMux func(*http.ServeMux)
+
 // hdcE2ERPC, when set, hears each RPC the fake herdr host is sent.
 var hdcE2ERPC func(method string, params map[string]any)
 
@@ -332,7 +335,11 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 	if hdcE2EFixture != nil {
 		hdcE2EFixture(fx)
 	}
-	srv := hdcFakeHerdr(t, fx, hdcFakeSidebar(t))
+	more := []func(*http.ServeMux){hdcFakeSidebar(t)}
+	if hdcE2EMux != nil {
+		more = append(more, hdcE2EMux)
+	}
+	srv := hdcFakeHerdr(t, fx, more...)
 	b := herdr.NewChatBackend("local", srv.URL)
 	e := &hdcE2E{cur: "p1"}
 	sels := map[string]*hdcSel{}

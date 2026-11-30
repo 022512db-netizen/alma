@@ -421,6 +421,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			a.hdcSwarmStrip(c, p, ps)
 			a.hdcBarArea(c, p, s, ps, restart, bar, subagents, showsWorking, activity, turnStart, showScreen)
 			a.hdcComposer(c, p, s, ps, st, showScreen)
+			a.hdcRewindDialog(c, p, s) // hdc_rewind.go
 			hdcSessionInfo(c, p, st.Settings, st.Home)
 		})
 	})

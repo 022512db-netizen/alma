@@ -376,7 +376,7 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 				ui.Text(c, i18n.T("herdr.chat.sentWhileWorking", "Sent while working")).FontSize(11).TextColor(fg)
 			})
 		} else if it.Text != "" {
-			a.ux58UserActs(c, p, it, hov) // ux58_hdc_turn_footer.go
+			a.ux58UserActs(c, p, ps, it, hov) // ux58_hdc_turn_footer.go
 		}
 	})
 }
