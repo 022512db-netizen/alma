@@ -273,7 +273,7 @@ func (a *App) artHdBind(owner string) {
 // artHdTab is whether a tab is in a herdr chat's dock.
 func artHdTab(id string) bool {
 	switch id {
-	case artTabTools, artTabMentions:
+	case artTabMentions:
 		return false
 	}
 	return true

@@ -170,7 +170,7 @@ func (a *App) c1ArtResume(threadID, wsID string) {
 	if !s.open {
 		a.artSetOpen(true)
 	}
-	if rec.ActiveTab != "" {
+	if artKnownTab(rec.ActiveTab) {
 		s.tab = rec.ActiveTab
 	}
 	if i := rec.ActiveBrowserTab; len(rec.BrowserTabs) > 0 && s.brw.url == "" {

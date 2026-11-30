@@ -23,7 +23,6 @@ const (
 	artTabCommit   = "commit"
 	artTabTerminal = "terminal"
 	artTabPreview  = "preview"
-	artTabTools    = "tools"
 	artTabMentions = "mentions"
 	artTabOutputs  = "outputs" // out_panel.go
 )
@@ -127,7 +126,6 @@ type artState struct {
 	gitp    artGitState
 	diff    artDiffState
 	term    artTermState
-	tools   artToolsState
 	outputs outPanelSt // out_panel.go
 	brw     artBrowserState
 	ment    artMentionsState
@@ -301,10 +299,21 @@ func artSavedTab(wsID string) string {
 	var states map[string]struct {
 		ActiveTab string `json:"activeTab"`
 	}
-	if artPrefGet("alma:workspace-sidebar-states", &states) {
+	if artPrefGet("alma:workspace-sidebar-states", &states) && artKnownTab(states[wsID].ActiveTab) {
 		return states[wsID].ActiveTab
 	}
 	return ""
+}
+
+// artKnownTab is a tab the dock still has: one saved before it was removed
+// (Tools) would open an empty dock.
+func artKnownTab(id string) bool {
+	for _, t := range artAllTabs {
+		if t.id == id {
+			return true
+		}
+	}
+	return false
 }
 
 func artSaveTab(wsID, tab string) {
@@ -584,7 +593,6 @@ func (a *App) artWorkspaceBound() {
 	s.gitp.bind(a, s)
 	s.diff.bind(a, s)
 	s.term.bind(a, s)
-	s.tools.bind(a, s)
 	s.brw.bind(a, s)
 	s.ment.bind(a, s)
 }
@@ -600,7 +608,6 @@ func (a *App) artWorkspaceLeft() {
 	s.gitp.leave(a, s)
 	s.diff.leave(a, s)
 	s.term.leave(a, s)
-	s.tools.leave(a, s)
 	s.brw.leave(a, s)
 	s.ment.leave(a, s)
 }

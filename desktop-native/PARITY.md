@@ -113,7 +113,7 @@ Legend: `[x]` done and verified on mac1 · `[~]` partial · `[ ]` not started.
 - [x] Tool rows (bash, edit, read, MCP) with expanded detail (1.1–1.6%; bash/read list offset in backlog)
 - [x] Task/subagent block, live PTC, tool images (rail only), TaskOutput merge, resume as new run, task-status polling (tk_task.go, TestE2ETkTask)
 - [x] Pending approval cards, approval modal, ask-user-question card (ask states >2% from 1-DIP composer offset)
-- [x] Tool runs panel (artifacts_tools.go; TestE2EArtifactsTools)
+- [-] Tool runs panel — removed 2026-11-30: it repeated the chat's own tool rows as raw JSON cards
 
 ## 6. Settings tabs
 - [x] General (all 11 cards, tool/vision model picker with search, keyboard and test; ≈1.7% diff vs Electron). Stubs: tray visibility, login item, app icon (mygo has no API yet; applied on launch)

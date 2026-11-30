@@ -464,6 +464,12 @@ func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outF
 	})
 }
 
+// artToolActive is a tool part still running: its input streaming or
+// waiting on output.
+func artToolActive(state string) bool {
+	return state == "input-streaming" || state == "input-available"
+}
+
 // outKind sorts a file into the families its badge is tinted by.
 func outKind(name string) (label string, kind int) {
 	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(name), "."))

@@ -34,7 +34,6 @@ var artAllTabs = []artTab{
 	{artTabCommit, "artifactsUi.tabCommit", "Commit", artIGitCommitHorizontal},
 	{artTabTerminal, "artifactsUi.tabTerminal", "Terminal", artITerminal},
 	{artTabPreview, "artifactsUi.tabBrowser", "Browser", artIGlobe},
-	{artTabTools, "artifactsUi.tabTools", "Tools", artIWrench},
 	{artTabOutputs, "outputs.files", "Outputs", outIPanel},
 	{artTabMentions, "mentions.tab", "Mentions", artIAtSign},
 }
@@ -215,8 +214,8 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 	op = box.AnimateWith(artOpacityKey{}, op, artAnimDuration, twEaseOut)
 	// The content is laid out at the width the dock settles at, not the
 	// animated one, and the box clips it (the TSX's overflow-hidden): a
-	// reflow of every tab's contents at each frame's width (the Tools tab's
-	// cards, the file tree, the terminal grid) is what made the open and
+	// reflow of every tab's contents at each frame's width (the file tree,
+	// the terminal grid) is what made the open and
 	// close animation drop frames on a big thread. Dragging the edge jumps
 	// the width (box.Jump), so there the two are the same.
 	cw := artContentWidth(w, effW)
@@ -285,8 +284,6 @@ func (a *App) artContent(c *ui.Context, p *theme.Palette, s *artState) {
 			a.artChangesTab(c, p, s)
 		case artTabCommit:
 			a.artCommitTabSafe(c, p, s)
-		case artTabTools:
-			a.artToolsTab(c, p, s)
 		case artTabMentions:
 			a.artMentionsTab(c, p, s)
 		case artTabOutputs:

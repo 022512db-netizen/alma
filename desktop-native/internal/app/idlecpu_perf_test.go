@@ -92,7 +92,7 @@ func TestBigThreadIdle(t *testing.T) {
 	if os.Getenv("MYGO_PERF") == "" {
 		t.Skip("MYGO_PERF not set")
 	}
-	modes := []string{"bottom", "top", "stuck", "rails", "tools", "hover"}
+	modes := []string{"bottom", "top", "stuck", "rails", "hover"}
 	for _, mode := range modes {
 		if k := os.Getenv("TL_MODE"); k != "" && k != mode {
 			continue
@@ -116,9 +116,6 @@ func TestBigThreadIdle(t *testing.T) {
 			for _, st := range a.msgState().segs {
 				st.timeline = true
 			}
-			tt.Frame()
-		case "tools":
-			a.artS().open, a.artS().tab = true, artTabTools
 			tt.Frame()
 		case "hover":
 			for x := 0; x < 20; x++ {

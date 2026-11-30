@@ -204,7 +204,7 @@ func TestBigThreadFrames(t *testing.T) {
 	}
 	tlTools, tlBashLines = 52, 30
 	defer func() { tlTools, tlBashLines = 0, 30 }()
-	for _, mode := range []string{"plain", "tools", "rails"} {
+	for _, mode := range []string{"plain", "rails"} {
 		if k := os.Getenv("TL_MODE"); k != "" && k != mode {
 			continue
 		}
@@ -218,10 +218,6 @@ func TestBigThreadFrames(t *testing.T) {
 		tt.Frame()
 		tt.Advance(time.Second)
 		switch mode {
-		case "tools":
-			a.artOpen(artTabTools)
-			s := a.artS()
-			s.threadID, s.wsID = "t0", "w0" // what artBind's fetch brings
 		case "rails":
 			for _, st := range a.msgState().segs {
 				st.timeline = true
@@ -229,10 +225,6 @@ func TestBigThreadFrames(t *testing.T) {
 		}
 		tt.Frame()
 		tt.Advance(time.Second)
-		if mode == "tools" && !tt.HasText("Tool Runs") {
-			s := a.artS()
-			t.Fatalf("the Tools tab is not showing: open=%v tab=%q visible=%v ws=%q th=%q cur=%q texts=%q", s.open, s.tab, s.contentVisible, s.wsID, s.threadID, a.current, tt.Texts()[:min(40, len(tt.Texts()))])
-		}
 		var idles, scrolls []time.Duration
 		for i := 0; i < 20; i++ {
 			start := time.Now()
@@ -245,9 +237,6 @@ func TestBigThreadFrames(t *testing.T) {
 				dy = 120
 			}
 			tt.Wheel(500, 450, 0, dy)
-			if mode == "tools" {
-				tt.Wheel(1300, 450, 0, dy)
-			}
 			start := time.Now()
 			tt.Frame()
 			scrolls = append(scrolls, time.Since(start))
