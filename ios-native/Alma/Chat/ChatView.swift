@@ -119,9 +119,17 @@ struct ChatView: View {
     /// finished a reply since they were last read (New Replies), so work
     /// done elsewhere shows from inside a chat (Discord: Been). Tapping it
     /// goes back to the list, where they wait on top.
-    @ViewBuilder private var backReplies: some View {
-        let n = sizeClass == .compact && !OrientationLock.isDuo
+    private var otherUnseenReplies: Int {
+        sizeClass == .compact && !OrientationLock.isDuo
             ? app.unseenReplies.keys.filter { $0 != model.threadId }.count : 0
+    }
+    /// The title capsule is a leading bar item on a phone (see the toolbar).
+    private var titleOnLeading: Bool { sizeClass == .compact }
+    @ViewBuilder private var placedTitle: some View {
+        if titleOnLeading { titleButton.fixedSize(horizontal: true, vertical: false) } else { titleButton }
+    }
+    @ViewBuilder private var backReplies: some View {
+        let n = otherUnseenReplies
         if n > 0 {
             Button {
                 Haptics.selection()
@@ -143,7 +151,8 @@ struct ChatView: View {
         // Amp's header: the name in a glass capsule, and under it the
         // project, the model and the pin as marked tokens.
         TitleCapsule(title: ChatThread.displayTitle(model.title),
-                     maxWidth: Self.titleRoom(paneWidth: paneWidth, trailing: trailingButtons),
+                     maxWidth: Self.titleRoom(paneWidth: paneWidth, trailing: trailingButtons)
+                        - (titleOnLeading && otherUnseenReplies > 0 ? Self.repliesWidth : 0),
                      action: {
                          Haptics.selection()
                          showModelPicker = true
@@ -188,6 +197,8 @@ struct ChatView: View {
     static let trailingSide: CGFloat = 88
     /// Each trailing circle after the first, in the shared glass.
     static let trailingCircle: CGFloat = 60
+    /// The New Replies dot and count beside the back button, with its gap.
+    static let repliesWidth: CGFloat = 48
 
     /// A message said out loud gets its reply read out, once the turn is
     /// over and her last words have landed (VoiceOut).
@@ -1109,13 +1120,28 @@ struct ChatView: View {
             // ChatGPT-style: the title is the model switch. Alma's own
             // conversation has her at the top instead. The capsule is its
             // own glass: no shared bar platter behind it.
+            //
+            // On a phone it is a leading item, beside the back button, not
+            // the principal one: during a back swipe the bar's items hold
+            // still and fade while the principal slides off with the page,
+            // so the capsule left the back button behind and ran under the
+            // trailing glass (Discord: Been, "< 键貌似被分离出来了"). As a
+            // leading item the back button, capsule and trailing glass go
+            // together. Drawn where it was: the principal already sat flush
+            // against the back button. A leading item is offered next to no
+            // width, so the capsule takes its own (still capped by the
+            // room), and an empty principal keeps the bar from drawing the
+            // navigation title as text there.
+            ToolbarItem(placement: .topBarLeading) { backReplies }
             if #available(iOS 26.0, *) {
-                ToolbarItem(placement: .principal) { if !personalChat { titleButton } }
+                ToolbarItem(placement: titleOnLeading ? .topBarLeading : .principal) { if !personalChat { placedTitle } }
                     .sharedBackgroundVisibility(.hidden)
             } else {
-                ToolbarItem(placement: .principal) { if !personalChat { titleButton } }
+                ToolbarItem(placement: titleOnLeading ? .topBarLeading : .principal) { if !personalChat { placedTitle } }
             }
-            ToolbarItem(placement: .topBarLeading) { backReplies }
+            if titleOnLeading && !personalChat {
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 // Only once the chat has delegated: most never do.
                 if model.hasSubagentCalls {

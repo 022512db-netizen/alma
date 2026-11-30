@@ -168,10 +168,13 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
     }
 
     /// The title capsule's glass: the tallest of the bars' elements that
-    /// read as the chat's title (the capsule's own text is its glass).
+    /// read as the chat's title — the capsule's button (a leading item on a
+    /// phone), or its text where the capsule is the principal item.
     private func glassHeight(_ app: XCUIApplication) -> CGFloat {
-        let texts = app.navigationBars.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '魔兽永恒术士'"))
-        return texts.allElementsBoundByIndex.filter { $0.exists }.map { $0.frame.height }.max() ?? 0
+        func title() -> NSPredicate { NSPredicate(format: "label BEGINSWITH '魔兽永恒术士'") }
+        let found = app.navigationBars.staticTexts.matching(title()).allElementsBoundByIndex
+            + app.navigationBars.buttons.matching(title()).allElementsBoundByIndex
+        return found.filter { $0.exists }.map { $0.frame.height }.max() ?? 0
     }
 
     /// How many capsule-wide buttons the bars show on screen.
