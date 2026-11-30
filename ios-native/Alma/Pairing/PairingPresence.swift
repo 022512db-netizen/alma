@@ -1,0 +1,59 @@
+// Whether a paired computer the phone is not showing is online, for the
+// dots in Settings → Your Devices (Discord: jjb). The phone keeps one tunnel,
+// to the device on screen; for the others it asks the relay. A desktop with
+// Remote Access keeps a socket on the relay while it runs, so the relay
+// answers a request for one that is away itself, with a 502 that carries
+// `x-alma-tunnel-offline`; any other answer came from the desktop (which
+// turns away a plain request on an E2E pairing with a 403) and means it is
+// there. A LAN pairing is asked for /api/health directly.
+
+import Foundation
+
+enum PairingPresence: Equatable, Sendable {
+    case online, offline
+}
+
+enum PairingPresenceProbe {
+    static let offlineHeader = "x-alma-tunnel-offline"
+    static let timeout: TimeInterval = 8
+
+    /// The URL the probe asks: the relay's client path for the pairing's
+    /// routing token, or the LAN server's health check.
+    static func url(for link: PairingLink) -> URL? {
+        if link.e2e {
+            guard var comps = URLComponents(url: link.target, resolvingAgainstBaseURL: false) else { return nil }
+            comps.scheme = comps.scheme == "http" || comps.scheme == "ws" ? "http" : "https"
+            comps.path = "/c/\(RelayCrypto.routingToken(code: link.code))/__alma_presence__"
+            comps.query = nil
+            comps.fragment = nil
+            return comps.url
+        }
+        return link.target.appendingPathComponent("api/health")
+    }
+
+    /// What an answer says. nil: the request did not get an answer (no
+    /// network, the relay unreachable): nothing is known.
+    static func classify(e2e: Bool, status: Int?, offlineHeader: Bool) -> PairingPresence? {
+        guard let status else { return e2e ? nil : .offline }
+        if e2e { return offlineHeader ? .offline : .online }
+        return (200..<300).contains(status) ? .online : .offline
+    }
+
+    static func probe(_ link: PairingLink) async -> PairingPresence? {
+        guard let url = url(for: link) else { return nil }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        req.httpMethod = "GET"
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = timeout
+        config.timeoutIntervalForResource = timeout
+        let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
+        do {
+            let (_, resp) = try await session.data(for: req)
+            let http = resp as? HTTPURLResponse
+            return classify(e2e: link.e2e, status: http?.statusCode, offlineHeader: http?.value(forHTTPHeaderField: offlineHeader) != nil)
+        } catch {
+            return classify(e2e: link.e2e, status: nil, offlineHeader: false)
+        }
+    }
+}

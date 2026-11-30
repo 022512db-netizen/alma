@@ -37,7 +37,19 @@ import me.yetone.alma.artifacts.TerminalFont
 import me.yetone.alma.artifacts.TerminalScheme
 import me.yetone.alma.design.*
 import me.yetone.alma.pairing.Pairing
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Row
 import me.yetone.alma.pairing.PairingView
+import me.yetone.alma.pairing.PairingPresence
+import me.yetone.alma.pairing.PairingPresenceProbe
 import me.yetone.alma.relay.TunnelRoute
 import me.yetone.alma.support.L10n
 import me.yetone.alma.support.DevFlags
@@ -154,6 +166,17 @@ private fun SettingsRoot(
     @Suppress("UNUSED_VARIABLE") val schemeTick = TerminalScheme.changed
     val fontTitle = TerminalFont.current.title
     val schemeTitle = TerminalScheme.title(TerminalScheme.choice)
+    // The other paired devices: online or not, as the relay last said; asked
+    // now and every 20 s while Settings is open (Discord: jjb).
+    val presence = remember { mutableStateMapOf<String, PairingPresence>() }
+    LaunchedEffect(pairings.map { it.id }, current?.id) {
+        while (isActive) {
+            val others = pairings.filter { it.id != current?.id }
+            val answers = coroutineScope { others.map { p -> async { p.id to PairingPresenceProbe.probe(p.link) } }.awaitAll() }
+            for ((id, state) in answers) if (state == null) presence.remove(id) else presence[id] = state
+            delay(20_000)
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
         Column(
@@ -184,7 +207,16 @@ private fun SettingsRoot(
                             Spacer(Modifier.width(SettingsGrid.rowGapX))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SettingsGrid.subtitleGapY)) {
                                 T(p.title, IosFont.body, Theme.Text.primary, maxLines = 1)
-                                if (active) StatusText(app)
+                                val state = presence[p.id]
+                                if (active) Row(verticalAlignment = Alignment.CenterVertically) {
+                                    PresenceDot(statusDot(app))
+                                    Spacer(Modifier.width(5.dp))
+                                    StatusText(app)
+                                } else if (state != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                                    PresenceDot(if (state == PairingPresence.Online) Sys.green else Sys.gray3)
+                                    Spacer(Modifier.width(5.dp))
+                                    T(if (state == PairingPresence.Online) "Online" else "Offline", IosFont.footnote, Sys.secondaryLabel, maxLines = 1)
+                                }
                                 else T("Paired ${dateOnly(p.pairedAt)}", IosFont.footnote, Sys.secondaryLabel, maxLines = 1)
                             }
                             // HStack(spacing: 12) around Spacer(minLength: 8).
@@ -337,6 +369,19 @@ private fun SettingsRoot(
             trailing = { NavTextButton("Done") { dismiss() } },
         )
     }
+}
+
+/** The current device's dot: green connected, yellow connecting, grey offline. */
+@Composable
+private fun statusDot(app: AppModel): Color = when (app.status) {
+    ConnectionStatus.Online -> Sys.green
+    ConnectionStatus.Connecting -> Sys.yellow
+    else -> Sys.gray3
+}
+
+@Composable
+private fun PresenceDot(color: Color) {
+    Box(Modifier.size(7.dp).background(color, CircleShape))
 }
 
 @Composable

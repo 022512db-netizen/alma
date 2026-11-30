@@ -22,6 +22,39 @@ struct SettingsView: View {
     /// The Mac a Forget is waiting to be confirmed for.
     @State private var forgetting: Pairing?
     @State private var adding = false
+    /// The other paired devices: online or not, as the relay last said.
+    @State private var presence: [String: PairingPresence] = [:]
+
+    /// The current device's dot: green connected, yellow connecting,
+    /// grey offline (Discord: jjb).
+    private var statusDot: Color {
+        switch app.status {
+        case .online: .green
+        case .connecting: .yellow
+        case .offline, .unpaired: Color(.systemGray3)
+        }
+    }
+
+    private func presenceDot(_ color: Color) -> some View {
+        Circle().fill(color).frame(width: 7, height: 7).accessibilityHidden(true)
+    }
+
+    /// Asks the relay about the devices not on screen, now and every 20 s
+    /// while Settings is open.
+    private func watchPresence() async {
+        while !Task.isCancelled {
+            let others = app.pairings.filter { $0.id != app.pairing?.id }
+            await withTaskGroup(of: (String, PairingPresence?).self) { group in
+                for p in others {
+                    group.addTask { (p.id, await PairingPresenceProbe.probe(p.link)) }
+                }
+                for await (id, state) in group {
+                    presence[id] = state
+                }
+            }
+            try? await Task.sleep(for: .seconds(20))
+        }
+    }
 
     private var statusText: Text {
         switch app.status {
@@ -72,7 +105,16 @@ struct SettingsView: View {
                                 VStack(alignment: .leading, spacing: SettingsGrid.subtitleGapY) {
                                     Text(p.title).foregroundStyle(Theme.Text.primary).lineLimit(1)
                                     if p.id == app.pairing?.id {
-                                        statusText.font(.footnote).lineLimit(1)
+                                        HStack(spacing: 5) {
+                                            presenceDot(statusDot)
+                                            statusText.font(.footnote).lineLimit(1)
+                                        }
+                                    } else if let state = presence[p.id] {
+                                        HStack(spacing: 5) {
+                                            presenceDot(state == .online ? .green : Color(.systemGray3))
+                                            Text(state == .online ? "Online" : "Offline")
+                                                .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                                        }
                                     } else {
                                         Text("Paired \(p.pairedAt.formatted(date: .abbreviated, time: .omitted))")
                                             .font(.footnote).foregroundStyle(.secondary)
@@ -277,6 +319,8 @@ struct SettingsView: View {
             await app.refreshNotificationStatus()
             await update
         }
+        // Restarts when a device is added, forgotten or switched to.
+        .task(id: app.pairings.map(\.id) + [app.pairing?.id ?? ""]) { await watchPresence() }
         // No `.preferredColorScheme` here: the window's override (Appearance)
         // already reaches this sheet, and a nil one would leave it pinned.
     }

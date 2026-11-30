@@ -1,0 +1,31 @@
+import XCTest
+@testable import Alma
+
+/// The dots in Settings → Your Devices (Discord: jjb).
+final class PairingPresenceTests: XCTestCase {
+    func testE2EAsksTheRelayForTheRoutingToken() {
+        let link = PairingLink(target: URL(string: "https://relay.alma.now")!, e2e: true, code: "abc123")
+        let url = PairingPresenceProbe.url(for: link)
+        XCTAssertEqual(url?.absoluteString, "https://relay.alma.now/c/\(RelayCrypto.routingToken(code: "abc123"))/__alma_presence__")
+        // The code itself never leaves the phone.
+        XCTAssertFalse(url!.absoluteString.contains("abc123"))
+    }
+
+    func testLANAsksHealth() {
+        let link = PairingLink(target: URL(string: "http://192.168.1.5:23001")!, e2e: false, code: "")
+        XCTAssertEqual(PairingPresenceProbe.url(for: link)?.absoluteString, "http://192.168.1.5:23001/api/health")
+    }
+
+    func testClassify() {
+        // The relay's own 502 for a desktop that is away.
+        XCTAssertEqual(PairingPresenceProbe.classify(e2e: true, status: 502, offlineHeader: true), .offline)
+        // The desktop turning away a plain request: it is there.
+        XCTAssertEqual(PairingPresenceProbe.classify(e2e: true, status: 403, offlineHeader: false), .online)
+        // A 502 the desktop sent itself is still the desktop.
+        XCTAssertEqual(PairingPresenceProbe.classify(e2e: true, status: 502, offlineHeader: false), .online)
+        // No answer from the relay: unknown, not offline.
+        XCTAssertNil(PairingPresenceProbe.classify(e2e: true, status: nil, offlineHeader: false))
+        XCTAssertEqual(PairingPresenceProbe.classify(e2e: false, status: 200, offlineHeader: false), .online)
+        XCTAssertEqual(PairingPresenceProbe.classify(e2e: false, status: nil, offlineHeader: false), .offline)
+    }
+}

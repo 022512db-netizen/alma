@@ -356,6 +356,7 @@
 "OK" = "好";
 "Off" = "关";
 "Offline" = "离线";
+"Online" = "在线";
 "On" = "开";
 "On your computer, open Alma → Settings → Remote Access." = "在电脑上打开 Alma → 设置 → 远程访问。";
 "On your local Wi-Fi" = "在本地 Wi-Fi 中";
