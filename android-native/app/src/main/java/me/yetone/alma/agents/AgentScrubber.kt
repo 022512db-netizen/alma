@@ -39,7 +39,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -56,7 +59,13 @@ import me.yetone.alma.design.LocalReduceMotion
 import me.yetone.alma.design.Motion
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
-import me.yetone.alma.design.floatingChrome
+import me.yetone.alma.design.LocalDark
+import me.yetone.alma.design.LocalHaze
+import me.yetone.alma.design.hasSource
+import me.yetone.alma.design.softShadow
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import me.yetone.alma.design.semibold
 import me.yetone.alma.design.medium
 import me.yetone.alma.support.Haptics
@@ -70,6 +79,38 @@ private val ColumnWidth = 30.dp
 private val Gap = 4.dp
 private val Pad = 6.dp
 private val HeaderHeight = 22.dp
+private val Radius = 20.dp
+
+/**
+ * Liquid Glass for the scrubber, lighter than `floatingChrome`: the list
+ * shows through, blurred, under a thin tint, with a bright rim along the
+ * top and a soft lift, so it floats over the page rather than sitting on it
+ * as a slab. With nothing to blur (no source, or Android before 12) a pane
+ * of the same tone stands in.
+ */
+private fun Modifier.scrubGlass(shape: Shape): Modifier = composed {
+    val dark = LocalDark.current
+    val state = LocalHaze.current
+    val base = if (dark) Color(0xFF1B1E23) else Color.White
+    val lifted = this.softShadow(shape, if (dark) 0.3f else 0.08f, 24.dp, 8.dp).clip(shape)
+    val pane = if (state != null && state.hasSource) lifted.hazeEffect(
+        state,
+        HazeStyle(
+            backgroundColor = if (dark) Theme.Surface.background else base,
+            tints = listOf(HazeTint(base.copy(alpha = if (dark) 0.42f else 0.5f))),
+            blurRadius = 20.dp,
+            noiseFactor = 0f,
+        ),
+    ) else lifted.background(base.copy(alpha = 0.94f))
+    pane.border(
+        1.dp,
+        Brush.verticalGradient(
+            if (dark) listOf(Color.White.copy(alpha = 0.2f), Color.White.copy(alpha = 0.05f))
+            else listOf(Color.White.copy(alpha = 0.9f), Color.Black.copy(alpha = 0.05f)),
+        ),
+        shape,
+    )
+}
 
 /** Project names over their columns; none when the times are the only
  *  column. */
@@ -169,8 +210,7 @@ internal fun AgentScrubber(
                             val x = max(12.dp.roundToPx(), (panelX - 10.dp).roundToPx() - p.width)
                             layout(c.maxWidth, c.maxHeight) { p.place(x, (c.maxHeight - p.height) / 2) }
                         }
-                            .shadow(10.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.15f), spotColor = Color.Black.copy(alpha = 0.15f))
-                            .floatingChrome(CircleShape)
+                            .scrubGlass(CircleShape)
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                         maxLines = 1,
                     )
@@ -235,13 +275,11 @@ private fun ScrubPanel(
 ) {
     val head = scrubHead(grid)
     val peak = max(grid.counts.maxOfOrNull { r -> r.drop(1).maxOrNull() ?: 0 } ?: 0, 1).toFloat()
-    val square = min((rowHeight - 10.dp).value, (ColumnWidth - 12.dp).value).dp
-    val shape = RoundedCornerShape(14.dp)
+    val square = min((rowHeight - 12.dp).value, (ColumnWidth - 14.dp).value).dp
+    val shape = RoundedCornerShape(Radius)
     fun rowY(r: Int): Dp = Pad + head + rowHeight * r
     Box(
-        Modifier.size(width, height)
-            .shadow(18.dp, shape, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f))
-            .floatingChrome(shape),
+        Modifier.size(width, height).scrubGlass(shape),
     ) {
         val accent = Theme.accent
         val primary = Theme.Text.primary
@@ -250,7 +288,7 @@ private fun ScrubPanel(
             val y by animateFloatAsState(rowY(cell.row).value, if (reduceMotion) snap() else tween(90, easing = Motion.move), label = "scrub-lit")
             Box(
                 Modifier.offset(Pad, y.dp).size(width - Pad * 2, rowHeight)
-                    .background(primary.copy(alpha = 0.08f), RoundedCornerShape(7.dp)),
+                    .background(primary.copy(alpha = 0.07f), RoundedCornerShape(min((Radius - Pad).value, rowHeight.value / 2).dp)),
             )
         }
         grid.columns.forEachIndexed { c, col ->
@@ -289,10 +327,10 @@ private fun ScrubPanel(
                         if (n == 0) {
                             Box(Modifier.size(3.dp).background(secondary.copy(alpha = 0.3f), CircleShape))
                         } else {
-                            val sq = RoundedCornerShape(4.dp)
+                            val sq = RoundedCornerShape(square * 0.3f)
                             Box(
                                 Modifier.size(square)
-                                    .background(accent.copy(alpha = 0.3f + 0.7f * n / peak), sq)
+                                    .background(accent.copy(alpha = 0.22f + 0.6f * n / peak), sq)
                                     .then(if (cell == ScrubCell(r, c)) Modifier.border(1.5.dp, primary, sq) else Modifier),
                             )
                         }

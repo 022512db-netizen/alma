@@ -34,6 +34,8 @@ import me.yetone.alma.design.LocalDark
 import me.yetone.alma.design.Motion
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
+import me.yetone.alma.design.ProvideGlass
+import me.yetone.alma.design.glassSource
 import me.yetone.alma.design.foldingRows
 import me.yetone.alma.design.foldingSection
 import me.yetone.alma.design.rememberSectionFolds
@@ -130,10 +132,12 @@ class AgentsTimelineShotTest {
         rule.mainClock.autoAdvance = false
         rule.setContent {
             CompositionLocalProvider(LocalDark provides dark) {
-                run {
+                // The page's blur source, as NavStack gives every page: the
+                // scrubber's glass blurs the list under it.
+                ProvideGlass {
                     val folds = rememberSectionFolds()
                     Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
-                        LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), state = list, contentPadding = PaddingValues(top = 8.dp, bottom = 80.dp)) {
+                        LazyColumn(Modifier.fillMaxSize().glassSource().statusBarsPadding(), state = list, contentPadding = PaddingValues(top = 8.dp, bottom = 80.dp)) {
                             item("needs-you") {
                                 Column(foldingSection()) {
                                     FoldHeader("Needs You", needs.size, false) {}

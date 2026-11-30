@@ -20,6 +20,9 @@ struct AgentScrubber: View {
     private static let gap: CGFloat = 4
     private static let pad: CGFloat = 6
     private static let headerHeight: CGFloat = 22
+    private static let radius: CGFloat = 20
+    /// Real Liquid Glass; before it, the thin material stands in.
+    private static var glass: Bool { if #available(iOS 26.1, *) { true } else { false } }
 
     /// Project names over their columns; none when the times are the only
     /// column.
@@ -116,16 +119,18 @@ struct AgentScrubber: View {
     private func panel(_ layout: Layout) -> some View {
         let f = layout.frame
         let peak = Double(max(grid.counts.flatMap { $0.dropFirst() }.max() ?? 0, 1))
-        let square = min(layout.rowHeight - 10, Self.columnWidth - 12)
+        let square = min(layout.rowHeight - 12, Self.columnWidth - 14)
         return ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(.regularMaterial)
+            // Liquid Glass (a light material before iOS 26.1): the list
+            // shows through it, so it floats over the page, not on a slab.
+            Color.clear
                 .frame(width: f.width, height: f.height)
-                .shadow(color: .black.opacity(0.18), radius: 18, y: 6)
+                .floatingChrome(RoundedRectangle(cornerRadius: Self.radius, style: .continuous), interactive: false, clear: !Self.glass)
+                .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
                 .offset(x: f.minX, y: f.minY)
             if let cell {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Theme.Text.primary.opacity(0.08))
+                RoundedRectangle(cornerRadius: min(Self.radius - Self.pad, layout.rowHeight / 2), style: .continuous)
+                    .fill(Theme.Text.primary.opacity(0.07))
                     .frame(width: f.width - 2 * Self.pad, height: layout.rowHeight)
                     .offset(x: f.minX + Self.pad, y: rowY(cell.row, layout))
                     .animation(reduceMotion ? nil : .timingCurve(0.77, 0, 0.175, 1, duration: 0.09), value: cell)
@@ -165,11 +170,11 @@ struct AgentScrubber: View {
                             if n == 0 {
                                 Circle().fill(Theme.Text.secondary.opacity(0.3)).frame(width: 3, height: 3)
                             } else {
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .fill(Theme.accent.opacity(0.3 + 0.7 * Double(n) / peak))
+                                RoundedRectangle(cornerRadius: square * 0.3, style: .continuous)
+                                    .fill(Theme.accent.opacity(0.22 + 0.6 * Double(n) / peak))
                                     .overlay {
                                         if cell == Cell(row: r, column: c) {
-                                            RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Theme.Text.primary, lineWidth: 1.5)
+                                            RoundedRectangle(cornerRadius: square * 0.3, style: .continuous).strokeBorder(Theme.Text.primary, lineWidth: 1.5)
                                         }
                                     }
                                     .frame(width: square, height: square)
@@ -207,7 +212,8 @@ struct AgentScrubber: View {
                 .lineLimit(1)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
-                .background(Capsule().fill(.regularMaterial).shadow(color: .black.opacity(0.15), radius: 10, y: 3))
+                .floatingChrome(Capsule(), interactive: false, clear: !Self.glass)
+                .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
                 .fixedSize()
                 .frame(width: max(f.minX - 10, 0), alignment: .trailing)
                 .position(x: max(f.minX - 10, 0) / 2 + 2, y: y)
