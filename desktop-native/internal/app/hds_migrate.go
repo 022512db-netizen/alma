@@ -157,7 +157,7 @@ func (a *App) hdsMigrateNote(c *ui.Context, p *theme.Palette, sel hdsSel) {
 					ui.Text(c, fmt.Sprintf("+%d", len(left)-i)).FontSize(textXs).LineHeight(1.5).TextColor(muted)
 					break
 				}
-				ui.Text(c, sk.Title+" · "+hdsMigrateWhy(sk.Reason)).FontSize(textXs).LineHeight(1.5).TextColor(muted).MaxLines(1).Ellipsis("…")
+				hdsMigrateLine(c, p, a, sel, i, sk)
 			}
 		}
 		if !m.Running && !m.Auto && m.CanStart() {
@@ -170,4 +170,36 @@ func (a *App) hdsMigrateNote(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			}
 		}
 	})
+}
+
+// hdsMigrateLine is a chat that stayed: its workspace, its title and why.
+// Clicked, it opens the chat, so the user can find it.
+func hdsMigrateLine(c *ui.Context, p *theme.Palette, a *App, sel hdsSel, i int, sk herdr.MigrateSkipped) {
+	text := hdsMigrateLineText(sel.State.Snapshot, sk)
+	pane := sel.State.Snapshot.FindPane(sk.PaneID)
+	if pane == nil {
+		ui.Text(c, text).FontSize(textXs).LineHeight(1.5).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+		return
+	}
+	b := ui.ButtonBase(c.Key("hds-migrate-line-"+strconv.Itoa(i))).FillWidth().Radius(4).Label(text)
+	fg := p.MutedForeground
+	if b.Hovered() {
+		fg = p.Foreground
+	}
+	b.Children(func() {
+		ui.Text(c, text).FontSize(textXs).LineHeight(1.5).TextColor(fg).MaxLines(1).Ellipsis("…")
+	})
+	if b.Clicked() {
+		a.hdsOpenPane(sel.Host.ID, sk.PaneID)
+	}
+}
+
+func hdsMigrateLineText(snap herdr.Snapshot, sk herdr.MigrateSkipped) string {
+	text := sk.Title + " · " + hdsMigrateWhy(sk.Reason)
+	if pane := snap.FindPane(sk.PaneID); pane != nil {
+		if ws := snap.SpaceOf(pane.WorkspaceID); ws != nil && ws.Label != "" {
+			text = ws.Label + " · " + text
+		}
+	}
+	return text
 }

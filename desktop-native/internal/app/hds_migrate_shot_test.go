@@ -96,3 +96,19 @@ func TestHdsMigrateTitle(t *testing.T) {
 		}
 	}
 }
+
+// A chat that stayed is named with its workspace, so the user can find it.
+func TestHdsMigrateLineText(t *testing.T) {
+	snap := herdr.Snapshot{
+		Workspaces: []herdr.Workspace{{ID: "wP", Label: "hunch"}},
+		Panes:      []herdr.Pane{{ID: "wP:p1", WorkspaceID: "wP"}},
+	}
+	sk := herdr.MigrateSkipped{PaneID: "wP:p1", Title: "User says hi", Reason: "unsupported"}
+	if got := hdsMigrateLineText(snap, sk); got != "hunch · User says hi · can't reopen its session" {
+		t.Fatalf("line = %q", got)
+	}
+	sk.PaneID = "gone"
+	if got := hdsMigrateLineText(snap, sk); got != "User says hi · can't reopen its session" {
+		t.Fatalf("line without its pane = %q", got)
+	}
+}
