@@ -43,22 +43,20 @@ func sbSelFavLabel(allFavorited bool) string {
 	return i18n.T("sidebar.selectionMode.favorite", "Favorite")
 }
 
-// sbSelFavButton is the select bar's Favorite, a ghost button the size of
-// its Delete.
-func (a *App) sbSelFavButton(c *ui.Context, p *theme.Palette, h, padX, radius, icon, fs, lh float32) {
+// sbSelFavButton is the select bar's Favorite (mgBtn ghost), beside its
+// Delete; both are words alone, so the bar fits the narrowest sidebar.
+func (a *App) sbSelFavButton(c *ui.Context, p *theme.Palette) {
 	ids := a.sbSelectedIDs()
 	n := len(ids)
-	all := a.sbAllFavorited(ids)
-	label := sbSelFavLabel(all)
-	b := ui.ButtonBase(c.Key("sbSelFav")).Height(h).PaddingX(padX).Radius(radius).AlignItems(ui.Center).Label(label).Disabled(n == 0)
-	if b.Hovered() && n > 0 {
-		b.Background(p.Muted)
-	}
-	b.Children(func() {
-		ui.Icon(c, luStar).Size(icon, icon).TextColor(p.Foreground).MarginEnd(3.25)
-		ui.Text(c, label).FontSize(fs).LineHeight(lh).FontWeight(500).TextColor(p.Foreground)
-	})
-	if b.Clicked() && n > 0 {
+	label := sbSelFavLabel(a.sbAllFavorited(ids))
+	if mgBtn(c.Key("sbSelFav"), p, btnOpt{V: btnGhost, Sm: true, Label: label, Disabled: n == 0}).Shrink(0).Clicked() && n > 0 {
 		a.sbFavoriteSelected(ids)
 	}
+}
+
+// sbSelDelButton is the select bar's Delete (mgBtn danger); it reports a
+// click with something selected.
+func (a *App) sbSelDelButton(c *ui.Context, p *theme.Palette, n int) bool {
+	label := i18n.T("common.delete", "Delete")
+	return mgBtn(c.Key("sbSelDel"), p, btnOpt{V: btnDanger, Sm: true, Label: label, Disabled: n == 0}).Shrink(0).Clicked() && n > 0
 }

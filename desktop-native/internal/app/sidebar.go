@@ -383,16 +383,18 @@ func (a *App) deleteButton(c *ui.Context, p *theme.Palette, id string) bool {
 	if a.armedDelete == id && !armed {
 		a.armedDelete = ""
 	}
-	b := ui.ButtonBase(c.Key("sbDel")).Height(22).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
+	var b ui.Element
+	if armed {
+		// Armed, it is the destructive text button (mgBtn), small.
+		confirm := i18n.T("common.confirmDelete", "Click again to confirm")
+		b = mgBtn(c.Key("sbDel"), p, btnOpt{V: btnDestructive, Sm: true, Icon: luTrash2, Label: i18n.T("common.delete", "Delete")}).
+			Shrink(0).Label(confirm).Tooltip(confirm)
+	} else {
+		b = ui.ButtonBase(c.Key("sbDel")).Height(22).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
+	}
 	mpFadePresence(b, rowDuration) // mp_tips.go: opacity-0 → group-hover:opacity-100, 200ms
 	hovered := b.Hovered()
-	if armed {
-		b.Label(i18n.T("common.confirmDelete", "Click again to confirm")).Tooltip(i18n.T("common.confirmDelete", "Click again to confirm")).PaddingX(4.875).Gap(3.25).Background(p.Destructive)
-		b.Children(func() {
-			ui.Icon(c, luTrash2).Size(12, 12).TextColor(colorWhite)
-			ui.Text(c, i18n.T("common.delete", "Delete")).FontSize(10.5).FontWeight(500).LineHeight(1).TextColor(colorWhite).NoWrap()
-		})
-	} else {
+	if !armed {
 		col := p.MutedForeground.Alpha(0.4)
 		if hovered {
 			col = p.Destructive.Alpha(0.75)
@@ -432,17 +434,10 @@ func (a *App) selectBar(c *ui.Context, p *theme.Palette, vis []int) {
 		}
 	}
 	ui.Row(c).Height(26).Shrink(0).Padding(0, 3.25).Margin(0, 0, 6.5, 0).Gap(3.25).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, i18n.T("sidebar.selectionMode.selected", "{{count}} selected", "count", n)).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Grow(1).TextAlign(ui.Start)
-		a.sbSelFavButton(c, p, 26, 8.45, radiusXl, 13, textSm, lhSm)
-		del := ui.ButtonBase(c.Key("sbSelDel")).Height(26).PaddingX(8.45).Radius(radiusXl).AlignItems(ui.Center).Label("Delete").Disabled(n == 0)
-		if del.Hovered() && n > 0 {
-			del.Background(p.Destructive.Alpha(0.1))
-		}
-		del.Children(func() {
-			ui.Icon(c, luTrash2).Size(13, 13).TextColor(p.Destructive).MarginEnd(3.25)
-			ui.Text(c, i18n.T("common.delete", "Delete")).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Destructive)
-		})
-		if del.Clicked() && n > 0 {
+		ui.Text(c, i18n.T("sidebar.selectionMode.selected", "{{count}} selected", "count", n)).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Grow(1).TextAlign(ui.Start).
+			MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0) // one line: the buttons keep their size
+		a.sbSelFavButton(c, p)
+		if a.sbSelDelButton(c, p, n) {
 			a.sb.batch = true
 		}
 		x := ghostIcon{w: iconBtn, h: 26, radius: radiusXl, icon: iconSize, fg: p.Foreground}.build(c, p, sbIX, i18n.T("common.cancel", "Cancel"))
@@ -508,16 +503,6 @@ func (a *App) sbSelectRow(c *ui.Context, p *theme.Palette, i int, t *api.Thread)
 		}
 		a.sb.lastSel = i
 	}
-}
-
-func smallTextButton(c *ui.Context, p *theme.Palette, label string, fg ui.Color) ui.Element {
-	b := ui.ButtonBase(c).Height(22).PaddingX(6.5).Radius(radiusMd).AlignItems(ui.Center).Label(label)
-	if b.Hovered() {
-		b.Background(p.Muted)
-	}
-	return b.Children(func() {
-		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg)
-	})
 }
 
 func itoa(n int) string {

@@ -482,27 +482,9 @@ func hdcRestartLine(c *ui.Context, p *theme.Palette, r *hdcRestart) {
 	})
 }
 
-// hdcOutlineBtn is Button variant="outline" size="sm" with an icon.
+// hdcOutlineBtn is the small secondary text button (mgBtn) with an icon.
 func hdcOutlineBtn(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Radius(radiusXl).Padding(0, 8.125).Gap(4.875).AlignItems(ui.Center).Label(label)
-	border, bg := p.Border, p.Background
-	if p.Dark {
-		border, bg = p.Input, p.Input.Alpha(.3)
-	}
-	if b.Hovered() {
-		bg = p.Muted
-		if p.Dark {
-			bg = p.Input.Alpha(.5)
-		}
-	}
-	b.Border(1, border).Background(bg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05)).Transition(colorFade(hoverDuration))
-	b.Children(func() {
-		if icon != nil {
-			ui.Icon(c, icon).Size(11.375, 11.375).TextColor(p.Foreground)
-		}
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).TextColor(p.Foreground)
-	})
-	return b
+	return mgBtn(c, p, btnOpt{V: btnOutline, Sm: true, Icon: icon, Label: label})
 }
 
 // ---- the background reads (useEffect + async loops) ----

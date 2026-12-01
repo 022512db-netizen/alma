@@ -15,7 +15,6 @@ type cmpQueueDrag string
 
 type (
 	cmpGripKey  struct{}
-	cmpSteerKey struct{}
 	cmpTrashKey struct{}
 )
 
@@ -127,18 +126,8 @@ func (a *App) cmpQueueRow(c *ui.Context, p *theme.Palette, key string, m *cmpQue
 			a.cmp.editID, a.cmp.editText = m.id, m.content
 		}
 		if generating {
-			sb := ui.ButtonBase(c).Shrink(0).Gap(3.25).Padding(1.625, 4.875).Radius(radiusXs).AlignItems(ui.Center).
-				Label(i18n.T("chat.steer", "Steer")).Tooltip(i18n.T("chat.queuedMessages.steerHint", "Steer — inject this message into the running response now"))
-			fg := p.MutedForeground
-			if sb.Hovered() {
-				sb.Background(p.Muted.Alpha(0.6))
-				fg = p.Foreground
-			}
-			fg = fadeColor(sb, cmpSteerKey{}, fg, hoverDuration)
-			sb.Transition(colorFade(hoverDuration)).Children(func() {
-				ui.Icon(c, cmpCornerDownRight).Size(11.375, 11.375).TextColor(fg)
-				ui.Text(c, i18n.T("chat.steer", "Steer")).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
-			})
+			sb := mgBtn(c, p, btnOpt{V: btnGhost, Sm: true, Icon: cmpCornerDownRight, Label: i18n.T("chat.steer", "Steer")}).Shrink(0).
+				Tooltip(i18n.T("chat.queuedMessages.steerHint", "Steer — inject this message into the running response now"))
 			if sb.Clicked() {
 				a.cmpSteer(key, m.id)
 			}

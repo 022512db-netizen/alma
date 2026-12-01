@@ -398,23 +398,7 @@ func (a *App) sbGtdSelectHeader(c *ui.Context, p *theme.Palette) {
 func (a *App) sbGtdBatchBar(c *ui.Context, p *theme.Palette) {
 	ui.Box(c.Key("sbGtdBatch")).Shrink(0).Padding(6.5).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Background(p.Muted.Alpha(0.5)).Children(func() {
 		label := i18n.T("sidebar.gtd.batchActions", "Batch Actions")
-		b := ui.ButtonBase(c.Key("btn")).MinHeight(26).Radius(radiusXl).Padding(3.9, 9.75).Gap(6.5).Justify(ui.Center).AlignItems(ui.Center).Label(label).
-			Border(1, p.Border)
-		bg := ui.Color{}
-		if p.Dark {
-			bg = p.Input.Alpha(0.3)
-			if b.Hovered() {
-				bg = p.Input.Alpha(0.5)
-			}
-			b.Border(1, p.Input)
-		} else if b.Hovered() {
-			bg = hoverFill(p)
-		}
-		b.Background(bg).Transition(colorFade(hoverDuration))
-		b.Children(func() {
-			ui.Icon(c, luEllipsis).Size(14, 14).TextColor(p.Foreground).Shrink(0)
-			ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).NoWrap()
-		})
+		b := mgBtn(c.Key("btn"), p, btnOpt{V: btnOutline, Sm: true, Icon: luEllipsis, Label: label})
 		// A ContextMenuTrigger: only a right-click (or Ctrl-click) opens it.
 		if b.RightClicked() && len(a.sbSelectedIDs()) > 0 {
 			bb := b.Bounds()

@@ -9,7 +9,6 @@ package app
 
 import (
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -96,34 +95,18 @@ func (a *App) w1SnipDialogs(c *ui.Context, p *theme.Palette, s *artState) {
 		})
 }
 
-// w1BusyButton is the dialogs' action: primary (Save) or the outline
-// destructive AlertDialogAction (Delete), a Loader2 before the label while
-// busy (disabled).
+// w1BusyButton is the dialogs' action (mgBtn): primary (Save) or danger
+// (Delete), a spinner before the label while busy (disabled).
 func w1BusyButton(c *ui.Context, p *theme.Palette, destructive bool, label string, busy bool) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Justify(ui.Center).AlignItems(ui.Center).Gap(3.25).Label(label).Disabled(busy)
-	var fg ui.Color
+	v := btnPrimary
 	if destructive {
-		b.Padding(0, 13).Radius(12.125)
-		polDenBtn(b, swControlH, false)
-		g3OutlineLook(b, p, true, busy)
-		fg = g3OutlineFg(b, p, true, busy)
-	} else {
-		b.Padding(0, 11.7).Radius(swCardRadius)
-		polDenBtn(b, swControlH, false)
-		bg := p.Primary
-		if b.Hovered() && !busy {
-			bg = p.Primary.Alpha(0.9)
-		}
-		b.Background(bg).Transition(colorFade(hoverDuration))
-		fg = p.PrimaryForeground
+		v = btnDanger
 	}
-	return b.Children(func() {
-		if busy {
-			ic := ui.Icon(c, polLoader2).Size(11.375, 11.375).TextColor(fg)
-			ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
-		}
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-	})
+	var icon *ui.SVG
+	if busy {
+		icon = polLoader2
+	}
+	return mgBtn(c, p, btnOpt{V: v, Icon: icon, Spin: busy, Label: label, Disabled: busy})
 }
 
 // w1SnipRename is handleRename.

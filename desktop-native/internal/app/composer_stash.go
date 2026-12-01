@@ -197,19 +197,8 @@ func (a *App) cmpStashBar(c *ui.Context, p *theme.Palette, key string, text *str
 	if !a.stash.open {
 		ui.Row(c.Key("stash-tab")).Margin(0, 0, 4.875, 0).Children(func() {
 			ui.Box(c).Grow(1)
-			b := ui.ButtonBase(c.Key("stash-open")).Padding(3.25, 8.125).Radius(radiusMd).Gap(4.875).AlignItems(ui.Center).
-				Label(label + " " + strconv.Itoa(n)).Tooltip(label + " · " + a.stashKeyLabel())
-			fg := p.MutedForeground
-			if b.Hovered() {
-				fg = p.Foreground
-				b.Background(rowHover(p))
-			}
-			b.Transition(colorFade(hoverDuration))
-			b.Children(func() {
-				ui.Icon(c, pjiBookmark).Size(11.375, 11.375).TextColor(fg)
-				ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
-				ui.Text(c, strconv.Itoa(n)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-			})
+			b := mgBtn(c.Key("stash-open"), p, btnOpt{V: btnGhost, Sm: true, Icon: pjiBookmark, Label: label + " " + strconv.Itoa(n)}).
+				Tooltip(label + " · " + a.stashKeyLabel())
 			if b.Clicked() {
 				a.stashToggle(*text)
 			}

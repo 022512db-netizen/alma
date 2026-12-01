@@ -1363,24 +1363,21 @@ func (a *App) hdcSwarmMemberRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, 
 				return
 			}
 			label := i18n.T("herdr.swarm.kill", "Kill {{name}}", "name", m.Name)
-			k := ui.ButtonBase(c.Key("kill")).Height(26).MinWidth(26).Radius(9999).Justify(ui.Center).AlignItems(ui.Center).Label(label)
-			fg := p.MutedForeground
+			var k ui.Element
 			if armed {
-				k.Padding(0, 9.75).Border(1, p.Destructive)
-				fg = p.Destructive
+				// Armed, it is the danger text button (mgBtn), small.
+				k = mgBtn(c.Key("kill"), p, btnOpt{V: btnDanger, Sm: true, Label: i18n.T("herdr.swarm.killConfirm", "Kill")}).Label(label)
 				c.After(3*time.Second - time.Since(st.armedAt))
-			} else if k.Hovered() {
-				k.Background(p.Muted)
-				fg = p.Foreground
+			} else {
+				k = ui.ButtonBase(c.Key("kill")).Height(26).MinWidth(26).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).Label(label)
+				fg := p.MutedForeground
+				if k.Hovered() {
+					k.Background(p.Muted)
+					fg = p.Foreground
+				}
+				k.Children(func() { ui.Icon(c, hdciXBold).Size(11.375, 11.375).TextColor(fg) })
 			}
 			szTitleTip(c, p, k, label)
-			k.Children(func() {
-				if armed {
-					ui.Text(c, i18n.T("herdr.swarm.killConfirm", "Kill")).FontSize(12).FontWeight(600).TextColor(fg)
-					return
-				}
-				ui.Icon(c, hdciXBold).Size(11.375, 11.375).TextColor(fg)
-			})
 			if k.Clicked() {
 				if armed {
 					st.armed = ""

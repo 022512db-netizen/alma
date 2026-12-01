@@ -157,29 +157,13 @@ func (a *App) cmpGoalField(c *ui.Context, p *theme.Palette, label string, v *str
 	})
 }
 
-// cmpGoalButton is Button size="sm" h-7 text-xs (26 high under the UI
-// density): ghost or default.
+// cmpGoalButton is the goal form's small button (mgBtn): primary or ghost.
 func cmpGoalButton(c *ui.Context, p *theme.Palette, label string, primary, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, 9.75).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).
-		Label(label).Disabled(disabled).Shrink(0)
-	polDenBtn(b, 26, false) // ui.density, size sm (cz)
-	fg := p.Foreground
-	hov := b.Hovered() && !disabled
+	v := btnGhost
 	if primary {
-		bg := p.Primary
-		if hov {
-			bg = p.Primary.Alpha(0.9)
-		}
-		b.Background(bg)
-		fg = p.PrimaryForeground
-	} else if hov {
-		b.Background(p.Muted)
+		v = btnPrimary
 	}
-	// m3: disabled:opacity-50 is Disabled's own half alpha (mygo ownAlpha); an Opacity here dimmed it twice
-	b.Transition(colorFade(hoverDuration)).Children(func() {
-		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).MaxLines(1)
-	})
-	return b
+	return mgBtn(c, p, btnOpt{V: v, Sm: true, Label: label, Disabled: disabled}).Shrink(0)
 }
 
 // cmpGoalSubmit is submitGoal / submitLoop.

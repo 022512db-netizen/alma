@@ -309,66 +309,11 @@ func cvUpdBytes(b int64) string {
 // cvUpdPanelW is max-w-md.
 const cvUpdPanelW = 364
 
-// cvUpdBtnH, cvUpdBtnPX are Button size="sm" under index.css's density
-// rules at the default (compact) density: --ui-density-control-height-sm
-// 2rem, and --ui-density-control-padding-x 0.9rem − 0.15rem.
-const (
-	cvUpdBtnH  = 26
-	cvUpdBtnPX = 9.75
-)
+type cvUpdBarKey struct{}
 
-type (
-	cvUpdBarKey  struct{}
-	cvUpdSpinKey struct{}
-)
-
-// cvUpdButton is a Button size="sm": primary, ghost (hover bg-muted/50)
-// or outline, text-sm font-medium, with an optional 13 icon (gap-1.5).
-func cvUpdButton(c *ui.Context, p *theme.Palette, key string, v btnVariant, icon *ui.SVG, spin bool, label string, fg ui.Color, disabled bool) ui.Element {
-	px := float32(cvUpdBtnPX)
-	if icon != nil {
-		px = 8.125 // has-[>svg]:px-2.5
-	}
-	b := ui.ButtonBase(c.Key(key)).Height(cvUpdBtnH).Padding(0, px).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-		Gap(4.875).Shrink(0).Label(label).Disabled(disabled)
-	polDenBtn(b, cvUpdBtnH, label == "")
-	hovered := b.Hovered() && !disabled
-	switch v {
-	case btnPrimary:
-		fg = p.PrimaryForeground
-		bg := p.Primary
-		if hovered {
-			bg = p.Primary.Alpha(0.9)
-		}
-		b.Background(bg)
-	case btnOutline:
-		fg = p.Foreground
-		b.Border(1, p.Border)
-		if hovered {
-			b.Background(hoverFill(p))
-		} else {
-			b.Background(p.Background)
-		}
-	default: // ghost
-		if hovered {
-			b.Background(p.Muted.Alpha(0.5))
-		} else {
-			b.Background(p.Muted.Alpha(0))
-		}
-	}
-	// disabled:opacity-50 comes with Disabled: mygo paints a disabled
-	// element at half opacity.
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		if icon != nil {
-			// h-3.5 w-3.5 loses to the button's [&_svg:not([class*='size-'])]:size-4.
-			ic := ui.Icon(c, icon).Size(13, 13).TextColor(fg)
-			if spin {
-				ic.Rotate(spinDeg(ic, cvUpdSpinKey{}, time.Second))
-			}
-		}
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-	})
+// cvUpdButton is the dialog's small text button: mgBtn, as About's are.
+func cvUpdButton(c *ui.Context, p *theme.Palette, key string, v btnVariant, icon *ui.SVG, spin bool, label string, disabled bool) ui.Element {
+	return mgBtn(c.Key(key), p, btnOpt{V: v, Sm: true, Icon: icon, Spin: spin, Label: label, Disabled: disabled}).Shrink(0)
 }
 
 // cvUpdaterDialog draws the dialog while open, and while it plays its exit.
@@ -478,7 +423,7 @@ func (a *App) cvUpdaterDialog(c *ui.Context, p *theme.Palette) {
 					ui.Box(c).Height(1).Shrink(0).Background(p.Border.Alpha(0.5))
 					ui.Row(c).Padding(13, 16.25).Gap(6.5).Justify(ui.End).AlignItems(ui.Center).Wrap().Shrink(0).Background(p.Muted.Alpha(0.3)).Children(func() {
 						if (available || downloaded) && !downloading && newVersion != "" {
-							if cvUpdButton(c, p, "skip", btnGhost, nil, false, i18n.T("updater.skipVersion", "Skip This Version"), p.MutedForeground, false).Clicked() && open {
+							if cvUpdButton(c, p, "skip", btnGhost, nil, false, i18n.T("updater.skipVersion", "Skip This Version"), false).Clicked() && open {
 								cvSkipUpdateVersion(newVersion)
 								onClose()
 							}
@@ -488,23 +433,23 @@ func (a *App) cvUpdaterDialog(c *ui.Context, p *theme.Palette) {
 						if downloaded {
 							later = i18n.T("updater.restartConfirm.later", "Later")
 						}
-						if cvUpdButton(c, p, "later", btnGhost, nil, false, later, p.Foreground, false).Clicked() && open {
+						if cvUpdButton(c, p, "later", btnGhost, nil, false, later, false).Clicked() && open {
 							onClose()
 						}
 						if available && !downloading && !downloaded {
-							if cvUpdButton(c, p, "download", btnPrimary, cvaiDownload, false, i18n.T("updater.downloadNow", "Download Now"), p.Foreground, false).Clicked() && open {
+							if cvUpdButton(c, p, "download", btnPrimary, cvaiDownload, false, i18n.T("updater.downloadNow", "Download Now"), false).Clicked() && open {
 								a.aboutDownload()
 							}
 						}
 						if downloading && !downloaded {
-							cvUpdButton(c, p, "downloading", btnPrimary, cvaiLoaderCircle, true, i18n.T("updater.downloading", "Downloading..."), p.Foreground, true)
+							cvUpdButton(c, p, "downloading", btnPrimary, cvaiLoaderCircle, true, i18n.T("updater.downloading", "Downloading..."), true)
 						}
 						if downloaded {
 							icon, label := cvaiRotateCcw, i18n.T("updater.restartNow", "Restart Now")
 							if u.restarting {
 								icon, label = cvaiLoaderCircle, i18n.T("updater.restarting", "Restarting…")
 							}
-							if cvUpdButton(c, p, "restart", btnPrimary, icon, u.restarting, label, p.Foreground, u.restarting).Clicked() && open && !u.restarting {
+							if cvUpdButton(c, p, "restart", btnPrimary, icon, u.restarting, label, u.restarting).Clicked() && open && !u.restarting {
 								u.restarting = true
 								if mygo.App.IsReady() {
 									lcNoteQuit("update-install:user-button", nil)
@@ -513,7 +458,7 @@ func (a *App) cvUpdaterDialog(c *ui.Context, p *theme.Palette) {
 							}
 						}
 						if downloadErr != "" {
-							if cvUpdButton(c, p, "retry", btnOutline, nil, false, i18n.T("updater.retry", "Retry"), p.Foreground, false).Clicked() && open {
+							if cvUpdButton(c, p, "retry", btnOutline, nil, false, i18n.T("updater.retry", "Retry"), false).Clicked() && open {
 								u.status = "update-available"
 								a.aboutDownload()
 							}

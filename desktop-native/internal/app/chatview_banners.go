@@ -115,19 +115,9 @@ func cvBanner(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, fn func
 	})
 }
 
-// cvBannerAction is the primary-tinted pill button.
+// cvBannerAction is the banner's small secondary button (mgBtn).
 func cvBannerAction(c *ui.Context, p *theme.Palette, key, label string) bool {
-	b := ui.ButtonBase(c.Key(key)).Shrink(0).Height(21.5).Padding(0, 8.125).Radius(radiusMd).AlignItems(ui.Center).
-		Border(1, p.Primary.Alpha(0.4)).Label(label)
-	bg := p.Primary.Alpha(0.1)
-	if b.Hovered() {
-		bg = p.Primary.Alpha(0.2)
-	}
-	b.Background(bg).Transition(colorFade(hoverDuration))
-	b.Children(func() {
-		ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Primary).MaxLines(1)
-	})
-	return b.Clicked()
+	return mgBtn(c.Key(key), p, btnOpt{V: btnOutline, Sm: true, Label: label}).Shrink(0).Clicked()
 }
 
 // cvBannerClose is the size-6 X.

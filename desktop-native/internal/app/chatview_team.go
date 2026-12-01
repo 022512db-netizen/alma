@@ -1011,34 +1011,14 @@ func (a *App) cvTeamLanding(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 	})
 }
 
-// cvTeamOutlineButton is Button size="sm" variant="outline".
+// cvTeamOutlineButton is the small secondary text button (mgBtn), a
+// spinner leading while busy.
 func cvTeamOutlineButton(c *ui.Context, p *theme.Palette, label string, busy, disabled bool) bool {
-	b := ui.ButtonBase(c).Label(label).Height(26).Padding(0, 9.75).Gap(4.875).Radius(radiusMd).AlignItems(ui.Center).
-		Justify(ui.Center).Border(1, p.Border).Shrink(0).Disabled(disabled)
-	polDenBtn(b, 26, false) // ui.density, size sm (cz)
-	bg := p.Background
-	if p.Dark {
-		bg = p.Input.Alpha(0.3)
-		b.BorderColor(p.Input)
+	var icon *ui.SVG
+	if busy {
+		icon = cvaiLoaderCircle
 	}
-	fg := p.Foreground
-	if b.Hovered() && !disabled {
-		bg = p.Accent
-		fg = p.AccentForeground
-		if p.Dark {
-			bg = p.Input.Alpha(0.5)
-			fg = p.Foreground
-		}
-	}
-	b.Background(bg).Transition(colorFade(hoverDuration))
-	// m3: disabled:opacity-50 is Disabled's own half alpha (mygo ownAlpha); an Opacity here dimmed it twice
-	b.Children(func() {
-		if busy {
-			g5Spinner(c, 14, fg)
-		}
-		ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(fg)
-	})
-	return b.Clicked() && !disabled
+	return mgBtn(c, p, btnOpt{V: btnOutline, Sm: true, Icon: icon, Spin: busy, Label: label, Disabled: disabled}).Shrink(0).Clicked() && !disabled
 }
 
 // ---- small pieces ----

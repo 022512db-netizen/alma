@@ -521,15 +521,7 @@ func (a *App) a1GenErrorBanner(c *ui.Context, p *theme.Palette, ts *threadState)
 		// A turn that failed partway (a timeout, a dropped stream) leaves its
 		// work in place; Continue picks it up without typing "continue".
 		if a1CanContinue(ts, a.generating[ts.id]) {
-			b := ui.ButtonBase(c.Key("continue")).Shrink(0).Padding(1.6, 8.125).Radius(6.5).
-				Border(1, p.Destructive.Alpha(.4)).Label(i18n.T("chat.continueTurn", "Continue"))
-			if b.Hovered() {
-				b.Background(p.Destructive.Alpha(.1))
-			}
-			b.Children(func() {
-				ui.Text(c, i18n.T("chat.continueTurn", "Continue")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Destructive)
-			})
-			if b.Clicked() {
+			if a.a1ErrAction(c, p, "continue", i18n.T("chat.continueTurn", "Continue")) {
 				a.sendTo(ts.id, i18n.T("chat.continueTurnMessage", "Continue"))
 			}
 		}
@@ -561,17 +553,9 @@ func (a *App) a1GenErrorBanner(c *ui.Context, p *theme.Palette, ts *threadState)
 	})
 }
 
-// a1ErrAction is one of the error card's outline buttons.
+// a1ErrAction is one of the error card's buttons: mgBtn's danger text.
 func (a *App) a1ErrAction(c *ui.Context, p *theme.Palette, key, label string) bool {
-	b := ui.ButtonBase(c.Key(key)).Shrink(0).Padding(1.6, 8.125).Radius(6.5).
-		Border(1, p.Destructive.Alpha(.4)).Label(label)
-	if b.Hovered() {
-		b.Background(p.Destructive.Alpha(.1))
-	}
-	b.Children(func() {
-		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Destructive)
-	})
-	return b.Clicked()
+	return mgBtn(c.Key(key), p, btnOpt{V: btnDanger, Sm: true, Label: label}).Shrink(0).Clicked()
 }
 
 // a1AuthErrorProvider is the provider a generation_error says refused its

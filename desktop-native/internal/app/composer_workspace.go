@@ -667,29 +667,10 @@ func (a *App) cmpWsRow(c *ui.Context, p *theme.Palette, icon *ui.SVG, name, tag,
 	return row
 }
 
-// cmpWsFooterButton is Button variant="outline" size="sm" w-full
-// justify-start (gap-1.5) with a size-4 icon and mr-2.
+// cmpWsFooterButton is the picker's full-width small secondary button
+// (mgBtn), its icon and label at the start.
 func cmpWsFooterButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, 9.75).Gap(4.875).Radius(13).Justify(ui.Start).AlignItems(ui.Center).Label(label).Disabled(disabled)
-	polDenBtn(b, 26, false) // ui.density, size sm (cz)
-	hovered := b.Hovered() && !disabled
-	if p.Dark {
-		bg := p.Input.Alpha(0.3)
-		if hovered {
-			bg = p.Input.Alpha(0.5)
-		}
-		b.Background(bg).Border(1, p.Input)
-	} else {
-		b.Border(1, p.Border)
-		if hovered {
-			b.Background(hoverFill(p))
-		}
-	}
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		ui.Icon(c, icon).Size(13, 13).TextColor(p.Foreground).Margin(0, 6.5, 0, 0)
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
-	})
+	return mgBtn(c, p, btnOpt{V: btnOutline, Sm: true, Icon: icon, Label: label, Disabled: disabled}).FillWidth().Justify(ui.Start)
 }
 
 // cmpWsToggleRow is the worktree / Artifacts row: border-t px-4 py-3, an

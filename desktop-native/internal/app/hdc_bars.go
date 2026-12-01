@@ -883,23 +883,14 @@ func hdcPromptContext(c *ui.Context, p *theme.Palette, pr *hdcPromptSt, ctx *her
 	})
 }
 
-// hdcPrimaryBtn is Button (default variant, h-9) in a rounded-full cut.
+// hdcPrimaryBtn is the primary text button (mgBtn), a spinner leading
+// while busy.
 func hdcPrimaryBtn(c *ui.Context, p *theme.Palette, label string, spin, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(29.25).Radius(9999).Padding(0, 13).Gap(6.5).Justify(ui.Center).AlignItems(ui.Center).
-		Label(label).Disabled(disabled)
-	bg := p.Primary
-	if b.Hovered() && !disabled {
-		bg = p.Primary.Alpha(.9)
+	var icon *ui.SVG
+	if spin {
+		icon = cvaiLoaderCircle
 	}
-	b.Background(bg).Transition(colorFade(hoverDuration)).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .05))
-	// disabled:opacity-50 is Disabled's own (mygo's ownAlpha).
-	b.Children(func() {
-		if spin {
-			hdcSpin(c, 11.375, p.PrimaryForeground)
-		}
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).TextColor(p.PrimaryForeground)
-	})
-	return b
+	return mgBtn(c, p, btnOpt{V: btnPrimary, Icon: icon, Spin: spin, Label: label, Disabled: disabled})
 }
 
 // hdcDialog is the shadcn Dialog (cvDialog's panel) at max-w-[w] and
