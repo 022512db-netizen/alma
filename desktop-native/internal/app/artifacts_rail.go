@@ -189,6 +189,7 @@ func (a *App) artRailButton(c *ui.Context, p *theme.Palette, s *artState, t artT
 	})
 	if b.Clicked() {
 		a.artSetTab(t.id)
+		a.artUnfoldOnFiles(s, t.id)
 		a.artSetOpen(true)
 	}
 }

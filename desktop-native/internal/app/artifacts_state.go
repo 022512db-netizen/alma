@@ -374,7 +374,13 @@ func (a *App) artSetOpen(open bool) {
 }
 
 // artToggle opens or closes the dock.
-func (a *App) artToggle() { a.artSetOpen(!a.artS().open) }
+func (a *App) artToggle() {
+	s := a.artS()
+	if !s.open {
+		a.artUnfoldOnFiles(s, s.tab)
+	}
+	a.artSetOpen(!s.open)
+}
 
 // ---- thread switch and workspace binding ----
 

@@ -716,6 +716,7 @@ func (a *App) artTabButton(c *ui.Context, p *theme.Palette, s *artState, t artTa
 	b.Children(func() { a.artTabBody(c, p, s, t, s.compact, fg) })
 	if b.Clicked() {
 		a.artSetTab(t.id)
+		a.artUnfoldOnFiles(s, t.id)
 	}
 	return b
 }
@@ -776,6 +777,7 @@ func (a *App) artMoreTabs(c *ui.Context, p *theme.Palette, s *artState, folded [
 				row.Children(func() { a.artTabBody(c, p, s, t, false, rfg) })
 				if row.Clicked() && open {
 					a.artSetTab(t.id)
+					a.artUnfoldOnFiles(s, t.id)
 					s.tabMenuOpen = false
 				}
 			}

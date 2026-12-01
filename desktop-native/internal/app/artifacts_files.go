@@ -443,10 +443,6 @@ func (a *App) artFilesTab(c *ui.Context, p *theme.Palette, s *artState) {
 		if artPrefGet("alma:explorer-width", &ew) && ew >= artExplorerMin && ew <= artExplorerMax {
 			s.explorerW = ew
 		}
-		var col bool
-		if artPrefGet("alma:explorer-collapsed", &col) {
-			s.explorerCollapsed = col
-		}
 	}
 	if !st.loaded && !st.loading && s.wsID != "" && s.cl(a) != nil {
 		a.artLoadTree(s)
@@ -504,10 +500,19 @@ func (a *App) artExplorerHandle(c *ui.Context, p *theme.Palette, s *artState) {
 	h.Transition(colorFade(hoverDuration))
 }
 
-// artSetExplorerCollapsed folds the explorer away or back.
+// artSetExplorerCollapsed folds the explorer away or back. The fold is not
+// kept: a file opened from a chat folds it for its preview, and Files opened
+// again from the dock shows the explorer (artUnfoldOnFiles).
 func (a *App) artSetExplorerCollapsed(s *artState, v bool) {
 	s.explorerCollapsed = v
-	artPrefSet("alma:explorer-collapsed", v)
+}
+
+// artUnfoldOnFiles unfolds the explorer when the user brings up the Files
+// tab: a tab, the rail, the tab menu, or ⌘⌥B onto Files.
+func (a *App) artUnfoldOnFiles(s *artState, tab string) {
+	if tab == artTabFiles && s.explorerCollapsed {
+		a.artSetExplorerCollapsed(s, false)
+	}
 }
 
 // artPlace is a file's scroll position in the preview.
