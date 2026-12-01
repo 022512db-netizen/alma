@@ -7,12 +7,12 @@ package app
 // The computer's Alma keeps the pins (GET/PUT /api/herdr/pins), so the
 // desktop, the phone and every other client of it show the same ones; the
 // pins this app kept itself before (alma.herdr.pinned.<host>) go up once.
-// Against an older Alma they stay here. A pin whose tab herdr no longer
-// has is dropped.
+// Against an older Alma they stay here. A pin whose tab herdr doesn't show
+// is left out of the list, not dropped (Herdr Core restarting shows none
+// for a while); archiving the chat unpins it.
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -130,41 +130,19 @@ func (a *App) hdsSetPinned(host, tab string, on bool) {
 	a.hdsSaveLocalPins(host, next)
 }
 
-// hdsPrunePins drops the pins of tabs a live snapshot no longer has.
-func (a *App) hdsPrunePins(host string, snap herdr.Snapshot) {
-	pins := a.hdsPinnedTabs(host)
-	var keep []string
-	for _, id := range pins {
-		if snap.FindTab(id) != nil {
-			keep = append(keep, id)
-		}
-	}
-	if len(keep) == len(pins) {
+// hdsUnpinArchived unpins the tab of a chat being archived. Nothing else
+// drops a pin: a pin whose tab a snapshot lacks is only left out of the
+// list (hdsSplitPinned). Herdr Core leaves a tab out of its snapshot until
+// its terminals are back, so pruning by snapshot unpinned every chat each
+// time it restarted.
+func (a *App) hdsUnpinArchived(host string, snap herdr.Snapshot, paneID string) {
+	pane := snap.FindPane(paneID)
+	if pane == nil || pane.TabID == "" || len(snap.PanesOf(pane.TabID)) > 1 {
 		return
 	}
-	st, _ := a.hdsPinStore(host)
-	if st == nil {
-		a.hdsSaveLocalPins(host, keep)
-		return
+	if a.hdsIsPinned(host, pane.TabID) {
+		a.hdsSetPinned(host, pane.TabID, false)
 	}
-	// Once per list: a computer that refuses is not asked every frame.
-	s := &a.hds
-	sent := strings.Join(pins, "\n")
-	if s.pinPruned[host] == sent {
-		return
-	}
-	if s.pinPruned == nil {
-		s.pinPruned = map[string]string{}
-	}
-	s.pinPruned[host] = sent
-	if keep == nil {
-		keep = []string{}
-	}
-	go func() {
-		ctx, cancel := hdsPinCtx()
-		defer cancel()
-		_ = st.SetPins(ctx, keep)
-	}()
 }
 
 // hdsSplitPinned takes the pinned conversations out of rows, in pin order.

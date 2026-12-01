@@ -65,12 +65,16 @@ func (a *App) hdsArchivePane(sel hdsSel, paneID string) {
 		return
 	}
 	shown := a.hds.shownPane
+	snap := st.State().Snapshot
 	go func() {
 		if err := st.ArchivePane(a.ctx, paneID); err != nil {
 			a.hdsFail("herdr.archive.failed", "Couldn't archive it: {{error}}", err)
 			return
 		}
 		a.update(func() {
+			if sel.Host != nil {
+				a.hdsUnpinArchived(sel.Host.ID, snap, paneID)
+			}
 			if shown == paneID && a.hds.shownPane == paneID {
 				a.navigate("/agents")
 			}

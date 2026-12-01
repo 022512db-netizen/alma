@@ -522,7 +522,6 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         clearSettledNotifications()
         AgentNotifications.sync(this)
         followRestarts()
-        prunePins()
     }
 
     // Herdr Core
@@ -869,17 +868,14 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         scope.launch { loadAgents() }
     }
 
-    /** `prune` is false after a write that failed, so a Mac that keeps
-     *  refusing isn't asked again and again. */
-    private suspend fun loadPins(prune: Boolean = true) {
+    private suspend fun loadPins() {
         val r = try { backend.get("/api/herdr/pins") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
         // An older Mac answers 404, or its web app: no pins there.
-        r?.takeIf { it.isOK }?.json?.get("tabs")?.array?.let { takePins(it, prune) }
+        r?.takeIf { it.isOK }?.json?.get("tabs")?.array?.let { takePins(it) }
     }
 
-    private fun takePins(list: List<JsonValue>, prune: Boolean = true) {
+    private fun takePins(list: List<JsonValue>) {
         pinned = list.mapNotNull { it.string }.distinct()
-        if (prune) prunePins()
     }
 
     fun isPinned(tab: HerdrTab): Boolean = pinned?.contains(tab.id) == true
@@ -896,21 +892,15 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         putPins(JsonValue.of("tab" to tab.id, "pinned" to on))
     }
 
-    /** A pin whose tab the Mac's herdr no longer has goes, for everyone. */
-    private fun prunePins() {
-        val now = pinned ?: return
-        if (!live || !herdrOnline || now.isEmpty()) return
-        val kept = now.filter { snapshot.tab(it) != null }
-        if (kept.size == now.size) return
-        pinned = kept
-        putPins(JsonValue.of("tabs" to kept))
-    }
+    // A pin whose tab the snapshot lacks is only left out of Pinned, never
+    // dropped: Herdr Core shows no tab until its terminals are back, so
+    // pruning by snapshot unpinned every chat each time it restarted.
 
     private fun putPins(body: JsonValue) {
         scope.launch {
             val r = try { backend.put("/api/herdr/pins", body) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
             val list = r?.takeIf { it.isOK }?.json?.get("tabs")?.array
-            if (list != null) takePins(list) else loadPins(prune = false)
+            if (list != null) takePins(list) else loadPins()
         }
     }
 
