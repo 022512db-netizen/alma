@@ -202,7 +202,9 @@ func (a *App) msgRow(c *ui.Context, p *theme.Palette, ts *threadState, msgs []ap
 		return
 	}
 	if msgMetaBool(m, "isCompactionIndicator") {
-		a.msgCompaction(c, p, m)
+		if !cpInlined(msgs, i) { // cp_inline.go: a mid-turn one draws inside its reply
+			a.msgCompaction(c, p, m)
+		}
 		return
 	}
 	if recoveryInjected(m) { // recovery_chip.go: never the injected text
@@ -217,7 +219,7 @@ func (a *App) msgRow(c *ui.Context, p *theme.Palette, ts *threadState, msgs []ap
 		a.msgUser(c, p, ts, msgs, i, hovered)
 		return
 	}
-	a.msgAssistant(c, p, ts, m, streaming, hovered)
+	a.msgAssistant(c, p, ts, m, cpInlineFor(msgs, i), streaming, hovered)
 }
 
 // msgDayDivider is MessageTimeBoundary: a date between messages sent on
@@ -334,7 +336,9 @@ func msgThousands(n int) string {
 
 // msgAssistant is the assistant message: MessageContent (px-4, the parts
 // space-y-2), the end resources, then the toolbar row.
-func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, streaming, hovered bool) {
+// cp is a compaction inside this reply (cp_inline.go), drawn where it kept
+// the reply from.
+func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, cp *api.Message, streaming, hovered bool) {
 	d := a.msgDerive(m, streaming)
 	s := a.msgMarkdown(p)
 	a.w5Floor(m, streaming, ui.Column(c)).Children(func() { // w5_floor.go: useLiveHeightFloor's box
@@ -342,9 +346,17 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 			if v, ok := m.Voice(); ok { // vc_voice.go: the reply read aloud, above its text
 				ui.Row(c.Key("vc")).Padding(3.25, 0).Children(func() { a.vcCapsule(c, p, m, v, false) })
 			}
+			cut := 0
+			if cp != nil {
+				cut = cpCut(m)
+			}
 			for gi := range d.groups {
 				g := &d.groups[gi]
 				last := gi == len(d.groups)-1
+				if cut > 0 && g.start >= cut {
+					a.msgCompaction(c, p, cp)
+					cut = 0
+				}
 				switch g.kind {
 				case msgGroupActivity:
 					a.msgActivity(c, p, m, g, streaming && last, streaming)
@@ -382,6 +394,9 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 				case w5GroupReasoning:
 					a.w5Reasoning(c, p, ts, m, g, streaming) // w5_reasoning.go
 				}
+			}
+			if cut > 0 {
+				a.msgCompaction(c, p, cp)
 			}
 			a.msgAssistantAfter(c, p, ts, m, streaming)
 			a.srcMessageSources(c, p, m, streaming) // src_sources.go

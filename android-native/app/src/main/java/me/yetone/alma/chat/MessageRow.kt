@@ -189,7 +189,7 @@ private val androidx.compose.ui.text.TextStyle.tabular get() = copy(fontFeatureS
  * to it, which its fold-all button folds or opens (TurnFold).
  */
 @Composable
-fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamped: Boolean = false, turnFold: List<TurnFold.Segment> = emptyList(), recoveryRepeat: Boolean = false) {
+fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamped: Boolean = false, turnFold: List<TurnFold.Segment> = emptyList(), recoveryRepeat: Boolean = false, compaction: ChatMessage? = null, compactionInlined: Boolean = false) {
     if (message.isSilentReply(streaming = isLast && generating && !message.isPostedWhole) || message.isHiddenRepeat) {
         // A reply of just "（无输出）" says nothing (a background run's
         // notice, or a turn the model answered with only that; held back
@@ -205,15 +205,16 @@ fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamp
     } else if (stamped) {
         Column(verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap)) {
             PersonalStampView(message.createdAt)
-            MessageBody(message, isLast, generating, turnFold)
+            MessageBody(message, isLast, generating, turnFold, compaction, compactionInlined)
         }
     } else {
-        MessageBody(message, isLast, generating, turnFold)
+        MessageBody(message, isLast, generating, turnFold, compaction, compactionInlined)
     }
 }
 
 @Composable
-private fun MessageBody(message: ChatMessage, isLast: Boolean, generating: Boolean, turnFold: List<TurnFold.Segment>) {
+/** [compaction]: one in the middle of this reply, drawn where it happened; [compactionInlined]: this indicator's reply draws it (CompactionInline). */
+private fun MessageBody(message: ChatMessage, isLast: Boolean, generating: Boolean, turnFold: List<TurnFold.Segment>, compaction: ChatMessage?, compactionInlined: Boolean) {
     if (message.metadata.isCompactionSummary) {
         // Model-facing context; the indicator row is the reader's view of it.
         return
@@ -221,14 +222,14 @@ private fun MessageBody(message: ChatMessage, isLast: Boolean, generating: Boole
         // The Mac reminding Alma to keep a promise: not something the user said.
         return
     } else if (message.metadata.isCompactionIndicator) {
-        CompactionRow(message)
+        if (!compactionInlined) CompactionRow(message)
     } else {
         when (message.role) {
             MessageRole.User -> UserRow(message, generating, turnFold)
             // A message the Mac posts whole (a side reply sent while she is
             // busy, a result) is never the one being written, even when it
             // lands last in a turn that is still going.
-            MessageRole.Assistant -> AssistantRow(message, streaming = isLast && generating && !message.isPostedWhole, generating = generating)
+            MessageRole.Assistant -> AssistantRow(message, streaming = isLast && generating && !message.isPostedWhole, generating = generating, compaction = compaction)
             MessageRole.System -> {}
         }
     }
@@ -854,14 +855,30 @@ private sealed class Group {
             is Tools -> "t${ps.firstOrNull()?.index ?: 0}"
             is Activity -> "a${ps.firstOrNull()?.index ?: 0}"
         }
+
+    /** The index of its first part. */
+    val start: Int
+        get() = when (this) {
+            is Text -> p.index
+            is Image -> p.index
+            is Question -> p.index
+            is Completion -> p.index
+            is Widget -> p.index
+            is Reasoning -> ps.firstOrNull()?.index ?: 0
+            is Tools -> ps.firstOrNull()?.index ?: 0
+            is Activity -> ps.firstOrNull()?.index ?: 0
+        }
 }
+
+/** A mid-turn compaction kept the reply from [cut]: no group runs across it. */
+private fun crosses(a: Int?, b: Int, cut: Int?): Boolean = cut != null && a != null && a < cut && b >= cut
 
 /**
  * The work log's grouping, as the desktop's groupPartsForRendering: a run
  * of thinking and plain tool calls is one activity segment, however they
  * interleave. Text, images, questions, widgets and completions end the run.
  */
-private fun foldedActivity(groups: List<Group>): List<Group> {
+private fun foldedActivity(groups: List<Group>, cut: Int? = null): List<Group> {
     val out = mutableListOf<Group>()
     for (g in groups) {
         val parts = when (g) {
@@ -870,7 +887,7 @@ private fun foldedActivity(groups: List<Group>): List<Group> {
             else -> { out.add(g); continue }
         }
         val last = out.lastOrNull()
-        if (last is Group.Activity) out[out.size - 1] = Group.Activity(last.ps + parts) else out.add(Group.Activity(parts))
+        if (last is Group.Activity && !crosses(last.start, parts.firstOrNull()?.index ?: 0, cut)) out[out.size - 1] = Group.Activity(last.ps + parts) else out.add(Group.Activity(parts))
     }
     return out
 }
@@ -913,14 +930,15 @@ fun TurnFold.turns(messages: List<ChatMessage>, generating: Boolean): Map<String
 }
 
 /** Adjacent reasoning parts fold into one row; adjacent tools into one stack. */
-private fun groupedParts(message: ChatMessage): List<Group> {
+private fun groupedParts(message: ChatMessage, cut: Int? = null): List<Group> {
     val out = mutableListOf<Group>()
     for (p in message.parts) {
+        val joins = !crosses(out.lastOrNull()?.start, p.index, cut)
         when {
             p.kind == PartKind.Text && p.text.isNotEmpty() -> out.add(Group.Text(p))
             p.kind == PartKind.Reasoning -> {
                 val last = out.lastOrNull()
-                if (last is Group.Reasoning) out[out.size - 1] = Group.Reasoning(last.ps + p) else out.add(Group.Reasoning(listOf(p)))
+                if (joins && last is Group.Reasoning) out[out.size - 1] = Group.Reasoning(last.ps + p) else out.add(Group.Reasoning(listOf(p)))
             }
             p.kind == PartKind.Tool && p.isQuestion -> out.add(Group.Question(p))
             p.kind == PartKind.Tool && p.widgetHTML != null -> out.add(Group.Widget(p, p.widgetHTML!!))
@@ -931,7 +949,7 @@ private fun groupedParts(message: ChatMessage): List<Group> {
             }
             p.kind == PartKind.Tool -> {
                 val last = out.lastOrNull()
-                if (last is Group.Tools) out[out.size - 1] = Group.Tools(last.ps + p) else out.add(Group.Tools(listOf(p)))
+                if (joins && last is Group.Tools) out[out.size - 1] = Group.Tools(last.ps + p) else out.add(Group.Tools(listOf(p)))
             }
             p.kind == PartKind.File && (p.mediaType ?: "").startsWith("image/") -> out.add(Group.Image(p))
             else -> {}
@@ -958,7 +976,7 @@ private fun workSummary(message: ChatMessage): String {
 }
 
 @Composable
-private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: Boolean) {
+private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: Boolean, compaction: ChatMessage? = null) {
     val thread = LocalThread.current
     var selecting by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -1002,15 +1020,20 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             val personal = LocalPersonalChat.current
-            val groups = groupedParts(message).let { if (personal) it else foldedActivity(it) }
+            val cut = if (compaction == null) null else CompactionInline.cut(message)
+            val groups = groupedParts(message, cut).let { if (personal) it else foldedActivity(it, cut) }
             val answer = answerStart(groups)
+            // The compaction's seam opens the first group of the kept tail.
+            val seamAt = cut?.let { c -> groups.firstOrNull { it.start >= c }?.id }
             val notice = PersonalNotice.from(message.metadata.raw["personal"])
             if (notice != null && notice.isRoutineReply && !streaming) {
                 PersonalRoutineReply(notice, message.plainText, message.createdAt)
             } else if (LocalPersonalChat.current) {
                 PersonalBody(message, groups, answer, streaming)
+                compaction?.let { CompactionRow(it) }
             } else {
                 groups.forEach { group ->
+                    if (group.id == seamAt) compaction?.let { CompactionRow(it) }
                     androidx.compose.runtime.key(group.id) {
                         // A marker, not the row's key: the row keeps its
                         // identity when a later tool call moves the answer on.
@@ -1022,6 +1045,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                         }
                     }
                 }
+                if (cut != null && seamAt == null) compaction?.let { CompactionRow(it) }
             }
             if (streaming && message.parts.isEmpty() && !LocalPersonalChat.current) {
                 ThinkingIndicator()

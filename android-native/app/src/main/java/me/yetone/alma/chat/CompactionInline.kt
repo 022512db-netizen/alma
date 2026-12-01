@@ -1,0 +1,40 @@
+package me.yetone.alma.chat
+
+/**
+ * A compaction in the middle of a turn is stored when the turn ends: its
+ * indicator row comes after the whole reply, so "Context compacted" sat
+ * under the reply, right above the composer, turn after turn (Discord:
+ * tangcuyu). The indicator names its reply (`liveTurnMessageId`) and the
+ * reply says where the kept tail starts (`compactedPartsBefore`): the seam
+ * draws inside the reply at that step, and the indicator's own row draws
+ * nothing. Mirrors iOS CompactionInline.swift.
+ */
+object CompactionInline {
+    data class Placement(
+        /** Reply id → the compaction inside it. */
+        val byReply: Map<String, ChatMessage> = emptyMap(),
+        /** Indicators drawn inside their reply. */
+        val inlined: Set<String> = emptySet(),
+    )
+
+    fun place(messages: List<ChatMessage>): Placement {
+        val replies = messages.filter { it.role == MessageRole.Assistant && cut(it) != null }.map { it.id }.toSet()
+        if (replies.isEmpty()) return Placement()
+        val byReply = HashMap<String, ChatMessage>()
+        val inlined = HashSet<String>()
+        for (m in messages) {
+            if (!m.metadata.isCompactionIndicator) continue
+            val id = m.metadata.raw["liveTurnMessageId"]?.string ?: continue
+            if (id !in replies) continue
+            byReply[id] = m
+            inlined.add(m.id)
+        }
+        return Placement(byReply, inlined)
+    }
+
+    /** The part a mid-turn compaction kept the reply from; null: none. */
+    fun cut(m: ChatMessage): Int? {
+        val k = m.metadata.raw["compactedPartsBefore"]?.int ?: return null
+        return if (k > 0 && k < m.parts.size) k else null
+    }
+}

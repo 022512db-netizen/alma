@@ -1,0 +1,38 @@
+package me.yetone.alma.chat
+
+import me.yetone.alma.support.JsonValue
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.Instant
+
+/** A mid-turn compaction's indicator draws inside its reply where the kept tail starts (Discord: tangcuyu). */
+class CompactionInlineTest {
+    private fun msg(id: String, meta: String = "{}", parts: List<Part> = emptyList(), role: MessageRole = MessageRole.Assistant) = ChatMessage(
+        id = id,
+        threadId = "t1",
+        role = role,
+        parts = parts,
+        metadata = MessageMetadata(JsonValue.parse(meta)!!),
+        createdAt = Instant.EPOCH,
+    )
+
+    private val parts = (0 until 6).map { Part(index = it, kind = if (it % 2 == 0) PartKind.StepStart else PartKind.Tool) }
+
+    @Test fun midTurnCompactionDrawsInsideItsReply() {
+        val reply = msg("t1--r1", """{"compactedPartsBefore":2}""", parts)
+        val ind = msg("t1--compaction-1", """{"isCompactionIndicator":true,"liveTurnMessageId":"t1--r1"}""")
+        val placed = CompactionInline.place(listOf(msg("t1--u1", role = MessageRole.User), reply, ind))
+        assertEquals(ind.id, placed.byReply["t1--r1"]?.id)
+        assertEquals(setOf(ind.id), placed.inlined)
+        assertEquals(2, CompactionInline.cut(reply))
+    }
+
+    @Test fun indicatorWithoutAKeptTailKeepsItsRow() {
+        val reply = msg("t1--r1", parts = parts)
+        val ind = msg("t1--compaction-1", """{"isCompactionIndicator":true,"liveTurnMessageId":"t1--r1"}""")
+        val pre = msg("t1--compaction-0", """{"isCompactionIndicator":true}""")
+        val placed = CompactionInline.place(listOf(pre, reply, ind))
+        assertTrue(placed.byReply.isEmpty())
+        assertTrue(placed.inlined.isEmpty())
+    }
+}

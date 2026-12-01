@@ -15,6 +15,10 @@ struct MessageRow: View, Equatable {
     var turnFold: [TurnFold.Segment] = []
     /// A startup recovery right after another: its chip is already drawn.
     var recoveryRepeat = false
+    /// A compaction in the middle of this reply, drawn where it happened;
+    /// or, on the indicator, that its reply draws it (CompactionInline).
+    var compaction: ChatMessage?
+    var compactionInlined = false
 
     var body: some View {
         if message.isSilentReply(streaming: isLast && generating && !message.isPostedWhole) || message.isHiddenRepeat {
@@ -46,14 +50,14 @@ struct MessageRow: View, Equatable {
             // Startup recovery's envelope (RecoveryMessage.swift): a chip, never the text.
             if recoveryRepeat { EmptyView() } else { RecoveryRow() }
         } else if message.metadata.isCompactionIndicator {
-            CompactionRow(message: message)
+            if compactionInlined { EmptyView() } else { CompactionRow(message: message) }
         } else {
             switch message.role {
             case .user: UserRow(message: message, generating: generating, turnFold: turnFold)
             // A message the Mac posts whole (a side reply sent while she is
             // busy, a result) is never the one being written, even when it
             // lands last in a turn that is still going.
-            case .assistant: AssistantRow(message: message, streaming: isLast && generating && !message.isPostedWhole, generating: generating)
+            case .assistant: AssistantRow(message: message, streaming: isLast && generating && !message.isPostedWhole, generating: generating, compaction: compaction)
             case .system: EmptyView()
             }
         }
@@ -770,6 +774,7 @@ private struct AssistantRow: View {
     let message: ChatMessage
     let streaming: Bool
     let generating: Bool
+    var compaction: ChatMessage?
     @Environment(ThreadModel.self) private var thread: ThreadModel?
     @State private var selecting = false
     @State private var deleting = false
@@ -815,6 +820,7 @@ private struct AssistantRow: View {
                 PersonalRoutineReply(notice: notice, text: message.plainText, at: message.createdAt)
             } else if personal {
                 personalBody(groups)
+                if let compaction { CompactionRow(message: compaction) }
             } else {
                 workLogBody(groups)
             }
@@ -993,9 +999,13 @@ private struct AssistantRow: View {
                 VoiceCapsule(voice: voice, tint: .primary, onTint: Color(uiColor: .systemBackground))
                     .transition(VoiceCapsule.arrivalTransition(reduceMotion: reduceMotion))
             }
-            let groups = Self.foldedActivity(groups)
+            let cut = compaction == nil ? nil : CompactionInline.cut(message)
+            let groups = Self.foldedActivity(cut == nil ? groups : Self.groupedParts(message.parts, cut: cut), cut: cut)
             let answer = answerStart(groups)
+            // The compaction's seam opens the first group of the kept tail.
+            let seamAt = cut.flatMap { c in groups.first { $0.start >= c }?.id }
             ForEach(groups, id: \.id) { group in
+                if group.id == seamAt, let compaction { CompactionRow(message: compaction) }
                 // A marker, not an `.id` on the row: the row keeps its
                 // identity when a later tool call moves the answer on.
                 groupView(group, isLast: group.id == groups.last?.id)
@@ -1003,6 +1013,7 @@ private struct AssistantRow: View {
                         if group.id == answer { Color.clear.frame(height: 1).id(ChatView.answerAnchor(message.id)) }
                     }
             }
+            if cut != nil, seamAt == nil, let compaction { CompactionRow(message: compaction) }
             if streaming, message.parts.isEmpty {
                 ThinkingIndicator()
             }
@@ -1095,13 +1106,22 @@ private struct AssistantRow: View {
             case .activity(let ps): return "a\(ps.first?.index ?? 0)"
             }
         }
+        /// The index of its first part.
+        var start: Int {
+            switch self {
+            case .text(let p), .image(let p), .question(let p), .completion(let p), .widget(let p, _): return p.index
+            case .reasoning(let ps), .tools(let ps), .activity(let ps): return ps.first?.index ?? 0
+            }
+        }
     }
 
     /// The work log's grouping, as the desktop's groupPartsForRendering: a
     /// run of thinking and plain tool calls is one activity segment, however
     /// they interleave. Text, images, questions, widgets and completions end
     /// the run.
-    static func foldedActivity(_ groups: [Group]) -> [Group] {
+    /// `cut`: a mid-turn compaction kept the reply from that part; no
+    /// segment runs across it.
+    static func foldedActivity(_ groups: [Group], cut: Int? = nil) -> [Group] {
         var out: [Group] = []
         for g in groups {
             let parts: [Part]
@@ -1109,7 +1129,7 @@ private struct AssistantRow: View {
             case .reasoning(let ps), .tools(let ps): parts = ps
             default: out.append(g); continue
             }
-            if case .activity(let prev) = out.last {
+            if case .activity(let prev) = out.last, !crosses(prev.first?.index, parts.first?.index, cut) {
                 out[out.count - 1] = .activity(prev + parts)
             } else {
                 out.append(.activity(parts))
@@ -1121,14 +1141,20 @@ private struct AssistantRow: View {
     /// Adjacent reasoning parts fold into one row; adjacent tools into one stack.
     private func groupedParts() -> [Group] { Self.groupedParts(message.parts) }
 
-    static func groupedParts(_ parts: [Part]) -> [Group] {
+    private static func crosses(_ a: Int?, _ b: Int?, _ cut: Int?) -> Bool {
+        guard let cut, let a, let b else { return false }
+        return a < cut && b >= cut
+    }
+
+    static func groupedParts(_ parts: [Part], cut: Int? = nil) -> [Group] {
         var out: [Group] = []
         for p in parts {
+            let joins = !crosses(out.last?.start, p.index, cut)
             switch p.kind {
             case .text where !p.text.isEmpty:
                 out.append(.text(p))
             case .reasoning:
-                if case .reasoning(var ps) = out.last { ps.append(p); out[out.count - 1] = .reasoning(ps) } else { out.append(.reasoning([p])) }
+                if joins, case .reasoning(var ps) = out.last { ps.append(p); out[out.count - 1] = .reasoning(ps) } else { out.append(.reasoning([p])) }
             case .tool where p.isQuestion:
                 out.append(.question(p))
             case .tool where p.widgetHTML != nil:
@@ -1138,7 +1164,7 @@ private struct AssistantRow: View {
                 // delivers it this way): it is the reply, not a tool row.
                 if p.completionResult != nil { out.append(.completion(p)) }
             case .tool:
-                if case .tools(var ps) = out.last { ps.append(p); out[out.count - 1] = .tools(ps) } else { out.append(.tools([p])) }
+                if joins, case .tools(var ps) = out.last { ps.append(p); out[out.count - 1] = .tools(ps) } else { out.append(.tools([p])) }
             case .file where (p.mediaType ?? "").hasPrefix("image/"):
                 out.append(.image(p))
             default:

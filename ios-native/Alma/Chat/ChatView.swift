@@ -679,6 +679,7 @@ struct ChatView: View {
         let lastId = model.messages.last?.id
         let folds = TurnFold.turns(model.messages, generating: model.isGenerating)
         let recoveryRepeats = RecoveryMessage.repeats(model.messages)
+        let compactions = CompactionInline.place(model.messages)
         ZStack(alignment: .bottom) {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -748,7 +749,7 @@ struct ChatView: View {
                                     .padding(.vertical, 6)
                                 }
                                 ForEach(model.messages[historyStart..<split]) { m in
-                                    MessageRow(message: m, isLast: false, generating: model.isGenerating, stamped: stamps.contains(m.id), turnFold: folds[m.id] ?? [], recoveryRepeat: recoveryRepeats.contains(m.id))
+                                    MessageRow(message: m, isLast: false, generating: model.isGenerating, stamped: stamps.contains(m.id), turnFold: folds[m.id] ?? [], recoveryRepeat: recoveryRepeats.contains(m.id), compaction: compactions.byReply[m.id], compactionInlined: compactions.inlined.contains(m.id))
                                         .equatable()
                                         .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
                                         .background { ReplyFlash(on: flashedRow == m.id) }
@@ -771,7 +772,7 @@ struct ChatView: View {
                                     }
                                     VStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
                                         ForEach(model.messages.suffix(from: min(split, model.messages.count))) { m in
-                                            MessageRow(message: m, isLast: m.id == lastId, generating: model.isGenerating, stamped: stamps.contains(m.id), turnFold: folds[m.id] ?? [], recoveryRepeat: recoveryRepeats.contains(m.id))
+                                            MessageRow(message: m, isLast: m.id == lastId, generating: model.isGenerating, stamped: stamps.contains(m.id), turnFold: folds[m.id] ?? [], recoveryRepeat: recoveryRepeats.contains(m.id), compaction: compactions.byReply[m.id], compactionInlined: compactions.inlined.contains(m.id))
                                                 .equatable()
                                                 .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
                                                 .background { ReplyFlash(on: flashedRow == m.id) }

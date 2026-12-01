@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -108,7 +109,8 @@ func msgSignature(m *api.Message, streaming bool) string {
 func (a *App) msgDerive(m *api.Message, streaming bool) *msgDerived {
 	s := a.msgState()
 	// n1: b00389e4 a late stopped mark re-derives
-	sig := msgSignature(m, streaming) + n1MsgSigExtra(m)
+	cut := cpCut(m) // cp_inline.go: a mid-turn compaction splits the rail there
+	sig := msgSignature(m, streaming) + n1MsgSigExtra(m) + "|cp" + strconv.Itoa(cut)
 	if d, ok := s.derived[m.ID]; ok && d.sig == sig {
 		return d
 	}
@@ -129,6 +131,9 @@ func (a *App) msgDerive(m *api.Message, streaming bool) *msgDerived {
 	promote := n1PromoteIndex(m, streaming)
 	for i := range parts {
 		pt := &parts[i]
+		if i == cut {
+			flush()
+		}
 		var parent string
 		// n1: c1c2621d the subagent's text and thinking nest too
 		if len(tasks) > 0 && (pt.IsTool() || n1SubagentWords(pt)) && msgRawField(pt, "parentToolCallId", &parent) && tasks[parent] {
