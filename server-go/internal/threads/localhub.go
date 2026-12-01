@@ -165,10 +165,41 @@ func (s *Service) localBroadcast(typ string, data any) {
 			}
 		}
 	}
+	if ended := s.turnEndLocked(typ, obj); ended != "" && s.OnTurnEnd != nil {
+		go s.OnTurnEnd(ended)
+	}
 	if s.OnBroadcast != nil {
 		s.OnBroadcast(msg)
 	}
 	s.Channel.Broadcast(msg, nil)
+}
+
+// turnEndLocked is the gate of applyThreadSyncSideEffects' turn-end fan-out:
+// a turn starting (isGenerating === true) re-opens it, and the first
+// isGenerating === false that is not a reset (postmortem 012) passes it,
+// once, for the thread it returns. s.localMu is held.
+func (s *Service) turnEndLocked(typ string, data *jsonx.Object) string {
+	if typ != "thread_generating" || data == nil {
+		return ""
+	}
+	id, _ := data.Val("id").(string)
+	if id == "" {
+		return ""
+	}
+	switch data.Val("isGenerating") {
+	case true:
+		delete(s.turnEndFanned, id)
+	case false:
+		if r, _ := data.Val("reason").(string); r == "reset" || s.turnEndFanned[id] {
+			return ""
+		}
+		if s.turnEndFanned == nil {
+			s.turnEndFanned = map[string]bool{}
+		}
+		s.turnEndFanned[id] = true
+		return id
+	}
+	return ""
 }
 
 // channelMapped is getChannelThreadIds().has(id) (an unreadable table: no).

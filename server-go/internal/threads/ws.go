@@ -83,6 +83,11 @@ type Service struct {
 	// OnBroadcast sees each of Node's thread-sync broadcasts before it goes
 	// to the clients (the todo store reads todo_update); it must be quick.
 	OnBroadcast func(frame []byte)
+	// OnTurnEnd is the turn-end fan-out (goal, recipes, crystal, brief) of
+	// a turn Go's hub announced while Node was idle, behind Node's gate in
+	// applyThreadSyncSideEffects: thread_generating isGenerating false, not
+	// a reset, once per turn. It runs on its own goroutine; nil = none.
+	OnTurnEnd func(threadID string)
 	// UserSave saves the user row a Go turn begins with (S4a, usersave.go);
 	// nil = Node does.
 	UserSave UserSaveFunc
@@ -156,6 +161,8 @@ type Service struct {
 	// localMu orders Go's own fan-out with a client's snapshot and join.
 	localMu    sync.Mutex
 	compacting []compactingThread
+	// turnEndFanned is Node's turnEndFannedOut for Go's hub (localMu).
+	turnEndFanned map[string]bool
 }
 
 // TurnRunner runs Go-driven turns. Both methods are called on the upstream

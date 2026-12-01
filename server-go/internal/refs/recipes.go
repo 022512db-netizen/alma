@@ -461,6 +461,10 @@ type recipeRuntime struct {
 
 var recipeRT = &recipeRuntime{pending: map[string]bool{}}
 
+// RecipesTurnEnd is the turn-end entry of Go's hub (Node idle): what
+// Node's gate posts to RecipesNodePath.
+func (s *Service) RecipesTurnEnd(threadID string) { s.scheduleRecipes(threadID) }
+
 // scheduleRecipes is scheduleRecipeEvaluation: one evaluation per thread
 // 250 ms after the first turn end that asked for it.
 func (s *Service) scheduleRecipes(threadID string) {

@@ -510,6 +510,7 @@ func New(cfg Config) *Server {
 		todoStore.Root = compaction.ThreadsRootOfHome(home)
 	}
 	s.Threads.OnBroadcast = todoStore.Observe
+	s.Threads.OnTurnEnd = s.turnEndFanout // G7d step 3: Node idle
 	// The AskUserQuestion dispatcher: every turn's question cards, the
 	// handoff routes and their WebSocket.
 	if r.Enabled(userquestion.Group) {

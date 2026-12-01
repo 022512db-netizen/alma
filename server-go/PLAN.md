@@ -19245,6 +19245,27 @@ the goldens are byte-identical in go, go-proxy and claim).
       "Acceptance without token details" is not reachable from a Go turn:
       ai.Usage marshals inputTokenDetails and outputTokenDetails always
       (value fields), so readUsageNums' why stays only as a guard.
+    - (d) step 3 (2026-12-01, Node base e73dac91b: server.ts
+      applyThreadSyncSideEffects and turnEndFannedOut; go-goal.ts
+      goalTurnEnd, recipes.ts recipeTurnEnd, crystal/goBridge.ts
+      crystalTurnEnd, threadBrief/goBridge.ts briefTurnEnd). A turn whose
+      end Go's hub announced while Node was idle reached the clients only:
+      the goal evaluation, recipes, crystal and the thread brief never ran.
+      threads.Service now keeps Node's gate (turnEndLocked under localMu:
+      isGenerating === true re-opens; the first === false that is not a
+      reset, postmortem 012, passes once per turn) and calls OnTurnEnd on
+      its own goroutine; Server.turnEndFanout starts the four in-process
+      under the switches of their child env (ALMA_NODE_GOAL /
+      threads-goal → threadshttp.GoalTurnEnd, ALMA_NODE_RECIPES / refs →
+      refs.RecipesTurnEnd, crystal → Crystal.Schedule, thread-briefs →
+      Briefs.Schedule). A part that is Node's, or a goal that falls back,
+      logs "[threads] thread <id>: turn-end <part> not run". Still Node's
+      while idle (no Go side yet): turnOutcomes (run-status,
+      alma thread wait), personalAgent.onThreadEvent and the inbox route,
+      teamCore.onThreadEvent, pluginHooks thread.created/thread.deleted.
+      A thread with a running goal still asks Node goal-busy (threadBusy),
+      which wakes it; a thread without one stays Node-less.
+      Test: TestLocalHubTurnEndFanout.
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after

@@ -145,14 +145,23 @@ func (s *Service) ServeGoalNode(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	db, err := s.writeDB()
-	if err != nil || s.Goals == nil || s.Goals.Gen == nil || s.Goals.NodeLong == nil || s.Node == nil {
-		answer("fallback", "off")
+	if why := s.GoalTurnEnd(context.WithoutCancel(r.Context()), threadID); why != "" {
+		answer("fallback", why)
 		return
 	}
-	ctx := context.WithoutCancel(r.Context())
-	go s.evaluateGoal(ctx, db, threadID)
 	answer("ok", true)
+}
+
+// GoalTurnEnd starts the end-of-turn evaluation of threadID's goal in the
+// background; a reason = nothing ran (Node's evaluateGoalAfterTurn would).
+// Node's gate reaches it on GoalNodePath, Go's hub (Node idle) directly.
+func (s *Service) GoalTurnEnd(ctx context.Context, threadID string) string {
+	db, err := s.writeDB()
+	if err != nil || s.Goals == nil || s.Goals.Gen == nil || s.Goals.NodeLong == nil || s.Node == nil {
+		return "off"
+	}
+	go s.evaluateGoal(ctx, db, threadID)
+	return ""
 }
 
 // goalRead is getGoal plus what the port needs of it; node = Node must run
