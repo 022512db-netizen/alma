@@ -392,8 +392,11 @@ func (a *App) rcHostName() string {
 // rcHostBar is the Alma side's computer: it names the one the chat is on
 // and switches it. Shown wherever the Alma/Herdr toggle is, as Herdr's
 // head shows its computer, so adding the first other computer is found
-// here too (starryard: it was only under Herdr's "This computer").
-func (a *App) rcHostBar(c *ui.Context, p *theme.Palette) {
+// here too (starryard: it was only under Herdr's "This computer"). It
+// sits above the toggle, as Herdr's: the computer is the outer choice,
+// the side shown on it the inner one (Discord: Alex). top is the room
+// over it (the project sidebar's shorter strip).
+func (a *App) rcHostBar(c *ui.Context, p *theme.Palette, top float32) {
 	r := a.rcRoot()
 	if r.hds.reg == nil {
 		return
@@ -404,7 +407,7 @@ func (a *App) rcHostBar(c *ui.Context, p *theme.Palette) {
 	if front.rc.parent != nil {
 		cur = front.rcHost(front.rc.host)
 	}
-	ui.Row(c.Key("rc-head")).Shrink(0).Height(28).Margin(0, 8, 2, 8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("rc-head")).Shrink(0).Height(28).Margin(top, 8, 4, 8).Gap(2).AlignItems(ui.Center).Children(func() {
 		b := ui.ButtonBase(c.Key("rc-host")).Height(28).MinWidth(0).Shrink(1).Gap(4).Radius(6).Padding(0, 8).AlignItems(ui.Center).
 			Label(hdsHostName(cur))
 		if look := hdsLookOf(cur); look != nil && look.text != "" {
@@ -422,12 +425,13 @@ func (a *App) rcHostBar(c *ui.Context, p *theme.Palette) {
 				}
 				ui.Icon(c, look.icon).Size(12, 12).Shrink(0).TextColor(fg)
 			}
-			ui.Text(c, hdsHostName(cur)).FontSize(13.5).FontWeight(600).LineHeight(18.9 / 13.5).TextColor(p.Foreground).
+			// Herdr's head's look (hdsHeader): the same row on both sides.
+			ui.Text(c, hdsHostName(cur)).FontSize(w3Num(mgText, 13.5)).FontWeight(int(w3Num(500, 600))).LineHeight(18.9 / 13.5).TextColor(p.Foreground).
 				MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…")
 			if r.rc.pending != "" {
 				g5Spinner(c, 12, p.Foreground.Alpha(0.45)).Shrink(0)
 			} else {
-				ui.Icon(c, hdsIChevronDown).Size(12, 12).Shrink(0).TextColor(p.Foreground.Alpha(0.45))
+				ui.Icon(c, hdsIChevronDown).Size(w3Num(11, 12), w3Num(11, 12)).Shrink(0).TextColor(hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45)))
 			}
 		})
 		if b.Clicked() {

@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -169,10 +170,52 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 				a.openPalette()
 			}
 		}
+		a.sbNewButton(c, p)
+	})
+}
+
+// sbNewButton is the cluster's one new-chat button, for the side shown:
+// Alma's starts a chat; Herdr's opens its new-tab menu (the agents in the
+// workspace in view, or a new workspace); on a computer's Remote Desktop
+// it starts a workspace there. Herdr's header had a pen of its own beside
+// this one, which made two "new" buttons a few pixels apart (Discord:
+// Alex).
+func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
+	r := a.rcRoot()
+	if r.hds.reg == nil || !herdr.IsAgentsPath(r.cvRoute()) {
 		if a.sbIconButton(c, p, luSquarePen, "New Chat", 0).Clicked() {
 			a.newChat()
 		}
-	})
+		return
+	}
+	s := &r.hds
+	sel := r.hdsSelected()
+	online := sel.Store != nil && sel.State.HerdrOnline
+	_, _, screen := hdsRouteOf(r.cvRoute())
+	label := i18n.T("herdr.sidebar.newTab", "New tab")
+	if screen {
+		label = i18n.T("herdr.newWorkspace.menu", "New workspace…")
+	}
+	b := a.sbIconButton(c, p, luSquarePen, label, 0)
+	if !online || s.starting {
+		b.Disabled(true).Opacity(.35)
+	} else if s.newTabMenu {
+		b.Background(p.Muted).Opacity(1)
+	}
+	if b.Clicked() && online && !s.starting {
+		switch {
+		case screen:
+			r.hdsOpenNewWorkspace(sel)
+		default:
+			s.newTabMenu = !s.newTabMenu
+			if s.newTabMenu {
+				sel.Store.RefreshAgents()
+			}
+		}
+	}
+	if !screen {
+		r.hdsNewTabMenu(c, p, b, sel, r.hdsProjectOf(sel), false)
+	}
 }
 
 // sbIconButton is headerButton with a turnable icon.

@@ -231,6 +231,7 @@ func hdNewTabRunWith(t *testing.T, h *hdNewTabHost, before func(*testing.T, *art
 		cgDocRoot(ui.Box(c).Fill().Background(pl.Background)).Children(func() {
 			a.hdE2EPage(c, pl, "hdnt-main")
 			a.hdsSidebar(c, pl, 1)
+			a.sbChrome(c, pl) // New tab is the window's new-chat button on this side
 		})
 	}
 	a.sbInit()

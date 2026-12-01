@@ -154,11 +154,13 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 	}
 	card.Children(func() {
 		ui.Box(c).Height(39).Shrink(0).DragWindow()
+		if sel.Reg != nil {
+			a.hdsHeader(c, p, sel) // the computer over the toggle, as Alma's side (rcHostBar)
+		}
 		if !collapsed {
 			a.hdsToggle(c, p, 0)
 		}
 		if sel.Reg != nil {
-			a.hdsHeader(c, p, sel)
 			a.hdsSearchField(c, p) // hds_search.go
 			a.hdsNav(c, p, sel)
 		}
@@ -232,8 +234,8 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			}
 		}
 	}
-	// Flush under the toggle, as the chat sidebar's rc-head (rc_host.go).
-	ui.Row(c.Key("hds-head")).Shrink(0).Height(28).Margin(0, 8, 8, 8).Gap(2).AlignItems(ui.Center).Children(func() {
+	// Over the toggle, where the chat sidebar's rc-head is (rc_host.go).
+	ui.Row(c.Key("hds-head")).Shrink(0).Height(28).Margin(0, 8, 4, 8).Gap(2).AlignItems(ui.Center).Children(func() {
 		// The computer.
 		b := ui.ButtonBase(c.Key("hds-host")).Height(28).MinWidth(0).Shrink(1).Gap(4).Radius(6).Padding(0, 8).AlignItems(ui.Center).
 			Label(hdsHostName(sel.Host))
@@ -317,16 +319,6 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		}
 		a.hdsMoreMenu(c, p, more, sel, project)
 
-		online := sel.Store != nil && sel.State.HerdrOnline
-		nt := a.hdsIconButton(c, p, "hds-newtab", hdsISquarePen, i18n.T("herdr.sidebar.newTab", "New tab"), !online || s.starting, s.starting, s.newTabMenu)
-		szTitleTip(c, p, nt, i18n.T("herdr.sidebar.newTab", "New tab")) // z6: title=, the system tooltip
-		if nt.Clicked() && online && !s.starting {
-			s.newTabMenu = !s.newTabMenu
-			if s.newTabMenu {
-				sel.Store.RefreshAgents()
-			}
-		}
-		a.hdsNewTabMenu(c, p, nt, sel, project)
 	})
 }
 
@@ -696,10 +688,12 @@ func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 	})
 }
 
-func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, sel hdsSel, project *herdr.Workspace) {
+// hdsNewTabMenu opens under the window's new-chat button (sbNewButton);
+// end aligns it to the anchor's right edge.
+func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, sel hdsSel, project *herdr.Workspace, end bool) {
 	s := &a.hds
 	snap := sel.State.Snapshot
-	hdsPopover(c, p, anchor, &s.newTabMenu, &s.newTabPres, 195, true, func() {
+	hdsPopover(c, p, anchor, &s.newTabMenu, &s.newTabPres, 195, end, func() {
 		if len(snap.Workspaces) == 0 {
 			if hdsPopItem(c, p, "newws", hdsIPlus, i18n.T("herdr.newWorkspace.menu", "New workspace…"), p.Foreground, false).Clicked() && s.newTabMenu {
 				s.newTabMenu = false

@@ -47,8 +47,8 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 		// The h-12 drag strip; the button cluster floats over it (sbChrome).
 		ui.Box(c).Height(39).Shrink(0).DragWindow()
 		if !collapsed {
+			a.rcHostBar(c, p, 0) // whose chat: this computer or another (rc_host.go)
 			a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
-			a.rcHostBar(c, p)    // whose chat: this computer or another (rc_host.go)
 		}
 		a.threadListView(c, p, collapsed)
 		if !collapsed {

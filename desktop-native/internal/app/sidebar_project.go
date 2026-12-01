@@ -609,8 +609,8 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 	card.Children(func() {
 		ui.Box(c).Height(sbProjStrip).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(divider).DragWindow()
 		if !collapsed {
-			a.hdsToggle(c, p, 9.25) // Alma/Herdr (hds_toggle.go); m3: pt-[calc(1.25rem-7px)] (ref group y 48.1)
-			a.rcHostBar(c, p)       // whose chat: this computer or another (rc_host.go)
+			a.rcHostBar(c, p, 9.25) // whose chat: this computer or another (rc_host.go); m3: pt-[calc(1.25rem-7px)]
+			a.hdsToggle(c, p, 0)    // Alma/Herdr (hds_toggle.go)
 		}
 		if !collapsed {
 			ui.Column(c).Grow(1).Padding(6.5, 8.125, 8.125, 8.125).Children(func() {
