@@ -104,17 +104,7 @@ func (a *App) settingsSecrets(c *ui.Context, p *theme.Palette) {
 
 // secSAddButton is Button size="sm" className="gap-1.5" with a Plus.
 func secSAddButton(c *ui.Context, p *theme.Palette, label string) ui.Element {
-	b := ui.ButtonBase(c.Key("secS-add")).Height(26).Padding(0, sgStep8).Radius(swCardRadius).Gap(sgStep4).AlignItems(ui.Center).
-		Label(label).Shrink(0)
-	bg := p.Primary
-	if b.Hovered() {
-		bg = p.Primary.Alpha(0.9)
-	}
-	b.Background(bg).Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		ui.Icon(c, siSecPlus).Size(13, 13).TextColor(p.PrimaryForeground)
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.PrimaryForeground).NoWrap()
-	})
+	return mgBtn(c.Key("secS-add"), p, btnOpt{V: btnPrimary, Sm: true, Icon: siSecPlus, Label: label}).Shrink(0)
 }
 
 func (a *App) secSRow(c *ui.Context, p *theme.Palette, st *secSState, s api.SecretMeta) {

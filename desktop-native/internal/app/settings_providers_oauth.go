@@ -28,41 +28,11 @@ type provSignIn struct {
 	forID      string // the provider the polling is for
 }
 
-// provBtn is a Button size sm (h-8) with an optional leading icon, in
-// one of the kit's variants; spin animates the icon.
+// provBtn is Alma's one text button (mgBtn) at the small size, with an
+// optional leading icon that spins when spin; with no label it is a
+// square icon button (the caller sets its tooltip).
 func provBtn(c *ui.Context, p *theme.Palette, v btnVariant, icon *ui.SVG, spin bool, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, sgListItemPad).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).
-		Label(label).Disabled(disabled).Shrink(0)
-	hov := b.Hovered() && !disabled
-	fg := p.Foreground
-	switch v {
-	case btnPrimary:
-		bg := p.Primary
-		if hov {
-			bg = p.Primary.Alpha(0.9)
-		}
-		b.Background(bg)
-		fg = p.PrimaryForeground
-	case btnOutline, btnOutlineSm:
-		outlineSurface(b, p)
-	case btnGhost:
-		if hov {
-			b.Background(p.Muted.Alpha(0.5))
-		}
-	}
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		if icon != nil {
-			if spin {
-				provSpinner(c, b, icon, 13, fg)
-			} else {
-				ui.Icon(c, icon).Size(13, 13).Shrink(0).TextColor(fg)
-			}
-		}
-		if label != "" {
-			ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-		}
-	})
+	return mgBtn(c, p, btnOpt{V: v, Sm: true, Icon: icon, Spin: spin, Label: label, Disabled: disabled, IconOnly: label == ""}).Shrink(0)
 }
 
 // provSignInDialog is RemoteSignInDialog: polls the server's sign-in
@@ -177,10 +147,10 @@ func (a *App) provSignInDialog(c *ui.Context, p *theme.Palette, st *provState) {
 				}
 				ui.Text(c, pre+provT("settings.providersUi.remoteSignIn.openStep")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
-					ob := provBtn(c.Key("openbtn"), p, btnPrimary, nil, false, "", false)
-					ob.Children(func() {
-						ui.Text(c, provT("settings.providersUi.remoteSignIn.openButton")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.PrimaryForeground)
-						ui.Icon(c, siProvArrowUpRight).Size(13, 13).TextColor(p.PrimaryForeground)
+					ob := provBtn(c.Key("openbtn"), p, btnPrimary, nil, false, provT("settings.providersUi.remoteSignIn.openButton"), false)
+					ob.Children(func() { // the trailing ↗ after mgBtn's label
+						_, fg := btnColors(p, btnPrimary, ob.Hovered())
+						ui.Icon(c, siProvArrowUpRight).Size(13, 13).TextColor(fg)
 					})
 					if ob.Clicked() && view.URL != "" {
 						openExternalWeb(view.URL)
@@ -467,8 +437,7 @@ func (a *App) provAccountRow(c *ui.Context, p *theme.Palette, st *provState, pro
 		if only {
 			tip = provT("settings.providersUi.cannotRemoveOnlyAccount")
 		}
-		b := provBtn(c.Key("rm"), p, btnGhost, nil, false, "", only).Tooltip(tip)
-		b.Children(func() { ui.Icon(c, siProvTrash2).Size(13, 13).TextColor(p.MutedForeground) })
+		b := provBtn(c.Key("rm"), p, btnGhost, siProvTrash2, false, "", only).Tooltip(tip)
 		if b.Clicked() && !only {
 			accID := acc.ID
 			a.provAsync(st, func(cl *api.Client) error { return cl.ProvRemoveAccount(a.ctx, id, accID) },

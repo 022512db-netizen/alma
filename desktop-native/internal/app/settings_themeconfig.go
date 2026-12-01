@@ -681,86 +681,27 @@ const (
 	tcBtnDestructive      // the dialogs' outline destructive action
 )
 
-type tcBtnFgKey struct{}
-
-// tcButton is Button with an optional leading icon (w-4 mr-1 for the
-// sized ones, w-3 alone for the ghost icon ones).
+// tcButton is the theme pages' Button, drawn as Alma's one text button
+// (mgBtn); the ghost kinds are 26px icon buttons with the label as tooltip.
 func tcButton(c *ui.Context, p *theme.Palette, k tcBtnKind, icon *ui.SVG, label string, disabled bool) ui.Element {
-	h, px, gap := float32(swControlH), float32(11.7), float32(6.5)
+	o := btnOpt{Icon: icon, Label: label, Disabled: disabled}
 	switch k {
-	case tcBtnPrimarySm, tcBtnOutlineSm:
-		h, px, gap = 26, 9.75, 4.875
-		if icon != nil {
-			px = 8.45
-		}
+	case tcBtnPrimary:
+		o.V = btnPrimary
+	case tcBtnPrimarySm:
+		o.V, o.Sm = btnPrimary, true
+	case tcBtnOutline:
+		o.V = btnOutline
+	case tcBtnOutlineSm:
+		o.V, o.Sm = btnOutline, true
+	case tcBtnGhostIcon:
+		o.V, o.Sm, o.IconOnly = btnGhost, true, true
+	case tcBtnGhostDestructive:
+		o.V, o.Sm, o.IconOnly = btnDanger, true, true
+	case tcBtnDestructive: // the outline destructive action: Magpie's danger text
+		o.V = btnDanger
 	}
-	b := ui.ButtonBase(c).Height(h).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(label).Disabled(disabled)
-	if k == tcBtnGhostIcon || k == tcBtnGhostDestructive {
-		b.Width(29.9).Height(26).Tooltip(label)
-	} else {
-		b.Padding(0, px).Gap(gap)
-	}
-	hov := b.Hovered() && !disabled
-	fg := p.Foreground
-	switch k {
-	case tcBtnPrimary, tcBtnPrimarySm:
-		bg := p.Primary
-		if hov {
-			bg = p.Primary.Alpha(0.9)
-		}
-		b.Background(bg)
-		fg = p.PrimaryForeground
-	case tcBtnOutline, tcBtnOutlineSm:
-		if p.Dark {
-			bg := p.Input.Alpha(0.3)
-			if hov {
-				bg = p.Input.Alpha(0.5)
-			}
-			b.Background(bg).Border(1, p.Input)
-		} else {
-			b.Border(1, p.Border).Background(ui.Transparent)
-			if hov {
-				b.Background(hoverFill(p))
-			}
-		}
-	case tcBtnGhostIcon, tcBtnGhostDestructive:
-		if hov {
-			b.Background(hoverFill(p))
-		} else {
-			b.Background(ui.Transparent)
-		}
-		if k == tcBtnGhostDestructive {
-			fg = p.Destructive
-		} else if hov {
-			fg = hoverText(p)
-		}
-	case tcBtnDestructive:
-		b.Border(1, p.Destructive)
-		fg = p.Destructive
-		if hov {
-			b.Background(p.Destructive)
-			fg = ui.RGBA(255, 255, 255, 1)
-		} else {
-			b.Background(ui.Transparent)
-		}
-	}
-	b.Transition(colorFade(hoverDuration))
-	fg = fadeColor(b, tcBtnFgKey{}, fg, hoverDuration)
-	return b.Children(func() {
-		if icon != nil {
-			sz := float32(13)
-			if k == tcBtnGhostIcon || k == tcBtnGhostDestructive {
-				sz = 9.75
-			}
-			ic := ui.Icon(c, icon).Size(sz, sz).TextColor(fg).Shrink(0)
-			if k == tcBtnPrimarySm || k == tcBtnOutlineSm {
-				ic.Margin(0, sgTight, 0, 0)
-			}
-		}
-		if k != tcBtnGhostIcon && k != tcBtnGhostDestructive {
-			ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-		}
-	})
+	return mgBtn(c, p, o)
 }
 
 // ---- dialogs ----

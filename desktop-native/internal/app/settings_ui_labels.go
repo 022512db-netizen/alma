@@ -65,24 +65,7 @@ func (a *App) uiSLabelSection(c *ui.Context, p *theme.Palette, st *uiSPage) {
 		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Margin(0, 0, sgStep10, 0).Children(func() {
 			sLabel(c, p, T("settings.ui.manageLabels", "Manage Labels"))
 			add := T("settings.ui.addLabel", "Add Label")
-			b := ui.ButtonBase(c.Key("add")).Height(26).Padding(0, sgStep8).Gap(sgStep4).Radius(swCardRadius).
-				AlignItems(ui.Center).Label(add).Shrink(0)
-			if p.Dark {
-				bg := p.Input.Alpha(0.3)
-				if b.Hovered() {
-					bg = p.Input.Alpha(0.5)
-				}
-				b.Background(bg).Border(1, p.Input)
-			} else {
-				b.Border(1, p.Border)
-				if b.Hovered() {
-					b.Background(hoverFill(p))
-				}
-			}
-			b.Transition(colorFade(hoverDuration)).Children(func() {
-				ui.Icon(c, siUiPlus).Size(13, 13).TextColor(p.Foreground)
-				ui.Text(c, add).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-			})
+			b := mgBtn(c.Key("add"), p, btnOpt{V: btnOutline, Sm: true, Icon: siUiPlus, Label: add}).Shrink(0)
 			if b.Clicked() {
 				a.uiSOpenLabelDialog(l, nil)
 			}
@@ -320,8 +303,6 @@ func uiSDialogInput(in ui.Element, p *theme.Palette, fg ui.Color) {
 	}
 }
 
-type uiSDelBtnKey struct{}
-
 // uiSDeleteDialog is the AlertDialog asking before a label is deleted:
 // black/50 over the page, a 416 wide panel (p-6 gap-4, rounded-lg,
 // shadow-lg) fading and zooming in over 200ms. Only Cancel and Escape
@@ -387,29 +368,12 @@ func (a *App) uiSDeleteDialog(c *ui.Context, p *theme.Palette, st *uiSPage) {
 	})
 }
 
-// uiSAlertButton is AlertDialogCancel (outline) or the outline
-// destructive AlertDialogAction: h-9, px-4, 12px corners, filling with
-// destructive and turning white on hover.
+// uiSAlertButton is AlertDialogCancel (secondary) or the destructive
+// AlertDialogAction, as Alma's one text button.
 func uiSAlertButton(c *ui.Context, p *theme.Palette, label string, destructive bool) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgButtonX).Radius(12.125).Justify(ui.Center).AlignItems(ui.Center).Label(label)
-	fg, bg, border := p.Foreground, ui.Transparent, p.Border
-	switch {
-	case destructive:
-		fg, border = p.Destructive, p.Destructive
-		if b.Hovered() {
-			fg, bg = ui.Hex("#ffffff"), p.Destructive
-		}
-	case p.Dark:
-		bg, border = p.Input.Alpha(0.3), p.Input
-		if b.Hovered() {
-			bg = p.Input.Alpha(0.5)
-		}
-	case b.Hovered():
-		bg = hoverFill(p)
+	v := btnOutline
+	if destructive {
+		v = btnDanger // the outline destructive action: Magpie's danger text
 	}
-	b.Background(fadeColor(b, uiSDelBtnKey{}, bg, hoverDuration)).Border(1, border)
-	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	return b.Children(func() {
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-	})
+	return sButton(c, p, v, label, false)
 }

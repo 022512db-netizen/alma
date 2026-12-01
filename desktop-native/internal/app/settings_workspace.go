@@ -687,41 +687,15 @@ func wsGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, fg
 	return b.Children(func() { ui.Icon(c, icon).Size(13, 13).TextColor(fg) })
 }
 
-// wsButton is a Button with a leading icon (mr-iconGap), size sm
-// (px 8.45 with an icon) at height h; spin swaps the icon for Loader2.
+// wsButton is Alma's one text button (mgBtn) with an optional leading
+// icon; spin swaps the icon for a spinning Loader2. iconGap is kept for
+// its callers: mgBtn's own icon gap applies.
 func wsButton(c *ui.Context, p *theme.Palette, v btnVariant, icon *ui.SVG, iconGap float32, label string, h float32, disabled, spin bool) ui.Element {
-	// p3: iconGap alone separates the icon from the label (a row Gap on
-	// top of it doubled the gap-1.5 / gap-1).
-	px := float32(sgButtonIconPadX)
-	if icon == nil && !spin {
-		px = sgButtonSmX
+	_ = iconGap
+	if spin {
+		icon = siAbLoader2
 	}
-	b := ui.ButtonBase(c).Height(h).Padding(0, px).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-		Label(label).Disabled(disabled).Shrink(0)
-	fg := p.Foreground
-	if v == btnPrimary {
-		bg := p.Primary
-		if b.Hovered() && !disabled {
-			bg = p.Primary.Alpha(0.9)
-		}
-		b.Background(bg).Transition(colorFade(hoverDuration))
-		fg = p.PrimaryForeground
-	} else {
-		outlineSurface(b, p)
-		if !p.Dark && !b.Hovered() {
-			b.Background(ui.Transparent)
-		}
-	}
-	return b.Children(func() {
-		switch {
-		case spin:
-			g2Spinner(c, b, 11.375, fg)
-			ui.Box(c).Width(iconGap).Shrink(0)
-		case icon != nil:
-			ui.Icon(c, icon).Size(13, 13).Shrink(0).TextColor(fg).Margin(0, iconGap, 0, 0)
-		}
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-	})
+	return mgBtn(c, p, btnOpt{V: v, Sm: h <= 26.5, Icon: icon, Spin: spin, Label: label, Disabled: disabled}).Shrink(0)
 }
 
 // ---- Remote Hosts card ----

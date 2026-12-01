@@ -259,44 +259,44 @@ func provTitle(c *ui.Context, p *theme.Palette, s string) ui.Element {
 	return ui.Text(c, s).FontSize(swTitleSize).FontWeight(500).LineHeight(swTitleLH / swTitleSize).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1)
 }
 
-// provIconBtn is a Button (outline / ghost) holding one icon, w×h, with
-// an optional text after it.
+// provIconBtn is a Button (secondary fill / ghost) holding one icon, w×h;
+// with text it is Alma's one text button (mgBtn) with a leading icon.
 func provIconBtn(c *ui.Context, p *theme.Palette, icon *ui.SVG, iconSize float32, label, text string, ghost, disabled bool, w, h float32) ui.Element {
-	b := ui.ButtonBase(c).Height(h).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).Label(label).Disabled(disabled)
+	v := btnOutline
+	if ghost {
+		v = btnGhost
+	}
+	if text != "" {
+		return mgBtn(c, p, btnOpt{V: v, Sm: h <= 26.5, Icon: icon, Label: text, Disabled: disabled})
+	}
+	b := ui.ButtonBase(c).Height(h).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).Label(label).Disabled(disabled)
 	if w > 0 {
 		b.Width(w)
 	} else {
 		b.Padding(0, sgListItemPad)
 	}
-	if label != "" && text == "" {
+	if label != "" {
 		b.Tooltip(label)
 	}
-	hov := b.Hovered() && !disabled
-	if ghost {
-		if hov {
-			b.Background(p.Muted.Alpha(0.5))
-		}
-	} else if p.Dark {
-		bg := p.Input.Alpha(0.3)
-		if hov {
-			bg = p.Input.Alpha(0.5)
-		}
-		b.Background(bg).Border(1, p.Input)
-	} else {
-		b.Background(p.Background).Border(1, p.Border)
-		if hov {
-			b.Background(hoverFill(p))
-		}
-	}
-	b.Transition(colorFade(hoverDuration))
+	fg := provBtnSurface(b, p, v, disabled)
 	return b.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).Size(iconSize, iconSize).Shrink(0).TextColor(p.Foreground)
-		}
-		if text != "" {
-			ui.Text(c, text).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
+			ui.Icon(c, icon).Size(iconSize, iconSize).Shrink(0).TextColor(fg)
 		}
 	})
+}
+
+// provBtnSurface paints an icon button of a size of its own the way mgBtn
+// paints variant v (corner, fill, hover, press), so it sits beside the
+// text buttons as one family; it returns the glyph colour.
+func provBtnSurface(b ui.Element, p *theme.Palette, v btnVariant, disabled bool) ui.Color {
+	hov := b.Hovered() && !disabled
+	bg, fg := btnColors(p, v, hov)
+	b.Radius(radiusSm).Background(bg)
+	fg = w3Button(b, v, hov, b.Pressed() && !disabled, fg)
+	mgPress(b, .96, b.Pressed() && !disabled)
+	b.Transition(colorFade(hoverDuration))
+	return fg
 }
 
 // provSpinner is Loader2 / RefreshCw with animate-spin.
@@ -634,23 +634,23 @@ func (a *App) provTestButton(c *ui.Context, p *theme.Palette, st *provState, pro
 		}
 	}
 	label := provT("providers.testConnection")
-	b := ui.ButtonBase(c.Key("prov-test-"+prov.ID)).Size(45.5, 29.25).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
+	b := ui.ButtonBase(c.Key("prov-test-"+prov.ID)).Size(45.5, 29.25).Justify(ui.Center).AlignItems(ui.Center).
 		Gap(sgTextY).Label(label).Tooltip(label).Disabled(disabled)
-	outlineSurface(b, p)
+	fg := provBtnSurface(b, p, btnOutline, disabled)
 	res := st.testRes[prov.ID]
 	b.Children(func() {
 		switch {
 		case st.testing[prov.ID]:
-			provSpinner(c, b, siProvLoader2, 13, p.Foreground)
+			provSpinner(c, b, siProvLoader2, 13, fg)
 		case res != nil && res.success:
 			ui.Icon(c, siProvCheckCircle2).Size(13, 13).TextColor(spEmerald600.Alpha(0.7))
 		case res != nil:
 			ui.Icon(c, siProvXCircle).Size(13, 13).TextColor(spRed500)
 		default:
-			ui.Icon(c, siProvZap).Size(13, 13).TextColor(p.Foreground)
+			ui.Icon(c, siProvZap).Size(13, 13).TextColor(fg)
 		}
 		if len(all) > 0 {
-			ui.Icon(c, siProvChevronDown).Size(9.75, 9.75).TextColor(p.Foreground).Opacity(0.5)
+			ui.Icon(c, siProvChevronDown).Size(9.75, 9.75).TextColor(fg).Opacity(0.5)
 		}
 	})
 	if len(all) == 0 {

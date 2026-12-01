@@ -361,17 +361,7 @@ func (a *App) peopleForm(c *ui.Context, p *theme.Palette, st *peopleState, pp *a
 				ui.Text(c, T("settings.people.avatar", "Avatar")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
 					TextColor(p.Foreground).Margin(0, 0, sgFieldY, 0)
 				ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
-					// The label's span: inline-flex gap-1.5 px-3 py-1.5
-					// rounded-md border text-sm hover:bg-muted.
-					up := ui.ButtonBase(c.Key("upload")).Gap(sgIconX).AlignItems(ui.Center).Height(swControlH).Padding(0, sgInputPadX).Radius(swCardRadius).
-						Border(1, p.Border).Label(T("settings.people.uploadImage", "Upload Image"))
-					if up.Hovered() {
-						up.Background(p.Muted)
-					}
-					up.Transition(colorFade(hoverDuration)).Children(func() {
-						ui.Icon(c, siPeopleUpload).Size(14, 14).TextColor(p.Foreground)
-						ui.Text(c, T("settings.people.uploadImage", "Upload Image")).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
-					})
+					up := mgBtn(c.Key("upload"), p, btnOpt{V: btnOutline, Sm: true, Icon: siPeopleUpload, Label: T("settings.people.uploadImage", "Upload Image")})
 					if up.Clicked() {
 						a.peopleUploadAvatar(st, pp.Name)
 					}
