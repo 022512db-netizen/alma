@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -73,12 +73,64 @@ function withTargetPort(host: RemoteHost): RemoteHost {
  * hanging on the host-key question while still pinning known hosts.
  */
 /**
- * The ssh binary to spawn. Override with ALMA_SSH_BIN (dev/eval only) — used
- * by the Runta-Eval harness to point ssh at a docker-exec shim. Survives the
- * startup PATH-fix (which a bare 'ssh' does not).
+ * The ssh binary to spawn. ALMA_SSH_BIN overrides it (also used by the
+ * Runta-Eval harness to point ssh at a docker-exec shim; survives the startup
+ * PATH-fix, which a bare 'ssh' does not). On Windows see windowsSsh.
  */
 export function sshBin(): string {
-    return process.env.ALMA_SSH_BIN || 'ssh';
+    if (process.env.ALMA_SSH_BIN) return process.env.ALMA_SSH_BIN;
+    if (process.platform === 'win32') {
+        windowsSshPick ??= windowsSsh(windowsSshProbe());
+        return windowsSshPick;
+    }
+    return 'ssh';
+}
+
+let windowsSshPick: string | undefined;
+
+export interface WindowsSshProbe {
+    /** What `ssh -V` printed, '' when there is no ssh. */
+    version: string;
+    /** Whether Windows' own ssh-agent holds a key (`ssh-add -l` exits 0). */
+    agentHasKeys: boolean;
+    /** Git for Windows' ssh.exe, when installed. */
+    gitSsh?: string;
+}
+
+/**
+ * Windows 10's own OpenSSH 7.7p1 spends about 10s on every connection,
+ * whatever the server; Git for Windows' ssh, when it is there, takes well
+ * under a second (Discord: signalhill measured 10.4s against 0.4s). So with
+ * the old one, Git's is used instead, unless Windows' ssh-agent holds the
+ * keys: Git's ssh can't reach that agent, and with BatchMode it would fail to
+ * sign in where the slow one succeeds.
+ */
+export function windowsSsh(probe: WindowsSshProbe): string {
+    if (!probe.gitSsh || probe.agentHasKeys) return 'ssh';
+    return /OpenSSH_for_Windows_7\./i.test(probe.version) ? probe.gitSsh : 'ssh';
+}
+
+function windowsSshProbe(): WindowsSshProbe {
+    const run = (file: string, args: string[]) => {
+        try {
+            return { code: 0, out: execFileSync(file, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 3_000, windowsHide: true }) };
+        } catch (e) {
+            const err = e as { status?: number; stdout?: string; stderr?: string };
+            return { code: err.status ?? -1, out: `${err.stdout ?? ''}${err.stderr ?? ''}` };
+        }
+    };
+    // ssh -V prints to stderr and exits 0, which execFileSync drops: read it from a 2>&1 shell.
+    let version = '';
+    try {
+        version = execFileSync('cmd.exe', ['/d', '/s', '/c', 'ssh -V 2>&1'], { encoding: 'utf8', timeout: 3_000, windowsHide: true });
+    } catch (e) {
+        version = String((e as { stdout?: string }).stdout ?? '');
+    }
+    const roots = [process.env.ProgramW6432, process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')];
+    const gitSsh = roots.filter((r): r is string => !!r).map(r => path.join(r, 'Git', 'usr', 'bin', 'ssh.exe')).find(f => fs.existsSync(f));
+    const probe: WindowsSshProbe = { version: version.trim(), agentHasKeys: gitSsh ? run('ssh-add', ['-l']).code === 0 : false, gitSsh };
+    console.log(`[Remote] ssh on Windows: ${probe.version || 'none'}${gitSsh ? `, Git's at ${gitSsh}` : ''}${probe.agentHasKeys ? ', keys in ssh-agent' : ''} → ${windowsSsh(probe)}`);
+    return probe;
 }
 
 /** Whether runs share a ControlMaster connection: not on Windows, whose OpenSSH has none. */
