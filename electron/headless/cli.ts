@@ -10,7 +10,7 @@ export const DEFAULT_PORT = 23001;
 export const DEFAULT_RELAY_URL = 'https://relay.alma.now';
 export const RELAY_TOKEN_PAGE = 'https://community.alma.now/connect-desktop';
 
-export type CliCommand = 'serve' | 'pair' | 'unpair' | 'status' | 'chat' | 'help' | 'version';
+export type CliCommand = 'serve' | 'pair' | 'unpair' | 'status' | 'chat' | 'update' | 'help' | 'version';
 
 export interface CliOptions {
     command: CliCommand;
@@ -20,10 +20,12 @@ export interface CliOptions {
     relay?: string;
     e2e: boolean;
     newCode: boolean;
+    /** update: only report whether a newer version is out. */
+    checkOnly: boolean;
     error?: string;
 }
 
-const COMMANDS = new Set<CliCommand>(['serve', 'pair', 'unpair', 'status', 'chat', 'help', 'version']);
+const COMMANDS = new Set<CliCommand>(['serve', 'pair', 'unpair', 'status', 'chat', 'update', 'help', 'version']);
 
 export function parseArgs(argv: string[], env: Record<string, string | undefined> = process.env): CliOptions {
     const envPort = Number.parseInt(env.ALMA_PORT || '', 10);
@@ -33,6 +35,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         dataDir: env.ALMA_DATA_DIR || undefined,
         e2e: true,
         newCode: false,
+        checkOnly: false,
     };
     let commandSeen = false;
     for (let i = 0; i < argv.length; i++) {
@@ -85,6 +88,9 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
             case '--new-code':
                 options.newCode = true;
                 break;
+            case '--check':
+                options.checkOnly = true;
+                break;
             default:
                 if (!arg.startsWith('-') && !commandSeen && COMMANDS.has(arg as CliCommand)) {
                     options.command = arg as CliCommand;
@@ -107,6 +113,8 @@ Usage:
   alma-server unpair             Stop accepting phones through the relay
   alma-server status             Show whether the server and relay are up
   alma-server chat               Chat in this terminal
+  alma-server update             Update the running server to the latest
+                                 release now and restart it into it
 
 Options:
   -p, --port <port>      Loopback port of the API and web UI (default ${DEFAULT_PORT}, env ALMA_PORT)
@@ -116,6 +124,7 @@ Options:
       --relay <url>      pair: a self-hosted relay instead of ${DEFAULT_RELAY_URL}
       --no-e2e           pair: turn off end-to-end encryption (not recommended)
       --new-code         pair: issue a new pairing code; phones paired before must scan again
+      --check            update: only say whether a newer version is out
   -h, --help             Show this help
   -v, --version          Show the version
 
@@ -153,14 +162,14 @@ type Print = (line?: string) => void;
 
 class ServerUnreachableError extends Error {}
 
-async function api<T>(port: number, method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+async function api<T>(port: number, method: 'GET' | 'POST', path: string, body?: unknown, timeoutMs = 15_000): Promise<T> {
     let res: Response;
     try {
         res = await fetch(`http://127.0.0.1:${port}${path}`, {
             method,
             headers: body === undefined ? undefined : { 'content-type': 'application/json' },
             body: body === undefined ? undefined : JSON.stringify(body),
-            signal: AbortSignal.timeout(15_000),
+            signal: AbortSignal.timeout(timeoutMs),
         });
     } catch {
         // Connection refused / timed out: nothing is listening there.
@@ -301,4 +310,100 @@ export async function runStatus(options: CliOptions, print: Print = console.log)
         print(`Relay    unknown (${error instanceof Error ? error.message : String(error)})`);
     }
     return 0;
+}
+
+// ---------------------------------------------------------------------------
+// alma-server update (Discord: -。-: "alma-server could use an update command
+// too; today only alma has one, and the server is updated by downloading the
+// package by hand"). The running server's self-updater (self-update.ts) does
+// the work: check, download and verify, then restart into the new copy.
+// ---------------------------------------------------------------------------
+
+interface UpdateCheck {
+    status: string;
+    version?: string;
+    message?: string;
+}
+
+interface UpdateInfo {
+    version?: string;
+    autoUpdateSupported?: boolean;
+    autoUpdateStatus?: { status?: string; detail?: string };
+}
+
+export const MANUAL_UPDATE_HINT =
+    'Download alma-server-<version>-linux-<arch>.tar.gz from https://github.com/yetone/alma-releases/releases/latest and unpack it over the old copy.';
+
+export interface UpdateDeps {
+    sleep: (ms: number) => Promise<void>;
+    /** How long to wait for the server to come back on the new version. */
+    restartTimeoutMs: number;
+}
+
+const defaultUpdateDeps: UpdateDeps = {
+    sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+    restartTimeoutMs: 120_000,
+};
+
+export async function runUpdate(options: CliOptions, print: Print = console.log, deps: UpdateDeps = defaultUpdateDeps): Promise<number> {
+    const { port } = options;
+    let current: string | undefined;
+    try {
+        const info = await api<UpdateInfo>(port, 'GET', '/api/update/status');
+        current = info?.version;
+        if (info && info.autoUpdateSupported === false) {
+            print(`This server (${current ? `Alma ${current}` : 'Alma'}) can't update itself: ${info.autoUpdateStatus?.detail || 'it was not started by the alma-server package launcher'}.`);
+            print(MANUAL_UPDATE_HINT);
+            return 1;
+        }
+        print(`Checking for updates (now ${current ? `Alma ${current}` : 'unknown version'}) …`);
+        const check = await api<UpdateCheck>(port, 'POST', '/api/update/check', undefined, 60_000);
+        if (check.status === 'update-not-available') {
+            print(`Already up to date${current ? ` (Alma ${current})` : ''}.`);
+            return 0;
+        }
+        if (check.status !== 'update-available' && check.status !== 'update-downloaded') {
+            print(`Can't update: ${check.message || check.status}.`);
+            if (check.status === 'unsupported' || check.status === 'unavailable') print(MANUAL_UPDATE_HINT);
+            return 1;
+        }
+        const target = check.version;
+        if (options.checkOnly) {
+            print(`Alma ${target} is available. Run \`alma-server update\` to install it.`);
+            return 0;
+        }
+        if (check.status === 'update-available') {
+            print(`Downloading Alma ${target} …`);
+            const dl = await api<{ success: boolean; error?: string }>(port, 'POST', '/api/update/download', undefined, 15 * 60_000);
+            if (!dl?.success) {
+                print(`Download failed: ${dl?.error || 'unknown error'}`);
+                return 1;
+            }
+        }
+        print(`Restarting into Alma ${target} …`);
+        const install = await api<{ status: string }>(port, 'POST', '/api/update/install');
+        if (install?.status !== 'installing') {
+            print(`The server did not restart (${install?.status || 'no answer'}). Try again in a moment.`);
+            return 1;
+        }
+        const deadline = Date.now() + deps.restartTimeoutMs;
+        while (Date.now() < deadline) {
+            await deps.sleep(1000);
+            try {
+                const now = await api<UpdateInfo>(port, 'GET', '/api/update/status', undefined, 5_000);
+                if (now?.version && now.version === target) {
+                    print(`Updated to Alma ${target}.`);
+                    return 0;
+                }
+            } catch {
+                // Down while it restarts.
+            }
+        }
+        print(`The server has not come back on Alma ${target} yet. Check \`alma-server status\`, and the service's log if it stays down.`);
+        return 1;
+    } catch (error) {
+        print(error instanceof Error ? error.message : String(error));
+        if (error instanceof ServerUnreachableError) print(unreachableHint(port));
+        return 1;
+    }
 }

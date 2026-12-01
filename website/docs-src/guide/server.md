@@ -84,6 +84,8 @@ Subscription providers (Codex, Cursor) sign in through a browser. On a server, *
 
 The server updates itself. Every 30 minutes it checks for a release, downloads and verifies it, and restarts into it once no reply is being written, no scheduled task is due and no herdr agent is working. If a new version fails to start, the previous one keeps running. The phone app's Settings shows the server's version and can install an update right away.
 
+To update right away, run `alma-server update` on the server: it downloads the latest release, restarts into it and waits until it is up. `alma-server update --check` only says whether a newer version is out.
+
 Set `ALMA_AUTO_UPDATE=download` to download only and install when you ask, or `ALMA_AUTO_UPDATE=0` to turn background checks off.
 
 ## Tool approval

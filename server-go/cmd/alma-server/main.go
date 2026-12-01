@@ -1,7 +1,7 @@
 // Command alma-server is the Go front of the Alma server. It has the
 // command line of electron/headless/server-entry.ts: `serve` (the default)
 // runs the Go server on the public port with the Node server behind it;
-// every other command (pair, unpair, status, chat, help, version, and
+// every other command (pair, unpair, status, chat, update, help, version, and
 // argument errors) is the Node CLI's, run as is.
 //
 // Environment, beyond the Node server's own (ALMA_PORT, ALMA_DATA_DIR, ...):
@@ -43,7 +43,7 @@ import (
 
 const defaultPort = 23001
 
-var commands = map[string]bool{"serve": true, "pair": true, "unpair": true, "status": true, "chat": true, "help": true, "version": true}
+var commands = map[string]bool{"serve": true, "pair": true, "unpair": true, "status": true, "chat": true, "update": true, "help": true, "version": true}
 
 type options struct {
 	command string

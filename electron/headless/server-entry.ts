@@ -18,7 +18,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HELP_TEXT, parseArgs, runPair, runStatus, runUnpair, type CliOptions } from './cli';
+import { HELP_TEXT, parseArgs, runPair, runStatus, runUnpair, runUpdate, type CliOptions } from './cli';
 import { hardExit } from './hard-exit';
 import { RELAUNCH_EXIT_CODE, setRelaunchHandler } from './self-update';
 
@@ -192,6 +192,9 @@ async function main() {
             return;
         case 'status':
             process.exit(await runStatus(options));
+            return;
+        case 'update':
+            process.exit(await runUpdate(options));
             return;
         case 'chat':
             process.exit(await chat(options));
