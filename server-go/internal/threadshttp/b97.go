@@ -26,8 +26,9 @@ package threadshttp
 //   - compact past its 404: the effective-message view, the summary
 //     model and the LLM call all run in Node's compaction service.
 //
-// GET /api/threads/:threadId/subagents/live has no Go handler: it lists
-// Node's in-memory subagent accumulators.
+// GET /api/threads/:threadId/subagents/live has no Go handler here: it
+// lists Node's in-memory subagent accumulators (server/runstatus.go
+// answers [] while Node is idle).
 
 import (
 	"context"

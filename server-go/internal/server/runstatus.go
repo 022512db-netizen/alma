@@ -323,3 +323,18 @@ func threadRunStatus(id, title string, a runActivity, outcome *threads.TurnOutco
 	}
 	return out
 }
+
+// subagentsLiveIdle is GET /api/threads/:threadId/subagents/live while
+// Node is idle (server.ts getLiveSubagentSnapshots): Node's
+// subagentAccumulators of a process that never started are empty, and no
+// turn has run since (every turn still asks for Node), so the list is [].
+// A thread Go's registry holds a turn of defers (a Node-less turn's
+// subagents would be Go's to list). Kill switch
+// ALMA_NODE_GEN_LAZY_SUBAGENTS=1.
+func (s *Server) subagentsLiveIdle(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	if !s.idleFor("SUBAGENTS") || s.Threads == nil || s.Threads.Gen() == nil || s.Threads.Gen().Busy(router.Param(r, "threadId")) {
+		return httpx.ErrDefer
+	}
+	httpx.JSON(w, r, http.StatusOK, []any{})
+	return nil
+}

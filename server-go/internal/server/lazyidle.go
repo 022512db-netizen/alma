@@ -32,6 +32,8 @@ package server
 //     (g22_plugins.go).
 //   - RUNSTATUS (G7d): GET /api/threads/:threadId/run-status from Go's
 //     registry, shells, turn outcomes and the database (runstatus.go).
+//   - SUBAGENTS (G7d): GET /api/threads/:threadId/subagents/live, []
+//     (runstatus.go).
 
 import (
 	"context"
@@ -168,6 +170,7 @@ func (s *Server) registerLazyIdle(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/pip/invalidate", pipIdleGroup, true, s.pipInvalidate)
 	r.Handle(http.MethodGet, "/api/loops", g22IdleGroup, false, s.loopsIdle)
 	r.Handle(http.MethodGet, "/api/threads/:threadId/run-status", g22IdleGroup, false, s.runStatusIdle) // runstatus.go
+	r.Handle(http.MethodGet, "/api/threads/:threadId/subagents/live", g22IdleGroup, false, s.subagentsLiveIdle)
 	r.Handle(http.MethodGet, "/api/local-embeddings/progress", g22IdleGroup, false, s.localEmbedProgressIdle)
 	s.registerPluginsIdle(r)
 	s.registerPluginsIdleG23(r) // g23_plugins.go

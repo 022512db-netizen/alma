@@ -2,11 +2,18 @@ package server
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/yetone/alma/server-go/internal/genreg"
+	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/threads"
 )
@@ -180,4 +187,51 @@ func fmtPath(p []string) string {
 		out += s
 	}
 	return out + "]"
+}
+
+// TestSubagentsLiveIdle: [] while Node is idle and Go's registry holds no
+// turn of the thread; a held thread, a woken Node or the kill switch
+// defer.
+func TestSubagentsLiveIdle(t *testing.T) {
+	s, _ := watchServer(t, t.TempDir())
+	svc := threads.New(func() string { return "" }, "", nil, nil, nil)
+	gen := &genreg.Registry{}
+	svc.EnableControls(&threads.Controls{Gen: gen})
+	s.Threads = svc
+	r := router.New("")
+	r.Handle(http.MethodGet, "/api/threads/:threadId/subagents/live", "", false, s.subagentsLiveIdle)
+	get := func(id string) (int, string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/threads/"+id+"/subagents/live", nil)
+		rt := r.Lookup(req)
+		if rt == nil {
+			t.Fatal("no route")
+		}
+		w := httptest.NewRecorder()
+		if err := rt.Handler(w, req, nil, false); errors.Is(err, httpx.ErrDefer) {
+			return 0, "defer"
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return w.Code, strings.TrimSpace(w.Body.String())
+	}
+	if c, b := get("t1"); c != 200 || b != "[]" {
+		t.Fatalf("idle: %d %s", c, b)
+	}
+	gen.Claim("t1", "c1", "turn")
+	if _, b := get("t1"); b != "defer" {
+		t.Fatalf("claimed thread: %s", b)
+	}
+	if c, b := get("t2"); c != 200 || b != "[]" {
+		t.Fatalf("other thread: %d %s", c, b)
+	}
+	t.Setenv("ALMA_NODE_GEN_LAZY_SUBAGENTS", "1")
+	if _, b := get("t2"); b != "defer" {
+		t.Fatalf("kill switch: %s", b)
+	}
+	t.Setenv("ALMA_NODE_GEN_LAZY_SUBAGENTS", "")
+	s.Child.Demand("test")
+	if _, b := get("t2"); b != "defer" {
+		t.Fatalf("woken: %s", b)
+	}
 }

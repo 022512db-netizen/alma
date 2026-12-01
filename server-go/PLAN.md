@@ -19259,9 +19259,13 @@ the goldens are byte-identical in go, go-proxy and claim).
       threads-goal → threadshttp.GoalTurnEnd, ALMA_NODE_RECIPES / refs →
       refs.RecipesTurnEnd, crystal → Crystal.Schedule, thread-briefs →
       Briefs.Schedule). A part that is Node's, or a goal that falls back,
-      logs "[threads] thread <id>: turn-end <part> not run". Still Node's
-      while idle (no Go side yet): personalAgent.onThreadEvent and the inbox route,
-      teamCore.onThreadEvent, pluginHooks thread.created/thread.deleted.
+      logs "[threads] thread <id>: turn-end <part> not run". Node's other
+      thread-event consumers need no Go side while it is idle (checked
+      2026-12-02, Node base 9f27a0509): a personal state.json, a team
+      membership or an enabled plugin each start Node at boot (lazy.go
+      bootNeed), so an idle Node means no personal runs or main thread
+      (personalAgent.onThreadEvent finds nothing), no team channel
+      (teamCore.onThreadEvent drops all) and no plugin hook to call.
       A thread with a running goal still asks Node goal-busy (threadBusy),
       which wakes it; a thread without one stays Node-less.
       Test: TestLocalHubTurnEndFanout.
@@ -19286,6 +19290,16 @@ the goldens are byte-identical in go, go-proxy and claim).
       stored reply's turnEndReason, as after a restart.
       Tests: TestTurnOutcomeLog, TestLocalHubTurnOutcomes,
       TestRunStatusIdle.
+    - (e) subagents/live (2026-12-02, Node base e493c7061: server.ts
+      getLiveSubagentSnapshots). The clients ask for it when they load a
+      thread's subagent runs (desktop msgSubFetchLive, iOS
+      SubagentViews, Android AlmaApi); while Node was idle that woke it. Node's
+      subagentAccumulators are filled only by a turn Node runs, and every
+      turn still wakes Node, so an idle Node's list is []: Go answers []
+      (server/runstatus.go subagentsLiveIdle, lazy group SUBAGENTS). A
+      thread Go's registry holds (running or claimed) defers, for the
+      Node-less turns of step 5 whose subagents would be Go's to list.
+      Test: TestSubagentsLiveIdle.
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after
