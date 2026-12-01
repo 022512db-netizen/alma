@@ -19347,6 +19347,25 @@ the goldens are byte-identical in go, go-proxy and claim).
       [GoPrepare]); logs only. Not seen by the shadow: a turn Node sends no
       frame for (Go would build sections Node did not). Next: the
       turn_tools request, then the driver.
+    - (h) Step 5 group 4, the tools frame's guide (2026-12-02, Node base
+      0.4.1426: server.ts guideRequest/turnGuideGoBody, turn-guide.ts,
+      src/lib/messageReply.ts). turnprep/guidebody.go builds the guide
+      body a tagged turn_tools frame carries: {nowMs (the borrowed
+      clock), timeZone (userMessageMetadata.sentAtTimeZone when a string,
+      else the host's zone; an unknown host zone defers), toolSearch false
+      (selectedTools is not set yet; Go's turnToolsGuide reads it off its
+      catalog), acp false (toolsInGoFrame excludes ACP turns), artifacts
+      (the thread row's enableArtifacts, truthy), workspacePath (|| '')}.
+      Present only when Node's process has ALMA_GO_TURN_GUIDE_URL.
+      withNormalizedReplyTo touches only replyTo, so the entered send's
+      sentAtTimeZone is Node's. turnToolsBodies compares it as
+      `tools-guide` and adopts it when it agrees, as with group 3; the
+      turn_tools frame is now built in Go section by section.
+      TestGuideBody. Also: the analyses shadow read turn.messages without
+      the ephemeral context, so a personal-agent main conversation's
+      memory section differed ("[How to talk here]…" leads Node's text);
+      it now takes goEphemeral's text, as group 1's history does. Next:
+      the dry driver.
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after

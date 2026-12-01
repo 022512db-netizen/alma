@@ -58,6 +58,8 @@ type EnteredSend struct {
 	// Facts (G7 (c)): data.source and the user message metadata's cron
 	// ids, as finalizeTurn reads them from the turn's opts.
 	Facts nodebridge.TurnEnteredFacts
+	// SentAtZone is userMessageMetadata.sentAtTimeZone (nil: absent).
+	SentAtZone any
 }
 
 // SplitModel is parseModelString for a database provider's model string

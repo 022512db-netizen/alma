@@ -69,7 +69,13 @@ func (s *Server) analysesInputs(ctx context.Context, db *sql.DB, threadID string
 	if s.Settings == nil || s.Skills == nil || s.Workspaces == nil {
 		return a, "no settings, skills or workspaces service"
 	}
-	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{HostZone: threadshttp.HostZone()})
+	// turn.messages carries the ephemeral context (the personal agent's
+	// main-conversation text, the harness notice) by the analyses frame.
+	eph, ephWhy := s.goEphemeral(ctx, db, threadID, e.HasText)
+	if ephWhy != "" {
+		return a, "ephemeral context: " + ephWhy
+	}
+	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{Ephemeral: eph, HostZone: threadshttp.HostZone()})
 	if err != nil {
 		return a, "messages: " + err.Error()
 	}

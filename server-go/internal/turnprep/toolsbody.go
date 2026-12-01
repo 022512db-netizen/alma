@@ -72,6 +72,9 @@ type ToolsFrameInputs struct {
 	SkillIDs      []string
 	RequiredTools []string
 	SkillsWhy     string
+	// Guide is the guide body's inputs (group 4), or GuideWhy.
+	Guide    *GuideInputs
+	GuideWhy string
 }
 
 // ToolsFrameBodies builds the sections, each a Body for CompareBody.

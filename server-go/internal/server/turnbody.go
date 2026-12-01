@@ -96,13 +96,15 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 	if len(f.Data.Source) > 0 {
 		facts.Source, facts.HasSource = raw(f.Data.Source), true
 	}
+	var zone any
 	if md, ok := jsonx.AsObject(raw(f.Data.UserMeta)); ok && md != nil {
 		facts.CronRunID, facts.HasCronRunID = md.Get("cronRunId")
 		facts.CronAttemptID, facts.HasCronAttemptID = md.Get("cronAttemptId")
+		zone = md.Val("sentAtTimeZone") // the guide's sourceZone (group 4)
 	}
 	now := time.Now()
 	e.m[threadID] = enteredSend{send: turnprep.EnteredSend{Model: f.Data.Model, Effort: raw(f.Data.Effort), ToolKeys: raw(f.Data.Tools),
-		EnabledMCP: raw(f.Data.EnabledMCP), HasText: hasText, AtMs: now.UnixMilli(), Facts: facts}, at: now}
+		EnabledMCP: raw(f.Data.EnabledMCP), HasText: hasText, AtMs: now.UnixMilli(), Facts: facts, SentAtZone: zone}, at: now}
 }
 
 // take is the thread's entered send, read once: the send's first
@@ -195,6 +197,13 @@ func (s *Server) turnPromptBodies(threadID string, in *jsonx.Object) {
 	// Group 3: the turn_tools sections' inputs, for the frame that follows.
 	if id, _ := in.Val("prepareId").(string); id != "" && turnprep.BodyToolsInGo() {
 		tf, why := s.turnToolsFrameInputs(ctx, db, threadID, e, res)
+		if tf != nil { // group 4: the guide the frame carries
+			tf.Guide = &turnprep.GuideInputs{On: s.nodeGetenv("ALMA_GO_TURN_GUIDE_URL") != "", NowMs: bi.NowMs,
+				SentAtZone: e.SentAtZone, HostZone: threadshttp.HostZone(), Workspace: bi.Workspace}
+			if res.Thread != nil {
+				tf.Guide.Artifacts = jsonx.Truthy(res.Thread.Val("enableArtifacts"))
+			}
+		}
 		s.prepReqs.Update(id, func(q *turnprep.Request) { q.ToolsFrame, q.ToolsFrameWhy = tf, why })
 	}
 }
@@ -465,7 +474,8 @@ func (s *Server) turnToolsBodies(ctx context.Context, threadID string, in *jsonx
 		tf.PluginToolsWhy = "a plugin may have tools (Node's)"
 	}
 	bodies := turnprep.ToolsFrameBodies(*tf)
-	for _, k := range []string{"catalog", "keys", "dropSkill", "toolKeys"} {
+	bodies["guide"] = turnprep.GuideBody(tf.Guide, tf.GuideWhy) // group 4
+	for _, k := range []string{"catalog", "keys", "dropSkill", "toolKeys", "guide"} {
 		b := bodies[k]
 		if o := turnprep.CompareBody(threadID, "tools-"+k, b, in.Val(k)); o.Agrees {
 			in.Set(k, b.Value)
