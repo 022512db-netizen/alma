@@ -64,6 +64,30 @@ final class ScreenFullStaysUITests: XCTestCase {
         app.terminate()
     }
 
+    /// An opened-out Duo lying a few degrees short of flat: its hinge angle
+    /// jitters there, and the full page came up and went again several
+    /// times a second (screen recording, 2026-12-02 05:20). It must not
+    /// come up at all.
+    func testAHingeJitteringShortOfFlatLeavesThePage() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_SCREEN_PAGED": "1",
+                                 "ALMA_DEV_SCREEN_MOUSE": "cursor", "ALMA_DEV_SCREEN_FOLD_CYCLE": "jitter"]
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                                "-screen.mouseHintSeen", "YES", "-screen.touchHintSeen", "YES"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Full screen"].waitForExistence(timeout: 15), "no Full screen button")
+        let bar = app.otherElements["screen.topBar"]
+        // The jitter runs from 4s after the page watches the hinge, for 10s.
+        for i in 0..<28 {
+            usleep(500_000)
+            if bar.exists { save("jitter-opened") }
+            XCTAssertFalse(bar.exists, "the full page came up by itself after \(Double(i + 1) * 0.5)s")
+        }
+        save("jitter-held")
+        app.terminate()
+    }
+
     func testSidewaysMouseStays() { check(sideways: true, mouse: true) }
     func testSidewaysTouchStays() { check(sideways: true, mouse: false) }
     func testUprightMouseStays() { check(sideways: false, mouse: true) }

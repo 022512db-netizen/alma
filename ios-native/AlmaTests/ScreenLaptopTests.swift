@@ -188,6 +188,25 @@ final class ScreenLaptopTests: XCTestCase {
         XCTAssertFalse(st.shown)
     }
 
+    /// A Duo lying open a few degrees short of flat: its angle jitters
+    /// there, and the page must not come up and go with every jitter.
+    func testAHingeJitteringShortOfFlatOpensNothing() {
+        var floor: Double?
+        for angle in [171.0, 170.4, 171.3, 170.1, 171.0, 169.9, 170.6] {
+            let p = ScreenLaptopPosture.progress(angle: angle)
+            XCTAssertGreaterThan(p, 0.04)
+            XCTAssertFalse(ScreenLaptopPosture.handOpens(p, floor: &floor), "\(angle)°")
+        }
+        // A hand folding it: up it comes, a few degrees on.
+        XCTAssertFalse(ScreenLaptopPosture.handOpens(ScreenLaptopPosture.progress(angle: 168), floor: &floor))
+        XCTAssertTrue(ScreenLaptopPosture.handOpens(ScreenLaptopPosture.progress(angle: 165), floor: &floor))
+        // From flat, the same few degrees.
+        var flat: Double?
+        XCTAssertFalse(ScreenLaptopPosture.handOpens(ScreenLaptopPosture.progress(angle: 180), floor: &flat))
+        XCTAssertFalse(ScreenLaptopPosture.handOpens(ScreenLaptopPosture.progress(angle: 171), floor: &flat))
+        XCTAssertTrue(ScreenLaptopPosture.handOpens(ScreenLaptopPosture.progress(angle: 169), floor: &flat))
+    }
+
     func testTheHingeAngleSaysHowFarIntoTheLaptop() {
         typealias P = ScreenLaptopPosture
         XCTAssertEqual(P.progress(angle: 180), 0)

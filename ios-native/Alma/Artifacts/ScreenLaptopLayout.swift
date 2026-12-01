@@ -63,6 +63,22 @@ enum ScreenLaptopPosture {
         return (shown, shown && byFold)
     }
 
+    /// How far the hand must fold the hinge from where it lay before the
+    /// page comes up with it (about 4°). A phone lying open a few degrees
+    /// short of flat reads an angle that jitters about there: opening at a
+    /// fixed mark, every jitter brought the page up and every stillness took
+    /// it down again, several times a second.
+    static let handRise = 0.08
+
+    /// Whether this reading of the hand (`p`, 0 flat … 1 a lid) opens the
+    /// page. `floor` is where the hinge has lain since it was last re-armed
+    /// (nil: re-armed, this reading is where it lies).
+    static func handOpens(_ p: Double, floor: inout Double?) -> Bool {
+        let rest = min(floor ?? p, p)
+        floor = rest
+        return p - rest > handRise
+    }
+
     /// The hinge's division regions in the proxy's space (empty before iOS 27.1).
     static func divisions(in g: GeometryProxy) -> [CGRect] {
         #if compiler(>=6.4)
@@ -213,8 +229,27 @@ extension View {
 
     func startIfAsked() {
         let mode = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_FOLD_CYCLE"]
-        guard !running, mode == "1" || mode == "timed" || mode == "fast" else { return }
+        guard !running, mode == "1" || mode == "timed" || mode == "fast" || mode == "jitter" else { return }
         running = true
+        if mode == "jitter" {
+            // `=jitter`: a phone lying open a few degrees short of flat, its
+            // angle wandering 169.5–171.5° twenty times a second, for 10s
+            // after 4s flat; then flat.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(4))
+                let start = Date()
+                var i = 0
+                while Date().timeIntervalSince(start) < 10 {
+                    i += 1
+                    hinge = .partiallyOpen
+                    angle = 170.5 + sin(Double(i) * 1.7) + 0.4 * sin(Double(i) * 0.31)
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+                hinge = .fullyOpen
+                angle = 180
+            }
+            return
+        }
         let withAngle = mode != "timed"
         if !withAngle { angle = nil }
         // `=fast`: 12s flat (the picture comes), a fold held 8s, then a

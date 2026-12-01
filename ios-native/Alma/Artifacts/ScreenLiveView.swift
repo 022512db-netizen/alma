@@ -19,6 +19,9 @@ struct ScreenLiveView: View {
     /// Dev only (ALMA_DEV_SCREEN_REMOUNT): bumped to put up a fresh full
     /// page, as jym's phone did around each Control tap.
     @State private var devRemount = 0
+    /// Where the hinge lay before the hand moved it (see handOpens); taken
+    /// afresh each time the full page goes.
+    @State private var handFloor: Double?
     /// Tap the status line: codec, frame rate and path instead of just the rate.
     @State private var linkDetail = false
     /// The stage's room (global, its sides' safe area left out), to tell
@@ -70,6 +73,7 @@ struct ScreenLiveView: View {
         // picker left up on it must not come back with the next one.
         .onChange(of: fullScreen) { _, on in
             if !on, live.targetPickerOn == .fullScreen { live.closeTargetPicker() }
+            if !on { handFloor = nil }
         }
         // Where the full page is not drawn in place (a sheet on a phone, a
         // workspace's tab), the system cover; ScreenFullPageCover is the
@@ -106,7 +110,9 @@ struct ScreenLiveView: View {
         } hand: { p in
             // The hand has started folding: the page comes up at once, so
             // the picture can go with the hand from the first degree.
-            guard p > 0.04, !fullScreen, !reduceMotion, live.hasPicture else { return }
+            guard !fullScreen else { return }
+            guard ScreenLaptopPosture.handOpens(p, floor: &handFloor),
+                  !reduceMotion, live.hasPicture else { return }
             openByFold(hand: p)
         }
         .onAppear {
