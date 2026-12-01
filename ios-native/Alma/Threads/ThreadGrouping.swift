@@ -160,3 +160,38 @@ enum ThreadGrouping {
         return out
     }
 }
+
+/// A project's chats filtered from its menu, as the desktop's project menu
+/// does (sb_filter.go, Discord: Been): the chats never renamed by hand,
+/// those waiting on the person (a permission or a question), those with a
+/// reply not yet read. Ticked together they narrow. Kept per phone, by
+/// project id, in the desktop's bits.
+struct ProjectChatFilter: OptionSet, Hashable, Sendable {
+    let rawValue: UInt8
+    static let unrenamed = ProjectChatFilter(rawValue: 1)
+    static let waiting = ProjectChatFilter(rawValue: 2)
+    static let unread = ProjectChatFilter(rawValue: 4)
+
+    static let key = "alma.projectChatFilters"
+
+    static func decode(_ raw: String) -> [String: ProjectChatFilter] {
+        guard let d = raw.data(using: .utf8),
+              let m = try? JSONDecoder().decode([String: UInt8].self, from: d) else { return [:] }
+        return m.compactMapValues { $0 == 0 ? nil : ProjectChatFilter(rawValue: $0) }
+    }
+
+    static func encode(_ m: [String: ProjectChatFilter]) -> String {
+        let plain = m.compactMapValues { $0.isEmpty ? nil : $0.rawValue }
+        guard !plain.isEmpty, let d = try? JSONEncoder().encode(plain) else { return "" }
+        return String(decoding: d, as: UTF8.self)
+    }
+
+    /// Whether a chat passes every filter here. `waiting` and `unread` say
+    /// whether the chat waits on the person and has an unread reply.
+    func matches(_ t: ChatThread, waiting: Bool, unread: Bool) -> Bool {
+        if contains(.unrenamed) && t.titleByUser { return false }
+        if contains(.waiting) && !waiting { return false }
+        if contains(.unread) && !unread { return false }
+        return true
+    }
+}

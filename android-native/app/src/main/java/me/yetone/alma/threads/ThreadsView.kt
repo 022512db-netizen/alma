@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -154,6 +155,12 @@ fun ThreadsView(app: AppModel) {
         mutableStateOf(ThreadsLayout.of(dev ?: Defaults.string("threads.layout")))
     }
     var collapsed by remember { mutableStateOf(Defaults.stringList("threads.collapsedProjects")?.toSet() ?: emptySet()) }
+    // Each project's chat filters (ProjectChatFilter), kept per phone.
+    var projectFilters by remember { mutableStateOf(ProjectChatFilter.decode(Defaults.string(ProjectChatFilter.KEY))) }
+    // The projects the Projects layout keeps to, as the desktop sidebar's
+    // footer filter (Discord: EC); empty shows them all.
+    var projectScope by remember { mutableStateOf(Defaults.string("threads.projectScope").orEmpty().split(',').filter { it.isNotEmpty() }.toSet()) }
+    var scopeMenu by remember { mutableStateOf(false) }
     // Cards unfolded past the recent five, for this look at the list only.
     var revealed by remember { mutableStateOf(emptySet<String>()) }
     var refreshing by remember { mutableStateOf(false) }
@@ -286,8 +293,10 @@ fun ThreadsView(app: AppModel) {
         if (searching) 0 else threadsNow.count { BackgroundSessions.tucked(it, app.isFavorited(it)) }
     }
     // Starred chats lead their own project (568790d2), counting a star still on its way.
-    val groups = remember(filtered, workspacesNow, orderNow) {
+    val scopeNow = if (searching) emptySet() else projectScope
+    val groups = remember(filtered, workspacesNow, orderNow, scopeNow) {
         ThreadGrouping.groups(filtered, workspacesNow, orderNow) { app.isFavorited(it) }
+            .filter { scopeNow.isEmpty() || it.id in scopeNow }
     }
     val pinned = if (searching) emptyList() else ThreadGrouping.pinned(app.threads)
     // Decided from every chat, not the search results: a search that
@@ -307,6 +316,13 @@ fun ThreadsView(app: AppModel) {
     // Replies that ended while their chat was closed, newest on top.
     val replies = remember(threadsNow, unseenNow, searching) { NewReplies.section(threadsNow, unseenNow, searching) }
     fun isFolded(g: ThreadGrouping.Group) = collapsed.contains(g.id) && !searching
+
+    fun setProjectFilter(id: String, f: Int) {
+        Haptics.selection()
+        val known = app.workspaces.mapTo(HashSet()) { it.id }
+        projectFilters = (projectFilters + (id to f)).filter { it.value != 0 && it.key in known }
+        Defaults.set(ProjectChatFilter.KEY, ProjectChatFilter.encode(projectFilters))
+    }
 
     fun setCollapsed(id: String, on: Boolean) {
         Haptics.selection()
@@ -383,11 +399,38 @@ fun ThreadsView(app: AppModel) {
                     Spacer(Modifier.height(5.5.dp))
                     if (sidebar) ComputerRow(app, Modifier.padding(horizontal = gutter))
                     if (app.threads.isNotEmpty()) {
-                        SegmentedPicker(
-                            ThreadsLayout.entries, layout, { it.label },
-                            { layout = it; Haptics.selection(); Defaults.set("threads.layout", it.key) },
-                            Modifier.padding(horizontal = gutter).padding(top = 2.dp, bottom = 4.5.dp),
-                        )
+                        Row(Modifier.padding(horizontal = gutter).padding(top = 2.dp, bottom = 4.5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            SegmentedPicker(
+                                ThreadsLayout.entries, layout, { it.label },
+                                { layout = it; Haptics.selection(); Defaults.set("threads.layout", it.key) },
+                                Modifier.weight(1f),
+                            )
+                            if (layout == ThreadsLayout.Projects && projects.size > 1) {
+                                Box {
+                                    Box(Modifier.padding(start = 8.dp).size(32.dp).clip(CircleShape).clickable { scopeMenu = true },
+                                        contentAlignment = Alignment.Center) {
+                                        Sym(if (projectScope.isEmpty()) "line.3.horizontal.decrease.circle" else "line.3.horizontal.decrease.circle.fill",
+                                            size = 20.dp, tint = if (projectScope.isEmpty()) Theme.Text.secondary else Theme.accent,
+                                            contentDescription = "Show Projects")
+                                    }
+                                    val known = projects.map { it.id }.toSet() + ThreadGrouping.UNCATEGORIZED
+                                    val toggle = { id: String ->
+                                        Haptics.selection()
+                                        var n = (if (id in projectScope) projectScope - id else projectScope + id).intersect(known)
+                                        if (n == known) n = emptySet()
+                                        projectScope = n
+                                        Defaults.set("threads.projectScope", n.sorted().joinToString(","))
+                                    }
+                                    IosMenu(scopeMenu, { scopeMenu = false },
+                                        listOf(MenuItem("All Projects", checked = projectScope.isEmpty()) {
+                                            projectScope = emptySet(); Defaults.set("threads.projectScope", "")
+                                        }, MenuItem.Divider) +
+                                            projects.map { ws -> MenuItem(ws.displayName, checked = ws.id in projectScope) { toggle(ws.id) } } +
+                                            MenuItem("No project", checked = ThreadGrouping.UNCATEGORIZED in projectScope) { toggle(ThreadGrouping.UNCATEGORIZED) },
+                                        offset = DpOffset(0.dp, 34.dp), alignment = Alignment.TopEnd)
+                                }
+                            }
+                        }
                     }
                     AnimatedVisibility(refreshing, enter = fadeIn(), exit = fadeOut()) {
                         Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
@@ -474,17 +517,25 @@ fun ThreadsView(app: AppModel) {
                                         cardRows("pinned", pinned, true, actions)
                                         cardEnd("pinned")
                                     }
+                                    val waitingIds = if (projectFilters.isEmpty()) emptySet() else
+                                        (app.pendingApprovals.mapNotNull { it.threadId } + app.pendingQuestions.mapNotNull { it.threadId }).toSet()
                                     groups.forEach { g ->
                                         val folded = isFolded(g)
+                                        // The open chat stays, so reading it does not pull it away.
+                                        val filter = if (g.isProject) projectFilters[g.id] ?: 0 else 0
+                                        val threads = if (filter == 0) g.threads else g.threads.filter {
+                                            it.id == path.ids.firstOrNull() || ProjectChatFilter.matches(filter, it, it.id in waitingIds, unseenNow.containsKey(it.id))
+                                        }
+                                        val headerSymbol = if (filter != 0) "line.3.horizontal.decrease.circle.fill" else if (g.isProject) "folder.fill" else "tray.fill"
                                         card(g.id) {
                                             var menu by remember { mutableStateOf(false) }
                                             val anchor = rememberContextMenuAnchor()
                                             Box(Modifier.contextMenuAnchor(anchor)) {
                                                 Box(Modifier.pressableRow(onLongClick = { Haptics.impact(Haptics.Impact.Medium); menu = true }) { setCollapsed(g.id, !folded) }) {
                                                     GroupHeader(
-                                                        g.title, if (g.isProject) "folder.fill" else "tray.fill",
+                                                        g.title, headerSymbol,
                                                         if (g.isProject) Theme.accent else Theme.Text.secondary,
-                                                        g.threads.size, folded,
+                                                        threads.size, folded,
                                                     )
                                                 }
                                                 // Just "New Chat": the lifted header names the project, and a
@@ -492,14 +543,24 @@ fun ThreadsView(app: AppModel) {
                                                 IosContextMenu(menu, { menu = false }, buildList {
                                                     if (app.status.isOnline) add(MenuItem("New Chat", "square.and.pencil") { if (g.isProject) newChat(g.id) else newChat(null, noProject = true) })
                                                     add(MenuItem(if (folded) "Expand" else "Collapse", if (folded) "chevron.down" else "chevron.up") { setCollapsed(g.id, !folded) })
+                                                    if (g.isProject) {
+                                                        fun bit(title: String, symbol: String, b: Int) =
+                                                            MenuItem(title, symbol, checked = filter and b != 0) { setProjectFilter(g.id, filter xor b) }
+                                                        add(MenuItem("Filter Chats", "line.3.horizontal.decrease.circle", children = buildList {
+                                                            add(bit("Not Renamed", "pencil.slash", ProjectChatFilter.UNRENAMED))
+                                                            add(bit("Waiting for Me", "clock", ProjectChatFilter.WAITING))
+                                                            add(bit("Unread Replies", "envelope.badge", ProjectChatFilter.UNREAD))
+                                                            if (filter != 0) add(MenuItem("Show All Chats", "line.3.horizontal.decrease.circle") { setProjectFilter(g.id, 0) })
+                                                        }))
+                                                    }
                                                     if (g.isProject && projects.size > 1) add(MenuItem("Reorder Projects…", "arrow.up.arrow.down") { reordering = true })
                                                     if (g.isProject && app.status.isOnline) add(MenuItem("New Project…", "folder.badge.plus") { creatingProject = true })
                                                 }, anchor, expand = gutter, previewShape = CircleShape, menuCentered = true) {
                                                     // The header button lifts out alone, as a capsule the card's width.
                                                     GroupHeader(
-                                                        g.title, if (g.isProject) "folder.fill" else "tray.fill",
+                                                        g.title, headerSymbol,
                                                         if (g.isProject) Theme.accent else Theme.Text.secondary,
-                                                        g.threads.size, folded,
+                                                        threads.size, folded,
                                                     )
                                                 }
                                             }
@@ -507,9 +568,10 @@ fun ThreadsView(app: AppModel) {
                                         if (!folded) {
                                             // The recent five, then "Show all", as on the desktop.
                                             // A search lists every match.
-                                            val (shown, hidden) = ThreadGrouping.folded(g.threads, searching || g.id in revealed, path.ids.firstOrNull())
+                                            val (shown, hidden) = ThreadGrouping.folded(threads, searching || g.id in revealed, path.ids.firstOrNull())
                                             cardRows(g.id, shown, false, actions)
                                             if (hidden != null && !searching) moreRow(g.id, hidden, g.id in revealed) { toggleRevealed(g.id) }
+                                            if (threads.isEmpty() && filter != 0) filterEmptyRow(g.id) { setProjectFilter(g.id, 0) }
                                         }
                                         cardEnd(g.id)
                                     }
@@ -948,6 +1010,22 @@ private fun LazyListScope.newRepliesSection(replies: List<ChatThread>, inCards: 
 private fun ListSectionTitle(title: String, top: Dp) {
     Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = gutter, end = gutter, top = 9.dp + top, bottom = 9.dp), contentAlignment = Alignment.CenterStart) {
         T(title, IosFont.subheadline.semibold, Theme.Text.secondary, maxLines = 1)
+    }
+}
+
+/** A filtered project with no chat left: says so, and how back. */
+private fun LazyListScope.filterEmptyRow(id: String, clear: () -> Unit) {
+    item(key = "card-filter-empty-$id") {
+        Box(Modifier.padding(horizontal = gutter).background(Theme.Surface.card)) {
+            Row(
+                Modifier.fillMaxWidth().pressableRow(onClick = clear)
+                    .padding(start = gutter + iconColumn + iconSpacing, end = gutter, top = 11.dp, bottom = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                T("No matching chats", IosFont.subheadline, Theme.Text.secondary, modifier = Modifier.weight(1f))
+                T("Show All Chats", IosFont.subheadline, Theme.accent)
+            }
+        }
     }
 }
 

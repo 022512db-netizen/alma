@@ -89,4 +89,23 @@ final class ThreadGroupingTests: XCTestCase {
         XCTAssertTrue(s[5].threads.isEmpty)
         XCTAssertEqual(ThreadsView.labelColor("#ff0000") != nil, true)
     }
+
+    /// A project's chat filters narrow together and survive a round trip in
+    /// the desktop's bits (Discord: Been).
+    func testProjectChatFilter() {
+        let renamed = ChatThread(.object(["id": "r", "metadata": .object(["titleByUser": .bool(true)])]))!
+        let plain = thread("p", day: 1, ws: "p")
+        XCTAssertTrue(renamed.titleByUser)
+        XCTAssertFalse(plain.titleByUser)
+        let f: ProjectChatFilter = [.unrenamed, .unread]
+        XCTAssertFalse(f.matches(renamed, waiting: false, unread: true))
+        XCTAssertFalse(f.matches(plain, waiting: false, unread: false))
+        XCTAssertTrue(f.matches(plain, waiting: false, unread: true))
+        XCTAssertFalse(ProjectChatFilter.waiting.matches(plain, waiting: false, unread: true))
+        XCTAssertTrue(ProjectChatFilter.waiting.matches(plain, waiting: true, unread: false))
+        let raw = ProjectChatFilter.encode(["a": f, "b": []])
+        XCTAssertEqual(ProjectChatFilter.decode(raw), ["a": f])
+        XCTAssertEqual(ProjectChatFilter.decode(#"{"x":2,"y":0}"#), ["x": .waiting])
+        XCTAssertEqual(ProjectChatFilter.encode([:]), "")
+    }
 }

@@ -166,7 +166,8 @@ fun symbol(name: String): ImageVector = when (name) {
     "brain" -> BrainSymbol.Brain
     "checklist" -> SymIcons.ListChecks
     "shippingbox" -> SymIcons.Package
-    "envelope", "envelope.fill" -> SymIcons.Mail
+    "envelope", "envelope.fill", "envelope.badge" -> SymIcons.Mail
+    "line.3.horizontal.decrease.circle", "line.3.horizontal.decrease.circle.fill" -> SymIcons.ListFilter
     "person", "person.fill" -> SymIcons.User
     "airplane" -> SymIcons.Plane
     "sun.max.fill", "sun.max" -> SymIcons.Sun

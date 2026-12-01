@@ -153,3 +153,36 @@ object ThreadGrouping {
     fun pinned(threads: List<ChatThread>): List<ChatThread> =
         threads.filter { (it.sidebarPinSlot ?: 0) in 1..3 }.sortedBy { it.sidebarPinSlot ?: 0 }
 }
+
+/**
+ * A project's chats filtered from its menu, as the desktop's project menu
+ * does (sb_filter.go) and iOS (ProjectChatFilter): the chats never renamed
+ * by hand, those waiting on the person (a permission or a question), those
+ * with a reply not yet read. Ticked together they narrow. Kept per phone,
+ * by project id, in the desktop's bits (Discord: Been).
+ */
+object ProjectChatFilter {
+    const val UNRENAMED = 1
+    const val WAITING = 2
+    const val UNREAD = 4
+    const val KEY = "alma.projectChatFilters"
+
+    fun decode(raw: String?): Map<String, Int> {
+        val obj = raw?.let { me.yetone.alma.support.JsonValue.parse(it) }?.obj ?: return emptyMap()
+        return buildMap { for ((k, v) in obj) { val f = v.int ?: 0; if (f != 0) put(k, f) } }
+    }
+
+    fun encode(m: Map<String, Int>): String? {
+        val plain = m.filterValues { it != 0 }
+        if (plain.isEmpty()) return null
+        return me.yetone.alma.support.JsonValue.wrap(plain).text
+    }
+
+    /** Whether a chat passes every filter in [f]. */
+    fun matches(f: Int, t: ChatThread, waiting: Boolean, unread: Boolean): Boolean {
+        if (f and UNRENAMED != 0 && t.titleByUser) return false
+        if (f and WAITING != 0 && !waiting) return false
+        if (f and UNREAD != 0 && !unread) return false
+        return true
+    }
+}

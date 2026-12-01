@@ -41,6 +41,8 @@ data class ChatThread(
     /** Pinned among the favorites (the GTD sidebar's top), and its order there. */
     val isFavoritePinned: Boolean = raw["isFavoritePinned"]?.bool ?: false
     val favoritePinnedOrder: Double = raw["favoritePinnedOrder"]?.double ?: 0.0
+    /** Renamed by the person, not named by Alma (`metadata.titleByUser`). */
+    val titleByUser: Boolean = raw["metadata"]?.get("titleByUser")?.bool ?: false
 
     fun apply(json: JsonValue): ChatThread = from(json) ?: this
 

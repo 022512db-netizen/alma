@@ -1396,3 +1396,13 @@
 "Rewind the chat and its code to before a message" = "把对话和代码回退到某条消息之前";
 "Translate" = "翻译";
 "Hide translation" = "收起翻译";
+
+/* Project chat filters (Discord: Been) */
+"Filter Chats" = "筛选聊天";
+"Not Renamed" = "未重命名";
+"Waiting for Me" = "等待我处理";
+"Unread Replies" = "未读回复";
+"Show All Chats" = "显示全部聊天";
+"No matching chats" = "没有符合条件的聊天";
+"All Projects" = "全部项目";
+"Show Projects" = "显示的项目";

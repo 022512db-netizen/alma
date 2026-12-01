@@ -1177,3 +1177,13 @@
 "Bilingual" = "双语对照";
 "Picked up where it left off" = "已从上次中断处继续";
 "Alma restarted while this task was running, so it continued from where it stopped. Nothing you need to do." = "任务进行中 Alma 重启了，已自动从中断处接着做，无需操作。";
+
+/* Project chat filters (Discord: Been) */
+"Filter Chats" = "筛选聊天";
+"Not Renamed" = "未重命名";
+"Waiting for Me" = "等待我处理";
+"Unread Replies" = "未读回复";
+"Show All Chats" = "显示全部聊天";
+"No matching chats" = "没有符合条件的聊天";
+"All Projects" = "全部项目";
+"Show Projects" = "显示的项目";

@@ -138,6 +138,13 @@ struct ThreadsView: View {
     }
 
     @AppStorage("threads.layout") private var layout: ThreadsLayout = .recents
+    /// Each project's chat filters (ProjectChatFilter), per paired computer:
+    /// workspace ids are each computer's own.
+    @AppStorage(MacScope.active(ProjectChatFilter.key)) private var projectFiltersRaw = ""
+    /// The projects the Projects layout keeps to, comma-joined ids (the
+    /// desktop sidebar's footer filter, Discord: EC); empty shows them all.
+    @AppStorage(MacScope.active("threads.projectScope")) private var projectScopeRaw = ""
+    private var projectScope: Set<String> { Set(projectScopeRaw.split(separator: ",").map(String.init)) }
     /// Collapsed project ids, kept per phone (it is a reading preference,
     /// not something to sync with the Mac's sidebar).
     /// Folded projects, per paired computer (MacScope): workspace ids are each computer's own.
@@ -1005,10 +1012,15 @@ struct ThreadsView: View {
             VStack(spacing: 0) {
                 if headerInPage { listHeader }
                 if !app.threads.isEmpty {
-                    Picker("Layout", selection: $layout) {
-                        ForEach(ThreadsLayout.allCases, id: \.self) { Text($0.label).tag($0) }
+                    HStack(spacing: 8) {
+                        Picker("Layout", selection: $layout) {
+                            ForEach(ThreadsLayout.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        if layout == .projects && projects.count > 1 {
+                            projectScopeMenu
+                        }
                     }
-                    .pickerStyle(.segmented)
                     // Beside a page the band is see-through: the switch is
                     // glass of its own, like the search field over it.
                     .padding(split ? 3 : 0)
@@ -1070,8 +1082,12 @@ struct ThreadsView: View {
         let shown = filtered
         let replies = newReplies
         let firstId = replies.isEmpty ? shown.first?.id : nil
-        let grouped = layout == .projects ? ThreadGrouping.groups(threads: shown, workspaces: app.workspaces, order: app.projectOrder, isFavorited: app.isFavorited) : []
+        let scope = searching ? [] : projectScope
+        let grouped = layout == .projects ? ThreadGrouping.groups(threads: shown, workspaces: app.workspaces, order: app.projectOrder, isFavorited: app.isFavorited)
+            .filter { scope.isEmpty || scope.contains($0.id) } : []
         let gtd = layout == .gtd ? ThreadGrouping.gtdSections(threads: shown, labels: app.threadLabels, isFavorited: app.isFavorited) : []
+        let projectFilters = layout == .projects ? ProjectChatFilter.decode(projectFiltersRaw) : [:]
+        let waitingIds = projectFilters.isEmpty ? [] : Set(app.pendingApprovals.compactMap(\.threadId) + app.pendingQuestions.compactMap(\.threadId))
         let backgroundCount = searching ? 0 : backgroundSessions.count
         if personalOnTop {
             personalEntry
@@ -1111,11 +1127,17 @@ struct ThreadsView: View {
             }
             ForEach(Array(grouped.enumerated()), id: \.element.id) { i, g in
                 let isCollapsed = isFolded(g)
+                // The open chat stays, so reading it does not pull it away.
+                let filter = g.isProject ? projectFilters[g.id] ?? [] : []
+                let threads = filter.isEmpty ? g.threads : g.threads.filter {
+                    $0.id == path.first || filter.matches($0, waiting: waitingIds.contains($0.id), unread: app.unseenReplies[$0.id] != nil)
+                }
                 Section {
                     Button { setCollapsed(g.id, !isCollapsed) } label: {
-                        GroupHeader(title: g.title, symbol: g.isProject ? "folder.fill" : "tray.fill",
+                        GroupHeader(title: g.title,
+                                    symbol: !filter.isEmpty ? "line.3.horizontal.decrease.circle.fill" : g.isProject ? "folder.fill" : "tray.fill",
                                     tint: g.isProject ? Theme.accent : Theme.Text.secondary,
-                                    count: g.threads.count, collapsed: isCollapsed)
+                                    count: threads.count, collapsed: isCollapsed)
                     }
                     .buttonStyle(.pressableRow)
                     .accessibilityAddTraits(.isHeader)
@@ -1130,6 +1152,9 @@ struct ThreadsView: View {
                         Button { setCollapsed(g.id, !isCollapsed) } label: {
                             Label(isCollapsed ? "Expand" : "Collapse", systemImage: isCollapsed ? "chevron.down" : "chevron.up")
                         }
+                        if g.isProject {
+                            projectFilterMenu(g.id, filter)
+                        }
                         if g.isProject && projects.count > 1 {
                             Button { reordering = true } label: { Label("Reorder Projects…", systemImage: "arrow.up.arrow.down") }
                         }
@@ -1143,10 +1168,13 @@ struct ThreadsView: View {
                     if !isCollapsed {
                         // The recent five, then "Show all", as on the desktop.
                         // A search lists every match.
-                        let folded = ThreadGrouping.folded(g.threads, revealed: searching || revealed.contains(g.id), openId: path.first)
+                        let folded = ThreadGrouping.folded(threads, revealed: searching || revealed.contains(g.id), openId: path.first)
                         ForEach(folded.shown) { t in row(t, showProject: false, inCard: true) }
                         if let hidden = folded.hidden, !searching {
                             moreRow(g.id, hidden: hidden, revealed: revealed.contains(g.id))
+                        }
+                        if threads.isEmpty && !filter.isEmpty {
+                            filterEmptyRow(g.id)
                         }
                     }
                 }
@@ -1573,6 +1601,98 @@ extension ThreadsView {
     }
 
     /// Under a group's chats: unfold the rest, or fold back to the recent five.
+    /// Which projects the Projects layout shows: a tick per project, as
+    /// the desktop sidebar's footer filter (Discord: EC).
+    private var projectScopeMenu: some View {
+        let scope = projectScope
+        return Menu {
+            Button { projectScopeRaw = "" } label: {
+                if scope.isEmpty { Label("All Projects", systemImage: "checkmark") } else { Text("All Projects") }
+            }
+            Divider()
+            ForEach(projects) { ws in
+                Toggle(isOn: Binding(get: { scope.contains(ws.id) }, set: { _ in toggleProjectScope(ws.id) })) {
+                    Text(ws.displayName)
+                }
+            }
+            Toggle(isOn: Binding(get: { scope.contains(ThreadGrouping.uncategorized) }, set: { _ in toggleProjectScope(ThreadGrouping.uncategorized) })) {
+                Text("No project")
+            }
+        } label: {
+            Image(systemName: scope.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                .font(.title3)
+                .foregroundStyle(scope.isEmpty ? Theme.Text.secondary : Theme.accent)
+                .frame(width: 32, height: 32)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(Text("Show Projects"))
+        .accessibilityIdentifier("threadsProjectScope")
+    }
+
+    private func toggleProjectScope(_ id: String) {
+        Haptics.selection()
+        var s = projectScope
+        if s.contains(id) { s.remove(id) } else { s.insert(id) }
+        // Only ids still on this computer; picking every one is All.
+        let known = Set(projects.map(\.id) + [ThreadGrouping.uncategorized])
+        s.formIntersection(known)
+        if s == known { s = [] }
+        withAnimation(Motion.snappy) { projectScopeRaw = s.sorted().joined(separator: ",") }
+    }
+
+    /// A project's chat filters, in its menu (ProjectChatFilter).
+    @ViewBuilder
+    fileprivate func projectFilterMenu(_ id: String, _ filter: ProjectChatFilter) -> some View {
+        Menu {
+            projectFilterToggle(id, filter, .unrenamed, "Not Renamed", "pencil.slash")
+            projectFilterToggle(id, filter, .waiting, "Waiting for Me", "clock")
+            projectFilterToggle(id, filter, .unread, "Unread Replies", "envelope.badge")
+            if !filter.isEmpty {
+                Button { setProjectFilter(id, []) } label: { Label("Show All Chats", systemImage: "line.3.horizontal.decrease.circle") }
+            }
+        } label: {
+            Label("Filter Chats", systemImage: "line.3.horizontal.decrease.circle")
+        }
+    }
+
+    fileprivate func projectFilterToggle(_ id: String, _ filter: ProjectChatFilter, _ bit: ProjectChatFilter, _ title: LocalizedStringKey, _ symbol: String) -> some View {
+        Toggle(isOn: Binding(get: { filter.contains(bit) }, set: { _ in toggleProjectFilter(id, bit) })) {
+            Label(title, systemImage: symbol)
+        }
+    }
+
+    fileprivate func toggleProjectFilter(_ id: String, _ bit: ProjectChatFilter) {
+        var f = ProjectChatFilter.decode(projectFiltersRaw)[id] ?? []
+        f.formSymmetricDifference(bit)
+        setProjectFilter(id, f)
+    }
+
+    fileprivate func setProjectFilter(_ id: String, _ f: ProjectChatFilter) {
+        var all = ProjectChatFilter.decode(projectFiltersRaw)
+        all[id] = f.isEmpty ? nil : f
+        let known = Set(app.workspaces.map(\.id))
+        withAnimation(Motion.snappy) { projectFiltersRaw = ProjectChatFilter.encode(all.filter { known.contains($0.key) }) }
+    }
+
+    /// A filtered project with no chat left: says so, and how back.
+    fileprivate func filterEmptyRow(_ id: String) -> some View {
+        Button { setProjectFilter(id, []) } label: {
+            HStack(spacing: 6) {
+                Text("No matching chats")
+                    .foregroundStyle(Theme.Text.secondary)
+                Spacer(minLength: 8)
+                Text("Show All Chats")
+                    .foregroundStyle(Theme.accent)
+            }
+            .font(.subheadline)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressableRow)
+        .listRowInsets(Self.cardChatInsets)
+        .listRowBackground(Theme.Surface.card)
+    }
+
     fileprivate func moreRow(_ id: String, hidden: Int, revealed: Bool) -> some View {
         Button { toggleRevealed(id) } label: {
             HStack(spacing: 6) {

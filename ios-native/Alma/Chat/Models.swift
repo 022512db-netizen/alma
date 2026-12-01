@@ -49,6 +49,8 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     /// Pinned among the favorites (the GTD sidebar's top), and its order there.
     private(set) var isFavoritePinned: Bool
     private(set) var favoritePinnedOrder: Double
+    /// Renamed by the person, not named by Alma (`metadata.titleByUser`).
+    private(set) var titleByUser: Bool
 
     init?(_ json: JSONValue) {
         guard let id = json["id"]?.string else { return nil }
@@ -73,6 +75,7 @@ struct ChatThread: Identifiable, Sendable, Equatable {
         labelIds = json["metadata"]?["labelIds"]?.array?.compactMap(\.string) ?? []
         isFavoritePinned = json["isFavoritePinned"]?.bool ?? false
         favoritePinnedOrder = json["favoritePinnedOrder"]?.double ?? 0
+        titleByUser = json["metadata"]?["titleByUser"]?.bool ?? false
     }
 
     mutating func apply(_ json: JSONValue) {
