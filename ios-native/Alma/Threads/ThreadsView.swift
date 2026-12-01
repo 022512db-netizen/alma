@@ -1314,10 +1314,7 @@ struct ThreadsView: View {
     /// Replies that ended while their chat was closed, newest on top.
     private var newReplies: [ChatThread] {
         guard !searching else { return [] }
-        let unseen = app.unseenReplies
-        guard !unseen.isEmpty else { return [] }
-        return app.threads.filter { unseen[$0.id] != nil && !$0.isGenerating && !removed.contains($0.id) }
-            .sorted { unseen[$0.id]! > unseen[$1.id]! }
+        return app.shownUnseenReplies.filter { !removed.contains($0.id) }
     }
 
     @ViewBuilder

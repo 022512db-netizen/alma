@@ -129,7 +129,7 @@ struct ChatView: View {
     /// opens that chat at its answer instead (Discord: Been).
     private var otherUnseenReplyIDs: [String] {
         sizeClass == .compact && !OrientationLock.isDuo
-            ? app.unseenReplies.keys.filter { $0 != model.threadId } : []
+            ? app.shownUnseenReplies.map(\.id).filter { $0 != model.threadId } : []
     }
     private var otherUnseenReplies: Int { otherUnseenReplyIDs.count }
     /// The title capsule is a leading bar item on a phone (see the toolbar).

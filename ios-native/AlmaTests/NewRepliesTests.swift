@@ -43,6 +43,31 @@ final class NewRepliesTests: XCTestCase {
         ]))!
     }
 
+    /// The count beside a chat's back button names only chats New Replies
+    /// can show; one deleted since is dropped from what's kept too
+    /// (Discord: Been, "这标记 ·3 … 怎么找都找不回去").
+    func testOnlyChatsTheListCanShowCount() {
+        let app = makeApp(["a", "b", "gone"])
+        app.noteReplyEnded("a")
+        app.noteReplyEnded("b")
+        app.noteReplyEnded("gone")
+        XCTAssertEqual(app.shownUnseenReplies.count, 3)
+
+        // "gone" was deleted on the Mac; "b" runs again.
+        app.devSeedThreads([thread("a"), ChatThread(.object([
+            "id": .string("b"), "title": .string("Chat b"), "isGenerating": .bool(true),
+            "createdAt": .string("2027-01-15T08:00:00Z"), "updatedAt": .string("2027-01-15T08:00:00Z"),
+        ]))!], workspaces: [])
+        XCTAssertEqual(app.shownUnseenReplies.map(\.id), ["a"])
+
+        app.loadUnseenReplies()
+        XCTAssertNil(app.unseenReplies["gone"])
+        let again = makeApp([])
+        again.loadUnseenReplies()
+        XCTAssertNil(again.unseenReplies["gone"], "a deleted chat is dropped from what's kept")
+        XCTAssertNotNil(again.unseenReplies["b"], "one running again still waits")
+    }
+
     func testAReplyEndedWhileClosedWaitsUntilRead() {
         let app = makeApp(["a", "b"])
         app.noteReplyEnded("a")

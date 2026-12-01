@@ -59,6 +59,25 @@ class NewRepliesTest {
         assertEquals("reading takes the notification away, read or not", listOf("a", "b"), read)
     }
 
+    /** The count beside a chat's back button names only chats New Replies
+     *  can show; one deleted since is dropped from what's kept too
+     *  (Discord: Been, "这标记 ·3 … 怎么找都找不回去"). */
+    @Test fun onlyChatsTheListCanShowCount() {
+        val r = replies(listOf("a", "b", "gone"))
+        r.noteEnded("a", visibleId = null)
+        r.noteEnded("b", visibleId = null)
+        r.noteEnded("gone", visibleId = null)
+        assertEquals(listOf("a"), NewReplies.section(listOf(t("a"), t("b", generating = true)), r.unseen, searching = false).map { it.id })
+
+        val later = replies(listOf("a", "b"))
+        later.load()
+        assertNull(later.unseen["gone"])
+        val again = replies(emptyList())
+        again.load()
+        assertNull("a deleted chat is dropped from what's kept", again.unseen["gone"])
+        assertNotNull("one running again still waits", again.unseen["b"])
+    }
+
     @Test fun aReplyEndedWhileClosedWaitsUntilRead() {
         val r = replies(listOf("a", "b"))
         r.noteEnded("a", visibleId = null)

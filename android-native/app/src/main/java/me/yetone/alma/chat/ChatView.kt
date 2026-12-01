@@ -5,6 +5,7 @@
 
 package me.yetone.alma.chat
 
+import me.yetone.alma.threads.NewReplies
 import me.yetone.alma.personal.LocalPersonalChat
 import me.yetone.alma.personal.PersonalStamp
 import androidx.compose.animation.AnimatedVisibility
@@ -897,7 +898,11 @@ fun ChatView(
                         // Other chats' replies that ended since they were read
                         // (New Replies), as iOS shows them (Discord: Been).
                         // With only one, it opens that chat at its answer.
-                        val others = app.newReplies.unseen.keys.filter { it != model.threadId }
+                        // Only chats New Replies can show count: a deleted,
+                        // archived or running one could not be found to read
+                        // (Discord: Been, "这标记 ·3 … 怎么找都找不回去").
+                        val others = NewReplies.section(app.threads, app.newReplies.unseen, searching = false)
+                            .map { it.id }.filter { it != model.threadId }
                         if (others.isNotEmpty()) BackRepliesCount(others.size) {
                             if (others.size == 1) app.open(others.first()) else nav?.pop()
                         }

@@ -32,7 +32,11 @@ class NewReplies(
 
     fun load() {
         val ids = known()
-        unseen = decode(PairingScoped.store.get(key) ?: "").filterKeys { ids.isEmpty() || it in ids }
+        val stored = decode(PairingScoped.store.get(key) ?: "")
+        unseen = stored.filterKeys { ids.isEmpty() || it in ids }
+        // A chat deleted or archived since its reply ended is gone for good:
+        // dropped from the store too, not only hidden until the next launch.
+        if (unseen.size != stored.size) save()
     }
 
     /** A reply ended; unless its chat is on screen, it waits under New Replies. */

@@ -837,7 +837,10 @@ final class AppModel {
         if let t { threads = t.sorted { $0.updatedAt > $1.updatedAt } }
         if let w = try? await w { workspaces = w }
         if let l = try? await l { threadLabels = l }
-        if t != nil { threadCache?.save(threads: threads, workspaces: workspaces) }
+        if t != nil {
+            threadCache?.save(threads: threads, workspaces: workspaces)
+            loadUnseenReplies()
+        }
         if let s = try? await s { settings = s }
     }
 
@@ -1483,8 +1486,25 @@ extension AppModel {
 
     func loadUnseenReplies() {
         let known = Set(threads.map(\.id))
-        unseenReplies = ThreadLater.decode(UserDefaults.standard.string(forKey: unseenKey) ?? "")
-            .filter { known.isEmpty || known.contains($0.key) }
+        let stored = ThreadLater.decode(UserDefaults.standard.string(forKey: unseenKey) ?? "")
+        unseenReplies = stored.filter { known.isEmpty || known.contains($0.key) }
+        // A chat deleted or archived since its reply ended is gone for good:
+        // dropped from the store too, not only hidden until the next launch.
+        if unseenReplies.count != stored.count {
+            UserDefaults.standard.set(ThreadLater.encode(unseenReplies), forKey: unseenKey)
+        }
+    }
+
+    /// The chats New Replies lists, newest first: unread, still in the list
+    /// and not running again. The count beside a chat's back button reads
+    /// this too, so it never counts a chat the list can't show — a deleted,
+    /// archived or long-running one counted there and could not be found
+    /// to read (Discord: Been, "这标记 ·3 … 怎么找都找不回去").
+    var shownUnseenReplies: [ChatThread] {
+        let unseen = unseenReplies
+        guard !unseen.isEmpty else { return [] }
+        return threads.filter { unseen[$0.id] != nil && !$0.isGenerating }
+            .sorted { unseen[$0.id]! > unseen[$1.id]! }
     }
 
     /// When each chat was last read, so a reply's notification still in

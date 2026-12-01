@@ -926,7 +926,10 @@ class AppModel {
         val s = scope.async { runCatching { api.settings() }.getOrNull() }
         val l = scope.async { runCatching { api.threadLabels() }.getOrNull() }
         val t = runCatching { api.threads() }.getOrNull()
-        t?.let { threads = it.sortedByDescending { t -> t.updatedAt } }
+        t?.let {
+            threads = it.sortedByDescending { t -> t.updatedAt }
+            newReplies.load()
+        }
         w.await()?.let { workspaces = it }
         if (t != null) threadCache?.save(threads, workspaces)
         s.await()?.let { settings = it }
