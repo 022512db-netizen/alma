@@ -68,6 +68,15 @@ alma cron remove <job-id>
 - `--timezone "Area/City"`: override the timezone for cron jobs; defaults to the local system timezone
 - `--timeout DURATION`: time limit for one run — `90` (seconds), `45s`, `30m`, `2h`; 30s to 24h, or `0`/`none` for no limit; `default` (update only) clears it. Without it the job uses `cron.defaultTimeoutSeconds` (600 s unless set). The limit counts wall-clock time from the start of the run, and a change applies to a run already in progress. A run that hits it is stopped and recorded as failed (`alma cron history`), and if the job has `--deliver-to` a "timed out" failure notice is sent there. Any other failed run (generation error after retries, no result) sends a failure notice the same way. Set a longer limit up front for tasks you expect to take more than 10 minutes (large research, builds, many tool calls).
 
+### Follow-up Checks Toward One Goal
+
+When the user asks you to check several times until something happens ("check at 4pm today and 10am tomorrow; if there's still no reply, tell me"), the later checks are a fallback for the earlier ones, not separate routines:
+
+1. Create the jobs in reverse order (the latest first), so each earlier job knows the ids of the ones after it.
+2. Every job's prompt states the goal, what counts as reached, and what to do then: tell the user, and run `alma cron disable <id>` for each later job of the chain (name the ids in the prompt). Only when the goal is not reached does the next check stay on.
+3. Tell the user the chain: which job checks when, and that a check which finds the goal reached turns the rest off.
+4. If the request reads both ways (would the user want tomorrow's check even after today's finds a reply?) and it changes what you create, ask one short question first. "Even if you hear back today, check again tomorrow" means keep both.
+
 ## Heartbeat (Periodic Awareness)
 
 Heartbeat is a periodic check-in where you "wake up" and look for things that need attention.
