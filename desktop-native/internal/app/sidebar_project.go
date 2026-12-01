@@ -929,7 +929,10 @@ func (a *App) sbProjHeader(c *ui.Context, p *theme.Palette) {
 			}
 		})
 		ui.Spacer(c)
-		ui.Row(c).Gap(3.25).AlignItems(ui.Center).Hidden(true).Children(func() { // z6: win98.css hides .project-top-counts; Magpie's .nav-gl has none
+		// The projects / chats counts came back (Discord: Lifesign): the
+		// Magpie side-nav had dropped them, and people read their totals
+		// here. win98.css still hides .project-top-counts.
+		ui.Row(c.Key("sbProjCounts")).Gap(3.25).AlignItems(ui.Center).Hidden(w3On()).Children(func() {
 			sbCountBadge(c, p, strconv.Itoa(s.proj.projects), p.MutedForeground)
 			ui.Text(c, "/").FontSize(10).LineHeight(1.43).TextColor(p.MutedForeground)
 			sbCountBadge(c, p, strconv.Itoa(s.proj.total), p.MutedForeground)
