@@ -26,6 +26,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 type bdFake struct {
@@ -537,6 +539,50 @@ func bdE2E(t *testing.T, dark bool) {
 	shot(t, tt, name("9-settings"))
 	tt.Key(0, ui.KeyEscape)
 	e.idle(300 * time.Millisecond)
+
+	// A card dragged out of the dock's Boards tab fills a chat's composer
+	// with its text (Discord: Sloan).
+	a.hdsOpenPane(herdr.LocalHostID, "p5") // pi: opens as a chat
+	e.wait(t, "chat open", func() bool { return a.hdcSelection() != nil })
+	a.artOpen(artTabBoard)
+	e.idle(700 * time.Millisecond)
+	away()
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, name("10-dock"))
+	sel := a.hdcSelection()
+	ph := i18n.T("herdr.composer.placeholder", "Message {{name}}", "name", sel.Pane.AgentName())
+	src, ok = tt.Find("Write the 0.5 release notes")
+	if !ok {
+		t.Fatal("no card in the dock's Boards tab")
+	}
+	dst, ok = tt.Find(ph)
+	if !ok {
+		t.Fatalf("no composer %q", ph)
+	}
+	if src.X < dst.X+dst.W/2 {
+		t.Fatalf("the card (%v) is not in the dock, right of the composer (%v)", src, dst)
+	}
+	x0, y0 = src.X+20, src.Y+src.H/2
+	x1, y1 = dst.X+40, dst.Y+dst.H/2
+	tt.Press(x0, y0)
+	tt.Frame()
+	for i := 1; i <= 14; i++ {
+		f := float32(i) / 14
+		tt.Move(x0+(x1-x0)*f, y0+(y1-y0)*f)
+		tt.Advance(16 * time.Millisecond)
+	}
+	e.idle(100 * time.Millisecond)
+	shot(t, tt, name("11-drag-to-composer"))
+	tt.Release(x1, y1)
+	e.drain()
+	e.idle(300 * time.Millisecond)
+	d := a.hdcSt().draft(sel.HostID + ":" + sel.Pane.ID)
+	if d.text != "Write the 0.5 release notes" {
+		t.Fatalf("composer after the drop = %q", d.text)
+	}
+	away()
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, name("12-filled"))
 	fb.mu.Lock()
 	t.Logf("moves: %v", fb.moves)
 	fb.mu.Unlock()

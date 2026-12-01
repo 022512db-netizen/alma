@@ -35,6 +35,7 @@ var artAllTabs = []artTab{
 	{artTabTerminal, "artifactsUi.tabTerminal", "Terminal", artITerminal},
 	{artTabPreview, "artifactsUi.tabBrowser", "Browser", artIGlobe},
 	{artTabOutputs, "outputs.files", "Outputs", outIPanel},
+	{artTabBoard, "board.title", "Boards", bdIKanban}, // bd_dock.go
 	{artTabMentions, "mentions.tab", "Mentions", artIAtSign},
 }
 
@@ -235,6 +236,10 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 			// Left 1 is the box's border.
 			ui.Column(c.Key("art-dock-content")).Width(max(cw-1, 0)).FillHeight().Shrink(0).Clip().Children(func() {
 				a.artTabBar(c, p, s, winW, effW)
+				if s.tab == artTabBoard { // needs no workspace
+					a.artBoardTab(c, p, s)
+					return
+				}
 				if !a.artReady() {
 					if a.artHdUnbound(c, p, s) { // hd_term.go
 						return

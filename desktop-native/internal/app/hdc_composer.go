@@ -445,6 +445,12 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	if files := col.DroppedFiles(); len(files) > 0 {
 		a.hdcAttachPaths(ps, d, files)
 	}
+	if dd, ok := ui.Drop[bdTextDrag](col); ok && dd.text != "" { // bd_dock.go: a board card → its text
+		d.text = bdJoinText(d.text, dd.text)
+		d.caret, d.focus = utf8.RuneCountInString(d.text), true
+	} else if _, ok := ui.DragOver[bdTextDrag](col); ok {
+		dragging = true
+	}
 	col.Children(func() {
 		// AnimatePresence: a chip going away fades out over LEAVE.
 		var sugs []string

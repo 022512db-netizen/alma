@@ -1,0 +1,249 @@
+package app
+
+import (
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// The board in the dock: this computer's board beside a chat, its cards
+// dragged into the composer to fill it with what the card says
+// (Discord: Sloan).
+
+const artTabBoard = "board"
+
+// bdTextDrag is a card dragged out of the dock: what it fills a composer
+// with.
+type bdTextDrag struct{ id, text string }
+
+type bdDockSwitchKey struct{}
+
+// bdCardText is what a card puts in the composer: its title, then its
+// details.
+func bdCardText(cd *bdCard) string {
+	t := strings.TrimSpace(cd.Title)
+	if b := strings.TrimSpace(cd.Body); b != "" {
+		if t != "" {
+			t += "\n\n"
+		}
+		t += b
+	}
+	return t
+}
+
+// bdJoinText puts add after what the composer already holds, a blank line
+// between.
+func bdJoinText(cur, add string) string {
+	if strings.TrimSpace(cur) == "" {
+		return add
+	}
+	return strings.TrimRight(cur, " \t\n") + "\n\n" + add
+}
+
+// bdComposerDrop fills Alma's composer with a card dropped on it, and
+// outlines it while one is over it. true when it took the drop.
+func (a *App) bdComposerDrop(p *theme.Palette, form ui.Element, key string, fileOver bool, text *string) bool {
+	if d, ok := ui.Drop[bdTextDrag](form); ok {
+		if d.text == "" {
+			return true
+		}
+		next := bdJoinText(a.draft[key], d.text)
+		a.draft[key] = next
+		*text = next // the composer writes its text back at the end
+		k := key
+		a.cmp.caret, a.cmp.caretKey, a.cmp.refFocus = utf8.RuneCountInString(next), key, &k
+		return true
+	}
+	if _, ok := ui.DragOver[bdTextDrag](form); ok && !fileOver {
+		form.Border(1, p.Primary)
+	}
+	return false
+}
+
+// bdDockSt is this computer's boards, without making them the ones the
+// sidebar shows.
+func (a *App) bdDockSt() *bdState {
+	if st := a.bd.by[herdr.LocalHostID]; st != nil {
+		return st
+	}
+	cur := a.bd.cur
+	st := a.bdUse(herdr.LocalHostID)
+	if cur != nil {
+		a.bd.cur = cur
+	}
+	return st
+}
+
+// artBoardTab is the dock's Boards tab: the board's switcher, and its
+// cards by column, each one dragged into the composer.
+func (a *App) artBoardTab(c *ui.Context, p *theme.Palette, s *artState) {
+	st := a.bdDockSt()
+	if !st.probed {
+		a.bdProbeOf(st)
+	}
+	root := ui.Column(c.Key("art-board")).Grow(1).FillWidth().MinHeight(0)
+	if g3Mounted(root) && st.probed { // shown again: catch up
+		a.bdRefreshListOf(st)
+		a.bdFetchBoardOf(st)
+	}
+	root.Children(func() {
+		switch {
+		case !st.probed:
+			hdsEmpty(c, p, nil, true, i18n.T("herdr.empty.connecting", "Connecting…"), "")
+		case !st.avail:
+			hdsEmpty(c, p, bdIKanban, false, i18n.T("board.unavailable", "Boards aren't available"), "")
+		case len(st.boards) == 0:
+			ui.Column(c.Key("bd-dock-none")).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Gap(13).Padding(24).Children(func() {
+				ui.Icon(c, bdIKanban).Size(20, 20).TextColor(p.MutedForeground.Alpha(0.7))
+				ui.Text(c, i18n.T("board.empty.title", "Plan work for your agents")).FontSize(13).FontWeight(500).LineHeight(1.4).TextColor(p.Foreground)
+				if g4Btn(c.Key("bd-dock-new"), p, g4B{v: g4Primary, icon: bdIPlus, label: i18n.T("board.new", "New board")}).Clicked() {
+					a.bdDockOpenPage("")
+					a.bdOpenNewBoard()
+				}
+			})
+		default:
+			a.bdDockHeader(c, p, st)
+			a.bdDockCards(c, p, st)
+		}
+	})
+}
+
+// bdDockOpenPage opens the board page on this computer's boards, on card
+// id's details when one is given.
+func (a *App) bdDockOpenPage(id string) {
+	st := a.bdUse(herdr.LocalHostID)
+	a.navigate(bdRoute)
+	if id != "" && st.card(id) != nil {
+		a.bdOpenCard(id)
+	}
+}
+
+func (a *App) bdDockHeader(c *ui.Context, p *theme.Palette, st *bdState) {
+	bd := st.board()
+	ui.Row(c.Key("bd-dock-head")).Height(36).Shrink(0).AlignItems(ui.Center).Gap(6).Padding(0, 8, 0, 8).Children(func() {
+		name := ""
+		if bd != nil {
+			name = bd.Name
+		}
+		sw := ui.ButtonBase(c.Key("bd-dock-switch")).MinWidth(0).Shrink(1).Padding(3.25, 6.5).Gap(4.875).Radius(radiusMd).
+			AlignItems(ui.Center).Label(i18n.T("board.switch", "Switch board"))
+		if sw.Hovered() || st.dockSwitcher {
+			sw.Background(p.Foreground.Alpha(.05))
+		}
+		sw.Transition(colorFade(hoverDuration))
+		sw.Children(func() {
+			ui.Text(c, name).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).TextColor(p.Foreground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			rot := float32(0)
+			if st.dockSwitcher {
+				rot = 180
+			}
+			ic := ui.Icon(c, bdIChevron).Size(11, 11).Shrink(0).TextColor(p.MutedForeground)
+			ic.Rotate(ic.AnimateWith(bdDockSwitchKey{}, rot, 180*time.Millisecond, bdEaseOut))
+		})
+		if sw.Clicked() {
+			st.dockSwitcher = !st.dockSwitcher
+		}
+		hdsPopover(c, p, sw, &st.dockSwitcher, &st.dockSwitcherPres, 220, false, func() {
+			for _, b := range st.boards {
+				b := b
+				it := hdsPopItem(c, p, "bd-dsw:"+b.ID, nil, b.Name, p.Foreground, false)
+				it.Children(func() {
+					if b.Counts.NeedsYou > 0 {
+						bdNeedsCount(c, p, b.Counts.NeedsYou)
+					}
+					if b.ID == st.boardID {
+						ui.Icon(c, bdICheck).Size(13, 13).Shrink(0).TextColor(p.Foreground)
+					}
+				})
+				if it.Clicked() {
+					st.dockSwitcher = false
+					a.bdSelectOf(st, b.ID)
+				}
+			}
+		})
+		ui.Spacer(c).Grow(1)
+		g := ghostIcon{w: 26, radius: radiusMd, icon: 14, fg: p.MutedForeground, hoverFg: p.Foreground}
+		if g.build(c.Key("bd-dock-open"), p, bdIKanban, i18n.T("board.title", "Boards")).Clicked() {
+			a.bdDockOpenPage("")
+		}
+	})
+}
+
+// bdDockCards is the board's cards, a column after another; empty
+// columns are left out.
+func (a *App) bdDockCards(c *ui.Context, p *theme.Palette, st *bdState) {
+	ui.Scroll(c.Key("bd-dock-cards")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		ui.Column(c.Key("bd-dock-in")).FillWidth().Gap(4).Padding(0, 10, 12, 10).Children(func() {
+			shown := false
+			for _, col := range bdColumns {
+				cards := st.column(col)
+				if len(cards) == 0 {
+					continue
+				}
+				shown = true
+				ui.Row(c.Key("bd-dock-col:"+col)).Height(28).Shrink(0).AlignItems(ui.Center).Gap(6.5).Padding(4, 2, 0, 2).Children(func() {
+					ui.Text(c, bdColumnTitle(col)).FontSize(textXs).LineHeight(lhXs).FontWeight(600).TextColor(p.MutedForeground).NoWrap()
+					ui.Text(c, strconv.Itoa(len(cards))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.7)).NoWrap()
+				})
+				for i := range cards {
+					a.bdDockTile(c, p, &cards[i])
+				}
+			}
+			if !shown {
+				ui.Text(c, i18n.T("board.empty.title", "Plan work for your agents")).FontSize(textSm).LineHeight(lhSm).
+					TextColor(p.MutedForeground).Padding(24, 4).FillWidth().TextAlign(ui.Center)
+			}
+		})
+	})
+}
+
+// bdDockTile is a card in the dock: dragged, it fills the composer it is
+// dropped on; clicked, it opens its details on the board.
+func (a *App) bdDockTile(c *ui.Context, p *theme.Palette, cd *bdCard) {
+	b := ui.ButtonBase(c.Key("bd-dock-card:"+cd.ID)).FillWidth().Shrink(0).Column().Gap(4).Padding(7.5, 9.75).Radius(8).
+		AlignItems(ui.Stretch).Label(cd.Title)
+	b.Drag(bdTextDrag{cd.ID, bdCardText(cd)})
+	bg, edge := p.Background, p.Border.Alpha(.8)
+	if p.Dark {
+		bg, edge = p.Foreground.Alpha(.06), p.Foreground.Alpha(.07)
+	}
+	if b.Hovered() && !b.Dragging() {
+		edge = p.Foreground.Alpha(.18)
+	}
+	if cd.NeedsYou {
+		edge = hdsOrange500.Alpha(.55)
+	}
+	b.Background(bg).Border(1, edge).Transition(colorFade(hoverDuration))
+	if b.Dragging() {
+		b.Opacity(.35)
+	}
+	sc := float32(1)
+	if b.Pressed() && !b.Dragging() {
+		sc = .98
+	}
+	if sc = b.AnimateWith(bdPressKey{}, sc, bdPressDur, bdEaseOut); sc != 1 {
+		b.TransformOrigin(.5, .5).Scale(sc, sc)
+	}
+	b.Children(func() {
+		ui.Text(c, cd.Title).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
+		if body := bdOneLine(cd.Body); body != "" {
+			ui.Text(c, body).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
+		}
+		if label, status, ok := bdStatus(cd); ok {
+			ui.Row(c).Gap(5.5).AlignItems(ui.Center).Children(func() {
+				bdStatusMark(c, p, status, "dock:"+cd.ID)
+				ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+			})
+		}
+	})
+	if b.Clicked() {
+		a.bdDockOpenPage(cd.ID)
+	}
+}

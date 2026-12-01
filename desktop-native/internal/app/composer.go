@@ -86,6 +86,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	default:
 		form.Background(p.Background)
 	}
+	a.bdComposerDrop(p, form, key, dragOver, &text)       // bd_dock.go: a board card → its text
 	a.w8ComposerDrop(p, form, key, home, dragOver, &text) // w8_dnd.go: a dragged reference → @ mention
 	// No shadow: its hairline border parts it from the chat (a grey
 	// smudge under it read as dirt on a light window).

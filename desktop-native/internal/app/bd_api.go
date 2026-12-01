@@ -122,6 +122,11 @@ type bdState struct {
 	// the board switcher, the dialogs
 	switcher     bool
 	switcherPres presence
+
+	// the dock's own switcher (bd_dock.go)
+	dockSwitcher     bool
+	dockSwitcherPres presence
+
 	newBoard     bool
 	newPres      presence
 	settings     bool
