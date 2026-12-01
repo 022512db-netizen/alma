@@ -120,13 +120,68 @@ class LiveTranslateTest {
         }
     }
 
+    /**
+     * A reply in English and Chinese, auto → 简体中文: only the English block
+     * is asked for; the Chinese one is skipped before it is asked, so it never
+     * shimmers as "translating" (it used to until the server's answer).
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun mixedReplyAsksOnlyForTheForeignBlock() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val was = LiveTranslator.mode
+        try {
+            assertEquals("auto", LiveTranslator.source)
+            assertEquals("zh-Hans", LiveTranslator.target)
+            val server = HeldBackend()
+            LiveTranslator.attach(server)
+            LiveTranslator.mode = LiveMode.Bilingual
+            val text = "Mixed: I traced the flicker to the reset broadcast in the sidebar.\n\n" +
+                "混合：我先确认了一下，这个问题只在线程结束流式输出时出现。\n"
+            val texts = LiveChunks.blocks(text, false).filter { it.done && it.translate }.map { it.text }
+            assertEquals(2, texts.size)
+            val (english, chinese) = texts
+
+            LiveTranslator.want(texts)
+            assertTrue(LiveTranslator.isTranslating(english))
+            assertFalse(LiveTranslator.isTranslating(chinese))
+            assertTrue(LiveTranslator.isSkipped(chinese))
+            assertFalse(LiveTranslator.needsAsking(chinese))
+
+            advanceTimeBy(300)
+            runCurrent()
+            assertEquals(1, server.asked)
+            assertEquals(listOf(english), server.segments)
+            assertTrue(LiveTranslator.isTranslating(english))
+            assertFalse(LiveTranslator.isTranslating(chinese))
+            assertNull(LiveTranslator.got[chinese])
+
+            // Shown again (another view): still never asked.
+            LiveTranslator.want(listOf(chinese))
+            advanceTimeBy(300)
+            runCurrent()
+            assertEquals(1, server.asked)
+            assertFalse(LiveTranslator.isTranslating(chinese))
+        } finally {
+            LiveTranslator.attach(null)
+            LiveTranslator.mode = was
+            Dispatchers.resetMain()
+        }
+    }
+
     /** A server that holds every request until the test is over. */
     private class HeldBackend : Backend {
         var asked = 0
+        /** The blocks of every batch asked for, in order. */
+        val segments = ArrayList<String>()
         override val displayName = "held"
         override val isEncrypted = false
         override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
-            if (method == "POST") { asked++; awaitCancellation() }
+            if (method == "POST") {
+                asked++
+                JsonValue.parse(body!!)?.get("segments")?.array?.mapNotNull { it.string }?.let { segments += it }
+                awaitCancellation()
+            }
             return HttpResponse(404, emptyMap(), ByteArray(0))
         }
         override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?) = throw UnsupportedOperationException()
@@ -184,7 +239,7 @@ class LiveTranslateTest {
         assertEquals("源语言和目标语言相同，不会翻译", t.lookup("Source and target are the same language, so nothing is translated"))
     }
 
-    /** The translate button under a block shows only for prose in another script than the target's (iOS testForeign too). */
+    /** The translate button under a block shows only for prose the computer would translate (LiveLangDetect.shouldTranslate). */
     @Test
     fun foreign() {
         assertTrue(LiveChunks.foreign("I traced the flicker to the cache.", "zh-Hans"))
@@ -194,7 +249,11 @@ class LiveTranslateTest {
         assertFalse(LiveChunks.foreign("キャッシュを確認しました。", "ja"))
         assertTrue(LiveChunks.foreign("我追到了闪烁的原因。", "en"))
         assertTrue(LiveChunks.foreign("캐시를 확인했습니다.", "zh-Hant"))
-        assertFalse(LiveChunks.foreign("J'ai vérifié le cache.", "en"))
+        // French is another language than English: the computer translates it, so it gets the button.
+        assertTrue(LiveChunks.foreign("J'ai vérifié le cache.", "en"))
+        // With a source set, only prose in it.
+        assertFalse(LiveChunks.foreign("キャッシュを確認しました。", "zh-Hans", "en"))
+        assertTrue(LiveChunks.foreign("I traced the flicker to the cache.", "zh-Hans", "en"))
         assertFalse(LiveChunks.foreign("`npm run build`", "zh-Hans"))
     }
 }

@@ -101,40 +101,17 @@ object LiveChunks {
         return letters >= 3
     }
 
-    /** Latin (with accents), CJK, kana, Hangul; the server tells which language. */
     /**
-     * Whether a block reads as written in another language than [target], by
-     * its script alone (iOS LiveChunks.foreign is the same): Han, kana,
-     * Hangul or Latin, with code, links and paths left out. Two languages in
-     * Latin letters look alike here, so they never count as foreign to each
-     * other; what this lets through the computer skips.
+     * Whether a block reads as written in another language than [target]
+     * (and in [source], when one is set): the computer's own test
+     * ([LiveLangDetect.shouldTranslate]), so a block that gets a translate
+     * button is one the computer translates (iOS LiveTranslator.wouldTranslate
+     * is the same).
      */
-    fun foreign(text: String, target: String): Boolean {
-        var prose = text
-        for ((re, with) in strips) prose = re.replace(prose, Regex.escapeReplacement(with))
-        var han = 0; var kana = 0; var hangul = 0; var latin = 0
-        prose.codePoints().forEach { c ->
-            when {
-                c in 0x3040..0x30ff -> kana++
-                c in 0x3400..0x9fff || c in 0xf900..0xfaff -> han++
-                c in 0xac00..0xd7af -> hangul++
-                isLetter(c) -> latin++
-            }
-        }
-        val cjk = han + kana
-        // A CJK character says about as much as three Latin letters.
-        val scores = listOf((if (kana > 0 && kana * 5 >= cjk) "ja" else "zh") to cjk * 3, "ko" to hangul * 3, "latin" to latin)
-        val top = scores.maxBy { it.second }
-        if (top.second == 0) return false
-        val want = when {
-            target.startsWith("zh") -> "zh"
-            target == "ja" -> "ja"
-            target == "ko" -> "ko"
-            else -> "latin"
-        }
-        return top.first != want
-    }
+    fun foreign(text: String, target: String, source: String = LiveLang.AUTO): Boolean =
+        LiveLangDetect.shouldTranslate(text, source, target)
 
+    /** Latin (with accents), CJK, kana, Hangul; the server tells which language. */
     fun isLetter(c: Int): Boolean =
         c in 65..90 || c in 97..122 || (c in 0xc0..0x24f && c != 0xd7 && c != 0xf7) ||
             c in 0x3040..0x30ff || c in 0x3400..0x9fff || c in 0xac00..0xd7af || c in 0xf900..0xfaff
@@ -276,8 +253,9 @@ object LiveTranslator {
     /** Translations got this session, by block text. */
     val got = mutableStateMapOf<String, String>()
     /**
-     * Blocks the computer says need no translating (already the target
-     * language, not the source): never asked again, shown as they are.
+     * Blocks that need no translating (already the target language, not the
+     * source), as [LiveLangDetect] says before asking or the computer says
+     * in its answer: never asked again, shown as they are.
      */
     private val skip = HashSet<String>()
     /**
@@ -418,6 +396,10 @@ object LiveTranslator {
         for (t in texts) {
             interest[t] = (interest[t] ?: 0) + 1
             if (got.containsKey(t)) { hits++; continue }
+            // Already in the target (or not in the source, or nothing to
+            // translate): the server would skip it, so it is skipped here
+            // before it is ever asked for or shimmers.
+            if (t !in skip && !LiveLangDetect.shouldTranslate(t, source, target)) { skip += t; continue }
             if (needsAsking(t)) { queue += t; asking[t] = Unit }
         }
         if (hits > 0) Log.translate.debug("$hits block(s) from this session's cache, no request")
@@ -573,10 +555,11 @@ fun LiveProse(text: String, live: Boolean, render: @Composable (String, Boolean)
  */
 @Composable
 private fun LiveProseOnDemand(text: String, live: Boolean, render: @Composable (String, Boolean) -> Unit, original: @Composable () -> Unit) {
+    val source = LiveTranslator.source
     val target = LiveTranslator.target
     // Still being written: no button until it stands.
     val blocks = remember(text, live) { if (live) emptyList() else LiveChunks.blocks(text, false) }
-    val foreign = remember(blocks, target) { blocks.filter { it.done && it.translate && LiveChunks.foreign(it.text, target) }.map { it.text } }
+    val foreign = remember(blocks, source, target) { blocks.filter { it.done && it.translate && LiveChunks.foreign(it.text, target, source) }.map { it.text } }
     // Read while drawing: a skip comes back with `asking` cleared, which redraws this.
     val open = foreign.filter { !LiveTranslator.isSkipped(it) }
     val on = open.isNotEmpty() && open.all { LiveTranslator.asked.containsKey(it) }

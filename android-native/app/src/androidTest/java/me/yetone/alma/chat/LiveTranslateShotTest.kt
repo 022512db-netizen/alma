@@ -267,9 +267,84 @@ class LiveTranslateShotTest {
         }
     }
 
+    /**
+     * A reply in English and Chinese, auto → 简体中文, while its batch is out:
+     * the English paragraph shimmers, the Chinese one beside it stays still
+     * and undimmed (it is never asked for), then only the English one gets a
+     * line. Against the stand-in computer, so it needs no Alma.
+     */
+    @Test fun mixedTranslating() {
+        val english = "I traced the jump to the reset broadcast: the sidebar sorted the list again whenever a thread went quiet."
+        val chinese = "我先确认了一下：这个问题只在线程结束流式输出时出现，重新进入会话不会复现。"
+        val last = "The list now keeps its order on a reset, and a new test covers that case."
+        val mixedReply = "$english\n\n$chinese\n\n$last\n"
+        val zh = mapOf(
+            english to "我把跳动追到了重置广播上：每当线程安静下来，侧边栏就会把列表重新排序一遍。",
+            last to "现在重置时列表保持原来的顺序，并且新加了一个测试覆盖这种情况。",
+        )
+        val server = HeldBackend(zh)
+        LiveTranslator.attach(server)
+        var dark by mutableStateOf(false)
+        val was = Triple(LiveTranslator.mode, LiveTranslator.source, LiveTranslator.target)
+        rule.runOnUiThread { LiveTranslator.adopt("auto", "zh-Hans"); LiveTranslator.mode = LiveMode.Bilingual; server.hold() }
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            CompositionLocalProvider(LocalDark provides dark) {
+                val items = listOf(
+                    HerdrChatItem("u1", HerdrChatItem.Kind.User, "Why does the sidebar jump? 顺便用中文说一下你确认了什么。", emptyList(), null, false),
+                    HerdrChatItem("a1", HerdrChatItem.Kind.Assistant, mixedReply, emptyList(), null, false),
+                )
+                Column(
+                    Modifier.fillMaxSize().background(Theme.Surface.background)
+                        .padding(top = 48.dp, bottom = 24.dp, start = 16.dp, end = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) { AgentChatGroup.grouping(items).forEach { AgentChatGroupView(it) } }
+            }
+        }
+        val dir = InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir("lt-shots")!!
+        fun save(name: String) {
+            rule.waitForIdle()
+            val bmp = rule.onRoot().captureToImage().asAndroidBitmap()
+            File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        fun until(what: String, cond: () -> Boolean) {
+            val end = System.currentTimeMillis() + 20_000
+            while (true) {
+                var ok = false
+                rule.runOnUiThread { ok = cond() }
+                if (ok) return
+                check(System.currentTimeMillis() < end) { "timed out: $what" }
+                rule.mainClock.advanceTimeByFrame()
+                Thread.sleep(30)
+            }
+        }
+        val blocks = LiveChunks.blocks(mixedReply, false).filter { it.translate }.map { it.text }
+        val others = blocks.filter { it != chinese }
+        try {
+            until("asked") { server.waiting >= 1 && others.all { LiveTranslator.isTranslating(it) } }
+            check(!LiveTranslator.isTranslating(chinese) && LiveTranslator.isSkipped(chinese)) { "the Chinese block is translating" }
+            check(chinese !in server.segments) { "the Chinese block was asked for: ${server.segments}" }
+            rule.mainClock.advanceTimeBy(900)
+            save("android-lt-mixed-translating-light")
+            dark = true
+            rule.mainClock.advanceTimeBy(500)
+            save("android-lt-mixed-translating-dark")
+            dark = false
+            server.answer()
+            until("translated") { others.all { LiveTranslator.got.containsKey(it) } }
+            rule.mainClock.advanceTimeBy(600)
+            save("android-lt-mixed-translated-light")
+            check(LiveTranslator.got[chinese] == null) { "the Chinese block got a translation" }
+        } finally {
+            rule.runOnUiThread { LiveTranslator.mode = was.first; LiveTranslator.adopt(was.second, was.third); LiveTranslator.attach(null) }
+        }
+    }
+
     /** A computer that holds each translation batch until [answer]. */
     private class HeldBackend(private val zh: Map<String, String>) : me.yetone.alma.networking.Backend {
         @Volatile var waiting = 0
+        /** Every block asked for. */
+        val segments = java.util.Collections.synchronizedList(ArrayList<String>())
         private var gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         fun hold() { gate = kotlinx.coroutines.CompletableDeferred(); waiting = 0 }
         fun answer() { gate.complete(Unit) }
@@ -278,6 +353,7 @@ class LiveTranslateShotTest {
         override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): me.yetone.alma.networking.HttpResponse {
             if (method != "POST" || path != "/api/translate/live") return me.yetone.alma.networking.HttpResponse(404, emptyMap(), ByteArray(0))
             val segments = me.yetone.alma.support.JsonValue.parse(body!!)!!["segments"]!!.array!!.map { it.string!! }
+            this.segments += segments
             waiting++
             gate.await()
             val out = me.yetone.alma.support.JsonValue.Obj(mapOf("translations" to me.yetone.alma.support.JsonValue.Arr(segments.map { me.yetone.alma.support.JsonValue.Str(zh[it] ?: it) })))
