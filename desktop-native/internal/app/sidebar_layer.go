@@ -1,7 +1,6 @@
 package app
 
 import (
-	"runtime"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -45,13 +44,15 @@ type sbFrameVals struct {
 	mainTarget, restMainLeft float32
 }
 
-// sbClusterRest is the toggle's x at rest: width-78 open, after the
-// traffic lights closed (macOS) or 16 elsewhere.
+// sbClusterRest is the toggle's x at rest. On macOS: width-78 open,
+// after the traffic lights closed. Elsewhere the window's top left is
+// free, so the cluster stays there at 16, open or closed (Discord: Asty);
+// a retro theme's title sits there, and its cluster keeps width-78.
 func (a *App) sbClusterRest(open bool) float32 {
-	if open {
+	if open && (gwmGOOS == "darwin" || w3On()) {
 		return a.sb.width - 78
 	}
-	if runtime.GOOS == "darwin" {
+	if gwmGOOS == "darwin" {
 		// As far past the traffic lights as from WindowControls.tsx's,
 		// which ended at 58.5: macOS 26's larger ones end further right.
 		return 82 + float32(tlGeometry().end()-tlClassic.end())
@@ -131,9 +132,11 @@ func (a *App) sbHoldRow(row ui.Element, split bool) {
 }
 
 // sbTopBarStart is the main top bar's leading padding: back sits 91 right
-// of the toggle, whatever the margin under it.
+// of the toggle, whatever the margin under it — and no closer to the
+// pane's edge than with the sidebar open on macOS (3), where a cluster
+// held at the left would put it under the sidebar.
 func (a *App) sbTopBarStart() float32 {
-	return a.sb.fv.clusterX + 91 - a.sb.fv.mainLeft
+	return max(a.sb.fv.clusterX+91-a.sb.fv.mainLeft, 3)
 }
 
 // sbChrome is the toggle, search and new-chat cluster over the window,
