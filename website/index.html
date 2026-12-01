@@ -12,8 +12,8 @@
         <link rel="alternate" hreflang="en" href="https://alma.now/" />
         <link rel="alternate" hreflang="zh-CN" href="https://alma.now/zh/" />
         <link rel="alternate" hreflang="x-default" href="https://alma.now/" />
-        <meta name="theme-color" content="#F3F2EC" media="(prefers-color-scheme: light)" />
-        <meta name="theme-color" content="#0B0C0B" media="(prefers-color-scheme: dark)" />
+        <meta name="theme-color" content="#f4f4f6" media="(prefers-color-scheme: light)" />
+        <meta name="theme-color" content="#1a1a1e" media="(prefers-color-scheme: dark)" />
         <link rel="icon" type="image/png" href="/assets/alma.png" />
         <link rel="apple-touch-icon" href="/assets/alma.png" />
 
@@ -58,8 +58,8 @@
             "installUrl": "https://alma.now/#download",
             "screenshot": [
                 "https://alma.now/assets/site/desk-herdr-light.webp",
-                "https://alma.now/assets/site/ios-agents-home.webp",
-                "https://alma.now/assets/site/ios-agent-chat.webp"
+                "https://alma.now/assets/site/ios-agents-light.webp",
+                "https://alma.now/assets/site/ios-agent-ask-light.webp"
             ],
             "featureList": [
                 "GUI client for herdr on macOS, Windows, Linux, iPhone and Android",
@@ -141,366 +141,209 @@
                     "name": "Can I answer my coding agents from my phone?",
                     "acceptedAnswer": {
                         "@type": "Answer",
-                        "text": "Yes. Alma for iPhone gets a push when an agent stops, lets you tap an answer, approve a command or type into its terminal, and can show and drive your Mac's whole screen. It connects end-to-end encrypted over Alma's relay, or directly on the same Wi-Fi."
+                        "text": "Yes. Alma for iPhone and Android gets a push when an agent stops, lets you tap an answer, approve a command or type into its terminal, and can show and drive your Mac's whole screen. It connects end-to-end encrypted over Alma's relay, or directly on the same Wi-Fi."
                     }
                 }
             ]
         }
         </script>
-
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-        <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
-
         <style>
-            :root {
-                --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-                --cjk: 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
-                --max: 1200px;
-                --gutter: 40px;
-                --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
-            }
-            body {
-                --bg: #f3f2ec;
-                --ink: #151514;
-                --muted: #56564f;
-                --faint: #8b8a81;
-                --line: #b4b2a6;
-                --soft: rgba(21, 21, 20, 0.045);
-                --accent: #0d7148;
-                --on-ink: #f3f2ec;
-                --shot-ring: rgba(21, 21, 20, 0.12);
-            }
-            body.dark,
-            .band {
-                --bg: #0b0c0b;
-                --ink: #e6e5de;
-                --muted: #a3a29a;
-                --faint: #6f6e67;
-                --line: #3b3b36;
-                --soft: rgba(255, 255, 255, 0.045);
-                --accent: #6fe0a0;
-                --on-ink: #0b0c0b;
-                --shot-ring: rgba(255, 255, 255, 0.1);
+            @font-face {
+                font-family: 'Slabo 27px';
+                src: url('/assets/Slabo27px-Regular.ttf') format('truetype');
+                font-display: swap;
             }
 
-            * {
+            /* Alma's own tokens: desktop-native/internal/theme (Magpie's look) */
+            :root {
+                --bg: #f4f4f6;
+                --fg: #1c1c21;
+                --fg-2: #4b4b53;
+                --muted: #85858d;
+                --faint: #b9b9c2;
+                --card: #ffffff;
+                --card-2: #f9f9fb;
+                --pill: #f1f1f4;
+                --pill-hover: #e9e9ee;
+                --sel: #ececef;
+                --line: #e3e3e8;
+                --line-2: #ececf0;
+                --accent: #45474e;
+                --accent-hover: #383a40;
+                --accent-fg: #ffffff;
+                --green: #2f9e5b;
+                --amber: #d98a1c;
+                --r: 10px;
+                --r-lg: 14px;
+                --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+                --ease-io: cubic-bezier(0.77, 0, 0.175, 1);
+                --sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+                --serif: 'Slabo 27px', 'Songti SC', 'STSong', 'Noto Serif SC', Georgia, serif;
+                --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+                color-scheme: light;
+            }
+            body.dark {
+                --bg: #1a1a1e;
+                --fg: #ededf1;
+                --fg-2: #b9b9c1;
+                --muted: #8b8b94;
+                --faint: #56565f;
+                --card: #232327;
+                --card-2: #1f1f23;
+                --pill: #2d2d33;
+                --pill-hover: #36363d;
+                --sel: #2f3035;
+                --line: #333339;
+                --line-2: #2c2c32;
+                --accent: #c6c8ce;
+                --accent-hover: #d6d8dd;
+                --accent-fg: #17181b;
+                --green: #5ec486;
+                --amber: #f0b45a;
+                color-scheme: dark;
+            }
+
+            *,
+            *::before,
+            *::after {
                 box-sizing: border-box;
             }
             html {
-                scroll-behavior: smooth;
                 -webkit-text-size-adjust: 100%;
+                scroll-behavior: smooth;
+                scroll-padding-top: 72px;
             }
             body {
                 margin: 0;
                 background: var(--bg);
-                color: var(--ink);
-                font-family: var(--mono), var(--cjk), monospace;
-                font-size: 14px;
-                line-height: 1.7;
-                font-variant-ligatures: none;
+                color: var(--fg);
+                font-family: var(--sans);
+                font-size: 15px;
+                line-height: 1.6;
                 -webkit-font-smoothing: antialiased;
                 -moz-osx-font-smoothing: grayscale;
-                transition: background-color 0.2s ease;
-            }
-            ::selection {
-                background: var(--accent);
-                color: var(--on-ink);
-            }
-            a {
-                color: var(--ink);
-                text-decoration: underline;
-                text-decoration-color: var(--line);
-                text-decoration-thickness: 1px;
-                text-underline-offset: 4px;
-                transition: color 0.15s ease, text-decoration-color 0.15s ease;
-            }
-            a:hover {
-                color: var(--accent);
-                text-decoration-color: currentColor;
+                text-rendering: optimizeLegibility;
             }
             img {
+                display: block;
                 max-width: 100%;
+                height: auto;
+            }
+            a {
+                color: inherit;
+            }
+            p {
+                margin: 0;
             }
             h1,
             h2,
             h3 {
                 margin: 0;
-                font-weight: 500;
-                text-wrap: balance;
+                font-weight: 600;
             }
-            em {
-                font-style: normal;
-                color: var(--accent);
-            }
-            pre {
-                margin: 0;
-                font-family: var(--mono), monospace;
+            ::selection {
+                background: var(--sel);
+                color: var(--fg);
             }
             .wrap {
-                max-width: var(--max);
+                width: 100%;
+                max-width: 1120px;
                 margin: 0 auto;
-                padding-left: var(--gutter);
-                padding-right: var(--gutter);
+                padding: 0 24px;
+            }
+            .nowrap {
+                white-space: nowrap;
+            }
+            .ic {
+                width: 16px;
+                height: 16px;
+                flex: none;
+                fill: none;
+                stroke: currentColor;
+                stroke-width: 1.75;
+                stroke-linecap: round;
+                stroke-linejoin: round;
             }
 
-            /* ---- Character-drawn frames ----
-               ┌─ label ───────┐
-               │               │   top and bottom are real box-drawing
-               └───────────────┘   characters; the sides are 1px borders
-               placed on the glyphs' centre line (half a character in). */
-            .box {
-                position: relative;
-                display: flex;
-                flex-direction: column;
-                min-width: 0;
-                font-size: 14px;
-            }
-            .box-t {
-                position: absolute;
-                z-index: 1;
-                top: 0;
-                left: 14px;
-                transform: translateY(-50%);
-                display: flex;
-                padding: 0 0.5ch;
-                line-height: 1.4;
-                white-space: nowrap;
-                background: var(--bg);
-            }
-            .box-t > span:not(.box-l),
-            .box-t > i,
-            .box-b {
+            /* ---- Light/dark screenshots ---- */
+            .dark-img {
                 display: none;
             }
-            .box-l {
-                padding: 0 0.5ch;
-                color: var(--muted);
-                font-weight: 500;
+            body.dark .light-img {
+                display: none;
             }
-            .box-l::before {
-                content: '[ ';
-                color: var(--faint);
-            }
-            .box-l::after {
-                content: ' ]';
-                color: var(--faint);
-            }
-            .box-l .n {
-                color: var(--accent);
-            }
-            .box-c {
-                position: relative;
-                flex: 1;
-                padding: 28px 24px 24px;
-                border: 1px solid var(--line);
-                color: var(--ink);
-                font-size: 14px;
-            }
-            /* "+" at the corners, the way a text-mode box is drawn. */
-            .box::before,
-            .box::after,
-            .box-c::before,
-            .box-c::after {
-                content: '+';
-                position: absolute;
-                z-index: 1;
-                width: 1ch;
-                font-size: 13px;
-                line-height: 1;
-                text-align: center;
-                color: var(--faint);
-                background: var(--bg);
-                pointer-events: none;
-            }
-            .box::before {
-                top: 0;
-                right: 0;
-                transform: translate(calc(50% - 0.5px), calc(-50% + 0.5px));
-            }
-            .box::after {
-                bottom: 0;
-                left: 0;
-                transform: translate(calc(-50% + 0.5px), calc(50% - 0.5px));
-            }
-            .box-c::before {
-                top: -1px;
-                left: -1px;
-                transform: translate(calc(-50% + 0.5px), calc(-50% + 0.5px));
-            }
-            .box-c::after {
-                bottom: -1px;
-                right: -1px;
-                transform: translate(calc(50% - 0.5px), calc(50% - 0.5px));
-            }
-            .rule {
-                display: flex;
-                white-space: nowrap;
-                overflow: hidden;
-                color: var(--line);
-                font-size: 13px;
-                line-height: 1.4;
-            }
-            .rule i {
-                flex: 1;
-                min-width: 0;
-                overflow: hidden;
-                font-style: normal;
-            }
-            .rule i::before {
-                content: '────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────';
-            }
-            .rule b {
-                padding: 0 1ch;
-                font-weight: 500;
-                color: var(--faint);
+            body.dark .dark-img {
+                display: block;
             }
 
-            /* Bracketed buttons: [ ↓ Download for macOS ] */
-            .btn[hidden] {
-                display: none;
-            }
+            /* ---- Buttons (mgBtn: primary, outline, ghost) ---- */
             .btn {
                 display: inline-flex;
                 align-items: center;
-                gap: 1ch;
-                min-height: 44px;
-                padding: 0 1.5ch;
+                justify-content: center;
+                gap: 7px;
+                height: 38px;
+                padding: 0 16px;
+                border-radius: var(--r);
+                border: 1px solid transparent;
+                font: 500 14px/1 var(--sans);
                 text-decoration: none;
-                font-size: 14px;
-                font-weight: 500;
                 white-space: nowrap;
-                color: var(--ink);
-                transition: background-color 0.15s ease, color 0.15s ease;
+                cursor: pointer;
+                transition:
+                    background-color 0.15s ease,
+                    border-color 0.15s ease,
+                    color 0.15s ease,
+                    transform 0.12s var(--ease-out);
             }
-            .btn::before {
-                content: '[';
-                color: var(--faint);
-            }
-            .btn::after {
-                content: ']';
-                color: var(--faint);
+            .btn:active {
+                transform: scale(0.97);
             }
             .btn-primary {
-                background: var(--ink);
-                color: var(--on-ink);
-            }
-            .btn-primary::before,
-            .btn-primary::after {
-                color: inherit;
-                opacity: 0.5;
+                background: var(--accent);
+                color: var(--accent-fg);
             }
             .btn-primary:hover {
-                background: var(--accent);
-                color: var(--on-ink);
+                background: var(--accent-hover);
             }
             .btn-outline {
-                box-shadow: inset 0 0 0 1px var(--line);
+                background: var(--card);
+                border-color: var(--line);
+                color: var(--fg);
             }
             .btn-outline:hover {
-                color: var(--accent);
-                box-shadow: inset 0 0 0 1px var(--accent);
+                background: var(--pill);
             }
-
-            .shot {
-                display: block;
-                width: 100%;
-                height: auto;
-                /* The captures carry the macOS window's own transparent
-                   rounded corners (~42px on a 2400x1500 image). Match that
-                   radius exactly, as a percentage so it scales with the
-                   image, and draw the hairline as a shadow that follows it. */
-                border-radius: 1.75% / 2.8%;
-                box-shadow: 0 0 0 1px var(--shot-ring);
-                cursor: zoom-in;
-            }
-            .dark-img {
-                display: none !important;
-            }
-            body.dark .dark-img {
-                display: block !important;
-            }
-            body.dark .light-img {
-                display: none !important;
-            }
-
-            /* ---- Nav ---- */
-            .nav {
-                position: sticky;
-                top: 0;
-                z-index: 20;
-                background: color-mix(in srgb, var(--bg) 86%, transparent);
-                backdrop-filter: blur(12px);
-                -webkit-backdrop-filter: blur(12px);
-                border-bottom: 1px dashed transparent;
-                transition: border-color 0.2s ease;
-            }
-            .nav.scrolled {
-                border-bottom-color: var(--line);
-            }
-            .nav .wrap {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 24px;
-                height: 60px;
-            }
-            .logo {
-                display: flex;
-                align-items: center;
-                gap: 1ch;
-                text-decoration: none;
-                color: var(--ink);
-                font-weight: 700;
-                font-size: 15px;
-            }
-            .logo img {
-                width: 24px;
-                height: 24px;
-                border-radius: 6px;
-                box-shadow: 0 0 0 1px var(--line);
-            }
-            .logo .path {
-                color: var(--faint);
-                font-weight: 400;
-            }
-            .nav-links {
-                display: flex;
-                gap: 3ch;
+            .btn-sm {
+                height: 30px;
+                padding: 0 12px;
                 font-size: 13px;
+                border-radius: 8px;
             }
-            .nav-links a {
-                color: var(--muted);
-                text-decoration: none;
-            }
-            .nav-links a::before {
-                content: '/';
-                margin-right: 0.5ch;
-                color: var(--line);
-            }
-            .nav-links a:hover {
-                color: var(--accent);
-            }
-            .nav-actions {
-                display: flex;
-                align-items: center;
-                gap: 2px;
+            .btn .ic {
+                width: 15px;
+                height: 15px;
             }
             .icon-btn {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                min-width: 40px;
-                height: 36px;
+                min-width: 32px;
+                height: 32px;
                 padding: 0 8px;
                 border: 0;
+                border-radius: 8px;
                 background: transparent;
-                color: var(--muted);
-                font: 500 13px var(--mono), var(--cjk), monospace;
+                color: var(--fg-2);
+                font: 500 13px/1 var(--sans);
                 cursor: pointer;
+                transition:
+                    background-color 0.15s ease,
+                    color 0.15s ease;
             }
             .icon-btn:hover {
-                color: var(--accent);
+                background: var(--pill);
+                color: var(--fg);
             }
             .icon-btn svg {
                 width: 16px;
@@ -515,552 +358,584 @@
             body.dark .theme-moon {
                 display: none;
             }
-            .nav-download {
+
+            /* ---- Nav ---- */
+            .nav {
+                position: sticky;
+                top: 0;
+                z-index: 20;
+                background: var(--bg);
+                border-bottom: 1px solid transparent;
+                transition: border-color 0.2s ease;
+            }
+            .nav.scrolled {
+                border-bottom-color: var(--line);
+            }
+            .nav .wrap {
+                display: flex;
+                align-items: center;
+                height: 60px;
+                gap: 24px;
+            }
+            .logo {
+                display: inline-flex;
+                align-items: center;
+                gap: 9px;
+                font-weight: 600;
+                font-size: 15px;
+                letter-spacing: -0.01em;
+                text-decoration: none;
+            }
+            .logo img {
+                width: 24px;
+                height: 24px;
+                border-radius: 6px;
+            }
+            .nav-links {
+                display: flex;
+                gap: 2px;
+                margin-left: 8px;
+            }
+            .nav-links a {
+                padding: 6px 10px;
+                border-radius: 8px;
+                color: var(--fg-2);
+                font-size: 14px;
+                text-decoration: none;
+                transition:
+                    background-color 0.15s ease,
+                    color 0.15s ease;
+            }
+            .nav-links a:hover {
+                background: var(--pill);
+                color: var(--fg);
+            }
+            .nav-actions {
+                display: flex;
+                align-items: center;
+                gap: 4px;
+                margin-left: auto;
+            }
+            .nav-actions .btn {
                 margin-left: 6px;
-                min-height: 34px;
-                font-size: 13px;
             }
 
             /* ---- Hero ---- */
             .hero {
-                display: grid;
-                grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-                gap: 48px;
-                align-items: center;
-                padding-top: 72px;
-                padding-bottom: 72px;
-            }
-            .hero-text {
-                container-type: inline-size;
+                padding: 72px 24px 40px;
+                text-align: center;
             }
             .tagline {
                 display: inline-flex;
-                gap: 1ch;
-                margin-bottom: 36px;
+                align-items: center;
+                gap: 8px;
+                height: 30px;
+                padding: 0 12px 0 4px;
+                border: 1px solid var(--line);
+                border-radius: 999px;
+                background: var(--card);
+                color: var(--fg-2);
                 font-size: 13px;
-                color: var(--muted);
                 text-decoration: none;
-            }
-            .tagline .new {
-                color: var(--accent);
-                font-weight: 700;
+                transition: background-color 0.15s ease;
             }
             .tagline:hover {
-                color: var(--ink);
+                background: var(--pill);
             }
-            .banner {
-                font-size: min(14px, calc(100cqw / 44 / 0.6));
-                line-height: 1;
-                color: var(--ink);
-                letter-spacing: 0;
+            .tagline .new {
+                padding: 2px 8px;
+                border-radius: 999px;
+                background: var(--accent);
+                color: var(--accent-fg);
+                font-size: 11.5px;
+                font-weight: 600;
             }
-            .hero h1 {
-                margin-top: 36px;
-                font-size: 38px;
-                line-height: 1.2;
-                letter-spacing: -0.02em;
-            }
-            .hero h1::after {
-                content: '▍';
-                margin-left: 0.15em;
-                color: var(--accent);
-                animation: blink 1.1s steps(1) infinite;
-            }
-            @keyframes blink {
-                50% {
-                    opacity: 0;
-                }
-            }
-            .hero-sub {
-                max-width: 520px;
-                margin: 20px 0 0;
-                font-size: 15px;
+            .tagline .ic {
+                width: 14px;
+                height: 14px;
                 color: var(--muted);
             }
-            .hero-buttons {
-                margin-top: 32px;
-                display: flex;
-                gap: 12px;
-                flex-wrap: wrap;
+            .hero-icon {
+                width: 72px;
+                height: 72px;
+                margin: 32px auto 22px;
+                border-radius: 17px;
             }
-            .nowrap {
-                white-space: nowrap;
+            .hero h1 {
+                max-width: 860px;
+                margin: 0 auto;
+                font-family: var(--serif);
+                font-weight: 400;
+                font-size: clamp(40px, 6.4vw, 70px);
+                line-height: 1.06;
+                letter-spacing: -0.015em;
+            }
+            .hero h1 em,
+            .h2 em {
+                font-style: normal;
+                color: var(--muted);
+            }
+            .hero-sub {
+                max-width: 640px;
+                margin: 22px auto 0;
+                color: var(--fg-2);
+                font-size: 17px;
+                line-height: 1.6;
+            }
+            .hero-buttons {
+                display: flex;
+                flex-wrap: wrap;
+                justify-content: center;
+                gap: 10px;
+                margin-top: 32px;
+            }
+            .hero-buttons .btn {
+                height: 42px;
+                padding: 0 18px;
+                font-size: 14.5px;
             }
             .hero-phones {
-                display: flex;
-                gap: 12px;
+                display: contents;
             }
             .hero-note {
-                margin: 20px 0 0;
-                font-size: 12px;
-                color: var(--faint);
-            }
-            .hero-note::before {
-                content: '# ';
-                color: var(--line);
-            }
-            .hero-art {
-                container-type: inline-size;
-                position: relative;
-            }
-            #ascii-alma {
-                font-size: calc(100cqw / 72 / 0.6);
-                line-height: 1;
-                color: var(--ink);
-                user-select: none;
-                cursor: crosshair;
-                min-height: 1em;
-            }
-            #ascii-alma b {
-                font-weight: 400;
-                color: var(--accent);
-            }
-            .hero-art .rule {
-                margin-top: 16px;
+                margin-top: 18px;
+                color: var(--muted);
+                font-size: 13px;
             }
 
-            .fig {
-                padding-bottom: 24px;
+            /* ---- A window: the app's own card, hairline, no blurred shadow ---- */
+            .frame {
+                padding: 8px;
+                border: 1px solid var(--line);
+                border-radius: 20px;
+                background: var(--card-2);
             }
-            .fig .box-c {
-                padding: 36px 40px 32px;
-                background-image: radial-gradient(circle, var(--line) 0.8px, transparent 1.2px);
-                background-size: 16px 16px;
-                background-position: center;
+            .frame img {
+                width: 100%;
+                border-radius: 12px;
+                outline: 1px solid var(--line);
+                outline-offset: -1px;
+                cursor: zoom-in;
             }
-            .fig-cap {
-                display: flex;
-                justify-content: space-between;
-                gap: 16px;
-                margin-top: 10px;
-                font-size: 12px;
-                color: var(--faint);
+            .hero-shot {
+                max-width: 1120px;
+                margin: 56px auto 0;
+                padding: 0 24px;
             }
 
             /* ---- Sections ---- */
             .section {
-                padding-top: 128px;
-                padding-bottom: 40px;
-            }
-            .label {
-                margin: 0 0 18px;
-                font-size: 13px;
-                font-weight: 500;
-                color: var(--muted);
-            }
-            .label::before {
-                content: attr(data-n) ' / ';
-                color: var(--accent);
+                padding: 112px 0 0;
             }
             .head {
                 display: grid;
-                grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-                gap: 28px 64px;
+                grid-template-columns: 1fr 1fr;
+                gap: 24px 64px;
                 align-items: end;
-                margin-bottom: 48px;
+                margin-bottom: 40px;
             }
-            .head > p {
-                margin: 0;
-                font-size: 14px;
+            .label {
+                margin-bottom: 14px;
                 color: var(--muted);
+                font-size: 13.5px;
+                font-weight: 500;
             }
             .h2 {
-                font-size: 40px;
-                line-height: 1.15;
-                letter-spacing: -0.03em;
+                font-family: var(--serif);
+                font-weight: 400;
+                font-size: clamp(32px, 4.4vw, 46px);
+                line-height: 1.1;
+                letter-spacing: -0.01em;
             }
-            .points {
-                margin-top: 48px;
-                display: grid;
-                grid-template-columns: repeat(4, minmax(0, 1fr));
-                gap: 36px 32px;
+            .lead {
+                color: var(--fg-2);
+                font-size: 16px;
             }
-            .points .g {
-                display: block;
-                font-weight: 700;
-                color: var(--accent);
-                white-space: pre;
+            .lead a,
+            .faq-item p a {
+                text-decoration: underline;
+                text-decoration-color: var(--faint);
+                text-underline-offset: 3px;
             }
-            .points h3 {
-                margin-top: 12px;
-                font-size: 14px;
-                font-weight: 700;
-            }
-            .points p {
-                margin: 6px 0 0;
-                font-size: 13px;
-                color: var(--muted);
+            .lead a:hover,
+            .faq-item p a:hover {
+                text-decoration-color: currentColor;
             }
 
-            /* ---- iPhone band: a dark screen in both themes ---- */
-            .band {
-                position: relative;
-                margin-top: 128px;
-                background: var(--bg);
-                color: var(--ink);
-                border-top: 1px dashed var(--line);
-                border-bottom: 1px dashed var(--line);
+            /* ---- Grouped card (Settings' look): rows split by hairlines ---- */
+            .group {
+                border: 1px solid var(--line);
+                border-radius: var(--r-lg);
+                background: var(--card);
+                overflow: hidden;
             }
-            body.dark .band {
-                --bg: #0f110f;
+            .points {
+                display: grid;
+                grid-template-columns: repeat(2, 1fr);
+                margin-top: 16px;
             }
-            .band::before {
-                content: '';
-                position: absolute;
-                inset: 0;
-                pointer-events: none;
-                background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 3px);
+            .point {
+                display: flex;
+                gap: 14px;
+                padding: 22px 24px;
             }
-            .band .wrap {
-                position: relative;
-                padding-top: 112px;
-                padding-bottom: 112px;
+            .points .point:nth-child(odd) {
+                border-right: 1px solid var(--line-2);
             }
+            .points .point:nth-child(n + 3) {
+                border-top: 1px solid var(--line-2);
+            }
+            .glyph {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                flex: none;
+                width: 34px;
+                height: 34px;
+                border-radius: 9px;
+                background: var(--pill);
+                color: var(--fg-2);
+            }
+            .glyph .ic {
+                width: 17px;
+                height: 17px;
+            }
+            .point h3,
+            .card h3 {
+                font-size: 15px;
+                letter-spacing: -0.005em;
+            }
+            .point p,
+            .card p {
+                margin-top: 3px;
+                color: var(--muted);
+                font-size: 14px;
+                line-height: 1.55;
+            }
+
+            /* ---- Mobile ---- */
             .band-cta {
                 display: flex;
                 flex-direction: column;
-                gap: 24px;
+                gap: 18px;
                 align-items: flex-start;
             }
-            .band-cta p {
-                margin: 0;
-                font-size: 14px;
-                color: var(--muted);
+            .band-cta .row {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
             }
             .phones {
-                margin-top: 64px;
                 display: grid;
-                grid-template-columns: repeat(5, minmax(0, 1fr));
-                gap: 16px;
-                align-items: start;
+                grid-template-columns: repeat(var(--n, 4), 1fr);
+                gap: 20px;
             }
             .phone {
                 margin: 0;
-                min-width: 0;
-                display: flex;
-                flex-direction: column;
-                gap: 14px;
-            }
-            .phone .box-c {
-                padding: 20px 12px 12px;
             }
             .phone img {
-                display: block;
                 width: 100%;
-                height: auto;
-                border-radius: 10px;
+                border-radius: 30px;
+                outline: 1px solid var(--line);
+                outline-offset: -1px;
+                background: var(--card);
                 cursor: zoom-in;
             }
             .phone figcaption {
-                font-size: 12px;
-                line-height: 1.6;
-                color: var(--faint);
+                margin-top: 14px;
+                padding: 0 4px;
+                color: var(--muted);
+                font-size: 13.5px;
+                line-height: 1.5;
             }
             .phone figcaption b {
-                color: var(--ink);
+                color: var(--fg);
+                font-weight: 600;
             }
             .remote {
-                margin-top: 88px;
-            }
-            .remote .box-c {
                 display: grid;
-                grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
-                gap: 48px;
-                align-items: center;
-                padding: 36px 32px 32px;
+                grid-template-columns: 1.35fr 1fr;
+                margin-top: 48px;
             }
             .remote-frame {
                 margin: 0;
+                padding: 28px;
+                background: var(--card-2);
+                border-right: 1px solid var(--line-2);
+                display: flex;
+                align-items: center;
             }
             .remote-frame img {
-                display: block;
-                width: 100%;
-                height: auto;
-                border-radius: 22px;
-                box-shadow: 0 0 0 1px var(--shot-ring);
+                border-radius: 18px;
+                outline: 1px solid var(--line);
+                outline-offset: -1px;
                 cursor: zoom-in;
             }
-            .remote h3 {
-                font-size: 24px;
-                line-height: 1.25;
-                letter-spacing: -0.02em;
+            .remote-copy {
+                padding: 32px;
+            }
+            .remote-copy h3 {
+                font-family: var(--serif);
+                font-weight: 400;
+                font-size: 28px;
+                line-height: 1.15;
             }
             .remote-copy > p {
-                margin: 12px 0 0;
-                font-size: 14px;
-                color: var(--muted);
+                margin-top: 10px;
+                color: var(--fg-2);
             }
-            .remote ul {
-                margin: 24px 0 0;
+            .remote-copy ul {
+                margin: 18px 0 0;
                 padding: 0;
                 list-style: none;
-                display: grid;
-                gap: 12px;
-                font-size: 13px;
-                color: var(--faint);
             }
-            .remote li {
-                position: relative;
-                padding-left: 3ch;
+            .remote-copy li {
+                padding: 10px 0;
+                border-top: 1px solid var(--line-2);
+                color: var(--muted);
+                font-size: 14px;
             }
-            .remote li::before {
-                content: '->';
-                position: absolute;
-                left: 0;
-                color: var(--accent);
-            }
-            .remote li b {
-                color: var(--ink);
-            }
-            .band .points {
-                margin-top: 88px;
-            }
-            .steps-box {
-                margin-top: 88px;
+            .remote-copy li b {
+                color: var(--fg);
+                font-weight: 600;
             }
             .steps {
-                margin: 0;
+                display: grid;
+                grid-template-columns: repeat(3, 1fr);
+                margin: 16px 0 0;
                 padding: 0;
                 list-style: none;
-                display: grid;
-                gap: 6px;
-                font-size: 14px;
-                color: var(--muted);
             }
-            .steps li::before {
-                content: '$ ';
-                color: var(--faint);
+            .steps li {
+                display: flex;
+                align-items: center;
+                gap: 12px;
+                padding: 18px 22px;
+                font-size: 14px;
+                color: var(--fg-2);
+            }
+            .steps li + li {
+                border-left: 1px solid var(--line-2);
             }
             .steps li span {
-                margin-right: 1ch;
-                color: var(--accent);
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                flex: none;
+                width: 24px;
+                height: 24px;
+                border-radius: 50%;
+                background: var(--pill);
+                color: var(--fg);
+                font-size: 12.5px;
+                font-weight: 600;
             }
-            .steps li span::before {
-                content: 'step ';
-                color: var(--faint);
-            }
-            .steps li span::after {
-                content: ' ·';
-                color: var(--faint);
+            .steps a {
+                text-underline-offset: 3px;
             }
 
             /* ---- Features ---- */
-            .features {
+            .cards {
                 display: grid;
-                grid-template-columns: repeat(3, minmax(0, 1fr));
-                gap: 20px 16px;
+                grid-template-columns: repeat(3, 1fr);
+                gap: 16px;
             }
-            .features .box-c {
-                padding: 28px 22px 22px;
+            .card {
+                padding: 24px;
+                border: 1px solid var(--line);
+                border-radius: var(--r-lg);
+                background: var(--card);
             }
-            .features h3 {
-                font-size: 15px;
-                font-weight: 700;
-            }
-            .features p {
-                margin: 8px 0 0;
-                font-size: 13px;
-                color: var(--muted);
+            .card .glyph {
+                margin-bottom: 18px;
             }
             .chips {
-                margin-top: 14px;
                 display: flex;
                 flex-wrap: wrap;
-                gap: 4px 1.5ch;
-                font-size: 12px;
-                color: var(--faint);
+                gap: 6px;
+                margin-top: 16px;
             }
-            .chips span::before {
-                content: '[';
-                color: var(--line);
-            }
-            .chips span::after {
-                content: ']';
-                color: var(--line);
+            .chips span {
+                padding: 3px 10px;
+                border-radius: 999px;
+                background: var(--pill);
+                color: var(--fg-2);
+                font-size: 12.5px;
             }
 
             /* ---- FAQ ---- */
             .faq {
-                border-top: 1px dashed var(--line);
+                max-width: 820px;
             }
-            .faq-item {
-                border-bottom: 1px dashed var(--line);
+            .faq-item + .faq-item {
+                border-top: 1px solid var(--line-2);
             }
             .faq-item summary {
                 display: flex;
-                gap: 1.5ch;
-                padding: 20px 0;
-                font-size: 15px;
-                font-weight: 700;
-                list-style: none;
+                align-items: center;
+                justify-content: space-between;
+                gap: 16px;
+                padding: 18px 24px;
+                font-weight: 600;
                 cursor: pointer;
+                list-style: none;
             }
             .faq-item summary::-webkit-details-marker {
                 display: none;
             }
-            .faq-item summary::before {
-                content: '[+]';
+            .faq-item summary::after {
+                content: '';
                 flex: none;
-                color: var(--accent);
-                font-weight: 500;
+                width: 8px;
+                height: 8px;
+                margin-top: -4px;
+                border-right: 1.75px solid var(--muted);
+                border-bottom: 1.75px solid var(--muted);
+                transform: rotate(45deg);
+                transition: transform 0.2s var(--ease-out);
             }
-            .faq-item[open] summary::before {
-                content: '[-]';
+            .faq-item[open] summary::after {
+                margin-top: 4px;
+                transform: rotate(-135deg);
             }
             .faq-item summary:hover {
-                color: var(--accent);
+                background: var(--card-2);
             }
             .faq-item p {
-                max-width: 760px;
-                margin: -6px 0 0;
-                padding: 0 0 22px 4.5ch;
-                font-size: 14px;
-                color: var(--muted);
+                padding: 0 24px 20px;
+                color: var(--fg-2);
+                font-size: 14.5px;
             }
 
             /* ---- Download ---- */
             .get {
-                padding-top: 120px;
                 padding-bottom: 120px;
             }
             .get-head {
                 display: flex;
-                align-items: end;
+                align-items: flex-end;
                 justify-content: space-between;
                 gap: 24px;
-                margin-bottom: 36px;
+                margin-bottom: 28px;
             }
             .version {
-                margin: 0;
-                font-size: 13px;
+                display: inline-flex;
+                gap: 6px;
+                padding: 4px 12px;
+                border: 1px solid var(--line);
+                border-radius: 999px;
+                background: var(--card);
                 color: var(--muted);
+                font-size: 13px;
             }
-            .version #version-badge {
-                color: var(--accent);
-                font-weight: 500;
-            }
-            .dl .box-c {
-                padding: 12px 0 8px;
+            #version-badge {
+                color: var(--fg);
+                font-family: var(--mono);
+                font-size: 12.5px;
             }
             .dl-row {
-                display: grid;
-                grid-template-columns: 220px minmax(0, 1fr);
-                gap: 24px;
-                padding: 18px 24px;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 16px;
+                min-height: 68px;
+                padding: 14px 24px;
             }
             .dl-row + .dl-row {
-                border-top: 1px dashed var(--line);
+                border-top: 1px solid var(--line-2);
             }
             .dl-os {
                 display: flex;
                 align-items: center;
-                gap: 1ch;
-                height: 40px;
-                font-weight: 700;
+                gap: 14px;
+                font-weight: 600;
             }
-            .dl-os svg {
-                width: 16px;
-                height: 16px;
-                flex: none;
+            .dl-os .glyph svg {
+                width: 17px;
+                height: 17px;
             }
             .tag {
+                padding: 1px 7px;
+                border-radius: 999px;
+                background: var(--pill);
+                color: var(--muted);
                 font-size: 11px;
-                font-weight: 500;
-                color: var(--accent);
-            }
-            .tag::before {
-                content: '<';
-            }
-            .tag::after {
-                content: '>';
+                font-weight: 600;
+                letter-spacing: 0.02em;
             }
             .dl-links {
                 display: flex;
                 flex-wrap: wrap;
                 align-items: center;
-                gap: 4px 12px;
-            }
-            .hint {
-                font-size: 12px;
-                color: var(--faint);
-            }
-            .hint::before {
-                content: '// ';
+                justify-content: flex-end;
+                gap: 8px;
             }
             .download-btn {
                 display: inline-flex;
                 align-items: center;
-                gap: 1.5ch;
-                min-height: 40px;
-                padding: 0 1.5ch;
-                text-decoration: none;
-                color: var(--ink);
+                gap: 8px;
+                height: 32px;
+                padding: 0 12px;
+                border: 1px solid var(--line);
+                border-radius: 8px;
+                background: var(--card);
+                font-size: 13.5px;
                 font-weight: 500;
-                box-shadow: inset 0 0 0 1px var(--line);
-                transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, opacity 0.2s ease;
+                text-decoration: none;
+                transition:
+                    background-color 0.15s ease,
+                    opacity 0.2s ease,
+                    transform 0.12s var(--ease-out);
             }
             .download-btn:hover {
-                color: var(--on-ink);
-                background: var(--accent);
-                box-shadow: inset 0 0 0 1px var(--accent);
+                background: var(--pill);
+            }
+            .download-btn:active {
+                transform: scale(0.97);
             }
             .download-btn .meta {
+                color: var(--muted);
+                font-family: var(--mono);
                 font-size: 12px;
-                font-weight: 400;
-                color: var(--faint);
             }
-            .download-btn:hover .meta {
-                color: inherit;
-                opacity: 0.75;
-            }
-            .download-btn .meta::after {
-                content: ' ↓';
-            }
-            .download-btn[target] .meta::after {
-                content: ' ↗';
-            }
-            /* Dimmed while the update feed is in flight, but still clickable:
-               the href already points at the releases page, so a hung feed can
-               never leave a dead button. */
             .download-btn[data-loading] {
-                opacity: 0.5;
+                opacity: 0.55;
+            }
+            .hint {
+                color: var(--muted);
+                font-size: 13px;
             }
 
             /* ---- Footer ---- */
-            footer .wrap {
-                padding-bottom: 40px;
+            footer {
+                border-top: 1px solid var(--line);
             }
             .foot {
                 display: flex;
                 flex-wrap: wrap;
-                justify-content: space-between;
                 align-items: center;
-                gap: 16px;
-                margin-top: 20px;
-                font-size: 12px;
-                color: var(--faint);
-            }
-            .foot .logo {
-                font-size: 13px;
-            }
-            .foot .logo img {
-                width: 20px;
-                height: 20px;
+                gap: 16px 28px;
+                padding: 28px 0 40px;
             }
             .foot .links {
                 display: flex;
-                gap: 3ch;
                 flex-wrap: wrap;
+                gap: 4px 20px;
+                font-size: 14px;
             }
-            .foot .links a {
-                color: var(--muted);
+            .foot .links a,
+            .made a {
+                color: var(--fg-2);
                 text-decoration: none;
             }
-            .foot .links a:hover {
-                color: var(--accent);
+            .foot .links a:hover,
+            .made a:hover {
+                color: var(--fg);
             }
-            .foot .made a {
+            .made {
+                margin-left: auto;
                 color: var(--muted);
+                font-size: 13px;
             }
 
             /* ---- Lightbox ---- */
@@ -1068,184 +943,143 @@
                 position: fixed;
                 inset: 0;
                 z-index: 50;
-                display: none;
+                display: flex;
                 align-items: center;
                 justify-content: center;
-                padding: 24px;
-                background: rgba(8, 9, 8, 0.9);
+                padding: 4vmin;
+                background: color-mix(in srgb, var(--bg) 92%, transparent);
+                opacity: 0;
+                visibility: hidden;
                 cursor: zoom-out;
+                transition:
+                    opacity 0.18s var(--ease-out),
+                    visibility 0.18s;
             }
             .lightbox.open {
-                display: flex;
+                opacity: 1;
+                visibility: visible;
+                transition-duration: 0.24s;
             }
             .lightbox img {
-                max-width: 100%;
-                max-height: 100%;
-                border-radius: 10px;
+                max-height: 92vh;
+                width: auto;
+                border-radius: 14px;
+                outline: 1px solid var(--line);
+                transform: scale(0.96);
+                transition: transform 0.24s var(--ease-out);
+            }
+            .lightbox.open img {
+                transform: none;
             }
 
-            /* Gentle reveal on scroll; content is visible without JS */
+            /* ---- Reveal ---- */
             .js .reveal {
                 opacity: 0;
-                transform: translateY(14px);
+                transform: translateY(10px);
                 transition:
-                    opacity 0.7s var(--ease),
-                    transform 0.7s var(--ease);
+                    opacity 0.3s var(--ease-out),
+                    transform 0.3s var(--ease-out);
             }
             .js .reveal.in {
                 opacity: 1;
                 transform: none;
             }
-
-            :focus-visible {
-                outline: 1px dashed var(--accent);
-                outline-offset: 3px;
+            ::view-transition-old(root),
+            ::view-transition-new(root) {
+                animation-duration: 0.22s;
+                animation-timing-function: ease;
+            }
+            @media (prefers-reduced-motion: reduce) {
+                html {
+                    scroll-behavior: auto;
+                }
+                .js .reveal {
+                    transform: none;
+                }
+                .btn:active,
+                .download-btn:active {
+                    transform: none;
+                }
+                .lightbox img {
+                    transform: none;
+                }
             }
 
-            @media (max-width: 1080px) {
-                .features {
-                    grid-template-columns: repeat(2, minmax(0, 1fr));
-                }
-            }
-            @media (max-width: 1000px) {
-                .hero {
-                    grid-template-columns: minmax(0, 1fr);
-                }
-                .hero-art {
-                    max-width: 560px;
-                }
-                .points {
-                    grid-template-columns: repeat(2, minmax(0, 1fr));
-                }
+            /* ---- Narrow ---- */
+            @media (max-width: 960px) {
                 .head {
-                    grid-template-columns: minmax(0, 1fr);
+                    grid-template-columns: 1fr;
+                    align-items: start;
                 }
-                .remote .box-c {
-                    grid-template-columns: minmax(0, 1fr);
-                    gap: 28px;
+                .cards {
+                    grid-template-columns: 1fr 1fr;
                 }
-                /* Five phones don't fit side by side: swipe through them. */
+                .remote {
+                    grid-template-columns: 1fr;
+                }
+                .remote-frame {
+                    border-right: 0;
+                    border-bottom: 1px solid var(--line-2);
+                }
                 .phones {
-                    display: flex;
+                    grid-template-columns: none;
+                    grid-auto-flow: column;
+                    grid-auto-columns: 42%;
                     overflow-x: auto;
                     scroll-snap-type: x mandatory;
-                    margin-left: calc(-1 * var(--gutter));
-                    margin-right: calc(-1 * var(--gutter));
-                    padding: 0 var(--gutter) 8px;
-                    scroll-padding: 0 var(--gutter);
+                    margin: 0 -24px;
+                    padding: 0 24px 8px;
                     scrollbar-width: none;
                 }
                 .phones::-webkit-scrollbar {
                     display: none;
                 }
                 .phone {
-                    flex: 0 0 250px;
                     scroll-snap-align: start;
-                }
-                .fig .box-c {
-                    padding: 24px 20px 20px;
-                }
-            }
-            @media (max-width: 900px) {
-                .nav-links {
-                    display: none;
                 }
             }
             @media (max-width: 720px) {
-                :root {
-                    --gutter: 16px;
-                }
-                .logo .path {
+                .nav-links {
                     display: none;
                 }
                 .hero {
-                    padding-top: 40px;
-                    padding-bottom: 48px;
-                    gap: 40px;
-                }
-                .hero h1 {
-                    font-size: 28px;
-                    margin-top: 28px;
-                }
-                .tagline {
-                    margin-bottom: 28px;
-                }
-                .h2 {
-                    font-size: 28px;
+                    padding-top: 48px;
                 }
                 .section {
-                    padding-top: 88px;
-                }
-                .band {
-                    margin-top: 88px;
-                }
-                .band .wrap {
                     padding-top: 80px;
-                    padding-bottom: 80px;
-                }
-                .box-c {
-                    padding-left: 16px;
-                    padding-right: 16px;
-                }
-                .fig .box-c {
-                    padding: 20px 12px 12px;
                 }
                 .points,
-                .features {
-                    grid-template-columns: minmax(0, 1fr);
+                .steps,
+                .cards {
+                    grid-template-columns: 1fr;
                 }
-                .phone {
-                    flex-basis: 74%;
+                .points .point:nth-child(odd) {
+                    border-right: 0;
                 }
-                .remote,
-                .band .points,
-                .steps-box {
-                    margin-top: 64px;
+                .points .point + .point,
+                .steps li + li {
+                    border-top: 1px solid var(--line-2);
+                    border-left: 0;
                 }
-                .remote .box-c {
-                    padding: 24px 12px 20px;
-                }
-                .remote-frame img {
-                    border-radius: 14px;
-                }
-                .remote h3 {
-                    font-size: 20px;
-                }
-                .get {
-                    padding-top: 96px;
-                    padding-bottom: 88px;
-                }
-                .get-head {
-                    flex-direction: column;
-                    align-items: flex-start;
-                    gap: 12px;
+                .phones {
+                    grid-auto-columns: 68%;
                 }
                 .dl-row {
-                    grid-template-columns: minmax(0, 1fr);
-                    gap: 8px;
-                    padding: 16px;
+                    flex-direction: column;
+                    align-items: flex-start;
                 }
-                .dl-os {
-                    height: auto;
+                .dl-links {
+                    justify-content: flex-start;
                 }
-                .nav-download {
-                    display: none;
+                .frame {
+                    padding: 5px;
+                    border-radius: 14px;
                 }
-            }
-            @media (prefers-reduced-motion: reduce) {
-                html {
-                    scroll-behavior: auto;
+                .frame img {
+                    border-radius: 9px;
                 }
-                *,
-                .js .reveal {
-                    transition: none !important;
-                }
-                .js .reveal {
-                    opacity: 1;
-                    transform: none;
-                }
-                .hero h1::after {
-                    animation: none;
+                .made {
+                    margin-left: 0;
                 }
             }
         </style>
@@ -1272,15 +1106,35 @@
             })();
         </script>
 
+        <!-- Lucide icons (ISC), the set the app draws with -->
+        <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+            <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></symbol>
+            <symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 7h10v10" /><path d="M7 17 17 7" /></symbol>
+            <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /><path d="M12 15V3" /></symbol>
+            <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></symbol>
+            <symbol id="i-message" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><path d="M8 8h8" /><path d="M8 12h5" /></symbol>
+            <symbol id="i-pointer" viewBox="0 0 24 24"><path d="m9 9 5 12 1.8-5.2L21 14Z" /><path d="M7.2 2.2 8 5.1" /><path d="m5.1 8-2.9-.8" /><path d="M14 4.1 12 6" /><path d="m6 12-1.9 2" /></symbol>
+            <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="m7 11 2-2-2-2" /><path d="M11 13h4" /></symbol>
+            <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></symbol>
+            <symbol id="i-devices" viewBox="0 0 24 24"><path d="M18 8V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h8" /><path d="M10 19v-3.96" /><path d="M7 19h5" /><rect x="16" y="12" width="6" height="10" rx="2" /></symbol>
+            <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" /><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" /><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" /></symbol>
+            <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" /></symbol>
+            <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5" /><path d="M9 8V2" /><path d="M15 8V2" /><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" /></symbol>
+            <symbol id="i-window" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M10 4v4" /><path d="M2 8h20" /><path d="M6 4v4" /></symbol>
+            <symbol id="i-drive" viewBox="0 0 24 24"><path d="M22 12H2" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /><path d="M6 16h.01" /><path d="M10 16h.01" /></symbol>
+            <symbol id="i-phone" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2" /><path d="M12 18h.01" /></symbol>
+            <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8" /><path d="M12 17v4" /></symbol>
+        </svg>
+
         <header class="nav" id="nav">
             <div class="wrap">
                 <a href="#" class="logo">
                     <img src="/assets/alma-64.png" alt="" width="24" height="24" />
-                    <span>alma<span class="path">.now</span></span>
+                    <span>Alma</span>
                 </a>
                 <nav class="nav-links" aria-label="Main">
                     <a href="#agents" data-i18n="nav.agents">herdr</a>
-                    <a href="#iphone">iPhone</a>
+                    <a href="#mobile" data-i18n="nav.mobile">Mobile</a>
                     <a href="#features" data-i18n="nav.features">Features</a>
                     <a href="/docs/" data-docs data-i18n="nav.docs">Docs</a>
                     <a href="https://discord.gg/h5brCvjVDM" target="_blank" rel="noopener">Discord</a>
@@ -1288,76 +1142,57 @@
                 <div class="nav-actions">
                     <button class="icon-btn" id="lang-toggle" type="button" aria-label="Switch language">中文</button>
                     <button class="icon-btn" id="theme-toggle" type="button" aria-label="Toggle dark mode">
-                        <svg class="theme-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
-                        </svg>
-                        <svg class="theme-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <svg class="ic theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>
+                        <svg class="ic theme-sun" viewBox="0 0 24 24" aria-hidden="true">
                             <circle cx="12" cy="12" r="4" />
                             <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
                         </svg>
                     </button>
-                    <a href="#download" class="btn btn-primary nav-download" data-i18n="nav.download">Download</a>
+                    <a href="#download" class="btn btn-primary btn-sm" data-i18n="nav.download">Download</a>
                 </div>
             </div>
         </header>
 
         <main>
             <!-- Hero -->
-            <section class="wrap hero">
-                <div class="hero-text">
-                    <a href="#iphone" class="tagline"><span class="new">[new]</span><span data-i18n="hero.eyebrow">iPhone &amp; Android apps in public beta</span><span aria-hidden="true">→</span></a>
-<pre class="banner" aria-hidden="true">  ██████   ██         ██      ██   ██████
-██      ██ ██         ████  ████ ██      ██
-██████████ ██         ██  ██  ██ ██████████
-██      ██ ██         ██      ██ ██      ██
-██      ██ ██████████ ██      ██ ██      ██</pre>
-                    <h1 data-i18n="hero.title">A <em>powerful harness</em> of its own, and the best <em>herdr</em> GUI.</h1>
-                    <p class="hero-sub" data-i18n="hero.sub">
-                        Alma is a full agent harness on its own: every AI model, skills and MCP, a browser it drives, artifacts and a memory that's yours. It is also the
-                        GUI client for herdr on Mac, Windows, Linux, iPhone and Android: every Claude Code, Codex and pi agent as a clean chat, the ones that need you first.
-                    </p>
-                    <div class="hero-buttons">
-                        <a href="#download" class="btn btn-primary"><span aria-hidden="true">↓</span><span id="hero-download-label">Download for macOS</span></a>
-                        <span class="hero-phones">
-                            <a href="https://testflight.apple.com/join/rSzrhtBH" class="btn btn-outline" id="hero-mobile" target="_blank" rel="noopener"
-                                ><span data-i18n="hero.beta">iPhone beta</span><span aria-hidden="true">↗</span></a
-                            >
-                            <a href="https://github.com/yetone/alma-releases/releases/download/android-v5.72/Alma-5.72.apk" class="btn btn-outline" id="hero-android"
-                                ><span aria-hidden="true">↓</span><span data-i18n="hero.android">Android APK</span></a
-                            >
-                        </span>
-                    </div>
-                    <p class="hero-note" data-i18n="hero.note">herdr GUI for macOS, Windows, Linux, iPhone and Android · OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter and any compatible API</p>
+            <section class="hero">
+                <a href="#mobile" class="tagline"
+                    ><span class="new" data-i18n="hero.new">New</span><span data-i18n="hero.eyebrow">iPhone &amp; Android apps in public beta</span
+                    ><svg class="ic" aria-hidden="true"><use href="#i-arrow-right" /></svg
+                ></a>
+                <img class="hero-icon" src="/assets/alma.png" alt="" width="72" height="72" />
+                <h1 data-i18n="hero.title">A powerful harness of its own, <em>and the best herdr GUI.</em></h1>
+                <p class="hero-sub" data-i18n="hero.sub">
+                    Alma is a full agent harness on its own: every AI model, skills and MCP, a browser it drives, artifacts and a memory that's yours. It is also the GUI
+                    client for herdr on Mac, Windows, Linux, iPhone and Android: every Claude Code, Codex and pi agent as a clean chat, the ones that need you first.
+                </p>
+                <div class="hero-buttons">
+                    <a href="#download" class="btn btn-primary"
+                        ><svg class="ic" aria-hidden="true"><use href="#i-download" /></svg><span id="hero-download-label">Download for macOS</span></a
+                    >
+                    <span class="hero-phones">
+                        <a href="https://testflight.apple.com/join/rSzrhtBH" class="btn btn-outline" id="hero-mobile" target="_blank" rel="noopener"
+                            ><span data-i18n="hero.beta">iPhone beta</span><svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right" /></svg
+                        ></a>
+                        <a href="https://github.com/yetone/alma-releases/releases/download/android-v5.72/Alma-5.72.apk" class="btn btn-outline" id="hero-android"
+                            ><svg class="ic" aria-hidden="true"><use href="#i-download" /></svg><span data-i18n="hero.android">Android APK</span></a
+                        >
+                    </span>
                 </div>
-                <div class="hero-art">
-                    <pre id="ascii-alma" role="img" aria-label="Alma's icon, drawn in text characters"></pre>
-                    <div class="rule" aria-hidden="true"><span>──</span><b>alma.png → 72 cols</b><i></i></div>
-                </div>
+                <p class="hero-note" data-i18n="hero.note">herdr GUI for macOS, Windows, Linux, iPhone and Android · OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter and any compatible API</p>
             </section>
 
-            <div class="wrap fig reveal">
-                <div class="box">
-                    <div class="box-t" aria-hidden="true"><span>┌─</span><span class="box-l"><span class="n">fig.01</span> alma — mac</span><i></i><span>┐</span></div>
-                    <div class="box-c">
-                        <img
-                            class="shot light-img"
-                            src="/assets/site/desk-chat-light.webp"
-                            width="2400"
-                            height="1500"
-                            alt="Alma on the Mac: a chat planning three days in Kyoto, with the thread list on the left"
-                            data-zoom
-                        />
-                        <img
-                            class="shot dark-img"
-                            src="/assets/site/desk-chat-dark.webp"
-                            width="2400"
-                            height="1500"
-                            alt="Alma on the Mac in dark mode: a chat planning three days in Kyoto"
-                            loading="lazy"
-                            data-zoom
-                        />
-                    </div>
-                    <div class="box-b" aria-hidden="true"><span>└</span><i></i><span>┘</span></div>
+            <div class="hero-shot reveal">
+                <div class="frame">
+                    <img
+                        class="light-img"
+                        src="/assets/site/desk-chat-light.webp"
+                        width="2880"
+                        height="1800"
+                        alt="Alma on the Mac: a chat with a formatted answer, with the thread list on the left"
+                        data-zoom
+                    />
+                    <img class="dark-img" src="/assets/site/desk-chat-dark.webp" width="2880" height="1800" loading="lazy" alt="Alma on the Mac in dark mode" data-zoom />
                 </div>
             </div>
 
@@ -1365,243 +1200,201 @@
             <section id="agents" class="wrap section">
                 <div class="head reveal">
                     <div>
-                        <p class="label" data-n="01" data-i18n="agents.eyebrow">The herdr GUI client</p>
+                        <p class="label" data-i18n="agents.eyebrow">The herdr GUI client</p>
                         <h2 class="h2" data-i18n="agents.title">Your coding agents, <em>read like a conversation.</em></h2>
                     </div>
-                    <p data-i18n="agents.lead">
-                        Alma is a full GUI for <a href="https://herdr.dev" target="_blank" rel="noopener">herdr</a>, the runtime your coding agents live on.
-                        Claude Code, Codex and pi keep running in their herdr panes; Alma shows each one as a clean chat, tells you who needs you, and lets you
-                        answer from macOS, Windows, Linux, iPhone or Android. <a href="/docs/features/herdr">Read the herdr guide →</a>
+                    <p class="lead" data-i18n="agents.lead">
+                        Alma is a full GUI for <a href="https://herdr.dev" target="_blank" rel="noopener">herdr</a>, the runtime your coding agents live on. Claude Code, Codex
+                        and pi keep running in their herdr panes; Alma shows each one as a clean chat, tells you who needs you, and lets you answer from macOS, Windows,
+                        Linux, iPhone or Android. <a href="/docs/features/herdr">Read the herdr guide →</a>
                     </p>
                 </div>
-                <div class="box reveal">
-                    <div class="box-t" aria-hidden="true"><span>┌─</span><span class="box-l"><span class="n">fig.02</span> alma — herdr</span><i></i><span>┐</span></div>
-                    <div class="box-c fig-c">
-                        <img
-                            class="shot light-img"
-                            src="/assets/site/desk-herdr-light.webp"
-                            width="2400"
-                            height="1500"
-                            loading="lazy"
-                            alt="Alma, the herdr GUI client on macOS: agents grouped by workspace, with a Claude Code agent asking which layout to use"
-                            data-zoom
-                        />
-                        <img class="shot dark-img" src="/assets/site/desk-herdr-dark.webp" width="2400" height="1500" loading="lazy" alt="Alma, the herdr GUI client on macOS, in dark mode" data-zoom />
-                    </div>
-                    <div class="box-b" aria-hidden="true"><span>└</span><i></i><span>┘</span></div>
+                <div class="frame reveal">
+                    <img
+                        class="light-img"
+                        src="/assets/site/desk-herdr-light.webp"
+                        width="2880"
+                        height="1800"
+                        loading="lazy"
+                        alt="Alma, the herdr GUI client on macOS: agents sorted by who needs you, with a Claude Code agent asking a question"
+                        data-zoom
+                    />
+                    <img class="dark-img" src="/assets/site/desk-herdr-dark.webp" width="2880" height="1800" loading="lazy" alt="Alma, the herdr GUI client on macOS, in dark mode" data-zoom />
                 </div>
-                <div class="points reveal">
-                    <div>
-                        <span class="g" aria-hidden="true">(!)</span>
-                        <h3 data-i18n="agents.p1.t">Needs you, first</h3>
-                        <p data-i18n="agents.p1.d">Agents waiting on a question or a permission rise to the top, with a push to your phone when they stop.</p>
+                <div class="group points reveal">
+                    <div class="point">
+                        <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-bell" /></svg></span>
+                        <div>
+                            <h3 data-i18n="agents.p1.t">Needs you, first</h3>
+                            <p data-i18n="agents.p1.d">Agents waiting on a question or a permission rise to the top, with a push to your phone when they stop.</p>
+                        </div>
                     </div>
-                    <div>
-                        <span class="g" aria-hidden="true">[≡]</span>
-                        <h3 data-i18n="agents.p2.t">Transcripts, not scrollback</h3>
-                        <p data-i18n="agents.p2.d">Claude Code, Codex and pi sessions read as chats: steps folded, code formatted, subagents one tap away.</p>
+                    <div class="point">
+                        <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-message" /></svg></span>
+                        <div>
+                            <h3 data-i18n="agents.p2.t">Transcripts, not scrollback</h3>
+                            <p data-i18n="agents.p2.d">Claude Code, Codex and pi sessions read as chats: steps folded, code formatted, subagents one tap away.</p>
+                        </div>
                     </div>
-                    <div>
-                        <span class="g" aria-hidden="true">(•)</span>
-                        <h3 data-i18n="agents.p3.t">Answer in a tap</h3>
-                        <p data-i18n="agents.p3.d">Pick a multiple-choice option, approve a command, queue the next message, or send files and photos.</p>
+                    <div class="point">
+                        <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-pointer" /></svg></span>
+                        <div>
+                            <h3 data-i18n="agents.p3.t">Answer in a tap</h3>
+                            <p data-i18n="agents.p3.d">Pick a multiple-choice option, approve a command, queue the next message, or send files and photos.</p>
+                        </div>
                     </div>
-                    <div>
-                        <span class="g" aria-hidden="true">&gt;_</span>
-                        <h3 data-i18n="agents.p4.t">The terminal is still there</h3>
-                        <p data-i18n="agents.p4.d">Flip to the real terminal any time, and start new agents and workspaces from the + menu.</p>
+                    <div class="point">
+                        <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-terminal" /></svg></span>
+                        <div>
+                            <h3 data-i18n="agents.p4.t">The terminal is still there</h3>
+                            <p data-i18n="agents.p4.d">Flip to the real terminal any time, and start new agents and workspaces from the + menu.</p>
+                        </div>
                     </div>
                 </div>
             </section>
 
-            <!-- iPhone -->
-            <section id="iphone" class="band">
-                <div class="wrap">
-                    <div class="head reveal">
-                        <div>
-                            <p class="label" data-n="02" data-i18n="ios.eyebrow">Alma for iPhone · Public beta</p>
-                            <h2 class="h2" data-i18n="ios.title">Your desk, in your pocket.</h2>
-                        </div>
-                        <div class="band-cta">
-                            <p data-i18n="ios.lead">
-                                Pair with the Alma on your computer and everything comes with you: agents, chats, even your Mac's screen. End-to-end encrypted over
-                                Alma's relay, or direct on the same Wi-Fi.
-                            </p>
-                            <a href="https://testflight.apple.com/join/rSzrhtBH" class="btn btn-primary" target="_blank" rel="noopener"
-                                ><span data-i18n="ios.cta">Join on TestFlight</span><span aria-hidden="true">↗</span></a
+            <!-- iPhone & Android -->
+            <section id="mobile" class="wrap section">
+                <span id="iphone"></span>
+                <div class="head reveal">
+                    <div>
+                        <p class="label" data-i18n="ios.eyebrow">Alma for iPhone &amp; Android · Public beta</p>
+                        <h2 class="h2" data-i18n="ios.title">Your desk, <em>in your pocket.</em></h2>
+                    </div>
+                    <div class="band-cta">
+                        <p class="lead" data-i18n="ios.lead">
+                            Pair with Alma on your computers and everything comes with you: agents, chats, even your Mac's screen. End-to-end encrypted over Alma's relay,
+                            or direct on the same Wi-Fi.
+                        </p>
+                        <div class="row">
+                            <a href="https://testflight.apple.com/join/rSzrhtBH" class="btn btn-primary btn-sm" target="_blank" rel="noopener"
+                                ><span data-i18n="ios.cta">Join on TestFlight</span><svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right" /></svg
+                            ></a>
+                            <a href="https://github.com/yetone/alma-releases/releases/download/android-v5.72/Alma-5.72.apk" class="btn btn-outline btn-sm"
+                                ><svg class="ic" aria-hidden="true"><use href="#i-download" /></svg><span data-i18n="dl.apk">Download APK</span></a
                             >
                         </div>
                     </div>
+                </div>
 
-                    <div class="phones reveal">
-                        <figure class="phone">
-                            <div class="box">
-                                <div class="box-t" aria-hidden="true"><span>┌─</span><span class="box-l"><span class="n">01</span> agents</span><i></i><span>┐</span></div>
-                                <div class="box-c">
-                                    <img src="/assets/site/ios-agents-home.webp" width="840" height="1826" loading="lazy" alt="Alma's herdr client on iPhone: a Needs You row above agents grouped by workspace" data-zoom />
-                                </div>
-                                <div class="box-b" aria-hidden="true"><span>└</span><i></i><span>┘</span></div>
-                            </div>
-                            <figcaption data-i18n="ios.f1"><b>Agents home.</b> Who needs you and who's done, across every workspace.</figcaption>
-                        </figure>
-                        <figure class="phone">
-                            <div class="box">
-                                <div class="box-t" aria-hidden="true"><span>┌─</span><span class="box-l"><span class="n">02</span> ask</span><i></i><span>┐</span></div>
-                                <div class="box-c">
-                                    <img src="/assets/site/ios-agent-chat.webp" width="840" height="1826" loading="lazy" alt="A Claude Code agent on iPhone asking which layout to build, with tappable options" data-zoom />
-                                </div>
-                                <div class="box-b" aria-hidden="true"><span>└</span><i></i><span>┘</span></div>
-                            </div>
-                            <figcaption data-i18n="ios.f2"><b>Answer an agent.</b> Its question arrives as buttons, not a terminal prompt.</figcaption>
-                        </figure>
-                        <figure class="phone">
-                            <div class="box">
-                                <div class="box-t" aria-hidden="true"><span>┌─</span><span class="box-l"><span class="n">03</span> codex</span><i></i><span>┐</span></div>
-                                <div class="box-c">
-                                    <img src="/assets/site/ios-codex-chat.webp" width="840" height="1826" loading="lazy" alt="A Codex session on iPhone reporting that the tests passed" data-zoom />
-                                </div>
-                                <div class="box-b" aria-hidden="true"><span>└</span><i></i><span>┘</span></div>
-                            </div>
-                            <figcaption data-i18n="ios.f3"><b>Read the run.</b> Codex, Claude Code and pi as clean transcripts.</figcaption>
-                        </figure>
-                        <figure class="phone">
-                            <div class="box">
-                                <div class="box-t" aria-hidden="true"><span>┌─</span><span class="box-l"><span class="n">04</span> tty</span><i></i><span>┐</span></div>
-                                <div class="box-c">
-                                    <img src="/assets/site/ios-terminal.webp" width="840" height="1826" loading="lazy" alt="The same Codex pane as a live terminal on iPhone, with an esc and arrow key bar" data-zoom />
-                                </div>
-                                <div class="box-b" aria-hidden="true"><span>└</span><i></i><span>┘</span></div>
-                            </div>
-                            <figcaption data-i18n="ios.f4"><b>The real terminal.</b> Wrapped to phone width, with esc, ^C and arrow keys.</figcaption>
-                        </figure>
-                        <figure class="phone">
-                            <div class="box">
-                                <div class="box-t" aria-hidden="true"><span>┌─</span><span class="box-l"><span class="n">05</span> chat</span><i></i><span>┐</span></div>
-                                <div class="box-c">
-                                    <img src="/assets/site/ios-chat.webp" width="840" height="1826" loading="lazy" alt="An Alma chat on iPhone with a three-day Kyoto plan and a table" data-zoom />
-                                </div>
-                                <div class="box-b" aria-hidden="true"><span>└</span><i></i><span>┘</span></div>
-                            </div>
-                            <figcaption data-i18n="ios.f5"><b>Every chat.</b> The same threads and models as your Mac.</figcaption>
-                        </figure>
+                <div class="phones reveal" style="--n: 4">
+                    <figure class="phone">
+                        <img class="light-img" src="/assets/site/ios-agents-light.webp" width="1206" height="2622" loading="lazy" alt="Alma's herdr client on iPhone: agents that need you above the ones at work" data-zoom />
+                        <img class="dark-img" src="/assets/site/ios-agents-dark.webp" width="1206" height="2622" loading="lazy" alt="Alma's herdr client on iPhone, in dark mode" data-zoom />
+                        <figcaption data-i18n="ios.f1"><b>Agents home.</b> Who needs you and who's done, across every computer.</figcaption>
+                    </figure>
+                    <figure class="phone">
+                        <img class="light-img" src="/assets/site/ios-agent-ask-light.webp" width="1206" height="2622" loading="lazy" alt="A Claude Code agent on iPhone asking a question, with tappable options" data-zoom />
+                        <img class="dark-img" src="/assets/site/ios-agent-ask-dark.webp" width="1206" height="2622" loading="lazy" alt="A Claude Code agent's question on iPhone, in dark mode" data-zoom />
+                        <figcaption data-i18n="ios.f2"><b>Answer an agent.</b> Its question arrives as buttons, not a terminal prompt.</figcaption>
+                    </figure>
+                    <figure class="phone">
+                        <img class="light-img" src="/assets/site/ios-chat-light.webp" width="1206" height="2622" loading="lazy" alt="An Alma chat on iPhone with a formatted answer" data-zoom />
+                        <img class="dark-img" src="/assets/site/ios-chat-dark.webp" width="1206" height="2622" loading="lazy" alt="An Alma chat on iPhone, in dark mode" data-zoom />
+                        <figcaption data-i18n="ios.f5"><b>Every chat.</b> The same threads and models as your computer.</figcaption>
+                    </figure>
+                    <figure class="phone">
+                        <img class="light-img" src="/assets/site/ios-today-light.webp" width="1206" height="2622" loading="lazy" alt="Alma's Today page on iPhone: what agents and routines did today" data-zoom />
+                        <img class="dark-img" src="/assets/site/ios-today-dark.webp" width="1206" height="2622" loading="lazy" alt="Alma's Today page on iPhone, in dark mode" data-zoom />
+                        <figcaption data-i18n="ios.f6"><b>Today.</b> What your agents and routines did, in one feed.</figcaption>
+                    </figure>
+                </div>
+
+                <div class="group remote reveal">
+                    <figure class="remote-frame">
+                        <img src="/assets/site/ios-remote-screen.webp" width="1680" height="773" loading="lazy" alt="Remote Screen on an iPhone held sideways: the Mac's desktop, live" data-zoom />
+                    </figure>
+                    <div class="remote-copy">
+                        <p class="label" data-i18n="ios.rs.eyebrow">Remote Screen</p>
+                        <h3 data-i18n="ios.rs.title">Your Mac's screen, in your hand.</h3>
+                        <p data-i18n="ios.rs.d">See the whole desktop live and drive it from the phone. Turn it sideways and it fills the screen.</p>
+                        <ul>
+                            <li data-i18n="ios.rs.l1"><b>Touch is the mouse.</b> Tap to click, hold to right-click, drag to scroll, pinch to zoom.</li>
+                            <li data-i18n="ios.rs.l2"><b>A real keyboard.</b> Type into whatever has focus, with esc, tab and arrow keys.</li>
+                            <li data-i18n="ios.rs.l3"><b>Talk and paste.</b> Dictate into the Mac; copy on one, paste on the other.</li>
+                        </ul>
                     </div>
+                </div>
 
-                    <div class="box remote reveal">
-                        <div class="box-t" aria-hidden="true"><span>┌─</span><span class="box-l"><span class="n">06</span> remote screen</span><i></i><span>┐</span></div>
-                        <div class="box-c">
-                            <figure class="remote-frame">
-                                <img src="/assets/site/ios-remote-screen.webp" width="1680" height="773" loading="lazy" alt="Remote Screen on an iPhone held sideways: the Mac's desktop with Alma open, live" data-zoom />
-                            </figure>
-                            <div class="remote-copy">
-                                <p class="label" data-n="02.1" data-i18n="ios.rs.eyebrow">Remote Screen</p>
-                                <h3 data-i18n="ios.rs.title">Your Mac's screen, in your hand.</h3>
-                                <p data-i18n="ios.rs.d">See the whole desktop live and drive it from the phone. Turn it sideways and it fills the screen.</p>
-                                <ul>
-                                    <li data-i18n="ios.rs.l1"><b>Touch is the mouse.</b> Tap to click, hold to right-click, drag to scroll, pinch to zoom.</li>
-                                    <li data-i18n="ios.rs.l2"><b>A real keyboard.</b> Type into whatever has focus, with esc, tab and arrow keys.</li>
-                                    <li data-i18n="ios.rs.l3"><b>Talk and paste.</b> Dictate into the Mac; copy on one, paste on the other.</li>
-                                </ul>
-                            </div>
-                        </div>
-                        <div class="box-b" aria-hidden="true"><span>└</span><i></i><span>┘</span></div>
-                    </div>
-
-                    <div class="points reveal">
+                <div class="group points reveal">
+                    <div class="point">
+                        <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-bell" /></svg></span>
                         <div>
-                            <span class="g" aria-hidden="true">(!)</span>
                             <h3 data-i18n="ios.p1.t">Knows when you're needed</h3>
                             <p data-i18n="ios.p1.d">A notification when an agent asks a question or a reply lands.</p>
                         </div>
+                    </div>
+                    <div class="point">
+                        <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-globe" /></svg></span>
                         <div>
-                            <span class="g" aria-hidden="true">(@)</span>
                             <h3 data-i18n="ios.p2.t">The Mac's browser, live</h3>
                             <p data-i18n="ios.p2.d">Watch the agent's browser, pinch to zoom, keep it in picture-in-picture.</p>
                         </div>
+                    </div>
+                    <div class="point">
+                        <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-terminal" /></svg></span>
                         <div>
-                            <span class="g" aria-hidden="true">&gt;_</span>
                             <h3 data-i18n="ios.p3.t">Real terminals</h3>
                             <p data-i18n="ios.p3.d">Your Mac's shells, with your theme and fonts, wrapped to phone width.</p>
                         </div>
-                        <div>
-                            <span class="g" aria-hidden="true">[]=[]</span>
-                            <h3 data-i18n="ios.p4.t">Several Macs</h3>
-                            <p data-i18n="ios.p4.d">Pair the studio and the laptop; switch between them in one tap.</p>
-                        </div>
                     </div>
-
-                    <div class="box steps-box reveal">
-                        <div class="box-t" aria-hidden="true"><span>┌─</span><span class="box-l"><span class="n">setup</span> ~/iphone</span><i></i><span>┐</span></div>
-                        <div class="box-c">
-                            <ol class="steps">
-                                <li data-i18n="ios.s1"><span>1</span>Install TestFlight from the App Store</li>
-                                <li data-i18n="ios.s2"><span>2</span>Open <a href="https://testflight.apple.com/join/rSzrhtBH" target="_blank" rel="noopener">the invite</a> on your iPhone</li>
-                                <li data-i18n="ios.s3"><span>3</span>Scan the pairing code in Alma on your computer</li>
-                            </ol>
+                    <div class="point">
+                        <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-devices" /></svg></span>
+                        <div>
+                            <h3 data-i18n="ios.p4.t">Every computer at once</h3>
+                            <p data-i18n="ios.p4.d">Agents from all your paired computers in one list, each labelled; replies go back to the right one.</p>
                         </div>
-                        <div class="box-b" aria-hidden="true"><span>└</span><i></i><span>┘</span></div>
                     </div>
                 </div>
+
+                <ol class="group steps reveal">
+                    <li data-i18n="ios.s1"><span>1</span>Install TestFlight from the App Store, or the APK on Android</li>
+                    <li data-i18n="ios.s2"><span>2</span>Open <a href="https://testflight.apple.com/join/rSzrhtBH" target="_blank" rel="noopener">the invite</a> on your iPhone</li>
+                    <li data-i18n="ios.s3"><span>3</span>Scan the pairing code in Alma on your computer</li>
+                </ol>
             </section>
 
             <!-- Features -->
             <section id="features" class="wrap section">
                 <div class="head reveal">
                     <div>
-                        <p class="label" data-n="03" data-i18n="features.eyebrow">The harness</p>
+                        <p class="label" data-i18n="features.eyebrow">The harness</p>
                         <h2 class="h2" data-i18n="features.title">Powerful on its own, <em>herdr or not.</em></h2>
                     </div>
                 </div>
-                <div class="features reveal">
-                    <div class="box">
-                        <div class="box-t" aria-hidden="true"><span>┌─</span><span class="box-l"><span class="n">01</span> models</span><i></i><span>┐</span></div>
-                        <div class="box-c">
-                            <h3 data-i18n="features.1.t">Every model, one window</h3>
-                            <p data-i18n="features.1.d">OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter or any compatible endpoint. Switch models mid-thread.</p>
-                            <div class="chips">
-                                <span>OpenAI</span><span>Anthropic</span><span>Gemini</span><span>DeepSeek</span><span>OpenRouter</span><span data-i18n="features.1.any">Any compatible API</span>
-                            </div>
+                <div class="cards reveal">
+                    <div class="card">
+                        <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-layers" /></svg></span>
+                        <h3 data-i18n="features.1.t">Every model, one window</h3>
+                        <p data-i18n="features.1.d">OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter or any compatible endpoint. Switch models mid-thread.</p>
+                        <div class="chips">
+                            <span>OpenAI</span><span>Anthropic</span><span>Gemini</span><span>DeepSeek</span><span>OpenRouter</span><span data-i18n="features.1.any">Any compatible API</span>
                         </div>
-                        <div class="box-b" aria-hidden="true"><span>└</span><i></i><span>┘</span></div>
                     </div>
-                    <div class="box">
-                        <div class="box-t" aria-hidden="true"><span>┌─</span><span class="box-l"><span class="n">02</span> memory</span><i></i><span>┐</span></div>
-                        <div class="box-c">
-                            <h3 data-i18n="features.2.t">Memory you can read</h3>
-                            <p data-i18n="features.2.d">Alma remembers what matters across conversations, and shows you every memory to edit or forget.</p>
-                        </div>
-                        <div class="box-b" aria-hidden="true"><span>└</span><i></i><span>┘</span></div>
+                    <div class="card">
+                        <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-bookmark" /></svg></span>
+                        <h3 data-i18n="features.2.t">Memory you can read</h3>
+                        <p data-i18n="features.2.d">Alma remembers what matters across conversations, and shows you every memory to edit or forget.</p>
                     </div>
-                    <div class="box">
-                        <div class="box-t" aria-hidden="true"><span>┌─</span><span class="box-l"><span class="n">03</span> skills</span><i></i><span>┐</span></div>
-                        <div class="box-c">
-                            <h3 data-i18n="features.3.t">Skills &amp; MCP</h3>
-                            <p data-i18n="features.3.d">Teach Alma new abilities with skills, or plug in any MCP server.</p>
-                        </div>
-                        <div class="box-b" aria-hidden="true"><span>└</span><i></i><span>┘</span></div>
+                    <div class="card">
+                        <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-plug" /></svg></span>
+                        <h3 data-i18n="features.3.t">Skills &amp; MCP</h3>
+                        <p data-i18n="features.3.d">Teach Alma new abilities with skills, or plug in any MCP server.</p>
                     </div>
-                    <div class="box">
-                        <div class="box-t" aria-hidden="true"><span>┌─</span><span class="box-l"><span class="n">04</span> artifacts</span><i></i><span>┐</span></div>
-                        <div class="box-c">
-                            <h3 data-i18n="features.4.t">Artifacts</h3>
-                            <p data-i18n="features.4.d">Answers become live documents, charts and small apps right in the thread.</p>
-                        </div>
-                        <div class="box-b" aria-hidden="true"><span>└</span><i></i><span>┘</span></div>
+                    <div class="card">
+                        <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-window" /></svg></span>
+                        <h3 data-i18n="features.4.t">Artifacts</h3>
+                        <p data-i18n="features.4.d">Answers become live documents, charts and small apps right in the thread.</p>
                     </div>
-                    <div class="box">
-                        <div class="box-t" aria-hidden="true"><span>┌─</span><span class="box-l"><span class="n">05</span> web</span><i></i><span>┐</span></div>
-                        <div class="box-c">
-                            <h3 data-i18n="features.5.t">Search &amp; a browser of its own</h3>
-                            <p data-i18n="features.5.d">Alma searches the web and can browse, click and read pages in a built-in browser you can watch.</p>
-                        </div>
-                        <div class="box-b" aria-hidden="true"><span>└</span><i></i><span>┘</span></div>
+                    <div class="card">
+                        <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-globe" /></svg></span>
+                        <h3 data-i18n="features.5.t">Search &amp; a browser of its own</h3>
+                        <p data-i18n="features.5.d">Alma searches the web and can browse, click and read pages in a built-in browser you can watch.</p>
                     </div>
-                    <div class="box">
-                        <div class="box-t" aria-hidden="true"><span>┌─</span><span class="box-l"><span class="n">06</span> local</span><i></i><span>┐</span></div>
-                        <div class="box-c">
-                            <h3 data-i18n="features.6.t">Local-first</h3>
-                            <p data-i18n="features.6.d">Threads live in a database on your machine, and your keys talk straight to your providers.</p>
-                        </div>
-                        <div class="box-b" aria-hidden="true"><span>└</span><i></i><span>┘</span></div>
+                    <div class="card">
+                        <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-drive" /></svg></span>
+                        <h3 data-i18n="features.6.t">Local-first</h3>
+                        <p data-i18n="features.6.d">Threads live in a database on your machine, and your keys talk straight to your providers.</p>
                     </div>
                 </div>
             </section>
@@ -1610,11 +1403,11 @@
             <section id="faq" class="wrap section">
                 <div class="head reveal">
                     <div>
-                        <p class="label" data-n="04" data-i18n="faq.eyebrow">herdr + Alma, answered</p>
+                        <p class="label" data-i18n="faq.eyebrow">herdr + Alma, answered</p>
                         <h2 class="h2" data-i18n="faq.title">Questions about the herdr GUI.</h2>
                     </div>
                 </div>
-                <div class="faq reveal">
+                <div class="group faq reveal">
                     <details class="faq-item" open>
                         <summary data-i18n="faq.q1">What is the best GUI client for herdr?</summary>
                         <p data-i18n="faq.a1">Alma. It connects to the herdr server on your machine and turns every pane into something you can read and answer: Claude Code, Codex and pi sessions appear as clean chats, agents that are waiting on you rise to the top, and the real terminal is one click away. It runs on macOS, Windows and Linux, and on iPhone and Android paired with your computer.</p>
@@ -1633,130 +1426,117 @@
                     </details>
                     <details class="faq-item">
                         <summary data-i18n="faq.q5">Can I answer my coding agents from my phone?</summary>
-                        <p data-i18n="faq.a5">Yes. Alma for iPhone gets a push when an agent stops, lets you tap an answer, approve a command or type into its terminal, and can show and drive your Mac's whole screen. It connects end-to-end encrypted over Alma's relay, or directly on the same Wi-Fi.</p>
+                        <p data-i18n="faq.a5">Yes. Alma for iPhone and Android gets a push when an agent stops, lets you tap an answer, approve a command or type into its terminal, and can show and drive your Mac's whole screen. It connects end-to-end encrypted over Alma's relay, or directly on the same Wi-Fi.</p>
                     </details>
                 </div>
             </section>
 
             <!-- Download -->
-            <section id="download" class="wrap get">
+            <section id="download" class="wrap section get">
                 <div class="get-head reveal">
                     <div>
-                        <p class="label" data-n="05">alma --install</p>
+                        <p class="label" data-i18n="dl.eyebrow">Free on every platform</p>
                         <h2 class="h2" data-i18n="dl.title">Get Alma.</h2>
                     </div>
                     <p class="version"><span data-i18n="dl.version">Version</span> <span id="version-badge">…</span></p>
                 </div>
-                <div class="box dl reveal">
-                    <div class="box-t" aria-hidden="true"><span>┌─</span><span class="box-l"><span class="n">downloads</span> ~/alma</span><i></i><span>┐</span></div>
-                    <div class="box-c">
-                        <div class="dl-row">
-                            <div class="dl-os">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <rect x="6" y="2" width="12" height="20" rx="3" />
-                                    <path d="M11 18h2" />
-                                </svg>
-                                iPhone <span class="tag" data-i18n="dl.beta">BETA</span>
-                            </div>
-                            <div class="dl-links">
-                                <a class="download-btn" href="https://testflight.apple.com/join/rSzrhtBH" target="_blank" rel="noopener">
-                                    <span data-i18n="dl.testflight">Join on TestFlight</span><span class="meta">TestFlight</span>
-                                </a>
-                                <span class="hint" data-i18n="dl.pairs">Pairs with Alma on your computer</span>
-                            </div>
-                        </div>
-                        <div class="dl-row">
-                            <div class="dl-os">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <rect x="6" y="2" width="12" height="20" rx="3" />
-                                    <path d="M11 18h2" />
-                                </svg>
-                                Android <span class="tag" data-i18n="dl.beta">BETA</span>
-                            </div>
-                            <div class="dl-links">
-                                <a class="download-btn" href="https://github.com/yetone/alma-releases/releases/download/android-v5.72/Alma-5.72.apk">
-                                    <span data-i18n="dl.apk">Download APK</span><span class="meta">.apk</span>
-                                </a>
-                                <span class="hint" data-i18n="dl.pairs">Pairs with Alma on your computer</span>
-                            </div>
-                        </div>
-                        <div class="dl-row">
-                            <div class="dl-os">
+                <div class="group dl reveal">
+                    <div class="dl-row">
+                        <div class="dl-os">
+                            <span class="glyph">
                                 <!-- Apple mark: Simple Icons, https://github.com/simple-icons/simple-icons -->
                                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                                     <path
                                         d="M12.152 6.896c-.948 0-2.415-1.078-3.960-1.040-2.040.027-3.910 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.090 1.013 1.454 2.208 3.090 3.792 3.039 1.520-.065 2.090-.987 3.935-.987 1.831 0 2.350.987 3.960.948 1.637-.026 2.676-1.480 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.220-4.857-.026-3.040 2.480-4.494 2.597-4.559-1.429-2.090-3.623-2.324-4.390-2.376-2-.156-3.675 1.090-4.610 1.090zM15.530 3.830c.843-1.012 1.400-2.427 1.245-3.830-1.207.052-2.662.805-3.532 1.818-.780.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"
                                     />
                                 </svg>
-                                macOS
-                            </div>
-                            <div class="dl-links">
-                                <a href="https://github.com/yetone/alma-releases/releases/latest" class="download-btn" id="mac-arm64-dmg" data-loading="true">
-                                    <span>Apple Silicon</span><span class="meta">.dmg</span>
-                                </a>
-                                <a href="https://github.com/yetone/alma-releases/releases/latest" class="download-btn" id="mac-x64-dmg" data-loading="true">
-                                    <span>Intel</span><span class="meta">.dmg</span>
-                                </a>
-                            </div>
+                            </span>
+                            macOS
                         </div>
-                        <div class="dl-row">
-                            <div class="dl-os">
+                        <div class="dl-links">
+                            <a href="https://github.com/yetone/alma-releases/releases/latest" class="download-btn" id="mac-arm64-dmg" data-loading="true">
+                                <span>Apple Silicon</span><span class="meta">.dmg</span>
+                            </a>
+                            <a href="https://github.com/yetone/alma-releases/releases/latest" class="download-btn" id="mac-x64-dmg" data-loading="true">
+                                <span>Intel</span><span class="meta">.dmg</span>
+                            </a>
+                        </div>
+                    </div>
+                    <div class="dl-row">
+                        <div class="dl-os">
+                            <span class="glyph">
                                 <!-- Windows 11 mark: Devicon, https://github.com/devicons/devicon -->
                                 <svg viewBox="0 0 128 128" fill="currentColor" aria-hidden="true">
                                     <path d="M67.328 67.331h60.669V128H67.328zm-67.325 0h60.669V128H.003zM67.328 0h60.669v60.669H67.328zM.003 0h60.669v60.669H.003z" />
                                 </svg>
-                                Windows
-                            </div>
-                            <div class="dl-links">
-                                <a href="https://github.com/yetone/alma-releases/releases/latest" class="download-btn" id="win-x64-exe" data-loading="true">
-                                    <span>x64</span><span class="meta">.exe</span>
-                                </a>
-                            </div>
+                            </span>
+                            Windows
                         </div>
-                        <div class="dl-row">
-                            <div class="dl-os">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <rect x="3" y="4" width="18" height="14" rx="2" />
-                                    <path d="m7 9 3 2-3 2" />
-                                    <path d="M12 14h4" />
-                                </svg>
-                                Linux
-                            </div>
-                            <div class="dl-links">
-                                <a href="https://github.com/yetone/alma-releases/releases/latest" class="download-btn" id="linux-appimage" data-loading="true">
-                                    <span>AppImage</span><span class="meta">x64</span>
-                                </a>
-                                <a href="https://github.com/yetone/alma-releases/releases/latest" class="download-btn" id="linux-deb" data-loading="true">
-                                    <span>.deb</span><span class="meta">x64</span>
-                                </a>
-                                <a href="https://github.com/yetone/alma-releases/releases/latest" class="download-btn" id="linux-rpm" data-loading="true">
-                                    <span>.rpm</span><span class="meta">x64</span>
-                                </a>
-                            </div>
+                        <div class="dl-links">
+                            <a href="https://github.com/yetone/alma-releases/releases/latest" class="download-btn" id="win-x64-exe" data-loading="true">
+                                <span>x64</span><span class="meta">.exe</span>
+                            </a>
                         </div>
                     </div>
-                    <div class="box-b" aria-hidden="true"><span>└</span><i></i><span>┘</span></div>
+                    <div class="dl-row">
+                        <div class="dl-os">
+                            <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-terminal" /></svg></span>
+                            Linux
+                        </div>
+                        <div class="dl-links">
+                            <a href="https://github.com/yetone/alma-releases/releases/latest" class="download-btn" id="linux-appimage" data-loading="true">
+                                <span>AppImage</span><span class="meta">x64</span>
+                            </a>
+                            <a href="https://github.com/yetone/alma-releases/releases/latest" class="download-btn" id="linux-deb" data-loading="true">
+                                <span>.deb</span><span class="meta">x64</span>
+                            </a>
+                            <a href="https://github.com/yetone/alma-releases/releases/latest" class="download-btn" id="linux-rpm" data-loading="true">
+                                <span>.rpm</span><span class="meta">x64</span>
+                            </a>
+                        </div>
+                    </div>
+                    <div class="dl-row">
+                        <div class="dl-os">
+                            <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-phone" /></svg></span>
+                            iPhone <span class="tag" data-i18n="dl.beta">BETA</span>
+                        </div>
+                        <div class="dl-links">
+                            <span class="hint" data-i18n="dl.pairs">Pairs with Alma on your computer</span>
+                            <a class="download-btn" href="https://testflight.apple.com/join/rSzrhtBH" target="_blank" rel="noopener">
+                                <span data-i18n="dl.testflight">Join on TestFlight</span><span class="meta">↗</span>
+                            </a>
+                        </div>
+                    </div>
+                    <div class="dl-row">
+                        <div class="dl-os">
+                            <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-phone" /></svg></span>
+                            Android <span class="tag" data-i18n="dl.beta">BETA</span>
+                        </div>
+                        <div class="dl-links">
+                            <span class="hint" data-i18n="dl.pairs">Pairs with Alma on your computer</span>
+                            <a class="download-btn" href="https://github.com/yetone/alma-releases/releases/download/android-v5.72/Alma-5.72.apk">
+                                <span data-i18n="dl.apk">Download APK</span><span class="meta">.apk</span>
+                            </a>
+                        </div>
+                    </div>
                 </div>
             </section>
         </main>
 
         <footer>
-            <div class="wrap">
-                <div class="rule" aria-hidden="true"><i></i></div>
-                <div class="foot">
-                    <a href="#" class="logo">
-                        <img src="/assets/alma-64.png" alt="" width="24" height="24" />
-                        <span>alma</span>
-                    </a>
-                    <div class="links">
-                        <a href="/docs/" data-docs data-i18n="nav.docs">Docs</a>
-                        <a href="https://discord.gg/h5brCvjVDM" target="_blank" rel="noopener">Discord</a>
-                        <a href="https://github.com/yetone/alma-releases/issues/new" target="_blank" rel="noopener" data-i18n="footer.feedback">Feedback</a>
-                        <a href="/docs/contributors" data-contributors data-i18n="footer.contributors">Contributors</a>
-                        <a href="/zh/" hreflang="zh-CN" lang="zh-CN" data-lang-link>中文</a>
-                    </div>
-                    <span class="made">&copy; Alma · <span data-i18n="footer.made">Made with love by</span> <a href="https://github.com/yetone" target="_blank" rel="noopener">yetone</a></span>
+            <div class="wrap foot">
+                <a href="#" class="logo">
+                    <img src="/assets/alma-64.png" alt="" width="24" height="24" />
+                    <span>Alma</span>
+                </a>
+                <div class="links">
+                    <a href="/docs/" data-docs data-i18n="nav.docs">Docs</a>
+                    <a href="https://discord.gg/h5brCvjVDM" target="_blank" rel="noopener">Discord</a>
+                    <a href="https://github.com/yetone/alma-releases/issues/new" target="_blank" rel="noopener" data-i18n="footer.feedback">Feedback</a>
+                    <a href="/docs/contributors" data-contributors data-i18n="footer.contributors">Contributors</a>
+                    <a href="/zh/" hreflang="zh-CN" lang="zh-CN" data-lang-link>中文</a>
                 </div>
+                <span class="made">&copy; Alma · <span data-i18n="footer.made">Made with love by</span> <a href="https://github.com/yetone" target="_blank" rel="noopener">yetone</a></span>
             </div>
         </footer>
 
@@ -1772,7 +1552,9 @@
                 'nav.docs': '文档',
                 'nav.download': '下载',
                 'hero.eyebrow': 'Alma iPhone 和 Android 版公测中',
-                'hero.title': '本身就是<em>强大的 harness</em>，<br />也是最好用的 <span class="nowrap"><em>herdr</em> 客户端。</span>',
+                'hero.title': '本身就是强大的 harness，<br /><em>也是最好用的 herdr 客户端。</em>',
+                'hero.new': '新',
+                'nav.mobile': '手机版',
                 'hero.sub': 'Alma 本身就是一个完整的 Agent harness：所有 AI 模型、Skills 与 MCP、它自己操作的浏览器、Artifacts，以及真正属于你的记忆。它同时也是 Mac、Windows、Linux、iPhone 和 Android 上的 herdr 图形客户端：每个 Claude Code、Codex 和 pi Agent 都是一段干净的对话，等你的排最前。',
                 'hero.beta': 'iPhone 公测版',
                 'hero.android': 'Android 版',
@@ -1789,15 +1571,16 @@
                 'agents.p3.d': '选择题直接点选、批准命令、排队下一条消息，或者发送文件和照片。',
                 'agents.p4.t': '终端一直都在',
                 'agents.p4.d': '随时切回真实终端；用 + 菜单新建 Agent 和工作区。',
-                'ios.eyebrow': 'Alma iPhone 版 · 公测中',
-                'ios.title': '把整张书桌，装进口袋。',
+                'ios.eyebrow': 'Alma iPhone 与 Android 版 · 公测中',
+                'ios.title': '把整张书桌，<em>装进口袋。</em>',
                 'ios.lead': '和电脑上的 Alma 配对后，一切都跟着你走：Agent、对话，甚至 Mac 的屏幕。通过 Alma 中继端到端加密，或在同一 Wi-Fi 下直连。',
                 'ios.cta': '通过 TestFlight 加入',
-                'ios.f1': '<b>Agents 首页。</b>哪些在等你、哪些已完成，所有工作区一目了然。',
+                'ios.f1': '<b>Agents 首页。</b>哪些在等你、哪些已完成，所有电脑一目了然。',
                 'ios.f2': '<b>回复 Agent。</b>它的提问变成按钮，而不是终端提示。',
                 'ios.f3': '<b>看清每一步。</b>Codex、Claude Code、pi 的过程都是干净的对话记录。',
                 'ios.f4': '<b>真实终端。</b>按手机宽度折行，带 esc、^C 和方向键。',
-                'ios.f5': '<b>所有对话。</b>和 Mac 上一样的会话和模型。',
+                'ios.f5': '<b>所有对话。</b>和电脑上一样的会话和模型。',
+                'ios.f6': '<b>今日。</b>Agent 和例行任务今天做了什么，一页看完。',
                 'ios.p1.t': '需要你时会叫你',
                 'ios.p1.d': 'Agent 提问或回复到达时，推送通知提醒你。',
                 'ios.rs.eyebrow': '远程屏幕',
@@ -1810,9 +1593,9 @@
                 'ios.p2.d': '看 Agent 在浏览器里做什么，双指缩放，支持画中画。',
                 'ios.p3.t': '真正的终端',
                 'ios.p3.d': '你 Mac 上的 shell，保留主题和字体，按手机宽度折行。',
-                'ios.p4.t': '多台 Mac',
-                'ios.p4.d': '工作室的和笔记本都配上，一点即可切换。',
-                'ios.s1': '<span>1</span>从 App Store 安装 TestFlight',
+                'ios.p4.t': '所有电脑，同时在线',
+                'ios.p4.d': '所有配对电脑的 Agent 合在一个列表里，各自标明来源；回复自动发回对应的电脑。',
+                'ios.s1': '<span>1</span>从 App Store 安装 TestFlight，Android 直接装 APK',
                 'ios.s2': '<span>2</span>在 iPhone 上打开<a href="https://testflight.apple.com/join/rSzrhtBH" target="_blank" rel="noopener">邀请链接</a>',
                 'ios.s3': '<span>3</span>扫描电脑上 Alma 显示的配对码',
                 'features.eyebrow': 'Alma 本身',
@@ -1841,8 +1624,9 @@
                 'faq.q4': "需要改变我使用 herdr 的方式吗？",
                 'faq.a4': "不需要。照常在 herdr 里启动 Agent，Alma 会自动找到本机的 herdr 服务；你也可以在 Alma 的 + 菜单里新建 Agent 和工作区。",
                 'faq.q5': "能在手机上回复编程 Agent 吗？",
-                'faq.a5': "可以。Agent 停下时 Alma iPhone 版会推送通知，你可以点选答案、批准命令、直接在终端里输入，还能查看并操控 Mac 的整个屏幕。通过 Alma 中继端到端加密连接，同一 Wi-Fi 下则直连。",
-                'dl.title': '下载 Alma',
+                'faq.a5': "可以。Agent 停下时 Alma iPhone 与 Android 版会推送通知，你可以点选答案、批准命令、直接在终端里输入，还能查看并操控 Mac 的整个屏幕。通过 Alma 中继端到端加密连接，同一 Wi-Fi 下则直连。",
+                'dl.eyebrow': '全平台免费',
+                'dl.title': '下载 Alma。',
                 'dl.version': '版本',
                 'dl.beta': '公测',
                 'dl.testflight': '通过 TestFlight 加入',
@@ -1927,13 +1711,7 @@
                 };
                 const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
                 if (!document.startViewTransition || reduce) return flip();
-                const transition = document.startViewTransition(flip);
-                transition.ready.then(() => {
-                    document.documentElement.animate(
-                        { clipPath: ['circle(0% at 100% 0)', 'circle(150% at 100% 0)'] },
-                        { duration: 700, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', pseudoElement: '::view-transition-new(root)' }
-                    );
-                });
+                document.startViewTransition(flip);
             });
 
             // ---- Nav border once scrolled ----
@@ -2073,145 +1851,6 @@
                 );
                 document.querySelectorAll('.reveal').forEach(el => io.observe(el));
             }
-        </script>
-        <script>
-            // ---- The icon, drawn in characters ----
-            // Sample alma.png into a grid, map each cell's ink to a ramp,
-            // decode it in on load, then let a slow diagonal glint and the
-            // pointer stir a few cells. Static under reduced motion.
-            (function () {
-                var pre = document.getElementById('ascii-alma');
-                if (!pre) return;
-                var COLS = 72;
-                var RAMP = ' .\'`:-=+*%#@';
-                var NOISE = '01#%*+=:/\\|-_';
-                var CROP = { x: 80, y: 60, w: 360, h: 396 };
-                var ROWS = Math.round(COLS * (CROP.h / CROP.w) * 0.6);
-                var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                var img = new Image();
-                img.onload = function () {
-                    var c = document.createElement('canvas');
-                    c.width = CROP.w;
-                    c.height = CROP.h;
-                    var g = c.getContext('2d', { willReadFrequently: true });
-                    g.fillStyle = '#fff';
-                    g.fillRect(0, 0, c.width, c.height);
-                    g.drawImage(img, CROP.x, CROP.y, CROP.w, CROP.h, 0, 0, CROP.w, CROP.h);
-                    var px = g.getImageData(0, 0, c.width, c.height).data;
-                    var cw = CROP.w / COLS;
-                    var ch = CROP.h / ROWS;
-                    var grid = [];
-                    for (var r = 0; r < ROWS; r++) {
-                        var row = [];
-                        for (var k = 0; k < COLS; k++) {
-                            var x0 = Math.floor(k * cw), x1 = Math.floor((k + 1) * cw);
-                            var y0 = Math.floor(r * ch), y1 = Math.floor((r + 1) * ch);
-                            var sum = 0, n = 0;
-                            for (var y = y0; y < y1; y++) {
-                                for (var x = x0; x < x1; x++) {
-                                    var i = (y * CROP.w + x) * 4;
-                                    sum += 255 - (px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114);
-                                    n++;
-                                }
-                            }
-                            var d = n ? sum / n / 255 : 0;
-                            // Keep the round face; drop the icon tile's corners.
-                            var ex = (k + 0.5) / COLS * 2 - 1, ey = (r + 0.5) / ROWS * 2 - 1;
-                            if (ex * ex + ey * ey > 1.04) d = 0;
-                            d = Math.min(1, Math.pow(d, 0.75) * 1.25);
-                            row.push(RAMP[Math.min(RAMP.length - 1, Math.round(d * (RAMP.length - 1)))]);
-                        }
-                        grid.push(row);
-                    }
-                    run(grid);
-                };
-                img.src = '/assets/alma.png';
-
-                function rnd(s) {
-                    return s[(Math.random() * s.length) | 0];
-                }
-
-                function run(grid) {
-                    var plain = grid.map(function (r) { return r.join(''); }).join('\n');
-                    if (still) {
-                        pre.textContent = plain;
-                        return;
-                    }
-                    var start = performance.now();
-                    var DECODE = 1400;
-                    var visible = true;
-                    var mx = -99, my = -99, stir = 0;
-                    var lastFrame = 0, raf = 0;
-
-                    pre.addEventListener('pointermove', function (e) {
-                        var b = pre.getBoundingClientRect();
-                        mx = ((e.clientX - b.left) / b.width) * COLS;
-                        my = ((e.clientY - b.top) / b.height) * ROWS;
-                        stir = performance.now();
-                        wake();
-                    });
-                    pre.addEventListener('pointerleave', function () {
-                        mx = my = -99;
-                    });
-                    if ('IntersectionObserver' in window) {
-                        new IntersectionObserver(function (es) {
-                            visible = es[0].isIntersecting;
-                            if (visible) wake();
-                        }).observe(pre);
-                    }
-                    document.addEventListener('visibilitychange', wake);
-
-                    function wake() {
-                        if (!raf) raf = requestAnimationFrame(frame);
-                    }
-
-                    function frame(now) {
-                        raf = 0;
-                        if (!visible || document.hidden) return;
-                        if (now - lastFrame < 50) {
-                            wake();
-                            return;
-                        }
-                        lastFrame = now;
-                        var t = now - start;
-                        var out = '';
-                        var decoding = t < DECODE;
-                        // A glint sweeps corner to corner every ~7s.
-                        var cycle = (t - DECODE) % 7000;
-                        var wave = cycle < 2200 ? (cycle / 2200) * (COLS + ROWS) * 1.2 - 8 : -99;
-                        var stirring = now - stir < 900;
-                        for (var r = 0; r < grid.length; r++) {
-                            var row = grid[r];
-                            for (var k = 0; k < row.length; k++) {
-                                var chr = row[k];
-                                if (decoding) {
-                                    // Columns resolve left-to-right with a ragged edge.
-                                    var edge = (t / DECODE) * (COLS + 16) - 8;
-                                    var me = k + ((r * 7 + k * 13) % 9) - 4;
-                                    if (me > edge) out += chr === ' ' ? ' ' : rnd(NOISE);
-                                    else if (me > edge - 3 && chr !== ' ') out += '<b>' + rnd(NOISE) + '</b>';
-                                    else out += chr;
-                                    continue;
-                                }
-                                if (chr !== ' ') {
-                                    var dw = Math.abs(k * 0.6 + r - wave);
-                                    var near = stirring && Math.abs(k - mx) < 4 && Math.abs(r - my) < 2.5;
-                                    if ((dw < 1.2 && Math.random() < 0.55) || (near && Math.random() < 0.6)) {
-                                        out += '<b>' + rnd(NOISE) + '</b>';
-                                        continue;
-                                    }
-                                }
-                                out += chr;
-                            }
-                            if (r < grid.length - 1) out += '\n';
-                        }
-                        pre.innerHTML = out.replace(/\\/g, '\\');
-                        if (decoding || wave > -99 || stirring) wake();
-                        else setTimeout(wake, 7000 - cycle);
-                    }
-                    wake();
-                }
-            })();
         </script>
     </body>
 </html>
