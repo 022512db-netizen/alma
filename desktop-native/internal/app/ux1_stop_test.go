@@ -70,9 +70,19 @@ func TestUx1QuestionKeys(t *testing.T) {
 	if a.ux1QuestionKey("T", ui.Key2, 0, "draft") || a.ux1QuestionKey("T", ui.Key2, ui.Shift, "") || a.ux1QuestionKey("other", ui.Key2, 0, "") {
 		t.Fatal("answered from a non-empty composer, with a modifier, or for another thread")
 	}
-	if a.ux1QuestionKey("T", ui.Key4, 0, "") {
-		t.Fatal("no option 4")
+	if a.ux1QuestionKey("T", ui.Key5, 0, "") {
+		t.Fatal("no option 5")
 	}
+	// The digit after the options is "Other…": it takes the keys, picks nothing.
+	if !a.ux1QuestionKey("T", ui.Key4, 0, "") || !s.drafts["R"].focus || len(s.drafts["R"].sel[0]) != 0 {
+		t.Fatal("4 did not open Other…")
+	}
+	// Put off with Later, the card leaves the composer's keys alone.
+	s.later["R"] = true
+	if a.ux1QuestionKey("T", ui.Key2, 0, "") {
+		t.Fatal("answered a question put off with Later")
+	}
+	delete(s.later, "R")
 	if !a.ux1QuestionKey("T", ui.Key2, 0, "") {
 		t.Fatal("2 did not pick")
 	}

@@ -1216,7 +1216,7 @@
     {
       "name": "AskUserQuestion",
       "type": "function",
-      "description": "Ask the user one to four multiple-choice questions when you need a decision or input that only they can provide (e.g. choosing between approaches, confirming ambiguous requirements). Renders an interactive card and blocks until the user answers, skips, or dismisses it. Each option may carry a short description, and the user can always type a custom free-text answer. Do NOT use for questions you can answer yourself, for trivial confirmations with an obvious default, or in non-interactive contexts.",
+      "description": "Ask the user one to four multiple-choice questions when you need a decision or input that only they can provide (e.g. choosing between approaches, confirming ambiguous requirements). Renders an interactive card and blocks until the user answers, skips, or dismisses it. Each option may carry a short description of what it does and costs (shown on the card); when one option is your recommendation, list it first and end its label with \" (Recommended)\". The user can always type a custom free-text answer. Do NOT use for questions you can answer yourself, for trivial confirmations with an obvious default, or in non-interactive contexts.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
@@ -1246,10 +1246,10 @@
                     "properties": {
                       "label": {
                         "type": "string",
-                        "description": "The answer text shown on the option button."
+                        "description": "The answer text shown on the option, a few words. If you recommend this option, put it first and end the label with \" (Recommended)\"; the card shows that as a badge."
                       },
                       "description": {
-                        "description": "Optional longer explanation, revealed via an info tooltip on the option.",
+                        "description": "Shown under the label on the card: what this option does and what it costs, in a sentence or a few short \"- \" bullet lines (trade-offs).",
                         "type": "string"
                       }
                     },

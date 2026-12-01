@@ -22,7 +22,7 @@ func (a *App) ux1QuestionKey(threadID string, key ui.Key, mods ui.Modifiers, tex
 	s := a.msgPending()
 	for i := range s.questions {
 		q := &s.questions[i]
-		if q.ThreadID != threadID || len(q.Questions) == 0 || s.responding[q.RequestID] {
+		if q.ThreadID != threadID || len(q.Questions) == 0 || s.responding[q.RequestID] || s.later[q.RequestID] {
 			continue
 		}
 		d := s.drafts[q.RequestID]
@@ -35,6 +35,11 @@ func (a *App) ux1QuestionKey(threadID string, key ui.Key, mods ui.Modifiers, tex
 		switch {
 		case key >= ui.Key1 && key <= ui.Key9:
 			n := int(key - ui.Key1)
+			if n == len(cur.Options) && cur.CustomAllowed() {
+				d.focus = true // the digit after the options is "Other…"
+				a.update(func() {})
+				return true
+			}
 			if n >= len(cur.Options) {
 				return false
 			}

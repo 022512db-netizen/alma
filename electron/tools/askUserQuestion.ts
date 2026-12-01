@@ -6,8 +6,13 @@ import { tagNativeTool } from './nativeTool';
 import { toolHooksContext } from './toolHooks';
 
 const optionSchema = z.object({
-    label: z.string().describe('The answer text shown on the option button.'),
-    description: z.string().optional().describe('Optional longer explanation, revealed via an info tooltip on the option.'),
+    label: z
+        .string()
+        .describe('The answer text shown on the option, a few words. If you recommend this option, put it first and end the label with " (Recommended)"; the card shows that as a badge.'),
+    description: z
+        .string()
+        .optional()
+        .describe('Shown under the label on the card: what this option does and what it costs, in a sentence or a few short "- " bullet lines (trade-offs).'),
 });
 
 const questionSchema = z.object({
@@ -38,7 +43,7 @@ const askUserQuestionOutputSchema = z.object({
  */
 export const askUserQuestionTool = tool({
     description:
-        'Ask the user one to four multiple-choice questions when you need a decision or input that only they can provide (e.g. choosing between approaches, confirming ambiguous requirements). Renders an interactive card and blocks until the user answers, skips, or dismisses it. Each option may carry a short description, and the user can always type a custom free-text answer. Do NOT use for questions you can answer yourself, for trivial confirmations with an obvious default, or in non-interactive contexts.',
+        'Ask the user one to four multiple-choice questions when you need a decision or input that only they can provide (e.g. choosing between approaches, confirming ambiguous requirements). Renders an interactive card and blocks until the user answers, skips, or dismisses it. Each option may carry a short description of what it does and costs (shown on the card); when one option is your recommendation, list it first and end its label with " (Recommended)". The user can always type a custom free-text answer. Do NOT use for questions you can answer yourself, for trivial confirmations with an obvious default, or in non-interactive contexts.',
     inputSchema: zodSchema(askUserQuestionInputSchema),
     outputSchema: zodSchema(askUserQuestionOutputSchema),
     execute: async ({ questions }, options) => {

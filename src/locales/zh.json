@@ -550,7 +550,16 @@
             "riskMedium": "中风险",
             "riskHigh": "高风险",
             "mayModifyFiles": "可能修改文件",
-            "allowAllTools": "以后所有工具都直接运行，不再询问"
+            "allowAllTools": "以后所有工具都直接运行，不再询问",
+            "wantsTo": "{{who}} 想要",
+            "actRunCommand": "运行命令",
+            "actRunScript": "运行脚本",
+            "actUseTool": "使用 {{tool}}",
+            "approvedInChat": "已在此对话中批准",
+            "justNow": "刚刚",
+            "secondsAgo": "{{n}} 秒前",
+            "minutesAgo": "{{n}} 分钟前",
+            "hoursAgo": "{{n}} 小时前"
         },
         "permission": {
             "awaitingApproval": "等待批准",
@@ -4473,7 +4482,10 @@
         "yourAnswer": "你的选择",
         "dismissed": "已取消",
         "goToQuestion": "跳转到第 {{index}} 题",
-        "responseFailed": "无法提交你的回答，请重新连接后再试。"
+        "responseFailed": "无法提交你的回答，请重新连接后再试。",
+        "recommended": "推荐",
+        "otherPlaceholder": "其他…告诉 {{who}} 该怎么做",
+        "later": "稍后"
     },
     "commandPalette": {
         "openBeside": "在侧边分屏打开",

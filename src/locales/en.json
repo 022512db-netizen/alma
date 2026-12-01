@@ -551,7 +551,16 @@
             "riskMedium": "Medium risk",
             "riskHigh": "High risk",
             "mayModifyFiles": "May modify files",
-            "allowAllTools": "Run every tool without asking from now on"
+            "allowAllTools": "Run every tool without asking from now on",
+            "wantsTo": "{{who}} wants to",
+            "actRunCommand": "Run a command",
+            "actRunScript": "Run a script",
+            "actUseTool": "Use {{tool}}",
+            "approvedInChat": "Approved for this chat",
+            "justNow": "just now",
+            "secondsAgo": "{{n}}s ago",
+            "minutesAgo": "{{n}}m ago",
+            "hoursAgo": "{{n}}h ago"
         },
         "permission": {
             "awaitingApproval": "Awaiting approval",
@@ -4474,7 +4483,10 @@
         "yourAnswer": "Your answer",
         "dismissed": "Dismissed",
         "goToQuestion": "Go to question {{index}}",
-        "responseFailed": "Could not submit your answer. Please reconnect and try again."
+        "responseFailed": "Could not submit your answer. Please reconnect and try again.",
+        "recommended": "Recommended",
+        "otherPlaceholder": "Other… tell {{who}} what to do",
+        "later": "Later"
     },
     "commandPalette": {
         "openBeside": "Open beside",

@@ -58,7 +58,7 @@ func TestQuestionCustomAnswerEnter(t *testing.T) {
 	if !tt.HasText("Which colour?") {
 		t.Fatalf("no card; texts: %s", strings.Join(tt.Texts(), " | "))
 	}
-	ph := "Enter a custom answer..."
+	ph := "Other… tell Alma what to do"
 	if err := tt.Click(ph); err != nil {
 		t.Fatalf("own-answer field: %v; texts: %s", err, strings.Join(tt.Texts(), " | "))
 	}
