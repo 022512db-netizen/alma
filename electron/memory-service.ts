@@ -1427,6 +1427,10 @@ ONLY extract information that:
 - Temporary memories should only be for significant ongoing projects
 - When in doubt, don't add the memory
 
+## Language
+
+Write each memory's content in the language the user writes in: when the user writes Chinese, the memory is in Chinese; when Japanese, in Japanese. Keep names, code, file paths and product names as they are. Only the JSON keys and the "durability" values stay in English. The examples below are in English only for illustration.
+
 ## Response Format
 
 Respond with a JSON array of memory operation objects, or ["NO_MEMORY"] if nothing worth remembering.
