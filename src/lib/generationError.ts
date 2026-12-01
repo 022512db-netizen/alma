@@ -36,6 +36,25 @@ function extractResponseBodyError(responseBodyJson: string): GenerationErrorDeta
     return null;
 }
 
+/** A message that is itself a provider's error object, `{message, type, code}`
+ * or the same under `error`. */
+function unwrapJsonErrorMessage(message: string | undefined): GenerationErrorDetails | null {
+    if (!message?.startsWith('{')) return null;
+    try {
+        let parsed = JSON.parse(message);
+        if (parsed?.error && typeof parsed.error === 'object') parsed = parsed.error;
+        const inner = typeof parsed?.message === 'string' ? parsed.message.trim() : '';
+        if (!inner) return null;
+        return {
+            message: inner,
+            type: typeof parsed.type === 'string' ? parsed.type : undefined,
+            code: typeof parsed.code === 'string' || typeof parsed.code === 'number' ? String(parsed.code) : undefined,
+        };
+    } catch {
+        return null;
+    }
+}
+
 function sanitizeLegacyError(rawError: string, fallback: string): string {
     if (!rawError) return fallback;
 
@@ -83,7 +102,13 @@ export function formatGenerationErrorForDisplay(data: GenerationErrorData | stri
     if (mentionsThinkingBinding(data)) return THINKING_BINDING_DISPLAY_MESSAGE;
     if (typeof data === 'string') return sanitizeLegacyError(data, fallback);
 
-    const details = data.details ?? data;
+    let details = data.details ?? data;
+    // A provider's error object handed over as the message (Discord: Zikki):
+    // its words as the message, its type and code on the meta line.
+    const unwrapped = unwrapJsonErrorMessage(details.message?.trim());
+    if (unwrapped) {
+        details = { ...details, message: unwrapped.message, type: details.type || unwrapped.type, code: details.code || unwrapped.code };
+    }
     const message = details.message?.trim() || sanitizeLegacyError(data.error ?? '', fallback);
     const provider = data.providerId?.trim();
     const model = data.model?.includes(':') ? data.model.slice(data.model.indexOf(':') + 1) : data.model?.trim();

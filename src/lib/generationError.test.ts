@@ -37,6 +37,25 @@ describe('formatGenerationErrorForDisplay', () => {
         ).toBe('Upstream request failed\nProvider opencode-go · Model kimi-k3\nThe upstream stream did not provide an HTTP status, error type, or error code.');
     });
 
+    it('unwraps a provider error object handed over as the message (Discord: Zikki)', () => {
+        expect(
+            formatGenerationErrorForDisplay(
+                {
+                    providerId: 'magpie',
+                    model: 'magpie:gpt-6.1-terra',
+                    details: {
+                        message: JSON.stringify({
+                            message: 'This request was flagged.',
+                            type: 'invalid_request_error',
+                            code: 'misalignment_policy_violation',
+                        }),
+                    },
+                },
+                'Generation failed'
+            )
+        ).toBe('This request was flagged.\nProvider magpie · Model gpt-6.1-terra · invalid_request_error · misalignment_policy_violation');
+    });
+
     it('keeps legacy flattened errors compatible without exposing request bodies', () => {
         expect(formatGenerationErrorForDisplay('Error: Bad gateway\nrequestBody: {"messages":["private"]}\nstatusCode: 502', 'Generation failed')).toBe(
             'Error: Bad gateway'

@@ -35,6 +35,15 @@ func TestA1GenErrorText(t *testing.T) {
 			t.Fatalf("missing %q in %q", want, got)
 		}
 	}
+	// The provider's error object as the message (Discord: Zikki): its
+	// words, then its type and code on the meta line, and no claim that
+	// the stream gave none.
+	zk := []byte(`{"model":"magpie:gpt-6.1-terra","providerId":"magpie","details":{"message":"{\"message\":\"This request was flagged.\",\"type\":\"invalid_request_error\",\"code\":\"misalignment_policy_violation\"}"}}`)
+	got = a1GenErrorText(zk, "x")
+	if !strings.HasPrefix(got, "This request was flagged.") || !strings.Contains(got, "invalid_request_error · misalignment_policy_violation") ||
+		strings.Contains(got, "did not provide") || strings.Contains(got, `{"message"`) {
+		t.Fatalf("json message = %q", got)
+	}
 	if got := a1GenErrorText([]byte(`{}`), "Generation failed"); got != "Generation error" {
 		t.Fatalf("fallback = %q", got)
 	}

@@ -356,6 +356,35 @@ func a1ResponseBodyError(body string) (msg string, ok bool) {
 	return "", false
 }
 
+// a1UnwrapJSONMessage is unwrapJsonErrorMessage: a message that is itself
+// a provider's error object, {"message","type","code"} or the same under
+// "error", gives its message, type and code (Discord: Zikki).
+func a1UnwrapJSONMessage(msg string) (inner, typ, code string, ok bool) {
+	if !strings.HasPrefix(msg, "{") {
+		return "", "", "", false
+	}
+	var parsed map[string]any
+	if json.Unmarshal([]byte(msg), &parsed) != nil {
+		return "", "", "", false
+	}
+	if e, isObj := parsed["error"].(map[string]any); isObj {
+		parsed = e
+	}
+	inner, _ = parsed["message"].(string)
+	inner = strings.TrimSpace(inner)
+	if inner == "" {
+		return "", "", "", false
+	}
+	typ, _ = parsed["type"].(string)
+	switch v := parsed["code"].(type) {
+	case string:
+		code = v
+	case float64:
+		code = strconv.FormatFloat(v, 'f', -1, 64)
+	}
+	return inner, typ, code, true
+}
+
 // a1SanitizeLegacyError is sanitizeLegacyError: the provider's message out
 // of a responseBody, else the error's lines up to the stack trace.
 func a1SanitizeLegacyError(raw, fallback string) string {
@@ -419,6 +448,17 @@ func a1GenErrorText(data []byte, prev string) string {
 		det = d.Details
 	}
 	msg := strings.TrimSpace(det.Message)
+	if inner, typ, code, ok := a1UnwrapJSONMessage(msg); ok {
+		// A provider's error object handed over as the message: its words
+		// as the message, its type and code on the meta line.
+		msg = inner
+		if det.Type == "" {
+			det.Type = typ
+		}
+		if det.code() == "" && code != "" {
+			det.Code = code
+		}
+	}
 	if msg == "" {
 		msg = a1SanitizeLegacyError(errStr, fallback)
 	}
