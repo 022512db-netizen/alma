@@ -18,6 +18,8 @@ const h = vi.hoisted(() => {
         vdGone: null as null | (() => void),
         vdBack: null as null | (() => void),
         sessions: [] as Array<{ opts: Record<string, any>; updates: Record<string, unknown>[]; closed: boolean }>,
+        // What the helper's focusWindow answers (a window chosen on the phone).
+        focus: null as null | Promise<unknown>,
     };
     return { mac, state };
 });
@@ -73,6 +75,7 @@ vi.mock('./tools/computerUseManager', () => {
             get: (_t, prop) => {
                 if (prop === 'isAvailable') return () => true;
                 if (prop === 'sessionState') return async () => ({ locked: false });
+                if (prop === 'focusWindow') return () => h.state.focus ?? Promise.resolve({});
                 return async () => {
                     throw new Error('no helper in tests');
                 };
@@ -114,10 +117,10 @@ const settle = async () => {
     for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
 };
 
-/** A phone watching the Mac's display over a connected native video. */
-async function connected() {
+/** A phone watching the Mac's display (or one window) over a connected native video. */
+async function connected(options: { windowId?: number } = {}) {
     const ws = new FakeWs();
-    attachScreenLiveSocket(ws as unknown as WebSocket, {});
+    attachScreenLiveSocket(ws as unknown as WebSocket, options);
     ws.phone({ type: 'rtc_start', view: { w: 1179, h: 2556 } });
     await settle();
     const s = h.state.sessions.at(-1)!;
@@ -132,6 +135,7 @@ beforeEach(() => {
     h.state.vdFail = '';
     h.state.vdCalls = [];
     h.state.sessions = [];
+    h.state.focus = null;
 });
 
 afterAll(() => {
@@ -272,6 +276,32 @@ describe('Fit to phone screen (screen-live)', () => {
         await settle();
         expect(phoneDisplays.current?.id).toBe(77);
         b.ws.emit('close');
+        await settle();
+        expect(phoneDisplays.current).toBeNull();
+    });
+
+    // 2026-12-01: with Fit to phone screen on, a window chosen on the phone
+    // fell straight back to the whole desktop: the phone asks for its display
+    // on every connection, the one opened for the window too, and that took
+    // the window's place.
+    it('keeps a chosen window, and makes the display once the window is gone', async () => {
+        let close!: (e: Error) => void;
+        h.state.focus = new Promise((_, reject) => (close = reject));
+        const { ws } = await connected({ windowId: 42 });
+        ws.phone({ type: 'phone_display', size: { w: 393, h: 852 } });
+        await settle();
+        expect(h.state.vdCalls).toEqual([]);
+        expect(ws.lastStatus()).toMatchObject({ phoneDisplay: false, displayId: 1 });
+        expect(ws.lastStatus().phoneDisplayError).toBeUndefined();
+        expect(phoneDisplays.current).toBeNull();
+
+        // The window closes: back on the desktop, at the phone's shape.
+        close(Object.assign(new Error('window_closed'), { code: 'window_closed' }));
+        await settle();
+        expect(ws.statuses().some(m => m.windowClosed === true)).toBe(true);
+        expect(h.state.vdCalls).toEqual(['screen-N 393x852']);
+        expect(ws.lastStatus()).toMatchObject({ phoneDisplay: true, displayId: 77 });
+        ws.emit('close');
         await settle();
         expect(phoneDisplays.current).toBeNull();
     });

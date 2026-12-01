@@ -602,6 +602,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         windowInfo = null;
         if (rtc) stopRtc('closed');
         sendStatus({ windowClosed: true });
+        // Back on the desktop: at the phone's shape, if the phone asked for it.
+        if (phoneWant && !phoneShown) void setPhoneDisplay(phoneWant);
     };
 
     const listWindows = async () => {
@@ -1331,6 +1333,16 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 }
                 if (ownGrabs || process.platform !== 'darwin') {
                     phoneError = 'unsupported: only a Mac can make a display at the phone\'s shape';
+                    sendStatus();
+                    return;
+                }
+                if (windowId !== undefined && !phoneShown) {
+                    // One window is shown: the picture is that window at its own
+                    // shape, and a display made now would take its place (the
+                    // phone asks on every connection, a window chosen included,
+                    // so the choice fell back to the whole desktop at once).
+                    // Kept in phoneWant for when the window goes.
+                    phoneError = undefined;
                     sendStatus();
                     return;
                 }
