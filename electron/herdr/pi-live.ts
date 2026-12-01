@@ -38,7 +38,9 @@ const DIR = path.join(os.homedir(), ".cache", "alma", "pi-live");
 const EVERY_MS = 120;
 
 export default function (pi) {
-  if (process.env.HERDR_ENV !== "1") return;
+  // A herdr pane: HERDR_ENV in herdr's command line, HC_TERMINAL_ID in
+  // herdr-core (Herdr.app), which sets no HERDR_ENV.
+  if (process.env.HERDR_ENV !== "1" && !process.env.HC_TERMINAL_ID) return;
   let tui = false;
   let file = "";
   let pending = null;

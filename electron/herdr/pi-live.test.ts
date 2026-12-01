@@ -1,6 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { pathToFileURL } from 'url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PI_LIVE_EXTENSION, PI_LIVE_EXTENSION_NAME, PiLiveFollow, piLiveDir, piSessionIdOf, syncPiLiveExtension } from './pi-live';
 
@@ -46,6 +47,40 @@ describe('pi live extension', () => {
         expect(syncPiLiveExtension(true, h)).toBeNull();
         expect(syncPiLiveExtension(false, h)).toBeNull();
         expect(fs.readFileSync(file, 'utf8')).toBe('export default function () {}\n');
+    });
+
+    // herdr's command line sets HERDR_ENV=1 in its panes; herdr-core
+    // (Herdr.app) sets only HC_TERMINAL_ID, and its pi replies never streamed.
+    it.each([
+        ['herdr', { HERDR_ENV: '1' }, true],
+        ['herdr-core', { HC_TERMINAL_ID: 't7' }, true],
+        ['no herdr', {}, false],
+    ] as const)('runs in a %s pane', async (_name, env, writes) => {
+        const h = home();
+        const saved = { HOME: process.env.HOME, HERDR_ENV: process.env.HERDR_ENV, HC_TERMINAL_ID: process.env.HC_TERMINAL_ID };
+        process.env.HOME = h;
+        delete process.env.HERDR_ENV;
+        delete process.env.HC_TERMINAL_ID;
+        Object.assign(process.env, env);
+        try {
+            const file = path.join(h, 'alma-live.mjs');
+            fs.writeFileSync(file, PI_LIVE_EXTENSION);
+            const mod = await import(/* @vite-ignore */ `${pathToFileURL(file).href}?t=${Date.now()}`);
+            const on = new Map<string, (event: unknown, ctx: unknown) => void>();
+            mod.default({ on: (name: string, fn: (event: unknown, ctx: unknown) => void) => on.set(name, fn) });
+            const ctx = { mode: 'tui', sessionManager: { getSessionId: () => 'sess-1' } };
+            on.get('session_start')?.({}, ctx);
+            on.get('message_update')?.({ message: { role: 'assistant', timestamp: 1, content: [{ type: 'thinking', thinking: 'hm' }] } }, ctx);
+            await new Promise(r => setTimeout(r, 200));
+            const live = path.join(piLiveDir(h), 'sess-1.json');
+            expect(fs.existsSync(live)).toBe(writes);
+            if (writes) expect(JSON.parse(fs.readFileSync(live, 'utf8')).message.content[0].thinking).toBe('hm');
+        } finally {
+            for (const [k, v] of Object.entries(saved)) {
+                if (v === undefined) delete process.env[k];
+                else process.env[k] = v;
+            }
+        }
     });
 
     it("reads the session id from pi's file name", () => {
