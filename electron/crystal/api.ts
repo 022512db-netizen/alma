@@ -8,7 +8,7 @@
  */
 import type { Application, Request, Response } from 'express';
 import { databaseService } from '../database-sqlite';
-import { CHECKLIST_SPECS, CRYSTAL_TYPES, type Checklist, type CrystalType } from './checklists';
+import { CHECKLIST_SPECS, CRYSTAL_TYPES, FIELD_HINTS, type Checklist, type CrystalType } from './checklists';
 import {
     activeSeeds,
     cancelCrystallization,
@@ -256,10 +256,16 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
         const system = [
             `你是一个资料整理员。根据来源材料，为对象「${crystal.name}」预填清单字段。`,
             '每个字段输出 {"value": "...", "sources": ["tag", ...]}，sources 必须引用给出的材料 tag，且只引用真正支持该 value 的材料。',
-            '材料不足以填写的字段输出 null，绝不编造。',
+            '可以从材料归纳（例如由定义推出排除边界、由材料出处写来源），但必须有材料依据；材料里完全没有相关内容的字段才输出 null，绝不编造。',
             '只输出一个 JSON 对象，键为字段名。不要任何解释。',
         ].join('\n');
-        const prompt = [`字段: ${emptyFields.join(', ')}`, '', '材料:', ...sources.map(s => `[${s.tag}] ${s.text}`)].join('\n');
+        const prompt = [
+            '字段:',
+            ...emptyFields.map(f => (FIELD_HINTS[f] ? `- ${f}：${FIELD_HINTS[f]}` : `- ${f}`)),
+            '',
+            '材料:',
+            ...sources.map(s => `[${s.tag}] ${s.text}`),
+        ].join('\n');
         try {
             const raw = await deps.generateSmallText(system, prompt);
             if (!raw) return res.status(503).json({ error: 'no model available for prefill' });
@@ -276,6 +282,12 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
                 if (!srcs.length) continue; // no provenance, no prefill
                 checklist[field] = { value: entry.value.trim(), sources: srcs };
                 filled.push(field);
+            }
+            // 来源 is where the materials came from: when the clerk leaves it
+            // empty, the materials themselves are its value (Discord: tangcuyu).
+            if (emptyFields.includes('source') && !filled.includes('source')) {
+                checklist.source = { value: sourceSummary(sources), sources: sources.map(s => s.tag) };
+                filled.push('source');
             }
             crystal.checklist = JSON.stringify(checklist);
             crystal.updated_at = new Date().toISOString();
@@ -326,6 +338,16 @@ function turnText(anchorId: string): string {
               .map(p => ((p as { type?: string; text?: string }).type === 'text' ? (p as { text?: string }).text : ''))
               .join(' ')
         : '';
+}
+
+/** sourceSummary is the 来源 field drawn from the materials: "2 段对话、1 条笔记". */
+export function sourceSummary(sources: Array<{ tag: string }>): string {
+    const turns = sources.filter(s => s.tag.startsWith('turn:')).length;
+    const notes = sources.filter(s => s.tag.startsWith('note:')).length;
+    const parts: string[] = [];
+    if (turns) parts.push(`${turns} 段对话`);
+    if (notes) parts.push(`${notes} 条笔记`);
+    return '来自 ' + parts.join('、');
 }
 
 /**

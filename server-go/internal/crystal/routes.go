@@ -695,10 +695,31 @@ func (s *Service) deleteMaterial(w http.ResponseWriter, r *http.Request, _ []byt
 }
 
 const prefillSystemTail = "每个字段输出 {\"value\": \"...\", \"sources\": [\"tag\", ...]}，sources 必须引用给出的材料 tag，且只引用真正支持该 value 的材料。\n" +
-	"材料不足以填写的字段输出 null，绝不编造。\n" +
+	"可以从材料归纳（例如由定义推出排除边界、由材料出处写来源），但必须有材料依据；材料里完全没有相关内容的字段才输出 null，绝不编造。\n" +
 	"只输出一个 JSON 对象，键为字段名。不要任何解释。"
 
 type source struct{ tag, text string }
+
+// sourceSummary is the 来源 field drawn from the materials: "2 段对话、1 条笔记".
+func sourceSummary(sources []source) string {
+	turns, notes := 0, 0
+	for _, s := range sources {
+		switch {
+		case strings.HasPrefix(s.tag, "turn:"):
+			turns++
+		case strings.HasPrefix(s.tag, "note:"):
+			notes++
+		}
+	}
+	var parts []string
+	if turns > 0 {
+		parts = append(parts, strconv.Itoa(turns)+" 段对话")
+	}
+	if notes > 0 {
+		parts = append(parts, strconv.Itoa(notes)+" 条笔记")
+	}
+	return "来自 " + strings.Join(parts, "、")
+}
 
 func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	ctx := r.Context()
@@ -795,7 +816,15 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 		return httpx.ErrDefer
 	}
 	system := "你是一个资料整理员。根据来源材料，为对象「" + c.Name + "」预填清单字段。\n" + prefillSystemTail
-	lines := []string{"字段: " + strings.Join(empty, ", "), "", "材料:"}
+	lines := []string{"字段:"}
+	for _, f := range empty {
+		if h := fieldHints[f]; h != "" {
+			lines = append(lines, "- "+f+"："+h)
+		} else {
+			lines = append(lines, "- "+f)
+		}
+	}
+	lines = append(lines, "", "材料:")
 	for _, src := range sources {
 		lines = append(lines, "["+src.tag+"] "+src.text)
 	}
@@ -850,6 +879,16 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 	for _, f := range fills {
 		cl.Set(f.field, event("value", f.value, "sources", f.srcs))
 		filled = append(filled, f.field)
+	}
+	// 来源 is where the materials came from: when the clerk leaves it empty,
+	// the materials themselves are its value (Discord: tangcuyu).
+	if slices.Contains(empty, "source") && !slices.Contains(filled, any("source")) {
+		tags := make([]any, len(sources))
+		for i, src := range sources {
+			tags[i] = src.tag
+		}
+		cl.Set("source", event("value", sourceSummary(sources), "sources", tags))
+		filled = append(filled, "source")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

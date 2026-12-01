@@ -470,6 +470,40 @@ func checklistOf(c *crystalRow) (any, bool) {
 
 // specOf is CHECKLIST_SPECS[type]: known reports one of the six; proto a
 // name Object.prototype answers (a function Go does not model).
+// fieldHints is what each field asks for, in the clerk's prompt: a bare
+// key such as excludes or source left the model unsure and it answered
+// null (Discord: tangcuyu). FIELD_HINTS in electron/crystal/checklists.ts.
+var fieldHints = map[string]string{
+	"identity":          "身份——它是谁或是什么：名称与识别特征",
+	"time":              "时间——发生或存在的时间、时间段",
+	"participants":      "参与者——涉及的人、组织或角色",
+	"source":            "来源——这些信息出自哪里（哪段对话、笔记、文档或哪个人）",
+	"status":            "状态——当前状态或进展（进行中、已完成、待验证等）",
+	"definition":        "定义——一句话说明它是什么",
+	"includes":          "包含范围——属于它的情况、组成部分或典型范围",
+	"excludes":          "排除边界——不属于它的情况、容易混淆但不算它的东西",
+	"examples":          "实例——材料里出现的具体例子",
+	"statement":         "主张——要表达的核心论点",
+	"scope":             "范围——适用或涵盖的范围",
+	"supporting":        "支持材料——支持它的证据或理由",
+	"opposing":          "反向材料——反对、质疑或限制它的证据",
+	"trigger":           "触发——什么时候、什么条件下开始",
+	"inputs":            "输入——需要的信息、材料或资源",
+	"steps":             "步骤——按顺序的操作步骤",
+	"outputs":           "输出——产出的结果",
+	"failure_handling":  "失败处理——出错或失败时怎么办",
+	"permissions":       "权限——需要的权限，谁可以执行",
+	"subjects":          "适用对象——约束的人、事或场景",
+	"conditions":        "生效条件——什么时候生效",
+	"forbidden_allowed": "禁止与允许——禁止什么、允许什么",
+	"exceptions":        "例外——不适用的情况",
+	"stop_conditions":   "停止条件——何时失效或停止",
+	"goal":              "目标——想达成什么",
+	"deliverables":      "交付物——产出的具体成果",
+	"version":           "版本——版本号或阶段",
+	"rights_status":     "权利状态——版权、授权或归属情况",
+}
+
 func specOf(t string) (fields []string, known, proto bool) {
 	f, ok := checklistSpecs[t]
 	return f, ok, !ok && protoKeys[t]
