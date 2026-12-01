@@ -47,6 +47,7 @@ type outFile struct {
 type outTask struct {
 	id, title, kind string
 	running, failed bool
+	run             bool // a run the conversation dispatched (out_runs.go), not a subagent
 	at              time.Time
 	open            func()
 	// output reads what it made, its transcript's files kept in m; nil
@@ -312,12 +313,25 @@ func (a *App) outPicker(c *ui.Context, p *theme.Palette, st *outPanelSt, tasks [
 			i18n.T("outputs.main", "Main"), cur == nil).Clicked() {
 			pick("")
 		}
-		hdsPopSep(c, p)
-		hdsSection(c, p, i18n.T("outputs.subagents", "Subagents"), 3.25)
-		for i := range tasks {
-			t := &tasks[i]
-			if outPickItem(c.Key("t:"+t.id), p, func() { outTaskState(c, p, t, 13) }, t.title, cur != nil && cur.id == t.id).Clicked() {
-				pick(t.id)
+		for _, sec := range []struct {
+			run   bool
+			key   string
+			label string
+		}{{false, "outputs.subagents", "Subagents"}, {true, "outputs.dispatched", "Dispatched runs"}} {
+			head := false
+			for i := range tasks {
+				t := &tasks[i]
+				if t.run != sec.run {
+					continue
+				}
+				if !head {
+					head = true
+					hdsPopSep(c, p)
+					hdsSection(c, p, i18n.T(sec.key, sec.label), 3.25)
+				}
+				if outPickItem(c.Key("t:"+t.id), p, func() { outTaskState(c, p, t, 13) }, t.title, cur != nil && cur.id == t.id).Clicked() {
+					pick(t.id)
+				}
 			}
 		}
 	})
@@ -946,6 +960,17 @@ func (a *App) artOutputs(s *artState, msgs []api.Message) ([]outFile, []outTask)
 	st.links.sweep()
 	for i, j := 0, len(tasks)-1; i < j; i, j = i+1, j-1 {
 		tasks[i], tasks[j] = tasks[j], tasks[i]
+	}
+	runs := outRuns(msgs)
+	for i := len(runs) - 1; i >= 0; i-- { // newest first, as the subagents
+		r := runs[i]
+		title := r.title
+		if title == "" {
+			title = i18n.T("outputs.dispatched", "Dispatched runs")
+		}
+		tasks = append(tasks, outTask{id: "run:" + r.runID, title: title, run: true, running: outRunActive(r.status),
+			failed: r.status == "failed", at: r.at, open: func() { a.openThread(r.threadID) },
+			output: func(m *outSubMemo) outTaskOut { return a.artRunOutputs(r, wsPath, m) }})
 	}
 	st.built, st.sig, st.files, st.tasks = true, sig, col.list(s.wsPath, true), tasks
 	return st.files, st.tasks

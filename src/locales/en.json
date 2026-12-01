@@ -6413,6 +6413,7 @@
         "attach": "Attach",
         "main": "Main",
         "subagents": "Subagents",
+        "dispatched": "Dispatched runs",
         "pick": "Show outputs of",
         "working": "Working…",
         "toggle": "Outputs and subtasks"

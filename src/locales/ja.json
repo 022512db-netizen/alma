@@ -6340,6 +6340,7 @@
         "attach": "入力欄に添付",
         "main": "メイン",
         "subagents": "サブエージェント",
+        "dispatched": "依頼したタスク",
         "pick": "表示する成果物",
         "working": "作業中…",
         "toggle": "成果物とサブタスク"
