@@ -163,6 +163,8 @@ struct AgentsHomeView: View {
     @State private var pin: (tab: String, working: Bool)?
     @State private var creatingWorkspace = false
     @State private var simulatorsShown = false
+    /// The computer's desktop, driven from the phone.
+    @State private var desktop: ScreenLiveModel?
     @State private var simulator: SimulatorDevice?
     @State private var editMode = EditMode.inactive
     /// The sidebar's heading has scrolled up out of sight.
@@ -268,6 +270,13 @@ struct AgentsHomeView: View {
                         Button("New Workspace", systemImage: "folder.badge.plus") { creatingWorkspace = true }
                             .disabled(agents?.connected != true || agents?.herdrOnline == false)
                         if let ws = current(snapshot) { muteButton(ws) }
+                        // The computer's whole screen, beside its simulators: a
+                        // desktop app the agent works on (WeChat DevTools, say)
+                        // is seen here (Discord: fengweilin).
+                        Button("Control Computer", systemImage: "display") {
+                            Haptics.selection()
+                            desktop = ScreenLiveModel(app: app, computer: agents?.primary?.scope)
+                        }
                         Button("Simulators", systemImage: "iphone") { simulatorsShown = true }
                         Divider()
                         Button(byWorkspace ? "Group by Status" : "Group by Workspace", systemImage: byWorkspace ? "circle.dotted" : "square.stack") {
@@ -288,6 +297,9 @@ struct AgentsHomeView: View {
             }
         }
         .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
+        .pageSheet(item: $desktop) { desktop in
+            ComputerSheet(live: desktop, link: nil) { self.desktop = nil }
+        }
         .background(RailProbe(rail: $rail))
         // Whether this Mac has boards, for the menu's Boards.
         .task(id: app.connectionGeneration) { await probeBoards() }

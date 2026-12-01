@@ -5,6 +5,7 @@
 
 package me.yetone.alma.agents
 
+import me.yetone.alma.artifacts.ScreenLiveModel
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -168,6 +169,8 @@ fun AgentsHomeView(workspaceID: String? = null) {
     var editing by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     val simulators = rememberSimulatorLaunch()
+    /** The computer's desktop, driven from the phone. */
+    var desktop by remember { mutableStateOf<ScreenLiveModel?>(null) }
     /** "chats" or "spaces" while that sort picker is open. */
     var newTabMenu by remember { mutableStateOf(false) }
     /** The agent whose workspace list is open, when no workspace is shown. */
@@ -602,6 +605,13 @@ fun AgentsHomeView(workspaceID: String? = null) {
                                 ) { creatingWorkspace = true },
                             )
                             current(snapshot)?.let { ws -> muteItem(agents, ws, scope)?.let { add(it) } }
+                            // The computer's whole screen, beside its simulators: a
+                            // desktop app the agent works on (WeChat DevTools, say)
+                            // is seen here, as on iOS (Discord: fengweilin).
+                            add(MenuItem("Control Computer", "display.menu") {
+                                Haptics.selection()
+                                desktop = ScreenLiveModel(app, agents?.primary?.scope)
+                            })
                             add(MenuItem("Simulators", "iphone") { simulators.pickerShown = true })
                             add(MenuItem.Divider)
                             add(
@@ -1058,6 +1068,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         )
     }
     SimulatorLauncher(simulators, devHook = workspaceID == null)
+    desktop?.let { d -> me.yetone.alma.artifacts.ComputerSheet(d, null) { desktop = null } }
 }
 
 /** A tab's row: swipe to close or pin it, or (leading) to handle it or put
