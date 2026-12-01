@@ -1006,6 +1006,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 
 	if len(snap.Workspaces) > 1 {
+		hdsWorkspaceBarHead(c, p)
 		a.hdsWorkspaceBar(c, p, sel, pid)
 	}
 	s.trayBlocked, s.trayDone = len(hdsUnits(needs)), hdsDoneUnread(list)
@@ -1107,6 +1108,19 @@ func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *he
 			a.hdsSpaceRows(c, p, sel, ws, items, tabIDs, project == nil, activeTab, now)
 		})
 	}
+}
+
+// hdsWorkspaceBarHead names the chips under it, in the list's own group
+// header (as Today): a wrap of bare names read as stray words, not as the
+// workspaces they filter to.
+func hdsWorkspaceBarHead(c *ui.Context, p *theme.Palette) {
+	label := i18n.T("herdr.sidebar.workspaces", "Workspaces")
+	if w3On() {
+		ui.Text(c, label).Shrink(0).Padding(8, 8, 3, 8).FontSize(11.5).LineHeight(17.0 / 11.5).
+			TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+		return
+	}
+	hdsGroupLabel(c, p, label, p.MutedForeground).Shrink(0).Padding(10, 8, 2, 8)
 }
 
 // hdsWorkspaceBar is WorkspaceBar: All and each space as chips, wrapped;
