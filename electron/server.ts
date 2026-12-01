@@ -694,6 +694,7 @@ import {
     startRecoveryTurn,
 } from './startupRecovery';
 import { captureInteractiveTurnSettings, inheritTurnSettings, type InheritableTurnSettings } from './turnSettingsInheritance';
+import { resumedRunWakesParent, type SubagentResumeTrigger } from './tools/subagentResumeMode';
 import {
     setBackgroundResumeHandler,
     setBackgroundConsumedHandler,
@@ -34622,7 +34623,11 @@ ${memoryList}`;
      * original parent tool-call slot. Returns a plain outcome instead of writing
      * to an HTTP response so it can be invoked headlessly (e.g. on app restart).
      */
-    private async resumeSubagentTaskById(taskId: string, abortSignal?: AbortSignal): Promise<{ ok: true; task: Record<string, unknown> } | { ok: false; status: number; error: string }> {
+    private async resumeSubagentTaskById(
+        taskId: string,
+        abortSignal?: AbortSignal,
+        trigger: SubagentResumeTrigger = 'user'
+    ): Promise<{ ok: true; task: Record<string, unknown> } | { ok: false; status: number; error: string }> {
         let threadId: string | undefined;
         let parentMessageId: string | undefined;
         let parentToolCallId: string | undefined;
@@ -34695,7 +34700,14 @@ ${memoryList}`;
                       }));
             const resumedPrompt = this.buildResumedTaskPrompt(originalTask, taskMessages);
 
-            const resumedTask = createTask(originalTask.description, resumedPrompt, originalTask.subagentType, originalTask.model, originalTask.id, false, {
+            const resumedTask = createTask(
+                originalTask.description,
+                resumedPrompt,
+                originalTask.subagentType,
+                originalTask.model,
+                originalTask.id,
+                resumedRunWakesParent(trigger),
+                {
                 agentProfileId: originalTask.agentProfileId,
                 agentProfileName: originalTask.agentProfileName,
                 agentExecutionMode: originalTask.agentExecutionMode,
@@ -34909,7 +34921,7 @@ ${memoryList}`;
                 // Stopped by the user, or never fight a live generation on this thread.
                 if (signal?.aborted || this.genHas('startup recovery', threadId)) break;
                 console.log(`[StartupRecovery] Auto-resuming interrupted subagent ${task.id} ("${task.description}") in thread ${threadId}`);
-                const outcome = await this.resumeSubagentTaskById(task.id, signal);
+                const outcome = await this.resumeSubagentTaskById(task.id, signal, 'startup');
                 if (outcome.ok) {
                     resumed.push(task.id);
                 } else {
