@@ -835,7 +835,10 @@ export class CronService {
 
     private async deliverFailureNotice(job: CronJobRecord, runId: string, reason: string): Promise<void> {
         const target = job.payload?.deliverTo;
-        if (!target) return;
+        if (!target) {
+            this.failureNoticeInThread(job, runId, reason);
+            return;
+        }
         let outcome: string;
         try {
             const platform = getDeliveryPlatform(job.payload);
@@ -846,6 +849,29 @@ export class CronService {
                 await deliver(target, `⚠️ Scheduled task "${job.name}" failed: ${reason}`);
                 outcome = '[Failure Notice Sent]';
             }
+        } catch (err) {
+            outcome = `[Failure Notice Failed] ${err instanceof Error ? err.message : String(err)}`;
+        }
+        this.annotateRun(job.id, runId, outcome);
+    }
+
+    /**
+     * A main-session job with no delivery target says it failed in the
+     * conversation it works for, where its replies would have gone (one
+     * try; a busy or deleted conversation gets none). Without it a main
+     * job's failure was silent outside Settings (yetone/alma-releases#789).
+     */
+    private failureNoticeInThread(job: CronJobRecord, runId: string, reason: string): void {
+        const threadId = job.payload?.threadId;
+        const post = this.postToThread;
+        if (job.executionMode !== 'main' || !threadId || !post || !databaseService.getThreadById(threadId)) return;
+        const run = this.runs.find(r => r.id === runId);
+        const meta: RoutineReplyMeta = { type: 'routine', jobId: job.id, runId, title: job.name, threadId: run?.threadId || threadId };
+        let outcome: string;
+        try {
+            outcome = post(threadId, `⚠️ Scheduled task "${job.name}" failed: ${reason}`, meta)
+                ? '[Failure Notice Sent]'
+                : '[Failure Notice Not Sent] The conversation was busy';
         } catch (err) {
             outcome = `[Failure Notice Failed] ${err instanceof Error ? err.message : String(err)}`;
         }

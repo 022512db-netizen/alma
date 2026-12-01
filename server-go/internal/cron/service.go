@@ -541,6 +541,7 @@ func (s *Service) deliverFailureNotice(t *task, job any, runID, reason string) {
 	payload := get(job, "payload")
 	target := get(payload, "deliverTo")
 	if !truthy(target) {
+		s.failureNoticeInThread(t, job, runID, reason)
 		return
 	}
 	var outcome string
@@ -555,6 +556,41 @@ func (s *Service) deliverFailureNotice(t *task, job any, runID, reason string) {
 		outcome = "[Failure Notice Sent]"
 	}
 	s.annotateRun(get(job, "id"), runID, outcome)
+}
+
+// failureNoticeInThread is the failure notice of a main-session job with no
+// delivery target: it goes into the conversation the job works for, where
+// its replies would have gone, as a routine card (one try; a conversation
+// that is busy or gone gets none). Without it a main job's failure was
+// silent outside Settings (yetone/alma-releases#789).
+func (s *Service) failureNoticeInThread(t *task, job any, runID, reason string) {
+	payload := get(job, "payload")
+	tid := toStr(get(payload, "threadId"))
+	if get(job, "executionMode") != "main" || !truthy(get(payload, "threadId")) || !s.threadExists(tid) {
+		return
+	}
+	side := s.runThreads[runID]
+	if side == "" {
+		side = tid
+	}
+	meta := jsonx.NewObject()
+	meta.Set("type", "routine")
+	set(meta, "jobId", get(job, "id"))
+	meta.Set("runId", runID)
+	set(meta, "title", get(job, "name"))
+	meta.Set("threadId", side)
+	text := fmt.Sprintf("⚠️ Scheduled task \"%s\" failed: %s", toStr(get(job, "name")), reason)
+	var o *jsonx.Object
+	var err error
+	t.await(func() { o, err = s.node(false, "post", "threadId", tid, "text", text, "meta", meta, "replyTo", undefined) })
+	switch {
+	case err != nil:
+		s.annotateRun(get(job, "id"), runID, "[Failure Notice Failed] "+err.Error())
+	case truthy(get(o, "id")):
+		s.annotateRun(get(job, "id"), runID, "[Failure Notice Sent]")
+	default:
+		s.annotateRun(get(job, "id"), runID, "[Failure Notice Not Sent] The conversation was busy")
+	}
 }
 
 // deliver awaits Node's Telegram/Discord send.

@@ -6226,6 +6226,12 @@ Environment:
                 process.exit(1);
             }
             if (body.payload.deliverTo) await validateDeliverTo(body.payload.deliverTo, body.payload.deliveryPlatform);
+            // A main job with no --thread-id runs in the conversation that
+            // asked for it (it used to fall to the heartbeat thread, or fail
+            // with "No threadId" when there was none; alma-releases#789).
+            if (body.executionMode === 'main' && !body.payload.threadId && process.env.ALMA_THREAD_ID) {
+                body.payload.threadId = process.env.ALMA_THREAD_ID;
+            }
             // Remember which conversation asked for this, so the job can point
             // back to it (time clues). Not a dispatch target — that is --thread-id.
             if (process.env.ALMA_THREAD_ID) body.payload.sourceThreadId = process.env.ALMA_THREAD_ID;

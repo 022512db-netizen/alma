@@ -21,7 +21,7 @@ alma cron list
 
 # Add a one-shot reminder (fires once, then remains disabled with run receipts)
 # Format: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--deliver-to CHAT_ID]
-alma cron add "Meeting reminder" at "20m" --mode main --prompt "Time for the meeting!"
+alma cron add "Meeting reminder" at "20m" --mode main --thread-id "$ALMA_THREAD_ID" --prompt "Time for the meeting!"
 
 # Add a recurring task with cron expression (defaults to your local IANA timezone)
 alma cron add "AI news digest" cron "0 9 * * *" --mode isolated --prompt "Search and summarize today's most important AI news, concise and clear" --deliver-to CHAT_ID

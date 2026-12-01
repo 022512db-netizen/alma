@@ -322,9 +322,17 @@ describe('one-shot cron lifecycle', () => {
             threadId: service['activeIsolatedGenerations'].get(job.id)!.threadId,
             message: { role: 'assistant', parts: [] },
         });
+        const post = vi.fn(() => 'posted');
+        service.setPostToThread(post);
         complete(job.id);
         await vi.advanceTimersByTimeAsync(0);
-        expect(service.getJobRuns(job.id)[0].error).toBe('Generation completed without a text result');
+        // A main job with no delivery target says so in its conversation (alma-releases#789).
+        expect(service.getJobRuns(job.id)[0].error).toBe('Generation completed without a text result [Failure Notice Sent]');
+        expect(post).toHaveBeenCalledWith(
+            'current-thread',
+            `⚠️ Scheduled task "${job.name}" failed: Generation completed without a text result`,
+            expect.objectContaining({ type: 'routine', jobId: job.id })
+        );
     });
     it('delivers a reminder whose final answer came through AttemptCompletion', async () => {
         // Discord (SSNQ): runs failed with "without a text result" and nothing reached the channel.
@@ -626,7 +634,7 @@ describe('one-shot cron lifecycle', () => {
         restarted['cleanupStuckGenerations']();
         await vi.advanceTimersByTimeAsync(0);
         const [run] = restarted.getJobRuns(kept.id);
-        expect(run.error).toBe('Backend restarted before completion was verified');
+        expect(run.error).toMatch(/^Backend restarted before completion was verified( \[Failure Notice Sent\])?$/);
         expect(run.completedAt).not.toBeNull();
         // The recovery turn carries no cron ids: the stop names only the run's own thread.
         expect(JSON.parse(mocks.send.mock.calls[0][0])).toEqual({ type: 'stop_generation', data: { threadId: side } });

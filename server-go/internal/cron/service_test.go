@@ -1370,3 +1370,28 @@ func TestSkippedByTheRunObserver(t *testing.T) {
 		t.Fatalf("observer end: %s", jsonx.MarshalString(last))
 	}
 }
+
+// A main job with no delivery target says it failed in its conversation,
+// as a routine card; it used to fail silently (alma-releases#789).
+func TestMainFailureNoticeGoesToItsConversation(t *testing.T) {
+	h := newHarness(t)
+	job := h.mustAdd(`{"name":"monthly report","scheduleType":"cron","schedule":"0 3 1 * *","executionMode":"main","payload":{"systemEvent":"Report","threadId":"current-thread"}}`)
+	h.runNow(job)
+	h.do(func(*task) { h.s.active[mapKey(job.Val("id"))].retryCount = 3 })
+	h.fail(h.active(job), "rate limited")
+	h.eventually("the notice", func() bool { return strings.HasSuffix(toStr(h.runError(job)), "[Failure Notice Sent]") })
+	var notice *jsonx.Object
+	for _, p := range h.opsOf("post") {
+		if strings.HasPrefix(toStr(p.Val("text")), "⚠️") {
+			notice = p
+		}
+	}
+	if notice == nil || notice.Val("threadId") != "current-thread" ||
+		notice.Val("text") != `⚠️ Scheduled task "monthly report" failed: [Failed after 3 retries] rate limited` ||
+		get(notice.Val("meta"), "type") != "routine" || get(notice.Val("meta"), "jobId") != job.Val("id") {
+		t.Fatalf("notice %v", notice)
+	}
+	if d := h.opsOf("deliver"); len(d) != 0 {
+		t.Fatalf("deliveries %d", len(d))
+	}
+}
