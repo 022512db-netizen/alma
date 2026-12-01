@@ -899,19 +899,18 @@ fun AgentToolCard(tool: HerdrToolCall) {
     var showSubagent by remember { mutableStateOf(false) }
     /** A subagent opens its own transcript rather than unfolding its prompt. */
     val subagentPane = if (tool.name == "Agent" || tool.name == "Task") paneID else null
-    val shape = RoundedCornerShape(Theme.Radius.code)
+    /** The icon's column and its gap: details line up under the name. */
+    val indent = 26.dp
 
-    Column(
-        Modifier.fillMaxWidth()
-            .background(Theme.Surface.code.copy(alpha = Theme.Surface.code.alpha * 0.6f), shape)
-            .border(0.5.dp, if (tool.isError) Theme.Text.destructive.copy(alpha = 0.35f) else Theme.Surface.separator, shape),
-    ) {
+    // A plain line, no card: what it opens to sits under the name, its code
+    // in blocks of their own.
+    Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth()
                 .clickable(remember { MutableInteractionSource() }, null) {
                     if (subagentPane != null) showSubagent = true else open = !open
                 }
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .padding(vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -927,14 +926,11 @@ fun AgentToolCard(tool: HerdrToolCall) {
             }
         }
         AnimatedVisibility(open, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
-            Column {
-                Box(Modifier.fillMaxWidth().height(0.5.dp).background(Theme.Surface.separator))
-                ToolDetail(tool, Modifier.padding(12.dp))
-            }
+            ToolDetail(tool, Modifier.padding(start = indent, top = 4.dp, bottom = 4.dp))
         }
         if (tool.resultImages.isNotEmpty()) {
             Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                Modifier.padding(start = indent, top = 4.dp, bottom = 4.dp).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 tool.resultImages.forEach { key(it.url) { RemoteImage(HerdrMedia.url(it.url), 200.dp) } }

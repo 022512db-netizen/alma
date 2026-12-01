@@ -902,16 +902,17 @@ struct AgentToolCard: View {
                     Spacer(minLength: 4)
                     status
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
+                .padding(.vertical, 5)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
+            // A plain line, no card: what it opens to sits under the name,
+            // its code in blocks of their own.
             if open {
-                Rectangle().fill(Theme.Surface.separator).frame(height: 0.5)
                 ToolDetail(tool: tool)
-                    .padding(12)
+                    .padding(.leading, Self.indent)
+                    .padding(.vertical, 4)
                     .transition(.opacity)
             }
             if !tool.resultImages.isEmpty {
@@ -919,19 +920,19 @@ struct AgentToolCard: View {
                     HStack {
                         ForEach(tool.resultImages, id: \.url) { RemoteImage(url: HerdrMedia.url(for: $0.url), maxHeight: 200) }
                     }
-                    .padding([.horizontal, .bottom], 12)
                 }
+                .padding(.leading, Self.indent)
+                .padding(.vertical, 4)
             }
         }
-        .background(Theme.Surface.code.opacity(0.6), in: RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous)
-                .strokeBorder(tool.isError ? Theme.Text.destructive.opacity(0.35) : Theme.Surface.separator, lineWidth: 0.5)
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .sheet(isPresented: $showSubagent) {
             if let subagentPane { AgentSubagentSheet(paneID: subagentPane, tool: tool) }
         }
     }
+
+    /// The icon's column and its gap: details line up under the name.
+    private static let indent: CGFloat = 26
 
     @ViewBuilder private var status: some View {
         if !tool.done {
