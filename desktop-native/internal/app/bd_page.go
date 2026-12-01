@@ -145,6 +145,9 @@ func (a *App) bdEntry(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		}
 	})
 	if b.Clicked() {
+		if id := bdBoardHere(st.boards, a.bdHere(st)); id != "" {
+			a.bdSelectOf(st, id)
+		}
 		a.navigate(bdRoute)
 	}
 }
@@ -638,7 +641,11 @@ func (a *App) bdPlaceField(c *ui.Context, p *theme.Palette, key string, f *bdFor
 			snap = s.State().Snapshot
 		}
 	}
-	items := bdPlaceItems(snap, f.place, card)
+	var projects []string
+	if st.host == herdr.LocalHostID {
+		projects = a.bdProjectDirs()
+	}
+	items := bdPlaceItems(snap, f.place, card, projects)
 	if st.host == herdr.LocalHostID {
 		items = append(items, tcSelItem{value: pick, label: i18n.T("board.placePick", "Choose folder…"), mt: 3.25})
 	}
@@ -661,7 +668,7 @@ func (a *App) bdPlaceField(c *ui.Context, p *theme.Palette, key string, f *bdFor
 // bdPlaceItems lists the places: (for a card) the board's, the
 // workspaces by name, then the folders chats run in, busiest first.
 // A value set elsewhere (the CLI, a closed workspace) stays listed.
-func bdPlaceItems(snap herdr.Snapshot, cur string, card bool) []tcSelItem {
+func bdPlaceItems(snap herdr.Snapshot, cur string, card bool, projects []string) []tcSelItem {
 	var items []tcSelItem
 	if card {
 		items = append(items, tcSelItem{value: "", label: i18n.T("board.placeBoard", "Same as the board")})
@@ -679,6 +686,13 @@ func bdPlaceItems(snap herdr.Snapshot, cur string, card bool) []tcSelItem {
 	for _, d := range hdsRecentFolders(snap) {
 		seen[d] = true
 		dirs = append(dirs, tcSelItem{value: d, label: herdr.ShortCwd(d)})
+	}
+	// Then the Alma projects', so the list is not empty without herdr.
+	for _, d := range projects {
+		if !seen[d] {
+			seen[d] = true
+			dirs = append(dirs, tcSelItem{value: d, label: herdr.ShortCwd(d)})
+		}
 	}
 	if cur = strings.TrimSpace(cur); cur != "" && !seen[cur] {
 		if w, d := bdPlace(cur); w != "" {
@@ -717,8 +731,9 @@ func (a *App) bdPickFolder(v *string) {
 	if !bdPickReady() {
 		return
 	}
+	win := a.win
 	go func() {
-		if path := bdPickDir(); path != "" {
+		if path := bdPickDir(win); path != "" {
 			a.update(func() { *v = path })
 		}
 	}()

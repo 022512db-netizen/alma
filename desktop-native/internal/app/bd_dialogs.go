@@ -21,8 +21,11 @@ const (
 
 func bdPickReady() bool { return mygo.App.IsReady() }
 
-func bdPickDir() string {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: true, CreateDirectories: true})
+// bdPickDir is the folder panel, a sheet on win: an app-modal panel run
+// from the board's dialog could stay hidden behind it and hang the app
+// (Discord: Sloan).
+func bdPickDir(win *mygo.Window) string {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Directory: true, CreateDirectories: true})
 	if err != nil || len(paths) == 0 {
 		return ""
 	}
@@ -86,7 +89,7 @@ func bdDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open 
 
 func (a *App) bdOpenNewBoard() {
 	st := a.bdSt()
-	st.form = bdForm{parallel: bdDefaultParallel}
+	st.form = bdForm{parallel: bdDefaultParallel, place: a.bdHere(st).place()}
 	st.newBoard, st.settings = true, false
 }
 
