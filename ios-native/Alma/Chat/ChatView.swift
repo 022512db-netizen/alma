@@ -115,6 +115,13 @@ struct ChatView: View {
     @Environment(\.personalChat) private var personalChat
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.chatHeaderInPage) private var chatHeaderInPage
+    /// Over Alma's home on a phone the chat's header is the page's own, as
+    /// the list's is (ThreadsView.headerInPage): in the bar, iOS 26 moves
+    /// the items in a layer of their own, and on a back swipe the back
+    /// button, title and circles followed the page half a beat behind
+    /// (Discord: Been, "对话页的顶栏也慢半拍").
+    private var headerInPage: Bool { chatHeaderInPage && !personalChat }
     /// Beside the back button on a phone: a dot and how many other chats
     /// finished a reply since they were last read (New Replies), so work
     /// done elsewhere shows from inside a chat (Discord: Been). Tapping it
@@ -151,7 +158,8 @@ struct ChatView: View {
         // Amp's header: the name in a glass capsule, and under it the
         // project, the model and the pin as marked tokens.
         TitleCapsule(title: ChatThread.displayTitle(model.title),
-                     maxWidth: Self.titleRoom(paneWidth: paneWidth, trailing: trailingButtons)
+                     maxWidth: headerInPage ? inPageTitleRoom
+                        : Self.titleRoom(paneWidth: paneWidth, trailing: trailingButtons)
                         - (titleOnLeading && otherUnseenReplies > 0 ? Self.repliesWidth : 0),
                      action: {
                          Haptics.selection()
@@ -175,6 +183,61 @@ struct ChatView: View {
                 .disabled(!app.status.isOnline || model.thread == nil)
             Button { showModelPicker = true } label: { Label("Change Model", systemImage: "cpu") }
         }
+    }
+
+    /// The header drawn in the page (`headerInPage`): back, the New
+    /// Replies count, the title capsule, then the subagents' and the
+    /// workspace's circles. The round glass of the list's header.
+    private var pageHeader: some View {
+        HStack(spacing: 8) {
+            headerCircle("Back", action: { dismiss() }) { Image(systemName: "chevron.left") }
+            backReplies
+            titleButton.fixedSize(horizontal: true, vertical: false)
+            Spacer(minLength: 0)
+            if model.hasSubagentCalls {
+                headerCircle("Subagents", action: { showSubagents = true }) { Image(systemName: "person.2") }
+            }
+            if showsWorkspaceButton {
+                headerCircle("Workspace", action: { showWorkspace = true }) {
+                    Image(systemName: "folder")
+                        .overlay(alignment: .topTrailing) {
+                            if model.workspace.hasChanges {
+                                Circle().fill(Theme.accent).frame(width: 6, height: 6).offset(x: 3, y: -2)
+                            }
+                        }
+                }
+            }
+        }
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .padding(.top, 2)
+        .padding(.bottom, 8)
+    }
+
+    private func headerCircle<Glyph: View>(_ label: LocalizedStringKey, action: @escaping () -> Void, @ViewBuilder glyph: () -> Glyph) -> some View {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            glyph()
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(Theme.Personal.ink)
+                .frame(width: 44, height: 44)
+                .personalGlass(Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel(label)
+    }
+
+    /// The capsule's room in `pageHeader`: the row less its gutters, the
+    /// back circle, the count beside it and each trailing circle, each
+    /// with its gap.
+    private var inPageTitleRoom: CGFloat {
+        guard paneWidth > 0 else { return 240 }
+        let circle: CGFloat = 44 + 8
+        let used = Theme.Spacing.gutter * 2 + circle + 8 + CGFloat(trailingButtons) * circle
+            + (otherUnseenReplies > 0 ? Self.repliesWidth : 0)
+        return max(120, paneWidth - used)
     }
 
     /// The circle buttons on the bar's trailing side: the workspace's, and
@@ -1117,61 +1180,67 @@ struct ChatView: View {
         .navigationTitle(personalChat ? "" : ChatThread.displayTitle(model.title))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            // ChatGPT-style: the title is the model switch. Alma's own
-            // conversation has her at the top instead. The capsule is its
-            // own glass: no shared bar platter behind it.
-            //
-            // On a phone it is a leading item, beside the back button, not
-            // the principal one: during a back swipe the bar's items hold
-            // still and fade while the principal slides off with the page,
-            // so the capsule left the back button behind and ran under the
-            // trailing glass (Discord: Been, "< 键貌似被分离出来了"). As a
-            // leading item the back button, capsule and trailing glass go
-            // together. Drawn where it was: the principal already sat flush
-            // against the back button. A leading item is offered next to no
-            // width, so the capsule takes its own (still capped by the
-            // room), and an empty principal keeps the bar from drawing the
-            // navigation title as text there.
-            ToolbarItem(placement: .topBarLeading) { backReplies }
-            if #available(iOS 26.0, *) {
-                ToolbarItem(placement: titleOnLeading ? .topBarLeading : .principal) { if !personalChat { placedTitle } }
-                    .sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(placement: titleOnLeading ? .topBarLeading : .principal) { if !personalChat { placedTitle } }
-            }
-            if titleOnLeading && !personalChat {
-                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                // Only once the chat has delegated: most never do.
-                if model.hasSubagentCalls {
-                    Button {
-                        Haptics.selection()
-                        showSubagents = true
-                    } label: {
-                        Image(systemName: "person.2")
-                    }
-                    .accessibilityLabel("Subagents")
+            if !headerInPage {
+                // ChatGPT-style: the title is the model switch. Alma's own
+                // conversation has her at the top instead. The capsule is its
+                // own glass: no shared bar platter behind it.
+                //
+                // On a phone it is a leading item, beside the back button, not
+                // the principal one: during a back swipe the bar's items hold
+                // still and fade while the principal slides off with the page,
+                // so the capsule left the back button behind and ran under the
+                // trailing glass (Discord: Been, "< 键貌似被分离出来了"). As a
+                // leading item the back button, capsule and trailing glass go
+                // together. Drawn where it was: the principal already sat flush
+                // against the back button. A leading item is offered next to no
+                // width, so the capsule takes its own (still capped by the
+                // room), and an empty principal keeps the bar from drawing the
+                // navigation title as text there.
+                ToolbarItem(placement: .topBarLeading) { backReplies }
+                if #available(iOS 26.0, *) {
+                    ToolbarItem(placement: titleOnLeading ? .topBarLeading : .principal) { if !personalChat { placedTitle } }
+                        .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: titleOnLeading ? .topBarLeading : .principal) { if !personalChat { placedTitle } }
                 }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                if showsWorkspaceButton {
-                    Button {
-                        Haptics.selection()
-                        showWorkspace = true
-                    } label: {
-                        Image(systemName: "folder")
-                            .overlay(alignment: .topTrailing) {
-                                // A quiet dot once this chat has written files.
-                                if model.workspace.hasChanges {
-                                    Circle().fill(Theme.accent).frame(width: 6, height: 6).offset(x: 3, y: -2)
-                                }
-                            }
+                if titleOnLeading && !personalChat {
+                    ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    // Only once the chat has delegated: most never do.
+                    if model.hasSubagentCalls {
+                        Button {
+                            Haptics.selection()
+                            showSubagents = true
+                        } label: {
+                            Image(systemName: "person.2")
+                        }
+                        .accessibilityLabel("Subagents")
                     }
-                    .accessibilityLabel("Workspace")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if showsWorkspaceButton {
+                        Button {
+                            Haptics.selection()
+                            showWorkspace = true
+                        } label: {
+                            Image(systemName: "folder")
+                                .overlay(alignment: .topTrailing) {
+                                    // A quiet dot once this chat has written files.
+                                    if model.workspace.hasChanges {
+                                        Circle().fill(Theme.accent).frame(width: 6, height: 6).offset(x: 3, y: -2)
+                                    }
+                                }
+                        }
+                        .accessibilityLabel("Workspace")
+                    }
                 }
             }
         }
+        .toolbar(headerInPage ? .hidden : .automatic, for: .navigationBar)
+        // …and a hidden bar takes the edge swipe back with it: keep it.
+        .background { if headerInPage { EdgeSwipeBack().frame(width: 0, height: 0) } }
+        .topBand { if headerInPage { pageHeader } }
         .sheet(isPresented: $showModelPicker) { ModelPickerView(threadId: model.thread?.id, threadModel: model.thread?.model, threadEffort: model.thread?.reasoningEffort) }
         .renameThreadSheet($rename)
         .sheet(isPresented: $showSubagents) { SubagentListSheet(threadId: model.threadId).environment(model) }
@@ -1520,4 +1589,10 @@ struct ReplyFlash: View {
             .animation(.timingCurve(0.23, 1, 0.32, 1, duration: on ? 0.16 : 0.28), value: on)
             .allowsHitTesting(false)
     }
+}
+
+extension EnvironmentValues {
+    /// Set on a chat pushed over Alma's home on a phone, where the pages
+    /// draw their own headers (ChatView.headerInPage).
+    @Entry var chatHeaderInPage = false
 }

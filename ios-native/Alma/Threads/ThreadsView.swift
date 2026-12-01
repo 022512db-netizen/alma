@@ -481,6 +481,7 @@ struct ThreadsView: View {
             AgentRoute.page(for: id)
         } else {
             ChatView(model: app.threadModel(for: id))
+                .environment(\.chatHeaderInPage, headerInPage)
         }
     }
 
@@ -2215,41 +2216,90 @@ enum ThreadLater {
 
 
 /// The edge swipe back on a page that hides its navigation bar: UIKit's own
-/// delegate for the gesture turns it down whenever the bar is hidden, so
-/// while the page is on screen the gesture asks this one instead (any page
-/// to go back to, and no push or pop already under way), and gets its own
-/// back once the page goes.
-private struct EdgeSwipeBack: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> Controller { Controller() }
-    func updateUIViewController(_ controller: Controller, context: Context) {}
+/// edge recognizer never even gets the touch while the bar is hidden.
+///
+/// A view in the page finds its navigation controller up the responder
+/// chain once it's in a window and gives it, once and for good, a pan of
+/// its own from the left edge (`Delegate`), armed only while the bar is
+/// hidden; with the bar showing UIKit's own swipe does the work. The earlier
+/// per-page delegate on UIKit's recognizer left the chat over the list
+/// without a swipe back at all (Discord: Been).
+struct EdgeSwipeBack: UIViewRepresentable {
+    func makeUIView(context: Context) -> Probe { Probe() }
+    func updateUIView(_ view: Probe, context: Context) { view.install() }
 
-    final class Controller: UIViewController, UIGestureRecognizerDelegate {
-        private weak var nav: UINavigationController?
-        private weak var previous: UIGestureRecognizerDelegate?
-
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            guard let nav = navigationController, let edge = nav.interactivePopGestureRecognizer else { return }
-            if edge.delegate !== self {
-                previous = edge.delegate
-                edge.delegate = self
-            }
-            self.nav = nav
+    final class Probe: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            install()
         }
 
-        override func viewWillDisappear(_ animated: Bool) {
-            super.viewWillDisappear(animated)
-            restore()
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            install()
         }
 
-        private func restore() {
-            guard let edge = nav?.interactivePopGestureRecognizer, edge.delegate === self else { return }
-            edge.delegate = previous
+        func install() {
+            guard window != nil else { return }
+            var next: UIResponder? = self
+            while let r = next, !(r is UINavigationController) { next = r.next }
+            guard let nav = next as? UINavigationController else { return }
+            Delegate.install(on: nav)
+        }
+    }
+
+    /// With the bar hidden UIKit's own edge recognizer never gets the touch
+    /// at all, whatever its delegate says; so the swipe is a pan of ours on
+    /// the navigation view, from the left edge, that drives UIKit's own
+    /// interactive pop (the same transition, the same follow-the-finger).
+    @MainActor final class Delegate: NSObject, UIGestureRecognizerDelegate {
+        private static var key: UInt8 = 0
+        weak var nav: UINavigationController?
+        private var pan: UIPanGestureRecognizer?
+        /// How far in from the left edge a swipe back may start.
+        private let edgeWidth: CGFloat = 28
+
+        static func install(on nav: UINavigationController) {
+            guard let edge = nav.interactivePopGestureRecognizer, let view = edge.view else { return }
+            if objc_getAssociatedObject(nav, &key) is Delegate { return }
+            let mine = Delegate()
+            mine.nav = nav
+            objc_setAssociatedObject(nav, &key, mine, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            guard let targets = edge.value(forKey: "targets") as? [NSObject],
+                  let target = targets.first?.value(forKey: "target") as AnyObject? else { return }
+            let pan = UIPanGestureRecognizer(target: target, action: NSSelectorFromString("handleNavigationTransition:"))
+            pan.maximumNumberOfTouches = 1
+            pan.delegate = mine
+            view.addGestureRecognizer(pan)
+            mine.pan = pan
         }
 
-        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        private var armed: Bool {
             guard let nav else { return false }
-            return nav.viewControllers.count > 1 && nav.transitionCoordinator == nil
+            return nav.isNavigationBarHidden && nav.viewControllers.count > 1 && nav.transitionCoordinator == nil
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard armed, let view = g.view else { return false }
+            return touch.location(in: view).x <= edgeWidth
+        }
+
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard armed, let pan = g as? UIPanGestureRecognizer else { return false }
+            let v = pan.velocity(in: pan.view)
+            return v.x > 0 && abs(v.x) > abs(v.y)
+        }
+
+        // A swipe from the edge wins over the page's own scrolling.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other is UIPanGestureRecognizer && other.view is UIScrollView
+        }
+
+        // The chat's own drag (the one that lets go of the stream's bottom)
+        // starts sooner than a pan does, and would keep this one from ever
+        // being asked to begin: from the edge they both run.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            !(other is UIPanGestureRecognizer && other.view is UIScrollView)
         }
     }
 }

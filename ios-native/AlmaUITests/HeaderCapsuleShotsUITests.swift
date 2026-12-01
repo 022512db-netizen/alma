@@ -178,6 +178,83 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
         XCTAssertTrue(chats.isHittable, "Back didn't return to Alma's home")
     }
 
+    /// A chat opened over Alma's home draws its header in the page too, its
+    /// bar hidden: back, the title capsule and the trailing circles on one
+    /// line that moves with the messages on a back swipe instead of half a
+    /// beat behind them (Discord: Been, "对话页的顶栏也慢半拍"). A swipe let go
+    /// halfway leaves it where it was; a full one goes back to the list.
+    /// With DESIGN_SHOTS_DIR, `swiping` marks the finger down for a
+    /// host-side screenshot loop.
+    func testChatHeaderInPageOverHome() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_THREADS_PERSONAL": "1"]
+        app.launch()
+        let chats = app.buttons.matching(NSPredicate(format: "label IN {'Chats and search', '对话和搜索'}")).firstMatch
+        XCTAssertTrue(chats.waitForExistence(timeout: 15), "no Chats button on Alma's home")
+        chats.tap()
+        let row = app.staticTexts["Why is Friday's TestFlight build missing"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the list didn't open")
+        row.tap()
+        sleep(3)
+        let window = app.windows.firstMatch
+        let screen = window.frame
+        func header(_ when: String) -> (back: CGRect, title: CGRect, trailing: [CGRect])? {
+            let back = app.buttons.matching(NSPredicate(format: "label IN {'Back', '返回'}")).allElementsBoundByIndex
+                .filter { $0.exists && $0.isHittable && screen.intersects($0.frame) }.first
+            guard let back else { XCTFail("\(when): no back button in the chat"); return nil }
+            let line = app.buttons.allElementsBoundByIndex
+                .filter { $0.exists && screen.intersects($0.frame) && abs($0.frame.midY - back.frame.midY) < 12 }
+            note("chat-in-page \(when): bars \(app.navigationBars.count) \(line.map { "\($0.label)@\(Int($0.frame.minX))-\(Int($0.frame.maxX)),\(Int($0.frame.minY))h\(Int($0.frame.height))" })")
+            shot("chat-in-page-\(when)")
+            guard let title = line.filter({ $0.frame.minX > back.frame.maxX && $0.frame.width > 90 }).max(by: { $0.frame.width < $1.frame.width })
+            else { XCTFail("\(when): no title capsule beside the back button"); return nil }
+            let trailing = line.filter { $0.frame.minX >= title.frame.maxX }.map { $0.frame }
+            XCTAssertFalse(app.navigationBars.firstMatch.exists && app.navigationBars.firstMatch.isHittable
+                           && app.navigationBars.firstMatch.frame.height > 20, "\(when): the chat still shows the system bar")
+            XCTAssertEqual(title.frame.midY, back.frame.midY, accuracy: 3, "\(when): the title is off the back button's line")
+            XCTAssertLessThan(title.frame.minX - back.frame.maxX, 24, "\(when): the title stands apart from the back button")
+            XCTAssertFalse(trailing.isEmpty, "\(when): no subagents/workspace circle")
+            if let first = trailing.map(\.minX).min() {
+                XCTAssertLessThanOrEqual(title.frame.maxX, first - 8, "\(when): the title runs under the trailing circles")
+            }
+            return (back.frame, title.frame, trailing)
+        }
+        guard let before = header("opened") else { return }
+        let marker = dir.map { URL(fileURLWithPath: $0).appendingPathComponent("swiping") }
+        for (round, (reach, hold)) in zip(1..., [(0.36, 0.3), (0.4, 2.0)] as [(CGFloat, TimeInterval)]) {
+            if let marker { FileManager.default.createFile(atPath: marker.path, contents: Data("chat-\(round)".utf8)) }
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: reach, dy: 0.5)),
+                       withVelocity: .slow, thenHoldForDuration: hold)
+            if let marker { try? FileManager.default.removeItem(at: marker) }
+            sleep(3)
+            guard let after = header("cancelled-\(round)") else { return }
+            XCTAssertEqual(after.back.minX, before.back.minX, accuracy: 1, "round \(round): the back button moved")
+            XCTAssertEqual(after.title.minX, before.title.minX, accuracy: 1, "round \(round): the title moved")
+            XCTAssertEqual(after.title.width, before.title.width, accuracy: 1, "round \(round): the title came back another size")
+        }
+        // The edge swipe, its bar hidden, still goes back to the list.
+        if let marker { FileManager.default.createFile(atPath: marker.path, contents: Data("chat-back".utf8)) }
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 2)
+        if let marker { try? FileManager.default.removeItem(at: marker) }
+        let gear = app.buttons.matching(NSPredicate(format: "label IN {'Settings', '设置'}")).firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 5) && gear.isHittable, "the edge swipe didn't go back to the list")
+        // And the back circle does too.
+        row.tap()
+        sleep(2)
+        let back = app.buttons.matching(NSPredicate(format: "label IN {'Back', '返回'}")).allElementsBoundByIndex
+            .filter { $0.exists && $0.isHittable && screen.intersects($0.frame) }.first
+        XCTAssertNotNil(back, "no back button in the chat again")
+        back?.tap()
+        XCTAssertTrue(gear.waitForExistence(timeout: 5), "Back didn't return to the list")
+        sleep(1)
+        XCTAssertTrue(gear.isHittable, "Back didn't return to the list")
+        shot("chat-in-page-back-to-list")
+    }
+
     /// The list over Alma's home titled with a computer's name, the road's
     /// globe beside it, and herdr on the Mac: the leading group (back, gear,
     /// name) leaves the trailing buttons their room, before and after swipes
