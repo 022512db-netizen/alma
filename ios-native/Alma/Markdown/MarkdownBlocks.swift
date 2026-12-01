@@ -434,7 +434,10 @@ struct CodeBlockView: View {
             .padding(.vertical, 6)
             Theme.Surface.codeEdge.frame(height: 0.5)
             ScrollView(.horizontal, showsIndicators: false) {
+                // Its full height: in a horizontal ScrollView the text was
+                // proposed too little and lost its last line to "…".
                 HighlightedCode(code: p.code, language: p.lang, streaming: streaming)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(12)
             }
         }
