@@ -335,3 +335,11 @@ func (n *webViewNative) TogglePictureInPicture() {
 func (n *webViewNative) PictureInPictureActive(cb func(bool)) {
 	n.web.PictureInPictureActive(cb)
 }
+
+// NewDetachedWebViewForTest is a web view in no window, for headless
+// tests that place one (alma patch): IsDestroyed is false, Page is nil.
+func NewDetachedWebViewForTest() *WebView {
+	w := &Window{}
+	w.pg = &Page{w: w}
+	return &WebView{w: w}
+}

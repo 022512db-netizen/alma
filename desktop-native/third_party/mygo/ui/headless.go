@@ -873,3 +873,13 @@ func (t *Tester) Focused(s string) bool {
 	}
 	return false
 }
+
+// PlacedWebViews lists the web views the last frame placed, bottom to
+// top as the host stacks them, and whether each is inert (alma patch,
+// for tests).
+func (t *Tester) PlacedWebViews() (views []NativeWebView, inert []bool) {
+	for _, v := range t.h.webViews {
+		views, inert = append(views, v.v), append(inert, v.inert)
+	}
+	return views, inert
+}
