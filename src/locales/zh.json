@@ -5999,8 +5999,8 @@
             "failed": "无法关闭：{{error}}"
         },
         "setup": {
-            "missing": "未安装 Herdr Core",
-            "install": "安装 Herdr Core",
+            "missing": "Herdr Core 尚未安装",
+            "install": "立即安装",
             "start": "启动 herdr",
             "installing": "正在安装 Herdr Core…",
             "starting": "正在启动 herdr…"
