@@ -801,6 +801,12 @@ func (t *Tester) Command(name string) {
 	t.send(platform.SurfaceEvent{Kind: platform.SurfaceCommand, Text: name})
 }
 
+// CommandEnabled reports whether the menus would offer the edit command
+// name, as macOS asks before a menu item or its key equivalent acts.
+func (t *Tester) CommandEnabled(name string) bool {
+	return t.rt.event(platform.SurfaceEvent{Kind: platform.SurfaceCommandEnabled, Text: name})
+}
+
 // TextCaret returns where input methods compose, and whether one would:
 // the caret of the focused text input, or of an element's TextCaret, and
 // not while it turned them off (InputMethod).

@@ -402,6 +402,13 @@ func (a *App) msgSelPill(c *ui.Context, p *theme.Palette, st *msgSelToolbar, ts 
 			return b.Clicked()
 		}
 		pill.Children(func() {
+			// Copy, as the pill's first action (Discord: Sloan): Cmd+C and
+			// the context menu copy too, but nothing on screen said so. The
+			// selection stays, as after Cmd+C.
+			if button("copy", luCopy, i18n.T("chat.messageMenu.copy", "Copy")) {
+				c.WriteClipboard(st.text)
+				st.open, st.dismissed = false, st.sig
+			}
 			if button("cite", tkQuoteIcon, i18n.T("chat.reply.quote", "Quote")) { // ct_cite.go
 				threadID, msgID, text, parts := st.threadID, st.msgID, st.text, st.parts
 				done()
