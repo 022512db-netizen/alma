@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
 import http from 'http';
+import { HerdrCoreClient } from './core-client';
 import { HerdrClient, HerdrRpcError, herdrSocketCandidates, herdrSocketPath, ipcPath, setHerdrCallRelay, socketPresent } from './client';
 
 const home = os.homedir();
@@ -60,6 +61,33 @@ describe('ipcPath', () => {
         if (process.platform === 'win32') fs.writeFileSync(sock, '1:1');
         try {
             expect(await new HerdrClient(() => [sock]).call('ping', {}, 5_000)).toEqual({ ok: true });
+        } finally {
+            server.close();
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('call deadline', () => {
+    // alma-releases#794: Node busy past a read's deadline took the answer
+    // waiting in the socket for a timeout, and the hub said herdr stopped.
+    it('takes an answer that arrived while Node was busy past the deadline', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-late-'));
+        const sock = path.join(dir, 'core.sock');
+        const server = net.createServer(conn =>
+            conn.on('data', d => {
+                const id = JSON.parse(String(d)).id;
+                conn.write(JSON.stringify({ jsonrpc: '2.0', id, result: { ok: true } }) + '\n');
+                // The answer is in the socket; the loop stays busy past the deadline.
+                const until = Date.now() + 150;
+                while (Date.now() < until) {
+                    /* busy */
+                }
+            })
+        );
+        await new Promise<void>(resolve => server.listen(ipcPath(sock), resolve));
+        try {
+            expect(await new HerdrCoreClient(() => [sock]).call('terminal.list', {}, 50)).toEqual({ ok: true });
         } finally {
             server.close();
             fs.rmSync(dir, { recursive: true, force: true });
@@ -146,4 +174,3 @@ describe('HerdrClient through the Go relay', () => {
         }
     });
 });
-

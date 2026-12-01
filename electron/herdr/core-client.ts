@@ -175,7 +175,9 @@ export class HerdrCoreClient {
                 if (err) reject(err);
                 else resolve(value);
             };
-            const timer = setTimeout(() => finish(new HerdrRpcError('timeout', `${method} timed out`)), timeoutMs);
+            // The check phase runs after the poll phase: an answer that came in
+            // while Node was busy past the deadline is read before this gives up.
+            const timer = setTimeout(() => setImmediate(() => finish(new HerdrRpcError('timeout', `${method} timed out`))), timeoutMs);
             conn.setEncoding('utf8');
             conn.on('connect', () => conn.write(JSON.stringify({ jsonrpc: '2.0', id: ++this.seq, method, params: params ?? {} }) + '\n'));
             conn.on('data', chunk => {

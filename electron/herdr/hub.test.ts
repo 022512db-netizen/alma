@@ -161,6 +161,66 @@ describe('HerdrHub', () => {
         expect(client.socket).toBe(live);
     });
 
+    it('stays online through reads that time out for a moment, and goes offline once they keep failing (alma-releases#794)', async () => {
+        vi.useFakeTimers();
+        // Reported by @0xcb198609 on X: one slow read put up "herdr isn't
+        // running" and a Start button beside a Herdr Core that was up.
+        let fail: Error | null = null;
+        const client = {
+            socket: __filename,
+            sockets: () => [__filename],
+            snapshot: vi.fn(async () => {
+                if (fail) throw fail;
+                return pane('idle');
+            }),
+            subscribe: vi.fn(() => () => {}),
+        } as unknown as HerdrClient;
+        const hub = new HerdrHub(client);
+        const got: HerdrHubMessage[] = [];
+        hub.join(m => got.push(m));
+        hub.start();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(hub.isOnline()).toBe(true);
+
+        fail = new Error('session.snapshot timed out');
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(hub.isOnline()).toBe(true);
+        expect(hub.currentSnapshot()).not.toBeNull();
+        fail = null;
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(hub.isOnline()).toBe(true);
+        expect(got.filter(m => m.type === 'herdr' && !m.online)).toHaveLength(0);
+
+        // Failing on and on: herdr is gone after all.
+        fail = new Error('session.snapshot timed out');
+        await vi.advanceTimersByTimeAsync(20_000);
+        hub.stop();
+        expect(hub.isOnline()).toBe(false);
+        expect(hub.whyOffline()).toContain('timed out');
+    });
+
+    it('goes offline at once when herdr refuses the connection', async () => {
+        vi.useFakeTimers();
+        let fail: Error | null = null;
+        const client = {
+            socket: __filename,
+            sockets: () => [__filename],
+            snapshot: vi.fn(async () => {
+                if (fail) throw fail;
+                return pane('idle');
+            }),
+            subscribe: vi.fn(() => () => {}),
+        } as unknown as HerdrClient;
+        const hub = new HerdrHub(client);
+        hub.start();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(hub.isOnline()).toBe(true);
+        fail = new Error(`connect ECONNREFUSED ${__filename}`);
+        await vi.advanceTimersByTimeAsync(2_000);
+        hub.stop();
+        expect(hub.isOnline()).toBe(false);
+    });
+
     it('says where it looked when herdr has no socket', async () => {
         vi.useFakeTimers();
         const missing = path.join(os.homedir(), '.config', 'herdr-missing', 'herdr.sock');

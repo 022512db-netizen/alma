@@ -91,6 +91,15 @@ class EventStream {
 
 const POLL_MS = 2_000;
 const IDLE_POLL_MS = 10_000;
+/**
+ * How long reads may keep failing, with herdr's socket still there, before
+ * an online hub says herdr stopped. One read that timed out (Node busy for
+ * a moment, herdr slow to answer) put up "herdr isn't running" and a Start
+ * button beside a Herdr Core that was up (alma-releases#794). A refused or
+ * missing socket is a stopped herdr at once.
+ */
+const OFFLINE_GRACE_MS = 15_000;
+const RETRY_MS = 1_000;
 const DEBOUNCE_MS = 80;
 
 /**
@@ -162,6 +171,8 @@ export class HerdrHub {
     private events = new EventStream();
     private coreEvents = new EventStream();
     private refreshing = false;
+    /** When reads began failing while online with herdr's socket in place (OFFLINE_GRACE_MS). */
+    private failingSince: number | null = null;
     /** A kick came while a refresh was out: its read may predate the change, so read again after it. */
     private kickedMidRefresh = false;
     private stopped = true;
@@ -253,11 +264,21 @@ export class HerdrHub {
             ]);
             if (this.stopped) return;
             if (!old.snap && !core?.snap) {
+                const stopped = (old.missing || old.refused) && (!core || core.missing || core.refused);
+                if (this.online && !stopped) {
+                    this.failingSince ??= Date.now();
+                    if (Date.now() - this.failingSince < OFFLINE_GRACE_MS) {
+                        this.schedulePoll(RETRY_MS);
+                        return;
+                    }
+                }
+                this.failingSince = null;
                 // Herdr.app not installed isn't worth a word; it failing is.
                 this.setOnline(false, [old.reason, core?.missing ? '' : core?.reason].filter(Boolean).join(' · '));
                 this.schedulePoll(old.missing && (!core || core.missing) ? IDLE_POLL_MS : POLL_MS);
                 return;
             }
+            this.failingSince = null;
             this.backendsOnline = { herdr: !!old.snap, core: !!core?.snap };
             this.setOnline(true);
             const stopped = () => this.stopped;
@@ -409,21 +430,25 @@ async function read<T>(
     backend: Pick<Backend<unknown>, 'socket' | 'sockets'>,
     name: string,
     snapshot: () => Promise<T>
-): Promise<{ snap: T | null; reason?: string; missing?: boolean }> {
+): Promise<{ snap: T | null; reason?: string; missing?: boolean; refused?: boolean }> {
     const current = backend.socket;
     const sockets = [current, ...backend.sockets().filter(s => s !== current)].filter(s => socketPresent(s));
     if (!sockets.length) return { snap: null, missing: true, reason: `No ${name} socket at ${backend.sockets().map(tilde).join(', ')}` };
     let failure = '';
+    // Every socket refused the connection (or went away): nothing listens.
+    let refused = true;
     for (const socket of sockets) {
         backend.socket = socket;
         try {
             return { snap: await snapshot() };
         } catch (err) {
-            failure ||= `${name} at ${tilde(socket)} didn't answer: ${err instanceof Error ? err.message : String(err)}`;
+            const message = err instanceof Error ? err.message : String(err);
+            failure ||= `${name} at ${tilde(socket)} didn't answer: ${message}`;
+            if (!/\b(ECONNREFUSED|ENOENT)\b/.test(message)) refused = false;
         }
     }
     backend.socket = current;
-    return { snap: null, reason: failure };
+    return { snap: null, reason: failure, refused };
 }
 
 const tilde = (p: string): string => (p.startsWith(os.homedir()) ? `~${p.slice(os.homedir().length)}` : p);

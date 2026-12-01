@@ -82,7 +82,8 @@ func (s *Service) getSetup(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 		httpx.JSON(w, r, http.StatusOK, o)
 		return nil
 	}
-	h := s.session(r)
+	h, cancel := s.readSession(r)
+	defer cancel()
 	out, has, _, err := h.setup("state")
 	if err != nil {
 		return hubFailed(w, r, err)

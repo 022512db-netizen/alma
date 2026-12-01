@@ -47,7 +47,16 @@ var (
 	errHubDefer = errors.New("herdr: defer to Node")
 	// errHubGone: the bridge failed after a write.
 	errHubGone = errors.New("herdr: Node's herdr service is unreachable")
+	// errHubSlow: a status read ran past its deadline (readSession). Node
+	// is stalled, so deferring to it would hang the request the same way.
+	errHubSlow = errors.New("herdr: Node's herdr service did not answer in time")
 )
+
+// statusReadDeadline bounds GET /api/herdr/info and /api/herdr/setup: past
+// it they answer 503 herdr_unverified rather than hold the client with
+// nothing (alma-releases#794: both hung past a 12 s client deadline while
+// Herdr Core was up). info's ping has 3 s of its own; a var for tests.
+var statusReadDeadline = 8 * time.Second
 
 // hubError is an error thrown in Node (svc.call) or by the ported code:
 // rpc for a HerdrRpcError, message is err.message, text String(err).
@@ -95,8 +104,18 @@ func (s *Service) session(r *http.Request) *hubSession {
 	return &hubSession{s: s, ctx: context.WithoutCancel(r.Context())}
 }
 
+// readSession is a session for a status read: every op shares one
+// deadline, and one past it is errHubSlow. cancel releases it.
+func (s *Service) readSession(r *http.Request) (*hubSession, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), statusReadDeadline)
+	return &hubSession{s: s, ctx: ctx}, cancel
+}
+
 func (h *hubSession) op(op string, args *jsonx.Object, write bool) (*jsonx.Object, error) {
 	o, found, err := h.s.Hub(h.ctx, op, args)
+	if err != nil && !write && errors.Is(h.ctx.Err(), context.DeadlineExceeded) {
+		return nil, errHubSlow
+	}
 	if err != nil {
 		if !h.wrote && (!write || notSent(err)) {
 			return nil, errHubDefer
@@ -293,6 +312,10 @@ func hubFailed(w http.ResponseWriter, r *http.Request, err error) error {
 	case errors.Is(err, errHubGone):
 		rpcError(w, r, 502, "herdr_unavailable", "Alma's server could not reach herdr")
 		return nil
+	case errors.Is(err, errHubSlow):
+		// Not "offline": nobody could tell. Clients retry a 5xx.
+		rpcError(w, r, http.StatusServiceUnavailable, "herdr_unverified", "Alma couldn't check on herdr in time")
+		return nil
 	}
 	var he *hubError
 	if !errors.As(err, &he) {
@@ -384,7 +407,8 @@ func (s *Service) info(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 		httpx.JSON(w, r, 200, o)
 		return nil
 	}
-	h := s.session(r)
+	h, cancel := s.readSession(r)
+	defer cancel()
 	st, err := h.state(false, false, true)
 	if err != nil {
 		return hubFailed(w, r, err)
