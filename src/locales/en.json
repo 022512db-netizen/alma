@@ -3726,6 +3726,8 @@
             "spaceName": "Workspace name",
             "spaceRename": "Rename",
             "spaceMove": "Workspace",
+            "filterAdd": "Add {{name}} to the filter",
+            "filterDrop": "Take {{name}} out of the filter",
             "autoSettleOn": "Mark Done when inactive",
             "autoSettleOff": "Don't mark Done when inactive",
             "shareAsImage": "Share as image…",

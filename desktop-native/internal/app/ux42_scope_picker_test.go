@@ -3,6 +3,9 @@ package app
 import (
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
@@ -76,5 +79,73 @@ func TestUx42ScopePicker(t *testing.T) {
 	a.ux42Pick("", false)
 	if len(ids()) != 5 || ux42.open {
 		t.Fatalf("all: %v", ids())
+	}
+}
+
+// A project row's box adds it to the filter without Shift and keeps the
+// list open; the row itself still keeps to that one project (Discord: EC).
+func TestUx42CheckboxPicksSeveral(t *testing.T) {
+	old := cvLocalPath
+	dir := t.TempDir()
+	cvLocalPath = func() string { return filepath.Join(dir, "ls.json") }
+	t.Cleanup(func() { cvLocalPath = old; ux39Scope, ux39Loaded = "", false; ux42 = ux42State{} })
+	ux39Scope, ux39Loaded = "", true
+
+	sp := func(s string) *string { return &s }
+	a, _ := liveApp()
+	a.settingsTree = map[string]any{}
+	a.current = ""
+	a.sb.workspaces = []api.Workspace{{ID: "p", Name: "Atlas"}, {ID: "q", Name: "Beacon"}, {ID: "r", Name: "Comet"}}
+	a.threads = []api.Thread{
+		{ID: "a", Title: "Atlas notes", WorkspaceID: sp("p")},
+		{ID: "b", Title: "Beacon notes", WorkspaceID: sp("q")},
+		{ID: "c", Title: "Comet notes", WorkspaceID: sp("r")},
+	}
+	a.sidebarShown = true
+	a.sbTouch()
+	tt := ui.NewTester(a.View, 1100, 760)
+	tt.SetScale(2)
+	frames := func() {
+		for i := 0; i < 20; i++ {
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	frames()
+	if err := tt.Click("Workspaces and projects"); err != nil {
+		t.Fatal(err)
+	}
+	frames()
+	if err := tt.Click("Add Atlas to the filter"); err != nil {
+		t.Fatal(err)
+	}
+	frames()
+	if err := tt.Click("Add Beacon to the filter"); err != nil {
+		t.Fatal(err)
+	}
+	frames()
+	revealShot(tt, "ux42-check")
+	if !ux42.open {
+		t.Fatal("the box closed the list")
+	}
+	if !a.ux39In("p") || !a.ux39In("q") || a.ux39In("r") {
+		t.Fatalf("scope %v", a.ux39Scopes())
+	}
+	if err := tt.Click("Take Atlas out of the filter"); err != nil {
+		t.Fatal(err)
+	}
+	frames()
+	if a.ux39In("p") || !a.ux39In("q") || !ux42.open {
+		t.Fatalf("dropped: %v open %v", a.ux39Scopes(), ux42.open)
+	}
+	rs := tt.FindAll("Comet") // the list's row, drawn over the sidebar's
+	if len(rs) == 0 {
+		t.Fatal("no Comet row")
+	}
+	r := rs[len(rs)-1]
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2) // the row: one project, closes
+	frames()
+	if ux42.open || a.ux39Active() != "r" {
+		t.Fatalf("row click: open %v scope %v", ux42.open, a.ux39Scopes())
 	}
 }

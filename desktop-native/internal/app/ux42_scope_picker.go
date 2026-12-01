@@ -304,6 +304,10 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 								ui.Text(c, tag).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Shrink(0)
 							}
 						}
+						if isProject && cur == nil {
+							acted = a.ux42Check(c, p, id, name, on, hov || i == st.hi || !all)
+							return
+						}
 						op := float32(0)
 						if on {
 							op = 1
@@ -345,6 +349,41 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 	if open && !shown {
 		st.open = false
 	}
+}
+
+// ux42Check is a project row's box: a click adds the project to the
+// filter or drops it, and the list stays open, as Shift+click does; the
+// row itself still keeps to that one project. Shift+click alone hid
+// picking several (Discord: EC). The empty box shows on the row under the
+// pointer and on every row once some are picked. It reports whether it
+// was clicked.
+func (a *App) ux42Check(c *ui.Context, p *theme.Palette, id, name string, on, show bool) bool {
+	label := i18n.T("sidebar.contextMenu.filterAdd", "Add {{name}} to the filter", "name", name)
+	if on {
+		label = i18n.T("sidebar.contextMenu.filterDrop", "Take {{name}} out of the filter", "name", name)
+	}
+	b := ui.ButtonBase(c.Key("ux42-chk-"+id)).Size(19.5, 19.5).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Label(label).Tooltip(label)
+	hov := b.Hovered()
+	b.Children(func() {
+		box := ui.Box(c).Size(13, 13).Radius(3.25).Justify(ui.Center).AlignItems(ui.Center)
+		switch {
+		case on:
+			box.Background(p.Primary).Children(func() {
+				ui.Icon(c, luCheck).Size(10, 10).TextColor(p.PrimaryForeground)
+			})
+		case show || hov:
+			fg := p.MutedForeground.Alpha(0.6)
+			if hov {
+				fg = p.Foreground
+			}
+			box.Border(1, fg)
+		}
+	})
+	if b.Clicked() && ux42.open {
+		a.ux42Pick(id, true)
+		return true
+	}
+	return false
 }
 
 // ux42SpaceMenu is a project's right-click menu in the list (ux73): the

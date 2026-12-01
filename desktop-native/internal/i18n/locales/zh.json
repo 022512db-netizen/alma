@@ -3725,6 +3725,8 @@
             "spaceName": "工作区名称",
             "spaceRename": "重命名",
             "spaceMove": "工作区",
+            "filterAdd": "把 {{name}} 加入筛选",
+            "filterDrop": "把 {{name}} 移出筛选",
             "autoSettleOn": "闲置时标为完成",
             "autoSettleOff": "闲置时不标为完成",
             "shareAsImage": "分享为图片…",
