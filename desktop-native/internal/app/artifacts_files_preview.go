@@ -388,29 +388,30 @@ func (a *App) artMarkdownView(c *ui.Context, p *theme.Palette, s *artState) {
 	})
 }
 
-// github-light / github-dark, the prose code blocks' shiki themes.
+// github-light / github-dark, the prose code blocks' shiki themes, at
+// their own strength: the muted file-view roles read as no colour at all.
 func artGithubColor(r artRole, dark bool) ui.Color {
 	switch r {
 	case artRKeyword, artROperator:
 		if dark {
-			return ui.Hex("#c49496")
+			return ui.Hex("#f97583")
 		}
-		return ui.Hex("#a37170")
+		return ui.Hex("#d73a49")
 	case artRDecl, artRNumber, artRConstant, artRProperty:
 		if dark {
-			return ui.Hex("#97b1d0")
+			return ui.Hex("#79b8ff")
 		}
-		return ui.Hex("#4c6385")
+		return ui.Hex("#005cc5")
 	case artRFunction, artRType:
 		if dark {
-			return ui.Hex("#a89cc2")
+			return ui.Hex("#b392f0")
 		}
-		return ui.Hex("#6d638b")
+		return ui.Hex("#6f42c1")
 	case artRString:
 		if dark {
-			return ui.Hex("#a9c1de")
+			return ui.Hex("#9ecbff")
 		}
-		return ui.Hex("#24364f")
+		return ui.Hex("#032f62")
 	case artRComment:
 		if dark {
 			return ui.Hex("#6a737d")
@@ -431,7 +432,7 @@ func (a *App) artMdCodeBlock(c *ui.Context, b *markdown.CodeBlockView, s *artSta
 		p = paletteDark
 	}
 	code := b.Code()
-	lines := artTokenize(editor.LanguageFor("x."+b.Language), code)
+	lines := artTokenize(artFenceLang(b.Language), strings.TrimSuffix(code, "\n")) // no empty numbered line after the last
 	ui.Column(c).FillWidth().Margin(13, 0).Border(1, p.Border).Radius(radiusXl).Clip().Children(func() {
 		ui.Row(c).Height(40).Padding(0, 9.75).AlignItems(ui.Center).Background(p.Muted.Alpha(0.8)).Children(func() {
 			ui.Text(c, b.Language).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
@@ -545,4 +546,39 @@ func (v *artFileView) imgZoom() float32 {
 		return max(0.1, min((v.fitFor[0]-20)/v.imgW, (v.fitFor[1]-20)/v.imgH, 1))
 	}
 	return 1
+}
+
+// artFenceAlias is a fence's language name as the file extension
+// editor.LanguageFor knows it (```typescript, ```shell, ```golang).
+var artFenceAlias = map[string]string{
+	"typescript": "ts", "javascript": "js", "node": "js", "python": "py", "python3": "py",
+	"shell": "sh", "bash": "sh", "zsh": "sh", "console": "sh", "shellscript": "sh", "sh-session": "sh",
+	"golang": "go", "rust": "rs", "ruby": "rb", "kotlin": "kt", "csharp": "cs", "c#": "cs",
+	"c++": "cpp", "objective-c": "m", "objc": "m", "yml": "yaml", "jsonc": "json", "json5": "json",
+	"markdown": "md", "powershell": "ps1", "pwsh": "ps1", "docker": "dockerfile", "make": "makefile",
+	"html5": "html", "xml": "html", "svg": "html", "vue": "html", "svelte": "html", "plaintext": "txt", "text": "txt",
+}
+
+// artFenceLang is the language of a fenced code block's info word.
+func artFenceLang(name string) *editor.Language {
+	n := strings.ToLower(strings.TrimSpace(name))
+	if i := strings.IndexAny(n, " {"); i >= 0 {
+		n = n[:i]
+	}
+	if n == "" {
+		return nil
+	}
+	if l := editor.LanguageFor("x." + n); l != nil {
+		return l
+	}
+	if ext, ok := artFenceAlias[n]; ok {
+		if l := editor.LanguageFor("x." + ext); l != nil {
+			return l
+		}
+	}
+	switch n { // file names, not extensions
+	case "dockerfile", "makefile":
+		return editor.LanguageFor(map[string]string{"dockerfile": "Dockerfile", "makefile": "Makefile"}[n])
+	}
+	return nil
 }
