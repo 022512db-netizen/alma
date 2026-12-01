@@ -3316,6 +3316,8 @@
             "showingDeploymentsEnabledFirst": "Showing {{num}} deployments (enabled first)",
             "showingModelsEnabledFirst": "Showing {{num}} models (enabled first)",
             "showingModelsEnabledShownFirst": "Showing {{num}} models (enabled models shown first)",
+            "selectAllModels": "Select all",
+            "invertModels": "Invert",
             "noModelsAvailable": "No models available",
             "checkApiKeyHint": "Please check your API key and try refreshing",
             "providerName": "Provider Name",

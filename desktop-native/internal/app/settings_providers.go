@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -265,6 +266,17 @@ func (st *provState) forPredef(d *provDef) *api.ProvConfig {
 	if d.typ == "acp" {
 		return nil
 	}
+	if d.id == "magpie" {
+		// the one Magpie wired up itself: an older Magpie made it under an
+		// id of its own and typed openai, so it sat among the custom ones
+		// with the preset offered again beside it (Discord: Lifesign)
+		for i := range st.list {
+			if p := &st.list[i]; (p.Type == "custom" || p.Type == "openai") && provAtMagpieGateway(p.BaseURL) {
+				return p
+			}
+		}
+		return nil
+	}
 	for i := range st.list {
 		p := &st.list[i]
 		if p.Type == d.typ && (p.BaseURL == "" || p.BaseURL == d.baseURL) {
@@ -272,6 +284,19 @@ func (st *provState) forPredef(d *provDef) *api.ProvConfig {
 		}
 	}
 	return nil
+}
+
+// provAtMagpieGateway says u is Magpie's local gateway on this computer.
+func provAtMagpieGateway(u string) bool {
+	x, err := url.Parse(strings.TrimSpace(u))
+	if err != nil || x.Port() != "3425" {
+		return false
+	}
+	switch x.Hostname() {
+	case "127.0.0.1", "localhost", "::1":
+		return true
+	}
+	return false
 }
 
 // customList is customProvidersList: type custom, plus any record no

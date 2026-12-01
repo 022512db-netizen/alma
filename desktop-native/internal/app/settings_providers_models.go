@@ -108,6 +108,9 @@ func (a *App) provModelsSection(c *ui.Context, p *theme.Palette, st *provState, 
 			}
 			switch {
 			case !loading && len(prov.AvailableModels) > 0:
+				ui.Row(c.Key("bulk")).Justify(ui.End).Margin(0, 0, sgIconX, 0).Children(func() {
+					a.provBulkLinks(c, p, st, prov, models)
+				})
 				a.provModelList(c, p, st, prov, models, false)
 			case !loading && !hasErr:
 				ui.Text(c, provT("settings.providersUi.noModelsConnectFirst")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
@@ -121,7 +124,10 @@ func (a *App) provModelsSection(c *ui.Context, p *theme.Palette, st *provState, 
 		provModelsError(c, p, cfg, hasErr, merr)
 		if !loading && has {
 			ui.Column(c.Key("list")).Gap(sgIconX).Children(func() {
-				ui.Text(c, provT(cfg.showing, "num", len(models))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+				ui.Row(c.Key("showing")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgIconX).Children(func() {
+					ui.Text(c, provT(cfg.showing, "num", len(models))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(1)
+					a.provBulkLinks(c, p, st, prov, models)
+				})
 				a.provModelList(c, p, st, prov, models, true)
 			})
 		}
@@ -131,6 +137,26 @@ func (a *App) provModelsSection(c *ui.Context, p *theme.Palette, st *provState, 
 				ui.Text(c, provT("settings.providersUi.checkApiKeyHint")).Margin(sgTextY, 0, 0, 0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 			})
 		}
+	})
+}
+
+// provBulkLinks is the Select all · Invert pair over the shown models.
+func (a *App) provBulkLinks(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, models []provModel) {
+	if len(models) == 0 {
+		return
+	}
+	id := prov.ID
+	ui.Row(c.Key("bulk-links")).AlignItems(ui.Center).Gap(sgListItemPad).Shrink(0).Children(func() {
+		ui.Box(c.Key("b-all")).Children(func() {
+			if provTextLink(c, p, provT("settings.providersUi.selectAllModels"), false).Clicked() {
+				a.provBulkModels(st, id, models, false)
+			}
+		})
+		ui.Box(c.Key("b-inv")).Children(func() {
+			if provTextLink(c, p, provT("settings.providersUi.invertModels"), false).Clicked() {
+				a.provBulkModels(st, id, models, true)
+			}
+		})
 	})
 }
 
@@ -346,6 +372,53 @@ func (a *App) provToggleModel(st *provState, id, mid string, on bool) {
 	}
 	if on && !has {
 		models = append(models, mid)
+	}
+	a.provSetModels(st, id, models)
+}
+
+// provBulkModels is the list's Select all / Invert: over the models the
+// search shows, Select all enables every one and Invert flips each; models
+// the search hides keep their state. (Discord: Lifesign)
+func (a *App) provBulkModels(st *provState, id string, shown []provModel, invert bool) {
+	prov := st.byID(id)
+	if prov == nil {
+		return
+	}
+	a.provSetModels(st, id, provBulkModelIDs(prov.Models, shown, invert))
+}
+
+// provBulkModelIDs is provBulkModels' new enabled list: the enabled ids in
+// their order, minus the shown ones Invert turns off, then the shown ones
+// turned on in list order.
+func provBulkModelIDs(enabled []string, shown []provModel, invert bool) []string {
+	vis := map[string]bool{}
+	for _, m := range shown {
+		vis[provMID(m)] = true
+	}
+	was := map[string]bool{}
+	out := []string{}
+	for _, x := range enabled {
+		was[x] = true
+		if invert && vis[x] {
+			continue
+		}
+		out = append(out, x)
+	}
+	for _, m := range shown {
+		if mid := provMID(m); mid != "" && !was[mid] {
+			out = append(out, mid)
+			was[mid] = true
+		}
+	}
+	return out
+}
+
+// provSetModels saves a provider's enabled models: optimistic, then
+// updateProviderModels(id, models), reverted on failure.
+func (a *App) provSetModels(st *provState, id string, models []string) {
+	prov := st.byID(id)
+	if prov == nil || a.client == nil {
+		return
 	}
 	if models == nil {
 		models = []string{}

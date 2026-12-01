@@ -3268,6 +3268,8 @@
             "showingDeploymentsEnabledFirst": "{{num}} 件のデプロイメントを表示（有効を先頭に）",
             "showingModelsEnabledFirst": "{{num}} 件のモデルを表示（有効を先頭に）",
             "showingModelsEnabledShownFirst": "{{num}} 件のモデルを表示（有効なモデルを先に表示）",
+            "selectAllModels": "すべて選択",
+            "invertModels": "選択を反転",
             "noModelsAvailable": "利用可能なモデルがありません",
             "checkApiKeyHint": "API キーを確認して更新をお試しください",
             "providerName": "プロバイダー名",
