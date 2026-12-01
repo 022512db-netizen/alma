@@ -224,7 +224,7 @@ func (a *App) hdsAlert(al herdr.Alert) {
 		return
 	}
 	path := al.Path
-	n := qwNtNotification{Title: al.Title, Subtitle: al.Subtitle, Message: al.Body, CTA: al.CTA, OnClick: func() {
+	n := qwNtNotification{Title: al.Title, Subtitle: al.Subtitle, Message: al.Body, CTA: al.CTA, Route: path, OnClick: func() {
 		if a.win != nil {
 			a.win.Focus()
 		}

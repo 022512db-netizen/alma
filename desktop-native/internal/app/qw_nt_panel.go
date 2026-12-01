@@ -79,9 +79,12 @@ type qwNtNotification struct {
 	// autoDismissMs: false.
 	AutoDismiss time.Duration
 	Sticky      bool
-	OnClick     func()
-	OnAction    func(actionID string)
-	OnDismiss   func()
+	// Route is the thread or agent the card opens: entering it in the
+	// focused main window puts the card away (nt_route.go).
+	Route     string
+	OnClick   func()
+	OnAction  func(actionID string)
+	OnDismiss func()
 }
 
 type qwNtItem struct {

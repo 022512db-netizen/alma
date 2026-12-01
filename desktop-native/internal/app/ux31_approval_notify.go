@@ -43,6 +43,7 @@ func (a *App) ux31ApprovalShown(s *msgPendState, r api.ApprovalRequest) {
 		Subtitle: i18n.T("activity.needsApproval", "Needs your OK"),
 		Message:  a.ux31What(r),
 		Sticky:   true,
+		Route:    threadID,
 		Actions: []qwNtAction{
 			{ID: "allow", Label: i18n.T("chat.toolPermission.allow", "Allow")},
 			{ID: "deny", Label: i18n.T("chat.toolPermission.deny", "Deny"), Destructive: true},
@@ -87,6 +88,7 @@ func (a *App) ux31QuestionShown(s *msgPendState, q api.QuestionRequest) {
 		Message:  qwNtClamp(strings.TrimSpace(qwNtSpaces.ReplaceAllString(q.Questions[0].Question, " "))),
 		CTA:      i18n.T("notifications.openConversation", "Open conversation"),
 		Sticky:   true,
+		Route:    threadID,
 		OnClick: func() {
 			a.menusShowWindow()
 			a.navigate(threadID)

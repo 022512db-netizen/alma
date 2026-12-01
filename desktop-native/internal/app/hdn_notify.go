@@ -79,6 +79,12 @@ func (a *App) hdnSystem(n qwNtNotification, spec hdnSpec) bool {
 	if !hdnUseSystem() {
 		return false
 	}
+	if spec.ID == "" && n.Route != "" {
+		spec.ID = "route:" + n.Route
+	}
+	if n.Route != "" {
+		hdnRouted[spec.ID] = n.Route // nt_route.go
+	}
 	opts := hdnOptions(n, spec, runtime.GOOS)
 	onClick := func() {
 		a.update(func() {

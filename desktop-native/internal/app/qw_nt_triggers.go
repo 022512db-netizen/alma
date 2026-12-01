@@ -196,6 +196,7 @@ func (a *App) qwNtReplyNotification(threadID, messageID, overview string) {
 				Title:   title,
 				Message: preview,
 				CTA:     "Open conversation",
+				Route:   threadID,
 				OnClick: func() {
 					a.menusShowWindow()
 					a.navigate(threadID)

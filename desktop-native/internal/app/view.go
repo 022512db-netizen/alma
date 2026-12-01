@@ -116,6 +116,7 @@ func (a *App) View(c *ui.Context) {
 	a.sbShortcuts(c)
 	a.sbNarrowCollapse(c) // sidebar_narrow.go
 	a.hdsBadgeSync()      // hds_state.go: the Dock badge counts threads that need you
+	a.qwNtRouteSync()     // nt_route.go: the thread on screen puts its notification away
 	a.bpS().shown = false // bp_view.go sets it while the browser shows
 
 	uiFont, _ := a.uiSSetting("fontFamily").(string)
