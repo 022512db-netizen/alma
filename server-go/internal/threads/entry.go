@@ -50,7 +50,6 @@ type entryFrame struct {
 		ReplaceMessageID   json.RawMessage `json:"replaceMessageId"`
 		Regenerate         json.RawMessage `json:"regenerate"`
 		Source             json.RawMessage `json:"source"`
-		ToolKeys           []string        `json:"toolKeys"`
 		FromQuickChat      json.RawMessage `json:"fromQuickChat"`
 		HummingbirdContext json.RawMessage `json:"hummingbirdContext"`
 		NoTools            json.RawMessage `json:"noTools"`
@@ -95,8 +94,6 @@ func entryFallback(msg []byte, in entryInputs) string {
 		return "source"
 	case truthy(d.FromQuickChat) || truthy(d.HummingbirdContext):
 		return "QuickChat"
-	case len(d.ToolKeys) > 0 && !contains(d.ToolKeys, "__auto__"):
-		return "tools picked by hand"
 	case truthy(d.NoTools) || truthy(d.EphemeralModel) || truthy(d.EphemeralContext):
 		return "ephemeral turn"
 	case truthy(d.UserMessageMetadata):
@@ -132,15 +129,6 @@ func entryFallback(msg []byte, in entryInputs) string {
 		return "ACP provider"
 	}
 	return ""
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 // enteredRow is the user row Go's entry wrote for a claimed send (4.3 step

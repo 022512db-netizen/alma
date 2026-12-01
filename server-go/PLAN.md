@@ -19366,6 +19366,32 @@ the goldens are byte-identical in go, go-proxy and claim).
       memory section differed ("[How to talk here]…" leads Node's text);
       it now takes goEphemeral's text, as group 1's history does. Next:
       the dry driver.
+    - (i) Step 5, the dry driver's verdict + tools picked by hand
+      (2026-12-02, Node base 0.4.1428: server.ts generate_response,
+      resolveTurnCatalog/injectPtcExecutor, turn-tool-set.ts
+      gateTurnToolSet/gateChosenTools). turnprep/drive.go: each prepareId
+      notes which frames Go built (analyses, prompt, tools) and every
+      section's outcome; once turn_run is composed, LogDrive logs
+      `[GoDrive] thread …: Go could drive the turn (n sections, k keys)`
+      or `stays in Node: <reason>; …`. Logs only. Tools picked by hand
+      (a toolKeys list without "__auto__") were refused outright; Go now
+      builds them: turnToolsRequest carries the gate's inputs (the catalog
+      minus ToolSearch and a dropped Skill, toolKeys, skillRequired),
+      Request.applyChosen runs gateChosenTools before Check and Compose,
+      and the effective tool keys are cut to the gated names as Node's
+      are. run_script's description lists the resolved catalog's tools
+      before it, before any gate (Request.Catalog), not the gated list.
+      Also: threads/entry.go read `toolKeys` off generate_response, but
+      Node's field is `tools` (server.ts destructuring), so its "tools by
+      hand" fallback never fired; removed with the refusal. Contract run
+      (TestCt(TurnPromptBody|Entry|Gen|Turn), mac1): 63 pass, mismatch 0;
+      151 turns Go could drive, 169 stay (130/188 before). Of those that
+      stay, 94 are retry attempts (turn_run retry: no Go builder) and 51
+      more are sends Go did not enter; of entered sends the rest are
+      plugin tools in the catalog, the thinking ledger, Gemini's
+      AttemptCompletion, stickyTools, file parts and image-bearing
+      replays. Next: the retry shell, then the entry's remaining
+      fallbacks.
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after

@@ -73,9 +73,8 @@ func KeysAnswer(v, toolKeys any) (keys []string, auto bool, why string) {
 	for _, k := range tk {
 		auto = auto || k == "__auto__"
 	}
-	if len(tk) > 0 && !auto {
-		return nil, false, "tools chosen by hand"
-	}
+	// Tools picked by hand: the keys are turnToolKeys' without the
+	// analysis; gateChosenTools narrows them at turn_run (applyChosen).
 	sec, ok := jsonx.AsObject(v)
 	if !ok || !sec.Has("result") {
 		return nil, false, "no keys answer"
@@ -208,13 +207,18 @@ func checkToolKeys(q *Request, p *nodebridge.TurnPrepareResponse) Outcome {
 		}
 		return o
 	}
-	a, b := jsonx.Marshal(stringsAny(q.Keys)), jsonx.Marshal(stringsAny(p.EffectiveToolKeys))
+	if q.chosenWhy != "" {
+		o.Why = q.chosenWhy
+		return o
+	}
+	keys := q.effectiveKeys()
+	a, b := jsonx.Marshal(stringsAny(keys)), jsonx.Marshal(stringsAny(p.EffectiveToolKeys))
 	if !bytes.Equal(a, b) {
 		o.Diff = firstDiff(a, b)
 		return o
 	}
 	o.Agrees = true
-	p.EffectiveToolKeys = append([]string{}, q.Keys...) // adopted
+	p.EffectiveToolKeys = append([]string{}, keys...) // adopted
 	return o
 }
 
@@ -232,7 +236,7 @@ func checkSelections(q *Request, p *nodebridge.TurnPrepareResponse, parts []Outc
 	if name == nil {
 		name = func(string) string { return "" }
 	}
-	a := jsonx.Marshal(BuildSelections(q.Keys, q.Auto, q.SkillIDs, name, q.Memories))
+	a := jsonx.Marshal(BuildSelections(q.effectiveKeys(), q.Auto, q.SkillIDs, name, q.Memories))
 	b := []byte(p.FinalizeWindow.Selections)
 	if !bytes.Equal(a, b) {
 		o.Diff = firstDiff(a, b)

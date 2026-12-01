@@ -97,6 +97,7 @@ func Compose(q *Request) *Composed {
 	if q == nil {
 		return c
 	}
+	q.applyChosen()
 	composeLifecycle(q, c)
 	composeBeginStream(q, c)
 	composeModelWire(q, c)
@@ -218,19 +219,10 @@ func composeSelections(q *Request, c *Composed) {
 	p := c.P
 	// Tools picked by hand: gateChosenTools after the keys (turn-tool-set.ts)
 	// narrows the active list and the effective keys to its catalog.
-	chosenWhy := ""
-	var gated, gatedActive []string
-	if g := q.Chosen; g != nil {
-		switch {
-		case q.Provider == nil:
-			chosenWhy = orWhy(q.ProviderWhy, "no provider (an ACP turn skips gateChosenTools)")
-		case q.Provider.Val("type") == "acp":
-			chosenWhy = "an ACP turn's tool keys are Node's"
-		case q.Artifacts == nil:
-			chosenWhy = "no thread row (gateChosenTools' artifacts)"
-		case q.ActiveTools != nil:
-			gated, gatedActive = turntools.GateChosenTools(g.Catalog, q.ActiveTools, g.ToolKeys, g.SkillRequired, *q.Artifacts)
-		}
+	chosenWhy, gatedActive := q.chosenWhy, q.chosenActive
+	var gated []string
+	if q.chosenGated {
+		gated = q.Tools
 	}
 	switch {
 	case q.KeysWhy != "" || q.Keys == nil:
@@ -442,8 +434,13 @@ func composeTools(q *Request, c *Composed) {
 			key = turntools.HashlineEditKey
 		}
 		if n == "run_script" {
-			// injectPtcExecutor's tool, over the tools before it (its siblings).
-			d, ok := turntools.RunScriptDef(q.Tools[:i])
+			// injectPtcExecutor's tool, over the resolved catalog's tools
+			// before it (its siblings), before any gate drops one.
+			sib := q.Tools[:i]
+			if j := slices.Index(q.Catalog, n); j >= 0 {
+				sib = q.Catalog[:j]
+			}
+			d, ok := turntools.RunScriptDef(sib)
 			if !ok {
 				c.not("run_script is not as recorded", "tools", "nativeTools")
 				return

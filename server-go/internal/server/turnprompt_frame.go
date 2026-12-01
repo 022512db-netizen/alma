@@ -718,7 +718,9 @@ func turnProviderInputs(ctx context.Context, db *sql.DB, providerID string, thre
 }
 
 // turnToolsRequest (G7c) keeps the tool names a tagged turn_tools answer
-// leaves the turn: the catalog's, less Skill when Node gates it off.
+// leaves the turn: the catalog's, less Skill when Node gates it off. Tools
+// picked by hand (toolsChosen) are gateChosenTools' cut of that catalog
+// without ToolSearch, made at turn_run (turnprep applyChosen).
 func (s *Server) turnToolsRequest(id string, in, out *jsonx.Object) {
 	var names []string
 	why := ""
@@ -726,10 +728,12 @@ func (s *Server) turnToolsRequest(id string, in, out *jsonx.Object) {
 	if cat, ok := jsonx.AsObject(out.Val("catalog")); ok {
 		res, _ = jsonx.AsObject(cat.Val("result"))
 	}
+	chosen, isChosen := in.Val("toolKeys").([]any)
+	isChosen = isChosen && !slices.Contains(chosen, any("__auto__"))
 	if res == nil {
 		why = "no catalog"
-	} else if keys, ok := in.Val("toolKeys").([]any); ok && !slices.Contains(keys, any("__auto__")) {
-		why = "tools chosen by hand"
+	} else if isChosen {
+		why = "tools chosen by hand: no gate inputs" // applyChosen's, once chosenGateInputs reads them
 	} else {
 		all, _ := res.Val("tools").([]string)
 		names = []string{}
@@ -747,12 +751,19 @@ func (s *Server) turnToolsRequest(id string, in, out *jsonx.Object) {
 	keys, auto, keysWhy := turnprep.KeysAnswer(out.Val("keys"), in.Val("toolKeys"))
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
 		q.Tools, q.ToolsWhy = names, why
+		q.Catalog = nil
+		if res != nil {
+			q.Catalog, _ = res.Val("tools").([]string)
+		}
 		q.Keys, q.Auto, q.KeysWhy = keys, auto, keysWhy // G7 step 4.2c
 		// G7 (d) step 1: a hand-picked list goes through gateChosenTools
 		// after the keys (turn-tool-set.ts); Compose runs it.
 		q.ActiveTools, q.ActiveToolsWhy, q.Chosen = turnprep.ActiveToolsAnswer(out.Val("keys")), "", nil
-		if keys, ok := in.Val("toolKeys").([]any); ok && !slices.Contains(keys, any("__auto__")) {
-			q.Chosen, q.ActiveToolsWhy = chosenGateInputs(in, res, keys)
+		if isChosen && res != nil {
+			q.Chosen, q.ActiveToolsWhy = chosenGateInputs(in, res, chosen)
+			if q.ActiveToolsWhy != "" {
+				q.ToolsWhy = "tools chosen by hand: " + q.ActiveToolsWhy
+			}
 		}
 	})
 }

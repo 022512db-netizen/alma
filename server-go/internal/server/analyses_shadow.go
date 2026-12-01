@@ -32,7 +32,8 @@ func (e *enteredSends) peek(threadID string) (turnprep.EnteredSend, bool) {
 
 // turnAnalysesShadow is threads.TurnAnalyses.Shadow.
 func (s *Server) turnAnalysesShadow(threadID string, in *jsonx.Object) {
-	if id, _ := in.Val("prepareId").(string); id == "" || !turnprep.Enabled() {
+	id, _ := in.Val("prepareId").(string)
+	if id == "" || !turnprep.Enabled() {
 		return
 	}
 	e, ok := s.entered.peek(threadID)
@@ -51,14 +52,21 @@ func (s *Server) turnAnalysesShadow(threadID string, in *jsonx.Object) {
 	if why == "" {
 		got, why = turnprep.AnalysesSections(a)
 	}
+	var outs []turnprep.Outcome
 	for _, k := range []string{"tools", "memory", "skills"} {
 		b := turnprep.Body{Why: why}
 		if why == "" {
 			v, present := got.Get(k)
 			b = turnprep.Body{Value: v, Absent: !present}
 		}
-		turnprep.CompareBody(threadID, "analyses "+k, b, in.Val(k))
+		outs = append(outs, turnprep.CompareBody(threadID, "analyses "+k, b, in.Val(k)))
 	}
+	s.prepReqs.Update(id, func(q *turnprep.Request) { // the dry driver's verdict
+		q.Drive.Frame("analyses")
+		for _, o := range outs {
+			q.Drive.Note(o)
+		}
+	})
 }
 
 // analysesInputs reads what AnalysesSections needs. relayConnected is

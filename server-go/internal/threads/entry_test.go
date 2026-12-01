@@ -32,7 +32,7 @@ func TestEntryFallback(t *testing.T) {
 		want      string
 	}{
 		{"go", send + `}}`, nil, ""},
-		{"auto tools", send + `,"toolKeys":["__auto__","Bash"]}}`, nil, ""},
+		{"auto tools", send + `,"tools":["__auto__"]}}`, nil, ""},
 		{"stop", `{"type":"stop_generation","data":{"threadId":"t"}}`, nil, "not a generate_response"},
 		{"retry", send + `,"retryOfMessageId":"a1"}}`, nil, "retry fold"},
 		{"edit", send + `,"replaceMessageId":"u0"}}`, nil, "retry fold"},
@@ -41,7 +41,7 @@ func TestEntryFallback(t *testing.T) {
 		{"resume", `{"type":"generate_response","data":{"threadId":"t","model":"p:m","userMessage":null}}`, nil, "no user message"},
 		{"channel", send + `,"source":"telegram"}}`, nil, "source"},
 		{"quick chat", send + `,"fromQuickChat":true}}`, nil, "QuickChat"},
-		{"hand tools", send + `,"toolKeys":["Bash"]}}`, nil, "tools picked by hand"},
+		{"hand tools", send + `,"tools":["Bash"]}}`, nil, ""}, // gateChosenTools is Go's (turnprep applyChosen)
 		{"ephemeral", send + `,"ephemeralModel":true}}`, nil, "ephemeral turn"},
 		{"no model", `{"type":"generate_response","data":{"threadId":"t","userMessage":{"id":"u"}}}`, nil, "no model"},
 		{"no gate", send + `}}`, func(i entryInputs) entryInputs { i.plugins = nil; return i }, "no plugin gate"},

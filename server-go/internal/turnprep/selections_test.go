@@ -51,8 +51,9 @@ func TestSelectionAnswers(t *testing.T) {
 	if why != "" || !auto || len(keys) != 1 {
 		t.Fatalf("keys: %v %v %q", keys, auto, why)
 	}
-	if _, _, why := KeysAnswer(parseObj(t, `{"result":{"effectiveToolKeys":["Bash"]}}`), []any{"Bash"}); why != "tools chosen by hand" {
-		t.Fatalf("chosen: %q", why)
+	// Tools chosen by hand: the keys answer is Go's; gateChosenTools cuts it later (applyChosen).
+	if keys, auto, why := KeysAnswer(parseObj(t, `{"result":{"effectiveToolKeys":["Bash"]}}`), []any{"Bash"}); why != "" || auto || len(keys) != 1 {
+		t.Fatalf("chosen: %v %v %q", keys, auto, why)
 	}
 }
 

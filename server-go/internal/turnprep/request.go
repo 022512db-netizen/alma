@@ -22,11 +22,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/turntools"
 )
 
 // Request is what Go built for one prepareId.
@@ -82,6 +84,16 @@ type Request struct {
 	// row read).
 	Chosen    *ChosenGate
 	Artifacts *bool
+	// Catalog is the resolved catalog's names before any gate (the skill
+	// gate, turnCatalogForChosen, gateChosenTools): run_script's siblings
+	// are its names before it (injectPtcExecutor in resolveTurnCatalog).
+	Catalog []string
+	// chosenActive is gateChosenTools' active list and chosenGated whether
+	// it ran (applyChosen); chosenWhy why Go could not run it.
+	chosenActive []string
+	chosenKeys   []string
+	chosenGated  bool
+	chosenWhy    string
 	// Compact is autoCompactSettings and contextWindow (compact.go, 4.2d).
 	Compact *Compact
 	// RetryOf is the turn's retryOfMessageId; Insert its insertOptions,
@@ -148,6 +160,9 @@ type Request struct {
 	// GalleryDir (G7 (d) step 1) is galleryCacheDir() under Go's data dir,
 	// the history wire's galleryCacheDir ("" with no data dir).
 	GalleryDir string
+	// Drive (G7 (d) step 5, drive.go): the sections Go built for the
+	// dry driver's verdict.
+	Drive Drive
 
 	at time.Time
 }
@@ -238,6 +253,7 @@ func Check(q *Request, p *nodebridge.TurnPrepareResponse) []Outcome {
 		o.log(p.ThreadID)
 		return []Outcome{o}
 	}
+	q.applyChosen()
 	outs := []Outcome{checkMessages(q, p), checkTail(q, p), checkTools(q, p), checkProvider(q, p), checkStream(q, p)}
 	if p.MCPDirect != nil {
 		outs = append(outs, checkMCPDirect(q, p))
@@ -425,4 +441,54 @@ func checkProvider(q *Request, p *nodebridge.TurnPrepareResponse) Outcome {
 // picked keys and the turn's skills' tools.
 type ChosenGate struct {
 	Catalog, ToolKeys, SkillRequired []string
+}
+
+// effectiveKeys are the turn's effectiveToolKeys: the keys answer's, cut
+// by gateChosenTools for tools picked by hand (applyChosen).
+func (q *Request) effectiveKeys() []string {
+	if q.chosenGated {
+		return q.chosenKeys
+	}
+	return q.Keys
+}
+
+// applyChosen is gateTurnToolSet's picked-tools gate (turn-tool-set.ts)
+// for a turn whose tools were picked by hand: Tools become the gated
+// catalog (Chosen.Catalog is turnCatalogForChosen's, no ToolSearch) and
+// chosenActive the gated active list; with no initialActiveTools (no
+// tools) there is no gate and Tools are that catalog. Recomputed from
+// Chosen on each call: the turn_prompt's provider and row may come later.
+func (q *Request) applyChosen() {
+	g := q.Chosen
+	if g == nil {
+		return
+	}
+	q.chosenActive, q.chosenKeys, q.chosenGated, q.chosenWhy = nil, nil, false, ""
+	switch {
+	case q.Provider == nil:
+		q.chosenWhy = orWhy(q.ProviderWhy, "no provider (an ACP turn skips gateChosenTools)")
+	case q.Provider.Val("type") == "acp":
+		q.chosenWhy = "an ACP turn's tool keys are Node's"
+	case q.Artifacts == nil:
+		q.chosenWhy = "no thread row (gateChosenTools' artifacts)"
+	case q.KeysWhy != "" || q.Keys == nil:
+		q.chosenWhy = orWhy(q.KeysWhy, "no keys answer (the gate needs initialActiveTools)")
+	case q.ActiveTools != nil:
+		q.Tools, q.chosenActive = turntools.GateChosenTools(g.Catalog, q.ActiveTools, g.ToolKeys, g.SkillRequired, *q.Artifacts)
+		q.chosenGated = true
+		// effectiveToolKeys.filter(name => name in gated)
+		q.chosenKeys = []string{}
+		for _, k := range q.Keys {
+			if slices.Contains(q.Tools, k) {
+				q.chosenKeys = append(q.chosenKeys, k)
+			}
+		}
+	default:
+		q.Tools = append([]string{}, g.Catalog...)
+	}
+	if q.chosenWhy != "" {
+		q.Tools, q.ToolsWhy = nil, q.chosenWhy
+	} else {
+		q.ToolsWhy = ""
+	}
 }

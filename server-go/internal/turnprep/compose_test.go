@@ -166,6 +166,9 @@ func TestG7dComposeFlags(t *testing.T) {
 	if c := Compose(q); c.Owned["initialActiveTools"] || c.Not["initialActiveTools"] == "" {
 		t.Fatalf("chosen, no provider: owned %v", c.Owned["initialActiveTools"])
 	}
+	if q.Tools != nil || !strings.Contains(q.ToolsWhy, "no provider") {
+		t.Fatalf("chosen, no provider: tools %v (%q)", q.Tools, q.ToolsWhy)
+	}
 	q.Provider = jsonx.NewObject()
 	q.Provider.Set("type", "openai")
 	if c := Compose(q); c.Owned["initialActiveTools"] || !strings.Contains(c.Not["initialActiveTools"], "artifacts") {
@@ -180,6 +183,20 @@ func TestG7dComposeFlags(t *testing.T) {
 	if !c.Owned["effectiveToolKeys"] || !reflect.DeepEqual(c.P.EffectiveToolKeys, []string{"Bash"}) {
 		t.Fatalf("chosen keys: %v (%q)", c.P.EffectiveToolKeys, c.Not["effectiveToolKeys"])
 	}
+	// The turn's tools are the gated catalog (no ToolSearch, no WebFetch).
+	if !reflect.DeepEqual(q.Tools, []string{"Bash", "BashOutput", "Read"}) || q.ToolsWhy != "" {
+		t.Fatalf("chosen tools: %v (%q)", q.Tools, q.ToolsWhy)
+	}
+	if !reflect.DeepEqual(q.effectiveKeys(), []string{"Bash"}) { // Check's tool keys: Node's, after the gate
+		t.Fatalf("chosen effective keys: %v", q.effectiveKeys())
+	}
+	// No initialActiveTools (no tools): no gate, the catalog as chosen.
+	q.ActiveTools = nil
+	Compose(q)
+	if !reflect.DeepEqual(q.Tools, []string{"Bash", "BashOutput", "WebFetch", "Read"}) {
+		t.Fatalf("ungated: %v", q.Tools)
+	}
+	q.ActiveTools = []string{"Bash", "WebFetch", "ToolSearch"}
 	q.Provider.Set("type", "acp")
 	if c := Compose(q); c.Owned["initialActiveTools"] || c.Owned["effectiveToolKeys"] {
 		t.Fatalf("acp: owned")

@@ -149,10 +149,12 @@ func (s *Server) turnPromptBodies(threadID string, in *jsonx.Object) {
 		log.Printf("[GoPrepare] thread %s: body not built in Go (not a send Go entered)", threadID)
 		return
 	}
-	if id, _ := in.Val("prepareId").(string); id != "" {
-		facts := e.Facts
-		facts.Model = e.Model
-		s.prepReqs.Update(id, func(q *turnprep.Request) { q.Entered = &facts })
+	prepareID, _ := in.Val("prepareId").(string)
+	facts := e.Facts
+	facts.Model = e.Model
+	s.prepReqs.Update(prepareID, func(q *turnprep.Request) { q.Entered = &facts })
+	note := func(o turnprep.Outcome) { // the dry driver's verdict
+		s.prepReqs.Update(prepareID, func(q *turnprep.Request) { q.Drive.Note(o) })
 	}
 	s.openDB()
 	db := s.DB()
@@ -175,9 +177,12 @@ func (s *Server) turnPromptBodies(threadID string, in *jsonx.Object) {
 		bi.Messages = res.Prompt
 	}
 	bodies := turnprep.PromptBodies(e, bi)
+	s.prepReqs.Update(prepareID, func(q *turnprep.Request) { q.Drive.Frame("prompt") })
 	for _, k := range []string{"prompt", "channel", "project", "refs", "history"} {
 		b := bodies[k]
-		if o := turnprep.CompareBody(threadID, k, b, in.Val(k)); o.Agrees {
+		o := turnprep.CompareBody(threadID, k, b, in.Val(k))
+		note(o)
+		if o.Agrees {
 			in.Set(k, b.Value)
 		}
 	}
@@ -187,15 +192,16 @@ func (s *Server) turnPromptBodies(threadID string, in *jsonx.Object) {
 		if !turnprep.BodySkillsInGo() {
 			sk = turnprep.Body{Why: "off (ALMA_NODE_GEN_BODY_SKILLS)"}
 		} else {
-			id, _ := in.Val("prepareId").(string)
-			sk = s.turnSkillsBody(ctx, db, threadID, id, e, bi, res, in.Val("skills"))
+			sk = s.turnSkillsBody(ctx, db, threadID, prepareID, e, bi, res, in.Val("skills"))
 		}
 	}
-	if o := turnprep.CompareBody(threadID, "skills", sk, in.Val("skills")); o.Agrees {
+	o := turnprep.CompareBody(threadID, "skills", sk, in.Val("skills"))
+	note(o)
+	if o.Agrees {
 		in.Set("skills", sk.Value)
 	}
 	// Group 3: the turn_tools sections' inputs, for the frame that follows.
-	if id, _ := in.Val("prepareId").(string); id != "" && turnprep.BodyToolsInGo() {
+	if id := prepareID; turnprep.BodyToolsInGo() {
 		tf, why := s.turnToolsFrameInputs(ctx, db, threadID, e, res)
 		if tf != nil { // group 4: the guide the frame carries
 			tf.Guide = &turnprep.GuideInputs{On: s.nodeGetenv("ALMA_GO_TURN_GUIDE_URL") != "", NowMs: bi.NowMs,
@@ -475,10 +481,19 @@ func (s *Server) turnToolsBodies(ctx context.Context, threadID string, in *jsonx
 	}
 	bodies := turnprep.ToolsFrameBodies(*tf)
 	bodies["guide"] = turnprep.GuideBody(tf.Guide, tf.GuideWhy) // group 4
+	var outs []turnprep.Outcome
 	for _, k := range []string{"catalog", "keys", "dropSkill", "toolKeys", "guide"} {
 		b := bodies[k]
-		if o := turnprep.CompareBody(threadID, "tools-"+k, b, in.Val(k)); o.Agrees {
+		o := turnprep.CompareBody(threadID, "tools-"+k, b, in.Val(k))
+		outs = append(outs, o)
+		if o.Agrees {
 			in.Set(k, b.Value)
 		}
 	}
+	s.prepReqs.Update(id, func(q *turnprep.Request) { // the dry driver's verdict
+		q.Drive.Frame("tools")
+		for _, o := range outs {
+			q.Drive.Note(o)
+		}
+	})
 }
