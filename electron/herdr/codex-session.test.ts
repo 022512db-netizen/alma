@@ -747,6 +747,31 @@ describe("herdr's hook run from Codex's app-server daemon (Codex 0.165+)", () =>
         expect(finder.find([pane('w1:a', '/p', 'b-thread'), pane('w1:b', '/p')])).toEqual([]);
     });
 
+    it('gives a pane restarted on its thread (`codex resume <id>`) that thread back from the first pane (Discord: KzofWs)', () => {
+        const dir = home();
+        const a = '01a22c4d-e5fb-7d33-a220-0aa518b9ba18';
+        const b = '01a22c92-32f7-7142-bd7e-c26fe61252f7';
+        rollout(dir, a, '/p', NOW - 7_200_000, 'codex-tui', meta171);
+        // Begun an hour ago; Alma's Restart quit that Codex and started `codex resume <b>`.
+        rollout(dir, b, '/p', NOW - 3_600_000, 'codex-tui', meta171);
+        const procs = parseCodexPs(ps([]) + `  300 ${lstart(NOW - 10_000)}     /opt/homebrew/bin/codex resume ${b} TERM=xterm HERDR_PANE_ID=w1:b HOME=/u\n`, new Map());
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => procs,
+            () => null
+        );
+        expect(finder.find([pane('w1:a', '/p', a), pane('w1:b', '/p')], old, old)).toEqual([{ paneId: 'w1:b', sessionId: b }]);
+        // The daemon's hook names the first pane for the resumed thread.
+        const found = finder.find([pane('w1:a', '/p', b), pane('w1:b', '/p')], old, old);
+        expect(new Map(found.map(f => [f.paneId, f.sessionId]))).toEqual(
+            new Map([
+                ['w1:a', a],
+                ['w1:b', b],
+            ])
+        );
+    });
+
     it("drops the hook's name from a pane whose Codex has quit while the daemon runs on", () => {
         const dir = home();
         rollout(dir, 'b-thread', '/p', NOW - 5_000, 'codex-tui', meta171);

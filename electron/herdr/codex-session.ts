@@ -442,7 +442,10 @@ export class CodexSessionFinder {
             if (q.cwd !== r.cwd || q.agent_session?.value) return false;
             const proc = own.get(q.pane_id);
             if (proc) {
-                if (proc.resume || proc.resumed) return false;
+                // Started on this very thread (`codex resume <id>`, as Alma's
+                // Restart does): it is that pane's (Discord: KzofWs).
+                if (proc.resume) return proc.resume === r.id;
+                if (proc.resumed) return false;
                 const open = proc.rollout ? this.meta(proc.rollout) : null;
                 if (open && !open.side) return open.id === r.id;
                 if (r.started < proc.started - PROCESS_SLACK_MS) return false;
