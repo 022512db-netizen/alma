@@ -1319,6 +1319,7 @@
             "keepAwake": "智能体工作时保持电脑唤醒",
             "herdrSkipPermissions": "新开 Claude Code 和 Codex 时跳过权限确认",
             "installAgentSkills": "给编程 Agent 安装 Alma 的技能",
+            "confirmThreadDelete": "删除对话前先确认",
             "logs": "日志",
             "openLogFolder": "打开日志文件夹",
             "permissionRequest": {
@@ -2217,6 +2218,10 @@
             "focusInput": {
                 "label": "聚焦输入框",
                 "description": "将光标移到对话的输入框"
+            },
+            "newWindow": {
+                "label": "新建窗口",
+                "description": "再开一个 Alma 窗口，从新对话开始"
             },
             "newLocalChat": {
                 "label": "新建本地对话",
@@ -3739,6 +3744,7 @@
             "discardDraft": "丢弃草稿",
             "draftDiscarded": "已丢弃草稿",
             "findInThread": "在对话中查找",
+            "openInNewWindow": "在新窗口打开",
             "copy": "复制",
             "copyConversation": "对话",
             "copyPath": "路径",
@@ -3787,7 +3793,8 @@
         },
         "deleteConfirm": {
             "title": "删除对话",
-            "description": "此对话将移到“最近删除”，30 天内可以恢复。"
+            "description": "此对话将移到“最近删除”，30 天内可以恢复。",
+            "dontAskAgain": "不再提示"
         },
         "gtd": {
             "favorites": "收藏",

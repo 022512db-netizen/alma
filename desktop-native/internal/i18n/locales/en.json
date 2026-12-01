@@ -1320,6 +1320,7 @@
             "keepAwake": "Keep the computer awake while agents work",
             "herdrSkipPermissions": "Start Claude Code and Codex without permission prompts",
             "installAgentSkills": "Install Alma's skills for coding agents",
+            "confirmThreadDelete": "Ask before deleting a chat",
             "logs": "Logs",
             "openLogFolder": "Open Log Folder",
             "permissionRequest": {
@@ -2218,6 +2219,10 @@
             "focusInput": {
                 "label": "Focus Input",
                 "description": "Move the caret into the chat's message box"
+            },
+            "newWindow": {
+                "label": "New Window",
+                "description": "Open another Alma window, on a new chat"
             },
             "newLocalChat": {
                 "label": "New Local Chat",
@@ -3740,6 +3745,7 @@
             "discardDraft": "Discard draft",
             "draftDiscarded": "Draft discarded",
             "findInThread": "Find in thread",
+            "openInNewWindow": "Open in New Window",
             "copy": "Copy",
             "copyConversation": "Conversation",
             "copyPath": "Path",
@@ -3788,7 +3794,8 @@
         },
         "deleteConfirm": {
             "title": "Delete Thread",
-            "description": "This thread moves to Recently Deleted, where you can restore it within 30 days."
+            "description": "This thread moves to Recently Deleted, where you can restore it within 30 days.",
+            "dontAskAgain": "Don't ask again"
         },
         "gtd": {
             "favorites": "Favorites",

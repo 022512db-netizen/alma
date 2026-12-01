@@ -327,7 +327,11 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 			del := sbMenuItem(c, p, "del", luTrash2, p.Destructive, i18n.T("sidebar.contextMenu.delete", "Delete"), p.Destructive, nil).Margin(0)
 			a.ux20MenuItemFocus(del, "del", &first)
 			if del.Clicked() && open {
-				s.delID = t.ID
+				if sbDelConfirmOn() { // sb_delskip.go
+					s.delID, s.delSkip = t.ID, false
+				} else {
+					a.sbDeleteRow(t.ID) // "Don't ask again" was ticked: straight to Recently Deleted
+				}
 				s.menu, s.subOpen = nil, "" // the confirm takes the focus
 			}
 		})
@@ -544,10 +548,18 @@ func (a *App) sbConfirms(c *ui.Context, p *theme.Palette) {
 		i18n.T("sidebar.deleteConfirm.title", "Delete Thread"),
 		i18n.T("sidebar.deleteConfirm.description", "This thread moves to Recently Deleted, where you can restore it within 30 days."),
 		func() {
+			ui.Row(c).Grow(1).AlignSelf(ui.Center).Children(func() {
+				if sCheckbox(c, p, i18n.T("sidebar.deleteConfirm.dontAskAgain", "Don't ask again"), s.delSkip, false) {
+					s.delSkip = !s.delSkip
+				}
+			})
 			if g3AlertButton(c, p, false, i18n.T("common.cancel", "Cancel")).Clicked() {
 				s.delID = ""
 			}
 			if g3AlertButton(c, p, true, i18n.T("common.delete", "Delete")).Clicked() && s.delID != "" {
+				if s.delSkip {
+					sbDelConfirmSet(false)
+				}
 				a.sbDeleteRow(s.delID)
 				s.delID = ""
 			}

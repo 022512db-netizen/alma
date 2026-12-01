@@ -85,6 +85,7 @@ type sbState struct {
 	revealed   string // the open thread the list last scrolled to (ux20RevealCurrent)
 	subFocus   bool   // ux20_menukeys.go: the open submenu's first item takes the focus
 	delID      string
+	delSkip    bool // the delete confirm's "Don't ask again" (sb_delskip.go)
 	delShown   string
 	delPres    presence
 	batch      bool

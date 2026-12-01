@@ -1418,6 +1418,7 @@
             "keepAwake": "エージェントの作業中はコンピュータをスリープさせない",
             "herdrSkipPermissions": "Claude Code と Codex を権限確認なしで起動",
             "installAgentSkills": "コーディングエージェントに Alma のスキルを入れる",
+            "confirmThreadDelete": "会話を削除する前に確認する",
             "logs": "ログ",
             "openLogFolder": "ログフォルダを開く",
             "permissionRequest": {
@@ -2178,6 +2179,10 @@
             "focusInput": {
                 "label": "入力欄にフォーカス",
                 "description": "チャットのメッセージ欄にカーソルを移す"
+            },
+            "newWindow": {
+                "label": "新規ウインドウ",
+                "description": "別の Alma ウインドウを開き、新しいチャットを始めます"
             },
             "newLocalChat": {
                 "label": "新しいローカルチャット",
@@ -3698,6 +3703,7 @@
             "discardDraft": "下書きを破棄",
             "draftDiscarded": "下書きを破棄しました",
             "findInThread": "スレッド内を検索",
+            "openInNewWindow": "新しいウインドウで開く",
             "copy": "コピー",
             "copyConversation": "会話",
             "copyPath": "パス",
@@ -3746,7 +3752,8 @@
         },
         "deleteConfirm": {
             "title": "会話を削除",
-            "description": "この会話は「最近削除した項目」に移動し、30 日以内なら復元できます。"
+            "description": "この会話は「最近削除した項目」に移動し、30 日以内なら復元できます。",
+            "dontAskAgain": "今後は確認しない"
         },
         "gtd": {
             "favorites": "お気に入り",

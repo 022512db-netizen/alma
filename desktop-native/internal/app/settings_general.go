@@ -92,6 +92,12 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 				T("settings.general.keepAwake", "Keep the computer awake while agents work"), "", false) // ux22_awake.go
 			s.toggleRow(c, p, "settings-general-quick-chat", "general.quickChatHideOnBlur",
 				T("settings.quickChat.hideOnBlur", "Hide quick chat on blur"), "", false)
+			delLabel := T("settings.general.confirmThreadDelete", "Ask before deleting a chat") // sb_delskip.go
+			a2Mark(c, p, "settings-general-confirm-delete", sRow(c.Key("confirm-delete"), p, delLabel, "", func() {
+				if sSwitch(c, p, delLabel, sbDelConfirmOn()) {
+					sbDelConfirmSet(!sbDelConfirmOn())
+				}
+			}))
 			if mac && !a.rcRemote() { // this computer's ⌘Q
 				label := T("settings.window.confirmQuit", "Hold ⌘Q or press it twice to quit")
 				a2Mark(c, p, "settings-general-confirm-quit", sRow(c.Key("confirm-quit"), p, label, "", func() {

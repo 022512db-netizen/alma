@@ -1319,6 +1319,7 @@
             "keepAwake": "智能体工作时保持电脑唤醒",
             "herdrSkipPermissions": "新开 Claude Code 和 Codex 时跳过权限确认",
             "installAgentSkills": "给编程 Agent 安装 Alma 的技能",
+            "confirmThreadDelete": "删除对话前先确认",
             "logs": "日志",
             "openLogFolder": "打开日志文件夹",
             "permissionRequest": {
@@ -3792,7 +3793,8 @@
         },
         "deleteConfirm": {
             "title": "删除对话",
-            "description": "此对话将移到“最近删除”，30 天内可以恢复。"
+            "description": "此对话将移到“最近删除”，30 天内可以恢复。",
+            "dontAskAgain": "不再提示"
         },
         "gtd": {
             "favorites": "收藏",
