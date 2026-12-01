@@ -496,9 +496,10 @@ const (
 	dataSBtnGhost
 )
 
-// dataSBtnOpts is a Button with an optional leading icon: h×px at the
-// density (default h-9, 29.25 × 11.7), fs/lh text (text-sm), gap between
-// icon and label (gap-2), col for "h-auto py-4 flex-col".
+// dataSBtnOpts is an mgBtn with an optional leading icon (h ≤26.5 is the
+// small size), or with col the tall icon-over-label tile. The other
+// geometry fields are kept for old call sites and ignored: a text button
+// has one shape.
 type dataSBtnOpts struct {
 	v            dataSBtnVariant
 	label        string
@@ -516,74 +517,32 @@ type dataSBtnOpts struct {
 }
 
 func dataSBtn(c *ui.Context, p *theme.Palette, o dataSBtnOpts) ui.Element {
-	if o.h == 0 {
-		o.h = swControlH
-	}
-	if o.px == 0 {
-		o.px = 11.7
-	}
-	if o.gap == 0 {
-		o.gap = 6.5
-	}
-	if o.fs == 0 {
-		o.fs, o.lh = textSm, lhSm
-	}
-	if o.weight == 0 {
-		o.weight = 500
-	}
-	var b ui.Element
-	if o.col {
-		b = ui.ButtonBase(c).Column().Padding(sgStep6, o.px).Gap(o.gap)
-	} else {
-		b = ui.ButtonBase(c).Height(o.h).Padding(0, o.px).Gap(o.gap + o.iconGapExtra)
-	}
-	b.Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(o.label).Disabled(o.disabled)
-	hovered := b.Hovered() && !o.disabled
-	fg := p.Foreground
+	v := btnOutline
 	switch o.v {
 	case dataSBtnPrimary:
-		bg := p.Primary
-		if hovered {
-			bg = p.Primary.Alpha(0.9)
-		}
-		b.Background(bg)
-		fg = p.PrimaryForeground
-	case dataSBtnSecondary:
-		bg := p.Secondary
-		if hovered {
-			bg = p.Secondary.Alpha(0.8)
-		}
-		b.Background(bg)
-		fg = p.SecondaryFg
-	case dataSBtnOutline:
-		if p.Dark {
-			bg := p.Input.Alpha(0.3)
-			if hovered {
-				bg = p.Input.Alpha(0.5)
-			}
-			b.Background(bg).Border(1, p.Input)
-		} else {
-			b.Border(1, p.Border)
-			if hovered {
-				b.Background(hoverFill(p))
-			}
-		}
+		v = btnPrimary
 	case dataSBtnGhost:
-		if hovered {
-			b.Background(p.Muted.Alpha(0.5))
-		}
+		v = btnGhost
 	}
-	if o.hasFg {
-		fg = o.fg
+	if !o.col { // a text button: mgBtn, like every other
+		return mgBtn(c, p, btnOpt{V: v, Sm: o.h > 0 && o.h <= 26.5, Icon: o.icon, Spin: o.spin, Label: o.label, Disabled: o.disabled})
 	}
+	// "h-auto py-4 flex-col": an icon tile over its label, in mgBtn's
+	// fills and corners.
+	b := ui.ButtonBase(c).Column().Padding(sgStep6, sgButtonX).Gap(sgStep6).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).
+		Label(o.label).Disabled(o.disabled)
+	hovered := b.Hovered() && !o.disabled
+	bg, fg := btnColors(p, v, hovered)
+	b.Background(bg)
+	mgPress(b, .98, b.Pressed() && !o.disabled)
 	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() {
 		if o.icon != nil {
 			ic := ui.Icon(c, o.icon).Size(o.iconSize, o.iconSize).TextColor(fg).Shrink(0)
 			if o.spin {
-				ic.Rotate(spinDeg(b, "spin", time.Second))
+				ic.Rotate(spinDeg(b, "spin", 900*time.Millisecond))
 			}
 		}
-		ui.Text(c, o.label).FontSize(o.fs).FontWeight(o.weight).LineHeight(o.lh).TextColor(fg).MaxLines(1)
+		ui.Text(c, o.label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
 	})
 }

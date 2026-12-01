@@ -284,13 +284,15 @@ func sResetButton(c *ui.Context, p *theme.Palette) ui.Element {
 	label := i18n.T("settings.reset.toDefault", "Reset to default")
 	b := ui.ButtonBase(c).Size(22.75, 22.75).Shrink(0).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).
 		Label(label).Tooltip(label)
-	fg := p.MutedForeground
+	fg := p.MutedForeground // sIconButton's look, at a row's small size
 	if b.Hovered() {
 		fg = p.Foreground
-		b.Background(p.Muted.Alpha(0.6))
+		b.Background(p.Muted)
 	}
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 	b.Transition(colorFade(hoverDuration))
+	fg = w3Button(b, btnOutline, b.Hovered(), b.Pressed(), fg) // w3_retro.go
+	mgPress(b, .9, b.Pressed())
 	return b.Children(func() { ui.Icon(c, siKbRotateCcw).Size(11.375, 11.375).TextColor(fg) })
 }
 

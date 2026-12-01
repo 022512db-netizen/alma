@@ -678,10 +678,10 @@ func (a *App) chEmailDetail(c *ui.Context, p *theme.Palette, em *chEmailState, i
 				}
 			}
 			if d.Status == "pending" {
-				if sButton(c.Key("dismiss"), p, btnGhost, T("channels.email.dismiss", "Dismiss"), busy).Height(26).Clicked() {
+				if mgBtn(c.Key("dismiss"), p, btnOpt{V: btnGhost, Sm: true, Label: T("channels.email.dismiss", "Dismiss"), Disabled: busy}).Clicked() {
 					set("dismissed")
 				}
-			} else if sButton(c.Key("reopen"), p, btnGhost, T("channels.email.reopen", "Reopen"), busy).Height(26).Clicked() {
+			} else if mgBtn(c.Key("reopen"), p, btnOpt{V: btnGhost, Sm: true, Label: T("channels.email.reopen", "Reopen"), Disabled: busy}).Clicked() {
 				set("pending")
 			}
 		})

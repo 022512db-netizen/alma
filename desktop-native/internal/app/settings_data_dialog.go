@@ -122,7 +122,7 @@ func (a *App) dataSAlert(c *ui.Context, p *theme.Palette, key string, pres *pres
 						ui.Text(c, body).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 					})
 					ui.Row(c).Gap(sgStep6).Justify(ui.End).Children(func() {
-						if sButton(c, p, btnOutline, cancel, false).Padding(0, sgButtonX).Clicked() && open {
+						if sButton(c, p, btnOutline, cancel, false).Clicked() && open {
 							onClose()
 						}
 						if dataSDestructiveButton(c, p, action).Clicked() && open {
@@ -136,22 +136,10 @@ func (a *App) dataSAlert(c *ui.Context, p *theme.Palette, key string, pres *pres
 	return acted
 }
 
-// dataSDestructiveButton is the dialogs' delete button: border
-// border-destructive bg-transparent text-destructive, filling with
-// hover:bg-destructive hover:text-white.
+// dataSDestructiveButton is a dialog's delete button: the destructive
+// fill, as every dialog's confirming destructive action (mgBtn).
 func dataSDestructiveButton(c *ui.Context, p *theme.Palette, label string) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgButtonX).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-		Label(label).Border(1, p.Destructive)
-	fg := p.Destructive
-	if b.Hovered() {
-		b.Background(p.Destructive)
-		fg = ui.Hex("#ffffff")
-	}
-	b.Transition(colorFade(hoverDuration))
-	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	return b.Children(func() {
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-	})
+	return mgBtn(c, p, btnOpt{V: btnDestructive, Label: label})
 }
 
 // ---- Input ----

@@ -87,68 +87,21 @@ var (
 	memBtnDefault = memBtnSize{swControlH, 6.5}
 )
 
-// memButton is Button: v at size sz, holding icon (iconMr is its mr-N
-// class, spin animates it) then label. Either may be empty.
+// memButton is Button: v at size sz, holding icon (spin animates it)
+// then label, drawn by mgBtn; with no label it is the square icon
+// button. iconMr is kept for old call sites: mgBtn has one icon gap.
 func memButton(c *ui.Context, p *theme.Palette, v memBtnVariant, sz memBtnSize, icon *ui.SVG, iconMr float32, spin bool, label string, disabled bool) ui.Element {
-	px := float32(11.7)
-	if sz.h == 26 {
-		px = 9.75
-	}
-	if icon != nil {
-		px = 8.45
-	}
-	b := ui.ButtonBase(c).Height(sz.h).Padding(0, px).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-		Label(label).Disabled(disabled).Shrink(0)
-	hovered := b.Hovered() && !disabled
-	fg := p.Foreground
+	mv := btnOutline
 	switch v {
 	case memBtnPrimary:
-		bg := p.Primary
-		if hovered {
-			bg = p.Primary.Alpha(0.9)
-		}
-		b.Background(bg)
-		fg = p.PrimaryForeground
+		mv = btnPrimary
 	case memBtnDestructive:
-		bg := p.Destructive
-		if hovered {
-			bg = p.Destructive.Alpha(0.9)
-		}
-		b.Background(bg)
-		fg = ui.Hex("#ffffff")
-	case memBtnOutline:
-		if p.Dark {
-			bg := p.Input.Alpha(0.3)
-			if hovered {
-				bg = p.Input.Alpha(0.5)
-			}
-			b.Background(bg).Border(1, p.Input)
-		} else {
-			b.Border(1, p.Border)
-			if hovered {
-				b.Background(hoverFill(p))
-			}
-		}
+		mv = btnDestructive
 	case memBtnGhost:
-		if hovered {
-			b.Background(p.Muted.Alpha(0.5))
-		}
+		mv = btnGhost
 	}
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		if icon != nil {
-			ic := ui.Icon(c, icon).Size(13, 13).TextColor(fg).Shrink(0)
-			if spin {
-				ic.Rotate(spinDeg(b, "spin", time.Second))
-			}
-			if label != "" {
-				ic.Margin(0, sz.gap+iconMr, 0, 0)
-			}
-		}
-		if label != "" {
-			ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-		}
-	})
+	return mgBtn(c, p, btnOpt{V: mv, Sm: sz.h <= 26.5, Icon: icon, Spin: spin, Label: label, Disabled: disabled,
+		IconOnly: label == "" && icon != nil}).Shrink(0)
 }
 
 // memSpinner is a spinning Loader2 of size s.
@@ -245,18 +198,9 @@ func memNum(v any, def float64) float64 {
 	return def
 }
 
-// memAlertAction is AlertDialogAction: the default Button outside the
-// settings shell (h-9 px-4, rounded-md, bg-primary).
+// memAlertAction is AlertDialogAction: the primary button (mgBtn).
 func memAlertAction(c *ui.Context, p *theme.Palette, label string) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgStep12).Radius(12.125).Justify(ui.Center).AlignItems(ui.Center).Label(label)
-	bg := p.Primary
-	if b.Hovered() {
-		bg = p.Primary.Alpha(0.9)
-	}
-	b.Background(bg).Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.PrimaryForeground).MaxLines(1)
-	})
+	return mgBtn(c, p, btnOpt{V: btnPrimary, Label: label})
 }
 
 // memToggle is the sleep card's flex items-center gap-1 text-xs

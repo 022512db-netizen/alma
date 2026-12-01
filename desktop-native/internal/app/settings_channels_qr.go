@@ -82,37 +82,14 @@ func chDot(c *ui.Context, col ui.Color) {
 	ui.Box(c).Size(6.5, 6.5).Shrink(0).Radius(3.25).Background(col)
 }
 
-// chXsButton is Button variant="outline" size="sm" className="h-7
-// text-xs gap-1" with a 12 icon (has-svg px-2.5).
+// chXsButton is a small secondary button with a leading icon (mgBtn).
 func chXsButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, sgInlineX).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-		Gap(sgTextY).Label(label).Disabled(disabled).Shrink(0)
-	polDenBtn(b, 26, false) // ui.density, size sm (cz)
-	outlineSurface(b, p)
-	return b.Children(func() {
-		if icon != nil {
-			ui.Icon(c, icon).Size(13, 13).TextColor(p.Foreground)
-		}
-		ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1)
-	})
+	return mgBtn(c, p, btnOpt{V: btnOutline, Sm: true, Icon: icon, Label: label, Disabled: disabled}).Shrink(0)
 }
 
-// chDangerXs is the h-7 text-xs gap-1 destructive outline button.
+// chDangerXs is the small danger text button with a leading icon (mgBtn).
 func chDangerXs(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, sgInlineX).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-		Gap(sgTextY).Label(label).Disabled(disabled).Shrink(0).Border(1, p.Destructive)
-	polDenBtn(b, 26, false) // ui.density, size sm (cz)
-	fg := p.Destructive
-	if b.Hovered() && !disabled {
-		b.Background(p.Destructive)
-		fg = ui.Hex("#ffffff")
-	}
-	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		ui.Icon(c, icon).Size(9.75, 9.75).TextColor(fg)
-		ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(fg).MaxLines(1)
-	})
+	return mgBtn(c, p, btnOpt{V: btnDanger, Sm: true, Icon: icon, Label: label, Disabled: disabled}).Shrink(0)
 }
 
 // chLocale is toLocaleString / toLocaleTimeString in en-US.

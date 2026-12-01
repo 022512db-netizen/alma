@@ -81,12 +81,47 @@ type g4B struct {
 
 type g4BtnFgKey struct{}
 
-// g4Btn builds the button and returns it (Clicked reports a press).
+// g4Btn builds the button and returns it (Clicked reports a press). Every
+// variant but the link is an mgBtn, so it shares one shape with every
+// other button: h ≤26.5 or sm is the small size, iconOnly the square icon
+// button with tip as its tooltip, and an fg of text-destructive the
+// danger button. The other geometry fields only shape the link.
 func g4Btn(c *ui.Context, p *theme.Palette, o g4B) ui.Element {
-	h, px := float32(swControlH), float32(11.7)
-	gap := float32(6.5)
+	if o.v == g4LinkBtn {
+		return g4LinkButton(c, p, o)
+	}
+	v := btnOutline
+	switch o.v {
+	case g4Primary:
+		v = btnPrimary
+	case g4Ghost:
+		v = btnGhost
+	case g4Danger:
+		v = btnDanger
+	}
+	if o.fg == p.Destructive && v != btnPrimary {
+		v = btnDanger
+	}
+	sm := o.sm
+	if o.h != 0 {
+		sm = o.h <= 26.5
+	}
+	lbl, iconOnly := o.label, o.iconOnly || o.label == ""
+	if iconOnly {
+		lbl = o.tip
+	}
+	b := mgBtn(c, p, btnOpt{V: v, Sm: sm, Icon: o.icon, Spin: o.spin, Label: lbl, Disabled: o.disabled, IconOnly: iconOnly}).Shrink(0)
+	if o.tip != "" && !iconOnly {
+		b.Tooltip(o.tip)
+	}
+	return b
+}
+
+// g4LinkButton is variant="link": primary text, underlined on hover.
+func g4LinkButton(c *ui.Context, p *theme.Palette, o g4B) ui.Element {
+	h, px := float32(swControlH), float32(sgButtonX)
 	if o.sm {
-		h, px, gap = 26, 8.45, 4.875
+		h, px = 26, sgButtonSmX
 	}
 	if o.h != 0 {
 		h = o.h
@@ -94,8 +129,9 @@ func g4Btn(c *ui.Context, p *theme.Palette, o g4B) ui.Element {
 	if o.px != 0 {
 		px = o.px
 	}
-	if o.gap != 0 {
-		gap = o.gap
+	gap := o.gap
+	if gap == 0 {
+		gap = sgIconX
 	}
 	is := o.iconSize
 	if is == 0 {
@@ -105,62 +141,16 @@ func g4Btn(c *ui.Context, p *theme.Palette, o g4B) ui.Element {
 	if lbl == "" {
 		lbl = o.tip
 	}
-	b := ui.ButtonBase(c).Height(h).Padding(0, px).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
+	b := ui.ButtonBase(c).Height(h).Padding(0, px).Justify(ui.Center).AlignItems(ui.Center).Gap(gap).
 		Label(lbl).Disabled(o.disabled).Shrink(0)
 	if o.tip != "" {
 		b.Tooltip(o.tip)
 	}
-	// disabled:opacity-50 comes from mygo's Disabled (paint.go halves a
-	// disabled element); another Opacity here dimmed it to a quarter.
 	hovered := b.Hovered() && !o.disabled
-	fg := p.Foreground
-	switch o.v {
-	case g4Primary:
-		bg := p.Primary
-		if hovered {
-			bg = p.Primary.Alpha(0.9)
-		}
-		b.Background(bg)
-		fg = p.PrimaryForeground
-	case g4Outline:
-		if p.Dark {
-			bg := p.Input.Alpha(0.3)
-			if hovered {
-				bg = p.Input.Alpha(0.5)
-			}
-			b.Background(bg).Border(1, p.Input)
-		} else {
-			b.Border(1, p.Border)
-			if hovered {
-				b.Background(hoverFill(p))
-			}
-		}
-	case g4Danger:
-		b.Border(1, p.Destructive)
-		fg = p.Destructive
-		if hovered {
-			b.Background(p.Destructive)
-			fg = ui.Hex("#ffffff")
-		}
-	case g4Secondary:
-		bg := p.Secondary
-		if hovered {
-			bg = p.Secondary.Alpha(0.8)
-		}
-		b.Background(bg)
-		fg = p.SecondaryFg
-	case g4Ghost:
-		if hovered {
-			b.Background(p.Muted.Alpha(0.5))
-		}
-	case g4LinkBtn:
-		fg = p.Primary
-	}
-	if o.fg != (ui.Color{}) && !(o.v == g4Danger && hovered) {
+	fg := p.Primary
+	if o.fg != (ui.Color{}) {
 		fg = o.fg
 	}
-	b.Transition(colorFade(hoverDuration))
-	fg = fadeColor(b, g4BtnFgKey{}, fg, hoverDuration)
 	fs := o.fs
 	if fs == 0 {
 		fs = textSm
@@ -171,13 +161,10 @@ func g4Btn(c *ui.Context, p *theme.Palette, o g4B) ui.Element {
 			if o.spin {
 				g4Spin(b, ic)
 			}
-			if !o.iconOnly && o.label != "" {
-				ic.Margin(0, gap, 0, 0)
-			}
 		}
 		if !o.iconOnly && o.label != "" {
 			t := ui.Text(c, o.label).FontSize(fs).FontWeight(500).LineHeight(lhSm * textSm / fs).TextColor(fg).MaxLines(1)
-			if o.v == g4LinkBtn && hovered {
+			if hovered {
 				t.Underline()
 			}
 		}

@@ -44,94 +44,37 @@ type g5Btn struct {
 	fg *ui.Color
 }
 
+// g5BtnFgKey keys a g5-style label colour fade (settings_whisper.go).
 type g5BtnFgKey struct{}
 
-// g5Button is Button at the Settings density: [data-slot=button] keeps
-// its min-height and padding-inline (0.9rem, sm 0.75rem) except when it
-// holds an svg, which gets has-[>svg]:px-* (0.65rem both sizes), and a
-// gap-2 (sm gap-1.5) between children. Disabled is opacity-50.
+// g5Button is a Button at the Settings density, drawn by mgBtn. With no
+// label it is the square icon button, its title the tooltip; a text
+// color override (fg, the destructive text-*) makes it the danger button.
+// iconSize and iconGap are kept for old call sites: an mgBtn icon is 13.
 func g5Button(c *ui.Context, p *theme.Palette, o g5Btn, label string) ui.Element {
-	h, px, gap := float32(swControlH), float32(11.7), float32(6.5)
-	if o.sm {
-		h, px, gap = 26, 9.75, 4.875
-	}
-	if o.icon != nil {
-		px = 8.45
-	}
-	if o.iconSize == 0 {
-		o.iconSize = 13
-	}
-	name := label
-	if name == "" {
-		name = o.title
-	}
-	b := ui.ButtonBase(c).Height(h).Padding(0, px).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(gap).
-		Label(name).Disabled(o.disabled).Shrink(0)
-	polDenBtn(b, h, label == "")
-	if o.title != "" {
-		b.Tooltip(o.title)
-	}
-	hovered := b.Hovered() && !o.disabled
-	fg := p.Foreground
+	v := btnOutline
 	switch o.v {
 	case g5Primary:
-		bg := p.Primary
-		if hovered {
-			bg = p.Primary.Alpha(0.9)
-		}
-		b.Background(bg)
-		fg = p.PrimaryForeground
-	case g5Outline:
-		if p.Dark {
-			bg := p.Input.Alpha(0.3)
-			if hovered {
-				bg = p.Input.Alpha(0.5)
-			}
-			b.Background(bg).Border(1, p.Input)
-		} else {
-			b.Border(1, p.Border)
-			if hovered {
-				b.Background(hoverFill(p))
-			}
-		}
+		v = btnPrimary
 	case g5Ghost:
-		if hovered {
-			b.Background(p.Muted.Alpha(0.5))
-		}
+		v = btnGhost
 	case g5DestructiveOutline:
-		b.Border(1, p.Destructive)
-		fg = p.Destructive
-		if hovered {
-			b.Background(p.Destructive)
-			fg = ui.Hex("#ffffff")
-		}
+		v = btnDanger
 	case g5Destructive:
-		bg := p.Destructive
-		if hovered {
-			bg = p.Destructive.Alpha(0.9)
-		}
-		b.Background(bg)
-		fg = ui.Hex("#ffffff")
+		v = btnDestructive
 	}
-	if o.fg != nil {
-		fg = *o.fg
+	if o.fg != nil && v != btnPrimary && v != btnDestructive {
+		v = btnDanger
 	}
-	fg = fadeColor(b, g5BtnFgKey{}, fg, hoverDuration)
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		if o.icon != nil {
-			ic := ui.Icon(c, o.icon).Size(o.iconSize, o.iconSize).TextColor(fg).Shrink(0)
-			if label != "" && o.iconGap > 0 {
-				ic.Margin(0, o.iconGap, 0, 0)
-			}
-			if o.spin {
-				g5Spin(ic)
-			}
-		}
-		if label != "" {
-			ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-		}
-	})
+	name, iconOnly := label, false
+	if label == "" {
+		name, iconOnly = o.title, true
+	}
+	b := mgBtn(c, p, btnOpt{V: v, Sm: o.sm, Icon: o.icon, Spin: o.spin, Label: name, Disabled: o.disabled, IconOnly: iconOnly}).Shrink(0)
+	if o.title != "" && !iconOnly {
+		b.Tooltip(o.title)
+	}
+	return b
 }
 
 // g5Spin is animate-spin: one turn a second, linear.
@@ -368,26 +311,11 @@ func g5AlertDialog(c *ui.Context, p *theme.Palette, st *g5Alert, title, desc, ca
 	return acted
 }
 
-// g5DialogButton is a default-size Button outside the Settings density
-// (h-9, px-4): outline or primary.
+// g5DialogButton is a dialog footer's outline or primary button (mgBtn).
 func g5DialogButton(c *ui.Context, p *theme.Palette, primary bool, label string) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgStep12).Radius(12).Justify(ui.Center).AlignItems(ui.Center).Label(label)
-	fg := p.Foreground
+	v := btnOutline
 	if primary {
-		bg := p.Primary
-		if b.Hovered() {
-			bg = p.Primary.Alpha(0.9)
-		}
-		b.Background(bg)
-		fg = p.PrimaryForeground
-	} else {
-		b.Border(1, p.Border)
-		if b.Hovered() {
-			b.Background(hoverFill(p))
-		}
+		v = btnPrimary
 	}
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-	})
+	return mgBtn(c, p, btnOpt{V: v, Label: label})
 }

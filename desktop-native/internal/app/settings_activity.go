@@ -740,20 +740,12 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 				sDesc(c, p, T("settings.activityRecorder.dangerZoneHint", ""), 0)
 			})
 			disabled := st.clearing || status == nil || (status.SessionCount != nil && *status.SessionCount == 0)
-			b := ui.ButtonBase(c.Key("clear")).Height(26).Padding(0, sgInputPadX).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-				Gap(sgIconX).Label(T("settings.activityRecorder.clearAllData", "Clear all activity data")).Disabled(disabled)
-			polDenBtn(b, 26, false) // ui.density, size sm (cz)
-			g3OutlineLook(b, p, true, disabled)
-			col := g3OutlineFg(b, p, true, disabled)
-			b.Children(func() {
-				if st.clearing {
-					ui.Icon(c, siActivityLoader2).Size(13, 13).TextColor(col).Rotate(spinDeg(b, "spin", time.Second))
-				} else {
-					ui.Icon(c, siActivityTrash2).Size(13, 13).TextColor(col)
-				}
-				ui.Text(c, T("settings.activityRecorder.clearAllData", "Clear all activity data")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
-					TextColor(col)
-			})
+			icon := siActivityTrash2
+			if st.clearing {
+				icon = siActivityLoader2
+			}
+			b := mgBtn(c.Key("clear"), p, btnOpt{V: btnDanger, Sm: true, Icon: icon, Spin: st.clearing,
+				Label: T("settings.activityRecorder.clearAllData", "Clear all activity data"), Disabled: disabled})
 			if b.Clicked() && !disabled {
 				st.confirm = true
 			}
@@ -921,22 +913,12 @@ func activityGhostIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG) ui.Element
 }
 
 // activityGhostText is a ghost sm button with an icon and a label; busy
-// spins the icon and disables it.
+// spins the icon and disables it (mgBtn).
 func activityGhostText(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, busy bool) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, sgTinyPad).Radius(swCardRadius).Gap(sgIconX).AlignItems(ui.Center).Shrink(0).Label(label).Disabled(busy)
-	polDenBtn(b, 26, false) // ui.density, size sm (cz)
-	if b.Hovered() && !busy {
-		b.Background(rowHover(p))
+	if busy {
+		icon = siActivityLoader2
 	}
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		if busy {
-			ui.Icon(c, siActivityLoader2).Size(13, 13).TextColor(p.MutedForeground).Rotate(spinDeg(b, "spin", 800*time.Millisecond))
-		} else {
-			ui.Icon(c, icon).Size(13, 13).TextColor(p.Foreground)
-		}
-		ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground)
-	})
+	return mgBtn(c, p, btnOpt{V: btnGhost, Sm: true, Icon: icon, Spin: busy, Label: label, Disabled: busy}).Shrink(0)
 }
 
 // activityPermRow is PermissionRow; it reports a click on its "Open
@@ -955,15 +937,7 @@ func activityPermRow(c *ui.Context, p *theme.Palette, label string, granted bool
 		})
 		if !granted {
 			open := i18n.T("settings.activityRecorder.openSystemSettings", "Open System Settings")
-			b := ui.ButtonBase(c.Key("open")).Height(26).Padding(0, sgTinyPad).Radius(swCardRadius).Gap(sgIconX).AlignItems(ui.Center).Shrink(0).Label(open)
-			polDenBtn(b, 26, false) // ui.density, size sm (cz)
-			if b.Hovered() {
-				b.Background(rowHover(p))
-			}
-			b.Transition(colorFade(hoverDuration)).Children(func() {
-				ui.Icon(c, siActivityExternalLink).Size(13, 13).TextColor(p.Foreground)
-				ui.Text(c, open).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-			})
+			b := mgBtn(c.Key("open"), p, btnOpt{V: btnGhost, Sm: true, Icon: siActivityExternalLink, Label: open}).Shrink(0)
 			clicked = b.Clicked()
 		}
 	})

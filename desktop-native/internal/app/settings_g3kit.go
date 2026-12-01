@@ -98,59 +98,24 @@ func g3DialogFooter(c *ui.Context, fn func()) {
 
 // ---- Buttons ----
 
-// g3Button is Button size default for the variants settings_kit lacks:
-// ghost with the dialog's text color, destructive (bg-destructive
-// text-white hover:bg-destructive/90).
+// g3Button is a dialog's default-size button: ghost (Cancel), or the
+// destructive fill. Drawn by mgBtn, like every text button.
 func g3Button(c *ui.Context, p *theme.Palette, destructive bool, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgStep12).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-		Gap(sgStep6).Label(label).Disabled(disabled)
-	polDenBtn(b, swControlH, label == "")
-	hovered := b.Hovered() && !disabled
-	fg := g3DialogFg(p)
+	v := btnGhost
 	if destructive {
-		bg := p.Destructive
-		if hovered {
-			bg = p.Destructive.Alpha(0.9)
-		}
-		b.Background(bg)
-		fg = ui.Hex("#ffffff")
-	} else if hovered {
-		b.Background(p.Muted.Alpha(0.5))
+		v = btnDestructive
 	}
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-	})
+	return mgBtn(c, p, btnOpt{V: v, Label: label, Disabled: disabled})
 }
 
-// g3SmallIconButton is Button size="sm" (h-8 → 26, px-3 with an icon
-// shrinking to has-[>svg]:px-2.5) holding an icon then a label, gap-1.5.
-// primary is the default variant, else outline.
+// g3SmallIconButton is a small button holding an icon then a label:
+// primary, else the secondary fill.
 func g3SmallIconButton(c *ui.Context, p *theme.Palette, primary bool, icon *ui.SVG, iconSize float32, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, sgStep8).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-		Gap(sgStep4).Label(label).Disabled(disabled)
-	hovered := b.Hovered() && !disabled
-	fg := p.Foreground
+	v := btnOutline
 	if primary {
-		bg := p.Primary
-		if hovered {
-			bg = p.Primary.Alpha(0.9)
-		}
-		b.Background(bg)
-		fg = p.PrimaryForeground
-	} else {
-		b.Border(1, p.Border)
-		if hovered {
-			b.Background(hoverFill(p))
-		}
+		v = btnPrimary
 	}
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		if icon != nil {
-			ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(fg).Shrink(0)
-		}
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-	})
+	return mgBtn(c, p, btnOpt{V: v, Sm: true, Icon: icon, Label: label, Disabled: disabled})
 }
 
 // g3GhostIcon is Button variant="ghost" size="sm" className="h-8 w-8 p-0"
@@ -275,16 +240,14 @@ func g3AlertDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, 
 	})
 }
 
-// g3AlertButton is AlertDialogCancel / an AlertDialogAction restyled as
-// the outline destructive button: Button default size outside the
-// settings shell (h-9, px-4, rounded-md at 12.125).
+// g3AlertButton is AlertDialogCancel (the secondary fill) or a
+// destructive AlertDialogAction (the destructive fill), drawn by mgBtn.
 func g3AlertButton(c *ui.Context, p *theme.Palette, destructive bool, label string) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgStep12).Radius(12.125).Justify(ui.Center).AlignItems(ui.Center).Label(label)
-	polDenBtn(b, swControlH, false)
-	g3OutlineLook(b, p, destructive, false)
-	return b.Children(func() {
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(g3OutlineFg(b, p, destructive, false)).MaxLines(1)
-	})
+	v := btnOutline
+	if destructive {
+		v = btnDestructive
+	}
+	return mgBtn(c, p, btnOpt{V: v, Label: label})
 }
 
 // g3OutlineLook paints Button variant="outline": border, shadow-xs,

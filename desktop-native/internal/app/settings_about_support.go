@@ -481,25 +481,13 @@ func (a *App) supPreviewPane(c *ui.Context, p *theme.Palette, st *supState) {
 	})
 }
 
-// supSmallButton is Button size="sm" (h-8 → 26, px-3), ghost or primary.
+// supSmallButton is a small button, ghost or primary (mgBtn).
 func supSmallButton(c *ui.Context, p *theme.Palette, primary bool, label string) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, sgStep10).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(label)
-	polDenBtn(b, 26, false) // ui.density, size sm (cz)
-	fg := p.Foreground
+	v := btnGhost
 	if primary {
-		bg := p.Primary
-		if b.Hovered() {
-			bg = p.Primary.Alpha(0.9)
-		}
-		b.Background(bg)
-		fg = p.PrimaryForeground
-	} else if b.Hovered() {
-		b.Background(rowHover(p))
+		v = btnPrimary
 	}
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-	})
+	return mgBtn(c, p, btnOpt{V: v, Sm: true, Label: label})
 }
 
 // supSend is send: the user's message, then the streamed reply's events.

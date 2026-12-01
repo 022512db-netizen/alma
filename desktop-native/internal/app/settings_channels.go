@@ -264,42 +264,23 @@ func chMonoInput(c *ui.Context, p *theme.Palette, v *string, ph string) ui.Eleme
 	return g2Input(c, p, v, ph, 0).Font(theme.FontMono).Grow(1).MinWidth(0)
 }
 
-// chSmallButton is Button variant="outline" size="sm" className="h-6
-// px-2 text-xs" (the density keeps it 26 high).
+// chSmallButton is a small secondary button, a spinner leading it while
+// spin (mgBtn).
 func chSmallButton(c *ui.Context, p *theme.Palette, label string, disabled, spin bool) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, sgListItemPad).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-		Gap(sgTextY).Label(label).Disabled(disabled).Shrink(0)
-	polDenBtn(b, 26, false) // ui.density, size sm (cz)
-	outlineSurface(b, p)
-	return b.Children(func() {
-		if spin {
-			g2Spinner(c, b, 9.75, p.Foreground)
-		}
-		ui.Text(c, label).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1)
-	})
+	var icon *ui.SVG
+	if spin {
+		icon = siAbLoader2
+	}
+	return mgBtn(c, p, btnOpt{V: btnOutline, Sm: true, Icon: icon, Spin: spin, Label: label, Disabled: disabled}).Shrink(0)
 }
 
-// chDangerButton is the outline destructive Button (border-destructive
-// bg-transparent text-destructive, filled on hover), h high.
+// chDangerButton is the danger text button, h high (≤26.5 is the small
+// size), with a leading icon or a spinner (mgBtn).
 func chDangerButton(c *ui.Context, p *theme.Palette, label string, h float32, disabled, spin bool, icon *ui.SVG) ui.Element {
-	b := ui.ButtonBase(c).Height(h).Padding(0, sgListItemPad).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
-		Gap(sgTextY).Label(label).Disabled(disabled).Shrink(0).Border(1, p.Destructive)
-	fg := p.Destructive
-	if b.Hovered() && !disabled {
-		b.Background(p.Destructive)
-		fg = ui.Hex("#ffffff")
+	if spin {
+		icon = siAbLoader2
 	}
-	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		switch {
-		case spin:
-			g2Spinner(c, b, 11.375, fg)
-		case icon != nil:
-			ui.Icon(c, icon).Size(11.375, 11.375).TextColor(fg)
-		}
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-	})
+	return mgBtn(c, p, btnOpt{V: btnDanger, Sm: h <= 26.5, Icon: icon, Spin: spin, Label: label, Disabled: disabled}).Shrink(0)
 }
 
 // chEyeButton is Button variant="ghost" size="icon" with Eye / EyeOff.
@@ -639,7 +620,7 @@ func (a *App) chCleanup(c *ui.Context, p *theme.Palette, st *chState) {
 					if chDangerButton(c, p, T("settings.telegram.delete", "Delete"), 26, false, false, nil).Clicked() {
 						a.chClearInactive(st, false)
 					}
-					if sButton(c, p, btnGhost, T("settings.telegram.cancel", "Cancel"), false).Height(26).Clicked() {
+					if mgBtn(c, p, btnOpt{V: btnGhost, Sm: true, Label: T("settings.telegram.cancel", "Cancel")}).Clicked() {
 						st.scanStatus, st.scanCount = "", 0
 					}
 					return

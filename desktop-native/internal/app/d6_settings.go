@@ -175,15 +175,7 @@ func d6Amber(p *theme.Palette) ui.Color {
 
 // d6SmButton is Button size="sm" in any variant: h-8 (26), px-3.
 func d6SmButton(c *ui.Context, p *theme.Palette, v btnVariant, label string, disabled bool) ui.Element {
-	if v == btnOutline {
-		v = btnOutlineSm
-	}
-	b := sButton(c, p, v, label, disabled)
-	if v != btnOutlineSm {
-		b.Height(26).Padding(0, sgInputPadX)
-		polDenBtn(b, 26, false)
-	}
-	return b
+	return mgBtn(c, p, btnOpt{V: v, Sm: true, Label: label, Disabled: disabled})
 }
 
 func d6CategoryLabel(cat string) (string, string) {
