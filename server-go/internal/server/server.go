@@ -1713,6 +1713,7 @@ func New(cfg Config) *Server {
 			}
 		}
 		an.OnDone = s.turnAnalysesDone // G7 step 4.2c
+		an.Shadow = s.turnAnalysesShadow // G7d step 5: Go's own sections, compared
 		s.Threads.Analyses = an
 	}
 	if s.Threads != nil && s.goTurns && s.turnTools != nil && turnkeys.FrameEnabled() { // request build R7b2

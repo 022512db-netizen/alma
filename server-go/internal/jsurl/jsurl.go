@@ -707,3 +707,46 @@ func DecodeBase64URLUTF8(s string) (string, bool) {
 	}
 	return string(b), true
 }
+
+// NodeBase64 is Buffer.from(s, 'base64'): both alphabets, any other
+// character skipped, decoding stops at the first '='.
+func NodeBase64(s string) []byte {
+	vals := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		var v byte
+		switch {
+		case c >= 'A' && c <= 'Z':
+			v = c - 'A'
+		case c >= 'a' && c <= 'z':
+			v = c - 'a' + 26
+		case c >= '0' && c <= '9':
+			v = c - '0' + 52
+		case c == '+' || c == '-':
+			v = 62
+		case c == '/' || c == '_':
+			v = 63
+		case c == '=':
+			i = len(s)
+			continue
+		default:
+			continue
+		}
+		vals = append(vals, v)
+	}
+	out := make([]byte, 0, len(vals)*3/4+2)
+	i := 0
+	for ; i+4 <= len(vals); i += 4 {
+		n := uint32(vals[i])<<18 | uint32(vals[i+1])<<12 | uint32(vals[i+2])<<6 | uint32(vals[i+3])
+		out = append(out, byte(n>>16), byte(n>>8), byte(n))
+	}
+	switch len(vals) - i {
+	case 2:
+		n := uint32(vals[i])<<18 | uint32(vals[i+1])<<12
+		out = append(out, byte(n>>16))
+	case 3:
+		n := uint32(vals[i])<<18 | uint32(vals[i+1])<<12 | uint32(vals[i+2])<<6
+		out = append(out, byte(n>>16), byte(n>>8))
+	}
+	return out
+}

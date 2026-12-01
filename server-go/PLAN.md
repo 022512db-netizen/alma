@@ -19322,6 +19322,31 @@ the goldens are byte-identical in go, go-proxy and claim).
       user row, Compose, Runner.Run with NodeLess). Tests:
       TestLocalBridgeToolShell, TestComposeToolShell, go-turn-bridge.test.ts
       "validates a call and cleans a direct MCP result on the shell".
+    - (g) Step 5 slice 2, the idle entry's analyses (2026-12-02, Node base
+      9631a8d1c = 0.4.1424, shipped with slice 1 in 0.4.1425: server.ts
+      prepareTurnRequestInSession's goSections, analysis-input.ts,
+      services/attachmentFiles.ts). turnprep/analysisinput.go ports
+      buildAnalysisInputText (UTF-16 lengths and cuts; ok=false where Node
+      throws on a null part or a cut leaves half a surrogate pair) with
+      isTextMediaType / isTextLikeAttachment / looksLikeText /
+      decodeTextDataUrl (jsurl.NodeBase64: Buffer.from(x, 'base64')).
+      TestAnalysisInputTextMatchesNode replays 30 cases Node computed
+      (testdata/analysis_input_fixture.gen.ts → .json: base64, URL-encoded,
+      bad percent, url-safe, binary, octet .ts, pdf named .txt, +json,
+      Dockerfile, invalid UTF-8, long CJK/emoji, many attachments).
+      turnprep/analysessections.go builds the turn_analyses sections
+      (tools {message, context, mcpTools, model, relayConnected}, memory
+      {message, threadId, userId?, toolModel?}, skills {message, skills,
+      context, model}) from turn.messages, data.tools, source, the thread's
+      skillIds/cron, chat.defaultSkillSelection, getEnabledSkills() inside
+      the allow list (offer gates decided in Go), Go's MCP view, the tool
+      models (toolmodel.Resolve; unresolvable matters only when needed),
+      channel_mappings + `[id:N]`, and Go's Chrome hub. A shadow
+      (TurnAnalyses.Shadow → server/analyses_shadow.go) compares them with
+      every entered send's frame ("body analyses tools|memory|skills" in
+      [GoPrepare]); logs only. Not seen by the shadow: a turn Node sends no
+      frame for (Go would build sections Node did not). Next: the
+      turn_tools request, then the driver.
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after

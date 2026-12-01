@@ -72,6 +72,9 @@ type TurnAnalyses struct {
 	// OnDone (G7 step 4.2c), when set, gets each answer of a frame that
 	// names a prepareId before Node does (turnprep keeps it for the turn_run).
 	OnDone func(prepareID, threadID string, answers *jsonx.Object)
+	// Shadow (G7d step 5), when set, gets each frame before its sections
+	// run (Go builds the same sections and compares; logs only).
+	Shadow func(threadID string, in *jsonx.Object)
 }
 
 // analysisSection is one turn_analyses section: its broadcast, the progress
@@ -110,6 +113,9 @@ func (s *Service) onTurnAnalyses(msg []byte) {
 	if err != nil || !ok || reqID == "" || threadID == "" {
 		log.Printf("[turn-analyses] bad turn_analyses frame: %v", err)
 		return
+	}
+	if s.Analyses != nil && s.Analyses.Shadow != nil {
+		go s.Analyses.Shadow(threadID, in)
 	}
 	go func() {
 		out := s.runTurnAnalyses(threadID, in, func(ctx context.Context, typ string, data *jsonx.Object) error {
