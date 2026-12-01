@@ -154,6 +154,7 @@ import {
     type EmbeddingProvider,
     formatMemoriesForContext,
     MEMORY_SUMMARIZATION_PROMPT,
+    memoryLanguageHint,
     TEMPORARY_MEMORY_CLEANUP_PROMPT,
     type ParsedMemory,
 } from './memory-service';
@@ -24935,7 +24936,15 @@ Do NOT include any explanation, just output the title directly.${custom ? `\n\nT
 
             const result = await generateText({
                 model: aiModel,
-                instructions: MEMORY_SUMMARIZATION_PROMPT + ownerHint,
+                instructions:
+                    MEMORY_SUMMARIZATION_PROMPT +
+                    ownerHint +
+                    memoryLanguageHint(
+                        recentMessages
+                            .filter(m => m.role === 'user')
+                            .map(m => this.extractTextFromUIMessage(m))
+                            .join('\n')
+                    ),
                 messages: [{ role: 'user', content: `Extract memories from this conversation:\n\n${conversationText}` }],
             });
 

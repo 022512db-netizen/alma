@@ -1356,6 +1356,41 @@ export interface ParsedMemory {
     operation: MemoryOperation;
 }
 
+/**
+ * The language the user's own words are written in when it is one the
+ * extraction model tends to answer in English for, else ''. The prompt's
+ * general "write in the user's language" rule with its English examples
+ * still had a Chinese conversation's memories come out in English
+ * (Discord: Lifesign), so the run names the language outright. Mirrors
+ * memoryLanguage in server-go/internal/memories/language.go.
+ */
+export function memoryLanguage(text: string): '' | 'Chinese' | 'Japanese' | 'Korean' {
+    let han = 0;
+    let kana = 0;
+    let hangul = 0;
+    let latin = 0;
+    for (const ch of text) {
+        if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(ch)) kana++;
+        else if (/\p{Script=Hangul}/u.test(ch)) hangul++;
+        else if (/\p{Script=Han}/u.test(ch)) han++;
+        else if (/[A-Za-z]/.test(ch)) latin++;
+    }
+    // One CJK character carries about a word: a Chinese sentence with a few
+    // product names in it is still Chinese.
+    const cjk = han + kana + hangul;
+    if (cjk < 4 || cjk * 4 < latin) return '';
+    if (kana >= 2) return 'Japanese';
+    if (hangul > han) return 'Korean';
+    return 'Chinese';
+}
+
+/** The extraction prompt's line naming that language. */
+export function memoryLanguageHint(userText: string): string {
+    const lang = memoryLanguage(userText);
+    if (!lang) return '';
+    return `\n\nLANGUAGE: The user writes in ${lang}. Write every memory's "content" in ${lang}, not English, keeping names, code, file paths and product names as they are.`;
+}
+
 // Prompt for summarizing conversations and managing memories
 export const MEMORY_SUMMARIZATION_PROMPT = `You are a memory management assistant. Your task is to extract ONLY truly important, reusable information that will be valuable across multiple future conversations.
 

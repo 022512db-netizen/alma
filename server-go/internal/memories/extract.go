@@ -282,6 +282,13 @@ func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created
 	if hasMapping && strings.HasPrefix(chatID.String, "-") {
 		ownerHint = groupChatHint
 	}
+	var userWords []string
+	for i, m := range recent {
+		if m.Role == "user" {
+			userWords = append(userWords, recentTexts[i])
+		}
+	}
+	ownerHint += memoryLanguageHint(strings.Join(userWords, "\n"))
 	log.Printf("[ToolModel] Starting memory extraction for thread %s with model: %s", in.ThreadID, model)
 	run.extract(ctx, conversation, ownerHint, recent)
 	return run.created, run.deleted, nil

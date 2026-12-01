@@ -1386,6 +1386,7 @@ Hard constraints:
 - Don't synthesize across genuinely unrelated subjects. If the cluster mixes truly different topics, leave the unrelated ones alone.
 - Do not invent facts. The synthesis must contain only information present in the cluster.
 - Synthesis content should read like a natural memory entry, written in the same style as the originals (third-person, terse).
+- Write each synthesis in the language its originals are written in: memories in Chinese merge into a Chinese memory, never an English translation. Keep names, code, file paths and product names as they are.
 
 Examples
 ========
