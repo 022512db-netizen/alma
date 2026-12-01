@@ -3,8 +3,10 @@ package app
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -38,11 +40,188 @@ func appIconFile(key string) string {
 // appIconSync is syncBundleIcon(force) + syncDesktopEntryIcon for key.
 func appIconSync(key string, force bool) {
 	appIconSyncOS(key, force) // app_icon_sync_{darwin,other}.go
-	if p := os.Getenv("APPIMAGE"); p != "" {
-		if n := appIconSyncDesktop(p, appIconFile(key), appUserApplicationsDir()); n > 0 {
-			fmt.Fprintf(os.Stderr, "[AppIcon] Updated %d desktop entries\n", n)
+	if runtime.GOOS != "linux" {
+		return
+	}
+	icon, user := appIconFile(key), appUserApplicationsDir()
+	// The user's own entries that run this app: an AppImage's, or the one
+	// the install script wrote for an unpacked zip.
+	n := appIconSyncDesktop(appIconLaunchPaths(), icon, user)
+	// A deb / rpm / pacman install's entry is under /usr/share, which the
+	// app cannot write: a user entry of the same name shadows it for
+	// launchers, docks and bars (the window's app_id is that name), so the
+	// chosen icon reaches the system too (Discord: Alex, Omarchy).
+	if exe := appIconExe(); exe != "" && appIconSyncShadow(filepath.Base(exe), icon, user, appSystemApplicationsDirs(), func(cmd string) bool { return appIconRunsExe(cmd, exe) }) {
+		n++
+	}
+	if n > 0 {
+		fmt.Fprintf(os.Stderr, "[AppIcon] Updated %d desktop entries\n", n)
+	}
+}
+
+// appIconExe is the running executable through symlinks, "" if unknown.
+func appIconExe() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if r, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = r
+	}
+	return exe
+}
+
+// appIconLaunchPaths are the paths a user entry runs this app by.
+func appIconLaunchPaths() []string {
+	var paths []string
+	add := func(p string) {
+		if p == "" {
+			return
+		}
+		paths = append(paths, p)
+		if r, err := filepath.EvalSymlinks(p); err == nil && r != p {
+			paths = append(paths, r)
 		}
 	}
+	add(os.Getenv("APPIMAGE"))
+	if exe, err := os.Executable(); err == nil {
+		add(exe)
+	}
+	return paths
+}
+
+// appSystemApplicationsDirs are $XDG_DATA_DIRS' applications folders.
+func appSystemApplicationsDirs() []string {
+	d := strings.TrimSpace(os.Getenv("XDG_DATA_DIRS"))
+	if d == "" {
+		d = "/usr/local/share:/usr/share"
+	}
+	var out []string
+	for _, p := range strings.Split(d, ":") {
+		if p != "" {
+			out = append(out, filepath.Join(p, "applications"))
+		}
+	}
+	return out
+}
+
+// appIconExecProgram is the program of an Exec value: its first word,
+// unquoted.
+func appIconExecProgram(cmd string) string {
+	cmd = strings.TrimSpace(cmd)
+	if strings.HasPrefix(cmd, `"`) {
+		var b strings.Builder
+		for i := 1; i < len(cmd); i++ {
+			switch c := cmd[i]; {
+			case c == '\\' && i+1 < len(cmd):
+				i++
+				b.WriteByte(cmd[i])
+			case c == '"':
+				return b.String()
+			default:
+				b.WriteByte(c)
+			}
+		}
+		return b.String()
+	}
+	if i := strings.IndexAny(cmd, " \t"); i >= 0 {
+		return cmd[:i]
+	}
+	return cmd
+}
+
+// appIconRunsExe reports whether an Exec value runs exe (resolved), by
+// path or by a name on $PATH (a package's /usr/bin/alma link).
+func appIconRunsExe(cmd, exe string) bool {
+	prog := appIconExecProgram(cmd)
+	if prog == "" {
+		return false
+	}
+	if !strings.Contains(prog, "/") {
+		p, err := exec.LookPath(prog)
+		if err != nil {
+			return false
+		}
+		prog = p
+	}
+	if r, err := filepath.EvalSymlinks(prog); err == nil {
+		prog = r
+	}
+	return prog == exe
+}
+
+const appIconShadowKey = "X-Alma-Icon-Shadow"
+
+// appIconSyncShadow keeps userDir/<name>.desktop, a copy of the system
+// entry of that name (the first of sysDirs that runs this app) with icon,
+// marked as ours; icon "" removes it. A user entry that is not ours is
+// left alone (appIconSyncDesktop handles the ones that run the app).
+// It reports whether anything changed.
+func appIconSyncShadow(name, icon, userDir string, sysDirs []string, runsApp func(cmd string) bool) bool {
+	file := filepath.Join(userDir, name+".desktop")
+	cur, err := os.ReadFile(file)
+	ours := err == nil && appIconIsShadow(string(cur))
+	if err == nil && !ours {
+		return false
+	}
+	if icon == "" {
+		return ours && os.Remove(file) == nil
+	}
+	var src string
+	for _, d := range sysDirs {
+		b, err := os.ReadFile(filepath.Join(d, name+".desktop"))
+		if err == nil && runsApp(appDesktopExec(string(b))) {
+			src = string(b)
+			break
+		}
+	}
+	if src == "" {
+		return ours && os.Remove(file) == nil // the package is gone
+	}
+	next, ok := appDesktopRewrite(src, icon, false)
+	if !ok {
+		return false
+	}
+	lines := strings.Split(next, "\n")
+	s, e, _ := appDesktopRange(lines)
+	group := appDesktopAppend(lines[s:e], appIconShadowKey+"=true")
+	next = strings.Join(append(append(append([]string{}, lines[:s]...), group...), lines[e:]...), "\n")
+	if ours && string(cur) == next {
+		return false
+	}
+	if os.MkdirAll(userDir, 0o755) != nil {
+		return false
+	}
+	return os.WriteFile(file, []byte(next), 0o644) == nil
+}
+
+func appIconIsShadow(content string) bool {
+	lines := strings.Split(content, "\n")
+	s, e, ok := appDesktopRange(lines)
+	if !ok {
+		return false
+	}
+	for _, l := range lines[s:e] {
+		if appDesktopIsKey(l, appIconShadowKey) {
+			return true
+		}
+	}
+	return false
+}
+
+// appDesktopExec is the Exec value of the [Desktop Entry] group.
+func appDesktopExec(content string) string {
+	lines := strings.Split(content, "\n")
+	s, e, ok := appDesktopRange(lines)
+	if !ok {
+		return ""
+	}
+	for _, l := range lines[s:e] {
+		if appDesktopIsKey(l, "Exec") {
+			return appDesktopValue(l)
+		}
+	}
+	return ""
 }
 
 // appIconBundleStamp is "<build>:<icon>": an update replaces the bundle
@@ -203,15 +382,12 @@ func appDesktopRewrite(content, icon string, restore bool) (string, bool) {
 	return strings.Join(out, "\n"), true
 }
 
-// appIconSyncDesktop is syncLinuxDesktopIcon: icon "" restores.
-func appIconSyncDesktop(appImage, icon, dir string) int {
+// appIconSyncDesktop is syncLinuxDesktopIcon: the user entries in dir
+// that run one of paths get icon; icon "" restores.
+func appIconSyncDesktop(paths []string, icon, dir string) int {
 	ents, err := os.ReadDir(dir)
-	if err != nil {
+	if err != nil || len(paths) == 0 {
 		return 0
-	}
-	paths := []string{appImage}
-	if r, err := filepath.EvalSymlinks(appImage); err == nil && r != appImage {
-		paths = append(paths, r)
 	}
 	n := 0
 	for _, e := range ents {
