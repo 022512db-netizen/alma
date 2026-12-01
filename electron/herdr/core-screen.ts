@@ -104,7 +104,12 @@ export function renderRepaintScreen(data: string, cols: number, rows?: number): 
     // A repaint opens with a soft reset (`CSI ! p`), which shows the cursor; `CSI ? 25 l` hides it.
     let visible = true;
     let saved: { r: number; c: number } | null = null;
-    const grid: Cell[][] = [[]];
+    let grid: Cell[][] = [[]];
+    // The main screen while a full-screen app has the alternate one. A
+    // redraw paints the main screen first (a shell's old prompts, say),
+    // then `CSI ? 1049 h` and the app's screen: drawn onto one grid, the
+    // app's rows came out with the prompts showing through past their ends.
+    let main: { grid: Cell[][]; r: number; c: number } | null = null;
     let r = 0;
     let c = 0;
     let sgr = '';
@@ -165,6 +170,18 @@ export function renderRepaintScreen(data: string, cols: number, rows?: number): 
                     for (const mode of body.slice(1).split(';')) {
                         if (mode === '25') visible = on;
                         else if (mode === '1006') sgrMouse = on;
+                        else if (mode === '1049' || mode === '1047' || mode === '47') {
+                            if (on && !main) {
+                                // A blank screen of its own, with no history above it.
+                                main = { grid, r, c };
+                                grid = [[]];
+                            } else if (!on && main) {
+                                grid = main.grid;
+                                if (mode === '1049') ({ r, c } = main);
+                                main = null;
+                            }
+                            pendingWrap = false;
+                        }
                         else {
                             const kind = MOUSE_MODES[mode];
                             if (kind) tracking = on ? kind : tracking === kind ? null : tracking;

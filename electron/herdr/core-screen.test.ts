@@ -48,6 +48,16 @@ describe('renderRepaint', () => {
         expect(renderRepaint(data, 10, 2)).toBe('three\nfour');
     });
 
+    it("draws a full-screen app on a screen of its own, not over the shell's", () => {
+        // The main screen comes first in a redraw, then the alternate one.
+        const shell = '\x1b[48;5;236m~/workspace/projects/magpie on main ⇣5759\x1b[0m\r\n$ claude\r\n';
+        const app = '\x1b[?1049h\x1b[!p\x1b[H⏺ hi\r\n\r\n❯ ';
+        expect(renderRepaint(shell + app, 60, 4)).toBe('⏺ hi\n\n❯');
+        expect(renderRepaintScreen(shell + app, 60, 4).cursor).toEqual({ row: 2, col: 2, visible: true });
+        // Leaving it brings the shell back, cursor and all.
+        expect(renderRepaint(shell + app + '\x1b[?1049lok', 60)).toBe('\x1b[0;48;5;236m~/workspace/projects/magpie on main ⇣5759\x1b[0m\n$ claude\nok');
+    });
+
     it('handles tabs, backspace and relative moves', () => {
         expect(renderRepaint('a\tb', 20)).toBe('a       b');
         expect(renderRepaint('ab\bc', 10)).toBe('ac');
@@ -122,5 +132,31 @@ describe('the mouse reports a redraw turns on', () => {
     });
     it('the cursor is still read from a list of modes', () => {
         expect(renderRepaintScreen('\x1b[?25;1000l', 20, 3).cursor?.visible).toBe(false);
+    });
+});
+
+describe('renderRepaint on a full-screen app over a shell (hc 0.1.22)', () => {
+    // Captured from herdr-core 0.1.22 on macOS: a shell's powerline prompts,
+    // then an app on the alternate screen with rows shorter than them. The
+    // reference is herdr-core's own read of the same terminal.
+    it("draws the same characters hc's own text read gives", () => {
+        const f = JSON.parse(fs.readFileSync(path.join(__dirname, '__fixtures__', 'hc-altscreen', 'claude-over-prompts.json'), 'utf8')) as {
+            cols: number;
+            rows: number;
+            repaint: string;
+            text: string;
+        };
+        // eslint-disable-next-line no-control-regex
+        const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '');
+        const rows = (s: string) =>
+            s
+                .split('\n')
+                .map(l => l.replace(/\s+$/, ''))
+                .join('\n')
+                .replace(/\n+$/, '');
+        const out = renderRepaintScreen(f.repaint, f.cols, f.rows);
+        expect(rows(strip(out.text))).toBe(rows(f.text));
+        expect(out.text).not.toContain('5759');
+        expect(out.cursor).toEqual({ row: 10, col: 2, visible: true });
     });
 });
