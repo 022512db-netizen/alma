@@ -77,7 +77,7 @@ class NewWorkspaceFolderTest {
             CompositionLocalProvider(LocalApp provides app) {
                 val scope = rememberCoroutineScope()
                 val agents = remember { AgentsModel(Folders, scope) }
-                NewWorkspaceSheet(agents, emptyList(), onDismiss = {}) { _, _ -> }
+                NewWorkspaceSheet(listOf(AgentFleet.Member("here", "Mac", agents, null)), "here", { emptyList() }, onDismiss = {}) { _, _, _ -> }
             }
         }
         waitText("Folder")

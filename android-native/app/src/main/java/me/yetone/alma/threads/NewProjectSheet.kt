@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.chat.Workspace
 import me.yetone.alma.design.*
+import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.networking.FolderListing
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.DevFlags
@@ -131,7 +132,14 @@ private class FolderOptions(
  *  (null: home) — for a new agent workspace, instead of typing a path. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ComputerFolderSheet(app: AppModel, start: String?, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+fun ComputerFolderSheet(
+    app: AppModel,
+    start: String?,
+    onDismiss: () -> Unit,
+    /** The computer walked: null for the one on screen. */
+    api: AlmaApi? = null,
+    onPick: (String) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     fun dismiss(then: () -> Unit = {}) {
@@ -166,8 +174,8 @@ fun ComputerFolderSheet(app: AppModel, start: String?, onDismiss: () -> Unit, on
             NavStack(
                 path,
                 background = Theme.Surface.grouped,
-                root = { key(root ?: "~") { FolderPage(app, root, isRoot = true, options) } },
-                page = { p -> FolderPage(app, p, isRoot = false, options) },
+                root = { key(root ?: "~") { FolderPage(app, root, isRoot = true, options, api) } },
+                page = { p -> FolderPage(app, p, isRoot = false, options, api) },
             )
         }
     }
@@ -185,7 +193,7 @@ private fun lastComponent(p: String): String = p.trimEnd('/', '\\').substringAft
 
 /** One folder: its subfolders to step into, and "Use This Folder". */
 @Composable
-private fun FolderPage(app: AppModel, path: String?, isRoot: Boolean, o: FolderOptions) {
+private fun FolderPage(app: AppModel, path: String?, isRoot: Boolean, o: FolderOptions, computer: AlmaApi? = null) {
     val nav = LocalNav.current
     var listing by remember { mutableStateOf<FolderListing?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -201,7 +209,7 @@ private fun FolderPage(app: AppModel, path: String?, isRoot: Boolean, o: FolderO
     // folder is made to be picked.
     fun makeFolder() {
         val name = newName.trim()
-        val api = app.api
+        val api = computer ?: app.api
         val here = listing?.path
         if (api == null || here == null || name.isEmpty() || making) return
         making = true
@@ -221,7 +229,7 @@ private fun FolderPage(app: AppModel, path: String?, isRoot: Boolean, o: FolderO
     }
 
     LaunchedEffect(o.showHidden, reload) {
-        val api = app.api
+        val api = computer ?: app.api
         if (api == null) {
             error = "Not connected to your computer."
             return@LaunchedEffect

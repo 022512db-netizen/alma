@@ -325,6 +325,23 @@ fun AgentsHomeView(workspaceID: String? = null) {
         lastNeeds = now
     }
 
+    /** The spaces a new tab can go in: one section under [title], or with
+     *  several computers listed, a section per computer under its name (an
+     *  offline one's left out: nothing can start there). */
+    fun spacesByComputer(title: String, row: (HerdrWorkspace) -> MenuItem): List<MenuItem> {
+        val fleet = agents
+        if (fleet == null || !fleet.many) return listOf(MenuItem.Header(title)) + snapshot.workspaces.map(row)
+        val out = mutableListOf<MenuItem>()
+        for (m in fleet.members) {
+            val spaces = snapshot.workspaces.filter { HerdrScope.scopeOf(it.id) == m.scope }
+            if (spaces.isEmpty() || !m.model.connected || !m.model.herdrOnline) continue
+            if (out.isNotEmpty()) out += MenuItem.Divider
+            out += MenuItem.Header(m.title)
+            out += spaces.map(row)
+        }
+        return out
+    }
+
     /** Starts the agent (none: a plain terminal) in a new tab, in the
      *  folder of the workspace's first tab, then opens it as soon as the
      *  Mac reports the pane. */
@@ -676,7 +693,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                             // `Section("New Tab in …")`; with no space chosen, each
                             // agent is a nested `Menu` of the spaces.
                             if (ws != null) {
-                                listOf(MenuItem.Header("New Tab in ${ws.label}")) +
+                                listOf(MenuItem.Header("New Tab in ${ws.label}" + (agents?.computer(ws.id)?.let { " · $it" } ?: ""))) +
                                     (agents?.startable(ws.id) ?: AgentKind.entries).map { agent -> MenuItem(agent.title, icon = { AgentMenuMark(agent) }) { start(agent, ws) } } +
                                     listOf(MenuItem.Divider, MenuItem("Terminal", "terminal") { start(null, ws) })
                             } else {
@@ -684,15 +701,13 @@ fun AgentsHomeView(workspaceID: String? = null) {
                                     MenuItem(
                                         agent.title,
                                         icon = { AgentMenuMark(agent) },
-                                        children = listOf(MenuItem.Header("Start ${agent.title} in")) +
-                                            snapshot.workspaces.map { w -> MenuItem(w.label, "folder") { start(agent, w) } },
+                                        children = spacesByComputer("Start ${agent.title} in") { w -> MenuItem(w.label, "folder") { start(agent, w) } },
                                     )
                                 } + listOf(
                                     MenuItem.Divider,
                                     MenuItem(
                                         "Terminal", "terminal",
-                                        children = listOf(MenuItem.Header("Open Terminal in")) +
-                                            snapshot.workspaces.map { w -> MenuItem(w.label, "folder") { start(null, w) } },
+                                        children = spacesByComputer("Open Terminal in") { w -> MenuItem(w.label, "folder") { start(null, w) } },
                                     ),
                                 )
                             },
@@ -1038,12 +1053,20 @@ fun AgentsHomeView(workspaceID: String? = null) {
         }
     }
 
-    // On the computer on screen, or the one the list is filtered to.
-    val target = agents?.primary
-    if (creatingWorkspace && target != null) {
-        NewWorkspaceSheet(target.model, folders(target.model.snapshot), onDismiss = { creatingWorkspace = false }) { ws, pane ->
-            select(ws?.let { HerdrScope.scoped(it, target.scope) } ?: selected)
-            if (pane != null) nav?.push(AgentRoute.pane(HerdrScope.scoped(pane, target.scope)))
+    // On the space on screen's computer, else the computer on screen, else
+    // the first one answering; with several listed, the sheet picks among them.
+    val target = agents?.let { a ->
+        val up = a.members.filter { it.model.connected && it.model.herdrOnline }
+        current(snapshot)?.let { a.member(it.id) }
+            ?: a.primary?.takeIf { p -> up.any { it.id == p.id } }
+            ?: up.firstOrNull() ?: a.primary ?: a.members.firstOrNull()
+    }
+    if (creatingWorkspace && agents != null && target != null) {
+        val up = agents.members.filter { it.model.connected && it.model.herdrOnline }
+        val computers = if (up.any { it.id == target.id }) up else listOf(target) + up
+        NewWorkspaceSheet(computers, target.id, { folders(it) }, onDismiss = { creatingWorkspace = false }) { on, ws, pane ->
+            select(ws?.let { HerdrScope.scoped(it, on.scope) } ?: selected)
+            if (pane != null) nav?.push(AgentRoute.pane(HerdrScope.scoped(pane, on.scope)))
         }
     }
     // The close alert for a headless run: ALMA_DEV_CLOSE=1 (as the iOS screenshot build).
@@ -1661,17 +1684,30 @@ internal val homePrefix = Regex("^/Users/[^/]+")
  *  it right away. */
 @Composable
 internal fun NewWorkspaceSheet(
-    agents: AgentsModel,
-    folders: List<String>,
+    /** The computers it can open on; with more than one, the first row picks. */
+    computers: List<AgentFleet.Member>,
+    initial: String,
+    /** The folders a computer's panes are in, most used first. */
+    foldersOf: (HerdrSnapshot) -> List<String>,
     onDismiss: () -> Unit,
-    /** The new workspace (to show it) and its pane (to open it). */
-    done: (String?, String?) -> Unit,
+    /** The computer, the new workspace (to show it) and its pane (to open it). */
+    done: (AgentFleet.Member, String?, String?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    var computerID by remember { mutableStateOf(initial) }
+    val computer = computers.firstOrNull { it.id == computerID } ?: computers.first()
+    val agents = computer.model
+    val folders = foldersOf(agents.snapshot)
     var name by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf("") }
     var agent by remember { mutableStateOf<AgentKind?>(agents.startable.let { if (AgentKind.Claude in it) AgentKind.Claude else it.first() }) }
-    LaunchedEffect(Unit) { agents.refreshAgents() }
+    // A folder or an agent picked on one computer means nothing on another.
+    LaunchedEffect(computerID) {
+        agents.refreshAgents()
+        agent?.let { if (it !in agents.startable) agent = agents.startable.firstOrNull() }
+    }
+    // The chosen computer's own API, for walking its folders.
+    val computerApi = remember(computerID) { if (computer.scope == null) null else me.yetone.alma.networking.AlmaApi(computer.model.backend) }
     var creating by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val app = LocalApp.current
@@ -1686,6 +1722,8 @@ internal fun NewWorkspaceSheet(
         val cwd = folder.trim()
         creating = true
         error = null
+        val on = computer
+        val agents = on.model
         scope.launch {
             try {
                 val before = agents.snapshot.workspaces.map { it.id }.toSet()
@@ -1693,7 +1731,7 @@ internal fun NewWorkspaceSheet(
                 val ws = pane?.let { agents.snapshot.pane(it)?.workspaceID } ?: agents.snapshot.workspaces.firstOrNull { it.id !in before }?.id
                 Haptics.notify(Haptics.Notify.Success)
                 onDismiss()
-                done(ws, if (agent != null) pane else null)
+                done(on, ws, if (agent != null) pane else null)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -1716,6 +1754,33 @@ internal fun NewWorkspaceSheet(
             },
         )
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp).iosBottomSafeArea().imePadding()) {
+            if (computers.size > 1) {
+                IosSection {
+                    var picker by remember { mutableStateOf(false) }
+                    Box {
+                        IosRow(onClick = { picker = true }, separator = false) {
+                            T("Computer", IosFont.body, Theme.Text.primary, Modifier.weight(1f))
+                            T(computer.title, IosFont.body, Sys.secondaryLabel, maxLines = 1)
+                            Spacer(Modifier.width(6.dp))
+                            Sym("chevron.up.chevron.down", IosFont.footnote, Sys.secondaryLabel)
+                        }
+                        IosMenu(
+                            picker, { picker = false },
+                            computers.map { m ->
+                                MenuItem(m.title, checked = m.id == computerID) {
+                                    if (m.id != computerID) {
+                                        computerID = m.id
+                                        folder = ""
+                                        error = null
+                                    }
+                                }
+                            },
+                            offset = DpOffset((-12).dp, 48.dp),
+                            alignment = Alignment.TopEnd,
+                        )
+                    }
+                }
+            }
             IosSection {
                 IosRow(onClick = { Haptics.selection(); browsing = true }) {
                     T("Folder", IosFont.body, Theme.Text.primary)
@@ -1783,7 +1848,7 @@ internal fun NewWorkspaceSheet(
         }
     }
     if (browsing && app != null) {
-        me.yetone.alma.threads.ComputerFolderSheet(app, folder.ifEmpty { null }, onDismiss = { browsing = false }) { folder = it }
+        me.yetone.alma.threads.ComputerFolderSheet(app, folder.ifEmpty { null }, onDismiss = { browsing = false }, api = computerApi) { folder = it }
     }
 }
 
@@ -2103,9 +2168,13 @@ private fun ComputerHeader(title: String, offline: Boolean = false) {
     }
 }
 
-/** Drains the colour from an offline computer's row, as iOS's `.grayscale(1)`. */
-private val offlinePaint = androidx.compose.ui.graphics.Paint().apply {
-    colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) })
+/** Drains the colour from an offline computer's row, as iOS's `.grayscale(1)`.
+ *  Lazy: a Paint made in the file's initializer breaks every JVM unit test of
+ *  this file's functions (android.graphics isn't there). */
+private val offlinePaint by lazy {
+    androidx.compose.ui.graphics.Paint().apply {
+        colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) })
+    }
 }
 
 private fun Modifier.offlineGrey(): Modifier = drawWithContent {

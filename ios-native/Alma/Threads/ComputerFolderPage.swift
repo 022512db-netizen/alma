@@ -8,6 +8,8 @@ import SwiftUI
 
 struct ComputerFolderPage: View {
     @AppEnvironment private var app
+    /// The computer walked: nil for the one on screen.
+    var api: AlmaAPI? = nil
     /// Nil: the computer's home folder.
     let path: String?
     /// The first page of the walk: "Enclosing Folder" replaces it, as there
@@ -160,7 +162,7 @@ struct ComputerFolderPage: View {
     /// folder is made to be picked.
     private func makeFolder() async {
         let name = newName.trimmingCharacters(in: .whitespaces)
-        guard let api = app.api, let here = listing?.path, !name.isEmpty, !making else { return }
+        guard let api = api ?? app.api, let here = listing?.path, !name.isEmpty, !making else { return }
         making = true
         defer { making = false }
         do {
@@ -174,7 +176,7 @@ struct ComputerFolderPage: View {
     }
 
     private func load() async {
-        guard let api = app.api else {
+        guard let api = api ?? app.api else {
             error = String(localized: "Not connected to your computer.")
             return
         }

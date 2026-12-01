@@ -323,9 +323,11 @@ struct AgentsHomeView: View {
         }
         #endif
         .sheet(isPresented: $creatingWorkspace) {
-            // On the computer on screen, or the one the list is filtered to.
-            if let target = agents?.primary {
-                NewWorkspaceSheet(agents: target.model, folders: folders(target.model.snapshot)) { ws, pane in
+            // On the computer on screen, or the one the list is filtered
+            // to; with several listed, the sheet picks among them.
+            if let agents, let first = workspaceTarget(agents, snapshot) {
+                let up = agents.members.filter { $0.model.connected && $0.model.herdrOnline }
+                NewWorkspaceSheet(computers: up.contains { $0.id == first.id } ? up : [first] + up, computerID: first.id, folders: folders) { target, ws, pane in
                     selected = ws.map { HerdrScope.scoped($0, target.scope) } ?? selected
                     if let pane { app.requestedThreadId = AgentRoute.pane(HerdrScope.scoped(pane, target.scope)) }
                 }
@@ -1270,7 +1272,7 @@ struct AgentsHomeView: View {
             ProgressView()
         } else if let ws = current(snapshot) ?? (snapshot.workspaces.count == 1 ? snapshot.workspaces.first : nil) {
             Menu("New Tab", systemImage: "plus") {
-                Section("New Tab in \(ws.label)") {
+                Section(String(localized: "New Tab in \(ws.label)") + (fleet?.computer(of: ws.id).map { " · \($0)" } ?? "")) {
                     ForEach(fleet?.startable(in: ws.id) ?? AgentKind.allCases) { agent in
                         Button { start(agent, in: ws, snapshot: snapshot) } label: { Label(agent.title, image: agent.menuImage) }
                     }
@@ -1284,10 +1286,8 @@ struct AgentsHomeView: View {
                 Section("New Tab") {
                     ForEach(fleet?.startable ?? AgentKind.allCases) { agent in
                         Menu {
-                            Section("Start \(agent.title) in") {
-                                ForEach(snapshot.workspaces) { ws in
-                                    Button(ws.label, systemImage: "folder") { start(agent, in: ws, snapshot: snapshot) }
-                                }
+                            spacesByComputer(snapshot, title: "Start \(agent.title) in") { ws in
+                                Button(ws.label, systemImage: "folder") { start(agent, in: ws, snapshot: snapshot) }
                             }
                         } label: {
                             Label(agent.title, image: agent.menuImage)
@@ -1296,10 +1296,8 @@ struct AgentsHomeView: View {
                 }
                 Section {
                     Menu {
-                        Section("Open Terminal in") {
-                            ForEach(snapshot.workspaces) { ws in
-                                Button(ws.label, systemImage: "folder") { start(nil, in: ws, snapshot: snapshot) }
-                            }
+                        spacesByComputer(snapshot, title: "Open Terminal in") { ws in
+                            Button(ws.label, systemImage: "folder") { start(nil, in: ws, snapshot: snapshot) }
                         }
                     } label: {
                         Label("Terminal", systemImage: "terminal")
@@ -1307,6 +1305,23 @@ struct AgentsHomeView: View {
                 }
             }
             .disabled(snapshot.workspaces.isEmpty)
+        }
+    }
+
+    /// The spaces a new tab can go in: one section under the title, or with
+    /// several computers listed, a section per computer under its name
+    /// (an offline one's left out: nothing can start there).
+    @ViewBuilder
+    private func spacesByComputer<Row: View>(_ snapshot: HerdrSnapshot, title: LocalizedStringKey, @ViewBuilder row: @escaping (HerdrWorkspace) -> Row) -> some View {
+        if let agents = fleet, agents.many {
+            ForEach(agents.members, id: \.id) { m in
+                let spaces = snapshot.workspaces.filter { HerdrScope.split($0.id).scope == m.scope }
+                if !spaces.isEmpty, m.model.connected, m.model.herdrOnline {
+                    Section(m.title) { ForEach(spaces) { row($0) } }
+                }
+            }
+        } else {
+            Section(title) { ForEach(snapshot.workspaces) { row($0) } }
         }
     }
 
@@ -1328,6 +1343,15 @@ struct AgentsHomeView: View {
                 startError = error.localizedDescription
             }
         }
+    }
+
+    /// The computer a new workspace starts on: the space on screen's, else
+    /// the computer on screen, else the first one answering.
+    private func workspaceTarget(_ agents: AgentFleet, _ snapshot: HerdrSnapshot) -> AgentFleet.Member? {
+        if let ws = current(snapshot), let m = agents.member(for: ws.id) { return m }
+        let up = agents.members.filter { $0.model.connected && $0.model.herdrOnline }
+        if let p = agents.primary, up.contains(where: { $0.id == p.id }) { return p }
+        return up.first ?? agents.primary ?? agents.members.first
     }
 
     /// Folders the Mac's panes are in, most used first: where a new
@@ -1961,10 +1985,19 @@ private struct StartingRow: View {
 /// A new herdr workspace: a folder on the Mac (picked by walking its folders,
 /// or from the recent ones), a name, and whether Claude starts in it right away.
 private struct NewWorkspaceSheet: View {
-    let agents: AgentsModel
-    let folders: [String]
-    /// The new workspace (to show it) and its pane (to open it).
-    let done: (String?, String?) -> Void
+    /// The computers the list shows; with more than one, the sheet's first
+    /// row picks which one the workspace opens on.
+    let computers: [AgentFleet.Member]
+    @State var computerID: String
+    /// The folders a computer's panes are in, most used first.
+    let folders: (HerdrSnapshot) -> [String]
+    /// The computer, the new workspace (to show it) and its pane (to open it).
+    let done: (AgentFleet.Member, String?, String?) -> Void
+
+    private var computer: AgentFleet.Member { computers.first { $0.id == computerID } ?? computers[0] }
+    private var agents: AgentsModel { computer.model }
+    /// The chosen computer's own API, for walking its folders.
+    private var api: AlmaAPI? { computer.scope == nil ? nil : AlmaAPI(backend: computer.model.backend) }
 
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
@@ -1985,6 +2018,15 @@ private struct NewWorkspaceSheet: View {
     var body: some View {
         NavigationStack(path: $browse) {
             Form {
+                if computers.count > 1 {
+                    Section {
+                        Picker("Computer", selection: $computerID) {
+                            ForEach(computers, id: \.id) { m in
+                                Text(m.title).tag(m.id)
+                            }
+                        }
+                    }
+                }
                 Section {
                     Button {
                         Haptics.selection()
@@ -2006,9 +2048,10 @@ private struct NewWorkspaceSheet: View {
                     TextField("Name", text: $name, prompt: Text(defaultName.isEmpty ? String(localized: "Name") : defaultName))
                         .submitLabel(.done)
                 }
-                if !folders.isEmpty {
+                let recent = folders(agents.snapshot)
+                if !recent.isEmpty {
                     Section("Recent Folders") {
-                        ForEach(folders.prefix(8), id: \.self) { f in
+                        ForEach(recent.prefix(8), id: \.self) { f in
                             Button {
                                 Haptics.selection()
                                 withAnimation(Motion.snappy) { folder = f }
@@ -2051,6 +2094,7 @@ private struct NewWorkspaceSheet: View {
             }
             .navigationDestination(for: String.self) { p in
                 ComputerFolderPage(
+                    api: api,
                     path: p, isRoot: p == browse.first, showHidden: $showHidden, busy: false,
                     onUp: { listing in
                         guard let parent = listing.parent, !browse.isEmpty else { return }
@@ -2078,8 +2122,14 @@ private struct NewWorkspaceSheet: View {
             if !empty { detent = .large }
         }
         .presentationDetents([.medium, .large], selection: $detent)
-        .task {
+        // A folder or an agent picked on one computer means nothing on another.
+        .task(id: computerID) {
             await agents.loadAgents()
+            if let a = agent, !agents.startable.contains(a) { agent = agents.startable.first }
+        }
+        .onChange(of: computerID) {
+            folder = ""
+            error = nil
             if let a = agent, !agents.startable.contains(a) { agent = agents.startable.first }
         }
     }
@@ -2099,6 +2149,8 @@ private struct NewWorkspaceSheet: View {
         let cwd = folder.trimmingCharacters(in: .whitespaces)
         creating = true
         error = nil
+        let computer = computer
+        let agents = computer.model
         Task {
             defer { creating = false }
             do {
@@ -2107,7 +2159,7 @@ private struct NewWorkspaceSheet: View {
                 let ws = pane.flatMap { agents.snapshot.pane($0)?.workspaceID } ?? agents.snapshot.workspaces.first { !before.contains($0.id) }?.id
                 Haptics.notify(.success)
                 dismiss()
-                done(ws, agent != nil ? pane : nil)
+                done(computer, ws, agent != nil ? pane : nil)
             } catch {
                 Haptics.notify(.error)
                 withAnimation(Motion.snappy) { self.error = error.localizedDescription }
