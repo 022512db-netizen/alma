@@ -404,12 +404,12 @@ func (a *App) aboutButtons(c *ui.Context, p *theme.Palette, st *aboutPage, u *ab
 	available := u.status == "update-available"
 	downloaded := u.status == "update-downloaded"
 	if available && !u.downloading && !downloaded {
-		if aboutIconButton(c.Key("download"), p, btnPrimary, siAbDownload, false, T("updater.downloadNow", "Download Now"), false).Clicked() {
+		if sButtonIcon(c.Key("download"), p, btnPrimary, siAbDownload, false, T("updater.downloadNow", "Download Now"), false).Clicked() {
 			a.aboutDownload()
 		}
 	}
 	if u.downloading {
-		aboutIconButton(c.Key("downloading"), p, btnPrimary, siAbLoader2, true, T("updater.downloading", "Downloading..."), true)
+		sButtonIcon(c.Key("downloading"), p, btnPrimary, siAbLoader2, true, T("updater.downloading", "Downloading..."), true)
 	}
 	if downloaded {
 		label := T("updater.restartNow", "Restart Now")
@@ -417,7 +417,7 @@ func (a *App) aboutButtons(c *ui.Context, p *theme.Palette, st *aboutPage, u *ab
 		if u.restarting {
 			label, icon = T("updater.restarting", "Restarting…"), siAbLoader2
 		}
-		if aboutIconButton(c.Key("restart"), p, btnPrimary, icon, true, label, u.restarting).Clicked() {
+		if sButtonIcon(c.Key("restart"), p, btnPrimary, icon, true, label, u.restarting).Clicked() {
 			st.restartOpen = true
 		}
 	}
@@ -437,38 +437,6 @@ func (a *App) aboutButtons(c *ui.Context, p *theme.Palette, st *aboutPage, u *ab
 	if sButton(c.Key("check"), p, v, label, !supported || st.checking || u.downloading).Clicked() {
 		a.aboutCheck(st)
 	}
-}
-
-// aboutIconButton is a default-size Button with a leading 13px icon
-// (gap-1.5), spinning when spin.
-func aboutIconButton(c *ui.Context, p *theme.Palette, v btnVariant, icon *ui.SVG, spin bool, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Padding(0, sgButtonX).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).
-		Label(label).Disabled(disabled)
-	hovered := b.Hovered() && !disabled
-	fg := p.PrimaryForeground
-	if v == btnPrimary {
-		bg := p.Primary
-		if hovered {
-			bg = p.Primary.Alpha(0.9)
-		}
-		b.Background(bg)
-	} else {
-		fg = p.Foreground
-		b.Border(1, p.Border)
-		if hovered {
-			b.Background(hoverFill(p))
-		}
-	}
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		if icon != nil {
-			ic := ui.Icon(c, icon).Size(13, 13).TextColor(fg)
-			if spin {
-				ic.Rotate(spinDeg(ic, "spin", time.Second))
-			}
-		}
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-	})
 }
 
 // aboutCheck is handleCheckUpdates: the main process's check, which

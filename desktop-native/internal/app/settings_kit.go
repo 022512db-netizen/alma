@@ -1,6 +1,8 @@
 package app
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
@@ -60,58 +62,119 @@ func sLink(c *ui.Context, p *theme.Palette, s string) ui.Element {
 
 // ---- Button ----
 
+// btnVariant is one of Alma's text buttons, Magpie's .text family
+// (app.css): there is ONE text button in the app — mgBtn — and every kit
+// (settings pages, Herdr, projects, the updater, dialogs) draws through
+// it. A hand-rolled ButtonBase with its own fills is how two buttons side
+// by side ended up with different corners and greys (btn_guard_test.go
+// keeps it that way).
 type btnVariant int
 
 const (
-	btnPrimary btnVariant = iota
-	btnOutline
-	btnOutlineSm
-	btnGhost
+	btnPrimary     btnVariant = iota // .text.primary: accent fill, brightness(1.08) on hover
+	btnOutline                       // .ag-add: --pill fill, --pill-hover on hover (the secondary button)
+	btnOutlineSm                     // btnOutline at the small size
+	btnGhost                         // .text: no fill until hovered
+	btnDestructive                   // .danger-fill: --red fill
+	btnDanger                        // .text.danger: red text, --red-soft on hover
 )
+
+// btnOpt is an mgBtn: a variant, a size, and an optional leading icon
+// (spinning when Spin — a busy state keeps the button's shape).
+type btnOpt struct {
+	V        btnVariant
+	Sm       bool // 26 high, 10 at the sides
+	Icon     *ui.SVG
+	Spin     bool
+	Label    string
+	Disabled bool
+	IconOnly bool // a square button with just the icon; Label is its tooltip
+}
 
 type btnBgKey struct{}
 
-// sButton is Button with text: default h-9 (density 2.25rem, 0.9rem
-// sides) or sm (h-8 → 26, px-3), transition-all 150ms, disabled
-// opacity-50.
+// sButton is a text button with no icon.
 func sButton(c *ui.Context, p *theme.Palette, v btnVariant, label string, disabled bool) ui.Element {
-	h, px := float32(swControlH), float32(sgButtonX)
-	if v == btnOutlineSm {
-		h, px = 26, sgButtonSmX
-	}
-	b := ui.ButtonBase(c).Height(h).Padding(0, px).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).
-		Label(label).Disabled(disabled)
-	polDenBtn(b, h, false) // ui.density (sx)
-	hovered := b.Hovered() && !disabled
-	fg := p.Foreground
-	switch v { // Magpie's .text.primary, .ag-add and .text: fills, no edge, no shadow
+	return mgBtn(c, p, btnOpt{V: v, Label: label, Disabled: disabled})
+}
+
+// sButtonIcon is a text button with a leading icon, spinning when spin.
+func sButtonIcon(c *ui.Context, p *theme.Palette, v btnVariant, icon *ui.SVG, spin bool, label string, disabled bool) ui.Element {
+	return mgBtn(c, p, btnOpt{V: v, Icon: icon, Spin: spin, Label: label, Disabled: disabled})
+}
+
+// btnColors is a variant's fill and label colour.
+func btnColors(p *theme.Palette, v btnVariant, hovered bool) (bg, fg ui.Color) {
+	switch v {
 	case btnPrimary:
-		bg := p.Primary
+		bg, fg = p.Primary, p.PrimaryForeground
 		if hovered {
 			bg = p.Primary.Mix(ui.Hex("#ffffff"), 0.08) // filter: brightness(1.08)
 		}
-		b.Background(bg)
-		fg = p.PrimaryForeground
+	case btnDestructive:
+		bg, fg = p.Destructive, ui.Hex("#ffffff")
+		if p.Dark {
+			fg = ui.Hex("#14142a") // --confirm-fg on --red in dark
+		}
+		if hovered {
+			bg = p.Destructive.Mix(ui.Hex("#ffffff"), 0.08)
+		}
 	case btnOutline, btnOutlineSm:
-		bg := p.Muted // --pill
+		bg, fg = p.Muted, p.Foreground // --pill
 		if hovered {
 			bg = p.Accent // --pill-hover
 		}
-		b.Background(bg)
 	case btnGhost:
-		fg = mgCtlFg(p)
+		bg, fg = ui.Transparent, mgCtlFg(p)
 		if hovered {
-			b.Background(p.Muted)
-			fg = p.Foreground
+			bg, fg = p.Muted, p.Foreground
+		}
+	case btnDanger:
+		bg, fg = ui.Transparent, p.Destructive
+		if hovered {
+			bg = p.Destructive.Alpha(0.12) // --red-soft
 		}
 	}
-	// mygo's Disabled paints the element at half opacity, which is
-	// disabled:opacity-50; another Opacity here would dim it to a quarter.
-	fg = w3Button(b, v, hovered, b.Pressed() && !disabled, fg) // w3_retro.go
-	mgPress(b, .96, b.Pressed() && !disabled)
+	return bg, fg
+}
+
+// mgBtn is THE text button: Magpie's .text — 27 high (26 small), radius
+// 6, 12.5px/500 label, fills with no edge or shadow, scale(.96) while
+// pressed, ui.density and the retro themes applied, disabled at half
+// opacity (mygo's Disabled; another Opacity would dim it to a quarter).
+func mgBtn(c *ui.Context, p *theme.Palette, o btnOpt) ui.Element {
+	h, px := float32(swControlH), float32(sgButtonX)
+	if o.Sm || o.V == btnOutlineSm {
+		h, px = 26, sgButtonSmX
+	}
+	b := ui.ButtonBase(c).Height(h).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).
+		Label(o.Label).Disabled(o.Disabled)
+	if o.IconOnly {
+		b.Width(h).Tooltip(o.Label)
+	} else {
+		b.Padding(0, px)
+	}
+	polDenBtn(b, h, o.IconOnly) // ui.density (sx)
+	hovered := b.Hovered() && !o.Disabled
+	bg, fg := btnColors(p, o.V, hovered)
+	b.Background(bg)
+	v := o.V
+	if v == btnDanger {
+		v = btnGhost // retro skins leave it a text button
+	}
+	fg = w3Button(b, v, hovered, b.Pressed() && !o.Disabled, fg) // w3_retro.go
+	mgPress(b, .96, b.Pressed() && !o.Disabled)
 	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() {
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
+		if o.Icon != nil {
+			ic := ui.Icon(c, o.Icon).Size(13, 13).TextColor(fg)
+			if o.Spin {
+				ic.Rotate(spinDeg(ic, "spin", 900*time.Millisecond))
+			}
+		}
+		if !o.IconOnly {
+			ui.Text(c, o.Label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
+		}
 	})
 }
 
