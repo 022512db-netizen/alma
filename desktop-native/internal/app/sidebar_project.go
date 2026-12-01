@@ -34,10 +34,13 @@ const (
 	sbProjHeaderFs = 13 // Magpie's side-nav row
 
 	// Magpie's .nav-sub: margin-left 16 with its rule there, under the
-	// project's tile, rows 8 in from it; 6 under a project's last row.
+	// project's tile, rows 8 in from it. 14 under a project's last row
+	// (Magpie's 6): the space between projects is what makes each one a
+	// group, at 6 the next header read as one more chat (X, 2026-12-01:
+	// "the sidebar's grouping by project isn't clear enough").
 	sbNavSubRuleX = 16
 	sbNavSubInset = 24
-	sbNavSubGap   = 6
+	sbNavSubGap   = 14
 )
 
 var (
@@ -1033,6 +1036,24 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 	}
 }
 
+// sbProjHeaderFg is a project name's color: the page's foreground, a step
+// above its chats' --ctl-fg. Retro themes keep their sidebar ink.
+func sbProjHeaderFg(p *theme.Palette) ui.Color {
+	if w3On() {
+		return p.SidebarForeground
+	}
+	return p.Foreground
+}
+
+// sbProjHeaderWeight is a project name's weight: semibold over its chats'
+// regular, 500 under a retro theme.
+func sbProjHeaderWeight() int {
+	if w3On() {
+		return 500
+	}
+	return 600
+}
+
 // sbLastGap is .nav-sub's margin under a project's last item.
 func sbLastGap(it *sbProjItem) float32 {
 	if it.last && !w3On() {
@@ -1105,7 +1126,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 					}
 				})
 				ui.Text(c, g.name).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.4).
-					FontWeight(500).TextColor(p.SidebarForeground)
+					FontWeight(sbProjHeaderWeight()).TextColor(sbProjHeaderFg(p)) // a heading over its chats, not one more of them
 				if closed && !w3On() {
 					ui.Icon(c.Key("shut"), sbIChevronRight).Size(10, 10).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0).MarginStart(-4)
 				}

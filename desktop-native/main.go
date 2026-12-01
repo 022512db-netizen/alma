@@ -68,6 +68,7 @@ func main() {
 			HideWindowButtons:    runtime.GOOS != "darwin", // frame:false: the view draws the controls (gwmine_controls.go)
 			BackgroundColor:      "light-dark(#ffffff, #282c34)",
 			CornerRadius:         app.VbWindowCornerRadius(), // Layout.tsx rounded-[26px] on macOS
+			Vibrancy:             app.VbMainVibrancy(),       // Mica on Windows 11 (vb_window.go)
 			Content:              ui.View(a.View),
 		}
 		a.Gd1ClientOnly(launchSettings())  // gd1_launch.go: no backend, no ports, no local database writes

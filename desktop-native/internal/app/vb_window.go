@@ -7,12 +7,38 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Window materials and corners, as Electron sets them on macOS. Electron
-// sets no Windows backgroundMaterial and nothing on Linux, so neither does
-// this.
+// Window materials and corners, as Electron sets them on macOS, and Mica
+// behind the main window on Windows 11 (VbMainVibrancy). Nothing on Linux.
 
 // vbMac is whether the platform materials and corners below apply.
 var vbMac = runtime.GOOS == "darwin"
+
+// VbMainVibrancy is the main window's material: Mica on Windows, which
+// Windows 11 22H2 and later show behind the sidebar, tinted by the
+// wallpaper as Windows' own apps are, and Windows 10 shows none of
+// (X, 2026-12-01: "Mica on the Windows version, as Codex has it, would make
+// the light theme look much better"). None elsewhere: macOS keeps its
+// opaque look.
+func VbMainVibrancy() mygo.Vibrancy {
+	if runtime.GOOS == "windows" {
+		return mygo.VibrancyMica
+	}
+	return mygo.VibrancyNone
+}
+
+// vbMica is whether the main window's frame shows its material, as View
+// last found it: the window's root draws nothing then, the sidebar draws
+// a thin veil of its tint (sbFlat) and the conversation stays opaque. A
+// retro theme (w3On) keeps its own opaque panes.
+var vbMica bool
+
+// vbMicaFill is fill, or its veil where the main window shows Mica.
+func vbMicaFill(fill ui.Color, veil float32) ui.Color {
+	if vbMica {
+		return fill.Alpha(veil)
+	}
+	return fill
+}
 
 // VbWindowCornerRadius is the 26px corner the main window's page cuts
 // itself to on macOS (Layout.tsx, SettingsWindow.tsx: rounded-[26px] on
