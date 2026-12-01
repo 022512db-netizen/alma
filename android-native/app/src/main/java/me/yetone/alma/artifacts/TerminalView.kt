@@ -136,8 +136,23 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import me.yetone.alma.design.iosBottomSafeArea
 
+/** What the Terminal tab shows and drives: a thread's workspace, or a
+ *  herdr chat's dock (AgentDockModel), each with its own list of shells. */
+interface TerminalSource {
+    val workspaceMissing: Boolean
+    val workspaceId: String?
+    val terminalsLoaded: Boolean
+    val terminals: List<TerminalSessionInfo>
+    var activeTerminalId: String?
+    val activeTerminal: TerminalSessionInfo?
+    val api: AlmaApi?
+    suspend fun loadTerminals()
+    suspend fun createTerminal()
+    suspend fun closeTerminal(id: String)
+}
+
 @Composable
-fun TerminalTabView(ws: WorkspaceModel) {
+fun TerminalTabView(ws: TerminalSource) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(ws.workspaceId) { ws.loadTerminals() }
     Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {

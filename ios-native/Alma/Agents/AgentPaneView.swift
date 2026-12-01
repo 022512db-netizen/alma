@@ -31,7 +31,9 @@ struct AgentPaneView: View {
     @State private var linkError: String?
     @State private var simulatorsShown = false
     @State private var simulator: SimulatorDevice?
-    @State private var files: AgentFilesModel?
+    /// The dock: the folder's files, the chat's changes, git, shells and outputs.
+    @State private var dock: AgentDockModel?
+    @State private var dockTab: AgentDockSheet.Tab = .files
     /// A passage picked in Files, on its way to the chat's composer.
     @State private var fileQuote: AgentFileQuote?
     /// Bumped to open the chat's find bar.
@@ -178,6 +180,10 @@ struct AgentPaneView: View {
                 if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "desktop", desktop == nil {
                     desktop = ScreenLiveModel(app: app, computer: computer)
                 }
+                // The dock on a tab, for a simulator run: ALMA_DEV_DOCK=git.
+                if let tab = ProcessInfo.processInfo.environment["ALMA_DEV_DOCK"].flatMap(AgentDockSheet.Tab.init), dock == nil {
+                    browseFiles(tab)
+                }
                 // An annotated image handed to the field: ALMA_DEV_DRAFT=1.
                 if ProcessInfo.processInfo.environment["ALMA_DEV_DRAFT"] == "1", lightbox.draft == nil {
                     let image = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 200)).image { c in
@@ -190,11 +196,12 @@ struct AgentPaneView: View {
                 }
             }
             #endif
-            .sheet(item: $files) { files in
-                AgentFilesSheet(model: files, title: pane.cwd.map { ($0 as NSString).lastPathComponent } ?? String(localized: "Files"))
+            .sheet(item: $dock) { dock in
+                AgentDockSheet(model: dock, title: pane.cwd.map { ($0 as NSString).lastPathComponent } ?? String(localized: "Files"), tab: dockTab)
+                    .environment(\.herdrComputer, computer)
                     // Only a pane with a chat has a composer to take it.
                     .environment(\.herdrFileQuote, pane.opensInChat ? { q in
-                        self.files = nil
+                        self.dock = nil
                         withAnimation(Motion.snappy) { mode = .chat }
                         fileQuote = q
                     } : nil)
@@ -288,9 +295,13 @@ extension AgentPaneView {
         findRequest += 1
     }
 
-    private func browseFiles() {
+    /// Opens the dock, on the pane's own computer with its own id.
+    private func browseFiles(_ tab: AgentDockSheet.Tab = .files) {
         Haptics.selection()
-        if let backend = app.backend(on: computer) { files = AgentFilesModel(paneID: paneID, backend: backend) }
+        guard let backend = app.backend(on: computer) else { return }
+        dockTab = tab
+        dock = AgentDockModel(paneID: paneID, cwd: agentsHere?.snapshot.pane(paneID)?.cwd ?? lastPane?.cwd,
+                              backend: backend, chat: agentsHere?.chatModel(for: paneID))
     }
 
     private func controlComputer() {

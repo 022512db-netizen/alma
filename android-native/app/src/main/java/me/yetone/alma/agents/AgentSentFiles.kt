@@ -290,12 +290,14 @@ private val sentPages = HashMap<String, String>()
 @Composable
 fun AgentSentWidget(pane: String, path: String, title: String) {
     val app = LocalApp.current
+    // The pane's own computer, which may not be the one on screen.
+    val computer = LocalHerdrComputer.current
     val sendPrompt = LocalHerdrSendPrompt.current
     val route = HerdrSent.url(pane, path)
     var html by remember(route) { mutableStateOf(sentPages[route]) }
     var asFile by remember(route) { mutableStateOf(false) }
     LaunchedEffect(route) {
-        val backend = app?.backend ?: return@LaunchedEffect
+        val backend = app?.backend(computer) ?: return@LaunchedEffect
         // Fetched again each time it shows: the chat shows what the file holds now.
         try {
             val r = backend.get(route)
@@ -330,6 +332,7 @@ fun AgentSentWidget(pane: String, path: String, title: String) {
 @Composable
 fun SentFileCard(route: String, path: String, title: String? = null, about: String? = null) {
     val app = LocalApp.current
+    val computer = LocalHerdrComputer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember(route) { mutableStateOf(false) }
@@ -338,7 +341,7 @@ fun SentFileCard(route: String, path: String, title: String? = null, about: Stri
     FileChip(
         name, "",
         Modifier.semantics { contentDescription = name }.pressable(enabled = !busy) {
-            val backend = app?.backend
+            val backend = app?.backend(computer)
             if (backend == null) {
                 error = "Couldn't open"
                 Haptics.notify(Haptics.Notify.Error)

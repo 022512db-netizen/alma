@@ -23,16 +23,16 @@ import me.yetone.alma.relay.SocketMessage
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.JsonValue
 
-class WorkspaceModel(threadId: String, private val app: AppModel, private val pairingId: String? = app.pairing?.id) {
+class WorkspaceModel(threadId: String, private val app: AppModel, private val pairingId: String? = app.pairing?.id) : TerminalSource {
     var threadId: String by mutableStateOf(threadId)
         private set
 
-    var workspaceId: String? by mutableStateOf(null)
+    override var workspaceId: String? by mutableStateOf(null)
         private set
     var workspace: Workspace? by mutableStateOf(null)
         private set
     /** The thread has no workspace, or the Mac no longer knows it. */
-    var workspaceMissing by mutableStateOf(false)
+    override var workspaceMissing by mutableStateOf(false)
         private set
 
     var files: List<FileNode> by mutableStateOf(emptyList())
@@ -75,19 +75,19 @@ class WorkspaceModel(threadId: String, private val app: AppModel, private val pa
 
     /** The Mac's terminals for this thread (Terminal tab); each one is a PTY
      *  on the Mac that the phone mirrors over `/ws/terminal/<id>`. */
-    var terminals: List<TerminalSessionInfo> by mutableStateOf(emptyList())
+    override var terminals: List<TerminalSessionInfo> by mutableStateOf(emptyList())
         private set
-    var terminalsLoaded by mutableStateOf(false)
+    override var terminalsLoaded by mutableStateOf(false)
         private set
-    var activeTerminalId: String? by mutableStateOf(null)
-    val activeTerminal: TerminalSessionInfo?
+    override var activeTerminalId: String? by mutableStateOf(null)
+    override val activeTerminal: TerminalSessionInfo?
         get() = terminals.firstOrNull { it.id == activeTerminalId } ?: terminals.lastOrNull()
 
     /** A draft chat's server row landed under a different id. */
     fun rebind(threadId: String) { this.threadId = threadId }
 
     /** Its computer's connection, while that computer is on screen. */
-    val api: AlmaApi? get() = app.apiFor(pairingId)
+    override val api: AlmaApi? get() = app.apiFor(pairingId)
 
     val groups: List<FileChangeGroup> get() = FileChangeGroup.group(writes, workspace?.path)
     val hasChanges: Boolean get() = writes.isNotEmpty()
@@ -162,7 +162,7 @@ class WorkspaceModel(threadId: String, private val app: AppModel, private val pa
 
     // MARK: - Terminals
 
-    suspend fun loadTerminals() {
+    override suspend fun loadTerminals() {
         val api = this.api
         if (api == null || workspaceId == null) { terminalsLoaded = true; return }
         val list = try { api.terminalSessions(threadId) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
@@ -176,7 +176,7 @@ class WorkspaceModel(threadId: String, private val app: AppModel, private val pa
     }
 
     /** Opens a PTY on the Mac (in this workspace) and shows it, on both ends. */
-    suspend fun createTerminal() {
+    override suspend fun createTerminal() {
         val api = this.api ?: return
         val wsId = workspaceId ?: return
         val name = "Terminal ${terminals.size + 1}"
@@ -188,7 +188,7 @@ class WorkspaceModel(threadId: String, private val app: AppModel, private val pa
     }
 
     /** Kills the Mac's PTY; the terminal_closed broadcast drops it everywhere. */
-    suspend fun closeTerminal(id: String) {
+    override suspend fun closeTerminal(id: String) {
         val api = this.api ?: return
         try { api.killTerminal(id) } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
         removeTerminal(id)

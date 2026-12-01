@@ -122,6 +122,10 @@ fun symbol(name: String): ImageVector = when (name) {
     "pause.circle" -> SymIcons.CirclePause
     "pause.circle.fill" -> SymIcons.CirclePauseFill
     "paperplane.fill" -> SymIcons.SendFill
+    "paperplane" -> SymIcons.Send
+    "person.crop.circle" -> SymIcons.CircleUserRound
+    "circle.dotted" -> SymIcons.CircleDotDashed
+    "arrow.triangle.2.circlepath" -> SymIcons.RefreshCw
     "hand.raised.fill" -> SymIcons.HandFill
     "gearshape" -> SymIcons.Settings
     "cpu" -> SymIcons.Cpu

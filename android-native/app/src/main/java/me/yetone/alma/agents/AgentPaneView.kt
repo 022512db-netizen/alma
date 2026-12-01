@@ -135,7 +135,9 @@ fun AgentPaneView(paneID: String) {
     /** The computer's simulators: the picker, then the picked one full screen. */
     val simulators = rememberSimulatorLaunch()
     /** The pane's working folder, browsed read-only. */
-    var files by remember { mutableStateOf<AgentFilesModel?>(null) }
+    /** The dock: the folder's files, the chat's changes, git, shells and outputs. */
+    var dock by remember { mutableStateOf<AgentDockModel?>(null) }
+    var dockTab by remember { mutableStateOf(AgentDockTab.Files) }
     /** A passage picked in Files, on its way to the chat's composer. */
     var fileQuote by remember { mutableStateOf<AgentFileQuote?>(null) }
     var titleMenu by remember { mutableStateOf(false) }
@@ -182,6 +184,15 @@ fun AgentPaneView(paneID: String) {
     fun held(agents: AgentsModel): HerdrPane? = if (agents.connected && agents.herdrOnline) null else lastPane
 
     val pane = if (agents != null) live ?: held(agents) else null
+    // The dock on a tab, for a headless run: ALMA_DEV_DOCK=git.
+    LaunchedEffect(pane != null) {
+        val tab = AgentDockTab.of(me.yetone.alma.support.DevFlags.env("ALMA_DEV_DOCK")) ?: return@LaunchedEffect
+        if (pane == null || dock != null || agents == null) return@LaunchedEffect
+        app.backend(computer)?.let {
+            dockTab = tab
+            dock = AgentDockModel(paneID, pane.cwd, it, agents.chatModel(paneID))
+        }
+    }
     val back: @Composable RowScope.() -> Unit = {
         if (nav != null && nav.canPop) NavCircleButton("chevron.left", "Back") { nav.pop() }
         SidebarBackButton()
@@ -323,7 +334,8 @@ fun AgentPaneView(paneID: String) {
                                     if (cwd != null) {
                                         add(MenuItem("Browse Files", "folder", subtitle = pane.shortCwd ?: cwd) {
                                             Haptics.selection()
-                                            app.backend(computer)?.let { files = AgentFilesModel(paneID, it) }
+                                            app.backend(computer)?.let { dock = AgentDockModel(paneID, cwd, it, agents.chatModel(paneID)) }
+                                            dockTab = AgentDockTab.Files
                                         })
                                         add(MenuItem("Copy Path", "doc.on.doc") {
                                             me.yetone.alma.artifacts.Pasteboard.string = cwd
@@ -376,16 +388,16 @@ fun AgentPaneView(paneID: String) {
             }
             SimulatorLauncher(simulators)
             PRMergeDialog(agents, merging) { merging = it }
-            files?.let { f ->
-                IosSheet({ files = null }) {
+            dock?.let { d ->
+                IosSheet({ dock = null }, page = true) {
                     // Only a pane with a chat has a composer to take it.
                     val pick: ((AgentFileQuote) -> Unit)? = if (pane.opensInChat) { q ->
-                        files = null
+                        dock = null
                         mode = AgentPaneMode.Chat
                         fileQuote = q
                     } else null
                     androidx.compose.runtime.CompositionLocalProvider(LocalHerdrFileQuote provides pick) {
-                        AgentFilesSheet(f, pane.cwd?.let { lastPathComponent(it) } ?: "Files") { files = null }
+                        AgentDockSheet(d, pane.cwd?.let { lastPathComponent(it) } ?: "Files", dockTab) { dock = null }
                     }
                 }
             }

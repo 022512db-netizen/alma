@@ -223,6 +223,8 @@ struct AgentSentWidget: View {
     let path: String
     let title: String
     @Environment(AppModel.self) private var app: AppModel?
+    /// The pane's computer: a second paired one serves its own files.
+    @Environment(\.herdrComputer) private var computer
     @Environment(\.herdrSendPrompt) private var sendPrompt
     @State private var html: String?
     @State private var asFile = false
@@ -261,7 +263,7 @@ struct AgentSentWidget: View {
 
     private func load() async {
         if let page = Self.pages[route] { html = page }
-        guard let backend = app?.backend else { return }
+        guard let backend = app?.backend(on: computer) else { return }
         do {
             // Fetched again each time it shows: the chat shows what the file holds now.
             let data = try await HerdrSent.fetch(backend, route: route)
@@ -289,6 +291,8 @@ struct SentFileCard: View {
     /// A list row (a form's section) instead of the card: no surface of its own.
     var row = false
     @Environment(AppModel.self) private var app: AppModel?
+    /// The pane's computer: a second paired one serves its own files.
+    @Environment(\.herdrComputer) private var computer
     @State private var loading = false
     @State private var preview: SentFileSource?
     @State private var shared: ExportedFiles?
@@ -361,7 +365,7 @@ struct SentFileCard: View {
     }
 
     private func open() {
-        guard let backend = app?.backend, !loading else { return }
+        guard let backend = app?.backend(on: computer), !loading else { return }
         Haptics.selection()
         loading = true
         Task {

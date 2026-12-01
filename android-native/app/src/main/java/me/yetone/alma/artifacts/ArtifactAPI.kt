@@ -99,13 +99,19 @@ data class TerminalSessionInfo(
 }
 
 suspend fun AlmaApi.terminalSessions(threadId: String): List<TerminalSessionInfo> {
-    val r = check(backend.get("/api/terminal/sessions?threadId=$threadId"))
+    // A herdr chat's shells live under "hd:local:<pane>", whose colons and
+    // a pane id's own characters go encoded.
+    val r = check(backend.get("/api/terminal/sessions" + AlmaApi.query("threadId" to threadId)))
     return (r.json?.get("sessions")?.array ?: emptyList()).mapNotNull { TerminalSessionInfo.from(it) }
 }
 
-/** Returns the new session's id. */
-suspend fun AlmaApi.createTerminal(workspaceId: String, threadId: String, name: String): String {
-    val body = JsonValue.of("workspaceId" to workspaceId, "threadId" to threadId, "name" to name)
+/** Returns the new session's id. [cwd] starts the shell there rather than at the workspace's root. */
+suspend fun AlmaApi.createTerminal(workspaceId: String, threadId: String, name: String, cwd: String? = null): String {
+    val fields = mutableMapOf<String, JsonValue>(
+        "workspaceId" to JsonValue.Str(workspaceId), "threadId" to JsonValue.Str(threadId), "name" to JsonValue.Str(name),
+    )
+    if (!cwd.isNullOrEmpty()) fields["cwd"] = JsonValue.Str(cwd)
+    val body = JsonValue.Obj(fields)
     val r = check(backend.post("/api/terminal/create", body))
     return r.json?.get("sessionId")?.string ?: throw ApiError(r.status, "No session id")
 }

@@ -17,8 +17,26 @@ import SwiftUI
 import UIKit
 import SwiftTerm
 
+/// Whose terminals a Terminal tab lists: a thread's (WorkspaceModel) or a
+/// herdr chat's (AgentDockModel), each on the computer it belongs to.
+@MainActor
+protocol TerminalSource: AnyObject {
+    var workspaceMissing: Bool { get }
+    var workspaceId: String? { get }
+    var terminalsLoaded: Bool { get }
+    var terminals: [TerminalSessionInfo] { get }
+    var activeTerminalId: String? { get set }
+    var activeTerminal: TerminalSessionInfo? { get }
+    var api: AlmaAPI? { get }
+    func loadTerminals() async
+    func createTerminal() async
+    func closeTerminal(_ id: String) async
+}
+
+extension WorkspaceModel: TerminalSource {}
+
 struct TerminalTabView: View {
-    let ws: WorkspaceModel
+    let ws: any TerminalSource
 
     var body: some View {
         Group {

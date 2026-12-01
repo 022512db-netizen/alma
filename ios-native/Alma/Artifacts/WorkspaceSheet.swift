@@ -127,7 +127,7 @@ struct FolderView: View {
     @State private var exportError: String?
     @State private var shared: ExportedFiles?
     @State private var copied = false
-    /// An agent's folder (AgentFilesSheet): Add to Chat puts the path in
+    /// An agent's folder (AgentDockSheet): Add to Chat puts the path in
     /// the pane's composer. nil in a chat's project, and where the pane has
     /// no chat to take it.
     @Environment(\.herdrFileQuote) private var toChat

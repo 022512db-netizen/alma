@@ -315,6 +315,45 @@ enum DevHerdrFixture {
     }
 
     /// The chat of the agent asking to run a command.
+    /// git's diff of a changed file and of a new one, for the dock's Git tab.
+    static let yamlDiff = """
+    diff --git a/ios-native/project.yml b/ios-native/project.yml
+    index 3b1e2c4..8d0f6a1 100644
+    --- a/ios-native/project.yml
+    +++ b/ios-native/project.yml
+    @@ -4,9 +4,10 @@ options:
+       bundleIdPrefix: me.yetone
+       deploymentTarget:
+    -    iOS: "16.0"
+    +    iOS: "17.0"
+       createIntermediateGroups: true
+     settings:
+       base:
+    -    SWIFT_VERSION: "5.9"
+    +    SWIFT_VERSION: "6.0"
+    +    SWIFT_STRICT_CONCURRENCY: complete
+         MARKETING_VERSION: "1.69"
+    @@ -41,4 +42,4 @@ targets:
+         dependencies:
+    -      - framework: Vendor/SQLite.xcframework
+    +      - framework: Vendor/SQLite/SQLite.xcframework
+             embed: true
+     
+    """
+    static let newFileDiff = """
+    diff --git a/scripts/build-sqlite.sh b/scripts/build-sqlite.sh
+    new file mode 100755
+    --- /dev/null
+    +++ b/scripts/build-sqlite.sh
+    @@ -0,0 +1,6 @@
+    +#!/bin/sh
+    +set -eu
+    +for sdk in iphoneos iphonesimulator; do
+    +  xcodebuild -scheme SQLite -sdk "$sdk" -configuration Release build
+    +done
+    +xcodebuild -create-xcframework -output Vendor/SQLite.xcframework
+    """
+
     /// The one file in a pane's folder (`/api/herdr/files`).
     static let notes = "# Release notes\n\nRun the hard labor skill before shipping a build.\n\nKeep the changelog short.\n\n这一段是中文说明，发布之前请先跑一遍测试。\n"
 
@@ -649,6 +688,11 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     /// answered in the Mac's terminal 5s on).
     private var askStage = 0
     private var askFirstRead: Date?
+    /// The agent dock's git (AgentDockSheet): what is staged, by path, and
+    /// the shells opened under the chat.
+    private var gitStaged: Set<String> = ["ios-native/project.yml"]
+    private var gitCommitted = false
+    private var shells: [String] = ["Terminal 1"]
     private let lock = NSLock()
 
     var isEncrypted: Bool { true }
@@ -717,7 +761,9 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         // it before it has a session, so there is no chat yet.
         let trust = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_APPROVAL"] == "trust"
         let json: JSONValue
-        if path.hasPrefix("/api/herdr/info") {
+        if path.hasPrefix("/api/workspaces/") || path.hasPrefix("/api/terminal/") {
+            json = dockRoute(method, path, body: body.flatMap { JSONValue.parse($0) })
+        } else if path.hasPrefix("/api/herdr/info") {
             json = ["online": true]
         } else if path.hasPrefix("/api/herdr/mutes") {
             json = ["workspaces": [], "tabs": []]
@@ -916,11 +962,68 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             let reply: JSONValue = ["type": "items", "end": 4100, "items": [["id": "live-reply", "kind": "assistant", "time": DevHerdrFixture.iso(0), "text": .string(text)]]]
             return FakeSocket(first: nil, later: String(decoding: reply.encoded(), as: UTF8.self))
         }
+        if path.hasPrefix("/ws/terminal/") {
+            // A shell in the chat's folder, as the dock's Terminal shows it.
+            let prompt = "\u{1b}[1;32mme@mac-mini\u{1b}[0m \u{1b}[1;34m~/alma\u{1b}[0m (fix-ios-archive) $ git status -sb\r\n## fix-ios-archive...origin/fix-ios-archive [ahead 1]\r\nM  ios-native/project.yml\r\n M ios-native/Alma/Chat/ChatView.swift\r\n?? scripts/build-sqlite.sh\r\n\u{1b}[1;32mme@mac-mini\u{1b}[0m \u{1b}[1;34m~/alma\u{1b}[0m (fix-ios-archive) $ "
+            let out: JSONValue = ["type": "terminal_output", "data": .string(prompt)]
+            return FakeSocket(first: String(decoding: out.encoded(), as: UTF8.self))
+        }
         let hello: JSONValue = ["type": "snapshot", "seq": 1, "snapshot": snapshot]
         let socket = FakeSocket(first: String(decoding: hello.encoded(), as: UTF8.self))
         lock.withLock { events = socket }
         socket.push(archivedEvent())
         return socket
+    }
+
+    /// The agent dock's workspace, git and shells (AgentDockSheet): a branch
+    /// a commit ahead, one file staged and two not; a shell or two.
+    private func dockRoute(_ method: String, _ path: String, body: JSONValue?) -> JSONValue {
+        let all: [(String, String)] = [
+            ("ios-native/project.yml", "modified"),
+            ("ios-native/Alma/Chat/ChatView.swift", "modified"),
+            ("scripts/build-sqlite.sh", "untracked"),
+        ]
+        let paths = body?["paths"]?.array?.compactMap(\.string) ?? []
+        return lock.withLock {
+            if path.hasPrefix("/api/workspaces/resolve-path") {
+                return ["id": "ws-alma", "name": "alma", "path": "/Users/me/alma"]
+            } else if path.contains("/git/status") {
+                let left = gitCommitted ? all.filter { !gitStaged.contains($0.0) && $0.0 != "ios-native/project.yml" } : all
+                func file(_ f: (String, String)) -> JSONValue { ["path": .string(f.0), "status": .string(f.1)] }
+                return ["isGitRepo": true, "branch": "fix-ios-archive", "upstream": "origin/fix-ios-archive",
+                        "ahead": .number(gitCommitted ? 2 : 1), "behind": 0,
+                        "staged": .array(left.filter { gitStaged.contains($0.0) }.map(file)),
+                        "unstaged": .array(left.filter { !gitStaged.contains($0.0) }.map(file)), "conflicted": []]
+            } else if path.contains("/git/log") {
+                var commits: [JSONValue] = [
+                    ["hash": "9f1c2ab7d0", "shortHash": "9f1c2ab", "message": "Raise the deployment target to iOS 17", "author": "me", "date": DevHerdrFixture.iso(900)],
+                    ["hash": "41be09ce55", "shortHash": "41be09c", "message": "Drop the iOS 16 availability checks", "author": "me", "date": DevHerdrFixture.iso(86_400)],
+                ]
+                if gitCommitted { commits.insert(["hash": "c0ffee1234", "shortHash": "c0ffee1", "message": "Rebuild the vendored SQLite for every slice", "author": "me", "date": DevHerdrFixture.iso(5)], at: 0) }
+                return ["commits": .array(commits)]
+            } else if path.contains("/git/diff") {
+                let file = URLComponents(string: path)?.queryItems?.first { $0.name == "path" }?.value ?? ""
+                return ["diff": .string(file.hasSuffix(".sh") ? DevHerdrFixture.newFileDiff : DevHerdrFixture.yamlDiff)]
+            } else if path.contains("/git/stage-all") {
+                gitStaged.formUnion(all.map(\.0))
+            } else if path.contains("/git/unstage-all") {
+                gitStaged.removeAll()
+            } else if path.contains("/git/stage") {
+                gitStaged.formUnion(paths)
+            } else if path.contains("/git/unstage") {
+                gitStaged.subtract(paths)
+            } else if path.contains("/git/commit") {
+                gitCommitted = true
+            } else if path.contains("/git/generate-commit-message") {
+                return ["message": "Rebuild the vendored SQLite for every slice"]
+            } else if path.hasPrefix("/api/terminal/sessions") {
+                return ["sessions": .array(shells.enumerated().map { i, name in ["id": .string("sh\(i + 1)"), "name": .string(name), "cols": 60, "rows": 24] })]
+            } else if path.hasPrefix("/api/terminal/create") {
+                shells.append(body?["name"]?.string ?? "Terminal")
+                return ["sessionId": .string("sh\(shells.count)")]
+            }
+            return ["success": true]
+        }
     }
 
     private func archivedEvent() -> String {

@@ -137,75 +137,9 @@ class AgentFilesModel(val paneID: String, private val backend: Backend) {
         checked(backend.get(path("/api/herdr/files/binary", "path" to file))).body
 }
 
-/** The sheet's content (the caller presents it in an `IosSheet`). [title] is
- *  the folder's name, for the root's title. */
-@Composable
-fun AgentFilesSheet(model: AgentFilesModel, title: String, onDismiss: () -> Unit) {
-    val path = remember { NavPath() }
-    val lightbox = remember { Lightbox() }
-    /** A file's text, for the page that picks a passage of it to quote. */
-    val quoting = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
-    val fileQuote = LocalHerdrFileQuote.current
-    LaunchedEffect(model) { model.loadFiles() }
-
-    CompositionLocalProvider(LocalLightbox provides lightbox) {
-        NavStack(
-            path,
-            root = { AgentFilesRoot(model, title, onDismiss) },
-            page = { id ->
-                when {
-                    id.startsWith("folder:") -> {
-                        val p = id.removePrefix("folder:")
-                        AgentFilesPage(p.substringAfterLast('/')) { AgentFolderBody(model, p) }
-                    }
-                    id.startsWith("file:") -> AgentFilePreview(model, id.removePrefix("file:")) { p, text ->
-                        quoting[p] = text
-                        path.push("quote:$p")
-                    }
-                    id.startsWith("quote:") -> {
-                        val p = id.removePrefix("quote:")
-                        val text = quoting[p]
-                        if (text != null && fileQuote != null) AgentFileQuotePage(p, text, fileQuote)
-                    }
-                }
-            },
-        )
-    }
-    val item = lightbox.item
-    FullScreenCover(item != null, onDismiss = { lightbox.item = null }, darkTop = true) {
-        if (item != null) ImageLightboxView(item, dismiss = { lightbox.item = null })
-    }
-}
-
-@Composable
-private fun AgentFilesRoot(model: AgentFilesModel, title: String, onDismiss: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var menu by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(Theme.Surface.background)) {
-        NavBar(
-            title = { NavTitle(title) },
-            leading = {
-                Box {
-                    NavCircleButton("ellipsis.circle", "More") { menu = true }
-                    IosMenu(
-                        menu, { menu = false },
-                        listOf(
-                            MenuItem("Show Hidden Files", checked = model.showHidden) { scope.launch { model.setShowHidden(!model.showHidden) } },
-                            MenuItem("Refresh", "arrow.clockwise") { scope.launch { model.loadFiles() } },
-                        ),
-                        // iOS 26 grows a bar button's menu over the button.
-                    )
-                }
-            },
-            trailing = { NavTextButton("Done", weight = FontWeight.SemiBold) { onDismiss() } },
-        )
-        AgentFolderBody(model, null)
-    }
-}
-
 /** A pushed page: the inline bar with a back button over its content. */
 @Composable
-private fun AgentFilesPage(
+internal fun AgentFilesPage(
     title: String,
     trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
     content: @Composable () -> Unit,
@@ -222,7 +156,7 @@ private fun AgentFilesPage(
 }
 
 @Composable
-private fun AgentFolderBody(model: AgentFilesModel, folder: String?) {
+internal fun AgentFolderBody(model: AgentFilesModel, folder: String?) {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -305,7 +239,7 @@ private fun AgentFolderBody(model: AgentFilesModel, folder: String?) {
 
 /** One file, read-only: source, rendered Markdown, or an image. */
 @Composable
-private fun AgentFilePreview(model: AgentFilesModel, path: String, onQuote: (String, String) -> Unit) {
+internal fun AgentFilePreview(model: AgentFilesModel, path: String, onQuote: (String, String) -> Unit) {
     val fileQuote = LocalHerdrFileQuote.current
     val context = LocalContext.current
     val lightbox = LocalLightbox.current

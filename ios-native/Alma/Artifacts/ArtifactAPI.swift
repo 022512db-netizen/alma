@@ -72,13 +72,20 @@ struct TerminalSessionInfo: Identifiable, Equatable, Sendable {
 
 extension AlmaAPI {
     func terminalSessions(threadId: String) async throws -> [TerminalSessionInfo] {
-        let r = try check(await backend.get("/api/terminal/sessions?threadId=\(threadId)"))
+        var c = URLComponents()
+        c.path = "/api/terminal/sessions"
+        c.queryItems = [URLQueryItem(name: "threadId", value: threadId)]
+        let r = try check(await backend.get(c.string ?? c.path))
         return (r.json?["sessions"]?.array ?? []).compactMap(TerminalSessionInfo.init)
     }
 
     /// Returns the new session's id.
-    func createTerminal(workspaceId: String, threadId: String, name: String) async throws -> String {
-        let body: JSONValue = ["workspaceId": .string(workspaceId), "threadId": .string(threadId), "name": .string(name)]
+    /// `cwd` (inside the workspace) is where its shell starts; else the
+    /// workspace's folder.
+    func createTerminal(workspaceId: String, threadId: String, name: String, cwd: String? = nil) async throws -> String {
+        var fields: [String: JSONValue] = ["workspaceId": .string(workspaceId), "threadId": .string(threadId), "name": .string(name)]
+        if let cwd, !cwd.isEmpty { fields["cwd"] = .string(cwd) }
+        let body = JSONValue.object(fields)
         let r = try check(await backend.post("/api/terminal/create", json: body))
         guard let id = r.json?["sessionId"]?.string else { throw APIError(status: r.status, message: "No session id") }
         return id
