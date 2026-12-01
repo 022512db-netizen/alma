@@ -11,7 +11,8 @@
 import { HerdrRpcError } from './client';
 import { parsePrompt } from '../../src/lib/herdr/prompt';
 import { trustPrompt } from './prompt';
-import { isCoreId } from './core-snapshot';
+import { isCoreId, fromCoreId } from './core-snapshot';
+import { noteCodexPrompt } from './codex-session';
 
 export type TaskAgent = 'claude' | 'codex' | 'pi';
 
@@ -378,7 +379,11 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
     remember(workspaceId || (snap(deps).panes ?? []).find(p => p.pane_id === pane)?.workspace_id);
 
     const name = req.noAgent ? null : await startAgent(deps, pane, agent, req.args);
-    if (text && !req.noAgent) await prompt(deps, name ?? pane, pane, text, true);
+    if (text && !req.noAgent) {
+        // So the thread it begins is named for this pane, with other Codex panes in the folder.
+        if (agent === 'codex') noteCodexPrompt(fromCoreId(pane), text); // Herdr Core's finder knows its terminals by address
+        await prompt(deps, name ?? pane, pane, text, true);
+    }
 
     // The tab it landed in, once the snapshot has it.
     let tabId: string | null = null;

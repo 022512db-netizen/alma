@@ -70,6 +70,8 @@ export interface Rollout {
     exec?: boolean;
     /** A thread Codex runs beside the chat: its approval reviewer (guardian), a spawned subagent, memory consolidation. */
     side?: boolean;
+    /** Its rollout file. */
+    file?: string;
 }
 
 /** A thread in Codex's own registry. */
@@ -134,6 +136,8 @@ export interface RolloutFiles {
     stat(file: string): { mtimeMs: number; size: number } | null;
     /** The thread its first line describes; null when it can't be read, undefined while that is still being asked for. */
     meta(file: string): Rollout | null | undefined;
+    /** What the person first asked in it; null while it has no message yet. Only this computer's are read. */
+    firstAsk?(file: string): string | null;
 }
 
 export const localRolloutFiles: RolloutFiles = {
@@ -154,7 +158,45 @@ export const localRolloutFiles: RolloutFiles = {
         }
     },
     meta: file => readMeta(file),
+    firstAsk: file => readFirstAsk(file),
 };
+
+/**
+ * What Alma typed into each new Codex pane as its first message, and when
+ * (task.ts: board cards, `alma herdr new`). Several Codex panes started in
+ * one folder at once all fit the threads they begin; the one whose first
+ * message is what Alma typed into a pane is that pane's.
+ */
+const told = new Map<string, { ask: string; at: number }>();
+/** How long what Alma typed into a pane is kept for. */
+const TOLD_TTL_MS = 60 * 60_000;
+/** How long before Alma typed into the pane its thread may have begun (Codex 0.165+ begins it when the TUI starts). */
+const TOLD_LEAD_MS = 10 * 60_000;
+/** How much of a message is compared. */
+const ASK_CHARS = 160;
+
+export function noteCodexPrompt(paneId: string, text: string, at = Date.now()): void {
+    for (const [id, t] of told) if (at - t.at > TOLD_TTL_MS) told.delete(id);
+    const ask = askKey(text);
+    if (ask && !told.has(paneId)) told.set(paneId, { ask, at });
+}
+
+/** For tests. */
+export function forgetCodexPrompts(): void {
+    told.clear();
+}
+
+function askKey(text: string): string {
+    return text.replace(/\s+/g, ' ').trim().slice(0, ASK_CHARS);
+}
+
+/** Whether a thread's first message is what Alma typed: the same start, either cut short. */
+function sameAsk(first: string | null, ask: string): boolean {
+    if (!first) return false;
+    const a = askKey(first);
+    const n = Math.min(a.length, ask.length);
+    return n >= Math.min(12, ask.length) && a.slice(0, n) === ask.slice(0, n);
+}
 
 export class CodexSessionFinder {
     /** When each Codex pane without a session was first seen. */
@@ -173,6 +215,8 @@ export class CodexSessionFinder {
     private named = new Map<string, string>();
     /** Why each waiting pane has no thread yet (see explain). */
     private why = new Map<string, CodexSessionMiss>();
+    /** Each rollout's first message, or for one with none yet, the size it had then. */
+    private asks = new Map<string, string | number>();
 
     constructor(
         home = os.homedir(),
@@ -275,6 +319,19 @@ export class CodexSessionFinder {
             given.add(paneId);
             out.push({ paneId, sessionId });
         };
+
+        // The thread that begins with what Alma typed into the pane. A board
+        // on auto-run starts a Codex for each card in one folder at once:
+        // every one of them could have begun each thread, so none was named
+        // and their chats said Alma can't tell which session (Discord: lwaay).
+        for (const p of waiting) {
+            const t0 = told.get(p.pane_id);
+            if (!t0 || given.has(p.pane_id)) continue;
+            const hits = rollouts.filter(
+                r => r.cwd === p.cwd && !claimed.has(r.id) && r.started >= t0.at - TOLD_LEAD_MS && sameAsk(this.firstAsk(r), t0.ask)
+            );
+            if (hits.length === 1) give(p.pane_id, hits[0].id);
+        }
 
         // A pane that gets its thread no longer competes for the others, so
         // its folder-mates are looked at again until nothing changes.
@@ -644,7 +701,7 @@ export class CodexSessionFinder {
                 const st = f.stat(file);
                 if (!st || st.mtimeMs < since) continue;
                 const meta = this.meta(file);
-                if (meta?.tui && meta.started >= since) out.push({ ...meta, written: st.mtimeMs });
+                if (meta?.tui && meta.started >= since) out.push({ ...meta, written: st.mtimeMs, file });
             }
         }
         return out;
@@ -699,6 +756,19 @@ export class CodexSessionFinder {
         if (meta === undefined) return null;
         this.metas.set(file, meta ?? size);
         return meta;
+    }
+
+    /** A rollout's first message from the person, read again while it has none and grows. */
+    private firstAsk(r: Rollout): string | null {
+        const f = this.files;
+        if (!r.file || !f.firstAsk) return null;
+        const known = this.asks.get(r.file);
+        if (typeof known === 'string') return known;
+        const size = f.stat(r.file)?.size;
+        if (size === undefined || known === size) return null;
+        const ask = f.firstAsk(r.file);
+        this.asks.set(r.file, ask ?? size);
+        return ask;
     }
 }
 
@@ -850,6 +920,53 @@ export function readMeta(file: string): Rollout | null {
     } finally {
         if (fd !== undefined) fs.closeSync(fd);
     }
+}
+
+/**
+ * The person's first message in a rollout: a user_message event, or the
+ * first user message item that is not the AGENTS.md or environment context
+ * Codex puts ahead of it. null when there is none yet.
+ */
+export function readFirstAsk(file: string): string | null {
+    let fd: number | undefined;
+    try {
+        fd = fs.openSync(file, 'r');
+        // The instructions before it run to tens of KB; a pasted image after it can be MBs.
+        const buf = Buffer.alloc(2 * 1024 * 1024);
+        const n = fs.readSync(fd, buf, 0, buf.length, 0);
+        return parseFirstAsk(buf.subarray(0, n).toString('utf8'));
+    } catch {
+        return null;
+    } finally {
+        if (fd !== undefined) fs.closeSync(fd);
+    }
+}
+
+export function parseFirstAsk(text: string): string | null {
+    const lines = text.split('\n');
+    // The last line may be cut short.
+    if (!text.endsWith('\n')) lines.pop();
+    for (const raw of lines) {
+        if (!raw.includes('"user')) continue;
+        let line: { type?: string; payload?: Record<string, unknown> };
+        try {
+            line = JSON.parse(raw);
+        } catch {
+            continue;
+        }
+        const p = line.payload;
+        if (!p) continue;
+        if (line.type === 'event_msg' && p.type === 'user_message' && typeof p.message === 'string' && p.message.trim()) return p.message;
+        if (line.type === 'response_item' && p.type === 'message' && p.role === 'user' && Array.isArray(p.content)) {
+            const said = p.content
+                .map(c => (c && typeof c === 'object' && (c as { type?: string }).type === 'input_text' ? String((c as { text?: unknown }).text ?? '') : ''))
+                .join('')
+                .trim();
+            if (!said || said.startsWith('<') || said.startsWith('# AGENTS.md instructions')) continue;
+            return said;
+        }
+    }
+    return null;
 }
 
 /** A rollout's first line (its session_meta) as the thread it begins. */

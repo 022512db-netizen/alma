@@ -5,6 +5,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
     CodexSessionFinder,
     codexHomes,
+    forgetCodexPrompts,
+    noteCodexPrompt,
+    parseFirstAsk,
     isSideThread,
     noteCodexHomes,
     parseCodexCommand,
@@ -20,7 +23,20 @@ const dirs: string[] = [];
 
 afterEach(() => {
     for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+    forgetCodexPrompts();
 });
+
+/** Appends what the person asked, as Codex writes it after its instructions. */
+function ask(file: string, text: string, event = true): void {
+    const lines = [
+        { type: 'response_item', payload: { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'You are Codex' }] } },
+        { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '# AGENTS.md instructions\n\n<INSTRUCTIONS>x</INSTRUCTIONS>' }] } },
+        { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '<environment_context>\n</environment_context>' }] } },
+        { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } },
+        ...(event ? [{ type: 'event_msg', payload: { type: 'user_message', message: text } }] : []),
+    ];
+    fs.appendFileSync(file, lines.map(l => JSON.stringify(l)).join('\n') + '\n');
+}
 
 const NOW = Date.parse('2026-10-30T12:00:00Z');
 
@@ -478,6 +494,75 @@ describe('CodexSessionFinder', () => {
         // The folder-mate still writing its own thread is not the one that moved.
         fs.utimesSync(b, new Date(NOW - 1_000), new Date(NOW - 1_000));
         expect(finder().find([pane('t1', 'a-thread', 'working'), pane('t2', 'b-thread', 'working')])).toEqual([{ paneId: 't1', sessionId: 'old' }]);
+    });
+
+    describe('several Codex panes a board started in one folder at once (Discord: lwaay)', () => {
+        it('names each pane the thread that begins with what Alma typed into it', () => {
+            const dir = home();
+            const cards = ['Fix the login page', 'Write the release notes for 2.0', 'Add a dark mode toggle'];
+            const files = cards.map((_, i) => rollout(dir, `t${i}`, '/proj', NOW - 20_000 + i * 500));
+            // Written in another order than the panes were opened.
+            ask(files[2], cards[2]);
+            ask(files[0], cards[0], false);
+            ask(files[1], cards[1]);
+            cards.forEach((c, i) => noteCodexPrompt(`w1:${i}`, c, NOW - 25_000));
+            const finder = new CodexSessionFinder(dir, () => NOW);
+            const found = finder.find(cards.map((_, i) => codex(`w1:${i}`, '/proj')));
+            expect(new Map(found.map(f => [f.paneId, f.sessionId]))).toEqual(
+                new Map([
+                    ['w1:0', 't0'],
+                    ['w1:1', 't1'],
+                    ['w1:2', 't2'],
+                ])
+            );
+        });
+
+        it('waits for a thread whose first message is not written yet', () => {
+            const dir = home();
+            const a = rollout(dir, 'ta', '/proj', NOW - 20_000);
+            const b = rollout(dir, 'tb', '/proj', NOW - 19_000);
+            rollout(dir, 'tc', '/proj', NOW - 18_000);
+            ask(a, 'First card');
+            noteCodexPrompt('w1:a', 'First card', NOW - 25_000);
+            noteCodexPrompt('w1:b', 'Second card', NOW - 25_000);
+            noteCodexPrompt('w1:c', 'Third card', NOW - 25_000);
+            let now = NOW;
+            const finder = new CodexSessionFinder(dir, () => now);
+            expect(finder.find([codex('w1:a', '/proj'), codex('w1:b', '/proj'), codex('w1:c', '/proj')])).toEqual([{ paneId: 'w1:a', sessionId: 'ta' }]);
+            ask(b, 'Second card');
+            now += 3_000;
+            const found = finder.find([codex('w1:a', '/proj', 'ta'), codex('w1:b', '/proj'), codex('w1:c', '/proj')]);
+            expect(new Map(found.map(f => [f.paneId, f.sessionId]))).toEqual(
+                new Map([
+                    ['w1:b', 'tb'],
+                    ['w1:c', 'tc'],
+                ])
+            );
+        });
+
+        it('says nothing when two panes were told the same thing', () => {
+            const dir = home();
+            ask(rollout(dir, 'ta', '/proj', NOW - 20_000), 'Same card');
+            ask(rollout(dir, 'tb', '/proj', NOW - 19_000), 'Same card');
+            noteCodexPrompt('w1:a', 'Same card', NOW - 25_000);
+            noteCodexPrompt('w1:b', 'Same card', NOW - 25_000);
+            const finder = new CodexSessionFinder(dir, () => NOW);
+            expect(finder.find([codex('w1:a', '/proj'), codex('w1:b', '/proj')])).toEqual([]);
+        });
+    });
+
+    it('reads the first thing the person asked, past the instructions Codex puts ahead of it', () => {
+        const lines = (event: boolean) => {
+            const f = path.join(home(), 'r.jsonl');
+            fs.writeFileSync(f, '{"type":"session_meta","payload":{}}\n');
+            ask(f, 'Hello   there\nfriend', event);
+            return fs.readFileSync(f, 'utf8');
+        };
+        expect(parseFirstAsk(lines(true))).toBe('Hello   there\nfriend');
+        expect(parseFirstAsk(lines(false))).toBe('Hello   there\nfriend');
+        expect(parseFirstAsk('{"type":"session_meta","payload":{}}\n')).toBeNull();
+        // A line still being written is not read.
+        expect(parseFirstAsk('{"type":"event_msg","payload":{"type":"user_message","message":"hal')).toBeNull();
     });
 
     it('names each pane its own thread when Codex runs them all in its app-server daemon (Codex 0.165+)', () => {

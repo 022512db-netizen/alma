@@ -5,7 +5,7 @@ import net from 'net';
 import os from 'os';
 import path from 'path';
 import { HerdrRpcError, ipcPath, socketPresent } from './client';
-import { CodexSessionFinder } from './codex-session';
+import { CodexSessionFinder, type CodexSessionMiss } from './codex-session';
 import { RemoteMachine, machineOf, type MachineExec } from './core-machine';
 import type { HerdrCoreClient } from './core-client';
 import {
@@ -244,7 +244,7 @@ export interface CoreSourceOptions {
     /** Herdr.app's own socket: while it answers, the app tidies its window itself. */
     appSocket?: string;
     /** Finds the thread each Codex is in; tests give their own. */
-    codex?: Pick<CodexSessionFinder, 'find'>;
+    codex?: Pick<CodexSessionFinder, 'find'> & Partial<Pick<CodexSessionFinder, 'explain'>>;
     /** Claude config folders besides CLAUDE_CONFIG_DIR and ~/.claude; by default those of the Claude processes running. */
     claudeConfigDirs?: () => string[];
     /** The processes running; by default from `ps`, or from Windows' process list there. */
@@ -383,7 +383,7 @@ export class HerdrCoreSource {
     private readonly appSocket: string;
     /** Agents started through `agent.start`, by the name they were given. */
     private started = new Map<string, string>();
-    private codex: Pick<CodexSessionFinder, 'find'>;
+    private codex: Pick<CodexSessionFinder, 'find'> & Partial<Pick<CodexSessionFinder, 'explain'>>;
     private pi = new Map<string, number>();
     /**
      * Whether each pi's screen shows a `/new` it has said nothing in yet, and
@@ -584,6 +584,14 @@ export class HerdrCoreSource {
         } catch {
             return { error: 'remote_unavailable' };
         }
+    }
+
+    /** Why a Codex terminal has no thread named yet, from the last look (see CodexSessionFinder.explain). */
+    explainCodex(address: string): CodexSessionMiss | null {
+        const name = machineOf(address);
+        const miss = name ? (this.machines.get(name)?.codex.explain(address) ?? null) : (this.codex.explain?.(address) ?? null);
+        // The other terminals by the ids the apps know them by.
+        return miss?.rivals ? { ...miss, rivals: miss.rivals.map(coreId) } : miss;
     }
 
     /** Whether hc could not read the machine a terminal is on, at the last look; null for this machine's own. */

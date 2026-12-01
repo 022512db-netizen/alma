@@ -2239,7 +2239,8 @@ export class HerdrService {
         if (remote) return this.remoteTranscriptFor(paneId, remote, s);
         if (!s?.value || !s.kind) {
             // What was looked at, so the empty chat can say more than "not yet".
-            const detail = p.agent === 'codex' ? this.codexSessions.explain(paneId) : null;
+            // Herdr Core's terminals are looked at by its own finder.
+            const detail = p.agent !== 'codex' ? null : isCoreId(paneId) ? (this.core?.explainCodex(fromCoreId(paneId)) ?? null) : this.codexSessions.explain(paneId);
             return detail ? { error: 'no_agent_session', detail } : { error: 'no_agent_session' };
         }
         if (isPiAgent(s.agent)) {
