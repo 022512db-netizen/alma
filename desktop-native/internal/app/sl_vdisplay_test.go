@@ -54,7 +54,7 @@ func newFakeVD() *fakeVD {
 		handOver:   func(from, to uint32) { f.moved = append(f.moved, [2]uint32{from, to}) },
 		snapshot:   func() herdr.SlVDWindows { return nil },
 		restore:    func(herdr.SlVDWindows) { f.restored++ },
-		bringFront: func(id uint32) { f.fronted = append(f.fronted, id) },
+		bringFront: func(info herdr.SlVirtualDisplayInfo) { f.fronted = append(f.fronted, info.ID) },
 		later:      func(fn func()) { f.pending = append(f.pending, fn) },
 	}
 	return f
@@ -232,5 +232,11 @@ func TestSlVDNewDisplayGetsTheFrontWindow(t *testing.T) {
 	f.m.request("s1", 844, 390) // a turn: a new display, windows handed over
 	if len(f.fronted) != 1 {
 		t.Fatalf("fronted %v after resize/turn, want one", f.fronted)
+	}
+	// Once the old one has handed over, the new one gets the front window
+	// too if nothing came over (a no-op when something did).
+	f.runLater()
+	if len(f.fronted) != 2 || f.fronted[1] != f.procs[1].id {
+		t.Fatalf("fronted %v after the hand-over, want [%d %d]", f.fronted, f.procs[0].id, f.procs[1].id)
 	}
 }

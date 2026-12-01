@@ -7,7 +7,17 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
+
+// Fit to phone screen moves the Mac's front window onto the phone's
+// display by Accessibility: without it, macOS's request comes up.
+func init() {
+	herdr.SlVDAskAccessibility = func() {
+		permLoad()
+		permAXPrompt()
+	}
+}
 
 // The macOS TCC calls platformPermissions.ts makes through Electron:
 // isTrustedAccessibilityClient is AXIsProcessTrusted(WithOptions), and

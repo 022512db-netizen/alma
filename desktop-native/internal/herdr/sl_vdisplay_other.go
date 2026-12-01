@@ -38,4 +38,6 @@ func SlVDRestore(SlVDWindows) {}
 
 func SlVDHandOver(_, _ uint32) {}
 
-func SlVDBringFront(uint32) {}
+func SlVDBringFront(SlVirtualDisplayInfo) {}
+
+var SlVDAskAccessibility func()

@@ -63,7 +63,7 @@ type slVDMgr struct {
 	restore  func(herdr.SlVDWindows)
 	// bringFront moves the frontmost window onto a new display, run
 	// off the lock (it waits for the display to come online).
-	bringFront func(id uint32)
+	bringFront func(info herdr.SlVirtualDisplayInfo)
 	// later runs f after the server has moved its video (the old
 	// display's going).
 	later func(f func())
@@ -94,7 +94,7 @@ func newSlVDMgr() *slVDMgr {
 		handOver:   herdr.SlVDHandOver,
 		snapshot:   herdr.SlVDSnapshot,
 		restore:    herdr.SlVDRestore,
-		bringFront: func(id uint32) { go herdr.SlVDBringFront(id) },
+		bringFront: func(info herdr.SlVirtualDisplayInfo) { go herdr.SlVDBringFront(info) },
 		later:      func(f func()) { time.AfterFunc(slVDHandOverDelay, f) },
 	}
 }
@@ -153,7 +153,7 @@ func (m *slVDMgr) request(id string, w, h float64) map[string]any {
 		return reply
 	}
 	m.owner, m.proc, m.info, m.slot = id, proc, info, 0
-	m.bringFront(info.ID)
+	m.bringFront(info)
 	return m.answer(reply, info)
 }
 
@@ -175,6 +175,9 @@ func (m *slVDMgr) finishOld() {
 	m.old = nil
 	if m.proc != nil {
 		m.handOver(old.id, m.info.ID)
+		// Nothing came over (the old one was empty: Alma had no
+		// Accessibility then): the front window, as for a new display.
+		m.bringFront(m.info)
 	}
 	old.proc.Close()
 	m.gone(old.id)

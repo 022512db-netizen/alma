@@ -104,6 +104,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"os"
 	"os/exec"
@@ -358,7 +359,7 @@ type slVDisplay struct {
 	// alone: the Mac has no display of its own (slVDHeadless), so this one
 	// is its desktop: placed beside nothing, main as it should be.
 	alone bool
-	mu  sync.Mutex // place: the stdin loop's and keepPlaced's
+	mu    sync.Mutex // place: the stdin loop's and keepPlaced's
 }
 
 // slNewVDisplay makes the display, w×h points at 2×, and places it.
@@ -921,21 +922,101 @@ func slVDMoveOver(vd, to slCGRect) {
 	}
 }
 
-// SlVDBringFront moves the Mac's frontmost window onto display id,
-// filling it under its menu bar, unless a window is there already: a new
-// display is empty, and the phone it was made for would see only the
-// wallpaper (Discord: emmm). SlVDRestore puts the window back once the
-// display goes. Waits up to slVDSettle for the display to come online.
-func SlVDBringFront(id uint32) {
+// SlVDBringFront moves the Mac's frontmost window onto display d (as the
+// helper that made it reports it), filling it under its menu bar, unless
+// a window is there already: a new display is empty, and the phone it was
+// made for would see only the wallpaper (Discord: emmm). SlVDRestore puts
+// the window back once the display goes. Waits up to slVDSettle for the
+// display to come online.
+//
+// Moving another app's window takes Accessibility for Alma itself. The
+// phone's taps go through Alma Computer Use, a separate app with its own
+// grant, so a Mac that can be driven from the phone may still have Alma
+// untrusted. Up to 0.4.1396 that returned silently: the display came,
+// nothing moved onto it, and the phone showed the wallpaper and a
+// pointer (X: @Orz_C). Now Alma asks for the permission, says so in the
+// log, and moves the window as soon as it is granted while the display
+// is still there.
+func SlVDBringFront(d SlVirtualDisplayInfo) {
 	if slLoadVD() != nil {
 		return
 	}
-	for end := time.Now().Add(slVDSettle); !SlVDOnline(id); time.Sleep(100 * time.Millisecond) {
-		if time.Now().After(end) {
+	slVDBringFrontWith(d, slVDFrontEnv{
+		online:  SlVDOnline,
+		bounds:  func(id uint32) slCGRect { return slVD.bounds(id) },
+		trusted: func() bool { return slVD.axTrusted() },
+		ask: func() {
+			if f := SlVDAskAccessibility; f != nil {
+				f()
+			}
+		},
+		windows: slVDWindows,
+		move:    slVDMoveWindowsOf,
+		sleep:   time.Sleep,
+		now:     time.Now,
+		logf:    log.Printf,
+	})
+}
+
+// SlVDAskAccessibility shows macOS's request for Alma's Accessibility
+// permission (the app sets it).
+var SlVDAskAccessibility func()
+
+// slVDFrontEnv is what slVDBringFrontWith works through (stand-ins in tests).
+type slVDFrontEnv struct {
+	online  func(id uint32) bool
+	bounds  func(id uint32) slCGRect
+	trusted func() bool
+	ask     func()
+	windows func() []slVDWindow
+	move    func(pid int32, frames map[uint32]slCGRect)
+	sleep   func(time.Duration)
+	now     func() time.Time
+	logf    func(format string, args ...any)
+}
+
+// slVDAXWait bounds the wait for Accessibility to be granted.
+const slVDAXWait = 3 * time.Minute
+
+// slVDAsked: macOS's request was shown once in this run already.
+var slVDAsked sync.Once
+
+func slVDBringFrontWith(d SlVirtualDisplayInfo, e slVDFrontEnv) {
+	end := e.now().Add(slVDSettle)
+	for !e.online(d.ID) {
+		if e.now().After(end) {
+			e.logf("[screen-live] phone display %d: not online after %v, no window moved", d.ID, slVDSettle)
 			return
 		}
+		e.sleep(100 * time.Millisecond)
 	}
-	slVDBringFront(slVD.bounds(id))
+	// The display is where the helper put it. This process may still see
+	// it where macOS first placed it, before the helper moved it beside the
+	// main display: wait for the two to agree, else go by the helper's.
+	to := slCGRect{d.X, d.Y, d.Width, d.Height}
+	if to.W <= 0 || to.H <= 0 {
+		to = e.bounds(d.ID)
+	}
+	for e.bounds(d.ID) != to && !e.now().After(end) {
+		e.sleep(100 * time.Millisecond)
+	}
+	if !e.trusted() {
+		e.logf("[screen-live] phone display %d: Alma has no Accessibility permission, asking for it; the front window moves onto the display once it is granted", d.ID)
+		slVDAsked.Do(e.ask)
+		for until := e.now().Add(slVDAXWait); !e.trusted(); e.sleep(time.Second) {
+			if e.now().After(until) || !e.online(d.ID) {
+				e.logf("[screen-live] phone display %d: no Accessibility permission, no window moved", d.ID)
+				return
+			}
+		}
+	}
+	w, ok := slVDFrontToMove(e.windows(), to)
+	if !ok {
+		e.logf("[screen-live] phone display %d: a window is on it already, or none to move", d.ID)
+		return
+	}
+	e.move(w.pid, map[uint32]slCGRect{w.id: {to.X, to.Y + 25, to.W, to.H - 25}})
+	e.logf("[screen-live] phone display %d at %v: moved window %d of pid %d onto it", d.ID, to, w.id, w.pid)
 }
 
 // slVDSettle bounds SlVDBringFront's wait for a new display.
@@ -957,15 +1038,6 @@ func slVDFrontToMove(wins []slVDWindow, to slCGRect) (slVDWindow, bool) {
 		}
 	}
 	return slVDWindow{}, false
-}
-
-func slVDBringFront(to slCGRect) {
-	if !slVD.axTrusted() {
-		return
-	}
-	if w, ok := slVDFrontToMove(slVDWindows(), to); ok {
-		slVDMoveWindowsOf(w.pid, map[uint32]slCGRect{w.id: {to.X, to.Y + 25, to.W, to.H - 25}})
-	}
 }
 
 // SlVDWindows is where the Mac's windows were (SlVDSnapshot).
