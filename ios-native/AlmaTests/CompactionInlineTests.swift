@@ -19,11 +19,22 @@ final class CompactionInlineTests: XCTestCase {
         XCTAssertEqual(CompactionInline.cut(reply), 2)
     }
 
-    func testIndicatorWithoutAKeptTailKeepsItsRow() {
+    /// Kept the whole reply: no compactedPartsBefore, the seam opens the
+    /// reply instead of a row under it (Discord: tangcuyu, 0.4.1412).
+    func testCompactionThatKeptTheWholeReplyOpensIt() {
         let reply = message("t1--r1", parts: parts)
         let ind = message("t1--compaction-1", #"{"isCompactionIndicator":true,"liveTurnMessageId":"t1--r1"}"#)
+        let placed = CompactionInline.place([message("t1--u1", role: "user"), reply, ind])
+        XCTAssertEqual(placed.byReply["t1--r1"]?.id, ind.id)
+        XCTAssertEqual(placed.inlined, [ind.id])
+        XCTAssertEqual(CompactionInline.cut(reply), 0)
+    }
+
+    func testPreRequestIndicatorKeepsItsRow() {
+        let reply = message("t1--r1", parts: parts)
         let pre = message("t1--compaction-0", #"{"isCompactionIndicator":true}"#)
-        let placed = CompactionInline.place([pre, reply, ind])
+        let gone = message("t1--compaction-1", #"{"isCompactionIndicator":true,"liveTurnMessageId":"t1--nope"}"#)
+        let placed = CompactionInline.place([pre, reply, gone])
         XCTAssertTrue(placed.byReply.isEmpty)
         XCTAssertTrue(placed.inlined.isEmpty)
     }

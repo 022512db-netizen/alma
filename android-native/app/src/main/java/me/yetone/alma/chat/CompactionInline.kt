@@ -7,7 +7,10 @@ package me.yetone.alma.chat
  * tangcuyu). The indicator names its reply (`liveTurnMessageId`) and the
  * reply says where the kept tail starts (`compactedPartsBefore`): the seam
  * draws inside the reply at that step, and the indicator's own row draws
- * nothing. Mirrors iOS CompactionInline.swift.
+ * nothing. A compaction that kept the whole reply stores no
+ * `compactedPartsBefore` (the server writes it only when > 0): its seam
+ * opens the reply, not a row under it (Discord: tangcuyu, 0.4.1412).
+ * Mirrors iOS CompactionInline.swift.
  */
 object CompactionInline {
     data class Placement(
@@ -18,7 +21,7 @@ object CompactionInline {
     )
 
     fun place(messages: List<ChatMessage>): Placement {
-        val replies = messages.filter { it.role == MessageRole.Assistant && cut(it) != null }.map { it.id }.toSet()
+        val replies = messages.filter { it.role == MessageRole.Assistant }.map { it.id }.toSet()
         if (replies.isEmpty()) return Placement()
         val byReply = HashMap<String, ChatMessage>()
         val inlined = HashSet<String>()
@@ -32,9 +35,9 @@ object CompactionInline {
         return Placement(byReply, inlined)
     }
 
-    /** The part a mid-turn compaction kept the reply from; null: none. */
-    fun cut(m: ChatMessage): Int? {
-        val k = m.metadata.raw["compactedPartsBefore"]?.int ?: return null
-        return if (k > 0 && k < m.parts.size) k else null
+    /** The part a mid-turn compaction kept the reply from; 0: the whole reply. */
+    fun cut(m: ChatMessage): Int {
+        val k = m.metadata.raw["compactedPartsBefore"]?.int ?: return 0
+        return if (k > 0) minOf(k, m.parts.size) else 0
     }
 }

@@ -27,11 +27,21 @@ class CompactionInlineTest {
         assertEquals(2, CompactionInline.cut(reply))
     }
 
-    @Test fun indicatorWithoutAKeptTailKeepsItsRow() {
+    /** Kept the whole reply: no compactedPartsBefore, the seam opens the reply (Discord: tangcuyu, 0.4.1412). */
+    @Test fun compactionThatKeptTheWholeReplyOpensIt() {
         val reply = msg("t1--r1", parts = parts)
         val ind = msg("t1--compaction-1", """{"isCompactionIndicator":true,"liveTurnMessageId":"t1--r1"}""")
+        val placed = CompactionInline.place(listOf(msg("t1--u1", role = MessageRole.User), reply, ind))
+        assertEquals(ind.id, placed.byReply["t1--r1"]?.id)
+        assertEquals(setOf(ind.id), placed.inlined)
+        assertEquals(0, CompactionInline.cut(reply))
+    }
+
+    @Test fun preRequestIndicatorKeepsItsRow() {
+        val reply = msg("t1--r1", parts = parts)
         val pre = msg("t1--compaction-0", """{"isCompactionIndicator":true}""")
-        val placed = CompactionInline.place(listOf(pre, reply, ind))
+        val gone = msg("t1--compaction-1", """{"isCompactionIndicator":true,"liveTurnMessageId":"t1--nope"}""")
+        val placed = CompactionInline.place(listOf(pre, reply, gone))
         assertTrue(placed.byReply.isEmpty())
         assertTrue(placed.inlined.isEmpty())
     }

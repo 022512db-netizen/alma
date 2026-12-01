@@ -346,16 +346,16 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 			if v, ok := m.Voice(); ok { // vc_voice.go: the reply read aloud, above its text
 				ui.Row(c.Key("vc")).Padding(3.25, 0).Children(func() { a.vcCapsule(c, p, m, v, false) })
 			}
-			cut := 0
-			if cp != nil {
+			seam, cut := cp != nil, 0
+			if seam {
 				cut = cpCut(m)
 			}
 			for gi := range d.groups {
 				g := &d.groups[gi]
 				last := gi == len(d.groups)-1
-				if cut > 0 && g.start >= cut {
+				if seam && g.start >= cut {
 					a.msgCompaction(c, p, cp)
-					cut = 0
+					seam = false
 				}
 				switch g.kind {
 				case msgGroupActivity:
@@ -395,7 +395,7 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 					a.w5Reasoning(c, p, ts, m, g, streaming) // w5_reasoning.go
 				}
 			}
-			if cut > 0 {
+			if seam {
 				a.msgCompaction(c, p, cp)
 			}
 			a.msgAssistantAfter(c, p, ts, m, streaming)

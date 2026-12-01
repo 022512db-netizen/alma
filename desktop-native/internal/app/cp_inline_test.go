@@ -47,12 +47,23 @@ func TestCpInline(t *testing.T) {
 	if cpInlineFor(far, 1) != nil || cpInlined(far, 3) {
 		t.Fatal("indicator matched across a turn")
 	}
-	// No kept tail on the reply: the indicator keeps its own row.
-	plain := reply
-	plain.Metadata.Extra = nil
-	msgs = []api.Message{user, plain, ind}
-	if cpInlineFor(msgs, 1) != nil || cpInlined(msgs, 2) {
-		t.Fatal("an indicator without a kept tail moved into the reply")
+	// The compaction kept the whole reply: the server stores no
+	// compactedPartsBefore, and the pill opens the reply instead of a row
+	// under it (Discord: tangcuyu, 0.4.1412).
+	whole := reply
+	whole.Metadata.Extra = nil
+	msgs = []api.Message{user, whole, ind}
+	if got := cpInlineFor(msgs, 1); got == nil || got.ID != ind.ID || !cpInlined(msgs, 2) {
+		t.Fatal("a compaction that kept the whole reply still draws under it")
+	}
+	if cpCut(&msgs[1]) != 0 {
+		t.Fatalf("whole reply cut = %d", cpCut(&msgs[1]))
+	}
+	// An indicator naming a reply that is not there keeps its own row.
+	gone := ind
+	gone.Metadata.Extra = map[string]json.RawMessage{"isCompactionIndicator": raw(true), "liveTurnMessageId": raw("th--nope")}
+	if cpInlined([]api.Message{user, whole, gone}, 2) {
+		t.Fatal("an indicator without its reply moved")
 	}
 	// A pre-request compaction (no liveTurnMessageId) stays where it is.
 	pre := ind

@@ -8,18 +8,21 @@ import "github.com/yetone/alma/desktop-native/internal/api"
 // (Discord: tangcuyu). The indicator names its reply (liveTurnMessageId)
 // and the reply says where the kept tail starts (compactedPartsBefore):
 // the pill now draws inside the reply at that step, and the indicator's
-// own row draws nothing.
+// own row draws nothing. A compaction that kept the whole reply stores no
+// compactedPartsBefore (the server writes it only when > 0): its pill opens
+// the reply, not a row under it (Discord: tangcuyu, 0.4.1412).
 
 // cpScan is how far around a reply its indicator is looked for.
 const cpScan = 8
 
-// cpCut is the part a mid-turn compaction kept the reply from; 0: none.
+// cpCut is the part a mid-turn compaction kept the reply from; 0: the
+// whole reply (or no compaction).
 func cpCut(m *api.Message) int {
 	var k int
-	if !msgMeta(m, "compactedPartsBefore", &k) || k <= 0 || k >= len(m.Message.Parts) {
+	if !msgMeta(m, "compactedPartsBefore", &k) || k <= 0 {
 		return 0
 	}
-	return k
+	return min(k, len(m.Message.Parts))
 }
 
 func cpTurnEnd(m *api.Message) bool { return m.Role() == "user" && !n1IsSteeringRow(m) }
@@ -27,7 +30,7 @@ func cpTurnEnd(m *api.Message) bool { return m.Role() == "user" && !n1IsSteering
 // cpInlineFor is the indicator of a compaction inside the reply msgs[i].
 func cpInlineFor(msgs []api.Message, i int) *api.Message {
 	m := &msgs[i]
-	if m.Role() != "assistant" || cpCut(m) == 0 {
+	if m.Role() != "assistant" {
 		return nil
 	}
 	for j := i + 1; j < len(msgs) && j <= i+cpScan; j++ {
@@ -53,7 +56,7 @@ func cpInlined(msgs []api.Message, i int) bool {
 	}
 	for j := i - 1; j >= 0 && j >= i-cpScan; j-- {
 		if msgs[j].ID == id {
-			return msgs[j].Role() == "assistant" && cpCut(&msgs[j]) > 0
+			return msgs[j].Role() == "assistant"
 		}
 		if cpTurnEnd(&msgs[j]) {
 			break
