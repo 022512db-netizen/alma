@@ -154,10 +154,7 @@ func sSwitch(c *ui.Context, p *theme.Palette, label string, on bool) bool {
 func mgSwitch(c *ui.Context, p *theme.Palette, b ui.Element, on bool, h, knobD float32) bool {
 	inset := (h - knobD) / 2
 	b.Radius(h / 2).Padding(inset).Justify(ui.Start).AlignItems(ui.Center)
-	bg := p.Border
-	if p.Dark {
-		bg = p.Accent // --line is too near the card in the dark look
-	}
+	bg := mgSwitchOff(p)
 	knob := ui.Hex("#ffffff")
 	if on {
 		bg = p.Foreground
@@ -180,6 +177,17 @@ func mgSwitch(c *ui.Context, p *theme.Palette, b ui.Element, on bool, h, knobD f
 			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.25)).Translate(x, 0)
 	})
 	return b.Clicked()
+}
+
+// mgSwitchOff is the track of a switch that is off: --line, and in the
+// dark look (where --line is too near the card) a grey a tenth of the way
+// from the card to the text. It is never the palette's Accent, which a
+// base46 dark theme sets to its green, so off read as on.
+func mgSwitchOff(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return p.Card.Mix(p.Foreground, 0.1)
+	}
+	return p.Border
 }
 
 // Magpie's switch and pick, in every window.
