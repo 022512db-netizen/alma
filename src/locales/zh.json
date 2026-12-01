@@ -3827,7 +3827,13 @@
             "showAll": "显示全部 · 还有 {{count}} 条",
             "emptyProjects": "{{count}} 个空项目",
             "showRecent": "只看最近",
-            "noThreads": "还没有对话"
+            "noThreads": "还没有对话",
+            "filter": "筛选对话",
+            "filterUnrenamed": "未改名",
+            "filterWaiting": "等我处理",
+            "filterUnread": "有未读回复",
+            "filterClear": "显示全部对话",
+            "filterEmpty": "没有符合的对话"
         },
         "hideExternalChats": "隐藏外部对话",
         "showExternalChats": "显示外部对话"

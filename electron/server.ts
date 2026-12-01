@@ -15500,6 +15500,15 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const { skipUpdatedAt, ...updates } = req.body;
             // Sidebar pin replacement has a dedicated transactional endpoint.
             delete updates.sidebarPinSlot;
+            // A title set here is the person's (rename, `alma thread rename`):
+            // auto titles write the row directly. The sidebar's filter of chats
+            // never renamed reads this (Discord: Been).
+            if (typeof updates.title === 'string' && updates.title.trim()) {
+                const before = databaseService.getThreadById(id);
+                if (before && before.title !== updates.title) {
+                    updates.metadata = { ...(updates.metadata || {}), titleByUser: true };
+                }
+            }
 
             const thread = databaseService.updateThread(id, updates, { skipUpdatedAt });
             if (!thread) {

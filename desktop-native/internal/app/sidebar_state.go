@@ -52,7 +52,8 @@ type sbState struct {
 	// Project mode.
 	projCollapsed map[string]bool
 	projRevealed  map[string]bool
-	projIdleShown bool // the empty projects' fold is open (ux25_idleproj.go)
+	projFilter    map[string]uint8 // sb_filter.go: by project id
+	projIdleShown bool             // the empty projects' fold is open (ux25_idleproj.go)
 	// revealID is a thread to show in the Projects tree on the next build (sb_reveal.go).
 	revealID     string
 	pinnedClosed bool
@@ -132,6 +133,7 @@ type sbProjKey struct {
 	settings int
 	rev      int
 	minute   int64
+	filt     uint64 // sb_filter.go
 }
 
 // sbInit seeds the maps once.

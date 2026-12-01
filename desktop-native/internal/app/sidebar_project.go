@@ -93,6 +93,8 @@ type sbProjGroup struct {
 	remote   bool
 	proposal bool
 	threads  []int
+	shown    []int // sb_filter.go: the chats the filter keeps
+	filtered bool
 }
 
 // sbProjState holds what the project list builds and draws from.
@@ -268,7 +270,7 @@ type sbChronology struct {
 // change.
 func (a *App) sbProjBuild() {
 	s := &a.sb
-	k := sbProjKey{vis: a.sbVisKeyNow(), ws: len(s.workspaces), current: a.current, settings: s.settingsVer, rev: s.proj.rev, minute: time.Now().Unix() / 60}
+	k := sbProjKey{vis: a.sbVisKeyNow(), ws: len(s.workspaces), current: a.current, settings: s.settingsVer, rev: s.proj.rev, minute: time.Now().Unix() / 60, filt: a.sbFilterSig()}
 	if k == s.projKey && s.projItems != nil {
 		return
 	}
@@ -452,7 +454,17 @@ func (a *App) sbProjBuild() {
 			continue
 		}
 		items = append(items, sbProjItem{key: sbProjItemKey{sbPKHeader, g.id}, kind: sbPKHeader, g: gi})
+		g.shown, g.filtered = a.sbFilterApply(g)
 		if s.projCollapsed[g.id] {
+			continue
+		}
+		if g.filtered { // sb_filter.go: every match, unfolded
+			if len(g.shown) == 0 {
+				items = append(items, sbProjItem{key: sbProjItemKey{sbPKEmpty, g.id}, kind: sbPKEmpty, g: gi})
+			}
+			for k, ti := range g.shown {
+				items = append(items, row(gi, ti, k))
+			}
 			continue
 		}
 		if len(g.threads) == 0 {
@@ -1020,7 +1032,11 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 		a.sbProjMotion(c, box, it, g.id)
 		box.Children(func() {
 			sbNavSubRule(c, p, it)
-			e := ui.Text(c, i18n.T("sidebar.project.noThreads", "No threads yet")).Padding(3.25, w3Num(9, 8.125)).MinHeight(21.9).
+			empty := i18n.T("sidebar.project.noThreads", "No threads yet")
+			if g.filtered {
+				empty = i18n.T("sidebar.project.filterEmpty", "No matching chats")
+			}
+			e := ui.Text(c, empty).Padding(3.25, w3Num(9, 8.125)).MinHeight(21.9).
 				FontSize(11).LineHeight(1.43).TextColor(p.MutedForeground.Alpha(0.8))
 			if w3On() {
 				e.Italic()
@@ -1164,11 +1180,18 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 			ho = fadeValue(slot, sbHoverKey{}, ho, 200*time.Millisecond)
 			slot.Children(func() {
 				if ho < 1 {
-					ui.Row(c).Opacity(1 - ho).Children(func() {
+					n := len(g.threads)
+					if g.filtered { // sb_filter.go: what the filter keeps, marked
+						n = len(g.shown)
+					}
+					ui.Row(c).Opacity(1 - ho).Gap(3.25).AlignItems(ui.Center).Children(func() {
+						if g.filtered {
+							ui.Icon(c.Key("filt"), luListFilter).Size(11, 11).TextColor(p.Primary).Shrink(0)
+						}
 						if w3On() {
-							sbCountBadge(c, p, strconv.Itoa(len(g.threads)), p.MutedForeground.Alpha(0.7)).Padding(0, 4.875)
+							sbCountBadge(c, p, strconv.Itoa(n), p.MutedForeground.Alpha(0.7)).Padding(0, 4.875)
 						} else { // .nav-sub em: bare figures
-							ui.Text(c, strconv.Itoa(len(g.threads))).FontSize(mgTextLabel).LineHeight(1.43).FontFeatures("tnum").
+							ui.Text(c, strconv.Itoa(n)).FontSize(mgTextLabel).LineHeight(1.43).FontFeatures("tnum").
 								TextColor(p.MutedForeground.Alpha(0.8)).NoWrap().MarginEnd(2)
 						}
 					})
@@ -1214,7 +1237,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 		case h.Clicked():
 			a.sbProjToggle(g.id)
 		}
-		if h.RightClicked() && (g.ws != nil || g.id == sbUncat && len(a.ux72Spaces()) > 0) {
+		if h.RightClicked() && (g.ws != nil || g.id == sbUncat) { // Uncategorized: its spaces and the filters
 			b := h.Bounds()
 			x, y, _ := h.PointerPosition()
 			s.wsMenu = &sbWsMenuState{wsID: g.id, x: b.X + x, y: b.Y + y}

@@ -3786,7 +3786,13 @@
             "showAll": "すべて表示 · 他 {{count}} 件",
             "emptyProjects": "空のプロジェクト {{count}} 件",
             "showRecent": "最近のみ表示",
-            "noThreads": "まだスレッドはありません"
+            "noThreads": "まだスレッドはありません",
+            "filter": "チャットを絞り込む",
+            "filterUnrenamed": "名前未変更",
+            "filterWaiting": "対応待ち",
+            "filterUnread": "未読の返信",
+            "filterClear": "すべてのチャットを表示",
+            "filterEmpty": "該当するチャットはありません"
         }
     },
     "windowControls": {

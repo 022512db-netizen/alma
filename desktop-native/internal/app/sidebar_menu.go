@@ -610,7 +610,7 @@ func (a *App) sbDeleteWorkspace(id string) {
 }
 
 // sbWsMenu is a project header's context menu (w-48): open the folder,
-// delete the project.
+// filter its chats, delete the project.
 func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 	s := &a.sb
 	open := s.wsMenu != nil
@@ -651,6 +651,13 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 					openExternal("file://" + ws.Path)
 					s.wsMenu = nil
 				}
+			}
+			if a.sidebarMode == "project" { // sb_filter.go
+				if canOpen {
+					menuSeparator(c, p)
+				}
+				a.sbFilterMenu(c, p, ws.ID, open)
+				canOpen = true
 			}
 			if sps := a.ux72Spaces(); len(sps) > 0 { // ux72_spaces.go: move to a workspace
 				if canOpen {
