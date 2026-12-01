@@ -729,38 +729,17 @@ func qwNtShadows(e ui.Element, dark bool) {
 }
 
 func (a *App) qwNtActionButton(c *ui.Context, p *theme.Palette, it *qwNtItem, act qwNtAction) {
-	b := ui.ButtonBase(c).Radius(8).Padding(5, 9.75).Transition(colorFade(hoverDuration))
-	hov := b.Hovered()
-	var bg, fg ui.Color
-	switch {
-	case act.Destructive:
-		fg = p.Destructive
-		if hov {
-			bg = p.Destructive.Alpha(0.10)
-		}
-	case p.Dark:
-		bg, fg = ui.RGBA(255, 255, 255, 0.07), p.Foreground.Alpha(0.85)
-		if hov {
-			bg, fg = ui.RGBA(255, 255, 255, 0.12), p.Foreground
-		}
-	default:
-		bg, fg = p.Foreground.Alpha(0.05), p.Foreground.Alpha(0.85)
-		if hov {
-			bg, fg = p.Foreground.Alpha(0.09), p.Foreground
-		}
+	v := btnOutline
+	if act.Destructive {
+		v = btnDanger
 	}
-	b.Background(bg)
+	b := mgBtn(c, p, btnOpt{V: v, Sm: true, Label: act.Label})
 	if b.Clicked() && !it.exiting {
 		if it.n.OnAction != nil {
 			it.n.OnAction(act.ID)
 		}
 		a.qwNtDismiss(it, 0)
 	}
-	b.Children(func() {
-		// m2: the card's -0.005em letter-spacing, inherited as px
-		ui.Text(c, act.Label).FontSize(11).LineHeight(1.4).FontWeight(500).LetterSpacing(-0.065).
-			TextColor(fadeColor(b, "fg", fg, hoverDuration))
-	})
 }
 
 // qwNtCornerButtons are DismissButton and ClearAllButton: shown while the

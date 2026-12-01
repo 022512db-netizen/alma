@@ -19,7 +19,7 @@ const (
 	mxToastColGap = 8
 	mxToastRowGap = 6
 	mxToastDescLH = 12 * 1.45
-	mxToastBtnH   = 24
+	mxToastBtnH   = 26 // mgBtn Sm
 )
 
 // mxToastEstimate is an action toast's height before it is laid out.
@@ -74,16 +74,24 @@ func mxToastGrid(c *ui.Context, it *toastItem, fg, descFg, bg ui.Color, content 
 	}
 }
 
-// mxToastButton is [data-button]: h-24 px-8 12px/500, radius 4, the
-// --normal-text background with --normal-bg text.
+// mxToastButton is [data-button] on mgBtn's frame (26 high, sm padding,
+// radius 6, 12.5px/500, pressed scale) in the toast's own colours: the
+// --normal-text background with --normal-bg text, which no palette
+// variant has.
 func mxToastButton(c *ui.Context, it *toastItem, fg, bg ui.Color, removed bool) {
-	ab := ui.ButtonBase(c).Height(mxToastBtnH).Padding(0, 8).Radius(4).Background(fg).Shrink(0).
+	ab := ui.ButtonBase(c).Height(mxToastBtnH).Padding(0, sgButtonSmX).Radius(radiusSm).Shrink(0).
 		Justify(ui.Center).AlignItems(ui.Center).Label(it.action)
+	abg := fg
+	if ab.Hovered() && !removed {
+		abg = fg.Mix(bg, 0.12)
+	}
+	ab.Background(abg).Transition(colorFade(hoverDuration))
+	mgPress(ab, .96, ab.Pressed() && !removed)
 	ab.Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, it.action).FontSize(12).FontWeight(500).TextColor(bg).MaxLines(1)
+			ui.Text(c, it.action).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(bg).MaxLines(1)
 			if it.mxStacked {
-				ui.Text(c, "↵").FontSize(12).FontWeight(500).TextColor(bg).Opacity(0.55).MarginStart(6)
+				ui.Text(c, "↵").FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(bg).Opacity(0.55).MarginStart(6)
 			}
 		})
 	})

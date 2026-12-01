@@ -187,23 +187,9 @@ func pjPrimaryIconBtn(c *ui.Context, p *theme.Palette, icon *ui.SVG, sz float32,
 	return b.Children(func() { ui.Icon(c, icon).Size(sz, sz).TextColor(p.PrimaryForeground) })
 }
 
-// pjGhostSm is Button ghost size sm with an optional icon and muted text.
+// pjGhostSm is mgBtn ghost Sm with an optional leading icon.
 func pjGhostSm(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, 8.45).Radius(radiusMd).AlignItems(ui.Center).Gap(4.875).Label(label).Disabled(disabled).Shrink(0)
-	polDenBtn(b, 26, false) // ui.density, size sm (cz)
-	fg := p.MutedForeground
-	if b.Hovered() && !disabled {
-		b.Background(rowHover(p))
-		fg = p.Foreground
-	}
-	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		if icon != nil {
-			ui.Icon(c, icon).Size(13, 13).TextColor(fg).Shrink(0)
-		}
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-	})
+	return mgBtn(c, p, btnOpt{V: btnGhost, Sm: true, Icon: icon, Label: label, Disabled: disabled}).Shrink(0)
 }
 
 // pjTextLink is a small text button (underline on hover).

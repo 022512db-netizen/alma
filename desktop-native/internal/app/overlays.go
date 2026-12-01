@@ -366,23 +366,8 @@ func (a *App) toolModelReminder(c *ui.Context, p *theme.Palette) {
 				ui.Text(c, i18n.T("settings.toolModel.notConfigured", "Tool model not configured")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 				ui.Text(c, i18n.T("settings.toolModel.notConfiguredDesc", "Configure a tool model for better thread titles and memory management.")).
 					FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
-				// variant outline: in dark its dark:bg-input/30 dark:border-input
-				// (and foreground text) win over the className's primary tints.
-				fg, edge, hover := p.Primary, p.Primary.Alpha(0.3), p.Primary.Alpha(0.1)
-				b := ui.ButtonBase(c).Height(26).Padding(0, 9.75).Radius(radiusXl).
-					AlignItems(ui.Center).Margin(9.75, 0, 0, 0).Label(i18n.T("settings.toolModel.configure", "Configure")).AlignSelf(ui.Start)
-				if p.Dark {
-					fg, edge, hover = p.Foreground, p.Input, p.Input.Alpha(0.5)
-					b.Background(p.Input.Alpha(0.3))
-				}
-				b.Border(1, edge)
-				polDenBtn(b, 26, false) // ui.density, size sm (cz)
-				if b.Hovered() {
-					b.Background(hover)
-				}
-				b.Children(func() {
-					ui.Text(c, i18n.T("settings.toolModel.configure", "Configure")).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(fg)
-				})
+				b := mgBtn(c, p, btnOpt{V: btnOutline, Sm: true, Label: i18n.T("settings.toolModel.configure", "Configure")}).
+					Margin(9.75, 0, 0, 0).AlignSelf(ui.Start)
 				if b.Clicked() {
 					a.showSettings("general", "settings-general-tool-model")
 				}

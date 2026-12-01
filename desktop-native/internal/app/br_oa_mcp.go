@@ -179,35 +179,10 @@ func (a *App) brOaMCPAddRow(c *ui.Context, p *theme.Palette, f *mcForm) {
 	})
 }
 
-// brOaSmallBtn is Button size=sm with a text-xs label at height h.
+// brOaSmallBtn is the MCP OAuth row's small button: mgBtn Sm (h is kept
+// for the callers; mgBtn owns the height).
 func brOaSmallBtn(c *ui.Context, p *theme.Palette, v btnVariant, icon *ui.SVG, spin bool, label string, disabled bool, h float32) ui.Element {
-	b := ui.ButtonBase(c).Height(h).Padding(0, sgStep6).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(sgStep4).
-		Label(label).Disabled(disabled).Shrink(0)
-	hov := b.Hovered() && !disabled
-	fg := p.Foreground
-	switch v {
-	case btnPrimary:
-		bg := p.Primary
-		if hov {
-			bg = p.Primary.Alpha(0.9)
-		}
-		b.Background(bg)
-		fg = p.PrimaryForeground
-	default:
-		outlineSurface(b, p)
-	}
-	// m3: disabled:opacity-50 is Disabled's own half alpha (mygo ownAlpha); an Opacity here dimmed it twice
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		if icon != nil {
-			if spin {
-				provSpinner(c, b, icon, 9.75, fg)
-			} else {
-				ui.Icon(c, icon).Size(9.75, 9.75).Shrink(0).TextColor(fg)
-			}
-		}
-		g4Text(c, label, textXs, 13, 500, fg).MaxLines(1)
-	})
+	return mgBtn(c, p, btnOpt{V: v, Sm: true, Icon: icon, Spin: spin, Label: label, Disabled: disabled}).Shrink(0)
 }
 
 // ---- MCPOAuthBadge ----

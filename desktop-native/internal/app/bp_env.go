@@ -218,19 +218,10 @@ func (a *App) bpEnvDialogs(c *ui.Context, p *theme.Palette) {
 				if a.bpOutlineText(c.Key("bp-env-cancel"), p, i18n.T("common.cancel", "Cancel")).Clicked() {
 					d.open = false
 				}
-				ok := ui.ButtonBase(c.Key("bp-env-ok")).Height(29.25).Padding(0, 13).Radius(radiusXl).Background(p.Primary).
-					AlignItems(ui.Center).Label(submit).Disabled(strings.TrimSpace(d.name) == "" || a.w2EnvNameTaken(d.name, d.edit))
-				if strings.TrimSpace(d.name) == "" || a.w2EnvNameTaken(d.name, d.edit) {
-					ok.Opacity(0.5)
-				} else if ok.Hovered() {
-					ok.Background(p.Primary.Alpha(0.9))
-				}
-				if ok.Clicked() {
+				off := strings.TrimSpace(d.name) == "" || a.w2EnvNameTaken(d.name, d.edit)
+				if mgBtn(c.Key("bp-env-ok"), p, btnOpt{V: btnPrimary, Label: submit, Disabled: off}).Clicked() && !off {
 					a.bpEnvSubmit()
 				}
-				ok.Children(func() {
-					ui.Text(c, submit).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.PrimaryForeground)
-				})
 			})
 		})
 	})
@@ -250,36 +241,18 @@ func (a *App) bpEnvDialogs(c *ui.Context, p *theme.Palette) {
 				if a.bpOutlineText(c.Key("bp-del-cancel"), p, i18n.T("common.cancel", "Cancel")).Clicked() {
 					b.envDel = nil
 				}
-				del := ui.ButtonBase(c.Key("bp-del-ok")).Height(29.25).Padding(0, 13).Radius(radiusXl).Border(1, p.Destructive).
-					AlignItems(ui.Center).Label(i18n.T("common.delete", "Delete"))
-				fg := p.Destructive
-				if del.Hovered() {
-					del.Background(p.Destructive)
-					fg = ui.Hex("#ffffff")
-				}
-				if del.Clicked() && open {
+				if mgBtn(c.Key("bp-del-ok"), p, btnOpt{V: btnDestructive, Label: i18n.T("common.delete", "Delete")}).Clicked() && open {
 					a.bpEnvDelete(e)
 					b.envDel = nil
 				}
-				del.Children(func() {
-					ui.Text(c, i18n.T("common.delete", "Delete")).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(fg)
-				})
 			})
 		})
 	})
 }
 
-// bpOutlineText is a text-only outline button (Cancel).
+// bpOutlineText is mgBtn outline (Cancel).
 func (a *App) bpOutlineText(c *ui.Context, p *theme.Palette, label string) ui.Element {
-	bt := ui.ButtonBase(c).Height(29.25).Padding(0, 13).Radius(radiusXl).Border(1, p.Border).Background(p.Background).
-		AlignItems(ui.Center).Label(label)
-	if bt.Hovered() {
-		bt.Background(p.Muted)
-	}
-	bt.Children(func() {
-		ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground)
-	})
-	return bt
+	return mgBtn(c, p, btnOpt{V: btnOutline, Label: label})
 }
 
 // ---- KeyRound popover ----

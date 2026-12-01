@@ -606,12 +606,8 @@ func (r *qwPaRunner) view(c *ui.Context) {
 				}
 				disabled := r.busy || !r.valid()
 				if r.busy {
-					b := ui.ButtonBase(c.Key("gen")).Height(swControlH).Padding(0, 11.7).Radius(swCardRadius).Gap(3.25).AlignItems(ui.Center).
-						Background(p.Primary).Disabled(true).Label(T("promptApps.runner.generating", "Generating..."))
-					b.Children(func() {
-						qwPaDots(c, 3.25, 1.625, p.PrimaryForeground)
-						ui.Text(c, T("promptApps.runner.generating", "Generating...")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.PrimaryForeground)
-					})
+					mgBtn(c.Key("gen"), p, btnOpt{V: btnPrimary, Icon: cmpLoader2, Spin: true, Disabled: true,
+						Label: T("promptApps.runner.generating", "Generating...")})
 				} else {
 					b := g5Button(c.Key("gen"), p, g5Btn{v: g5Primary, icon: icon, iconSize: 13, disabled: disabled}, label) // m2: size-4 beats size={16}
 					b.Gap(3.25)

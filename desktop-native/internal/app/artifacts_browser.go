@@ -338,17 +338,18 @@ func (a *App) artBrowserBar(c *ui.Context, p *theme.Palette, s *artState) {
 		ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(3.25).Children(func() {
 			switch status {
 			case "running":
-				stop := ui.ButtonBase(c.Key("brw-stop")).Height(19.5).Padding(0, 4.875).Radius(radiusMd).AlignItems(ui.Center).
+				stop := ui.ButtonBase(c.Key("brw-stop")).Height(19.5).Padding(0, 4.875).Radius(radiusSm).AlignItems(ui.Center).
 					Label(i18n.T("common.stop", "Stop"))
-				if stop.Hovered() {
-					stop.Background(p.Destructive.Alpha(0.1))
-				}
+				// toolbar scale (mgBtn has no xs): mgBtn danger's radius, fill and press
+				sbg, _ := btnColors(p, btnDanger, stop.Hovered())
+				stop.Background(sbg).Transition(colorFade(hoverDuration))
+				mgPress(stop, .96, stop.Pressed())
 				if stop.Clicked() {
 					a.artBrowserStop(s)
 				}
 				stop.Children(func() {
 					ui.Icon(c, artXISquare).Size(8.125, 8.125).Margin(0, 3.25, 0, 0).TextColor(p.Destructive)
-					ui.Text(c, i18n.T("common.stop", "Stop")).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).NoWrap()
+					ui.Text(c, i18n.T("common.stop", "Stop")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Destructive).NoWrap()
 				})
 				if s.preview != nil && s.preview.ProjectType != "" {
 					ui.Row(c).Padding(1.625, 4.875).Radius(radiusSm).Background(p.Muted).Children(func() {
@@ -368,11 +369,14 @@ func (a *App) artBrowserBar(c *ui.Context, p *theme.Palette, s *artState) {
 					}
 				})
 			default:
-				run := ui.ButtonBase(c.Key("brw-run")).Height(19.5).Padding(0, 8.125).Radius(radiusXl).AlignItems(ui.Center).
+				run := ui.ButtonBase(c.Key("brw-run")).Height(19.5).Padding(0, 8.125).Radius(radiusSm).AlignItems(ui.Center).
 					Label(i18n.T("artifactsUi.runDevServer", "Run dev server")).Disabled(s.wsID == "")
-				if run.Hovered() {
+				// toolbar scale (mgBtn has no xs): mgBtn ghost's radius, fill and press
+				if run.Hovered() && s.wsID != "" {
 					run.Background(p.Muted)
 				}
+				run.Transition(colorFade(hoverDuration))
+				mgPress(run, .96, run.Pressed() && s.wsID != "")
 				if run.Clicked() {
 					a.artBrowserStart(s)
 				}
@@ -426,20 +430,6 @@ func artPulse(e ui.Element) float32 {
 	return (v - 0.5) * 2
 }
 
-// artBrowserOutline is a size="sm" outline button.
-func (a *App) artBrowserOutline(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, h float32) ui.Element {
-	b := ui.ButtonBase(c).Height(h).Padding(0, 8.45).Radius(radiusXl).Border(1, p.Border).
-		Background(p.Background).AlignItems(ui.Center).Justify(ui.Center).Label(label)
-	if b.Hovered() {
-		b.Background(p.Muted)
-	}
-	b.Children(func() {
-		ui.Icon(c, icon).Size(9.75, 9.75).Margin(0, 3.25, 0, 0).TextColor(p.Foreground)
-		ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).NoWrap()
-	})
-	return b
-}
-
 // artBrowserIdle is "Ready to browse".
 func (a *App) artBrowserIdle(c *ui.Context, p *theme.Palette, s *artState) {
 	ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Background(p.Background).Children(func() {
@@ -452,8 +442,8 @@ func (a *App) artBrowserIdle(c *ui.Context, p *theme.Palette, s *artState) {
 			TextColor(p.MutedForeground).Margin(0, 0, 3.25, 0)
 		ui.Text(c, i18n.T("artifactsUi.readyToBrowseHint", "Type a URL in the address bar to browse, or run this project's dev server")).
 			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(0.6)).MaxWidth(260).TextAlign(ui.Center).Margin(0, 0, 13, 0)
-		b := a.artBrowserOutline(c.Key("brw-idle-run"), p, artXIPlay, i18n.T("artifactsUi.runDevServer", "Run dev server"), 26)
-		b.Disabled(s.wsID == "")
+		b := mgBtn(c.Key("brw-idle-run"), p, btnOpt{V: btnOutline, Sm: true, Icon: artXIPlay,
+			Label: i18n.T("artifactsUi.runDevServer", "Run dev server"), Disabled: s.wsID == ""})
 		if b.Clicked() {
 			a.artBrowserStart(s)
 		}
@@ -531,18 +521,9 @@ func (a *App) artBrowserError(c *ui.Context, p *theme.Palette, s *artState) {
 	})
 }
 
-// artBrowserSmall is a size="sm" h-7 outline button with an icon.
+// artBrowserSmall is mgBtn outline Sm with a leading icon.
 func (a *App) artBrowserSmall(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) ui.Element {
-	b := ui.ButtonBase(c).Height(22.75).Padding(0, 8.45).Radius(radiusXl).Border(1, p.Border).
-		Background(p.Background).AlignItems(ui.Center).Label(label)
-	if b.Hovered() {
-		b.Background(p.Muted)
-	}
-	b.Children(func() {
-		ui.Icon(c, icon).Size(9.75, 9.75).Margin(0, 3.25, 0, 0).TextColor(p.Foreground)
-		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Foreground).NoWrap()
-	})
-	return b
+	return mgBtn(c, p, btnOpt{V: btnOutline, Sm: true, Icon: icon, Label: label})
 }
 
 // artBrowserFixHook lets the composer take "Fix with AI" (the TSX fills

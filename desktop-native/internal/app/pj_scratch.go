@@ -336,18 +336,8 @@ func (a *App) pjScratchDialog(c *ui.Context, p *theme.Palette) {
 					st.selected = nil
 				}
 				ui.Spacer(c)
-				b := ui.ButtonBase(c.Key("ins")).Height(26).Padding(0, 9.75).Radius(radiusMd).AlignItems(ui.Center).Gap(6.5).
-					Label(T("references.scratch.insertSelected", "Add {{count}} to this message", "count", len(selItems)))
-				polDenBtn(b, 26, false) // ui.density, size sm (cz)
-				bg := p.Primary
-				if b.Hovered() {
-					bg = p.Primary.Alpha(0.9)
-				}
-				b.Background(bg).Children(func() {
-					ui.Icon(c, pjiCornerDownLeft).Size(9.75, 9.75).TextColor(p.PrimaryForeground)
-					ui.Text(c, T("references.scratch.insertSelected", "Add {{count}} to this message", "count", len(selItems))).
-						FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.PrimaryForeground)
-				})
+				b := mgBtn(c.Key("ins"), p, btnOpt{V: btnPrimary, Sm: true, Icon: pjiCornerDownLeft,
+					Label: T("references.scratch.insertSelected", "Add {{count}} to this message", "count", len(selItems))})
 				if b.Clicked() {
 					insertSelected()
 				}

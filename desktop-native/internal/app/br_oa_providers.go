@@ -190,48 +190,15 @@ var (
 	brOaAmber600 = ui.Hex("#b28a71")
 )
 
-// brOaBtn is Button with a leading icon at height h (h-9 = 29.25, sm =
-// 26), full-width when full.
+// brOaBtn is the provider sign-in flows' button with a leading icon,
+// drawn by mgBtn (small at h ≤ 26.5; icon-only when label is empty),
+// full-width when full.
 func brOaBtn(c *ui.Context, p *theme.Palette, v btnVariant, icon *ui.SVG, spin bool, label string, disabled bool, h float32, full bool) ui.Element {
-	b := ui.ButtonBase(c).Height(h).Padding(0, sgStackY).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).
-		Label(label).Disabled(disabled).Shrink(0)
-	if h < 29 {
-		b.Padding(0, sgListItemPad)
-	}
+	b := mgBtn(c, p, btnOpt{V: v, Sm: h <= 26.5, Icon: icon, Spin: spin, Label: label, Disabled: disabled, IconOnly: label == ""}).Shrink(0)
 	if full {
 		b.Grow(1)
 	}
-	hov := b.Hovered() && !disabled
-	fg := p.Foreground
-	switch v {
-	case btnPrimary:
-		bg := p.Primary
-		if hov {
-			bg = p.Primary.Alpha(0.9)
-		}
-		b.Background(bg)
-		fg = p.PrimaryForeground
-	case btnOutline, btnOutlineSm:
-		outlineSurface(b, p)
-	case btnGhost:
-		if hov {
-			b.Background(p.Muted.Alpha(0.5))
-		}
-	}
-	// m3: disabled:opacity-50 is Disabled's own half alpha (mygo ownAlpha); an Opacity here dimmed it twice
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		if icon != nil {
-			if spin {
-				provSpinner(c, b, icon, 13, fg)
-			} else {
-				ui.Icon(c, icon).Size(13, 13).Shrink(0).TextColor(fg)
-			}
-		}
-		if label != "" {
-			ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-		}
-	})
+	return b
 }
 
 // brOaFullRow lays one full-width button out.

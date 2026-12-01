@@ -540,44 +540,14 @@ func (a *App) qwShareCopy(s *qwShare) {
 
 // ---- window ----
 
-// qwShareButton is Button (rounded-md) in the default (h-9) or sm size.
+// qwShareButton is mgBtn: primary or outline, Sm when sm, with an
+// optional leading icon (Loader2 spins while exporting).
 func qwShareButton(c *ui.Context, p *theme.Palette, primary, sm bool, icon *ui.SVG, label string, disabled bool) ui.Element {
-	g := s1ShareBtnGeom(sm, icon != nil)
-	b := ui.ButtonBase(c).Height(g.h).Padding(0, g.px).Radius(g.radius).Justify(ui.Center).AlignItems(ui.Center).Gap(6.5).
-		Label(label).Disabled(disabled)
-	hovered := b.Hovered() && !disabled
-	fg := p.Foreground
+	v := btnOutline
 	if primary {
-		bg := p.Primary
-		if hovered {
-			bg = p.Primary.Alpha(0.9)
-		}
-		b.Background(bg)
-		fg = p.PrimaryForeground
-	} else {
-		if p.Dark {
-			bg := p.Input.Alpha(0.3)
-			if hovered {
-				bg = p.Input.Alpha(0.5)
-			}
-			b.Background(bg).Border(1, p.Input)
-		} else {
-			b.Background(p.Background).Border(1, p.Border)
-			if hovered {
-				b.Background(hoverFill(p))
-			}
-		}
+		v = btnPrimary
 	}
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		if icon != nil {
-			ic := ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(fg).MarginEnd(g.iconMargin)
-			if icon == cmpLoader2 { // fa5: isExporting's Loader2 animate-spin
-				ic.Rotate(spinDeg(ic, "spin", time.Second))
-			}
-		}
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-	})
+	return mgBtn(c, p, btnOpt{V: v, Sm: sm, Icon: icon, Spin: icon == cmpLoader2, Label: label, Disabled: disabled})
 }
 
 // qwShareView is the Share window's root.

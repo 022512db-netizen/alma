@@ -426,22 +426,9 @@ func pjOutlineSm(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, di
 	})
 }
 
-// pjPrimarySmIcon is Button size=sm with an icon.
+// pjPrimarySmIcon is mgBtn primary Sm with an optional leading icon.
 func pjPrimarySmIcon(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, 9.75).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Gap(3.25).
-		Label(label).Disabled(disabled).Shrink(0)
-	polDenBtn(b, 26, false) // ui.density, size sm (cz)
-	bg := p.Primary
-	if b.Hovered() && !disabled {
-		bg = p.Primary.Alpha(0.9)
-	}
-	b.Background(bg).Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		if icon != nil {
-			ui.Icon(c, icon).Size(9.75, 9.75).TextColor(p.PrimaryForeground)
-		}
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.PrimaryForeground).MaxLines(1)
-	})
+	return mgBtn(c, p, btnOpt{V: btnPrimary, Sm: true, Icon: icon, Label: label, Disabled: disabled}).Shrink(0)
 }
 
 func pjAmber(p *theme.Palette) ui.Color {

@@ -529,16 +529,7 @@ func (a *App) artMentionDelete(c *ui.Context, p *theme.Palette, s *artState, r *
 			if cancel.Clicked() {
 				st.confirmDel = false
 			}
-			ok := ui.ButtonBase(c.Key("ok")).Height(22.75).Padding(0, 8.45).Radius(radiusXl).Border(1, p.Destructive).AlignItems(ui.Center).
-				Label(i18n.T("references.deleteSnippet.confirm", "Delete"))
-			fg := p.Destructive
-			if ok.Hovered() {
-				ok.Background(p.Destructive)
-				fg = ui.RGB(255, 255, 255)
-			}
-			ok.Children(func() {
-				ui.Text(c, i18n.T("references.deleteSnippet.confirm", "Delete")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).NoWrap()
-			})
+			ok := mgBtn(c.Key("ok"), p, btnOpt{V: btnDestructive, Sm: true, Label: i18n.T("references.deleteSnippet.confirm", "Delete"), Disabled: st.busy})
 			if ok.Clicked() && !st.busy && a.client != nil {
 				st.busy = true
 				id, uri := r.ID, st.resURI

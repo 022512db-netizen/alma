@@ -646,33 +646,13 @@ func outHead(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
-// outButton is the card's action: filled for the main one.
+// outButton is the card's action: mgBtn primary for the main one (which
+// takes the room left), outline for the rest.
 func outButton(c *ui.Context, p *theme.Palette, label string, primary bool) ui.Element {
-	b := ui.ButtonBase(c).Height(28).Padding(0, 11.375).Radius(8).Justify(ui.Center).AlignItems(ui.Center).Label(label)
-	fg := p.Foreground
 	if primary {
-		b.Grow(1)
-		bg := p.Foreground
-		if b.Hovered() {
-			bg = p.Foreground.Alpha(.86)
-		}
-		b.Background(bg)
-		fg = p.Background
-	} else {
-		bg := p.Foreground.Alpha(.06)
-		if b.Hovered() {
-			bg = p.Foreground.Alpha(.1)
-		}
-		b.Background(bg)
+		return mgBtn(c, p, btnOpt{V: btnPrimary, Label: label}).Grow(1)
 	}
-	b.Transition(colorFade(hoverDuration))
-	if b.Pressed() {
-		b.Scale(.97, .97)
-	}
-	b.Children(func() {
-		ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(fg).SingleLine()
-	})
-	return b
+	return mgBtn(c, p, btnOpt{V: btnOutline, Label: label})
 }
 
 // ---- herdr ----

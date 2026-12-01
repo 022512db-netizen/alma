@@ -493,17 +493,18 @@ func (a *App) bpServerControls(c *ui.Context, p *theme.Palette, s *artState) {
 	st := &s.brw
 	switch status := artPreviewStatus(s); status {
 	case "running":
-		stop := ui.ButtonBase(c.Key("bp-stop")).Height(19.5).Padding(0, 4.875).Radius(radiusMd).AlignItems(ui.Center).
+		stop := ui.ButtonBase(c.Key("bp-stop")).Height(19.5).Padding(0, 4.875).Radius(radiusSm).AlignItems(ui.Center).
 			Label(i18n.T("common.stop", "Stop"))
-		if stop.Hovered() {
-			stop.Background(p.Destructive.Alpha(0.1))
-		}
+		// toolbar scale (mgBtn has no xs): mgBtn danger's radius, fill and press
+		sbg, _ := btnColors(p, btnDanger, stop.Hovered())
+		stop.Background(sbg).Transition(colorFade(hoverDuration))
+		mgPress(stop, .96, stop.Pressed())
 		if stop.Clicked() {
 			a.artBrowserStop(s)
 		}
 		stop.Children(func() {
 			ui.Icon(c, bpISquare).Size(8.125, 8.125).Margin(0, 3.25, 0, 0).TextColor(p.Destructive)
-			ui.Text(c, i18n.T("common.stop", "Stop")).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).NoWrap()
+			ui.Text(c, i18n.T("common.stop", "Stop")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Destructive).NoWrap()
 		})
 		if s.preview != nil && s.preview.ProjectType != "" {
 			ui.Row(c).Padding(1.625, 4.875).Radius(radiusSm).Background(p.Muted).Children(func() {
@@ -523,11 +524,14 @@ func (a *App) bpServerControls(c *ui.Context, p *theme.Palette, s *artState) {
 			}
 		})
 	default:
-		run := ui.ButtonBase(c.Key("bp-run")).Height(19.5).Padding(0, 8.125).Radius(radiusXl).AlignItems(ui.Center).
+		run := ui.ButtonBase(c.Key("bp-run")).Height(19.5).Padding(0, 8.125).Radius(radiusSm).AlignItems(ui.Center).
 			Label(i18n.T("artifactsUi.runDevServer", "Run dev server")).Disabled(s.wsID == "")
-		if run.Hovered() {
+		// toolbar scale (mgBtn has no xs): mgBtn ghost's radius, fill and press
+		if run.Hovered() && s.wsID != "" {
 			run.Background(p.Muted)
 		}
+		run.Transition(colorFade(hoverDuration))
+		mgPress(run, .96, run.Pressed() && s.wsID != "")
 		if run.Clicked() {
 			a.artBrowserStart(s)
 		}

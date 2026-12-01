@@ -123,44 +123,19 @@ func (a *App) pjSnippetDialog(c *ui.Context, p *theme.Palette) {
 	})
 }
 
-// pjPrimaryBtn is Button default (or sm) with an optional leading spinner.
+// pjPrimaryBtn is mgBtn primary (Sm when small) with an optional
+// leading spinner.
 func pjPrimaryBtn(c *ui.Context, p *theme.Palette, label string, disabled, spinning, small bool) ui.Element {
-	h, px := float32(swControlH), float32(11.7)
-	if small {
-		h, px = 26, 9.75
+	o := btnOpt{V: btnPrimary, Sm: small, Label: label, Disabled: disabled}
+	if spinning {
+		o.Icon, o.Spin = cmpLoader2, true
 	}
-	b := ui.ButtonBase(c).Height(h).Padding(0, px).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Gap(4.875).
-		Label(label).Disabled(disabled)
-	polDenBtn(b, h, label == "")
-	bg := p.Primary
-	if b.Hovered() && !disabled {
-		bg = p.Primary.Alpha(0.9)
-	}
-	b.Background(bg).Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		if spinning {
-			pjSpinner(c, 11.375, p.PrimaryForeground)
-		}
-		if label != "" {
-			ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.PrimaryForeground).MaxLines(1)
-		}
-	})
+	return mgBtn(c, p, o)
 }
 
-// pjGhostBtn is Button ghost (sm when small).
+// pjGhostBtn is mgBtn ghost (Sm when small).
 func pjGhostBtn(c *ui.Context, p *theme.Palette, label string, disabled, small bool) ui.Element {
-	if !small {
-		return g3Button(c, p, false, label, disabled)
-	}
-	b := ui.ButtonBase(c).Height(26).Padding(0, 9.75).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label(label).Disabled(disabled)
-	polDenBtn(b, 26, false)
-	if b.Hovered() && !disabled {
-		b.Background(rowHover(p))
-	}
-	b.Transition(colorFade(hoverDuration))
-	return b.Children(func() {
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(g3DialogFg(p)).MaxLines(1)
-	})
+	return mgBtn(c, p, btnOpt{V: btnGhost, Sm: small, Label: label, Disabled: disabled})
 }
 
 func (a *App) pjBundleDialog(c *ui.Context, p *theme.Palette) {

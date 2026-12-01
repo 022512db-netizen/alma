@@ -295,13 +295,8 @@ func (a *App) artMissing(c *ui.Context, p *theme.Palette, s *artState) {
 			TextColor(p.Foreground.Alpha(0.85))
 		ui.Text(c, i18n.T("artifactsUi.missingFileHint", "It may have been moved, renamed or deleted.")).FontSize(textXs).
 			LineHeight(lhXs).TextColor(p.MutedForeground).MaxWidth(280).TextAlign(ui.Center)
-		b := ui.ButtonBase(c.Key("pv-show-files")).Margin(8.125, 0, 0, 0).Radius(radiusMd).Border(1, p.Border).Padding(4.875, 9.75)
-		if b.Hovered() {
-			b.Background(p.Muted)
-		}
-		b.Children(func() {
-			ui.Text(c, i18n.T("artifactsUi.missingFileShowFiles", "Show files")).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground)
-		})
+		b := mgBtn(c.Key("pv-show-files"), p, btnOpt{V: btnOutline, Sm: true, Label: i18n.T("artifactsUi.missingFileShowFiles", "Show files")}).
+			Margin(8.125, 0, 0, 0)
 		if b.Clicked() {
 			a.artCloseFile(s)
 			a.artSetExplorerCollapsed(s, false)
@@ -318,13 +313,8 @@ func (a *App) artLargeFile(c *ui.Context, p *theme.Palette, s *artState) {
 			FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 		ui.Text(c, i18n.T("artifactsUi.largeFileHint", "Previewing it may be slow.")).FontSize(textXs).LineHeight(lhXs).
 			TextColor(p.MutedForeground).MaxWidth(280).TextAlign(ui.Center).Margin(3.25, 0, 0, 0)
-		b := ui.ButtonBase(c.Key("pv-load-anyway")).Margin(9.75, 0, 0, 0).Radius(radiusMd).Border(1, p.Border).Padding(4.875, 9.75)
-		if b.Hovered() {
-			b.Background(p.Muted)
-		}
-		b.Children(func() {
-			ui.Text(c, i18n.T("artifactsUi.previewAnyway", "Preview anyway")).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground)
-		})
+		b := mgBtn(c.Key("pv-load-anyway"), p, btnOpt{V: btnOutline, Sm: true, Label: i18n.T("artifactsUi.previewAnyway", "Preview anyway")}).
+			Margin(9.75, 0, 0, 0)
 		if b.Clicked() {
 			v.content = nil
 			a.artLoadFile(s, v.path, true)

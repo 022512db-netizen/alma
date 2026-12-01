@@ -105,22 +105,16 @@ func (a *App) artGCommitBox(c *ui.Context, p *theme.Palette, s *artState) {
 		if st.committing {
 			label = i18n.T("artifactsUi.committing", "Committing...")
 		}
-		b := ui.ButtonBase(c.Key("art-git-commit-btn")).FillWidth().Height(26).Padding(3.9, 9.75).Radius(radiusXl).
-			Justify(ui.Center).AlignItems(ui.Center).Label(label).Disabled(!canCommit)
-		polDenBtn(b, 26, false) // ui.density, size sm (cz)
-		bg := p.Primary
-		if b.Hovered() && canCommit {
-			bg = p.Primary.Alpha(0.9)
-		}
-		b.Background(bg).Transition(colorFade(hoverDuration))
+		b, fg := mgBtnShell(c.Key("art-git-commit-btn"), p, btnPrimary, true, !canCommit, label) // mgBtn plus the ⌘↵ chip
+		b.FillWidth()
 		b.Children(func() {
 			if st.committing {
-				artGIcon(c, artGILoader2, 11.375, p.PrimaryForeground, true).Margin(0, 4.875, 0, 0)
+				artGIcon(c, artGILoader2, 13, fg, true)
 			}
-			ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.PrimaryForeground).NoWrap()
+			ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).NoWrap()
 			if !st.committing {
 				// kbd ml-2 h-5 rounded border bg-muted px-1.5 font-mono text-[10px].
-				ui.Row(c).Margin(0, 0, 0, 6.5).Height(16.25).Padding(0, 4.875).Gap(3.25).AlignItems(ui.Center).
+				ui.Row(c).Margin(0, 0, 0, 1.625).Height(16.25).Padding(0, 4.875).Gap(3.25).AlignItems(ui.Center).
 					Radius(radiusXs).Border(1, p.Border).Background(p.Muted).Children(func() {
 					ui.Text(c, strings.TrimSuffix(ux3Mod(), "+")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 					ui.Text(c, "↵").Font(theme.FontMono).FontSize(10).FontWeight(500).LineHeight(1.5).TextColor(p.MutedForeground)

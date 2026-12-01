@@ -73,46 +73,23 @@ const (
 	artGGhost
 )
 
-// artGBtn is Button with text and an optional leading icon: h tall, px
-// sides, rounded-xl, text-sm font-medium (or text-xs when small),
-// transition-all, disabled:opacity-50.
+// artGBtn is the git dock's text button with an optional leading icon,
+// drawn by mgBtn (small at h ≤ 26.5). px and small are kept for the
+// callers; mgBtn owns padding and the label size.
 func artGBtn(c *ui.Context, p *theme.Palette, k artGBtnKind, h, px float32, small bool, icon *ui.SVG, spin bool, label string, disabled bool) ui.Element {
-	return artGBtnG(c, p, k, h, px, 6.5, small, icon, spin, label, disabled)
+	return artGBtnG(c, p, k, h, px, 0, small, icon, spin, label, disabled)
 }
 
-// artGBtnG is artGBtn with its icon-to-label gap.
+// artGBtnG is artGBtn; gap is mgBtn's own now.
 func artGBtnG(c *ui.Context, p *theme.Palette, k artGBtnKind, h, px, gap float32, small bool, icon *ui.SVG, spin bool, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(h).Padding(0, px).Radius(radiusXl).Justify(ui.Center).AlignItems(ui.Center).Gap(gap).
-		Label(label).Disabled(disabled).Shrink(0)
-	polDenBtn(b, h, label == "")
-	hov := b.Hovered() && !disabled
-	fg := p.Foreground
+	v := btnOutline
 	switch k {
 	case artGPrimary:
-		bg := p.Primary
-		if hov {
-			bg = p.Primary.Alpha(0.9)
-		}
-		b.Background(bg)
-		fg = p.PrimaryForeground
-	case artGOutline:
-		artGOutlineBg(p, b, hov)
+		v = btnPrimary
 	case artGGhost:
-		if hov {
-			b.Background(p.Muted.Alpha(0.5))
-		}
+		v = btnGhost
 	}
-	b.Transition(colorFade(hoverDuration))
-	fs, lh := float32(textSm), float32(lhSm)
-	if small {
-		fs, lh = textXs, lhXs
-	}
-	return b.Children(func() {
-		if icon != nil {
-			artGIcon(c, icon, 11.375, fg, spin)
-		}
-		ui.Text(c, label).FontSize(fs).FontWeight(500).LineHeight(lh).TextColor(fg).NoWrap()
-	})
+	return mgBtn(c, p, btnOpt{V: v, Sm: h <= 26.5, Icon: icon, Spin: spin, Label: label, Disabled: disabled}).Shrink(0)
 }
 
 // artGOutlineBg is variant="outline": a border, bg-accent on hover; in

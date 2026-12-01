@@ -511,30 +511,11 @@ func (a *App) tkResumeRow(c *ui.Context, p *theme.Palette, taskID string) {
 		if busy {
 			label = i18n.T("chat.taskResume.resuming", "Resuming…")
 		}
-		b := ui.ButtonBase(c.Key("tk-resume")).Height(26).Padding(0, 9.75).Radius(swCardRadius).AlignItems(ui.Center).Gap(0).
-			Label(label).Disabled(busy).Transition(colorFade(hoverDuration))
-		hovered := b.Hovered() && !busy
-		if p.Dark {
-			bg := p.Input.Alpha(0.3)
-			if hovered {
-				bg = p.Input.Alpha(0.5)
-			}
-			b.Background(bg).Border(1, p.Input)
-		} else {
-			b.Border(1, p.Border)
-			if hovered {
-				b.Background(hoverFill(p))
-			}
+		icon := tkRotateCcw
+		if busy {
+			icon = msgIcLoaderCircle
 		}
-		b.Children(func() {
-			if busy {
-				ic := ui.Icon(c, msgIcLoaderCircle).Size(13, 13).TextColor(p.Foreground).Margin(0, 6.5, 0, 0)
-				ic.TransformOrigin(.5, .5).Rotate(spinDeg(ic, "spin", time.Second))
-			} else {
-				ui.Icon(c, tkRotateCcw).Size(13, 13).TextColor(p.Foreground).Margin(0, 6.5, 0, 0)
-			}
-			ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
-		})
+		b := mgBtn(c.Key("tk-resume"), p, btnOpt{V: btnOutline, Sm: true, Icon: icon, Spin: busy, Label: label, Disabled: busy})
 		if b.Clicked() && !busy {
 			a.tkResumeTask(taskID)
 		}

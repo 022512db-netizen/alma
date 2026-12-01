@@ -614,46 +614,26 @@ func msgAlwaysAllowLabel(r *api.ApprovalRequest) string {
 	return i18n.T("chat.toolPermission.alwaysAllowChat", "Allow in This Chat")
 }
 
-// msgApprBtn is one of the card's buttons: 28px, radius 8, 12.5 at 500.
-// kind: outline, deny (an outline that turns red under the pointer),
-// allow (the filled primary), danger (filled destructive). No shadow.
+// msgApprBtn is one of the card's buttons, drawn by mgBtn. kind:
+// outline, deny (an outline whose label turns red under the pointer, on
+// mgBtn's frame), allow (primary), danger (filled destructive).
 func (a *App) msgApprBtn(c *ui.Context, p *theme.Palette, key, kind, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c.Key("btn"+key)).Height(28).Padding(0, 11).Radius(8).AlignItems(ui.Center).Justify(ui.Center).Label(label).Shrink(0)
-	hov := b.Hovered() && !disabled
-	var bg, border, fg ui.Color
 	switch kind {
 	case "allow":
-		bg, border, fg = p.Primary, p.Primary, p.PrimaryForeground
-		if hov {
-			bg, border = p.Primary.Alpha(.88), p.Primary.Alpha(.88)
-		}
+		return mgBtn(c.Key("btn"+key), p, btnOpt{V: btnPrimary, Label: label, Disabled: disabled}).Shrink(0)
 	case "danger":
-		bg, border, fg = p.Destructive, p.Destructive, ui.RGBA(255, 255, 255, 1)
-		if hov {
-			bg, border = p.Destructive.Alpha(.88), p.Destructive.Alpha(.88)
+		return mgBtn(c.Key("btn"+key), p, btnOpt{V: btnDestructive, Label: label, Disabled: disabled}).Shrink(0)
+	case "deny":
+		b, fg := mgBtnShell(c.Key("btn"+key), p, btnOutline, false, disabled, label)
+		if b.Hovered() && !disabled {
+			fg = p.Destructive
 		}
-	default:
-		bg, border, fg = p.Card, p.Border, p.Foreground.Alpha(.9)
-		if hov {
-			bg, fg = p.Muted, p.Foreground
-			if kind == "deny" {
-				border, fg = p.Destructive.Alpha(.45), p.Destructive
-			}
-		}
+		fg = fadeColor(b, "fg", fg, hoverDuration)
+		return b.Shrink(0).Children(func() {
+			ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
+		})
 	}
-	// disabled:opacity-50, folded into the colors (a group Opacity here
-	// dims the label twice).
-	op := float32(1)
-	if disabled {
-		op = .5
-		b.Disabled(true)
-	}
-	b.Background(fadeColor(b, "bg", bg, hoverDuration).Alpha(op)).Border(1, fadeColor(b, "bd", border, hoverDuration).Alpha(op))
-	mgPress(b, .97, b.Pressed() && !disabled)
-	b.Children(func() {
-		ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(fadeColor(b, "fg", fg, hoverDuration).Alpha(op)).NoWrap()
-	})
-	return b
+	return mgBtn(c.Key("btn"+key), p, btnOpt{V: btnOutline, Label: label, Disabled: disabled}).Shrink(0)
 }
 
 // msgPendingFooter is PendingApprovalCards: approvals of this thread no
@@ -900,18 +880,7 @@ func (a *App) msgQuestionCard(c *ui.Context, p *theme.Palette, q *api.QuestionRe
 		})
 		ui.Row(c.Key("qfoot")).Padding(12, 10, 10, 8).Gap(6).AlignItems(ui.Center).Children(func() {
 			lb := i18n.T("askUserQuestion.later", "Later")
-			later := ui.ButtonBase(c.Key("later")).Height(28).Padding(0, 8).Gap(6).Radius(8).AlignItems(ui.Center).Label(lb)
-			lfg, lbg := mgCtlFg(p), p.Muted.Alpha(0)
-			if later.Hovered() {
-				lfg, lbg = p.Foreground, p.Muted
-			}
-			later.Background(fadeColor(later, "bg", lbg, hoverDuration))
-			mgPress(later, .97, later.Pressed())
-			later.Children(func() {
-				col := fadeColor(later, "fg", lfg, hoverDuration)
-				ui.Icon(c, cmpClock).Size(13, 13).TextColor(col)
-				ui.Text(c, lb).FontSize(textSm).LineHeight(lhSm).TextColor(col)
-			})
+			later := mgBtn(c.Key("later"), p, btnOpt{V: btnGhost, Icon: cmpClock, Label: lb})
 			if later.Clicked() {
 				s.later[rid] = true
 			}
@@ -924,17 +893,8 @@ func (a *App) msgQuestionCard(c *ui.Context, p *theme.Palette, q *api.QuestionRe
 			if isLast {
 				label = i18n.T("askUserQuestion.submit", "Submit")
 			}
-			b := ui.ButtonBase(c.Key("primary")).Height(28).Padding(0, 6, 0, 11).Gap(7).Radius(8).AlignItems(ui.Center).Label(label)
-			bg, fg := p.Muted, p.MutedForeground
-			if enabled {
-				bg, fg = p.Primary, p.PrimaryForeground
-				if b.Hovered() {
-					bg = p.Primary.Alpha(.88)
-				}
-			}
-			b.Background(fadeColor(b, "bg", bg, hoverDuration))
-			fg = fadeColor(b, "fg", fg, hoverDuration)
-			mgPress(b, .97, b.Pressed() && enabled)
+			b, fg := mgBtnShell(c.Key("primary"), p, btnPrimary, false, !enabled, label) // mgBtn plus the ↵ chip
+			b.Padding(0, 6, 0, sgButtonX)
 			b.Children(func() {
 				ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(fg)
 				// Enter from an empty composer does the same (ux1_keys.go).
@@ -942,9 +902,6 @@ func (a *App) msgQuestionCard(c *ui.Context, p *theme.Palette, q *api.QuestionRe
 					ui.Text(c, "↵").FontSize(11).LineHeight(1).TextColor(fg.Alpha(.85))
 				})
 			})
-			if !enabled {
-				b.Disabled(true)
-			}
 			if b.Clicked() && enabled {
 				if !isLast {
 					d.idx++

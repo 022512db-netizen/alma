@@ -335,24 +335,19 @@ func (a *App) qwPlConfirmDialog(c *ui.Context, p *theme.Palette) {
 	})
 }
 
-// qwPlActionButton is AlertDialogAction: Button default (bg-primary
-// text-primary-foreground hover:bg-primary/90), or with the warning
-// override bg-yellow-500 text-white hover:bg-yellow-600. h-9 px-4
-// rounded-md.
+// qwPlActionButton is AlertDialogAction: mgBtn primary, or with the
+// warning override (no mgBtn variant is amber) on mgBtn's frame.
 func qwPlActionButton(c *ui.Context, p *theme.Palette, warning bool, label string) ui.Element {
-	b := ui.ButtonBase(c).Height(swControlH).Padding(0, 13).Radius(12.125).Justify(ui.Center).AlignItems(ui.Center).Label(label)
-	bg, fg := p.Primary, p.PrimaryForeground
+	if !warning {
+		return mgBtn(c, p, btnOpt{V: btnPrimary, Label: label})
+	}
+	b, _ := mgBtnShell(c, p, btnPrimary, false, false, label)
+	bg := ui.Hex("#c9b48b")
 	if b.Hovered() {
-		bg = p.Primary.Alpha(0.9)
+		bg = ui.Hex("#ae9371")
 	}
-	if warning {
-		bg, fg = ui.Hex("#c9b48b"), ui.Hex("#ffffff")
-		if b.Hovered() {
-			bg = ui.Hex("#ae9371")
-		}
-	}
-	b.Background(bg).Transition(colorFade(hoverDuration))
+	b.Background(bg)
 	return b.Children(func() {
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
+		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(ui.Hex("#ffffff")).MaxLines(1)
 	})
 }

@@ -415,11 +415,12 @@ func gwLbIcon(c *ui.Context, label string, icon *ui.SVG, size, iconPx float32) b
 	return cvTeamLbButton(c, label, icon, size, iconPx)
 }
 
-// gwLbTextButton is the ghost h-8 gap-1.5 text-white/80 button with an
-// icon and a label (Annotate & Edit).
+// gwLbTextButton is mgBtn ghost Sm's geometry in white on the lightbox's
+// dark scrim (the palette's ghost would be dark-on-dark in light mode):
+// an icon and a label (Annotate & Edit).
 func gwLbTextButton(c *ui.Context, icon *ui.SVG, label, title string) bool {
 	white := ui.RGB(255, 255, 255)
-	b := ui.ButtonBase(c).Height(26).Padding(0, 9.75).Gap(4.875).Radius(radiusMd).AlignItems(ui.Center).Label(title).Shrink(0)
+	b := ui.ButtonBase(c).Height(26).Padding(0, sgButtonSmX).Gap(sgIconX).Radius(radiusSm).AlignItems(ui.Center).Label(title).Shrink(0)
 	polDenBtn(b, 26, false) // ui.density, size sm (cz)
 	fg := white.Alpha(0.8)
 	if b.Hovered() {
@@ -427,10 +428,11 @@ func gwLbTextButton(c *ui.Context, icon *ui.SVG, label, title string) bool {
 		b.Background(white.Alpha(0.1))
 	}
 	b.Transition(colorFade(hoverDuration))
+	mgPress(b, .96, b.Pressed())
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 	b.Children(func() {
 		ui.Icon(c, icon).Size(13, 13).TextColor(fg)
-		ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
+		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg)
 	})
 	return b.Clicked()
 }
