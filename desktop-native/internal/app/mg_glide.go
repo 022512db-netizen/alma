@@ -41,6 +41,10 @@ var mgGlideEase = ui.CubicBezier(.25, .9, .3, 1) // .nav-hl's transition
 
 const mgGlideDur = 300 * time.Millisecond
 
+// mgGlideBleed is how far the shape may paint past the list's sides: room
+// for sbOnPaint's 1px ring (light) and its 2px blur (dark).
+const mgGlideBleed = 4
+
 type glideKey int
 
 // glideOn: the retro looks keep their own selected row.
@@ -114,6 +118,12 @@ func (g *navGlide) paint(pt *ui.Painter, box ui.Rect) {
 		return
 	}
 	r := ui.Rect{X: b.X + g.off[0], Y: b.Y + g.off[1], W: b.W + g.off[2], H: b.H + g.off[3]}
+	// The list's scroll edges cut it off above and below; its sides do
+	// not: rows as wide as the list put the card's ring and shadow just
+	// outside it, and cutting them there left the card without its left
+	// and right edges ("左右的border都被裁了").
+	box.X -= mgGlideBleed
+	box.W += 2 * mgGlideBleed
 	pt.Clip(box, 0, func() {
 		if g.wash {
 			pt.Fill(r, mgNavHl(g.p), g.radius)

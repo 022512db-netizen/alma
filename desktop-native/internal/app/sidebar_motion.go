@@ -620,9 +620,10 @@ func (a *App) sbGtdSticky(c *ui.Context, p *theme.Palette) {
 	if p.Dark {
 		bg = p.Sidebar
 	}
-	it := &a.sb.gtdItems[i]
+	it := a.sb.gtdItems[i]
+	it.gap = false // pinned at the top: no air above it
 	ui.Column(c.Key("sbGtdSticky")).Absolute().Top(0).Left(0).Right(0).Background(bg).
 		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Children(func() {
-		a.sbGtdItemView(c, p, it)
+		a.sbGtdItemView(c, p, &it)
 	})
 }
