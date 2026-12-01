@@ -72,7 +72,7 @@ func TestA2SearchKeywordAliases(t *testing.T) {
 func TestA2TrueDefaults(t *testing.T) {
 	s := &settingsWindow{}
 	s.begin(map[string]any{"general": map[string]any{}})
-	for _, k := range []string{"general.minimizeToTray", "general.quickChatInjectScreenContext", "general.analyticsEnabled", "security.autoApproveToolRequests"} {
+	for _, k := range []string{"general.quickChatInjectScreenContext", "general.analyticsEnabled", "security.autoApproveToolRequests"} {
 		if v := s.get(k); v != true {
 			t.Errorf("%s = %v, want true", k, v)
 		}

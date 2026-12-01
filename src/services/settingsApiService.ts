@@ -49,7 +49,7 @@ const defaultSettings: AppSettings = {
         language: systemDefaultLanguage(),
         theme: 'system',
         autoStart: false,
-        minimizeToTray: true,
+        minimizeToTray: false,
         closeToTray: false,
         startMinimized: false,
         hideDockIcon: false,

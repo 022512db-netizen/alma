@@ -7,12 +7,21 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// gwmCloseWindow is the in-app ×'s window-close: the main window hides
-// (leaving full screen first, which otherwise leaves a black space on
-// macOS) and Alma keeps running in the tray; any other window closes.
+// gwmCloseWindow is the in-app ×'s window-close. The main window goes the
+// way the window manager's close does (menusCloseHides): hidden (leaving
+// full screen first, which otherwise leaves a black space on macOS) while
+// Alma keeps running in the tray or the Dock, or closed, which quits Alma,
+// when Close to tray is off (X, 2026-12-01: "Close to tray is off and
+// closing the window still leaves Alma in the tray"). Any other window
+// closes.
 func gwmCloseWindow(w *mygo.Window) {
 	a := menusApp
 	if a == nil || a.win != w {
+		w.Close()
+		return
+	}
+	if s := &a.menus.sys; !menusCloseHides(runtime.GOOS, s.quitting, s.tray != nil,
+		truthy(a.settingAt("general.closeToTray")), gwmHideWindowControls()) {
 		w.Close()
 		return
 	}
@@ -47,6 +56,25 @@ func (a *App) menusA3CloseHook() {
 			w.Hide()
 		}
 	})
+	// Minimize to tray: off Windows' taskbar and Linux's panel into the
+	// tray icon, which shows it again (menusShowWindow restores it).
+	w.OnMinimize(func() {
+		s := &a.menus.sys
+		if menusMinimizeHides(runtime.GOOS, s.tray != nil, truthy(a.settingAt("general.minimizeToTray"))) {
+			go mygo.RunOnMain(func() {
+				if !w.IsDestroyed() && w.IsMinimized() {
+					w.Hide()
+				}
+			})
+		}
+	})
+}
+
+// menusMinimizeHides is whether minimizing the main window hides it into
+// the tray: only with a tray icon to bring it back, and never on macOS,
+// where a minimized window belongs in the Dock.
+func menusMinimizeHides(goos string, tray, minimizeToTray bool) bool {
+	return goos != "darwin" && tray && minimizeToTray
 }
 
 // menusCloseHides decides what the window manager's close does to the main

@@ -569,6 +569,13 @@ func (p *packer) stage() error {
 			}
 		}
 	}
+	if p.goos == "windows" {
+		icon, err := w11TightIcon(cfg["icon"].(string), p.proj) // w11_icon.go
+		if err != nil {
+			return err
+		}
+		cfg["icon"] = icon
+	}
 	if sc := os.Getenv("ALMA_WIN_SIGN_COMMAND"); sc != "" {
 		cfg["windows"] = map[string]any{"signCommand": sc}
 	}

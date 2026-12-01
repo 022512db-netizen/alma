@@ -92,3 +92,22 @@ func TestStartMinimizedFirstLaunch(t *testing.T) {
 		t.Fatalf("activated before the launch: shown = %d, want 4", shown)
 	}
 }
+
+// Minimize to tray hides only into a tray icon, and never on macOS.
+func TestMenusMinimizeHides(t *testing.T) {
+	for _, c := range []struct {
+		goos          string
+		tray, setting bool
+		want          bool
+	}{
+		{"windows", true, true, true},
+		{"linux", true, true, true},
+		{"windows", true, false, false},
+		{"windows", false, true, false},
+		{"darwin", true, true, false},
+	} {
+		if got := menusMinimizeHides(c.goos, c.tray, c.setting); got != c.want {
+			t.Errorf("%+v: %v", c, got)
+		}
+	}
+}

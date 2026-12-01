@@ -38,9 +38,13 @@ func (a *App) menusTray(show bool) {
 	if s.tray != nil || !a.menusLive() {
 		return
 	}
-	// A template image on macOS, the two-tone portrait elsewhere.
+	// The template image on macOS and Windows, the two-tone portrait on
+	// Linux. Windows draws a template white on a dark taskbar and follows
+	// the taskbar when it changes; the two-tone portrait was black line art
+	// that Windows 11's dark taskbar swallowed down to a speck of face
+	// (X, 2026-12-01: "the taskbar and tray icons are small").
 	icon, template := menusTrayColor, false
-	if runtime.GOOS == "darwin" {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 		icon, template = menusTrayTemplate, true
 	}
 	t, err := mygo.NewTray(mygo.TrayOptions{ID: "alma", Icon: icon, IconIsTemplate: template, ToolTip: "Alma"})

@@ -23,6 +23,7 @@ func init() {
 		"general.theme":                        "system",
 		"general.autoStart":                    false,
 		"general.closeToTray":                  false,
+		"general.minimizeToTray":               false, // never did anything before 0.4.1388: off keeps minimize as it was
 		"general.startMinimized":               false,
 		"general.hideDockIcon":                 false,
 		"general.dockIconWithWindows":          false,
