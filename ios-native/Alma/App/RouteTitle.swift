@@ -163,6 +163,21 @@ private struct RouteTitleLabel: View {
     }
 }
 
+/// The title as a page's own text, in a header the page draws itself: the
+/// list over Alma's home, whose bar is hidden so that its header moves with
+/// the page on a swipe (see ThreadsView.headerInPage). Opens `menu`.
+struct RouteTitleMenu<MenuContent: View>: View {
+    @AppEnvironment private var app
+    let title: String
+    @ViewBuilder let menu: () -> MenuContent
+
+    var body: some View {
+        Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: app.shownRoute) }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
 /// The bar's own title taken away (iOS 18+), its text kept for the back
 /// button's menu and VoiceOver.
 private struct BarTitleRemoved: ViewModifier {

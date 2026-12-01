@@ -128,27 +128,54 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
                    withVelocity: .slow, thenHoldForDuration: 2)
         if let marker { try? FileManager.default.removeItem(at: marker) }
         sleep(3)
-        let bar = app.navigationBars.firstMatch
-        let gear = bar.buttons.matching(NSPredicate(format: "label IN {'Settings', '设置'}")).firstMatch
+        // The header is the page's own, its bar hidden: it moves with the
+        // rows on a swipe instead of trailing them (Discord: Been, "只有这组
+        // 元素慢半拍").
+        let gear = app.buttons.matching(NSPredicate(format: "label IN {'Settings', '设置'}")).firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 10), "not back on the list")
-        let back = bar.buttons.element(boundBy: 0)
-        note("swipe-back after texts: \(barTexts(app)) back \(back.frame) gear \(gear.frame) buttons \(bar.buttons.allElementsBoundByIndex.map { "\($0.label)@\(Int($0.frame.minX))" })")
-        shot("list-after-swipe-back")
+        let back = app.buttons.matching(NSPredicate(format: "label IN {'Back', '返回'}")).firstMatch
+        XCTAssertTrue(back.exists && back.isHittable, "no back button on the list")
         let screen = window.frame
-        let title = bar.buttons.allElementsBoundByIndex
-            .filter { $0.exists && screen.intersects($0.frame) && $0.frame.minX > gear.frame.maxX - 1 && $0.frame.width > 30 }
-            .max { $0.frame.width < $1.frame.width }
-        guard let title else { return XCTFail("no title in the list's bar") }
-        let trailing = bar.buttons.allElementsBoundByIndex
-            .filter { $0.exists && screen.intersects($0.frame) && $0.frame.minX > title.frame.maxX }
-            .map { $0.frame.minX }.min() ?? screen.maxX
+        let gearY = gear.frame.midY
+        var header: [(label: String, frame: CGRect)] = []
+        for b in app.buttons.allElementsBoundByIndex where b.exists {
+            let f = b.frame
+            if screen.intersects(f) && abs(f.midY - gearY) < 12 { header.append((b.label, f)) }
+        }
+        let described = header.map { h -> String in "\(h.label)@\(Int(h.frame.minX))-\(Int(h.frame.maxX))" }
+        note("swipe-back after: bars \(app.navigationBars.count) back \(back.frame) gear \(gear.frame) header \(described)")
+        shot("list-after-swipe-back")
+        XCTAssertFalse(app.navigationBars.firstMatch.exists && app.navigationBars.firstMatch.frame.height > 20 && app.navigationBars.firstMatch.isHittable,
+                       "the list still shows the system bar")
+        let gearMax = gear.frame.maxX
+        let titles = header.filter { h -> Bool in h.frame.minX > gearMax - 1 && h.frame.width > 30 }
+        guard let title = titles.max(by: { a, b -> Bool in a.frame.width < b.frame.width }) else { return XCTFail("no title in the list's header") }
+        let titleMax = title.frame.maxX
+        let after: [CGFloat] = header.filter { h -> Bool in h.frame.minX > titleMax }.map { h -> CGFloat in h.frame.minX }
+        let trailing = after.min() ?? screen.maxX
         XCTAssertGreaterThan(back.frame.maxX, 0)
         XCTAssertLessThan(back.frame.maxX, gear.frame.minX + 1, "the back button is not first")
         XCTAssertLessThan(gear.frame.maxX, title.frame.minX + 1, "the title is not after the gear")
-        // One group: the title follows the gear, not centred apart from it.
         XCTAssertLessThan(title.frame.minX - gear.frame.maxX, 32, "the title stands apart from back and gear")
-        XCTAssertLessThan(title.frame.maxX, trailing, "the title runs under the trailing glass")
+        XCTAssertLessThan(title.frame.maxX, trailing, "the title runs under the trailing buttons")
         XCTAssertEqual(title.frame.midY, gear.frame.midY, accuracy: 3, "the title is off the gear's line")
+
+        // With the bar hidden, the edge swipe still goes back to the home.
+        if let marker { FileManager.default.createFile(atPath: marker.path, contents: Data("home".utf8)) }
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 2)
+        if let marker { try? FileManager.default.removeItem(at: marker) }
+        XCTAssertTrue(chats.waitForExistence(timeout: 5) && chats.isHittable, "the edge swipe didn't go back to Alma's home")
+        shot("home-after-swipe-back")
+        // And the back button does too.
+        chats.tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "the list didn't open again")
+        sleep(1)
+        back.tap()
+        XCTAssertTrue(chats.waitForExistence(timeout: 5), "Back didn't return to Alma's home")
+        sleep(1)
+        XCTAssertTrue(chats.isHittable, "Back didn't return to Alma's home")
     }
 
     /// The list over Alma's home titled with a computer's name, the road's
@@ -171,14 +198,17 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10), "the list didn't open")
         sleep(2)
         func check(_ when: String) {
-            let bar = app.navigationBars.firstMatch
+            // The list's header is the page's own (its bar hidden).
+            let bar = app
             let agents = bar.buttons.matching(NSPredicate(format: "label IN {'Agents', '智能体', 'Agent'}")).firstMatch
             let screen = bar.buttons.matching(NSPredicate(format: "label IN {'Control Computer', '控制电脑'}")).firstMatch
-            note("trailing \(when): \(bar.buttons.allElementsBoundByIndex.map { "\($0.label)@\(Int($0.frame.minX))-\(Int($0.frame.maxX))" })")
-            shot("list-trailing-\(when)")
             XCTAssertTrue(agents.waitForExistence(timeout: 5) && agents.isHittable, "\(when): the Agents button is folded away")
             XCTAssertTrue(screen.exists && screen.isHittable, "\(when): the Control Computer button is folded away")
-            let title = bar.buttons.allElementsBoundByIndex.filter { $0.label.contains("Mac") }.first
+            let header = bar.buttons.allElementsBoundByIndex.filter { $0.exists && abs($0.frame.midY - agents.frame.midY) < 12 }
+            note("trailing \(when): \(header.map { "\($0.label)@\(Int($0.frame.minX))-\(Int($0.frame.maxX))" })")
+            shot("list-trailing-\(when)")
+            let title = header.filter { $0.label.contains("Mac") }.first
+            XCTAssertNotNil(title, "\(when): no computer name in the header")
             if let title { XCTAssertLessThan(title.frame.maxX, screen.frame.minX, "\(when): the title runs under the trailing buttons") }
         }
         check("opened")

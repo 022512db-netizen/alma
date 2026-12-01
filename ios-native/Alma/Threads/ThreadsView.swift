@@ -179,6 +179,72 @@ struct ThreadsView: View {
         .disabled(!app.status.isOnline)
     }
 
+    /// The list over Alma's home on a phone draws its header as part of
+    /// the page, its bar hidden like the home's. In the bar, iOS 26 moved
+    /// the leading group (back, gear, the computer's name) in a layer of
+    /// its own: on a swipe the rows went with the finger and the group
+    /// followed half a beat behind (Discord: Been, "只有这组元素慢半拍").
+    private var headerInPage: Bool { personalHomeShown && !split }
+
+    /// Back, Settings and the computer's name; then the screen, herdr and
+    /// (before iOS 26) the new-chat menu. The home's round glass buttons.
+    private var listHeader: some View {
+        HStack(spacing: 8) {
+            headerButton("Back", symbol: "chevron.left") { if !path.isEmpty { path.removeLast() } }
+            headerButton("Settings") { showSettings = true } glyph: {
+                Image(systemName: "gearshape").desktopUpdateDot()
+            }
+            RouteTitleMenu(title: app.switcherTitle ?? String(localized: "Chats")) {
+                MacSwitcherItems { addingMac = true }
+            }
+            .padding(.leading, 4)
+            Spacer(minLength: 8)
+            headerButton("Control Computer", symbol: "display") { desktop = ScreenLiveModel(app: app) }
+                .disabled(!app.status.isOnline)
+                .opacity(app.status.isOnline ? 1 : 0.45)
+            if app.agents?.available == true {
+                headerButton("Agents") { path = Self.agentsPath(path, overList: personalHomeShown) } glyph: {
+                    Image("HerdrMark")
+                        .overlay(alignment: .topTrailing) {
+                            if app.agents?.snapshot.anyBlocked == true {
+                                Circle().fill(.orange).frame(width: 7, height: 7).offset(x: 3, y: -2)
+                            }
+                        }
+                }
+            }
+            if !bottomBar {
+                composeMenu
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(Theme.Personal.ink)
+                    .frame(width: 44, height: 44)
+                    .personalGlass(Circle())
+            }
+        }
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .padding(.top, 2)
+        .padding(.bottom, 8)
+    }
+
+    private func headerButton(_ label: LocalizedStringKey, symbol: String, action: @escaping () -> Void) -> some View {
+        headerButton(label, action: action) { Image(systemName: symbol) }
+    }
+
+    private func headerButton<Glyph: View>(_ label: LocalizedStringKey, action: @escaping () -> Void, @ViewBuilder glyph: () -> Glyph) -> some View {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            glyph()
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(Theme.Personal.ink)
+                .frame(width: 44, height: 44)
+                .personalGlass(Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel(label)
+    }
+
     /// The system's search field along the bottom, with the new-chat
     /// button beside it, as Mail does (a phone's list only).
     private var bottomBar: Bool {
@@ -879,6 +945,12 @@ struct ThreadsView: View {
                 ToolbarItem(placement: .topBarTrailing) { composeMenu }
             }
         }
+        // Over Alma's home the header is the page's own (listHeader): the
+        // bar's items, moved by iOS in a layer of their own, came in half a
+        // beat behind the page on every swipe.
+        .toolbar(headerInPage ? .hidden : .automatic, for: .navigationBar)
+        // …and a hidden bar takes the edge swipe back with it: keep it.
+        .background { if headerInPage { EdgeSwipeBack().frame(width: 0, height: 0) } }
         .modifier(BottomBarSearch(on: bottomBar, query: $query, compose: composeMenu))
         .confirmationDialog("Later", isPresented: Binding { snoozing != nil } set: { if !$0 { snoozing = nil } }, presenting: snoozing) { t in
             ForEach(LaterChoice.all(from: .now), id: \.date) { choice in
@@ -920,6 +992,7 @@ struct ThreadsView: View {
             // refreshing, the spinner in the room it opens up. Pulling
             // moves the list underneath, not this.
             VStack(spacing: 0) {
+                if headerInPage { listHeader }
                 if !app.threads.isEmpty {
                     Picker("Layout", selection: $layout) {
                         ForEach(ThreadsLayout.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -2127,5 +2200,46 @@ enum ThreadLater {
 
     static func encode(_ later: [String: Date]) -> String {
         later.sorted { $0.key < $1.key }.map { "\($0.key)\t\(Int($0.value.timeIntervalSince1970))" }.joined(separator: "\n")
+    }
+}
+
+
+/// The edge swipe back on a page that hides its navigation bar: UIKit's own
+/// delegate for the gesture turns it down whenever the bar is hidden, so
+/// while the page is on screen the gesture asks this one instead (any page
+/// to go back to, and no push or pop already under way), and gets its own
+/// back once the page goes.
+private struct EdgeSwipeBack: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    final class Controller: UIViewController, UIGestureRecognizerDelegate {
+        private weak var nav: UINavigationController?
+        private weak var previous: UIGestureRecognizerDelegate?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard let nav = navigationController, let edge = nav.interactivePopGestureRecognizer else { return }
+            if edge.delegate !== self {
+                previous = edge.delegate
+                edge.delegate = self
+            }
+            self.nav = nav
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            restore()
+        }
+
+        private func restore() {
+            guard let edge = nav?.interactivePopGestureRecognizer, edge.delegate === self else { return }
+            edge.delegate = previous
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let nav else { return false }
+            return nav.viewControllers.count > 1 && nav.transitionCoordinator == nil
+        }
     }
 }
