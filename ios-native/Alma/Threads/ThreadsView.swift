@@ -563,7 +563,17 @@ struct ThreadsView: View {
             guard !LaunchGuard.shared.safeMode, launchPage == .herdr, app.requestedThreadId == nil, app.pendingIntent == nil, app.composerIntent == nil, path.isEmpty else { return }
             path = [AgentRoute.home] + (lastAgentPage.isEmpty ? [] : [lastAgentPage])
         }
+        // Another computer picked while the chat list was open: its list,
+        // not its home (this view is new for each computer).
+        .task {
+            if app.landOnChatList {
+                app.landOnChatList = false
+                if personalHomeShown, path.isEmpty { path = [PersonalRoute.threads] }
+            }
+            app.chatListOpen = path.first == PersonalRoute.threads
+        }
         .onChange(of: path) { _, now in
+            app.chatListOpen = now.first == PersonalRoute.threads
             guard let home = now.firstIndex(of: AgentRoute.home) else { return }
             lastAgentPage = now[home...].last { $0.hasPrefix(AgentRoute.panePrefix) || $0.hasPrefix(AgentRoute.tabPrefix) } ?? ""
         }

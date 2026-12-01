@@ -125,6 +125,15 @@ fun ThreadsView(app: AppModel) {
     var creatingProject by remember { mutableStateOf(false) }
     // The computer's screen, in a sheet (3777afab: Control Computer beside Settings).
     var desktop by remember { mutableStateOf<ScreenLiveModel?>(null) }
+    // Another computer picked while the chat list was open: its list, not
+    // its home (this view is new for each computer). Discord: Been.
+    LaunchedEffect(Unit) {
+        if (app.landOnChatList) {
+            app.landOnChatList = false
+            if (personalHome && path.ids.isEmpty()) path.set(listOf(me.yetone.alma.personal.PersonalRoute.THREADS))
+        }
+    }
+    LaunchedEffect(path.ids) { app.chatListOpen = path.ids.firstOrNull() == me.yetone.alma.personal.PersonalRoute.THREADS }
     LaunchedEffect(Unit) {
         when (DevFlags.env("ALMA_DEV_SCREEN")) {
             "settings", "addmac", "voiceinput", "termfont", "scheme", "connlog" -> showSettings = true

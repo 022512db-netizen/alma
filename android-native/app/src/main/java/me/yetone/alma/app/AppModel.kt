@@ -149,6 +149,13 @@ class AppModel {
     /** A hardware-keyboard command for the chat list (KeyCommands.kt). */
     var keyRequest by mutableStateOf<KeyRequest?>(null)
     var requestedThreadId by mutableStateOf<String?>(null)
+    /** The chat list is open over Alma's home (ThreadsView keeps this).
+     *  Another computer picked from there opens on its list too, not on
+     *  its home (Discord: Been). Plain fields: nothing draws from them. */
+    var chatListOpen = false
+    /** Set by a switch made from the chat list; the new computer's
+     *  ThreadsView takes it and opens its list. */
+    var landOnChatList = false
     /** The request opens its page over the one showing (Back returns
      *  there), rather than making it the only page. */
     var requestedPush = false
@@ -316,6 +323,7 @@ class AppModel {
         val p = pairings.firstOrNull { it.id == id } ?: return
         if (!force && p.id == pairing?.id) return
         Log.app.info("switch to Mac ${p.id}")
+        landOnChatList = chatListOpen
         PairingStore.activeId = p.id
         disconnect()
         resetMacState()

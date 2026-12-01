@@ -145,6 +145,13 @@ final class AppModel {
     /// The agent pane on screen right now (chat or screen), likewise:
     /// its "finished" and "needs you" pushes stay silent while it is shown.
     @ObservationIgnored var visibleAgentPane: String?
+    /// The chat list is open over Alma's home (ThreadsView keeps this).
+    /// Another computer picked from there opens on its list too, not on
+    /// its home (Discord: Been).
+    @ObservationIgnored var chatListOpen = false
+    /// Set by a switch made from the chat list; the new computer's
+    /// ThreadsView takes it and opens its list.
+    @ObservationIgnored var landOnChatList = false
     /// A thread a tapped notification wants opened; the list consumes it.
     var requestedThreadId: String?
     /// What a shortcut (Siri, the Action Button) asked for; ThreadsView
@@ -266,6 +273,7 @@ final class AppModel {
         guard let p = pairings.first(where: { $0.id == id }) else { return }
         guard force || p.id != pairing?.id else { return }
         Log.app.info("switch to Mac \(p.id)")
+        landOnChatList = chatListOpen
         PairingStore.activeId = p.id
         disconnect()
         resetMacState()
