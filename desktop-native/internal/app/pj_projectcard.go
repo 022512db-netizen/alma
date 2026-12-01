@@ -413,17 +413,7 @@ func (a *App) pjChronology(ws string) (first, last time.Time, complete bool) {
 
 // pjOutlineSm is Button variant=outline size=sm with an optional icon.
 func pjOutlineSm(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, disabled bool) ui.Element {
-	b := ui.ButtonBase(c).Height(26).Padding(0, 9.75).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Gap(3.25).
-		Label(label).Disabled(disabled).Shrink(0)
-	polDenBtn(b, 26, false) // ui.density, size sm (cz)
-	g3OutlineLook(b, p, false, disabled)
-	fg := g3OutlineFg(b, p, false, disabled)
-	return b.Children(func() {
-		if icon != nil {
-			ui.Icon(c, icon).Size(9.75, 9.75).TextColor(fg)
-		}
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
-	})
+	return mgBtn(c, p, btnOpt{V: btnOutline, Sm: true, Icon: icon, Label: label, Disabled: disabled}).Shrink(0)
 }
 
 // pjPrimarySmIcon is mgBtn primary Sm with an optional leading icon.

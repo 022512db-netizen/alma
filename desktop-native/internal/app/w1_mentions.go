@@ -78,15 +78,7 @@ func (a *App) w1SnipDialogs(c *ui.Context, p *theme.Palette, s *artState) {
 		i18n.T("references.deleteSnippet.title", "Delete this snippet?"),
 		i18n.T("references.deleteSnippet.description", "“{{title}}” is removed for good; references to it in sent messages stop resolving.", "title", w.title),
 		func() {
-			cancel := ui.ButtonBase(c.Key("cancel")).Height(swControlH).Padding(0, 13).Radius(12.125).Justify(ui.Center).AlignItems(ui.Center).
-				Label(i18n.T("common.cancel", "Cancel")).Disabled(busy)
-			polDenBtn(cancel, swControlH, false)
-			g3OutlineLook(cancel, p, false, busy)
-			cancel.Children(func() {
-				ui.Text(c, i18n.T("common.cancel", "Cancel")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).
-					TextColor(g3OutlineFg(cancel, p, false, busy)).MaxLines(1)
-			})
-			if cancel.Clicked() {
+			if sButton(c.Key("cancel"), p, btnOutline, i18n.T("common.cancel", "Cancel"), busy).Clicked() {
 				st.confirmDel = false
 			}
 			if w1BusyButton(c.Key("delete"), p, true, i18n.T("references.deleteSnippet.confirm", "Delete"), busy).Clicked() {

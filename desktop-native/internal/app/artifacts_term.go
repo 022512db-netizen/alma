@@ -619,16 +619,8 @@ func (a *App) artTermEmpty(c *ui.Context, p *theme.Palette, s *artState) {
 		ui.Text(c, i18n.T("artifactsUi.noActiveTerminal", "No active terminal")).FontSize(textSm).LineHeight(lhSm).
 			TextColor(p.MutedForeground).Margin(0, 0, 6.5, 0)
 		label := i18n.T("artifactsUi.createTerminal", "Create Terminal")
-		b := ui.ButtonBase(c.Key("art-term-create")).Height(26).Padding(0, 8.125).Radius(radiusXl).AlignItems(ui.Center).
-			Gap(4.875).Label(label).Disabled(s.term.creating)
-		polDenBtn(b, 26, false) // ui.density, size sm (cz)
-		outlineSurface(b, p)
-		if b.Clicked() {
+		if mgBtn(c.Key("art-term-create"), p, btnOpt{V: btnOutline, Sm: true, Icon: artTIPlus, Label: label, Disabled: s.term.creating}).Clicked() {
 			a.artTermCreate(s)
 		}
-		b.Children(func() {
-			ui.Icon(c, artTIPlus).Size(9.75, 9.75).TextColor(p.Foreground).Margin(0, 3.25, 0, 0)
-			ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).SingleLine()
-		})
 	})
 }

@@ -36,11 +36,11 @@ func (a *App) cmpGoalAction(c *ui.Context, p *theme.Palette, key, model string, 
 	h := &a.cmp.goalP
 	var b ui.Element
 	if pend == nil {
-		b = ghostIcon{w: 29.3, h: iconBtn, radius: radiusXl, icon: iconSize, fg: p.Foreground, disabled: disabled}.
+		b = ghostIcon{w: 29.3, radius: radiusMd, icon: iconSize, fg: p.MutedForeground, disabled: disabled}.
 			build(c, p, luTarget, i18n.T("goalLoop.keepWorking", "Keep this thread working"))
 	} else {
 		title := strings.ReplaceAll(i18n.T("goalLoop.pendingTitle", "Set, applies when the new chat is created: {{text}}"), "{{text}}", pend.text)
-		b = ui.ButtonBase(c).Height(iconBtn).MinWidth(29.3).PaddingX(6.5).Gap(3.25).Radius(radiusXl).
+		b = ui.ButtonBase(c).Height(iconBtn).MinWidth(29.3).PaddingX(6.5).Gap(3.25).Radius(radiusMd).
 			Justify(ui.Center).AlignItems(ui.Center).Label(title).Tooltip(title).Disabled(disabled)
 		if (b.Hovered() || h.open) && !disabled {
 			b.Background(p.Muted)

@@ -618,17 +618,10 @@ func (a *App) gwlBottomBar(c *ui.Context, p *theme.Palette, s *gwlState) {
 			}
 		})
 		label := i18n.T("liveCoding.shareToChat", "Share to Chat")
-		b := ui.ButtonBase(c.Key("share")).Height(26).Padding(0, 9.75).Radius(radiusXl).Gap(6.5).AlignItems(ui.Center).Label(label)
-		polDenBtn(b, 26, false) // ui.density, size sm (cz)
-		gwlOutline(b, p, b.Hovered())
-		b.Transition(colorFade(hoverDuration))
+		b := mgBtn(c.Key("share"), p, btnOpt{V: btnOutline, Sm: true, Icon: gwliShare2, Label: label})
 		if b.Clicked() {
 			a.gwlShareToChat(s.code())
 		}
-		b.Children(func() {
-			ui.Icon(c, gwliShare2).Size(9.75, 9.75).TextColor(p.Foreground)
-			ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).NoWrap()
-		})
 		a.gwlTooltip(c, p, &s.shareTip, b, "share-tip", true, label)
 	})
 }

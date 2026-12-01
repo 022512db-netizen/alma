@@ -5,6 +5,8 @@ import (
 	"image/png"
 	"os"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // About's Downloading… and Check for updates sit side by side as one kind
@@ -20,7 +22,15 @@ func TestAboutUpdateButtonsMatch(t *testing.T) {
 		sh.a.settingsTree = map[string]any{"general": map[string]any{"theme": mode}}
 		sh.tt.SetDark(dark)
 		sh.frames(20)
-		dl, ok1 := sh.tt.Find("Downloading...")
+		// The status line and the button's own text also read Downloading…;
+		// the button is the tallest of them.
+		var dl ui.Rect
+		for _, r := range sh.tt.FindAll("Downloading...") {
+			if r.H > dl.H {
+				dl = r
+			}
+		}
+		ok1 := dl.H > 0
 		ck, ok2 := sh.tt.Find("Check for updates")
 		if !ok1 || !ok2 {
 			t.Fatalf("%s: buttons %v %v", mode, ok1, ok2)
