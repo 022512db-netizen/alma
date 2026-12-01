@@ -116,6 +116,9 @@ struct ScreenFullView: View {
     @State private var barTopInset: CGFloat = 1
 
     private var landscape: Bool { vertical == .compact }
+    /// The page is wider than tall, whatever the size class: an open Duo
+    /// or an iPad on its side is regular both ways, and read as upright.
+    @State private var wide = false
     private var posture: Bool { hostFolded ?? laptopPosture }
     /// The laptop layout: the screen above the hinge, keys and trackpad below.
     private var laptop: Bool { laptopChoice ?? posture }
@@ -128,8 +131,12 @@ struct ScreenFullView: View {
     /// the room under it, down to the keys, is a trackpad of its own.
     /// Fitting the phone, a zoom stays in the split: leaving it for the
     /// whole page would make the Mac's display again at the page's shape.
+    /// Never on a page wider than tall: an open Duo on its side (regular
+    /// both ways) made the Mac's display a strip across the top and left a
+    /// third of the screen an empty pad under it; there the picture itself
+    /// is the trackpad, as sideways on a phone.
     private var padWanted: Bool {
-        live.mouseMode && !landscape && !shownLaptop && !deckShown && (fitsPhone || zoom.scale <= 1.001)
+        live.mouseMode && !landscape && !wide && !shownLaptop && !deckShown && (fitsPhone || zoom.scale <= 1.001)
     }
     @AppStorage(ScreenLiveModel.fitPhoneKey) private var fitPhone = ScreenLiveModel.fitPhoneDefault
     /// "Fit to phone screen" is on and the Mac can make the display.
@@ -172,6 +179,7 @@ struct ScreenFullView: View {
             }
             .animation(M.enter.animation(barOnLid ? M.darkOut : M.lightIn), value: barOnLid)
         }
+        .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { wide = $0 }
         .onScreenLaptopPosture { now in
             guard hostFolded == nil else { return }
             laptopPosture = now
