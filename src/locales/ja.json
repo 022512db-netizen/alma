@@ -6360,6 +6360,7 @@
         },
         "needsYou": "対応が必要",
         "addCard": "カードを追加",
+        "runHere": "このチャットで実行",
         "cardTitle": "タイトル",
         "cardBody": "詳細",
         "place": "ワークスペースまたはフォルダ",

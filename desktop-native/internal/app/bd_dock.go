@@ -1,6 +1,7 @@
 package app
 
 import (
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -14,7 +15,8 @@ import (
 )
 
 // The board in the dock: this computer's board beside a chat, its cards
-// dragged into the composer to fill it with what the card says
+// dragged into the composer to fill it with what the card says, added from
+// a field atop them, or run in the open Alma chat with their play button
 // (Discord: Sloan).
 
 const artTabBoard = "board"
@@ -181,6 +183,7 @@ func (a *App) bdDockHeader(c *ui.Context, p *theme.Palette, st *bdState) {
 func (a *App) bdDockCards(c *ui.Context, p *theme.Palette, st *bdState) {
 	ui.Scroll(c.Key("bd-dock-cards")).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Column(c.Key("bd-dock-in")).FillWidth().Gap(4).Padding(0, 10, 12, 10).Children(func() {
+			a.bdDockAdd(c, p, st)
 			shown := false
 			for _, col := range bdColumns {
 				cards := st.column(col)
@@ -193,7 +196,7 @@ func (a *App) bdDockCards(c *ui.Context, p *theme.Palette, st *bdState) {
 					ui.Text(c, strconv.Itoa(len(cards))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.7)).NoWrap()
 				})
 				for i := range cards {
-					a.bdDockTile(c, p, &cards[i])
+					a.bdDockTile(c, p, st, &cards[i])
 				}
 			}
 			if !shown {
@@ -206,7 +209,7 @@ func (a *App) bdDockCards(c *ui.Context, p *theme.Palette, st *bdState) {
 
 // bdDockTile is a card in the dock: dragged, it fills the composer it is
 // dropped on; clicked, it opens its details on the board.
-func (a *App) bdDockTile(c *ui.Context, p *theme.Palette, cd *bdCard) {
+func (a *App) bdDockTile(c *ui.Context, p *theme.Palette, st *bdState, cd *bdCard) {
 	b := ui.ButtonBase(c.Key("bd-dock-card:"+cd.ID)).FillWidth().Shrink(0).Column().Gap(4).Padding(7.5, 9.75).Radius(8).
 		AlignItems(ui.Stretch).Label(cd.Title)
 	b.Drag(bdTextDrag{cd.ID, bdCardText(cd)})
@@ -231,8 +234,25 @@ func (a *App) bdDockTile(c *ui.Context, p *theme.Palette, cd *bdCard) {
 	if sc = b.AnimateWith(bdPressKey{}, sc, bdPressDur, bdEaseOut); sc != 1 {
 		b.TransformOrigin(.5, .5).Scale(sc, sc)
 	}
+	ran := false
 	b.Children(func() {
-		ui.Text(c, cd.Title).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
+		title := func() ui.Element {
+			return ui.Text(c, cd.Title).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
+		}
+		if a.bdDockCanRun(cd) {
+			ui.Row(c).Gap(4.875).AlignItems(ui.Start).Children(func() {
+				title().Grow(1).MinWidth(0)
+				g := ghostIcon{w: 22, radius: 6, icon: 10, fg: p.MutedForeground, hoverFg: p.Foreground}
+				rb := g.build(c.Key("bd-dock-run"), p, bdIPlay, i18n.T("board.runHere", "Run in this chat"))
+				rb.Margin(-2.5, -5, -2.5, 0)
+				if rb.Clicked() {
+					ran = true
+					a.bdDockRun(st, *cd)
+				}
+			})
+		} else {
+			title()
+		}
 		if body := bdOneLine(cd.Body); body != "" {
 			ui.Text(c, body).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
 		}
@@ -243,7 +263,77 @@ func (a *App) bdDockTile(c *ui.Context, p *theme.Palette, cd *bdCard) {
 			})
 		}
 	})
-	if b.Clicked() {
+	if b.Clicked() && !ran {
 		a.bdDockOpenPage(cd.ID)
+	}
+}
+
+// bdDockAdd is the field atop the dock's cards: Enter puts what it says in
+// the board's To do, so a board is filled from beside the chat (Discord:
+// Sloan).
+func (a *App) bdDockAdd(c *ui.Context, p *theme.Palette, st *bdState) {
+	label := i18n.T("board.addCard", "Add card")
+	in := g3Input(c.Key("bd-dock-add"), p, &st.dockAdd, label)
+	in.FillWidth().Margin(0, 0, 4, 0).Label(label)
+	if in.Submitted() {
+		a.bdDockAddCard(st)
+	}
+}
+
+// bdDockAddCard sends the field's text as a new To do card. The field is
+// cleared at once, and given back if the card could not be made.
+func (a *App) bdDockAddCard(st *bdState) {
+	title := strings.TrimSpace(st.dockAdd)
+	if title == "" || st.dockAddBusy || st.boardID == "" {
+		return
+	}
+	st.dockAddBusy = true
+	st.dockAdd = ""
+	a.bdMutateOf(st, http.MethodPost, bdPath(st.boardID, "cards"), map[string]any{"title": title}, func(_ *bdCard, _ string, err error) {
+		st.dockAddBusy = false
+		if err != nil {
+			if strings.TrimSpace(st.dockAdd) == "" {
+				st.dockAdd = title
+			}
+			a.pushToast(toastError, err.Error(), "")
+		}
+	})
+}
+
+// bdDockCanRun is whether a card can be run in the open Alma chat: there is
+// one, the card is not done, and no herdr chat is already working on it.
+func (a *App) bdDockCanRun(cd *bdCard) bool {
+	if a.current == "" || cd.Column == "done" || bdCardText(cd) == "" {
+		return false
+	}
+	if ch := cd.Chat; ch != nil && ch.PaneID != "" && ch.Status != "gone" {
+		return false
+	}
+	return true
+}
+
+// bdDockRun sends the card's task to the open Alma chat — queued behind a
+// reply still coming, as the composer would — and a card from To do moves
+// to Review, out of what is left to do. Moving it to In progress would
+// start a herdr agent on it; the chat is doing the work here.
+func (a *App) bdDockRun(st *bdState, cd bdCard) {
+	key, text := a.current, bdCardText(&cd)
+	if key == "" || text == "" {
+		return
+	}
+	if a.client == nil || a.socket == nil {
+		a.showToast(i18n.T("chat.notConnectedYet", "Not connected to the Alma server yet"))
+		return
+	}
+	if a.pickModelFor(key) == "" {
+		return
+	}
+	if a.generating[key] {
+		a.cmpEnqueue(key, text, nil)
+	} else {
+		a.cmpSend(key, "generate_response", text, nil, nil)
+	}
+	if cd.Column == "todo" {
+		a.bdMutateOf(st, http.MethodPatch, bdPath("cards", cd.ID), map[string]any{"column": "review"}, nil)
 	}
 }

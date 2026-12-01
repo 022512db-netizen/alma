@@ -297,7 +297,18 @@ func bdE2E(t *testing.T, dark bool) {
 		scheme = "dark"
 	}
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	llm := fakeLLM(t) // the dock runs a card in an Alma chat
+	// One per run: the server keeps the first run's provider, whose fake LLM has gone.
+	prov := "fake" + scheme
+	pb, _ := json.Marshal(map[string]any{"id": prov, "name": "Fake " + scheme, "type": "custom", "apiKey": "x", "baseURL": llm,
+		"enabled": true, "models": []string{"fake-1"}, "apiFormat": "openai-chat"})
+	if r, err := http.Post(base+"/api/providers", "application/json", strings.NewReader(string(pb))); err != nil {
+		t.Fatal(err)
+	} else {
+		r.Body.Close()
+	}
 	if err := api.NewClient(base).UpdateSettings(context.Background(), map[string]any{
+		"chat":       map[string]any{"defaultModel": prov + ":fake-1"},
 		"onboarding": map[string]any{"dismissed": true, "permissionsDismissed": true},
 	}); err != nil {
 		t.Fatal(err)
@@ -364,8 +375,19 @@ func bdE2E(t *testing.T, dark bool) {
 	e.idle(300 * time.Millisecond)
 	shot(t, tt, name("2-new-board"))
 	// The place is a Select of the computer's workspaces and folders.
+	// It starts at the workspace the sidebar is in.
 	ws := a.hdsSelected().State.Snapshot.Workspaces[0].Label
-	click("Choose a workspace")
+	if got := a.bdSt().form.place; got != ws {
+		t.Fatalf("New board starts at %q, want the selected workspace %q", got, ws)
+	}
+	var trig ui.Rect // the dialog's trigger: rightmost, past the sidebar's chips
+	for _, r := range tt.FindAll(ws) {
+		if r.X > trig.X {
+			trig = r
+		}
+	}
+	tt.ClickAt(trig.X+trig.W/2, trig.Y+trig.H/2)
+	e.idle(350 * time.Millisecond)
 	if !a.bdSt().form.placeSel.open {
 		t.Fatal("the place Select did not open")
 	}
@@ -376,7 +398,6 @@ func bdE2E(t *testing.T, dark bool) {
 	e.idle(300 * time.Millisecond)
 	shot(t, tt, name("2b-place"))
 	var item *ui.Rect
-	trig, _ := tt.Find("Choose a workspace")
 	for _, r := range tt.FindAll(ws) {
 		if r.Y > trig.Y && r.X >= trig.X-1 { // the list under the trigger, not the sidebar's
 			item = &r
@@ -392,7 +413,9 @@ func bdE2E(t *testing.T, dark bool) {
 		t.Fatalf("place = %q, want %q", got, ws)
 	}
 	click("Create board")
-	fetched("board created", func() bool { return len(a.bdSt().boards) == 1 && a.bdSt().boardID != "" && a.bdSt().cardsFor == a.bdSt().boardID })
+	fetched("board created", func() bool {
+		return len(a.bdSt().boards) == 1 && a.bdSt().boardID != "" && a.bdSt().cardsFor == a.bdSt().boardID
+	})
 	if b := fb.board("Alma 0.5"); b == nil {
 		t.Fatal("the server has no board Alma 0.5")
 	} else if b.Workspace != ws {
@@ -521,7 +544,10 @@ func bdE2E(t *testing.T, dark bool) {
 	e.idle(200 * time.Millisecond)
 	shot(t, tt, name("8-send-back"))
 	click("Send back")
-	fetched("sent back", func() bool { cd := a.bdSt().card(moved); return cd != nil && cd.Column == "doing" && a.bdSt().detail == "" })
+	fetched("sent back", func() bool {
+		cd := a.bdSt().card(moved)
+		return cd != nil && cd.Column == "doing" && a.bdSt().detail == ""
+	})
 
 	// Board settings, Advanced open, once the details have finished leaving.
 	away()
@@ -583,6 +609,71 @@ func bdE2E(t *testing.T, dark bool) {
 	away()
 	e.idle(300 * time.Millisecond)
 	shot(t, tt, name("12-filled"))
+
+	// Beside an Alma chat: a card added from the dock's field lands in To
+	// do, and a card's play button runs it in that chat, the card moving
+	// to Review rather than starting a herdr agent (Discord: Sloan).
+	click("Alma")
+	e.idle(300 * time.Millisecond)
+	a.send("hello")
+	e.wait(t, "alma chat", func() bool {
+		ts := a.states[a.current]
+		return a.current != "" && ts != nil && ts.data != nil && len(ts.data.Messages) >= 2 && !a.generating[a.current]
+	})
+	a.artOpen(artTabBoard)
+	e.idle(700 * time.Millisecond)
+	shot(t, tt, name("13a-dock"))
+	if _, ok := tt.Find("Add card"); !ok {
+		t.Fatalf("no Add card beside the chat: route %q, chat %q, dock owner %q", a.cvRoute(), a.current, a.artOwner())
+	}
+	click("Add card")
+	typeIn("Check the onboarding copy")
+	tt.Key(0, ui.KeyEnter)
+	e.drain()
+	fetched("added from the dock", func() bool {
+		id := bdFind(a, "Check the onboarding copy")
+		cd := a.bdSt().card(id)
+		return id != "" && cd.Column == "todo" && a.bdDockSt().dockAdd == ""
+	})
+	away()
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, name("13-dock-added"))
+	todo := a.bdDockSt().column("todo")
+	if len(todo) == 0 {
+		t.Fatal("To do is empty after adding from the dock")
+	}
+	first := todo[0]
+	thread := a.current
+	click("Run in this chat")
+	fetched("ran in the chat", func() bool {
+		cd := a.bdSt().card(first.ID)
+		ts := a.states[thread]
+		if cd == nil || cd.Column != "review" || ts == nil || ts.data == nil {
+			return false
+		}
+		for i := range ts.data.Messages {
+			m := &ts.data.Messages[i]
+			for _, pt := range m.Message.Parts {
+				if m.Role() == "user" && pt.Type == "text" && strings.Contains(pt.Text, first.Title) {
+					return true
+				}
+			}
+		}
+		return false
+	})
+	if a.bdSt().detail != "" {
+		t.Fatal("the play button also opened the card's details")
+	}
+	fb.mu.Lock()
+	cd := fb.card(first.ID)
+	started := cd == nil || cd.Chat != nil
+	fb.mu.Unlock()
+	if started {
+		t.Fatal("running in the chat started a herdr chat on the card")
+	}
+	away()
+	e.idle(300 * time.Millisecond)
+	shot(t, tt, name("14-dock-ran"))
 	fb.mu.Lock()
 	t.Logf("moves: %v", fb.moves)
 	fb.mu.Unlock()

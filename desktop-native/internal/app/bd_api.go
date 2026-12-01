@@ -138,6 +138,9 @@ type bdState struct {
 	adding  bool // To do's add-card composer
 	addForm bdForm
 
+	dockAdd     string // the dock's add-card field (bd_dock.go)
+	dockAddBusy bool
+
 	detail     string // the card open in its details
 	detailPres presence
 	detForm    bdForm
@@ -512,7 +515,12 @@ func (a *App) bdRefreshListOf(st *bdState) {
 // bdMutate sends a change; the card it answers with replaces the shown
 // one, and the board is refetched once nothing else is on its way.
 func (a *App) bdMutate(method, path string, body any, done func(cd *bdCard, startErr string, err error)) {
-	st := a.bdSt()
+	a.bdMutateOf(a.bdSt(), method, path, body, done)
+}
+
+// bdMutateOf is bdMutate on st's computer (the dock's boards are this
+// computer's, whichever the board page shows).
+func (a *App) bdMutateOf(st *bdState, method, path string, body any, done func(cd *bdCard, startErr string, err error)) {
 	st.seq++
 	st.mutSeq = st.seq
 	st.inflight++
