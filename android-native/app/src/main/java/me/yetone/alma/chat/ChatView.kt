@@ -201,6 +201,8 @@ fun ChatView(
     // Off until the reader sends in this view, so an old thread opens
     // without a gap.
     var holdTail by remember { mutableStateOf(false) }
+    /** The wave a send sets off from the composer's top (SendRipple). */
+    val ripple = remember { SendRipple() }
     // Whether a follow lands on the sent bubble rather than the end. Only
     // until the reader moves the page themselves.
     var pinToBubble by remember { mutableStateOf(false) }
@@ -514,6 +516,7 @@ fun ChatView(
     }
 
     OnChange(model.sendTick) { _, _ ->
+        ripple.fire()
         // The personal conversation reads like a messenger: the newest
         // message stays on the composer, no hold (iOS 98bdc9f4: the hold
         // sized above the keyboard left a keyboard-high blank once it went down).
@@ -655,7 +658,7 @@ fun ChatView(
             val statusReserve by animateDpAsState(if (model.isGenerating && !personalChat) 44.dp else 0.dp, Motion.snappy(), label = "turn-status-room")
             key(rescueGeneration) {
                 LazyColumn(
-                    Modifier.fillMaxSize().then(if (holdsWidget) Modifier else Modifier.glassSource())
+                    Modifier.fillMaxSize().then(if (holdsWidget) Modifier else Modifier.glassSource()).sendRipple(ripple)
                         .onSizeChanged { listHeight = it.height.toFloat() }
                         .interactiveKeyboardDismiss()
                         // A tap anywhere in the conversation puts the keyboard away.
@@ -822,6 +825,7 @@ fun ChatView(
             // The composer, floating over the end of the conversation.
             Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .sendRippleSource(ripple)
                     .onSizeChanged {
                         composerHeight = it.height.toFloat()
                         if (!imeVisible) ComposerHeightMemo.last = composerHeight

@@ -669,6 +669,9 @@ private struct AgentChatView: View {
     @State private var viewport: CGFloat = 0
     /// Bumped by the composer on each send.
     @State private var sentCount = 0
+    /// The wave the last send set off, from the composer's top (SendRipple).
+    @State private var ripple = SendRipple()
+    @State private var composerFrame: CGRect = .zero
     /// Whether new items keep the end in view. Only the reader changes it:
     /// a drag stops following, and coming to rest at the end, sending, or
     /// the arrow resumes it. Growth alone never does, since rows that just
@@ -894,7 +897,9 @@ private struct AgentChatView: View {
                         if pane.commandShowsOnScreen(message) { showScreen() }
                         suggestion = nil
                         sentCount += 1
+                        ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY))
                     }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { composerFrame = $0 }
                 }
                 .animation(Motion.settle, value: pane.agentStatus)
                 .animation(Motion.settle, value: model.queued.isEmpty)
@@ -1259,7 +1264,7 @@ private struct AgentChatView: View {
                     // Rows from "Load earlier" land above it.
                     .holdsPlace(prependHold)
                     ForEach(model.sending) { item in
-                        AgentChatItemView(item: item).id(item.id)
+                        AgentChatItemView(item: item).sendRippleRow().id(item.id)
                             .transition(.offset(y: 10).combined(with: .opacity))
                     }
                     if let failure { AgentFailureRow(failure: failure).transition(.opacity) }
@@ -1309,6 +1314,9 @@ private struct AgentChatView: View {
             .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
             .chatScrollEdges(bottom: false)
             .onRestPastEnd { proxy.scrollTo("bottom", anchor: .bottom) }
+            // A sent message's wave runs up through the rows from the composer.
+            .sendRippleHost(ripple)
+            .devRippleTimer { ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY)) }
             .environment(\.herdrPaneID, model.paneID)
             .environment(\.herdrArrivedAt, model.arrivedAt)
             .environment(\.openHerdrSubagent) { openSubagent = $0 }
@@ -1406,6 +1414,7 @@ private struct AgentChatView: View {
 
     private func row(_ group: AgentChatGroup, held: Set<String>) -> some View {
         AgentChatGroupView(group: group, held: group.isSteps && held.contains(group.id))
+            .sendRippleRow()
             .environment(\.citeMark, markedRow == group.id ? citeMark : nil)
             .environment(\.agentFindMark, findMark(group.id))
             .background { ReplyFlash(on: flashedRow == group.id).padding(.horizontal, -10) }

@@ -101,6 +101,9 @@ struct ChatView: View {
     struct SideInsets: Equatable { var leading: CGFloat = 0; var trailing: CGFloat = 0 }
     @State private var tailHeight: CGFloat = 0
     @State private var rescueProxy: ScrollViewProxy?
+    /// The wave the last send set off, from the composer's top (SendRipple).
+    @State private var ripple = SendRipple()
+    @State private var composerFrame: CGRect = .zero
     /// Bumped to give the scroll view a fresh identity when a nudge could
     /// not bring a row on screen (see `rescueBlankRows`). Capped.
     @State private var rescueGeneration = 0
@@ -751,6 +754,7 @@ struct ChatView: View {
                                 ForEach(model.messages[historyStart..<split]) { m in
                                     MessageRow(message: m, isLast: false, generating: model.isGenerating, stamped: stamps.contains(m.id), turnFold: folds[m.id] ?? [], recoveryRepeat: recoveryRepeats.contains(m.id), compaction: compactions.byReply[m.id], compactionInlined: compactions.inlined.contains(m.id))
                                         .equatable()
+                                        .sendRippleRow()
                                         .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
                                         .background { ReplyFlash(on: flashedRow == m.id) }
                                         .id(m.id)
@@ -774,6 +778,7 @@ struct ChatView: View {
                                         ForEach(model.messages.suffix(from: min(split, model.messages.count))) { m in
                                             MessageRow(message: m, isLast: m.id == lastId, generating: model.isGenerating, stamped: stamps.contains(m.id), turnFold: folds[m.id] ?? [], recoveryRepeat: recoveryRepeats.contains(m.id), compaction: compactions.byReply[m.id], compactionInlined: compactions.inlined.contains(m.id))
                                                 .equatable()
+                                                .sendRippleRow()
                                                 .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
                                                 .background { ReplyFlash(on: flashedRow == m.id) }
                                                 .id(m.id)
@@ -886,6 +891,9 @@ struct ChatView: View {
                     // ignores it, so padding by the rail again put the empty
                     // state a rail-width/2 left of the reading area's centre.
                 }
+                // A sent message's wave runs up through the rows from the composer.
+                .sendRippleHost(ripple)
+                .devRippleTimer { ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY)) }
                 .coordinateSpace(.named("chatScroll"))
                 .scrollDismissesKeyboard(.interactively)
                 // The end of the conversation clears the turn's capsules
@@ -1062,6 +1070,7 @@ struct ChatView: View {
                     }
                 }
                 .onChange(of: model.sendTick) { _, _ in
+                    ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY))
                     holdTail = Self.holdsSentExchange(personal: personalChat)
                     pinToBubble = holdTail
                     follow = true
@@ -1142,6 +1151,7 @@ struct ChatView: View {
             // Sunk (a negative gap), the composer rests on a shallower safe
             // area (below) with nothing under it.
             ComposerView(model: model, bottomGap: max(0, composerBottomGap))
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { composerFrame = $0 }
                 .readableColumn()
                 // On the band, not the scroll view: there the band's fade
                 // is drawn over it and dims its lower half.

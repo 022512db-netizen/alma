@@ -532,6 +532,8 @@ private fun AgentChatView(
     var composerFocus by remember { mutableIntStateOf(0) }
     /** Bumped by the composer on each send. */
     var sentCount by remember { mutableIntStateOf(0) }
+    /** The wave a send sets off from the composer's top (SendRipple). */
+    val ripple = remember { SendRipple() }
     /** A widget's sendPrompt, sent as the composer sends: shown at once,
      *  taken back only when it surely never went. One lambda per chat, so
      *  the transcript under it isn't redrawn whenever this view is. */
@@ -539,6 +541,7 @@ private fun AgentChatView(
         { text ->
             val shown = model.send(text)
             sentCount += 1
+            ripple.fire()
             pageScope.launch {
                 val outcome = try {
                     HerdrSendOutcome.of(agents.prompt(latestPane, text))
@@ -824,7 +827,7 @@ private fun AgentChatView(
                 }
             else -> CompositionLocalProvider(LocalHerdrSendPrompt provides sendPrompt, LocalHerdrRewind provides if (canRewind) ({ id: String -> openRewind(id) }) else null) {
                 AgentTranscript(
-                    app, model, restart, sentCount, top, insetDp, working = showsWorking || pane.agentStatus == AgentStatus.Blocked,
+                    app, model, restart, sentCount, ripple, top, insetDp, working = showsWorking || pane.agentStatus == AgentStatus.Blocked,
                     onQuote = { q ->
                         quote = q
                         composerFocus += 1
@@ -946,22 +949,26 @@ private fun AgentChatView(
             // The swarm this chat is in, if any: a strip that opens its panel.
             val swarm = remember(pane.id) { AgentSwarmModel(pane.id) }
             AgentSwarmBar(agents.backend, swarm, Modifier.padding(horizontal = Theme.Spacing.gutter))
-            AgentComposer(
-                agents, pane, model, lightbox,
-                offline = !agents.connected,
-                placeholder = "Message ${pane.agent?.let { capitalized(it) } ?: "agent"}",
-                suggestion = if (pane.agentStatus == AgentStatus.Working || pane.agentStatus == AgentStatus.Blocked) null else suggestion,
-                focusRequest = composerFocus,
-                restoredPrompt = restoredPrompt,
-                quote = quote,
-                onQuote = { quote = it },
-                fileReference = fileQuote?.takeIf { it.kind != AgentFileQuote.Kind.Quote },
-                onFileReference = { onFileQuote(null) },
-                onRewind = if (canRewind) ({ openRewind(null) }) else null,
-            ) { message ->
-                if (pane.commandShowsOnScreen(message)) showScreen()
-                suggestion = null
-                sentCount += 1
+            // Its top centre is where a send's wave leaves from.
+            Box(Modifier.fillMaxWidth().sendRippleSource(ripple)) {
+                AgentComposer(
+                    agents, pane, model, lightbox,
+                    offline = !agents.connected,
+                    placeholder = "Message ${pane.agent?.let { capitalized(it) } ?: "agent"}",
+                    suggestion = if (pane.agentStatus == AgentStatus.Working || pane.agentStatus == AgentStatus.Blocked) null else suggestion,
+                    focusRequest = composerFocus,
+                    restoredPrompt = restoredPrompt,
+                    quote = quote,
+                    onQuote = { quote = it },
+                    fileReference = fileQuote?.takeIf { it.kind != AgentFileQuote.Kind.Quote },
+                    onFileReference = { onFileQuote(null) },
+                    onRewind = if (canRewind) ({ openRewind(null) }) else null,
+                ) { message ->
+                    if (pane.commandShowsOnScreen(message)) showScreen()
+                    suggestion = null
+                    sentCount += 1
+                    ripple.fire()
+                }
             }
             }
         }
@@ -984,7 +991,7 @@ private fun AgentChatView(
 
 @Composable
 private fun AgentTranscript(
-    app: AppModel, model: AgentChatModel, restart: AgentRestart?, sentCount: Int, top: androidx.compose.ui.unit.Dp, inset: androidx.compose.ui.unit.Dp, working: Boolean,
+    app: AppModel, model: AgentChatModel, restart: AgentRestart?, sentCount: Int, ripple: SendRipple, top: androidx.compose.ui.unit.Dp, inset: androidx.compose.ui.unit.Dp, working: Boolean,
     /** Quote a passage of an agent message (from Select Text). */
     onQuote: (AgentQuote) -> Unit = {},
     find: AgentFindState = remember { AgentFindState() },
@@ -1260,7 +1267,7 @@ private fun AgentTranscript(
     ) {
         LazyColumn(
             state = list,
-            modifier = Modifier.fillMaxSize().glassSource().interactiveKeyboardDismiss().pointerInput(Unit) {
+            modifier = Modifier.fillMaxSize().glassSource().sendRipple(ripple).interactiveKeyboardDismiss().pointerInput(Unit) {
                 // A tap on the conversation puts the keyboard away, as in Alma's own chats.
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
