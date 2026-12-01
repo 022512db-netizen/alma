@@ -8,6 +8,8 @@ import UniformTypeIdentifiers
 
 struct AgentPaneView: View {
     @AppEnvironment private var app
+    /// The paired computer the pane is on; nil for the one on screen.
+    @Environment(\.herdrComputer) private var computer
     @Environment(\.scenePhase) private var scenePhase
     /// Regular width (an iPad, an open iPhone Duo, whose bar stands down the
     /// side): room for the menu's actions as buttons of their own.
@@ -45,22 +47,29 @@ struct AgentPaneView: View {
         agents.connected && agents.herdrOnline ? nil : lastPane
     }
 
+    /// The agents of the computer the pane is on.
+    private var agentsHere: AgentsModel? { app.agents(on: computer) }
+    /// The pane as the merged list and notifications know it.
+    private var listedID: String { HerdrScope.scoped(paneID, computer) }
+
     var body: some View {
         content
-            .onChange(of: app.agents?.snapshot.pane(paneID), initial: true) { _, p in
+            .onChange(of: agentsHere?.snapshot.pane(paneID), initial: true) { _, p in
                 if let p { lastPane = p }
                 // Open on screen, a finished agent has been read.
-                app.agents?.markRead(paneID)
+                agentsHere?.markRead(paneID)
             }
-            // A chat a card started: its title menu opens the board.
+            // A chat a card started: its title menu opens the board. Boards
+            // are the computer on screen's.
             .task(id: "\(app.connectionGeneration)|\(app.boards.revision)|\(paneID)") {
+                guard computer == nil else { return }
                 await app.boards.lookUp(pane: paneID, api: app.api)
             }
     }
 
     @ViewBuilder
     private var content: some View {
-        if let agents = app.agents, let pane = agents.snapshot.pane(paneID) ?? held(agents) {
+        if let agents = agentsHere, let pane = agents.snapshot.pane(paneID) ?? held(agents) {
             // herdr forgets the session for a moment while a restart has the agent
             // quit; stay on the chat through it.
             let current = mode ?? (pane.opensInChat || agents.restarts[pane.id]?.running == true ? .chat : .screen)
@@ -139,12 +148,12 @@ struct AgentPaneView: View {
             // Seen here, so its notification has done its job, and new
             // ones stay quiet while it is shown (PushCenter).
             .onAppear {
-                app.visibleAgentPane = paneID
+                app.visibleAgentPane = listedID
                 AgentNotifications.remove(panes: [paneID])
             }
             .onChange(of: paneID) { old, new in
                 // The iPad's detail column can keep this view for another pane.
-                if app.visibleAgentPane == old { app.visibleAgentPane = new }
+                if app.visibleAgentPane == HerdrScope.scoped(old, computer) { app.visibleAgentPane = HerdrScope.scoped(new, computer) }
                 AgentNotifications.remove(panes: [new])
             }
             .onChange(of: scenePhase) { _, phase in
@@ -153,7 +162,7 @@ struct AgentPaneView: View {
                 if phase == .active { AgentNotifications.remove(panes: [paneID]) }
             }
             .onDisappear {
-                if app.visibleAgentPane == paneID { app.visibleAgentPane = nil }
+                if app.visibleAgentPane == listedID { app.visibleAgentPane = nil }
             }
             .fullScreenCover(item: $lightbox.item) { item in
                 // Annotate an image and the marked-up copy, with the notes,
@@ -167,7 +176,7 @@ struct AgentPaneView: View {
             .onAppear {
                 // The desktop sheet for a simulator run: ALMA_DEV_SCREEN=desktop.
                 if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "desktop", desktop == nil {
-                    desktop = ScreenLiveModel(app: app)
+                    desktop = ScreenLiveModel(app: app, computer: computer)
                 }
                 // An annotated image handed to the field: ALMA_DEV_DRAFT=1.
                 if ProcessInfo.processInfo.environment["ALMA_DEV_DRAFT"] == "1", lightbox.draft == nil {
@@ -198,7 +207,7 @@ struct AgentPaneView: View {
             .pageSheet(item: $desktop) { desktop in
                 ComputerSheet(live: desktop, link: desktopLink) { self.desktop = nil }
             }
-        } else if app.agents?.connected == false || app.agents == nil {
+        } else if agentsHere?.connected == false || agentsHere == nil {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ContentUnavailableView("Pane closed", systemImage: "rectangle.slash", description: Text("This pane is no longer open on your computer."))
@@ -281,18 +290,18 @@ extension AgentPaneView {
 
     private func browseFiles() {
         Haptics.selection()
-        if let backend = app.backend { files = AgentFilesModel(paneID: paneID, backend: backend) }
+        if let backend = app.backend(on: computer) { files = AgentFilesModel(paneID: paneID, backend: backend) }
     }
 
     private func controlComputer() {
         Haptics.selection()
         desktopLink = nil
-        desktop = ScreenLiveModel(app: app)
+        desktop = ScreenLiveModel(app: app, computer: computer)
     }
 
     private func openOnComputer(_ url: URL) {
         Haptics.selection()
-        let live = ScreenLiveModel(app: app)
+        let live = ScreenLiveModel(app: app, computer: computer)
         desktopLink = url
         desktop = live
         Task { @MainActor in
@@ -598,6 +607,7 @@ private struct SessionMissText: View {
 
 private struct AgentChatView: View {
     @AppEnvironment private var app
+    @Environment(\.herdrComputer) private var computer
     @Environment(Lightbox.self) private var lightbox: Lightbox?
     let agents: AgentsModel
     let pane: HerdrPane
@@ -897,11 +907,11 @@ private struct AgentChatView: View {
         }
         .onChange(of: findKey) { old, new in refind(queryChanged: old.query != new.query || old.open != new.open) }
         .task(id: app.connectionGeneration) {
-            guard let backend = app.backend else { return }
+            let backend = agents.backend
             await model.run(backend)
         }
         .task(id: "\(app.connectionGeneration)|\(pane.id)") {
-            guard let backend = app.backend else { return }
+            let backend = agents.backend
             await swarm.run(backend, pane: pane.id)
         }
         .sheet(isPresented: $swarmShown, onDismiss: {
@@ -909,7 +919,7 @@ private struct AgentChatView: View {
             swarmPane = nil
             guard id != pane.id else { return }
             app.requestedPush = true
-            app.requestedThreadId = AgentRoute.pane(id)
+            app.requestedThreadId = AgentRoute.pane(HerdrScope.scoped(id, computer))
         }) {
             AgentSwarmSheet(model: swarm, tab: SwarmTab(rawValue: ProcessInfo.processInfo.environment["ALMA_DEV_SWARM_TAB"] ?? "") ?? .overview) { id in
                 swarmPane = id
@@ -919,7 +929,7 @@ private struct AgentChatView: View {
             .swarmFormSizing()
         }
         .sheet(item: $rewinding) { request in
-            if let backend = app.backend {
+            if let backend = Optional(agents.backend) {
                 AgentRewindSheet(backend: backend, paneID: pane.id, messageID: request.messageID) { mode, done, messageID in
                     // Claude Code's way: the message is back, to send again or
                     // change; a quote it opened with back over the composer,
@@ -970,7 +980,7 @@ private struct AgentChatView: View {
     private var restart: AgentRestart? { agents.restarts[pane.id] }
 
     /// Its messages can be rewound to (AgentRewind.swift), as on the desktop.
-    private var rewindable: Bool { app.backend != nil && HerdrRewind.rewindable(pane) }
+    private var rewindable: Bool { HerdrRewind.rewindable(pane) }
 
     /// Where the new process starts: "Restarted · 18:32".
     @ViewBuilder
@@ -1116,7 +1126,8 @@ private struct AgentChatView: View {
     /// a panel beside it running into its rows.
     private func watchSubagentCalls() async {
         let ids = subagents.suffix(8).compactMap(\.tool?.id)
-        guard pane.agentStatus == .blocked, !ids.isEmpty, let backend = app.backend else {
+        let backend = agents.backend
+        guard pane.agentStatus == .blocked, !ids.isEmpty else {
             subagentCalls = []
             return
         }
@@ -1472,7 +1483,7 @@ private struct AgentChatView: View {
     }
 
     private func findOlder() {
-        guard let backend = app.backend else { return }
+        let backend = agents.backend
         let first = findHits.first
         findLoading = true
         following = false
@@ -1528,7 +1539,8 @@ private struct AgentChatView: View {
     /// whatever lands above, in the same layout pass. Following, the end is
     /// anchored and nothing on screen moves anyway.
     private func loadOlder() {
-        guard let backend = app.backend, model.hasOlder, !model.loadingOlder else { return }
+        let backend = agents.backend
+        guard model.hasOlder, !model.loadingOlder else { return }
         if !following { prependHold.hold() }
         Task { await model.loadOlder(backend) }
     }
@@ -2437,7 +2449,8 @@ private struct AgentComposer: View {
     let agents: AgentsModel
     let pane: HerdrPane
     /// The paired computer the pane is on, for its kept draft.
-    private let mac = MacScope.current
+    @Environment(\.herdrComputer) private var computer
+    private var mac: String? { computer ?? MacScope.current }
     /// Where a message shows the moment it's sent.
     var chat: AgentChatModel? = nil
     /// The Mac doesn't answer: a draft can be written, not sent.

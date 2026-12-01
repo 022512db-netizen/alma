@@ -38,6 +38,13 @@ final class AppModel {
     private var approvalSocket: HandoffSocket?
     /// The coding agents in herdr on this Mac, when its Alma serves them.
     private(set) var agents: AgentsModel?
+    /// The agents on every other paired computer, kept connected beside the
+    /// one on screen: the agents page lists them all together, and each
+    /// one's actions go to its own computer (X: @Orz_C).
+    private(set) var peerAgents: [String: AgentsModel] = [:]
+    /// Stand-in computers beside the one on screen (ALMA_DEV_HERDR_PEERS).
+    @ObservationIgnored var devPeers: [Pairing] = []
+    @ObservationIgnored private var peerBackends: [String: any Backend] = [:]
     /// Questions the Mac is blocked on right now, newest last.
     private(set) var pendingQuestions: [PendingQuestion] = []
     /// Tool calls (a Bash command, say) waiting on the user's OK, newest last.
@@ -300,7 +307,7 @@ final class AppModel {
         PairingStore.remove(id)
         MacScope.forget(id)
         pairings = PairingStore.loadAll()
-        guard isActive else { return }
+        guard isActive else { syncPeerAgents(); return }
         if let next = pairings.first {
             switchTo(next.id, force: true)
         } else {
@@ -416,7 +423,122 @@ final class AppModel {
         agents.activity = AgentsActivity(backend: b, pairing: pairing.id)
         self.agents = agents
         agents.start()
+        syncPeerAgents()
         Task { await self.bootstrap() }
+    }
+
+    // MARK: Every computer's agents
+
+    /// The agents of the computer a page belongs to: nil for the one on
+    /// screen, else a pairing's id.
+    func agents(on computer: String?) -> AgentsModel? {
+        guard let computer else { return agents }
+        return peerAgents[computer]
+    }
+
+    /// The backend of the computer a page belongs to.
+    func backend(on computer: String?) -> (any Backend)? {
+        guard let computer else { return backend }
+        return peerAgents[computer]?.backend
+    }
+
+    /// The computers the agents page lists, the one on screen first: every
+    /// paired one, or only `only`. Nil while nothing is connected.
+    func agentFleet(only: String? = nil) -> AgentFleet? {
+        guard let agents else { return nil }
+        var members: [AgentFleet.Member] = []
+        let here = pairing?.id ?? ""
+        if only == nil || only == "" || only == here {
+            members.append(.init(id: here, title: pairing?.title ?? agents.backend.displayName, model: agents, scope: nil))
+        }
+        for p in peerPairings where only == nil || only == "" || only == p.id {
+            // A computer whose Alma has no herdr isn't listed.
+            guard let m = peerAgents[p.id], m.available != false else { continue }
+            members.append(.init(id: p.id, title: p.title, model: m, scope: p.id))
+        }
+        // A filter naming a computer gone since lists them all.
+        if members.isEmpty { return agentFleet(only: nil) }
+        return AgentFleet(members)
+    }
+
+    /// Every computer whose agents the list can show, the one on screen
+    /// first: for the list's computer filter.
+    var agentComputers: [(id: String, title: String)] {
+        guard let agents else { return [] }
+        var out: [(id: String, title: String)] = [(pairing?.id ?? "", pairing?.title ?? agents.backend.displayName)]
+        for p in peerPairings where peerAgents[p.id].map({ $0.available != false }) == true { out.append((p.id, p.title)) }
+        return out
+    }
+
+    /// The other paired computers, in the order they were paired.
+    var peerPairings: [Pairing] {
+        #if DEBUG
+        if !devPeers.isEmpty { return devPeers }
+        #endif
+        return pairings.filter { $0.id != pairing?.id }
+    }
+
+    private func makeBackend(_ pairing: Pairing) -> any Backend {
+        let pairingId = pairing.id
+        let identity = BackendIdentity(deviceId: DeviceIdentity.id(for: pairing.link)) { [weak self] in
+            Task { @MainActor in self?.removedByMac(pairingId) }
+        }
+        return pairing.link.e2e
+            ? RelayBackend(origin: pairing.link.target, code: pairing.link.code, identity: identity)
+            : DirectBackend(base: pairing.link.target, identity: identity)
+    }
+
+    /// One agents link per other paired computer: started for each new
+    /// one, stopped for one forgotten or now on screen (it has the main
+    /// link then).
+    func syncPeerAgents() {
+        #if DEBUG
+        if !devPeers.isEmpty { return }
+        #endif
+        let want = Set(peerPairings.map(\.id))
+        for (id, model) in peerAgents where !want.contains(id) {
+            model.stop()
+            peerAgents[id] = nil
+            let b = peerBackends.removeValue(forKey: id)
+            Task { await b?.shutdown() }
+        }
+        for p in peerPairings where peerAgents[p.id] == nil {
+            let b = makeBackend(p)
+            let model = AgentsModel(backend: b, cache: AgentCache(pairing: p.id))
+            peerBackends[p.id] = b
+            peerAgents[p.id] = model
+            if let relay = b as? RelayBackend {
+                // Back, or moved between the relay and the LAN: dial now.
+                let onRoute: @Sendable (TunnelRoute?) -> Void = { [weak model] r in
+                    guard r != nil else { return }
+                    Task { @MainActor in model?.redialNow() }
+                }
+                Task { _ = await relay.tunnel.observeRoute(onRoute) }
+            }
+            model.start()
+            if let token = pushToken {
+                let body = Self.pushDeviceBody(token: token, link: p.link)
+                Task { _ = try? await b.post("/api/mobile/push-devices", json: body) }
+            }
+        }
+    }
+
+    /// The pairing a push came from when it isn't the computer on screen.
+    func peerPairing(pushKey mac: String?) -> Pairing? {
+        guard let mac, pairing?.pushKey != mac else { return nil }
+        return pairings.first { $0.pushKey == mac }
+    }
+
+    /// Foreground: each other computer's link is proved, or redialled.
+    private func resumePeers() {
+        for (id, model) in peerAgents {
+            if let relay = peerBackends[id] as? RelayBackend {
+                model.recheckIfUnavailable()
+                Task { await relay.tunnel.checkAlive() }
+            } else {
+                model.kick()
+            }
+        }
     }
 
     func disconnect() {
@@ -460,6 +582,7 @@ final class AppModel {
         Log.app.info("resume (backend \(self.backend == nil ? "absent" : "present"))")
         if backend == nil { connect(); return }
         resumedAt = .now
+        resumePeers()
         if backend is RelayBackend {
             // `checkAlive` below proves the tunnel or tears it down, and a
             // teardown ends the agents' socket so it redials on its own.
@@ -1035,9 +1158,36 @@ final class AppModel {
     /// Hand the Mac our token. Idempotent on the Mac's side, so it runs on
     /// every connection and every token change; the answer says whether a
     /// push can travel at all (relay tunnel, not LAN).
+    private static func pushDeviceBody(token: String, link: PairingLink) -> JSONValue {
+        #if DEBUG
+        let environment = "development"
+        #else
+        let environment = "production"
+        #endif
+        return .object([
+            "token": .string(token),
+            "platform": .string("ios"),
+            "environment": .string(environment),
+            "deviceName": .string(UIDevice.current.name),
+            "appVersion": .string(Bundle.main.versionString),
+            "deviceId": .string(DeviceIdentity.id(for: link)),
+        ])
+    }
+
+    /// The other paired computers get the token too: their agents' alerts
+    /// reach the phone whichever computer is on screen.
+    private func registerPushOnPeers() {
+        guard let token = pushToken else { return }
+        for p in peerPairings {
+            guard let b = peerBackends[p.id] else { continue }
+            let body = Self.pushDeviceBody(token: token, link: p.link)
+            Task { _ = try? await b.post("/api/mobile/push-devices", json: body) }
+        }
+    }
+
     private func registerPushDevice() {
+        registerPushOnPeers()
         guard let api, let token = pushToken, let link = pairing?.link else { return }
-        let deviceId = DeviceIdentity.id(for: link)
         pushRegistrationTask?.cancel()
         pushRegistrationTask = Task { [weak self] in
             #if DEBUG
@@ -1045,14 +1195,7 @@ final class AppModel {
             #else
             let environment = "production"
             #endif
-            let body: JSONValue = .object([
-                "token": .string(token),
-                "platform": .string("ios"),
-                "environment": .string(environment),
-                "deviceName": .string(UIDevice.current.name),
-                "appVersion": .string(Bundle.main.versionString),
-                "deviceId": .string(deviceId),
-            ])
+            let body = Self.pushDeviceBody(token: token, link: link)
             do {
                 let r = try await api.backend.post("/api/mobile/push-devices", json: body)
                 guard let self, !Task.isCancelled else { return }
@@ -1073,8 +1216,15 @@ final class AppModel {
     /// `replyFinishedAt`: the tap was on a "reply finished" notification
     /// delivered then.
     func open(threadId: String, mac: String? = nil, push: Bool = false, replyFinishedAt: Date? = nil) {
+        var threadId = threadId
         if let mac, pairing?.pushKey != mac, let other = pairings.first(where: { $0.pushKey == mac }) {
-            switchTo(other.id)
+            if threadId.hasPrefix(AgentRoute.panePrefix), peerAgents[other.id] != nil {
+                // Another computer's agent opens beside this one's, with
+                // no switch: the agents list holds every computer's.
+                threadId = AgentRoute.pane(HerdrScope.scoped(String(threadId.dropFirst(AgentRoute.panePrefix.count)), other.id))
+            } else {
+                switchTo(other.id)
+            }
         }
         let asked = Date()
         landOnAnswerAskedAt = asked
@@ -1424,6 +1574,13 @@ extension AppModel {
         self.models = models
         selectedModel = selected
         reasoningEffort = effort
+    }
+
+    func devUsePeer(_ pairing: Pairing, _ model: AgentsModel, snapshot: JSONValue?) {
+        devPeers.append(pairing)
+        if let snapshot { model.devShow(snapshot) }
+        peerAgents[pairing.id] = model
+        model.start()
     }
 
     func devUseAgents(_ model: AgentsModel, snapshot: JSONValue?) {

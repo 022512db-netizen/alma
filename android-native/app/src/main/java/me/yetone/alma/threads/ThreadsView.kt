@@ -626,7 +626,7 @@ fun ThreadsView(app: AppModel) {
                                     androidx.compose.ui.res.painterResource(me.yetone.alma.R.drawable.herdr_mark), "Agents",
                                     Modifier.size(24.dp), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(tint),
                                 )
-                                if (app.agents?.anyBlocked == true) {
+                                if (app.agentFleet()?.snapshot?.anyBlocked == true) {
                                     Box(Modifier.align(Alignment.TopEnd).offset(3.dp, (-2).dp).size(7.dp).clip(CircleShape).background(Sys.orange))
                                 }
                             }

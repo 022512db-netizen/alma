@@ -5,8 +5,13 @@ package me.yetone.alma.agents
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
+import androidx.compose.runtime.staticCompositionLocalOf
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
+
+/** The paired computer an agent page belongs to; null for the one on
+ *  screen. Its ids are that computer's own (AgentFleet.kt). */
+val LocalHerdrComputer = staticCompositionLocalOf<String?> { null }
 
 object AgentRoute {
     const val HOME = "herdr"
@@ -32,9 +37,20 @@ object AgentRoute {
         id == HOME || id == SPACES || id == ALL_AGENTS || id == BOARDS || isArchived(id) || id.startsWith(BOARD_PREFIX) ||
             id.startsWith(PANE_PREFIX) || id.startsWith(TAB_PREFIX) || id.startsWith(WS_PREFIX)
 
+    /** The computer a page's agent is on: null for the one on screen, else
+     *  the pairing scoping the id. */
+    fun computer(route: String): String? {
+        for (prefix in listOf(PANE_PREFIX, TAB_PREFIX, WS_PREFIX, ARCHIVED_PREFIX)) {
+            if (route.startsWith(prefix)) return HerdrScope.scopeOf(route.removePrefix(prefix))
+        }
+        return null
+    }
+
     @Composable
     fun Page(app: AppModel, id: String) {
-        CompositionLocalProvider(LocalApp provides app) {
+        /** The id a page's route names, as its own computer knows it. */
+        fun local(prefix: String) = HerdrScope.local(id.removePrefix(prefix))
+        CompositionLocalProvider(LocalApp provides app, LocalHerdrComputer provides computer(id)) {
             key(id) {
                 when {
                     id == HOME -> AgentsHomeView()
@@ -42,14 +58,16 @@ object AgentRoute {
                     id == ALL_AGENTS -> AllAgentsView()
                     id == BOARDS -> BoardsView()
                     id == ARCHIVED -> ArchivedChatsView()
-                    id.startsWith(ARCHIVED_PREFIX) -> ArchivedChatsView(workspaceID = id.removePrefix(ARCHIVED_PREFIX))
+                    // Another computer's archive as a whole: "@<pairing>/".
+                    id.startsWith(ARCHIVED_PREFIX) -> ArchivedChatsView(workspaceID = local(ARCHIVED_PREFIX).ifEmpty { null })
                     id.startsWith(BOARD_PREFIX) -> BoardView(boardId = id.removePrefix(BOARD_PREFIX))
+                    // The list's own page: it keeps the id as the merged list knows it.
                     id.startsWith(WS_PREFIX) -> AgentsHomeView(workspaceID = id.removePrefix(WS_PREFIX))
                     id.startsWith(PANE_PREFIX) -> {
-                        AgentPaneSeen(id.removePrefix(PANE_PREFIX))
-                        AgentPaneView(paneID = id.removePrefix(PANE_PREFIX))
+                        AgentPaneSeen(local(PANE_PREFIX))
+                        AgentPaneView(paneID = local(PANE_PREFIX))
                     }
-                    else -> AgentTabView(tabID = id.removePrefix(TAB_PREFIX))
+                    else -> AgentTabView(tabID = local(TAB_PREFIX))
                 }
             }
         }

@@ -214,6 +214,15 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  whole round trip back takes a few seconds; the page used to say
      *  "Reconnecting…" and lock its composer for each one. */
     var connected by mutableStateOf(false); private set
+
+    /** Design mockups and tests: [snap] as if the computer had sent it; not
+     *  [live], the computer isn't answering and this is last time's. */
+    internal fun devShow(snap: HerdrSnapshot, live: Boolean = true) {
+        snapshot = snap
+        available = true
+        connected = live
+        this.live = live
+    }
     private var dropTimer: Job? = null
     /** The backoff wait between dials; [redialNow] cuts it short. */
     @Volatile private var backoff: Job? = null

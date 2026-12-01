@@ -200,7 +200,11 @@ private const val UNLOCK_TIMEOUT_MS = 30_000L
 
 private const val SOUND_MUTED_KEY = "screen.soundMuted"
 
-class ScreenLiveModel(private val app: AppModel) {
+/** [computer]: another paired computer's screen, beside the one on screen
+ *  (its pairing's id); null for the computer on screen. */
+class ScreenLiveModel(private val app: AppModel, private val computer: String? = null) {
+    private val backend: me.yetone.alma.networking.Backend? get() = if (computer != null) app.backend(computer) else app.api?.backend
+
     /** The last JPEG frame of the display (dropped once video draws). */
     var frame: ImageBitmap? by mutableStateOf(null)
         private set
@@ -582,7 +586,7 @@ class ScreenLiveModel(private val app: AppModel) {
      *  localhost are; once the computer names the window it landed in, the
      *  picture is that window alone (the whole screen when it can't tell). */
     suspend fun openOnComputer(link: String): OpenLinkResult {
-        val backend = app.api?.backend ?: return OpenLinkResult.Failed("Not connected to the computer.")
+        val backend = backend ?: return OpenLinkResult.Failed("Not connected to the computer.")
         openingLink = link
         try {
             val r = try {
@@ -683,7 +687,7 @@ class ScreenLiveModel(private val app: AppModel) {
 
     private fun connect() {
         if (socketLoop != null) return
-        val backend = app.api?.backend ?: return
+        val backend = backend ?: return
         lastError = null
         socketLoop = app.scope.launch {
             // "Fit to phone screen" switched in Settings while the screen is open.
@@ -1177,7 +1181,7 @@ class ScreenLiveModel(private val app: AppModel) {
     /** This computer's login password, if the user chose to remember it: kept
      *  in the Keystore-sealed store on this phone and sent to the Mac only
      *  over the paired, end-to-end encrypted link. */
-    private val passwordKey: String? get() = app.pairing?.let { "screen-unlock.${it.id}" }
+    private val passwordKey: String? get() = (computer ?: app.pairing?.id)?.let { "screen-unlock.$it" }
 
     val hasRememberedPassword: Boolean get() = passwordKey?.let { Keychain.get(it) } != null
 

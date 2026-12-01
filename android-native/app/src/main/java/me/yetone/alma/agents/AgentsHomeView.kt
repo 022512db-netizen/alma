@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -123,6 +125,8 @@ fun AgentsHomeView(workspaceID: String? = null) {
     var spaceSort by remember { mutableStateOf(AgentSort.of(Defaults.string("agents.sortSpaces"))) }
     /** Every tab under its workspace instead of Working and Settled. */
     var byWorkspace by remember { mutableStateOf(Defaults.bool("agents.groupByWorkspace")) }
+    /** The one paired computer whose agents are listed, or empty for all. */
+    var computerFilter by remember { mutableStateOf(Defaults.string("agents.computer") ?: "") }
     var needsYouFolded by remember { mutableStateOf(Defaults.bool("agents.needsYouFolded")) }
     var workingFolded by remember { mutableStateOf(Defaults.bool("agents.workingFolded")) }
     var settledFolded by remember { mutableStateOf(Defaults.bool("agents.settledFolded")) }
@@ -194,7 +198,9 @@ fun AgentsHomeView(workspaceID: String? = null) {
         me.yetone.alma.support.PairingScoped.set(me.yetone.alma.support.PairingScoped.AGENT_WORKSPACE, app.pairing?.id, id)
     }
 
-    val agents = app.agents
+    // Every listed computer's agents as one (X: @Orz_C); a space's page
+    // lists its computer's whatever the filter.
+    val agents = app.agentFleet(if (workspaceID == null) computerFilter else null)
     val snapshot = agents?.snapshot ?: HerdrSnapshot.empty
     // Whether this computer has boards, for the More menu.
     LaunchedEffect(app.api) { if (app.boards.supported != true) app.boards.refresh(app.api) }
@@ -203,12 +209,12 @@ fun AgentsHomeView(workspaceID: String? = null) {
     fun current(s: HerdrSnapshot): HerdrWorkspace? = s.workspace(workspaceID ?: selected)
     // One workspace's archived count needs the list itself, read again
     // whenever the computer's total changes.
-    val archivedTotal = app.agents?.archivedCount ?: 0
+    val archivedTotal = agents?.archivedCount ?: 0
     val spaceShown = workspaceID ?: selected.ifEmpty { null }
-    LaunchedEffect(spaceShown != null, archivedTotal) {
-        val model = app.agents ?: return@LaunchedEffect
-        if (spaceShown == null || archivedTotal <= 0 || model.archive?.chats?.size == archivedTotal) return@LaunchedEffect
-        runCatching { model.loadArchive() }
+    LaunchedEffect(spaceShown, archivedTotal) {
+        val ws = spaceShown?.let { snapshot.workspace(it) } ?: return@LaunchedEffect
+        if (archivedTotal <= 0) return@LaunchedEffect
+        runCatching { agents?.loadArchive(ws) }
     }
     fun shown(s: HerdrSnapshot): List<HerdrWorkspace> = current(s)?.let { listOf(it) } ?: s.workspaces(spaceSort)
 
@@ -222,9 +228,11 @@ fun AgentsHomeView(workspaceID: String? = null) {
 
     // A chat closed on the computer, or whose time has come, leaves Later.
     LaunchedEffect(snapshot) {
-        if (agents?.live != true || !agents.herdrOnline || laterRaw.isEmpty()) return@LaunchedEffect
+        if (agents == null || laterRaw.isEmpty()) return@LaunchedEffect
         val now = java.time.Instant.now()
-        val kept = laterUntil.filter { snapshot.tab(it.key) != null && it.value > now }
+        // A chat goes only by its own computer's word: one not answering,
+        // or not listed, keeps its chats put off.
+        val kept = laterUntil.filter { it.value > now && (snapshot.tab(it.key) != null || !agents.isLive(it.key)) }
         if (kept != laterUntil) setLaterUntil(kept)
     }
     LaunchedEffect(Unit) {
@@ -258,7 +266,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
 
     /** Takes what a chat waits for out of Needs You, until it waits again. */
     fun handle(pane: HerdrPane) {
-        val model = app.agents ?: return
+        val model = agents ?: return
         Haptics.selection()
         val key = model.markHandled(pane) ?: return
         toast = UndoNote(L10n.tr("Marked as handled")) { model.unmarkHandled(key) }
@@ -266,7 +274,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
 
     /** Closes the chat's tab on the computer, kept under Archived to open again. */
     fun archive(pane: HerdrPane) {
-        val model = app.agents ?: return
+        val model = agents ?: return
         Haptics.selection()
         scope.launch {
             try {
@@ -318,7 +326,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
      *  folder of the workspace's first tab, then opens it as soon as the
      *  Mac reports the pane. */
     fun start(agent: AgentKind?, ws: HerdrWorkspace) {
-        val model = app.agents ?: return
+        val model = agents ?: return
         if (starting != null) return
         val cwd = snapshot.tabs(ws).firstOrNull()?.let { snapshot.panes(it).firstOrNull()?.cwd }
         Haptics.impact(Haptics.Impact.Light)
@@ -492,7 +500,11 @@ fun AgentsHomeView(workspaceID: String? = null) {
     }
     val hour24 = android.text.format.DateFormat.is24HourFormat(androidx.compose.ui.platform.LocalContext.current)
 
-    val titleText = current(snapshot)?.label ?: "Agents"
+    val computers = app.agentComputers
+    // The space shown, else the computer the list is filtered to.
+    val titleText = current(snapshot)?.label
+        ?: agents?.single?.title?.takeIf { workspaceID == null && computerFilter.isNotEmpty() && computers.size > 1 }
+        ?: "Agents"
     /** The list on screen is last time's while the computer isn't
      *  answering, and the title says so. */
     val linkNote: String? = when {
@@ -501,7 +513,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         agents.connected -> null
         else -> "Reconnecting…"
     }
-    val menuShown = workspaceID == null && snapshot.workspaces.size > 1
+    val menuShown = workspaceID == null && (snapshot.workspaces.size > 1 || computers.size > 1)
 
     AgentListPage(
         title = titleText,
@@ -530,6 +542,18 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 IosMenu(
                     spaceMenu, { spaceMenu = false },
                     buildList {
+                        // Several computers: which ones are listed, all by default.
+                        if (computers.size > 1) {
+                            val shownComputer = if (computers.any { it.first == computerFilter }) computerFilter else ""
+                            fun pick(id: String) {
+                                computerFilter = id
+                                Defaults.set("agents.computer", id)
+                                select("")
+                            }
+                            add(MenuItem("All Computers", "square.stack", checked = shownComputer == "") { pick("") })
+                            for ((id, title) in computers) add(MenuItem(title, "desktopcomputer", checked = shownComputer == id) { pick(id) })
+                            add(MenuItem.Divider)
+                        }
                         val currentID = current(snapshot)?.id ?: ""
                         add(MenuItem("All", checked = currentID == "") { select("") })
                         for (ws in snapshot.workspaces(spaceSort)) {
@@ -643,7 +667,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                             // agent is a nested `Menu` of the spaces.
                             if (ws != null) {
                                 listOf(MenuItem.Header("New Tab in ${ws.label}")) +
-                                    (agents?.startable ?: AgentKind.entries).map { agent -> MenuItem(agent.title, icon = { AgentMenuMark(agent) }) { start(agent, ws) } } +
+                                    (agents?.startable(ws.id) ?: AgentKind.entries).map { agent -> MenuItem(agent.title, icon = { AgentMenuMark(agent) }) { start(agent, ws) } } +
                                     listOf(MenuItem.Divider, MenuItem("Terminal", "terminal") { start(null, ws) })
                             } else {
                                 listOf(MenuItem.Header("New Tab")) + (agents?.startable ?: AgentKind.entries).map { agent ->
@@ -736,8 +760,9 @@ fun AgentsHomeView(workspaceID: String? = null) {
             this.item(key) { content() }
         }
         val setup = agents?.herdrSetup
-        if (agents?.herdrOnline == false && setup != null && setup.phase != HerdrSetup.Phase.Unsupported) {
-            item("offline") { CoreSetupRow(agents, setup) }
+        val one = agents?.single?.model
+        if (agents?.herdrOnline == false && setup != null && one != null && setup.phase != HerdrSetup.Phase.Unsupported) {
+            item("offline") { CoreSetupRow(one, setup) }
         } else if (agents?.herdrOnline == false) {
             item("offline") {
                 Column(Modifier.fillMaxWidth().padding(horizontal = HomeMargin, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -759,10 +784,14 @@ fun AgentsHomeView(workspaceID: String? = null) {
         @Composable
         fun tabRow(tab: HerdrTab, separator: Boolean, route: String = route(tab), snippet: String? = null, time: Boolean = false) {
             val waiting = if (later[tab.id] == null) agents?.needsYou?.firstOrNull { it.tabID == tab.id } else null
-            val pr = agents?.pr(tab)?.let { (pr, pane) -> PRTarget(pr, pane) }
+            // The pull request's pane as its own computer knows it, and that computer.
+            val prModel = agents?.pr(tab)?.let { (_, pane) -> agents.prModel(pane) }
+            val pr = agents?.pr(tab)?.let { (pr, pane) -> PRTarget(pr, pane.local, prModel) }
             TabListRow(
                 tab, snapshot,
                 separator = separator,
+                computer = agents?.computer(tab.id),
+                offline = agents?.many == true && agents.isOffline(tab.id),
                 muted = agents?.isMuted(tab) == true,
                 read = agents?.isReadDone(tab) == true,
                 note = note(tab),
@@ -773,7 +802,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 mute = muteItem(agents, tab, scope),
                 pin = pinItem(agents, tab),
                 // On a computer whose Alma archives, for an agent whose session opens again.
-                archive = if (agents?.archivedCount == null) null else HerdrArchive.archivablePane(snapshot, tab)?.let { p -> { archive(p) } },
+                archive = if (agents?.canArchive(tab.id) != true) null else HerdrArchive.archivablePane(snapshot, tab)?.let { p -> { archive(p) } },
                 // What you do with a chat that wants you: deal with it, or not yet.
                 leading = if (later[tab.id] != null) {
                     listOf(SwipeAction("Back to List", "arrow.uturn.backward", Sys.indigo) { setLater(tab, null) })
@@ -783,7 +812,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                         SwipeAction("Later", "clock", Sys.indigo) { snoozing = tab },
                     )
                 },
-                prItems = if (pr != null && agents != null) prMenuItems(pr, agents, scope, uri) { merging = it } else emptyList(),
+                prItems = if (pr != null && prModel != null) prMenuItems(pr, prModel, scope, uri) { merging = it } else emptyList(),
                 time = if (time) snapshot.lastActive(tab)?.let { AgentTimeSection.rowTime(it, clock, locale = uiLocale(), hour24 = hour24) } else null,
                 snippet = snippet,
                 query = query,
@@ -864,7 +893,14 @@ fun AgentsHomeView(workspaceID: String? = null) {
             }
         }
         if (byWorkspace) {
-            for (ws in shown(snapshot)) {
+            // By computer, then by workspace: each computer's name heads its
+            // first workspace.
+            val byComputer = agents?.byComputer(shown(snapshot)) ?: shown(snapshot)
+            val heads = agents?.computerHeads(byComputer).orEmpty()
+            for (ws in byComputer) {
+                heads[ws.id]?.let { computer ->
+                    item("computer-" + ws.id) { ComputerHeader(computer, offline = agents?.isOffline(ws.id) == true) }
+                }
                 item("ws-" + ws.id) {
                     val tabs = snapshot.tabs(ws, chatSort).filter { it.id !in pins && (editing || (later[it.id] == null && nest[it.id] == null)) }
                     // A lone workspace is already the title; its chats still get
@@ -874,7 +910,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                         if (editing && chatSort == AgentSort.Herdr) {
                             // Drag to reorder, in herdr's own order only.
                             AgentReorderRows(tabs, { it.id }, onMove = { from, offset ->
-                                val model = app.agents ?: return@AgentReorderRows
+                                val model = agents ?: return@AgentReorderRows
                                 Haptics.impact(Haptics.Impact.Light)
                                 scope.launch { runCatching { model.move(tabs[from], offset) } }
                             }) { tab -> TabRow(snapshot, tab, agents?.isMuted(tab) == true) }
@@ -974,13 +1010,12 @@ fun AgentsHomeView(workspaceID: String? = null) {
         // The chats archived to free the computer, at the very bottom: with
         // one workspace showing, only that workspace's.
         val space = current(snapshot)
-        val archived = if (space == null) agents?.archivedCount ?: 0
-        else agents?.archive?.chats?.count { it.isIn(space, snapshot) } ?: 0
+        val archived = agents?.archivedCount(space) ?: 0
         if (!editing && archived > 0) {
             item("archived") {
                 Column(Modifier.animateItem()) {
                     IosRow(
-                        onClick = { nav?.push(AgentRoute.archived(space?.id)) },
+                        onClick = { nav?.push(space?.let { AgentRoute.archived(it.id) } ?: agents?.archiveRoute ?: AgentRoute.ARCHIVED) },
                         separator = false, contentPadding = PaddingValues(horizontal = HomeMargin, vertical = 10.dp),
                     ) {
                         ListLinkRow("Archived", "archivebox", archived)
@@ -993,10 +1028,12 @@ fun AgentsHomeView(workspaceID: String? = null) {
         }
     }
 
-    if (creatingWorkspace && agents != null) {
-        NewWorkspaceSheet(agents, folders(snapshot), onDismiss = { creatingWorkspace = false }) { ws, pane ->
-            select(ws ?: selected)
-            if (pane != null) nav?.push(AgentRoute.pane(pane))
+    // On the computer on screen, or the one the list is filtered to.
+    val target = agents?.primary
+    if (creatingWorkspace && target != null) {
+        NewWorkspaceSheet(target.model, folders(target.model.snapshot), onDismiss = { creatingWorkspace = false }) { ws, pane ->
+            select(ws?.let { HerdrScope.scoped(it, target.scope) } ?: selected)
+            if (pane != null) nav?.push(AgentRoute.pane(HerdrScope.scoped(pane, target.scope)))
         }
     }
     // The close alert for a headless run: ALMA_DEV_CLOSE=1 (as the iOS screenshot build).
@@ -1007,7 +1044,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         }
     }
     TabDialogs(agents, renaming, { renaming = it }, newLabel, { newLabel = it }, closing, { closing = it }, startError, { startError = it })
-    PRMergeDialog(agents, merging) { merging = it }
+    PRMergeDialog(agents?.primary?.model, merging) { merging = it }
     archiveError?.let { e ->
         IosAlert("Couldn't archive the chat", e, listOf(AlertButton("OK", AlertButton.Role.Cancel)), onDismiss = { archiveError = null })
     }
@@ -1049,6 +1086,10 @@ internal fun TabListRow(
     /** The chat's own words a search matched, in place of the subtitle. */
     snippet: String? = null,
     query: String = "",
+    /** The computer it's on, when the list holds several. */
+    computer: String? = null,
+    /** That computer isn't answering: what the row shows is last time's. */
+    offline: Boolean = false,
 ) {
     var menu by remember { mutableStateOf(false) }
     val anchor = rememberContextMenuAnchor()
@@ -1068,7 +1109,7 @@ internal fun TabListRow(
                     // iOS: a 68pt row, the separator 18.7pt above the next title's ink.
                     separator = false, contentPadding = PaddingValues(start = HomeMargin, end = HomeMargin, top = 14.7.dp, bottom = 15.3.dp),
                 ) {
-                    TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query)
+                    TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query, computer, offline)
                     Spacer(Modifier.width(8.dp))
                     Disclosure()
                 }
@@ -1089,7 +1130,7 @@ internal fun TabListRow(
             anchor, previewBackground = Theme.Surface.background,
         ) {
             Row(Modifier.fillMaxSize().padding(horizontal = HomeMargin), verticalAlignment = Alignment.CenterVertically) {
-                TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query)
+                TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query, computer, offline)
                 Spacer(Modifier.width(8.dp))
                 Disclosure()
             }
@@ -1100,7 +1141,7 @@ internal fun TabListRow(
 /** The rename, close and start-failure dialogs of the agents list. */
 @Composable
 private fun TabDialogs(
-    agents: AgentsModel?,
+    agents: AgentFleet?,
     renaming: HerdrTab?,
     setRenaming: (HerdrTab?) -> Unit,
     newLabel: String,
@@ -1158,12 +1199,19 @@ internal fun RowScope.TabRow(
     time: String? = null,
     snippet: String? = null,
     query: String = "",
+    computer: String? = null,
+    offline: Boolean = false,
 ) {
     val panes = snapshot.panes(tab)
     val lead = panes.firstOrNull { it.agent != null } ?: panes.firstOrNull()
     val title = snapshot.title(tab)
     val status = if (read && tab.agentStatus == AgentStatus.Done) AgentStatus.Idle else tab.agentStatus
-    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    // Greyed: its state is the last the computer sent.
+    val grey by androidx.compose.animation.core.animateFloatAsState(if (offline) 1f else 0f, Motion.snappy(), label = "offline")
+    Row(
+        Modifier.weight(1f).graphicsLayer { alpha = 1f - 0.3f * grey }.then(if (offline) Modifier.offlineGrey() else Modifier),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         // Lines pitched at SF's height (1.193em), not trimmed to the font's: a trimmed
         // line takes a fallback font's height, so Chinese made rows taller than Latin.
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1193,6 +1241,11 @@ internal fun RowScope.TabRow(
                 )
             } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 AgentGlyph(lead?.agent, Sys.secondaryLabel)
+                if (computer != null) {
+                    // A quiet tag: whose agent it is, before what it does.
+                    T(if (offline) "$computer · " + L10n.tr("offline") else computer, IosFont.footnote.medium.pitch((13 * 1.193f).sp), Sys.secondaryLabel, maxLines = 1)
+                    T("·", IosFont.footnote.pitch((13 * 1.193f).sp), Sys.secondaryLabel, maxLines = 1)
+                }
                 T(tabSubtitle(tab, lead, panes.size, title), IosFont.footnote.pitch((13 * 1.193f).sp), Sys.secondaryLabel, maxLines = 1)
             }
         }
@@ -1204,14 +1257,14 @@ internal fun RowScope.TabRow(
  * Where the More menu's Archived goes: the workspace showing, when it has
  * archived chats, or all of them.
  */
-private fun archivedEntry(agents: AgentsModel?, snapshot: HerdrSnapshot, space: HerdrWorkspace?): Pair<String, Int>? {
+private fun archivedEntry(agents: AgentFleet?, snapshot: HerdrSnapshot, space: HerdrWorkspace?): Pair<String, Int>? {
     val total = agents?.archivedCount ?: 0
-    if (total <= 0) return null
+    if (agents == null || total <= 0) return null
     if (space != null) {
-        val n = agents?.archive?.chats?.count { it.isIn(space, snapshot) } ?: 0
+        val n = agents.archivedCount(space) ?: 0
         if (n > 0) return AgentRoute.archived(space.id) to n
     }
-    return AgentRoute.ARCHIVED to total
+    return agents.archiveRoute to total
 }
 
 /** The snippet with each word of the query in the text colour, bold. */
@@ -1522,14 +1575,16 @@ private data class InkDroplet(val phase: Double, val drift: Double, val bud: Dou
 fun AgentTabView(tabID: String) {
     val app = LocalApp.current ?: return
     val nav = LocalNav.current
-    val snapshot = app.agents?.snapshot ?: HerdrSnapshot.empty
+    val computer = LocalHerdrComputer.current
+    val agents = app.agents(computer)
+    val snapshot = agents?.snapshot ?: HerdrSnapshot.empty
     val tab = snapshot.tab(tabID)
     val panes = tab?.let { snapshot.panes(it) } ?: emptyList()
     AgentListPage(
         title = tab?.displayName ?: "Tab",
-        onRefresh = { app.agents?.kick() },
+        onRefresh = { agents?.kick() },
         overlay = {
-            if (tab == null && app.agents?.connected == true) ContentUnavailable("Tab closed", "rectangle.slash")
+            if (tab == null && agents?.connected == true) ContentUnavailable("Tab closed", "rectangle.slash")
         },
     ) {
         if (panes.isNotEmpty()) {
@@ -1537,7 +1592,7 @@ fun AgentTabView(tabID: String) {
                 IosSection {
                     panes.forEachIndexed { i, pane ->
                         key(pane.id) {
-                            IosRow(onClick = { nav?.push(AgentRoute.pane(pane.id)) }, separator = i < panes.lastIndex) {
+                            IosRow(onClick = { nav?.push(AgentRoute.pane(HerdrScope.scoped(pane.id, computer))) }, separator = i < panes.lastIndex) {
                                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Column(Modifier.weight(1f)) {
                                         T(pane.displayName, IosFont.body, Theme.Text.primary, maxLines = 1)
@@ -1546,7 +1601,7 @@ fun AgentTabView(tabID: String) {
                                             me.yetone.alma.design.PathLine(pane.shortCwd ?: "", IosFont.caption, Theme.Text.secondary)
                                         }
                                     }
-                                    if (pane.agent != null) StatusAccessory(LocalApp.current?.agents?.shownStatus(pane) ?: pane.agentStatus)
+                                    if (pane.agent != null) StatusAccessory(agents?.shownStatus(pane) ?: pane.agentStatus)
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 Disclosure()
@@ -1792,9 +1847,8 @@ private fun HomeSeparator(modifier: Modifier = Modifier) =
 
 /** Stops or restarts notifications from a space's agents; nothing on a
  *  computer whose Alma can't (2bdb622a). */
-private fun muteItem(agents: AgentsModel?, ws: HerdrWorkspace, scope: kotlinx.coroutines.CoroutineScope): MenuItem? {
-    val muted = agents?.muted ?: return null
-    val on = ws.ids.any { it in muted }
+private fun muteItem(agents: AgentFleet?, ws: HerdrWorkspace, scope: kotlinx.coroutines.CoroutineScope): MenuItem? {
+    val on = agents?.spaceMuted(ws) ?: return null
     return MenuItem(if (on) "Unmute ${ws.label}" else "Mute ${ws.label}", if (on) "bell" else "bell.slash") {
         Haptics.selection()
         scope.launch {
@@ -1804,8 +1858,8 @@ private fun muteItem(agents: AgentsModel?, ws: HerdrWorkspace, scope: kotlinx.co
 }
 
 /** Pin or Unpin, on a computer whose Alma keeps the pins. */
-private fun pinItem(agents: AgentsModel?, tab: HerdrTab): MenuItem? {
-    if (agents?.pinned == null) return null
+private fun pinItem(agents: AgentFleet?, tab: HerdrTab): MenuItem? {
+    if (agents == null || !agents.keepsPins(tab.id)) return null
     val on = agents.isPinned(tab)
     return MenuItem(if (on) "Unpin" else "Pin", if (on) "pin.slash" else "pin") {
         Haptics.selection()
@@ -1814,9 +1868,8 @@ private fun pinItem(agents: AgentsModel?, tab: HerdrTab): MenuItem? {
 }
 
 /** The same for one tab, on a computer whose Alma mutes tabs (4777e36a). */
-private fun muteItem(agents: AgentsModel?, tab: HerdrTab, scope: kotlinx.coroutines.CoroutineScope): MenuItem? {
-    val muted = agents?.mutedTabs ?: return null
-    val on = tab.id in muted
+private fun muteItem(agents: AgentFleet?, tab: HerdrTab, scope: kotlinx.coroutines.CoroutineScope): MenuItem? {
+    val on = agents?.tabMuted(tab) ?: return null
     return MenuItem(if (on) "Unmute Tab" else "Mute Tab", if (on) "bell" else "bell.slash") {
         Haptics.selection()
         scope.launch {
@@ -2020,5 +2073,34 @@ private fun CoreSetupRow(agents: AgentsModel, setup: HerdrSetup) {
                 if (missing) agents.installCore() else agents.startCore()
             }
         }
+    }
+}
+
+
+/** A computer's name over its workspaces, when the list is by workspace
+ *  and holds several computers. */
+@Composable
+private fun ComputerHeader(title: String, offline: Boolean = false) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = HomeMargin, end = HomeMargin, top = 6.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Sym("desktopcomputer", IosFont.subheadline.semibold, Theme.Text.primary)
+        T(title, IosFont.subheadline.semibold, Theme.Text.primary, maxLines = 1)
+        if (offline) T("Offline", IosFont.subheadline, Theme.Text.secondary, maxLines = 1)
+    }
+}
+
+/** Drains the colour from an offline computer's row, as iOS's `.grayscale(1)`. */
+private val offlinePaint = androidx.compose.ui.graphics.Paint().apply {
+    colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) })
+}
+
+private fun Modifier.offlineGrey(): Modifier = drawWithContent {
+    drawIntoCanvas { c ->
+        c.saveLayer(androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset.Zero, size), offlinePaint)
+        drawContent()
+        c.restore()
     }
 }

@@ -288,6 +288,11 @@ struct ScreenFullPage: Equatable {
 @MainActor @Observable
 final class ScreenLiveModel: Identifiable {
     private unowned let app: AppModel
+    /// Another paired computer's screen, beside the one on screen: its
+    /// link, and its pairing's id. Nil: the computer on screen.
+    @ObservationIgnored private let otherBackend: (any Backend)?
+    @ObservationIgnored private let otherPairing: String?
+    private var backend: (any Backend)? { otherBackend ?? app.api?.backend }
 
     /// The last JPEG frame of the display (dropped once video draws).
     private(set) var frame: UIImage?
@@ -597,8 +602,10 @@ final class ScreenLiveModel: Identifiable {
     @ObservationIgnored private var scrollFlush: Task<Void, Never>?
     @ObservationIgnored private var moveFlush: Task<Void, Never>?
 
-    init(app: AppModel) {
+    init(app: AppModel, computer: String? = nil) {
         self.app = app
+        otherPairing = computer
+        otherBackend = computer.flatMap { app.backend(on: $0) }
         // In the background the picture is not seen: the Mac drops to a
         // few frames a second instead of streaming at full rate.
         let center = NotificationCenter.default
@@ -731,7 +738,7 @@ final class ScreenLiveModel: Identifiable {
     /// the picture is that window alone (the whole desktop when it can't
     /// tell). `.unsupported`: the Mac's Alma predates it.
     func openOnComputer(_ link: URL) async -> OpenLinkResult {
-        guard let backend = app.api?.backend else { return .failed(String(localized: "Not connected to the computer.")) }
+        guard let backend else { return .failed(String(localized: "Not connected to the computer.")) }
         openingLink = link
         defer { if openingLink == link { openingLink = nil } }
         let r: HTTPResponse
@@ -902,7 +909,7 @@ final class ScreenLiveModel: Identifiable {
     }
 
     private func connect() {
-        guard socketLoop == nil, let backend = app.api?.backend else { return }
+        guard socketLoop == nil, let backend else { return }
         lastError = nil
         socketLoop = Task { [weak self] in
             var attempt = 0
@@ -1428,7 +1435,7 @@ final class ScreenLiveModel: Identifiable {
     /// chose to remember it. It stays on this phone and travels to the Mac
     /// only over the paired, end-to-end encrypted link.
     private var passwordKey: String? {
-        app.pairing.map { "screen-unlock.\($0.id)" }
+        (otherPairing ?? app.pairing?.id).map { "screen-unlock.\($0)" }
     }
 
     var hasRememberedPassword: Bool {

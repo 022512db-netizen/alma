@@ -76,7 +76,12 @@ private fun prLabel(pr: HerdrPR): String = when (pr.state) {
 }
 
 /** A PR and the pane whose folder is on it: what the actions act on. */
-data class PRTarget(val pr: HerdrPR, val pane: HerdrPane) {
+data class PRTarget(
+    val pr: HerdrPR,
+    val pane: HerdrPane,
+    /** The pane's computer, when the list holds several; the pane is as it knows it. */
+    val agents: AgentsModel? = null,
+) {
     val id: String get() = "${pane.id}#${pr.number}"
 }
 
@@ -99,7 +104,7 @@ fun prMenuItems(
             Haptics.selection()
             scope.launch {
                 try {
-                    agents.fixCI(pr, target.pane)
+                    (target.agents ?: agents).fixCI(pr, target.pane)
                     Haptics.notify(Haptics.Notify.Success)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -126,7 +131,7 @@ fun PRMergeDialog(agents: AgentsModel?, merging: PRTarget?, setMerging: (PRTarge
                 AlertButton("Merge") {
                     scope.launch {
                         try {
-                            agents?.mergePR(target.pr, target.pane)
+                            (target.agents ?: agents)?.mergePR(target.pr, target.pane)
                             Haptics.notify(Haptics.Notify.Success)
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e

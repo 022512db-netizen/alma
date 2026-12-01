@@ -66,9 +66,14 @@ extension AppModel {
     func perform(_ action: AgentNotificationAction, on info: PushInfo, text: String?) async {
         guard let paneID = info.paneId else { return }
         Log.app.info("notification action \(action.rawValue) → pane \(paneID)")
-        // Another paired Mac's agent: not switched to from the background.
+        // Another paired computer's agent: answered over its own link,
+        // which stays up beside the one on screen.
+        var agents = self.agents
         if let mac = info.mac, let key = pairing?.pushKey, key != mac {
-            return Self.couldNotAnswer(info, String(localized: "It's on another device. Open Alma to answer."))
+            guard let peer = peerPairing(pushKey: mac).flatMap({ peerAgents[$0.id] }) else {
+                return Self.couldNotAnswer(info, String(localized: "It's on another device. Open Alma to answer."))
+            }
+            agents = peer
         }
         resume()
         guard let agents else { return Self.couldNotAnswer(info, String(localized: "Alma isn't paired with this device.")) }

@@ -1,0 +1,283 @@
+// Every paired computer's agents in one list (X: @Orz_C): the phone stays
+// connected to each, and the agents page lists them together. The computer
+// on screen keeps herdr's own ids; another computer's are scoped
+// "@<pairing>/<id>", so the same tab id on two computers stays two rows,
+// and a route says whose agent it opens. As AgentFleet.swift on iOS.
+
+package me.yetone.alma.agents
+
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+
+object HerdrScope {
+    /** An id as the merged list knows it: as is for the computer on screen. */
+    fun scoped(id: String, scope: String?): String = if (scope == null) id else "@$scope/$id"
+
+    /** Whose an id is (null: the computer on screen) and the computer's own id. */
+    fun split(id: String): Pair<String?, String> {
+        if (!id.startsWith("@")) return null to id
+        val slash = id.indexOf('/')
+        if (slash < 0) return null to id
+        return id.substring(1, slash) to id.substring(slash + 1)
+    }
+
+    fun scopeOf(id: String): String? = split(id).first
+    fun local(id: String): String = split(id).second
+}
+
+fun HerdrWorkspace.scoped(scope: String?): HerdrWorkspace =
+    if (scope == null) this else copy(id = HerdrScope.scoped(id, scope), also = also.map { HerdrScope.scoped(it, scope) })
+
+val HerdrWorkspace.local: HerdrWorkspace
+    get() = copy(id = HerdrScope.local(id), also = also.map(HerdrScope::local))
+
+fun HerdrTab.scoped(scope: String?): HerdrTab =
+    if (scope == null) this else copy(id = HerdrScope.scoped(id, scope), workspaceID = HerdrScope.scoped(workspaceID, scope))
+
+val HerdrTab.local: HerdrTab
+    get() = copy(id = HerdrScope.local(id), workspaceID = HerdrScope.local(workspaceID))
+
+fun HerdrPane.scoped(scope: String?): HerdrPane =
+    if (scope == null) this
+    else copy(id = HerdrScope.scoped(id, scope), workspaceID = HerdrScope.scoped(workspaceID, scope), tabID = HerdrScope.scoped(tabID, scope))
+
+val HerdrPane.local: HerdrPane
+    get() = copy(id = HerdrScope.local(id), workspaceID = HerdrScope.local(workspaceID), tabID = HerdrScope.local(tabID))
+
+fun HerdrSnapshot.scoped(scope: String?): HerdrSnapshot =
+    if (scope == null) this
+    else copy(workspaces = workspaces.map { it.scoped(scope) }, tabs = tabs.map { it.scoped(scope) }, panes = panes.map { it.scoped(scope) })
+
+/** Several computers' snapshots as one, each in its own scope, in order. */
+fun mergedSnapshot(parts: List<Pair<String?, HerdrSnapshot>>): HerdrSnapshot {
+    if (parts.size == 1) return parts[0].second.scoped(parts[0].first)
+    val scoped = parts.map { (scope, s) -> s.scoped(scope) }
+    return HerdrSnapshot(
+        version = parts.firstOrNull()?.second?.version,
+        workspaces = scoped.flatMap { it.workspaces },
+        tabs = scoped.flatMap { it.tabs },
+        panes = scoped.flatMap { it.panes },
+    )
+}
+
+/**
+ * The agents of the computers the list shows, read as one: each read is the
+ * computers' own, merged; each action goes to the computer the tab or pane is
+ * on, with its own ids. Its names follow AgentsModel's, so the list reads
+ * either.
+ */
+class AgentFleet(val members: List<Member>) {
+    class Member(
+        /** The pairing's id. */
+        val id: String,
+        val title: String,
+        val model: AgentsModel,
+        /** null for the computer on screen, whose ids stay as they are. */
+        val scope: String?,
+    )
+
+    /** Every listed computer's workspaces, tabs and panes, in the members' order. */
+    val snapshot: HerdrSnapshot = mergedSnapshot(members.map { it.scope to it.model.snapshot })
+
+    /** More than one computer listed: each row says whose it is. */
+    val many: Boolean get() = members.size > 1
+    /** The one computer listed. */
+    val single: Member? get() = members.singleOrNull()
+    /** The computer on screen, when listed. */
+    val here: Member? get() = members.firstOrNull { it.scope == null }
+    /** The computer on screen, when listed; else the one listed. */
+    val primary: Member? get() = here ?: single
+
+    fun member(id: String): Member? {
+        val scope = HerdrScope.scopeOf(id)
+        return members.firstOrNull { it.scope == scope }
+    }
+
+    /** The computer's name for a row, when the list holds several. */
+    fun computer(id: String): String? = if (many) member(id)?.title else null
+
+    /** The computer isn't answering: its rows are last time's. */
+    fun isOffline(id: String): Boolean {
+        val m = member(id) ?: return false
+        return !m.model.connected || !m.model.herdrOnline
+    }
+
+    val connected: Boolean get() = members.any { it.model.connected }
+    val live: Boolean get() = members.any { it.model.live }
+    val herdrOnline: Boolean get() = members.isEmpty() || members.any { it.model.herdrOnline }
+    val herdrOfflineReason: String? get() = single?.model?.herdrOfflineReason
+    val herdrSetup: HerdrSetup? get() = single?.model?.herdrSetup
+
+    val needsYou: List<HerdrPane>
+        // Stable: each computer's own order within an urgency.
+        get() = members.flatMap { m -> m.model.needsYou.map { it.scoped(m.scope) } }.sortedBy { it.urgency }
+
+    val doneUnread: List<HerdrPane>
+        get() = members.flatMap { m -> m.model.doneUnread.map { it.scoped(m.scope) } }
+            .sortedByDescending { it.lastActive ?: java.time.Instant.MIN }
+
+    val handled: Set<String>
+        get() = members.flatMap { m -> m.model.handled.map { HerdrScope.scoped(it, m.scope) } }.toSet()
+
+    /** null when no computer listed keeps pins (older Alma everywhere). */
+    val pinned: List<String>?
+        get() {
+            val keeping = members.filter { it.model.pinned != null }
+            if (keeping.isEmpty()) return null
+            return keeping.flatMap { m -> m.model.pinned.orEmpty().map { HerdrScope.scoped(it, m.scope) } }
+        }
+
+    val swarmUnder: Map<String, String>
+        get() = buildMap {
+            for (m in members) for ((k, v) in m.model.swarmUnder) put(HerdrScope.scoped(k, m.scope), HerdrScope.scoped(v, m.scope))
+        }
+
+    val startable: List<AgentKind>
+        get() {
+            val all = members.flatMap { it.model.startable }.toSet()
+            return AgentKind.entries.filter { it in all }.ifEmpty { AgentKind.entries }
+        }
+
+    fun startable(workspaceID: String): List<AgentKind> = member(workspaceID)?.model?.startable ?: startable
+
+    /** Every muted space, as the list knows them; null where no computer mutes. */
+    val muted: Set<String>?
+        get() {
+            val muting = members.filter { it.model.muted != null }
+            if (muting.isEmpty()) return null
+            return muting.flatMap { m -> m.model.muted.orEmpty().map { HerdrScope.scoped(it, m.scope) } }.toSet()
+        }
+
+    // Per row
+
+    fun shownStatus(pane: HerdrPane): AgentStatus = member(pane.id)?.model?.shownStatus(pane.local) ?: pane.agentStatus
+
+    fun isReadDone(tab: HerdrTab): Boolean = member(tab.id)?.model?.isReadDone(tab.local) ?: false
+
+    fun isMuted(tab: HerdrTab): Boolean = member(tab.id)?.model?.isMuted(tab.local) == true
+
+    /** Mute state of a tab; null where its Alma mutes only spaces. */
+    fun tabMuted(tab: HerdrTab): Boolean? = member(tab.id)?.model?.mutedTabs?.let { HerdrScope.local(tab.id) in it }
+
+    /** Mute state of a space; null where its Alma can't mute. */
+    fun spaceMuted(ws: HerdrWorkspace): Boolean? {
+        val muted = member(ws.id)?.model?.muted ?: return null
+        return ws.local.ids.any { it in muted }
+    }
+
+    /** Whether the computer of this tab keeps its pins. */
+    fun keepsPins(tabID: String): Boolean = member(tabID)?.model?.pinned != null
+
+    fun isPinned(tab: HerdrTab): Boolean = member(tab.id)?.model?.isPinned(tab.local) == true
+
+    /** The pull request a tab's folder is on, its pane as the list knows it. */
+    fun pr(tab: HerdrTab): Pair<HerdrPR, HerdrPane>? {
+        val m = member(tab.id) ?: return null
+        val (pr, pane) = m.model.pr(tab.local) ?: return null
+        return pr to pane.scoped(m.scope)
+    }
+
+    /** The computer a PR's pane is on, to merge it or fix its CI there. */
+    fun prModel(pane: HerdrPane): AgentsModel? = member(pane.id)?.model
+
+    // Archived chats
+
+    /** How many chats every computer listed keeps archived; null when none archives. */
+    val archivedCount: Int?
+        get() {
+            val counts = members.mapNotNull { it.model.archivedCount }
+            return if (counts.isEmpty()) null else counts.sum()
+        }
+
+    /** Archived chats of a space (null: of every computer listed). */
+    fun archivedCount(ws: HerdrWorkspace?): Int? {
+        if (ws == null) return archivedCount
+        val m = member(ws.id) ?: return null
+        if (m.model.archivedCount == null) return null
+        val local = ws.local
+        return m.model.archive?.chats?.count { it.isIn(local, m.model.snapshot) } ?: 0
+    }
+
+    /** Reads a space's computer's archived list, for its count. */
+    suspend fun loadArchive(ws: HerdrWorkspace) {
+        val m = member(ws.id) ?: return
+        val total = m.model.archivedCount ?: return
+        if (total <= 0 || m.model.archive?.chats?.size == total) return
+        m.model.loadArchive()
+    }
+
+    /** Where every archived chat is listed: the one computer that has some,
+     *  as its own page; else the computer on screen's. */
+    val archiveRoute: String
+        get() {
+            val having = members.filter { (it.model.archivedCount ?: 0) > 0 }
+            val scope = having.singleOrNull()?.scope ?: return AgentRoute.ARCHIVED
+            return AgentRoute.ARCHIVED_PREFIX + HerdrScope.scoped("", scope)
+        }
+
+    /** The first space of each computer, with the computer's name, when the
+     *  list holds several: where its heading goes. */
+    fun computerHeads(spaces: List<HerdrWorkspace>): Map<String, String> {
+        if (!many) return emptyMap()
+        val seen = HashSet<String>()
+        val out = HashMap<String, String>()
+        for (ws in spaces) {
+            if (seen.add(HerdrScope.scopeOf(ws.id) ?: "")) member(ws.id)?.let { out[ws.id] = it.title }
+        }
+        return out
+    }
+
+    /** Spaces grouped by computer, in the members' order, each computer's in
+     *  the order given. */
+    fun byComputer(spaces: List<HerdrWorkspace>): List<HerdrWorkspace> {
+        if (!many) return spaces
+        val rank = members.mapIndexed { i, m -> (m.scope ?: "") to i }.toMap()
+        return spaces.withIndex().sortedWith(compareBy({ rank[HerdrScope.scopeOf(it.value.id) ?: ""] ?: 0 }, { it.index })).map { it.value }
+    }
+
+    // Actions, each on the computer it belongs to
+
+    fun markHandled(pane: HerdrPane): String? {
+        val m = member(pane.id) ?: return null
+        return m.model.markHandled(pane.local)?.let { HerdrScope.scoped(it, m.scope) }
+    }
+
+    fun unmarkHandled(key: String) { member(key)?.model?.unmarkHandled(HerdrScope.local(key)) }
+
+    fun setPinned(tab: HerdrTab, on: Boolean) { member(tab.id)?.model?.setPinned(tab.local, on) }
+
+    /** Whether the computer of this id is answering with its own snapshot:
+     *  what the phone keeps about its tabs can be tidied. */
+    fun isLive(id: String): Boolean {
+        val m = member(id) ?: return false
+        return m.model.live && m.model.herdrOnline
+    }
+
+    suspend fun setMuted(tab: HerdrTab, on: Boolean) { member(tab.id)?.model?.setMuted(tab.local, on) }
+    suspend fun setMuted(ws: HerdrWorkspace, on: Boolean) { member(ws.id)?.model?.setMuted(ws.local, on) }
+    suspend fun rename(tab: HerdrTab, label: String) { member(tab.id)?.model?.rename(tab.local, label) }
+    suspend fun close(tab: HerdrTab) { member(tab.id)?.model?.close(tab.local) }
+    suspend fun move(tab: HerdrTab, offset: Int) { member(tab.id)?.model?.move(tab.local, offset) }
+
+    fun canArchive(id: String): Boolean = member(id)?.model?.archivedCount != null
+
+    suspend fun archiveChat(pane: HerdrPane) { member(pane.id)?.model?.archiveChat(pane.local) }
+
+    /** Starts an agent in a new tab of the workspace, on its computer; the
+     *  new pane's id as the list knows it. */
+    suspend fun newAgentTab(ws: HerdrWorkspace, cwd: String?, agent: AgentKind?): String? {
+        val m = member(ws.id) ?: return null
+        return m.model.newAgentTab(ws.local, cwd, agent)?.let { HerdrScope.scoped(it, m.scope) }
+    }
+
+    fun kick() { for (m in members) m.model.kick() }
+    fun refreshAgents() { for (m in members) m.model.refreshAgents() }
+
+    /** The chats' own words, asked of every computer listed at once. */
+    suspend fun searchChats(query: String): Map<String, String> = coroutineScope {
+        val asks = members.map { m -> m.scope to async { m.model.searchChats(query) } }
+        val out = LinkedHashMap<String, String>()
+        for ((scope, ask) in asks) for ((k, v) in ask.await()) out.putIfAbsent(HerdrScope.scoped(k, scope), v)
+        out
+    }
+}

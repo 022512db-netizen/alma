@@ -149,7 +149,9 @@ object AgentNotifications {
      */
     fun postRemote(paneId: String, title: String, body: String, category: String?, screen: String?, mac: String?) {
         val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-        if (foreground && AlmaApplication.app.agents?.visiblePane == paneId) return
+        val app = AlmaApplication.app
+        val model = app.peerPairing(mac)?.let { app.peerAgents[it.id] } ?: app.agents
+        if (foreground && model?.visiblePane == paneId) return
         val actions = when (category) {
             "herdr.blocked" -> if (screen != null) "blocked" else null
             "herdr.done" -> "done"
@@ -230,8 +232,14 @@ object AgentNotifications {
             remove(setOf(paneID))
             val app = AlmaApplication.app
             val key = app.pairing?.pushKey
-            if (mac != null && key != null && key != mac) return@launch couldNotAnswer(paneID, mac, "It's on another device. Open Alma to answer.")
-            val agents = app.agents ?: return@launch couldNotAnswer(paneID, mac, "Alma isn't paired with this device.")
+            // Another paired computer's agent: answered over its own link,
+            // which stays up beside the one on screen.
+            var agents = app.agents
+            if (mac != null && key != null && key != mac) {
+                agents = app.peerPairing(mac)?.let { app.peerAgents[it.id] }
+                    ?: return@launch couldNotAnswer(paneID, mac, "It's on another device. Open Alma to answer.")
+            }
+            if (agents == null) return@launch couldNotAnswer(paneID, mac, "Alma isn't paired with this device.")
             // The tunnel may have died while the phone slept: one more go.
             for (attempt in 0 until 2) {
                 try {

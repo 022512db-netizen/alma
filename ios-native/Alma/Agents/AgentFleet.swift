@@ -1,0 +1,343 @@
+// Every paired computer's agents in one list (X: @Orz_C): the phone stays
+// connected to each, and the agents page lists them together. The computer
+// on screen keeps herdr's own ids; another computer's are scoped
+// "@<pairing>/<id>", so the same tab id on two computers stays two rows,
+// and a route says whose agent it opens.
+
+import Foundation
+
+enum HerdrScope {
+    /// An id as the merged list knows it: as is for the computer on screen.
+    static func scoped(_ id: String, _ scope: String?) -> String {
+        guard let scope else { return id }
+        return "@\(scope)/\(id)"
+    }
+
+    /// Whose an id is (nil: the computer on screen) and the computer's own id.
+    static func split(_ id: String) -> (scope: String?, local: String) {
+        guard id.hasPrefix("@"), let slash = id.firstIndex(of: "/") else { return (nil, id) }
+        return (String(id[id.index(after: id.startIndex)..<slash]), String(id[id.index(after: slash)...]))
+    }
+
+    static func local(_ id: String) -> String { split(id).local }
+}
+
+extension HerdrWorkspace {
+    func scoped(_ scope: String?) -> HerdrWorkspace {
+        guard scope != nil else { return self }
+        var w = self
+        w.id = HerdrScope.scoped(id, scope)
+        w.also = also.map { HerdrScope.scoped($0, scope) }
+        return w
+    }
+
+    var local: HerdrWorkspace {
+        var w = self
+        w.id = HerdrScope.local(id)
+        w.also = also.map(HerdrScope.local)
+        return w
+    }
+}
+
+extension HerdrTab {
+    func scoped(_ scope: String?) -> HerdrTab {
+        guard scope != nil else { return self }
+        var t = self
+        t.id = HerdrScope.scoped(id, scope)
+        t.workspaceID = HerdrScope.scoped(workspaceID, scope)
+        return t
+    }
+
+    var local: HerdrTab {
+        var t = self
+        t.id = HerdrScope.local(id)
+        t.workspaceID = HerdrScope.local(workspaceID)
+        return t
+    }
+}
+
+extension HerdrPane {
+    func scoped(_ scope: String?) -> HerdrPane {
+        guard scope != nil else { return self }
+        var p = self
+        p.id = HerdrScope.scoped(id, scope)
+        p.workspaceID = HerdrScope.scoped(workspaceID, scope)
+        p.tabID = HerdrScope.scoped(tabID, scope)
+        return p
+    }
+
+    var local: HerdrPane {
+        var p = self
+        p.id = HerdrScope.local(id)
+        p.workspaceID = HerdrScope.local(workspaceID)
+        p.tabID = HerdrScope.local(tabID)
+        return p
+    }
+}
+
+extension HerdrSnapshot {
+    func scoped(_ scope: String?) -> HerdrSnapshot {
+        guard scope != nil else { return self }
+        var s = self
+        s.workspaces = workspaces.map { $0.scoped(scope) }
+        s.tabs = tabs.map { $0.scoped(scope) }
+        s.panes = panes.map { $0.scoped(scope) }
+        return s
+    }
+
+    /// Several computers' snapshots as one, each in its own scope, in order.
+    static func merged(_ parts: [(scope: String?, snapshot: HerdrSnapshot)]) -> HerdrSnapshot {
+        guard parts.count != 1 else { return parts[0].snapshot.scoped(parts[0].scope) }
+        var out = HerdrSnapshot()
+        out.version = parts.first?.snapshot.version
+        for part in parts {
+            let s = part.snapshot.scoped(part.scope)
+            out.workspaces += s.workspaces
+            out.tabs += s.tabs
+            out.panes += s.panes
+        }
+        return out
+    }
+}
+
+/// The agents of the computers the list shows, read as one: each read is
+/// the computers' own, merged; each action goes to the computer the tab or
+/// pane is on, with its own ids.
+@MainActor
+struct AgentFleet {
+    struct Member {
+        /// The pairing's id.
+        let id: String
+        let title: String
+        let model: AgentsModel
+        /// nil for the computer on screen, whose ids stay as they are.
+        let scope: String?
+    }
+
+    let members: [Member]
+
+    init(_ members: [Member]) { self.members = members }
+
+    /// Every listed computer's workspaces, tabs and panes, in the members'
+    /// order. Merged on each read: a page reads it once per update.
+    var snapshot: HerdrSnapshot { .merged(members.map { ($0.scope, $0.model.snapshot) }) }
+
+    /// More than one computer listed: each row says whose it is.
+    var many: Bool { members.count > 1 }
+    /// The one computer listed.
+    var single: Member? { members.count == 1 ? members[0] : nil }
+    /// The computer on screen, when listed.
+    var here: Member? { members.first { $0.scope == nil } }
+    /// The computer on screen, when listed; else the one listed.
+    var primary: Member? { here ?? single }
+
+    func member(for id: String) -> Member? {
+        let scope = HerdrScope.split(id).scope
+        return members.first { $0.scope == scope }
+    }
+
+    /// The computer's name for a row, when the list holds several.
+    func computer(of id: String) -> String? { many ? member(for: id)?.title : nil }
+
+    /// The computer isn't answering: its rows are last time's.
+    func isOffline(_ id: String) -> Bool {
+        guard let m = member(for: id) else { return false }
+        return !m.model.connected || !m.model.herdrOnline
+    }
+
+    var connected: Bool { members.contains { $0.model.connected } }
+    var herdrOnline: Bool { members.isEmpty || members.contains { $0.model.herdrOnline } }
+    var herdrOfflineReason: String? { single?.model.herdrOfflineReason }
+    var herdrSetup: HerdrSetup? { single?.model.herdrSetup }
+
+    var needsYou: [HerdrPane] {
+        // Stable: each computer's own order within an urgency.
+        let all = members.flatMap { m in m.model.needsYou.map { $0.scoped(m.scope) } }
+        return all.enumerated().sorted { ($0.element.urgency, $0.offset) < ($1.element.urgency, $1.offset) }.map(\.element)
+    }
+
+    var doneUnread: [HerdrPane] {
+        members.flatMap { m in m.model.doneUnread.map { $0.scoped(m.scope) } }
+            .sorted { ($0.lastActive ?? .distantPast) > ($1.lastActive ?? .distantPast) }
+    }
+
+    var handled: Set<String> {
+        Set(members.flatMap { m in m.model.handled.map { HerdrScope.scoped($0, m.scope) } })
+    }
+
+    /// nil when no computer listed keeps pins (older Alma everywhere).
+    var pinned: [String]? {
+        let keeping = members.filter { $0.model.pinned != nil }
+        guard !keeping.isEmpty else { return nil }
+        return keeping.flatMap { m in (m.model.pinned ?? []).map { HerdrScope.scoped($0, m.scope) } }
+    }
+
+    /// Whether the computer of this tab keeps its pins.
+    func keepsPins(_ tabID: String) -> Bool { member(for: tabID)?.model.pinned != nil }
+
+    var swarmUnder: [String: String] {
+        var out: [String: String] = [:]
+        for m in members {
+            for (k, v) in m.model.swarmUnder { out[HerdrScope.scoped(k, m.scope)] = HerdrScope.scoped(v, m.scope) }
+        }
+        return out
+    }
+
+    var startable: [AgentKind] {
+        let sets = members.map { Set($0.model.startable) }
+        let all = sets.reduce(Set<AgentKind>()) { $0.union($1) }
+        return AgentKind.allCases.filter(all.contains)
+    }
+
+    func startable(in workspaceID: String) -> [AgentKind] { member(for: workspaceID)?.model.startable ?? startable }
+
+    // MARK: Per row
+
+    func shownStatus(_ pane: HerdrPane) -> AgentStatus {
+        member(for: pane.id)?.model.shownStatus(pane.local) ?? pane.agentStatus
+    }
+
+    func isReadDone(_ tab: HerdrTab) -> Bool { member(for: tab.id)?.model.isReadDone(tab.local) ?? false }
+
+    /// Mute state of a tab; nil where its Alma mutes only spaces.
+    func tabMuted(_ tab: HerdrTab) -> Bool? {
+        member(for: tab.id)?.model.mutedTabs.map { $0.contains(HerdrScope.local(tab.id)) }
+    }
+
+    /// Mute state of a space; nil where its Alma can't mute.
+    func spaceMuted(_ ws: HerdrWorkspace) -> Bool? {
+        guard let muted = member(for: ws.id)?.model.muted else { return nil }
+        return ws.local.ids.contains(where: muted.contains)
+    }
+
+    /// Every muted space, as the list knows them.
+    var muted: Set<String> {
+        Set(members.flatMap { m in (m.model.muted ?? []).map { HerdrScope.scoped($0, m.scope) } })
+    }
+
+    /// The pull request a tab's folder is on, with the computer to act on it.
+    func pr(for tab: HerdrTab) -> (target: PRTarget, agents: AgentsModel)? {
+        guard let m = member(for: tab.id), let found = m.model.pr(for: tab.local) else { return nil }
+        return (PRTarget(pr: found.pr, pane: found.pane), m.model)
+    }
+
+    // MARK: Archived chats
+
+    /// Archived chats of a space (nil: of every computer listed); nil when
+    /// no computer concerned archives.
+    func archivedCount(in ws: HerdrWorkspace?) -> Int? {
+        guard let ws else {
+            let counts = members.compactMap(\.model.archivedCount)
+            return counts.isEmpty ? nil : counts.reduce(0, +)
+        }
+        guard let m = member(for: ws.id), m.model.archivedCount != nil else { return nil }
+        let local = ws.local
+        return m.model.archive?.chats.filter { $0.isIn(local, of: m.model.snapshot) }.count ?? 0
+    }
+
+    /// Where every archived chat is listed: the one computer that has
+    /// some, as its own page; else the computer on screen's.
+    var archiveRoute: String {
+        let having = members.filter { ($0.model.archivedCount ?? 0) > 0 }
+        guard having.count == 1, let scope = having[0].scope else { return AgentRoute.archived }
+        return AgentRoute.archivedPrefix + HerdrScope.scoped("", scope)
+    }
+
+    /// The first space of each computer, with the computer's name, when the
+    /// list holds several: where its heading goes.
+    func computerHeads(_ spaces: [HerdrWorkspace]) -> [String: String] {
+        guard many else { return [:] }
+        var seen = Set<String>(), out: [String: String] = [:]
+        for ws in spaces {
+            let scope = HerdrScope.split(ws.id).scope ?? ""
+            if seen.insert(scope).inserted, let m = member(for: ws.id) { out[ws.id] = m.title }
+        }
+        return out
+    }
+
+    // MARK: Actions, each on the computer it belongs to
+
+    @discardableResult
+    func markHandled(_ pane: HerdrPane) -> String? {
+        guard let m = member(for: pane.id) else { return nil }
+        return m.model.markHandled(pane.local).map { HerdrScope.scoped($0, m.scope) }
+    }
+
+    func unmarkHandled(_ key: String) { member(for: key)?.model.unmarkHandled(HerdrScope.local(key)) }
+
+    func setPinned(_ tabID: String, _ on: Bool) async throws {
+        try await member(for: tabID)?.model.setPinned(HerdrScope.local(tabID), on)
+    }
+
+    /// Pins of tabs a live computer no longer has go, computer by computer:
+    /// one that isn't answering keeps its own.
+    func prunePins() {
+        for m in members where m.model.live && m.model.herdrOnline {
+            guard let pins = m.model.pinned, !pins.isEmpty else { continue }
+            let kept = pins.filter { m.model.snapshot.tab($0) != nil }
+            if kept != pins { Task { try? await m.model.setPins(kept) } }
+        }
+    }
+
+    /// Whether the computer of this id is answering with its own snapshot:
+    /// what the phone keeps about its tabs can be tidied.
+    func isLive(_ id: String) -> Bool {
+        guard let m = member(for: id) else { return false }
+        return m.model.live && m.model.herdrOnline
+    }
+
+    func setMuted(_ tab: HerdrTab, _ on: Bool) async throws {
+        try await member(for: tab.id)?.model.setMuted(tab.local, on)
+    }
+
+    func setMuted(_ ws: HerdrWorkspace, _ on: Bool) async throws {
+        try await member(for: ws.id)?.model.setMuted(ws.local, on)
+    }
+
+    func rename(_ tab: HerdrTab, to label: String) async throws {
+        try await member(for: tab.id)?.model.rename(tab.local, to: label)
+    }
+
+    func close(_ tab: HerdrTab) async throws { try await member(for: tab.id)?.model.close(tab.local) }
+
+    func move(_ tab: HerdrTab, to offset: Int) async throws { try await member(for: tab.id)?.model.move(tab.local, to: offset) }
+
+    func canArchive(_ id: String) -> Bool { member(for: id)?.model.archivedCount != nil }
+
+    func archiveChat(_ pane: HerdrPane) async throws { try await member(for: pane.id)?.model.archiveChat(pane.local) }
+
+    /// Starts an agent in a new tab of the workspace, on its computer;
+    /// the new pane's id as the list knows it.
+    func newAgentTab(in ws: HerdrWorkspace, cwd: String?, agent: AgentKind?) async throws -> String? {
+        guard let m = member(for: ws.id) else { return nil }
+        return try await m.model.newAgentTab(in: ws.local, cwd: cwd, agent: agent).map { HerdrScope.scoped($0, m.scope) }
+    }
+
+    func kick() { for m in members { m.model.kick() } }
+
+    func loadAgents() async {
+        for m in members { await m.model.loadAgents() }
+    }
+
+    /// The chats' own words, asked of every computer listed.
+    func searchChats(_ query: String) async -> [String: String] {
+        // Every computer asked at once, the answers read in order.
+        let asks = members.map { m in (m.scope, Task { await m.model.searchChats(query) }) }
+        var out: [String: String] = [:]
+        for (scope, ask) in asks {
+            for (k, v) in await ask.value where out[HerdrScope.scoped(k, scope)] == nil { out[HerdrScope.scoped(k, scope)] = v }
+        }
+        return out
+    }
+
+    /// Spaces grouped by computer, in the members' order, each computer's
+    /// in the order given.
+    func byComputer(_ spaces: [HerdrWorkspace]) -> [HerdrWorkspace] {
+        guard many else { return spaces }
+        let rank = Dictionary(uniqueKeysWithValues: members.enumerated().map { ($0.element.scope ?? "", $0.offset) })
+        return spaces.enumerated().sorted {
+            let a = rank[HerdrScope.split($0.element.id).scope ?? ""] ?? 0, b = rank[HerdrScope.split($1.element.id).scope ?? ""] ?? 0
+            return (a, $0.offset) < (b, $1.offset)
+        }.map(\.element)
+    }
+}

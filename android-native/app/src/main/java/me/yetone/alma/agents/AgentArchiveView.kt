@@ -27,7 +27,8 @@ import me.yetone.alma.support.Haptics
 fun ArchivedChatsView(workspaceID: String? = null) {
     val app = LocalApp.current ?: return
     val nav = LocalNav.current
-    val agents = app.agents
+    val computer = LocalHerdrComputer.current
+    val agents = app.agents(computer)
     val scope = rememberCoroutineScope()
     var loadError by remember { mutableStateOf<String?>(null) }
     /** An alert's title and message. */
@@ -62,7 +63,7 @@ fun ArchivedChatsView(workspaceID: String? = null) {
                 if (pane != null && nav != null) {
                     // The chat takes this page's place: Back goes to the list it is in now.
                     val ids = nav.ids
-                    if (ids.lastOrNull()?.let(AgentRoute::isArchived) == true) nav.set(ids.dropLast(1) + AgentRoute.pane(pane)) else nav.push(AgentRoute.pane(pane))
+                    if (ids.lastOrNull()?.let(AgentRoute::isArchived) == true) nav.set(ids.dropLast(1) + AgentRoute.pane(HerdrScope.scoped(pane, computer))) else nav.push(AgentRoute.pane(HerdrScope.scoped(pane, computer)))
                 }
             } catch (e: CancellationException) {
                 throw e

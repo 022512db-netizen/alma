@@ -59,6 +59,8 @@ struct PRBadge: View {
 struct PRTarget: Identifiable {
     var pr: HerdrPR
     var pane: HerdrPane
+    /// The computer the pane is on, when not the page's own.
+    var agents: AgentsModel? = nil
     var id: String { "\(pane.id)#\(pr.number)" }
 }
 
@@ -115,7 +117,7 @@ struct PRMergeDialog: ViewModifier {
                 Button("Merge") {
                     Task {
                         do {
-                            try await agents?.mergePR(target.pr, pane: target.pane)
+                            try await (target.agents ?? agents)?.mergePR(target.pr, pane: target.pane)
                             Haptics.notify(.success)
                         } catch {
                             Haptics.notify(.error)

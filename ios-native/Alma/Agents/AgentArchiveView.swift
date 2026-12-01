@@ -63,11 +63,13 @@ struct ArchivedChatsView: View {
     /// its own heading.
     var workspaceID: String? = nil
     @AppEnvironment private var app
+    /// The paired computer whose archive this is; nil for the one on screen.
+    @Environment(\.herdrComputer) private var computer
     @State private var reopening: String?
     @State private var failure: (title: String, message: String)?
 
     var body: some View {
-        let agents = app.agents
+        let agents = app.agents(on: computer)
         let archive = agents?.archive
         let snapshot = agents?.snapshot ?? .empty
         let space = workspaceID.flatMap { snapshot.workspace($0) }
@@ -154,14 +156,14 @@ struct ArchivedChatsView: View {
     }
 
     private func reopen(_ chat: HerdrArchivedChat) {
-        guard let agents = app.agents, reopening == nil else { return }
+        guard let agents = app.agents(on: computer), reopening == nil else { return }
         Haptics.selection()
         reopening = chat.id
         Task {
             do {
                 let pane = try await agents.reopen(chat)
                 reopening = nil
-                if let pane { app.requestedThreadId = AgentRoute.pane(pane) }
+                if let pane { app.requestedThreadId = AgentRoute.pane(HerdrScope.scoped(pane, computer)) }
             } catch {
                 reopening = nil
                 Haptics.notify(.error)
@@ -171,7 +173,7 @@ struct ArchivedChatsView: View {
     }
 
     private func forget(_ chat: HerdrArchivedChat) {
-        guard let agents = app.agents else { return }
+        guard let agents = app.agents(on: computer) else { return }
         Haptics.selection()
         Task {
             do { try await agents.forget(chat) } catch {

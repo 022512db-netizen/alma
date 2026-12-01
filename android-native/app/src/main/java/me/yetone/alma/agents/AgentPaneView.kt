@@ -126,6 +126,8 @@ fun AgentPaneView(paneID: String) {
     /** The Mac's whole desktop, driven from the phone, as in Alma's own
      *  workspace sheet. Set while the sheet is up; it holds a socket only
      *  while shown. */
+    /** The computer the pane is on: null for the one on screen. */
+    val computer = LocalHerdrComputer.current
     var desktop by remember { mutableStateOf<ScreenLiveModel?>(null) }
     /** The link the desktop sheet came up to show, opened in the computer's browser. */
     var desktopLink by remember { mutableStateOf<String?>(null) }
@@ -146,7 +148,7 @@ fun AgentPaneView(paneID: String) {
     var findRequest by remember { mutableIntStateOf(0) }
     // The desktop sheet for a headless run, as on iOS: ALMA_DEV_SCREEN=desktop.
     LaunchedEffect(Unit) {
-        if (me.yetone.alma.support.DevFlags.env("ALMA_DEV_SCREEN") == "desktop" && desktop == null) desktop = ScreenLiveModel(app)
+        if (me.yetone.alma.support.DevFlags.env("ALMA_DEV_SCREEN") == "desktop" && desktop == null) desktop = ScreenLiveModel(app, computer)
         // An annotated image handed to the field: ALMA_DEV_DRAFT=1.
         if (me.yetone.alma.support.DevFlags.env("ALMA_DEV_DRAFT") == "1" && lightbox.draft == null) {
             val bmp = android.graphics.Bitmap.createBitmap(320, 200, android.graphics.Bitmap.Config.ARGB_8888)
@@ -167,14 +169,15 @@ fun AgentPaneView(paneID: String) {
     var lastPane by remember { mutableStateOf<HerdrPane?>(null) }
     val feed = remember(paneID) { AgentScreenFeed() }
 
-    val agents = app.agents
+    val agents = app.agents(computer)
     val live = agents?.snapshot?.pane(paneID)
     LaunchedEffect(live) { if (live != null) lastPane = live }
     // A chat a card started: its title menu opens the board.
     LaunchedEffect(app.connectionGeneration, app.boards.revision, paneID) {
-        app.api?.let { app.boards.lookUp(it, paneID) }
+        // Boards live on the computer on screen.
+        if (computer == null) app.api?.let { app.boards.lookUp(it, paneID) }
     }
-    val cardBoard = app.boards.panes[paneID]
+    val cardBoard = if (computer == null) app.boards.panes[paneID] else null
 
     fun held(agents: AgentsModel): HerdrPane? = if (agents.connected && agents.herdrOnline) null else lastPane
 
@@ -210,7 +213,7 @@ fun AgentPaneView(paneID: String) {
                                 val onComputer: (String) -> Unit = remember(system) {
                                     { uri ->
                                         Haptics.selection()
-                                        val live = ScreenLiveModel(app)
+                                        val live = ScreenLiveModel(app, computer)
                                         desktopLink = uri
                                         desktop = live
                                         app.scope.launch {
@@ -320,7 +323,7 @@ fun AgentPaneView(paneID: String) {
                                     if (cwd != null) {
                                         add(MenuItem("Browse Files", "folder", subtitle = pane.shortCwd ?: cwd) {
                                             Haptics.selection()
-                                            app.backend?.let { files = AgentFilesModel(paneID, it) }
+                                            app.backend(computer)?.let { files = AgentFilesModel(paneID, it) }
                                         })
                                         add(MenuItem("Copy Path", "doc.on.doc") {
                                             me.yetone.alma.artifacts.Pasteboard.string = cwd
@@ -335,7 +338,7 @@ fun AgentPaneView(paneID: String) {
                                     add(MenuItem("Control Computer", "display.menu") {
                                         Haptics.selection()
                                         desktopLink = null
-                                        desktop = ScreenLiveModel(app)
+                                        desktop = ScreenLiveModel(app, computer)
                                     })
                                     add(MenuItem("Simulators", "iphone") {
                                         Haptics.selection()
@@ -387,7 +390,7 @@ fun AgentPaneView(paneID: String) {
                 }
             }
         } else {
-            if (app.agents?.connected == false || app.agents == null) {
+            if (agents?.connected == false || agents == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
             } else {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -487,6 +490,7 @@ private fun AgentChatView(
     showScreen: () -> Unit,
 ) {
     val model = remember(pane.id) { agents.chatModel(pane.id) }
+    val computer = LocalHerdrComputer.current
     val latestPane by rememberUpdatedState(pane)
     /** The find bar (AgentFind.kt): open, what it looks for, the matches in
      *  the loaded chat and the current one. Open for a headless run:
@@ -608,7 +612,7 @@ private fun AgentChatView(
     val devSubs = remember { me.yetone.alma.support.DevFlags.env("ALMA_DEV_SUBAGENTS")?.toIntOrNull()?.let { devSubagents(it) } }
 
     LaunchedEffect(app.connectionGeneration, model) {
-        val backend = app.backend ?: return@LaunchedEffect
+        val backend = app.backend(computer) ?: return@LaunchedEffect
         model.run(backend)
     }
     // Claude Code thinks up its suggestion a moment after a turn ends, so
@@ -704,7 +708,7 @@ private fun AgentChatView(
     LaunchedEffect(subagents.isEmpty()) { if (subagents.isEmpty()) subagentsShown = false }
     val watchedSubagents = subagents.takeLast(8).mapNotNull { it.tool?.id }
     LaunchedEffect(pane.agentStatus == AgentStatus.Blocked, watchedSubagents, app.connectionGeneration) {
-        val backend = app.backend
+        val backend = app.backend(computer)
         if (pane.agentStatus != AgentStatus.Blocked || watchedSubagents.isEmpty() || backend == null) {
             subagentCalls = emptyList()
             return@LaunchedEffect
@@ -976,6 +980,7 @@ private fun AgentTranscript(
     onBlur: () -> Unit = {},
 ) {
     val list = rememberLazyListState()
+    val computer = LocalHerdrComputer.current
     val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -1157,7 +1162,7 @@ private fun AgentTranscript(
     /** Loads the page before the first row, the row being read staying
      *  where it is. False: no link to load it over. */
     suspend fun loadOlderHolding(): Boolean {
-        val backend = app.backend ?: return false
+        val backend = app.backend(computer) ?: return false
         val anchor = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key != "older" }
         val anchorItem = anchor?.key as? String
         model.loadOlder(backend)
@@ -1260,7 +1265,7 @@ private fun AgentTranscript(
                 item("older") {
                     Box(
                         Modifier.fillMaxWidth().padding(vertical = 6.dp).pressable {
-                            val backend = app.backend ?: return@pressable
+                            val backend = app.backend(computer) ?: return@pressable
                             // The row being read stays where it is: the
                             // earlier rows land above it, out of view. Rows
                             // streaming in at the end don't pull it away.

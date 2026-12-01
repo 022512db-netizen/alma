@@ -88,6 +88,13 @@ class AppModel {
     /** Tool calls (a Bash command, say) waiting on the user's OK, newest last. */
     var pendingApprovals by mutableStateOf<List<PendingApproval>>(emptyList()); private set
     var agents by mutableStateOf<AgentsModel?>(null); private set
+    /** The agents on every other paired computer, kept connected beside the
+     *  one on screen: the agents page lists them all together, and each
+     *  one's actions go to its own computer (X: @Orz_C). */
+    var peerAgents by mutableStateOf<Map<String, AgentsModel>>(emptyMap()); private set
+    private val peerBackends = HashMap<String, Backend>()
+    /** Stand-in computers beside the one on screen (ALMA_DEV_HERDR_PEERS). */
+    private var devPeers: List<Pairing> = emptyList()
     var pendingQuestions by mutableStateOf<List<PendingQuestion>>(emptyList()); private set
     var status by mutableStateOf<ConnectionStatus>(ConnectionStatus.Unpaired); private set
 
@@ -218,7 +225,24 @@ class AppModel {
      * every connection and every token change; the answer says whether a
      * push can travel at all (relay tunnel, not LAN).
      */
+    private fun pushDeviceBody(token: String, link: me.yetone.alma.pairing.PairingLink): JsonValue = JsonValue.of(
+        "token" to token,
+        "platform" to "android",
+        "environment" to (if (me.yetone.alma.BuildConfig.DEBUG) "development" else "production"),
+        "deviceName" to me.yetone.alma.support.Platform.deviceName,
+        "appVersion" to me.yetone.alma.support.Platform.versionString,
+        "deviceId" to DeviceIdentity.id(link),
+    )
+
+    /** Another paired computer gets the token too: its agents' alerts reach
+     *  the phone whichever computer is on screen. */
+    private fun registerPushOn(b: Backend, link: me.yetone.alma.pairing.PairingLink) {
+        val token = pushToken ?: return
+        scope.launch { runCatching { b.post("/api/mobile/push-devices", pushDeviceBody(token, link)) } }
+    }
+
     private fun registerPushDevice() {
+        for (p in peerPairings) peerBackends[p.id]?.let { registerPushOn(it, p.link) }
         val api = api ?: return
         val token = pushToken ?: return
         val link = pairing?.link ?: return
@@ -348,7 +372,7 @@ class AppModel {
         me.yetone.alma.agents.AgentCache.forPairing(id)?.clear()
         me.yetone.alma.chat.ThreadCache.forPairing(id)?.clear()
         pairings = PairingStore.loadAll()
-        if (!isActive) return
+        if (!isActive) { syncPeerAgents(); return }
         val next = pairings.firstOrNull()
         if (next != null) {
             switchTo(next.id, force = true)
@@ -456,8 +480,109 @@ class AppModel {
         val agents = AgentsModel(b, scope, me.yetone.alma.agents.AgentCache.forPairing(pairing.id), pairing.id)
         this.agents = agents
         agents.start()
+        syncPeerAgents()
         scope.launch { bootstrap() }
     }
+
+    // Every computer's agents
+
+    /** The agents of the computer a page belongs to: null for the one on
+     *  screen, else a pairing's id. */
+    fun agents(on: String?): AgentsModel? = if (on == null) agents else peerAgents[on]
+
+    /** The backend of the computer a page belongs to. */
+    fun backend(on: String?): Backend? = if (on == null) backend else peerAgents[on]?.backend
+
+    /** The computers the agents page lists, the one on screen first: every
+     *  paired one, or only [only]. Null while nothing is connected. */
+    fun agentFleet(only: String? = null): me.yetone.alma.agents.AgentFleet? {
+        val agents = agents ?: return null
+        val all = only.isNullOrEmpty()
+        val members = mutableListOf<me.yetone.alma.agents.AgentFleet.Member>()
+        val here = pairing?.id ?: ""
+        if (all || only == here) members += me.yetone.alma.agents.AgentFleet.Member(here, pairing?.title ?: agents.backend.displayName, agents, null)
+        for (p in peerPairings) {
+            if (!all && only != p.id) continue
+            // A computer whose Alma has no herdr isn't listed.
+            val m = peerAgents[p.id] ?: continue
+            if (m.available == false) continue
+            members += me.yetone.alma.agents.AgentFleet.Member(p.id, p.title, m, p.id)
+        }
+        // A filter naming a computer gone since lists them all.
+        if (members.isEmpty()) return if (all) null else agentFleet(null)
+        return me.yetone.alma.agents.AgentFleet(members)
+    }
+
+    /** Every computer whose agents the list can show, the one on screen
+     *  first: for the list's computer filter. */
+    val agentComputers: List<Pair<String, String>>
+        get() {
+            val agents = agents ?: return emptyList()
+            val out = mutableListOf((pairing?.id ?: "") to (pairing?.title ?: agents.backend.displayName))
+            for (p in peerPairings) if (peerAgents[p.id]?.let { it.available != false } == true) out += p.id to p.title
+            return out
+        }
+
+    /** The other paired computers, in the order they were paired. */
+    val peerPairings: List<Pairing>
+        get() = devPeers.ifEmpty { pairings.filter { it.id != pairing?.id } }
+
+    /** One agents link per other paired computer: started for each new one,
+     *  stopped for one forgotten or now on screen (it has the main link then). */
+    fun syncPeerAgents() {
+        if (devPeers.isNotEmpty()) return
+        val want = peerPairings.map { it.id }.toSet()
+        val next = peerAgents.toMutableMap()
+        for ((id, model) in peerAgents) {
+            if (id in want) continue
+            model.stop()
+            next.remove(id)
+            val b = peerBackends.remove(id)
+            CoroutineScope(Dispatchers.IO).launch { runCatching { b?.shutdown() } }
+        }
+        for (p in peerPairings) {
+            if (next[p.id] != null) continue
+            val b: Backend = if (p.link.e2e) RelayBackend(p.link.target, p.link.code) else DirectBackend(p.link.target)
+            val model = AgentsModel(b, scope, me.yetone.alma.agents.AgentCache.forPairing(p.id), p.id)
+            peerBackends[p.id] = b
+            next[p.id] = model
+            if (b is RelayBackend) {
+                // Back, or moved between the relay and the LAN: dial now.
+                scope.launch { b.tunnel.observeRoute { r -> if (r != null) scope.launch { model.redialNow() } } }
+            }
+            model.start()
+            registerPushOn(b, p.link)
+        }
+        peerAgents = next
+    }
+
+    /** The pairing a push came from when it isn't the computer on screen. */
+    fun peerPairing(pushKey: String?): Pairing? {
+        if (pushKey == null || pairing?.pushKey == pushKey) return null
+        return pairings.firstOrNull { it.pushKey == pushKey }
+    }
+
+    /** Foreground: each other computer's link is proved, or redialled. */
+    private fun resumePeers() {
+        for ((id, model) in peerAgents) {
+            val b = peerBackends[id]
+            if (b is RelayBackend) {
+                model.recheckIfUnavailable()
+                scope.launch { b.tunnel.checkAlive() }
+            } else {
+                model.kick()
+            }
+        }
+    }
+
+    /** Design mockups: a stand-in computer beside the one on screen. */
+    internal fun devUsePeer(p: Pairing, model: AgentsModel) {
+        devPeers = devPeers + p
+        peerAgents = peerAgents + (p.id to model)
+    }
+
+    /** Design mockups: the computer on screen's agents, with no computer. */
+    internal fun devUseAgents(model: AgentsModel) { agents = model }
 
     fun disconnect() {
         eventJob?.cancel(); eventJob = null
@@ -503,6 +628,7 @@ class AppModel {
         Log.app.info("resume (backend ${if (backend == null) "absent" else "present"})")
         if (backend == null) { connect(); return }
         resumedAt = android.os.SystemClock.elapsedRealtime()
+        resumePeers()
         if (backend is RelayBackend) {
             // `checkAlive` below proves the tunnel or tears it down, and a
             // teardown ends the agents' socket so it redials on its own.
@@ -1091,7 +1217,18 @@ class AppModel {
 
     /** A tapped notification: show this conversation next. */
     fun open(threadId: String, mac: String? = null, push: Boolean = false) {
-        if (mac != null && pairing?.pushKey != mac) pairings.firstOrNull { it.pushKey == mac }?.let { switchTo(it.id) }
+        var threadId = threadId
+        val other = if (mac != null && pairing?.pushKey != mac) pairings.firstOrNull { it.pushKey == mac } else null
+        if (other != null) {
+            val prefix = me.yetone.alma.agents.AgentRoute.PANE_PREFIX
+            if (threadId.startsWith(prefix) && peerAgents[other.id] != null) {
+                // Another computer's agent opens beside this one's, with no
+                // switch: the agents list holds every computer's.
+                threadId = prefix + me.yetone.alma.agents.HerdrScope.scoped(threadId.removePrefix(prefix), other.id)
+            } else {
+                switchTo(other.id)
+            }
+        }
         requestedPush = push
         requestedThreadId = threadId
         landOnAnswerThreadId = threadId
@@ -1104,8 +1241,10 @@ class AppModel {
      *  instead. [delivered]: when the alert went up, ms; null from one
      *  posted by an older build. */
     fun openAgentAlert(paneID: String, threadId: String, mac: String?, delivered: Long?) {
-        val agents = agents
-        if (delivered == null || (mac != null && pairing?.pushKey != mac) || agents == null || agents.snapshot.pane(paneID) != null) {
+        // Another paired computer's agent: its own link, beside this one's.
+        val peer = peerPairing(mac)?.let { peerAgents[it.id] }
+        val agents = peer ?: agents
+        if (delivered == null || (mac != null && pairing?.pushKey != mac && peer == null) || agents == null || agents.snapshot.pane(paneID) != null) {
             open(threadId, mac)
             return
         }
@@ -1116,7 +1255,7 @@ class AppModel {
             while (agents.snapshot.pane(paneID) == null && (agents.snapshotAt ?: Long.MIN_VALUE) < delivered && System.currentTimeMillis() < deadline) {
                 delay(100)
             }
-            if (this@AppModel.agents === agents && agents.chatClosed(paneID, delivered)) {
+            if ((this@AppModel.agents === agents || peerAgents.values.any { it === agents }) && agents.chatClosed(paneID, delivered)) {
                 Log.app.info("notification tapped → herdr chat $paneID, closed")
                 herdrChatClosedAt = Instant.now()
             } else {

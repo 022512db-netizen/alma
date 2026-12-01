@@ -87,6 +87,7 @@ struct AgentSubagentSheet: View {
     let paneID: String
     let tool: HerdrToolCall
     @AppEnvironment private var app
+    @Environment(\.herdrComputer) private var computer
     @Environment(\.dismiss) private var dismiss
     @State private var model: AgentSubagentModel
 
@@ -111,7 +112,7 @@ struct AgentSubagentSheet: View {
         }
         .presentationDetents([.medium, .large])
         .task {
-            guard let backend = app.backend else { return }
+            guard let backend = app.backend(on: computer) else { return }
             await model.run(backend)
         }
     }

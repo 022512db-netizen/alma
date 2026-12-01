@@ -10,7 +10,7 @@ import me.yetone.alma.app.LocalApp
 
 @Composable
 fun AgentPaneSeen(paneID: String) {
-    val agents = LocalApp.current?.agents ?: return
+    val agents = LocalApp.current?.agents(LocalHerdrComputer.current) ?: return
     // Keyed on the status, so a pane that finishes while open is read too.
     val status = agents.snapshot.pane(paneID)?.agentStatus
     LaunchedEffect(paneID, status) { agents.markRead(paneID) }

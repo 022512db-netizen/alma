@@ -66,6 +66,17 @@ struct DevHerdrSurface: View {
             let backend = FakeHerdrBackend(reachable: env["ALMA_DEV_HERDR_LINK"] != "reconnecting")
             app.useBackendForTesting(backend)
             app.devUseAgents(AgentsModel(backend: backend), snapshot: env["ALMA_DEV_HERDR_LINK"] == "reconnecting" ? DevHerdrFixture.snapshot : nil)
+            // ALMA_DEV_HERDR_PEERS=Studio,Old iMac!: more paired computers
+            // beside the one on screen, with the same herdr ids and other
+            // chats; one ending in "!" doesn't answer, its last state kept.
+            for (i, raw) in (env["ALMA_DEV_HERDR_PEERS"] ?? "").split(separator: ",").enumerated() {
+                let offline = raw.hasSuffix("!")
+                let name = raw.trimmingCharacters(in: CharacterSet(charactersIn: "! "))
+                let snapshot = DevHerdrFixture.peer(i)
+                let peer = FakeHerdrBackend(reachable: !offline, snapshot: snapshot, name: name)
+                let link = PairingLink(target: URL(string: "https://peer\(i).local")!, e2e: false, code: "")
+                app.devUsePeer(Pairing(id: "dev-peer-\(i)", link: link, pairedAt: .now, name: name), AgentsModel(backend: peer), snapshot: offline ? snapshot : nil)
+            }
             if env["ALMA_DEV_HERDR_ARCHIVED"] == "open" { path = [AgentRoute.archived] }
             // ALMA_DEV_HERDR_ROUTE=<route>: that page open, e.g. herdr-ws:w1 (one space's chats).
             if let route = env["ALMA_DEV_HERDR_ROUTE"] { path = [route] }
@@ -190,6 +201,44 @@ enum DevHerdrFixture {
             "panes": .array(panes),
         ]
     }()
+
+    /// Another paired computer (ALMA_DEV_HERDR_PEERS): herdr's own ids, the
+    /// same as the first's (t1, p1, w1…), over other work.
+    static func peer(_ i: Int) -> JSONValue {
+        func tab(_ id: String, _ ws: String, _ n: Int, _ label: String, _ status: String) -> JSONValue {
+            ["tab_id": .string(id), "workspace_id": .string(ws), "number": .number(Double(n)), "label": .string(label), "agent_status": .string(status)]
+        }
+        func pane(_ id: String, _ tab: String, _ ws: String, _ agent: String, _ status: String, _ cwd: String, _ turn: String, kind: String? = nil, minutesAgo: Double) -> JSONValue {
+            var p: [String: JSONValue] = ["pane_id": .string(id), "tab_id": .string(tab), "workspace_id": .string(ws), "agent": .string(agent),
+                                          "agent_status": .string(status), "cwd": .string(cwd), "turn_title": .string(turn),
+                                          "agent_session": ["agent": .string(agent), "kind": "id", "value": .string("s\(i)-" + id)],
+                                          "last_active": .number((Date.now.timeIntervalSince1970 - minutesAgo * 60) * 1000)]
+            if let kind { p["blocked_kind"] = .string(kind) }
+            return .object(p)
+        }
+        let sets: [(spaces: [(String, String)], chats: [(String, String, String, String, String?)])] = [
+            ([("w1", "ml-lab"), ("w2", "infra")],
+             [("w1", "codex", "blocked", "Train the reranker on the new set", "approve"),
+              ("w1", "claude", "working", "Profile the eval loop", nil),
+              ("w2", "claude", "done", "Rotate the TLS certificates", nil)]),
+            ([("w1", "photos")],
+             [("w1", "claude", "done", "Dedupe the 2019 library", nil),
+              ("w1", "codex", "idle", "Tag the trip albums", nil)]),
+        ]
+        let set = sets[i % sets.count]
+        var tabs: [JSONValue] = [], panes: [JSONValue] = []
+        for (n, c) in set.chats.enumerated() {
+            let id = "\(n + 1)", folder = set.spaces.first { $0.0 == c.0 }?.1 ?? "work"
+            tabs.append(tab("t" + id, c.0, n + 1, c.3, c.2))
+            panes.append(pane("p" + id, "t" + id, c.0, c.1, c.2, "/Users/me/" + folder, c.3, kind: c.4, minutesAgo: Double(n * 7 + 3 + i * 40)))
+        }
+        return [
+            "version": "0.9.0",
+            "workspaces": .array(set.spaces.map { ws in ["workspace_id": .string(ws.0), "label": .string(ws.1), "tab_count": .number(Double(set.chats.filter { $0.0 == ws.0 }.count))] }),
+            "tabs": .array(tabs),
+            "panes": .array(panes),
+        ]
+    }
 
     /// Chats the Mac archived: two idle ones it closed, one closed by hand.
     static var archived: [JSONValue] {
@@ -574,7 +623,14 @@ enum DevHerdrFixture {
 /// A Mac that answers herdr's routes from the fixtures, or never answers.
 final class FakeHerdrBackend: Backend, @unchecked Sendable {
     let reachable: Bool
-    init(reachable: Bool) { self.reachable = reachable }
+    /// What herdr holds on this Mac.
+    let snapshot: JSONValue
+    let displayName: String
+    init(reachable: Bool, snapshot: JSONValue = DevHerdrFixture.snapshot, name: String = "Mac mini") {
+        self.reachable = reachable
+        self.snapshot = snapshot
+        displayName = name
+    }
     /// The Mac's pinned chats.
     private var pins: [String] = []
     /// The Mac's archived chats, newest first.
@@ -595,7 +651,6 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     private var askFirstRead: Date?
     private let lock = NSLock()
 
-    var displayName: String { "Mac mini" }
     var isEncrypted: Bool { true }
 
     /// The chat a pane shows, by the flags the run was started with.
@@ -861,7 +916,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             let reply: JSONValue = ["type": "items", "end": 4100, "items": [["id": "live-reply", "kind": "assistant", "time": DevHerdrFixture.iso(0), "text": .string(text)]]]
             return FakeSocket(first: nil, later: String(decoding: reply.encoded(), as: UTF8.self))
         }
-        let hello: JSONValue = ["type": "snapshot", "seq": 1, "snapshot": DevHerdrFixture.snapshot]
+        let hello: JSONValue = ["type": "snapshot", "seq": 1, "snapshot": snapshot]
         let socket = FakeSocket(first: String(decoding: hello.encoded(), as: UTF8.self))
         lock.withLock { events = socket }
         socket.push(archivedEvent())
@@ -896,12 +951,12 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             }
             if method == "POST" {
                 let paneID = body?["pane"]?.string
-                guard let pane = DevHerdrFixture.snapshot["panes"]?.array?.first(where: { $0["pane_id"]?.string == paneID }),
+                guard let pane = snapshot["panes"]?.array?.first(where: { $0["pane_id"]?.string == paneID }),
                       let agent = pane["agent"]?.string else {
                     return ["error": ["code": "unsupported_agent", "message": "a shell can't be opened again later, so it can't be archived"]]
                 }
-                let tab = DevHerdrFixture.snapshot["tabs"]?.array?.first { $0["tab_id"] == pane["tab_id"] }
-                let ws = DevHerdrFixture.snapshot["workspaces"]?.array?.first { $0["workspace_id"] == pane["workspace_id"] }
+                let tab = snapshot["tabs"]?.array?.first { $0["tab_id"] == pane["tab_id"] }
+                let ws = snapshot["workspaces"]?.array?.first { $0["workspace_id"] == pane["workspace_id"] }
                 let chat: JSONValue = ["id": .string("a-\(UUID().uuidString.prefix(8))"), "archived_at": .number(Date.now.timeIntervalSince1970 * 1000),
                                        "reason": "manual", "workspace_id": pane["workspace_id"] ?? .null, "workspace": ws?["label"] ?? "",
                                        "tab": tab?["label"] ?? "", "title": pane["turn_title"] ?? "", "agent": .string(agent),

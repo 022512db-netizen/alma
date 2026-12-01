@@ -138,7 +138,8 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
                 guard let info, UIApplication.shared.applicationState == .active, let app = AppDelegate.app else { return false }
                 if let pane = info.paneId {
                     let sameMac = info.mac == nil || app.pairing?.pushKey == info.mac
-                    return sameMac && app.visibleAgentPane == pane
+                    let scope = sameMac ? nil : app.peerPairing(pushKey: info.mac)?.id
+                    return (sameMac || scope != nil) && app.visibleAgentPane == HerdrScope.scoped(pane, scope)
                 }
                 return app.visibleThread?.threadId == info.threadId
             }

@@ -11,15 +11,20 @@ struct SpacesView: View {
     @State private var editMode = EditMode.inactive
 
     var body: some View {
-        let snapshot = app.agents?.snapshot ?? .empty
-        let spaces = snapshot.workspaces(sortedBy: spaceSort)
+        // Every paired computer's workspaces, each computer's together.
+        let fleet = app.agentFleet()
+        let snapshot = fleet?.snapshot ?? .empty
+        let sorted = snapshot.workspaces(sortedBy: spaceSort)
+        let spaces = fleet?.byComputer(sorted) ?? sorted
+        // herdr's order is each computer's own: reordering is for one.
+        let single = fleet?.many == true ? nil : fleet?.single
         List {
             ForEach(spaces) { ws in
-                NavigationLink(value: AgentRoute.workspace(ws.id)) { SpaceRow(snapshot: snapshot, workspace: ws) }
+                NavigationLink(value: AgentRoute.workspace(ws.id)) { SpaceRow(snapshot: snapshot, workspace: ws, fleet: fleet) }
             }
             // Drag to reorder, in herdr's own order only.
-            .onMove(perform: spaceSort == .herdr ? { from, to in
-                guard let agents = app.agents, let i = from.first else { return }
+            .onMove(perform: spaceSort == .herdr && single != nil ? { from, to in
+                guard let agents = single?.model, let i = from.first else { return }
                 Haptics.impact(.light)
                 Task { try? await agents.move(spaces[i], to: to) }
             } : nil)
@@ -35,7 +40,7 @@ struct SpacesView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 if editMode.isEditing {
                     Button("Done") { withAnimation(Motion.snappy) { editMode = .inactive } }
-                } else if spaces.count > 1 {
+                } else if spaces.count > 1, single != nil {
                     Button("Reorder", systemImage: "line.3.horizontal") {
                         spaceSort = .herdr
                         withAnimation(Motion.snappy) { editMode = .active }
@@ -43,7 +48,7 @@ struct SpacesView: View {
                 }
             }
         }
-        .refreshable { app.agents?.kick() }
+        .refreshable { fleet?.kick() }
         .overlay {
             if snapshot.workspaces.isEmpty {
                 ContentUnavailableView("No workspaces", systemImage: "square.stack", description: Text("Open a folder on your computer to start an agent in it."))
@@ -53,22 +58,22 @@ struct SpacesView: View {
 }
 
 private struct SpaceRow: View {
-    @AppEnvironment private var app
     let snapshot: HerdrSnapshot
     let workspace: HerdrWorkspace
+    let fleet: AgentFleet?
 
     var body: some View {
         let panes = snapshot.panes.filter { $0.workspaceID == workspace.id }
         let agents = panes.filter { $0.agent != nil }
         // The state that most needs a look: an agent waiting beats one at work.
-        let top = agents.map { app.agents?.shownStatus($0) ?? $0.agentStatus }.min()
+        let top = agents.map { fleet?.shownStatus($0) ?? $0.agentStatus }.min()
         HStack(spacing: 12) {
             ListLinkTile(systemImage: "folder")
             VStack(alignment: .leading, spacing: 2) {
                 Text(workspace.label)
                     .foregroundStyle(Theme.Text.primary)
                     .lineLimit(1)
-                Text(summary(tabs: snapshot.tabs(in: workspace).count, agents: agents.count, folder: panes.first?.shortCwd))
+                Text(summary(tabs: snapshot.tabs(in: workspace).count, agents: agents.count, folder: panes.first?.shortCwd, computer: fleet?.computer(of: workspace.id)))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -82,8 +87,9 @@ private struct SpaceRow: View {
         }
     }
 
-    private func summary(tabs: Int, agents: Int, folder: String?) -> String {
-        var parts = [tabs == 1 ? String(localized: "1 tab") : String(localized: "\(tabs) tabs")]
+    private func summary(tabs: Int, agents: Int, folder: String?, computer: String?) -> String {
+        var parts = computer.map { [$0] } ?? []
+        parts += [tabs == 1 ? String(localized: "1 tab") : String(localized: "\(tabs) tabs")]
         if agents > 0 { parts.append(agents == 1 ? String(localized: "1 agent") : String(localized: "\(agents) agents")) }
         if let folder { parts.append(folder) }
         return parts.joined(separator: " · ")
@@ -104,7 +110,8 @@ struct AllAgentsView: View {
     ]
 
     var body: some View {
-        let snapshot = app.agents?.snapshot ?? .empty
+        let fleet = app.agentFleet()
+        let snapshot = fleet?.snapshot ?? .empty
         let agents = snapshot.panes.filter { $0.agent != nil }
         List {
             ForEach(Self.groups, id: \.0) { status, title in
@@ -112,7 +119,7 @@ struct AllAgentsView: View {
                 if !members.isEmpty {
                     Section(LocalizedStringKey(title)) {
                         ForEach(members) { pane in
-                            NavigationLink(value: AgentRoute.pane(pane.id)) { AgentRow(snapshot: snapshot, pane: pane) }
+                            NavigationLink(value: AgentRoute.pane(pane.id)) { AgentRow(snapshot: snapshot, pane: pane, fleet: fleet) }
                         }
                     }
                 }
@@ -124,7 +131,7 @@ struct AllAgentsView: View {
         .animation(Motion.snappy, value: snapshot)
         .navigationTitle("Agents")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { app.agents?.kick() }
+        .refreshable { fleet?.kick() }
         .overlay {
             if agents.isEmpty {
                 ContentUnavailableView("No agents", systemImage: "sparkle", description: Text("Agents running in herdr on your computer show up here."))
@@ -134,11 +141,11 @@ struct AllAgentsView: View {
 }
 
 private struct AgentRow: View {
-    @AppEnvironment private var app
     let snapshot: HerdrSnapshot
     let pane: HerdrPane
+    let fleet: AgentFleet?
 
-    private var status: AgentStatus { app.agents?.shownStatus(pane) ?? pane.agentStatus }
+    private var status: AgentStatus { fleet?.shownStatus(pane) ?? pane.agentStatus }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -148,7 +155,7 @@ private struct AgentRow: View {
                     .lineLimit(1)
                 HStack(spacing: 4) {
                     AgentGlyph(agent: pane.agent)
-                    Text([snapshot.workspace(pane.workspaceID)?.label, pane.shortCwd].compactMap { $0 }.joined(separator: " · "))
+                    Text([fleet?.computer(of: pane.id), snapshot.workspace(pane.workspaceID)?.label, pane.shortCwd].compactMap { $0 }.joined(separator: " · "))
                         .lineLimit(1)
                 }
                 .font(.footnote)

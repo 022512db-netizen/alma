@@ -29,7 +29,7 @@ import java.net.URI
 /** The dev surface ALMA_DEV_SCREEN asks for, or null for the normal app. */
 fun devSurface(): String? {
     val s = DevFlags.env("ALMA_DEV_SCREEN") ?: return null
-    return s.takeIf { it.startsWith("msg") || it == "terminal" || it == "videoexport" || it == "computer" || it == "computerfull" }
+    return s.takeIf { it.startsWith("msg") || it == "terminal" || it == "videoexport" || it == "computer" || it == "computerfull" || it == "herdr" }
 }
 
 @Composable
@@ -38,6 +38,7 @@ fun DevSurface(screen: String, app: AppModel) {
         "terminal" -> DevTerminalSurface()
         "computer" -> DevComputerSurface(app)
         "computerfull" -> DevComputerSurface(app, full = true)
+        "herdr" -> me.yetone.alma.agents.DevHerdrSurface(app)
         "videoexport" -> DevVideoExport()
         else -> DevMessageSurfaces(screen)
     }

@@ -113,6 +113,7 @@ class SwarmActions(
  *  while the chat is on screen. */
 @Composable
 fun AgentSwarmBar(backend: Backend, model: AgentSwarmModel, modifier: Modifier = Modifier) {
+    val computer = LocalHerdrComputer.current
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(model, backend) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { model.run(backend) }
@@ -151,7 +152,7 @@ fun AgentSwarmBar(backend: Backend, model: AgentSwarmModel, modifier: Modifier =
                     val id = model.snap?.swarm?.id ?: return@SwarmActions
                     scope.launch { model.call(backend, "/api/herdr/swarm/end", JsonValue.of("id" to id)) }
                 },
-                openPane = { pane -> open = false; nav?.push(AgentRoute.pane(pane)) },
+                openPane = { pane -> open = false; nav?.push(AgentRoute.pane(HerdrScope.scoped(pane, computer))) },
             )
         }
         IosSheet(onDismiss = { open = false }, page = true) {

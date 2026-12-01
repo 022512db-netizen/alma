@@ -29,8 +29,27 @@ enum AgentRoute {
         id == home || id == spaces || id == allAgents || id == boards || id == archived || [panePrefix, tabPrefix, workspacePrefix, archivedPrefix].contains { id.hasPrefix($0) }
     }
 
-    @MainActor @ViewBuilder
+    /// The computer a page's agent is on: nil for the one on screen, else
+    /// the pairing scoping the id (AgentFleet.swift).
+    static func computer(of route: String) -> String? {
+        for prefix in [panePrefix, tabPrefix, workspacePrefix, archivedPrefix] where route.hasPrefix(prefix) {
+            return HerdrScope.split(String(route.dropFirst(prefix.count))).scope
+        }
+        return nil
+    }
+
+    /// The id a page's route names, as its own computer knows it.
+    private static func local(_ route: String, _ prefix: String) -> String {
+        HerdrScope.local(String(route.dropFirst(prefix.count)))
+    }
+
+    @MainActor
     static func page(for id: String) -> some View {
+        pageBody(for: id).environment(\.herdrComputer, computer(of: id))
+    }
+
+    @MainActor @ViewBuilder
+    private static func pageBody(for id: String) -> some View {
         if id == home {
             AgentsHomeView()
         } else if id == spaces {
@@ -42,13 +61,16 @@ enum AgentRoute {
         } else if id == archived {
             ArchivedChatsView()
         } else if id.hasPrefix(archivedPrefix) {
-            ArchivedChatsView(workspaceID: String(id.dropFirst(archivedPrefix.count))).id(id)
+            // Another computer's archive as a whole: "@<pairing>/".
+            let ws = local(id, archivedPrefix)
+            ArchivedChatsView(workspaceID: ws.isEmpty ? nil : ws).id(id)
         } else if id.hasPrefix(workspacePrefix) {
+            // The list's own page: it keeps the id as the merged list knows it.
             AgentsHomeView(workspaceID: String(id.dropFirst(workspacePrefix.count))).id(id)
         } else if id.hasPrefix(panePrefix) {
-            AgentPaneView(paneID: String(id.dropFirst(panePrefix.count))).id(id)
+            AgentPaneView(paneID: local(id, panePrefix)).id(id)
         } else {
-            AgentTabView(tabID: String(id.dropFirst(tabPrefix.count))).id(id)
+            AgentTabView(tabID: local(id, tabPrefix)).id(id)
         }
     }
 }
@@ -56,6 +78,9 @@ enum AgentRoute {
 extension EnvironmentValues {
     /// On an iPad the list is the sidebar, and this the page open beside it.
     @Entry var agentSidebarSelection: Binding<String?>?
+    /// The paired computer an agent page belongs to; nil for the one on
+    /// screen. Its ids are that computer's own.
+    @Entry var herdrComputer: String?
 }
 
 struct AgentsHomeView: View {
@@ -93,6 +118,11 @@ struct AgentsHomeView: View {
     @AppStorage("agents.sortSpaces") private var spaceSort = AgentSort.herdr
     /// Every tab under its workspace instead of Working and Settled.
     @AppStorage("agents.groupByWorkspace") private var byWorkspace = false
+    /// The one paired computer whose agents are listed, or empty for all.
+    @AppStorage("agents.computer") private var computerFilter = ""
+    /// Every listed computer's agents as one; a space's page lists its
+    /// computer's whatever the filter.
+    private var fleet: AgentFleet? { app.agentFleet(only: workspaceID == nil ? computerFilter : nil) }
     @AppStorage("agents.needsYouFolded") private var needsYouFolded = false
     @AppStorage("agents.workingFolded") private var workingFolded = false
     @AppStorage("agents.settledFolded") private var settledFolded = false
@@ -147,7 +177,7 @@ struct AgentsHomeView: View {
     @State private var query = ""
 
     var body: some View {
-        let agents = app.agents
+        let agents = fleet
         let snapshot = agents?.snapshot ?? .empty
         // Questions first, then agents that quit, then finished agents.
         let mine = (agents?.needsYou ?? []).filter { pane in current(snapshot).map { $0.id == pane.workspaceID } ?? true }
@@ -175,28 +205,28 @@ struct AgentsHomeView: View {
         }
         // A pin whose tab the Mac's herdr no longer has goes.
         .onChange(of: snapshot, initial: true) { _, snap in
-            guard let agents, agents.live, agents.herdrOnline, !pinnedIDs.isEmpty else { return }
+            guard let agents else { return }
+            // Each computer's own, while it answers: one offline keeps its pins.
+            if agents.pinned != nil { agents.prunePins(); return }
+            guard let here = agents.here, here.model.live, here.model.herdrOnline, !pinnedIDs.isEmpty else { return }
             let kept = pinnedIDs.filter { snap.tab($0) != nil }
-            guard kept != pinnedIDs else { return }
-            if agents.pinned != nil {
-                Task { try? await agents.setPins(kept) }
-            } else {
-                pinnedIDs = kept
-            }
+            if kept != pinnedIDs { pinnedIDs = kept }
         }
         // The pins the phone kept itself go up to a Mac that keeps them,
         // once, unless it has some already.
-        .onChange(of: agents?.pinned, initial: true) { _, pins in
-            guard let agents, let pins, !pinnedRaw.isEmpty, !pinsMoving else { return }
+        .onChange(of: agents?.here?.model.pinned, initial: true) { _, pins in
+            guard let here = agents?.here?.model, let pins, !pinnedRaw.isEmpty, !pinsMoving else { return }
             guard pins.isEmpty else { pinnedRaw = ""; return }
             // Tried once while the list is up; kept here until the Mac has them.
             pinsMoving = true
             let old = pinnedRaw.split(separator: "\n").map(String.init)
-            Task { if (try? await agents.setPins(old)) != nil { pinnedRaw = "" } }
+            Task { if (try? await here.setPins(old)) != nil { pinnedRaw = "" } }
         }
         .onChange(of: snapshot, initial: true) { _, snap in
-            guard agents?.live == true, agents?.herdrOnline == true, !laterRaw.isEmpty else { return }
-            let kept = laterUntil.filter { snap.tab($0.key) != nil && $0.value > .now }
+            guard let agents, !laterRaw.isEmpty else { return }
+            // A chat goes only by its own computer's word: one not
+            // answering, or not listed, keeps its chats put off.
+            let kept = laterUntil.filter { $0.value > .now && (snap.tab($0.key) != nil || !agents.isLive($0.key)) }
             if kept != laterUntil { laterUntil = kept }
         }
         .task {
@@ -209,7 +239,7 @@ struct AgentsHomeView: View {
             Set(new).isSubset(of: Set(old)) ? nil : .warning
         }
         // The title switches the space, so one far along the bar is a tap away.
-        .routeTitle(current(snapshot)?.label ?? String(localized: "Agents"), menuShown: workspaceID == nil && snapshot.workspaces.count > 1, inHeading: heading, headingGone: headingGone, mark: "HerdrMark", subtitle: linkNote(agents, snapshot)) {
+        .routeTitle(title(snapshot), menuShown: menuShown(snapshot), inHeading: heading, headingGone: headingGone, mark: "HerdrMark", subtitle: linkNote(agents, snapshot)) {
             spaceMenu(snapshot)
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -254,7 +284,7 @@ struct AgentsHomeView: View {
                         if workspaceID == nil { sortMenu(String(localized: "Sort Spaces"), selection: $spaceSort) }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) { newTabButton(snapshot).task { await app.agents?.loadAgents() } }
+                ToolbarItem(placement: .topBarTrailing) { newTabButton(snapshot).task { await fleet?.loadAgents() } }
             }
         }
         .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
@@ -281,10 +311,11 @@ struct AgentsHomeView: View {
         }
         #endif
         .sheet(isPresented: $creatingWorkspace) {
-            if let agents {
-                NewWorkspaceSheet(agents: agents, folders: folders(snapshot)) { ws, pane in
-                    selected = ws ?? selected
-                    if let pane { app.requestedThreadId = AgentRoute.pane(pane) }
+            // On the computer on screen, or the one the list is filtered to.
+            if let target = agents?.primary {
+                NewWorkspaceSheet(agents: target.model, folders: folders(target.model.snapshot)) { ws, pane in
+                    selected = ws.map { HerdrScope.scoped($0, target.scope) } ?? selected
+                    if let pane { app.requestedThreadId = AgentRoute.pane(HerdrScope.scoped(pane, target.scope)) }
                 }
             }
         }
@@ -317,7 +348,7 @@ struct AgentsHomeView: View {
             }
         }
         .modifier(TabDialogs(agents: agents, renaming: $renaming, closing: $closing, startError: $startError))
-        .modifier(PRMergeDialog(agents: agents, merging: $merging))
+        .modifier(PRMergeDialog(agents: agents?.primary?.model, merging: $merging))
         .alert("Couldn't archive the chat", isPresented: Binding(get: { archiveError != nil }, set: { if !$0 { archiveError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -351,7 +382,7 @@ struct AgentsHomeView: View {
 
     /// The list on screen is last time's while the computer isn't
     /// answering, and the title says so.
-    private func linkNote(_ agents: AgentsModel?, _ snapshot: HerdrSnapshot) -> String? {
+    private func linkNote(_ agents: AgentFleet?, _ snapshot: HerdrSnapshot) -> String? {
         guard let agents, !snapshot.workspaces.isEmpty else { return nil }
         if agents.herdrOnline == false { return String(localized: "herdr isn't running") }
         return agents.connected ? nil : String(localized: "Reconnecting…")
@@ -359,8 +390,8 @@ struct AgentsHomeView: View {
 
     @ViewBuilder
     private func rows(online: Bool, offlineReason: String?, snapshot: HerdrSnapshot, urgent: [HerdrPane], hits: [SearchHit]?) -> some View {
-        if !online, let setup = app.agents?.herdrSetup, setup.phase != .unsupported {
-            CoreSetupRow(setup: setup)
+        if !online, let one = fleet?.single?.model, let setup = one.herdrSetup, setup.phase != .unsupported {
+            CoreSetupRow(setup: setup, agents: one)
                 .listRowBackground(Color.clear)
         } else if !online {
             VStack(alignment: .leading, spacing: 4) {
@@ -389,13 +420,13 @@ struct AgentsHomeView: View {
                     // An iPad's sidebar is too narrow for the title beside
                     // the bar's buttons: it heads the list instead.
                     if heading {
-                        RouteHeading(title: current(snapshot)?.label ?? String(localized: "Agents"), menuShown: workspaceID == nil && snapshot.workspaces.count > 1, mark: "HerdrMark") {
+                        RouteHeading(title: title(snapshot), menuShown: menuShown(snapshot), mark: "HerdrMark") {
                             spaceMenu(snapshot)
                         }
                         .padding(.horizontal, Theme.Spacing.gutter)
                     }
                     if workspaceID == nil, snapshot.workspaces.count > 1 {
-                        WorkspaceBar(snapshot: snapshot, selected: $selected, muted: app.agents?.muted ?? [], inset: boxGutter) { muteButton($0) }
+                        WorkspaceBar(snapshot: snapshot, selected: $selected, muted: fleet?.muted ?? [], inset: boxGutter) { muteButton($0) }
                     }
                 }
                 .textCase(nil)
@@ -464,7 +495,7 @@ struct AgentsHomeView: View {
         order += later.sorted { $0.value < $1.value }.compactMap { snapshot.tab($0.key) }
         // Anything the sections above leave out is still found, last.
         order += spaces.flatMap { snapshot.tabs(in: $0, sortedBy: chatSort) }
-        let agents = app.agents
+        let agents = fleet
         let nest = swarmNest(snapshot)
         let shownOrder = order.filter { ids.contains($0.workspaceID) }
         // What the chats said, by tab: the pane that said it opens.
@@ -472,7 +503,7 @@ struct AgentsHomeView: View {
         for (pane, snippet) in contentHits {
             if let p = snapshot.pane(pane), said[p.tabID] == nil { said[p.tabID] = (pane, snippet) }
         }
-        var out = AgentSearch.filter(shownOrder, query: query, in: snapshot) { agents?.pr(for: $0)?.pr }
+        var out = AgentSearch.filter(shownOrder, query: query, in: snapshot) { agents?.pr(for: $0)?.target.pr }
             .map { SearchHit(tab: $0, route: routes[$0.id], snippet: said[$0.id]?.snippet) }
         // Then the chats found only by their words, in the list's order.
         var seen = Set(out.map(\.tab.id))
@@ -497,7 +528,7 @@ struct AgentsHomeView: View {
     /// The list itself, with what floats over it: the queue pill once
     /// Needs You scrolled away, and the time × project scrubber.
     @ViewBuilder
-    private func scrollingList(agents: AgentsModel?, snapshot: HerdrSnapshot, urgent: [HerdrPane], later: [String: Date], hits: [SearchHit]?) -> some View {
+    private func scrollingList(agents: AgentFleet?, snapshot: HerdrSnapshot, urgent: [HerdrPane], later: [String: Date], hits: [SearchHit]?) -> some View {
         ScrollViewReader { proxy in Group {
             if sidebarSelection != nil {
                 List { rows(online: agents?.herdrOnline ?? true, offlineReason: agents?.herdrOfflineReason, snapshot: snapshot, urgent: urgent, hits: hits) }
@@ -604,7 +635,7 @@ struct AgentsHomeView: View {
 
     /// Takes what a chat waits for out of Needs You, until it waits again.
     private func handle(_ pane: HerdrPane) {
-        guard let agents = app.agents else { return }
+        guard let agents = fleet else { return }
         Haptics.selection()
         withAnimation(Motion.snappy) {
             guard let key = agents.markHandled(pane) else { return }
@@ -639,13 +670,10 @@ struct AgentsHomeView: View {
     /// stays when there are none, as the others do.
     @ViewBuilder
     private var archivedSection: some View {
-        let agents = app.agents
+        let agents = fleet
         let space = current(agents?.snapshot ?? .empty)
-        let total = agents?.archivedCount ?? 0
-        let count = editMode.isEditing ? 0 : space.map { ws in
-            agents?.archive?.chats.filter { $0.isIn(ws, of: agents?.snapshot ?? .empty) }.count ?? 0
-        } ?? total
-        let route = AgentRoute.archived(in: space?.id)
+        let count = editMode.isEditing ? 0 : agents?.archivedCount(in: space) ?? 0
+        let route = space.map { AgentRoute.archived(in: $0.id) } ?? agents?.archiveRoute ?? AgentRoute.archived
         Section {
             if count > 0 {
                 pick(route) {
@@ -661,12 +689,11 @@ struct AgentsHomeView: View {
     /// Where the More menu's Archived goes: the workspace showing, when it
     /// has archived chats, or all of them.
     private func archivedEntry(_ snapshot: HerdrSnapshot) -> (route: String, count: Int)? {
-        guard !editMode.isEditing, let agents = app.agents, let total = agents.archivedCount, total > 0 else { return nil }
-        if let ws = current(snapshot) {
-            let n = agents.archive?.chats.filter { $0.isIn(ws, of: snapshot) }.count ?? 0
-            if n > 0 { return (AgentRoute.archived(in: ws.id), n) }
+        guard !editMode.isEditing, let agents = fleet, let total = agents.archivedCount(in: nil), total > 0 else { return nil }
+        if let ws = current(snapshot), let n = agents.archivedCount(in: ws), n > 0 {
+            return (AgentRoute.archived(in: ws.id), n)
         }
-        return (AgentRoute.archived, total)
+        return (agents.archiveRoute, total)
     }
 
     /// Closes the tab on the Mac and keeps its agent's session to open
@@ -674,7 +701,7 @@ struct AgentsHomeView: View {
     @ViewBuilder
     private func archiveButton(_ tab: HerdrTab, snapshot: HerdrSnapshot) -> some View {
         let panes = snapshot.panes(in: tab)
-        if let agents = app.agents, agents.archivedCount != nil,
+        if let agents = fleet, agents.canArchive(tab.id),
            let lead = panes.first(where: { $0.agent != nil }), HerdrArchivedChat.canArchive(lead.agent) {
             Button("Archive", systemImage: "archivebox") {
                 Haptics.selection()
@@ -699,7 +726,7 @@ struct AgentsHomeView: View {
             default: return nil
             }
         }
-        let handled = app.agents?.handled ?? []
+        let handled = fleet?.handled ?? []
         if panes.contains(where: { $0.exited && !handled.contains($0.attentionKey ?? "") }), !panes.contains(where: { $0.agent != nil }) {
             return .exited
         }
@@ -748,13 +775,13 @@ struct AgentsHomeView: View {
     /// The Mac's pins, or the phone's own for an older Alma. Setting it
     /// changes the phone's own.
     private var pinnedIDs: [String] {
-        get { app.agents?.pinned ?? pinnedRaw.split(separator: "\n").map(String.init) }
+        get { fleet?.pinned ?? pinnedRaw.split(separator: "\n").map(String.init) }
         nonmutating set { pinnedRaw = newValue.joined(separator: "\n") }
     }
 
     private func setPinned(_ tab: HerdrTab, _ on: Bool) {
         Haptics.selection()
-        if let agents = app.agents, agents.pinned != nil {
+        if let agents = fleet, agents.keepsPins(tab.id) {
             Task {
                 do { try await agents.setPinned(tab.id, on) } catch { Haptics.notify(.error) }
             }
@@ -769,7 +796,7 @@ struct AgentsHomeView: View {
     /// under their coordinator's row: not when either was put off until
     /// later, which lists it on its own.
     private func swarmNest(_ snapshot: HerdrSnapshot) -> [String: String] {
-        guard let under = app.agents?.swarmUnder, !under.isEmpty else { return [:] }
+        guard let under = fleet?.swarmUnder, !under.isEmpty else { return [:] }
         let later = later
         return under.filter { later[$0.key] == nil && later[$0.value] == nil }
     }
@@ -808,7 +835,12 @@ struct AgentsHomeView: View {
         let pins = editMode.isEditing ? [] : Set(pinnedIDs).union(later.keys)
         // Reordering moves tabs: a swarm's workers are rows of their own then.
         let nest = editMode.isEditing ? [:] : swarmNest(snapshot)
-        ForEach(shown(snapshot)) { ws in
+        let agents = fleet
+        // By computer, then by workspace: each computer's name heads its
+        // first workspace.
+        let spaces = agents?.byComputer(shown(snapshot)) ?? shown(snapshot)
+        let heads = agents?.computerHeads(spaces) ?? [:]
+        ForEach(spaces) { ws in
             Section {
                 let tabs = snapshot.tabs(in: ws, sortedBy: chatSort).filter { !pins.contains($0.id) && nest[$0.id] == nil }
                 ForEach(tabs, id: \.agentsRowID) { tab in
@@ -828,10 +860,15 @@ struct AgentsHomeView: View {
                 // A lone workspace is already the title; its chats still get
                 // a label on a phone to part them from the list above.
                 if current(snapshot) == nil || sidebarSelection == nil {
-                    Text(current(snapshot) == nil ? ws.label : String(localized: "Chats"))
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.Text.secondary)
-                        .textCase(nil)
+                    VStack(alignment: .leading, spacing: 10) {
+                        if let computer = heads[ws.id] {
+                            ComputerHeader(title: computer, offline: agents?.isOffline(ws.id) == true)
+                        }
+                        Text(current(snapshot) == nil ? ws.label : String(localized: "Chats"))
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.Text.secondary)
+                    }
+                    .textCase(nil)
                 }
             }
             // The grouped style rules a section off edge to edge.
@@ -951,7 +988,7 @@ struct AgentsHomeView: View {
     /// newest finished one not yet read, its section unfolded. Not the top
     /// of the list: a page of one space has nothing there to scroll to, and
     /// finished chats sit further down (2026-11-27, iPad: a tap did nothing).
-    private func pillTarget(_ agents: AgentsModel, snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> String {
+    private func pillTarget(_ agents: AgentFleet, snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> String {
         let later = later
         let needs = AgentAttention.needsYou(snapshot, urgent: urgent, under: swarmNest(snapshot))
         // What waits on you, less what was put off: the pill counts only that.
@@ -977,12 +1014,13 @@ struct AgentsHomeView: View {
 
     /// About where Needs You ends: once scrolled past, the pill stands in.
     private func trayEnd(urgent: [HerdrPane]) -> CGFloat {
-        let rows = min(AgentAttention.needsYou(app.agents?.snapshot ?? .empty, urgent: urgent, under: swarmNest(app.agents?.snapshot ?? .empty)).count, needsYouAll ? 99 : Self.trayRows + 1)
+        let snapshot = fleet?.snapshot ?? .empty
+        let rows = min(AgentAttention.needsYou(snapshot, urgent: urgent, under: swarmNest(snapshot)).count, needsYouAll ? 99 : Self.trayRows + 1)
         return 120 + CGFloat(max(rows, 1)) * 62
     }
 
     /// Finished chats not yet read in the spaces shown, the queue's second half.
-    private func doneUnread(_ agents: AgentsModel, _ snapshot: HerdrSnapshot) -> [HerdrPane] {
+    private func doneUnread(_ agents: AgentFleet, _ snapshot: HerdrSnapshot) -> [HerdrPane] {
         let spaces = Set(shown(snapshot).map(\.id))
         let later = later
         return agents.doneUnread.filter { spaces.contains($0.workspaceID) && later[$0.tabID] == nil }
@@ -1020,7 +1058,7 @@ struct AgentsHomeView: View {
     }
 
     private func move(_ tabs: [HerdrTab], from: IndexSet, to offset: Int) {
-        guard let agents = app.agents, let i = from.first else { return }
+        guard let agents = fleet, let i = from.first else { return }
         Haptics.impact(.light)
         Task { try? await agents.move(tabs[i], to: offset) }
     }
@@ -1046,10 +1084,16 @@ struct AgentsHomeView: View {
 
     private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot, route: String? = nil, snippet: String? = nil, time: Bool = false) -> some View {
         let route = route ?? self.route(for: tab, in: snapshot)
-        let waiting = later[tab.id] == nil ? app.agents?.needsYou.first { $0.tabID == tab.id } : nil
-        let pr = app.agents?.pr(for: tab).map { PRTarget(pr: $0.pr, pane: $0.pane) }
+        let agents = fleet
+        let waiting = later[tab.id] == nil ? agents?.needsYou.first { $0.tabID == tab.id } : nil
+        let found = agents?.pr(for: tab)
+        let pr = found.map { PRTarget(pr: $0.target.pr, pane: $0.target.pane, agents: $0.agents) }
         let at = time ? snapshot.lastActive(of: tab).map { AgentTimeSection.rowTime($0, now: clock) } : nil
-        return pick(route) { TabRow(snapshot: snapshot, tab: tab, muted: app.agents?.mutedTabs?.contains(tab.id) == true, read: app.agents?.isReadDone(tab) == true, note: note(tab, snapshot: snapshot), pr: pr?.pr, time: at, snippet: snippet, query: snippet == nil ? nil : query).padding(.horizontal, rowInset) }
+        return pick(route) {
+            TabRow(snapshot: snapshot, tab: tab, muted: agents?.tabMuted(tab) == true, read: agents?.isReadDone(tab) == true, note: note(tab, snapshot: snapshot), pr: pr?.pr, time: at, snippet: snippet, query: snippet == nil ? nil : query,
+                   computer: agents?.computer(of: tab.id), offline: agents?.many == true && agents?.isOffline(tab.id) == true)
+                .padding(.horizontal, rowInset)
+        }
             .listRowBackground(rowBackground(route))
             // No destructive role: on a swipe that deletes the row at once,
             // before the alert is answered, and the list crashed when the
@@ -1078,7 +1122,7 @@ struct AgentsHomeView: View {
                 pinButton(tab)
                 Button("Rename", systemImage: "pencil") { renaming = tab }
                 muteButton(tab)
-                if let pr, let agents = app.agents { PRMenuItems(target: pr, agents: agents, merging: $merging) }
+                if let pr, let model = found?.agents { PRMenuItems(target: pr, agents: model, merging: $merging) }
                 archiveButton(tab, snapshot: snapshot)
                 Button("Close Tab", systemImage: "xmark", role: .destructive) { closing = tab }
             }
@@ -1094,7 +1138,7 @@ struct AgentsHomeView: View {
         let open = sidebarSelection?.wrappedValue
         return ForEach(AgentAttention.furtherAgents(tab, snapshot, under: swarmNest(snapshot))) { pane in
             let route = AgentRoute.pane(pane.id)
-            pick(route) { AgentPaneRow(pane: pane, status: app.agents?.shownStatus(pane) ?? pane.agentStatus).padding(.horizontal, rowInset) }
+            pick(route) { AgentPaneRow(pane: pane, status: fleet?.shownStatus(pane) ?? pane.agentStatus).padding(.horizontal, rowInset) }
                 .listRowBackground(rowBackground(route))
                 .opacity(dimmed && route != open ? 0.55 : 1)
         }
@@ -1136,8 +1180,7 @@ struct AgentsHomeView: View {
     /// The same for one tab, on a Mac whose Alma mutes tabs.
     @ViewBuilder
     private func muteButton(_ tab: HerdrTab) -> some View {
-        if let agents = app.agents, let muted = agents.mutedTabs {
-            let on = muted.contains(tab.id)
+        if let agents = fleet, let on = agents.tabMuted(tab) {
             Button(on ? "Unmute Tab" : "Mute Tab", systemImage: on ? "bell" : "bell.slash") {
                 Haptics.selection()
                 Task {
@@ -1151,8 +1194,7 @@ struct AgentsHomeView: View {
     /// Mac whose Alma can't.
     @ViewBuilder
     private func muteButton(_ ws: HerdrWorkspace) -> some View {
-        if let agents = app.agents, let muted = agents.muted {
-            let on = ws.ids.contains(where: muted.contains)
+        if let agents = fleet, let on = agents.spaceMuted(ws) {
             Button(on ? "Unmute \(ws.label)" : "Mute \(ws.label)", systemImage: on ? "bell" : "bell.slash") {
                 Haptics.selection()
                 Task {
@@ -1162,7 +1204,33 @@ struct AgentsHomeView: View {
         }
     }
 
+    /// The title: the space shown, else the computer the list is filtered to.
+    private func title(_ snapshot: HerdrSnapshot) -> String {
+        if let ws = current(snapshot) { return ws.label }
+        if workspaceID == nil, !computerFilter.isEmpty, let one = fleet?.single, app.agentComputers.count > 1 { return one.title }
+        return String(localized: "Agents")
+    }
+
+    private func menuShown(_ snapshot: HerdrSnapshot) -> Bool {
+        workspaceID == nil && (snapshot.workspaces.count > 1 || app.agentComputers.count > 1)
+    }
+
+    @ViewBuilder
     private func spaceMenu(_ snapshot: HerdrSnapshot) -> some View {
+        // Several computers: which ones are listed, all by default.
+        let computers = app.agentComputers
+        if computers.count > 1 {
+            Picker("Computer", selection: Binding(get: { computers.contains { $0.id == computerFilter } ? computerFilter : "" }, set: { id in
+                withAnimation(Motion.snappy) {
+                    computerFilter = id
+                    selected = ""
+                }
+            })) {
+                Label("All Computers", systemImage: "square.stack").tag("")
+                ForEach(computers, id: \.id) { Label($0.title, systemImage: "desktopcomputer").tag($0.id) }
+            }
+            Divider()
+        }
         Picker("Space", selection: Binding(get: { current(snapshot)?.id ?? "" }, set: { id in
             withAnimation(Motion.snappy) { selected = id }
         })) {
@@ -1191,7 +1259,7 @@ struct AgentsHomeView: View {
         } else if let ws = current(snapshot) ?? (snapshot.workspaces.count == 1 ? snapshot.workspaces.first : nil) {
             Menu("New Tab", systemImage: "plus") {
                 Section("New Tab in \(ws.label)") {
-                    ForEach(app.agents?.startable ?? AgentKind.allCases) { agent in
+                    ForEach(fleet?.startable(in: ws.id) ?? AgentKind.allCases) { agent in
                         Button { start(agent, in: ws, snapshot: snapshot) } label: { Label(agent.title, image: agent.menuImage) }
                     }
                 }
@@ -1202,7 +1270,7 @@ struct AgentsHomeView: View {
         } else {
             Menu("New Tab", systemImage: "plus") {
                 Section("New Tab") {
-                    ForEach(app.agents?.startable ?? AgentKind.allCases) { agent in
+                    ForEach(fleet?.startable ?? AgentKind.allCases) { agent in
                         Menu {
                             Section("Start \(agent.title) in") {
                                 ForEach(snapshot.workspaces) { ws in
@@ -1234,7 +1302,7 @@ struct AgentsHomeView: View {
     /// of the workspace's first tab, then opens it as soon as the Mac
     /// reports the pane.
     private func start(_ agent: AgentKind?, in ws: HerdrWorkspace, snapshot: HerdrSnapshot) {
-        guard let agents = app.agents, starting == nil else { return }
+        guard let agents = fleet, starting == nil else { return }
         let cwd = snapshot.tabs(in: ws).first.flatMap { snapshot.panes(in: $0).first?.cwd }
         Haptics.impact(.light)
         starting = ws.id
@@ -1416,7 +1484,7 @@ private struct RenameTabSheet: View {
 
 /// The rename, close and start-failure dialogs of the agents list.
 private struct TabDialogs: ViewModifier {
-    let agents: AgentsModel?
+    let agents: AgentFleet?
     @Binding var renaming: HerdrTab?
     @Binding var closing: HerdrTab?
     @Binding var startError: String?
@@ -1470,6 +1538,10 @@ private struct TabRow: View {
     /// the query's words picked out.
     var snippet: String?
     var query: String?
+    /// The computer it's on, when the list holds several.
+    var computer: String?
+    /// That computer isn't answering: what the row shows is last time's.
+    var offline = false
 
     private var status: AgentStatus {
         let s = snapshot.status(of: tab)
@@ -1505,6 +1577,14 @@ private struct TabRow: View {
                 .animation(Motion.snappy, value: pr)
                 HStack(spacing: 4) {
                     AgentGlyph(agent: lead?.agent)
+                    if let computer {
+                        // A quiet tag: whose agent it is, before what it does.
+                        Text(offline ? String(localized: "\(computer) · offline") : computer)
+                            .fontWeight(.medium)
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                        Text("·")
+                    }
                     if let snippet {
                         Text(Self.marked(snippet, query: query ?? "")).lineLimit(2)
                     } else {
@@ -1521,6 +1601,10 @@ private struct TabRow: View {
                     .transition(.blurReplace)
             }
         }
+        // Greyed: its state is the last the computer sent.
+        .grayscale(offline ? 1 : 0)
+        .opacity(offline ? 0.7 : 1)
+        .animation(Motion.snappy, value: offline)
         .animation(Motion.snappy, value: status)
         .animation(Motion.snappy, value: note)
     }
@@ -1805,13 +1889,15 @@ struct AgentWorkingIndicator: View {
 /// The panes of a tab with more than one.
 struct AgentTabView: View {
     @AppEnvironment private var app
+    @Environment(\.herdrComputer) private var computer
     let tabID: String
 
     var body: some View {
-        let snapshot = app.agents?.snapshot ?? .empty
+        let agents = app.agents(on: computer)
+        let snapshot = agents?.snapshot ?? .empty
         let tab = snapshot.tab(tabID)
         List(tab.map { snapshot.panes(in: $0) } ?? []) { pane in
-            NavigationLink(value: AgentRoute.pane(pane.id)) {
+            NavigationLink(value: AgentRoute.pane(HerdrScope.scoped(pane.id, computer))) {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading) {
                         Text(pane.displayName).foregroundStyle(Theme.Text.primary).lineLimit(1)
@@ -1823,7 +1909,7 @@ struct AgentTabView: View {
                         .foregroundStyle(Theme.Text.secondary)
                     }
                     Spacer(minLength: 0)
-                    if pane.agent != nil { StatusAccessory(status: app.agents?.shownStatus(pane) ?? pane.agentStatus) }
+                    if pane.agent != nil { StatusAccessory(status: agents?.shownStatus(pane) ?? pane.agentStatus) }
                 }
             }
         }
@@ -1832,7 +1918,7 @@ struct AgentTabView: View {
         .navigationTitle(tab?.displayName ?? String(localized: "Tab"))
         .navigationBarTitleDisplayMode(.inline)
         .overlay {
-            if tab == nil, app.agents?.connected == true {
+            if tab == nil, agents?.connected == true {
                 ContentUnavailableView("Tab closed", systemImage: "rectangle.slash")
             }
         }
@@ -2021,8 +2107,8 @@ private struct NewWorkspaceSheet: View {
 /// herdr isn't running on the computer: install Herdr Core there, or start
 /// it, from here. The computer reports how it goes.
 private struct CoreSetupRow: View {
-    @AppEnvironment private var app
     let setup: HerdrSetup
+    let agents: AgentsModel
 
     var body: some View {
         VStack(spacing: 10) {
@@ -2042,7 +2128,7 @@ private struct CoreSetupRow: View {
                         .textSelection(.enabled)
                 }
                 Button(setup.phase == .missing ? "Install Herdr Core" : "Start herdr") {
-                    if setup.phase == .missing { app.agents?.installCore() } else { app.agents?.startCore() }
+                    if setup.phase == .missing { agents.installCore() } else { agents.startCore() }
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -2193,4 +2279,25 @@ extension HerdrTab {
     var agentsRowID: String { AgentsHomeView.rowID(id) }
     var agentsNeedsRowID: String { AgentsHomeView.needsRowID(id) }
     var agentsPinRowID: String { AgentsHomeView.pinRowID(id) }
+}
+
+
+/// A computer's name over its workspaces, when the list is by workspace
+/// and holds several computers.
+private struct ComputerHeader: View {
+    let title: String
+    var offline = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "desktopcomputer")
+            Text(title).lineLimit(1)
+            if offline {
+                Text("Offline").foregroundStyle(Theme.Text.secondary).fontWeight(.regular)
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(Theme.Text.primary)
+        .padding(.top, 6)
+    }
 }

@@ -54,16 +54,21 @@ fun SpacesView() {
     var editing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    val snapshot = app.agents?.snapshot ?: HerdrSnapshot.empty
-    val spaces = snapshot.workspaces(spaceSort)
+    // Every paired computer's workspaces, each computer's together.
+    val fleet = app.agentFleet()
+    val snapshot = fleet?.snapshot ?: HerdrSnapshot.empty
+    val sorted = snapshot.workspaces(spaceSort)
+    val spaces = fleet?.byComputer(sorted) ?: sorted
+    // herdr's order is each computer's own: reordering is for one.
+    val single = if (fleet?.many == true) null else fleet?.single
 
     AgentListPage(
         title = "Spaces",
-        onRefresh = { app.agents?.kick() },
+        onRefresh = { fleet?.kick() },
         trailing = {
             if (editing) {
                 NavTextButton("Done") { editing = false }
-            } else if (spaces.size > 1) {
+            } else if (spaces.size > 1 && single != null) {
                 // A plain toolbar Button(systemImage:) takes the app tint (AccentColor);
                 // dark glass lifts #61AFEF to (118,199,255), light reads it exactly.
                 NavCircleButton("line.3.horizontal", "Reorder", tint = if (LocalDark.current) Color(0xFF76C7FF) else Theme.accent) {
@@ -86,10 +91,10 @@ fun SpacesView() {
                     if (editing && spaceSort == AgentSort.Herdr) {
                         // Drag to reorder, in herdr's own order only.
                         AgentReorderRows(spaces, { it.id }, onMove = { from, offset ->
-                            val agents = app.agents ?: return@AgentReorderRows
+                            val agents = single?.model ?: return@AgentReorderRows
                             Haptics.impact(Haptics.Impact.Light)
                             scope.launch { runCatching { agents.move(spaces[from], offset) } }
-                        }) { ws -> SpaceRow(snapshot, ws) }
+                        }) { ws -> SpaceRow(snapshot, ws, fleet) }
                     } else {
                         spaces.forEachIndexed { i, ws ->
                             key(ws.id) {
@@ -98,7 +103,7 @@ fun SpacesView() {
                                     separator = i < spaces.lastIndex,
                                     separatorInset = 68.dp,
                                 ) {
-                                    SpaceRow(snapshot, ws)
+                                    SpaceRow(snapshot, ws, fleet)
                                     Spacer(Modifier.width(8.dp))
                                     Disclosure()
                                 }
@@ -112,18 +117,17 @@ fun SpacesView() {
 }
 
 @Composable
-private fun RowScope.SpaceRow(snapshot: HerdrSnapshot, workspace: HerdrWorkspace) {
+private fun RowScope.SpaceRow(snapshot: HerdrSnapshot, workspace: HerdrWorkspace, fleet: AgentFleet?) {
     val panes = snapshot.panes.filter { it.workspaceID == workspace.id }
     val agents = panes.filter { it.agent != null }
     // The state that most needs a look: an agent waiting beats one at work.
-    val model = me.yetone.alma.app.LocalApp.current?.agents
-    val top = agents.map { model?.shownStatus(it) ?: it.agentStatus }.minByOrNull { it.rank }
+    val top = agents.map { fleet?.shownStatus(it) ?: it.agentStatus }.minByOrNull { it.rank }
     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         ListLinkTile("folder")
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             T(workspace.label, IosFont.body, Theme.Text.primary, maxLines = 1)
             T(
-                spaceSummary(snapshot.tabs(workspace).size, agents.size, panes.firstOrNull()?.shortCwd),
+                spaceSummary(snapshot.tabs(workspace).size, agents.size, panes.firstOrNull()?.shortCwd, fleet?.computer(workspace.id)),
                 IosFont.footnote, Sys.secondaryLabel, maxLines = 1,
             )
         }
@@ -131,8 +135,9 @@ private fun RowScope.SpaceRow(snapshot: HerdrSnapshot, workspace: HerdrWorkspace
     }
 }
 
-private fun spaceSummary(tabs: Int, agents: Int, folder: String?): String {
-    val parts = mutableListOf(if (tabs == 1) "1 tab" else "$tabs tabs")
+private fun spaceSummary(tabs: Int, agents: Int, folder: String?, computer: String? = null): String {
+    val parts = listOfNotNull(computer).toMutableList()
+    parts.add(if (tabs == 1) "1 tab" else "$tabs tabs")
     if (agents > 0) parts.add(if (agents == 1) "1 agent" else "$agents agents")
     if (folder != null) parts.add(folder)
     return parts.joinToString(" · ")
@@ -151,12 +156,13 @@ fun AllAgentsView() {
         AgentStatus.Idle to "Idle",
         AgentStatus.Unknown to "Other",
     )
-    val snapshot = app.agents?.snapshot ?: HerdrSnapshot.empty
+    val fleet = app.agentFleet()
+    val snapshot = fleet?.snapshot ?: HerdrSnapshot.empty
     val agents = snapshot.panes.filter { it.agent != null }
 
     AgentListPage(
         title = "Agents",
-        onRefresh = { app.agents?.kick() },
+        onRefresh = { fleet?.kick() },
         overlay = {
             if (agents.isEmpty()) {
                 ContentUnavailable("No agents", "sparkle", "Agents running in herdr on your computer show up here.")
@@ -171,7 +177,7 @@ fun AllAgentsView() {
                         members.forEachIndexed { i, pane ->
                             key(pane.id) {
                                 IosRow(onClick = { nav?.push(AgentRoute.pane(pane.id)) }, separator = i < members.lastIndex) {
-                                    AgentRow(snapshot, pane)
+                                    AgentRow(snapshot, pane, fleet)
                                     Spacer(Modifier.width(8.dp))
                                     Disclosure()
                                 }
@@ -185,19 +191,19 @@ fun AllAgentsView() {
 }
 
 @Composable
-private fun RowScope.AgentRow(snapshot: HerdrSnapshot, pane: HerdrPane) {
+private fun RowScope.AgentRow(snapshot: HerdrSnapshot, pane: HerdrPane, fleet: AgentFleet?) {
     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             T(snapshot.name(pane), IosFont.body, Theme.Text.primary, maxLines = 1)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 AgentGlyph(pane.agent, Sys.secondaryLabel)
                 T(
-                    listOfNotNull(snapshot.workspace(pane.workspaceID)?.label, pane.shortCwd).joinToString(" · "),
+                    listOfNotNull(fleet?.computer(pane.id), snapshot.workspace(pane.workspaceID)?.label, pane.shortCwd).joinToString(" · "),
                     IosFont.footnote, Sys.secondaryLabel, maxLines = 1,
                 )
             }
         }
-        StatusTransition(me.yetone.alma.app.LocalApp.current?.agents?.shownStatus(pane) ?: pane.agentStatus)
+        StatusTransition(fleet?.shownStatus(pane) ?: pane.agentStatus)
     }
 }
 
