@@ -67,6 +67,32 @@ enum LiveChunks {
         return letters >= 3
     }
 
+    /// Whether a block reads as written in another language than `target`,
+    /// by its script alone (Android's LiveChunks.foreign is the same): Han,
+    /// kana, Hangul or Latin, with code, links and paths left out. Two
+    /// languages in Latin letters look alike here, so they never count as
+    /// foreign to each other; what this lets through the Mac skips.
+    static func foreign(_ text: String, target: String) -> Bool {
+        var prose = text
+        for (r, with) in strips {
+            prose = r.stringByReplacingMatches(in: prose, range: NSRange(prose.startIndex..., in: prose), withTemplate: with)
+        }
+        var han = 0, kana = 0, hangul = 0, latin = 0
+        for u in prose.unicodeScalars {
+            let c = u.value
+            if (0x3040...0x30ff).contains(c) { kana += 1 }
+            else if (0x3400...0x9fff).contains(c) || (0xf900...0xfaff).contains(c) { han += 1 }
+            else if (0xac00...0xd7af).contains(c) { hangul += 1 }
+            else if isLetter(c) { latin += 1 }
+        }
+        let cjk = han + kana
+        // A CJK character says about as much as three Latin letters.
+        let scores = [(kana > 0 && kana * 5 >= cjk ? "ja" : "zh", cjk * 3), ("ko", hangul * 3), ("latin", latin)]
+        guard let top = scores.max(by: { $0.1 < $1.1 }), top.1 > 0 else { return false }
+        let want = target.hasPrefix("zh") ? "zh" : target == "ja" ? "ja" : target == "ko" ? "ko" : "latin"
+        return top.0 != want
+    }
+
     /// Latin (with accents), CJK, kana, Hangul; the server tells which language.
     static func isLetter(_ c: UInt32) -> Bool {
         (65...90).contains(c) || (97...122).contains(c) || ((0xc0...0x24f).contains(c) && c != 0xd7 && c != 0xf7)
@@ -244,7 +270,12 @@ final class LiveTranslator {
     @ObservationIgnored private var backend: (any Backend)?
     /// Blocks the Mac says need no translating (already the target
     /// language, code, a URL): never asked again, shown as they are.
-    @ObservationIgnored private var skip: Set<String> = []
+    private var skip: Set<String> = []
+    /// Blocks the reader translated with the button under them while
+    /// translation is off (LiveProseOnDemand): asked for whatever the mode.
+    private(set) var asked: Set<String> = []
+    /// Blocks asked for with nothing back yet (the button's spinner).
+    private(set) var asking: Set<String> = []
     @ObservationIgnored private var slots: [String: LiveSlot] = [:]
     @ObservationIgnored private var interest: [String: Int] = [:]
     @ObservationIgnored private var queue: [String] = []
@@ -321,7 +352,7 @@ final class LiveTranslator {
 
     /// The view showing `texts` is on screen.
     func want(_ texts: [String]) {
-        guard active, backend != nil, !unsupported, !texts.isEmpty else { return }
+        guard active || texts.allSatisfy(asked.contains), backend != nil, !unsupported, !texts.isEmpty else { return }
         var hits = 0
         for t in texts {
             interest[t, default: 0] += 1
@@ -330,6 +361,7 @@ final class LiveTranslator {
             if let at = failedAt[t], Date().timeIntervalSince(at) < 120 { continue }
             pending.insert(t)
             queue.append(t)
+            asking.insert(t)
         }
         if hits > 0 { Log.translate.debug("\(hits) block(s) from the session cache") }
         scheduleFlush()
@@ -344,7 +376,7 @@ final class LiveTranslator {
         for (id, b) in batches where b.texts.allSatisfy({ interest[$0] == nil }) {
             b.task.cancel()
             batches[id] = nil
-            for t in b.texts { pending.remove(t) }
+            for t in b.texts { pending.remove(t); asking.remove(t) }
             Log.translate.info("cancelled a batch of \(b.texts.count) nobody is looking at")
         }
     }
@@ -354,6 +386,7 @@ final class LiveTranslator {
         batches = [:]
         queue = []
         pending = []
+        asking = []
         flushTask?.cancel()
         flushTask = nil
     }
@@ -374,7 +407,7 @@ final class LiveTranslator {
             var chars = 0
             while let t = queue.first, texts.count < 12, chars + t.count <= 4000 || texts.isEmpty {
                 queue.removeFirst()
-                if interest[t] == nil || slots[t]?.value != nil || skip.contains(t) { pending.remove(t); continue }
+                if interest[t] == nil || slots[t]?.value != nil || skip.contains(t) { pending.remove(t); asking.remove(t); continue }
                 texts.append(t)
                 chars += t.count
             }
@@ -414,6 +447,7 @@ final class LiveTranslator {
             var none = 0
             for (i, t) in texts.enumerated() {
                 self.pending.remove(t)
+                self.asking.remove(t)
                 if skipped[i] { self.skip.insert(t); none += 1 } else if let v = got[i] { self.slot(t).value = v } else { self.failedAt[t] = Date(); failed += 1 }
             }
             Log.translate.info("\(texts.count) block(s) \(source) > \(target): \(none) not to translate, \(hits) from the Mac's cache, \(failed) failed, \(Int(Date().timeIntervalSince(started) * 1000))ms")
@@ -436,6 +470,17 @@ final class LiveTranslator {
     }
 
     func isSkipped(_ text: String) -> Bool { skip.contains(text) }
+
+    /// The button under a block: translate these, or put the translation away.
+    func ask(_ texts: [String]) {
+        asked.formUnion(texts)
+        for t in texts { failedAt[t] = nil }
+    }
+
+    func unask(_ texts: [String]) { asked.subtract(texts) }
+
+    /// On its way: asked for, nothing back yet.
+    func isTranslating(_ text: String) -> Bool { asking.contains(text) && slots[text]?.value == nil && !skip.contains(text) }
 }
 
 extension EnvironmentValues {
@@ -454,9 +499,80 @@ struct LiveProse<Original: View>: View {
     var body: some View {
         if translatable, LiveTranslator.shared.active {
             LiveProseTranslated(text: text, live: live, mode: LiveTranslator.shared.mode, original: original)
+        } else if translatable, !LiveTranslator.shared.same {
+            LiveProseOnDemand(text: text, live: live, original: original)
         } else {
             original()
         }
+    }
+}
+
+/// Translation off: prose in another language than the target gets a small
+/// translate button under it, and its translation shows under it on a tap
+/// (a second tap puts it away). Asked for by Been on Discord: the long-press
+/// mode was hard to find.
+private struct LiveProseOnDemand<Original: View>: View {
+    let text: String
+    let live: Bool
+    @ViewBuilder let original: () -> Original
+    /// The blocks this view asked the translator for (want / release pairs).
+    @State private var held: [String] = []
+
+    var body: some View {
+        let lt = LiveTranslator.shared
+        // Still being written: no button until it stands.
+        let blocks = live ? [] : LiveChunks.blocks(text, streaming: false)
+        let foreign = blocks.filter { $0.done && $0.translate && LiveChunks.foreign($0.text, target: lt.target) }.map(\.text)
+        let open = foreign.filter { !lt.isSkipped($0) }
+        let on = !open.isEmpty && open.allSatisfy(lt.asked.contains)
+        let got = Dictionary(open.compactMap { t in lt.slot(t).value.map { (t, $0) } }, uniquingKeysWith: { a, _ in a })
+        let busy = on && open.contains(where: lt.isTranslating)
+        VStack(alignment: .leading, spacing: 6) {
+            original()
+            if on, !got.isEmpty {
+                LiveTranslationText(text: LiveCompose.joined(blocks: blocks, with: got), muted: true)
+                    .transition(.opacity)
+            }
+            if !open.isEmpty {
+                Button {
+                    if on, !busy, got.count == open.count { lt.unask(open) } else { lt.ask(open); hold(open, force: true) }
+                } label: {
+                    ZStack {
+                        if busy {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: on && !got.isEmpty ? "character.bubble.fill" : "character.bubble")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(width: 30, height: 24)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, -7)
+                .accessibilityLabel(on && !got.isEmpty ? String(localized: "Hide translation") : String(localized: "Translate"))
+            }
+        }
+        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.22), value: got.count)
+        .onAppear { hold(on ? open : []) }
+        .onDisappear { hold([]) }
+        .onChange(of: on ? open : []) { _, new in hold(new) }
+        // New languages dropped every translation: ask again for these.
+        .onChange(of: lt.languages) {
+            let h = held
+            hold([])
+            hold(h)
+        }
+    }
+
+    /// Keeps the translator asked for exactly `texts`; `force` asks again
+    /// for blocks already held (a retry after a failure).
+    private func hold(_ texts: [String], force: Bool = false) {
+        guard texts != held || force else { return }
+        LiveTranslator.shared.want(texts)
+        LiveTranslator.shared.release(held)
+        held = texts
     }
 }
 

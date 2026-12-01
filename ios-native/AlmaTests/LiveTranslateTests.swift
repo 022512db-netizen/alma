@@ -71,4 +71,20 @@ final class LiveTranslateTests: XCTestCase {
         XCTAssertTrue(tool.line.contains(String(localized: "the tool model")))
         XCTAssertEqual(LiveModelInfo(model: nil, from: nil, label: nil).line, String(localized: "No model to translate with: set a tool model"))
     }
+
+    /// The translate button under a block (LiveProseOnDemand) shows only for
+    /// prose in another script than the target's (Android LiveTranslateTest too).
+    func testForeign() {
+        XCTAssertTrue(LiveChunks.foreign("I traced the flicker to the cache.", target: "zh-Hans"))
+        XCTAssertFalse(LiveChunks.foreign("我追到了闪烁的原因。", target: "zh-Hans"))
+        // A Chinese line with code and English terms in it is still Chinese.
+        XCTAssertFalse(LiveChunks.foreign("用 React 写一个 `useEffect(() => {})` 钩子，见 https://react.dev/reference", target: "zh-Hans"))
+        XCTAssertTrue(LiveChunks.foreign("キャッシュを確認しました。", target: "zh-Hans"))
+        XCTAssertFalse(LiveChunks.foreign("キャッシュを確認しました。", target: "ja"))
+        XCTAssertTrue(LiveChunks.foreign("我追到了闪烁的原因。", target: "en"))
+        XCTAssertTrue(LiveChunks.foreign("캐시를 확인했습니다.", target: "zh-Hant"))
+        // Two Latin languages look alike: the Mac decides.
+        XCTAssertFalse(LiveChunks.foreign("J'ai vérifié le cache.", target: "en"))
+        XCTAssertFalse(LiveChunks.foreign("`npm run build`", target: "zh-Hans"))
+    }
 }

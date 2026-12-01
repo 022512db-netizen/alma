@@ -11,6 +11,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -96,6 +102,39 @@ object LiveChunks {
     }
 
     /** Latin (with accents), CJK, kana, Hangul; the server tells which language. */
+    /**
+     * Whether a block reads as written in another language than [target], by
+     * its script alone (iOS LiveChunks.foreign is the same): Han, kana,
+     * Hangul or Latin, with code, links and paths left out. Two languages in
+     * Latin letters look alike here, so they never count as foreign to each
+     * other; what this lets through the computer skips.
+     */
+    fun foreign(text: String, target: String): Boolean {
+        var prose = text
+        for ((re, with) in strips) prose = re.replace(prose, Regex.escapeReplacement(with))
+        var han = 0; var kana = 0; var hangul = 0; var latin = 0
+        prose.codePoints().forEach { c ->
+            when {
+                c in 0x3040..0x30ff -> kana++
+                c in 0x3400..0x9fff || c in 0xf900..0xfaff -> han++
+                c in 0xac00..0xd7af -> hangul++
+                isLetter(c) -> latin++
+            }
+        }
+        val cjk = han + kana
+        // A CJK character says about as much as three Latin letters.
+        val scores = listOf((if (kana > 0 && kana * 5 >= cjk) "ja" else "zh") to cjk * 3, "ko" to hangul * 3, "latin" to latin)
+        val top = scores.maxBy { it.second }
+        if (top.second == 0) return false
+        val want = when {
+            target.startsWith("zh") -> "zh"
+            target == "ja" -> "ja"
+            target == "ko" -> "ko"
+            else -> "latin"
+        }
+        return top.first != want
+    }
+
     fun isLetter(c: Int): Boolean =
         c in 65..90 || c in 97..122 || (c in 0xc0..0x24f && c != 0xd7 && c != 0xf7) ||
             c in 0x3040..0x30ff || c in 0x3400..0x9fff || c in 0xac00..0xd7af || c in 0xf900..0xfaff
@@ -246,6 +285,11 @@ object LiveTranslator {
      * state: [isTranslating] reads it while a view draws.
      */
     private val asking = mutableStateMapOf<String, Unit>()
+    /**
+     * Blocks the reader translated with the button under them while
+     * translation is off (LiveProseOnDemand): asked for whatever the mode.
+     */
+    val asked = mutableStateMapOf<String, Unit>()
 
     private val scope = MainScope()
     private var backend: Backend? = null
@@ -337,6 +381,15 @@ object LiveTranslator {
 
     fun isSkipped(text: String) = text in skip
 
+    /** The button under a block: translate these, or put the translation away. */
+    fun ask(texts: List<String>) {
+        texts.forEach { asked[it] = Unit; failedAt.remove(it) }
+    }
+
+    fun unask(texts: List<String>) {
+        texts.forEach { asked.remove(it) }
+    }
+
     /**
      * Asked for and on its way: the original shimmers until its translation
      * comes back. Not while it is still being written (it isn't asked for
@@ -360,7 +413,7 @@ object LiveTranslator {
 
     /** The view showing [texts] is on screen. */
     fun want(texts: List<String>) {
-        if (!active || backend == null || unsupported || texts.isEmpty()) return
+        if ((!active && !texts.all { asked.containsKey(it) }) || backend == null || unsupported || texts.isEmpty()) return
         var hits = 0
         for (t in texts) {
             interest[t] = (interest[t] ?: 0) + 1
@@ -459,6 +512,7 @@ val LocalLiveTranslatable = compositionLocalOf { false }
 @Composable
 fun LiveProse(text: String, live: Boolean, render: @Composable (String, Boolean) -> Unit, original: @Composable () -> Unit) {
     val mode = LiveTranslator.mode
+    if (LocalLiveTranslatable.current && !LiveTranslator.active && !LiveTranslator.same) { LiveProseOnDemand(text, live, render, original); return }
     if (!LocalLiveTranslatable.current || !LiveTranslator.active) { original(); return }
     // The text as it last stood still for LiveCompose.SETTLE_MS; null until
     // first seen (a reply seen first is settled). A herdr reply grows without
@@ -506,6 +560,67 @@ fun LiveProse(text: String, live: Boolean, render: @Composable (String, Boolean)
                     Box(Modifier.width(2.dp).fillMaxHeight().background(me.yetone.alma.design.Sys.secondaryLabel.copy(alpha = 0.25f), RoundedCornerShape(1.dp)))
                     Box(Modifier.padding(start = 10.dp)) { render(LiveCompose.joined(blocks, got), true) }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Translation off: prose in another language than the target gets a small
+ * translate button under it, and its translation shows under it on a tap (a
+ * second tap puts it away). Asked for by Been on Discord: the long-press mode
+ * was hard to find. iOS: LiveProseOnDemand in Chat/LiveTranslate.swift.
+ */
+@Composable
+private fun LiveProseOnDemand(text: String, live: Boolean, render: @Composable (String, Boolean) -> Unit, original: @Composable () -> Unit) {
+    val target = LiveTranslator.target
+    // Still being written: no button until it stands.
+    val blocks = remember(text, live) { if (live) emptyList() else LiveChunks.blocks(text, false) }
+    val foreign = remember(blocks, target) { blocks.filter { it.done && it.translate && LiveChunks.foreign(it.text, target) }.map { it.text } }
+    // Read while drawing: a skip comes back with `asking` cleared, which redraws this.
+    val open = foreign.filter { !LiveTranslator.isSkipped(it) }
+    val on = open.isNotEmpty() && open.all { LiveTranslator.asked.containsKey(it) }
+    val got = open.mapNotNull { t -> LiveTranslator.got[t]?.let { t to it } }.toMap()
+    val busy = on && open.any { LiveTranslator.isTranslating(it) }
+    val held = if (on) open else emptyList()
+    var retry by remember { mutableStateOf(0) }
+    DisposableEffect(held, retry, LiveTranslator.source, LiveTranslator.target) {
+        LiveTranslator.want(held)
+        onDispose { LiveTranslator.release(held) }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        original()
+        if (on && got.isNotEmpty()) {
+            LiveFadeIn(true) {
+                Row(Modifier.height(IntrinsicSize.Min)) {
+                    Box(Modifier.width(2.dp).fillMaxHeight().background(me.yetone.alma.design.Sys.secondaryLabel.copy(alpha = 0.25f), RoundedCornerShape(1.dp)))
+                    Box(Modifier.padding(start = 10.dp)) { render(LiveCompose.joined(blocks, got), true) }
+                }
+            }
+        }
+        if (open.isNotEmpty()) {
+            val shown = on && got.isNotEmpty()
+            val label = me.yetone.alma.support.L10n.tr(if (shown) "Hide translation" else "Translate")
+            Box(
+                Modifier
+                    .offset(x = (-7).dp)
+                    .size(width = 32.dp, height = 26.dp)
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                        onClickLabel = label,
+                    ) {
+                        when {
+                            busy -> {}
+                            shown && got.size == open.size -> LiveTranslator.unask(open)
+                            else -> { LiveTranslator.ask(open); if (on) retry++ }
+                        }
+                    }
+                    .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (busy) me.yetone.alma.design.Spinner(12.dp)
+                else me.yetone.alma.design.Sym("globe", 14.dp, if (shown) me.yetone.alma.design.Sys.label else me.yetone.alma.design.Sys.secondaryLabel)
             }
         }
     }

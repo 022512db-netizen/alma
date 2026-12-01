@@ -18,3 +18,5 @@
 "The Mac couldn't make the display: %@" = "The Mac couldn't make the display: %@";
 "Picked up where it left off" = "Picked up where it left off";
 "Alma restarted while this task was running, so it continued from where it stopped. Nothing you need to do." = "Alma restarted while this task was running, so it continued from where it stopped. Nothing you need to do.";
+"Translate" = "Translate";
+"Hide translation" = "Hide translation";

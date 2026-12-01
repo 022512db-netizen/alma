@@ -183,4 +183,18 @@ class LiveTranslateTest {
         assertEquals("没有可用的翻译模型：请先设置工具模型", t.lookup("No model to translate with: set a tool model"))
         assertEquals("源语言和目标语言相同，不会翻译", t.lookup("Source and target are the same language, so nothing is translated"))
     }
+
+    /** The translate button under a block shows only for prose in another script than the target's (iOS testForeign too). */
+    @Test
+    fun foreign() {
+        assertTrue(LiveChunks.foreign("I traced the flicker to the cache.", "zh-Hans"))
+        assertFalse(LiveChunks.foreign("我追到了闪烁的原因。", "zh-Hans"))
+        assertFalse(LiveChunks.foreign("用 React 写一个 `useEffect(() => {})` 钩子，见 https://react.dev/reference", "zh-Hans"))
+        assertTrue(LiveChunks.foreign("キャッシュを確認しました。", "zh-Hans"))
+        assertFalse(LiveChunks.foreign("キャッシュを確認しました。", "ja"))
+        assertTrue(LiveChunks.foreign("我追到了闪烁的原因。", "en"))
+        assertTrue(LiveChunks.foreign("캐시를 확인했습니다.", "zh-Hant"))
+        assertFalse(LiveChunks.foreign("J'ai vérifié le cache.", "en"))
+        assertFalse(LiveChunks.foreign("`npm run build`", "zh-Hans"))
+    }
 }

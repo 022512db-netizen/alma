@@ -239,3 +239,5 @@
 "Couldn't rewind." = "回退失败。";
 "Lost touch with the computer while rewinding. Check the chat." = "回退时和电脑断开了连接，请查看对话。";
 "Rewind the chat and its code to before a message" = "把对话和代码回退到某条消息之前";
+"Translate" = "翻译";
+"Hide translation" = "收起翻译";
