@@ -853,6 +853,9 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, ov
 	updates.Delete("sidebarPinSlot") // the dedicated sidebar-pin route sets it
 	var row *jsonx.Object
 	if err := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) {
+		if err := markTitleByUser(tx, id, updates); err != nil {
+			return err
+		}
 		row, err = updateRow(tx, id, updates, skip)
 		return err
 	}); err != nil {
@@ -864,6 +867,31 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, ov
 	}
 	s.broadcast(r.Context(), "thread_updated", row)
 	httpx.JSON(w, r, 200, row)
+	return nil
+}
+
+// markTitleByUser: a title set through PUT is the person's (a rename,
+// `alma thread rename`); auto titles write the row directly. The sidebar's
+// filter of chats never renamed reads metadata.titleByUser (Discord: Been).
+func markTitleByUser(tx dbtx, id string, updates *jsonx.Object) error {
+	t, ok := updates.Val("title").(string)
+	if !ok || strings.TrimSpace(t) == "" {
+		return nil
+	}
+	ex, err := threadsTable.One(tx, `WHERE "id" = ?`, id)
+	if err != nil || ex == nil || ex.Val("title") == t {
+		return err
+	}
+	meta := jsonx.NewObject()
+	if m, has := updates.Get("metadata"); has {
+		o, isObj := m.(*jsonx.Object)
+		if !isObj {
+			return nil
+		}
+		meta = o.Clone()
+	}
+	meta.Set("titleByUser", true)
+	updates.Set("metadata", meta)
 	return nil
 }
 

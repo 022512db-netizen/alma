@@ -166,7 +166,7 @@ func TestUpdate(t *testing.T) {
 	if row.Val("title") != "New" || row.Val("sidebarPinSlot") != nil || row.Val("isFavorited") != true || row.Val("updatedAt") == ts {
 		t.Fatalf("row = %s", jsonx.Marshal(row))
 	}
-	if m := string(jsonx.Marshal(row.Val("metadata"))); m != `{"keep":1,"activePath":["m1","m2"],"z":true}` {
+	if m := string(jsonx.Marshal(row.Val("metadata"))); m != `{"keep":1,"activePath":["m1","m2"],"z":true,"titleByUser":true}` {
 		t.Fatalf("metadata = %s", m)
 	}
 	if len(*log) != 1 || (*log)[0].typ != "thread_updated" || (*log)[0].data != string(jsonx.Marshal(row)) {
@@ -176,6 +176,14 @@ func TestUpdate(t *testing.T) {
 	row = routetest.Obj(t, reg, "PUT", "/api/threads/t", `{"skipUpdatedAt":true,"tools":["a"],"metadata":null}`, 200)
 	if row.Val("updatedAt") != ts || string(jsonx.Marshal(row.Val("tools"))) != `["a"]` {
 		t.Fatalf("skip row = %s", jsonx.Marshal(row))
+	}
+	// A rename marks the title as the person's; the same title or no title does not.
+	thread(t, db, "r", "Auto", `{"a":1}`)
+	if m := string(jsonx.Marshal(routetest.Obj(t, reg, "PUT", "/api/threads/r", `{"title":"Auto"}`, 200).Val("metadata"))); m != `{"a":1}` {
+		t.Fatalf("same title metadata = %s", m)
+	}
+	if m := string(jsonx.Marshal(routetest.Obj(t, reg, "PUT", "/api/threads/r", `{"title":"Mine","skipUpdatedAt":true}`, 200).Val("metadata"))); m != `{"a":1,"titleByUser":true}` {
+		t.Fatalf("renamed metadata = %s", m)
 	}
 	isDefer(t, reg, "PUT", "/api/threads/t", `{"enableArtifacts":true}`)
 	isDefer(t, reg, "PUT", "/api/threads/t", `{"id":"other"}`)
