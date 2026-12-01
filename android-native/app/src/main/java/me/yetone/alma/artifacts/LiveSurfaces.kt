@@ -36,8 +36,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -125,7 +123,12 @@ private class VideoTextureView(context: Context) : TextureView(context), Texture
         track = null
     }
 
-    fun release() = renderer.release()
+    /** Off the main thread: release waits for the render thread to finish
+     *  the frame it is drawing. */
+    fun release() {
+        val r = renderer
+        WebRtcEnv.teardown.execute { runCatching { r.release() } }
+    }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
@@ -149,11 +152,11 @@ private class VideoTextureView(context: Context) : TextureView(context), Texture
 
     override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
 
+    /** The texture stays ours (false) until the render thread has let go of
+     *  it, then goes: nothing here waits on the main thread. */
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-        val latch = CountDownLatch(1)
-        renderer.releaseEglSurface { latch.countDown() }
-        try { latch.await(1, TimeUnit.SECONDS) } catch (_: InterruptedException) {}
-        return true
+        renderer.releaseEglSurface { surface.release() }
+        return false
     }
 
     override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}

@@ -42,6 +42,15 @@ import org.webrtc.audio.JavaAudioDeviceModule
 object WebRtcEnv {
     val egl: EglBase by lazy { EglBase.create() }
 
+    /** Where a peer connection is closed and a renderer released: both wait
+     *  on WebRTC's own threads (closing stops the hardware decoder, which
+     *  WebRTC gives up to 5 s), so on the main thread a few tab switches in
+     *  a row held it past Android's ANR limit, and the app froze, then was
+     *  killed (Discord: Sloan). One thread, so they finish in order. */
+    val teardown: java.util.concurrent.ExecutorService by lazy {
+        java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "webrtc-teardown").apply { isDaemon = true } }
+    }
+
     val factory: PeerConnectionFactory by lazy {
         PeerConnectionFactory.initialize(
             PeerConnectionFactory.InitializationOptions.builder(Platform.context).createInitializationOptions()
@@ -217,14 +226,18 @@ class BrowserRTC(val onAudio: ((AudioTrack) -> Unit)? = null, val onEvent: (Even
     fun close() {
         if (closed) return
         closed = true
-        input?.close()
+        val channels = listOfNotNull(input, motion)
+        val peer = pc
         input = null
-        motion?.close()
         motion = null
         videoTrack = null
         audioTrack = null
-        pc?.close()
         pc = null
+        // Off the main thread: closing waits on WebRTC's threads.
+        WebRtcEnv.teardown.execute {
+            channels.forEach { runCatching { it.close() } }
+            runCatching { peer?.close() }
+        }
     }
 
     private fun fail(reason: String) {
