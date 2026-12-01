@@ -108,6 +108,7 @@ type artState struct {
 
 	// rail
 	railPinned    bool
+	badgeSeen     map[string]int // a tab's count when last shown (artBadgeSeen)
 	railPeek      bool
 	railPeekOff   time.Time // when a pending unpeek lands
 	railMounted   bool

@@ -35,6 +35,7 @@ func (a *App) artPanelW() float32 { return a.apPanelW() }
 // toolRail.
 func (a *App) artRail(c *ui.Context, p *theme.Palette) {
 	s := a.artS()
+	artBadgeSeen(s)
 	now := c.Now()
 	winW, _ := c.Size()
 	panelW := a.artPanelW()
@@ -170,21 +171,26 @@ func (a *App) artPeekHover(c *ui.Context, s *artState, hovered bool, who string)
 
 // artRailButton is one tab's rail button, with its badge.
 func (a *App) artRailButton(c *ui.Context, p *theme.Palette, s *artState, t artTab) {
-	b := a.artRailIcon(c.Key("art-rail-"+t.id), p, t.icon, 13, p.MutedForeground, t.title(), func() {
+	n := artTabCount(s, t.id)
+	label := t.title()
+	if n > 0 {
+		label += " (" + itoa(n) + ")"
+	}
+	b := a.artRailIcon(c.Key("art-rail-"+t.id), p, t.icon, 13, p.MutedForeground, label, func() {
 		running := t.id == artTabPreview && s.preview != nil && s.preview.Status == "running"
 		if running {
 			ui.Box(c).Absolute().Top(3.25).Right(3.25).Size(6.5, 6.5).Radius(3.25).
 				Background(ui.RGB(0x10, 0xb9, 0x81)).Shadow(0, 0, 6, 0, ui.RGBA(123, 167, 145, 0.6))
 		}
-		if n := artTabCount(s, t.id); n > 0 {
-			bg, fg := p.Primary, p.PrimaryForeground
+		// A dot, not the count: a "99+" pill covered the 23px icon, and
+		// stayed on for good (Discord: sukkk). It shows what changed since
+		// the tab was last looked at; the count is in the tooltip.
+		if !running && artBadgeFresh(s, t.id, n) {
+			bg := p.Primary
 			if t.id == artTabDiff {
-				bg, fg = p.MutedForeground.Alpha(0.8), p.Background
+				bg = p.MutedForeground.Alpha(0.8)
 			}
-			ui.Row(c).Absolute().Top(-1.625).Right(-1.625).MinWidth(14).Height(14).Padding(0, 3.25).Radius(7).
-				Background(bg).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, artBadge(n)).FontSize(9).LineHeight(1).FontWeight(500).TextColor(fg).NoWrap()
-			})
+			ui.Box(c).Absolute().Top(2.5).Right(2.5).Size(6.5, 6.5).Radius(3.25).Background(bg).PassThrough()
 		}
 	})
 	if b.Clicked() {
@@ -264,4 +270,20 @@ func artTip(c *ui.Context, p *theme.Palette, anchor ui.Element, label string) {
 			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground).NoWrap()
 		})
 	})
+}
+
+// artBadgeSeen marks the open tab's count as seen.
+func artBadgeSeen(s *artState) {
+	if !s.open || s.tab == "" {
+		return
+	}
+	if s.badgeSeen == nil {
+		s.badgeSeen = map[string]int{}
+	}
+	s.badgeSeen[s.tab] = artTabCount(s, s.tab)
+}
+
+// artBadgeFresh: tab id's count n is one not yet seen in the dock.
+func artBadgeFresh(s *artState, id string, n int) bool {
+	return n > 0 && n != s.badgeSeen[id]
 }
