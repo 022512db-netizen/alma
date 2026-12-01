@@ -4957,6 +4957,7 @@
         "browserRemoteWindow": "ページは別ウィンドウで開き、リモートのコンピュータのネットワーク経由で読み込まれます。",
         "openedByAgent": "エージェントが開きました",
         "closeTab": "タブを閉じる",
+        "tabAsleep": "スリープ中",
         "pinTab": "タブを固定",
         "unpinTab": "固定を解除",
         "newTab": "新しいタブ",

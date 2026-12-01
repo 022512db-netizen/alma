@@ -5043,6 +5043,7 @@
         "browserRemoteWindow": "Pages open in their own window and load through the remote computer's network.",
         "openedByAgent": "Opened by agent",
         "closeTab": "Close tab",
+        "tabAsleep": "Asleep",
         "pinTab": "Pin tab",
         "unpinTab": "Unpin tab",
         "newTab": "New tab",

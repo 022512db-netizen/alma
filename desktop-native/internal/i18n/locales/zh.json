@@ -5023,6 +5023,7 @@
         "browserRemoteWindow": "网页会在单独的窗口中打开，并通过远程电脑的网络访问。",
         "openedByAgent": "由 agent 打开",
         "closeTab": "关闭标签页",
+        "tabAsleep": "已休眠",
         "pinTab": "固定标签页",
         "unpinTab": "取消固定",
         "newTab": "新标签页",

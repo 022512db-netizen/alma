@@ -50,6 +50,7 @@ type bpTab struct {
 	netErr   string    // a remote chat's tab couldn't reach its computer (rc_net.go)
 	seenAt   time.Time // a frame last showed view (bp_sleep.go)
 	audible  bool      // the page plays sound (bp_sleep.go keeps it)
+	slept    bool      // bp_sleep.go let its page go: the leaf, until it loads again
 }
 
 // bpWs is a WorkspaceBrowserState.
@@ -578,7 +579,7 @@ func (a *App) bpEnsureView(w *bpWs, t *bpTab) {
 	if t.creating {
 		return
 	}
-	t.creating, t.netErr = true, ""
+	t.creating, t.netErr, t.slept = true, "", false
 	win, env, u := a.win, t.envID, t.url
 	sess := a.bpSessionOn(w.host, env)
 	remote := ""

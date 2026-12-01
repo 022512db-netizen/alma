@@ -166,12 +166,16 @@ func (a *App) bpTabChip(c *ui.Context, p *theme.Palette, s *artState, w *bpWs, t
 	b := a.bpS()
 	active := t.id == w.active
 	label := bpTabLabel(t, i18n.T("artifactsUi.newTab", "New tab"))
+	tip := a.bpTabTip(t, label) // bp_a3.go
+	if bpAsleep(w, t) {
+		tip = i18n.T("artifactsUi.tabAsleep", "Asleep") + " · " + tip
+	}
 	maxW := float32(160)
 	if t.pinned {
 		maxW = 132
 	}
 	chip := ui.ButtonBase(c.Key("bp-tab-"+t.id)).Height(19.5).MaxWidth(maxW).Shrink(0).Padding(0, 3.25, 0, 8.125).Gap(4.875).
-		AlignItems(ui.Center).Radius(radiusMd).Border(1, ui.Color{}).Label(label).Tooltip(a.bpTabTip(t, label)) // bp_a3.go
+		AlignItems(ui.Center).Radius(radiusMd).Border(1, ui.Color{}).Label(label).Tooltip(tip)
 	hover := chip.Hovered()
 	switch {
 	case active:
@@ -203,10 +207,7 @@ func (a *App) bpTabChip(c *ui.Context, p *theme.Palette, s *artState, w *bpWs, t
 		case t.origin == "agent":
 			icon = bpIBot
 		}
-		ic := ui.Icon(c.Key("ic"), icon).Size(9.75, 9.75).Shrink(0).TextColor(ifg)
-		if t.loading {
-			ic.TransformOrigin(0.5, 0.5).Rotate(spinDeg(ic, "spin", time.Second))
-		}
+		bpTabIcon(c, p, chip, w, t, icon, ifg) // bp_sleep.go: the leaf while asleep
 		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg).SingleLine().Shrink(1).MinWidth(0)
 		if t.pinned {
 			a.bzUnpinBtn(c, p, s.wsID, w, t) // bz_tabs.go
