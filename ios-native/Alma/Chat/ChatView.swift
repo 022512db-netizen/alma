@@ -125,22 +125,29 @@ struct ChatView: View {
     /// Beside the back button on a phone: a dot and how many other chats
     /// finished a reply since they were last read (New Replies), so work
     /// done elsewhere shows from inside a chat (Discord: Been). Tapping it
-    /// goes back to the list, where they wait on top.
-    private var otherUnseenReplies: Int {
+    /// goes back to the list, where they wait on top; with only one, it
+    /// opens that chat at its answer instead (Discord: Been).
+    private var otherUnseenReplyIDs: [String] {
         sizeClass == .compact && !OrientationLock.isDuo
-            ? app.unseenReplies.keys.filter { $0 != model.threadId }.count : 0
+            ? app.unseenReplies.keys.filter { $0 != model.threadId } : []
     }
+    private var otherUnseenReplies: Int { otherUnseenReplyIDs.count }
     /// The title capsule is a leading bar item on a phone (see the toolbar).
     private var titleOnLeading: Bool { sizeClass == .compact }
     @ViewBuilder private var placedTitle: some View {
         if titleOnLeading { titleButton.fixedSize(horizontal: true, vertical: false) } else { titleButton }
     }
     @ViewBuilder private var backReplies: some View {
-        let n = otherUnseenReplies
+        let ids = otherUnseenReplyIDs
+        let n = ids.count
         if n > 0 {
             Button {
                 Haptics.selection()
-                dismiss()
+                if n == 1, let only = ids.first {
+                    app.open(threadId: only)
+                } else {
+                    dismiss()
+                }
             } label: {
                 HStack(spacing: 4) {
                     Circle().fill(Theme.accent).frame(width: 7, height: 7)

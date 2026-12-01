@@ -895,8 +895,11 @@ fun ChatView(
                         NavCircleButton("chevron.left", "Back") { nav?.pop() }
                         // Other chats' replies that ended since they were read
                         // (New Replies), as iOS shows them (Discord: Been).
-                        val others = app.newReplies.unseen.keys.count { it != model.threadId }
-                        if (others > 0) BackRepliesCount(others) { nav?.pop() }
+                        // With only one, it opens that chat at its answer.
+                        val others = app.newReplies.unseen.keys.filter { it != model.threadId }
+                        if (others.isNotEmpty()) BackRepliesCount(others.size) {
+                            if (others.size == 1) app.open(others.first()) else nav?.pop()
+                        }
                     }
                     SidebarBackButton()
                 },
@@ -1151,7 +1154,8 @@ internal fun PinOnTick(tick: Int, state: LazyListState, enabled: () -> Boolean, 
 /**
  * Beside the back button: a dot and how many other chats finished a reply
  * since they were last read, so work done elsewhere shows from inside a
- * chat. Tapping it goes back to the list, where they wait on top.
+ * chat. Tapping it goes back to the list, where they wait on top; with only
+ * one, it opens that chat instead.
  */
 @Composable
 private fun BackRepliesCount(count: Int, onClick: () -> Unit) {
