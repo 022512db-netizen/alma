@@ -88,7 +88,7 @@ var settingsTabs = []settingsTab{
 	{"general", "settings.general.title", "General", snCog},
 	{"providers", "settings.providers.title", "Providers", snBot},
 	{"agents", "settings.agents.title", "Agents", snGitBranch},
-	{"channels", "settings.channels.title", "Channels", nil},
+	{"channels", "settings.channels.title", "Channels", snRadio},
 	{"workspace", "workspace.title", "Projects", snFolderOpen},
 	{"git", "settings.git.title", "Git", snGitCommit},
 	{"chat", "settings.chat.title", "Chat", snMessageCircleMore},
@@ -631,11 +631,7 @@ func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 	ic = fadeColor(b, navIconKey{}, ic, hoverDuration)
 	b.Children(func() {
-		if t.icon != nil {
-			ui.Icon(c, t.icon).Size(swNavIcon, swNavIcon).TextColor(ic)
-		} else {
-			ui.Image(c, theme.OpenClawIcon()).Size(swNavIcon, swNavIcon*20/18)
-		}
+		ui.Icon(c, t.icon).Size(swNavIcon, swNavIcon).TextColor(ic)
 		ui.Text(c, name).Grow(1).TextAlign(ui.Start).FontSize(mgText).FontWeight(sbRowWeight(active)).LineHeight(1.25).
 			TextColor(fg).MaxLines(1).Ellipsis("…")
 		a.a2NavBadge(c, p, t.id) // a2_settings.go
