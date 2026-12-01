@@ -6,6 +6,7 @@ package app
 // only the lines that changed.
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -35,6 +36,7 @@ type artTermMetrics struct {
 type artTermTheme struct {
 	bg, fg, sel ui.Color
 	ansi        [16]ui.Color
+	contrast    map[[2]ui.Color]ui.Color // readable's memo (term_contrast.go)
 }
 
 func artTermThemeFor(dark bool) *artTermTheme {
@@ -90,6 +92,7 @@ func (t *artTermTheme) cellColors(cl *vtCell) (fg, bg ui.Color, hasBg bool) {
 	if cl.At&vtInverse != 0 {
 		fg, bg, hasBg = bg, fg, true
 	}
+	fg = t.readable(fg, bg)
 	if cl.At&vtDim != 0 {
 		fg = fg.Alpha(0.5)
 	}
@@ -235,10 +238,9 @@ func (a *App) artTermGrid(c *ui.Context, p *theme.Palette, s *artState, ss *artT
 		}
 	})
 	w1TermLinkCursor(g, ss) // w1_term_links.go: WebLinksAddon's hover
-	key := m.key
-	if p.Dark {
-		key += "|d"
-	}
+	// The runs carry their colours: a theme switch (light/dark, or one
+	// scheme for another in the same mode) shapes them again.
+	key := fmt.Sprintf("%s|%p", m.key, th)
 	if ss.cacheKey != key {
 		ss.cacheKey, ss.rows = key, nil
 	}
