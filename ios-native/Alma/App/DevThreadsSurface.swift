@@ -42,6 +42,10 @@ struct DevThreadsSurface: View {
                                     "capabilities": ["reasoning": true]]
                 app.devSeedModels([m].compactMap(ModelInfo.init), selected: "openai:gpt-6.2-astra", effort: "medium")
             }
+            // ALMA_DEV_THREADS_HERDR=1: the Mac runs herdr (the bar's Agents button).
+            if ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_HERDR"] == "1" {
+                app.devUseAgents(AgentsModel(backend: FakeHerdrBackend(reachable: true)), snapshot: nil)
+            }
             // ALMA_DEV_THREADS_UNSEEN="c4,c6": replies that ended while those were closed.
             let unseen = (ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_UNSEEN"] ?? "").split(separator: ",").enumerated()
             app.devSeedUnseen(Dictionary(uniqueKeysWithValues: unseen.map { (String($1), Date().addingTimeInterval(-Double($0 + 1) * 240)) }))

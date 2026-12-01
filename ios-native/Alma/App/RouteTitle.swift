@@ -48,6 +48,12 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
     func body(content: Content) -> some View {
         content
             .navigationTitle(title)
+            // Beside the back button the bar draws no title of its own. A
+            // stand-in item held the middle before: the leading group ran
+            // past it with a computer's name, and the bar, short of room,
+            // folded the trailing buttons into a "…" that opened nothing
+            // (Discord: Been, "会把 桌面 和 Herdr 图标给打包起来").
+            .modifier(BarTitleRemoved(removed: onLeading))
             .toolbar {
                 if #available(iOS 26.0, *) {
                     if onLeading {
@@ -60,10 +66,6 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
                                 .background(TitleRoom(fromOwnEdge: true) { room = $0 })
                         }
                         .sharedBackgroundVisibility(.hidden)
-                        // Holds the middle, or the bar draws the title there.
-                        ToolbarItem(placement: .principal) {
-                            Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
-                        }
                     } else {
                         centred
                     }
@@ -161,6 +163,20 @@ private struct RouteTitleLabel: View {
     }
 }
 
+/// The bar's own title taken away (iOS 18+), its text kept for the back
+/// button's menu and VoiceOver.
+private struct BarTitleRemoved: ViewModifier {
+    let removed: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.toolbar(removing: removed ? .title : nil)
+        } else {
+            content
+        }
+    }
+}
+
 /// Offers its content no more than `width`, so a title's text truncates
 /// rather than running on under the bar's buttons. A menu offers its
 /// label no width at all, which a plain `frame(maxWidth:)` passes on.
@@ -222,6 +238,9 @@ private struct TitleRoom: UIViewRepresentable {
         /// Clear of the glass around a group of buttons, as far as the
         /// bar keeps its own title from them.
         private static let gap: CGFloat = 16
+        /// A bar button's glass circle, and the space between two.
+        private static let button: CGFloat = 44
+        private static let between: CGFloat = 12
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -288,7 +307,13 @@ private struct TitleRoom: UIViewRepresentable {
             var room: CGFloat?
             if fromOwnEdge {
                 // Its own item is among the leading ones: start at the title.
-                let edge = right ?? bar.bounds.maxX - bar.layoutMargins.right
+                // The trailing buttons are kept room for whether or not the
+                // bar shows them: once it has folded them into its "…" they
+                // have no frame, and measured from the bar's edge the title
+                // took their place for good (Discord: Been).
+                let shown = trailing.filter { !$0.isHidden }.count
+                let kept = bar.bounds.maxX - bar.layoutMargins.right - CGFloat(shown) * Self.button - CGFloat(max(0, shown - 1)) * Self.between
+                let edge = min(right ?? kept, kept)
                 room = max(0, (edge - title.minX - Self.gap).rounded(.down))
             } else if left != nil || right != nil {
                 let gap = (right ?? bar.bounds.maxX - bar.layoutMargins.right) - (left ?? bar.layoutMargins.left)

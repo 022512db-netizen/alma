@@ -151,6 +151,60 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
         XCTAssertEqual(title.frame.midY, gear.frame.midY, accuracy: 3, "the title is off the gear's line")
     }
 
+    /// The list over Alma's home titled with a computer's name, the road's
+    /// globe beside it, and herdr on the Mac: the leading group (back, gear,
+    /// name) leaves the trailing buttons their room, before and after swipes
+    /// back that are let go halfway and one from a chat. They were folded into
+    /// a "…" that opened nothing (Discord: Been, "会把 桌面 和 Herdr 图标给打包
+    /// 起来，但是点击它却不会解包").
+    func testListHeaderKeepsTrailingButtons() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_THREADS_PERSONAL": "1",
+                                 "ALMA_DEV_THREADS_HERDR": "1", "ALMA_DEV_ROUTE": "relay",
+                                 "ALMA_DEV_SWITCHER_TITLE": ProcessInfo.processInfo.environment["SWITCHER_TITLE"] ?? "deen的 Mac mini"]
+        app.launch()
+        let chats = app.buttons.matching(NSPredicate(format: "label IN {'Chats and search', '对话和搜索'}")).firstMatch
+        XCTAssertTrue(chats.waitForExistence(timeout: 15), "no Chats button on Alma's home")
+        chats.tap()
+        let row = app.staticTexts["Why is Friday's TestFlight build missing"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the list didn't open")
+        sleep(2)
+        func check(_ when: String) {
+            let bar = app.navigationBars.firstMatch
+            let agents = bar.buttons.matching(NSPredicate(format: "label IN {'Agents', '智能体', 'Agent'}")).firstMatch
+            let screen = bar.buttons.matching(NSPredicate(format: "label IN {'Control Computer', '控制电脑'}")).firstMatch
+            note("trailing \(when): \(bar.buttons.allElementsBoundByIndex.map { "\($0.label)@\(Int($0.frame.minX))-\(Int($0.frame.maxX))" })")
+            shot("list-trailing-\(when)")
+            XCTAssertTrue(agents.waitForExistence(timeout: 5) && agents.isHittable, "\(when): the Agents button is folded away")
+            XCTAssertTrue(screen.exists && screen.isHittable, "\(when): the Control Computer button is folded away")
+            let title = bar.buttons.allElementsBoundByIndex.filter { $0.label.contains("Mac") }.first
+            if let title { XCTAssertLessThan(title.frame.maxX, screen.frame.minX, "\(when): the title runs under the trailing buttons") }
+        }
+        check("opened")
+        let window = app.windows.firstMatch
+        let marker = dir.map { URL(fileURLWithPath: $0).appendingPathComponent("swiping") }
+        for (round, (reach, hold)) in zip(1..., [(0.36, 0.3), (0.4, 2.0)] as [(CGFloat, TimeInterval)]) {
+            if let marker { FileManager.default.createFile(atPath: marker.path, contents: Data("home-\(round)".utf8)) }
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: reach, dy: 0.5)),
+                       withVelocity: .slow, thenHoldForDuration: hold)
+            if let marker { try? FileManager.default.removeItem(at: marker) }
+            sleep(3)
+            XCTAssertTrue(row.waitForExistence(timeout: 5), "the swipe went through to home")
+            check("cancelled-\(round)")
+        }
+        row.tap()
+        sleep(3)
+        if let marker { FileManager.default.createFile(atPath: marker.path, contents: Data("chat".utf8)) }
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 2)
+        if let marker { try? FileManager.default.removeItem(at: marker) }
+        sleep(3)
+        check("back-from-chat")
+    }
+
     private func cancelledBackSwipe(under: String?, name: String) throws {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]

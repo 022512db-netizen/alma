@@ -31,7 +31,11 @@ struct MacSwitcherItems: View {
 /// these are; nil with only one paired, where the usual title stays.
 extension AppModel {
     var switcherTitle: String? {
-        pairings.count > 1 ? pairing?.title : nil
+        #if DEBUG
+        // ALMA_DEV_SWITCHER_TITLE: a second computer paired, on this one.
+        if let dev = ProcessInfo.processInfo.environment["ALMA_DEV_SWITCHER_TITLE"] { return dev }
+        #endif
+        return pairings.count > 1 ? pairing?.title : nil
     }
 }
 
