@@ -186,6 +186,10 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					close()
 				}
 			}
+			if a.nwCan() && item("window", nwIAppWindow, p.Foreground, i18n.T("sidebar.contextMenu.openInNewWindow", "Open in New Window"), p.Foreground) {
+				a.nwOpen(t.ID) // nw_window.go
+				close()
+			}
 			if !sbIsCron(t) && item("regen-title", ux23ISparkles, p.Foreground, i18n.T("sidebar.contextMenu.regenerateTitle", "Regenerate title"), p.Foreground) {
 				a.ux23RegenTitle(t.ID) // ux23_title.go
 				close()

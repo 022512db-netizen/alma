@@ -2179,6 +2179,10 @@
                 "label": "入力欄にフォーカス",
                 "description": "チャットのメッセージ欄にカーソルを移す"
             },
+            "newWindow": {
+                "label": "新規ウインドウ",
+                "description": "別の Alma ウインドウを開き、新しいチャットを始めます"
+            },
             "newLocalChat": {
                 "label": "新しいローカルチャット",
                 "description": "開いているチャットのプロジェクトで、ワークツリーではなく本体のチェックアウトで新しいチャットを始める"
@@ -3698,6 +3702,7 @@
             "discardDraft": "下書きを破棄",
             "draftDiscarded": "下書きを破棄しました",
             "findInThread": "スレッド内を検索",
+            "openInNewWindow": "新しいウインドウで開く",
             "copy": "コピー",
             "copyConversation": "会話",
             "copyPath": "パス",

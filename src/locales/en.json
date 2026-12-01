@@ -2219,6 +2219,10 @@
                 "label": "Focus Input",
                 "description": "Move the caret into the chat's message box"
             },
+            "newWindow": {
+                "label": "New Window",
+                "description": "Open another Alma window, on a new chat"
+            },
             "newLocalChat": {
                 "label": "New Local Chat",
                 "description": "Start a new chat in the open chat's project, on its own checkout rather than a worktree"
@@ -3740,6 +3744,7 @@
             "discardDraft": "Discard draft",
             "draftDiscarded": "Draft discarded",
             "findInThread": "Find in thread",
+            "openInNewWindow": "Open in New Window",
             "copy": "Copy",
             "copyConversation": "Conversation",
             "copyPath": "Path",

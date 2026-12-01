@@ -67,6 +67,9 @@ func (a *App) palShortcuts(c *ui.Context) {
 	// binding itself (composer.go). Registered here, a Cmd+Enter or
 	// Ctrl+Enter binding was claimed by the window ahead of the text
 	// area, which then never saw the key, and nothing sent.
+	if a.nwCan() && a.palKey(c, "newWindow") {
+		a.nwOpen("") // nw_window.go
+	}
 	if a.palKey(c, "openSettings") {
 		a.showSettings("", "")
 	}

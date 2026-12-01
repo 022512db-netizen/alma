@@ -69,6 +69,7 @@ type App struct {
 	hds    hdsState      // herdr side (hds_state.go)
 	bd     bdHosts       // boards, per computer (bd_api.go)
 	rc     rcState       // the Alma side on another computer (rc_host.go)
+	nw     nwState       // another window, on a chat of its own (nw_window.go)
 	rcb    rcBrowseState // its folder browser (rc_browse.go)
 	n3a    n3aState      // replies, reactions, herdr chat cards (n3a_state.go)
 	y2     y2State       // typing indicator: compaction result, analysis stages (y2_origin.go)
@@ -268,7 +269,8 @@ func (a *App) Close() {
 	for id := range a.rc.kids {
 		a.rc.kids[id].Close()
 	}
-	if a.rc.parent != nil {
+	a.nwCloseKids() // nw_window.go
+	if a.rc.parent != nil || a.nwExtra() {
 		if a.socket != nil {
 			a.socket.Close()
 		}
@@ -327,9 +329,12 @@ func (a *App) Connect(base string) {
 	})
 	go sock.Run(a.ctx)
 	a.syncSocketsStart(client) // /ws/settings, /ws/providers (sync_ws.go)
-	a.brPlStart(client)        // /ws/plugins plugin UI host (br_pl_channel.go)
-	a.brIabStart(client)       // /ws/iab-host in-app browser host (br_iab.go)
-	a.hdsConnect(base)         // herdr: computers, alerts, badge (hds_state.go)
+	if a.nwExtra() {
+		return // nw_window.go: the hosts below are the first window's
+	}
+	a.brPlStart(client)  // /ws/plugins plugin UI host (br_pl_channel.go)
+	a.brIabStart(client) // /ws/iab-host in-app browser host (br_iab.go)
+	a.hdsConnect(base)   // herdr: computers, alerts, badge (hds_state.go)
 	a.k2UpdateHostStart(client)
 	a.fa6CaptureHostStart(client)
 	a.w4TtsToastsStart(client) // TTS download toasts (w4_tts.go)
@@ -434,7 +439,7 @@ func (a *App) loadSettings(c *api.Client) {
 			tree[k] = v
 		}
 	}
-	fxNetSetProxy(s["network"]) // the herdr relay's proxy (fx_relayproxy.go)
+	fxNetSetProxy(s["network"])  // the herdr relay's proxy (fx_relayproxy.go)
 	fxNetSetRoutes(s["network"]) // remote computers' roads (fx_remoteroutes.go)
 	// x3_customca.go, x3_webproxy.go: the custom CA, the web views' proxy
 	a.x3NetChanged(s["network"])
