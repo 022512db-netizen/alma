@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.LocalApp
@@ -70,6 +71,18 @@ fun ApprovalCard(request: PendingApproval) {
             ApprovalButton("Always Allow", filled = false, enabled = !sending) { answer("allow_always") }
             ApprovalButton("Allow", filled = true, enabled = !sending) { answer("allow_once") }
         }
+        T(
+            "Run every tool without asking from now on", IosFont.footnote, Sys.secondaryLabel,
+            Modifier.fillMaxWidth().pressable(enabled = !sending) {
+                sending = true
+                Haptics.impact(Haptics.Impact.Light)
+                scope.launch {
+                    app.approveAllTools(request)
+                    sending = false
+                }
+            },
+            align = TextAlign.End,
+        )
     }
 }
 

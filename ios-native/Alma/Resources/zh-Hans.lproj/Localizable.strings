@@ -1002,6 +1002,7 @@
 "Later" = "稍后";
 "Always Allow" = "总是允许";
 "Always Allow: %@" = "总是允许：%@";
+"Run every tool without asking from now on" = "以后所有工具都直接运行，不再询问";
 "Back to List" = "移回列表";
 "Moved to Later · %@" = "已移到稍后 · %@";
 "Marked as handled" = "已标记为已处理";

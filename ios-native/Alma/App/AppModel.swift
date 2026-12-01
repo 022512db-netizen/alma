@@ -1197,6 +1197,15 @@ final class AppModel {
 
     /// Allow or deny. The card leaves at once; the socket's `resolved` frame
     /// confirms it, and a request already gone brings the list back in line.
+    /// "Run every tool without asking from now on": turns on the Mac's
+    /// auto-approve, then allows this request. People asked at every step
+    /// of a new chat never found the switch on the Mac (Discord: emmm).
+    func approveAllTools(_ a: PendingApproval) async {
+        guard let api else { return }
+        _ = try? await api.setAutoApproveToolRequests(true)
+        await answerApproval(a, action: "allow_once")
+    }
+
     func answerApproval(_ a: PendingApproval, action: String) async {
         guard let api else { return }
         pendingApprovals.removeAll { $0.requestId == a.requestId }

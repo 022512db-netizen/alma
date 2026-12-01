@@ -44,4 +44,12 @@ extension AlmaAPI {
                                        json: ["requestId": .string(requestId), "response": .object(["action": .string(action)])])
         return r.isOK
     }
+
+    /// Settings › General › "Auto-approve all tool requests" on the Mac:
+    /// every later tool runs without a card, in chats started anywhere.
+    func setAutoApproveToolRequests(_ on: Bool) async throws -> Bool {
+        let r = try await backend.put("/api/settings",
+                                      json: .object(["security": .object(["autoApproveToolRequests": .bool(on)])]))
+        return r.isOK
+    }
 }

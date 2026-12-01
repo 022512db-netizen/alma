@@ -1181,6 +1181,15 @@ class AppModel {
     }
 
     /** Allow or deny. The card leaves at once; the socket's `resolved` frame confirms it. */
+    /** "Run every tool without asking from now on": turns on the computer's
+     *  auto-approve, then allows this request. People asked at every step
+     *  of a new chat never found the switch there (Discord: emmm). */
+    suspend fun approveAllTools(a: PendingApproval) {
+        val api = api ?: return
+        runCatching { api.setAutoApproveToolRequests(true) }
+        answerApproval(a, "allow_once")
+    }
+
     suspend fun answerApproval(a: PendingApproval, action: String) {
         val api = api ?: return
         pendingApprovals = pendingApprovals.filter { it.requestId != a.requestId }

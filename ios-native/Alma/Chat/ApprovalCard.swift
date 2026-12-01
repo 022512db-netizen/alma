@@ -47,6 +47,23 @@ struct ApprovalCard: View {
                 button("Allow", action: "allow_once", filled: true)
             }
             .disabled(sending)
+            Button {
+                guard !sending else { return }
+                sending = true
+                Haptics.impact(.light)
+                Task {
+                    await app.approveAllTools(request)
+                    sending = false
+                }
+            } label: {
+                Text("Run every tool without asking from now on")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(sending)
         }
         .padding(14)
         .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 16, style: .continuous))

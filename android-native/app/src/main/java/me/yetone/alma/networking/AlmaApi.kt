@@ -428,6 +428,11 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
     suspend fun respondApproval(requestId: String, action: String): Boolean =
         backend.post("/api/handoff/tool-approvals", JsonValue.of("requestId" to requestId, "response" to JsonValue.of("action" to action))).isOK
 
+    /** Settings › General › "Auto-approve all tool requests" on the computer:
+     *  every later tool runs without a card, in chats started anywhere. */
+    suspend fun setAutoApproveToolRequests(on: Boolean): Boolean =
+        backend.put("/api/settings", JsonValue.Obj(mapOf("security" to JsonValue.Obj(mapOf("autoApproveToolRequests" to JsonValue.Bool(on)))))).isOK
+
     companion object {
         const val THREAD_LIST_PATH = "/api/threads?fields=list"
         private const val UNRESERVED = "-._~"
