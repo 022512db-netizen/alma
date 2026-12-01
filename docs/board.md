@@ -39,8 +39,9 @@ Rules the server applies (clients never do these themselves):
 - **Auto-run**: a board with `parallel` > 0 keeps that many cards in `doing`:
   whenever fewer are there, the top `todo` card is started. A new board has
   `parallel` 5 (auto-run on); 0 means cards start only when moved (or run) by
-  hand. Clients show auto-run as one switch, with no number: off sends
-  `parallel: 0`, on sends the board's earlier non-zero value, else 5.
+  hand. Clients show auto-run as a switch and, while it is on, a stepper for
+  how many run at once (1–20): off sends `parallel: 0`, on sends the count
+  (the board's earlier non-zero value, else 5, until it is changed).
 
 ## REST (server on :23001, also through the relay)
 

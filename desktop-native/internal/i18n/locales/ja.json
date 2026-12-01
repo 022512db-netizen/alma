@@ -519,7 +519,16 @@
             "riskMedium": "中リスク",
             "riskHigh": "高リスク",
             "mayModifyFiles": "ファイルを変更する可能性があります",
-            "allowAllTools": "今後はすべてのツールを確認なしで実行"
+            "allowAllTools": "今後はすべてのツールを確認なしで実行",
+            "wantsTo": "{{who}} からの依頼",
+            "actRunCommand": "コマンドを実行",
+            "actRunScript": "スクリプトを実行",
+            "actUseTool": "{{tool}} を使用",
+            "approvedInChat": "このチャットで承認済み",
+            "justNow": "たった今",
+            "secondsAgo": "{{n}}秒前",
+            "minutesAgo": "{{n}}分前",
+            "hoursAgo": "{{n}}時間前"
         },
         "permission": {
             "awaitingApproval": "承認待ち",
@@ -4381,7 +4390,10 @@
         "yourAnswer": "あなたの回答",
         "dismissed": "スキップ済み",
         "goToQuestion": "質問{{index}}へ移動",
-        "responseFailed": "回答を送信できませんでした。再接続してもう一度お試しください。"
+        "responseFailed": "回答を送信できませんでした。再接続してもう一度お試しください。",
+        "recommended": "おすすめ",
+        "otherPlaceholder": "その他… {{who}} への指示を入力",
+        "later": "あとで"
     },
     "commandPalette": {
         "openBeside": "横に分割して開く",
@@ -6358,6 +6370,9 @@
         "autoRun": "ToDo を自動実行",
         "autoRunOn": "自動実行",
         "autoRunTip": "ToDo のカードを自動で開始します",
+        "parallel": "同時に実行",
+        "parallelFewer": "減らす",
+        "parallelMore": "増やす",
         "follow": "パーソナルエージェントが追跡",
         "deleteBoard": "ボードを削除",
         "deleteBoardTitle": "「{{name}}」を削除しますか？",

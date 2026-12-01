@@ -398,6 +398,9 @@ struct BoardSettingsSheet: View {
     /// Auto-run is a switch: on means `parallel` > 0. New boards start on,
     /// as the Mac makes them.
     @State private var autoRun = true
+    /// How many cards auto-run keeps in progress at once (the server takes
+    /// 1–20). With only the switch it was always five (Discord: lwaay).
+    @State private var parallel = 5
     @State private var follow = false
     @State private var advanced = false
     @State private var saving = false
@@ -418,6 +421,15 @@ struct BoardSettingsSheet: View {
                     DisclosureGroup("Advanced", isExpanded: $advanced) {
                         BoardAgentPicker(agent: $agent, inherit: "Default")
                         Toggle("Auto-run To do", isOn: $autoRun)
+                        if autoRun {
+                            Stepper(value: $parallel, in: 1...20) {
+                                HStack {
+                                    Text("At once")
+                                    Spacer()
+                                    Text("\(parallel)").monospacedDigit().foregroundStyle(.secondary)
+                                }
+                            }
+                        }
                         Toggle("Personal agent follows", isOn: $follow)
                     }
                 }
@@ -459,18 +471,15 @@ struct BoardSettingsSheet: View {
                 folder = board.cwd ?? ""
                 agent = board.agent ?? ""
                 autoRun = board.parallel > 0
+                if board.parallel > 0 { parallel = board.parallel }
                 follow = board.follow
             }
         }
         .presentationDetents([.medium, .large])
     }
 
-    /// On keeps the board's own count when it has one, else 5; off is 0.
-    private var parallelToSend: Int {
-        guard autoRun else { return 0 }
-        if let n = board?.parallel, n > 0 { return n }
-        return 5
-    }
+    /// On sends the count picked (the board's own, else 5); off is 0.
+    private var parallelToSend: Int { autoRun ? min(20, max(1, parallel)) : 0 }
 
     private func save() {
         var f: [String: JSONValue] = [

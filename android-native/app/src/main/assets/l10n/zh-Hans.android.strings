@@ -121,6 +121,7 @@
 "Agent" = "Agent";
 "Default" = "默认";
 "Auto-run To do" = "自动运行待办";
+"At once" = "同时运行";
 "Personal agent follows" = "个人 Agent 跟进";
 "Delete Board" = "删除看板";
 "Delete this board?" = "删除这个看板？";

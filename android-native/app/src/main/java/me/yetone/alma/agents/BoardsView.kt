@@ -1198,6 +1198,9 @@ internal fun BoardSettingsSheet(
     // Auto-run is a switch: on keeps the board's own count (5 unless it had
     // another), off is 0. A new board starts on, as the computer makes it.
     var autoRun by remember { mutableStateOf(board == null || board.parallel > 0) }
+    // How many cards it keeps in progress at once, 1–20 (the computer's
+    // range). With only the switch it was always five (Discord: lwaay).
+    var parallel by remember { mutableIntStateOf(board?.parallel?.takeIf { it > 0 } ?: AutoRunCount) }
     var follow by remember { mutableStateOf(board?.follow ?: false) }
     var advanced by remember { mutableStateOf(advancedOpen) }
     var busy by remember { mutableStateOf(false) }
@@ -1232,7 +1235,7 @@ internal fun BoardSettingsSheet(
             put("workspace", workspace.trim().ifEmpty { null })
             put("cwd", cwd.trim().ifEmpty { null })
             put("agent", agent?.raw)
-            put("parallel", if (!autoRun) 0 else board?.parallel?.takeIf { it > 0 } ?: AutoRunCount)
+            put("parallel", if (!autoRun) 0 else parallel.coerceIn(1, MaxParallel))
             put("follow", follow)
         }
         work { save(if (board == null) fields.filterValues { it != null } else fields) }
@@ -1260,6 +1263,14 @@ internal fun BoardSettingsSheet(
                     T("Auto-run To do", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
                     Spacer(Modifier.width(10.dp))
                     IosToggle(autoRun, { autoRun = it })
+                }
+                if (autoRun) {
+                    IosRow {
+                        T("At once", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
+                        Raw("$parallel", IosFont.body.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary)
+                        Spacer(Modifier.width(10.dp))
+                        CountStepper(parallel, 1, MaxParallel) { parallel = it }
+                    }
                 }
                 IosRow(separator = false) {
                     T("Personal agent follows", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
@@ -1290,6 +1301,30 @@ internal fun BoardSettingsSheet(
 /** How many cards auto-run keeps in progress when it is switched on: the
  *  computer's own default for a new board. */
 private const val AutoRunCount = 5
+
+/** The most cards auto-run may keep in progress (the computer's cap). */
+private const val MaxParallel = 20
+
+/** UIStepper: a grey capsule, − and + split by a hairline. */
+@Composable
+private fun CountStepper(value: Int, min: Int, max: Int, set: (Int) -> Unit) {
+    Row(
+        Modifier.height(32.dp).clip(RoundedCornerShape(9.dp)).background(Sys.tertiaryFill),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        @Composable
+        fun Half(sym: String, label: String, enabled: Boolean, onClick: () -> Unit) {
+            Box(
+                Modifier.width(46.dp).fillMaxHeight().pressable(enabled = enabled) { Haptics.selection(); onClick() }
+                    .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) { Sym(sym, 15.dp, if (enabled) Theme.Text.primary else Sys.tertiaryLabel) }
+        }
+        Half("minus", "Fewer", value > min) { set(value - 1) }
+        Box(Modifier.width(1.dp).height(18.dp).background(Sys.secondaryFill))
+        Half("plus", "More", value < max) { set(value + 1) }
+    }
+}
 
 /** A collapsed "Advanced" row that opens onto the rarely changed fields. */
 @Composable

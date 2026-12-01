@@ -228,8 +228,16 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 // switched on: the server's DEFAULT_PARALLEL (electron/board/board.ts).
 const bdDefaultParallel = 5
 
-// bdParallel is auto-run, one switch: on keeps the board's own count (else
-// bdDefaultParallel) in progress, off is 0. The count itself is not shown.
+// bdMaxParallel is the server's cap on `parallel` (electron/board/board.ts).
+const bdMaxParallel = 20
+
+var bdIMinus = lucide(`<path d="M5 12h14"/>`)
+
+// bdParallel is auto-run: a switch (off is 0; on keeps the board's own
+// count, else bdDefaultParallel) and, while it is on, how many cards it
+// keeps in progress at once, 1 to bdMaxParallel. With only the switch a
+// board started five chats at a time and that could not be lowered
+// (Discord: lwaay).
 func bdParallel(c *ui.Context, p *theme.Palette, v *int, was int) {
 	ui.Row(c.Key("bd-parallel")).FillWidth().Gap(9.75).AlignItems(ui.Center).Children(func() {
 		label := i18n.T("board.autoRun", "Auto-run To do")
@@ -243,6 +251,22 @@ func bdParallel(c *ui.Context, p *theme.Palette, v *int, was int) {
 			default:
 				*v = bdDefaultParallel
 			}
+		}
+	})
+	if *v <= 0 {
+		return
+	}
+	ui.Row(c.Key("bd-parallel-n")).FillWidth().Gap(9.75).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, i18n.T("board.parallel", "At once")).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
+		g := ghostIcon{w: 24, radius: radiusMd, icon: 12, fg: p.MutedForeground, hoverFg: p.Foreground}
+		g.disabled = *v <= 1
+		if g.build(c.Key("bd-par-dec"), p, bdIMinus, i18n.T("board.parallelFewer", "Fewer")).Clicked() && *v > 1 {
+			*v--
+		}
+		ui.Text(c, strconv.Itoa(*v)).Width(22).Shrink(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Center).FontFeatures("tnum")
+		g.disabled = *v >= bdMaxParallel
+		if g.build(c.Key("bd-par-inc"), p, bdIPlus, i18n.T("board.parallelMore", "More")).Clicked() && *v < bdMaxParallel {
+			*v++
 		}
 	})
 }

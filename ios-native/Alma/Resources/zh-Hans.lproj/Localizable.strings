@@ -1168,6 +1168,7 @@
 "Default" = "默认";
 "Last Reply" = "最后回复";
 "Auto-run To do" = "自动运行待办";
+"At once" = "同时运行";
 "Personal agent follows" = "个人 Agent 跟进";
 "Export log" = "导出日志";
 "Range" = "范围";
