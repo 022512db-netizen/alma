@@ -703,6 +703,7 @@ import {
     startRecoveryTurn,
 } from './startupRecovery';
 import { captureInteractiveTurnSettings, inheritTurnSettings, type InheritableTurnSettings } from './turnSettingsInheritance';
+import { isPickerlessSend, resolveClientToolSelection } from './clientToolSelection';
 import { resumedRunWakesParent, type SubagentResumeTrigger } from './tools/subagentResumeMode';
 import {
     setBackgroundResumeHandler,
@@ -20844,14 +20845,37 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     }
                 }
 
+                // The phone apps have no tool picker (always auto, no MCP): read their
+                // send the way the desktop composer would for this thread (clientToolSelection.ts).
+                let sendTools = tools;
+                let sendMCPServerIds = enabledMCPServerIds;
+                if (!source && !noTools && isPickerlessSend(tools, enabledMCPServerIds)) {
+                    let defaultToolSelection: unknown;
+                    try {
+                        const row = databaseService.getSettings();
+                        defaultToolSelection = row ? JSON.parse(row.settingsData)?.chat?.defaultToolSelection : undefined;
+                    } catch {}
+                    const sel = resolveClientToolSelection({
+                        tools,
+                        enabledMCPServerIds,
+                        threadTools: databaseService.getThreadById(threadId)?.tools,
+                        defaultToolSelection,
+                        mcpTools: mcpClientManager.getAllTools().map(t => ({ id: buildMCPToolId(t.serverName, t.tool.name), serverName: t.serverName })),
+                    });
+                    if (sel.resolved) {
+                        sendTools = sel.tools;
+                        sendMCPServerIds = sel.enabledMCPServerIds;
+                        console.log(`[Tools] pickerless send on ${threadId}: ${sel.resolved} (${sel.tools.length} tools, ${sel.enabledMCPServerIds.length} MCP servers)`);
+                    }
+                }
                 const turnOpts: GenerateChatResponseOptions = {
                     retryOfMessageId,
                     replaceMessageId,
                     regenerate: regenerate === true,
-                    toolKeys: tools,
+                    toolKeys: sendTools,
                     reasoningEffort,
                     fastMode: typeof fastMode === 'boolean' ? fastMode : undefined,
-                    enabledMCPServerIds,
+                    enabledMCPServerIds: sendMCPServerIds,
                     sourceClient,
                     source,
                     noTools,
