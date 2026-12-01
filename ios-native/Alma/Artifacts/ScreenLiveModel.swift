@@ -262,6 +262,29 @@ enum ScreenPickerHost: Sendable {
     case page, fullScreen
 }
 
+/// The full-screen page over the Computer page, and what it opens from.
+struct ScreenFullPage: Equatable {
+    var shown = false
+    /// Folding the phone into the laptop opened it: it came up from the
+    /// page's picture, with no motion of its own.
+    var byFold = false
+    /// The hand opened it part way into the fold, this far.
+    var handStart: Double?
+    /// The page's reading of the hinge: folded like a laptop.
+    var hostFolded = false
+    /// Where the page's picture is (global), for the fold to start from.
+    var dock: CGRect = .zero
+    /// The page's picture is hidden under it (opened by the fold: the
+    /// page's own would show through while the black fades in).
+    var stageHidden = false
+
+    mutating func close() {
+        shown = false
+        byFold = false
+        stageHidden = false
+    }
+}
+
 @MainActor @Observable
 final class ScreenLiveModel: Identifiable {
     private unowned let app: AppModel
@@ -649,6 +672,9 @@ final class ScreenLiveModel: Identifiable {
             try? await Task.sleep(for: .seconds(1.5))
             guard let self, !Task.isCancelled, holders == 0 else { return }
             pendingDisconnect = nil
+            // No page has held it for a while: the Computer page is gone,
+            // and its full page goes with it (it was the page's state).
+            fullPage = ScreenFullPage()
             disconnect()
         }
     }
@@ -788,6 +814,15 @@ final class ScreenLiveModel: Identifiable {
         Log.view.info("screen: Control picker gone (\(host))")
         targetPickerOn = nil
     }
+
+    /// The full-screen page over the Computer page. Kept here, not in the
+    /// page's @State, for the same reason as the picker: on an opened-out
+    /// iPhone Duo the page came up and went again by itself the moment it
+    /// was up, every time (screen recording, 2026-12-01 04:35) — a rebuild
+    /// along the chain of presentations under it took the page's state,
+    /// and the page with it. Where the Computer page fills the screen, the
+    /// full page is drawn in its tree too (ComputerSheet), not presented.
+    var fullPage = ScreenFullPage()
 
     /// Ask the Mac for its windows; the answer arrives as `windows`.
     func requestWindows() {

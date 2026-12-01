@@ -65,6 +65,10 @@ struct ScreenFullView: View {
     /// Mouse mode as it was before the laptop layout turned it on.
     @State private var mouseBeforeLaptop: Bool?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Drawn over the Computer page (ComputerSheet), not presented: the
+    /// dark scheme is this page's alone, not the presentation's, or the
+    /// page under it would turn light again only once this one is gone.
+    @Environment(\.screenFullInPlace) private var inPlace
 
     // The fold (see Folding): how far into the lid the picture is drawn,
     // whether the page is laid out as the laptop (only at rest there), the
@@ -214,7 +218,7 @@ struct ScreenFullView: View {
         // above both bars.
         .overlay { ScreenTargetPanel(live: live, host: .fullScreen) }
         .statusBarHidden(landscape)
-        .preferredColorScheme(.dark)
+        .modifier(DarkPage(inPlace: inPlace))
         .onAppear {
             arrive()
             live.retain()
@@ -1056,5 +1060,18 @@ struct ScreenPictureArea: Equatable {
         let height = floor - gap - top
         return ScreenPictureArea(picture: picture, below: height < minPad ? nil
             : CGRect(x: gap, y: top, width: page.width - 2 * gap, height: height))
+    }
+}
+
+/// The full page is dark: as its presentation's scheme when it is presented,
+/// as its own environment when drawn over the Computer page.
+private struct DarkPage: ViewModifier {
+    let inPlace: Bool
+    func body(content: Content) -> some View {
+        if inPlace {
+            content.environment(\.colorScheme, .dark)
+        } else {
+            content.preferredColorScheme(.dark)
+        }
     }
 }

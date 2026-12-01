@@ -16,27 +16,29 @@ struct ScreenLiveView: View {
     let live: ScreenLiveModel
 
     @State private var zoom = PageZoom()
-    /// The same screen filling the phone, free to turn with it.
-    @State private var fullScreen = false
     /// Dev only (ALMA_DEV_SCREEN_REMOUNT): bumped to put up a fresh full
     /// page, as jym's phone did around each Control tap.
     @State private var devRemount = 0
-    /// Folding the phone into the laptop opened the full page: it came up
-    /// from this picture, with no motion of its own.
-    @State private var fullByFold = false
-    /// The hand opened it part way into the fold, this far.
-    @State private var handStart: Double?
     /// Tap the status line: codec, frame rate and path instead of just the rate.
     @State private var linkDetail = false
-    /// The phone folded like a laptop, for the full page too.
-    @State private var folded = false
     /// The stage's room (global, its sides' safe area left out), to tell
     /// the full page where the picture is.
     @State private var stageRoom: CGRect = .zero
-    /// The full page, opened by the fold, shows the picture: this one would
-    /// show through behind it while the page's black fades in.
-    @State private var stageHidden = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The Computer page fills the screen and draws the full page itself
+    /// (ComputerSheet): no cover presented from here.
+    @Environment(\.screenFullInPlace) private var fullInPlace
+
+    /// The same screen filling the phone, free to turn with it (the
+    /// model's, so a rebuild of this page never takes it away).
+    private var fullScreen: Bool { live.fullPage.shown }
+    private var fullByFold: Bool { live.fullPage.byFold }
+    private var stageHidden: Bool { live.fullPage.stageHidden }
+    /// The system cover, where the full page is not drawn in place.
+    private var coverShown: Binding<Bool> {
+        Binding(get: { !fullInPlace && live.fullPage.shown },
+                set: { if !fullInPlace, !$0 { live.fullPage.close() } })
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -69,28 +71,13 @@ struct ScreenLiveView: View {
         .onChange(of: fullScreen) { _, on in
             if !on, live.targetPickerOn == .fullScreen { live.closeTargetPicker() }
         }
-        // Captured here, in the body: read only inside the cover, the first
-        // presentation would get them as they were before the fold set them.
-        .fullScreenCover(isPresented: $fullScreen) { [folded, fullByFold, handStart] in
-            ScreenFullView(live: live, hostFolded: folded, openedByFold: fullByFold,
-                           dock: ScreenStage.pictureRect(ScreenStage.aspect(of: live), in: stageRoom, scale: zoom.scale),
-                           handStart: handStart) {
-                stageHidden = false
-                fullScreen = false
-                self.fullByFold = false
-            } onDocked: {
-                // Flat again before the fold got anywhere: the picture is
-                // back on this one, and the page goes with no motion.
-                stageHidden = false
-                var t = Transaction()
-                t.disablesAnimations = true
-                withTransaction(t) {
-                    fullScreen = false
-                    self.fullByFold = false
-                }
-            }
-            .presentationBackground(fullByFold ? .clear : .black)
-            .id(devRemount)
+        // Where the full page is not drawn in place (a sheet on a phone, a
+        // workspace's tab), the system cover; ScreenFullPageCover is the
+        // page, the same either way.
+        .fullScreenCover(isPresented: coverShown) {
+            ScreenFullPageCover(live: live)
+                .presentationBackground(live.fullPage.byFold ? .clear : .black)
+                .id(devRemount)
         }
         #if DEBUG
         // jym's log: the full page went and came back 18 ms after each
@@ -108,13 +95,13 @@ struct ScreenLiveView: View {
         // lid (see ScreenFullView), no cover sliding up over it. Unfolded,
         // the page stays, the whole screen.
         .onScreenLaptopPosture { now in
-            folded = now
+            live.fullPage.hostFolded = now
             let next = ScreenLaptopPosture.fullPage(
                 folded: now || DevFlags.screenLaptop, shown: fullScreen, byFold: fullByFold)
             if next.shown, !fullScreen {
                 openByFold(hand: nil)
-            } else {
-                (fullScreen, fullByFold) = next
+            } else if next.shown != fullScreen || next.byFold != fullByFold {
+                if next.shown { live.fullPage.byFold = next.byFold } else { live.fullPage.close() }
             }
         } hand: { p in
             // The hand has started folding: the page comes up at once, so
@@ -140,7 +127,7 @@ struct ScreenLiveView: View {
             } else if DevFlags.screenMouse != "", !live.bound {
                 // The stand-in Mac, on the whole desktop.
                 live.debugSeedWindows(targeting: false)
-                if DevFlags.screenFull { fullScreen = true }
+                if DevFlags.screenFull { live.fullPage.shown = true }
             }
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_KEYBOARD"] == "1" {
                 // The phone's keyboard up over the picture, as a click into a field on the Mac raises it.
@@ -236,7 +223,7 @@ struct ScreenLiveView: View {
             if live.hasPicture {
                 Button {
                     Haptics.selection()
-                    fullScreen = true
+                    withAnimation(ScreenFullPageCover.rise) { live.fullPage.shown = true }
                 } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.footnote.weight(.medium))
@@ -299,20 +286,27 @@ struct ScreenLiveView: View {
             .onGeometryChange(for: CGRect.self) { g in
                 let side = ScreenStage.side(g.safeAreaInsets)
                 return g.frame(in: .global).insetBy(dx: side, dy: 0)
-            } action: { stageRoom = $0 }
-            .background { HardwareKeyCatcher(live: live).frame(width: 1, height: 1) }
+            } action: { stageRoom = $0; noteDock() }
+            .onChange(of: zoom.scale) { noteDock() }
+            .background {
+                // Not under a full page drawn over it: that page's own
+                // catcher takes the keys, and this one, put back when the
+                // page goes, takes them again.
+                if !(fullInPlace && fullScreen) { HardwareKeyCatcher(live: live).frame(width: 1, height: 1) }
+            }
             .onAppear { seedZoom() }
     }
 
     /// The fold opens the full page: no motion of its own, the picture
     /// starting where this one is.
     private func openByFold(hand: Double?) {
+        noteDock()
         var t = Transaction()
         t.disablesAnimations = true
         withTransaction(t) {
-            handStart = hand
-            fullByFold = true
-            fullScreen = true
+            live.fullPage.handStart = hand
+            live.fullPage.byFold = true
+            live.fullPage.shown = true
         }
         hideStageUnderPage()
     }
@@ -322,8 +316,14 @@ struct ScreenLiveView: View {
     private func hideStageUnderPage() {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(60))
-            if fullScreen, fullByFold { stageHidden = true }
+            if fullScreen, fullByFold { live.fullPage.stageHidden = true }
         }
+    }
+
+    /// Where this picture is, for the full page's fold to start from.
+    private func noteDock() {
+        let dock = ScreenStage.pictureRect(ScreenStage.aspect(of: live), in: stageRoom, scale: zoom.scale)
+        if live.fullPage.dock != dock { live.fullPage.dock = dock }
     }
 
     private func seedZoom() {
@@ -557,13 +557,78 @@ private struct RemoteBrowserPage: View {
     }
 }
 
+/// The full-screen page, as the Computer page opens it: by the button, or
+/// by folding the phone. Drawn by ComputerSheet over the page where the
+/// page fills the screen, else presented by ScreenLiveView as a cover.
+struct ScreenFullPageCover: View {
+    let live: ScreenLiveModel
+
+    /// Coming up, as a cover does (strong ease-out); going, quicker.
+    static let rise = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.32)
+    static let sink = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.24)
+
+    var body: some View {
+        let f = live.fullPage
+        ScreenFullView(live: live, hostFolded: f.hostFolded, openedByFold: f.byFold,
+                       dock: f.dock, handStart: f.handStart) {
+            withAnimation(Self.sink) { live.fullPage.close() }
+        } onDocked: {
+            // Flat again before the fold got anywhere: the picture is
+            // back on the page, and this one goes with no motion.
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) { live.fullPage.close() }
+        }
+    }
+}
+
+/// The Computer page fills the screen and draws the full page over itself.
+extension EnvironmentValues {
+    @Entry var screenFullInPlace = false
+}
+
 struct ComputerSheet: View {
     let live: ScreenLiveModel
     /// The link this sheet came up to show in the computer's browser, if any.
     var link: URL? = nil
     let done: () -> Void
+    /// Presented as a cover (PageSheet, regular width): it is the whole
+    /// screen, so the full page is drawn here, in the page's own tree.
+    /// Presented as a cover of its own at the end of the chain (the chats
+    /// list's or the agent pane's cover, then this one), it was taken down
+    /// the moment it was up on an opened-out iPhone Duo, every time.
+    @Environment(\.pageSheetFillsScreen) private var fillsScreen
+
+    private var fullInPlace: Bool { fillsScreen && live.fullPage.shown }
 
     var body: some View {
+        page
+            .accessibilityHidden(fullInPlace)
+            .environment(\.screenFullInPlace, fillsScreen)
+            .overlay {
+                if fullInPlace {
+                    ScreenFullPageCover(live: live)
+                        .background {
+                            // A page the fold opened brings its own black in
+                            // over the picture; the button's comes up dark.
+                            (live.fullPage.byFold ? Color.clear : Color.black)
+                                .contentShape(Rectangle())
+                                .ignoresSafeArea()
+                        }
+                        #if DEBUG
+                        .overlay(alignment: .bottomLeading) {
+                            // For UI tests: the full page is drawn here, not presented.
+                            Text(verbatim: "in place").opacity(0.01).allowsHitTesting(false)
+                                .accessibilityIdentifier("screen.fullInPlace")
+                        }
+                        #endif
+                        .environment(\.screenFullInPlace, true)
+                        .transition(.move(edge: .bottom))
+                }
+            }
+    }
+
+    private var page: some View {
         NavigationStack {
             Group {
                 if let tab = live.chromeTab {

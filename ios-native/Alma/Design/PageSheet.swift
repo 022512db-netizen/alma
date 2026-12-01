@@ -43,7 +43,7 @@ private struct PageSheetItem<Item: Identifiable, Page: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .fullScreenCover(item: shown(true), content: page)
+            .fullScreenCover(item: shown(true)) { page($0).environment(\.pageSheetFillsScreen, true) }
             .sheet(item: shown(false), content: page)
             .onChange(of: item == nil, initial: true) { _, gone in
                 heldWide = gone ? nil : (heldWide ?? (sizeClass == .regular))
@@ -68,10 +68,19 @@ private struct PageSheetFlag<Page: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .fullScreenCover(isPresented: shown(true), onDismiss: { onDismiss?() }, content: page)
+            .fullScreenCover(isPresented: shown(true), onDismiss: { onDismiss?() }) {
+                page().environment(\.pageSheetFillsScreen, true)
+            }
             .sheet(isPresented: shown(false), onDismiss: { onDismiss?() }, content: page)
             .onChange(of: isPresented, initial: true) { _, on in
                 heldWide = on ? (heldWide ?? (sizeClass == .regular)) : nil
             }
     }
+}
+
+extension EnvironmentValues {
+    /// The page is presented as a cover: it is the whole screen (an iPad,
+    /// an opened-out iPhone Duo), and whatever it wants over the whole
+    /// screen it can draw in its own tree instead of presenting it on top.
+    @Entry var pageSheetFillsScreen = false
 }

@@ -1,0 +1,71 @@
+import XCTest
+
+/// Full screen opened from the Computer page stays open. On an opened-out
+/// iPhone Duo held sideways, "Fit to phone screen" on, the full page came up
+/// and went away again by itself a moment later, every time (screen
+/// recording, 2026-12-01 04:35): it hung off a chain of presentations (the
+/// chats list's cover, then its own), and a rebuild along it took the page's
+/// state. Shots go to DESIGN_SHOTS_DIR when it is set.
+@MainActor
+final class ScreenFullStaysUITests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+    override func tearDown() { XCUIDevice.shared.orientation = .portrait }
+
+    private var dir: String? { ProcessInfo.processInfo.environment["DESIGN_SHOTS_DIR"] }
+
+    private func save(_ name: String) {
+        add(XCTAttachment(screenshot: XCUIScreen.main.screenshot()))
+        guard let dir else { return }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try? XCUIScreen.main.screenshot().pngRepresentation
+            .write(to: URL(fileURLWithPath: dir).appendingPathComponent("fullstays-\(name).png"))
+    }
+
+    private func check(sideways: Bool, mouse: Bool, shaken: Bool = false) {
+        XCUIDevice.shared.orientation = sideways ? .landscapeLeft : .portrait
+        let app = XCUIApplication()
+        var env = ["ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_SCREEN_PHONE_DISPLAY": "1", "ALMA_DEV_SCREEN_PAGED": "1"]
+        env["ALMA_DEV_SCREEN_MOUSE"] = mouse ? "cursor" : "touch"
+        if shaken {
+            // The list under the page flips compact and back, and redraws
+            // ten times a second, as an opened-out Duo's does.
+            env["ALMA_DEV_SCREEN_PAGED"] = "narrow"
+            env["ALMA_DEV_SCREEN_CHURN"] = "1"
+        }
+        app.launchEnvironment = env
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                                "-screen.fitPhone", "YES",
+                                "-screen.mouseHintSeen", "YES", "-screen.touchHintSeen", "YES"]
+        app.launch()
+        // Again once it is up: set before launch alone, a sim can come up upright.
+        XCUIDevice.shared.orientation = sideways ? .landscapeLeft : .portrait
+        let full = app.buttons["Full screen"]
+        XCTAssertTrue(full.waitForExistence(timeout: 15), "no Full screen button")
+        if sideways {
+            let f = app.windows.firstMatch.frame
+            XCTAssertGreaterThan(f.width, f.height, "the phone never turned sideways")
+        }
+        // Let the page's own display settle first, as a real Mac's has.
+        sleep(2)
+        save("\(sideways ? "side" : "up")-\(mouse ? "mouse" : "touch")-page")
+        full.tap()
+        let bar = app.otherElements["screen.topBar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "the full page never came up")
+        save("\(sideways ? "side" : "up")-\(mouse ? "mouse" : "touch")-opened")
+        // Where the Computer page fills the screen (a cover), the full page is
+        // drawn over it in place; where it is a sheet, presented as a cover.
+        print("fullstays: in place = \(app.staticTexts["screen.fullInPlace"].exists)")
+        // It went away by itself within half a second; give it four.
+        for i in 0..<8 {
+            usleep(500_000)
+            XCTAssertTrue(bar.exists, "the full page went away by itself after \(Double(i + 1) * 0.5)s")
+        }
+        save("\(sideways ? "side" : "up")-\(mouse ? "mouse" : "touch")-held")
+        app.terminate()
+    }
+
+    func testSidewaysMouseStays() { check(sideways: true, mouse: true) }
+    func testSidewaysTouchStays() { check(sideways: true, mouse: false) }
+    func testUprightMouseStays() { check(sideways: false, mouse: true) }
+    func testSidewaysStaysWhileTheListShakes() { check(sideways: true, mouse: true, shaken: true) }
+}

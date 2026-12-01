@@ -191,11 +191,15 @@ private struct DevComputerSurface: View {
                 }
             }
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_PAGED"] == "narrow" {
+                // Again and again, so it lands while a picker or the full
+                // page is up, whenever the test brings it up.
                 Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(2500))
-                    narrowed = true
-                    try? await Task.sleep(for: .milliseconds(150))
-                    narrowed = false
+                    for _ in 0..<40 {
+                        try? await Task.sleep(for: .milliseconds(450))
+                        narrowed = true
+                        try? await Task.sleep(for: .milliseconds(150))
+                        narrowed = false
+                    }
                 }
             }
         }
