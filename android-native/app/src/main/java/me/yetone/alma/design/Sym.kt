@@ -186,6 +186,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "arrow.triangle.merge" -> SymIcons.GitMerge
     "gauge.with.dots.needle.33percent" -> SymIcons.Gauge
     "pause.fill" -> SymIcons.Pause
+    "play.fill" -> SymIcons.PlayFill
     "book.fill" -> SymIcons.Book
     "clock.fill" -> SymIcons.Clock
     "signpost.right" -> SymIcons.Signpost

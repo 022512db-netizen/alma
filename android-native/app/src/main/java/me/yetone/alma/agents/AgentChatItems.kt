@@ -531,6 +531,15 @@ class SlashCommand private constructor(val text: String, val name: String, val a
     val symbol: String get() = if (name == "/loop") "infinity" else "command"
     val kind: String? get() = if (name == "/loop") "Recurring" else null
 
+    /** What a loop does each time, to run once now: its prompt without the
+     *  interval (`/loop 5m /babysit` → `/babysit`). Never `/loop …` again,
+     *  which would set up a second schedule beside the one already running. */
+    val runNow: String? get() {
+        if (name != "/loop") return null
+        val task = args.replaceFirst(Regex("""^\d+\s*[smhd](?:\s+|$)"""), "").trim()
+        return task.ifEmpty { null }
+    }
+
     companion object {
         private val pattern = Regex("""^(/[A-Za-z][\w:.\-]*)(?:\s+([\s\S]*))?$""")
 
@@ -573,6 +582,8 @@ private fun CommandCard(command: SlashCommand, time: java.time.Instant?, initial
     val context = androidx.compose.ui.platform.LocalContext.current
     val shape = RoundedCornerShape(16.dp)
     val hasArgs = command.args.isNotEmpty()
+    val sendPrompt = LocalHerdrSendPrompt.current
+    var sent by remember { mutableStateOf(false) }
     val angle by animateFloatAsState(if (open) 180f else 0f, Motion.snappy(), label = "command-chevron")
     val card: @Composable (Modifier) -> Unit = { m ->
         Column(
@@ -604,6 +615,21 @@ private fun CommandCard(command: SlashCommand, time: java.time.Instant?, initial
                     maxLines = if (open) Int.MAX_VALUE else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            // An open /loop card runs the loop's task once, now.
+            val task = command.runNow
+            if (open && task != null && sendPrompt != null) {
+                Row(
+                    Modifier.padding(top = 2.dp).clip(CircleShape).background(Theme.Text.primary.copy(alpha = 0.08f))
+                        .pressable(!sent) { sendPrompt(task); sent = true }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    val fg = if (sent) Theme.Text.secondary else Theme.Text.primary
+                    Sym(if (sent) "checkmark" else "play.fill", IosFont.caption2.semibold, fg)
+                    T(if (sent) "Sent" else "Run now", IosFont.footnote.semibold, fg, maxLines = 1)
+                }
             }
         }
     }

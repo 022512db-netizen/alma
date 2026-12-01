@@ -654,6 +654,15 @@ struct SlashCommand: Equatable {
 
     var symbol: String { name == "/loop" ? "infinity" : "command" }
     var kind: String? { name == "/loop" ? String(localized: "Recurring") : nil }
+
+    /// What a loop does each time, to run once now: its prompt without the
+    /// interval (`/loop 5m /babysit` → `/babysit`). Never `/loop …` again,
+    /// which would set up a second schedule beside the one already running.
+    var runNow: String? {
+        guard name == "/loop" else { return nil }
+        let task = args.replacing(/^\d+\s*[smhd](?:\s+|$)/, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return task.isEmpty ? nil : task
+    }
 }
 
 /// How many times each slash command had run, by item id. A command that
@@ -699,8 +708,44 @@ private struct CommandCard: View {
         _open = State(initialValue: open)
     }
 
+    @Environment(\.herdrSendPrompt) private var sendPrompt
+    @State private var sent = false
+
+    /// The loop's task, when this card can run it now: an open /loop card in a pane's chat.
+    private var runNow: String? { open && sendPrompt != nil ? command.runNow : nil }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            if let task = runNow, let sendPrompt {
+                Button {
+                    sendPrompt(task)
+                    sent = true
+                } label: {
+                    Label(sent ? "Sent" : "Run now", systemImage: sent ? "checkmark" : "play.fill")
+                        .font(.footnote.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .tint(Theme.Text.primary)
+                .disabled(sent)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 12)
+                .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Surface.card, in: shape)
+        .overlay(shape.strokeBorder(Theme.Palette.line2, lineWidth: 0.5))
+        .shadow(color: Theme.shade(0.18), radius: 8, y: 4)
+        .contextMenu {
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = command.text }
+        }
+    }
+
+    private var header: some View {
         Button {
             withAnimation(Motion.snappy) { open.toggle() }
         } label: {
@@ -741,18 +786,12 @@ private struct CommandCard: View {
             }
             .padding(.horizontal, 14)
             .padding(.top, 12)
-            .padding(.bottom, 13)
+            .padding(.bottom, runNow == nil ? 13 : 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.Surface.card, in: shape)
-            .overlay(shape.strokeBorder(Theme.Palette.line2, lineWidth: 0.5))
-            .shadow(color: Theme.shade(0.18), radius: 8, y: 4)
-            .contentShape(shape)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(command.args.isEmpty)
-        .contextMenu {
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = command.text }
-        }
     }
 }
 

@@ -329,6 +329,8 @@ internal object SymIcons {
     val GitMerge: ImageVector by lazy { icon("git-merge") { s("M15 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0M3 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 21V9a9 9 0 0 0 9 9") } }
     val Gauge: ImageVector by lazy { icon("gauge") { s("M12 14l4-4M3.34 19a10 10 0 1 1 17.32 0") } }
     val Pause: ImageVector by lazy { icon("pause") { s("M14 4h4v16h-4zM6 4h4v16H6z") } }
+    /** SF `play.fill`: a solid triangle with softened corners, pointing right. */
+    val PlayFill: ImageVector by lazy { icon("PlayFill") { f("M7 4.75L7 19.25A1.15 1.15 0 0 0 8.74 20.24L20.6 13A1.15 1.15 0 0 0 20.6 11L8.74 3.76A1.15 1.15 0 0 0 7 4.75Z") } }
     /** SF `bubble.left.and.text.bubble.right.fill`: the front bubble filled. */
     val MessagesSquareFill: ImageVector by lazy { icon("MessagesSquareFill") { f("M16.775 4L16.735 3.536L16.575 2.966L16.35 2.524L16.09 2.175L15.779 1.871L15.287 1.542L14.828 1.352L14.404 1.255L14 1.225L3.813 1.232L3.382 1.295L3.114 1.371L2.713 1.542L2.394 1.738L2.017 2.06L1.619 2.576L1.352 3.172L1.232 3.813L1.225 14.286L1.281 14.682L1.475 15.107L1.803 15.459L2.213 15.683L2.687 15.769L3.003 15.74L3.305 15.644L3.58 15.487L3.76 15.336L6.033 13.069L6.272 12.909L6.542 12.809L6.843 12.775L14.187 12.768L14.464 12.735L14.886 12.629L15.287 12.458L15.606 12.262L15.983 11.94L16.381 11.424L16.629 10.886L16.745 10.404L16.775 10Z"); s("M20 9A2 2 0 0 1 22 11L22 21.286A0.71 0.71 0 0 1 20.788 21.788L18.586 19.586A2 2 0 0 0 17.172 19L10 19A2 2 0 0 1 8 17L8 16") } }
     val MessageSquareCheck: ImageVector by lazy { icon("message-square-check") { s("M22 17A2 2 0 0 1 20 19L6.828 19A2 2 0 0 0 5.414 19.586L3.212 21.788A0.7 0.7 0 0 1 2 21.286L2 5A2 2 0 0 1 4 3L20 3A2 2 0 0 1 22 5ZM9 11L11 13L15 9") } }

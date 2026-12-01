@@ -357,10 +357,9 @@ enum DevHerdrFixture {
     /// The one file in a pane's folder (`/api/herdr/files`).
     static let notes = "# Release notes\n\nRun the hard labor skill before shipping a build.\n\nKeep the changelog short.\n\n这一段是中文说明，发布之前请先跑一遍测试。\n"
 
+    /// ALMA_DEV_HERDR_LOOP=1: a /loop's first run and a later one follow.
     static var chat: JSONValue {
-        [
-            "start": 0, "end": 4000,
-            "items": [
+        var items: [JSONValue] = [
                 ["id": "c0", "kind": "user", "time": iso(900), "text": "Raise the deployment target to iOS 17."],
                 ["id": "c0e1", "kind": "tool", "time": iso(860), "tool": ["id": "e1", "name": "Edit", "done": true, "input": ["file_path": "/Users/me/alma/ios-native/project.yml", "old_string": "  deploymentTarget:\n    iOS: \"16.0\"", "new_string": "  deploymentTarget:\n    iOS: \"17.0\""]]],
                 ["id": "c0e2", "kind": "tool", "time": iso(820), "tool": ["id": "e2", "name": "MultiEdit", "done": true, "input": ["file_path": "/Users/me/alma/ios-native/Alma/Chat/ChatView.swift", "edits": [
@@ -373,8 +372,16 @@ enum DevHerdrFixture {
                 ["id": "c3", "kind": "tool", "time": iso(260), "tool": ["id": "k2", "name": "Read", "done": true, "input": ["file_path": "/Users/me/alma/ios-native/project.yml"], "result": "…"]],
                 ["id": "c4", "kind": "assistant", "time": iso(240), "text": "The vendored SQLite framework only has an iOS 15 slice, so the linker skips it once the target is 17. I'll delete the old build and rebuild it for every slice."],
                 ["id": "c5", "kind": "tool", "time": iso(230), "tool": ["id": "k3", "name": "Bash", "done": false, "input": ["command": "rm -rf Vendor/SQLite.xcframework && ./scripts/build-sqlite.sh", "description": "Rebuild the vendored SQLite"]]],
-            ],
         ]
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LOOP"] == "1" {
+            let loop = "/loop 追踪一下所有的赞助邮件和 Discord 里的赞助 DM，记得回复。对于即将到期的赞助方，记得发邮件提醒，千万不要重复发送提醒。\n\n当然，下线之前要先跟我说一声。"
+            items += [
+                ["id": "L1", "kind": "notice", "time": iso(200), "text": .string(loop)],
+                ["id": "L1r", "kind": "assistant", "time": iso(190), "text": "No new sponsor mail or DMs since the last run."],
+                ["id": "L2", "kind": "notice", "time": iso(60), "text": .string(loop)],
+            ]
+        }
+        return ["start": 0, "end": 4000, "items": .array(items)]
     }
 
     /// A finished chat (p3, ALMA_DEV_HERDR_CITE=1) whose last messages
