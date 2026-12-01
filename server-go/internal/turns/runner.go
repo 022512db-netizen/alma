@@ -126,6 +126,10 @@ type Runner struct {
 	// Prepare (G7c, turnprep.Check) compares Go's build of the request
 	// with turn_run's (one that names a prepareId) and adopts what agrees.
 	Prepare func(p *nodebridge.TurnPrepareResponse)
+	// RetryAttempt (G7 (d) step 5) is told, before Go's retry shell asks
+	// Node for the next attempt of a send Go entered, the counts that
+	// attempt goes on from: its prepare is the entered send's again.
+	RetryAttempt func(threadID string, st nodebridge.TurnRetryState)
 	// SteerQueue (B28), when set, is the registry's steering queue for a
 	// thread (genreg.Steers): the step check reads it after a fence instead
 	// of asking Node, and the take and the finish carry it to Node's mirror.
@@ -638,7 +642,7 @@ func (r *Runner) Run(raw json.RawMessage) {
 			// Lifecycle slice D1: the retry the finish handed Go, after the
 			// turn ended (its registry entry is Node's for the backoff).
 			if t.retryNext != nil {
-				r.runRetry(&p, t.retryState, t.retryNext, r.retryPush(&p), t.giveUpErr)
+				r.runRetry(&p, t.retryState, t.retryNext, r.retryPush(&p), t.giveUpErr, t.wroteParts.Load())
 			}
 		}()
 		t.run()
@@ -803,6 +807,10 @@ type turn struct {
 	// (task_run.go). nil (a subagent's own turn, tests): no wait.
 	firstRow     chan struct{}
 	firstRowOnce sync.Once
+	// wroteParts: a row write carried parts. A retryable failure's row
+	// stays, so Node's retry folds it in (retryPromptAfterFailedAttempt's
+	// added) and the next attempt's counts are progressed.
+	wroteParts atomic.Bool
 
 	// lifecycle slice C (finwindow.go): the finalize window, open from
 	// finalizeGo until /turn/finish returned; a stop that came first claims
@@ -2126,6 +2134,9 @@ func (t *turn) writeLocked(msg *ai.UIMessage, ended bool) {
 		return
 	}
 	t.r.fence()
+	if len(msg.Parts) > 0 {
+		t.wroteParts.Store(true)
+	}
 	if t.streamRowGo(msg.ID, body, ended) {
 		t.lastWrite = time.Now()
 		return

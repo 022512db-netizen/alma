@@ -99,6 +99,7 @@ func Compose(q *Request) *Composed {
 	}
 	q.applyChosen()
 	composeLifecycle(q, c)
+	composeRetry(q, c)
 	composeBeginStream(q, c)
 	composeModelWire(q, c)
 	composeSelections(q, c)
@@ -158,6 +159,22 @@ func composeLifecycle(q *Request, c *Composed) {
 		p.TurnStartedAtMs = float64(time.Now().UnixMilli())
 	}
 	c.own("turnStartedAtMs")
+}
+
+// composeRetry is turn_run's retry: the counts a retry attempt goes on
+// from, which beginAttempt echoes from Go's retry call (Go's shell keeps
+// them), progressed when the failed attempt's row had parts (Node's
+// retryAttempt: its fold added them); none on a send's first attempt.
+func composeRetry(q *Request, c *Composed) {
+	if q.Entered == nil {
+		c.not("not a send Go entered (Go's retry shell keeps the counts of the sends it entered)", "retry")
+		return
+	}
+	if q.Retry != nil {
+		st := *q.Retry
+		c.P.Retry = &st
+	}
+	c.own("retry")
 }
 
 func composeBeginStream(q *Request, c *Composed) {

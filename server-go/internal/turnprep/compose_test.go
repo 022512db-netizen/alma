@@ -100,6 +100,23 @@ func TestG7dCompose(t *testing.T) {
 		t.Fatalf("turnId without a history section: owned %v why %q", c.Owned["turnId"], c.Not["turnId"])
 	}
 
+	// A retry attempt of a send Go entered: the counts Go's shell sent; a
+	// send Go did not enter leaves retry Node's.
+	q.RetryKnown = true
+	q.Entered = &nodebridge.TurnEnteredFacts{}
+	q.Retry = &nodebridge.TurnRetryState{Empty: 1, Attempt: 2, Failures: 3, Progressed: true}
+	if c := Compose(q); !c.Owned["retry"] || c.P.Retry == nil || *c.P.Retry != (nodebridge.TurnRetryState{Empty: 1, Attempt: 2, Failures: 3, Progressed: true}) {
+		t.Fatalf("retry: owned %v %+v", c.Owned["retry"], c.P.Retry)
+	}
+	q.Retry = nil
+	if c := Compose(q); !c.Owned["retry"] || c.P.Retry != nil {
+		t.Fatalf("first attempt: owned %v %+v", c.Owned["retry"], c.P.Retry)
+	}
+	q.Entered = nil
+	if c := Compose(q); c.Owned["retry"] || !strings.Contains(c.Not["retry"], "not a send Go entered") {
+		t.Fatalf("not entered: %q", c.Not["retry"])
+	}
+
 	// The kill switch.
 	t.Setenv("ALMA_NODE_GEN_COMPOSE", "1")
 	if ComposeEnabled() {

@@ -919,6 +919,7 @@ func New(cfg Config) *Server {
 		if tr, ok := s.Threads.Turns.(*turns.Runner); ok && tr != nil {
 			tr.RememberOverhead = ths.RememberFixedOverhead // G4c: a step's remembered overhead
 			tr.FinishFacts = s.finishFacts                  // G7 (c)
+			tr.RetryAttempt = s.entered.retake              // G7 (d) step 5
 			if turnprep.Enabled() { // G7c
 				tr.Prepare = func(p *nodebridge.TurnPrepareResponse) {
 					q := s.prepReqs.Take(p.GoPrepare.ID)

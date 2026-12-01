@@ -157,6 +157,10 @@ type Request struct {
 	SkillsRequired []string
 	// Entered (G7 (c)): the send Go entered (its finish answer's facts).
 	Entered *nodebridge.TurnEnteredFacts
+	// Retry is the entered send's retry counts when this prepare is a
+	// retry attempt Go's shell started (EnteredSend.Retry): turn_run's
+	// retry, which Node echoes from Go's call.
+	Retry *nodebridge.TurnRetryState
 	// GalleryDir (G7 (d) step 1) is galleryCacheDir() under Go's data dir,
 	// the history wire's galleryCacheDir ("" with no data dir).
 	GalleryDir string

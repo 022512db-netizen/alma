@@ -19392,6 +19392,22 @@ the goldens are byte-identical in go, go-proxy and claim).
       AttemptCompletion, stickyTools, file parts and image-bearing
       replays. Next: the retry shell, then the entry's remaining
       fallbacks.
+    - (j) Step 5, retry attempts of a send Go entered (2026-12-02, Node
+      base 0.4.1429: go-turn-bridge.ts retryAttempt/beginAttempt,
+      retryResume.ts retryPromptAfterFailedAttempt). A retry attempt is
+      Node's prepareTurnRequest again on the same turn, but enteredSends
+      handed out each send once, so every attempt stayed in Node as "not
+      a send Go entered". turns.Runner.RetryAttempt is told, by Go's retry
+      shell right before its RetryOpAttempt call (sends Go entered only),
+      the counts the attempt goes on from; Server.entered.retake puts the
+      taken send back with them (a later send's note() ends that). Its
+      turn_run retry is composed from those counts (composeRetry), and
+      progressed is Go's own: a retryable failure whose row Go wrote with
+      parts (turn.wroteParts), which Node's fold adds back; an empty
+      stream's bubble is discarded. Contract run (mac1): 63 pass,
+      mismatch 0; 246 turns Go could drive, 70 stay (151/169 before).
+      Tests: TestEnteredSendRetake (server), TestG7dCompose's retry cases
+      (turnprep), TestRunRetrySteps/retry attempt told (turns).
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after

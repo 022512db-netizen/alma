@@ -43,12 +43,16 @@ type enteredSend struct {
 type enteredSends struct {
 	mu sync.Mutex
 	m  map[string]enteredSend
+	// taken is each thread's last send take answered, for a retry
+	// attempt of it (retake).
+	taken map[string]enteredSend
 }
 
 // note is threads.Service.OnEntry.
 func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	delete(e.taken, threadID) // a later send: no retry of the last goes on
 	if !entered {
 		delete(e.m, threadID)
 		return
@@ -119,7 +123,30 @@ func (e *enteredSends) take(threadID string) (turnprep.EnteredSend, bool) {
 	if ok && time.Since(r.at) > enteredSendTTL {
 		return turnprep.EnteredSend{}, false
 	}
+	if ok {
+		if e.taken == nil {
+			e.taken = map[string]enteredSend{}
+		}
+		e.taken[threadID] = r
+	}
 	return r.send, ok
+}
+
+// retake is turns.Runner.RetryAttempt: the next attempt Go's retry shell
+// asks Node for is the taken send's again (Node's prepareTurnRequest on
+// the same turn), going on from st.
+func (e *enteredSends) retake(threadID string, st nodebridge.TurnRetryState) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r, ok := e.taken[threadID]
+	if !ok {
+		return
+	}
+	r.send.Retry, r.at = &st, time.Now()
+	if e.m == nil {
+		e.m = map[string]enteredSend{}
+	}
+	e.m[threadID] = r
 }
 
 // bodySections is turnprep.BodyInputs.Sections: the section routes Node's
@@ -152,7 +179,7 @@ func (s *Server) turnPromptBodies(threadID string, in *jsonx.Object) {
 	prepareID, _ := in.Val("prepareId").(string)
 	facts := e.Facts
 	facts.Model = e.Model
-	s.prepReqs.Update(prepareID, func(q *turnprep.Request) { q.Entered = &facts })
+	s.prepReqs.Update(prepareID, func(q *turnprep.Request) { q.Entered, q.Retry = &facts, e.Retry })
 	note := func(o turnprep.Outcome) { // the dry driver's verdict
 		s.prepReqs.Update(prepareID, func(q *turnprep.Request) { q.Drive.Note(o) })
 	}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/routetest"
 	"github.com/yetone/alma/server-go/internal/turnprep"
 )
@@ -99,5 +100,32 @@ func TestEnteredSendHasText(t *testing.T) {
 		if !ok || e.HasText != want || e.Model != "p:m" || e.AtMs == 0 {
 			t.Fatalf("%s: %+v %v", frame, e, ok)
 		}
+	}
+}
+
+// TestEnteredSendRetake: a retry attempt Go's shell starts is the taken
+// send's again, with the counts it goes on from; a later send ends that.
+func TestEnteredSendRetake(t *testing.T) {
+	var m enteredSends
+	m.retake("t", nodebridge.TurnRetryState{Attempt: 1}) // nothing taken
+	if _, ok := m.take("t"); ok {
+		t.Fatal("retake without a taken send")
+	}
+	m.note("t", []byte(`{"data":{"model":"p:m"}}`), true)
+	if e, ok := m.take("t"); !ok || e.Retry != nil {
+		t.Fatalf("first: %+v %v", e, ok)
+	}
+	if _, ok := m.take("t"); ok {
+		t.Fatal("taken twice")
+	}
+	m.retake("t", nodebridge.TurnRetryState{Empty: 1, Attempt: 2, Failures: 3, Progressed: true})
+	e, ok := m.take("t")
+	if !ok || e.Model != "p:m" || e.Retry == nil || *e.Retry != (nodebridge.TurnRetryState{Empty: 1, Attempt: 2, Failures: 3, Progressed: true}) {
+		t.Fatalf("retry: %+v %v", e, ok)
+	}
+	m.note("t", []byte(`{"data":{"model":"p:m"}}`), false) // a later send stays in Node
+	m.retake("t", nodebridge.TurnRetryState{Attempt: 1})
+	if _, ok := m.take("t"); ok {
+		t.Fatal("a retry of a send a later one superseded")
 	}
 }

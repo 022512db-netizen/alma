@@ -88,7 +88,7 @@ func TestRunRetrySteps(t *testing.T) {
 	t.Run("empty", func(t *testing.T) {
 		b := &retryBridge{}
 		r := &Runner{Bridge: b}
-		r.runRetry(&nodebridge.TurnPrepareResponse{ThreadID: "t1"}, nodebridge.TurnRetryState{}, &nodebridge.TurnFinishResponse{Retry: nodebridge.RetryEmpty, RetryID: "r1"}, false, nil)
+		r.runRetry(&nodebridge.TurnPrepareResponse{ThreadID: "t1"}, nodebridge.TurnRetryState{}, &nodebridge.TurnFinishResponse{Retry: nodebridge.RetryEmpty, RetryID: "r1"}, false, nil, false)
 		if got := b.ops(); len(got) != 1 || got[0] != nodebridge.RetryOpAttempt || b.calls[0].RetryState.Empty != 1 {
 			t.Fatalf("calls %+v", b.calls)
 		}
@@ -96,7 +96,7 @@ func TestRunRetrySteps(t *testing.T) {
 	t.Run("empty spent", func(t *testing.T) {
 		b := &retryBridge{}
 		r := &Runner{Bridge: b}
-		r.runRetry(&nodebridge.TurnPrepareResponse{ThreadID: "t1"}, nodebridge.TurnRetryState{Empty: 2}, &nodebridge.TurnFinishResponse{Retry: nodebridge.RetryEmpty, RetryID: "r1"}, false, nil)
+		r.runRetry(&nodebridge.TurnPrepareResponse{ThreadID: "t1"}, nodebridge.TurnRetryState{Empty: 2}, &nodebridge.TurnFinishResponse{Retry: nodebridge.RetryEmpty, RetryID: "r1"}, false, nil, false)
 		if got := b.ops(); len(got) != 1 || got[0] != nodebridge.RetryOpGiveUp || b.calls[0].RetryState.Empty != 3 {
 			t.Fatalf("calls %+v", b.calls)
 		}
@@ -105,7 +105,7 @@ func TestRunRetrySteps(t *testing.T) {
 		b := &retryBridge{}
 		r := &Runner{Bridge: b}
 		start := time.Now()
-		r.runRetry(&nodebridge.TurnPrepareResponse{ThreadID: "t1"}, nodebridge.TurnRetryState{}, &nodebridge.TurnFinishResponse{Retry: nodebridge.RetryRetryable, RetryID: "r1", ErrorType: "x"}, false, nil)
+		r.runRetry(&nodebridge.TurnPrepareResponse{ThreadID: "t1"}, nodebridge.TurnRetryState{}, &nodebridge.TurnFinishResponse{Retry: nodebridge.RetryRetryable, RetryID: "r1", ErrorType: "x"}, false, nil, false)
 		got := b.ops()
 		if len(got) != 2 || got[0] != nodebridge.RetryOpReset || got[1] != nodebridge.RetryOpAttempt {
 			t.Fatalf("ops %v", got)
@@ -117,6 +117,25 @@ func TestRunRetrySteps(t *testing.T) {
 			t.Fatalf("backoff %v, want 1s", el)
 		}
 	})
+	t.Run("retry attempt told", func(t *testing.T) {
+		// A send Go entered: RetryAttempt gets the counts the attempt goes
+		// on from, progressed when a retryable failure's row had parts.
+		for _, c := range []struct {
+			retry       string
+			wrote, want bool
+		}{{nodebridge.RetryRetryable, true, true}, {nodebridge.RetryRetryable, false, false}, {nodebridge.RetryEmpty, true, false}} {
+			var got []nodebridge.TurnRetryState
+			r := &Runner{Bridge: &retryBridge{}, RetryAttempt: func(_ string, st nodebridge.TurnRetryState) { got = append(got, st) }}
+			r.runRetry(&nodebridge.TurnPrepareResponse{ThreadID: "t1", GoEntered: &nodebridge.TurnEnteredFacts{}}, nodebridge.TurnRetryState{},
+				&nodebridge.TurnFinishResponse{Retry: c.retry, RetryID: "r1"}, false, nil, c.wrote)
+			if len(got) != 1 || got[0].Progressed != c.want || got[0].Attempt+got[0].Empty == 0 {
+				t.Fatalf("%+v: %+v", c, got)
+			}
+		}
+		// Not entered: not told.
+		r := &Runner{Bridge: &retryBridge{}, RetryAttempt: func(string, nodebridge.TurnRetryState) { t.Fatal("told") }}
+		r.runRetry(&nodebridge.TurnPrepareResponse{ThreadID: "t1"}, nodebridge.TurnRetryState{}, &nodebridge.TurnFinishResponse{Retry: nodebridge.RetryEmpty, RetryID: "r1"}, false, nil, true)
+	})
 	t.Run("retryable stopped at reset", func(t *testing.T) {
 		b := &retryBridge{reply: func(op string) *nodebridge.TurnRetryResponse {
 			if op == nodebridge.RetryOpReset {
@@ -125,7 +144,7 @@ func TestRunRetrySteps(t *testing.T) {
 			return nil
 		}}
 		r := &Runner{Bridge: b}
-		r.runRetry(&nodebridge.TurnPrepareResponse{ThreadID: "t1"}, nodebridge.TurnRetryState{}, &nodebridge.TurnFinishResponse{Retry: nodebridge.RetryRetryable, RetryID: "r1"}, false, nil)
+		r.runRetry(&nodebridge.TurnPrepareResponse{ThreadID: "t1"}, nodebridge.TurnRetryState{}, &nodebridge.TurnFinishResponse{Retry: nodebridge.RetryRetryable, RetryID: "r1"}, false, nil, false)
 		if got := b.ops(); len(got) != 1 {
 			t.Fatalf("ops %v", got)
 		}
@@ -133,7 +152,7 @@ func TestRunRetrySteps(t *testing.T) {
 	t.Run("retryable spent", func(t *testing.T) {
 		b := &retryBridge{}
 		r := &Runner{Bridge: b}
-		r.runRetry(&nodebridge.TurnPrepareResponse{ThreadID: "t1"}, nodebridge.TurnRetryState{Attempt: 5, Failures: 5}, &nodebridge.TurnFinishResponse{Retry: nodebridge.RetryRetryable, RetryID: "r1"}, false, nil)
+		r.runRetry(&nodebridge.TurnPrepareResponse{ThreadID: "t1"}, nodebridge.TurnRetryState{Attempt: 5, Failures: 5}, &nodebridge.TurnFinishResponse{Retry: nodebridge.RetryRetryable, RetryID: "r1"}, false, nil, false)
 		if got := b.ops(); len(got) != 1 || got[0] != nodebridge.RetryOpGiveUp || b.calls[0].RetryState.Attempt != 6 {
 			t.Fatalf("calls %+v", b.calls)
 		}
