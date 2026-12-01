@@ -655,10 +655,30 @@ func (a *App) artTabThumb(c *ui.Context, strip ui.Element, p *theme.Palette, s *
 		strip.Jump(artThumbXKey{}, x)
 		strip.Jump(artThumbWKey{}, w)
 	}
-	fill := p.Muted
+	fill := artThumbFill(p)
 	strip.Draw(func(pa *ui.Painter, b ui.Rect) {
 		pa.Fill(ui.Rect{X: b.X + x, Y: r.Y - sr.Y + b.Y, W: w, H: r.H}, fill, radiusMd)
 	})
+}
+
+// artThumbFill is the open tab's ground, and artTabHoverFill a closed
+// tab's under the pointer: a step fainter, so the pressed tab does not take
+// a ground of its own the moment it is clicked while the open one's slides
+// over to it. p.Muted was the ground before, the dock's own tint at full
+// strength: on the light look it was all but invisible, and the hover fill
+// was the only one seen, at once.
+func artThumbFill(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return p.Foreground.Alpha(0.11)
+	}
+	return p.Foreground.Alpha(0.075)
+}
+
+func artTabHoverFill(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return p.Foreground.Alpha(0.055)
+	}
+	return p.Foreground.Alpha(0.035)
 }
 
 type artThumbXKey struct{}
@@ -685,7 +705,7 @@ func (a *App) artTabButton(c *ui.Context, p *theme.Palette, s *artState, t artTa
 		fg = p.Foreground
 	case b.Hovered():
 		fg = p.Foreground
-		b.Background(rowHover(p))
+		b.Background(artTabHoverFill(p))
 	}
 	if active && a.f6.tabReq { // F6 (ux19_focus.go)
 		a.f6.tabReq = false
