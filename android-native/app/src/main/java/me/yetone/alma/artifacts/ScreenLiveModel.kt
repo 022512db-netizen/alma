@@ -253,6 +253,10 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
      *  screen hides it; null for the whole display. */
     var window: ScreenWindowTarget? by mutableStateOf(null)
         private set
+    /** The computer sends a Mac's media and system keys (brightness,
+     *  volume, Mission Control): the laptop deck's top row and steppers. */
+    var mediaKeysOffered by mutableStateOf(false)
+        private set
     /** The computer's windows, as last listed for the picker. */
     var windowChoices: List<ScreenWindowChoice> by mutableStateOf(emptyList())
         private set
@@ -816,6 +820,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                 val before = displaySize
                 val wasShown = phoneDisplayShown
                 phoneDisplayOffered = json["phoneDisplay"]?.bool != null
+                mediaKeysOffered = json["mediaKeys"]?.bool ?: false
                 phoneDisplayShown = json["phoneDisplay"]?.bool ?: false
                 val w = json["width"]?.double
                 val h = json["height"]?.double
@@ -1582,6 +1587,12 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     }
 
     /** Show another of the monitor's workspaces (Hyprland, Sway). */
+    /** Bring one of the computer's windows (and its app) to the front:
+     *  the laptop deck's dock. */
+    fun focus(windowId: Long) {
+        sendOnSocket(JsonValue.of("type" to "focus_window", "id" to windowId))
+    }
+
     fun showWorkspace(id: String) {
         sendOnSocket(JsonValue.of("type" to "workspace", "id" to id))
     }

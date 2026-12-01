@@ -676,7 +676,7 @@ private fun HeadTruncatedText(text: String, color: Color) {
 
 /** Four thin bars that rise with the voice. */
 @Composable
-private fun LevelMeter(level: Double, active: Boolean, tint: Color, modifier: Modifier = Modifier) {
+internal fun LevelMeter(level: Double, active: Boolean, tint: Color, modifier: Modifier = Modifier) {
     val weights = listOf(0.55, 1.0, 0.8, 0.4)
     Row(
         modifier.alpha(if (active) 1f else 0.5f).semantics { invisibleToUser() },

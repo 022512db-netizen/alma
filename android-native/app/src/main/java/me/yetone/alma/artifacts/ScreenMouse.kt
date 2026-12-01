@@ -302,8 +302,12 @@ internal fun ScreenTrackpad(
      *  (dp): a pinch's middle is in the box's own dp. */
     origin: Offset = Offset.Zero,
     modifier: Modifier = Modifier,
+    /** Two fingers sliding, in place of a scroll (the laptop deck's zoom
+     *  pad): what they would scroll, in display points. */
+    onScroll: ((Offset) -> Unit)? = null,
 ) {
     val sizeS = rememberUpdatedState(size)
+    val onScrollS = rememberUpdatedState(onScroll)
     val viewportS = rememberUpdatedState(viewport)
     val originS = rememberUpdatedState(origin)
     val zoomS = rememberUpdatedState(zoom)
@@ -411,7 +415,7 @@ internal fun ScreenTrackpad(
                             Phase.Dragging -> live.pointer("up")
                             Phase.Two -> if (now - twoAt < TWO_TAP_MS) rightClick(live)
                             Phase.Pinching -> endPinch(z, ::setZoom, ::follow)
-                            Phase.Scrolling -> {
+                            Phase.Scrolling -> if (onScrollS.value == null) {
                                 val v = twoVelocity.calculateVelocity()
                                 live.glideScroll(Offset(-v.x / z.scale * pageScale, -v.y / z.scale * pageScale))
                             }
@@ -450,7 +454,8 @@ internal fun ScreenTrackpad(
                                 val d = mid - lastMid
                                 lastMid = mid
                                 twoVelocity.addPosition(now, mid)
-                                live.scroll(live.cursor, Offset(-d.x / z.scale * pageScale, -d.y / z.scale * pageScale))
+                                val by = Offset(-d.x / z.scale * pageScale, -d.y / z.scale * pageScale)
+                                onScrollS.value?.invoke(by) ?: live.scroll(live.cursor, by)
                             }
                             Phase.Pinching -> {
                                 val scale = (pinchScale * dist / twoDist).coerceIn(1f, PageTouchSurface.maxScale)
@@ -471,7 +476,7 @@ internal fun ScreenTrackpad(
                         Phase.Scrolling -> {
                             // Let go mid-flick: the scroll glides on.
                             val v = twoVelocity.calculateVelocity()
-                            live.glideScroll(Offset(-v.x / z.scale * pageScale, -v.y / z.scale * pageScale))
+                            if (onScrollS.value == null) live.glideScroll(Offset(-v.x / z.scale * pageScale, -v.y / z.scale * pageScale))
                             phase = Phase.Done
                             continue
                         }

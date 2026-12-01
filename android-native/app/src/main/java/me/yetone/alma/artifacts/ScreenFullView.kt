@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -89,6 +90,8 @@ fun ScreenFullView(live: ScreenLiveModel, onClose: () -> Unit) {
 private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var zoom by remember { mutableStateOf(PageZoom()) }
+    /** The lid's picture room, for the laptop deck's zoom. */
+    val lidGeometry = remember { ScreenLidGeometry() }
     /** The key bar as it was last left (shut until first opened), as on iOS. */
     var keysRemembered by remember { mutableStateOf(me.yetone.alma.support.Defaults.bool("screen.keysShown")) }
     /** Held half-open: chosen this visit only; null = the laptop's keys. */
@@ -110,6 +113,9 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
     val windowHeight = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
     val density = androidx.compose.ui.platform.LocalDensity.current
     val dictating = live.dictation.state != Dictation.State.Idle
+    /** Held half-open with the deck out: the deck has the pointer mode
+     *  (its trackpad) and the mic, so the top bar leaves them out. */
+    val lidBar = tabletop != null && showsKeys && live.bound
 
     DisposableEffect(live) {
         live.retain()
@@ -236,7 +242,7 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                 ScreenWorkspaceMenu(live, side = 30.dp, floating = true, modifier = Modifier.floatingChrome(CircleShape, tint = OverBlackGlass))
             }
 
-            if (live.hasPicture) {
+            if (live.hasPicture && !lidBar) {
                 ChromeCircle(
                     pointerModeSymbol(ScreenPointerMode.mouse),
                     pointerModeLabel(ScreenPointerMode.mouse),
@@ -254,7 +260,7 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                 ) { turn() }
             }
 
-            ScreenMicButton(live, prominent = true, modifier = Modifier.floatingChrome(CircleShape, tint = OverBlackGlass))
+            if (!lidBar) ScreenMicButton(live, prominent = true, modifier = Modifier.floatingChrome(CircleShape, tint = OverBlackGlass))
 
             ChromeCircle(
                 if (showsKeys) "keyboard.chevron.compact.down" else "keyboard",
@@ -280,6 +286,8 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             val ds = live.displaySize
             val aspect = if (ds.width > 0 && ds.height > 0) ds.width / ds.height
             else live.frame?.let { it.width.toFloat() / maxOf(it.height, 1) } ?: (16f / 9f)
+            lidGeometry.room = androidx.compose.ui.geometry.Size(maxWidth.value, maxHeight.value)
+            lidGeometry.aspect = aspect
             // Fitting the phone the picture is laid out to the room as it
             // was before the keyboard came up (same width, the tallest), and
             // a zoom stays in the split: the whole room would make the Mac's
@@ -386,7 +394,15 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                 Modifier.fillMaxWidth().height((page - lidBottom).coerceAtLeast(0f).dp).background(Theme.Surface.background)
                     .padding(top = (lid.belowTop - lidBottom).dp),
             ) {
-                if (live.bound) Box(Modifier.imePadding()) { ScreenKeyboardBar(live) }
+                if (live.bound) {
+                    ScreenLaptopDeck(
+                        live, lidGeometry, zoom, onZoom = { zoom = it },
+                        bottomInset = with(density) { WindowInsets.navigationBars.getBottom(density).toDp().value },
+                        onControl = { picking = true },
+                        onLeave = { Haptics.selection(); tabletopKeys = false },
+                        onClose = { close() },
+                    )
+                }
             }
         } else if (live.bound && showsKeys) {
             Box(Modifier.imePadding()) { ScreenKeyboardBar(live) }

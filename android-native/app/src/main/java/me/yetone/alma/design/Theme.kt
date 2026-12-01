@@ -128,6 +128,27 @@ object Theme {
         private val inlineCodeP = dyn(hex(0x1D1D1F, 0.075f), hex(0xFFFFFF, 0.11f))
     }
 
+    /** The laptop layout's deck (the remote screen's keys on a half-folded
+     *  phone): a laptop's own keyboard, in Magpie's greys and graphite. The
+     *  deck sets its own `LocalDark` for its look (light, dark, or the page's). */
+    object Deck {
+        val base = dyn(0xe8e8ed, 0x161619)
+        val key = dyn(0xffffff, 0x2d2d33)
+        /** The key's lower edge, a hair under it. */
+        val keyEdge = dyn(0xcfcfd6, 0x0b0b0d)
+        val keyDown = dyn(0xc9c9d0, 0x4a4a52)
+        val legend = dyn(0x1c1c21, 0xededf1)
+        /** A locked modifier's legend, on the accent. */
+        val onLocked = dyn(0xffffff, 0x17181b)
+        val control = dyn(0xffffff, 0x26262b)
+        val controlFg = dyn(0x45474e, 0xc6c8ce)
+        val pad = dyn(0xf4f4f7, 0x1f1f23)
+        val padEdge = dyn(0xd9d9df, 0x2c2c32)
+        val hint = dyn(0x85858d, 0x8b8b94)
+        val mic = dyn(0x45474e, 0xc6c8ce)
+        val onMic = dyn(0xffffff, 0x17181b)
+    }
+
     object Radius {
         val bubble = 20.dp
         val composer = 22.dp

@@ -51,7 +51,7 @@ fun DevSurface(screen: String, app: AppModel) {
 private fun DevComputerSurface(app: AppModel, full: Boolean = false) {
     val live = remember { me.yetone.alma.artifacts.ScreenLiveModel(app) }
     LaunchedEffect(live) {
-        live.debugReceive(me.yetone.alma.support.JsonValue.of("type" to "status", "bound" to true, "width" to 1512, "height" to 982, "windows" to true))
+        live.debugReceive(me.yetone.alma.support.JsonValue.of("type" to "status", "bound" to true, "width" to 1512, "height" to 982, "windows" to true, "mediaKeys" to true))
     }
     // computerfull: the full-screen page (its tabletop layout with ALMA_DEV_FOLD=tabletop).
     if (full) { me.yetone.alma.artifacts.ScreenFullView(live) {}; return }
