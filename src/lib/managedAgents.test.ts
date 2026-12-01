@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getManagedAgentById, normalizeAgentId, normalizeManagedAgentsSettings, dropSubagentTools, resolveTaskModel } from './managedAgents';
+import { getManagedAgentById, normalizeAgentId, normalizeManagedAgentsSettings, normalizeSubagentMaxSteps, dropSubagentTools, resolveTaskModel } from './managedAgents';
 
 describe('normalizeAgentId', () => {
     it('keeps the ASCII part of a mixed CJK/ASCII name (the 0.0.990 bug report shape)', () => {
@@ -86,6 +86,20 @@ describe('subagentFastMode', () => {
         expect(normalizeManagedAgentsSettings({ subagentFastMode: 'off' }).subagentFastMode).toBe('off');
         expect(normalizeManagedAgentsSettings({ subagentFastMode: 'on' }).subagentFastMode).toBe('on');
         expect(normalizeManagedAgentsSettings({ subagentFastMode: 'turbo' as never }).subagentFastMode).toBe('inherit');
+    });
+});
+
+describe('subagentMaxSteps', () => {
+    it('defaults to 100 and keeps a whole number within 10–500 (Discord: Sloan)', () => {
+        expect(normalizeManagedAgentsSettings(null).subagentMaxSteps).toBe(100);
+        expect(normalizeManagedAgentsSettings({ subagentMaxSteps: 200 }).subagentMaxSteps).toBe(200);
+        expect(normalizeManagedAgentsSettings({ subagentMaxSteps: '250' as never }).subagentMaxSteps).toBe(250);
+        expect(normalizeManagedAgentsSettings({ subagentMaxSteps: 3 }).subagentMaxSteps).toBe(10);
+        expect(normalizeManagedAgentsSettings({ subagentMaxSteps: 9000 }).subagentMaxSteps).toBe(500);
+        expect(normalizeManagedAgentsSettings({ subagentMaxSteps: 120.5 }).subagentMaxSteps).toBe(121);
+        expect(normalizeManagedAgentsSettings({ subagentMaxSteps: 'lots' as never }).subagentMaxSteps).toBe(100);
+        expect(normalizeSubagentMaxSteps(undefined)).toBeUndefined();
+        expect(normalizeSubagentMaxSteps(Number.NaN)).toBeUndefined();
     });
 });
 

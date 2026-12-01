@@ -11,11 +11,8 @@ import {
     type ToolSet,
     type UIMessage,
 } from 'ai';
-import { describeEmptySubagentResult, finalReportStep } from './emptySubagentResult';
+import { describeEmptySubagentResult, budgetStep } from './emptySubagentResult';
 import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
-
-// Must match the value in server.ts — duplicated here to avoid circular imports
-const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 
 import type { SubagentType, TaskRecord } from './taskManager';
 import { coalesceLatest } from './coalesceStream';
@@ -72,7 +69,7 @@ function resolveLocalAgentCwd(workspacePath: string | undefined): string {
     }
     return cwd;
 }
-import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt, getManagedAgentsSettings } from './managedAgents';
+import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt, getManagedAgentsSettings, resolveSubagentMaxSteps } from './managedAgents';
 import { parseModelString } from '../model-utils';
 import { pluginHooks } from '../plugins/hooks';
 import { getAIModelByProviderId, getStatelessResponsesProviderOptions } from '../ai-model';
@@ -1676,7 +1673,8 @@ export async function executeAgent(
     result: string;
     error?: string;
 }> {
-    const { maxSteps = MAX_AUTONOMOUS_TOOL_STEPS, onStreamProgress, threadId, parentMessageId, parentToolCallId, abortSignal } = options || {};
+    const { onStreamProgress, threadId, parentMessageId, parentToolCallId, abortSignal } = options || {};
+    const maxSteps = options?.maxSteps ?? resolveSubagentMaxSteps(task);
     // 倒后镜: every subagent execution is its own trail line.
     rearview.begin(`agent:${task.id}`, 'agent', threadId ?? task.parentThreadId ?? null);
 
@@ -2062,7 +2060,7 @@ export async function executeAgent(
                     const messages = stripImagesForNonVisionModel(baseMessages, subagentVisionInput);
                     const stepMessages =
                         statelessResponseProviderKeys.length > 0 ? stripUnpersistedResponseItemIds(messages, statelessResponseProviderKeys) : messages;
-                    const reportStep = finalReportStep(stepArgs.stepNumber, maxSteps, stepMessages);
+                    const reportStep = budgetStep(stepArgs.stepNumber, maxSteps, stepMessages);
                     if (reportStep) return reportStep;
                     return statelessResponseProviderKeys.length > 0 || compacted || messages !== baseMessages ? { messages: stepMessages } : {};
                 },

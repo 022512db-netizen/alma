@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"slices"
 	"sort"
 	"strconv"
@@ -29,6 +30,7 @@ type agProfile struct {
 type agSettings struct {
 	enabled, allowDelegation bool
 	fastMode                 string // inherit, on, off
+	maxSteps                 int    // steps one sub-agent run may take (subagentMaxSteps)
 	subagents                bool   // false: no chat gets the Task tool
 	profiles                 []agProfile
 }
@@ -377,6 +379,7 @@ func agNormalize(v any) agSettings {
 		enabled:         agBool(in["enabled"], true),
 		allowDelegation: agBool(in["allowSubagentDelegation"], true),
 		fastMode:        agFast(in["subagentFastMode"]),
+		maxSteps:        agSteps(in["subagentMaxSteps"]),
 		subagents:       agBool(in["subagents"], true),
 		profiles:        agSort(ps),
 	}
@@ -387,6 +390,37 @@ func agBool(v any, fallback bool) bool {
 		return b
 	}
 	return fallback
+}
+
+// The sub-agent step budget: managedAgents.ts's DEFAULT/MIN/MAX_SUBAGENT_MAX_STEPS.
+const (
+	agStepsDefault = 100
+	agStepsMin     = 10
+	agStepsMax     = 500
+)
+
+// agSteps is normalizeSubagentMaxSteps: a number rounded and clamped to
+// [10, 500], else the default.
+func agSteps(v any) int {
+	var f float64
+	switch n := v.(type) {
+	case float64:
+		f = n
+	case int:
+		f = float64(n)
+	case string:
+		x, err := strconv.Atoi(strings.TrimSpace(n))
+		if err != nil || x < 0 {
+			return agStepsDefault
+		}
+		f = float64(x)
+	default:
+		return agStepsDefault
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return agStepsDefault
+	}
+	return int(math.Min(agStepsMax, math.Max(agStepsMin, math.Floor(f+0.5))))
 }
 
 func agFast(v any) string {
@@ -440,7 +474,7 @@ func agToJSON(s agSettings) map[string]any {
 	}
 	return map[string]any{
 		"enabled": s.enabled, "allowSubagentDelegation": s.allowDelegation,
-		"subagentFastMode": s.fastMode, "subagents": s.subagents, "profiles": list,
+		"subagentFastMode": s.fastMode, "subagentMaxSteps": s.maxSteps, "subagents": s.subagents, "profiles": list,
 	}
 }
 

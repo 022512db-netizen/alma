@@ -6,7 +6,7 @@ import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel,
 import { runPromotable, PROMOTED_TASK_MESSAGE } from './foregroundTaskPromotion';
 import { getSubagentExecutionInfo } from './subagentContext';
 import { resolveTaskInputs } from './taskResolve';
-import { DEFAULT_MANAGED_AGENT_PROFILES } from '../../src/lib/managedAgents';
+import { DEFAULT_MANAGED_AGENT_PROFILES, normalizeSubagentMaxSteps } from '../../src/lib/managedAgents';
 import { registerTaskCrewContext } from './agentCrewService';
 import { runMissionHarness, isHarnessRunning } from './missionHarness';
 import { databaseService } from '../database-sqlite';
@@ -147,7 +147,7 @@ export const taskTool = tool({
     description: taskDescription,
     inputSchema: zodSchema(taskInputSchema),
     outputSchema: zodSchema(taskOutputSchema),
-    execute: async ({ description, prompt, subagent_type, agent_id, model, resume, run_in_background, handoff }, options) => {
+    execute: async ({ description, prompt, subagent_type, agent_id, model, resume, run_in_background, max_steps, handoff }, options) => {
         // Extract toolCallId from AI SDK options for parent-child linking
         const parentToolCallId = (options as { toolCallId?: string })?.toolCallId;
         const subagentInfo = getSubagentExecutionInfo();
@@ -170,6 +170,7 @@ export const taskTool = tool({
             const resumed = resumeTask(resume, prompt, run_in_background);
             if (resumed) {
                 task = resumed;
+                if (max_steps !== undefined) task.maxSteps = normalizeSubagentMaxSteps(max_steps);
             }
         }
 
@@ -184,6 +185,7 @@ export const taskTool = tool({
                 // The profile's effort only means something for the profile's
                 // own model; an explicit `model` override runs at its default.
                 reasoningEffort: fromCaller ? undefined : managedAgent?.reasoningEffort,
+                maxSteps: normalizeSubagentMaxSteps(max_steps),
             });
         }
 

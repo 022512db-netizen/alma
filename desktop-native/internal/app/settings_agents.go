@@ -25,6 +25,7 @@ type agState struct {
 	models      []chModelOpt
 	pick        chModelPick
 	drafts      map[string]*agDraft
+	steps       g3NumDraft // Advanced → Steps per sub-agent run
 }
 
 // agDraft keeps a text field's typed text while it has focus, since every
@@ -91,16 +92,16 @@ func (a *App) settingsAgents(c *ui.Context, p *theme.Palette) {
 		if sel != nil {
 			a.agDetail(c.Key("detail"), p, st, o, *sel)
 		}
-		sAdvanced(c, p, "agents", agAdvancedAnchors, func() { a.agAdvanced(c, p, o) })
+		sAdvanced(c, p, "agents", agAdvancedAnchors, func() { a.agAdvanced(c, p, st, o) })
 	})
 }
 
 // agAdvancedAnchors are the rows inside Agents' Advanced fold.
-var agAdvancedAnchors = map[string]bool{"settings-agents-subagents": true}
+var agAdvancedAnchors = map[string]bool{"settings-agents-subagents": true, "settings-agents-max-steps": true}
 
 // agAdvanced is the rarely changed: sub-agents for every chat, which the
 // server enforces by leaving the Task tool out.
-func (a *App) agAdvanced(c *ui.Context, p *theme.Palette, o agSettings) {
+func (a *App) agAdvanced(c *ui.Context, p *theme.Palette, st *agState, o agSettings) {
 	T := i18n.T
 	title := T("settings.agents.subagents", "Sub-agents")
 	a2Mark(c, p, "settings-agents-subagents", sRowOf(c.Key("subagents"), p, sRowSpec{
@@ -109,6 +110,18 @@ func (a *App) agAdvanced(c *ui.Context, p *theme.Palette, o agSettings) {
 		control: func() {
 			if sSwitch(c, p, title, o.subagents) {
 				o.subagents = !o.subagents
+				a.agCommit(o)
+			}
+		}}))
+	// The step budget of one sub-agent run; over its last fifth the agent is
+	// told how many are left, and the last step writes its report
+	// (alma-releases#71, Discord: Sloan).
+	a2Mark(c, p, "settings-agents-max-steps", sRowOf(c.Key("max-steps"), p, sRowSpec{
+		title: T("settings.agents.maxSteps", "Steps per sub-agent run"),
+		desc:  T("settings.agents.maxStepsDesc", "Near the limit a sub-agent wraps up and reports. 10–500."),
+		control: func() {
+			if v, ok := g3NumberInputStyled(c, p, &st.steps, float64(o.maxSteps), agStepsMin, agStepsMax, true, false, func(e ui.Element) { e.Width(78).Shrink(0).TextAlign(ui.End) }); ok {
+				o.maxSteps = int(v)
 				a.agCommit(o)
 			}
 		}}))

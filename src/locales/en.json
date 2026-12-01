@@ -1461,6 +1461,8 @@
             },
             "subagents": "Sub-agents",
             "subagentsDesc": "Chats can hand work to sub-agents with the Task tool. Off, every chat does the work itself.",
+            "maxSteps": "Steps per sub-agent run",
+            "maxStepsDesc": "Near the limit a sub-agent wraps up and reports. 10–500.",
             "builtin": {
                 "designer": {
                     "name": "Designer",

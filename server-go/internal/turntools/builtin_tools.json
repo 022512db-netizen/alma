@@ -321,6 +321,11 @@
             "description": "Set to true to run this agent in the background. Use TaskOutput to read the output later.",
             "type": "boolean"
           },
+          "max_steps": {
+            "description": "Optional step budget for this run (10-500; default from Settings → Agents, normally 100). Raise it for a large multi-file job; the agent is told when it is running low.",
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
           "handoff": {
             "description": "Optional structured handoff packet used for crew timeline and specialist collaboration. Must be a plain JSON object. Never use XML/HTML tags such as <parameter name=\"goal\">...</parameter>.",
             "type": "object",
@@ -412,6 +417,7 @@
         "required": [
           "description",
           "prompt",
+          "max_steps",
           "handoff"
         ],
         "additionalProperties": false

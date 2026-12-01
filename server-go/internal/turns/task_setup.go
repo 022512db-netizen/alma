@@ -32,12 +32,35 @@ import (
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/settings"
 	"github.com/yetone/alma/server-go/internal/subagentprompt"
 	"github.com/yetone/alma/server-go/internal/turntools"
 )
 
-// taskSetupMaxSteps is go-task-run.ts's MAX_AUTONOMOUS_TOOL_STEPS.
-const taskSetupMaxSteps = 100
+// taskSetupMaxSteps is the step budget when the template carries none
+// (managedAgents.ts's DEFAULT_SUBAGENT_MAX_STEPS).
+const taskSetupMaxSteps = settings.DefaultSubagentMaxSteps
+
+// taskSetupSteps is resolveSubagentMaxSteps: the record's maxSteps (a Task
+// call's max_steps), else the template's (Settings → Agents).
+func taskSetupSteps(rec, tpl *jsjson.Object) int {
+	for _, o := range []*jsjson.Object{rec, tpl} {
+		if o == nil {
+			continue
+		}
+		v, ok := o.Get("maxSteps")
+		if !ok {
+			continue
+		}
+		if f, isNum := setupNumber(v); isNum {
+			v = f
+		}
+		if n, ok := settings.NormalizeSubagentMaxSteps(v); ok {
+			return n
+		}
+	}
+	return taskSetupMaxSteps
+}
 
 // ptcToolDenylist is ptcExecutorTool.ts's PTC_TOOL_DENYLIST.
 var ptcToolDenylist = map[string]bool{
@@ -274,7 +297,7 @@ func (t *turn) localTaskSetup(ctx context.Context, rec *jsjson.Object, taskID, t
 	if req.Has("nativeTools") {
 		req.Set("bashContext", jsjson.Obj("threadId", threadID, "messageId", messageID))
 	}
-	req.Set("maxSteps", taskSetupMaxSteps)
+	req.Set("maxSteps", taskSetupSteps(rec, tpl))
 	compact := obj(tpl, "compact")
 	req.Set("compaction", compact != nil)
 	if compact != nil {

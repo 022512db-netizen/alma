@@ -124,6 +124,8 @@ export type TaskRecord = {
     model?: string;
     /** Reasoning effort for `model` (from the managed agent profile); unset = provider default. */
     reasoningEffort?: ReasoningEffort;
+    /** The Task call's max_steps; unset = Settings → Agents (resolveSubagentMaxSteps). */
+    maxSteps?: number;
     resumeFrom?: string;
     runInBackground?: boolean;
     parentThreadId?: string;
@@ -267,6 +269,7 @@ export function createTask(
         parentToolCallId?: string;
         workspacePath?: string;
         reasoningEffort?: ReasoningEffort;
+        maxSteps?: number;
     }
 ): TaskRecord {
     const now = new Date().toISOString();
@@ -294,6 +297,8 @@ export function createTask(
         status: resumeFrom ? 'resumed' : 'created',
         createdAt: now,
         updatedAt: now,
+        // Last and only when set, so a record without one reads as before (the Go mirror's key order).
+        ...(metadata?.maxSteps !== undefined ? { maxSteps: metadata.maxSteps } : {}),
     };
     tasks.set(task.id, task);
     persistTasks();

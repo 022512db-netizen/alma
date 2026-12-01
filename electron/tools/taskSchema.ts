@@ -46,6 +46,11 @@ export const taskInputSchema = z
             .optional()
             .describe('Optional agent ID to resume from. If provided, the agent will continue from the previous execution transcript.'),
         run_in_background: coercedBoolean().optional().describe('Set to true to run this agent in the background. Use TaskOutput to read the output later.'),
+        max_steps: z
+            .preprocess(v => (typeof v === 'string' && /^\s*\d+\s*$/.test(v) ? Number(v) : v), z.number().positive().optional())
+            .describe(
+                'Optional step budget for this run (10-500; default from Settings → Agents, normally 100). Raise it for a large multi-file job; the agent is told when it is running low.'
+            ),
         handoff: z.preprocess(
             coerceJson,
             z

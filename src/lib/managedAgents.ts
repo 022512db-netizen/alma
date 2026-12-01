@@ -42,6 +42,13 @@ export interface AgentOrchestrationSettings {
      */
     subagentFastMode: SubagentFastMode;
     /**
+     * How many steps (model calls) one sub-agent run may take. The last one
+     * is reserved for its report; from the last fifth on it is told how many
+     * are left (electron/tools/emptySubagentResult.ts budgetStep). A Task
+     * call's max_steps overrides it for that run.
+     */
+    subagentMaxSteps: number;
+    /**
      * Sub-agents in every chat. Off takes the Task tool away from the model
      * server-side (electron/tools/managedAgents.ts withoutSubagents) and
      * refuses a Task call that still arrives.
@@ -339,11 +346,27 @@ function sortProfiles(profiles: ManagedAgentProfile[]): ManagedAgentProfile[] {
     });
 }
 
+export const DEFAULT_SUBAGENT_MAX_STEPS = 100;
+export const MIN_SUBAGENT_MAX_STEPS = 10;
+export const MAX_SUBAGENT_MAX_STEPS = 500;
+
+/**
+ * A step budget as a whole number in [MIN, MAX]; a string of digits counts
+ * (models and the CLI send numbers as text). Anything else is undefined so
+ * the caller falls back to the next source.
+ */
+export function normalizeSubagentMaxSteps(value: unknown): number | undefined {
+    const n = typeof value === 'number' ? value : typeof value === 'string' && /^\s*\d+\s*$/.test(value) ? Number(value) : NaN;
+    if (!Number.isFinite(n)) return undefined;
+    return Math.min(MAX_SUBAGENT_MAX_STEPS, Math.max(MIN_SUBAGENT_MAX_STEPS, Math.round(n)));
+}
+
 export function createDefaultManagedAgentsSettings(): AgentOrchestrationSettings {
     return {
         enabled: true,
         allowSubagentDelegation: true,
         subagentFastMode: 'inherit',
+        subagentMaxSteps: DEFAULT_SUBAGENT_MAX_STEPS,
         subagents: true,
         profiles: DEFAULT_MANAGED_AGENT_PROFILES.map(cloneProfile),
     };
@@ -382,6 +405,7 @@ export function normalizeManagedAgentsSettings(
         enabled: typeof input?.enabled === 'boolean' ? input.enabled : true,
         allowSubagentDelegation: typeof input?.allowSubagentDelegation === 'boolean' ? input.allowSubagentDelegation : true,
         subagentFastMode: input?.subagentFastMode === 'on' || input?.subagentFastMode === 'off' ? input.subagentFastMode : 'inherit',
+        subagentMaxSteps: normalizeSubagentMaxSteps(input?.subagentMaxSteps) ?? DEFAULT_SUBAGENT_MAX_STEPS,
         subagents: typeof input?.subagents === 'boolean' ? input.subagents : true,
         profiles: sortProfiles(normalizedProfiles),
     };

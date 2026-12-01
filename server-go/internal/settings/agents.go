@@ -3,6 +3,7 @@ package settings
 import (
 	_ "embed"
 	"errors"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -370,6 +371,11 @@ func normalizeManagedAgents(input any) (*jsonx.Object, error) {
 	} else {
 		out.Set("subagentFastMode", "inherit")
 	}
+	if n, ok := NormalizeSubagentMaxSteps(prop(input, "subagentMaxSteps")); ok {
+		out.Set("subagentMaxSteps", float64(n))
+	} else {
+		out.Set("subagentMaxSteps", float64(DefaultSubagentMaxSteps))
+	}
 	if b, ok := prop(input, "subagents").(bool); ok {
 		out.Set("subagents", b)
 	} else {
@@ -381,4 +387,52 @@ func normalizeManagedAgents(input any) (*jsonx.Object, error) {
 	}
 	out.Set("profiles", list)
 	return out, nil
+}
+
+// The sub-agent step budget: managedAgents.ts's DEFAULT/MIN/MAX_SUBAGENT_MAX_STEPS.
+const (
+	DefaultSubagentMaxSteps = 100
+	MinSubagentMaxSteps     = 10
+	MaxSubagentMaxSteps     = 500
+)
+
+// NormalizeSubagentMaxSteps is managedAgents.ts's normalizeSubagentMaxSteps:
+// a number, or a string of digits, rounded and clamped to [Min, Max]; false
+// for anything else.
+func NormalizeSubagentMaxSteps(v any) (int, bool) {
+	var n float64
+	switch x := v.(type) {
+	case float64:
+		n = x
+	case int:
+		n = float64(x)
+	case string:
+		t := strings.TrimSpace(x)
+		if t == "" {
+			return 0, false
+		}
+		for _, r := range t {
+			if r < '0' || r > '9' {
+				return 0, false
+			}
+		}
+		f, err := strconv.ParseFloat(t, 64)
+		if err != nil {
+			return 0, false
+		}
+		n = f
+	default:
+		return 0, false
+	}
+	if math.IsNaN(n) || math.IsInf(n, 0) {
+		return 0, false
+	}
+	r := math.Floor(n + 0.5)
+	if r < MinSubagentMaxSteps {
+		r = MinSubagentMaxSteps
+	}
+	if r > MaxSubagentMaxSteps {
+		r = MaxSubagentMaxSteps
+	}
+	return int(r), true
 }

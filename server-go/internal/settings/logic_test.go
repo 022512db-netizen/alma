@@ -107,6 +107,9 @@ func TestManagedAgents(t *testing.T) {
 	if a.Val("enabled") != false || a.Val("allowSubagentDelegation") != true || a.Val("subagentFastMode") != "inherit" || a.Val("subagents") != true {
 		t.Fatalf("flags: %s", js(a))
 	}
+	if a.Val("subagentMaxSteps") != float64(100) {
+		t.Fatalf("subagentMaxSteps default: %s", js(a))
+	}
 	profiles := a.Val("profiles").([]any)
 	ids := map[string]bool{}
 	for _, p := range profiles {
@@ -133,5 +136,21 @@ func TestManagedAgents(t *testing.T) {
 	merged = mergeForUpdate(jsonx.NewObject(), obj(t, `{"agents":{"profiles":[null]}}`))
 	if js(merged.Val("agents")) != `{"profiles":[null]}` {
 		t.Errorf("throwing input: %s", js(merged.Val("agents")))
+	}
+}
+
+func TestNormalizeSubagentMaxSteps(t *testing.T) {
+	for _, c := range []struct {
+		in   any
+		want int
+		ok   bool
+	}{
+		{float64(200), 200, true}, {"250", 250, true}, {float64(3), 10, true}, {float64(9000), 500, true},
+		{120.5, 121, true}, {"lots", 0, false}, {nil, 0, false}, {true, 0, false},
+	} {
+		got, ok := NormalizeSubagentMaxSteps(c.in)
+		if got != c.want || ok != c.ok {
+			t.Errorf("NormalizeSubagentMaxSteps(%v) = %d, %v; want %d, %v", c.in, got, ok, c.want, c.ok)
+		}
 	}
 }

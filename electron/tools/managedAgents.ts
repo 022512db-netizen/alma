@@ -6,6 +6,7 @@ import {
     dropSubagentTools,
     getManagedAgentById,
     normalizeManagedAgentsSettings,
+    normalizeSubagentMaxSteps,
     type AgentOrchestrationSettings,
     type ManagedAgentProfile,
 } from '../../src/lib/managedAgents';
@@ -31,6 +32,15 @@ function getStoredSettings(): StoredSettingsShape | null {
 export function getManagedAgentsSettings(): AgentOrchestrationSettings {
     const storedSettings = getStoredSettings();
     return normalizeManagedAgentsSettings(storedSettings?.agents || createDefaultManagedAgentsSettings());
+}
+
+/**
+ * One sub-agent run's step budget: the Task call's max_steps, else
+ * Settings → Agents (subagentMaxSteps, default 100). Read at run time so a
+ * resumed task follows the current setting.
+ */
+export function resolveSubagentMaxSteps(task: { maxSteps?: number } | null | undefined): number {
+    return normalizeSubagentMaxSteps(task?.maxSteps) ?? getManagedAgentsSettings().subagentMaxSteps;
 }
 
 /** Whether chats may start sub-agents (Settings → Agents → Sub-agents). */

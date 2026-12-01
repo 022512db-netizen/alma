@@ -50,7 +50,7 @@ import { rearview } from './rearview';
 import { skillsManager } from './skills/skillsManager';
 import { databaseService } from './database-sqlite';
 import { agentTracingService } from './services/agentTracingService';
-import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt } from './tools/managedAgents';
+import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt, getManagedAgentsSettings, resolveSubagentMaxSteps } from './tools/managedAgents';
 import { parseModelString } from './model-utils';
 import { getAIModelByProviderId, getStatelessResponsesProviderOptions } from './ai-model';
 import { recordAuxUsage } from './usage-tracking';
@@ -83,7 +83,6 @@ import type { UIPart } from './streaming-delta-types';
 
 type Body = Record<string, unknown>;
 
-const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 
 type RunState = {
     task: TaskRecord;
@@ -293,7 +292,7 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
         ...(subagentProviderOptions ? { providerOptions: subagentProviderOptions } : {}),
         ...(subagentServiceTierHeader ? { headers: subagentServiceTierHeader as Record<string, string> } : {}),
         visionInput: subagentVisionInput,
-        maxSteps: MAX_AUTONOMOUS_TOOL_STEPS,
+        maxSteps: resolveSubagentMaxSteps(task),
         compaction: !!compactionStep,
         ...(compactionStep && compactGate && goTaskFinishOn() ? { compactGate } : {}),
         progress: !!progress,
@@ -480,6 +479,8 @@ export async function goTaskSetupTemplate(threadId: string): Promise<Body | null
         goFinish: { model: model.modelId ?? null, providerId: model.provider ?? null, usageModel: executionModelString },
         ...(preferred ? { preferred } : {}),
         coder: coder.kind === 'builtin' && !coder.warning,
+        // Settings → Agents' step budget; a record's own maxSteps (a Task call's max_steps) wins in task_setup.go.
+        maxSteps: getManagedAgentsSettings().subagentMaxSteps,
     };
 }
 

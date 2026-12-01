@@ -344,6 +344,7 @@ interface AppSettings {
     enabled: boolean;
     allowSubagentDelegation: boolean;
     subagentFastMode: 'inherit' | 'on' | 'off'; // Fast for subagents: follow the chat, or pin on/off
+    subagentMaxSteps: number; // steps one sub-agent run may take (10-500, default 100); a Task call's max_steps overrides it for that run
     subagents: boolean; // false: no chat gets the Task tool (sub-agents off app-wide)
     profiles: Array<{
       id: string;

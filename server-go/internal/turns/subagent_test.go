@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/openaicompat"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -205,6 +206,43 @@ func TestFinalReportStep(t *testing.T) {
 	msgs, ok := finalReportStep(2, 3, []ai.ModelMessage{ai.UserMessage("a")})
 	if !ok || len(msgs) != 2 {
 		t.Fatal("last step")
+	}
+}
+
+func TestBudgetNote(t *testing.T) {
+	// emptySubagentResult.test.ts's budgetNote cases.
+	if budgetNote(79, 100) != "" || budgetNote(99, 100) != "" || budgetNote(5, 9) != "" {
+		t.Fatal("outside the last fifth / report step / small budget")
+	}
+	want := "Step budget: this is step 81 of 100. 19 more step(s) may call tools; after that you must write your final answer. " +
+		"Lock in finished work first — for code, run the checks and save (or commit, if your task asks for commits) what is done — before starting anything new."
+	if got := budgetNote(80, 100); got != want {
+		t.Fatalf("budgetNote(80, 100) = %q", got)
+	}
+	if !strings.Contains(budgetNote(98, 100), "1 more step(s)") {
+		t.Fatal("step 99 of 100")
+	}
+	if budgetNote(8, 11) == "" || budgetNote(7, 11) != "" {
+		t.Fatal("ceil(11/5) = 3: steps 8 and 9 warn")
+	}
+}
+
+func TestTaskSetupSteps(t *testing.T) {
+	rec, tpl := jsjson.NewObject(), jsjson.NewObject()
+	if taskSetupSteps(rec, tpl) != 100 {
+		t.Fatal("default")
+	}
+	tpl.Set("maxSteps", float64(200))
+	if taskSetupSteps(rec, tpl) != 200 {
+		t.Fatal("settings")
+	}
+	rec.Set("maxSteps", float64(40))
+	if taskSetupSteps(rec, tpl) != 40 {
+		t.Fatal("the Task call's own")
+	}
+	rec.Set("maxSteps", float64(9000))
+	if taskSetupSteps(rec, nil) != 500 {
+		t.Fatal("clamped")
 	}
 }
 

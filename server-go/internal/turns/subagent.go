@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -501,6 +502,9 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 			if msgs, ok := finalReportStep(o.StepNumber, maxSteps, stepMessages); ok {
 				return &ai.PrepareStepResult{ToolChoice: &ai.ToolChoice{Type: "none"}, Messages: msgs}, nil
 			}
+			if note := budgetNote(o.StepNumber, maxSteps); note != "" {
+				return &ai.PrepareStepResult{Messages: append(append([]ai.ModelMessage{}, stepMessages...), ai.UserMessage(note))}, nil
+			}
 			if len(statelessKeys) > 0 || compacted || stripped {
 				return &ai.PrepareStepResult{Messages: stepMessages}, nil
 			}
@@ -668,6 +672,17 @@ func finalReportStep(stepNumber, maxSteps int, msgs []ai.ModelMessage) ([]ai.Mod
 		return nil, false
 	}
 	return append(append([]ai.ModelMessage{}, msgs...), ai.UserMessage(finalReportNudge)), true
+}
+
+// budgetNote is emptySubagentResult.ts's: the step budget, told over the
+// last fifth of a run of 10 or more steps, up to the report step.
+func budgetNote(stepNumber, maxSteps int) string {
+	if maxSteps < 10 || stepNumber >= maxSteps-1 || stepNumber < maxSteps-(maxSteps+4)/5 {
+		return ""
+	}
+	left := maxSteps - 1 - stepNumber
+	return fmt.Sprintf("Step budget: this is step %d of %d. %d more step(s) may call tools; after that you must write your final answer. ", stepNumber+1, maxSteps, left) +
+		"Lock in finished work first — for code, run the checks and save (or commit, if your task asks for commits) what is done — before starting anything new."
 }
 
 // brief is recordToolProgress's: a string, or its JSON, cut at max UTF-16

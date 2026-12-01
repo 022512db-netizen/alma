@@ -48,3 +48,31 @@ export function finalReportStep<M extends { role: string; content: unknown }>(
     if (maxSteps < 2 || stepNumber !== maxSteps - 1) return null;
     return { toolChoice: 'none', messages: [...messages, { role: 'user', content: FINAL_REPORT_NUDGE } as M] };
 }
+
+/**
+ * The step budget, said to the subagent over the last fifth of a run
+ * (budgets of 10 or more). Without it a run spends its steps reading and
+ * editing and is cut off right before the cheap last step — checks, commit —
+ * that its work needed (alma-releases#71, Discord: Sloan). null outside that
+ * window and on the report step, which finalReportStep covers.
+ */
+export function budgetNote(stepNumber: number, maxSteps: number): string | null {
+    if (maxSteps < 10 || stepNumber >= maxSteps - 1 || stepNumber < maxSteps - Math.ceil(maxSteps / 5)) return null;
+    const left = maxSteps - 1 - stepNumber;
+    return (
+        `Step budget: this is step ${stepNumber + 1} of ${maxSteps}. ${left} more step(s) may call tools; after that you must write your final answer. ` +
+        'Lock in finished work first — for code, run the checks and save (or commit, if your task asks for commits) what is done — before starting anything new.'
+    );
+}
+
+/** finalReportStep, else the budget note appended for this step only. */
+export function budgetStep<M extends { role: string; content: unknown }>(
+    stepNumber: number,
+    maxSteps: number,
+    messages: M[]
+): { toolChoice?: 'none'; messages: M[] } | null {
+    const report = finalReportStep(stepNumber, maxSteps, messages);
+    if (report) return report;
+    const note = budgetNote(stepNumber, maxSteps);
+    return note ? { messages: [...messages, { role: 'user', content: note } as M] } : null;
+}
