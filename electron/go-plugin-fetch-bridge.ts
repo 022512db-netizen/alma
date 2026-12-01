@@ -5,7 +5,8 @@
 // here: POST /__alma_go/plugin-fetch runs the fetch prepare registered for
 // the thread (wrapFetchWithProxy(sdkConfig.fetch)) and streams the response.
 //
-// Request: the raw body, and base64 JSON {threadId, url, method, headers,
+// Request: the raw body (handed to the fetch as a string when it is text,
+// as the AI SDK does under Node — see pluginFetchBody), and base64 JSON {threadId, url, method, headers,
 // body: boolean} in X-Alma-Fetch. Answer: 200 with the upstream body, its
 // status in X-Alma-Status / X-Alma-Status-Text and its headers as base64
 // JSON [[name, value]] in X-Alma-Headers; 404 {error} when the thread has no
@@ -44,6 +45,28 @@ function readBody(req: express.Request): Promise<Buffer> {
     });
 }
 
+const TEXT_TYPE = /^(application\/([\w.+-]*\+)?json|application\/x-www-form-urlencoded|text\/)/i;
+
+/**
+ * The body as the plugin's fetch would get it under Node: the AI SDK hands
+ * fetch a JSON string, and plugins rewrite it only when
+ * `typeof init.body === 'string'` (openai-codex-auth maps
+ * "gpt-x-high" to model + reasoning effort there). Text bodies — JSON, form,
+ * text/*, or no content type — that are valid UTF-8 go back as a string;
+ * anything else (multipart, audio, images) stays bytes.
+ */
+export function pluginFetchBody(raw: Buffer, headers: Record<string, string>): string | Uint8Array<ArrayBuffer> {
+    const type = Object.entries(headers).find(([k]) => k.toLowerCase() === 'content-type')?.[1] ?? '';
+    if (!type || TEXT_TYPE.test(type.trim())) {
+        try {
+            return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw);
+        } catch {
+            // not UTF-8: hand it over as it came
+        }
+    }
+    return new Uint8Array(raw);
+}
+
 export function registerPluginFetchGoBridge(app: express.Express, authorized: (req: express.Request) => boolean): void {
     app.post('/__alma_go/plugin-fetch', async (req, res) => {
         if (!authorized(req)) return res.status(403).end();
@@ -73,7 +96,7 @@ export function registerPluginFetchGoBridge(app: express.Express, authorized: (r
         try {
             const raw = await readBody(req);
             const hasBody = meta.body === true && method !== 'GET' && method !== 'HEAD';
-            upstream = await fetch(url, { method, headers, body: hasBody ? new Uint8Array(raw) : undefined, signal: abort.signal });
+            upstream = await fetch(url, { method, headers, body: hasBody ? pluginFetchBody(raw, headers) : undefined, signal: abort.signal });
         } catch (error) {
             if (res.headersSent || res.destroyed) return;
             return res.status(502).json({ error: error instanceof Error ? error.message : String(error) });

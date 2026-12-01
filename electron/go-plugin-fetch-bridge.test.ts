@@ -2,7 +2,7 @@ import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { clearGoPluginFetch, hasGoPluginFetch, registerPluginFetchGoBridge, setGoPluginFetch } from './go-plugin-fetch-bridge';
+import { clearGoPluginFetch, hasGoPluginFetch, pluginFetchBody, registerPluginFetchGoBridge, setGoPluginFetch } from './go-plugin-fetch-bridge';
 
 // B103: the plugin's own fetch, run for a Go turn's model. No real network:
 // every fetch here is a fake the test registers.
@@ -45,7 +45,7 @@ describe('plugin fetch for Go turns (B103)', () => {
                 url: String(input),
                 method: init?.method,
                 headers: init?.headers as Record<string, string>,
-                body: init?.body ? Buffer.from(init.body as Uint8Array).toString('utf8') : null,
+                body: typeof init?.body === 'string' ? init.body : null,
             });
             const stream = new ReadableStream<Uint8Array>({
                 start(c) {
@@ -56,13 +56,34 @@ describe('plugin fetch for Go turns (B103)', () => {
             });
             return new Response(stream, { status: 201, statusText: 'Created', headers: { 'content-type': 'text/event-stream', 'x-plugin': 'é' } });
         }) as typeof fetch);
-        const res = await post({ threadId: 't1', url: 'https://api.example/v1/responses', method: 'POST', headers: { Authorization: 'Bearer k' }, body: true }, '{"model":"m"}');
+        const res = await post(
+            { threadId: 't1', url: 'https://api.example/v1/responses', method: 'POST', headers: { Authorization: 'Bearer k', 'Content-Type': 'application/json' }, body: true },
+            '{"model":"m"}',
+        );
         expect(res.status).toBe(200);
         expect(res.headers.get('x-alma-status')).toBe('201');
         expect(res.headers.get('x-alma-status-text')).toBe('Created');
         expect(decodeHeaders(res)).toEqual(expect.arrayContaining([['content-type', 'text/event-stream'], ['x-plugin', 'é']]));
         expect(await res.text()).toBe('data: {"a":1}\n\ndata: [DONE]\n\n');
-        expect(seen).toEqual([{ url: 'https://api.example/v1/responses', method: 'POST', headers: { Authorization: 'Bearer k' }, body: '{"model":"m"}' }]);
+        // A JSON body reaches the plugin as a string, as the AI SDK passes it
+        // under Node: plugins rewrite it only when typeof body === 'string'.
+        expect(seen).toEqual([
+            { url: 'https://api.example/v1/responses', method: 'POST', headers: { Authorization: 'Bearer k', 'Content-Type': 'application/json' }, body: '{"model":"m"}' },
+        ]);
+    });
+
+    it('hands text bodies over as strings and binary ones as bytes', () => {
+        const json = Buffer.from('{"model":"openai-codex:gpt-6.2-sol-high","input":"é"}', 'utf8');
+        expect(pluginFetchBody(json, { 'Content-Type': 'application/json' })).toBe('{"model":"openai-codex:gpt-6.2-sol-high","input":"é"}');
+        expect(pluginFetchBody(json, { 'content-type': 'application/vnd.api+json; charset=utf-8' })).toBe(json.toString('utf8'));
+        expect(pluginFetchBody(json, {})).toBe(json.toString('utf8'));
+        expect(pluginFetchBody(Buffer.from('a=1&b=2'), { 'Content-Type': 'application/x-www-form-urlencoded' })).toBe('a=1&b=2');
+        const multipart = Buffer.from('--x\r\nContent-Type: text/plain\r\n\r\nhi\r\n--x--');
+        expect(pluginFetchBody(multipart, { 'Content-Type': 'multipart/form-data; boundary=x' })).toBeInstanceOf(Uint8Array);
+        const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe]);
+        const bytes = pluginFetchBody(png, {});
+        expect(bytes).toBeInstanceOf(Uint8Array);
+        expect(Buffer.from(bytes as Uint8Array).equals(png)).toBe(true);
     });
 
     it('sends no body on a GET, and answers 502 when the fetch throws', async () => {
