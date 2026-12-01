@@ -403,7 +403,7 @@ func (a *App) msgApprovalCard(c *ui.Context, p *theme.Palette, r *api.ApprovalRe
 		s.firstSeen[rid] = seen
 	}
 	why := msgApprovalWhyOf(r)
-	ui.Column(c.Key("card"+rid)).Children(func() {
+	ui.Column(c.Key("card" + rid)).Children(func() {
 		ui.Column(c.Key("box")).Radius(mgCardRadius).Border(1, p.Border).Background(p.Card).Children(func() {
 			ui.Column(c.Key("body")).Padding(12, 14, 13, 14).Children(func() {
 				ui.Row(c).Gap(10).AlignItems(ui.Start).Children(func() {
