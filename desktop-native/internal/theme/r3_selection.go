@@ -8,10 +8,11 @@ import (
 
 // r3Selection is index.css's ::selection: the primary color in oklch with
 // lightness +0.08, chroma ×0.82 at alpha 0.48 (.dark: +0.06, ×0.88, 0.42).
+//
+// Not the picked row's --sel (p.Sel): that wash is a step off the window,
+// the same as a user bubble's Muted in dark, so text selected in a bubble
+// did not show (Discord: Aliboit).
 func r3Selection(p *Palette) ui.Color {
-	if p.Sel.A != 0 {
-		return p.Sel
-	}
 	l, c, h := r3Oklch(p.Primary)
 	if c < 0.06 { // an ink, white or slate primary: a quiet mist-blue wash
 		if p.Dark {
