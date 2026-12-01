@@ -155,6 +155,24 @@ export function parseRejectedTokens(message: string): number | null {
     return null;
 }
 
+/**
+ * The smallest request an opaque refusal (an empty-body 400, a 413; see
+ * isOpaqueRequestRejection in generation-error.ts) is taken as a size limit at.
+ *
+ * Such a refusal names no cause, so it only counts when the request was big
+ * enough that size is the likely one: below this a generic 400 is far more
+ * often a malformed request, and compacting would not fix it. When it does
+ * count, the request's estimated size stands in for the number the provider
+ * would have reported — an upper bound like any other rejection, and
+ * recordAcceptance still keeps the window above what has gone through.
+ */
+export const OPAQUE_REJECTION_MIN_TOKENS = 100_000;
+
+/** The size to record for an opaque refusal of a request this big, or null. */
+export function opaqueRejectionTokens(estimatedTokens: number): number | null {
+    return Number.isFinite(estimatedTokens) && estimatedTokens >= OPAQUE_REJECTION_MIN_TOKENS ? Math.floor(estimatedTokens) : null;
+}
+
 /** Record a rejection. Keeps the smallest one seen — that is the tightest bound. */
 export function recordRejection(modelKey: string, rejectedTokens: number): void {
     if (!modelKey || !Number.isFinite(rejectedTokens) || rejectedTokens <= 1000) return;

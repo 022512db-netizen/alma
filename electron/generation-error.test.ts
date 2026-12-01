@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     condenseErrorResponseBody,
     describeContextOverflowError,
+    isOpaqueRequestRejection,
     toPublicGenerationError,
     isTokenLimitError,
     limitResetAt,
@@ -217,5 +218,43 @@ describe('limitResetAt', () => {
         const e = toPublicGenerationError({ statusCode: 429, message: 'rate limited', responseHeaders: { 'retry-after': '120' } });
         expect(e.statusCode).toBe(429);
         expect(e.resetAt).toBeDefined();
+    });
+});
+
+// Discord: 0XF4 — a relay refused a 1 MB thread with HTTP 400 and an empty body.
+describe('isOpaqueRequestRejection', () => {
+    const apiError = (statusCode: number, message: string, responseBody?: string) =>
+        Object.assign(new Error(message), { name: 'AI_APICallError', statusCode, responseBody });
+
+    it('is an empty-body 400 or a 413', () => {
+        expect(isOpaqueRequestRejection(apiError(400, 'Bad Request', ''))).toBe(true);
+        expect(isOpaqueRequestRejection(apiError(400, 'Bad Request'))).toBe(true);
+        expect(isOpaqueRequestRejection(apiError(400, '', '  \n'))).toBe(true);
+        expect(isOpaqueRequestRejection(apiError(413, 'Payload Too Large', '<html>nginx</html>'))).toBe(true);
+        expect(isOpaqueRequestRejection(new Error('Request Entity Too Large'))).toBe(true);
+    });
+
+    it('looks through a retry wrapper and a rebuilt Go error', () => {
+        const retry = Object.assign(new Error('Failed after 3 attempts. Last error: Bad Request'), { lastError: apiError(400, 'Bad Request', '') });
+        expect(isOpaqueRequestRejection(retry)).toBe(true);
+        expect(isOpaqueRequestRejection({ message: 'Bad Request', statusCode: 400 })).toBe(true);
+        const tokenLimit = Object.assign(new Error('TOKEN_LIMIT_ERROR'), { originalError: apiError(400, 'Bad Request', '') });
+        expect(isOpaqueRequestRejection(tokenLimit)).toBe(true);
+    });
+
+    it('is not a 400 that says what is wrong, or another status', () => {
+        expect(isOpaqueRequestRejection(apiError(400, 'model_not_supported', '{"error":{"code":"model_not_supported"}}'))).toBe(false);
+        expect(isOpaqueRequestRejection(apiError(400, 'Invalid schema for function Bash'))).toBe(false);
+        expect(isOpaqueRequestRejection(apiError(401, 'Unauthorized', ''))).toBe(false);
+        expect(isOpaqueRequestRejection(apiError(500, 'Internal Server Error', ''))).toBe(false);
+        expect(isOpaqueRequestRejection(new Error('fetch failed'))).toBe(false);
+        expect(isOpaqueRequestRejection(undefined)).toBe(false);
+    });
+
+    it('says the size limit was inferred when the provider gave no reason', () => {
+        const text = describeContextOverflowError('Bad Request', { model: 'fox:gpt-6.2-astra', rejectedTokens: 280_000, inferred: true });
+        expect(text).toContain('without giving a reason (about 280,000 tokens)');
+        expect(text).toContain("most likely too large for gpt-6.2-astra's context window");
+        expect(text).toContain('Details: Bad Request');
     });
 });

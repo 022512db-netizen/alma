@@ -294,6 +294,39 @@ export function isTokenLimitError(error: unknown): boolean {
 }
 
 /**
+ * A request the provider refused without saying why: HTTP 413, or a 400 whose
+ * body is empty (the SDK then reports only the status text, "Bad Request").
+ *
+ * Some OpenAI-compatible relays answer an over-long request exactly like this
+ * (Discord: 0XF4 — a 1 MB, 355-message thread on a relay that took ~156K
+ * tokens). With no words to match and no token count to parse, nothing learned
+ * the window, compaction never ran, and every send failed the same way. On its
+ * own this says nothing about size; the caller pairs it with the request's
+ * estimated size (see OPAQUE_REJECTION_MIN_TOKENS in contextLimits.ts).
+ */
+export function isOpaqueRequestRejection(error: unknown): boolean {
+    const queue: unknown[] = [error];
+    const seen = new Set<unknown>();
+    while (queue.length > 0 && seen.size < 12) {
+        const value = queue.shift();
+        if (!value || typeof value !== 'object' || seen.has(value)) continue;
+        seen.add(value);
+        const record = value as Record<string, unknown>;
+        const status = typeof record.statusCode === 'number' ? record.statusCode : typeof record.status === 'number' ? record.status : undefined;
+        const message = typeof record.message === 'string' ? record.message.trim() : '';
+        if (status === 413 || /payload too large|request entity too large/i.test(message)) return true;
+        if (status === 400) {
+            const body = record.responseBody;
+            const bodyEmpty = body === undefined || body === null || (typeof body === 'string' && body.trim() === '');
+            if (bodyEmpty && (message === '' || /^(?:bad request|400(?: bad request)?)\.?$/i.test(message))) return true;
+        }
+        for (const key of ['originalError', 'cause', 'lastError']) if (record[key]) queue.push(record[key]);
+        if (Array.isArray(record.errors)) queue.push(...record.errors);
+    }
+    return false;
+}
+
+/**
  * Condense an HTTP error body for DISPLAY (alma-releases#62): upstreams that
  * reject a request (403 from a WAF, a proxy error page) often return a full
  * HTML document — dumping it raw into the chat error bubble buries the actual
@@ -333,14 +366,17 @@ export function condenseErrorResponseBody(body: string, maxLen = 400): string {
  */
 export function describeContextOverflowError(
     technicalDetail: string,
-    opts: { model?: string; rejectedTokens?: number | null; autoCompactEnabled?: boolean } = {}
+    opts: { model?: string; rejectedTokens?: number | null; autoCompactEnabled?: boolean; inferred?: boolean } = {}
 ): string {
     const modelName = opts.model ? (opts.model.includes(':') ? opts.model.slice(opts.model.indexOf(':') + 1) : opts.model) : '';
     const target = modelName ? `${modelName}'s context window` : "the model's context window";
     const size = typeof opts.rejectedTokens === 'number' && opts.rejectedTokens > 0 ? ` (about ${opts.rejectedTokens.toLocaleString('en-US')} tokens)` : '';
     const compaction = opts.autoCompactEnabled === false ? ' Automatic context compaction is turned off.' : ' Automatic compaction could not shrink it enough.';
     const lead =
-        `Your message is too large for ${target}${size}.${compaction} ` +
+        (opts.inferred
+            ? `The provider refused the request without giving a reason${size}; at that size it is most likely too large for ${target}.`
+            : `Your message is too large for ${target}${size}.`) +
+        `${compaction} ` +
         'Shorten or split the pasted content, start a new thread, or switch to a model with a larger context window.';
     const detail = technicalDetail.trim();
     return detail ? `${lead}\n\nDetails: ${detail}` : lead;

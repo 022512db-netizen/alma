@@ -381,7 +381,15 @@ import {
     type PluginProviderCapabilityOverrides,
 } from './plugin-provider-capability-overrides';
 import { getEffectiveToolModel, getMemoryToolModel, getSkillToolModel } from './tool-model';
-import { effectiveContextWindow, isContextWindowError, parseRejectedTokens, recordAcceptance, recordRejection, recordReportedContextWindow } from './contextLimits';
+import {
+    effectiveContextWindow,
+    isContextWindowError,
+    opaqueRejectionTokens,
+    parseRejectedTokens,
+    recordAcceptance,
+    recordRejection,
+    recordReportedContextWindow,
+} from './contextLimits';
 import { buildEffectiveMessages, planCompactionMarks } from './compaction-view';
 import { memoryAnchorsFromMessages } from './memory-chronology';
 import {
@@ -431,6 +439,7 @@ import {
 import {
     condenseErrorResponseBody,
     describeContextOverflowError,
+    isOpaqueRequestRejection,
     toPublicGenerationError,
     isTokenLimitError as isTokenLimitErrorNarrow,
 } from './generation-error';
@@ -735,6 +744,7 @@ import {
     isOverflow,
     gaugeOutputReserve,
     computeTotalContextTokens,
+    estimateMessagesTokens,
     estimateTokensFromText,
     type TokenUsage,
     OUTPUT_TOKEN_MAX,
@@ -5433,13 +5443,25 @@ export class APIServer {
      * Check if an error is a token/context limit exceeded error
      * These errors indicate the request was too large for the model's context window
      */
-    private isTokenLimitError(error: unknown): boolean {
+    private isTokenLimitError(error: unknown, turn?: TurnContext): boolean {
         // Narrow classification lives in generation-error.ts (pure + tested).
         // It must NOT run over formatGenerationError's output: that string
         // embeds the outgoing requestBody, whose prompt text naturally
         // contains "context window"/"token limit" phrases and turned EVERY
         // provider error into a bogus compact-and-retry loop.
-        return isTokenLimitErrorNarrow(error);
+        if (isTokenLimitErrorNarrow(error)) return true;
+        return turn !== undefined && this.opaqueOversizeTokens(error, turn) !== null;
+    }
+
+    /**
+     * An empty-body 400 or a 413 on a request large enough that size is the
+     * likely cause: the request's estimated size, else null. Relays that refuse
+     * an over-long request this way left the window unlearned and every send
+     * failing the same way (Discord: 0XF4).
+     */
+    private opaqueOversizeTokens(error: unknown, turn: TurnContext): number | null {
+        if (!isOpaqueRequestRejection(error)) return null;
+        return opaqueRejectionTokens(estimateMessagesTokens(turn.messages) + estimateTokensFromText(turn.systemPromptForRecovery || ''));
     }
 
     private setupMiddleware() {
@@ -28901,7 +28923,7 @@ ${memoryList}`;
 
             // If this is a token limit error, throw it so the outer retry loop
             // can attempt auto-compaction before giving up
-            if (this.isTokenLimitError(turn.capturedStreamError)) {
+            if (this.isTokenLimitError(turn.capturedStreamError, turn)) {
                 console.log('[TokenLimit] Captured stream error is a token limit error, throwing for retry with compaction');
                 const tokenLimitError = new Error('TOKEN_LIMIT_ERROR');
                 (tokenLimitError as any).originalError = turn.capturedStreamError;
@@ -29013,13 +29035,14 @@ ${memoryList}`;
 
         // Check if this is a token limit error - let outer retry logic handle compaction
         const errorToCheck = turn.capturedStreamError ?? error;
-        if (!this.isTokenLimitError(errorToCheck)) {
+        const tokenLimit = this.isTokenLimitError(errorToCheck, turn);
+        if (!tokenLimit) {
             const imageRejected = this.imageRejectionError(model, attempt, errorToCheck);
             if (imageRejected) throw imageRejected;
             const thinkingRejected = thinkingBindingRejectionError(errorToCheck);
             if (thinkingRejected) throw thinkingRejected;
         }
-        if (this.isTokenLimitError(errorToCheck)) {
+        if (tokenLimit) {
             console.log('[TokenLimit] Detected token limit error, throwing for retry with compaction');
             const tokenLimitError = new Error('TOKEN_LIMIT_ERROR');
             (tokenLimitError as any).originalError = errorToCheck;
@@ -31496,10 +31519,13 @@ ${memoryList}`;
                     const reportOversizedInputAndStop = (originalError: unknown, autoCompactEnabled?: boolean) => {
                         const technical = this.formatGenerationError(originalError);
                         const rawMessage = originalError instanceof Error ? originalError.message : String(originalError ?? '');
+                        const parsed = parseRejectedTokens(rawMessage);
+                        const opaque = parsed === null && !isTokenLimitErrorNarrow(originalError) ? this.opaqueOversizeTokens(originalError, turn) : null;
                         const errorText = describeContextOverflowError(technical, {
                             model,
-                            rejectedTokens: parseRejectedTokens(rawMessage),
+                            rejectedTokens: parsed ?? opaque,
                             autoCompactEnabled,
+                            inferred: opaque !== null,
                         });
                         this.activeGenerations.delete(threadId);
                         this.generationTimerResetRefs.delete(threadId);
@@ -31521,6 +31547,22 @@ ${memoryList}`;
                         });
                         this.persistGenerationFailureNoticeForAutomatedTurn(threadId, opts?.source, errorText);
                     };
+
+                    // An opaque refusal (empty-body 400, 413) of a large request names no
+                    // size, so the request's own estimate is the bound to learn — before the
+                    // recovery below reads the window, or it would compact against the
+                    // catalog's claim and send the same size again (Discord: 0XF4).
+                    if (error instanceof Error && error.message === 'TOKEN_LIMIT_ERROR') {
+                        const original = (error as any).originalError || error;
+                        const parsedForBound = parseModelString(model);
+                        const opaque = isTokenLimitErrorNarrow(original) ? null : this.opaqueOversizeTokens(original, turn);
+                        if (opaque !== null && parsedForBound) {
+                            recordRejection(parsedForBound.modelId, opaque);
+                            console.warn(
+                                `[AutoCompact] ${parsedForBound.modelId} refused a ~${opaque}-token request without a reason — treating it as the context limit and clamping below it`
+                            );
+                        }
+                    }
 
                     // Compaction already ran this turn and the retry still overflowed.
                     if (error instanceof Error && error.message === 'TOKEN_LIMIT_ERROR' && turn.hasAttemptedTokenLimitCompaction) {

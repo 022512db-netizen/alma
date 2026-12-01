@@ -16,6 +16,8 @@ import {
     getObservedLimit,
     IMPLAUSIBLE_WINDOW,
     isContextWindowError,
+    OPAQUE_REJECTION_MIN_TOKENS,
+    opaqueRejectionTokens,
     parseRejectedTokens,
     recordAcceptance,
     recordRejection,
@@ -116,5 +118,24 @@ describe('effectiveContextWindow', () => {
     it('never returns something unusably small', () => {
         recordRejection(MODEL, 1_001);
         expect(effectiveContextWindow(MODEL, 200_000)).toBeGreaterThanOrEqual(8_000);
+    });
+});
+
+// Discord: 0XF4 — an empty-body 400 carries no token count; the request's size is the bound.
+describe('opaqueRejectionTokens', () => {
+    beforeEach(() => __resetContextLimits());
+
+    it('counts only a request big enough that size is the likely cause', () => {
+        expect(opaqueRejectionTokens(OPAQUE_REJECTION_MIN_TOKENS - 1)).toBeNull();
+        expect(opaqueRejectionTokens(20_000)).toBeNull();
+        expect(opaqueRejectionTokens(Number.NaN)).toBeNull();
+        expect(opaqueRejectionTokens(284_000.6)).toBe(284_000);
+    });
+
+    it('clamps a 1.05M catalog window below the refused size, so compaction can fire', () => {
+        const model = 'gpt-6.2-astra';
+        expect(effectiveContextWindow(model, 1_050_000)).toBe(1_050_000);
+        recordRejection(model, opaqueRejectionTokens(284_000)!);
+        expect(effectiveContextWindow(model, 1_050_000)).toBe(Math.floor(284_000 * REJECTION_SAFETY));
     });
 });
