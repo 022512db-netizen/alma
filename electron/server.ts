@@ -7063,8 +7063,11 @@ export class APIServer {
 
         // Health check
         this.app.get('/api/health', (_req, res) => {
-            // `name` labels this Mac on a phone paired with several.
-            res.json({ status: 'ok', timestamp: new Date().toISOString(), name: macDisplayName() });
+            // `name` labels this Mac on a phone paired with several. `uid` is
+            // whose server this is: the desktop app of another user signed in
+            // on the same Mac must not attach to it (sidecar fa6Claim).
+            const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
+            res.json({ status: 'ok', timestamp: new Date().toISOString(), name: macDisplayName(), ...(uid !== undefined ? { uid } : {}) });
         });
 
         // The phone's Screen tab, every number at once (screen-live.ts):

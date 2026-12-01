@@ -75,6 +75,11 @@ func (s *Service) Get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) 
 	o.Set("status", "ok")
 	o.Set("timestamp", time.Now().UTC().Format("2006-01-02T15:04:05.000Z"))
 	o.Set("name", s.name(r.Context()))
+	if uid := os.Getuid(); uid >= 0 { // -1 on Windows
+		// Whose server this is: another user's desktop app on the same
+		// computer must not attach to it (desktop sidecar fa6Claim).
+		o.Set("uid", uid)
+	}
 	httpx.JSON(w, r, http.StatusOK, o)
 	return nil
 }

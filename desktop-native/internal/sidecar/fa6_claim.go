@@ -2,9 +2,11 @@ package sidecar
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -36,6 +38,13 @@ import (
 // app should attach to what answers there.
 func fa6Claim(ctx context.Context, base string, port int) (attach bool) {
 	healthy := Healthy(ctx, base)
+	if healthy && fa6ForeignUser(ctx, base) {
+		// Another user signed in on this computer runs Alma: its server
+		// holds the port, and its chats, settings and keys are its own. Ours
+		// starts on the next free port (Discord: Alex).
+		log.Printf("backend: port %d is another user's alma-server; starting ours on a free port", port)
+		return false
+	}
 	pid := fa6ListenerPid(port)
 	if pid <= 0 || pid == os.Getpid() {
 		return healthy
@@ -200,4 +209,32 @@ func (s *Server) base() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.BaseURL
+}
+
+// fa6ForeignUser reports whether the server at base says it runs as another
+// user than this app (GET /api/health's uid). A server that does not say
+// (an older one, or Windows) is not taken for another user's.
+func fa6ForeignUser(ctx context.Context, base string) bool {
+	me := os.Getuid()
+	if me < 0 {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/health", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var h struct {
+		UID *int `json:"uid"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&h) != nil || h.UID == nil {
+		return false
+	}
+	return *h.UID != me
 }
