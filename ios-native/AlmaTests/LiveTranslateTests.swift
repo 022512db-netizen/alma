@@ -62,6 +62,87 @@ final class LiveTranslateTests: XCTestCase {
         XCTAssertEqual(LiveCompose.replacing(text, blocks: blocks, with: got), "我追到了闪烁。\n\n我先确认了一下。\n\n测试都过了。")
     }
 
+    /// A stand-in Mac whose translations take `hold` seconds and come back
+    /// with `status`.
+    private final class HeldBackend: Backend, @unchecked Sendable {
+        let status: Int
+        let hold: Double
+        private(set) var asked = 0
+        /// Every block sent, in order.
+        private(set) var segments: [String] = []
+        init(status: Int, hold: Double) { self.status = status; self.hold = hold }
+        var displayName: String { "fake" }
+        var isEncrypted: Bool { true }
+        func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
+            guard path == "/api/translate/live" else { return HTTPResponse(status: 404, headers: [:], body: Data()) }
+            let sent = body.flatMap { JSONValue.parse($0) }?["segments"]?.array?.compactMap(\.string) ?? []
+            await MainActor.run { asked += 1; segments += sent }
+            try await Task.sleep(for: .seconds(hold))
+            return HTTPResponse(status: status, headers: [:], body: Data(#"{"error":"no model"}"#.utf8))
+        }
+        func stream(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> (RelayResponseHead, AsyncThrowingStream<Data, Error>) {
+            throw RelayError.notConnected
+        }
+        func socket(path: String) async throws -> any BackendSocket { throw RelayError.notConnected }
+        func shutdown() async {}
+    }
+
+    @MainActor
+    private func until(_ what: String, _ ok: () -> Bool) async throws {
+        for _ in 0..<100 where !ok() { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(ok(), what)
+    }
+
+    /// The original shimmers from the moment its block is asked for until
+    /// the answer, a failure or nobody looking any more ends it.
+    @MainActor
+    func testTranslatingLastsWhileTheBlockIsOut() async throws {
+        let lt = LiveTranslator.shared
+        let (mode, source, target) = (lt.mode, lt.source, lt.target)
+        defer { lt.attach(nil); lt.mode = mode; lt.setLanguages(source: source, target: target) }
+        lt.setLanguages(source: "auto", target: "zh-Hans")
+        let (a, b, c) = ("The cache was cold on the first run.", "Retries back off exponentially.", "The panel closes on Escape.")
+
+        lt.attach(HeldBackend(status: 200, hold: 5))
+        lt.mode = .bilingual
+        XCTAssertTrue(lt.active)
+        XCTAssertFalse(lt.isTranslating(a))
+        lt.want([a])
+        XCTAssertTrue(lt.isTranslating(a), "asked for: translating")
+        XCTAssertTrue(lt.slot(a).translating)
+        lt.take([a], translations: ["第一次运行时缓存是冷的。"], skipped: [false])
+        XCTAssertFalse(lt.isTranslating(a), "answered: no longer translating")
+        XCTAssertEqual(lt.slot(a).value, "第一次运行时缓存是冷的。")
+        lt.release([a])
+
+        // A failed request: back to the plain original.
+        let failing = HeldBackend(status: 500, hold: 0.1)
+        lt.attach(failing)
+        lt.want([b])
+        XCTAssertTrue(lt.isTranslating(b))
+        try await until("the batch went out") { failing.asked == 1 }
+        try await until("a failure ends it") { !lt.isTranslating(b) }
+        XCTAssertNil(lt.slot(b).value)
+        lt.release([b])
+
+        // A batch in flight that nobody looks at any more is cancelled.
+        let slow = HeldBackend(status: 200, hold: 30)
+        lt.attach(slow)
+        lt.want([c])
+        try await until("the batch went out") { slow.asked == 1 }
+        XCTAssertTrue(lt.isTranslating(c), "in flight: translating")
+        lt.release([c])
+        XCTAssertFalse(lt.isTranslating(c), "released: no longer translating")
+
+        // Translation turned off drops everything still out.
+        lt.attach(HeldBackend(status: 200, hold: 30))
+        lt.want([c])
+        XCTAssertTrue(lt.isTranslating(c))
+        lt.mode = .original
+        XCTAssertFalse(lt.isTranslating(c))
+        lt.release([c])
+    }
+
     func testModelLine() {
         let own = LiveModelInfo(model: "p1:gpt-5-nano", from: "liveTranslation", label: "OpenAI:gpt-5-nano")
         XCTAssertEqual(own.line, String(localized: "Using \("OpenAI:gpt-5-nano"), from \(String(localized: "the live translation model"))"))
@@ -72,19 +153,56 @@ final class LiveTranslateTests: XCTestCase {
         XCTAssertEqual(LiveModelInfo(model: nil, from: nil, label: nil).line, String(localized: "No model to translate with: set a tool model"))
     }
 
+    /// A reply in two languages: only the block not already in the target is
+    /// asked for; the other is skipped before it goes out, so it never
+    /// shimmers as if a translation were on its way.
+    @MainActor
+    func testMixedReplyAsksOnlyForTheForeignBlock() async throws {
+        let lt = LiveTranslator.shared
+        let (mode, source, target) = (lt.mode, lt.source, lt.target)
+        defer { lt.attach(nil); lt.mode = mode; lt.setLanguages(source: source, target: target) }
+        let backend = HeldBackend(status: 200, hold: 30)
+        lt.attach(backend)
+        lt.setLanguages(source: "auto", target: "zh-Hans")
+        lt.mode = .bilingual
+        XCTAssertTrue(lt.active)
+
+        let en = "The menu animation takes a quarter of a second, so the test tapped Settings too early."
+        let zh = "我已经把等待改成等按钮本身出现，测试现在稳定通过。"
+        let wanted = LiveChunks.blocks(en + "\n\n" + zh, streaming: false).filter { $0.done && $0.translate }.map(\.text)
+        XCTAssertEqual(wanted, [en, zh])
+        lt.want(wanted)
+        XCTAssertTrue(lt.isTranslating(en), "the English block is on its way")
+        XCTAssertTrue(lt.slot(en).translating)
+        XCTAssertFalse(lt.isTranslating(zh), "the Chinese block is already in the target")
+        XCTAssertFalse(lt.slot(zh).translating)
+        XCTAssertTrue(lt.isSkipped(zh))
+        try await until("the batch went out") { backend.asked == 1 }
+        XCTAssertEqual(backend.segments, [en], "only the English block is asked for")
+        XCTAssertFalse(lt.slot(zh).translating)
+        XCTAssertNil(lt.slot(zh).value)
+        lt.release(wanted)
+        XCTAssertFalse(lt.isTranslating(en))
+    }
+
     /// The translate button under a block (LiveProseOnDemand) shows only for
-    /// prose in another script than the target's (Android LiveTranslateTest too).
-    func testForeign() {
-        XCTAssertTrue(LiveChunks.foreign("I traced the flicker to the cache.", target: "zh-Hans"))
-        XCTAssertFalse(LiveChunks.foreign("我追到了闪烁的原因。", target: "zh-Hans"))
+    /// a block the Mac would translate between the languages set.
+    @MainActor
+    func testOnDemandButtonFollowsTheDetector() {
+        let lt = LiveTranslator.shared
+        let (source, target) = (lt.source, lt.target)
+        defer { lt.setLanguages(source: source, target: target) }
+        lt.setLanguages(source: "auto", target: "zh-Hans")
+        XCTAssertTrue(lt.wouldTranslate("I traced the flicker to the cache."))
+        XCTAssertFalse(lt.wouldTranslate("我追到了闪烁的原因。"))
         // A Chinese line with code and English terms in it is still Chinese.
-        XCTAssertFalse(LiveChunks.foreign("用 React 写一个 `useEffect(() => {})` 钩子，见 https://react.dev/reference", target: "zh-Hans"))
-        XCTAssertTrue(LiveChunks.foreign("キャッシュを確認しました。", target: "zh-Hans"))
-        XCTAssertFalse(LiveChunks.foreign("キャッシュを確認しました。", target: "ja"))
-        XCTAssertTrue(LiveChunks.foreign("我追到了闪烁的原因。", target: "en"))
-        XCTAssertTrue(LiveChunks.foreign("캐시를 확인했습니다.", target: "zh-Hant"))
-        // Two Latin languages look alike: the Mac decides.
-        XCTAssertFalse(LiveChunks.foreign("J'ai vérifié le cache.", target: "en"))
-        XCTAssertFalse(LiveChunks.foreign("`npm run build`", target: "zh-Hans"))
+        XCTAssertFalse(lt.wouldTranslate("用 React 写一个 `useEffect(() => {})` 钩子，见 https://react.dev/reference"))
+        XCTAssertTrue(lt.wouldTranslate("キャッシュを確認しました。"))
+        XCTAssertFalse(lt.wouldTranslate("`npm run build`"))
+        lt.setLanguages(source: "auto", target: "en")
+        XCTAssertTrue(lt.wouldTranslate("我追到了闪烁的原因。"))
+        XCTAssertFalse(lt.wouldTranslate("I traced the flicker to the cache."), "a verdict is for the languages it was made for")
+        // Two Latin languages: the detector tells French from English.
+        XCTAssertTrue(lt.wouldTranslate("Le test échoue parce que le menu ne est pas prêt pour les clics."))
     }
 }

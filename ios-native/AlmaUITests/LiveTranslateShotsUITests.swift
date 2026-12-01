@@ -34,6 +34,44 @@ final class LiveTranslateShotsUITests: XCTestCase {
         app.terminate()
     }
 
+    /// The stand-in answers itself, 6s late: a shot while the originals
+    /// shimmer, and one after the translations landed. Needs only
+    /// DESIGN_SHOTS_DIR.
+    /// `mixed`: p4's reply in English and Chinese into 简体中文 (HERDR_MIXED):
+    /// the Chinese paragraphs are never asked for, so they stay as they are
+    /// while the English ones next to them shimmer.
+    private func runHeld(_ mode: String, dark: Bool, mixed: Bool = false) throws {
+        try XCTSkipIf(env["DESIGN_SHOTS_DIR"] == nil, "no DESIGN_SHOTS_DIR")
+        XCUIDevice.shared.appearance = dark ? .dark : .light
+        let app = XCUIApplication()
+        app.launchArguments = ["-liveTranslation.mode", mode, "-liveTranslation.source", "auto", "-liveTranslation.target", "zh-Hans"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_HERDR_OPEN": "p4",
+                                 (mixed ? "ALMA_DEV_HERDR_MIXED" : "ALMA_DEV_HERDR_LONG"): "1",
+                                 "ALMA_DEV_TRANSLATE_URL": "fake", "ALMA_DEV_TRANSLATE_HOLD": "6"]
+        app.launch()
+        let probe = mixed ? "I traced the flicker to the reset broadcast" : "before the menu has finished opening"
+        let reply = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", probe)).firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 30))
+        let name = "ios-lt-\(mixed ? "mixed-" : "")\(mode)"
+        sleep(2)
+        shot("\(name)-translating-\(dark ? "dark" : "light")")
+        let translated = app.staticTexts.containing(NSPredicate(format: "label CONTAINS '（译）'")).firstMatch
+        XCTAssertTrue(translated.waitForExistence(timeout: 20), "no translation showed")
+        if mixed {
+            // Never sent, so never "translated": no （译） of a Chinese block.
+            let echoed = app.staticTexts.containing(NSPredicate(format: "label CONTAINS '（译）我先确认了一下'")).firstMatch
+            XCTAssertFalse(echoed.exists, "a block already in Chinese was translated")
+        }
+        sleep(2)
+        shot("\(name)-translated-\(dark ? "dark" : "light")")
+        app.terminate()
+    }
+
+    func testBilingualHeldLight() throws { try runHeld("bilingual", dark: false) }
+    func testBilingualHeldDark() throws { try runHeld("bilingual", dark: true) }
+    func testTranslationHeldLight() throws { try runHeld("translation", dark: false) }
+    func testMixedHeldLight() throws { try runHeld("bilingual", dark: false, mixed: true) }
+
     func testBilingualLight() throws { try run("bilingual", dark: false) }
     func testBilingualDark() throws { try run("bilingual", dark: true) }
     func testTranslationLight() throws { try run("translation", dark: false) }

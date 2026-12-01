@@ -67,32 +67,6 @@ enum LiveChunks {
         return letters >= 3
     }
 
-    /// Whether a block reads as written in another language than `target`,
-    /// by its script alone (Android's LiveChunks.foreign is the same): Han,
-    /// kana, Hangul or Latin, with code, links and paths left out. Two
-    /// languages in Latin letters look alike here, so they never count as
-    /// foreign to each other; what this lets through the Mac skips.
-    static func foreign(_ text: String, target: String) -> Bool {
-        var prose = text
-        for (r, with) in strips {
-            prose = r.stringByReplacingMatches(in: prose, range: NSRange(prose.startIndex..., in: prose), withTemplate: with)
-        }
-        var han = 0, kana = 0, hangul = 0, latin = 0
-        for u in prose.unicodeScalars {
-            let c = u.value
-            if (0x3040...0x30ff).contains(c) { kana += 1 }
-            else if (0x3400...0x9fff).contains(c) || (0xf900...0xfaff).contains(c) { han += 1 }
-            else if (0xac00...0xd7af).contains(c) { hangul += 1 }
-            else if isLetter(c) { latin += 1 }
-        }
-        let cjk = han + kana
-        // A CJK character says about as much as three Latin letters.
-        let scores = [(kana > 0 && kana * 5 >= cjk ? "ja" : "zh", cjk * 3), ("ko", hangul * 3), ("latin", latin)]
-        guard let top = scores.max(by: { $0.1 < $1.1 }), top.1 > 0 else { return false }
-        let want = target.hasPrefix("zh") ? "zh" : target == "ja" ? "ja" : target == "ko" ? "ko" : "latin"
-        return top.0 != want
-    }
-
     /// Latin (with accents), CJK, kana, Hangul; the server tells which language.
     static func isLetter(_ c: UInt32) -> Bool {
         (65...90).contains(c) || (97...122).contains(c) || ((0xc0...0x24f).contains(c) && c != 0xd7 && c != 0xf7)
@@ -232,6 +206,9 @@ struct LiveModelInfo: Equatable, Sendable {
 @MainActor @Observable
 final class LiveSlot {
     var value: String?
+    /// Asked of the Mac (queued or in flight) and not back yet: the
+    /// original shimmers meanwhile. A block still being written is not asked.
+    var translating = false
 }
 
 /// Queues the blocks on screen, sends them to the Mac in small batches (two
@@ -279,8 +256,17 @@ final class LiveTranslator {
     @ObservationIgnored private var slots: [String: LiveSlot] = [:]
     @ObservationIgnored private var interest: [String: Int] = [:]
     @ObservationIgnored private var queue: [String] = []
-    @ObservationIgnored private var pending: Set<String> = []
+    @ObservationIgnored private var pending: Set<String> = [] {
+        // Every way out of `pending` (an answer, a failure, a cancelled or
+        // dropped batch) ends the slot's shimmer.
+        didSet {
+            for t in oldValue.subtracting(pending) { slots[t]?.translating = false }
+            for t in pending.subtracting(oldValue) { slot(t).translating = true }
+        }
+    }
     @ObservationIgnored private var failedAt: [String: Date] = [:]
+    /// wouldTranslate's answers for the languages set.
+    @ObservationIgnored private var verdicts: [String: Bool] = [:]
     @ObservationIgnored private var batches: [Int: (texts: [String], task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var nextBatch = 0
     @ObservationIgnored private var flushTask: Task<Void, Never>?
@@ -340,6 +326,7 @@ final class LiveTranslator {
         for slot in slots.values { slot.value = nil }
         skip = []
         failedAt = [:]
+        verdicts = [:]
         Log.translate.info("languages → \(s) > \(t)\(LiveLang.same(s, t) ? " (the same: off)" : "")")
     }
 
@@ -358,6 +345,10 @@ final class LiveTranslator {
             interest[t, default: 0] += 1
             if slots[t]?.value != nil { hits += 1; continue }
             if pending.contains(t) || skip.contains(t) { continue }
+            // Already in the target language, or nothing to translate: the
+            // Mac would skip it, so it is skipped here before it is asked
+            // for (and before it shimmers as if on its way).
+            if !wouldTranslate(t) { skip.insert(t); continue }
             if let at = failedAt[t], Date().timeIntervalSince(at) < 120 { continue }
             pending.insert(t)
             queue.append(t)
@@ -465,11 +456,23 @@ final class LiveTranslator {
     /// Tests: what the Mac said of a batch, as send takes it in.
     func take(_ texts: [String], translations: [String?], skipped: [Bool]) {
         for (i, t) in texts.enumerated() {
+            pending.remove(t)
+            asking.remove(t)
             if skipped[i] { skip.insert(t) } else if let v = translations[i] { slot(t).value = v }
         }
     }
 
     func isSkipped(_ text: String) -> Bool { skip.contains(text) }
+
+    /// Whether the Mac would translate this block between the languages set
+    /// (its own detector, LiveLanguage); what it says of a batch still wins.
+    func wouldTranslate(_ text: String) -> Bool {
+        if let v = verdicts[text] { return v }
+        if verdicts.count > 4000 { verdicts = [:] }
+        let v = LiveLanguage.shouldTranslate(text, source: source, target: target)
+        verdicts[text] = v
+        return v
+    }
 
     /// The button under a block: translate these, or put the translation away.
     func ask(_ texts: [String]) {
@@ -479,7 +482,8 @@ final class LiveTranslator {
 
     func unask(_ texts: [String]) { asked.subtract(texts) }
 
-    /// On its way: asked for, nothing back yet.
+    /// On its way: asked for, nothing back yet (the button's spinner, the
+    /// original's shimmer).
     func isTranslating(_ text: String) -> Bool { asking.contains(text) && slots[text]?.value == nil && !skip.contains(text) }
 }
 
@@ -507,10 +511,10 @@ struct LiveProse<Original: View>: View {
     }
 }
 
-/// Translation off: prose in another language than the target gets a small
-/// translate button under it, and its translation shows under it on a tap
-/// (a second tap puts it away). Asked for by Been on Discord: the long-press
-/// mode was hard to find.
+/// Translation off: prose in another language than the target (by the
+/// Mac's own detector, LiveLanguage) gets a small translate button under it,
+/// and its translation shows under it on a tap (a second tap puts it away).
+/// Asked for by Been on Discord: the long-press mode was hard to find.
 private struct LiveProseOnDemand<Original: View>: View {
     let text: String
     let live: Bool
@@ -522,7 +526,7 @@ private struct LiveProseOnDemand<Original: View>: View {
         let lt = LiveTranslator.shared
         // Still being written: no button until it stands.
         let blocks = live ? [] : LiveChunks.blocks(text, streaming: false)
-        let foreign = blocks.filter { $0.done && $0.translate && LiveChunks.foreign($0.text, target: lt.target) }.map(\.text)
+        let foreign = blocks.filter { $0.done && $0.translate && lt.wouldTranslate($0.text) }.map(\.text)
         let open = foreign.filter { !lt.isSkipped($0) }
         let on = !open.isEmpty && open.allSatisfy(lt.asked.contains)
         let got = Dictionary(open.compactMap { t in lt.slot(t).value.map { (t, $0) } }, uniquingKeysWith: { a, _ in a })
@@ -586,6 +590,16 @@ private struct LiveProseTranslated<Original: View>: View {
     /// without `live`, so one still changing holds its last block back:
     /// it may be half a sentence.
     @State private var settled: String?
+    /// A translation was seen on its way here: it fades in when it lands.
+    /// One already cached when the reply is first shown just stands there.
+    @State private var fades = false
+    /// The band, from LiveTranslating.wait into `translating` until the
+    /// original is back to full: it leaves with the dimming instead of
+    /// cutting off, and the original is not rebuilt mid-ease.
+    @State private var shimmering = false
+    /// Set a frame after `shimmering`, so the dim eases in on the view the
+    /// band runs on (turning the band on rebuilds the original).
+    @State private var dimmed = false
 
     var body: some View {
         let writing = settled != nil && settled != text
@@ -593,16 +607,41 @@ private struct LiveProseTranslated<Original: View>: View {
         let wanted = blocks.filter { $0.done && $0.translate }.map(\.text)
         let slots = wanted.map { LiveTranslator.shared.slot($0) }
         let got = Dictionary(zip(wanted, slots.map(\.value)), uniquingKeysWith: { a, _ in a }).compactMapValues { $0 }
+        let translating = slots.contains { $0.translating && $0.value == nil }
         Group {
             if mode == .translation, !got.isEmpty {
+                // A list half translated still shimmers for the rest.
                 LiveTranslationText(text: LiveCompose.replacing(text, blocks: blocks, with: got), muted: false)
+                    .modifier(LiveTranslating(dimmed: dimmed, shimmering: shimmering))
+                    .modifier(LiveFadeIn(on: fades))
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     original()
+                        .modifier(LiveTranslating(dimmed: dimmed, shimmering: shimmering))
                     if mode == .bilingual, !got.isEmpty {
                         LiveTranslationText(text: LiveCompose.joined(blocks: blocks, with: got), muted: true)
+                            .modifier(LiveFadeIn(on: fades))
                     }
                 }
+            }
+        }
+        .onChange(of: translating, initial: true) {
+            if translating { fades = true }
+        }
+        .task(id: translating) {
+            if translating {
+                // As on desktop: an answer inside the wait (the batching
+                // plus a quick cache hit) never flashes a dim, only fades in.
+                try? await Task.sleep(for: LiveTranslating.wait)
+                guard !Task.isCancelled else { return }
+                shimmering = true
+                try? await Task.sleep(for: .milliseconds(20))
+                if !Task.isCancelled { dimmed = true }
+            } else {
+                dimmed = false
+                guard shimmering else { return }
+                try? await Task.sleep(for: LiveTranslating.back)
+                if !Task.isCancelled { shimmering = false }
             }
         }
         .onAppear { LiveTranslator.shared.want(wanted) }
@@ -621,6 +660,45 @@ private struct LiveProseTranslated<Original: View>: View {
             try? await Task.sleep(for: LiveCompose.settle)
             if !Task.isCancelled { settled = text }
         }
+    }
+}
+
+/// A block whose translation is on its way: past `wait`, the original eases
+/// to dimmed under the "Thinking…" shimmer (Reduce Motion: dimmed, still),
+/// and eases back to full when it lands. Timings are the desktop's.
+private struct LiveTranslating: ViewModifier {
+    let dimmed: Bool
+    let shimmering: Bool
+
+    static let wait: Duration = .milliseconds(450)
+    static let back: Duration = .milliseconds(150)
+
+    func body(content: Content) -> some View {
+        // Dimmed under the band, not over it: the band lights the text's own
+        // pixels, and on text at full strength there is nothing to light.
+        content
+            .opacity(dimmed ? 0.55 : 1)
+            .animation(.timingCurve(0.23, 1, 0.32, 1, duration: dimmed ? 0.25 : 0.15), value: dimmed)
+            .shimmer(active: shimmering)
+    }
+}
+
+/// A translation that landed while on screen fades in, opacity only
+/// (cubic-bezier(.23, 1, .32, 1), as on desktop and Android).
+private struct LiveFadeIn: ViewModifier {
+    /// Decided once, as it is first shown: a translation already there
+    /// stays put when a later block of the same text goes out.
+    @State private var shown: Bool
+
+    init(on: Bool) { _shown = State(initialValue: !on) }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .onAppear {
+                guard !shown else { return }
+                withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.22)) { shown = true }
+            }
     }
 }
 

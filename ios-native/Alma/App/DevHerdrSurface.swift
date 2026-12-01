@@ -16,7 +16,10 @@ import SwiftUI
 /// ALMA_DEV_HERDR_MANY=1: dozens of chats over two months, with times.
 /// ALMA_DEV_HERDR_ANSWERED=1: no chat waits on you; one old one finished.
 /// Rewind's points, preview and rewind answer for every chat (rewindRoute).
-/// ALMA_DEV_TRANSLATE_URL=<alma-server>: live translation is asked of it.
+/// ALMA_DEV_TRANSLATE_URL=<alma-server>: live translation is asked of it;
+/// =fake: the stand-in answers "（译）" + the text itself.
+/// ALMA_DEV_TRANSLATE_HOLD=<seconds>: each answer takes that long (the
+/// original shimmers meanwhile).
 struct DevHerdrSurface: View {
     @AppEnvironment private var app
     @State private var path: [String] = []
@@ -637,7 +640,14 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         // Live translation goes to a real Alma (ALMA_DEV_TRANSLATE_URL); without
         // one the stand-in answers as an older Mac does.
         if path.hasPrefix("/api/translate/live") {
-            guard let base = ProcessInfo.processInfo.environment["ALMA_DEV_TRANSLATE_URL"], let url = URL(string: base + path) else {
+            let env = ProcessInfo.processInfo.environment
+            if let hold = env["ALMA_DEV_TRANSLATE_HOLD"].flatMap(Double.init) { try await Task.sleep(for: .seconds(hold)) }
+            if env["ALMA_DEV_TRANSLATE_URL"] == "fake", path == "/api/translate/live" {
+                let texts = body.flatMap { JSONValue.parse($0) }?["segments"]?.array?.compactMap(\.string) ?? []
+                let json: JSONValue = ["translations": .array(texts.map { .string("（译）" + $0) })]
+                return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: json.encoded())
+            }
+            guard let base = env["ALMA_DEV_TRANSLATE_URL"], let url = URL(string: base + path) else {
                 return HTTPResponse(status: 404, headers: [:], body: Data())
             }
             var req = URLRequest(url: url)
