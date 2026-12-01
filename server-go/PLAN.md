@@ -19260,12 +19260,32 @@ the goldens are byte-identical in go, go-proxy and claim).
       refs.RecipesTurnEnd, crystal → Crystal.Schedule, thread-briefs →
       Briefs.Schedule). A part that is Node's, or a goal that falls back,
       logs "[threads] thread <id>: turn-end <part> not run". Still Node's
-      while idle (no Go side yet): turnOutcomes (run-status,
-      alma thread wait), personalAgent.onThreadEvent and the inbox route,
+      while idle (no Go side yet): personalAgent.onThreadEvent and the inbox route,
       teamCore.onThreadEvent, pluginHooks thread.created/thread.deleted.
       A thread with a running goal still asks Node goal-busy (threadBusy),
       which wakes it; a thread without one stays Node-less.
       Test: TestLocalHubTurnEndFanout.
+    - (d) run-status (2026-12-02, Node base 9f27a0509: server.ts
+      threadRunStatusOf and its GET /api/threads/:threadId/run-status,
+      threadFanout.ts TurnOutcomeLog / lastReplyOnPath / threadRunStatus,
+      taskManager.ts listTaskRecords, goal.ts getGoal / isGoalRunning).
+      `alma thread wait` polls this route; while Node was idle every poll
+      woke it. threads.Service now keeps the turn outcome log
+      (outcomes.go: Node's Map, cap 2000, fed by the local hub before the
+      turn-end gate) and the route answers in Go (server/runstatus.go,
+      lazy group RUNSTATUS): generating = gen.Busy, queuedSteers =
+      gen.Steers, backgroundShells = turns.RunningBackgroundShells,
+      backgroundTasks = tasks.json's resumed background records of the
+      thread (loadIdleTasks defers on created/running), goalRunning from
+      metadata.goal; sending and pendingResumes are 0 (Node's, never ran).
+      Defers to Node: a pending bash notice (it wakes Node anyway), a
+      repeated query key, a JSON column that does not parse or holds a
+      surrogate escape, a non-string activePath element, an array
+      metadata, an error cut inside a surrogate pair. Gap: a Node woken
+      later does not see the outcomes Go logged and falls back to the
+      stored reply's turnEndReason, as after a restart.
+      Tests: TestTurnOutcomeLog, TestLocalHubTurnOutcomes,
+      TestRunStatusIdle.
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after

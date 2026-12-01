@@ -748,7 +748,18 @@ var bashNotifyQ = struct {
 	q    []func()
 	kick chan struct{}
 	once sync.Once
+	// pending: queued or being delivered (BashNotifyPending).
+	pending int
 }{kick: make(chan struct{}, 1)}
+
+// BashNotifyPending: a shell notice has not reached Node yet. Its delivery
+// starts Node, which then holds what run-status counts (the shell, the
+// resume its "done" makes pending), so Go does not answer for it.
+func BashNotifyPending() bool {
+	bashNotifyQ.Lock()
+	defer bashNotifyQ.Unlock()
+	return bashNotifyQ.pending > 0
+}
 
 func bashNotify(b BashBridge, req nodebridge.TurnBashRequest) {
 	if b == nil {
@@ -756,6 +767,7 @@ func bashNotify(b BashBridge, req nodebridge.TurnBashRequest) {
 	}
 	bashNotifyQ.once.Do(func() { go bashNotifyWorker() })
 	bashNotifyQ.Lock()
+	bashNotifyQ.pending++
 	bashNotifyQ.q = append(bashNotifyQ.q, func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -780,6 +792,9 @@ func bashNotifyWorker() {
 			bashNotifyQ.q = bashNotifyQ.q[1:]
 			bashNotifyQ.Unlock()
 			f()
+			bashNotifyQ.Lock()
+			bashNotifyQ.pending--
+			bashNotifyQ.Unlock()
 		}
 	}
 }
@@ -1308,4 +1323,27 @@ func nativeKillShell(in *jsjson.Object) (any, error) {
 	o.Set("killed", true)
 	o.Set("signal", name)
 	return o, nil
+}
+
+// RunningBackgroundShells is countRunningBackgroundShells for Go's own
+// shells (goBackgroundShells: "shell-start" to "shell-end"), for run-status
+// while Node is idle.
+func RunningBackgroundShells(threadID string) int {
+	bashShells.Lock()
+	all := make([]*bashShell, 0, len(bashShells.m))
+	for _, s := range bashShells.m {
+		if s.threadID == threadID {
+			all = append(all, s)
+		}
+	}
+	bashShells.Unlock()
+	n := 0
+	for _, s := range all {
+		s.mu.Lock()
+		if !s.finished {
+			n++
+		}
+		s.mu.Unlock()
+	}
+	return n
 }

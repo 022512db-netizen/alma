@@ -165,6 +165,7 @@ func (s *Service) localBroadcast(typ string, data any) {
 			}
 		}
 	}
+	s.outcomes.onThreadEvent(typ, obj, time.Now())
 	if ended := s.turnEndLocked(typ, obj); ended != "" && s.OnTurnEnd != nil {
 		go s.OnTurnEnd(ended)
 	}

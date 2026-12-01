@@ -163,6 +163,8 @@ type Service struct {
 	compacting []compactingThread
 	// turnEndFanned is Node's turnEndFannedOut for Go's hub (localMu).
 	turnEndFanned map[string]bool
+	// outcomes is Node's turnOutcomes for Go's hub (outcomes.go).
+	outcomes outcomeLog
 }
 
 // TurnRunner runs Go-driven turns. Both methods are called on the upstream
