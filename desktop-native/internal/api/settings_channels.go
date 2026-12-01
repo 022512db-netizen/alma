@@ -102,6 +102,17 @@ type CHBridgeStatus struct {
 	LastEventTime *int64 `json:"lastEventTime"`
 	LogFile       string `json:"logFile"`
 	BridgeLogFile string `json:"bridgeLogFile"`
+	// Blocked is Feishu/Lark's latest senders and groups the allowlist
+	// turned away, latest first.
+	Blocked []CHBlocked `json:"blocked,omitempty"`
+}
+
+// CHBlocked is one message the Feishu/Lark allowlist turned away.
+type CHBlocked struct {
+	Kind    string `json:"kind"` // "user" (ID is an open_id) or "group" (a chat_id)
+	ID      string `json:"id"`
+	Preview string `json:"preview"`
+	At      int64  `json:"at"`
 }
 
 // CHFeishuConnect is the Feishu/Lark QR connect flow's state.

@@ -86,8 +86,8 @@ func (st *chState) bind(key string) *chBindState {
 var chDefaults = map[string]map[string]any{
 	"telegram": {"enabled": false, "botToken": "", "allowedUserIds": []any{}, "defaultModel": ""},
 	"discord":  {"enabled": false, "botToken": "", "allowedGuildIds": []any{}, "allowedChannelIds": []any{}, "defaultModel": ""},
-	"feishu":   {"enabled": false, "defaultModel": "", "replyInThread": false},
-	"lark":     {"enabled": false, "defaultModel": "", "replyInThread": false},
+	"feishu":   {"enabled": false, "defaultModel": "", "replyInThread": false, "allowlistOnly": false, "allowedUserIds": []any{}, "allowedChatIds": []any{}},
+	"lark":     {"enabled": false, "defaultModel": "", "replyInThread": false, "allowlistOnly": false, "allowedUserIds": []any{}, "allowedChatIds": []any{}},
 	"weixin":   {"enabled": false, "defaultModel": ""},
 }
 
@@ -142,6 +142,9 @@ func chUpdate(s *settingsWindow, section, key string, v any) {
 	case "discord":
 		m["allowedGuildIds"] = chAnyList(chStrList(m["allowedGuildIds"]))
 		m["allowedChannelIds"] = chAnyList(chStrList(m["allowedChannelIds"]))
+	case "feishu", "lark":
+		m["allowedUserIds"] = chAnyList(chStrList(m["allowedUserIds"]))
+		m["allowedChatIds"] = chAnyList(chStrList(m["allowedChatIds"]))
 	}
 	m[key] = v
 	s.set(section, m)
@@ -348,8 +351,9 @@ func (a *App) chIDList(c *ui.Context, p *theme.Palette, st *chState, section, ke
 		st.idInput = map[string]string{}
 	}
 	ids := chStrList(s.get(section + "." + key))
+	in := section + "." + key // each list's draft is its own
 	add := func() {
-		id := strings.TrimSpace(st.idInput[key])
+		id := strings.TrimSpace(st.idInput[in])
 		if id == "" {
 			return
 		}
@@ -359,7 +363,7 @@ func (a *App) chIDList(c *ui.Context, p *theme.Palette, st *chState, section, ke
 			}
 		}
 		chUpdate(s, section, key, chAnyList(append(append([]string{}, ids...), id)))
-		st.idInput[key] = ""
+		st.idInput[in] = ""
 	}
 	ui.Column(c.Key("ids-" + key)).Gap(sgIconX).Children(func() {
 		if icon != nil {
@@ -367,23 +371,28 @@ func (a *App) chIDList(c *ui.Context, p *theme.Palette, st *chState, section, ke
 		} else {
 			sLabel(c, p, label)
 		}
-		sDesc(c, p, hint, 0)
+		if hint != "" {
+			sDesc(c, p, hint, 0)
+		}
 		ui.Row(c).Gap(sgIconX).AlignItems(ui.Start).Children(func() {
-			v := st.idInput[key]
-			in := chMonoInput(c, p, &v, ph)
-			st.idInput[key] = v
-			if in.Submitted() {
+			v := st.idInput[in]
+			field := chMonoInput(c, p, &v, ph)
+			st.idInput[in] = v
+			if field.Submitted() {
 				add()
 			}
-			if sButton(c, p, btnOutlineSm, i18n.T("settings."+section+".add", "Add"), false).Clicked() {
+			if sButton(c, p, btnOutlineSm, i18n.T("settings."+section+".add", i18n.T("settings.telegram.add", "Add")), false).Clicked() {
 				add()
 			}
 			if extra != nil {
 				extra()
 			}
 		})
-		if section == "telegram" {
+		switch section {
+		case "telegram":
 			a.chTelegramDetected(c, p, st, ids)
+		case "feishu", "lark":
+			a.chFeishuBlocked(c, p, st, section, key, ids)
 		}
 		if r := chIDChips(c, p, ids); r != "" {
 			var next []string

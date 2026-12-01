@@ -129,6 +129,7 @@ type transport struct {
 	processedOrder []string
 	skipped        map[string][]*jsonx.Object
 	skippedOrder   []string
+	blocked        []*jsonx.Object // the allowlist's turned-away senders and groups, latest first
 }
 
 func newTransport(b *Bot) *transport {
@@ -266,7 +267,71 @@ func (t *transport) status() *jsonx.Object {
 	}
 	return obj("running", t.running, "startedAt", ms(t.startedAt), "lastEventTime", ms(t.lastEventTime),
 		"wsConnected", t.consumer != nil, "consecutiveHealthFailures", t.failures,
-		"logFile", filepath.Join(logDir(), t.logName+"-"+time.Now().UTC().Format("2006-01-02")+".log"))
+		"logFile", filepath.Join(logDir(), t.logName+"-"+time.Now().UTC().Format("2006-01-02")+".log"),
+		"blocked", blockedList(t.blocked))
+}
+
+func blockedList(bs []*jsonx.Object) []any {
+	out := make([]any, len(bs))
+	for i, b := range bs {
+		out[i] = b
+	}
+	return out
+}
+
+// blockedMax is how many turned-away senders and groups Settings is shown.
+const blockedMax = 10
+
+// allowlistAllows is feishuAllowlistAllows (feishu-bot.ts): always with
+// allowlistOnly off; with it on, a direct message only from a user in
+// allowedUserIds and a group message only in a chat in allowedChatIds
+// (Discord: closedai777).
+func allowlistAllows(brand any, isGroup bool, chatID, userID string) bool {
+	if get(brand, "allowlistOnly") != true {
+		return true
+	}
+	key, id := "allowedUserIds", userID
+	if isGroup {
+		key, id = "allowedChatIds", chatID
+	}
+	list, _ := get(brand, key).([]any)
+	for _, v := range list {
+		if s, ok := v.(string); ok && s == id {
+			return true
+		}
+	}
+	return false
+}
+
+var mentionPlaceholder = regexp.MustCompile(`@_user_\d+|@_all`)
+
+// noteBlocked keeps the latest turned-away sender or group first, once each.
+func (t *transport) noteBlocked(kind, id string, e *event) {
+	if id == "" {
+		return
+	}
+	preview := ""
+	if typ := orStr(e.messageType, ""); typ == "text" {
+		if p, err := jsonx.Parse([]byte(jsonx.ToString(e.content))); err == nil {
+			preview = orStr(get(p, "text"), "")
+		}
+	} else if typ != "" {
+		preview = "[" + typ + "]"
+	}
+	preview = chanops.Cut16Lossy(jsonx.TrimJS(mentionPlaceholder.ReplaceAllString(preview, "")), 60)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	next := []*jsonx.Object{obj("kind", kind, "id", id, "preview", preview, "at", nowMS())}
+	for _, b := range t.blocked {
+		if b.Val("kind") == kind && b.Val("id") == id {
+			continue
+		}
+		next = append(next, b)
+	}
+	if len(next) > blockedMax {
+		next = next[:blockedMax]
+	}
+	t.blocked = next
 }
 
 // ── the event consumer ──
@@ -706,6 +771,18 @@ func (t *transport) handleMessageEvent(e *event) {
 	}
 	messageID := e.messageID
 	isGroup := e.chatType == "group"
+
+	// The allowlist turns a message away before anything of it is
+	// downloaded or kept in the group's history.
+	if !allowlistAllows(get(t.b.settings(), t.b.platform), isGroup, chatID, userID) {
+		kind, id := "user", userID
+		if isGroup {
+			kind, id = "group", chatID
+		}
+		t.noteBlocked(kind, id, e)
+		t.log(t.logTag + " Not on the allowlist, ignored: " + kind + " " + id)
+		return
+	}
 
 	text := ""
 	var imagePaths []string

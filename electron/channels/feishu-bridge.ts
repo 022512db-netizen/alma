@@ -15,6 +15,8 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import {
     FeishuBot,
+    feishuAllowlistAllows,
+    type FeishuBlocked,
     feishuMappingUserId,
     feishuNewTopicMappingUserId,
     transcribeFeishuAudioLocal,
@@ -147,6 +149,7 @@ export class FeishuBridge {
             onMessage: (chatId, userId, text, username, messageId, imagePaths, isGroup, replyToMessageId, topicId) =>
                 this.handleMessage(chatId, userId, text, username, messageId, imagePaths, isGroup, replyToMessageId, topicId),
             onCommand: (chatId, userId, command, args) => this.handleCommand(chatId, userId, command, args),
+            allows: (isGroup, chatId, userId) => this.allowlistAllows(isGroup, chatId, userId),
         });
 
         this.connectWebSocket();
@@ -218,10 +221,23 @@ export class FeishuBridge {
                 forward({ op: 'message', chatId, userId, text, username, messageId, imagePaths, isGroup, replyToMessageId, topicId }),
             onCommand: (chatId, userId, command, args) => forward({ op: 'command', chatId, userId, command, args }),
             goLedger,
+            allows: (isGroup, chatId, userId) => this.allowlistAllows(isGroup, chatId, userId),
         });
         await this.bot.start();
         this.startHealthCheck();
         console.log('[FeishuBridge] Started (brain in Go)');
+    }
+
+    /** The brand's allowlist over the settings as they are now (a change applies to the next message). */
+    private allowlistAllows(isGroup: boolean, chatId: string, userId: string): boolean {
+        try {
+            const row = databaseService.getSettings();
+            const settings = row ? JSON.parse(row.settingsData) : {};
+            const brand = (this.platform === 'lark' ? settings?.lark : settings?.feishu) as Partial<FeishuSettings> | undefined;
+            return feishuAllowlistAllows(brand, isGroup, chatId, userId);
+        } catch {
+            return feishuAllowlistAllows(this.settings, isGroup, chatId, userId);
+        }
     }
 
     /** The Go brain's calls into this bot (server-go/internal/feishubridge/node.go). */
@@ -294,6 +310,7 @@ export class FeishuBridge {
         consecutiveHealthFailures: number;
         logFile: string;
         bridgeLogFile: string;
+        blocked: FeishuBlocked[];
     } {
         const botStatus = this.bot?.getStatus() ?? {
             running: false,
@@ -302,6 +319,7 @@ export class FeishuBridge {
             wsConnected: false,
             consecutiveHealthFailures: 0,
             logFile: '',
+            blocked: [],
         };
         const date = new Date().toISOString().slice(0, 10);
         const bridgeLogFile = path.join(os.tmpdir(), 'alma-logs', `${this.logName}-${date}.log`);

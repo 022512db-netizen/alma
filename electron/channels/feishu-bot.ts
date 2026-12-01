@@ -42,6 +42,41 @@ export interface FeishuSettings {
      * stream (Discord: closedai777).
      */
     replyInThread?: boolean;
+    /**
+     * Only answer who is on the lists below: a direct message from a user in
+     * allowedUserIds, a group message in a chat in allowedChatIds. Everything
+     * else is dropped unread (Discord: closedai777).
+     */
+    allowlistOnly?: boolean;
+    /** Users (open_id, ou_…) whose direct messages are answered under allowlistOnly. */
+    allowedUserIds?: string[];
+    /** Groups (chat_id, oc_…) whose messages are answered under allowlistOnly. */
+    allowedChatIds?: string[];
+}
+
+/**
+ * Whether a message may reach Alma under the brand's allowlist: always with
+ * allowlistOnly off; with it on, a direct message only from a listed user and
+ * a group message only in a listed group.
+ */
+export function feishuAllowlistAllows(
+    s: Partial<FeishuSettings> | undefined,
+    isGroup: boolean,
+    chatId: string,
+    userId: string
+): boolean {
+    if (s?.allowlistOnly !== true) return true;
+    const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+    return isGroup ? list(s.allowedChatIds).includes(chatId) : list(s.allowedUserIds).includes(userId);
+}
+
+/** A message the allowlist turned away, shown in Settings to add its sender or group. */
+export interface FeishuBlocked {
+    kind: 'user' | 'group';
+    /** open_id for a user, chat_id for a group */
+    id: string;
+    preview: string;
+    at: number;
 }
 
 interface GroupMessage {
@@ -142,6 +177,9 @@ export class FeishuBot {
     private lastBotReplyTime: Map<string, number> = new Map();
     private skippedMessages: Map<string, GroupMessage[]> = new Map();
     private processedEvents: Set<string> = new Set(); // 去重
+    private blocked: FeishuBlocked[] = [];
+    private static readonly BLOCKED_MAX = 10;
+    private allows?: (isGroup: boolean, chatId: string, userId: string) => boolean;
     private static readonly GROUP_HISTORY_MAX = 50;
     private static readonly GROUP_HISTORY_TTL_MS = 2 * 60 * 60 * 1000;
     private stateSaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -176,6 +214,8 @@ export class FeishuBot {
             onCommand: (chatId: string, userId: string, command: string, args: string) => void;
             /** go-bridge(fs ledger): Go keeps groupHistory, lastBotReplyTime and <brand>-state.json (feishubridge/ledger.go). */
             goLedger?: (call: string, args: Record<string, unknown>) => Promise<unknown>;
+            /** The allowlist, read when each message arrives (feishuAllowlistAllows over the current settings). */
+            allows?: (isGroup: boolean, chatId: string, userId: string) => boolean;
         }
     ) {
         this.brand = settings.brand === 'lark' ? 'lark' : 'feishu';
@@ -186,6 +226,7 @@ export class FeishuBot {
         this.onMessage = opts.onMessage;
         this.onCommand = opts.onCommand;
         this.goLedger = opts.goLedger;
+        this.allows = opts.allows;
         // go-bridge(fs ledger): Go loads and saves the state file itself.
         if (!this.goLedger) this.loadState();
     }
@@ -369,6 +410,14 @@ export class FeishuBot {
         const messageId = message.message_id;
         const messageType = message.message_type;
         const isGroup = chatType === 'group';
+
+        // The allowlist turns a message away before anything of it is
+        // downloaded or kept in the group's history.
+        if (this.allows && !this.allows(isGroup, chatId, userId)) {
+            this.noteBlocked(isGroup ? 'group' : 'user', isGroup ? chatId : userId, message);
+            this.log(`${this.logTag} Not on the allowlist, ignored: ${isGroup ? `group ${chatId}` : `user ${userId}`}`);
+            return;
+        }
 
         let text = '';
         const imagePaths: string[] = [];
@@ -1182,6 +1231,24 @@ export class FeishuBot {
         return this.botOpenId;
     }
 
+    /** Keeps the latest turned-away sender or group first, once each. */
+    private noteBlocked(kind: 'user' | 'group', id: string, message: any): void {
+        if (!id) return;
+        let preview = '';
+        if (message?.message_type === 'text') {
+            try {
+                preview = String(JSON.parse(message.content || '{}').text || '');
+            } catch {}
+        } else if (message?.message_type) {
+            preview = `[${message.message_type}]`;
+        }
+        preview = preview.replace(/@_user_\d+|@_all/g, '').trim().slice(0, 60);
+        this.blocked = [{ kind, id, preview, at: Date.now() }, ...this.blocked.filter(b => !(b.kind === kind && b.id === id))].slice(
+            0,
+            FeishuBot.BLOCKED_MAX
+        );
+    }
+
     getStatus(): {
         running: boolean;
         startedAt: number | null;
@@ -1189,6 +1256,7 @@ export class FeishuBot {
         wsConnected: boolean;
         consecutiveHealthFailures: number;
         logFile: string;
+        blocked: FeishuBlocked[];
     } {
         const date = new Date().toISOString().slice(0, 10);
         const logFile = path.join(os.tmpdir(), 'alma-logs', `${this.logName}-${date}.log`);
@@ -1199,6 +1267,7 @@ export class FeishuBot {
             wsConnected: this.consumerProcess !== null,
             consecutiveHealthFailures: this.consecutiveHealthFailures,
             logFile,
+            blocked: this.blocked,
         };
     }
 }

@@ -368,6 +368,14 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 				if thr := s.on(brand + ".replyInThread"); chSwitchRow(c, p, "群聊用话题回复", "群里 @ 机器人时在话题里回复，每个话题是一段独立对话", thr, nil) {
 					chUpdate(s, brand, "replyInThread", !thr)
 				}
+				// Only the listed users' direct messages and the listed groups are answered (Discord: closedai777).
+				if wl := s.on(brand + ".allowlistOnly"); chSwitchRow(c, p, "只响应白名单", "开启后只回复白名单里用户的私聊和白名单里的群", wl, nil) {
+					chUpdate(s, brand, "allowlistOnly", !wl)
+				}
+				if s.on(brand + ".allowlistOnly") {
+					a.chIDList(c, p, st, brand, "allowedUserIds", nil, "私聊白名单", "", "Open ID，如 ou_xxxxx", nil)
+					a.chIDList(c, p, st, brand, "allowedChatIds", nil, "群聊白名单", "", "Chat ID，如 oc_xxxxx", nil)
+				}
 				other := "与 Lark（国际版）的连接相互独立，可同时使用。"
 				if isLark {
 					other = "与飞书（中国版）的连接相互独立，可同时使用。"
@@ -641,4 +649,57 @@ func (a *App) chWeixinLogout(wx *chWeixinState) {
 			a.chWeixinFetchStatus(wx)
 		})
 	}()
+}
+
+// chFeishuBlocked is the senders (allowedUserIds) or groups (allowedChatIds)
+// the allowlist turned away lately, each a chip that adds it to the list.
+func (a *App) chFeishuBlocked(c *ui.Context, p *theme.Palette, st *chState, brand, key string, ids []string) {
+	fs := st.feishu(brand)
+	if fs.status == nil {
+		return
+	}
+	kind := "user"
+	if key == "allowedChatIds" {
+		kind = "group"
+	}
+	has := func(id string) bool {
+		for _, e := range ids {
+			if e == id {
+				return true
+			}
+		}
+		return false
+	}
+	var rows []api.CHBlocked
+	for _, b := range fs.status.Blocked {
+		if b.Kind == kind && b.ID != "" && !has(b.ID) {
+			rows = append(rows, b)
+		}
+	}
+	if len(rows) == 0 {
+		return
+	}
+	ui.Column(c.Key("blocked-"+key)).Gap(sgTextY).Margin(sgIconX, 0, 0, 0).Children(func() {
+		sDesc(c, p, "最近被拦下，点一下加入白名单", 0)
+		ui.Row(c).Wrap().Gap(sgIconX).Children(func() {
+			for _, r := range rows {
+				label := r.ID
+				if r.Preview != "" {
+					label = "“" + r.Preview + "” — " + r.ID
+				}
+				b := ui.ButtonBase(c.Key("b-"+r.ID)).Padding(sgTextY, sgIconX).Radius(radiusMd).AlignItems(ui.Center).Label(label)
+				if b.Hovered() {
+					b.Background(p.Muted.Alpha(0.8))
+				} else {
+					b.Background(p.Muted)
+				}
+				b.Transition(colorFade(hoverDuration)).Children(func() {
+					ui.Text(c, label).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
+				})
+				if b.Clicked() {
+					chUpdate(&a.sw, brand, key, chAnyList(append(append([]string{}, ids...), r.ID)))
+				}
+			}
+		})
+	})
 }
