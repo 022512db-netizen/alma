@@ -190,7 +190,7 @@ func (e *memEmbed) w7EmbedGroupLogo(name string) (ptype, icon string) {
 func (e *memEmbed) w7EmbedProvIcon(providerID string) string {
 	for _, pr := range e.providers {
 		if pr.ID == providerID {
-			return pr.Icon
+			return provIconFor(pr.ID, pr.Icon, pr.BaseURL)
 		}
 	}
 	return ""

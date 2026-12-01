@@ -627,11 +627,11 @@ func (a *App) provTrigger(c *ui.Context, p *theme.Palette, st *provState, it pro
 	b.Background(bg).Transition(colorFade(hoverDuration))
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 	weight := sbRowWeight(active)
-	var icon string
+	var icon, base string
 	if it.inst != nil {
-		icon = it.inst.Icon
+		icon, base = it.inst.Icon, it.inst.BaseURL
 	}
-	icon = provIconFor(it.id, icon)
+	icon = provIconFor(it.id, icon, base)
 	b.Children(func() {
 		provLogo(c, p, it.ptype, icon, 16.25, p.Foreground.Alpha(0.6))
 		ui.Row(c).Grow(1).MinWidth(0).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
@@ -733,7 +733,7 @@ func provLogo(c *ui.Context, p *theme.Palette, ptype, icon string, size float32,
 	if ptype == "" {
 		return
 	}
-	if ptype == "custom" && icon == provMagpieIconID {
+	if icon == provMagpieIconID {
 		// Magpie's own gateway, not a custom provider borrowing a brand: no "*".
 		ui.Icon(c, provMagpieIcon).Size(size, size).Shrink(0).TextColor(color)
 		return

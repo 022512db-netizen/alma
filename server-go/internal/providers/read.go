@@ -220,14 +220,7 @@ func (s *Service) Models(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 		o.Set("providerId", e.row.Val("id"))
 		o.Set("providerName", e.row.Val("name"))
 		o.Set("providerType", e.typ)
-		// The Magpie preset saved before it carried an icon still shows Magpie's mark.
-		var icon any
-		if v := e.row.Val("icon"); jsonx.Truthy(v) {
-			icon = v
-		} else if e.row.Val("id") == "magpie" {
-			icon = "magpie"
-		}
-		o.Set("providerIcon", icon)
+		o.Set("providerIcon", IconOf(e.row))
 		o.Set("id", e.modelID)
 		name := propOf(e.data, "name")
 		if !jsonx.Truthy(name) {

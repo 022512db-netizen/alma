@@ -782,6 +782,7 @@ import { installedAppIcon, installedAppsSupported, listInstalledApps } from './i
 import { siteIcon } from './site-icon';
 import { getSideChannelToolResult, recordSideChannelToolResult, settleUnfinishedToolPart } from './toolPartSettlement';
 import { uniqueNamesGenerator, adjectives, animals } from 'unique-names-generator';
+import { providerIconOf } from './provider-icon';
 
 /**
  * G18c: the threads the Go server's startup step reset (isGenerating was
@@ -10695,8 +10696,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         providerId: provider.id,
                         providerName: provider.name,
                         providerType: provider.type,
-                        // The Magpie preset saved before it carried an icon still shows Magpie's mark.
-                        providerIcon: provider.icon || (provider.id === 'magpie' ? 'magpie' : null),
+                        providerIcon: providerIconOf(provider),
                         id: modelId,
                         name: displayName,
                         ...(modelData?.description ? { description: modelData.description } : {}),

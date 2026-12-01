@@ -84,7 +84,7 @@ func (a *App) a2PickLoad() {
 					continue
 				}
 				mm := api.Model{ProviderID: p.ID, ProviderName: p.Name, ProviderType: p.Type, ID: m.ID, Name: m.Name}
-				mm.ProviderIcon = p.Icon // w7: ProviderLogo in the pickers
+				mm.ProviderIcon = provIconFor(p.ID, p.Icon, p.BaseURL) // w7: ProviderLogo in the pickers
 				if v := m.Capabilities.Vision; v != nil {
 					mm.Capabilities.Vision = *v
 					if !*v {
