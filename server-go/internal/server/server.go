@@ -543,6 +543,8 @@ func New(cfg Config) *Server {
 	if s.goTurns {
 		tr := turns.New(s.Bridge, s.DB, s.Threads)
 		tr.DataDir, tr.PublicPort = s.cfg.DataDir, s.cfg.PublicPort
+		// G7 (d) step 5: a Node-less turn's tool call starts the lazy child.
+		tr.NeedNode = s.Child.Need
 		tr.ToolCookies = cookieJar.HeaderFor
 		tr.Todos = todoStore.Get
 		// go-bridge(row-reindex): the settle-time search reindex in Go.

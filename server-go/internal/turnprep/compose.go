@@ -69,6 +69,8 @@ type Composed struct {
 	// late are the nativeTools blocks tied to Node's process (lateBlocks)
 	// left out of a composed nativeTools: a call that needs one runs in Node.
 	late []string
+	// ToolShellWhy is why P.ToolShell is nil (toolshell.go).
+	ToolShellWhy string
 	// readTools is historyInGo's readTools.
 	readTools []string
 }
@@ -113,6 +115,7 @@ func Compose(q *Request) *Composed {
 	composeThinkingLedger(q, c)
 	composeOverhead(q, c)
 	composeFinalizeWindow(q, c)
+	composeToolShell(q, c)
 	return c
 }
 

@@ -530,6 +530,10 @@ interface ToolShell {
 /** What /turn/tool runs a tool against: a bridged turn or a shell. */
 type ToolTarget = Pick<BridgedTurn, 'turn' | 'attempt' | 'prepared' | 'controller' | 'aborted' | 'approvalDecisions'>;
 
+function isToolShell(v: ToolShell | BridgeResponse): v is ToolShell {
+    return 'prepared' in v;
+}
+
 /** An idle shell is dropped after this long (Go closes it at the turn's end). */
 const TOOL_SHELL_IDLE_MS = 30 * 60_000;
 
@@ -1603,6 +1607,21 @@ export class GoTurnBridge {
      * shell from the keys Go sent (host.toolShell); later calls reuse it.
      */
     private async shellTool(call: Record<string, unknown> & { turnId: string; toolCallId: string; toolName: string }): Promise<BridgeResponse> {
+        const shell = await this.shellOf(call);
+        if (!isToolShell(shell)) return shell;
+        await this.visitRearview(shell, call.rearview);
+        if (shell.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
+        const touch = () => this.touchShell(shell);
+        touch();
+        return this.execTool(shell, call, touch, () => {});
+    }
+
+    /**
+     * G7 (d) step 5: the shell a call of a turn Go entered runs against (built
+     * from the call's `shell` keys on the first call: a validate or a raw MCP
+     * result may come before any /turn/tool), or the answer when there is none.
+     */
+    private async shellOf(call: Record<string, unknown> & { turnId: string }): Promise<ToolShell | BridgeResponse> {
         let shellP = this.shells.get(call.turnId);
         if (!shellP) {
             const req = goToolShellRequestFromWire(call.shell);
@@ -1616,10 +1635,7 @@ export class GoTurnBridge {
             if (this.shells.get(call.turnId) === shellP) this.shells.delete(call.turnId);
             return { status: 404, body: { error: 'unknown turn' } };
         }
-        if (shell.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
-        const touch = () => this.touchShell(shell);
-        touch();
-        return this.execTool(shell, call, touch, () => {});
+        return shell;
     }
 
     private async buildShell(id: string, req: GoToolShellRequest): Promise<ToolShell | null> {
@@ -1935,7 +1951,7 @@ export class GoTurnBridge {
     }
 
     /** B7: the rearview visits Go queued for its direct MCP calls, before anything else of this call. */
-    private async visitRearview(bt: BridgedTurn, visits: unknown): Promise<void> {
+    private async visitRearview(bt: ToolTarget, visits: unknown): Promise<void> {
         if (!Array.isArray(visits) || visits.length === 0 || !this.host.visitRearview) return;
         try {
             await this.host.runInTurnContext(bt.turn, bt.attempt, bt.prepared, async () => this.host.visitRearview!(visits));
@@ -1954,11 +1970,24 @@ export class GoTurnBridge {
         if (!isRecord(body) || typeof body.turnId !== 'string' || typeof body.toolCallId !== 'string' || typeof body.toolName !== 'string') {
             return { status: 400, body: { error: 'turnId, toolCallId and toolName are required' } };
         }
-        const bt = this.turns.get(body.turnId);
-        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
-        await this.visitRearview(bt, body.rearview);
-        if (bt.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
-        this.touch(bt);
+        const turnId = body.turnId;
+        const live = this.turns.get(turnId);
+        let bt: ToolTarget;
+        if (live) {
+            await this.visitRearview(live, body.rearview);
+            if (live.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
+            this.touch(live);
+            bt = live;
+        } else {
+            // G7 (d) step 5: a direct MCP call of a turn Go entered.
+            if (body.shell === undefined) return { status: 404, body: { error: 'unknown turn' } };
+            const shell = await this.shellOf({ ...body, turnId });
+            if (!isToolShell(shell)) return shell;
+            await this.visitRearview(shell, body.rearview);
+            if (shell.aborted) return { status: 200, body: { aborted: true, error: 'Generation stopped' } };
+            this.touchShell(shell);
+            bt = shell;
+        }
         const { toolCallId, toolName } = body;
         const tool = bt.prepared.selectedTools?.[toolName];
         if (!tool || !this.host.cleanToolResult) {
@@ -1989,8 +2018,15 @@ export class GoTurnBridge {
         if (!isRecord(body) || typeof body.turnId !== 'string' || typeof body.toolName !== 'string') {
             return { status: 400, body: { error: 'turnId and toolName are required' } };
         }
-        const bt = this.turns.get(body.turnId);
-        if (!bt) return { status: 404, body: { error: 'unknown turn' } };
+        let bt: ToolTarget | undefined = this.turns.get(body.turnId);
+        if (!bt) {
+            // G7 (d) step 5: a call of a turn Go entered validates on its shell.
+            if (body.shell === undefined) return { status: 404, body: { error: 'unknown turn' } };
+            const shell = await this.shellOf({ ...body, turnId: body.turnId });
+            if (!isToolShell(shell)) return shell;
+            this.touchShell(shell);
+            bt = shell;
+        }
         const tool = bt.prepared.selectedTools?.[body.toolName];
         if (!tool) return { status: 200, body: { success: true, value: toWire(body.input) } };
         const validated = await safeValidateTypes({ value: body.input, schema: tool.inputSchema });

@@ -130,6 +130,10 @@ type Runner struct {
 	// thread (genreg.Steers): the step check reads it after a fence instead
 	// of asking Node, and the take and the finish carry it to Node's mirror.
 	SteerQueue func(threadID string) []string
+	// NeedNode (G7 (d) step 5), when set, starts the lazy Node child and
+	// waits for it (nodechild.Supervisor.Need): a Node-less turn's tool call
+	// runs on Node's tool shell. nil: Node is not lazy.
+	NeedNode func(ctx context.Context, reason string) error
 	// SteerBodies (B30), when set, is the registry's queue and its bodies
 	// from one read (genreg.SteerSnapshot): the take carries both, and Node
 	// folds Go's bodies.
@@ -897,6 +901,9 @@ type turn struct {
 	// localAbortReason (localbridge.go): a Node-less turn's watchdog reason,
 	// bt.abortReason.
 	localAbortReason string
+	// shellOpen (localbridge.go): a Node-less turn's call reached Node's
+	// tool shell, which the turn's end closes.
+	shellOpen bool
 	// localNotice (localfinish.go): a Node-less automated turn's failure
 	// notice, written between its end state and its generation_error.
 	localNotice js16
@@ -981,6 +988,7 @@ func (t *turn) run() {
 	t.beginLocalRearview()
 	t.startTrace()
 	t.openToolContext()
+	defer t.closeNodeShell()
 	// 4 h of the turn's own time: a card left waiting on the user stops it.
 	stopMax := userwait.AfterActive(maxGenerationTime, t.userWait(), func() {
 		log.Printf("[turns] turn %s exceeded %v, aborting", p.TurnID, maxGenerationTime)

@@ -127,7 +127,117 @@ func TestLocalBridgeKillSwitch(t *testing.T) {
 	}
 }
 
-// The calls only Node answers fail fast, so the runner's fallbacks run.
+// shellBridge is Node's tool shell (G7 (d) step 5): it records the calls.
+type shellBridge struct {
+	noNodeBridge
+	mu     sync.Mutex
+	shells []*nodebridge.TurnToolShell
+	calls  []string
+	closed []string
+}
+
+func (b *shellBridge) got(what string, s *nodebridge.TurnToolShell) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.calls = append(b.calls, what)
+	b.shells = append(b.shells, s)
+}
+func (b *shellBridge) TurnTool(_ context.Context, req nodebridge.TurnToolRequest) (*nodebridge.TurnToolResponse, error) {
+	b.got("tool "+req.ToolName, req.Shell)
+	return &nodebridge.TurnToolResponse{Output: json.RawMessage(`"ok"`)}, nil
+}
+func (b *shellBridge) TurnToolResult(_ context.Context, req nodebridge.TurnToolResultRequest) (*nodebridge.TurnToolResponse, error) {
+	b.got("result "+req.ToolName, req.Shell)
+	return &nodebridge.TurnToolResponse{}, nil
+}
+func (b *shellBridge) TurnValidate(_ context.Context, req nodebridge.TurnValidateRequest) (*nodebridge.TurnValidateResponse, error) {
+	b.got("validate "+req.ToolName, req.Shell)
+	return &nodebridge.TurnValidateResponse{Success: true}, nil
+}
+func (b *shellBridge) TurnShellClose(_ context.Context, turnID string, aborted bool) (bool, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed = append(b.closed, turnID+map[bool]string{true: " aborted", false: ""}[aborted])
+	return true, nil
+}
+
+// Step 5 slice 1: a Node-less turn's tool calls wake Node and run on its
+// tool shell; the turn's end closes it.
+func TestLocalBridgeToolShell(t *testing.T) {
+	tr := nodeLessTurn(t, nil, "")
+	sb := &shellBridge{noNodeBridge: noNodeBridge{t}}
+	tr.r.Bridge = sb
+	var needs []string
+	needErr := error(nil)
+	tr.r.NeedNode = func(_ context.Context, why string) error { needs = append(needs, why); return needErr }
+	shell := &nodebridge.TurnToolShell{ThreadID: "th", Model: "p:m", MessageStorageID: "th--a"}
+	tr.p.ToolShell = shell
+	b := tr.bridge()
+	ctx := context.Background()
+
+	tr.closeNodeShell()
+	if len(sb.closed) != 0 {
+		t.Fatal("no call reached Node: nothing to close", sb.closed)
+	}
+	if _, err := b.TurnValidate(ctx, nodebridge.TurnValidateRequest{TurnID: "tu", ToolName: "Bash"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.TurnTool(ctx, nodebridge.TurnToolRequest{TurnID: "tu", ToolName: "Bash"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.TurnToolResult(ctx, nodebridge.TurnToolResultRequest{TurnID: "tu", ToolName: "mcp__x"}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(sb.calls, ",") != "validate Bash,tool Bash,result mcp__x" {
+		t.Fatal(sb.calls)
+	}
+	for i, s := range sb.shells {
+		if s != shell {
+			t.Fatalf("call %d carried shell %v", i, s)
+		}
+	}
+	if strings.Join(needs, ",") != "go turn validate Bash,go turn tool Bash,go turn tool result mcp__x" {
+		t.Fatal("each call wakes Node first:", needs)
+	}
+	tr.closeNodeShell()
+	tr.closeNodeShell()
+	if strings.Join(sb.closed, ",") != "tu" {
+		t.Fatal("closed once at the end:", sb.closed)
+	}
+
+	// Node does not come up: the call fails, Node's shell is not asked.
+	needErr = errors.New("node did not start")
+	if _, err := b.TurnTool(ctx, nodebridge.TurnToolRequest{TurnID: "tu", ToolName: "Bash"}); !errors.Is(err, needErr) {
+		t.Fatal(err)
+	}
+	if len(sb.calls) != 3 {
+		t.Fatal(sb.calls)
+	}
+	tr.closeNodeShell()
+	if len(sb.closed) != 1 {
+		t.Fatal("no shell opened:", sb.closed)
+	}
+
+	// An aborted turn's close stops its tools still running.
+	needErr = nil
+	if _, err := b.TurnTool(ctx, nodebridge.TurnToolRequest{TurnID: "tu", ToolName: "Bash"}); err != nil {
+		t.Fatal(err)
+	}
+	tr.abort()
+	tr.closeNodeShell()
+	if strings.Join(sb.closed, ",") != "tu,tu aborted" {
+		t.Fatal(sb.closed)
+	}
+
+	// With no shell keys the calls are Node's alone.
+	tr.p.ToolShell = nil
+	if _, err := b.TurnTool(ctx, nodebridge.TurnToolRequest{}); !errors.Is(err, ErrNodeLess) {
+		t.Fatal(err)
+	}
+}
+
+// The calls only Node answers fail fast, so the runner's fallbacks run (a
+// tool call too when Go composed no shell keys).
 func TestLocalBridgeNodeOnly(t *testing.T) {
 	tr := nodeLessTurn(t, nil, "")
 	b := tr.bridge()

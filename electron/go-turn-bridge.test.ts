@@ -2697,4 +2697,30 @@ describe('GoTurnBridge tool shell (G7 step 4)', () => {
         await h.bridge.shellClose({ turnId: 'g2', aborted: true });
         expect((await pending).body).toEqual({ aborted: true, error: 'Generation stopped' });
     });
+
+    it('validates a call and cleans a direct MCP result on the shell, the rearview first (G7 (d) step 5)', async () => {
+        const built: any[] = [];
+        const order: string[] = [];
+        const h = makeHarness({
+            toolShell: async req => {
+                built.push(req);
+                return { turn: makeTurn(req.threadId), attempt: { sentImages: false, messageStorageId: req.messageStorageId, retryReplacementStorageId: null, activeProviderId: 'p1', goDriven: true }, prepared: makePrepared(echoTools()) };
+            },
+            visitRearview: v => order.push(`visit:${JSON.stringify(v)}`),
+            cleanToolResult: (name, result) => {
+                order.push(`clean:${name}`);
+                return { echoed: `[${result}]` };
+            },
+        });
+        expect((await h.bridge.validate({ turnId: 'g4', toolName: 'Echo', input: { text: 'a' } })).status).toBe(404);
+        expect((await h.bridge.validate({ turnId: 'g4', toolName: 'Echo', input: { text: 1 }, shell: shellReq })).body).toMatchObject({ success: false });
+        expect((await h.bridge.validate({ turnId: 'g4', toolName: 'Echo', input: { text: 'a' }, shell: shellReq })).body).toEqual({ success: true, value: { text: 'a', times: 2 } });
+        expect((await h.bridge.toolResult({ turnId: 'g5', toolCallId: 'c1', toolName: 'Echo', input: {}, result: 'raw' })).status).toBe(404);
+        const res = await h.bridge.toolResult({ turnId: 'g4', toolCallId: 'c1', toolName: 'Echo', input: { text: 'a' }, result: 'raw', shell: shellReq, rearview: [{ mark: '✓' }] });
+        expect(res).toEqual({ status: 200, body: { output: { echoed: '[raw]' }, modelOutput: { type: 'text', value: 'echo:[raw]' } } });
+        expect(order).toEqual(['visit:[{"mark":"✓"}]', 'clean:Echo']);
+        expect(built).toHaveLength(1);
+        expect(h.bridge.size).toBe(0);
+        expect(await h.bridge.shellClose({ turnId: 'g4', aborted: true })).toEqual({ status: 200, body: { closed: true } });
+    });
 });

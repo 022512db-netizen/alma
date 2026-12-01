@@ -19300,6 +19300,28 @@ the goldens are byte-identical in go, go-proxy and claim).
       thread Go's registry holds (running or claimed) defers, for the
       Node-less turns of step 5 whose subagents would be Go's to list.
       Test: TestSubagentsLiveIdle.
+    - (f) Step 5 slice 1, a Node-less turn's tools (2026-12-02, Node base
+      e493c7061 + 0.4.1424's bump: go-turn-bridge.ts shellTool/validate/
+      toolResult, server.ts prepareTurnToolShell). localBridge's TurnTool,
+      TurnValidate (past nativeValidate) and TurnToolResult (a direct MCP
+      result's clean) were ErrNodeLess; now each wakes Node
+      (Runner.NeedNode = nodechild.Supervisor.Need) and carries the turn's
+      shell keys (TurnPrepareResponse.ToolShell, json:"-", composed by
+      turnprep/toolshell.go from the composed threadId, messageStorageId,
+      providerId/modelId, effectiveToolKeys, initialActiveTools,
+      effectiveSkillIds, workspace, savedUserMessageId, turnVisionInput
+      and tools, plus the send's model string, data.tools, source and the
+      skills answer's requiredTools; any one not composed leaves it nil
+      with Composed.ToolShellWhy, and the calls stay ErrNodeLess). Node:
+      validate and toolResult with no bridged turn and a `shell` build or
+      reuse it (shellOf, shared with /turn/tool, which now visits the
+      rearview too). The turn's end (run's defer) closes the shell once,
+      aborted when the turn was (its tools still running stop); Node drops
+      a shell Go never closes after 30 min. Still nothing sets NodeLess:
+      next is the idle entry (generate_response on the local hub: the
+      user row, Compose, Runner.Run with NodeLess). Tests:
+      TestLocalBridgeToolShell, TestComposeToolShell, go-turn-bridge.test.ts
+      "validates a call and cleans a direct MCP result on the shell".
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after

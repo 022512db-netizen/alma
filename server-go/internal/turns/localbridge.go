@@ -22,9 +22,12 @@
 //     checks it, the [Watchdog] line, and releaseStoppedTurn's trace
 //     finalize (aborted, fallback source abort); the runner aborts the turn.
 //
-// Still only Node's (ErrNodeLess): TurnTool, TurnToolResult and TurnValidate
-// past nativeValidate (tools, step 3). TurnFinish and the end state are
-// localfinish.go's (step 4).
+// TurnTool, TurnToolResult and TurnValidate past nativeValidate (step 5,
+// slice 1) wake Node (Runner.NeedNode) and run on its tool shell
+// (go-turn-bridge.ts shellOf: the turn's keys, TurnPrepareResponse.ToolShell,
+// ride each call; Node builds the tool set and the turn context once); the
+// turn's end closes the shell. With no ToolShell they are ErrNodeLess.
+// TurnFinish and the end state are localfinish.go's (step 4).
 //
 // Kill switch: ALMA_NODE_GEN_LOCAL_BRIDGE=1 (also ALMA_NODE_GEN_LOCAL_ROW,
 // ALMA_NODE_GEN_OWNER, ALMA_NODE_GEN_REGISTRY): the runner's Bridge.
@@ -201,12 +204,69 @@ func (t *turn) traceAbortReason(finish string) string {
 	return t.localAbortReason
 }
 
-func (localBridge) TurnTool(context.Context, nodebridge.TurnToolRequest) (*nodebridge.TurnToolResponse, error) {
-	return nil, ErrNodeLess
+// TurnTool is GoTurnBridge.tool on the turn's tool shell.
+func (b localBridge) TurnTool(ctx context.Context, req nodebridge.TurnToolRequest) (*nodebridge.TurnToolResponse, error) {
+	shell, err := b.t.nodeShell(ctx, "tool "+req.ToolName)
+	if err != nil {
+		return nil, err
+	}
+	req.Shell = shell
+	return b.t.r.Bridge.TurnTool(ctx, req)
 }
 
-func (localBridge) TurnToolResult(context.Context, nodebridge.TurnToolResultRequest) (*nodebridge.TurnToolResponse, error) {
-	return nil, ErrNodeLess
+// TurnToolResult is GoTurnBridge.toolResult on the turn's tool shell.
+func (b localBridge) TurnToolResult(ctx context.Context, req nodebridge.TurnToolResultRequest) (*nodebridge.TurnToolResponse, error) {
+	shell, err := b.t.nodeShell(ctx, "tool result "+req.ToolName)
+	if err != nil {
+		return nil, err
+	}
+	req.Shell = shell
+	return b.t.r.Bridge.TurnToolResult(ctx, req)
+}
+
+// nodeShell wakes Node for one of the turn's tool calls and returns the
+// shell keys the call carries.
+func (t *turn) nodeShell(ctx context.Context, what string) (*nodebridge.TurnToolShell, error) {
+	shell := t.p.ToolShell
+	if shell == nil || t.r.Bridge == nil {
+		return nil, ErrNodeLess
+	}
+	if need := t.r.NeedNode; need != nil {
+		if err := need(ctx, "go turn "+what); err != nil {
+			return nil, err
+		}
+	}
+	t.mu.Lock()
+	if !t.shellOpen {
+		log.Printf("[local-bridge] turn %s: %s runs on Node's tool shell", t.p.TurnID, what)
+	}
+	t.shellOpen = true
+	t.mu.Unlock()
+	return shell, nil
+}
+
+// closeNodeShell drops the turn's tool shell in Node at its end (an
+// aborted turn's tools still running stop).
+func (t *turn) closeNodeShell() {
+	t.mu.Lock()
+	open := t.shellOpen
+	t.shellOpen = false
+	t.mu.Unlock()
+	if !open {
+		return
+	}
+	c, ok := t.r.Bridge.(interface {
+		TurnShellClose(ctx context.Context, turnID string, aborted bool) (bool, error)
+	})
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
+	defer cancel()
+	if _, err := c.TurnShellClose(ctx, t.p.TurnID, t.isAborted()); err != nil {
+		// Node drops an idle shell after 30 min itself.
+		log.Printf("[local-bridge] turn %s: closing Node's tool shell: %v", t.p.TurnID, err)
+	}
 }
 
 // TurnFinish is finishTurn and finalizeTurn's tail (localfinish.go).
@@ -217,8 +277,14 @@ func (b localBridge) TurnFinish(ctx context.Context, req nodebridge.TurnFinishRe
 	return b.t.localTurnFinish(ctx, b, req), nil
 }
 
-func (localBridge) TurnValidate(context.Context, nodebridge.TurnValidateRequest) (*nodebridge.TurnValidateResponse, error) {
-	return nil, ErrNodeLess
+// TurnValidate is GoTurnBridge.validate on the turn's tool shell.
+func (b localBridge) TurnValidate(ctx context.Context, req nodebridge.TurnValidateRequest) (*nodebridge.TurnValidateResponse, error) {
+	shell, err := b.t.nodeShell(ctx, "validate "+req.ToolName)
+	if err != nil {
+		return nil, err
+	}
+	req.Shell = shell
+	return b.t.r.Bridge.TurnValidate(ctx, req)
 }
 
 // recordRejectionLocal is recordStreamError's recordRejection for a

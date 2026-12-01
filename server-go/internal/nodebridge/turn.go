@@ -552,8 +552,12 @@ type TurnPrepareResponse struct {
 	// side of this turn (the idle entry composed it in Go), so the runner's
 	// Bridge calls are answered in Go and a call only Node can answer
 	// fails with turns.ErrNodeLess. Never on the wire.
-	NodeLess bool       `json:"-"`
-	Tools    []TurnTool `json:"tools,omitempty"`
+	NodeLess bool `json:"-"`
+	// ToolShell (G7 (d) step 5, turnprep/toolshell.go): a Node-less turn's
+	// keys for Node's tool shell, which its tool calls wake Node onto. nil:
+	// Go could not compose them (the turn's calls fail with ErrNodeLess).
+	ToolShell *TurnToolShell `json:"-"`
+	Tools     []TurnTool     `json:"tools,omitempty"`
 
 	// B3 stream settings (GoStreamSettings): the inactivity tiers and the
 	// request headers Node's streamTurn would send.
@@ -626,6 +630,8 @@ type TurnToolResultRequest struct {
 	Input      json.RawMessage `json:"input"`
 	Result     json.RawMessage `json:"result"`
 	Rearview   []RearviewVisit `json:"rearview,omitempty"`
+	// Shell (G7 (d) step 5): a turn Go entered, as on TurnToolRequest.
+	Shell *TurnToolShell `json:"shell,omitempty"`
 }
 
 // TurnValidateRequest (B4) checks a tool call's input against the tool's
@@ -635,6 +641,8 @@ type TurnValidateRequest struct {
 	TurnID   string          `json:"turnId"`
 	ToolName string          `json:"toolName"`
 	Input    json.RawMessage `json:"input"`
+	// Shell (G7 (d) step 5): a turn Go entered, as on TurnToolRequest.
+	Shell *TurnToolShell `json:"shell,omitempty"`
 }
 
 // TurnValidateResponse: Success with the (transformed) Value, or Cause, the
