@@ -65,7 +65,8 @@ final class ScreenLidBarUITests: XCTestCase {
             .allElementsBoundByIndex.map(\.frame).filter { $0.width > 0 && $0.height > 0 }
         let keys = keyFrames.dropFirst().reduce(keyFrames.first ?? .zero) { $0.union($1) }
         XCTAssertGreaterThan(keys.height, 100, "\(tag): no keys (\(keys))")
-        let pad = app.otherElements["screen.trackpad"].frame
+        let padElement = app.otherElements["screen.trackpad"]
+        let pad = padElement.exists ? padElement.frame : .zero
 
         // The bar: one container, at the screen's top edge, every one of
         // its buttons inside it.
@@ -74,10 +75,10 @@ final class ScreenLidBarUITests: XCTestCase {
         let band = bar.frame
         let buttons = bar.buttons.allElementsBoundByIndex.filter { $0.exists && $0.frame.width > 0 }
         let labels = buttons.map(\.label)
-        for want in ["Close", "Mouse mode", "Hide keys"] {
+        for want in ["Close", "Hide keys"] {
             XCTAssertTrue(labels.contains(want), "\(tag): \(want) is not in the bar (\(labels))")
         }
-        XCTAssertGreaterThanOrEqual(buttons.count, 4, "\(tag): the bar holds \(labels)")
+        XCTAssertGreaterThanOrEqual(buttons.count, 2, "\(tag): the bar holds \(labels)")
         for b in buttons {
             XCTAssertTrue(band.insetBy(dx: -0.5, dy: -0.5).contains(b.frame), "\(tag): \(b.label) \(b.frame) outside the bar \(band)")
         }
@@ -107,7 +108,7 @@ final class ScreenLidBarUITests: XCTestCase {
         }
 
         // Nothing on the deck: the bar's buttons are nowhere below the lid.
-        for label in ["Close", "Mouse mode", "Hide keys"] {
+        for label in ["Close", "Hide keys"] {
             for b in app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex where b.isHittable {
                 XCTAssertLessThanOrEqual(b.frame.maxY, keys.minY, "\(tag): \(label) \(b.frame) on the deck")
             }

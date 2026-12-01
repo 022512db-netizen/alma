@@ -132,6 +132,29 @@ enum Theme {
         static let ochre = dyn(0xb07a22, 0xd6a458)
     }
 
+    /// The laptop deck under a folded phone's picture: a pale grey base,
+    /// white keys standing a hair off it; graphite keys on near-black in
+    /// dark. The deck picks its own look (◐ on its strip), so these follow
+    /// the deck's colour scheme, not the app's.
+    enum Deck {
+        static let base = dyn(0xe8e8ed, 0x161619)
+        static let key = dyn(0xffffff, 0x2d2d33)
+        static let keyEdge = dyn(0xcfcfd6, 0x0b0b0d)
+        static let keyDown = dyn(0xc9c9d0, 0x4a4a52)
+        static let legend = dyn(0x1c1c21, 0xededf1)
+        static let onLocked = dyn(0xffffff, 0x17181b)
+        /// The strip's and the dock's round buttons, a step off the base.
+        static let control = dyn(0xffffff, 0x26262b)
+        static let controlFg = dyn(0x45474e, 0xc6c8ce)
+        /// The trackpad standing in for the keys.
+        static let pad = dyn(0xf4f4f7, 0x1f1f23)
+        static let padEdge = dyn(0xd9d9df, 0x2c2c32)
+        static let hint = dyn(0x85858d, 0x8b8b94)
+        /// The mic, the one filled button: graphite, as Alma's primary.
+        static let mic = dyn(0x45474e, 0xc6c8ce)
+        static let onMic = dyn(0xffffff, 0x17181b)
+    }
+
     enum Radius {
         static let bubble: CGFloat = 20
         static let composer: CGFloat = 22

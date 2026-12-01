@@ -14,6 +14,9 @@ struct ScreenLaptopKey: Identifiable, Equatable {
     enum Action: Equatable {
         /// A key in the helper's spelling ("q", "Enter", "up").
         case send(String)
+        /// A whole combo or a system key ("cmd+space", "soundup"), sent
+        /// as it is: the held modifiers neither join it nor let go.
+        case raw(String)
         case modifier(ScreenModifier)
         case fn
     }
@@ -32,11 +35,16 @@ struct ScreenLaptopKey: Identifiable, Equatable {
     var repeats = false
     /// A word (esc, tab), set smaller than a character.
     var word = false
+    /// The function row's: a shorter key, a symbol on it.
+    var top = false
 
     /// What a press sends, or nil for a modifier.
     func name(fn: Bool) -> String? {
-        guard case .send(let key) = action else { return nil }
-        return fn ? (fnKey ?? key) : key
+        switch action {
+        case .send(let key): fn ? (fnKey ?? key) : key
+        case .raw(let combo): combo
+        default: nil
+        }
     }
 
     func caption(fn: Bool, shift: Bool) -> String {
@@ -83,10 +91,44 @@ enum ScreenLaptopKeys {
         [ScreenLaptopKey(id: "tab", label: "tab", action: .send("Tab"), width: 1.5, word: true)]
             + letters("qwertyuiop") + [char("[", "{"), char("]", "}"), char("\\", "|")]
 
+    private static let homeKeys = letters("asdfghjkl") + [char(";", ":"), char("'", "\"")]
+        + [ScreenLaptopKey(id: "return", label: "return", action: .send("Enter"), width: 1.75, symbol: "return")]
+
+    /// esc where caps lock is, when there is no function row to hold it.
     static let home: [ScreenLaptopKey] =
-        [ScreenLaptopKey(id: "esc", label: "esc", action: .send("Escape"), width: 1.75, word: true)]
-            + letters("asdfghjkl") + [char(";", ":"), char("'", "\"")]
-            + [ScreenLaptopKey(id: "return", label: "return", action: .send("Enter"), width: 1.75, symbol: "return")]
+        [ScreenLaptopKey(id: "esc", label: "esc", action: .send("Escape"), width: 1.75, word: true)] + homeKeys
+
+    /// Under a function row (esc there): caps lock, as on a laptop.
+    static let homeCaps: [ScreenLaptopKey] =
+        [ScreenLaptopKey(id: "caps", label: "caps", action: .send("capslock"), width: 1.75, word: true)] + homeKeys
+
+    private static func system(_ id: String, _ symbol: String, _ send: String, _ label: String,
+                               width: CGFloat = 1.3, repeats: Bool = false) -> ScreenLaptopKey {
+        ScreenLaptopKey(id: id, label: label, action: .raw(send), width: width, symbol: symbol, repeats: repeats, top: true)
+    }
+
+    /// The Mac's top row, as its own keyboard has it: esc, Mission
+    /// Control, the apps grid, Spotlight, the screenshot tool, media and
+    /// sound (the helper sends what has no key code as the system's own
+    /// key events, RemoteControl.mediaKeys).
+    static let functionMac: [ScreenLaptopKey] = [
+        ScreenLaptopKey(id: "esc", label: "esc", action: .send("Escape"), width: 1.5, word: true, top: true),
+        system("mission", "rectangle.3.group", "missioncontrol", String(localized: "Mission Control")),
+        system("apps", "square.grid.3x3", "launchpad", String(localized: "Apps")),
+        system("spotlight", "magnifyingglass", "cmd+space", String(localized: "Spotlight")),
+        system("screenshot", "camera.viewfinder", "cmd+shift+5", String(localized: "Screenshot")),
+        system("previous", "backward.fill", "previous", String(localized: "Previous Track")),
+        system("play", "playpause.fill", "play", String(localized: "Play/Pause")),
+        system("next", "forward.fill", "next", String(localized: "Next Track")),
+        system("mute", "speaker.slash.fill", "mute", String(localized: "Mute")),
+        system("volumeDown", "speaker.wave.1.fill", "sounddown", String(localized: "Volume Down"), repeats: true),
+        system("volumeUp", "speaker.wave.3.fill", "soundup", String(localized: "Volume Up"), repeats: true),
+    ]
+
+    /// Another computer's: esc and F1–F12.
+    static let functionPlain: [ScreenLaptopKey] =
+        [ScreenLaptopKey(id: "esc", label: "esc", action: .send("Escape"), width: 1.5, word: true, top: true)]
+            + (1...12).map { ScreenLaptopKey(id: "f\($0)", label: "F\($0)", action: .send("f\($0)"), width: 13.0 / 12, word: true, top: true) }
 
     static let bottom: [ScreenLaptopKey] =
         [mod(.shift, "shift", width: 2.25)] + letters("zxcvbnm") + [char(",", "<"), char(".", ">"), char("/", "?")]
@@ -112,6 +154,11 @@ enum ScreenLaptopKeys {
 
     static let rows: [[ScreenLaptopKey]] = [numbers, top, home, bottom, space]
 
+    /// The rows the deck shows: under a function row when it has one.
+    static func rows(function: Bool, mac: Bool) -> [[ScreenLaptopKey]] {
+        function ? [mac ? functionMac : functionPlain, numbers, top, homeCaps, bottom, space] : rows
+    }
+
     /// The row's width in key widths (the arrows counted on the last).
     static func units(_ row: [ScreenLaptopKey]) -> CGFloat {
         row.reduce(0) { $0 + $1.width } + (row == space ? arrowsWidth : 0)
@@ -120,41 +167,57 @@ enum ScreenLaptopKeys {
 
 // MARK: - Metrics
 
-/// How big the keys are in the bottom half, and whether a trackpad fits
-/// under them.
+/// How the deck shares the bottom half: the control strip at its top, the
+/// keys (or the trackpad standing in for them) and the dock at its bottom.
 struct ScreenLaptopMetrics: Equatable {
     var keyHeight: CGFloat
+    /// The function row's keys, shorter than the rest.
+    var functionHeight: CGFloat
     var spacing: CGFloat
     /// One key width plus its spacing.
     var unit: CGFloat
     var keyboardWidth: CGFloat
     var top: CGFloat
+    /// The control strip's height; 0 on a half too short for it.
+    var strip: CGFloat
+    var dock: CGFloat
     var gap: CGFloat
-    var trackpad: CGSize?
-
-    static let rows: CGFloat = 5
+    /// The keys' room, which the trackpad takes in their place.
+    var area: CGSize
+    /// The function row is there.
+    var function: Bool
 
     init(size: CGSize) {
         let narrow = size.width < 500
-        spacing = narrow ? 5 : 7
-        let side: CGFloat = narrow ? 4 : 12
+        spacing = narrow ? 5 : 6
+        let side: CGFloat = narrow ? 4 : 10
         keyboardWidth = max(0, min(size.width - 2 * side, ScreenLaptopKeys.rowUnits * 72))
         unit = (keyboardWidth + spacing) / ScreenLaptopKeys.rowUnits
-        top = 8
-        gap = 10
-        let room = max(0, size.height - top - 8)
-        let rowsSpacing = (Self.rows - 1) * spacing
-        if room >= 250 {
-            keyHeight = min(max((room * 0.66 - rowsSpacing) / Self.rows, 30), 54)
-            let keys = keyHeight * Self.rows + rowsSpacing
-            let left = room - keys - gap
-            if left >= 56 {
-                let width = min(keyboardWidth, max(220, keyboardWidth * 0.55))
-                trackpad = CGSize(width: width, height: min(left, width * 0.62))
-            }
+        top = 6
+        gap = 8
+        let roomy = size.height >= 300
+        strip = roomy ? min(max((size.height * 0.075).rounded(), 28), 34) : 0
+        // A short half keeps only the keys: the picture is the trackpad there.
+        dock = roomy ? min(max((size.height * 0.115).rounded(), 40), 52) : 0
+        let bottom: CGFloat = roomy ? 6 : 0
+        let keysRoom = max(0, size.height - top - (strip > 0 ? strip + gap : 0) - (dock > 0 ? gap + dock : 0) - bottom)
+        area = CGSize(width: keyboardWidth, height: keysRoom)
+        let withRow = (keysRoom - 5 * spacing) / (5 + Self.functionScale)
+        if roomy, withRow >= 28 {
+            function = true
+            keyHeight = min(withRow, 54)
         } else {
-            keyHeight = min(max((room - rowsSpacing) / Self.rows, 20), 54)
+            function = false
+            keyHeight = min(max((keysRoom - 4 * spacing) / 5, 16), 54)
         }
+        functionHeight = function ? (keyHeight * Self.functionScale).rounded(.down) : 0
+    }
+
+    static let functionScale: CGFloat = 0.72
+
+    /// The keys' height, every row and the spacing between.
+    var keysHeight: CGFloat {
+        keyHeight * 5 + spacing * 4 + (function ? functionHeight + spacing : 0)
     }
 
     func width(_ units: CGFloat) -> CGFloat { units * unit - spacing }
@@ -167,6 +230,8 @@ struct ScreenLaptopKeyboard: View {
     let metrics: ScreenLaptopMetrics
     /// Lit up, row by row from the hinge (see ScreenLaptopBacklight).
     var lit = true
+    /// The first row's place in that order (the deck's strip is before it).
+    var orderBase = 0
 
     /// fn, held the way the bar holds ⌘ ⌃ ⌥ ⇧.
     @State private var fn: ScreenModifiers.Hold?
@@ -175,13 +240,14 @@ struct ScreenLaptopKeyboard: View {
 
     var body: some View {
         let m = metrics
+        let rows = ScreenLaptopKeys.rows(function: m.function, mac: live.mediaKeysOffered)
         VStack(spacing: m.spacing) {
-            ForEach(Array(ScreenLaptopKeys.rows.enumerated()), id: \.offset) { i, row in
+            ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
                 HStack(spacing: m.spacing) {
-                    ForEach(row) { k in cap(k, height: m.keyHeight) }
-                    if i == ScreenLaptopKeys.rows.count - 1 { arrows }
+                    ForEach(row) { k in cap(k, height: k.top ? m.functionHeight : m.keyHeight) }
+                    if i == rows.count - 1 { arrows }
                 }
-                .modifier(ScreenLaptopBacklight(lit: lit, order: i))
+                .modifier(ScreenLaptopBacklight(lit: lit, order: orderBase + i))
             }
         }
         .frame(width: m.keyboardWidth)
@@ -208,7 +274,7 @@ struct ScreenLaptopKeyboard: View {
         let hold: ScreenModifiers.Hold? = switch k.action {
         case .modifier(let mod): live.modifiers.hold(mod)
         case .fn: fn
-        case .send: nil
+        case .send, .raw: nil
         }
         let caption = k.caption(fn: fnOn, shift: shift)
         return ScreenLaptopKeyCap(width: metrics.width(k.width), height: height, hold: hold,
@@ -216,7 +282,7 @@ struct ScreenLaptopKeyboard: View {
                                   onPress: { press(k) }, onRepeat: { repeatCombo(k) }) {
             if let glyph = k.glyph(fn: fnOn) {
                 Image(systemName: glyph)
-                    .font(.system(size: min(height * 0.36, 16), weight: .medium))
+                    .font(.system(size: k.top ? min(height * 0.42, 14) : min(height * 0.36, 16), weight: .medium))
             } else {
                 Text(caption)
                     .font(.system(size: Self.captionSize(caption, word: k.word, width: metrics.width(k.width), height: height),
@@ -241,6 +307,7 @@ struct ScreenLaptopKeyboard: View {
         switch k.action {
         case .modifier(let mod): mod.name
         case .fn: "fn"
+        case .raw: k.label
         case .send:
             switch k.id {
             case "space": String(localized: "Space")
@@ -268,6 +335,9 @@ struct ScreenLaptopKeyboard: View {
             pending[k.id] = live.modifiers.isActive ? RemoteKeyMap.join(name, adding: live.modifiers.held) : name
             live.key(name)
             if fn == .once { fn = nil }
+        case .raw(let combo):
+            pending[k.id] = combo
+            live.rawKey(combo)
         }
     }
 
@@ -298,9 +368,11 @@ private struct ScreenLaptopKeyCap<Label: View>: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: min(7, height * 0.2), style: .continuous)
         label()
-            .foregroundStyle(hold == .locked ? Color.white : hold == .once ? Theme.accent : Theme.Text.primary)
+            .foregroundStyle(hold == .locked ? Theme.Deck.onLocked : hold == .once ? Theme.accent : Theme.Deck.legend)
             .frame(width: max(0, width), height: max(0, height))
             .background {
+                // A key stands a hair off the deck: its lower edge, no blur.
+                shape.fill(Theme.Deck.keyEdge).offset(y: 1)
                 shape.fill(fill)
             }
             .overlay {
@@ -333,11 +405,11 @@ private struct ScreenLaptopKeyCap<Label: View>: View {
     }
 
     private var fill: Color {
-        if down { return Theme.Text.primary.opacity(0.32) }
+        if down { return Theme.Deck.keyDown }
         switch hold {
         case .locked: return Theme.accent
         case .once: return Theme.accent.opacity(0.16)
-        case nil: return Theme.Surface.composer
+        case nil: return Theme.Deck.key
         }
     }
 

@@ -15,6 +15,9 @@ struct AlmaApp: App {
         // A screen test starts with the keys shut, whatever the last run left.
         if ProcessInfo.processInfo.environment.keys.contains(where: { $0.hasPrefix("ALMA_DEV_SCREEN") }) {
             UserDefaults.standard.removeObject(forKey: "screen.keysShown")
+            // And the laptop's deck at its keys, in the page's look.
+            UserDefaults.standard.removeObject(forKey: "screen.deckMode")
+            UserDefaults.standard.removeObject(forKey: "screen.deckLook")
         }
         // A saved theme to start from (AppearanceUITests), as written by
         // the picker: not the launch-argument domain, which would pin it.

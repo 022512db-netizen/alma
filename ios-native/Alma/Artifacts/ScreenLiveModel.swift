@@ -307,6 +307,8 @@ final class ScreenLiveModel: Identifiable {
     private(set) var phoneDisplayOffered = false
     /// The picture is that display.
     private(set) var phoneDisplayShown = false
+    /// The Mac takes the top row's sound, brightness and media keys.
+    private(set) var mediaKeysOffered = false
     /// The room last told the Mac to make its display at ("Fit to phone
     /// screen"): what the picture's container measured, less the bars.
     private(set) var phoneCanvasTold: CGSize?
@@ -835,7 +837,7 @@ final class ScreenLiveModel: Identifiable {
     func requestWindows() {
         guard windowsSupported else { return }
         #if DEBUG
-        if DevFlags.screenWindows != "" { debugDeliverWindows(); return }
+        if DevFlags.screenWindows != "" || (DevFlags.screenMouse != "" && socket == nil) { debugDeliverWindows(); return }
         #endif
         windowsLoading = true
         windowsError = nil
@@ -1127,7 +1129,7 @@ final class ScreenLiveModel: Identifiable {
         connected = true
         var status: JSONValue = [
             "type": "status", "bound": true, "width": 1512, "height": 982, "displayId": 1,
-            "windows": true, "mode": "jpeg",
+            "windows": true, "mode": "jpeg", "mediaKeys": true,
             "displays": [
                 ["id": 1, "name": "Built-in Retina Display", "width": 1512, "height": 982, "primary": true],
                 ["id": 2, "name": "Studio Display", "width": 2560, "height": 1440],
@@ -1330,6 +1332,7 @@ final class ScreenLiveModel: Identifiable {
             let wasShown = phoneDisplayShown
             phoneDisplayOffered = json["phoneDisplay"]?.bool != nil
             phoneDisplayShown = json["phoneDisplay"]?.bool ?? false
+            mediaKeysOffered = json["mediaKeys"]?.bool ?? false
             if let w = json["width"]?.double, let h = json["height"]?.double, w > 0, h > 0 {
                 displaySize = CGSize(width: w, height: h)
             }
@@ -2177,6 +2180,12 @@ final class ScreenLiveModel: Identifiable {
         let combo = modifiers.isActive ? RemoteKeyMap.join(name, adding: modifiers.held) : name
         modifiers.consume()
         send(["type": "key", "key": .string(combo)])
+    }
+
+    /// Bring an app's window to the front, the whole desktop shown (the
+    /// laptop's dock of apps).
+    func focus(window id: Int) {
+        sendOnSocket(["type": "focus_window", "id": .number(Double(id))])
     }
 
     /// Show another of the monitor's workspaces (Hyprland, Sway).

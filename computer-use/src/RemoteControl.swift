@@ -178,7 +178,36 @@ enum RemoteControl {
 
     // MARK: - Keyboard
 
+    /// The top row's keys that have no key code: sound, brightness and
+    /// media go to the system as NX_SYSDEFINED events (ev_keymap.h's
+    /// NX_KEYTYPE_*), as the Mac's own keyboard sends them.
+    static let mediaKeys: [String: Int] = [
+        "soundup": 0, "sounddown": 1, "brightnessup": 2, "brightnessdown": 3,
+        "mute": 7, "play": 16, "next": 17, "previous": 18,
+    ]
+
+    /// The top row's keys that open a part of the system: Mission Control
+    /// and the apps grid (Apps on macOS 26, Launchpad before it), opened as
+    /// the apps they are. Their key codes are the Apple keyboard's own and
+    /// nothing a synthetic key event is sure to reach.
+    static let systemApps: [String: [String]] = [
+        "missioncontrol": ["/System/Applications/Mission Control.app"],
+        "launchpad": ["/System/Applications/Apps.app", "/System/Applications/Launchpad.app"],
+    ]
+
     static func key(_ combo: String) throws {
+        if let code = mediaKeys[combo.lowercased()] {
+            lock.lock(); defer { lock.unlock() }
+            media(code)
+            return
+        }
+        if let paths = systemApps[combo.lowercased()] {
+            guard let path = paths.first(where: { FileManager.default.fileExists(atPath: $0) }) else {
+                throw CUError.actionUnsupported("\(combo) on this Mac")
+            }
+            NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: NSWorkspace.OpenConfiguration())
+            return
+        }
         let parsed = try KeyParser.parse(combo)
         lock.lock(); defer { lock.unlock() }
         if passwordEntry {
@@ -469,6 +498,19 @@ enum RemoteControl {
     }
 
     // MARK: - Posting
+
+    private static func media(_ code: Int) {
+        for down in [true, false] {
+            let state = down ? 0xA : 0xB
+            guard let ev = NSEvent.otherEvent(
+                with: .systemDefined, location: .zero,
+                modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(state << 8)),
+                timestamp: 0, windowNumber: 0, context: nil, subtype: 8,
+                data1: (code << 16) | (state << 8), data2: -1),
+                let cg = ev.cgEvent else { continue }
+            post(cg)
+        }
+    }
 
     private static func post(_ event: CGEvent) {
         event.setIntegerValueField(.eventSourceUserData, value: AlmaSyntheticEventSentinel)

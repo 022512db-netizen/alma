@@ -169,11 +169,13 @@ struct ScreenFullView: View {
                         .zIndex(1)
                 }
                 ScreenLaptopLayout(live: live, folded: shownLaptop, progress: progress, origin: origin,
-                                   deckShown: deckShown, deckReady: deckReady, lit: lit, zoom: zoom.scale,
+                                   deckShown: deckShown, deckReady: deckReady, lit: lit, zoom: $zoom,
                                    fills: !(shownLaptop || deckShown), underTop: barTop,
                                    restBottom: padWanted ? nil : restBottom,
                                    barInLid: barOnLid,
-                                   onRooms: { rooms = $0 }) {
+                                   onRooms: { rooms = $0 },
+                                   onLeave: { Haptics.selection(); laptopChoice = false },
+                                   onClose: close) {
                     content.opacity(pictureOpacity)
                 } bar: { lidBar }
             }
@@ -623,10 +625,9 @@ struct ScreenFullView: View {
                 deckStatus.layoutPriority(1)
             }
             Spacer(minLength: 8)
+            // The deck has the rest: the trackpad, the mic, settings.
             HStack(spacing: 6) {
                 targetControlCompact
-                if live.bound { ScreenMouseModeButton(live: live, floating: true) }
-                micButton
                 keysButton
             }
         }

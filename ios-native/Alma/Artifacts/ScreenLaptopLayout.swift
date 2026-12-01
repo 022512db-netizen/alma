@@ -470,8 +470,9 @@ struct ScreenLaptopLayout<Screen: View, Bar: View>: View {
     /// as the fold starts, they would cost the hand its first frames.
     var deckReady = false
     let lit: Bool
-    /// The picture's zoom (it widens the box the picture shows through).
-    let zoom: CGFloat
+    /// The picture's zoom (it widens the box the picture shows through);
+    /// the deck's zoom pad and trackpad pinch change it.
+    @Binding var zoom: PageZoom
     /// Unfolded, the picture's room is the whole page under the top bar,
     /// edge to edge: the keys bar floats over its bottom as glass, and the
     /// picture keeps above where the bar rests (`restBottom`).
@@ -485,6 +486,9 @@ struct ScreenLaptopLayout<Screen: View, Bar: View>: View {
     /// The page's bar is in the lid's top band (`bar`), folded.
     var barInLid = false
     var onRooms: (ScreenLaptopRooms) -> Void = { _ in }
+    /// The deck's settings menu: back to the page's own layout, or close it.
+    var onLeave: () -> Void = {}
+    var onClose: () -> Void = {}
     @ViewBuilder let screen: () -> Screen
     @ViewBuilder let bar: () -> Bar
 
@@ -545,12 +549,13 @@ struct ScreenLaptopLayout<Screen: View, Bar: View>: View {
             let open = ScreenStage.rested(ScreenStage.open(room, maxY: global.minY + room.height, underTop: folded ? nil : underTop),
                                           top: global.minY, restBottom: rest)
             let laid = Self.picture(aspect, room: open, steady: ScreenStage.rested(stageSteady, top: global.minY, restBottom: rest),
-                                    zoom: zoom, width: room.width)
-            let full = folded ? Self.picture(aspect, room: fullRoom, steady: fullRoom, zoom: zoom) : laid
-            let lid = Self.picture(aspect, room: lidRoom, steady: lidRoom, zoom: zoom).offsetBy(dx: 0, dy: area.picture.minY)
+                                    zoom: zoom.scale, width: room.width)
+            let full = folded ? Self.picture(aspect, room: fullRoom, steady: fullRoom, zoom: zoom.scale) : laid
+            let lid = Self.picture(aspect, room: lidRoom, steady: lidRoom, zoom: zoom.scale).offsetBy(dx: 0, dy: area.picture.minY)
+            let lidFit = ScreenStage.layout(aspect, room: lidRoom, steady: lidRoom, scale: 1).fit
             let from = origin.map { $0.offsetBy(dx: -global.minX, dy: -global.minY) } ?? full
             let metrics = ScreenLaptopMetrics(size: deck.size)
-            let keysTop = deck.minY + metrics.top
+            let keysTop = deck.minY + metrics.top + (metrics.strip > 0 ? metrics.strip + metrics.gap : 0)
             let deckBottom = folded ? g.safeAreaInsets.bottom : deckInset
             let clear = from.maxY <= keysTop || from.maxY <= lid.maxY
                 ? 0 : (from.maxY - keysTop) / (from.maxY - lid.maxY)
@@ -575,8 +580,9 @@ struct ScreenLaptopLayout<Screen: View, Bar: View>: View {
                 }
                 #endif
                 if deckShown || deckReady {
-                    ScreenLaptopDeck(live: live, picture: lid.size, bottomInset: deckBottom,
-                                     lit: lit && deckShown)
+                    ScreenLaptopDeck(live: live, picture: lidFit, bottomInset: deckBottom,
+                                     lit: lit && deckShown, zoom: $zoom, lidRoom: lidRoom, aspect: aspect,
+                                     onLeave: onLeave, onClose: onClose)
                         .frame(width: deck.width, height: deck.height)
                         .offset(x: deck.minX, y: deck.minY)
                         .opacity(deckShown ? 1 : 0)
@@ -675,35 +681,6 @@ struct ScreenLaptopLayout<Screen: View, Bar: View>: View {
     }
 }
 
-/// The bottom half: the keyboard, and the trackpad below it when there is
-/// room (a short half keeps only the keys; the picture is a trackpad too).
-/// They light up like a backlight: row by row from the hinge, the trackpad
-/// last; they go dark together.
-private struct ScreenLaptopDeck: View {
-    let live: ScreenLiveModel
-    let picture: CGSize
-    let bottomInset: CGFloat
-    let lit: Bool
-
-    var body: some View {
-        GeometryReader { g in
-            let m = ScreenLaptopMetrics(size: CGSize(width: g.size.width, height: max(0, g.size.height - bottomInset)))
-            VStack(spacing: m.gap) {
-                ScreenLaptopKeyboard(live: live, metrics: m, lit: lit)
-                if let pad = m.trackpad {
-                    ScreenLaptopTrackpad(live: live, picture: picture)
-                        .frame(width: pad.width, height: pad.height)
-                        .modifier(ScreenLaptopBacklight(lit: lit, order: ScreenLaptopKeys.rows.count))
-                        .accessibilityHidden(!lit)
-                }
-            }
-            .padding(.top, m.top)
-            .frame(width: g.size.width, alignment: .top)
-            .allowsHitTesting(lit)
-        }
-    }
-}
-
 /// One row of the deck lighting up (strong ease-out from a touch smaller,
 /// `order` rows behind the first) or going dark (all together, quicker).
 /// With Reduce Motion it only fades.
@@ -731,27 +708,65 @@ struct ScreenLaptopBacklight: ViewModifier {
 /// right-click and slide to scroll, hold then slide drags.
 struct ScreenLaptopTrackpad: View {
     let live: ScreenLiveModel
-    /// The picture as laid out above: the strip moves the pointer as far
-    /// as the same stroke on the picture would.
+    /// The picture as laid out above at 1×: the pad moves the pointer as
+    /// far as the same stroke on the picture would.
     let picture: CGSize
+    /// The lid's zoom: a pinch on the pad zooms the picture.
+    var zoom: Binding<PageZoom> = .constant(PageZoom())
+    /// What the pad does, faintly, in its middle.
+    var hint: String?
+    /// Two fingers sliding, in place of a scroll (the zoom pad).
+    var onScroll: ((CGVector) -> Void)?
+    /// Back to 1×, offered while zoomed in.
+    var onReset: (() -> Void)?
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .fill(Theme.Surface.composer.opacity(0.55))
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .fill(Theme.Deck.pad)
             .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Theme.Surface.separator.opacity(0.6), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Theme.Deck.padEdge, lineWidth: 1)
+            }
+            .overlay {
+                if let hint {
+                    Text(hint)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Deck.hint)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                        .allowsHitTesting(false)
+                }
             }
             .overlay {
                 GeometryReader { g in
-                    PageTouchSurface(size: picture, pageSize: live.displaySize, zoom: .constant(PageZoom()),
+                    PageTouchSurface(size: picture, pageSize: live.displaySize, zoom: zoom,
                                      viewport: g.size, longPress: true, pointer: { live.cursor }) { event in
-                        Self.handle(event, live: live)
+                        if case .scroll(_, let by) = event, let onScroll {
+                            onScroll(by)
+                        } else {
+                            Self.handle(event, live: live)
+                        }
                     }
                 }
             }
+            .overlay(alignment: .bottom) {
+                if let onReset {
+                    Button(action: onReset) {
+                        Text(verbatim: "1×")
+                            .font(.footnote.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Theme.Deck.legend)
+                            .padding(.horizontal, 12)
+                            .frame(height: 28)
+                            .background(Theme.Deck.control, in: Capsule())
+                    }
+                    .buttonStyle(.pressable)
+                    .padding(.bottom, 10)
+                    .accessibilityLabel("Actual Size")
+                    .accessibilityIdentifier("laptop.zoomReset")
+                }
+            }
             .overlay(alignment: .trailing) {
-                if picture.width > 0 {
+                if picture.width > 0, onScroll == nil {
                     ScreenScrollStrip(live: live, k: live.displaySize.width / picture.width)
                 }
             }

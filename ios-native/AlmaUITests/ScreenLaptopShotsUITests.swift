@@ -37,17 +37,19 @@ final class ScreenLaptopShotsUITests: XCTestCase {
         let esc = app.buttons["laptop.key.esc"]
         XCTAssertLessThanOrEqual(stage.frame.maxY, app.buttons["laptop.key.`"].frame.minY + 1,
                                  "the screen runs into the keys (\(stage.frame))")
-        let pad = app.otherElements["screen.trackpad"]
-        if pad.exists {
-            XCTAssertLessThanOrEqual(app.buttons["laptop.key.space"].frame.maxY, pad.frame.minY + 1)
-            XCTAssertLessThanOrEqual(pad.frame.maxY, app.windows.firstMatch.frame.maxY)
-            // The deck is the keys and the trackpad only: the page's bar
-            // is in the lid's top band (ScreenLidBarUITests).
-            let close = try XCTUnwrap(app.buttons.matching(NSPredicate(format: "label == 'Close'"))
-                .allElementsBoundByIndex.first { $0.isHittable }, "no Close")
-            XCTAssertLessThanOrEqual(close.frame.maxY, app.buttons["laptop.key.`"].frame.minY, "Close is on the deck (\(close.frame))")
-        }
         XCTAssertTrue(esc.exists)
+        // The deck: the strip above the keys, the dock below them.
+        let settings = app.buttons["laptop.settings"]
+        let modeSwitch = app.buttons["laptop.modeSwitch"]
+        let window = app.windows.firstMatch.frame
+        if modeSwitch.exists {
+            XCTAssertLessThanOrEqual(settings.frame.maxY, app.buttons["laptop.key.`"].frame.minY + 1, "the strip \(settings.frame) is not above the keys")
+            XCTAssertGreaterThanOrEqual(modeSwitch.frame.minY, app.buttons["laptop.key.space"].frame.maxY - 1, "the dock is not under the keys")
+            XCTAssertLessThanOrEqual(modeSwitch.frame.maxY, window.maxY)
+            let deckMid = (settings.frame.minX + app.buttons["laptop.look"].frame.maxX) / 2
+            XCTAssertEqual(modeSwitch.frame.midX, deckMid, accuracy: 2, "Trackpad is not in the dock's middle")
+            XCTAssertEqual(modeSwitch.label, "Trackpad")
+        }
 
         // ⇧ latches for one key, as the bar's does.
         XCTAssertEqual(one.label, "1")
@@ -63,6 +65,39 @@ final class ScreenLaptopShotsUITests: XCTestCase {
         save("laptop-3-fn")
         one.tap()
         XCTAssertEqual(one.label, "1")
+
+        guard modeSwitch.exists else { return }
+        // Trackpad: it takes the keys' place, and the pill says Keyboard.
+        let keysFrame = app.buttons["laptop.key.q"].frame
+        modeSwitch.tap()
+        sleep(1)
+        save("laptop-4-trackpad-tapped")
+        let pad = app.descendants(matching: .any)["screen.trackpad"]
+        XCTAssertTrue(pad.waitForExistence(timeout: 5), "no trackpad: \(modeSwitch.label) \(modeSwitch.frame) \(app.debugDescription.split(separator: "\n").filter { $0.contains("trackpad") || $0.contains("Trackpad") || $0.contains("Keyboard") }.joined(separator: " | "))")
+        sleep(1)
+        XCTAssertFalse(app.buttons["laptop.key.q"].isHittable, "the keys stayed under the trackpad")
+        XCTAssertLessThanOrEqual(pad.frame.minY, keysFrame.minY, "the trackpad \(pad.frame) is not where the keys were")
+        XCTAssertEqual(modeSwitch.label, "Keyboard")
+        save("laptop-4-trackpad")
+        // Zoom: its own pad; tapped again, back to the trackpad.
+        app.buttons["laptop.zoom"].tap()
+        sleep(1)
+        XCTAssertTrue(pad.exists, "no zoom pad")
+        save("laptop-5-zoom")
+        app.buttons["laptop.zoom"].tap()
+        // The deck's own look.
+        app.buttons["laptop.look"].tap()
+        sleep(1)
+        save("laptop-6-look")
+        let volume = app.buttons["laptop.volume"]
+        if volume.exists {
+            volume.tap()
+            XCTAssertTrue(app.buttons["laptop.volume.up"].waitForExistence(timeout: 3), "volume did not open")
+            save("laptop-7-volume")
+        }
+        app.buttons["laptop.look"].tap()
+        modeSwitch.tap()
+        XCTAssertTrue(app.buttons["laptop.key.q"].waitForExistence(timeout: 5), "the keys did not come back")
     }
 
     /// Folded while the Screen tab shows in the sheet (not the full page):

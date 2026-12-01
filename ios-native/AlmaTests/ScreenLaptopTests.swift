@@ -44,13 +44,13 @@ final class ScreenLaptopTests: XCTestCase {
     }
 
     func testEveryRowIsAsWideAsTheKeyboard() {
-        for row in ScreenLaptopKeys.rows {
-            XCTAssertEqual(ScreenLaptopKeys.units(row), ScreenLaptopKeys.rowUnits, "\(row.map(\.id))")
+        for row in ScreenLaptopKeys.rows(function: true, mac: true) + [ScreenLaptopKeys.functionPlain, ScreenLaptopKeys.home] {
+            XCTAssertEqual(ScreenLaptopKeys.units(row), ScreenLaptopKeys.rowUnits, accuracy: 0.0001, "\(row.map(\.id))")
         }
     }
 
     func testKeyIDsAreUnique() {
-        let ids = ScreenLaptopKeys.rows.flatMap { $0.map(\.id) }
+        let ids = ScreenLaptopKeys.rows(function: true, mac: true).flatMap { $0.map(\.id) }
             + [ScreenLaptopKeys.left, ScreenLaptopKeys.up, ScreenLaptopKeys.down, ScreenLaptopKeys.right].map(\.id)
         XCTAssertEqual(Set(ids).count, ids.count)
     }
@@ -114,19 +114,52 @@ final class ScreenLaptopTests: XCTestCase {
         XCTAssertEqual(m.hold(.cmd), .locked)
     }
 
-    func testDuoHalfGetsKeysAndATrackpad() {
+    func testDuoHalfGetsTheWholeDeck() {
         let m = ScreenLaptopMetrics(size: CGSize(width: 669, height: 450))
-        XCTAssertNotNil(m.trackpad)
+        XCTAssertTrue(m.function)
+        XCTAssertGreaterThan(m.strip, 0)
+        XCTAssertGreaterThan(m.dock, 0)
         XCTAssertGreaterThanOrEqual(m.keyHeight, 30)
+        XCTAssertLessThan(m.functionHeight, m.keyHeight)
         XCTAssertEqual(m.width(ScreenLaptopKeys.rowUnits), m.keyboardWidth, accuracy: 0.01)
-        let used = m.top + m.keyHeight * 5 + m.spacing * 4 + m.gap + (m.trackpad?.height ?? 0)
+        XCTAssertLessThanOrEqual(m.keysHeight, m.area.height + 0.01)
+        let used = m.top + m.strip + m.gap + m.area.height + m.gap + m.dock
         XCTAssertLessThanOrEqual(used, 450)
     }
 
     func testShortHalfKeepsOnlyTheKeys() {
         let m = ScreenLaptopMetrics(size: CGSize(width: 852, height: 170))
-        XCTAssertNil(m.trackpad)
-        XCTAssertLessThanOrEqual(m.top + m.keyHeight * 5 + m.spacing * 4, 170)
+        XCTAssertFalse(m.function)
+        XCTAssertEqual(m.strip, 0)
+        XCTAssertEqual(m.dock, 0)
+        XCTAssertLessThanOrEqual(m.top + m.keysHeight, 170)
+        XCTAssertGreaterThanOrEqual(m.keyHeight, 26)
+    }
+
+    func testDeckZoomKeepsThePointerAndTheEdges() {
+        let room = CGSize(width: 600, height: 400)
+        let aspect: CGFloat = 16.0 / 10
+        // About the middle: the box fills the room, the picture centred.
+        let z = ScreenDeckZoom.zoom(PageZoom(), to: 2, about: CGPoint(x: 0.5, y: 0.5), aspect: aspect, room: room)
+        XCTAssertEqual(z.scale, 2)
+        let l = ScreenStage.layout(aspect, room: room, steady: room, scale: 2)
+        XCTAssertEqual(z.offset.width, (l.viewport.width - l.fit.width * 2) / 2, accuracy: 0.5)
+        // About a corner: clamped, never past the picture's edge.
+        let c = ScreenDeckZoom.zoom(PageZoom(), to: 3, about: CGPoint(x: 0, y: 0), aspect: aspect, room: room)
+        XCTAssertEqual(c.offset.width, 0, accuracy: 0.01)
+        XCTAssertEqual(c.offset.height, 0, accuracy: 0.01)
+        // Barely zoomed is 1×.
+        XCTAssertEqual(ScreenDeckZoom.zoom(z, to: 1.01, about: .zero, aspect: aspect, room: room), PageZoom())
+        XCTAssertEqual(ScreenDeckZoom.zoom(z, to: 9, about: .zero, aspect: aspect, room: room).scale, PageTouchSurface.maxScale)
+    }
+
+    func testDockShowsOneWindowPerApp() {
+        func w(_ id: Int, _ app: String) -> ScreenWindowChoice? {
+            ScreenWindowChoice(decoding: .object(["id": .number(Double(id)), "app": .string(app), "bundleId": .string("b." + app)]))
+        }
+        let all = [w(1, "Safari"), w(2, "Safari"), w(3, "Mail"), w(4, "Notes")].compactMap { $0 }
+        XCTAssertEqual(ScreenLaptopDeck.apps(all, count: 2).map(\.id), [1, 3])
+        XCTAssertEqual(ScreenLaptopDeck.apps(all, count: 9).map(\.id), [1, 3, 4])
     }
 
     func testWideHalfCapsTheKeyboard() {

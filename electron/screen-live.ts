@@ -572,6 +572,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             ...((!ownGrabs && process.platform === 'darwin' && helper) || ownScreen?.windows ? { windows: true } : {}),
             ...(win && windowId !== undefined ? { window: { id: windowId, app: win.app, title: win.title, bundleId: win.bundleId } } : {}),
             ...(process.platform === 'darwin' && !ownGrabs ? { phoneDisplay: phoneShown !== null } : {}),
+            // The helper sends the top row's sound, brightness and media keys.
+            ...(process.platform === 'darwin' && !ownGrabs && helper ? { mediaKeys: true } : {}),
             ...(phoneError ? { phoneDisplayError: phoneError } : {}),
             ...extra,
         });
@@ -1154,6 +1156,22 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             case 'workspace':
                 if (typeof msg.id === 'string' && msg.id) switchWorkspace(msg.id);
                 break;
+            case 'focus_window': {
+                // An app from the phone's dock, the whole desktop shown: its
+                // window comes to the front (restored if minimised), as a
+                // click on its Dock icon would bring it.
+                const wid = typeof msg.id === 'number' && Number.isInteger(msg.id) ? msg.id : undefined;
+                if (wid === undefined || windowMode() || INPUT_DRY_RUN) break;
+                const focus = ownScreen?.focusWindow
+                    ? ownScreen.focusWindow(wid)
+                    : !ownGrabs && process.platform === 'darwin' && helper
+                      ? computerUseManager.focusWindow(wid)
+                      : undefined;
+                void focus
+                    ?.then(() => followFocus('key'))
+                    .catch(e => sendError(isWindowClosed(e) ? 'The window was closed' : e instanceof Error ? e.message : String(e)));
+                break;
+            }
             case 'clipboard':
                 acceptClipboard(msg);
                 break;
