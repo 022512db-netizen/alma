@@ -190,6 +190,10 @@ type kbSFieldKey struct{}
 // when changed) and description on the left, a destructive "Conflicts
 // with …" under them when another action has the same keys; Reset (when
 // changed), the read-only field and Clear (when set) on the right.
+// kbSFieldPadX is the shortcut field's inline padding, either side of its
+// text.
+const kbSFieldPadX = 12
+
 func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig, conflict string) {
 	s := &a.sw
 	T := i18n.T
@@ -222,7 +226,9 @@ func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig,
 				shown = T("settings.keybindings.unassigned", "Unassigned")
 				fg = p.MutedForeground
 			}
-			f := ui.Box(c.Key("field")).Size(104, swControlH).Padding(0, sgInputPadX).Radius(swCardRadius).Clip().
+			// The field fits its chord ("Cmd+Shift+Space", "Press keys...")
+			// and never narrows below the 104pt the short ones share.
+			f := ui.Box(c.Key("field")).MinWidth(104).Height(swControlH).Shrink(0).Padding(0, kbSFieldPadX).Radius(swCardRadius).
 				Justify(ui.Center).AlignItems(ui.Center).Focusable().Label(label).Value(shown).Cursor(ui.CursorPointer)
 			border := p.Input
 			if conflict != "" {
@@ -294,7 +300,14 @@ func (a *App) kbSRow(c *ui.Context, p *theme.Palette, st *kbSState, k kbSConfig,
 				})
 			}
 			f.Children(func() {
-				ui.Text(c, shown).FontSize(textSm).LineHeight(lhSm).TextColor(fg).NoWrap()
+				ui.Column(c).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, shown).FontSize(textSm).LineHeight(lhSm).TextColor(fg).NoWrap()
+					if recording && value != "" {
+						// The chord holds its width while recording, so the
+						// field and the reset beside it do not jump.
+						ui.Text(c, value).FontSize(textSm).LineHeight(lhSm).NoWrap().Height(0).Opacity(0)
+					}
+				})
 			})
 			// Unassign keeps its place, so the field does not shift.
 			clear := kbSGhostIcon(c.Key("clear"), p, siKbX, T("settings.keybindings.unassign", "Unassign shortcut"))
