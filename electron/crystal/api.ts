@@ -236,14 +236,17 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
 
         // Assemble source texts (turn materials → message text), each tagged
         // with its anchor so every prefilled value carries provenance.
-        const sources: Array<{ tag: string; text: string }> = [];
+        // Each carries when it was said or written: an entity's 时间 had
+        // nothing to go on and stayed empty (Discord: tangcuyu).
+        const sources: Array<{ tag: string; text: string; at: string }> = [];
         for (const m of materials.slice(0, 30)) {
             const ref = JSON.parse(m.ref) as { threadId?: string; anchorId?: string; bundleId?: string; text?: string };
             if (m.kind === 'note' && ref.text) {
-                sources.push({ tag: `note:${m.id}`, text: ref.text.slice(0, 400) });
+                sources.push({ tag: `note:${m.id}`, text: ref.text.slice(0, 400), at: m.created_at });
             } else if (m.kind === 'turn' && ref.threadId && ref.anchorId) {
+                const msg = databaseService.getMessageById(ref.anchorId);
                 const text = turnText(ref.anchorId);
-                if (text.trim()) sources.push({ tag: `turn:${ref.anchorId}`, text: text.slice(0, 400) });
+                if (text.trim()) sources.push({ tag: `turn:${ref.anchorId}`, text: text.slice(0, 400), at: msg?.timestamp || m.created_at });
             }
         }
         if (!sources.length) return res.status(409).json({ error: 'materials have no readable text' });
@@ -264,7 +267,7 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
             ...emptyFields.map(f => (FIELD_HINTS[f] ? `- ${f}：${FIELD_HINTS[f]}` : `- ${f}`)),
             '',
             '材料:',
-            ...sources.map(s => `[${s.tag}] ${s.text}`),
+            ...sources.map(s => `[${s.tag}]${recordedAt(s.at)} ${s.text}`),
         ].join('\n');
         try {
             const raw = await deps.generateSmallText(system, prompt);
@@ -288,6 +291,12 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
             if (emptyFields.includes('source') && !filled.includes('source')) {
                 checklist.source = { value: sourceSummary(sources), sources: sources.map(s => s.tag) };
                 filled.push('source');
+            }
+            // 时间 likewise: when the materials were said or written.
+            const span = emptyFields.includes('time') && !filled.includes('time') ? timeSpan(sources) : '';
+            if (span) {
+                checklist.time = { value: span, sources: sources.map(s => s.tag) };
+                filled.push('time');
             }
             crystal.checklist = JSON.stringify(checklist);
             crystal.updated_at = new Date().toISOString();
@@ -338,6 +347,29 @@ function turnText(anchorId: string): string {
               .map(p => ((p as { type?: string; text?: string }).type === 'text' ? (p as { text?: string }).text : ''))
               .join(' ')
         : '';
+}
+
+/** localStamp is an ISO time as local "2026-12-01 14:03", '' when unreadable. */
+function localStamp(iso: string): string {
+    const d = new Date(iso);
+    if (!iso || Number.isNaN(d.getTime())) return '';
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** recordedAt is a material's line prefix: "（记录于 2026-12-01 14:03）". */
+export function recordedAt(iso: string): string {
+    const t = localStamp(iso);
+    return t ? `（记录于 ${t}）` : '';
+}
+
+/** timeSpan is the 时间 field drawn from the materials: their day, or first to last day. */
+export function timeSpan(sources: Array<{ at: string }>): string {
+    const days = sources.map(s => localStamp(s.at).slice(0, 10)).filter(Boolean).sort();
+    if (!days.length) return '';
+    const first = days[0];
+    const last = days[days.length - 1];
+    return first === last ? first : `${first} 至 ${last}`;
 }
 
 /** sourceSummary is the 来源 field drawn from the materials: "2 段对话、1 条笔记". */

@@ -39,7 +39,7 @@ export const CHECKLIST_SPECS: Record<CrystalType, string[]> = {
  */
 export const FIELD_HINTS: Record<string, string> = {
     identity: '身份——它是谁或是什么：名称与识别特征',
-    time: '时间——发生或存在的时间、时间段',
+    time: '时间——发生或存在的时间、时间段；材料没写明时，用材料前面括号里的记录时间',
     participants: '参与者——涉及的人、组织或角色',
     source: '来源——这些信息出自哪里（哪段对话、笔记、文档或哪个人）',
     status: '状态——当前状态或进展（进行中、已完成、待验证等）',

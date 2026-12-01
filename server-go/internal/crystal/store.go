@@ -344,6 +344,20 @@ func insertBundle(ctx context.Context, q querier, id string, name *string, threa
 // getMessageText is the prefill's read of getMessageById(anchorId): the
 // message's text parts joined with ' ' (a non-text part adds the empty string). ok=false
 // when the stored message is a shape this port does not read the same way.
+// getMessageTime is a stored message's timestamp, "" when it is gone.
+func getMessageTime(ctx context.Context, q querier, id string) string {
+	rows, err := q.QueryContext(ctx, `SELECT timestamp FROM chat_messages WHERE id = ?`, id)
+	if err != nil {
+		return ""
+	}
+	defer rows.Close()
+	var ts sql.NullString
+	if !rows.Next() || rows.Scan(&ts) != nil {
+		return ""
+	}
+	return ts.String
+}
+
 func getMessageText(ctx context.Context, q querier, id string) (text string, found, ok bool) {
 	rows, err := q.QueryContext(ctx, `SELECT message FROM chat_messages WHERE id = ?`, id)
 	if err != nil {

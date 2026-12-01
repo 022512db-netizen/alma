@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -698,7 +699,45 @@ const prefillSystemTail = "每个字段输出 {\"value\": \"...\", \"sources\": 
 	"可以从材料归纳（例如由定义推出排除边界、由材料出处写来源），但必须有材料依据；材料里完全没有相关内容的字段才输出 null，绝不编造。\n" +
 	"只输出一个 JSON 对象，键为字段名。不要任何解释。"
 
-type source struct{ tag, text string }
+// source is a material in the clerk's prompt; at is when it was said or
+// written, so an entity's 时间 has something to go on (Discord: tangcuyu).
+type source struct{ tag, text, at string }
+
+// localStamp is an ISO time as local "2026-12-01 14:03", "" when unreadable.
+func localStamp(iso string) string {
+	t, err := time.Parse(time.RFC3339Nano, iso)
+	if err != nil {
+		return ""
+	}
+	return t.Local().Format("2006-01-02 15:04")
+}
+
+// recordedAt is a material's line prefix: "（记录于 2026-12-01 14:03）".
+func recordedAt(iso string) string {
+	if t := localStamp(iso); t != "" {
+		return "（记录于 " + t + "）"
+	}
+	return ""
+}
+
+// timeSpan is the 时间 field drawn from the materials: their day, or first
+// to last day.
+func timeSpan(sources []source) string {
+	var days []string
+	for _, s := range sources {
+		if t := localStamp(s.at); t != "" {
+			days = append(days, t[:10])
+		}
+	}
+	if len(days) == 0 {
+		return ""
+	}
+	slices.Sort(days)
+	if days[0] == days[len(days)-1] {
+		return days[0]
+	}
+	return days[0] + " 至 " + days[len(days)-1]
+}
 
 // sourceSummary is the 来源 field drawn from the materials: "2 段对话、1 条笔记".
 func sourceSummary(sources []source) string {
@@ -767,7 +806,7 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 			if !ok {
 				return httpx.ErrDefer
 			}
-			sources = append(sources, source{"note:" + jsonx.FormatNumber(float64(m.ID)), slice16(t, 400)})
+			sources = append(sources, source{"note:" + jsonx.FormatNumber(float64(m.ID)), slice16(t, 400), m.CreatedAt})
 		case m.Kind == "turn" && jsonx.Truthy(get("threadId")) && jsonx.Truthy(get("anchorId")):
 			anchor, ok := get("anchorId").(string)
 			if !ok {
@@ -778,7 +817,11 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 				return httpx.ErrDefer
 			}
 			if jsonx.TrimJS(text) != "" {
-				sources = append(sources, source{"turn:" + anchor, slice16(text, 400)})
+				at := getMessageTime(ctx, db, anchor)
+				if at == "" {
+					at = m.CreatedAt
+				}
+				sources = append(sources, source{"turn:" + anchor, slice16(text, 400), at})
 			}
 		}
 	}
@@ -826,7 +869,7 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 	}
 	lines = append(lines, "", "材料:")
 	for _, src := range sources {
-		lines = append(lines, "["+src.tag+"] "+src.text)
+		lines = append(lines, "["+src.tag+"]"+recordedAt(src.at)+" "+src.text)
 	}
 	raw, got, err := s.Bridge.CrystalSmallText(ctx, system, strings.Join(lines, "\n"))
 	if err != nil || !got || raw == "" {
@@ -889,6 +932,17 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 		}
 		cl.Set("source", event("value", sourceSummary(sources), "sources", tags))
 		filled = append(filled, "source")
+	}
+	// 时间 likewise: when the materials were said or written.
+	if slices.Contains(empty, "time") && !slices.Contains(filled, any("time")) {
+		if span := timeSpan(sources); span != "" {
+			tags := make([]any, len(sources))
+			for i, src := range sources {
+				tags[i] = src.tag
+			}
+			cl.Set("time", event("value", span, "sources", tags))
+			filled = append(filled, "time")
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
