@@ -162,18 +162,12 @@ func (a *App) provBulkLinks(c *ui.Context, p *theme.Palette, st *provState, prov
 
 // provFetchBtn is the outline sm Fetch button (Download / spinning Loader2).
 func (a *App) provFetchBtn(c *ui.Context, p *theme.Palette, loading bool) bool {
-	label := provT("settings.providersUi.fetch")
-	b := ui.ButtonBase(c.Key("fetch")).Height(26).Padding(0, sgListItemPad).Radius(swCardRadius).Gap(sgIconX).AlignItems(ui.Center).
-		Justify(ui.Center).Label(label).Disabled(loading).Shrink(0)
-	outlineSurface(b, p) // disabled:opacity-50 is mygo's Disabled
-	b.Children(func() {
-		if loading {
-			provSpinner(c, b, siProvLoader2, 13, p.Foreground)
-		} else {
-			ui.Icon(c, siProvDownload).Size(13, 13).TextColor(p.Foreground)
-		}
-		ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-	})
+	icon := siProvDownload
+	if loading {
+		icon = siProvLoader2
+	}
+	b := mgBtn(c.Key("fetch"), p, btnOpt{V: btnOutline, Sm: true, Icon: icon, Spin: loading,
+		Label: provT("settings.providersUi.fetch"), Disabled: loading})
 	return b.Clicked() && !loading
 }
 

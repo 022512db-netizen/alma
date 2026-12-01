@@ -576,14 +576,7 @@ func (a *App) provHeader(c *ui.Context, p *theme.Palette, st *provState) {
 		ui.Box(c).Grow(1)
 		ui.Row(c).Shrink(0).Gap(sgIconX).Children(func() {
 			label := provT("settings.providersUi.addCustomAcpProvider")
-			b := ui.ButtonBase(c.Key("prov-add-acp")).Height(swControlH).Padding(0, sgInlineX).Radius(swCardRadius).
-				Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).Label(label)
-			outlineSurface(b, p)
-			b.Children(func() {
-				ui.Icon(c, siProvTerminal).Size(13, 13).Margin(0, sgTight, 0, 0).TextColor(p.Foreground)
-				ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
-			})
-			if b.Clicked() {
+			if sButtonIcon(c.Key("prov-add-acp"), p, btnOutline, siProvTerminal, false, label, false).Clicked() {
 				st.acpDlg.open = true
 				st.acpDlg.name, st.acpDlg.cmd, st.acpDlg.args = "", "", ""
 			}
