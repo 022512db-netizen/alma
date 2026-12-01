@@ -14,10 +14,13 @@ package app
 // language the target, the hook is not installed: views build as before and
 // nothing is sent.
 //
-// The server says which blocks are not to translate (already in the target,
-// not in the chosen source, or only code): those are marked skip, show no
-// translation and are never asked for again. Changing either language
-// starts the store over.
+// Blocks not to translate (already in the target, not in the chosen source,
+// or only code) are marked skip, show no translation and are never asked
+// for: the client tells them before asking (livetr.ShouldTranslate, the
+// server's own test), so a paragraph already in the target never shimmers
+// as being translated, and the server, which tests every block it is sent
+// again, may still answer one skipped. Changing either language starts the
+// store over.
 
 import (
 	"context"
@@ -89,7 +92,7 @@ type ltStore struct {
 	since       map[string]time.Time
 	arrived     map[string]time.Time
 	failed      map[string]time.Time
-	skip        map[string]bool // the server: not to translate
+	skip        map[string]bool // not to translate: livetr.ShouldTranslate or the server
 	langs       string          // source>target the store holds
 	batches     map[int]*ltBatch
 	next        int
@@ -538,6 +541,7 @@ func (ch *ltChunks) line(off int) int {
 func (st *ltStore) want(a *App, pieces []livetr.Block) {
 	now := time.Now()
 	added := false
+	source, target := a.ltLangs()
 	for _, pc := range pieces {
 		t := pc.Text
 		prev, seen := st.seen[t]
@@ -555,6 +559,10 @@ func (st *ltStore) want(a *App, pieces []livetr.Block) {
 			continue
 		}
 		if at, ok := st.failed[t]; ok && now.Sub(at) < ltRetryAfter {
+			continue
+		}
+		if !livetr.ShouldTranslate(t, source, target) {
+			st.skip[t] = true // already in the target, say: never asked, never shimmering
 			continue
 		}
 		st.pending[t] = true

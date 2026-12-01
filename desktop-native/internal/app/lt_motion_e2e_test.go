@@ -15,11 +15,14 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
-// ltMotionReply: three paragraphs, the second and third translated by
-// ltMotionZh.
+// ltMotionReply: three English paragraphs, translated by ltMotionZh, and
+// one already in Chinese (ltMotionAlready), the target: never asked for.
 const ltMotionReply = "I traced the flicker to the reset broadcast: the sidebar re-sorts the whole list on every finished turn, even a reset.\n\n" +
 	"The reset broadcast now carries a reason, and the sidebar only re-sorts on a real turn transition, so the row stays where it was.\n\n" +
-	"All 48 tests pass now, and the row no longer jumps when a thread finishes streaming.\n"
+	"All 48 tests pass now, and the row no longer jumps when a thread finishes streaming.\n\n" +
+	ltMotionAlready + "\n"
+
+const ltMotionAlready = "这一段本来就是中文，不需要翻译，也不该闪。"
 
 var ltMotionZh = map[string]string{
 	"I traced the flicker to the reset broadcast: the sidebar re-sorts the whole list on every finished turn, even a reset.":            "我把闪烁追到了重置广播：每次回合结束，哪怕只是重置，侧边栏都会把整个列表重新排序。",
@@ -31,7 +34,8 @@ var ltMotionZh = map[string]string{
 // While it does, the paragraphs being translated rest dimmed under a moving
 // band (shots lt-shimmer-<mode>-a/-b, 400ms apart: the band moved); the
 // answer fades the translation in over 220ms (lt-arriving-<mode>: half
-// faded) and leaves it at full (lt-arrived-<mode>).
+// faded) and leaves it at full (lt-arrived-<mode>). The paragraph already in
+// Chinese is never asked for and stays still at full all along.
 func TestLiveTranslateShimmerE2E(t *testing.T) {
 	for _, mode := range []string{ltBilingual, ltTranslation} {
 		t.Run(mode, func(t *testing.T) { ltMotionE2E(t, mode) })
@@ -48,6 +52,11 @@ func ltMotionE2E(t *testing.T, mode string) {
 		}
 		var body struct{ Segments []string }
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		for _, s := range body.Segments {
+			if s == ltMotionAlready {
+				t.Errorf("asked to translate %q, already in the target", s)
+			}
+		}
 		asked <- len(body.Segments)
 		<-gate
 		out := api.LiveTranslation{Model: "fake"}
@@ -102,10 +111,18 @@ func ltMotionE2E(t *testing.T, mode string) {
 	if len(a.lt().pending) != 3 {
 		t.Fatalf("pending %d, want 3", len(a.lt().pending))
 	}
+	if !a.lt().skip[ltMotionAlready] {
+		t.Fatal("the Chinese paragraph is not marked skip")
+	}
 	para, ok := ltFindPart(tt, "All 48 tests pass now")
 	if !ok {
 		t.Fatal("the original is not shown while it is translated")
 	}
+	zhPara, ok := tt.Find(ltMotionAlready)
+	if !ok {
+		t.Fatal("the Chinese paragraph is not shown")
+	}
+	zhLeast, zhMost := ltInk(tt.Image(), zhPara), 0.0
 	shot(t, tt, "lt-shimmer-"+mode+"-a")
 	// The least ink on the line over a sweep (2s): the band off it, the
 	// dim alone. The ink moves as the band does.
@@ -117,6 +134,11 @@ func ltMotionE2E(t *testing.T, mode string) {
 			shot(t, tt, "lt-shimmer-"+mode+"-band") // the band on the line
 		}
 		full, most = min(full, k), max(most, k)
+		z := ltInk(tt.Image(), zhPara)
+		zhLeast, zhMost = min(zhLeast, z), max(zhMost, z)
+	}
+	if !(zhLeast > zhMost*.98) {
+		t.Fatalf("the paragraph already in Chinese moved %.0f..%.0f: it shimmers", zhLeast, zhMost)
 	}
 	if !(full < most*.9) {
 		t.Fatalf("the line's ink stayed %.0f..%.0f over a sweep: no band", full, most)
@@ -150,6 +172,13 @@ func ltMotionE2E(t *testing.T, mode string) {
 			t.Fatalf("the original while translated has ink %.0f, at rest %.0f: not dimmed", full, after)
 		}
 		t.Logf("original's ink while translated %.0f, after %.0f (%.0f%%)", full, after, 100*full/after)
+	}
+	if r, ok := tt.Find(ltMotionAlready); !ok {
+		t.Fatal("the Chinese paragraph is gone")
+	} else if z := ltInk(tt.Image(), r); !(z > zhMost*.98 && z < zhMost*1.02) {
+		t.Fatalf("the Chinese paragraph's ink %.0f after, %.0f while the others were translated", z, zhMost)
+	} else {
+		t.Logf("the paragraph already in Chinese: ink %.0f..%.0f while the others shimmered, %.0f after", zhLeast, zhMost, z)
 	}
 	if !tt.HasText("48 个测试现在全部通过") {
 		t.Fatalf("no translation; texts: %s", strings.Join(tt.Texts(), " | "))
