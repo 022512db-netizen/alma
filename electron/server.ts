@@ -42989,7 +42989,7 @@ Return a JSON array of 4-5 suggestion strings.`;
             const maxCount = Math.max(...Array.from(activityMap.values()), 1);
 
             for (let d = new Date(oneYearAgo); d <= today; d.setDate(d.getDate() + 1)) {
-                const dateKey = d.toISOString().split('T')[0];
+                const dateKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; // local day, as the SQL buckets
                 const count = activityMap.get(dateKey) || 0;
                 const level = count === 0 ? 0 : Math.min(4, Math.ceil((count / maxCount) * 4));
                 activityData.push({ date: dateKey, count, level });

@@ -140,18 +140,26 @@ func sqlNum(v any) (float64, bool) {
 	return 0, false
 }
 
+// localDay is a record's local calendar day; the stored UTC date when its
+// timestamp doesn't parse. SQLite's localtime here is Go's time.Local.
+const localDay = "COALESCE(date(timestamp, 'localtime'), date)"
+
 // aggregate is getUsageStatsFromTable's (or getAuxUsageStats') two queries
 // over table: rows by model and date, and the past year's activity.
 func aggregate(ctx context.Context, db *sql.DB, table string, f filters, oneYearAgo string, ordered bool) ([]*row, map[string]float64, []string, error) {
 	where, args := f.where()
 	order := ""
 	if ordered {
-		order = " ORDER BY date ASC, model ASC"
+		order = " ORDER BY day ASC, model ASC"
 	}
-	rs, err := db.QueryContext(ctx, `SELECT COALESCE(model, 'unknown') as model, date,
+	// Days are the user's local days, the ones "Today" starts at (the
+	// period's from is local midnight). The stored date column is the UTC
+	// date, so east of UTC the morning's usage fell on "yesterday" and Today
+	// showed two days.
+	rs, err := db.QueryContext(ctx, `SELECT COALESCE(model, 'unknown') as model, `+localDay+` as day,
                 SUM(COALESCE(input_tokens, 0)), SUM(COALESCE(output_tokens, 0)), SUM(COALESCE(cached_input_tokens, 0)),
                 SUM(COALESCE(cache_write_input_tokens, 0)), SUM(COALESCE(reasoning_tokens, 0)), SUM(COALESCE(total_tokens, 0)), COUNT(*)
-            FROM `+table+` `+where+` GROUP BY model, date`+order, args...)
+            FROM `+table+` `+where+` GROUP BY model, day`+order, args...)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -181,7 +189,7 @@ func aggregate(ctx context.Context, db *sql.DB, table string, f filters, oneYear
 	if err := rs.Err(); err != nil {
 		return nil, nil, nil, err
 	}
-	act, err := db.QueryContext(ctx, `SELECT date, SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)) FROM `+table+` WHERE date >= ? GROUP BY date`, oneYearAgo)
+	act, err := db.QueryContext(ctx, `SELECT `+localDay+` as day, SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)) FROM `+table+` WHERE timestamp >= ? GROUP BY day`, oneYearAgo)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -429,7 +437,7 @@ func Stats(ctx context.Context, db *sql.DB, rawQuery string, now time.Time, pric
 		}
 	}
 	yearAgo := now.AddDate(-1, 0, 0)
-	yearAgoStr := yearAgo.UTC().Format("2006-01-02")
+	yearAgoStr := isoMillis(time.Date(yearAgo.Year(), yearAgo.Month(), yearAgo.Day(), 0, 0, 0, 0, time.Local))
 
 	rows, activity, _, err := aggregate(ctx, db, "usage_records", f, yearAgoStr, true)
 	if err != nil {
@@ -612,7 +620,7 @@ func Stats(ctx context.Context, db *sql.DB, rawQuery string, now time.Time, pric
 	}
 	var activityData []any
 	for d := yearAgo; !d.After(now); d = d.AddDate(0, 0, 1) {
-		key := d.UTC().Format("2006-01-02")
+		key := d.Format("2006-01-02")
 		count := activity[key]
 		level := 0.0
 		if count != 0 {

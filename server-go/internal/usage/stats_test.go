@@ -217,3 +217,40 @@ func TestB53Stats(t *testing.T) {
 		t.Fatalf("migration running: %v", err)
 	}
 }
+
+// Today is the user's local day: east of UTC, usage between local midnight
+// and UTC midnight carries yesterday's UTC date in the stored date column,
+// and Today showed two bars (Discord: Lifesign).
+func TestStatsTodayIsOneLocalDay(t *testing.T) {
+	db := routetest.DB(t, statsSchema)
+	for _, q := range []string{
+		`INSERT INTO usage_migration_status (id, status) VALUES (1, 'completed')`,
+		// 01:30 and 11:00 on 12-02 in UTC+8; the first is 12-01 in UTC.
+		`INSERT INTO usage_records (id, message_id, thread_id, model, date, input_tokens, total_tokens, timestamp, created_at)
+			VALUES ('a', 'm', 't', 'p:m', '2026-12-01', 3, 3, '2026-12-01T17:30:00.000Z', 'c'),
+			       ('b', 'm', 't', 'p:m', '2026-12-02', 4, 4, '2026-12-02T03:00:00.000Z', 'c'),
+			       ('c', 'm', 't', 'p:m', '2026-12-01', 9, 9, '2026-12-01T15:00:00.000Z', 'c')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Local
+	time.Local = time.FixedZone("UTC+8", 8*3600)
+	t.Cleanup(func() { time.Local = old })
+	p := &fakePricer{ready: true}
+	o, err := Stats(context.Background(), db, "period=day", time.Date(2026, 12, 2, 4, 0, 0, 0, time.UTC), p.price)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pick(o, "byDate", "date", "inputTokens"); got != `"2026-12-02" 7` {
+		t.Fatalf("byDate %s", got)
+	}
+	act, _ := o.Val("activityData").([]any)
+	last, _ := jsonx.AsObject(act[len(act)-1])
+	prev, _ := jsonx.AsObject(act[len(act)-2])
+	if last.Val("date") != "2026-12-02" || jsonx.MarshalString(last.Val("count")) != "7" ||
+		prev.Val("date") != "2026-12-01" || jsonx.MarshalString(prev.Val("count")) != "9" {
+		t.Fatalf("activity tail %v %v", jsonx.MarshalString(prev), jsonx.MarshalString(last))
+	}
+}

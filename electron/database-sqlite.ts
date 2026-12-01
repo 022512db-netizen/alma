@@ -9306,7 +9306,7 @@ export class DatabaseService {
         const aggregationQuery = `
             SELECT
                 t.model as model,
-                date(m.timestamp) as date,
+                date(m.timestamp, 'localtime') as date,
                 SUM(COALESCE(CAST(json_extract(m.metadata, '$.usage.inputTokens') AS INTEGER), 0)) as inputTokens,
                 SUM(COALESCE(CAST(json_extract(m.metadata, '$.usage.outputTokens') AS INTEGER), 0)) as outputTokens,
                 SUM(COALESCE(CAST(json_extract(m.metadata, '$.usage.cachedInputTokens') AS INTEGER), 0)) as cachedTokens,
@@ -9323,7 +9323,7 @@ export class DatabaseService {
             FROM chat_messages m
             JOIN chat_threads t ON m.thread_id = t.id
             ${whereClause}
-            GROUP BY t.model, date(m.timestamp)
+            GROUP BY t.model, date(m.timestamp, 'localtime')
             ORDER BY date ASC, t.model ASC
         `;
 
@@ -9342,19 +9342,19 @@ export class DatabaseService {
         // Activity data query for heatmap (no filters, past year of all token usage)
         const oneYearAgo = new Date();
         oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
-        const oneYearAgoStr = oneYearAgo.toISOString().split('T')[0];
+        const oneYearAgoStr = `${oneYearAgo.getFullYear()}-${String(oneYearAgo.getMonth() + 1).padStart(2, '0')}-${String(oneYearAgo.getDate()).padStart(2, '0')}`;
 
         const activityQuery = `
             SELECT
-                date(m.timestamp) as date,
+                date(m.timestamp, 'localtime') as date,
                 SUM(
                     COALESCE(CAST(json_extract(m.metadata, '$.usage.inputTokens') AS INTEGER), 0) +
                     COALESCE(CAST(json_extract(m.metadata, '$.usage.outputTokens') AS INTEGER), 0)
                 ) as totalTokens
             FROM chat_messages m
             WHERE json_extract(m.metadata, '$.usage') IS NOT NULL
-              AND date(m.timestamp) >= ?
-            GROUP BY date(m.timestamp)
+              AND date(m.timestamp, 'localtime') >= ?
+            GROUP BY date(m.timestamp, 'localtime')
             ORDER BY date ASC
         `;
 
@@ -9563,7 +9563,7 @@ export class DatabaseService {
                 `
             SELECT
                 COALESCE(model, 'unknown') as model,
-                date,
+                COALESCE(date(timestamp, 'localtime'), date) as date,
                 SUM(COALESCE(input_tokens, 0)) as inputTokens,
                 SUM(COALESCE(output_tokens, 0)) as outputTokens,
                 SUM(COALESCE(cached_input_tokens, 0)) as cachedTokens,
@@ -9573,7 +9573,7 @@ export class DatabaseService {
                 COUNT(*) as messageCount
             FROM aux_usage_records
             ${whereClause}
-            GROUP BY model, date
+            GROUP BY model, COALESCE(date(timestamp, 'localtime'), date)
         `
             )
             .all(...params) as Array<{
@@ -9590,14 +9590,15 @@ export class DatabaseService {
 
         const oneYearAgo = new Date();
         oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
-        const oneYearAgoStr = oneYearAgo.toISOString().split('T')[0];
+        oneYearAgo.setHours(0, 0, 0, 0);
+        const oneYearAgoStr = oneYearAgo.toISOString(); // local midnight; rows are bucketed by local day
         const activityByDate = this.sqlite
             .prepare(
                 `
-            SELECT date, SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)) as totalTokens
+            SELECT COALESCE(date(timestamp, 'localtime'), date) as date, SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)) as totalTokens
             FROM aux_usage_records
-            WHERE date >= ?
-            GROUP BY date
+            WHERE timestamp >= ?
+            GROUP BY COALESCE(date(timestamp, 'localtime'), date)
         `
             )
             .all(oneYearAgoStr) as Array<{ date: string; totalTokens: number }>;
@@ -9799,7 +9800,7 @@ export class DatabaseService {
         const aggregationQuery = `
             SELECT
                 COALESCE(model, 'unknown') as model,
-                date,
+                COALESCE(date(timestamp, 'localtime'), date) as date,
                 SUM(COALESCE(input_tokens, 0)) as inputTokens,
                 SUM(COALESCE(output_tokens, 0)) as outputTokens,
                 SUM(COALESCE(cached_input_tokens, 0)) as cachedTokens,
@@ -9809,7 +9810,7 @@ export class DatabaseService {
                 COUNT(*) as messageCount
             FROM usage_records
             ${whereClause}
-            GROUP BY model, date
+            GROUP BY model, COALESCE(date(timestamp, 'localtime'), date)
             ORDER BY date ASC, model ASC
         `;
 
@@ -9828,15 +9829,16 @@ export class DatabaseService {
         // Activity data query for heatmap (no filters, past year of all token usage)
         const oneYearAgo = new Date();
         oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
-        const oneYearAgoStr = oneYearAgo.toISOString().split('T')[0];
+        oneYearAgo.setHours(0, 0, 0, 0);
+        const oneYearAgoStr = oneYearAgo.toISOString(); // local midnight; rows are bucketed by local day
 
         const activityQuery = `
             SELECT
-                date,
+                COALESCE(date(timestamp, 'localtime'), date) as date,
                 SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)) as totalTokens
             FROM usage_records
-            WHERE date >= ?
-            GROUP BY date
+            WHERE timestamp >= ?
+            GROUP BY COALESCE(date(timestamp, 'localtime'), date)
             ORDER BY date ASC
         `;
 
