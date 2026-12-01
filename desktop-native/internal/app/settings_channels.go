@@ -424,7 +424,7 @@ func (a *App) chTelegram(c *ui.Context, p *theme.Palette, st *chState) {
 	on := s.on("telegram.enabled")
 	sStack(c, sgCardGap, func() {
 		chCard(c.Key("tg-bot"), p, sgStackY, func() {
-			chHeader(c, p, siChBot, 20, sgInlineX, T("settings.telegram.telegramBot", "Telegram Bot"), 0)
+			chBrandHeader(c, p, chBrandTelegram, 20, sgInlineX, T("settings.telegram.telegramBot", "Telegram Bot"))
 			ui.Column(c).Gap(sgStackY).Children(func() {
 				if chSwitchRow(c, p, T("settings.telegram.enableBot", "Enable Telegram Bot"), T("settings.telegram.enableBotDescription", ""), on, nil) {
 					chUpdate(s, "telegram", "enabled", !on)
@@ -744,7 +744,7 @@ func (a *App) chDiscord(c *ui.Context, p *theme.Palette, st *chState) {
 	}
 	sStack(c, sgCardGap, func() {
 		chCard(c.Key("dc-bot"), p, sgStackY, func() {
-			chHeader(c, p, siChBot, 20, sgInlineX, T("settings.discord.discordBot", "Discord Bot"), 0)
+			chBrandHeader(c, p, chBrandDiscord, 20, sgInlineX, T("settings.discord.discordBot", "Discord Bot"))
 			ui.Column(c).Gap(sgStackY).Children(func() {
 				if chSwitchRow(c, p, T("settings.discord.enableBot", "Enable Discord Bot"), T("settings.discord.enableBotDescription", ""), on, nil) {
 					chUpdate(s, "discord", "enabled", !on)

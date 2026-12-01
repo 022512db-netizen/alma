@@ -320,7 +320,7 @@ func (a *App) chFeishu(c *ui.Context, p *theme.Palette, st *chState, brand strin
 	}
 	sStack(c, sgCardGap, func() {
 		chCard(c.Key("fs-bot"), p, sgStackY, func() {
-			chHeader(c, p, siChBot, 20, sgInlineX, brandName+" 机器人", 0)
+			chBrandHeader(c, p, chBrandFeishu, 20, sgInlineX, brandName+" 机器人")
 			ui.Column(c).Gap(sgStackY).Children(func() {
 				if chSwitchRow(c, p, "启用 "+brandName+" 机器人", "连接 Alma 到 "+region+" 进行消息对话", on, nil) {
 					chUpdate(s, brand, "enabled", !on)
@@ -557,7 +557,7 @@ func (a *App) chWeixin(c *ui.Context, p *theme.Palette, st *chState) {
 	loggedIn := (wx.status != nil && wx.status.LoggedIn) || (wx.qrCode != nil && wx.qrCode.LoggedIn)
 	sStack(c, sgCardGap, func() {
 		chCard(c.Key("wx-bot"), p, sgStackY, func() {
-			chHeader(c, p, siChBot, 20, sgInlineX, "WeChat", 0)
+			chBrandHeader(c, p, chBrandWeChat, 20, sgInlineX, "WeChat")
 			ui.Column(c).Gap(sgStackY).Children(func() {
 				if chSwitchRow(c, p, T("settings.weixin.enableBot", "Enable WeChat Bot"), T("settings.weixin.enableBotDescription", ""), on, nil) {
 					chUpdate(s, "weixin", "enabled", !on)
