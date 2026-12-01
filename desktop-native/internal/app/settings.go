@@ -252,6 +252,7 @@ func (a *App) openSettingsWindow() {
 		w.OnClose(func(*mygo.CloseEvent) { a.saveSettings() })
 		w.OnClosed(func() {
 			a.update(func() {
+				a.tcEndHover()
 				a.sw = settingsWindow{}
 				a.settingsOpen = false
 			})
@@ -685,6 +686,9 @@ func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
 
 // settingsTabContent builds the active section.
 func (a *App) settingsTabContent(c *ui.Context, p *theme.Palette, tab string) {
+	if tab != "themeConfig" {
+		a.tcEndHover()
+	}
 	if a.a2PageEnter(c, p, tab) { // a2_settings.go: loading, remount on revisit, #anchor
 		return
 	}

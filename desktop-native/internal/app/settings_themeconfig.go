@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -38,6 +39,11 @@ type tcData struct {
 	preview *string
 	dark    bool
 
+	// hover is the theme card the pointer rests on in Settings ("" is
+	// Default): every window shows it until the pointer moves off, and a
+	// click keeps it (Discord: Lifesign).
+	hover *string
+
 	palKey string
 	pal    *theme.Palette
 	ui     *ui.Theme
@@ -64,6 +70,10 @@ type tcPageState struct {
 	edOpen bool
 	edPres presence
 	ed     tcEditor
+
+	// The card under the pointer and since when, for tcHoverDwell.
+	hoverCand  *string
+	hoverSince time.Time
 
 	// The delete confirmation.
 	delOpen  bool
@@ -159,7 +169,9 @@ func (a *App) tcConfig() map[string]any {
 func (a *App) tcPalette(dark bool) (*theme.Palette, *ui.Theme) {
 	d := a.tcStore()
 	var plugin, name string
-	if d.preview != nil {
+	if d.hover != nil {
+		name = *d.hover
+	} else if d.preview != nil {
 		name = *d.preview
 	} else {
 		cfg := a.tcConfig()
@@ -255,6 +267,8 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 		pluginID = *d.plugins.CurrentThemeID
 	}
 
+	var hov *string // the card under the pointer, of this mode's themes
+	hovered := func(name string) { hov = &name }
 	var customDark, customLight []api.CustomTheme
 	for _, t := range d.customs {
 		if t.Type == "light" {
@@ -322,7 +336,10 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 						tcSectionTitle(c, p, icon, title, sgFieldY)
 						ui.Grid(c).Columns(3).Gap(sgSwatchGap).Children(func() {
 							for _, t := range list {
-								act := a.tcCustomCard(c.Key(t.ID), p, t, cur == "custom:"+t.Name)
+								act, h := a.tcCustomCard(c.Key(t.ID), p, t, cur == "custom:"+t.Name)
+								if h && (t.Type == "light") != p.Dark {
+									hovered("custom:" + t.Name)
+								}
 								switch act {
 								case 1:
 									if t.Type == "light" {
@@ -399,7 +416,11 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 			}
 			sCard(c.Key("tc-"+mode), p, func() {
 				sgHead(c, p, title, desc)
-				if picked, ok := a.tcThemeSection(c, p, mode, icon, sub, sel, customSel, st.search); ok {
+				picked, ok, h := a.tcThemeSection(c, p, mode, icon, sub, sel, customSel, st.search)
+				if h != nil && (mode == "dark") == p.Dark {
+					hovered(*h)
+				}
+				if ok {
 					var v any
 					if picked != "" {
 						v = picked
@@ -423,6 +444,42 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 
 	a.tcEditorDialog(c, p, st)
 	a.tcDeleteDialog(c, p, st)
+	if st.edOpen || st.delOpen {
+		hov = nil
+	}
+	a.tcHoverPreview(c, st, hov)
+}
+
+// tcHoverDwell is how long the pointer rests on a card before the windows
+// take its colors, so sweeping across the grid does not flash each theme.
+const tcHoverDwell = 150 * time.Millisecond
+
+// tcHoverPreview previews cand (nil: the saved theme) in every window.
+// Moving off the cards goes back at once; a new card waits tcHoverDwell.
+func (a *App) tcHoverPreview(c *ui.Context, st *tcPageState, cand *string) {
+	same := func(x, y *string) bool { return (x == nil) == (y == nil) && (x == nil || *x == *y) }
+	if !same(cand, st.hoverCand) {
+		st.hoverCand, st.hoverSince = cand, c.Now()
+	}
+	d := a.tcStore()
+	if same(cand, d.hover) {
+		return
+	}
+	if wait := tcHoverDwell - c.Now().Sub(st.hoverSince); cand != nil && wait > 0 {
+		c.After(wait)
+		return
+	}
+	d.hover = cand
+	c.Invalidate()
+	a.tcInvalidateMain()
+}
+
+// tcEndHover drops a hover preview when the theme page is not drawn.
+func (a *App) tcEndHover() {
+	if d := tcStores[a]; d != nil && d.hover != nil {
+		d.hover = nil
+		a.tcInvalidateMain()
+	}
 }
 
 func (a *App) tcApplyPlugin(id string) {
@@ -500,7 +557,7 @@ func tcSectionTitle(c *ui.Context, p *theme.Palette, icon *ui.SVG, title string,
 // tcThemeSection is ThemeSection: the Default card and the themes of
 // mode that match the search, four to a row. It returns the theme picked
 // ("" for Default).
-func (a *App) tcThemeSection(c *ui.Context, p *theme.Palette, mode string, icon *ui.SVG, title, selected string, customSel bool, search string) (string, bool) {
+func (a *App) tcThemeSection(c *ui.Context, p *theme.Palette, mode string, icon *ui.SVG, title, selected string, customSel bool, search string) (string, bool, *string) {
 	q := strings.ToLower(search)
 	var list []tcThemeInfo
 	for _, t := range tcThemesOf(mode) {
@@ -509,6 +566,7 @@ func (a *App) tcThemeSection(c *ui.Context, p *theme.Palette, mode string, icon 
 		}
 	}
 	picked, ok := "", false
+	var hov *string
 	ui.Column(c).Children(func() {
 		tcSectionTitle(c, p, icon, title, sgFieldY)
 		ui.Grid(c).Columns(4).Gap(sgSwatchGap).Children(func() {
@@ -525,6 +583,9 @@ func (a *App) tcThemeSection(c *ui.Context, p *theme.Palette, mode string, icon 
 					tcCheckBadge(c, p)
 				}
 			})
+			if def.Hovered() {
+				hov = new(string)
+			}
 			if def.Clicked() {
 				picked, ok = "", true
 			}
@@ -542,6 +603,10 @@ func (a *App) tcThemeSection(c *ui.Context, p *theme.Palette, mode string, icon 
 						tcCheckBadge(c, p)
 					}
 				})
+				if card.Hovered() {
+					name := t.name
+					hov = &name
+				}
 				if card.Clicked() {
 					picked, ok = t.name, true
 				}
@@ -552,7 +617,7 @@ func (a *App) tcThemeSection(c *ui.Context, p *theme.Palette, mode string, icon 
 				FontSize(13).LineHeight(czDenLH()).TextColor(p.MutedForeground).TextAlign(ui.Center).FillWidth().Padding(sgEmptyPadY, 0)
 		}
 	})
-	return picked, ok
+	return picked, ok, hov
 }
 
 type tcCardKey struct{}
@@ -608,8 +673,8 @@ func tcCheckBadge(c *ui.Context, p *theme.Palette) {
 }
 
 // tcCustomCard is CustomThemeCard. It returns 1 for a pick, 2 for Edit
-// and 3 for Delete.
-func (a *App) tcCustomCard(c *ui.Context, p *theme.Palette, t api.CustomTheme, selected bool) int {
+// and 3 for Delete, and whether the pointer is on it.
+func (a *App) tcCustomCard(c *ui.Context, p *theme.Palette, t api.CustomTheme, selected bool) (int, bool) {
 	act := 0
 	inner := false
 	card := tcCardBase(c, p, selected)
@@ -643,7 +708,7 @@ func (a *App) tcCustomCard(c *ui.Context, p *theme.Palette, t api.CustomTheme, s
 	if act == 0 && card.Clicked() && !inner {
 		act = 1
 	}
-	return act
+	return act, card.Hovered()
 }
 
 // tcPluginCard is PluginThemeCard.
