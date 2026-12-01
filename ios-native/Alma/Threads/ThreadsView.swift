@@ -485,7 +485,10 @@ struct ThreadsView: View {
         } else if id == PersonalRoute.trash {
             RecentlyDeletedView()
         } else if AgentRoute.isAgentPage(id) {
+            // herdr's pages draw their headers too: pushed over the list's,
+            // a bar of their own came in apart from the page.
             AgentRoute.page(for: id)
+                .environment(\.chatHeaderInPage, headerInPage)
         } else {
             ChatView(model: app.threadModel(for: id))
                 .environment(\.chatHeaderInPage, headerInPage)

@@ -174,6 +174,13 @@ struct AgentsHomeView: View {
     /// title goes back up there instead of heading the list.
     @State private var rail = false
     private var heading: Bool { sidebarSelection != nil && !rail }
+    /// Over Alma's home on a phone the bar is hidden and the header is the
+    /// page's own, as on the chats list it was pushed from (HeaderInPage).
+    @Environment(\.chatHeaderInPage) private var chatHeaderInPage
+    private var headerInPage: Bool { chatHeaderInPage && sidebarSelection == nil && !rail }
+    /// The in-page header's row, measured: the title gets what the
+    /// buttons leave.
+    @State private var headerWidth: CGFloat = 0
     /// What the search field holds: while it holds words, the list is the
     /// chats they find (AgentSearch.swift), in one section.
     @State private var query = ""
@@ -254,48 +261,12 @@ struct AgentsHomeView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     // The indexes and the rarer action live here, out of the
                     // way of the conversations.
-                    Menu("More", systemImage: "ellipsis") {
-                        let archived = archivedEntry(snapshot)
-                        if workspaceID == nil, !snapshot.workspaces.isEmpty {
-                            Button("All Spaces · \(snapshot.workspaces.count)", systemImage: "square.stack") { app.requestedThreadId = AgentRoute.spaces }
-                            Button("All Agents · \(snapshot.panes.filter { $0.agent != nil }.count)", systemImage: "sparkle") { app.requestedThreadId = AgentRoute.allAgents }
-                            boardsButton
-                        }
-                        // The list's own Archived row is at its very bottom,
-                        // past every chat: here it is a tap away.
-                        if let archived {
-                            Button("Archived · \(archived.count)", systemImage: "archivebox") { app.requestedThreadId = archived.route }
-                        }
-                        if (workspaceID == nil && !snapshot.workspaces.isEmpty) || archived != nil { Divider() }
-                        Button("New Workspace", systemImage: "folder.badge.plus") { creatingWorkspace = true }
-                            .disabled(agents?.connected != true || agents?.herdrOnline == false)
-                        if let ws = current(snapshot) { muteButton(ws) }
-                        // The computer's whole screen, beside its simulators: a
-                        // desktop app the agent works on (WeChat DevTools, say)
-                        // is seen here (Discord: fengweilin).
-                        Button("Control Computer", systemImage: "display") {
-                            Haptics.selection()
-                            desktop = ScreenLiveModel(app: app, computer: agents?.primary?.scope)
-                        }
-                        Button("Simulators", systemImage: "iphone") { simulatorsShown = true }
-                        Divider()
-                        Button(byWorkspace ? "Group by Status" : "Group by Workspace", systemImage: byWorkspace ? "circle.dotted" : "square.stack") {
-                            byWorkspace.toggle()
-                        }
-                        // Chats move within their workspace.
-                        Button("Reorder Chats", systemImage: "line.3.horizontal") {
-                            chatSort = .herdr
-                            byWorkspace = true
-                            withAnimation(Motion.snappy) { editMode = .active }
-                        }
-                        .disabled(snapshot.tabs.count < 2)
-                        sortMenu(String(localized: "Sort Chats"), selection: $chatSort)
-                        if workspaceID == nil { sortMenu(String(localized: "Sort Spaces"), selection: $spaceSort) }
-                    }
+                    Menu("More", systemImage: "ellipsis") { moreItems(snapshot, agents) }
                 }
                 ToolbarItem(placement: .topBarTrailing) { newTabButton(snapshot).task { await fleet?.loadAgents() } }
             }
         }
+        .headerInPage(headerInPage) { pageHeader(snapshot, agents) }
         .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
         .pageSheet(item: $desktop) { desktop in
             ComputerSheet(live: desktop, link: nil) { self.desktop = nil }
@@ -1264,6 +1235,86 @@ struct AgentsHomeView: View {
         }
     }
 
+    /// The bar's items as the page's own header (`headerInPage`): back, the
+    /// title with its spaces, then More and New Tab, as round glass.
+    private func pageHeader(_ snapshot: HerdrSnapshot, _ agents: AgentFleet?) -> some View {
+        HStack(spacing: 8) {
+            PageHeaderBack()
+            // Back, the gaps and More and New Tab's capsule on the right.
+            RouteTitleMenu(title: title(snapshot), menuShown: menuShown(snapshot), mark: "HerdrMark", subtitle: linkNote(agents, snapshot),
+                           maxWidth: headerWidth > 0 ? max(100, headerWidth - 44 - 4 - 8 - 8 - 2 * 44 - 4) : nil) {
+                spaceMenu(snapshot)
+            }
+            .padding(.leading, 4)
+            Spacer(minLength: 8)
+            if editMode.isEditing {
+                Button("Done") {
+                    Haptics.selection()
+                    withAnimation(Motion.snappy) { editMode = .inactive }
+                }
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Theme.Personal.ink)
+                .padding(.horizontal, 16)
+                .frame(height: 44)
+                .personalGlass(Capsule())
+                .buttonStyle(.pressable)
+            } else {
+                PageHeaderGroup {
+                    Menu("More", systemImage: "ellipsis") { moreItems(snapshot, agents) }
+                        .pageHeaderGlyph()
+                        .accessibilityLabel("More")
+                    newTabButton(snapshot)
+                        .pageHeaderGlyph()
+                        .accessibilityLabel("New Tab")
+                        .task { await fleet?.loadAgents() }
+                }
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerWidth = $0 }
+    }
+
+    /// The indexes and the rarer actions, out of the way of the
+    /// conversations: the bar's More, or the in-page header's.
+    @ViewBuilder
+    private func moreItems(_ snapshot: HerdrSnapshot, _ agents: AgentFleet?) -> some View {
+        let archived = archivedEntry(snapshot)
+        if workspaceID == nil, !snapshot.workspaces.isEmpty {
+            Button("All Spaces · \(snapshot.workspaces.count)", systemImage: "square.stack") { app.requestedThreadId = AgentRoute.spaces }
+            Button("All Agents · \(snapshot.panes.filter { $0.agent != nil }.count)", systemImage: "sparkle") { app.requestedThreadId = AgentRoute.allAgents }
+            boardsButton
+        }
+        // The list's own Archived row is at its very bottom,
+        // past every chat: here it is a tap away.
+        if let archived {
+            Button("Archived · \(archived.count)", systemImage: "archivebox") { app.requestedThreadId = archived.route }
+        }
+        if (workspaceID == nil && !snapshot.workspaces.isEmpty) || archived != nil { Divider() }
+        Button("New Workspace", systemImage: "folder.badge.plus") { creatingWorkspace = true }
+            .disabled(agents?.connected != true || agents?.herdrOnline == false)
+        if let ws = current(snapshot) { muteButton(ws) }
+        // The computer's whole screen, beside its simulators: a
+        // desktop app the agent works on (WeChat DevTools, say)
+        // is seen here (Discord: fengweilin).
+        Button("Control Computer", systemImage: "display") {
+            Haptics.selection()
+            desktop = ScreenLiveModel(app: app, computer: agents?.primary?.scope)
+        }
+        Button("Simulators", systemImage: "iphone") { simulatorsShown = true }
+        Divider()
+        Button(byWorkspace ? "Group by Status" : "Group by Workspace", systemImage: byWorkspace ? "circle.dotted" : "square.stack") {
+            byWorkspace.toggle()
+        }
+        // Chats move within their workspace.
+        Button("Reorder Chats", systemImage: "line.3.horizontal") {
+            chatSort = .herdr
+            byWorkspace = true
+            withAnimation(Motion.snappy) { editMode = .active }
+        }
+        .disabled(snapshot.tabs.count < 2)
+        sortMenu(String(localized: "Sort Chats"), selection: $chatSort)
+        if workspaceID == nil { sortMenu(String(localized: "Sort Spaces"), selection: $spaceSort) }
+    }
+
     /// New tab: a menu of the agents to start, in the shown workspace or
     /// one picked from them. A spinner while the Mac opens it.
     @ViewBuilder
@@ -1926,6 +1977,8 @@ struct AgentWorkingIndicator: View {
 struct AgentTabView: View {
     @AppEnvironment private var app
     @Environment(\.herdrComputer) private var computer
+    /// Over Alma's home on a phone: the header is the page's own.
+    @Environment(\.chatHeaderInPage) private var headerInPage
     let tabID: String
 
     var body: some View {
@@ -1953,6 +2006,18 @@ struct AgentTabView: View {
         .background(Theme.Surface.background.ignoresSafeArea())
         .navigationTitle(tab?.displayName ?? String(localized: "Tab"))
         .navigationBarTitleDisplayMode(.inline)
+        .headerInPage(headerInPage) {
+            HStack(spacing: 8) {
+                PageHeaderBack()
+                Text(tab?.displayName ?? String(localized: "Tab"))
+                    .font(.headline)
+                    .foregroundStyle(Theme.Text.primary)
+                    .lineLimit(1)
+                    .padding(.leading, 4)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+            }
+        }
         .overlay {
             if tab == nil, agents?.connected == true {
                 ContentUnavailableView("Tab closed", systemImage: "rectangle.slash")

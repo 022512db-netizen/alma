@@ -169,12 +169,105 @@ private struct RouteTitleLabel: View {
 struct RouteTitleMenu<MenuContent: View>: View {
     @AppEnvironment private var app
     let title: String
+    /// Whether the title opens `menu`.
+    var menuShown = true
+    /// An image asset before the title, naming whose screen it is.
+    var mark: String?
+    /// A quiet second line: the link to the Mac while it isn't up.
+    var subtitle: String?
+    /// The most the title may take; the name truncates to fit.
+    var maxWidth: CGFloat?
     @ViewBuilder let menu: () -> MenuContent
 
     var body: some View {
-        Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: app.shownRoute) }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(.isHeader)
+        if menuShown {
+            Menu { menu() } label: { label(chevron: true) }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(.isHeader)
+        } else {
+            label(chevron: false).accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private func label(chevron: Bool) -> some View {
+        RouteTitleLabel(title: title, chevron: chevron, route: app.shownRoute, mark: mark, maxWidth: maxWidth, subtitle: subtitle)
+    }
+}
+
+extension View {
+    /// A round glass button in a header the page draws itself (the home's,
+    /// ThreadsView.listHeader's): a Button's label, or a Menu whose label
+    /// is a symbol.
+    func pageHeaderCircle() -> some View {
+        pageHeaderGlyph()
+            .personalGlass(Circle())
+            .contentShape(Circle())
+    }
+
+    /// One button of a `PageHeaderGroup`: its glyph in a 44pt square.
+    func pageHeaderGlyph() -> some View {
+        labelStyle(.iconOnly)
+            .font(.system(size: 17, weight: .medium))
+            .foregroundStyle(Theme.Personal.ink)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+}
+
+/// The trailing buttons of a header the page draws, in one glass capsule,
+/// as the bar groups them. Each button is a `pageHeaderGlyph()`.
+struct PageHeaderGroup<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HStack(spacing: 0) { content() }
+            .padding(.horizontal, 2)
+            .personalGlass(Capsule())
+    }
+}
+
+/// Back, as a round glass button in a header the page draws itself.
+struct PageHeaderBack: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            dismiss()
+        } label: {
+            Image(systemName: "chevron.left").pageHeaderCircle()
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel("Back")
+    }
+}
+
+/// The bar hidden and a header drawn in the page instead, so it moves with
+/// the page on a swipe rather than in iOS 26's separate bar layer, half a
+/// beat behind (Discord: Been, "herdr 的介面也不是整塊的"). The edge swipe
+/// back stays (EdgeSwipeBack).
+struct HeaderInPage<Header: View>: ViewModifier {
+    let on: Bool
+    @ViewBuilder let header: () -> Header
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar(on ? .hidden : .automatic, for: .navigationBar)
+            .background { if on { EdgeSwipeBack().frame(width: 0, height: 0) } }
+            .topBand {
+                if on {
+                    header()
+                        .padding(.horizontal, Theme.Spacing.gutter)
+                        .padding(.top, 2)
+                        .padding(.bottom, 8)
+                }
+            }
+    }
+}
+
+extension View {
+    func headerInPage<Header: View>(_ on: Bool, @ViewBuilder header: @escaping () -> Header) -> some View {
+        modifier(HeaderInPage(on: on, header: header))
     }
 }
 

@@ -16,6 +16,13 @@ struct AgentPaneView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// The navigation bar stands along the window's right edge (iPhone Duo).
     @State private var rail = false
+    /// Over Alma's home on a phone the bar is hidden and the header is the
+    /// page's own, as on the list it was pushed from (HeaderInPage).
+    @Environment(\.chatHeaderInPage) private var chatHeaderInPage
+    private var headerInPage: Bool { chatHeaderInPage && !rail && !roomyBar }
+    /// The in-page header's row, measured: the title gets what the
+    /// buttons leave.
+    @State private var headerWidth: CGFloat = 0
     let paneID: String
     @State private var mode: Mode?
     /// Images in the chat open here, full screen, to zoom and pan.
@@ -145,6 +152,7 @@ struct AgentPaneView: View {
                     }
                 }
             }
+            .headerInPage(headerInPage) { paneHeader(agents, pane, current) }
             .environment(lightbox)
             .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
             // Seen here, so its notification has done its job, and new
@@ -223,6 +231,31 @@ struct AgentPaneView: View {
 }
 
 extension AgentPaneView {
+    /// The bar's items as the page's own header (`headerInPage`): back and
+    /// the title capsule, then Find, the view switch and More as round glass.
+    private func paneHeader(_ agents: AgentsModel, _ pane: HerdrPane, _ current: Mode) -> some View {
+        let toggles = pane.opensInChat || agents.restarts[pane.id]?.running == true
+        let trailing = CGFloat((current == .chat ? 1 : 0) + (toggles ? 1 : 0) + 1)
+        // Back, the gap after it, the gap before the group and the group.
+        let room = headerWidth > 0 ? max(120, headerWidth - 44 - 8 - 8 - trailing * 44 - 4) : nil
+        return HStack(spacing: 8) {
+            PageHeaderBack()
+            principal(agents, pane, room: room)
+            Spacer(minLength: 0)
+            PageHeaderGroup {
+                if current == .chat {
+                    Button { findInChat() } label: { Image(systemName: "magnifyingglass").pageHeaderGlyph() }
+                        .buttonStyle(.pressable)
+                        .accessibilityLabel("Find in Chat")
+                        .accessibilityIdentifier("agentFindOpen")
+                }
+                if toggles { viewSwitch(current).pageHeaderGlyph() }
+                tools(agents, pane, current, roomy: false).pageHeaderGlyph()
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerWidth = $0 }
+    }
+
     private func viewSwitch(_ current: Mode) -> some View {
         Button {
             Haptics.selection()
@@ -337,7 +370,7 @@ extension AgentPaneView {
     /// Centred between the back button and the two on the right, and no
     /// wider than the room between them.
     @ViewBuilder
-    private func principal(_ agents: AgentsModel, _ pane: HerdrPane) -> some View {
+    private func principal(_ agents: AgentsModel, _ pane: HerdrPane, room: CGFloat? = nil) -> some View {
         let card = app.boards.panes[pane.id]
         if pane.canRestart || card != nil {
             // Restarting is here too, for an agent that is idle
@@ -350,12 +383,12 @@ extension AgentPaneView {
             // Not a SwiftUI Menu: its label lives in a UIKit button the
             // bar holds at 36pt, which cut the 44pt glass flat around
             // every open and close. This button is as tall as the capsule.
-            CapsuleMenuButton(label: title(agents, pane, menu: true).environment(app),
+            CapsuleMenuButton(label: title(agents, pane, menu: true, room: room).environment(app),
                               name: agents.snapshot.name(of: pane),
                               menu: titleMenu(agents, pane, card: card))
                 .accessibilityIdentifier("agentTitleMenu")
         } else {
-            title(agents, pane, menu: false)
+            title(agents, pane, menu: false, room: room)
         }
     }
 
@@ -395,7 +428,7 @@ extension AgentPaneView {
         return UIMenu(children: sections)
     }
 
-    private func title(_ agents: AgentsModel, _ pane: HerdrPane, menu: Bool) -> some View {
+    private func title(_ agents: AgentsModel, _ pane: HerdrPane, menu: Bool, room: CGFloat? = nil) -> some View {
         // Amp's header: the name in a glass capsule, and under it how the
         // agent is doing, where it works and which agent it is, as marks.
         // A phone's bar holds buttons either side, so the capsule keeps to
@@ -403,7 +436,7 @@ extension AgentPaneView {
         // the top strip holds the title alone, and an iPad's bar has room
         // to spare: there a long name shows whole rather than cut short.
         TitleCapsule(title: agents.snapshot.name(of: pane), chevron: menu,
-                     maxWidth: rail ? 560 : sizeClass == .regular ? (OrientationLock.isDuo ? 280 : 360) : 200) {
+                     maxWidth: room ?? (rail ? 560 : sizeClass == .regular ? (OrientationLock.isDuo ? 280 : 360) : 200)) {
             if !agents.connected {
                 TitleToken(text: String(localized: "Reconnecting…")) { ProgressView().controlSize(.mini) }
             } else {

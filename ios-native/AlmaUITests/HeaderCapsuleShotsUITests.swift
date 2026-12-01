@@ -255,6 +255,84 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
         shot("chat-in-page-back-to-list")
     }
 
+    /// herdr's list and a conversation pushed over Alma's home draw their
+    /// headers in the page, as the chats list does: iOS 26's bar moved its
+    /// items in a layer of their own, half a beat behind the page on a
+    /// swipe (Discord: Been, "herdr 的介面也不是整塊的"). The edge swipe
+    /// still goes back.
+    func testHerdrHeaderInPageOverHome() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_THREADS_PERSONAL": "1",
+                                 "ALMA_DEV_THREADS_HERDR": "1"]
+        app.launch()
+        let chats = app.buttons.matching(NSPredicate(format: "label IN {'Chats and search', '对话和搜索'}")).firstMatch
+        XCTAssertTrue(chats.waitForExistence(timeout: 15), "no Chats button on Alma's home")
+        chats.tap()
+        let agentsButton = app.buttons.matching(NSPredicate(format: "label IN {'Agents', '智能体', 'Agent'}")).firstMatch
+        XCTAssertTrue(agentsButton.waitForExistence(timeout: 10), "no Agents button on the list")
+        agentsButton.tap()
+        sleep(3)
+        let window = app.windows.firstMatch
+        let screen = window.frame
+        func noBar(_ when: String) {
+            let bar = app.navigationBars.firstMatch
+            XCTAssertFalse(bar.exists && bar.isHittable && bar.frame.height > 20, "\(when): the system bar still shows")
+        }
+        func backButton() -> XCUIElement? {
+            app.buttons.matching(NSPredicate(format: "label IN {'Back', '返回'}")).allElementsBoundByIndex
+                .filter { $0.exists && $0.isHittable && screen.intersects($0.frame) }.first
+        }
+        func line(_ when: String) -> [XCUIElement] {
+            guard let back = backButton() else { XCTFail("\(when): no back button"); return [] }
+            let row = app.buttons.allElementsBoundByIndex
+                .filter { $0.exists && screen.intersects($0.frame) && abs($0.frame.midY - back.frame.midY) < 12 }
+            note("herdr-in-page \(when): bars \(app.navigationBars.count) \(row.map { "\($0.label)@\(Int($0.frame.minX))-\(Int($0.frame.maxX)),\(Int($0.frame.minY))h\(Int($0.frame.height))" })")
+            shot("herdr-in-page-\(when)")
+            return row
+        }
+        noBar("list")
+        let list = line("list")
+        XCTAssertTrue(list.contains { ["More", "更多"].contains($0.label) }, "list: no More circle in the header")
+        XCTAssertTrue(list.contains { ["New Tab", "新标签页"].contains($0.label) }, "list: no New Tab circle in the header")
+        if let more = list.first(where: { ["More", "更多"].contains($0.label) }) {
+            XCTAssertEqual(more.frame.height, 44, accuracy: 2, "list: More isn't a 44pt circle")
+            XCTAssertLessThanOrEqual(more.frame.maxX, screen.maxX - 8, "list: More runs off the screen")
+        }
+        // A conversation over it.
+        let rows = ["Settings redesign", "Release notes", "Landing page copy", "Migrate the KV store"]
+        guard let row = rows.lazy.map({ app.staticTexts[$0].firstMatch }).first(where: { $0.exists && $0.isHittable }) else {
+            XCTFail("no chat row to open"); return
+        }
+        row.tap()
+        sleep(3)
+        noBar("pane")
+        let pane = line("pane")
+        let title = app.buttons["agentTitleMenu"].firstMatch
+        if let back = backButton(), title.exists {
+            XCTAssertEqual(title.frame.midY, back.frame.midY, accuracy: 3, "pane: the title is off the back button's line")
+            XCTAssertLessThan(title.frame.minX - back.frame.maxX, 24, "pane: the title stands apart from the back button")
+            if let first = pane.filter({ $0.frame.minX > title.frame.maxX - 1 }).map({ $0.frame.minX }).min() {
+                XCTAssertLessThanOrEqual(title.frame.maxX, first - 4, "pane: the title runs under the trailing circles")
+            }
+        }
+        XCTAssertTrue(pane.contains { ["More", "更多"].contains($0.label) }, "pane: no More circle in the header")
+        // The edge swipe back, its bar hidden, from the conversation and from the list.
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 1)
+        sleep(2)
+        let more = app.buttons.matching(NSPredicate(format: "label IN {'More', '更多'}")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5) && row.isHittable, "the edge swipe didn't go back to the herdr list")
+        _ = line("list-again")
+        XCTAssertTrue(more.exists, "back on the list: no More circle")
+        backButton()?.tap()
+        XCTAssertTrue(agentsButton.waitForExistence(timeout: 5), "Back didn't return to the chats list")
+        sleep(1)
+        XCTAssertTrue(agentsButton.isHittable, "Back didn't return to the chats list")
+        shot("herdr-in-page-back-to-chats")
+    }
+
     /// The list over Alma's home titled with a computer's name, the road's
     /// globe beside it, and herdr on the Mac: the leading group (back, gear,
     /// name) leaves the trailing buttons their room, before and after swipes
