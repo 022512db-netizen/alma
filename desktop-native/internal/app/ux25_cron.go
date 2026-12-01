@@ -33,6 +33,10 @@ type cronState struct {
 	move          g4Dlg  // the Move-to-conversation picker (after T3Code #31379)
 	moveID        string // the job being moved
 	moveQ         string // the picker's search
+	deliver       g4Dlg  // where a job's results go (Discord: Chicring)
+	deliverID     string
+	dPlat, dTo    string                          // the dialog's pick: "" = Alma
+	known         map[string][]api.CHKnownChannel // chats each bot has seen
 }
 
 func (a *App) cronLoad(st *cronState) {
@@ -181,6 +185,7 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 	})
 
 	a.cronMoveDialog(c, p, st)
+	a.cronDeliverDialog(c, p, st)
 	a.g4Modal(c, p, "cron-delete", &st.del, true, func(panel ui.Element) {
 		g4AlertHeader(c, p, T("settings.cron.deleteTitle", "Delete this scheduled task?"), func() {
 			g4Sm(c, T("settings.cron.deleteDesc", "It won't run again. Threads it already wrote stay."), p.MutedForeground)
@@ -222,6 +227,9 @@ func (a *App) cronJobs(c *ui.Context, p *theme.Palette, st *cronState, now time.
 					} else {
 						meta += " · " + T("settings.cron.neverRun", "Not run yet")
 					}
+					if d := cronDelivery(j); d != "" {
+						meta += " · → " + d
+					}
 					g4Xs(c, meta, p.MutedForeground).MaxLines(1).Ellipsis("…")
 					if r := cronResult(j); r != "" {
 						g4Xs(c, r, p.MutedForeground).MaxLines(1).Ellipsis("…").Opacity(0.8)
@@ -254,6 +262,13 @@ func (a *App) cronJobs(c *ui.Context, p *theme.Palette, st *cronState, now time.
 					iconOnly: true, tip: T("settings.cron.move", "Move to another conversation")}).Clicked() {
 					st.moveID, st.moveQ = j.ID, ""
 					st.move.open = true
+				}
+				db := g4B{v: g4Outline, sm: true, icon: luSend, iconOnly: true, tip: T("settings.cron.deliver", "Deliver results to")}
+				if j.Payload.DeliverTo != "" {
+					db.v = g4Secondary
+				}
+				if g4Btn(c.Key("cron-deliver-"+j.ID), p, db).Clicked() {
+					a.cronDeliverOpen(st, j)
 				}
 				if g4Btn(c.Key("cron-del-"+j.ID), p, g4B{v: g4Outline, sm: true, icon: luTrash2, iconOnly: true,
 					tip: T("common.delete", "Delete")}).Clicked() {
@@ -454,6 +469,170 @@ func (a *App) cronMoveDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 					}
 				}
 			})
+		})
+	})
+}
+
+// cronPlatforms are where a job's results can go besides Alma: the
+// chat bots set up in Settings → Channels.
+var cronPlatforms = []string{"telegram", "discord", "weixin"}
+
+func cronPlatformName(plat string) string {
+	switch plat {
+	case "discord":
+		return "Discord"
+	case "weixin":
+		return g4T("settings.cron.weixin", "WeChat")
+	}
+	return "Telegram"
+}
+
+// cronDelivery names the external chat a job's results are sent to, or ""
+// when they stay in Alma.
+func cronDelivery(j api.CronJob) string {
+	if j.Payload.DeliverTo == "" {
+		return ""
+	}
+	return cronPlatformName(j.Payload.DeliveryPlatform) + " " + j.Payload.DeliverTo
+}
+
+func (a *App) cronDeliverOpen(st *cronState, j api.CronJob) {
+	st.deliverID, st.dTo, st.dPlat = j.ID, j.Payload.DeliverTo, ""
+	if j.Payload.DeliverTo != "" {
+		st.dPlat = j.Payload.DeliveryPlatform
+		if st.dPlat == "" {
+			st.dPlat = "telegram"
+		}
+		a.cronLoadKnown(st, st.dPlat)
+	}
+	st.deliver.open = true
+}
+
+func (a *App) cronLoadKnown(st *cronState, plat string) {
+	if a.client == nil {
+		return
+	}
+	client, ctx := a.client, a.ctx
+	go func() {
+		chats, err := client.CHKnownChannels(ctx, plat)
+		a.update(func() {
+			if st.known == nil {
+				st.known = map[string][]api.CHKnownChannel{}
+			}
+			if err == nil && chats == nil {
+				chats = []api.CHKnownChannel{}
+			}
+			st.known[plat] = chats
+		})
+	}()
+}
+
+// cronDeliverPatch is the payload change for a pick: an external chat, or
+// back to Alma (an empty target is no delivery on either server).
+func cronDeliverPatch(plat, to string) map[string]any {
+	to = strings.TrimSpace(to)
+	if plat == "" || to == "" {
+		return map[string]any{"payload": map[string]any{"deliverTo": ""}}
+	}
+	return map[string]any{"payload": map[string]any{"deliveryPlatform": plat, "deliverTo": to}}
+}
+
+func (a *App) cronDeliverSave(st *cronState) {
+	st.deliver.open = false
+	id, patch := st.deliverID, cronDeliverPatch(st.dPlat, st.dTo)
+	pl := patch["payload"].(map[string]any)
+	for i := range st.jobs {
+		if st.jobs[i].ID == id { // at once; the reload settles it
+			st.jobs[i].Payload.DeliverTo = pl["deliverTo"].(string)
+			if v, ok := pl["deliveryPlatform"].(string); ok {
+				st.jobs[i].Payload.DeliveryPlatform = v
+			}
+		}
+	}
+	client, ctx := a.client, a.ctx
+	go func() {
+		err := client.CronUpdate(ctx, id, patch)
+		a.update(func() {
+			if err != nil {
+				a.showToast(err.Error())
+			} else {
+				a.showToast(g4T("settings.cron.saved", "Saved"))
+			}
+			a.cronLoad(st)
+		})
+	}()
+}
+
+// cronDeliverDialog picks where a job's results go: Alma (its
+// conversation), or a Telegram, Discord or WeChat chat — one its bot has
+// seen, or any chat id typed in (Discord: Chicring).
+func (a *App) cronDeliverDialog(c *ui.Context, p *theme.Palette, st *cronState) {
+	T := g4T
+	st.deliver.maxH = .8
+	a.g4Modal(c, p, "cron-deliver", &st.deliver, true, func(panel ui.Element) {
+		open := st.deliver.open
+		g4AlertHeader(c, p, T("settings.cron.deliver", "Deliver results to"), nil)
+		opts := []selOpt{{"alma", "Alma"}}
+		for _, pl := range cronPlatforms {
+			opts = append(opts, selOpt{pl, cronPlatformName(pl)})
+		}
+		cur := st.dPlat
+		if cur == "" {
+			cur = "alma"
+		}
+		if v, ok := sSegmented(c, p, "cron-deliver-plat", cur, opts); ok && open && v != cur {
+			st.dPlat, st.dTo = v, ""
+			if v == "alma" {
+				st.dPlat = ""
+			} else {
+				a.cronLoadKnown(st, v)
+			}
+		}
+		if st.dPlat == "" {
+			g4Sm(c, T("settings.cron.deliverAlma", "Results stay in the task's conversation."), p.MutedForeground)
+		} else {
+			g4Input(c.Key("cron-deliver-to"), p, &st.dTo, T("settings.cron.chatId", "Chat ID"))
+			chats, loaded := st.known[st.dPlat]
+			switch {
+			case !loaded:
+			case len(chats) == 0:
+				g4Xs(c, T("settings.cron.noChats", "No chats yet: message the bot once, or type a chat ID."), p.MutedForeground)
+			default:
+				ui.Scroll(c.Key("cron-deliver-list")).MaxHeight(240).Shrink(1).Children(func() {
+					ui.Column(c).Gap(sgStep2).Children(func() {
+						for _, ch := range chats {
+							label := ch.Label
+							it := ui.ButtonBase(c.Key("cron-dch-"+ch.ExternalChatID)).Padding(sgStep6, sgStep8).Radius(radiusMd).
+								AlignItems(ui.Center).Gap(sgInlineX).Label(label).Selected(st.dTo == ch.ExternalChatID)
+							if st.dTo == ch.ExternalChatID {
+								it.Background(p.Accent)
+							} else if it.Hovered() {
+								it.Background(p.Muted)
+							}
+							it.Transition(colorFade(hoverDuration))
+							it.Children(func() {
+								ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).
+									TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+								if label != ch.ExternalChatID {
+									g4Xs(c, ch.ExternalChatID, p.MutedForeground).Shrink(0).NoWrap()
+								}
+							})
+							if it.Clicked() && open {
+								st.dTo = ch.ExternalChatID
+							}
+						}
+					})
+				})
+			}
+		}
+		g4AlertFooter(c, func() {
+			if g4Btn(c.Key("cron-deliver-cancel"), p, g4B{v: g4Outline, px: 13, label: T("common.cancel", "Cancel")}).Clicked() {
+				st.deliver.open = false
+			}
+			ok := st.dPlat == "" || strings.TrimSpace(st.dTo) != ""
+			if g4Btn(c.Key("cron-deliver-ok"), p, g4B{v: g4Primary, px: 13, label: T("common.save", "Save"), disabled: !ok}).Clicked() && open && ok {
+				a.cronDeliverSave(st)
+			}
 		})
 	})
 }

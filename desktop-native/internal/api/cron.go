@@ -29,6 +29,10 @@ type CronJobPayload struct {
 	ThreadID       string `json:"threadId,omitempty"`
 	SourceThreadID string `json:"sourceThreadId,omitempty"`
 	Timezone       string `json:"timezone,omitempty"`
+	// DeliverTo is an external chat the result is sent to, on
+	// DeliveryPlatform (telegram when empty, discord or weixin).
+	DeliverTo        string `json:"deliverTo,omitempty"`
+	DeliveryPlatform string `json:"deliveryPlatform,omitempty"`
 }
 
 // CronUpdate is PUT /api/cron/jobs/:id; the server merges a payload

@@ -2615,7 +2615,13 @@
             "deleteDesc": "它不会再运行。已经写出的对话会保留。",
             "move": "移到其他对话",
             "moveEmpty": "没有对话",
-            "moveSearch": "搜索对话"
+            "moveSearch": "搜索对话",
+            "deliver": "结果投递到",
+            "deliverAlma": "结果留在任务所在的对话里。",
+            "chatId": "聊天 ID",
+            "noChats": "还没有聊天：先给机器人发一条消息，或直接填聊天 ID。",
+            "weixin": "微信",
+            "saved": "已保存"
         },
         "hooks": {
             "title": "钩子",

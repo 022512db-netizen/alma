@@ -2616,7 +2616,13 @@
             "deleteDesc": "It won't run again. Threads it already wrote stay.",
             "move": "Move to another conversation",
             "moveEmpty": "No conversations",
-            "moveSearch": "Search conversations"
+            "moveSearch": "Search conversations",
+            "deliver": "Deliver results to",
+            "deliverAlma": "Results stay in the task's conversation.",
+            "chatId": "Chat ID",
+            "noChats": "No chats yet: message the bot once, or type a chat ID.",
+            "weixin": "WeChat",
+            "saved": "Saved"
         },
         "hooks": {
             "title": "Hooks",

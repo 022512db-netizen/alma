@@ -2568,7 +2568,13 @@
             "deleteDesc": "今後は実行されません。作成済みのスレッドは残ります。",
             "move": "別の会話に移動",
             "moveEmpty": "会話がありません",
-            "moveSearch": "会話を検索"
+            "moveSearch": "会話を検索",
+            "deliver": "結果の送信先",
+            "deliverAlma": "結果はタスクの会話に残ります。",
+            "chatId": "チャット ID",
+            "noChats": "まだチャットがありません。ボットに一度メッセージを送るか、チャット ID を入力してください。",
+            "weixin": "WeChat",
+            "saved": "保存しました"
         },
         "hooks": {
             "title": "フック",
