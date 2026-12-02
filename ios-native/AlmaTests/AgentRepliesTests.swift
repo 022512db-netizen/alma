@@ -44,5 +44,6 @@ final class AgentRepliesTests: XCTestCase {
         XCTAssertEqual(AgentReplies.offers(in: "Want me to update the [README](https://x.dev/r) and *bump* the __version__ to ~~1.0~~ 1.1?"),
                        ["Update the README and bump the version to 1.0 1.1"])
         XCTAssertEqual(AgentReplies.offers(in: "I can rename snake_case_name for you."), ["Rename snake_case_name"])
+        XCTAssertEqual(AgentReplies.chips(suggestion: "Run the **tests**", lastReply: nil), ["Run the tests"])
     }
 }

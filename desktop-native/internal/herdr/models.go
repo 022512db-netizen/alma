@@ -452,9 +452,27 @@ func ClaudeSuggestion(ansi string) string {
 		if m == nil {
 			return ""
 		}
-		return strings.TrimSpace(m[1])
+		return PlainInline(strings.TrimSpace(m[1]))
 	}
 	return ""
+}
+
+var (
+	reMdLink   = regexp.MustCompile(`\[([^\]\n]*)\]\([^)\n]*\)`)
+	reMdCode   = regexp.MustCompile("`([^`\n]*)`")
+	reMdStrong = regexp.MustCompile(`\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~`)
+	reMdEm     = regexp.MustCompile(`(^|[^\w*])\*([^\s*][^*\n]*?)\*`)
+)
+
+// PlainInline is a reply chip's text, sent as typed: inline code, **bold**,
+// *italics*, ~~strike~~ and [links](…) are their words alone (a chip read
+// "顺手把 **TestFlight…"; iOS/Android AgentReplies mirror it). snake_case
+// stays as it is.
+func PlainInline(s string) string {
+	s = reMdCode.ReplaceAllString(s, "$1")
+	s = reMdLink.ReplaceAllString(s, "$1")
+	s = reMdStrong.ReplaceAllString(s, "$1$2$3")
+	return reMdEm.ReplaceAllString(s, "$1$2")
 }
 
 func splitLines(s string) []string {

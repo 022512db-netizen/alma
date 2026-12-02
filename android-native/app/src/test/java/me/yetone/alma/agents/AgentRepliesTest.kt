@@ -45,5 +45,6 @@ class AgentRepliesTest {
         assertEquals(listOf("Update the README and bump the version to 1.0 1.1"),
             AgentReplies.offers("Want me to update the [README](https://x.dev/r) and *bump* the __version__ to ~~1.0~~ 1.1?"))
         assertEquals(listOf("Rename snake_case_name"), AgentReplies.offers("I can rename snake_case_name for you."))
+        assertEquals(listOf("Run the tests"), AgentReplies.chips("Run the **tests**", null))
     }
 }

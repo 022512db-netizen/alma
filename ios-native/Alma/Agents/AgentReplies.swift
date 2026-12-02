@@ -14,7 +14,7 @@ enum AgentReplies {
     /// `text`, without repeats.
     static func chips(suggestion: String?, lastReply text: String?) -> [String] {
         var out: [String] = []
-        for s in [suggestion].compactMap({ $0 }) + offers(in: text ?? "") {
+        for s in [suggestion].compactMap({ $0 }).map(stripCode) + offers(in: text ?? "") {
             let key = s.lowercased()
             if !out.contains(where: { $0.lowercased() == key }) { out.append(s) }
         }

@@ -12,7 +12,7 @@ object AgentReplies {
     /** The chips for a turn: the suggestion first, then the offers in `text`, without repeats. */
     fun chips(suggestion: String?, lastReply: String?): List<String> {
         val out = mutableListOf<String>()
-        for (s in listOfNotNull(suggestion) + offers(lastReply ?: "")) {
+        for (s in listOfNotNull(suggestion).map(::stripCode) + offers(lastReply ?: "")) {
             if (out.none { it.equals(s, ignoreCase = true) }) out += s
         }
         return out
