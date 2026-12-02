@@ -63,14 +63,17 @@ func (a *App) sbClusterRest(open bool) float32 {
 		// which ended at 58.5: macOS 26's larger ones end further right.
 		rest = 82 + float32(tlGeometry().end()-tlClassic.end())
 	}
-	if open {
+	if open && gwmGOOS == "darwin" {
 		// Over an open sidebar the cluster ends where everything under it
 		// ends — the Alma/Herdr switch, the host row's More, a selected
 		// chat's fill, as far from the hairline as from the window's edge — rather than wherever
 		// five buttons past the traffic lights happen to stop (the user:
 		// "侧边栏的顶部按钮并没有靠右对齐"; lined up with the counts' text
 		// it still sat 14pt short: "按钮仍然没有靠右边对齐"). A sidebar too
-		// narrow for that keeps it past them.
+		// narrow for that keeps it past them. Only on macOS: there the
+		// traffic lights hold the left end anyway; on Windows and Linux
+		// nothing does, and a cluster pushed right left the corner empty,
+		// as if kept for traffic lights (Discord: WuSix).
 		return max(rest, a.sb.width-(sidebarMargin-(10-sidebarMargin))-sbClusterW)
 	}
 	return rest
