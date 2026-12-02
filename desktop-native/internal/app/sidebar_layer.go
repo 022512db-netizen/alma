@@ -57,13 +57,26 @@ func (a *App) sbClusterRest(open bool) float32 {
 	if open && w3On() {
 		return a.sb.width - 78
 	}
+	rest := float32(16)
 	if gwmGOOS == "darwin" {
 		// As far past the traffic lights as from WindowControls.tsx's,
 		// which ended at 58.5: macOS 26's larger ones end further right.
-		return 82 + float32(tlGeometry().end()-tlClassic.end())
+		rest = 82 + float32(tlGeometry().end()-tlClassic.end())
 	}
-	return 16
+	if open {
+		// Over an open sidebar the cluster ends where the rows under it
+		// end — new chat over the counts, sbClusterInset in from the
+		// sidebar's edge — rather than wherever five buttons past the
+		// traffic lights happen to stop (the user: "侧边栏的顶部按钮并没有
+		// 靠右对齐"). A sidebar too narrow for that keeps it past them.
+		return max(rest, a.sb.width+10-sbClusterInset-sbClusterW)
+	}
+	return rest
 }
+
+// sbClusterInset is how far the rows' right edge (a project's count, a
+// chat's age) sits in from the open sidebar's edge (mainLeft, width+10).
+const sbClusterInset = 24
 
 // sbLayer replaces the sidebar in the window's row: a box as wide as the
 // main pane's animated margin, holding the clipped persistent layer with
