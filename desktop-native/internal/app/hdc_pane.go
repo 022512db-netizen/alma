@@ -75,34 +75,38 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 				info, home = st.Settings, st.Home
 			}
 			a.hdcHeader(c, p, sel, ps, restart, chatCapable, current, info, home)
-			// Chat and screen hand over with a quick crossfade (AnimatePresence
-			// mode="wait": 0.08s out, then 0.18s in); moving between panes
-			// does not animate.
-			body := ui.Column(c.Key("hdc-body")).Grow(1).MinHeight(0).FillWidth()
-			var o float32 = 1
-			if ps.shown != current {
-				o = body.AnimateWith(hdcModeFadeK{}, 0, 80*time.Millisecond, hdcEaseOut)
-				if body.Settled(hdcModeFadeK{}) {
-					ps.shown = current
-				}
-			} else {
-				o = body.AnimateWith(hdcModeFadeK{}, 1, 180*time.Millisecond, hdcEaseOut)
-			}
-			body.Opacity(o)
-			a.n3bTakePaneFocus(c, ps, tp, pane.ID, current) // n3b: a sidebar pick
-			body.Children(func() {
-				if ps.shown == "chat" {
-					ps.screenFocused = ""
-					a.hdcChatView(c.Key("hdc-chat-"+pane.ID), p, s, ps, restart)
-				} else {
-					// PaneView passes autoFocus to the screen: picking Terminal, or
-					// a pane opening on it, puts the typing there at once.
-					if ps.screenFocused != pane.ID {
-						ps.screenFocused = pane.ID
-						a.hdtScreenFor(tp).focusReq = true
+			// Other chats opened beside this one share the area under the
+			// header (hdc_split.go), as Alma's threads do.
+			a.hdcSplitHost(c, p, sel, func() {
+				// Chat and screen hand over with a quick crossfade (AnimatePresence
+				// mode="wait": 0.08s out, then 0.18s in); moving between panes
+				// does not animate.
+				body := ui.Column(c.Key("hdc-body")).Grow(1).MinHeight(0).FillWidth()
+				var o float32 = 1
+				if ps.shown != current {
+					o = body.AnimateWith(hdcModeFadeK{}, 0, 80*time.Millisecond, hdcEaseOut)
+					if body.Settled(hdcModeFadeK{}) {
+						ps.shown = current
 					}
-					a.hdtScreen(c.Key("hdc-screen-"+pane.ID), p, tp)
+				} else {
+					o = body.AnimateWith(hdcModeFadeK{}, 1, 180*time.Millisecond, hdcEaseOut)
 				}
+				body.Opacity(o)
+				a.n3bTakePaneFocus(c, ps, tp, pane.ID, current) // n3b: a sidebar pick
+				body.Children(func() {
+					if ps.shown == "chat" {
+						ps.screenFocused = ""
+						a.hdcChatView(c.Key("hdc-chat-"+pane.ID), p, s, ps, restart)
+					} else {
+						// PaneView passes autoFocus to the screen: picking Terminal, or
+						// a pane opening on it, puts the typing there at once.
+						if ps.screenFocused != pane.ID {
+							ps.screenFocused = pane.ID
+							a.hdtScreenFor(tp).focusReq = true
+						}
+						a.hdtScreen(c.Key("hdc-screen-"+pane.ID), p, tp)
+					}
+				})
 			})
 		})
 		// The docked simulator sits right of the pane column (PaneView).

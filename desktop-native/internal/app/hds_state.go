@@ -47,6 +47,9 @@ type hdsCtxMenu struct {
 	prPane *herdr.Pane
 	// archive is the tab's pane when its chat can be archived (hds_archive.go).
 	archive string
+	// split is the tab's pane when it can open beside the chat on screen
+	// (hdc_split.go).
+	split string
 }
 
 // hdsDrag is a row dragged within its space (SpaceRows).

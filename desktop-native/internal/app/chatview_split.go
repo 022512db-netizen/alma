@@ -103,7 +103,7 @@ type cvSplitPane struct {
 
 // cvSplitBranchKey keys a child slot holding a nested branch by its first
 // pane, as childKey's `${leavesOf(node)[0]}/`.
-type cvSplitBranchKey struct{ pane *cvSplitPane }
+type cvSplitBranchKey struct{ pane any }
 
 type cvSplitPartner struct {
 	ver    int
@@ -764,7 +764,12 @@ func (a *App) cvSplitCan(anchor, side, threadID string) bool {
 		return false
 	}
 	a.cvSplitLoad()
-	tree := cvSplitTreeOf(a.cvs.trees, a.current)
+	return cvSplitRoom(a.cvs.trees, a.current, anchor, side, threadID)
+}
+
+// cvSplitRoom is cvSplitCan over trees, with current the routed pane.
+func cvSplitRoom(trees []*cvSplitBranch, current, anchor, side, threadID string) bool {
+	tree := cvSplitTreeOf(trees, current)
 	if tree == nil {
 		return true
 	}
@@ -894,6 +899,27 @@ func (a *App) cvSplitForget(tree *cvSplitBranch) {
 // a divider between each pair. When more children than fit along the axis
 // (MIN_PANE_PX each), only as many as fit show, the routed one among them.
 func (a *App) cvSplitBranch(c *ui.Context, p *theme.Palette, b *cvSplitBranch, topRight bool, body func(ts *threadState)) {
+	a.splitBranch(c, p, b, topRight, &splitFrame{
+		current: a.current,
+		key:     func(id string) any { return a.cvSplitPaneOf(id) },
+		leaf:    func(c *ui.Context, p *theme.Palette, id string, tr bool) { a.cvSplitLeaf(c, p, id, tr, body) },
+		store:   func() { a.cvSplitSet(a.cvs.trees) },
+	})
+}
+
+// splitFrame is what a split host hands splitBranch: the pane routed to
+// (kept in view when not all fit), the key a pane's slot builds under, how
+// a leaf builds, and what stores the trees after a divider moved. Alma's
+// threads (cvSplitHost) and herdr's chats (hdc_split.go) share it.
+type splitFrame struct {
+	current string
+	key     func(id string) any
+	leaf    func(c *ui.Context, p *theme.Palette, id string, topRight bool)
+	store   func()
+}
+
+// splitBranch builds b for f (cvSplitBranch).
+func (a *App) splitBranch(c *ui.Context, p *theme.Palette, b *cvSplitBranch, topRight bool, f *splitFrame) {
 	row := b.axis == "row"
 	var box ui.Element
 	if row {
@@ -916,7 +942,7 @@ func (a *App) cvSplitBranch(c *ui.Context, p *theme.Palette, b *cvSplitBranch, t
 	}
 	routed := 0
 	for i, ch := range b.children {
-		if cvSplitHas(ch, a.current) {
+		if cvSplitHas(ch, f.current) {
 			routed = i
 			break
 		}
@@ -951,9 +977,9 @@ func (a *App) cvSplitBranch(c *ui.Context, p *theme.Palette, b *cvSplitBranch, t
 			}
 			// The top-right slot of a row is its last child; of a column, its first.
 			tr := topRight && ((row && k == n-1) || (!row && k == 0))
-			cell := ui.Box(c.Key(cvSplitBranchKey{a.cvSplitPaneOf(cvSplitFirstLeaf(ch))}))
+			cell := ui.Box(c.Key(cvSplitBranchKey{f.key(cvSplitFirstLeaf(ch))}))
 			if ch.br == nil {
-				cell = ui.Box(c.Key(a.cvSplitPaneOf(ch.id)))
+				cell = ui.Box(c.Key(f.key(ch.id)))
 			}
 			cell.BasisPercent(float32(ratios[k] * 100)).Grow(0).Shrink(0).Clip()
 			if row {
@@ -963,9 +989,9 @@ func (a *App) cvSplitBranch(c *ui.Context, p *theme.Palette, b *cvSplitBranch, t
 			}
 			cell.Children(func() {
 				if ch.br != nil {
-					a.cvSplitBranch(c, p, ch.br, tr, body)
+					a.splitBranch(c, p, ch.br, tr, f)
 				} else {
-					a.cvSplitLeaf(c, p, ch.id, tr, body)
+					f.leaf(c, p, ch.id, tr)
 				}
 			})
 		}
@@ -998,7 +1024,9 @@ func (a *App) cvSplitBranch(c *ui.Context, p *theme.Palette, b *cvSplitBranch, t
 				b.live = cvSplitResize(b.live, b.dragFrom, k-1, b.dragAcc/along, along, cvSplitMinPane)
 			case !pressed && b.drag == k:
 				b.drag = 0
-				a.cvSplitSettle(b, start, end, b.live)
+				if cvSplitSettle(b, start, end, b.live) {
+					f.store()
+				}
 				b.live = nil
 			}
 			line := lines[k]
@@ -1016,9 +1044,9 @@ func (a *App) cvSplitBranch(c *ui.Context, p *theme.Palette, b *cvSplitBranch, t
 
 // cvSplitSettle is settle: the visible children keep their combined share
 // of the branch; only how they divide it changes.
-func (a *App) cvSplitSettle(b *cvSplitBranch, start, end int, settled []float64) {
+func cvSplitSettle(b *cvSplitBranch, start, end int, settled []float64) bool {
 	if len(settled) != end-start || end > len(b.ratios) {
-		return
+		return false
 	}
 	share := 0.0
 	for _, r := range b.ratios[start:end] {
@@ -1040,10 +1068,10 @@ func (a *App) cvSplitSettle(b *cvSplitBranch, start, end int, settled []float64)
 		}
 	}
 	if same {
-		return
+		return false
 	}
 	b.ratios = next
-	a.cvSplitSet(a.cvs.trees)
+	return true
 }
 
 // cvSplitLeaf is renderLeaf: the routed thread renders as the window's

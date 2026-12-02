@@ -1657,6 +1657,9 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			if sel.State.CanArchive {
 				m.archive = hdsArchivablePane(sel.State.Snapshot, t.ID)
 			}
+			if anchor := a.hdcSplitAnchor(); anchor != "" && cv.Pane.ID != "" && anchor != hdcSplitID(sel.Host.ID, cv.Pane.ID) {
+				m.split = cv.Pane.ID
+			}
 		}
 		a.hdsOpenCtx(m)
 	}
@@ -1747,6 +1750,7 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				}
 				return &hdsPending{kind: kind + "Tab", tab: *m.tab}
 			}
+			a.hdsSplitMenuItems(c, p, sel, m, open) // hdc_split.go
 			if m.tab != nil && sel.Host != nil {
 				icon, iconFg, label := sbIPin, p.Foreground, i18n.T("herdr.menu.pin", "Pin")
 				if m.pinned {

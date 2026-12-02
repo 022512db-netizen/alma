@@ -56,6 +56,9 @@ type hdGlue struct {
 	// The pane read last (hdc_seen.go), and whether it was built this frame.
 	seenHost, seenPane string
 	seenBuilt          bool
+
+	// over is a split pane's selection while that pane builds (hdc_split.go).
+	over *hdcSel
 }
 
 var (
@@ -78,6 +81,9 @@ func (a *App) hdg() *hdGlue {
 // hdcSelection is the pane the main area shows, as the chat sees it; nil
 // when none.
 func (a *App) hdcSelection() *hdcSel {
+	if g := a.hdg(); g.over != nil {
+		return g.over
+	}
 	if hdcTestSelect != nil {
 		return hdcTestSelect(a)
 	}
@@ -91,12 +97,7 @@ func (a *App) hdcSelection() *hdcSel {
 		g.selHost.Label == s.Host.Label && g.selHost.Remote == s.Host.Remote {
 		return g.sel
 	}
-	cb := g.chat[s.Store.Backend]
-	if cb == nil {
-		cb = herdr.ChatBackendOf(s.Store.Backend)
-		g.chat[s.Store.Backend] = cb
-		g.backends[cb] = s.Store.Backend
-	}
+	cb := g.chatOf(s.Store.Backend)
 	snap := s.State.Snapshot
 	sel := &hdcSel{
 		HostID:   s.Host.ID,
@@ -113,6 +114,17 @@ func (a *App) hdcSelection() *hdcSel {
 	g.sel, g.selKey, g.selSeq, g.selStore, g.selRaw, g.selHost = sel, key, s.State.Seq, s.Store, *s.Pane, *s.Host
 	g.lastPane[s.Host.ID] = s.Pane.ID
 	return sel
+}
+
+// chatOf is the chat's adapter of a host's backend, the same one each time.
+func (g *hdGlue) chatOf(b *herdr.Backend) *herdr.ChatBackend {
+	cb := g.chat[b]
+	if cb == nil {
+		cb = herdr.ChatBackendOf(b)
+		g.chat[b] = cb
+		g.backends[cb] = b
+	}
+	return cb
 }
 
 // hdtPaneOf is the selection as the screen views see it; the same pointer
