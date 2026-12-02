@@ -238,6 +238,7 @@ type Client struct {
 	tunnelOpened map[string]time.Time
 	bodies       map[string]*streamedBody
 	traffic      *trafficMeter
+	repeats      *repeatGuard
 	// parked holds the E2E tunnels that outlive a relay link that dropped
 	// (strict-order ones only): what they send meanwhile is queued, and the
 	// next `register` asks the relay (>= 1.5.0) to resume them. One phone's
@@ -274,6 +275,7 @@ func newClient(cfg ClientConfig, t timing) *Client {
 		parked: map[string]*parkedLeg{},
 	}
 	c.traffic = newTrafficMeter(c.log)
+	c.repeats = newRepeatGuard(c.log)
 	return c
 }
 
@@ -1232,6 +1234,7 @@ func (c *Client) openE2EResponderLocked(id string) {
 			c.sendLocked(frameOf("t", "wclose", "id", id, "code", float64(brokenTunnelClose), "reason", "E2E tunnel out of sync; reconnect"))
 		},
 		Traffic: c.traffic,
+		Repeats: c.repeats,
 	})
 	c.responders[id] = r
 	c.tunnelOpened[id] = time.Now()

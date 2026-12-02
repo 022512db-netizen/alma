@@ -70,6 +70,8 @@ type ResponderConfig struct {
 	OnBroken func(message string)
 	// Traffic sums what goes to the phone per stream (nil: not counted).
 	Traffic *trafficMeter
+	// Repeats refuses a chat read in a loop (nil: never refused).
+	Repeats *repeatGuard
 }
 
 // Responder is RelayE2EResponder.
@@ -404,6 +406,10 @@ func (r *Responder) openHTTPRequestLocked(req *jsonx.Object) func() {
 				}
 			}
 			status, resHeaders, resBody = 200, jsonHeaders(), io.NopCloser(strings.NewReader(text))
+		case !r.cfg.Repeats.allow(method, pathOnly, headers.Get("x-alma-device")):
+			resHeaders = jsonHeaders()
+			resHeaders.Set("retry-after", "60")
+			status, resBody = http.StatusTooManyRequests, io.NopCloser(strings.NewReader(`{"error":"This chat was asked for too often; try again in a minute"}`))
 		case inProcess:
 			if r.cfg.Host == nil {
 				herr(fetchFailed)
