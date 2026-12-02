@@ -372,6 +372,15 @@ final class ScreenLiveModel: Identifiable {
     /// "mac" (top left, a Mac's close button) or "windows" (top right).
     /// Nil on a desktop that can't (before Alma 0.4.1470).
     private(set) var windowCloseKind: String? = DevFlags.screenWindowClose
+    /// The computer brings a dock app's window forward, onto the phone's
+    /// own display when that is the picture (Alma 0.4.1492 and later).
+    private(set) var windowFocusSupported = DevFlags.screenWindows != ""
+    /// Why the app last chosen in the dock didn't come where the phone
+    /// looks; shown over the dock for a moment.
+    private(set) var dockNotice: String?
+    @ObservationIgnored private var dockCheck: Task<Void, Never>?
+    /// Window lists that came back for the orb, counted.
+    @ObservationIgnored private var orbListsSeen = 0
     /// The window the phone asked for; nil is the whole desktop. Kept while
     /// the Mac is locked (its status names no window then) and dropped only
     /// when the Mac says the window closed.
@@ -994,6 +1003,73 @@ final class ScreenLiveModel: Identifiable {
         }
     }
 
+    /// An app chosen in the laptop's dock. Then the Mac's list says whether
+    /// its window really came to the front where the phone looks: a Mac on
+    /// an Alma from before the dock ignores the ask, and one before 0.4.1492
+    /// raised the window on its own display, out of the phone's picture
+    /// ("我滑动并点击了…它并没有切换到对应的应用啊", 2026-12-03).
+    func open(dockApp c: ScreenWindowChoice) {
+        Log.view.info("screen: dock opens \(c.app)")
+        dockCheck?.cancel()
+        dockNotice = nil
+        #if DEBUG
+        if DevFlags.screenWindows != "" {
+            debugBringForward(c.id)
+            if ProcessInfo.processInfo.environment["ALMA_DEV_DOCK_FAIL"] != nil { noteDock(Self.dockMiss(app: c.app, supported: false)) }
+            return
+        }
+        #endif
+        focus(window: c.id)
+        bringForward(c.id)
+        let id = c.id, app = c.app
+        // A Mac that can't list its windows for the orb is on an Alma from
+        // before 0.4.1468: at best it raises the window on its own display.
+        guard windowOrbSupported else {
+            if !windowFocusSupported { noteDock(Self.dockMiss(app: app, supported: false)) }
+            return
+        }
+        dockCheck = Task { @MainActor [weak self] in
+            for wait in [600, 900, 1500] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                guard let self, !Task.isCancelled else { return }
+                let seen = orbListsSeen
+                requestOrbWindows()
+                for _ in 0..<20 where orbListsSeen == seen {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+                guard !Task.isCancelled, orbListsSeen != seen else { continue }
+                guard let w = windowChoices.first(where: { $0.id == id }) else { return }
+                if Self.dockLanded(w, phoneDisplay: phoneDisplayShown ? displayId : nil) { return }
+            }
+            guard let self, !Task.isCancelled, orbListsSeen > 0 else { return }
+            noteDock(Self.dockMiss(app: app, supported: windowFocusSupported))
+        }
+    }
+
+    /// The window is in front, and on the display the phone shows.
+    nonisolated static func dockLanded(_ w: ScreenWindowChoice, phoneDisplay: Int?) -> Bool {
+        guard w.focused else { return false }
+        guard let want = phoneDisplay, let on = w.displayId else { return true }
+        return on == want
+    }
+
+    nonisolated static func dockMiss(app: String, supported: Bool) -> String {
+        supported
+            ? String(localized: "Couldn't bring \(app) here")
+            : String(localized: "Update Alma on the computer to open apps from here")
+    }
+
+    private func noteDock(_ text: String) {
+        Log.view.info("screen: dock: \(text)")
+        dockNotice = text
+        Haptics.notify(.warning)
+        dockCheck = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(3200))
+            guard !Task.isCancelled else { return }
+            self?.dockNotice = nil
+        }
+    }
+
     /// A window's x: the computer closes it as its own close button would
     /// (Discord: Been). It leaves the list at once; the computer's list a
     /// moment later says how it really went (a document asking to save
@@ -1058,6 +1134,7 @@ final class ScreenLiveModel: Identifiable {
                 // The orb's list: the order and the front window, with the
                 // snapshots and icons already here kept.
                 guard error == nil else { return }
+                orbListsSeen += 1
                 let old = Dictionary(windowChoices.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
                 let merged = choices.map { c in
                     c.with(icon: c.icon ?? old[c.id]?.icon ?? appIcons[c.appKey], thumb: old[c.id]?.thumb)
@@ -1533,6 +1610,7 @@ final class ScreenLiveModel: Identifiable {
             windowsSupported = json["windows"]?.bool ?? false
             windowOrbSupported = json["windowOrb"]?.bool ?? (DevFlags.screenWindows != "")
             windowCloseKind = json["windowClose"]?.string ?? DevFlags.screenWindowClose
+            windowFocusSupported = json["windowFocus"]?.bool ?? (DevFlags.screenWindows != "")
             if windowsPending, windowsSupported, socket != nil, connected {
                 windowsPending = false
                 sendOnSocket(["type": "windows"])

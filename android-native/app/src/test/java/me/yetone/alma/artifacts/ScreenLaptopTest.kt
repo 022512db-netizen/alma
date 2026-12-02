@@ -126,4 +126,18 @@ class ScreenLaptopTest {
         val order = a.map(ScreenDock::key)
         assertEquals(listOf(1L, 3L, 5L), ScreenDock.steady(now, order).map { it.id })
     }
+
+    @Test
+    fun theDockSeesWhetherTheAppCameWhereThePhoneLooks() {
+        fun w(focused: Boolean, display: Int?) = ScreenWindowChoice(7, 1, "Safari", null, "", 800, 600, display, focused, null, null)
+        // The Mac's own display shown: in front is enough.
+        assertTrue(ScreenDockCheck.landed(w(true, 1), null))
+        assertFalse(ScreenDockCheck.landed(w(false, 1), null))
+        // The phone's own display shown: in front, and on it.
+        assertTrue(ScreenDockCheck.landed(w(true, 323), 323))
+        assertFalse(ScreenDockCheck.landed(w(true, 1), 323))
+        assertTrue(ScreenDockCheck.landed(w(true, null), 323))
+        assertTrue(ScreenDockCheck.miss("Safari", true).contains("Safari"))
+        assertTrue(ScreenDockCheck.miss("Safari", false).contains("Update Alma"))
+    }
 }

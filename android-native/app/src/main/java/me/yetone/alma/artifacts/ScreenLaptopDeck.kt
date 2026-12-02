@@ -26,6 +26,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -635,7 +636,7 @@ private fun DeckApps(live: ScreenLiveModel, count: Int, icon: Float, height: Flo
 
     fun choose(c: ScreenWindowChoice) {
         Haptics.impact(Haptics.Impact.Light)
-        live.focus(c.id)
+        live.openDockApp(c)
     }
 
     Box(Modifier.zIndex(1f)) {
@@ -754,6 +755,28 @@ private fun DeckApps(live: ScreenLiveModel, count: Int, icon: Float, height: Flo
                     .clearAndSetSemantics {},
             ) {
                 T(shown[i].app, IosFont.caption.medium, Theme.Deck.legend.value, maxLines = 1)
+            }
+        }
+        // Why the app last chosen didn't come, over the dock for a moment.
+        var said by remember { mutableStateOf("") }
+        val notice = live.dockNotice
+        if (notice != null) said = notice
+        AnimatedVisibility(
+            visible = notice != null && picked == null,
+            modifier = Modifier.zIndex(2f).layout { measurable, _ ->
+                val p = measurable.measure(Constraints(maxWidth = 260.dp.roundToPx()))
+                layout(0, 0) { p.place(0, -(p.height + 8.dp.roundToPx())) }
+            },
+            enter = fadeIn(tween(200, easing = Motion.enter)) + scaleIn(tween(200, easing = Motion.enter), initialScale = 0.95f, transformOrigin = TransformOrigin(0f, 1f)),
+            exit = fadeOut(tween(150, easing = Motion.enter)),
+        ) {
+            Box(
+                Modifier.clip(RoundedCornerShape(12.dp)).background(Theme.Deck.control.value, RoundedCornerShape(12.dp))
+                    .border(0.5.dp, Theme.Deck.padEdge.value, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("laptop.apps.notice"),
+            ) {
+                T(said, IosFont.caption.medium, Theme.Deck.legend.value, maxLines = 2)
             }
         }
     }

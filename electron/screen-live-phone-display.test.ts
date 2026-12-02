@@ -360,7 +360,7 @@ describe('Fit to phone screen (screen-live)', () => {
 describe('closing a window from the phone (screen-live)', () => {
     it("says a Mac's windows can be closed, and closes the one asked for", async () => {
         const { ws } = await connected();
-        expect(ws.lastStatus()).toMatchObject({ windowClose: 'mac' });
+        expect(ws.lastStatus()).toMatchObject({ windowClose: 'mac', windowFocus: true });
         const errors = () => ws.out.filter(m => m.type === 'error').map(m => m.message);
         const before = errors();
         ws.phone({ type: 'close_window', id: 4242 });

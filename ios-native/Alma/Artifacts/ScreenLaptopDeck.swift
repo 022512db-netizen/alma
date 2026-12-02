@@ -313,8 +313,8 @@ struct ScreenLaptopDeck: View {
     @ViewBuilder private func apps(count: Int, icon: CGFloat, height: CGFloat) -> some View {
         let shown = Self.apps(live.windowChoices, count: count)
         if !shown.isEmpty {
-            ScreenDockApps(apps: shown, icon: icon, height: height) { c in
-                live.focus(window: c.id)
+            ScreenDockApps(apps: shown, icon: icon, height: height, notice: live.dockNotice) { c in
+                live.open(dockApp: c)
             }
         }
     }
@@ -371,6 +371,8 @@ struct ScreenDockApps: View {
     let apps: [ScreenWindowChoice]
     let icon: CGFloat
     let height: CGFloat
+    /// Why the last app chosen didn't come; over the dock for a moment.
+    var notice: String?
     let open: (ScreenWindowChoice) -> Void
 
     /// The apps in the order they first came: the icons keep their places
@@ -432,6 +434,8 @@ struct ScreenDockApps: View {
                 .frame(width: Self.width(count: list.count, icon: icon) + s.reduce(0) { $0 + icon * ($1 - 1) })
         }
         .overlay { name(list, s, dx) }
+        .overlay(alignment: .bottomLeading) { missed }
+        .animation(M.enter.animation(0.2), value: notice)
         .contentShape(Capsule())
         .gesture(drag(list))
         .onChange(of: apps.map(Self.key), initial: true) { _, keys in
@@ -485,6 +489,29 @@ struct ScreenDockApps: View {
                 .opacity(magnify)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder private var missed: some View {
+        if let notice, picked == nil {
+            // Up to 260 wide, as narrow as a short notice needs.
+            Color.clear
+                .frame(width: 260, height: 0)
+                .overlay(alignment: .bottomLeading) {
+                    Text(notice)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Theme.Deck.legend)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Theme.Deck.control, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.Deck.padEdge, lineWidth: 0.5) }
+                        .accessibilityIdentifier("laptop.apps.notice")
+                }
+                .offset(y: -(height + 8))
+                .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottomLeading)))
+                .allowsHitTesting(false)
         }
     }
 

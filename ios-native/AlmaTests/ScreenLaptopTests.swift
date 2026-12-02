@@ -304,4 +304,22 @@ final class ScreenLaptopTests: XCTestCase {
             XCTAssertEqual(c.value(at: c.time(at: y)), y, accuracy: 1e-4)
         }
     }
+
+    func testTheDockSeesWhetherTheAppCameWhereThePhoneLooks() {
+        func w(_ focused: Bool, _ display: Int?) -> ScreenWindowChoice {
+            var o: [String: JSONValue] = ["id": .number(7), "app": .string("Safari"), "focused": .bool(focused)]
+            if let display { o["displayId"] = .number(Double(display)) }
+            return ScreenWindowChoice(decoding: .object(o))!
+        }
+        // The Mac's own display shown: in front is enough.
+        XCTAssertTrue(ScreenLiveModel.dockLanded(w(true, 1), phoneDisplay: nil))
+        XCTAssertFalse(ScreenLiveModel.dockLanded(w(false, 1), phoneDisplay: nil))
+        // The phone's own display shown: in front, and on it.
+        XCTAssertTrue(ScreenLiveModel.dockLanded(w(true, 323), phoneDisplay: 323))
+        XCTAssertFalse(ScreenLiveModel.dockLanded(w(true, 1), phoneDisplay: 323))
+        XCTAssertTrue(ScreenLiveModel.dockLanded(w(true, nil), phoneDisplay: 323))
+        XCTAssertTrue(ScreenLiveModel.dockMiss(app: "Safari", supported: true).contains("Safari"))
+        // An old Alma: the ask itself is what's missing, whichever app.
+        XCTAssertFalse(ScreenLiveModel.dockMiss(app: "Safari", supported: false).contains("Safari"))
+    }
 }

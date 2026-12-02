@@ -29,6 +29,8 @@
  *                  windows: true — the phone may control one window instead (reconnect with ?window=<id>)
  *                  windowClose: 'mac' | 'windows' — the phone may close a window ({type:'close_window', id}),
  *                  its x where that computer puts it
+ *                  windowFocus: true — the phone's dock may bring an app forward ({type:'focus_window', id}),
+ *                  onto the phone's own display when that is the picture
  *                  window: {id, app, title, bundleId?} — the picture is that window alone; width/height
  *                  are then the window's, and input fractions are of the window (absent while locked)
  *                  windowClosed: true — the requested window is gone; this is the whole display again
@@ -579,6 +581,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             ...(displays && displays.length > 0 ? { displays } : {}),
             ...((!ownGrabs && process.platform === 'darwin' && helper) || ownScreen?.windows ? { windows: true, windowOrb: true } : {}),
             ...(windowCloseKind() ? { windowClose: windowCloseKind() } : {}),
+            ...(focusable() ? { windowFocus: true } : {}),
             ...(win && windowId !== undefined ? { window: { id: windowId, app: win.app, title: win.title, bundleId: win.bundleId } } : {}),
             ...(process.platform === 'darwin' && !ownGrabs ? { phoneDisplay: phoneShown !== null } : {}),
             // The helper sends the top row's sound, brightness and media keys.
@@ -649,6 +652,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             : !ownGrabs && process.platform === 'darwin' && helper
               ? computerUseManager.focusWindow(wid)
               : undefined;
+    const focusable = () => !!ownScreen?.focusWindow || (!ownGrabs && process.platform === 'darwin' && helper);
     /** Where windows can be closed from the phone: the corner its x sits in follows the computer's. */
     const windowCloseKind = (): 'mac' | 'windows' | undefined =>
         ownScreen?.closeWindow ? (process.platform === 'win32' ? 'windows' : 'mac') : !ownGrabs && process.platform === 'darwin' && helper ? 'mac' : undefined;

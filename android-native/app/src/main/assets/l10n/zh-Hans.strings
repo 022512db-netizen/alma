@@ -1263,3 +1263,5 @@
 "Open full text" = "打开全文";
 "Full text" = "全文";
 "This message is long; showing the first %@ of %@." = "消息过长，仅显示前 %1$@（共 %2$@）。";
+"Couldn't bring %@ here" = "没能把 %@ 切换到这里";
+"Update Alma on the computer to open apps from here" = "电脑上的 Alma 需要更新，才能从这里打开应用";

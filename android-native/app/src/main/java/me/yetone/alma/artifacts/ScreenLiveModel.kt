@@ -50,6 +50,7 @@ import me.yetone.alma.app.AppModel
 import me.yetone.alma.networking.BackendSocket
 import me.yetone.alma.relay.SocketMessage
 import me.yetone.alma.support.Defaults
+import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.Keychain
@@ -261,6 +262,17 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
      *  null on a desktop that can't (before Alma 0.4.1470). */
     var windowCloseKind: String? by mutableStateOf(if (DevFlags.screenWindows.isNotEmpty()) "mac" else null)
         private set
+    /** The computer brings a dock app's window forward, onto the phone's
+     *  own display when that is the picture (Alma 0.4.1492 on). */
+    var windowFocusSupported by mutableStateOf(DevFlags.screenWindows.isNotEmpty())
+        private set
+    /** Why the app last chosen in the dock didn't come where the phone
+     *  looks; shown over the dock for a moment. */
+    var dockNotice: String? by mutableStateOf(null)
+        private set
+    private var dockCheck: Job? = null
+    /** Window lists that came back for the orb, counted. */
+    private var orbListsSeen = 0
     /** The window the picture shows, or the one chosen while the lock
      *  screen hides it; null for the whole display. */
     var window: ScreenWindowTarget? by mutableStateOf(null)
@@ -707,6 +719,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                 }
                 for (w in merged) w.icon?.let { appIcons[iconKey(w.bundleId, w.app)] = it }
                 if (merged != windowChoices) windowChoices = merged
+                orbListsSeen++
             }
             return
         }
@@ -965,6 +978,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         windowsSupported = (json["windows"]?.bool ?: false) || DevFlags.screenWindows.isNotEmpty()
         windowOrbSupported = (json["windowOrb"]?.bool ?: false) || DevFlags.screenWindows.isNotEmpty()
         windowCloseKind = json["windowClose"]?.string ?: if (DevFlags.screenWindows.isNotEmpty()) "mac" else null
+        windowFocusSupported = (json["windowFocus"]?.bool ?: false) || DevFlags.screenWindows.isNotEmpty()
         if (windowsPending && windowsSupported && socket != null && connected) {
             windowsPending = false
             sendOnSocket(JsonValue.of("type" to "windows"))
@@ -1681,6 +1695,52 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     fun openWindowWall() { windowWallOn = true }
     fun closeWindowWall() { windowWallOn = false }
 
+    /** An app chosen in the laptop's dock. Then the computer's list says
+     *  whether its window really came to the front where the phone looks:
+     *  a Mac on an Alma from before the dock ignores the ask, and one before
+     *  0.4.1492 raised the window on its own display, out of the phone's
+     *  picture ("我滑动并点击了…它并没有切换到对应的应用啊", 2026-12-03). */
+    fun openDockApp(c: ScreenWindowChoice) {
+        android.util.Log.i("Alma", "screen: dock opens ${c.app}")
+        dockCheck?.cancel()
+        dockNotice = null
+        windowChoices = ScreenWindowOrb.forward(windowChoices, c.id)
+        if (DevFlags.screenWindows.isNotEmpty()) {
+            if (DevFlags.env("ALMA_DEV_DOCK_FAIL") != null) noteDock(ScreenDockCheck.miss(c.app, supported = false))
+            return
+        }
+        focus(c.id)
+        // A Mac that can't list its windows for the orb is on an Alma from
+        // before 0.4.1468: at best it raises the window on its own display.
+        if (!windowOrbSupported) {
+            if (!windowFocusSupported) noteDock(ScreenDockCheck.miss(c.app, supported = false))
+            return
+        }
+        val id = c.id
+        dockCheck = app.scope.launch {
+            for (wait in listOf(600L, 900L, 1500L)) {
+                delay(wait)
+                val seen = orbListsSeen
+                requestOrbWindows()
+                repeat(20) { if (orbListsSeen == seen) delay(50) }
+                if (orbListsSeen == seen) continue
+                val w = windowChoices.firstOrNull { it.id == id } ?: return@launch
+                if (ScreenDockCheck.landed(w, if (phoneDisplayShown) displayId else null)) return@launch
+            }
+            if (orbListsSeen > 0) noteDock(ScreenDockCheck.miss(c.app, windowFocusSupported))
+        }
+    }
+
+    private fun noteDock(text: String) {
+        android.util.Log.i("Alma", "screen: dock: $text")
+        dockNotice = text
+        Haptics.notify(Haptics.Notify.Warning)
+        dockCheck = app.scope.launch {
+            delay(3200)
+            dockNotice = null
+        }
+    }
+
     /** Bring one of the computer's windows (and its app) to the front:
      *  the laptop deck's dock. */
     fun focus(windowId: Long) {
@@ -1805,4 +1865,17 @@ object ScreenAwake {
     fun hold(on: Boolean) {
         count = maxOf(0, count + if (on) 1 else -1)
     }
+}
+
+/** Whether an app chosen in the laptop's dock came where the phone looks. */
+object ScreenDockCheck {
+    /** The window is in front, and on the display the phone shows. */
+    fun landed(w: ScreenWindowChoice, phoneDisplay: Int?): Boolean {
+        if (!w.focused) return false
+        val on = w.displayId ?: return true
+        return phoneDisplay == null || on == phoneDisplay
+    }
+
+    fun miss(app: String, supported: Boolean): String =
+        if (supported) "Couldn't bring $app here" else "Update Alma on the computer to open apps from here"
 }

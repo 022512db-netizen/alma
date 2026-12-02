@@ -157,6 +157,35 @@ final class ScreenLaptopShotsUITests: XCTestCase {
         }
     }
 
+    /// A Mac whose Alma can't bring the app where the phone looks: the dock
+    /// says so over itself, rather than the tap seeming to do nothing.
+    func testDockSaysWhenTheMacCantOpen() throws {
+        let env = ProcessInfo.processInfo.environment
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "ALMA_DEV_SCREEN_MOUSE": "cursor", "ALMA_DEV_SCREEN_FULL": "1", "ALMA_DEV_SCREEN_WINDOWS": "desktop",
+            "ALMA_DEV_SCREEN_LAPTOP": "1", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_DOCK_FAIL": "1",
+        ]
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let dock = app.otherElements["laptop.apps"]
+        XCTAssertTrue(dock.waitForExistence(timeout: 30), "no apps in the dock")
+        sleep(2)
+        dock.buttons.firstMatch.tap()
+        let notice = app.staticTexts["laptop.apps.notice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 3), "no word on why the app didn't open")
+        XCTAssertTrue(notice.label.contains("Update Alma"), notice.label)
+        XCTAssertLessThan(notice.frame.maxY, dock.frame.minY, "the notice sits over the dock")
+        if let dir = env["DESIGN_SHOTS_DIR"] {
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try? XCUIScreen.main.screenshot().pngRepresentation
+                .write(to: URL(fileURLWithPath: dir).appendingPathComponent("dock-3-notice.png"))
+        }
+        // Gone again a few seconds on.
+        sleep(5)
+        XCTAssertFalse(notice.exists, "the notice stayed")
+    }
+
     /// A finger held on the dock's second app: the shot of it magnified.
     func testDockHeldShot() throws {
         let env = ProcessInfo.processInfo.environment
