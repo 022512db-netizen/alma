@@ -116,6 +116,16 @@ suspend fun AlmaApi.createTerminal(workspaceId: String, threadId: String, name: 
     return r.json?.get("sessionId")?.string ?: throw ApiError(r.status, "No session id")
 }
 
+/** Serves the workspace's folder on the computer (the desktop's "Open in
+ *  built-in browser") and returns the page's address there, e.g.
+ *  http://localhost:PORT/site/index.html, for the computer's browser. */
+suspend fun AlmaApi.startStaticPreview(workspaceId: String, entryFile: String): String {
+    val body = JsonValue.Obj(mutableMapOf("staticOnly" to JsonValue.Bool(true), "entryFile" to JsonValue.Str(entryFile)))
+    val r = check(backend.post("/api/workspaces/$workspaceId/preview/start", body))
+    return r.json?.get("url")?.string?.takeIf { it.isNotEmpty() }
+        ?: throw ApiError(r.status, r.json?.get("lastError")?.string ?: "No preview address")
+}
+
 suspend fun AlmaApi.killTerminal(id: String) {
     check(backend.delete("/api/terminal/$id"))
 }

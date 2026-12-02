@@ -83,6 +83,13 @@ struct WorkspaceSheet: View {
         }
         .tint(Theme.accent)
         .environment(lightbox)
+        .environment(\.openPageInBrowser, { p in
+            // The desktop's "Open in built-in browser": the computer's Alma
+            // browser loads the page, and the sheet shows it on Browser.
+            try await ws.openPageInBrowser(p)
+            path = NavigationPath()
+            tab = .browser
+        })
         .fullScreenCover(item: $lightbox.item) { item in
             ImageLightboxView(item: item, dismiss: { lightbox.item = nil }, onEdit: onImageEdit)
                 .presentationBackground(.clear)
@@ -108,6 +115,12 @@ struct WorkspaceSheet: View {
         path = NavigationPath()
         path.append(route)
     }
+}
+
+extension EnvironmentValues {
+    /// Set by the workspace sheet: opens a workspace HTML page (relative
+    /// path) in the computer's Alma browser and switches to Browser.
+    @Entry var openPageInBrowser: (@MainActor (String) async throws -> Void)? = nil
 }
 
 // MARK: - Files

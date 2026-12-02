@@ -38,6 +38,18 @@ extension AlmaAPI {
         try await cachedBody("/api/workspaces/\(workspaceId)/files-binary/\(Self.encodePath(path))", version: version)
     }
 
+    /// Serves the workspace's folder on the computer (the desktop's "Open
+    /// in built-in browser") and returns the page's address there, e.g.
+    /// http://localhost:PORT/site/index.html, for the computer's browser.
+    func startStaticPreview(workspaceId: String, entryFile: String) async throws -> String {
+        let body: JSONValue = ["staticOnly": true, "entryFile": .string(entryFile)]
+        let r = try check(await backend.post("/api/workspaces/\(workspaceId)/preview/start", json: body))
+        guard let url = r.json?["url"]?.string, !url.isEmpty else {
+            throw APIError(status: r.status, message: r.json?["lastError"]?.string ?? "No preview address")
+        }
+        return url
+    }
+
     func threadFileWrites(threadId: String) async throws -> [FileWrite] {
         let r = try check(await backend.get("/api/threads/\(threadId)/file-writes"))
         return (r.json?["fileWrites"]?.array ?? []).enumerated().compactMap { FileWrite($1, index: $0) }

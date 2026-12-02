@@ -254,6 +254,15 @@ final class WorkspaceModel {
 extension WorkspaceModel: FileSource {
     var hasNoFolder: Bool { workspaceMissing || workspaceId == nil }
 
+    /// Opens a workspace HTML page in the computer's Alma browser (the
+    /// Browser tab), served from the workspace's folder so its relative
+    /// scripts, styles and images load as on the desktop.
+    func openPageInBrowser(_ path: String) async throws {
+        guard let api = self.api, let workspaceId else { throw APIError(status: 0, message: "No workspace") }
+        let url = try await api.startStaticPreview(workspaceId: workspaceId, entryFile: path)
+        browser.open(url)
+    }
+
     func fileContent(_ path: String) async throws -> FileContent {
         guard let api, let workspaceId else { throw APIError(status: 0, message: String(localized: "No workspace.")) }
         return try await api.fileContent(workspaceId: workspaceId, path: path)

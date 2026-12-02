@@ -99,6 +99,15 @@ class WorkspaceModel(threadId: String, private val app: AppModel, private val pa
     /** Whether this thread wrote the file at an absolute path. */
     fun hasWrites(absolutePath: String): Boolean = writes.any { it.filePath == absolutePath }
 
+    /** Opens a workspace HTML page in the computer's Alma browser (the
+     *  Browser tab), served from the workspace's folder so its relative
+     *  scripts, styles and images load as on the desktop. */
+    suspend fun openPageInBrowser(path: String) {
+        val api = this.api ?: throw ApiError(0, "No workspace")
+        val id = workspaceId ?: throw ApiError(0, "No workspace")
+        browser.open(api.startStaticPreview(id, path))
+    }
+
     /**
      * Where a tap on a finished Write/Edit of [absolutePath] lands: a page
      * (HTML, SVG) inside the workspace opens rendered, as the desktop

@@ -149,7 +149,13 @@ fun WorkspaceSheet(
             page = { id ->
                 when (val route = workspaceRoute(id)) {
                     is WorkspaceRoute.Folder -> FolderView(ws, route.path)
-                    is WorkspaceRoute.File -> FilePreviewView(ws, route.path)
+                    is WorkspaceRoute.File -> FilePreviewView(ws, route.path, onOpenInBrowser = { p ->
+                        // The desktop's "Open in built-in browser": the computer's
+                        // Alma browser loads the page, and the sheet shows it on Browser.
+                        ws.openPageInBrowser(p)
+                        path.set(emptyList())
+                        onTab(WorkspaceSheet.Tab.Browser)
+                    })
                     is WorkspaceRoute.Changes -> FileChangesView(ws, route.path)
                     null -> {}
                 }

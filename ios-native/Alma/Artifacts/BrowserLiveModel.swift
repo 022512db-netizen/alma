@@ -150,6 +150,10 @@ final class BrowserLiveModel {
                     lastError = nil
                     attempt = 0
                     sendViewSize()
+                    if let a = pendingAddress {
+                        pendingAddress = nil
+                        navigate(a)
+                    }
                     for await m in s.messages {
                         guard case .text(let text) = m, let json = JSONValue.parse(text) else { continue }
                         handle(json)
@@ -433,6 +437,18 @@ final class BrowserLiveModel {
         lastError = nil
         loading = true
         send(["type": "navigate", "url": .string(a)])
+    }
+
+    /// An address to open from elsewhere on the phone (a workspace page from
+    /// Files): sent now if the socket is up, else as soon as it connects,
+    /// since the Browser tab that opens the socket appears with it.
+    @ObservationIgnored private var pendingAddress: String?
+
+    func open(_ address: String) {
+        guard socket == nil else { return navigate(address) }
+        pendingAddress = address
+        lastError = nil
+        loading = true
     }
 
     // MARK: - Tabs (applied by the Mac's tab store; the strip comes back)

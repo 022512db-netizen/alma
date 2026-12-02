@@ -34,6 +34,10 @@ struct FilePreviewView: View {
     /// it to another app (e.g. a `.conf` straight into Surge).
     @State private var shareURL: URL?
     @Environment(Lightbox.self) private var lightbox: Lightbox?
+    /// In the workspace sheet: an HTML page opens in the computer's browser.
+    @Environment(\.openPageInBrowser) private var openPageInBrowser
+    @State private var openingInBrowser = false
+    @State private var browserError: String?
 
     private var name: String { (path as NSString).lastPathComponent }
     private var isImage: Bool { FileKind.isImage(name) }
@@ -94,6 +98,9 @@ struct FilePreviewView: View {
         .background(Theme.Surface.background.ignoresSafeArea())
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
+        .alert("Couldn't open in the browser", isPresented: Binding(get: { browserError != nil }, set: { if !$0 { browserError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(browserError ?? "") }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if fileQuote != nil, let content, !content.tooLarge, !content.content.isEmpty {
@@ -103,6 +110,23 @@ struct FilePreviewView: View {
                     } label: { Image(systemName: "text.quote") }
                     .accessibilityLabel("Quote selection")
                     .accessibilityIdentifier("fileQuote.open")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                if let openPageInBrowser, FileKind.isHTML(name), content != nil {
+                    Button {
+                        Haptics.selection()
+                        openingInBrowser = true
+                        Task {
+                            do { try await openPageInBrowser(path) } catch { browserError = error.localizedDescription }
+                            openingInBrowser = false
+                        }
+                    } label: {
+                        if openingInBrowser { ProgressView() } else { Image(systemName: "safari") }
+                    }
+                    .disabled(openingInBrowser)
+                    .accessibilityLabel("Open in built-in browser")
+                    .accessibilityIdentifier("filePreview.openInBrowser")
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {

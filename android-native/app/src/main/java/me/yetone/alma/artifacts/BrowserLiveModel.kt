@@ -181,6 +181,7 @@ class BrowserLiveModel(private val app: AppModel) {
                     lastError = null
                     attempt = 0
                     sendViewSize()
+                    pendingAddress?.let { pendingAddress = null; navigate(it) }
                     for (m in s.messages) {
                         val text = (m as? SocketMessage.Text)?.text ?: continue
                         val json = JsonValue.parse(text) ?: continue
@@ -451,6 +452,18 @@ class BrowserLiveModel(private val app: AppModel) {
         lastError = null
         loading = true
         send(JsonValue.of("type" to "navigate", "url" to a))
+    }
+
+    /** An address to open from elsewhere on the phone (a workspace page from
+     *  Files): sent now if the socket is up, else as soon as it connects,
+     *  since the Browser tab that opens the socket appears with it. */
+    private var pendingAddress: String? = null
+
+    fun open(address: String) {
+        if (socket != null) return navigate(address)
+        pendingAddress = address
+        lastError = null
+        loading = true
     }
 
     // MARK: - Tabs (applied by the Mac's tab store; the strip comes back)

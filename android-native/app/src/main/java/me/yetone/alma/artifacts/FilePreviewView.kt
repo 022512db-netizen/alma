@@ -85,6 +85,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.yetone.alma.chat.LocalLightbox
 import me.yetone.alma.design.BorderedButton
+import me.yetone.alma.design.AlertButton
+import me.yetone.alma.design.IosAlert
 import me.yetone.alma.design.ContentUnavailable
 import me.yetone.alma.design.UnavailableActionButton
 import me.yetone.alma.design.IosFont
@@ -107,7 +109,12 @@ import java.io.File
 import kotlin.math.max
 
 @Composable
-fun FilePreviewView(ws: WorkspaceModel, path: String) {
+fun FilePreviewView(
+    ws: WorkspaceModel,
+    path: String,
+    /** In the workspace sheet: an HTML page opens in the computer's browser. */
+    onOpenInBrowser: (suspend (String) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val lightbox = LocalLightbox.current
     val scope = rememberCoroutineScope()
@@ -128,6 +135,8 @@ fun FilePreviewView(ws: WorkspaceModel, path: String) {
     /** A temp copy under the file's own name, so the share sheet can hand
      *  it to another app (e.g. a `.conf` straight into Surge). */
     var shareFile by remember(path) { mutableStateOf<File?>(null) }
+    var openingInBrowser by remember(path) { mutableStateOf(false) }
+    var browserError by remember(path) { mutableStateOf<String?>(null) }
 
     val name = path.substringAfterLast('/')
     val isImage = FileKind.isImage(name)
@@ -191,6 +200,13 @@ fun FilePreviewView(ws: WorkspaceModel, path: String) {
         }
     }
 
+    browserError?.let { msg ->
+        IosAlert(
+            "Couldn't open in the browser", msg,
+            listOf(AlertButton("OK", AlertButton.Role.Cancel)), onDismiss = { browserError = null },
+        )
+    }
+
     WorkspacePage(
         name,
         trailing = {
@@ -200,8 +216,26 @@ fun FilePreviewView(ws: WorkspaceModel, path: String) {
             val showsShare = shareFile != null && (c?.tooLarge == false || document != null)
             val showsCopy = c != null && !c.tooLarge
             val showsImageShare = !showsCopy && img != null && imageFile != null
-            if (showsMarkdownToggle || showsShare || showsCopy || showsImageShare) {
+            val showsBrowser = onOpenInBrowser != null && isHTML && c != null
+            if (showsBrowser || showsMarkdownToggle || showsShare || showsCopy || showsImageShare) {
                 NavButtonGroup {
+                    if (showsBrowser && onOpenInBrowser != null) {
+                        NavGroupIcon("safari", enabled = !openingInBrowser, contentDescription = "Open in built-in browser") {
+                            Haptics.selection()
+                            openingInBrowser = true
+                            scope.launch {
+                                try {
+                                    onOpenInBrowser(path)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Throwable) {
+                                    browserError = me.yetone.alma.support.ErrorText.of(e, e.toString())
+                                } finally {
+                                    openingInBrowser = false
+                                }
+                            }
+                        }
+                    }
                     if (showsMarkdownToggle) {
                         NavGroupIcon(
                             if (!showSource) "chevron.left.forwardslash.chevron.right" else if (isHTML) "globe" else if (isPage) "photo" else "doc.richtext",

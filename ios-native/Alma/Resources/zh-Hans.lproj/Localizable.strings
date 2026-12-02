@@ -1480,3 +1480,5 @@
 "Previous Window" = "上一个窗口";
 "Brings this window to the front" = "把这个窗口切到最前";
 "Close Window" = "关闭窗口";
+"Open in built-in browser" = "在内置浏览器中打开";
+"Couldn't open in the browser" = "无法在浏览器中打开";
