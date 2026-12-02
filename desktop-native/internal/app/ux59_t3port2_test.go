@@ -86,8 +86,14 @@ func TestT3P2WorktreeChip(t *testing.T) {
 	a := t3p2App(t)
 	tt := ui.NewTester(a.View, 1100, 720)
 	t3p2Frames(tt, 10)
+	// A thread with messages has its project settled: the More menu names
+	// it (cmpWsLockedRow), not a chip in the strip (F1).
+	if err := tt.Click("More options"); err != nil {
+		t.Fatal(err)
+	}
+	t3p2Frames(tt, 20)
 	if !tt.HasText("alma-fix-login-redirect") {
-		t.Fatalf("the composer strip does not name the worktree folder: %q", tt.Texts())
+		t.Fatalf("the composer's More menu does not name the worktree folder: %q", tt.Texts())
 	}
 	if tt.HasText("alma (fix-login-redirect)") {
 		t.Fatal("the chip still shows the project-and-branch name")

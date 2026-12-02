@@ -236,8 +236,16 @@ func TestSidebarWorkingCloseFoldsOpenThread(t *testing.T) {
 			tt.Frame()
 		}
 	}
+	inSidebar := func() bool { // the title strip's breadcrumb names it too
+		for _, r := range tt.FindAll("Hello") {
+			if r.X < sidebarW {
+				return true
+			}
+		}
+		return false
+	}
 	frames()
-	if !tt.HasText("Hello") {
+	if !inSidebar() {
 		t.Fatal("a thread that started running while open left the list")
 	}
 	click := func() {
@@ -249,25 +257,25 @@ func TestSidebarWorkingCloseFoldsOpenThread(t *testing.T) {
 		frames()
 	}
 	click() // open
-	if !inbox.open || !tt.HasText("Hello") {
+	if !inbox.open || !inSidebar() {
 		t.Fatal("opening Working doesn't show the open running thread")
 	}
 	click() // close
-	if inbox.open || tt.HasText("Hello") {
+	if inbox.open || inSidebar() {
 		t.Fatal("closing Working left the open running thread in sight")
 	}
 	if _, ok := tt.Find("Working"); !ok {
 		t.Fatal("closing Working took its header away")
 	}
 	click() // open again
-	if !tt.HasText("Hello") {
+	if !inSidebar() {
 		t.Fatal("reopening Working doesn't bring the thread back")
 	}
 	click()
 	delete(a.generating, run)
 	inbox.held = map[string]time.Time{}
 	frames()
-	if !tt.HasText("Hello") {
+	if !inSidebar() {
 		t.Fatal("the thread didn't come back once its run ended")
 	}
 	if inbox.shut != "" {
