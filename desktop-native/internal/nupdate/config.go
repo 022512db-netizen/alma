@@ -165,20 +165,34 @@ func (c *Config) FeedURL() string {
 // installed app whose parent directory it can write (an app installed by a
 // package manager, such as a .deb under /usr, or an AppImage, is updated
 // by that instead).
-func (c *Config) Enabled() bool {
+func (c *Config) Enabled() bool { return c.DisabledReason() == "" }
+
+// DisabledReason says why the app cannot update itself, or "" when it can.
+// A Mac app this user cannot write updates with an administrator's
+// password (ad1_admin.go).
+func (c *Config) DisabledReason() string {
 	if c == nil || c.Target == "" {
-		return false
+		return "no install target"
 	}
 	if c.GOOS == "linux" && os.Getenv("APPIMAGE") != "" && c.K2Kind != K2KindAppImage {
-		return false
+		return "the AppImage could not be found"
 	}
 	if x4IsPackage(c.K2Kind) {
-		return x4PackageEnabled(c) // x4_pkg.go: root's /opt, via pkexec
+		if !x4PackageEnabled(c) { // x4_pkg.go: root's /opt, via pkexec
+			return "no sudo tool or package manager for the " + c.K2Kind + " package"
+		}
+		return ""
+	}
+	if c.GOOS == "darwin" && ad1Translocated(c.Target) {
+		return "macOS runs Alma from a translocated copy; move Alma.app to Applications"
 	}
 	probe, err := os.MkdirTemp(filepath.Dir(c.Target), ".alma-update-probe-")
 	if err != nil {
-		return false
+		if c.ad1CanElevate(err) {
+			return ""
+		}
+		return err.Error()
 	}
 	os.Remove(probe)
-	return true
+	return ""
 }

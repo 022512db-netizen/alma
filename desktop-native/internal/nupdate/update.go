@@ -216,10 +216,27 @@ func (up *Update) Install(ctx context.Context, progress func(done, total int64))
 		return up.k2Install(ctx, progress) // k2_kinds.go
 	}
 	parent := filepath.Dir(c.Target)
+	admin := c.ad1NeedsAdmin() // ad1_admin.go: stage under the caches, swap as root
+	if admin {
+		root, err := ad1WorkRoot()
+		if err == nil {
+			err = os.MkdirAll(root, 0o755)
+		}
+		if err != nil {
+			return fmt.Errorf("nupdate: %w", err)
+		}
+		parent = root
+	}
 	cleanStale(parent, filepath.Base(c.Target))
 	work, err := os.MkdirTemp(parent, "."+filepath.Base(c.Target)+".update-")
 	if err != nil {
 		return fmt.Errorf("nupdate: %w", err)
+	}
+	if admin {
+		if err := ad1Stage(work); err != nil {
+			os.RemoveAll(work)
+			return fmt.Errorf("nupdate: %w", err)
+		}
 	}
 	ok := false
 	defer func() {
@@ -541,11 +558,15 @@ pid="$1"; target="$2"; new="$3"; work="$4"; shift 4
 cd / || exit 1
 while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
 if [ -f "$work/on-quit-only" ] && [ ! -f "$work/quit" ] && [ ! -f "$work/relaunch" ]; then rm -rf "$work"; exit 0; fi
-if ! mv "$target" "$work/old"; then echo "move aside failed" >"$work/failed"; exit 1; fi
-if ! mv "$new" "$target"; then
-  mv "$work/old" "$target"
-  echo "swap failed" >"$work/failed"
-  exit 1
+if [ -f "$work/elevate.sh" ]; then
+  if ! /bin/sh "$work/elevate.sh" "$target" "$new" "$work"; then echo "swap failed" >"$work/failed"; exit 1; fi
+else
+  if ! mv "$target" "$work/old"; then echo "move aside failed" >"$work/failed"; exit 1; fi
+  if ! mv "$new" "$target"; then
+    mv "$work/old" "$target"
+    echo "swap failed" >"$work/failed"
+    exit 1
+  fi
 fi
 if [ -f "$work/relaunch" ]; then "$@" >/dev/null 2>&1 & fi
 rm -rf "$work"
