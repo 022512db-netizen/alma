@@ -95,7 +95,12 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	z6rComposerDrag(form, p, dragOver) // z6: keep the drop tint (z6r_chrome.go)
 	// gl_composer_glow.go: an accent arc runs round the edge while the reply comes
 	glComposerEdge(c, form, p, formR, streaming && !home && !dragOver)
-	placeholder := i18n.T("chat.typing", "Type a message...")
+	// The empty composer says what it takes, @ and / among it; the field
+	// keeps "Type a message..." as its name (cmpFieldName).
+	placeholder := i18n.T("chat.askAnything", "Ask anything — @ for files, / for commands")
+	if a.qwQuickChat() {
+		placeholder = i18n.T("chat.typing", "Type a message...") // Quick Chat keeps its own
+	}
 	if home {
 		placeholder = i18n.T("main.inputPlaceholder", "Type something. Anything.")
 	}
@@ -144,7 +149,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		w4Grip := a.w4ComposerGrip(c, p, key) // w4_grip.go: the h-1.5 resize handle
 		var ta ui.Element
 		cmpSvc := c.Services() // the paste's clipboard (z5)
-		ta = ui.TextAreaBase(c, &text).Lines(2, 10).Placeholder(placeholder).AutoFocus().TextColor(p.Foreground).
+		ta = ui.TextAreaBase(c, &text).Lines(2, 10).Placeholder(placeholder).Label(cmpFieldName(home)).AutoFocus().TextColor(p.Foreground).
 			Margin(4.875, 0, 0, 0).Padding(9.75, 9.8).FontSize(textSm).LineHeight(lhSm). // textarea top = form top + 5.875 with the 1px border (h-1.5 grip); p1: py 9.75 (was 4.9 / 9.7)
 			Background(ui.Transparent).BorderWidth(0).Disabled(noModel).
 			OnPaste(func(s string) bool { return a.cmpPaste(cmpSvc, key, s) }).
@@ -295,25 +300,27 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			// PromptInputTools: min-w-0 overflow-hidden, so a narrow composer
 			// gives up the tools' room and keeps the buttons on the right.
 			ui.Row(c.Key("cmp-tools")).MinWidth(0).Clip().Gap(3.2).AlignItems(ui.Center).Children(func() {
-				if !qc {
-					a.cmpGoalAction(c, p, key, cur, busy)
-				}
 				attDisabled := noModel || busy
 				clip := ghostIcon{w: 29.3, radius: radiusMd, icon: iconSize, fg: p.MutedForeground, disabled: attDisabled}.build(c, p, luPaperclip, i18n.T("chat.attachFiles", "Attach files"))
 				if clip.Clicked() && !attDisabled {
 					a.cmpPickFiles(key)
 				}
 				tools := (m != nil || cur != "") && a.cmpSupportsTools(m) // m2: no model, no tools (ChatComposer supportsTools)
+				// composer_more.go: goal, Tools & Skills, Incognito, the
+				// debug panel and a settled project fold into More; each
+				// shows in the row again while it is on.
+				var more ui.Element
+				if !qc {
+					more = a.cmpMore(c, p, key, home, tools, busy)
+					a.cmpGoalAction(c, p, key, cur, busy, more)
+				}
 				if tools && !qc {
 					a.cmpWorkspace(c, p, key, busy)
-				}
-				if !qc {
-					ui.Box(c).Size(1, 13).MarginX(1.6).Background(p.Border.Alpha(0.7))
 				}
 				if tools && qc {
 					a.qwQcTools(c, p, key, busy) // ToolSelectorAction (qw_qc_compact.go)
 				} else if tools {
-					a.cmpCaps(c, p, key, busy)
+					a.cmpCaps(c, p, key, busy, more)
 				}
 				if m != nil && a.cmpSupportsReasoning(m) && !qc {
 					a.cmpReasoning(c, p, key, m, busy)
@@ -329,8 +336,12 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			})
 			ui.Spacer(c)
 			if !qc {
-				a.cvDebugToggle(c, p, home) // chatview_debug.go
-				a.cmpIncognitoAction(c, p, key, busy)
+				if cvDbg.visible {
+					a.cvDebugToggle(c, p, home) // chatview_debug.go: to close it again; opened from More
+				}
+				if a.cmpIncognito(key) {
+					a.cmpIncognitoAction(c, p, key, busy) // on: the eye-off says so, and turns it off
+				}
 			}
 			a.spAction(c, p, key, busy) // SpeechInputAction (speech.go)
 			// c2: QuickChat's one PromptInputSubmit, which steers
@@ -608,6 +619,18 @@ func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, sho
 }
 
 // contextGauge is ContextGauge: a 14px ring and the used percentage.
+// cmpFieldName is the composer field's accessible name, whatever its
+// placeholder says at the moment.
+func cmpFieldName(home bool) string {
+	if home {
+		return i18n.T("main.inputPlaceholder", "Type something. Anything.")
+	}
+	return i18n.T("chat.typing", "Type a message...")
+}
+
+// cmpGaugeShowPct is where the gauge's percentage shows beside its ring.
+const cmpGaugeShowPct = 70
+
 func (a *App) contextGauge(c *ui.Context, p *theme.Palette) {
 	ts := a.states[a.current]
 	if ts == nil || ts.data == nil || len(ts.data.Messages) == 0 {
@@ -642,7 +665,11 @@ func (a *App) contextGauge(c *ui.Context, p *theme.Palette) {
 				ring(pt, cx, cy, 5, 0, float32(math.Min(pct, 100))*3.6, col)
 			}
 		})
-		ui.Text(c, fmt.Sprintf("%d%%", shown)).FontSize(textXs).LineHeight(lhXs).FontWeight(500).FontFeatures("tnum").TextColor(col)
+		// The ring alone says how full it is; the figure joins it only as
+		// the window nears its end, and the card on hover has the rest.
+		if shown >= cmpGaugeShowPct {
+			ui.Text(c, fmt.Sprintf("%d%%", shown)).FontSize(textXs).LineHeight(lhXs).FontWeight(500).FontFeatures("tnum").TextColor(col)
+		}
 	})
 	a.cvGauge(c, p, b, u) // chatview_gauge.go: hover tone, popover
 }

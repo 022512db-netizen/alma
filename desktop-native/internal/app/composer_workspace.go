@@ -337,7 +337,12 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 	}
 
 	if sel.locked && cur != nil {
-		a.cmpWsLocked(c, p, cur, sel, isDefault, icon, hostID, hostDown)
+		// Once the thread has messages the project is settled: it is
+		// named in the More menu (cmpWsLockedRow), and the chip shows
+		// only to say its host is down, with Reconnect.
+		if hostDown {
+			a.cmpWsLocked(c, p, cur, sel, isDefault, icon, hostID, hostDown)
+		}
 		return
 	}
 
@@ -397,8 +402,44 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 	w.in = panel.Hovered()
 }
 
-// cmpWsLocked is the chip once the thread has messages: dimmed, with the
-// project in its tooltip, and Reconnect when its remote host is down.
+// cmpWsLockedRow is the More menu's first row once the thread has
+// messages (composer_more.go): the project it works in, muted, with the
+// locked chip's tooltip. It reports whether it drew.
+func (a *App) cmpWsLockedRow(c *ui.Context, p *theme.Palette, key string) bool {
+	if key == "" {
+		return false
+	}
+	sel := a.cmpWsSelection(key)
+	if !sel.locked || sel.id == "" {
+		return false
+	}
+	cur := a.cmpWsFind(sel.id)
+	if cur == nil {
+		return false
+	}
+	w := a.cmpWs()
+	hostID := ""
+	icon := luFolder
+	if cur.RemoteHostID != nil {
+		hostID, icon = *cur.RemoteHostID, cmpServer
+	}
+	hostDown := hostID != "" && w.hostState[hostID] == "error"
+	name, icon, _ := cmpWsChip(cur, icon)
+	if cur.Name == "Default" && !cur.IsWorktree {
+		name = i18n.T("workspace.defaultWorkspace", "Default Project")
+	}
+	row := ui.Row(c.Key("cmp-more-ws")).Height(mgRowH).PaddingStart(8).PaddingEnd(8).Gap(9).AlignItems(ui.Center).
+		Label(i18n.T("workspace.locked", "Project locked"))
+	a.mrTooltip(c, p, row, "ws-locked-row", mrTop, 300, true, func() { mrWsLockedTip(c, p, cur, sel.artifacts, hostDown, w.hostErr[hostID]) }) // mr_tips.go
+	row.Children(func() {
+		ui.Icon(c, icon).Size(15, 15).TextColor(p.MutedForeground)
+		ui.Text(c, name).Grow(1).Shrink(1).MinWidth(0).FontSize(mgTextMenu).LineHeight(1.4).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+	})
+	return true
+}
+
+// cmpWsLocked is the chip once the thread has messages and its remote
+// host is down: dimmed, with the project in its tooltip, and Reconnect.
 func (a *App) cmpWsLocked(c *ui.Context, p *theme.Palette, cur *api.CmpWorkspace, sel cmpWsSel, isDefault bool, icon *ui.SVG, hostID string, hostDown bool) {
 	w := a.cmpWs()
 	b := cmpAction(c, p, i18n.T("workspace.locked", "Project locked"), true)

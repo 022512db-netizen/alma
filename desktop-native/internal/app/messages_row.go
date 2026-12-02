@@ -351,12 +351,18 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 			if seam {
 				cut = cpCut(m)
 			}
+			// Worked for closes the work: before the answer that ends the
+			// turn, or under the reply when it ends on a tool.
+			wfAt := msgWorkedAt(d, streaming, !streaming && d.workedFor != "" && a.mzBgAgentsCount(m) > 0)
 			for gi := range d.groups {
 				g := &d.groups[gi]
 				last := gi == len(d.groups)-1
 				if seam && g.start >= cut {
 					a.msgCompaction(c, p, cp)
 					seam = false
+				}
+				if gi == wfAt {
+					msgWorkedDivider(c, p, d.workedFor)
 				}
 				switch g.kind {
 				case msgGroupActivity:
@@ -408,6 +414,9 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 			a.n3aHerdrCards(c, p, m)
 			a.d6NoticeActions(c, p, m, streaming) // d6_notice.go: personal-agent approval
 			a.d6RoutineChip(c, p, m, streaming)   // d6_notice.go: a routine's reply opens its run
+			if wfAt == len(d.groups) {
+				msgWorkedDivider(c, p, d.workedFor)
+			}
 		})
 		a.n3aReactionChips(c, p, m, false) // n3a_reactions.go: 9954ba5b
 		if !streaming {
@@ -417,18 +426,39 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 }
 
 // msgFooter is the toolbar row: `mt-3 px-2 flex items-center gap-3`, the
-// always-shown Worked for, then the hover actions.
+// background agents still running, then the hover actions. Worked for is
+// the divider above (msgWorkedDivider).
 func (a *App) msgFooter(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, d *msgDerived, hovered bool) {
 	row := ui.Row(c).Margin(9.75, 0, 0, 0).Padding(0, 6.5).Gap(9.75).AlignItems(ui.Center).Height(iconBtn)
 	row.Children(func() {
-		if !a.mzBgAgents(c, p, m) && d.workedFor != "" { // mz_tools.go: in place of Worked for
-			ui.Row(c).Gap(4.875).AlignItems(ui.Center).Shrink(0).Children(func() {
-				ui.Icon(c, msgIcActivity).Size(11.375, 11.375).TextColor(p.MutedForeground)
-				ui.Text(c, i18n.T("chat.workedFor", "Worked for {{duration}}", "duration", d.workedFor)).
-					FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-			})
-		}
+		a.mzBgAgents(c, p, m) // mz_tools.go: in place of Worked for
 		a.msgHoverActions(c, p, ts, m, d, hovered)
+	})
+}
+
+// msgWorkedAt is where a finished turn's Worked for goes: the index of the
+// group it comes before (the closing answer, when work came before it),
+// len(groups) for the end of the reply, or -1 for none.
+func msgWorkedAt(d *msgDerived, streaming, bgAgents bool) int {
+	if streaming || bgAgents || d.workedFor == "" {
+		return -1
+	}
+	n := len(d.groups)
+	if n > 1 && d.groups[n-1].kind == msgGroupText {
+		return n - 1
+	}
+	return n
+}
+
+// msgWorkedDivider is the turn's completion divider: a hairline, Worked
+// for in muted small text, a hairline.
+func msgWorkedDivider(c *ui.Context, p *theme.Palette, dur string) {
+	ui.Row(c.Key("msg-worked")).Margin(9.75, 0).Gap(9.75).AlignItems(ui.Center).Children(func() {
+		rule := p.Border.Alpha(.6)
+		ui.Column(c).Grow(1).Height(1).Background(rule)
+		ui.Text(c, i18n.T("chat.workedFor", "Worked for {{duration}}", "duration", dur)).
+			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0).Unselectable()
+		ui.Column(c).Grow(1).Height(1).Background(rule)
 	})
 }
 

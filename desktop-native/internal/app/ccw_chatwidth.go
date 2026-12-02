@@ -3,15 +3,29 @@ package app
 // Settings → User Interface → Chat Width (ui.chatWidth): on a wide window
 // the messages and the composer stand in one centred column of at most
 // this width instead of running from edge to edge, so a reply's lines and
-// the user's bubbles stay within one glance (Discord: zkliang). "full", or
-// no setting, is the old edge-to-edge layout.
+// the user's bubbles stay within one glance (Discord: zkliang). No setting
+// is "standard", a reading column whose reply text runs ~730pt, as in AMP
+// and T3 Code; "full" is the old edge-to-edge layout.
 
 // ccwWidths is each choice's column width: the list's content box, rows'
 // own gutters inside it.
 var ccwWidths = map[string]float32{
-	"narrow":   720,
-	"standard": 880,
-	"wide":     1120,
+	"narrow":   700,
+	"standard": 820, // a reply's text runs ~735pt
+	"wide":     1040,
+}
+
+// ccwDefault is the choice with no setting.
+const ccwDefault = "standard"
+
+// ccwChoice is the chosen width's name: a stored one, else ccwDefault.
+func ccwChoice(v any) string {
+	if s, _ := v.(string); s == "full" {
+		return s
+	} else if _, ok := ccwWidths[s]; ok {
+		return s
+	}
+	return ccwDefault
 }
 
 // ccwMaxW is the chosen column width, 0 for full.
@@ -19,8 +33,7 @@ func (a *App) ccwMaxW() float32 {
 	if a.qwQuickChat() {
 		return 0
 	}
-	v, _ := a.polSetting("ui", "chatWidth").(string)
-	return ccwWidths[v]
+	return ccwWidths[ccwChoice(a.polSetting("ui", "chatWidth"))]
 }
 
 // ccwExtra is what to add to a pane of width w's left and right padding

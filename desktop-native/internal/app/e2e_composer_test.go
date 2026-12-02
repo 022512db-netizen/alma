@@ -190,7 +190,7 @@ func TestE2EComposer(t *testing.T) {
 		}
 		reset()
 		// The goal/loop popover, and a goal parked for the next chat.
-		if err := tt.Click("Keep this thread working"); err == nil {
+		if err := cmpMoreOpen(tt, "Keep this thread working"); err == nil {
 			tt.Move(700, 60)
 			tt.Frame()
 			tt.Advance(50 * time.Millisecond)
@@ -231,8 +231,10 @@ func TestE2EComposer(t *testing.T) {
 		reset()
 		// The Tools & Skills popover: hover-open frames, then its states.
 		a.cmp.capsTab = "tools" // the tab persists across opens, and so from the light run
-		if r, ok := tt.Find("Tools & Skills"); ok {
-			tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		if r, ok := tt.Find("Tools & Skills"); ok || cmpMoreOpen(tt, "Tools & Skills") == nil {
+			if ok { // a pick shows the trigger in the row, which opens on hover
+				tt.Move(r.X+r.W/2, r.Y+r.H/2)
+			}
 			p.until(t, "caps card", 5*time.Second, tt, func() bool { return a.cmp.capsP.open })
 			tt.Frame()
 			tt.Advance(50 * time.Millisecond)
@@ -486,4 +488,17 @@ func TestE2EComposer(t *testing.T) {
 		tt.Advance(900 * time.Millisecond)
 		shot(t, tt, "light-c10d-ref-thread")
 	}
+}
+
+// cmpMoreOpen opens the composer's More menu and picks an item.
+func cmpMoreOpen(tt *ui.Tester, item string) error {
+	if err := tt.Click("More options"); err != nil {
+		return err
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	err := tt.Click(item)
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
+	return err
 }

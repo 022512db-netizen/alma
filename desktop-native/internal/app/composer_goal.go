@@ -26,19 +26,18 @@ type cmpGoalFg struct{}
 
 const cmpGoalW = 340 // w-[340px] (px, not rem)
 
-// cmpGoalAction is the trigger: the Target icon, with the pending text
-// (max-w-[7rem] truncate) in text-primary once one is parked.
-func (a *App) cmpGoalAction(c *ui.Context, p *theme.Palette, key, model string, disabled bool) {
+// cmpGoalAction is the card, and its trigger once a goal is parked: the
+// Target with the pending text (max-w-[7rem] truncate) in text-primary.
+// Before that the action lives in the More menu (composer_more.go), and
+// the card hangs from its button.
+func (a *App) cmpGoalAction(c *ui.Context, p *theme.Palette, key, model string, disabled bool, more ui.Element) {
 	pend := a.cmp.goalPending
 	if key != "" {
 		pend = nil // the hand-off belongs to the next new chat only
 	}
 	h := &a.cmp.goalP
-	var b ui.Element
-	if pend == nil {
-		b = ghostIcon{w: 29.3, radius: radiusMd, icon: iconSize, fg: p.MutedForeground, disabled: disabled}.
-			build(c, p, luTarget, i18n.T("goalLoop.keepWorking", "Keep this thread working"))
-	} else {
+	b := more
+	if pend != nil {
 		title := strings.ReplaceAll(i18n.T("goalLoop.pendingTitle", "Set, applies when the new chat is created: {{text}}"), "{{text}}", pend.text)
 		b = ui.ButtonBase(c).Height(iconBtn).MinWidth(29.3).PaddingX(6.5).Gap(3.25).Radius(radiusMd).
 			Justify(ui.Center).AlignItems(ui.Center).Label(title).Tooltip(title).Disabled(disabled)
@@ -52,7 +51,7 @@ func (a *App) cmpGoalAction(c *ui.Context, p *theme.Palette, key, model string, 
 			ui.Text(c, pend.text).FontSize(textXs).LineHeight(lhXs).TextColor(fg).MaxLines(1).Ellipsis("…").MaxWidth(91)
 		})
 	}
-	if b.Clicked() && !disabled {
+	if pend != nil && b.Clicked() && !disabled {
 		if a.cmp.goalSkipClick {
 			a.cmp.goalSkipClick = false
 		} else {
@@ -69,7 +68,7 @@ func (a *App) cmpGoalAction(c *ui.Context, p *theme.Palette, key, model string, 
 			a.cmpGoalBody(c, p, key, model, pend)
 		})
 	})
-	if wasOpen && !h.open && b.Hovered() {
+	if wasOpen && !h.open && b.Hovered() && pend != nil {
 		a.cmp.goalSkipClick = true
 	}
 }

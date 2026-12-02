@@ -18,3 +18,20 @@ func TestCcwExtra(t *testing.T) {
 		}
 	}
 }
+
+// No Chat Width setting (and one this build does not know) is the reading
+// column, standard; full is only what was chosen.
+func TestCcwChoice(t *testing.T) {
+	for v, want := range map[any]string{nil: "standard", "": "standard", "bogus": "standard", 3: "standard",
+		"full": "full", "wide": "wide", "standard": "standard", "narrow": "narrow"} {
+		if got := ccwChoice(v); got != want {
+			t.Errorf("ccwChoice(%#v) = %q, want %q", v, got, want)
+		}
+	}
+	if ccwWidths[ccwDefault] == 0 {
+		t.Errorf("the default %q has no width", ccwDefault)
+	}
+	if settingsDefaults["ui.chatWidth"] != ccwDefault {
+		t.Errorf("Restore defaults sets chatWidth to %v, want %q", settingsDefaults["ui.chatWidth"], ccwDefault)
+	}
+}

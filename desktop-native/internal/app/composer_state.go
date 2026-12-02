@@ -121,6 +121,13 @@ type cmpState struct {
 	capsSkipClick bool
 	mcpTools      []api.CmpMCPTool
 
+	// composer_more.go: the toolbar's More menu, a trigger click to
+	// swallow after an outside press closed it, and Tools & Skills opened
+	// from it (anchored to More, no hover trigger, until it closes)
+	moreP         cmpHover
+	moreSkipClick bool
+	capsPinned    bool
+
 	drag bool // files dragged over the composer area
 
 	// the textarea: skill-token ranges for the text they were found in, and

@@ -80,47 +80,49 @@ var cmpSkillGroups = []struct {
 // cmpCaps is the trigger and its popover. It opens as soon as the pointer
 // enters the trigger, closes 150ms after it left both, toggles on a
 // trigger click and closes on an outside press or Escape.
-func (a *App) cmpCaps(c *ui.Context, p *theme.Palette, key string, disabled bool) {
+func (a *App) cmpCaps(c *ui.Context, p *theme.Palette, key string, disabled bool, more ui.Element) {
 	tools, skills := a.cmpTools(key), a.cmpSkills(key)
-	mcp := a.cmp.mcp[key]
-	toolCount, skillCount := 0, 0
-	if !tools.auto {
-		toolCount = len(tools.ids) + len(mcp)
-	}
-	if !skills.auto {
-		skillCount = len(skills.ids)
-	}
-	total := toolCount + skillCount
-
-	b := cmpAction(c, p, i18n.T("chat.capabilities.button", "Tools & Skills"), disabled)
-	fg := p.MutedForeground
-	if total > 0 {
-		fg = p.Foreground.Alpha(0.85)
-	}
-	if b.Hovered() && !disabled {
-		fg = p.Foreground
-	}
-	fg = fadeColor(b, cmpCapsFgKey{}, fg, hoverDuration)
-	b.Children(func() {
-		ui.Icon(c, luSlidersHorizontal).Size(13, 13).TextColor(fg)
-		if total > 0 {
-			ui.Text(c, itoa(total)).FontSize(11).FontWeight(500).LineHeight(1).TextColor(fg)
-		}
-	})
-
+	total, toolCount, skillCount := a.cmpCapsCounts(key)
 	h := &a.cmp.capsP
-	in := (b.Hovered() && !disabled) || (h.open && a.cmp.capsIn)
-	enter := in && !h.want
-	h.track(a, in, 0, 150*time.Millisecond)
-	if enter {
-		h.open = true
+	if !h.open {
+		a.cmp.capsPinned = false
 	}
-	if b.Clicked() && !disabled {
-		if a.cmp.capsSkipClick {
-			a.cmp.capsSkipClick = false
-		} else {
-			h.open = !h.open
-			h.gen++
+
+	// The trigger shows while a pick is made; with every tool on auto it
+	// lives in the More menu (composer_more.go), whose button the card
+	// then hangs from.
+	b := more
+	if total > 0 {
+		b = cmpAction(c, p, i18n.T("chat.capabilities.button", "Tools & Skills"), disabled)
+		fg := p.Foreground.Alpha(0.85)
+		if b.Hovered() && !disabled {
+			fg = p.Foreground
+		}
+		fg = fadeColor(b, cmpCapsFgKey{}, fg, hoverDuration)
+		b.Children(func() {
+			ui.Icon(c, luSlidersHorizontal).Size(13, 13).TextColor(fg)
+			ui.Text(c, itoa(total)).FontSize(11).FontWeight(500).LineHeight(1).TextColor(fg)
+		})
+		if a.cmp.capsPinned {
+			b = more
+		}
+	}
+	trigger := total > 0 && !a.cmp.capsPinned
+
+	if trigger {
+		in := (b.Hovered() && !disabled) || (h.open && a.cmp.capsIn)
+		enter := in && !h.want
+		h.track(a, in, 0, 150*time.Millisecond)
+		if enter {
+			h.open = true
+		}
+		if b.Clicked() && !disabled {
+			if a.cmp.capsSkipClick {
+				a.cmp.capsSkipClick = false
+			} else {
+				h.open = !h.open
+				h.gen++
+			}
 		}
 	}
 	if disabled {
@@ -155,12 +157,25 @@ func (a *App) cmpCaps(c *ui.Context, p *theme.Palette, key string, disabled bool
 			a.cmpCapsTabs(c, p, key, toolCount, skillCount)
 		})
 	})
-	if wasOpen && !h.open && b.Hovered() {
+	if wasOpen && !h.open && b.Hovered() && trigger {
 		// the press on the trigger already closed it as an outside press;
 		// its click must not open it again
 		a.cmp.capsSkipClick = true
 	}
 	a.cmp.capsIn = panel.Hovered()
+}
+
+// cmpCapsCounts is how many tools and skills the thread picked by hand
+// (none while each list is on auto).
+func (a *App) cmpCapsCounts(key string) (total, toolCount, skillCount int) {
+	tools, skills := a.cmpTools(key), a.cmpSkills(key)
+	if !tools.auto {
+		toolCount = len(tools.ids) + len(a.cmp.mcp[key])
+	}
+	if !skills.auto {
+		skillCount = len(skills.ids)
+	}
+	return toolCount + skillCount, toolCount, skillCount
 }
 
 func (a *App) cmpCapsSearch(c *ui.Context, p *theme.Palette) {

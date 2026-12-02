@@ -12,9 +12,9 @@ import (
 
 // The composer's Target (keep working) drew in the body colour beside the
 // muted paperclip and folder, so it read as the one dark circle in the
-// row. It now shares their muted tone (measured against the title bar's
-// muted "0 messages", whose stems reach full ink as the rings do; the
-// paperclip's thin diagonals never do).
+// row. It now lives in the More menu, whose trigger shares their muted
+// tone (measured against the title bar's muted "0 messages", whose stems
+// reach full ink as the dots do; the paperclip's thin diagonals never do).
 func TestCmpGoalIconTone(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		a, _ := liveApp()
@@ -25,7 +25,7 @@ func TestCmpGoalIconTone(t *testing.T) {
 			tt.Advance(500e6)
 		}
 		tt.Frame()
-		goal, ok1 := tt.Find("Keep this thread working")
+		goal, ok1 := tt.Find("More options")
 		clip, ok2 := tt.Find("0 messages")
 		if !ok1 || !ok2 {
 			t.Fatalf("buttons %v %v; texts: %q", ok1, ok2, tt.Texts())
@@ -46,7 +46,7 @@ func TestCmpGoalIconTone(t *testing.T) {
 		}
 		g, cl := ink(goal), ink(clip)
 		if abs64(g-cl) > 0.08 {
-			t.Errorf("dark=%v: Target ink %.2f vs muted text %.2f", dark, g, cl)
+			t.Errorf("dark=%v: More ink %.2f vs muted text %.2f", dark, g, cl)
 		}
 		if dir := os.Getenv("ALMA_SHOTS"); dir != "" {
 			var b bytes.Buffer

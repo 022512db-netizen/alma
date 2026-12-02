@@ -349,6 +349,8 @@
         "sendMessage": "メッセージを送信",
         "redirectPlaceholder": "または、代わりにどうするか伝える…",
         "typing": "メッセージを入力...",
+        "askAnything": "何でも聞いてください — @ でファイル、/ でコマンド",
+        "moreOptions": "その他のオプション",
         "clearHistory": "履歴をクリア",
         "noHistory": "チャット履歴がありません",
         "startChatting": "会話を開始",

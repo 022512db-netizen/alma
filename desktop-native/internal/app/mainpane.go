@@ -750,14 +750,18 @@ func chatLoadDetail(ts *threadState) string {
 
 // The composer stands in the messages' column, as T3 Code's does (its
 // composer and messages share one --chat-content-max-width): its left edge
-// on the rows' (so its text starts where a reply's does), its right edge on
+// on a reply's text (cmpColAlign), its right edge on
 // a user bubble's, which follows the dock opening (listR is the list's
 // right padding, t2_listpad.go), and a pb-4 of air under it rather than
 // hugging the window's bottom corner.
 const (
-	cmpColPadL = cgListPadL + 19.5 // the list's inset and a row's px
-	cmpColPadR = 39                // a row's right px, past the list's
-	cmpColPadB = 13                // pb-4
+	cmpColPadL = cgListPadL + 19.5 + cmpColAlign // the list's inset and a row's px
+	// cmpColAlign brings the box's left edge in to the reply text's, so
+	// the composer stands under the column it writes into: its left edge
+	// on the reply text's, its right on the user bubble's.
+	cmpColAlign = 13
+	cmpColPadR  = 39 // a row's right px, past the list's
+	cmpColPadB  = 13 // pb-4
 )
 
 // A narrow pane (a small window, the dock open, a wide sidebar) gives the

@@ -669,12 +669,12 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 		st.selected = -1
 	}
 	hoverBg := p.Background.Mix(p.Muted, .4)
-	hoverPhase := st.hoverPhase
 	st.hoverPhase = -1
 
 	a.w5ActRoot(c, key, ui.Column(c.Key(key)).MinWidth(243.75)).Children(func() { // w5_activity.go: scroll anchor
-		// Header: avatar stack + label (+ the disclosure mark in history).
-		hdr := ui.Row(c).Height(26).Gap(8.125).AlignItems(ui.Center)
+		// Header: one muted icon + one line (+ the disclosure mark in
+		// history). The phases themselves are in the rail it opens.
+		hdr := ui.Row(c).Height(26).Gap(6.5).AlignItems(ui.Center)
 		hdrHover := false
 		if !live {
 			hdr.Margin(0, -6.5).Padding(0, 6.5).Radius(radiusMd)
@@ -685,71 +685,19 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 			}
 			hdr.Background(bg).Transition(colorFade(hoverDuration))
 		}
-		ring := p.Background
-		if hdrHover {
-			ring = hoverBg
-		}
 		hdr.Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Shrink(0).Children(func() {
-				hidden := max(0, len(phases)-msgMaxPhases)
-				stacked := len(phases) > 1
-				if hidden > 0 {
-					hov := hoverPhase >= 0 && hoverPhase < hidden
-					b := ui.ButtonBase(c).Height(19.5).Padding(0, 6.5).Radius(999).Border(1, p.Border).
-						Background(p.Background).Shadow(0, 0, 0, 2, ring).Disabled(live).
-						Label(fmt.Sprintf("%d earlier phases", hidden)).Tooltip(fmt.Sprintf("%d earlier phases", hidden))
-					fg := p.MutedForeground
-					if hov {
-						b.BorderColor(p.MutedForeground.Alpha(.6))
-						fg = p.Foreground
-					}
-					if b.Clicked() {
-						a.w5ActToggle(c, key, held, live) // w5_activity.go
-						st.timeline, st.selected = true, -1
-					}
-					b.Children(func() {
-						ui.Text(c, fmt.Sprintf("+%d", hidden)).FontSize(10).FontWeight(600).LineHeight(1).TextColor(fg)
-					})
+			ic := msgIcWrench
+			switch {
+			case live:
+				idx := openIdx
+				if idx < 0 {
+					idx = last
 				}
-				for vi, i := 0, hidden; i < len(phases); vi, i = vi+1, i+1 {
-					ph := &phases[i]
-					isOpen := openIdx == i
-					b := ui.ButtonBase(c.Key(i)).Size(19.5, 19.5).Shrink(0).Radius(999).Justify(ui.Center).AlignItems(ui.Center).
-						Disabled(live).Label(ph.kind + " phase")
-					if stacked {
-						if vi > 0 || hidden > 0 {
-							b.MarginStart(-7)
-						}
-						b.Shadow(0, 0, 0, 2, fadeColor(b, "ring", ring, hoverDuration))
-					} else if vi > 0 {
-						b.MarginStart(4)
-					}
-					if liveActive && i == last {
-						m1AvatarBreathe(c, b, p.Background, stacked) // m1_breathe.go
-					}
-					hov := !live && b.Hovered()
-					edge, bg, fg := p.Border, p.Background, p.MutedForeground
-					switch {
-					case isOpen:
-						edge, bg, fg = p.Foreground.Alpha(.35), p.Muted, p.Foreground
-					case hov || hoverPhase == i:
-						edge, fg = p.MutedForeground.Alpha(.6), p.Foreground
-					}
-					b.Border(1, edge).Background(bg).Transition(colorFade(hoverDuration))
-					if b.Clicked() {
-						a.w5ActLeave(key, held, live) // w5_activity.go: leaveHold
-						st.timeline = false
-						if st.selected == i {
-							st.selected = -1
-						} else {
-							st.selected = i
-						}
-					}
-					b.Children(func() {
-						ui.Icon(c, msgPhaseIcon(ph.kind)).Size(9.75, 9.75).TextColor(fadeColor(b, "fg", fg, hoverDuration))
-					})
-				}
-			})
+				ic = msgPhaseIcon(phases[idx].kind)
+			case allThinking:
+				ic = msgIcBrain
+			}
+			ui.Icon(c, ic).Size(12.5, 12.5).Shrink(0).TextColor(p.MutedForeground.Alpha(.8))
 			if live {
 				// The live header folds the run and opens it again; the
 				// label names the step running now.
@@ -805,16 +753,22 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 			if lb.Clicked() {
 				toggleRail()
 			}
+			// A finished run reads as one muted line, as the thinking
+			// before it does; it takes the text's colour under the pointer.
+			labelFg := p.MutedForeground
+			if hdrHover || railOpen {
+				labelFg = p.Foreground
+			}
 			lb.Children(func() {
 				if allThinking {
 					rest := ""
 					if s := secsFor(&phases[0]); s > 0 {
 						rest = i18n.T("activity.phase.thoughtFor", "for {{seconds}}s", "seconds", s)
 					}
-					a.msgLabel(c, p, i18n.T("activity.phase.thought", "Thought"), rest, p.Foreground, false)
+					a.msgLabel(c, p, i18n.T("activity.phase.thought", "Thought"), rest, labelFg, false)
 				} else {
 					ui.Text(c, msgPlural("activity.toolsUsed", "{{count}} tool used", "{{count}} tools used", units)).
-						FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1)
+						FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(labelFg).MaxLines(1).Ellipsis("…").Shrink(1)
 				}
 				ic := ui.Icon(c, msgIcChevronDown).Size(11.375, 11.375).Shrink(0).TextColor(p.MutedForeground.Alpha(.6))
 				ic.Opacity(fadeValue(ic, "op", boolf(railOpen || hdrHover), hoverDuration))

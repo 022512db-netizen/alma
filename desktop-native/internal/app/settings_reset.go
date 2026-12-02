@@ -39,6 +39,7 @@ func init() {
 		"chat.autoSettleDays":                  0.0,
 		"chat.autoArchiveInactiveDays":         0.0, // ux_autoarchive.go: Off
 		"chat.autoCompact.summaryModel":        "",
+		"ui.chatWidth":                         ccwDefault, // ccw_chatwidth.go: a reading column
 	} {
 		if _, ok := settingsDefaults[k]; !ok {
 			settingsDefaults[k] = v
@@ -61,7 +62,7 @@ var settingsResetPaths = map[string][]string{
 	"ui": {
 		"general.theme", "ui.fontFamily", "ui.fontSize", "ui.density", "ui.sidebarMode",
 		"ui.toolCardDefaultExpand", "ui.showLineNumbers", "ui.wordWrap", "ui.showEditDiffPreview",
-		"ui.showMinimap", "ui.useSystemCaret", "ui.sidebarSwitcherTrack", "ui.largeWindowCorners", "ui.sidebarWidth", "ui.artifactPanelWidth",
+		"ui.showMinimap", "ui.useSystemCaret", "ui.sidebarSwitcherTrack", "ui.largeWindowCorners", "ui.sidebarWidth", "ui.artifactPanelWidth", "ui.chatWidth",
 		"ui.haptics.enabled", "ui.haptics.style", "ui.haptics.strength",
 		"terminal.fontFamily", "terminal.fontSize", "terminal.persistTerminals", "terminal.cursorBlink",
 		"terminal.confirmClose",
