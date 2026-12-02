@@ -41,7 +41,8 @@ struct ComposerBarLayout: Layout {
             let fh = field.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
             return CGSize(width: width, height: fh + (buttons.isEmpty ? 0 : rowGap + buttonsHeight))
         }
-        let taken = buttons.reduce(0) { $0 + $1.width + spacing }
+        // A slot with nothing in it (send, between sends) takes no spacing.
+        let taken = buttons.reduce(0) { $0 + $1.width + ($1.width > 0 ? spacing : 0) }
         let fh = field.sizeThatFits(ProposedViewSize(width: max(0, width - taken), height: nil)).height
         return CGSize(width: width, height: max(fh, buttonsHeight))
     }
@@ -56,7 +57,7 @@ struct ComposerBarLayout: Layout {
             for b in buttons.reversed() where !b[Leading.self] {
                 let size = b.sizeThatFits(.unspecified)
                 b.place(at: CGPoint(x: x, y: bounds.maxY), anchor: .bottomTrailing, proposal: .unspecified)
-                x -= size.width + spacing
+                x -= size.width + (size.width > 0 ? spacing : 0)
             }
             for b in buttons where b[Leading.self] {
                 b.place(at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading, proposal: .unspecified)
@@ -67,7 +68,7 @@ struct ComposerBarLayout: Layout {
         for b in buttons.reversed() {
             let size = b.sizeThatFits(.unspecified)
             b.place(at: CGPoint(x: x, y: bounds.maxY), anchor: .bottomTrailing, proposal: .unspecified)
-            x -= size.width + spacing
+            x -= size.width + (size.width > 0 ? spacing : 0)
         }
         let fieldWidth = max(0, x - bounds.minX)
         let fh = field.sizeThatFits(ProposedViewSize(width: fieldWidth, height: nil)).height

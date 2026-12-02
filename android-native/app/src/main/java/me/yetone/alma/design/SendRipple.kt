@@ -32,7 +32,7 @@ import kotlin.math.pow
  * The wave a sent message sends up through the chat, as on iOS
  * (SendRipple.swift): a ring leaves the top of the composer and every point
  * it passes swings out along its radius and settles, so the text under the
- * crest swells and shrinks like it is seen through water; a soft light
+ * crest swells and shrinks like it is seen through water; in light mode a soft light
  * blooms where it left. The list stays live under it (a RenderEffect on its
  * layer). The wave needs Android 13's RuntimeShader; before that, and with
  * Reduce Motion, only the light.
@@ -78,7 +78,7 @@ class SendRipple {
                 float swing = amplitude * sin(frequency * t) * exp(-decay * t);
                 float2 along = reach > 0.5 ? away / reach : float2(0.0);
                 half4 color = content.eval(position + swing * along);
-                color.rgb += half(0.12 * swing / amplitude) * color.a;
+                color.rgb *= half(1.0 + 0.12 * swing / amplitude);
                 return color;
             }
         """
@@ -107,17 +107,20 @@ fun Modifier.sendRipple(ripple: SendRipple): Modifier = composed {
     this
         .onGloballyPositioned { val p = it.positionInRoot(); at[0] = p.x; at[1] = p.y }
         // The dim and the light, over the rows (outside the wave's layer).
+        // Light mode only: dark is the wave alone (see SendRipple.swift) —
+        // a quarter-black veil there was a dimmed panel the composer stood
+        // out of, and white at a few percent a muddy grey dome the glass bent.
         .drawWithContent {
             drawContent()
             val t = time.value
             val o = ripple.origin
-            if (t <= 0f || t >= SendRipple.DURATION || o == Offset.Unspecified) return@drawWithContent
+            if (dark || t <= 0f || t >= SendRipple.DURATION || o == Offset.Unspecified) return@drawWithContent
             val veil = when {
                 t < 0.18f -> easeOut(t / 0.18f)
                 t < 0.78f -> 1f
                 else -> 1f - easeOut((t - 0.78f) / 0.6f)
             }
-            drawRect(Color.Black.copy(alpha = veil * if (dark) 0.25f else 0.09f))
+            drawRect(Color.Black.copy(alpha = veil * 0.09f))
             if (t >= 0.65f) return@drawWithContent
             val alpha = if (t < 0.1f) easeOut(t / 0.1f) else 1f - easeOut((t - 0.1f) / 0.55f)
             val grow = easeOut(t / 0.65f)
@@ -125,13 +128,11 @@ fun Modifier.sendRipple(ripple: SendRipple): Modifier = composed {
             val width = maxOf(size.width, 320f * density) * 1.3f * scale
             val height = 420f * density * scale
             val center = Offset(o.x - at[0], o.y - at[1] - 90f * density * grow)
-            val core = if (dark) 0.14f else 0.95f
-            val rim = if (dark) 0.05f else 0.45f
             withTransform({ scale(width / height, 1f, center) }) {
                 drawCircle(
                     Brush.radialGradient(
-                        0f to Color.White.copy(alpha = core * alpha),
-                        0.5f to Color.White.copy(alpha = rim * alpha),
+                        0f to Color.White.copy(alpha = 0.95f * alpha),
+                        0.5f to Color.White.copy(alpha = 0.45f * alpha),
                         1f to Color.White.copy(alpha = 0f),
                         center = center, radius = height / 2,
                     ),

@@ -365,42 +365,51 @@ struct ComposerView: View {
                     .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
                 }
 
-                if hold == nil && (canSend || (model.isGenerating && !personalChat)) {
-                    if model.isGenerating && canSend && !personalChat && model.editing == nil {
-                        // A tap still steers the running reply; held, the
-                        // message can wait for the reply to end instead.
-                        Menu {
-                            Button { primaryAction() } label: { Label("Send Now", systemImage: "arrow.up") }
-                            Button { queueDraft() } label: { Label("Send After This Reply", systemImage: "clock") }
-                        } label: {
-                            Image(systemName: "arrow.up")
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(Theme.Personal.onPrimary)
-                                .frame(width: 36, height: 36)
-                                .background(Theme.Personal.primary, in: Circle())
-                                .contentShape(Circle())
-                        } primaryAction: {
-                            primaryAction()
+                // Send keeps one slot in the bar whose width goes with it, in
+                // the same animation as the bar's own change: on a send the +
+                // slides over while the button shrinks away, one move, instead
+                // of waiting out the button's exit and then jumping (the
+                // collapsing bar, a ghost button and a late slide were three).
+                let sends = hold == nil && (canSend || (model.isGenerating && !personalChat))
+                ZStack(alignment: .trailing) {
+                    if sends {
+                        if model.isGenerating && canSend && !personalChat && model.editing == nil {
+                            // A tap still steers the running reply; held, the
+                            // message can wait for the reply to end instead.
+                            Menu {
+                                Button { primaryAction() } label: { Label("Send Now", systemImage: "arrow.up") }
+                                Button { queueDraft() } label: { Label("Send After This Reply", systemImage: "clock") }
+                            } label: {
+                                Image(systemName: "arrow.up")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(Theme.Personal.onPrimary)
+                                    .frame(width: 36, height: 36)
+                                    .background(Theme.Personal.primary, in: Circle())
+                                    .contentShape(Circle())
+                            } primaryAction: {
+                                primaryAction()
+                            }
+                            .accessibilityLabel("Send to the running reply")
+                            .accessibilityIdentifier("composerSend")
+                            .transition(.scale(scale: 0.6).combined(with: .opacity))
+                        } else {
+                            Button { primaryAction() } label: {
+                                Image(systemName: showsStop ? "stop.fill" : "arrow.up")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(Theme.Personal.onPrimary)
+                                    .frame(width: 36, height: 36)
+                                    .background(Theme.Personal.primary, in: Circle())
+                                    .contentShape(Circle())
+                                    .contentTransition(.symbolEffect(.replace))
+                            }
+                            .buttonStyle(.pressable)
+                            .accessibilityLabel(showsStop ? "Stop" : model.isGenerating ? "Send to the running reply" : "Send")
+                            .accessibilityIdentifier("composerSend")
+                            .transition(.scale(scale: 0.6).combined(with: .opacity))
                         }
-                        .accessibilityLabel("Send to the running reply")
-                        .accessibilityIdentifier("composerSend")
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
-                    } else {
-                    Button { primaryAction() } label: {
-                        Image(systemName: showsStop ? "stop.fill" : "arrow.up")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(Theme.Personal.onPrimary)
-                            .frame(width: 36, height: 36)
-                            .background(Theme.Personal.primary, in: Circle())
-                            .contentShape(Circle())
-                            .contentTransition(.symbolEffect(.replace))
-                    }
-                    .buttonStyle(.pressable)
-                    .accessibilityLabel(showsStop ? "Stop" : model.isGenerating ? "Send to the running reply" : "Send")
-                    .accessibilityIdentifier("composerSend")
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
                     }
                 }
+                .frame(width: sends ? 36 : 0, alignment: .trailing)
             }
             .padding(8)
             .frame(minHeight: 52)
@@ -445,7 +454,10 @@ struct ComposerView: View {
                     .allowsHitTesting(false)
             }
             .animation(Motion.snappy, value: dropTargeted)
-            .animation(reduceMotion ? .easeOut(duration: 0.15) : .timingCurve(0.77, 0, 0.175, 1, duration: 0.28), value: card)
+            // Out, not in-out: a send collapses the card as the field clears
+            // (an in-out start barely moved it for the first 100ms, a tall
+            // empty card), and typing grows it as you type.
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : .timingCurve(0.23, 1, 0.32, 1, duration: 0.28), value: card)
             .animation(Motion.snappy, value: hold)
             .animation(Motion.snappy, value: holdAim)
             .animation(Motion.snappy, value: tapDictating)
@@ -613,6 +625,7 @@ struct ComposerView: View {
             if !DevFlags.autoSendText.isEmpty {
                 try? await Task.sleep(for: .seconds(3))
                 text = DevFlags.autoSendText
+                if DevFlags.autoSendTyped { try? await Task.sleep(for: .seconds(1.2)) }
                 primaryAction(spoken: DevFlags.autoSendSpoken)
             }
             #endif

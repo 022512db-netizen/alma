@@ -7,7 +7,9 @@ using namespace metal;
 /// passes swings out along the ring's radius and settles, `amplitude` pt at
 /// most, `frequency` rad/s, dying at `decay` per second. Neighbouring points
 /// swing apart or together, so the text under the crest swells and shrinks
-/// like it is seen through water; the crest lights up a little.
+/// like it is seen through water; the crest lights up a little, in
+/// proportion to what is there (added flat, it turned a dark bubble's fill
+/// grey and back on every swing).
 [[ stitchable ]] half4 sendRipple(float2 position, SwiftUI::Layer layer, float2 origin, float time,
                                   float amplitude, float frequency, float decay, float speed) {
     float2 away = position - origin;
@@ -16,6 +18,6 @@ using namespace metal;
     float swing = amplitude * sin(frequency * t) * exp(-decay * t);
     float2 along = distance > 0.5 ? away / distance : float2(0.0);
     half4 color = layer.sample(position + swing * along);
-    color.rgb += half(0.12 * swing / amplitude) * color.a;
+    color.rgb *= half(1.0 + 0.12 * swing / amplitude);
     return color;
 }

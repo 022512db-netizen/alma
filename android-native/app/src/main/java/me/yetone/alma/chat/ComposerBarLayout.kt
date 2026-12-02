@@ -41,10 +41,12 @@ object ComposerBarLayout {
         return lines(text, width) > 1
     }
 
-    /** iOS: `.timingCurve(0.77, 0, 0.175, 1, duration: 0.28)`, or a
-     *  0.15s ease-out with Reduce Motion. */
+    /** iOS: `.timingCurve(0.23, 1, 0.32, 1, duration: 0.28)`, or a
+     *  0.15s ease-out with Reduce Motion. Out, not in-out: a send collapses
+     *  the card as the field clears (an in-out start barely moved it for the
+     *  first 100ms, a tall empty card). */
     fun <T> spec(reduceMotion: Boolean): TweenSpec<T> =
-        if (reduceMotion) tween(150, easing = Motion.enter) else tween(280, easing = Motion.move)
+        if (reduceMotion) tween(150, easing = Motion.enter) else tween(280, easing = Motion.enter)
 }
 
 private fun lerp(a: Int, b: Int, t: Float) = (a + (b - a) * t).roundToInt()

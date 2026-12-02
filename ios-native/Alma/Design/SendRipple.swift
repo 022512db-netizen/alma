@@ -2,9 +2,17 @@ import SwiftUI
 
 /// The wave a sent message sends up through the chat: from the top of the
 /// composer, each row it reaches swells and settles as the ring passes, and
-/// a soft light blooms where it left. The rows stay live under it (each is
-/// its own layer effect), so the new message and the scroll to it are never
-/// a frozen picture. Reduce Motion keeps only the light.
+/// in light mode a soft light blooms where it left. The rows stay live under
+/// it (each is its own layer effect), so the new message and the scroll to it
+/// are never a frozen picture. Reduce Motion keeps only the light (in dark
+/// mode, nothing).
+///
+/// Dark mode is the wave alone. Its veil (a quarter black over the chat
+/// only) stopped hard at the header and the composer, so for most of a
+/// second the transcript was a dimmed panel with the composer a bright
+/// island in it, coming back in visible one-level steps; and a white light
+/// at a few percent over near-black is a muddy grey dome with banding
+/// rings, half of it bent into the composer's glass.
 struct SendRipple: Equatable {
     /// Bumped on each send; zero never ran.
     var id = 0
@@ -64,43 +72,44 @@ private struct SendRippleHost: ViewModifier {
                 GeometryReader { proxy in
                     let frame = proxy.frame(in: .global)
                     let at = CGPoint(x: ripple.origin.x - frame.minX, y: ripple.origin.y - frame.minY)
-                    let dark = scheme == .dark
-                    ZStack {
-                        // The screen dims a touch while the wave runs.
-                        Rectangle().fill(.black)
-                            .keyframeAnimator(initialValue: 0.0, trigger: ripple.id) { veil, v in
-                                veil.opacity(v * (dark ? 0.25 : 0.09))
-                            } keyframes: { _ in
-                                MoveKeyframe(0)
-                                CubicKeyframe(1, duration: 0.18)
-                                LinearKeyframe(1, duration: 0.6)
-                                CubicKeyframe(0, duration: 0.6)
-                            }
-                        // A wide flare of light off the composer's top, rising as it fades.
-                        Ellipse()
-                            .fill(EllipticalGradient(colors: [.white.opacity(dark ? 0.14 : 0.95), .white.opacity(dark ? 0.05 : 0.45), .white.opacity(0)],
-                                                     center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5))
-                            .frame(width: max(frame.width, 320) * 1.3, height: 420)
-                            .keyframeAnimator(initialValue: Bloom(), trigger: ripple.id) { glow, bloom in
-                                glow.scaleEffect(bloom.scale).opacity(bloom.opacity).offset(y: bloom.rise)
-                            } keyframes: { _ in
-                                KeyframeTrack(\.opacity) {
+                    if scheme != .dark {
+                        ZStack {
+                            // The screen dims a touch while the wave runs.
+                            Rectangle().fill(.black)
+                                .keyframeAnimator(initialValue: 0.0, trigger: ripple.id) { veil, v in
+                                    veil.opacity(v * 0.09)
+                                } keyframes: { _ in
                                     MoveKeyframe(0)
-                                    CubicKeyframe(1, duration: 0.1)
-                                    CubicKeyframe(0, duration: 0.55)
+                                    CubicKeyframe(1, duration: 0.18)
+                                    LinearKeyframe(1, duration: 0.6)
+                                    CubicKeyframe(0, duration: 0.6)
                                 }
-                                KeyframeTrack(\.scale) {
-                                    MoveKeyframe(0.55)
-                                    CubicKeyframe(1.15, duration: 0.65)
+                            // A wide flare of light off the composer's top, rising as it fades.
+                            Ellipse()
+                                .fill(EllipticalGradient(colors: [.white.opacity(0.95), .white.opacity(0.45), .white.opacity(0)],
+                                                         center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5))
+                                .frame(width: max(frame.width, 320) * 1.3, height: 420)
+                                .keyframeAnimator(initialValue: Bloom(), trigger: ripple.id) { glow, bloom in
+                                    glow.scaleEffect(bloom.scale).opacity(bloom.opacity).offset(y: bloom.rise)
+                                } keyframes: { _ in
+                                    KeyframeTrack(\.opacity) {
+                                        MoveKeyframe(0)
+                                        CubicKeyframe(1, duration: 0.1)
+                                        CubicKeyframe(0, duration: 0.55)
+                                    }
+                                    KeyframeTrack(\.scale) {
+                                        MoveKeyframe(0.55)
+                                        CubicKeyframe(1.15, duration: 0.65)
+                                    }
+                                    KeyframeTrack(\.rise) {
+                                        MoveKeyframe(0)
+                                        CubicKeyframe(-90, duration: 0.65)
+                                    }
                                 }
-                                KeyframeTrack(\.rise) {
-                                    MoveKeyframe(0)
-                                    CubicKeyframe(-90, duration: 0.65)
-                                }
-                            }
-                            .position(at)
+                                .position(at)
+                        }
+                        .opacity(ripple.id == 0 ? 0 : 1)
                     }
-                    .opacity(ripple.id == 0 ? 0 : 1)
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)

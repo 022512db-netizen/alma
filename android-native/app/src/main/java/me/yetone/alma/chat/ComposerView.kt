@@ -43,10 +43,12 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -1276,12 +1278,15 @@ fun ComposerView(model: ThreadModel) {
 
             // An empty field offers the microphone where Send would be, as
             // the Agents pane's composer does; Stop keeps the slot while a
-            // reply runs.
+            // reply runs. Each one's width goes with its scale and fade, so on
+            // a send the two cross in one slot and nothing beside them jumps
+            // (each held its full width to the end of its exit before; iOS
+            // gives send the same width-following slot).
             AnimatedVisibility(
                 hold == null && !tapDictating && !handsFree && dictation.state == me.yetone.alma.artifacts.Dictation.State.Idle &&
                     !canSend && !(model.isGenerating && !personalChat),
-                enter = scaleIn(Motion.snappy(), 0.6f) + fadeIn(Motion.snappy()),
-                exit = scaleOut(Motion.snappy(), 0.6f) + fadeOut(Motion.snappy()),
+                enter = scaleIn(Motion.snappy(), 0.6f) + fadeIn(Motion.snappy()) + expandHorizontally(Motion.snappy(), clip = false),
+                exit = scaleOut(Motion.snappy(), 0.6f) + fadeOut(Motion.snappy()) + shrinkHorizontally(Motion.snappy(), clip = false),
             ) {
                 me.yetone.alma.artifacts.DictateButton(
                     ::startTapDictation,
@@ -1291,8 +1296,8 @@ fun ComposerView(model: ThreadModel) {
             }
             AnimatedVisibility(
                 hold == null && !tapDictating && (canSend || (model.isGenerating && !personalChat)),
-                enter = scaleIn(Motion.snappy(), 0.6f) + fadeIn(Motion.snappy()),
-                exit = scaleOut(Motion.snappy(), 0.6f) + fadeOut(Motion.snappy()),
+                enter = scaleIn(Motion.snappy(), 0.6f) + fadeIn(Motion.snappy()) + expandHorizontally(Motion.snappy(), clip = false),
+                exit = scaleOut(Motion.snappy(), 0.6f) + fadeOut(Motion.snappy()) + shrinkHorizontally(Motion.snappy(), clip = false),
             ) {
                 // A tap still steers the running reply; held, the message
                 // can wait for the reply to end instead (as on iOS).
