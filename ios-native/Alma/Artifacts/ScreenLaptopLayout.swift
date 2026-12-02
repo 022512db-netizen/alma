@@ -83,6 +83,42 @@ enum ScreenLaptopPosture {
         return p >= handOpenAt && p - rest > handRise
     }
 
+    /// The hand's say over the page, as the hinge reports. Once the page
+    /// has come up by the fold, the hand can bring it up again only after
+    /// the phone has been flat (174° or more). A page the hand opened goes
+    /// again by itself when the hinge goes back to where it lay (it never
+    /// got to the lid); with the hinge wandering a few degrees about one
+    /// angle (lying on a table, held open in a hand), every rise brought it
+    /// up and every fall took it down, several times a second, through
+    /// every mark tried for the rise. Now that can happen once, never
+    /// over and over.
+    struct HandGate: Equatable {
+        /// Where the hinge has lain since the gate was armed (see handOpens).
+        var floor: Double?
+        var armed = true
+
+        /// A reading with the page down: whether it brings the page up.
+        mutating func opens(_ p: Double) -> Bool {
+            if p <= 0 { armed = true }
+            guard armed else { return false }
+            guard ScreenLaptopPosture.handOpens(p, floor: &floor) else { return false }
+            pageOpened()
+            return true
+        }
+
+        /// A reading with the page up: flat again arms it for the next time.
+        mutating func whileShown(_ p: Double) {
+            floor = nil
+            if p <= 0 { armed = true }
+        }
+
+        /// The fold brought the page up, by the hand or by the posture.
+        mutating func pageOpened() {
+            armed = false
+            floor = nil
+        }
+    }
+
     /// The hinge's division regions in the proxy's space (empty before iOS 27.1).
     static func divisions(in g: GeometryProxy) -> [CGRect] {
         #if compiler(>=6.4)
@@ -233,8 +269,27 @@ extension View {
 
     func startIfAsked() {
         let mode = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_FOLD_CYCLE"]
-        guard !running, mode == "1" || mode == "timed" || mode == "fast" || mode == "jitter" else { return }
+        guard !running, mode == "1" || mode == "timed" || mode == "fast" || mode == "jitter" || mode == "wobble"
+        else { return }
         running = true
+        if mode == "wobble" {
+            // `=wobble`: an open Duo held in a hand or propped part way: its
+            // angle swings between about 158° and 167° (never the lid's
+            // 148°), a quick move then a moment still, as a real hinge
+            // reports, for 12s after 4s flat; then held at 163°.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(4))
+                let start = Date()
+                var high = true
+                while Date().timeIntervalSince(start) < 12 {
+                    high.toggle()
+                    await sweep(from: angle ?? 167, to: high ? 158 : 167, over: 0.15)
+                    try? await Task.sleep(for: .milliseconds(450))
+                }
+                angle = 163
+            }
+            return
+        }
         if mode == "jitter" {
             // `=jitter`: a phone lying open a few degrees short of flat, its
             // angle wandering 169.5–171.5° twenty times a second, for 10s
@@ -279,6 +334,17 @@ extension View {
                 try? await Task.sleep(for: .seconds(3))
                 await sweep(from: 115, to: 180, withAngle: withAngle)
             }
+        }
+    }
+
+    private func sweep(from a: Double, to b: Double, over seconds: Double) async {
+        let start = Date()
+        while true {
+            let x = min(Date().timeIntervalSince(start) / seconds, 1)
+            angle = a + (b - a) * x
+            hinge = .partiallyOpen
+            if x >= 1 { break }
+            try? await Task.sleep(for: .milliseconds(16))
         }
     }
 

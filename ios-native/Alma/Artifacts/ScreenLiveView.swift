@@ -19,9 +19,6 @@ struct ScreenLiveView: View {
     /// Dev only (ALMA_DEV_SCREEN_REMOUNT): bumped to put up a fresh full
     /// page, as jym's phone did around each Control tap.
     @State private var devRemount = 0
-    /// Where the hinge lay before the hand moved it (see handOpens); taken
-    /// afresh each time the full page goes.
-    @State private var handFloor: Double?
     /// Tap the status line: codec, frame rate and path instead of just the rate.
     @State private var linkDetail = false
     /// The stage's room (global, its sides' safe area left out), to tell
@@ -73,7 +70,6 @@ struct ScreenLiveView: View {
         // picker left up on it must not come back with the next one.
         .onChange(of: fullScreen) { _, on in
             if !on, live.targetPickerOn == .fullScreen { live.closeTargetPicker() }
-            if !on { handFloor = nil }
         }
         // Where the full page is not drawn in place (a sheet on a phone, a
         // workspace's tab), the system cover; ScreenFullPageCover is the
@@ -109,10 +105,11 @@ struct ScreenLiveView: View {
             }
         } hand: { p in
             // The hand has started folding: the page comes up at once, so
-            // the picture can go with the hand from the first degree.
-            guard !fullScreen else { return }
-            guard ScreenLaptopPosture.handOpens(p, floor: &handFloor),
-                  !reduceMotion, live.hasPicture else { return }
+            // the picture can go with the hand from the first degree, but
+            // only once until the phone has been flat again (HandGate).
+            guard !fullScreen else { live.handGate.whileShown(p); return }
+            guard !reduceMotion, live.hasPicture, live.handGate.opens(p) else { return }
+            Log.view.info("hinge: the hand opens the full page at p=\(String(format: "%.3f", p))")
             openByFold(hand: p)
         }
         .onAppear {
@@ -309,6 +306,7 @@ struct ScreenLiveView: View {
     /// The fold opens the full page: no motion of its own, the picture
     /// starting where this one is.
     private func openByFold(hand: Double?) {
+        live.handGate.pageOpened()
         noteDock()
         var t = Transaction()
         t.disablesAnimations = true
@@ -583,7 +581,9 @@ struct ScreenFullPageCover: View {
             withAnimation(Self.sink) { live.fullPage.close() }
         } onDocked: {
             // Flat again before the fold got anywhere: the picture is
-            // back on the page, and this one goes with no motion.
+            // back on the page, and this one goes with no motion. The hand
+            // can't bring it up again till the phone has been flat.
+            Log.view.info("hinge: back where it lay, the full page goes (the hand waits for flat)")
             var t = Transaction()
             t.disablesAnimations = true
             withTransaction(t) { live.fullPage.close() }
@@ -690,15 +690,23 @@ struct ComputerSheet: View {
 /// Shared by the Screen tab and the full-screen page.
 struct ScreenKeyboardBar: View {
     let live: ScreenLiveModel
-    /// Over the picture (the full-screen page): clear glass, the keys
-    /// see-through, so what is under the bar still shows.
+    /// Over the picture (the full-screen page): a dark glass panel, the
+    /// keyboard's own look, so it reads as one with the keyboard under it.
     var floating = false
 
     @Environment(\.screenKeyFill) private var fillOverride
-    private var keyFill: Color { fillOverride ?? Theme.Surface.composer }
-    /// The keys' fill on clear glass: dark enough for white glyphs over a
-    /// light desktop, thin enough to see through.
-    static let floatingFill = Color.black.opacity(0.32)
+    /// Every key on the bar, modifiers and Paste included, wears this one
+    /// fill. The bar's own keys once took the composer's (opaque) while the
+    /// modifiers took the see-through one from the environment: over a
+    /// light desktop half the row was grey and half black (photo, a Duo,
+    /// 2026-12-02 19:25).
+    private var keyFill: Color { floating ? Self.floatingFill : fillOverride ?? Theme.Surface.composer }
+    /// The keys' fill on the floating panel: the system keyboard's keys
+    /// on its dark glass.
+    static let floatingFill = Color.white.opacity(0.14)
+    /// The floating panel's tint: dark enough that the desktop under it
+    /// never shows through as a light patch beside a dark one.
+    static let floatingTint = Color.black.opacity(0.55)
 
     @State private var moreShown = false
     /// What the phone's input method is still composing (pinyin, kana):
@@ -744,7 +752,7 @@ struct ScreenKeyboardBar: View {
             HStack(spacing: 0) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ScreenPasteButton(live: live)
+                        ScreenPasteButton(live: live, fill: floating ? keyFill : nil)
                         ForEach(ScreenModifier.allCases) { m in
                             ScreenModifierKey(live: live, modifier: m)
                         }
@@ -832,7 +840,7 @@ struct ScreenKeyboardBar: View {
         }
         .animation(Motion.snappy, value: moreShown)
         .modifier(ScreenBarSurface(floating: floating))
-        .environment(\.screenKeyFill, floating ? Self.floatingFill : fillOverride)
+        .environment(\.screenKeyFill, keyFill)
         .onChange(of: live.dictation.isActive) { _, active in
             if active { live.keyboardShown = false }
         }
@@ -881,15 +889,18 @@ extension EnvironmentValues {
     @Entry var screenKeyFill: Color? = nil
 }
 
-/// The keyboard bar's own surface: the page's under the Screen tab, clear
-/// glass floating over the picture on the full-screen page.
+/// The keyboard bar's own surface: the page's under the Screen tab, a dark
+/// glass panel floating over the picture on the full-screen page. Clear
+/// glass let the desktop through: over a light window the panel went
+/// white and its keys washed out, beside the dark keyboard under it.
 private struct ScreenBarSurface: ViewModifier {
     let floating: Bool
 
     func body(content: Content) -> some View {
         if floating {
             content
-                .floatingChrome(RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false, clear: true)
+                .floatingChrome(RoundedRectangle(cornerRadius: 22, style: .continuous),
+                                tint: ScreenKeyboardBar.floatingTint, interactive: false)
         } else {
             content
                 .background(Theme.Surface.background)
@@ -1515,6 +1526,9 @@ struct ScreenFrozenBadge: View {
 /// to paste is known without reading the pasteboard (no system notice).
 struct ScreenPasteButton: View {
     let live: ScreenLiveModel
+    /// The bar's key fill (the floating panel): Paste is a key like the
+    /// others there, its glyph the accent; nil keeps the accent chip.
+    var fill: Color? = nil
 
     @State private var hasText = UIPasteboard.general.hasStrings
 
@@ -1528,14 +1542,16 @@ struct ScreenPasteButton: View {
                 Text("Paste")
             }
             .font(.footnote.weight(.medium))
-            .foregroundStyle(Theme.accent)
+            .foregroundStyle(fill == nil ? Theme.accent : hasText ? Theme.accent : Theme.Text.tertiary)
             .frame(height: 30)
             .padding(.horizontal, 10)
-            .background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(fill ?? Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.pressable)
         .disabled(!live.bound || !hasText)
-        .opacity(hasText ? 1 : 0.45)
+        // On the panel an empty clipboard dims the word, not the key: a
+        // see-through key in a row of solid ones read as a hole.
+        .opacity(hasText || fill != nil ? 1 : 0.45)
         .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in
             hasText = UIPasteboard.general.hasStrings
         }

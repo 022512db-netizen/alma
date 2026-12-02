@@ -877,6 +877,11 @@ final class ScreenLiveModel: Identifiable {
     /// and the page with it. Where the Computer page fills the screen, the
     /// full page is drawn in its tree too (ComputerSheet), not presented.
     var fullPage = ScreenFullPage()
+    /// Whether the hand folding the phone may bring the full page up (see
+    /// HandGate). Here for the same reason: the Computer page's @State
+    /// goes with a rebuild, and a gate that re-arms with it holds nothing.
+    /// Read on every hinge reading, so not observed.
+    @ObservationIgnored var handGate = ScreenLaptopPosture.HandGate()
 
     /// Ask the Mac for its windows; the answer arrives as `windows`.
     func requestWindows() {

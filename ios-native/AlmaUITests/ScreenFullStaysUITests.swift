@@ -88,8 +88,59 @@ final class ScreenFullStaysUITests: XCTestCase {
         app.terminate()
     }
 
+    /// An open Duo held in a hand or propped part way, its hinge wandering
+    /// 150–170° (screen recording, 2026-12-02 19:05): the full page came up
+    /// and went several times a second. It may come up once with the first
+    /// rise; once gone, it stays gone.
+    func testAWanderingHingeBringsThePageUpOnceAtMost() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchEnvironment = ["ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_SCREEN_PAGED": "1",
+                                 "ALMA_DEV_SCREEN_MOUSE": "cursor", "ALMA_DEV_SCREEN_FOLD_CYCLE": "wobble"]
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                                "-screen.mouseHintSeen", "YES", "-screen.touchHintSeen", "YES"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Full screen"].waitForExistence(timeout: 15), "no Full screen button")
+        let bar = app.otherElements["screen.topBar"]
+        // The wobble runs from 4s after the page watches the hinge, for 12s.
+        var was = false
+        var ups = 0
+        for _ in 0..<72 {
+            usleep(250_000)
+            let now = bar.exists
+            if now, !was { ups += 1; save("wobble-up-\(ups)") }
+            was = now
+        }
+        save("wobble-end")
+        XCTAssertLessThanOrEqual(ups, 1, "the full page came up \(ups) times by itself")
+        app.terminate()
+    }
+
     func testSidewaysMouseStays() { check(sideways: true, mouse: true) }
     func testSidewaysTouchStays() { check(sideways: true, mouse: false) }
     func testUprightMouseStays() { check(sideways: false, mouse: true) }
     func testSidewaysStaysWhileTheListShakes() { check(sideways: true, mouse: true, shaken: true) }
+
+    /// The keys bar on the full page with the phone's keyboard up: one
+    /// dark panel, every key the same fill (the modifiers were grey and
+    /// see-through beside solid keys over a light desktop, 2026-12-02).
+    func testKeysPanelOverTheKeyboard() {
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "ALMA_DEV_SCREEN_MOUSE": "touch", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_SCREEN_FULL": "1",
+        ]
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.otherElements["screen.stage"].firstMatch.waitForExistence(timeout: 30), "no stage")
+        sleep(2)
+        let keys = app.buttons["Show keys"].firstMatch
+        if keys.waitForExistence(timeout: 3) { keys.tap(); sleep(1) }
+        let show = app.buttons["Show Keyboard"].firstMatch
+        XCTAssertTrue(show.waitForExistence(timeout: 10), "no keyboard button")
+        save("keys-panel-down")
+        show.tap()
+        sleep(2)
+        save("keys-panel-up")
+        XCTAssertTrue(app.otherElements["screen.keysBar"].firstMatch.exists, "no keys bar with the keyboard up")
+    }
 }

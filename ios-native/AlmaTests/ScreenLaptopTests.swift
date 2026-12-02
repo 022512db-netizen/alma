@@ -211,6 +211,41 @@ final class ScreenLaptopTests: XCTestCase {
         XCTAssertTrue(ScreenLaptopPosture.handOpens(ScreenLaptopPosture.progress(angle: 165), floor: &flat))
     }
 
+    /// An open Duo held in a hand or propped part way: its angle wanders
+    /// 150–170° a few times a second (screen recording, 2026-12-02 19:05).
+    /// Each rise brought the page up and each fall sent it back, over and
+    /// over. Worst case here: the page goes again at every reading after it
+    /// came up. It comes up once; only flat arms the hand again.
+    func testAWanderingHingeBringsThePageUpOnceAtMost() {
+        typealias P = ScreenLaptopPosture
+        var gate = P.HandGate()
+        var opens = 0
+        for i in 1...400 {
+            let angle = 160 + 7 * sin(Double(i) * 0.7) + 2.5 * sin(Double(i) * 2.3)
+            if gate.opens(P.progress(angle: angle)) { opens += 1 }
+        }
+        XCTAssertEqual(opens, 1)
+        // While the page is up the hinge goes on wandering: still nothing.
+        for i in 1...50 { gate.whileShown(P.progress(angle: 160 + 6 * sin(Double(i)))) }
+        for i in 1...50 { XCTAssertFalse(gate.opens(P.progress(angle: 160 + 6 * sin(Double(i))))) }
+        // Laid flat, then folded by a hand: up it comes again.
+        XCTAssertFalse(gate.opens(P.progress(angle: 180)))
+        XCTAssertFalse(gate.opens(P.progress(angle: 171)))
+        XCTAssertTrue(gate.opens(P.progress(angle: 162)))
+    }
+
+    /// Flat while the page was up (it went with the hinge, or was closed
+    /// there): the hand brings it up the next time.
+    func testFlatWhileUpArmsTheHand() {
+        typealias P = ScreenLaptopPosture
+        var gate = P.HandGate()
+        gate.pageOpened()
+        XCTAssertFalse(gate.opens(P.progress(angle: 150)))
+        gate.whileShown(P.progress(angle: 178))
+        XCTAssertFalse(gate.opens(P.progress(angle: 172)))
+        XCTAssertTrue(gate.opens(P.progress(angle: 163)))
+    }
+
     func testTheHingeAngleSaysHowFarIntoTheLaptop() {
         typealias P = ScreenLaptopPosture
         XCTAssertEqual(P.progress(angle: 180), 0)
