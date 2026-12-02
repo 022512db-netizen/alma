@@ -128,6 +128,44 @@ export function coreBinaryCandidates(platform: NodeJS.Platform, home: string, en
     return [...new Set(out)];
 }
 
+/**
+ * Alma's environment for Herdr Core, without the folders of Alma's own
+ * install on PATH. The core hands its environment to every terminal it
+ * opens, and the native app puts its runtime (node.exe beside the server)
+ * first on the server's PATH: an agent run through npm (Codex, pi, Gemini)
+ * then ran on Alma's node, and on Windows an update stops every program
+ * running from Alma's folder, so each Alma update killed those agents in
+ * every Herdr terminal (Discord: sukkk).
+ */
+export function coreEnv(
+    env: NodeJS.ProcessEnv,
+    platform: NodeJS.Platform = process.platform,
+    execPath: string = process.execPath
+): NodeJS.ProcessEnv {
+    const p = platform === 'win32' ? path.win32 : path.posix;
+    const own: string[] = [];
+    if (env.ALMA_APP_PATH && p.isAbsolute(env.ALMA_APP_PATH)) own.push(env.ALMA_APP_PATH);
+    if (env.ALMA_NATIVE_BUNDLE === '1' && p.isAbsolute(execPath)) own.push(p.dirname(execPath));
+    if (!own.length) return env;
+    const norm = (dir: string) => {
+        const n = p.normalize(dir).replace(/[\\/]+$/, '');
+        return platform === 'win32' ? n.toLowerCase() : n;
+    };
+    const roots = own.map(norm);
+    const sep = platform === 'win32' ? ';' : ':';
+    const inside = (dir: string) => {
+        if (!p.isAbsolute(dir)) return false;
+        const d = norm(dir);
+        return roots.some(r => d === r || d.startsWith(r + p.sep));
+    };
+    const out: NodeJS.ProcessEnv = { ...env };
+    for (const key of Object.keys(out)) {
+        if (key.toUpperCase() !== 'PATH' || typeof out[key] !== 'string') continue;
+        out[key] = out[key]!.split(sep).filter(dir => !inside(dir)).join(sep);
+    }
+    return out;
+}
+
 export class HerdrCoreSetup {
     private readonly platform: NodeJS.Platform;
     private readonly arch: string;
@@ -148,7 +186,7 @@ export class HerdrCoreSetup {
         this.platform = opts.platform ?? process.platform;
         this.arch = opts.arch ?? process.arch;
         this.home = opts.home ?? os.homedir();
-        this.env = opts.env ?? process.env;
+        this.env = opts.env ?? coreEnv(process.env, this.platform);
         this.exists = opts.exists ?? (f => fs.existsSync(f));
         this.run = opts.run ?? defaultRun;
         this.onChange = opts.onChange ?? (() => {});

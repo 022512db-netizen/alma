@@ -1,6 +1,6 @@
 import path from 'path';
 import { describe, expect, it, vi } from 'vitest';
-import { coreBinaryCandidates, coreSupported, HerdrCoreSetup, INSTALL_PS1, INSTALL_SH, readableError, type Run } from './core-setup';
+import { coreBinaryCandidates, coreEnv, coreSupported, HerdrCoreSetup, INSTALL_PS1, INSTALL_SH, readableError, type Run } from './core-setup';
 
 const HOME = '/Users/u';
 const BIN = path.join(HOME, '.local', 'bin', 'herdr-core');
@@ -219,5 +219,47 @@ describe('Herdr Core setup', () => {
             expect(await failing.s.repairLostSession()).toBe(false);
             expect(failing.run).toHaveBeenCalledTimes(2);
         });
+    });
+});
+
+describe('coreEnv', () => {
+    it("keeps Alma's own install off the PATH Herdr Core gives its terminals (Windows, an update would stop their agents)", () => {
+        const app = 'C:\\Users\\u\\AppData\\Local\\Programs\\Alma';
+        const env = {
+            ALMA_APP_PATH: app,
+            ALMA_NATIVE_BUNDLE: '1',
+            Path: `${app}\\runtime;C:\\Program Files\\nodejs\\;c:\\users\\u\\appdata\\local\\programs\\alma\\RESOURCES\\bin;C:\\Users\\u\\AppData\\Roaming\\npm;C:\\Users\\u\\AppData\\Local\\Programs\\Alma2`,
+            HOME: 'x',
+        };
+        const out = coreEnv(env, 'win32', `${app}\\runtime\\alma-server.exe`);
+        expect(out.Path).toBe('C:\\Program Files\\nodejs\\;C:\\Users\\u\\AppData\\Roaming\\npm;C:\\Users\\u\\AppData\\Local\\Programs\\Alma2');
+        expect(out.HOME).toBe('x');
+        expect(env.Path.startsWith(app)).toBe(true);
+    });
+
+    it('drops the bundled runtime on macOS too, and leaves a dev server alone', () => {
+        const env = { ALMA_NATIVE_BUNDLE: '1', PATH: '/Applications/Alma.app/Contents/Resources/runtime:/opt/homebrew/bin:/usr/bin' };
+        expect(coreEnv(env, 'darwin', '/Applications/Alma.app/Contents/Resources/runtime/alma-server').PATH).toBe('/opt/homebrew/bin:/usr/bin');
+        const dev = { PATH: '/usr/local/bin:/usr/bin' };
+        expect(coreEnv(dev, 'darwin', '/usr/local/bin/node')).toBe(dev);
+    });
+
+    it('starts the core on Windows without the runtime on its PATH', async () => {
+        const exe = 'C:\\Users\\u\\AppData\\Local\\Programs\\herdr-core\\herdr-core.exe';
+        const app = 'C:\\Alma';
+        const run = vi.fn(async () => ({ stdout: '', stderr: '' }));
+        const s = new HerdrCoreSetup({
+            platform: 'win32',
+            arch: 'x64',
+            home: 'C:\\Users\\u',
+            env: coreEnv({ ALMA_APP_PATH: app, PATH: `${app}\\runtime;C:\\Windows`, LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local' }, 'win32', 'C:\\elsewhere\\node.exe'),
+            exists: f => f === exe,
+            run,
+            onChange: () => {},
+        });
+        expect(await s.start()).toBe(true);
+        const started = run.mock.calls.find(c => (c as unknown[])[0] === exe && ((c as unknown[])[1] as string[]).join(' ') === 'server start') as unknown[] | undefined;
+        expect(started).toBeTruthy();
+        expect((started![2] as { env: NodeJS.ProcessEnv }).env.PATH).toBe('C:\\Windows');
     });
 });

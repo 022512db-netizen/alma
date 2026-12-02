@@ -1873,6 +1873,10 @@ export class HerdrService {
         if (this.exitsChecking || !this.hub.isOnline()) return 0;
         const prefs = this.archive.settings();
         if (!prefs.sleep_enabled && !prefs.reap_enabled) return 0;
+        // Only the Alma that sweeps watches for exits: observe() forgets the
+        // panes it reports, so an exit seen while another Alma held the
+        // sweep was lost and its chat never put asleep (Discord: sukkk).
+        if (!this.maySweep()) return 0;
         this.exitsChecking = true;
         try {
             const panes = ((this.hub.currentSnapshot() as { panes?: Parameters<AgentExits['observe']>[0] } | null)?.panes ?? []).filter(
@@ -1890,7 +1894,7 @@ export class HerdrService {
                 const launch = await launchOf((m, q, t) => this.callDirect(m, q, t), n.pane_id, seen.agent).catch(() => null);
                 if (launch) this.exits.setLaunch(n.pane_id, n.session, launch);
             }
-            if (!exited.length || !this.maySweep()) return 0;
+            if (!exited.length) return 0;
             for (const e of exited) {
                 if (this.sleep.has(e.pane_id)) continue;
                 this.sleep.add(e);
