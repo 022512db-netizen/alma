@@ -1046,15 +1046,21 @@ struct ThreadsView: View {
                         }
                         .pickerStyle(.segmented)
                         // The projects menu sits in the Projects segment,
-                        // shown only while it is picked: the whole segment
-                        // opens it, the glyph at its end (Discord: Been).
+                        // shown only while it is picked: the glyph at its
+                        // end opens it (Discord: Been). Only the glyph's
+                        // end takes touches; a press on the title is the
+                        // switch's, so holding Projects slides the lens to
+                        // Recents or GTD as it does from them (Discord:
+                        // Been, "Projects 按住无法滑动到两侧").
                         .overlay(alignment: .leading) {
                             // Over the switch, not in it, so the lens
                             // would slide under it: gone at the tap away,
                             // back once Projects has landed.
                             if inSegment && (layoutPick ?? layout) == .projects {
-                                projectScopeMenu(segment: layoutBarWidth / 3)
-                                    .offset(x: layoutBarWidth / 3)
+                                let seg = layoutBarWidth / 3
+                                let hit = min(scopeGlyphRoom, Self.segmentGlyphHit)
+                                projectScopeMenu(segment: hit)
+                                    .offset(x: 2 * seg - hit)
                                     .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.15)), removal: .identity))
                             }
                         }
@@ -1697,15 +1703,23 @@ extension ThreadsView {
 
     /// The glyph's gap to the Projects segment's end.
     private static let segmentGlyphInset: CGFloat = 9
+    /// How much of the Projects segment's end opens the menu: the glyph
+    /// and its inset, padded out to a fingertip.
+    private static let segmentGlyphHit: CGFloat = 44
 
     /// Whether the Projects segment has room for the glyph beside its
     /// title, at this text size; else the menu stays beside the switch.
     private var scopeFitsInSegment: Bool {
         guard layoutBarWidth > 0 else { return false }
+        let glyph = UIFontMetrics(forTextStyle: .footnote).scaledValue(for: 16)
+        return scopeGlyphRoom >= Self.segmentGlyphInset + glyph + 4
+    }
+
+    /// The room between the Projects title's end and its segment's end.
+    private var scopeGlyphRoom: CGFloat {
         let font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 14, weight: .semibold))
         let title = (ThreadsLayout.projects.label as NSString).size(withAttributes: [.font: font]).width
-        let glyph = UIFontMetrics(forTextStyle: .footnote).scaledValue(for: 16)
-        return (layoutBarWidth / 3 - title) / 2 >= Self.segmentGlyphInset + glyph + 4
+        return (layoutBarWidth / 3 - title) / 2
     }
 
     private func toggleProjectScope(_ id: String) {

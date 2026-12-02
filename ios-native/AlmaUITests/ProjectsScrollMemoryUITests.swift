@@ -24,6 +24,42 @@ final class ProjectsScrollMemoryUITests: XCTestCase {
         return app
     }
 
+    /// Holding Projects slides the lens to either side as Recents and GTD
+    /// do; only the glyph's end of the segment opens the projects menu
+    /// (Discord: Been, "Projects 按住无法滑动到两侧").
+    func testHoldingProjectsSlides() throws {
+        let app = launch("en", "en_US")
+        XCTAssertTrue(app.staticTexts["alma"].firstMatch.waitForExistence(timeout: 30))
+        sleep(1)
+        let seg = app.buttons["Projects"].firstMatch
+        let menu = app.buttons["threadsProjectScope"].firstMatch
+        XCTAssertTrue(menu.exists, "projects menu")
+        print("SEGMENT \(seg.frame) MENU \(menu.frame)")
+        XCTAssertLessThanOrEqual(menu.frame.width, 46, "the menu takes only the glyph's end")
+
+        for side in ["GTD", "Recents"] {
+            if !seg.isSelected {
+                seg.tap()
+                sleep(2)
+            }
+            XCTAssertTrue(seg.isSelected, "on Projects before sliding to \(side)")
+            let to = app.buttons[side].firstMatch
+            seg.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+                .press(forDuration: 0.5, thenDragTo: to.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+            sleep(2)
+            shot("projects-held-to-\(side)")
+            XCTAssertTrue(to.isSelected, "held Projects and slid to \(side)")
+            XCTAssertFalse(app.buttons["All Projects"].exists, "no projects menu opened by the slide")
+        }
+
+        // The glyph still opens the menu.
+        seg.tap()
+        sleep(2)
+        menu.tap()
+        XCTAssertTrue(app.buttons["All Projects"].waitForExistence(timeout: 5), "glyph opens the projects menu")
+        shot("projects-menu-from-glyph")
+    }
+
     func testProjectsKeepsItsPlace() throws {
         let app = launch("en", "en_US")
         let first = app.staticTexts["alma"].firstMatch
