@@ -71,6 +71,20 @@ final class ProjectsScrollMemoryUITests: XCTestCase {
         sleep(2)
         XCTAssertEqual(marker.frame.minY, before, accuracy: 4, "after GTD")
 
+        // Through both other layouts before coming back, either way round
+        // (Discord: Been, "Projects 切 Recents 再切 GTD 回 Projects").
+        for hops in [["Recents", "GTD"], ["GTD", "Recents"]] {
+            for h in hops {
+                app.buttons[h].firstMatch.tap()
+                sleep(1)
+            }
+            app.buttons["Projects"].firstMatch.tap()
+            sleep(2)
+            XCTAssertTrue(marker.waitForExistence(timeout: 5), "\(name) back after \(hops)")
+            print("PLACE \(hops) after=\(marker.frame.minY)")
+            XCTAssertEqual(marker.frame.minY, before, accuracy: 4, "after \(hops)")
+        }
+
         // Tapping the picked segment opens the projects menu.
         menu.tap()
         XCTAssertTrue(app.buttons["All Projects"].firstMatch.waitForExistence(timeout: 5), "the menu opened")

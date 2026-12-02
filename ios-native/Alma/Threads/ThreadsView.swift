@@ -833,8 +833,12 @@ struct ThreadsView: View {
         .animation(Motion.snappy, value: layout)
         .onChange(of: layout) { _, new in
             Haptics.selection()
-            projectsScroll.armed = new == .projects
-            projectsScroll.active = new == .projects
+            if new == .projects {
+                projectsScroll.arm()
+            } else {
+                projectsScroll.armed = false
+                projectsScroll.active = false
+            }
         }
         .task {
             #if DEBUG
@@ -2488,6 +2492,22 @@ final class ListScrollMemory {
     /// Projects is on screen; another layout's scrolling in a reused list
     /// mustn't overwrite its place.
     var active = true
+
+    /// Projects is picked again. A list rebuilt for it finds its scroll
+    /// view after this and restores then; one reused from GTD (the same
+    /// list style) was found while GTD still showed, before this armed it,
+    /// so it is restored here once the switch has drawn Projects. Through
+    /// Recents and then GTD, the GTD list's top was all Projects came back
+    /// to (Discord: Been).
+    func arm() {
+        armed = true
+        active = true
+        guard let s = scrollView, s.window != nil else { return }
+        DispatchQueue.main.async { [weak self, weak s] in
+            guard let self, let s, self.armed, s.window != nil, s === self.scrollView else { return }
+            self.found(s)
+        }
+    }
 
     func found(_ s: UIScrollView) {
         if s !== scrollView {
