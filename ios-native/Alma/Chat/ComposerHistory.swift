@@ -3,60 +3,96 @@
 // brings back the last message sent, another the one before; a swipe down
 // walks back towards the newest and then to the empty field. It only acts
 // while the field is empty or still shows the message it brought back, so
-// nothing being written is ever replaced. The Alma chat and the agents'
-// chats keep one history each, across threads and panes.
+// nothing being written is ever replaced. Each box keeps its own: a chat
+// brings back what was sent in that chat, an agent's pane what was sent to
+// that pane, never another chat's messages.
 
 import SwiftUI
 import UIKit
 
 @MainActor final class ComposerHistory {
-    static let alma = ComposerHistory(key: "composer.history")
-    static let herdr = ComposerHistory(key: "herdr.composer.history")
+    // The one global list each was before stays behind under
+    // "composer.history" / "herdr.composer.history".
+    static let alma = ComposerHistory(key: "composer.history.byChat")
+    static let herdr = ComposerHistory(key: "herdr.composer.history.byPane")
 
-    static let limit = 200
+    /// Messages a box keeps.
+    static let limit = 100
+    /// Boxes kept, the ones written to last.
+    static let boxLimit = 60
+
+    private struct Box: Codable {
+        var box: String
+        var items: [String] // oldest first
+    }
 
     private let key: String
     private let defaults: UserDefaults
-    private(set) var items: [String] // oldest first
+    private var boxes: [Box] // least recently written to first
     /// By field (a thread, a pane): the entry shown and its text.
     private var nav: [String: (pos: Int, shown: String)] = [:]
 
     init(key: String, defaults: UserDefaults = .standard) {
         self.key = key
         self.defaults = defaults
-        items = defaults.stringArray(forKey: key) ?? []
+        boxes = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([Box].self, from: $0) } ?? []
     }
 
-    /// Records a message that was sent.
+    /// What was sent from box, oldest first.
+    func items(box: String) -> [String] {
+        boxes.last(where: { $0.box == box })?.items ?? []
+    }
+
+    /// Records a message that was sent from box.
     func add(_ text: String, box: String) {
         nav[box] = nil
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var items = items(box: box)
         guard !t.isEmpty, items.last != t else { return }
         items.append(t)
-        if items.count > Self.limit { items.removeFirst(items.count - Self.limit) }
-        defaults.set(items, forKey: key)
+        put(box, items)
+    }
+
+    /// Hands what was sent from box `from` to box `to`: a new chat's draft,
+    /// once its first message has made the thread.
+    func rename(_ from: String, to: String) {
+        guard from != to, let i = boxes.lastIndex(where: { $0.box == from }) else { return }
+        let moved = boxes.remove(at: i).items
+        nav[from] = nil
+        nav[to] = nil
+        var items = items(box: to)
+        for s in moved where items.last != s { items.append(s) }
+        put(to, items)
+    }
+
+    private func put(_ box: String, _ items: [String]) {
+        boxes.removeAll { $0.box == box }
+        boxes.append(Box(box: box, items: Array(items.suffix(Self.limit))))
+        if boxes.count > Self.boxLimit { boxes.removeFirst(boxes.count - Self.boxLimit) }
+        if let data = try? JSONEncoder().encode(boxes) { defaults.set(data, forKey: key) }
     }
 
     /// The text that replaces what the field holds, or nil when the swipe
     /// is not the history's.
     func step(box: String, older: Bool, text: String) -> String? {
+        let items = items(box: box)
         let browsing = nav[box].map { $0.shown == text } ?? false
         if !browsing { nav[box] = nil }
         if older {
             guard browsing || text.isEmpty, !items.isEmpty else { return nil }
             let pos = browsing ? nav[box]!.pos - 1 : items.count - 1
             guard pos >= 0 else { return nil } // the oldest: stay
-            return show(box, pos)
+            return show(box, items, pos)
         }
         guard browsing, let n = nav[box] else { return nil }
         if n.pos + 1 >= items.count {
             nav[box] = nil
             return ""
         }
-        return show(box, n.pos + 1)
+        return show(box, items, n.pos + 1)
     }
 
-    private func show(_ box: String, _ pos: Int) -> String {
+    private func show(_ box: String, _ items: [String], _ pos: Int) -> String {
         nav[box] = (pos, items[pos])
         return items[pos]
     }

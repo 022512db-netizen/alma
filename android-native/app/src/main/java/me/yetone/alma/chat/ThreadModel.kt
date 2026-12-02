@@ -185,7 +185,11 @@ class ThreadModel private constructor(
     private suspend fun createOnServer(): Boolean = try {
         val t = app.createThread(draftTitle, draftWorkspaceId, draftNoProject)
         thread = t
+        val from = threadId
         threadId = t.id
+        // What was sent from the draft is this chat's history now: a swipe
+        // up in it brings back its first message (ComposerHistory).
+        ComposerHistory.alma.rename(from, t.id)
         takeServerPath(t.activePath)
         workspace.rebind(t.id)
         app.adoptDraft(this, t.id)

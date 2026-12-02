@@ -1071,6 +1071,9 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 				return
 			}
 			a.mergeThreadMeta(*t)
+			// What was sent from the new chat's box is this chat's history
+			// now: Up in it brings back its first message (composer_history.go).
+			cmpHistory.Rename("", t.ID)
 			a.ux72Adopt(t) // ux72_spaces.go: into the workspace it was started in
 			a.cmpWsHomeReset()
 			a.n1NewChatDraftSent()

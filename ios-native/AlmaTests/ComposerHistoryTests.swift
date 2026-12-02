@@ -16,7 +16,7 @@ import XCTest
         h.add("two", box: "b")
         h.add("two", box: "b")
         h.add("  ", box: "b")
-        XCTAssertEqual(h.items, ["one", "two"])
+        XCTAssertEqual(h.items(box: "b"), ["one", "two"])
         XCTAssertEqual(h.step(box: "b", older: true, text: ""), "two")
         XCTAssertEqual(h.step(box: "b", older: true, text: "two"), "one")
         XCTAssertNil(h.step(box: "b", older: true, text: "one"), "the oldest stays")
@@ -36,9 +36,31 @@ import XCTest
     func testPersistsAndCaps() {
         let (h, d) = fresh()
         for i in 0..<(ComposerHistory.limit + 5) { h.add("m\(i)", box: "b") }
-        XCTAssertEqual(h.items.count, ComposerHistory.limit)
-        XCTAssertEqual(h.items.first, "m5")
-        XCTAssertEqual(ComposerHistory(key: "h", defaults: d).items, h.items)
+        XCTAssertEqual(h.items(box: "b").count, ComposerHistory.limit)
+        XCTAssertEqual(h.items(box: "b").first, "m5")
+        XCTAssertEqual(ComposerHistory(key: "h", defaults: d).items(box: "b"), h.items(box: "b"))
+        for i in 0..<(ComposerHistory.boxLimit + 2) { h.add("x", box: "box\(i)") }
+        XCTAssertEqual(h.items(box: "b"), [], "the box written to longest ago goes")
+        XCTAssertEqual(h.items(box: "box\(ComposerHistory.boxLimit + 1)"), ["x"])
+    }
+
+    /// Each chat brings back its own messages, never another chat's.
+    func testEachBoxHasItsOwn() {
+        let (h, _) = fresh()
+        h.add("in a", box: "a")
+        h.add("in b", box: "b")
+        XCTAssertEqual(h.step(box: "a", older: true, text: ""), "in a")
+        XCTAssertNil(h.step(box: "a", older: true, text: "in a"), "b's message is not a's")
+        XCTAssertNil(h.step(box: "c", older: true, text: ""), "a chat with nothing sent has no history")
+    }
+
+    /// A new chat's draft hands what was sent to the thread it made.
+    func testRenameDraftToThread() {
+        let (h, _) = fresh()
+        h.add("first", box: "draft-1")
+        h.rename("draft-1", to: "t1")
+        XCTAssertEqual(h.items(box: "draft-1"), [])
+        XCTAssertEqual(h.step(box: "t1", older: true, text: ""), "first")
     }
 
     func testOnlyAFlickIsASwipe() {

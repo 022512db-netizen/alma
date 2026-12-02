@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -27,8 +28,8 @@ func TestInputHistoryStep(t *testing.T) {
 	h.Add("b", "two\nlines")
 	h.Add("b", "two\nlines") // a repeat is kept once
 	h.Add("b", "  ")         // blank is not kept
-	if len(h.items) != 2 {
-		t.Fatalf("items = %q", h.items)
+	if items := h.items("b"); len(items) != 2 {
+		t.Fatalf("items = %q", items)
 	}
 
 	s, ok := up("", 0)
@@ -73,13 +74,52 @@ func TestInputHistoryStep(t *testing.T) {
 		t.Fatal("Shift+Up took the key")
 	}
 
-	// Boxes browse apart, and history persists.
-	if s, ok := h.Step("other", ui.KeyUp, 0, "", 0, 0); !ok || s != "two\nlines" {
+	// Each box has its own history (X: a chat's Up brought back what was
+	// sent in another chat), and it persists.
+	if _, ok := h.Step("other", ui.KeyUp, 0, "", 0, 0); ok {
+		t.Fatal("Up in another box brought back b's messages")
+	}
+	h.Add("other", "elsewhere")
+	if s, ok := h.Step("other", ui.KeyUp, 0, "", 0, 0); !ok || s != "elsewhere" {
 		t.Fatalf("other box Up = %q %v", s, ok)
 	}
-	var saved []string
-	if !artPrefGet("test.history", &saved) || len(saved) != 2 {
-		t.Fatalf("saved = %q", saved)
+	if s, ok := h.Step("other", ui.KeyUp, 0, "elsewhere", 0, 0); !ok || s != "elsewhere" {
+		t.Fatalf("other box second Up = %q %v (only its own message)", s, ok)
+	}
+	if s, ok := h.Step("b", ui.KeyUp, 0, "", 0, 0); !ok || s != "two\nlines" {
+		t.Fatalf("b Up after other's send = %q %v", s, ok)
+	}
+	var saved []*inputHistoryBox
+	if !artPrefGet("test.history", &saved) || len(saved) != 2 || saved[0].Box != "b" || len(saved[0].Items) != 2 || saved[1].Box != "other" {
+		t.Fatalf("saved = %+v", saved)
+	}
+	h2 := &inputHistory{pref: "test.history"}
+	if got := h2.items("b"); len(got) != 2 || got[1] != "two\nlines" {
+		t.Fatalf("reloaded b = %q", got)
+	}
+
+	// A new chat's box hands its first message to the thread it made.
+	h.Add("", "hello new chat")
+	h.Rename("", "t1")
+	if got := h.items(""); len(got) != 0 {
+		t.Fatalf("new chat box kept %q", got)
+	}
+	if s, ok := h.Step("t1", ui.KeyUp, 0, "", 0, 0); !ok || s != "hello new chat" {
+		t.Fatalf("t1 Up = %q %v", s, ok)
+	}
+
+	// Only the boxes written to last are kept, each with its last messages.
+	for i := 0; i < inputHistoryBoxes+5; i++ {
+		h.Add(fmt.Sprint("box", i), "x")
+	}
+	if len(h.boxes) != inputHistoryBoxes || h.items("b") != nil || h.items(fmt.Sprint("box", inputHistoryBoxes+4)) == nil {
+		t.Fatalf("%d boxes kept", len(h.boxes))
+	}
+	for i := 0; i < inputHistoryMax+10; i++ {
+		h.Add("long", fmt.Sprint(i))
+	}
+	if got := h.items("long"); len(got) != inputHistoryMax || got[len(got)-1] != fmt.Sprint(inputHistoryMax+9) {
+		t.Fatalf("long box keeps %d", len(got))
 	}
 }
 
@@ -89,10 +129,12 @@ func TestInputHistoryStep(t *testing.T) {
 func TestComposerHistoryKeys(t *testing.T) {
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
 	old := cmpHistory
-	cmpHistory = &inputHistory{pref: "composer.history", loaded: true, items: []string{"first", "second"}}
+	cmpHistory = &inputHistory{pref: "composer.history.byChat", loaded: true}
 	defer func() { cmpHistory = old }()
 	a, _ := liveApp()
 	a.defaultModel = "p:m"
+	// Another chat's messages never come up here.
+	cmpHistory.boxes = []*inputHistoryBox{{Box: a.current, Items: []string{"first", "second"}}, {Box: a.current + "-other", Items: []string{"another chat"}}}
 	tt := ui.NewTester(a.View, 1200, 800)
 	tt.Frame()
 	tt.Frame()
@@ -106,6 +148,7 @@ func TestComposerHistoryKeys(t *testing.T) {
 	}
 	step(ui.KeyUp, "second")
 	step(ui.KeyUp, "first")
+	step(ui.KeyUp, "first") // the chat's oldest: no other chat's after it
 	step(ui.KeyDown, "second")
 	tt.Type("!")
 	tt.Frame()
@@ -124,7 +167,8 @@ func TestComposerHistoryKeys(t *testing.T) {
 func TestHerdrComposerHistoryKeys(t *testing.T) {
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
 	old := hdcHistory
-	hdcHistory = &inputHistory{pref: "herdr.composer.history", loaded: true, items: []string{"ls", "git status"}}
+	hdcHistory = &inputHistory{pref: "herdr.composer.history.byPane", loaded: true,
+		boxes: []*inputHistoryBox{{Box: "h:p1", Items: []string{"ls", "git status"}}, {Box: "h:p2", Items: []string{"rm -rf build"}}}}
 	defer func() { hdcHistory = old }()
 	a := New()
 	p := theme.Light()
@@ -146,6 +190,7 @@ func TestHerdrComposerHistoryKeys(t *testing.T) {
 	}
 	step(ui.KeyUp, "git status")
 	step(ui.KeyUp, "ls")
+	step(ui.KeyUp, "ls") // the pane's oldest: another pane's are not here
 	step(ui.KeyDown, "git status")
 	tt.Type("x")
 	tt.Frame()

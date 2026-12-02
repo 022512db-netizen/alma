@@ -158,7 +158,11 @@ final class ThreadModel {
         do {
             let t = try await app.createThread(title: draftTitle, workspaceId: draftWorkspaceId, noProject: draftNoProject)
             thread = t
+            let from = threadId
             threadId = t.id
+            // What was sent from the draft is this chat's history now: a
+            // swipe up in it brings back its first message (ComposerHistory).
+            ComposerHistory.alma.rename(from, to: t.id)
             activePath = t.activePath
             workspace.rebind(threadId: t.id)
             app.adoptDraft(self, as: t.id)

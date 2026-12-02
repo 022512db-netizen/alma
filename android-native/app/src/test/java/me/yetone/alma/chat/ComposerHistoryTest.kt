@@ -20,7 +20,7 @@ class ComposerHistoryTest {
         h.add("b", " two\nlines ")
         h.add("b", "two\nlines") // a repeat is kept once
         h.add("b", "   ")        // blank is not kept
-        assertEquals(listOf("one", "two\nlines"), h.entries)
+        assertEquals(listOf("one", "two\nlines"), h.entries("b"))
 
         var s = h.step("b", true, "")
         assertEquals("two\nlines", s)
@@ -37,18 +37,34 @@ class ComposerHistoryTest {
         assertNull("an edited recall is a draft", h.step("b", true, s + "!"))
         assertNull(h.step("b", false, s + "!"))
 
-        // Boxes browse apart; the history survives a restart.
-        assertEquals("two\nlines", h.step("other", true, ""))
-        assertEquals(listOf("one", "two\nlines"), ComposerHistory("h", { mem }).entries)
+        // Each box has its own history; it survives a restart.
+        assertNull("another chat's messages never come up", h.step("other", true, ""))
+        h.add("other", "elsewhere")
+        assertEquals("elsewhere", h.step("other", true, ""))
+        assertNull("only its own", h.step("other", true, "elsewhere"))
+        assertEquals("two\nlines", h.step("b", true, ""))
+        assertEquals(listOf("one", "two\nlines"), ComposerHistory("h", { mem }).entries("b"))
+        assertEquals(listOf("elsewhere"), ComposerHistory("h", { mem }).entries("other"))
     }
 
-    @Test fun keepsTheLatest200() {
+    @Test fun keepsTheLatest() {
         val mem = Mem()
         val h = ComposerHistory("h", { mem })
-        for (i in 1..250) h.add("b", "m$i")
-        assertEquals(200, h.entries.size)
-        assertEquals("m51", h.entries.first())
-        assertEquals("m250", ComposerHistory("h", { mem }).entries.last())
+        for (i in 1..150) h.add("b", "m$i")
+        assertEquals(ComposerHistory.MAX, h.entries("b").size)
+        assertEquals("m51", h.entries("b").first())
+        assertEquals("m150", ComposerHistory("h", { mem }).entries("b").last())
+        for (i in 1..ComposerHistory.MAX_BOXES + 2) h.add("box$i", "x")
+        assertEquals("the box written to longest ago goes", emptyList<String>(), h.entries("b"))
+        assertEquals(listOf("x"), h.entries("box${ComposerHistory.MAX_BOXES + 2}"))
+    }
+
+    @Test fun aNewChatHandsItsFirstMessageToTheThread() {
+        val h = ComposerHistory("h", { Mem() })
+        h.add("draft-1", "first")
+        h.rename("draft-1", "t1")
+        assertEquals(emptyList<String>(), h.entries("draft-1"))
+        assertEquals("first", h.step("t1", true, ""))
     }
 
     @Test fun onlyAQuickMostlyVerticalMoveIsASwipe() {

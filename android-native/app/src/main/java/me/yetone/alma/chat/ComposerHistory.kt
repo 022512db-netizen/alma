@@ -3,8 +3,9 @@
 // back the last message sent, another the one before, a swipe down goes
 // back towards the newest and then to the empty field. It only acts while
 // the field is empty or still shows the message it brought back, so a
-// message being written is never replaced. The Alma chat and the agents'
-// chat keep one history each, across their threads and panes.
+// message being written is never replaced. Each box keeps its own: a chat
+// brings back what was sent in that chat, an agent's pane what was sent to
+// that pane, never another chat's messages.
 
 package me.yetone.alma.chat
 
@@ -26,35 +27,65 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 class ComposerHistory(private val key: String, private val store: () -> KeyValue = { DefaultsKeyValue }) {
-    private var items: MutableList<String>? = null
+    private class Box(val box: String, val items: List<String>) // oldest first
+    private var boxes: MutableList<Box>? = null // least recently written to first
     private data class Nav(val pos: Int, val shown: String)
     private val nav = HashMap<String, Nav>()
 
-    private fun loaded(): MutableList<String> = items ?: run {
+    private fun loaded(): MutableList<Box> = boxes ?: run {
         val list = runCatching {
-            store().get(key)?.let { JsonValue.parse(it) }?.array?.mapNotNull { it.string }
+            store().get(key)?.let { JsonValue.parse(it) }?.array?.mapNotNull { b ->
+                val box = b["box"]?.string ?: return@mapNotNull null
+                Box(box, b["items"]?.array?.mapNotNull { it.string }.orEmpty())
+            }
         }.getOrNull().orEmpty().toMutableList()
-        items = list
+        boxes = list
         list
     }
 
-    val entries: List<String> get() = loaded().toList()
+    /** What was sent from [box], oldest first. */
+    fun entries(box: String): List<String> = loaded().lastOrNull { it.box == box }?.items.orEmpty()
+
+    private fun put(box: String, items: List<String>) {
+        val list = loaded()
+        list.removeAll { it.box == box }
+        list.add(Box(box, items.takeLast(MAX)))
+        while (list.size > MAX_BOXES) list.removeAt(0)
+        runCatching {
+            store().set(key, JsonValue.Arr(list.map {
+                JsonValue.Obj(mapOf("box" to it.box.toJson(), "items" to JsonValue.Arr(it.items.map { s -> s.toJson() })))
+            }).text)
+        }
+    }
 
     /** Records a message that was sent from [box]. */
     fun add(box: String, text: String) {
-        val list = loaded()
         nav.remove(box)
         val t = text.trim()
-        if (t.isEmpty() || list.lastOrNull() == t) return
-        list.add(t)
-        while (list.size > MAX) list.removeAt(0)
-        runCatching { store().set(key, JsonValue.Arr(list.map { it.toJson() }).text) }
+        val items = entries(box)
+        if (t.isEmpty() || items.lastOrNull() == t) return
+        put(box, items + t)
+    }
+
+    /** Hands what was sent from box [from] to box [to]: a new chat's
+     *  draft, once its first message has made the thread. */
+    fun rename(from: String, to: String) {
+        if (from == to) return
+        val list = loaded()
+        val i = list.indexOfLast { it.box == from }
+        if (i < 0) return
+        val moved = list.removeAt(i).items
+        nav.remove(from)
+        nav.remove(to)
+        val items = entries(to).toMutableList()
+        for (s in moved) if (items.lastOrNull() != s) items.add(s)
+        put(to, items)
     }
 
     /** A swipe on [box] holding [text]: the text to put there, or null
      *  when the swipe is left alone. [older]: up, towards the first. */
     fun step(box: String, older: Boolean, text: String): String? {
-        val list = loaded()
+        val list = entries(box)
         val n = nav[box]?.takeIf { it.shown == text && it.pos < list.size }
         if (n == null) nav.remove(box)
         if (older) {
@@ -78,9 +109,14 @@ class ComposerHistory(private val key: String, private val store: () -> KeyValue
     }
 
     companion object {
-        const val MAX = 200
-        val alma = ComposerHistory("composer.history")
-        val agents = ComposerHistory("agent.composer.history")
+        /** Messages a box keeps. */
+        const val MAX = 100
+        /** Boxes kept, the ones written to last. */
+        const val MAX_BOXES = 60
+        // The one global list each was before stays behind under
+        // "composer.history" / "agent.composer.history".
+        val alma = ComposerHistory("composer.history.byChat")
+        val agents = ComposerHistory("agent.composer.history.byPane")
 
         /** Whether a press that moved [dx], [dy] px over [ms] was a swipe
          *  meant for the history, and which way (true: up). Quick and
