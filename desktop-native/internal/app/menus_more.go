@@ -177,9 +177,13 @@ func (a *App) palMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element) {
 			a.pmScheduleClose(c) // onMouseLeave: scheduleClose
 		}
 		m.bubHover = hovered
+		// No shadow: its border edges it. Over the sidebar's foot, a
+		// bubble 4 from the window's edge, the 44-blur shade spilled past
+		// that edge and lay on the desktop as a hard grey band, and smeared
+		// the footer black under the bubble ("这个菜单栏的阴影看起来好怪，
+		// 可以去掉吗？").
 		panel.Width(w).Padding(pmPad, pmPad, 6.5, pmPad).Gap(pmPad).Radius(mgPopRadius).
-			Background(p.Popover.Alpha(popAlpha(p))).BackdropBlur(24).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+			Background(p.Popover.Alpha(popAlpha(p))).BackdropBlur(24).Border(1, p.Border)
 		panel.Children(func() {
 			a.pmContent(c, p, open, retro)
 			// The arrow: left clamped EDGE_PAD inside the bubble, bottom

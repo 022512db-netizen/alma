@@ -267,9 +267,12 @@ func (a *App) pmwView(c *ui.Context) {
 		}
 		m.bubHover = hovered
 		wrap.Children(func() {
+			// No drawn shadow: the window's 16pt gutter cut its 44pt blur
+			// off square, a hard grey band down the window's side and a
+			// black smear over the sidebar's foot ("这个菜单栏的阴影看起来
+			// 好怪，可以去掉吗？"). Its border edges it, as in the window.
 			bubble := ui.Column(c).Width(w).Padding(pmPad, pmPad, 6.5, pmPad).Gap(pmPad).Radius(8.125).
-				Background(p.Popover).Border(1, p.Border).
-				FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+				Background(p.Popover).Border(1, p.Border)
 			bubble.Children(func() {
 				a.pmContent(c, p, open, retro)
 				al := pmwArrowLeft(s.trig, s.winX, w, s.pmwZoom())
