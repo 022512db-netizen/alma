@@ -429,6 +429,7 @@ import { withUsageTracking } from './usage-tracking';
 import { goCallSession, runInLlmSession } from './llm-session';
 import { setHerdrCallRelay } from './herdr/client';
 import { applyGatewayModelHints, gatewayListHeaders } from './gateway-model-hints';
+import { imagePromptOf } from './image-prompt';
 import { startGatewayLimitsRefresh } from './gateway-limits-refresh';
 import { withInferredReasoningLevels } from './reasoning-levels';
 import { DEEPSEEK_REASONING_LEVELS, createDeepSeekLanguageModel } from './deepseek-language-model';
@@ -31953,11 +31954,7 @@ ${memoryList}`;
         try {
             // Extract prompt from the last user message
             const lastUserMsg = messages.findLast(m => m.role === 'user');
-            const prompt =
-                lastUserMsg?.parts
-                    ?.filter((p): p is { type: 'text'; text: string } => p.type === 'text')
-                    .map(p => p.text)
-                    .join('\n') || '';
+            const prompt = imagePromptOf(lastUserMsg?.parts);
 
             if (!prompt) {
                 throw new Error('No prompt provided for image generation');
