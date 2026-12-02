@@ -59,6 +59,14 @@ type w8State struct {
 	projInitial []string
 	projLocal   []string
 	projDragged string
+	// projOver is the header the dragged one last swapped with, held while
+	// the pointer stays on it: the swap moves that header, and when it lands
+	// under the pointer again a second swap would undo the first, then a third
+	// redo it — the two traded places every frame (Discord: Been).
+	// projSawOver: a header other than the dragged one was under the pointer
+	// this frame (w8ProjDragTick lets projOver go on a frame with none).
+	projOver    string
+	projSawOver bool
 
 	// unread (w8_shell.go)
 	unreadLoaded bool
@@ -290,6 +298,11 @@ func (a *App) w8ProjHeaderDrag(h ui.Element, g *sbProjGroup) {
 		return
 	}
 	if d, ok := ui.DragOver[w8ProjDrag](h); ok && d.id != g.id && st.projDragged == d.id {
+		st.projSawOver = true
+		if st.projOver == g.id {
+			return
+		}
+		st.projOver = g.id
 		from, to := w8Index(st.projLocal, d.id), w8Index(st.projLocal, g.id)
 		if from >= 0 && to >= 0 && from != to {
 			next := append([]string(nil), st.projLocal...)
@@ -332,6 +345,7 @@ func (a *App) w8ProjFinalize() {
 	next := st.projLocal
 	changed := strings.Join(st.projInitial, "|") != strings.Join(next, "|")
 	st.projDragged, st.projInitial, st.projLocal = "", nil, nil
+	st.projOver, st.projSawOver = "", false
 	a.sb.proj.rev++
 	if !changed {
 		return
@@ -378,7 +392,14 @@ func (a *App) w8ProjDragTick(c *ui.Context) {
 	}
 	if _, ok := ui.DraggedValue[w8ProjDrag](c); !ok {
 		a.w8ProjFinalize()
+		return
 	}
+	// The pointer left the header it swapped with (over no other header
+	// last frame): moving back onto it swaps again.
+	if !st.projSawOver {
+		st.projOver = ""
+	}
+	st.projSawOver = false
 }
 
 func w8Index(l []string, s string) int {

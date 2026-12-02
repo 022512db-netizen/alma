@@ -304,7 +304,34 @@ func TestE2EW8Project(t *testing.T) {
 		} else {
 			ty = ay - 2
 		}
-		x.w8Drag(nx, ny, ax, ty, scheme+"-w8-proj-reorder")
+		// Held over the header it swapped with, the order stays put: the
+		// swap moved that header, still under the pointer for a frame, and
+		// the two traded places every frame (Discord: Been).
+		x.tt.Move(nx, ny)
+		x.tt.Frame()
+		x.tt.Press(nx, ny)
+		x.step(16 * time.Millisecond)
+		for i := 1; i <= 12; i++ {
+			k := float32(i) / 12
+			x.tt.Move(nx+(ax-nx)*k, ny+(ty-ny)*k)
+			x.step(16 * time.Millisecond)
+		}
+		held := strings.Join(a.w8ProjOrder(), "|")
+		flips := 0
+		for i := 0; i < 20; i++ {
+			x.step(16 * time.Millisecond)
+			if o := strings.Join(a.w8ProjOrder(), "|"); o != held {
+				flips++
+				held = o
+			}
+		}
+		if flips > 0 {
+			t.Errorf("%s: the held order changed %d times in 20 frames", scheme, flips)
+		}
+		x.shot(scheme + "-w8-proj-reorder")
+		x.tt.Release(ax, ty)
+		x.tt.Frame()
+		x.wait(400 * time.Millisecond)
 		var got []any
 		x.sbmoUntil("the saved order", func() bool {
 			u, _ := x.req("GET", "/api/settings", nil)["ui"].(map[string]any)
