@@ -592,7 +592,9 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						a.update(func() { a.hdcAttachPaths(ps, d, paths) })
 					}()
 				}
+				hdcComposerInfo(c, p, st.Settings) // hdc_sessioninfo.go: model · effort, the mode
 				ui.Box(c.Key("spacer")).Grow(1)
+				hdcContextMeter(c, p, st.Settings)
 				a.hdcSendButton(c, p, d, pane.AgentStatus == "working", func() { a.hdcSubmit(ps, d, onSent) })
 			})
 		})

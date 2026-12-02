@@ -16,9 +16,6 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// hdcCwdMax: folders longer than this are cut in the middle.
-const hdcCwdMax = 48
-
 var (
 	hdcEfforts = map[string]string{"low": "low effort", "medium": "medium effort", "high": "high effort",
 		"xhigh": "extra high effort", "max": "max effort", "auto": "auto effort"}
@@ -44,17 +41,18 @@ func hdcThousands(n int) string {
 	return b.String()
 }
 
-func hdcSessionInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, home string) {
+// What Claude Code shows under its prompt box no longer sits in a band of
+// its own under the composer: the model and the permission mode ride in
+// the composer's tool row (hdcComposerInfo), how full the context is by
+// the send button (hdcContextMeter), and the branch and folder go up to
+// the title (hdcBranch), so the composer reads as one quiet box.
+
+// hdcComposerInfo is the model · effort and, when it isn't the default,
+// the permission mode, after the attach button.
+func hdcComposerInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings) {
 	if st == nil {
 		return
 	}
-	fg := p.MutedForeground
-	type part struct {
-		key, title, text, dim string
-		icon                  *ui.SVG
-		minW                  float32 // 0: shrink-0
-	}
-	var parts []part
 	if st.Model != "" {
 		level := ""
 		if st.Effort != "" {
@@ -64,56 +62,58 @@ func hdcSessionInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, ho
 			}
 		}
 		title := i18n.T("herdr.info.model", "Model: {{model}}", "model", st.Model)
-		dim := ""
 		if level != "" {
 			title += "\n" + level
-			dim = " · " + level
 		}
-		parts = append(parts, part{key: "model", icon: hdciBrain, title: title, text: herdr.ModelDisplayName(st.Model), dim: dim})
+		item := z6Title(c, p, ui.Row(c.Key("hdc-info-model")).AlignItems(ui.Center).Height(22.75).Padding(0, 4.875).MinWidth(39).Shrink(1), title) // z6: title=, the system tooltip
+		fg := p.MutedForeground
+		item.Children(func() {
+			spans := []ui.Span{{Text: herdr.ModelDisplayName(st.Model), Color: fg}}
+			if level != "" {
+				// Chrome's " · " is ~1.5px narrower than ours: tighten it.
+				spans = append(spans, ui.Span{Text: " · ", Color: fg.Alpha(.7), LetterSpacing: -.5}, ui.Span{Text: level, Color: fg.Alpha(.7)})
+			}
+			ui.RichText(c, spans...).FontSize(textXs).LineHeight(lhXs).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).TextAlign(ui.Start)
+		})
 	}
 	if st.PermissionMode != "" && st.PermissionMode != "default" {
 		label := st.PermissionMode
 		if en, ok := hdcModes[label]; ok {
 			label = i18n.T("herdr.info.mode."+label, en)
 		}
-		parts = append(parts, part{key: "mode", icon: hdciShieldAlert, title: i18n.T("herdr.info.modeTitle", "Permission mode: {{mode}}", "mode", label), text: label})
+		item := z6Title(c, p, ui.Row(c.Key("hdc-info-mode")).AlignItems(ui.Center).Gap(3.25).Height(22.75).Padding(0, 4.875).MinWidth(39).Shrink(1),
+			i18n.T("herdr.info.modeTitle", "Permission mode: {{mode}}", "mode", label))
+		item.Children(func() {
+			ui.Icon(c, hdciShieldAlert).Size(9.75, 9.75).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		})
 	}
-	if st.Cwd != "" {
-		shown := herdr.AbbreviateHome(st.Cwd, home)
-		parts = append(parts, part{key: "cwd", icon: hdciFolder, title: st.Cwd, text: herdr.TruncateMiddle(shown, hdcCwdMax), minW: 52})
-		if st.GitBranch != "" {
-			parts = append(parts, part{key: "branch", icon: hdciGitBranch, title: i18n.T("herdr.info.branch", "Git branch: {{branch}}", "branch", st.GitBranch),
-				text: st.GitBranch, minW: 39})
-		}
-	}
-	if st.ContextTokens != 0 {
-		parts = append(parts, part{key: "context", icon: hdciLayers,
-			title: i18n.T("herdr.info.contextTitle", "Context in use: {{tokens}} tokens (as of the latest reply)", "tokens", hdcThousands(st.ContextTokens)),
-			text:  i18n.T("herdr.info.context", "{{tokens}} context", "tokens", herdr.CompactTokens(st.ContextTokens))})
-	}
-	if len(parts) == 0 {
+}
+
+// hdcContextMeter is how full the context is, "48k", by the send button;
+// the exact count is its tooltip.
+func hdcContextMeter(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings) {
+	if st == nil || st.ContextTokens == 0 {
 		return
 	}
-	// flex-wrap gap-x-3 gap-y-0.5 px-1 pt-1.5 text-xs leading-4
-	ui.Row(c.Key("hdc-session-info")).FillWidth().MinWidth(0).Wrap().AlignItems(ui.Center).GapX(9.75).GapY(1.625).
-		Padding(4.875, 3.25, 0, 3.25).Unselectable().Children(func() {
-		for _, pt := range parts {
-			item := z6Title(c, p, ui.Row(c.Key(pt.key)).AlignItems(ui.Center).Gap(3.25).MaxWidthPercent(100), pt.title) // z6: title=, the system tooltip
-			if pt.minW > 0 {
-				item.MinWidth(pt.minW).Shrink(1)
-			} else {
-				item.Shrink(0)
-			}
-			item.Children(func() {
-				ui.Icon(c, pt.icon).Size(9.75, 9.75).TextColor(fg).Shrink(0)
-				spans := []ui.Span{{Text: pt.text, Color: fg}}
-				if pt.dim != "" {
-					// Chrome's " · " is ~1.5px narrower than ours: tighten it.
-					dot, rest, _ := strings.Cut(pt.dim, "· ")
-					spans = append(spans, ui.Span{Text: dot + "· ", Color: fg.Alpha(.7), LetterSpacing: -.5}, ui.Span{Text: rest, Color: fg.Alpha(.7)})
-				}
-				ui.RichText(c, spans...).FontSize(textXs).LineHeight(13 / textXs).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).TextAlign(ui.Start)
-			})
-		}
+	title := i18n.T("herdr.info.contextTitle", "Context in use: {{tokens}} tokens (as of the latest reply)", "tokens", hdcThousands(st.ContextTokens))
+	item := z6Title(c, p, ui.Row(c.Key("hdc-info-context")).AlignItems(ui.Center).Gap(3.25).Height(22.75).Padding(0, 4.875).Shrink(0), title)
+	item.Children(func() {
+		ui.Icon(c, hdciLayers).Size(9.75, 9.75).TextColor(p.MutedForeground).Shrink(0)
+		ui.Text(c, herdr.CompactTokens(st.ContextTokens)).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.MutedForeground).NoWrap()
+	})
+}
+
+// hdcBranch is the session's branch beside the title, the folder in its
+// tooltip; with no branch, the folder stays in the title's tooltip only.
+func hdcBranch(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, home string) {
+	if st == nil || st.Cwd == "" || st.GitBranch == "" {
+		return
+	}
+	title := i18n.T("herdr.info.branch", "Git branch: {{branch}}", "branch", st.GitBranch) + "\n" + herdr.AbbreviateHome(st.Cwd, home)
+	item := z6Title(c, p, ui.Row(c.Key("hdc-branch")).AlignItems(ui.Center).Gap(3.25).MinWidth(39).Shrink(2), title)
+	item.Children(func() {
+		ui.Icon(c, hdciGitBranch).Size(9.75, 9.75).TextColor(p.MutedForeground).Shrink(0)
+		ui.Text(c, st.GitBranch).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 	})
 }

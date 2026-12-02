@@ -1578,7 +1578,9 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			case cv.Unread:
 				t.FontWeight(600).TextColor(p.Foreground)
 			case active && !w3On():
-				t.FontWeight(sbRowWeight(true)).TextColor(fg)
+				// The open chat is told by its highlight, not a heavier
+				// face: only unread is bold, so bold means news.
+				t.TextColor(fg)
 			default:
 				t.TextColor(fg)
 			}

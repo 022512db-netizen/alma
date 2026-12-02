@@ -96,39 +96,54 @@ func ux58Time(c *ui.Context, p *theme.Palette, t time.Time) {
 	ui.MarkBlock(ui.Text(c, clockTime(at)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Tooltip(fxSentAtFull(at)), true)
 }
 
-// ux58Footer is the line under a finished turn's last reply.
-// reply, when set, is Reply among the hover actions (hdc_cite.go);
-// changes, the turn's "+N −M" after Worked for (hdc_changed.go).
+// ux58Footer is what closes a finished turn, under its last reply: the
+// reply's actions on hover, with the turn's "+N −M" (hdc_changed.go) when
+// it changed files, then Worked for as a centred divider, hairlines either
+// side, that sets the turn apart from the next one.
+// reply, when set, is Reply among the hover actions (hdc_cite.go).
 func (a *App) ux58Footer(c *ui.Context, p *theme.Palette, id string, e ux58End, hovered bool, reply, changes func()) {
-	// The lasting part, Worked for, comes first: Copy and the time fade in
-	// after it on hover, so nothing sits behind an empty gap or moves.
-	ui.Row(c.Key("ux58-foot")).Height(iconBtn).Gap(3.25).AlignItems(ui.Center).Margin(-6.5, 0, 0, 0).Children(func() {
-		if e.worked >= 10*time.Second {
-			ui.Row(c.Key("worked")).Gap(4.875).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, msgIcActivity).Size(11.375, 11.375).TextColor(p.MutedForeground)
-				ui.Text(c, i18n.T("chat.workedFor", "Worked for {{duration}}", "duration", fmtElapsed(int64(e.worked.Round(time.Second)/time.Second)))).
-					FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-			})
-		}
-		if changes != nil {
-			changes()
-		}
-		acts := ui.Row(c.Key("acts")).Gap(3.25).AlignItems(ui.Center)
-		if e.worked >= 10*time.Second || len(e.files) > 0 {
-			acts.MarginStart(6.5)
-		}
-		toolbarFade(acts, hovered || a.ux21Copied(c, "ux58:"+id))
-		acts.Children(func() {
-			ux58Time(c, p, e.at)
-			a.ux58Copy(c, p, "ux58:"+id, e.text)
-			btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
-			a.ltButton(c, p, btn) // lt_live.go: Original → Bilingual → Translation
-			if reply != nil {
-				if btn.build(c.Key("ux58-reply"), p, n3aIcReply, i18n.T("chat.reply.action", "Reply")).Clicked() {
-					reply()
-				}
+	worked := e.worked >= 10*time.Second
+	ui.Column(c.Key("ux58-end")).FillWidth().Children(func() {
+		// The changes stat lasts; Copy and the time fade in after it on
+		// hover, so nothing moves.
+		ui.Row(c.Key("ux58-foot")).Height(iconBtn).Gap(3.25).AlignItems(ui.Center).Margin(-6.5, 0, 0, 0).Children(func() {
+			if changes != nil {
+				changes()
 			}
+			acts := ui.Row(c.Key("acts")).Gap(3.25).AlignItems(ui.Center)
+			if len(e.files) > 0 {
+				acts.MarginStart(6.5)
+			}
+			toolbarFade(acts, hovered || a.ux21Copied(c, "ux58:"+id))
+			acts.Children(func() {
+				ux58Time(c, p, e.at)
+				a.ux58Copy(c, p, "ux58:"+id, e.text)
+				btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
+				a.ltButton(c, p, btn) // lt_live.go: Original → Bilingual → Translation
+				if reply != nil {
+					if btn.build(c.Key("ux58-reply"), p, n3aIcReply, i18n.T("chat.reply.action", "Reply")).Clicked() {
+						reply()
+					}
+				}
+			})
 		})
+		if worked {
+			ux58WorkedDivider(c, p, e.worked)
+		}
+	})
+}
+
+// ux58WorkedDivider is "—— Worked for 1m 00s ——": the words centred, a
+// hairline either side.
+func ux58WorkedDivider(c *ui.Context, p *theme.Palette, d time.Duration) {
+	line := func(k string) {
+		ui.Box(c.Key(k)).Grow(1).MinWidth(0).Height(.5).Background(p.Border)
+	}
+	ui.Row(c.Key("ux58-worked")).FillWidth().AlignItems(ui.Center).Gap(9.75).Margin(6.5, 0, 0, 0).Unselectable().Children(func() {
+		line("l")
+		ui.Text(c, i18n.T("chat.workedFor", "Worked for {{duration}}", "duration", fmtElapsed(int64(d.Round(time.Second)/time.Second)))).
+			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap().Shrink(0)
+		line("r")
 	})
 }
 

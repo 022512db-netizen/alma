@@ -341,6 +341,10 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	// pl-3 pb-3: the conversation and the composer fill the pane.
 	chatCol := ui.Column(c.Key("hdc-chat")).Grow(1).MinHeight(0).FillWidth().Padding(0, 0, 9.75, 9.75)
 	ps.chatH = chatCol.LayoutBounds().H
+	// Chat Width (ccw_chatwidth.go), as Alma's chat: the transcript and the
+	// composer read as one column centred in the pane, their edges on the
+	// same lines.
+	rowsL, rowsR, botL, botR := a.hdcColumn(chatCol.LayoutBounds().W)
 	chatCol.Children(func() {
 		wrap := ui.Box(c.Key("hdc-scroll-wrap")).Grow(1).MinHeight(0).FillWidth()
 		wrap.Children(func() {
@@ -352,7 +356,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			ui.Scroll(c.Key("hdc-scroll")).TrackScroll(sc).Absolute().Left(0).Top(0).Right(0).Bottom(0).Children(func() {
 				inScroll = true
 				// p1: the page's leading (1.4, body's) for every item text without its own
-				ui.Column(c.Key("hdc-rows")).FillWidth().Gap(18).Padding(19.5+a.hdcFindRoom(ps), 39, 19.5, 19.5).LineHeight(1.4).Children(func() {
+				ui.Column(c.Key("hdc-rows")).FillWidth().Gap(18).Padding(19.5+a.hdcFindRoom(ps), rowsR, 19.5, rowsL).LineHeight(1.4).Children(func() {
 					ps.olderShown = hasOlder || hold > 0 || cut > 0
 					if ps.olderShown {
 						b := ui.ButtonBase(c.Key("hdc-older")).Height(22.75).AlignSelf(ui.Center).AlignItems(ui.Center).
@@ -432,12 +436,11 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			a.hdcFindBar(c, p, ps, all)        // hdc_find.go
 		})
 		a.hdcQuoteBar(c, p, s, ps, wrap.Bounds()) // hdc_quote.go
-		ui.Column(c.Key("hdc-bottom")).FillWidth().Shrink(0).PaddingEnd(8.125).Children(func() {
+		ui.Column(c.Key("hdc-bottom")).FillWidth().Shrink(0).Padding(0, botR, 0, botL).Children(func() {
 			a.hdcSwarmStrip(c, p, ps)
 			a.hdcBarArea(c, p, s, ps, restart, bar, subagents, showsWorking, activity, turnStart, showScreen)
 			a.hdcComposer(c, p, s, ps, st, showScreen)
 			a.hdcRewindDialog(c, p, s) // hdc_rewind.go
-			hdcSessionInfo(c, p, st.Settings, st.Home)
 		})
 	})
 	ps.imgList = append(ps.imgList[:0], ps.imgNow...)
@@ -635,4 +638,23 @@ func (a *App) hdcEchoIfUnrecorded(s *hdcState, ps *hdcPaneSt, message string) {
 			ps.echoes = append(ps.echoes, echo)
 		})
 	})
+}
+
+// The transcript's and the bottom's side paddings in hdc-chat (which pads
+// its left by 9.75): the rows keep 19.5 left and 39 right (the timeline's
+// room), the composer 0 and 8.125. With a Chat Width set and room to
+// spare, both centre on one column of that width: the rows' text and the
+// composer's box share their edges, as in Alma's chat (cmpInColumn).
+func (a *App) hdcColumn(w float32) (rowsL, rowsR, botL, botR float32) {
+	const chatPadL = 9.75
+	rowsL, rowsR, botL, botR = 19.5, 39, 0, 8.125
+	maxW := a.ccwMaxW()
+	el, er := ccwExtra(w, maxW, chatPadL+rowsL, rowsR)
+	if el == 0 && er == 0 {
+		return
+	}
+	rowsL, rowsR = rowsL+el, rowsR+er
+	// The column's edges, from hdc-chat's left: the composer's box spans it.
+	left, right := chatPadL+rowsL, w-rowsR
+	return rowsL, rowsR, left - chatPadL, w - right
 }

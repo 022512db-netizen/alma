@@ -69,7 +69,13 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 	}
 	root.Children(func() {
 		ui.Column(c.Key("hdc-main")).Grow(1).FillHeight().MinHeight(0).MinWidth(0).Children(func() {
-			a.hdcHeader(c, p, sel, ps, restart, chatCapable, current)
+			var info *herdr.AgentSettings
+			home := ""
+			if current == "chat" && s.store != nil {
+				st := s.store.State()
+				info, home = st.Settings, st.Home
+			}
+			a.hdcHeader(c, p, sel, ps, restart, chatCapable, current, info, home)
 			// Chat and screen hand over with a quick crossfade (AnimatePresence
 			// mode="wait": 0.08s out, then 0.18s in); moving between panes
 			// does not animate.
@@ -134,7 +140,7 @@ func hdcStatusLabel(status string) string {
 	return i18n.T("herdr.status.unknown", "—")
 }
 
-func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPaneSt, restart *hdcRestart, chatCapable bool, current string) {
+func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPaneSt, restart *hdcRestart, chatCapable bool, current string, info *herdr.AgentSettings, home string) {
 	pane := sel.Pane
 	// h-12 pr-[18px] pl-[22px] gap-3. The title is leading-5 (16.25; m2).
 	a.hdcBoardEffect(ps) // bd_chatlink.go
@@ -179,6 +185,7 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 		} else {
 			z6Title(c, p, ui.Row(c.Key("hdc-title")).MinWidth(0).Shrink(1), hdcSubtitle(pane)).Children(title) // z6: title=, the system tooltip
 		}
+		hdcBranch(c, p, info, home) // hdc_sessioninfo.go: the branch, by the title
 		ui.Spacer(c).Grow(1)
 		if len(sel.Siblings) > 1 {
 			on := 0

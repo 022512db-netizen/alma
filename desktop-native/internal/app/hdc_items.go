@@ -1126,6 +1126,10 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 				if label == "" {
 					label = running.Name
 				}
+			} else {
+				// One glyph leads the folded run, so the line reads as the
+				// work at a glance, apart from the reply's prose.
+				ui.Icon(c.Key("lead"), hdciWrench).Size(11.375, 11.375).TextColor(fg).Shrink(0).Margin(0, 1.625, 0, 0)
 			}
 			ui.Text(c, label).FontSize(13).LineHeight(1.4).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).TextAlign(ui.Start) // m2: leading 1.4, as the reference (18.2)
 			if failed && running == nil {
