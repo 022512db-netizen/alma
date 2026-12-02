@@ -1,0 +1,42 @@
+import XCTest
+@testable import Alma
+
+/// Code in a message you typed reads as code in its bubble (Discord: humorce).
+@MainActor
+final class UserCodeTests: XCTestCase {
+    func testFenceAndInlineCode() {
+        let runs = UserCode.runs("```\nhello world!\n```\n`hello world!`\nWhat is these?")
+        XCTAssertEqual(runs, [
+            .init(text: "hello world!", code: true),
+            .init(text: "\n", code: false),
+            .init(text: "hello world!", code: true),
+            .init(text: "\nWhat is these?", code: false),
+        ])
+    }
+
+    func testPlainTextIsOneRun() {
+        XCTAssertEqual(UserCode.runs("no code here"), [.init(text: "no code here", code: false)])
+        // A lone backtick stays as typed.
+        XCTAssertEqual(UserCode.runs("the (`) key"), [.init(text: "the (`) key", code: false)])
+    }
+
+    func testFenceKeepsItsLinesAndLanguageLineGoes() {
+        let runs = UserCode.runs("run:\n```sh\nls -la\ncd ~/a\n```\ndone")
+        XCTAssertEqual(runs, [
+            .init(text: "run:\n", code: false),
+            .init(text: "ls -la\ncd ~/a", code: true),
+            .init(text: "\ndone", code: false),
+        ])
+    }
+
+    func testUnclosedFenceIsCodeToTheEnd() {
+        XCTAssertEqual(UserCode.runs("```\nhalf"), [.init(text: "half", code: true)])
+    }
+
+    func testNoLinkInsideCode() {
+        let a = MentionTextLinks.linked("open `https://alma.now` or https://alma.now/docs")
+        let links = a.runs.compactMap { $0.link?.absoluteString }
+        XCTAssertEqual(links, ["https://alma.now/docs"])
+        XCTAssertEqual(String(a.characters), "open https://alma.now or https://alma.now/docs")
+    }
+}

@@ -287,7 +287,8 @@ struct LinkedText: View {
         for part in parts {
             switch part {
             case .text(let words):
-                run += AttributedString(words)
+                // Code in it reads as code (UserCode.swift).
+                run += UserCode.attributed(words, fill: Theme.Surface.inlineCode)
             case .link(let url, let host):
                 var label = AttributedString(WebLinks.describe(url))
                 label.link = url

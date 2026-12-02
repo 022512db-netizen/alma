@@ -133,6 +133,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -462,7 +463,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
                 ) {
                     VoiceCapsule(voice, Theme.Personal.ink, Theme.Personal.onPrimary)
                     if (parsed.plain.isNotEmpty()) {
-                        T(mentionText(parsed.segments), IosFont.footnote, Theme.Personal.muted, Modifier.padding(start = 4.dp), skillIcon(Theme.Personal.muted))
+                        T(mentionText(parsed.segments, Theme.Surface.inlineCode), IosFont.footnote, Theme.Personal.muted, Modifier.padding(start = 4.dp), skillIcon(Theme.Personal.muted))
                     }
                 }
             } else if (parsed.plain.isNotEmpty() && parsed.imageEdit == null) {
@@ -481,7 +482,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
                     }
                 } else {
                     T(
-                        mentionText(parsed.segments),
+                        mentionText(parsed.segments, Theme.Surface.inlineCode),
                         IosFont.message,
                         Theme.Personal.ink,
                         Modifier
@@ -547,19 +548,24 @@ private fun skillIcon(tint: Color): Map<String, androidx.compose.foundation.text
 
 /** The typed text with `@[label](alma://…)` mentions set as `@label`, `<skill>` tokens as a wand + name, and
  *  its web links tappable (after T3Code #36966), as WebLinks finds them. */
-private fun mentionText(segments: List<MessageText.Segment>): AnnotatedString = buildAnnotatedString {
+private fun mentionText(segments: List<MessageText.Segment>, codeFill: Color): AnnotatedString = buildAnnotatedString {
     for (seg in segments) {
         when (seg) {
-            is MessageText.Segment.Text -> {
+            // Code in it reads as code (markdown/UserCode.kt); a link is never made inside code.
+            is MessageText.Segment.Text -> for (run in me.yetone.alma.markdown.UserCode.runs(seg.text)) {
+                if (run.code) {
+                    withStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.9.em, background = codeFill)) { append(run.text) }
+                    continue
+                }
                 var at = 0
-                if (seg.text.contains("://")) {
-                    for (m in me.yetone.alma.markdown.WebLinks.matches(seg.text)) {
-                        append(seg.text.substring(at, m.range.first))
+                if (run.text.contains("://")) {
+                    for (m in me.yetone.alma.markdown.WebLinks.matches(run.text)) {
+                        append(run.text.substring(at, m.range.first))
                         withLink(LinkAnnotation.Url(m.url, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)))) { append(m.url) }
                         at = m.range.last + 1
                     }
                 }
-                append(seg.text.substring(at))
+                append(run.text.substring(at))
             }
             is MessageText.Segment.Ref -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("@" + seg.label) }
             // A `/` skill pick (`<name>` in the text): the wand and the name, not the raw tag.

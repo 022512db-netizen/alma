@@ -27,4 +27,27 @@ final class CodeBlockWrapUITests: XCTestCase {
         }
         XCTAssertLessThanOrEqual(para.frame.width, window.width, "the paragraph runs off as one line")
     }
+
+    /// Code typed into a message reads as code in its bubble, fences and
+    /// backticks gone, and a reply's short unlabeled fence shows its line
+    /// (Discord: humorce). With DESIGN_SHOTS_DIR set, a screenshot.
+    func testTypedCodeAndShortFence() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1",
+                                 "ALMA_DEV_THREADS_OPEN": "c2", "ALMA_DEV_THREADS_CODE": "typed"]
+        app.launch()
+        let bubble = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'What is these?'")).firstMatch
+        XCTAssertTrue(bubble.waitForExistence(timeout: 20), "the typed message is not there")
+        for _ in 0..<6 where !app.staticTexts["The single backticks make inline code, like this: hello world!"].isHittable { app.swipeUp(); sleep(1) }
+        sleep(2)
+        print("TYPEDCODE bubble \(bubble.label.debugDescription)")
+        if let dir = ProcessInfo.processInfo.environment["DESIGN_SHOTS_DIR"] {
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            let suffix = ProcessInfo.processInfo.environment["DESIGN_SHOTS_SUFFIX"] ?? ""
+            try? XCUIScreen.main.screenshot().pngRepresentation
+                .write(to: URL(fileURLWithPath: dir).appendingPathComponent("typed-code\(suffix).png"))
+        }
+        XCTAssertFalse(bubble.label.contains("`"), "the bubble shows its backticks")
+    }
 }

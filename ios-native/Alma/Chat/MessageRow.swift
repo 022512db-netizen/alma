@@ -466,7 +466,22 @@ enum MentionTextLinks {
     /// The text with its web links set as links (after T3Code #36966): a
     /// URL pasted into a message is tinted and opens on a tap, as in the
     /// reply. The links are WebLinks' (Markdown/WebLinks.swift).
+    /// Code in it reads as code (UserCode.swift); a link is never made
+    /// inside code.
     static func linked(_ s: String) -> AttributedString {
+        UserCode.runs(s).reduce(into: AttributedString()) { acc, run in
+            if run.code {
+                var code = AttributedString(run.text)
+                code.font = .code
+                code.backgroundColor = Theme.Surface.inlineCode
+                acc += code
+            } else {
+                acc += links(run.text)
+            }
+        }
+    }
+
+    private static func links(_ s: String) -> AttributedString {
         var out = AttributedString(s)
         guard s.contains("://") else { return out }
         for m in WebLinks.matches(in: s) {
