@@ -107,8 +107,11 @@ func TestCtG7dIdleTurn(t *testing.T) {
 		t.Fatalf("session turn: types %v", evTypes(evs))
 	}
 	var set, created map[string]any
+	early := false // prepareTurn's isGenerating mark comes before the workspace
 	for _, e := range sock.since(mark) {
 		switch {
+		case e["type"] == "thread_generating" && dig(e, "data", "id") == tid2 && dig(e, "data", "isGenerating") == true && set == nil:
+			early = dig(e, "data", "model") == model
 		case e["type"] == "thread_workspace_set" && dig(e, "data", "id") == tid2:
 			set = e
 		case e["type"] == "workspace_created" && set != nil && dig(e, "data", "id") == dig(set, "data", "workspaceId"):
@@ -117,6 +120,9 @@ func TestCtG7dIdleTurn(t *testing.T) {
 	}
 	if set == nil || created == nil {
 		t.Fatalf("no thread_workspace_set + workspace_created: %v", evTypes(sock.since(mark)))
+	}
+	if !early {
+		t.Fatalf("no thread_generating (true, %s) before thread_workspace_set: %v", model, evTypes(sock.since(mark)))
 	}
 	wsPath := str(dig(set, "data", "workspacePath"))
 	if !strings.HasPrefix(wsPath, root+string(os.PathSeparator)) || dig(created, "data", "path") != wsPath ||

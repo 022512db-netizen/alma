@@ -132,3 +132,20 @@ func (s *Server) idleProvision(ctx context.Context, db *sql.DB, threadID string,
 	log.Printf("[Workspace] Session workspace ready for thread %s: %s", threadID, path)
 	return ""
 }
+
+// idleGenerating is prepareTurn's early updateThread({isGenerating: true,
+// model}) and its thread_generating {id, isGenerating: true, model} (an
+// idle send never has an ephemeral model: idleFrameWhy).
+func (s *Server) idleGenerating(ctx context.Context, db *sql.DB, threadID, model string) {
+	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	if _, err := db.ExecContext(ctx, `UPDATE "chat_threads" SET "is_generating" = 1, "model" = ?, "updated_at" = ? WHERE "id" = ?`, model, now, threadID); err != nil {
+		log.Printf("[GoIdle] thread %s: early isGenerating: %v", threadID, err)
+		return
+	}
+	// A map: Broadcast's envelope hands it to encoding/json, keys sorted
+	// (id, isGenerating, model: Node's order).
+	data := map[string]any{"id": threadID, "isGenerating": true, "model": model}
+	if err := s.Threads.Broadcast(ctx, "thread_generating", data, nil); err != nil {
+		log.Printf("[GoIdle] thread %s: early thread_generating: %v", threadID, err)
+	}
+}

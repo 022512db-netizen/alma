@@ -19470,9 +19470,20 @@ the goldens are byte-identical in go, go-proxy and claim).
       sends noTools in idle mode so it still sees the wake. Tests:
       TestSessionHint, TestSessionSlug, TestCreateSession,
       TestCreateTemporary (workspaces), TestIdleMessageText (server).
-      Still Node's: the early isGenerating mark (next), auto worktrees,
+      Still Node's: the early isGenerating mark (m), auto worktrees,
       remote workspaces, reply/voice metadata, a second send during a
       Node-less turn.
+    - (m) The early isGenerating mark of a Node-less turn (2026-12-02,
+      Node base 0.4.1434: prepareTurn's updateThread({isGenerating: true,
+      model}) and thread_generating right after activeGenerations.set).
+      Server.idleGenerating writes is_generating = 1 and the send's model
+      and broadcasts thread_generating {id, isGenerating: true, model}
+      after the send title and revive, before the session workspace, the
+      analyses and the prompt; presend marks it again, as Node's later
+      write does. A send handed to Node after it is marked again there;
+      a Node that never comes up leaves the flag to startup's reset.
+      Contract TestCtG7dIdleTurn: the session turn's thread_generating
+      (true, its model) comes before thread_workspace_set.
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after

@@ -136,6 +136,14 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	s.titles.ScheduleSendTitle(ctx, in.ThreadID, msg)
 	s.titles.ReviveOnSend(ctx, in.ThreadID)
 
+	// prepareTurn's first write: the thread is generating (and on the
+	// send's model) before the workspace, the analyses and the prompt,
+	// which can take seconds, so a client that (re)reads the thread
+	// meanwhile shows the turn running. A send that goes to Node below
+	// is marked again there; a Node that never comes up leaves the flag
+	// to startup's reset, as a Node that dies in prepare does.
+	s.idleGenerating(ctx, db, in.ThreadID, e.Model)
+
 	// prepareTurn's workspace step: a thread with no workspace path gets
 	// its session (or, incognito, temporary) workspace.
 	if provision {
