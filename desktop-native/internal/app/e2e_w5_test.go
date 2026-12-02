@@ -184,6 +184,48 @@ func TestE2EW5Resources(t *testing.T) {
 	}
 }
 
+// TestE2EW5ResourceLone: one end card (a memory file with the Global
+// badge) keeps a column's width instead of spanning the chat.
+func TestE2EW5ResourceLone(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		e := artE2ESetup(t, dark)
+		const desc = "今日日记，记录了钥匙串密码存放位置与取法"
+		meta := map[string]any{"endResources": []map[string]any{
+			{"type": "file", "path": "/Users/u/.alma/memory/2026-11-27.md", "title": "2026-11-27.md", "description": desc},
+		}}
+		w5Set(e, w5User("u1", "Remember where the password lives"), w5Asst("a1", meta, w5Text("Noted in today's journal.")))
+		e.idle(1200 * time.Millisecond)
+		title, ok := e.tt.Find("2026-11-27.md")
+		if !ok {
+			t.Fatalf("no file card: %v", e.tt.Texts())
+		}
+		if !e.tt.HasText("Global") {
+			t.Fatalf("no Global badge: %v", e.tt.Texts())
+		}
+		w5Shot(t, e, dark, "resource-lone")
+		// The card is a column wide, not the reply's width: its menu
+		// opens on it and not a column and a half past its left edge.
+		hasCopy := func(x float32) bool {
+			e.tt.CloseMenu()
+			e.tt.RightClickAt(x, title.Y+title.H/2)
+			e.idle(200 * time.Millisecond)
+			for _, it := range e.tt.Menu() {
+				if strings.Contains(it, "Copy path") {
+					return true
+				}
+			}
+			return false
+		}
+		if !hasCopy(title.X + 4) {
+			t.Fatalf("no card menu on the card: %v", e.tt.Menu())
+		}
+		if hasCopy(title.X + w5ResColMin*1.5) {
+			t.Fatalf("the card spans past a column: menu %v", e.tt.Menu())
+		}
+		e.tt.CloseMenu()
+	}
+}
+
 // TestE2EW5Timeline: past the rail's room the markers scroll with the
 // wheel and fade at the ends; a turn's card lists the files it wrote.
 func TestE2EW5Timeline(t *testing.T) {

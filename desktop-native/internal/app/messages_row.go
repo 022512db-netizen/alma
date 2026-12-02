@@ -694,9 +694,11 @@ func (a *App) msgLocationBadge(c *ui.Context, p *theme.Palette, loc string) {
 	case "global":
 		dot, key, fb = ui.Hex("#857ba9"), "chat.endResource.locationGlobal", "Global"
 	}
-	ui.Row(c).Shrink(0).Gap(3.25).AlignItems(ui.Center).Radius(999).Border(1, p.Border).
-		Background(p.Foreground.Alpha(.04)).Padding(2, 4.875).Children(func() {
-		ui.Column(c).Size(4.875, 4.875).Radius(999).Background(dot)
-		ui.Text(c, i18n.T(key, fb)).FontSize(9).LineHeight(1).FontWeight(500).TextColor(p.MutedForeground)
+	// A quiet tag beside the name: no outline, one size up from a
+	// footnote so it reads at a glance, the dot carrying the colour.
+	ui.Row(c).Shrink(0).Gap(4.0625).AlignItems(ui.Center).Radius(999).
+		Background(p.Foreground.Alpha(.055)).Padding(2.4375, 6.5, 2.4375, 5.6875).Children(func() {
+		ui.Column(c).Size(5.6875, 5.6875).Shrink(0).Radius(999).Background(dot)
+		ui.Text(c, i18n.T(key, fb)).FontSize(10).LineHeight(1.2).FontWeight(500).TextColor(p.MutedForeground)
 	})
 }

@@ -1,7 +1,7 @@
 package app
 
 // ChatMessageEndResources: the cards after a reply, as EndResourceCards
-// lays them out (an auto-fit grid of 16rem columns, gap-2, mt-4) and
+// lays them out (columns of at least w5ResColMin, gap-2, mt-4) and
 // EndResourceCard draws them:
 //   - website resources (skill-supplied, type website with a target): a
 //     Globe card that opens the address (http(s) in the browser, else the
@@ -104,8 +104,10 @@ func w5ResList(rs []msgResource, ws string) []msgResource {
 	return list
 }
 
-// w5Resources is EndResourceCards: the reply's cards, as many 16rem
-// columns as fit, filling the width.
+// w5Resources is EndResourceCards: the reply's cards in as many columns
+// as fit at w5ResColMin each. The columns are counted from the width, not
+// the cards: a lone card keeps a column's width instead of stretching
+// across the chat with its arrow stranded at the far edge.
 func (a *App) w5Resources(c *ui.Context, p *theme.Palette, rs []msgResource) {
 	ws := ""
 	if w := a.cvThreadWorkspace(); w != nil {
@@ -115,16 +117,11 @@ func (a *App) w5Resources(c *ui.Context, p *theme.Palette, rs []msgResource) {
 	if len(list) == 0 {
 		return
 	}
-	const minW, gap = 208, 6.5 // minmax(16rem, 1fr), gap-2
-	grid := ui.Column(c.Key("w5res")).Margin(16.3, 0, 0, 0).Gap(gap).AlignSelf(ui.Stretch)
-	cols := 1
-	if w := grid.Bounds().W; w > 0 {
-		cols = max(1, int((w+gap)/(minW+gap)))
-	}
-	cols = min(cols, len(list))
+	grid := ui.Column(c.Key("w5res")).Margin(16.3, 0, 0, 0).Gap(w5ResGap).AlignSelf(ui.Stretch)
+	cols := w5ResCols(grid.Bounds().W)
 	grid.Children(func() {
 		for i := 0; i < len(list); i += cols {
-			ui.Row(c).Gap(gap).Children(func() {
+			ui.Row(c).Gap(w5ResGap).Children(func() {
 				for j := i; j < i+cols; j++ {
 					cell := ui.Box(c).Grow(1).Basis(0).MinWidth(0)
 					if j < len(list) {
@@ -135,6 +132,19 @@ func (a *App) w5Resources(c *ui.Context, p *theme.Palette, rs []msgResource) {
 			})
 		}
 	})
+}
+
+// w5ResColMin is the narrowest an end card's column gets: room for a file
+// name, its badge and a one-line description.
+const w5ResColMin, w5ResGap = 300, 6.5
+
+// w5ResCols is how many columns of at least w5ResColMin fit in w, however
+// few cards there are to fill them.
+func w5ResCols(w float32) int {
+	if w <= 0 {
+		return 1
+	}
+	return max(1, int((w+w5ResGap)/(w5ResColMin+w5ResGap)))
 }
 
 // w5ResourceCard is EndResourceCard.
@@ -151,7 +161,7 @@ func (a *App) w5ResourceCard(c *ui.Context, p *theme.Palette, r msgResource, ws 
 // when onArrow is set.
 func (a *App) w5CardShell(c *ui.Context, p *theme.Palette, icon func(), title, titleAttr string, badge func(), sub, aria string,
 	onOpen, onArrow func(), arrowLabel string, menu func(m *ui.Menu)) {
-	b := ui.ButtonBase(c).Padding(6.5, 8.125).Gap(8.125).AlignItems(ui.Center).Radius(8.125).
+	b := ui.ButtonBase(c).Padding(8.125, 9.75, 8.125, 8.125).Gap(9.75).AlignItems(ui.Center).Radius(9.75).
 		Border(1, p.Border).Shadow(0, 1, 2, 0, ui.Hex("#000000").Alpha(.05)).Label(aria).AlignSelf(ui.Stretch)
 	hov := b.Hovered()
 	bg := p.Card.Alpha(.5)
@@ -162,16 +172,16 @@ func (a *App) w5CardShell(c *ui.Context, p *theme.Palette, icon func(), title, t
 	arrowHit := false
 	b.ContextMenu(menu)
 	b.Children(func() {
-		ui.Row(c).Size(26, 26).Shrink(0).Radius(radiusMd).Background(p.Muted).Justify(ui.Center).AlignItems(ui.Center).Children(icon)
+		ui.Row(c).Size(30, 30).Shrink(0).Radius(radiusMd).Background(p.Muted).Justify(ui.Center).AlignItems(ui.Center).Children(icon)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(4.875).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			ui.Row(c).Gap(6.5).AlignItems(ui.Center).MinWidth(0).Children(func() {
 				ui.Text(c, title).FontSize(13).LineHeight(1.25).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0).Tooltip(titleAttr)
 				if badge != nil {
 					badge()
 				}
 			})
 			if sub != "" {
-				ui.Text(c, sub).FontSize(11).LineHeight(1.25).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Margin(1.625, 0, 0, 0)
+				ui.Text(c, sub).FontSize(11.5).LineHeight(1.25).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Margin(2.4375, 0, 0, 0)
 			}
 		})
 		fg := p.MutedForeground.Alpha(.4)
