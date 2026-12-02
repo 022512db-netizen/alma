@@ -34,13 +34,15 @@ const (
 	sbProjHeaderFs = 13 // Magpie's side-nav row
 
 	// Magpie's .nav-sub: margin-left 16 with its rule there, under the
-	// project's tile, rows 8 in from it. 14 under a project's last row
+	// project's tile, rows 8 in from it. 10 under a project's last row
 	// (Magpie's 6): the space between projects is what makes each one a
 	// group, at 6 the next header read as one more chat (X, 2026-12-01:
-	// "the sidebar's grouping by project isn't clear enough").
+	// "the sidebar's grouping by project isn't clear enough"); at 14 the
+	// list read as too airy (Discord, 2026-12-02), and the header's 600
+	// weight already marks the group.
 	sbNavSubRuleX = 16
 	sbNavSubInset = 24
-	sbNavSubGap   = 14
+	sbNavSubGap   = 10
 )
 
 var (
