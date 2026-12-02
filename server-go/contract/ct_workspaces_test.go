@@ -325,13 +325,13 @@ func TestCtWorkspacesFiles(t *testing.T) {
 	}
 	wsWantErr(t, c.post(p+"/files-upload", []byte("x")), 400, "File path is required")
 	wsWantErr(t, up("../evil.bin", "", []byte("x")), 403, "Access denied: path traversal detected")
-	bin := []byte("\x00\x01drop\xff")
-	assertShape(t, "upload", up("up/deep/a.bin", "", bin).Want(200).Obj(), obj{"success": true, "path": "up/deep/a.bin", "bytes": float64(len(bin))})
-	if got, _ := ctReadFile(t, dir, "up/deep/a.bin"); got != string(bin) {
+	dropped := []byte("\x00\x01drop\xff")
+	assertShape(t, "upload", up("up/deep/a.bin", "", dropped).Want(200).Obj(), obj{"success": true, "path": "up/deep/a.bin", "bytes": float64(len(dropped))})
+	if got, _ := ctReadFile(t, dir, "up/deep/a.bin"); got != string(dropped) {
 		t.Fatalf("uploaded bytes = %q", got)
 	}
 	assertShape(t, "upload unique", up("up/deep/a.bin", "&unique=1", []byte("2")).Want(200).Obj(), obj{"path": "up/deep/a 2.bin"})
-	if got, _ := ctReadFile(t, dir, "up/deep/a.bin"); got != string(bin) {
+	if got, _ := ctReadFile(t, dir, "up/deep/a.bin"); got != string(dropped) {
 		t.Fatalf("unique upload overwrote a.bin: %q", got)
 	}
 	if got, _ := ctReadFile(t, dir, "up/deep/a 2.bin"); got != "2" {

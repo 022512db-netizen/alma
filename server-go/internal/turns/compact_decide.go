@@ -392,3 +392,15 @@ func ServeCompactDecide(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = w.Write(b)
 }
+
+// The compose shadow decides Node's pre-send compaction as Node does
+// (turnprep.composePresendRewrite).
+func init() {
+	turnprep.PresendDecide = func(in *jsonx.Object) (bool, error) {
+		d, err := DecideTurnStartCompaction(in)
+		if err != nil {
+			return false, err
+		}
+		return d.ShouldCompact, nil
+	}
+}

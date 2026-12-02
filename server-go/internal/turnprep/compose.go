@@ -82,6 +82,14 @@ func (c *Composed) own(keys ...string) {
 	}
 }
 
+// disown takes keys back from Go: why is now theirs.
+func (c *Composed) disown(why string, keys ...string) {
+	for _, k := range keys {
+		delete(c.Owned, k)
+		c.Not[k] = why
+	}
+}
+
 func (c *Composed) not(why string, keys ...string) {
 	for _, k := range keys {
 		if !c.Owned[k] {
@@ -114,6 +122,7 @@ func Compose(q *Request) *Composed {
 	composeProviderOptions(q, c)
 	composeHistory(q, c)
 	composePresend(q, c)
+	composePresendRewrite(q, c)
 	composeThinkingLedger(q, c)
 	composeOverhead(q, c)
 	composeFinalizeWindow(q, c)
@@ -1183,6 +1192,77 @@ func composePresend(q *Request, c *Composed) {
 	}
 	p.PresendInGo = json.RawMessage(b)
 	c.own(k)
+}
+
+// PresendDecide is turns.DecideTurnStartCompaction's shouldCompact (set by
+// package turns, which imports this one); nil: Go cannot decide.
+var PresendDecide func(in *jsonx.Object) (bool, error)
+
+// presendHistoryKeys are prepare's keys that carry the history after its
+// pre-send compaction (presendRefresh: uiMessagesForCompaction, the
+// conversion and historyInGo are redone over the compacted messages, and
+// presendInto gives turnContextsInGo the compacted history's userIds — a
+// truncation notice's id among them since 1f2767b87 keeps recent turns).
+var presendHistoryKeys = []string{"uiMessagesForCompaction", "historyInGo", "modelMessages", "turnContexts"}
+
+// composePresendRewrite: with the pre-send compaction Node's (presendInGo
+// not composed while auto compaction runs), prepare compacts before it
+// saves uiMessagesForCompaction and converts the history, so a turn that
+// compacts carries the compacted messages (a summary or truncation notice
+// and what was kept), not the history Go read. Go decides as Node does
+// (decideTurnStartCompaction over Go's wire and history); a turn that
+// compacts, or one Go cannot decide, leaves those keys Node's. With
+// presendInGo Go's (or no pre-send compaction) prepare keeps the history.
+func composePresendRewrite(q *Request, c *Composed) {
+	if c.Owned["presendInGo"] {
+		return
+	}
+	var keys []string
+	for _, k := range presendHistoryKeys {
+		if c.Owned[k] {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) == 0 {
+		return
+	}
+	if why := presendRewrites(q, c); why != "" {
+		c.disown(why, keys...)
+	}
+}
+
+// presendRewrites is why Node's pre-send compaction may rewrite the
+// history ("" when Go's decision says it does not compact).
+func presendRewrites(q *Request, c *Composed) string {
+	const may = "Node's pre-send compaction may rewrite the history"
+	if PresendDecide == nil {
+		return may + " (no decide in Go)"
+	}
+	node := jsonx.NewObject()
+	node.Set("decide", jsonx.NewObject())
+	w, borrows, why := buildPresend(q, c.P, node)
+	if w == nil {
+		return may + " (" + why + ")"
+	}
+	for _, b := range borrows {
+		if strings.HasPrefix(b.field, "decide.") {
+			return may + " (Node's " + b.field + ": " + b.why + ")"
+		}
+	}
+	d, ok := jsonx.AsObject(w.Val("decide"))
+	if !ok {
+		return may + " (no decide block)"
+	}
+	d = d.Clone()
+	d.Set("messages", q.Messages)
+	should, err := PresendDecide(d)
+	switch {
+	case err != nil:
+		return may + " (Go cannot decide)"
+	case should:
+		return "Node's pre-send compaction compacts the history"
+	}
+	return ""
 }
 
 // composeThinkingLedger is prepare's thinkingLedger (R5, the system tail

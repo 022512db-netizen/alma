@@ -4,7 +4,7 @@
   stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=15685 sha=8e32c82bcf8d
+  system len=15702 sha=b5d42b7cd4b5
   | You are a general-purpose agent for researching complex questions, searching for code, and executing multi-step tasks.
   | Your goal is to complete the task autonomously and return a clear, concise result.
   | Focus on gathering the information needed and providing a helpful response.
@@ -74,7 +74,7 @@
   | - "poppy": Act at a company that supports the Personal Agent Protocol (Poppy) — find out whether it does (`alma poppy discover`), what it offers agents (APIs, MCP servers, UCP checkout, tasks), and call its endpoints and pages with Alma's signed Poppy Session header (`alma poppy request`). Use before shopping, booking, or doing anything for the user on a company's website or API.
   | - "presentations": Create, revise, and validate editable PowerPoint presentations. Use for PPT, PPTX, slide decks, presentations, pitches, reports, lessons, and any request involving an attached PowerPoint file.
   | - "programmatic-tools": Orchestrate many tool calls efficiently by writing code instead of calling tools one-by-one. Use when a task needs looping over items, filtering/aggregating large tool results, chaining dependent calls, or stopping early — e.g. "check all N files", "find which of these are X", "summarize results across many lookups".
-  | - "reactions": React to a message with an emoji. Works on Telegram, Discord, and Feishu.
+  | - "reactions": React to a message with an emoji. Works in Alma's own chat, Telegram, Discord, and Feishu.
   | - "references": Understand and use Alma references (双链). Any object — a file, project, SSH host, agent, skill, prompt/rule, thread, message, snippet, mission, plan, MCP server, model, memory — has an alma:// URI and can be @-mentioned in a message as @[label](alma://kind/id). Use when a message contains such tokens, when you need to find or point at an Alma object, or when you want to see what mentions an object.
   | - "scheduler": Create, manage, and delete scheduled tasks (cron jobs) and configure heartbeat. Use when users ask for reminders, recurring tasks, daily summaries, periodic checks, or anything time-based. Also manages HEARTBEAT.md for periodic awareness checks.
   | - "screenshot": Take screenshots of the screen using macOS screencapture. Use when users ask to see the screen, debug UI, or capture what's displayed. Resize before returning to avoid blowing up model context.
@@ -101,7 +101,7 @@
   | </available_skills>
   | 
   | When you need extended capabilities (web search, web fetch, etc.), use the Skill tool to invoke the appropriate skill from <available_skills>. Follow skill instructions exactly.
-  tool Bash sha=e9e8919b984d
+  tool Bash sha=b3bba7dd6426
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687
   tool Read sha=b33ae05571a9
@@ -120,8 +120,8 @@
   stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=15685 sha=8e32c82bcf8d
-  tool Bash sha=e9e8919b984d
+  system len=15702 sha=b5d42b7cd4b5
+  tool Bash sha=b3bba7dd6426
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687
   tool Read sha=b33ae05571a9
@@ -139,8 +139,8 @@
   stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=15670 sha=810013eea155
-  tool Bash sha=e9e8919b984d
+  system len=15687 sha=9fd4bd5401c0
+  tool Bash sha=b3bba7dd6426
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687
   tool Read sha=b33ae05571a9
@@ -158,8 +158,8 @@
   stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=19081 sha=15a5e6562f0f
-  tool Bash sha=e9e8919b984d
+  system len=19098 sha=d2d2d90122d6
+  tool Bash sha=b3bba7dd6426
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687
   tool Read sha=b33ae05571a9
@@ -177,8 +177,8 @@
   stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=19081 sha=15a5e6562f0f
-  tool Bash sha=e9e8919b984d
+  system len=19098 sha=d2d2d90122d6
+  tool Bash sha=b3bba7dd6426
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687
   tool Read sha=b33ae05571a9
@@ -197,8 +197,8 @@
   stream_options={"include_usage":true}
   tool_choice="auto"
   messages roles=system,user
-  system len=15685 sha=8e32c82bcf8d
-  tool Bash sha=e9e8919b984d
+  system len=15702 sha=b5d42b7cd4b5
+  tool Bash sha=b3bba7dd6426
   tool Glob sha=ce7c7ccc1a25
   tool Grep sha=dbdd3582c687
   tool Read sha=b33ae05571a9

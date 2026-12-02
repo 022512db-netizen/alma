@@ -2,6 +2,7 @@ package turnprep
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -702,5 +703,71 @@ func TestG7dComposeLate(t *testing.T) {
 	}
 	if !lateBlocks["bash"] || lateBlocks["skills"] || lateBlocks["remote"] {
 		t.Fatal("late blocks")
+	}
+}
+
+// TestG7dComposePresendRewrite: with the pre-send compaction Node's, a
+// turn Go decides compacts (or cannot decide) leaves the history keys
+// Node's (prepare saves the compacted messages); one that does not compact,
+// or a pre-send compaction Go runs, keeps them Go's.
+func TestG7dComposePresendRewrite(t *testing.T) {
+	env := map[string]string{"ALMA_GO_BRIDGE_SECRET": "s", "ALMA_GO_TURN_PRESEND_COMPACT_IN_RUNNER": "1",
+		"ALMA_GO_TURN_SYSTEM_PROMPT_IN_RUNNER": "1", "ALMA_GO_TURNS": "1",
+		"ALMA_GO_TURN_COMPACT_DECIDE_URL": "http://d", "ALMA_GO_COMPACT_PERSIST_URL": "http://p"}
+	settings := jsonx.NewObject()
+	settings.Set("enabled", true)
+	win := 1000.0
+	msgs := []any{map[string]any{"id": "u1", "role": "user", "parts": []any{}}}
+	q := &Request{ThreadID: "presend-rewrite", Native: &NativeInputs{Getenv: func(k string) string { return env[k] }},
+		Compact: &Compact{Settings: settings, Window: &win}, Head: &Head{SystemPrompt: "sys"}, Tools: []string{"Bash"},
+		Presend: &PresendInputs{Rows: []any{}, Model: "m", Summary: jsonx.NewObject()}, Entered: &nodebridge.TurnEnteredFacts{},
+		Messages: msgs}
+	prev := PresendDecide
+	t.Cleanup(func() { PresendDecide = prev })
+	var got *jsonx.Object
+	decide := func(should bool, err error) func(*jsonx.Object) (bool, error) {
+		return func(in *jsonx.Object) (bool, error) { got = in; return should, err }
+	}
+	run := func() *Composed {
+		c := newComposed("historyInGo", "initialActiveTools", "uiMessagesForCompaction", "modelMessages", "turnContexts")
+		c.P.Tools = []nodebridge.TurnTool{{Name: "Bash", Builtin: "Bash"}}
+		composePresend(q, c)
+		composePresendRewrite(q, c)
+		return c
+	}
+	env["ALMA_NODE_COMPACT"] = "1" // Node runs the pre-send compaction
+	PresendDecide = decide(true, nil)
+	c := run()
+	for _, k := range presendHistoryKeys {
+		if c.Owned[k] || c.Not[k] != "Node's pre-send compaction compacts the history" {
+			t.Fatalf("%s: owned %v, why %q", k, c.Owned[k], c.Not[k])
+		}
+	}
+	if got == nil || got.Val("threadId") != "presend-rewrite" || len(got.Val("messages").([]any)) != 1 {
+		t.Fatalf("decide input: %v", got)
+	}
+	PresendDecide = decide(false, nil)
+	if c := run(); !c.Owned["uiMessagesForCompaction"] || !c.Owned["historyInGo"] {
+		t.Fatalf("no compaction: %q", c.Not["uiMessagesForCompaction"])
+	}
+	PresendDecide = decide(false, errors.New("fallback"))
+	if c := run(); c.Owned["uiMessagesForCompaction"] || !strings.Contains(c.Not["uiMessagesForCompaction"], "Go cannot decide") {
+		t.Fatalf("undecided: %q", c.Not["uiMessagesForCompaction"])
+	}
+	PresendDecide = nil
+	if c := run(); c.Owned["uiMessagesForCompaction"] {
+		t.Fatal("no decide in Go")
+	}
+	// Go's runner compacts later: prepare keeps the history.
+	env["ALMA_NODE_COMPACT"] = ""
+	PresendDecide = decide(true, nil)
+	if c := run(); !c.Owned["presendInGo"] || !c.Owned["uiMessagesForCompaction"] {
+		t.Fatalf("Go's pre-send: %q %q", c.Not["presendInGo"], c.Not["uiMessagesForCompaction"])
+	}
+	// Auto compaction off: none to rewrite.
+	settings.Set("enabled", false)
+	env["ALMA_NODE_COMPACT"] = "1"
+	if c := run(); !c.Owned["uiMessagesForCompaction"] {
+		t.Fatal("auto compact off")
 	}
 }
