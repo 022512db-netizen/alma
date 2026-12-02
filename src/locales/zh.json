@@ -4152,6 +4152,8 @@
         }
     },
     "fileExplorer": {
+        "dropTooMany": "一次上传的文件太多（最多 {{count}} 个）",
+        "dropTooBig": "{{name}} 超过 100 MB",
         "contextMenu": {
             "copy": "复制",
             "cut": "剪切",

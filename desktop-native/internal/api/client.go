@@ -73,12 +73,19 @@ func (c *Client) getRevalidated(ctx context.Context, path string, out any) error
 	return c.doReq(ctx, http.MethodGet, path, nil, out, c != nil && c.Remote)
 }
 
+// rawBody is a request body sent as it is (application/octet-stream)
+// rather than as JSON.
+type rawBody struct{ r io.Reader }
+
 func (c *Client) doReq(ctx context.Context, method, path string, body, out any, revalidate bool) error {
 	if c == nil {
 		return fmt.Errorf("alma api: not connected (%s %s)", method, path)
 	}
 	var rd io.Reader
-	if body != nil {
+	ctype := "application/json"
+	if rb, ok := body.(rawBody); ok {
+		rd, ctype = rb.r, "application/octet-stream"
+	} else if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			return err
@@ -90,7 +97,7 @@ func (c *Client) doReq(ctx context.Context, method, path string, body, out any, 
 		return err
 	}
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", ctype)
 	}
 	var held []byte
 	if revalidate {

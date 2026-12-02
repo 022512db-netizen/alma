@@ -719,7 +719,7 @@ import { getManagedAgentCatalogPrompt, subagentsEnabled, withoutSubagents } from
 import { normalizeManagedAgentsSettings, type AgentOrchestrationSettings } from '../src/lib/managedAgents';
 import { workspaceFileWatcher, buildFileTreeShared, getFileContent, touchFile, writeTextFile, type FileChangeEvent } from './fileWatcher';
 import { relativeInsideWorkspace } from './workspaceShadow';
-import { isPathWithin, isSafePathSegment, joinWithin, realPathWithin, resolveWorkspaceEntry } from './pathContainment';
+import { isPathWithin, isSafePathSegment, joinWithin, realPathWithin, resolveWorkspaceEntry, freeUploadName } from './pathContainment';
 import { parseSidebarPinSlot } from '../src/lib/sidebarPins';
 import { terminalManager, stripTerminalAnsi } from './terminalManager';
 import { chromeRelayManager } from './tools/chromeRelayManager';
@@ -8867,6 +8867,8 @@ export class APIServer {
         this.app.post('/api/workspaces/:id/files/rename', this.renameWorkspaceFile.bind(this));
         this.app.post('/api/workspaces/:id/files/copy', this.copyWorkspaceFile.bind(this));
         this.app.post('/api/workspaces/:id/files/move', this.moveWorkspaceFile.bind(this));
+        // Files dropped on the Files tree (desktop), into a local or remote workspace.
+        this.app.post('/api/workspaces/:id/files-upload', express.raw({ type: () => true, limit: '100mb' }), this.uploadWorkspaceFile.bind(this));
         this.app.delete('/api/workspaces/:id/files/{*filePath}', this.deleteWorkspaceFile.bind(this));
 
         // Debug test route
@@ -36642,6 +36644,45 @@ ${memoryList}`;
             }
             console.error('Error saving file:', error);
             res.status(500).json({ error: `Failed to save file: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    /**
+     * Writes the request body to ?path= in the workspace, its folders too.
+     * unique=1 keeps a file already there and writes "name 2.ext" instead
+     * (Finder's rule); the answer's path is where it went. A remote
+     * workspace's file goes through its host's daemon (Discord: starryard).
+     */
+    private async uploadWorkspaceFile(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const rel = typeof req.query.path === 'string' ? req.query.path : '';
+            if (!rel) return res.status(400).json({ error: 'File path is required' });
+            const data = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) return res.status(404).json({ error: 'Workspace not found' });
+            const hostId = workspace.remoteHostId || null;
+            let target = rel;
+            if (req.query.unique === '1') {
+                const exists = async (r: string) => {
+                    const full = this.resolveWorkspaceEntry(workspace, r);
+                    if (!full) return false;
+                    try {
+                        await wfsStat(full, hostId);
+                        return true;
+                    } catch {
+                        return false;
+                    }
+                };
+                target = await freeUploadName(rel, exists);
+            }
+            const full = this.resolveWorkspaceEntry(workspace, target);
+            if (!full) return res.status(403).json({ error: 'Access denied: path traversal detected' });
+            await wfsWriteFile(full, data, { mkdirp: true }, hostId);
+            res.json({ success: true, path: target, bytes: data.length });
+        } catch (error: any) {
+            console.error('Error uploading file:', error);
+            res.status(500).json({ error: `Failed to upload file: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 

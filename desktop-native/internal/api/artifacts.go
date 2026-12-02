@@ -309,6 +309,25 @@ func (c *Client) ArtTouch(ctx context.Context, id, path string) (created bool, e
 	return out.Created == nil || *out.Created, nil
 }
 
+// ArtUpload writes r's bytes to path in the workspace, and its folders:
+// a file dropped on the Files tree, on this Mac's workspace or a remote
+// one. unique keeps a file already there and writes "name 2.ext" instead;
+// the answer is the path it went to.
+func (c *Client) ArtUpload(ctx context.Context, id, path string, unique bool, r io.Reader) (string, error) {
+	q := "?path=" + url.QueryEscape(path)
+	if unique {
+		q += "&unique=1"
+	}
+	var out struct {
+		Path string `json:"path"`
+	}
+	err := c.do(ctx, http.MethodPost, artWS(id)+"/files-upload"+q, rawBody{r}, &out)
+	if out.Path == "" {
+		out.Path = path
+	}
+	return out.Path, err
+}
+
 // ArtMkdir creates a directory.
 func (c *Client) ArtMkdir(ctx context.Context, id, path string) error {
 	return c.do(ctx, http.MethodPost, artWS(id)+"/files/mkdir", map[string]any{"dirPath": path}, nil)

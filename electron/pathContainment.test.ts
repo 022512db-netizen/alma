@@ -164,3 +164,16 @@ describe('resolveWorkspaceEntry', () => {
         expect(resolveWorkspaceEntry(ws, false, ['a'])).toBeNull();
     });
 });
+
+describe('freeUploadName', () => {
+    const taken = (names: string[]) => async (r: string) => names.includes(r);
+    it('keeps a free name and numbers a taken one', async () => {
+        const { freeUploadName } = await import('./pathContainment');
+        expect(await freeUploadName('a.txt', taken([]))).toBe('a.txt');
+        expect(await freeUploadName('d/a.txt', taken(['d/a.txt']))).toBe('d/a 2.txt');
+        expect(await freeUploadName('d/a.txt', taken(['d/a.txt', 'd/a 2.txt']))).toBe('d/a 3.txt');
+        expect(await freeUploadName('.env', taken(['.env']))).toBe('.env 2');
+        expect(await freeUploadName('folder', taken(['folder']))).toBe('folder 2');
+        expect(await freeUploadName('a.tar.gz', taken(['a.tar.gz']))).toBe('a.tar 2.gz');
+    });
+});

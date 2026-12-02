@@ -33,6 +33,11 @@ type artFilesState struct {
 	scroll   ui.ScrollState
 	reveal   string // a row to scroll into view once built
 
+	// Files dragged from another app over the tree: the folder they would
+	// drop into ("" the root) this frame, and last frame's, which is drawn.
+	dropDir, dropShowDir string
+	dropOn, dropShowOn   bool
+
 	filterOpen  bool
 	filterFocus bool
 	query       string

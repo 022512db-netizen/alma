@@ -4153,6 +4153,8 @@
         }
     },
     "fileExplorer": {
+        "dropTooMany": "Too many files to upload at once (at most {{count}})",
+        "dropTooBig": "{{name}} is over 100 MB",
         "contextMenu": {
             "copy": "Copy",
             "cut": "Cut",

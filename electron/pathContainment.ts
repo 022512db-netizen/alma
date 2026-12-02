@@ -97,3 +97,23 @@ export function realPathWithin(root: string, target: string): string | null {
 export function isSafePathSegment(name: unknown): name is string {
     return typeof name === 'string' && name.length > 0 && name !== '.' && name !== '..' && !/[\\/\0]/.test(name);
 }
+
+/**
+ * The first of rel, "name 2.ext", "name 3.ext"… (in rel's folder) that
+ * exists() says is free: Finder's rule for a dropped file that would land
+ * on one already there. A folder or a dotfile keeps its whole name.
+ */
+export async function freeUploadName(rel: string, exists: (rel: string) => Promise<boolean>): Promise<string> {
+    if (!(await exists(rel))) return rel;
+    const slash = rel.lastIndexOf('/');
+    const dir = slash >= 0 ? rel.slice(0, slash + 1) : '';
+    const base = rel.slice(slash + 1);
+    const dot = base.lastIndexOf('.');
+    const stem = dot > 0 ? base.slice(0, dot) : base;
+    const ext = dot > 0 ? base.slice(dot) : '';
+    for (let n = 2; n < 1000; n++) {
+        const cand = `${dir}${stem} ${n}${ext}`;
+        if (!(await exists(cand))) return cand;
+    }
+    throw new Error(`No free name for ${rel}`);
+}

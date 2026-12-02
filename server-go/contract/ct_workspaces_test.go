@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -313,6 +314,28 @@ func TestCtWorkspacesFiles(t *testing.T) {
 	assertShape(t, "touch again", c.post(p+"/files/touch", map[string]any{"filePath": "t.txt"}).Want(200).Obj(), obj{"created": false})
 	if _, ok := ctReadFile(t, dir, "t.txt"); !ok {
 		t.Fatal("touch did not create t.txt")
+	}
+
+	// route: POST /api/workspaces/:id/files-upload
+	// Files dropped on the desktop's Files tree (Discord: starryard): the
+	// raw body lands at ?path=, its folders made; unique=1 keeps a file
+	// already there and answers "name 2.ext".
+	up := func(rel, q string, data []byte) *ctResp {
+		return c.post(p+"/files-upload?path="+url.QueryEscape(rel)+q, data)
+	}
+	wsWantErr(t, c.post(p+"/files-upload", []byte("x")), 400, "File path is required")
+	wsWantErr(t, up("../evil.bin", "", []byte("x")), 403, "Access denied: path traversal detected")
+	bin := []byte("\x00\x01drop\xff")
+	assertShape(t, "upload", up("up/deep/a.bin", "", bin).Want(200).Obj(), obj{"success": true, "path": "up/deep/a.bin", "bytes": float64(len(bin))})
+	if got, _ := ctReadFile(t, dir, "up/deep/a.bin"); got != string(bin) {
+		t.Fatalf("uploaded bytes = %q", got)
+	}
+	assertShape(t, "upload unique", up("up/deep/a.bin", "&unique=1", []byte("2")).Want(200).Obj(), obj{"path": "up/deep/a 2.bin"})
+	if got, _ := ctReadFile(t, dir, "up/deep/a.bin"); got != string(bin) {
+		t.Fatalf("unique upload overwrote a.bin: %q", got)
+	}
+	if got, _ := ctReadFile(t, dir, "up/deep/a 2.bin"); got != "2" {
+		t.Fatalf("a 2.bin = %q", got)
 	}
 
 	// route: POST /api/workspaces/:id/files/mkdir

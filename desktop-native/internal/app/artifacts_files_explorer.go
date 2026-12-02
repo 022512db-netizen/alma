@@ -207,7 +207,23 @@ func (a *App) artTree(c *ui.Context, p *theme.Palette, s *artState) {
 	}
 	walk(nodes, 0)
 
+	st.dropShowDir, st.dropShowOn = st.dropDir, st.dropOn
+	st.dropDir, st.dropOn = "", false
 	sc := ui.Scroll(c.Key("art-tree")).Grow(1).FillWidth().MinHeight(0).TrackScroll(&st.scroll)
+	// Files from Finder or Explorer dropped off any row go to the root
+	// (artifacts_files_drop.go); a row takes its own.
+	if sc.FileDragOver() {
+		st.dropOn = true
+	}
+	if files := sc.DroppedFiles(); len(files) > 0 {
+		a.artDropFiles(s, "", files)
+	}
+	bdDropRing(sc, p, st.dropShowOn && st.dropShowDir == "")
+	defer func() {
+		if st.dropOn != st.dropShowOn || st.dropDir != st.dropShowDir {
+			c.Invalidate()
+		}
+	}()
 	sc.ContextMenu(func(m *ui.Menu) {
 		if m.Item(i18n.T("fileExplorer.contextMenu.newFile", "New File")).Chosen() {
 			a.artAskNew(s, "", true)
@@ -294,6 +310,21 @@ func (a *App) artTreeRow(c *ui.Context, p *theme.Palette, s *artState, r artTree
 		}
 	}
 	row.ContextMenu(func(m *ui.Menu) { a.artRowMenu(c, m, s, n) })
+	into := n.Path // where files dropped on the row go: the folder, or the file's
+	if !dir {
+		if into = path.Dir(n.Path); into == "." {
+			into = ""
+		}
+	}
+	if row.FileDragOver() {
+		st.dropDir, st.dropOn = into, true
+	}
+	if files := row.DroppedFiles(); len(files) > 0 {
+		a.artDropFiles(s, into, files)
+	}
+	if dir && st.dropShowOn && st.dropShowDir == n.Path {
+		row.Background(p.Primary.Alpha(0.15))
+	}
 	row.Children(func() {
 		if dir {
 			ui.Box(c).Size(13, 13).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {

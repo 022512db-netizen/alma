@@ -726,6 +726,7 @@
 {"method":"GET","path":"/api/workspaces/:id/favicon"},
 {"method":"GET","path":"/api/workspaces/:id/files"},
 {"method":"GET","path":"/api/workspaces/:id/files-binary/{*filePath}"},
+{"method":"POST","path":"/api/workspaces/:id/files-upload"},
 {"method":"POST","path":"/api/workspaces/:id/files/copy"},
 {"method":"POST","path":"/api/workspaces/:id/files/mkdir"},
 {"method":"POST","path":"/api/workspaces/:id/files/move"},

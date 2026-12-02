@@ -4109,6 +4109,8 @@
         }
     },
     "fileExplorer": {
+        "dropTooMany": "一度にアップロードできるファイルが多すぎます（最大 {{count}} 個）",
+        "dropTooBig": "{{name}} は 100 MB を超えています",
         "contextMenu": {
             "copy": "コピー",
             "cut": "切り取り",
