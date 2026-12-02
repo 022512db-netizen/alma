@@ -173,6 +173,23 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 				{"comfortable", T("settings.ui.comfortable", "Comfortable")},
 				{"spacious", T("settings.ui.spacious", "Spacious")},
 			})
+			// Chat Width (ccw_chatwidth.go); no setting is full
+			a2Mark(c, p, "settings-ui-chat-width", sRowOf(c.Key("settings-ui-chat-width"), p, sRowSpec{
+				title: T("settings.ui.chatWidth", "Chat Width"), reset: s.resetFor("ui.chatWidth"),
+				control: func() {
+					cur := s.str("ui.chatWidth")
+					if _, ok := ccwWidths[cur]; !ok {
+						cur = "full"
+					}
+					if v, ok := sSegmented(c, p, "ui.chatWidth", cur, []selOpt{
+						{"full", T("settings.ui.chatWidthFull", "Full")},
+						{"wide", T("settings.ui.chatWidthWide", "Wide")},
+						{"standard", T("settings.ui.chatWidthStandard", "Standard")},
+						{"narrow", T("settings.ui.chatWidthNarrow", "Narrow")},
+					}); ok {
+						s.set("ui.chatWidth", v)
+					}
+				}}))
 		})
 
 		sGroup(c.Key("sidebar"), p, T("settings.groups.sidebar", "Sidebar"), func() {

@@ -74,7 +74,7 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 			a.chat(c, p, ts)
 			col := ui.Column(c).Shrink(0).Padding(0, 9.1, 9.75, 9.75) // p1: pb-3 is 9.75 (was 9.8)
 			if !a.qwQuickChat() {
-				cmpInColumn(col, a.t2ListPadR(col, ts, cgListPadR))
+				cmpInColumn(col, a.t2ListPadR(col, ts, cgListPadR), a.ccwMaxW())
 			}
 			a.cgRevealFade(c, col, cgRevInput).Children(func() { // cg_reveal.go
 				a.a1GenErrorBanner(c, p, ts) // a1_main.go: first in the composer column, as in Chat.tsx
@@ -250,7 +250,8 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 	a.z5ActWheel(list)                     // z5_actwheel.go: any wheel ends a segment's anchor
 	// w6_cardjump.go: a crew jump lands on its Task card
 	a.w6CardJumpList(c, ts, list, lt)
-	list.Padding(lt, lr, lb, ll).Justify(ui.Start)
+	el, er := ccwExtra(list.Bounds().W, a.ccwMaxW(), ll, lr) // ccw_chatwidth.go
+	list.Padding(lt, lr+er, lb, ll+el).Justify(ui.Start)
 }
 
 func (a *App) message(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, streaming, hovered bool) {
@@ -761,11 +762,15 @@ const (
 // composer's toolbar the room instead: below 720 it keeps the old 9.75
 // insets, from 960 it stands in the column, and between it eases from one
 // to the other, so a resize never makes it jump.
-func cmpInColumn(col ui.Element, listR float32) {
+// maxW is Chat Width's column (ccw_chatwidth.go): the composer takes the
+// same extra margins as the list, so its edges stay on the rows'.
+func cmpInColumn(col ui.Element, listR, maxW float32) {
+	w := col.Bounds().W
 	f := float32(1)
-	if w := col.Bounds().W; w > 0 {
+	if w > 0 {
 		f = min(max((w-720)/240, 0), 1)
 	}
 	lerp := func(a, b float32) float32 { return a + (b-a)*f }
-	col.Padding(0, lerp(9.1, listR+cmpColPadR), lerp(9.75, cmpColPadB), lerp(9.75, cmpColPadL))
+	el, er := ccwExtra(w, maxW, cgListPadL, listR)
+	col.Padding(0, lerp(9.1, listR+cmpColPadR)+er, lerp(9.75, cmpColPadB), lerp(9.75, cmpColPadL)+el)
 }
