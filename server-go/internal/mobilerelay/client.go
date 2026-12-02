@@ -214,6 +214,7 @@ type Client struct {
 	conn           *relayConn
 	state          string
 	lastError      *string
+	rejected       string // the relay's last `error` frame, for the close after it
 	connectedAt    *int64
 	lastPhone      *int64
 	stopped        bool
@@ -442,6 +443,7 @@ func (c *Client) connectLocked() {
 	if c.stopped {
 		return
 	}
+	c.rejected = ""
 	now := time.Now()
 	c.dialStartedAt = &now
 	// A retry after a failure keeps showing that failure until the relay
@@ -641,6 +643,14 @@ func (c *Client) onClose(rc *relayConn, code int, reason string) {
 		c.onDisconnectLocked(ptr(RegisterTimeoutMessage))
 	case code == 1000:
 		c.onDisconnectLocked(nil)
+	case code == relayCloseBadToken:
+		// The relay's `error` frame came just before; keep its words (or the
+		// expiry) rather than "Relay connection closed (4401: …)".
+		said := fmt.Sprintf("Relay connection closed (%d: %s)", code, reason)
+		if c.rejected != "" {
+			said = c.rejected
+		}
+		c.onDisconnectLocked(ptr(tokenRejection(c.cfg.RegistrationKey, said, time.Now())))
 	default:
 		msg := fmt.Sprintf("Relay connection closed (%d", code)
 		if reason != "" {
@@ -1080,8 +1090,9 @@ func (c *Client) handleFrame(frame *jsonx.Object) {
 		c.clearRegisterTimerLocked()
 		msg := orDefault(frame, "message", "Relay error")
 		c.setError(msg)
+		c.rejected = msg
 		c.setStateLocked("error")
-		c.log("error", "Relay rejected connection:", msg)
+		c.log("error", "Relay rejected connection:", msg, "(this Mac sent "+describeRelayToken(c.cfg.RegistrationKey, time.Now())+")")
 		c.mu.Unlock()
 	case "hreq":
 		if c.cfg.E2E {
