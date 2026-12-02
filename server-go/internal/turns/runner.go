@@ -492,7 +492,16 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 		}
 		m = tm
 	}
-	return withHostedProviderTools(withHermes(withDSMLToolCalls(withUniversalMultimodalInput(m)), p.HermesToolMiddleware), persist), nil
+	return withHostedProviderTools(withHermesDSML(withUniversalMultimodalInput(m), p.HermesToolMiddleware), persist), nil
+}
+
+// withHermesDSML is hermes with the DSML recovery outside it, as getAIModel
+// orders them: hermes moves the tools into the prompt and sends the model
+// none, so a DSML layer under it never knew a tool and let the markup through
+// as text — a routing-group DeepSeek with no catalog entry answered a few
+// words, then DSML the reply hides, and no tool ran (Discord: WuSix).
+func withHermesDSML(m provider.LanguageModel, hermesOn bool) provider.LanguageModel {
+	return withDSMLToolCalls(withHermes(m, hermesOn))
 }
 
 // withHermes is getAIModel's hermesToolMiddleware wrap (withTools and no

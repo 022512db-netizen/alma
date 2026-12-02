@@ -13435,14 +13435,6 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // built-in, custom, plugin, ACP, Chat, Responses, V3, and V4 model.
         model = withUniversalMultimodalInput(model);
 
-        // DeepSeek's DSML tool calls that an upstream leaves in the text
-        // become real tool calls (dsml-tool-calls.ts, the Node half of
-        // server-go/internal/turns/dsml.go). Inside the hermes wrapper below,
-        // like Go's withHermes(withDSMLToolCalls(...)).
-        if (provider.type !== 'acp') {
-            model = withDsmlToolCalls(model);
-        }
-
         // If tools are being used but model doesn't support function calling natively,
         // wrap it with tool call middleware to enable tool support
         if (options?.withTools) {
@@ -13459,6 +13451,18 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     middleware: hermesToolMiddleware as any,
                 });
             }
+        }
+
+        // DeepSeek's DSML tool calls that an upstream leaves in the text
+        // become real tool calls (dsml-tool-calls.ts, the Node half of
+        // server-go/internal/turns/dsml.go). Outside the hermes wrapper above,
+        // like Go's withDSMLToolCalls(withHermes(...)): hermes takes the tools
+        // out of the call's params and puts them in the prompt, so inside it
+        // the middleware saw no tools and let the markup through as text — a
+        // routing-group model with no catalog entry (hermes) answered a few
+        // words, then DSML the reply view hides, and no tool ran (Discord: WuSix).
+        if (provider.type !== 'acp') {
+            model = withDsmlToolCalls(model);
         }
 
         // Normalize provider-executed ("hosted") tools the upstream runs on its

@@ -94,3 +94,51 @@ describe('DSML tool calls (Discord: WuSix)', () => {
         expect(res.content).toBe(content);
     });
 });
+
+describe('DSML under hermes (Discord: WuSix)', () => {
+    it('recovers the call when the model is on the hermes path, which sends it no tools', async () => {
+        const { wrapLanguageModel } = await import('ai');
+        const { hermesToolMiddleware } = await import('@ai-sdk-tool/parser');
+        const { withDsmlToolCalls } = await import('./dsml-tool-calls');
+        let sawTools = -1;
+        const inner: any = {
+            specificationVersion: 'v3',
+            provider: 'test.chat',
+            modelId: 'group/deepseek',
+            supportedUrls: {},
+            doGenerate: async () => {
+                throw new Error('unused');
+            },
+            doStream: async (params: any) => {
+                sawTools = params.tools?.length ?? 0;
+                const parts: any[] = [{ type: 'stream-start', warnings: [] }, { type: 'text-start', id: 't' }];
+                for (const d of chunked('我先看一下。\n' + doubleBars, 3)) parts.push({ type: 'text-delta', id: 't', delta: d });
+                parts.push({ type: 'text-end', id: 't' }, { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage: {} });
+                return {
+                    stream: new ReadableStream<any>({
+                        start(c) {
+                            for (const p of parts) c.enqueue(p);
+                            c.close();
+                        },
+                    }),
+                };
+            },
+        };
+        // getAIModel's order: hermes first, the DSML recovery outside it.
+        const model: any = withDsmlToolCalls(wrapLanguageModel({ model: inner, middleware: hermesToolMiddleware as any }));
+        const { stream } = await model.doStream({
+            prompt: [{ role: 'user', content: [{ type: 'text', text: 'read it' }] }],
+            tools: [{ type: 'function', name: 'Read', inputSchema: { type: 'object', properties: { file_path: { type: 'string' }, offset: { type: 'number' } } } }],
+        });
+        const out: any[] = [];
+        const reader = stream.getReader();
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            out.push(value);
+        }
+        expect(sawTools).toBe(0);
+        expect(out.filter((p) => p.type === 'tool-call').map((p) => [p.toolName, p.input])).toEqual([['Read', '{"file_path":"V:\\\\a.md","offset":1}']]);
+        expect(out.filter((p) => p.type === 'text-delta').map((p) => p.delta).join('')).not.toContain('DSML');
+    });
+});
