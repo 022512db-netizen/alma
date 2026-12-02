@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyGatewayModelHints } from './gateway-model-hints';
+import { applyGatewayModelHints, gatewayListHeaders } from './gateway-model-hints';
 
 describe('applyGatewayModelHints', () => {
     it('takes magpie-style reasoning levels and limits from the gateway', () => {
@@ -38,5 +38,22 @@ describe('applyGatewayModelHints', () => {
             serviceTiers: ['priority', 'flex'],
         });
         expect(applyGatewayModelHints({}, { id: 'x', service_tiers: [] })).toEqual({});
+    });
+
+    it('marks a gateway image model (magpie kind: image, output modalities) as image output', () => {
+        expect(applyGatewayModelHints({}, { id: 'aihubmix/gpt-image-2', kind: 'image', modalities: { input: ['text', 'image'], output: ['image'] } })).toEqual({
+            imageOutput: true,
+        });
+        expect(applyGatewayModelHints({}, { id: 'x', output_modalities: ['text', 'image'] })).toEqual({ imageOutput: true });
+        expect(applyGatewayModelHints({}, { id: 'auto/gpt-6-sol', modalities: { input: ['text', 'image'] } })).toEqual({});
+    });
+});
+
+describe('gatewayListHeaders', () => {
+    it('asks Magpie for its image models, and no one else', () => {
+        expect(gatewayListHeaders({ id: 'magpie' })).toEqual({ 'X-Magpie-Drawers': '1' });
+        expect(gatewayListHeaders({ id: 'p1', baseURL: 'http://127.0.0.1:3425/v1' })).toEqual({ 'X-Magpie-Drawers': '1' });
+        expect(gatewayListHeaders({ id: 'p2', baseURL: 'https://mac.lan:3425/v1', apiKey: 'sk-magpie-abc' })).toEqual({ 'X-Magpie-Drawers': '1' });
+        expect(gatewayListHeaders({ id: 'openai', baseURL: 'https://api.openai.com/v1', apiKey: 'sk-proj-x' })).toEqual({});
     });
 });

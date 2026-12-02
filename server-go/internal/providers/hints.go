@@ -115,7 +115,48 @@ func applyGatewayModelHints(base *jsonx.Object, item *jsonx.Object) *jsonx.Objec
 	if tiers := tiersOf(item.Val("service_tiers")); len(tiers) > 0 {
 		out.Set("serviceTiers", tiers)
 	}
+	// An image model is sent to /images/generations, not chat.
+	if drawsImages(item) {
+		out.Set("imageOutput", true)
+	}
 	return out
+}
+
+// MagpieDrawersHeader is gateway-model-hints.ts MAGPIE_DRAWERS_HEADER:
+// Magpie lists the image models it draws with (gpt-image-*, seedream, …)
+// only to a client that asks with it, as "kind": "image" items.
+const MagpieDrawersHeader = "X-Magpie-Drawers"
+
+// gatewayListHeaders is gateway-model-hints.ts gatewayListHeaders: the
+// extra headers a /models fetch sends to a provider that is Magpie (here,
+// or another one's gateway key).
+func gatewayListHeaders(row *jsonx.Object, apiKey, baseURL string) []header {
+	if row.Val("id") == "magpie" || AtMagpieGateway(baseURL) || strings.HasPrefix(strings.TrimSpace(apiKey), "sk-magpie-") {
+		return []header{{MagpieDrawersHeader, "1"}}
+	}
+	return nil
+}
+
+// drawsImages is gateway-model-hints.ts drawsImages: Magpie's
+// "kind": "image", or output modalities holding image.
+func drawsImages(m *jsonx.Object) bool {
+	if m.Val("kind") == "image" {
+		return true
+	}
+	var out any
+	if mod, ok := jsonx.AsObject(m.Val("modalities")); ok {
+		out = mod.Val("output")
+	}
+	if out == nil {
+		out = m.Val("output_modalities")
+	}
+	xs, _ := out.([]any)
+	for _, x := range xs {
+		if x == "image" {
+			return true
+		}
+	}
+	return false
 }
 
 // generateID is databaseService.generateId(): base-36 milliseconds plus

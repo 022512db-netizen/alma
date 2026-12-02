@@ -41,3 +41,32 @@ func mustParse(t *testing.T, s string) any {
 	}
 	return v
 }
+
+func TestHintsMarkGatewayImageModels(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"id":"aihubmix/gpt-image-2","kind":"image","modalities":{"input":["text","image"],"output":["image"]}}`: `{"imageOutput":true}`,
+		`{"id":"x","output_modalities":["text","image"]}`:                                                         `{"imageOutput":true}`,
+		`{"id":"auto/gpt-6-sol","modalities":{"input":["text","image"]}}`:                                         `{}`,
+	} {
+		item, _ := jsonx.AsObject(mustParse(t, in))
+		if got := jsonx.MarshalString(applyGatewayModelHints(jsonx.NewObject(), item)); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
+		}
+	}
+}
+
+func TestGatewayListHeadersAskMagpieOnly(t *testing.T) {
+	row := func(id string) *jsonx.Object { o := jsonx.NewObject(); o.Set("id", id); return o }
+	if h := gatewayListHeaders(row("magpie"), "", ""); len(h) != 1 || h[0].Name != MagpieDrawersHeader {
+		t.Fatalf("preset: %v", h)
+	}
+	if h := gatewayListHeaders(row("p1"), "", "http://127.0.0.1:3425/v1"); len(h) != 1 {
+		t.Fatalf("local gateway: %v", h)
+	}
+	if h := gatewayListHeaders(row("p2"), "sk-magpie-abc", "https://mac.lan:3425/v1"); len(h) != 1 {
+		t.Fatalf("gateway key: %v", h)
+	}
+	if h := gatewayListHeaders(row("openai"), "sk-proj-x", "https://api.openai.com/v1"); h != nil {
+		t.Fatalf("openai: %v", h)
+	}
+}

@@ -10,6 +10,28 @@
  * many gateways emit when they simply do not know) never takes a capability away.
  */
 import type { ModelCapabilities } from './model-capabilities';
+import { atMagpieGateway } from './provider-icon';
+
+/**
+ * Magpie lists the image models it draws with (gpt-image-*, seedream, …) only
+ * to a client that asks for them with this header, as `kind: "image"` items;
+ * without it the list holds chat models alone, so a search for "gpt image" in
+ * the Magpie provider found nothing.
+ */
+export const MAGPIE_DRAWERS_HEADER = 'X-Magpie-Drawers';
+
+/** The extra headers a /models fetch sends to a provider that is Magpie (here, or another one's gateway key). */
+export function gatewayListHeaders(p: { id?: string | null; baseURL?: string | null; apiKey?: string | null }): Record<string, string> {
+    const magpie = p.id === 'magpie' || atMagpieGateway(p.baseURL) || !!p.apiKey?.trim().startsWith('sk-magpie-');
+    return magpie ? { [MAGPIE_DRAWERS_HEADER]: '1' } : {};
+}
+
+/** A gateway item that draws: Magpie's `kind: "image"`, or output modalities holding image. */
+function drawsImages(m: Record<string, unknown>): boolean {
+    if (m.kind === 'image') return true;
+    const out = (m.modalities as { output?: unknown } | undefined)?.output ?? m.output_modalities;
+    return Array.isArray(out) && out.includes('image');
+}
 
 /** The levels the composer knows, low → high; anything else a gateway lists is dropped. */
 const KNOWN_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -50,6 +72,8 @@ export function applyGatewayModelHints(base: ModelCapabilities, item: unknown): 
     const maxOutputTokens = positive(m.max_output_tokens, m.max_completion_tokens);
     // 'priority' puts Fast in the composer (Discord: Lifesign).
     const serviceTiers = tiersOf(m.service_tiers);
+    // An image model is sent to /images/generations, not chat.
+    const imageOutput = drawsImages(m);
     return {
         ...base,
         ...(reasoning ? { reasoning: true } : {}),
@@ -57,5 +81,6 @@ export function applyGatewayModelHints(base: ModelCapabilities, item: unknown): 
         ...(contextWindow ? { contextWindow } : {}),
         ...(maxOutputTokens ? { maxOutputTokens } : {}),
         ...(serviceTiers.length > 0 ? { serviceTiers } : {}),
+        ...(imageOutput ? { imageOutput: true } : {}),
     };
 }

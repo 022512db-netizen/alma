@@ -421,7 +421,7 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 	}
 	switch typ {
 	case "openai":
-		list, er, err := s.standard(ctx, custom, or("https://api.openai.com/v1")+"/models", bearer(apiKey),
+		list, er, err := s.standard(ctx, custom, or("https://api.openai.com/v1")+"/models", append(bearer(apiKey), gatewayListHeaders(row, apiKey, baseURL)...),
 			func(data any) ([]fetched, error) {
 				items, err := itemsWithID(data)
 				if err != nil {
@@ -736,6 +736,9 @@ func (s *Service) fetchCustom(ctx context.Context, row *jsonx.Object, apiKey, ba
 		hdr.Set("Authorization", "Bearer "+apiKey)
 	}
 	hdr.Set("Content-Type", "application/json")
+	for _, g := range gatewayListHeaders(row, apiKey, baseURL) {
+		hdr.Set(g.Name, g.Value)
+	}
 	switch ch := customHeaders.(type) {
 	case nil, float64, bool:
 	case *jsonx.Object:

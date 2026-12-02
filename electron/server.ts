@@ -349,6 +349,12 @@ import { goFeishuBrain, goWeixinBrain } from './channels/go-brain-wire';
 import { ALMA_ACTIVITY_KEY_HEADER, ALMA_TIMEOUT_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, serviceTierHeader } from './network-hints';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
+/**
+ * OpenAI's gpt-image-* / chatgpt-image-*, also behind a gateway that puts its
+ * provider before the name (Magpie's "aihubmix/gpt-image-2", OpenRouter-style
+ * "openai/gpt-image-1"): they take the images API without response_format.
+ */
+const isOpenAIImageModelId = (modelId: string): boolean => /^(?:chatgpt-image|gpt-image)/i.test(modelId.slice(modelId.lastIndexOf('/') + 1));
 import { parseStoredSettings } from './services/storedSettings';
 import { ThreadAutoArchiver, AUTO_ARCHIVE_CANDIDATES_SQL, autoArchiveDays, revivePatch, type AutoArchiveCandidate } from './thread-auto-archive';
 import {
@@ -422,7 +428,7 @@ import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from 
 import { withUsageTracking } from './usage-tracking';
 import { goCallSession, runInLlmSession } from './llm-session';
 import { setHerdrCallRelay } from './herdr/client';
-import { applyGatewayModelHints } from './gateway-model-hints';
+import { applyGatewayModelHints, gatewayListHeaders } from './gateway-model-hints';
 import { startGatewayLimitsRefresh } from './gateway-limits-refresh';
 import { withInferredReasoningLevels } from './reasoning-levels';
 import { DEEPSEEK_REASONING_LEVELS, createDeepSeekLanguageModel } from './deepseek-language-model';
@@ -11191,6 +11197,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             headers: {
                                 Authorization: `Bearer ${provider.apiKey}`,
                                 'Content-Type': 'application/json',
+                                ...gatewayListHeaders(provider),
                             },
                         });
 
@@ -11780,6 +11787,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                 headers: {
                                     ...authHeaders,
                                     'Content-Type': 'application/json',
+                                    ...gatewayListHeaders(provider),
                                     ...customHeadersObj,
                                 },
                             });
@@ -32041,7 +32049,7 @@ ${memoryList}`;
                       ? 'volcengine'
                       : provider.type === 'openrouter'
                         ? 'openrouter'
-                        : /^(?:chatgpt-image|gpt-image)/i.test(modelId)
+                        : isOpenAIImageModelId(modelId)
                           ? 'openai'
                           : null;
             const goImage = goImageBranch
@@ -32224,7 +32232,7 @@ ${memoryList}`;
                     throw new Error(`OpenRouter image generation failed: ${response.status} ${errorBody}`);
                 }
                 imageDataUrl = openRouterImageResponseToDataUrl(await response.json());
-            } else if (/^(?:chatgpt-image|gpt-image)/i.test(modelId)) {
+            } else if (isOpenAIImageModelId(modelId)) {
                 // OpenAI's gpt-image-* / chatgpt-image-* models reject `response_format`
                 // (they always return base64 by default). @ai-sdk/openai-compatible
                 // unconditionally sends `response_format: "b64_json"`, so we call the
