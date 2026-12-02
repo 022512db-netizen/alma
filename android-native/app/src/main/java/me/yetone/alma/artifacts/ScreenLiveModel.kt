@@ -360,6 +360,15 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         reportPhoneCanvas(first)
     }
 
+    /** The software keyboard up or down (ScreenPhoneFit.keyboardUp). */
+    fun noteSoftKeyboard(up: Boolean) {
+        if (up == phoneFit.keyboardUp) return
+        phoneFit.keyboardUp = up
+        Log.view.info("screen: software keyboard ${if (up) "up: the Mac's display keeps its shape" else "down"}")
+        // A shape that waited for it, if it is still another.
+        if (!up) syncPhoneDisplay()
+    }
+
     /** A stage went, or stopped telling its room (one under the full page). */
     fun dropPhoneCanvas(stage: Any) {
         val next = phoneFit.drop(stage)

@@ -139,6 +139,14 @@ class ScreenPhoneFit {
     }
     /** What this socket was last told (null: nothing yet). */
     var sent: Ask? = null
+    /** The software keyboard is up. It takes and gives back the room's
+     *  bottom, nothing else: a shape only shorter or taller than the one
+     *  told waits for it to go down, and is told then only if it is still
+     *  another. A keyboard reaching the room's height remade the Mac's
+     *  display on every keyboard; one that came up by itself went down when
+     *  the new display took the focus, and the two shapes took turns every
+     *  few seconds (iOS, an open Duo, 2026-12-02). */
+    var keyboardUp = false
 
     /** What to send now, if anything, noting it sent. */
     fun ask(on: Boolean, offered: Boolean, size: ScreenFitSize = ScreenFitSize.Larger, nowMs: Long = System.currentTimeMillis()): Ask? {
@@ -146,6 +154,8 @@ class ScreenPhoneFit {
         if (on && canvas == null) return null // the stage isn't up yet: it says
         val want = Ask(if (on) canvas?.let { size.points(it) } else null)
         if (sent == null && want.size == null) return null // off already: the Mac starts off
+        val was = sent?.size
+        if (keyboardUp && was != null && want.size != null && abs(was.width - want.size.width) < 1f) return null
         if (sent == want) return null
         sent = want
         if (want.size != null) lastSendMs = nowMs

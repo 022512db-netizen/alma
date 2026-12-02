@@ -11,10 +11,11 @@ import XCTest
 final class ScreenPadSliverUITests: XCTestCase {
     override func setUp() { continueAfterFailure = true }
 
-    private func launch(fit: Bool) -> XCUIApplication {
+    private func launch(fit: Bool, mouse: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment = [
-            "ALMA_DEV_SCREEN_MOUSE": "cursor", "ALMA_DEV_SCREEN_CURSOR_SHAPE": "1", "ALMA_DEV_SCREEN_FULL": "1",
+            // "touch": the stand-in Mac, mouse mode off.
+            "ALMA_DEV_SCREEN_MOUSE": mouse ? "cursor" : "touch", "ALMA_DEV_SCREEN_CURSOR_SHAPE": "1", "ALMA_DEV_SCREEN_FULL": "1",
             "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_SCREEN_PHONE_DISPLAY": "1",
         ]
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
@@ -96,19 +97,39 @@ final class ScreenPadSliverUITests: XCTestCase {
         return moved
     }
 
-    private func check(fit: Bool) {
-        let tag = fit ? "fit-on" : "fit-off"
-        let app = launch(fit: fit)
+    /// The room told the Mac and the display it made ("told WxH mac WxH
+    /// container …", ScreenFullView.probe).
+    private func told(_ app: XCUIApplication) -> String? {
+        let els = app.otherElements.matching(identifier: "screen.fitProbe").allElementsBoundByIndex.filter(\.exists)
+        guard let parts = els.last?.label.split(separator: " "), parts.count == 6 else { return nil }
+        return "\(parts[1]) \(parts[3])"
+    }
+
+    /// Samples the told room and the Mac's display every 0.25 s for `seconds`.
+    private func told(_ app: XCUIApplication, over seconds: Double) -> [String] {
+        var seen: [String] = []
+        for _ in 0..<Int(seconds * 4) {
+            if let t = told(app), seen.last != t { seen.append(t) }
+            usleep(250_000)
+        }
+        return seen
+    }
+
+    private func check(fit: Bool, mouse: Bool = true) {
+        let tag = (fit ? "fit-on" : "fit-off") + (mouse ? "" : "-touch")
+        let app = launch(fit: fit, mouse: mouse)
         guard let stage = frontStage(app) else { return }
         let window = app.windows.firstMatch.frame
         sleep(2)
 
         // Keys bar shown, keyboard down.
         let keysStage = stage.frame
+        let before = fit ? told(app, over: 4).last : nil
         let keysPad = pad(app)
         note("\(tag) keys: window \(Self.text(window)) picture \(Self.text(keysStage)) pad \(keysPad.map(Self.text) ?? "none")")
         save("\(tag)-keys")
-        if let keysPad {
+        if !mouse {
+        } else if let keysPad {
             XCTAssertGreaterThanOrEqual(keysPad.height, 140, "\(tag): a sliver of a pad \(keysPad) under \(keysStage)")
             XCTAssertGreaterThan(slide(app, in: keysPad, stage: stage, what: "pad"), 10, "\(tag): the pad moved no pointer")
         } else {
@@ -124,7 +145,17 @@ final class ScreenPadSliverUITests: XCTestCase {
         }
         keyboard.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "\(tag): no keyboard came up")
-        sleep(2)
+        if fit {
+            // The room told the Mac (and so its display) stays as it was:
+            // a keyboard coming up remade the Mac's display each time, a
+            // slow, jumpy reshape (photo, an open Duo, 2026-12-02 14:24).
+            let during = told(app, over: 5)
+            note("\(tag) told: before \(before ?? "-") with the keyboard \(during)")
+            XCTAssertNotNil(before, "\(tag): no room told")
+            XCTAssertEqual(during, before.map { [$0] } ?? [], "\(tag): the keyboard reshaped the Mac's display")
+        } else {
+            sleep(2)
+        }
         let upStage = stage.frame
         let upPad = pad(app)
         note("\(tag) keyboard: window \(Self.text(window)) picture \(Self.text(upStage)) pad \(upPad.map(Self.text) ?? "none") keyboard \(Self.text(app.keyboards.firstMatch.frame))")
@@ -132,11 +163,13 @@ final class ScreenPadSliverUITests: XCTestCase {
         if let upPad {
             XCTAssertGreaterThanOrEqual(upPad.height, 140, "\(tag): a sliver of a pad \(upPad) over the keyboard")
         }
-        if fit {
+        if fit, mouse {
             // The Mac's display is laid out to the page with the keyboard
-            // down: the keyboard doesn't reshape it.
+            // down: the keyboard doesn't reshape it. (In touch mode the
+            // picture rises above the keys bar; its size is what's told.)
             XCTAssertEqual(upStage, keysStage, "\(tag): the keyboard moved the picture")
         }
+        guard mouse else { return }
         let visible = upStage.intersection(CGRect(x: window.minX, y: window.minY, width: window.width,
                                                    height: app.keyboards.firstMatch.frame.minY - window.minY - 60))
         XCTAssertGreaterThan(slide(app, in: upPad ?? visible, stage: stage, what: upPad == nil ? "picture" : "pad"), 10,
@@ -144,5 +177,7 @@ final class ScreenPadSliverUITests: XCTestCase {
     }
 
     func testFitOn() { check(fit: true) }
+    /// Touch mode, the picture between the bars: the same, no pad.
+    func testFitOnTouch() { check(fit: true, mouse: false) }
     func testFitOff() { check(fit: false) }
 }

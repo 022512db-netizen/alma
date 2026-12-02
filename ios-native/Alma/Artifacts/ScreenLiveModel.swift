@@ -203,6 +203,15 @@ struct ScreenPhoneFit: Equatable {
     static let busyWindow: TimeInterval = 4
     /// What this socket was last told (nil: nothing yet; .some(nil): off).
     var sent: CGSize??
+    /// The phone's software keyboard is up. Its coming up and going down
+    /// takes and gives back the room's bottom, nothing else: a shape only
+    /// shorter or taller than the one told waits for it to go down, and is
+    /// told then only if it is still another. Each layout that let the
+    /// keyboard reach the room's height remade the Mac's display on every
+    /// keyboard, a slow, jumpy reshape; one that came up by itself (a click
+    /// into a field) went down when the new display took the focus, and
+    /// the two shapes took turns every few seconds (an open Duo, 2026-12-02).
+    var keyboardUp = false
 
     /// What to send now, if anything (.some(nil): off), noting it sent.
     /// `size`: how much room the display gives (Settings), as Nimvo's
@@ -212,6 +221,7 @@ struct ScreenPhoneFit: Equatable {
         if on, canvas == nil { return nil } // the stage isn't up yet: it says
         let want: CGSize? = on ? canvas.map { size.points(for: $0) } : nil
         if sent == nil, want == nil { return nil } // off already: the Mac starts off
+        if keyboardUp, case .some(.some(let was)) = sent, let want, abs(was.width - want.width) < 1 { return nil }
         if let sent, sent == want { return nil }
         sent = .some(want)
         if want != nil { lastSend = now }
@@ -621,6 +631,14 @@ final class ScreenLiveModel: Identifiable {
             // "Fit to phone screen" switched in Settings while the screen is open.
             center.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.syncPhoneDisplay() }
+            },
+            // The software keyboard up or down (see ScreenPhoneFit.keyboardUp).
+            center.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] n in
+                let end = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+                MainActor.assumeIsolated { self?.noteSoftKeyboard(end) }
+            },
+            center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.noteSoftKeyboard(nil) }
             },
         ]
         #if DEBUG
@@ -1627,6 +1645,18 @@ final class ScreenLiveModel: Identifiable {
         // it had: that shape's hold went with the room.
         guard phoneFit.note(size, from: stage) != nil || (back && !phoneFit.rooms.isEmpty) else { return }
         reportPhoneCanvas(first: first)
+    }
+
+    /// The software keyboard's frame (screen space) as it will be; nil: gone.
+    /// A hardware keyboard's shortcut bar is no keyboard taking the room.
+    func noteSoftKeyboard(_ end: CGRect?) {
+        let bottom = ScreenFullView.keyWindow?.screen.bounds.maxY ?? .infinity
+        let up = end.map { $0.height > 120 && $0.minY < bottom - 1 } ?? false
+        guard up != phoneFit.keyboardUp else { return }
+        phoneFit.keyboardUp = up
+        Log.view.info("screen: software keyboard \(up ? "up: the Mac's display keeps its shape" : "down")")
+        // A shape that waited for it, if it is still another.
+        if !up { syncPhoneDisplay() }
     }
 
     /// A stage went, or stopped telling its room (one under the full page).

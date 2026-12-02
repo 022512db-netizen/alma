@@ -30,6 +30,34 @@ class ScreenPhoneFitTest {
         assertNull(f.ask(on = false, offered = true))
     }
 
+    /** The keyboard up takes the room's bottom: the Mac's display keeps
+     *  its shape, and gets the room's again only if it is another once the
+     *  keyboard is down (iOS: testTheKeyboardNeverReshapes). */
+    @Test fun theKeyboardNeverReshapes() {
+        val f = ScreenPhoneFit().apply { canvas = phone }
+        assertEquals(ScreenPhoneFit.Ask(phone), f.ask(on = true, offered = true))
+        f.keyboardUp = true
+        f.canvas = Size(393f, 520f)
+        assertNull(f.ask(on = true, offered = true))
+        // Turned while it is up: another shape, told.
+        f.canvas = Size(852f, 200f)
+        assertEquals(ScreenPhoneFit.Ask(Size(852f, 200f)), f.ask(on = true, offered = true))
+        f.canvas = Size(852f, 393f)
+        assertNull(f.ask(on = true, offered = true))
+        f.keyboardUp = false
+        assertEquals(ScreenPhoneFit.Ask(Size(852f, 393f)), f.ask(on = true, offered = true))
+        // Up and down with nothing else changed: nothing told.
+        f.keyboardUp = true
+        f.canvas = Size(852f, 150f)
+        assertNull(f.ask(on = true, offered = true))
+        f.keyboardUp = false
+        f.canvas = Size(852f, 393f)
+        assertNull(f.ask(on = true, offered = true))
+        // Switched off while it is up: told.
+        f.keyboardUp = true
+        assertEquals(ScreenPhoneFit.Ask(null), f.ask(on = false, offered = true))
+    }
+
     @Test fun aNewSocketAsksAgain() {
         val f = ScreenPhoneFit().apply { canvas = phone }
         f.ask(on = true, offered = true)

@@ -25,6 +25,40 @@ final class ScreenPhoneFitTests: XCTestCase {
         XCTAssertNil(f.ask(on: false, offered: true))
     }
 
+    /// The keyboard up takes the room's bottom: the Mac's display keeps its
+    /// shape, and gets the room's again only if it is another once it is
+    /// down (an open Duo remade it on every keyboard, 2026-12-02).
+    func testTheKeyboardNeverReshapes() {
+        var f = ScreenPhoneFit(canvas: phone)
+        XCTAssertEqual(f.ask(on: true, offered: true), .some(phone))
+        f.keyboardUp = true
+        f.canvas = CGSize(width: 393, height: 520)
+        XCTAssertNil(f.ask(on: true, offered: true))
+        f.canvas = CGSize(width: 393, height: 300)
+        XCTAssertNil(f.ask(on: true, offered: true))
+        // Turned while it is up: another shape, told.
+        f.canvas = CGSize(width: 852, height: 200)
+        XCTAssertEqual(f.ask(on: true, offered: true), .some(CGSize(width: 852, height: 200)))
+        f.canvas = CGSize(width: 393, height: 300)
+        XCTAssertEqual(f.ask(on: true, offered: true), .some(CGSize(width: 393, height: 300)))
+        f.canvas = CGSize(width: 393, height: 500)
+        XCTAssertNil(f.ask(on: true, offered: true))
+        // Down: the room as it was, told only because it differs from the last told.
+        f.keyboardUp = false
+        f.canvas = phone
+        XCTAssertEqual(f.ask(on: true, offered: true), .some(phone))
+        // Up and down again with nothing else changed: nothing told.
+        f.keyboardUp = true
+        f.canvas = CGSize(width: 393, height: 520)
+        XCTAssertNil(f.ask(on: true, offered: true))
+        f.keyboardUp = false
+        f.canvas = phone
+        XCTAssertNil(f.ask(on: true, offered: true))
+        // Switched off while it is up: told.
+        f.keyboardUp = true
+        XCTAssertEqual(f.ask(on: false, offered: true), .some(nil))
+    }
+
     func testTurningTheStageReshapes() {
         var f = ScreenPhoneFit(canvas: phone)
         _ = f.ask(on: true, offered: true)

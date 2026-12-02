@@ -868,6 +868,7 @@ private fun Modifier.blockTouches(): Modifier = this.pointerInput(Unit) {
 
 /** The desktop picture at the display's aspect, zoomable, taking touches.
  *  With `interactive` off it is only a picture (the floating thumbnail). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ScreenStage(
     live: ScreenLiveModel,
@@ -927,6 +928,10 @@ fun ScreenStage(
                 if (tellsCanvas) live.notePhoneCanvas(canvas, stageId) else live.dropPhoneCanvas(stageId)
             }
             DisposableEffect(Unit) { onDispose { live.dropPhoneCanvas(stageId) } }
+            // The software keyboard up: the Mac's display keeps its shape
+            // whatever the room does (ScreenPhoneFit.keyboardUp).
+            val imeUp = WindowInsets.isImeVisible
+            LaunchedEffect(imeUp) { live.noteSoftKeyboard(imeUp) }
             val viewport = Size(min(room.width, fit.width * zoom.scale), min(room.height, fit.height * zoom.scale))
 
             // The room changed shape (the phone turned): a zoom measured in
