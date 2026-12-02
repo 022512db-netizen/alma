@@ -33,6 +33,12 @@ type rcBrowseState struct {
 // the UI thread, as the system picker's callers expect; cancel (may be
 // nil) runs on the UI thread when nothing was picked.
 func (a *App) rcPickDir(done func(dir string), cancel func()) {
+	a.rcPickDirAt("", "", done, cancel)
+}
+
+// rcPickDirAt is rcPickDir opening at start ("" for the default), titled
+// title.
+func (a *App) rcPickDirAt(start, title string, done func(dir string), cancel func()) {
 	if !a.rcRemote() {
 		if !mygo.App.IsReady() {
 			if cancel != nil {
@@ -41,7 +47,7 @@ func (a *App) rcPickDir(done func(dir string), cancel func()) {
 			return
 		}
 		go func() {
-			paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: true, CreateDirectories: true})
+			paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: true, CreateDirectories: true, DefaultPath: start, Title: title})
 			if err != nil || len(paths) == 0 || paths[0] == "" {
 				if cancel != nil {
 					a.update(cancel)
@@ -55,7 +61,7 @@ func (a *App) rcPickDir(done func(dir string), cancel func()) {
 	b := &a.rcb
 	b.open, b.done, b.cancel, b.err = true, done, cancel, ""
 	b.at = api.FsListing{}
-	a.rcBrowseTo("")
+	a.rcBrowseTo(start)
 }
 
 // rcBrowseTo lists the folder path ("" = home).

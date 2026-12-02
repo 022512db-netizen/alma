@@ -76,7 +76,7 @@ func mpStart(t *testing.T, a *App, status int) *mpServer {
 			}
 			_ = json.NewEncoder(w).Encode(list)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/workspaces/sess":
-			_, _ = w.Write([]byte(`{"id":"sess","name":"pixel-garden","isSession":true,"isTemporary":false,"showInList":false}`))
+			_, _ = w.Write([]byte(`{"id":"sess","name":"pixel-garden","path":"/Users/x/Documents/Alma/2026-12-02/pixel-garden","isSession":true,"isTemporary":false,"showInList":false}`))
 		case r.Method == http.MethodPut && r.URL.Path == "/api/workspaces/sess":
 			m.mu.Lock()
 			m.listed = true
@@ -128,6 +128,7 @@ func TestUx41TurnSessionWorkspace(t *testing.T) {
 	if !a.ux41Offer(th) {
 		t.Fatal("Turn into project not offered for a chat in its session folder")
 	}
+	keepInPlace(t)
 	a.ux41Turn(th)
 	mpUntil(t, ch, "the project listed", func() bool { return a.sbWorkspace("sess") != nil })
 	got := m.seen(http.MethodPost, "/api/workspaces/sess/make-project")
@@ -144,6 +145,7 @@ func TestUx41TurnSessionWorkspace(t *testing.T) {
 func TestUx41TurnOlderServer(t *testing.T) {
 	a, ch := mpApp(t)
 	m := mpStart(t, a, 404)
+	keepInPlace(t)
 	a.ux41Turn(a.threadByID("t1"))
 	mpUntil(t, ch, "the project listed", func() bool { return a.sbWorkspace("sess") != nil })
 	puts := m.seen(http.MethodPut, "/api/workspaces/sess")
@@ -153,6 +155,53 @@ func TestUx41TurnOlderServer(t *testing.T) {
 	b := puts[0].body
 	if b["isSession"] != false || b["isTemporary"] != false || b["showInList"] != true || b["name"] != "Hello" {
 		t.Fatalf("PUT body %v", b)
+	}
+}
+
+// pickAt stubs Turn into project's folder picker with choose(from).
+func pickAt(t *testing.T, choose func(from string) string) *string {
+	t.Helper()
+	prev := ux41Pick
+	t.Cleanup(func() { ux41Pick = prev })
+	var opened string
+	ux41Pick = func(a *App, from string, done func(string), cancel func()) {
+		opened = from
+		if p := choose(from); p != "" {
+			done(p)
+		} else {
+			cancel()
+		}
+	}
+	return &opened
+}
+
+// keepInPlace picks the folder the picker opens on.
+func keepInPlace(t *testing.T) { pickAt(t, func(from string) string { return from }) }
+
+// TestUx41TurnPicksFolder: Turn into project asks where the project lives,
+// opening on the chat's own folder; another folder moves the files there
+// (Discord: Lifesign), and Cancel changes nothing.
+func TestUx41TurnPicksFolder(t *testing.T) {
+	a, ch := mpApp(t)
+	m := mpStart(t, a, 200)
+	opened := pickAt(t, func(string) string { return "/work/Kiln" })
+	a.ux41Turn(a.threadByID("t1"))
+	mpUntil(t, ch, "the project listed", func() bool { return a.sbWorkspace("sess") != nil && !ux41Busy["sess"] })
+	if *opened != "/Users/x/Documents/Alma/2026-12-02/pixel-garden" {
+		t.Fatalf("picker opened on %q", *opened)
+	}
+	got := m.seen(http.MethodPost, "/api/workspaces/sess/make-project")
+	if len(got) != 1 || got[0].body["path"] != "/work/Kiln" || got[0].body["name"] != "Kiln" {
+		t.Fatalf("make-project %+v", got)
+	}
+
+	b, ch2 := mpApp(t)
+	m2 := mpStart(t, b, 200)
+	pickAt(t, func(string) string { return "" })
+	b.ux41Turn(b.threadByID("t1"))
+	mpUntil(t, ch2, "busy cleared", func() bool { return !ux41Busy["sess"] })
+	if got := m2.seen(http.MethodPost, "/api/workspaces/sess/make-project"); len(got) != 0 {
+		t.Fatalf("cancelled, yet make-project %+v", got)
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -227,9 +228,14 @@ func ux41Name(t *api.Thread) string {
 // ux41Turn makes t's own folder a project. The server keeps the same
 // workspace row (POST /api/workspaces/:id/make-project): a per-chat session
 // workspace (isSession, the folder every new chat gets) or a hidden
-// temporary one becomes listed, so the thread, its id and its files stay
-// where they are. The old check knew only temporary folders and turned a
-// session workspace away as "already has a project" (Discord: jym).
+// temporary one becomes listed, so the thread and its id stay as they are.
+// The old check knew only temporary folders and turned a session workspace
+// away as "already has a project" (Discord: jym).
+//
+// It asks where the project lives first: the picker opens on the chat's
+// folder, so choosing it keeps everything where it is, and choosing another
+// moves the folder's files there with it (Discord: Lifesign: the project
+// stayed in the day folder, its outputs left behind).
 func (a *App) ux41Turn(t *api.Thread) {
 	if !a.ux41Offer(t) || a.client == nil {
 		return
@@ -238,17 +244,43 @@ func (a *App) ux41Turn(t *api.Thread) {
 	ux41Busy[id] = true
 	cl, ctx := a.client, a.ctx
 	go func() {
-		_, err := ux41Make(ctx, cl, id, name, "")
+		from := ""
+		if ws, err := cl.CVWorkspace(ctx, id); err == nil {
+			from = ws.Path
+		}
 		a.update(func() {
-			delete(ux41Busy, id)
-			if err != nil {
-				a.showError(err.Error())
-				return
-			}
-			a.ux41Made(id, false)
-			a.showSuccess(i18n.T("sidebar.contextMenu.projectCreated", "Project created"), name)
+			ux41Pick(a, from, func(path string) {
+				go a.ux41TurnAt(id, name, from, path)
+			}, func() { delete(ux41Busy, id) })
 		})
 	}()
+}
+
+// ux41Pick asks for the project's folder, starting at from (a test stubs it).
+var ux41Pick = func(a *App, from string, done func(string), cancel func()) {
+	a.rcPickDirAt(from, i18n.T("sidebar.contextMenu.turnIntoProject", "Turn into project"), done, cancel)
+}
+
+// ux41TurnAt makes workspace id a project at path, off the UI thread: in
+// place when path is its own folder, else moved there (mvAdopt).
+func (a *App) ux41TurnAt(id, name, from, path string) {
+	if path != "" && from != "" && filepath.Clean(path) == filepath.Clean(from) {
+		path = ""
+	}
+	if path != "" && a.mvAdopt(id, path) {
+		a.update(func() { delete(ux41Busy, id) })
+		return
+	}
+	_, err := ux41Make(a.ctx, a.client, id, name, "")
+	a.update(func() {
+		delete(ux41Busy, id)
+		if err != nil {
+			a.showError(err.Error())
+			return
+		}
+		a.ux41Made(id, false)
+		a.showSuccess(i18n.T("sidebar.contextMenu.projectCreated", "Project created"), name)
+	})
 }
 
 // ux41Make is MakeProject, its 409 in the user's language. A server from
