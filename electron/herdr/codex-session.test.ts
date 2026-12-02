@@ -264,6 +264,22 @@ describe('CodexSessionFinder', () => {
         expect(fresh.find([codex('t1', '/p', 'first'), codex('t2', '/p', 'second')])).toEqual([]);
     });
 
+    it('never moves a working pane onto a thread another terminal shows while that one’s Codex is not seen (Discord: lwaay)', () => {
+        const dir = home();
+        rollout(dir, 'a-thread', '/p', NOW - 600_000);
+        // The other tab's thread, written just now by its own Codex, which
+        // dropped out of this look (on Windows: the last process list).
+        rollout(dir, 'b-thread', '/p', NOW - 1_000);
+        const working = { ...codex('t1', '/p', 'a-thread'), agent_status: 'working' };
+        const blind = new CodexSessionFinder(dir, () => NOW, () => [], () => null);
+        expect(blind.find([working])).toEqual([{ paneId: 't1', sessionId: 'b-thread' }]);
+        const finder = new CodexSessionFinder(dir, () => NOW, () => [], () => null);
+        expect(finder.find([working], undefined, undefined, new Set(['b-thread']))).toEqual([]);
+        // A Codex started on that very thread (`codex resume <id>`) still gets it.
+        const resumed = new CodexSessionFinder(dir, () => NOW, () => [{ paneId: 't2', started: NOW - 5_000, resume: 'b-thread' }], () => null);
+        expect(resumed.find([codex('t2', '/p')], undefined, undefined, new Set(['b-thread']))).toEqual([{ paneId: 't2', sessionId: 'b-thread' }]);
+    });
+
     it('names a thread resumed with --last by its writes, never a stale or newer one (Discord: Fu Hsi)', () => {
         const dir = home();
         const old = (id: string, cwd: string, started: string, written: number) => {

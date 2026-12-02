@@ -231,22 +231,25 @@ export class CodexSessionFinder {
     /**
      * The sessions to report for this snapshot's panes, as pane → thread ID.
      * `hooked` says which panes' names may have come from herdr's own hook
-     * (the old herdr's), which Codex 0.165+ runs from its daemon.
+     * (the old herdr's), which Codex 0.165+ runs from its daemon. `held`
+     * are threads other terminals show, whatever runs in them now: never
+     * handed to a pane unless its Codex was started on one.
      */
     find(
         panes: Pane[],
         mayRename: (paneId: string) => boolean = () => true,
-        hooked: (paneId: string) => boolean = () => false
+        hooked: (paneId: string) => boolean = () => false,
+        held: ReadonlySet<string> = new Set()
     ): { paneId: string; sessionId: string }[] {
         const t = this.now();
         const fixed = this.unhook(panes, hooked, t);
-        const found = this.match(fixed.panes, mayRename, t);
+        const found = this.match(fixed.panes, mayRename, t, held);
         for (const f of found) if (hooked(f.paneId)) this.named.set(f.paneId, f.sessionId);
         return [...fixed.out, ...found];
     }
 
-    private match(panes: Pane[], mayRename: (paneId: string) => boolean, t: number): { paneId: string; sessionId: string }[] {
-        const switched = this.switched(panes, mayRename, t);
+    private match(panes: Pane[], mayRename: (paneId: string) => boolean, t: number, held: ReadonlySet<string>): { paneId: string; sessionId: string }[] {
+        const switched = this.switched(panes, mayRename, t, held);
         const waiting = panes.filter(p => p.agent === 'codex' && !p.agent_session?.value && p.cwd);
         const ids = new Set(waiting.map(p => p.pane_id));
         for (const id of this.firstSeen.keys()) if (!ids.has(id)) this.firstSeen.delete(id);
@@ -254,7 +257,8 @@ export class CodexSessionFinder {
         if (waiting.length === 0) return switched;
         for (const p of waiting) if (!this.firstSeen.has(p.pane_id)) this.firstSeen.set(p.pane_id, t);
 
-        const claimed = new Set(panes.map(p => p.agent_session?.value).filter((v): v is string => !!v));
+        const shown = new Set(panes.map(p => p.agent_session?.value).filter((v): v is string => !!v));
+        const claimed = new Set([...shown, ...held]);
         const own = this.processesOf(ids, t);
         const registry = this.threadsAt(t);
         const registered = registry && new Set(registry.map(r => r.id));
@@ -337,7 +341,7 @@ export class CodexSessionFinder {
         // its folder-mates are looked at again until nothing changes.
         for (let more = true; more; ) {
             const before = out.length;
-            this.matchProcesses(own, stale, rollouts, registry, claimed, given, cwdOf, alone, give, t);
+            this.matchProcesses(own, stale, rollouts, registry, claimed, id => shown.has(id) || out.some(o => o.sessionId === id), given, cwdOf, alone, give, t);
             more = out.length > before;
         }
 
@@ -386,6 +390,8 @@ export class CodexSessionFinder {
         rollouts: Rollout[],
         registry: CodexThread[] | null,
         claimed: Set<string>,
+        /** Shown by another Codex pane or given this look: a thread only `held` is still a Codex's started on it. */
+        resumeTaken: (id: string) => boolean,
         given: Set<string>,
         cwdOf: (paneId: string) => string | null | undefined,
         alone: (paneId: string, r: Rollout) => boolean,
@@ -401,7 +407,7 @@ export class CodexSessionFinder {
                 continue;
             }
             if (p.resume) {
-                if (!claimed.has(p.resume)) give(p.paneId, p.resume);
+                if (!resumeTaken(p.resume)) give(p.paneId, p.resume);
                 else given.add(p.paneId);
                 continue;
             }
@@ -525,7 +531,7 @@ export class CodexSessionFinder {
      * so the phone went on showing the old chat (Discord: kano458). The
      * rollout the process has open says which thread it is on now.
      */
-    private switched(panes: Pane[], mayRename: (paneId: string) => boolean, t: number): { paneId: string; sessionId: string }[] {
+    private switched(panes: Pane[], mayRename: (paneId: string) => boolean, t: number, held: ReadonlySet<string>): { paneId: string; sessionId: string }[] {
         const named = panes.filter(p => p.agent === 'codex' && !!p.agent_session?.value && mayRename(p.pane_id));
         const ids = new Set(named.map(p => p.pane_id));
         for (const id of this.watching.keys()) if (!ids.has(id)) this.watching.delete(id);
@@ -533,7 +539,12 @@ export class CodexSessionFinder {
         if (named.length === 0) return [];
         for (const p of named) if (!this.watching.has(p.pane_id)) this.watching.set(p.pane_id, t);
         const own = this.processesOf(ids, t);
-        const claimed = new Set(panes.map(p => p.agent_session?.value).filter((v): v is string => !!v));
+        // A thread another terminal shows is that one's, even while its Codex
+        // is not seen: on Windows a Codex is known only from the last process
+        // list, and a working pane whose folder-mate dropped out of it for a
+        // look was moved onto the folder-mate's thread, so two tabs showed
+        // one conversation (Discord: lwaay).
+        const claimed = new Set([...panes.map(p => p.agent_session?.value).filter((v): v is string => !!v), ...held]);
         const registry = this.threadsAt(t);
         const registered = registry && new Set(registry.map(r => r.id));
         const out: { paneId: string; sessionId: string }[] = [];

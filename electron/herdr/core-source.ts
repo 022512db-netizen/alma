@@ -5,7 +5,7 @@ import net from 'net';
 import os from 'os';
 import path from 'path';
 import { HerdrRpcError, ipcPath, socketPresent } from './client';
-import { CodexSessionFinder, type CodexSessionMiss } from './codex-session';
+import { CodexSessionFinder, type CodexProcess, type CodexSessionMiss } from './codex-session';
 import { RemoteMachine, machineOf, type MachineExec } from './core-machine';
 import type { HerdrCoreClient } from './core-client';
 import {
@@ -466,7 +466,9 @@ export class HerdrCoreSource {
     ) {
         this.home = options.home ?? os.homedir();
         this.appSocket = options.appSocket ?? path.join(process.env.HERDR_APP_HOME || path.join(this.home, '.config', 'herdr-app'), 'herdr-app.sock');
-        this.codex = options.codex ?? new CodexSessionFinder(this.home);
+        // On Windows no pgrep or ps sees a Codex: it is the process under a
+        // terminal's shell in the last process list (Discord: lwaay).
+        this.codex = options.codex ?? new CodexSessionFinder(this.home, undefined, this.shellHidesChildren ? () => this.codexUnderShells() : undefined);
     }
 
     /** Whether `agent.start` here gave an agent this name. */
@@ -793,6 +795,28 @@ export class HerdrCoreSource {
         return null;
     }
 
+    /**
+     * Each local terminal's Codex under its shell, for the Codex finder where
+     * the shell hides it (Windows): the pane it runs in, when it started, and
+     * the thread `codex resume <id>` opened.
+     */
+    private codexUnderShells(): CodexProcess[] {
+        const out: CodexProcess[] = [];
+        for (const t of this.localTerminals) {
+            if (!isShell(t)) continue;
+            const under = this.agentUnderShell(t);
+            if (under?.agent !== 'codex') continue;
+            const words = under.argv.map(a => a.toLowerCase());
+            if (words.includes('app-server')) continue;
+            const started = this.processes.get(under.pid)?.start ?? 0;
+            const at = words.indexOf('resume');
+            const next = at >= 0 ? under.argv[at + 1] : undefined;
+            if (next && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(next)) out.push({ paneId: t.address, started, resume: next });
+            else out.push(at >= 0 ? { paneId: t.address, started, resumed: true } : { paneId: t.address, started });
+        }
+        return out;
+    }
+
     /** The Claude processes under a terminal's foreground program, nearest first, from the last `ps`. */
     private claudesUnder(t: CoreTerminal): { pid: number; depth: number; start: number; command: string }[] {
         const root = t.foreground?.pid ?? t.pid;
@@ -1076,13 +1100,23 @@ export class HerdrCoreSource {
         // took one of this machine's in a folder of the same name.
         const live = all.filter(t => !machineOf(t.address));
         const panes = live.map(paneOf);
+        // A Codex thread a terminal shows stays its own while its Codex is not
+        // seen for a look, so a folder-mate is never moved onto it.
+        const held = (ts: CoreTerminal[]) =>
+            new Set(
+                ts
+                    .filter(t => this.agentOf(t) !== 'codex')
+                    .map(t => /^codex:id:(.+)$/.exec(t.labels?.[SESSION_LABEL] ?? '')?.[1])
+                    .filter((id): id is string => !!id)
+            );
         const found: { address: string; value: string; codex?: true }[] = this.codex
-            .find(panes)
+            .find(panes, undefined, undefined, held(live))
             .map(f => ({ address: f.paneId, value: `codex:id:${f.sessionId}`, codex: true }));
         for (const [name, machine] of this.machines) {
             if (!machine.looked) continue;
-            const theirs = all.filter(t => machineOf(t.address) === name).map(paneOf);
-            for (const f of machine.codex.find(theirs)) found.push({ address: f.paneId, value: `codex:id:${f.sessionId}`, codex: true });
+            const mine = all.filter(t => machineOf(t.address) === name);
+            const theirs = mine.map(paneOf);
+            for (const f of machine.codex.find(theirs, undefined, undefined, held(mine))) found.push({ address: f.paneId, value: `codex:id:${f.sessionId}`, codex: true });
             // A pi's or omp's, from that machine's session files.
             for (const f of machine.piFind(theirs)) found.push({ address: f.paneId, value: f.value });
         }

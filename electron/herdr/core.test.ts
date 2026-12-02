@@ -755,6 +755,22 @@ describe('HerdrCoreSource', () => {
             await expect(source.call('agent.start', { pane_id: 'hc:t1', kind: 'claude' }, 2_000)).rejects.toThrow(/not an available shell/);
         });
 
+        it('names the thread a Codex under the shell was resumed on, from the process list (Discord: lwaay)', async () => {
+            const id = '01a2f3b4-c5d6-7e8f-9a0b-1c2d3e4f5a6b';
+            proc(900, 1, PS);
+            proc(901, 900, `"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js" resume ${id}`);
+            core.terminals.set('t5', shell('t5', 900));
+            source = make('win32');
+            await vi.waitFor(
+                async () =>
+                    expect((await source.snapshot()).panes).toEqual(
+                        expect.arrayContaining([expect.objectContaining({ pane_id: 'hc:t5', agent: 'codex', agent_session: expect.objectContaining({ value: id }) })])
+                    ),
+                // The finder looks at processes at most every 5s, the first time before the list is in.
+                { timeout: 8_000, interval: 100 }
+            );
+        }, 10_000);
+
         it('names the processes of an agy under the shell, whose log says its conversation (Discord: sukkk)', async () => {
             proc(800, 1, PS);
             proc(801, 800, 'C:\\windows\\system32\\conhost.exe 0x4');
