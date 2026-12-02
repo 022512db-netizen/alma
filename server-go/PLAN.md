@@ -21178,3 +21178,27 @@ An audit of what Node gained since the Go ports it mirrors:
 - herdr restart-agent in Go marks the pane in Node's `svc.restarting` for
   the run (bridge op `restarting {pane, on}`), so noteAgentExits does not
   take the restart's exit for an agent that quit and put it to sleep.
+
+## G7 (d): a stop while the idle driver prepares (Node 8a5b92c31, 0.4.1491)
+
+Node's prepareTurn registers its generation before the long awaits, so a
+stop during the prepare closes it (isGenerating false, thread_generating,
+generation_stopped) and the turn ends before streaming, the user row kept.
+Go's idle driver held only its claim during the build, so such a stop went
+to Node (waking it), which found no generation and took the reset path —
+and the turn streamed anyway. `threads/idleprep.go` makes it Go's:
+- the driver records the preparation (`beginPrep`); the build's first write
+  (`idleGenerating`) runs under `IdleSend.Guard`, skipped once stopped;
+- `stopPrep` marks it stopped, cancels the build's context once past that
+  write, clears is_generating and sends Node's two broadcasts; a second
+  stop is the reset path;
+- the driver then drops what was built, ends the claim and releases the
+  generation; nothing runs, Node is not woken;
+- stops come from Go's hub (`onLocalFrame`), the sender's own frames held
+  by the driver (`heldStop`, only with nothing queued before it), and an
+  attached Node's path (`intercept` / `serve`).
+Kill switch: `ALMA_NODE_PREP_STOP=1`.
+
+Also: Node's pre-send compaction rewrite disowns `turnContexts` too
+(1f2767b87's truncation notice id is among the compacted history's ids);
+the C5/C7/C9 goldens re-recorded against that Node.

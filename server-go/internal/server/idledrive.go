@@ -142,7 +142,14 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	// meanwhile shows the turn running. A send that goes to Node below
 	// is marked again there; a Node that never comes up leaves the flag
 	// to startup's reset, as a Node that dies in prepare does.
-	s.idleGenerating(ctx, db, in.ThreadID, e.Model)
+	// A stop that came first (threads/idleprep.go) skips it: the build
+	// ends here and the driver starts nothing.
+	mark := func() { s.idleGenerating(ctx, db, in.ThreadID, e.Model) }
+	if in.Guard == nil {
+		mark()
+	} else if !in.Guard(mark) {
+		return "", nil, nil, "stopped during prepare"
+	}
 
 	// prepareTurn's workspace step: a thread with no workspace path gets
 	// its session (or, incognito, temporary) workspace.

@@ -204,7 +204,7 @@ func (s *Service) intercept(st *clientState, id string, msg []byte, cl claimRef)
 	}
 	kind, f := controlOf(msg, cl.Decision)
 	// G6a: a stop with no generation is served in Go too (idlestop.go).
-	if kind == "" || !(s.ctl.Gen.GoOwned(f.Data.ThreadID) || kind == "stop" && s.idleStop(f.Data.ThreadID)) {
+	if kind == "" || !(s.ctl.Gen.GoOwned(f.Data.ThreadID) || kind == "stop" && (s.idleStop(f.Data.ThreadID) || s.preparing(f.Data.ThreadID))) {
 		st.qmu.Unlock()
 		return false
 	}
@@ -279,6 +279,9 @@ func (s *Service) serve(st *clientState, id string, q queued) serveResult {
 	if !ok {
 		if kind == "stop" && s.idleStop(f.Data.ThreadID) && s.serveIdleStop(f.Data.ThreadID) {
 			return served
+		}
+		if kind == "stop" && s.stopPrep(f.Data.ThreadID) {
+			return served // G7 (d) (idleprep.go)
 		}
 		return notServed
 	}

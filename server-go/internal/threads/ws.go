@@ -154,6 +154,10 @@ type Service struct {
 	holds      map[string]bool
 	holdsKnown bool
 
+	// G7 (d) (idleprep.go): the idle driver's sends being prepared, by
+	// thread (*idlePrep).
+	preps sync.Map
+
 	// G7 part 6 (localhub.go): LocalHub reports that Go's hub may serve
 	// the clients alone (the lazy Node child is idle); nil = never. Demand
 	// asks for the Node child. Both set before serving.

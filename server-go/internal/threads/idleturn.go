@@ -34,6 +34,10 @@ type IdleSend struct {
 	// at the entry (0: none).
 	RowID           string
 	TurnStartedAtMs int64
+	// Guard runs the build's first write (isGenerating) unless a stop
+	// came during the prepare (idleprep.go); false: stopped, the build
+	// returns. nil: run it.
+	Guard func(mark func()) bool
 }
 
 // IdleBuildFunc prepares a Node-less turn for an idle send. why != "": the
@@ -133,8 +137,26 @@ func (s *Service) idleTurn(st *clientState, id string, msg []byte, cl claimRef) 
 		time.Sleep(time.Duration(row.HoldMs) * time.Millisecond) // contract tests' hold, where Node's prepare sleeps it
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), idleBuildTimeout)
-	turnID, run, drop, why := s.IdleBuild(ctx, IdleSend{ThreadID: cl.ThreadID, ClaimID: cl.ID, Frame: msg, RowID: row.ID, TurnStartedAtMs: row.TurnStartedAtMs})
+	prep, endPrep := s.beginPrep(cl.ThreadID, cl.ID, cancel)
+	turnID, run, drop, why := s.IdleBuild(ctx, IdleSend{ThreadID: cl.ThreadID, ClaimID: cl.ID, Frame: msg, RowID: row.ID, TurnStartedAtMs: row.TurnStartedAtMs, Guard: prep.guard})
 	cancel()
+	if prep.wasStopped() {
+		// A stop came while it was prepared (idleprep.go): what was built
+		// goes, the claim ends, no turn starts; the user row stays.
+		endPrep()
+		if drop != nil {
+			drop()
+		}
+		s.sends.claimEnded(cl.ID, "stopped")
+		s.ctl.Gen.Release(cl.ID, "stopped during prepare")
+		log.Printf("[GoIdle] send %s on thread %s: stopped during prepare; no turn started (user row %s)", cl.ID, cl.ThreadID, row.ID)
+		if row.TimeClues {
+			go s.idleTimeClues(cl.ThreadID, row.ID)
+		}
+		s.idleDrain(st, id)
+		return
+	}
+	endPrep()
 	if why == "" && (turnID == "" || run == nil) {
 		why = "no turn built"
 	}

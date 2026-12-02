@@ -232,6 +232,10 @@ func (s *Service) onLocalMessage(st *clientState, id string, msg []byte) bool {
 		return false
 	}
 	if st.attaching {
+		if s.heldStop(st, msg) {
+			st.amu.Unlock()
+			return true // G7 (d) (idleprep.go): a stop of the send being prepared
+		}
 		st.aq = append(st.aq, msg)
 		st.amu.Unlock()
 		return true
@@ -264,6 +268,9 @@ func (s *Service) onLocalFrame(st *clientState, id string, msg []byte) bool {
 	if !throws && f.Type == "stop_generation" && f.Data != nil && s.local() {
 		if jsonx.Truthy(f.Data.ExpectedCronGeneration) {
 			return false // matchesCronGenerationStop(expected, undefined): no generation to stop
+		}
+		if tid, ok := f.Data.ThreadID.(string); ok && s.stopPrep(tid) {
+			return false // G7 (d) (idleprep.go): the idle driver prepares its send
 		}
 		if tid, ok := f.Data.ThreadID.(string); ok && s.ctl != nil && s.nodeLessTurn(s.goTurnOf(tid)) {
 			s.localStopTurn(tid) // G7 (d) step 6 (localstop.go): Node holds nothing of it
