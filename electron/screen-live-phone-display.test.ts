@@ -305,4 +305,22 @@ describe('Fit to phone screen (screen-live)', () => {
         await settle();
         expect(phoneDisplays.current).toBeNull();
     });
+
+    // 2026-12-02 (Discord: fengweilin): a resolution picked in BetterDisplay
+    // while the phone watched left the video at the display's old shape,
+    // the new one fitted in with bars, so the phone's pointer and the Mac's
+    // drifted apart. The phone hears the new size; the capture is sized for it.
+    it('follows the shown display to a new resolution', async () => {
+        const { ws, s } = await connected();
+        expect(ws.lastStatus()).toMatchObject({ displayId: 1, width: 1512, height: 982 });
+        h.state.displays = [{ ...h.mac, bounds: { x: 0, y: 0, width: 1800, height: 1125 } }];
+        await new Promise(r => setTimeout(r, 1_100)); // one pulse
+        expect(ws.lastStatus()).toMatchObject({ displayId: 1, width: 1800, height: 1125, scale: 2 });
+        expect(s.updates.at(-1)).toMatchObject({ sourceWidth: 3600, sourceHeight: 2250 });
+        const n = s.updates.length;
+        await new Promise(r => setTimeout(r, 1_100)); // unchanged: nothing more
+        expect(s.updates.length).toBe(n);
+        ws.emit('close');
+        await settle();
+    });
 });

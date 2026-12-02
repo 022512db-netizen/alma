@@ -596,6 +596,25 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         if (resized) refitVideo(true);
     };
 
+    /**
+     * The shown display took another mode while the phone watched (a
+     * resolution picked in System Settings or BetterDisplay). The capture
+     * kept the old shape and fitted the new one into it, bars beside it,
+     * while the phone's taps and its pointer landed by the display's new
+     * size: the pointer on the phone and the Mac's drifted apart
+     * (Discord: fengweilin). The phone hears the new size and the video
+     * is sized for it.
+     */
+    const noteDisplayMode = () => {
+        if (windowMode() || phoneShown?.id === display.id) return;
+        const now = displayInfo(display.id);
+        if (now.id !== display.id) return; // gone: the next capture says
+        if (now.width === display.width && now.height === display.height && now.scale === display.scale) return;
+        display = now;
+        sendStatus();
+        refitVideo(true);
+    };
+
     /** The window is gone (closed, minimised, its app quit): back to the whole display. */
     const windowGone = () => {
         if (windowId === undefined) return;
@@ -1279,7 +1298,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         const shown = win ? { width: win.width, height: win.height, scale: displayInfo(win.displayId).scale } : display;
         return { w: Math.round(shown.width * (shown.scale || 1)), h: Math.round(shown.height * (shown.scale || 1)) };
     };
-    /** New limits for the running capture; `resized`: the window changed shape, and the capture is told its new size. */
+    /** New limits for the running capture; `resized`: the window (or the display) changed shape, and the capture is told its new size. */
     const refitVideo = (resized: boolean) => {
         if (!rtc) return;
         const src = videoSourceSize();
@@ -1290,7 +1309,6 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             rtc.update({ fps: l.fps, maxBitrate: l.maxBitrate });
             return;
         }
-        if (resized && !windowMode()) return;
         rtc.update({
             maxWidth: l.edge,
             maxHeight: l.edge,
@@ -1695,6 +1713,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
     };
     const pulse = () => {
         if (closed) return;
+        noteDisplayMode();
         const now = Date.now();
         const live = rtcConnected && rtcNative ? lastLive : null;
         send({
