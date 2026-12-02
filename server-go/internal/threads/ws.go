@@ -387,6 +387,7 @@ func (s *Service) dispatch(c *wshub.Client, st *clientState, id string, msg []by
 	}
 	cl := s.claim(msg)
 	if isSend {
+		cl.Repeat = s.sends.seen(key)
 		s.sends.take(key, cl.ID)
 	}
 	if st != nil && s.intercept(st, id, msg, cl) {

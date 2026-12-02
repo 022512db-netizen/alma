@@ -453,6 +453,10 @@ func (s *Service) claimOf(msg []byte) (threadID, decision string) {
 type claimRef struct {
 	ID, Decision, ThreadID string
 	Gid                    uint64
+	// Repeat: a send whose optimistic id was taken already (senddedupe.go),
+	// claimed on an idle thread. Its entry stays in Node, which finds the
+	// first send's row and drops it; written in Go it would be a second row.
+	Repeat bool
 }
 
 // queued is a client frame waiting behind a control served in Go.

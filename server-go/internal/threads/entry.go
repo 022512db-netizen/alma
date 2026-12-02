@@ -181,6 +181,10 @@ func (s *Service) entryClaim(msg []byte, cl claimRef, plugins *bool) *enteredRow
 	if cl.ID == "" || s.ctl == nil || !EntryClaimEnabled() {
 		return nil
 	}
+	if cl.Repeat {
+		log.Printf("[GoTurn] send %s on thread %s: entry stays in Node (a repeat send)", cl.ID, cl.ThreadID)
+		return nil
+	}
 	in := entryInputs{decision: cl.Decision, plugins: plugins}
 	// Node's held threads (G6a) are unknown until it reports them; with
 	// Node never up (the idle driver, localhub.go) it holds none.

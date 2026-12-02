@@ -33,6 +33,19 @@ export function sendOptimisticId(data: {
     return trimmed && trimmed.length <= 200 ? trimmed : null;
 }
 
+/**
+ * The earliest row (since a time) carrying a send's optimistic id, other than
+ * the row this very send wrote: the Go server's entry writes a claimed send's
+ * user row before the frame reaches Node, and that row, found here, dropped
+ * every plain send as its own repeat — the message sat there with no reply
+ * until Regenerate (Discord: lxcontract, imile_caleb; 0.4.1433–0.4.1441).
+ * Bound: thread id, since (ISO), optimistic id, the send's own row id or ''.
+ */
+export const OPTIMISTIC_ROW_SQL = `SELECT id FROM chat_messages
+ WHERE thread_id = ? AND timestamp >= ? AND (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.optimisticId') END) = ?
+ AND id != ?
+ ORDER BY timestamp ASC LIMIT 1`;
+
 /** How long a taken send is remembered: far past any client's resend window. */
 export const SEND_DEDUPE_TTL_MS = 30 * 60 * 1000;
 const SEND_DEDUPE_MAX = 5000;

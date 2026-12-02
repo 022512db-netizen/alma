@@ -19,6 +19,7 @@ import { TEMPORAL_INDEX_MIGRATION } from './references/temporalIndex';
 import { indexMessageTimeClues, TIME_CLUES_MIGRATION } from './references/timeClues';
 import { TEAM_TIME_CLUES_MIGRATION } from './references/teamTimeClues';
 import type { MobilePushDevice } from './mobile-push';
+import { OPTIMISTIC_ROW_SQL } from './send-dedupe';
 
 /** Raw row shapes for the reference tables (managed with prepared statements, not Drizzle). */
 export interface ReferenceLinkRow {
@@ -3870,16 +3871,14 @@ export class DatabaseService {
      * Only rows since `sinceIso`, through the (thread_id, timestamp) index: a
      * 14k-message thread is not scanned for a send that is seconds old.
      */
-    findRecentMessageByOptimisticId(threadId: string, optimisticId: string, sinceIso: string): ChatMessage | undefined {
+    findRecentMessageByOptimisticId(threadId: string, optimisticId: string, sinceIso: string, exceptId?: string): ChatMessage | undefined {
         const sqlite = this.getSqlite();
         if (!sqlite) throw new Error('Database not initialized');
+        // exceptId: the row this very send wrote already (Go's entry) is not
+        // proof of an earlier send (send-dedupe.ts).
         const row = sqlite
-            .prepare(
-                `SELECT id FROM chat_messages
-                 WHERE thread_id = ? AND timestamp >= ? AND (CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.optimisticId') END) = ?
-                 ORDER BY timestamp ASC LIMIT 1`
-            )
-            .get(threadId, sinceIso, optimisticId) as { id: string } | undefined;
+            .prepare(OPTIMISTIC_ROW_SQL)
+            .get(threadId, sinceIso, optimisticId, exceptId ?? '') as { id: string } | undefined;
         return row ? this.getMessageById(row.id) : undefined;
     }
 

@@ -20771,7 +20771,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // no run. The sender gets the original row again (send-dedupe.ts).
                 const optimisticId = typeof threadId === 'string' && threadId ? sendOptimisticId(payload.data) : null;
                 if (optimisticId) {
-                    if (this.answerDuplicateSend(threadId, optimisticId, reply)) {
+                    // Go's entry may have written this send's own row already
+                    // (it carries the optimistic id): that row is not a repeat.
+                    if (this.answerDuplicateSend(threadId, optimisticId, reply, goClaim?.entered?.saved.id)) {
                         claimOutcome = 'duplicate';
                         return;
                     }
@@ -20997,10 +20999,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
      * row is written. A taken send with no row on an idle thread wrote nothing
      * (an error answered in place): its resend runs.
      */
-    private answerDuplicateSend(threadId: string, optimisticId: string, reply: (msg: string) => void): boolean {
+    private answerDuplicateSend(threadId: string, optimisticId: string, reply: (msg: string) => void, enteredRowId?: string): boolean {
         let row: ChatMessage | undefined;
         try {
-            row = databaseService.findRecentMessageByOptimisticId(threadId, optimisticId, new Date(Date.now() - SEND_DEDUPE_TTL_MS).toISOString());
+            row = databaseService.findRecentMessageByOptimisticId(threadId, optimisticId, new Date(Date.now() - SEND_DEDUPE_TTL_MS).toISOString(), enteredRowId);
         } catch (err) {
             console.warn('[SendDedupe] row lookup failed:', err instanceof Error ? err.message : err);
         }
