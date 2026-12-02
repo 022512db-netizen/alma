@@ -6462,6 +6462,8 @@
         "placeFolders": "文件夹",
         "agent": "智能体",
         "agentDefault": "默认",
+        "model": "模型",
+        "modelPh": "默认 · 例如 opus",
         "name": "名称",
         "namePlaceholder": "0.5 版本",
         "autoRun": "自动运行待办",

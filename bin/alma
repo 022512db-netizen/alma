@@ -780,16 +780,16 @@ Usage:
   alma swarm add <name> --brief B      Swarm (inside a herdr chat): add a worker agent in its own chat; the first add makes you the coordinator. See: alma swarm help
   alma swarm post|read|wait|status     Talk on the swarm's board (@name wakes a member), read it, wait for a post, list members
   alma board                           Boards: coding tasks as cards, each run in its own herdr chat (counts per column)
-  alma board new <name> [--workspace W|--cwd D] [--agent A] [--parallel N] [--follow]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand)
+  alma board new <name> [--workspace W|--cwd D] [--agent A] [--model M] [--parallel N] [--follow]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand); --model: the model its chats' agent starts on
   alma board show <board>              Its cards by column: To do, In progress, Review, Done
   alma board card [<card>]             One card in full: its board, column, chat, history (no id: the card this herdr chat works on)
-  alma board add <board> <title> [--body B] [--attach FILE]… [--run]   Add a card to To do (--attach: images/files its chat gets by path; --run: start it now)
+  alma board add <board> <title> [--body B] [--agent A] [--model M] [--attach FILE]… [--run]   Add a card to To do (--attach: images/files its chat gets by path; --run: start it now)
   alma board move <card> <todo|doing|review|done> [--index N]   Move a card; into doing starts its chat
   alma board run <card> [--pane P]     Start a card now (a new chat, or continue free chat P)
   alma board send <card> <text>        Send a card's chat more work; the card goes back to In progress
-  alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd D] [--agent A] [--attach FILE]… [--detach ID]…
+  alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd D] [--agent A] [--model M] [--attach FILE]… [--detach ID]…
   alma board rm <card> | alma board delete <board>
-  alma board set <board> [--name N] [--workspace W] [--cwd D] [--agent A] [--parallel N] [--follow on|off]
+  alma board set <board> [--name N] [--workspace W] [--cwd D] [--agent A] [--model M] [--parallel N] [--follow on|off]
   alma personal                        Personal agent: main conversation, today's spend, waiting approvals
   alma personal dispatch [--title T] <task>   Hand a big job to its own work thread; its conclusion comes back here
   alma personal send <id> <message>    Add to, change or ask a job already handed off (it takes it at once, or picks the job up again)
@@ -5439,7 +5439,7 @@ Environment:
         };
         const placeOpts = () => {
             const o = {};
-            for (const k of ['workspace', 'cwd', 'agent']) {
+            for (const k of ['workspace', 'cwd', 'agent', 'model']) {
                 const v = flag(`--${k}`);
                 if (v !== undefined) o[k] = v;
             }
@@ -5455,7 +5455,7 @@ Environment:
             const parallel = flag('--parallel');
             const body = { ...placeOpts(), follow: has('--follow') || undefined, parallel: parallel !== undefined ? Number(parallel) : undefined, name: rest.join(' ').trim() };
             if (!body.name) {
-                console.error('Usage: alma board new "<name>" [--workspace W | --cwd DIR] [--agent claude|codex|pi] [--parallel N] [--follow]');
+                console.error('Usage: alma board new "<name>" [--workspace W | --cwd DIR] [--agent claude|codex|pi] [--model M] [--parallel N] [--follow]');
                 process.exit(1);
             }
             const { board } = await call('POST', '/api/boards', body);
@@ -5533,7 +5533,7 @@ Environment:
             const [boardQ, ...words] = rest;
             const title = words.join(' ').trim();
             if (!boardQ || !title) {
-                console.error('Usage: alma board add <board> "<title>" [--body "<what to do, and what done means>"] [--attach <file>]… [--run]');
+                console.error('Usage: alma board add <board> "<title>" [--body "<what to do, and what done means>"] [--agent A] [--model M] [--attach <file>]… [--run]');
                 process.exit(1);
             }
             const attach = files.length ? await upload(files) : undefined;
@@ -5583,7 +5583,7 @@ Environment:
             const opts = placeOpts();
             const card = rest[0];
             if (!card) {
-                console.error('Usage: alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd DIR] [--agent A] [--attach <file>]… [--detach <file id>]…');
+                console.error('Usage: alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd DIR] [--agent A] [--model M] [--attach <file>]… [--detach <file id>]…');
                 process.exit(1);
             }
             const attach = files.length ? await upload(files) : undefined;
@@ -5609,7 +5609,7 @@ Environment:
             const opts = placeOpts();
             const q = rest.join(' ').trim();
             if (!q) {
-                console.error('Usage: alma board set <board> [--name N] [--workspace W] [--cwd DIR] [--agent A] [--parallel N] [--follow on|off]');
+                console.error('Usage: alma board set <board> [--name N] [--workspace W] [--cwd DIR] [--agent A] [--model M] [--parallel N] [--follow on|off]');
                 process.exit(1);
             }
             const body = { ...opts, name, parallel: parallel !== undefined ? Number(parallel) : undefined };

@@ -99,7 +99,7 @@ func (a *App) bdOpenSettings() {
 	if bd == nil {
 		return
 	}
-	st.form = bdForm{name: bd.Name, place: bdPlaceOf(bd.Workspace, bd.Cwd), agent: bd.Agent, parallel: bd.Parallel, follow: bd.Follow}
+	st.form = bdForm{name: bd.Name, place: bdPlaceOf(bd.Workspace, bd.Cwd), agent: bd.Agent, model: bd.Model, parallel: bd.Parallel, follow: bd.Follow}
 	st.settings, st.newBoard = true, false
 }
 
@@ -121,12 +121,14 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 			return
 		}
 		ws, cwd := bdPlace(f.place)
-		body := map[string]any{"name": name, "workspace": ws, "cwd": cwd, "agent": f.agent, "parallel": f.parallel, "follow": f.follow}
+		model := strings.TrimSpace(f.model)
+		body := map[string]any{"name": name, "workspace": ws, "cwd": cwd, "agent": f.agent, "model": model, "parallel": f.parallel, "follow": f.follow}
 		f.busy, f.err = true, ""
 		if creating {
 			delete(body, "workspace")
 			delete(body, "cwd")
 			delete(body, "agent")
+			delete(body, "model")
 			if ws != "" {
 				body["workspace"] = ws
 			}
@@ -135,6 +137,9 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 			}
 			if f.agent != "" {
 				body["agent"] = f.agent
+			}
+			if model != "" {
+				body["model"] = model
 			}
 		}
 		method, path := http.MethodPost, bdPath()
@@ -189,6 +194,7 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 			a.bdPlaceField(c, p, "bd-place", f, false)
 			a.bdAdvanced(c, p, "bd-adv", &f.adv, func() {
 				bdAgentChips(c, p, "bd-agent", &f.agent)
+				bdModelField(c, p, "bd-model", &f.model)
 				was := 0
 				if bd := st.board(); bd != nil && !creating {
 					was = bd.Parallel
@@ -322,7 +328,7 @@ func (a *App) bdOpenCard(id string) {
 		return
 	}
 	st.detail, st.detFor = id, id
-	st.detForm = bdForm{name: cd.Title, body: cd.Body, place: bdPlaceOf(cd.Workspace, cd.Cwd), agent: cd.Agent}
+	st.detForm = bdForm{name: cd.Title, body: cd.Body, place: bdPlaceOf(cd.Workspace, cd.Cwd), agent: cd.Agent, model: cd.Model}
 	st.note, st.noteOn = "", false
 }
 
@@ -342,6 +348,9 @@ func (st *bdState) cardEdits(cd *bdCard) map[string]any {
 	}
 	if f.agent != cd.Agent {
 		m["agent"] = f.agent
+	}
+	if model := strings.TrimSpace(f.model); model != cd.Model {
+		m["model"] = model
 	}
 	return m
 }
@@ -477,6 +486,7 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 			a.bdAdvanced(c, p, "bd-det-adv", &f.adv, func() {
 				a.bdPlaceField(c, p, "bd-det-place", f, true)
 				bdAgentChips(c, p, "bd-det-agent", &f.agent)
+				bdModelField(c, p, "bd-det-model", &f.model)
 			})
 		})
 		g4DlgFooter(c, func() {

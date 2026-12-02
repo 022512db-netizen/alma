@@ -6485,6 +6485,8 @@
         "placeFolders": "Folders",
         "agent": "Agent",
         "agentDefault": "Default",
+        "model": "Model",
+        "modelPh": "Default · e.g. opus",
         "name": "Name",
         "namePlaceholder": "Release 0.5",
         "autoRun": "Auto-run To do",

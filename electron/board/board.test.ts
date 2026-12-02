@@ -134,6 +134,30 @@ describe('BoardService', () => {
         expect(changed).toContain(b.id);
     });
 
+    it("starts a card's chat on the card's model, else the board's while the card keeps the board's agent (Discord: minori)", async () => {
+        const b = board({ agent: 'claude', model: 'opus' });
+        expect(b.model).toBe('opus');
+        const plain = (await svc.addCard(b.id, { title: 'A' })).card;
+        const own = (await svc.addCard(b.id, { title: 'B', model: 'sonnet' })).card;
+        const other = (await svc.addCard(b.id, { title: 'C', agent: 'codex' })).card;
+        for (const c of [plain, own, other]) await svc.runCard(c.id, {});
+        expect(herdr.started.map(s => s.args)).toEqual([['--model', 'opus'], ['--model', 'sonnet'], undefined]);
+        expect(herdr.started[0].text).toContain('agent claude, model opus');
+        expect(herdr.started[2].text).not.toContain('model');
+        // Cleared with "": the board's again.
+        expect((await svc.updateCard(own.id, { model: '' })).card.model).toBeUndefined();
+        expect(() => svc.updateBoard(b.id, { model: 'opus --dangerously' })).toThrow(/model/);
+    });
+
+    it('continues a free chat with --pane on the model it already runs', async () => {
+        const b = board({ model: 'opus' });
+        const card = (await svc.addCard(b.id, { title: 'A' })).card;
+        herdr.panes.push({ pane_id: 'w1:p9', agent: 'claude', agent_status: 'idle' });
+        await svc.runCard(card.id, { pane: 'w1:p9' });
+        expect(herdr.started[0].args).toBeUndefined();
+        expect(herdr.started[0].text).not.toContain('model opus');
+    });
+
     it('puts a card that could not start back in To do with the error, and auto-run skips it until edited', async () => {
         const b = board({ parallel: 1 });
         herdr.failWith('herdr is not running');

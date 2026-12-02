@@ -29,6 +29,8 @@ export interface Board {
     workspace?: string;
     cwd?: string;
     agent?: BoardAgent;
+    /** The model its chats' agent starts on (`--model`); only for cards that keep the board's agent. */
+    model?: string;
     /** How many cards auto-run keeps in `doing` (DEFAULT_PARALLEL for a new board); 0 = cards start only by hand. */
     parallel: number;
     /** The personal agent follows the chats this board starts. */
@@ -78,6 +80,8 @@ export interface Card {
     workspace?: string;
     cwd?: string;
     agent?: BoardAgent;
+    /** The model its chat's agent starts on (`--model`), over the board's. */
+    model?: string;
     chat?: CardChat;
     lastReply?: string;
     error?: string;
@@ -119,6 +123,7 @@ const TICK_MS = 10_000;
 const REPLY_MAX = 1_500;
 const TITLE_MAX = 200;
 const HISTORY_MAX = 40;
+const MODEL_MAX = 100;
 
 interface SnapPane {
     pane_id: string;
@@ -241,6 +246,20 @@ function agentOf(v: unknown): BoardAgent | null | undefined {
     return a as BoardAgent | null | undefined;
 }
 
+/** A model name for the agent's `--model`: one word ("opus", "gpt-5.5"), "" or null clears it. */
+function modelOf(v: unknown): string | null | undefined {
+    const m = optional(v, 'model');
+    if (m && (m.length > MODEL_MAX || /\s/.test(m))) throw new BoardError(400, 'bad_request', 'model is one name, such as opus or gpt-5.5');
+    return m;
+}
+
+/** The model a card's new chat starts on: the card's, else the board's while the card runs the board's agent. */
+export function cardModel(card: Pick<Card, 'agent' | 'model'>, board?: Pick<Board, 'agent' | 'model'>): string | undefined {
+    if (card.model) return card.model;
+    if (card.agent && card.agent !== board?.agent) return undefined;
+    return board?.model;
+}
+
 function columnOf(v: unknown): Column | undefined {
     if (v === undefined) return undefined;
     if (typeof v !== 'string' || !(COLUMNS as readonly string[]).includes(v)) throw new BoardError(400, 'bad_request', `column is one of ${COLUMNS.join(', ')}`);
@@ -298,11 +317,11 @@ const SIBLINGS_MAX = 15;
  * `cards` is the board's cards (this one included); `column` is where the card stands once its chat starts.
  */
 export function cardPrompt(
-    card: Pick<Card, 'id' | 'title' | 'body' | 'workspace' | 'cwd' | 'agent' | 'attachments'>,
-    board: Pick<Board, 'id' | 'name' | 'workspace' | 'cwd' | 'agent' | 'parallel'>,
+    card: Pick<Card, 'id' | 'title' | 'body' | 'workspace' | 'cwd' | 'agent' | 'model' | 'attachments'>,
+    board: Pick<Board, 'id' | 'name' | 'workspace' | 'cwd' | 'agent' | 'model' | 'parallel'>,
     cards: Pick<Card, 'id' | 'title' | 'column'>[],
     column: Column,
-    run: { workspace?: string; cwd?: string; agent?: string } = {}
+    run: { workspace?: string; cwd?: string; agent?: string; model?: string } = {}
 ): string {
     const q = (s: string) => `"${s.replace(/\s+/g, ' ').trim()}"`;
     const lines = [
@@ -313,7 +332,8 @@ export function cardPrompt(
     const workspace = run.workspace ?? card.workspace ?? board.workspace;
     const cwd = run.cwd ?? card.cwd ?? board.cwd;
     const agent = run.agent ?? card.agent ?? board.agent;
-    const where = [workspace && `workspace ${workspace}`, cwd && `folder ${cwd}`, agent && `agent ${agent}`].filter(Boolean);
+    const model = run.model ?? cardModel(card, board);
+    const where = [workspace && `workspace ${workspace}`, cwd && `folder ${cwd}`, agent && `agent ${agent}`, model && `model ${model}`].filter(Boolean);
     if (where.length) lines.push(`It runs in: ${where.join(', ')}.`);
     const others = cards.filter(c => c.id !== card.id && c.column !== 'done');
     if (others.length) {
@@ -532,6 +552,7 @@ export class BoardService {
         setOptional(board, 'workspace', optional(input.workspace, 'workspace'));
         setOptional(board, 'cwd', optional(input.cwd, 'cwd'));
         setOptional(board, 'agent', agentOf(input.agent));
+        setOptional(board, 'model', modelOf(input.model));
         if (input.parallel !== undefined) {
             const n = Number(input.parallel);
             if (!Number.isInteger(n) || n < 0 || n > 20) throw new BoardError(400, 'bad_request', 'parallel is a whole number from 0 to 20');
@@ -577,6 +598,7 @@ export class BoardService {
         setOptional(card, 'workspace', optional(input.workspace, 'workspace'));
         setOptional(card, 'cwd', optional(input.cwd, 'cwd'));
         setOptional(card, 'agent', agentOf(input.agent));
+        setOptional(card, 'model', modelOf(input.model));
         this.log(card, { event: 'created', to: card.column });
         this.claim(card, this.staged(card, idList(input.attach, 'attach')));
         this.cards.push(card);
@@ -608,6 +630,7 @@ export class BoardService {
         setOptional(card, 'workspace', optional(input.workspace, 'workspace'));
         setOptional(card, 'cwd', optional(input.cwd, 'cwd'));
         setOptional(card, 'agent', agentOf(input.agent));
+        setOptional(card, 'model', modelOf(input.model));
         // Edited or moved by the person: an old start error is theirs to retry.
         delete card.error;
         card.updatedAt = nowIso();
@@ -717,8 +740,10 @@ export class BoardService {
             if (!host.online()) return fail('herdr is not running');
             const task = taskText(card);
             const agent = card.agent ?? board?.agent;
+            // A chat that is already open (--pane) keeps the model it runs on.
+            const model = opts.pane ? undefined : cardModel(card, board);
             const prompt = board
-                ? cardPrompt(card, board, this.cardsOf(board.id), 'doing', opts.pane ? {} : { workspace, cwd, agent })
+                ? cardPrompt(card, board, this.cardsOf(board.id), 'doing', opts.pane ? { model: '' } : { workspace, cwd, agent, model })
                 : task;
             const result = await host.start(
                 {
@@ -727,6 +752,7 @@ export class BoardService {
                     workspace: opts.pane ? undefined : workspace,
                     cwd: opts.pane ? undefined : cwd,
                     agent,
+                    ...(model ? { args: ['--model', model] } : {}),
                     title: clip(card.title, 60),
                     thread_id: this.followThread(card, from),
                 },

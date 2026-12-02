@@ -40,7 +40,7 @@ alma board add "Alma 0.5" "Match the mock" --body "…" --attach ~/Desktop/mock.
 - One card = one task a coding agent can finish on its own. Split a big ask into cards that don't step on each other (different files or features); keep dependent steps in one card, or add the later card after the earlier one is done.
 - Write the body so it stands alone: the agent in that chat does not see this conversation. Say what to change, the constraints, and what done means.
 - A card added to a board with auto-run on starts at once (top of To do first), so order the cards before adding them, and add a dependent card only after the one it needs is done. To lay out cards without starting them, `alma board set "<board>" --parallel 0` first (auto-run off), then turn it back on with `--parallel 5`.
-- `--parallel N` caps how many run at once (default 5). Lower it only when the user asks, or when the cards would edit the same files in one checkout. Leave `--agent` out unless the user asked for one.
+- `--parallel N` caps how many run at once (default 5). Lower it only when the user asks, or when the cards would edit the same files in one checkout. Leave `--agent` out unless the user asked for one, and `--model` too: add `--model <name>` (on `board new`/`set` for every card, on `board add`/`edit` for one) only when the user named a model; a card's own `--agent` other than the board's drops the board's model. A chat that is already open keeps its model.
 
 ## Moving cards
 

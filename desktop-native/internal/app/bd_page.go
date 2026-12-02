@@ -533,6 +533,9 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 		if f.agent != "" {
 			body["agent"] = f.agent
 		}
+		if model := strings.TrimSpace(f.model); model != "" {
+			body["model"] = model
+		}
 		f.busy = true
 		a.bdMutate(http.MethodPost, bdPath(st.boardID, "cards"), body, func(_ *bdCard, _ string, err error) {
 			f.busy = false
@@ -540,8 +543,8 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 				f.err = err.Error()
 				return
 			}
-			adv, place, agent := f.adv, f.place, f.agent
-			*f = bdForm{adv: adv, place: place, agent: agent} // the next card goes to the same place
+			adv, place, agent, model := f.adv, f.place, f.agent, f.model
+			*f = bdForm{adv: adv, place: place, agent: agent, model: model} // the next card goes to the same place
 			f.err = ""
 			st.adding = true
 		})
@@ -570,6 +573,7 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 		a.bdAdvanced(c, p, "bd-add-adv", &f.adv, func() {
 			a.bdPlaceField(c, p, "bd-add-place", f, true)
 			bdAgentChips(c, p, "bd-add-agent", &f.agent)
+			bdModelField(c, p, "bd-add-model", &f.model)
 		})
 		if f.err != "" {
 			g4Xs(c, f.err, p.Destructive)
@@ -737,6 +741,15 @@ func (a *App) bdPickFolder(v *string) {
 			a.update(func() { *v = path })
 		}
 	}()
+}
+
+// bdModelField is the model the agent starts on (its --model), as typed:
+// empty is the agent's own default.
+func bdModelField(c *ui.Context, p *theme.Palette, key string, v *string) {
+	ui.Column(c.Key(key)).FillWidth().Gap(4.875).Children(func() {
+		bdFieldLabel(c, p, i18n.T("board.model", "Model"))
+		g3Input(c.Key(key+"-in"), p, v, i18n.T("board.modelPh", "Default · e.g. opus"))
+	})
 }
 
 // bdAgentChips picks the agent: the setting's (none), or one of the

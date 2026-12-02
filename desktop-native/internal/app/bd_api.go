@@ -44,6 +44,7 @@ type bdBoard struct {
 	Workspace string   `json:"workspace"`
 	Cwd       string   `json:"cwd"`
 	Agent     string   `json:"agent"`
+	Model     string   `json:"model"`
 	Parallel  int      `json:"parallel"`
 	Follow    bool     `json:"follow"`
 	Counts    bdCounts `json:"counts"`
@@ -70,6 +71,7 @@ type bdCard struct {
 	Workspace  string  `json:"workspace"`
 	Cwd        string  `json:"cwd"`
 	Agent      string  `json:"agent"`
+	Model      string  `json:"model"`
 	Chat       *bdChat `json:"chat"`
 	NeedsYou   bool    `json:"needsYou"`
 	LastReply  string  `json:"lastReply"`
@@ -87,6 +89,7 @@ type bdCard struct {
 // folder, as one field.
 type bdForm struct {
 	name, body, place, agent string
+	model                    string // the agent's --model; "" = its own default
 	parallel                 int
 	follow                   bool
 	adv                      bool // Advanced unfolded
