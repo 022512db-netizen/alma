@@ -559,7 +559,9 @@ func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
 	// one hairline, the open section a white row (no floating card, no shadow).
 	card := ui.Column(c).Width(swSidebarW).Shrink(0).Background(p.Sidebar).BorderWidth(0, 0.5, 0, 0).BorderColor(p.Border)
 	card.Children(func() {
-		drag := ui.Row(c).Height(39).Shrink(0).DragWindow().Justify(ui.End).AlignItems(ui.Center).Padding(0, sgStep12, 0, 0)
+		// The main window's title strip height: at 39 the search field sat
+		// 7pt under the traffic lights ("这个间距太小了").
+		drag := ui.Row(c).Height(topBarH).Shrink(0).DragWindow().Justify(ui.End).AlignItems(ui.Center).Padding(0, sgStep12, 0, 0)
 		if a.rcRemote() { // whose settings these are (rc_settings.go)
 			drag.Children(func() {
 				ui.Text(c, a.rcHostName()).FontSize(textXs).LineHeight(lhXs).FontWeight(500).
