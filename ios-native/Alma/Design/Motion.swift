@@ -256,6 +256,17 @@ extension View {
         }
     }
 
+    /// A conversation scrolled with an iPad's trackpad: content slides
+    /// under a pointer that stays put, and every button in a row (each
+    /// folded "Ran N commands" line, a cite, a copy button) took the
+    /// pointer's automatic hover effect as it passed under it — a hit test
+    /// and a highlight animation per row per frame, so trackpad scrolling
+    /// stuttered where a finger's didn't (Discord: Ian). Rows answer the
+    /// pointer's click as before; they no longer light up as it passes.
+    func trackpadScrollable() -> some View {
+        hoverEffectDisabled()
+    }
+
     /// The conversation: a soft edge at the top. The header is floating
     /// glass (a title capsule and circle buttons), so the rows blur out
     /// progressively under it, the way Amp's do, with no band behind it.

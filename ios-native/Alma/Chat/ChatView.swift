@@ -862,6 +862,7 @@ struct ChatView: View {
                 // way they do in Messages, instead of a blurred band that
                 // took the last lines of the conversation.
                 .chatScrollEdges(bottom: false)
+                .trackpadScrollable()
                 .background(Theme.Personal.page.ignoresSafeArea())
                 .overlay {
                     // Empty states sit in the middle of the reading area, not

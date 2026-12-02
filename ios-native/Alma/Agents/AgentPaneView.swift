@@ -1387,6 +1387,7 @@ private struct AgentChatView: View {
             // A tap on the conversation puts the keyboard away, as in Alma's own chats.
             .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
             .chatScrollEdges(bottom: false)
+            .trackpadScrollable()
             .onRestPastEnd { proxy.scrollTo("bottom", anchor: .bottom) }
             // A sent message's wave runs up through the rows from the composer.
             .sendRippleHost(ripple)
