@@ -1021,6 +1021,8 @@ struct TerminalGrid: View {
     let lines: [AttributedString]
     let fontSize: CGFloat
     let columns: Int
+    /// While typing, a long press is the arrow keys' (AgentScreenView), not a copy's.
+    var selectable = true
 
     var body: some View {
         let font = TerminalFont.current.uiFont(size: fontSize)
@@ -1038,7 +1040,14 @@ struct TerminalGrid: View {
             }
         }
         .frame(minWidth: CGFloat(columns) * TerminalCells.cell(font), alignment: .leading)
-        .textSelection(.enabled)
+        .modifier(Selectable(on: selectable))
+    }
+
+    private struct Selectable: ViewModifier {
+        let on: Bool
+        func body(content: Content) -> some View {
+            if on { content.textSelection(.enabled) } else { content.textSelection(.disabled) }
+        }
     }
 
     /// A line's cell backgrounds, painted the full height of the row. Text
@@ -1219,6 +1228,40 @@ final class AgentScreenFeed {
     /// Whether the socket has spoken yet; read by its watchdog.
     @MainActor private final class Heard { var value = false }
 
+    /// The rows above the keyboard, asked of the Mac while it is up: the
+    /// pane is that tall while the phone types, so an agent draws its lists
+    /// (omp's /model) where the phone can see them, and it gets its own
+    /// size back when the keyboard goes (Orz_C on X). Nil: nothing asked.
+    @ObservationIgnored private var asked: (cols: Int, rows: Int)?
+    /// The pane's rows before the phone asked: it is never asked to grow.
+    @ObservationIgnored private var ownRows: Int?
+    /// The screen socket while it is open, to ask on.
+    @ObservationIgnored private var live: (any BackendSocket)?
+
+    private static func sizeMessage(_ size: (cols: Int, rows: Int)) -> String {
+        let m: JSONValue = ["type": "size", "cols": .number(Double(size.cols)), "rows": .number(Double(size.rows)), "typing": true]
+        return m.text
+    }
+
+    /// The keyboard is up with `rows` of the screen above it, or down (nil).
+    func askRows(_ rows: Int?) async {
+        var want: (cols: Int, rows: Int)?
+        if let rows {
+            guard let c = cols, let own = ownRows ?? self.rows else { return }
+            want = rows >= own ? nil : (c, max(2, rows))
+        }
+        if want?.cols == asked?.cols, want?.rows == asked?.rows { return }
+        let had = asked
+        asked = want
+        if let want {
+            if had == nil { ownRows = self.rows }
+            try? await live?.send(text: Self.sizeMessage(want))
+        } else {
+            ownRows = nil
+            if had != nil { try? await live?.send(text: #"{"type":"release"}"#) }
+        }
+    }
+
     func run(_ agents: AgentsModel, paneID: String) async {
         // Something on screen right away, whichever way the rest arrives.
         await poll(agents, paneID: paneID, size: true)
@@ -1267,9 +1310,13 @@ final class AgentScreenFeed {
             if !heard.value { await s.close() }
         }
         defer {
+            if live === s { live = nil }
             watchdog.cancel()
             Task { await s.close() }
         }
+        live = s
+        // A socket that dropped gave the size back: ask again.
+        if let asked { try? await s.send(text: Self.sizeMessage(asked)) }
         var seq = 0.0
         for await m in s.messages {
             if Task.isCancelled { break }
@@ -1417,9 +1464,9 @@ struct AgentScreenView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     let font = TerminalFont.current.uiFont(size: shownSize)
                     if widthMode == .reflow {
-                        TerminalGrid(lines: feed.styled(paneColumns: columns, phoneColumns: phoneColumns, font: font, scheme: scheme), fontSize: shownSize, columns: phoneColumns)
+                        TerminalGrid(lines: feed.styled(paneColumns: columns, phoneColumns: phoneColumns, font: font, scheme: scheme), fontSize: shownSize, columns: phoneColumns, selectable: !stripShown)
                     } else {
-                        TerminalGrid(lines: feed.styled(paneColumns: columns, phoneColumns: nil, font: font, scheme: scheme), fontSize: shownSize, columns: columns)
+                        TerminalGrid(lines: feed.styled(paneColumns: columns, phoneColumns: nil, font: font, scheme: scheme), fontSize: shownSize, columns: columns, selectable: !stripShown)
                     }
                     Color.clear.frame(width: 1, height: 1).id("end")
                 }
@@ -1430,12 +1477,23 @@ struct AgentScreenView: View {
             // Reading back up while typing keeps the keyboard. A tap on the
             // screen brings it up or puts it away, as in a terminal app.
             .scrollDismissesKeyboard(.never)
-            .onTapGesture { keyboardUp.toggle() }
+            // A double tap is Tab, as in Termius (Orz_C on X).
+            .onTapGesture(count: 2) {
+                guard !arrowJustEnded else { return }
+                Haptics.selection()
+                press(["tab"])
+            }
+            .onTapGesture {
+                guard !arrowJustEnded else { return }
+                keyboardUp.toggle()
+            }
             // A program that scrolls itself has nothing above its screen to
             // read back: the swipe turns its wheel instead. Sideways still
-            // pans a screen kept at the pane's width.
-            .scrollDisabled(feed.wheel && widthMode != .original)
+            // pans a screen kept at the pane's width. A slide after a hold
+            // is the arrow keys', and the screen stays put under it.
+            .scrollDisabled(arrowing || (feed.wheel && widthMode != .original))
             .simultaneousGesture(wheelDrag, including: feed.wheel ? .all : .subviews)
+            .simultaneousGesture(arrowDrag, including: stripShown ? .all : .subviews)
             .onChange(of: feed.lineCount) { _, _ in
                 if feed.history == nil { proxy.scrollTo("end", anchor: .bottomLeading) }
             }
@@ -1466,10 +1524,50 @@ struct AgentScreenView: View {
 
     /// How far the finger has gone in turns already sent.
     @State private var wheelSent: CGFloat = 0
+    /// A hold went off while typing: the finger's slide is arrow keys.
+    @State private var arrowing = false
+    /// Where the finger was at the last arrow sent, from where it held.
+    @State private var arrowSent: CGSize = .zero
+    @State private var arrowEnded = Date.distantPast
+    /// The lift that ends a hold is no tap.
+    private var arrowJustEnded: Bool { arrowing || Date.now.timeIntervalSince(arrowEnded) < 0.35 }
+
+    /// While typing: hold until the tick, then slide, and each step of the
+    /// finger is an arrow key that way (Termius; Orz_C on X).
+    private var arrowDrag: some Gesture {
+        LongPressGesture(minimumDuration: 0.45)
+            .sequenced(before: DragGesture(minimumDistance: 0))
+            .onChanged { value in
+                guard case .second(true, let drag) = value else { return }
+                if !arrowing {
+                    arrowing = true
+                    arrowSent = .zero
+                    Haptics.impact(.medium)
+                }
+                guard let t = drag?.translation else { return }
+                let step: CGFloat = 22
+                var o = arrowSent
+                var keys: [String] = []
+                while t.width - o.width >= step { keys.append("right"); o.width += step }
+                while o.width - t.width >= step { keys.append("left"); o.width -= step }
+                while t.height - o.height >= step { keys.append("down"); o.height += step }
+                while o.height - t.height >= step { keys.append("up"); o.height -= step }
+                arrowSent = o
+                guard !keys.isEmpty else { return }
+                Haptics.selection()
+                press(keys)
+            }
+            .onEnded { _ in
+                if arrowing { arrowEnded = .now }
+                arrowing = false
+                arrowSent = .zero
+            }
+    }
 
     private var wheelDrag: some Gesture {
         DragGesture(minimumDistance: 10)
             .onChanged { v in
+                guard !arrowing else { return }
                 guard abs(v.translation.height) >= abs(v.translation.width) || wheelSent != 0 else { return }
                 // A turn per line and a half: what a notch moves Claude
                 // Code's transcript, so the text keeps up with the finger.
@@ -1599,6 +1697,15 @@ struct AgentScreenView: View {
         }
         .task(id: pane.id) { await feed.run(agents, paneID: pane.id) }
         .task(id: pane.id) { await feed.watchWheel(agents, paneID: pane.id) }
+        // While typing, the pane is as tall as the rows above the keyboard,
+        // so the agent draws its lists (omp's /model) in sight; it gets its
+        // own height back when the keyboard goes (AgentScreenFeed.askRows).
+        .task(id: [rowsAbove ?? -1, feed.cols ?? -1]) {
+            // The keyboard slides in: ask once it settles.
+            if rowsAbove != nil { try? await Task.sleep(for: .milliseconds(200)) }
+            guard !Task.isCancelled else { return }
+            await feed.askRows(rowsAbove)
+        }
         .task {
             // After the switch's transition: focus asked for mid-transition
             // is dropped.
@@ -1611,6 +1718,14 @@ struct AgentScreenView: View {
     /// The strip is up with the phone's keyboard; a hardware keyboard has
     /// its keys.
     private var stripShown: Bool { keyboardUp && (!hardwareKeyboard || softKeyboard) }
+
+    /// The screen's rows above the phone's keyboard while it is up; nil with it away.
+    private var rowsAbove: Int? {
+        guard stripShown, viewport.height > 0 else { return nil }
+        let line = TerminalFont.current.uiFont(size: shownSize).lineHeight
+        guard line > 0 else { return nil }
+        return max(2, Int((viewport.height - Self.inset * 2) / line))
+    }
 
     /// A symbol key on the strip: typed like any character, so Backspace
     /// takes it back the same way.

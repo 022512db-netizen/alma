@@ -33,9 +33,13 @@ export const RESIZE_NUDGE_DELAYS_MS = [40, 150, 400];
 /**
  * The grid a viewer asks the pane to have, from a message it sent on the
  * screen socket: `{"type":"size","cols":C,"rows":R}`; null for anything else.
+ * `"typing":true` marks a phone's ask while its keyboard is up: the pane is
+ * that tall only while the phone types, and gets its size back after
+ * (`{"type":"release"}`, or the socket closing). Orz_C on X: with the pane
+ * at the Mac's height, the agent drew its model list under the keyboard.
  */
-export function screenSizeRequest(message: string): { cols: number; rows: number } | null {
-    let m: { type?: unknown; cols?: unknown; rows?: unknown };
+export function screenSizeRequest(message: string): { cols: number; rows: number; typing?: boolean } | null {
+    let m: { type?: unknown; cols?: unknown; rows?: unknown; typing?: unknown };
     try {
         m = JSON.parse(message);
     } catch {
@@ -43,7 +47,17 @@ export function screenSizeRequest(message: string): { cols: number; rows: number
     }
     if (!m || m.type !== 'size') return null;
     const ok = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 2 && n <= 1000;
-    return ok(m.cols) && ok(m.rows) ? { cols: m.cols, rows: m.rows } : null;
+    if (!ok(m.cols) || !ok(m.rows)) return null;
+    return m.typing === true ? { cols: m.cols, rows: m.rows, typing: true } : { cols: m.cols, rows: m.rows };
+}
+
+/** Whether a viewer let go of the size it asked for while typing. */
+export function screenReleaseRequest(message: string): boolean {
+    try {
+        return (JSON.parse(message) as { type?: unknown } | null)?.type === 'release';
+    } catch {
+        return false;
+    }
 }
 
 export type HerdrScreenEnd = { type: 'closed'; reason: string };

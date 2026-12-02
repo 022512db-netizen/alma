@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HerdrRpcError, type HerdrClient } from './client';
-import { HerdrScreenStream, screenSizeRequest, type HerdrScreenEnd, type HerdrScreenMessage } from './screen';
+import { HerdrScreenStream, screenReleaseRequest, screenSizeRequest, type HerdrScreenEnd, type HerdrScreenMessage } from './screen';
 
 /** A herdr that shows `screens` in turn (the last one repeats) in a 120×40 pane. */
 function fakeClient(screens: (string | Error)[], size = { width: 120, height: 40 }): Pick<HerdrClient, 'call'> & { calls: string[] } {
@@ -151,6 +151,13 @@ describe('screen size requests', () => {
         expect(screenSizeRequest('{"type":"size","cols":132,"rows":41}')).toEqual({ cols: 132, rows: 41 });
         for (const m of ['', 'size', '{"type":"size","cols":132}', '{"type":"size","cols":1.5,"rows":40}', '{"type":"size","cols":0,"rows":40}', '{"type":"size","cols":80,"rows":5000}', '{"type":"keys","cols":80,"rows":24}', 'null'])
             expect(screenSizeRequest(m)).toBeNull();
+    });
+
+    it("reads a typing phone's size, and its letting go", () => {
+        expect(screenSizeRequest('{"type":"size","cols":132,"rows":18,"typing":true}')).toEqual({ cols: 132, rows: 18, typing: true });
+        expect(screenSizeRequest('{"type":"size","cols":132,"rows":18,"typing":"yes"}')).toEqual({ cols: 132, rows: 18 });
+        expect(screenReleaseRequest('{"type":"release"}')).toBe(true);
+        for (const m of ['', 'release', '{"type":"size","cols":80,"rows":24}', 'null']) expect(screenReleaseRequest(m)).toBe(false);
     });
 
     it('reads the size again with the next read after a resize, not eight ticks later', async () => {

@@ -508,6 +508,9 @@ export class HerdrCoreClient {
             get ended() {
                 return stage === 'over';
             },
+            get size() {
+                return { ...want };
+            },
         };
     }
 }
@@ -517,4 +520,6 @@ export interface HerdrCoreHold {
     resize(cols: number, rows: number): void;
     close(): void;
     readonly ended: boolean;
+    /** The size it holds the terminal at. */
+    readonly size: { cols: number; rows: number };
 }

@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -90,6 +91,7 @@ import kotlinx.coroutines.withContext
 import me.yetone.alma.artifacts.TerminalFont
 import me.yetone.alma.design.*
 import me.yetone.alma.networking.Backend
+import me.yetone.alma.networking.BackendSocket
 import me.yetone.alma.relay.SocketMessage
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
@@ -1034,7 +1036,7 @@ object AgentScreenPrefs {
 /** Terminal output on a fixed grid: lines never wrap, and every character
  *  keeps its column, so boxes and TUIs look as they do on the Mac. */
 @Composable
-fun TerminalGrid(raw: String, fontSize: Float, columns: Int) {
+fun TerminalGrid(raw: String, fontSize: Float, columns: Int, selectable: Boolean = true) {
     val measurer = rememberTextMeasurer()
     val family = TerminalFont.current.fontFamily
     val colors = ansiColors()
@@ -1047,7 +1049,7 @@ fun TerminalGrid(raw: String, fontSize: Float, columns: Int) {
     // A Text per line, not one for the screen: a frame usually changes a
     // line or two, and only those are laid out again. One Text for a whole
     // Claude Code screen was laid out again on every pushed frame.
-    SelectionContainer {
+    val grid = @Composable {
         Column(Modifier.widthIn(min = cellDp * columns)) {
             lines.forEachIndexed { i, line ->
                 key(i) {
@@ -1056,6 +1058,8 @@ fun TerminalGrid(raw: String, fontSize: Float, columns: Int) {
             }
         }
     }
+    // While typing, a long press is the arrow keys' (AgentScreenView), not a selection's.
+    if (selectable) SelectionContainer { grid() } else grid()
 }
 
 /** Splits styled text at its line breaks; an empty line keeps a space so
@@ -1164,6 +1168,43 @@ class AgentScreenFeed {
         }
     }
 
+    /** The rows above the keyboard, asked of the Mac while it is up: the
+     *  pane is that tall while the phone types, so an agent draws its lists
+     *  (omp's /model) where the phone can see them, and it gets its own
+     *  size back when the keyboard goes (Orz_C on X). Null: nothing asked. */
+    private var asked: Pair<Int, Int>? = null
+    /** The pane's rows before the phone asked: it is never asked to grow. */
+    private var ownRows: Int? = null
+    /** The screen socket while it is open, to ask on. */
+    private var live: BackendSocket? = null
+
+    private fun sizeMessage(size: Pair<Int, Int>): String =
+        JsonValue.of("type" to "size", "cols" to size.first, "rows" to size.second, "typing" to true).text
+
+    private suspend fun say(s: BackendSocket, text: String) {
+        try { s.send(text) } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
+    }
+
+    /** The keyboard is up with `rows` of the screen above it, or down (null). */
+    suspend fun askRows(rows: Int?) {
+        val want = if (rows == null) null else {
+            val c = cols ?: return
+            val own = ownRows ?: this.rows ?: return
+            if (rows >= own) null else c to max(2, rows)
+        }
+        if (want == asked) return
+        val had = asked
+        asked = want
+        val s = live
+        if (want == null) {
+            ownRows = null
+            if (had != null && s != null) say(s, JsonValue.of("type" to "release").text)
+        } else {
+            if (had == null) ownRows = this.rows
+            if (s != null) say(s, sizeMessage(want))
+        }
+    }
+
     /** Back at the bottom: the live screen again. */
     fun dropHistory() {
         history = null
@@ -1245,6 +1286,9 @@ class AgentScreenFeed {
             delay(6_000)
             if (!heard) withContext(Dispatchers.IO) { runCatching { s.close() } }
         }
+        live = s
+        // A socket that dropped gave the size back: ask again.
+        asked?.let { say(s, sizeMessage(it)) }
         try {
             var seq = 0.0
             for (m in s.messages) {
@@ -1267,6 +1311,7 @@ class AgentScreenFeed {
             throw e
         } catch (_: Throwable) {
         } finally {
+            if (live === s) live = null
             watchdog.cancel()
             withContext(NonCancellable + Dispatchers.IO) { runCatching { s.close() } }
         }
@@ -1486,6 +1531,21 @@ fun AgentScreenView(
     // (no keyboard on screen) has them, so the screen keeps the room.
     val stripShown = keyboardUp && WindowInsets.isImeVisible
     val currentStripShown by rememberUpdatedState(stripShown)
+    val pressKeys by rememberUpdatedState<(List<String>) -> Unit>({ press(it) })
+
+    // While typing, the pane is as tall as the rows above the keyboard, so
+    // the agent draws its lists (omp's /model) in sight; it gets its own
+    // height back when the keyboard goes (AgentScreenFeed.askRows).
+    val lineHeightPx = remember(shownSize, family) {
+        measurer.measure("M", terminalFace(shownSize.toFloat())).size.height
+    }
+    val rowsAbove = if (stripShown && viewport.height > 0 && lineHeightPx > 0)
+        max(2, ((viewport.height - insetPx * 2) / lineHeightPx).toInt()) else null
+    LaunchedEffect(rowsAbove, feed.cols) {
+        // The keyboard slides in a frame at a time: ask once it settles.
+        if (rowsAbove != null) delay(200)
+        feed.askRows(rowsAbove)
+    }
 
     fun hideKeyboard() {
         keyboard?.hide()
@@ -1593,7 +1653,56 @@ fun AgentScreenView(
                     .onSizeChanged { viewport = it }
                     // Reading back up keeps the keyboard; a tap brings it up or
                     // puts it away, as in a terminal app.
-                    .pointerInput(Unit) { detectTapGestures { if (currentStripShown) hideKeyboard() else showKeyboard() } }
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            // A double tap is Tab, as in Termius (Orz_C on X).
+                            onDoubleTap = {
+                                Haptics.selection()
+                                pressKeys(listOf("tab"))
+                            },
+                            onTap = { if (currentStripShown) hideKeyboard() else showKeyboard() },
+                        )
+                    }
+                    // While typing: hold until the tick, then slide, and each
+                    // step of the finger is an arrow key that way (Termius).
+                    .pointerInput(stripShown) {
+                        if (!stripShown) return@pointerInput
+                        val step = 22.dp.toPx()
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            var at = down.position
+                            val early = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                while (true) {
+                                    val e = awaitPointerEvent(PointerEventPass.Initial)
+                                    if (e.changes.size > 1) return@withTimeoutOrNull true
+                                    val c = e.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
+                                    if (!c.pressed) return@withTimeoutOrNull true
+                                    at = c.position
+                                    // Moved first: a scroll, not a hold.
+                                    if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) return@withTimeoutOrNull true
+                                }
+                                @Suppress("UNREACHABLE_CODE") false
+                            }
+                            if (early != null) return@awaitEachGesture
+                            Haptics.impact(Haptics.Impact.Medium)
+                            var origin = at
+                            while (true) {
+                                val e = awaitPointerEvent(PointerEventPass.Initial)
+                                val c = e.changes.firstOrNull { it.id == down.id }
+                                e.changes.forEach { it.consume() }
+                                if (c == null || !c.pressed) break
+                                val keys = mutableListOf<String>()
+                                while (c.position.x - origin.x >= step) { keys += "right"; origin = origin.copy(x = origin.x + step) }
+                                while (origin.x - c.position.x >= step) { keys += "left"; origin = origin.copy(x = origin.x - step) }
+                                while (c.position.y - origin.y >= step) { keys += "down"; origin = origin.copy(y = origin.y + step) }
+                                while (origin.y - c.position.y >= step) { keys += "up"; origin = origin.copy(y = origin.y - step) }
+                                if (keys.isNotEmpty()) {
+                                    Haptics.selection()
+                                    pressKeys(keys)
+                                }
+                            }
+                        }
+                    }
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
@@ -1650,9 +1759,9 @@ fun AgentScreenView(
                     val shownText = feed.shown
                     if (widthMode == TerminalWidthMode.Reflow) {
                         val text = remember(shownText, columns, phoneColumns) { TerminalReflow.reflow(shownText, columns, phoneColumns) }
-                        TerminalGrid(text, shownSize.toFloat(), phoneColumns)
+                        TerminalGrid(text, shownSize.toFloat(), phoneColumns, selectable = !stripShown)
                     } else {
-                        TerminalGrid(shownText, shownSize.toFloat(), columns)
+                        TerminalGrid(shownText, shownSize.toFloat(), columns, selectable = !stripShown)
                     }
                 }
             }

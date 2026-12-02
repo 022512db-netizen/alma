@@ -18,7 +18,7 @@ import { buildFileTreeShared, getFileContent } from '../fileWatcher';
 import { HerdrClient, HerdrRpcError, herdrSocketCandidates, herdrSocketPath } from './client';
 import { ChatTextIndex, findInMessages, type ChatContentHit } from './content-search';
 import { HerdrCoreClient, herdrCoreSocketCandidates, type HerdrCoreHold } from './core-client';
-import { ParkedHolds } from './hold-park';
+import { ParkedHolds, ViewHold, type TakenHold } from './hold-park';
 import { fromCoreId, isCoreId } from './core-snapshot';
 import { machineOf } from './core-machine';
 import { claudeTurn, piTurn, piTurnRuns, tailLines, waitsOnPerson, type Turn } from './core-status';
@@ -49,7 +49,7 @@ import { AgentExits, backgroundWork, claimSweep, followKeepsAwake, herdrSharedDi
 import { alertText, type AlertSnapshot } from './alert-text';
 import { latestTurn, PaneTurnTitles, TurnTitles, type TurnSummarizer } from './turn-title';
 import { permissionPrompt } from './prompt';
-import { HerdrScreenStream, screenSizeRequest } from './screen';
+import { HerdrScreenStream, screenReleaseRequest, screenSizeRequest } from './screen';
 import { launchUrl, openableUrl, openUrlHere } from './open-url';
 import { forgetOpened, markOpened, pruneOpened, readOpened, SPAWNED_FILE, SPAWNED_MAX } from './opened';
 import { coreFirst, homeWorkspace, listWorkspaces, sendTask, taskLine, type TaskAgent, type TaskResult } from './task';
@@ -1495,14 +1495,15 @@ export class HerdrService {
      * terminal view), a parked one again if the pane had one; null for a pane of the old
      * herdr, whose own window sizes its panes.
      */
-    holdSize(paneId: string, cols: number, rows: number): HerdrCoreHold | null {
+    holdSize(paneId: string, cols: number, rows: number): TakenHold | null {
         if (!this.core || !isCoreId(paneId)) return null;
         const parked = this.parkedHolds.take(paneId);
         if (parked) {
+            const before = parked.size;
             parked.resize(cols, rows);
-            return parked;
+            return { hold: parked, before };
         }
-        return this.core.client.hold(fromCoreId(paneId), { cols, rows });
+        return { hold: this.core.client.hold(fromCoreId(paneId), { cols, rows }), before: null };
     }
 
     /** A view's hold once the view closed: the pane stays at its size (hold-park.ts). */
@@ -3946,24 +3947,32 @@ function serveScreenStream(svc: HerdrService, ws: WebSocket, url: URL): void {
     // A desktop's terminal view sends the grid it has room for: a herdr-core
     // pane is held at that size while the view is open, and after it closes
     // until another view takes it (hold-park.ts), so a full-screen program's
-    // last row is on screen. The phone sends none and only watches.
-    let hold: HerdrCoreHold | null = null;
+    // last row is on screen. The phone watches, and asks for the rows above
+    // its keyboard only while that is up (ViewHold).
+    const hold = new ViewHold(
+        (cols, rows) => svc.holdSize(pane, cols, rows),
+        h => svc.parkHold(pane, h)
+    );
     let terminal: (() => void) | null = null;
     ws.on('message', (data: unknown, isBinary: boolean) => {
         if (isBinary) return;
-        const size = screenSizeRequest(String(data));
+        const text = String(data);
+        if (screenReleaseRequest(text)) {
+            hold.release();
+            stream.resized();
+            return;
+        }
+        const size = screenSizeRequest(text);
         if (!size) return;
         terminal ??= svc.viewingTerminal(pane);
-        if (hold && !hold.ended) hold.resize(size.cols, size.rows);
-        else hold = svc.holdSize(pane, size.cols, size.rows);
-        if (hold) stream.resized();
+        if (hold.ask(size.cols, size.rows, size.typing)) stream.resized();
     });
     const streams = screenStreams.get(pane) ?? new Set<HerdrScreenStream>();
     streams.add(stream);
     screenStreams.set(pane, streams);
     const stopPing = keepAlive(ws);
     ws.on('close', () => {
-        if (hold) svc.parkHold(pane, hold);
+        hold.release();
         terminal?.();
         stream.stop();
         streams.delete(stream);
