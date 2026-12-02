@@ -119,8 +119,14 @@ func (v *VoiceNote) Normalize() *VoiceNote {
 	return out
 }
 
-// jsRound is Math.round.
-func jsRound(x float64) float64 { return math.Floor(x + 0.5) }
+// jsRound is Math.round (floor(x+0.5) would round 0.49999999999999994 up).
+func jsRound(x float64) float64 {
+	r := math.Floor(x)
+	if x-r >= 0.5 {
+		r++
+	}
+	return r
+}
 
 // downsampleWaveform: values averaged into at most bars buckets, scaled so
 // the loudest is 1.
@@ -436,4 +442,78 @@ func (s *Service) uploadVoiceNote(w http.ResponseWriter, r *http.Request, body [
 	o.Set("size", len(buf))
 	httpx.JSON(w, r, http.StatusOK, o)
 	return nil
+}
+
+var voiceLocalURL = regexp.MustCompile(`(?i)^https?://(?:localhost|127\.0\.0\.1)(?::\d+)?(/.*)$`)
+
+// NormalizeVoiceRaw is normalizeVoiceNote on a client's metadata.voice
+// (withNormalizedVoice's input): the note as Node's object literal, or nil
+// where Node's is undefined (the key is dropped). A why where this port
+// cannot vouch for Node's answer: non-ASCII in the url or media type
+// (the regexes' and toLowerCase's case folding).
+func NormalizeVoiceRaw(raw any) (*jsonx.Object, string) {
+	r, _ := jsonx.AsObject(raw)
+	if r == nil {
+		return nil, "" // null, a primitive or an array: no url
+	}
+	url, _ := r.Val("url").(string)
+	if url == "" || len(url) > 512 {
+		return nil, ""
+	}
+	for i := 0; i < len(url); i++ {
+		if url[i] >= 0x80 {
+			return nil, "voice url not ASCII"
+		}
+	}
+	p := url
+	if m := voiceLocalURL.FindStringSubmatch(url); m != nil {
+		p = m[1]
+	}
+	if i := strings.IndexAny(p, "?#"); i >= 0 {
+		p = p[:i]
+	}
+	name, ok := strings.CutPrefix(p, marker)
+	if !ok || !voiceFile.MatchString(name) || strings.Contains(name, "..") {
+		return nil, ""
+	}
+	mt := ""
+	if s, ok := r.Val("mediaType").(string); ok {
+		for i := 0; i < len(s); i++ {
+			if s[i] >= 0x80 {
+				return nil, "voice media type not ASCII"
+			}
+		}
+		mt, _, _ = strings.Cut(strings.ToLower(s), ";")
+		mt = jsonx.TrimJS(mt)
+	}
+	if !audioTypes[mt] {
+		return nil, ""
+	}
+	d := 0.0
+	if x, ok := r.Val("durationMs").(float64); ok && !math.IsNaN(x) && !math.IsInf(x, 0) {
+		d = jsRound(x)
+	}
+	var wf []float64
+	if arr, ok := r.Val("waveform").([]any); ok {
+		for i, v := range arr {
+			if i == 4096 {
+				break
+			}
+			x, ok := v.(float64)
+			if !ok || math.IsNaN(x) || math.IsInf(x, 0) {
+				x = 0
+			}
+			wf = append(wf, math.Min(1, math.Max(0, x)))
+		}
+	}
+	out := &VoiceNote{URL: marker + name, MediaType: mt, DurationMs: math.Min(maxVoiceMs, math.Max(0, d))}
+	if len(wf) > waveformBars {
+		out.Waveform = downsampleWaveform(wf, waveformBars)
+	} else {
+		out.Waveform = make([]float64, len(wf))
+		for i, x := range wf {
+			out.Waveform[i] = jsRound(x*1000) / 1000
+		}
+	}
+	return out.Object(), ""
 }

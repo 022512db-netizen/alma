@@ -30,6 +30,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/attachments"
 	"github.com/yetone/alma/server-go/internal/genreg"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -222,9 +223,9 @@ func (s *Service) entryClaim(msg []byte, cl claimRef, plugins *bool) *enteredRow
 // an object with sentAtTimeZone (a zone Intl resolves to itself, or one
 // validMessageTimeZone drops: not a string, over 100 units) and a string
 // optimisticId; a reply target (withNormalizedReplyTo, Go's port; an
-// excerpt replyExcerpt would change is Node's) and iOS's cite (stored as
-// sent). A voice note (its normalizer, the personal voice reply) or any
-// other key is Node's.
+// excerpt replyExcerpt would change is Node's), a voice note
+// (withNormalizedVoice), and cite / slashSelectedSkills (stored as sent).
+// Any other key is Node's.
 func entryMetadataWhy(raw json.RawMessage) string {
 	if entrySurrogate.Match(raw) {
 		return "an escaped surrogate"
@@ -249,8 +250,16 @@ func entryMetadataWhy(raw json.RawMessage) string {
 			if _, why := threadshttp.NormalizeReplyTo(md.Val(k)); why != "" {
 				return why
 			}
-		case "cite":
-			// The passage a Quote picked: stored as sent, read by clients.
+		case "voice":
+			// withNormalizedVoice: kept normalized or dropped. The personal
+			// voice reply that reads it follows the turn's events (Node's
+			// personal agent; it is not running while Node is idle).
+			if _, why := attachments.NormalizeVoiceRaw(md.Val(k)); why != "" {
+				return why
+			}
+		case "cite", "slashSelectedSkills":
+			// Stored as sent, read by clients: the passage a Quote picked;
+			// the skills a slash command picked (inline badges).
 		default:
 			return k
 		}
@@ -317,6 +326,14 @@ func entryUserSave(msg []byte, cl claimRef, nowMs int64) (*jsonx.Object, string)
 			meta.Delete("replyTo")
 			if norm != nil {
 				meta.Set("replyTo", norm)
+			}
+		}
+		// withNormalizedVoice, after it: the note last, or dropped.
+		if meta.Has("voice") {
+			norm, _ := attachments.NormalizeVoiceRaw(meta.Val("voice"))
+			meta.Delete("voice")
+			if norm != nil {
+				meta.Set("voice", norm)
 			}
 		}
 	} else if jsonx.Truthy(d.Val("userMessageMetadata")) {

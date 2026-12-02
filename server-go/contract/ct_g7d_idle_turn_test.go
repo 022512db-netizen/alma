@@ -15,7 +15,7 @@ import (
 // (ALMA_GO_TURN_BEGIN=1) and ALMA_GO_IDLE_TURN=1, a plain send on a thread
 // with a local workspace runs as a Node-less turn — entered, prepared,
 // composed and streamed in Go — and Node never starts. Two turns in a row,
-// the second replying to the first, with it in its history; then a new chat with no
+// the second a voice reply to the first, with it in its history; then a new chat with no
 // workspace, whose session workspace Go provisions. Run alone, on a fresh server:
 //
 //	ALMA_GO_LAZY_NODE=1 ALMA_CT_LAZY_FRESH=1 ALMA_GO_TURN_BEGIN=1 ALMA_GO_IDLE_TURN=1 CT_RUN='^TestCtG7dIdleTurn$' sh server-go/scripts/contract.sh go
@@ -48,7 +48,9 @@ func TestCtG7dIdleTurn(t *testing.T) {
 		}
 		if i == 1 { // what the desktop and iOS composers send
 			data["userMessageMetadata"] = map[string]any{"sentAtTimeZone": "Asia/Shanghai", "optimisticId": "optimistic-ct-g7d",
-				"replyTo": map[string]any{"messageId": firstReply, "threadId": tid, "role": "assistant", "excerpt": "First turn without Node"}}
+				"replyTo":             map[string]any{"messageId": firstReply, "threadId": tid, "role": "assistant", "excerpt": "First turn without Node"},
+				"voice":               map[string]any{"url": "http://localhost:23001/api/gallery/cache/ct-g7d.m4a", "mediaType": "audio/mp4", "durationMs": 1500.4, "waveform": []any{0.2, 0.9}},
+				"slashSelectedSkills": []any{map[string]any{"id": "ct-skill", "name": "ct"}}}
 		}
 		sock.send(map[string]any{"type": "generate_response", "data": data})
 		evs := turnEvents(t, sock, mark, tid)
@@ -70,7 +72,9 @@ func TestCtG7dIdleTurn(t *testing.T) {
 		if i == 1 {
 			u := msgs[len(msgs)-2]
 			if dig(u, "metadata", "sentAtTimeZone") != "Asia/Shanghai" || dig(u, "metadata", "optimisticId") != "optimistic-ct-g7d" || dig(u, "metadata", "source") != "app" ||
-				dig(u, "metadata", "replyTo", "messageId") != firstReply || dig(u, "metadata", "replyTo", "excerpt") != "First turn without Node" {
+				dig(u, "metadata", "replyTo", "messageId") != firstReply || dig(u, "metadata", "replyTo", "excerpt") != "First turn without Node" ||
+				dig(u, "metadata", "voice", "url") != "/api/gallery/cache/ct-g7d.m4a" || dig(u, "metadata", "voice", "durationMs") != 1500.0 ||
+				dig(u, "metadata", "slashSelectedSkills") == nil {
 				t.Fatalf("turn 2: user row %v", u)
 			}
 		} else {

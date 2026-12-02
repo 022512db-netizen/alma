@@ -180,3 +180,70 @@ func TestUploadVoiceNote(t *testing.T) {
 		t.Fatal("over 25mb served")
 	}
 }
+
+func TestJsRound(t *testing.T) {
+	for in, want := range map[float64]float64{0.49999999999999994: 0, 0.5: 1, 2.5: 3, -2.5: -2, -0.4: 0, -0.6: -1, 1234.5: 1235} {
+		if got := jsRound(in); got != want {
+			t.Errorf("Math.round(%v) = %v, want %v", in, got, want)
+		}
+	}
+}
+
+// TestNormalizeVoiceRaw: normalizeVoiceNote on a client's metadata.voice.
+func TestNormalizeVoiceRaw(t *testing.T) {
+	big := make([]any, 5000)
+	for i := range big {
+		big[i] = 1.0
+	}
+	for _, c := range []struct {
+		name, in, want, why string
+	}{
+		{"plain", `{"url":"/api/gallery/cache/v.m4a","mediaType":"audio/mp4","durationMs":4210.6,"waveform":[0.5,2,-1,"x",null,0.33333]}`,
+			`{"url":"/api/gallery/cache/v.m4a","mediaType":"audio/mp4","durationMs":4211,"waveform":[0.5,1,0,0,0,0.333]}`, ""},
+		{"localhost", `{"url":"http://LOCALHOST:23001/api/gallery/cache/v.m4a?t=1#x","mediaType":" Audio/X-M4A ;codecs=aac"}`,
+			`{"url":"/api/gallery/cache/v.m4a","mediaType":"audio/x-m4a","durationMs":0,"waveform":[]}`, ""},
+		{"loopback https", `{"url":"https://127.0.0.1/api/gallery/cache/v.wav","mediaType":"audio/wav","durationMs":-5,"waveform":{}}`,
+			`{"url":"/api/gallery/cache/v.wav","mediaType":"audio/wav","durationMs":0,"waveform":[]}`, ""},
+		{"long", `{"url":"/api/gallery/cache/v.ogg","mediaType":"audio/ogg","durationMs":99e9,"waveform":"x"}`,
+			`{"url":"/api/gallery/cache/v.ogg","mediaType":"audio/ogg","durationMs":1800000,"waveform":[]}`, ""},
+		{"duration string", `{"url":"/api/gallery/cache/v.mp3","mediaType":"audio/mpeg","durationMs":"5"}`,
+			`{"url":"/api/gallery/cache/v.mp3","mediaType":"audio/mpeg","durationMs":0,"waveform":[]}`, ""},
+		{"other host", `{"url":"http://example.com/api/gallery/cache/v.m4a","mediaType":"audio/mp4"}`, "", ""},
+		{"newline", `{"url":"http://localhost/api/gallery/cache/v.m4a?\n","mediaType":"audio/mp4"}`, "", ""},
+		{"traversal", `{"url":"/api/gallery/cache/a..b","mediaType":"audio/mp4"}`, "", ""},
+		{"dir", `{"url":"/api/gallery/cache/a/b.m4a","mediaType":"audio/mp4"}`, "", ""},
+		{"image", `{"url":"/api/gallery/cache/v.png","mediaType":"image/png"}`, "", ""},
+		{"no type", `{"url":"/api/gallery/cache/v.m4a"}`, "", ""},
+		{"array", `[1]`, "", ""},
+		{"null", `null`, "", ""},
+		{"string", `"/api/gallery/cache/v.m4a"`, "", ""},
+		{"long url", `{"url":"/api/gallery/cache/v.m4a?` + strings.Repeat("a", 600) + `","mediaType":"audio/mp4"}`, "", ""},
+		{"unicode url", `{"url":"/api/gallery/cache/v.m4a?é","mediaType":"audio/mp4"}`, "", "voice url not ASCII"},
+		{"unicode type", `{"url":"/api/gallery/cache/v.m4a","mediaType":"audio/mp4\u212a"}`, "", "voice media type not ASCII"},
+	} {
+		v, err := jsonx.Parse([]byte(c.in))
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		got, why := NormalizeVoiceRaw(v)
+		if why != c.why {
+			t.Errorf("%s: why %q, want %q", c.name, why, c.why)
+			continue
+		}
+		s := ""
+		if got != nil {
+			s = string(jsonx.Marshal(got))
+		}
+		if s != c.want {
+			t.Errorf("%s:\n got %s\nwant %s", c.name, s, c.want)
+		}
+	}
+	o := jsonx.NewObject()
+	o.Set("url", "/api/gallery/cache/v.m4a")
+	o.Set("mediaType", "audio/mp4")
+	o.Set("waveform", big)
+	got, _ := NormalizeVoiceRaw(o)
+	if wf, _ := got.Val("waveform").([]any); len(wf) != waveformBars || wf[0] != 1.0 {
+		t.Fatalf("downsample: %v", got.Val("waveform"))
+	}
+}

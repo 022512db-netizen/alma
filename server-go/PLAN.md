@@ -19498,6 +19498,21 @@ the goldens are byte-identical in go, go-proxy and claim).
       row keeps the replyTo and its request carries replyContextText.
       Tests: TestEntryFallback (reply, dropped, excerpt), TestEntryUserSave
       (reply order, cite, dropped, voice).
+    - (o) Voice notes and slash-picked skills in Go's entry (2026-12-02,
+      Node base 0.4.1436: server.ts generate_response's withNormalizedVoice,
+      electron/personal/voiceNote.ts normalizeVoiceNote; database-schema.ts
+      slashSelectedSkills). attachments.NormalizeVoiceRaw is
+      normalizeVoiceNote on a client's metadata.voice (a localhost URL
+      reduced to its gallery path, the type lowercased, the duration
+      rounded and clamped, the waveform clipped or downsampled); the note
+      goes last, after the replyTo, or is dropped. Non-ASCII in its url or
+      type stays Node's (the regexes' case folding). slashSelectedSkills
+      is stored as sent (no Node code reads it). The personal voice reply
+      that reads a note follows the turn's events in Node's personal
+      agent, which does not run while Node is idle. jsRound is now
+      Math.round exactly (0.49999999999999994 → 0). Contract
+      TestCtG7dIdleTurn's turn 2 carries both. Tests: TestNormalizeVoiceRaw,
+      TestJsRound, TestEntryFallback/TestEntryUserSave (voice, skills).
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after
