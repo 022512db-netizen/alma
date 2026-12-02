@@ -1126,6 +1126,10 @@
             "autoDownload": "Download updates automatically",
             "autoDownloadDesc": "Download new versions in the background, then prompt to restart when ready.",
             "autoRestart": "Restart automatically after updating",
+            "maxPerDay": {
+                "title": "Automatic updates per day",
+                "unlimited": "No limit"
+            },
             "schedule": {
                 "title": "Check for updates",
                 "auto": "Every 30 minutes",

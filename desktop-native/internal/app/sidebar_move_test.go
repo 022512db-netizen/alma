@@ -181,7 +181,7 @@ func mvOpenSub(t *testing.T, tt *ui.Tester, a *App, title string) func(string) u
 	mvFrames(tt, 20)
 	return func(name string) ui.Rect {
 		for _, r := range tt.FindAll(name) {
-			if r.X > m.X+m.W-8 {
+			if r.X > m.X+m.W-8 && r.Y > topBarH { // not the title strip's breadcrumb
 				return r
 			}
 		}
