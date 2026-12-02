@@ -171,6 +171,9 @@ func (a *App) tcPalette(dark bool) (*theme.Palette, *ui.Theme) {
 	var plugin, name string
 	if d.hover != nil {
 		name = *d.hover
+		if id, ok := strings.CutPrefix(name, tcPluginHover); ok {
+			plugin, name = id, ""
+		}
 	} else if d.preview != nil {
 		name = *d.preview
 	} else {
@@ -384,8 +387,13 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 							tcSectionTitle(c, p, icon, title, sgFieldY)
 							ui.Grid(c).Columns(4).Gap(sgSwatchGap).Children(func() {
 								for _, t := range list {
-									if tcPluginCard(c.Key(t.ID), p, t, pluginID == t.ID).Clicked() {
+									card := tcPluginCard(c.Key(t.ID), p, t, pluginID == t.ID)
+									if card.Clicked() {
 										a.tcApplyPlugin(t.ID)
+									}
+									if card.Hovered() && (key == "dark") == p.Dark {
+										a.tcLoadPluginTheme(t.ID) // its colors, before the dwell is up
+										hovered(tcPluginHover + t.ID)
 									}
 								}
 							})
@@ -449,6 +457,10 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 	}
 	a.tcHoverPreview(c, st, hov)
 }
+
+// tcPluginHover marks a hovered plugin theme's id in tcData.hover, which
+// otherwise holds a scheme name (Discord: Lifesign).
+const tcPluginHover = "plugin:"
 
 // tcHoverDwell is how long the pointer rests on a card before the windows
 // take its colors, so sweeping across the grid does not flash each theme.
