@@ -543,6 +543,59 @@ func (h *hubSession) paste(pane, text string) error {
 	return err
 }
 
+// submitRetries: Enters pressed after a paste the agent didn't act on;
+// submitWatchMS: how long each waits to see it start.
+const (
+	submitRetries = 3
+	submitWatchMS = 8_000
+)
+
+// paneStatus is the pane's agent_status in the latest snapshot ("" when unknown).
+func (h *hubSession) paneStatus(pane string) string {
+	raw, err := h.snapshot()
+	if err != nil {
+		return ""
+	}
+	s, ok := parseSnap(raw)
+	if !ok {
+		return ""
+	}
+	for j := range s.panes {
+		if s.panes[j].id == pane {
+			return s.panes[j].status
+		}
+	}
+	return ""
+}
+
+// confirmStarted: Herdr Core pastes the task, presses Enter and says
+// whether the agent started (started, for an agent that reports status).
+// On Windows an Enter that lands while a long paste is still coming in
+// becomes a newline in the agent's box, so the task sits there unsent.
+// Press Enter again until it starts; if it never does, say so (task.ts).
+func (h *hubSession) confirmStarted(pane string, sent any) error {
+	o, ok := jsonx.AsObject(sent)
+	if !ok || o.Val("started") != false {
+		return nil
+	}
+	for attempt := 0; attempt < submitRetries; attempt++ {
+		if st := h.paneStatus(pane); st == "working" || st == "blocked" {
+			return nil
+		}
+		if _, _, err := h.call("pane.send_keys", paneParams(pane, "keys", keysOf("enter")), 0); err != nil {
+			return err
+		}
+		for waited := 0; waited < submitWatchMS; waited += 250 {
+			if st := h.paneStatus(pane); st == "working" || st == "blocked" {
+				return nil
+			}
+			h.taskSleep(250)
+		}
+	}
+	return rpcErr("not_started", "the task was typed into "+pane+" but the agent didn't start on it, even after pressing Enter "+strconv.Itoa(submitRetries)+" more times. "+
+		"Look at that chat (`alma herdr read --pane "+pane+"`): the task may still be sitting in its input box")
+}
+
 func (h *hubSession) prompt(target, pane, text string, waitReady bool) error {
 	for waited := 0; ; waited += 500 {
 		if waitReady {
@@ -553,9 +606,9 @@ func (h *hubSession) prompt(target, pane, text string, waitReady bool) error {
 		p := jsonx.NewObject()
 		p.Set("target", target)
 		p.Set("text", text)
-		_, _, err := h.call("agent.prompt", p, 30_000)
+		sent, _, err := h.call("agent.prompt", p, 30_000)
 		if err == nil {
-			return nil
+			return h.confirmStarted(pane, sent)
 		}
 		e, js := err.(*hubError)
 		if !js {

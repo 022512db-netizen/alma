@@ -38,11 +38,23 @@ function snapshot() {
     } as Record<string, unknown[]>;
 }
 
-function fakeDeps(options: { notReadyTimes?: number; startShellBusy?: number; promptError?: Error; screen?: string } = {}) {
+function fakeDeps(
+    options: {
+        notReadyTimes?: number;
+        startShellBusy?: number;
+        promptError?: Error;
+        screen?: string;
+        /** What agent.prompt answers (Herdr Core's terminal.send: { status, turn, started }). */
+        promptResult?: unknown;
+        /** The Enter (counting from 1) after which the pane starts working; 0: never. */
+        startsOnEnter?: number;
+    } = {}
+) {
     const snap = snapshot();
     const calls: { method: string; params: Record<string, unknown> }[] = [];
     let notReady = options.notReadyTimes ?? 0;
     let shellBusy = options.startShellBusy ?? 0;
+    let enters = 0;
     const deps: TaskDeps = {
         snapshot: () => snap,
         sleep: async () => {},
@@ -57,6 +69,13 @@ function fakeDeps(options: { notReadyTimes?: number; startShellBusy?: number; pr
                 return { workspace: { workspace_id: 'w7' }, root_pane: { pane_id: 'w7:p1' } };
             }
             if (method === 'pane.read') return { read: { text: options.screen ?? '' } };
+            if (method === 'pane.send_keys' && options.startsOnEnter !== undefined) {
+                enters++;
+                if (enters === options.startsOnEnter) {
+                    const p = snap.panes.find(x => (x as { pane_id: string }).pane_id === params.pane_id) as { agent_status?: string } | undefined;
+                    if (p) p.agent_status = 'working';
+                }
+            }
             if (method === 'agent.start' && shellBusy > 0) {
                 shellBusy--;
                 throw new HerdrRpcError('invalid', 'pane is not an available shell');
@@ -67,6 +86,7 @@ function fakeDeps(options: { notReadyTimes?: number; startShellBusy?: number; pr
                     notReady--;
                     throw new HerdrRpcError('agent_not_ready', 'not ready');
                 }
+                return options.promptResult ?? {};
             }
             return {};
         },
@@ -182,6 +202,43 @@ describe('sendTask', () => {
         await sendTask(deps, { text: 'go', pane: 'w2:p1' });
         expect(calls.map(c => c.method)).toEqual(['agent.prompt', 'pane.send_text', 'pane.send_keys']);
         expect(calls[1].params.text).toBe('\u001b[200~go\u001b[201~');
+    });
+
+    it('presses Enter again when the pasted task did not start the agent (Discord: lwaay)', async () => {
+        const { deps, calls } = fakeDeps({ promptResult: { status: 'done', turn: 3, started: false }, startsOnEnter: 2 });
+        await sendTask(deps, { text: 'go', pane: 'w2:p1' });
+        expect(calls.map(c => c.method)).toEqual(['agent.prompt', 'pane.send_keys', 'pane.send_keys']);
+        expect(calls[1].params).toEqual({ pane_id: 'w2:p1', keys: ['enter'] });
+    });
+
+    it('fails a task the agent never starts on, so a board card errors instead of holding its slot', async () => {
+        const { deps, calls } = fakeDeps({ promptResult: { status: 'idle', turn: 0, started: false }, startsOnEnter: 0 });
+        await expect(sendTask(deps, { text: 'add rss', workspace: 'alma', agent: 'codex' })).rejects.toMatchObject({
+            code: 'not_started',
+            message: expect.stringContaining('w2:p9'),
+        });
+        expect(calls.filter(c => c.method === 'pane.send_keys')).toHaveLength(3);
+        expect(calls.filter(c => c.method === 'agent.prompt')).toHaveLength(1);
+        expect(calls.map(c => c.method)).not.toContain('pane.send_text');
+    });
+
+    it('presses nothing more when the agent started, did not say, or is asking something', async () => {
+        for (const promptResult of [{ started: true }, { started: null }, {}]) {
+            const { deps, calls } = fakeDeps({ promptResult });
+            await sendTask(deps, { text: 'go', pane: 'w2:p1' });
+            expect(calls.map(c => c.method)).toEqual(['agent.prompt']);
+        }
+        // It asked a question right after the paste: an Enter would answer it.
+        const { deps, calls } = fakeDeps({ promptResult: { started: false } });
+        const call = deps.call;
+        deps.call = async (method, params, timeoutMs) => {
+            const r = await call(method, params, timeoutMs);
+            if (method === 'agent.prompt')
+                (deps.snapshot() as { panes: { pane_id: string; agent_status?: string }[] }).panes.find(p => p.pane_id === 'w2:p1')!.agent_status = 'blocked';
+            return r;
+        };
+        await sendTask(deps, { text: 'go', pane: 'w2:p1' });
+        expect(calls.map(c => c.method)).toEqual(['agent.prompt']);
     });
 
     it('reports a new agent stuck on its trust screen as blocked, and types nothing into it', async () => {

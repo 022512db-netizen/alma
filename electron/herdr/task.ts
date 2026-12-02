@@ -224,15 +224,51 @@ async function failIfTrustPrompt(deps: TaskDeps, pane: string): Promise<void> {
     );
 }
 
+const paneStatus = (deps: TaskDeps, pane: string): string | null => (snap(deps).panes ?? []).find(p => p.pane_id === pane)?.agent_status ?? null;
+
+/** Enters pressed after a paste the agent didn't act on, and how long each waits to see it start. */
+export const SUBMIT_RETRIES = 3;
+const SUBMIT_WATCH_MS = 8_000;
+
+/**
+ * Herdr Core pastes the task and presses Enter, then says whether the agent
+ * started (`started`, for an agent that reports its status). On Windows an
+ * Enter that lands while a long paste is still coming in becomes a newline
+ * in the agent's box (Codex reads a burst of keys as a paste), so the task
+ * sits there unsent and the chat never starts. Press Enter again until it
+ * starts; if it never does, say so instead of reporting a started chat.
+ */
+async function confirmStarted(deps: TaskDeps, pane: string, sent: unknown): Promise<void> {
+    if ((sent as { started?: unknown } | null)?.started !== false) return;
+    for (let attempt = 0; attempt < SUBMIT_RETRIES; attempt++) {
+        const status = paneStatus(deps, pane);
+        // Working, or asking the person something (an Enter would answer it).
+        if (status === 'working' || status === 'blocked') return;
+        await deps.call('pane.send_keys', { pane_id: pane, keys: ['enter'] });
+        for (let waited = 0; waited < SUBMIT_WATCH_MS; waited += 250) {
+            const now = paneStatus(deps, pane);
+            if (now === 'working' || now === 'blocked') return;
+            await deps.sleep(250);
+        }
+    }
+    throw new HerdrRpcError(
+        'not_started',
+        `the task was typed into ${pane} but the agent didn't start on it, even after pressing Enter ${SUBMIT_RETRIES} more times. ` +
+            `Look at that chat (\`alma herdr read --pane ${pane}\`): the task may still be sitting in its input box`
+    );
+}
+
 async function prompt(deps: TaskDeps, target: string, pane: string, text: string, waitReady: boolean): Promise<void> {
     for (let waited = 0; ; waited += 500) {
         // A new agent: never type into its trust screen (checked before each try,
         // and before falling back to pasting).
         if (waitReady) await failIfTrustPrompt(deps, pane);
         try {
-            await deps.call('agent.prompt', { target, text }, 30_000);
+            const sent = await deps.call('agent.prompt', { target, text }, 30_000);
+            await confirmStarted(deps, pane, sent);
             return;
         } catch (err) {
+            if (err instanceof HerdrRpcError && err.code === 'not_started') throw err;
             const message = errText(err);
             const notReady = err instanceof HerdrRpcError && err.code === 'agent_not_ready';
             if (waitReady && (notReady || (err instanceof HerdrRpcError && err.code === 'agent_blocked'))) await failIfTrustPrompt(deps, pane);

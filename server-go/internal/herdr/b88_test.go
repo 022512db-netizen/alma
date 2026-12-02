@@ -438,3 +438,40 @@ func TestB88RestartRuns(t *testing.T) {
 		t.Fatalf("prompt %s", prompt)
 	}
 }
+
+// A pasted task the agent didn't start on (Herdr Core's started: false, an
+// Enter swallowed into a long paste on Windows) gets Enter again until it
+// starts; one it never starts on is an error, not a started chat (Discord: lwaay).
+func TestB88TaskConfirmsStart(t *testing.T) {
+	f := newHub()
+	f.snap = testSnap()
+	f.calls["agent.prompt"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		return map[string]any{"status": "idle", "turn": 0, "started": false}, nil
+	}
+	enters := 0
+	working := 2
+	f.calls["pane.send_keys"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		enters++
+		if enters == working {
+			v, _ := jsonx.Parse([]byte(strings.Replace(js(testSnap()), `"agent_status":"idle"`, `"agent_status":"working"`, 1)))
+			f.snap = v
+		}
+		return map[string]any{"ok": true}, nil
+	}
+	reg, _ := hubReg(f)
+	got := routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"pane":"p1","text":"go"}`, 200)
+	if got.Val("result") == nil || enters != 2 {
+		t.Fatalf("enters %d, %s", enters, js(got))
+	}
+	f.snap, enters, working = testSnap(), 0, 0
+	got = routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"pane":"p1","text":"go"}`, 200)
+	if e, _ := jsonx.AsObject(got.Val("error")); e == nil || e.Val("code") != "not_started" || enters != submitRetries {
+		t.Fatalf("enters %d, %s", enters, js(got))
+	}
+	f.calls["agent.prompt"] = func(*jsonx.Object) (any, *jsonx.Object) { return map[string]any{"started": true}, nil }
+	enters = 0
+	routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"pane":"p1","text":"go"}`, 200)
+	if enters != 0 {
+		t.Fatal(enters)
+	}
+}
