@@ -57,7 +57,10 @@ func (c *crystalReads) readThread(ctx context.Context, id string) (t *jsonx.Obje
 		return nil, false
 	}
 	defer tx.Rollback() //nolint:errcheck // read only
-	t, err = threadshttp.ReadThread(tx, id)
+	// getThreadWithMessages reads a thread whose turn is running too (its
+	// stored rows): the extractor runs after one turn's end, maybe while
+	// the next streams.
+	t, err = threadshttp.ReadThreadLive(tx, id)
 	if err != nil {
 		return nil, false
 	}

@@ -127,7 +127,10 @@ func partObject(p any) (*jsonx.Object, error) {
 // computeRecipeSignals is computeThreadSignals: nil when the thread does
 // not exist.
 func computeRecipeSignals(tx *sql.Tx, threadID string) (*recipeSignals, error) {
-	thread, err := threadshttp.ReadThread(tx, threadID)
+	// getThreadWithMessages reads a thread whose turn is running too (its
+	// stored rows): an evaluation timed after one turn's end may run while
+	// the next streams.
+	thread, err := threadshttp.ReadThreadLive(tx, threadID)
 	if err != nil || thread == nil {
 		return nil, err
 	}
@@ -511,6 +514,7 @@ func (s *Service) runRecipes(threadID string) {
 		})
 	}
 	if err != nil {
+		log.Printf("[recipes] thread %s: not evaluated in Go: %v", threadID, err)
 		s.recipesInNode(ctx, threadID)
 		return
 	}

@@ -168,6 +168,10 @@ func entryRowInGo() bool {
 // threadLiveness is the runner's view of a thread's Go turns (turns.Runner).
 type threadLiveness interface{ ThreadLive(threadID string) bool }
 
+type threadIdleWaiter interface {
+	WaitThreadIdle(threadID string, d time.Duration) bool
+}
+
 // entryClaim decides a forwarded send's entry (4.3 step 1) and, for one Go
 // takes, writes its user row (step 2) before the frame goes to Node: the
 // row's message_added goes out on the bridge socket first, where Node's
@@ -186,6 +190,16 @@ func (s *Service) entryClaim(msg []byte, cl claimRef, plugins *bool) *enteredRow
 	s.holdMu.Unlock()
 	if tl, ok := s.Turns.(threadLiveness); ok && tl != nil {
 		in.live = tl.ThreadLive(cl.ThreadID)
+		// The claim found the thread idle: a turn still in the runner has
+		// written its end and is finishing. Node's send awaits it
+		// (goTurnBridge.stopGate); so does Go's entry, then takes the send.
+		if w, ok := tl.(threadIdleWaiter); ok && in.live && cl.Decision == genreg.DecisionTurn {
+			start := time.Now()
+			if w.WaitThreadIdle(cl.ThreadID, writeWait) {
+				in.live = false
+				log.Printf("[GoTurn] send %s on thread %s: waited %v for the last Go turn's finish", cl.ID, cl.ThreadID, time.Since(start).Round(time.Millisecond))
+			}
+		}
 	}
 	if s.ctl.DB != nil {
 		if db := s.ctl.DB(); db != nil {

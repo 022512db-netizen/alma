@@ -278,6 +278,9 @@ func (s *Service) onLocalFrame(st *clientState, id string, msg []byte) bool {
 			return false
 		}
 	}
+	if !throws && (f.Type == "generate_response" || f.Type == "steer_generation") && s.local() && s.localSteer(msg) {
+		return false // G7 (d) (localsteer.go): a steer of a Node-less turn
+	}
 	if !throws && f.Type == "generate_response" && s.idleSend(st, id, msg) {
 		return true // G7 (d) step 7 (idleturn.go): a Node-less turn
 	}

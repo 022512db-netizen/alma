@@ -107,6 +107,21 @@ func (r *Runner) ThreadLive(threadID string) bool {
 	return false
 }
 
+// WaitThreadIdle waits up to d for every turn of threadID to leave the
+// runner (its end written, the rest of its finish running); true: none is
+// left. Node's send awaits such a turn's finalize the same way
+// (goTurnBridge.stopGate) before the steer fold and its claim.
+func (r *Runner) WaitThreadIdle(threadID string, d time.Duration) bool {
+	deadline := time.Now().Add(d)
+	for r.ThreadLive(threadID) {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return true
+}
+
 // StopGate is asked before every stop of turnID (see the package comment):
 // StopGateClaimed, StopGateWaited or StopGateGone.
 func (r *Runner) StopGate(turnID string) string {

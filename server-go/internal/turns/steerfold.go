@@ -69,8 +69,16 @@ func (t *turn) foldSteersInGo() (*steerFold, string) {
 	if !SteeringInGoEnabled() {
 		return nil, "kill switch"
 	}
+	// G7 (d): a Node-less turn's fold is all Go's — Node holds neither the
+	// queue nor the turn, so no frame goes out (steerfold_local.go).
+	local := t.nodeLess()
 	pusher, ok := t.r.Threads.(SteerFoldPusher)
-	if !ok || t.r.SteerBodies == nil || t.r.DB == nil || t.r.DB() == nil {
+	switch {
+	case t.r.SteerBodies == nil || t.r.DB == nil || t.r.DB() == nil:
+		return nil, "no socket"
+	case local && t.r.SteerTake == nil:
+		return nil, "no local take"
+	case !local && !ok:
 		return nil, "no socket"
 	}
 	threadID := t.p.ThreadID
@@ -108,6 +116,16 @@ func (t *turn) foldSteersInGo() (*steerFold, string) {
 	storageID := threadID + "--" + uiID
 
 	ins := appendInsertOptions(path)
+	if local {
+		if settle {
+			if why := t.settleSteeredLocal(ctx, db, prev); why != "" {
+				return nil, why
+			}
+		}
+		t.r.SteerTake(threadID, ids)
+		log.Printf("[turns] turn %s: steering fold of %d message(s) run in Go (Node-less turn)", t.p.TurnID, len(ids))
+		return &steerFold{steers: steers, storageID: storageID, uiMessageID: uiID, insert: jsonx.Marshal(ins)}, ""
+	}
 	idList := make([]any, len(ids))
 	for i, id := range ids {
 		idList[i] = id

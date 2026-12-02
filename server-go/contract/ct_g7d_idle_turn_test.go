@@ -3,6 +3,7 @@
 package contract
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -16,7 +17,8 @@ import (
 // with a local workspace runs as a Node-less turn — entered, prepared,
 // composed and streamed in Go — and Node never starts. Two turns in a row,
 // the second a voice reply to the first, with it in its history; then a new chat with no
-// workspace, whose session workspace Go provisions. Run alone, on a fresh server:
+// workspace, whose session workspace Go provisions; between them two
+// turns steered mid-stream, folded in Go. Run alone, on a fresh server:
 //
 //	ALMA_GO_LAZY_NODE=1 ALMA_CT_LAZY_FRESH=1 ALMA_GO_TURN_BEGIN=1 ALMA_GO_IDLE_TURN=1 CT_RUN='^TestCtG7dIdleTurn$' sh server-go/scripts/contract.sh go
 func TestCtG7dIdleTurn(t *testing.T) {
@@ -104,6 +106,62 @@ func TestCtG7dIdleTurn(t *testing.T) {
 		t.Fatalf("the second request lacks the reply note: %.1200s", b)
 	}
 
+	// Each turn steered while it streams (localsteer.go, steerfold_local.go):
+	// by a steer_generation, then by a plain generate_response. Go writes
+	// the steering row, queues it, folds it and settles the first bubble;
+	// Node never starts.
+	for i, typ := range []string{"steer_generation", "generate_response"} {
+		base, in := fmt.Sprintf("ct-g7d-idle base%d", i+1), fmt.Sprintf("ct-g7d-idle steer%d", i+1)
+		llm.On(mockllm.MatchUserText(in), mockllm.Reply{Text: fmt.Sprintf("Steered %d in Go", i+1)})
+		llm.On(mockllm.MatchUserText(base), mockllm.Reply{Text: "a slow answer that streams for a while", ChunkSize: 2, Delay: 60 * time.Millisecond})
+		mark := sock.mark()
+		sock.send(map[string]any{"type": "generate_response", "data": map[string]any{
+			"threadId": tid, "model": model, "enabledMCPServerIds": []string{},
+			"userMessage": map[string]any{"role": "user", "parts": []any{map[string]any{"type": "text", "text": base}}},
+		}})
+		sock.waitFor(mark, 10*time.Second, "streamed text", isType("message_delta"))
+		smark := sock.mark()
+		sock.send(map[string]any{"type": typ, "data": map[string]any{
+			"threadId": tid, "model": model, "enabledMCPServerIds": []string{},
+			"userMessage": map[string]any{"role": "user", "parts": []any{map[string]any{"type": "text", "text": in}}},
+		}})
+		sock.waitFor(smark, 10*time.Second, "steering row", func(m map[string]any) bool {
+			return m["type"] == "message_added" && dig(m, "data", "threadId") == tid && dig(m, "data", "metadata", "steering") == true
+		})
+		evs := turnEvents(t, sock, mark, tid)
+		if done := indexOf(evs, 0, isType("generation_completed")); done < 0 || dig(evs[done], "data", "turnEndReason") != "stop" {
+			t.Fatalf("%s: types %v", typ, evTypes(evs))
+		}
+		msgs := c.get("/api/threads/" + esc(tid) + "/messages").Want(200).Arr()
+		if len(msgs) != 4+4*(i+1) {
+			t.Fatalf("%s: %d messages persisted", typ, len(msgs))
+		}
+		first, steer, last := msgs[len(msgs)-3], msgs[len(msgs)-2], msgs[len(msgs)-1]
+		if dig(steer, "metadata", "steering") != true || dig(steer, "message", "role") != "user" {
+			t.Fatalf("%s: steering row %v", typ, steer)
+		}
+		if assistantText(last) != fmt.Sprintf("Steered %d in Go", i+1) || dig(last, "parentId") != dig(steer, "id") {
+			t.Fatalf("%s: continued bubble %v", typ, last)
+		}
+		if parts, _ := dig(first, "message", "parts").([]any); len(parts) == 0 || !strings.HasPrefix(assistantText(first), "a slow") {
+			t.Fatalf("%s: first bubble %v", typ, first)
+		} else {
+			for _, p := range parts {
+				if typ := dig(p, "type"); (typ == "text" || typ == "reasoning") && dig(p, "state") != "done" {
+					t.Fatalf("first bubble not settled: %v", p)
+				}
+			}
+		}
+		g21NoNode(t, logPath, "steered idle turn")
+	}
+	b, _ := os.ReadFile(logPath)
+	if n := strings.Count(string(b), "steering fold of 1 message(s) run in Go (Node-less turn)"); n != 2 {
+		t.Fatalf("%d Node-less folds logged, want 2", n)
+	}
+	if n := strings.Count(string(b), "served in Go (row and queue), Node not woken"); n != 2 {
+		t.Fatalf("%d Node-less steers logged, want 2", n)
+	}
+
 	// A new chat with no workspace: Go provisions its session workspace
 	// (prepareTurn's createSessionWorkspace) under the settings' root.
 	root := t.TempDir()
@@ -152,9 +210,9 @@ func TestCtG7dIdleTurn(t *testing.T) {
 	}
 	g21NoNode(t, logPath, "session workspace turn")
 
-	b, _ := os.ReadFile(logPath)
-	if n := strings.Count(string(b), ": Node-less turn "); n != 3 {
-		t.Fatalf("%d Node-less turns logged, want 3", n)
+	b, _ = os.ReadFile(logPath)
+	if n := strings.Count(string(b), ": Node-less turn "); n != 5 {
+		t.Fatalf("%d Node-less turns logged, want 5", n)
 	}
 	time.Sleep(500 * time.Millisecond)
 	g21NoNode(t, logPath, "after the turns")

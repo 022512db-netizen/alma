@@ -214,3 +214,32 @@ func TestFinalizeIngredientsLocal(t *testing.T) {
 		t.Fatalf("stale selections: %+v", got)
 	}
 }
+
+// TestWaitThreadIdle: the entry's wait for a turn that wrote its end and is
+// still finishing — true once it leaves the runner, false at the bound;
+// another thread's turn is not waited on.
+func TestWaitThreadIdle(t *testing.T) {
+	r := &Runner{turns: map[string]*turn{
+		"a": {p: &nodebridge.TurnPrepareResponse{ThreadID: "th"}},
+		"b": {p: &nodebridge.TurnPrepareResponse{ThreadID: "other"}},
+	}}
+	if r.WaitThreadIdle("th", 20*time.Millisecond) {
+		t.Fatal("idle with a turn in the runner")
+	}
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		r.mu.Lock()
+		delete(r.turns, "a")
+		r.mu.Unlock()
+	}()
+	start := time.Now()
+	if !r.WaitThreadIdle("th", 2*time.Second) {
+		t.Fatal("not idle after the turn left")
+	}
+	if d := time.Since(start); d < 25*time.Millisecond || d > time.Second {
+		t.Fatalf("waited %v", d)
+	}
+	if !r.WaitThreadIdle("none", 0) {
+		t.Fatal("a thread with no turn is not idle")
+	}
+}

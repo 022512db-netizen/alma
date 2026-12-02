@@ -1,0 +1,132 @@
+package threads
+
+// G7 (d): a steer for a Node-less turn (the idle driver's, idleturn.go) is
+// served in Go whether or not Node is up — Node holds neither the turn nor
+// its steering queue, so the add half that Node's goSteerQueued ran is
+// Go's:
+//
+//   - the checks and the row are serveSteerInGo's (steeradd.go: the
+//     personal agent's main conversation, a background-resume turn and a
+//     turn no longer live go on as before);
+//   - the message joins the registry's queue with its body
+//     (genreg.SteerAppend), which the turn's fold takes (turns
+//     steerfold_local.go) or, when the fold does not run, the turn's end
+//     hands to the follow-up turn;
+//   - the row's time clues are read in Go (idleTimeClues);
+//   - should the turn have ended while the row was written, the queue goes
+//     and the follow-up turn starts, as goSteerQueued did.
+//
+// While Node is not up, such a frame no longer wakes it: onLocalFrame
+// serves it (localSteer) before the idle driver or attach would.
+//
+// Kill switch: ALMA_NODE_LOCAL_STEER=1 (and steeringInGo's).
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"os"
+	"strconv"
+	"sync/atomic"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+func localSteerInGo() bool { return os.Getenv("ALMA_NODE_LOCAL_STEER") != "1" }
+
+// localSteerSeq numbers the claims localSteer records a keyed send under.
+var localSteerSeq atomic.Uint64
+
+// localSteer serves a Go-opened client's steer for the thread's Node-less
+// turn while Node is not attached; false: the frame goes on as before.
+func (s *Service) localSteer(msg []byte) bool {
+	if s.ctl == nil || !localSteerInGo() || !steeringInGo() {
+		return false
+	}
+	kind, f := controlOf(msg, "")
+	if kind != "steer" {
+		return false
+	}
+	turnID := s.goTurnOf(f.Data.ThreadID)
+	if turnID == "" || !s.nodeLessTurn(turnID) {
+		return false
+	}
+	// A repeat of a send already taken goes on to Node's dedupe, as
+	// dispatch sends it; this one is recorded as taken once its row is in.
+	key, keyed := sendKeyOf(msg)
+	if keyed && s.sends.seen(key) {
+		return false
+	}
+	cid := "local-steer-" + strconv.FormatUint(localSteerSeq.Add(1), 10)
+	if keyed {
+		s.sends.take(key, cid)
+	}
+	served, why := s.serveSteerInGo(f, turnID)
+	if !served {
+		if keyed {
+			s.sends.claimEnded(cid, "not sent")
+		}
+		log.Printf("[genctl] thread %s: steer of Node-less turn %s not served in Go (%s)", f.Data.ThreadID, turnID, why)
+		return false
+	}
+	if keyed {
+		s.sends.claimEnded(cid, "steer")
+	}
+	log.Printf("[genctl] thread %s: steer of Node-less turn %s served in Go (row and queue), Node not woken", f.Data.ThreadID, turnID)
+	return true
+}
+
+// queueLocalSteer is goSteerQueued for a Node-less turn, after Go wrote
+// the row (broadcast: its index and message_added went out).
+func (s *Service) queueLocalSteer(threadID, turnID, rowID string, msg *jsonx.Object, broadcast, readClues bool) {
+	if !broadcast {
+		// Node indexed and broadcast such a row itself; there is no Node.
+		log.Printf("[GoIdle] gap: thread %s: steer row %s not indexed / broadcast in Go (Node-less turn %s)", threadID, rowID, turnID)
+	}
+	id, _ := msg.Val("id").(string)
+	s.ctl.Gen.SteerAppend(threadID, id, json.RawMessage(jsonx.Marshal(msg)))
+	log.Printf("[Steering] queued user message for in-flight generation on thread %s, row written by Go (Node-less turn %s)", threadID, turnID)
+	if readClues {
+		go s.idleTimeClues(threadID, rowID)
+	}
+	if tr, ok := s.ctl.Runner.(steerTurnReader); ok {
+		if live, _ := tr.SteerTurn(turnID); live {
+			return
+		}
+	}
+	s.ctl.Gen.SteerDelete(threadID)
+	log.Printf("[Steering] thread %s: the turn ended while the steer was written; starting follow-up turn", threadID)
+	go s.localFollowUp(threadID)
+}
+
+// localFollowUp starts goSteerQueued's follow-up turn,
+// generateChatResponse(threadId, thread.model, null, {source:
+// 'steering-followup'}), as the turn's end starts one (turns settle.go).
+func (s *Service) localFollowUp(threadID string) {
+	if s.ctl.DB == nil || s.ctl.DB() == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), controlTimeout)
+	defer cancel()
+	var model *string
+	if err := s.ctl.DB().QueryRowContext(ctx, `SELECT model FROM chat_threads WHERE id = ?`, threadID).Scan(&model); err != nil || model == nil || *model == "" {
+		return // `if (model)`
+	}
+	claim, ok := s.ClaimIdle(threadID)
+	if !ok {
+		log.Printf("[Steering] thread %s: busy at the follow-up turn; the generation holding it has the steers in its history", threadID)
+		return
+	}
+	data := jsonx.NewObject()
+	data.Set("threadId", threadID)
+	data.Set("model", *model)
+	data.Set("userMessage", nil)
+	data.Set("source", "steering-followup")
+	data.Set("goSettle", true)
+	frame := jsonx.NewObject()
+	frame.Set("type", "generate_response")
+	frame.Set("data", data)
+	if !s.SendClaimed(threadID, claim, "go-turn-end", jsonx.Marshal(frame)) {
+		log.Printf("[Steering] thread %s: follow-up turn not sent from Go", threadID)
+	}
+}

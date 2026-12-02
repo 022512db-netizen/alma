@@ -734,6 +734,8 @@ func New(cfg Config) *Server {
 		tr.Starter = s.Threads
 		// G7 (d) step 4: a Node-less turn's follow-up drops the steers here.
 		tr.SteerDrop = gen.SteerDelete
+		// and a Node-less turn's fold takes its steers here (Node holds no queue).
+		tr.SteerTake = gen.SteerTake
 		tr.HostZone = threadshttp.HostZone
 		tr.ReplyNotify = s.replyNotify
 		// Lifecycle endgame F3: Go deletes a Go turn's generation at its end.

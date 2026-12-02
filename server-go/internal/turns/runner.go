@@ -240,6 +240,10 @@ type Runner struct {
 	ReplyNotify  func(threadID, messageID, overview string)
 	SteerDrop    func(threadID string)
 	BroadcastRow func(ctx context.Context, rowID string) *jsonx.Object
+
+	// SteerTake removes the steers a Node-less turn's fold took from the
+	// registry's queue (steerfold.go; nil: such a fold is left undone).
+	SteerTake func(threadID string, ids []string)
 	// FailureNotice writes an automated turn's failure notice row
 	// (threadshttp.FailureNotice): its index and message_added; false:
 	// nothing was written.

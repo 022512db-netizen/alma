@@ -77,6 +77,11 @@ func (s *Service) serveSteerInGo(f *clientFrame, turnID string) (served bool, wh
 	case !live:
 		return false, "not-live"
 	}
+	// G7 (d): a Node-less turn's queue is Go's alone (localsteer.go).
+	local := s.nodeLessTurn(turnID)
+	if local && !localSteerInGo() {
+		return false, "local steer off"
+	}
 	out, msg, participation, why := s.SteerSave(ctx, threadID, f.Data.UserMessage, f.Data.UserMessageMetadata,
 		func(ctx context.Context, typ string, data any) error {
 			return s.Broadcast(ctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
@@ -86,6 +91,10 @@ func (s *Service) serveSteerInGo(f *clientFrame, turnID string) (served bool, wh
 	}
 	rowID, _ := out.Val("id").(string)
 	readClues := s.ReadTimeClues != nil && participation
+	if local {
+		s.queueLocalSteer(threadID, turnID, rowID, msg, out.Val("broadcast") == true, readClues)
+		return true, ""
+	}
 	frame := jsonx.NewObject()
 	frame.Set("type", "__alma_go")
 	frame.Set("op", "steer_queued")

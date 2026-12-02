@@ -57,6 +57,10 @@ type Registry struct {
 	// (Node's JSON, verbatim); a thread whose last set came without bodies
 	// (or with a different count) has none here.
 	bodies map[string][]json.RawMessage
+	// local (G7 (d)): the Node-less Go turns (MarkLocal), thread → turn id.
+	// Node never held their generation or steering queue, so its sync,
+	// clear and bridge-down leave them (and their queues) as they are.
+	local map[string]string
 	// writes (B30): Go-side writes in progress per thread (BeginWrite); a
 	// claimed send's forward waits for them (WaitWrites).
 	writes map[string]*writeGate
@@ -181,11 +185,57 @@ func (r *Registry) setLocked(threadID string, e Entry) {
 		r.seq[threadID] = r.next
 	}
 	r.m[threadID] = e
+	if t, ok := r.local[threadID]; ok && (e.Owner != OwnerGo || e.TurnID != t) {
+		delete(r.local, threadID)
+	}
 }
 
 func (r *Registry) deleteLocked(threadID string) {
 	delete(r.m, threadID)
 	delete(r.seq, threadID)
+	delete(r.local, threadID)
+}
+
+// localLocked returns the threads of the Node-less turns still holding
+// their entry, sorted (stale marks are dropped).
+func (r *Registry) localLocked() []string {
+	var ids []string
+	for th, turn := range r.local {
+		if e, ok := r.m[th]; ok && e.Owner == OwnerGo && e.TurnID == turn {
+			ids = append(ids, th)
+		} else {
+			delete(r.local, th)
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// MarkLocal (G7 (d)) records that the thread's Go turn turnID is Node-less:
+// Node holds no side of it, so a Node that connects (its sync) or goes
+// away (Reset) does not end it. The mark goes with the entry. false: the
+// thread's entry is not that Go turn's.
+func (r *Registry) MarkLocal(threadID, turnID string) bool {
+	r.mu.Lock()
+	e, ok := r.m[threadID]
+	ok = ok && turnID != "" && e.Owner == OwnerGo && e.TurnID == turnID
+	if ok {
+		if r.local == nil {
+			r.local = map[string]string{}
+		}
+		r.local[threadID] = turnID
+	}
+	r.mu.Unlock()
+	return ok
+}
+
+// Local reports whether the thread's entry is a Node-less Go turn's.
+func (r *Registry) Local(threadID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t, ok := r.local[threadID]
+	e, held := r.m[threadID]
+	return ok && held && e.Owner == OwnerGo && e.TurnID == t
 }
 
 // NodeSet records a generation Node registered (activeGenerations.set). A new
@@ -220,8 +270,18 @@ func (r *Registry) NodeDelete(threadID string) {
 // NodeClear records activeGenerations.clear.
 func (r *Registry) NodeClear() {
 	r.mu.Lock()
+	keep := r.localLocked()
+	m, seq := r.m, r.seq
 	r.m, r.seq = nil, nil
+	for _, th := range keep {
+		r.setLocked(th, m[th])
+		r.seq[th] = seq[th]
+	}
 	r.mu.Unlock()
+	if len(keep) > 0 {
+		log.Printf("[genreg] cleared (%d Node-less turn(s) kept)", len(keep))
+		return
+	}
 	log.Printf("[genreg] cleared")
 }
 
@@ -256,8 +316,24 @@ func (r *Registry) NodeSyncGen(threadIDs []string, gids []uint64) {
 		r.next++
 		seq[id] = r.next
 	}
+	// G7 (d): a Node-less turn Node does not list was never Node's.
+	kept := 0
+	for _, th := range r.localLocked() {
+		if _, listed := next[th]; listed {
+			continue
+		}
+		next[th] = r.m[th]
+		r.next++
+		seq[th] = r.next
+		kept++
+	}
 	r.m, r.seq = next, seq
+	r.localLocked() // a listed thread whose entry went to Node
 	r.mu.Unlock()
+	if kept > 0 {
+		log.Printf("[genreg] synced with Node: %d running (%d Node-less turn(s) kept)", len(next), kept)
+		return
+	}
 	log.Printf("[genreg] synced with Node: %d running", len(next))
 }
 
@@ -408,16 +484,28 @@ func (r *Registry) Ordered() []string {
 // turns it held.
 func (r *Registry) Reset() []string {
 	r.mu.Lock()
+	keep := r.localLocked()
+	kept := make(map[string]bool, len(keep))
+	for _, th := range keep {
+		kept[th] = true
+	}
 	var turns []string
-	for _, e := range r.m {
-		if e.Owner == OwnerGo {
+	for th, e := range r.m {
+		if e.Owner == OwnerGo && !kept[th] {
 			turns = append(turns, e.TurnID)
 		}
 	}
+	m, seq, steers, bodies := r.m, r.seq, r.steers, r.bodies
 	r.m, r.seq = nil, nil
 	r.claims, r.claimOf = nil, nil
 	r.steers, r.bodies, r.ack = nil, nil, 0
 	r.reserved = nil
+	// G7 (d): a Node-less turn and its queue do not need Node.
+	for _, th := range keep {
+		r.setLocked(th, m[th])
+		r.seq[th] = seq[th]
+		r.keepQueueLocked(th, steers, bodies)
+	}
 	r.mu.Unlock()
 	sort.Strings(turns)
 	if len(turns) > 0 {
@@ -508,11 +596,97 @@ func (r *Registry) SteerDelete(threadID string) {
 	}
 }
 
+// SteerAppend (G7 (d)) queues a steer Go wrote for a Node-less turn, whose
+// queue only Go holds: the id at the end, and its body where the queue's
+// bodies are all known (else the thread keeps none, as SteerSetBodies).
+func (r *Registry) SteerAppend(threadID, id string, body json.RawMessage) {
+	if threadID == "" || id == "" {
+		return
+	}
+	r.mu.Lock()
+	q := r.steers[threadID]
+	b, has := r.bodies[threadID]
+	aligned := len(q) == 0 || (has && len(b) == len(q))
+	if r.steers == nil {
+		r.steers = map[string][]string{}
+	}
+	r.steers[threadID] = append(append([]string(nil), q...), id)
+	if aligned && len(body) > 0 {
+		r.setBodiesLocked(threadID, len(q)+1, append(append([]json.RawMessage(nil), b...), body))
+	} else {
+		delete(r.bodies, threadID)
+	}
+	n := len(q) + 1
+	_, kept := r.bodies[threadID]
+	r.mu.Unlock()
+	log.Printf("[genreg] steer thread %s: %d queued (Go's add, bodies in Go: %v)", threadID, n, kept)
+	r.notify()
+}
+
+// SteerTake (G7 (d)) removes the steers a Node-less turn's fold took from
+// the thread's queue; later ones stay, with their bodies.
+func (r *Registry) SteerTake(threadID string, ids []string) {
+	taken := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		taken[id] = true
+	}
+	r.mu.Lock()
+	q := r.steers[threadID]
+	b, has := r.bodies[threadID]
+	has = has && len(b) == len(q)
+	var rest []string
+	var restBodies []json.RawMessage
+	for i, id := range q {
+		if taken[id] {
+			continue
+		}
+		rest = append(rest, id)
+		if has {
+			restBodies = append(restBodies, b[i])
+		}
+	}
+	delete(r.bodies, threadID)
+	if len(rest) == 0 {
+		delete(r.steers, threadID)
+	} else {
+		r.steers[threadID] = rest
+		if has {
+			r.setBodiesLocked(threadID, len(rest), restBodies)
+		}
+	}
+	r.mu.Unlock()
+	log.Printf("[genreg] steer thread %s: %d taken by Go's fold, %d left", threadID, len(q)-len(rest), len(rest))
+	r.notify()
+}
+
 // SteerClear empties every steering queue.
 func (r *Registry) SteerClear() {
 	r.mu.Lock()
+	steers, bodies := r.steers, r.bodies
 	r.steers, r.bodies = nil, nil
+	for _, th := range r.localLocked() {
+		r.keepQueueLocked(th, steers, bodies)
+	}
 	r.mu.Unlock()
+}
+
+// keepQueueLocked puts a Node-less turn's queue (and bodies) back from the
+// maps a clear or sync replaced: Node never held it.
+func (r *Registry) keepQueueLocked(threadID string, steers map[string][]string, bodies map[string][]json.RawMessage) {
+	q := steers[threadID]
+	if len(q) == 0 {
+		return
+	}
+	if r.steers == nil {
+		r.steers = map[string][]string{}
+	}
+	r.steers[threadID] = q
+	if b, ok := bodies[threadID]; ok {
+		if r.bodies == nil {
+			r.bodies = map[string][]json.RawMessage{}
+		}
+		r.bodies[threadID] = b
+	}
 }
 
 // SteerSync replaces every steering queue (a bridge (re)connect).
@@ -523,6 +697,7 @@ func (r *Registry) SteerSync(queues map[string][]string) {
 // SteerSyncBodies is SteerSync with each queue's bodies (B30).
 func (r *Registry) SteerSyncBodies(queues map[string][]string, bodies map[string][]json.RawMessage) {
 	r.mu.Lock()
+	prevSteers, prevBodies := r.steers, r.bodies
 	r.steers, r.bodies = nil, nil
 	for id, ids := range queues {
 		if id == "" || len(ids) == 0 {
@@ -533,6 +708,12 @@ func (r *Registry) SteerSyncBodies(queues map[string][]string, bodies map[string
 		}
 		r.steers[id] = append([]string(nil), ids...)
 		r.setBodiesLocked(id, len(ids), bodies[id])
+	}
+	// G7 (d): a Node-less turn's queue is Go's alone.
+	for _, th := range r.localLocked() {
+		delete(r.steers, th)
+		delete(r.bodies, th)
+		r.keepQueueLocked(th, prevSteers, prevBodies)
 	}
 	n := len(r.steers)
 	r.mu.Unlock()

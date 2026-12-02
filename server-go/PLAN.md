@@ -19513,6 +19513,43 @@ the goldens are byte-identical in go, go-proxy and claim).
       Math.round exactly (0.49999999999999994 → 0). Contract
       TestCtG7dIdleTurn's turn 2 carries both. Tests: TestNormalizeVoiceRaw,
       TestJsRound, TestEntryFallback/TestEntryUserSave (voice, skills).
+    - (p) Steering a Node-less turn (2026-12-02, Node base 0.4.1437:
+      server.ts goSteerQueued, goTurnSteerFolded, settleSteeredBubble,
+      electron/settle-step-parts.ts). A steer_generation or a plain
+      generate_response for a thread whose turn is Node-less is served in
+      Go whether Node is up or not, and does not wake it: onLocalFrame
+      calls threads.localSteer before the idle driver (with the dispatch
+      dedupe's take/claimEnded), serveSteerInGo writes the row as for a Go
+      turn and then, instead of steer_queued, queueLocalSteer appends the
+      message with its body to the registry's queue (genreg.SteerAppend),
+      reads its time clues in Go, and starts the follow-up turn when the
+      turn ended meanwhile. The fold (turns/steerfold_local.go) sends no
+      steer_folded: the folded ids leave the queue (Runner.SteerTake →
+      genreg.SteerTake) and the bubble left behind is settled in Go
+      (reasoning/text streaming → done, the row and its gallery rows in
+      one tx, reindexed, message_updated); a bubble with images or one
+      Go would not write as Node does leaves the fold undone. The idle
+      driver marks its turn local (genreg.MarkLocal): a Node woken
+      mid-turn (another client, a tool) syncs, clears or resets only its
+      own generations and queues; the local entry and its queue stay.
+      Kill switch ALMA_NODE_LOCAL_STEER=1. Gaps: a follow-up turn (a
+      steer that missed the last fold) still goes to Node; with Node up,
+      a steer Go declines for a Node-less turn reaches Node's handler,
+      which has no such turn. Contract TestCtG7dIdleTurn: two turns steered
+      mid-stream (steer_generation, generate_response), the first bubble
+      settled, the continuation parented on the steer, no Node. Tests:
+      TestSteerFoldLocal, TestSteerFoldLocalNoSettle, TestLocalSurvivesNode,
+      TestLocalMarkEnds, TestSteerAppendTake. Also: a send claimed on an
+      idle thread whose last Go turn has written its end but is still
+      finishing waits (10 s bound) for it to leave the runner
+      (Runner.WaitThreadIdle), as Node's send awaits goTurnBridge.stopGate,
+      instead of going to Node ("Go turn still live" woke Node when a
+      client sent right after thread_generating:false). The recipe
+      evaluation and crystal's turns / brief reads, timed after one turn's
+      end, read the thread as getThreadWithMessages does while the next
+      turn streams (ReadThreadLive: stored rows, no audit) instead of
+      handing a generating thread to Node; a recipe evaluation Go hands
+      to Node logs why. Tests: TestWaitThreadIdle, TestCrystalReads.
   - Part 6 handover fix (2026-11-25; G21's lazy inventory, ~14 reds).
     With ALMA_GO_LAZY_NODE=1 + ALMA_GO_TURN_BEGIN=1, a /ws/threads client
     Go's hub took while Node was idle got none of Node's broadcasts after

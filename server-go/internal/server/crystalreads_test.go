@@ -124,28 +124,40 @@ func TestCrystalReads(t *testing.T) {
 		t.Fatalf("asked Node: %v", asked)
 	}
 
-	// Node's: a generating thread (its read is the live turn's), a message
-	// ReadThread does not read, a null message (row.message.role throws), a
-	// non-string text part, the kill switch.
+	// A generating thread is read as getThreadWithMessages reads it then
+	// (its stored rows, no audit): the extractor runs after one turn's end,
+	// maybe while the next streams.
 	crThread(t, db, "g", true, user("x"))
+	if turns, err := c.CrystalTurns(ctx, "g"); err != nil || fmt.Sprint(turns.Rows) != "[{g-0 true x 2026-01-01}]" {
+		t.Fatalf("generating turns: %+v %v", turns, err)
+	}
+	if rows, _, err := c.BriefMaterial(ctx, "g"); err != nil || fmt.Sprint(rows) != "[{user x}]" {
+		t.Fatalf("generating brief: %v %v", rows, err)
+	}
+	if len(asked) != 0 {
+		t.Fatalf("asked Node: %v", asked)
+	}
+
+	// Node's: a message ReadThread does not read, a null message
+	// (row.message.role throws), a non-string text part, the kill switch.
 	crThread(t, db, "s", false, user("x"), `"str"`)
 	crThread(t, db, "n", false, `null`)
 	crThread(t, db, "p", false, `{"role":"user","parts":[{"type":"text","text":5}]}`)
-	for _, id := range []string{"g", "s", "n", "p"} {
+	for _, id := range []string{"s", "n", "p"} {
 		if turns, err := c.CrystalTurns(ctx, id); err != nil || fmt.Sprint(turns.Rows) != "[{node false  }]" {
 			t.Fatalf("%s turns: %+v %v", id, turns, err)
 		}
 	}
-	if rows, _, err := c.BriefMaterial(ctx, "g"); err != nil || fmt.Sprint(rows) != "[{user node}]" {
+	if rows, _, err := c.BriefMaterial(ctx, "s"); err != nil || fmt.Sprint(rows) != "[{user node}]" {
 		t.Fatal(rows, err)
 	}
-	if len(asked) != 5 || !strings.Contains(asked[4], `"op":"brief-material"`) {
+	if len(asked) != 4 || !strings.Contains(asked[3], `"op":"brief-material"`) {
 		t.Fatalf("asked Node: %v", asked)
 	}
 	t.Setenv(CrystalReadsEnv, "1")
 	c.CrystalTurns(ctx, "a")
 	c.BriefMaterial(ctx, "a")
-	if len(asked) != 7 {
+	if len(asked) != 6 {
 		t.Fatalf("kill switch: %v", asked)
 	}
 }
