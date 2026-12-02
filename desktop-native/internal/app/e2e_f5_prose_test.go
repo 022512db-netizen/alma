@@ -49,26 +49,31 @@ func TestE2EF5Prose(t *testing.T) {
 		ts := a.states["f5-prose"]
 		ts.list.ScrollTo(1, ui.End)
 		tt.Advance(600 * time.Millisecond)
-		p1Shot(t, a, p, tt, "f5-prose-"+scheme)
-		// Hover the table, then the last code block: their controls.
-		if r, ok := tt.Find("同上"); ok {
+		p1Shot(t, a, p, tt, "f6-prose-"+scheme)
+		// The reply's top: the code blocks, the heading and the table.
+		ts.list.ScrollTo(1, ui.Start)
+		tt.Advance(600 * time.Millisecond)
+		p1Shot(t, a, p, tt, "f6-prose-top-"+scheme)
+		// Hover the table, then the first code block: their controls.
+		if r, ok := tt.Find("尝试"); ok {
 			tt.Move(r.X, r.Y+r.H/2)
 			tt.Advance(400 * time.Millisecond)
 			if _, ok := tt.Find("Copy table"); !ok {
 				t.Errorf("%s: no table toolbar on hover", scheme)
 			}
-			p1Shot(t, a, p, tt, "f5-prose-table-hover-"+scheme)
+			p1Shot(t, a, p, tt, "f6-prose-table-hover-"+scheme)
 		} else {
 			t.Errorf("%s: no table: %v", scheme, tt.Texts())
 		}
 		if rs := tt.FindAll("bash"); len(rs) > 0 {
-			r := rs[len(rs)-1]
-			tt.Move(r.X+300, r.Y+30)
+			// The label sits at the block's top right, hidden at rest.
+			r := rs[0]
+			tt.Move(r.X-200, r.Y+r.H+4)
 			tt.Advance(400 * time.Millisecond)
 			if _, ok := tt.Find("Copy code"); !ok {
 				t.Errorf("%s: no copy button on hover", scheme)
 			}
-			p1Shot(t, a, p, tt, "f5-prose-code-hover-"+scheme)
+			p1Shot(t, a, p, tt, "f6-prose-code-hover-"+scheme)
 		} else {
 			t.Errorf("%s: no language label", scheme)
 		}
@@ -98,6 +103,6 @@ func TestE2EF5HdcProse(t *testing.T) {
 		e.until(t, "reply", func() bool { return e.tt.HasText("同上") })
 		e.tt.Move(900, 5)
 		e.idle(1200 * time.Millisecond)
-		shot(t, e.tt, "f5-hdc-prose-"+artScheme(dark))
+		shot(t, e.tt, "f6-hdc-prose-"+artScheme(dark))
 	}
 }

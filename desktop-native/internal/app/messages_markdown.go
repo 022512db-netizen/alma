@@ -1,8 +1,9 @@
 package app
 
-// The assistant's prose: 1.3em headings at 600 with 1.5em/0.5em around
-// them, inline code as a quiet pill, and tables with their copy/download
-// toolbar floating over the corner on hover.
+// The assistant's prose, set as a calm article rather than a dashboard:
+// 15px text at 1.7 in a softened ink, headings that bind to what follows
+// them, code and tables without frames, one hue for keywords, one for
+// strings, and the table's copy/download floating on hover.
 
 import (
 	"encoding/csv"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 
@@ -21,46 +23,104 @@ import (
 
 var msgIcDownload = lucide(`<path d="M12 15V3"></path><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5"></path>`)
 
-// Spacing on one scale, in ems of the 13px body: blocks 0.8em apart; a
-// heading 1.5em below what comes before it and 0.5em above its text; a
-// code block, table or card 1em clear above and below.
+// The reply's type and rhythm: 15px (Font Size zooms the window) at 1.7;
+// blocks .85em apart; a heading 1.7em below what comes before it and .4em
+// above its text; a rule 1.6em clear.
 const (
-	msgProseBlockGap   = .8
-	msgProseHeadTop    = 1.5
-	msgProseHeadBottom = .5
-	msgProseFigureGap  = 1
+	msgProseSize       = 15
+	msgProseLine       = 1.7
+	msgProseBlockGap   = .85
+	msgProseHeadTop    = 1.7
+	msgProseHeadBottom = .4
+	msgProseRuleGap    = 1.6
+	msgProseCodeSize   = 13 // a code block's code, at msgProseCodeLine
+	msgProseCodeLine   = 1.6
 )
 
 // msgProseTheme turns th (a copy of a.md's) into the chat prose look.
 func msgProseTheme(th *markdown.Theme, p *theme.Palette) {
-	sizes := [6]float32{1.5, 1.3, 1.15, 1, 1, 1}
+	// a.md's list room is in ems of its 13px text: keep it in pixels.
+	k := th.FontSize / msgProseSize
+	th.ListPadding *= k
+	th.NestedListIndent *= k
+	th.NestedListSpacing *= k
+	th.FontSize, th.LineHeight = msgProseSize, msgProseLine
+	th.CodeLineHeight = msgProseCodeLine
+	th.CodeBlockPadding = 14. / msgProseSize // w5_codeblock.go adds 2px at the sides
+	// Ink: running text a step softer than the page's foreground, so a
+	// screenful of it does not glare; headings, strong text and table
+	// headers keep the full colour (strong at 600).
+	th.Text, th.Strong, th.StrongWeight = p.Foreground.Alpha(.86), p.Foreground, 600
+	th.Marker = p.MutedForeground
+	th.ListItemPadding = .15 // .3em between a list's items
+	sizes := [6]float32{1.3, 1.15, 1.05, 1.05, 1.05, 1.05}
 	for i := range th.Headings {
-		th.Headings[i] = markdown.HeadingStyle{Size: sizes[i], Weight: 600, Color: p.Foreground, Top: msgProseHeadTop, Bottom: msgProseHeadBottom, LineHeight: 1.3}
+		th.Headings[i] = markdown.HeadingStyle{Size: sizes[i], Weight: 600, Color: p.Foreground, Top: msgProseHeadTop, Bottom: msgProseHeadBottom, LineHeight: 1.35}
 	}
 	th.BlockSpacing = msgProseBlockGap
-	th.FigureSpacing = msgProseFigureGap
-	// Inline code is a quiet pill: 11.5px mono (0.88em) at 90% over a 7%
-	// wash of the text colour (not bg-muted, which a herdr chat's grey page
-	// swallows), 4.5px across, 4px corners, so `paths` and `flags` in
-	// prose read as code without shouting.
-	fb1CodePill(th, p.Foreground.Alpha(.07), p.Foreground.Alpha(.9), 11.5, 4.5, 1.25, 4)
-	// The table: its header a shade off the page, a hairline frame and row
-	// lines, no fill under the body, cells 12px across and 6px down at
-	// 12.5px, filling the column as Streamdown's w-full table.
-	th.TableFill, th.TableNoColumnLines = true, true
-	th.TableBorder = p.Border
-	th.TableHeader = p.Muted.Alpha(.6)
-	th.TableBody = ui.Color{}
-	th.TableCellPadding = [2]float32{12 / textBody, 6 / textBody}
-	th.TableFontSize = textSm / textBody
-	th.TableLineHeight = lhSm
-	th.TableMaxColumn = 1e4
-	// Streamdown's blockquote: border-l-4 border-muted-foreground/30,
-	// text-muted-foreground italic. Links: font-medium text-primary.
-	th.QuoteBar, th.QuoteBarWidth, th.QuoteText = p.MutedForeground.Alpha(.3), 4, p.MutedForeground
-	th.QuoteItalic = true
-	th.QuotePadding = 13 / textBody // pl-4 (1rem)
+	th.FigureSpacing = 0
+	th.Rule, th.RuleSpacing = p.Border.Alpha(.6), msgProseRuleGap
+	// Inline code is a tinted word, not a chip: mono at .88em in 90% ink
+	// over a 4.5% wash, 3.5px across, 4px corners.
+	fb1CodePill(th, p.Foreground.Alpha(.045), p.Foreground.Alpha(.9), msgProseSize*.88, 3.5, 1, 4)
+	// The table: sized to its content, no frame, no fills, no column
+	// lines; 13px muted headers over one hairline, body rows apart by a
+	// fainter one, cells 10px across and 8px down at 14px.
+	th.TableFill, th.TableFit, th.TableNoFrame, th.TableNoColumnLines = false, true, true, true
+	th.TableBorder, th.TableHeaderRule = p.Border.Alpha(.5), p.Border
+	// No header fill: a zero colour falls back to the default tint, a clear one paints nothing.
+	th.TableHeader, th.TableBody = p.Background.Alpha(0), ui.Color{}
+	th.TableHeaderText, th.TableHeaderSize = p.MutedForeground, 13./msgProseSize
+	th.TableCellPadding = [2]float32{10. / msgProseSize, 8. / msgProseSize}
+	th.TableFontSize = 14. / msgProseSize
+	th.TableLineHeight = 1.55
+	th.TableMaxColumn = 30
+	// A quote: a 2px faint bar and muted text, upright (italic CJK is
+	// ugly). Links: font-medium text-primary.
+	th.QuoteBar, th.QuoteBarWidth, th.QuoteText = p.MutedForeground.Alpha(.25), 2, p.MutedForeground
+	th.QuoteItalic = false
+	th.QuotePadding = 14. / msgProseSize
 	th.Link, th.LinkWeight = p.Primary, 500
+	th.CodeColors = msgCodeColors(th.CodeColors, p.Dark)
+}
+
+// msgCodeColors is the reply's code palette: calm and low in chroma, three
+// hues at most — keywords and commands one muted blue-violet, strings one
+// muted green, numbers and constants a muted amber, comments grey — and
+// everything else (names, types, punctuation, operators) the code's own
+// ink. Each keeps 4.5:1 or more over its code block. A base46 or custom
+// scheme (w2MdSchemeTokens) keeps its own colours.
+func msgCodeColors(base *editor.Theme, dark bool) *editor.Theme {
+	if base == nil || base.Tokens[editor.TokenKeyword].Color != msgOneLight(dark) {
+		return base
+	}
+	ct := *base
+	text, kw, str, num, com := "#3a3a41", "#4f5394", "#3f6f45", "#83612a", "#64646d"
+	if dark {
+		text, kw, str, num, com = "#d6d6dc", "#a7aade", "#9dbf98", "#cfae74", "#96969f"
+	}
+	ct.Text = ui.Hex(text)
+	set := func(hex string, kinds ...editor.TokenKind) {
+		for _, k := range kinds {
+			ct.Tokens[k] = editor.TokenStyle{Color: ui.Hex(hex)}
+		}
+	}
+	set(text, editor.TokenText, editor.TokenType, editor.TokenVariable, editor.TokenProperty,
+		editor.TokenOperator, editor.TokenPunctuation, editor.TokenAttribute)
+	set(kw, editor.TokenKeyword, editor.TokenFunction, editor.TokenTag, editor.TokenMeta)
+	set(str, editor.TokenString, editor.TokenEscape, editor.TokenRegexp)
+	set(num, editor.TokenNumber, editor.TokenConstant)
+	set(com, editor.TokenComment)
+	return &ct
+}
+
+// msgOneLight is the keyword colour of a.md's default (One Light / One
+// Dark) palette, which msgCodeColors calms.
+func msgOneLight(dark bool) ui.Color {
+	if dark {
+		return ui.Hex("#c678dd")
+	}
+	return ui.Hex("#a626a4")
 }
 
 // msgTableOverlay is the table's copy and download: a small toolbar

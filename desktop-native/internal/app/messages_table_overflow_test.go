@@ -36,7 +36,8 @@ func tableSettle(tt *ui.Tester) {
 func tableOverflowTester(src string, w int) *ui.Tester {
 	th := markdown.Theme{}
 	msgProseTheme(&th, theme.Light())
-	th.TableBorder = ui.Hex("#ff0000")
+	// The reply's table has no frame: draw one, red, to measure by.
+	th.TableBorder, th.TableNoFrame = ui.Hex("#ff0000"), false
 	opts := &markdown.Options{Theme: &th}
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Background(ui.Hex("#ffffff")).Grow(1).Padding(20, 16).Children(func() {
@@ -97,6 +98,18 @@ func TestTableRowsStayInFrame(t *testing.T) {
 		}
 		if r.H < 30 {
 			t.Errorf("the CJK cell did not wrap: %.1f high", r.H)
+		}
+	})
+	t.Run("fits its content", func(t *testing.T) {
+		// A small table is as wide as its cells, not its column.
+		tt := tableOverflowTester("| Key | Value |\n|---|---|\n| alpha | 1 |\n", w)
+		r, ok := tt.Find("alpha")
+		if !ok {
+			t.Fatalf("no cell text in %q", tt.Texts())
+		}
+		frame := tableFrameRight(tt.Image(), int(r.Y+r.H/2))
+		if frame < 0 || frame > w/2 {
+			t.Errorf("table frame ends at %d, want its content's width (under %d)", frame, w/2)
 		}
 	})
 	t.Run("scrolls together", func(t *testing.T) {

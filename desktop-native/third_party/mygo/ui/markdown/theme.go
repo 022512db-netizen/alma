@@ -117,6 +117,17 @@ type Theme struct {
 	TableBody                      Color
 	TableFill, TableNoColumnLines  bool
 	TableFontSize, TableLineHeight float32
+	// TableFit sizes a table to its content, as CSS's width: auto table
+	// does: no wider than its cells' text, shrinking and wrapping them
+	// down to their longest words when that is wider than its column,
+	// past which it scrolls sideways. TableNoFrame leaves out the frame
+	// around it, TableHeaderRule, when set, colors the line under its
+	// header row (TableBorder then colors only those between body rows),
+	// and TableHeaderText and TableHeaderSize (ems) set the header's
+	// text color and size: the body's when zero. (alma patch)
+	TableFit, TableNoFrame           bool
+	TableHeaderRule, TableHeaderText Color
+	TableHeaderSize                  float32
 
 	// Mark is the background of text marked with <mark>.
 	Mark Color

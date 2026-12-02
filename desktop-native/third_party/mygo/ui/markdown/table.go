@@ -35,6 +35,7 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 	}
 	padX, padY := th.em(th.TableCellPadding[0]), th.em(th.TableCellPadding[1])
 	maxW := th.em(th.TableMaxColumn)
+	fill := th.TableFill || th.TableFit
 	// The widths of the columns, from their cells' text, and, filling,
 	// the least ones: their longest words, which every row's cell keeps
 	// so that the rows' columns line up as they shrink (alma patch).
@@ -51,7 +52,7 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 			}
 			s := base
 			if row.Header {
-				s.weight = th.StrongWeight
+				st.headerStyle(&s)
 			}
 			p := st.para(cell, s)
 			if !p.measured {
@@ -59,7 +60,7 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 				for _, pc := range p.pieces {
 					pw, _ := c.MeasureText(0, pc.spans...)
 					p.width += pw
-					if th.TableFill {
+					if fill {
 						p.minWidth = max(p.minWidth, c.MeasureTextMin(pc.spans...))
 					}
 				}
@@ -71,7 +72,7 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 	}
 	ts.widths = append(ts.widths[:0], widths...)
 	scroll := ui.ScrollHorizontal(c).AlignSelf(ui.Stretch)
-	if th.TableFill {
+	if fill {
 		// The table fills its column: the room left over (or missing) is
 		// shared among the columns by their widths, down to what their
 		// cells' longest words take, past which it scrolls sideways, rows
@@ -81,10 +82,23 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 	}
 	return scroll.Children(func() {
 		var grid ui.Element
-		if th.TableFill {
+		if th.TableFit {
+			// As wide as its content, shrinking as a filling table
+			// does when that is wider than the column.
+			var sum, least float32
+			for k := range widths {
+				sum, least = sum+widths[k], least+mins[k]
+			}
+			grid = ui.Column(c).Grow(0).Basis(sum).Shrink(1).MinWidth(least).Role(ui.RoleTable)
+		} else if th.TableFill {
 			grid = ui.Column(c).Border(1, th.TableBorder).Grow(1).Shrink(1).Role(ui.RoleTable)
 		} else {
 			grid = ui.Column(c).Border(1, th.TableBorder).Radius(th.em(0.3)).Clip().Shrink(0).Role(ui.RoleTable)
+		}
+		if th.TableNoFrame {
+			grid.Border(0, ui.Color{})
+		} else if th.TableFit {
+			grid.Border(1, th.TableBorder)
 		}
 		grid.Children(func() {
 			n := 0
@@ -99,14 +113,18 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 					rowEl.Background(th.TableBody)
 				}
 				if n > 0 {
-					rowEl.BorderWidth(1, 0, 0, 0).BorderColor(th.TableBorder)
+					line := th.TableBorder
+					if n == 1 && th.TableHeaderRule.A > 0 {
+						line = th.TableHeaderRule
+					}
+					rowEl.BorderWidth(1, 0, 0, 0).BorderColor(line)
 				}
 				if st.fade != nil && b.Open {
 					if a := st.fade(row.Start); a < 1 {
 						rowEl.Opacity(a)
 					}
 				}
-				if th.TableFill {
+				if fill {
 					rowEl.Padding(padY, 0)
 				}
 				header := row.Header
@@ -119,12 +137,14 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 						s := base
 						role := ui.RoleCell
 						if header {
-							s.weight = th.StrongWeight
+							st.headerStyle(&s)
 							role = ui.RoleColumnHeader
 						}
 						box := ui.Column(c).Padding(padY, padX).Role(role)
 						ui.MarkBlock(box, header) // td; th is no block (alma patch)
-						if th.TableFill {
+						if th.TableFit {
+							box.Grow(0).Basis(widths[k]).Shrink(widths[k]).MinWidth(mins[k]).Padding(0, padX)
+						} else if th.TableFill {
 							// No Width: a set width is the cell's least
 							// one too, which kept the row as wide as its
 							// unwrapped text, past the table's frame; the
@@ -154,6 +174,21 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 				})
 				n++
 			}
+			if st.o.Overlay != nil {
+				st.o.Overlay(c, d, i, grid)
+			}
 		})
 	})
+}
+
+// headerStyle sets s, a header cell's text, in the header's style.
+func (st *viewState) headerStyle(s *spanStyle) {
+	th := &st.th
+	s.weight = th.StrongWeight
+	if th.TableHeaderSize > 0 {
+		s.size = th.em(th.TableHeaderSize)
+	}
+	if th.TableHeaderText.A > 0 {
+		s.color = th.TableHeaderText
+	}
 }

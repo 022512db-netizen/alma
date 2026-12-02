@@ -1,14 +1,13 @@
 package app
 
-// A code block is one quiet surface: the code background, a hairline
-// edge and rounded corners, with no header strip.
-//   - with a language, its name sits small and muted in the top-left
-//     corner above the code;
-//   - the copy button floats in the top-right corner, hidden until the
-//     block is hovered or the button has focus (opacity, 150ms ease); the
-//     code keeps clear of it;
+// A code block is one soft surface: a faint wash of the text colour
+// (3.5% light, 5% dark) with 10px corners, no edge and no header; the
+// code 13px, 14px in from top and bottom and 16px from the sides.
+//   - at rest it shows only code: its language (11px, muted) and the copy
+//     button fade in together at the top-right corner while the block is
+//     hovered or the button has focus (opacity, 150ms ease);
 //   - useStickyButton: on a block taller than the message list, the copy
-//     button pins 12px below the list's top while the block scrolls past,
+//     button pins below the list's top while the block scrolls past,
 //     bare (no background) and always shown;
 //   - the button's tooltip is codeBlock.copyCode, codeBlock.copied for 2s
 //     after a copy.
@@ -36,7 +35,8 @@ func (a *App) w5CodeBlock(c *ui.Context, b *markdown.CodeBlockView) bool {
 	}
 	key := fmt.Sprintf("code:%p:%d", &a.md, b.Index)
 	copied := !a.copiedAt[key].IsZero() && c.Now().Sub(a.copiedAt[key]) < 2*time.Second
-	col := ui.Column(c).Background(p.CodeBlockBg).Border(1, p.CodeBlockEdge).Radius(radiusXl).Clip()
+	fill := w5CodeFill(p)
+	col := ui.Column(c).Background(fill).Radius(w5CodeRadius).Clip()
 	// Sticky only when the block is taller than the list showing it.
 	tall := false
 	if ts := a.state(a.current); ts != nil {
@@ -45,36 +45,31 @@ func (a *App) w5CodeBlock(c *ui.Context, b *markdown.CodeBlockView) bool {
 		}
 	}
 	hov := col.Hovered()
-	lang := b.Language != ""
 	col.Children(func() {
-		if lang {
-			// The language: 11px muted, 9px from the top, on the code's
-			// left edge; the code follows 3px below it.
-			ui.Row(c).Padding(9, 13, 0, 13).Children(func() {
-				ui.Text(c, b.Language).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.85)).Unselectable()
-			})
-		}
-		// p-[13px] all round, clear of the copy button on the right while
-		// no language line lifts the code below it: Body pads em(0.25) on
-		// top.
-		top := float32(13 - 3.25)
-		if lang {
-			top = 0
-		}
-		body := ui.Column(c).Padding(top, 0, 0, 0)
-		if !lang {
-			body.PaddingEnd(32.5 - 13)
-		}
+		// Body pads em(0.25) on top and the theme's CodeBlockPadding
+		// (14px in the reply) round the rest; 2px more at the sides.
+		body := ui.Column(c).Padding(10.5, 2, 0, 2)
 		ui.MarkBlock(body, false) // z6: the <pre> (a capture candidate) holds that padding too
-		body.Children(func() { b.Body(c).FontSize(textSm) })
-		a.w5CodeCopy(c, p, b, key, copied, tall, hov, col)
+		body.Children(func() { b.Body(c).FontSize(msgProseCodeSize) })
+		a.w5CodeCopy(c, p, b, key, copied, tall, hov, col, fill.Over(p.Background))
 	})
 	return true
 }
 
+// The code block's corners.
+const w5CodeRadius = 10
+
+// w5CodeFill is the code block's wash over the page.
+func w5CodeFill(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return p.Foreground.Alpha(.05)
+	}
+	return p.Foreground.Alpha(.035)
+}
+
 // w5CodeCopy is the copy button, in an overlay down the block's right
 // edge, so that it can pin (Sticky) while the block scrolls past.
-func (a *App) w5CodeCopy(c *ui.Context, p *theme.Palette, b *markdown.CodeBlockView, key string, copied, tall, hov bool, col ui.Element) {
+func (a *App) w5CodeCopy(c *ui.Context, p *theme.Palette, b *markdown.CodeBlockView, key string, copied, tall, hov bool, col ui.Element, surface ui.Color) {
 	label := i18n.T("codeBlock.copyCode", "Copy code")
 	icon := luCopy
 	if copied {
@@ -82,18 +77,18 @@ func (a *App) w5CodeCopy(c *ui.Context, p *theme.Palette, b *markdown.CodeBlockV
 	}
 	lane := ui.Column(c.Key("w5copy")).Absolute().Top(0).Bottom(0).Right(0).PassThrough()
 	lane.Children(func() {
-		// 4px in from the corner, the button's own 2px around it over
-		// the code's background, which hides any code running under it.
-		wrap := ui.Box(c).Margin(4, 4, 0, 0).Padding(2)
+		// 5px in from the corner, over the block's own surface, which
+		// hides any code running under it.
+		wrap := ui.Row(c).Margin(5, 5, 0, 0).Padding(1, 1, 1, 8).Gap(4).AlignItems(ui.Center)
 		if tall {
 			wrap.Sticky(6)
 		}
-		stuck := tall && wrap.Bounds().Y > col.Bounds().Y+4.5
+		stuck := tall && wrap.Bounds().Y > col.Bounds().Y+5.5
 		g := ghostIcon{w: 22, radius: radiusSm, icon: 12.5, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.MutedForeground.Alpha(.1)}
 		if stuck {
-			g.hoverBg = p.CodeBlockBg.Alpha(0)
+			g.hoverBg = surface.Alpha(0)
 		} else {
-			wrap.Background(p.CodeBlockBg).Radius(radiusMd)
+			wrap.Background(surface).Radius(radiusMd)
 		}
 		op := float32(0)
 		if hov || stuck || copied || wrap.FocusWithin() {
@@ -103,6 +98,9 @@ func (a *App) w5CodeCopy(c *ui.Context, p *theme.Palette, b *markdown.CodeBlockV
 		op = wrap.AnimateWith("op", op, 150*time.Millisecond, ui.CubicBezier(.25, .1, .25, 1))
 		wrap.Opacity(op)
 		wrap.Children(func() {
+			if b.Language != "" && !stuck {
+				ui.Text(c, b.Language).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
+			}
 			btn := g.build(c, p, icon, label)
 			if btn.Clicked() && !b.Open {
 				c.WriteClipboard(strings.TrimSuffix(b.Code(), "\n"))

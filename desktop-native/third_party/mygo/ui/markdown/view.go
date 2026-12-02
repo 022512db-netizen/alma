@@ -543,12 +543,13 @@ func (st *viewState) block(c *ui.Context, i int, tight bool, base spanStyle) ui.
 		}
 		return box.Children(func() {
 			st.defaultBlock(c, i, tight, base)
-			if o.Overlay != nil {
+			// A table takes its overlay over its own grid (table.go),
+			// which may be narrower than its column.
+			if o.Overlay != nil && b.Kind != parser.Table {
 				o.Overlay(c, d, i, box)
 			}
 		})
 	}
-	_ = b
 	_ = th
 	return st.defaultBlock(c, i, tight, base)
 }
