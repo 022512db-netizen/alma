@@ -279,17 +279,6 @@ func artHdTab(id string) bool {
 	return true
 }
 
-// artHdTabs is the herdr dock's tab list.
-var artHdTabs = func() []artTab {
-	var out []artTab
-	for _, t := range artAllTabs {
-		if artHdTab(t.id) {
-			out = append(out, t)
-		}
-	}
-	return out
-}()
-
 // artHdFrame keeps the Changes tab's rows, the chat's own writes and
 // edits, in step with the chat (worked out again only when its tool calls
 // change).

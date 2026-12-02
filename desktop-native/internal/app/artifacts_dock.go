@@ -35,20 +35,27 @@ var artAllTabs = []artTab{
 	{artTabTerminal, "artifactsUi.tabTerminal", "Terminal", artITerminal},
 	{artTabPreview, "artifactsUi.tabBrowser", "Browser", artIGlobe},
 	{artTabOutputs, "outputs.files", "Outputs", outIPanel},
-	{artTabBoard, "board.title", "Boards", bdIKanban}, // bd_dock.go
+	{artTabAgents, "outputs.subagents", "Subagents", hdciUsers}, // dock_agents.go
+	{artTabBoard, "board.title", "Boards", bdIKanban},           // bd_dock.go
 	{artTabMentions, "mentions.tab", "Mentions", artIAtSign},
 }
 
 // artTabs is the tab list: mentions only while the composer has something
-// attached.
+// attached (never in a herdr chat), Subagents only once the chat started
+// one (or while it is the tab shown).
 func (s *artState) tabs() []artTab {
-	if s.hd {
-		return artHdTabs // hd_art.go
+	out := s.tabList[:0]
+	for _, t := range artAllTabs {
+		switch {
+		case t.id == artTabMentions && (s.hd || !s.mentionsVisible):
+			continue
+		case t.id == artTabAgents && !s.agentsVisible && s.tab != artTabAgents:
+			continue
+		}
+		out = append(out, t)
 	}
-	if s.mentionsVisible {
-		return artAllTabs
-	}
-	return artAllTabs[:len(artAllTabs)-1]
+	s.tabList = out
+	return out
 }
 
 func (t artTab) title() string { return i18n.T(t.key, t.label) }
@@ -161,9 +168,10 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 	a.artThreadSwitch()
 	a.artHealBinding()
 	a.artPoll()
-	a.artHdFrame()  // hd_art.go
-	a.artHdReap()   // hd_art.go
-	a.c1ArtFrame(c) // c1_art_session.go
+	a.artHdFrame()     // hd_art.go
+	a.artAgentsFrame() // dock_agents.go
+	a.artHdReap()      // hd_art.go
+	a.c1ArtFrame(c)    // c1_art_session.go
 	now := c.Now()
 	if s.contentFlip {
 		s.contentFlip = false
@@ -293,6 +301,8 @@ func (a *App) artContent(c *ui.Context, p *theme.Palette, s *artState) {
 			a.artMentionsTab(c, p, s)
 		case artTabOutputs:
 			a.artOutputsTab(c, p, s)
+		case artTabAgents:
+			a.artAgentsTab(c, p, s) // dock_agents.go
 		}
 		ui.Column(c.Key("art-term-host")).Grow(1).FillWidth().MinHeight(0).Hidden(s.tab != artTabTerminal).Children(func() {
 			a.artTerminalTab(c, p, s, s.tab == artTabTerminal)
@@ -393,6 +403,7 @@ func (a *App) artTabWidths(c *ui.Context, s *artState) (full float32, compact []
 	tabs := s.tabs()
 	key := c.Locale() + "|" + itoa(len(tabs))
 	for _, t := range tabs {
+		key += "|" + t.id
 		if artBadgeFresh(s, t.id, artTabCount(s, t.id)) {
 			key += "|" + t.id
 		}

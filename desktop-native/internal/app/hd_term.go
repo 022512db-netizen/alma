@@ -133,7 +133,7 @@ func (a *App) artHdUnbound(c *ui.Context, p *theme.Palette, s *artState) bool {
 		return false
 	}
 	switch s.tab {
-	case artTabOutputs:
+	case artTabOutputs, artTabAgents:
 	case artTabTerminal:
 		if agent, _ := a.artHdAgentTerm(s); agent == nil {
 			return false
@@ -142,8 +142,12 @@ func (a *App) artHdUnbound(c *ui.Context, p *theme.Palette, s *artState) bool {
 		return false
 	}
 	ui.Column(c.Key("art-hd-unbound")).Grow(1).FillWidth().Shrink(1).MinHeight(0).MinWidth(0).Clip().Children(func() {
-		if s.tab == artTabOutputs {
+		switch s.tab {
+		case artTabOutputs:
 			a.artOutputsTab(c, p, s)
+			return
+		case artTabAgents:
+			a.artAgentsTab(c, p, s)
 			return
 		}
 		a.artTerminalTab(c, p, s, true)

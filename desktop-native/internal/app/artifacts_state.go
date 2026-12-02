@@ -25,6 +25,7 @@ const (
 	artTabPreview  = "preview"
 	artTabMentions = "mentions"
 	artTabOutputs  = "outputs" // out_panel.go
+	artTabAgents   = "agents"  // dock_agents.go
 )
 
 // Dock geometry and timing (ArtifactSidebar.tsx, types/artifact.ts,
@@ -125,6 +126,9 @@ type artState struct {
 
 	// mentions: whether the composer has attachments (mentionPageVisibleAtom).
 	mentionsVisible bool
+	// agents: whether the chat started a subagent (dock_agents.go).
+	agentsVisible bool
+	tabList       []artTab // tabs()' slice, kept
 
 	// files tab (artifacts_files.go / artifacts_preview.go)
 	explorerW         float32
