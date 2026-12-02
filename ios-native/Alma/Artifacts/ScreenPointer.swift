@@ -153,6 +153,7 @@ struct ScreenMouseModeButton: View {
     let live: ScreenLiveModel
     /// On the full-screen page's floating chrome rather than the status line.
     var floating = false
+    @AppStorage(ScreenLiveModel.padKey) private var padOn = true
 
     var body: some View {
         Button {
@@ -174,6 +175,12 @@ struct ScreenMouseModeButton: View {
                 withAnimation(Motion.snappy) { live.showMouseHint() }
             } label: {
                 Label("Gestures", systemImage: "hand.draw")
+            }
+            // The full page's pad under the picture, shut with its ×.
+            if floating {
+                Toggle(isOn: Binding(get: { padOn }, set: { on in withAnimation(Motion.snappy) { padOn = on } })) {
+                    Label("Trackpad", systemImage: "rectangle.and.hand.point.up.left")
+                }
             }
         }
         .accessibilityLabel("Mouse mode")

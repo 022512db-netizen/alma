@@ -143,8 +143,10 @@ struct ScreenFullView: View {
     /// third of the screen an empty pad under it; there the picture itself
     /// is the trackpad, as sideways on a phone.
     private var padWanted: Bool {
-        live.mouseMode && !landscape && !wide && !shownLaptop && !deckShown && (fitsPhone || zoom.scale <= 1.001)
+        padOn && live.mouseMode && !landscape && !wide && !shownLaptop && !deckShown && (fitsPhone || zoom.scale <= 1.001)
     }
+    /// Shut, the picture takes the pad's room and is itself the trackpad.
+    @AppStorage(ScreenLiveModel.padKey) private var padOn = true
     @AppStorage(ScreenLiveModel.fitPhoneKey) private var fitPhone = ScreenLiveModel.fitPhoneDefault
     /// "Fit to phone screen" is on and the Mac can make the display.
     private var fitsPhone: Bool { fitPhone && live.phoneDisplayOffered }
@@ -788,6 +790,23 @@ struct ScreenFullView: View {
         keysButton
     }
 
+    /// Shuts the pad under the picture; the mode button's long press has it back.
+    private var padClose: some View {
+        Button {
+            Haptics.selection()
+            withAnimation(Motion.snappy) { padOn = false }
+        } label: {
+            Image(systemName: "xmark")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(Theme.Deck.hint)
+                .frame(width: 36, height: 36)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel("Hide trackpad")
+        .accessibilityIdentifier("screen.trackpadClose")
+    }
+
     private var micButton: some View {
         ScreenMicButton(live: live, prominent: true)
             .floatingChrome(Circle(), interactive: false)
@@ -969,9 +988,15 @@ struct ScreenFullView: View {
                         .accessibilityLabel(Text(verbatim: Self.probe(told: live.phoneCanvasTold, display: live.displaySize,
                                                                        container: area.picture.offsetBy(dx: frame.minX, dy: frame.minY))))
                         .allowsHitTesting(false)
+                    Color.clear.frame(width: 1, height: 1)
+                        .accessibilityElement()
+                        .accessibilityIdentifier("screen.padProbe")
+                        .accessibilityLabel(Text(verbatim: "on=\(padOn) mouse=\(live.mouseMode) land=\(landscape) wide=\(wide) laptop=\(shownLaptop) deck=\(deckShown) fits=\(fitsPhone) zoom=\(zoom.scale)"))
+                        .allowsHitTesting(false)
                     #endif
                     if let split, let pad = split.below {
                         ScreenLaptopTrackpad(live: live, picture: split.picture.size)
+                            .overlay(alignment: .topLeading) { padClose }
                             .frame(width: pad.width, height: pad.height)
                             .offset(x: pad.minX, y: pad.minY)
                             .transition(.opacity)

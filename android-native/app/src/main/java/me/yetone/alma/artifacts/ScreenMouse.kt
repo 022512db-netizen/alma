@@ -86,6 +86,7 @@ import kotlin.math.min
 internal object ScreenPointerMode {
     private const val MOUSE_KEY = "screen.mouseMode"
     private const val HINT_KEY = "screen.mouseHintShown"
+    private const val PAD_KEY = "screen.trackpad"
 
     var mouse by mutableStateOf(DevFlags.screenMouse || Defaults.bool(MOUSE_KEY))
         private set
@@ -105,6 +106,17 @@ internal object ScreenPointerMode {
             hint = true
         }
         if (!mouse) { hint = false; live.forgetScrollInfo() }
+    }
+
+    /** The pad under the picture (upright, mouse mode): shut with its ×,
+     *  back from the mode button's long press. Shut, the picture takes its
+     *  room and is itself the trackpad. */
+    var pad by mutableStateOf(!Defaults.contains(PAD_KEY) || Defaults.bool(PAD_KEY))
+        private set
+
+    fun showPad(on: Boolean) {
+        pad = on
+        Defaults.set(PAD_KEY, on)
     }
 
     fun dismissHint() {

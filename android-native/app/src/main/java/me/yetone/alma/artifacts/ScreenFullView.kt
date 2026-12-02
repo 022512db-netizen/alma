@@ -64,12 +64,14 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.combinedClickable
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.LocalDark
 import me.yetone.alma.design.Motion
 import me.yetone.alma.design.Sym
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
+import me.yetone.alma.design.contextMenuAnchor
 import me.yetone.alma.design.floatingChrome
 import me.yetone.alma.design.medium
 import me.yetone.alma.design.semibold
@@ -243,13 +245,33 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             }
 
             if (live.hasPicture && !lidBar) {
+                // Long press: the trackpad under the picture, back after its ×.
+                val modeAnchor = me.yetone.alma.design.rememberContextMenuAnchor()
+                var modeMenu by remember { mutableStateOf(false) }
                 ChromeCircle(
                     pointerModeSymbol(ScreenPointerMode.mouse),
                     pointerModeLabel(ScreenPointerMode.mouse),
                     tint = if (ScreenPointerMode.mouse) Theme.accent else Theme.Text.primary,
+                    modifier = Modifier.contextMenuAnchor(modeAnchor),
+                    onLongClick = {
+                        Haptics.impact(Haptics.Impact.Medium)
+                        modeMenu = true
+                    },
                 ) {
                     Haptics.selection()
                     ScreenPointerMode.toggle(live)
+                }
+                me.yetone.alma.design.IosContextMenu(
+                    modeMenu, { modeMenu = false },
+                    listOf(me.yetone.alma.design.MenuItem("Trackpad", symbol = "rectangle.and.hand.point.up.left", checked = ScreenPointerMode.pad) {
+                        ScreenPointerMode.showPad(!ScreenPointerMode.pad)
+                    }),
+                    modeAnchor, previewShape = CircleShape, menuCentered = true,
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Sym(pointerModeSymbol(ScreenPointerMode.mouse), IosFont.footnote.semibold,
+                            if (ScreenPointerMode.mouse) Theme.accent else Theme.Text.primary)
+                    }
                 }
             }
 
@@ -301,7 +323,7 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
             val imeLift = if (live.bound && showsKeys && tabletop == null)
                 with(density) { WindowInsets.ime.getBottom(density).toDp().value } else 0f
             val steadyHeight = maxHeight.value + imeLift
-            val split = if (ScreenPointerMode.mouse && live.hasPicture &&
+            val split = if (ScreenPointerMode.mouse && ScreenPointerMode.pad && live.hasPicture &&
                 !landscape && tabletop == null && (fits || zoom.scale <= 1f)
             ) {
                 if (fits) ScreenPictureArea.fitted(maxWidth.value, maxHeight.value, steadyHeight, 0f)
@@ -365,6 +387,17 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                         if (live.displaySize.width > 0f) {
                             ScreenScrollStrip(live, live.displaySize.width / roomWidth, Modifier.align(Alignment.CenterEnd))
                         }
+                        // Shuts the pad: the picture takes its room.
+                        Box(
+                            Modifier.align(Alignment.TopStart).size(36.dp)
+                                .clickable(remember { MutableInteractionSource() }, null) {
+                                    Haptics.selection()
+                                    ScreenPointerMode.showPad(false)
+                                }
+                                .semanticsLabel("Hide trackpad")
+                                .testTag("screen.trackpadClose"),
+                            contentAlignment = Alignment.Center,
+                        ) { Sym("xmark", IosFont.caption2.semibold, Theme.Text.tertiary) }
                     }
                 }
             }
@@ -448,10 +481,13 @@ private val OverBlackGlass = androidx.compose.ui.graphics.Color(0xFF131313)
 
 /** A 30pt glass circle holding one glyph (close, rotate, keys). */
 @Composable
-private fun ChromeCircle(symbol: String, label: String, enabled: Boolean = true, tint: androidx.compose.ui.graphics.Color = Theme.Text.primary, onClick: () -> Unit) {
+private fun ChromeCircle(
+    symbol: String, label: String, enabled: Boolean = true, tint: androidx.compose.ui.graphics.Color = Theme.Text.primary,
+    modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
+) {
     Box(
-        Modifier.size(30.dp).floatingChrome(CircleShape, tint = OverBlackGlass)
-            .clickable(remember { MutableInteractionSource() }, null, enabled = enabled, onClick = onClick)
+        modifier.size(30.dp).floatingChrome(CircleShape, tint = OverBlackGlass)
+            .combinedClickable(remember { MutableInteractionSource() }, null, enabled = enabled, onLongClick = onLongClick, onClick = onClick)
             .semanticsLabel(label),
         contentAlignment = Alignment.Center,
     ) {

@@ -502,10 +502,18 @@ final class ScreenLiveModel: Identifiable {
     /// the Mac takes the display away when it goes off or the phone leaves
     /// (electron/screen-phone-display.ts).
     static let fitPhoneKey = "screen.fitPhone"
+    /// The trackpad under the picture (mouse mode, upright): on unless shut
+    /// with its ×; the mode button's long press brings it back.
+    static let padKey = "screen.trackpad"
     static let fitPhoneDefault = true
     /// Why the Mac couldn't, the last time it was asked (Settings shows it).
     static let fitPhoneErrorKey = "screen.fitPhoneError"
-    static var fitPhone: Bool { UserDefaults.standard.object(forKey: fitPhoneKey) as? Bool ?? fitPhoneDefault }
+    /// Read as @AppStorage reads it (bool(forKey:)), so the page and the
+    /// model agree: a launch argument's "NO" is a string, which `as? Bool`
+    /// took for unset (fit on) while the page's toggle read it off.
+    static var fitPhone: Bool {
+        UserDefaults.standard.object(forKey: fitPhoneKey) == nil ? fitPhoneDefault : UserDefaults.standard.bool(forKey: fitPhoneKey)
+    }
     /// How much room the phone's display gives (ScreenFitSize's raw value).
     static let fitSizeKey = "screen.fitPhoneSize"
     static var fitSize: ScreenFitSize { UserDefaults.standard.string(forKey: fitSizeKey).flatMap(ScreenFitSize.init) ?? .balanced }
