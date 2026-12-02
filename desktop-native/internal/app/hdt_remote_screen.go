@@ -95,7 +95,18 @@ func (a *App) hdtRemoteFor(pane *hdtPane) *hdtRemoteState {
 }
 
 // hdtShieldSupported: where hdtShieldSelf does anything (a var for tests).
-var hdtShieldSupported = runtime.GOOS != "windows"
+// Only macOS: Windows is left out (below), and Linux has no way for a
+// window to leave the capture, so mygo's SetContentProtection does nothing
+// there.
+var hdtShieldSupported = runtime.GOOS == "darwin"
+
+// hdtSelfMirrors says whether pane's whole screen is this computer's own,
+// where Alma's window can't leave the capture: the picture would hold the
+// window holding the picture, without end (X: @MindfulReturn, Windows).
+// One window alone shows as it is: it isn't the one showing it.
+func (a *App) hdtSelfMirrors(pane *hdtPane) bool {
+	return !pane.Remote && !hdtShieldSupported && a.hdt().remoteWin[pane.HostID] == 0
+}
 
 // hdtShieldSelf keeps Alma's window out of the picture while this
 // computer's own screen is shown in it: otherwise the picture holds the
@@ -249,6 +260,14 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 		a.hdtRemoteBrowser(c, p, pane, tab, onBack)
 		return
 	}
+	if a.hdtSelfMirrors(pane) {
+		// Nothing is captured: a note in its place.
+		if a.hdtScreenOpen(pane.HostID) {
+			a.hdtCloseRemote(pane.HostID)
+		}
+		a.hdtSelfScreenNote(c, p, pane, onBack)
+		return
+	}
 	st := a.hdtRemoteFor(pane)
 	ls := st.live.State()
 	if ls.WindowClosed && st.window != 0 {
@@ -316,7 +335,8 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 			}
 			if ready && st.stats.on && hasPicture {
 				ui.Text(c, hdtRemoteStatsText(st, ls)).FontSize(11.5).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
-			} else if ready {
+			} else if ready && !st.self {
+				// This computer's own screen is only watched (hdtRemoteInput).
 				t := i18n.T("herdr.remoteScreen.clickToControl", "Click to control")
 				if st.focused {
 					t = i18n.T("herdr.remoteScreen.typing", "Typing goes there")
@@ -382,6 +402,35 @@ func (a *App) hdtRemoteScreen(c *ui.Context, p *theme.Palette, pane *hdtPane, on
 				return
 			}
 			a.hdtRemoteSurface(c, p, st, fw, fh, 18+(ab.W-fw)/2, (ab.H-fh)/2)
+		})
+	})
+}
+
+// hdtSelfScreenNote stands for this computer's own screen where showing
+// it would mirror it into itself (hdtSelfMirrors): the header, and what
+// it is, with where it can be seen from.
+func (a *App) hdtSelfScreenNote(c *ui.Context, p *theme.Palette, pane *hdtPane, onBack func()) {
+	ui.Column(c).Fill().MinHeight(0).Children(func() {
+		ui.Row(c).Height(39).Shrink(0).AlignItems(ui.Center).Gap(6.5).Padding(0, 18, 0, 14).Children(func() {
+			back := hdtGhost(c, hdtIconChevronLeft, 26, 13, radiusMd, p.MutedForeground, p.Foreground, p.Muted, i18n.T("common.back", "Back"), false)
+			if back.Clicked() && onBack != nil {
+				onBack()
+			}
+			ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(6.5).Children(func() {
+				ui.Text(c, pane.HostName).FontSize(13).LineHeight(16.25 / 13).TextColor(p.MutedForeground).Shrink(0).MaxLines(1)
+				ui.Text(c, "/").FontSize(12).TextColor(p.MutedForeground.Alpha(0.5)).Shrink(0)
+				ui.Text(c, i18n.T("herdr.remoteScreen.title", "Remote Screen")).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).
+					TextColor(p.Foreground).MaxLines(1).MinWidth(0)
+			})
+		})
+		ui.Box(c).Grow(1).FillWidth().MinHeight(0).Padding(0, 18, 18, 18).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).MaxWidth(360).AlignItems(ui.Center).Gap(6.5).Children(func() {
+				ui.Icon(c, hdtIconMonitor).Size(19.5, 19.5).TextColor(p.MutedForeground.Alpha(0.7))
+				ui.Text(c, i18n.T("herdr.remoteScreen.thisComputer", "This is the computer you're on")).
+					FontSize(14).FontWeight(500).TextColor(p.Foreground).TextAlign(ui.Center)
+				ui.Text(c, i18n.T("herdr.remoteScreen.selfDetail", "Open Alma on your phone or another computer to see and control this screen.")).
+					FontSize(12.5).TextColor(p.MutedForeground).TextAlign(ui.Center)
+			})
 		})
 	})
 }

@@ -1,11 +1,17 @@
 package app
 
 import (
+	"bytes"
 	"fmt"
+	"image/png"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 type hdtFakeDriver struct{ sent []string }
@@ -56,5 +62,57 @@ func TestHdtRemoteInputDrivesRemote(t *testing.T) {
 func TestHdtRemoteInputSelfIsWatchOnly(t *testing.T) {
 	if got := hdtRemoteDrive(true); len(got) != 0 {
 		t.Fatalf("own screen sent %q, want nothing", got)
+	}
+}
+
+// Where Alma's window can't leave the capture (Windows, Linux), this
+// computer's whole screen is not streamed at all: the picture would hold
+// the window holding the picture, without end (X: @MindfulReturn). A note
+// stands in its place; another computer, or one window alone, still shows.
+func TestHdtSelfScreenNoMirror(t *testing.T) {
+	theme.RegisterFonts()
+	prev := hdtShieldSupported
+	hdtShieldSupported = false
+	defer func() { hdtShieldSupported = prev }()
+
+	a := &App{}
+	defer func() { hdtMu.Lock(); delete(hdtStates, a); hdtMu.Unlock() }()
+	self := &hdtPane{HostID: "local", HostName: "This computer"}
+	if !a.hdtSelfMirrors(self) {
+		t.Fatal("this computer's whole screen should mirror here")
+	}
+	if a.hdtSelfMirrors(&hdtPane{HostID: "hq", HostName: "hq", Remote: true}) {
+		t.Fatal("another computer's screen was taken for this one")
+	}
+	a.hdt().remoteWin["local"] = 42
+	if a.hdtSelfMirrors(self) {
+		t.Fatal("one window alone was taken for the whole screen")
+	}
+	delete(a.hdt().remoteWin, "local")
+
+	for _, dark := range []bool{false, true} {
+		tt := ui.NewTester(func(c *ui.Context) {
+			p := a.palette(c)
+			ui.Row(c).Fill().Background(p.Background).TextColor(p.Foreground).Children(func() {
+				a.hdtRemoteScreen(c, p, self, func() {})
+			})
+		}, 900, 560)
+		tt.SetScale(2)
+		tt.SetDark(dark)
+		tt.Frame()
+		if n := len(a.hdt().remotes); n != 0 {
+			t.Fatalf("this computer's screen opened %d stream(s), want none", n)
+		}
+		if !tt.HasText(i18n.T("herdr.remoteScreen.thisComputer", "This is the computer you're on")) {
+			t.Fatal("no note in place of the picture")
+		}
+		if tt.HasText(i18n.T("herdr.remoteScreen.clickToControl", "Click to control")) {
+			t.Fatal("this computer's screen offers control it doesn't take")
+		}
+		if dir := os.Getenv("ALMA_E2E_SHOTS"); dir != "" {
+			var buf bytes.Buffer
+			_ = png.Encode(&buf, tt.Image())
+			_ = os.WriteFile(fmt.Sprintf("%s/self-screen-note-dark%v.png", dir, dark), buf.Bytes(), 0o644)
+		}
 	}
 }

@@ -6079,6 +6079,7 @@
             "unavailableDetail": "その Mac で Alma を開き、画面収録とアクセシビリティを許可してください。",
             "unavailableDetailHere": "「システム設定 → プライバシーとセキュリティ」で Alma に画面収録とアクセシビリティを許可してください。",
             "thisComputer": "いま使っているコンピュータです",
+            "selfDetail": "スマートフォンや別のコンピュータで Alma を開くと、この画面を見て操作できます。",
             "more": "画面のオプション",
             "quality": "画質",
             "qSaver": "データ節約",
