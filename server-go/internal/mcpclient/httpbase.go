@@ -261,3 +261,22 @@ func parseMessage(data string) (*jsonx.Object, bool) {
 	}
 	return msg, true
 }
+
+// rpcErrorIn is the JSON-RPC error object in an HTTP error body, or nil.
+func rpcErrorIn(body string) *McpError {
+	v, err := jsonx.Parse([]byte(strings.TrimSpace(body)))
+	if err != nil {
+		return nil
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		return nil
+	}
+	e, ok := jsonx.AsObject(o.Val("error"))
+	if !ok {
+		return nil
+	}
+	code, _ := e.Val("code").(float64)
+	msg, _ := e.Val("message").(string)
+	return &McpError{Code: code, Message: msg, Data: e.Val("data")}
+}

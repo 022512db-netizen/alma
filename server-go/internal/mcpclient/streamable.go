@@ -15,9 +15,24 @@ import (
 )
 
 // streamableError is StreamableHTTPError: "Streamable HTTP error: <msg>".
-type streamableError struct{ msg string }
+type streamableError struct {
+	msg string
+	// rpc is the JSON-RPC error the refusal's body carried, if any.
+	rpc *McpError
+}
 
 func (e *streamableError) Error() string { return "Streamable HTTP error: " + e.msg }
+
+// Unwrap lets errors.As find the server's JSON-RPC error: a server that
+// refuses initialize with an HTTP error status still says why in its body,
+// e.g. "Unsupported protocol version" with data.supported (Discord:
+// LagunAPaTa — the retry never read it and walked down to 2024-10-07).
+func (e *streamableError) Unwrap() error {
+	if e.rpc == nil {
+		return nil
+	}
+	return e.rpc
+}
 
 // errUnauthorized is the SDK's UnauthorizedError().
 var errUnauthorized = errors.New("Unauthorized")
@@ -99,7 +114,7 @@ func (t *streamableTransport) send(ctx context.Context, msg *jsonx.Object) error
 			done := t.completedAuth
 			t.mu.Unlock()
 			if done {
-				return &streamableError{"Server returned 401 after successful authentication"}
+				return &streamableError{msg: "Server returned 401 after successful authentication"}
 			}
 			rmu, scope, _ := wwwAuthenticate(resp)
 			t.mu.Lock()
@@ -117,7 +132,8 @@ func (t *streamableTransport) send(ctx context.Context, msg *jsonx.Object) error
 			t.mu.Unlock()
 			return t.send(ctx, msg)
 		}
-		return &streamableError{"Error POSTing to endpoint: " + readText(resp)}
+		body := readText(resp)
+		return &streamableError{msg: "Error POSTing to endpoint: " + body, rpc: rpcErrorIn(body)}
 	}
 	t.mu.Lock()
 	t.completedAuth = false
@@ -167,7 +183,7 @@ func (t *streamableTransport) send(ctx context.Context, msg *jsonx.Object) error
 		}
 	default:
 		resp.Body.Close()
-		return &streamableError{"Unexpected content type: " + ct}
+		return &streamableError{msg: "Unexpected content type: " + ct}
 	}
 	return nil
 }
@@ -208,7 +224,7 @@ func (t *streamableTransport) startOrAuthSSE(lastEventID string, attempt int) er
 		if resp.StatusCode == 405 {
 			return nil
 		}
-		return &streamableError{"Failed to open SSE stream: " + statusText(resp)}
+		return &streamableError{msg: "Failed to open SSE stream: " + statusText(resp)}
 	}
 	go t.handleStream(resp.Body, true)
 	return nil

@@ -2,7 +2,11 @@ package mcpclient
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -109,5 +113,65 @@ func TestInitializeDoesNotRetryOtherErrors(t *testing.T) {
 	})
 	if err == nil || len(f.asked) != 1 {
 		t.Errorf("err %v, asked %v", err, f.asked)
+	}
+}
+
+// A server that refuses our version with an HTTP error status, saying why in
+// the body (rackpad: 400 + "Unsupported protocol version", data.supported
+// ["2026-07-28"]), is asked again with the version it lists, not walked down
+// our own list to 2024-10-07 (Discord: LagunAPaTa).
+func TestInitializeReadsRefusalFromHTTPErrorBody(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var msg struct {
+			ID     any            `json:"id"`
+			Method string         `json:"method"`
+			Params map[string]any `json:"params"`
+		}
+		json.NewDecoder(r.Body).Decode(&msg)
+		if msg.ID == nil {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		var result any = map[string]any{}
+		switch msg.Method {
+		case "initialize":
+			v, _ := msg.Params["protocolVersion"].(string)
+			mu.Lock()
+			asked = append(asked, v)
+			mu.Unlock()
+			if v != "2026-07-28" {
+				w.WriteHeader(http.StatusBadRequest)
+				json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{
+					"code": -32022, "message": "Unsupported protocol version: " + v,
+					"data": map[string]any{"supported": []any{"2026-07-28"}, "requested": v}}})
+				return
+			}
+			result = map[string]any{"protocolVersion": "2026-07-28", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "rackpad", "version": "1"}}
+		case "tools/list":
+			result = map[string]any{"tools": []any{}}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": result})
+	}))
+	defer srv.Close()
+
+	m, _, _ := newTestManager(t, `{"mcpServers":{"rackpad":{"url":"`+srv.URL+`/mcp"}}}`)
+	m.Initialize(context.Background())
+	defer m.StopAll()
+
+	got := jsonx.MarshalString(m.View().Status())
+	if !strings.Contains(got, `{"name":"rackpad","initialized":true`) {
+		t.Fatalf("rackpad didn't connect: %s", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(asked, ",") != latestProtocolVersion+",2026-07-28" {
+		t.Fatalf("asked %v, want %s then 2026-07-28", asked, latestProtocolVersion)
 	}
 }
