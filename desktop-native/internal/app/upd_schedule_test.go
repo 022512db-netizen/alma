@@ -409,6 +409,29 @@ func TestUpdMaxPerDay(t *testing.T) {
 		t.Fatal("restarted past today's limit")
 	}
 
+	// Used up, the background checks wait for tomorrow: nothing downloads
+	// and no Restart button waits (Discord: Alex).
+	on := updPrefs{autoRestart: true, maxPerDay: 1}
+	if !updChecksPaused(on, now) {
+		t.Fatal("checks not paused with today's restarts used up")
+	}
+	if updChecksPaused(on, now.AddDate(0, 0, 1)) {
+		t.Fatal("checks still paused the next day")
+	}
+	if updChecksPaused(updPrefs{maxPerDay: 1}, now) {
+		t.Fatal("checks paused without the automatic restart")
+	}
+	if updChecksPaused(updPrefs{autoRestart: true}, now) {
+		t.Fatal("checks paused with no limit")
+	}
+	st.updLastTry = now.Add(-2 * cvUpdInterval) // a check is due
+	a.updTick(now)
+	drain()
+	if !st.updLastTry.Equal(now.Add(-2 * cvUpdInterval)) {
+		t.Fatal("a background check ran past today's limit")
+	}
+	st.updLastTry = now
+
 	cvLocalSet(updRestartsKey, "")
 	a.updTick(now)
 	drain()

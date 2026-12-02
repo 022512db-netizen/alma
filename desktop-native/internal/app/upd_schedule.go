@@ -36,8 +36,10 @@ import (
 //   - general.maxUpdatesPerDay: how many automatic restarts a day may make
 //     (0 or unset: no limit), so Every 30 minutes with the automatic
 //     restart installs whenever Alma is idle, without a fixed time, but
-//     not every release of a busy day (Discord: Alex). Past the limit a
-//     downloaded update waits for Restart, the next quit, or tomorrow.
+//     not every release of a busy day (Discord: Alex). Past the limit the
+//     background checks stop for the day, so nothing downloads and no
+//     Restart button waits in the corner (Discord: Alex); tomorrow they
+//     start again. Check for Updates still checks when asked.
 
 const (
 	updSchedAuto   = "auto"
@@ -250,6 +252,12 @@ func updUsedUp(pr updPrefs, now time.Time) bool {
 	return pr.maxPerDay > 0 && updRestartsOn(now) >= pr.maxPerDay
 }
 
+// updChecksPaused reports whether the background checks wait for
+// tomorrow: the automatic restarts they would end in are used up today.
+func updChecksPaused(pr updPrefs, now time.Time) bool {
+	return pr.autoRestart && pr.schedule != updSchedManual && updUsedUp(pr, now)
+}
+
 // ---- the app's side ----
 
 // Seams for the tests.
@@ -310,6 +318,9 @@ func (a *App) updTick(now time.Time) {
 		st.updSched = pr.schedule
 	}
 	next := updNextCheck(pr, now, st.updSince, st.updLastTry, updLastDaily())
+	if updChecksPaused(pr, now) {
+		next = time.Time{}
+	}
 	if !next.IsZero() && !now.Add(time.Second).Before(next) {
 		st.updLastTry = now
 		daily := pr.schedule == updSchedDaily
