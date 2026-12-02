@@ -175,7 +175,8 @@ import { setTimeClueTextGenerator } from './references/timeClueModel';
 import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginToolIdToApiName, getPluginToolsInfo } from './tools/pluginTools';
 import { runWithVisionInput, toolHooksContext, wrapToolsWithHooks, mcpDirectAllowed, toolTimeoutSettings, visitRearviewForTools } from './tools/toolHooks'; // go-bridge(turns) B7: the last three
 import { repairToolCall, healToolInput, getToolInputJsonSchema } from './tools/toolCallRepair';
-import { findCutOffToolInput } from './cut-off-tool-input';
+import { findCutOffToolCallId, findCutOffToolInput } from './cut-off-tool-input';
+import { runawayNudge, runawayStopMessage, takeRunawayToolInput } from './runaway-tool-input';
 import { createHostedProviderToolMiddleware, withHostedProviderTools } from './tools/hostedProviderTools';
 import { ptcSessionManager, type PtcSessionContext, type PtcToolCallRecord } from './tools/ptcSession';
 import {
@@ -31073,9 +31074,13 @@ ${memoryList}`;
                 // The stream died inside a tool call's arguments: no call, no result,
                 // nothing above fires for finishReason 'other' with zero calls.
                 const cutOffTool = findCutOffToolInput(lastStreamedParts);
+                // Cut off by us, not in transit: its arguments ran away (runaway-tool-input.ts).
+                const runawayUnit = cutOffTool ? takeRunawayToolInput(findCutOffToolCallId(lastStreamedParts)) : null;
                 if (cutOffStreak.exceeded(cutOffTool)) {
                     console.warn(`[AutoContinue] ${cutOffTool} call cut off ${cutOffStreak.count} times in a row — stopping for thread ${threadId}`);
-                    throw new Error(cutOffStopMessage(cutOffTool!, cutOffStreak.count));
+                    throw new Error(
+                        runawayUnit !== null ? runawayStopMessage(cutOffTool!, runawayUnit, cutOffStreak.count) : cutOffStopMessage(cutOffTool!, cutOffStreak.count)
+                    );
                 }
                 const stoppedUnfinished = stoppedMidTools || truncated || unfinishedTools || (unrecognisedStop && toolCalls > 0) || !!cutOffTool;
                 const announced =
@@ -31100,7 +31105,9 @@ ${memoryList}`;
                             if (announced) announcedContinues++;
                             const nudge = announced
                                 ? ANNOUNCED_NUDGE
-                                : cutOffTool
+                                : cutOffTool && runawayUnit !== null
+                                  ? runawayNudge(cutOffTool, runawayUnit)
+                                  : cutOffTool
                                   ? `Your previous ${cutOffTool} tool call was cut off in transit while its arguments were streaming, so it never ran. Issue it again; if its arguments are very long, split the work into smaller calls.`
                                   : truncated
                                   ? 'Your previous message reached the output length limit and was cut off. Continue from exactly where you left off; do not repeat any text you already wrote.'

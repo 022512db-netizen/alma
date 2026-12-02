@@ -14,6 +14,7 @@ import { wrapLanguageModel } from 'ai';
 
 import { replaysReasoningAsText, stripAssistantReasoning } from './reasoning-replay';
 import { dedupeToolCallIds, dedupeToolCallStream } from './tool-call-dedupe';
+import { stopRunawayToolInput } from './runaway-tool-input';
 
 function isV4ImageFile(value: unknown): value is LanguageModelV4FilePart {
     if (!value || typeof value !== 'object') return false;
@@ -170,7 +171,7 @@ export function withUniversalMultimodalInput<T>(model: T): T {
                 }),
                 wrapStream: async ({ doStream }: { doStream: () => ReturnType<LanguageModelV3['doStream']> }) => {
                     const result = await doStream();
-                    return { ...result, stream: dedupeToolCallStream(result.stream) };
+                    return { ...result, stream: stopRunawayToolInput(dedupeToolCallStream(result.stream)) };
                 },
             } as never,
         }) as unknown as T;
@@ -187,7 +188,7 @@ export function withUniversalMultimodalInput<T>(model: T): T {
                 }) as LanguageModelV4CallOptions,
             wrapStream: async ({ doStream }) => {
                 const result = await doStream();
-                return { ...result, stream: dedupeToolCallStream(result.stream) };
+                return { ...result, stream: stopRunawayToolInput(dedupeToolCallStream(result.stream)) };
             },
         },
     }) as unknown as T;

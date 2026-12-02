@@ -14,7 +14,7 @@ import (
 
 // withUniversalMultimodalInput is multimodal-input.ts's (v4 branch): every
 // request's prompt goes through dedupeToolCallIds then promoteToolResultImages,
-// and every stream through dedupeToolCallStream. getAIModel applies it to
+// and every stream through dedupeToolCallStream and stopRunawayToolInput. getAIModel applies it to
 // every chat model (server.ts), so every Go turn gets it.
 func withUniversalMultimodalInput(m provider.LanguageModel) provider.LanguageModel {
 	stripReasoning := replaysReasoningAsText(m) // reasoningreplay.go
@@ -32,7 +32,7 @@ func withUniversalMultimodalInput(m provider.LanguageModel) provider.LanguageMod
 				return res, err
 			}
 			out := *res
-			out.Stream = dedupeToolCallStream(res.Stream)
+			out.Stream = stopRunawayToolInput(dedupeToolCallStream(res.Stream))
 			return &out, nil
 		},
 	}}})

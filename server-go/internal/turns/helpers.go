@@ -327,6 +327,20 @@ func findCutOffToolInput(parts []ai.UIMessagePart) string {
 	return ""
 }
 
+// findCutOffToolCallID is findCutOffToolCallId: the id of the call
+// findCutOffToolInput names ("" = none).
+func findCutOffToolCallID(parts []ai.UIMessagePart) string {
+	if findCutOffToolInput(parts) == "" {
+		return ""
+	}
+	for i := len(parts) - 1; i >= 0; i-- {
+		if parts[i].Type != "step-start" {
+			return parts[i].ToolCallID
+		}
+	}
+	return ""
+}
+
 // isHollowAssistant is isHollowAssistantModelMessage.
 func isHollowAssistant(m ai.ModelMessage) bool {
 	if m.Role != "assistant" {

@@ -1829,6 +1829,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			last = steps[len(steps)-1]
 		}
 		cut := findCutOffToolInput(lastRaw)
+		// Cut off by us, not in transit: its arguments ran away (runaway.go).
+		runaway := ""
+		if cut != "" {
+			runaway = takeRunawayToolInput(findCutOffToolCallID(lastRaw))
+		}
 		// Where streamTurn asks (cutOffStreak.exceeded): only when it could continue.
 		if acpHost == nil && !geminiCompletion && last != nil && autoContinues < maxAutoCont && !t.isAborted() {
 			if cut == "" {
@@ -1840,7 +1845,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		if cut != "" && cutStreak > maxCutOffContinues {
 			log.Printf("[turns] turn %s: %s call cut off %d times in a row, stopping", p.TurnID, cut, cutStreak)
 			iterCancel()
-			return nil, &nodebridge.TurnError{Message: cutOffStopMessage(cut, cutStreak), Name: "Error"}
+			msg := cutOffStopMessage(cut, cutStreak)
+			if runaway != "" {
+				msg = runawayStopMessage(cut, runaway, cutStreak)
+			}
+			return nil, &nodebridge.TurnError{Message: msg, Name: "Error"}
 		}
 		announces := tools != nil && len(tools.Tools) > 0 && announced < maxAnnouncedContinues && announcedNextStep(last)
 		if acpHost == nil && !geminiCompletion && last != nil && autoContinues < maxAutoCont && (shouldAutoContinue(last, cut) || announces) {
@@ -1850,6 +1859,8 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			case announces && !shouldAutoContinue(last, cut):
 				announced++
 				nudge = announcedNudge
+			case cut != "" && runaway != "":
+				nudge = runawayNudge(cut, runaway)
 			case cut != "":
 				nudge = "Your previous " + cut + " tool call was cut off in transit while its arguments were streaming, so it never ran. Issue it again; if its arguments are very long, split the work into smaller calls."
 			case last.FinishReason == "length":
