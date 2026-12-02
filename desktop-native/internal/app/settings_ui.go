@@ -37,6 +37,7 @@ func init() {
 		"ui.useSystemCaret":         false,
 		"ui.showEditDiffPreview":    true,
 		"ui.sidebarMode":            "simple",
+		"ui.projectRecentLimit":     float64(sbRecentLimit),
 		"ui.toolCardDefaultExpand":  "auto",
 		"ui.haptics.enabled":        true,
 		"ui.haptics.style":          "edc",
@@ -99,6 +100,7 @@ var uiAdvancedAnchors = map[string]bool{
 	"settings-ui-confirm-close":    true,
 	"settings-ui-terminal-shell":   true,
 	"settings-ui-switcher-track":   true,
+	"settings-ui-project-recent":   true,
 	"settings-ui-large-corners":    true,
 }
 
@@ -255,6 +257,13 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 						s.set("ui.sidebarWidth", float64(uiSSidebarWDefault))
 						s.set("ui.artifactPanelWidth", float64(uiSArtifactWDefault))
 					}
+				}}))
+			a2Mark(c, p, "settings-ui-project-recent", sRowOf(c.Key("project-recent"), p, sRowSpec{
+				title: T("settings.ui.projectRecentLimit", "Recent Chats per Project"), reset: s.resetFor("ui.projectRecentLimit"),
+				control: func() {
+					ui.Column(c).Width(78).Children(func() {
+						s.netSNumber(c, p, "ui.projectRecentLimit", T("settings.ui.projectRecentLimit", "Recent Chats per Project"), "", 1, sbRecentMax, 1)
+					})
 				}}))
 			switchRow("settings-ui-switcher-track", "ui.sidebarSwitcherTrack", T("settings.ui.sidebarSwitcherTrack", "Sidebar Switcher Background"), "")
 			if n1LargeCornersOffered() { // n1_wincorners.go

@@ -66,7 +66,7 @@ func (a *App) sbRevealPrep(groups []sbProjGroup, idleFrom int) bool {
 			if s.mo.closeID == g.id {
 				s.mo.closeID = ""
 			}
-			if k >= sbRecentLimit {
+			if k >= a.sbRecentN() {
 				if s.projRevealed == nil {
 					s.projRevealed = map[string]bool{}
 				}

@@ -1709,6 +1709,7 @@
             "useSystemCaret": "使用系统光标",
             "useSystemCaretDesc": "在输入区域使用系统原生光标，而非自定义动画光标",
             "sidebarSwitcherTrack": "侧边栏切换胶囊背景",
+            "projectRecentLimit": "每个项目显示的最近对话数",
             "largeWindowCorners": "大圆角窗口（26px）",
             "showEditDiffPreview": "显示编辑 Diff 预览",
             "showEditDiffPreviewDesc": "将 Edit/Write 工具调用渲染为完整语法高亮 diff。低配设备可关闭以减少卡顿，将改为显示轻量摘要。",

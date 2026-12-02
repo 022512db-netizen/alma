@@ -23,7 +23,7 @@ import (
 
 const (
 	sbUncat        = "__uncategorized__"
-	sbRecentLimit  = 5 // PROJECT_RECENT_THREAD_LIMIT
+	sbRecentLimit  = 5 // PROJECT_RECENT_THREAD_LIMIT, ui.projectRecentLimit's default
 	sbProjStrip    = 29.75
 	sbProjCountW   = 39.25 // the trailing slot: the two hover buttons
 	sbProjChevDur  = 250 * time.Millisecond
@@ -402,6 +402,7 @@ func (a *App) sbProjBuild() {
 		})
 	}
 
+	recentN := a.sbRecentN()
 	idleN := a.ux25IdleGroups(groups, now) // ux25_idleproj.go: the empty ones go last
 	idleFrom := len(groups) - idleN
 	revealing := s.revealID != "" && a.sbRevealPrep(groups, idleFrom) // sb_reveal.go
@@ -474,20 +475,20 @@ func (a *App) sbProjBuild() {
 			continue
 		}
 		revealed := s.projRevealed[g.id]
-		folds := len(g.threads) > sbRecentLimit
+		folds := len(g.threads) > recentN
 		if folds && !revealed {
-			for k, ti := range g.threads[:sbRecentLimit] {
+			for k, ti := range g.threads[:recentN] {
 				items = append(items, row(gi, ti, k))
 			}
 			pins := false
 			for k, ti := range g.threads {
-				if k >= sbRecentLimit && a.sbThread(ti).ID == a.current {
+				if k >= recentN && a.sbThread(ti).ID == a.current {
 					items = append(items, row(gi, ti, k))
 					pins = true
 					break
 				}
 			}
-			n := len(g.threads) - sbRecentLimit
+			n := len(g.threads) - recentN
 			if pins {
 				n--
 			}
@@ -1336,7 +1337,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 			})
 			if it.sub != "" && w3On() {
 				ui.Text(c, it.sub).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
-					FontSize(sbProjSubFs).LineHeight(sbProjSubLh / sbProjSubFs).FontWeight(z6rActiveWeight(active)).TextColor(p.MutedForeground.Alpha(0.8)).
+					FontSize(sbProjSubFs).LineHeight(sbProjSubLh/sbProjSubFs).FontWeight(z6rActiveWeight(active)).TextColor(p.MutedForeground.Alpha(0.8)).
 					Tooltip(it.tip).Margin(1, 0, 0, 0)
 			}
 			a.sbPartnerLine(c, p, id, x, 13)
@@ -1459,3 +1460,16 @@ func (a *App) sbPluginBadge(c *ui.Context, p *theme.Palette) {
 		a.openSettingsTab("plugins", "")
 	}
 }
+
+// sbRecentN is how many of a project's chats show before "Show N more":
+// Settings → User Interface → Advanced (ui.projectRecentLimit), 5 unset
+// (Discord: Kayphoon).
+func (a *App) sbRecentN() int {
+	u, _ := a.settingsTree["ui"].(map[string]any)
+	if v, ok := u["projectRecentLimit"].(float64); ok && v >= 1 {
+		return int(min(v, sbRecentMax))
+	}
+	return sbRecentLimit
+}
+
+const sbRecentMax = 50

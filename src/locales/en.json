@@ -1710,6 +1710,7 @@
             "useSystemCaret": "Use System Caret",
             "useSystemCaretDesc": "Use native system caret instead of custom animated caret in the input area",
             "sidebarSwitcherTrack": "Sidebar Switcher Background",
+            "projectRecentLimit": "Recent Chats per Project",
             "largeWindowCorners": "Large Window Corners (26px)",
             "showEditDiffPreview": "Show Edit Diff Preview",
             "showEditDiffPreviewDesc": "Render Edit/Write tool calls as full syntax-highlighted diffs. Disable on low-end hardware to reduce lag — a lightweight summary is shown instead.",
