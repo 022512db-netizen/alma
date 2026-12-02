@@ -659,6 +659,8 @@ fun ChatView(
             key(rescueGeneration) {
                 LazyColumn(
                     Modifier.fillMaxSize().then(if (holdsWidget) Modifier else Modifier.glassSource()).sendRipple(ripple)
+                        // A finger sliding over it leaves a wake through the rows.
+                        .touchRipple()
                         .onSizeChanged { listHeight = it.height.toFloat() }
                         .interactiveKeyboardDismiss()
                         // A tap anywhere in the conversation puts the keyboard away.

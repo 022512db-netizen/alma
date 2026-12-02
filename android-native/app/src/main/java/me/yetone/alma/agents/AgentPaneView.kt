@@ -1312,7 +1312,7 @@ private fun AgentTranscript(
     ) {
         LazyColumn(
             state = list,
-            modifier = Modifier.fillMaxSize().glassSource().sendRipple(ripple).interactiveKeyboardDismiss().pointerInput(Unit) {
+            modifier = Modifier.fillMaxSize().glassSource().sendRipple(ripple).touchRipple().interactiveKeyboardDismiss().pointerInput(Unit) {
                 // A tap on the conversation puts the keyboard away, as in Alma's own chats.
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)

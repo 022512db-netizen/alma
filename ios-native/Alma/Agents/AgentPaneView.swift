@@ -730,6 +730,8 @@ private struct AgentChatView: View {
     @State private var turnOpeners: Set<String> = []
     /// The wave the last send set off, from the composer's top (SendRipple).
     @State private var ripple = SendRipple()
+    /// The wake a finger leaves as it slides over the conversation.
+    @State private var touchRipples = TouchRipples()
     @State private var composerFrame: CGRect = .zero
     /// Whether new items keep the end in view. Only the reader changes it:
     /// a drag stops following, and coming to rest at the end, sending, or
@@ -1374,7 +1376,7 @@ private struct AgentChatView: View {
                 // padding made every pin to it pull the page back by that
                 // padding, against the anchor holding the true end.
                 .padding(.bottom, 11)
-                .overlay(alignment: .bottom) { Color.clear.frame(height: 1).id("bottom") }
+                .overlay(alignment: .bottom) { Color.clear.frame(height: 1).id("bottom").background { TouchRippleProbe() } }
                 .background { ScrollViewFinder { prependHold.attach($0) } }
                 // Where the end of the conversation sits in the reading area,
                 // on every scroll and every growth.
@@ -1404,6 +1406,7 @@ private struct AgentChatView: View {
             .onRestPastEnd { proxy.scrollTo("bottom", anchor: .bottom) }
             // A sent message's wave runs up through the rows from the composer.
             .sendRippleHost(ripple)
+            .touchRippleHost(touchRipples)
             .devRippleTimer { ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY)) }
             .environment(\.herdrPaneID, model.paneID)
             .environment(\.herdrArrivedAt, model.arrivedAt)

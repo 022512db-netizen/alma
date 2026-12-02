@@ -136,6 +136,8 @@ private struct SendRippleLeaf: ViewModifier {
             let origin = ripple.origin
             let idle = ripple.id == 0
             content
+                // A finger sliding over the chat leaves its wake here too (TouchRipple.swift).
+                .modifier(TouchRippleLeaf())
                 .keyframeAnimator(initialValue: SendRipple.duration, trigger: ripple.id) { line, time in
                     line.visualEffect { line, proxy in
                         let frame = proxy.frame(in: .global)

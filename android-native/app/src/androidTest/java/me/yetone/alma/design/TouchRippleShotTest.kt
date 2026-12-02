@@ -1,0 +1,95 @@
+package me.yetone.alma.design
+
+import android.graphics.Bitmap
+import android.os.SystemClock
+import android.view.MotionEvent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/** A finger's wake through a chat (TouchRipple), on the real frame clock: a
+ *  drag across the list (sideways, so it does not scroll and frames
+ *  compare), then screenshots as its rings spread and settle, to look at by
+ *  eye. The rows bend under the wake, move as it spreads, and lie exactly
+ *  as before once it has run out. */
+@RunWith(AndroidJUnit4::class)
+class TouchRippleShotTest {
+    @Test fun wake() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val lines = List(30) { i ->
+            if (i % 3 == 2) "Rebuilt the vendored framework for every slice; the archive passes again and the upload is waiting for review."
+            else "Line $i — the linker skips the iOS 15 slice once the deployment target is 17."
+        }
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            var w = 0; var h = 0
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    CompositionLocalProvider(LocalDark provides false) {
+                        Box(Modifier.fillMaxSize().background(Theme.Surface.background)) {
+                            LazyColumn(
+                                Modifier.fillMaxSize().touchRipple(),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 48.dp, bottom = 120.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(lines.size) { Text(lines[it], fontSize = 16.sp, color = Theme.Text.primary) }
+                            }
+                        }
+                    }
+                }
+                w = activity.window.decorView.width; h = activity.window.decorView.height
+            }
+            inst.waitForIdleSync()
+            SystemClock.sleep(800)
+            scenario.onActivity { w = it.window.decorView.width; h = it.window.decorView.height }
+            val ui = inst.uiAutomation
+            val still = ui.takeScreenshot()
+
+            // A finger sliding sideways across the middle, in real time.
+            val y = h * 0.4f
+            val downAt = SystemClock.uptimeMillis()
+            fun send(action: Int, x: Float) {
+                val e = MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action, x, y, 0)
+                inst.sendPointerSync(e); e.recycle()
+            }
+            send(MotionEvent.ACTION_DOWN, w * 0.12f)
+            for (i in 1..24) { SystemClock.sleep(16); send(MotionEvent.ACTION_MOVE, w * (0.12f + 0.03f * i)) }
+            send(MotionEvent.ACTION_UP, w * 0.84f)
+
+            val dir = inst.targetContext.getExternalFilesDir("touch-ripple-shots")!!
+            dir.listFiles()?.forEach { it.delete() }
+            fun save(name: String, b: Bitmap) = File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            save("wake-still", still)
+            val start = SystemClock.uptimeMillis()
+            val shots = mutableListOf<Bitmap>()
+            for (ms in listOf(60L, 250L, 500L, 2400L)) {
+                val wait = ms - (SystemClock.uptimeMillis() - start)
+                if (wait > 0) SystemClock.sleep(wait)
+                val b = ui.takeScreenshot()
+                shots += b
+                save("wake-%04d".format(ms), b)
+            }
+            // The list only: the status bar's clock may tick meanwhile.
+            fun same(a: Bitmap, b: Bitmap): Boolean {
+                val top = a.height / 8; val n = a.height * 3 / 4
+                return Bitmap.createBitmap(a, 0, top, a.width, n).sameAs(Bitmap.createBitmap(b, 0, top, b.width, n))
+            }
+            assertTrue("the drag never bent the rows", !same(shots[0], still))
+            assertTrue("the wake did not move as it spread", !same(shots[0], shots[1]) && !same(shots[1], shots[2]))
+            assertTrue("the rows did not settle back after the wake", same(shots[3], still))
+        }
+    }
+}

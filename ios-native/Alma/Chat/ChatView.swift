@@ -103,6 +103,8 @@ struct ChatView: View {
     @State private var rescueProxy: ScrollViewProxy?
     /// The wave the last send set off, from the composer's top (SendRipple).
     @State private var ripple = SendRipple()
+    /// The wake a finger leaves as it slides over the conversation.
+    @State private var touchRipples = TouchRipples()
     @State private var composerFrame: CGRect = .zero
     /// Bumped to give the scroll view a fresh identity when a nudge could
     /// not bring a row on screen (see `rescueBlankRows`). Capped.
@@ -818,6 +820,7 @@ struct ChatView: View {
                             }
                             .scrollTargetLayout()
                         Color.clear.frame(height: 1).id("bottom")
+                            .background { TouchRippleProbe() }
                         }
                         // Where the conversation sits in the reading area —
                         // exact, on every scroll and every growth.
@@ -900,6 +903,8 @@ struct ChatView: View {
                 }
                 // A sent message's wave runs up through the rows from the composer.
                 .sendRippleHost(ripple)
+                // A finger sliding over it leaves a wake through the rows.
+                .touchRippleHost(touchRipples)
                 .devRippleTimer { ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY)) }
                 .coordinateSpace(.named("chatScroll"))
                 .scrollDismissesKeyboard(.interactively)
