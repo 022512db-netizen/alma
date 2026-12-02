@@ -60,7 +60,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -202,8 +204,10 @@ fun ScreenTargetSheet(live: ScreenLiveModel, wall: Boolean = false, onDismiss: (
                 val front = ScreenWindowOrb.front(choices)?.id
                 when {
                     choices.isNotEmpty() -> items(choices, key = { "w${it.id}" }) { w ->
-                        if (wall) WindowCard(w, selected = front == w.id) { pick { live.bringForward(w.id) } }
-                        else WindowCard(w, selected = live.window?.id == w.id) { pick { live.choose(w) } }
+                        val onClose: (() -> Unit)? = live.windowCloseKind?.let { { live.closeWindow(w.id) } }
+                        val mac = live.windowCloseKind == "mac"
+                        if (wall) WindowCard(w, selected = front == w.id, mac, onClose) { pick { live.bringForward(w.id) } }
+                        else WindowCard(w, selected = live.window?.id == w.id, mac, onClose) { pick { live.choose(w) } }
                     }
                     live.windowsLoading || !live.windowsLoaded && live.windowsError == null ->
                         items(columns * 3, key = { "s$it" }) { WindowSkeleton() }
@@ -295,7 +299,7 @@ private fun DisplayCard(live: ScreenLiveModel, d: ScreenDisplayChoice, selected:
 
 /** One window: its snapshot set in a soft well, then its app and title. */
 @Composable
-private fun WindowCard(w: ScreenWindowChoice, selected: Boolean, onClick: () -> Unit) {
+private fun WindowCard(w: ScreenWindowChoice, selected: Boolean, mac: Boolean, onClose: (() -> Unit)?, onClick: () -> Unit) {
     val ring = selectionRing(selected)
     Column(
         Modifier.fillMaxWidth()
@@ -308,6 +312,7 @@ private fun WindowCard(w: ScreenWindowChoice, selected: Boolean, onClick: () -> 
                 contentDescription = if (w.title.isEmpty() || w.title == w.app) "${w.app} window" else "${w.app}: ${w.title}"
                 this.selected = selected
                 role = Role.Button
+                if (onClose != null) customActions = listOf(CustomAccessibilityAction("Close window") { onClose(); true })
             },
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(PreviewShape).background(Sys.quaternaryFill)) {
@@ -316,7 +321,10 @@ private fun WindowCard(w: ScreenWindowChoice, selected: Boolean, onClick: () -> 
             else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Sym("macwindow", 28.dp, Theme.Text.tertiary)
             }
-            CheckBadge(selected, Modifier.align(Alignment.TopEnd).padding(6.dp))
+            // The x where that computer has it: a Mac's at the top left,
+            // Windows' at the top right (the tick goes across).
+            CheckBadge(selected, Modifier.align(if (onClose != null && !mac) Alignment.TopStart else Alignment.TopEnd).padding(6.dp))
+            if (onClose != null) CloseButton(mac, Modifier.align(if (mac) Alignment.TopStart else Alignment.TopEnd), onClose)
         }
         Spacer(Modifier.height(8.dp))
         Row(
@@ -335,6 +343,22 @@ private fun WindowCard(w: ScreenWindowChoice, selected: Boolean, onClick: () -> 
             Modifier.padding(horizontal = 2.dp).padding(bottom = 2.dp),
             maxLines = 1,
         )
+    }
+}
+
+/** A window card's x, drawn as that computer draws it: a Mac's red close
+ *  button, or Windows' plain cross. The disc is small; the press area is a
+ *  finger's. */
+@Composable
+private fun CloseButton(mac: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.size(44.dp).pressable(scale = 0.9f, dim = 0.8f, onClick = onClick),
+        contentAlignment = if (mac) Alignment.TopStart else Alignment.TopEnd,
+    ) {
+        Box(
+            Modifier.padding(6.dp).size(22.dp).clip(CircleShape).background(if (mac) Color(0xFFFF5F57) else Theme.Surface.cell),
+            contentAlignment = Alignment.Center,
+        ) { Sym("xmark", 10.dp, if (mac) Color(0xCC730D0A) else Theme.Text.primary) }
     }
 }
 

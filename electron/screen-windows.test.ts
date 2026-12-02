@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 vi.mock('./headless/electron-shim', () => ({ app: {}, desktopCapturer: {}, nativeImage: {}, screen: { getAllDisplays: () => [], getPrimaryDisplay: () => undefined } }));
 
-const { registerCaptureNativeHost, dropCaptureNativeHost, nativeScreenWindows, nativeScreenShotWindow, nativeScreenFocusWindow, NativeScreenError } =
+const { registerCaptureNativeHost, dropCaptureNativeHost, nativeScreenWindows, nativeScreenShotWindow, nativeScreenFocusWindow, nativeScreenCloseWindow, NativeScreenError } =
     await import('./window-capture-native-host');
 const { openWindowsScreen } = await import('./screen-windows');
 
@@ -82,6 +82,15 @@ describe('native window routes', () => {
         expect(seen.at(-1)).toMatchObject({ path: '/screen/focus', body: { windowId: 7 } });
     });
 
+    it('closes a window by its id, passing window_closed on', async () => {
+        reply = () => ({ body: '{"success":true}' });
+        await expect(nativeScreenCloseWindow(132456)).resolves.toBeUndefined();
+        expect(seen.at(-1)).toMatchObject({ path: '/screen/close', body: { windowId: 132456 }, token: TOKEN });
+        reply = () => ({ status: 500, body: JSON.stringify({ error: 'window_closed: the window is no longer on screen', code: 'window_closed' }) });
+        const e = await nativeScreenCloseWindow(7).catch(x => x);
+        expect((e as InstanceType<typeof NativeScreenError>).code).toBe('window_closed');
+    });
+
     it('asks for an update when the app has no window routes', async () => {
         reply = () => ({ status: 404, body: '404 page not found' });
         await expect(nativeScreenWindows({ icons: true, thumbWidth: 400 })).rejects.toThrow(/Update the Alma app/);
@@ -94,6 +103,7 @@ describe('openWindowsScreen', () => {
         if ('problem' in opened) throw new Error(opened.problem);
         expect(typeof opened.windows).toBe('function');
         expect(typeof opened.focusWindow).toBe('function');
+        expect(typeof opened.closeWindow).toBe('function');
         reply = () => ({ headers: { 'Content-Type': 'image/jpeg', 'X-Width': '400', 'X-Height': '300', 'X-Window': header(info) }, body: Buffer.from([1]) });
         const r = await opened.shotWindow!({ windowId: 9, maxWidth: 1280, quality: 0.5 });
         expect(r.window).toEqual(info);

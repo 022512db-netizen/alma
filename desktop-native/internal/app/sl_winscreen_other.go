@@ -17,3 +17,4 @@ func slwShotWindow(slwShotRequest) ([]byte, int, int, slwWindowInfo, error) {
 	return nil, 0, 0, slwWindowInfo{}, errSlwUnsupported
 }
 func slwFocusWindow(int64) error { return errSlwUnsupported }
+func slwCloseWindow(int64) error { return errSlwUnsupported }

@@ -49,6 +49,7 @@ var (
 	slwPrintWindow                  = slwUser32.NewProc("PrintWindow")
 	slwFindWindowExW                = slwUser32.NewProc("FindWindowExW")
 	slwSendMessageTimeoutW          = slwUser32.NewProc("SendMessageTimeoutW")
+	slwPostMessageW                 = slwUser32.NewProc("PostMessageW")
 	slwGetClassLongPtrW             = slwUser32.NewProc("GetClassLongPtrW")
 	slwPrivateExtractIconsW         = slwUser32.NewProc("PrivateExtractIconsW")
 	slwDestroyIcon                  = slwUser32.NewProc("DestroyIcon")
@@ -621,6 +622,32 @@ func slwFocusWindow(id int64) error {
 		return err
 	}
 	slwBringForward(h)
+	return nil
+}
+
+// WM_SYSCOMMAND with SC_CLOSE is what the title bar's x sends: an app that
+// keeps running in the tray, or asks to save first, does it as it would
+// for a click there.
+const (
+	slwWMSysCommand = 0x0112
+	slwSCClose      = 0xF060
+)
+
+// errSlwCloseDenied: Windows keeps an app run as administrator from being
+// told anything by one that is not (UIPI).
+var errSlwCloseDenied = errors.New("Windows doesn't let Alma close a window of an app that runs as administrator")
+
+func slwCloseWindow(id int64) error {
+	if err := slwCheckDesktop(); err != nil {
+		return err
+	}
+	h, err := slwLiveWindow(id, true)
+	if err != nil {
+		return err
+	}
+	if r, _, _ := slwPostMessageW.Call(h, slwWMSysCommand, slwSCClose, 0); r == 0 {
+		return errSlwCloseDenied
+	}
 	return nil
 }
 

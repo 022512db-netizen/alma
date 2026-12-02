@@ -747,6 +747,22 @@ enum AXBridge {
         try throwIfAXError(err, context: "raising window", ref: "(window \(target.id))")
     }
 
+    /// The window's own close button pressed, as a click on it would: the
+    /// app decides what that means (a document asks to save first, the last
+    /// window of most Mac apps closes without quitting). The phone's
+    /// Control panel's x on a window (Discord: Been).
+    static func close(pid: pid_t, windowId: CGWindowID) throws {
+        let app = try resolveApp(bundle: nil, pid: pid)
+        guard let target = try windows(of: app).first(where: { $0.id == windowId }) else {
+            throw CUError.internalError("window_closed: the window is no longer on screen")
+        }
+        guard let button = try copyAttr(target.element, kAXCloseButtonAttribute as String) else {
+            throw CUError.actionUnsupported("This window has no close button")
+        }
+        let err = AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
+        try throwIfAXError(err, context: "closing window", ref: "(window \(windowId))")
+    }
+
     // MARK: - Visibility gating
     //
     // The lens overlay is a visual-feedback affordance. It must NEVER appear

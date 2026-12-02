@@ -49,6 +49,8 @@ export interface LinuxScreen {
     windows?(args: { icons: boolean; thumbWidth: number }): Promise<ScreenWindowListing[]>;
     shotWindow?(args: { windowId: number; maxWidth: number; quality: number; cursor?: boolean }): Promise<IabFrame & { window: ScreenWindowPlace }>;
     focusWindow?(windowId: number): Promise<void>;
+    /** Closes it as its own close button would (the app may ask to save first). */
+    closeWindow?(windowId: number): Promise<void>;
     /**
      * The workspaces of the monitor being shown (Hyprland, Sway): the phone's
      * buttons for switching, as the bar on the computer has them. Null where

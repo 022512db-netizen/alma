@@ -9,6 +9,7 @@ package app
 //	     (X-Width, X-Height, X-Window: the window's slwWindowInfo as
 //	     percent-encoded JSON) | {error, code: 'window_closed'}
 //	POST /screen/focus {windowId} -> {success} | {error, code?}
+//	POST /screen/close {windowId} -> {success} | {error, code?}  (its x)
 //	POST /screen/input {…, window_id} -> fractions are of that window
 //
 // Window ids are HWNDs; sizes are DIPs of the monitor the window is on,
@@ -224,6 +225,19 @@ func slwWindowRoutes(mux *http.ServeMux) {
 			return
 		}
 		if err := slwFocusWindow(req.WindowID); err != nil {
+			slwError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"success":true}`))
+	})
+	mux.HandleFunc("POST /screen/close", func(w http.ResponseWriter, r *http.Request) {
+		var req slwFocusRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil || req.WindowID == 0 {
+			http.Error(w, `{"error":"bad request"}`, http.StatusBadRequest)
+			return
+		}
+		if err := slwCloseWindow(req.WindowID); err != nil {
 			slwError(w, err)
 			return
 		}

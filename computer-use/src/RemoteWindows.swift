@@ -157,6 +157,13 @@ enum RemoteWindows {
         }
     }
 
+    /// The window's close button pressed (Accessibility: there is no other
+    /// way to close another app's window the way its own button does).
+    static func close(_ info: Info) throws {
+        guard AXIsProcessTrusted() else { throw CUError.axDenied() }
+        try AXBridge.close(pid: info.pid, windowId: info.id)
+    }
+
     /// Before typing: keys go to the frontmost app, so make it the window's.
     static func ensureFrontmostApp(_ info: Info) {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier != info.pid else { return }

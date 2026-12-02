@@ -35,6 +35,7 @@ func slwShotWindow(slwShotRequest) ([]byte, int, int, slwWindowInfo, error) {
 	return nil, 0, 0, slwWindowInfo{}, errSlwUnsupported
 }
 func slwFocusWindow(int64) error { return errSlwUnsupported }
+func slwCloseWindow(int64) error { return errSlwUnsupported }
 
 // slxImage is Xlib's XImage up to the colour masks.
 type slxImage struct {

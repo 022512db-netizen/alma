@@ -1396,6 +1396,14 @@ final class Daemon {
             RemoteWindows.bringForward(w)
             return ["ok": true]
 
+        case "close_window":
+            let wid = CGWindowID(try requireInt(req, "window_id"))
+            guard let w = RemoteWindows.find(wid) else {
+                throw CUError.internalError("window_closed: the window is no longer on screen")
+            }
+            try RemoteWindows.close(w)
+            return ["ok": true]
+
         case "session_state":
             // `wake` lights a sleeping display first, so a phone that just
             // opened the screen sees the lock screen rather than black.

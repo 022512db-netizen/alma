@@ -368,6 +368,10 @@ final class ScreenLiveModel: Identifiable {
     private(set) var windowOrbSupported = DevFlags.screenWindows != ""
     /// The window wall (the orb's upper half) is open.
     private(set) var windowWallOn = false
+    /// The computer closes a window from the phone's x, and whose x it is:
+    /// "mac" (top left, a Mac's close button) or "windows" (top right).
+    /// Nil on a desktop that can't (before Alma 0.4.1470).
+    private(set) var windowCloseKind: String? = DevFlags.screenWindowClose
     /// The window the phone asked for; nil is the whole desktop. Kept while
     /// the Mac is locked (its status names no window then) and dropped only
     /// when the Mac says the window closed.
@@ -943,6 +947,25 @@ final class ScreenLiveModel: Identifiable {
         }
     }
 
+    /// A window's x: the computer closes it as its own close button would
+    /// (Discord: Been). It leaves the list at once; the computer's list a
+    /// moment later says how it really went (a document asking to save
+    /// keeps its window, and it comes back).
+    func close(window id: Int) {
+        guard windowCloseKind != nil else { return }
+        Log.view.info("screen: close window \(id)")
+        withAnimation(Motion.settle) { windowChoices.removeAll { $0.id == id } }
+        #if DEBUG
+        if DevFlags.screenWindows != "" { return }
+        #endif
+        sendOnSocket(["type": "close_window", "id": .number(Double(id))])
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard let self else { return }
+            if windowWallOn || targetPickerOn != nil { requestWindows() } else { requestOrbWindows() }
+        }
+    }
+
     /// The list as it will be once `id` is in front: it first, focused.
     private func bringForward(_ id: Int) {
         guard let i = windowChoices.firstIndex(where: { $0.id == id }) else { return }
@@ -1462,6 +1485,7 @@ final class ScreenLiveModel: Identifiable {
             setLocked((json["locked"]?.bool ?? false) || DevFlags.screenLocked)
             windowsSupported = json["windows"]?.bool ?? false
             windowOrbSupported = json["windowOrb"]?.bool ?? (DevFlags.screenWindows != "")
+            windowCloseKind = json["windowClose"]?.string ?? DevFlags.screenWindowClose
             if windowsPending, windowsSupported, socket != nil, connected {
                 windowsPending = false
                 sendOnSocket(["type": "windows"])

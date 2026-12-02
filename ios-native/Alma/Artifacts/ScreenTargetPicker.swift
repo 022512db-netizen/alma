@@ -312,6 +312,9 @@ struct ScreenTargetPicker: View {
                 let front = ScreenWindowOrb.front(live.windowChoices)?.id
                 ForEach(live.windowChoices) { w in
                     let selected = wall ? front == w.id : live.windowTarget == w.id
+                    // The x where that computer has it: a Mac's at the top
+                    // left, Windows' at the top right (the tick goes across).
+                    let closeLeading = live.windowCloseKind == "mac"
                     Button {
                         if wall {
                             pick { live.bringForward(window: w.id) }
@@ -319,13 +322,28 @@ struct ScreenTargetPicker: View {
                             pick { live.choose(window: w) }
                         }
                     } label: {
-                        ScreenWindowCard(window: w, selected: selected)
+                        ScreenWindowCard(window: w, selected: selected,
+                                         badgeLeading: live.windowCloseKind != nil && !closeLeading)
                     }
                     .buttonStyle(PressableStyle(scale: 0.97, dim: 0.9))
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(w.title.isEmpty ? w.app : "\(w.app), \(w.title)")
                     .accessibilityHint(wall ? "Brings this window to the front" : "Controls this window only")
                     .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityActions {
+                        if live.windowCloseKind != nil {
+                            Button("Close Window") { live.close(window: w.id) }
+                        }
+                    }
+                    .overlay(alignment: closeLeading ? .topLeading : .topTrailing) {
+                        if live.windowCloseKind != nil {
+                            ScreenWindowCloseButton(mac: closeLeading) {
+                                Haptics.selection()
+                                live.close(window: w.id)
+                            }
+                            .transition(.opacity)
+                        }
+                    }
                 }
             }
             .animation(Motion.settle, value: live.windowChoices.map(\.id))
@@ -391,6 +409,8 @@ private struct ScreenDisplayCard: View {
 private struct ScreenWindowCard: View {
     let window: ScreenWindowChoice
     let selected: Bool
+    /// The tick at the top left, the top right being the window's x.
+    var badgeLeading = false
 
     private static let plate = RoundedRectangle(cornerRadius: 12, style: .continuous)
 
@@ -405,11 +425,11 @@ private struct ScreenWindowCard: View {
                         .strokeBorder(Theme.accent, lineWidth: 2)
                         .opacity(selected ? 1 : 0)
                 }
-                .overlay(alignment: .topTrailing) {
+                .overlay(alignment: badgeLeading ? .topLeading : .topTrailing) {
                     ScreenCheckBadge()
                         .padding(7)
                         .opacity(selected ? 1 : 0)
-                        .scaleEffect(selected ? 1 : 0.5, anchor: .topTrailing)
+                        .scaleEffect(selected ? 1 : 0.5, anchor: badgeLeading ? .topLeading : .topTrailing)
                 }
             HStack(spacing: 7) {
                 appIcon
@@ -472,6 +492,30 @@ private struct ScreenWindowCard: View {
                 .foregroundStyle(Theme.Text.tertiary)
                 .frame(width: 20, height: 20)
         }
+    }
+}
+
+/// A window card's x, drawn as that computer draws it: a Mac's red close
+/// button, or Windows' plain cross. The disc is small; the press area is a
+/// finger's.
+private struct ScreenWindowCloseButton: View {
+    let mac: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .font(.system(size: mac ? 8 : 9, weight: .heavy))
+                .foregroundStyle(mac ? Color(red: 0.45, green: 0.05, blue: 0.04).opacity(0.8) : Theme.Text.primary)
+                .frame(width: 20, height: 20)
+                .background(mac ? Color(red: 1, green: 0.373, blue: 0.341) : Theme.Surface.composer, in: Circle())
+                .overlay(Circle().strokeBorder(Theme.Surface.background, lineWidth: 2).padding(-2))
+                .padding(7)
+                .frame(width: 44, height: 44, alignment: mac ? .topLeading : .topTrailing)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle(scale: 0.9, dim: 0.8))
+        .accessibilityLabel("Close Window")
     }
 }
 

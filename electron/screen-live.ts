@@ -27,6 +27,8 @@
  *                  displays: [{id, name, width, height, scale, primary}] — the monitors the phone
  *                  may pick from (reconnect with ?display=<id>); absent where it can't choose
  *                  windows: true — the phone may control one window instead (reconnect with ?window=<id>)
+ *                  windowClose: 'mac' | 'windows' — the phone may close a window ({type:'close_window', id}),
+ *                  its x where that computer puts it
  *                  window: {id, app, title, bundleId?} — the picture is that window alone; width/height
  *                  are then the window's, and input fractions are of the window (absent while locked)
  *                  windowClosed: true — the requested window is gone; this is the whole display again
@@ -576,6 +578,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             locked,
             ...(displays && displays.length > 0 ? { displays } : {}),
             ...((!ownGrabs && process.platform === 'darwin' && helper) || ownScreen?.windows ? { windows: true, windowOrb: true } : {}),
+            ...(windowCloseKind() ? { windowClose: windowCloseKind() } : {}),
             ...(win && windowId !== undefined ? { window: { id: windowId, app: win.app, title: win.title, bundleId: win.bundleId } } : {}),
             ...(process.platform === 'darwin' && !ownGrabs ? { phoneDisplay: phoneShown !== null } : {}),
             // The helper sends the top row's sound, brightness and media keys.
@@ -645,6 +648,15 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             ? ownScreen.focusWindow(wid)
             : !ownGrabs && process.platform === 'darwin' && helper
               ? computerUseManager.focusWindow(wid)
+              : undefined;
+    /** Where windows can be closed from the phone: the corner its x sits in follows the computer's. */
+    const windowCloseKind = (): 'mac' | 'windows' | undefined =>
+        ownScreen?.closeWindow ? (process.platform === 'win32' ? 'windows' : 'mac') : !ownGrabs && process.platform === 'darwin' && helper ? 'mac' : undefined;
+    const closeOne = (wid: number) =>
+        ownScreen?.closeWindow
+            ? ownScreen.closeWindow(wid)
+            : !ownGrabs && process.platform === 'darwin' && helper
+              ? computerUseManager.closeWindow(wid)
               : undefined;
 
     const listWindows = async (light = false, icons = true) => {
@@ -1222,6 +1234,18 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 void focusOne(wid)
                     ?.then(() => followFocus('key'))
                     .catch(e => sendError(isWindowClosed(e) ? 'The window was closed' : e instanceof Error ? e.message : String(e)));
+                break;
+            }
+            case 'close_window': {
+                // The x on a window in the phone's Control panel: closed as
+                // its own close button would (a document may ask to save
+                // first, on the computer's screen), shown alone or not. A
+                // window shown alone that goes is noticed by its capture.
+                const wid = typeof msg.id === 'number' && Number.isInteger(msg.id) ? msg.id : undefined;
+                if (wid === undefined || INPUT_DRY_RUN) break;
+                void closeOne(wid)?.catch(e => {
+                    if (!isWindowClosed(e)) sendError(e instanceof Error ? e.message : String(e), true);
+                });
                 break;
             }
             case 'clipboard':

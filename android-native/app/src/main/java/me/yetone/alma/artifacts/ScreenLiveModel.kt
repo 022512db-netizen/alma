@@ -256,6 +256,11 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     /** The window wall (the orb's upper half) is open. */
     var windowWallOn by mutableStateOf(false)
         private set
+    /** The computer closes a window from the phone's x, and whose x it is:
+     *  "mac" (top left, a Mac's close button) or "windows" (top right);
+     *  null on a desktop that can't (before Alma 0.4.1470). */
+    var windowCloseKind: String? by mutableStateOf(if (DevFlags.screenWindows.isNotEmpty()) "mac" else null)
+        private set
     /** The window the picture shows, or the one chosen while the lock
      *  screen hides it; null for the whole display. */
     var window: ScreenWindowTarget? by mutableStateOf(null)
@@ -959,6 +964,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     private fun applyWindowStatus(json: JsonValue) {
         windowsSupported = (json["windows"]?.bool ?: false) || DevFlags.screenWindows.isNotEmpty()
         windowOrbSupported = (json["windowOrb"]?.bool ?: false) || DevFlags.screenWindows.isNotEmpty()
+        windowCloseKind = json["windowClose"]?.string ?: if (DevFlags.screenWindows.isNotEmpty()) "mac" else null
         if (windowsPending && windowsSupported && socket != null && connected) {
             windowsPending = false
             sendOnSocket(JsonValue.of("type" to "windows"))
@@ -1653,6 +1659,22 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         app.scope.launch {
             delay(450)
             requestOrbWindows()
+        }
+    }
+
+    /** A window's x: the computer closes it as its own close button would
+     *  (Discord: Been). It leaves the list at once; the computer's list a
+     *  moment later says how it really went (a document asking to save
+     *  keeps its window, and it comes back). */
+    fun closeWindow(windowId: Long) {
+        if (windowCloseKind == null) return
+        android.util.Log.i("Alma", "screen: close window $windowId")
+        windowChoices = windowChoices.filter { it.id != windowId }
+        if (DevFlags.screenWindows.isNotEmpty()) return
+        sendOnSocket(JsonValue.of("type" to "close_window", "id" to windowId))
+        app.scope.launch {
+            delay(700)
+            requestWindows()
         }
     }
 

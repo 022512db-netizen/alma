@@ -269,3 +269,8 @@ export async function nativeScreenShotWindow(args: {
 export async function nativeScreenFocusWindow(windowId: number): Promise<void> {
     await nativeScreenPost('/screen/focus', { windowId }, 5_000);
 }
+
+/** Asks the window to close, as its x would (POST <url>/screen/close). */
+export async function nativeScreenCloseWindow(windowId: number): Promise<void> {
+    await nativeScreenPost('/screen/close', { windowId }, 5_000);
+}

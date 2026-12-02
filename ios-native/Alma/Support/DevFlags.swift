@@ -60,6 +60,9 @@ enum DevFlags {
         let v = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_WINDOWS"] ?? ""
         return v == "1" ? "picker" : v
     }()
+    /// The stand-in computer's window x: "mac" (the default) or "windows".
+    static let screenWindowClose: String? = screenWindows == "" ? nil
+        : (ProcessInfo.processInfo.environment["ALMA_DEV_WINDOW_CLOSE"] ?? "mac")
     /// Open the Computer page in mouse mode: "1" with the gestures card,
     /// "cursor" without it, "touch" in touch mode (the stand-in Mac alone). Without a pairing it opens on its own against
     /// the stand-in Mac of ALMA_DEV_SCREEN_WINDOWS (add ALMA_DEV_SCREEN_FULL
@@ -121,6 +124,7 @@ enum DevFlags {
     static let screenFakeFrame = false
     static let screenLocked = false
     static let screenWindows = ""
+    static let screenWindowClose: String? = nil
     static let screenPaged = false
     static let screenMouse = ""
     static let screenPIP = false

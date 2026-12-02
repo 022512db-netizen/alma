@@ -20,6 +20,8 @@ const h = vi.hoisted(() => {
         sessions: [] as Array<{ opts: Record<string, any>; updates: Record<string, unknown>[]; closed: boolean }>,
         // What the helper's focusWindow answers (a window chosen on the phone).
         focus: null as null | Promise<unknown>,
+        closed: [] as number[],
+        closeError: null as null | Error,
     };
     return { mac, state };
 });
@@ -76,6 +78,12 @@ vi.mock('./tools/computerUseManager', () => {
                 if (prop === 'isAvailable') return () => true;
                 if (prop === 'sessionState') return async () => ({ locked: false });
                 if (prop === 'focusWindow') return () => h.state.focus ?? Promise.resolve({});
+                if (prop === 'closeWindow')
+                    return async (id: number) => {
+                        h.state.closed.push(id);
+                        if (h.state.closeError) throw h.state.closeError;
+                        return { ok: true };
+                    };
                 return async () => {
                     throw new Error('no helper in tests');
                 };
@@ -136,6 +144,8 @@ beforeEach(() => {
     h.state.vdCalls = [];
     h.state.sessions = [];
     h.state.focus = null;
+    h.state.closed = [];
+    h.state.closeError = null;
 });
 
 afterAll(() => {
@@ -322,5 +332,36 @@ describe('Fit to phone screen (screen-live)', () => {
         expect(s.updates.length).toBe(n);
         ws.emit('close');
         await settle();
+    });
+});
+
+// 2026-12-02 (Discord: Been): an x on each window in the phone's Control panel.
+describe('closing a window from the phone (screen-live)', () => {
+    it("says a Mac's windows can be closed, and closes the one asked for", async () => {
+        const { ws } = await connected();
+        expect(ws.lastStatus()).toMatchObject({ windowClose: 'mac' });
+        const errors = () => ws.out.filter(m => m.type === 'error').map(m => m.message);
+        const before = errors();
+        ws.phone({ type: 'close_window', id: 4242 });
+        ws.phone({ type: 'close_window', id: 'nope' });
+        await settle();
+        expect(h.state.closed).toEqual([4242]);
+        expect(errors()).toEqual(before);
+        ws.emit('close');
+    });
+
+    it('tells the phone why a window would not close, but not that it was already gone', async () => {
+        const { ws } = await connected();
+        const errors = () => ws.out.filter(m => m.type === 'error').map(m => m.message);
+        const before = errors();
+        h.state.closeError = Object.assign(new Error('window_closed: the window is no longer on screen'), { code: 'window_closed' });
+        ws.phone({ type: 'close_window', id: 1 });
+        await settle();
+        expect(errors()).toEqual(before);
+        h.state.closeError = new Error('This window has no close button');
+        ws.phone({ type: 'close_window', id: 2 });
+        await settle();
+        expect(errors()).toEqual([...before, 'This window has no close button']);
+        ws.emit('close');
     });
 });

@@ -244,6 +244,7 @@ type Cmd =
     | 'screen_windows'
     | 'shot_window'
     | 'focus_window'
+    | 'close_window'
     | 'lock_screen'
     | 'unlock_screen'
     | 'lens'
@@ -535,6 +536,11 @@ class ComputerUseManager {
 
     async focusWindow(windowId: number): Promise<{ ok: boolean }> {
         return this.call('focus_window', { window_id: windowId }, 5000) as Promise<{ ok: boolean }>;
+    }
+
+    /** Presses the window's own close button (the app may ask to save first). */
+    async closeWindow(windowId: number): Promise<{ ok: boolean }> {
+        return this.call('close_window', { window_id: windowId }, 5000) as Promise<{ ok: boolean }>;
     }
 
     /** Whether the Mac's session sits behind the lock screen. */

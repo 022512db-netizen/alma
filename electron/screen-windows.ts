@@ -10,6 +10,7 @@ import { screen } from './headless/electron-shim';
 import type { LinuxScreen, ScreenDisplay } from './screen-linux';
 import {
     hasNativeHost,
+    nativeScreenCloseWindow,
     nativeScreenFocusWindow,
     nativeScreenInput,
     nativeScreenShot,
@@ -41,6 +42,7 @@ export async function openWindowsScreen(): Promise<(LinuxScreen & { honorsCursor
         windows: ({ icons, thumbWidth }) => nativeScreenWindows({ icons, thumbWidth }),
         shotWindow: ({ windowId, maxWidth, quality, cursor }) => nativeScreenShotWindow({ windowId, maxWidth, quality, cursor: cursor !== false }),
         focusWindow: windowId => nativeScreenFocusWindow(windowId),
+        closeWindow: windowId => nativeScreenCloseWindow(windowId),
         close: () => undefined,
         honorsCursor: true,
     };
