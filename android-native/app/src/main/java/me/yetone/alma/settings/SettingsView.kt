@@ -195,7 +195,8 @@ private fun SettingsRoot(
                                 onClick = {
                                 if (!active) {
                                     Haptics.selection()
-                                    dismiss()
+                                    // Settings stays open on the computer
+                                    // picked (Discord: Been): RootView holds it.
                                     app.switchTo(p.id)
                                 }
                             },

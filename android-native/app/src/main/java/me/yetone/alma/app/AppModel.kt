@@ -163,6 +163,9 @@ class AppModel {
     /** Set by a switch made from the chat list; the new computer's
      *  ThreadsView takes it and opens its list. */
     var landOnChatList = false
+    /** Settings is up (RootView shows it). It stays up across a switch
+     *  to another computer made in it (Discord: Been). */
+    var settingsOpen by mutableStateOf(false)
     /** The request opens its page over the one showing (Back returns
      *  there), rather than making it the only page. */
     var requestedPush = false
@@ -182,6 +185,10 @@ class AppModel {
     private fun loadComposerPicks() {
         selectedModel = PairingScoped.get(PairingScoped.MODEL, pairing?.id)
         reasoningEffort = PairingScoped.get(PairingScoped.EFFORT, pairing?.id)
+        // Both project orders from the first frame, before the computer
+        // answers (Discord: Been): the list opened in the computer's order
+        // and then jumped to the phone's own.
+        loadPhoneProjectOrder()
     }
 
     /** The connection to [pairingId], while it is the computer on screen.
@@ -311,6 +318,12 @@ class AppModel {
     private var eventJob: Job? = null
     private var questionJob: Job? = null
 
+    /** The phone's own project order for the computer on screen, or null
+     *  to follow its sidebar. Declared before init, which loads it. */
+    var phoneProjectOrder by mutableStateOf<List<String>?>(null); private set
+    /** Settings were read from the computer on screen (not left from another). */
+    private var settingsFresh by mutableStateOf(false)
+
     init {
         Log.app.info("launch ${Log.deviceLine}")
         pairings = PairingStore.loadAll()
@@ -380,12 +393,14 @@ class AppModel {
             disconnect()
             resetMacState()
             pairing = null
+            settingsOpen = false
             loadComposerPicks()
         }
     }
 
     private fun resetMacState() {
         threads = emptyList()
+        settingsFresh = false
         workspaces = emptyList()
         threadLabels = emptyList()
         threadsLoaded = false
@@ -667,7 +682,7 @@ class AppModel {
             val settings = s.await()
             val models = m.await()
             val threads = t.await()
-            this.settings = settings
+            adoptSettings(settings)
             loadPhoneProjectOrder()
             TerminalScheme.noteMacThemes(settings.darkTheme, settings.lightTheme)
             this.models = models
@@ -932,7 +947,7 @@ class AppModel {
         }
         w.await()?.let { workspaces = it }
         if (t != null) threadCache?.save(threads, workspaces)
-        s.await()?.let { settings = it }
+        s.await()?.let { adoptSettings(it) }
         l.await()?.let { threadLabels = it }
     }
 
@@ -948,7 +963,7 @@ class AppModel {
 
     suspend fun refreshSettings() {
         val api = api ?: return
-        runCatching { api.settings() }.getOrNull()?.let { settings = it }
+        runCatching { api.settings() }.getOrNull()?.let { adoptSettings(it) }
     }
 
     suspend fun refreshWorkspaces() {
@@ -968,16 +983,28 @@ class AppModel {
 
     // Project order
 
-    var phoneProjectOrder by mutableStateOf<List<String>?>(null); private set
     private val projectOrderKey: String? get() = pairing?.let { "threads.projectOrder.${it.id}" }
 
     private fun loadPhoneProjectOrder() {
         phoneProjectOrder = projectOrderKey?.let { Defaults.stringList(it) }
     }
 
+    /** The computer's sidebar order as last read, kept per computer: until
+     *  this launch's settings arrive the list keeps the order it had,
+     *  rather than sorting by name and then jumping (Discord: Been). */
+    private val macProjectOrderKey: String? get() = pairing?.let { "threads.macProjectOrder.${it.id}" }
+
+    private fun adoptSettings(s: AppSettings) {
+        settings = s
+        settingsFresh = true
+        macProjectOrderKey?.let { Defaults.setStringList(it, s.projectOrder) }
+    }
+
     val projectWorkspaces: List<Workspace>
         get() = workspaces.filter { !it.isSession && !it.isTemporary && !it.isWorktree && it.parentWorkspaceId == null }
-    val projectOrder: List<String> get() = phoneProjectOrder ?: settings.projectOrder
+    val projectOrder: List<String> get() = phoneProjectOrder
+        ?: (if (!settingsFresh) macProjectOrderKey?.let { Defaults.stringList(it) } else null)
+        ?: settings.projectOrder
 
     fun updatePhoneProjectOrder(ids: List<String>?) {
         phoneProjectOrder = ids

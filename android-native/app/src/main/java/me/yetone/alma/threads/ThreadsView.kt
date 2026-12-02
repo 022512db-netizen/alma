@@ -112,7 +112,6 @@ fun ThreadsView(app: AppModel) {
     }
     var query by remember { mutableStateOf("") }
     var searchFocused by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
     // The split view's list can be put away, for a foldable held upright or
     // a small tablet in portrait where a 300dp column is half the screen.
     // Kept across launches: it is how the reader likes this window.
@@ -137,7 +136,7 @@ fun ThreadsView(app: AppModel) {
     LaunchedEffect(path.ids) { app.chatListOpen = path.ids.firstOrNull() == me.yetone.alma.personal.PersonalRoute.THREADS }
     LaunchedEffect(Unit) {
         when (DevFlags.env("ALMA_DEV_SCREEN")) {
-            "settings", "addmac", "voiceinput", "termfont", "scheme", "connlog" -> showSettings = true
+            "settings", "addmac", "voiceinput", "termfont", "scheme", "connlog" -> app.settingsOpen = true
             "projectorder" -> reordering = true
             "newproject" -> creatingProject = true
             "agents" -> path.push(AgentRoute.HOME)
@@ -187,7 +186,7 @@ fun ThreadsView(app: AppModel) {
         app.requestedThreadId = null
         val push = app.requestedPush
         app.requestedPush = false
-        showSettings = false
+        app.settingsOpen = false
         // Already open (the reply's notification, tapped after waiting on
         // the chat with the phone locked): stay where it is, the way back
         // with it. Made the one page over home, Back skipped the list.
@@ -227,7 +226,7 @@ fun ThreadsView(app: AppModel) {
         val p = app.pendingIntent ?: return@LaunchedEffect
         app.pendingIntent = null
         if (p.expired) return@LaunchedEffect
-        showSettings = false
+        app.settingsOpen = false
         when (p.action) {
             me.yetone.alma.app.PendingShortcut.Action.NewChat -> path.set(listOf(app.newDraftThread()))
             me.yetone.alma.app.PendingShortcut.Action.VoiceChat -> {
@@ -685,7 +684,7 @@ fun ThreadsView(app: AppModel) {
                         if (sidebar) {
                             // iOS: a 110pt capsule, the gear's centre 24.5pt in and the screen's 26.3pt from the end.
                             NavButtonGroup(spacing = if (tight) 0.dp else 8.4.dp) {
-                                NavGroupIcon("gearshape", contentDescription = "Settings", badge = updateDot, width = if (tight) 40.dp else 49.dp) { showSettings = true }
+                                NavGroupIcon("gearshape", contentDescription = "Settings", badge = updateDot, width = if (tight) 40.dp else 49.dp) { app.settingsOpen = true }
                                 ToolbarButton(width = if (tight) 40.dp else 52.6.dp, enabled = app.status.isOnline, contentDescription = "Control Computer", onClick = {
                                     Haptics.selection()
                                     desktop = ScreenLiveModel(app)
@@ -694,7 +693,7 @@ fun ThreadsView(app: AppModel) {
                                 }
                             }
                         } else {
-                            NavCircleButton("gearshape", "Settings", badge = updateDot) { showSettings = true }
+                            NavCircleButton("gearshape", "Settings", badge = updateDot) { app.settingsOpen = true }
                         }
                     },
                     trailing = {
@@ -767,7 +766,8 @@ fun ThreadsView(app: AppModel) {
             onMemory = { path.push(me.yetone.alma.personal.PersonalRoute.MEMORY) })
     }) else listColumn, page = page)
 
-    if (showSettings) SettingsView(app) { showSettings = false }
+    // Settings is shown by RootView, above this view's per-computer key:
+    // another computer picked in it leaves Settings open (Discord: Been).
     if (reordering) ProjectOrderView(app) { reordering = false }
     if (creatingProject) {
         // The new project opens as a new chat in it, and shows in the list.

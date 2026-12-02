@@ -159,6 +159,9 @@ final class AppModel {
     /// Set by a switch made from the chat list; the new computer's
     /// ThreadsView takes it and opens its list.
     @ObservationIgnored var landOnChatList = false
+    /// Settings is up (RootView shows it). It stays up across a switch
+    /// to another computer made in it (Discord: Been).
+    var settingsOpen = false
     /// A thread a tapped notification wants opened; the list consumes it.
     var requestedThreadId: String?
     /// What a shortcut (Siri, the Action Button) asked for; ThreadsView
@@ -218,6 +221,10 @@ final class AppModel {
             return
         }
         MacScope.adoptLegacy(into: id)
+        // Both project orders from the first frame, before the Mac answers
+        // (Discord: Been): the list opened in the Mac's order and then
+        // jumped to the phone's own.
+        loadPhoneProjectOrder()
         selectedModel = UserDefaults.standard.string(forKey: MacScope.key("composer.model", id))
         reasoningEffort = UserDefaults.standard.string(forKey: MacScope.key("composer.effort", id))
     }
@@ -314,6 +321,7 @@ final class AppModel {
             disconnect()
             resetMacState()
             pairing = nil
+            settingsOpen = false
             loadMacPrefs()
         }
     }
@@ -339,6 +347,7 @@ final class AppModel {
         desktopRestartPoll = nil
         threads = []
         unseenReplies = [:]
+        settingsFresh = false
         workspaces = []
         threadLabels = []
         threadsLoaded = false
@@ -640,7 +649,7 @@ final class AppModel {
             async let w = api.workspaces()
             async let l = api.threadLabels()
             let (settings, models, threads) = try await (s, m, t)
-            self.settings = settings
+            adoptSettings(settings)
             loadPhoneProjectOrder()
             TerminalScheme.noteMacThemes(dark: settings.darkTheme, light: settings.lightTheme)
             self.models = models
@@ -841,13 +850,13 @@ final class AppModel {
             threadCache?.save(threads: threads, workspaces: workspaces)
             loadUnseenReplies()
         }
-        if let s = try? await s { settings = s }
+        if let s = try? await s { adoptSettings(s) }
     }
 
     /// Re-read settings alone (e.g. a star added on the Mac since launch).
     func refreshSettings() async {
         guard let api, let s = try? await api.settings() else { return }
-        settings = s
+        adoptSettings(s)
     }
 
     /// The model list, again: it was only read when the Mac connected, so a
@@ -879,13 +888,31 @@ final class AppModel {
         phoneProjectOrder = projectOrderKey.flatMap { UserDefaults.standard.stringArray(forKey: $0) }
     }
 
+    /// The Mac's sidebar order as last read, kept per Mac: until this
+    /// launch's settings arrive the list keeps the order it had, rather
+    /// than sorting by name and then jumping (Discord: Been).
+    private var macProjectOrderKey: String? { pairing.map { "threads.macProjectOrder.\($0.id)" } }
+
+    private func adoptSettings(_ s: AppSettings) {
+        settings = s
+        settingsFresh = true
+        if let key = macProjectOrderKey { UserDefaults.standard.set(s.projectOrder, forKey: key) }
+    }
+
+    /// Settings were read from the Mac on screen (not left from another).
+    private var settingsFresh = false
+
     /// The order the list shows projects in: the phone's own once the
     /// reader has arranged them, the Mac's otherwise.
     /// Root, durable workspaces: the projects a chat can be started in.
     var projectWorkspaces: [Workspace] {
         workspaces.filter { !$0.isSession && !$0.isTemporary && !$0.isWorktree && $0.parentWorkspaceId == nil }
     }
-    var projectOrder: [String] { phoneProjectOrder ?? settings.projectOrder }
+    var projectOrder: [String] {
+        if let phoneProjectOrder { return phoneProjectOrder }
+        if !settingsFresh, let key = macProjectOrderKey, let kept = UserDefaults.standard.stringArray(forKey: key) { return kept }
+        return settings.projectOrder
+    }
 
     func setPhoneProjectOrder(_ ids: [String]?) {
         phoneProjectOrder = ids

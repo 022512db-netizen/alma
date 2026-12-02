@@ -61,6 +61,9 @@ fun RootView(app: AppModel) {
                     key(pairing.id) { ThreadsView(app) }
                 }
             }
+            // Above ThreadsView's per-computer key, so a computer picked in
+            // Settings switches under it and Settings stays where it was.
+            if (pairing != null && app.settingsOpen) me.yetone.alma.settings.SettingsView(app) { app.settingsOpen = false }
             Box(Modifier.fillMaxWidth().statusBarsPadding(), contentAlignment = Alignment.TopCenter) {
                 ReconnectingNote(app, TopChrome.placement())
                 LocalRouteNote(app)

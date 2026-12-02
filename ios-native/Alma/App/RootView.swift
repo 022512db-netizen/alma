@@ -62,6 +62,9 @@ struct RootView: View {
         }
         .foregroundStyle(Theme.Text.primary)
         .background(Theme.Surface.background.ignoresSafeArea())
+        // Above ThreadsView's per-computer identity, so a computer picked
+        // in Settings switches under it and Settings stays where it was.
+        .sheet(isPresented: $app.settingsOpen) { SettingsView() }
         .overlay(alignment: .top) {
             ZStack(alignment: .top) {
                 ReconnectingNote()

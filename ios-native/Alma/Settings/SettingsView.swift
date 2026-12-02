@@ -95,7 +95,8 @@ struct SettingsView: View {
                         Button {
                             guard p.id != app.pairing?.id else { return }
                             Haptics.selection()
-                            dismiss()
+                            // Settings stays open on the computer picked
+                            // (Discord: Been): RootView holds it.
                             app.switchTo(p.id)
                         } label: {
                             HStack(spacing: SettingsGrid.rowGapX) {
@@ -130,6 +131,8 @@ struct SettingsView: View {
                             }
                             .contentShape(Rectangle())
                         }
+                        .accessibilityIdentifier("settings.device")
+                        .accessibilityAddTraits(p.id == app.pairing?.id ? .isSelected : [])
                         .swipeActions {
                             Button("Forget", role: .destructive) { forgetting = p }
                         }

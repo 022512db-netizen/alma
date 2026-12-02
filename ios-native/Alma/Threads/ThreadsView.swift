@@ -35,7 +35,12 @@ struct ThreadsView: View {
     @State private var palette = false
     /// Bumped by ⌘F: the search field takes the keyboard.
     @State private var searchFocus = 0
-    @State private var showSettings = false
+    /// Settings is shown by RootView, above this view's per-computer
+    /// identity: another computer picked in it leaves Settings open.
+    private var showSettings: Bool {
+        get { app.settingsOpen }
+        nonmutating set { app.settingsOpen = newValue }
+    }
     /// The computer's desktop, a tap away rather than inside an agent pane.
     @State private var desktop: ScreenLiveModel?
     /// The bar stands along the right edge (iPhone Duo's outer display).
@@ -1098,7 +1103,6 @@ struct ThreadsView: View {
             .background(split ? .clear : personalHomeShown ? Theme.Personal.page : Theme.Surface.background, ignoresSafeAreaEdges: rail && !split ? [.top, .trailing] : [])
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listTop = $0 }
         }
-        .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(item: Binding(get: { app.pendingShare }, set: { if $0 == nil { app.pendingShare = nil } })) { p in
             ShareTargetSheet(payload: p) { id in placeShare(p, in: id) }
         }
