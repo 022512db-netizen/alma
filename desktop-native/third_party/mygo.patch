@@ -40347,8 +40347,8 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/menu.go third_party/mygo/
  		commands  []command
  	)
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo/ui/paint.go
---- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go	2026-11-02 03:31:10
-+++ third_party/mygo/ui/paint.go	2026-11-06 04:32:45
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go	2026-11-21 18:03:25
++++ third_party/mygo/ui/paint.go	2026-12-02 13:07:36
 @@ -41,6 +41,11 @@
  	// window's scene, and asked that it asked to be painted again (see
  	// paintPart).
@@ -40389,7 +40389,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  
  	if e.styleFn != nil {
  		e.styleFn(e)
-@@ -256,18 +273,13 @@
+@@ -256,19 +273,14 @@
  		p.paintInline(e)
  		return
  	}
@@ -40400,18 +40400,19 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	saved := p.opacity
 -	if e.flags&flagDisabled != 0 {
 -		p.opacity *= 0.5
--	}
++	if !e.grouping {
++		// In its group's layer, e is opaque: the layer fades.
++		p.opacity *= e.ownAlpha()
+ 	}
 -	if e.opacitySet {
 -		p.opacity *= e.opacity
 -	}
 -	if e.poseFade > 0 {
 -		p.opacity *= 1 - e.poseFade
-+	if !e.grouping {
-+		// In its group's layer, e is opaque: the layer fades.
-+		p.opacity *= e.ownAlpha()
- 	}
+-	}
  	if p.opacity <= 0.001 {
  		p.opacity = saved
+ 		return
 @@ -295,20 +307,26 @@
  	if !own && e.kind == kindText && e.first != nil {
  		own = p.inlineVisible(e)
@@ -40497,7 +40498,33 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	}
  	if own && e.paintAfterFn != nil {
  		p.draw(e, box, true)
-@@ -497,7 +522,7 @@
+@@ -414,6 +439,10 @@
+ 	return false
+ }
+ 
++// scrollRingBleed is how far past its sides a vertical scroller lets its
++// content's focus rings show (a 3px ring, and its antialiasing).
++const scrollRingBleed = 4
++
+ // clipRect returns the box an element clips its children to, inside its
+ // border, and its radii: as far as the clip reaches along an axis it does
+ // not clip.
+@@ -425,6 +454,14 @@
+ 		for i, side := range [4][2]int{{0, 3}, {0, 1}, {2, 1}, {2, 3}} {
+ 			rad[i] = max(e.radius[i]-max(e.border[side[0]], e.border[side[1]]), 0)
+ 		}
++		// A scroller that only scrolls down and has square corners lets a
++		// focus ring through its sides (alma patch): a field flush with its
++		// edge had the left of its 3px ring cut off, everywhere a page
++		// scrolled. Nothing slides in sideways, so nothing else shows.
++		if e.flags&(flagScrollX|flagScrollY|flagClipX) == flagScrollY && rad == [4]float32{} {
++			r.X -= scrollRingBleed
++			r.W += 2 * scrollRingBleed
++		}
+ 		return r, rad
+ 	}
+ 	const far = 1e6
+@@ -497,7 +534,7 @@
  	op := scene.Op{Kind: scene.OpFill, Rect: p.snap(box), Radii: p.radii(e.radius), Continuous: continuousCorners, Color: e.bg.scene(), Opacity: p.opacity}
  	var bc Color // the border's, if op draws it
  	if border {
@@ -40506,7 +40533,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		bc = e.borderC
  	}
  	c, c2 := e.bg, Color{}
-@@ -545,7 +570,7 @@
+@@ -545,7 +582,7 @@
  // border paints e's border alone.
  func (p *Painter) border(e *node, box Rect) {
  	op := scene.Op{Kind: scene.OpFill, Rect: p.snap(box), Radii: p.radii(e.radius), Continuous: continuousCorners, Opacity: p.opacity,
@@ -40515,7 +40542,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	if g := e.grads; g != nil && g.border != borderColor {
  		// The gradient paints it, times opaque white.
  		op.BorderPaint, op.BorderColor, op.Wide = true, scene.Color{R: 255, G: 255, B: 255, A: 255}, 0
-@@ -850,6 +875,9 @@
+@@ -850,6 +887,9 @@
  func (p *Painter) textForeground(l *text.Layout, x, y float32, color Color, ts textStyle, sp *spanPaint) {
  	if l == nil {
  		return
@@ -40525,7 +40552,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	}
  	sys := p.rt.text
  	s := p.scale
-@@ -870,7 +898,9 @@
+@@ -870,7 +910,9 @@
  		if clips && (y+line.Y > p.clip.Y+p.clip.H || y+line.Y+line.Height < p.clip.Y) {
  			continue
  		}
@@ -40536,7 +40563,31 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		for _, g := range line.Glyphs {
  			pen := (x + g.X) * s
  			if g.Object || clips && (pen > (p.clip.X+p.clip.W)*s || pen+(g.Advance+g.Size)*s < p.clip.X*s) {
-@@ -904,10 +934,10 @@
+@@ -888,26 +930,32 @@
+ 				continue
+ 			}
+ 			glyphColor = glyphColor.Alpha(p.opacity)
++			// A glyph off its line's baseline (Span.BaselineShift: a
++			// superscript, a subscript) draws there, whole pixels away.
++			shift := float32(math.Round(float64((g.Y - line.Baseline) * s)))
+ 			sg := scene.Glyph{
+-				X: ix + gi.Left, Y: baseline + gi.Top, W: float32(gi.W), H: float32(gi.H),
++				X: ix + gi.Left, Y: baseline + shift + gi.Top, W: float32(gi.W), H: float32(gi.H),
+ 				U: gi.X, V: gi.Y, UW: gi.W, VH: gi.H,
+ 				Transform: p.inlineTransform(g.Cluster).Pixels(s),
+ 				Color:     glyphColor.scene(), Wide: p.glyphWide(glyphColor), Colored: gi.Colored, Subpixel: gi.Subpixel, Thin: gi.Thin,
+ 			}
+-			if run != nil {
++			if run != nil && shift == 0 {
+ 				run.add(p, g, gi, pen, sg, glyphShade, baseline)
+ 				continue
+ 			}
++			if run != nil {
++				run.flush(p, baseline)
++			}
+ 			p.s.Glyphs = append(p.s.Glyphs, sg)
+ 		}
+ 		if run != nil {
  			run.flush(p, baseline)
  		}
  		if sp != nil {
@@ -40549,7 +40600,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		}
  	}
  	if end := int32(len(p.s.Glyphs)); end > start {
-@@ -1054,14 +1084,14 @@
+@@ -1054,14 +1102,14 @@
  
  func (p *Painter) image(e *node) {
  	if s := e.svg; s != nil {
@@ -40566,7 +40617,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  }
  
  // fitIn returns where a picture w×h DIPs goes in box as fit says, and
-@@ -1120,13 +1150,19 @@
+@@ -1120,13 +1168,19 @@
  		}
  	}
  	dragging := rt.scrollDrag.st == st
@@ -40589,7 +40640,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	w, h := e.contentW, e.contentH
  	x, y := st.scrollX, st.scrollY
  	if dragging {
-@@ -1137,7 +1173,35 @@
+@@ -1137,7 +1191,35 @@
  		x = rescale(x, e.contentW-float64(e.w), w-float64(e.w))
  		y = rescale(y, e.contentH-float64(e.h), h-float64(e.h))
  	}
@@ -40626,7 +40677,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	if g.vertical {
  		p.scrollThumbFill(g.v, false, dragging && !rt.scrollDrag.horizontal, color)
  	}
-@@ -1146,6 +1210,51 @@
+@@ -1146,6 +1228,51 @@
  	}
  }
  
@@ -40678,7 +40729,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  // rescale returns offset off of content scrolling as far as now as far
  // through content scrolling as far as then.
  func rescale(off, now, then float64) float64 {
-@@ -1160,6 +1269,10 @@
+@@ -1160,6 +1287,10 @@
  	vertical, horizontal bool
  	// v and h are the thumbs, vTrack and hTrack the tracks they move on.
  	v, h, vTrack, hTrack Rect
@@ -40689,7 +40740,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  }
  
  // scrollBars returns the scroll bars of a container box scrolled by
-@@ -1170,10 +1283,17 @@
+@@ -1170,10 +1301,17 @@
  // left, as in Flutter, browsers and GTK, the corner at the bottom left,
  // and x, which counts from the right, puts the horizontal thumb at the
  // right at 0.
@@ -40708,7 +40759,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	corner := float32(0)
  	if g.vertical && g.horizontal {
  		corner = width + 3
-@@ -1184,6 +1304,7 @@
+@@ -1184,6 +1322,7 @@
  		g.vTrack = Rect{box.X + box.W - right - width - 6, box.Y + top, width + 6, track}
  		t := scrollThumb(box.Y+top, track, box.H, h, y)
  		g.v = Rect{box.X + box.W - right - width - 3, t.Y, width, t.H}
@@ -40716,7 +40767,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		if rtl {
  			g.vTrack.X = box.X + left
  			g.v.X = box.X + left + 3
-@@ -1194,6 +1315,7 @@
+@@ -1194,6 +1333,7 @@
  		g.hTrack = Rect{box.X + left, box.Y + box.H - bottom - width - 6, track, width + 6}
  		t := scrollThumb(box.X+left, track, box.W, w, x)
  		g.h = Rect{t.Y, box.Y + box.H - bottom - width - 3, t.H, width}
@@ -40724,7 +40775,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		if rtl {
  			g.hTrack.X += corner
  			// As far from the right of the track as the thumb would be
-@@ -1202,6 +1324,48 @@
+@@ -1202,6 +1342,48 @@
  		}
  	}
  	return g
@@ -40773,7 +40824,27 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  }
  
  // scrollThumb returns the thumb's position (Y) and length (H) along a
-@@ -1290,7 +1454,7 @@
+@@ -1253,6 +1435,19 @@
+ 	p.fill(r, [4]float32{radius, radius, radius, radius}, Color{}, width, c)
+ }
+ 
++// StrokeConicGradient paints the outline of a rounded rectangle, width
++// DIPs wide inside its edge, with a conic gradient around it, as a border
++// of BorderConicGradient: in a Draw or DrawOver callback that turns
++// g.Angle with Now and asks for AnimationFrame, an arc runs round the
++// edge in frames that paint the callback alone, rather than build the
++// view as Loop's do.
++func (p *Painter) StrokeConicGradient(r Rect, g ConicGradient, radius, width float32) {
++	op := scene.Op{Kind: scene.OpFill, Rect: p.snap(r), Radii: p.radii([4]float32{radius, radius, radius, radius}), Continuous: continuousCorners, Opacity: p.opacity,
++		Border: p.borders([4]float32{width, width, width, width}), BorderPaint: true, BorderColor: scene.Color{R: 255, G: 255, B: 255, A: 255}}
++	p.conic(&op, g)
++	p.add(op)
++}
++
+ // StrokeDashed paints the outline of a rounded rectangle in dashes, as a
+ // dashed border.
+ func (p *Painter) StrokeDashed(r Rect, c Color, radius, width float32) {
+@@ -1290,7 +1485,7 @@
  	pad := p.snap(box)
  	padRadii := scene.FitRadii(pad, p.radii(rad))
  	if scene.HasBorder(bw) {
@@ -40782,6 +40853,22 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	}
  	if pad.Empty() {
  		return
+@@ -1410,6 +1605,15 @@
+ 	p.fill(o, radius, Color{}, w, p.Theme().Focus)
+ }
+ 
++// Alpha draws what fn draws at a, 0 to 1, times its opacity: an image
++// fading in with the text around it (alma patch).
++func (p *Painter) Alpha(a float32, fn func()) {
++	saved := p.opacity
++	p.opacity *= max(0, min(a, 1))
++	fn()
++	p.opacity = saved
++}
++
+ // Clip restricts what fn draws to r.
+ func (p *Painter) Clip(r Rect, radius float32, fn func()) {
+ 	saved := p.clip
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/path.go third_party/mygo/ui/path.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/path.go	2026-11-02 03:31:10
 +++ third_party/mygo/ui/path.go	2026-11-05 05:10:34

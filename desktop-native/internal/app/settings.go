@@ -598,13 +598,24 @@ func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
 		})
 		// The grouped sections; while there is a query, the settings that
 		// match it (settings_search.go).
+		// Room under the last row, as much as beside it: scrolled to the
+		// end, About sat on the window's bottom edge, cut by its rounded
+		// corner (the user: "滑不到最底部，导致这里被切边").
 		if strings.TrimSpace(s.search) != "" {
-			ui.Scroll(c.Key("settings-results")).Grow(1).Children(func() { a.settingsResults(c, p) })
+			ui.Scroll(c.Key("settings-results")).Grow(1).Children(func() {
+				ui.Column(c).Padding(0, 0, swNavEndPad, 0).Children(func() { a.settingsResults(c, p) })
+			})
 		} else {
-			ui.Scroll(c.Key("settings-nav")).Grow(1).Children(func() { a.settingsNavList(c, p) })
+			ui.Scroll(c.Key("settings-nav")).Grow(1).Children(func() {
+				ui.Column(c).Padding(0, 0, swNavEndPad, 0).Children(func() { a.settingsNavList(c, p) })
+			})
 		}
 	})
 }
+
+// swNavEndPad is the space under the section list's last row: the
+// search field's inset from the sidebar's sides.
+const swNavEndPad = sgStep10
 
 type navIconKey struct{}
 

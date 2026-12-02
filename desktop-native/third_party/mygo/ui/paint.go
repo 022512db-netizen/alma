@@ -439,6 +439,10 @@ func (p *Painter) covered(r Rect) bool {
 	return false
 }
 
+// scrollRingBleed is how far past its sides a vertical scroller lets its
+// content's focus rings show (a 3px ring, and its antialiasing).
+const scrollRingBleed = 4
+
 // clipRect returns the box an element clips its children to, inside its
 // border, and its radii: as far as the clip reaches along an axis it does
 // not clip.
@@ -449,6 +453,14 @@ func (e *node) clipRect() (Rect, [4]float32) {
 	if all {
 		for i, side := range [4][2]int{{0, 3}, {0, 1}, {2, 1}, {2, 3}} {
 			rad[i] = max(e.radius[i]-max(e.border[side[0]], e.border[side[1]]), 0)
+		}
+		// A scroller that only scrolls down and has square corners lets a
+		// focus ring through its sides (alma patch): a field flush with its
+		// edge had the left of its 3px ring cut off, everywhere a page
+		// scrolled. Nothing slides in sideways, so nothing else shows.
+		if e.flags&(flagScrollX|flagScrollY|flagClipX) == flagScrollY && rad == [4]float32{} {
+			r.X -= scrollRingBleed
+			r.W += 2 * scrollRingBleed
 		}
 		return r, rad
 	}
