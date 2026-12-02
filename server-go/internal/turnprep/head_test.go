@@ -19,14 +19,14 @@ func parse(t *testing.T, s string) *jsonx.Object {
 const base = `"prompt":{"result":{"systemPrompt":"BASE","dynamicContext":"DYN","fileMemoryContext":"F"}}`
 
 func TestComposeHead(t *testing.T) {
-	guide := parse(t, `{"result":{"prompt":"+GUIDE"}}`)
+	guide := parse(t, `{"result":{"prompt":"+GUIDE","clues":"+CLUES"}}`)
 	for _, tc := range []struct {
 		name, prompt, sys, dyn, why string
 	}{
 		{"all", `{` + base + `,"skills":{"result":{"skillIds":["a"],"prompt":"+SK"}},"channel":{"result":{"system":"+CH","dynamic":"+CD"}},"project":{"result":"PROJ"},"refs":{"result":"REFS"}}`,
-			"BASE+GUIDE+SK+CH\n\nPROJ\n\nREFS", "DYN+CD", ""},
+			"BASE+GUIDE+SK+CH\n\nPROJ\n\nREFS", "DYN+CD+CLUES", ""},
 		{"no skills picked, empty card and refs, no channel", `{` + base + `,"skills":{"result":{"skillIds":[],"prompt":"+SK"}},"project":{"result":""},"refs":{"result":""}}`,
-			"BASE+GUIDE", "DYN", ""},
+			"BASE+GUIDE", "DYN+CLUES", ""},
 		{"skills fell back", `{` + base + `,"skills":{"fallback":"x"},"project":{"result":""},"refs":{"result":""}}`, "", "", "skills"},
 		{"refs not asked", `{` + base + `,"skills":{"result":{"skillIds":[],"prompt":""}},"project":{"result":""}}`, "", "", "refs"},
 		{"channel fell back", `{` + base + `,"skills":{"result":{"skillIds":[],"prompt":""}},"channel":{"fallback":"x"},"project":{"result":""},"refs":{"result":""}}`, "", "", "channel"},

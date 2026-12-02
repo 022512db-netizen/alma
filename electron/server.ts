@@ -26990,7 +26990,13 @@ ${memoryList}`;
         let systemPrompt = basePrompt.systemPrompt;
         let dynamicContext = basePrompt.dynamicContext;
         const fileMemoryContext = basePrompt.fileMemoryContext;
-        const turnGuide = (framed?: { result?: { prompt: string }; fallback?: string }) => buildTurnGuide(guideRequest(), framed);
+        // Today's time clues: dynamic context, after the channel's (turn-guide.ts).
+        let turnClues = '';
+        const turnGuide = async (framed?: { result?: { prompt: string; clues?: string }; fallback?: string }) => {
+            const guide = await buildTurnGuide(guideRequest(), framed);
+            turnClues = guide.clues;
+            return guide.prompt;
+        };
         // R7b2: the guide goes here once the catalog is in (toolsInGoFrame).
         const guideAt = systemPrompt.length;
         if (!toolsInGoFrame) systemPrompt += await turnGuide(goPrompt?.guide);
@@ -27080,7 +27086,7 @@ ${memoryList}`;
         // the on-demand group/channel directories in the dynamic context.
         const channelParts = await buildTurnChannel(opts?.source, goPrompt?.channel);
         systemPrompt += channelParts.system;
-        dynamicContext += channelParts.dynamic;
+        dynamicContext += channelParts.dynamic + turnClues;
 
         // References (双链): compact cards for every @-mentioned object on the
         // active path, plus the project's pinned references (workspace-level

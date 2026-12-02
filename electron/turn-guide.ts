@@ -1,10 +1,13 @@
 /**
- * What prepareTurnRequest appends right after the base prompt: today's
- * time-clue references, the ToolSearch guidance, and the ACP workspace or
- * Artifacts-mode guidance.
+ * What prepareTurnRequest appends right after the base prompt (the ToolSearch
+ * guidance, and the ACP workspace or Artifacts-mode guidance) and, apart, today's
+ * time-clue references. The clues change whenever any thread gets a date
+ * expression, so they go in the dynamic context (in front of the user message,
+ * saved with it), never in the system prompt: there they changed every thread's
+ * prompt prefix and its whole prompt cache missed (alma-releases#444).
  *
  * go-bridge(turnguide): the Go server reads the clue index and assembles the
- * text; POST /__alma_go/turn/guide answers {"result": {"prompt": string}} or
+ * text; POST /__alma_go/turn/guide answers {"result": {"prompt", "clues"}} or
  * {"fallback": reason}, and on a fallback (or a failed request) this file's
  * own reading runs. Both sides are pinned to one golden
  * (server-go/internal/turnprompt/testdata/guide-golden.json).
@@ -44,14 +47,28 @@ export function turnGuideGoBody(req: TurnGuideRequest): Record<string, unknown> 
     };
 }
 
+export interface TurnGuide {
+    /** For the system prompt. */
+    prompt: string;
+    /** Today's time clues, for the dynamic context ('' when none). */
+    clues: string;
+}
+
+type GuideAnswer = { result?: { prompt: string; clues?: string }; fallback?: string };
+
+function guideOf(result: { prompt: string; clues?: string }): TurnGuide {
+    return { prompt: result.prompt, clues: typeof result.clues === 'string' ? result.clues : '' };
+}
+
 /** framed: Go's answer in a turn_prompt or turn_tools frame (R7b3), in place of the route. */
-export async function buildTurnGuide(req: TurnGuideRequest, framed?: { result?: { prompt: string }; fallback?: string }): Promise<string> {
+export async function buildTurnGuide(req: TurnGuideRequest, framed?: GuideAnswer): Promise<TurnGuide> {
     if (req.acp) console.log('Injected ACP workspace/preview guidance into system prompt');
     else if (req.artifacts) console.log('Injected artifacts mode guidance into system prompt');
+    const own = (): TurnGuide => ({ prompt: turnGuidance(req), clues: timeCluePrompt(req.now, req.sourceZone) });
     if (framed) {
-        if (framed.result) return framed.result.prompt;
+        if (framed.result) return guideOf(framed.result);
         console.warn('[GoTurnGuide] fallback:', framed.fallback);
-        return timeCluePrompt(req.now, req.sourceZone) + turnGuidance(req);
+        return own();
     }
     const server = goServer;
     if (server) {
@@ -63,14 +80,14 @@ export async function buildTurnGuide(req: TurnGuideRequest, framed?: { result?: 
                 body: JSON.stringify(body),
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const out = (await res.json()) as { result?: { prompt: string }; fallback?: string };
-            if (out.result) return out.result.prompt;
+            const out = (await res.json()) as GuideAnswer;
+            if (out.result) return guideOf(out.result);
             console.warn('[GoTurnGuide] fallback:', out.fallback);
         } catch (err) {
             console.warn('[GoTurnGuide] bridge failed:', err instanceof Error ? err.message : err);
         }
     }
-    return timeCluePrompt(req.now, req.sourceZone) + turnGuidance(req);
+    return own();
 }
 
 /** Temporary references only, bounded and rebuilt for the current local day. Never persist them as user statements or reminders. */

@@ -22,8 +22,8 @@ describe('inheritTurnSettings', () => {
         expect(out).toMatchObject({ ...interactive, source: 'background-resume', userMessageMetadata: { automated: true } });
     });
 
-    it('covers steering follow-ups, loop and goal turns too', () => {
-        for (const source of ['steering-followup', 'loop', 'goal']) {
+    it('covers steering follow-ups, loop, goal, restart-recovery and personal follow-up turns too', () => {
+        for (const source of ['steering-followup', 'loop', 'goal', 'recovery', 'personal-followup']) {
             expect(inheritTurnSettings({ source }, interactive)?.toolKeys).toEqual(interactive.toolKeys);
         }
     });

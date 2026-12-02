@@ -12,7 +12,8 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('./database-sqlite', () => ({ databaseService: {} }));
 vi.mock('./references/timeClues', () => ({ readTimeClues: vi.fn() }));
 
-import { turnGuidance } from './turn-guide';
+import { readTimeClues } from './references/timeClues';
+import { buildTurnGuide, turnGuidance } from './turn-guide';
 
 const GOLDEN = path.join(__dirname, '..', 'server-go', 'internal', 'turnprompt', 'testdata', 'guide-golden.json');
 
@@ -37,5 +38,30 @@ describe('turnGuidance golden', () => {
             ) + '\n';
         if (process.env.TURN_PROMPT_GOLDEN_UPDATE === '1') fs.writeFileSync(GOLDEN, got);
         expect(got).toBe(fs.readFileSync(GOLDEN, 'utf8'));
+    });
+});
+
+// alma-releases#444: today's time clues change whenever any thread gets a date
+// expression, so they must stay out of the system prompt (the guide's prompt).
+describe('buildTurnGuide', () => {
+    const req = { now: new Date('2026-12-02T03:00:00Z'), sourceZone: 'Asia/Tokyo', toolSearch: true, acp: false, artifacts: false };
+
+    it('keeps the time clues apart from the guidance', async () => {
+        vi.mocked(readTimeClues).mockReturnValue({ clues: [{ text: '明天下午' }] } as never);
+        const guide = await buildTurnGuide(req);
+        expect(guide.prompt).toBe(turnGuidance(req));
+        expect(guide.prompt).not.toContain('TIME-CLUE');
+        expect(guide.clues).toContain("TODAY'S TIME-CLUE REFERENCES");
+        expect(guide.clues).toContain('明天下午');
+    });
+
+    it("takes Go's framed answer as it is, clues apart", async () => {
+        expect(await buildTurnGuide(req, { result: { prompt: 'P', clues: 'C' } })).toEqual({ prompt: 'P', clues: 'C' });
+        expect(await buildTurnGuide(req, { result: { prompt: 'P' } })).toEqual({ prompt: 'P', clues: '' });
+    });
+
+    it('has no clues when none were read today', async () => {
+        vi.mocked(readTimeClues).mockReturnValue({ clues: [] } as never);
+        expect(await buildTurnGuide(req)).toEqual({ prompt: turnGuidance(req), clues: '' });
     });
 });

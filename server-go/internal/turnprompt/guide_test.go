@@ -53,7 +53,7 @@ func TestGuideBridge(t *testing.T) {
 		g.ServeHTTP(w, httptest.NewRequest(http.MethodPost, GuidePath, strings.NewReader(body)))
 		return strings.TrimSpace(w.Body.String())
 	}
-	if got := post(`{"nowMs":1795000000000,"timeZone":"Asia/Tokyo","toolSearch":true}`); got != `{"result":{"prompt":"\n\nCLUES`+strings.ReplaceAll(toolSearchText, "\n", `\n`)+`"}}` {
+	if got := post(`{"nowMs":1795000000000,"timeZone":"Asia/Tokyo","toolSearch":true}`); got != `{"result":{"clues":"\n\nCLUES","prompt":"`+strings.ReplaceAll(toolSearchText, "\n", `\n`)+`"}}` {
 		t.Fatal(got)
 	}
 	if gotZone != "Asia/Tokyo" || gotNow.UnixMilli() != 1795000000000 {

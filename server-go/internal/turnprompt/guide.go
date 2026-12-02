@@ -76,15 +76,19 @@ type Guide struct {
 	Clues func(r *http.Request, zone string, now time.Time) (string, bool)
 }
 
-func (g *Guide) prompt(r *http.Request, req GuideRequest) (string, error) {
+// prompt is the guide for the system prompt and, apart, today's time clues.
+// The clues change whenever any thread gets a date expression, so they ride
+// in the dynamic context (in front of the user message, saved with it), never
+// in the system prompt, where they broke every thread's prompt cache.
+func (g *Guide) prompt(r *http.Request, req GuideRequest) (string, string, error) {
 	if g.Clues == nil || req.NowMs != math.Trunc(req.NowMs) || math.Abs(req.NowMs) > 8.64e15 {
-		return "", errGuideNode
+		return "", "", errGuideNode
 	}
 	clues, ok := g.Clues(r, req.TimeZone, time.UnixMilli(int64(req.NowMs)))
 	if !ok {
-		return "", errGuideNode
+		return "", "", errGuideNode
 	}
-	return clues + Guidance(req.ToolSearch, req.ACP, req.Artifacts, req.WorkspacePath), nil
+	return Guidance(req.ToolSearch, req.ACP, req.Artifacts, req.WorkspacePath), clues, nil
 }
 
 // ServeHTTP is the bridge.
@@ -99,12 +103,12 @@ func (g *Guide) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	p, err := g.prompt(r, req)
+	p, clues, err := g.prompt(r, req)
 	if err != nil {
 		_ = json.NewEncoder(w).Encode(map[string]string{"fallback": err.Error()})
 		return
 	}
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
-	_ = enc.Encode(map[string]any{"result": map[string]string{"prompt": p}})
+	_ = enc.Encode(map[string]any{"result": map[string]string{"prompt": p, "clues": clues}})
 }

@@ -22,8 +22,20 @@ export type InheritableTurnSettings = {
     fastMode?: boolean;
 };
 
-/** Server-initiated turns that have no tool selection of their own. */
-export const SETTINGS_INHERITING_SOURCES: ReadonlySet<string> = new Set(['background-resume', 'steering-followup', 'loop', 'goal']);
+/**
+ * Server-initiated turns that have no tool selection of their own. 'recovery' is
+ * the turn that resumes an interrupted task after a restart, 'personal-followup'
+ * the personal agent's nudge turn (personalAgent.ts FOLLOWUP_SOURCE): without the
+ * thread's tools they sent 37 tools after 57 and the cache missed (alma-releases#444).
+ */
+export const SETTINGS_INHERITING_SOURCES: ReadonlySet<string> = new Set([
+    'background-resume',
+    'steering-followup',
+    'loop',
+    'goal',
+    'recovery',
+    'personal-followup',
+]);
 
 /** The settings worth remembering from an interactive turn, or null when it carried no tool selection. */
 export function captureInteractiveTurnSettings(

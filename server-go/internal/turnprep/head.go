@@ -9,12 +9,12 @@
 // assembles them from the turn_prompt sections (R7b3) and, when the tools are
 // framed (R7b2), the guide that rides in turn_tools:
 //
-//	systemPrompt = prompt.systemPrompt + guide
+//	systemPrompt = prompt.systemPrompt + guide.prompt
 //	             + (skills.skillIds non-empty ? skills.prompt : "")
 //	             + channel.system
 //	             + (project != "" ? "\n\n" + project : "")
 //	             + (refs != "" ? "\n\n" + refs : "")
-//	dynamicContext = prompt.dynamicContext + channel.dynamic
+//	dynamicContext = prompt.dynamicContext + channel.dynamic + guide.clues
 //
 // Go composes the same from its own answers (ComposeHead). Node tags both
 // frames with one prepareId; Go keeps the turn_prompt answer until the
@@ -102,6 +102,7 @@ func ComposeHead(prompt, guide *jsonx.Object) (*Head, string) {
 		return nil, "guide"
 	}
 	sys += gp
+	clues, _ := gro.Val("clues").(string)
 	sk, ok := sectionResult(prompt, "skills")
 	sko, isObj := jsonx.AsObject(sk)
 	if !ok || !isObj {
@@ -129,6 +130,7 @@ func ComposeHead(prompt, guide *jsonx.Object) (*Head, string) {
 		sys += cs
 		dyn += cd
 	}
+	dyn += clues
 	for _, k := range []string{"project", "refs"} {
 		v, ok := sectionResult(prompt, k)
 		s, isStr := v.(string)
