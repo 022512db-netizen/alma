@@ -142,6 +142,20 @@ async function apiRaw(method, path) {
 }
 
 /**
+ * The herdr chat this command runs in, as Alma's herdr snapshot names it:
+ * the old herdr's HERDR_PANE_ID, or Herdr.app's herdr-core terminal
+ * (HC_TERMINAL_ID=t7 is pane hc:t7, as agy-session.ts reads it). Only the
+ * first was read, so `alma swarm` refused every Herdr.app chat
+ * (Discord: T_KMO).
+ */
+function herdrChatPane(env = process.env) {
+    if (env.HERDR_PANE_ID) return env.HERDR_PANE_ID;
+    const t = (env.HC_TERMINAL_ID || '').trim();
+    if (!t) return undefined;
+    return t.startsWith('hc:') ? t : `hc:${t}`;
+}
+
+/**
  * Split a config path into segments, expanding `[n]` array indices:
  * "agents.profiles[5].model" → ['agents', 'profiles', 5, 'model'].
  * Without this, "profiles[5]" used to become a literal object key.
@@ -5185,7 +5199,7 @@ Environment:
             rest.splice(i, 1);
             return true;
         };
-        const pane = process.env.HERDR_PANE_ID;
+        const pane = herdrChatPane();
         const usage = `Usage: alma swarm <command> (run inside a herdr chat)
   add <name> --brief "<everything it needs>" [--n K | --task "…" …] [--agent claude|codex|pi] [--model M]
              [--workspace inherit|share|branch] [--channel C …] [--cwd DIR] [--title "…"]
@@ -5203,7 +5217,7 @@ Environment:
             return;
         }
         if (!pane) {
-            console.error('Error: `alma swarm` runs inside a herdr chat (HERDR_PANE_ID is not set).');
+            console.error('Error: `alma swarm` runs inside a herdr chat (neither HERDR_PANE_ID nor HC_TERMINAL_ID is set).');
             process.exit(1);
         }
         const call = async (method, p, body) => {
@@ -5470,7 +5484,7 @@ Environment:
         if (sub === 'card') {
             // A card in full. With no id, inside a herdr chat: the card this chat works on.
             const q = rest.join(' ').trim();
-            const pane = process.env.HERDR_PANE_ID;
+            const pane = herdrChatPane();
             if (!q && !pane) {
                 console.error('Usage: alma board card <card>   (or, inside a card\'s herdr chat, alma board card)');
                 process.exit(1);

@@ -213,7 +213,7 @@ const SendSkill = "---\n" +
 // SwarmSkill is electron/swarm/skill.ts SWARM_SKILL.
 const SwarmSkill = "---\n" +
 	"name: swarm\n" +
-	"description: \"Run a swarm: several agents working in parallel on one task, each in its own herdr chat, collaborating through a shared message board that the user watches in Alma. Use when the user asks for a swarm (/swarm), or explicitly for several agents to work on something at once. Needs a Herdr pane (HERDR_PANE_ID set). Also read this if your first message says you are a member of a swarm.\"\n" +
+	"description: \"Run a swarm: several agents working in parallel on one task, each in its own herdr chat, collaborating through a shared message board that the user watches in Alma. Use when the user asks for a swarm (/swarm), or explicitly for several agents to work on something at once. Needs a Herdr pane (HERDR_PANE_ID or HC_TERMINAL_ID set). Also read this if your first message says you are a member of a swarm.\"\n" +
 	"allowed-tools:\n" +
 	"  - Bash\n" +
 	"---\n" +
@@ -226,7 +226,7 @@ const SwarmSkill = "---\n" +
 	"members and the mention graph in Alma's Swarm panel and can post to it.\n" +
 	"\n" +
 	"Everything goes through `alma swarm` (`~/.local/bin/alma swarm` if `alma`\n" +
-	"is not found). It knows who you are from `$HERDR_PANE_ID`.\n" +
+	"is not found). It knows who you are from `$HERDR_PANE_ID` (`$HC_TERMINAL_ID` in Herdr.app).\n" +
 	"\n" +
 	"| Command | What it is for |\n" +
 	"|---|---|\n" +

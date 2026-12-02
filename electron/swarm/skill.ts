@@ -11,7 +11,7 @@ export const SWARM_SKILL_NAME = 'alma-swarm';
 
 export const SWARM_SKILL = `---
 name: swarm
-description: "Run a swarm: several agents working in parallel on one task, each in its own herdr chat, collaborating through a shared message board that the user watches in Alma. Use when the user asks for a swarm (/swarm), or explicitly for several agents to work on something at once. Needs a Herdr pane (HERDR_PANE_ID set). Also read this if your first message says you are a member of a swarm."
+description: "Run a swarm: several agents working in parallel on one task, each in its own herdr chat, collaborating through a shared message board that the user watches in Alma. Use when the user asks for a swarm (/swarm), or explicitly for several agents to work on something at once. Needs a Herdr pane (HERDR_PANE_ID or HC_TERMINAL_ID set). Also read this if your first message says you are a member of a swarm."
 allowed-tools:
   - Bash
 ---
@@ -24,7 +24,7 @@ collaborate by posting to one shared board. The user watches the board, the
 members and the mention graph in Alma's Swarm panel and can post to it.
 
 Everything goes through \`alma swarm\` (\`~/.local/bin/alma swarm\` if \`alma\`
-is not found). It knows who you are from \`$HERDR_PANE_ID\`.
+is not found). It knows who you are from \`$HERDR_PANE_ID\` (\`$HC_TERMINAL_ID\` in Herdr.app).
 
 | Command | What it is for |
 |---|---|

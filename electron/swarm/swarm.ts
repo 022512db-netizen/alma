@@ -465,7 +465,7 @@ export class SwarmService {
 
     private caller(pane: unknown): { s: SwarmState; m: Member } {
         if (typeof pane !== 'string' || !pane.trim()) {
-            throw new SwarmError(400, 'no_pane', 'run `alma swarm` inside a herdr chat (HERDR_PANE_ID is not set)');
+            throw new SwarmError(400, 'no_pane', 'run `alma swarm` inside a herdr chat (neither HERDR_PANE_ID nor HC_TERMINAL_ID is set)');
         }
         const found = this.memberOf(pane.trim());
         if (!found) throw new SwarmError(404, 'not_in_swarm', 'this chat is in no swarm; start one with `alma swarm add <name> --brief "…"`');
@@ -496,7 +496,7 @@ export class SwarmService {
     async add(body: Record<string, unknown>): Promise<{ swarm: string; title: string; added: { name: string; pane: string }[]; errors: string[] }> {
         const host = this.host();
         const pane = typeof body.pane === 'string' ? body.pane.trim() : '';
-        if (!pane) throw new SwarmError(400, 'no_pane', 'run `alma swarm add` inside a herdr chat (HERDR_PANE_ID is not set)');
+        if (!pane) throw new SwarmError(400, 'no_pane', 'run `alma swarm add` inside a herdr chat (neither HERDR_PANE_ID nor HC_TERMINAL_ID is set)');
         const name = String(body.name ?? '')
             .trim()
             .toLowerCase();
