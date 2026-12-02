@@ -212,15 +212,12 @@ struct AgentsHomeView: View {
         .onChange(of: sidebarSelection?.wrappedValue, initial: true) { _, route in
             pin = route.flatMap { pinned(route: $0, snapshot: snapshot, urgent: urgent) }
         }
-        // A pin whose tab the Mac's herdr no longer has goes.
-        .onChange(of: snapshot, initial: true) { _, snap in
-            guard let agents else { return }
-            // Each computer's own, while it answers: one offline keeps its pins.
-            if agents.pinned != nil { agents.prunePins(); return }
-            guard let here = agents.here, here.model.live, here.model.herdrOnline, !pinnedIDs.isEmpty else { return }
-            let kept = pinnedIDs.filter { snap.tab($0) != nil }
-            if kept != pinnedIDs { pinnedIDs = kept }
-        }
+        // A pin whose tab the snapshot lacks is only left out of Pinned
+        // (pinnedTabs), never dropped: Herdr Core shows no tab until its
+        // terminals are back, and a phone that just reconnected can see a
+        // snapshot without them, so pruning by snapshot unpinned every chat
+        // on the Mac, for every client (as desktop and Android, b90910dbb).
+        // Archiving a chat unpins it (archiveButton).
         // The pins the phone kept itself go up to a Mac that keeps them,
         // once, unless it has some already.
         .onChange(of: agents?.here?.model.pinned, initial: true) { _, pins in
@@ -691,7 +688,12 @@ struct AgentsHomeView: View {
             Button("Archive", systemImage: "archivebox") {
                 Haptics.selection()
                 Task {
-                    do { try await agents.archiveChat(lead) } catch {
+                    do {
+                        try await agents.archiveChat(lead)
+                        // Its tab is gone for good: its pin goes with it, unless
+                        // other panes keep the tab open.
+                        if panes.count <= 1, pinnedIDs.contains(tab.id) { setPinned(tab, false) }
+                    } catch {
                         Haptics.notify(.error)
                         archiveError = error.localizedDescription
                     }

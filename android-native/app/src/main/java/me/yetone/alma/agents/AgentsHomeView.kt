@@ -282,6 +282,10 @@ fun AgentsHomeView(workspaceID: String? = null) {
         scope.launch {
             try {
                 model.archiveChat(pane)
+                // Its tab is gone for good: its pin goes with it, unless other
+                // panes keep the tab open (desktop's hdsUnpinArchived).
+                val tab = snapshot.tab(pane.tabID)
+                if (tab != null && snapshot.panes(tab).size <= 1 && model.isPinned(tab)) model.setPinned(tab, false)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {

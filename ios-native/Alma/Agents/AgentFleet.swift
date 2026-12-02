@@ -269,16 +269,6 @@ struct AgentFleet {
         try await member(for: tabID)?.model.setPinned(HerdrScope.local(tabID), on)
     }
 
-    /// Pins of tabs a live computer no longer has go, computer by computer:
-    /// one that isn't answering keeps its own.
-    func prunePins() {
-        for m in members where m.model.live && m.model.herdrOnline {
-            guard let pins = m.model.pinned, !pins.isEmpty else { continue }
-            let kept = pins.filter { m.model.snapshot.tab($0) != nil }
-            if kept != pins { Task { try? await m.model.setPins(kept) } }
-        }
-    }
-
     /// Whether the computer of this id is answering with its own snapshot:
     /// what the phone keeps about its tabs can be tidied.
     func isLive(_ id: String) -> Bool {
