@@ -446,7 +446,7 @@ func (a *App) rcHostBar(c *ui.Context, p *theme.Palette, top float32) {
 		if cur != nil {
 			store, _ = r.hdsWatch(cur.ID)
 		}
-		if a.remoteDesktopButton(c, p, "rc-remote-desktop", cur, store) {
+		if a.remoteDesktopKey(c, cur, store) {
 			r.rc.menu = false
 		}
 	})

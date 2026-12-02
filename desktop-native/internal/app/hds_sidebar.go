@@ -267,7 +267,7 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			s.reg.Select(id)
 			a.navigate("/agents")
 		})
-		a.hdsRemoteDesktopButton(c, p, sel)
+		a.hdsRemoteDesktopKey(c, sel)
 		if s.barGone && len(snap.Workspaces) > 1 {
 			a.hdsSpaceSwitcher(c, p, sel, project)
 		}
@@ -439,59 +439,39 @@ func (a *App) hdsIconButton(c *ui.Context, p *theme.Palette, key string, icon *u
 	return b
 }
 
-// hdsRemoteDesktopButton sits beside Herdr's computer chip: the whole
-// screen of that computer (hdsRemoteScreen), apart from the chip's own
-// menu.
-func (a *App) hdsRemoteDesktopButton(c *ui.Context, p *theme.Palette, sel hdsSel) {
-	if a.remoteDesktopButton(c, p, "hds-remote-desktop", sel.Host, sel.Store) {
+// hdsRemoteDesktopKey: ⌘⇧D from Herdr's side opens the selected
+// computer's whole screen (hdsRemoteScreen). The sidebar's Desktop tab is
+// the way there by mouse: a monitor button beside the computer chip as well
+// was the same thing twice ("这两个岂不是重复了？").
+func (a *App) hdsRemoteDesktopKey(c *ui.Context, sel hdsSel) {
+	if a.remoteDesktopKey(c, sel.Host, sel.Store) {
 		a.hds.hostMenu = false
 	}
 }
 
-// remoteDesktopButton is Remote Desktop beside a computer chip (Herdr's
-// and the Alma side's): one click or ⌘⇧D opens that computer's whole
-// screen on the Herdr side, and it reports the open. A nil host is this
-// computer. This computer's is always there and never dimmed: its screen
-// comes from its own server, and what keeps a picture away (Screen
-// Recording not allowed) the screen page says. Another computer's dims
-// while that computer is away, and says so (a disabled button would show
-// no tip).
-func (a *App) remoteDesktopButton(c *ui.Context, p *theme.Palette, key string, host *herdr.Host, store *herdr.Store) bool {
+// remoteDesktopKey is ⌘⇧D beside a computer chip (Herdr's and the Alma
+// side's): that computer's whole screen on Remote Desktop's side, and it
+// reports the open. A nil host is this computer, always there: what keeps a
+// picture away (Screen Recording not allowed) the screen page says. Another
+// computer's waits while that computer is away.
+func (a *App) remoteDesktopKey(c *ui.Context, host *herdr.Host, store *herdr.Store) bool {
+	if !c.Shortcut(ui.Cmd|ui.Shift, ui.KeyD) {
+		return false
+	}
 	id := herdr.LocalHostID
 	if host != nil {
 		id = host.ID
-	}
-	online := true
-	if host != nil && host.Remote {
-		online = false
-		if store != nil {
-			st := store.State()
-			online = st.Connected && st.Live
+		if host.Remote {
+			if store == nil {
+				return false
+			}
+			if st := store.State(); !st.Connected || !st.Live {
+				return false
+			}
 		}
 	}
-	tip := hdsRemoteDesktopTip()
-	if !online {
-		tip = hdsRemoteDesktopAwayTip(hdsHostName(host))
-	}
-	b := ui.ButtonBase(c.Key(key)).Size(26, 26).Shrink(0).Radius(8.125).Label(tip).
-		Justify(ui.Center).AlignItems(ui.Center)
-	szTitleTip(c, p, b, tip) // z6: title=, the system tooltip
-	fg := p.Foreground.Alpha(0.45)
-	if online && (b.Hovered() || a.rcRoot().cvRoute() == herdr.ScreenRoute(id)) {
-		b.Background(p.Muted)
-		fg = p.Foreground
-	}
-	b.Transition(colorFade(hoverDuration))
-	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	if !online {
-		b.Opacity(.5)
-	}
-	b.Children(func() { ui.Icon(c, hdsIMonitor).Size(15, 15).TextColor(fg) })
-	if online && (b.Clicked() || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyD)) {
-		a.rcRoot().navigate(herdr.ScreenRoute(id))
-		return true
-	}
-	return false
+	a.rcRoot().navigate(herdr.ScreenRoute(id))
+	return true
 }
 
 // hdsScreenNav is the sidebar on Remote Desktop's side: every computer,
@@ -541,21 +521,6 @@ func (a *App) hdsScreenNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			}
 		}
 	})
-}
-
-// hdsRemoteDesktopTip is Remote Desktop's tooltip (and label): its name
-// and shortcut as the platform writes it.
-func hdsRemoteDesktopTip() string {
-	keys := "Ctrl+Shift+D"
-	if ui.Cmd != ui.Ctrl {
-		keys = "⌘⇧D"
-	}
-	return i18n.T("herdr.remoteScreen.desktop", "Remote Desktop") + "  " + keys
-}
-
-// hdsRemoteDesktopAwayTip is its tooltip while the computer is away.
-func hdsRemoteDesktopAwayTip(name string) string {
-	return i18n.T("herdr.remoteScreen.away", "{{name}} isn't connected", "name", name)
 }
 
 // ---- popovers ----
