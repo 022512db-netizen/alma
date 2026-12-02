@@ -24,6 +24,9 @@ type hoState struct {
 	openingID  string
 	hostsGen   int
 	rememberOK bool // canRemember answered
+	// open folds the card; until clicked (openSet) it is open only with
+	// remembered hosts.
+	open, openSet bool
 }
 
 // hoStoreFn is the store the block uses (tests swap it).
@@ -50,8 +53,9 @@ func (a *App) hoRefresh(st *hoState) {
 	}()
 }
 
-// hoSettingsBlock is drawn first in the Remote Access card's stack.
-func (a *App) hoSettingsBlock(c *ui.Context, p *theme.Palette, mr *mobileRelayState) {
+// hoSettingsBlock is its own card on the Remote Access page, under the
+// connection; errLine draws the page's error when it came from here.
+func (a *App) hoSettingsBlock(c *ui.Context, p *theme.Palette, mr *mobileRelayState, errLine func()) {
 	st := pageState[hoState](&a.sw, "handoff")
 	if !st.asked {
 		st.asked = true
@@ -61,9 +65,32 @@ func (a *App) hoSettingsBlock(c *ui.Context, p *theme.Palette, mr *mobileRelaySt
 	xs := func(s string, fg ui.Color) ui.Element {
 		return ui.Text(c, s).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
 	}
-	ui.Column(c.Key("ho-block")).Gap(sgFieldY).Padding(sgListItemPad).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-		ui.Text(c, T("remoteHandoff.title", "Continue projects on another computer")).
-			FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
+	// Folded until opened, or while no host is remembered: most people
+	// pair a phone here and never hand a project off.
+	open := len(st.hosts) > 0
+	if st.openSet {
+		open = st.open
+	}
+	sCard(c.Key("ho-block"), p, func() {
+		title := T("remoteHandoff.title", "Continue projects on another computer")
+		b := ui.ButtonBase(c.Key("ho-toggle")).Row().Gap(sgInlineX).AlignItems(ui.Center).Label(title)
+		deg := float32(-90)
+		if open {
+			deg = 0
+		}
+		deg = b.AnimateWith(advChevKey{}, deg, hoverDuration, a2PulseEase)
+		b.Children(func() {
+			ui.Icon(c, hoMonitor).Size(20, 20).TextColor(p.MutedForeground).Shrink(0)
+			sH3(c, p, title, 0).Grow(1).Shrink(1).MinWidth(0)
+			ui.Icon(c, siChevronDown).Size(16, 16).TextColor(p.MutedForeground).Rotate(deg).Shrink(0)
+		})
+		if b.Clicked() {
+			st.openSet, st.open = true, !open
+			open = !open
+		}
+		if !open {
+			return
+		}
 		xs(T("remoteHandoff.description", "Enable Remote Access and end-to-end encryption on your original host, then paste its pairing link here. A separate window uses that host's projects, conversations, models, skills and MCP. Uploads go to the host; downloads go to this PC. The host must stay online."), p.MutedForeground)
 
 		if len(st.hosts) > 0 {
@@ -105,6 +132,7 @@ func (a *App) hoSettingsBlock(c *ui.Context, p *theme.Palette, mr *mobileRelaySt
 				a.hoConnect(st, mr)
 			}
 		})
+		errLine()
 		xs(T("remoteHandoff.security", "The pairing link is a key to your host; never share it. The window uses a temporary isolated session: closing it clears this computer's cache, without stopping work on the host. A remembered host keeps only its pairing link, encrypted by the system keychain; remove it with ×. Local-machine actions are unavailable."), p.MutedForeground)
 	})
 }
@@ -112,7 +140,7 @@ func (a *App) hoSettingsBlock(c *ui.Context, p *theme.Palette, mr *mobileRelaySt
 // hoConnect is the Open project handoff click: open, then remember (only
 // after the window opened, so a broken link is never saved) and reset.
 func (a *App) hoConnect(st *hoState, mr *mobileRelayState) {
-	st.busy, mr.err = true, ""
+	st.busy, mr.err, mr.errHo = true, "", true
 	link, label, remember := st.link, st.label, st.remember
 	var pend *gd1Pending
 	if remember {
@@ -190,7 +218,7 @@ func (a *App) hoOpenSaved(st *hoState, mr *mobileRelayState, id string) {
 		gd1FocusWindow(w)
 		return
 	}
-	st.openingID, mr.err = id, ""
+	st.openingID, mr.err, mr.errHo = id, "", true
 	go func() {
 		link, err := hoStoreFn().open(id)
 		a.update(func() {

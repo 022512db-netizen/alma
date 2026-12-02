@@ -248,7 +248,9 @@ func TestE2EHandoffSettings(t *testing.T) {
 		tt.Move(1, 1)
 		st.link, st.remember, st.label = link, true, "Home iMac"
 		settle(200 * time.Millisecond)
-		tt.ClickAt(596, 570) // focus the name field (ref box 260.5,555.25 672x29.25), as the reference leaves it
+		if r, ok := tt.Find("Name (optional), e.g. Office Mac"); ok { // focus the name field, as the reference leaves it
+			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		}
 		tt.Move(1, 1)
 		settle(500 * time.Millisecond)
 		shot(t, tt, scheme+"-ho-remember")

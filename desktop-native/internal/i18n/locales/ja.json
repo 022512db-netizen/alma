@@ -1874,7 +1874,15 @@
             "reSignIn": "再サインイン",
             "signedInAs": "{{email}} としてサインイン済み",
             "manualToken": "トークンを手動で貼り付け",
-            "betaNotice": "モバイルアプリとペアリングフローは開発中のため、互換性のない変更が入る可能性があります。"
+            "betaNotice": "モバイルアプリとペアリングフローは開発中のため、互換性のない変更が入る可能性があります。",
+            "stepInstall": "スマートフォンに Alma をインストール",
+            "stepScan": "スマートフォンのカメラでコードをスキャン",
+            "stepScanHint": "Alma が開き、このコンピュータに接続します。",
+            "stepScanHintE2E": "Alma が開き、エンドツーエンド暗号化でこのコンピュータに接続します。コードには鍵が含まれるため、自分のスマートフォンにだけ見せてください。",
+            "appQrIOS": "スキャンして iPhone 版 Alma をインストール",
+            "appQrAndroid": "スキャンして Android 版 Alma をダウンロード",
+            "showPairingCode": "ペアリングコードを表示",
+            "pairingLink": "ペアリングリンク"
         },
         "permissions": {
             "title": "権限",

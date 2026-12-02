@@ -1913,7 +1913,15 @@
             "reSignIn": "重新登录",
             "signedInAs": "已登录：{{email}}",
             "manualToken": "手动粘贴令牌",
-            "betaNotice": "手机端 App 和配对流程尚未完成，可能出现不兼容的变更。"
+            "betaNotice": "手机端 App 和配对流程尚未完成，可能出现不兼容的变更。",
+            "stepInstall": "在手机上安装 Alma",
+            "stepScan": "用手机相机扫描二维码",
+            "stepScanHint": "Alma 会自动打开并连接这台电脑。",
+            "stepScanHintE2E": "Alma 会自动打开并通过端到端加密连接这台电脑。二维码包含密钥，只展示给自己的手机。",
+            "appQrIOS": "扫码安装 iPhone 版 Alma",
+            "appQrAndroid": "扫码下载 Android 版 Alma",
+            "showPairingCode": "显示配对二维码",
+            "pairingLink": "配对链接"
         },
         "permissions": {
             "title": "权限",

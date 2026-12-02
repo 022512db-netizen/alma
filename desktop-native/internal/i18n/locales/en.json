@@ -1914,7 +1914,15 @@
             "reSignIn": "Sign in again",
             "signedInAs": "Signed in as {{email}}",
             "manualToken": "Paste a token manually",
-            "betaNotice": "The mobile app and pairing flow are still being built; expect breaking changes."
+            "betaNotice": "The mobile app and pairing flow are still being built; expect breaking changes.",
+            "stepInstall": "Install Alma on your phone",
+            "stepScan": "Scan the code with your phone's camera",
+            "stepScanHint": "Alma opens and connects to this computer.",
+            "stepScanHintE2E": "Alma opens and connects to this computer, end-to-end encrypted. The code carries the key, so show it only to your own phone.",
+            "appQrIOS": "Scan to install Alma for iPhone",
+            "appQrAndroid": "Scan to download Alma for Android",
+            "showPairingCode": "Show the pairing code",
+            "pairingLink": "Pairing link"
         },
         "permissions": {
             "title": "Permissions",
