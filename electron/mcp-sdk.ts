@@ -14,6 +14,7 @@ export async function loadMcpSdk() {
             import('@modelcontextprotocol/sdk/client/auth.js'),
             import('@modelcontextprotocol/sdk/server/auth/errors.js'),
         ]);
+        acceptDatedProtocolVersions(types.SUPPORTED_PROTOCOL_VERSIONS);
         loaded = {
             Client: client.Client,
             StdioClientTransport: stdio.StdioClientTransport,
@@ -32,6 +33,25 @@ export async function loadMcpSdk() {
     })();
     return sdk;
 }
+
+/**
+ * MCP revisions are named by date (YYYY-MM-DD). The SDK's Client refuses a
+ * server whose initialize answer names one it does not list ("Server's
+ * protocol version is not supported"), so a server on a newer (or older)
+ * revision never connects though the methods Alma uses are the same in
+ * every one. Its check is `SUPPORTED_PROTOCOL_VERSIONS.includes(v)`, so the
+ * list also takes any dated version (Discord: LagunAPaTa).
+ */
+export function acceptDatedProtocolVersions(list: string[]): void {
+    const known = list.includes.bind(list);
+    Object.defineProperty(list, 'includes', {
+        configurable: true,
+        value: (v: unknown, from?: number) =>
+            known(v as string, from) || (typeof v === 'string' && DATED_PROTOCOL_VERSION.test(v)),
+    });
+}
+
+const DATED_PROTOCOL_VERSION = /^\d{4}-\d{2}-\d{2}$/;
 
 export type McpSdk = Awaited<ReturnType<typeof loadMcpSdk>>;
 

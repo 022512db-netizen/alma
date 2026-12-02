@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -263,40 +264,121 @@ const latestProtocolVersion = "2025-11-25"
 var supportedProtocolVersions = []string{latestProtocolVersion, "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"}
 
 // initialize runs the handshake; it returns the server capabilities.
+//
+// Servers that speak another revision of the spec still connect: a server
+// answering with a dated version we do not list (a newer or older spec) is
+// taken at its word, and a server that refuses ours ("Unsupported protocol
+// version", usually with data.supported) is asked again with a version it
+// lists, or else with each older one we know.
 func (r *rpc) initialize(ctx context.Context) (*jsonx.Object, error) {
+	ask := latestProtocolVersion
+	tried := map[string]bool{}
+	for {
+		tried[ask] = true
+		v, err := r.request(ctx, "initialize", initializeParams(ask), 0)
+		if err != nil {
+			next := nextProtocolVersion(err, tried)
+			if next == "" {
+				return nil, err
+			}
+			ask = next
+			continue
+		}
+		res, ok := jsonx.AsObject(v)
+		if !ok {
+			return nil, fmt.Errorf("Server sent invalid initialize result: %s", jsonx.MarshalString(v))
+		}
+		ver, _ := res.Val("protocolVersion").(string)
+		caps, capsOK := jsonx.AsObject(res.Val("capabilities"))
+		_, infoOK := jsonx.AsObject(res.Val("serverInfo"))
+		if !res.Has("protocolVersion") || !capsOK || !infoOK {
+			return nil, fmt.Errorf("Server sent invalid initialize result: %s", jsonx.MarshalString(v))
+		}
+		if !knownProtocolVersion(ver) && !datedProtocolVersion(ver) {
+			return nil, fmt.Errorf("Server's protocol version is not supported: %s", jsonx.ToString(res.Val("protocolVersion")))
+		}
+		r.t.setProtocolVersion(ver)
+		if err := r.notify(ctx, "notifications/initialized", nil); err != nil {
+			return nil, err
+		}
+		return caps, nil
+	}
+}
+
+func initializeParams(version string) *jsonx.Object {
 	info := jsonx.NewObject()
 	info.Set("name", "alma")
 	info.Set("version", "1.0.0")
 	p := jsonx.NewObject()
-	p.Set("protocolVersion", latestProtocolVersion)
+	p.Set("protocolVersion", version)
 	p.Set("capabilities", jsonx.NewObject())
 	p.Set("clientInfo", info)
-	v, err := r.request(ctx, "initialize", p, 0)
-	if err != nil {
-		return nil, err
-	}
-	res, ok := jsonx.AsObject(v)
-	if !ok {
-		return nil, fmt.Errorf("Server sent invalid initialize result: %s", jsonx.MarshalString(v))
-	}
-	ver, _ := res.Val("protocolVersion").(string)
-	caps, capsOK := jsonx.AsObject(res.Val("capabilities"))
-	_, infoOK := jsonx.AsObject(res.Val("serverInfo"))
-	if !res.Has("protocolVersion") || !capsOK || !infoOK {
-		return nil, fmt.Errorf("Server sent invalid initialize result: %s", jsonx.MarshalString(v))
-	}
-	supported := false
+	return p
+}
+
+func knownProtocolVersion(v string) bool {
 	for _, s := range supportedProtocolVersions {
-		if s == ver {
-			supported = true
+		if s == v {
+			return true
 		}
 	}
-	if !supported {
-		return nil, fmt.Errorf("Server's protocol version is not supported: %s", jsonx.ToString(res.Val("protocolVersion")))
+	return false
+}
+
+// datedProtocolVersion: MCP revisions are named by date (YYYY-MM-DD).
+func datedProtocolVersion(v string) bool {
+	if len(v) != 10 || v[4] != '-' || v[7] != '-' {
+		return false
 	}
-	r.t.setProtocolVersion(ver)
-	if err := r.notify(ctx, "notifications/initialized", nil); err != nil {
-		return nil, err
+	for i, c := range v {
+		if i != 4 && i != 7 && (c < '0' || c > '9') {
+			return false
+		}
 	}
-	return caps, nil
+	return true
+}
+
+// nextProtocolVersion is the version to retry initialize with after err, or
+// "" when err is not a refusal of the protocol version or nothing is left
+// to try. A version the server lists in data.supported comes first (ours
+// before others), then our older ones, newest first.
+func nextProtocolVersion(err error, tried map[string]bool) string {
+	if !strings.Contains(strings.ToLower(err.Error()), "protocol version") {
+		var me *McpError
+		if !errors.As(err, &me) || !strings.Contains(strings.ToLower(jsonx.MarshalString(me.Data)), "protocolversion") {
+			return ""
+		}
+	}
+	var listed []string
+	var me *McpError
+	if errors.As(err, &me) {
+		if d, ok := jsonx.AsObject(me.Data); ok {
+			if arr, ok := d.Val("supported").([]any); ok {
+				for _, x := range arr {
+					if s, ok := x.(string); ok && datedProtocolVersion(s) {
+						listed = append(listed, s)
+					}
+				}
+			}
+		}
+	}
+	for _, s := range listed {
+		if knownProtocolVersion(s) && !tried[s] {
+			return s
+		}
+	}
+	for _, s := range listed {
+		if !tried[s] {
+			return s
+		}
+	}
+	if len(listed) > 0 {
+		return ""
+	}
+	for _, s := range supportedProtocolVersions {
+		if !tried[s] {
+			return s
+		}
+	}
+	return ""
 }
