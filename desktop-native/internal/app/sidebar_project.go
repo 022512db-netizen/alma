@@ -648,7 +648,7 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 					// pt-1 -mt-1 pb-1 -mb-1: the scroller reaches 3.25 above the
 					// rows (the header's mb takes it back) and pads its content
 					// by 3.25 at both ends.
-					Padding(3.25, 0, w3TreeListPad(3.25), 0).Margin(0, 1.625, 3.25, 0))
+					Padding(3.25, 0, w3TreeListPad(3.25), 0).Margin(0, w3Num(0, 1.625), 3.25, 0))
 				s.glideIn = nil
 				g.end(list)
 				sbScrollFades(c, p, &s.mo.projScroll, sbProjFadeH, 0.8, sbProjFadeDur)
@@ -1195,7 +1195,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 							sbCountBadge(c, p, strconv.Itoa(n), p.MutedForeground.Alpha(0.7)).Padding(0, 4.875)
 						} else { // .nav-sub em: bare figures
 							ui.Text(c, strconv.Itoa(n)).FontSize(mgTextLabel).LineHeight(1.43).FontFeatures("tnum").
-								TextColor(p.MutedForeground.Alpha(0.8)).NoWrap().MarginEnd(2)
+								TextColor(p.MutedForeground.Alpha(0.8)).NoWrap()
 						}
 					})
 				}
@@ -1260,7 +1260,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 	if w3On() {
 		row.MinHeight(43.9).Radius(mgRowRadius).Border(1, ui.Color{}).PaddingY(5.2).PaddingStart(11.6).PaddingEnd(11.6).AlignItems(ui.Center)
 	} else { // Magpie's .nav-sub > button: 26 high, 0 10 in, 6 round
-		row.MinHeight(mgNavSubH).Radius(mgNavSubRadius).PaddingY((mgNavSubH - 16.25) / 2).PaddingX(9).AlignItems(ui.Center)
+		row.MinHeight(mgNavSubH).Radius(mgNavSubRadius).PaddingY((mgNavSubH - 16.25) / 2).PaddingStart(9).PaddingEnd(8).AlignItems(ui.Center)
 	}
 	a.sbFleeting(c, row, id)
 	if !renaming {

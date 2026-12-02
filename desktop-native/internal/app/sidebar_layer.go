@@ -64,19 +64,17 @@ func (a *App) sbClusterRest(open bool) float32 {
 		rest = 82 + float32(tlGeometry().end()-tlClassic.end())
 	}
 	if open {
-		// Over an open sidebar the cluster ends where the rows under it
-		// end — new chat over the counts, sbClusterInset in from the
-		// sidebar's edge — rather than wherever five buttons past the
-		// traffic lights happen to stop (the user: "侧边栏的顶部按钮并没有
-		// 靠右对齐"). A sidebar too narrow for that keeps it past them.
-		return max(rest, a.sb.width+10-sbClusterInset-sbClusterW)
+		// Over an open sidebar the cluster ends where everything under it
+		// ends — the Alma/Herdr switch, the host row's More, a selected
+		// chat's fill, as far from the hairline as from the window's edge — rather than wherever
+		// five buttons past the traffic lights happen to stop (the user:
+		// "侧边栏的顶部按钮并没有靠右对齐"; lined up with the counts' text
+		// it still sat 14pt short: "按钮仍然没有靠右边对齐"). A sidebar too
+		// narrow for that keeps it past them.
+		return max(rest, a.sb.width-(sidebarMargin-(10-sidebarMargin))-sbClusterW)
 	}
 	return rest
 }
-
-// sbClusterInset is how far the rows' right edge (a project's count, a
-// chat's age) sits in from the open sidebar's edge (mainLeft, width+10).
-const sbClusterInset = 24
 
 // sbLayer replaces the sidebar in the window's row: a box as wide as the
 // main pane's animated margin, holding the clipped persistent layer with
@@ -377,12 +375,18 @@ func (a *App) sbSaveWidth(w float32) {
 // quiet tint: no floating card and no shadow, whose grey smudge read as
 // dirt on a light window. A hairline (sbLayer's sbRule) parts it from the
 // chat. Its content keeps its place: the margin the card floated in
-// becomes padding.
+// becomes padding, on both sides — with none at the right, every row sat
+// 8pt nearer the hairline than the window's edge, and Alma's list and
+// Herdr's met it at different distances (the user: "这两种Sidebar中的列表
+// 与两侧的间距是不一致的").
 func sbFlat(card ui.Element, p *theme.Palette, w float32) {
 	if w3On() {
 		return
 	}
+	// The hairline is at the main pane's edge, w+10, past the card's end:
+	// the right padding leaves the same room before it as the left does
+	// after the window's edge.
 	card.Left(0).Top(0).Bottom(0).Width(w+sidebarMargin).
-		Padding(sidebarMargin, 0, sidebarMargin, sidebarMargin).
+		Padding(sidebarMargin, sidebarMargin-(10-sidebarMargin), sidebarMargin, sidebarMargin).
 		Radius(0).Border(0, ui.Transparent).NoShadow().Background(vbMicaFill(p.Sidebar, .35))
 }

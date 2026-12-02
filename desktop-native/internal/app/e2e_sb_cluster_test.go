@@ -12,9 +12,9 @@ import (
 )
 
 // TestE2ESbClusterRight: over an open sidebar the top cluster's new-chat
-// button ends where the rows under it end (a project's count), not short
+// button ends where the rows under it end (the Alma/Herdr switch), not short
 // of them — the user: "新版的侧边栏的顶部按钮并没有靠右对齐啊，靠右边的
-// 间距都跟下面的靠右的间距不一致".
+// 间距都跟下面的靠右的间距不一致", then "按钮仍然没有靠右边对齐".
 func TestE2ESbClusterRight(t *testing.T) {
 	base := os.Getenv("ALMA_E2E_URL")
 	if base == "" {
@@ -51,12 +51,14 @@ func TestE2ESbClusterRight(t *testing.T) {
 	if !ok {
 		t.Fatalf("no new-chat button; texts: %v", x.tt.Texts())
 	}
-	right := x.a.sb.width + 10 - sbClusterInset
-	if d := pen.X + pen.W - right; math.Abs(float64(d)) > 0.5 {
-		t.Fatalf("new chat ends at %.1f, the rows at %.1f", pen.X+pen.W, right)
+	// The rows' edge: the Alma/Herdr switch under the cluster.
+	sw, ok := x.tt.Find("Sidebar")
+	if !ok {
+		t.Fatal("no Alma/Herdr switch")
 	}
-	// The rows: the count on the project's header ends there too.
-	if r, ok := x.tt.Find("3"); ok {
-		t.Logf("the project's count ends at %.1f, the cluster at %.1f", r.X+r.W, right)
+	if d := pen.X + pen.W - (sw.X + sw.W); math.Abs(float64(d)) > 0.5 {
+		t.Fatalf("new chat ends at %.1f, the switch at %.1f", pen.X+pen.W, sw.X+sw.W)
 	}
+	l, r := sbTextInsets(x.tt, x.a.sb.width, "Projects", "1m")
+	sbCheckInsets(t, "Alma", l, r)
 }
