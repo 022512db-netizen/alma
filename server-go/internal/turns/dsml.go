@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/provider"
@@ -34,7 +35,12 @@ import (
 // withDSMLToolCalls recovers those calls at the provider boundary: DSML in
 // the text is held back as it streams, parsed when its block closes, and
 // emitted as real tool calls, so the turn runs the tool and continues.
-// Text that only starts like DSML is released unchanged.
+// Text that only starts like DSML is released unchanged, and so is a block
+// whose invokes name no tool of the call: a model quoting DSML in prose (a
+// bug report it was asked to write, `invoke name="..."`) is not calling "...".
+//
+// The angle brackets may be full-width too (＜｜DSML｜ calls＞): models that
+// write the bars full-width sometimes do the same to the brackets.
 
 const dsmlBars = `[|｜]`
 
@@ -44,13 +50,13 @@ func dsmlTag(closing bool, name string) string {
 	if closing {
 		slash = `/\s*`
 	}
-	return `<\s*` + slash + dsmlBars + `[|｜\s]*DSML[|｜\s]*` + dsmlBars + `\s*` + name
+	return `[<＜]\s*` + slash + dsmlBars + `[|｜\s]*DSML[|｜\s]*` + dsmlBars + `\s*` + name
 }
 
 var (
-	dsmlCallsCloseRE = regexp.MustCompile(dsmlTag(true, `(?:function_)?calls`) + `\s*>`)
-	dsmlInvokeRE     = regexp.MustCompile(`(?s)` + dsmlTag(false, `invoke`) + `\s+name\s*=\s*"([^"]*)"\s*>(.*?)` + dsmlTag(true, `invoke`) + `\s*>`)
-	dsmlParamRE      = regexp.MustCompile(`(?s)` + dsmlTag(false, `parameter`) + `\s+name\s*=\s*"([^"]*)"([^>]*)>(.*?)` + dsmlTag(true, `parameter`) + `\s*>`)
+	dsmlCallsCloseRE = regexp.MustCompile(dsmlTag(true, `(?:function_)?calls`) + `\s*[>＞]`)
+	dsmlInvokeRE     = regexp.MustCompile(`(?s)` + dsmlTag(false, `invoke`) + `\s+name\s*=\s*"([^"]*)"\s*[>＞](.*?)` + dsmlTag(true, `invoke`) + `\s*[>＞]`)
+	dsmlParamRE      = regexp.MustCompile(`(?s)` + dsmlTag(false, `parameter`) + `\s+name\s*=\s*"([^"]*)"([^>＞]*)[>＞](.*?)` + dsmlTag(true, `parameter`) + `\s*[>＞]`)
 	dsmlStringAttrRE = regexp.MustCompile(`string\s*=\s*"(true|false)"`)
 )
 
@@ -59,7 +65,7 @@ const dsmlOpenerMax = 64
 
 var dsmlKeywords = []string{"calls", "function_calls", "invoke"}
 
-// dsmlOpener reads s (which starts with '<') as a DSML block opener:
+// dsmlOpener reads s (which starts with '<' or '＜') as a DSML block opener:
 // full=true with n = the opener's length when it is one, partial=true when s
 // is too short to tell yet, both false when it is not DSML.
 func dsmlOpener(s string) (n int, full, partial bool) {
@@ -125,7 +131,7 @@ func dsmlOpener(s string) (n int, full, partial bool) {
 // (still partial) opener begins, or -1 when s holds none.
 func dsmlScan(s string) (start int, full bool) {
 	for off := 0; off < len(s); {
-		j := strings.IndexByte(s[off:], '<')
+		j := strings.IndexAny(s[off:], "<＜")
 		if j < 0 {
 			return -1, false
 		}
@@ -137,7 +143,8 @@ func dsmlScan(s string) (start int, full bool) {
 		if p {
 			return at, false
 		}
-		off = at + 1
+		_, size := utf8.DecodeRuneInString(s[at:])
+		off = at + size
 	}
 	return -1, false
 }
@@ -148,12 +155,15 @@ type dsmlCall struct {
 	Input string // JSON object text
 }
 
-// parseDSMLCalls reads every complete invoke in block.
-func parseDSMLCalls(block string) []dsmlCall {
+// dsmlKnown says whether a tool name is one the call declared; nil takes any.
+type dsmlKnown func(name string) bool
+
+// parseDSMLCalls reads every complete invoke in block that names a known tool.
+func parseDSMLCalls(block string, known dsmlKnown) []dsmlCall {
 	var calls []dsmlCall
 	for _, m := range dsmlInvokeRE.FindAllStringSubmatch(block, -1) {
 		name := strings.TrimSpace(m[1])
-		if name == "" {
+		if name == "" || (known != nil && !known(name)) {
 			continue
 		}
 		args := map[string]any{}
@@ -250,7 +260,7 @@ func dsmlToolCallParts(c dsmlCall) []provider.StreamPart {
 
 // splitDSMLText splits a finished text into the text around its DSML blocks
 // and the calls in them. ok=false when it holds no parsable call.
-func splitDSMLText(text string) (before, after string, calls []dsmlCall, ok bool) {
+func splitDSMLText(text string, known dsmlKnown) (before, after string, calls []dsmlCall, ok bool) {
 	start, full := dsmlScan(text)
 	if start < 0 || !full {
 		return text, "", nil, false
@@ -260,7 +270,7 @@ func splitDSMLText(text string) (before, after string, calls []dsmlCall, ok bool
 	if loc := dsmlCallsCloseRE.FindStringIndex(rest); loc != nil {
 		end = loc[1]
 	}
-	calls = parseDSMLCalls(rest[:end])
+	calls = parseDSMLCalls(rest[:end], known)
 	if len(calls) == 0 {
 		return text, "", nil, false
 	}
@@ -276,7 +286,7 @@ type dsmlTextState struct {
 }
 
 // dsmlStream converts DSML in text parts to tool calls.
-func dsmlStream(src iter.Seq[provider.StreamPart]) iter.Seq[provider.StreamPart] {
+func dsmlStream(src iter.Seq[provider.StreamPart], known dsmlKnown) iter.Seq[provider.StreamPart] {
 	return func(yield func(provider.StreamPart) bool) {
 		states := map[string]*dsmlTextState{}
 		converted := 0
@@ -304,7 +314,7 @@ func dsmlStream(src iter.Seq[provider.StreamPart]) iter.Seq[provider.StreamPart]
 				if loc := dsmlCallsCloseRE.FindStringIndex(st.block); loc != nil {
 					block, rest := st.block[:loc[1]], st.block[loc[1]:]
 					st.block, st.inBlock = "", false
-					if calls := parseDSMLCalls(block); len(calls) > 0 {
+					if calls := parseDSMLCalls(block, known); len(calls) > 0 {
 						st.calls = append(st.calls, calls...)
 					} else if !text(id, block) {
 						return false
@@ -314,7 +324,7 @@ func dsmlStream(src iter.Seq[provider.StreamPart]) iter.Seq[provider.StreamPart]
 				if final {
 					block := st.block
 					st.block, st.inBlock = "", false
-					if calls := parseDSMLCalls(block); len(calls) > 0 {
+					if calls := parseDSMLCalls(block, known); len(calls) > 0 {
 						st.calls = append(st.calls, calls...)
 						return true
 					}
@@ -435,7 +445,7 @@ func dsmlStream(src iter.Seq[provider.StreamPart]) iter.Seq[provider.StreamPart]
 }
 
 // dsmlGenerate is wrapGenerate's half.
-func dsmlGenerate(res *provider.GenerateResult) *provider.GenerateResult {
+func dsmlGenerate(res *provider.GenerateResult, known dsmlKnown) *provider.GenerateResult {
 	var content []provider.Content
 	converted := 0
 	for _, part := range res.Content {
@@ -443,7 +453,7 @@ func dsmlGenerate(res *provider.GenerateResult) *provider.GenerateResult {
 			content = append(content, part)
 			continue
 		}
-		before, after, calls, ok := splitDSMLText(part.Text)
+		before, after, calls, ok := splitDSMLText(part.Text, known)
 		if !ok {
 			content = append(content, part)
 			continue
@@ -480,7 +490,7 @@ func withDSMLToolCalls(m provider.LanguageModel) provider.LanguageModel {
 			if err != nil || res == nil || len(w.Params.Tools) == 0 {
 				return res, err
 			}
-			return dsmlGenerate(res), nil
+			return dsmlGenerate(res, dsmlToolNames(w.Params.Tools)), nil
 		},
 		WrapStream: func(_ context.Context, w ai.WrapCall) (*provider.StreamResult, error) {
 			res, err := w.DoStream()
@@ -488,8 +498,17 @@ func withDSMLToolCalls(m provider.LanguageModel) provider.LanguageModel {
 				return res, err
 			}
 			out := *res
-			out.Stream = dsmlStream(res.Stream)
+			out.Stream = dsmlStream(res.Stream, dsmlToolNames(w.Params.Tools))
 			return &out, nil
 		},
 	}}})
+}
+
+// dsmlToolNames is the call's declared tools as a dsmlKnown.
+func dsmlToolNames(tools []provider.Tool) dsmlKnown {
+	names := make(map[string]bool, len(tools))
+	for _, t := range tools {
+		names[t.Name] = true
+	}
+	return func(name string) bool { return names[name] }
 }

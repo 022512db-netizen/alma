@@ -427,6 +427,7 @@ import { startGatewayLimitsRefresh } from './gateway-limits-refresh';
 import { withInferredReasoningLevels } from './reasoning-levels';
 import { DEEPSEEK_REASONING_LEVELS, createDeepSeekLanguageModel } from './deepseek-language-model';
 import { withUniversalMultimodalInput } from './multimodal-input';
+import { withDsmlToolCalls } from './dsml-tool-calls';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from './stateless-responses';
 import {
     createOpenCodeGoFetch,
@@ -13422,6 +13423,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         // Normalize tool-returned images once at the provider boundary for every
         // built-in, custom, plugin, ACP, Chat, Responses, V3, and V4 model.
         model = withUniversalMultimodalInput(model);
+
+        // DeepSeek's DSML tool calls that an upstream leaves in the text
+        // become real tool calls (dsml-tool-calls.ts, the Node half of
+        // server-go/internal/turns/dsml.go). Inside the hermes wrapper below,
+        // like Go's withHermes(withDSMLToolCalls(...)).
+        if (provider.type !== 'acp') {
+            model = withDsmlToolCalls(model);
+        }
 
         // If tools are being used but model doesn't support function calling natively,
         // wrap it with tool call middleware to enable tool support

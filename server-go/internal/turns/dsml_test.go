@@ -40,7 +40,7 @@ func runDSMLStream(deltas []string, finish string) []provider.StreamPart {
 		}
 	}
 	var out []provider.StreamPart
-	for p := range dsmlStream(src) {
+	for p := range dsmlStream(src, nil) {
 		out = append(out, p)
 	}
 	return out
@@ -127,11 +127,58 @@ func TestDSMLGenerate(t *testing.T) {
 	res := dsmlGenerate(&provider.GenerateResult{
 		Content:      []provider.Content{{Type: provider.ContentText, Text: "On it.\n" + dsmlTwoCalls}},
 		FinishReason: provider.FinishReason{Unified: provider.FinishStop},
-	})
+	}, nil)
 	if res.FinishReason.Unified != provider.FinishToolCalls || len(res.Content) != 3 {
 		t.Fatalf("got %+v", res)
 	}
 	if res.Content[0].Text != "On it." || res.Content[1].ToolName != "Bash" || res.Content[2].Input != `{"command":"echo a < b"}` {
 		t.Fatalf("got %+v", res.Content)
+	}
+}
+
+// WuSix (Discord): full-width angle brackets around full-width bars, and a
+// bug report that quotes DSML with `invoke name="..."` — the quote stays text
+// instead of turning into a call of a tool named "...".
+func TestDSMLFullWidthBracketsAndUnknownTools(t *testing.T) {
+	full := "＜｜｜DSML｜｜ calls＞\n＜｜｜DSML｜｜ invoke name=\"Bash\"＞\n＜｜｜DSML｜｜ parameter name=\"command\" string=\"true\"＞alma version＜/｜｜DSML｜｜ parameter＞\n＜/｜｜DSML｜｜ invoke＞\n＜/｜｜DSML｜｜ calls＞"
+	known := dsmlToolNames([]provider.Tool{{Name: "Bash"}})
+	for _, n := range []int{1, 3, 1000} {
+		var text strings.Builder
+		var calls []provider.StreamPart
+		var finish string
+		src := func(yield func(provider.StreamPart) bool) {
+			parts := []provider.StreamPart{{Type: provider.StreamTextStart, ID: "t"}}
+			for _, d := range chunked("查一下。\n"+full, n) {
+				parts = append(parts, provider.StreamPart{Type: provider.StreamTextDelta, ID: "t", Delta: d})
+			}
+			parts = append(parts, provider.StreamPart{Type: provider.StreamTextEnd, ID: "t"}, provider.StreamPart{Type: provider.StreamFinish, FinishReason: &provider.FinishReason{Unified: provider.FinishStop}})
+			for _, p := range parts {
+				if !yield(p) {
+					return
+				}
+			}
+		}
+		for p := range dsmlStream(src, known) {
+			switch p.Type {
+			case provider.StreamTextDelta:
+				text.WriteString(p.Delta)
+			case provider.StreamToolCall:
+				calls = append(calls, p)
+			case provider.StreamFinish:
+				finish = p.FinishReason.Unified
+			}
+		}
+		if len(calls) != 1 || calls[0].ToolName != "Bash" || calls[0].Input != `{"command":"alma version"}` || strings.Contains(text.String(), "DSML") || finish != provider.FinishToolCalls {
+			t.Fatalf("chunk %d: text=%q calls=%+v finish=%s", n, text.String(), calls, finish)
+		}
+	}
+
+	quoted := "模型输出了：\n<｜DSML｜ calls>\n<｜DSML｜ invoke name=\"...\">\n<｜DSML｜ parameter name=\"command\">...</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n</｜DSML｜ calls>\n就这样。"
+	res := dsmlGenerate(&provider.GenerateResult{
+		Content:      []provider.Content{{Type: provider.ContentText, Text: quoted}},
+		FinishReason: provider.FinishReason{Unified: provider.FinishStop},
+	}, known)
+	if len(res.Content) != 1 || res.Content[0].Text != quoted || res.FinishReason.Unified != provider.FinishStop {
+		t.Fatalf("quoted DSML changed: %+v", res)
 	}
 }
