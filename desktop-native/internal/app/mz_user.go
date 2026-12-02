@@ -403,8 +403,8 @@ func (a *App) mzUserOptions(p *theme.Palette) *markdown.Options {
 	th.Text, th.Strong, th.Link, th.Marker = fg, fg, fg, ui.Transparent
 	th.StrongWeight, th.LinkWeight = 600, 400
 	th.BlockSpacing = 6.5 / textBody
-	th.Code, th.CodeBackground, th.CodeSize = p.Foreground, p.Muted, textSm/textBody
-	fb1UserMd(&th, p) // fb1_markdown.go
+	th.CodeSize = textSm / textBody
+	fb1UserMd(&th, fg) // fb1_markdown.go
 	for i := range th.Headings {
 		th.Headings[i] = markdown.HeadingStyle{Size: 1, Weight: 400, Color: fg, Top: none, Bottom: none}
 	}

@@ -39,11 +39,23 @@ func fb1StreamdownMd(th *markdown.Theme, p *theme.Palette) {
 	th.RuleSpacing = 19.5 / th.FontSize
 }
 
+// fb1CodeWash is inline code's fill in a reply and in your own bubble:
+// the surface's ink at 7% (10% in dark), as on iOS and Android, so a code span
+// reads as code on the page and on the bubble alike. Muted was the
+// bubble's own colour and a 4.5% wash vanished on white, so code showed
+// as bare mono words (Discord: humorce).
+func fb1CodeWash(ink ui.Color) ui.Color {
+	if int(ink.R)+int(ink.G)+int(ink.B) > 3*128 { // light ink: a dark surface
+		return ink.Alpha(.1)
+	}
+	return ink.Alpha(.07)
+}
+
 // fb1UserMd is the user bubble's code component (`rounded bg-muted
 // text-foreground px-1.5 py-0.5 font-mono text-sm`); its rules have
 // preflight's margin 0, the paragraphs' mt-2 around them as BlockSpacing.
-func fb1UserMd(th *markdown.Theme, p *theme.Palette) {
-	fb1CodePill(th, p.Muted, p.Foreground, textSm, 4.875, 1.625, 3.25)
+func fb1UserMd(th *markdown.Theme, fg ui.Color) {
+	fb1CodePill(th, fb1CodeWash(fg), fg, textSm, 4.875, 1.625, 3.25)
 	th.RuleSpacing = 0
 }
 
