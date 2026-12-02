@@ -163,6 +163,59 @@ func (a *App) tcConfig() map[string]any {
 	return m
 }
 
+// A plugin theme is picked per mode, as the built-in and custom ones are:
+// "plugin:<id>" in darkTheme / lightTheme, so following the system's
+// dark and light switches between, say, a pack's Mocha and its Latte
+// (X: @Orz_C). The pluginThemeId of before held one plugin theme for
+// both modes; it still stands for a slot that holds no plugin theme,
+// until the next pick moves it into the slots.
+
+// tcSlot is the setting that holds the theme of the mode.
+func tcSlot(dark bool) string {
+	if dark {
+		return "darkTheme"
+	}
+	return "lightTheme"
+}
+
+// tcSlotPlugin is the plugin theme of a slot holding v, legacy the old
+// pluginThemeId.
+func tcSlotPlugin(v, legacy string) string {
+	if id, ok := strings.CutPrefix(v, tcPluginHover); ok {
+		return id
+	}
+	return legacy
+}
+
+// tcModeTheme is the theme cfg holds for the mode: a plugin theme's id,
+// else the scheme name ("" the built-in one).
+func tcModeTheme(cfg map[string]any, dark bool) (plugin, name string) {
+	name, _ = cfg[tcSlot(dark)].(string)
+	legacy, _ := cfg["pluginThemeId"].(string)
+	if plugin = tcSlotPlugin(name, legacy); plugin != "" {
+		return plugin, ""
+	}
+	return "", name
+}
+
+// tcPickKV is the settings a pick of v for slot writes: an old
+// pluginThemeId moves into the other mode's slot, which it was showing,
+// so that mode keeps its look.
+func tcPickKV(cfg map[string]any, slot string, v any) []any {
+	kv := []any{slot, v}
+	if legacy, _ := cfg["pluginThemeId"].(string); legacy != "" {
+		other := "darkTheme"
+		if slot == "darkTheme" {
+			other = "lightTheme"
+		}
+		if cur, _ := cfg[other].(string); !strings.HasPrefix(cur, tcPluginHover) {
+			kv = append(kv, other, tcPluginHover+legacy)
+		}
+		kv = append(kv, "pluginThemeId", nil)
+	}
+	return kv
+}
+
 // tcPalette is applyBase46Theme / applyPluginTheme for the native
 // windows: the palette of the scheme picked for this mode, nil for the
 // built-in one.
@@ -175,18 +228,16 @@ func (a *App) tcPalette(dark bool) (*theme.Palette, *ui.Theme) {
 			plugin, name = id, ""
 		}
 	} else if d.preview != nil {
-		name = *d.preview
+		plugin, name = tcSlotPlugin(*d.preview, ""), *d.preview
+		if plugin != "" {
+			name = ""
+		}
 	} else {
 		cfg := a.tcConfig()
 		if cfg == nil {
 			return nil, nil
 		}
-		plugin, _ = cfg["pluginThemeId"].(string)
-		slot := "lightTheme"
-		if dark {
-			slot = "darkTheme"
-		}
-		name, _ = cfg[slot].(string)
+		plugin, name = tcModeTheme(cfg, dark)
 	}
 	if plugin == "" && name == "" {
 		return nil, nil
@@ -265,10 +316,9 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 
 	curDark, _ := s.get("themeConfig.darkTheme").(string)
 	curLight, _ := s.get("themeConfig.lightTheme").(string)
-	pluginID := ""
-	if d.plugins != nil && d.plugins.CurrentThemeID != nil {
-		pluginID = *d.plugins.CurrentThemeID
-	}
+	cfg := a.tcConfig()
+	plugDark, _ := tcModeTheme(cfg, true)
+	plugLight, _ := tcModeTheme(cfg, false)
 
 	var hov *string // the card under the pointer, of this mode's themes
 	hovered := func(name string) { hov = &name }
@@ -374,8 +424,8 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 			sCard(c.Key("tc-plugins"), p, func() {
 				a.tcCardHeader(c, p, siTcPlug, T("settings.themeConfig.pluginThemes", "Plugin Themes"),
 					T("settings.themeConfig.pluginThemesDesc", ""), func() {
-						if pluginID != "" && tcButton(c.Key("clear"), p, tcBtnOutlineSm, nil, T("settings.themeConfig.clearPluginTheme", "Clear"), false).Clicked() {
-							a.tcClearPlugin(nil)
+						if (plugDark != "" || plugLight != "") && tcButton(c.Key("clear"), p, tcBtnOutlineSm, nil, T("settings.themeConfig.clearPluginTheme", "Clear"), false).Clicked() {
+							a.tcClearPlugin(cfg)
 						}
 					})
 				ui.Column(c).Gap(sgStackY).Children(func() {
@@ -387,9 +437,13 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 							tcSectionTitle(c, p, icon, title, sgFieldY)
 							ui.Grid(c).Columns(4).Gap(sgSwatchGap).Children(func() {
 								for _, t := range list {
-									card := tcPluginCard(c.Key(t.ID), p, t, pluginID == t.ID)
+									picked := plugLight
+									if key == "dark" {
+										picked = plugDark
+									}
+									card := tcPluginCard(c.Key(t.ID), p, t, picked == t.ID)
 									if card.Clicked() {
-										a.tcApplyPlugin(t.ID)
+										a.tcApplyPlugin(cfg, t.ID, key == "dark")
 									}
 									if card.Hovered() && (key == "dark") == p.Dark {
 										a.tcLoadPluginTheme(t.ID) // its colors, before the dwell is up
@@ -417,7 +471,11 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 				desc = T("settings.themeConfig.lightModeThemeDesc", "")
 				sub = T("settings.themeConfig.lightThemes", "Light Themes")
 			}
-			customSel := strings.HasPrefix(cur, "custom:") || pluginID != ""
+			plug := plugLight
+			if mode == "dark" {
+				plug = plugDark
+			}
+			customSel := strings.HasPrefix(cur, "custom:") || plug != ""
 			sel := cur
 			if customSel {
 				sel = ""
@@ -433,11 +491,7 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 					if picked != "" {
 						v = picked
 					}
-					if pluginID != "" {
-						a.tcClearPlugin(func() { a.tcSet("pluginThemeId", nil, slot, v) })
-					} else {
-						a.tcSet(slot, v)
-					}
+					a.tcSet(tcPickKV(cfg, slot, v)...)
 				}
 			})
 		}
@@ -494,53 +548,27 @@ func (a *App) tcEndHover() {
 	}
 }
 
-func (a *App) tcApplyPlugin(id string) {
-	d := a.tcStore()
-	client, ctx := a.client, a.ctx
-	if client == nil {
-		return
-	}
-	go func() {
-		err := client.ApplyPluginTheme(ctx, id)
-		a.update(func() {
-			if err != nil {
-				return
-			}
-			if d.plugins != nil {
-				cur := id
-				d.plugins.CurrentThemeID = &cur
-			}
-			a.tcLoadPluginTheme(id)
-			a.tcSet("pluginThemeId", id)
-			d.gen++
-		})
-	}()
+// tcApplyPlugin picks a plugin theme for the mode of its section.
+func (a *App) tcApplyPlugin(cfg map[string]any, id string, dark bool) {
+	a.tcLoadPluginTheme(id)
+	a.tcSet(tcPickKV(cfg, tcSlot(dark), tcPluginHover+id)...)
+	a.tcStore().gen++
 }
 
-// tcClearPlugin is clearPluginTheme, then then (or the selection cleared).
-func (a *App) tcClearPlugin(then func()) {
-	d := a.tcStore()
-	client, ctx := a.client, a.ctx
-	if then == nil {
-		then = func() { a.tcSet("pluginThemeId", nil) }
+// tcClearPlugin takes the plugin themes off both modes (clearPluginTheme),
+// back to the built-in theme.
+func (a *App) tcClearPlugin(cfg map[string]any) {
+	var kv []any
+	for _, slot := range []string{"darkTheme", "lightTheme"} {
+		if v, _ := cfg[slot].(string); strings.HasPrefix(v, tcPluginHover) {
+			kv = append(kv, slot, nil)
+		}
 	}
-	if client == nil {
-		then()
-		return
+	if cfg["pluginThemeId"] != nil {
+		kv = append(kv, "pluginThemeId", nil)
 	}
-	go func() {
-		err := client.ClearPluginTheme(ctx)
-		a.update(func() {
-			if err != nil {
-				return
-			}
-			if d.plugins != nil {
-				d.plugins.CurrentThemeID = nil
-			}
-			then()
-			d.gen++
-		})
-	}()
+	a.tcSet(kv...)
+	a.tcStore().gen++
 }
 
 // tcCardHeader is the Custom / Plugin card's head: the h3 with its icon

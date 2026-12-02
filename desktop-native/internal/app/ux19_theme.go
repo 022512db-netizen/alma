@@ -77,15 +77,8 @@ func (a *App) ux19CurrentTheme(dark bool) string {
 	if cfg == nil {
 		return ""
 	}
-	if id, _ := cfg["pluginThemeId"].(string); id != "" {
-		return ""
-	}
-	slot := "lightTheme"
-	if dark {
-		slot = "darkTheme"
-	}
-	name, _ := cfg[slot].(string)
-	if tcThemes[name] == nil {
+	plugin, name := tcModeTheme(cfg, dark)
+	if plugin != "" || tcThemes[name] == nil {
 		return ""
 	}
 	return name
@@ -158,9 +151,15 @@ func (a *App) ux19Save(name string) {
 	if name != "" {
 		v = name
 	}
-	patch := nestedUpdate(a.settingsTree, []string{"themeConfig", slot}, v)
-	if cfg, _ := patch["themeConfig"].(map[string]any); cfg["pluginThemeId"] != nil {
-		patch = nestedUpdate(patch, []string{"themeConfig", "pluginThemeId"}, nil)
+	cfg, _ := a.settingsTree["themeConfig"].(map[string]any)
+	kv := tcPickKV(cfg, slot, v)
+	patch := map[string]any{}
+	for i := 0; i+1 < len(kv); i += 2 {
+		src := a.settingsTree
+		if len(patch) > 0 {
+			src = patch
+		}
+		patch = nestedUpdate(src, []string{"themeConfig", kv[i].(string)}, kv[i+1])
 	}
 	for k, x := range patch {
 		a.settingsTree[k] = x

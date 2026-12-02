@@ -39,12 +39,7 @@ func (a *App) e1TermScheme(dark bool) (map[string]string, string, string) {
 	if d.preview != nil {
 		name = *d.preview
 	} else if cfg := a.tcConfig(); cfg != nil {
-		plugin, _ = cfg["pluginThemeId"].(string)
-		slot := "lightTheme"
-		if dark {
-			slot = "darkTheme"
-		}
-		name, _ = cfg[slot].(string)
+		plugin, name = tcModeTheme(cfg, dark)
 	}
 	if plugin != "" || name == "" {
 		return nil, "", ""
