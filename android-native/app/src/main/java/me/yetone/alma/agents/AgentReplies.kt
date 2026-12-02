@@ -29,9 +29,16 @@ object AgentReplies {
         return out
     }
 
-    /** Code says nothing about offers, and its "?" ends no sentence. */
+    /**
+     * Code says nothing about offers, and its "?" ends no sentence. A chip is
+     * plain text, sent as typed: an offer's **bold**, ~~strike~~ and [links](…)
+     * are their words alone.
+     */
     private fun stripCode(text: String): String =
         text.replace(Regex("```[\\s\\S]*?```"), "\n").replace(Regex("`([^`\n]*)`")) { it.groupValues[1] }
+            .replace(Regex("\\[([^\\]\n]*)\\]\\([^)\n]*\\)")) { it.groupValues[1] }
+            .replace(Regex("\\*\\*(.+?)\\*\\*|__(.+?)__|~~(.+?)~~")) { m -> m.groupValues.drop(1).first { it.isNotEmpty() } }
+            .replace(Regex("(^|[^\\w*])\\*([^\\s*][^*\n]*?)\\*")) { it.groupValues[1] + it.groupValues[2] }
 
     private fun sentences(text: String): List<String> {
         val out = mutableListOf<String>()
@@ -65,7 +72,7 @@ object AgentReplies {
         val zh = zhTriggers.firstNotNullOfOrNull { t -> sentence.indexOf(t).takeIf { it >= 0 }?.let { it + t.length } }
         if (zh != null) {
             var rest = sentence.substring(zh)
-            for (lead in listOf("再帮你", "帮你", "顺便", "再", "直接", "接着", "继续")) {
+            for (lead in listOf("再帮你", "帮你", "顺手", "顺便", "再", "直接", "接着", "继续")) {
                 if (rest.startsWith(lead) && rest.length > lead.length + 3) { rest = rest.substring(lead.length); break }
             }
             // "我可以确认…" reports, it doesn't offer.

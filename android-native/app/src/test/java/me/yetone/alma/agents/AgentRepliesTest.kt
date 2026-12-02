@@ -38,4 +38,12 @@ class AgentRepliesTest {
         assertEquals("加测试", chips.first())
         assertEquals(1, chips.count { it == "加测试" })
     }
+
+    @Test fun markdownIsPlain() {
+        val zh = "顺手查到一个小隐患。要不要我顺手把 **TestFlight 的审核备注（补上 DSP 说明）和隐私政策链接**更新进去？这个改动不会重置排队顺序。"
+        assertEquals(listOf("把 TestFlight 的审核备注（补上 DSP 说明）和隐私政策链接更新进去"), AgentReplies.offers(zh))
+        assertEquals(listOf("Update the README and bump the version to 1.0 1.1"),
+            AgentReplies.offers("Want me to update the [README](https://x.dev/r) and *bump* the __version__ to ~~1.0~~ 1.1?"))
+        assertEquals(listOf("Rename snake_case_name"), AgentReplies.offers("I can rename snake_case_name for you."))
+    }
 }

@@ -37,4 +37,12 @@ final class AgentRepliesTests: XCTestCase {
         XCTAssertEqual(AgentReplies.chips(suggestion: "加测试", lastReply: text).first, "加测试")
         XCTAssertEqual(AgentReplies.chips(suggestion: "加测试", lastReply: text).filter { $0 == "加测试" }.count, 1)
     }
+
+    func testMarkdownIsPlain() {
+        let zh = "顺手查到一个小隐患。要不要我顺手把 **TestFlight 的审核备注（补上 DSP 说明）和隐私政策链接**更新进去？这个改动不会重置排队顺序。"
+        XCTAssertEqual(AgentReplies.offers(in: zh), ["把 TestFlight 的审核备注（补上 DSP 说明）和隐私政策链接更新进去"])
+        XCTAssertEqual(AgentReplies.offers(in: "Want me to update the [README](https://x.dev/r) and *bump* the __version__ to ~~1.0~~ 1.1?"),
+                       ["Update the README and bump the version to 1.0 1.1"])
+        XCTAssertEqual(AgentReplies.offers(in: "I can rename snake_case_name for you."), ["Rename snake_case_name"])
+    }
 }

@@ -34,9 +34,14 @@ enum AgentReplies {
 
     // MARK: - Parsing
 
-    /// Code says nothing about offers, and its "?" ends no sentence.
+    /// Code says nothing about offers, and its "?" ends no sentence. A chip
+    /// is plain text, sent as typed: an offer's **bold**, ~~strike~~ and
+    /// [links](…) are their words alone (the chip read "顺手把 **TestFlight…").
     private static func stripCode(_ text: String) -> String {
         text.replacing(/```[\s\S]*?```/, with: "\n").replacing(/`([^`\n]*)`/) { String($0.output.1) }
+            .replacing(/\[([^\]\n]*)\]\([^)\n]*\)/) { String($0.output.1) }
+            .replacing(/\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~/) { String($0.output.1 ?? $0.output.2 ?? $0.output.3 ?? "") }
+            .replacing(/(^|[^\w*])\*([^\s*][^*\n]*?)\*/) { String($0.output.1) + String($0.output.2) }
     }
 
     private static func sentences(of text: String) -> [String] {
@@ -72,7 +77,7 @@ enum AgentReplies {
         // "如果你觉得不齐，我可以把…" offers "把…", an ask as it stands.
         if let r = zhTriggers.lazy.compactMap({ sentence.range(of: $0) }).first {
             var rest = String(sentence[r.upperBound...])
-            for lead in ["再帮你", "帮你", "顺便", "再", "直接", "接着", "继续"] where rest.hasPrefix(lead) && rest.count > lead.count + 3 {
+            for lead in ["再帮你", "帮你", "顺手", "顺便", "再", "直接", "接着", "继续"] where rest.hasPrefix(lead) && rest.count > lead.count + 3 {
                 rest.removeFirst(lead.count)
                 break
             }
