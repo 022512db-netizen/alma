@@ -1123,6 +1123,10 @@
             "autoDownload": "自动下载更新",
             "autoDownloadDesc": "发现新版本时在后台下载，下载完成后提示重启即可升级。",
             "autoRestart": "更新后自动重启",
+            "maxPerDay": {
+                "title": "每天最多自动更新",
+                "unlimited": "不限"
+            },
             "schedule": {
                 "title": "检查更新",
                 "auto": "每 30 分钟",

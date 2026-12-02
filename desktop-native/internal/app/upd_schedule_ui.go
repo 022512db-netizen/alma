@@ -1,6 +1,8 @@
 package app
 
 import (
+	"strconv"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
@@ -25,6 +27,21 @@ func updTimeOpts(cur string) []selOpt {
 	}
 	if !found {
 		opts = append(opts, selOpt{cur, cur})
+	}
+	return opts
+}
+
+// updMaxOpts are the limits on automatic updates a day; one set elsewhere
+// (`alma settings`, 4) stays listed.
+func updMaxOpts(cur int) []selOpt {
+	opts := []selOpt{{"0", i18n.T("settings.about.maxPerDay.unlimited", "No limit")}}
+	found := cur == 0
+	for _, n := range []int{1, 2, 3, 5} {
+		found = found || n == cur
+		opts = append(opts, selOpt{strconv.Itoa(n), strconv.Itoa(n)})
+	}
+	if !found {
+		opts = append(opts, selOpt{strconv.Itoa(cur), strconv.Itoa(cur)})
 	}
 	return opts
 }
@@ -62,6 +79,17 @@ func (a *App) aboutUpdatePrefs(c *ui.Context, p *theme.Palette) {
 						s.set("general.autoRestartUpdates", !pr.autoRestart)
 					}
 				}))
+				// Daily restarts once a day at most already.
+				if pr.autoRestart && pr.schedule == updSchedAuto {
+					a2Mark(c, p, "settings-about-max-per-day", sRowOf(c.Key("max-per-day"), p, sRowSpec{
+						title: T("settings.about.maxPerDay.title", "Automatic updates per day"),
+						control: func() {
+							if v, ok := s.rowSelect(c, p, "max-per-day", strconv.Itoa(pr.maxPerDay), updMaxOpts(pr.maxPerDay)); ok {
+								n, _ := strconv.Atoi(v)
+								s.set("general.maxUpdatesPerDay", n)
+							}
+						}}))
+				}
 			}
 		})
 		sAdvanced(c, p, "about", aboutAdvancedAnchors, func() {

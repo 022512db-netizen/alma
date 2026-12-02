@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -304,7 +305,8 @@ func TestUpdSettingsShots(t *testing.T) {
 		w.Write([]byte(`{}`))
 	}))
 	defer srv.Close()
-	for _, mode := range []string{"light", "dark"} {
+	for _, shot := range []string{"light", "dark", "auto-light"} {
+		mode := strings.TrimPrefix(shot, "auto-")
 		a := New()
 		a.client = api.NewClient(srv.URL)
 		a.settingsTree = map[string]any{"general": map[string]any{"theme": mode}}
@@ -313,6 +315,10 @@ func TestUpdSettingsShots(t *testing.T) {
 		a.sw.set("general.updateSchedule", "daily")
 		a.sw.set("general.updateTime", "04:00")
 		a.sw.set("general.autoRestartUpdates", true)
+		if shot != mode { // Every 30 minutes, at most 2 a day
+			a.sw.set("general.updateSchedule", "auto")
+			a.sw.set("general.maxUpdatesPerDay", 2)
+		}
 		tt := ui.NewTester(a.SettingsView, 980, 900)
 		tt.SetScale(2)
 		tt.SetDark(mode == "dark")
@@ -328,8 +334,85 @@ func TestUpdSettingsShots(t *testing.T) {
 		if err := png.Encode(&buf, tt.Image()); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "about-updates-"+mode+".png"), buf.Bytes(), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "about-updates-"+shot+".png"), buf.Bytes(), 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// A limit on automatic updates a day: past it a downloaded update waits
+// for tomorrow (Discord: Alex); the count is kept across launches.
+func TestUpdMaxPerDay(t *testing.T) {
+	prevUpd, prevRelaunch, prevIdle, prevCron := aboutUpd, updRelaunch, updIdleTime, updCronJobs
+	defer func() { aboutUpd, updRelaunch, updIdleTime, updCronJobs = prevUpd, prevRelaunch, prevIdle, prevCron }()
+	prevPath := cvLocalPath
+	dir := t.TempDir()
+	cvLocalPath = func() string { return dir + "/ls.json" }
+	cvLocal.loaded = false
+	defer func() { cvLocalPath = prevPath; cvLocal.loaded = false }()
+
+	for _, g := range []map[string]any{{"maxUpdatesPerDay": float64(2)}, {"maxUpdatesPerDay": 2}} {
+		if pr := updPrefsOf(g); pr.maxPerDay != 2 {
+			t.Errorf("maxPerDay of %v: %d", g, pr.maxPerDay)
+		}
+	}
+	if pr := updPrefsOf(map[string]any{"maxUpdatesPerDay": float64(-3)}); pr.maxPerDay != 0 {
+		t.Errorf("a negative limit: %d", pr.maxPerDay)
+	}
+
+	day := time.Date(2026, 12, 3, 9, 0, 0, 0, time.Local)
+	pr := updPrefs{maxPerDay: 2}
+	if updUsedUp(pr, day) {
+		t.Fatal("used up before any restart")
+	}
+	updCountRestart(day)
+	updCountRestart(day.Add(time.Hour))
+	if !updUsedUp(pr, day.Add(2*time.Hour)) {
+		t.Fatal("two restarts did not use up a limit of two")
+	}
+	if updUsedUp(updPrefs{}, day) {
+		t.Fatal("no limit was used up")
+	}
+	if updUsedUp(pr, day.AddDate(0, 0, 1)) || updRestartsOn(day.AddDate(0, 0, 1)) != 0 {
+		t.Fatal("yesterday's restarts counted today")
+	}
+
+	relaunched := 0
+	updRelaunch = func() { relaunched++ }
+	updIdleTime = func() (time.Duration, bool) { return time.Hour, true }
+	updCronJobs = func(context.Context, *api.Client) ([]api.CronJob, error) { return nil, nil }
+	a := New()
+	a.client = api.NewClient("http://127.0.0.1:1")
+	queue := make(chan func(), 16)
+	a.post = func(fn func()) { queue <- fn }
+	drain := func() {
+		for {
+			select {
+			case fn := <-queue:
+				fn()
+			case <-time.After(200 * time.Millisecond):
+				return
+			}
+		}
+	}
+	st := a.cvApp()
+	now := time.Now()
+	st.updSince, st.updLastTry = now.Add(-time.Hour), now
+	aboutUpd = aboutUpdate{status: "update-downloaded", version: "9.9.9"}
+	a.settingsTree = map[string]any{"general": map[string]any{"autoRestartUpdates": true, "maxUpdatesPerDay": float64(1)}}
+
+	cvLocalSet(updRestartsKey, updDay(now)+" 1")
+	st.updArmed = true
+	a.updTick(now)
+	drain()
+	if relaunched != 0 {
+		t.Fatal("restarted past today's limit")
+	}
+
+	cvLocalSet(updRestartsKey, "")
+	a.updTick(now)
+	drain()
+	if relaunched != 1 || updRestartsOn(time.Now()) != 1 {
+		t.Fatalf("relaunched %d, counted %d", relaunched, updRestartsOn(time.Now()))
 	}
 }

@@ -33,6 +33,11 @@ import (
 //     (a scheduled task runs as one), no scheduled task due within two
 //     minutes, no herdr agent at work on this computer, and nobody at the
 //     keyboard for three minutes. Until then it keeps waiting.
+//   - general.maxUpdatesPerDay: how many automatic restarts a day may make
+//     (0 or unset: no limit), so Every 30 minutes with the automatic
+//     restart installs whenever Alma is idle, without a fixed time, but
+//     not every release of a busy day (Discord: Alex). Past the limit a
+//     downloaded update waits for Restart, the next quit, or tomorrow.
 
 const (
 	updSchedAuto   = "auto"
@@ -58,6 +63,7 @@ type updPrefs struct {
 	schedule    string // auto, daily or manual
 	at          string // HH:MM
 	autoRestart bool
+	maxPerDay   int // automatic restarts a day; 0: no limit
 }
 
 // updPrefsOf reads them from the settings' general section; anything
@@ -76,6 +82,15 @@ func updPrefsOf(g map[string]any) updPrefs {
 		pr.at = updFormatTime(h, m)
 	}
 	pr.autoRestart, _ = g["autoRestartUpdates"].(bool)
+	switch n := g["maxUpdatesPerDay"].(type) {
+	case float64:
+		pr.maxPerDay = int(n)
+	case int:
+		pr.maxPerDay = n
+	}
+	if pr.maxPerDay < 0 {
+		pr.maxPerDay = 0
+	}
 	return pr
 }
 
@@ -209,6 +224,32 @@ func updSetLastDaily(t time.Time) {
 	cvLocalSet(updLastDailyKey, strconv.FormatInt(t.UnixMilli(), 10))
 }
 
+// ---- automatic restarts today, across launches ----
+
+const updRestartsKey = "alma-update-auto-restarts"
+
+func updDay(t time.Time) string { return t.Format("2006-01-02") }
+
+// updRestartsOn is how many automatic restarts were made on now's day.
+func updRestartsOn(now time.Time) int {
+	v, _ := cvLocalGet(updRestartsKey)
+	day, n, ok := strings.Cut(v, " ")
+	if !ok || day != updDay(now) {
+		return 0
+	}
+	c, _ := strconv.Atoi(n)
+	return c
+}
+
+func updCountRestart(now time.Time) {
+	cvLocalSet(updRestartsKey, updDay(now)+" "+strconv.Itoa(updRestartsOn(now)+1))
+}
+
+// updUsedUp reports whether today's automatic restarts are used up.
+func updUsedUp(pr updPrefs, now time.Time) bool {
+	return pr.maxPerDay > 0 && updRestartsOn(now) >= pr.maxPerDay
+}
+
 // ---- the app's side ----
 
 // Seams for the tests.
@@ -324,6 +365,13 @@ func (a *App) updMaybeRestart() {
 	if u.status != "update-downloaded" || u.restarting || st.updAsking {
 		return
 	}
+	if updUsedUp(a.updPrefs(), time.Now()) {
+		if why := "today's automatic updates are used up"; why != st.updWaitWhy {
+			log.Printf("updater: automatic restart into %s waits: %s", u.version, why)
+			st.updWaitWhy = why
+		}
+		return
+	}
 	ok, why := updCanRestart(a.updBusyNow())
 	if !ok {
 		if why != st.updWaitWhy {
@@ -356,7 +404,11 @@ func (a *App) updMaybeRestart() {
 			if u.status != "update-downloaded" || u.restarting {
 				return
 			}
+			if updUsedUp(a.updPrefs(), time.Now()) {
+				return
+			}
 			log.Printf("updater: restarting into %s (automatic, nothing running)", u.version)
+			updCountRestart(time.Now())
 			st.updArmed = false
 			u.restarting = true
 			updRelaunch()

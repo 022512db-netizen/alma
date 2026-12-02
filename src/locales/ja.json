@@ -1224,6 +1224,10 @@
             "autoDownload": "アップデートを自動でダウンロード",
             "autoDownloadDesc": "新しいバージョンをバックグラウンドでダウンロードし、完了したら再起動を案内します。",
             "autoRestart": "アップデート後に自動で再起動",
+            "maxPerDay": {
+                "title": "1 日の自動アップデート回数",
+                "unlimited": "制限なし"
+            },
             "schedule": {
                 "title": "アップデートの確認",
                 "auto": "30 分ごと",
