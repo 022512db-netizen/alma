@@ -57,12 +57,7 @@ func (a *App) sbClusterRest(open bool) float32 {
 	if open && w3On() {
 		return a.sb.width - 78
 	}
-	rest := float32(16)
-	if gwmGOOS == "darwin" {
-		// As far past the traffic lights as from WindowControls.tsx's,
-		// which ended at 58.5: macOS 26's larger ones end further right.
-		rest = 82 + float32(tlGeometry().end()-tlClassic.end())
-	}
+	rest := sbClusterRestClosed()
 	if open && gwmGOOS == "darwin" {
 		// Over an open sidebar the cluster ends where everything under it
 		// ends — the Alma/Herdr switch, the host row's More, a selected
@@ -74,9 +69,24 @@ func (a *App) sbClusterRest(open bool) float32 {
 		// traffic lights hold the left end anyway; on Windows and Linux
 		// nothing does, and a cluster pushed right left the corner empty,
 		// as if kept for traffic lights (Discord: WuSix).
-		return max(rest, a.sb.width-(sidebarMargin-(10-sidebarMargin))-sbClusterW)
+		return max(rest, a.sb.width-sbClusterEndPad-sbClusterW)
 	}
 	return rest
+}
+
+// sbClusterEndPad is the room between an open sidebar's cluster and its
+// right edge.
+const sbClusterEndPad = sidebarMargin - (10 - sidebarMargin)
+
+// sbClusterRestClosed is the cluster's left end where nothing pushes it
+// right: past the traffic lights on macOS.
+func sbClusterRestClosed() float32 {
+	if gwmGOOS == "darwin" {
+		// As far past the traffic lights as from WindowControls.tsx's,
+		// which ended at 58.5: macOS 26's larger ones end further right.
+		return 82 + float32(tlGeometry().end()-tlClassic.end())
+	}
+	return 16
 }
 
 // sbLayer replaces the sidebar in the window's row: a box as wide as the

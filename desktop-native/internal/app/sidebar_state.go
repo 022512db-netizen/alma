@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"math"
 	"sort"
 	"time"
 	"unsafe"
@@ -306,7 +307,18 @@ func (a *App) sbApplySettings(tree map[string]any) {
 	s.proj.pluginAsked = true
 }
 
-func sbClampW(w float32) float32 { return min(max(w, 200), 500) }
+func sbClampW(w float32) float32 { return min(max(w, sbMinW()), 500) }
+
+// sbMinW is the narrowest sidebar: 200, or on macOS as wide as the
+// traffic lights and the whole cluster after them with its margin, so the
+// new-chat pen never lands past the hairline over the chat. macOS 26's
+// larger traffic lights pushed it there at 200 (Discord: 奕枢).
+func sbMinW() float32 {
+	if gwmGOOS != "darwin" || w3On() {
+		return 200
+	}
+	return max(200, float32(math.Ceil(float64(sbClusterRestClosed()+sbClusterW+sbClusterEndPad))))
+}
 
 // sbUI is the settings.ui the sidebar reads: this computer's, or on a
 // remote chat its host's sidebar keys (rcHostUIKeys; nil until read).
