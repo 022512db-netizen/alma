@@ -754,8 +754,36 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     private let lock = NSLock()
     private static let echo = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ECHO"] == "1"
 
-    /// The snapshot with the statuses the echo set.
+    /// ALMA_DEV_HERDR_CORE_RESTART=1: four seconds after a pin, the Mac's
+    /// herdr restarts as Herdr Core does: its snapshot leaves the pinned tab
+    /// out until the tab's terminals are back, eight seconds on.
+    private static let coreRestart = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CORE_RESTART"] == "1"
+    private var awayTabs: Set<String> = []
+
+    /// The snapshot as the Mac sends it: tabs away left out.
     private var liveSnapshot: JSONValue {
+        let snap = echoSnapshot
+        let away = lock.withLock { awayTabs }
+        guard !away.isEmpty, case .object(var o) = snap else { return snap }
+        o["tabs"] = .array((snap["tabs"]?.array ?? []).filter { !away.contains($0["tab_id"]?.string ?? "") })
+        o["panes"] = .array((snap["panes"]?.array ?? []).filter { !away.contains($0["tab_id"]?.string ?? "") })
+        return .object(o)
+    }
+
+    /// A restart of Herdr Core, as the phone sees it (coreRestart).
+    private func restartCore(away tab: String) {
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            lock.withLock { _ = awayTabs.insert(tab) }
+            pushSnapshot()
+            try? await Task.sleep(for: .seconds(8))
+            lock.withLock { _ = awayTabs.remove(tab) }
+            pushSnapshot()
+        }
+    }
+
+    /// The snapshot with the statuses the echo set.
+    private var echoSnapshot: JSONValue {
         lock.withLock {
             guard !echoStatus.isEmpty, case .object(var o) = snapshot else { return snapshot }
             let tabOf = Dictionary((snapshot["panes"]?.array ?? []).compactMap { p in
@@ -896,6 +924,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 }
                 return pins.map(JSONValue.string)
             })]
+            if Self.coreRestart, let tab = put?["tab"]?.string, put?["pinned"]?.bool != false { restartCore(away: tab) }
         } else if path.hasPrefix("/api/herdr/archive") {
             json = archiveRoute(method, path, body: body.flatMap { JSONValue.parse($0) })
         } else if path.hasPrefix("/api/fs/mkdir") {
