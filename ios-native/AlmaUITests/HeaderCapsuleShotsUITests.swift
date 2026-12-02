@@ -188,7 +188,7 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
     func testChatHeaderInPageOverHome() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
-        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_THREADS_PERSONAL": "1"]
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_THREADS_PERSONAL": "1", "ALMA_DEV_THREADS_SUBAGENT": "1"]
         app.launch()
         let chats = app.buttons.matching(NSPredicate(format: "label IN {'Chats and search', '对话和搜索'}")).firstMatch
         XCTAssertTrue(chats.waitForExistence(timeout: 15), "no Chats button on Alma's home")
@@ -215,6 +215,18 @@ final class HeaderCapsuleShotsUITests: XCTestCase {
             XCTAssertEqual(title.frame.midY, back.frame.midY, accuracy: 3, "\(when): the title is off the back button's line")
             XCTAssertLessThan(title.frame.minX - back.frame.maxX, 24, "\(when): the title stands apart from the back button")
             XCTAssertFalse(trailing.isEmpty, "\(when): no subagents/workspace circle")
+            // The header never widens the page: the row and the composer
+            // stay inside the window (Discord: QC, both ran off the edges).
+            for b in line where b.frame.width > 0 {
+                XCTAssertGreaterThanOrEqual(b.frame.minX, screen.minX - 0.5, "\(when): \(b.label) starts off the window")
+                XCTAssertLessThanOrEqual(b.frame.maxX, screen.maxX + 0.5, "\(when): \(b.label) ends off the window")
+            }
+            let field = app.descendants(matching: .any)["composerField"].firstMatch
+            if field.exists {
+                note("chat-in-page \(when): composer \(Int(field.frame.minX))-\(Int(field.frame.maxX)) window \(Int(screen.width))")
+                XCTAssertGreaterThanOrEqual(field.frame.minX, screen.minX, "\(when): the composer starts off the window")
+                XCTAssertLessThanOrEqual(field.frame.maxX, screen.maxX, "\(when): the composer ends off the window")
+            }
             if let first = trailing.map(\.minX).min() {
                 XCTAssertLessThanOrEqual(title.frame.maxX, first - 8, "\(when): the title runs under the trailing circles")
             }

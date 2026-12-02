@@ -202,7 +202,13 @@ struct ChatView: View {
         HStack(spacing: 8) {
             headerCircle("Back", action: { dismiss() }) { Image(systemName: "chevron.left") }
             backReplies
-            titleButton.fixedSize(horizontal: true, vertical: false)
+            // Never fixed-size: the row's own width bounds the capsule. Sized
+            // at its ideal it took `inPageTitleRoom`, which before the pane
+            // was measured is a flat 240pt — with two trailing circles wider
+            // than a phone. The bar then widened the whole page, centred,
+            // the pane measured that wider width and kept the room: the
+            // composer and capsules ran off both edges for good (Discord: QC).
+            titleButton.layoutPriority(1)
             Spacer(minLength: 0)
             if model.hasSubagentCalls {
                 headerCircle("Subagents", action: { showSubagents = true }) { Image(systemName: "person.2") }
