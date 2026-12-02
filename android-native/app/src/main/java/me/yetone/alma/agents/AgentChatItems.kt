@@ -65,7 +65,10 @@ fun AgentChatItemView(item: HerdrChatItem, run: Int = 1) {
         HerdrChatItem.Kind.User -> UserBubble(item)
         HerdrChatItem.Kind.Assistant -> AssistantText(item.text ?: "", item.id)
         HerdrChatItem.Kind.Thinking -> ThinkingView(item.text ?: "")
-        HerdrChatItem.Kind.Tool -> item.tool?.let { AgentToolCard(it) }
+        HerdrChatItem.Kind.Tool -> item.tool?.let { tool ->
+            val ask = tool.askPart
+            if (ask != null) me.yetone.alma.chat.AnsweredQuestionCard(ask) else AgentToolCard(tool)
+        }
         HerdrChatItem.Kind.Notice -> NoticeView(item, run)
         HerdrChatItem.Kind.Recap -> RecapView(item.text ?: "")
         HerdrChatItem.Kind.Teammate -> TeammateView(item)
@@ -248,7 +251,9 @@ private object StepsSummary {
     }
 }
 
-val HerdrChatItem.isStep: Boolean get() = kind == HerdrChatItem.Kind.Tool || kind == HerdrChatItem.Kind.Thinking
+/** A question to the person stands on its own, as in Alma's chat. */
+val HerdrChatItem.isStep: Boolean
+    get() = kind == HerdrChatItem.Kind.Thinking || (kind == HerdrChatItem.Kind.Tool && tool?.askPart == null)
 
 /** The row's images in the order it shows them, for paging in the lightbox. */
 val HerdrChatItem.imageURLs: List<String>

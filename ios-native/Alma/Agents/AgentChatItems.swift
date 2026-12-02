@@ -11,7 +11,10 @@ struct AgentChatItemView: View {
         case .user: UserBubble(item: item)
         case .assistant: AssistantText(id: item.id, text: item.text ?? "")
         case .thinking: ThinkingView(text: item.text ?? "")
-        case .tool: if let tool = item.tool { AgentToolCard(tool: tool) }
+        case .tool:
+            if let tool = item.tool {
+                if let ask = tool.askPart { AnsweredQuestionCard(part: ask) } else { AgentToolCard(tool: tool) }
+            }
         case .notice: NoticeView(item: item)
         case .recap: RecapView(text: item.text ?? "")
         case .teammate: TeammateView(item: item)
@@ -193,7 +196,8 @@ private struct AgentStepsGroup: View {
 }
 
 extension HerdrChatItem {
-    var isStep: Bool { kind == .tool || kind == .thinking }
+    /// A question to the person stands on its own, as in Alma's chat.
+    var isStep: Bool { kind == .thinking || (kind == .tool && tool?.askPart == nil) }
 
     /// The row's images in the order it shows them, for paging in the lightbox.
     var imageURLs: [String] {
