@@ -270,8 +270,29 @@ extension View {
     func startIfAsked() {
         let mode = ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN_FOLD_CYCLE"]
         guard !running, mode == "1" || mode == "timed" || mode == "fast" || mode == "jitter" || mode == "wobble"
+                || mode == "lid"
         else { return }
         running = true
+        if mode == "lid" {
+            // `=lid`: 4s flat, folded to 118° as a hand would and left 3s
+            // to land, then the lid tilted back and forth between 112° and
+            // 152° (never back toward flat) for 10s, a quick move then a
+            // moment still; then held at 140°.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(4))
+                await sweep(from: 180, to: 118, withAngle: true)
+                try? await Task.sleep(for: .seconds(3))
+                let start = Date()
+                var back = true
+                while Date().timeIntervalSince(start) < 10 {
+                    await sweep(from: angle ?? 118, to: back ? 152 : 112, over: 0.25)
+                    back.toggle()
+                    try? await Task.sleep(for: .milliseconds(350))
+                }
+                await sweep(from: angle ?? 118, to: 140, over: 0.25)
+            }
+            return
+        }
         if mode == "wobble" {
             // `=wobble`: an open Duo held in a hand or propped part way: its
             // angle swings between about 158° and 167° (never the lid's

@@ -394,6 +394,17 @@ struct ScreenFullView: View {
     /// keys light once it has cleared them and go dark as soon as the lid
     /// starts back down.
     private func follow(_ raw: Double) {
+        // Laid out as the laptop, the lid's angle moves nothing, as on a
+        // laptop tilting its lid back or forward: only the posture going
+        // (the hinge most of the way back to flat) unfolds it. Followed
+        // after landing, a lid tilted past the angle it landed at (122°)
+        // drew the picture back toward the flat page, the keys went dark,
+        // and letting go put it all back, over and over as the lid moved
+        // (screen recording, 2026-12-03 02:40).
+        if shownLaptop, laptop, !running {
+            handRaw = raw
+            return
+        }
         let now = Date()
         let dt = now.timeIntervalSince(handLast)
         // Too far apart to draw a hand from (a hinge that reports only
@@ -464,6 +475,9 @@ struct ScreenFullView: View {
             }
         } else {
             lit = false
+            // Leaving the laptop it still lay in (the hand never drew it
+            // out while it was laid out as one).
+            withTransaction(Self.still) { shownLaptop = false }
         }
         withAnimation(M.enter.animation(duration)) { progress = end } completion: {
             guard run == motion else { return }
