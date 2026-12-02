@@ -1,4 +1,7 @@
+import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
+import * as os from 'node:os';
+import * as path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -8,6 +11,7 @@ import {
     isWaylandSession,
     legacyActivityRecorderOptIn,
     mergeActivityRecorderSettings,
+    prebuiltSwiftHelper,
     screenCaptureWouldPrompt,
     shouldAutoStartActivityRecorder,
     upgradeSensitiveApps,
@@ -145,5 +149,24 @@ describe('mergeActivityRecorderSettings', () => {
     it('upgrades a stored sensitive-apps list', () => {
         const out = mergeActivityRecorderSettings({ activityRecorder: { sensitiveApps: ['org.bitwarden.desktop'] } }, {});
         expect(out).toEqual({ activityRecorder: { sensitiveApps: ['com.bitwarden.desktop'] } });
+    });
+});
+
+describe('prebuiltSwiftHelper', () => {
+    // Discord: zevin_zh — a Mac without swiftc never read its screenshots.
+    it('uses a packaged helper only beside the source it was built from', () => {
+        const res = fs.mkdtempSync(path.join(os.tmpdir(), 'ah-'));
+        const dir = path.join(res, 'activity-helpers');
+        fs.mkdirSync(dir);
+        const bin = path.join(dir, 'alma-ocr');
+        expect(prebuiltSwiftHelper(res, 'alma-ocr', 'SRC')).toBeNull();
+        fs.writeFileSync(bin, 'bin');
+        expect(prebuiltSwiftHelper(res, 'alma-ocr', 'SRC')).toBeNull();
+        fs.writeFileSync(`${bin}.swift`, 'OLD');
+        expect(prebuiltSwiftHelper(res, 'alma-ocr', 'SRC')).toBeNull();
+        fs.writeFileSync(`${bin}.swift`, 'SRC');
+        expect(prebuiltSwiftHelper(res, 'alma-ocr', 'SRC')).toBe(bin);
+        expect(prebuiltSwiftHelper(undefined, 'alma-ocr', 'SRC')).toBeNull();
+        fs.rmSync(res, { recursive: true, force: true });
     });
 });

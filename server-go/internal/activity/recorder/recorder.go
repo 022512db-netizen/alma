@@ -121,6 +121,11 @@ type Options struct {
 	// OCRBinary, InputMonitorBinary and BrowserTabBinary stand in for the
 	// compiled Swift helpers (tests); empty compiles them with swiftc.
 	OCRBinary, InputMonitorBinary, BrowserTabBinary string
+	// PrebuiltDir is the packaged helpers (resources/activity-helpers,
+	// cmd/activity-helpers): NAME beside the NAME.swift it was built from,
+	// used while that source is this one, so a Mac without swiftc (no
+	// Command Line Tools) still reads its screenshots.
+	PrebuiltDir string
 	// FocusPoll stands in for the PowerShell/xdotool probe off macOS.
 	FocusPoll func(ctx context.Context) (string, error)
 	// DailySummary generates the daily summary of key (with narrative).
@@ -1276,6 +1281,20 @@ func (r *Recorder) ensureSwiftBinaries() error {
 	return nil
 }
 
+// prebuiltHelper is dir/name when dir/name.swift is source: a binary
+// built from another source (an older or newer app) is never used.
+func prebuiltHelper(dir, name, source string) string {
+	if dir == "" {
+		return ""
+	}
+	bin := filepath.Join(dir, name)
+	b, err := os.ReadFile(filepath.Join(dir, name+".swift"))
+	if err != nil || string(b) != source || !exists(bin) {
+		return ""
+	}
+	return bin
+}
+
 func exists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
@@ -1284,6 +1303,9 @@ func exists(p string) bool {
 // compileSwift is compileSwift: the cached binary when its source is
 // today's, else swiftc.
 func (r *Recorder) compileSwift(name, source string) (string, error) {
+	if bin := prebuiltHelper(r.opt.PrebuiltDir, name, source); bin != "" {
+		return bin, nil
+	}
 	src := filepath.Join(r.cacheDir(), name+".swift")
 	bin := filepath.Join(r.cacheDir(), name)
 	if exists(bin) && exists(src) {

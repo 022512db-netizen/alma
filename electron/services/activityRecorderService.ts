@@ -33,7 +33,7 @@ import * as os from 'os';
 import { randomUUID } from 'crypto';
 
 import { ActivityStore, type ActivitySessionRow, type ActivitySnapshotRow, type SnapshotTrigger } from './activityStore';
-import { DEFAULT_SENSITIVE_APPS, screenCaptureWouldPrompt, upgradeSensitiveApps } from './activityRecorderPolicy';
+import { DEFAULT_SENSITIVE_APPS, prebuiltSwiftHelper, screenCaptureWouldPrompt, upgradeSensitiveApps } from './activityRecorderPolicy';
 import {
     AppleScriptHelper,
     AppleScriptTimeoutError,
@@ -1208,6 +1208,8 @@ export class ActivityRecorderService {
     }
 
     private compileSwift(name: string, source: string): Promise<string> {
+        const prebuilt = prebuiltSwiftHelper(process.env.ALMA_RESOURCES_PATH, name, source);
+        if (prebuilt) return Promise.resolve(prebuilt);
         return new Promise((resolve, reject) => {
             const srcFile = path.join(this.cacheDir, `${name}.swift`);
             const binFile = path.join(this.cacheDir, name);

@@ -10,6 +10,9 @@
  * as unavailable there.
  */
 
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
 /** Detect a Wayland session from the standard environment variables. */
 export function isWaylandSession(env: Record<string, string | undefined> = process.env): boolean {
     const sessionType = (env.XDG_SESSION_TYPE || '').trim().toLowerCase();
@@ -133,4 +136,22 @@ export function mergeActivityRecorderSettings(settings: Settings, partial: Setti
     if (stored !== undefined && JSON.stringify(next) === JSON.stringify(current)) return null;
     if (stored === undefined && Object.keys(partial).length === 0) return null;
     return { ...settings, activityRecorder: next };
+}
+
+/**
+ * The packaged helper (resources/activity-helpers, built by server-go's
+ * cmd/activity-helpers) when the source it was built from is `source`: a Mac
+ * without the Command Line Tools has no swiftc, and there the recorder took
+ * screenshots but never read them (Discord: zevin_zh).
+ */
+export function prebuiltSwiftHelper(resources: string | undefined, name: string, source: string): string | null {
+    if (!resources) return null;
+    const dir = path.join(resources, 'activity-helpers');
+    const bin = path.join(dir, name);
+    try {
+        if (fs.readFileSync(path.join(dir, `${name}.swift`), 'utf-8') !== source) return null;
+        return fs.existsSync(bin) ? bin : null;
+    } catch {
+        return null;
+    }
 }

@@ -30,6 +30,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -168,6 +169,9 @@ func (s *Server) goRecorder(ctx context.Context) (*recorder.Recorder, error) {
 		OCRBinary:          os.Getenv("ALMA_TEST_ACTIVITY_OCR_HELPER"),
 		InputMonitorBinary: os.Getenv("ALMA_TEST_ACTIVITY_INPUT_MONITOR"),
 		BrowserTabBinary:   os.Getenv("ALMA_TEST_ACTIVITY_BROWSER_TAB"),
+	}
+	if res := s.nodeGetenv("ALMA_RESOURCES_PATH"); res != "" {
+		opt.PrebuiltDir = filepath.Join(res, "activity-helpers")
 	}
 	rec := recorder.New(opt, cfg)
 	g.rec = rec
