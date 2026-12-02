@@ -11,11 +11,15 @@ struct SendRipple: Equatable {
     /// The top centre of the composer, in global space.
     var origin: CGPoint = .zero
 
-    static let duration = 0.8
-    static let amplitude: Float = 7
-    static let frequency: Float = 90
-    static let decay: Float = 10
-    static let speed: Float = 2000
+    // Read off the reference recording frame by frame: the front crosses
+    // a phone in about half a second, and every line it reaches keeps
+    // rocking two or three times (lifted up to ~1.3x, squeezed, tilted)
+    // for another half second before it settles.
+    static let duration = 1.4
+    static let amplitude: Float = 14
+    static let frequency: Float = 34
+    static let decay: Float = 5.5
+    static let speed: Float = 1800
 }
 
 extension EnvironmentValues {
@@ -58,25 +62,43 @@ private struct SendRippleHost: ViewModifier {
                 GeometryReader { proxy in
                     let frame = proxy.frame(in: .global)
                     let at = CGPoint(x: ripple.origin.x - frame.minX, y: ripple.origin.y - frame.minY)
-                    Circle()
-                        .fill(RadialGradient(colors: [.white.opacity(scheme == .dark ? 0.22 : 0.75), .white.opacity(0)],
-                                             center: .center, startRadius: 0, endRadius: 110))
-                        .frame(width: 220, height: 220)
-                        .keyframeAnimator(initialValue: Bloom(), trigger: ripple.id) { glow, bloom in
-                            glow.scaleEffect(bloom.scale).opacity(bloom.opacity)
-                        } keyframes: { _ in
-                            KeyframeTrack(\.opacity) {
+                    let dark = scheme == .dark
+                    ZStack {
+                        // The screen dims a touch while the wave runs.
+                        Rectangle().fill(.black)
+                            .keyframeAnimator(initialValue: 0.0, trigger: ripple.id) { veil, v in
+                                veil.opacity(v * (dark ? 0.25 : 0.09))
+                            } keyframes: { _ in
                                 MoveKeyframe(0)
-                                CubicKeyframe(1, duration: 0.08)
-                                CubicKeyframe(0, duration: 0.42)
+                                CubicKeyframe(1, duration: 0.18)
+                                LinearKeyframe(1, duration: 0.6)
+                                CubicKeyframe(0, duration: 0.6)
                             }
-                            KeyframeTrack(\.scale) {
-                                MoveKeyframe(0.5)
-                                CubicKeyframe(1.35, duration: 0.5)
+                        // A wide flare of light off the composer's top, rising as it fades.
+                        Ellipse()
+                            .fill(EllipticalGradient(colors: [.white.opacity(dark ? 0.14 : 0.95), .white.opacity(dark ? 0.05 : 0.45), .white.opacity(0)],
+                                                     center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5))
+                            .frame(width: max(frame.width, 320) * 1.3, height: 420)
+                            .keyframeAnimator(initialValue: Bloom(), trigger: ripple.id) { glow, bloom in
+                                glow.scaleEffect(bloom.scale).opacity(bloom.opacity).offset(y: bloom.rise)
+                            } keyframes: { _ in
+                                KeyframeTrack(\.opacity) {
+                                    MoveKeyframe(0)
+                                    CubicKeyframe(1, duration: 0.1)
+                                    CubicKeyframe(0, duration: 0.55)
+                                }
+                                KeyframeTrack(\.scale) {
+                                    MoveKeyframe(0.55)
+                                    CubicKeyframe(1.15, duration: 0.65)
+                                }
+                                KeyframeTrack(\.rise) {
+                                    MoveKeyframe(0)
+                                    CubicKeyframe(-90, duration: 0.65)
+                                }
                             }
-                        }
-                        .position(at)
-                        .opacity(ripple.id == 0 ? 0 : 1)
+                            .position(at)
+                    }
+                    .opacity(ripple.id == 0 ? 0 : 1)
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -86,6 +108,7 @@ private struct SendRippleHost: ViewModifier {
     struct Bloom {
         var opacity = 0.0
         var scale = 1.0
+        var rise = 0.0
     }
 }
 

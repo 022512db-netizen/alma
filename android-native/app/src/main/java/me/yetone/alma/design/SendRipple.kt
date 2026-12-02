@@ -19,13 +19,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 
-import kotlin.math.min
 import kotlin.math.pow
 
 /**
@@ -52,11 +52,16 @@ class SendRipple {
     }
 
     companion object {
-        const val DURATION = 0.8f
-        const val AMPLITUDE_DP = 7f
-        const val FREQUENCY = 90f
-        const val DECAY = 10f
-        const val SPEED_DP = 2000f
+        // As on iOS, read off the reference recording: the front crosses a
+        // phone in about half a second and every line it reaches rocks two
+        // or three times (lifted up to ~1.3x, squeezed, tilted) before it
+        // settles; the screen dims a touch and a wide light rises off the
+        // composer meanwhile.
+        const val DURATION = 1.4f
+        const val AMPLITUDE_DP = 14f
+        const val FREQUENCY = 34f
+        const val DECAY = 5.5f
+        const val SPEED_DP = 1800f
 
         internal const val SHADER = """
             uniform shader content;
@@ -101,20 +106,38 @@ fun Modifier.sendRipple(ripple: SendRipple): Modifier = composed {
     }
     this
         .onGloballyPositioned { val p = it.positionInRoot(); at[0] = p.x; at[1] = p.y }
-        // The light, over the rows (outside the wave's layer).
+        // The dim and the light, over the rows (outside the wave's layer).
         .drawWithContent {
             drawContent()
             val t = time.value
             val o = ripple.origin
-            if (t <= 0f || t >= 0.5f || o == Offset.Unspecified) return@drawWithContent
-            val alpha = if (t < 0.08f) easeOut(t / 0.08f) else 1f - easeOut((t - 0.08f) / 0.42f)
-            val radius = 110f * density * (0.5f + 0.85f * easeOut(min(1f, t / 0.5f)))
-            val center = Offset(o.x - at[0], o.y - at[1])
-            val peak = if (dark) 0.22f else 0.75f
-            drawCircle(
-                Brush.radialGradient(listOf(Color.White.copy(alpha = peak * alpha), Color.White.copy(alpha = 0f)), center, radius),
-                radius, center,
-            )
+            if (t <= 0f || t >= SendRipple.DURATION || o == Offset.Unspecified) return@drawWithContent
+            val veil = when {
+                t < 0.18f -> easeOut(t / 0.18f)
+                t < 0.78f -> 1f
+                else -> 1f - easeOut((t - 0.78f) / 0.6f)
+            }
+            drawRect(Color.Black.copy(alpha = veil * if (dark) 0.25f else 0.09f))
+            if (t >= 0.65f) return@drawWithContent
+            val alpha = if (t < 0.1f) easeOut(t / 0.1f) else 1f - easeOut((t - 0.1f) / 0.55f)
+            val grow = easeOut(t / 0.65f)
+            val scale = 0.55f + 0.6f * grow
+            val width = maxOf(size.width, 320f * density) * 1.3f * scale
+            val height = 420f * density * scale
+            val center = Offset(o.x - at[0], o.y - at[1] - 90f * density * grow)
+            val core = if (dark) 0.14f else 0.95f
+            val rim = if (dark) 0.05f else 0.45f
+            withTransform({ scale(width / height, 1f, center) }) {
+                drawCircle(
+                    Brush.radialGradient(
+                        0f to Color.White.copy(alpha = core * alpha),
+                        0.5f to Color.White.copy(alpha = rim * alpha),
+                        1f to Color.White.copy(alpha = 0f),
+                        center = center, radius = height / 2,
+                    ),
+                    height / 2, center,
+                )
+            }
         }
         .graphicsLayer {
             val t = time.value
