@@ -4,7 +4,6 @@ package app
 // agents in herdr. The side follows the route (/agents… is herdr).
 
 import (
-	"runtime"
 	"strconv"
 	"time"
 
@@ -62,10 +61,11 @@ func (a *App) hdsThumbAt(c *ui.Context, agents bool) float32 {
 	return v
 }
 
-// hdsTrackDefault: the capsule's track sits on macOS's translucent
-// sidebar; on the flat Windows and Linux sidebars it reads as a slab, so
-// there only the thumb shows unless the user turns it on.
-var hdsTrackDefault = runtime.GOOS == "darwin"
+// hdsTrackDefault: no capsule track by default, on any system: two quiet
+// tabs, the one shown on a soft fill, as Amp's sidebar tabs (the user,
+// after Amp: the track and its raised thumb were one box too many).
+// Settings > User Interface > Advanced brings the capsule back.
+var hdsTrackDefault = false
 
 // hdsTrackOn is ui.sidebarSwitcherTrack (Settings > User Interface >
 // Advanced), whether the toggle draws its capsule background.
@@ -111,10 +111,17 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 			ui.Box(c.Key("room")).FillWidth().Height(22.75)
 			tw := max(gw/2-2, 0)
 			thumb := ui.Box(c.Key("thumb")).Absolute().Left(2).Top(2).Bottom(2).Width(tw).Radius(8)
-			if p.Dark {
+			switch {
+			case !a.hdsTrackOn(): // a soft fill, flat
+				if p.Dark {
+					thumb.Background(ui.RGBA(255, 255, 255, 0.075))
+				} else {
+					thumb.Background(ui.RGBA(0, 0, 0, 0.055))
+				}
+			case p.Dark:
 				thumb.Background(ui.RGBA(255, 255, 255, 0.09)).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.3)).
 					InsetShadow(0, 0.5, 0, 0, ui.RGBA(255, 255, 255, 0.06))
-			} else {
+			default:
 				thumb.Background(p.Background).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.08)).
 					Shadow(0, 0, 0, 0.5, ui.RGBA(0, 0, 0, 0.06))
 			}

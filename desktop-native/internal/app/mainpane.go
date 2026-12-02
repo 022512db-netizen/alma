@@ -94,11 +94,13 @@ func (a *App) topBar(c *ui.Context, p *theme.Palette) {
 	p = w3BandP(p) // w3_retro.go: on the title band
 	ui.Row(c).Height(w3Num(topBarH, 31)).Shrink(0).Padding(w3Num(12.1, 3.625), 0, 0, start).AlignItems(ui.Start).DragWindow().Children(func() {
 		a.cvTitleShadow(c, p)
-		if a.cvNavButton(c, p, luChevronLeft, true).Clicked() {
-			a.goBack()
-		}
-		if a.cvNavButton(c, p, luChevronRight, false).Clicked() {
-			a.goForward()
+		if !sbNavInCluster() { // else they are in the cluster (sidebar_layer.go)
+			if a.cvNavButton(c, p, luChevronLeft, true).Clicked() {
+				a.goBack()
+			}
+			if a.cvNavButton(c, p, luChevronRight, false).Clicked() {
+				a.goForward()
+			}
 		}
 		a.cvTitleCenter(c, p)
 		a.cvCrewPill(c, p) // chatview_crew.go: AgentCrewPanel

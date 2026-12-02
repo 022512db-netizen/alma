@@ -44,6 +44,28 @@ func TestAlexSidebarHead(t *testing.T) {
 			if n := len(tt.FindAll(pen)); n != 1 {
 				t.Fatalf("%s %s: %d %q buttons, want 1", scheme, side, n, pen)
 			}
+			// One cluster after the traffic lights, as Amp's: the toggle,
+			// back and forward, search, the pen, on one line.
+			var xs []float32
+			var y0 float32
+			for i, l := range []string{"Collapse Sidebar", a.cvNavLabel(true), a.cvNavLabel(false), "Search", pen} {
+				r, ok := tt.Find(l)
+				if !ok {
+					t.Fatalf("%s %s: no %q in the cluster", scheme, side, l)
+				}
+				if i == 0 {
+					y0 = r.Y
+				} else if d := r.Y - y0; d > 1 || d < -1 {
+					t.Fatalf("%s %s: %q at y %v, the toggle at %v", scheme, side, l, r.Y, y0)
+				}
+				if len(xs) > 0 && r.X <= xs[len(xs)-1] {
+					t.Fatalf("%s %s: %q (x %v) is not after %v", scheme, side, l, r.X, xs)
+				}
+				xs = append(xs, r.X)
+			}
+			if gwmGOOS == "darwin" && xs[0] > 120 {
+				t.Fatalf("%s %s: the cluster starts at x %v, not after the traffic lights", scheme, side, xs[0])
+			}
 			if dir := os.Getenv("ALMA_ALEX_SHOTS"); dir != "" {
 				if f, err := os.Create(dir + "/alex-" + scheme + "-" + side + ".png"); err == nil {
 					_ = png.Encode(f, tt.Image())
@@ -60,6 +82,18 @@ func TestAlexSidebarHead(t *testing.T) {
 		check("herdr", "Herdr", "New tab")
 		if _, ok := tt.Find("New Chat"); ok {
 			t.Fatalf("%s herdr: the window's button still says New Chat", scheme)
+		}
+		// Closed, the cluster stays where it was.
+		a.sidebarShown = false
+		settle()
+		if r, ok := tt.Find("Expand Sidebar"); !ok || (gwmGOOS == "darwin" && r.X > 120) {
+			t.Fatalf("%s closed: the toggle at %v (%v)", scheme, r, ok)
+		}
+		if dir := os.Getenv("ALMA_ALEX_SHOTS"); dir != "" {
+			if f, err := os.Create(dir + "/alex-" + scheme + "-closed.png"); err == nil {
+				_ = png.Encode(f, tt.Image())
+				f.Close()
+			}
 		}
 	}
 }

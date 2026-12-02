@@ -49,8 +49,12 @@ type sbFrameVals struct {
 // after the traffic lights closed. Elsewhere the window's top left is
 // free, so the cluster stays there at 16, open or closed (Discord: Asty);
 // a retro theme's title sits there, and its cluster keeps width-78.
+// The cluster with back and forward in it (sbNavInCluster) stays after
+// the traffic lights open too: one group at the window's top left, as
+// Amp's title bar has it, rather than three buttons at the sidebar's
+// right edge and two more past it (the user, after Amp).
 func (a *App) sbClusterRest(open bool) float32 {
-	if open && (gwmGOOS == "darwin" || w3On()) {
+	if open && w3On() {
 		return a.sb.width - 78
 	}
 	if gwmGOOS == "darwin" {
@@ -137,8 +141,23 @@ func (a *App) sbHoldRow(row ui.Element, split bool) {
 // pane's edge than with the sidebar open on macOS (3), where a cluster
 // held at the left would put it under the sidebar.
 func (a *App) sbTopBarStart() float32 {
+	if sbNavInCluster() {
+		return max(a.sb.fv.clusterX+sbClusterW+10-a.sb.fv.mainLeft, 12)
+	}
 	return max(a.sb.fv.clusterX+91-a.sb.fv.mainLeft, 3)
 }
+
+// sbNavInCluster: back and forward sit in the cluster, between the
+// toggle and search. A retro theme's title band keeps them in the top
+// bar, its cluster at the sidebar's right edge.
+func sbNavInCluster() bool { return !w3On() }
+
+const (
+	sbClusterGap = 3.25
+	// sbClusterW is the cluster's width with back and forward in it:
+	// five buttons on one even beat.
+	sbClusterW = 5*iconBtn + 4*sbClusterGap
+)
 
 // sbChrome is the toggle, search and new-chat cluster over the window,
 // moving with the layer: the toggle's PanelLeftDashed turns 180° as the
@@ -153,7 +172,7 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 	if s.width > 0 {
 		rot = 180 * (1 - min(max(s.fv.layerW/s.width, 0), 1))
 	}
-	a.cgRevealFade(c, ui.Row(c).Absolute().Left(s.fv.clusterX).Top(w3Num(12.1, 3.625)).Gap(3.25), cgRevButtons).Children(func() { // cg_reveal.go
+	a.cgRevealFade(c, ui.Row(c).Absolute().Left(s.fv.clusterX).Top(w3Num(12.1, 3.625)).Gap(sbClusterGap).AlignItems(ui.Center), cgRevButtons).Children(func() { // cg_reveal.go
 		tog := a.sbIconButton(c, p, luPanelLeftDashed, "Toggle sidebar", rot)
 		if !a.sidebarShown && len(a.unread) > 0 {
 			tog.Children(func() {
@@ -162,6 +181,14 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 		}
 		if tog.Clicked() {
 			a.sidebarShown = !a.sidebarShown
+		}
+		if sbNavInCluster() {
+			if a.cvNavButton(c, p, luChevronLeft, true).Clicked() {
+				a.goBack()
+			}
+			if a.cvNavButton(c, p, luChevronRight, false).Clicked() {
+				a.goForward()
+			}
 		}
 		if a.sbIconButton(c, p, luSearch, "Search", 0).Clicked() {
 			if r := a.rcRoot(); r.hds.reg != nil && herdr.IsAgentsPath(r.cvRoute()) {
@@ -183,7 +210,7 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
 	r := a.rcRoot()
 	if r.hds.reg == nil || !herdr.IsAgentsPath(r.cvRoute()) {
-		if a.sbIconButton(c, p, luSquarePen, "New Chat", 0).Clicked() {
+		if a.sbPenButton(c, p, "New Chat", false, true).Clicked() {
 			a.newChat()
 		}
 		return
@@ -196,12 +223,7 @@ func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
 	if screen {
 		label = i18n.T("herdr.newWorkspace.menu", "New workspace…")
 	}
-	b := a.sbIconButton(c, p, luSquarePen, label, 0)
-	if !online || s.starting {
-		b.Disabled(true).Opacity(.35)
-	} else if s.newTabMenu {
-		b.Background(p.Muted).Opacity(1)
-	}
+	b := a.sbPenButton(c, p, label, s.newTabMenu, online && !s.starting)
 	if b.Clicked() && online && !s.starting {
 		switch {
 		case screen:
@@ -216,6 +238,48 @@ func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
 	if !screen {
 		r.hdsNewTabMenu(c, p, b, sel, r.hdsProjectOf(sel), false)
 	}
+}
+
+// sbPenButton is the cluster's new-chat pen on a filled disc, the one
+// button there that stands out (Amp's title bar): the foreground's
+// colour, the pen cut out of it in the background's.
+func (a *App) sbPenButton(c *ui.Context, p *theme.Palette, label string, open, enabled bool) ui.Element {
+	if !sbNavInCluster() { // the retro band keeps its plain buttons
+		b := a.sbIconButton(c, p, luSquarePen, label, 0)
+		if !enabled {
+			b.Disabled(true).Opacity(.35)
+		} else if open {
+			b.Background(p.Muted).Opacity(1)
+		}
+		return b
+	}
+	aria, tip := a.a1SbTip(label) // a1_main.go
+	b := ui.ButtonBase(c.Key(label)).Size(iconBtn, iconBtn).Justify(ui.Center).AlignItems(ui.Center).Label(aria).Disabled(!enabled)
+	if k, ok := a.palBinding("newChatThread"); ok && label == "New Chat" {
+		a1KbdTip(c, p, b, tip, k) // a1_main.go
+	} else {
+		b.Tooltip(tip)
+	}
+	hovered := b.Hovered() && enabled
+	al := float32(0.82)
+	if !p.Dark {
+		al = 0.88
+	}
+	if hovered || open {
+		al = 1
+	}
+	if !enabled {
+		al = 0.3
+	}
+	al = fadeValue(b, dimKey{}, al, rowDuration)
+	disc := float32(22)
+	mgPress(b, .9, b.Pressed() && enabled)
+	b.Children(func() {
+		ui.Box(c).Size(disc, disc).Radius(disc / 2).Background(p.Foreground.Alpha(al)).Justify(ui.Center).AlignItems(ui.Center).PassThrough().Children(func() {
+			ui.Icon(c, luSquarePen).Size(12.5, 12.5).TextColor(p.Background).Translate(0.25, -0.25)
+		})
+	})
+	return b
 }
 
 // sbIconButton is headerButton with a turnable icon.

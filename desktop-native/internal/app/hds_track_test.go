@@ -5,7 +5,6 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -13,12 +12,12 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
-// The sidebar switcher's capsule track: off by default on the flat
-// Windows and Linux sidebars, on over macOS's, and either way when
+// The sidebar switcher's capsule track: off by default everywhere (two
+// quiet tabs, after Amp), and on when
 // ui.sidebarSwitcherTrack says so. With it off, the strip of the capsule
 // beside the thumb is the sidebar's own colour.
 func TestHdsSwitcherTrack(t *testing.T) {
-	if want := runtime.GOOS == "darwin"; hdsTrackDefault != want || settingsDefaults["ui.sidebarSwitcherTrack"] != want {
+	if want := false; hdsTrackDefault != want || settingsDefaults["ui.sidebarSwitcherTrack"] != want {
 		t.Fatalf("default = %v / %v, want %v", hdsTrackDefault, settingsDefaults["ui.sidebarSwitcherTrack"], want)
 	}
 	for _, on := range []bool{false, true} {
