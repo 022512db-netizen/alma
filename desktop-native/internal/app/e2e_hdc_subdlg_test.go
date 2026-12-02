@@ -34,12 +34,9 @@ func testE2EHdcSubagentDialog(t *testing.T, dark bool) {
 	e := hdcE2ESetup(t, dark)
 	tt := e.tt
 	e.until(t, "working transcript", func() bool { return tt.HasText("Keep the ledger merge-only") })
-	for _, r := range tt.FindAll("2") {
-		if r.Y > 600 && r.X < 340 {
-			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-			break
-		}
-	}
+	// The subagents' segment of the status bar, named by its noun.
+	pill := e.find(t, hdcPlural("herdr.subagent.noun", "subagent", "subagents", 2))
+	tt.ClickAt(pill.X+pill.W/2, pill.Y+pill.H/2)
 	e.idle(900 * time.Millisecond)
 	shot(t, tt, "subdlg-pill-"+scheme)
 	r := e.find(t, "Run the ledger tests")

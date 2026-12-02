@@ -140,19 +140,21 @@ func (a *App) hdcBarArea(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPa
 				for _, l := range hdcKeepOn(c, ui.Box(c.Key("hdc-sublist")).Absolute().Size(0, 0), lists, func([]herdr.ChatItem) string { return "card" }, 200*time.Millisecond) {
 					a.hdcSubagentList(c, p, ps, l.V, l.Leaving)
 				}
-				// Stretched, so the pill stands exactly as tall as the working bar.
-				workRow := ui.Row(c.Key("hdc-work-row")).FillWidth().AlignItems(ui.Stretch).Gap(6.5)
-				pills := hdcKeepOn(c, workRow, hdcPillCount(len(subagents)), func(int) string { return "pill" }, hdcLeaveD)
-				workRow.Children(func() {
-					for _, pl := range pills {
-						hdcSubagentPill(c, p, ps, pl.V, !showsWorking, pl.Leaving)
-					}
-					if showsWorking {
-						ui.Column(c.Key("hdc-work")).Grow(1).MinWidth(0).Children(func() {
-							a.hdcWorkingBar(c, p, ps, activity, turnStart)
-						})
-					}
-				})
+				// One status bar: the turn and its subagents share the capsule;
+				// with no turn at work the subagents stand alone in it.
+				if showsWorking {
+					ui.Column(c.Key("hdc-work")).FillWidth().Children(func() {
+						a.hdcWorkingBar(c, p, ps, activity, turnStart, len(subagents))
+					})
+				} else {
+					row := ui.Row(c.Key("hdc-work-row")).FillWidth()
+					pills := hdcKeepOn(c, row, hdcPillCount(len(subagents)), func(int) string { return "pill" }, hdcLeaveD)
+					row.Children(func() {
+						for _, pl := range pills {
+							hdcSubagentPill(c, p, ps, pl.V, true, pl.Leaving)
+						}
+					})
+				}
 			}
 		})
 	}
@@ -173,11 +175,43 @@ func (a *App) hdcBarArea(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPa
 	a.e1AnnoDialog(c, p, s, ps) // e1_annotate.go
 }
 
-// hdcBar is BAR: the glass capsule the working and restart bars share.
-func hdcBar(c *ui.Context, p *theme.Palette, key string, padEnd float32) ui.Element {
-	return ui.Row(c.Key(key)).FillWidth().AlignItems(ui.Center).Gap(8.125).Radius(9999).
+// hdcBarItemH is how tall anything in the bar stands: the face, the
+// buttons, so every bar is one height.
+const hdcBarItemH = 24
+
+// hdcCapsule is BAR's glass capsule, hugging what it holds: one border, one
+// radius, one height for every bar over the composer.
+func hdcCapsule(c *ui.Context, p *theme.Palette, key string) ui.Element {
+	return ui.Row(c.Key(key)).AlignItems(ui.Center).Gap(8.125).Radius(9999).
 		Border(1, p.Border.Alpha(.7)).Background(p.Background.Alpha(.95)).BackdropBlur(8).
-		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .1)).Padding(4.875, padEnd, 4.875, 11.375)
+		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .1)).MinHeight(hdcBarItemH + 2*4.875 + 2)
+}
+
+// hdcBar is BAR: the capsule across the composer's column that the working
+// and restart bars share.
+func hdcBar(c *ui.Context, p *theme.Palette, key string, padEnd float32) ui.Element {
+	return hdcCapsule(c, p, key).FillWidth().Padding(4.875, padEnd, 4.875, 11.375)
+}
+
+// hdcBarDivider is the hairline between the bar's segments, as far from
+// the clock after it as from the ghost button's words before it.
+func hdcBarDivider(c *ui.Context, p *theme.Palette) {
+	ui.Box(c.Key("hdc-bar-div")).Size(1, 14).Shrink(0).Margin(0, 6.5, 0, 0).Background(p.Border)
+}
+
+// hdcBarGhostBtn is a ghost button in the bar: no fill till the pointer is on it.
+func hdcBarGhostBtn(c *ui.Context, p *theme.Palette, key, label string) ui.Element {
+	b := ui.ButtonBase(c.Key(key)).Shrink(0).AlignItems(ui.Center).Gap(4.875).Radius(9999).
+		MinHeight(hdcBarItemH).Padding(0, 6.5).Label(label)
+	bg := rowHover(p).Alpha(0)
+	if b.Hovered() {
+		bg = rowHover(p)
+	}
+	b.Background(bg).Transition(colorFade(hoverDuration))
+	if b.Pressed() {
+		b.Scale(.97, .97)
+	}
+	return b
 }
 
 // hdcTick rebuilds on the next whole second, as useNow(1000) does.
@@ -186,8 +220,9 @@ func hdcTick(c *ui.Context, since time.Time) {
 	c.After(time.Second - el%time.Second + 5*time.Millisecond)
 }
 
-// hdcWorkingBar is WorkingBar: Alma typing, what she does, how long, Stop.
-func (a *App) hdcWorkingBar(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, activity string, turnStart time.Time) {
+// hdcWorkingBar is WorkingBar: Alma typing, what she does, her subagents,
+// how long, Stop — one capsule.
+func (a *App) hdcWorkingBar(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, activity string, turnStart time.Time, subagents int) {
 	appeared := ps.barSince
 	if appeared.IsZero() {
 		appeared = time.Now()
@@ -202,19 +237,19 @@ func (a *App) hdcWorkingBar(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, acti
 	if label == "" {
 		label = i18n.T("herdr.pane.working", "Working…")
 	}
-	hdcBar(c, p, "hdc-working", 4.875).Children(func() {
+	bar := hdcBar(c, p, "hdc-working", 4.875)
+	pills := hdcKeepOn(c, bar, hdcPillCount(subagents), func(int) string { return "pill" }, hdcLeaveD)
+	bar.Children(func() {
 		hdcBusy(c)
 		ui.Row(c.Key("lbl")).Grow(1).MinWidth(0).Children(func() {
 			hdcShimmer(c, p, "shim", label, 13).Grow(1).LineHeight(1.4) // m1: flex-1, the band spans the bar; m2: the reference's 18.2
 		})
+		for _, pl := range pills {
+			hdcSubagentPill(c, p, ps, pl.V, false, pl.Leaving)
+		}
 		mgRoll(c, "sw", hdcStopwatch(time.Since(start)), 12, 1.4, p.MutedForeground) // mg_roll.go: the clock rolls
 		stop := i18n.T("common.stop", "Stop")
-		b := ui.ButtonBase(c.Key("stop")).Shrink(0).AlignItems(ui.Center).Gap(3.25).Radius(9999).Padding(3.25, 8.125).Label(stop)
-		bg := p.Muted
-		if b.Hovered() {
-			bg = p.Muted.Alpha(.7)
-		}
-		b.Background(bg).Transition(colorFade(hoverDuration))
+		b := hdcBarGhostBtn(c, p, "stop", stop)
 		b.Children(func() {
 			ui.Box(c).Size(6.5, 6.5).Radius(1.2).Background(p.Foreground)
 			ui.Text(c, stop).FontSize(12).FontWeight(500).LineHeight(1.4).TextColor(p.Foreground) // m2: leading 1.4 (the reference's 16.8)

@@ -18,65 +18,83 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// hdcSubagentPill is SubagentPill: as tall as the working bar beside it,
-// 38px when alone.
+// hdcSubagentPill is the subagents' place in the status bar over the
+// composer: her face and how many, in words, as a ghost button that lifts
+// the list. Beside a working turn it is one of the bar's segments, parted
+// from the clock by a hairline; alone, the same bar capsule holds it.
 func hdcSubagentPill(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, count int, alone, leaving bool) {
 	label := hdcPlural("herdr.subagent.pill", "{{count}} subagent working", "{{count}} subagents working", count)
-	b := ui.ButtonBase(c.Key("hdc-pill")).Shrink(0).AlignItems(ui.Center).Gap(3.25).Radius(9999).Padding(0, 9.75, 0, 6.5).
-		Border(1, p.Border.Alpha(.7)).BackdropBlur(8).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .1)).Label(label).
-		TransformOrigin(0, .5)
-	szTitleTip(c, p, b, label) // z6: title=, the system tooltip
+	var host ui.Element
 	if alone {
-		b.MinHeight(38)
+		host = hdcCapsule(c, p, "hdc-pill-bar").Padding(4.875)
+	} else {
+		host = ui.Row(c.Key("hdc-pill-seg")).Shrink(0).AlignItems(ui.Center).Gap(8.125)
 	}
-	bg := p.Background.Alpha(.95)
-	if b.Hovered() || ps.subShown {
-		bg = p.Muted.Alpha(.6)
+	host.TransformOrigin(.5, .5)
+	// exit: opacity 0, scale 0.4 over LEAVE; alone, out of the flow (popLayout).
+	hdcMoPlay(host, hdcMoPill, leaving, false, true)
+	if leaving && alone {
+		host.Absolute().Left(0).Top(0)
 	}
-	b.Background(bg).Transition(colorFade(hoverDuration))
-	// exit: opacity 0, scale 0.4 over LEAVE, out of the flow (popLayout).
-	hdcMoPlay(b, hdcMoPill, leaving, false, true)
-	if leaving {
-		b.Absolute().Left(0).Top(0).Bottom(0)
-	}
-	if b.Pressed() {
-		b.Scale(.96, .96)
-	}
-	b.Children(func() {
-		hdcFace(c, "face", 24, 0)
-		// popLayout: the old count rises out (y -6, LEAVE) over the new one.
-		ui.Box(c.Key("n")).Shrink(0).Children(func() {
-			kept := hdcKeepOn(c, ui.Box(c.Key("n-host")).Absolute().Size(0, 0), []int{count}, strconv.Itoa, hdcLeaveD)
-			for _, k := range kept {
-				if !k.Leaving {
-					hdcRise(c, "n-"+k.Key, 6, hdcEnterD, ps.pillN != 0 && ps.pillN != count, func() {
-						ui.Text(c, k.Key).FontSize(13).FontWeight(600).LineHeight(1.4).FontFeatures("tnum").TextColor(p.Foreground)
-					})
-					continue
-				}
-				g := ui.Column(c.Key("n-" + k.Key)).Absolute().Top(0).Left(0).IgnoreInput(true)
-				if first := ui.Local(g, hdcExitStKey{}, func() bool { return true }); *first {
-					*first = false
-					g.Jump(hdcExitKey{}, 1)
-				}
-				v := g.AnimateWith(hdcExitKey{}, 0, hdcLeaveD, hdcEaseOut)
-				g.Opacity(v).Translate(0, -6*(1-v)).Children(func() {
-					ui.Text(c, k.Key).FontSize(13).FontWeight(600).LineHeight(1.4).FontFeatures("tnum").TextColor(p.Foreground)
+	var clicked bool
+	host.Children(func() {
+		b := ui.ButtonBase(c.Key("hdc-pill")).Shrink(0).AlignItems(ui.Center).Gap(6.5).Radius(9999).
+			MinHeight(hdcBarItemH).Padding(0, 6.5, 0, 4.875).Label(label)
+		szTitleTip(c, p, b, label) // z6: title=, the system tooltip
+		bg := rowHover(p).Alpha(0)
+		if b.Hovered() || ps.subShown {
+			bg = rowHover(p)
+		}
+		b.Background(bg).Transition(colorFade(hoverDuration))
+		if b.Pressed() {
+			b.Scale(.97, .97)
+		}
+		b.Children(func() {
+			hdcFace(c, "face", 20, 0)
+			ui.Row(c.Key("words")).Shrink(0).AlignItems(ui.Center).Gap(3.25).Children(func() {
+				// popLayout: the old count rises out (y -6, LEAVE) over the new one.
+				ui.Box(c.Key("n")).Shrink(0).Children(func() {
+					kept := hdcKeepOn(c, ui.Box(c.Key("n-host")).Absolute().Size(0, 0), []int{count}, strconv.Itoa, hdcLeaveD)
+					for _, k := range kept {
+						if !k.Leaving {
+							hdcRise(c, "n-"+k.Key, 6, hdcEnterD, ps.pillN != 0 && ps.pillN != count, func() {
+								hdcPillCountText(c, p, k.Key)
+							})
+							continue
+						}
+						g := ui.Column(c.Key("n-" + k.Key)).Absolute().Top(0).Left(0).IgnoreInput(true)
+						if first := ui.Local(g, hdcExitStKey{}, func() bool { return true }); *first {
+							*first = false
+							g.Jump(hdcExitKey{}, 1)
+						}
+						v := g.AnimateWith(hdcExitKey{}, 0, hdcLeaveD, hdcEaseOut)
+						g.Opacity(v).Translate(0, -6*(1-v)).Children(func() {
+							hdcPillCountText(c, p, k.Key)
+						})
+					}
 				})
-			}
+				// What the number counts, in words: a face and a bare "2" said
+				// nothing until hovered.
+				noun := hdcPlural("herdr.subagent.noun", "subagent", "subagents", count)
+				ui.Text(c.Key("noun"), noun).FontSize(13).LineHeight(1.4).TextColor(p.MutedForeground).SingleLine().Shrink(0)
+			})
 		})
-		// What the number counts, in words: a face and a bare "2" said
-		// nothing until hovered.
-		noun := hdcPlural("herdr.subagent.noun", "subagent", "subagents", count)
-		ui.Text(c.Key("noun"), noun).FontSize(13).FontWeight(500).LineHeight(1.4).TextColor(p.MutedForeground).SingleLine().Shrink(0)
+		clicked = b.Clicked()
+		if !alone {
+			hdcBarDivider(c, p)
+		}
 	})
 	if leaving {
 		return
 	}
 	ps.pillN = count
-	if b.Clicked() {
+	if clicked {
 		ps.subShown = !ps.subShown
 	}
+}
+
+func hdcPillCountText(c *ui.Context, p *theme.Palette, n string) {
+	ui.Text(c, n).FontSize(13).FontWeight(500).LineHeight(1.4).FontFeatures("tnum").TextColor(p.Foreground)
 }
 
 // hdcSubagentList is SubagentList: the card over the working bar.
