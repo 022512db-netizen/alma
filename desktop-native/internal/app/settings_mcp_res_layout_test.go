@@ -68,3 +68,26 @@ func TestMCPResourceViewerListLayout(t *testing.T) {
 	frames()
 	shotTo("after-scroll")
 }
+
+// TestBrOaMCPNoOAuth: a connected server without an OAuth token shows no
+// OAuth badge (Magpie's MCP hub needs none); one that is not connected still
+// offers Authorize, and an authorized one still shows Authorized.
+func TestBrOaMCPNoOAuth(t *testing.T) {
+	for _, c := range []struct {
+		status              string
+		authed, authorizing bool
+		want                bool
+	}{
+		{"connected", false, false, true},
+		{"connected", true, false, false},
+		{"connected", false, true, false},
+		{"error", false, false, false},
+		{"disconnected", false, false, false},
+		{"", false, false, false},
+	} {
+		s := api.MCServer{Status: c.status}
+		if got := brOaMCPNoOAuth(s, c.authed, c.authorizing); got != c.want {
+			t.Errorf("status %q authed %v authorizing %v: %v, want %v", c.status, c.authed, c.authorizing, got, c.want)
+		}
+	}
+}

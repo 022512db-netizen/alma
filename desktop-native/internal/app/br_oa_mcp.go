@@ -257,6 +257,14 @@ func (a *App) brOaMCStart(b *brOaMCBadge, id, serverURL string) {
 	}()
 }
 
+// brOaMCPNoOAuth: a server that connected with no OAuth token does not use
+// OAuth (Magpie's MCP hub, a local gateway), so its card offers no Authorize
+// to press, and no Auth Error from pressing it: with nothing to discover, the
+// flow could only end in the server's 404 for /register (Discord: Lifesign).
+func brOaMCPNoOAuth(s api.MCServer, authed, authorizing bool) bool {
+	return s.Status == "connected" && !authed && !authorizing
+}
+
 // brOaMCPBadge is MCPOAuthBadge, beside an installed remote server's name.
 func (a *App) brOaMCPBadge(c *ui.Context, p *theme.Palette, st *mcState, s api.MCServer) {
 	if !s.Config.IsRemote() || s.Config.URL == "" {
@@ -274,6 +282,9 @@ func (a *App) brOaMCPBadge(c *ui.Context, p *theme.Palette, st *mcState, s api.M
 	}
 	authed := b.status != nil && b.status.IsAuthorized
 	if brOaStaticAuth(s.Config.Headers) && !authed {
+		return
+	}
+	if brOaMCPNoOAuth(s, authed, b.authorizing) {
 		return
 	}
 	T := g4T
