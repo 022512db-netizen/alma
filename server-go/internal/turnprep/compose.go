@@ -716,6 +716,24 @@ func CompareCompose(c *Composed, node []byte) []Outcome {
 	return outs
 }
 
+// composeGaps are the keys Go did not compose that node leaves out too
+// ("<key> (<why>)"): the idle driver, with no turn_run of Node's to go by,
+// has to know these are absent in Node's (the dry driver lists them).
+func composeGaps(c *Composed, node []byte) []string {
+	nodeKeys, ok := composeKeys(node)
+	if !ok {
+		return nil
+	}
+	var gaps []string
+	for k, why := range c.Not {
+		if _, has := nodeKeys[k]; !has && !c.Owned[k] && !composeSkip[k] {
+			gaps = append(gaps, k+" ("+why+")")
+		}
+	}
+	sort.Strings(gaps)
+	return gaps
+}
+
 // composeNorm is a key's JSON as the compare reads it: a clock is any
 // number (composeClock), and the late blocks are left out (composeLate).
 func composeNorm(c *Composed, k string, b []byte) []byte {
@@ -833,6 +851,7 @@ func CheckCompose(q *Request, threadID string, node []byte) []Outcome {
 	}
 	c := Compose(q)
 	outs := CompareCompose(c, node)
+	q.Drive.Gaps = composeGaps(c, node)
 	if len(c.late) > 0 {
 		log.Printf("[GoCompose] thread %s: nativeTools leaves Node's %s to the call that needs it", threadID, strings.Join(c.late, ", "))
 	}

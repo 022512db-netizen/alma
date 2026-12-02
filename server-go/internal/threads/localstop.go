@@ -1,0 +1,104 @@
+package threads
+
+// G7 (d) step 6 (turns/localstop.go): the stop of a Node-less turn. Node
+// holds nothing of the turn, so stopGeneration runs in Go alone: the abort
+// (turns.Runner.StopLocal), the steering queue's delete, the registry's
+// delete, isGenerating false, thread_generating and generation_stopped.
+// The turn's own abort exit settles its bubble (the `stopped` op in Go)
+// once the stop gate opens. A stop on a Node-less turn never wakes Node.
+
+import (
+	"context"
+	"log"
+	"time"
+)
+
+// nodeLessRunner is the part of the turn runner a Node-less turn's stop
+// and end need (*turns.Runner).
+type nodeLessRunner interface {
+	NodeLess(turnID string) bool
+	StopLocal(turnID string) bool
+}
+
+// goTurnOf is the thread's Go turn ("" for none).
+func (s *Service) goTurnOf(threadID string) string {
+	if s.ctl == nil {
+		return ""
+	}
+	turnID, _ := s.ctl.Gen.GoTurn(threadID)
+	return turnID
+}
+
+// nodeLessTurn reports whether turnID is a running Node-less turn.
+func (s *Service) nodeLessTurn(turnID string) bool {
+	if s.ctl == nil {
+		return false
+	}
+	nl, ok := s.ctl.Runner.(nodeLessRunner)
+	return ok && nl.NodeLess(turnID)
+}
+
+// serveStopLocal is serveStop for a Node-less turn; release opens the
+// turn's stop gate. false: the turn was aborted already (the watchdog, an
+// earlier stop): nothing was done but the release.
+func (s *Service) serveStopLocal(st *clientState, threadID, turnID string, release func()) bool {
+	nl, ok := s.ctl.Runner.(nodeLessRunner)
+	if !ok || !nl.StopLocal(turnID) {
+		release()
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), controlTimeout)
+	defer cancel()
+	// closeGenerationContext: pendingSteeringMessages.delete and
+	// activeGenerations.delete (the registry's entry; an attached Node's
+	// mirror hears of it through publishGen).
+	s.ctl.Gen.SteerDelete(threadID)
+	if _, ok := s.ctl.Gen.EndGoTurn(threadID, turnID); !ok {
+		log.Printf("[genctl] thread %s: registry no longer names Node-less turn %s at its stop", threadID, turnID)
+	}
+	if db := s.ctl.DB; db != nil && db() != nil {
+		now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+		if _, err := db().ExecContext(ctx, `UPDATE chat_threads SET is_generating = 0, updated_at = ? WHERE id = ?`, now, threadID); err != nil {
+			log.Printf("[genctl] thread %s: is_generating: %v", threadID, err)
+		}
+	}
+	if err := s.Broadcast(ctx, "thread_generating", map[string]any{"id": threadID, "isGenerating": false}, nil); err != nil {
+		log.Printf("[genctl] thread %s: thread_generating: %v", threadID, err)
+	}
+	if err := s.Broadcast(ctx, "generation_stopped", map[string]any{"threadId": threadID}, nil); err != nil {
+		log.Printf("[genctl] thread %s: generation_stopped: %v", threadID, err)
+	}
+	if st != nil && !s.local() {
+		// An attached Node handles the frames the client sent after the
+		// stop first (drain's fence), as for a Node turn.
+		st.qmu.Lock()
+		st.holds = append(st.holds, release)
+		st.qmu.Unlock()
+	} else {
+		// Go's hub alone: the broadcasts above are out already.
+		release()
+	}
+	log.Printf("[genctl] thread %s: stop of Node-less turn %s served in Go", threadID, turnID)
+	return true
+}
+
+// localStopTurn serves a stop that reached Go's hub while Node is idle, for
+// a thread whose generation is a Node-less turn. false: no such turn (the
+// caller goes on as before). A turn that had finished or was aborted
+// already gets the idle reset: Node holds nothing to stop.
+func (s *Service) localStopTurn(threadID string) bool {
+	if s.ctl == nil {
+		return false
+	}
+	turnID, ok := s.ctl.Gen.GoTurn(threadID)
+	if !ok || !s.nodeLessTurn(turnID) {
+		return false
+	}
+	if s.serveStop(nil, threadID, turnID) {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), controlTimeout)
+	defer cancel()
+	s.resetStop(ctx, threadID)
+	return true
+}

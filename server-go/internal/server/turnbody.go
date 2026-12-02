@@ -177,12 +177,7 @@ func (s *Server) turnPromptBodies(threadID string, in *jsonx.Object) {
 		return
 	}
 	prepareID, _ := in.Val("prepareId").(string)
-	facts := e.Facts
-	facts.Model = e.Model
-	s.prepReqs.Update(prepareID, func(q *turnprep.Request) { q.Entered, q.Retry = &facts, e.Retry })
-	note := func(o turnprep.Outcome) { // the dry driver's verdict
-		s.prepReqs.Update(prepareID, func(q *turnprep.Request) { q.Drive.Note(o) })
-	}
+	s.noteEntered(prepareID, e)
 	s.openDB()
 	db := s.DB()
 	if db == nil {
@@ -191,44 +186,82 @@ func (s *Server) turnPromptBodies(threadID string, in *jsonx.Object) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	b := s.buildPromptBodies(ctx, db, threadID, prepareID, e, in)
+	s.prepReqs.Update(prepareID, func(q *turnprep.Request) { q.Drive.Frame("prompt") })
+	for _, k := range promptBodyKeys {
+		o := turnprep.CompareBody(threadID, k, b.bodies[k], in.Val(k))
+		s.prepReqs.Update(prepareID, func(q *turnprep.Request) { q.Drive.Note(o) }) // the dry driver's verdict
+		if o.Agrees {
+			in.Set(k, b.bodies[k].Value)
+		}
+	}
+}
+
+// promptBodyKeys are the turn_prompt sections Go builds, in the order they
+// are compared.
+var promptBodyKeys = []string{"prompt", "channel", "project", "refs", "history", "skills"}
+
+// noteEntered keeps the entered send's facts under prepareID.
+func (s *Server) noteEntered(prepareID string, e turnprep.EnteredSend) {
+	facts := e.Facts
+	facts.Model = e.Model
+	s.prepReqs.Update(prepareID, func(q *turnprep.Request) { q.Entered, q.Retry = &facts, e.Retry })
+}
+
+// promptBuild is what groups 1-3 build in Go for an entered send: each
+// turn_prompt section's body (promptBodyKeys), and the turn_tools frame's
+// inputs (kept under the prepareId for that frame).
+type promptBuild struct {
+	bodies map[string]turnprep.Body
+}
+
+// buildPromptBodies builds an entered send's turn_prompt bodies. node is
+// Node's frame, whose borrowed facts (the clock, the activity store, the
+// ephemeral context) are checked and used; nil (the idle driver, idledrive.go)
+// takes Go's own.
+func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, prepareID string, e turnprep.EnteredSend, node *jsonx.Object) promptBuild {
 	bi := turnprep.BodyInputs{ThreadID: threadID, Windows: runtime.GOOS == "windows", Sections: s.bodySections(), Activity: false}
-	// The clock, the activity store and the ephemeral context are Node's
-	// process facts: read in Go and checked against Node's (borrowed.go).
-	s.turnBorrowed(ctx, db, threadID, e, in, &bi)
+	borrowedWhy := ""
+	if node != nil {
+		// The clock, the activity store and the ephemeral context are Node's
+		// process facts: read in Go and checked against Node's (borrowed.go).
+		s.turnBorrowed(ctx, db, threadID, e, node, &bi)
+	} else {
+		borrowedWhy = s.driveBorrowed(ctx, db, threadID, e, &bi)
+	}
 	bi.Workspace = turnWorkspace(ctx, db, threadID)
 	bi.CrewCatalog, bi.Headless, bi.PromptWhy = s.turnPromptFacts(ctx, db, threadID)
 	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{Ephemeral: bi.Ephemeral, HostZone: threadshttp.HostZone()})
 	if err != nil {
 		bi.MessagesWhy = err.Error()
+		res = nil
 	} else {
 		bi.Messages = res.Prompt
 	}
 	bodies := turnprep.PromptBodies(e, bi)
-	s.prepReqs.Update(prepareID, func(q *turnprep.Request) { q.Drive.Frame("prompt") })
-	for _, k := range []string{"prompt", "channel", "project", "refs", "history"} {
-		b := bodies[k]
-		o := turnprep.CompareBody(threadID, k, b, in.Val(k))
-		note(o)
-		if o.Agrees {
-			in.Set(k, b.Value)
-		}
-	}
 	// Group 2: the skills body.
 	sk := turnprep.Body{Absent: true}
 	if s.bodySections()["skills"] {
 		if !turnprep.BodySkillsInGo() {
 			sk = turnprep.Body{Why: "off (ALMA_NODE_GEN_BODY_SKILLS)"}
 		} else {
-			sk = s.turnSkillsBody(ctx, db, threadID, prepareID, e, bi, res, in.Val("skills"))
+			var nodeSkills any
+			if node != nil {
+				nodeSkills = node.Val("skills")
+			}
+			sk = s.turnSkillsBody(ctx, db, threadID, prepareID, e, bi, res, nodeSkills)
 		}
 	}
-	o := turnprep.CompareBody(threadID, "skills", sk, in.Val("skills"))
-	note(o)
-	if o.Agrees {
-		in.Set("skills", sk.Value)
+	bodies["skills"] = sk
+	if borrowedWhy != "" {
+		for _, k := range promptBodyKeys {
+			if b := bodies[k]; !b.Absent && b.Why == "" {
+				bodies[k] = turnprep.Body{Why: borrowedWhy}
+			}
+		}
 	}
 	// Group 3: the turn_tools sections' inputs, for the frame that follows.
-	if id := prepareID; turnprep.BodyToolsInGo() {
+	if turnprep.BodyToolsInGo() {
 		tf, why := s.turnToolsFrameInputs(ctx, db, threadID, e, res)
 		if tf != nil { // group 4: the guide the frame carries
 			tf.Guide = &turnprep.GuideInputs{On: s.nodeGetenv("ALMA_GO_TURN_GUIDE_URL") != "", NowMs: bi.NowMs,
@@ -237,8 +270,23 @@ func (s *Server) turnPromptBodies(threadID string, in *jsonx.Object) {
 				tf.Guide.Artifacts = jsonx.Truthy(res.Thread.Val("enableArtifacts"))
 			}
 		}
-		s.prepReqs.Update(id, func(q *turnprep.Request) { q.ToolsFrame, q.ToolsFrameWhy = tf, why })
+		s.prepReqs.Update(prepareID, func(q *turnprep.Request) { q.ToolsFrame, q.ToolsFrameWhy = tf, why })
 	}
+	return promptBuild{bodies: bodies}
+}
+
+// driveBorrowed is turnBorrowed with no Node frame: Go's clock, no
+// activity store (Node is idle: !!this.activityStore is false), and Go's
+// ephemeral context. why != "": the ephemeral context is not Go's to read.
+func (s *Server) driveBorrowed(ctx context.Context, db *sql.DB, threadID string, e turnprep.EnteredSend, bi *turnprep.BodyInputs) string {
+	bi.NowMs = time.Now().UnixMilli()
+	bi.Activity = false
+	eph, why := s.goEphemeral(ctx, db, threadID, e.HasText)
+	if why != "" {
+		return "ephemeral context: " + why
+	}
+	bi.Ephemeral = eph
+	return ""
 }
 
 // turnToolsFrameInputs (group 3) reads what the turn_tools sections take
@@ -472,6 +520,34 @@ func (s *Server) turnToolsBodies(ctx context.Context, threadID string, in *jsonx
 	if id == "" || !turnprep.Enabled() || !turnprep.BodyToolsInGo() {
 		return
 	}
+	bodies, why := s.toolsFrameBodies(ctx, threadID, id)
+	if bodies == nil {
+		log.Printf("[GoPrepare] thread %s: tools frame not built in Go (%s)", threadID, why)
+		return
+	}
+	var outs []turnprep.Outcome
+	for _, k := range toolsBodyKeys {
+		b := bodies[k]
+		o := turnprep.CompareBody(threadID, "tools-"+k, b, in.Val(k))
+		outs = append(outs, o)
+		if o.Agrees {
+			in.Set(k, b.Value)
+		}
+	}
+	s.prepReqs.Update(id, func(q *turnprep.Request) { // the dry driver's verdict
+		q.Drive.Frame("tools")
+		for _, o := range outs {
+			q.Drive.Note(o)
+		}
+	})
+}
+
+// toolsBodyKeys are the turn_tools sections Go builds.
+var toolsBodyKeys = []string{"catalog", "keys", "dropSkill", "toolKeys", "guide"}
+
+// toolsFrameBodies builds the turn_tools sections from the inputs the
+// turn_prompt build kept under id (nil and why when there are none).
+func (s *Server) toolsFrameBodies(ctx context.Context, threadID, id string) (map[string]turnprep.Body, string) {
 	var tf *turnprep.ToolsFrameInputs
 	why := "no turn_prompt inputs"
 	s.prepReqs.Peek(id, func(q *turnprep.Request) {
@@ -490,8 +566,7 @@ func (s *Server) turnToolsBodies(ctx context.Context, threadID string, in *jsonx
 		tf = &c
 	})
 	if tf == nil {
-		log.Printf("[GoPrepare] thread %s: tools frame not built in Go (%s)", threadID, why)
-		return
+		return nil, why
 	}
 	// mcpClientManager.goStateSeq(): the state Go last handed Node.
 	tf.MCPSeq = -1
@@ -508,19 +583,5 @@ func (s *Server) turnToolsBodies(ctx context.Context, threadID string, in *jsonx
 	}
 	bodies := turnprep.ToolsFrameBodies(*tf)
 	bodies["guide"] = turnprep.GuideBody(tf.Guide, tf.GuideWhy) // group 4
-	var outs []turnprep.Outcome
-	for _, k := range []string{"catalog", "keys", "dropSkill", "toolKeys", "guide"} {
-		b := bodies[k]
-		o := turnprep.CompareBody(threadID, "tools-"+k, b, in.Val(k))
-		outs = append(outs, o)
-		if o.Agrees {
-			in.Set(k, b.Value)
-		}
-	}
-	s.prepReqs.Update(id, func(q *turnprep.Request) { // the dry driver's verdict
-		q.Drive.Frame("tools")
-		for _, o := range outs {
-			q.Drive.Note(o)
-		}
-	})
+	return bodies, ""
 }

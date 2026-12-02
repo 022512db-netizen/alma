@@ -579,6 +579,18 @@ func (r *Runner) Run(raw json.RawMessage) {
 		// G7c: Go's own build of the request, compared and adopted.
 		r.Prepare(&p)
 	}
+	r.start(&p, err)
+}
+
+// RunPrepared runs a turn_run Go composed itself (the idle driver,
+// server/idledrive.go: no Node frame, so no Prepare).
+func (r *Runner) RunPrepared(p *nodebridge.TurnPrepareResponse) {
+	r.start(p, nil)
+}
+
+// start runs a turn_run (err: it did not decode).
+func (r *Runner) start(pp *nodebridge.TurnPrepareResponse, err error) {
+	p := *pp
 	if err == nil {
 		// go-bridge(turntools): built-ins Node sent by catalog key.
 		err = nodebridge.FillBuiltinTools(p.Tools)
@@ -909,6 +921,8 @@ type turn struct {
 	// localAbortReason (localbridge.go): a Node-less turn's watchdog reason,
 	// bt.abortReason.
 	localAbortReason string
+	// localStopped (localstop.go): a user stop aborted this Node-less turn.
+	localStopped bool
 	// shellOpen (localbridge.go): a Node-less turn's call reached Node's
 	// tool shell, which the turn's end closes.
 	shellOpen bool

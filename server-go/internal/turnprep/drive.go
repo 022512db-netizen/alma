@@ -28,6 +28,9 @@ type Drive struct {
 	// was not built ("<part>: <why>") or did not agree ("<part>: mismatch").
 	Sections int
 	Misses   []string
+	// Gaps are the turn_run keys Go did not compose and Node left out too
+	// (composeGaps).
+	Gaps []string
 }
 
 // Frame notes that Go built frame's sections.
@@ -82,7 +85,11 @@ func DriveVerdict(q *Request, compose []Outcome) (bool, []string) {
 func LogDrive(q *Request, threadID string, compose []Outcome) {
 	ok, why := DriveVerdict(q, compose)
 	if ok {
-		log.Printf("[GoDrive] thread %s: Go could drive the turn (%d sections, %d keys)", threadID, q.Drive.Sections, len(compose))
+		gaps := ""
+		if len(q.Drive.Gaps) > 0 {
+			gaps = "; Node leaves out too: " + strings.Join(q.Drive.Gaps, "; ")
+		}
+		log.Printf("[GoDrive] thread %s: Go could drive the turn (%d sections, %d keys)%s", threadID, q.Drive.Sections, len(compose), gaps)
 		return
 	}
 	log.Printf("[GoDrive] thread %s: stays in Node: %s", threadID, strings.Join(why, "; "))

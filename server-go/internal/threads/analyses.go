@@ -274,3 +274,12 @@ func (s *Service) runAnalysisSection(threadID string, sec analysisSection, body 
 		return answer("timeout", true)
 	}
 }
+
+// RunAnalyses runs a turn_analyses Go built itself (the idle driver,
+// server/idledrive.go): the sections' progress is broadcast as for Node's
+// frame, and the answers come back instead of going upstream.
+func (s *Service) RunAnalyses(threadID string, in *jsonx.Object) *jsonx.Object {
+	return s.runTurnAnalyses(threadID, in, func(ctx context.Context, typ string, data *jsonx.Object) error {
+		return s.Broadcast(ctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
+	})
+}

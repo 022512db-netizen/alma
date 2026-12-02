@@ -107,6 +107,12 @@ func (s *Server) turnPromptSection(ctx context.Context, section string, body any
 // turnPrompt answers one turn_prompt frame's sections.
 func (s *Server) turnPrompt(ctx context.Context, threadID string, in *jsonx.Object) *jsonx.Object {
 	s.turnPromptBodies(threadID, in) // G7 part 6c(b)
+	return s.turnPromptAnswer(ctx, threadID, in)
+}
+
+// turnPromptAnswer answers a turn_prompt frame's bodies (Node's, or the
+// idle driver's) and composes the head from them.
+func (s *Server) turnPromptAnswer(ctx context.Context, threadID string, in *jsonx.Object) *jsonx.Object {
 	out := jsonx.NewObject()
 	var done []string
 	for _, k := range threads.TurnPromptSections {

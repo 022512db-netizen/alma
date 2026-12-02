@@ -545,8 +545,9 @@ func (t *turn) finishTrace(o *nodebridge.TurnOutcome, abortReason string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), traceTimeout)
 	defer cancel()
-	// The finish handler's finalizeTraceAborted runs before finalizeTurn.
-	if abortReason != "" {
+	// The finish handler's finalizeTraceAborted runs before finalizeTurn;
+	// a Node-less turn's user stop is releaseStoppedTurn's (no reason).
+	if abortReason != "" || t.stoppedLocally() {
 		finalizeTrace(ctx, op.db, op, t.storageID, traceFinal{status: "aborted", fallbackReason: abortReason, fallbackSource: "abort"})
 	}
 	if o == nil {

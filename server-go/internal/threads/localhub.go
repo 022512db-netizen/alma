@@ -248,6 +248,11 @@ func (s *Service) onLocalMessage(st *clientState, id string, msg []byte) bool {
 			st.amu.Unlock()
 			return true // matchesCronGenerationStop(expected, undefined): no generation to stop
 		}
+		if tid, ok := f.Data.ThreadID.(string); ok && s.ctl != nil && s.nodeLessTurn(s.goTurnOf(tid)) {
+			st.amu.Unlock()
+			s.localStopTurn(tid) // G7 (d) step 6 (localstop.go): Node holds nothing of it
+			return true
+		}
 		if tid, ok := f.Data.ThreadID.(string); ok && TurnEntryInGo() && !s.ctl.Gen.Busy(tid) {
 			st.amu.Unlock()
 			ctx, cancel := context.WithTimeout(context.Background(), controlTimeout)

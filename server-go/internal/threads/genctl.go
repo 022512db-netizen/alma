@@ -343,6 +343,9 @@ func (s *Service) serveStop(st *clientState, threadID, turnID string) bool {
 	if !ok {
 		return false // the runner returned: Node's stop (it resets) runs as before
 	}
+	if s.nodeLessTurn(turnID) {
+		return s.serveStopLocal(st, threadID, turnID, release) // localstop.go
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), controlTimeout)
 	defer cancel()
 	res, err := s.closeTurn(ctx, threadID, nodebridge.TurnToolContextCloseRequest{TurnID: turnID, Reason: "stop"})

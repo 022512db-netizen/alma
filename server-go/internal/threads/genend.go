@@ -42,6 +42,13 @@ func (s *Service) EndGeneration(threadID, turnID string) bool {
 	if !ok || e.TurnID != turnID {
 		return false
 	}
+	if s.nodeLessTurn(turnID) {
+		// G7 (d) step 6: Node holds no controller of a Node-less turn and
+		// may not run at all; an attached Node's mirror hears of the
+		// delete through publishGen.
+		_, ok = s.ctl.Gen.EndGoTurn(threadID, turnID)
+		return ok
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	// The frame first: Node deletes before it reads Go's next state frame.
